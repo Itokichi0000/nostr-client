@@ -3,7 +3,15 @@
 自分専用の Nostr クライアント（iPhone アプリ）。見た目は個人サイト「Sats-OS」と同じスタイルにそろえています。
 企画・仕様・作業ルールは [`CLAUDE.md`](./CLAUDE.md) にまとめてあります。
 
-いまの状態：**フェーズ1（読む）**。npub での読み取り専用ログイン、フォローのタイムライン、プロフィール、スレッド、画像、リレー設定、6 種類のテーマ、ブラウン管効果。
+## できること
+
+| フェーズ | 内容 |
+| --- | --- |
+| 1. 読む | フォローのタイムライン、プロフィール、スレッド、画像、リレー設定、6 種類のテーマ、ブラウン管効果 |
+| 2. 書く | ログイン 3 方式（リモート署名 NIP-46 / Keychain＋Face ID / 読み取り専用）、投稿・返信・メンション、いいね、リポスト、フォロー、NIP-65 リレー一覧の編集 |
+| 3. DM と通知 | NIP-17 の DM（NIP-04 は受信・表示のみ）、DM 用リレー（kind 10050）の設定、Alerts タブ、未読バッジ、プッシュ通知（`server/`） |
+| 4. Zap | NWC（NIP-47）でウォレット接続、Zap 送信（NIP-57）、受け取った Zap の表示 |
+| 5. 自分専用 | フィード切り替え（フォロー / ₿トピック / 日本語 / 自分の NIP-51 人物リスト）、言葉・人のミュート（NIP-51 ミュート一覧も反映）、効果音 |
 
 ---
 
@@ -17,16 +25,11 @@
    git clone https://github.com/Itokichi0000/nostr-client.git
    cd nostr-client
    npm install
-   ```
-
-4. 環境変数のひな形をコピーする
-
-   ```sh
    cp .env.example .env
    ```
 
 > `.npmrc` で `legacy-peer-deps=true` にしています。NDK Mobile が古い Expo のバージョンを前提にした
-> 宣言をしているためで、実際には今の Expo（SDK 57）で動かしています（6章）。
+> 宣言をしているためで、実際には今の Expo（SDK 57）で動かしています（7章）。
 
 ## 2. 開発ビルドの起動方法
 
@@ -39,18 +42,13 @@ NDK Mobile は SQLite などのネイティブ機能を使うため、**Expo Go 
 npx expo run:ios
 ```
 
-初回は数分かかります。シミュレーターが立ち上がり、アプリが開きます。
-2 回目からは `npx expo start` だけで、コードの変更がすぐ反映されます。
+初回は数分かかります。2 回目からは `npx expo start` だけで、コードの変更がすぐ反映されます。
+Face ID はシミュレーターのメニュー「Features → Face ID → Enrolled」で使えるようになります。
 
 ### 実機（iPhone）で動かす
 
-iPhone を USB でつないで、
-
-```sh
-npx expo run:ios --device
-```
-
-または EAS で開発ビルドを作ってインストールします（3章の `development` プロファイル）。
+iPhone を USB でつないで `npx expo run:ios --device`、または EAS で開発ビルドを作ってインストールします（3章の `development` プロファイル）。
+プッシュ通知と Face ID の確認は実機で行ってください。
 
 ### 開発用のテストリレー
 
@@ -60,11 +58,12 @@ npx expo run:ios --device
 npm run dev-relay -- --seed
 ```
 
-`--seed` を付けると、付録A の見本と同じサンプル投稿が入ります。表示される npub でログインしてください。
+`--seed` を付けると、付録A の見本と同じサンプルの投稿・反応・Zap・DM が入ります。表示される npub でログインしてください（読み取り専用）。
 
-- アプリの「Me → settings.cfg → リレー」で **開発リレー** を選び、アプリを再起動すると、このリレーにだけ接続します
+- アプリの「Me → settings.cfg → リレー（このアプリ）」で **開発リレー** を選び、アプリを再起動すると、このリレーにだけ接続します
 - 実機から使うときは、`.env` の `EXPO_PUBLIC_DEV_RELAY_URL` を Mac の IP アドレス（例 `ws://192.168.1.10:7777`）にします
 - リレーはメモリ上だけで動くので、止めるとデータは消えます
+- 開発モードでは公開リレーにつながらないので、リモート署名と NWC は使えません（どちらも外部のリレーを通るため）
 
 ### Web 版（見た目の確認用）
 
@@ -73,7 +72,14 @@ npx expo start --web
 ```
 
 ブラウザで開発者ツールのデバイス表示を **390×844** にすると、付録A の見本と同じ大きさで見比べられます。
-Web 版にはキャッシュ（SQLite）がなく、ログイン情報は localStorage に入ります。普段使いは iPhone 版で。
+Web 版にはキャッシュ・Keychain・プッシュ通知がなく、アプリ内保存の鍵は再読み込みで消えます。普段使いは iPhone 版で。
+
+### チェック
+
+```sh
+npm run typecheck
+npm run lint
+```
 
 ## 3. EAS Build と TestFlight への配信
 
@@ -83,14 +89,14 @@ Web 版にはキャッシュ（SQLite）がなく、ログイン情報は localS
    npx eas-cli@latest login
    ```
 
-2. 【初回だけ】`app.json` の `ios.bundleIdentifier`（いまは仮の `com.example.satsosnostr`）を自分のものに変える
-3. 【初回だけ】プロジェクトを EAS につなぐ
+2. 【初回だけ】`app.json` の `ios.bundleIdentifier`（いまは仮の `com.example.satsosnostr`）と `name`（仮の `[アプリ名]`）を自分のものに変える
+3. 【初回だけ】プロジェクトを EAS につなぐ（プッシュ通知に必要なプロジェクト ID が `app.json` に入ります）
 
    ```sh
    npx eas-cli@latest init
    ```
 
-4. 本番用ビルドを作る（Apple Developer Program のアカウントを聞かれるので、案内に従う）
+4. 本番用ビルドを作る（Apple Developer Program のアカウントを聞かれるので、案内に従う。プッシュ通知の鍵も EAS が作ってくれます）
 
    ```sh
    npx eas-cli@latest build --platform ios --profile production
@@ -105,31 +111,60 @@ Web 版にはキャッシュ（SQLite）がなく、ログイン情報は localS
 6. App Store Connect の TestFlight タブで処理が終わるのを待ち、iPhone の TestFlight アプリからインストールする
 
 開発ビルドを実機に入れたいときは `--profile development` でビルドします。
+`.env` の `EXPO_PUBLIC_…` はビルド時に埋め込まれます。EAS でビルドするときは、同じ値を EAS の環境変数（`npx eas-cli env:create`）にも登録してください。
 
 ## 4. 通知サーバーの起動方法
 
-フェーズ3で `server/` フォルダに追加します（まだありません）。
+アプリを閉じている間の いいね・返信・メンション・リポスト・Zap・DM を iPhone に知らせる小さなサーバーです。
+リレーを常時見張るので、**つけっぱなしにできるパソコンや小さな VPS** に置きます（Vercel のようなサーバーレスは向きません）。
+
+```sh
+cd server
+npm install
+cp .env.example .env   # API_KEY などを書く
+npm start
+```
+
+- `http://<サーバー>:8787/health` が `{"ok":true}` を返せば動いています
+- アプリ側の `.env` に `EXPO_PUBLIC_NOTIFY_SERVER_URL`（例 `https://notify.example.com`）と、サーバーと同じ `EXPO_PUBLIC_NOTIFY_API_KEY` を書いてビルドし直すと、ログイン時に端末が登録されます
+- 通知の種類ごとのオン・オフは、アプリの「settings.cfg → プッシュ通知」で変えるとサーバーにも反映されます
+- サーバーが持つのは公開鍵・端末トークン・見張るリレーだけです。秘密鍵は持たず、DM は暗号文のまま（本文を通知に載せない）
+- iPhone から届くよう、インターネットに公開する場合は HTTPS（Caddy・Cloudflare Tunnel など）を前に置いてください
+- テスト：`npm test`（ルートで `npm install` 済みなら、開発用リレーを使った結合テストも走ります）
 
 ## 5. フォルダ構成
 
 ```
 src/
-  app/            画面（Expo Router。ファイル＝画面）
-    (tabs)/       下部メニューの 4 画面（Feed / DM / Alerts / Me）
-    thread/[id]   スレッド
-    user/[pubkey] ユーザー
-    settings.tsx  設定
-    login.tsx     ログイン
-  components/     部品（MenuBar, PathBar, Window, TabBar, Button, CrtOverlay など）
-  theme/          6 テーマの色トークンとフォント
-  nostr/          NDK の初期化、タイムライン、反応の数え上げ、ログイン状態
-  config/         リレーの初期値
-  lib/            設定の保存、表示用の整形、本文の解析
+  app/                画面（Expo Router。ファイル＝画面）
+    (tabs)/           下部メニューの 4 画面（Feed / DM / Alerts / Me）
+    thread/[id]       スレッド
+    user/[pubkey]     ユーザー
+    dm/[pubkey]       DM 会話
+    compose.tsx       投稿作成
+    zap.tsx           Zap のシート
+    settings.tsx      設定
+    login.tsx         ログイン
+  components/         部品（MenuBar, PathBar, Window, TabBar, Button, Tag, CrtOverlay など）
+  theme/              6 テーマの色トークンとフォント
+  nostr/              NDK の初期化、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート
+  config/             リレー・フィード・通知サーバーの設定
+  lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
+server/               プッシュ通知サーバー（Node.js + NDK）
 scripts/
-  dev-relay.mjs   開発用のローカルリレー
+  dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
+  make-sounds.mjs     効果音（assets/sounds）を作り直す
 ```
 
-## 6. 技術メモ
+## 6. 鍵と秘密の扱い（CLAUDE.md 4章）
+
+- **リモート署名（推奨）**：秘密鍵はアプリに来ません。NIP-46 の接続情報（このアプリ用の使い捨て鍵）だけを Keychain に保存します
+- **アプリ内保存**：nsec は Keychain に「生体認証が必要」な項目として保存し、署名のたびに Face ID で取り出します（1 回の操作で何度も出ないよう、30 秒だけ使い回します）。ログアウトで消します
+- **NWC 接続文字列**：Keychain にだけ保存します
+- 署名・暗号化（NIP-44 / NIP-04 / NIP-59）はすべて NDK に任せ、自前で実装していません
+- 復号した DM は端末内の SQLite にだけ保存し、ログアウトで消します
+
+## 7. 技術メモ
 
 - **Expo SDK 57**（React Native 0.86）。SDK 58 は作業時点で公開直後で、依存パッケージがそろっていなかったため見送り
 - **NDK Mobile** は `@nostr-dev-kit/ndk-mobile` から `@nostr-dev-kit/mobile` に名前が変わっています。
@@ -137,15 +172,16 @@ scripts/
 - フックは NDK Mobile が中身をそのまま再出力している `@nostr-dev-kit/react` から読み込んでいます（Web 版で SQLite を読み込まないため）。
   SQLite キャッシュと Keychain へのログイン保存は NDK Mobile のものを使います
 - 色は `src/theme/themes.ts` にまとめ、NativeWind の CSS 変数（`vars()`）でテーマを切り替えています
+- 「コマ送り」の動きは Reanimated の `Easing.steps` で作り、「視差効果を減らす」がオンなら止めます
 
-## 7. 使っているライブラリとライセンス
+## 8. 使っているライブラリとライセンス
 
 | 名前 | 用途 | ライセンス |
 | --- | --- | --- |
-| [Expo](https://github.com/expo/expo)（expo-router, expo-image, expo-sqlite, expo-secure-store, expo-font ほか） | アプリの土台 | MIT |
+| [Expo](https://github.com/expo/expo)（expo-router, expo-image, expo-sqlite, expo-secure-store, expo-font, expo-haptics, expo-notifications, expo-audio, expo-clipboard, expo-device ほか） | アプリの土台・Keychain・触覚・通知・効果音 | MIT |
 | [React Native](https://github.com/facebook/react-native) | アプリの土台 | MIT |
-| [NDK / NDK Mobile](https://github.com/nostr-dev-kit/ndk)（@nostr-dev-kit/ndk, mobile, react, wallet, sync） | Nostr の処理 | MIT |
-| [cashu-ts](https://github.com/cashubtc/cashu-ts) | NDK のウォレット機能が必要とする | MIT |
+| [NDK / NDK Mobile](https://github.com/nostr-dev-kit/ndk)（@nostr-dev-kit/ndk, mobile, react, wallet, sync） | Nostr の処理・NWC | MIT |
+| [cashu-ts](https://github.com/cashubtc/cashu-ts)、@cashu/crypto | NDK のウォレット機能が必要とする | MIT |
 | [NativeWind](https://github.com/nativewind/nativewind) | スタイル（Tailwind） | MIT |
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
 | [react-native-svg](https://github.com/software-mansion/react-native-svg) | bitty のドット絵、走査線 | MIT |
@@ -153,6 +189,7 @@ scripts/
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
 | [Jacquard 12](https://github.com/scfried/soft-type-jacquard) | 見出し・数字のフォント | SIL OFL 1.1 |
 | [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) | 本文のフォント | SIL OFL 1.1 |
-| [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレーのみ） | 開発用リレー | MIT / Unlicense |
+| [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)、[@noble/hashes](https://github.com/paulmillr/noble-hashes)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense / MIT |
 
 フォントは [@expo-google-fonts](https://github.com/expo/google-fonts) 経由で読み込んでいます。
+アイコンと効果音（`assets/`）はこのリポジトリで作ったものです。

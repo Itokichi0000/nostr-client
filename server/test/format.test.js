@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { bolt11Sats, buildMessage, notifyType, snippet } from "../src/format.js";
+
+const ME = "a".repeat(64);
+const MIKA = "b".repeat(64);
+const NOTE = "c".repeat(64);
+const lookup = {
+  name: (pk) => ({ [MIKA]: "hodler_mika" })[pk] ?? "someone",
+  note: (id) => (id === NOTE ? "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。" : undefined),
+};
+const ev = (kind, extra = {}) => ({ id: "d".repeat(64), kind, pubkey: MIKA, content: "", tags: [["p", ME]], ...extra });
+
+test("BOLT11 の金額を読む", () => {
+  assert.equal(bolt11Sats("lnbc21u1p4dv80"), 2100);
+  assert.equal(bolt11Sats("lnbc2100n1p4dv"), 210);
+  assert.equal(bolt11Sats("lnbc1m1xyz"), 100000);
+  assert.equal(bolt11Sats("garbage"), 0);
+});
+
+test("いいね", () => {
+  const m = buildMessage(ev(7, { content: "+", tags: [["e", NOTE], ["p", ME]] }), ME, lookup);
+  assert.equal(m.type, "reaction");
+  assert.equal(m.title, "hodler_mikaさんがいいねしました");
+  assert.equal(m.body, "「今夜は四谷でハードウェアウォレットの勉強会…」");
+  assert.equal(m.url, `/thread/${NOTE}`);
+});
+
+test("よくないね（-）と自分の操作は通知しない", () => {
+  assert.equal(notifyType(ev(7, { content: "-" }), ME), null);
+  assert.equal(notifyType(ev(7, { pubkey: ME, content: "+" }), ME), null);
+});
+
+test("返信とメンションを分ける", () => {
+  assert.equal(notifyType(ev(1, { tags: [["e", NOTE, "", "root"], ["p", ME]] }), ME), "reply");
+  assert.equal(notifyType(ev(1), ME), "mention");
+  const m = buildMessage(ev(1, { content: "参加します！初心者でも大丈夫ですか？", tags: [["e", NOTE], ["p", ME]] }), ME, lookup);
+  assert.equal(m.title, "hodler_mikaさんが返信しました");
+  assert.equal(m.body, "参加します！初心者でも大丈夫ですか？");
+});
+
+test("Zap は送り主（zap request の pubkey）と金額・コメントを出す", () => {
+  const request = { pubkey: MIKA, content: "勉強会の資料ありがとう！", kind: 9734, tags: [] };
+  const zap = {
+    ...ev(9735, { pubkey: "e".repeat(64) }),
+    tags: [["p", ME], ["e", NOTE], ["bolt11", "lnbc21u1p4dv80"], ["description", JSON.stringify(request)]],
+  };
+  const m = buildMessage(zap, ME, lookup);
+  assert.equal(m.title, "hodler_mikaさんから2,100 satsのZap");
+  assert.equal(m.body, "「勉強会の資料ありがとう！」");
+});
+
+test("DM は本文を載せない", () => {
+  const m = buildMessage(ev(1059, { content: "暗号文", pubkey: "f".repeat(64) }), ME, lookup);
+  assert.deepEqual(m, { type: "dm", title: "新しいDMが届きました", body: "本文はアプリを開くと表示されます", url: "/dm" });
+});
+
+test("snippet は改行をつめて切る", () => {
+  assert.equal(snippet("あ\nい  う", 10), "あ い う");
+  assert.equal(snippet("1234567890abc", 10), "1234567890…");
+});

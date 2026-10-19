@@ -1,14 +1,192 @@
-import { ComingSoon } from "@/components/ComingSoon";
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { FlashList } from "@shopify/flash-list";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { DashedLine } from "@/components/DashedLine";
+import { Heading } from "@/components/Heading";
+import { PathBar } from "@/components/PathBar";
+import { Tag } from "@/components/Tag";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { NoteContent } from "@/components/note/NoteContent";
+import { clockTime, displayName, formatNumber, snippet } from "@/lib/format";
+import { usePrefs } from "@/lib/prefs";
+import { markAlertsSeen, useAlertsStore, useNewAlertCount, type AlertItem, type AlertType } from "@/nostr/alerts";
+import { useNote } from "@/nostr/eventCache";
+import { useTheme } from "@/theme/ThemeProvider";
+
+type Filter = "all" | "like" | "reply" | "zap";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "ALL" },
+  { id: "like", label: "LIKE" },
+  { id: "reply", label: "REPLY" },
+  { id: "zap", label: "ZAP" },
+];
+
+const TAG_LABEL: Record<AlertType, string> = {
+  zap: "ZAP",
+  like: "LIKE",
+  reply: "REPLY",
+  repost: "REPOST",
+  mention: "MENTION",
+};
+
+function Name({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return <Txt tone="encre">{displayName(profile, pubkey)}</Txt>;
+}
+
+/** 反応された自分の投稿の冒頭 */
+function TargetQuote({ id }: { id?: string }) {
+  const note = useNote(id);
+  if (!id || !note) return null;
+  return (
+    <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+      「{snippet(note.content)}」
+    </Txt>
+  );
+}
+
+function Actors({ actors, verb }: { actors: string[]; verb: string }) {
+  const shown = actors.slice(0, 2);
+  const rest = actors.length - shown.length;
+  return (
+    <Txt className="text-[14px] leading-[22px]">
+      {shown.map((p, i) => (
+        <Txt key={p}>
+          {i > 0 ? "、" : ""}
+          <Name pubkey={p} />
+        </Txt>
+      ))}
+      {rest > 0 ? ` ほか${rest}人` : ""}
+      {verb}
+    </Txt>
+  );
+}
+
+function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
+  const { colors } = useTheme();
+  const label = item.type === "like" && item.actors.length > 1 ? `LIKE ×${item.actors.length}` : TAG_LABEL[item.type];
+
+  return (
+    <Pressable
+      onPress={() => item.openId && router.push(`/thread/${item.openId}`)}
+      className={`w-full gap-[4px] px-[12px] py-[10px] ${unread ? "bg-grid" : ""}`}
+      accessibilityLabel={`${unread ? "未読、" : ""}${label}`}
+    >
+      <View className="flex-row items-center gap-[8px]">
+        <Tag kind={item.type} label={label} />
+        <Txt tone="dim" className="text-[11px]">
+          {clockTime(item.createdAt)}
+        </Txt>
+      </View>
+      {item.type === "zap" ? (
+        <>
+          <Txt className="text-[14px] leading-[22px]">
+            <Name pubkey={item.actors[0]} /> から{" "}
+            <Txt
+              pixel
+              tone="encre"
+              className="text-[24px]"
+              style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
+            >
+              {formatNumber(item.sats ?? 0)}
+            </Txt>{" "}
+            sats
+          </Txt>
+          {item.text ? (
+            <Txt tone="dim" className="text-[12px]">
+              「{item.text}」
+            </Txt>
+          ) : (
+            <TargetQuote id={item.targetId} />
+          )}
+        </>
+      ) : item.type === "like" ? (
+        <>
+          <Actors actors={item.actors} verb=" がいいね" />
+          <TargetQuote id={item.targetId} />
+        </>
+      ) : item.type === "repost" ? (
+        <>
+          <Actors actors={item.actors} verb=" がリポスト" />
+          <TargetQuote id={item.targetId} />
+        </>
+      ) : (
+        <>
+          <Txt className="text-[14px] leading-[22px]">
+            <Name pubkey={item.actors[0]} />：
+          </Txt>
+          <NoteContent content={item.text ?? ""} numberOfLines={3} />
+        </>
+      )}
+    </Pressable>
+  );
+}
 
 export default function AlertsScreen() {
+  const items = useAlertsStore((s) => s.items);
+  const lastSeen = useAlertsStore((s) => s.lastSeen);
+  const ready = useAlertsStore((s) => s.ready);
+  const newCount = useNewAlertCount();
+  const muted = usePrefs((s) => s.mutedPubkeys);
+  const [filter, setFilter] = useState<Filter>("all");
+  // 開いた時点の既読位置で色分けし、見終わったら既読にする
+  const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
+
+  useFocusEffect(
+    useCallback(() => {
+      setSeenAtOpen(useAlertsStore.getState().lastSeen);
+      return () => markAlertsSeen();
+    }, []),
+  );
+
+  const list = useMemo(
+    () =>
+      Object.values(items)
+        .filter((i) => !i.actors.every((a) => muted.includes(a)))
+        .filter((i) =>
+          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" : i.type === filter,
+        )
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [items, filter, muted],
+  );
+
   return (
-    <ComingSoon
-      file="alerts.log"
-      status="⚡ 0 new"
-      title="Alerts"
-      sub="通知"
-      phase={3}
-      note="いいね・返信・メンション・リポスト・Zap の通知と、プッシュ通知は、フェーズ3で追加します。"
-    />
+    <View className="flex-1">
+      <PathBar path={["alerts.log"]} back="Feed" />
+      <Window title="alerts.log" status={`⚡ ${newCount} new`}>
+        <Heading title="Alerts" sub="通知" />
+        <View className="flex-row gap-[6px] px-[12px] pb-[10px]">
+          {FILTERS.map((f) => (
+            <Button
+              key={f.id}
+              label={f.label}
+              size="sm"
+              variant={filter === f.id ? "selected" : "outline"}
+              accessibilityState={{ selected: filter === f.id }}
+              onPress={() => setFilter(f.id)}
+            />
+          ))}
+        </View>
+        <DashedLine />
+        <FlashList
+          data={list}
+          keyExtractor={(i) => i.key}
+          renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
+          ItemSeparatorComponent={DashedLine}
+          ListEmptyComponent={
+            <View className="p-[12px]">
+              <Txt tone="dim" className="text-[12px]">
+                {ready ? "通知はまだありません" : "> loading_"}
+              </Txt>
+            </View>
+          }
+        />
+      </Window>
+    </View>
   );
 }

@@ -2,6 +2,9 @@ import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { feedback } from "@/lib/feedback";
+import { useNewAlertCount } from "@/nostr/alerts";
+import { useUnreadTotal } from "@/nostr/dm/store";
 import { Txt } from "./Txt";
 
 export type TabMeta = { no: string; label: string; sub: string; badge?: number };
@@ -19,6 +22,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // 見本は下に 22 の余白。ホームインジケーターのある機種ではそれより狭くしない
   const bottom = Math.max(22, insets.bottom);
+  // 未読数は番号の横に braise の四角いバッジで出す
+  const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
 
   return (
     <View
@@ -27,13 +32,17 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
       style={{ height: 70 + bottom, paddingBottom: bottom }}
     >
       {state.routes.map((route, i) => {
-        const meta = TAB_META[route.name];
-        if (!meta) return null;
+        const base = TAB_META[route.name];
+        if (!base) return null;
+        const meta = { ...base, badge: badges[route.name] };
         const focused = state.index === i;
 
         const onPress = () => {
           const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-          if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+          if (!focused && !event.defaultPrevented) {
+            feedback.tap();
+            navigation.navigate(route.name);
+          }
         };
 
         return (
@@ -49,7 +58,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               <Txt tone={focused ? "papier" : "braise"} className="text-[11px]">
                 {meta.no}
               </Txt>
-              {meta.badge ? (
+              {meta.badge && !focused ? (
                 <View className="bg-braise px-[4px]">
                   <Txt className="text-[11px]">{meta.badge}</Txt>
                 </View>

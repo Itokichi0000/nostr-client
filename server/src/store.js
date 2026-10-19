@@ -1,0 +1,87 @@
+// 登録情報（端末トークン → 公開鍵・リレー・通知の種類）と、送信済みイベントの記録。JSON ファイルに保存する
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const TYPES = ["reaction", "reply", "mention", "repost", "zap", "dm"];
+const SEEN_MAX = 5000;
+
+export class Store {
+  /** @param {string | null} dir null ならメモリだけ（テスト用） */
+  constructor(dir) {
+    this.dir = dir;
+    /** @type {Map<string, {pubkey:string, relays:string[], types:Record<string,boolean>, updatedAt:number}>} */
+    this.registrations = new Map();
+    /** @type {string[]} 送信済みイベント ID（古い順） */
+    this.seen = [];
+    this.seenSet = new Set();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      const data = this.#read();
+      for (const [token, reg] of Object.entries(data.registrations ?? {})) this.registrations.set(token, reg);
+      for (const id of data.seen ?? []) this.#remember(id);
+    }
+  }
+
+  #file() {
+    return join(this.dir, "state.json");
+  }
+
+  #read() {
+    try {
+      return JSON.parse(readFileSync(this.#file(), "utf8"));
+    } catch {
+      return {};
+    }
+  }
+
+  #save() {
+    if (!this.dir) return;
+    const tmp = `${this.#file()}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ registrations: Object.fromEntries(this.registrations), seen: this.seen }));
+    renameSync(tmp, this.#file());
+  }
+
+  #remember(id) {
+    this.seen.push(id);
+    this.seenSet.add(id);
+    while (this.seen.length > SEEN_MAX) this.seenSet.delete(this.seen.shift());
+  }
+
+  upsert(token, { pubkey, relays, types }) {
+    const clean = Object.fromEntries(TYPES.map((t) => [t, types?.[t] !== false]));
+    this.registrations.set(token, { pubkey, relays, types: clean, updatedAt: Date.now() });
+    this.#save();
+  }
+
+  remove(token) {
+    const had = this.registrations.delete(token);
+    if (had) this.#save();
+    return had;
+  }
+
+  /** 見張る公開鍵と、そのリレーの一覧 */
+  watchList() {
+    const map = new Map();
+    for (const reg of this.registrations.values()) {
+      const relays = map.get(reg.pubkey) ?? new Set();
+      reg.relays.forEach((r) => relays.add(r));
+      map.set(reg.pubkey, relays);
+    }
+    return map;
+  }
+
+  /** この公開鍵・種類の通知を受け取る端末トークン */
+  tokensFor(pubkey, type) {
+    return [...this.registrations.entries()]
+      .filter(([, reg]) => reg.pubkey === pubkey && reg.types[type])
+      .map(([token]) => token);
+  }
+
+  /** 同じイベントは 1 回だけ（true なら初めて） */
+  markSeen(key) {
+    if (this.seenSet.has(key)) return false;
+    this.#remember(key);
+    this.#save();
+    return true;
+  }
+}

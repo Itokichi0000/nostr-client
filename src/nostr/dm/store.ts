@@ -1,0 +1,250 @@
+// DM（フェーズ3）。NIP-17（kind 1059 ギフトラップ）を送受信し、古い NIP-04（kind 4）は受信・表示だけ。
+// 復号は署名者（リモート署名なら Clave）に 1 件ずつ順番に依頼し、結果は端末内に保存して二度と依頼しない。
+import {
+  NDKEvent,
+  NDKKind,
+  NDKRelaySet,
+  NDKSubscriptionCacheUsage,
+  getRelayListForUser,
+  giftUnwrap,
+  giftWrap,
+  normalizeRelayUrl,
+  type NDKSubscription,
+} from "@nostr-dev-kit/ndk";
+import { create } from "zustand";
+
+import { DEV_RELAY_URL } from "@/config/relays";
+import { feedback } from "@/lib/feedback";
+import { kv } from "@/lib/kv";
+import { usePrefs } from "@/lib/prefs";
+import { ndk } from "../ndk";
+import { clearOwner, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
+import type { DmMessage } from "./types";
+
+type DmState = {
+  owner: string | null;
+  /** 相手ごとの会話（古い順） */
+  byPeer: Record<string, DmMessage[]>;
+  /** 相手ごとの既読位置（created_at） */
+  lastRead: Record<string, number>;
+  /** 復号待ちの件数 */
+  pending: number;
+  /** いま開いている会話の相手（新着の触覚を鳴らさないため） */
+  activePeer: string | null;
+  ready: boolean;
+};
+
+export const useDmStore = create<DmState>()(() => ({
+  owner: null,
+  byPeer: {},
+  lastRead: {},
+  pending: 0,
+  activePeer: null,
+  ready: false,
+}));
+
+const lastReadKey = (owner: string) => `sats-os-nostr.dm.lastRead.${owner}`;
+
+function group(messages: DmMessage[]): Record<string, DmMessage[]> {
+  const out: Record<string, DmMessage[]> = {};
+  for (const m of messages) (out[m.peer] ??= []).push(m);
+  for (const list of Object.values(out)) list.sort((a, b) => a.createdAt - b.createdAt);
+  return out;
+}
+
+function addMessage(m: DmMessage) {
+  useDmStore.setState((s) => {
+    const list = s.byPeer[m.peer] ?? [];
+    if (list.some((x) => x.id === m.id)) return s;
+    const next = [...list, m].sort((a, b) => a.createdAt - b.createdAt);
+    return { byPeer: { ...s.byPeer, [m.peer]: next } };
+  });
+}
+
+/** 会話を開いたら既読にする */
+export function markRead(peer: string) {
+  const { owner, byPeer, lastRead } = useDmStore.getState();
+  if (!owner) return;
+  const latest = byPeer[peer]?.at(-1)?.createdAt ?? 0;
+  if ((lastRead[peer] ?? 0) >= latest) return;
+  const next = { ...lastRead, [peer]: latest };
+  useDmStore.setState({ lastRead: next });
+  kv.setItem(lastReadKey(owner), JSON.stringify(next));
+}
+
+/** 未読数。自分が返信したところまでは読んだものとみなす */
+export function unreadCount(state: DmState, peer: string): number {
+  const list = state.byPeer[peer] ?? [];
+  const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
+  const read = Math.max(state.lastRead[peer] ?? 0, lastMine);
+  return list.filter((m) => m.sender !== state.owner && m.createdAt > read).length;
+}
+
+export function useUnreadTotal(): number {
+  return useDmStore((s) => Object.keys(s.byPeer).reduce((n, peer) => n + unreadCount(s, peer), 0));
+}
+
+// ─── 受信 ─────────────────────────────────────────────
+
+let subs: NDKSubscription[] = [];
+let processed = new Set<string>();
+const failed = new Set<string>();
+let queue: NDKEvent[] = [];
+let draining = false;
+let liveSince = Infinity;
+
+async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | null> {
+  const signer = ndk.signer;
+  if (!signer) return null;
+  if (event.kind === NDKKind.GiftWrap) {
+    const rumor = await giftUnwrap(event, undefined, signer);
+    if (rumor.kind !== NDKKind.PrivateDirectMessage) return null;
+    const sender = rumor.pubkey;
+    const peer = sender === owner ? (rumor.tags.find((t) => t[0] === "p" && t[1] !== owner)?.[1] ?? owner) : sender;
+    return { id: rumor.id, peer, sender, createdAt: rumor.created_at ?? 0, content: rumor.content, proto: "nip17" };
+  }
+  // NIP-04（旧形式）は受信だけ
+  const peer = event.pubkey === owner ? event.tagValue("p") : event.pubkey;
+  if (!peer) return null;
+  const content = await signer.decrypt(ndk.getUser({ pubkey: peer }), event.content, "nip04");
+  return { id: event.id, peer, sender: event.pubkey, createdAt: event.created_at ?? 0, content, proto: "nip04" };
+}
+
+async function drain(owner: string) {
+  if (draining) return;
+  draining = true;
+  try {
+    while (queue.length > 0 && useDmStore.getState().owner === owner) {
+      // 新しいものから復号する（会話一覧の上のほうが早く埋まる）
+      queue.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+      const event = queue.shift()!;
+      useDmStore.setState({ pending: queue.length });
+      try {
+        const m = await decryptOne(owner, event);
+        markProcessed(owner, event.id);
+        processed.add(event.id);
+        if (!m) continue;
+        saveMessage(owner, m);
+        addMessage(m);
+        const { activePeer } = useDmStore.getState();
+        if (m.sender !== owner && (event.created_at ?? 0) >= liveSince && activePeer !== m.peer) feedback.alert();
+      } catch {
+        // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、この起動中は再依頼しない
+        failed.add(event.id);
+      }
+    }
+  } finally {
+    draining = false;
+    useDmStore.setState({ pending: queue.length });
+  }
+}
+
+function enqueue(owner: string, event: NDKEvent) {
+  if (processed.has(event.id) || failed.has(event.id) || queue.some((e) => e.id === event.id)) return;
+  queue.push(event);
+  useDmStore.setState({ pending: queue.length });
+  drain(owner);
+}
+
+/** DM の受信を始める（署名者があるときだけ） */
+export function startDmSync(owner: string) {
+  if (useDmStore.getState().owner === owner && subs.length > 0) return;
+  stopDmSync();
+  processed = loadProcessed(owner);
+  let lastRead: Record<string, number> = {};
+  try {
+    lastRead = JSON.parse(kv.getItem(lastReadKey(owner)) ?? "{}");
+  } catch {
+    lastRead = {};
+  }
+  useDmStore.setState({ owner, byPeer: group(loadMessages(owner)), lastRead, ready: false, pending: 0 });
+  liveSince = Infinity;
+
+  const opts = {
+    closeOnEose: false,
+    cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+    onEvent: (e: NDKEvent) => enqueue(owner, e),
+  };
+  subs = [
+    ndk.subscribe({ kinds: [NDKKind.GiftWrap], "#p": [owner], limit: 500 }, opts),
+    ndk.subscribe(
+      [
+        { kinds: [NDKKind.EncryptedDirectMessage], "#p": [owner], limit: 200 },
+        { kinds: [NDKKind.EncryptedDirectMessage], authors: [owner], limit: 200 },
+      ],
+      {
+        ...opts,
+        onEose: () => {
+          liveSince = Math.floor(Date.now() / 1000);
+          useDmStore.setState({ ready: true });
+        },
+      },
+    ),
+  ];
+}
+
+export function stopDmSync() {
+  subs.forEach((s) => s.stop());
+  subs = [];
+  queue = [];
+  useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, ready: false });
+}
+
+/** ログアウト時：端末内の DM も消す */
+export function forgetDms(owner: string) {
+  stopDmSync();
+  clearOwner(owner);
+  kv.removeItem(lastReadKey(owner));
+}
+
+// ─── 送信 ─────────────────────────────────────────────
+
+/** DM を受け取るリレー（kind 10050）。なければ NIP-65 の読み込みリレー、それもなければ普段のリレー */
+async function inboxRelays(pubkey: string): Promise<string[]> {
+  if (usePrefs.getState().relayMode === "dev") return [DEV_RELAY_URL];
+  const list = await ndk.fetchEvent(
+    { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] },
+    { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
+  );
+  const fromList = (list?.tags ?? []).filter((t) => t[0] === "relay" && t[1]).map((t) => normalizeRelayUrl(t[1]));
+  if (fromList.length > 0) return fromList;
+  const nip65 = await getRelayListForUser(pubkey, ndk).catch(() => undefined);
+  if (nip65 && nip65.readRelayUrls.length > 0) return nip65.readRelayUrls;
+  return usePrefs.getState().relays;
+}
+
+/** NIP-17 で送る。相手宛てと自分宛て（ほかの端末で読むため）の 2 通を包んで送る */
+export async function sendDm(peer: string, text: string): Promise<void> {
+  const owner = useDmStore.getState().owner;
+  const signer = ndk.signer;
+  if (!owner || !signer) throw new Error("署名方式でログインすると使えます");
+
+  const rumor = new NDKEvent(ndk, {
+    kind: NDKKind.PrivateDirectMessage,
+    content: text,
+    tags: [["p", peer]],
+    created_at: Math.floor(Date.now() / 1000),
+  });
+  rumor.pubkey = owner;
+
+  const [toPeer, toSelf, peerRelays, myRelays] = await Promise.all([
+    giftWrap(rumor, ndk.getUser({ pubkey: peer }), signer),
+    giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer),
+    inboxRelays(peer),
+    inboxRelays(owner),
+  ]);
+
+  await toPeer.publish(NDKRelaySet.fromRelayUrls(peerRelays, ndk));
+  await toSelf.publish(NDKRelaySet.fromRelayUrls(myRelays, ndk)).catch(() => {});
+
+  // 自分の送ったものはその場で保存し、受信時に二重に復号しない
+  const id = rumor.getEventHash();
+  const m: DmMessage = { id, peer, sender: owner, createdAt: rumor.created_at!, content: text, proto: "nip17" };
+  saveMessage(owner, m);
+  addMessage(m);
+  for (const wrap of [toPeer, toSelf]) {
+    markProcessed(owner, wrap.id);
+    processed.add(wrap.id);
+  }
+  markRead(peer);
+}

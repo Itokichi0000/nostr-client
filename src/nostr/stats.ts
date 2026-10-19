@@ -32,6 +32,11 @@ export function useNoteStats(id: string): NoteStats {
   return useStatsStore((s) => s.byId[id] ?? EMPTY);
 }
 
+/** 自分の操作の結果を先に数へ反映する（送信に失敗したら戻す） */
+export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
+  useStatsStore.setState((st) => ({ byId: { ...st.byId, [id]: fn(st.byId[id] ?? EMPTY) } }));
+}
+
 const watched = new Set<string>();
 const counted = new Set<string>();
 const CHUNK = 150;

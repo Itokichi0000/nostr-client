@@ -2,11 +2,14 @@ import { NDKEvent, NDKKind, getReplyTag } from "@nostr-dev-kit/ndk";
 import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 
 import { displayName, formatNumber, relativeTime, shortNpub } from "@/lib/format";
 import { ndk } from "@/nostr/ndk";
-import { useAccount } from "@/nostr/account";
+import { announce, feedback } from "@/lib/feedback";
+import { reactTo, repost } from "@/nostr/actions";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { remember } from "@/nostr/eventCache";
 import { useNoteStats, watchStats } from "@/nostr/stats";
 import { Txt } from "../Txt";
 import { NoteContent } from "./NoteContent";
@@ -43,34 +46,102 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   );
 }
 
-function Stats({ id }: { id: string }) {
-  const s = useNoteStats(id);
+function Action({
+  label,
+  count,
+  tone,
+  onPress,
+  a11y,
+}: {
+  label: string;
+  count: string;
+  tone: "dim" | "creme" | "encre";
+  onPress?: () => void;
+  a11y: string;
+}) {
   return (
-    <View className="flex-row gap-[18px]" accessibilityLabel={`返信 ${s.replies}、リポスト ${s.reposts}、いいね ${s.likes}、Zap ${s.zapSats} sats`}>
-      <Txt tone="dim" className="text-[12px]">
-        ↩ {s.replies}
-      </Txt>
-      <Txt tone={s.repostedByMe ? "creme" : "dim"} className="text-[12px]">
-        ⟲ {s.reposts}
-      </Txt>
-      <Txt tone={s.likedByMe ? "creme" : "dim"} className="text-[12px]">
-        ♥ {s.likes}
-      </Txt>
-      <Txt tone={s.zappedByMe ? "encre" : "dim"} className="text-[12px]">
-        ⚡ {formatNumber(s.zapSats)}
-      </Txt>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      disabled={!onPress}
+      hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+      onPress={onPress}
+    >
+      {({ pressed }) => (
+        <Txt tone={pressed ? "encre" : tone} className="text-[12px]">
+          {label} {count}
+        </Txt>
+      )}
+    </Pressable>
+  );
+}
+
+/** 返信・リポスト・いいね・Zap。読み取り専用のときは数だけ */
+function NoteActions({ event }: { event: NDKEvent }) {
+  const s = useNoteStats(event.id);
+  const canSign = useCanSign();
+
+  const run = (fn: () => Promise<void>, done: string) => () => {
+    fn()
+      .then(() => {
+        feedback.sent();
+        announce(done);
+      })
+      .catch((e: unknown) => {
+        feedback.error();
+        Alert.alert("送信できませんでした", e instanceof Error ? e.message : String(e));
+      });
+  };
+
+  const onRepost = () =>
+    Alert.alert("リポストしますか？", undefined, [
+      { text: "やめる", style: "cancel" },
+      { text: "リポスト", onPress: run(() => repost(event), "リポストしました") },
+    ]);
+
+  return (
+    <View className="flex-row gap-[18px]">
+      <Action
+        label="↩"
+        count={String(s.replies)}
+        tone="dim"
+        a11y={`返信 ${s.replies}件。返信する`}
+        onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : undefined}
+      />
+      <Action
+        label="⟲"
+        count={String(s.reposts)}
+        tone={s.repostedByMe ? "creme" : "dim"}
+        a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
+        onPress={canSign && !s.repostedByMe ? onRepost : undefined}
+      />
+      <Action
+        label="♥"
+        count={String(s.likes)}
+        tone={s.likedByMe ? "creme" : "dim"}
+        a11y={`いいね ${s.likes}件${s.likedByMe ? "、いいね済み" : ""}`}
+        onPress={canSign && !s.likedByMe ? run(() => reactTo(event), "いいねしました") : undefined}
+      />
+      <Action
+        label="⚡"
+        count={formatNumber(s.zapSats)}
+        tone={s.zappedByMe ? "encre" : "dim"}
+        a11y={`Zap ${s.zapSats} sats`}
+        onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : undefined}
+      />
     </View>
   );
 }
 
 /** 1 件の投稿（kind 1）。タップでスレッドへ */
 export function NoteBody({ event, showStats = true }: { event: NDKEvent; showStats?: boolean }) {
+  remember(event);
   return (
     <View className="gap-[6px]">
       <AuthorLine pubkey={event.pubkey} createdAt={event.created_at} />
       <ReplyContext event={event} />
       <NoteContent content={event.content} />
-      {showStats ? <Stats id={event.id} /> : null}
+      {showStats ? <NoteActions event={event} /> : null}
     </View>
   );
 }

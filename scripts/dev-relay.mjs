@@ -4,7 +4,7 @@
 //   npm run dev-relay -- --seed  … 付録A の見本と同じサンプルデータ入り
 // 既定は ws://localhost:7777。PORT=xxxx で変えられる。
 import { sha256 } from "@noble/hashes/sha2.js";
-import { finalizeEvent, getPublicKey, matchFilters, nip19, verifyEvent } from "nostr-tools";
+import { finalizeEvent, getPublicKey, matchFilters, nip04, nip19, nip59, verifyEvent } from "nostr-tools";
 import { WebSocketServer } from "ws";
 
 import { fakeBolt11 } from "./fake-bolt11.mjs";
@@ -219,6 +219,30 @@ function seed() {
   react(users.mika, n4, 30);
   react(users.taro, n4, 29);
   zap(users.tom, n4, 2100, 7, "勉強会の資料ありがとう！");
+
+  // DM（付録A の A-3・A-4）。NIP-17 は相手宛てと自分宛ての 2 通を包む
+  const dm = (from, to, minutesAgo, content) => {
+    const rumor = nip59.createRumor(
+      { kind: 14, created_at: now - minutesAgo * 60, content, tags: [["p", to.pk]] },
+      from.sk,
+    );
+    for (const recipient of [to, from]) {
+      store(nip59.createWrap(nip59.createSeal(rumor, from.sk, recipient.pk), recipient.pk));
+    }
+  };
+  dm(users.mika, users.me, 17, "今日の勉強会、何時からでしたっけ？");
+  dm(users.me, users.mika, 14, "19時からです！ハードウェアウォレットあれば持ってきてください");
+  dm(users.mika, users.me, 2, "了解です！じゃあ19時に四谷で");
+  dm(users.satoko, users.me, 25, "資料のリンク送ってもらえますか？");
+  dm(users.tom, users.me, 60 * 26, "チャネル開けましたか？");
+  dm(users.me, users.tom, 60 * 25, "チャネル開けました、ありがとう");
+  // 古い NIP-04 の DM（受信・表示だけ対応）
+  sign(users.taro, {
+    kind: 4,
+    created_at: now - 86400 * 3,
+    content: nip04.encrypt(users.taro.sk, users.me.pk, "また今度リレーの話しましょう"),
+    tags: [["p", users.me.pk]],
+  });
 
   return { me: users.me, n3 };
 }

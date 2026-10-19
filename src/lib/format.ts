@@ -45,7 +45,7 @@ export function displayName(profile: Record<string, unknown> | undefined | null,
 
 /**
  * npub / nprofile / 64桁の hex を公開鍵（hex）にする。読めなければ null。
- * NIP-05（name@domain）は非同期なので src/nostr/resolve.ts で扱う。
+ * NIP-05（name@domain）は非同期なので src/nostr/actions.ts の resolvePubkey で扱う。
  */
 export function pubkeyFromInput(input: string): string | null {
   const s = input.trim().replace(/^nostr:/, "");
@@ -65,4 +65,30 @@ export function hashList(items: string[]): string {
   let h = 5381;
   for (const s of items) for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return `${items.length}:${(h >>> 0).toString(36)}`;
+}
+
+/** 通知や DM の時刻：今日なら 19:07、昨日なら「昨日」、それより前は 10/16 */
+export function clockTime(unixSeconds: number, now = new Date()): string {
+  const d = new Date(unixSeconds * 1000);
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, now)) return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return "昨日";
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+/** nostr: 参照を読める形にする（nostr:npub1… → @npub1x8…k2q、nostr:note1… → [引用]） */
+export function readable(text: string): string {
+  return text.replace(/nostr:((?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)/gi, (_m, ref: string) => {
+    const pubkey = pubkeyFromInput(ref);
+    return pubkey ? `@${shortNpub(pubkey)}` : "[引用]";
+  });
+}
+
+/** 本文の冒頭（改行をつめて n 文字まで） */
+export function snippet(text: string | undefined, n = 28): string {
+  const s = readable(text ?? "").replace(/\s+/g, " ").trim();
+  return s.length > n ? `${s.slice(0, n)}…` : s;
 }

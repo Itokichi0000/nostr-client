@@ -19,3 +19,9 @@ export type RelayMode = "public" | "dev";
 /** 起動時のリレーモード。EXPO_PUBLIC_RELAY_MODE=dev で開発リレーだけに接続して起動する */
 export const INITIAL_RELAY_MODE: RelayMode =
   process.env.EXPO_PUBLIC_RELAY_MODE === "dev" ? "dev" : "public";
+
+/** リモート署名（NIP-46 nostrconnect://）でやり取りするリレー */
+export const NIP46_RELAY = "wss://relay.nsec.app";
+
+/** 日本語フィード（フェーズ5）で読む日本語圏のリレー */
+export const JAPANESE_RELAYS = ["wss://yabu.me", "wss://relay-jp.nostr.wirednet.jp", "wss://r.kojira.io"];

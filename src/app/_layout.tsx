@@ -16,17 +16,21 @@ import { CrtOverlay } from "@/components/CrtOverlay";
 import { MenuBar } from "@/components/MenuBar";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
+import { Services } from "@/nostr/Services";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-/** 保存済みのログインを読み込み、フォロー（kind 3）・プロフィール（kind 0）・リレー一覧（kind 10002）を購読し続ける */
+/**
+ * 保存済みのログインを読み込み、フォロー（kind 3）・プロフィール（kind 0）・リレー一覧（kind 10002）・
+ * DM 用リレー（kind 10050）・ミュート一覧（kind 10000）を購読し続ける
+ */
 function NostrSession() {
   useNDKSessionMonitor(sessionStorage, {
     profile: true,
     follows: true,
-    monitor: [NDKKind.RelayList],
+    monitor: [NDKKind.Contacts, NDKKind.RelayList, NDKKind.DirectMessageReceiveRelayList, NDKKind.MuteList],
   });
   return null;
 }
@@ -53,6 +57,12 @@ function Shell() {
           <Stack.Screen name="thread/[id]" />
           <Stack.Screen name="user/[pubkey]" />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="compose" />
+          <Stack.Screen name="dm/[pubkey]" />
+          <Stack.Screen
+            name="zap"
+            options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 0 }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!pubkey}>
           <Stack.Screen name="login" />
@@ -85,6 +95,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <NostrSession />
+        <Services />
         <Shell />
       </ThemeProvider>
     </SafeAreaProvider>

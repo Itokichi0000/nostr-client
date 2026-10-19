@@ -1,4 +1,5 @@
-// アプリの設定（テーマ・ブラウン管効果・リレー）。端末内にだけ保存する。
+// アプリの設定（テーマ・ブラウン管効果・効果音・リレー・ミュート・通知）。端末内にだけ保存する。
+// 秘密鍵や NWC 接続文字列はここに入れない（expo-secure-store 側）。
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -6,17 +7,32 @@ import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, type RelayMode } from "@/config/rel
 import type { ThemeId } from "@/theme/themes";
 import { kv } from "./kv";
 
+export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
+export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
+
 type Prefs = {
   themeId: ThemeId;
   crt: boolean;
+  sound: boolean;
   relayMode: RelayMode;
   relays: string[];
+  /** フェーズ5：本文にこの言葉を含む投稿を隠す */
+  mutedWords: string[];
+  /** フェーズ5：この人の投稿を隠す（端末内だけのミュート） */
+  mutedPubkeys: string[];
+  /** プッシュ通知の種類ごとのオン・オフ */
+  notify: Record<NotifyType, boolean>;
   setTheme: (id: ThemeId) => void;
   setCrt: (on: boolean) => void;
+  setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
   addRelay: (url: string) => void;
   removeRelay: (url: string) => void;
   resetRelays: () => void;
+  addMutedWord: (word: string) => void;
+  removeMutedWord: (word: string) => void;
+  toggleMutedPubkey: (pubkey: string) => void;
+  setNotify: (type: NotifyType, on: boolean) => void;
 };
 
 export const usePrefs = create<Prefs>()(
@@ -24,19 +40,43 @@ export const usePrefs = create<Prefs>()(
     (set) => ({
       themeId: "genesis",
       crt: true,
+      sound: true,
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
+      mutedWords: [],
+      mutedPubkeys: [],
+      notify: { reaction: true, reply: true, mention: true, repost: true, zap: true, dm: true },
       setTheme: (themeId) => set({ themeId }),
       setCrt: (crt) => set({ crt }),
+      setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),
       addRelay: (url) => set((s) => (s.relays.includes(url) ? s : { relays: [...s.relays, url] })),
       removeRelay: (url) => set((s) => ({ relays: s.relays.filter((r) => r !== url) })),
       resetRelays: () => set({ relays: DEFAULT_RELAYS }),
+      addMutedWord: (word) =>
+        set((s) => {
+          const w = word.trim();
+          return !w || s.mutedWords.includes(w) ? s : { mutedWords: [...s.mutedWords, w] };
+        }),
+      removeMutedWord: (word) => set((s) => ({ mutedWords: s.mutedWords.filter((w) => w !== word) })),
+      toggleMutedPubkey: (pubkey) =>
+        set((s) => ({
+          mutedPubkeys: s.mutedPubkeys.includes(pubkey)
+            ? s.mutedPubkeys.filter((p) => p !== pubkey)
+            : [...s.mutedPubkeys, pubkey],
+        })),
+      setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
     }),
     {
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
+      version: 1,
+      // 古い保存データに新しい項目の初期値を足す
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<Prefs>;
+        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
+      },
     },
   ),
 );
