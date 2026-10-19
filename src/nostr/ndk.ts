@@ -1,0 +1,28 @@
+import NDK from "@nostr-dev-kit/ndk";
+
+import { DEV_RELAY_URL } from "@/config/relays";
+import { usePrefs } from "@/lib/prefs";
+import { createCacheAdapter } from "./cache";
+
+/**
+ * アプリ全体で 1 つだけの NDK。起動時の設定（リレーモード・リレー一覧）で作る。
+ * リレーモードの切り替えは再起動後に反映する。
+ */
+function createNdk(): NDK {
+  const { relayMode, relays } = usePrefs.getState();
+  const dev = relayMode === "dev";
+
+  const ndk = new NDK({
+    // 開発モードではローカルのテストリレーだけに接続し、公開リレーには一切つながない
+    explicitRelayUrls: dev ? [DEV_RELAY_URL] : relays,
+    // NIP-65（アウトボックス）: フォローしている人の書き込みリレーから読む
+    enableOutboxModel: !dev,
+    autoConnectUserRelays: !dev,
+    relayConnectionFilter: dev ? (url) => url.replace(/\/$/, "") === DEV_RELAY_URL.replace(/\/$/, "") : undefined,
+    clientName: "sats-os-nostr",
+  });
+  ndk.cacheAdapter = createCacheAdapter(ndk);
+  return ndk;
+}
+
+export const ndk = createNdk();

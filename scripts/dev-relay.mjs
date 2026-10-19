@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// 開発用のローカルリレー（メモリ上だけ。再起動すると消える）。
+//   npm run dev-relay            … 空のリレー
+//   npm run dev-relay -- --seed  … 付録A の見本と同じサンプルデータ入り
+// 既定は ws://localhost:7777。PORT=xxxx で変えられる。
+import { sha256 } from "@noble/hashes/sha2.js";
+import { finalizeEvent, getPublicKey, matchFilters, nip19, verifyEvent } from "nostr-tools";
+import { WebSocketServer } from "ws";
+
+import { fakeBolt11 } from "./fake-bolt11.mjs";
+
+const PORT = Number(process.env.PORT ?? 7777);
+const SEED = process.argv.includes("--seed");
+
+/** @type {Map<string, import("nostr-tools").Event>} */
+const events = new Map();
+
+const isReplaceable = (k) => k === 0 || k === 3 || (k >= 10000 && k < 20000);
+const isEphemeral = (k) => k >= 20000 && k < 30000;
+
+function store(event) {
+  if (isEphemeral(event.kind)) return true;
+  if (isReplaceable(event.kind)) {
+    for (const [id, e] of events) {
+      if (e.kind === event.kind && e.pubkey === event.pubkey) {
+        if (e.created_at >= event.created_at) return false;
+        events.delete(id);
+      }
+    }
+  }
+  events.set(event.id, event);
+  return true;
+}
+
+function query(filters) {
+  const out = [];
+  for (const filter of filters) {
+    const matched = [...events.values()]
+      .filter((e) => matchFilters([filter], e))
+      .sort((a, b) => b.created_at - a.created_at);
+    out.push(...(filter.limit !== undefined ? matched.slice(0, filter.limit) : matched));
+  }
+  return [...new Map(out.map((e) => [e.id, e])).values()];
+}
+
+const wss = new WebSocketServer({ port: PORT });
+/** @type {Map<import("ws").WebSocket, Map<string, object[]>>} */
+const subs = new Map();
+
+wss.on("connection", (ws) => {
+  subs.set(ws, new Map());
+  const send = (msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+
+  ws.on("message", (data) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(data));
+    } catch {
+      return send(["NOTICE", "invalid: json"]);
+    }
+    const [type, ...rest] = msg;
+
+    if (type === "EVENT") {
+      const event = rest[0];
+      if (!verifyEvent(event)) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
+      const fresh = !events.has(event.id) && store(event);
+      send(["OK", event.id, true, fresh ? "" : "duplicate:"]);
+      if (!fresh) return;
+      for (const [client, clientSubs] of subs) {
+        for (const [subId, filters] of clientSubs) {
+          if (matchFilters(filters, event) && client.readyState === client.OPEN) {
+            client.send(JSON.stringify(["EVENT", subId, event]));
+          }
+        }
+      }
+    } else if (type === "REQ") {
+      const [subId, ...filters] = rest;
+      subs.get(ws).set(subId, filters);
+      for (const e of query(filters)) send(["EVENT", subId, e]);
+      send(["EOSE", subId]);
+    } else if (type === "CLOSE") {
+      subs.get(ws).delete(rest[0]);
+    } else if (type === "COUNT") {
+      const [subId, ...filters] = rest;
+      send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);
+    }
+  });
+
+  ws.on("close", () => subs.delete(ws));
+});
+
+// ─── サンプルデータ（付録A の見本と同じ内容） ─────────────────────────
+
+function seed() {
+  const now = Math.floor(Date.now() / 1000);
+  // 名前から決まる鍵（毎回同じ npub になる）。開発専用なので公開リレーには出さないこと
+  const key = (name) => sha256(new TextEncoder().encode(`sats-os-nostr-dev:${name}`));
+  const users = {
+    me: { name: "ましゅ〜", about: "Sats-OS の中の人。TBB・TERAKOYA++" },
+    mika: { name: "hodler_mika", about: "セルフカストディ勉強中" },
+    tom: { name: "lnとむ", about: "ライトニングノード運用" },
+    taro: { name: "ノード太郎", about: "リレーとノードの話が好き" },
+    satoko: { name: "サトコ", about: "TERAKOYA++ 参加者" },
+  };
+  for (const u of Object.values(users)) u.sk = key(u.name);
+  for (const u of Object.values(users)) u.pk = getPublicKey(u.sk);
+
+  const sign = (user, template) => {
+    const e = finalizeEvent({ tags: [], content: "", ...template }, user.sk);
+    store(e);
+    return e;
+  };
+
+  for (const [id, u] of Object.entries(users)) {
+    sign(u, {
+      kind: 0,
+      created_at: now - 86400 * 30,
+      content: JSON.stringify({ name: u.name, display_name: u.name, about: u.about, nip05: `${id}@dev.local` }),
+    });
+  }
+  // 自分は全員をフォロー
+  sign(users.me, {
+    kind: 3,
+    created_at: now - 86400 * 7,
+    tags: [users.mika, users.tom, users.taro, users.satoko].map((u) => ["p", u.pk]),
+  });
+  sign(users.me, {
+    kind: 10002,
+    created_at: now - 86400 * 7,
+    tags: [["r", `ws://localhost:${PORT}`]],
+  });
+
+  const note = (user, minutesAgo, content, tags = []) =>
+    sign(user, { kind: 1, created_at: now - minutesAgo * 60, content, tags });
+  const react = (user, target, minutesAgo) =>
+    sign(user, {
+      kind: 7,
+      created_at: now - minutesAgo * 60,
+      content: "+",
+      tags: [
+        ["e", target.id],
+        ["p", target.pubkey],
+      ],
+    });
+  const zap = (from, target, sats, minutesAgo, comment = "") => {
+    const request = finalizeEvent(
+      {
+        kind: 9734,
+        created_at: now - minutesAgo * 60,
+        content: comment,
+        tags: [
+          ["p", target.pubkey],
+          ["e", target.id],
+          ["amount", String(sats * 1000)],
+        ],
+      },
+      from.sk,
+    );
+    // 本来は LNURL サーバーが署名する。開発用なので送り手の鍵で代用する
+    sign(from, {
+      kind: 9735,
+      created_at: now - minutesAgo * 60,
+      tags: [
+        ["p", target.pubkey],
+        ["e", target.id],
+        ["bolt11", fakeBolt11(sats, now - minutesAgo * 60)],
+        ["description", JSON.stringify(request)],
+      ],
+    });
+  };
+  const reply = (user, minutesAgo, content, parent, root = parent) =>
+    note(user, minutesAgo, content, [
+      ["e", root.id, "", "root"],
+      ...(parent.id !== root.id ? [["e", parent.id, "", "reply"]] : []),
+      ["p", parent.pubkey],
+    ]);
+
+  const n1 = note(users.mika, 3, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。");
+  const n2 = note(
+    users.tom,
+    12,
+    "ノードのチャネル整理完了。手数料の設定ちょっと見直した。\nhttps://placehold.co/600x300/2a1d10/9a7a52.png",
+  );
+  const n3 = note(users.taro, 40, "リレーを日本向けに絞ったらタイムラインがだいぶ快適になった。");
+  const n4 = note(users.me, 90, "TBBカフェ、来週オープンです");
+  note(users.satoko, 60 * 26, `nostr:${nip19.npubEncode(users.me.pk)} 次のTERAKOYA++いつですか？`, [["p", users.me.pk]]);
+  sign(users.mika, {
+    kind: 6,
+    created_at: now - 60 * 25,
+    content: JSON.stringify(n4),
+    tags: [
+      ["e", n4.id],
+      ["p", n4.pubkey],
+    ],
+  });
+
+  // n1: 返信 4・リポスト 2・いいね 18・Zap 2,100
+  const r1 = reply(users.taro, 2, "参加します！初心者でも大丈夫ですか？", n1);
+  reply(users.mika, 1, "大丈夫です！手ぶらでどうぞ", r1, n1);
+  reply(users.satoko, 2, "行きたい…！", n1);
+  reply(users.tom, 1, "資料あとで共有します", n1);
+  for (const [i, u] of [users.tom, users.taro].entries()) {
+    sign(u, { kind: 6, created_at: now - 60 - i, content: JSON.stringify(n1), tags: [["e", n1.id], ["p", n1.pubkey]] });
+  }
+  react(users.me, n1, 2);
+  for (let i = 0; i < 17; i++) {
+    react({ sk: key(`fan-${i}`) }, n1, 2);
+  }
+  zap(users.me, n1, 2100, 2, "勉強会の資料ありがとう！");
+
+  // n2: 返信 1・いいね 7・Zap 500
+  reply(users.mika, 8, "おつかれさま！", n2);
+  for (let i = 0; i < 7; i++) {
+    react({ sk: key(`fan2-${i}`) }, n2, 5);
+  }
+  zap(users.taro, n2, 500, 6);
+
+  // 自分の投稿への反応（フェーズ3の通知の確認用）
+  react(users.mika, n4, 30);
+  react(users.taro, n4, 29);
+  zap(users.tom, n4, 2100, 7, "勉強会の資料ありがとう！");
+
+  return { me: users.me, n3 };
+}
+
+wss.on("listening", () => {
+  console.log(`[dev-relay] ws://localhost:${PORT} で待ち受け中`);
+  if (SEED) {
+    const { me } = seed();
+    console.log(`[dev-relay] サンプルデータ ${events.size} 件を入れました`);
+    console.log(`[dev-relay] このnpubでログイン: ${nip19.npubEncode(me.pk)}`);
+  }
+});
