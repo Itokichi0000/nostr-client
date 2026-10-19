@@ -6,7 +6,7 @@
 // Bundle ID は IOS_BUNDLE_ID で上書きできる（個人チームで「使えない」と言われたとき用）。
 const fs = require("node:fs");
 const path = require("node:path");
-const { withFinalizedMod } = require("expo/config-plugins");
+const { withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
 
 // ほかのプラグインがすべて書き終わったあとに、.entitlements から aps-environment を消す
 const withoutPush = (config) =>
@@ -24,6 +24,41 @@ const withoutPush = (config) =>
     },
   ]);
 
+// iOS 27 の SDK でビルドすると、UIScene（シーン）を使わないアプリは起動した直後に止まる
+// （_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption）。
+// SDK 57 のひな形はまだシーンを使っていないので、SDK 58 のひな形と同じ形に直す。
+// 画面（window）を作るのは AppDelegate ではなく、expo に入っている ExpoAppSceneDelegate にまかせる。
+const withSceneDelegate = (config) => {
+  config = withInfoPlist(config, (c) => {
+    c.modResults.UIApplicationSceneManifest = {
+      UIApplicationSupportsMultipleScenes: false,
+      UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [
+          {
+            UISceneConfigurationName: "Default Configuration",
+            UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate",
+          },
+        ],
+      },
+    };
+    return c;
+  });
+  return withAppDelegate(config, (c) => {
+    let src = c.modResults.contents;
+    if (src.includes("class SceneDelegate")) return c;
+    const startInAppDelegate =
+      /\n[ \t]*window = UIWindow\(frame: UIScreen\.main\.bounds\)\n[ \t]*factory\.startReactNative\([\s\S]*?launchOptions: launchOptions\)\n/;
+    if (c.modResults.language !== "swift" || !src.includes("class AppDelegate: ExpoAppDelegate {") || !startInAppDelegate.test(src)) {
+      throw new Error("SceneDelegate: AppDelegate.swift が思っていた形ではありません");
+    }
+    src = src
+      .replace("class AppDelegate: ExpoAppDelegate {", "class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {")
+      .replace(startInAppDelegate, "\n");
+    c.modResults.contents = src + "\nclass SceneDelegate: ExpoAppSceneDelegate {}\n";
+    return c;
+  });
+};
+
 module.exports = ({ config }) => {
   const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL;
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
@@ -31,6 +66,6 @@ module.exports = ({ config }) => {
   return {
     ...config,
     ios: { ...config.ios, bundleIdentifier },
-    plugins: pushEnabled ? config.plugins : [...(config.plugins ?? []), withoutPush],
+    plugins: [...(config.plugins ?? []), withSceneDelegate, ...(pushEnabled ? [] : [withoutPush])],
   };
 };
