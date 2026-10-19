@@ -1,0 +1,766 @@
+# Nostr iPhoneクライアント 指示書（Claude Code向け）
+
+更新日：2026-10-19 / 作成者：ましゅ〜（Matthew）
+
+このファイル1つに、企画・仕様・デザイン・作業ルール・画面の見本（付録A）をすべてまとめています。リポジトリ直下に `CLAUDE.md` として置くか、このまま読み込んで作業を始めてください。
+
+---
+
+## 0. Claude Codeへの作業ルール（最初に読む）
+
+- 5章のフェーズ順に実装する。1フェーズ終わるごとに、実装内容と実機での確認手順を報告して止まる
+- 着手前に、そのフェーズの実装計画（ファイル構成、追加ライブラリ）を提示し、承認を得てから書く
+- ライブラリを追加するときは理由を説明し、メンテナンスが続いているオープンソースを優先する。無料で使えるUIライブラリ・アイコン・フォント（GitHub公開のものなど）は積極的に使い、採用したものはREADMEにライセンスとあわせて記録する
+- 4章のセキュリティルールを必ず守る（nsec・NWC接続文字列を記録しない、暗号処理を自前実装しない）
+- Nostrの処理はNDK Mobileを使い、プロトコルを独自実装しない。迷ったらNIPs原文（https://github.com/nostr-protocol/nips）を確認する
+- 開発時は公開リレーに投稿しすぎないよう、テスト用のリレー（ローカルリレー等）を使える設定にする
+- 通知サーバーは同じリポジトリの `server/` フォルダに分け、アプリとは別に起動・テストできるようにする。通知用の鍵や設定値は `.env` で管理し、Gitに入れない
+- 型エラーとLintエラーがない状態で各フェーズを終える
+- 見た目は7章と付録Aの見本HTMLに合わせる。各フェーズの終わりに画面のスクリーンショットを撮り、見本と見比べてから報告する
+- 【要確認】と書いた箇所は仮の値で進め、フェーズ報告のたびに一覧で示す
+
+---
+
+## 1. 概要とコンセプト
+
+自分専用のNostrクライアントをiPhoneアプリとして作り、TestFlightで自分のiPhoneに入れて毎日使う。目的は「見たいものだけを、自分好みの見た目と操作感で見る」こと。最初はApp Store公開を目指さない。
+
+- 利用者：自分1人（将来、周りの仲間に配る可能性はある）
+- 成功の基準：普段のNostrの閲覧・投稿・DM・Zapが、既存クライアントを開かずにこのアプリだけで済む
+- 見た目：本人の個人サイト「Sats-OS」と同じスタイル。「Sats-OSの中で動くnostrアプリ」として見せる
+
+## 2. 前提と要確認事項
+
+前提（決定済み）：
+
+- React Native（Expo）＋TypeScriptで作る（本人の自作ウォレットと同じ技術・同じTestFlight配布にそろえる）
+- MacBookで開発し、EAS BuildでビルドしてTestFlightで配布する
+- 秘密鍵はできるだけアプリに持たせない（4章）
+- 見た目は個人サイト（Sats-OS）と同じスタイルにそろえる（7章）
+
+【要確認】（決まるまでは仮の値で進める）：
+
+- 「自分専用」にする一番の理由（見たい人だけのフィード、キーワードフィルタ、日本語リレー中心など）→ フェーズ5の中身が決まる
+- 鍵の持ち方：Clave（NIP-46）に任せるか、アプリ内のKeychainに保存するか → 両方実装し、初期値はリモート署名
+- Apple Developer Program（年額有料、TestFlightに必要）の登録状況
+- アプリ名 → 仮に `[アプリ名]`
+- 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
+
+## 3. 技術スタック
+
+Nostr部分はNDK Mobileに任せ、プロトコルを自前実装しない。NDK MobileはReact Native/Expo向けのNDKで、複数の署名方式、SQLiteキャッシュ、自動再接続、Reactフックを備える。
+
+| 項目 | 採用 | 理由・メモ |
+| --- | --- | --- |
+| フレームワーク | Expo（React Native）+ TypeScript | 自作ウォレットと統一 |
+| 画面遷移 | Expo Router | ファイルベースのタブ・モーダル |
+| Nostr | @nostr-dev-kit/ndk-mobile | 署名、キャッシュ、購読管理、NIP-65アウトボックス |
+| 鍵の保存 | expo-secure-store + expo-local-authentication | iOS Keychain + Face ID |
+| リモート署名 | NIP-46（NDKの署名機能） | Clave等の署名アプリと連携 |
+| Zap | NIP-57 + NIP-47（Nostr Wallet Connect） | 手持ちウォレットから支払い |
+| 通知（アプリ側） | expo-notifications | Expo Pushトークンの取得と受信 |
+| 通知サーバー | Node.js + NDK（`server/`） | リレーを購読してExpo Push Service経由でAPNsへ |
+| スタイル | NativeWind（Tailwind）＋テーマ定義 | 7章のトークンをテーマに集約 |
+| フォント | Jacquard 12、DotGothic16（Google Fonts、OFL） | expo-fontで読み込む |
+| タイムライン描画 | @shopify/flash-list | 長いリストを軽く表示 |
+| 画像 | expo-image | キャッシュ付き表示 |
+| 触覚 | expo-haptics | Zap送信時など |
+| ビルド・配布 | EAS Build + TestFlight | |
+
+構成のイメージ：
+
+```
+┌─ iPhoneアプリ（Expo + TypeScript）──────────────┐
+│  画面（Expo Router + NativeWind）               │
+│        ↓                                        │
+│  NDK Mobile（購読・署名・Zap）  ──→ Nostrリレー群 │
+│        ↓              ↓         ──→ Clave（NIP-46で署名だけ返す）
+│  SQLiteキャッシュ   Keychain     ──→ NWCウォレット（Zapの支払い）
+│                   （方式3のみ）                  │
+└─────────────────────────────────────────────────┘
+
+通知： Nostrリレー群 → 通知サーバー（server/）→ Expo Push Service → APNs → iPhone
+```
+
+同じ構成（Expo、Expo Router、NativeWind、NDK Mobile、expo-secure-store）で作られたオープンソースのNostrアプリ「Klk」（https://github.com/espetro/klk）があり、参考にできる。
+
+## 4. 鍵管理とセキュリティ
+
+推奨はNIP-46で署名を外部アプリに任せ、このアプリには秘密鍵（nsec）を一切持たせない方式。iPhone向けにはClaveというNIP-46署名アプリがあり、鍵はiPhoneのKeychainに置かれ、連携アプリには署名だけが返る。
+
+ログイン方式は3つ用意する。
+
+1. 読み取り専用：npubだけ入力。閲覧のみで、開発初期はこれで動かす
+2. リモート署名（推奨）：`bunker://` または `nostrconnect://` でClave等と接続
+3. アプリ内保存：nsecをexpo-secure-store（Keychain）に保存し、署名のたびにFace IDで確認
+
+必須ルール：
+
+- nsecやNWC接続文字列を、ログ出力・AsyncStorage・ソースコード・Gitに入れない
+- 署名と暗号処理はNDKに任せ、自前で実装しない
+- 新しい鍵の生成機能は作らない（既存アカウントでログインする）
+
+## 5. 機能要件（フェーズ別）
+
+5フェーズに分け、各フェーズが終わるごとに実機（TestFlight）で使って確認してから次へ進む。
+
+| フェーズ | 内容 | 完了条件 |
+| --- | --- | --- |
+| 1. 読む | npubで読み取り専用ログイン、フォロー（kind 3）のタイムライン、プロフィール（kind 0）、スレッド表示、画像表示、リレー設定（NIP-65）。7章のテーマ・フォント・メニューバー・下部メニューもここで作る | 自分のフォローTLを快適にスクロールできる |
+| 2. 書く | 署名方式の接続（4章）、投稿（kind 1）、返信、リアクション（kind 7）、リポスト（kind 6）、メンション（nostr: URI） | 日常の投稿・返信がこのアプリで済む |
+| 3. DMと通知 | DM（NIP-17）の送受信、通知タブ、通知サーバーによるプッシュ通知（いいね・返信・メンション・リポスト・Zap・DM）。詳細は5-2章 | アプリを閉じていても、反応とDMに気づける |
+| 4. Zap | NWCでウォレット接続、Zap送信（NIP-57）、受け取ったZapの表示 | Zapを送れる |
+| 5. 自分専用機能 | 【要確認】。候補：特定の人だけのフィード（NIP-51リスト）、キーワードフィルタ・ミュート、日本語リレー優先、ビットコイン話題専用タブ | 既存クライアントを開かなくなる |
+
+やらないこと（初期）：App Store公開、Android対応、新規アカウント作成、長文記事（NIP-23）の作成、メディアのアップロード（Blossom）。
+
+## 5-2. DMと通知の仕組み
+
+DMはNIP-17で暗号化してやり取りし、通知はアプリとは別の小さな通知サーバーがリレーを見張ってiPhoneへプッシュする。iPhoneはアプリを閉じるとリレーとの接続が切れるため、アプリ単体では閉じている間のいいねやDMに気づけない。
+
+### DM
+
+- NIP-17（NIP-44暗号化＋NIP-59ギフトラップ）で送受信する。古いNIP-04のDMは受信して表示だけ対応し（一覧に「NIP-04 旧形式」と表示）、送信には使わない
+- DMを受け取るリレーの一覧（kind 10050）を設定画面で管理する
+- リモート署名（Clave）の場合、DMの復号もClaveに依頼する。会話を開くたびに復号の依頼が増える点に注意し、復号済みの本文は端末内にだけ保存する
+- 画面：会話一覧と会話画面。既読・未読は端末内で管理する
+
+### プッシュ通知
+
+1. 通知サーバーが複数のリレーを常時購読し、自分の公開鍵宛て（pタグ）のイベントを拾う
+2. 対象：リアクション（kind 7）、返信・メンション（kind 1）、リポスト（kind 6）、Zap受領（kind 9735）、DM（kind 1059）
+3. 該当イベントが来たら、Expo Push Service経由でAPNs（Appleのプッシュ通知）へ送る
+4. 通知をタップすると、該当の投稿・会話画面が開く
+
+- 表示例：「〇〇さんがいいねしました」＋投稿の冒頭。DMは本文を載せず「新しいDMが届きました」だけ（サーバーは暗号文を読めない）。付録Aの `Push` を参照
+- サーバーに秘密鍵は置かない。npubだけで動き、監視するのは自分の公開鍵だけ
+- 実装：Node.js + NDK。アプリから通知用トークンを登録するAPIを1つ持つ
+- 通知の種類ごとのオン・オフと、重複通知の防止（同じイベントは1回だけ）を設定画面とサーバーで扱う
+- 置き場所は【要確認】。常時接続が必要なので、Vercelのようなサーバーレスは向かない
+- 参考：Nosの通知サービス（https://github.com/planetary-social/nos-notification-service-go）。ユーザーのリレーと端末トークンを受け取り、リレーのイベントを処理してAPNsに通知を送る構成
+
+## 6. 画面構成
+
+下部メニュー4つ（01 Feed・02 DM・03 Alerts・04 Me）と、上に重ねて開く画面で構成する。
+
+| 画面 | 種類 | 内容 | フェーズ | 見本 |
+| --- | --- | --- | --- | --- |
+| ログイン | 初回のみ | 読み取り専用 / リモート署名 / アプリ内保存を選ぶ | 1〜2 | なし（7章のスタイルで作る） |
+| ホーム（Feed） | タブ | タイムライン。上部でフィード切り替え（フォロー、自分専用フィード） | 1、5 | A-1 |
+| スレッド | 重ね表示 | 投稿と返信のツリー | 1 | なし |
+| ユーザー | 重ね表示 | プロフィール、投稿一覧、フォロー・DMボタン | 1、3 | なし |
+| 投稿作成 | モーダル | 新規投稿・返信 | 2 | なし |
+| DM一覧 | タブ | 会話の一覧、未読バッジ | 3 | A-3 |
+| DM会話 | 重ね表示 | メッセージのやり取り | 3 | A-4 |
+| 通知（Alerts） | タブ | いいね、返信・メンション、リポスト、Zap | 3 | A-2 |
+| Zap | シート | 金額選択（21・210・2,100などのプリセット）、コメント、送信 | 4 | なし |
+| プロフィール（Me） | タブ | 自分の投稿一覧 | 1 | なし |
+| 設定 | 重ね表示（Meから） | アカウント、リレー、DM用リレー、通知のオン・オフ、ウォレット接続（NWC）、フィルタ、テーマ、ブラウン管効果のオン・オフ | 1〜5 | なし |
+
+見本のない画面は、7章の部品を組み合わせて同じ見た目で作る。
+
+## 7. デザイン（Sats-OSスタイル）
+
+見た目は本人の個人サイト（Sats-OS）と同じスタイルにそろえ、「Sats-OSの中で動くnostrアプリ」として見せる。付録Aの見本HTMLが正解の見た目。
+
+### 色（Genesisテーマ・既定）
+
+| トークン | 値 | 用途 |
+| --- | --- | --- |
+| papier | #120e09 | 背景・ウィンドウ |
+| bg-lo | #0c0906 | メニューバー・下部メニューの背景、入力欄 |
+| grid | #2a1d10 | 未読行・相手の吹き出し・画像の枠内 |
+| rouille | #7e2a16 | 大きな数字・見出しの影、主ボタンの影 |
+| braise | #d9481c | ウィンドウの影、番号（01〜04）、状態表示、未読バッジ |
+| encre | #f7931a | 枠線・主ボタン・強調・名前・選択中のメニュー |
+| creme | #f3e3c3 | 文字 |
+| dim | #9a7a52 | ラベル・補足・時刻 |
+| line | #5a4020 | 細い区切り線（破線）・非選択ボタンの枠 |
+
+テーマはサイトと同じ6種類を設定画面で切り替えられるようにする。トークン名は共通で、値だけ差し替える。
+
+| テーマ | papier | grid | rouille | braise | encre | creme | dim | line | bg-lo |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Genesis（既定） | #120e09 | #2a1d10 | #7e2a16 | #d9481c | #f7931a | #f3e3c3 | #9a7a52 | #5a4020 | #0c0906 |
+| Cold Storage | #0a1220 | #14243a | #1d3a5c | #3b7fc4 | #8fd3ff | #e6f6ff | #6f8fb0 | #24405f | #060b14 |
+| Lightning | #120a1a | #24143a | #4a2a6e | #9b4dff | #ffd31a | #fff6c8 | #a08bb8 | #3d2760 | #0a0610 |
+| Mempool | #0a140c | #13261a | #1f4a2a | #3fa34d | #b8f046 | #eaffd0 | #7fa078 | #24452c | #050b06 |
+| Paper Wallet（明るい） | #efe6d2 | #e0d4ba | #cdb994 | #b5452a | #3a2c1c | #0e0a06 | #7a6448 | #cdb994 | #e0d4ba |
+| Fiat | #1a1a1a | #262626 | #3a3a3a | #6a6a6a | #a0a0a0 | #d0d0d0 | #808080 | #3a3a3a | #111111 |
+
+Paper Walletだけは明るいテーマなので、主ボタンの上の文字色は papier（#efe6d2）にする。
+
+### 文字
+
+- 見出し・大きな数字・下部メニューの英語ラベル：Jacquard 12（ピクセルのブラックレター）。見出しと数字には rouille の影（4px 4px 0、ぼかしなし）
+- 本文・ラベル・ボタン：DotGothic16（ドットフォント、日本語対応）
+- 主な大きさ：画面見出し 52px、メニューバーのロゴ 22〜26px、下部メニューのラベル 24px、名前 15px、本文 14px、補足 11〜12px
+
+### 部品
+
+- **メニューバー**（最上部、高さ36）：左に ₿（encre）＋「Sats-OS」＋「/ nostr」（dim）。右にブロック高（四角いLEDが encre で光る）。下に encre の2px線。ブロック高は接続中リレーやmempool.spaceから取る【要確認：取得元】
+- **パスバー**（高さ30）：`~/nostr / home.feed` のように現在地を表示。右に「ESC — 一覧」などの戻り先、またはリレー数
+- **ウィンドウ**：本体はすべてウィンドウの中に置く。encre の3px枠、ぼかしなしの影 6px 6px 0 braise。タイトルバーは3列で、左に状態（`● live`、`⚡ 5 new`、`■ NIP-17` など braise）、中央にファイル名風のタイトル、右に `−＋×`（dim、飾り）
+- **下部メニュー**（高さ92、下に22の余白）：4等分。各マスに番号（01〜04、braise）、英語ラベル（Jacquard 12）、日本語の補足（10px、dim）。選択中のマスは encre で塗りつぶし、文字は papier。未読数は番号の横に braise の四角いバッジ
+- **ボタン**：角丸なし。主ボタンは encre 塗り＋papier 文字＋影 4px 4px 0 rouille。普通のボタンは line の2px枠。選択中のフィルタは encre 塗り
+- **区切り**：一覧の行の間は line の1px破線
+- **タグ**（通知）：ZAP は encre 塗り、LIKE は braise 枠、REPLY は creme 枠、REPOST・MENTION は dim 枠。小さく四角い
+- **吹き出し**（DM）：相手は grid 塗り＋line 2px枠、自分は encre 塗り＋papier 文字＋rouille の影。角丸なし。上に `mika · 18:02` のような名前と時刻
+- **入力欄**：bg-lo 塗り＋line 2px枠、先頭に `>`（encre）、プレースホルダーは `message_`
+- **bitty**：本人のキャラクター。小さなドット絵で、ホームのウィンドウのフチに座っている。見本は仮のドット絵なので、個人サイトで使っているbittyのスプライトに差し替える【要確認：スプライト素材】
+- **ブラウン管効果**：画面の縁を暗くする内側の影（inset 0 0 140px rgba(0,0,0,0.85)）と、うっすらした走査線（1px暗い線を3px間隔）。設定でオフにできる
+
+### 動き
+
+- なめらかに動かさず「コマ送り」にする（CSSの steps のような段階的な動き）。ウィンドウの開閉、ボタンの塗りつぶし、タブの切り替えに使う
+- Zap送信時、新しい通知の到着時に触覚フィードバック（expo-haptics）
+- 効果音はサイトと同じ系統の短い合成音（ビープやクリック）。設定でオフにできる
+- iOSの「視差効果を減らす」がオンなら動きを止める
+- 文字サイズはiOSの設定（Dynamic Type）に追従させる。ただしJacquard 12の飾り見出しは大きくなりすぎないよう上限を設ける
+
+### プッシュ通知の見た目について
+
+ロック画面に出る通知は、iPhoneの仕組み上、枠や文字の見た目を変えられない。決められるのはアプリのアイコンと文言だけ。アイコンは papier の地に encre の枠と ₿（Jacquard 12）。
+
+## 8. 開発・配布フロー
+
+1. 準備：MacBookにXcode、Node.js、Expoアカウント、GitHubリポジトリを用意。Apple Developer Programに登録する
+2. 雛形作成：Expo（TypeScript、Expo Router）のプロジェクトを作り、このファイルをリポジトリの `CLAUDE.md` として置く
+3. 開発中の確認：NDK MobileはSQLiteなどネイティブ機能を使うため、Expo Goではなく開発ビルド（expo-dev-client）でシミュレーターと実機を確認する
+4. フェーズ完了ごと：EAS Buildでビルドし、TestFlightで実機に配信して数日使う
+5. 気づいた点をこのファイルに追記し、次のフェーズに進む
+
+READMEには、初心者向けに「開発ビルドの起動方法」「EAS BuildとTestFlightへの配信手順」「通知サーバーの起動方法」を書く。
+
+## 9. 参考リポジトリ
+
+| 名前 | 何に使うか |
+| --- | --- |
+| NDK（https://github.com/nostr-dev-kit/ndk） | Nostr処理の本体。ndk-mobileを含む |
+| ndk-mobile-sample（https://github.com/pablof7z/ndk-mobile-sample） | NDK Mobileの最小サンプル |
+| Olas（https://github.com/pablof7z/snapstr） | NDK Mobileで作られた実アプリ |
+| Klk（https://github.com/espetro/klk） | Expo + NativeWind + NDK Mobileの構成例 |
+| Clave（https://github.com/DocNR/clave） | iOSのNIP-46署名アプリ（連携相手） |
+| nos-notification-service-go（https://github.com/planetary-social/nos-notification-service-go） | 通知サーバーの構成例（リレー購読→APNs） |
+| NIPs（https://github.com/nostr-protocol/nips） | Nostr仕様の原文 |
+
+---
+
+## 付録A 画面の見本（HTML）
+
+5画面の見本です。390×844（iPhoneの画面サイズ）のHTMLで、ブラウザで開けばそのまま見た目を確認できます。React Nativeでこの見た目を再現してください。HTMLをそのまま使うのではなく、7章のトークンと部品として作り直すこと。
+
+- 投稿・名前・数字はすべて仮のサンプル
+- 最上部の44pxの空白はiPhoneのステータスバーの領域（アプリ側では SafeArea で扱う）
+- `₿`・`⚡`・`♥`・`↩`・`⟲` などの記号は仮。アイコンライブラリ（無料のピクセル風アイコンなど）に置き換えてよい
+
+
+### A-1 ホーム（Feed）
+
+```html
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Sats-OS nostr ホーム</title>
+<link href="https://fonts.googleapis.com/css2?family=Jacquard+12&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0c0906}
+a{color:#f7931a}a:hover{color:#f3e3c3}
+</style>
+</head>
+<body>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #120e09; box-shadow: inset 0 0 140px rgba(0,0,0,0.85); color: #f3e3c3; font-family: 'DotGothic16', monospace; display: flex; flex-direction: column; overflow: hidden; position: relative; padding-top: 44px">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)"></div>
+
+<div style="height: 36px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; background: #0c0906; border-bottom: 2px solid #f7931a">
+<div style="display: flex; align-items: baseline; gap: 6px">
+<span style="font-family: 'Jacquard 12', serif; font-size: 26px; line-height: 1; color: #f7931a">₿</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 22px; line-height: 1">Sats-OS</span>
+<span style="font-size: 12px; color: #9a7a52">/ nostr</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px">
+<span aria-hidden="true" style="width: 8px; height: 8px; background: #f7931a; box-shadow: 0 0 6px #f7931a"></span>969,834
+</div>
+</div>
+
+<div style="height: 30px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 12px; color: #9a7a52">
+<span>~/nostr / <span style="color: #f3e3c3">home.feed</span></span>
+<span>3 relays</span>
+</div>
+
+<section aria-label="タイムライン" style="flex: 1; min-height: 0; margin: 4px 18px 18px 12px; border: 3px solid #f7931a; box-shadow: 6px 6px 0 #d9481c; background: #120e09; display: flex; flex-direction: column; position: relative">
+
+<svg aria-hidden="true" width="36" height="30" viewBox="0 0 12 10" shape-rendering="crispEdges" style="position: absolute; top: -33px; right: 26px"><rect x="3" y="0" width="6" height="1" fill="#f7931a"></rect><rect x="2" y="1" width="8" height="1" fill="#f7931a"></rect><rect x="1" y="2" width="10" height="4" fill="#f7931a"></rect><rect x="2" y="6" width="8" height="1" fill="#f7931a"></rect><rect x="3" y="7" width="6" height="1" fill="#f7931a"></rect><rect x="3" y="2" width="1" height="2" fill="#120e09"></rect><rect x="8" y="2" width="1" height="2" fill="#120e09"></rect><rect x="5" y="5" width="2" height="1" fill="#120e09"></rect><rect x="3" y="8" width="1" height="1" fill="#f7931a"></rect><rect x="8" y="8" width="1" height="1" fill="#f7931a"></rect><rect x="2" y="9" width="2" height="1" fill="#f7931a"></rect><rect x="8" y="9" width="2" height="1" fill="#f7931a"></rect></svg>
+
+<div style="height: 30px; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 10px; border-bottom: 3px solid #f7931a; font-size: 12px">
+<span style="color: #d9481c">● live</span>
+<span style="text-align: center; font-size: 14px">home.feed</span>
+<span style="text-align: right; color: #9a7a52; letter-spacing: 0.3em">−＋×</span>
+</div>
+
+<nav aria-label="フィード切り替え" style="display: flex; gap: 6px; padding: 10px; border-bottom: 1px dashed #5a4020">
+<button style="height: 32px; padding: 0 10px; border: 2px solid #f7931a; background: #f7931a; color: #120e09; font-family: inherit; font-size: 13px">フォロー</button>
+<button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">₿トピック</button>
+<button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">日本語</button>
+<button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">TBB</button>
+</nav>
+
+<div style="flex: 1; overflow: hidden">
+
+<article style="padding: 12px; border-bottom: 1px dashed #5a4020; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; gap: 8px; align-items: baseline">
+<span style="color: #f7931a; font-size: 15px">hodler_mika</span>
+<span style="font-size: 11px; color: #9a7a52">npub1x8…k2q · 3m</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.65">今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。</p>
+<div style="display: flex; gap: 18px; font-size: 12px; color: #9a7a52">
+<span>↩ 4</span><span>⟲ 2</span><span style="color: #f3e3c3">♥ 18</span><span style="color: #f7931a">⚡ 2,100</span>
+</div>
+</article>
+
+<article style="padding: 12px; border-bottom: 1px dashed #5a4020; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; gap: 8px; align-items: baseline">
+<span style="color: #f7931a; font-size: 15px">lnとむ</span>
+<span style="font-size: 11px; color: #9a7a52">npub1q4…7vd · 12m</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.65">ノードのチャネル整理完了。手数料の設定ちょっと見直した。</p>
+<div style="height: 110px; border: 2px solid #5a4020; background: #2a1d10; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #9a7a52">[ image.png ]</div>
+<div style="display: flex; gap: 18px; font-size: 12px; color: #9a7a52">
+<span>↩ 1</span><span>⟲ 0</span><span>♥ 7</span><span>⚡ 500</span>
+</div>
+</article>
+
+<article style="padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; gap: 8px; align-items: baseline">
+<span style="color: #f7931a; font-size: 15px">ノード太郎</span>
+<span style="font-size: 11px; color: #9a7a52">npub1m2…a9c · 40m</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.65">リレーを日本向けに絞ったらタイムラインがだいぶ快適になった。</p>
+</article>
+
+</div>
+
+<a href="#" style="position: absolute; right: 12px; bottom: 12px; height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 6px; background: #f7931a; color: #120e09; text-decoration: none; font-size: 14px; box-shadow: 4px 4px 0 #7e2a16">＋ new.note</a>
+</section>
+
+<nav aria-label="メインメニュー" style="height: 92px; flex: none; box-sizing: border-box; padding-bottom: 22px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid #f7931a; background: #0c0906">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: #f7931a; color: #120e09; text-decoration: none">
+<span style="font-size: 11px">01</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Feed</span>
+<span style="font-size: 10px">ホーム</span>
+</a>
+<a href="DMList.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">02 <span style="color: #f3e3c3; background: #d9481c; padding: 0 4px">2</span></span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">DM</span>
+<span style="font-size: 10px; color: #9a7a52">メッセージ</span>
+</a>
+<a href="Notifications.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">03 <span style="color: #f3e3c3; background: #d9481c; padding: 0 4px">5</span></span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Alerts</span>
+<span style="font-size: 10px; color: #9a7a52">通知</span>
+</a>
+<a href="#" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">04</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Me</span>
+<span style="font-size: 10px; color: #9a7a52">プロフィール</span>
+</a>
+</nav>
+
+</div>
+</body>
+</html>
+```
+
+### A-2 通知（Alerts）
+
+```html
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Sats-OS nostr 通知</title>
+<link href="https://fonts.googleapis.com/css2?family=Jacquard+12&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0c0906}
+a{color:#f7931a}a:hover{color:#f3e3c3}
+</style>
+</head>
+<body>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #120e09; box-shadow: inset 0 0 140px rgba(0,0,0,0.85); color: #f3e3c3; font-family: 'DotGothic16', monospace; display: flex; flex-direction: column; overflow: hidden; position: relative; padding-top: 44px">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)"></div>
+
+<div style="height: 36px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; background: #0c0906; border-bottom: 2px solid #f7931a">
+<div style="display: flex; align-items: baseline; gap: 6px">
+<span style="font-family: 'Jacquard 12', serif; font-size: 26px; line-height: 1; color: #f7931a">₿</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 22px; line-height: 1">Sats-OS</span>
+<span style="font-size: 12px; color: #9a7a52">/ nostr</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px">
+<span aria-hidden="true" style="width: 8px; height: 8px; background: #f7931a; box-shadow: 0 0 6px #f7931a"></span>969,834
+</div>
+</div>
+
+<div style="height: 30px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 12px; color: #9a7a52">
+<span>~/nostr / <span style="color: #f3e3c3">alerts.log</span></span>
+<span>ESC — Feed</span>
+</div>
+
+<section aria-label="通知" style="flex: 1; min-height: 0; margin: 4px 18px 18px 12px; border: 3px solid #f7931a; box-shadow: 6px 6px 0 #d9481c; background: #120e09; display: flex; flex-direction: column">
+
+<div style="height: 30px; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 10px; border-bottom: 3px solid #f7931a; font-size: 12px">
+<span style="color: #d9481c">⚡ 5 new</span>
+<span style="text-align: center; font-size: 14px">alerts.log</span>
+<span style="text-align: right; color: #9a7a52; letter-spacing: 0.3em">−＋×</span>
+</div>
+
+<div style="display: flex; align-items: flex-end; justify-content: space-between; padding: 12px 12px 8px">
+<h1 style="margin: 0; font-family: 'Jacquard 12', serif; font-weight: 400; font-size: 52px; line-height: 0.85; text-shadow: 4px 4px 0 #7e2a16">Alerts</h1>
+<span style="font-size: 12px; color: #9a7a52; padding-bottom: 4px">通知</span>
+</div>
+
+<nav aria-label="通知の種類" style="display: flex; gap: 6px; padding: 0 12px 10px; border-bottom: 1px dashed #5a4020">
+<button style="height: 30px; padding: 0 10px; border: 2px solid #f7931a; background: #f7931a; color: #120e09; font-family: inherit; font-size: 12px">ALL</button>
+<button style="height: 30px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 12px">LIKE</button>
+<button style="height: 30px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 12px">REPLY</button>
+<button style="height: 30px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 12px">ZAP</button>
+</nav>
+
+<div style="flex: 1; overflow: hidden; padding: 4px 0">
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px dashed #5a4020; background: #2a1d10">
+<div style="display: flex; gap: 8px; align-items: center; font-size: 11px">
+<span style="background: #f7931a; color: #120e09; padding: 1px 6px">ZAP</span>
+<span style="color: #9a7a52">19:07</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">lnとむ</span> から <span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 1; color: #f7931a; text-shadow: 2px 2px 0 #7e2a16">2,100</span> sats</p>
+<p style="margin: 0; font-size: 12px; color: #9a7a52">「勉強会の資料ありがとう！」</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px dashed #5a4020; background: #2a1d10">
+<div style="display: flex; gap: 8px; align-items: center; font-size: 11px">
+<span style="border: 1px solid #d9481c; color: #d9481c; padding: 0 5px">LIKE ×3</span>
+<span style="color: #9a7a52">18:54</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">hodler_mika</span>、<span style="color: #f7931a">ノード太郎</span> ほか1人がいいね</p>
+<p style="margin: 0; font-size: 12px; color: #9a7a52">「今夜は四谷でハードウェアウォレットの勉強会…」</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px dashed #5a4020">
+<div style="display: flex; gap: 8px; align-items: center; font-size: 11px">
+<span style="border: 1px solid #f3e3c3; padding: 0 5px">REPLY</span>
+<span style="color: #9a7a52">18:12</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">ノード太郎</span>：参加します！初心者でも大丈夫ですか？</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px dashed #5a4020">
+<div style="display: flex; gap: 8px; align-items: center; font-size: 11px">
+<span style="border: 1px solid #9a7a52; color: #9a7a52; padding: 0 5px">REPOST</span>
+<span style="color: #9a7a52">昨日</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">hodler_mika</span> がリポスト</p>
+<p style="margin: 0; font-size: 12px; color: #9a7a52">「TBBカフェ、来週オープンです」</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px">
+<div style="display: flex; gap: 8px; align-items: center; font-size: 11px">
+<span style="border: 1px solid #9a7a52; color: #9a7a52; padding: 0 5px">MENTION</span>
+<span style="color: #9a7a52">昨日</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">サトコ</span>：@ましゅ〜 次のTERAKOYA++いつですか？</p>
+</div>
+
+</div>
+</section>
+
+<nav aria-label="メインメニュー" style="height: 92px; flex: none; box-sizing: border-box; padding-bottom: 22px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid #f7931a; background: #0c0906">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none">
+<span style="font-size: 11px; color: #d9481c">01</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Feed</span>
+<span style="font-size: 10px; color: #9a7a52">ホーム</span>
+</a>
+<a href="DMList.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">02 <span style="color: #f3e3c3; background: #d9481c; padding: 0 4px">2</span></span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">DM</span>
+<span style="font-size: 10px; color: #9a7a52">メッセージ</span>
+</a>
+<a href="Notifications.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: #f7931a; color: #120e09; text-decoration: none">
+<span style="font-size: 11px">03</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Alerts</span>
+<span style="font-size: 10px">通知</span>
+</a>
+<a href="#" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">04</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Me</span>
+<span style="font-size: 10px; color: #9a7a52">プロフィール</span>
+</a>
+</nav>
+
+</div>
+</body>
+</html>
+```
+
+### A-3 DM一覧
+
+```html
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Sats-OS nostr DM一覧</title>
+<link href="https://fonts.googleapis.com/css2?family=Jacquard+12&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0c0906}
+a{color:#f7931a}a:hover{color:#f3e3c3}
+</style>
+</head>
+<body>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #120e09; box-shadow: inset 0 0 140px rgba(0,0,0,0.85); color: #f3e3c3; font-family: 'DotGothic16', monospace; display: flex; flex-direction: column; overflow: hidden; position: relative; padding-top: 44px">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)"></div>
+
+<div style="height: 36px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; background: #0c0906; border-bottom: 2px solid #f7931a">
+<div style="display: flex; align-items: baseline; gap: 6px">
+<span style="font-family: 'Jacquard 12', serif; font-size: 26px; line-height: 1; color: #f7931a">₿</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 22px; line-height: 1">Sats-OS</span>
+<span style="font-size: 12px; color: #9a7a52">/ nostr</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px">
+<span aria-hidden="true" style="width: 8px; height: 8px; background: #f7931a; box-shadow: 0 0 6px #f7931a"></span>969,834
+</div>
+</div>
+
+<div style="height: 30px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 12px; color: #9a7a52">
+<span>~/nostr / <span style="color: #f3e3c3">dm.enc</span></span>
+<span>ESC — Feed</span>
+</div>
+
+<section aria-label="DM一覧" style="flex: 1; min-height: 0; margin: 4px 18px 18px 12px; border: 3px solid #f7931a; box-shadow: 6px 6px 0 #d9481c; background: #120e09; display: flex; flex-direction: column">
+
+<div style="height: 30px; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 10px; border-bottom: 3px solid #f7931a; font-size: 12px">
+<span style="color: #d9481c">■ NIP-17</span>
+<span style="text-align: center; font-size: 14px">dm.enc</span>
+<span style="text-align: right; color: #9a7a52; letter-spacing: 0.3em">−＋×</span>
+</div>
+
+<div style="display: flex; align-items: flex-end; justify-content: space-between; padding: 12px 12px 6px">
+<h1 style="margin: 0; font-family: 'Jacquard 12', serif; font-weight: 400; font-size: 52px; line-height: 0.85; text-shadow: 4px 4px 0 #7e2a16">Messages</h1>
+<a href="#" aria-label="新しいメッセージ" style="height: 34px; padding: 0 10px; display: flex; align-items: center; border: 2px solid #f7931a; color: #f7931a; text-decoration: none; font-size: 13px">＋ new</a>
+</div>
+<p style="margin: 0; padding: 0 12px 10px; font-size: 11px; line-height: 1.6; color: #9a7a52; border-bottom: 1px dashed #5a4020">暗号化済み。本文はこの端末の中でだけ復号されます</p>
+
+<div style="flex: 1; overflow: hidden">
+
+<a href="DMChat.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-bottom: 1px dashed #5a4020; color: #f3e3c3; text-decoration: none; background: #2a1d10">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="color: #f7931a; font-size: 15px">▶ hodler_mika</span>
+<span style="font-size: 11px; color: #d9481c">2m · <span style="background: #d9481c; color: #f3e3c3; padding: 0 5px">1</span></span>
+</div>
+<span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">了解です！じゃあ19時に四谷で</span>
+</a>
+
+<a href="DMChat.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-bottom: 1px dashed #5a4020; color: #f3e3c3; text-decoration: none; background: #2a1d10">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="color: #f7931a; font-size: 15px">▶ サトコ</span>
+<span style="font-size: 11px; color: #d9481c">25m · <span style="background: #d9481c; color: #f3e3c3; padding: 0 5px">1</span></span>
+</div>
+<span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">資料のリンク送ってもらえますか？</span>
+</a>
+
+<a href="DMChat.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-bottom: 1px dashed #5a4020; color: #f3e3c3; text-decoration: none">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 15px">lnとむ</span>
+<span style="font-size: 11px; color: #9a7a52">昨日</span>
+</div>
+<span style="font-size: 13px; color: #9a7a52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">you: チャネル開けました、ありがとう</span>
+</a>
+
+<a href="DMChat.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; color: #f3e3c3; text-decoration: none">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 15px">ノード太郎</span>
+<span style="font-size: 11px; color: #9a7a52">10/16</span>
+</div>
+<div style="display: flex; gap: 6px; align-items: center">
+<span style="font-size: 10px; border: 1px solid #9a7a52; color: #9a7a52; padding: 0 4px; flex: none">NIP-04 旧形式</span>
+<span style="font-size: 13px; color: #9a7a52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">また今度リレーの話しましょう</span>
+</div>
+</a>
+
+</div>
+</section>
+
+<nav aria-label="メインメニュー" style="height: 92px; flex: none; box-sizing: border-box; padding-bottom: 22px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid #f7931a; background: #0c0906">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none">
+<span style="font-size: 11px; color: #d9481c">01</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Feed</span>
+<span style="font-size: 10px; color: #9a7a52">ホーム</span>
+</a>
+<a href="DMList.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: #f7931a; color: #120e09; text-decoration: none">
+<span style="font-size: 11px">02</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">DM</span>
+<span style="font-size: 10px">メッセージ</span>
+</a>
+<a href="Notifications.dc.html" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">03 <span style="color: #f3e3c3; background: #d9481c; padding: 0 4px">5</span></span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Alerts</span>
+<span style="font-size: 10px; color: #9a7a52">通知</span>
+</a>
+<a href="#" style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; color: #f3e3c3; text-decoration: none; border-left: 1px solid #5a4020">
+<span style="font-size: 11px; color: #d9481c">04</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 24px; line-height: 0.95">Me</span>
+<span style="font-size: 10px; color: #9a7a52">プロフィール</span>
+</a>
+</nav>
+
+</div>
+</body>
+</html>
+```
+
+### A-4 DM会話
+
+```html
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Sats-OS nostr DM会話</title>
+<link href="https://fonts.googleapis.com/css2?family=Jacquard+12&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0c0906}
+a{color:#f7931a}a:hover{color:#f3e3c3}
+</style>
+</head>
+<body>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #120e09; box-shadow: inset 0 0 140px rgba(0,0,0,0.85); color: #f3e3c3; font-family: 'DotGothic16', monospace; display: flex; flex-direction: column; overflow: hidden; position: relative; padding-top: 44px">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)"></div>
+
+<div style="height: 36px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; background: #0c0906; border-bottom: 2px solid #f7931a">
+<div style="display: flex; align-items: baseline; gap: 6px">
+<span style="font-family: 'Jacquard 12', serif; font-size: 26px; line-height: 1; color: #f7931a">₿</span>
+<span style="font-family: 'Jacquard 12', serif; font-size: 22px; line-height: 1">Sats-OS</span>
+<span style="font-size: 12px; color: #9a7a52">/ nostr</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px">
+<span aria-hidden="true" style="width: 8px; height: 8px; background: #f7931a; box-shadow: 0 0 6px #f7931a"></span>969,834
+</div>
+</div>
+
+<div style="height: 30px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 12px; color: #9a7a52">
+<span>~/nostr / dm.enc / <span style="color: #f3e3c3">hodler_mika</span></span>
+<a href="DMList.dc.html" style="color: #9a7a52; text-decoration: none">ESC — 一覧</a>
+</div>
+
+<section aria-label="hodler_mikaとの会話" style="flex: 1; min-height: 0; margin: 4px 18px 18px 12px; border: 3px solid #f7931a; box-shadow: 6px 6px 0 #d9481c; background: #120e09; display: flex; flex-direction: column">
+
+<div style="height: 30px; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 10px; border-bottom: 3px solid #f7931a; font-size: 12px">
+<span style="color: #d9481c">■ encrypted</span>
+<span style="text-align: center; font-size: 14px">hodler_mika</span>
+<span style="text-align: right; color: #9a7a52; letter-spacing: 0.3em">−＋×</span>
+</div>
+
+<div style="flex: 1; overflow: hidden; padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; justify-content: flex-end">
+<div style="align-self: center; font-size: 11px; color: #9a7a52">── 2026.10.19 ──</div>
+
+<div style="align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 11px; color: #9a7a52">mika · 18:02</span>
+<div style="border: 2px solid #5a4020; background: #2a1d10; padding: 8px 10px; font-size: 14px; line-height: 1.6">今日の勉強会、何時からでしたっけ？</div>
+</div>
+
+<div style="align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; gap: 3px; align-items: flex-end">
+<span style="font-size: 11px; color: #9a7a52">you · 18:05</span>
+<div style="background: #f7931a; color: #120e09; padding: 8px 10px; font-size: 14px; line-height: 1.6; box-shadow: 4px 4px 0 #7e2a16">19時からです！ハードウェアウォレットあれば持ってきてください</div>
+</div>
+
+<div style="align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 11px; color: #9a7a52">mika · 18:07</span>
+<div style="border: 2px solid #5a4020; background: #2a1d10; padding: 8px 10px; font-size: 14px; line-height: 1.6">了解です！じゃあ19時に四谷で</div>
+</div>
+</div>
+
+<form style="flex: none; display: flex; gap: 8px; padding: 10px; border-top: 3px solid #f7931a">
+<label style="flex: 1; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; border: 2px solid #5a4020; background: #0c0906">
+<span aria-hidden="true" style="color: #f7931a">&gt;</span>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">メッセージ</span>
+<input type="text" placeholder="message_" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 14px; outline: none">
+</label>
+<button type="button" aria-label="Zapを送る" style="width: 44px; height: 44px; border: 2px solid #f7931a; background: transparent; color: #f7931a; font-family: inherit; font-size: 18px; padding: 0">⚡</button>
+<button type="button" style="height: 44px; padding: 0 12px; border: 0; background: #f7931a; color: #120e09; font-family: inherit; font-size: 14px; box-shadow: 4px 4px 0 #7e2a16">send</button>
+</form>
+</section>
+
+</div>
+</body>
+</html>
+```
+
+### A-5 プッシュ通知（ロック画面）
+
+```html
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プッシュ通知 ロック画面</title>
+<link href="https://fonts.googleapis.com/css2?family=Jacquard+12&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0c0906}
+a{color:#f7931a}a:hover{color:#f3e3c3}
+</style>
+</head>
+<body>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #120e09; box-shadow: inset 0 0 160px rgba(0,0,0,0.9); color: #f3e3c3; display: flex; flex-direction: column; align-items: center; padding: 92px 12px 0; overflow: hidden; position: relative">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)"></div>
+
+<div style="font-family: 'DotGothic16', monospace; font-size: 15px; color: #9a7a52; position: relative">10月19日 月曜日 · block 969,834</div>
+<div style="font-family: 'Jacquard 12', serif; font-size: 112px; line-height: 0.9; color: #f7931a; text-shadow: 6px 6px 0 #7e2a16; padding-bottom: 36px; position: relative">19:12</div>
+
+<section aria-label="通知" style="width: 100%; display: flex; flex-direction: column; gap: 10px; position: relative; font-family: -apple-system, 'Hiragino Sans', sans-serif">
+
+<div style="display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: rgba(60, 52, 44, 0.86)">
+<div aria-hidden="true" style="width: 38px; height: 38px; flex: none; border-radius: 9px; background: #120e09; border: 2px solid #f7931a; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'Jacquard 12', serif; font-size: 26px; color: #f7931a">₿</div>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">[アプリ名]</span><span style="font-size: 12px; color: #d8cdb8">いま</span></div>
+<span style="font-size: 14px">lnとむさんから2,100 satsのZap</span>
+<span style="font-size: 13px; color: #d8cdb8">「勉強会の資料ありがとう！」</span>
+</div>
+</div>
+
+<div style="display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: rgba(60, 52, 44, 0.86)">
+<div aria-hidden="true" style="width: 38px; height: 38px; flex: none; border-radius: 9px; background: #120e09; border: 2px solid #f7931a; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'Jacquard 12', serif; font-size: 26px; color: #f7931a">₿</div>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">[アプリ名]</span><span style="font-size: 12px; color: #d8cdb8">3分前</span></div>
+<span style="font-size: 14px">新しいDMが届きました</span>
+<span style="font-size: 13px; color: #d8cdb8">本文はアプリを開くと表示されます</span>
+</div>
+</div>
+
+<div style="display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: rgba(60, 52, 44, 0.86)">
+<div aria-hidden="true" style="width: 38px; height: 38px; flex: none; border-radius: 9px; background: #120e09; border: 2px solid #f7931a; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'Jacquard 12', serif; font-size: 26px; color: #f7931a">₿</div>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">[アプリ名]</span><span style="font-size: 12px; color: #d8cdb8">18分前</span></div>
+<span style="font-size: 14px">hodler_mikaさんほか2人がいいねしました</span>
+<span style="font-size: 13px; color: #d8cdb8">「今夜は四谷でハードウェアウォレットの勉強会…」</span>
+</div>
+</div>
+
+<div style="display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: rgba(60, 52, 44, 0.86)">
+<div aria-hidden="true" style="width: 38px; height: 38px; flex: none; border-radius: 9px; background: #120e09; border: 2px solid #f7931a; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'Jacquard 12', serif; font-size: 26px; color: #f7931a">₿</div>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">[アプリ名]</span><span style="font-size: 12px; color: #d8cdb8">1時間前</span></div>
+<span style="font-size: 14px">ノード太郎さんが返信しました</span>
+<span style="font-size: 13px; color: #d8cdb8">参加します！初心者でも大丈夫ですか？</span>
+</div>
+</div>
+
+</section>
+</div>
+</body>
+</html>
+```
