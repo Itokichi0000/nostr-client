@@ -52,7 +52,7 @@ iPhone は **iOS 16.4 以上** が必要です。
 
 Feed 画面に `boot.log` が出て、`runtime` が `Expo Go` になっていれば成功です。
 
-> Expo Go が「このプロジェクトの SDK に対応していない」と言う場合は、Expo Go を最新版に更新するか、方法B を使ってください。
+> 「Project is incompatible with this version of Expo Go」と出る場合は、App Store で Expo Go を最新版に更新してください。このプロジェクトは Expo SDK 57 です（Expo Go の Settings → Supported SDK で確認できます）。
 
 ### 方法B：iPhone にアプリとして入れる（無料の Apple ID）
 

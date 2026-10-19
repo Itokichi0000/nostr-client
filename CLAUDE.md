@@ -261,7 +261,7 @@ READMEには、初心者向けに「開発ビルドの起動方法」「EAS Buil
 - 普段使いは Release ビルド（`npm run ios:device` ＝ `npx expo run:ios --device --configuration Release`）で入れる。Debug ビルドはMacの開発サーバーが動いていないと中身を表示できない
 - iPhone側で「デベロッパモード」をオンにし、「VPNとデバイス管理」で開発元を信頼する必要がある（READMEの2章・3章）
 
-フェーズ0の構成：Expo SDK 58（React Native 0.88）、Expo Router（下部メニューは `expo-router/ui` のヘッドレスなタブで自作）、expo-font（Jacquard 12・DotGothic16）、スタイルは React Native 標準の `StyleSheet` 相当の書き方＋テーマのトークン（`src/theme/themes.ts`）。NativeWind・Reanimated・NDK はまだ入れていない（フェーズ1の計画で相談する）。
+フェーズ0の構成：Expo SDK 57（React Native 0.86）。App Store の Expo Go が SDK 57 までしか対応していなかったため、58 から下げた。Expo Router（下部メニューは `expo-router/ui` のヘッドレスなタブで自作）、expo-font（Jacquard 12・DotGothic16）、スタイルは React Native 標準の `StyleSheet` 相当の書き方＋テーマのトークン（`src/theme/themes.ts`）。NativeWind・Reanimated・NDK はまだ入れていない（フェーズ1の計画で相談する）。
 
 ---
 
