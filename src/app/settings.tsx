@@ -379,16 +379,23 @@ export default function SettingsScreen() {
             </Section>
 
             <Section no="05" title="自分のリレー一覧（NIP-65）">
-              <RelayListEditor initial={nip65} withMarkers canSign={canSign} onPublish={publishRelayList} />
+              <RelayListEditor
+                key={`nip65-${relayListEvent?.created_at ?? 0}`}
+                initial={nip65}
+                withMarkers
+                canSign={canSign}
+                onPublish={(list) => publishRelayList(list, relayListEvent?.created_at)}
+              />
               <Note>[read+write] を押すと read / write を切り替えられます。</Note>
             </Section>
 
             <Section no="06" title="DM を受け取るリレー（kind 10050）">
               <RelayListEditor
+                key={`dm-${dmRelayEvent?.created_at ?? 0}`}
                 initial={dmRelays}
                 withMarkers={false}
                 canSign={canSign}
-                onPublish={(list) => publishDmRelayList(list.map((r) => r.url))}
+                onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
               />
               <Note>相手はこのリレーに DM を送ります。2〜3 個がおすすめです。</Note>
             </Section>

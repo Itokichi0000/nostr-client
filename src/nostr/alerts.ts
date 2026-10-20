@@ -69,6 +69,9 @@ function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | und
 export function classify(event: NDKEvent, owner: string): AlertItem | null {
   const at = event.created_at ?? 0;
   const lastE = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+  // リアクション・リポストの最後の p タグは、反応された投稿の作者（NIP-25・NIP-18）。
+  // ほかの p タグは返信先などを写しただけなので、自分の投稿への反応でなければ通知にしない
+  const lastP = event.tags.filter((t) => t[0] === "p").at(-1)?.[1];
   switch (event.kind) {
     case NDKKind.Zap: {
       const invoice = zapInvoiceFromEvent(event);
@@ -86,7 +89,7 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
       };
     }
     case NDKKind.Reaction:
-      if (event.content === "-" || !lastE) return null;
+      if (event.content === "-" || !lastE || lastP !== owner) return null;
       return {
         key: `like:${lastE}`,
         type: "like",
@@ -98,7 +101,7 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
       };
     case NDKKind.Repost:
     case NDKKind.GenericRepost:
-      if (!lastE) return null;
+      if (!lastE || lastP !== owner) return null;
       return { key: event.id, type: "repost", createdAt: at, actors: [event.pubkey], targetId: lastE, openId: lastE };
     case NDKKind.Text: {
       const isReply = !!getReplyTag(event);

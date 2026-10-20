@@ -304,25 +304,45 @@ export function setFollow(current: NDKEvent | undefined, target: string, follow:
 
 export type RelayMarker = "read" | "write" | "both";
 
-/** 自分のリレー一覧（NIP-65 kind 10002）を書き換えて公開する */
-export async function publishRelayList(relays: { url: string; marker: RelayMarker }[]): Promise<void> {
+/**
+ * 置き換え型の一覧を書く前に、リレーにもっと新しいものがないか確かめる。
+ * 画面に出ていた一覧（basedOn はその時刻。読み込めていなければ undefined）より新しいものがあれば、
+ * 古い一覧で上書きして消してしまわないよう、書かずに知らせる
+ */
+async function assertLatest(kind: NDKKind, basedOn: number | undefined) {
+  const me = ndk.signer?.pubkey;
+  if (!me) throw new NotSignedInError();
+  const fetch = ndk
+    .fetchEvent({ kinds: [kind], authors: [me] }, { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false })
+    .catch(() => null);
+  const latest = await Promise.race([fetch, new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  if (latest && (latest.created_at ?? 0) > (basedOn ?? 0)) {
+    throw new Error("ほかのアプリで更新された新しい一覧があります。上書きして消さないよう、公開をやめました。設定を開き直して、最新の一覧で直してください");
+  }
+  return latest;
+}
+
+/** 自分のリレー一覧（NIP-65 kind 10002）を書き換えて公開する。basedOn は編集の元にした一覧の時刻 */
+export async function publishRelayList(relays: { url: string; marker: RelayMarker }[], basedOn?: number): Promise<void> {
   requireSigner();
+  await assertLatest(NDKKind.RelayList, basedOn);
   const list = new NDKRelayList(ndk);
   list.tags = relays.map(({ url, marker }) =>
     marker === "both" ? ["r", normalizeRelayUrl(url)] : ["r", normalizeRelayUrl(url), marker],
   );
-  await signAndPublishReplaceable(list);
+  await signAndPublishReplaceable(list, (basedOn ?? 0) + 1);
 }
 
-/** DM を受け取るリレーの一覧（NIP-17 kind 10050）を公開する */
-export async function publishDmRelayList(relays: string[]): Promise<void> {
+/** DM を受け取るリレーの一覧（NIP-17 kind 10050）を公開する。basedOn は編集の元にした一覧の時刻 */
+export async function publishDmRelayList(relays: string[], basedOn?: number): Promise<void> {
   requireSigner();
+  await assertLatest(NDKKind.DirectMessageReceiveRelayList, basedOn);
   const event = new NDKEvent(ndk, {
     kind: NDKKind.DirectMessageReceiveRelayList,
     content: "",
     tags: relays.map((url) => ["relay", normalizeRelayUrl(url)]),
   });
-  await signAndPublishReplaceable(event);
+  await signAndPublishReplaceable(event, (basedOn ?? 0) + 1);
 }
 
 /** 入力（npub / nprofile / hex / NIP-05）から公開鍵を得る */

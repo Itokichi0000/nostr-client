@@ -4,6 +4,7 @@ import {
   NDKEvent,
   NDKKind,
   NDKRelaySet,
+  NDKRelayStatus,
   NDKSubscriptionCacheUsage,
   getRelayListForUser,
   giftUnwrap,
@@ -49,6 +50,7 @@ export const useDmStore = create<DmState>()(() => ({
 
 const lastReadKey = (owner: string) => `sats-os-nostr.dm.lastRead.${owner}`;
 const dmRelaysKey = (owner: string) => `noroshi.dm.inboxRelays.${owner}`;
+const ALL_READ = "*";
 
 function group(messages: DmMessage[]): Record<string, DmMessage[]> {
   const out: Record<string, DmMessage[]> = {};
@@ -81,12 +83,17 @@ export function markRead(peer: string) {
 export function unreadCount(state: DmState, peer: string): number {
   const list = state.byPeer[peer] ?? [];
   const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
-  const read = Math.max(state.lastRead[peer] ?? 0, lastMine);
+  // ALL_READ：このアプリで初めて DM を読み込んだ時刻。それより前のもの（ほかのアプリで読んだはず）は未読にしない
+  const read = Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, lastMine);
   return list.filter((m) => m.sender !== state.owner && m.createdAt > read).length;
 }
 
+/** 未読の合計（ミュートした人は一覧に出ず開けないので数えない） */
 export function useUnreadTotal(): number {
-  return useDmStore((s) => Object.keys(s.byPeer).reduce((n, peer) => n + unreadCount(s, peer), 0));
+  const muted = usePrefs((s) => s.mutedPubkeys);
+  return useDmStore((s) =>
+    Object.keys(s.byPeer).reduce((n, peer) => (muted.includes(peer) ? n : n + unreadCount(s, peer)), 0),
+  );
 }
 
 // ─── 受信 ─────────────────────────────────────────────
@@ -105,11 +112,14 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
   const signer = ndk.signer;
   if (!signer) return null;
   if (event.kind === NDKKind.GiftWrap) {
-    const rumor = await giftUnwrap(event, undefined, signer);
+    // NDK のキャッシュに平文を残さないよう、キャッシュを持たない写しで開く（復号した本文はこのアプリの DM の保存先にだけ置く）
+    const rumor = await giftUnwrap(new NDKEvent(undefined, event.rawEvent()), undefined, signer);
     if (rumor.kind !== NDKKind.PrivateDirectMessage) return null;
     const sender = rumor.pubkey;
     const peer = sender === owner ? (rumor.tags.find((t) => t[0] === "p" && t[1] !== owner)?.[1] ?? owner) : sender;
-    return { id: rumor.id, peer, sender, createdAt: rumor.created_at ?? 0, content: rumor.content, proto: "nip17" };
+    // id の入っていない rumor もあるので、そのときは中身から計算する（空の id どうしで消し合わないように）
+    const id = rumor.id || rumor.getEventHash();
+    return { id, peer, sender, createdAt: rumor.created_at ?? 0, content: rumor.content, proto: "nip17" };
   }
   // NIP-04（旧形式）は受信だけ
   const peer = event.pubkey === owner ? event.tagValue("p") : event.pubkey;
@@ -129,15 +139,16 @@ async function drain(owner: string) {
       useDmStore.setState({ pending: queue.length });
       try {
         const m = await withSignerTimeout(decryptOne(owner, event), DECRYPT_TIMEOUT_MS);
+        // 復号を待つ間にアカウントが切り替わった・ログアウトしたら、保存も表示もしない（消した記録を書き戻さない）
+        if (useDmStore.getState().owner !== owner) break;
         markProcessed(owner, event.id);
         if (m) saveMessage(owner, m);
-        // 復号を待つ間にアカウントが切り替わったら、端末の記録にだけ残して画面には出さない
-        if (useDmStore.getState().owner !== owner) break;
         processed.add(event.id);
         if (!m) continue;
         addMessage(m);
         const { activePeer } = useDmStore.getState();
-        if (m.sender !== owner && (event.created_at ?? 0) >= liveSince && activePeer !== m.peer) feedback.alert();
+        // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
+        if (m.sender !== owner && m.createdAt >= liveSince && activePeer !== m.peer) feedback.alert();
       } catch (e) {
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
@@ -167,8 +178,28 @@ function enqueue(owner: string, event: NDKEvent) {
 
 /** DM を受け取るリレー（kind 10050）では、読むのに NIP-42 の認証が要ることが多い。そのリレーにだけ認証する */
 let authRelays = new Set<string>();
-// true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る
-ndk.relayAuthDefaultPolicy = async (relay) => !!ndk.signer && authRelays.has(normalizeRelayUrl(relay.url));
+// true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
+ndk.relayAuthDefaultPolicy = async (relay) => authRelays.has(normalizeRelayUrl(relay.url));
+/** DM のためにつないだリレー（ふだんのリレーにないもの）。受信をやめるときに外す */
+let addedRelays: string[] = [];
+
+/**
+ * DM 用リレーを、受信している間ずっとつないでおく。
+ * （一時的なリレーとして使うと、NDK が 30 秒で切ってしまい、あとから届く DM を受け取れない）
+ * すでにつながっていて、DM 用だとわかる前に認証を断ってしまったリレーは、つなぎ直して認証し直す
+ */
+function keepDmRelays(urls: string[]) {
+  for (const url of urls) {
+    const relay = ndk.pool.relays.get(url);
+    if (!relay) {
+      ndk.addExplicitRelay(url, undefined, true);
+      addedRelays.push(url);
+    } else if (relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING) {
+      relay.disconnect();
+      relay.connect().catch(() => {});
+    }
+  }
+}
 
 /** DM の受信を始める（署名者があるときだけ） */
 export function startDmSync(owner: string) {
@@ -177,10 +208,16 @@ export function startDmSync(owner: string) {
   processed = loadProcessed(owner);
   failed.clear();
   let lastRead: Record<string, number> = {};
+  const savedRead = kv.getItem(lastReadKey(owner));
   try {
-    lastRead = JSON.parse(kv.getItem(lastReadKey(owner)) ?? "{}");
+    lastRead = JSON.parse(savedRead ?? "{}");
   } catch {
     lastRead = {};
+  }
+  // 初めて読み込むときは、いままでの DM を既読として始める（全部が未読のバッジにならないように）
+  if (savedRead === null) {
+    lastRead = { [ALL_READ]: Math.floor(Date.now() / 1000) };
+    kv.setItem(lastReadKey(owner), JSON.stringify(lastRead));
   }
   useDmStore.setState({ owner, byPeer: group(loadMessages(owner)), lastRead, ready: false, pending: 0, failed: 0 });
   // 前回わかった DM 用リレー。接続してすぐ認証を求めるリレーにも答えられるよう、取りに行く前から使う
@@ -222,6 +259,7 @@ export function startDmSync(owner: string) {
       if (useDmStore.getState().owner !== owner || urls.length === 0) return;
       authRelays = new Set(urls);
       kv.setItem(dmRelaysKey(owner), JSON.stringify(urls));
+      keepDmRelays(urls);
       subs.push(ndk.subscribe(giftWraps, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(urls, ndk) }));
     })
     .catch(() => {});
@@ -240,6 +278,8 @@ export function stopDmSync() {
   subs = [];
   queue = [];
   authRelays = new Set();
+  for (const url of addedRelays) ndk.pool.removeRelay(url);
+  addedRelays = [];
   useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, failed: 0, ready: false });
 }
 
@@ -248,6 +288,14 @@ export function forgetDms(owner: string) {
   // 使っていないアカウントを消すときは、いまのアカウントの受信は止めない
   if (useDmStore.getState().owner === owner) stopDmSync();
   clearOwner(owner);
+  // 以前の版が NDK のキャッシュに残した、復号済みの DM も消す
+  try {
+    (ndk.cacheAdapter as unknown as { db?: { runSync: (sql: string) => void } } | undefined)?.db?.runSync(
+      "DELETE FROM decrypted_events;",
+    );
+  } catch {
+    // キャッシュの形が違う（Web 版など）ときは何もしない
+  }
   kv.removeItem(lastReadKey(owner));
   kv.removeItem(dmRelaysKey(owner));
 }
