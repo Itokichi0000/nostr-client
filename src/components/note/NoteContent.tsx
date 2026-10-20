@@ -30,6 +30,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { BodyText, Txt } from "../Txt";
 import { Gallery } from "./Gallery";
+import { VideoPlayer } from "./VideoPlayer";
 
 type TextSize = "sm" | "md" | "lg";
 
@@ -261,26 +262,6 @@ function InvoiceCard({ pr }: { pr: string }) {
   );
 }
 
-function VideoCard({ url }: { url: string }) {
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel="動画をブラウザで開く"
-      onPress={() => Linking.openURL(url).catch(() => {})}
-      className="flex-row items-center gap-[10px] border-2 border-line bg-grid px-[10px] py-[12px]"
-    >
-      <Icon name="play" size={24} tone="encre" />
-      <View className="flex-1">
-        <Txt className="text-[13px]">video</Txt>
-        <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
-          {shortLink(url)}
-        </Txt>
-      </View>
-      <Icon name="external" size={16} tone="dim" />
-    </Pressable>
-  );
-}
-
 function BlockView({
   block,
   depth,
@@ -306,7 +287,7 @@ function BlockView({
     case "images":
       return <Gallery images={block.images} />;
     case "video":
-      return <VideoCard url={block.url} />;
+      return <VideoPlayer url={block.url} />;
     case "note":
       return <QuoteCard id={block.id} depth={depth} />;
     case "address":

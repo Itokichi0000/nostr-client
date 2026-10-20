@@ -51,7 +51,16 @@
         {
           "color": "#f7931a"
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "投稿や DM に添える写真・動画を選ぶために、写真ライブラリを使います",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": false

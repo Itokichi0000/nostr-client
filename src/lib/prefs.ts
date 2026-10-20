@@ -37,6 +37,9 @@ type Prefs = {
   /** 「リレー」フィードで読むリレー（そのリレーに届いた投稿をすべて流す） */
   globalRelay: string;
   setGlobalRelay: (url: string) => void;
+  /** 画像・動画を置く Blossom サーバー */
+  mediaServer: string;
+  setMediaServer: (url: string) => void;
   /** フォローのタイムラインに返信も出す */
   showReplies: boolean;
   setShowReplies: (on: boolean) => void;
@@ -77,6 +80,8 @@ export const usePrefs = create<Prefs>()(
       setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
       globalRelay: "wss://yabu.me",
       setGlobalRelay: (globalRelay) => set({ globalRelay }),
+      mediaServer: "https://blossom.primal.net",
+      setMediaServer: (mediaServer) => set({ mediaServer }),
       showReplies: true,
       setShowReplies: (showReplies) => set({ showReplies }),
       nativeTransitions: false,

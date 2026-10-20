@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { Gallery } from "@/components/note/Gallery";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { PathBar } from "@/components/PathBar";
@@ -14,6 +15,8 @@ import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
+import { usePrefs } from "@/lib/prefs";
+import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { markRead, sendDm, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
@@ -30,28 +33,58 @@ function dateLabel(unix: number) {
 
 const EMPTY: DmMessage[] = [];
 
+const IMAGE_URL = /https?:\/\/[^\s<>"]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"]*)?/gi;
+
 function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: string }) {
   const { colors } = useTheme();
+  // 画像の URL は吹き出しの下に画像として出す
+  const images = m.content.match(IMAGE_URL) ?? [];
+  const body = images.length > 0 ? m.content.replace(IMAGE_URL, "").trim() : m.content;
   return (
-    <View style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "80%", alignItems: mine ? "flex-end" : "flex-start" }} className="gap-[3px]">
+    <View
+      style={{
+        alignSelf: mine ? "flex-end" : "flex-start",
+        maxWidth: "80%",
+        alignItems: mine ? "flex-end" : "flex-start",
+      }}
+      className="gap-[3px]"
+    >
       <View className="flex-row items-center gap-[6px]">
         {m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04" size={9} /> : null}
         <Txt tone="dim" className="text-[11px]">
           {mine ? "you" : peerName} · {clockTime(m.createdAt)}
         </Txt>
       </View>
-      <Pressable
-        onLongPress={() => Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"))}
-        delayLongPress={350}
-        accessibilityHint="長押しでコピー"
-        style={
-          mine
-            ? { backgroundColor: colors.encre, boxShadow: `4px 4px 0 ${colors.rouille}`, paddingVertical: 8, paddingHorizontal: 10 }
-            : { backgroundColor: colors.grid, borderWidth: 2, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 10 }
-        }
-      >
-        <BodyText tone={mine ? "papier" : "creme"}>{m.content}</BodyText>
-      </Pressable>
+      {body ? (
+        <Pressable
+          onLongPress={() => Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"))}
+          delayLongPress={350}
+          accessibilityHint="長押しでコピー"
+          style={
+            mine
+              ? {
+                  backgroundColor: colors.encre,
+                  boxShadow: `4px 4px 0 ${colors.rouille}`,
+                  paddingVertical: 8,
+                  paddingHorizontal: 10,
+                }
+              : {
+                  backgroundColor: colors.grid,
+                  borderWidth: 2,
+                  borderColor: colors.line,
+                  paddingVertical: 8,
+                  paddingHorizontal: 10,
+                }
+          }
+        >
+          <BodyText tone={mine ? "papier" : "creme"}>{body}</BodyText>
+        </Pressable>
+      ) : null}
+      {images.length > 0 ? (
+        <View style={{ width: 240 }}>
+          <Gallery images={images.map((url) => ({ url }))} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -67,6 +100,8 @@ export default function DmChatScreen() {
   const messages = useDmStore((s) => s.byPeer[peer] ?? EMPTY);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const mediaServer = usePrefs((s) => s.mediaServer);
   const listRef = useRef<FlatList<Row>>(null);
 
   // 開いている間は新着の触覚を鳴らさず、既読にする
@@ -110,6 +145,30 @@ export default function DmChatScreen() {
     }
   };
 
+  // DM の画像は暗号化されずに公開サーバーへ置かれるので、毎回ことわってから選ぶ
+  const attach = () =>
+    Alert.alert("画像を送る", "画像は暗号化されずに公開サーバーに置かれ、URL を知っている人は誰でも見られます。", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "選ぶ",
+        onPress: async () => {
+          try {
+            const picked = await pickMedia();
+            if (picked.length === 0) return;
+            setUploading(true);
+            const urls: string[] = [];
+            for (const item of picked) urls.push((await uploadMedia(item, mediaServer)).url);
+            setText((t) => [t.trim(), ...urls].filter(Boolean).join("\n"));
+          } catch (e) {
+            feedback.error();
+            toast(e instanceof Error ? e.message : String(e), "error");
+          } finally {
+            setUploading(false);
+          }
+        },
+      },
+    ]);
+
   return (
     <ScreenFrame>
       <PathBar path={["dm.enc", peerName]} back="一覧" />
@@ -151,8 +210,26 @@ export default function DmChatScreen() {
                 editable={canSign}
                 returnKeyType="send"
                 onSubmitEditing={send}
-                style={{ flex: 1, minWidth: 0, color: colors.creme, fontFamily: FONT_DOT, fontSize: 14, padding: 0, outlineWidth: 0 }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  color: colors.creme,
+                  fontFamily: FONT_DOT,
+                  fontSize: 14,
+                  padding: 0,
+                  outlineWidth: 0,
+                }}
               />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="画像を送る"
+                disabled={!canSign || uploading}
+                onPress={attach}
+                hitSlop={8}
+                style={{ opacity: canSign && !uploading ? 1 : 0.45 }}
+              >
+                <Icon name="image-plus" size={18} tone={uploading ? "dim" : "encre"} />
+              </Pressable>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -172,7 +249,13 @@ export default function DmChatScreen() {
             >
               {({ pressed }) => <Icon name="zap" size={24} tone={pressed ? "papier" : "encre"} />}
             </Pressable>
-            <Button label={sending ? "…" : "send"} variant="primary" size="lg" disabled={!canSign || sending || !text.trim()} onPress={send} />
+            <Button
+              label={sending ? "…" : "send"}
+              variant="primary"
+              size="lg"
+              disabled={!canSign || sending || !text.trim()}
+              onPress={send}
+            />
           </View>
         </Window>
       </KeyboardAvoidingView>

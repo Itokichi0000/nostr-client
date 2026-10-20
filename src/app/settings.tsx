@@ -85,6 +85,33 @@ function OnOff({ value, onChange, label }: { value: boolean; onChange: (v: boole
   );
 }
 
+/** 画像・動画を置く Blossom サーバー。入力を確定したときだけ保存する */
+function MediaServerField() {
+  const server = usePrefs((s) => s.mediaServer);
+  const setServer = usePrefs((s) => s.setMediaServer);
+  const [text, setText] = useState(server);
+  const save = () => {
+    const url = text.trim().replace(/\/+$/, "");
+    const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
+    if (!/^https?:\/\/[^\s/]+/.test(full)) return setText(server);
+    setServer(full);
+    setText(full);
+    feedback.tap();
+  };
+  return (
+    <TextField
+      value={text}
+      onChangeText={setText}
+      onSubmitEditing={save}
+      onBlur={save}
+      placeholder="https://blossom.primal.net"
+      keyboardType="url"
+      returnKeyType="done"
+      accessibilityLabel="Blossom サーバーの URL"
+    />
+  );
+}
+
 function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void }) {
   const profile = useProfileValue(pubkey);
   return (
@@ -376,7 +403,14 @@ export default function SettingsScreen() {
               <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
             </Section>
 
-            <Section no="09" title="ミュート">
+            <Section no="09" title="画像・動画のアップロード（Blossom）">
+              <MediaServerField />
+              <Note>
+                投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
+              </Note>
+            </Section>
+
+            <Section no="10" title="ミュート">
               <TextField
                 value={word}
                 onChangeText={setWord}
@@ -399,7 +433,7 @@ export default function SettingsScreen() {
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Section>
 
-            <Section no="10" title="boot.log">
+            <Section no="11" title="boot.log">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Section>
