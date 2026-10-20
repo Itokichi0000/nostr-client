@@ -3,7 +3,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState } from "react";
-import { Alert, Image, Linking, Pressable, View } from "react-native";
+import { Image, Linking, Pressable, View } from "react-native";
 
 import {
   addressKind,
@@ -16,6 +16,7 @@ import {
   type Block,
   type InlineSegment,
 } from "@/lib/content";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { fetchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";

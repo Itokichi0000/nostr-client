@@ -1,7 +1,7 @@
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -11,6 +11,7 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Note, Section } from "@/components/settings/parts";
 import { TextField } from "@/components/TextField";
 import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";

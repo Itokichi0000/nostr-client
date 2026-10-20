@@ -1,7 +1,8 @@
 import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import type { RelayMarker } from "@/nostr/actions";
 import { Button } from "../Button";

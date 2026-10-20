@@ -1,6 +1,6 @@
 // ログイン中のアカウント。NDK のセッション（フォロー・プロフィールの購読）とは別に、
 // 「ログイン済みか」を起動直後から同期的に判断するために持つ。
-import { NDKNip46Signer } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKNip46Signer } from "@nostr-dev-kit/ndk";
 import {
   getActivePubkey,
   loadSessionsFromStorage,
@@ -9,6 +9,7 @@ import {
   useNDKSessionSwitch,
 } from "@nostr-dev-kit/react";
 import { useCallback } from "react";
+import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { sessionStorage } from "./sessionStorage";
@@ -51,12 +52,13 @@ export function useSwitchAccount() {
   );
 }
 
-/** ログイン方式（4章）。署名者がなければ読み取り専用 */
-export type SignerMode = "readonly" | "remote" | "local";
+/** ログイン方式（4章）。署名者がなければ読み取り専用。extension は Web 版だけ（NIP-07 のブラウザ拡張） */
+export type SignerMode = "readonly" | "remote" | "local" | "extension";
 
 function modeOf(signer: unknown): SignerMode {
   if (!signer) return "readonly";
   if (signer instanceof NDKNip46Signer) return "remote";
+  if (signer instanceof NDKNip07Signer) return "extension";
   return "local";
 }
 
@@ -84,5 +86,7 @@ export function useCanSign(): boolean {
 export const SIGNER_LABEL: Record<SignerMode, string> = {
   readonly: "読み取り専用",
   remote: "リモート署名",
-  local: "アプリ内保存（Face ID）",
+  // Web 版は鍵を保存しない（再読み込みで読み取り専用に戻る）
+  local: Platform.OS === "web" ? "秘密鍵（このタブだけ）" : "アプリ内保存（Face ID）",
+  extension: "ブラウザ拡張（NIP-07）",
 };

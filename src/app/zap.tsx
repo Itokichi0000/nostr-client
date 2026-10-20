@@ -1,7 +1,7 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { toast } from "@/components/overlay/Toast";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, snippet } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";

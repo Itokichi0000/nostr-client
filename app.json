@@ -23,7 +23,8 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "output": "single"
+      "output": "single",
+      "lang": "ja"
     },
     "plugins": [
       "expo-router",

@@ -3,7 +3,7 @@ import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { PersonRow } from "@/components/PersonRow";
@@ -16,6 +16,7 @@ import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
@@ -31,8 +32,10 @@ import { goBack } from "@/lib/nav";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
+const isWeb = Platform.OS === "web";
+
 function runtimeLabel(): string {
-  if (Platform.OS === "web") return "web（見た目の確認用）";
+  if (Platform.OS === "web") return "web（ブラウザ）";
   if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return "Expo Go";
   return __DEV__ ? "開発ビルド（Mac の Metro に接続中）" : "単体ビルド（Mac なしで動く）";
 }
@@ -208,7 +211,7 @@ export default function SettingsScreen() {
 
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
-    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" ? "Keychain に保存した秘密鍵も消します。" : undefined, [
+    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
       { text: "やめる", style: "cancel" },
       {
         text: "ログアウト",
@@ -224,7 +227,7 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -278,9 +281,13 @@ export default function SettingsScreen() {
               <Note>
                 {mode === "remote"
                   ? "リモート署名でログイン中です。署名・DM の復号は署名アプリに依頼します。"
-                  : mode === "local"
-                    ? "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
-                    : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
+                  : mode === "extension"
+                    ? "ブラウザ拡張でログイン中です。署名・DM の復号は拡張機能に依頼します。"
+                    : mode === "local"
+                      ? isWeb
+                        ? "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
+                        : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
+                      : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
               <View className="flex-row flex-wrap gap-[6px]">
@@ -454,7 +461,11 @@ export default function SettingsScreen() {
                   </View>
                 </>
               )}
-              <Note>接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。</Note>
+              <Note>
+                {isWeb
+                  ? "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。Alby Hub などの NWC 対応ウォレットで発行してください。"
+                  : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
+              </Note>
               <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
               <View className="flex-row flex-wrap gap-[6px]">
                 {ZAP_AMOUNTS.map((a) => (

@@ -1,4 +1,4 @@
-import { NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -47,7 +47,14 @@ const PERMS = [
   "nip04_decrypt",
 ].join(",");
 
-type Mode = "remote" | "local" | "readonly";
+type Mode = "extension" | "remote" | "local" | "readonly";
+
+/** Web 版だけ、ブラウザ拡張（NIP-07）でのログインを出す */
+const isWeb = Platform.OS === "web";
+
+function hasExtension(): boolean {
+  return typeof window !== "undefined" && !!window.nostr;
+}
 
 function Option({
   no,
@@ -105,7 +112,7 @@ export default function LoginScreen() {
   const switchAccount = useSwitchAccount();
   // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
   const [adding] = useState(() => !!useAccount.getState().pubkey);
-  const [mode, setMode] = useState<Mode>("remote");
+  const [mode, setMode] = useState<Mode>(isWeb ? "extension" : "remote");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -210,6 +217,17 @@ export default function LoginScreen() {
     }
   };
 
+  const loginExtension = () =>
+    run(async () => {
+      if (!hasExtension()) {
+        throw new Error("ブラウザ拡張が見つかりません。nos2x や Alby などを入れてから、このページを開き直してください");
+      }
+      const signer = new NDKNip07Signer(4000, ndk);
+      // 拡張の画面で許可されるまで待つ
+      await withSignerTimeout(signer.blockUntilReady(), 120_000);
+      await finish(signer);
+    });
+
   const loginLocal = () =>
     run(async () => {
       if (!/^nsec1[02-9ac-hj-np-z]+$/.test(nsec.trim())) throw new Error("nsec1… の形で入力してください");
@@ -238,9 +256,23 @@ export default function LoginScreen() {
               </Txt>
             </View>
 
+            {isWeb ? (
+              <Option
+                no="01"
+                title="ブラウザ拡張（推奨）"
+                body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
+                open={mode === "extension"}
+                onOpen={() => setMode("extension")}
+              >
+                <View className="flex-row">
+                  <Button label="拡張機能でログイン" variant="primary" disabled={busy} onPress={loginExtension} />
+                </View>
+              </Option>
+            ) : null}
+
             <Option
-              no="01"
-              title="リモート署名（推奨）"
+              no={isWeb ? "02" : "01"}
+              title={isWeb ? "リモート署名" : "リモート署名（推奨）"}
               body="Clave などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。"
               open={mode === "remote"}
               onOpen={() => setMode("remote")}
@@ -280,9 +312,13 @@ export default function LoginScreen() {
             </Option>
 
             <Option
-              no="02"
-              title="アプリ内保存"
-              body="nsec を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。新しい鍵は作れません。"
+              no={isWeb ? "03" : "02"}
+              title={isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
+              body={
+                isWeb
+                  ? "nsec をこのタブの中だけで使い、どこにも保存しません。再読み込みすると読み取り専用に戻ります。"
+                  : "nsec を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。新しい鍵は作れません。"
+              }
               open={mode === "local"}
               onOpen={() => setMode("local")}
             >
@@ -297,12 +333,17 @@ export default function LoginScreen() {
                 onSubmitEditing={loginLocal}
               />
               <View className="flex-row">
-                <Button label="Keychain に保存してログイン" variant="primary" disabled={busy || !nsec.trim()} onPress={loginLocal} />
+                <Button
+                  label={isWeb ? "保存せずにログイン" : "Keychain に保存してログイン"}
+                  variant="primary"
+                  disabled={busy || !nsec.trim()}
+                  onPress={loginLocal}
+                />
               </View>
             </Option>
 
             <Option
-              no="03"
+              no={isWeb ? "04" : "03"}
               title="読み取り専用"
               body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
               open={mode === "readonly"}

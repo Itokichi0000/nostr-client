@@ -383,6 +383,21 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 投稿画面で、キーボードを出したときに「のろしを上げる」が見えるか
 - 初めて DM を読み込んだとき、過去の DM は既読として始まる（全部が未読のバッジにならないように）。それでよいか
 
+### 10-6. Web サイトとして公開（2026-10-20、ブランチ `claude/beautiful-edison-o39kuh`）
+
+本人の依頼「このクライアントを Web サイトでデプロイしたい」。置き場所は本人が **Vercel** を選んだ（リポジトリが非公開なので、GitHub Pages は有料プランが要る）。Web 版のログインに **ブラウザ拡張（NIP-07）** を足すことも本人が選んだ。手順は README の 3-2 章。
+
+- `vercel.json`：`npm run build:web`（`expo export --platform web` ＋アイコンの写し）で `dist/` を作る。ファイルがない URL は `index.html` を返す（`app.json` の `web.output` は `single` のまま）
+- `public/index.html`（日本語・テーマ色・ホーム画面のアイコン・`viewport-fit=cover`）と `public/manifest.webmanifest`
+- **ログイン**：Web 版だけ「ブラウザ拡張（推奨）」を 1 番目に出す（`NDKNip07Signer`）。NDK が `nip07` の署名者を保存・復元するので、再読み込みしてもログインが残る。ログイン方式（`SignerMode`）に `extension` を足した。Web 版の「アプリ内保存」は「秘密鍵を入れる（保存しない）」と書き、Face ID・Keychain の文言を出さない
+- **確認のダイアログ**：react-native-web の `Alert.alert` は何もしない（ログアウト・投稿の削除・フォロー解除・請求書の支払い・エラー表示が、Web 版では黙って何も起きなかった）。`Alert` は `react-native` からではなく **`@/lib/alert` から import する**。Web 版（`alert.web.ts`）はブラウザの `confirm` / `alert` で出す。ボタンは「やめる（cancel）」と実行するボタン 1 つまでの形にそろえる
+- 確かめたこと：開発リレー＋差し込んだ NIP-07（Playwright）で、ログイン → 投稿 → 投稿の削除（確認が出る）→ 再読み込みしてもログインが残る → ログアウト（確認が出る）。コンソールのエラーなし
+
+【要確認】：
+
+- Vercel の画面で Import して、発行された URL で公開リレーにつながるか（作業環境からは公開リレーにつながらず、確かめられていない）
+- 実際の nos2x・Alby で、ログインと DM の復号（NIP-44）ができるか。拡張によっては NIP-44 に対応していない
+
 ---
 
 ## 付録A 画面の見本（HTML）

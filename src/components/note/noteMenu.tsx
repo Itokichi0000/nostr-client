@@ -2,8 +2,9 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { Alert, Linking, Share } from "react-native";
+import { Linking, Share } from "react-native";
 
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";

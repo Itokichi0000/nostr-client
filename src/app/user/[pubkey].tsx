@@ -2,12 +2,12 @@ import { NDKKind } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 
 import { Button } from "@/components/Button";
 import { ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
