@@ -8,6 +8,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
@@ -28,6 +29,7 @@ import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useMyLists } from "@/nostr/lists";
+import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const draftKey = (kind: string) => `sats-os-nostr.draft.${kind}`;
@@ -270,6 +272,10 @@ export default function ComposeScreen() {
       const content = body();
       const tags: string[][] = [];
       // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
+      // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
+      for (const st of STAMPS) {
+        if (content.includes(`:${st.shortcode}:`)) tags.push(["emoji", st.shortcode, await ensureStampUrl(st)]);
+      }
       for (const e of customEmojis) {
         if (content.includes(`:${e.shortcode}:`)) tags.push(["emoji", e.shortcode, e.url]);
       }
@@ -399,28 +405,14 @@ export default function ComposeScreen() {
             </ScrollView>
           ) : null}
           {emojiOpen ? (
-            <View className="border-t-2 border-line bg-page">
-              {customEmojis.length > 0 ? (
-                <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 170 }}>
-                  <View className="flex-row flex-wrap gap-[6px] p-[10px]">
-                    {customEmojis.map((e) => (
-                      <Pressable
-                        key={e.shortcode}
-                        accessibilityRole="button"
-                        accessibilityLabel={`:${e.shortcode}: を入れる`}
-                        onPress={() => insertText(`:${e.shortcode}:`)}
-                        className="h-[40px] w-[40px] items-center justify-center border border-line"
-                      >
-                        <Image source={e.url} style={{ width: 26, height: 26 }} contentFit="contain" transition={0} />
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              ) : (
-                <Txt tone="sub" className="p-[10px] text-[12px] leading-[19px]">
-                  カスタム絵文字のリスト（NIP-30）がありません。ほかのクライアントで絵文字セットを登録すると、ここに出ます。
-                </Txt>
-              )}
+            <View className="border-t border-line bg-panel pt-[8px]">
+              <EmojiPicker
+                height={300}
+                onPick={(c) => {
+                  usePrefs.getState().pushRecentEmoji({ label: c.label, url: c.custom?.url });
+                  insertText(c.label === "+" ? "❤️" : c.label);
+                }}
+              />
             </View>
           ) : null}
           {warning !== null ? (

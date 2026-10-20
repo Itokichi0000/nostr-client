@@ -37,6 +37,9 @@ type Prefs = {
   /** 「リレー」フィードで読むリレー（そのリレーに届いた投稿をすべて流す） */
   globalRelay: string;
   setGlobalRelay: (url: string) => void;
+  /** 最近使った絵文字（新しい順。カスタム絵文字は画像の URL つき、のろしスタンプは URL なし） */
+  recentEmojis: { label: string; url?: string }[];
+  pushRecentEmoji: (e: { label: string; url?: string }) => void;
   /** 画像・動画を置く Blossom サーバー */
   mediaServer: string;
   setMediaServer: (url: string) => void;
@@ -75,6 +78,9 @@ export const usePrefs = create<Prefs>()(
       setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
       globalRelay: "wss://yabu.me",
       setGlobalRelay: (globalRelay) => set({ globalRelay }),
+      recentEmojis: [],
+      pushRecentEmoji: (e) =>
+        set((s) => ({ recentEmojis: [e, ...s.recentEmojis.filter((x) => x.label !== e.label)].slice(0, 14) })),
       mediaServer: "https://blossom.band",
       setMediaServer: (mediaServer) => set({ mediaServer }),
       showReplies: true,

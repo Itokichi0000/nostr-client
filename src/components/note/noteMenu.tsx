@@ -2,21 +2,20 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { Image } from "expo-image";
-import { Alert, Linking, Pressable, ScrollView, Share, View } from "react-native";
+import { Alert, Linking, Share } from "react-native";
 
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
-import { isBookmarked, isPinned, setBookmark, setPin, useMyLists, type CustomEmoji } from "@/nostr/lists";
+import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
+import { EmojiPicker, resolveChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
-import { Txt } from "../Txt";
 
 /** 失敗したら知らせる、送信系の操作 */
 export function runAction(fn: () => Promise<void>, done: string, kind: "sent" | "zap" = "sent") {
@@ -204,69 +203,25 @@ function openReportMenu(event: NDKEvent) {
 }
 
 /** ♥ を長押ししたときの絵文字リアクション */
-export const REACTIONS = ["+", "🤙", "🔥", "😂", "👀", "🙏", "⚡", "🫡", "🎉", "🍵"];
 
 export function openReactionPicker(event: NDKEvent) {
   const stats = useStatsStore.getState().byId[event.id];
-  const custom = useMyLists.getState().emojis;
-  const pick = (content: string, emoji?: CustomEmoji) => {
+  const pick = (choice: EmojiChoice) => {
     closeSheet();
+    usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
+    const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
     const go = async () => {
+      const { content, emoji } = await resolveChoice(choice);
       // すでに別の反応をしていたら、取り消してから送る
       if (stats?.likedByMe && stats.myReactionId) await unreact(event);
       await reactTo(event, content, emoji);
     };
-    runAction(go, content === "+" ? "いいねしました" : `${content} を送りました`);
+    runAction(go, `${shown} を送りました`);
   };
 
   openSheet({
-    title: "reaction",
-    status: "■ react",
-    header: (
-      <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ padding: 12, gap: 10 }}>
-        <View className="flex-row flex-wrap gap-[6px]">
-          {REACTIONS.map((r) => {
-            const selected = stats?.myReaction === r;
-            return (
-              <Pressable
-                key={r}
-                accessibilityRole="button"
-                accessibilityLabel={r === "+" ? "いいね" : r}
-                onPress={() => pick(r)}
-                className={`h-[44px] w-[52px] items-center justify-center rounded-[12px] ${selected ? "bg-accent" : "bg-chip"}`}
-              >
-                <Txt tone={selected ? "panel" : "fg"} className="text-[20px]">
-                  {r === "+" ? "♥" : r}
-                </Txt>
-              </Pressable>
-            );
-          })}
-        </View>
-        {custom.length > 0 ? (
-          <>
-            <Txt tone="sub" className="text-[11px]">
-              {"// カスタム絵文字"}
-            </Txt>
-            <View className="flex-row flex-wrap gap-[6px]">
-              {custom.map((e) => {
-                const selected = stats?.myReaction === `:${e.shortcode}:`;
-                return (
-                  <Pressable
-                    key={e.shortcode}
-                    accessibilityRole="button"
-                    accessibilityLabel={`:${e.shortcode}:`}
-                    onPress={() => pick(`:${e.shortcode}:`, e)}
-                    className={`h-[44px] w-[44px] items-center justify-center rounded-[12px] ${selected ? "bg-soft" : "bg-chip"}`}
-                  >
-                    <Image source={e.url} style={{ width: 28, height: 28 }} contentFit="contain" transition={0} />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
-      </ScrollView>
-    ),
+    title: "リアクション",
+    header: <EmojiPicker onPick={pick} selected={stats?.likedByMe ? (stats.myReaction ?? "+") : undefined} />,
     items: stats?.likedByMe
       ? [
           {
