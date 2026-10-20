@@ -1,10 +1,12 @@
 import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
 import Constants, { ExecutionEnvironment } from "expo-constants";
+import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { PersonRow } from "@/components/PersonRow";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { isRelayUrl, Note, RelayRow, Section, useIsConnected } from "@/components/settings/parts";
@@ -19,7 +21,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
-import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
+import { SIGNER_LABEL, useAccount, useAccounts, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
 import { ndk } from "@/nostr/ndk";
@@ -129,7 +131,8 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
 export default function SettingsScreen() {
   const prefs = usePrefs();
   const me = useAccount((s) => s.pubkey);
-  const setPubkey = useAccount((s) => s.setPubkey);
+  const switchAccount = useSwitchAccount();
+  const accounts = useAccounts();
   const mode = useSignerMode();
   const canSign = mode !== "readonly";
   const logout = useNDKSessionLogout();
@@ -199,6 +202,21 @@ export default function SettingsScreen() {
     }
   };
 
+  /** 使っていないアカウントをログアウトする */
+  const removeAccount = (pubkey: string, accountMode: SignerMode) =>
+    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" ? "Keychain に保存した秘密鍵も消します。" : undefined, [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "ログアウト",
+        style: "destructive",
+        onPress: async () => {
+          forgetDms(pubkey);
+          if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
+          logout(pubkey);
+        },
+      },
+    ]);
+
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
@@ -214,8 +232,8 @@ export default function SettingsScreen() {
             forgetDms(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
-            // ログイン画面へは Stack.Protected が切り替える
-            setPubkey(null);
+            // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
+            switchAccount(accounts.find((a) => a.pubkey !== me)?.pubkey ?? null);
           },
         },
       ],
@@ -278,9 +296,44 @@ export default function SettingsScreen() {
                     : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
-              <View className="flex-row">
+              <View className="flex-row flex-wrap gap-[6px]">
                 <Button label="ログアウト" onPress={doLogout} />
+                <Button icon="plus" label="アカウントを追加" onPress={() => router.push("/account-add")} />
               </View>
+              {accounts.length > 1 ? (
+                <View className="border-2 border-line">
+                  {accounts.map((a) => (
+                    <PersonRow
+                      key={a.pubkey}
+                      pubkey={a.pubkey}
+                      sub={
+                        <Txt tone="dim" className="text-[11px]">
+                          [{SIGNER_LABEL[a.mode]}]
+                        </Txt>
+                      }
+                      right={
+                        a.pubkey === me ? (
+                          <Txt tone="braise" className="text-[12px]">
+                            ● 使用中
+                          </Txt>
+                        ) : (
+                          <View className="flex-row gap-[6px]">
+                            <Button size="sm" icon="switch" label="切替" onPress={() => switchAccount(a.pubkey)} />
+                            <Button
+                              size="sm"
+                              icon="close"
+                              label=""
+                              accessibilityLabel="このアカウントをログアウト"
+                              onPress={() => removeAccount(a.pubkey, a.mode)}
+                            />
+                          </View>
+                        )
+                      }
+                    />
+                  ))}
+                </View>
+              ) : null}
+              <Note>アカウントを足すと、ここと Me の画面から切り替えられます。通知とプッシュ通知は、使っているアカウントのものが届きます。</Note>
             </Section>
 
             <Section no="04" title="リレー（このアプリ）">

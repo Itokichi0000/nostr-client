@@ -123,7 +123,6 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
   );
 }
 
-/** 長文記事など（naddr）。タイトルだけ出して、ブラウザ（njump.me）で開く */
 /** 長文記事など（naddr）。記事（kind 30023）はアプリの中で読み、それ以外は njump.me で開く */
 function AddressCard({ naddr }: { naddr: string }) {
   const event = useEvent(naddr);
@@ -369,7 +368,12 @@ export const NoteContent = memo(function NoteContent({
         />
       ))}
       {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
-      {truncated ? (
+      {truncated && depth > 0 ? (
+        // 引用の中では、カードを押すとスレッドが開くので、続きはそちらで読む
+        <Txt tone="encre" className="text-[12px]">
+          … 続きはタップして読む
+        </Txt>
+      ) : truncated ? (
         <Pressable
           accessibilityRole="button"
           hitSlop={8}

@@ -57,6 +57,13 @@ export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
 const watched = new Set<string>();
 const counted = new Set<string>();
 
+/** アカウントを切り替えたときに数え直す（「自分がいいね済み」などは人ごとに違う） */
+export function resetStats() {
+  watched.clear();
+  counted.clear();
+  useStatsStore.setState({ byId: {} });
+}
+
 /** 自分で送った反応を、あとで購読から届いたときに二重に数えないようにする */
 export function markCounted(eventId: string) {
   counted.add(eventId);

@@ -192,7 +192,8 @@ export function stopDmSync() {
 
 /** ログアウト時：端末内の DM も消す */
 export function forgetDms(owner: string) {
-  stopDmSync();
+  // 使っていないアカウントを消すときは、いまのアカウントの受信は止めない
+  if (useDmStore.getState().owner === owner) stopDmSync();
   clearOwner(owner);
   kv.removeItem(lastReadKey(owner));
 }

@@ -74,6 +74,7 @@ function Shell() {
           <Stack.Screen name="bookmarks" />
           <Stack.Screen name="article/[naddr]" />
           <Stack.Screen name="qr/[pubkey]" />
+          <Stack.Screen name="account-add" />
           <Stack.Screen name="reactions/[id]" />
           <Stack.Screen name="follows/[pubkey]" />
           <Stack.Screen name="settings" />

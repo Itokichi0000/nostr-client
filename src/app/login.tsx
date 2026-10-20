@@ -17,7 +17,8 @@ import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
-import { useAccount } from "@/nostr/account";
+import { goBack } from "@/lib/nav";
+import { useAccount, useSwitchAccount } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 
@@ -91,7 +92,9 @@ function ErrorText({ children }: { children: string | null }) {
 
 export default function LoginScreen() {
   const login = useNDKSessionLogin();
-  const setPubkey = useAccount((s) => s.setPubkey);
+  const switchAccount = useSwitchAccount();
+  // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
+  const [adding] = useState(() => !!useAccount.getState().pubkey);
   const [mode, setMode] = useState<Mode>("remote");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +114,8 @@ export default function LoginScreen() {
         ? (await login(ndk.getUser({ pubkey: signerOrPubkey }), true), signerOrPubkey)
         : await login(signerOrPubkey, true);
     feedback.sent();
-    setPubkey(pubkey);
+    switchAccount(pubkey);
+    if (adding) goBack();
   };
 
   const run = async (fn: () => Promise<void>) => {
@@ -171,11 +175,15 @@ export default function LoginScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["login.sh"]} />
+      <PathBar path={adding ? ["me.usr", "accounts", "add.sh"] : ["login.sh"]} back={adding ? "戻る" : undefined} />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="login.sh" status="■ boot">
+        <Window
+          title={adding ? "add.sh" : "login.sh"}
+          status={adding ? "■ account" : "■ boot"}
+          onClose={adding ? goBack : undefined}
+        >
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Heading title="Login" sub="ログイン" />
+            <Heading title="Login" sub={adding ? "アカウントを追加" : "ログイン"} />
             <View className="flex-row items-center gap-[12px] px-[12px] pb-[12px]">
               <Bitty size={48} />
               <Txt tone="dim" className="flex-1 text-[12px] leading-[19px]">
