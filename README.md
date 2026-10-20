@@ -123,6 +123,45 @@ Face ID はシミュレーターのメニュー「Features → Face ID → Enrol
 iPhone を USB でつないで `npx expo run:ios --device`、または EAS で開発ビルドを作ってインストールします（3章の `development` プロファイル）。
 プッシュ通知と Face ID の確認は実機で行ってください。
 
+### 無料の Apple ID で iPhone に入れて普段使いする
+
+Apple Developer Program（有料）に入らなくても、Mac から自分の iPhone に入れられます。
+通知は ntfy で受け取ります（4章）。**7 日ごとに入れ直しが必要**なこと、無料で入れられるアプリが 3 つまでなことだけが制限です。
+
+**最初の 1 回だけ**
+
+1. Mac の App Store で **Xcode** を入れて一度開き、追加のコンポーネント（iOS）を入れる
+2. Xcode →「Settings」→「Accounts」→ 左下の「＋」→「Apple ID」で自分の Apple ID を追加する（「(Personal Team)」と出れば OK）
+3. iPhone を USB で Mac につなぎ、iPhone に出る「このコンピュータを信頼しますか？」で「信頼」
+4. iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにして再起動する
+   （項目が見当たらないときは、先に下の 5 を一度実行すると出てきます）
+
+**入れる（入れ直す）**
+
+5. ターミナルで、このフォルダーに入って実行する
+   ```sh
+   git pull
+   npm install
+   npx expo prebuild --platform ios --clean
+   npx expo run:ios --device --configuration Release
+   ```
+   - つないだ iPhone を選ぶ。初回は 10 分ほどかかります
+   - `--configuration Release` を付けると、アプリの中にプログラムがまるごと入るので、**Mac がなくても外で使えます**（付けないと Mac で `npx expo start` を動かしている間しか開けない「開発用」になります）
+   - `prebuild --clean` は、アプリ名・アイコン・入れた部品が変わったときに必要です。迷ったら毎回付けて大丈夫です
+6. 初めて開くときに「信頼されていないデベロッパ」と出たら、iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」
+
+**うまくいかないとき**
+
+| 出たメッセージ | すること |
+| --- | --- |
+| Signing requires a development team / No profiles for … | `ios/Noroshi.xcworkspace` を Xcode で開き、左の「Noroshi」→「Signing & Capabilities」→ Team を「(Personal Team)」にして、もう一度 5 を実行 |
+| …is not available / Failed to register bundle identifier | Bundle ID がほかの人と重なっています。`.env` に `IOS_BUNDLE_ID=com.自分の名前.noroshi` のように書いて、もう一度 5 を実行 |
+| Personal development teams do not support the Push Notifications capability | `.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にして、もう一度 5 を実行（空のときは通知の権限を外してビルドします。通知は ntfy で受け取る） |
+| 7 日たってアプリが開かなくなった | もう一度 5 を実行（上書きで入るので、ログインや設定はそのまま） |
+
+- アプリを消してから入れ直すと、ログインや DM の記録も消えます。入れ直しは上書きで
+- 2 回目からはケーブルなしでも入れられます：Xcode の「Window → Devices and Simulators」で iPhone を選び「Connect via network」にチェック（同じ Wi-Fi のとき）
+
 ### 開発用のテストリレー
 
 公開リレーに投稿しすぎないよう、ローカルのテストリレーを用意しています。
