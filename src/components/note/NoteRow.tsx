@@ -17,30 +17,79 @@ import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
 import { openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
 
-function AuthorLine({ pubkey, createdAt, focus }: { pubkey: string; createdAt?: number; focus?: boolean }) {
+/** 名前の下に出す呼び名：NIP-05 があればそれ（_@ は省く）、なければ短い npub */
+export function handleOf(profile: Record<string, unknown> | undefined | null, pubkey: string): string {
+  const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
+  return nip05 ? nip05.replace(/^_@/, "") : shortNpub(pubkey);
+}
+
+/** 一覧の行の名前・呼び名・時刻（アイコンは左の列に出す） */
+function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
   const profile = useProfileValue(pubkey);
   const now = useNow();
-  const open = () => router.push(`/user/${pubkey}`);
   return (
-    <View className="flex-row items-center gap-[8px]">
-      <Pressable
+    <View className="flex-row items-baseline gap-[6px]">
+      <Txt
+        tone="encre"
+        className="shrink text-[15px]"
+        numberOfLines={1}
+        onPress={() => router.push(`/user/${pubkey}`)}
         accessibilityRole="link"
-        accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
-        onPress={open}
       >
-        <Avatar pubkey={pubkey} size={focus ? 32 : 22} />
-      </Pressable>
-      <View className="flex-1 flex-row items-baseline gap-[8px]">
-        <Txt tone="encre" className="shrink text-[15px]" numberOfLines={1} onPress={open} accessibilityRole="link">
+        {displayName(profile, pubkey)}
+      </Txt>
+      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+        {handleOf(profile, pubkey)}
+      </Txt>
+      <Txt tone="dim" className="ml-auto shrink-0 pl-[4px] text-[11px]">
+        {relativeTime(createdAt, now)}
+      </Txt>
+    </View>
+  );
+}
+
+/** アイコン（押すとプロフィール） */
+function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+      onPress={() => router.push(`/user/${pubkey}`)}
+      hitSlop={4}
+    >
+      <Avatar pubkey={pubkey} size={size} />
+    </Pressable>
+  );
+}
+
+/** スレッドの主役の投稿の見出し：大きめのアイコンと、名前・呼び名を 2 段で */
+function FocusAuthor({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <View className="flex-row items-center gap-[10px]">
+      <AvatarLink pubkey={pubkey} size={48} />
+      <View className="flex-1 gap-[2px]">
+        <Txt
+          tone="encre"
+          className="text-[17px]"
+          numberOfLines={1}
+          onPress={() => router.push(`/user/${pubkey}`)}
+          accessibilityRole="link"
+        >
           {displayName(profile, pubkey)}
         </Txt>
-        <Txt tone="dim" className="shrink-0 text-[11px]" numberOfLines={1}>
-          {focus ? shortNpub(pubkey) : `${shortNpub(pubkey)} · ${relativeTime(createdAt, now)}`}
+        <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+          {handleOf(profile, pubkey)}
         </Txt>
       </View>
     </View>
   );
 }
+
+/** 左の列の幅（アイコン 44 ＋ すき間 10）。リポストの見出しなどをそろえるのに使う */
+const AVATAR = 44;
+const GUTTER = 10;
 
 function ReplyContext({ event }: { event: NDKEvent }) {
   const tag = getReplyTag(event);
@@ -193,14 +242,34 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   remember(event);
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
+
+  if (focus) {
+    return (
+      <View className="gap-[10px]">
+        <FocusAuthor pubkey={event.pubkey} />
+        {hideReplyContext ? null : <ReplyContext event={event} />}
+        <NoteContent key={event.id} event={event} selectable size="lg" />
+        <FocusMeta event={event} />
+        {showStats ? <NoteActions event={event} name={name} /> : null}
+      </View>
+    );
+  }
+
+  // 左にアイコン、右に名前・本文・操作の 2 列
   return (
-    <View className="gap-[6px]">
-      <AuthorLine pubkey={event.pubkey} createdAt={event.created_at} focus={focus} />
-      {hideReplyContext ? null : <ReplyContext event={event} />}
-      {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-      <NoteContent key={event.id} event={event} collapse={!focus} selectable={focus} />
-      {focus ? <FocusMeta event={event} /> : null}
-      {showStats ? <NoteActions event={event} name={name} /> : null}
+    <View className="flex-row" style={{ gap: GUTTER }}>
+      <AvatarLink pubkey={event.pubkey} size={AVATAR} />
+      <View className="flex-1 gap-[5px]">
+        <NameLine pubkey={event.pubkey} createdAt={event.created_at} />
+        {hideReplyContext ? null : <ReplyContext event={event} />}
+        {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
+        <NoteContent key={event.id} event={event} collapse />
+        {showStats ? (
+          <View className="pt-[2px]">
+            <NoteActions event={event} name={name} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -212,9 +281,12 @@ function RepostHeader({ reposters, createdAt }: { reposters: string[]; createdAt
   const names = [displayName(first, reposters[0]), ...(reposters[1] ? [displayName(second, reposters[1])] : [])];
   const rest = reposters.length - names.length;
   return (
-    <View className="flex-row items-center gap-[6px]">
-      <Icon name="repost" size={12} tone="dim" />
-      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+    <View className="flex-row items-center" style={{ gap: GUTTER }}>
+      {/* アイコンの列の右端にそろえる */}
+      <View style={{ width: AVATAR, alignItems: "flex-end" }}>
+        <Icon name="repost" size={16} tone="dim" />
+      </View>
+      <Txt tone="dim" className="shrink text-[12px]" numberOfLines={1}>
         {names.join("、")}
         {rest > 0 ? ` ほか${rest}人` : ""} がリポスト · {relativeTime(createdAt, now)}
       </Txt>

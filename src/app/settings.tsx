@@ -229,10 +229,11 @@ export default function SettingsScreen() {
 
             <Section no="02" title="表示と音">
               <OnOff label="ブラウン管効果" value={prefs.crt} onChange={prefs.setCrt} />
+              <OnOff label="本文を読みやすい書体に" value={prefs.readableFont} onChange={prefs.setReadableFont} />
               <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
               <OnOff label="iOS 標準の画面切り替え" value={prefs.nativeTransitions} onChange={prefs.setNativeTransitions} />
               <Note>
-                ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。
+                本文を読みやすい書体にすると、投稿・自己紹介・DM の文だけ端末の標準の書体（ヒラギノ）で表示します（見出しやメニューはドットのまま）。ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。
               </Note>
             </Section>
 

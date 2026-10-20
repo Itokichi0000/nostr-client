@@ -1,17 +1,22 @@
-import { NDKKind } from "@nostr-dev-kit/ndk";
+import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { FlashList } from "@shopify/flash-list";
+import { router } from "expo-router";
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { Linking, Pressable, useWindowDimensions, View } from "react-native";
 
+import { parseContent } from "@/lib/content";
+import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
-import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { Avatar } from "./Avatar";
-import { DashedLine } from "./DashedLine";
+import { Loading } from "./Cursor";
 import { Icon } from "./icons/Icon";
+import { ImageViewer, type Img } from "./note/Gallery";
 import { NoteContent } from "./note/NoteContent";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
@@ -59,7 +64,30 @@ function InfoRow({ icon, text, onPress }: { icon: "globe" | "zap"; text: string;
   );
 }
 
-function ProfileHeader({ pubkey, actions, heading }: { pubkey: string; actions?: ReactNode; heading?: ReactNode }) {
+type Tab = "notes" | "all" | "media";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "notes", label: "投稿" },
+  { id: "all", label: "返信も" },
+  { id: "media", label: "画像" },
+];
+
+const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
+/** 「投稿」タブ：返信を除く（リポストは出す） */
+const notReply = (e: NDKEvent) => isRepost(e) || !getReplyTag(e);
+
+function ProfileHeader({
+  pubkey,
+  actions,
+  heading,
+  tab,
+  onTab,
+}: {
+  pubkey: string;
+  actions?: ReactNode;
+  heading?: ReactNode;
+  tab: Tab;
+  onTab: (t: Tab) => void;
+}) {
   const me = useAccount((s) => s.pubkey);
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
@@ -71,6 +99,9 @@ function ProfileHeader({ pubkey, actions, heading }: { pubkey: string; actions?:
   const verified = useNip05(pubkey, nip05);
   const about = str(profile?.about);
   const aboutEvent = useMemo(() => ({ content: about ?? "", tags: [] }), [about]);
+  const [bannerOpen, setBannerOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const picture = str(profile?.picture);
 
   // その人のフォロー一覧（kind 3）：フォロー数と、自分をフォローしているか
   const contacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
@@ -85,48 +116,78 @@ function ProfileHeader({ pubkey, actions, heading }: { pubkey: string; actions?:
   return (
     <View>
       {heading}
-      {banner ? (
-        <View className="h-[88px] border-b-2 border-line bg-grid">
+      {/* バナー（なければ地の色の帯）。タップで全体を見る */}
+      <Pressable
+        accessibilityRole={banner ? "imagebutton" : undefined}
+        accessibilityLabel={banner ? "バナー画像を拡大" : undefined}
+        disabled={!banner}
+        onPress={() => setBannerOpen(true)}
+        className="border-b-2 border-line bg-grid"
+        style={{ height: banner ? 128 : 56 }}
+      >
+        {banner ? (
           <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={0} />
-        </View>
-      ) : null}
-      <View className="gap-[10px] px-[12px] pb-[12px] pt-[10px]">
-        <View className="flex-row items-end gap-[12px]" style={banner ? { marginTop: -36 } : undefined}>
-          <Avatar pubkey={pubkey} size={64} border="encre" />
-          <View className="flex-1 gap-[2px] pb-[2px]">
-            <Txt tone="encre" className="text-[18px]" numberOfLines={1}>
-              {name}
-            </Txt>
-            {nip05 ? (
-              <View className="flex-row items-center gap-[4px]">
-                {verified ? <Icon name="check" size={12} tone="encre" /> : null}
-                <Txt
-                  tone="dim"
-                  className="shrink text-[12px]"
-                  numberOfLines={1}
-                  style={verified === false ? { textDecorationLine: "line-through" } : undefined}
-                  accessibilityLabel={`NIP-05 ${nip05}${verified ? "、確認済み" : verified === false ? "、確認できません" : ""}`}
-                >
-                  {nip05.replace(/^_@/, "")}
+        ) : null}
+      </Pressable>
+      <View className="gap-[12px] px-[14px] pb-[14px]">
+        <View className="flex-row items-end gap-[12px]" style={{ marginTop: -44 }}>
+          <Pressable
+            accessibilityRole={picture ? "imagebutton" : undefined}
+            accessibilityLabel={picture ? "アイコン画像を拡大" : undefined}
+            disabled={!picture}
+            onPress={() => setAvatarOpen(true)}
+            style={{ padding: 3 }}
+            className="bg-papier"
+          >
+            <Avatar pubkey={pubkey} size={84} border="encre" />
+          </Pressable>
+          <View className="flex-1 flex-row flex-wrap items-center gap-[6px] pb-[4px]">
+            {followsMe ? (
+              <View className="border border-dim px-[6px] py-[1px]">
+                <Txt tone="dim" className="text-[11px]">
+                  フォローされています
                 </Txt>
               </View>
             ) : null}
           </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="npub をコピー"
-          onPress={copyNpub}
-          className="flex-row items-center gap-[6px]"
-        >
-          <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
-            {npub}
+
+        <View className="gap-[4px]">
+          <Txt tone="encre" className="text-[22px] leading-[28px]" numberOfLines={2}>
+            {name}
           </Txt>
-          <Icon name="copy" size={12} tone="dim" />
-        </Pressable>
+          {nip05 ? (
+            <View className="flex-row items-center gap-[4px]">
+              {verified ? <Icon name="check" size={16} tone="encre" /> : null}
+              <Txt
+                tone="dim"
+                className="shrink text-[13px]"
+                numberOfLines={1}
+                style={verified === false ? { textDecorationLine: "line-through" } : undefined}
+                accessibilityLabel={`NIP-05 ${nip05}${verified ? "、確認済み" : verified === false ? "、確認できません" : ""}`}
+              >
+                {nip05.replace(/^_@/, "")}
+              </Txt>
+            </View>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="npub をコピー"
+            onPress={copyNpub}
+            hitSlop={6}
+            className="flex-row items-center gap-[6px]"
+          >
+            <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
+              {npub}
+            </Txt>
+            <Icon name="copy" size={16} tone="dim" />
+          </Pressable>
+        </View>
+
         {about ? <NoteContent event={aboutEvent} collapse /> : null}
-        {website || lud16 ? (
-          <View className="gap-[4px]">
+
+        {website || lud16 || contacts ? (
+          <View className="gap-[6px]">
             {website ? (
               <InfoRow
                 icon="globe"
@@ -137,30 +198,125 @@ function ProfileHeader({ pubkey, actions, heading }: { pubkey: string; actions?:
               />
             ) : null}
             {lud16 ? <InfoRow icon="zap" text={lud16} /> : null}
+            {contacts ? (
+              <Txt tone="dim" className="text-[13px]">
+                <Txt className="text-[13px]">{formatNumber(following.length)}</Txt> フォロー中
+              </Txt>
+            ) : null}
           </View>
         ) : null}
-        <View className="flex-row flex-wrap items-center gap-[10px]">
-          {contacts ? (
-            <Txt tone="dim" className="text-[12px]">
-              フォロー <Txt className="text-[12px]">{formatNumber(following.length)}</Txt>
-            </Txt>
-          ) : null}
-          {followsMe ? (
-            <View className="border border-dim px-[5px]">
-              <Txt tone="dim" className="text-[11px]">
-                フォローされています
-              </Txt>
-            </View>
-          ) : null}
-        </View>
+
         {actions ? <View className="flex-row flex-wrap gap-[6px]">{actions}</View> : null}
       </View>
-      <DashedLine />
+
+      {/* 投稿・返信も・画像の切り替え */}
+      <View className="flex-row border-y-2 border-line">
+        {TABS.map((t, i) => {
+          const selected = tab === t.id;
+          return (
+            <Pressable
+              key={t.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                if (!selected) feedback.tap();
+                onTab(t.id);
+              }}
+              className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-encre" : ""} ${
+                i > 0 && !selected ? "border-l border-line" : ""
+              }`}
+            >
+              <Txt tone={selected ? "papier" : "creme"} className="text-[13px]">
+                {t.label}
+              </Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {bannerOpen && banner ? (
+        <ImageViewer images={[{ url: banner }]} start={0} onClose={() => setBannerOpen(false)} />
+      ) : null}
+      {avatarOpen && picture ? (
+        <ImageViewer images={[{ url: picture }]} start={0} onClose={() => setAvatarOpen(false)} />
+      ) : null}
     </View>
   );
 }
 
-/** プロフィールと、その人の投稿一覧 */
+type MediaItem = Img & { noteId: string };
+
+/** 「画像」タブ：その人の投稿に入っている画像を 3 列のマス目で */
+function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
+  const { width } = useWindowDimensions();
+  const [viewer, setViewer] = useState<number | null>(null);
+  const items = useMemo(() => {
+    const out: MediaItem[] = [];
+    for (const e of feed.events) {
+      if (e.kind !== NDKKind.Text) continue;
+      for (const seg of parseContent(e.content, e.tags)) {
+        if (seg.type === "image") out.push({ url: seg.url, meta: seg.meta, noteId: e.id });
+      }
+    }
+    return out;
+  }, [feed.events]);
+  // ウィンドウの枠と余白を引いたおおよその幅から 1 マスの大きさを決める
+  const cell = Math.floor((width - 12 - 18 - 6 - 4) / 3);
+
+  return (
+    <View className="flex-1">
+      <FlashList
+        data={items}
+        numColumns={3}
+        keyExtractor={(m, i) => `${m.noteId}:${m.url}:${i}`}
+        ListHeaderComponent={header}
+        onEndReached={feed.loadMore}
+        onEndReachedThreshold={0.8}
+        renderItem={({ item, index }) => (
+          <Pressable
+            accessibilityRole="imagebutton"
+            accessibilityLabel={`画像 ${index + 1}。タップで拡大、長押しで投稿を開く`}
+            onPress={() => setViewer(index)}
+            onLongPress={() => router.push(`/thread/${item.noteId}`)}
+            style={{ width: cell, height: cell, padding: 1 }}
+          >
+            <View className="flex-1 bg-grid">
+              <Image
+                source={item.url}
+                placeholder={item.meta?.blurhash ? { blurhash: item.meta.blurhash } : undefined}
+                style={{ width: "100%", height: "100%" }}
+                contentFit="cover"
+                transition={0}
+                recyclingKey={item.url}
+              />
+            </View>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          <View className="p-[14px]">
+            {feed.eose ? (
+              <Txt tone="dim" className="text-[12px]">
+                画像の投稿はまだありません
+              </Txt>
+            ) : (
+              <Loading />
+            )}
+          </View>
+        }
+        ListFooterComponent={
+          items.length > 0 && feed.loadingMore ? (
+            <View className="p-[12px]">
+              <Loading label="loading older" className="self-center text-[11px]" />
+            </View>
+          ) : null
+        }
+      />
+      {viewer !== null ? <ImageViewer images={items} start={viewer} onClose={() => setViewer(null)} /> : null}
+    </View>
+  );
+}
+
+/** プロフィールと、その人の投稿（投稿・返信も・画像のタブ） */
 export function ProfileView({
   pubkey,
   actions,
@@ -171,6 +327,16 @@ export function ProfileView({
   heading?: ReactNode;
 }) {
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
+  const [tab, setTab] = useState<Tab>("notes");
+  const header = <ProfileHeader pubkey={pubkey} actions={actions} heading={heading} tab={tab} onTab={setTab} />;
 
-  return <NoteList feed={feed} header={<ProfileHeader pubkey={pubkey} actions={actions} heading={heading} />} />;
+  if (tab === "media") return <MediaGrid feed={feed} header={header} />;
+  return (
+    <NoteList
+      feed={feed}
+      header={header}
+      only={tab === "notes" ? notReply : undefined}
+      emptyText={tab === "notes" ? "投稿はまだありません" : undefined}
+    />
+  );
 }

@@ -4,18 +4,18 @@ import { Linking, Modal, Pressable, ScrollView, Share, useWindowDimensions, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ImageMeta } from "@/lib/content";
-import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
+import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
-type Img = { url: string; meta?: ImageMeta };
+export type Img = { url: string; meta?: ImageMeta };
 
 /** 一度わかった縦横比を覚えておく（一覧で行が使い回されても高さがぶれないように） */
 const ratios = new Map<string, number>();
 /** 読み込めなかった画像（行が使い回されても、大きな空の枠を出し直さないように） */
 const failedUrls = new Set<string>();
 const DEFAULT_RATIO = 16 / 9;
-/** 縦長の画像はこれより縦に伸ばさない（一覧が画像で埋まらないように） */
+/** 縦長の画像はこれより縦に伸ばさない（一覧が画像で埋まらないように。4:5 までは全体を見せる） */
 const MIN_RATIO = 0.8;
 const MAX_RATIO = 2.4;
 
@@ -69,7 +69,7 @@ function Tile({
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
       onPress={() => (failed ? Linking.openURL(img.url).catch(() => {}) : onPress())}
-      className="items-center justify-center overflow-hidden border-2 border-line bg-grid"
+      className="items-center justify-center overflow-hidden border border-line bg-grid"
       style={{ aspectRatio: ratio, flex: 1 }}
     >
       {failed ? (
@@ -170,8 +170,7 @@ export function Gallery({ images }: { images: Img[] }) {
 }
 
 /** 全画面の画像ビューア。左右にめくれて、2 本指で拡大できる */
-function ImageViewer({ images, start, onClose }: { images: Img[]; start: number; onClose: () => void }) {
-  const { colors } = useTheme();
+export function ImageViewer({ images, start, onClose }: { images: Img[]; start: number; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(start);
@@ -188,7 +187,7 @@ function ImageViewer({ images, start, onClose }: { images: Img[]; start: number;
       onRequestClose={onClose}
       supportedOrientations={["portrait"]}
     >
-      <ThemeScope style={{ backgroundColor: colors["bg-lo"], paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <View className="h-[42px] flex-row items-center gap-[10px] border-b-2 border-encre px-[14px]">
           <Txt tone="dim" className="flex-1 text-[12px]" numberOfLines={1}>
             {fileName(current.url)}

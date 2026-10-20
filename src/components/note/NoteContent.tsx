@@ -10,13 +10,15 @@ import { useNow } from "@/lib/clock";
 import { useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
-import { Txt } from "../Txt";
+import { BodyText, Txt } from "../Txt";
 import { Gallery } from "./Gallery";
+
+type TextSize = "sm" | "md" | "lg";
 
 function Mention({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Txt tone="encre" onPress={() => router.push(`/user/${pubkey}`)} className="text-[14px]">
+    <Txt inherit tone="encre" onPress={() => router.push(`/user/${pubkey}`)}>
       @{displayName(profile, pubkey)}
     </Txt>
   );
@@ -28,7 +30,7 @@ function Inline({ seg }: { seg: InlineSegment }) {
       return seg.text;
     case "link":
       return (
-        <Txt tone="encre" onPress={() => Linking.openURL(seg.url).catch(() => {})} className="text-[14px]">
+        <Txt inherit tone="encre" onPress={() => Linking.openURL(seg.url).catch(() => {})}>
           {shortLink(seg.url)}
         </Txt>
       );
@@ -36,7 +38,7 @@ function Inline({ seg }: { seg: InlineSegment }) {
       return <Mention pubkey={seg.pubkey} />;
     case "hashtag":
       return (
-        <Txt tone="encre" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)} className="text-[14px]">
+        <Txt inherit tone="encre" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
           #{seg.tag}
         </Txt>
       );
@@ -44,7 +46,7 @@ function Inline({ seg }: { seg: InlineSegment }) {
       return (
         <Image
           source={{ uri: seg.url }}
-          style={{ width: 20, height: 20 }}
+          style={{ width: 22, height: 22 }}
           resizeMode="contain"
           accessibilityLabel={`:${seg.shortcode}:`}
         />
@@ -152,20 +154,22 @@ function BlockView({
   depth,
   numberOfLines,
   selectable,
+  size,
 }: {
   block: Block;
   depth: number;
   numberOfLines?: number;
   selectable?: boolean;
+  size: TextSize;
 }) {
   switch (block.type) {
     case "text":
       return (
-        <Txt className="text-[14px] leading-[23px]" numberOfLines={numberOfLines} selectable={selectable}>
+        <BodyText size={size} numberOfLines={numberOfLines} selectable={selectable}>
           {block.segments.map((seg, j) => (
             <Inline key={j} seg={seg} />
           ))}
-        </Txt>
+        </BodyText>
       );
     case "images":
       return <Gallery images={block.images} />;
@@ -188,10 +192,19 @@ type Props = {
   depth?: number;
   /** 文字を選んでコピーできるようにする（スレッドの主役の投稿だけ。一覧では長押しメニューと重なるため） */
   selectable?: boolean;
+  /** 文字の大きさ（スレッドの主役は大きめ、引用・通知は小さめ） */
+  size?: TextSize;
 };
 
 /** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
-export const NoteContent = memo(function NoteContent({ event, collapse, numberOfLines, depth = 0, selectable }: Props) {
+export const NoteContent = memo(function NoteContent({
+  event,
+  collapse,
+  numberOfLines,
+  depth = 0,
+  selectable,
+  size = depth > 0 ? "sm" : "md",
+}: Props) {
   const [expanded, setExpanded] = useState(false);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
   const [revealed, setRevealed] = useState(false);
@@ -225,7 +238,14 @@ export const NoteContent = memo(function NoteContent({ event, collapse, numberOf
   return (
     <View className="gap-[8px]">
       {shown.map((block, i) => (
-        <BlockView key={i} block={block} depth={depth} numberOfLines={numberOfLines} selectable={selectable} />
+        <BlockView
+          key={i}
+          block={block}
+          depth={depth}
+          numberOfLines={numberOfLines}
+          selectable={selectable}
+          size={size}
+        />
       ))}
       {truncated ? (
         <Pressable

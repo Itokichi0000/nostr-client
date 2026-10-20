@@ -2,7 +2,6 @@ import { router } from "expo-router";
 import { View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { Heading } from "@/components/Heading";
 import { PathBar } from "@/components/PathBar";
 import { ProfileView } from "@/components/ProfileView";
 import { Window } from "@/components/Window";
@@ -20,7 +19,6 @@ export default function MeScreen() {
       <Window title="me.usr" status={`■ ${mode}`}>
         <ProfileView
           pubkey={me}
-          heading={<Heading title="Me" sub="プロフィール" />}
           actions={
             <>
               <Button label="settings.cfg" variant="accent" onPress={() => router.push("/settings")} />

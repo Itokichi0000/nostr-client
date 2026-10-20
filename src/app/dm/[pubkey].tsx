@@ -10,7 +10,7 @@ import { toast } from "@/components/overlay/Toast";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
-import { Txt } from "@/components/Txt";
+import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
@@ -50,9 +50,7 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
             : { backgroundColor: colors.grid, borderWidth: 2, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 10 }
         }
       >
-        <Txt tone={mine ? "papier" : "creme"} className="text-[14px] leading-[22px]">
-          {m.content}
-        </Txt>
+        <BodyText tone={mine ? "papier" : "creme"}>{m.content}</BodyText>
       </Pressable>
     </View>
   );
