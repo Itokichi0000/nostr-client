@@ -1,8 +1,8 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { FlashList } from "@shopify/flash-list";
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { router, useFocusEffect, useScrollToTop } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -16,7 +16,14 @@ import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { clockTime, displayName, formatNumber, snippet } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
-import { markAlertsSeen, useAlertsStore, useNewAlertCount, type AlertItem, type AlertType } from "@/nostr/alerts";
+import {
+  markAlertsSeen,
+  refreshAlerts,
+  useAlertsStore,
+  useNewAlertCount,
+  type AlertItem,
+  type AlertType,
+} from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -146,6 +153,11 @@ export default function AlertsScreen() {
   const newCount = useNewAlertCount();
   const muted = usePrefs((s) => s.mutedPubkeys);
   const [filter, setFilter] = useState<Filter>("all");
+  const { colors } = useTheme();
+  const listRef = useRef<FlashListRef<AlertItem>>(null);
+  // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
+  const [pulled, setPulled] = useState(false);
+  useScrollToTop(listRef);
   // 開いた時点の既読位置で色分けし、見終わったら既読にする
   const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
 
@@ -186,7 +198,19 @@ export default function AlertsScreen() {
         </View>
         <DashedLine />
         <FlashList
+          ref={listRef}
           data={list}
+          maintainVisibleContentPosition={{ disabled: true }}
+          refreshControl={
+            <RefreshControl
+              refreshing={pulled && !ready}
+              onRefresh={() => {
+                setPulled(true);
+                refreshAlerts();
+              }}
+              tintColor={colors.encre}
+            />
+          }
           keyExtractor={(i) => i.key}
           renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
           ItemSeparatorComponent={DashedLine}

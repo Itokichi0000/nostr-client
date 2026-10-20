@@ -2,11 +2,13 @@ import { NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Linking, Platform, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
+import { Bitty } from "@/components/Bitty";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { Heading } from "@/components/Heading";
+import { Icon } from "@/components/icons/Icon";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -54,15 +56,22 @@ function Option({
   children?: ReactNode;
 }) {
   return (
-    <View className={`gap-[8px] px-[12px] py-[12px] ${open ? "" : "opacity-80"}`}>
-      <View className="flex-row items-baseline gap-[8px]">
+    <View className={`gap-[8px] px-[12px] py-[12px] ${open ? "bg-grid" : ""}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onOpen}
+        hitSlop={8}
+        className="flex-row items-center gap-[8px]"
+      >
         <Txt tone="braise" className="text-[11px]">
           {no}
         </Txt>
-        <Txt tone="encre" className="flex-1 text-[15px]" onPress={onOpen} accessibilityRole="button">
-          {open ? "▼" : "▶"} {title}
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={16} tone="encre" />
+        <Txt tone="encre" className="flex-1 text-[15px]">
+          {title}
         </Txt>
-      </View>
+      </Pressable>
       <Txt tone="dim" className="text-[12px] leading-[19px]">
         {body}
       </Txt>
@@ -167,6 +176,12 @@ export default function LoginScreen() {
         <Window title="login.sh" status="■ boot">
           <ScrollView keyboardShouldPersistTaps="handled">
             <Heading title="Login" sub="ログイン" />
+            <View className="flex-row items-center gap-[12px] px-[12px] pb-[12px]">
+              <Bitty size={48} />
+              <Txt tone="dim" className="flex-1 text-[12px] leading-[19px]">
+                Sats-OS の nostr へようこそ。新しい鍵は作りません。いま使っているアカウントでログインしてください。
+              </Txt>
+            </View>
             <DashedLine />
 
             <Option

@@ -230,7 +230,10 @@ export default function SettingsScreen() {
             <Section no="02" title="表示と音">
               <OnOff label="ブラウン管効果" value={prefs.crt} onChange={prefs.setCrt} />
               <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
-              <Note>ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。</Note>
+              <OnOff label="iOS 標準の画面切り替え" value={prefs.nativeTransitions} onChange={prefs.setNativeTransitions} />
+              <Note>
+                ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。
+              </Note>
             </Section>
 
             <Section no="03" title="アカウント">

@@ -131,6 +131,8 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
     addRef.current = add;
     updateRef.current = update;
     flushRef.current = flush;
+    // 引っぱって更新で購読し直したとき、直前に届いてまだ出していない投稿も出す
+    if (map.size > 0 && !timerRef.current) timerRef.current = setTimeout(flush, FLUSH_MS);
 
     return () => {
       sub.stop();

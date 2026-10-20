@@ -244,6 +244,31 @@ READMEには、初心者向けに「開発ビルドの起動方法」「EAS Buil
 | nos-notification-service-go（https://github.com/planetary-social/nos-notification-service-go） | 通知サーバーの構成例（リレー購読→APNs） |
 | NIPs（https://github.com/nostr-protocol/nips） | Nostr仕様の原文 |
 
+## 10. 使い勝手と見た目の改善（2026-10-20、ブランチ `claude/great-heisenberg-4rkavt`）
+
+フェーズ1〜5の実装（`claude/eloquent-thompson-v0qg4w`、iOS 27 の UIScene 対応込み）を土台に、使い勝手と見た目を直した。作り直し版（`claude/modest-bohr-spf7j7`）からはエラー画面とフォント読み込みの上限時間だけを取り込んだ。
+
+方針：
+
+- **ネイティブ機能を持つライブラリは足していない**（実機で確かめられないため）。アイコンは pixelarticons（MIT）の SVG を `scripts/make-icons.mjs` でパスに変換して同梱し、react-native-svg で描く
+- 画面の確認は Web 版（390×844）と開発リレー（`npm run dev-relay -- --seed`）で行った。iOS だけの動き（スワイプで戻る、Modal、触覚）は実機で確認が必要
+
+直した不具合：
+
+- タイムラインを開くと、新着が画面の上に押し出されて途中から表示されていた（FlashList v2 の maintainVisibleContentPosition が既定でオンのため）。先頭にいるときは新着をそのまま上に足し、読み進めている間は溜めて「↑ N new」で知らせる（`src/nostr/useNoteFeed.ts` の setFrozen / pending）
+- 長い日本語の投稿が折りたたまれなかった（全角を 1 文字として数えていた）。画面上のおおよその行数で判定する
+- Web 版で Modal の中の文字が黒くなっていた（テーマの CSS 変数が届かない）。`ThemeScope` で Modal の中にも色を効かせる
+
+足した主なもの：README の「使い勝手の改善」の表を参照。
+
+【要確認】（実機で確かめてほしいこと）：
+
+- 画面の切り替えは既定で `animation: "none"`（コマ送り）のまま。iOS の左端からのスワイプで戻れるか。戻れないときは「設定 → 表示と音 → iOS 標準の画面切り替え」をオンにすると、横にすべる動きとスワイプで戻る操作になる
+- 投稿の長押しメニュー →「共有…」・「削除」の確認が出るか（Modal が閉じ終わってから出すようにしている）
+- 画像の全画面表示で、左右にめくる・2 本指で拡大ができるか
+- ⚡ の長押しで既定の金額がすぐ送られるのは便利か、誤操作が怖いか（怖ければ確認を挟む）
+- 検索リレー（search.nos.today、relay.nostr.band）で日本語が十分に見つかるか
+
 ---
 
 ## 付録A 画面の見本（HTML）

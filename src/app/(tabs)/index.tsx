@@ -150,6 +150,9 @@ export default function FeedScreen() {
           feed={notes}
           only={feed === "japanese" ? onlyJapanese : undefined}
           emptyText={feed === "follow" ? "フォロー中の人の投稿がまだありません" : "投稿がありません"}
+          emptyAction={
+            feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined
+          }
           bottomInset={canSign ? 56 : 0}
         />
         {canSign ? (

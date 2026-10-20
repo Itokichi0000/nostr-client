@@ -13,6 +13,20 @@
 | 4. Zap | NWC（NIP-47）でウォレット接続、Zap 送信（NIP-57）、受け取った Zap の表示 |
 | 5. 自分専用 | フィード切り替え（フォロー / ₿トピック / 日本語 / 自分の NIP-51 人物リスト）、言葉・人のミュート（NIP-51 ミュート一覧も反映）、効果音 |
 
+### 使い勝手の改善（2026-10-20）
+
+| 場所 | できるようになったこと |
+| --- | --- |
+| タイムライン | 開いたときに先頭から表示（以前は新着が画面の上に押し出されていた）。読み進めている間の新着は「↑ N new」で知らせる。引っぱって更新、タブをもう一度押すと先頭へ。同じ投稿のリポストは 1 行にまとめる。最後に見ていたフィードを覚える |
+| 投稿の表示 | 名前の横に四角いアイコン（画像がない人は公開鍵から作るドット絵）。引用（nostr:nevent）を埋め込み表示、記事（naddr）・動画はカード、カスタム絵文字（NIP-30）、閲覧注意（NIP-36）、長い投稿は「続きを読む」、画像は縦横比どおり・複数枚はマス目・タップで全画面（左右にめくる、2 本指で拡大） |
+| 操作 | 投稿の長押し／「⋯」でメニュー（返信、リポスト・引用、絵文字リアクション、本文・リンク・nostr: 参照のコピー、共有、ミュート、自分の投稿の削除）。♥ をもう一度押すと取り消し、長押しで絵文字。⚡ の長押しで既定の金額をすぐ Zap |
+| 投稿作成 | `@` に続けて名前を打つとフォロー中の人を候補に出す（ひらがな・カタカナは区別しない）。書きかけは自動で保存。引用して投稿 |
+| 検索 | 名前・NIP-05・npub・投稿 ID・#ハッシュタグ・言葉（NIP-50 の検索リレー）で探せる。ハッシュタグをタップするとタグの一覧 |
+| プロフィール | バナー、NIP-05 の確認（✓）、Web サイト、ライトニングアドレス、フォロー数、「フォローされています」、npub をタップでコピー。自分のプロフィールの編集（ほかのクライアントが書いた項目は消さない） |
+| DM・通知 | 会話の一覧にアイコン、新しい宛先を名前で選べる、吹き出しの長押しでコピー。通知に相手のアイコン、名前をタップでプロフィール |
+| 見た目 | 記号をドット絵アイコン（pixelarticons）に統一。結果は画面下の端末風の表示（「> 投稿しました_」）で知らせる。ウィンドウの × で閉じる。点滅カーソルの読み込み表示 |
+| 安定性 | 表示中のエラーは真っ白にせず画面に内容を出す。フォントの読み込みが遅くても 4 秒で先に表示。設定の最後に boot.log（不具合の報告用） |
+
 ---
 
 ## 1. はじめての準備（Mac）
@@ -141,19 +155,26 @@ src/
     thread/[id]       スレッド
     user/[pubkey]     ユーザー
     dm/[pubkey]       DM 会話
-    compose.tsx       投稿作成
+    tag/[tag]         ハッシュタグの一覧
+    compose.tsx       投稿作成（新規・返信・引用）
+    search.tsx        検索
+    profile-edit.tsx  自分のプロフィールの編集
     zap.tsx           Zap のシート
     settings.tsx      設定
     login.tsx         ログイン
-  components/         部品（MenuBar, PathBar, Window, TabBar, Button, Tag, CrtOverlay など）
+  components/         部品（MenuBar, PathBar, Window, TabBar, Button, Tag, Avatar, CrtOverlay など）
+    icons/            ドット絵アイコン
+    note/             投稿の 1 行、本文、画像、長押しメニュー
+    overlay/          下から出るメニュー、結果の表示（トースト）
   theme/              6 テーマの色トークンとフォント
-  nostr/              NDK の初期化、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート
+  nostr/              NDK の初期化、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
 server/               プッシュ通知サーバー（Node.js + NDK）
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   make-sounds.mjs     効果音（assets/sounds）を作り直す
+  make-icons.mjs      ドット絵アイコン（src/components/icons/data.ts）を pixelarticons から作り直す
 ```
 
 ## 6. 鍵と秘密の扱い（CLAUDE.md 4章）
@@ -184,7 +205,8 @@ scripts/
 | [cashu-ts](https://github.com/cashubtc/cashu-ts)、@cashu/crypto | NDK のウォレット機能が必要とする | MIT |
 | [NativeWind](https://github.com/nativewind/nativewind) | スタイル（Tailwind） | MIT |
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
-| [react-native-svg](https://github.com/software-mansion/react-native-svg) | bitty のドット絵、走査線 | MIT |
+| [react-native-svg](https://github.com/software-mansion/react-native-svg) | bitty のドット絵、走査線、アイコン | MIT |
+| [pixelarticons](https://github.com/halfmage/pixelarticons) | ドット絵アイコン（使う分だけ `src/components/icons/data.ts` に変換して同梱。パッケージとしては入れていない） | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
 | [Jacquard 12](https://github.com/scfried/soft-type-jacquard) | 見出し・数字のフォント | SIL OFL 1.1 |

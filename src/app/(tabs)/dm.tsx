@@ -1,7 +1,7 @@
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
-import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { router, useScrollToTop } from "expo-router";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -91,6 +91,8 @@ export default function DmListScreen() {
   const state = useDmStore();
   const muted = usePrefs((s) => s.mutedPubkeys);
   const [composing, setComposing] = useState(false);
+  const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number }>>(null);
+  useScrollToTop(listRef);
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
   const follows = useFollows();
@@ -171,7 +173,9 @@ export default function DmListScreen() {
         ) : null}
         <DashedLine />
         <FlashList
+          ref={listRef}
           data={conversations}
+          maintainVisibleContentPosition={{ disabled: true }}
           keyExtractor={(c) => c.peer}
           renderItem={({ item }) => (
             <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />

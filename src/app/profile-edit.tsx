@@ -20,6 +20,8 @@ import { ndk } from "@/nostr/ndk";
 import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 
+const FETCH_TIMEOUT_MS = 8000;
+
 type Field = { key: string; label: string; placeholder: string; multiline?: boolean; url?: boolean };
 
 const FIELDS: Field[] = [
@@ -47,10 +49,14 @@ export default function ProfileEditScreen() {
   const edited = useRef(false);
 
   const fetchLatest = async (): Promise<{ content: Record<string, unknown>; exists: boolean }> => {
-    const event = await ndk.fetchEvent(
-      { kinds: [NDKKind.Metadata], authors: [me!] },
-      { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
-    );
+    // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）
+    const event = await Promise.race([
+      ndk.fetchEvent(
+        { kinds: [NDKKind.Metadata], authors: [me!] },
+        { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
+      ),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
+    ]);
     if (!event) return { content: {}, exists: false };
     try {
       return { content: JSON.parse(event.content) as Record<string, unknown>, exists: true };

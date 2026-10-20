@@ -151,6 +151,14 @@ export function stopAlerts() {
   useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false });
 }
 
+/** 引っぱって更新：購読し直す（取りこぼしを拾う）。既読の位置はそのまま */
+export function refreshAlerts() {
+  const { owner } = useAlertsStore.getState();
+  if (!owner) return;
+  stopAlerts();
+  startAlerts(owner);
+}
+
 /** 通知タブを見たら既読にする */
 export function markAlertsSeen() {
   const { owner, items, lastSeen } = useAlertsStore.getState();

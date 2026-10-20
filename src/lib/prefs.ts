@@ -28,6 +28,9 @@ type Prefs = {
   /** Zap の画面で最初に選ばれている金額。⚡ の長押しではこの金額をすぐ送る */
   zapAmount: number;
   setZapAmount: (sats: number) => void;
+  /** 画面の切り替えを iOS 標準の動き（横にすべる・左端からスワイプで戻る）にする。オフならコマ送り */
+  nativeTransitions: boolean;
+  setNativeTransitions: (on: boolean) => void;
   setTheme: (id: ThemeId) => void;
   setCrt: (on: boolean) => void;
   setSound: (on: boolean) => void;
@@ -56,6 +59,8 @@ export const usePrefs = create<Prefs>()(
       setLastFeed: (lastFeed) => set({ lastFeed }),
       zapAmount: 21,
       setZapAmount: (zapAmount) => set({ zapAmount }),
+      nativeTransitions: false,
+      setNativeTransitions: (nativeTransitions) => set({ nativeTransitions }),
       setTheme: (themeId) => set({ themeId }),
       setCrt: (crt) => set({ crt }),
       setSound: (sound) => set({ sound }),

@@ -1,5 +1,5 @@
 // 長押しメニューなどに使う、下から出るメニュー。どの画面からでも openSheet() で開く
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
@@ -36,8 +36,22 @@ export function openSheet(sheet: Sheet) {
   useSheet.setState({ sheet });
 }
 
-export function closeSheet() {
+/**
+ * メニューが閉じ終わってから行う操作。iOS では Modal が閉じきる前に共有シートや確認のダイアログを出すと
+ * 表示されないことがあるため、閉じ終わり（onDismiss）を待つ。届かなかったときのために時間でも実行する
+ */
+let afterClose: (() => void) | null = null;
+
+function runAfterClose() {
+  const fn = afterClose;
+  afterClose = null;
+  fn?.();
+}
+
+export function closeSheet(then?: () => void) {
+  afterClose = then ?? null;
   useSheet.setState({ sheet: null });
+  if (then) setTimeout(runAfterClose, Platform.OS === "ios" ? 600 : 0);
 }
 
 /** ルートに 1 つだけ置く */
@@ -47,12 +61,19 @@ export function ActionSheetHost() {
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal visible={!!sheet} transparent animationType="none" onRequestClose={closeSheet} statusBarTranslucent>
+    <Modal
+      visible={!!sheet}
+      transparent
+      animationType="none"
+      onRequestClose={() => closeSheet()}
+      onDismiss={runAfterClose}
+      statusBarTranslucent
+    >
       <ThemeScope>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="メニューを閉じる"
-          onPress={closeSheet}
+          onPress={() => closeSheet()}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }}
         />
         {sheet ? (
@@ -79,7 +100,7 @@ export function ActionSheetHost() {
                     accessibilityRole="button"
                     accessibilityLabel="閉じる"
                     hitSlop={12}
-                    onPress={closeSheet}
+                    onPress={() => closeSheet()}
                     className="flex-1 items-end"
                   >
                     <Icon name="close" size={16} tone="dim" />
@@ -98,10 +119,7 @@ export function ActionSheetHost() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={item.label}
-                        onPress={() => {
-                          closeSheet();
-                          item.onPress();
-                        }}
+                        onPress={() => closeSheet(item.onPress)}
                         style={({ pressed }) => ({
                           minHeight: 48,
                           flexDirection: "row",

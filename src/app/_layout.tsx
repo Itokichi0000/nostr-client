@@ -16,6 +16,7 @@ import { CrtOverlay } from "@/components/CrtOverlay";
 import { MenuBar } from "@/components/MenuBar";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
+import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { Services } from "@/nostr/Services";
@@ -48,6 +49,7 @@ function Shell() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const pubkey = useAccount((s) => s.pubkey);
+  const nativeTransitions = usePrefs((s) => s.nativeTransitions);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
@@ -56,8 +58,9 @@ function Shell() {
       <Stack
         screenOptions={{
           headerShown: false,
-          // 画面の切り替えはなめらかにせず、ウィンドウ側のコマ送りで見せる
-          animation: "none",
+          // 画面の切り替えはなめらかにせず、ウィンドウ側のコマ送りで見せる（設定で iOS 標準の動きにもできる）
+          animation: nativeTransitions ? "default" : "none",
+          gestureEnabled: true,
           contentStyle: { backgroundColor: theme.colors.papier },
         }}
       >

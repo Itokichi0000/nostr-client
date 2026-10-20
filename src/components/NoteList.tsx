@@ -11,7 +11,8 @@ import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
-import { Icon } from "./icons/Icon";
+import { Button } from "./Button";
+import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
 import { Txt } from "./Txt";
 
@@ -59,13 +60,15 @@ type Props = {
   only?: (e: NDKEvent) => boolean;
   /** 右下のボタンなどにかぶらないよう、一覧の下にあける余白 */
   bottomInset?: number;
+  /** 何もないときに出すボタン（「人を探す」など） */
+  emptyAction?: { label: string; icon?: IconName; onPress: () => void };
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0 }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction }: Props) {
   const { colors } = useTheme();
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
@@ -121,9 +124,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0 }: Pro
         ListEmptyComponent={
           <View className="p-[12px]">
             {feed.eose ? (
-              <Txt tone="dim" className="text-[12px]">
-                {emptyText ?? "投稿がありません"}
-              </Txt>
+              <View className="items-start gap-[10px]">
+                <Txt tone="dim" className="text-[12px]">
+                  {emptyText ?? "投稿がありません"}
+                </Txt>
+                {emptyAction ? (
+                  <Button label={emptyAction.label} icon={emptyAction.icon} variant="accent" onPress={emptyAction.onPress} />
+                ) : null}
+              </View>
             ) : (
               <Loading />
             )}

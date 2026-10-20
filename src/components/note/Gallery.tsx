@@ -100,7 +100,8 @@ function Tile({
       )}
       {overlay ? (
         <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
-          <Txt pixel className="text-[32px]">
+          {/* 暗い幕の上なので、どのテーマでも白い文字にする */}
+          <Txt pixel className="text-[32px]" style={{ color: "#ffffff" }}>
             {overlay}
           </Txt>
         </View>
