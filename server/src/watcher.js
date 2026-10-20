@@ -8,11 +8,13 @@ const NAME_TTL = 6 * 3600 * 1000;
 
 export class Watcher {
   /**
-   * @param {{ store: import("./store.js").Store, send: (tokens: string[], message: object) => Promise<void>, defaultRelays: string[], log?: (...a: unknown[]) => void }} opts
+   * fixed は端末の登録なしで、.env に書いた公開鍵を見張って届ける先（ntfy）
+   * @param {{ store: import("./store.js").Store, send: (tokens: string[], message: object) => Promise<void>, defaultRelays: string[], fixed?: Fixed[], log?: (...a: unknown[]) => void }} opts
    */
-  constructor({ store, send, defaultRelays, log = console.log }) {
+  constructor({ store, send, defaultRelays, fixed = [], log = console.log }) {
     this.store = store;
     this.send = send;
+    this.fixed = fixed;
     this.defaultRelays = defaultRelays;
     this.log = log;
     this.ndk = null;
@@ -25,7 +27,7 @@ export class Watcher {
 
   /** 登録が変わったら購読し直す */
   async refresh() {
-    const watch = this.store.watchList();
+    const watch = this.watchList();
     const pubkeys = [...watch.keys()];
     const relays = new Set(this.defaultRelays);
     for (const set of watch.values()) set.forEach((r) => relays.add(r));
@@ -78,11 +80,22 @@ export class Watcher {
     return text;
   }
 
+  /** 見張る公開鍵とリレー（アプリから登録された端末＋ .env の固定の宛先） */
+  watchList() {
+    const watch = this.store.watchList();
+    for (const f of this.fixed) {
+      const relays = watch.get(f.pubkey) ?? new Set();
+      f.relays.forEach((r) => relays.add(r));
+      watch.set(f.pubkey, relays);
+    }
+    return watch;
+  }
+
   /** 1 件のイベントを、宛先の公開鍵ごとに通知する */
   async handle(event) {
     const owners = new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1]));
     for (const owner of owners) {
-      if (!this.store.watchList().has(owner)) continue;
+      if (!this.watchList().has(owner)) continue;
       // 同じイベントは 1 回だけ（複数のリレーから届いても）
       if (!this.store.markSeen(`${owner}:${event.id}`)) continue;
 
@@ -100,9 +113,15 @@ export class Watcher {
       });
       if (!message) continue;
       const tokens = this.store.tokensFor(owner, message.type);
-      if (tokens.length === 0) continue;
-      await this.send(tokens, message);
-      this.log(`[push] ${message.type} → ${tokens.length} 台`);
+      if (tokens.length > 0) {
+        await this.send(tokens, message);
+        this.log(`[push] ${message.type} → ${tokens.length} 台`);
+      }
+      for (const f of this.fixed) {
+        if (f.pubkey !== owner || !f.types.includes(message.type)) continue;
+        await f.deliver(message);
+        this.log(`[${f.name}] ${message.type}`);
+      }
     }
   }
 
@@ -111,6 +130,15 @@ export class Watcher {
     this.ndk?.pool?.relays?.forEach((r) => r.disconnect());
   }
 }
+
+/**
+ * @typedef {object} Fixed
+ * @property {string} name     ログに出す名前（ntfy）
+ * @property {string} pubkey   見張る公開鍵（hex）
+ * @property {string[]} relays 見張るリレー
+ * @property {string[]} types  届ける通知の種類
+ * @property {(message: object) => Promise<void>} deliver
+ */
 
 function zapSender(event) {
   try {

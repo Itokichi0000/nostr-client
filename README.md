@@ -15,7 +15,7 @@
 | --- | --- |
 | 1. 読む | フォローのタイムライン、プロフィール、スレッド、画像、リレー設定、ライト／ダーク |
 | 2. 書く | ログイン 3 方式（リモート署名 NIP-46 / Keychain＋Face ID / 読み取り専用）、投稿・返信・メンション、いいね、リポスト、フォロー、NIP-65 リレー一覧の編集 |
-| 3. DM と通知 | NIP-17 の DM（NIP-04 は受信・表示のみ）、DM 用リレー（kind 10050）の設定、Alerts タブ、未読バッジ、プッシュ通知（`server/`） |
+| 3. DM と通知 | NIP-17 の DM（NIP-04 は受信・表示のみ）、DM 用リレー（kind 10050）の設定、通知タブ、未読バッジ、アプリを閉じている間の通知（`server/`。ntfy か Expo Push） |
 | 4. Zap | NWC（NIP-47）でウォレット接続、Zap 送信（NIP-57）、受け取った Zap の表示 |
 | 5. 自分専用 | フィード切り替え（フォロー / ₿トピック / 日本語 / 自分の NIP-51 人物リスト）、言葉・人のミュート（NIP-51 ミュート一覧も反映）、効果音 |
 
@@ -191,6 +191,51 @@ npm run lint
 アプリを閉じている間の いいね・返信・メンション・リポスト・Zap・DM を iPhone に知らせる小さなサーバーです。
 リレーを常時見張るので、**つけっぱなしにできるパソコンや小さな VPS** に置きます（Vercel のようなサーバーレスは向きません）。
 
+届け方は 2 つあります。
+
+| 方式 | 必要なもの | 通知の見え方 |
+| --- | --- | --- |
+| **ntfy（いまはこちら）** | iPhone の [ntfy](https://ntfy.sh) アプリ（無料） | ntfy のアプリから届く。タップすると Noroshi が開く |
+| Expo Push | Apple Developer Program（有料）と EAS Build | Noroshi のアイコンで届く |
+
+### ntfy で受け取る（Apple Developer Program なし）
+
+サーバーはリレーと ntfy.sh に**外向きにつなぐだけ**なので、ルーターの設定やインターネットへの公開は要りません。
+
+1. パソコンに [Node.js](https://nodejs.org/ja) の 22 以上（LTS）を入れる
+2. 通知サーバーを用意する
+   ```sh
+   cd server
+   npm install
+   cp .env.example .env      # Windows の PowerShell なら copy .env.example .env
+   ```
+3. `.env` の `WATCH_PUBKEY=` に自分の npub を書く（秘密鍵 nsec は書かない）
+4. 起動する
+   ```sh
+   npm start
+   ```
+   `[ntfy] https://ntfy.sh/noroshi-xxxxxxxx に送ります` と出ます。この `noroshi-xxxxxxxx` が**トピック名**です（`data/ntfy-topic.txt` にも保存されます）
+5. iPhone に ntfy アプリを入れ、「＋」→ トピック名を入力して購読する（サーバーは ntfy.sh のまま）。通知を許可する
+6. 別の画面で `npm run test-ntfy` を実行し、「Noroshi の通知テスト」が届けば完了
+
+- トピック名を知っている人は通知を読めます。人に教えないでください（DM の本文はもともと載りません）
+- 届ける種類は `.env` の `NOTIFY_TYPES`（例 `reply,mention,zap,dm`）で選べます
+- 自分のリレー一覧（NIP-65）と DM 用リレー（kind 10050）も自動で探して見張ります
+- 通知をタップすると Noroshi の該当の投稿が開きます（`APP_SCHEME`。アプリを入れていないと開きません）
+
+### Windows でつけっぱなしにする
+
+- **自動で起動**：「タスク スケジューラ」→「基本タスクの作成」→ トリガー「ログオン時」→ 操作「プログラムの開始」
+  - プログラム：`C:\Program Files\nodejs\npm.cmd`
+  - 引数：`start`
+  - 開始（作業フォルダー）：`server` フォルダーの場所（例 `C:\Users\あなた\nostr-client\server`）
+  - 作成後にタスクのプロパティで「ユーザーがログオンしているかどうかにかかわらず実行する」にすると、ログオン前から動きます
+- **スリープさせない**：設定 → システム → 電源 → 「画面とスリープ」で、電源接続時のスリープを「なし」に（画面は消えても大丈夫）
+- **止まっていないか見る**：ブラウザで `http://localhost:8787/health` を開き `{"ok":true}` が出れば動いています
+- パソコンを再起動したあと、`npm run test-ntfy` で届くか確かめると安心です
+
+### Expo Push で受け取る（Apple Developer Program に入ったとき）
+
 ```sh
 cd server
 npm install
@@ -201,8 +246,13 @@ npm start
 - `http://<サーバー>:8787/health` が `{"ok":true}` を返せば動いています
 - アプリ側の `.env` に `EXPO_PUBLIC_NOTIFY_SERVER_URL`（例 `https://notify.example.com`）と、サーバーと同じ `EXPO_PUBLIC_NOTIFY_API_KEY` を書いてビルドし直すと、ログイン時に端末が登録されます
 - 通知の種類ごとのオン・オフは、アプリの「設定 → プッシュ通知」で変えるとサーバーにも反映されます
+- iPhone から届くよう、インターネットに公開する場合は HTTPS（Caddy・Cloudflare Tunnel・Tailscale Funnel など）を前に置いてください
+- ntfy と同時に使うこともできます
+
+### 共通
+
 - サーバーが持つのは公開鍵・端末トークン・見張るリレーだけです。秘密鍵は持たず、DM は暗号文のまま（本文を通知に載せない）
-- iPhone から届くよう、インターネットに公開する場合は HTTPS（Caddy・Cloudflare Tunnel など）を前に置いてください
+- 同じイベントは 1 回だけ通知します。起動する前に届いていたものは通知しません
 - テスト：`npm test`（ルートで `npm install` 済みなら、開発用リレーを使った結合テストも走ります）
 
 ## 5. フォルダ構成
@@ -235,7 +285,7 @@ src/
   nostr/              NDK の初期化、のろしスタンプ（stamps/）、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
-server/               プッシュ通知サーバー（Node.js + NDK）
+server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   make-sounds.mjs     効果音（assets/sounds）を作り直す

@@ -3,7 +3,7 @@ import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { PersonRow } from "@/components/PersonRow";
@@ -300,8 +300,8 @@ export default function SettingsScreen() {
                       }
                       right={
                         a.pubkey === me ? (
-                          <Txt tone="hot" className="text-[12px]">
-                            ● 使用中
+                          <Txt tone="accent" className="text-[12px] font-bold">
+                            使用中
                           </Txt>
                         ) : (
                           <View className="flex-row gap-[6px]">
@@ -320,7 +320,7 @@ export default function SettingsScreen() {
                   ))}
                 </View>
               ) : null}
-              <Note>アカウントを足すと、ここと Me の画面から切り替えられます。通知とプッシュ通知は、使っているアカウントのものが届きます。</Note>
+              <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
             </Section>
 
             <Section no="04" title="リレー（このアプリ）">
@@ -394,21 +394,31 @@ export default function SettingsScreen() {
             </Section>
 
             <Section no="07" title="プッシュ通知">
-              {NOTIFY_TYPES.map((t) => (
-                <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
-              ))}
-              <Note tone={pushConfigured() ? "sub" : "hot"}>
-                {pushConfigured()
-                  ? `通知サーバー：${NOTIFY_SERVER_URL}`
-                  : "通知サーバーが未設定です（.env の EXPO_PUBLIC_NOTIFY_SERVER_URL）。アプリを開いている間の通知は Alerts で見られます。"}
-              </Note>
+              {pushConfigured() ? (
+                <>
+                  {NOTIFY_TYPES.map((t) => (
+                    <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
+                  ))}
+                  <Note>{`通知サーバー：${NOTIFY_SERVER_URL}`}</Note>
+                </>
+              ) : (
+                <>
+                  <Note>
+                    アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                  </Note>
+                  <View className="flex-row">
+                    <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />
+                  </View>
+                  <Note>アプリを開いている間の通知は「通知」タブで見られます。</Note>
+                </>
+              )}
             </Section>
 
             <Section no="08" title="ウォレット（NWC）">
               {wallet.status === "ready" ? (
                 <>
                   <Txt className="text-[13px]">
-                    ● {wallet.alias ?? "NWC wallet"}
+                    {wallet.alias ?? "NWC ウォレット"}
                     {wallet.balance !== undefined ? `  ·  ${formatNumber(wallet.balance)} sats` : ""}
                   </Txt>
                   <View className="flex-row">

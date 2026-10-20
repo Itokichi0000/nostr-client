@@ -1,15 +1,16 @@
 {
-  "name": "sats-os-nostr-notify",
+  "name": "noroshi-notify",
   "version": "0.1.0",
   "private": true,
-  "description": "Sats-OS nostr のプッシュ通知サーバー。リレーを見張り、自分宛ての反応を Expo Push Service 経由で iPhone に届ける",
+  "description": "Noroshi の通知サーバー。リレーを見張り、自分宛ての反応を ntfy か Expo Push Service 経由で iPhone に届ける",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test-ntfy": "node --env-file-if-exists=.env src/test-ntfy.js"
   },
   "dependencies": {
     "@nostr-dev-kit/ndk": "3.0.3"

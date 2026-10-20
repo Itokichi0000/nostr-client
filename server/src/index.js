@@ -1,11 +1,14 @@
 // 通知サーバーの起動。npm start（.env を読む）
 import { createApi } from "./http.js";
+import { lookupInbox } from "./inbox.js";
+import { createNtfySender, ntfyTopic, toHexPubkey } from "./ntfy.js";
 import { createExpoSender } from "./push.js";
-import { Store } from "./store.js";
+import { Store, TYPES } from "./store.js";
 import { Watcher } from "./watcher.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const store = new Store(process.env.DATA_DIR ?? "./data");
+const DATA_DIR = process.env.DATA_DIR ?? "./data";
+const store = new Store(DATA_DIR);
 const defaultRelays = (process.env.DEFAULT_RELAYS ?? "")
   .split(",")
   .map((s) => s.trim())
@@ -19,7 +22,32 @@ const send = createExpoSender({
     scheduleRefresh();
   },
 });
-const watcher = new Watcher({ store, send, defaultRelays });
+// ntfy：WATCH_PUBKEY を書くと、アプリからの登録なしでその人宛ての通知を ntfy に送る（Apple Developer Program が要らない）
+const fixed = [];
+if (process.env.WATCH_PUBKEY) {
+  const pubkey = toHexPubkey(process.env.WATCH_PUBKEY);
+  if (!pubkey) {
+    console.error("[ntfy] WATCH_PUBKEY が読めません。npub1… か 64 桁の hex を書いてください");
+    process.exit(1);
+  }
+  const topic = ntfyTopic(process.env.NTFY_TOPIC, DATA_DIR);
+  const server = process.env.NTFY_SERVER || "https://ntfy.sh";
+  const types = (process.env.NOTIFY_TYPES || TYPES.join(","))
+    .split(",")
+    .map((s) => s.trim())
+    .filter((t) => TYPES.includes(t));
+  fixed.push({
+    name: "ntfy",
+    pubkey,
+    relays: [],
+    types,
+    deliver: createNtfySender({ server, topic, token: process.env.NTFY_TOKEN || undefined, scheme: process.env.APP_SCHEME ?? "satsosnostr" }),
+  });
+  console.log(`[ntfy] ${server.replace(/\/+$/, "")}/${topic} に送ります（${types.join(", ")}）`);
+  console.log("[ntfy] iPhone の ntfy アプリで、このトピックを購読してください（トピック名は人に教えない）");
+}
+
+const watcher = new Watcher({ store, send, defaultRelays, fixed });
 
 // 登録が続けて変わっても、購読し直すのは少し待ってから 1 回にする
 let timer = null;
@@ -29,10 +57,23 @@ function scheduleRefresh() {
 }
 
 const api = createApi({ store, apiKey: process.env.API_KEY || undefined, onChange: scheduleRefresh });
-api.listen(PORT, () => {
-  console.log(`[notify] http://localhost:${PORT} で待ち受け中（登録 ${store.registrations.size} 台）`);
-  if (!process.env.API_KEY) console.log("[notify] API_KEY が空です。誰でも登録できる状態です");
+// ntfy だけで使うとき（API_KEY なし）は、端末の登録を受けないので、このパソコンの中からしか開かない
+const HOST = process.env.HOST || (fixed.length > 0 && !process.env.API_KEY ? "127.0.0.1" : "0.0.0.0");
+api.listen(PORT, HOST, () => {
+  console.log(`[notify] http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT} で待ち受け中（登録 ${store.registrations.size} 台）`);
+  if (!process.env.API_KEY && HOST !== "127.0.0.1") console.log("[notify] API_KEY が空です。誰でも登録できる状態です");
   scheduleRefresh();
+  // 見張る人が反応・DM を受け取っているリレーも足す（見つかったら購読し直す）
+  for (const f of fixed) {
+    lookupInbox(defaultRelays, f.pubkey)
+      .then((relays) => {
+        if (relays.length === 0) return;
+        f.relays = relays;
+        console.log(`[ntfy] 自分のリレー一覧から ${relays.length} 個のリレーも見張ります`);
+        scheduleRefresh();
+      })
+      .catch(() => {});
+  }
 });
 
 for (const sig of ["SIGINT", "SIGTERM"]) {

@@ -61,3 +61,50 @@ test("リレーのリアクションが通知になる", { skip: !canRun && "ル
     relay.kill();
   }
 });
+
+test("登録なしで .env の公開鍵を見張り、ntfy の宛先に届ける", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const port = 18000 + Math.floor(Math.random() * 1000);
+  const relay = spawn(process.execPath, [relayScript], { cwd: root, env: { ...process.env, PORT: String(port) } });
+  await new Promise((resolve) => relay.stdout.once("data", resolve));
+  const url = `ws://localhost:${port}`;
+
+  const me = generateSecretKey();
+  const fan = generateSecretKey();
+  const delivered = [];
+  const watcher = new Watcher({
+    store: new Store(null),
+    defaultRelays: [url],
+    send: async () => assert.fail("登録した端末はないので Expo には送らない"),
+    fixed: [{ name: "ntfy", pubkey: getPublicKey(me), relays: [], types: ["reply"], deliver: async (m) => delivered.push(m) }],
+    log: () => {},
+  });
+
+  try {
+    await watcher.refresh();
+    const publish = (event) =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(url);
+        ws.onopen = () => ws.send(JSON.stringify(["EVENT", event]));
+        ws.onmessage = () => {
+          ws.close();
+          resolve();
+        };
+      });
+    const now = Math.floor(Date.now() / 1000);
+    const note = finalizeEvent({ kind: 1, created_at: now, tags: [], content: "元の投稿" }, me);
+    // いいねは types に入れていないので届かない。返信だけ届く
+    await publish(finalizeEvent({ kind: 7, created_at: now + 1, tags: [["e", note.id], ["p", getPublicKey(me)]], content: "+" }, fan));
+    const reply = finalizeEvent({ kind: 1, created_at: now + 2, tags: [["e", note.id], ["p", getPublicKey(me)]], content: "参加します！" }, fan);
+    await publish(reply);
+
+    for (let i = 0; i < 50 && delivered.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0].type, "reply");
+    assert.equal(delivered[0].body, "参加します！");
+    assert.equal(delivered[0].url, `/thread/${reply.id}`);
+  } finally {
+    watcher.stop();
+    relay.kill();
+  }
+});
