@@ -348,12 +348,18 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
 function ChainName({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   return (
-    <View className="shrink flex-row items-center gap-[3px]">
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+      onPress={() => router.push(`/user/${pubkey}`)}
+      hitSlop={6}
+      className="shrink flex-row items-center gap-[3px]"
+    >
       <Avatar pubkey={pubkey} size={18} />
       <Txt className="shrink text-[12px] font-bold" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-    </View>
+    </Pressable>
   );
 }
 
