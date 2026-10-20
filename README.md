@@ -28,6 +28,26 @@
 | 見やすさ | 投稿は左にアイコン（44px）、右に名前・NIP-05・時刻・本文の 2 列。本文・自己紹介・DM は標準の書体で大きめに（設定で DotGothic16 に戻せる）。写真の枠を細く、全画面は黒背景。ブラウン管効果は写真が見やすいよう少し弱めに。プロフィールは大きなバナーとアイコン（タップで拡大）、「投稿／返信も／画像」のタブ、画像は 3 列のマス目 |
 | 安定性 | 表示中のエラーは真っ白にせず画面に内容を出す。フォントの読み込みが遅くても 4 秒で先に表示。設定の最後に boot.log（不具合の報告用） |
 
+### ほかのクライアントにある機能（2026-10-20）
+
+Damus・Amethyst・Primal・nostter・Lumilumi などにある機能をそろえました。
+
+| 場所 | できるようになったこと |
+| --- | --- |
+| 投稿のメニュー | ブックマーク（NIP-51 kind 10003、Me →「ブックマーク」で一覧）、自分の投稿のピン留め（kind 10001、プロフィールの上に出る）、リポストの取り消し、反応した人の一覧（いいね・リポスト・Zap）、翻訳（Google 翻訳を開く）、通報（NIP-56） |
+| 絵文字 | 自分の絵文字リスト（kind 10030）と絵文字セット（kind 30030）のカスタム絵文字を、投稿作成とリアクションで使える。通知にも絵文字を出す |
+| 投稿の表示 | 長文記事（NIP-23）をアプリの中で読める（見出し・箇条書き・引用・コード・画像）。Lightning のインボイスは金額を出して「払う」で NWC から支払い。リンクだけの投稿はページの題名と画像のプレビュー。動画はタップでその場で再生 |
+| 投稿作成 | 画像・動画を添付（Blossom サーバーへアップロード、NIP-92 imeta つき）。閲覧注意（NIP-36）を付けて投稿。カスタム絵文字の入力 |
+| フィード | 「リレー」：選んだリレーに届いた投稿をすべて流す（グローバル TL。URL を足せる）。「トレンド」：nostr.band が集計した、直近 24 時間でよく反応された投稿 |
+| プロフィール | フォロー中・フォロワーの一覧（そこからフォローできる）。QR コード（ほかのアプリのカメラで読むとプロフィールが開く） |
+| 通知 | 引用（QUOTE）を追加。絵文字のリアクションは絵文字ごとに表示 |
+| DM | 画像を送れる（公開サーバーに置かれることを毎回ことわる）。画像の URL は吹き出しの下に画像で出す |
+| アカウント | 複数のアカウントでログインして、Me（「アカウント」）と設定から切り替えられる |
+| 設定 | リンクのプレビューのオン・オフ、フォローの TL に返信を出すか、画像の置き場所（Blossom サーバー） |
+
+画像の選択（expo-image-picker）と動画の再生（expo-video）は**ネイティブの部品**なので、使うには新しいビルド（EAS Build）が必要です。
+それより前のビルドでは、動画はブラウザで開き、画像ボタンは「新しいビルドに更新してください」と出すだけで、落ちません。
+
 ---
 
 ## 1. はじめての準備（Mac）
@@ -157,6 +177,12 @@ src/
     user/[pubkey]     ユーザー
     dm/[pubkey]       DM 会話
     tag/[tag]         ハッシュタグの一覧
+    article/[naddr]   長文記事（NIP-23）
+    reactions/[id]    反応した人の一覧
+    follows/[pubkey]  フォロー中・フォロワーの一覧
+    qr/[pubkey]       プロフィールの QR コード
+    bookmarks.tsx     ブックマークの一覧
+    account-add.tsx   アカウントの追加（中身は login.tsx）
     compose.tsx       投稿作成（新規・返信・引用）
     search.tsx        検索
     profile-edit.tsx  自分のプロフィールの編集
@@ -185,6 +211,7 @@ scripts/
 - **NWC 接続文字列**：Keychain にだけ保存します
 - 署名・暗号化（NIP-44 / NIP-04 / NIP-59）はすべて NDK に任せ、自前で実装していません
 - 復号した DM は端末内の SQLite にだけ保存し、ログアウトで消します
+- 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します。ファイルの SHA-256 は @noble/hashes で計算します。アップロードした画像・動画は誰でも見られます（DM に添えたものも暗号化されません）
 
 ## 7. 技術メモ
 
@@ -208,11 +235,14 @@ scripts/
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
 | [react-native-svg](https://github.com/software-mansion/react-native-svg) | bitty のドット絵、走査線、アイコン | MIT |
 | [pixelarticons](https://github.com/halfmage/pixelarticons) | ドット絵アイコン（使う分だけ `src/components/icons/data.ts` に変換して同梱。パッケージとしては入れていない） | MIT |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | プロフィールの QR コード（JavaScript だけで作り、react-native-svg で描く） | MIT |
+| expo-image-picker、expo-video（Expo の一部） | 写真・動画の選択、動画の再生 | MIT |
+| [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり） | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
 | [Jacquard 12](https://github.com/scfried/soft-type-jacquard) | 見出し・数字のフォント | SIL OFL 1.1 |
 | [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) | 本文のフォント | SIL OFL 1.1 |
-| [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)、[@noble/hashes](https://github.com/paulmillr/noble-hashes)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense / MIT |
+| [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 
 フォントは [@expo-google-fonts](https://github.com/expo/google-fonts) 経由で読み込んでいます。
 アイコンと効果音（`assets/`）はこのリポジトリで作ったものです。
