@@ -73,7 +73,7 @@ export function useCanSign(): boolean {
 }
 
 export const SIGNER_LABEL: Record<SignerMode, string> = {
-  readonly: "read-only",
-  remote: "remote-signer",
-  local: "keychain",
+  readonly: "読み取り専用",
+  remote: "リモート署名",
+  local: "アプリ内保存（Face ID）",
 };

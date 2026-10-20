@@ -2,20 +2,19 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
-import { Heading } from "@/components/Heading";
-import { PathBar } from "@/components/PathBar";
-import { Tag } from "@/components/Tag";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { clockTime, displayName, formatNumber, snippet } from "@/lib/format";
+import { useNow } from "@/lib/clock";
+import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   markAlertsSeen,
@@ -29,26 +28,35 @@ import { useNote } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Filter = "all" | "like" | "reply" | "zap";
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "ALL" },
-  { id: "like", label: "LIKE" },
-  { id: "reply", label: "REPLY" },
-  { id: "zap", label: "ZAP" },
+const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
+  { id: "all", label: "すべて", icon: "bell" },
+  { id: "reply", label: "返信・メンション", icon: "reply" },
+  { id: "like", label: "リアクション", icon: "smile" },
+  { id: "zap", label: "Zap", icon: "zap" },
 ];
 
-const TAG_LABEL: Record<AlertType, string> = {
-  zap: "ZAP",
-  like: "LIKE",
-  reply: "REPLY",
-  repost: "REPOST",
-  mention: "MENTION",
-  quote: "QUOTE",
+const TYPE_LABEL: Record<AlertType, string> = {
+  zap: "Zap",
+  like: "リアクション",
+  reply: "返信",
+  repost: "リポスト",
+  mention: "メンション",
+  quote: "引用",
+};
+
+/** アバターの右下の印の色（リアクションはその絵文字そのもの） */
+const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> = {
+  zap: { icon: "zap-filled", bg: "#f5b400" },
+  reply: { icon: "reply", bg: "#4a9ff5" },
+  repost: { icon: "repost", bg: "#3fb27f" },
+  mention: { icon: "at", bg: "#8a5cf6" },
+  quote: { icon: "quote", bg: "#8a5cf6" },
 };
 
 function Name({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Txt tone="accent" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+    <Txt className="font-bold" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
       {displayName(profile, pubkey)}
     </Txt>
   );
@@ -59,98 +67,100 @@ function TargetQuote({ id }: { id?: string }) {
   const note = useNote(id);
   if (!id || !note) return null;
   return (
-    <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-      「{snippet(note.content)}」
+    <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
+      ❝ {snippet(note.content, 40)}
     </Txt>
   );
 }
 
-function Actors({ actors, verb }: { actors: string[]; verb: string }) {
-  const shown = actors.slice(0, 2);
-  const rest = actors.length - shown.length;
+function Badge({ item }: { item: AlertItem }) {
+  const { colors } = useTheme();
+  if (item.type === "like") {
+    const r = item.reactions?.[0];
+    return (
+      <View className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]">
+        {r ? <ReactionGlyph label={r.label} url={r.url} size={15} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
+      </View>
+    );
+  }
+  const b = BADGE[item.type];
   return (
-    <Txt className="text-[14px] leading-[22px]">
-      {shown.map((p, i) => (
-        <Txt key={p}>
-          {i > 0 ? "、" : ""}
-          <Name pubkey={p} />
-        </Txt>
-      ))}
-      {rest > 0 ? ` ほか${rest}人` : ""}
-      {verb}
-    </Txt>
+    <View
+      className="absolute bottom-[-4px] right-[-4px] h-[22px] w-[22px] items-center justify-center rounded-full"
+      style={{ backgroundColor: b.bg, borderWidth: 2.5, borderColor: colors.panel }}
+    >
+      <Icon name={b.icon} size={11} tone="panel" weight={2.6} />
+    </View>
   );
 }
 
 function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
-  const { colors } = useTheme();
-  const label = item.type === "like" && item.actors.length > 1 ? `LIKE ×${item.actors.length}` : TAG_LABEL[item.type];
+  const now = useNow();
+  const many = item.actors.length > 1;
+  const verb =
+    item.type === "like"
+      ? item.reactions
+        ? "がリアクション"
+        : "がいいね"
+      : item.type === "repost"
+        ? "がリポスト"
+        : item.type === "zap"
+          ? "が Zap"
+          : item.type === "quote"
+            ? "が引用"
+            : item.type === "reply"
+              ? "が返信"
+              : "がメンション";
 
   return (
     <Pressable
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
-      className={`w-full gap-[4px] px-[12px] py-[10px] ${unread ? "bg-chip" : ""}`}
-      accessibilityLabel={`${unread ? "未読、" : ""}${label}`}
+      className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+      accessibilityLabel={`${unread ? "未読、" : ""}${TYPE_LABEL[item.type]}`}
     >
-      <View className="flex-row items-center gap-[8px]">
-        <Tag kind={item.type} label={label} />
-        <Txt tone="sub" className="flex-1 text-[11px]">
-          {clockTime(item.createdAt)}
-        </Txt>
-        <View className="flex-row gap-[3px]">
-          {item.actors.slice(0, 4).map((p) => (
-            <Avatar key={p} pubkey={p} size={20} />
-          ))}
-        </View>
+      <View className="h-[44px]">
+        <Avatar pubkey={item.actors[0]} size={44} />
+        <Badge item={item} />
       </View>
-      {item.type === "zap" ? (
-        <>
-          <Txt className="text-[14px] leading-[22px]">
-            <Name pubkey={item.actors[0]} /> から{" "}
-            <Txt
-              round
-              tone="accent"
-              className="text-[24px]"
-              style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
-            >
-              {formatNumber(item.sats ?? 0)}
-            </Txt>{" "}
-            sats
+      <View className="flex-1 gap-[4px]">
+        <View className="flex-row items-start gap-[6px]">
+          <Txt className="flex-1 text-[14.5px] leading-[21px]" numberOfLines={2}>
+            <Name pubkey={item.actors[0]} />
+            {many ? ` ほか ${item.actors.length - 1} 人` : ""} {verb}
           </Txt>
-          {item.text ? (
-            <Txt tone="sub" className="text-[12px]">
-              「{item.text}」
-            </Txt>
-          ) : (
-            <TargetQuote id={item.targetId} />
-          )}
-        </>
-      ) : item.type === "like" ? (
-        <>
-          <View className="flex-row flex-wrap items-center gap-[6px]">
-            <Actors actors={item.actors} verb={item.reactions ? " がリアクション" : " がいいね"} />
-            {item.reactions?.slice(0, 6).map((r) => (
-              <ReactionGlyph key={r.label} label={r.label} url={r.url} size={18} />
+          <Txt tone="sub" className="pt-[2px] text-[12px]">
+            {relativeTime(item.createdAt, now)}
+          </Txt>
+        </View>
+        {many ? (
+          <View className="flex-row gap-[4px]">
+            {item.actors.slice(1, 8).map((p) => (
+              <Avatar key={p} pubkey={p} size={24} />
             ))}
           </View>
-          <TargetQuote id={item.targetId} />
-        </>
-      ) : item.type === "repost" ? (
-        <>
-          <Actors actors={item.actors} verb=" がリポスト" />
-          <TargetQuote id={item.targetId} />
-        </>
-      ) : (
-        <>
-          <Txt className="text-[14px] leading-[22px]">
-            <Name pubkey={item.actors[0]} />
-            {item.type === "quote" ? " が引用：" : "："}
+        ) : null}
+        {item.type === "like" && item.reactions && item.reactions.length > 1 ? (
+          <View className="flex-row flex-wrap gap-[6px]">
+            {item.reactions.slice(0, 8).map((r) => (
+              <ReactionGlyph key={r.label} label={r.label} url={r.url} size={17} />
+            ))}
+          </View>
+        ) : null}
+        {item.type === "zap" ? (
+          <Txt className="text-[14.5px] leading-[22px]">
+            <Txt round style={{ color: "#e09b00" }} className="text-[17px]">
+              ⚡ {formatNumber(item.sats ?? 0)} sats
+            </Txt>
+            {item.text ? `「${item.text}」` : ""}
           </Txt>
-          <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} />
-          {item.type === "quote" ? <TargetQuote id={item.targetId} /> : null}
-        </>
-      )}
+        ) : null}
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" ? (
+          <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
+        ) : null}
+        {item.type !== "reply" && item.type !== "mention" ? <TargetQuote id={item.targetId} /> : null}
+      </View>
     </Pressable>
   );
 }
@@ -190,21 +200,25 @@ export default function AlertsScreen() {
 
   return (
     <View className="flex-1">
-      <PathBar path={["alerts.log"]} back="Feed" />
-      <Window title="通知" status={`⚡ ${newCount} new`}>
-        <Heading title="Alerts" sub="通知" />
-        <View className="flex-row gap-[6px] px-[12px] pb-[10px]">
+      <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
+        >
           {FILTERS.map((f) => (
             <Button
               key={f.id}
               label={f.label}
+              icon={f.icon}
               size="sm"
               variant={filter === f.id ? "selected" : "outline"}
               accessibilityState={{ selected: filter === f.id }}
               onPress={() => setFilter(f.id)}
             />
           ))}
-        </View>
+        </ScrollView>
         <DashedLine />
         <FlashList
           ref={listRef}
@@ -222,7 +236,7 @@ export default function AlertsScreen() {
           }
           keyExtractor={(i) => i.key}
           renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
-          ItemSeparatorComponent={DashedLine}
+          ItemSeparatorComponent={() => <DashedLine inset={72} />}
           ListEmptyComponent={
             <View className="p-[12px]">
               {ready ? (

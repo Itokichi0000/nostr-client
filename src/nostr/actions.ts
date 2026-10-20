@@ -1,5 +1,13 @@
 // 書き込み系の操作（フェーズ2）。署名は ndk.signer（リモート署名 or Keychain）に任せる
-import { NDKEvent, NDKKind, NDKRelayList, normalizeRelayUrl, type NDKTag } from "@nostr-dev-kit/ndk";
+import {
+  calculateRelaySetFromEvent,
+  NDKEvent,
+  NDKKind,
+  NDKRelayList,
+  normalizeRelayUrl,
+  type NDKRelay,
+  type NDKTag,
+} from "@nostr-dev-kit/ndk";
 
 import { create } from "zustand";
 
@@ -27,14 +35,38 @@ export function normalizeMentions(content: string): string {
   });
 }
 
-/** 新規投稿・返信（kind 1） */
-export async function publishNote(content: string, replyTo?: NDKEvent, extraTags: NDKTag[] = []): Promise<NDKEvent> {
+/** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
+export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
+
+/** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
+export async function publishNote(
+  content: string,
+  replyTo?: NDKEvent,
+  extraTags: NDKTag[] = [],
+  onDelivery?: (d: Delivery) => void,
+): Promise<NDKEvent> {
   requireSigner();
   const event = replyTo ? replyTo.reply() : new NDKEvent(ndk, { kind: NDKKind.Text });
   event.content = normalizeMentions(content.trim());
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
-  await event.publish();
+  await event.sign();
+  // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
+  const relaySet = await calculateRelaySetFromEvent(ndk, event);
+  const targets = [...relaySet.relays].map((r) => r.url);
+  const ok = new Set<string>();
+  const failed = new Set<string>();
+  const report = () => onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
+  event.on("relay:published", (r: NDKRelay) => {
+    ok.add(r.url);
+    report();
+  });
+  event.on("relay:publish:failed", (r: NDKRelay) => {
+    failed.add(r.url);
+    report();
+  });
+  report();
+  await event.publish(relaySet);
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
   return event;
 }

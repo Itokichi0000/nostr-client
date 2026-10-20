@@ -8,6 +8,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { DeliveryView } from "@/components/Delivery";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
@@ -24,7 +25,7 @@ import { kv } from "@/lib/kv";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
-import { publishNote } from "@/nostr/actions";
+import { publishNote, type Delivery } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
@@ -92,9 +93,9 @@ function ToolButton({
       accessibilityState={{ selected: !!active }}
       hitSlop={6}
       onPress={onPress}
-      className={`h-[36px] w-[36px] items-center justify-center border-2 ${active ? "border-accent bg-accent" : "border-line"}`}
+      className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}
     >
-      <Icon name={icon} size={16} tone={active ? "panel" : "accent"} />
+      <Icon name={icon} size={19} tone={active ? "panel" : "fg"} />
     </Pressable>
   );
 }
@@ -143,6 +144,9 @@ export default function ComposeScreen() {
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<{ start: number; end: number } | undefined>();
   const [busy, setBusy] = useState(false);
+  // 送っている間の、リレーごとの届き具合
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
+  const [deliveryDone, setDeliveryDone] = useState(false);
   // 絵文字の一覧を開いているか、閲覧注意（NIP-36）を付けるか（付けるときは理由。空でもよい）
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
@@ -281,15 +285,22 @@ export default function ComposeScreen() {
       }
       for (const m of media) if (content.includes(m.url)) tags.push(imetaTag(m));
       if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);
-      await publishNote(content, replyTo ?? undefined, tags);
+      setDelivery({ targets: [], ok: [], failed: [] });
+      setDeliveryDone(false);
+      await publishNote(content, replyTo ?? undefined, tags, setDelivery);
       sent.current = true;
       kv.removeItem(key);
+      setDeliveryDone(true);
       feedback.sent();
-      toast(isReply ? "返信しました" : "投稿しました");
+      // 丘に火が灯ったところを少し見せてから閉じる
+      await new Promise((r) => setTimeout(r, 1100));
+      toast(isReply ? "返信しました" : "のろしを上げました");
       router.back();
     } catch (e) {
+      setDeliveryDone(true);
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      setTimeout(() => setDelivery(null), 2500);
     } finally {
       setBusy(false);
     }
@@ -318,19 +329,18 @@ export default function ComposeScreen() {
                 <DashedLine />
               </>
             ) : null}
-            <View className="flex-row items-center gap-[8px] px-[12px] pt-[12px]">
-              {me ? <Avatar pubkey={me} size={24} /> : null}
-              <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
-                {me ? displayName(myProfile, me) : ""}
-              </Txt>
-              <Txt tone="sub" className="text-[11px]">
-                [{SIGNER_LABEL[mode]}]
-              </Txt>
+            <View className="flex-row items-center gap-[10px] px-[16px] pt-[14px]">
+              {me ? <Avatar pubkey={me} size={40} /> : null}
+              <View className="flex-1">
+                <Txt className="text-[15px] font-bold" numberOfLines={1}>
+                  {me ? displayName(myProfile, me) : ""}
+                </Txt>
+                <Txt tone="sub" className="text-[12px]">
+                  {SIGNER_LABEL[mode]}
+                </Txt>
+              </View>
             </View>
-            <View className="flex-row gap-[6px] p-[12px]" style={{ minHeight: isQuote ? 120 : 200 }}>
-              <Txt tone="accent" accessible={false} className="pt-[2px]">
-                {">"}
-              </Txt>
+            <View className="flex-row px-[16px] py-[12px]" style={{ minHeight: isQuote ? 120 : 200 }}>
               <TextInput
                 ref={input}
                 value={text}
@@ -343,7 +353,7 @@ export default function ComposeScreen() {
                   setCursor(e.nativeEvent.selection.end);
                   if (forcedSelection) setForcedSelection(undefined);
                 }}
-                placeholder={isReply ? "reply_" : isQuote ? "comment_" : "note_"}
+                placeholder={isReply ? "返信を書く" : isQuote ? "ひとこと添える" : "いまどうしてる？"}
                 placeholderTextColor={colors.sub}
                 selectionColor={colors.accent}
                 accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
@@ -353,8 +363,8 @@ export default function ComposeScreen() {
                 style={{
                   flex: 1,
                   color: colors.fg,
-                                    fontSize: 15,
-                  lineHeight: 24,
+                                    fontSize: 17,
+                  lineHeight: 27,
                   padding: 0,
                   outlineWidth: 0,
                 }}
@@ -367,7 +377,7 @@ export default function ComposeScreen() {
             ) : null}
           </ScrollView>
           {suggestions.length > 0 ? (
-            <View className="border-t-2 border-line bg-page">
+            <View className="border-t border-line">
               <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 180 }}>
                 {suggestions.map((s) => (
                   <Suggestion key={s.pubkey} entry={s} onPick={pick} />
@@ -383,7 +393,7 @@ export default function ComposeScreen() {
               className="flex-grow-0 border-t-2 border-line"
             >
               {attached.map((m) => (
-                <View key={m.url} className="h-[72px] w-[72px] border-2 border-line bg-chip">
+                <View key={m.url} className="h-[72px] w-[72px] overflow-hidden rounded-[12px] bg-chip">
                   {m.mime.startsWith("image/") ? (
                     <Image source={{ uri: m.url }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
                   ) : (
@@ -416,7 +426,7 @@ export default function ComposeScreen() {
             </View>
           ) : null}
           {warning !== null ? (
-            <View className="gap-[6px] border-t-2 border-line bg-page p-[10px]">
+            <View className="gap-[6px] border-t border-line bg-soft p-[12px]">
               <Txt tone="hot" className="text-[12px]">
                 閲覧注意を付けて投稿します（タップするまで本文が隠れます）
               </Txt>
@@ -428,34 +438,41 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
-          <View className="flex-row items-center gap-[8px] border-t-[3px] border-accent p-[10px]">
-            <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={attach} />
-            <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
-            <ToolButton
-              icon="smile"
-              label="カスタム絵文字"
-              active={emojiOpen}
-              onPress={() => setEmojiOpen((v) => !v)}
-            />
-            <ToolButton
-              icon="eye-off"
-              label="閲覧注意を付ける"
-              active={warning !== null}
-              onPress={() => setWarning((w) => (w === null ? "" : null))}
-            />
-            <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
-              {uploading > 0 ? `uploading ${uploading}…` : `${chars} chars${text.trim() ? " · 下書き保存済み" : ""}`}
-            </Txt>
-            <Button
-              label={busy ? "sending…" : isReply ? "reply" : "post"}
-              variant="primary"
-              size="lg"
-              disabled={
-                busy || uploading > 0 || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted)
-              }
-              onPress={submit}
-            />
-          </View>
+          {delivery ? (
+            <View className="border-t border-line">
+              <DeliveryView delivery={delivery} done={deliveryDone} />
+            </View>
+          ) : (
+            <View className="flex-row items-center gap-[8px] border-t border-line px-[12px] py-[10px]">
+              <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={attach} />
+              <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
+              <ToolButton
+                icon="smile"
+                label="カスタム絵文字"
+                active={emojiOpen}
+                onPress={() => setEmojiOpen((v) => !v)}
+              />
+              <ToolButton
+                icon="eye-off"
+                label="閲覧注意を付ける"
+                active={warning !== null}
+                onPress={() => setWarning((w) => (w === null ? "" : null))}
+              />
+              <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
+                {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字${text.trim() ? " · 下書き保存済み" : ""}`}
+              </Txt>
+              <Button
+                label={isReply ? "返信する" : "のろしを上げる"}
+                icon="flame"
+                variant="primary"
+                size="md"
+                disabled={
+                  busy || uploading > 0 || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted)
+                }
+                onPress={submit}
+              />
+            </View>
+          )}
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
