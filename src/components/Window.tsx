@@ -1,70 +1,52 @@
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useTheme } from "@/theme/ThemeProvider";
-import { Bitty } from "./Bitty";
-import { StepOpen } from "./motion";
+import { Icon } from "./icons/Icon";
 import { Txt } from "./Txt";
 
 type Props = {
-  /** 中央のファイル名風タイトル（例: home.feed） */
+  /** 上の見出し */
   title: string;
-  /** 左の状態表示（例: ● live、⚡ 5 new、■ NIP-17）。braise で表示 */
+  /** 見出しの下の小さな補足（任意） */
   status?: string;
-  /** フチに bitty を座らせる（ホームだけ） */
-  bitty?: boolean;
-  /** 渡すと右上の × が押せるようになる（重ねて開いた画面を閉じる） */
+  /** 渡すと左上に戻るボタンを出す（重ねて開いた画面） */
   onClose?: () => void;
+  /** 見出しの右に置く部品 */
+  right?: ReactNode;
+  /** 見出しを出さない（空のヘッダーなど、画面が自分で上を描くとき） */
+  bare?: boolean;
   children: ReactNode;
 };
 
-/** 本体はすべてこのウィンドウの中に置く。encre の 3px 枠と、ぼかしなしの braise の影 */
-export function Window({ title, status, bitty, onClose, children }: Props) {
-  const { colors } = useTheme();
-
+/** 画面の枠：上に見出し（ステータスバーの分をあける）、下にパネルの地の本体 */
+export function Window({ title, onClose, right, bare, children }: Props) {
+  const insets = useSafeAreaInsets();
+  if (bare) return <View className="flex-1 bg-panel">{children}</View>;
   return (
-    <StepOpen style={{ flex: 1, minHeight: 0, marginTop: 4, marginRight: 18, marginBottom: 18, marginLeft: 12 }}>
-      <View
-        className="flex-1 border-[3px] border-encre bg-papier"
-        style={{ boxShadow: `6px 6px 0 ${colors.braise}` }}
-      >
-        {bitty ? (
-          // 見本では right: 26。パスバー右端の「n relays」に重ならないよう少し左に座らせる
-          <View pointerEvents="none" style={{ position: "absolute", top: -33, right: 96 }}>
-            <Bitty />
+    <View className="flex-1 bg-panel">
+      <View className="border-b border-line bg-panel" style={{ paddingTop: insets.top }}>
+        <View className="h-[48px] flex-row items-center px-[8px]">
+          <View className="w-[64px] flex-row">
+            {onClose ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="戻る"
+                hitSlop={10}
+                onPress={onClose}
+                className="h-[36px] w-[36px] items-center justify-center rounded-full"
+              >
+                <Icon name="chevron-left" size={24} tone="fg" />
+              </Pressable>
+            ) : null}
           </View>
-        ) : null}
-
-        <View className="h-[30px] flex-row items-center border-b-[3px] border-encre px-[10px]">
-          <Txt tone="braise" className="flex-1 text-[12px]" numberOfLines={1}>
-            {status ?? ""}
-          </Txt>
-          <Txt className="flex-1 text-center text-[14px]" numberOfLines={1}>
+          <Txt round accessibilityRole="header" className="flex-1 text-center text-[16px]" numberOfLines={1}>
             {title}
           </Txt>
-          {/* 右の −＋ は飾り。× は onClose があれば閉じるボタン */}
-          {onClose ? (
-            <View className="flex-1 flex-row items-center justify-end">
-              <Txt tone="dim" className="text-[12px] tracking-[3.6px]" accessible={false}>
-                −＋
-              </Txt>
-              <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
-                {({ pressed }) => (
-                  <Txt tone={pressed ? "encre" : "creme"} className="text-[12px]">
-                    ×
-                  </Txt>
-                )}
-              </Pressable>
-            </View>
-          ) : (
-            <Txt tone="dim" className="flex-1 text-right text-[12px] tracking-[3.6px]" accessible={false}>
-              −＋×
-            </Txt>
-          )}
+          <View className="w-[64px] flex-row justify-end">{right}</View>
         </View>
-
-        <View className="flex-1">{children}</View>
       </View>
-    </StepOpen>
+      <View className="flex-1">{children}</View>
+    </View>
   );
 }

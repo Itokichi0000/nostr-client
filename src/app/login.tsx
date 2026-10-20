@@ -4,7 +4,6 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
-import { Bitty } from "@/components/Bitty";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { Heading } from "@/components/Heading";
@@ -57,7 +56,7 @@ function Option({
   children?: ReactNode;
 }) {
   return (
-    <View className={`gap-[8px] px-[12px] py-[12px] ${open ? "bg-grid" : ""}`}>
+    <View className={`gap-[8px] px-[12px] py-[12px] ${open ? "bg-chip" : ""}`}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -65,15 +64,15 @@ function Option({
         hitSlop={8}
         className="flex-row items-center gap-[8px]"
       >
-        <Txt tone="braise" className="text-[11px]">
+        <Txt tone="hot" className="text-[11px]">
           {no}
         </Txt>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={16} tone="encre" />
-        <Txt tone="encre" className="flex-1 text-[15px]">
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={16} tone="accent" />
+        <Txt tone="accent" className="flex-1 text-[15px]">
           {title}
         </Txt>
       </Pressable>
-      <Txt tone="dim" className="text-[12px] leading-[19px]">
+      <Txt tone="sub" className="text-[12px] leading-[19px]">
         {body}
       </Txt>
       {open ? children : null}
@@ -84,7 +83,7 @@ function Option({
 function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
   return (
-    <Txt tone="braise" className="text-[12px]" accessibilityLiveRegion="polite">
+    <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
       {children}
     </Txt>
   );
@@ -178,15 +177,14 @@ export default function LoginScreen() {
       <PathBar path={adding ? ["me.usr", "accounts", "add.sh"] : ["login.sh"]} back={adding ? "戻る" : undefined} />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Window
-          title={adding ? "add.sh" : "login.sh"}
+          title={adding ? "アカウントを追加" : "ログイン"}
           status={adding ? "■ account" : "■ boot"}
           onClose={adding ? goBack : undefined}
         >
           <ScrollView keyboardShouldPersistTaps="handled">
             <Heading title="Login" sub={adding ? "アカウントを追加" : "ログイン"} />
             <View className="flex-row items-center gap-[12px] px-[12px] pb-[12px]">
-              <Bitty size={48} />
-              <Txt tone="dim" className="flex-1 text-[12px] leading-[19px]">
+              <Txt tone="sub" className="flex-1 text-[12px] leading-[19px]">
                 Noroshi（のろし）へようこそ。新しい鍵は作りません。いま使っているアカウントでログインしてください。
               </Txt>
             </View>
@@ -202,14 +200,14 @@ export default function LoginScreen() {
               <Txt className="text-[12px]">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
               {connectUri ? (
                 <View className="gap-[6px]">
-                  <Txt tone="dim" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
+                  <Txt tone="sub" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
                     {connectUri}
                   </Txt>
                   <View className="flex-row flex-wrap gap-[6px]">
                     <Button label="署名アプリで開く" variant="primary" onPress={() => Linking.openURL(connectUri).catch(() => {})} />
                     <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri)} />
                   </View>
-                  <Txt tone="dim" className="text-[11px]">
+                  <Txt tone="sub" className="text-[11px]">
                     {">"} 承認を待っています_
                   </Txt>
                 </View>
@@ -280,7 +278,7 @@ export default function LoginScreen() {
             <View className="p-[12px]">
               <ErrorText>{error}</ErrorText>
               {busy ? (
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   {">"} 接続中_
                 </Txt>
               ) : null}

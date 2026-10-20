@@ -55,7 +55,7 @@ export default function UserScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["users", name]} back="戻る" />
-      <Window title={`${name}.usr`} onClose={goBack} status={following ? "■ following" : muted ? "■ muted" : "■ user"}>
+      <Window title={name} onClose={goBack} status={following ? "■ following" : muted ? "■ muted" : "■ user"}>
         {pubkey ? (
           <ProfileView
             pubkey={pubkey}

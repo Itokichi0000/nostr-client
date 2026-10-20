@@ -49,7 +49,7 @@ export function VideoPlayer({ url }: { url: string }) {
     );
   }
   return (
-    <View className="border-2 border-line bg-grid">
+    <View className="border-2 border-line bg-chip">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={Video ? "動画を再生" : "動画をブラウザで開く"}
@@ -57,10 +57,10 @@ export function VideoPlayer({ url }: { url: string }) {
         className="items-center justify-center gap-[8px]"
         style={{ aspectRatio: 16 / 9 }}
       >
-        <View className="h-[52px] w-[52px] items-center justify-center bg-encre">
-          <Icon name="play" size={28} tone="papier" />
+        <View className="h-[52px] w-[52px] items-center justify-center bg-accent">
+          <Icon name="play" size={28} tone="panel" />
         </View>
-        <Txt tone="dim" className="text-[11px]">
+        <Txt tone="sub" className="text-[11px]">
           {Video ? "タップで再生" : "ブラウザで開く"}
         </Txt>
       </Pressable>
@@ -70,10 +70,10 @@ export function VideoPlayer({ url }: { url: string }) {
         onPress={open}
         className="flex-row items-center gap-[6px] border-t border-line px-[8px] py-[4px]"
       >
-        <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1}>
+        <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
           {shortLink(url)}
         </Txt>
-        <Icon name="external" size={14} tone="dim" />
+        <Icon name="external" size={14} tone="sub" />
       </Pressable>
     </View>
   );

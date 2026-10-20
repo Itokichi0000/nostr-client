@@ -25,23 +25,23 @@ export default function QrScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["users", name, "qr"]} back="戻る" />
-      <Window title="npub.qr" status="■ QR" onClose={goBack}>
+      <Window title="QR コード" status="■ QR" onClose={goBack}>
         <ScrollView contentContainerStyle={{ alignItems: "center", gap: 14, padding: 16 }}>
           <View className="flex-row items-center gap-[10px] self-stretch">
             <Avatar pubkey={pubkey} size={44} />
             <View className="flex-1">
-              <Txt tone="encre" className="text-[16px]" numberOfLines={1}>
+              <Txt tone="accent" className="text-[16px]" numberOfLines={1}>
                 {name}
               </Txt>
-              <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+              <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
                 {handleOf(profile, pubkey)}
               </Txt>
             </View>
           </View>
-          <View className="border-[3px] border-encre p-[6px]">
+          <View className="border-[3px] border-accent p-[6px]">
             <QrCode value={`nostr:${npub}`} size={260} />
           </View>
-          <Txt selectable tone="dim" className="text-center text-[11px] leading-[18px]">
+          <Txt selectable tone="sub" className="text-center text-[11px] leading-[18px]">
             {npub}
           </Txt>
           <View className="flex-row gap-[8px]">
@@ -56,7 +56,7 @@ export default function QrScreen() {
               onPress={() => Share.share({ message: `nostr:${npub}` }).catch(() => {})}
             />
           </View>
-          <Txt tone="dim" className="text-center text-[11px] leading-[18px]">
+          <Txt tone="sub" className="text-center text-[11px] leading-[18px]">
             ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます
           </Txt>
         </ScrollView>

@@ -1,7 +1,6 @@
 import "@/global.css";
 
-import { DotGothic16_400Regular } from "@expo-google-fonts/dotgothic16";
-import { Jacquard12_400Regular } from "@expo-google-fonts/jacquard-12";
+import { MPLUSRounded1c_700Bold, MPLUSRounded1c_800ExtraBold } from "@expo-google-fonts/m-plus-rounded-1c";
 import { NDKKind } from "@nostr-dev-kit/ndk";
 import { useNDK, useNDKInit, useNDKSessionMonitor } from "@nostr-dev-kit/react";
 import { useFonts } from "expo-font";
@@ -10,13 +9,10 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { CrtOverlay } from "@/components/CrtOverlay";
-import { MenuBar } from "@/components/MenuBar";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
-import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { Services } from "@/nostr/Services";
@@ -47,21 +43,17 @@ function NostrSession() {
 
 function Shell() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const pubkey = useAccount((s) => s.pubkey);
-  const nativeTransitions = usePrefs((s) => s.nativeTransitions);
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top }}>
+    <View style={{ flex: 1 }}>
       <StatusBar style={theme.light ? "dark" : "light"} />
-      <MenuBar />
       <Stack
         screenOptions={{
           headerShown: false,
-          // 画面の切り替えはなめらかにせず、ウィンドウ側のコマ送りで見せる（設定で iOS 標準の動きにもできる）
-          animation: nativeTransitions ? "default" : "none",
+          animation: "default",
           gestureEnabled: true,
-          contentStyle: { backgroundColor: theme.colors.papier },
+          contentStyle: { backgroundColor: theme.colors.panel },
         }}
       >
         <Stack.Protected guard={!!pubkey}>
@@ -78,11 +70,11 @@ function Shell() {
           <Stack.Screen name="reactions/[id]" />
           <Stack.Screen name="follows/[pubkey]" />
           <Stack.Screen name="settings" />
-          <Stack.Screen name="compose" />
+          <Stack.Screen name="compose" options={{ presentation: "modal" }} />
           <Stack.Screen name="dm/[pubkey]" />
           <Stack.Screen
             name="zap"
-            options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 0 }}
+            options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!pubkey}>
@@ -91,13 +83,12 @@ function Shell() {
       </Stack>
       <ToastHost />
       <ActionSheetHost />
-      <CrtOverlay />
     </View>
   );
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({ Jacquard12_400Regular, DotGothic16_400Regular });
+  const [fontsLoaded, fontError] = useFonts({ MPLUSRounded1c_800ExtraBold, MPLUSRounded1c_700Bold });
   const [fontTimedOut, setFontTimedOut] = useState(false);
   const initNDK = useNDKInit();
   const ndkReady = useNDK().ndk === ndk;
@@ -136,7 +127,7 @@ export default function RootLayout() {
  * フォントやテーマが使えない状態でも出せるよう、ここだけは標準の部品で書く。
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
-  const { colors } = THEMES.genesis;
+  const { colors } = THEMES.light;
   const mono = Platform.select({ ios: "Menlo", default: "monospace" });
 
   useEffect(() => {
@@ -144,25 +135,25 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.papier, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
-      <Text style={{ color: colors.encre, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
-      <Text style={{ color: colors.creme, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
+    <View style={{ flex: 1, backgroundColor: colors.panel, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
+      <Text style={{ color: colors.accent, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
+      <Text style={{ color: colors.fg, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
         アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
       </Text>
       <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
-        <Text selectable style={{ color: colors.creme, fontFamily: mono, fontSize: 12 }}>
+        <Text selectable style={{ color: colors.fg, fontFamily: mono, fontSize: 12 }}>
           {error.message}
         </Text>
-        <Text selectable style={{ color: colors.dim, fontFamily: mono, fontSize: 10, marginTop: 8 }}>
+        <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 10, marginTop: 8 }}>
           {error.stack}
         </Text>
       </ScrollView>
       <Pressable
         onPress={retry}
         accessibilityRole="button"
-        style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.encre }}
+        style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
       >
-        <Text style={{ color: colors.papier, fontSize: 16 }}>retry</Text>
+        <Text style={{ color: colors.panel, fontSize: 16 }}>retry</Text>
       </Pressable>
     </View>
   );

@@ -75,18 +75,18 @@ function ActionRow({
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
     >
-      <Icon name={icon} size={16} tone="encre" />
+      <Icon name={icon} size={16} tone="accent" />
       <View className="flex-1">
-        <Txt tone="encre" className="text-[14px]" numberOfLines={1}>
+        <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
           {label}
         </Txt>
         {hint ? (
-          <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+          <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
             {hint}
           </Txt>
         ) : null}
       </View>
-      <Icon name="chevron-right" size={16} tone="dim" />
+      <Icon name="chevron-right" size={16} tone="sub" />
     </Pressable>
   );
 }
@@ -102,10 +102,10 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
     >
       <Avatar pubkey={entry.pubkey} size={32} />
       <View className="flex-1">
-        <Txt tone="encre" className="text-[14px]" numberOfLines={1}>
+        <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
           {entry.name}
         </Txt>
-        <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
           {entry.nip05 ?? shortNpub(entry.pubkey)}
         </Txt>
       </View>
@@ -115,7 +115,7 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Txt tone="braise" className="px-[12px] pb-[4px] pt-[12px] text-[11px]">
+    <Txt tone="hot" className="px-[12px] pb-[4px] pt-[12px] text-[11px]">
       {children}
     </Txt>
   );
@@ -243,7 +243,7 @@ export default function SearchScreen() {
       ) : null}
       {textQuery ? <SectionLabel>{`// 「${textQuery}」を含む投稿`}</SectionLabel> : null}
       {!input.trim() ? (
-        <Txt tone="dim" className="p-[12px] text-[12px] leading-[20px]">
+        <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
           名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
         </Txt>
       ) : null}
@@ -253,7 +253,7 @@ export default function SearchScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["search"]} back="戻る" />
-      <Window title="search.sh" status="■ grep" onClose={goBack}>
+      <Window title="さがす" status="■ grep" onClose={goBack}>
         <View className="p-[10px]">
           <TextField
             value={input}

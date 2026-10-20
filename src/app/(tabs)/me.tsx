@@ -27,7 +27,7 @@ export default function MeScreen() {
         ...accounts.map((a) => ({
           label: `${a.pubkey === me ? "● " : ""}${displayName(profiles.get(a.pubkey), a.pubkey)}`,
           icon: a.pubkey === me ? ("check" as const) : ("user" as const),
-          tone: a.pubkey === me ? ("encre" as const) : undefined,
+          tone: a.pubkey === me ? ("accent" as const) : undefined,
           hint: `[${SIGNER_LABEL[a.mode]}]${a.pubkey === me ? " 使用中" : ""}`,
           onPress: () => {
             if (a.pubkey !== me) switchAccount(a.pubkey);
@@ -40,7 +40,7 @@ export default function MeScreen() {
   return (
     <View className="flex-1">
       <PathBar path={["me.usr"]} right={mode} />
-      <Window title="me.usr" status={`■ ${mode}`}>
+      <Window title="メニュー" status={`■ ${mode}`}>
         <ProfileView
           pubkey={me}
           actions={

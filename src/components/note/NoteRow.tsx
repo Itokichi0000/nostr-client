@@ -47,7 +47,7 @@ function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number })
   return (
     <View className="flex-row items-baseline gap-[6px]">
       <Txt
-        tone="encre"
+        tone="accent"
         className="shrink text-[15px]"
         numberOfLines={1}
         onPress={() => router.push(`/user/${pubkey}`)}
@@ -55,10 +55,10 @@ function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number })
       >
         {displayName(profile, pubkey)}
       </Txt>
-      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
         {handleOf(profile, pubkey)}
       </Txt>
-      <Txt tone="dim" className="ml-auto shrink-0 pl-[4px] text-[11px]">
+      <Txt tone="sub" className="ml-auto shrink-0 pl-[4px] text-[11px]">
         {relativeTime(createdAt, now)}
       </Txt>
     </View>
@@ -88,7 +88,7 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
       <AvatarLink pubkey={pubkey} size={48} />
       <View className="flex-1 gap-[2px]">
         <Txt
-          tone="encre"
+          tone="accent"
           className="text-[17px]"
           numberOfLines={1}
           onPress={() => router.push(`/user/${pubkey}`)}
@@ -96,7 +96,7 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
         >
           {displayName(profile, pubkey)}
         </Txt>
-        <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
           {handleOf(profile, pubkey)}
         </Txt>
       </View>
@@ -115,8 +115,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   if (!tag) return null;
   return (
     <View className="flex-row items-center gap-[4px]">
-      <Icon name="reply" size={12} tone="dim" />
-      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+      <Icon name="reply" size={12} tone="sub" />
+      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
         {pTag ? `${displayName(profile, pTag)} への返信` : "返信"}
       </Txt>
     </View>
@@ -160,10 +160,10 @@ function Action({
           {label ? (
             <ReactionGlyph label={label} url={labelUrl} size={16} />
           ) : icon ? (
-            <Icon name={icon} size={16} tone={pressed ? "encre" : tone} />
+            <Icon name={icon} size={16} tone={pressed ? "accent" : tone} />
           ) : null}
           {count !== undefined ? (
-            <Txt tone={pressed ? "encre" : tone} className="text-[12px]">
+            <Txt tone={pressed ? "accent" : tone} className="text-[12px]">
               {count}
             </Txt>
           ) : null}
@@ -189,14 +189,14 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       <Action
         icon="reply"
         count={String(s.replies)}
-        tone="dim"
+        tone="sub"
         a11y={`返信 ${s.replies}件。返信する`}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : undefined}
       />
       <Action
         icon="repost"
         count={String(s.reposts)}
-        tone={s.repostedByMe ? "creme" : "dim"}
+        tone={s.repostedByMe ? "fg" : "sub"}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : undefined}
       />
@@ -205,7 +205,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         label={emoji}
         labelUrl={emoji ? s.emojiUrls[emoji] : undefined}
         count={String(s.likes)}
-        tone={s.likedByMe ? "creme" : "dim"}
+        tone={s.likedByMe ? "fg" : "sub"}
         a11y={`いいね ${s.likes}件${s.likedByMe ? "、リアクション済み。もう一度押すと取り消し" : ""}。長押しで絵文字`}
         onPress={canSign ? onLike : undefined}
         onLongPress={canSign ? () => openReactionPicker(event) : undefined}
@@ -213,13 +213,13 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       <Action
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={formatNumber(s.zapSats)}
-        tone={s.zappedByMe || s.zapSats > 0 ? "encre" : "dim"}
+        tone={s.zappedByMe || s.zapSats > 0 ? "accent" : "sub"}
         a11y={`Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : undefined}
         onLongPress={canSign ? () => quickZap(event) : undefined}
       />
       <View className="flex-1" />
-      <Action icon="more" tone="dim" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
+      <Action icon="more" tone="sub" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>
   );
 }
@@ -235,14 +235,14 @@ function FocusMeta({ event }: { event: NDKEvent }) {
           {emojis.map(([e, n]) => (
             <View key={e} className="flex-row items-center gap-[4px] border border-line px-[6px] py-[2px]">
               <ReactionGlyph label={e} url={s.emojiUrls[e]} size={16} />
-              <Txt tone="dim" className="text-[11px]">
+              <Txt tone="sub" className="text-[11px]">
                 {n}
               </Txt>
             </View>
           ))}
         </View>
       ) : null}
-      <Txt tone="dim" className="text-[11px]">
+      <Txt tone="sub" className="text-[11px]">
         {fullTime(event.created_at)}
       </Txt>
     </View>
@@ -305,9 +305,9 @@ function RepostHeader({ reposters, createdAt }: { reposters: string[]; createdAt
     <View className="flex-row items-center" style={{ gap: GUTTER }}>
       {/* アイコンの列の右端にそろえる */}
       <View style={{ width: AVATAR, alignItems: "flex-end" }}>
-        <Icon name="repost" size={16} tone="dim" />
+        <Icon name="repost" size={16} tone="sub" />
       </View>
-      <Txt tone="dim" className="shrink text-[12px]" numberOfLines={1}>
+      <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
         {names.join("、")}
         {rest > 0 ? ` ほか${rest}人` : ""} がリポスト · {relativeTime(createdAt, now)}
       </Txt>
@@ -355,7 +355,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
       {inner ? (
         <InnerNote event={inner} />
       ) : (
-        <Txt tone="dim" className="text-[12px]">
+        <Txt tone="sub" className="text-[12px]">
           {inner === null ? "[ 元の投稿が見つかりません ]" : "[ 読み込み中… ]"}
         </Txt>
       )}
@@ -384,7 +384,7 @@ export const NoteRow = memo(
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
         delayLongPress={350}
-        className={`p-[12px] ${highlight ? "bg-grid" : ""}`}
+        className={`p-[12px] ${highlight ? "bg-chip" : ""}`}
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
         {repost ? (

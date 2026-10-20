@@ -3,24 +3,35 @@ import Svg, { Path } from "react-native-svg";
 
 import type { Token } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
-import { ICON_PATHS, type IconName } from "./data";
+import { ICON_DEFS, type IconName } from "./data";
 
 export type { IconName };
 
 type Props = {
   name: IconName;
-  /** 16 の倍数だと 3 倍の画面でドットがにじまない（既定 16） */
+  /** 大きさ（既定 20） */
   size?: number;
-  /** 色のトークン（既定 creme） */
+  /** 色のトークン（既定 fg） */
   tone?: Token;
+  /** 線の太さ（既定 1.9。選択中は太くする） */
+  weight?: number;
 };
 
-/** ドット絵アイコン。文字と同じ色トークンで塗る */
-export const Icon = memo(function Icon({ name, size = 16, tone = "creme" }: Props) {
+/** 線のアイコン。文字と同じ色トークンで描く */
+export const Icon = memo(function Icon({ name, size = 20, tone = "fg", weight = 1.9 }: Props) {
   const { colors } = useTheme();
+  const def = ICON_DEFS[name];
+  const color = colors[tone];
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none">
-      <Path d={ICON_PATHS[name]} fill={colors[tone]} />
+      <Path
+        d={def.d}
+        fill={def.fill ? color : "none"}
+        stroke={color}
+        strokeWidth={def.fill ? 0.8 : weight}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 });

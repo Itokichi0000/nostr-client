@@ -95,7 +95,7 @@ export default function FollowsScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["users", name, mode]} back="戻る" />
-      <Window title={`${mode}.lst`} status="■ kind 3" onClose={goBack}>
+      <Window title={mode === "followers" ? "フォロワー" : "フォロー中"} status="■ kind 3" onClose={goBack}>
         <View className="flex-row border-b-2 border-line">
           {tabs.map((t, i) => {
             const selected = mode === t.id;
@@ -108,11 +108,11 @@ export default function FollowsScreen() {
                   setMode(t.id);
                   router.setParams({ mode: t.id });
                 }}
-                className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-encre" : ""} ${
+                className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-accent" : ""} ${
                   i > 0 && !selected ? "border-l border-line" : ""
                 }`}
               >
-                <Txt tone={selected ? "papier" : "creme"} className="text-[13px]">
+                <Txt tone={selected ? "panel" : "fg"} className="text-[13px]">
                   {t.label}
                 </Txt>
               </Pressable>
@@ -120,7 +120,7 @@ export default function FollowsScreen() {
           })}
         </View>
         {mode === "followers" ? (
-          <Txt tone="dim" className="px-[12px] pt-[8px] text-[11px]">
+          <Txt tone="sub" className="px-[12px] pt-[8px] text-[11px]">
             つながっているリレーで見つかった人だけを数えています
           </Txt>
         ) : null}
@@ -132,7 +132,7 @@ export default function FollowsScreen() {
           ListEmptyComponent={
             <View className="p-[12px]">
               {loaded ? (
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   まだいません
                 </Txt>
               ) : (

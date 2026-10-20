@@ -17,7 +17,6 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
-import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const FETCH_TIMEOUT_MS = 8000;
@@ -151,7 +150,7 @@ export default function ProfileEditScreen() {
     <ScreenFrame>
       <PathBar path={["me.usr", "profile.edit"]} back="戻る" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="profile.edit" status="■ kind 0" onClose={goBack}>
+        <Window title="プロフィールを編集" status="■ kind 0" onClose={goBack}>
           {raw === null ? (
             <View className="p-[12px]">
               <Loading label="今のプロフィールを読み込み中" />
@@ -159,30 +158,29 @@ export default function ProfileEditScreen() {
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled">
               <View className="flex-row items-center gap-[12px] px-[12px] pt-[12px]">
-                {me ? <Avatar pubkey={me} size={48} border="encre" /> : null}
+                {me ? <Avatar pubkey={me} size={48} border="accent" /> : null}
                 <Note>公開されるプロフィールです。画像は URL で指定します（アップロードは nostr.build などで）。</Note>
               </View>
               {FIELDS.map((f) => (
                 <Section key={f.key} title={f.label}>
                   {f.multiline ? (
-                    <View className="min-h-[96px] flex-row gap-[6px] border-2 border-line bg-bg-lo px-[10px] py-[8px]">
-                      <Txt tone="encre" accessible={false}>
+                    <View className="min-h-[96px] flex-row gap-[6px] border-2 border-line bg-page px-[10px] py-[8px]">
+                      <Txt tone="accent" accessible={false}>
                         {">"}
                       </Txt>
                       <TextInput
                         value={values[f.key] ?? ""}
                         onChangeText={(t) => set(f.key, t)}
                         placeholder={f.placeholder}
-                        placeholderTextColor={colors.dim}
-                        selectionColor={colors.encre}
+                        placeholderTextColor={colors.sub}
+                        selectionColor={colors.accent}
                         accessibilityLabel={f.label}
                         multiline
                         textAlignVertical="top"
                         style={{
                           flex: 1,
-                          color: colors.creme,
-                          fontFamily: FONT_DOT,
-                          fontSize: 14,
+                          color: colors.fg,
+                                                    fontSize: 14,
                           lineHeight: 22,
                           padding: 0,
                           outlineWidth: 0,

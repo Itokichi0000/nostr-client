@@ -120,16 +120,16 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           <RefreshControl
             refreshing={feed.refreshing}
             onRefresh={feed.refresh}
-            tintColor={colors.encre}
-            colors={[colors.encre]}
-            progressBackgroundColor={colors.papier}
+            tintColor={colors.accent}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.panel}
           />
         }
         ListEmptyComponent={
           <View className="p-[12px]">
             {feed.eose ? (
               <View className="items-start gap-[10px]">
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   {emptyText ?? "投稿がありません"}
                 </Txt>
                 {emptyAction ? (
@@ -145,9 +145,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
             {items.length > 0 ? (
               feed.loadingMore ? (
-                <Loading label="loading older" className="self-center text-[11px]" />
+                <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
               ) : (
-                <Txt tone="dim" className="text-center text-[11px]">
+                <Txt tone="sub" className="text-center text-[11px]">
                   {feed.exhausted ? "── EOF ──" : " "}
                 </Txt>
               )
@@ -167,12 +167,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               gap: 6,
               height: 32,
               paddingHorizontal: 12,
-              backgroundColor: pressed ? colors.creme : colors.encre,
-              boxShadow: `3px 3px 0 ${colors.rouille}`,
+              backgroundColor: pressed ? colors.fg : colors.accent,
+              boxShadow: `3px 3px 0 ${colors.deep}`,
             })}
           >
-            <Icon name="arrow-up" size={16} tone="papier" />
-            <Txt tone="papier" className="text-[13px]">
+            <Icon name="arrow-up" size={16} tone="panel" />
+            <Txt tone="panel" className="text-[13px]">
               {newCount} new
             </Txt>
           </Pressable>

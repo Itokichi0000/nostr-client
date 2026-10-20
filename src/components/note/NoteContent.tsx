@@ -37,7 +37,7 @@ type TextSize = "sm" | "md" | "lg";
 function Mention({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Txt inherit tone="encre" onPress={() => router.push(`/user/${pubkey}`)}>
+    <Txt inherit tone="accent" onPress={() => router.push(`/user/${pubkey}`)}>
       @{displayName(profile, pubkey)}
     </Txt>
   );
@@ -49,7 +49,7 @@ export function Inline({ seg }: { seg: InlineSegment }) {
       return seg.text;
     case "link":
       return (
-        <Txt inherit tone="encre" onPress={() => Linking.openURL(seg.url).catch(() => {})}>
+        <Txt inherit tone="accent" onPress={() => Linking.openURL(seg.url).catch(() => {})}>
           {shortLink(seg.url)}
         </Txt>
       );
@@ -57,7 +57,7 @@ export function Inline({ seg }: { seg: InlineSegment }) {
       return <Mention pubkey={seg.pubkey} />;
     case "hashtag":
       return (
-        <Txt inherit tone="encre" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
+        <Txt inherit tone="accent" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
           #{seg.tag}
         </Txt>
       );
@@ -79,7 +79,7 @@ export function QuoteCard({ id, depth }: { id: string; depth: number }) {
   const now = useNow();
   if (depth >= 1) {
     return (
-      <Txt tone="encre" onPress={() => router.push(`/thread/${id}`)} className="text-[13px]">
+      <Txt tone="accent" onPress={() => router.push(`/thread/${id}`)} className="text-[13px]">
         [引用 {id.slice(0, 8)}]
       </Txt>
     );
@@ -98,8 +98,8 @@ export function QuoteCard({ id, depth }: { id: string; depth: number }) {
         </>
       ) : (
         <View className="flex-row items-center gap-[6px]">
-          <Icon name="quote" size={16} tone="dim" />
-          <Txt tone="dim" className="text-[12px]">
+          <Icon name="quote" size={16} tone="sub" />
+          <Txt tone="sub" className="text-[12px]">
             {note === null ? "引用元が見つかりません" : "引用を読み込み中…"}
           </Txt>
         </View>
@@ -113,10 +113,10 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
   return (
     <View className="flex-row items-center gap-[6px]">
       <Avatar pubkey={pubkey} size={18} />
-      <Txt tone="encre" className="shrink text-[13px]" numberOfLines={1}>
+      <Txt tone="accent" className="shrink text-[13px]" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-      <Txt tone="dim" className="text-[11px]">
+      <Txt tone="sub" className="text-[11px]">
         · {relativeTime(createdAt, now)}
       </Txt>
     </View>
@@ -145,21 +145,21 @@ function AddressCard({ naddr }: { naddr: string }) {
         <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
       ) : null}
       <View className="flex-row items-center gap-[8px] px-[10px] py-[8px]">
-        <Icon name="article" size={16} tone="encre" />
+        <Icon name="article" size={16} tone="accent" />
         <View className="flex-1 gap-[2px]">
           <Txt className="text-[14px]" numberOfLines={2}>
             {title}
           </Txt>
           {summary ? (
-            <Txt tone="dim" className="text-[12px]" numberOfLines={2}>
+            <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
               {summary}
             </Txt>
           ) : null}
-          <Txt tone="dim" className="text-[11px]">
+          <Txt tone="sub" className="text-[11px]">
             {isArticle ? "記事 · タップで読む" : "njump.me で開く"}
           </Txt>
         </View>
-        <Icon name={isArticle ? "chevron-right" : "external"} size={16} tone="dim" />
+        <Icon name={isArticle ? "chevron-right" : "external"} size={16} tone="sub" />
       </View>
     </Pressable>
   );
@@ -187,20 +187,20 @@ function LinkPreviewCard({ url }: { url: string }) {
       accessibilityRole="link"
       accessibilityLabel={`${preview.title ?? host} を開く`}
       onPress={() => Linking.openURL(url).catch(() => {})}
-      className="overflow-hidden border border-line bg-bg-lo"
+      className="overflow-hidden border border-line bg-page"
     >
       {preview.image ? (
         <ExpoImage source={preview.image} style={{ width: "100%", aspectRatio: 1.91 }} contentFit="cover" transition={0} />
       ) : null}
       <View className="gap-[2px] px-[10px] py-[8px]">
-        <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
           {preview.site ?? host}
         </Txt>
         <Txt className="text-[14px] leading-[20px]" numberOfLines={2}>
           {preview.title}
         </Txt>
         {preview.description ? (
-          <Txt tone="dim" className="text-[12px] leading-[18px]" numberOfLines={2}>
+          <Txt tone="sub" className="text-[12px] leading-[18px]" numberOfLines={2}>
             {preview.description}
           </Txt>
         ) : null}
@@ -236,17 +236,17 @@ function InvoiceCard({ pr }: { pr: string }) {
       },
     ]);
   return (
-    <View className="flex-row items-center gap-[10px] border-2 border-encre px-[10px] py-[10px]">
-      <Icon name="zap-filled" size={24} tone="encre" />
+    <View className="flex-row items-center gap-[10px] border-2 border-accent px-[10px] py-[10px]">
+      <Icon name="zap-filled" size={24} tone="accent" />
       <View className="flex-1 gap-[2px]">
-        <Txt tone="dim" className="text-[11px]">
+        <Txt tone="sub" className="text-[11px]">
           lightning invoice
         </Txt>
         <Txt
-          pixel
-          tone="encre"
+          round
+          tone="accent"
           className="text-[26px]"
-          style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
+          style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
         >
           {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
         </Txt>
@@ -335,13 +335,13 @@ export const NoteContent = memo(function NoteContent({
         accessibilityRole="button"
         accessibilityLabel={`閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
         onPress={() => setRevealed(true)}
-        className="flex-row items-center gap-[8px] border-2 border-dashed border-braise px-[10px] py-[10px]"
+        className="flex-row items-center gap-[8px] border-2 border-dashed border-hot px-[10px] py-[10px]"
       >
-        <Icon name="eye-off" size={16} tone="braise" />
-        <Txt tone="braise" className="flex-1 text-[12px]" numberOfLines={2}>
+        <Icon name="eye-off" size={16} tone="hot" />
+        <Txt tone="hot" className="flex-1 text-[12px]" numberOfLines={2}>
           閲覧注意{warning ? `：${warning}` : ""}
         </Txt>
-        <Txt tone="encre" className="text-[12px]">
+        <Txt tone="accent" className="text-[12px]">
           表示する
         </Txt>
       </Pressable>
@@ -370,7 +370,7 @@ export const NoteContent = memo(function NoteContent({
       {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
       {truncated && depth > 0 ? (
         // 引用の中では、カードを押すとスレッドが開くので、続きはそちらで読む
-        <Txt tone="encre" className="text-[12px]">
+        <Txt tone="accent" className="text-[12px]">
           … 続きはタップして読む
         </Txt>
       ) : truncated ? (
@@ -380,8 +380,8 @@ export const NoteContent = memo(function NoteContent({
           onPress={() => setExpanded(true)}
           className="flex-row items-center gap-[4px] self-start"
         >
-          <Icon name="chevron-down" size={16} tone="encre" />
-          <Txt tone="encre" className="text-[12px]">
+          <Icon name="chevron-down" size={16} tone="accent" />
+          <Txt tone="accent" className="text-[12px]">
             続きを読む
           </Txt>
         </Pressable>

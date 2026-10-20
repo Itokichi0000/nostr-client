@@ -11,7 +11,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         animation: "none",
-        sceneStyle: { backgroundColor: colors.papier },
+        sceneStyle: { backgroundColor: colors.panel },
       }}
     >
       <Tabs.Screen name="index" />

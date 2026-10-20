@@ -20,7 +20,6 @@ import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { markRead, sendDm, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
-import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
 
@@ -51,7 +50,7 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
     >
       <View className="flex-row items-center gap-[6px]">
         {m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04" size={9} /> : null}
-        <Txt tone="dim" className="text-[11px]">
+        <Txt tone="sub" className="text-[11px]">
           {mine ? "you" : peerName} · {clockTime(m.createdAt)}
         </Txt>
       </View>
@@ -63,13 +62,13 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
           style={
             mine
               ? {
-                  backgroundColor: colors.encre,
-                  boxShadow: `4px 4px 0 ${colors.rouille}`,
+                  backgroundColor: colors.accent,
+                  boxShadow: `4px 4px 0 ${colors.deep}`,
                   paddingVertical: 8,
                   paddingHorizontal: 10,
                 }
               : {
-                  backgroundColor: colors.grid,
+                  backgroundColor: colors.chip,
                   borderWidth: 2,
                   borderColor: colors.line,
                   paddingVertical: 8,
@@ -77,7 +76,7 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
                 }
           }
         >
-          <BodyText tone={mine ? "papier" : "creme"}>{body}</BodyText>
+          <BodyText tone={mine ? "panel" : "fg"}>{body}</BodyText>
         </Pressable>
       ) : null}
       {images.length > 0 ? (
@@ -182,7 +181,7 @@ export default function DmChatScreen() {
             contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14, gap: 12 }}
             renderItem={({ item }) =>
               item.kind === "date" ? (
-                <Txt tone="dim" className="self-center text-[11px]">
+                <Txt tone="sub" className="self-center text-[11px]">
                   {item.label}
                 </Txt>
               ) : (
@@ -190,22 +189,22 @@ export default function DmChatScreen() {
               )
             }
             ListEmptyComponent={
-              <Txt tone="dim" className="self-center text-[12px]">
+              <Txt tone="sub" className="self-center text-[12px]">
                 {canSign ? "最初のメッセージを送ってみましょう" : "DM は署名方式でログインすると使えます"}
               </Txt>
             }
           />
-          <View className="flex-row gap-[8px] border-t-[3px] border-encre p-[10px]">
-            <View className="h-[44px] flex-1 flex-row items-center gap-[6px] border-2 border-line bg-bg-lo px-[10px]">
-              <Txt tone="encre" accessible={false}>
+          <View className="flex-row gap-[8px] border-t-[3px] border-accent p-[10px]">
+            <View className="h-[44px] flex-1 flex-row items-center gap-[6px] border-2 border-line bg-page px-[10px]">
+              <Txt tone="accent" accessible={false}>
                 {">"}
               </Txt>
               <TextInput
                 value={text}
                 onChangeText={setText}
                 placeholder="message_"
-                placeholderTextColor={colors.dim}
-                selectionColor={colors.encre}
+                placeholderTextColor={colors.sub}
+                selectionColor={colors.accent}
                 accessibilityLabel="メッセージ"
                 editable={canSign}
                 returnKeyType="send"
@@ -213,9 +212,8 @@ export default function DmChatScreen() {
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  color: colors.creme,
-                  fontFamily: FONT_DOT,
-                  fontSize: 14,
+                  color: colors.fg,
+                                    fontSize: 14,
                   padding: 0,
                   outlineWidth: 0,
                 }}
@@ -228,7 +226,7 @@ export default function DmChatScreen() {
                 hitSlop={8}
                 style={{ opacity: canSign && !uploading ? 1 : 0.45 }}
               >
-                <Icon name="image-plus" size={18} tone={uploading ? "dim" : "encre"} />
+                <Icon name="image-plus" size={18} tone={uploading ? "sub" : "accent"} />
               </Pressable>
             </View>
             <Pressable
@@ -240,14 +238,14 @@ export default function DmChatScreen() {
                 width: 44,
                 height: 44,
                 borderWidth: 2,
-                borderColor: colors.encre,
-                backgroundColor: pressed ? colors.encre : "transparent",
+                borderColor: colors.accent,
+                backgroundColor: pressed ? colors.accent : "transparent",
                 alignItems: "center",
                 justifyContent: "center",
                 opacity: canSign ? 1 : 0.45,
               })}
             >
-              {({ pressed }) => <Icon name="zap" size={24} tone={pressed ? "papier" : "encre"} />}
+              {({ pressed }) => <Icon name="zap" size={24} tone={pressed ? "panel" : "accent"} />}
             </Pressable>
             <Button
               label={sending ? "…" : "send"}

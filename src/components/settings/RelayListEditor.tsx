@@ -88,7 +88,7 @@ export function RelayListEditor({
             returnKeyType="done"
             onSubmitEditing={add}
           />
-          {error ? <Note tone="braise">{error}</Note> : null}
+          {error ? <Note tone="hot">{error}</Note> : null}
           <View className="flex-row flex-wrap gap-[6px]">
             <Button label="＋ 追加" onPress={add} />
             <Button label={busy ? "公開中…" : "署名して公開"} variant="accent" disabled={!dirty || busy} onPress={publish} />

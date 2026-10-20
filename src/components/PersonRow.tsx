@@ -62,15 +62,15 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
     >
       <Avatar pubkey={pubkey} size={40} />
       <View className="flex-1 gap-[2px]">
-        <Txt tone="encre" className="text-[15px]" numberOfLines={1}>
+        <Txt tone="accent" className="text-[15px]" numberOfLines={1}>
           {displayName(profile, pubkey)}
         </Txt>
-        <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
           {handleOf(profile, pubkey)}
         </Txt>
         {sub ??
           (about ? (
-            <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+            <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
               {about}
             </Txt>
           ) : null)}

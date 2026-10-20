@@ -1,137 +1,72 @@
-// Sats-OS のテーマ（CLAUDE.md 7章）。トークン名は共通で、値だけ差し替える。
+// Noroshi のテーマ。トークン名は共通で、ライト（昼）とダーク（夜）で値だけ差し替える。
+// 色は className（bg-panel・text-fg など）でも、useTheme().colors でも使える
 
-export const TOKENS = [
-  "papier",
-  "bg-lo",
-  "grid",
-  "rouille",
-  "braise",
-  "encre",
-  "creme",
-  "dim",
-  "line",
-] as const;
+export const TOKENS = ["page", "panel", "chip", "line", "fg", "sub", "accent", "soft", "hot", "deep"] as const;
 
 export type Token = (typeof TOKENS)[number];
 export type Palette = Record<Token, string>;
 
-export type ThemeId = "genesis" | "cold-storage" | "lightning" | "mempool" | "paper-wallet" | "fiat";
+export type ThemeId = "light" | "dark";
+/** 設定の「見た目」：端末に合わせる・いつもライト・いつもダーク */
+export type ThemeMode = "system" | ThemeId;
 
 export type Theme = {
   id: ThemeId;
   label: string;
   /** 明るいテーマ（ステータスバーの文字色などに使う） */
   light: boolean;
-  /** 主ボタン（encre 塗り）の上の文字は、どのテーマでも papier を使う */
   colors: Palette;
 };
 
 export const THEMES: Record<ThemeId, Theme> = {
-  genesis: {
-    id: "genesis",
-    label: "Genesis",
-    light: false,
-    colors: {
-      papier: "#120e09",
-      grid: "#2a1d10",
-      rouille: "#7e2a16",
-      braise: "#d9481c",
-      encre: "#f7931a",
-      creme: "#f3e3c3",
-      dim: "#9a7a52",
-      line: "#5a4020",
-      "bg-lo": "#0c0906",
-    },
-  },
-  "cold-storage": {
-    id: "cold-storage",
-    label: "Cold Storage",
-    light: false,
-    colors: {
-      papier: "#0a1220",
-      grid: "#14243a",
-      rouille: "#1d3a5c",
-      braise: "#3b7fc4",
-      encre: "#8fd3ff",
-      creme: "#e6f6ff",
-      dim: "#6f8fb0",
-      line: "#24405f",
-      "bg-lo": "#060b14",
-    },
-  },
-  lightning: {
-    id: "lightning",
-    label: "Lightning",
-    light: false,
-    colors: {
-      papier: "#120a1a",
-      grid: "#24143a",
-      rouille: "#4a2a6e",
-      braise: "#9b4dff",
-      encre: "#ffd31a",
-      creme: "#fff6c8",
-      dim: "#a08bb8",
-      line: "#3d2760",
-      "bg-lo": "#0a0610",
-    },
-  },
-  mempool: {
-    id: "mempool",
-    label: "Mempool",
-    light: false,
-    colors: {
-      papier: "#0a140c",
-      grid: "#13261a",
-      rouille: "#1f4a2a",
-      braise: "#3fa34d",
-      encre: "#b8f046",
-      creme: "#eaffd0",
-      dim: "#7fa078",
-      line: "#24452c",
-      "bg-lo": "#050b06",
-    },
-  },
-  "paper-wallet": {
-    id: "paper-wallet",
-    label: "Paper Wallet",
+  light: {
+    id: "light",
+    label: "ライト",
     light: true,
     colors: {
-      papier: "#efe6d2",
-      grid: "#e0d4ba",
-      rouille: "#cdb994",
-      braise: "#b5452a",
-      encre: "#3a2c1c",
-      creme: "#0e0a06",
-      dim: "#7a6448",
-      line: "#cdb994",
-      "bg-lo": "#e0d4ba",
+      // 画面の地（パネルの外側）
+      page: "#f1eef5",
+      // 一覧・カード・シートの地
+      panel: "#ffffff",
+      // ボタン・リアクション・入力欄の薄い地
+      chip: "#f4f1f8",
+      // 区切り線
+      line: "#ebe6f0",
+      // 文字・補足の文字
+      fg: "#2f2a3b",
+      sub: "#8f899c",
+      // 炎のオレンジ（主ボタン・選択中・自分のリアクション）と、その薄い地
+      accent: "#ff7a2f",
+      soft: "#fff0e6",
+      // 未読のバッジ・赤寄りの強調
+      hot: "#ff5268",
+      // 押したとき・影などの濃いオレンジ
+      deep: "#d9541a",
     },
   },
-  fiat: {
-    id: "fiat",
-    label: "Fiat",
+  dark: {
+    id: "dark",
+    label: "ダーク",
     light: false,
     colors: {
-      papier: "#1a1a1a",
-      grid: "#262626",
-      rouille: "#3a3a3a",
-      braise: "#6a6a6a",
-      encre: "#a0a0a0",
-      creme: "#d0d0d0",
-      dim: "#808080",
-      line: "#3a3a3a",
-      "bg-lo": "#111111",
+      page: "#0f0c1c",
+      panel: "#1b1729",
+      chip: "#262137",
+      line: "#2a2540",
+      fg: "#ece7f7",
+      sub: "#8f88a8",
+      accent: "#ff8a3d",
+      soft: "#3f292c",
+      hot: "#ff6b7a",
+      deep: "#e0661f",
     },
   },
 };
 
-export const THEME_ORDER: ThemeId[] = [
-  "genesis",
-  "cold-storage",
-  "lightning",
-  "mempool",
-  "paper-wallet",
-  "fiat",
+export const THEME_MODES: { id: ThemeMode; label: string }[] = [
+  { id: "system", label: "端末に合わせる" },
+  { id: "light", label: "ライト" },
+  { id: "dark", label: "ダーク" },
 ];
 
 /** "#f7931a" → "247 147 26"（tailwind の rgb(var(--x) / a) 用） */

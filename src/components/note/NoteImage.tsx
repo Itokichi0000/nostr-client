@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Txt } from "../Txt";
 
-/** 投稿内の画像。line の 2px 枠、grid の地。タップで全体表示 */
+/** 投稿内の画像。line の 2px 枠、chip の地。タップで全体表示 */
 export function NoteImage({ url }: { url: string }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -18,10 +18,10 @@ export function NoteImage({ url }: { url: string }) {
         accessibilityRole="imagebutton"
         accessibilityLabel={`画像 ${name}。タップで拡大`}
         onPress={() => !failed && setOpen(true)}
-        className="h-[180px] items-center justify-center border-2 border-line bg-grid"
+        className="h-[180px] items-center justify-center border-2 border-line bg-chip"
       >
         {failed ? (
-          <Txt tone="dim" className="text-[12px]">
+          <Txt tone="sub" className="text-[12px]">
             [ {name} ]
           </Txt>
         ) : (
@@ -41,14 +41,14 @@ export function NoteImage({ url }: { url: string }) {
           accessibilityRole="button"
           accessibilityLabel="閉じる"
           onPress={() => setOpen(false)}
-          className="flex-1 bg-bg-lo"
+          className="flex-1 bg-page"
           style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
         >
           <View className="h-[30px] flex-row items-center justify-between px-[14px]">
-            <Txt tone="dim" className="flex-1 text-[12px]" numberOfLines={1}>
+            <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
               {name}
             </Txt>
-            <Txt tone="dim" className="text-[12px]">
+            <Txt tone="sub" className="text-[12px]">
               ESC — 閉じる
             </Txt>
           </View>

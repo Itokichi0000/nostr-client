@@ -52,19 +52,19 @@ function RichText({ text, tags }: { text: string; tags: Tags }) {
         switch (part.type) {
           case "link":
             return (
-              <Txt key={i} inherit tone="encre" onPress={() => openRef(part.url)}>
+              <Txt key={i} inherit tone="accent" onPress={() => openRef(part.url)}>
                 {part.text}
               </Txt>
             );
           case "bold":
             return (
-              <Txt key={i} inherit tone="encre">
+              <Txt key={i} inherit tone="accent">
                 {part.text}
               </Txt>
             );
           case "code":
             return (
-              <Txt key={i} inherit style={{ backgroundColor: colors.grid }}>
+              <Txt key={i} inherit style={{ backgroundColor: colors.chip }}>
                 {` ${part.text} `}
               </Txt>
             );
@@ -84,7 +84,7 @@ function RichText({ text, tags }: { text: string; tags: Tags }) {
                 case "note":
                 case "address":
                   return (
-                    <Txt key={key} inherit tone="encre" onPress={() => openRef(seg.raw)}>
+                    <Txt key={key} inherit tone="accent" onPress={() => openRef(seg.raw)}>
                       {seg.type === "note" ? "[投稿]" : "[記事]"}
                     </Txt>
                   );
@@ -110,7 +110,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
             : "text-[16px] leading-[24px]";
       return (
         <View className="gap-[4px] pt-[10px]">
-          <Txt tone="encre" className={size}>
+          <Txt tone="accent" className={size}>
             <RichText text={block.text} tags={tags} />
           </Txt>
           {block.level <= 2 ? <DashedLine /> : null}
@@ -126,7 +126,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
     case "quote":
       return (
         <View className="border-l-[3px] border-line pl-[10px]">
-          <BodyText selectable tone="dim">
+          <BodyText selectable tone="sub">
             <RichText text={block.text} tags={tags} />
           </BodyText>
         </View>
@@ -136,7 +136,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
         <View className="gap-[4px]">
           {block.items.map((item, i) => (
             <View key={i} className="flex-row gap-[8px]">
-              <Txt tone="encre" className="text-[14px] leading-[24px]">
+              <Txt tone="accent" className="text-[14px] leading-[24px]">
                 {block.ordered ? `${i + 1}.` : "■"}
               </Txt>
               <BodyText selectable className="flex-1">
@@ -148,7 +148,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
       );
     case "code":
       return (
-        <ScrollView horizontal className="border-2 border-line" style={{ backgroundColor: colors["bg-lo"] }}>
+        <ScrollView horizontal className="border-2 border-line" style={{ backgroundColor: colors.page }}>
           <Txt selectable className="p-[10px] text-[12px] leading-[18px]">
             {block.text}
           </Txt>
@@ -185,13 +185,13 @@ export default function ArticleScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["articles", event ? title : "…"]} back="戻る" />
-      <Window title="article.md" status="■ NIP-23" onClose={goBack}>
+      <Window title="記事" status="■ NIP-23" onClose={goBack}>
         {event === undefined ? (
-          <Txt tone="dim" className="p-[12px] text-[12px]">
+          <Txt tone="sub" className="p-[12px] text-[12px]">
             読み込み中…
           </Txt>
         ) : event === null ? (
-          <Txt tone="dim" className="p-[12px] text-[12px]">
+          <Txt tone="sub" className="p-[12px] text-[12px]">
             記事が見つかりませんでした
           </Txt>
         ) : (
@@ -202,7 +202,7 @@ export default function ArticleScreen() {
             <View className="gap-[10px] p-[12px]">
               <Txt className="text-[24px] leading-[32px]">{title}</Txt>
               {summary ? (
-                <Txt tone="dim" className="text-[13px] leading-[21px]">
+                <Txt tone="sub" className="text-[13px] leading-[21px]">
                   {summary}
                 </Txt>
               ) : null}
@@ -214,10 +214,10 @@ export default function ArticleScreen() {
                 >
                   <Avatar pubkey={pubkey} size={36} />
                   <View className="flex-1">
-                    <Txt tone="encre" className="text-[14px]" numberOfLines={1}>
+                    <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
                       {displayName(profile, pubkey)}
                     </Txt>
-                    <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+                    <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
                       {handleOf(profile, pubkey)} · {fullTime(published)}
                     </Txt>
                   </View>
@@ -228,7 +228,7 @@ export default function ArticleScreen() {
                   {hashtags.map((t) => (
                     <Txt
                       key={t}
-                      tone="encre"
+                      tone="accent"
                       onPress={() => router.push(`/tag/${encodeURIComponent(t)}`)}
                       className="border border-line px-[6px] text-[12px]"
                     >

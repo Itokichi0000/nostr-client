@@ -4,15 +4,15 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
-import type { ThemeId } from "@/theme/themes";
+import type { ThemeMode } from "@/theme/themes";
 import { kv } from "./kv";
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
 
 type Prefs = {
-  themeId: ThemeId;
-  crt: boolean;
+  /** 見た目：端末に合わせる・ライト・ダーク */
+  themeMode: ThemeMode;
   sound: boolean;
   relayMode: RelayMode;
   relays: string[];
@@ -31,9 +31,6 @@ type Prefs = {
   /** Zap の画面で最初に選ばれている金額。⚡ の長押しではこの金額をすぐ送る */
   zapAmount: number;
   setZapAmount: (sats: number) => void;
-  /** 投稿の本文・自己紹介・DM を、ドットフォントではなく端末の標準フォントで表示する（長い日本語が読みやすい） */
-  readableFont: boolean;
-  setReadableFont: (on: boolean) => void;
   /** 投稿のリンクのプレビューを出す（ページを取りに行くので、相手のサイトにアクセスが残る） */
   linkPreviews: boolean;
   setLinkPreviews: (on: boolean) => void;
@@ -46,11 +43,7 @@ type Prefs = {
   /** フォローのタイムラインに返信も出す */
   showReplies: boolean;
   setShowReplies: (on: boolean) => void;
-  /** 画面の切り替えを iOS 標準の動き（横にすべる・左端からスワイプで戻る）にする。オフならコマ送り */
-  nativeTransitions: boolean;
-  setNativeTransitions: (on: boolean) => void;
-  setTheme: (id: ThemeId) => void;
-  setCrt: (on: boolean) => void;
+  setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
   addRelay: (url: string) => void;
@@ -65,8 +58,7 @@ type Prefs = {
 export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
-      themeId: "genesis",
-      crt: true,
+      themeMode: "system",
       sound: true,
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
@@ -79,8 +71,6 @@ export const usePrefs = create<Prefs>()(
       setLastFeed: (lastFeed) => set({ lastFeed }),
       zapAmount: 21,
       setZapAmount: (zapAmount) => set({ zapAmount }),
-      readableFont: true,
-      setReadableFont: (readableFont) => set({ readableFont }),
       linkPreviews: true,
       setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
       globalRelay: "wss://yabu.me",
@@ -89,10 +79,7 @@ export const usePrefs = create<Prefs>()(
       setMediaServer: (mediaServer) => set({ mediaServer }),
       showReplies: true,
       setShowReplies: (showReplies) => set({ showReplies }),
-      nativeTransitions: false,
-      setNativeTransitions: (nativeTransitions) => set({ nativeTransitions }),
-      setTheme: (themeId) => set({ themeId }),
-      setCrt: (crt) => set({ crt }),
+      setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),
       addRelay: (url) => set((s) => (s.relays.includes(url) ? s : { relays: [...s.relays, url] })),
@@ -124,6 +111,8 @@ export const usePrefs = create<Prefs>()(
         const same = (a: string[], b: string[]) => a.length === b.length && a.every((u) => b.includes(u));
         if (p.relays && same(p.relays, LEGACY_DEFAULT_RELAYS)) p.relays = DEFAULT_RELAYS;
         if (p.mediaServer === "https://blossom.primal.net") p.mediaServer = current.mediaServer;
+        // Sats-OS の頃の 6 テーマ（themeId）は使わない
+        delete (p as Record<string, unknown>).themeId;
         return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
       },
     },

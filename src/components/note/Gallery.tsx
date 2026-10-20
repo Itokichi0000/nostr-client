@@ -54,13 +54,13 @@ function Tile({
         accessibilityRole="link"
         accessibilityLabel="画像を読み込めませんでした。ブラウザで開く"
         onPress={() => Linking.openURL(img.url).catch(() => {})}
-        className="h-[44px] flex-1 flex-row items-center gap-[8px] border-2 border-line bg-grid px-[10px]"
+        className="h-[44px] flex-1 flex-row items-center gap-[8px] border-2 border-line bg-chip px-[10px]"
       >
-        <Icon name="image" size={16} tone="dim" />
-        <Txt tone="dim" className="flex-1 text-[12px]" numberOfLines={1}>
+        <Icon name="image" size={16} tone="sub" />
+        <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
           [ {fileName(img.url)} ]
         </Txt>
-        <Icon name="external" size={16} tone="dim" />
+        <Icon name="external" size={16} tone="sub" />
       </Pressable>
     );
   }
@@ -69,11 +69,11 @@ function Tile({
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
       onPress={() => (failed ? Linking.openURL(img.url).catch(() => {}) : onPress())}
-      className="items-center justify-center overflow-hidden border border-line bg-grid"
+      className="items-center justify-center overflow-hidden border border-line bg-chip"
       style={{ aspectRatio: ratio, flex: 1 }}
     >
       {failed ? (
-        <Txt tone="dim" className="px-[8px] text-center text-[12px]" numberOfLines={2}>
+        <Txt tone="sub" className="px-[8px] text-center text-[12px]" numberOfLines={2}>
           [ {fileName(img.url)} ]
         </Txt>
       ) : (
@@ -101,7 +101,7 @@ function Tile({
       {overlay ? (
         <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
           {/* 暗い幕の上なので、どのテーマでも白い文字にする */}
-          <Txt pixel className="text-[32px]" style={{ color: "#ffffff" }}>
+          <Txt round className="text-[32px]" style={{ color: "#ffffff" }}>
             {overlay}
           </Txt>
         </View>
@@ -188,13 +188,13 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
       supportedOrientations={["portrait"]}
     >
       <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
-        <View className="h-[42px] flex-row items-center gap-[10px] border-b-2 border-encre px-[14px]">
-          <Txt tone="dim" className="flex-1 text-[12px]" numberOfLines={1}>
+        <View className="h-[42px] flex-row items-center gap-[10px] border-b-2 border-accent px-[14px]">
+          <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
             {fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
           </Txt>
           <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
-            <Txt tone="encre" className="text-[13px]">
+            <Txt tone="accent" className="text-[13px]">
               ESC — 閉じる
             </Txt>
           </Pressable>
@@ -243,8 +243,8 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             onPress={() => Linking.openURL(current.url).catch(() => {})}
             className="flex-row items-center gap-[6px]"
           >
-            <Icon name="external" size={16} tone="dim" />
-            <Txt tone="dim" className="text-[12px]">
+            <Icon name="external" size={16} tone="sub" />
+            <Txt tone="sub" className="text-[12px]">
               open
             </Txt>
           </Pressable>
@@ -255,8 +255,8 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             onPress={() => Share.share({ url: current.url, message: current.url }).catch(() => {})}
             className="flex-row items-center gap-[6px]"
           >
-            <Icon name="share" size={16} tone="dim" />
-            <Txt tone="dim" className="text-[12px]">
+            <Icon name="share" size={16} tone="sub" />
+            <Txt tone="sub" className="text-[12px]">
               share
             </Txt>
           </Pressable>

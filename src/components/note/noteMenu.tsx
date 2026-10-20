@@ -46,7 +46,7 @@ export function openRepostMenu(event: NDKEvent) {
         ? {
             label: "リポストを取り消す",
             icon: "repost",
-            tone: "braise",
+            tone: "hot",
             hint: "削除の依頼を送ります",
             onPress: () => runAction(() => unrepost(event), "リポストを取り消しました"),
           }
@@ -153,7 +153,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       {
         label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
         icon: "mute",
-        tone: muted ? "creme" : "braise",
+        tone: muted ? "fg" : "hot",
         hint: muted ? undefined : "この人の投稿と通知を隠します（この端末だけ）",
         onPress: () => {
           usePrefs.getState().toggleMutedPubkey(event.pubkey);
@@ -161,13 +161,13 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         },
       },
     );
-    if (canSign) items.push({ label: "通報…", icon: "flag", tone: "braise", onPress: () => openReportMenu(event) });
+    if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
   }
   if (mine && canSign) {
     items.push({
       label: "この投稿を削除",
       icon: "trash",
-      tone: "braise",
+      tone: "hot",
       hint: "削除の依頼を送ります。リレーによっては残ることがあります",
       onPress: () =>
         Alert.alert("投稿を削除しますか？", "取り消せません。", [
@@ -233,9 +233,9 @@ export function openReactionPicker(event: NDKEvent) {
                 accessibilityRole="button"
                 accessibilityLabel={r === "+" ? "いいね" : r}
                 onPress={() => pick(r)}
-                className={`h-[44px] w-[52px] items-center justify-center border-2 ${selected ? "border-encre bg-encre" : "border-line"}`}
+                className={`h-[44px] w-[52px] items-center justify-center border-2 ${selected ? "border-accent bg-accent" : "border-line"}`}
               >
-                <Txt tone={selected ? "papier" : "creme"} className="text-[20px]">
+                <Txt tone={selected ? "panel" : "fg"} className="text-[20px]">
                   {r === "+" ? "♥" : r}
                 </Txt>
               </Pressable>
@@ -244,7 +244,7 @@ export function openReactionPicker(event: NDKEvent) {
         </View>
         {custom.length > 0 ? (
           <>
-            <Txt tone="dim" className="text-[11px]">
+            <Txt tone="sub" className="text-[11px]">
               {"// カスタム絵文字"}
             </Txt>
             <View className="flex-row flex-wrap gap-[6px]">
@@ -256,7 +256,7 @@ export function openReactionPicker(event: NDKEvent) {
                     accessibilityRole="button"
                     accessibilityLabel={`:${e.shortcode}:`}
                     onPress={() => pick(`:${e.shortcode}:`, e)}
-                    className={`h-[44px] w-[44px] items-center justify-center border-2 ${selected ? "border-encre" : "border-line"}`}
+                    className={`h-[44px] w-[44px] items-center justify-center border-2 ${selected ? "border-accent" : "border-line"}`}
                   >
                     <Image source={e.url} style={{ width: 28, height: 28 }} contentFit="contain" transition={0} />
                   </Pressable>
@@ -272,7 +272,7 @@ export function openReactionPicker(event: NDKEvent) {
           {
             label: "リアクションを取り消す",
             icon: "close",
-            tone: "braise",
+            tone: "hot",
             onPress: () => runAction(() => unreact(event), "取り消しました"),
           },
         ]

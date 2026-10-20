@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 
-import { Cursor, Loading } from "@/components/Cursor";
+import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
@@ -73,13 +73,12 @@ function ReplyBar({ targetId }: { targetId: string }) {
       accessibilityRole="button"
       accessibilityLabel="この投稿に返信する"
       onPress={() => router.push({ pathname: "/compose", params: { reply: targetId } })}
-      className="border-t-[3px] border-encre p-[10px]"
+      className="border-t border-line p-[10px]"
     >
-      <View className="h-[44px] flex-row items-center gap-[8px] border-2 border-line bg-bg-lo px-[10px]">
-        <Icon name="reply" size={16} tone="encre" />
-        <Txt tone="dim" className="text-[14px]">
-          reply
-          <Cursor tone="dim" className="text-[14px]" />
+      <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
+        <Icon name="reply" size={18} tone="accent" />
+        <Txt tone="sub" className="text-[14px]">
+          返信する
         </Txt>
       </View>
     </Pressable>
@@ -121,7 +120,7 @@ export default function ThreadScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["home.feed", "thread"]} back="戻る" />
-      <Window title="thread.log" onClose={goBack} status={`↩ ${Math.max(0, rows.length - 1)} replies`}>
+      <Window title="スレッド" onClose={goBack} status={`↩ ${Math.max(0, rows.length - 1)} replies`}>
         <FlashList
           ref={listRef}
           data={rows}
@@ -130,7 +129,7 @@ export default function ThreadScreen() {
           maintainVisibleContentPosition={{ disabled: true }}
           onEndReached={replies.loadMore}
           refreshControl={
-            <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.encre} />
+            <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
           }
           renderItem={({ item }) => {
             const indent = Math.min(item.depth, MAX_INDENT) * 12;
@@ -146,7 +145,7 @@ export default function ThreadScreen() {
           ListEmptyComponent={
             <View className="p-[12px]">
               {focusId === null || focus === null ? (
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   [ 投稿が見つかりません ]
                 </Txt>
               ) : (
@@ -157,7 +156,7 @@ export default function ThreadScreen() {
           ListFooterComponent={
             rows.length > 0 && replies.eose && rows.length === 1 ? (
               <View className="p-[12px]">
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   返信はまだありません
                 </Txt>
               </View>

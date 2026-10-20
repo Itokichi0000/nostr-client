@@ -6,8 +6,8 @@ import { create } from "zustand";
 
 import { announce } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
-import { Cursor } from "../Cursor";
-import { StepOpen } from "../motion";
+import { Icon } from "../icons/Icon";
+import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 
 type ToastState = { id: number; text: string; tone: "ok" | "error" } | null;
@@ -42,30 +42,27 @@ export function ToastHost() {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", left: 14, right: 20, bottom: Math.max(insets.bottom, 22) + 84, zIndex: 40 }}
+      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 96, zIndex: 40, alignItems: "center" }}
     >
-      <StepOpen key={t.id}>
+      <PopIn key={t.id}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            borderWidth: 2,
-            borderColor: error ? colors.braise : colors.encre,
-            backgroundColor: colors["bg-lo"],
-            boxShadow: `4px 4px 0 ${error ? colors.rouille : colors.braise}`,
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingVertical: 11,
+            borderRadius: 22,
+            backgroundColor: error ? colors.hot : colors.fg,
+            boxShadow: "0 8px 24px rgba(20,10,40,0.25)",
           }}
         >
-          <Txt tone={error ? "braise" : "encre"} className="text-[13px]">
-            {error ? "! " : "> "}
-          </Txt>
-          <Txt className="shrink text-[13px]" numberOfLines={2}>
+          <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
+          <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={2}>
             {t.text}
           </Txt>
-          <Cursor tone={error ? "braise" : "encre"} className="text-[13px]" />
         </View>
-      </StepOpen>
+      </PopIn>
     </View>
   );
 }

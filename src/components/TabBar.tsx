@@ -1,41 +1,71 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
+import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { feedback } from "@/lib/feedback";
+import { useAccount, useCanSign } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Avatar } from "./Avatar";
+import { Icon, type IconName } from "./icons/Icon";
 import { Txt } from "./Txt";
 
-export type TabMeta = { no: string; label: string; sub: string; badge?: number };
+/** 下のメニューの並び（ルート名 → 表示） */
+const TABS: { name: string; label: string; icon: IconName | "avatar" }[] = [
+  { name: "me", label: "メニュー", icon: "avatar" },
+  { name: "index", label: "ホーム", icon: "home" },
+  { name: "alerts", label: "通知", icon: "bell" },
+  { name: "dm", label: "DM", icon: "mail" },
+];
 
-/** ルート名 → 下部メニューの表示 */
-export const TAB_META: Record<string, TabMeta> = {
-  index: { no: "01", label: "Feed", sub: "ホーム" },
-  dm: { no: "02", label: "DM", sub: "メッセージ" },
-  alerts: { no: "03", label: "Alerts", sub: "通知" },
-  me: { no: "04", label: "Me", sub: "プロフィール" },
-};
+/** 炎の形の投稿ボタン（左下の角だけ尖らせる） */
+export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="投稿する（のろしを上げる）"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderBottomLeftRadius: size * 0.18,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? colors.deep : colors.accent,
+        experimental_backgroundImage: `linear-gradient(160deg, #ffb35c, ${colors.accent} 55%, ${colors.hot})`,
+        boxShadow: "0 6px 18px rgba(255,110,80,0.45)",
+        transform: [{ scale: pressed ? 0.94 : 1 }],
+      })}
+    >
+      <Icon name="flame" size={size * 0.5} tone="panel" />
+    </Pressable>
+  );
+}
 
-/** 下部メニュー（高さ 92、下に 22 の余白）。選択中のマスは encre で塗りつぶす */
+/** 下のメニュー（メニュー・ホーム・通知・DM）と、右の炎の投稿ボタン */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  // 見本は下に 22 の余白。ホームインジケーターのある機種ではそれより狭くしない
-  const bottom = Math.max(22, insets.bottom);
-  // 未読数は番号の横に braise の四角いバッジで出す
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
   const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
+  const bottom = Math.max(insets.bottom, 10);
 
   return (
     <View
       accessibilityRole="tablist"
-      className="flex-row border-t-2 border-encre bg-bg-lo"
-      style={{ height: 70 + bottom, paddingBottom: bottom }}
+      className="flex-row items-start border-t border-line bg-panel px-[10px]"
+      style={{ paddingTop: 8, paddingBottom: bottom, height: 58 + bottom }}
     >
-      {state.routes.map((route, i) => {
-        const base = TAB_META[route.name];
-        if (!base) return null;
-        const meta = { ...base, badge: badges[route.name] };
-        const focused = state.index === i;
+      {TABS.map((tab) => {
+        const index = state.routes.findIndex((r) => r.name === tab.name);
+        const route = state.routes[index];
+        if (!route) return null;
+        const focused = state.index === index;
+        const badge = badges[tab.name];
 
         const onPress = () => {
           const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
@@ -50,29 +80,39 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             key={route.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            accessibilityLabel={`${meta.no} ${meta.label} ${meta.sub}${meta.badge ? `、未読 ${meta.badge}` : ""}`}
+            accessibilityLabel={`${tab.label}${badge ? `、未読 ${badge}` : ""}`}
             onPress={onPress}
-            className={`flex-1 gap-[1px] px-[10px] py-[8px] ${focused ? "bg-encre" : ""} ${i > 0 && !focused ? "border-l border-line" : ""}`}
+            className="flex-1 items-center gap-[3px]"
           >
-            <View className="flex-row items-center gap-[4px]">
-              <Txt tone={focused ? "papier" : "braise"} className="text-[11px]">
-                {meta.no}
-              </Txt>
-              {meta.badge && !focused ? (
-                <View className="bg-braise px-[4px]">
-                  <Txt className="text-[11px]">{meta.badge}</Txt>
+            <View>
+              {tab.icon === "avatar" ? (
+                me ? (
+                  <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
+                ) : (
+                  <Icon name="user" size={25} tone={focused ? "accent" : "sub"} />
+                )
+              ) : (
+                <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
+              )}
+              {badge ? (
+                <View className="absolute left-[16px] top-[-5px] h-[18px] min-w-[18px] items-center justify-center rounded-full bg-hot px-[4px]">
+                  <Txt tone="panel" className="text-[10.5px] font-bold">
+                    {badge > 99 ? "99+" : badge}
+                  </Txt>
                 </View>
               ) : null}
             </View>
-            <Txt pixel tone={focused ? "papier" : "creme"} className="text-[24px] leading-[23px]" numberOfLines={1}>
-              {meta.label}
-            </Txt>
-            <Txt tone={focused ? "papier" : "dim"} className="text-[10px]" numberOfLines={1}>
-              {meta.sub}
+            <Txt tone={focused ? "accent" : "sub"} className={`text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
+              {tab.label}
             </Txt>
           </Pressable>
         );
       })}
+      {canSign ? (
+        <View style={{ marginTop: -14, marginLeft: 4 }}>
+          <FlameButton onPress={() => router.push("/compose")} />
+        </View>
+      ) : null}
     </View>
   );
 }

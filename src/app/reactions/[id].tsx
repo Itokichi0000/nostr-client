@@ -101,7 +101,7 @@ export default function ReactionsScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["thread", "reactions"]} back="戻る" />
-      <Window title="reactions.log" status="♥ who" onClose={goBack}>
+      <Window title="反応した人" status="♥ who" onClose={goBack}>
         <View className="flex-row border-b-2 border-line">
           {tabs.map((t, i) => {
             const selected = tab === t.id;
@@ -111,11 +111,11 @@ export default function ReactionsScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 onPress={() => setTab(t.id)}
-                className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-encre" : ""} ${
+                className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-accent" : ""} ${
                   i > 0 && !selected ? "border-l border-line" : ""
                 }`}
               >
-                <Txt tone={selected ? "papier" : "creme"} className="text-[12px]" numberOfLines={1}>
+                <Txt tone={selected ? "panel" : "fg"} className="text-[12px]" numberOfLines={1}>
                   {t.label}
                 </Txt>
               </Pressable>
@@ -131,7 +131,7 @@ export default function ReactionsScreen() {
               pubkey={item.pubkey}
               sub={
                 item.comment ? (
-                  <Txt tone="dim" className="text-[12px]" numberOfLines={2}>
+                  <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
                     「{item.comment}」
                   </Txt>
                 ) : undefined
@@ -141,13 +141,13 @@ export default function ReactionsScreen() {
                   <ReactionGlyph label={item.label} url={item.url} size={20} />
                 ) : tab === "zap" ? (
                   <View className="flex-row items-center gap-[4px]">
-                    <Icon name="zap-filled" size={16} tone="encre" />
+                    <Icon name="zap-filled" size={16} tone="accent" />
                     <Txt
-                      pixel
-                      tone="encre"
+                      round
+                      tone="accent"
                       className="text-[24px]"
                       style={{
-                        textShadowColor: colors.rouille,
+                        textShadowColor: colors.deep,
                         textShadowOffset: { width: 2, height: 2 },
                         textShadowRadius: 0,
                       }}
@@ -156,7 +156,7 @@ export default function ReactionsScreen() {
                     </Txt>
                   </View>
                 ) : (
-                  <Icon name="repost" size={16} tone="dim" />
+                  <Icon name="repost" size={16} tone="sub" />
                 )
               }
             />
@@ -164,7 +164,7 @@ export default function ReactionsScreen() {
           ListEmptyComponent={
             <View className="p-[12px]">
               {eose ? (
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   まだありません
                 </Txt>
               ) : (

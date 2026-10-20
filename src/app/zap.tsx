@@ -68,32 +68,32 @@ export default function ZapSheet() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, backgroundColor: colors.papier, borderTopWidth: 3, borderColor: colors.encre }}
+      style={{ flex: 1, backgroundColor: colors.panel, borderTopWidth: 3, borderColor: colors.accent }}
     >
-      <View className="h-[30px] flex-row items-center border-b-[3px] border-encre px-[10px]">
+      <View className="h-[30px] flex-row items-center border-b-[3px] border-accent px-[10px]">
         <View className="flex-1 flex-row items-center gap-[4px]">
-          <Icon name="zap" size={12} tone="braise" />
-          <Txt tone="braise" className="text-[12px]">
+          <Icon name="zap" size={12} tone="hot" />
+          <Txt tone="hot" className="text-[12px]">
             NIP-57
           </Txt>
         </View>
         <Txt className="flex-1 text-center text-[14px]">zap.sh</Txt>
-        <Txt tone="dim" className="flex-1 text-right text-[12px]" onPress={() => router.back()} accessibilityRole="button">
+        <Txt tone="sub" className="flex-1 text-right text-[12px]" onPress={() => router.back()} accessibilityRole="button">
           ESC — 閉じる
         </Txt>
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}>
         <View className="gap-[6px] p-[12px]">
           <Txt className="text-[14px]">
-            <Txt tone="encre">{recipient ? displayName(profile, recipient) : "…"}</Txt> に Zap
+            <Txt tone="accent">{recipient ? displayName(profile, recipient) : "…"}</Txt> に Zap
           </Txt>
           {note ? (
-            <Txt tone="dim" className="text-[12px]" numberOfLines={2}>
+            <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
               「{snippet(note.content, 60)}」
             </Txt>
           ) : null}
           {profile && !lightning ? (
-            <Txt tone="braise" className="text-[12px]">
+            <Txt tone="hot" className="text-[12px]">
               この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
             </Txt>
           ) : null}
@@ -130,16 +130,16 @@ export default function ZapSheet() {
         <View className="flex-row items-center justify-between gap-[8px] p-[12px]">
           <View className="shrink flex-row items-baseline gap-[6px]">
             <Txt
-              pixel
-              tone="encre"
+              round
+              tone="accent"
               className="shrink text-[64px] leading-[60px]"
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 }}
+              style={{ textShadowColor: colors.deep, textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 }}
             >
               {formatNumber(sats || 0)}
             </Txt>
-            <Txt tone="dim" className="text-[13px]">
+            <Txt tone="sub" className="text-[13px]">
               sats
             </Txt>
           </View>
@@ -153,7 +153,7 @@ export default function ZapSheet() {
           />
         </View>
         <View className="px-[12px]">
-          <Txt tone={wallet.status === "error" ? "braise" : "dim"} className="text-[11px]">
+          <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="text-[11px]">
             {wallet.status === "ready"
               ? `wallet: ${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`
               : wallet.status === "loading"

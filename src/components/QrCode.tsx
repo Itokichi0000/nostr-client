@@ -10,8 +10,8 @@ import { useTheme } from "@/theme/ThemeProvider";
  */
 export function QrCode({ value, size }: { value: string; size: number }) {
   const theme = useTheme();
-  const light = theme.light ? theme.colors.papier : theme.colors.creme;
-  const dark = theme.light ? theme.colors.creme : theme.colors.papier;
+  const light = theme.light ? theme.colors.panel : theme.colors.fg;
+  const dark = theme.light ? theme.colors.fg : theme.colors.panel;
   const { d, n } = useMemo(() => {
     const qr = qrcodeGenerator(0, "M");
     qr.addData(value);

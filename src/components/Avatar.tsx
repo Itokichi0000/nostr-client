@@ -7,7 +7,7 @@ import Svg, { Path } from "react-native-svg";
 import type { Token } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 
-const TONES: Token[] = ["encre", "braise", "creme"];
+const TONES: Token[] = ["accent", "hot", "sub"];
 
 /**
  * 公開鍵から作る 5×5 の左右対称のドット絵（画像を登録していない人や、画像が読めないとき用）。
@@ -31,9 +31,9 @@ function identicon(pubkey: string): { d: string; tone: Token } {
 export function Identicon({ pubkey, size }: { pubkey: string; size: number }) {
   const { colors } = useTheme();
   const { d, tone } = useMemo(() => identicon(pubkey), [pubkey]);
-  const pad = Math.round(size * 0.14);
+  const pad = Math.round(size * 0.22);
   return (
-    <View style={{ width: size, height: size, padding: pad, backgroundColor: colors.grid }}>
+    <View style={{ width: size, height: size, padding: pad, borderRadius: size / 2, backgroundColor: colors.chip }}>
       <Svg width={size - pad * 2} height={size - pad * 2} viewBox="0 0 5 5">
         <Path d={d} fill={colors[tone]} />
       </Svg>
@@ -48,25 +48,33 @@ type Props = {
   border?: Token;
 };
 
-/** 四角いアバター。角丸なし・細い枠。画像がなければドット絵 */
+/** 丸いアバター。画像がなければ公開鍵から作る模様 */
 export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" }: Props) {
   const { colors } = useTheme();
   const profile = useProfileValue(pubkey);
   const picture =
     typeof profile?.picture === "string" && /^https?:\/\//.test(profile.picture) ? profile.picture : undefined;
   const [failed, setFailed] = useState<string | null>(null);
-  const borderWidth = size >= 40 ? 2 : 1;
+  const borderWidth = border === "line" ? 0 : size >= 40 ? 3 : 2;
   const inner = size - borderWidth * 2;
 
   return (
     <View
       accessible={false}
-      style={{ width: size, height: size, borderWidth, borderColor: colors[border], backgroundColor: colors.grid }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        overflow: "hidden",
+        borderWidth,
+        borderColor: colors[border],
+        backgroundColor: colors.chip,
+      }}
     >
       {picture && failed !== picture ? (
         <Image
           source={picture}
-          style={{ width: inner, height: inner }}
+          style={{ width: inner, height: inner, borderRadius: inner / 2 }}
           contentFit="cover"
           transition={0}
           recyclingKey={picture}

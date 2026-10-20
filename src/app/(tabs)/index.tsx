@@ -204,7 +204,7 @@ export default function FeedScreen() {
   return (
     <View className="flex-1">
       <PathBar path={[fileName]} right={`${relays} ${relays === 1 ? "relay" : "relays"}`} />
-      <Window title={fileName} status={relays > 0 ? "● live" : "○ offline"} bitty>
+      <Window title={fileName} status={relays > 0 ? "● live" : "○ offline"}>
         <View className="flex-row items-center">
           <ScrollView
             horizontal
@@ -231,14 +231,14 @@ export default function FeedScreen() {
             onPress={() => router.push("/search")}
             className="mr-[10px] h-[32px] w-[36px] items-center justify-center border-2 border-line"
           >
-            <Icon name="search" size={16} tone="encre" />
+            <Icon name="search" size={16} tone="accent" />
           </Pressable>
         </View>
         {feed === "relay" ? <RelayPicker /> : null}
         <DashedLine />
         {feed === "trend" && trending.error ? (
           <View className="items-start gap-[10px] p-[12px]">
-            <Txt tone="dim" className="text-[12px] leading-[20px]">
+            <Txt tone="sub" className="text-[12px] leading-[20px]">
               話題の投稿を取得できませんでした。nostr.band の集計（直近 24 時間でよく反応された投稿）を使っています。
             </Txt>
             <Button icon="repost" label="もう一度" onPress={trending.reload} />

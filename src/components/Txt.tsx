@@ -1,56 +1,49 @@
 import { Text, type TextProps } from "react-native";
 
-import { usePrefs } from "@/lib/prefs";
-import { DOT_MAX_SCALE, PIXEL_MAX_SCALE } from "@/theme/fonts";
+import { BODY_MAX_SCALE, ROUND_MAX_SCALE } from "@/theme/fonts";
 
-export type Tone = "creme" | "encre" | "dim" | "braise" | "papier";
+export type Tone = "fg" | "accent" | "sub" | "hot" | "panel";
 
 const TONE: Record<Tone, string> = {
-  creme: "text-creme",
-  encre: "text-encre",
-  dim: "text-dim",
-  braise: "text-braise",
-  papier: "text-papier",
+  fg: "text-fg",
+  accent: "text-accent",
+  sub: "text-sub",
+  hot: "text-hot",
+  panel: "text-panel",
 };
 
 type Props = TextProps & {
   className?: string;
-  /** 文字色のトークン。既定は creme */
+  /** 文字色のトークン。既定は fg */
   tone?: Tone;
-  /** Jacquard 12（見出し・大きな数字・メニューの英語ラベル） */
-  pixel?: boolean;
+  /** 丸ゴシック（見出し・ロゴ・大きな数字） */
+  round?: boolean;
   /** 文の中の一部（リンクなど）。書体と大きさを親の文から受け継ぐ */
   inherit?: boolean;
 };
 
-/** 文字の基本部品。既定は DotGothic16。Dynamic Type に追従し、上限を設ける */
-export function Txt({ pixel, inherit, tone = "creme", className = "", maxFontSizeMultiplier, ...rest }: Props) {
+/** 文字の基本部品。既定は端末の標準フォント。Dynamic Type に追従し、上限を設ける */
+export function Txt({ round, inherit, tone = "fg", className = "", maxFontSizeMultiplier, ...rest }: Props) {
   return (
     <Text
-      maxFontSizeMultiplier={maxFontSizeMultiplier ?? (pixel ? PIXEL_MAX_SCALE : DOT_MAX_SCALE)}
-      className={`${inherit ? "" : pixel ? "font-pixel" : "font-dot"} ${TONE[tone]} ${className}`}
+      maxFontSizeMultiplier={maxFontSizeMultiplier ?? (round ? ROUND_MAX_SCALE : BODY_MAX_SCALE)}
+      className={`${round && !inherit ? "font-round" : ""} ${TONE[tone]} ${className}`}
       {...rest}
     />
   );
 }
 
 const BODY_SIZE = {
-  // 標準フォント / ドットフォント（ドットは字面が大きいので少し小さく）
-  sm: { readable: "text-[14px] leading-[21px]", dot: "text-[13px] leading-[21px]" },
-  md: { readable: "text-[16px] leading-[25px]", dot: "text-[15px] leading-[24px]" },
-  lg: { readable: "text-[18px] leading-[28px]", dot: "text-[17px] leading-[27px]" },
+  sm: "text-[14px] leading-[21px]",
+  md: "text-[15.5px] leading-[25px]",
+  lg: "text-[18px] leading-[28px]",
 };
 
-/**
- * 読ませる文（投稿の本文・自己紹介・DM）。設定の「本文を読みやすい書体に」がオンなら端末の標準フォント
- * （iOS ではヒラギノ）、オフなら DotGothic16。中に入れる Txt には inherit を付けると書体がそろう
- */
+/** 読ませる文（投稿の本文・自己紹介・DM） */
 export function BodyText({
   size = "md",
   className = "",
   ...rest
-}: Omit<Props, "pixel" | "inherit"> & { size?: keyof typeof BODY_SIZE }) {
-  const readable = usePrefs((s) => s.readableFont);
-  const sz = BODY_SIZE[size][readable ? "readable" : "dot"];
-  return <Txt inherit={readable} className={`${sz} ${className}`} maxFontSizeMultiplier={DOT_MAX_SCALE} {...rest} />;
+}: Omit<Props, "round" | "inherit"> & { size?: keyof typeof BODY_SIZE }) {
+  return <Txt inherit className={`${BODY_SIZE[size]} ${className}`} maxFontSizeMultiplier={BODY_MAX_SCALE} {...rest} />;
 }

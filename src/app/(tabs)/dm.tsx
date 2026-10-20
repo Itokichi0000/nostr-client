@@ -32,22 +32,22 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
   return (
     <Pressable
       onPress={() => router.push(`/dm/${peer}`)}
-      className={`flex-row items-center gap-[10px] p-[12px] ${unread > 0 ? "bg-grid" : ""}`}
+      className={`flex-row items-center gap-[10px] p-[12px] ${unread > 0 ? "bg-chip" : ""}`}
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
     >
-      <Avatar pubkey={peer} size={36} border={unread > 0 ? "encre" : "line"} />
+      <Avatar pubkey={peer} size={36} border={unread > 0 ? "accent" : "line"} />
       <View className="flex-1 gap-[4px]">
         <View className="flex-row items-baseline justify-between gap-[8px]">
-          <Txt tone={unread > 0 ? "encre" : "creme"} className="shrink text-[15px]" numberOfLines={1}>
+          <Txt tone={unread > 0 ? "accent" : "fg"} className="shrink text-[15px]" numberOfLines={1}>
             {unread > 0 ? "▶ " : ""}
             {name}
           </Txt>
           <View className="flex-row items-center gap-[4px]">
-            <Txt tone={unread > 0 ? "braise" : "dim"} className="text-[11px]">
+            <Txt tone={unread > 0 ? "hot" : "sub"} className="text-[11px]">
               {relativeTime(last.createdAt, now)}
             </Txt>
             {unread > 0 ? (
-              <View className="bg-braise px-[5px]">
+              <View className="bg-hot px-[5px]">
                 <Txt className="text-[11px]">{unread}</Txt>
               </View>
             ) : null}
@@ -55,7 +55,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
         </View>
         <View className="flex-row items-center gap-[6px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
-          <Txt tone={unread > 0 ? "creme" : "dim"} className="shrink text-[13px]" numberOfLines={1}>
+          <Txt tone={unread > 0 ? "fg" : "sub"} className="shrink text-[13px]" numberOfLines={1}>
             {mine ? "you: " : ""}
             {last.content.replace(/\s+/g, " ")}
           </Txt>
@@ -76,10 +76,10 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
       className="flex-row items-center gap-[10px] py-[6px]"
     >
       <Avatar pubkey={pubkey} size={28} />
-      <Txt tone="encre" className="shrink text-[14px]" numberOfLines={1}>
+      <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
         {name}
       </Txt>
-      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
         {nip05 ?? shortNpub(pubkey)}
       </Txt>
     </Pressable>
@@ -137,7 +137,7 @@ export default function DmListScreen() {
   return (
     <View className="flex-1">
       <PathBar path={["dm.enc"]} back="Feed" />
-      <Window title="dm.enc" status="■ NIP-17">
+      <Window title="DM" status="■ NIP-17">
         <Heading
           title="Messages"
           right={
@@ -147,7 +147,7 @@ export default function DmListScreen() {
           }
           sub="メッセージ"
         />
-        <Txt tone="dim" className="px-[12px] pb-[10px] text-[11px] leading-[18px]">
+        <Txt tone="sub" className="px-[12px] pb-[10px] text-[11px] leading-[18px]">
           {canSign
             ? `暗号化済み。本文はこの端末の中でだけ復号されます${state.pending > 0 ? `（復号待ち ${state.pending}件）` : ""}`
             : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
@@ -167,7 +167,7 @@ export default function DmListScreen() {
               <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
             ))}
             {error ? (
-              <Txt tone="braise" className="text-[12px]">
+              <Txt tone="hot" className="text-[12px]">
                 {error}
               </Txt>
             ) : null}
@@ -187,7 +187,7 @@ export default function DmListScreen() {
             canSign ? (
               <View className="p-[12px]">
                 {state.ready ? (
-                  <Txt tone="dim" className="text-[12px]">
+                  <Txt tone="sub" className="text-[12px]">
                     メッセージはまだありません。「＋ new」から始められます
                   </Txt>
                 ) : (

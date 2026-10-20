@@ -56,8 +56,8 @@ function InfoRow({ icon, text, onPress }: { icon: "globe" | "zap"; text: string;
       onPress={onPress}
       className="flex-row items-center gap-[6px]"
     >
-      <Icon name={icon} size={16} tone="dim" />
-      <Txt tone={onPress ? "encre" : "dim"} className="shrink text-[12px]" numberOfLines={1}>
+      <Icon name={icon} size={16} tone="sub" />
+      <Txt tone={onPress ? "accent" : "sub"} className="shrink text-[12px]" numberOfLines={1}>
         {text}
       </Txt>
     </Pressable>
@@ -122,7 +122,7 @@ function ProfileHeader({
         accessibilityLabel={banner ? "バナー画像を拡大" : undefined}
         disabled={!banner}
         onPress={() => setBannerOpen(true)}
-        className="border-b-2 border-line bg-grid"
+        className="border-b-2 border-line bg-chip"
         style={{ height: banner ? 128 : 56 }}
       >
         {banner ? (
@@ -137,14 +137,14 @@ function ProfileHeader({
             disabled={!picture}
             onPress={() => setAvatarOpen(true)}
             style={{ padding: 3 }}
-            className="bg-papier"
+            className="bg-panel"
           >
-            <Avatar pubkey={pubkey} size={84} border="encre" />
+            <Avatar pubkey={pubkey} size={84} border="accent" />
           </Pressable>
           <View className="flex-1 flex-row flex-wrap items-center gap-[6px] pb-[4px]">
             {followsMe ? (
-              <View className="border border-dim px-[6px] py-[1px]">
-                <Txt tone="dim" className="text-[11px]">
+              <View className="border border-sub px-[6px] py-[1px]">
+                <Txt tone="sub" className="text-[11px]">
                   フォローされています
                 </Txt>
               </View>
@@ -153,14 +153,14 @@ function ProfileHeader({
         </View>
 
         <View className="gap-[4px]">
-          <Txt tone="encre" className="text-[22px] leading-[28px]" numberOfLines={2}>
+          <Txt tone="accent" className="text-[22px] leading-[28px]" numberOfLines={2}>
             {name}
           </Txt>
           {nip05 ? (
             <View className="flex-row items-center gap-[4px]">
-              {verified ? <Icon name="check" size={16} tone="encre" /> : null}
+              {verified ? <Icon name="check" size={16} tone="accent" /> : null}
               <Txt
-                tone="dim"
+                tone="sub"
                 className="shrink text-[13px]"
                 numberOfLines={1}
                 style={verified === false ? { textDecorationLine: "line-through" } : undefined}
@@ -178,10 +178,10 @@ function ProfileHeader({
               hitSlop={6}
               className="flex-1 flex-row items-center gap-[6px]"
             >
-              <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
+              <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
                 {npub}
               </Txt>
-              <Icon name="copy" size={16} tone="dim" />
+              <Icon name="copy" size={16} tone="sub" />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -189,7 +189,7 @@ function ProfileHeader({
               onPress={() => router.push(`/qr/${pubkey}`)}
               hitSlop={6}
             >
-              <Icon name="qr" size={16} tone="dim" />
+              <Icon name="qr" size={16} tone="sub" />
             </Pressable>
           </View>
         </View>
@@ -213,7 +213,7 @@ function ProfileHeader({
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
               hitSlop={6}
             >
-              <Txt tone="dim" className="text-[13px]">
+              <Txt tone="sub" className="text-[13px]">
                 <Txt className="text-[13px]">{contacts ? formatNumber(following.length) : "-"}</Txt> フォロー中
               </Txt>
             </Pressable>
@@ -222,7 +222,7 @@ function ProfileHeader({
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
               hitSlop={6}
             >
-              <Txt tone="encre" className="text-[13px]">
+              <Txt tone="accent" className="text-[13px]">
                 フォロワー
               </Txt>
             </Pressable>
@@ -247,11 +247,11 @@ function ProfileHeader({
                 if (!selected) feedback.tap();
                 onTab(t.id);
               }}
-              className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-encre" : ""} ${
+              className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-accent" : ""} ${
                 i > 0 && !selected ? "border-l border-line" : ""
               }`}
             >
-              <Txt tone={selected ? "papier" : "creme"} className="text-[13px]">
+              <Txt tone={selected ? "panel" : "fg"} className="text-[13px]">
                 {t.label}
               </Txt>
             </Pressable>
@@ -285,8 +285,8 @@ function PinnedNotes({ pubkey }: { pubkey: string }) {
   return (
     <View className="gap-[6px]">
       <View className="flex-row items-center gap-[6px]">
-        <Icon name="pin" size={16} tone="braise" />
-        <Txt tone="braise" className="text-[12px]">
+        <Icon name="pin" size={16} tone="hot" />
+        <Txt tone="hot" className="text-[12px]">
           ピン留め
         </Txt>
       </View>
@@ -333,7 +333,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
             onLongPress={() => router.push(`/thread/${item.noteId}`)}
             style={{ width: cell, height: cell, padding: 1 }}
           >
-            <View className="flex-1 bg-grid">
+            <View className="flex-1 bg-chip">
               <Image
                 source={item.url}
                 placeholder={item.meta?.blurhash ? { blurhash: item.meta.blurhash } : undefined}
@@ -348,7 +348,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
         ListEmptyComponent={
           <View className="p-[14px]">
             {feed.eose ? (
-              <Txt tone="dim" className="text-[12px]">
+              <Txt tone="sub" className="text-[12px]">
                 画像の投稿はまだありません
               </Txt>
             ) : (
@@ -359,7 +359,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
         ListFooterComponent={
           items.length > 0 && feed.loadingMore ? (
             <View className="p-[12px]">
-              <Loading label="loading older" className="self-center text-[11px]" />
+              <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
             </View>
           ) : null
         }

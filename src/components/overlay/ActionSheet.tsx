@@ -5,17 +5,16 @@ import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
-import { DashedLine } from "../DashedLine";
 import { Icon, type IconName } from "../icons/Icon";
-import { StepOpen } from "../motion";
+import { PopIn } from "../motion";
 import { Txt, type Tone } from "../Txt";
 
 export type SheetItem = {
   label: string;
   icon?: IconName;
-  /** 文字とアイコンの色（既定 creme） */
+  /** 文字とアイコンの色（既定 fg） */
   tone?: Tone;
-  /** 説明（小さく dim で出す） */
+  /** 説明（小さく sub で出す） */
   hint?: string;
   onPress: () => void;
 };
@@ -74,26 +73,27 @@ export function ActionSheetHost() {
           accessibilityRole="button"
           accessibilityLabel="メニューを閉じる"
           onPress={() => closeSheet()}
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }}
+          style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)" }}
         />
         {sheet ? (
-          <View style={{ position: "absolute", left: 10, right: 16, bottom: Math.max(insets.bottom, 12) + 6 }}>
-            <StepOpen>
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+            <PopIn from={40}>
               <View
                 accessibilityViewIsModal
                 style={{
-                  borderWidth: 3,
-                  borderColor: colors.encre,
-                  backgroundColor: colors.papier,
-                  boxShadow: `6px 6px 0 ${colors.braise}`,
-                  maxHeight: 520,
+                  borderTopLeftRadius: 22,
+                  borderTopRightRadius: 22,
+                  backgroundColor: colors.panel,
+                  paddingBottom: Math.max(insets.bottom, 12),
+                  maxHeight: 560,
+                  boxShadow: "0 -8px 30px rgba(20,10,40,0.18)",
                 }}
               >
-                <View className="h-[30px] flex-row items-center border-b-[3px] border-encre px-[10px]">
-                  <Txt tone="braise" className="flex-1 text-[12px]" numberOfLines={1}>
-                    {sheet.status ?? "■ menu"}
-                  </Txt>
-                  <Txt className="flex-[2] text-center text-[14px]" numberOfLines={1}>
+                <View className="items-center pt-[8px]">
+                  <View className="h-[5px] w-[40px] rounded-full bg-line" />
+                </View>
+                <View className="flex-row items-center px-[16px] pb-[6px] pt-[10px]">
+                  <Txt round className="flex-1 text-[15px]" numberOfLines={1}>
                     {sheet.title}
                   </Txt>
                   <Pressable
@@ -101,52 +101,47 @@ export function ActionSheetHost() {
                     accessibilityLabel="閉じる"
                     hitSlop={12}
                     onPress={() => closeSheet()}
-                    className="flex-1 items-end"
+                    className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
                   >
-                    <Icon name="close" size={16} tone="dim" />
+                    <Icon name="close" size={16} tone="sub" />
                   </Pressable>
                 </View>
-                {sheet.header ? (
-                  <>
-                    {sheet.header}
-                    <DashedLine />
-                  </>
-                ) : null}
+                {sheet.header ? <View className="px-[8px] pb-[6px]">{sheet.header}</View> : null}
                 <ScrollView bounces={false}>
                   {sheet.items.map((item, i) => (
-                    <View key={`${item.label}-${i}`}>
-                      {i > 0 ? <DashedLine /> : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={item.label}
-                        onPress={() => closeSheet(item.onPress)}
-                        style={({ pressed }) => ({
-                          minHeight: 48,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                          paddingHorizontal: 14,
-                          paddingVertical: 10,
-                          backgroundColor: pressed ? colors.grid : "transparent",
-                        })}
-                      >
-                        {item.icon ? <Icon name={item.icon} size={16} tone={item.tone ?? "creme"} /> : null}
-                        <View className="flex-1 gap-[2px]">
-                          <Txt tone={item.tone ?? "creme"} className="text-[14px]">
-                            {item.label}
+                    <Pressable
+                      key={`${item.label}-${i}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                      onPress={() => closeSheet(item.onPress)}
+                      style={({ pressed }) => ({
+                        minHeight: 50,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 14,
+                        marginHorizontal: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        borderRadius: 14,
+                        backgroundColor: pressed ? colors.chip : "transparent",
+                      })}
+                    >
+                      {item.icon ? <Icon name={item.icon} size={20} tone={item.tone ?? "fg"} /> : null}
+                      <View className="flex-1 gap-[2px]">
+                        <Txt tone={item.tone ?? "fg"} className="text-[15px]">
+                          {item.label}
+                        </Txt>
+                        {item.hint ? (
+                          <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+                            {item.hint}
                           </Txt>
-                          {item.hint ? (
-                            <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
-                              {item.hint}
-                            </Txt>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    </View>
+                        ) : null}
+                      </View>
+                    </Pressable>
                   ))}
                 </ScrollView>
               </View>
-            </StepOpen>
+            </PopIn>
           </View>
         ) : null}
       </ThemeScope>

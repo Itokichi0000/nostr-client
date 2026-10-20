@@ -48,7 +48,7 @@ const TAG_LABEL: Record<AlertType, string> = {
 function Name({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Txt tone="encre" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+    <Txt tone="accent" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
       {displayName(profile, pubkey)}
     </Txt>
   );
@@ -59,7 +59,7 @@ function TargetQuote({ id }: { id?: string }) {
   const note = useNote(id);
   if (!id || !note) return null;
   return (
-    <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+    <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
       「{snippet(note.content)}」
     </Txt>
   );
@@ -90,12 +90,12 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
     <Pressable
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
-      className={`w-full gap-[4px] px-[12px] py-[10px] ${unread ? "bg-grid" : ""}`}
+      className={`w-full gap-[4px] px-[12px] py-[10px] ${unread ? "bg-chip" : ""}`}
       accessibilityLabel={`${unread ? "未読、" : ""}${label}`}
     >
       <View className="flex-row items-center gap-[8px]">
         <Tag kind={item.type} label={label} />
-        <Txt tone="dim" className="flex-1 text-[11px]">
+        <Txt tone="sub" className="flex-1 text-[11px]">
           {clockTime(item.createdAt)}
         </Txt>
         <View className="flex-row gap-[3px]">
@@ -109,17 +109,17 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           <Txt className="text-[14px] leading-[22px]">
             <Name pubkey={item.actors[0]} /> から{" "}
             <Txt
-              pixel
-              tone="encre"
+              round
+              tone="accent"
               className="text-[24px]"
-              style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
+              style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
             >
               {formatNumber(item.sats ?? 0)}
             </Txt>{" "}
             sats
           </Txt>
           {item.text ? (
-            <Txt tone="dim" className="text-[12px]">
+            <Txt tone="sub" className="text-[12px]">
               「{item.text}」
             </Txt>
           ) : (
@@ -191,7 +191,7 @@ export default function AlertsScreen() {
   return (
     <View className="flex-1">
       <PathBar path={["alerts.log"]} back="Feed" />
-      <Window title="alerts.log" status={`⚡ ${newCount} new`}>
+      <Window title="通知" status={`⚡ ${newCount} new`}>
         <Heading title="Alerts" sub="通知" />
         <View className="flex-row gap-[6px] px-[12px] pb-[10px]">
           {FILTERS.map((f) => (
@@ -217,7 +217,7 @@ export default function AlertsScreen() {
                 setPulled(true);
                 refreshAlerts();
               }}
-              tintColor={colors.encre}
+              tintColor={colors.accent}
             />
           }
           keyExtractor={(i) => i.key}
@@ -226,7 +226,7 @@ export default function AlertsScreen() {
           ListEmptyComponent={
             <View className="p-[12px]">
               {ready ? (
-                <Txt tone="dim" className="text-[12px]">
+                <Txt tone="sub" className="text-[12px]">
                   通知はまだありません
                 </Txt>
               ) : (

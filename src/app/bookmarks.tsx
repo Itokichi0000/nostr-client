@@ -19,9 +19,9 @@ export default function BookmarksScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["me.usr", "bookmarks"]} back="Me" />
-      <Window title="bookmarks.lst" status={`■ ${ids.length} saved`} onClose={goBack}>
+      <Window title="ブックマーク" status={`■ ${ids.length} saved`} onClose={goBack}>
         {ids.length === 0 ? (
-          <Txt tone="dim" className="p-[12px] text-[12px] leading-[20px]">
+          <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
             まだありません。投稿の長押しメニュー（⋯）から「ブックマーク」で保存できます。
           </Txt>
         ) : (

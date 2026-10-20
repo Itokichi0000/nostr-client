@@ -12,11 +12,11 @@ export function Section({ no, title, children }: { no?: string; title: string; c
       <View className="gap-[10px] px-[12px] py-[12px]">
         <View className="flex-row items-baseline gap-[8px]">
           {no ? (
-            <Txt tone="braise" className="text-[11px]">
+            <Txt tone="hot" className="text-[11px]">
               {no}
             </Txt>
           ) : null}
-          <Txt tone="encre" accessibilityRole="header" className="text-[15px]">
+          <Txt tone="accent" accessibilityRole="header" className="text-[15px]">
             {title}
           </Txt>
         </View>
@@ -27,7 +27,7 @@ export function Section({ no, title, children }: { no?: string; title: string; c
   );
 }
 
-export function Note({ children, tone = "dim" }: { children: ReactNode; tone?: "dim" | "braise" }) {
+export function Note({ children, tone = "sub" }: { children: ReactNode; tone?: "sub" | "hot" }) {
   return (
     <Txt tone={tone} className="text-[11px] leading-[18px]">
       {children}
@@ -66,7 +66,7 @@ export function RelayRow({
 }) {
   return (
     <View className="flex-row items-center gap-[8px]">
-      <Txt tone={connected ? "encre" : "dim"} className="text-[12px]" accessibilityLabel={connected ? "接続中" : "未接続"}>
+      <Txt tone={connected ? "accent" : "sub"} className="text-[12px]" accessibilityLabel={connected ? "接続中" : "未接続"}>
         {connected ? "●" : "○"}
       </Txt>
       <Txt className="flex-1 text-[13px]" numberOfLines={1}>
@@ -74,7 +74,7 @@ export function RelayRow({
       </Txt>
       {label ? (
         <Txt
-          tone={onLabelPress ? "encre" : "dim"}
+          tone={onLabelPress ? "accent" : "sub"}
           className="text-[11px]"
           onPress={onLabelPress}
           accessibilityRole={onLabelPress ? "button" : undefined}
@@ -85,7 +85,7 @@ export function RelayRow({
       ) : null}
       {onRemove ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`${url} を外す`} hitSlop={10} onPress={onRemove}>
-          <Txt tone="dim" className="text-[14px]">
+          <Txt tone="sub" className="text-[14px]">
             ×
           </Txt>
         </Pressable>

@@ -27,7 +27,7 @@ import { forgetDms } from "@/nostr/dm/store";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
-import { THEME_ORDER, THEMES } from "@/theme/themes";
+import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
@@ -51,10 +51,10 @@ function BootLog() {
     ["relays", `${relayMode === "dev" ? "開発リレー" : "公開リレー"} · ${connected} 接続中`],
   ];
   return (
-    <View className="border-2 border-line bg-bg-lo px-[10px] py-[6px]">
+    <View className="border-2 border-line bg-page px-[10px] py-[6px]">
       {rows.map(([k, v]) => (
         <View key={k} className="flex-row gap-[10px] py-[3px]">
-          <Txt tone="dim" className="w-[70px] text-[11px]">
+          <Txt tone="sub" className="w-[70px] text-[11px]">
             {k}
           </Txt>
           <Txt className="flex-1 text-[11px]" selectable>
@@ -122,7 +122,7 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
         {displayName(profile, pubkey)}
       </Txt>
       <Pressable accessibilityRole="button" accessibilityLabel="ミュートを解除" hitSlop={10} onPress={onUnmute}>
-        <Txt tone="dim">×</Txt>
+        <Txt tone="sub">×</Txt>
       </Pressable>
     </View>
   );
@@ -243,44 +243,28 @@ export default function SettingsScreen() {
     <ScreenFrame>
       <PathBar path={["me.usr", "settings.cfg"]} back="Me" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="settings.cfg" onClose={goBack} status="■ config">
+        <Window title="設定" onClose={goBack} status="■ config">
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Section no="01" title="テーマ">
+            <Section no="01" title="見た目">
               <View className="flex-row flex-wrap gap-[6px]">
-                {THEME_ORDER.map((id) => {
-                  const t = THEMES[id];
-                  const selected = prefs.themeId === id;
-                  return (
-                    <Pressable
-                      key={id}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      onPress={() => prefs.setTheme(id)}
-                      className={`w-[48%] flex-row items-center gap-[8px] border-2 px-[8px] py-[8px] ${selected ? "border-encre bg-encre" : "border-line"}`}
-                    >
-                      <View className="flex-row">
-                        {(["papier", "braise", "encre", "creme"] as const).map((k) => (
-                          <View key={k} style={{ width: 10, height: 18, backgroundColor: t.colors[k] }} />
-                        ))}
-                      </View>
-                      <Txt tone={selected ? "papier" : "creme"} className="text-[12px]" numberOfLines={1}>
-                        {t.label}
-                      </Txt>
-                    </Pressable>
-                  );
-                })}
+                {THEME_MODES.map((m) => (
+                  <Button
+                    key={m.id}
+                    label={m.label}
+                    variant={prefs.themeMode === m.id ? "selected" : "outline"}
+                    accessibilityState={{ selected: prefs.themeMode === m.id }}
+                    onPress={() => prefs.setThemeMode(m.id)}
+                  />
+                ))}
               </View>
             </Section>
 
             <Section no="02" title="表示と音">
-              <OnOff label="ブラウン管効果" value={prefs.crt} onChange={prefs.setCrt} />
-              <OnOff label="本文を読みやすい書体に" value={prefs.readableFont} onChange={prefs.setReadableFont} />
               <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
-              <OnOff label="iOS 標準の画面切り替え" value={prefs.nativeTransitions} onChange={prefs.setNativeTransitions} />
               <OnOff label="リンクのプレビュー" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
               <OnOff label="フォローの TL に返信も出す" value={prefs.showReplies} onChange={prefs.setShowReplies} />
               <Note>
-                本文を読みやすい書体にすると、投稿・自己紹介・DM の文だけ端末の標準の書体（ヒラギノ）で表示します（見出しやメニューはドットのまま）。ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
+                効果音はマナーモード中は鳴りません。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
               </Note>
             </Section>
 
@@ -307,13 +291,13 @@ export default function SettingsScreen() {
                       key={a.pubkey}
                       pubkey={a.pubkey}
                       sub={
-                        <Txt tone="dim" className="text-[11px]">
+                        <Txt tone="sub" className="text-[11px]">
                           [{SIGNER_LABEL[a.mode]}]
                         </Txt>
                       }
                       right={
                         a.pubkey === me ? (
-                          <Txt tone="braise" className="text-[12px]">
+                          <Txt tone="hot" className="text-[12px]">
                             ● 使用中
                           </Txt>
                         ) : (
@@ -349,7 +333,7 @@ export default function SettingsScreen() {
                   onPress={() => prefs.setRelayMode("dev")}
                 />
               </View>
-              {prefs.relayMode !== bootMode ? <Note tone="braise">切り替えはアプリの再起動後に反映されます。</Note> : null}
+              {prefs.relayMode !== bootMode ? <Note tone="hot">切り替えはアプリの再起動後に反映されます。</Note> : null}
               {bootMode === "dev" ? (
                 <>
                   <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
@@ -379,7 +363,7 @@ export default function SettingsScreen() {
                     returnKeyType="done"
                     onSubmitEditing={addRelay}
                   />
-                  {relayError ? <Note tone="braise">{relayError}</Note> : null}
+                  {relayError ? <Note tone="hot">{relayError}</Note> : null}
                   <View className="flex-row gap-[6px]">
                     <Button label="＋ 追加" variant="accent" onPress={addRelay} />
                     <Button label="初期値に戻す" onPress={prefs.resetRelays} />
@@ -410,7 +394,7 @@ export default function SettingsScreen() {
               {NOTIFY_TYPES.map((t) => (
                 <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
               ))}
-              <Note tone={pushConfigured() ? "dim" : "braise"}>
+              <Note tone={pushConfigured() ? "sub" : "hot"}>
                 {pushConfigured()
                   ? `通知サーバー：${NOTIFY_SERVER_URL}`
                   : "通知サーバーが未設定です（.env の EXPO_PUBLIC_NOTIFY_SERVER_URL）。アプリを開いている間の通知は Alerts で見られます。"}
@@ -439,7 +423,7 @@ export default function SettingsScreen() {
                     returnKeyType="done"
                     onSubmitEditing={doConnectWallet}
                   />
-                  {wallet.status === "error" ? <Note tone="braise">{wallet.error ?? "つながりませんでした"}</Note> : null}
+                  {wallet.status === "error" ? <Note tone="hot">{wallet.error ?? "つながりませんでした"}</Note> : null}
                   <View className="flex-row">
                     <Button
                       label={wallet.status === "loading" ? "接続中…" : "つなぐ"}
