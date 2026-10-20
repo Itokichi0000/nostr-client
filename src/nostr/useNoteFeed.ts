@@ -74,6 +74,11 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
     meRef.current = me;
   });
 
+  // アカウントを切り替えると反応の数は数え直しになるので、表示中の投稿の分を取り直す
+  useEffect(() => {
+    watchStats([...mapRef.current.keys()], me);
+  }, [me]);
+
   useEffect(() => {
     if (mapKeyRef.current !== key) {
       mapRef.current = new Map();

@@ -2,7 +2,7 @@ import { NDKKind, nip19 } from "@nostr-dev-kit/ndk";
 import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -18,6 +18,8 @@ import { parseContent } from "@/lib/content";
 import { displayName, fullTime } from "@/lib/format";
 import { parseInline, parseMarkdown, type MdBlock } from "@/lib/markdown";
 import { goBack } from "@/lib/nav";
+import { useAccount } from "@/nostr/account";
+import { watchStats } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Tags = string[][];
@@ -166,6 +168,12 @@ export default function ArticleScreen() {
   const pubkey = event?.pubkey;
   const profile = useProfileValue(pubkey);
   const blocks = useMemo(() => (event ? parseMarkdown(event.content) : []), [event]);
+  const me = useAccount((s) => s.pubkey);
+  // いいね・リポスト・Zap の数と、自分が反応済みか
+  const eventId = event?.id;
+  useEffect(() => {
+    if (eventId) watchStats([eventId], me);
+  }, [eventId, me]);
 
   const title = event?.tagValue("title") || "untitled";
   const image = event?.tagValue("image");

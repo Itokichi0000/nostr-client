@@ -17,12 +17,14 @@ function decodeEntities(s: string): string {
 
 function meta(html: string, keys: string[]): string | undefined {
   for (const key of keys) {
+    // 値は "…" と '…' を分けて読む（「Don't」の ' で切れないように）
+    const value = `(?:"([^"]*)"|'([^']*)')`;
     const re = new RegExp(
-      `<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`,
+      `<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=${value}|<meta[^>]+content=${value}[^>]*(?:property|name)=["']${key}["']`,
       "i",
     );
     const m = html.match(re);
-    const v = m?.[1] ?? m?.[2];
+    const v = m?.[1] ?? m?.[2] ?? m?.[3] ?? m?.[4];
     if (v?.trim()) return decodeEntities(v.trim());
   }
   return undefined;

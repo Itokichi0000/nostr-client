@@ -122,9 +122,11 @@ async function drain(owner: string) {
       try {
         const m = await decryptOne(owner, event);
         markProcessed(owner, event.id);
+        if (m) saveMessage(owner, m);
+        // 復号を待つ間にアカウントが切り替わったら、端末の記録にだけ残して画面には出さない
+        if (useDmStore.getState().owner !== owner) break;
         processed.add(event.id);
         if (!m) continue;
-        saveMessage(owner, m);
         addMessage(m);
         const { activePeer } = useDmStore.getState();
         if (m.sender !== owner && (event.created_at ?? 0) >= liveSince && activePeer !== m.peer) feedback.alert();
@@ -136,6 +138,9 @@ async function drain(owner: string) {
   } finally {
     draining = false;
     useDmStore.setState({ pending: queue.length });
+    // 切り替え先のアカウントの DM が待っていたら続けて復号する
+    const current = useDmStore.getState().owner;
+    if (current && current !== owner && queue.length > 0) void drain(current);
   }
 }
 

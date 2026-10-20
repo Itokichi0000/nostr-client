@@ -153,7 +153,8 @@ export async function unrepost(target: NDKEvent): Promise<void> {
       content: "",
       tags: [
         ["e", id],
-        ["k", String(NDKKind.Repost)],
+        // kind 1 以外（記事など）のリポストは NIP-18 の汎用リポスト（kind 16）になる
+        ["k", String(target.kind === NDKKind.Text ? NDKKind.Repost : NDKKind.GenericRepost)],
       ],
     });
     await deletion.publish();

@@ -71,6 +71,7 @@ export function startLists(owner: string) {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
         onEvent: (e) => {
+          if (e.pubkey !== owner || useMyLists.getState().owner !== owner) return;
           const kind = e.kind as ListKind;
           const prev = useMyLists.getState().lists[kind];
           if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
@@ -92,16 +93,35 @@ export function stopLists() {
   useMyLists.setState({ owner: null, ready: false, lists: {}, emojis: [] });
 }
 
-/** リストを書き換えて公開する。読み込みが済むまでは、手元の空の一覧で上書きしないよう断る */
-export async function editList(kind: ListKind, mutate: (tags: string[][]) => string[][]): Promise<void> {
+const editQueues = new Map<ListKind, Promise<void>>();
+
+/**
+ * リストを書き換えて公開する。同じリストへの書き換えは 1 つずつ順に行う（署名を待つ間に次の操作が古い一覧から
+ * 始まって、先の変更を消さないように）。リレーから最新が届くまでは、古い一覧で上書きしないよう断る
+ */
+export function editList(kind: ListKind, mutate: (tags: string[][]) => string[][]): Promise<void> {
+  const run = (editQueues.get(kind) ?? Promise.resolve()).catch(() => {}).then(() => applyEdit(kind, mutate));
+  editQueues.set(kind, run);
+  return run;
+}
+
+async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][]) {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
-  const { ready, lists } = useMyLists.getState();
+  const { ready, lists, owner } = useMyLists.getState();
+  if (!ready) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
   const current = lists[kind];
-  if (!ready && !current) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
   const tags = mutate((current?.tags ?? []).map((t) => [...t]));
-  // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す
-  const next = new NDKEvent(ndk, { kind, content: current?.content ?? "", tags });
-  await next.publishReplaceable();
+  // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す。
+  // 同じ秒に 2 回書いてもリレーが新しいほうを残すよう、前のものより必ず後の時刻にする
+  const next = new NDKEvent(ndk, {
+    kind,
+    content: current?.content ?? "",
+    tags,
+    created_at: Math.max(Math.floor(Date.now() / 1000), (current?.created_at ?? 0) + 1),
+  });
+  await next.publish();
+  // 公開を待つ間にアカウントが切り替わったら、新しいアカウントの一覧には入れない
+  if (useMyLists.getState().owner !== owner) return;
   useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: next } }));
 }
 

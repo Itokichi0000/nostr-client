@@ -57,8 +57,12 @@ export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
 const watched = new Set<string>();
 const counted = new Set<string>();
 
+/** 数え直した回数。前のアカウントのときに始めた購読から遅れて届いた反応は数えない */
+let generation = 0;
+
 /** アカウントを切り替えたときに数え直す（「自分がいいね済み」などは人ごとに違う） */
 export function resetStats() {
+  generation += 1;
   watched.clear();
   counted.clear();
   useStatsStore.setState({ byId: {} });
@@ -147,6 +151,7 @@ export function watchStats(ids: string[], me: string | null) {
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
+  const gen = generation;
 
   for (let i = 0; i < fresh.length; i += CHUNK) {
     const chunk = fresh.slice(i, i + CHUNK);
@@ -160,7 +165,9 @@ export function watchStats(ids: string[], me: string | null) {
         closeOnEose: true,
         groupable: true,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (event) => apply(event, idSet, me),
+        onEvent: (event) => {
+          if (gen === generation) apply(event, idSet, me);
+        },
       },
     );
   }
