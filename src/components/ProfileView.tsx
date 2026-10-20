@@ -61,13 +61,6 @@ export function ProfileView({ pubkey, actions, heading }: { pubkey: string; acti
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
 
   return (
-    <NoteList
-      events={feed.events}
-      eose={feed.eose}
-      loadMore={feed.loadMore}
-      loadingMore={feed.loadingMore}
-      exhausted={feed.exhausted}
-      header={<ProfileHeader pubkey={pubkey} actions={actions} heading={heading} />}
-    />
+    <NoteList feed={feed} header={<ProfileHeader pubkey={pubkey} actions={actions} heading={heading} />} />
   );
 }

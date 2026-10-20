@@ -22,6 +22,9 @@ type Prefs = {
   mutedPubkeys: string[];
   /** プッシュ通知の種類ごとのオン・オフ */
   notify: Record<NotifyType, boolean>;
+  /** 最後に見ていたフィード（follow / topic / japanese / list:…） */
+  lastFeed: string;
+  setLastFeed: (id: string) => void;
   setTheme: (id: ThemeId) => void;
   setCrt: (on: boolean) => void;
   setSound: (on: boolean) => void;
@@ -46,6 +49,8 @@ export const usePrefs = create<Prefs>()(
       mutedWords: [],
       mutedPubkeys: [],
       notify: { reaction: true, reply: true, mention: true, repost: true, zap: true, dm: true },
+      lastFeed: "follow",
+      setLastFeed: (lastFeed) => set({ lastFeed }),
       setTheme: (themeId) => set({ themeId }),
       setCrt: (crt) => set({ crt }),
       setSound: (sound) => set({ sound }),

@@ -26,6 +26,8 @@ export type AlertItem = {
   targetId?: string;
   /** 返信・メンションの本文、Zap のコメント */
   text?: string;
+  /** 本文のタグ（カスタム絵文字・画像の情報） */
+  tags?: string[][];
   sats?: number;
   /** 開く先のイベント（返信・メンションは相手の投稿、それ以外は対象の投稿） */
   openId?: string;
@@ -90,6 +92,7 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
         targetId: isReply ? getReplyTag(event)?.[1] : undefined,
         openId: event.id,
         text: event.content,
+        tags: event.tags,
       };
     }
     default:

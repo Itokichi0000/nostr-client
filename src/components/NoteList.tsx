@@ -1,57 +1,171 @@
-import type { NDKEvent } from "@nostr-dev-kit/ndk";
-import { FlashList } from "@shopify/flash-list";
-import { useMemo, type ReactElement } from "react";
-import { View } from "react-native";
+import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { useScrollToTop } from "expo-router";
+import { useCallback, useMemo, useRef, type ReactElement } from "react";
+import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
+import { feedback } from "@/lib/feedback";
+import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
+import type { NoteFeed } from "@/nostr/useNoteFeed";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
+import { Icon } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
 import { Txt } from "./Txt";
 
+/** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
+const FREEZE_OFFSET = 48;
+
+type Item = { event: NDKEvent; reposters: string[] };
+
+const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
+
+/**
+ * 同じ投稿が何度も並ばないようにまとめる（新しい順の一覧が前提）。
+ * - 同じ投稿へのリポストは 1 行にして「A、B がリポスト」にする
+ * - 元の投稿より新しいリポストが並んでいれば、元の投稿の行は出さない
+ */
+function collapse(events: NDKEvent[]): Item[] {
+  const out: Item[] = [];
+  const byTarget = new Map<string, Item>();
+  for (const event of events) {
+    const repost = isRepost(event);
+    const target = repost ? event.tagValue("e") : event.id;
+    if (!target) {
+      out.push({ event, reposters: [] });
+      continue;
+    }
+    const existing = byTarget.get(target);
+    if (existing) {
+      if (repost && isRepost(existing.event) && !existing.reposters.includes(event.pubkey)) {
+        existing.reposters.push(event.pubkey);
+      }
+      continue;
+    }
+    const item = { event, reposters: repost ? [event.pubkey] : [] };
+    byTarget.set(target, item);
+    out.push(item);
+  }
+  return out;
+}
+
 type Props = {
-  events: NDKEvent[];
-  eose: boolean;
-  loadMore?: () => void;
-  loadingMore?: boolean;
-  exhausted?: boolean;
+  feed: NoteFeed;
   header?: ReactElement;
   emptyText?: string;
   /** さらに絞り込む条件（日本語フィードなど） */
   only?: (e: NDKEvent) => boolean;
+  /** 右下のボタンなどにかぶらないよう、一覧の下にあける余白 */
+  bottomInset?: number;
 };
 
-/** 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む */
-export function NoteList({ events, eose, loadMore, loadingMore, exhausted, header, emptyText, only }: Props) {
-  // ミュートした人・言葉を含む投稿は出さない
+/**
+ * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
+ * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
+ */
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0 }: Props) {
+  const { colors } = useTheme();
+  // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
-  const data = useMemo(() => events.filter((e) => visible(e) && (!only || only(e))), [events, visible, only]);
+  const deleted = useDeleted((s) => s.ids);
+  const keep = useCallback(
+    (e: NDKEvent) => !deleted[e.id] && visible(e) && (!only || only(e)),
+    [deleted, visible, only],
+  );
+  const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
+  const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
+
+  const listRef = useRef<FlashListRef<Item>>(null);
+  // いま開いているタブをもう一度押したら先頭へ
+  useScrollToTop(listRef);
+
+  const { setFrozen, showPending } = feed;
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => setFrozen(e.nativeEvent.contentOffset.y > FREEZE_OFFSET),
+    [setFrozen],
+  );
+
+  const jumpToTop = () => {
+    feedback.tap();
+    showPending();
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  };
 
   return (
-    <FlashList
-      data={data}
-      keyExtractor={(e) => e.id}
-      renderItem={({ item }) => <NoteRow event={item} />}
-      getItemType={(e) => (e.kind === 1 ? "note" : "repost")}
-      ItemSeparatorComponent={DashedLine}
-      ListHeaderComponent={header}
-      onEndReached={loadMore}
-      onEndReachedThreshold={0.8}
-      ListEmptyComponent={
-        <View className="p-[12px]">
-          <Txt tone="dim" className="text-[12px]">
-            {eose ? (emptyText ?? "投稿がありません") : "> loading_"}
-          </Txt>
-        </View>
-      }
-      ListFooterComponent={
-        events.length > 0 ? (
+    <View className="flex-1">
+      <FlashList
+        ref={listRef}
+        data={items}
+        keyExtractor={(i) => i.event.id}
+        renderItem={({ item }) => <NoteRow event={item.event} reposters={item.reposters} />}
+        getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
+        ItemSeparatorComponent={DashedLine}
+        ListHeaderComponent={header}
+        // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
+        maintainVisibleContentPosition={{ disabled: true }}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
+        onEndReached={feed.loadMore}
+        onEndReachedThreshold={0.8}
+        refreshControl={
+          <RefreshControl
+            refreshing={feed.refreshing}
+            onRefresh={feed.refresh}
+            tintColor={colors.encre}
+            colors={[colors.encre]}
+            progressBackgroundColor={colors.papier}
+          />
+        }
+        ListEmptyComponent={
           <View className="p-[12px]">
-            <Txt tone="dim" className="text-center text-[11px]">
-              {loadingMore ? "> loading_" : exhausted ? "── EOF ──" : " "}
-            </Txt>
+            {feed.eose ? (
+              <Txt tone="dim" className="text-[12px]">
+                {emptyText ?? "投稿がありません"}
+              </Txt>
+            ) : (
+              <Loading />
+            )}
           </View>
-        ) : null
-      }
-    />
+        }
+        ListFooterComponent={
+          <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
+            {items.length > 0 ? (
+              feed.loadingMore ? (
+                <Loading label="loading older" className="self-center text-[11px]" />
+              ) : (
+                <Txt tone="dim" className="text-center text-[11px]">
+                  {feed.exhausted ? "── EOF ──" : " "}
+                </Txt>
+              )
+            ) : null}
+          </View>
+        }
+      />
+      {newCount > 0 ? (
+        <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`新しい投稿 ${newCount}件。押すと先頭へ`}
+            onPress={jumpToTop}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              height: 32,
+              paddingHorizontal: 12,
+              backgroundColor: pressed ? colors.creme : colors.encre,
+              boxShadow: `3px 3px 0 ${colors.rouille}`,
+            })}
+          >
+            <Icon name="arrow-up" size={16} tone="papier" />
+            <Txt tone="papier" className="text-[13px]">
+              {newCount} new
+            </Txt>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }

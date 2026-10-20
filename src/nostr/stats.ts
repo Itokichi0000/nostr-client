@@ -12,6 +12,11 @@ export type NoteStats = {
   likedByMe: boolean;
   repostedByMe: boolean;
   zappedByMe: boolean;
+  /** 自分のリアクション（取り消すときに消すイベント）と、その中身（+ や絵文字） */
+  myReactionId?: string;
+  myReaction?: string;
+  /** リアクションの中身ごとの数（+ は ♥ として数える） */
+  emojis: Record<string, number>;
 };
 
 const EMPTY: NoteStats = {
@@ -22,7 +27,14 @@ const EMPTY: NoteStats = {
   likedByMe: false,
   repostedByMe: false,
   zappedByMe: false,
+  emojis: {},
 };
+
+/** リアクションの中身を表示用にそろえる（+ と空は ♥、:shortcode: はそのまま） */
+export function reactionLabel(content: string): string {
+  const c = content.trim();
+  return c === "" || c === "+" ? "♥" : c;
+}
 
 type StatsState = { byId: Record<string, NoteStats> };
 
@@ -39,6 +51,11 @@ export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
 
 const watched = new Set<string>();
 const counted = new Set<string>();
+
+/** 自分で送った反応を、あとで購読から届いたときに二重に数えないようにする */
+export function markCounted(eventId: string) {
+  counted.add(eventId);
+}
 const CHUNK = 150;
 
 /** e タグのうち、対象の投稿を指しているもの（返信・リアクションは最後の e タグが対象） */
@@ -83,11 +100,18 @@ function apply(event: NDKEvent, ids: Set<string>, me: string | null) {
           cur.reposts += 1;
           if (event.pubkey === me) cur.repostedByMe = true;
           break;
-        case NDKKind.Reaction:
+        case NDKKind.Reaction: {
           if (event.content === "-") break;
           cur.likes += 1;
-          if (event.pubkey === me) cur.likedByMe = true;
+          const label = reactionLabel(event.content);
+          cur.emojis = { ...cur.emojis, [label]: (cur.emojis[label] ?? 0) + 1 };
+          if (event.pubkey === me) {
+            cur.likedByMe = true;
+            cur.myReactionId = event.id;
+            cur.myReaction = event.content;
+          }
           break;
+        }
         case NDKKind.Zap: {
           const invoice = zapInvoiceFromEvent(event);
           if (invoice?.amount) cur.zapSats += Math.floor(invoice.amount / 1000);

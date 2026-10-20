@@ -52,7 +52,13 @@ export default function FeedScreen() {
   const canSign = useCanSign();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const lists = usePeopleLists(me);
-  const [feed, setFeed] = useState<FeedId>("follow");
+  // 前回見ていたフィードを覚えておく（人物リストが消えていたらフォローに戻す）
+  const savedFeed = usePrefs((s) => s.lastFeed) as FeedId;
+  const setSavedFeed = usePrefs((s) => s.setLastFeed);
+  const listsLoaded = lists.length > 0;
+  const feed: FeedId =
+    savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed) ? "follow" : savedFeed;
+  const setFeed = (id: FeedId) => setSavedFeed(id);
 
   // フォロー一覧が届くのを少し待つ。誰もフォローしていなければ自分の投稿だけを出す
   const [waited, setWaited] = useState(false);
@@ -125,13 +131,10 @@ export default function FeedScreen() {
         </ScrollView>
         <DashedLine />
         <NoteList
-          events={notes.events}
-          eose={spec.filter !== null && notes.eose}
-          loadMore={notes.loadMore}
-          loadingMore={notes.loadingMore}
-          exhausted={notes.exhausted}
+          feed={notes}
           only={feed === "japanese" ? onlyJapanese : undefined}
           emptyText={feed === "follow" ? "フォロー中の人の投稿がまだありません" : "投稿がありません"}
+          bottomInset={canSign ? 56 : 0}
         />
         {canSign ? (
           <View style={{ position: "absolute", right: 12, bottom: 12 }}>

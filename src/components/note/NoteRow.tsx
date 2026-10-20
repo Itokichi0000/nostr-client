@@ -2,34 +2,42 @@ import { NDKEvent, NDKKind, getReplyTag } from "@nostr-dev-kit/ndk";
 import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
-import { displayName, formatNumber, relativeTime, shortNpub } from "@/lib/format";
-import { ndk } from "@/nostr/ndk";
-import { announce, feedback } from "@/lib/feedback";
-import { reactTo, repost } from "@/nostr/actions";
+import { useNow } from "@/lib/clock";
+import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
+import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { remember } from "@/nostr/eventCache";
+import { ndk } from "@/nostr/ndk";
 import { useNoteStats, watchStats } from "@/nostr/stats";
-import { Txt } from "../Txt";
+import { Avatar } from "../Avatar";
+import { Icon, type IconName } from "../icons/Icon";
+import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
+import { openNoteMenu, openReactionPicker, openRepostMenu, runAction } from "./noteMenu";
 
-function AuthorLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
+function AuthorLine({ pubkey, createdAt, focus }: { pubkey: string; createdAt?: number; focus?: boolean }) {
   const profile = useProfileValue(pubkey);
+  const now = useNow();
+  const open = () => router.push(`/user/${pubkey}`);
   return (
-    <View className="flex-row items-baseline gap-[8px]">
-      <Txt
-        tone="encre"
-        className="shrink text-[15px]"
-        numberOfLines={1}
-        onPress={() => router.push(`/user/${pubkey}`)}
+    <View className="flex-row items-center gap-[8px]">
+      <Pressable
         accessibilityRole="link"
+        accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+        onPress={open}
       >
-        {displayName(profile, pubkey)}
-      </Txt>
-      <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
-        {shortNpub(pubkey)} · {relativeTime(createdAt)}
-      </Txt>
+        <Avatar pubkey={pubkey} size={focus ? 32 : 22} />
+      </Pressable>
+      <View className="flex-1 flex-row items-baseline gap-[8px]">
+        <Txt tone="encre" className="shrink text-[15px]" numberOfLines={1} onPress={open} accessibilityRole="link">
+          {displayName(profile, pubkey)}
+        </Txt>
+        <Txt tone="dim" className="shrink-0 text-[11px]" numberOfLines={1}>
+          {focus ? shortNpub(pubkey) : `${shortNpub(pubkey)} · ${relativeTime(createdAt, now)}`}
+        </Txt>
+      </View>
     </View>
   );
 }
@@ -40,113 +48,193 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   const profile = useProfileValue(pTag);
   if (!tag) return null;
   return (
-    <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
-      ↩ {pTag ? `${displayName(profile, pTag)} への返信` : "返信"}
-    </Txt>
+    <View className="flex-row items-center gap-[4px]">
+      <Icon name="reply" size={12} tone="dim" />
+      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+        {pTag ? `${displayName(profile, pTag)} への返信` : "返信"}
+      </Txt>
+    </View>
   );
 }
 
 function Action({
+  icon,
   label,
   count,
   tone,
   onPress,
+  onLongPress,
   a11y,
 }: {
-  label: string;
-  count: string;
-  tone: "dim" | "creme" | "encre";
+  icon?: IconName;
+  /** アイコンの代わりに出す文字（絵文字のリアクションなど） */
+  label?: string;
+  count?: string;
+  tone: Tone;
   onPress?: () => void;
+  onLongPress?: () => void;
   a11y: string;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      disabled={!onPress}
-      hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+      disabled={!onPress && !onLongPress}
+      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
+      className="min-w-[44px] flex-row items-center gap-[5px]"
     >
       {({ pressed }) => (
-        <Txt tone={pressed ? "encre" : tone} className="text-[12px]">
-          {label} {count}
-        </Txt>
+        <>
+          {label ? (
+            <Txt className="text-[14px] leading-[16px]">{label}</Txt>
+          ) : icon ? (
+            <Icon name={icon} size={16} tone={pressed ? "encre" : tone} />
+          ) : null}
+          {count !== undefined ? (
+            <Txt tone={pressed ? "encre" : tone} className="text-[12px]">
+              {count}
+            </Txt>
+          ) : null}
+        </>
       )}
     </Pressable>
   );
 }
 
-/** 返信・リポスト・いいね・Zap。読み取り専用のときは数だけ */
-function NoteActions({ event }: { event: NDKEvent }) {
+/** 返信・リポスト・いいね・Zap と、その他のメニュー。読み取り専用のときは数だけ */
+function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
+  const emoji = s.myReaction && s.myReaction !== "+" && !s.myReaction.startsWith(":") ? s.myReaction : undefined;
 
-  const run = (fn: () => Promise<void>, done: string) => () => {
-    fn()
-      .then(() => {
-        feedback.sent();
-        announce(done);
-      })
-      .catch((e: unknown) => {
-        feedback.error();
-        Alert.alert("送信できませんでした", e instanceof Error ? e.message : String(e));
-      });
+  const onLike = () => {
+    if (s.likedByMe) runAction(() => unreact(event), "取り消しました");
+    else runAction(() => reactTo(event), "いいねしました");
   };
 
-  const onRepost = () =>
-    Alert.alert("リポストしますか？", undefined, [
-      { text: "やめる", style: "cancel" },
-      { text: "リポスト", onPress: run(() => repost(event), "リポストしました") },
-    ]);
-
   return (
-    <View className="flex-row gap-[18px]">
+    <View className="flex-row items-center gap-[10px]">
       <Action
-        label="↩"
+        icon="reply"
         count={String(s.replies)}
         tone="dim"
         a11y={`返信 ${s.replies}件。返信する`}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : undefined}
       />
       <Action
-        label="⟲"
+        icon="repost"
         count={String(s.reposts)}
         tone={s.repostedByMe ? "creme" : "dim"}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
-        onPress={canSign && !s.repostedByMe ? onRepost : undefined}
+        onPress={canSign ? () => openRepostMenu(event) : undefined}
       />
       <Action
-        label="♥"
+        icon={s.likedByMe ? "heart-filled" : "heart"}
+        label={emoji}
         count={String(s.likes)}
         tone={s.likedByMe ? "creme" : "dim"}
-        a11y={`いいね ${s.likes}件${s.likedByMe ? "、いいね済み" : ""}`}
-        onPress={canSign && !s.likedByMe ? run(() => reactTo(event), "いいねしました") : undefined}
+        a11y={`いいね ${s.likes}件${s.likedByMe ? "、リアクション済み。もう一度押すと取り消し" : ""}。長押しで絵文字`}
+        onPress={canSign ? onLike : undefined}
+        onLongPress={canSign ? () => openReactionPicker(event) : undefined}
       />
       <Action
-        label="⚡"
+        icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={formatNumber(s.zapSats)}
-        tone={s.zappedByMe ? "encre" : "dim"}
+        tone={s.zappedByMe || s.zapSats > 0 ? "encre" : "dim"}
         a11y={`Zap ${s.zapSats} sats`}
         onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : undefined}
       />
+      <View className="flex-1" />
+      <Action icon="more" tone="dim" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>
   );
 }
 
-/** 1 件の投稿（kind 1）。タップでスレッドへ */
-export function NoteBody({ event, showStats = true }: { event: NDKEvent; showStats?: boolean }) {
-  remember(event);
+/** スレッドの主役の投稿だけに出す：絵文字ごとの数と、正確な日時 */
+function FocusMeta({ event }: { event: NDKEvent }) {
+  const s = useNoteStats(event.id);
+  const emojis = Object.entries(s.emojis).sort((a, b) => b[1] - a[1]);
   return (
     <View className="gap-[6px]">
-      <AuthorLine pubkey={event.pubkey} createdAt={event.created_at} />
-      <ReplyContext event={event} />
-      <NoteContent content={event.content} />
-      {showStats ? <NoteActions event={event} /> : null}
+      {emojis.length > 0 ? (
+        <View className="flex-row flex-wrap gap-[6px]">
+          {emojis.map(([e, n]) => (
+            <View key={e} className="flex-row items-center gap-[4px] border border-line px-[6px] py-[2px]">
+              <Txt className="text-[13px]">{e}</Txt>
+              <Txt tone="dim" className="text-[11px]">
+                {n}
+              </Txt>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <Txt tone="dim" className="text-[11px]">
+        {fullTime(event.created_at)}
+      </Txt>
     </View>
   );
 }
 
-function RepostedNote({ repost }: { repost: NDKEvent }) {
+type BodyProps = {
+  event: NDKEvent;
+  showStats?: boolean;
+  /** スレッドの中では返信先が上に見えているので「〜への返信」を出さない */
+  hideReplyContext?: boolean;
+  /** スレッドの主役：大きめのアバター、全文、文字の選択、日時 */
+  focus?: boolean;
+};
+
+/** 1 件の投稿（kind 1）の中身 */
+export function NoteBody({ event, showStats = true, hideReplyContext, focus }: BodyProps) {
+  remember(event);
+  const profile = useProfileValue(event.pubkey);
+  const name = displayName(profile, event.pubkey);
+  return (
+    <View className="gap-[6px]">
+      <AuthorLine pubkey={event.pubkey} createdAt={event.created_at} focus={focus} />
+      {hideReplyContext ? null : <ReplyContext event={event} />}
+      <NoteContent event={event} collapse={!focus} selectable={focus} />
+      {focus ? <FocusMeta event={event} /> : null}
+      {showStats ? <NoteActions event={event} name={name} /> : null}
+    </View>
+  );
+}
+
+function RepostHeader({ reposters, createdAt }: { reposters: string[]; createdAt?: number }) {
+  const first = useProfileValue(reposters[0]);
+  const second = useProfileValue(reposters[1]);
+  const now = useNow();
+  const names = [displayName(first, reposters[0]), ...(reposters[1] ? [displayName(second, reposters[1])] : [])];
+  const rest = reposters.length - names.length;
+  return (
+    <View className="flex-row items-center gap-[6px]">
+      <Icon name="repost" size={12} tone="dim" />
+      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+        {names.join("、")}
+        {rest > 0 ? ` ほか${rest}人` : ""} がリポスト · {relativeTime(createdAt, now)}
+      </Txt>
+    </View>
+  );
+}
+
+/** リポストの中の投稿。タップでスレッド、長押しでその投稿のメニュー */
+function InnerNote({ event }: { event: NDKEvent }) {
+  const profile = useProfileValue(event.pubkey);
+  return (
+    <Pressable
+      onPress={() => router.push(`/thread/${event.id}`)}
+      onLongPress={() => openNoteMenu(event, displayName(profile, event.pubkey))}
+      delayLongPress={350}
+    >
+      <NoteBody event={event} />
+    </Pressable>
+  );
+}
+
+function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: string[] }) {
   // リポストの中身は content の JSON。入っていなければ e タグから取りに行く
   const embedded = useMemo(() => {
     try {
@@ -160,7 +248,6 @@ function RepostedNote({ repost }: { repost: NDKEvent }) {
   const targetId = repost.tagValue("e");
   const fetched = useEvent(embedded || !targetId ? false : targetId);
   const inner = embedded ?? fetched;
-  const reposter = useProfileValue(repost.pubkey);
   const me = useAccount((s) => s.pubkey);
 
   useEffect(() => {
@@ -169,13 +256,9 @@ function RepostedNote({ repost }: { repost: NDKEvent }) {
 
   return (
     <View className="gap-[6px]">
-      <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
-        ⟲ {displayName(reposter, repost.pubkey)} がリポスト · {relativeTime(repost.created_at)}
-      </Txt>
+      <RepostHeader reposters={reposters.length > 0 ? reposters : [repost.pubkey]} createdAt={repost.created_at} />
       {inner ? (
-        <Pressable onPress={() => router.push(`/thread/${inner.id}`)}>
-          <NoteBody event={inner} />
-        </Pressable>
+        <InnerNote event={inner} />
       ) : (
         <Txt tone="dim" className="text-[12px]">
           {inner === null ? "[ 元の投稿が見つかりません ]" : "[ 読み込み中… ]"}
@@ -185,15 +268,42 @@ function RepostedNote({ repost }: { repost: NDKEvent }) {
   );
 }
 
-/** タイムラインの 1 行（投稿またはリポスト） */
-export const NoteRow = memo(function NoteRow({ event, highlight }: { event: NDKEvent; highlight?: boolean }) {
-  const isRepost = event.kind === NDKKind.Repost || event.kind === NDKKind.GenericRepost;
-  return (
-    <Pressable
-      onPress={isRepost ? undefined : () => router.push(`/thread/${event.id}`)}
-      className={`p-[12px] ${highlight ? "bg-grid" : ""}`}
-    >
-      {isRepost ? <RepostedNote repost={event} /> : <NoteBody event={event} />}
-    </Pressable>
-  );
-});
+type RowProps = {
+  event: NDKEvent;
+  highlight?: boolean;
+  /** 同じ投稿をリポストした人（新しい順）。リポストの行だけ */
+  reposters?: string[];
+  hideReplyContext?: boolean;
+  focus?: boolean;
+};
+
+const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
+
+/** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
+export const NoteRow = memo(
+  function NoteRow({ event, highlight, reposters, hideReplyContext, focus }: RowProps) {
+    const repost = isRepost(event);
+    const profile = useProfileValue(event.pubkey);
+    return (
+      <Pressable
+        onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
+        onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
+        delayLongPress={350}
+        className={`p-[12px] ${highlight ? "bg-grid" : ""}`}
+        accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
+      >
+        {repost ? (
+          <RepostedNote repost={event} reposters={reposters ?? []} />
+        ) : (
+          <NoteBody event={event} hideReplyContext={hideReplyContext} focus={focus} />
+        )}
+      </Pressable>
+    );
+  },
+  (a, b) =>
+    a.event === b.event &&
+    a.highlight === b.highlight &&
+    a.hideReplyContext === b.hideReplyContext &&
+    a.focus === b.focus &&
+    (a.reposters ?? []).join() === (b.reposters ?? []).join(),
+);

@@ -1,9 +1,11 @@
 // 書き込み系の操作（フェーズ2）。署名は ndk.signer（リモート署名 or Keychain）に任せる
 import { NDKEvent, NDKKind, NDKRelayList, normalizeRelayUrl, type NDKTag } from "@nostr-dev-kit/ndk";
 
+import { create } from "zustand";
+
 import { pubkeyFromInput } from "@/lib/format";
 import { ndk } from "./ndk";
-import { bumpStats } from "./stats";
+import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 
 export class NotSignedInError extends Error {
   constructor() {
@@ -35,16 +37,80 @@ export async function publishNote(content: string, replyTo?: NDKEvent): Promise<
   return event;
 }
 
-/** いいね（kind 7） */
+const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
+  const next = { ...emojis, [label]: Math.max(0, (emojis[label] ?? 0) + n) };
+  if (next[label] === 0) delete next[label];
+  return next;
+};
+
+/** いいね・絵文字のリアクション（kind 7）。content は + か絵文字 */
 export async function reactTo(target: NDKEvent, content = "+"): Promise<void> {
   requireSigner();
-  bumpStats(target.id, (s) => ({ ...s, likes: s.likes + 1, likedByMe: true }));
+  const label = reactionLabel(content);
+  bumpStats(target.id, (s) => ({
+    ...s,
+    likes: s.likes + 1,
+    likedByMe: true,
+    myReaction: content,
+    emojis: addEmoji(s.emojis, label, 1),
+  }));
   try {
-    await target.react(content, true);
+    const reaction = await target.react(content, true);
+    markCounted(reaction.id);
+    bumpStats(target.id, (s) => ({ ...s, myReactionId: reaction.id }));
   } catch (e) {
-    bumpStats(target.id, (s) => ({ ...s, likes: Math.max(0, s.likes - 1), likedByMe: false }));
+    bumpStats(target.id, (s) => ({
+      ...s,
+      likes: Math.max(0, s.likes - 1),
+      likedByMe: false,
+      myReaction: undefined,
+      emojis: addEmoji(s.emojis, label, -1),
+    }));
     throw e;
   }
+}
+
+/** 自分のリアクションを取り消す（NIP-09 の削除依頼 kind 5） */
+export async function unreact(target: NDKEvent): Promise<void> {
+  requireSigner();
+  const before = useStatsStore.getState().byId[target.id];
+  const id = before?.myReactionId;
+  if (!id) throw new Error("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください");
+  bumpStats(target.id, (s) => ({
+    ...s,
+    likes: Math.max(0, s.likes - 1),
+    likedByMe: false,
+    myReactionId: undefined,
+    myReaction: undefined,
+    emojis: addEmoji(s.emojis, reactionLabel(s.myReaction ?? "+"), -1),
+  }));
+  try {
+    const deletion = new NDKEvent(ndk, {
+      kind: NDKKind.EventDeletion,
+      content: "",
+      tags: [
+        ["e", id],
+        ["k", String(NDKKind.Reaction)],
+      ],
+    });
+    await deletion.publish();
+  } catch (e) {
+    if (before) bumpStats(target.id, () => before);
+    throw e;
+  }
+}
+
+/** この端末で消した投稿（一覧からすぐ隠す） */
+export const useDeleted = create<{ ids: Record<string, true> }>()(() => ({ ids: {} }));
+
+/** 自分の投稿を消す（NIP-09）。リレーによっては消えないこともある */
+export async function deleteNote(event: NDKEvent): Promise<void> {
+  requireSigner();
+  if (event.pubkey !== ndk.signer?.pubkey && event.pubkey !== ndk.activeUser?.pubkey) {
+    throw new Error("自分の投稿だけ削除できます");
+  }
+  await event.delete(undefined, true);
+  useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));
 }
 
 /** リポスト（kind 6） */

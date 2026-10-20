@@ -30,6 +30,12 @@ export function relativeTime(unixSeconds: number | undefined, now = Date.now() /
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+/** リンクの表示用：https:// を外し、長ければ途中を省く */
+export function shortLink(url: string, max = 40): string {
+  const s = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
 }
@@ -77,6 +83,14 @@ export function clockTime(unixSeconds: number, now = new Date()): string {
   yesterday.setDate(now.getDate() - 1);
   if (sameDay(d, yesterday)) return "昨日";
   return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+/** 2026.10.19 18:02 */
+export function fullTime(unixSeconds: number | undefined): string {
+  if (!unixSeconds) return "";
+  const d = new Date(unixSeconds * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 /** nostr: 参照を読める形にする（nostr:npub1… → @npub1x8…k2q、nostr:note1… → [引用]） */

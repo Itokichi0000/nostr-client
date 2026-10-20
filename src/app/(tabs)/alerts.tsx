@@ -120,7 +120,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           <Txt className="text-[14px] leading-[22px]">
             <Name pubkey={item.actors[0]} />：
           </Txt>
-          <NoteContent content={item.text ?? ""} numberOfLines={3} />
+          <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} />
         </>
       )}
     </Pressable>

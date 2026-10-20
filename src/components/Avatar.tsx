@@ -1,0 +1,80 @@
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { Image } from "expo-image";
+import { memo, useMemo, useState } from "react";
+import { View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+
+import type { Token } from "@/theme/themes";
+import { useTheme } from "@/theme/ThemeProvider";
+
+const TONES: Token[] = ["encre", "braise", "creme"];
+
+/**
+ * 公開鍵から作る 5×5 の左右対称のドット絵（画像を登録していない人や、画像が読めないとき用）。
+ * 色はテーマのトークンから選ぶので、どのテーマでもなじむ
+ */
+function identicon(pubkey: string): { d: string; tone: Token } {
+  const bits: boolean[] = [];
+  for (let i = 0; i < 15; i++) bits.push(parseInt(pubkey[i] ?? "0", 16) % 2 === 0);
+  let d = "";
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (!bits[y * 3 + x]) continue;
+      d += `M${x} ${y}h1v1h-1z`;
+      if (x < 2) d += `M${4 - x} ${y}h1v1h-1z`;
+    }
+  }
+  const tone = TONES[parseInt(pubkey.slice(15, 17) || "0", 16) % TONES.length];
+  return { d, tone };
+}
+
+export function Identicon({ pubkey, size }: { pubkey: string; size: number }) {
+  const { colors } = useTheme();
+  const { d, tone } = useMemo(() => identicon(pubkey), [pubkey]);
+  const pad = Math.round(size * 0.14);
+  return (
+    <View style={{ width: size, height: size, padding: pad, backgroundColor: colors.grid }}>
+      <Svg width={size - pad * 2} height={size - pad * 2} viewBox="0 0 5 5">
+        <Path d={d} fill={colors[tone]} />
+      </Svg>
+    </View>
+  );
+}
+
+type Props = {
+  pubkey: string;
+  size?: number;
+  /** 枠の色（既定 line） */
+  border?: Token;
+};
+
+/** 四角いアバター。角丸なし・細い枠。画像がなければドット絵 */
+export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" }: Props) {
+  const { colors } = useTheme();
+  const profile = useProfileValue(pubkey);
+  const picture =
+    typeof profile?.picture === "string" && /^https?:\/\//.test(profile.picture) ? profile.picture : undefined;
+  const [failed, setFailed] = useState<string | null>(null);
+  const borderWidth = size >= 40 ? 2 : 1;
+  const inner = size - borderWidth * 2;
+
+  return (
+    <View
+      accessible={false}
+      style={{ width: size, height: size, borderWidth, borderColor: colors[border], backgroundColor: colors.grid }}
+    >
+      {picture && failed !== picture ? (
+        <Image
+          source={picture}
+          style={{ width: inner, height: inner }}
+          contentFit="cover"
+          transition={0}
+          recyclingKey={picture}
+          onError={() => setFailed(picture)}
+        />
+      ) : (
+        <Identicon pubkey={pubkey} size={inner} />
+      )}
+    </View>
+  );
+});
