@@ -24,7 +24,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
-import { ndk } from "@/nostr/ndk";
+import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
 import { THEME_ORDER, THEMES } from "@/theme/themes";
@@ -137,6 +137,7 @@ export default function SettingsScreen() {
   const canSign = mode !== "readonly";
   const logout = useNDKSessionLogout();
   const isConnected = useIsConnected();
+  const activeRelays = useActiveRelays();
   const relayListEvent = useNDKSessionEvent(NDKKind.RelayList);
   const dmRelayEvent = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
   const wallet = useWallet();
@@ -181,14 +182,13 @@ export default function SettingsScreen() {
       return;
     }
     const url = normalizeRelayUrl(newRelay.trim());
+    // 接続のつけ外しは Services（applyRelays）がする
     prefs.addRelay(url);
-    if (bootMode === "public") ndk.addExplicitRelay(url, undefined, true);
     setNewRelay("");
   };
 
   const removeRelay = (url: string) => {
     prefs.removeRelay(url);
-    if (bootMode === "public") ndk.pool.removeRelay(normalizeRelayUrl(url));
   };
 
   const doConnectWallet = async () => {
@@ -357,6 +357,16 @@ export default function SettingsScreen() {
                 </>
               ) : (
                 <>
+                  <OnOff label="自分のリレー一覧（NIP-65）を優先" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+                  {activeRelays.source === "nip65" ? (
+                    <>
+                      <Note>自分のリレー一覧（NIP-65）の {activeRelays.urls.length} 個を使っています。編集は下の「自分のリレー一覧」で。</Note>
+                      {activeRelays.urls.map((url) => (
+                        <RelayRow key={url} url={url} connected={isConnected(url)} />
+                      ))}
+                      <Note>自分のリレー一覧がないとき（または上をオフにしたとき）は、次のリレーを使います。</Note>
+                    </>
+                  ) : null}
                   {prefs.relays.map((url) => (
                     <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
                   ))}
@@ -374,7 +384,9 @@ export default function SettingsScreen() {
                     <Button label="＋ 追加" variant="accent" onPress={addRelay} />
                     <Button label="初期値に戻す" onPress={prefs.resetRelays} />
                   </View>
-                  <Note>ここで選んだリレーに加えて、フォローしている人の書き込みリレー（NIP-65）からも読み込みます。</Note>
+                  <Note>
+                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。nostter と同じく、自分のリレー一覧（NIP-65）を公開していればそちらを使います。フォローしている人の書き込みリレーからも読み込みます。
+                  </Note>
                 </>
               )}
             </Section>

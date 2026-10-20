@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, type RelayMode } from "@/config/relays";
+import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
 import type { ThemeId } from "@/theme/themes";
 import { kv } from "./kv";
 
@@ -16,6 +16,9 @@ type Prefs = {
   sound: boolean;
   relayMode: RelayMode;
   relays: string[];
+  /** 自分のリレー一覧（NIP-65）があればそれを使う（nostter と同じ）。オフならいつも relays を使う */
+  useNip65Relays: boolean;
+  setUseNip65Relays: (on: boolean) => void;
   /** フェーズ5：本文にこの言葉を含む投稿を隠す */
   mutedWords: string[];
   /** フェーズ5：この人の投稿を隠す（端末内だけのミュート） */
@@ -67,6 +70,8 @@ export const usePrefs = create<Prefs>()(
       sound: true,
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
+      useNip65Relays: true,
+      setUseNip65Relays: (useNip65Relays) => set({ useNip65Relays }),
       mutedWords: [],
       mutedPubkeys: [],
       notify: { reaction: true, reply: true, mention: true, repost: true, zap: true, dm: true },
@@ -80,7 +85,7 @@ export const usePrefs = create<Prefs>()(
       setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
       globalRelay: "wss://yabu.me",
       setGlobalRelay: (globalRelay) => set({ globalRelay }),
-      mediaServer: "https://blossom.primal.net",
+      mediaServer: "https://blossom.band",
       setMediaServer: (mediaServer) => set({ mediaServer }),
       showReplies: true,
       setShowReplies: (showReplies) => set({ showReplies }),
@@ -114,7 +119,11 @@ export const usePrefs = create<Prefs>()(
       version: 1,
       // 古い保存データに新しい項目の初期値を足す
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<Prefs>;
+        const p = { ...((persisted ?? {}) as Partial<Prefs>) };
+        // 以前の初期値のままなら、新しい初期値（nostter と同じ）にそろえる
+        const same = (a: string[], b: string[]) => a.length === b.length && a.every((u) => b.includes(u));
+        if (p.relays && same(p.relays, LEGACY_DEFAULT_RELAYS)) p.relays = DEFAULT_RELAYS;
+        if (p.mediaServer === "https://blossom.primal.net") p.mediaServer = current.mediaServer;
         return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
       },
     },

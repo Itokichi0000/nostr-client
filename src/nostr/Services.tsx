@@ -10,6 +10,7 @@ import { startAlerts, stopAlerts } from "./alerts";
 import { startDmSync, stopDmSync } from "./dm/store";
 import { startLists, stopLists } from "./lists";
 import { listenForTaps, registerPush } from "./push";
+import { applyRelays } from "./userRelays";
 
 export function Services() {
   const me = useAccount((s) => s.pubkey);
@@ -19,6 +20,14 @@ export function Services() {
   const relayMode = usePrefs((s) => s.relayMode);
   const appRelays = usePrefs((s) => s.relays);
   const notify = usePrefs((s) => s.notify);
+  const useNip65 = usePrefs((s) => s.useNip65Relays);
+
+  // 自分のリレー一覧（NIP-65）があればそれを、なければアプリの初期リレーを使う（nostter と同じ）。
+  // 開発モードはテスト用リレーだけなので触らない
+  useEffect(() => {
+    if (relayMode === "dev") return;
+    applyRelays(appRelays, me ? relayList : null, useNip65);
+  }, [relayMode, appRelays, relayList, useNip65, me]);
 
   useEffect(() => {
     if (!me) return;

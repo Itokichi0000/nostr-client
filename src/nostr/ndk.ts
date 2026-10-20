@@ -1,6 +1,6 @@
 import NDK from "@nostr-dev-kit/ndk";
 
-import { DEV_RELAY_URL } from "@/config/relays";
+import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { createCacheAdapter } from "./cache";
 
@@ -17,9 +17,11 @@ function createNdk(): NDK {
     explicitRelayUrls: dev ? [DEV_RELAY_URL] : relays,
     // NIP-65（アウトボックス）: フォローしている人の書き込みリレーから読む
     enableOutboxModel: !dev,
+    // 人のリレー一覧（kind 10002）を探すリレー（nostter の metadataRelays と同じ）
+    outboxRelayUrls: dev ? [] : METADATA_RELAYS,
     autoConnectUserRelays: !dev,
     relayConnectionFilter: dev ? (url) => url.replace(/\/$/, "") === DEV_RELAY_URL.replace(/\/$/, "") : undefined,
-    clientName: "sats-os-nostr",
+    clientName: "noroshi",
   });
   ndk.cacheAdapter = createCacheAdapter(ndk);
   return ndk;
