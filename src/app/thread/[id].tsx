@@ -1,5 +1,4 @@
 import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useEvent } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
@@ -12,7 +11,9 @@ import { NoteRow } from "@/components/note/NoteRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { useCanSign } from "@/nostr/account";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { useNote } from "@/nostr/eventCache";
+import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -92,12 +93,30 @@ export default function ThreadScreen() {
   const scrolledTo = useRef<string | null>(null);
   const params = useLocalSearchParams<{ id: string }>();
   const focusId = idFromParam(params.id ?? "");
-  const focus = useEvent(focusId ?? false);
+  // nevent1… で開いたときは、中のリレーの手がかりも使って取る
+  const focusRef = focusId && /^(nostr:)?nevent1/.test(params.id ?? "") ? params.id!.replace(/^nostr:/, "") : focusId;
+  const focus = useNote(focusId, focusRef ?? undefined);
   const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
-  const root = useEvent(rootId && rootId !== focus?.id ? rootId : false);
+  // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
+  const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
+  const rootRef =
+    rootId && rootTag && (rootTag[2] || rootTag[4])
+      ? nip19.neventEncode({ id: rootId, relays: rootTag[2] ? [rootTag[2]] : [], author: rootTag[4] || undefined })
+      : rootId;
+  const root = useNote(rootId && rootId !== focus?.id ? rootId : null, rootRef ?? undefined);
   const rootEvent = rootId === focus?.id ? (focus ?? null) : (root ?? null);
+  const me = useAccount((s) => s.pubkey);
+  // 開いた投稿と根の投稿の反応の数（返信の分は一覧が数える）
+  useEffect(() => {
+    const ids = [focus?.id, rootEvent?.id].filter((x): x is string => !!x);
+    if (ids.length > 0) watchStats(ids, me);
+  }, [focus?.id, rootEvent?.id, me]);
 
-  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, rootId ?? "none");
+  // 返信は時刻でさかのぼる一覧ではないので、まとめて取って全部出す
+  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, rootId ?? "none", undefined, {
+    paged: false,
+    limit: 500,
+  });
   const rows = useMemo(() => {
     if (!rootId) return focus ? [{ event: focus, depth: 0 }] : [];
     const list = flattenThread(rootEvent, replies.events, rootId);

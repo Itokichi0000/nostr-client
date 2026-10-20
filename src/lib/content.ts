@@ -9,7 +9,7 @@ export type Segment =
   | { type: "image"; url: string; meta?: ImageMeta }
   | { type: "video"; url: string }
   | { type: "mention"; pubkey: string; raw: string }
-  | { type: "note"; id: string; raw: string }
+  | { type: "note"; id: string; raw: string; ref: string }
   | { type: "address"; naddr: string; raw: string }
   | { type: "hashtag"; tag: string }
   | { type: "emoji"; shortcode: string; url: string }
@@ -22,7 +22,7 @@ export type Block =
   | { type: "text"; segments: InlineSegment[] }
   | { type: "images"; images: Extract<Segment, { type: "image" }>[] }
   | { type: "video"; url: string }
-  | { type: "note"; id: string; raw: string }
+  | { type: "note"; id: string; raw: string; ref: string }
   | { type: "address"; naddr: string; raw: string }
   | { type: "invoice"; pr: string };
 
@@ -30,7 +30,7 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|heic)(\?.*)?$/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v|m3u8)(\?.*)?$/i;
 
 const TOKEN =
-  /(https?:\/\/[^\s<>"]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)|((?:lightning:)?ln(?:bc|tb|bcrt)[0-9]*[munp]?1[02-9ac-hj-np-z]{50,})/gi;
+  /(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)|((?:lightning:)?ln(?:bc|tb|bcrt)[0-9]*[munp]?1[02-9ac-hj-np-z]{50,})/gi;
 
 function decodeRef(raw: string): Segment | null {
   try {
@@ -42,9 +42,9 @@ function decodeRef(raw: string): Segment | null {
       case "nprofile":
         return { type: "mention", pubkey: decoded.data.pubkey, raw };
       case "note":
-        return { type: "note", id: decoded.data, raw };
+        return { type: "note", id: decoded.data, raw, ref: bare };
       case "nevent":
-        return { type: "note", id: decoded.data.id, raw };
+        return { type: "note", id: decoded.data.id, raw, ref: bare };
       case "naddr":
         return { type: "address", naddr: bare, raw };
       default:
@@ -154,7 +154,7 @@ export function toBlocks(segments: Segment[]): Block[] {
         blocks.push({ type: "video", url: seg.url });
         break;
       case "note":
-        blocks.push({ type: "note", id: seg.id, raw: seg.raw });
+        blocks.push({ type: "note", id: seg.id, raw: seg.raw, ref: seg.ref });
         break;
       case "address":
         blocks.push({ type: "address", naddr: seg.naddr, raw: seg.raw });

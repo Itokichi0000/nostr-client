@@ -21,9 +21,22 @@ export function useMuteFilter(): (event: NDKEvent) => boolean {
   return useCallback(
     (event: NDKEvent) => {
       if (pubkeys.has(event.pubkey)) return false;
+      let text = event.content;
+      // リポストは中の投稿（元の作者と本文）で判断する（JSON のまま比べると "kind" などの文字に当たる）
+      if (event.kind === NDKKind.Repost || event.kind === NDKKind.GenericRepost) {
+        let inner: { pubkey?: string; content?: string } | null = null;
+        try {
+          inner = JSON.parse(event.content) as { pubkey?: string; content?: string };
+        } catch {
+          inner = null;
+        }
+        const author = inner?.pubkey ?? event.tags.filter((t) => t[0] === "p" && t[1]).at(-1)?.[1];
+        if (author && pubkeys.has(author)) return false;
+        text = typeof inner?.content === "string" ? inner.content : "";
+      }
       if (lowered.length === 0) return true;
-      const text = event.content.toLowerCase();
-      return !lowered.some((w) => text.includes(w));
+      const lower = text.toLowerCase();
+      return !lowered.some((w) => lower.includes(w));
     },
     [pubkeys, lowered],
   );

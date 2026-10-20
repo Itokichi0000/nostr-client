@@ -1,5 +1,5 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState } from "react";
@@ -25,7 +25,7 @@ import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
 import { useNow } from "@/lib/clock";
-import { useNote } from "@/nostr/eventCache";
+import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { BodyText, Txt } from "../Txt";
@@ -74,8 +74,8 @@ export function Inline({ seg }: { seg: InlineSegment }) {
 }
 
 /** 埋め込まれた投稿（nostr:nevent / note）。中の引用はさらに埋め込まず、リンクにする */
-export function QuoteCard({ id, depth }: { id: string; depth: number }) {
-  const note = useNote(id);
+export function QuoteCard({ id, depth, refId }: { id: string; depth: number; refId?: string }) {
+  const note = useNote(id, refId);
   const now = useNow();
   if (depth >= 1) {
     return (
@@ -125,7 +125,7 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
 
 /** 長文記事など（naddr）。記事（kind 30023）はアプリの中で読み、それ以外は njump.me で開く */
 function AddressCard({ naddr }: { naddr: string }) {
-  const event = useEvent(naddr);
+  const event = useFetchEvent(naddr);
   const isArticle = addressKind(naddr) === NDKKind.Article;
   const title =
     event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : "読み込み中…");
@@ -288,7 +288,7 @@ function BlockView({
     case "video":
       return <VideoPlayer url={block.url} />;
     case "note":
-      return <QuoteCard id={block.id} depth={depth} />;
+      return <QuoteCard id={block.id} refId={block.ref} depth={depth} />;
     case "address":
       return <AddressCard naddr={block.naddr} />;
     case "invoice":

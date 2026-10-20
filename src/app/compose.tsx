@@ -3,7 +3,7 @@ import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-ki
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -15,6 +15,7 @@ import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -321,12 +322,13 @@ export default function ComposeScreen() {
     }
   };
 
+  const keyboardInset = useKeyboardInset();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
   const chars = [...text].length;
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
         <Window title={title} onClose={goBack}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
             {isReply ? (
@@ -488,7 +490,7 @@ export default function ComposeScreen() {
             </View>
           )}
         </Window>
-      </KeyboardAvoidingView>
+      </View>
     </ScreenFrame>
   );
 }

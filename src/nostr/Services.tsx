@@ -2,12 +2,13 @@
 import { NDKKind, NDKRelayList } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent } from "@nostr-dev-kit/react";
 import { useEffect, useMemo } from "react";
+import { AppState } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount, useCanSign } from "./account";
-import { startAlerts, stopAlerts } from "./alerts";
-import { startDmSync, stopDmSync } from "./dm/store";
+import { refreshAlerts, startAlerts, stopAlerts } from "./alerts";
+import { resumeDms, startDmSync, stopDmSync } from "./dm/store";
 import { startLists, stopLists } from "./lists";
 import { listenForTaps, registerPush } from "./push";
 import { applyRelays } from "./userRelays";
@@ -49,6 +50,24 @@ export function Services() {
   }, [me, canSign]);
 
   useEffect(() => listenForTaps(), []);
+
+  // 裏から戻ったら、通知と DM の購読を作り直す（iPhone は裏にいる間に接続が切れ、
+  // NDK はつなぎ直しても購読を送り直さないので、戻ったあとの通知・DM が届かなくなる）
+  useEffect(() => {
+    let hiddenAt = 0;
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next !== "active") {
+        if (!hiddenAt) hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt > 20_000) {
+        refreshAlerts();
+        resumeDms();
+      }
+      hiddenAt = 0;
+    });
+    return () => sub.remove();
+  }, []);
 
   // 通知サーバーが見張るリレー：自分の読み込みリレー（NIP-65）＋ DM 用リレー（kind 10050）
   const watchRelays = useMemo(() => {

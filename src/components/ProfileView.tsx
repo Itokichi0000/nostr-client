@@ -1,5 +1,5 @@
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useEvent, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -14,6 +14,7 @@ import { parseContent } from "@/lib/content";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
+import { useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
@@ -195,7 +196,7 @@ function ProfileHeader({
   const picture = str(profile?.picture);
 
   // その人のフォロー一覧（kind 3）：フォロー数と、自分をフォローしているか
-  const fetchedContacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
+  const fetchedContacts = useFetchEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] });
   // 自分のときはログイン中に購読し続けているものを使う（フォローしたらすぐ数が変わる）
   const myContacts = useNDKSessionEvent(NDKKind.Contacts);
   const contacts = pubkey === me && myContacts ? myContacts : fetchedContacts;
@@ -352,7 +353,7 @@ function ProfileHeader({
 
 /** ピン留めした投稿（NIP-51 kind 10001）。新しく留めたものから 3 件まで */
 function PinnedNotes({ pubkey }: { pubkey: string }) {
-  const pins = useEvent({ kinds: [NDKKind.PinList], authors: [pubkey] }, undefined, [pubkey]);
+  const pins = useFetchEvent({ kinds: [NDKKind.PinList], authors: [pubkey] });
   const ids = useMemo(
     () =>
       (pins?.tags ?? [])

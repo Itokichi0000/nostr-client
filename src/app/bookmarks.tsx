@@ -13,7 +13,10 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 export default function BookmarksScreen() {
   const ids = useBookmarkIds();
   const sorted = useMemo(() => [...ids].sort(), [ids]);
-  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, `bookmarks:${hashList(sorted)}`);
+  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, `bookmarks:${hashList(sorted)}`, undefined, {
+    paged: false,
+    limit: Math.max(sorted.length, 50),
+  });
 
   return (
     <ScreenFrame>

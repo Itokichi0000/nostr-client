@@ -72,19 +72,27 @@ export function resetStats() {
 export function markCounted(eventId: string) {
   counted.add(eventId);
 }
-const CHUNK = 150;
+/**
+ * 1 回の問い合わせで数える投稿の数。多いとリレーの返す上限（500 件ほど）で反応が切れて数が減るので、小さく分ける。
+ * まとめ（groupable）もしない。NDK が同じ時に出した問い合わせを 1 つにまとめてしまい、分けた意味がなくなるため
+ */
+const CHUNK = 25;
 
-/** e タグのうち、対象の投稿を指しているもの（返信・リアクションは最後の e タグが対象） */
-function targetIds(event: NDKEvent, ids: Set<string>): string[] {
-  const eTags = event.tags.filter((t) => t[0] === "e" && ids.has(t[1]));
+/**
+ * 反応が向いている投稿（数えている投稿のうちの 1 つ）。
+ * 返信は reply 印の e タグ（なければ root 印、印がなければ最後の e タグ）。mention 印（古い形式の引用）は返信ではない。
+ * リアクション・リポスト・Zap は最後の e タグ
+ */
+function targetIds(event: NDKEvent): string[] {
+  const eTags = event.tags.filter((t) => t[0] === "e" && t[1]);
+  let target: string[] | undefined;
   if (event.kind === NDKKind.Text) {
-    // 返信は reply マーカー付き、なければ最後の e タグを返信先とみなす
-    const reply = eTags.find((t) => t[3] === "reply") ?? eTags.find((t) => t[3] === "root");
-    const target = reply ?? eTags[eTags.length - 1];
-    return target ? [target[1]] : [];
+    const marked = eTags.some((t) => t[3]);
+    target = marked ? (eTags.find((t) => t[3] === "reply") ?? eTags.find((t) => t[3] === "root")) : eTags.at(-1);
+  } else {
+    target = eTags.at(-1);
   }
-  const last = eTags[eTags.length - 1];
-  return last ? [last[1]] : [];
+  return target && watched.has(target[1]) ? [target[1]] : [];
 }
 
 function zapSenderPubkey(event: NDKEvent): string | undefined {
@@ -97,10 +105,10 @@ function zapSenderPubkey(event: NDKEvent): string | undefined {
   }
 }
 
-function apply(event: NDKEvent, ids: Set<string>, me: string | null) {
-  if (counted.has(event.id)) return;
+function apply(event: NDKEvent, me: string | null) {
+  const targets = targetIds(event);
+  if (targets.length === 0 || counted.has(event.id)) return;
   counted.add(event.id);
-  const targets = targetIds(event, ids);
   if (targets.length === 0) return;
 
   useStatsStore.setState((s) => {
@@ -152,23 +160,32 @@ export function watchStats(ids: string[], me: string | null) {
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
   const gen = generation;
+  const opts = {
+    closeOnEose: true,
+    groupable: false,
+    cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+    onEvent: (event: NDKEvent) => {
+      if (gen === generation) apply(event, me);
+    },
+  };
 
   for (let i = 0; i < fresh.length; i += CHUNK) {
     const chunk = fresh.slice(i, i + CHUNK);
-    const idSet = new Set(chunk);
     ndk.subscribe(
       {
         kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
         "#e": chunk,
+        limit: 2000,
       },
-      {
-        closeOnEose: true,
-        groupable: true,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (event) => {
-          if (gen === generation) apply(event, idSet, me);
-        },
-      },
+      opts,
     );
+    // 自分の反応は別に聞く（人気の投稿で上の結果が切れても「いいね済み」がわかるように）
+    if (me)
+      ndk.subscribe({ kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [me], "#e": chunk }, opts);
   }
+}
+
+/** 引っぱって更新したときなど：この投稿の数を、次の watchStats で取り直す（数えた反応は二重に数えない） */
+export function forgetWatched(ids: string[]) {
+  for (const id of ids) watched.delete(id);
 }

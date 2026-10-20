@@ -1,5 +1,5 @@
 import { NDKKind, nip19 } from "@nostr-dev-kit/ndk";
-import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo } from "react";
@@ -18,6 +18,7 @@ import { displayName, fullTime } from "@/lib/format";
 import { parseInline, parseMarkdown, type MdBlock } from "@/lib/markdown";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
+import { useFetchEvent } from "@/nostr/eventCache";
 import { watchStats } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -163,7 +164,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
 /** 長文記事（NIP-23 kind 30023）を読む画面。本文は簡単な Markdown として表示する */
 export default function ArticleScreen() {
   const { naddr = "" } = useLocalSearchParams<{ naddr: string }>();
-  const event = useEvent(naddr);
+  const event = useFetchEvent(naddr);
   const pubkey = event?.pubkey;
   const profile = useProfileValue(pubkey);
   const blocks = useMemo(() => (event ? parseMarkdown(event.content) : []), [event]);

@@ -1,5 +1,5 @@
-import { NDKEvent, NDKKind, getReplyTag } from "@nostr-dev-kit/ndk";
-import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { NDKEvent, NDKKind, getReplyTag, nip19 } from "@nostr-dev-kit/ndk";
+import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
@@ -9,7 +9,7 @@ import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { remember } from "@/nostr/eventCache";
+import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, watchStats } from "@/nostr/stats";
@@ -113,7 +113,9 @@ const GUTTER = 10;
 
 function ReplyContext({ event }: { event: NDKEvent }) {
   const tag = getReplyTag(event);
-  const pTag = event.tags.find((t) => t[0] === "p" && t[1] !== event.pubkey)?.[1];
+  // 返信先の人：e タグに作者が書いてあればそれ、なければ最後の p タグ（返信先の作者は最後に付けるのがふつう）
+  const others = event.tags.filter((t) => t[0] === "p" && t[1] && t[1] !== event.pubkey).map((t) => t[1]);
+  const pTag = (tag?.[4] && tag[4] !== event.pubkey ? tag[4] : undefined) ?? others.at(-1);
   const profile = useProfileValue(pTag);
   if (!tag) return null;
   return (
@@ -422,8 +424,14 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
     }
     return null;
   }, [repost]);
-  const targetId = repost.tagValue("e");
-  const fetched = useEvent(embedded || !targetId ? false : targetId);
+  // 中身が入っていなければ e タグから取りに行く（リレーの手がかりと作者があれば使う）
+  const eTag = repost.tags.find((t) => t[0] === "e" && t[1]);
+  const targetRef = eTag
+    ? eTag[2] || eTag[4]
+      ? nip19.neventEncode({ id: eTag[1], relays: eTag[2] ? [eTag[2]] : [], author: eTag[4] || repost.tagValue("p") })
+      : eTag[1]
+    : undefined;
+  const fetched = useFetchEvent(embedded || !targetRef ? false : targetRef);
   const inner = embedded ?? fetched;
   const me = useAccount((s) => s.pubkey);
 

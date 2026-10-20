@@ -227,7 +227,11 @@ export function startDmSync(owner: string) {
     authRelays = new Set();
   }
   liveSince = Infinity;
+  subscribeDms(owner);
+}
 
+/** DM の購読を作る（受信を始めたとき・裏から戻ったとき） */
+function subscribeDms(owner: string) {
   const opts = {
     closeOnEose: false,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
@@ -244,7 +248,7 @@ export function startDmSync(owner: string) {
       {
         ...opts,
         onEose: () => {
-          liveSince = Math.floor(Date.now() / 1000);
+          if (liveSince === Infinity) liveSince = Math.floor(Date.now() / 1000);
           useDmStore.setState({ ready: true });
         },
       },
@@ -263,6 +267,17 @@ export function startDmSync(owner: string) {
       subs.push(ndk.subscribe(giftWraps, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(urls, ndk) }));
     })
     .catch(() => {});
+}
+
+/**
+ * 裏から戻ったとき：購読を作り直す（iPhone は裏にいる間に接続が切れ、NDK はつなぎ直しても購読を送り直さない）。
+ * 読めなかった DM はそのまま（戻るたびに署名アプリへ頼み直さない）
+ */
+export function resumeDms() {
+  const owner = useDmStore.getState().owner;
+  if (!owner) return;
+  subs.forEach((sub) => sub.stop());
+  subscribeDms(owner);
 }
 
 /** 読めなかった DM をもう一度読む（署名アプリを開き直したあとなど） */
