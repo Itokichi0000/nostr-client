@@ -19,14 +19,14 @@ export function npubOf(pubkey: string): string {
   }
 }
 
-/** 3m、12m、2h、3d、それより前は 10/16 */
+/** いま、3分、2時間、3日、それより前は 10/16 */
 export function relativeTime(unixSeconds: number | undefined, now = Date.now() / 1000): string {
   if (!unixSeconds) return "";
   const d = Math.max(0, now - unixSeconds);
-  if (d < 60) return "now";
-  if (d < 3600) return `${Math.floor(d / 60)}m`;
-  if (d < 86400) return `${Math.floor(d / 3600)}h`;
-  if (d < 86400 * 7) return `${Math.floor(d / 86400)}d`;
+  if (d < 60) return "いま";
+  if (d < 3600) return `${Math.floor(d / 60)}分`;
+  if (d < 86400) return `${Math.floor(d / 3600)}時間`;
+  if (d < 86400 * 7) return `${Math.floor(d / 86400)}日`;
   const date = new Date(unixSeconds * 1000);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

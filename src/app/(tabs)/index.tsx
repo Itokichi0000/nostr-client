@@ -1,26 +1,28 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useSubscribe } from "@nostr-dev-kit/react";
-import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { setStatusBarStyle } from "expo-status-bar";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
-import { PathBar } from "@/components/PathBar";
+import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
-import { Window } from "@/components/Window";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
 import { useRelayCount } from "@/hooks/useRelayCount";
 import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
-import { useAccount, useCanSign } from "@/nostr/account";
+import { useAccount } from "@/nostr/account";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
+import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useTheme } from "@/theme/ThemeProvider";
 
 type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | `list:${string}`;
 
@@ -124,7 +126,6 @@ export default function FeedScreen() {
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const relays = useRelayCount();
-  const canSign = useCanSign();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
   const globalRelay = usePrefs((s) => s.globalRelay);
@@ -192,82 +193,86 @@ export default function FeedScreen() {
 
   const chips: { id: FeedId; label: string }[] = [
     { id: "follow", label: "フォロー" },
-    { id: "topic", label: "₿トピック" },
     { id: "japanese", label: "日本語" },
     { id: "relay", label: "リレー" },
     { id: "trend", label: "トレンド" },
+    { id: "topic", label: "₿ ビットコイン" },
     ...lists.map((l) => ({ id: l.id, label: l.label })),
   ];
-  const fileName =
-    feed === "follow" ? "home.feed" : feed.startsWith("list:") ? `${list?.label ?? "list"}.feed` : `${feed}.feed`;
+  const activeRelays = useActiveRelays((s) => s.urls.length);
+  const total = Math.max(activeRelays, relays, 1);
+
+  // 空の上ではステータスバーの文字を白くする
+  const { light } = useTheme();
+  useFocusEffect(
+    useCallback(() => {
+      setStatusBarStyle("light");
+      return () => setStatusBarStyle(light ? "dark" : "light");
+    }, [light]),
+  );
 
   return (
-    <View className="flex-1">
-      <PathBar path={[fileName]} right={`${relays} ${relays === 1 ? "relay" : "relays"}`} />
-      <Window title={fileName} status={relays > 0 ? "● live" : "○ offline"}>
-        <View className="flex-row items-center">
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 6, padding: 10 }}
-            style={{ flexGrow: 0, flexShrink: 1 }}
-          >
-            {chips.map((c) => (
-              <Button
-                key={c.id}
-                label={c.label}
-                variant={feed === c.id ? "selected" : "outline"}
-                accessibilityState={{ selected: feed === c.id }}
-                onPress={() => {
-                  if (feed !== c.id) feedback.tap();
-                  setFeed(c.id);
-                }}
-              />
-            ))}
-          </ScrollView>
+    <View className="flex-1 bg-panel">
+      <SkyHeader
+        lit={Math.min(relays, total)}
+        total={total}
+        right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="検索"
+            accessibilityLabel="さがす"
             onPress={() => router.push("/search")}
-            className="mr-[10px] h-[32px] w-[36px] items-center justify-center border-2 border-line"
+            className="h-[32px] w-[32px] items-center justify-center rounded-full"
+            style={{ backgroundColor: "rgba(0,0,0,0.25)" }}
           >
-            <Icon name="search" size={16} tone="accent" />
+            <Icon name="search" size={17} tone="panel" weight={2.3} />
           </Pressable>
-        </View>
-        {feed === "relay" ? <RelayPicker /> : null}
-        <DashedLine />
-        {feed === "trend" && trending.error ? (
-          <View className="items-start gap-[10px] p-[12px]">
-            <Txt tone="sub" className="text-[12px] leading-[20px]">
-              話題の投稿を取得できませんでした。nostr.band の集計（直近 24 時間でよく反応された投稿）を使っています。
-            </Txt>
-            <Button icon="repost" label="もう一度" onPress={trending.reload} />
-          </View>
-        ) : (
-          <NoteList
-            feed={notes}
-            only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
-            emptyText={
-              feed === "follow"
-                ? "フォロー中の人の投稿がまだありません"
-                : feed === "relay"
-                  ? `${hostOf(globalRelay)} に投稿がないか、つながりません`
-                  : "投稿がありません"
-            }
-            emptyAction={
-              feed === "follow"
-                ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") }
-                : undefined
-            }
-            bottomInset={canSign ? 56 : 0}
+        }
+      />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
+        style={{ flexGrow: 0 }}
+      >
+        {chips.map((c) => (
+          <Button
+            key={c.id}
+            label={c.label}
+            size="sm"
+            variant={feed === c.id ? "selected" : "outline"}
+            accessibilityState={{ selected: feed === c.id }}
+            onPress={() => {
+              if (feed !== c.id) feedback.tap();
+              setFeed(c.id);
+            }}
           />
-        )}
-        {canSign ? (
-          <View style={{ position: "absolute", right: 12, bottom: 12 }}>
-            <Button label="＋ new.note" variant="primary" size="lg" onPress={() => router.push("/compose")} />
-          </View>
-        ) : null}
-      </Window>
+        ))}
+      </ScrollView>
+      {feed === "relay" ? <RelayPicker /> : null}
+      <DashedLine />
+      {feed === "trend" && trending.error ? (
+        <View className="items-start gap-[10px] p-[16px]">
+          <Txt tone="sub" className="text-[13px] leading-[21px]">
+            話題の投稿を取得できませんでした。nostr.band の集計（直近 24 時間でよく反応された投稿）を使っています。
+          </Txt>
+          <Button icon="repost" label="もう一度" onPress={trending.reload} />
+        </View>
+      ) : (
+        <NoteList
+          feed={notes}
+          only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
+          emptyText={
+            feed === "follow"
+              ? "フォロー中の人の投稿がまだありません"
+              : feed === "relay"
+                ? `${hostOf(globalRelay)} に投稿がないか、つながりません`
+                : "投稿がありません"
+          }
+          emptyAction={
+            feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined
+          }
+        />
+      )}
     </View>
   );
 }

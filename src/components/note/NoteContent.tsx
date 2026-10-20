@@ -89,7 +89,7 @@ export function QuoteCard({ id, depth }: { id: string; depth: number }) {
       accessibilityRole="button"
       accessibilityLabel="引用された投稿を開く"
       onPress={() => router.push(`/thread/${id}`)}
-      className="gap-[6px] border-2 border-line px-[10px] py-[8px]"
+      className="gap-[6px] rounded-[14px] border border-line px-[12px] py-[10px]"
     >
       {note ? (
         <>
@@ -139,7 +139,7 @@ function AddressCard({ naddr }: { naddr: string }) {
           ? router.push(`/article/${naddr}`)
           : Linking.openURL(`https://njump.me/${naddr}`).catch(() => {})
       }
-      className="overflow-hidden border-2 border-line"
+      className="overflow-hidden rounded-[14px] border border-line"
     >
       {image ? (
         <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
@@ -187,7 +187,7 @@ function LinkPreviewCard({ url }: { url: string }) {
       accessibilityRole="link"
       accessibilityLabel={`${preview.title ?? host} を開く`}
       onPress={() => Linking.openURL(url).catch(() => {})}
-      className="overflow-hidden border border-line bg-page"
+      className="overflow-hidden rounded-[14px] border border-line bg-chip"
     >
       {preview.image ? (
         <ExpoImage source={preview.image} style={{ width: "100%", aspectRatio: 1.91 }} contentFit="cover" transition={0} />
@@ -236,7 +236,7 @@ function InvoiceCard({ pr }: { pr: string }) {
       },
     ]);
   return (
-    <View className="flex-row items-center gap-[10px] border-2 border-accent px-[10px] py-[10px]">
+    <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
       <Icon name="zap-filled" size={24} tone="accent" />
       <View className="flex-1 gap-[2px]">
         <Txt tone="sub" className="text-[11px]">
@@ -335,7 +335,7 @@ export const NoteContent = memo(function NoteContent({
         accessibilityRole="button"
         accessibilityLabel={`閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
         onPress={() => setRevealed(true)}
-        className="flex-row items-center gap-[8px] border-2 border-dashed border-hot px-[10px] py-[10px]"
+        className="flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px] py-[10px]"
       >
         <Icon name="eye-off" size={16} tone="hot" />
         <Txt tone="hot" className="flex-1 text-[12px]" numberOfLines={2}>

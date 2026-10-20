@@ -54,7 +54,7 @@ function Tile({
         accessibilityRole="link"
         accessibilityLabel="画像を読み込めませんでした。ブラウザで開く"
         onPress={() => Linking.openURL(img.url).catch(() => {})}
-        className="h-[44px] flex-1 flex-row items-center gap-[8px] border-2 border-line bg-chip px-[10px]"
+        className="h-[44px] flex-1 flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px]"
       >
         <Icon name="image" size={16} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
@@ -69,7 +69,7 @@ function Tile({
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
       onPress={() => (failed ? Linking.openURL(img.url).catch(() => {}) : onPress())}
-      className="items-center justify-center overflow-hidden border border-line bg-chip"
+      className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"
       style={{ aspectRatio: ratio, flex: 1 }}
     >
       {failed ? (

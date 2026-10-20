@@ -43,13 +43,13 @@ export function VideoPlayer({ url }: { url: string }) {
 
   if (playing && Video) {
     return (
-      <View className="border-2 border-line">
+      <View className="overflow-hidden rounded-[12px]">
         <NativeVideo url={url} mod={Video} />
       </View>
     );
   }
   return (
-    <View className="border-2 border-line bg-chip">
+    <View className="overflow-hidden rounded-[12px] bg-chip">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={Video ? "動画を再生" : "動画をブラウザで開く"}
@@ -57,7 +57,7 @@ export function VideoPlayer({ url }: { url: string }) {
         className="items-center justify-center gap-[8px]"
         style={{ aspectRatio: 16 / 9 }}
       >
-        <View className="h-[52px] w-[52px] items-center justify-center bg-accent">
+        <View className="h-[54px] w-[54px] items-center justify-center rounded-full bg-accent">
           <Icon name="play" size={28} tone="panel" />
         </View>
         <Txt tone="sub" className="text-[11px]">

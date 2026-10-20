@@ -18,7 +18,7 @@ export function NoteImage({ url }: { url: string }) {
         accessibilityRole="imagebutton"
         accessibilityLabel={`画像 ${name}。タップで拡大`}
         onPress={() => !failed && setOpen(true)}
-        className="h-[180px] items-center justify-center border-2 border-line bg-chip"
+        className="h-[180px] items-center justify-center rounded-[12px] bg-chip"
       >
         {failed ? (
           <Txt tone="sub" className="text-[12px]">

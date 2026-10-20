@@ -233,7 +233,7 @@ export function openReactionPicker(event: NDKEvent) {
                 accessibilityRole="button"
                 accessibilityLabel={r === "+" ? "いいね" : r}
                 onPress={() => pick(r)}
-                className={`h-[44px] w-[52px] items-center justify-center border-2 ${selected ? "border-accent bg-accent" : "border-line"}`}
+                className={`h-[44px] w-[52px] items-center justify-center rounded-[12px] ${selected ? "bg-accent" : "bg-chip"}`}
               >
                 <Txt tone={selected ? "panel" : "fg"} className="text-[20px]">
                   {r === "+" ? "♥" : r}
@@ -256,7 +256,7 @@ export function openReactionPicker(event: NDKEvent) {
                     accessibilityRole="button"
                     accessibilityLabel={`:${e.shortcode}:`}
                     onPress={() => pick(`:${e.shortcode}:`, e)}
-                    className={`h-[44px] w-[44px] items-center justify-center border-2 ${selected ? "border-accent" : "border-line"}`}
+                    className={`h-[44px] w-[44px] items-center justify-center rounded-[12px] ${selected ? "bg-soft" : "bg-chip"}`}
                   >
                     <Image source={e.url} style={{ width: 28, height: 28 }} contentFit="contain" transition={0} />
                   </Pressable>

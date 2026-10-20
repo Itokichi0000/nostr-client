@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { feedback } from "@/lib/feedback";
@@ -52,6 +52,20 @@ function collapse(events: NDKEvent[]): Item[] {
   return out;
 }
 
+/** ここから上が、いま差し込んだ新しい投稿 */
+function NewDivider() {
+  return (
+    <View className="flex-row items-center gap-[8px] px-[16px] py-[8px]">
+      <View className="h-px flex-1 bg-accent" style={{ opacity: 0.35 }} />
+      <Icon name="flame" size={13} tone="accent" />
+      <Txt tone="accent" className="text-[12px] font-bold">
+        ここから新しいのろし
+      </Txt>
+      <View className="h-px flex-1 bg-accent" style={{ opacity: 0.35 }} />
+    </View>
+  );
+}
+
 type Props = {
   feed: NoteFeed;
   header?: ReactElement;
@@ -85,6 +99,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useScrollToTop(listRef);
 
   const { setFrozen, showPending } = feed;
+  // 「↑ N 件」で新着を差し込んだとき、それまで先頭だった投稿の上に「ここから新しいのろし」の区切りを出す
+  const [seenTop, setSeenTop] = useState<{ key: string; id: string } | null>(null);
+  const boundary = seenTop?.key === feed.key ? seenTop.id : null;
   // フィードが切り替わったら一覧の先頭へ戻す
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
@@ -96,6 +113,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
 
   const jumpToTop = () => {
     feedback.tap();
+    if (items[0]) setSeenTop({ key: feed.key, id: items[0].event.id });
     showPending();
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   };
@@ -106,7 +124,13 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         ref={listRef}
         data={items}
         keyExtractor={(i) => i.event.id}
-        renderItem={({ item }) => <NoteRow event={item.event} reposters={item.reposters} />}
+        renderItem={({ item, index }) => (
+          <>
+            {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
+            <NoteRow event={item.event} reposters={item.reposters} />
+          </>
+        )}
+        extraData={boundary}
         getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
         ItemSeparatorComponent={DashedLine}
         ListHeaderComponent={header}
@@ -148,7 +172,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
                 <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
               ) : (
                 <Txt tone="sub" className="text-center text-[11px]">
-                  {feed.exhausted ? "── EOF ──" : " "}
+                  {feed.exhausted ? "これより前の投稿はありません" : " "}
                 </Txt>
               )
             ) : null}
@@ -165,15 +189,16 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
-              height: 32,
-              paddingHorizontal: 12,
-              backgroundColor: pressed ? colors.fg : colors.accent,
-              boxShadow: `3px 3px 0 ${colors.deep}`,
+              height: 34,
+              paddingHorizontal: 14,
+              borderRadius: 17,
+              backgroundColor: pressed ? colors.deep : colors.accent,
+              boxShadow: "0 4px 14px rgba(255,110,60,0.35)",
             })}
           >
-            <Icon name="arrow-up" size={16} tone="panel" />
-            <Txt tone="panel" className="text-[13px]">
-              {newCount} new
+            <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
+            <Txt tone="panel" className="text-[13px] font-bold">
+              新しいのろし {newCount} 件
             </Txt>
           </Pressable>
         </View>
