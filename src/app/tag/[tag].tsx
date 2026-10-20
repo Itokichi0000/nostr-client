@@ -7,6 +7,7 @@ import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { goBack } from "@/lib/nav";
 
 /** ハッシュタグ（#t）のついた投稿の一覧。本文のハッシュタグをタップすると開く */
 export default function TagScreen() {
@@ -19,7 +20,7 @@ export default function TagScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["tags", `#${tag}`]} back="戻る" />
-      <Window title={`#${tag}`} status="# tag">
+      <Window title={`#${tag}`} onClose={goBack} status="# tag">
         <NoteList feed={feed} emptyText={`#${tag} の投稿はまだありません`} />
       </Window>
     </ScreenFrame>

@@ -15,7 +15,7 @@ import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
-import { openNoteMenu, openReactionPicker, openRepostMenu, runAction } from "./noteMenu";
+import { openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
 
 function AuthorLine({ pubkey, createdAt, focus }: { pubkey: string; createdAt?: number; focus?: boolean }) {
   const profile = useProfileValue(pubkey);
@@ -144,8 +144,9 @@ function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={formatNumber(s.zapSats)}
         tone={s.zappedByMe || s.zapSats > 0 ? "encre" : "dim"}
-        a11y={`Zap ${s.zapSats} sats`}
+        a11y={`Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : undefined}
+        onLongPress={canSign ? () => quickZap(event) : undefined}
       />
       <View className="flex-1" />
       <Action icon="more" tone="dim" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />

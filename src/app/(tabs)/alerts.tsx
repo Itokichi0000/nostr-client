@@ -4,7 +4,9 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Heading } from "@/components/Heading";
 import { PathBar } from "@/components/PathBar";
@@ -36,7 +38,11 @@ const TAG_LABEL: Record<AlertType, string> = {
 
 function Name({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
-  return <Txt tone="encre">{displayName(profile, pubkey)}</Txt>;
+  return (
+    <Txt tone="encre" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+      {displayName(profile, pubkey)}
+    </Txt>
+  );
 }
 
 /** 反応された自分の投稿の冒頭 */
@@ -73,15 +79,21 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
 
   return (
     <Pressable
-      onPress={() => item.openId && router.push(`/thread/${item.openId}`)}
+      // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
+      onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
       className={`w-full gap-[4px] px-[12px] py-[10px] ${unread ? "bg-grid" : ""}`}
       accessibilityLabel={`${unread ? "未読、" : ""}${label}`}
     >
       <View className="flex-row items-center gap-[8px]">
         <Tag kind={item.type} label={label} />
-        <Txt tone="dim" className="text-[11px]">
+        <Txt tone="dim" className="flex-1 text-[11px]">
           {clockTime(item.createdAt)}
         </Txt>
+        <View className="flex-row gap-[3px]">
+          {item.actors.slice(0, 4).map((p) => (
+            <Avatar key={p} pubkey={p} size={20} />
+          ))}
+        </View>
       </View>
       {item.type === "zap" ? (
         <>
@@ -180,9 +192,13 @@ export default function AlertsScreen() {
           ItemSeparatorComponent={DashedLine}
           ListEmptyComponent={
             <View className="p-[12px]">
-              <Txt tone="dim" className="text-[12px]">
-                {ready ? "通知はまだありません" : "> loading_"}
-              </Txt>
+              {ready ? (
+                <Txt tone="dim" className="text-[12px]">
+                  通知はまだありません
+                </Txt>
+              ) : (
+                <Loading />
+              )}
             </View>
           }
         />

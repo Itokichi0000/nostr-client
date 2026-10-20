@@ -1,6 +1,6 @@
 import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
-import Constants from "expo-constants";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
@@ -14,6 +14,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL } from "@/config/relays";
+import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
@@ -25,6 +26,43 @@ import { ndk } from "@/nostr/ndk";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
 import { THEME_ORDER, THEMES } from "@/theme/themes";
+import { goBack } from "@/lib/nav";
+
+const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
+
+function runtimeLabel(): string {
+  if (Platform.OS === "web") return "web（見た目の確認用）";
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return "Expo Go";
+  return __DEV__ ? "開発ビルド（Mac の Metro に接続中）" : "単体ビルド（Mac なしで動く）";
+}
+
+/** いま動いているビルドの情報（不具合の報告用） */
+function BootLog() {
+  const relayMode = usePrefs((s) => s.relayMode);
+  const connected = useConnectedRelays().length;
+  const config = Constants.expoConfig;
+  const rows: [string, string][] = [
+    ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    ["expo sdk", config?.sdkVersion ?? "?"],
+    ["os", `${Platform.OS} ${Platform.Version}`],
+    ["runtime", runtimeLabel()],
+    ["relays", `${relayMode === "dev" ? "開発リレー" : "公開リレー"} · ${connected} 接続中`],
+  ];
+  return (
+    <View className="border-2 border-line bg-bg-lo px-[10px] py-[6px]">
+      {rows.map(([k, v]) => (
+        <View key={k} className="flex-row gap-[10px] py-[3px]">
+          <Txt tone="dim" className="w-[70px] text-[11px]">
+            {k}
+          </Txt>
+          <Txt className="flex-1 text-[11px]" selectable>
+            {v}
+          </Txt>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 const NOTIFY_LABEL: Record<NotifyType, string> = {
   reaction: "いいね",
@@ -160,7 +198,7 @@ export default function SettingsScreen() {
     <ScreenFrame>
       <PathBar path={["me.usr", "settings.cfg"]} back="Me" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="settings.cfg" status="■ config">
+        <Window title="settings.cfg" onClose={goBack} status="■ config">
           <ScrollView keyboardShouldPersistTaps="handled">
             <Section no="01" title="テーマ">
               <View className="flex-row flex-wrap gap-[6px]">
@@ -315,6 +353,21 @@ export default function SettingsScreen() {
                 </>
               )}
               <Note>接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。</Note>
+              <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
+              <View className="flex-row flex-wrap gap-[6px]">
+                {ZAP_AMOUNTS.map((a) => (
+                  <Button
+                    key={a}
+                    label={`${formatNumber(a)}`}
+                    size="sm"
+                    icon="zap"
+                    variant={prefs.zapAmount === a ? "selected" : "outline"}
+                    accessibilityState={{ selected: prefs.zapAmount === a }}
+                    onPress={() => prefs.setZapAmount(a)}
+                  />
+                ))}
+              </View>
+              <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
             </Section>
 
             <Section no="09" title="ミュート">
@@ -337,14 +390,13 @@ export default function SettingsScreen() {
               {prefs.mutedPubkeys.map((p) => (
                 <MutedUser key={p} pubkey={p} onUnmute={() => prefs.toggleMutedPubkey(p)} />
               ))}
-              <Note>言葉を含む投稿と、ミュートした人（ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
+              <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Section>
 
-            <View className="px-[12px] py-[12px]">
-              <Txt tone="dim" className="text-[11px]">
-                Sats-OS / nostr v{Constants.expoConfig?.version ?? "0.0.0"}
-              </Txt>
-            </View>
+            <Section no="10" title="boot.log">
+              <BootLog />
+              <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
+            </Section>
           </ScrollView>
         </Window>
       </KeyboardAvoidingView>

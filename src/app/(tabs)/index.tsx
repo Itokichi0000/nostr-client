@@ -2,10 +2,11 @@ import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useSubscribe } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
 import { PathBar } from "@/components/PathBar";
 import { Window } from "@/components/Window";
@@ -22,9 +23,11 @@ type FeedId = "follow" | "topic" | "japanese" | `list:${string}`;
 
 /** 自分の NIP-51 人物リスト（kind 30000）。タイトルがなければ d タグを名前にする */
 function usePeopleLists(me: string | null) {
-  const { events } = useSubscribe(me ? [{ kinds: [NDKKind.FollowSet], authors: [me] }] : false, { closeOnEose: false }, [
-    me,
-  ]);
+  const { events } = useSubscribe(
+    me ? [{ kinds: [NDKKind.FollowSet], authors: [me] }] : false,
+    { closeOnEose: false },
+    [me],
+  );
   return useMemo(() => {
     const latest = new Map<string, NDKEvent>();
     for (const e of events) {
@@ -91,7 +94,10 @@ export default function FeedScreen() {
     }
     const ready = follows.size > 0 || waited;
     return ready
-      ? { filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors }, key: `follow:${hashList(followAuthors)}` }
+      ? {
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors },
+          key: `follow:${hashList(followAuthors)}`,
+        }
       : { filter: null, key: "waiting" };
   }, [feed, list, follows.size, waited, followAuthors, devMode]);
 
@@ -110,25 +116,35 @@ export default function FeedScreen() {
     <View className="flex-1">
       <PathBar path={[fileName]} right={`${relays} ${relays === 1 ? "relay" : "relays"}`} />
       <Window title={fileName} status={relays > 0 ? "● live" : "○ offline"} bitty>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, padding: 10 }}
-          style={{ flexGrow: 0 }}
-        >
-          {chips.map((c) => (
-            <Button
-              key={c.id}
-              label={c.label}
-              variant={feed === c.id ? "selected" : "outline"}
-              accessibilityState={{ selected: feed === c.id }}
-              onPress={() => {
-                if (feed !== c.id) feedback.tap();
-                setFeed(c.id);
-              }}
-            />
-          ))}
-        </ScrollView>
+        <View className="flex-row items-center">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, padding: 10 }}
+            style={{ flexGrow: 0, flexShrink: 1 }}
+          >
+            {chips.map((c) => (
+              <Button
+                key={c.id}
+                label={c.label}
+                variant={feed === c.id ? "selected" : "outline"}
+                accessibilityState={{ selected: feed === c.id }}
+                onPress={() => {
+                  if (feed !== c.id) feedback.tap();
+                  setFeed(c.id);
+                }}
+              />
+            ))}
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="検索"
+            onPress={() => router.push("/search")}
+            className="mr-[10px] h-[32px] w-[36px] items-center justify-center border-2 border-line"
+          >
+            <Icon name="search" size={16} tone="encre" />
+          </Pressable>
+        </View>
         <DashedLine />
         <NoteList
           feed={notes}

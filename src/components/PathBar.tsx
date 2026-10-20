@@ -1,6 +1,6 @@
-import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 
+import { goBack } from "@/lib/nav";
 import { Txt } from "./Txt";
 
 type Props = {
@@ -27,7 +27,7 @@ export function PathBar({ path, right, back }: Props) {
           accessibilityRole="button"
           accessibilityLabel={`${back}に戻る`}
           hitSlop={10}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          onPress={goBack}
         >
           <Txt tone="dim" className="text-[12px]">
             ESC — {back}

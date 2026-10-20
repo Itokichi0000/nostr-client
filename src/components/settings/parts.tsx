@@ -6,14 +6,16 @@ import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { DashedLine } from "../DashedLine";
 import { Txt } from "../Txt";
 
-export function Section({ no, title, children }: { no: string; title: string; children: ReactNode }) {
+export function Section({ no, title, children }: { no?: string; title: string; children: ReactNode }) {
   return (
     <>
       <View className="gap-[10px] px-[12px] py-[12px]">
         <View className="flex-row items-baseline gap-[8px]">
-          <Txt tone="braise" className="text-[11px]">
-            {no}
-          </Txt>
+          {no ? (
+            <Txt tone="braise" className="text-[11px]">
+              {no}
+            </Txt>
+          ) : null}
           <Txt tone="encre" accessibilityRole="header" className="text-[15px]">
             {title}
           </Txt>

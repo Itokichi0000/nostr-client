@@ -1,10 +1,12 @@
-import { useProfileValue } from "@nostr-dev-kit/react";
+import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Heading } from "@/components/Heading";
 import { PathBar } from "@/components/PathBar";
@@ -12,47 +14,74 @@ import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { displayName, relativeTime } from "@/lib/format";
+import { useNow } from "@/lib/clock";
+import { displayName, relativeTime, shortNpub } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
+import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
   const profile = useProfileValue(peer);
+  const now = useNow();
   const name = displayName(profile, peer);
   const mine = last.sender === owner;
 
   return (
     <Pressable
       onPress={() => router.push(`/dm/${peer}`)}
-      className={`gap-[4px] p-[12px] ${unread > 0 ? "bg-grid" : ""}`}
+      className={`flex-row items-center gap-[10px] p-[12px] ${unread > 0 ? "bg-grid" : ""}`}
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
     >
-      <View className="flex-row items-baseline justify-between gap-[8px]">
-        <Txt tone={unread > 0 ? "encre" : "creme"} className="shrink text-[15px]" numberOfLines={1}>
-          {unread > 0 ? "▶ " : ""}
-          {name}
-        </Txt>
-        <View className="flex-row items-center gap-[4px]">
-          <Txt tone={unread > 0 ? "braise" : "dim"} className="text-[11px]">
-            {relativeTime(last.createdAt)}
+      <Avatar pubkey={peer} size={36} border={unread > 0 ? "encre" : "line"} />
+      <View className="flex-1 gap-[4px]">
+        <View className="flex-row items-baseline justify-between gap-[8px]">
+          <Txt tone={unread > 0 ? "encre" : "creme"} className="shrink text-[15px]" numberOfLines={1}>
+            {unread > 0 ? "▶ " : ""}
+            {name}
           </Txt>
-          {unread > 0 ? (
-            <View className="bg-braise px-[5px]">
-              <Txt className="text-[11px]">{unread}</Txt>
-            </View>
-          ) : null}
+          <View className="flex-row items-center gap-[4px]">
+            <Txt tone={unread > 0 ? "braise" : "dim"} className="text-[11px]">
+              {relativeTime(last.createdAt, now)}
+            </Txt>
+            {unread > 0 ? (
+              <View className="bg-braise px-[5px]">
+                <Txt className="text-[11px]">{unread}</Txt>
+              </View>
+            ) : null}
+          </View>
+        </View>
+        <View className="flex-row items-center gap-[6px]">
+          {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
+          <Txt tone={unread > 0 ? "creme" : "dim"} className="shrink text-[13px]" numberOfLines={1}>
+            {mine ? "you: " : ""}
+            {last.content.replace(/\s+/g, " ")}
+          </Txt>
         </View>
       </View>
-      <View className="flex-row items-center gap-[6px]">
-        {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
-        <Txt tone={unread > 0 ? "creme" : "dim"} className="shrink text-[13px]" numberOfLines={1}>
-          {mine ? "you: " : ""}
-          {last.content.replace(/\s+/g, " ")}
-        </Txt>
-      </View>
+    </Pressable>
+  );
+}
+
+/** 新しい会話の宛先の候補（フォロー中の人から名前で探す） */
+function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; nip05?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name} にメッセージ`}
+      onPress={() => router.push(`/dm/${pubkey}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-row items-center gap-[10px] py-[6px]"
+    >
+      <Avatar pubkey={pubkey} size={28} />
+      <Txt tone="encre" className="shrink text-[14px]" numberOfLines={1}>
+        {name}
+      </Txt>
+      <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+        {nip05 ?? shortNpub(pubkey)}
+      </Txt>
     </Pressable>
   );
 }
@@ -64,6 +93,15 @@ export default function DmListScreen() {
   const [composing, setComposing] = useState(false);
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const follows = useFollows();
+  usePreloadProfiles(composing ? follows : []);
+  const profileCount = useUserProfilesStore((st) => st.profiles.size);
+  const candidates = useMemo(
+    () => (composing && target.trim() ? searchDirectory(target, follows, 6) : []),
+    // 名簿が増えたら探し直す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [composing, target, follows, profileCount],
+  );
 
   const conversations = useMemo(
     () =>
@@ -78,7 +116,13 @@ export default function DmListScreen() {
     setError(null);
     const pubkey = await resolvePubkey(target);
     if (!pubkey) {
-      setError("npub を読み取れませんでした");
+      if (candidates[0]) {
+        setComposing(false);
+        setTarget("");
+        router.push(`/dm/${candidates[0].pubkey}`);
+        return;
+      }
+      setError("宛先が見つかりませんでした（名前・npub・name@domain で探せます）");
       return;
     }
     setComposing(false);
@@ -109,12 +153,15 @@ export default function DmListScreen() {
             <TextField
               value={target}
               onChangeText={setTarget}
-              placeholder="npub1… / name@domain_"
-              accessibilityLabel="送り先の npub"
+              placeholder="名前 / npub1… / name@domain_"
+              accessibilityLabel="送り先（名前・npub・NIP-05）"
               returnKeyType="go"
               onSubmitEditing={openNew}
               autoFocus
             />
+            {candidates.map((c) => (
+              <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
+            ))}
             {error ? (
               <Txt tone="braise" className="text-[12px]">
                 {error}
@@ -133,9 +180,13 @@ export default function DmListScreen() {
           ListEmptyComponent={
             canSign ? (
               <View className="p-[12px]">
-                <Txt tone="dim" className="text-[12px]">
-                  {state.ready ? "メッセージはまだありません" : "> loading_"}
-                </Txt>
+                {state.ready ? (
+                  <Txt tone="dim" className="text-[12px]">
+                    メッセージはまだありません。「＋ new」から始められます
+                  </Txt>
+                ) : (
+                  <Loading />
+                )}
               </View>
             ) : null
           }

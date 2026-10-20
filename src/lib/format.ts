@@ -1,4 +1,5 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
+import { useUserProfilesStore } from "@nostr-dev-kit/react";
 
 /** npub1x8…k2q のような短い表示 */
 export function shortNpub(pubkey: string): string {
@@ -93,11 +94,12 @@ export function fullTime(unixSeconds: number | undefined): string {
   return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** nostr: 参照を読める形にする（nostr:npub1… → @npub1x8…k2q、nostr:note1… → [引用]） */
+/** nostr: 参照を読める形にする（nostr:npub1… → @名前（わからなければ @npub1x8…k2q）、nostr:note1… → [引用]） */
 export function readable(text: string): string {
+  const profiles = useUserProfilesStore.getState().profiles;
   return text.replace(/nostr:((?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)/gi, (_m, ref: string) => {
     const pubkey = pubkeyFromInput(ref);
-    return pubkey ? `@${shortNpub(pubkey)}` : "[引用]";
+    return pubkey ? `@${displayName(profiles.get(pubkey), pubkey)}` : "[引用]";
   });
 }
 

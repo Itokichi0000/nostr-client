@@ -14,6 +14,7 @@ import { displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { setFollow } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
+import { goBack } from "@/lib/nav";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -54,7 +55,7 @@ export default function UserScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["users", name]} back="戻る" />
-      <Window title={`${name}.usr`} status={following ? "■ following" : muted ? "■ muted" : "■ user"}>
+      <Window title={`${name}.usr`} onClose={goBack} status={following ? "■ following" : muted ? "■ muted" : "■ user"}>
         {pubkey ? (
           <ProfileView
             pubkey={pubkey}
@@ -62,6 +63,7 @@ export default function UserScreen() {
               isMe ? null : (
                 <>
                   <Button
+                    icon={following ? "check" : "user-plus"}
                     label={following ? "フォロー中" : "フォロー"}
                     variant={following ? "selected" : "outline"}
                     disabled={!canSign || busy}
@@ -69,17 +71,19 @@ export default function UserScreen() {
                     onPress={confirmFollow}
                   />
                   <Button
+                    icon="mail"
                     label="DM"
                     variant="accent"
                     disabled={!canSign}
                     onPress={() => router.push(`/dm/${pubkey}`)}
                   />
                   <Button
-                    label="⚡ Zap"
+                    icon="zap"
+                    label="Zap"
                     disabled={!canSign}
                     onPress={() => router.push({ pathname: "/zap", params: { pubkey } })}
                   />
-                  <Button label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(pubkey)} />
+                  <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(pubkey)} />
                 </>
               )
             }

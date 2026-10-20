@@ -5,11 +5,14 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from "react-n
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
 import { DashedLine } from "@/components/DashedLine";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
-import { announce, feedback } from "@/lib/feedback";
+import { toast } from "@/components/overlay/Toast";
+import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, snippet } from "@/lib/format";
+import { usePrefs } from "@/lib/prefs";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
@@ -26,8 +29,15 @@ export default function ZapSheet() {
   const recipient = note?.pubkey ?? params.pubkey;
   const profile = useProfileValue(recipient);
   const wallet = useWallet();
-  const [amount, setAmount] = useState(21);
-  const [custom, setCustom] = useState("");
+  // 設定の「既定の金額」を最初から選んでおく
+  const [amount, setAmount] = useState(() => {
+    const d = usePrefs.getState().zapAmount;
+    return PRESETS.includes(d) ? d : PRESETS[0];
+  });
+  const [custom, setCustom] = useState(() => {
+    const d = usePrefs.getState().zapAmount;
+    return PRESETS.includes(d) ? "" : String(d);
+  });
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -45,7 +55,7 @@ export default function ZapSheet() {
       const target = note ?? ndk.getUser({ pubkey: recipient });
       await sendZap(target, sats, comment);
       feedback.zap();
-      announce(`${sats} sats を送りました`);
+      toast(`⚡ ${formatNumber(sats)} sats を送りました`);
       router.back();
     } catch (e) {
       feedback.error();
@@ -61,9 +71,12 @@ export default function ZapSheet() {
       style={{ flex: 1, backgroundColor: colors.papier, borderTopWidth: 3, borderColor: colors.encre }}
     >
       <View className="h-[30px] flex-row items-center border-b-[3px] border-encre px-[10px]">
-        <Txt tone="braise" className="flex-1 text-[12px]">
-          ⚡ NIP-57
-        </Txt>
+        <View className="flex-1 flex-row items-center gap-[4px]">
+          <Icon name="zap" size={12} tone="braise" />
+          <Txt tone="braise" className="text-[12px]">
+            NIP-57
+          </Txt>
+        </View>
         <Txt className="flex-1 text-center text-[14px]">zap.sh</Txt>
         <Txt tone="dim" className="flex-1 text-right text-[12px]" onPress={() => router.back()} accessibilityRole="button">
           ESC — 閉じる
@@ -92,7 +105,8 @@ export default function ZapSheet() {
             {PRESETS.map((p) => (
               <Button
                 key={p}
-                label={`⚡ ${formatNumber(p)}`}
+                icon="zap"
+                label={formatNumber(p)}
                 variant={!custom && amount === p ? "selected" : "outline"}
                 accessibilityState={{ selected: !custom && amount === p }}
                 onPress={() => {
@@ -114,16 +128,24 @@ export default function ZapSheet() {
         <DashedLine />
 
         <View className="flex-row items-center justify-between gap-[8px] p-[12px]">
-          <Txt
-            pixel
-            tone="encre"
-            className="text-[40px]"
-            style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 }}
-          >
-            {formatNumber(sats || 0)}
-          </Txt>
+          <View className="shrink flex-row items-baseline gap-[6px]">
+            <Txt
+              pixel
+              tone="encre"
+              className="shrink text-[64px] leading-[60px]"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ textShadowColor: colors.rouille, textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 }}
+            >
+              {formatNumber(sats || 0)}
+            </Txt>
+            <Txt tone="dim" className="text-[13px]">
+              sats
+            </Txt>
+          </View>
           <Button
-            label={sending ? "sending…" : "⚡ send"}
+            icon="zap"
+            label={sending ? "sending…" : "send"}
             variant="primary"
             size="lg"
             disabled={sending || !sats || !recipient || wallet.status !== "ready"}

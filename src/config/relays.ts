@@ -25,3 +25,9 @@ export const NIP46_RELAY = "wss://relay.nsec.app";
 
 /** 日本語フィード（フェーズ5）で読む日本語圏のリレー */
 export const JAPANESE_RELAYS = ["wss://yabu.me", "wss://relay-jp.nostr.wirednet.jp", "wss://r.kojira.io"];
+
+/**
+ * 全文検索（NIP-50）に対応したリレー。search.nos.today は日本語の検索にも対応している。
+ * 開発モードでは開発リレーから取り、本文に言葉を含むものだけを出す
+ */
+export const SEARCH_RELAYS = ["wss://search.nos.today", "wss://relay.nostr.band"];

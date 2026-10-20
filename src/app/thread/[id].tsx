@@ -17,6 +17,7 @@ import { useCanSign } from "@/nostr/account";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
+import { goBack } from "@/lib/nav";
 
 const MAX_INDENT = 4;
 
@@ -120,7 +121,7 @@ export default function ThreadScreen() {
   return (
     <ScreenFrame>
       <PathBar path={["home.feed", "thread"]} back="戻る" />
-      <Window title="thread.log" status={`↩ ${Math.max(0, rows.length - 1)} replies`}>
+      <Window title="thread.log" onClose={goBack} status={`↩ ${Math.max(0, rows.length - 1)} replies`}>
         <FlashList
           ref={listRef}
           data={rows}

@@ -1,6 +1,7 @@
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
+import { Icon, type IconName } from "./icons/Icon";
 import { Txt } from "./Txt";
 
 type Variant =
@@ -15,6 +16,8 @@ type Variant =
 
 type Props = Omit<PressableProps, "children" | "style"> & {
   label: string;
+  /** ラベルの前に出すドット絵アイコン */
+  icon?: IconName;
   variant?: Variant;
   size?: "sm" | "md" | "lg";
   style?: StyleProp<ViewStyle>;
@@ -27,7 +30,7 @@ const FONT = { sm: "text-[12px]", md: "text-[13px]", lg: "text-[14px]" };
  * 角丸なしのボタン。押している間は塗りが一段で切り替わる（コマ送り）。
  * 押した状態で見た目が変わるため、className ではなく style 関数で描く。
  */
-export function Button({ label, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
+export function Button({ label, icon, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
   const { colors } = useTheme();
   const isFilled = (pressed: boolean) => variant === "primary" || variant === "selected" || (pressed && !disabled);
 
@@ -40,6 +43,8 @@ export function Button({ label, variant = "outline", size = "md", disabled, styl
         {
           height: HEIGHT[size],
           paddingHorizontal: 10,
+          flexDirection: "row",
+          gap: 6,
           alignItems: "center",
           justifyContent: "center",
           opacity: disabled ? 0.45 : 1,
@@ -52,15 +57,17 @@ export function Button({ label, variant = "outline", size = "md", disabled, styl
       ]}
       {...rest}
     >
-      {({ pressed }) => (
-        <Txt
-          tone={isFilled(pressed) ? "papier" : variant === "accent" ? "encre" : "creme"}
-          className={FONT[size]}
-          numberOfLines={1}
-        >
-          {label}
-        </Txt>
-      )}
+      {({ pressed }) => {
+        const tone = isFilled(pressed) ? "papier" : variant === "accent" ? "encre" : "creme";
+        return (
+          <>
+            {icon ? <Icon name={icon} size={16} tone={tone} /> : null}
+            <Txt tone={tone} className={FONT[size]} numberOfLines={1}>
+              {label}
+            </Txt>
+          </>
+        );
+      }}
     </Pressable>
   );
 }

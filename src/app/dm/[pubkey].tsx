@@ -1,9 +1,12 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
+import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { toast } from "@/components/overlay/Toast";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
@@ -16,6 +19,7 @@ import { markRead, sendDm, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
+import { goBack } from "@/lib/nav";
 
 type Row = { kind: "date"; key: string; label: string } | { kind: "msg"; key: string; m: DmMessage };
 
@@ -36,17 +40,20 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
           {mine ? "you" : peerName} · {clockTime(m.createdAt)}
         </Txt>
       </View>
-      <View
+      <Pressable
+        onLongPress={() => Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"))}
+        delayLongPress={350}
+        accessibilityHint="長押しでコピー"
         style={
           mine
             ? { backgroundColor: colors.encre, boxShadow: `4px 4px 0 ${colors.rouille}`, paddingVertical: 8, paddingHorizontal: 10 }
             : { backgroundColor: colors.grid, borderWidth: 2, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 10 }
         }
       >
-        <Txt tone={mine ? "papier" : "creme"} className="text-[14px] leading-[22px]" selectable>
+        <Txt tone={mine ? "papier" : "creme"} className="text-[14px] leading-[22px]">
           {m.content}
         </Txt>
-      </View>
+      </Pressable>
     </View>
   );
 }
@@ -109,7 +116,7 @@ export default function DmChatScreen() {
     <ScreenFrame>
       <PathBar path={["dm.enc", peerName]} back="一覧" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title={peerName} status="■ encrypted">
+        <Window title={peerName} onClose={goBack} status="■ encrypted">
           <FlatList
             ref={listRef}
             data={rows}
@@ -165,11 +172,7 @@ export default function DmChatScreen() {
                 opacity: canSign ? 1 : 0.45,
               })}
             >
-              {({ pressed }) => (
-                <Txt tone={pressed ? "papier" : "encre"} className="text-[18px]">
-                  ⚡
-                </Txt>
-              )}
+              {({ pressed }) => <Icon name="zap" size={24} tone={pressed ? "papier" : "encre"} />}
             </Pressable>
             <Button label={sending ? "…" : "send"} variant="primary" size="lg" disabled={!canSign || sending || !text.trim()} onPress={send} />
           </View>

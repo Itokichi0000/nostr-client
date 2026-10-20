@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
 import { Bitty } from "./Bitty";
@@ -13,11 +13,13 @@ type Props = {
   status?: string;
   /** フチに bitty を座らせる（ホームだけ） */
   bitty?: boolean;
+  /** 渡すと右上の × が押せるようになる（重ねて開いた画面を閉じる） */
+  onClose?: () => void;
   children: ReactNode;
 };
 
 /** 本体はすべてこのウィンドウの中に置く。encre の 3px 枠と、ぼかしなしの braise の影 */
-export function Window({ title, status, bitty, children }: Props) {
+export function Window({ title, status, bitty, onClose, children }: Props) {
   const { colors } = useTheme();
 
   return (
@@ -40,10 +42,25 @@ export function Window({ title, status, bitty, children }: Props) {
           <Txt className="flex-1 text-center text-[14px]" numberOfLines={1}>
             {title}
           </Txt>
-          {/* 右の −＋× は飾り */}
-          <Txt tone="dim" className="flex-1 text-right text-[12px] tracking-[3.6px]" accessible={false}>
-            −＋×
-          </Txt>
+          {/* 右の −＋ は飾り。× は onClose があれば閉じるボタン */}
+          {onClose ? (
+            <View className="flex-1 flex-row items-center justify-end">
+              <Txt tone="dim" className="text-[12px] tracking-[3.6px]" accessible={false}>
+                −＋
+              </Txt>
+              <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
+                {({ pressed }) => (
+                  <Txt tone={pressed ? "encre" : "creme"} className="text-[12px]">
+                    ×
+                  </Txt>
+                )}
+              </Pressable>
+            </View>
+          ) : (
+            <Txt tone="dim" className="flex-1 text-right text-[12px] tracking-[3.6px]" accessible={false}>
+              −＋×
+            </Txt>
+          )}
         </View>
 
         <View className="flex-1">{children}</View>

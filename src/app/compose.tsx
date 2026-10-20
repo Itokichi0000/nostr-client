@@ -1,51 +1,174 @@
+import { nip19 } from "@nostr-dev-kit/ndk";
+import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 
+import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
+import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
+import { toast } from "@/components/overlay/Toast";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { announce, feedback } from "@/lib/feedback";
+import { feedback } from "@/lib/feedback";
+import { displayName } from "@/lib/format";
+import { kv } from "@/lib/kv";
+import { goBack } from "@/lib/nav";
 import { publishNote } from "@/nostr/actions";
+import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
+import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 
-/** 投稿作成（新規・返信）。@npub1… や nostr:npub1… でメンションできる */
+const draftKey = (kind: string) => `sats-os-nostr.draft.${kind}`;
+
+/**
+ * 入力の前後を比べて、変わったところの直後（＝カーソルの位置）を求める。
+ * onSelectionChange は入力より遅れて届くことがあるので、こちらを基準にする
+ */
+function cursorAfterEdit(prev: string, next: string): number {
+  const max = Math.min(prev.length, next.length);
+  let head = 0;
+  while (head < max && prev[head] === next[head]) head++;
+  let tail = 0;
+  while (tail < max - head && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  return next.length - tail;
+}
+
+/** カーソルの直前が「@名前」のときは、その名前（候補を出す） */
+function mentionQuery(text: string, cursor: number): string | null {
+  const m = text.slice(0, cursor).match(/(^|\s)@([^\s@]{0,30})$/);
+  return m ? m[2] : null;
+}
+
+function Suggestion({ entry, onPick }: { entry: DirectoryEntry; onPick: (e: DirectoryEntry) => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${entry.name} をメンション`}
+      onPress={() => onPick(entry)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-row items-center gap-[8px] px-[12px] py-[8px]"
+    >
+      <Avatar pubkey={entry.pubkey} size={24} />
+      <Txt tone="encre" className="shrink text-[14px]" numberOfLines={1}>
+        {entry.name}
+      </Txt>
+      {entry.nip05 ? (
+        <Txt tone="dim" className="shrink text-[11px]" numberOfLines={1}>
+          {entry.nip05}
+        </Txt>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/**
+ * 投稿作成（新規・返信・引用）。@ に続けて名前を打つとフォロー中の人を候補に出す。
+ * 書きかけの文は端末に保存しておき、閉じても次に開いたときに戻る
+ */
 export default function ComposeScreen() {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ reply?: string; text?: string }>();
+  const params = useLocalSearchParams<{ reply?: string; quote?: string; text?: string }>();
+  const me = useAccount((s) => s.pubkey);
+  const myProfile = useProfileValue(me ?? undefined);
+  const mode = useSignerMode();
   const replyTo = useNote(params.reply);
-  const [text, setText] = useState(params.text ?? "");
-  const [busy, setBusy] = useState(false);
+  const quoted = useNote(params.quote);
   const isReply = !!params.reply;
+  const isQuote = !!params.quote;
+  const key = draftKey(isReply ? `reply:${params.reply}` : isQuote ? `quote:${params.quote}` : "new");
+
+  const [text, setText] = useState(() => params.text ?? kv.getItem(key) ?? "");
+  const [cursor, setCursor] = useState(text.length);
+  // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
+  const [forcedSelection, setForcedSelection] = useState<{ start: number; end: number } | undefined>();
+  const [busy, setBusy] = useState(false);
+  // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
+  const mentions = useRef(new Map<string, string>());
+  const input = useRef<TextInput>(null);
+
+  const follows = useFollows();
+  usePreloadProfiles(follows);
+  const profileCount = useUserProfilesStore((s) => s.profiles.size);
+  const query = mentionQuery(text, cursor);
+  const suggestions = useMemo(
+    () => (query === null ? [] : searchDirectory(query, follows, 6)),
+    // 名簿が増えたら候補を出し直す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query, follows, profileCount],
+  );
+
+  // 書きかけを保存（空になったら消す）
+  useEffect(() => {
+    const id = setTimeout(() => (text.trim() ? kv.setItem(key, text) : kv.removeItem(key)), 400);
+    return () => clearTimeout(id);
+  }, [text, key]);
+
+  const pick = (entry: DirectoryEntry) => {
+    const before = text.slice(0, cursor).replace(/@([^\s@]{0,30})$/, "");
+    const label = `@${entry.name.replace(/\s+/g, "_")}`;
+    mentions.current.set(label, entry.pubkey);
+    const next = `${before}${label} ${text.slice(cursor)}`;
+    const at = before.length + label.length + 1;
+    setText(next);
+    setCursor(at);
+    setForcedSelection({ start: at, end: at });
+    feedback.tap();
+    input.current?.focus();
+  };
+
+  const insertAt = () => {
+    const pre = text.slice(0, cursor);
+    const add = pre === "" || /\s$/.test(pre) ? "@" : " @";
+    const at = cursor + add.length;
+    setText(`${pre}${add}${text.slice(cursor)}`);
+    setCursor(at);
+    setForcedSelection({ start: at, end: at });
+    input.current?.focus();
+  };
+
+  const body = () => {
+    let out = text;
+    // 長い名前から置き換える（「@mika」が「@mika_dev」の一部を置き換えないように）
+    const labels = [...mentions.current.keys()].sort((a, b) => b.length - a.length);
+    for (const label of labels) out = out.split(label).join(`nostr:${nip19.npubEncode(mentions.current.get(label)!)}`);
+    if (quoted) out = `${out.trim()}\n\nnostr:${quoted.encode()}`;
+    return out;
+  };
 
   const submit = async () => {
-    if (!text.trim() || busy) return;
-    if (isReply && !replyTo) return;
+    if (busy || (!text.trim() && !isQuote)) return;
+    if ((isReply && !replyTo) || (isQuote && !quoted)) return;
     setBusy(true);
     try {
-      await publishNote(text, replyTo ?? undefined);
+      await publishNote(body(), replyTo ?? undefined);
+      kv.removeItem(key);
       feedback.sent();
-      announce(isReply ? "返信しました" : "投稿しました");
+      toast(isReply ? "返信しました" : "投稿しました");
       router.back();
     } catch (e) {
       feedback.error();
-      Alert.alert("送信できませんでした", e instanceof Error ? e.message : String(e));
+      toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
       setBusy(false);
     }
   };
 
+  const title = isReply ? "reply.note" : isQuote ? "quote.note" : "new.note";
+  const chars = [...text].length;
+
   return (
     <ScreenFrame>
-      <PathBar path={["home.feed", isReply ? "reply.note" : "new.note"]} back="やめる" />
+      <PathBar path={["home.feed", title]} back="やめる" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title={isReply ? "reply.note" : "new.note"} status={isReply ? "↩ reply" : "■ draft"}>
+        <Window title={title} status={isReply ? "↩ reply" : isQuote ? "■ quote" : "■ draft"} onClose={goBack}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
             {isReply ? (
               <>
@@ -61,14 +184,32 @@ export default function ComposeScreen() {
                 <DashedLine />
               </>
             ) : null}
-            <View className="flex-1 flex-row gap-[6px] p-[12px]">
+            <View className="flex-row items-center gap-[8px] px-[12px] pt-[12px]">
+              {me ? <Avatar pubkey={me} size={24} /> : null}
+              <Txt tone="encre" className="shrink text-[14px]" numberOfLines={1}>
+                {me ? displayName(myProfile, me) : ""}
+              </Txt>
+              <Txt tone="dim" className="text-[11px]">
+                [{SIGNER_LABEL[mode]}]
+              </Txt>
+            </View>
+            <View className="flex-row gap-[6px] p-[12px]" style={{ minHeight: isQuote ? 120 : 200 }}>
               <Txt tone="encre" accessible={false} className="pt-[2px]">
                 {">"}
               </Txt>
               <TextInput
+                ref={input}
                 value={text}
-                onChangeText={setText}
-                placeholder={isReply ? "reply_" : "note_"}
+                onChangeText={(next) => {
+                  setCursor(cursorAfterEdit(text, next));
+                  setText(next);
+                }}
+                selection={forcedSelection}
+                onSelectionChange={(e) => {
+                  setCursor(e.nativeEvent.selection.end);
+                  if (forcedSelection) setForcedSelection(undefined);
+                }}
+                placeholder={isReply ? "reply_" : isQuote ? "comment_" : "note_"}
                 placeholderTextColor={colors.dim}
                 selectionColor={colors.encre}
                 accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
@@ -77,7 +218,6 @@ export default function ComposeScreen() {
                 textAlignVertical="top"
                 style={{
                   flex: 1,
-                  minHeight: 160,
                   color: colors.creme,
                   fontFamily: FONT_DOT,
                   fontSize: 15,
@@ -87,16 +227,39 @@ export default function ComposeScreen() {
                 }}
               />
             </View>
+            {isQuote ? (
+              <View className="px-[12px] pb-[12px]">
+                {params.quote ? <QuoteCard id={params.quote} depth={0} /> : null}
+              </View>
+            ) : null}
           </ScrollView>
-          <View className="flex-row items-center justify-between border-t-[3px] border-encre p-[10px]">
-            <Txt tone="dim" className="text-[11px]">
-              {text.length} chars · @npub1… でメンション
+          {suggestions.length > 0 ? (
+            <View className="border-t-2 border-line bg-bg-lo">
+              <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 180 }}>
+                {suggestions.map((s) => (
+                  <Suggestion key={s.pubkey} entry={s} onPick={pick} />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+          <View className="flex-row items-center gap-[10px] border-t-[3px] border-encre p-[10px]">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="メンションを入れる"
+              hitSlop={8}
+              onPress={insertAt}
+              className="h-[36px] w-[36px] items-center justify-center border-2 border-line"
+            >
+              <Icon name="at" size={16} tone="encre" />
+            </Pressable>
+            <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1}>
+              {chars} chars{text.trim() ? " · 下書き保存済み" : ""}
             </Txt>
             <Button
               label={busy ? "sending…" : isReply ? "reply" : "post"}
               variant="primary"
               size="lg"
-              disabled={busy || !text.trim() || (isReply && !replyTo)}
+              disabled={busy || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted)}
               onPress={submit}
             />
           </View>

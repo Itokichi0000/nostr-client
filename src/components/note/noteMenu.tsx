@@ -6,19 +6,21 @@ import { Alert, Pressable, Share, View } from "react-native";
 
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
+import { formatNumber } from "@/lib/format";
 import { deleteNote, reactTo, repost, unreact } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
+import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { Txt } from "../Txt";
 
 /** 失敗したら知らせる、送信系の操作 */
-export function runAction(fn: () => Promise<void>, done: string) {
+export function runAction(fn: () => Promise<void>, done: string, kind: "sent" | "zap" = "sent") {
   fn()
     .then(() => {
-      feedback.sent();
+      feedback[kind]();
       toast(done);
     })
     .catch((e: unknown) => {
@@ -189,4 +191,16 @@ export function openReactionPicker(event: NDKEvent) {
         ]
       : [],
   });
+}
+
+/** ⚡ の長押し：設定の既定の金額をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
+export async function quickZap(event: NDKEvent) {
+  await loadWallet();
+  if (useWallet.getState().status !== "ready") {
+    router.push({ pathname: "/zap", params: { event: event.id } });
+    return;
+  }
+  const sats = usePrefs.getState().zapAmount;
+  toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
+  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, "zap");
 }

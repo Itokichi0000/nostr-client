@@ -9,7 +9,7 @@ import { Stack, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CrtOverlay } from "@/components/CrtOverlay";
@@ -24,6 +24,9 @@ import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
 import { THEMES } from "@/theme/themes";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// NIP-05 が確かめられないのはよくあること（プロフィールでは打ち消し線で示す）。開発中の赤い表示は出さない
+LogBox.ignoreLogs(["Failed to fetch NIP05"]);
 
 /** フォントの読み込みがこれ以上かかったら、システムフォントのまま先に画面を出す（起動画面で止まらないように） */
 const FONT_TIMEOUT_MS = 4000;
@@ -63,6 +66,8 @@ function Shell() {
           <Stack.Screen name="thread/[id]" />
           <Stack.Screen name="user/[pubkey]" />
           <Stack.Screen name="tag/[tag]" />
+          <Stack.Screen name="search" />
+          <Stack.Screen name="profile-edit" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="compose" />
           <Stack.Screen name="dm/[pubkey]" />
