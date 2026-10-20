@@ -14,6 +14,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { addressKind } from "@/lib/content";
 import { shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
@@ -182,7 +183,9 @@ export default function SearchScreen() {
       case "note":
         return router.push(`/thread/${d.id}`);
       case "naddr":
-        return Linking.openURL(`https://njump.me/${d.naddr}`).catch(() => {});
+        return addressKind(d.naddr) === NDKKind.Article
+          ? router.push(`/article/${d.naddr}`)
+          : Linking.openURL(`https://njump.me/${d.naddr}`).catch(() => {});
       case "nip05":
         return openNip05(d.address);
       case "tag":
@@ -197,7 +200,9 @@ export default function SearchScreen() {
       case "note":
         return { icon: "quote", label: "投稿を開く", hint: d.id.slice(0, 16) };
       case "naddr":
-        return { icon: "external", label: "記事を開く（njump.me）" };
+        return addressKind(d.naddr) === NDKKind.Article
+          ? { icon: "article", label: "記事を開く" }
+          : { icon: "external", label: "njump.me で開く" };
       case "nip05":
         return { icon: "at", label: nip05Busy ? "調べています…" : `${d.address} を開く`, hint: "NIP-05" };
       case "tag":

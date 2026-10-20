@@ -1,5 +1,6 @@
 import { NDKEvent, NDKKind, getReplyTag } from "@nostr-dev-kit/ndk";
 import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
@@ -16,6 +17,22 @@ import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
 import { openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
+
+/** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
+export function ReactionGlyph({ label, url, size }: { label: string; url?: string; size: number }) {
+  if (url) {
+    return (
+      <Image
+        source={url}
+        style={{ width: size + 4, height: size + 4 }}
+        contentFit="contain"
+        transition={0}
+        accessibilityLabel={label}
+      />
+    );
+  }
+  return <Txt className="text-[14px] leading-[18px]">{label}</Txt>;
+}
 
 /** 名前の下に出す呼び名：NIP-05 があればそれ（_@ は省く）、なければ短い npub */
 export function handleOf(profile: Record<string, unknown> | undefined | null, pubkey: string): string {
@@ -109,6 +126,7 @@ function ReplyContext({ event }: { event: NDKEvent }) {
 function Action({
   icon,
   label,
+  labelUrl,
   count,
   tone,
   onPress,
@@ -118,6 +136,8 @@ function Action({
   icon?: IconName;
   /** アイコンの代わりに出す文字（絵文字のリアクションなど） */
   label?: string;
+  /** label がカスタム絵文字（:shortcode:）のときの画像 */
+  labelUrl?: string;
   count?: string;
   tone: Tone;
   onPress?: () => void;
@@ -138,7 +158,7 @@ function Action({
       {({ pressed }) => (
         <>
           {label ? (
-            <Txt className="text-[14px] leading-[16px]">{label}</Txt>
+            <ReactionGlyph label={label} url={labelUrl} size={16} />
           ) : icon ? (
             <Icon name={icon} size={16} tone={pressed ? "encre" : tone} />
           ) : null}
@@ -154,10 +174,10 @@ function Action({
 }
 
 /** 返信・リポスト・いいね・Zap と、その他のメニュー。読み取り専用のときは数だけ */
-function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
+export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
-  const emoji = s.myReaction && s.myReaction !== "+" && !s.myReaction.startsWith(":") ? s.myReaction : undefined;
+  const emoji = s.myReaction && s.myReaction !== "+" ? s.myReaction : undefined;
 
   const onLike = () => {
     if (s.likedByMe) runAction(() => unreact(event), "取り消しました");
@@ -183,6 +203,7 @@ function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
       <Action
         icon={s.likedByMe ? "heart-filled" : "heart"}
         label={emoji}
+        labelUrl={emoji ? s.emojiUrls[emoji] : undefined}
         count={String(s.likes)}
         tone={s.likedByMe ? "creme" : "dim"}
         a11y={`いいね ${s.likes}件${s.likedByMe ? "、リアクション済み。もう一度押すと取り消し" : ""}。長押しで絵文字`}
@@ -213,7 +234,7 @@ function FocusMeta({ event }: { event: NDKEvent }) {
         <View className="flex-row flex-wrap gap-[6px]">
           {emojis.map(([e, n]) => (
             <View key={e} className="flex-row items-center gap-[4px] border border-line px-[6px] py-[2px]">
-              <Txt className="text-[13px]">{e}</Txt>
+              <ReactionGlyph label={e} url={s.emojiUrls[e]} size={16} />
               <Txt tone="dim" className="text-[11px]">
                 {n}
               </Txt>

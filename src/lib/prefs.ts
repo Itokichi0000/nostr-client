@@ -31,6 +31,15 @@ type Prefs = {
   /** 投稿の本文・自己紹介・DM を、ドットフォントではなく端末の標準フォントで表示する（長い日本語が読みやすい） */
   readableFont: boolean;
   setReadableFont: (on: boolean) => void;
+  /** 投稿のリンクのプレビューを出す（ページを取りに行くので、相手のサイトにアクセスが残る） */
+  linkPreviews: boolean;
+  setLinkPreviews: (on: boolean) => void;
+  /** 「リレー」フィードで読むリレー（そのリレーに届いた投稿をすべて流す） */
+  globalRelay: string;
+  setGlobalRelay: (url: string) => void;
+  /** フォローのタイムラインに返信も出す */
+  showReplies: boolean;
+  setShowReplies: (on: boolean) => void;
   /** 画面の切り替えを iOS 標準の動き（横にすべる・左端からスワイプで戻る）にする。オフならコマ送り */
   nativeTransitions: boolean;
   setNativeTransitions: (on: boolean) => void;
@@ -64,6 +73,12 @@ export const usePrefs = create<Prefs>()(
       setZapAmount: (zapAmount) => set({ zapAmount }),
       readableFont: true,
       setReadableFont: (readableFont) => set({ readableFont }),
+      linkPreviews: true,
+      setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
+      globalRelay: "wss://yabu.me",
+      setGlobalRelay: (globalRelay) => set({ globalRelay }),
+      showReplies: true,
+      setShowReplies: (showReplies) => set({ showReplies }),
       nativeTransitions: false,
       setNativeTransitions: (nativeTransitions) => set({ nativeTransitions }),
       setTheme: (themeId) => set({ themeId }),

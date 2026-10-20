@@ -1,5 +1,6 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -7,12 +8,13 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
-import { Icon } from "@/components/icons/Icon";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
 import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
@@ -23,6 +25,7 @@ import { publishNote } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
+import { useMyLists } from "@/nostr/lists";
 import { FONT_DOT } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -65,6 +68,32 @@ function cursorAfterEdit(prev: string, next: string): number {
 function mentionQuery(text: string, cursor: number): string | null {
   const m = text.slice(0, cursor).match(/(^|\s)@([^\s@]{0,30})$/);
   return m ? m[2] : null;
+}
+
+/** 投稿作成の下の小さな四角いボタン */
+function ToolButton({
+  icon,
+  label,
+  active,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  active?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!active }}
+      hitSlop={6}
+      onPress={onPress}
+      className={`h-[36px] w-[36px] items-center justify-center border-2 ${active ? "border-encre bg-encre" : "border-line"}`}
+    >
+      <Icon name={icon} size={16} tone={active ? "papier" : "encre"} />
+    </Pressable>
+  );
 }
 
 function Suggestion({ entry, onPick }: { entry: DirectoryEntry; onPick: (e: DirectoryEntry) => void }) {
@@ -111,6 +140,10 @@ export default function ComposeScreen() {
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<{ start: number; end: number } | undefined>();
   const [busy, setBusy] = useState(false);
+  // 絵文字の一覧を開いているか、閲覧注意（NIP-36）を付けるか（付けるときは理由。空でもよい）
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
+  const customEmojis = useMyLists((st) => st.emojis);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
   const mentions = useRef(new Map<string, string>(params.text ? [] : draft.mentions));
   // 送信が済んだら書きかけを保存し直さない
@@ -158,6 +191,15 @@ export default function ComposeScreen() {
     input.current?.focus();
   };
 
+  /** カーソルの位置に文字を入れる */
+  const insertText = (add: string) => {
+    const at = cursor + add.length;
+    setText(`${text.slice(0, cursor)}${add}${text.slice(cursor)}`);
+    setCursor(at);
+    setForcedSelection({ start: at, end: at });
+    input.current?.focus();
+  };
+
   const insertAt = () => {
     const pre = text.slice(0, cursor);
     const add = pre === "" || /\s$/.test(pre) ? "@" : " @";
@@ -182,7 +224,14 @@ export default function ComposeScreen() {
     if ((isReply && !replyTo) || (isQuote && !quoted)) return;
     setBusy(true);
     try {
-      await publishNote(body(), replyTo ?? undefined);
+      const content = body();
+      const tags: string[][] = [];
+      // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
+      for (const e of customEmojis) {
+        if (content.includes(`:${e.shortcode}:`)) tags.push(["emoji", e.shortcode, e.url]);
+      }
+      if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);
+      await publishNote(content, replyTo ?? undefined, tags);
       sent.current = true;
       kv.removeItem(key);
       feedback.sent();
@@ -277,16 +326,58 @@ export default function ComposeScreen() {
               </ScrollView>
             </View>
           ) : null}
-          <View className="flex-row items-center gap-[10px] border-t-[3px] border-encre p-[10px]">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="メンションを入れる"
-              hitSlop={8}
-              onPress={insertAt}
-              className="h-[36px] w-[36px] items-center justify-center border-2 border-line"
-            >
-              <Icon name="at" size={16} tone="encre" />
-            </Pressable>
+          {emojiOpen ? (
+            <View className="border-t-2 border-line bg-bg-lo">
+              {customEmojis.length > 0 ? (
+                <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 170 }}>
+                  <View className="flex-row flex-wrap gap-[6px] p-[10px]">
+                    {customEmojis.map((e) => (
+                      <Pressable
+                        key={e.shortcode}
+                        accessibilityRole="button"
+                        accessibilityLabel={`:${e.shortcode}: を入れる`}
+                        onPress={() => insertText(`:${e.shortcode}:`)}
+                        className="h-[40px] w-[40px] items-center justify-center border border-line"
+                      >
+                        <Image source={e.url} style={{ width: 26, height: 26 }} contentFit="contain" transition={0} />
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              ) : (
+                <Txt tone="dim" className="p-[10px] text-[12px] leading-[19px]">
+                  カスタム絵文字のリスト（NIP-30）がありません。ほかのクライアントで絵文字セットを登録すると、ここに出ます。
+                </Txt>
+              )}
+            </View>
+          ) : null}
+          {warning !== null ? (
+            <View className="gap-[6px] border-t-2 border-line bg-bg-lo p-[10px]">
+              <Txt tone="braise" className="text-[12px]">
+                閲覧注意を付けて投稿します（タップするまで本文が隠れます）
+              </Txt>
+              <TextField
+                value={warning}
+                onChangeText={setWarning}
+                placeholder="理由（なくてもよい）_"
+                accessibilityLabel="閲覧注意の理由"
+              />
+            </View>
+          ) : null}
+          <View className="flex-row items-center gap-[8px] border-t-[3px] border-encre p-[10px]">
+            <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
+            <ToolButton
+              icon="smile"
+              label="カスタム絵文字"
+              active={emojiOpen}
+              onPress={() => setEmojiOpen((v) => !v)}
+            />
+            <ToolButton
+              icon="eye-off"
+              label="閲覧注意を付ける"
+              active={warning !== null}
+              onPress={() => setWarning((w) => (w === null ? "" : null))}
+            />
             <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1}>
               {chars} chars{text.trim() ? " · 下書き保存済み" : ""}
             </Txt>

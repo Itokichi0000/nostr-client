@@ -8,6 +8,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount, useCanSign } from "./account";
 import { startAlerts, stopAlerts } from "./alerts";
 import { startDmSync, stopDmSync } from "./dm/store";
+import { startLists, stopLists } from "./lists";
 import { listenForTaps, registerPush } from "./push";
 
 export function Services() {
@@ -23,6 +24,13 @@ export function Services() {
     if (!me) return;
     startAlerts(me);
     return () => stopAlerts();
+  }, [me]);
+
+  // ピン留め・ブックマーク・絵文字のリスト
+  useEffect(() => {
+    if (!me) return;
+    startLists(me);
+    return () => stopLists();
   }, [me]);
 
   useEffect(() => {

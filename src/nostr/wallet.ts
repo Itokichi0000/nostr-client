@@ -97,3 +97,13 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
   if ("kind" in target) bumpStats(target.id, (s) => ({ ...s, zapSats: s.zapSats + sats, zappedByMe: true }));
   refreshBalance();
 }
+
+/** 投稿に貼られたライトニングの請求書（BOLT11）を NWC のウォレットで払う */
+export async function payInvoice(pr: string): Promise<void> {
+  if (!wallet) await loadWallet();
+  const w = wallet;
+  if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
+  const result = await w.lnPay({ pr });
+  if (!result) throw new Error("支払いを確認できませんでした");
+  refreshBalance();
+}

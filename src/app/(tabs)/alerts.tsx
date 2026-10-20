@@ -14,6 +14,7 @@ import { Tag } from "@/components/Tag";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
+import { ReactionGlyph } from "@/components/note/NoteRow";
 import { clockTime, displayName, formatNumber, snippet } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
@@ -41,6 +42,7 @@ const TAG_LABEL: Record<AlertType, string> = {
   reply: "REPLY",
   repost: "REPOST",
   mention: "MENTION",
+  quote: "QUOTE",
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -126,7 +128,12 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
         </>
       ) : item.type === "like" ? (
         <>
-          <Actors actors={item.actors} verb=" がいいね" />
+          <View className="flex-row flex-wrap items-center gap-[6px]">
+            <Actors actors={item.actors} verb={item.reactions ? " がリアクション" : " がいいね"} />
+            {item.reactions?.slice(0, 6).map((r) => (
+              <ReactionGlyph key={r.label} label={r.label} url={r.url} size={18} />
+            ))}
+          </View>
           <TargetQuote id={item.targetId} />
         </>
       ) : item.type === "repost" ? (
@@ -137,9 +144,11 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
       ) : (
         <>
           <Txt className="text-[14px] leading-[22px]">
-            <Name pubkey={item.actors[0]} />：
+            <Name pubkey={item.actors[0]} />
+            {item.type === "quote" ? " が引用：" : "："}
           </Txt>
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} />
+          {item.type === "quote" ? <TargetQuote id={item.targetId} /> : null}
         </>
       )}
     </Pressable>
@@ -173,7 +182,7 @@ export default function AlertsScreen() {
       Object.values(items)
         .filter((i) => !i.actors.every((a) => muted.includes(a)))
         .filter((i) =>
-          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" : i.type === filter,
+          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
         )
         .sort((a, b) => b.createdAt - a.createdAt),
     [items, filter, muted],

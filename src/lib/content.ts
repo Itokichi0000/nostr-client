@@ -12,7 +12,8 @@ export type Segment =
   | { type: "note"; id: string; raw: string }
   | { type: "address"; naddr: string; raw: string }
   | { type: "hashtag"; tag: string }
-  | { type: "emoji"; shortcode: string; url: string };
+  | { type: "emoji"; shortcode: string; url: string }
+  | { type: "invoice"; pr: string };
 
 /** 文の中に並ぶもの（それ以外はブロックとして縦に並べる） */
 export type InlineSegment = Extract<Segment, { type: "text" | "link" | "mention" | "hashtag" | "emoji" }>;
@@ -22,13 +23,14 @@ export type Block =
   | { type: "images"; images: Extract<Segment, { type: "image" }>[] }
   | { type: "video"; url: string }
   | { type: "note"; id: string; raw: string }
-  | { type: "address"; naddr: string; raw: string };
+  | { type: "address"; naddr: string; raw: string }
+  | { type: "invoice"; pr: string };
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|heic)(\?.*)?$/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v|m3u8)(\?.*)?$/i;
 
 const TOKEN =
-  /(https?:\/\/[^\s<>"]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)/gi;
+  /(https?:\/\/[^\s<>"]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)|((?:lightning:)?ln(?:bc|tb|bcrt)[0-9]*[munp]?1[02-9ac-hj-np-z]{50,})/gi;
 
 function decodeRef(raw: string): Segment | null {
   try {
@@ -119,6 +121,8 @@ export function parseContent(content: string, tags: Tags = []): Segment[] {
       else pushText(m[2]);
     } else if (m[3]) {
       out.push({ type: "hashtag", tag: m[3].slice(1) });
+    } else if (m[5]) {
+      out.push({ type: "invoice", pr: m[5].replace(/^lightning:/i, "").toLowerCase() });
     } else if (m[4]) {
       const url = emojis.get(m[4].slice(1, -1));
       if (url) out.push({ type: "emoji", shortcode: m[4].slice(1, -1), url });
@@ -154,6 +158,9 @@ export function toBlocks(segments: Segment[]): Block[] {
         break;
       case "address":
         blocks.push({ type: "address", naddr: seg.naddr, raw: seg.raw });
+        break;
+      case "invoice":
+        blocks.push({ type: "invoice", pr: seg.pr });
         break;
       default:
         if (last?.type === "text") last.segments.push(seg);
@@ -283,4 +290,33 @@ export function contentWarning(tags: Tags): string | null {
   const t = tags.find((x) => x[0] === "content-warning");
   if (!t) return null;
   return t[1]?.trim() || "";
+}
+
+/** BOLT11 の請求書から金額（sats）を読む。金額が入っていなければ undefined */
+export function invoiceSats(pr: string): number | undefined {
+  const m = pr.toLowerCase().match(/^ln(?:bc|tb|bcrt)(\d+)([munp])?1/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const btc = { m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12 }[m[2] as "m" | "u" | "n" | "p"] ?? 1;
+  return Math.round(n * btc * 1e8);
+}
+
+/** 本文の最初のリンク（プレビューを出す候補） */
+export function firstLink(blocks: Block[]): string | undefined {
+  for (const b of blocks) {
+    if (b.type !== "text") continue;
+    const link = b.segments.find((s) => s.type === "link");
+    if (link && link.type === "link") return link.url;
+  }
+  return undefined;
+}
+
+/** naddr が指すイベントの種類（kind）。読めなければ undefined */
+export function addressKind(naddr: string): number | undefined {
+  try {
+    const d = nip19.decode(naddr.replace(/^nostr:/i, ""));
+    return d.type === "naddr" ? d.data.kind : undefined;
+  } catch {
+    return undefined;
+  }
 }

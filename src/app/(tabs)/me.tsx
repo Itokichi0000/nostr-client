@@ -23,7 +23,10 @@ export default function MeScreen() {
             <>
               <Button label="settings.cfg" variant="accent" onPress={() => router.push("/settings")} />
               {signer !== "readonly" ? (
-                <Button label="プロフィール編集" onPress={() => router.push("/profile-edit")} />
+                <>
+                  <Button icon="edit" label="編集" onPress={() => router.push("/profile-edit")} />
+                  <Button icon="bookmark" label="ブックマーク" onPress={() => router.push("/bookmarks")} />
+                </>
               ) : null}
             </>
           }

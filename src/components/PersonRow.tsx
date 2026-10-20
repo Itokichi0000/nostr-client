@@ -1,0 +1,81 @@
+import { NDKKind } from "@nostr-dev-kit/ndk";
+import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+
+import { feedback } from "@/lib/feedback";
+import { displayName } from "@/lib/format";
+import { setFollow } from "@/nostr/actions";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { Avatar } from "./Avatar";
+import { Button } from "./Button";
+import { handleOf } from "./note/NoteRow";
+import { toast } from "./overlay/Toast";
+import { Txt } from "./Txt";
+
+/** フォローする・外すの小さなボタン（自分には出さない） */
+export function FollowButton({ pubkey }: { pubkey: string }) {
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const follows = useFollows();
+  const contacts = useNDKSessionEvent(NDKKind.Contacts);
+  const [busy, setBusy] = useState(false);
+  if (!canSign || pubkey === me) return null;
+  const following = follows.has(pubkey);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await setFollow(contacts, pubkey, !following);
+      feedback.sent();
+      toast(following ? "フォローを外しました" : "フォローしました");
+    } catch (e) {
+      feedback.error();
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button
+      size="sm"
+      icon={following ? "check" : "user-plus"}
+      label={following ? "フォロー中" : "フォロー"}
+      variant={following ? "selected" : "outline"}
+      disabled={busy}
+      onPress={toggle}
+    />
+  );
+}
+
+/** 人の 1 行：アイコン・名前・呼び名・自己紹介の冒頭。押すとプロフィール。右に任意の部品 */
+export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: ReactNode; sub?: ReactNode }) {
+  const profile = useProfileValue(pubkey);
+  const about = typeof profile?.about === "string" ? profile.about.replace(/\s+/g, " ").trim() : "";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+      onPress={() => router.push(`/user/${pubkey}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
+    >
+      <Avatar pubkey={pubkey} size={40} />
+      <View className="flex-1 gap-[2px]">
+        <Txt tone="encre" className="text-[15px]" numberOfLines={1}>
+          {displayName(profile, pubkey)}
+        </Txt>
+        <Txt tone="dim" className="text-[11px]" numberOfLines={1}>
+          {handleOf(profile, pubkey)}
+        </Txt>
+        {sub ??
+          (about ? (
+            <Txt tone="dim" className="text-[12px]" numberOfLines={1}>
+              {about}
+            </Txt>
+          ) : null)}
+      </View>
+      {right}
+    </Pressable>
+  );
+}

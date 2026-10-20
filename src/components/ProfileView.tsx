@@ -17,7 +17,7 @@ import { Avatar } from "./Avatar";
 import { Loading } from "./Cursor";
 import { Icon } from "./icons/Icon";
 import { ImageViewer, type Img } from "./note/Gallery";
-import { NoteContent } from "./note/NoteContent";
+import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
@@ -170,43 +170,68 @@ function ProfileHeader({
               </Txt>
             </View>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="npub をコピー"
-            onPress={copyNpub}
-            hitSlop={6}
-            className="flex-row items-center gap-[6px]"
-          >
-            <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
-              {npub}
-            </Txt>
-            <Icon name="copy" size={16} tone="dim" />
-          </Pressable>
+          <View className="flex-row items-center gap-[12px]">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="npub をコピー"
+              onPress={copyNpub}
+              hitSlop={6}
+              className="flex-1 flex-row items-center gap-[6px]"
+            >
+              <Txt tone="dim" className="flex-1 text-[11px]" numberOfLines={1} ellipsizeMode="middle">
+                {npub}
+              </Txt>
+              <Icon name="copy" size={16} tone="dim" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="QR コードを表示"
+              onPress={() => router.push(`/qr/${pubkey}`)}
+              hitSlop={6}
+            >
+              <Icon name="qr" size={16} tone="dim" />
+            </Pressable>
+          </View>
         </View>
 
         {about ? <NoteContent event={aboutEvent} collapse /> : null}
 
-        {website || lud16 || contacts ? (
-          <View className="gap-[6px]">
-            {website ? (
-              <InfoRow
-                icon="globe"
-                text={shortLink(website)}
-                onPress={() =>
-                  Linking.openURL(/^https?:\/\//.test(website) ? website : `https://${website}`).catch(() => {})
-                }
-              />
-            ) : null}
-            {lud16 ? <InfoRow icon="zap" text={lud16} /> : null}
-            {contacts ? (
+        <View className="gap-[6px]">
+          {website ? (
+            <InfoRow
+              icon="globe"
+              text={shortLink(website)}
+              onPress={() =>
+                Linking.openURL(/^https?:\/\//.test(website) ? website : `https://${website}`).catch(() => {})
+              }
+            />
+          ) : null}
+          {lud16 ? <InfoRow icon="zap" text={lud16} /> : null}
+          <View className="flex-row gap-[16px]">
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
+              hitSlop={6}
+            >
               <Txt tone="dim" className="text-[13px]">
-                <Txt className="text-[13px]">{formatNumber(following.length)}</Txt> フォロー中
+                <Txt className="text-[13px]">{contacts ? formatNumber(following.length) : "-"}</Txt> フォロー中
               </Txt>
-            ) : null}
+            </Pressable>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+              hitSlop={6}
+            >
+              <Txt tone="encre" className="text-[13px]">
+                フォロワー
+              </Txt>
+            </Pressable>
           </View>
-        ) : null}
+        </View>
 
         {actions ? <View className="flex-row flex-wrap gap-[6px]">{actions}</View> : null}
+
+        <PinnedNotes pubkey={pubkey} />
       </View>
 
       {/* 投稿・返信も・画像の切り替え */}
@@ -240,6 +265,34 @@ function ProfileHeader({
       {avatarOpen && picture ? (
         <ImageViewer images={[{ url: picture }]} start={0} onClose={() => setAvatarOpen(false)} />
       ) : null}
+    </View>
+  );
+}
+
+/** ピン留めした投稿（NIP-51 kind 10001）。新しく留めたものから 3 件まで */
+function PinnedNotes({ pubkey }: { pubkey: string }) {
+  const pins = useEvent({ kinds: [NDKKind.PinList], authors: [pubkey] }, undefined, [pubkey]);
+  const ids = useMemo(
+    () =>
+      (pins?.tags ?? [])
+        .filter((t) => t[0] === "e" && t[1])
+        .map((t) => t[1])
+        .reverse()
+        .slice(0, 3),
+    [pins],
+  );
+  if (ids.length === 0) return null;
+  return (
+    <View className="gap-[6px]">
+      <View className="flex-row items-center gap-[6px]">
+        <Icon name="pin" size={16} tone="braise" />
+        <Txt tone="braise" className="text-[12px]">
+          ピン留め
+        </Txt>
+      </View>
+      {ids.map((id) => (
+        <QuoteCard key={id} id={id} depth={0} />
+      ))}
     </View>
   );
 }

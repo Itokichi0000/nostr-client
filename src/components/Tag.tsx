@@ -2,7 +2,7 @@ import { View } from "react-native";
 
 import { Txt } from "./Txt";
 
-export type TagKind = "zap" | "like" | "reply" | "repost" | "mention" | "legacy";
+export type TagKind = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "legacy";
 
 const STYLE: Record<TagKind, { box: string; tone: "papier" | "braise" | "creme" | "dim" }> = {
   // ZAP は encre 塗り、LIKE は braise 枠、REPLY は creme 枠、REPOST・MENTION は dim 枠
@@ -11,6 +11,7 @@ const STYLE: Record<TagKind, { box: string; tone: "papier" | "braise" | "creme" 
   reply: { box: "border border-creme px-[5px]", tone: "creme" },
   repost: { box: "border border-dim px-[5px]", tone: "dim" },
   mention: { box: "border border-dim px-[5px]", tone: "dim" },
+  quote: { box: "border border-dim px-[5px]", tone: "dim" },
   legacy: { box: "border border-dim px-[4px]", tone: "dim" },
 };
 

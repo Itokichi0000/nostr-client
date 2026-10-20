@@ -232,8 +232,10 @@ export default function SettingsScreen() {
               <OnOff label="本文を読みやすい書体に" value={prefs.readableFont} onChange={prefs.setReadableFont} />
               <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
               <OnOff label="iOS 標準の画面切り替え" value={prefs.nativeTransitions} onChange={prefs.setNativeTransitions} />
+              <OnOff label="リンクのプレビュー" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
+              <OnOff label="フォローの TL に返信も出す" value={prefs.showReplies} onChange={prefs.setShowReplies} />
               <Note>
-                本文を読みやすい書体にすると、投稿・自己紹介・DM の文だけ端末の標準の書体（ヒラギノ）で表示します（見出しやメニューはドットのまま）。ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。
+                本文を読みやすい書体にすると、投稿・自己紹介・DM の文だけ端末の標準の書体（ヒラギノ）で表示します（見出しやメニューはドットのまま）。ブラウン管効果は画面の縁の暗さと走査線。効果音はマナーモード中は鳴りません。iOS 標準の画面切り替えをオンにすると、画面が横にすべって開き、左端からのスワイプで戻れます（オフはコマ送り）。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
               </Note>
             </Section>
 

@@ -28,10 +28,12 @@ export function normalizeMentions(content: string): string {
 }
 
 /** 新規投稿・返信（kind 1） */
-export async function publishNote(content: string, replyTo?: NDKEvent): Promise<NDKEvent> {
+export async function publishNote(content: string, replyTo?: NDKEvent, extraTags: NDKTag[] = []): Promise<NDKEvent> {
   requireSigner();
   const event = replyTo ? replyTo.reply() : new NDKEvent(ndk, { kind: NDKKind.Text });
   event.content = normalizeMentions(content.trim());
+  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
+  event.tags.push(...extraTags);
   await event.publish();
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
   return event;
@@ -43,8 +45,8 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
   return next;
 };
 
-/** いいね・絵文字のリアクション（kind 7）。content は + か絵文字 */
-export async function reactTo(target: NDKEvent, content = "+"): Promise<void> {
+/** いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL */
+export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
   requireSigner();
   const label = reactionLabel(content);
   bumpStats(target.id, (s) => ({
@@ -55,9 +57,15 @@ export async function reactTo(target: NDKEvent, content = "+"): Promise<void> {
     emojis: addEmoji(s.emojis, label, 1),
   }));
   try {
-    const reaction = await target.react(content, true);
+    const reaction = await target.react(content, false);
+    if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
+    await reaction.publish();
     markCounted(reaction.id);
-    bumpStats(target.id, (s) => ({ ...s, myReactionId: reaction.id }));
+    bumpStats(target.id, (s) => ({
+      ...s,
+      myReactionId: reaction.id,
+      emojiUrls: emoji ? { ...s.emojiUrls, [label]: emoji.url } : s.emojiUrls,
+    }));
   } catch (e) {
     bumpStats(target.id, (s) => ({
       ...s,
@@ -118,11 +126,58 @@ export async function repost(target: NDKEvent): Promise<void> {
   requireSigner();
   bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
   try {
-    await target.repost(true);
+    const ev = await target.repost(true);
+    markCounted(ev.id);
+    bumpStats(target.id, (s) => ({ ...s, myRepostId: ev.id }));
   } catch (e) {
     bumpStats(target.id, (s) => ({ ...s, reposts: Math.max(0, s.reposts - 1), repostedByMe: false }));
     throw e;
   }
+}
+
+/** 自分のリポストを取り消す（NIP-09） */
+export async function unrepost(target: NDKEvent): Promise<void> {
+  requireSigner();
+  const before = useStatsStore.getState().byId[target.id];
+  const id = before?.myRepostId;
+  if (!id) throw new Error("取り消すリポストが見つかりません。少し待ってからもう一度お試しください");
+  bumpStats(target.id, (s) => ({
+    ...s,
+    reposts: Math.max(0, s.reposts - 1),
+    repostedByMe: false,
+    myRepostId: undefined,
+  }));
+  try {
+    const deletion = new NDKEvent(ndk, {
+      kind: NDKKind.EventDeletion,
+      content: "",
+      tags: [
+        ["e", id],
+        ["k", String(NDKKind.Repost)],
+      ],
+    });
+    await deletion.publish();
+    useDeleted.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
+  } catch (e) {
+    if (before) bumpStats(target.id, () => before);
+    throw e;
+  }
+}
+
+export type ReportReason = "spam" | "nudity" | "impersonation" | "illegal" | "profanity" | "other";
+
+/** 通報（NIP-56 kind 1984）。公開されるので、理由だけを付ける */
+export async function report(target: NDKEvent, reason: ReportReason): Promise<void> {
+  requireSigner();
+  const ev = new NDKEvent(ndk, {
+    kind: NDKKind.Report,
+    content: "",
+    tags: [
+      ["e", target.id, reason],
+      ["p", target.pubkey],
+    ],
+  });
+  await ev.publish();
 }
 
 /**

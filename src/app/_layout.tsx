@@ -71,6 +71,11 @@ function Shell() {
           <Stack.Screen name="tag/[tag]" />
           <Stack.Screen name="search" />
           <Stack.Screen name="profile-edit" />
+          <Stack.Screen name="bookmarks" />
+          <Stack.Screen name="article/[naddr]" />
+          <Stack.Screen name="qr/[pubkey]" />
+          <Stack.Screen name="reactions/[id]" />
+          <Stack.Screen name="follows/[pubkey]" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="compose" />
           <Stack.Screen name="dm/[pubkey]" />

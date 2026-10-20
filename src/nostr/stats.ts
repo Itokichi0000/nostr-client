@@ -11,12 +11,16 @@ export type NoteStats = {
   zapSats: number;
   likedByMe: boolean;
   repostedByMe: boolean;
+  /** 自分のリポスト（取り消すときに消すイベント） */
+  myRepostId?: string;
   zappedByMe: boolean;
   /** 自分のリアクション（取り消すときに消すイベント）と、その中身（+ や絵文字） */
   myReactionId?: string;
   myReaction?: string;
   /** リアクションの中身ごとの数（+ は ♥ として数える） */
   emojis: Record<string, number>;
+  /** カスタム絵文字のリアクション（:shortcode:）の画像 */
+  emojiUrls: Record<string, string>;
 };
 
 const EMPTY: NoteStats = {
@@ -28,6 +32,7 @@ const EMPTY: NoteStats = {
   repostedByMe: false,
   zappedByMe: false,
   emojis: {},
+  emojiUrls: {},
 };
 
 /** リアクションの中身を表示用にそろえる（+ と空は ♥、:shortcode: はそのまま） */
@@ -98,13 +103,18 @@ function apply(event: NDKEvent, ids: Set<string>, me: string | null) {
         case NDKKind.Repost:
         case NDKKind.GenericRepost:
           cur.reposts += 1;
-          if (event.pubkey === me) cur.repostedByMe = true;
+          if (event.pubkey === me) {
+            cur.repostedByMe = true;
+            cur.myRepostId = event.id;
+          }
           break;
         case NDKKind.Reaction: {
           if (event.content === "-") break;
           cur.likes += 1;
           const label = reactionLabel(event.content);
           cur.emojis = { ...cur.emojis, [label]: (cur.emojis[label] ?? 0) + 1 };
+          const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
+          if (custom) cur.emojiUrls = { ...cur.emojiUrls, [label]: custom[2] };
           if (event.pubkey === me) {
             cur.likedByMe = true;
             cur.myReactionId = event.id;

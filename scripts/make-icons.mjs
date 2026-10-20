@@ -206,6 +206,17 @@ const ICONS = {
   "user-x": { src: "avatar-square-x" },
   mute: { src: "bell-off" },
   key: { src: "key" },
+  flag: { src: "flag" },
+  pin: { src: "map-pin" },
+  list: { src: "bulletlist" },
+  qr: { src: "qr-code" },
+  article: { src: "article" },
+  trending: { src: "trending-up" },
+  server: { src: "server" },
+  "image-plus": { src: "image-2-plus" },
+  eye: { src: "eye" },
+  users: { src: "human" },
+  switch: { src: "switch" },
 };
 
 /** 行ごとの連続した塗りを長方形にし、同じ幅のものは縦にまとめて 1 本のパスにする */

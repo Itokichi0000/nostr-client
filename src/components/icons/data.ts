@@ -42,6 +42,17 @@ export const ICON_PATHS = {
   "user-x": "M4 2h16v2h-16zM2 4h2v16h-2zM20 4h2v10h-2zM10 6h4v2h-4zM8 8h2v4h-2zM14 8h2v4h-2zM10 12h4v2h-4zM8 16h6v2h-6zM16 16h2v2h-2zM20 16h2v2h-2zM6 18h2v2h-2zM18 18h2v2h-2zM4 20h10v2h-10zM16 20h2v2h-2zM20 20h2v2h-2z",
   "mute": "M3 2h2v2h-2zM9 2h6v2h-6zM5 4h2v2h-2zM15 4h2v2h-2zM5 6h4v2h-4zM17 6h2v6h-2zM5 8h2v5h-2zM9 8h2v2h-2zM11 10h2v2h-2zM13 12h2v2h-2zM3 13h2v2h-2zM15 14h2v1h-2zM3 15h14v1h-14zM3 16h16v1h-16zM17 17h2v1h-2zM8 18h2v2h-2zM14 18h2v2h-2zM19 18h2v2h-2zM10 20h4v2h-4z",
   "key": "M3 6h8v2h-8zM1 8h2v8h-2zM11 8h2v1h-2zM11 9h12v2h-12zM5 10h4v4h-4zM21 11h2v2h-2zM11 13h6v2h-6zM19 13h4v2h-4zM11 15h2v1h-2zM15 15h2v1h-2zM19 15h2v1h-2zM3 16h8v2h-8zM17 16h4v2h-4z",
+  "flag": "M4 2h2v2h-2zM4 4h16v2h-16zM4 6h2v6h-2zM16 6h2v2h-2zM14 8h2v2h-2zM16 10h2v2h-2zM4 12h16v2h-16zM4 14h2v8h-2z",
+  "pin": "M7 2h10v2h-10zM5 4h2v2h-2zM17 4h2v2h-2zM3 6h2v8h-2zM10 6h4v2h-4zM19 6h2v8h-2zM8 8h2v4h-2zM14 8h2v4h-2zM10 12h4v2h-4zM5 14h2v3h-2zM17 14h2v3h-2zM7 17h2v2h-2zM15 17h2v2h-2zM9 19h2v2h-2zM13 19h2v2h-2zM11 21h2v2h-2z",
+  "list": "M4 5h2v2h-2zM10 5h12v2h-12zM2 7h2v2h-2zM6 7h2v2h-2zM4 9h2v2h-2zM10 9h8v2h-8zM4 13h2v2h-2zM10 13h12v2h-12zM2 15h2v2h-2zM6 15h2v2h-2zM4 17h2v2h-2zM10 17h8v2h-8z",
+  "qr": "M4 2h3v2h-3zM11 2h2v2h-2zM17 2h3v2h-3zM2 4h2v3h-2zM7 4h2v3h-2zM15 4h2v3h-2zM20 4h2v3h-2zM11 6h2v5h-2zM4 7h3v2h-3zM17 7h3v2h-3zM2 11h2v2h-2zM6 11h5v2h-5zM15 11h3v2h-3zM20 11h2v2h-2zM4 15h3v2h-3zM11 15h2v2h-2zM17 15h5v2h-5zM2 17h2v3h-2zM7 17h2v3h-2zM15 17h2v5h-2zM11 19h2v3h-2zM4 20h3v2h-3zM20 20h2v2h-2z",
+  "article": "M8 2h12v2h-12zM6 4h2v5h-2zM20 4h2v16h-2zM10 6h8v2h-8zM10 8h2v2h-2zM16 8h2v2h-2zM4 9h4v2h-4zM10 10h8v2h-8zM2 11h2v9h-2zM6 11h2v9h-2zM10 13h8v2h-8zM10 16h4v2h-4zM4 20h16v2h-16z",
+  "trending": "M14 6h8v2h-8zM18 8h4v2h-4zM8 10h2v2h-2zM16 10h2v2h-2zM20 10h2v4h-2zM6 12h2v2h-2zM10 12h2v2h-2zM14 12h2v2h-2zM4 14h2v2h-2zM12 14h2v2h-2zM2 16h2v2h-2z",
+  "server": "M4 3h16v2h-16zM2 5h2v6h-2zM20 5h2v6h-2zM6 7h4v2h-4zM2 11h20v2h-20zM2 13h2v6h-2zM20 13h2v6h-2zM6 15h4v2h-4zM4 19h16v2h-16z",
+  "image-plus": "M4 2h10v2h-10zM18 2h2v2h-2zM2 4h2v16h-2zM16 4h6v2h-6zM8 6h2v2h-2zM18 6h2v2h-2zM6 8h2v2h-2zM10 8h2v2h-2zM8 10h2v2h-2zM14 10h2v2h-2zM20 10h2v4h-2zM12 12h2v2h-2zM16 12h2v2h-2zM10 14h2v2h-2zM18 14h4v2h-4zM8 16h2v2h-2zM20 16h2v4h-2zM6 18h2v2h-2zM4 20h16v2h-16z",
+  "eye": "M8 4h8v2h-8zM4 6h4v2h-4zM16 6h4v2h-4zM2 8h2v2h-2zM10 8h4v2h-4zM20 8h2v2h-2zM0 10h2v4h-2zM8 10h4v2h-4zM14 10h2v2h-2zM22 10h2v4h-2zM8 12h8v2h-8zM2 14h2v2h-2zM10 14h4v2h-4zM20 14h2v2h-2zM4 16h4v2h-4zM16 16h4v2h-4zM8 18h8v2h-8z",
+  "users": "M10 2h4v4h-4zM3 7h18v2h-18zM9 9h2v5h-2zM13 9h2v5h-2zM9 14h6v2h-6zM9 16h2v6h-2zM13 16h2v6h-2z",
+  "switch": "M3 3h2v2h-2zM15 3h6v2h-6zM5 5h2v2h-2zM17 5h4v2h-4zM7 7h2v2h-2zM15 7h2v2h-2zM19 7h2v2h-2zM9 9h2v2h-2zM13 9h2v2h-2zM11 11h2v2h-2zM13 13h2v2h-2zM7 15h2v2h-2zM15 15h2v2h-2zM19 15h2v2h-2zM5 17h2v2h-2zM17 17h4v2h-4zM3 19h2v2h-2zM15 19h6v2h-6z",
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

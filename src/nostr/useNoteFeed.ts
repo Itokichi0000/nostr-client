@@ -117,8 +117,11 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
     const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
     relaySetRef.current = relaySet;
 
-    // 全文検索（NIP-50）は端末のキャッシュでは絞り込めない（search を無視して全部返す）ので、リレーだけに聞く
-    const cacheUsage = f.search ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
+    // 全文検索（NIP-50）は端末のキャッシュでは絞り込めない（search を無視して全部返す）ので、リレーだけに聞く。
+    // リレーを決めて読む全体のフィードも、端末のキャッシュ（ほかのリレーで見た投稿）を混ぜない
+    const relayScoped = relaySet && !f.authors && !f.ids;
+    const cacheUsage =
+      f.search || relayScoped ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
     cacheUsageRef.current = cacheUsage;
     const refreshTimer = setTimeout(() => update({ refreshing: false }), REFRESH_TIMEOUT_MS);
     const sub = ndk.subscribe(
