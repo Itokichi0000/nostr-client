@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Noroshi</title>
+  <!-- 48px 以下（favicon など）向けの簡略版。奥の丘を省き、煙と炎を大きくしている -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1550"/>
+      <stop offset="1" stop-color="#5a2a9e"/>
+    </linearGradient>
+    <clipPath id="squircle"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <path d="M-20 380 Q220 300 540 420 V540 H-20 Z" fill="#1a0c33"/>
+    <circle cx="232" cy="212" r="44" fill="#f3ecff"/>
+    <circle cx="272" cy="144" r="52" fill="#f3ecff" opacity=".82"/>
+    <circle cx="316" cy="92" r="48" fill="#f3ecff" opacity=".6"/>
+    <path d="M212 268 C248 304 250 334 212 354 C174 334 176 304 212 268 Z" fill="#ff8a3d"/>
+    <path d="M212 302 C228 320 228 338 212 348 C196 338 196 320 212 302 Z" fill="#ffd166"/>
+  </g>
+</svg>
