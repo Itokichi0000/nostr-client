@@ -362,6 +362,27 @@ Noroshi らしさ（ここを崩さない）：
 - Clave でログインしている場合、いいね・DM の復号で Clave の確認が出るか。出ないまま 45 秒たつとエラーを出す
 - 「表示がおかしい」の残り：Web 版（390×844）では上の区切り線以外に崩れは見つからなかった。iPhone でだけ起きている崩れがあれば、スクリーンショットで場所を確かめる
 
+### 10-5. 全体の点検（2026-10-20、ブランチ `claude/determined-cori-abes75`）
+
+本人の依頼「まだバグが多い。一つ一つ確かめて修正して」。コードの点検（タイムライン／投稿・プロフィール／DM・通知・設定の 3 つに分けて、NDK のソースと突き合わせた）と、Web 版＋開発リレーでの操作（投稿・返信・返信への返信・いいねと取り消し・リポスト・DM 送信・フォロー・検索・設定）で確かめた。リレーに届いたイベントのタグも見て確かめた。
+
+NDK まわりで気をつけること（同じ不具合を作らないために）：
+
+- `NDKEvent.reply()` は返信先の e タグ（返信先自身の reply 印も）を写すので使わない。`actions.ts` の `replyTags` で NIP-10 の root / reply を組み立てる
+- `@nostr-dev-kit/react` の `useEvent` は対象が変わっても取り直さない。`eventCache.ts` の `useFetchEvent` / `useNote` を使う
+- `NDKRelaySet.fromRelayUrls` でふだんつないでいないリレーを使うと、NDK が 30 秒で切る。続けて使うリレーは `ndk.addExplicitRelay` でつなぎ、使い終わったら外す（DM 用リレー・日本語／リレーのフィード）
+- iPhone は裏にいる間に接続が切れ、NDK はつなぎ直しても購読を送り直さない。長く続ける購読は、戻ったとき（AppState）に作り直す（`useNoteFeed`・`Services`）
+- 署名を待つところには必ず上限を付ける（`signers.ts` の `signEvent`・`signAndPublishReplaceable`・`withSignerTimeout`）。`publishReplaceable()` や `publish()` に署名を任せない
+- `NDKNip46Signer.stop()` は、つながった署名者に呼ばない（返事を受け取れなくなる）
+- iOS のシート（`presentation: "modal"`）の中では KeyboardAvoidingView が効かない。`useKeyboardInset` を使う
+
+【要確認】（実機で確かめてほしいこと）：
+
+- Clave の nostrconnect:// で、承認してアプリに戻ったときにログインが終わるか（裏にいる間に返事を取りこぼすと進まない。そのときは「やめる」→ bunker:// を使う）
+- アプリを数分閉じてから戻ったとき、タイムライン・通知・DM の新着が続けて届くか
+- 投稿画面で、キーボードを出したときに「のろしを上げる」が見えるか
+- 初めて DM を読み込んだとき、過去の DM は既読として始まる（全部が未読のバッジにならないように）。それでよいか
+
 ---
 
 ## 付録A 画面の見本（HTML）
