@@ -44,12 +44,22 @@ export class NDKBiometricKeySigner implements NDKSigner {
     await SecureStore.deleteItemAsync(keyName(pubkey)).catch(() => {});
   }
 
+  private unlocking?: Promise<NDKPrivateKeySigner>;
+
   private async unlock(): Promise<NDKPrivateKeySigner> {
     if (this.unlocked && this.unlocked.until > Date.now()) {
       // 続けて使っている間（DM をまとめて復号するときなど）は、そのたびに Face ID を出さない
       this.unlocked.until = Date.now() + UNLOCK_MS;
       return this.unlocked.signer;
     }
+    // 同時に何か所から頼まれても（DM の送信は 2 通を同時に包むなど）、Face ID は 1 回だけ出す
+    this.unlocking ??= this.readKey().finally(() => {
+      this.unlocking = undefined;
+    });
+    return this.unlocking;
+  }
+
+  private async readKey(): Promise<NDKPrivateKeySigner> {
     const hex = await SecureStore.getItemAsync(keyName(this.pubkey), {
       requireAuthentication: true,
       authenticationPrompt: "署名のために Face ID で確認します",

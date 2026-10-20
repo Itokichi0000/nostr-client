@@ -1,5 +1,5 @@
 import { NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
-import { useNDKSessionLogin } from "@nostr-dev-kit/react";
+import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
@@ -17,6 +17,8 @@ import { goBack } from "@/lib/nav";
 import { useAccount, useSwitchAccount } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
+import { sessionStorage } from "@/nostr/sessionStorage";
+import { withSignerTimeout } from "@/nostr/signers";
 
 /** リモート署名で求める権限（NIP-46 perms） */
 const PERMS = [
@@ -111,16 +113,28 @@ export default function LoginScreen() {
   const [bunker, setBunker] = useState("");
   const [nsec, setNsec] = useState("");
   const [connectUri, setConnectUri] = useState<string | null>(null);
+  // 接続できる前の（承認待ちの）リモート署名。ログインできたら null にする
+  // （画面を閉じるときに止めるのはこれだけ。つながった署名者を止めると、署名の返事を受け取れなくなる）
   const pendingSigner = useRef<NDKNip46Signer | null>(null);
 
-  // 画面を離れたら待ち受け中のリモート署名を止める
+  // 画面を離れたら、承認待ちのまま終わったリモート署名を止める
   useEffect(() => () => pendingSigner.current?.stop(), []);
 
+  const cancelNostrConnect = () => {
+    pendingSigner.current?.stop();
+    pendingSigner.current = null;
+    setConnectUri(null);
+  };
+
   const finish = async (signerOrPubkey: NDKSigner | string) => {
-    const pubkey =
-      typeof signerOrPubkey === "string"
-        ? (await login(ndk.getUser({ pubkey: signerOrPubkey }), true), signerOrPubkey)
-        : await login(signerOrPubkey, true);
+    const signer = typeof signerOrPubkey === "string" ? null : signerOrPubkey;
+    const pubkey = signer
+      ? await login(signer, true)
+      : (await login(ndk.getUser({ pubkey: signerOrPubkey as string }), true), signerOrPubkey as string);
+    // 次に開いたときも同じログインで使えるよう、ここで保存する（NDK の自動保存は、同じ人で
+    // ログインし直したときや、読み取り専用から署名方式に変えたときに保存しないことがある）
+    await addOrUpdateStoredSession(sessionStorage, pubkey, signer?.toPayload() || undefined);
+    storeActivePubkey(sessionStorage, pubkey);
     feedback.sent();
     switchAccount(pubkey);
     if (adding) goBack();
@@ -151,27 +165,50 @@ export default function LoginScreen() {
       if (!/^bunker:\/\//.test(bunker.trim()) && !bunker.includes("@")) {
         throw new Error("bunker:// から始まる接続文字列を貼り付けてください");
       }
+      pendingSigner.current?.stop();
       const signer = NDKNip46Signer.bunker(ndk, bunker.trim());
       pendingSigner.current = signer;
       signer.on("authUrl", (url: string) => Linking.openURL(url).catch(() => {}));
-      await signer.blockUntilReady();
+      try {
+        await withSignerTimeout(signer.blockUntilReady(), 120_000);
+      } catch (e) {
+        signer.stop();
+        pendingSigner.current = null;
+        throw e;
+      }
+      pendingSigner.current = null;
       await finish(signer);
       setBunker("");
     });
 
-  const startNostrConnect = () =>
-    run(async () => {
-      pendingSigner.current?.stop();
-      const signer = NDKNip46Signer.nostrconnect(ndk, NIP46_RELAY, undefined, {
-        name: "Noroshi",
-        perms: PERMS,
-      });
-      pendingSigner.current = signer;
-      setConnectUri(signer.nostrConnectUri ?? null);
-      // 署名アプリで承認されるまで待つ
-      await signer.blockUntilReady();
-      await finish(signer);
+  /**
+   * 署名アプリで承認されるまで待つ。待っている間もほかのログイン方法は使えるようにし（busy にしない）、
+   * 「やめる」で取り消せる
+   */
+  const startNostrConnect = async () => {
+    setError(null);
+    pendingSigner.current?.stop();
+    const signer = NDKNip46Signer.nostrconnect(ndk, NIP46_RELAY, undefined, {
+      name: "Noroshi",
+      perms: PERMS,
     });
+    pendingSigner.current = signer;
+    setConnectUri(signer.nostrConnectUri ?? null);
+    try {
+      await signer.blockUntilReady();
+      if (pendingSigner.current !== signer) return; // やめた・作り直した
+      pendingSigner.current = null;
+      setBusy(true);
+      await finish(signer);
+    } catch (e) {
+      if (pendingSigner.current !== signer) return;
+      feedback.error();
+      setError(e instanceof Error ? e.message : String(e));
+      cancelNostrConnect();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const loginLocal = () =>
     run(async () => {
@@ -217,9 +254,10 @@ export default function LoginScreen() {
                   <View className="flex-row flex-wrap gap-[6px]">
                     <Button label="署名アプリで開く" variant="primary" onPress={() => Linking.openURL(connectUri).catch(() => {})} />
                     <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri)} />
+                    <Button label="やめる" onPress={cancelNostrConnect} />
                   </View>
-                  <Txt tone="sub" className="text-[11px]">
-                    承認を待っています…
+                  <Txt tone="sub" className="text-[11px] leading-[17px]">
+                    承認を待っています…{"\n"}署名アプリで承認したらこの画面に戻ってください。進まないときは「やめる」で作り直すか、下の bunker:// を使ってください
                   </Txt>
                 </View>
               ) : (

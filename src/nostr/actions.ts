@@ -13,7 +13,7 @@ import { create } from "zustand";
 
 import { pubkeyFromInput } from "@/lib/format";
 import { ndk } from "./ndk";
-import { withSignerTimeout } from "./signers";
+import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 
 export class NotSignedInError extends Error {
@@ -26,9 +26,35 @@ function requireSigner() {
   if (!ndk.signer) throw new NotSignedInError();
 }
 
-/** 署名する（署名アプリが返事をしないときは待ち続けずに知らせる） */
-async function sign(event: NDKEvent): Promise<void> {
-  await withSignerTimeout(event.sign());
+const sign = signEvent;
+
+/**
+ * 返信のタグ（NIP-10 の root / reply 印）。NDK の reply() は返信先の e タグ（返信先自身の reply 印も）を
+ * そのまま写すため、返信への返信がひとつ上の投稿への返信として扱われてしまう。そこで自分で組み立てる：
+ * スレッドの最初の投稿に root、返信先に reply。p タグは返信先の人を先頭に、返信先の p タグを重複なしで続ける
+ */
+function replyTags(parent: NDKEvent, me: string | undefined): NDKTag[] {
+  const hint = (e: NDKEvent) => e.relay?.url ?? "";
+  const eTags = parent.tags.filter((t) => t[0] === "e" && t[1]);
+  // root の印。印のない古い形式なら最初の e タグが root
+  const rootTag = eTags.find((t) => t[3] === "root") ?? (eTags.some((t) => t[3]) ? undefined : eTags[0]);
+  const tags: NDKTag[] = [];
+  if (rootTag && rootTag[1] !== parent.id) {
+    tags.push(["e", rootTag[1], rootTag[2] ?? "", "root", ...(rootTag[4] ? [rootTag[4]] : [])]);
+    tags.push(["e", parent.id, hint(parent), "reply", parent.pubkey]);
+  } else {
+    tags.push(["e", parent.id, hint(parent), "root", parent.pubkey]);
+  }
+  const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
+  for (const p of new Set(people)) if (p !== me) tags.push(["p", p]);
+  return tags;
+}
+
+/** 本文のハッシュタグ（NIP-24 では t タグは小文字にする。NDK は大文字のまま付けるので自分で付ける） */
+const HASHTAG = /(?<=\s|^)#([^\s!@#$%^&*()=+./,[{\]};:'"?><]+)/g;
+function hashtagTags(content: string): NDKTag[] {
+  const set = new Set([...content.matchAll(HASHTAG)].map((m) => m[1].toLowerCase()));
+  return [...set].map((t) => ["t", t]);
 }
 
 /**
@@ -52,11 +78,14 @@ export async function publishNote(
   onDelivery?: (d: Delivery) => void,
 ): Promise<NDKEvent> {
   requireSigner();
-  const event = replyTo ? replyTo.reply() : new NDKEvent(ndk, { kind: NDKKind.Text });
+  const event = new NDKEvent(ndk, { kind: NDKKind.Text });
   event.content = normalizeMentions(content.trim());
+  if (replyTo) event.tags.push(...replyTags(replyTo, ndk.signer?.pubkey));
+  event.tags.push(...hashtagTags(event.content));
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
-  await sign(event);
+  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  await withSignerTimeout(event.sign(undefined, { filters: { excludeTypes: ["hashtag"] } }));
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
   const relaySet = await calculateRelaySetFromEvent(ndk, event);
   const targets = [...relaySet.relays].map((r) => r.url);
@@ -157,7 +186,9 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
   if (event.pubkey !== ndk.signer?.pubkey && event.pubkey !== ndk.activeUser?.pubkey) {
     throw new Error("自分の投稿だけ削除できます");
   }
-  await event.delete(undefined, true);
+  const deletion = await event.delete(undefined, false);
+  await sign(deletion);
+  await deletion.publish();
   useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));
 }
 
@@ -218,9 +249,10 @@ export async function report(target: NDKEvent, reason: ReportReason): Promise<vo
     content: "",
     tags: [
       ["e", target.id, reason],
-      ["p", target.pubkey],
+      ["p", target.pubkey, reason],
     ],
   });
+  await sign(ev);
   await ev.publish();
 }
 
@@ -247,7 +279,7 @@ export async function publishRelayList(relays: { url: string; marker: RelayMarke
   list.tags = relays.map(({ url, marker }) =>
     marker === "both" ? ["r", normalizeRelayUrl(url)] : ["r", normalizeRelayUrl(url), marker],
   );
-  await list.publishReplaceable();
+  await signAndPublishReplaceable(list);
 }
 
 /** DM を受け取るリレーの一覧（NIP-17 kind 10050）を公開する */
@@ -258,7 +290,7 @@ export async function publishDmRelayList(relays: string[]): Promise<void> {
     content: "",
     tags: relays.map((url) => ["relay", normalizeRelayUrl(url)]),
   });
-  await event.publishReplaceable();
+  await signAndPublishReplaceable(event);
 }
 
 /** 入力（npub / nprofile / hex / NIP-05）から公開鍵を得る */

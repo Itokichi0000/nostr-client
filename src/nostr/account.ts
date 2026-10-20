@@ -1,7 +1,13 @@
 // ログイン中のアカウント。NDK のセッション（フォロー・プロフィールの購読）とは別に、
 // 「ログイン済みか」を起動直後から同期的に判断するために持つ。
 import { NDKNip46Signer } from "@nostr-dev-kit/ndk";
-import { getActivePubkey, useNDKSessionSessions, useNDKSessionSigners, useNDKSessionSwitch } from "@nostr-dev-kit/react";
+import {
+  getActivePubkey,
+  loadSessionsFromStorage,
+  useNDKSessionSessions,
+  useNDKSessionSigners,
+  useNDKSessionSwitch,
+} from "@nostr-dev-kit/react";
 import { useCallback } from "react";
 import { create } from "zustand";
 
@@ -15,7 +21,10 @@ type Account = {
 
 function bootPubkey(): string | null {
   try {
-    return getActivePubkey(sessionStorage) ?? null;
+    const active = getActivePubkey(sessionStorage);
+    // 保存したログインの記録がない人は、ログインしていない扱いにする（ログイン済みに見えて何もできない状態を避ける）
+    if (!active || !loadSessionsFromStorage(sessionStorage).some((s) => s.pubkey === active)) return null;
+    return active;
   } catch {
     return null;
   }

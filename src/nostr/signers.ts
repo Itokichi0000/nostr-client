@@ -4,7 +4,7 @@
 //   Release ビルドでは画面のファイル（login.tsx）は開くまで読み込まれないので、ここで先に登録する
 // - リモート署名（NIP-46）は作り直しただけでは署名アプリからの返事を受け取らず、署名・復号が永遠に返らない。
 //   作り直したらすぐに返事の待ち受けを始める
-import NDK, { NDKNip46Signer, registerSigner, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
+import NDK, { NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
 
 import "./biometricSigner";
 
@@ -44,4 +44,21 @@ export function withSignerTimeout<T>(promise: Promise<T>, ms = SIGNER_TIMEOUT_MS
       },
     );
   });
+}
+
+/** 署名する（署名アプリが返事をしないときは待ち続けずに知らせる） */
+export async function signEvent(event: NDKEvent): Promise<void> {
+  await withSignerTimeout(event.sign());
+}
+
+/**
+ * 置き換え型のイベント（kind 0・3・10000 番台など）を、時刻を今にして署名してから公開する。
+ * NDK の publishReplaceable は署名を待つ上限がないので使わない
+ */
+export async function signAndPublishReplaceable(event: NDKEvent, minCreatedAt = 0): Promise<void> {
+  event.created_at = Math.max(Math.floor(Date.now() / 1000), minCreatedAt);
+  event.id = "";
+  event.sig = "";
+  await signEvent(event);
+  await event.publish();
 }
