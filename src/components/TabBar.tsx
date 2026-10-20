@@ -9,6 +9,7 @@ import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
+import { explainReadonly } from "./note/noteMenu";
 import { Icon, type IconName } from "./icons/Icon";
 import { Txt } from "./Txt";
 
@@ -108,11 +109,10 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           </Pressable>
         );
       })}
-      {canSign ? (
-        <View style={{ marginTop: -14, marginLeft: 4 }}>
-          <FlameButton onPress={() => router.push("/compose")} />
-        </View>
-      ) : null}
+      {/* 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる） */}
+      <View style={{ marginTop: -14, marginLeft: 4 }}>
+        <FlameButton onPress={canSign ? () => router.push("/compose") : explainReadonly} />
+      </View>
     </View>
   );
 }
