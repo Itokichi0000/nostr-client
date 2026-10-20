@@ -43,12 +43,14 @@ export default function ProfileEditScreen() {
   const { colors } = useTheme();
   const me = useAccount((s) => s.pubkey);
   const [raw, setRaw] = useState<Record<string, unknown> | null>(null);
+  // kind 0 のタグ（NIP-30 の絵文字、NIP-39 の外部アカウントなど）も保存し直すときに残す
+  const rawTags = useRef<string[][]>([]);
   const [found, setFound] = useState<boolean | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
 
-  const fetchLatest = async (): Promise<{ content: Record<string, unknown>; exists: boolean }> => {
+  const fetchLatest = async (): Promise<{ content: Record<string, unknown>; tags: string[][]; exists: boolean }> => {
     // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）
     const event = await Promise.race([
       ndk.fetchEvent(
@@ -57,11 +59,11 @@ export default function ProfileEditScreen() {
       ),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
     ]);
-    if (!event) return { content: {}, exists: false };
+    if (!event) return { content: {}, tags: [], exists: false };
     try {
-      return { content: JSON.parse(event.content) as Record<string, unknown>, exists: true };
+      return { content: JSON.parse(event.content) as Record<string, unknown>, tags: event.tags, exists: true };
     } catch {
-      return { content: {}, exists: true };
+      return { content: {}, tags: event.tags, exists: true };
     }
   };
 
@@ -69,9 +71,10 @@ export default function ProfileEditScreen() {
     if (!me) return;
     let alive = true;
     fetchLatest()
-      .then(({ content, exists }) => {
+      .then(({ content, tags, exists }) => {
         if (!alive) return;
         setRaw(content);
+        rawTags.current = tags;
         setFound(exists);
         if (edited.current) return;
         const v: Record<string, string> = {};
@@ -103,9 +106,11 @@ export default function ProfileEditScreen() {
     if (!me) return;
     setBusy(true);
     try {
-      // ほかの端末で変えた内容を消さないよう、保存の直前にもう一度取り直して重ねる
-      const latest = await fetchLatest().catch(() => ({ content: raw ?? {}, exists: false }));
-      const next: Record<string, unknown> = { ...latest.content };
+      // ほかの端末で変えた内容を消さないよう、保存の直前にもう一度取り直して重ねる。
+      // 取り直せなかったときは、開いたときに読めた内容を土台にする（空から作り直さない）
+      const latest = await fetchLatest().catch(() => null);
+      const base = latest?.exists ? latest : { content: raw ?? {}, tags: rawTags.current };
+      const next: Record<string, unknown> = { ...base.content };
       for (const f of FIELDS) {
         const value = (values[f.key] ?? "").trim();
         if (value) next[f.key] = value;
@@ -115,7 +120,7 @@ export default function ProfileEditScreen() {
       if ("displayName" in next || values.display_name) next.displayName = next.display_name;
       if (!next.displayName) delete next.displayName;
 
-      const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: [] });
+      const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags });
       await event.publishReplaceable();
       useUserProfilesStore.getState().setProfile(me, profileFromEvent(event));
       feedback.sent();

@@ -197,7 +197,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
     <View className="gap-[6px]">
       <AuthorLine pubkey={event.pubkey} createdAt={event.created_at} focus={focus} />
       {hideReplyContext ? null : <ReplyContext event={event} />}
-      <NoteContent event={event} collapse={!focus} selectable={focus} />
+      {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
+      <NoteContent key={event.id} event={event} collapse={!focus} selectable={focus} />
       {focus ? <FocusMeta event={event} /> : null}
       {showStats ? <NoteActions event={event} name={name} /> : null}
     </View>

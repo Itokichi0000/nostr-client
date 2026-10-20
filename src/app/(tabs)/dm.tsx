@@ -118,7 +118,9 @@ export default function DmListScreen() {
     setError(null);
     const pubkey = await resolvePubkey(target);
     if (!pubkey) {
-      if (candidates[0]) {
+      // npub や name@domain の形で打たれたものは、名前の一致で別の人を開かない（なりすまし対策）
+      const looksLikeId = /^(nostr:)?(npub1|nprofile1)|^[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(target.trim());
+      if (candidates[0] && !looksLikeId) {
         setComposing(false);
         setTarget("");
         router.push(`/dm/${candidates[0].pubkey}`);

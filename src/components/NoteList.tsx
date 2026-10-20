@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useScrollToTop } from "expo-router";
-import { useCallback, useMemo, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { feedback } from "@/lib/feedback";
@@ -85,6 +85,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useScrollToTop(listRef);
 
   const { setFrozen, showPending } = feed;
+  // フィードが切り替わったら一覧の先頭へ戻す
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [feed.key]);
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => setFrozen(e.nativeEvent.contentOffset.y > FREEZE_OFFSET),
     [setFrozen],

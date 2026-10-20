@@ -1,7 +1,7 @@
 // 投稿本文を表示用のかたまりに分ける（URL・画像・動画・nostr: 参照・ハッシュタグ・カスタム絵文字）
 import { nip19 } from "@nostr-dev-kit/ndk";
 
-export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string };
+export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string; mime?: string };
 
 export type Segment =
   | { type: "text"; text: string }
@@ -73,6 +73,7 @@ export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
       height: h > 0 ? h : undefined,
       blurhash: fields.get("blurhash"),
       alt: fields.get("alt"),
+      mime: fields.get("m"),
     });
   }
   return out;
@@ -107,9 +108,11 @@ export function parseContent(content: string, tags: Tags = []): Segment[] {
       const url = m[1].replace(/[)\]}>.,!?、。]+$/, "");
       last = index + url.length;
       const im = meta.get(url);
-      if (IMAGE_EXT.test(url) || im) out.push({ type: "image", url, meta: im });
-      else if (VIDEO_EXT.test(url)) out.push({ type: "video", url });
-      else out.push({ type: "link", url });
+      // imeta は動画にも付くので、拡張子と種類（m）で動画を先に見分ける
+      if (VIDEO_EXT.test(url) || im?.mime?.startsWith("video/")) out.push({ type: "video", url });
+      else if (IMAGE_EXT.test(url) || (im && (!im.mime || im.mime.startsWith("image/")))) {
+        out.push({ type: "image", url, meta: im });
+      } else out.push({ type: "link", url });
     } else if (m[2]) {
       const seg = decodeRef(m[2]);
       if (seg) out.push(seg);

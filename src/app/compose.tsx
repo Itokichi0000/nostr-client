@@ -28,6 +28,26 @@ import { useTheme } from "@/theme/ThemeProvider";
 
 const draftKey = (kind: string) => `sats-os-nostr.draft.${kind}`;
 
+type Draft = { text: string; mentions: [string, string][] };
+
+function writeDraft(key: string, text: string, mentions: Map<string, string>) {
+  if (text.trim()) kv.setItem(key, JSON.stringify({ text, mentions: [...mentions] } satisfies Draft));
+  else kv.removeItem(key);
+}
+
+/** 保存してある書きかけ（以前の形式の、文だけのものも読む） */
+function loadDraft(key: string): Draft {
+  const raw = kv.getItem(key);
+  if (!raw) return { text: "", mentions: [] };
+  try {
+    const d = JSON.parse(raw) as Partial<Draft>;
+    if (typeof d?.text === "string") return { text: d.text, mentions: Array.isArray(d.mentions) ? d.mentions : [] };
+  } catch {
+    // 以前の形式（文だけ）
+  }
+  return { text: raw, mentions: [] };
+}
+
 /**
  * 入力の前後を比べて、変わったところの直後（＝カーソルの位置）を求める。
  * onSelectionChange は入力より遅れて届くことがあるので、こちらを基準にする
@@ -85,13 +105,17 @@ export default function ComposeScreen() {
   const isQuote = !!params.quote;
   const key = draftKey(isReply ? `reply:${params.reply}` : isQuote ? `quote:${params.quote}` : "new");
 
-  const [text, setText] = useState(() => params.text ?? kv.getItem(key) ?? "");
+  const [draft] = useState(() => loadDraft(key));
+  const [text, setText] = useState(() => params.text ?? draft.text);
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<{ start: number; end: number } | undefined>();
   const [busy, setBusy] = useState(false);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
-  const mentions = useRef(new Map<string, string>());
+  const mentions = useRef(new Map<string, string>(params.text ? [] : draft.mentions));
+  // 送信が済んだら書きかけを保存し直さない
+  const sent = useRef(false);
+  const latest = useRef(text);
   const input = useRef<TextInput>(null);
 
   const follows = useFollows();
@@ -105,11 +129,21 @@ export default function ComposeScreen() {
     [query, follows, profileCount],
   );
 
-  // 書きかけを保存（空になったら消す）
+  // 書きかけを保存（空になったら消す）。メンションの対応も一緒に残す
   useEffect(() => {
-    const id = setTimeout(() => (text.trim() ? kv.setItem(key, text) : kv.removeItem(key)), 400);
+    latest.current = text;
+    const id = setTimeout(() => {
+      if (!sent.current) writeDraft(key, text, mentions.current);
+    }, 400);
     return () => clearTimeout(id);
   }, [text, key]);
+  // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
+  useEffect(() => {
+    const draftMentions = mentions.current;
+    return () => {
+      if (!sent.current) writeDraft(key, latest.current, draftMentions);
+    };
+  }, [key]);
 
   const pick = (entry: DirectoryEntry) => {
     const before = text.slice(0, cursor).replace(/@([^\s@]{0,30})$/, "");
@@ -149,6 +183,7 @@ export default function ComposeScreen() {
     setBusy(true);
     try {
       await publishNote(body(), replyTo ?? undefined);
+      sent.current = true;
       kv.removeItem(key);
       feedback.sent();
       toast(isReply ? "返信しました" : "投稿しました");

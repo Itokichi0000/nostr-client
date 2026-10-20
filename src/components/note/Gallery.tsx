@@ -122,6 +122,7 @@ export function Gallery({ images }: { images: Img[] }) {
     body = (
       <View className="flex-row">
         <Tile
+          key={images[0].url}
           img={images[0]}
           ratio={Math.min(MAX_RATIO, Math.max(MIN_RATIO, r))}
           onPress={() => open(0)}

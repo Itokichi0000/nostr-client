@@ -66,6 +66,7 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
   const updateRef = useRef<((patch: Partial<FeedState>) => void) | null>(null);
   const flushRef = useRef<(() => void) | null>(null);
   const relaySetRef = useRef<NDKRelaySet | undefined>(undefined);
+  const cacheUsageRef = useRef(NDKSubscriptionCacheUsage.PARALLEL);
 
   useEffect(() => {
     filterRef.current = filter;
@@ -78,6 +79,8 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
       mapRef.current = new Map();
       mapKeyRef.current = key;
       bufferRef.current = new Set();
+      // 別のフィードに切り替えたら先頭から見せる（下まで読んでいた状態を持ち越さない）
+      frozenRef.current = false;
     }
     const map = mapRef.current;
     const buffer = bufferRef.current;
@@ -114,13 +117,16 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
     const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
     relaySetRef.current = relaySet;
 
+    // 全文検索（NIP-50）は端末のキャッシュでは絞り込めない（search を無視して全部返す）ので、リレーだけに聞く
+    const cacheUsage = f.search ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
+    cacheUsageRef.current = cacheUsage;
     const refreshTimer = setTimeout(() => update({ refreshing: false }), REFRESH_TIMEOUT_MS);
     const sub = ndk.subscribe(
       { ...f, limit: PAGE },
       {
         relaySet,
         closeOnEose: false,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        cacheUsage,
         onEvent: (e) => add(e),
         onEose: () => {
           clearTimeout(refreshTimer);
@@ -162,7 +168,7 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
       {
         relaySet: relaySetRef.current,
         closeOnEose: true,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        cacheUsage: cacheUsageRef.current,
         onEvent: (e) => {
           if (!mapRef.current.has(e.id)) received += 1;
           add(e, true);
@@ -197,6 +203,7 @@ export function useNoteFeed(filter: FeedFilter | null, key: string, relayUrls?: 
   }, [showPending]);
 
   return {
+    key,
     events: state.events,
     pending: state.pending,
     eose: state.eose,

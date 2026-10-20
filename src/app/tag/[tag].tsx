@@ -12,7 +12,8 @@ import { goBack } from "@/lib/nav";
 /** ハッシュタグ（#t）のついた投稿の一覧。本文のハッシュタグをタップすると開く */
 export default function TagScreen() {
   const params = useLocalSearchParams<{ tag: string }>();
-  const tag = decodeURIComponent(params.tag ?? "").replace(/^#/, "");
+  // params は expo-router が復号済み（もう一度 decodeURIComponent すると「100%」などで落ちる）
+  const tag = (params.tag ?? "").replace(/^#/, "");
   // t タグは小文字で付けるのが決まりだが、そのまま付けるクライアントもあるので両方で探す
   const tags = useMemo(() => [...new Set([tag, tag.toLowerCase()])], [tag]);
   const feed = useNoteFeed(tag ? { kinds: [NDKKind.Text], "#t": tags } : null, `tag:${tags.join(",")}`);
