@@ -3,33 +3,27 @@ import { useCallback, useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { useConnectedRelays } from "@/hooks/useRelayCount";
-import { DashedLine } from "../DashedLine";
+import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
-export function Section({ no, title, children }: { no?: string; title: string; children: ReactNode }) {
+/** 設定のまとまり。まとまりの間は地の色の帯で区切る（iOS の設定と同じ並び） */
+export function Section({ title, children }: { no?: string; title: string; children: ReactNode }) {
   return (
     <>
-      <View className="gap-[10px] px-[12px] py-[12px]">
-        <View className="flex-row items-baseline gap-[8px]">
-          {no ? (
-            <Txt tone="hot" className="text-[11px]">
-              {no}
-            </Txt>
-          ) : null}
-          <Txt tone="accent" accessibilityRole="header" className="text-[15px]">
-            {title}
-          </Txt>
-        </View>
+      <View className="gap-[10px] px-[16px] py-[14px]">
+        <Txt round accessibilityRole="header" className="text-[16px]">
+          {title}
+        </Txt>
         {children}
       </View>
-      <DashedLine />
+      <View className="h-[8px] bg-page" />
     </>
   );
 }
 
 export function Note({ children, tone = "sub" }: { children: ReactNode; tone?: "sub" | "hot" }) {
   return (
-    <Txt tone={tone} className="text-[11px] leading-[18px]">
+    <Txt tone={tone} className="text-[12px] leading-[18px]">
       {children}
     </Txt>
   );
@@ -66,28 +60,28 @@ export function RelayRow({
 }) {
   return (
     <View className="flex-row items-center gap-[8px]">
-      <Txt tone={connected ? "accent" : "sub"} className="text-[12px]" accessibilityLabel={connected ? "接続中" : "未接続"}>
-        {connected ? "●" : "○"}
-      </Txt>
-      <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+      <View
+        accessible
+        accessibilityLabel={connected ? "接続中" : "未接続"}
+        className={`h-[8px] w-[8px] rounded-full ${connected ? "bg-[#3fb27f]" : "border border-sub"}`}
+      />
+      <Txt className="flex-1 text-[14px]" numberOfLines={1}>
         {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
       </Txt>
       {label ? (
         <Txt
           tone={onLabelPress ? "accent" : "sub"}
-          className="text-[11px]"
+          className={`overflow-hidden rounded-full px-[8px] py-[2px] text-[11px] font-bold ${onLabelPress ? "bg-soft" : "bg-chip"}`}
           onPress={onLabelPress}
           accessibilityRole={onLabelPress ? "button" : undefined}
           accessibilityHint={onLabelPress ? "押すと read / write / read+write を切り替えます" : undefined}
         >
-          [{label}]
+          {label}
         </Txt>
       ) : null}
       {onRemove ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`${url} を外す`} hitSlop={10} onPress={onRemove}>
-          <Txt tone="sub" className="text-[14px]">
-            ×
-          </Txt>
+          <Icon name="close" size={16} tone="sub" />
         </Pressable>
       ) : null}
     </View>

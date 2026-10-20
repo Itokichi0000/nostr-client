@@ -7,7 +7,6 @@ import { Pressable, View } from "react-native";
 
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
-import { PathBar } from "@/components/PathBar";
 import { FollowButton, PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
@@ -94,9 +93,8 @@ export default function FollowsScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["users", name, mode]} back="戻る" />
-      <Window title={mode === "followers" ? "フォロワー" : "フォロー中"} status="■ kind 3" onClose={goBack}>
-        <View className="flex-row border-b-2 border-line">
+      <Window title={name} onClose={goBack}>
+        <View className="flex-row border-b border-line">
           {tabs.map((t, i) => {
             const selected = mode === t.id;
             return (

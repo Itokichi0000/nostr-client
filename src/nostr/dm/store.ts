@@ -220,7 +220,7 @@ async function inboxRelays(pubkey: string): Promise<string[]> {
 }
 
 /** NIP-17 で送る。相手宛てと自分宛て（ほかの端末で読むため）の 2 通を包んで送る */
-export async function sendDm(peer: string, text: string): Promise<void> {
+export async function sendDm(peer: string, text: string, extraTags: string[][] = []): Promise<void> {
   const owner = useDmStore.getState().owner;
   const signer = ndk.signer;
   if (!owner || !signer) throw new Error("署名方式でログインすると使えます");
@@ -228,7 +228,8 @@ export async function sendDm(peer: string, text: string): Promise<void> {
   const rumor = new NDKEvent(ndk, {
     kind: NDKKind.PrivateDirectMessage,
     content: text,
-    tags: [["p", peer]],
+    // カスタム絵文字（のろしスタンプなど）は NIP-30 の emoji タグを中に入れる
+    tags: [["p", peer], ...extraTags],
     created_at: Math.floor(Date.now() / 1000),
   });
   rumor.pubkey = owner;

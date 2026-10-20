@@ -5,11 +5,9 @@ import { useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
-import { Button } from "@/components/Button";
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
-import { Heading } from "@/components/Heading";
-import { PathBar } from "@/components/PathBar";
+import { Icon } from "@/components/icons/Icon";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -22,6 +20,7 @@ import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { stampByShortcode } from "@/nostr/stamps";
 
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
   const profile = useProfileValue(peer);
@@ -32,37 +31,44 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
   return (
     <Pressable
       onPress={() => router.push(`/dm/${peer}`)}
-      className={`flex-row items-center gap-[10px] p-[12px] ${unread > 0 ? "bg-chip" : ""}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
     >
-      <Avatar pubkey={peer} size={36} border={unread > 0 ? "accent" : "line"} />
-      <View className="flex-1 gap-[4px]">
-        <View className="flex-row items-baseline justify-between gap-[8px]">
-          <Txt tone={unread > 0 ? "accent" : "fg"} className="shrink text-[15px]" numberOfLines={1}>
-            {unread > 0 ? "▶ " : ""}
+      <Avatar pubkey={peer} size={48} border="line" />
+      <View className="flex-1 gap-[3px]">
+        <View className="flex-row items-center justify-between gap-[8px]">
+          <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
             {name}
           </Txt>
-          <View className="flex-row items-center gap-[4px]">
-            <Txt tone={unread > 0 ? "hot" : "sub"} className="text-[11px]">
-              {relativeTime(last.createdAt, now)}
-            </Txt>
-            {unread > 0 ? (
-              <View className="bg-hot px-[5px]">
-                <Txt className="text-[11px]">{unread}</Txt>
-              </View>
-            ) : null}
-          </View>
+          <Txt tone={unread > 0 ? "accent" : "sub"} className="text-[12px]">
+            {relativeTime(last.createdAt, now)}
+          </Txt>
         </View>
         <View className="flex-row items-center gap-[6px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
-          <Txt tone={unread > 0 ? "fg" : "sub"} className="shrink text-[13px]" numberOfLines={1}>
-            {mine ? "you: " : ""}
-            {last.content.replace(/\s+/g, " ")}
+          <Txt tone={unread > 0 ? "fg" : "sub"} className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`} numberOfLines={1}>
+            {mine ? "あなた: " : ""}
+            {preview(last.content)}
           </Txt>
+          {unread > 0 ? (
+            <View className="min-w-[20px] items-center rounded-full bg-accent px-[6px] py-[1px]">
+              <Txt tone="panel" className="text-[11px] font-bold">
+                {unread}
+              </Txt>
+            </View>
+          ) : null}
         </View>
       </View>
     </Pressable>
   );
+}
+
+/** 一覧に出す 1 行分。スタンプだけのメッセージは「スタンプ」と出す */
+function preview(content: string) {
+  const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+  if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
+  return content.replace(/\s+/g, " ");
 }
 
 /** 新しい会話の宛先の候補（フォロー中の人から名前で探す） */
@@ -136,28 +142,37 @@ export default function DmListScreen() {
 
   return (
     <View className="flex-1">
-      <PathBar path={["dm.enc"]} back="Feed" />
-      <Window title="DM" status="■ NIP-17">
-        <Heading
-          title="Messages"
-          right={
-            canSign ? (
-              <Button label="＋ new" variant="accent" accessibilityLabel="新しいメッセージ" onPress={() => setComposing((v) => !v)} />
-            ) : undefined
-          }
-          sub="メッセージ"
-        />
-        <Txt tone="sub" className="px-[12px] pb-[10px] text-[11px] leading-[18px]">
-          {canSign
-            ? `暗号化済み。本文はこの端末の中でだけ復号されます${state.pending > 0 ? `（復号待ち ${state.pending}件）` : ""}`
-            : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
-        </Txt>
+      <Window
+        title="メッセージ"
+        right={
+          canSign ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="新しいメッセージ"
+              accessibilityState={{ expanded: composing }}
+              hitSlop={8}
+              onPress={() => setComposing((v) => !v)}
+              className={`h-[36px] w-[36px] items-center justify-center rounded-full ${composing ? "bg-soft" : ""}`}
+            >
+              <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
+            </Pressable>
+          ) : undefined
+        }
+      >
+        <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
+          <Icon name="lock" size={13} tone="sub" />
+          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
+            {canSign
+              ? `暗号化されています。本文はこの端末の中でだけ読めます${state.pending > 0 ? `（読み込み中 ${state.pending}件）` : ""}`
+              : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
+          </Txt>
+        </View>
         {composing ? (
-          <View className="gap-[6px] px-[12px] pb-[10px]">
+          <View className="gap-[6px] px-[16px] pb-[10px]">
             <TextField
               value={target}
               onChangeText={setTarget}
-              placeholder="名前 / npub1… / name@domain_"
+              placeholder="名前 / npub1… / name@domain"
               accessibilityLabel="送り先（名前・npub・NIP-05）"
               returnKeyType="go"
               onSubmitEditing={openNew}
@@ -182,13 +197,13 @@ export default function DmListScreen() {
           renderItem={({ item }) => (
             <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
           )}
-          ItemSeparatorComponent={DashedLine}
+          ItemSeparatorComponent={() => <DashedLine inset={76} />}
           ListEmptyComponent={
             canSign ? (
-              <View className="p-[12px]">
+              <View className="items-center gap-[8px] p-[32px]">
                 {state.ready ? (
-                  <Txt tone="sub" className="text-[12px]">
-                    メッセージはまだありません。「＋ new」から始められます
+                  <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+                    メッセージはまだありません。{"\n"}右上のペンから始められます
                   </Txt>
                 ) : (
                   <Loading />

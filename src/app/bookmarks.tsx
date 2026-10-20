@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 
 import { NoteList } from "@/components/NoteList";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -18,8 +17,7 @@ export default function BookmarksScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["me.usr", "bookmarks"]} back="Me" />
-      <Window title="ブックマーク" status={`■ ${ids.length} saved`} onClose={goBack}>
+      <Window title="ブックマーク" onClose={goBack}>
         {ids.length === 0 ? (
           <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
             まだありません。投稿の長押しメニュー（⋯）から「ブックマーク」で保存できます。

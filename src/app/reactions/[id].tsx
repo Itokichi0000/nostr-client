@@ -8,7 +8,6 @@ import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { PathBar } from "@/components/PathBar";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
@@ -100,9 +99,8 @@ export default function ReactionsScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["thread", "reactions"]} back="戻る" />
-      <Window title="反応した人" status="♥ who" onClose={goBack}>
-        <View className="flex-row border-b-2 border-line">
+      <Window title="反応した人" onClose={goBack}>
+        <View className="flex-row border-b border-line">
           {tabs.map((t, i) => {
             const selected = tab === t.id;
             return (

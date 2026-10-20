@@ -14,7 +14,6 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -311,9 +310,8 @@ export default function ComposeScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["home.feed", title]} back="やめる" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title={title} status={isReply ? "↩ reply" : isQuote ? "■ quote" : "■ draft"} onClose={goBack}>
+        <Window title={title} onClose={goBack}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
             {isReply ? (
               <>
@@ -322,7 +320,7 @@ export default function ComposeScreen() {
                     <NoteBody event={replyTo} showStats={false} />
                   ) : (
                     <Txt tone="sub" className="text-[12px]">
-                      {replyTo === null ? "[ 返信先が見つかりません ]" : "> loading_"}
+                      {replyTo === null ? "[ 返信先が見つかりません ]" : "読み込み中…"}
                     </Txt>
                   )}
                 </View>
@@ -390,7 +388,7 @@ export default function ComposeScreen() {
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, padding: 10 }}
-              className="flex-grow-0 border-t-2 border-line"
+              className="flex-grow-0 border-t border-line"
             >
               {attached.map((m) => (
                 <View key={m.url} className="h-[72px] w-[72px] overflow-hidden rounded-[12px] bg-chip">
@@ -433,7 +431,7 @@ export default function ComposeScreen() {
               <TextField
                 value={warning}
                 onChangeText={setWarning}
-                placeholder="理由（なくてもよい）_"
+                placeholder="理由（なくてもよい）"
                 accessibilityLabel="閲覧注意の理由"
               />
             </View>

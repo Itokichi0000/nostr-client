@@ -10,7 +10,6 @@ import { DashedLine } from "@/components/DashedLine";
 import { Gallery } from "@/components/note/Gallery";
 import { Inline } from "@/components/note/NoteContent";
 import { handleOf, NoteActions } from "@/components/note/NoteRow";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -148,7 +147,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
       );
     case "code":
       return (
-        <ScrollView horizontal className="border-2 border-line" style={{ backgroundColor: colors.page }}>
+        <ScrollView horizontal className="rounded-[12px]" style={{ backgroundColor: colors.chip }}>
           <Txt selectable className="p-[10px] text-[12px] leading-[18px]">
             {block.text}
           </Txt>
@@ -184,8 +183,7 @@ export default function ArticleScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["articles", event ? title : "…"]} back="戻る" />
-      <Window title="記事" status="■ NIP-23" onClose={goBack}>
+      <Window title="記事" onClose={goBack}>
         {event === undefined ? (
           <Txt tone="sub" className="p-[12px] text-[12px]">
             読み込み中…

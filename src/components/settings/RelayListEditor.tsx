@@ -82,7 +82,7 @@ export function RelayListEditor({
           <TextField
             value={input}
             onChangeText={setInput}
-            placeholder="wss://relay.example_"
+            placeholder="wss://relay.example"
             accessibilityLabel="追加するリレーの URL"
             keyboardType="url"
             returnKeyType="done"

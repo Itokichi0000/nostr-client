@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon } from "../icons/Icon";
 
 import { Txt } from "../Txt";
 
@@ -48,9 +49,7 @@ export function NoteImage({ url }: { url: string }) {
             <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
               {name}
             </Txt>
-            <Txt tone="sub" className="text-[12px]">
-              ESC — 閉じる
-            </Txt>
+            <Icon name="close" size={20} tone="sub" />
           </View>
           <Image source={url} style={{ flex: 1 }} contentFit="contain" transition={0} />
         </Pressable>

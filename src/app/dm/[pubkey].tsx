@@ -1,14 +1,16 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
+import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
-import { Button } from "@/components/Button";
+import { Avatar } from "@/components/Avatar";
+import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { Gallery } from "@/components/note/Gallery";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
-import { PathBar } from "@/components/PathBar";
+import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
 import { BodyText, Txt } from "@/components/Txt";
@@ -20,6 +22,8 @@ import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { markRead, sendDm, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { useMyLists } from "@/nostr/lists";
+import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
 
@@ -27,18 +31,25 @@ type Row = { kind: "date"; key: string; label: string } | { kind: "msg"; key: st
 
 function dateLabel(unix: number) {
   const d = new Date(unix * 1000);
-  return `── ${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")} ──`;
+  const week = "日月火水木金土"[d.getDay()];
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}年`;
+  return `${year}${d.getMonth() + 1}月${d.getDate()}日（${week}）`;
 }
 
 const EMPTY: DmMessage[] = [];
 
 const IMAGE_URL = /https?:\/\/[^\s<>"]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"]*)?/gi;
 
-function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: string }) {
+function Bubble({ m, mine }: { m: DmMessage; mine: boolean }) {
   const { colors } = useTheme();
   // 画像の URL は吹き出しの下に画像として出す
   const images = m.content.match(IMAGE_URL) ?? [];
   const body = images.length > 0 ? m.content.replace(IMAGE_URL, "").trim() : m.content;
+  // のろしスタンプだけのメッセージは大きく出す
+  // （自分の絵文字は中の emoji タグを残していないので、自分の絵文字セットにあるものだけ画像にする）
+  const code = m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "";
+  const customs = useMyLists((s) => s.emojis);
+  const stampUri = code ? (stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
   return (
     <View
       style={{
@@ -48,33 +59,27 @@ function Bubble({ m, mine, peerName }: { m: DmMessage; mine: boolean; peerName: 
       }}
       className="gap-[3px]"
     >
-      <View className="flex-row items-center gap-[6px]">
+      <View className="flex-row items-center gap-[6px] px-[4px]">
         {m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04" size={9} /> : null}
         <Txt tone="sub" className="text-[11px]">
-          {mine ? "you" : peerName} · {clockTime(m.createdAt)}
+          {clockTime(m.createdAt)}
         </Txt>
       </View>
-      {body ? (
+      {stampUri ? (
+        <Image source={stampUri} style={{ width: 120, height: 120 }} contentFit="contain" accessibilityLabel={`スタンプ ${code}`} />
+      ) : body ? (
         <Pressable
           onLongPress={() => Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"))}
           delayLongPress={350}
           accessibilityHint="長押しでコピー"
-          style={
-            mine
-              ? {
-                  backgroundColor: colors.accent,
-                  boxShadow: `4px 4px 0 ${colors.deep}`,
-                  paddingVertical: 8,
-                  paddingHorizontal: 10,
-                }
-              : {
-                  backgroundColor: colors.chip,
-                  borderWidth: 2,
-                  borderColor: colors.line,
-                  paddingVertical: 8,
-                  paddingHorizontal: 10,
-                }
-          }
+          style={{
+            backgroundColor: mine ? colors.accent : colors.chip,
+            borderRadius: 20,
+            borderBottomRightRadius: mine ? 6 : 20,
+            borderBottomLeftRadius: mine ? 20 : 6,
+            paddingVertical: 9,
+            paddingHorizontal: 14,
+          }}
         >
           <BodyText tone={mine ? "panel" : "fg"}>{body}</BodyText>
         </Pressable>
@@ -127,13 +132,19 @@ export default function DmChatScreen() {
     return out.reverse();
   }, [messages]);
 
-  const send = async () => {
-    const body = text.trim();
+  const send = async (stamp?: EmojiChoice) => {
+    const body = stamp ? stamp.label : text.trim();
     if (!body || sending) return;
     setSending(true);
     try {
-      await sendDm(peer, body);
-      setText("");
+      if (stamp) {
+        const { emoji } = await resolveChoice(stamp);
+        await sendDm(peer, body, emoji ? [["emoji", emoji.shortcode, emoji.url]] : []);
+        usePrefs.getState().pushRecentEmoji({ label: stamp.label, url: stamp.custom?.url });
+      } else {
+        await sendDm(peer, body);
+        setText("");
+      }
       feedback.sent();
       announce("送信しました");
     } catch (e) {
@@ -143,6 +154,21 @@ export default function DmChatScreen() {
       setSending(false);
     }
   };
+
+  // スタンプ（のろしスタンプ・自分の絵文字）はそれだけで送り、大きく出す。Unicode の絵文字は入力欄に足す
+  const openStamps = () =>
+    openSheet({
+      title: "スタンプ・絵文字",
+      header: (
+        <EmojiPicker
+          onPick={(c) => {
+            if (c.stamp || c.custom) closeSheet(() => void send(c));
+            else setText((t) => t + (c.label === "+" ? "❤️" : c.label));
+          }}
+        />
+      ),
+      items: [],
+    });
 
   // DM の画像は暗号化されずに公開サーバーへ置かれるので、毎回ことわってから選ぶ
   const attach = () =>
@@ -170,9 +196,16 @@ export default function DmChatScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["dm.enc", peerName]} back="一覧" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title={peerName} onClose={goBack} status="■ encrypted">
+        <Window
+          title={peerName}
+          onClose={goBack}
+          right={
+            <Pressable accessibilityRole="button" accessibilityLabel={`${peerName} のプロフィール`} onPress={() => router.push(`/user/${peer}`)} hitSlop={6}>
+              <Avatar pubkey={peer} size={32} />
+            </Pressable>
+          }
+        >
           <FlatList
             ref={listRef}
             data={rows}
@@ -181,79 +214,86 @@ export default function DmChatScreen() {
             contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14, gap: 12 }}
             renderItem={({ item }) =>
               item.kind === "date" ? (
-                <Txt tone="sub" className="self-center text-[11px]">
-                  {item.label}
-                </Txt>
+                <View className="self-center rounded-full bg-chip px-[10px] py-[3px]">
+                  <Txt tone="sub" className="text-[11px] font-bold">
+                    {item.label}
+                  </Txt>
+                </View>
               ) : (
-                <Bubble m={item.m} mine={item.m.sender === me} peerName={peerName} />
+                <Bubble m={item.m} mine={item.m.sender === me} />
               )
             }
             ListEmptyComponent={
-              <Txt tone="sub" className="self-center text-[12px]">
+              <Txt tone="sub" className="self-center text-[13px]">
                 {canSign ? "最初のメッセージを送ってみましょう" : "DM は署名方式でログインすると使えます"}
               </Txt>
             }
           />
-          <View className="flex-row gap-[8px] border-t-[3px] border-accent p-[10px]">
-            <View className="h-[44px] flex-1 flex-row items-center gap-[6px] border-2 border-line bg-page px-[10px]">
-              <Txt tone="accent" accessible={false}>
-                {">"}
-              </Txt>
-              <TextInput
-                value={text}
-                onChangeText={setText}
-                placeholder="message_"
-                placeholderTextColor={colors.sub}
-                selectionColor={colors.accent}
-                accessibilityLabel="メッセージ"
-                editable={canSign}
-                returnKeyType="send"
-                onSubmitEditing={send}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  color: colors.fg,
-                                    fontSize: 14,
-                  padding: 0,
-                  outlineWidth: 0,
-                }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="画像を送る"
-                disabled={!canSign || uploading}
-                onPress={attach}
-                hitSlop={8}
-                style={{ opacity: canSign && !uploading ? 1 : 0.45 }}
-              >
-                <Icon name="image-plus" size={18} tone={uploading ? "sub" : "accent"} />
-              </Pressable>
-            </View>
+          <View className="flex-row items-end gap-[8px] border-t border-line px-[10px] pb-[8px] pt-[8px]">
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Zapを送る"
               disabled={!canSign}
               onPress={() => router.push({ pathname: "/zap", params: { pubkey: peer } })}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                borderWidth: 2,
-                borderColor: colors.accent,
-                backgroundColor: pressed ? colors.accent : "transparent",
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: canSign ? 1 : 0.45,
-              })}
+              hitSlop={4}
+              className="h-[40px] w-[40px] items-center justify-center rounded-full bg-soft"
+              style={({ pressed }) => ({ opacity: !canSign ? 0.45 : pressed ? 0.6 : 1 })}
             >
-              {({ pressed }) => <Icon name="zap" size={24} tone={pressed ? "panel" : "accent"} />}
+              <Icon name="zap" size={20} tone="accent" />
             </Pressable>
-            <Button
-              label={sending ? "…" : "send"}
-              variant="primary"
-              size="lg"
+            <View className="min-h-[40px] flex-1 flex-row items-center gap-[8px] rounded-[20px] bg-chip pl-[14px] pr-[8px]">
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder="メッセージ"
+                placeholderTextColor={colors.sub}
+                selectionColor={colors.accent}
+                accessibilityLabel="メッセージ"
+                editable={canSign}
+                multiline
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  maxHeight: 120,
+                  color: colors.fg,
+                  fontSize: 16,
+                  lineHeight: 22,
+                  paddingVertical: 9,
+                  paddingHorizontal: 0,
+                  outlineWidth: 0,
+                }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="スタンプ・絵文字"
+                disabled={!canSign || sending}
+                onPress={openStamps}
+                hitSlop={6}
+                style={{ opacity: canSign ? 1 : 0.45 }}
+              >
+                <Icon name="smile" size={21} tone="sub" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="画像を送る"
+                disabled={!canSign || uploading}
+                onPress={attach}
+                hitSlop={6}
+                style={{ opacity: canSign && !uploading ? 1 : 0.45 }}
+              >
+                <Icon name="image-plus" size={21} tone="sub" />
+              </Pressable>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="送信"
               disabled={!canSign || sending || !text.trim()}
-              onPress={send}
-            />
+              onPress={() => send()}
+              className="h-[40px] w-[40px] items-center justify-center rounded-full bg-accent"
+              style={({ pressed }) => ({ opacity: !canSign || sending || !text.trim() ? 0.4 : pressed ? 0.7 : 1 })}
+            >
+              <Icon name="send" size={19} tone="panel" />
+            </Pressable>
           </View>
         </Window>
       </KeyboardAvoidingView>

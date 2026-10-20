@@ -7,7 +7,6 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } fr
 
 import { Button } from "@/components/Button";
 import { PersonRow } from "@/components/PersonRow";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { isRelayUrl, Note, RelayRow, Section, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
@@ -51,7 +50,7 @@ function BootLog() {
     ["relays", `${relayMode === "dev" ? "開発リレー" : "公開リレー"} · ${connected} 接続中`],
   ];
   return (
-    <View className="border-2 border-line bg-page px-[10px] py-[6px]">
+    <View className="rounded-[12px] bg-chip px-[12px] py-[8px]">
       {rows.map(([k, v]) => (
         <View key={k} className="flex-row gap-[10px] py-[3px]">
           <Txt tone="sub" className="w-[70px] text-[11px]">
@@ -77,13 +76,18 @@ const NOTIFY_LABEL: Record<NotifyType, string> = {
 
 function OnOff({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <View className="flex-row items-center justify-between">
-      <Txt className="text-[13px]">{label}</Txt>
-      <View className="flex-row gap-[6px]">
-        <Button label="ON" size="sm" variant={value ? "selected" : "outline"} onPress={() => onChange(true)} />
-        <Button label="OFF" size="sm" variant={value ? "outline" : "selected"} onPress={() => onChange(false)} />
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      className="min-h-[36px] flex-row items-center justify-between gap-[12px]"
+    >
+      <Txt className="flex-1 text-[15px]">{label}</Txt>
+      <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${value ? "bg-accent" : "bg-line"}`}>
+        <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: value ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -241,9 +245,8 @@ export default function SettingsScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["me.usr", "settings.cfg"]} back="Me" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="設定" onClose={goBack} status="■ config">
+        <Window title="設定" onClose={goBack}>
           <ScrollView keyboardShouldPersistTaps="handled">
             <Section no="01" title="見た目">
               <View className="flex-row flex-wrap gap-[6px]">
@@ -285,7 +288,7 @@ export default function SettingsScreen() {
                 <Button icon="plus" label="アカウントを追加" onPress={() => router.push("/account-add")} />
               </View>
               {accounts.length > 1 ? (
-                <View className="border-2 border-line">
+                <View className="overflow-hidden rounded-[14px] bg-chip">
                   {accounts.map((a) => (
                     <PersonRow
                       key={a.pubkey}
@@ -357,7 +360,7 @@ export default function SettingsScreen() {
                   <TextField
                     value={newRelay}
                     onChangeText={setNewRelay}
-                    placeholder="wss://relay.example_"
+                    placeholder="wss://relay.example"
                     accessibilityLabel="追加するリレーの URL"
                     keyboardType="url"
                     returnKeyType="done"
@@ -417,7 +420,7 @@ export default function SettingsScreen() {
                   <TextField
                     value={nwc}
                     onChangeText={setNwc}
-                    placeholder="nostr+walletconnect://…_"
+                    placeholder="nostr+walletconnect://…"
                     accessibilityLabel="NWC 接続文字列"
                     secureTextEntry
                     returnKeyType="done"
@@ -463,7 +466,7 @@ export default function SettingsScreen() {
               <TextField
                 value={word}
                 onChangeText={setWord}
-                placeholder="隠したい言葉_"
+                placeholder="隠したい言葉"
                 accessibilityLabel="ミュートする言葉"
                 returnKeyType="done"
                 onSubmitEditing={() => {
@@ -482,7 +485,7 @@ export default function SettingsScreen() {
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Section>
 
-            <Section no="11" title="boot.log">
+            <Section no="11" title="アプリの情報">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Section>

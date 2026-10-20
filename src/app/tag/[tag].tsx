@@ -3,7 +3,6 @@ import { useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 
 import { NoteList } from "@/components/NoteList";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
@@ -20,8 +19,7 @@ export default function TagScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["tags", `#${tag}`]} back="戻る" />
-      <Window title={`#${tag}`} onClose={goBack} status="# tag">
+      <Window title={`#${tag}`} onClose={goBack}>
         <NoteList feed={feed} emptyText={`#${tag} の投稿はまだありません`} />
       </Window>
     </ScreenFrame>

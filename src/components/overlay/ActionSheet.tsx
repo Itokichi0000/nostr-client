@@ -21,8 +21,6 @@ export type SheetItem = {
 
 type Sheet = {
   title: string;
-  /** タイトルバーの左に出す状態表示（例: ■ note） */
-  status?: string;
   /** 項目の上に出す自由な中身（絵文字の並びなど） */
   header?: React.ReactNode;
   items: SheetItem[];

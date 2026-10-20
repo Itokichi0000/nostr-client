@@ -9,7 +9,6 @@ import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -119,8 +118,7 @@ export default function ThreadScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["home.feed", "thread"]} back="戻る" />
-      <Window title="スレッド" onClose={goBack} status={`↩ ${Math.max(0, rows.length - 1)} replies`}>
+      <Window title="スレッド" onClose={goBack}>
         <FlashList
           ref={listRef}
           data={rows}

@@ -188,15 +188,15 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
       supportedOrientations={["portrait"]}
     >
       <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
-        <View className="h-[42px] flex-row items-center gap-[10px] border-b-2 border-accent px-[14px]">
+        <View className="h-[42px] flex-row items-center gap-[10px] border-b border-line px-[14px]">
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
             {fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
           </Txt>
           <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
-            <Txt tone="accent" className="text-[13px]">
-              ESC — 閉じる
-            </Txt>
+            <View className="h-[32px] w-[32px] items-center justify-center rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.16)" }}>
+              <Icon name="close" size={18} color="#fff" />
+            </View>
           </Pressable>
         </View>
         <ScrollView
@@ -235,7 +235,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             </ScrollView>
           ))}
         </ScrollView>
-        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t-2 border-line px-[14px]">
+        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="ブラウザで開く"

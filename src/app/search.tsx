@@ -8,7 +8,6 @@ import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -115,7 +114,7 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Txt tone="hot" className="px-[12px] pb-[4px] pt-[12px] text-[11px]">
+    <Txt tone="sub" accessibilityRole="header" className="px-[16px] pb-[4px] pt-[14px] text-[12px] font-bold">
       {children}
     </Txt>
   );
@@ -223,7 +222,7 @@ export default function SearchScreen() {
       })}
       {people.length > 0 ? (
         <>
-          <SectionLabel>{"// 人"}</SectionLabel>
+          <SectionLabel>{"人"}</SectionLabel>
           {people.map((p) => (
             <PersonRow key={p.pubkey} entry={p} />
           ))}
@@ -241,7 +240,7 @@ export default function SearchScreen() {
           <DashedLine />
         </>
       ) : null}
-      {textQuery ? <SectionLabel>{`// 「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
       {!input.trim() ? (
         <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
           名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
@@ -252,13 +251,12 @@ export default function SearchScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["search"]} back="戻る" />
-      <Window title="さがす" status="■ grep" onClose={goBack}>
+      <Window title="さがす" onClose={goBack}>
         <View className="p-[10px]">
           <TextField
             value={input}
             onChangeText={setInput}
-            placeholder="search_"
+            placeholder="search"
             accessibilityLabel="検索する言葉"
             returnKeyType="search"
             onSubmitEditing={() => {

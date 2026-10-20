@@ -7,11 +7,9 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Loading } from "@/components/Cursor";
 import { toast } from "@/components/overlay/Toast";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Note, Section } from "@/components/settings/parts";
 import { TextField } from "@/components/TextField";
-import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
@@ -24,14 +22,14 @@ const FETCH_TIMEOUT_MS = 8000;
 type Field = { key: string; label: string; placeholder: string; multiline?: boolean; url?: boolean };
 
 const FIELDS: Field[] = [
-  { key: "display_name", label: "表示名", placeholder: "ましゅ〜_" },
-  { key: "name", label: "ユーザー名", placeholder: "mashu_" },
-  { key: "about", label: "自己紹介", placeholder: "about_", multiline: true },
-  { key: "picture", label: "アイコン画像の URL", placeholder: "https://…_", url: true },
-  { key: "banner", label: "バナー画像の URL", placeholder: "https://…_", url: true },
-  { key: "website", label: "Web サイト", placeholder: "https://…_", url: true },
-  { key: "nip05", label: "NIP-05", placeholder: "name@example.com_", url: true },
-  { key: "lud16", label: "ライトニングアドレス", placeholder: "name@wallet.example_", url: true },
+  { key: "display_name", label: "表示名", placeholder: "ましゅ〜" },
+  { key: "name", label: "ユーザー名", placeholder: "mashu" },
+  { key: "about", label: "自己紹介", placeholder: "自己紹介", multiline: true },
+  { key: "picture", label: "アイコン画像の URL", placeholder: "https://…", url: true },
+  { key: "banner", label: "バナー画像の URL", placeholder: "https://…", url: true },
+  { key: "website", label: "Web サイト", placeholder: "https://…", url: true },
+  { key: "nip05", label: "NIP-05", placeholder: "name@example.com", url: true },
+  { key: "lud16", label: "ライトニングアドレス", placeholder: "name@wallet.example", url: true },
 ];
 
 /**
@@ -148,9 +146,8 @@ export default function ProfileEditScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["me.usr", "profile.edit"]} back="戻る" />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="プロフィールを編集" status="■ kind 0" onClose={goBack}>
+        <Window title="プロフィールを編集" onClose={goBack}>
           {raw === null ? (
             <View className="p-[12px]">
               <Loading label="今のプロフィールを読み込み中" />
@@ -164,10 +161,7 @@ export default function ProfileEditScreen() {
               {FIELDS.map((f) => (
                 <Section key={f.key} title={f.label}>
                   {f.multiline ? (
-                    <View className="min-h-[96px] flex-row gap-[6px] border-2 border-line bg-page px-[10px] py-[8px]">
-                      <Txt tone="accent" accessible={false}>
-                        {">"}
-                      </Txt>
+                    <View className="min-h-[96px] flex-row rounded-[14px] bg-chip px-[14px] py-[10px]">
                       <TextInput
                         value={values[f.key] ?? ""}
                         onChangeText={(t) => set(f.key, t)}

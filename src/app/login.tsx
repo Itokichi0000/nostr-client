@@ -5,10 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { DashedLine } from "@/components/DashedLine";
-import { Heading } from "@/components/Heading";
 import { Icon } from "@/components/icons/Icon";
-import { PathBar } from "@/components/PathBar";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -56,23 +53,25 @@ function Option({
   children?: ReactNode;
 }) {
   return (
-    <View className={`gap-[8px] px-[12px] py-[12px] ${open ? "bg-chip" : ""}`}>
+    <View className={`mx-[16px] my-[6px] gap-[10px] rounded-[18px] border p-[14px] ${open ? "border-accent bg-soft" : "border-line bg-panel"}`}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={onOpen}
         hitSlop={8}
-        className="flex-row items-center gap-[8px]"
+        className="flex-row items-center gap-[10px]"
       >
-        <Txt tone="hot" className="text-[11px]">
-          {no}
-        </Txt>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={16} tone="accent" />
-        <Txt tone="accent" className="flex-1 text-[15px]">
+        <View className={`h-[26px] w-[26px] items-center justify-center rounded-full ${open ? "bg-accent" : "bg-chip"}`}>
+          <Txt round tone={open ? "panel" : "sub"} className="text-[12px]">
+            {Number(no)}
+          </Txt>
+        </View>
+        <Txt round className="flex-1 text-[16px]">
           {title}
         </Txt>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={18} tone="sub" />
       </Pressable>
-      <Txt tone="sub" className="text-[12px] leading-[19px]">
+      <Txt tone="sub" className="text-[13px] leading-[20px]">
         {body}
       </Txt>
       {open ? children : null}
@@ -174,21 +173,23 @@ export default function LoginScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={adding ? ["me.usr", "accounts", "add.sh"] : ["login.sh"]} back={adding ? "戻る" : undefined} />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Window
           title={adding ? "アカウントを追加" : "ログイン"}
-          status={adding ? "■ account" : "■ boot"}
           onClose={adding ? goBack : undefined}
         >
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Heading title="Login" sub={adding ? "アカウントを追加" : "ログイン"} />
-            <View className="flex-row items-center gap-[12px] px-[12px] pb-[12px]">
-              <Txt tone="sub" className="flex-1 text-[12px] leading-[19px]">
-                Noroshi（のろし）へようこそ。新しい鍵は作りません。いま使っているアカウントでログインしてください。
+            <View className="items-center gap-[8px] px-[24px] pb-[14px] pt-[22px]">
+              <View className="h-[64px] w-[64px] items-center justify-center rounded-full bg-soft">
+                <Icon name="flame" size={36} tone="accent" />
+              </View>
+              <Txt round accessibilityRole="header" className="text-[26px]">
+                {adding ? "アカウントを追加" : "Noroshi へようこそ"}
+              </Txt>
+              <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+                新しい鍵は作りません。いま使っている Nostr のアカウントでログインしてください。
               </Txt>
             </View>
-            <DashedLine />
 
             <Option
               no="01"
@@ -197,7 +198,7 @@ export default function LoginScreen() {
               open={mode === "remote"}
               onOpen={() => setMode("remote")}
             >
-              <Txt className="text-[12px]">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
+              <Txt className="text-[13px] font-bold">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
               {connectUri ? (
                 <View className="gap-[6px]">
                   <Txt tone="sub" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
@@ -208,28 +209,27 @@ export default function LoginScreen() {
                     <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri)} />
                   </View>
                   <Txt tone="sub" className="text-[11px]">
-                    {">"} 承認を待っています_
+                    承認を待っています…
                   </Txt>
                 </View>
               ) : (
                 <View className="flex-row">
-                  <Button label="接続を作る" variant="accent" disabled={busy} onPress={startNostrConnect} />
+                  <Button label="接続を作る" variant="primary" disabled={busy} onPress={startNostrConnect} />
                 </View>
               )}
-              <Txt className="pt-[8px] text-[12px]">B. 署名アプリの接続文字列を貼り付ける（bunker://）</Txt>
+              <Txt className="pt-[8px] text-[13px] font-bold">B. 署名アプリの接続文字列を貼り付ける（bunker://）</Txt>
               <TextField
                 value={bunker}
                 onChangeText={setBunker}
-                placeholder="bunker://…_"
+                placeholder="bunker://…"
                 accessibilityLabel="bunker 接続文字列"
                 returnKeyType="go"
                 onSubmitEditing={loginBunker}
               />
               <View className="flex-row">
-                <Button label="接続" variant="accent" disabled={busy || !bunker.trim()} onPress={loginBunker} />
+                <Button label="接続" variant="primary" disabled={busy || !bunker.trim()} onPress={loginBunker} />
               </View>
             </Option>
-            <DashedLine />
 
             <Option
               no="02"
@@ -241,7 +241,7 @@ export default function LoginScreen() {
               <TextField
                 value={nsec}
                 onChangeText={setNsec}
-                placeholder="nsec1…_"
+                placeholder="nsec1…"
                 accessibilityLabel="nsec"
                 secureTextEntry
                 textContentType="password"
@@ -249,10 +249,9 @@ export default function LoginScreen() {
                 onSubmitEditing={loginLocal}
               />
               <View className="flex-row">
-                <Button label="Keychain に保存してログイン" variant="accent" disabled={busy || !nsec.trim()} onPress={loginLocal} />
+                <Button label="Keychain に保存してログイン" variant="primary" disabled={busy || !nsec.trim()} onPress={loginLocal} />
               </View>
             </Option>
-            <DashedLine />
 
             <Option
               no="03"
@@ -264,22 +263,21 @@ export default function LoginScreen() {
               <TextField
                 value={npub}
                 onChangeText={setNpub}
-                placeholder="npub1…_"
+                placeholder="npub1…"
                 accessibilityLabel="npub または NIP-05"
                 returnKeyType="go"
                 onSubmitEditing={loginReadonly}
               />
               <View className="flex-row">
-                <Button label="ログイン" variant="accent" disabled={busy || !npub.trim()} onPress={loginReadonly} />
+                <Button label="ログイン" variant="primary" disabled={busy || !npub.trim()} onPress={loginReadonly} />
               </View>
             </Option>
-            <DashedLine />
 
-            <View className="p-[12px]">
+            <View className="px-[16px] pb-[24px] pt-[8px]">
               <ErrorText>{error}</ErrorText>
               {busy ? (
                 <Txt tone="sub" className="text-[12px]">
-                  {">"} 接続中_
+                  接続中…
                 </Txt>
               ) : null}
             </View>

@@ -7,7 +7,6 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { handleOf } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
-import { PathBar } from "@/components/PathBar";
 import { QrCode } from "@/components/QrCode";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
@@ -24,8 +23,7 @@ export default function QrScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["users", name, "qr"]} back="戻る" />
-      <Window title="QR コード" status="■ QR" onClose={goBack}>
+      <Window title="QR コード" onClose={goBack}>
         <ScrollView contentContainerStyle={{ alignItems: "center", gap: 14, padding: 16 }}>
           <View className="flex-row items-center gap-[10px] self-stretch">
             <Avatar pubkey={pubkey} size={44} />
@@ -38,10 +36,10 @@ export default function QrScreen() {
               </Txt>
             </View>
           </View>
-          <View className="border-[3px] border-accent p-[6px]">
+          <View className="overflow-hidden rounded-[20px] bg-chip p-[10px]">
             <QrCode value={`nostr:${npub}`} size={260} />
           </View>
-          <Txt selectable tone="sub" className="text-center text-[11px] leading-[18px]">
+          <Txt selectable tone="sub" className="self-stretch px-[24px] text-center text-[12px] leading-[18px]" numberOfLines={1} ellipsizeMode="middle">
             {npub}
           </Txt>
           <View className="flex-row gap-[8px]">

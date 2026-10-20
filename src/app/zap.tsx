@@ -1,12 +1,12 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
-import { DashedLine } from "@/components/DashedLine";
+import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { toast } from "@/components/overlay/Toast";
@@ -68,39 +68,41 @@ export default function ZapSheet() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, backgroundColor: colors.panel, borderTopWidth: 3, borderColor: colors.accent }}
+      style={{ flex: 1, backgroundColor: colors.panel }}
     >
-      <View className="h-[30px] flex-row items-center border-b-[3px] border-accent px-[10px]">
-        <View className="flex-1 flex-row items-center gap-[4px]">
-          <Icon name="zap" size={12} tone="hot" />
-          <Txt tone="hot" className="text-[12px]">
-            NIP-57
-          </Txt>
-        </View>
-        <Txt className="flex-1 text-center text-[14px]">zap.sh</Txt>
-        <Txt tone="sub" className="flex-1 text-right text-[12px]" onPress={() => router.back()} accessibilityRole="button">
-          ESC — 閉じる
-        </Txt>
+      <View className="items-center pt-[8px]">
+        <View className="h-[5px] w-[40px] rounded-full bg-line" />
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}>
-        <View className="gap-[6px] p-[12px]">
-          <Txt className="text-[14px]">
-            <Txt tone="accent">{recipient ? displayName(profile, recipient) : "…"}</Txt> に Zap
+      <View className="flex-row items-center gap-[10px] px-[16px] pb-[4px] pt-[10px]">
+        {recipient ? <Avatar pubkey={recipient} size={40} /> : null}
+        <View className="flex-1">
+          <Txt round accessibilityRole="header" className="text-[17px]" numberOfLines={1}>
+            {recipient ? displayName(profile, recipient) : "…"} に Zap
           </Txt>
           {note ? (
-            <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-              「{snippet(note.content, 60)}」
-            </Txt>
-          ) : null}
-          {profile && !lightning ? (
-            <Txt tone="hot" className="text-[12px]">
-              この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
+            <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+              {snippet(note.content, 60)}
             </Txt>
           ) : null}
         </View>
-        <DashedLine />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="閉じる"
+          hitSlop={12}
+          onPress={() => router.back()}
+          className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
+        >
+          <Icon name="close" size={16} tone="sub" />
+        </Pressable>
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}>
+        {profile && !lightning ? (
+          <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
+            この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
+          </Txt>
+        ) : null}
 
-        <View className="gap-[10px] p-[12px]">
+        <View className="gap-[10px] px-[16px] py-[12px]">
           <View className="flex-row flex-wrap gap-[6px]">
             {PRESETS.map((p) => (
               <Button
@@ -119,23 +121,21 @@ export default function ZapSheet() {
           <TextField
             value={custom}
             onChangeText={setCustom}
-            placeholder="ほかの金額（sats）_"
+            placeholder="ほかの金額（sats）"
             accessibilityLabel="金額（sats）"
             keyboardType="number-pad"
           />
-          <TextField value={comment} onChangeText={setComment} placeholder="comment_" accessibilityLabel="コメント" />
+          <TextField value={comment} onChangeText={setComment} placeholder="ひとこと（なくても大丈夫）" accessibilityLabel="コメント" />
         </View>
-        <DashedLine />
 
-        <View className="flex-row items-center justify-between gap-[8px] p-[12px]">
+        <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">
           <View className="shrink flex-row items-baseline gap-[6px]">
             <Txt
               round
               tone="accent"
-              className="shrink text-[64px] leading-[60px]"
+              className="shrink text-[48px] leading-[54px]"
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={{ textShadowColor: colors.deep, textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 }}
             >
               {formatNumber(sats || 0)}
             </Txt>
@@ -145,22 +145,22 @@ export default function ZapSheet() {
           </View>
           <Button
             icon="zap"
-            label={sending ? "sending…" : "send"}
+            label={sending ? "送っています…" : "Zap する"}
             variant="primary"
             size="lg"
             disabled={sending || !sats || !recipient || wallet.status !== "ready"}
             onPress={send}
           />
         </View>
-        <View className="px-[12px]">
-          <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="text-[11px]">
+        <View className="px-[16px] pt-[10px]">
+          <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="text-[12px] leading-[18px]">
             {wallet.status === "ready"
-              ? `wallet: ${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`
+              ? `ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`
               : wallet.status === "loading"
-                ? "> ウォレットに接続中_"
+                ? "ウォレットに接続中…"
                 : wallet.status === "error"
                   ? `ウォレットにつながりません：${wallet.error ?? ""}`
-                  : "ウォレットがつながっていません。Me → settings.cfg → ウォレットで NWC をつないでください"}
+                  : "ウォレットがつながっていません。マイページ → 設定 → ウォレットで NWC をつないでください"}
           </Txt>
         </View>
       </ScrollView>

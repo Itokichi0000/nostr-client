@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Alert } from "react-native";
 
 import { Button } from "@/components/Button";
-import { PathBar } from "@/components/PathBar";
 import { ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
@@ -54,8 +53,7 @@ export default function UserScreen() {
 
   return (
     <ScreenFrame>
-      <PathBar path={["users", name]} back="戻る" />
-      <Window title={name} onClose={goBack} status={following ? "■ following" : muted ? "■ muted" : "■ user"}>
+      <Window title={name} onClose={goBack}>
         {pubkey ? (
           <ProfileView
             pubkey={pubkey}

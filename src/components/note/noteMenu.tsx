@@ -39,7 +39,6 @@ export function openRepostMenu(event: NDKEvent) {
   const reposted = useStatsStore.getState().byId[event.id]?.repostedByMe;
   openSheet({
     title: "repost",
-    status: "■ share",
     items: [
       reposted
         ? {
@@ -176,7 +175,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     });
   }
 
-  openSheet({ title: authorName, status: "■ note", items });
+  openSheet({ title: authorName, items });
 }
 
 const REPORT_REASONS: { id: ReportReason; label: string }[] = [
@@ -192,7 +191,6 @@ const REPORT_REASONS: { id: ReportReason; label: string }[] = [
 function openReportMenu(event: NDKEvent) {
   openSheet({
     title: "report",
-    status: "■ NIP-56",
     items: REPORT_REASONS.map((r) => ({
       label: r.label,
       icon: "flag",
