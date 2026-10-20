@@ -4,7 +4,7 @@
 
 # Noroshi（のろし）
 
-自分専用の Nostr クライアント（iPhone アプリ）。見た目は個人サイト「Sats-OS」と同じスタイルにそろえ、「Sats-OS の中で動く Noroshi」として見せています（メニューバーは `₿ Sats-OS / noroshi`）。
+自分専用の Nostr クライアント（iPhone アプリ）。見た目は Misskey のような一般的な SNS の形を土台に、「狼煙」の個性（時刻で変わる空、リレーの数だけ灯る狼煙、押せるのろしスタンプ）を足しています。
 
 名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。アイコンも、手前の丘で上げた煙を奥の丘が受け継ぐ様子を描いています。
 企画・仕様・作業ルールは [`CLAUDE.md`](./CLAUDE.md) にまとめてあります。
@@ -13,11 +13,30 @@
 
 | フェーズ | 内容 |
 | --- | --- |
-| 1. 読む | フォローのタイムライン、プロフィール、スレッド、画像、リレー設定、6 種類のテーマ、ブラウン管効果 |
+| 1. 読む | フォローのタイムライン、プロフィール、スレッド、画像、リレー設定、ライト／ダーク |
 | 2. 書く | ログイン 3 方式（リモート署名 NIP-46 / Keychain＋Face ID / 読み取り専用）、投稿・返信・メンション、いいね、リポスト、フォロー、NIP-65 リレー一覧の編集 |
 | 3. DM と通知 | NIP-17 の DM（NIP-04 は受信・表示のみ）、DM 用リレー（kind 10050）の設定、Alerts タブ、未読バッジ、プッシュ通知（`server/`） |
 | 4. Zap | NWC（NIP-47）でウォレット接続、Zap 送信（NIP-57）、受け取った Zap の表示 |
 | 5. 自分専用 | フィード切り替え（フォロー / ₿トピック / 日本語 / 自分の NIP-51 人物リスト）、言葉・人のミュート（NIP-51 ミュート一覧も反映）、効果音 |
+
+### デザインの作り直し（2026-10-20）
+
+「元のコンセプト（Sats-OS 風のドット絵）はもう無視して、一般的な SNS のように見やすく。ただし押せるスタンプなどの個性は持たせる」という依頼で、見た目を作り直しました。
+
+| 場所 | 見た目と、Noroshi らしいところ |
+| --- | --- |
+| 全体 | 丸ゴシック（M PLUS Rounded 1c）の見出し、本文は端末の標準の書体。ライト／ダーク（既定は iPhone の設定に合わせる。設定で固定もできる）。角の丸いボタンとカード |
+| 下のメニュー | メニュー（自分のアイコン）・ホーム・通知・DM と、右端の**炎の投稿ボタン** |
+| ホームの上 | **時刻で色が変わる空**（朝・昼・夕方・夜）。丘の上に、つながっているリレーの数だけ**狼煙が灯る**。「4/6 リレー」を押すとリレーの設定へ |
+| 投稿の行 | 絵文字リアクションを横に並べ、押すとその絵文字で反応（もう一度押すと取り消し）。3 時間で 10 件以上反応があると**「のろし中」**（左の線とけむり）。リポストは**「のろしを継いだ A → B」**とつながりを出す |
+| のろしスタンプ | Noroshi だけの 8 つのスタンプ（いいね・わかる・草・アツい・ZAP・あざす・おつ・みてる）。リアクションと投稿で使える。初めて使うときに自分の Blossom サーバーへ画像を置き、NIP-30 のカスタム絵文字として送るので、ほかのクライアントでも絵として見える |
+| 絵文字ピッカー | 検索（「くさ」「ねこ」など日本語でも）、よく使う、最近使った、のろしスタンプ、自分の絵文字（NIP-30）、Unicode の絵文字 |
+| 投稿画面 | 「のろしを上げる」を押すと、**リレーごとに丘が灯って「4 / 6 のリレーに届いた」**と見える |
+| 通知 | アイコンに種類のバッジ（Zap・返信・リポスト・メンション・絵文字）、「○○ ほか 2 人がリアクション」とまとめる |
+| プロフィール | **「のろし台」**：バナーがない人は、今週の投稿数だけけむりが立つ空を描く。よくもらうリアクションの上位を出す |
+| DM | 丸い吹き出し。のろしスタンプは大きなスタンプとして送れる |
+
+リレーの初期値は nostter と同じ日本語向けの 6 つ（yabu.me、r.kojira.io、relay-jp.nostr.wirednet.jp など）。自分の NIP-65 リレー一覧があればそちらを優先します（設定で切り替え）。
 
 ### 使い勝手の改善（2026-10-20）
 
@@ -30,9 +49,7 @@
 | 検索 | 名前・NIP-05・npub・投稿 ID・#ハッシュタグ・言葉（NIP-50 の検索リレー）で探せる。ハッシュタグをタップするとタグの一覧 |
 | プロフィール | バナー、NIP-05 の確認（✓）、Web サイト、ライトニングアドレス、フォロー数、「フォローされています」、npub をタップでコピー。自分のプロフィールの編集（ほかのクライアントが書いた項目は消さない） |
 | DM・通知 | 会話の一覧にアイコン、新しい宛先を名前で選べる、吹き出しの長押しでコピー。通知に相手のアイコン、名前をタップでプロフィール |
-| 見た目 | 記号をドット絵アイコン（pixelarticons）に統一。結果は画面下の端末風の表示（「> 投稿しました_」）で知らせる。ウィンドウの × で閉じる。点滅カーソルの読み込み表示 |
-| 見やすさ | 投稿は左にアイコン（44px）、右に名前・NIP-05・時刻・本文の 2 列。本文・自己紹介・DM は標準の書体で大きめに（設定で DotGothic16 に戻せる）。写真の枠を細く、全画面は黒背景。ブラウン管効果は写真が見やすいよう少し弱めに。プロフィールは大きなバナーとアイコン（タップで拡大）、「投稿／返信も／画像」のタブ、画像は 3 列のマス目 |
-| 安定性 | 表示中のエラーは真っ白にせず画面に内容を出す。フォントの読み込みが遅くても 4 秒で先に表示。設定の最後に boot.log（不具合の報告用） |
+| 安定性 | 表示中のエラーは真っ白にせず画面に内容を出す。フォントの読み込みが遅くても 4 秒で先に表示。設定の最後に「アプリの情報」（不具合の報告用） |
 
 ### ほかのクライアントにある機能（2026-10-20）
 
@@ -40,7 +57,7 @@ Damus・Amethyst・Primal・nostter・Lumilumi などにある機能をそろえ
 
 | 場所 | できるようになったこと |
 | --- | --- |
-| 投稿のメニュー | ブックマーク（NIP-51 kind 10003、Me →「ブックマーク」で一覧）、自分の投稿のピン留め（kind 10001、プロフィールの上に出る）、リポストの取り消し、反応した人の一覧（いいね・リポスト・Zap）、翻訳（Google 翻訳を開く）、通報（NIP-56） |
+| 投稿のメニュー | ブックマーク（NIP-51 kind 10003、マイページ →「ブックマーク」で一覧）、自分の投稿のピン留め（kind 10001、プロフィールの上に出る）、リポストの取り消し、反応した人の一覧（いいね・リポスト・Zap）、翻訳（Google 翻訳を開く）、通報（NIP-56） |
 | 絵文字 | 自分の絵文字リスト（kind 10030）と絵文字セット（kind 30030）のカスタム絵文字を、投稿作成とリアクションで使える。通知にも絵文字を出す |
 | 投稿の表示 | 長文記事（NIP-23）をアプリの中で読める（見出し・箇条書き・引用・コード・画像）。Lightning のインボイスは金額を出して「払う」で NWC から支払い。リンクだけの投稿はページの題名と画像のプレビュー。動画はタップでその場で再生 |
 | 投稿作成 | 画像・動画を添付（Blossom サーバーへアップロード、NIP-92 imeta つき）。閲覧注意（NIP-36）を付けて投稿。カスタム絵文字の入力 |
@@ -48,7 +65,7 @@ Damus・Amethyst・Primal・nostter・Lumilumi などにある機能をそろえ
 | プロフィール | フォロー中・フォロワーの一覧（そこからフォローできる）。QR コード（ほかのアプリのカメラで読むとプロフィールが開く） |
 | 通知 | 引用（QUOTE）を追加。絵文字のリアクションは絵文字ごとに表示 |
 | DM | 画像を送れる（公開サーバーに置かれることを毎回ことわる）。画像の URL は吹き出しの下に画像で出す |
-| アカウント | 複数のアカウントでログインして、Me（「アカウント」）と設定から切り替えられる |
+| アカウント | 複数のアカウントでログインして、マイページ（「アカウント」）と設定から切り替えられる |
 | 設定 | リンクのプレビューのオン・オフ、フォローの TL に返信を出すか、画像の置き場所（Blossom サーバー） |
 
 画像の選択（expo-image-picker）と動画の再生（expo-video）は**ネイティブの部品**なので、使うには新しいビルド（EAS Build）が必要です。
@@ -116,7 +133,7 @@ npm run dev-relay -- --seed
 
 `--seed` を付けると、付録A の見本と同じサンプルの投稿・反応・Zap・DM が入ります。表示される npub でログインしてください（読み取り専用）。
 
-- アプリの「Me → settings.cfg → リレー（このアプリ）」で **開発リレー** を選び、アプリを再起動すると、このリレーにだけ接続します
+- アプリの「マイページ → 設定 → リレー（このアプリ）」で **開発リレー** を選び、アプリを再起動すると、このリレーにだけ接続します
 - 実機から使うときは、`.env` の `EXPO_PUBLIC_DEV_RELAY_URL` を Mac の IP アドレス（例 `ws://192.168.1.10:7777`）にします
 - リレーはメモリ上だけで動くので、止めるとデータは消えます
 - 開発モードでは公開リレーにつながらないので、リモート署名と NWC は使えません（どちらも外部のリレーを通るため）
@@ -183,7 +200,7 @@ npm start
 
 - `http://<サーバー>:8787/health` が `{"ok":true}` を返せば動いています
 - アプリ側の `.env` に `EXPO_PUBLIC_NOTIFY_SERVER_URL`（例 `https://notify.example.com`）と、サーバーと同じ `EXPO_PUBLIC_NOTIFY_API_KEY` を書いてビルドし直すと、ログイン時に端末が登録されます
-- 通知の種類ごとのオン・オフは、アプリの「settings.cfg → プッシュ通知」で変えるとサーバーにも反映されます
+- 通知の種類ごとのオン・オフは、アプリの「設定 → プッシュ通知」で変えるとサーバーにも反映されます
 - サーバーが持つのは公開鍵・端末トークン・見張るリレーだけです。秘密鍵は持たず、DM は暗号文のまま（本文を通知に載せない）
 - iPhone から届くよう、インターネットに公開する場合は HTTPS（Caddy・Cloudflare Tunnel など）を前に置いてください
 - テスト：`npm test`（ルートで `npm install` 済みなら、開発用リレーを使った結合テストも走ります）
@@ -210,19 +227,20 @@ src/
     zap.tsx           Zap のシート
     settings.tsx      設定
     login.tsx         ログイン
-  components/         部品（MenuBar, PathBar, Window, TabBar, Button, Tag, Avatar, CrtOverlay など）
-    icons/            ドット絵アイコン
+  components/         部品（Window, TabBar と炎の投稿ボタン, SkyHeader, EmojiPicker, Delivery, Button, Avatar など）
+    icons/            線のアイコン
     note/             投稿の 1 行、本文、画像、長押しメニュー
     overlay/          下から出るメニュー、結果の表示（トースト）
-  theme/              6 テーマの色トークンとフォント
-  nostr/              NDK の初期化、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
+  theme/              ライト／ダークの色トークンとフォント
+  nostr/              NDK の初期化、のろしスタンプ（stamps/）、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
 server/               プッシュ通知サーバー（Node.js + NDK）
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   make-sounds.mjs     効果音（assets/sounds）を作り直す
-  make-icons.mjs      ドット絵アイコン（src/components/icons/data.ts）を pixelarticons から作り直す
+  stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
+  make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
 ```
 
 ## 6. 鍵と秘密の扱い（CLAUDE.md 4章）
@@ -242,7 +260,8 @@ scripts/
 - フックは NDK Mobile が中身をそのまま再出力している `@nostr-dev-kit/react` から読み込んでいます（Web 版で SQLite を読み込まないため）。
   SQLite キャッシュと Keychain へのログイン保存は NDK Mobile のものを使います
 - 色は `src/theme/themes.ts` にまとめ、NativeWind の CSS 変数（`vars()`）でテーマを切り替えています
-- 「コマ送り」の動きは Reanimated の `Easing.steps` で作り、「視差効果を減らす」がオンなら止めます
+- 画面の動きは Reanimated で作り、「視差効果を減らす」がオンなら止めます
+- 投稿は `calculateRelaySetFromEvent`（NIP-65 のアウトボックス）で送り先を決め、リレーごとの `relay:published` / `relay:publish:failed` を受けて「届いた」表示にしています
 
 ## 8. 使っているライブラリとライセンス
 
@@ -254,16 +273,14 @@ scripts/
 | [cashu-ts](https://github.com/cashubtc/cashu-ts)、@cashu/crypto | NDK のウォレット機能が必要とする | MIT |
 | [NativeWind](https://github.com/nativewind/nativewind) | スタイル（Tailwind） | MIT |
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
-| [react-native-svg](https://github.com/software-mansion/react-native-svg) | bitty のドット絵、走査線、アイコン | MIT |
-| [pixelarticons](https://github.com/halfmage/pixelarticons) | ドット絵アイコン（使う分だけ `src/components/icons/data.ts` に変換して同梱。パッケージとしては入れていない） | MIT |
+| [react-native-svg](https://github.com/software-mansion/react-native-svg) | 空と狼煙、アイコン、QR コード | MIT |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | プロフィールの QR コード（JavaScript だけで作り、react-native-svg で描く） | MIT |
 | expo-image-picker、expo-video（Expo の一部） | 写真・動画の選択、動画の再生 | MIT |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり） | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
-| [Jacquard 12](https://github.com/scfried/soft-type-jacquard) | 見出し・数字のフォント | SIL OFL 1.1 |
-| [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) | 本文のフォント | SIL OFL 1.1 |
+| [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 
 フォントは [@expo-google-fonts](https://github.com/expo/google-fonts) 経由で読み込んでいます。
-アイコンと効果音（`assets/`）はこのリポジトリで作ったものです。
+アプリのアイコン、のろしスタンプ（`assets/stamps/`）、効果音、線のアイコン（Lucide / Feather の形を参考に手で描いたもの）は、このリポジトリで作ったものです。
