@@ -155,7 +155,7 @@ export default function LoginScreen() {
     run(async () => {
       pendingSigner.current?.stop();
       const signer = NDKNip46Signer.nostrconnect(ndk, NIP46_RELAY, undefined, {
-        name: "Sats-OS nostr",
+        name: "Noroshi",
         perms: PERMS,
       });
       pendingSigner.current = signer;
@@ -187,7 +187,7 @@ export default function LoginScreen() {
             <View className="flex-row items-center gap-[12px] px-[12px] pb-[12px]">
               <Bitty size={48} />
               <Txt tone="dim" className="flex-1 text-[12px] leading-[19px]">
-                Sats-OS の nostr へようこそ。新しい鍵は作りません。いま使っているアカウントでログインしてください。
+                Noroshi（のろし）へようこそ。新しい鍵は作りません。いま使っているアカウントでログインしてください。
               </Txt>
             </View>
             <DashedLine />

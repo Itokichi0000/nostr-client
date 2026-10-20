@@ -145,7 +145,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.papier, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
-      <Text style={{ color: colors.encre, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / nostr — error</Text>
+      <Text style={{ color: colors.encre, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
       <Text style={{ color: colors.creme, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
         アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
       </Text>

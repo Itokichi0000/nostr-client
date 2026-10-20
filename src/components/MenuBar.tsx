@@ -4,7 +4,7 @@ import { useBlockHeight } from "@/hooks/useBlockHeight";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Txt } from "./Txt";
 
-/** 最上部のメニューバー。左に ₿ Sats-OS / nostr、右にブロック高 */
+/** 最上部のメニューバー。左に ₿ Sats-OS / noroshi（Sats-OS の中で動く Noroshi）、右にブロック高 */
 export function MenuBar() {
   const { colors } = useTheme();
   const height = useBlockHeight();
@@ -19,7 +19,7 @@ export function MenuBar() {
           Sats-OS
         </Txt>
         <Txt tone="dim" className="text-[12px]">
-          / nostr
+          / noroshi
         </Txt>
       </View>
       <View

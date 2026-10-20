@@ -1,6 +1,12 @@
-# Sats-OS / nostr
+<p align="center">
+  <img src="assets/icon/noroshi.svg" width="128" height="128" alt="Noroshi のアイコン">
+</p>
 
-自分専用の Nostr クライアント（iPhone アプリ）。見た目は個人サイト「Sats-OS」と同じスタイルにそろえています。
+# Noroshi（のろし）
+
+自分専用の Nostr クライアント（iPhone アプリ）。見た目は個人サイト「Sats-OS」と同じスタイルにそろえ、「Sats-OS の中で動く Noroshi」として見せています（メニューバーは `₿ Sats-OS / noroshi`）。
+
+名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。アイコンも、手前の丘で上げた煙を奥の丘が受け継ぐ様子を描いています。
 企画・仕様・作業ルールは [`CLAUDE.md`](./CLAUDE.md) にまとめてあります。
 
 ## できること
@@ -49,6 +55,21 @@ Damus・Amethyst・Primal・nostter・Lumilumi などにある機能をそろえ
 それより前のビルドでは、動画はブラウザで開き、画像ボタンは「新しいビルドに更新してください」と出すだけで、落ちません。
 
 ---
+
+## アイコン
+
+`assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
+
+| ファイル | 用途 |
+|---|---|
+| `noroshi.svg` | 原本（角丸） |
+| `noroshi-small.svg` | 48px 以下向けの簡略版。奥の丘を省き、煙と炎を大きくしている |
+| `noroshi-square.svg` | 角丸なしの全面版。iPhone のアイコンはこれ（角は OS が丸める） |
+| `noroshi-maskable.svg` | PWA の maskable アイコン用。絵柄を 80% に縮めてセーフゾーンに収めている |
+| `favicon.ico`、`favicon-16/32/48.png` | ファビコン（`noroshi-small.svg` から。Web 版は `assets/favicon.png` に 48px を使う） |
+| `apple-touch-icon.png`、`icon-192/512.png`、`icon-maskable-192/512.png` | Web・PWA 用 |
+
+主な色：夜空 `#2a1550` → `#5a2a9e`、手前の丘 `#1a0c33`、奥の丘 `#3b1d6e`、煙 `#f3ecff`、炎 `#ff8a3d` / `#ffd166`。
 
 ## 1. はじめての準備（Mac）
 
@@ -124,7 +145,7 @@ npm run lint
    npx eas-cli@latest login
    ```
 
-2. 【初回だけ】`app.json` の `ios.bundleIdentifier`（いまは仮の `com.example.satsosnostr`）と `name`（仮の `[アプリ名]`）を自分のものに変える
+2. 【初回だけ】`app.json` の `ios.bundleIdentifier`（いまは仮の `com.example.satsosnostr`）を自分のものに変える（アプリ名は `Noroshi` に決定済み）
 3. 【初回だけ】プロジェクトを EAS につなぐ（プッシュ通知に必要なプロジェクト ID が `app.json` に入ります）
 
    ```sh
