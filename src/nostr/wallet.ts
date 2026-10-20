@@ -25,7 +25,12 @@ let wallet: NDKNWCWallet | null = null;
 async function open(uri: string): Promise<NDKNWCWallet> {
   const w = new NDKNWCWallet(ndk, { pairingCode: uri, timeout: 30_000 });
   const info = await w.getInfo().catch(() => undefined);
-  await w.updateBalance().catch(() => {});
+  const balanceOk = await w.updateBalance().then(
+    () => true,
+    () => false,
+  );
+  // どちらにも返事がなければ、つながっていない（接続文字列の誤り・ウォレットが止まっている）
+  if (!info && !balanceOk) throw new Error("ウォレットから返事がありません。接続文字列と、ウォレットが動いているかを確かめてください");
   useWallet.setState({
     status: "ready",
     alias: info?.alias,
@@ -89,7 +94,12 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
     comment: comment.trim() || undefined,
     lnPay: (payment) => w.lnPay(payment),
   });
-  const results = await zapper.zap(["nip57"]);
+  // 署名（リモート署名なら署名アプリ）・請求書の取得・支払いのどこかで止まっても、待ち続けない
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Zap が終わりませんでした。署名アプリとウォレットを確かめてください")), 90_000);
+  });
+  const results = await Promise.race([zapper.zap(["nip57"]), timeout]).finally(() => clearTimeout(timer));
   const errors = [...results.values()].filter((r): r is Error => r instanceof Error);
   const paid = [...results.values()].some((r) => r && !(r instanceof Error));
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");

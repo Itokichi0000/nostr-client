@@ -10,6 +10,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
+import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
@@ -173,6 +174,7 @@ export default function SearchScreen() {
     const pubkey = await resolvePubkey(address).catch(() => null);
     setNip05Busy(false);
     if (pubkey) router.push(`/user/${pubkey}`);
+    else toast(`${address} の持ち主を確かめられませんでした`, "error");
   };
 
   const onDirect = (d: Direct) => {

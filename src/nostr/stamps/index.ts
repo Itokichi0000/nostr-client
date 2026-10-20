@@ -48,12 +48,30 @@ function base64ToBytes(b64: string): Uint8Array {
 const KNOWN_SERVERS = ["https://blossom.band", "https://blossom.primal.net", "https://cdn.satellite.earth"];
 
 async function exists(server: string, hash: string): Promise<string | undefined> {
+  // 遅いサーバーに引きずられないよう、1 つあたり 4 秒で打ち切る
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 4000);
   try {
-    const res = await fetch(`${server}/${hash}`, { method: "HEAD" });
+    const res = await fetch(`${server}/${hash}`, { method: "HEAD", signal: abort.signal });
     return res.ok ? `${server}/${hash}.png` : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** いくつかのサーバーに同時に聞き、最初に見つかったところを返す（どこにもなければ undefined） */
+function firstFound(servers: string[], hash: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    let left = servers.length;
+    for (const s of servers)
+      exists(s, hash).then((url) => {
+        left -= 1;
+        if (url) resolve(url);
+        else if (left === 0) resolve(undefined);
+      });
+  });
 }
 
 /** スタンプの画像の URL。まだどこにもなければ上げる（初めて使うときだけ、署名が 1 回要る） */
@@ -69,7 +87,7 @@ export async function ensureStampUrl(stamp: Stamp): Promise<string> {
 
   const hash = bytesToHex(sha256(base64ToBytes(stamp.png)));
   const servers = [server, ...KNOWN_SERVERS.filter((s) => s !== server)];
-  const found = (await Promise.all(servers.map((s) => exists(s, hash)))).find(Boolean);
+  const found = await firstFound(servers, hash);
   if (found) return remember(found);
 
   // 自分のサーバー、だめならほかのサーバーへ上げる

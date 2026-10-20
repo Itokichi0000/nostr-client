@@ -1,5 +1,5 @@
 import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useEvent, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { displayName, formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { useAccount } from "@/nostr/account";
 import { preloadProfiles } from "@/nostr/directory";
 import { ndk } from "@/nostr/ndk";
 
@@ -70,7 +71,11 @@ export default function FollowsScreen() {
   const profile = useProfileValue(pubkey || undefined);
   const name = displayName(profile, pubkey);
 
-  const contacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
+  const fetchedContacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
+  // 自分の一覧はログイン中に購読し続けているものを使う（外した人がすぐ消える）
+  const me = useAccount((s) => s.pubkey);
+  const myContacts = useNDKSessionEvent(NDKKind.Contacts);
+  const contacts = pubkey === me && myContacts ? myContacts : fetchedContacts;
   const following = useMemo(
     () => [...new Set((contacts?.tags ?? []).filter((t) => t[0] === "p" && t[1]).map((t) => t[1]))].reverse(),
     [contacts],

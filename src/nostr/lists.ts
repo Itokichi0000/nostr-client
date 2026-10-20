@@ -5,6 +5,7 @@ import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } fr
 import { create } from "zustand";
 
 import { ndk } from "./ndk";
+import { signAndPublishReplaceable } from "./signers";
 
 const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList] as const;
 type ListKind = (typeof LIST_KINDS)[number];
@@ -113,13 +114,8 @@ async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][
   const tags = mutate((current?.tags ?? []).map((t) => [...t]));
   // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す。
   // 同じ秒に 2 回書いてもリレーが新しいほうを残すよう、前のものより必ず後の時刻にする
-  const next = new NDKEvent(ndk, {
-    kind,
-    content: current?.content ?? "",
-    tags,
-    created_at: Math.max(Math.floor(Date.now() / 1000), (current?.created_at ?? 0) + 1),
-  });
-  await next.publish();
+  const next = new NDKEvent(ndk, { kind, content: current?.content ?? "", tags });
+  await signAndPublishReplaceable(next, (current?.created_at ?? 0) + 1);
   // 公開を待つ間にアカウントが切り替わったら、新しいアカウントの一覧には入れない
   if (useMyLists.getState().owner !== owner) return;
   useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: next } }));

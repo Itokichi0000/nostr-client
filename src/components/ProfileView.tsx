@@ -1,5 +1,5 @@
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useEvent, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -195,7 +195,10 @@ function ProfileHeader({
   const picture = str(profile?.picture);
 
   // その人のフォロー一覧（kind 3）：フォロー数と、自分をフォローしているか
-  const contacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
+  const fetchedContacts = useEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] }, undefined, [pubkey]);
+  // 自分のときはログイン中に購読し続けているものを使う（フォローしたらすぐ数が変わる）
+  const myContacts = useNDKSessionEvent(NDKKind.Contacts);
+  const contacts = pubkey === me && myContacts ? myContacts : fetchedContacts;
   const following = useMemo(
     () => contacts?.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1]) ?? [],
     [contacts],

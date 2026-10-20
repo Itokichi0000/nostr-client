@@ -4,6 +4,7 @@ import {
   NDKEvent,
   NDKKind,
   NDKRelayList,
+  NDKSubscriptionCacheUsage,
   normalizeRelayUrl,
   type NDKRelay,
   type NDKTag,
@@ -256,18 +257,49 @@ export async function report(target: NDKEvent, reason: ReportReason): Promise<vo
   await ev.publish();
 }
 
+/** フォロー一覧を書き換える順番待ち（続けて押したとき、前の変更を土台にする） */
+let followQueue: Promise<unknown> = Promise.resolve();
+/** このアプリで最後に公開したフォロー一覧（リレーから戻ってくる前でも土台にする） */
+let lastContacts: NDKEvent | undefined;
+
+const newest = (events: (NDKEvent | null | undefined)[]) =>
+  events.filter((e): e is NDKEvent => !!e).sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
+
+/** リレーから自分の最新のフォロー一覧を取り直す（届かなければ数秒であきらめる） */
+async function fetchLatestContacts(me: string): Promise<NDKEvent | undefined> {
+  const fetch = ndk
+    .fetchEvent(
+      { kinds: [NDKKind.Contacts], authors: [me] },
+      { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false },
+    )
+    .catch(() => null);
+  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 6000));
+  return (await Promise.race([fetch, timeout])) ?? undefined;
+}
+
 /**
  * フォロー・フォロー解除（kind 3）。最新の kind 3 をもとに p タグだけを足し引きし、
  * 他のタグや content（古いクライアントのリレー情報）はそのまま残す。
- * kind 3 がまだ届いていないときは、一覧を消してしまわないよう何もしない。
+ * 書く直前にリレーから取り直し、手元・リレー・前回このアプリで書いたもののうち一番新しいものを土台にする
+ * （ほかのアプリでのフォローや、続けて押したフォローを消さないため）。
+ * kind 3 がどこにも見つからないときは、一覧を消してしまわないよう何もしない。
  */
-export async function setFollow(current: NDKEvent | undefined, target: string, follow: boolean): Promise<void> {
-  requireSigner();
-  if (!current) throw new Error("フォロー一覧（kind 3）をまだ取得できていません。少し待ってからもう一度お試しください");
-  const tags: NDKTag[] = current.tags.filter((t) => !(t[0] === "p" && t[1] === target));
-  if (follow) tags.push(["p", target]);
-  const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: current.content, tags });
-  await next.publishReplaceable();
+export function setFollow(current: NDKEvent | undefined, target: string, follow: boolean): Promise<void> {
+  const run = followQueue.catch(() => {}).then(async () => {
+    requireSigner();
+    const me = ndk.signer?.pubkey;
+    if (!me) throw new NotSignedInError();
+    const mine = (e: NDKEvent | undefined) => (e && e.pubkey === me ? e : undefined);
+    const base = newest([mine(current), mine(lastContacts), await fetchLatestContacts(me)]);
+    if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
+    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
+    if (follow) tags.push(["p", target]);
+    const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags });
+    await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
+    lastContacts = next;
+  });
+  followQueue = run;
+  return run;
 }
 
 export type RelayMarker = "read" | "write" | "both";

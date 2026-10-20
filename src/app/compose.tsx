@@ -190,7 +190,10 @@ export default function ComposeScreen() {
 
   const pick = (entry: DirectoryEntry) => {
     const before = text.slice(0, cursor).replace(/@([^\s@]{0,30})$/, "");
-    const label = `@${entry.name.replace(/\s+/g, "_")}`;
+    // 同じ名前の別の人をすでに入れていたら、印を変えて区別する（@mika と @mika_2）
+    const baseLabel = `@${entry.name.replace(/\s+/g, "_")}`;
+    let label = baseLabel;
+    for (let i = 2; mentions.current.has(label) && mentions.current.get(label) !== entry.pubkey; i++) label = `${baseLabel}_${i}`;
     mentions.current.set(label, entry.pubkey);
     const next = `${before}${label} ${text.slice(cursor)}`;
     const at = before.length + label.length + 1;
@@ -262,8 +265,16 @@ export default function ComposeScreen() {
     let out = text;
     // 長い名前から置き換える（「@mika」が「@mika_dev」の一部を置き換えないように）
     const labels = [...mentions.current.keys()].sort((a, b) => b.length - a.length);
-    for (const label of labels) out = out.split(label).join(`nostr:${nip19.npubEncode(mentions.current.get(label)!)}`);
-    if (quoted) out = `${out.trim()}\n\nnostr:${quoted.encode()}`;
+    // 行頭か空白のあとにある印だけを置き換える（foo@mika.com のような文の一部は触らない）
+    const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const label of labels)
+      out = out.replace(
+        new RegExp(`(^|\\s)${escape(label)}(?![\\w])`, "g"),
+        (_m, pre: string) => `${pre}nostr:${nip19.npubEncode(mentions.current.get(label)!)}`,
+      );
+    // nevent に作者を入れておくと、NDK が引用元の人の p タグも付ける（note1… だと付かず、相手に通知が届かない）
+    if (quoted)
+      out = `${out.trim()}\n\nnostr:${nip19.neventEncode({ id: quoted.id, author: quoted.pubkey, relays: quoted.relay ? [quoted.relay.url] : [] })}`;
     return out;
   };
 
@@ -276,11 +287,16 @@ export default function ComposeScreen() {
       const tags: string[][] = [];
       // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
       // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
+      const emojiDone = new Set<string>();
       for (const st of STAMPS) {
-        if (content.includes(`:${st.shortcode}:`)) tags.push(["emoji", st.shortcode, await ensureStampUrl(st)]);
+        if (!content.includes(`:${st.shortcode}:`)) continue;
+        tags.push(["emoji", st.shortcode, await ensureStampUrl(st)]);
+        emojiDone.add(st.shortcode);
       }
       for (const e of customEmojis) {
-        if (content.includes(`:${e.shortcode}:`)) tags.push(["emoji", e.shortcode, e.url]);
+        if (!content.includes(`:${e.shortcode}:`) || emojiDone.has(e.shortcode)) continue;
+        tags.push(["emoji", e.shortcode, e.url]);
+        emojiDone.add(e.shortcode);
       }
       for (const m of media) if (content.includes(m.url)) tags.push(imetaTag(m));
       if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);

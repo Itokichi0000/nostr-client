@@ -15,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
+import { signAndPublishReplaceable } from "@/nostr/signers";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const FETCH_TIMEOUT_MS = 8000;
@@ -47,7 +48,12 @@ export default function ProfileEditScreen() {
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
 
-  const fetchLatest = async (): Promise<{ content: Record<string, unknown>; tags: string[][]; exists: boolean }> => {
+  const fetchLatest = async (): Promise<{
+    content: Record<string, unknown>;
+    tags: string[][];
+    exists: boolean;
+    createdAt?: number;
+  }> => {
     // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）
     const event = await Promise.race([
       ndk.fetchEvent(
@@ -58,9 +64,9 @@ export default function ProfileEditScreen() {
     ]);
     if (!event) return { content: {}, tags: [], exists: false };
     try {
-      return { content: JSON.parse(event.content) as Record<string, unknown>, tags: event.tags, exists: true };
+      return { content: JSON.parse(event.content) as Record<string, unknown>, tags: event.tags, exists: true, createdAt: event.created_at };
     } catch {
-      return { content: {}, tags: event.tags, exists: true };
+      return { content: {}, tags: event.tags, exists: true, createdAt: event.created_at };
     }
   };
 
@@ -118,7 +124,7 @@ export default function ProfileEditScreen() {
       if (!next.displayName) delete next.displayName;
 
       const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags });
-      await event.publishReplaceable();
+      await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
       useUserProfilesStore.getState().setProfile(me, profileFromEvent(event));
       feedback.sent();
       toast("プロフィールを保存しました");
