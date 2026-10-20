@@ -45,7 +45,7 @@ export default function MeScreen() {
           pubkey={me}
           actions={
             <>
-              <Button label="settings.cfg" variant="accent" onPress={() => router.push("/settings")} />
+              <Button icon="gear" label="設定" variant="accent" onPress={() => router.push("/settings")} />
               {signer !== "readonly" ? (
                 <>
                   <Button icon="edit" label="編集" onPress={() => router.push("/profile-edit")} />

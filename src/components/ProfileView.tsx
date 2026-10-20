@@ -7,17 +7,24 @@ import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Linking, Pressable, useWindowDimensions, View } from "react-native";
 
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+
+import { useNow } from "@/lib/clock";
 import { parseContent } from "@/lib/content";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
+import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
+import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Loading } from "./Cursor";
 import { Icon } from "./icons/Icon";
 import { ImageViewer, type Img } from "./note/Gallery";
 import { NoteContent, QuoteCard } from "./note/NoteContent";
+import { ReactionGlyph } from "./note/NoteRow";
+import { skyAt } from "./SkyHeader";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
@@ -75,20 +82,104 @@ const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKin
 /** 「投稿」タブ：返信を除く（リポストは出す） */
 const notReply = (e: NDKEvent) => isRepost(e) || !getReplyTag(e);
 
+/** その人の丘とけむり（のろし台）。バナー画像がなければ空と丘を描き、今週の投稿が多いほどけむりが高い */
+function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: number; onPress: () => void }) {
+  const { colors } = useTheme();
+  const now = useNow();
+  const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
+  const puffs = Math.min(8, Math.ceil(weekly / 3));
+  return (
+    <Pressable
+      accessibilityRole={banner ? "imagebutton" : undefined}
+      accessibilityLabel={banner ? "バナー画像を拡大" : `今週 ${weekly} 件の投稿`}
+      disabled={!banner}
+      onPress={onPress}
+      style={{ height: 150 }}
+      className="overflow-hidden bg-chip"
+    >
+      {banner ? (
+        <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={0} />
+      ) : (
+        <Svg width="100%" height={150} viewBox="0 0 390 150" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="psky" x1="0" y1="0" x2="0" y2="1">
+              {sky.stops.map((c, i) => (
+                <Stop key={c} offset={i / (sky.stops.length - 1)} stopColor={c} />
+              ))}
+            </LinearGradient>
+          </Defs>
+          <Rect x={0} y={0} width={390} height={150} fill="url(#psky)" />
+          {Array.from({ length: puffs }, (_, i) => (
+            <Circle key={i} cx={262 + Math.sin(i * 1.3) * 6} cy={100 - i * 12} r={4 + i * 1.4} fill="#f6efff" opacity={0.85 - i * 0.08} />
+          ))}
+          <Path d="M0 128 Q120 96 262 108 Q330 114 390 98 V150 H0Z" fill={sky.mid} />
+          <Path d="M262 98 C269 106 269 113 262 117 C255 113 255 106 262 98Z" fill="#ff8a3d" />
+          <Path d="M262 107 C265 110 265 113 262 116 C259 113 259 110 262 107Z" fill="#ffd166" />
+          <Path d="M0 142 Q160 130 390 144 V150 H0Z" fill={colors.panel} />
+        </Svg>
+      )}
+      <View className="absolute right-[12px] top-[10px] flex-row items-center gap-[4px] rounded-full px-[10px] py-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.3)" }}>
+        <Icon name="flame" size={12} tone="accent" />
+        <Txt className="text-[11.5px] font-bold" style={{ color: "#fff" }}>
+          今週のけむり {weekly} 投稿
+        </Txt>
+      </View>
+    </Pressable>
+  );
+}
+
+/** よくもらうリアクション（読み込んだ投稿の分を数える） */
+function TopReactions({ ids }: { ids: string[] }) {
+  const byId = useStatsStore((s) => s.byId);
+  const top = useMemo(() => {
+    const count: Record<string, number> = {};
+    const urls: Record<string, string> = {};
+    for (const id of ids) {
+      const st = byId[id];
+      if (!st) continue;
+      for (const [label, n] of Object.entries(st.emojis)) count[label] = (count[label] ?? 0) + n;
+      Object.assign(urls, st.emojiUrls);
+    }
+    return Object.entries(count)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([label, n]) => ({ label, n, url: urls[label] }));
+  }, [byId, ids]);
+  if (top.length === 0) return null;
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-[10px] gap-y-[4px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+      <Txt tone="sub" className="text-[12px]">
+        よくもらう
+      </Txt>
+      {top.map((r) => (
+        <View key={r.label} className="flex-row items-center gap-[3px]">
+          <ReactionGlyph label={r.label === "♥" ? "❤️" : r.label} url={r.url} size={17} />
+          <Txt className="text-[12.5px] font-bold">{formatNumber(r.n)}</Txt>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function ProfileHeader({
   pubkey,
   actions,
   heading,
   tab,
   onTab,
+  weekly,
+  ids,
 }: {
   pubkey: string;
   actions?: ReactNode;
   heading?: ReactNode;
   tab: Tab;
   onTab: (t: Tab) => void;
+  weekly: number;
+  ids: string[];
 }) {
   const me = useAccount((s) => s.pubkey);
+  const { colors } = useTheme();
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const npub = npubOf(pubkey);
@@ -116,35 +207,21 @@ function ProfileHeader({
   return (
     <View>
       {heading}
-      {/* バナー（なければ地の色の帯）。タップで全体を見る */}
-      <Pressable
-        accessibilityRole={banner ? "imagebutton" : undefined}
-        accessibilityLabel={banner ? "バナー画像を拡大" : undefined}
-        disabled={!banner}
-        onPress={() => setBannerOpen(true)}
-        className="border-b-2 border-line bg-chip"
-        style={{ height: banner ? 128 : 56 }}
-      >
-        {banner ? (
-          <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={0} />
-        ) : null}
-      </Pressable>
-      <View className="gap-[12px] px-[14px] pb-[14px]">
-        <View className="flex-row items-end gap-[12px]" style={{ marginTop: -44 }}>
+      <ProfileSky banner={banner} weekly={weekly} onPress={() => setBannerOpen(true)} />
+      <View className="gap-[12px] px-[16px] pb-[14px]">
+        <View className="flex-row items-end gap-[12px]" style={{ marginTop: -42 }}>
           <Pressable
             accessibilityRole={picture ? "imagebutton" : undefined}
             accessibilityLabel={picture ? "アイコン画像を拡大" : undefined}
             disabled={!picture}
             onPress={() => setAvatarOpen(true)}
-            style={{ padding: 3 }}
-            className="bg-panel"
           >
-            <Avatar pubkey={pubkey} size={84} border="accent" />
+            <Avatar pubkey={pubkey} size={84} border="panel" />
           </Pressable>
           <View className="flex-1 flex-row flex-wrap items-center gap-[6px] pb-[4px]">
             {followsMe ? (
-              <View className="border border-sub px-[6px] py-[1px]">
-                <Txt tone="sub" className="text-[11px]">
+              <View className="rounded-full bg-chip px-[10px] py-[3px]">
+                <Txt tone="sub" className="text-[11.5px] font-bold">
                   フォローされています
                 </Txt>
               </View>
@@ -153,7 +230,7 @@ function ProfileHeader({
         </View>
 
         <View className="gap-[4px]">
-          <Txt tone="accent" className="text-[22px] leading-[28px]" numberOfLines={2}>
+          <Txt className="text-[22px] font-bold leading-[29px]" numberOfLines={2}>
             {name}
           </Txt>
           {nip05 ? (
@@ -213,8 +290,8 @@ function ProfileHeader({
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
               hitSlop={6}
             >
-              <Txt tone="sub" className="text-[13px]">
-                <Txt className="text-[13px]">{contacts ? formatNumber(following.length) : "-"}</Txt> フォロー中
+              <Txt tone="sub" className="text-[14px]">
+                <Txt className="text-[14px] font-bold">{contacts ? formatNumber(following.length) : "-"}</Txt> フォロー中
               </Txt>
             </Pressable>
             <Pressable
@@ -222,12 +299,14 @@ function ProfileHeader({
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
               hitSlop={6}
             >
-              <Txt tone="accent" className="text-[13px]">
+              <Txt tone="accent" className="text-[14px] font-bold">
                 フォロワー
               </Txt>
             </Pressable>
           </View>
         </View>
+
+        <TopReactions ids={ids} />
 
         {actions ? <View className="flex-row flex-wrap gap-[6px]">{actions}</View> : null}
 
@@ -235,8 +314,8 @@ function ProfileHeader({
       </View>
 
       {/* 投稿・返信も・画像の切り替え */}
-      <View className="flex-row border-y-2 border-line">
-        {TABS.map((t, i) => {
+      <View className="flex-row border-b border-line">
+        {TABS.map((t) => {
           const selected = tab === t.id;
           return (
             <Pressable
@@ -247,11 +326,10 @@ function ProfileHeader({
                 if (!selected) feedback.tap();
                 onTab(t.id);
               }}
-              className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-accent" : ""} ${
-                i > 0 && !selected ? "border-l border-line" : ""
-              }`}
+              className="h-[44px] flex-1 items-center justify-center"
+              style={selected ? { borderBottomWidth: 3, borderBottomColor: colors.accent } : undefined}
             >
-              <Txt tone={selected ? "panel" : "fg"} className="text-[13px]">
+              <Txt tone={selected ? "accent" : "sub"} className="text-[14px] font-bold">
                 {t.label}
               </Txt>
             </Pressable>
@@ -285,8 +363,8 @@ function PinnedNotes({ pubkey }: { pubkey: string }) {
   return (
     <View className="gap-[6px]">
       <View className="flex-row items-center gap-[6px]">
-        <Icon name="pin" size={16} tone="hot" />
-        <Txt tone="hot" className="text-[12px]">
+        <Icon name="pin" size={16} tone="accent" />
+        <Txt tone="accent" className="text-[12.5px] font-bold">
           ピン留め
         </Txt>
       </View>
@@ -381,7 +459,16 @@ export function ProfileView({
 }) {
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
   const [tab, setTab] = useState<Tab>("notes");
-  const header = <ProfileHeader pubkey={pubkey} actions={actions} heading={heading} tab={tab} onTab={setTab} />;
+  // 今週の投稿数（のろし台のけむりの高さ）と、よくもらうリアクションを数える投稿
+  const now = useNow();
+  const weekly = useMemo(
+    () => feed.events.filter((e) => e.kind === NDKKind.Text && (e.created_at ?? 0) > now - 7 * 86400).length,
+    [feed.events, now],
+  );
+  const ids = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text).map((e) => e.id), [feed.events]);
+  const header = (
+    <ProfileHeader pubkey={pubkey} actions={actions} heading={heading} tab={tab} onTab={setTab} weekly={weekly} ids={ids} />
+  );
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   return (
