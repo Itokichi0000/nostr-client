@@ -13,14 +13,18 @@ import { remember } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, watchStats } from "@/nostr/stats";
+import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
-import { openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
+import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
-export function ReactionGlyph({ label, url, size }: { label: string; url?: string; size: number }) {
+export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
+  // のろしスタンプはアプリに同梱の絵を使う（画像の URL が付いていなくても、読み込みを待たずに出せる）
+  const stamp = stampByShortcode(label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
+  const url = stamp?.uri ?? remote;
   if (url) {
     return (
       <Image
@@ -180,7 +184,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
 
   const press = (label: string) => {
-    if (!canSign) return;
+    if (!canSign) return explainReadonly();
     if (mine === label) return runAction(() => unreact(event), "取り消しました");
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
@@ -229,20 +233,20 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.replies ? String(s.replies) : undefined}
         tone="sub"
         a11y={`返信 ${s.replies}件。返信する`}
-        onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : undefined}
+        onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
       />
       <Action
         icon="repost"
         count={s.reposts ? String(s.reposts) : undefined}
         tone={s.repostedByMe ? "accent" : "sub"}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
-        onPress={canSign ? () => openRepostMenu(event) : undefined}
+        onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
       <Action
         icon={s.likedByMe ? "heart-filled" : "plus"}
         tone={s.likedByMe ? "accent" : "sub"}
         a11y={s.likedByMe ? "リアクション済み。押すと絵文字を選び直す" : "リアクションする（絵文字を選ぶ）。長押しで ❤️"}
-        onPress={canSign ? () => openReactionPicker(event) : undefined}
+        onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
         onLongPress={canSign && !s.likedByMe ? () => runAction(() => reactTo(event), "❤️ を送りました") : undefined}
       />
       <Action
@@ -250,7 +254,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.zapSats ? formatNumber(s.zapSats) : undefined}
         tone={s.zappedByMe || s.zapSats > 0 ? "accent" : "sub"}
         a11y={`Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
-        onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : undefined}
+        onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : explainReadonly}
         onLongPress={canSign ? () => quickZap(event) : undefined}
       />
       <View className="flex-1" />

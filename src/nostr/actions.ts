@@ -13,6 +13,7 @@ import { create } from "zustand";
 
 import { pubkeyFromInput } from "@/lib/format";
 import { ndk } from "./ndk";
+import { withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 
 export class NotSignedInError extends Error {
@@ -23,6 +24,11 @@ export class NotSignedInError extends Error {
 
 function requireSigner() {
   if (!ndk.signer) throw new NotSignedInError();
+}
+
+/** 署名する（署名アプリが返事をしないときは待ち続けずに知らせる） */
+async function sign(event: NDKEvent): Promise<void> {
+  await withSignerTimeout(event.sign());
 }
 
 /**
@@ -50,7 +56,7 @@ export async function publishNote(
   event.content = normalizeMentions(content.trim());
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
-  await event.sign();
+  await sign(event);
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
   const relaySet = await calculateRelaySetFromEvent(ndk, event);
   const targets = [...relaySet.relays].map((r) => r.url);
@@ -91,6 +97,7 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   try {
     const reaction = await target.react(content, false);
     if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
+    await sign(reaction);
     await reaction.publish();
     markCounted(reaction.id);
     bumpStats(target.id, (s) => ({
@@ -133,6 +140,7 @@ export async function unreact(target: NDKEvent): Promise<void> {
         ["k", String(NDKKind.Reaction)],
       ],
     });
+    await sign(deletion);
     await deletion.publish();
   } catch (e) {
     if (before) bumpStats(target.id, () => before);
@@ -158,7 +166,9 @@ export async function repost(target: NDKEvent): Promise<void> {
   requireSigner();
   bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
   try {
-    const ev = await target.repost(true);
+    const ev = await target.repost(false);
+    await sign(ev);
+    await ev.publish();
     markCounted(ev.id);
     bumpStats(target.id, (s) => ({ ...s, myRepostId: ev.id }));
   } catch (e) {
@@ -189,6 +199,7 @@ export async function unrepost(target: NDKEvent): Promise<void> {
         ["k", String(target.kind === NDKKind.Text ? NDKKind.Repost : NDKKind.GenericRepost)],
       ],
     });
+    await sign(deletion);
     await deletion.publish();
     useDeleted.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
   } catch (e) {

@@ -30,6 +30,12 @@ export function runAction(fn: () => Promise<void>, done: string, kind: "sent" | 
     });
 }
 
+/** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
+export function explainReadonly() {
+  feedback.error();
+  toast("読み取り専用のログインです。設定 →「アカウントを追加」で署名方式でログインすると、いいね・返信・DM が使えます", "error");
+}
+
 export function noteLink(event: NDKEvent): string {
   return `https://njump.me/${event.encode()}`;
 }

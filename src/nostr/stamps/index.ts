@@ -7,7 +7,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
-import { uploadMedia } from "@/lib/upload";
+import { UploadServerError, uploadMedia } from "@/lib/upload";
 import { STAMP_DATA } from "./data";
 
 export type Stamp = { id: string; label: string; shortcode: string; uri: string; png: string };
@@ -41,21 +41,49 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-/** スタンプの画像の URL。まだ置き場所になければ上げる（初めて使うときだけ、署名が 1 回要る） */
+/**
+ * ほかの Noroshi の人が上げたスタンプが見つかるかもしれない、よく使われる Blossom サーバー。
+ * Blossom の URL は中身の SHA-256 で決まるので、どこかにあればそれを使い、自分で上げずに済む
+ */
+const KNOWN_SERVERS = ["https://blossom.band", "https://blossom.primal.net", "https://cdn.satellite.earth"];
+
+async function exists(server: string, hash: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${server}/${hash}`, { method: "HEAD" });
+    return res.ok ? `${server}/${hash}.png` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** スタンプの画像の URL。まだどこにもなければ上げる（初めて使うときだけ、署名が 1 回要る） */
 export async function ensureStampUrl(stamp: Stamp): Promise<string> {
   const server = usePrefs.getState().mediaServer.replace(/\/+$/, "");
   const cache = readCache(server);
   if (cache[stamp.shortcode]) return cache[stamp.shortcode];
 
+  const remember = (url: string) => {
+    kv.setItem(cacheKey(server), JSON.stringify({ ...readCache(server), [stamp.shortcode]: url }));
+    return url;
+  };
+
   const hash = bytesToHex(sha256(base64ToBytes(stamp.png)));
-  let url: string | undefined;
-  try {
-    const res = await fetch(`${server}/${hash}`, { method: "HEAD" });
-    if (res.ok) url = `${server}/${hash}.png`;
-  } catch {
-    // 調べられなければ上げてみる
+  const servers = [server, ...KNOWN_SERVERS.filter((s) => s !== server)];
+  const found = (await Promise.all(servers.map((s) => exists(s, hash)))).find(Boolean);
+  if (found) return remember(found);
+
+  // 自分のサーバー、だめならほかのサーバーへ上げる
+  let lastError: unknown;
+  for (const s of servers) {
+    try {
+      return remember((await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, s)).url);
+    } catch (e) {
+      lastError = e;
+      // 署名できなかった（やめた・署名アプリが返事をしない）ときは、ほかのサーバーでも同じなのでやめる
+      if (!(e instanceof UploadServerError)) break;
+    }
   }
-  if (!url) url = (await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, server)).url;
-  kv.setItem(cacheKey(server), JSON.stringify({ ...readCache(server), [stamp.shortcode]: url }));
-  return url;
+  throw new Error(
+    `スタンプの画像を置けませんでした（${lastError instanceof Error ? lastError.message : String(lastError)}）。ふつうの絵文字なら送れます`,
+  );
 }

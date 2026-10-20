@@ -23,6 +23,8 @@ export function toast(text: string, tone: "ok" | "error" = "ok") {
 }
 
 const SHOW_MS = 2400;
+/** エラーは読み終えられるよう長めに出す */
+const SHOW_ERROR_MS = 5000;
 
 /** ルートに 1 つだけ置く。触っても下の画面に届く */
 export function ToastHost() {
@@ -32,7 +34,8 @@ export function ToastHost() {
 
   useEffect(() => {
     if (!t) return;
-    const id = setTimeout(() => useToast.setState((s) => (s.toast?.id === t.id ? { toast: null } : s)), SHOW_MS);
+    const ms = t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS;
+    const id = setTimeout(() => useToast.setState((s) => (s.toast?.id === t.id ? { toast: null } : s)), ms);
     return () => clearTimeout(id);
   }, [t]);
 
@@ -58,7 +61,7 @@ export function ToastHost() {
           }}
         >
           <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
-          <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={2}>
+          <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
             {t.text}
           </Txt>
         </View>

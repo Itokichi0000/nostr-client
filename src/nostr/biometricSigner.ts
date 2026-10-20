@@ -12,7 +12,7 @@ import * as SecureStore from "expo-secure-store";
 
 const TYPE = "sats-os-biometric";
 const keyName = (pubkey: string) => `nsec.${pubkey}`;
-/** 1 回の操作（例: DM 送信＝封筒の署名＋暗号化）で何度も Face ID を出さないための猶予 */
+/** 1 回の操作（例: DM 送信＝封筒の署名＋暗号化）で何度も Face ID を出さないための猶予（使うたびに延びる） */
 const UNLOCK_MS = 30_000;
 
 export class NDKBiometricKeySigner implements NDKSigner {
@@ -45,7 +45,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
   }
 
   private async unlock(): Promise<NDKPrivateKeySigner> {
-    if (this.unlocked && this.unlocked.until > Date.now()) return this.unlocked.signer;
+    if (this.unlocked && this.unlocked.until > Date.now()) {
+      // 続けて使っている間（DM をまとめて復号するときなど）は、そのたびに Face ID を出さない
+      this.unlocked.until = Date.now() + UNLOCK_MS;
+      return this.unlocked.signer;
+    }
     const hex = await SecureStore.getItemAsync(keyName(this.pubkey), {
       requireAuthentication: true,
       authenticationPrompt: "署名のために Face ID で確認します",

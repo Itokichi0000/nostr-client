@@ -18,7 +18,7 @@ import { usePrefs } from "@/lib/prefs";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
-import { unreadCount, useDmStore } from "@/nostr/dm/store";
+import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { stampByShortcode } from "@/nostr/stamps";
 
@@ -167,6 +167,25 @@ export default function DmListScreen() {
               : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
           </Txt>
         </View>
+        {canSign && state.failed > 0 ? (
+          <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
+            <Txt className="flex-1 text-[12.5px] leading-[18px]">
+              {state.failed}件のメッセージを読めませんでした。署名アプリ（Clave など）を開いてから、もう一度お試しください
+            </Txt>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="読めなかったメッセージをもう一度読む"
+              onPress={retryDms}
+              hitSlop={6}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              className="rounded-full bg-accent px-[12px] py-[6px]"
+            >
+              <Txt tone="panel" className="text-[12.5px] font-bold">
+                もう一度読む
+              </Txt>
+            </Pressable>
+          </View>
+        ) : null}
         {composing ? (
           <View className="gap-[6px] px-[16px] pb-[10px]">
             <TextField
@@ -197,7 +216,9 @@ export default function DmListScreen() {
           renderItem={({ item }) => (
             <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
           )}
-          ItemSeparatorComponent={() => <DashedLine inset={76} />}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
+            <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
+          )}
           ListEmptyComponent={
             canSign ? (
               <View className="items-center gap-[8px] p-[32px]">

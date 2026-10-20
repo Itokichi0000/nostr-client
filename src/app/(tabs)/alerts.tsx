@@ -236,7 +236,12 @@ export default function AlertsScreen() {
           }
           keyExtractor={(i) => i.key}
           renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
-          ItemSeparatorComponent={() => <DashedLine inset={72} />}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) => (
+            <DashedLine
+              inset={72}
+              tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+            />
+          )}
           ListEmptyComponent={
             <View className="p-[12px]">
               {ready ? (

@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "@/nostr/ndk";
+import { withSignerTimeout } from "@/nostr/signers";
 
 export type PickedMedia = { uri: string; mime: string; base64?: string; width?: number; height?: number };
 export type UploadedMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number };
@@ -63,6 +64,9 @@ async function readBytes(media: PickedMedia): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** サーバーが受け取らなかった・つながらなかった（署名の失敗とは分けて、別のサーバーで試せるように） */
+export class UploadServerError extends Error {}
+
 /** Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す */
 export async function uploadMedia(media: PickedMedia, server: string): Promise<UploadedMedia> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
@@ -79,9 +83,9 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
       ["expiration", String(Math.floor(Date.now() / 1000) + 300)],
     ],
   });
-  await auth.sign();
+  await withSignerTimeout(auth.sign());
 
-  const res = await fetch(`${base}/upload`, {
+  const put = fetch(`${base}/upload`, {
     method: "PUT",
     headers: {
       Authorization: `Nostr ${utf8ToBase64(JSON.stringify(auth.rawEvent()))}`,
@@ -90,12 +94,15 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
     },
     body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
   });
+  const res = await put.catch((e: unknown) => {
+    throw new UploadServerError(`${base} につながりませんでした（${e instanceof Error ? e.message : String(e)}）`);
+  });
   if (!res.ok) {
     const reason = res.headers.get("x-reason");
-    throw new Error(`アップロードできませんでした（${res.status}${reason ? `: ${reason}` : ""}）`);
+    throw new UploadServerError(`アップロードできませんでした（${res.status}${reason ? `: ${reason}` : ""}）`);
   }
   const json = (await res.json()) as { url?: string; sha256?: string; type?: string; size?: number };
-  if (!json.url) throw new Error("サーバーの返事に URL がありません");
+  if (!json.url) throw new UploadServerError("サーバーの返事に URL がありません");
   return {
     url: json.url,
     sha256: json.sha256 ?? hash,

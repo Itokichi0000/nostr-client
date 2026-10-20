@@ -3,6 +3,8 @@ import NDK from "@nostr-dev-kit/ndk";
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { createCacheAdapter } from "./cache";
+// 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
+import "./signers";
 
 /**
  * アプリ全体で 1 つだけの NDK。起動時の設定（リレーモード・リレー一覧）で作る。
