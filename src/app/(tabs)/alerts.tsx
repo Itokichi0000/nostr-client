@@ -6,8 +6,9 @@ import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
+import { FadeEdge } from "@/components/FadeEdge";
+import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -201,24 +202,26 @@ export default function AlertsScreen() {
   return (
     <View className="flex-1">
       <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
-        >
-          {FILTERS.map((f) => (
-            <Button
-              key={f.id}
-              label={f.label}
-              icon={f.icon}
-              size="sm"
-              variant={filter === f.id ? "selected" : "outline"}
-              accessibilityState={{ selected: filter === f.id }}
-              onPress={() => setFilter(f.id)}
-            />
-          ))}
-        </ScrollView>
+        <FadeEdge>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
+          >
+            {FILTERS.map((f) => (
+              <Button
+                key={f.id}
+                label={f.label}
+                icon={f.icon}
+                size="sm"
+                variant={filter === f.id ? "selected" : "outline"}
+                accessibilityState={{ selected: filter === f.id }}
+                onPress={() => setFilter(f.id)}
+              />
+            ))}
+          </ScrollView>
+        </FadeEdge>
         <DashedLine />
         <FlashList
           ref={listRef}
@@ -255,15 +258,14 @@ export default function AlertsScreen() {
             />
           )}
           ListEmptyComponent={
-            <View className="p-[12px]">
-              {ready ? (
-                <Txt tone="sub" className="text-[12px]">
-                  通知はまだありません
-                </Txt>
-              ) : (
-                <Loading />
-              )}
-            </View>
+            ready ? (
+              <EmptyState
+                title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                body="いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+              />
+            ) : (
+              <SkeletonRows count={6} />
+            )
           }
         />
       </Window>

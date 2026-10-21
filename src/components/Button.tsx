@@ -46,6 +46,8 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
           alignItems: "center",
           justifyContent: "center",
           opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          // 押すと少し沈む
+          transform: [{ scale: pressed && !disabled ? 0.96 : 1 }],
           borderRadius: r,
           borderBottomLeftRadius: variant === "primary" ? 8 : r,
           backgroundColor: filled ? (pressed ? colors.deep : colors.accent) : variant === "accent" ? colors.soft : colors.chip,

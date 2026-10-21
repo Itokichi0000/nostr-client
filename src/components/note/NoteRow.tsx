@@ -2,8 +2,8 @@ import { NDKEvent, NDKKind, getReplyTag, nip19 } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { memo, useEffect, useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { memo, useEffect, useMemo, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
 
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
@@ -491,33 +491,41 @@ type RowProps = {
   reposters?: string[];
   hideReplyContext?: boolean;
   focus?: boolean;
+  /** キーボード（J / K）で選んでいる行 */
+  selected?: boolean;
 };
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 
 /** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
 export const NoteRow = memo(
-  function NoteRow({ event, highlight, reposters, hideReplyContext, focus }: RowProps) {
+  function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
     const { hot, count } = useHot(event);
     const showHot = hot && !repost && !focus;
+    // パソコンではマウスを乗せた行をうすく塗る
+    const [hovered, setHovered] = useState(false);
+    const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
     return (
       <Pressable
+        onHoverIn={hoverable ? () => setHovered(true) : undefined}
+        onHoverOut={hoverable ? () => setHovered(false) : undefined}
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
         delayLongPress={350}
-        className={`px-[14px] py-[12px] ${highlight ? "bg-chip" : ""}`}
-        style={
+        className={`px-[14px] py-[12px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
+        style={[
           showHot
             ? {
                 borderLeftWidth: 3,
                 borderLeftColor: colors.accent,
                 experimental_backgroundImage: `linear-gradient(90deg, ${colors.soft}, transparent 65%)`,
               }
-            : undefined
-        }
+            : null,
+          hoverable && hovered ? { backgroundColor: colors.chip } : null,
+        ]}
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
         {showHot ? (
@@ -543,5 +551,6 @@ export const NoteRow = memo(
     a.highlight === b.highlight &&
     a.hideReplyContext === b.hideReplyContext &&
     a.focus === b.focus &&
+    a.selected === b.selected &&
     (a.reposters ?? []).join() === (b.reposters ?? []).join(),
 );

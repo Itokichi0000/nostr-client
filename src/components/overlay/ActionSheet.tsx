@@ -29,6 +29,11 @@ type Sheet = {
 
 const useSheet = create<{ sheet: Sheet | null }>()(() => ({ sheet: null }));
 
+/** メニューを開いているか（Esc で戻る操作と重ならないように） */
+export function isSheetOpen(): boolean {
+  return useSheet.getState().sheet !== null;
+}
+
 export function openSheet(sheet: Sheet) {
   feedback.tap();
   useSheet.setState({ sheet });

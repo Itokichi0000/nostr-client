@@ -3,7 +3,7 @@ import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-ki
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -16,6 +16,7 @@ import { NoteBody } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
+import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -325,6 +326,17 @@ export default function ComposeScreen() {
   const keyboardInset = useKeyboardInset();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
   const chars = [...text].length;
+  const cannotPost =
+    busy || uploading > 0 || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted);
+  // パソコンでは Ctrl + Enter（Mac は ⌘ + Enter）で投稿する
+  useScreenWebKeys(
+    (e) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || cannotPost || delivery) return;
+      submit();
+      return true;
+    },
+    { whileTyping: true },
+  );
 
   return (
     <ScreenFrame>
@@ -454,6 +466,12 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
+          {!delivery && (text.trim() || uploading > 0) ? (
+            <Txt tone="sub" className="px-[14px] pb-[6px] text-right text-[11px]" numberOfLines={1}>
+              {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字 · 下書き保存済み`}
+              {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
+            </Txt>
+          ) : null}
           {delivery ? (
             <View className="border-t border-line">
               <DeliveryView delivery={delivery} done={deliveryDone} />
@@ -474,17 +492,13 @@ export default function ComposeScreen() {
                 active={warning !== null}
                 onPress={() => setWarning((w) => (w === null ? "" : null))}
               />
-              <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
-                {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字${text.trim() ? " · 下書き保存済み" : ""}`}
-              </Txt>
+              <View className="flex-1" />
               <Button
                 label={isReply ? "返信する" : "のろしを上げる"}
                 icon="flame"
                 variant="primary"
                 size="md"
-                disabled={
-                  busy || uploading > 0 || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted)
-                }
+                disabled={cannotPost}
                 onPress={submit}
               />
             </View>

@@ -1,7 +1,17 @@
 import { router } from "expo-router";
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { useBlockTip, useBlockWatcher } from "@/lib/blocks";
@@ -81,7 +91,8 @@ export const Landscape = memo(function Landscape({
   // 奥の丘の稜線（狼煙はこの上に置く）
   const ridge = (x: number) => h - 46 + Math.sin(x / 38) * 7 + Math.sin(x / 97) * 6;
   let far = `M0 ${ridge(0)}`;
-  for (let x = 10; x <= W; x += 10) far += ` L${x} ${ridge(x)}`;
+  for (let x = 10; x < W; x += 10) far += ` L${x} ${ridge(x)}`;
+  far += ` L${W} ${ridge(W)}`;
   far += ` V${h} H0Z`;
   const n = Math.max(1, Math.min(total, 6));
   const beacons = Array.from({ length: n }, (_, i) => {
@@ -112,12 +123,51 @@ export const Landscape = memo(function Landscape({
 });
 
 type Props = {
+  /** 一覧を読み進めているあいだは、空を細い帯に縮める */
+  compact?: boolean;
   /** つながっているリレーの数（灯っている狼煙） */
   lit: number;
   /** 使っているリレーの数（丘の上の台の数） */
   total: number;
   right?: ReactNode;
 };
+
+/** またたく星（夜だけ）。いくつかの星が、間をずらしてゆっくり明るくなったり暗くなったりする */
+function Twinkle({ x, y, delay }: { x: number; y: number; delay: number }) {
+  const o = useSharedValue(0.15);
+  useEffect(() => {
+    o.value = withDelay(delay, withRepeat(withSequence(withTiming(1, { duration: 1100 }), withTiming(0.15, { duration: 1300 })), -1));
+  }, [o, delay]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { position: "absolute", left: x - 2, top: y - 2, width: 4, height: 4, borderRadius: 2, backgroundColor: "#fffbe6", boxShadow: "0 0 6px #fffbe6" },
+        style,
+      ]}
+    />
+  );
+}
+
+const TWINKLES = [
+  [52, 22, 0],
+  [158, 8, 700],
+  [284, 30, 1500],
+  [352, 16, 2300],
+];
+
+function Twinkles({ width, top }: { width: number; top: number }) {
+  return (
+    <>
+      {TWINKLES.flatMap(([x, y, delay]) =>
+        Array.from({ length: Math.ceil(width / STAR_TILE) }, (_, t) => (
+          <Twinkle key={`${t}:${x}`} x={x + t * STAR_TILE} y={y + top} delay={delay + t * 400} />
+        )),
+      ).filter((_, i) => i < 12)}
+    </>
+  );
+}
 
 /** 空を長押ししたときの試し上げ：花火（既定の Zap の金額の 100 倍）と流れ星 */
 function demoShows() {
@@ -132,7 +182,7 @@ function demoShows() {
  * ホームの上の空。時刻で色が変わり（朝・昼・夕方・夜）、つながっているリレーの数だけ丘の上で狼煙が上がる。
  * Zap を受け取ると花火、新しいブロックが掘られると流れ星（SkyShows）。長押しで試しに上げられる
  */
-export function SkyHeader({ lit, total, right }: Props) {
+export function SkyHeader({ lit, total, right, compact = false }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const now = useNow();
@@ -141,10 +191,18 @@ export function SkyHeader({ lit, total, right }: Props) {
   const [width, setWidth] = useState(0);
   const block = useBlockTip((s) => s.height);
   useBlockWatcher();
+  const reduced = useReducedMotion();
+  // 縮めたときは見出しの行だけを残す（下の丘は隠れる）
+  const shown = useSharedValue(height);
+  useEffect(() => {
+    const target = compact ? insets.top + 46 : height;
+    shown.value = reduced ? target : withTiming(target, { duration: 220, easing: Easing.out(Easing.cubic) });
+  }, [compact, height, insets.top, reduced, shown]);
+  const frame = useAnimatedStyle(() => ({ height: shown.value }));
 
   return (
-    <View
-      style={{ height }}
+    <Animated.View
+      style={[{ overflow: "hidden" }, frame]}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています${block ? `。ブロック高 ${block}` : ""}`}
     >
@@ -155,6 +213,7 @@ export function SkyHeader({ lit, total, right }: Props) {
         delayLongPress={600}
         style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
       />
+      {sky.stars && !reduced && width > 0 ? <Twinkles width={width} top={height * 0.25} /> : null}
       <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + 44} day={!sky.stars && sky.name !== "夕方"} />
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top + 6 }}>
         <Txt round className="text-[24px]" style={{ color: "#fff", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } }}>
@@ -176,6 +235,6 @@ export function SkyHeader({ lit, total, right }: Props) {
           {right}
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }

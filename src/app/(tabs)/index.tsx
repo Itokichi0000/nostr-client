@@ -7,6 +7,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
@@ -207,6 +208,10 @@ export default function FeedScreen() {
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
 
+  // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
+  const [compact, setCompact] = useState(false);
+  const onScrolled = useCallback((y: number) => setCompact((c) => (c ? y > 24 : y > 90)), []);
+
   // 空の上ではステータスバーの文字を白くする
   const { light } = useTheme();
   useFocusEffect(
@@ -219,6 +224,7 @@ export default function FeedScreen() {
   return (
     <View className="flex-1 bg-panel">
       <SkyHeader
+        compact={compact}
         lit={Math.min(relays, total)}
         total={total}
         right={
@@ -233,26 +239,28 @@ export default function FeedScreen() {
           </Pressable>
         }
       />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
-        style={{ flexGrow: 0 }}
-      >
-        {chips.map((c) => (
-          <Button
-            key={c.id}
-            label={c.label}
-            size="sm"
-            variant={feed === c.id ? "selected" : "outline"}
-            accessibilityState={{ selected: feed === c.id }}
-            onPress={() => {
-              if (feed !== c.id) feedback.tap();
-              setFeed(c.id);
-            }}
-          />
-        ))}
-      </ScrollView>
+      <FadeEdge>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
+          style={{ flexGrow: 0 }}
+        >
+          {chips.map((c) => (
+            <Button
+              key={c.id}
+              label={c.label}
+              size="sm"
+              variant={feed === c.id ? "selected" : "outline"}
+              accessibilityState={{ selected: feed === c.id }}
+              onPress={() => {
+                if (feed !== c.id) feedback.tap();
+                setFeed(c.id);
+              }}
+            />
+          ))}
+        </ScrollView>
+      </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}
       <DashedLine />
       {feed === "trend" && trending.error ? (
@@ -265,6 +273,7 @@ export default function FeedScreen() {
       ) : (
         <NoteList
           feed={notes}
+          onScrolled={onScrolled}
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

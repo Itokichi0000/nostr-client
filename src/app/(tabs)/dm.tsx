@@ -5,8 +5,8 @@ import { useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
-import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
+import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
@@ -221,15 +221,11 @@ export default function DmListScreen() {
           )}
           ListEmptyComponent={
             canSign ? (
-              <View className="items-center gap-[8px] p-[32px]">
-                {state.ready ? (
-                  <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-                    メッセージはまだありません。{"\n"}右上のペンから始められます
-                  </Txt>
-                ) : (
-                  <Loading />
-                )}
-              </View>
+              state.ready ? (
+                <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+              ) : (
+                <SkeletonRows count={5} />
+              )
             ) : null
           }
         />
