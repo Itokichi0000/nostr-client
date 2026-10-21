@@ -68,6 +68,7 @@ function Shell() {
           <Stack.Screen name="qr/[pubkey]" />
           <Stack.Screen name="account-add" />
           <Stack.Screen name="reactions/[id]" />
+          <Stack.Screen name="spread/[id]" />
           <Stack.Screen name="follows/[pubkey]" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="compose" options={{ presentation: "modal" }} />

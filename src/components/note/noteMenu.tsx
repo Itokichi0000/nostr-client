@@ -110,6 +110,12 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     hint: "いいね・リポスト・Zap した人",
     onPress: () => router.push(`/reactions/${event.id}`),
   });
+  items.push({
+    label: "のろしの広がりを見る",
+    icon: "flame",
+    hint: "リポスト・引用で、誰から誰へ伝わったか",
+    onPress: () => router.push(`/spread/${event.id}`),
+  });
   items.push(
     {
       label: "本文をコピー",

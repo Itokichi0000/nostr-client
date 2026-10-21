@@ -290,12 +290,30 @@ function Smoke() {
   );
 }
 
-/** スレッドの主役の投稿だけに出す：正確な日時 */
+/** スレッドの主役の投稿だけに出す：正確な日時と、リポストされていればのろしの広がりへの入り口 */
 function FocusMeta({ event }: { event: NDKEvent }) {
+  const { reposts } = useNoteStats(event.id);
   return (
-    <Txt tone="sub" className="text-[12px]">
-      {fullTime(event.created_at)}
-    </Txt>
+    <View className="flex-row items-center gap-[10px]">
+      <Txt tone="sub" className="text-[12px]">
+        {fullTime(event.created_at)}
+      </Txt>
+      {reposts > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`のろしが ${reposts} 人に継がれました。広がりを見る`}
+          onPress={() => router.push(`/spread/${event.id}`)}
+          hitSlop={6}
+          className="ml-auto flex-row items-center gap-[3px]"
+        >
+          <Icon name="flame" size={14} tone="accent" />
+          <Txt tone="accent" className="text-[12px] font-bold">
+            {reposts} 人が継いだ
+          </Txt>
+          <Icon name="chevron-right" size={14} tone="accent" />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -366,17 +384,26 @@ function ChainName({ pubkey }: { pubkey: string }) {
 }
 
 /** リポスト（のろしを継ぐ）：誰から誰へ伝わってきたかを、古い順に「A → B → C」で見せる */
-function RepostHeader({ reposters, createdAt }: { reposters: string[]; createdAt?: number }) {
+function RepostHeader({ reposters, createdAt, targetId }: { reposters: string[]; createdAt?: number; targetId?: string }) {
   const now = useNow();
   const chain = [...reposters].reverse();
   const shown = chain.slice(-3);
   const rest = chain.length - shown.length;
   return (
     <View className="flex-row items-center gap-[5px] pl-[6px]">
-      <Icon name="repost" size={14} tone="sub" />
-      <Txt tone="sub" className="text-[12px]">
-        のろしを継いだ
-      </Txt>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="のろしの広がりを見る"
+        disabled={!targetId}
+        onPress={() => router.push(`/spread/${targetId}`)}
+        hitSlop={6}
+        className="flex-row items-center gap-[5px]"
+      >
+        <Icon name="repost" size={14} tone="sub" />
+        <Txt tone="sub" className="text-[12px]">
+          のろしを継いだ
+        </Txt>
+      </Pressable>
       {rest > 0 ? (
         <Txt tone="sub" className="text-[12px]">
           ほか{rest}人 →
@@ -441,7 +468,11 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
 
   return (
     <View className="gap-[6px]">
-      <RepostHeader reposters={reposters.length > 0 ? reposters : [repost.pubkey]} createdAt={repost.created_at} />
+      <RepostHeader
+        reposters={reposters.length > 0 ? reposters : [repost.pubkey]}
+        createdAt={repost.created_at}
+        targetId={eTag?.[1]}
+      />
       {inner ? (
         <InnerNote event={inner} />
       ) : (

@@ -11,6 +11,8 @@ import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
+import { usePrefs } from "@/lib/prefs";
+import { enqueueSkyShow } from "@/lib/skyShows";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 
@@ -45,6 +47,10 @@ type AlertsState = {
 export const useAlertsStore = create<AlertsState>()(() => ({ owner: null, items: {}, lastSeen: 0, ready: false }));
 
 const lastSeenKey = (owner: string) => `sats-os-nostr.alerts.lastSeen.${owner}`;
+/** 花火を上げ終わった Zap の時刻（閉じていたあいだに届いた Zap を、開いたときに 1 回だけ上げるため） */
+const lastFireworkKey = (owner: string) => `sats-os-nostr.sky.lastZap.${owner}`;
+/** 開いたときにまとめて上げる花火の数の上限 */
+const CATCH_UP_FIREWORKS = 3;
 const seenEvents = new Set<string>();
 let sub: NDKSubscription | null = null;
 let liveSince = Infinity;
@@ -147,7 +153,32 @@ function add(event: NDKEvent, owner: string) {
       : item;
     return { items: { ...s.items, [item.key]: merged } };
   });
-  if (item.createdAt >= liveSince) feedback.alert();
+  if (item.createdAt >= liveSince) {
+    feedback.alert();
+    if (item.type === "zap") firework(item, owner);
+  }
+}
+
+/** Zap の花火を空の順番待ちに入れる */
+function firework(item: AlertItem, owner: string) {
+  if (!usePrefs.getState().zapFireworks) return;
+  enqueueSkyShow({ id: `zap:${item.key}`, kind: "firework", sats: item.sats ?? 0, from: item.actors[0] });
+  const last = Number(kv.getItem(lastFireworkKey(owner)) ?? 0);
+  if (item.createdAt > last) kv.setItem(lastFireworkKey(owner), String(item.createdAt));
+}
+
+/** 閉じていたあいだに届いた Zap の花火（新しいものから数個）。初めて開いたときは昔の Zap を上げない */
+function catchUpFireworks(owner: string) {
+  const stored = kv.getItem(lastFireworkKey(owner));
+  if (stored === null) {
+    kv.setItem(lastFireworkKey(owner), String(Math.floor(Date.now() / 1000)));
+    return;
+  }
+  const missed = Object.values(useAlertsStore.getState().items)
+    .filter((i) => i.type === "zap" && i.createdAt > Number(stored))
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-CATCH_UP_FIREWORKS);
+  for (const item of missed) firework(item, owner);
 }
 
 export function startAlerts(owner: string) {
@@ -169,6 +200,7 @@ export function startAlerts(owner: string) {
       onEose: () => {
         liveSince = Math.floor(Date.now() / 1000);
         useAlertsStore.setState({ ready: true });
+        catchUpFireworks(owner);
       },
     },
   );
