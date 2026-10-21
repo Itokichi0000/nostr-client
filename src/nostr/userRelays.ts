@@ -1,5 +1,6 @@
-// 使うリレーを決める。nostter と同じく、ログインした人が自分のリレー一覧（NIP-65 kind 10002）を公開していれば
-// それを使い、なければこのアプリの初期リレー（設定で編集できる）を使う
+// 使うリレーを決める。このアプリのリレー（設定で編集できる。初期値は yabu.me・r.kojira.io などの日本語圏）はいつもつなぎ、
+// ログインした人が自分のリレー一覧（NIP-65 kind 10002）を公開していれば、それも足す。
+// （以前は nostter と同じく NIP-65 の一覧だけを使っていたが、一覧に日本語圏のリレーがない人は yabu.me などにつながらなかった）
 import { NDKRelayList, normalizeRelayUrl, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
@@ -21,13 +22,12 @@ const norm = (u: string) => {
 export function applyRelays(appRelays: string[], relayList: NDKEvent | null | undefined, useNip65: boolean) {
   const list = useNip65 && relayList ? NDKRelayList.from(relayList) : null;
   const fromList = list ? [...new Set([...list.readRelayUrls, ...list.writeRelayUrls, ...list.bothRelayUrls])] : [];
+  const app = appRelays.map(norm);
   const next: ActiveRelays =
-    fromList.length > 0 ? { source: "nip65", urls: fromList.map(norm) } : { source: "app", urls: appRelays.map(norm) };
+    fromList.length > 0 ? { source: "nip65", urls: [...new Set([...app, ...fromList.map(norm)])] } : { source: "app", urls: app };
 
   const prev = useActiveRelays.getState().urls;
   for (const url of next.urls) if (!ndk.pool.relays.has(url)) ndk.addExplicitRelay(url, undefined, true);
   for (const url of prev) if (!next.urls.includes(url)) ndk.pool.removeRelay(url);
-  // 起動時の初期リレーのうち、使わなくなったもの
-  if (prev.length === 0) for (const url of appRelays.map(norm)) if (!next.urls.includes(url)) ndk.pool.removeRelay(url);
   useActiveRelays.setState(next);
 }

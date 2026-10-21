@@ -182,6 +182,20 @@ export default function SettingsScreen() {
     [dmRelayEvent],
   );
 
+  // NIP-65 の一覧から足したリレー（このアプリのリレーにないもの）
+  const nip65Extra = useMemo(() => {
+    const app = new Set(
+      prefs.relays.map((u) => {
+        try {
+          return normalizeRelayUrl(u);
+        } catch {
+          return u;
+        }
+      }),
+    );
+    return activeRelays.urls.filter((u) => !app.has(u));
+  }, [activeRelays.urls, prefs.relays]);
+
   const addRelay = () => {
     setRelayError(null);
     if (!isRelayUrl(newRelay)) {
@@ -351,16 +365,7 @@ export default function SettingsScreen() {
                 </>
               ) : (
                 <>
-                  <OnOff label="自分のリレー一覧（NIP-65）を優先" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
-                  {activeRelays.source === "nip65" ? (
-                    <>
-                      <Note>自分のリレー一覧（NIP-65）の {activeRelays.urls.length} 個を使っています。編集は下の「自分のリレー一覧」で。</Note>
-                      {activeRelays.urls.map((url) => (
-                        <RelayRow key={url} url={url} connected={isConnected(url)} />
-                      ))}
-                      <Note>自分のリレー一覧がないとき（または上をオフにしたとき）は、次のリレーを使います。</Note>
-                    </>
-                  ) : null}
+                  <Note>次のリレーにいつもつなぎます。</Note>
                   {prefs.relays.map((url) => (
                     <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
                   ))}
@@ -379,8 +384,17 @@ export default function SettingsScreen() {
                     <Button label="初期値に戻す" onPress={prefs.resetRelays} />
                   </View>
                   <Note>
-                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。nostter と同じく、自分のリレー一覧（NIP-65）を公開していればそちらを使います。フォローしている人の書き込みリレーからも読み込みます。
+                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。
                   </Note>
+                  <OnOff label="自分のリレー一覧（NIP-65）も使う" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+                  {nip65Extra.length > 0 ? (
+                    <>
+                      <Note>自分のリレー一覧（NIP-65）から、上にないものも {nip65Extra.length} 個つないでいます。編集は下の「自分のリレー一覧」で。</Note>
+                      {nip65Extra.map((url) => (
+                        <RelayRow key={url} url={url} connected={isConnected(url)} />
+                      ))}
+                    </>
+                  ) : null}
                 </>
               )}
             </Section>
