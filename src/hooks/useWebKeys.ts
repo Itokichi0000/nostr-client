@@ -13,7 +13,7 @@ function typing(e: KeyboardEvent): boolean {
 }
 
 /**
- * キーが押されたら handler を呼ぶ（Web だけ）。handler が true を返したら、ブラウザのふだんの動きを止める。
+ * キーが押されたら handler を呼ぶ（Web だけ）。入力欄が Esc などを先に止めてしまわないよう、いちばん先（capture）で受け取る。handler が true を返したら、ブラウザのふだんの動きを止める。
  * whileTyping が false（既定）なら、入力欄で打っているあいだは呼ばない
  */
 export function useWebKeys(handler: KeyHandler, { whileTyping = false, enabled = true } = {}) {
@@ -27,8 +27,8 @@ export function useWebKeys(handler: KeyHandler, { whileTyping = false, enabled =
       if (e.isComposing || (!whileTyping && typing(e))) return;
       if (ref.current(e) === true) e.preventDefault();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [whileTyping, enabled]);
 }
 
@@ -46,8 +46,8 @@ export function useScreenWebKeys(handler: KeyHandler, opts: { whileTyping?: bool
         if (e.isComposing || (!whileTyping && typing(e))) return;
         if (ref.current(e) === true) e.preventDefault();
       };
-      document.addEventListener("keydown", onKey);
-      return () => document.removeEventListener("keydown", onKey);
+      document.addEventListener("keydown", onKey, true);
+      return () => document.removeEventListener("keydown", onKey, true);
     }, [whileTyping]),
   );
 }

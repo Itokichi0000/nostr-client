@@ -1,8 +1,8 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { router, useScrollToTop } from "expo-router";
+import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
@@ -109,9 +109,45 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [feed.key]);
+  // Web では、ほかの画面を開いているあいだ一覧が隠れ、ブラウザが読んでいた位置を忘れる。
+  // 離れるときの位置を覚えておき、戻ってきたら元の位置へ戻す
+  const offsetRef = useRef(0);
+  const savedRef = useRef(0);
+  // 戻している途中の位置（実際にその位置に着いたら null）
+  const restoringRef = useRef<number | null>(null);
+  /** 戻している途中なら、覚えておいた位置へ戻す（一覧が見えるようになったときにも呼ぶ） */
+  const restore = useCallback(() => {
+    const y = restoringRef.current;
+    if (y !== null) listRef.current?.scrollToOffset({ offset: y, animated: false });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      if (Platform.OS === "web" && savedRef.current > 0) {
+        // 戻ってきた直後は一覧がまだ隠れていて、位置を変えても効かない。見えるようになるまで何度か戻し直す
+        const y = savedRef.current;
+        restoringRef.current = y;
+        for (const ms of [0, 60, 160, 320, 600, 1000, 1600, 2400]) {
+          timers.push(setTimeout(restore, ms));
+        }
+        timers.push(setTimeout(() => (restoringRef.current = null), 3000));
+      }
+      return () => {
+        timers.forEach(clearTimeout);
+        restoringRef.current = null;
+        savedRef.current = offsetRef.current;
+      };
+    }, [restore]),
+  );
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
+      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として覚えない
+      if (e.nativeEvent.layoutMeasurement.height > 0) {
+        offsetRef.current = y;
+        if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
+      }
       setFrozen(y > FREEZE_OFFSET);
       onScrolled?.(y);
     },
@@ -146,7 +182,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1">
+    <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <FlashList
         ref={listRef}
         data={items}
