@@ -1,0 +1,71 @@
+// 操作の結果を端末の出力のように数秒だけ出す（「> 投稿しました_」）。どこからでも toast() で出す
+import { useEffect } from "react";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { create } from "zustand";
+
+import { announce } from "@/lib/feedback";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Icon } from "../icons/Icon";
+import { PopIn } from "../motion";
+import { Txt } from "../Txt";
+
+type ToastState = { id: number; text: string; tone: "ok" | "error" } | null;
+
+const useToast = create<{ toast: ToastState }>()(() => ({ toast: null }));
+let seq = 0;
+
+/** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
+export function toast(text: string, tone: "ok" | "error" = "ok") {
+  seq += 1;
+  useToast.setState({ toast: { id: seq, text, tone } });
+  announce(text);
+}
+
+const SHOW_MS = 2400;
+/** エラーは読み終えられるよう長めに出す */
+const SHOW_ERROR_MS = 5000;
+
+/** ルートに 1 つだけ置く。触っても下の画面に届く */
+export function ToastHost() {
+  const t = useToast((s) => s.toast);
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (!t) return;
+    const ms = t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS;
+    const id = setTimeout(() => useToast.setState((s) => (s.toast?.id === t.id ? { toast: null } : s)), ms);
+    return () => clearTimeout(id);
+  }, [t]);
+
+  if (!t) return null;
+  const error = t.tone === "error";
+
+  return (
+    <View
+      pointerEvents="none"
+      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 96, zIndex: 40, alignItems: "center" }}
+    >
+      <PopIn key={t.id}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingVertical: 11,
+            borderRadius: 22,
+            backgroundColor: error ? colors.hot : colors.fg,
+            boxShadow: "0 8px 24px rgba(20,10,40,0.25)",
+          }}
+        >
+          <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
+          <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
+            {t.text}
+          </Txt>
+        </View>
+      </PopIn>
+    </View>
+  );
+}

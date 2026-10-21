@@ -1,0 +1,260 @@
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { router, useFocusEffect, useScrollToTop } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+
+import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { Loading } from "@/components/Cursor";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { NoteContent } from "@/components/note/NoteContent";
+import { ReactionGlyph } from "@/components/note/NoteRow";
+import { useNow } from "@/lib/clock";
+import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
+import { usePrefs } from "@/lib/prefs";
+import {
+  markAlertsSeen,
+  refreshAlerts,
+  useAlertsStore,
+  useNewAlertCount,
+  type AlertItem,
+  type AlertType,
+} from "@/nostr/alerts";
+import { useNote } from "@/nostr/eventCache";
+import { useTheme } from "@/theme/ThemeProvider";
+
+type Filter = "all" | "like" | "reply" | "zap";
+const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
+  { id: "all", label: "すべて", icon: "bell" },
+  { id: "reply", label: "返信・メンション", icon: "reply" },
+  { id: "like", label: "リアクション", icon: "smile" },
+  { id: "zap", label: "Zap", icon: "zap" },
+];
+
+const TYPE_LABEL: Record<AlertType, string> = {
+  zap: "Zap",
+  like: "リアクション",
+  reply: "返信",
+  repost: "リポスト",
+  mention: "メンション",
+  quote: "引用",
+};
+
+/** アバターの右下の印の色（リアクションはその絵文字そのもの） */
+const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> = {
+  zap: { icon: "zap-filled", bg: "#f5b400" },
+  reply: { icon: "reply", bg: "#4a9ff5" },
+  repost: { icon: "repost", bg: "#3fb27f" },
+  mention: { icon: "at", bg: "#8a5cf6" },
+  quote: { icon: "quote", bg: "#8a5cf6" },
+};
+
+function Name({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <Txt className="font-bold" onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+      {displayName(profile, pubkey)}
+    </Txt>
+  );
+}
+
+/** 反応された自分の投稿の冒頭 */
+function TargetQuote({ id }: { id?: string }) {
+  const note = useNote(id);
+  if (!id || !note) return null;
+  return (
+    <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
+      ❝ {snippet(note.content, 40)}
+    </Txt>
+  );
+}
+
+function Badge({ item }: { item: AlertItem }) {
+  const { colors } = useTheme();
+  if (item.type === "like") {
+    const r = item.reactions?.[0];
+    return (
+      <View className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]">
+        {r ? <ReactionGlyph label={r.label} url={r.url} size={15} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
+      </View>
+    );
+  }
+  const b = BADGE[item.type];
+  return (
+    <View
+      className="absolute bottom-[-4px] right-[-4px] h-[22px] w-[22px] items-center justify-center rounded-full"
+      style={{ backgroundColor: b.bg, borderWidth: 2.5, borderColor: colors.panel }}
+    >
+      <Icon name={b.icon} size={11} tone="panel" weight={2.6} />
+    </View>
+  );
+}
+
+function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
+  const now = useNow();
+  const many = item.actors.length > 1;
+  const verb =
+    item.type === "like"
+      ? item.reactions
+        ? "がリアクション"
+        : "がいいね"
+      : item.type === "repost"
+        ? "がリポスト"
+        : item.type === "zap"
+          ? "が Zap"
+          : item.type === "quote"
+            ? "が引用"
+            : item.type === "reply"
+              ? "が返信"
+              : "がメンション";
+
+  return (
+    <Pressable
+      // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
+      onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
+      className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+      accessibilityLabel={`${unread ? "未読、" : ""}${TYPE_LABEL[item.type]}`}
+    >
+      <View className="h-[44px]">
+        <Avatar pubkey={item.actors[0]} size={44} />
+        <Badge item={item} />
+      </View>
+      <View className="flex-1 gap-[4px]">
+        <View className="flex-row items-start gap-[6px]">
+          <Txt className="flex-1 text-[14.5px] leading-[21px]" numberOfLines={2}>
+            <Name pubkey={item.actors[0]} />
+            {many ? ` ほか ${item.actors.length - 1} 人` : ""} {verb}
+          </Txt>
+          <Txt tone="sub" className="pt-[2px] text-[12px]">
+            {relativeTime(item.createdAt, now)}
+          </Txt>
+        </View>
+        {many ? (
+          <View className="flex-row gap-[4px]">
+            {item.actors.slice(1, 8).map((p) => (
+              <Avatar key={p} pubkey={p} size={24} />
+            ))}
+          </View>
+        ) : null}
+        {item.type === "like" && item.reactions && item.reactions.length > 1 ? (
+          <View className="flex-row flex-wrap gap-[6px]">
+            {item.reactions.slice(0, 8).map((r) => (
+              <ReactionGlyph key={r.label} label={r.label} url={r.url} size={17} />
+            ))}
+          </View>
+        ) : null}
+        {item.type === "zap" ? (
+          <Txt className="text-[14.5px] leading-[22px]">
+            <Txt round style={{ color: "#e09b00" }} className="text-[17px]">
+              ⚡ {formatNumber(item.sats ?? 0)} sats
+            </Txt>
+            {item.text ? `「${item.text}」` : ""}
+          </Txt>
+        ) : null}
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" ? (
+          <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
+        ) : null}
+        {item.type !== "reply" && item.type !== "mention" ? <TargetQuote id={item.targetId} /> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+export default function AlertsScreen() {
+  const items = useAlertsStore((s) => s.items);
+  const lastSeen = useAlertsStore((s) => s.lastSeen);
+  const ready = useAlertsStore((s) => s.ready);
+  const newCount = useNewAlertCount();
+  const muted = usePrefs((s) => s.mutedPubkeys);
+  const [filter, setFilter] = useState<Filter>("all");
+  const { colors } = useTheme();
+  const listRef = useRef<FlashListRef<AlertItem>>(null);
+  // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
+  const [pulled, setPulled] = useState(false);
+  useScrollToTop(listRef);
+  // 開いた時点の既読位置で色分けし、見終わったら既読にする
+  const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
+
+  useFocusEffect(
+    useCallback(() => {
+      setSeenAtOpen(useAlertsStore.getState().lastSeen);
+      return () => markAlertsSeen();
+    }, []),
+  );
+
+  const list = useMemo(
+    () =>
+      Object.values(items)
+        .filter((i) => !i.actors.every((a) => muted.includes(a)))
+        .filter((i) =>
+          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
+        )
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [items, filter, muted],
+  );
+
+  return (
+    <View className="flex-1">
+      <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
+        >
+          {FILTERS.map((f) => (
+            <Button
+              key={f.id}
+              label={f.label}
+              icon={f.icon}
+              size="sm"
+              variant={filter === f.id ? "selected" : "outline"}
+              accessibilityState={{ selected: filter === f.id }}
+              onPress={() => setFilter(f.id)}
+            />
+          ))}
+        </ScrollView>
+        <DashedLine />
+        <FlashList
+          ref={listRef}
+          data={list}
+          maintainVisibleContentPosition={{ disabled: true }}
+          refreshControl={
+            <RefreshControl
+              refreshing={pulled && !ready}
+              onRefresh={() => {
+                setPulled(true);
+                refreshAlerts();
+              }}
+              tintColor={colors.accent}
+            />
+          }
+          keyExtractor={(i) => i.key}
+          renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) => (
+            <DashedLine
+              inset={72}
+              tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+            />
+          )}
+          ListEmptyComponent={
+            <View className="p-[12px]">
+              {ready ? (
+                <Txt tone="sub" className="text-[12px]">
+                  通知はまだありません
+                </Txt>
+              ) : (
+                <Loading />
+              )}
+            </View>
+          }
+        />
+      </Window>
+    </View>
+  );
+}

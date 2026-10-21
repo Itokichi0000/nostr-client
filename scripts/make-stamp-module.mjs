@@ -1,0 +1,23 @@
+// assets/stamps/*.png を、アプリに同梱する base64 のモジュール（src/nostr/stamps/data.ts）に変換する
+// 使い方: node scripts/make-stamp-module.mjs
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const dir = path.join(root, "assets/stamps");
+const ORDER = ["iine", "wakaru", "kusa", "atsui", "zap", "azasu", "otsu", "miteru"];
+const LABEL = { iine: "いいね", wakaru: "わかる", kusa: "草", atsui: "アツい", zap: "ZAP", azasu: "あざす", otsu: "おつ", miteru: "みてる" };
+const lines = ORDER.map((id) => {
+  const b64 = fs.readFileSync(path.join(dir, `${id}.png`)).toString("base64");
+  return `  { id: "${id}", label: "${LABEL[id]}", png: "${b64}" },`;
+});
+const out = `// 自動生成（scripts/make-stamp-module.mjs）。手で編集しない
+export type StampData = { id: string; label: string; png: string };
+
+export const STAMP_DATA: StampData[] = [
+${lines.join("\n")}
+];
+`;
+fs.mkdirSync(path.join(root, "src/nostr/stamps"), { recursive: true });
+fs.writeFileSync(path.join(root, "src/nostr/stamps/data.ts"), out);
+console.log("wrote src/nostr/stamps/data.ts", out.length, "bytes");

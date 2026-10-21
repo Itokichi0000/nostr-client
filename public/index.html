@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <!-- viewport-fit=cover：ホーム画面に置いたとき、ノッチやホームバーの余白（safe area）を画面側で取る -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Nostr のクライアント。ブラウザ拡張・リモート署名でログインできます" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1eef5" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0c1c" />
+    <!-- ホーム画面に追加したとき用（アイコンはビルド時に assets/icon から icons/ に写す） -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Noroshi" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+        /* 読み込み中に白く光らないよう、画面の地（themes.ts の page）を先に塗る */
+        background-color: #f1eef5;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background-color: #0f0c1c;
+        }
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  </head>
+
+  <body>
+    <noscript>JavaScript を有効にしてください。</noscript>
+    <div id="root"></div>
+  </body>
+</html>

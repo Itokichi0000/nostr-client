@@ -1,0 +1,118 @@
+import type { BottomTabBarProps } from "expo-router/js-tabs";
+import { router } from "expo-router";
+import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { feedback } from "@/lib/feedback";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { useNewAlertCount } from "@/nostr/alerts";
+import { useUnreadTotal } from "@/nostr/dm/store";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Avatar } from "./Avatar";
+import { explainReadonly } from "./note/noteMenu";
+import { Icon, type IconName } from "./icons/Icon";
+import { Txt } from "./Txt";
+
+/** 下のメニューの並び（ルート名 → 表示） */
+const TABS: { name: string; label: string; icon: IconName | "avatar" }[] = [
+  { name: "me", label: "メニュー", icon: "avatar" },
+  { name: "index", label: "ホーム", icon: "home" },
+  { name: "alerts", label: "通知", icon: "bell" },
+  { name: "dm", label: "DM", icon: "mail" },
+];
+
+/** 炎の形の投稿ボタン（左下の角だけ尖らせる） */
+export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="投稿する（のろしを上げる）"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderBottomLeftRadius: size * 0.18,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? colors.deep : colors.accent,
+        experimental_backgroundImage: `linear-gradient(160deg, #ffb35c, ${colors.accent} 55%, ${colors.hot})`,
+        boxShadow: "0 6px 18px rgba(255,110,80,0.45)",
+        transform: [{ scale: pressed ? 0.94 : 1 }],
+      })}
+    >
+      <Icon name="flame" size={size * 0.5} tone="panel" />
+    </Pressable>
+  );
+}
+
+/** 下のメニュー（メニュー・ホーム・通知・DM）と、右の炎の投稿ボタン */
+export function TabBar({ state, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
+  const bottom = Math.max(insets.bottom, 10);
+
+  return (
+    <View
+      accessibilityRole="tablist"
+      className="flex-row items-start border-t border-line bg-panel px-[10px]"
+      style={{ paddingTop: 8, paddingBottom: bottom, height: 58 + bottom }}
+    >
+      {TABS.map((tab) => {
+        const index = state.routes.findIndex((r) => r.name === tab.name);
+        const route = state.routes[index];
+        if (!route) return null;
+        const focused = state.index === index;
+        const badge = badges[tab.name];
+
+        const onPress = () => {
+          const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+          if (!focused && !event.defaultPrevented) {
+            feedback.tap();
+            navigation.navigate(route.name);
+          }
+        };
+
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            accessibilityLabel={`${tab.label}${badge ? `、未読 ${badge}` : ""}`}
+            onPress={onPress}
+            className="flex-1 items-center gap-[3px]"
+          >
+            <View>
+              {tab.icon === "avatar" ? (
+                me ? (
+                  <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
+                ) : (
+                  <Icon name="user" size={25} tone={focused ? "accent" : "sub"} />
+                )
+              ) : (
+                <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
+              )}
+              {badge ? (
+                <View className="absolute left-[16px] top-[-5px] h-[18px] min-w-[18px] items-center justify-center rounded-full bg-hot px-[4px]">
+                  <Txt tone="panel" className="text-[10.5px] font-bold">
+                    {badge > 99 ? "99+" : badge}
+                  </Txt>
+                </View>
+              ) : null}
+            </View>
+            <Txt tone={focused ? "accent" : "sub"} className={`text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
+              {tab.label}
+            </Txt>
+          </Pressable>
+        );
+      })}
+      {/* 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる） */}
+      <View style={{ marginTop: -14, marginLeft: 4 }}>
+        <FlameButton onPress={canSign ? () => router.push("/compose") : explainReadonly} />
+      </View>
+    </View>
+  );
+}

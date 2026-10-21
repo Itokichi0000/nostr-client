@@ -1,0 +1,160 @@
+import "@/global.css";
+
+import { MPLUSRounded1c_700Bold, MPLUSRounded1c_800ExtraBold } from "@expo-google-fonts/m-plus-rounded-1c";
+import { NDKKind } from "@nostr-dev-kit/ndk";
+import { useNDK, useNDKInit, useNDKSessionMonitor } from "@nostr-dev-kit/react";
+import { useFonts } from "expo-font";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useState } from "react";
+import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+import { ActionSheetHost } from "@/components/overlay/ActionSheet";
+import { ToastHost } from "@/components/overlay/Toast";
+import { useAccount } from "@/nostr/account";
+import { ndk } from "@/nostr/ndk";
+import { Services } from "@/nostr/Services";
+import { sessionStorage } from "@/nostr/sessionStorage";
+import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
+import { THEMES } from "@/theme/themes";
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// NIP-05 が確かめられないのはよくあること（プロフィールでは打ち消し線で示す）。開発中の赤い表示は出さない
+LogBox.ignoreLogs(["Failed to fetch NIP05"]);
+
+/** フォントの読み込みがこれ以上かかったら、システムフォントのまま先に画面を出す（起動画面で止まらないように） */
+const FONT_TIMEOUT_MS = 4000;
+
+/**
+ * 保存済みのログインを読み込み、フォロー（kind 3）・プロフィール（kind 0）・リレー一覧（kind 10002）・
+ * DM 用リレー（kind 10050）・ミュート一覧（kind 10000）を購読し続ける
+ */
+function NostrSession() {
+  useNDKSessionMonitor(sessionStorage, {
+    profile: true,
+    follows: true,
+    monitor: [NDKKind.Contacts, NDKKind.RelayList, NDKKind.DirectMessageReceiveRelayList, NDKKind.MuteList],
+  });
+  return null;
+}
+
+function Shell() {
+  const theme = useTheme();
+  const pubkey = useAccount((s) => s.pubkey);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <StatusBar style={theme.light ? "dark" : "light"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: "default",
+          gestureEnabled: true,
+          contentStyle: { backgroundColor: theme.colors.panel },
+        }}
+      >
+        <Stack.Protected guard={!!pubkey}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="thread/[id]" />
+          <Stack.Screen name="user/[pubkey]" />
+          <Stack.Screen name="tag/[tag]" />
+          <Stack.Screen name="search" />
+          <Stack.Screen name="profile-edit" />
+          <Stack.Screen name="bookmarks" />
+          <Stack.Screen name="article/[naddr]" />
+          <Stack.Screen name="qr/[pubkey]" />
+          <Stack.Screen name="account-add" />
+          <Stack.Screen name="reactions/[id]" />
+          <Stack.Screen name="follows/[pubkey]" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="compose" options={{ presentation: "modal" }} />
+          <Stack.Screen name="dm/[pubkey]" />
+          <Stack.Screen
+            name="zap"
+            options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
+          />
+        </Stack.Protected>
+        <Stack.Protected guard={!pubkey}>
+          <Stack.Screen name="login" />
+        </Stack.Protected>
+      </Stack>
+      <ToastHost />
+      <ActionSheetHost />
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({ MPLUSRounded1c_800ExtraBold, MPLUSRounded1c_700Bold });
+  const [fontTimedOut, setFontTimedOut] = useState(false);
+  const initNDK = useNDKInit();
+  const ndkReady = useNDK().ndk === ndk;
+
+  useEffect(() => {
+    initNDK(ndk);
+    ndk.connect(2500).catch(() => {});
+  }, [initNDK]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setFontTimedOut(true), FONT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const ready = (fontsLoaded || !!fontError || fontTimedOut) && ndkReady;
+
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  if (!ready) return null;
+
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <NostrSession />
+        <Services />
+        <Shell />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+/**
+ * 画面の表示中にエラーが起きたとき、真っ白や強制終了にせず内容を表示する。
+ * フォントやテーマが使えない状態でも出せるよう、ここだけは標準の部品で書く。
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const { colors } = THEMES.light;
+  const mono = Platform.select({ ios: "Menlo", default: "monospace" });
+
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.panel, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
+      <Text style={{ color: colors.accent, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
+      <Text style={{ color: colors.fg, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
+        アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
+      </Text>
+      <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
+        <Text selectable style={{ color: colors.fg, fontFamily: mono, fontSize: 12 }}>
+          {error.message}
+        </Text>
+        <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 10, marginTop: 8 }}>
+          {error.stack}
+        </Text>
+      </ScrollView>
+      <Pressable
+        onPress={retry}
+        accessibilityRole="button"
+        style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
+      >
+        <Text style={{ color: colors.panel, fontSize: 16 }}>retry</Text>
+      </Pressable>
+    </View>
+  );
+}

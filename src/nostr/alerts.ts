@@ -1,0 +1,204 @@
+// 通知（フェーズ3）。自分宛て（p タグ）のリアクション・返信・メンション・リポスト・Zap を集める
+import {
+  NDKKind,
+  NDKSubscriptionCacheUsage,
+  getReplyTag,
+  zapInvoiceFromEvent,
+  type NDKEvent,
+  type NDKSubscription,
+} from "@nostr-dev-kit/ndk";
+import { create } from "zustand";
+
+import { feedback } from "@/lib/feedback";
+import { kv } from "@/lib/kv";
+import { ndk } from "./ndk";
+import { remember } from "./eventCache";
+
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote";
+
+export type AlertItem = {
+  /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
+  key: string;
+  type: AlertType;
+  createdAt: number;
+  actors: string[];
+  /** 反応された自分の投稿（返信・メンションでは相手の投稿そのもの） */
+  targetId?: string;
+  /** 返信・メンションの本文、Zap のコメント */
+  text?: string;
+  /** 本文のタグ（カスタム絵文字・画像の情報） */
+  tags?: string[][];
+  sats?: number;
+  /** いいねにまとめたリアクションの絵文字（「+」以外。カスタム絵文字は画像の URL つき） */
+  reactions?: { label: string; url?: string }[];
+  /** 開く先のイベント（返信・メンションは相手の投稿、それ以外は対象の投稿） */
+  openId?: string;
+};
+
+type AlertsState = {
+  owner: string | null;
+  items: Record<string, AlertItem>;
+  lastSeen: number;
+  ready: boolean;
+};
+
+export const useAlertsStore = create<AlertsState>()(() => ({ owner: null, items: {}, lastSeen: 0, ready: false }));
+
+const lastSeenKey = (owner: string) => `sats-os-nostr.alerts.lastSeen.${owner}`;
+const seenEvents = new Set<string>();
+let sub: NDKSubscription | null = null;
+let liveSince = Infinity;
+
+function zapSender(event: NDKEvent): string | undefined {
+  try {
+    return (JSON.parse(event.tagValue("description") ?? "{}") as { pubkey?: string }).pubkey;
+  } catch {
+    return undefined;
+  }
+}
+
+function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | undefined {
+  const label = event.content.trim();
+  if (!label || label === "+") return undefined;
+  const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+  const url = code ? event.tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2] : undefined;
+  return [{ label, url }];
+}
+
+/** イベントを通知の 1 項目に変える。自分宛てでないものは null */
+export function classify(event: NDKEvent, owner: string): AlertItem | null {
+  const at = event.created_at ?? 0;
+  const lastE = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+  // リアクション・リポストの最後の p タグは、反応された投稿の作者（NIP-25・NIP-18）。
+  // ほかの p タグは返信先などを写しただけなので、自分の投稿への反応でなければ通知にしない
+  const lastP = event.tags.filter((t) => t[0] === "p").at(-1)?.[1];
+  switch (event.kind) {
+    case NDKKind.Zap: {
+      const invoice = zapInvoiceFromEvent(event);
+      const sender = zapSender(event) ?? event.pubkey;
+      if (sender === owner) return null;
+      return {
+        key: event.id,
+        type: "zap",
+        createdAt: at,
+        actors: [sender],
+        targetId: event.tagValue("e"),
+        openId: event.tagValue("e"),
+        text: invoice?.comment || undefined,
+        sats: invoice?.amount ? Math.floor(invoice.amount / 1000) : 0,
+      };
+    }
+    case NDKKind.Reaction:
+      if (event.content === "-" || !lastE || lastP !== owner) return null;
+      return {
+        key: `like:${lastE}`,
+        type: "like",
+        createdAt: at,
+        actors: [event.pubkey],
+        targetId: lastE,
+        openId: lastE,
+        reactions: reactionGlyph(event),
+      };
+    case NDKKind.Repost:
+    case NDKKind.GenericRepost:
+      if (!lastE || lastP !== owner) return null;
+      return { key: event.id, type: "repost", createdAt: at, actors: [event.pubkey], targetId: lastE, openId: lastE };
+    case NDKKind.Text: {
+      const isReply = !!getReplyTag(event);
+      // 引用（NIP-18 の q タグ）。返信の中の引用は返信として扱う
+      const quoted = isReply ? undefined : event.tags.find((t) => t[0] === "q" && t[1])?.[1];
+      return {
+        key: event.id,
+        type: isReply ? "reply" : quoted ? "quote" : "mention",
+        createdAt: at,
+        actors: [event.pubkey],
+        targetId: isReply ? getReplyTag(event)?.[1] : quoted,
+        openId: event.id,
+        text: event.content,
+        tags: event.tags,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function mergeReactions(a: AlertItem["reactions"], b: AlertItem["reactions"]): AlertItem["reactions"] {
+  if (!b) return a;
+  if (!a) return b;
+  return [...a, ...b.filter((r) => !a.some((x) => x.label === r.label))];
+}
+
+function add(event: NDKEvent, owner: string) {
+  if (seenEvents.has(event.id) || event.pubkey === owner) return;
+  seenEvents.add(event.id);
+  if (event.kind === NDKKind.Text) remember(event);
+  const item = classify(event, owner);
+  if (!item) return;
+  useAlertsStore.setState((s) => {
+    const prev = s.items[item.key];
+    const merged: AlertItem = prev
+      ? {
+          ...prev,
+          createdAt: Math.max(prev.createdAt, item.createdAt),
+          actors: prev.actors.includes(item.actors[0]) ? prev.actors : [item.actors[0], ...prev.actors],
+          reactions: mergeReactions(prev.reactions, item.reactions),
+        }
+      : item;
+    return { items: { ...s.items, [item.key]: merged } };
+  });
+  if (item.createdAt >= liveSince) feedback.alert();
+}
+
+export function startAlerts(owner: string) {
+  if (useAlertsStore.getState().owner === owner && sub) return;
+  stopAlerts();
+  const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
+  useAlertsStore.setState({ owner, items: {}, lastSeen, ready: false });
+  liveSince = Infinity;
+  sub = ndk.subscribe(
+    {
+      kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
+      "#p": [owner],
+      limit: 300,
+    },
+    {
+      closeOnEose: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      onEvent: (e) => add(e, owner),
+      onEose: () => {
+        liveSince = Math.floor(Date.now() / 1000);
+        useAlertsStore.setState({ ready: true });
+      },
+    },
+  );
+}
+
+export function stopAlerts() {
+  sub?.stop();
+  sub = null;
+  seenEvents.clear();
+  useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false });
+}
+
+/** 引っぱって更新：購読し直す（取りこぼしを拾う）。既読の位置はそのまま */
+export function refreshAlerts() {
+  const { owner } = useAlertsStore.getState();
+  if (!owner) return;
+  stopAlerts();
+  startAlerts(owner);
+}
+
+/** 通知タブを見たら既読にする */
+export function markAlertsSeen() {
+  const { owner, items, lastSeen } = useAlertsStore.getState();
+  if (!owner) return;
+  const latest = Math.max(lastSeen, ...Object.values(items).map((i) => i.createdAt));
+  if (latest === lastSeen) return;
+  useAlertsStore.setState({ lastSeen: latest });
+  kv.setItem(lastSeenKey(owner), String(latest));
+}
+
+export function useNewAlertCount(): number {
+  return useAlertsStore((s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen).length);
+}

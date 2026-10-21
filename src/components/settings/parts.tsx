@@ -1,0 +1,93 @@
+import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+import { useCallback, useMemo, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+
+import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { Icon } from "../icons/Icon";
+import { Txt } from "../Txt";
+
+/** 設定のまとまり。まとまりの間は地の色の帯で区切る（iOS の設定と同じ並び） */
+export function Section({ title, children }: { no?: string; title: string; children: ReactNode }) {
+  return (
+    <>
+      <View className="gap-[10px] px-[16px] py-[14px]">
+        <Txt round accessibilityRole="header" className="text-[16px]">
+          {title}
+        </Txt>
+        {children}
+      </View>
+      <View className="h-[8px] bg-page" />
+    </>
+  );
+}
+
+export function Note({ children, tone = "sub" }: { children: ReactNode; tone?: "sub" | "hot" }) {
+  return (
+    <Txt tone={tone} className="text-[12px] leading-[18px]">
+      {children}
+    </Txt>
+  );
+}
+
+/** リレーにつながっているか（URL の表記ゆれをそろえて比べる） */
+export function useIsConnected(): (url: string) => boolean {
+  const list = useConnectedRelays();
+  const set = useMemo(() => new Set(list), [list]);
+  return useCallback(
+    (url: string) => {
+      try {
+        return set.has(normalizeRelayUrl(url));
+      } catch {
+        return false;
+      }
+    },
+    [set],
+  );
+}
+
+export function RelayRow({
+  url,
+  label,
+  connected,
+  onLabelPress,
+  onRemove,
+}: {
+  url: string;
+  label?: string;
+  connected: boolean;
+  onLabelPress?: () => void;
+  onRemove?: () => void;
+}) {
+  return (
+    <View className="flex-row items-center gap-[8px]">
+      <View
+        accessible
+        accessibilityLabel={connected ? "接続中" : "未接続"}
+        className={`h-[8px] w-[8px] rounded-full ${connected ? "bg-[#3fb27f]" : "border border-sub"}`}
+      />
+      <Txt className="flex-1 text-[14px]" numberOfLines={1}>
+        {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
+      </Txt>
+      {label ? (
+        <Txt
+          tone={onLabelPress ? "accent" : "sub"}
+          className={`overflow-hidden rounded-full px-[8px] py-[2px] text-[11px] font-bold ${onLabelPress ? "bg-soft" : "bg-chip"}`}
+          onPress={onLabelPress}
+          accessibilityRole={onLabelPress ? "button" : undefined}
+          accessibilityHint={onLabelPress ? "押すと read / write / read+write を切り替えます" : undefined}
+        >
+          {label}
+        </Txt>
+      ) : null}
+      {onRemove ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${url} を外す`} hitSlop={10} onPress={onRemove}>
+          <Icon name="close" size={16} tone="sub" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function isRelayUrl(s: string): boolean {
+  return /^wss?:\/\/[^\s]+$/.test(s.trim());
+}

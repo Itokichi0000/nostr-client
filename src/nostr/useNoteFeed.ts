@@ -1,0 +1,357 @@
+import {
+  normalizeRelayUrl,
+  NDKRelaySet,
+  NDKSubscriptionCacheUsage,
+  type NDKEvent,
+  type NDKFilter,
+  type NDKRelay,
+  type NDKSubscription,
+} from "@nostr-dev-kit/ndk";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+
+import { useAccount } from "./account";
+import { ndk } from "./ndk";
+import { forgetWatched, watchStats } from "./stats";
+
+const PAGE = 50;
+/** 引っぱって更新・裏から戻ったときに、離れていた間の分としてまとめて取る数 */
+const CATCH_UP = 300;
+const FLUSH_MS = 80;
+/** 引っぱって更新の表示・最初の読み込み中の表示を、EOSE が来なくてもこれで消す */
+const REFRESH_TIMEOUT_MS = 8000;
+/** さかのぼって読むのを、EOSE が来なくてもこれで終える */
+const LOAD_MORE_TIMEOUT_MS = 10_000;
+/** これより長くアプリを離れていたら、戻ったときに購読し直す（iPhone は裏にいる間に接続が切れ、
+ * NDK はつなぎ直しても続きの購読を送り直さないため、新着が止まってしまう） */
+const RESUME_AFTER_MS = 20_000;
+
+type FeedFilter = Omit<NDKFilter, "limit" | "until" | "since">;
+
+type FeedState = {
+  key: string;
+  events: NDKEvent[];
+  /** 一覧の下にスクロールしているあいだに届いた新着（一覧にはまだ出していない） */
+  pending: NDKEvent[];
+  eose: boolean;
+  loadingMore: boolean;
+  exhausted: boolean;
+  refreshing: boolean;
+};
+
+const initial = (key: string): FeedState => ({
+  key,
+  events: [],
+  pending: [],
+  eose: false,
+  loadingMore: false,
+  exhausted: false,
+  refreshing: false,
+});
+
+const newestFirst = (a: NDKEvent, b: NDKEvent) => (b.created_at ?? 0) - (a.created_at ?? 0);
+
+export type NoteFeed = ReturnType<typeof useNoteFeed>;
+
+/**
+ * 投稿の一覧（新しい順）。最初の 1 ページを購読し続けて新着を受け取り、
+ * loadMore で古い投稿をさかのぼる。filter が null のあいだは何もしない。
+ * key が変わったら購読し直す（filter の中身が大きいときに比較を軽くするため）。
+ *
+ * 一覧を下まで読んでいるあいだ（setFrozen(true)）に届いた新着は、読んでいる位置がずれないよう
+ * pending に溜めておき、先頭に戻ったときか showPending() でまとめて差し込む。
+ */
+export function useNoteFeed(
+  filter: FeedFilter | null,
+  key: string,
+  relayUrls?: string[],
+  /** paged：時刻でさかのぼる一覧か（スレッドの返信・ブックマークのように、全部を一度に出すものは false）。limit：1 回に取る数 */
+  { paged = true, limit: pageSize = PAGE }: { paged?: boolean; limit?: number } = {},
+) {
+  const me = useAccount((s) => s.pubkey);
+  const [stored, setState] = useState<FeedState>(() => initial(key));
+  // key が変わった直後は、前の一覧を見せずに空から始める
+  const state = stored.key === key ? stored : initial(key);
+  // 引っぱって更新：同じ key のまま購読し直す（取得済みの投稿は残す）
+  const [nonce, setNonce] = useState(0);
+
+  const mapRef = useRef(new Map<string, NDKEvent>());
+  const mapKeyRef = useRef<string | null>(null);
+  const bufferRef = useRef(new Set<string>());
+  const frozenRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const filterRef = useRef(filter);
+  const relaysRef = useRef(relayUrls);
+  const meRef = useRef(me);
+  const pagedRef = useRef(paged);
+  const pageSizeRef = useRef(pageSize);
+  // loadMore・setFrozen から、いまの購読の関数を使うため
+  const addRef = useRef<((e: NDKEvent, older?: boolean) => void) | null>(null);
+  const updateRef = useRef<((patch: Partial<FeedState>) => void) | null>(null);
+  const flushRef = useRef<(() => void) | null>(null);
+  const relaySetRef = useRef<NDKRelaySet | undefined>(undefined);
+  const cacheUsageRef = useRef(NDKSubscriptionCacheUsage.PARALLEL);
+  /**
+   * 一覧に出す下限の時刻。リレーから続けて読めたのはここまでなので、端末のキャッシュにある
+   * これより古い投稿は、さかのぼって読み込みがここを越えるまで出さない（途中が抜けた一覧にしないため）
+   */
+  const cursorRef = useRef<number | null>(null);
+  const moreSubRef = useRef<NDKSubscription | null>(null);
+
+  // 裏から戻ったら購読し直す
+  useEffect(() => {
+    let hiddenAt = 0;
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        if (hiddenAt && Date.now() - hiddenAt > RESUME_AFTER_MS && filterRef.current) setNonce((n) => n + 1);
+        hiddenAt = 0;
+      } else if (!hiddenAt) hiddenAt = Date.now();
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    filterRef.current = filter;
+    relaysRef.current = relayUrls;
+    meRef.current = me;
+    pagedRef.current = paged;
+    pageSizeRef.current = pageSize;
+  });
+
+  // アカウントを切り替えると反応の数は数え直しになるので、表示中の投稿の分を取り直す
+  useEffect(() => {
+    watchStats([...mapRef.current.keys()], me);
+  }, [me]);
+
+  useEffect(() => {
+    if (mapKeyRef.current !== key) {
+      mapRef.current = new Map();
+      mapKeyRef.current = key;
+      bufferRef.current = new Set();
+      cursorRef.current = null;
+      // 別のフィードに切り替えたら先頭から見せる（下まで読んでいた状態を持ち越さない）
+      frozenRef.current = false;
+    }
+    let alive = true;
+    const map = mapRef.current;
+    const buffer = bufferRef.current;
+    const f = filterRef.current;
+    if (!f) return;
+
+    // 前のフィード・前の購読の遅れて届いた結果で、いまの一覧を書き換えない
+    const update = (patch: Partial<FeedState>) => {
+      if (!alive) return;
+      setState((s) => ({ ...(s.key === key ? s : initial(key)), ...patch }));
+    };
+
+    const flush = () => {
+      if (!alive) return;
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
+      const events: NDKEvent[] = [];
+      const pending: NDKEvent[] = [];
+      const cursor = cursorRef.current;
+      for (const e of map.values()) {
+        if (cursor !== null && (e.created_at ?? 0) < cursor) continue;
+        (buffer.has(e.id) ? pending : events).push(e);
+      }
+      events.sort(newestFirst);
+      pending.sort(newestFirst);
+      update({ events, pending });
+      watchStats(
+        events.map((e) => e.id),
+        meRef.current,
+      );
+    };
+    // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）
+    const newestShown = () => {
+      let t = 0;
+      for (const e of map.values()) if (!buffer.has(e.id)) t = Math.max(t, e.created_at ?? 0);
+      return t;
+    };
+    const add = (event: NDKEvent, older = false) => {
+      if (!alive || map.has(event.id)) return;
+      // 読んでいるあいだに届いた本当の新着だけを溜める。遅れてつながったリレーから届いた古い投稿は、そのまま差し込む
+      if (frozenRef.current && !older && (event.created_at ?? 0) > newestShown()) buffer.add(event.id);
+      map.set(event.id, event);
+      if (!timerRef.current) timerRef.current = setTimeout(flush, FLUSH_MS);
+    };
+
+    // 決まったリレーだけから読むフィード（日本語など）
+    const urls = relaysRef.current?.map((u) => {
+      try {
+        return normalizeRelayUrl(u);
+      } catch {
+        return u;
+      }
+    });
+    // ふだんつないでいないリレーは、このフィードを見ている間つないでおく
+    // （一時的なリレーとして使うと NDK が 30 秒で切り、新着が止まる）
+    const added: string[] = [];
+    for (const url of urls ?? []) {
+      if (ndk.pool.relays.has(url)) continue;
+      ndk.addExplicitRelay(url, undefined, true);
+      added.push(url);
+    }
+    const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+    const fromChosenRelay = (relay?: NDKRelay) => !relay || !urls || urls.length === 0 || urls.includes(relay.url);
+    relaySetRef.current = relaySet;
+
+    // 全文検索（NIP-50）は端末のキャッシュでは絞り込めない（search を無視して全部返す）ので、リレーだけに聞く。
+    // リレーを決めて読む全体のフィードも、端末のキャッシュ（ほかのリレーで見た投稿）を混ぜない
+    const relayScoped = relaySet && !f.authors && !f.ids;
+    const cacheUsage =
+      f.search || relayScoped ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
+    cacheUsageRef.current = cacheUsage;
+    // つながらないリレー・断られたリレーがあると EOSE が来ないので、時間が来たら読み込み中の表示をやめる
+    const refreshTimer = setTimeout(() => update({ eose: true, refreshing: false }), REFRESH_TIMEOUT_MS);
+    // リレーから届いた投稿のうち一番古い時刻。ここから下はリレーから続けて読めている
+    let relayOldest = Infinity;
+    let relayCount = 0;
+    // 引っぱって更新・裏から戻ったとき：前に見た一番新しい投稿から後を、まとめて取る
+    // （新しい 1 ページだけを取ると、離れていた間の投稿が途中で抜ける）
+    let newestSeen = 0;
+    for (const e of map.values()) newestSeen = Math.max(newestSeen, e.created_at ?? 0);
+    const resuming = newestSeen > 0;
+    const limit = resuming ? Math.max(CATCH_UP, pageSizeRef.current) : pageSizeRef.current;
+    const paged = pagedRef.current;
+    const sub = ndk.subscribe(
+      resuming ? { ...f, since: newestSeen - 60, limit } : { ...f, limit },
+      {
+        relaySet,
+        closeOnEose: false,
+        cacheUsage,
+        // 端末のキャッシュからも 1 ページ分だけ出す（全部出すと、遅くなるうえに途中の抜けた一覧になる）
+        cacheUnconstrainFilter: [],
+        onEvent: (e: NDKEvent, relay?: NDKRelay) => {
+          // リレーを決めて読むフィードに、あとからつながったほかのリレーの投稿を混ぜない
+          if (!fromChosenRelay(relay)) return;
+          if (relay) {
+            relayOldest = Math.min(relayOldest, e.created_at ?? Infinity);
+            relayCount += 1;
+          }
+          add(e);
+        },
+        onEose: () => {
+          clearTimeout(refreshTimer);
+          // 下限を決める。前より先（古い側）まで読めていたら、そちらを使う
+          if (paged && Number.isFinite(relayOldest) && cursorRef.current === null) cursorRef.current = relayOldest;
+          // 離れていた間の投稿が多すぎて取りきれなかったら、つながっていない古い分は隠す（途中が抜けないように）
+          if (paged && resuming && relayCount >= limit && Number.isFinite(relayOldest)) cursorRef.current = relayOldest;
+          update({ eose: true, refreshing: false, exhausted: false });
+          if (!timerRef.current) timerRef.current = setTimeout(flush, FLUSH_MS);
+        },
+      },
+    );
+    addRef.current = add;
+    updateRef.current = update;
+    flushRef.current = flush;
+    // 引っぱって更新で購読し直したとき、直前に届いてまだ出していない投稿も出す
+    if (map.size > 0 && !timerRef.current) timerRef.current = setTimeout(flush, FLUSH_MS);
+
+    return () => {
+      alive = false;
+      sub.stop();
+      for (const url of added) ndk.pool.removeRelay(url);
+      moreSubRef.current?.stop();
+      moreSubRef.current = null;
+      clearTimeout(refreshTimer);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
+      addRef.current = null;
+      updateRef.current = null;
+      flushRef.current = null;
+    };
+  }, [key, nonce]);
+
+  const { loadingMore, exhausted } = state;
+  const loadMore = useCallback(() => {
+    const f = filterRef.current;
+    const add = addRef.current;
+    const update = updateRef.current;
+    const flush = flushRef.current;
+    if (!f || !add || !update || !flush || loadingMore || exhausted || mapRef.current.size === 0) return;
+    // 一覧に出ている一番下（＝リレーから続けて読めているところ）からさかのぼる
+    let oldest = cursorRef.current ?? Infinity;
+    if (cursorRef.current === null)
+      for (const e of mapRef.current.values()) oldest = Math.min(oldest, e.created_at ?? Infinity);
+    if (!Number.isFinite(oldest)) return;
+
+    update({ loadingMore: true });
+    let received = 0;
+    let pageOldest = Infinity;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      sub.stop();
+      if (moreSubRef.current === sub) moreSubRef.current = null;
+      if (received > 0) {
+        // 下限を、今回読めたところまで下げる（キャッシュにあった古い投稿もそこまでは出す）
+        cursorRef.current = Math.min(cursorRef.current ?? Infinity, pageOldest);
+        flush();
+      }
+      update(received === 0 ? { loadingMore: false, exhausted: true } : { loadingMore: false });
+    };
+    const sub = ndk.subscribe(
+      { ...f, until: oldest - 1, limit: pageSizeRef.current },
+      {
+        relaySet: relaySetRef.current,
+        closeOnEose: true,
+        cacheUsage: cacheUsageRef.current,
+        cacheUnconstrainFilter: [],
+        onEvent: (e: NDKEvent) => {
+          if (done) return;
+          // 端末のキャッシュから先に入っていた（まだ出していない）投稿も、ここまで読めた印として数える
+          received += 1;
+          pageOldest = Math.min(pageOldest, e.created_at ?? Infinity);
+          add(e, true);
+        },
+        onEose: finish,
+      },
+    );
+    moreSubRef.current = sub;
+    const timer = setTimeout(finish, LOAD_MORE_TIMEOUT_MS);
+  }, [loadingMore, exhausted]);
+
+  /** 溜めていた新着を一覧に差し込む */
+  const showPending = useCallback(() => {
+    if (bufferRef.current.size === 0) return;
+    bufferRef.current.clear();
+    flushRef.current?.();
+  }, []);
+
+  /** 一覧を下まで読んでいるあいだは true（新着を溜める）。先頭に戻ったら false */
+  const setFrozen = useCallback(
+    (frozen: boolean) => {
+      if (frozenRef.current === frozen) return;
+      frozenRef.current = frozen;
+      if (!frozen) showPending();
+    },
+    [showPending],
+  );
+
+  const refresh = useCallback(() => {
+    if (!filterRef.current) return;
+    showPending();
+    // 反応の数も取り直す
+    forgetWatched([...mapRef.current.keys()]);
+    updateRef.current?.({ refreshing: true });
+    setNonce((n) => n + 1);
+  }, [showPending]);
+
+  return {
+    key,
+    events: state.events,
+    pending: state.pending,
+    eose: state.eose,
+    loadMore,
+    loadingMore,
+    exhausted,
+    refreshing: state.refreshing,
+    refresh,
+    showPending,
+    setFrozen,
+  };
+}

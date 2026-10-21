@@ -1,0 +1,392 @@
+import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { Image as ExpoImage } from "expo-image";
+import { router } from "expo-router";
+import { memo, useEffect, useMemo, useState } from "react";
+import { Image, Linking, Pressable, View } from "react-native";
+
+import {
+  addressKind,
+  contentWarning,
+  firstLink,
+  invoiceSats,
+  parseContent,
+  toBlocks,
+  truncateBlocks,
+  type Block,
+  type InlineSegment,
+} from "@/lib/content";
+import { Alert } from "@/lib/alert";
+import { feedback } from "@/lib/feedback";
+import { fetchPreview, type LinkPreview } from "@/lib/ogp";
+import { usePrefs } from "@/lib/prefs";
+import { payInvoice } from "@/nostr/wallet";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Button } from "../Button";
+import { toast } from "../overlay/Toast";
+import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
+import { useNow } from "@/lib/clock";
+import { useFetchEvent, useNote } from "@/nostr/eventCache";
+import { Avatar } from "../Avatar";
+import { Icon } from "../icons/Icon";
+import { BodyText, Txt } from "../Txt";
+import { Gallery } from "./Gallery";
+import { VideoPlayer } from "./VideoPlayer";
+
+type TextSize = "sm" | "md" | "lg";
+
+function Mention({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <Txt inherit tone="accent" onPress={() => router.push(`/user/${pubkey}`)}>
+      @{displayName(profile, pubkey)}
+    </Txt>
+  );
+}
+
+export function Inline({ seg }: { seg: InlineSegment }) {
+  switch (seg.type) {
+    case "text":
+      return seg.text;
+    case "link":
+      return (
+        <Txt inherit tone="accent" onPress={() => Linking.openURL(seg.url).catch(() => {})}>
+          {shortLink(seg.url)}
+        </Txt>
+      );
+    case "mention":
+      return <Mention pubkey={seg.pubkey} />;
+    case "hashtag":
+      return (
+        <Txt inherit tone="accent" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
+          #{seg.tag}
+        </Txt>
+      );
+    case "emoji":
+      return (
+        <Image
+          source={{ uri: seg.url }}
+          style={{ width: 22, height: 22 }}
+          resizeMode="contain"
+          accessibilityLabel={`:${seg.shortcode}:`}
+        />
+      );
+  }
+}
+
+/** 埋め込まれた投稿（nostr:nevent / note）。中の引用はさらに埋め込まず、リンクにする */
+export function QuoteCard({ id, depth, refId }: { id: string; depth: number; refId?: string }) {
+  const note = useNote(id, refId);
+  const now = useNow();
+  if (depth >= 1) {
+    return (
+      <Txt tone="accent" onPress={() => router.push(`/thread/${id}`)} className="text-[13px]">
+        [引用 {id.slice(0, 8)}]
+      </Txt>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="引用された投稿を開く"
+      onPress={() => router.push(`/thread/${id}`)}
+      className="gap-[6px] rounded-[14px] border border-line px-[12px] py-[10px]"
+    >
+      {note ? (
+        <>
+          <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} now={now} />
+          <NoteContent event={note} depth={depth + 1} collapse />
+        </>
+      ) : (
+        <View className="flex-row items-center gap-[6px]">
+          <Icon name="quote" size={16} tone="sub" />
+          <Txt tone="sub" className="text-[12px]">
+            {note === null ? "引用元が見つかりません" : "引用を読み込み中…"}
+          </Txt>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: number; now: number }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <View className="flex-row items-center gap-[6px]">
+      <Avatar pubkey={pubkey} size={18} />
+      <Txt tone="accent" className="shrink text-[13px]" numberOfLines={1}>
+        {displayName(profile, pubkey)}
+      </Txt>
+      <Txt tone="sub" className="text-[11px]">
+        · {relativeTime(createdAt, now)}
+      </Txt>
+    </View>
+  );
+}
+
+/** 長文記事など（naddr）。記事（kind 30023）はアプリの中で読み、それ以外は njump.me で開く */
+function AddressCard({ naddr }: { naddr: string }) {
+  const event = useFetchEvent(naddr);
+  const isArticle = addressKind(naddr) === NDKKind.Article;
+  const title =
+    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : "読み込み中…");
+  const summary = event?.tagValue("summary");
+  const image = event?.tagValue("image");
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() =>
+        isArticle
+          ? router.push(`/article/${naddr}`)
+          : Linking.openURL(`https://njump.me/${naddr}`).catch(() => {})
+      }
+      className="overflow-hidden rounded-[14px] border border-line"
+    >
+      {image ? (
+        <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
+      ) : null}
+      <View className="flex-row items-center gap-[8px] px-[10px] py-[8px]">
+        <Icon name="article" size={16} tone="accent" />
+        <View className="flex-1 gap-[2px]">
+          <Txt className="text-[14px]" numberOfLines={2}>
+            {title}
+          </Txt>
+          {summary ? (
+            <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+              {summary}
+            </Txt>
+          ) : null}
+          <Txt tone="sub" className="text-[11px]">
+            {isArticle ? "記事 · タップで読む" : "njump.me で開く"}
+          </Txt>
+        </View>
+        <Icon name={isArticle ? "chevron-right" : "external"} size={16} tone="sub" />
+      </View>
+    </Pressable>
+  );
+}
+
+/** 本文の最初のリンクのプレビュー（ページのタイトル・説明・画像） */
+function LinkPreviewCard({ url }: { url: string }) {
+  const [preview, setPreview] = useState<LinkPreview | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    fetchPreview(url).then((p) => alive && setPreview(p));
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+  if (!preview) return null;
+  let host = url;
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    // そのまま
+  }
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${preview.title ?? host} を開く`}
+      onPress={() => Linking.openURL(url).catch(() => {})}
+      className="overflow-hidden rounded-[14px] border border-line bg-chip"
+    >
+      {preview.image ? (
+        <ExpoImage source={preview.image} style={{ width: "100%", aspectRatio: 1.91 }} contentFit="cover" transition={0} />
+      ) : null}
+      <View className="gap-[2px] px-[10px] py-[8px]">
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+          {preview.site ?? host}
+        </Txt>
+        <Txt className="text-[14px] leading-[20px]" numberOfLines={2}>
+          {preview.title}
+        </Txt>
+        {preview.description ? (
+          <Txt tone="sub" className="text-[12px] leading-[18px]" numberOfLines={2}>
+            {preview.description}
+          </Txt>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** ライトニングの請求書（BOLT11）。金額を出し、つないだウォレットで払える */
+function InvoiceCard({ pr }: { pr: string }) {
+  const { colors } = useTheme();
+  const sats = invoiceSats(pr);
+  const [state, setState] = useState<"idle" | "paying" | "paid">("idle");
+  const pay = () =>
+    Alert.alert("この請求書を払いますか？", sats ? `${formatNumber(sats)} sats` : "金額は請求書に入っていません", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "払う",
+        onPress: () => {
+          setState("paying");
+          payInvoice(pr)
+            .then(() => {
+              setState("paid");
+              feedback.zap();
+              toast("支払いました");
+            })
+            .catch((e: unknown) => {
+              setState("idle");
+              feedback.error();
+              toast(e instanceof Error ? e.message : String(e), "error");
+            });
+        },
+      },
+    ]);
+  return (
+    <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
+      <Icon name="zap-filled" size={24} tone="accent" />
+      <View className="flex-1 gap-[2px]">
+        <Txt tone="sub" className="text-[11px]">
+          lightning invoice
+        </Txt>
+        <Txt
+          round
+          tone="accent"
+          className="text-[26px]"
+          style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
+        >
+          {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
+        </Txt>
+      </View>
+      <Button
+        label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : "払う"}
+        variant="primary"
+        disabled={state !== "idle"}
+        onPress={pay}
+      />
+    </View>
+  );
+}
+
+function BlockView({
+  block,
+  depth,
+  numberOfLines,
+  selectable,
+  size,
+}: {
+  block: Block;
+  depth: number;
+  numberOfLines?: number;
+  selectable?: boolean;
+  size: TextSize;
+}) {
+  switch (block.type) {
+    case "text":
+      return (
+        <BodyText size={size} numberOfLines={numberOfLines} selectable={selectable}>
+          {block.segments.map((seg, j) => (
+            <Inline key={j} seg={seg} />
+          ))}
+        </BodyText>
+      );
+    case "images":
+      return <Gallery images={block.images} />;
+    case "video":
+      return <VideoPlayer url={block.url} />;
+    case "note":
+      return <QuoteCard id={block.id} refId={block.ref} depth={depth} />;
+    case "address":
+      return <AddressCard naddr={block.naddr} />;
+    case "invoice":
+      return <InvoiceCard pr={block.pr} />;
+  }
+}
+
+type Props = {
+  event: Pick<NDKEvent, "content" | "tags">;
+  /** タイムラインでは長い投稿を折りたたむ */
+  collapse?: boolean;
+  /** 通知の一覧など、文を何行かだけ見せるとき（画像などのブロックは出さない） */
+  numberOfLines?: number;
+  /** 引用の入れ子の深さ */
+  depth?: number;
+  /** 文字を選んでコピーできるようにする（スレッドの主役の投稿だけ。一覧では長押しメニューと重なるため） */
+  selectable?: boolean;
+  /** 文字の大きさ（スレッドの主役は大きめ、引用・通知は小さめ） */
+  size?: TextSize;
+};
+
+/** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
+export const NoteContent = memo(function NoteContent({
+  event,
+  collapse,
+  numberOfLines,
+  depth = 0,
+  selectable,
+  size = depth > 0 ? "sm" : "md",
+}: Props) {
+  const [expanded, setExpanded] = useState(false);
+  const linkPreviews = usePrefs((st) => st.linkPreviews);
+  const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
+  const [revealed, setRevealed] = useState(false);
+  const all = useMemo(() => toBlocks(parseContent(event.content, event.tags)), [event.content, event.tags]);
+  const { blocks, truncated } = useMemo(
+    () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
+    [all, collapse, expanded],
+  );
+
+  if (warning !== null && !revealed) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
+        onPress={() => setRevealed(true)}
+        className="flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px] py-[10px]"
+      >
+        <Icon name="eye-off" size={16} tone="hot" />
+        <Txt tone="hot" className="flex-1 text-[12px]" numberOfLines={2}>
+          閲覧注意{warning ? `：${warning}` : ""}
+        </Txt>
+        <Txt tone="accent" className="text-[12px]">
+          表示する
+        </Txt>
+      </Pressable>
+    );
+  }
+
+  const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
+  // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）
+  const previewUrl =
+    linkPreviews && numberOfLines === undefined && depth === 0 && blocks.every((b) => b.type === "text")
+      ? firstLink(all)
+      : undefined;
+
+  return (
+    <View className="gap-[8px]">
+      {shown.map((block, i) => (
+        <BlockView
+          key={i}
+          block={block}
+          depth={depth}
+          numberOfLines={numberOfLines}
+          selectable={selectable}
+          size={size}
+        />
+      ))}
+      {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
+      {truncated && depth > 0 ? (
+        // 引用の中では、カードを押すとスレッドが開くので、続きはそちらで読む
+        <Txt tone="accent" className="text-[12px]">
+          … 続きはタップして読む
+        </Txt>
+      ) : truncated ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={() => setExpanded(true)}
+          className="flex-row items-center gap-[4px] self-start"
+        >
+          <Icon name="chevron-down" size={16} tone="accent" />
+          <Txt tone="accent" className="text-[12px]">
+            続きを読む
+          </Txt>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+});

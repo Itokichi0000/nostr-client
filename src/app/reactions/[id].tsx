@@ -1,0 +1,177 @@
+import { NDKKind, NDKSubscriptionCacheUsage, zapInvoiceFromEvent, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { FlashList } from "@shopify/flash-list";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { Loading } from "@/components/Cursor";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
+import { ReactionGlyph } from "@/components/note/NoteRow";
+import { PersonRow } from "@/components/PersonRow";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { formatNumber } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { ndk } from "@/nostr/ndk";
+import { reactionLabel } from "@/nostr/stats";
+import { useTheme } from "@/theme/ThemeProvider";
+
+type Tab = "like" | "repost" | "zap";
+type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string };
+
+function zapSender(e: NDKEvent): string {
+  try {
+    return (JSON.parse(e.tagValue("description") ?? "{}") as { pubkey?: string }).pubkey ?? e.pubkey;
+  } catch {
+    return e.pubkey;
+  }
+}
+
+/** 投稿に反応した人（いいね・リポスト・Zap）の一覧 */
+export default function ReactionsScreen() {
+  const { colors } = useTheme();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [tab, setTab] = useState<Tab>("like");
+  const [events, setEvents] = useState<NDKEvent[]>([]);
+  const [eose, setEose] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    const map = new Map<string, NDKEvent>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = ndk.subscribe(
+      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id] },
+      {
+        closeOnEose: false,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (e) => {
+          if (map.has(e.id)) return;
+          map.set(e.id, e);
+          if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
+        },
+        onEose: () => setEose(true),
+      },
+    );
+    return () => {
+      sub.stop();
+      if (timer) clearTimeout(timer);
+    };
+  }, [id]);
+
+  const rows = useMemo(() => {
+    const out: Record<Tab, Row[]> = { like: [], repost: [], zap: [] };
+    const seen = new Set<string>();
+    for (const e of [...events].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))) {
+      const at = e.created_at ?? 0;
+      if (e.kind === NDKKind.Reaction) {
+        if (e.content === "-" || seen.has(`l:${e.pubkey}`)) continue;
+        seen.add(`l:${e.pubkey}`);
+        const label = reactionLabel(e.content);
+        const url = e.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label)?.[2];
+        out.like.push({ key: e.id, pubkey: e.pubkey, at, label, url });
+      } else if (e.kind === NDKKind.Zap) {
+        const inv = zapInvoiceFromEvent(e);
+        out.zap.push({
+          key: e.id,
+          pubkey: zapSender(e),
+          at,
+          sats: inv?.amount ? Math.floor(inv.amount / 1000) : 0,
+          comment: inv?.comment || undefined,
+        });
+      } else {
+        if (seen.has(`r:${e.pubkey}`)) continue;
+        seen.add(`r:${e.pubkey}`);
+        out.repost.push({ key: e.id, pubkey: e.pubkey, at });
+      }
+    }
+    out.zap.sort((a, b) => (b.sats ?? 0) - (a.sats ?? 0));
+    return out;
+  }, [events]);
+
+  const total = rows.zap.reduce((n, r) => n + (r.sats ?? 0), 0);
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "like", label: `いいね ${rows.like.length}` },
+    { id: "repost", label: `リポスト ${rows.repost.length}` },
+    { id: "zap", label: `Zap ${formatNumber(total)}` },
+  ];
+
+  return (
+    <ScreenFrame>
+      <Window title="反応した人" onClose={goBack}>
+        <View className="flex-row border-b border-line">
+          {tabs.map((t, i) => {
+            const selected = tab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setTab(t.id)}
+                className={`h-[40px] flex-1 items-center justify-center ${selected ? "bg-accent" : ""} ${
+                  i > 0 && !selected ? "border-l border-line" : ""
+                }`}
+              >
+                <Txt tone={selected ? "panel" : "fg"} className="text-[12px]" numberOfLines={1}>
+                  {t.label}
+                </Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+        <FlashList
+          data={rows[tab]}
+          keyExtractor={(r) => r.key}
+          ItemSeparatorComponent={DashedLine}
+          renderItem={({ item }) => (
+            <PersonRow
+              pubkey={item.pubkey}
+              sub={
+                item.comment ? (
+                  <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+                    「{item.comment}」
+                  </Txt>
+                ) : undefined
+              }
+              right={
+                tab === "like" && item.label ? (
+                  <ReactionGlyph label={item.label} url={item.url} size={20} />
+                ) : tab === "zap" ? (
+                  <View className="flex-row items-center gap-[4px]">
+                    <Icon name="zap-filled" size={16} tone="accent" />
+                    <Txt
+                      round
+                      tone="accent"
+                      className="text-[24px]"
+                      style={{
+                        textShadowColor: colors.deep,
+                        textShadowOffset: { width: 2, height: 2 },
+                        textShadowRadius: 0,
+                      }}
+                    >
+                      {formatNumber(item.sats ?? 0)}
+                    </Txt>
+                  </View>
+                ) : (
+                  <Icon name="repost" size={16} tone="sub" />
+                )
+              }
+            />
+          )}
+          ListEmptyComponent={
+            <View className="p-[12px]">
+              {eose ? (
+                <Txt tone="sub" className="text-[12px]">
+                  まだありません
+                </Txt>
+              ) : (
+                <Loading />
+              )}
+            </View>
+          }
+        />
+      </Window>
+    </ScreenFrame>
+  );
+}

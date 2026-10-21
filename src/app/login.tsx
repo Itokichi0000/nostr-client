@@ -1,0 +1,378 @@
+import { NDKNip07Signer, NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
+import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
+import * as Clipboard from "expo-clipboard";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { NIP46_RELAY } from "@/config/relays";
+import { feedback } from "@/lib/feedback";
+import { resolvePubkey } from "@/nostr/actions";
+import { goBack } from "@/lib/nav";
+import { useAccount, useSwitchAccount } from "@/nostr/account";
+import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
+import { ndk } from "@/nostr/ndk";
+import { sessionStorage } from "@/nostr/sessionStorage";
+import { withSignerTimeout } from "@/nostr/signers";
+
+/** リモート署名で求める権限（NIP-46 perms） */
+const PERMS = [
+  "sign_event:0",
+  "sign_event:1",
+  "sign_event:3",
+  "sign_event:5",
+  "sign_event:6",
+  "sign_event:7",
+  "sign_event:13",
+  "sign_event:16",
+  "sign_event:1984",
+  "sign_event:9734",
+  "sign_event:10000",
+  "sign_event:10001",
+  "sign_event:10002",
+  "sign_event:10003",
+  "sign_event:10030",
+  "sign_event:10050",
+  // リレーへの認証（DM 用リレー）と、画像・のろしスタンプの置き場所（Blossom）への認証
+  "sign_event:22242",
+  "sign_event:24242",
+  "nip44_encrypt",
+  "nip44_decrypt",
+  "nip04_encrypt",
+  "nip04_decrypt",
+].join(",");
+
+type Mode = "extension" | "remote" | "local" | "readonly";
+
+/** Web 版だけ、ブラウザ拡張（NIP-07）でのログインを出す */
+const isWeb = Platform.OS === "web";
+
+function hasExtension(): boolean {
+  return typeof window !== "undefined" && !!window.nostr;
+}
+
+function Option({
+  no,
+  title,
+  body,
+  open,
+  onOpen,
+  children,
+}: {
+  no: string;
+  title: string;
+  body: string;
+  open: boolean;
+  onOpen: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <View className={`mx-[16px] my-[6px] gap-[10px] rounded-[18px] border p-[14px] ${open ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onOpen}
+        hitSlop={8}
+        className="flex-row items-center gap-[10px]"
+      >
+        <View className={`h-[26px] w-[26px] items-center justify-center rounded-full ${open ? "bg-accent" : "bg-chip"}`}>
+          <Txt round tone={open ? "panel" : "sub"} className="text-[12px]">
+            {Number(no)}
+          </Txt>
+        </View>
+        <Txt round className="flex-1 text-[16px]">
+          {title}
+        </Txt>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={18} tone="sub" />
+      </Pressable>
+      <Txt tone="sub" className="text-[13px] leading-[20px]">
+        {body}
+      </Txt>
+      {open ? children : null}
+    </View>
+  );
+}
+
+function ErrorText({ children }: { children: string | null }) {
+  if (!children) return null;
+  return (
+    <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
+      {children}
+    </Txt>
+  );
+}
+
+export default function LoginScreen() {
+  const login = useNDKSessionLogin();
+  const switchAccount = useSwitchAccount();
+  // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
+  const [adding] = useState(() => !!useAccount.getState().pubkey);
+  const [mode, setMode] = useState<Mode>(isWeb ? "extension" : "remote");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [npub, setNpub] = useState("");
+  const [bunker, setBunker] = useState("");
+  const [nsec, setNsec] = useState("");
+  const [connectUri, setConnectUri] = useState<string | null>(null);
+  // 接続できる前の（承認待ちの）リモート署名。ログインできたら null にする
+  // （画面を閉じるときに止めるのはこれだけ。つながった署名者を止めると、署名の返事を受け取れなくなる）
+  const pendingSigner = useRef<NDKNip46Signer | null>(null);
+
+  // 画面を離れたら、承認待ちのまま終わったリモート署名を止める
+  useEffect(() => () => pendingSigner.current?.stop(), []);
+
+  const cancelNostrConnect = () => {
+    pendingSigner.current?.stop();
+    pendingSigner.current = null;
+    setConnectUri(null);
+  };
+
+  const finish = async (signerOrPubkey: NDKSigner | string) => {
+    const signer = typeof signerOrPubkey === "string" ? null : signerOrPubkey;
+    const pubkey = signer
+      ? await login(signer, true)
+      : (await login(ndk.getUser({ pubkey: signerOrPubkey as string }), true), signerOrPubkey as string);
+    // 次に開いたときも同じログインで使えるよう、ここで保存する（NDK の自動保存は、同じ人で
+    // ログインし直したときや、読み取り専用から署名方式に変えたときに保存しないことがある）
+    await addOrUpdateStoredSession(sessionStorage, pubkey, signer?.toPayload() || undefined);
+    storeActivePubkey(sessionStorage, pubkey);
+    feedback.sent();
+    switchAccount(pubkey);
+    if (adding) goBack();
+  };
+
+  const run = async (fn: () => Promise<void>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      feedback.error();
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loginReadonly = () =>
+    run(async () => {
+      const pubkey = await resolvePubkey(npub);
+      if (!pubkey) throw new Error("npub を読み取れませんでした。npub1… の形で入力してください");
+      await finish(pubkey);
+    });
+
+  const loginBunker = () =>
+    run(async () => {
+      if (!/^bunker:\/\//.test(bunker.trim()) && !bunker.includes("@")) {
+        throw new Error("bunker:// から始まる接続文字列を貼り付けてください");
+      }
+      pendingSigner.current?.stop();
+      const signer = NDKNip46Signer.bunker(ndk, bunker.trim());
+      pendingSigner.current = signer;
+      signer.on("authUrl", (url: string) => Linking.openURL(url).catch(() => {}));
+      try {
+        await withSignerTimeout(signer.blockUntilReady(), 120_000);
+      } catch (e) {
+        signer.stop();
+        pendingSigner.current = null;
+        throw e;
+      }
+      pendingSigner.current = null;
+      await finish(signer);
+      setBunker("");
+    });
+
+  /**
+   * 署名アプリで承認されるまで待つ。待っている間もほかのログイン方法は使えるようにし（busy にしない）、
+   * 「やめる」で取り消せる
+   */
+  const startNostrConnect = async () => {
+    setError(null);
+    pendingSigner.current?.stop();
+    const signer = NDKNip46Signer.nostrconnect(ndk, NIP46_RELAY, undefined, {
+      name: "Noroshi",
+      perms: PERMS,
+    });
+    pendingSigner.current = signer;
+    setConnectUri(signer.nostrConnectUri ?? null);
+    try {
+      await signer.blockUntilReady();
+      if (pendingSigner.current !== signer) return; // やめた・作り直した
+      pendingSigner.current = null;
+      setBusy(true);
+      await finish(signer);
+    } catch (e) {
+      if (pendingSigner.current !== signer) return;
+      feedback.error();
+      setError(e instanceof Error ? e.message : String(e));
+      cancelNostrConnect();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loginExtension = () =>
+    run(async () => {
+      if (!hasExtension()) {
+        throw new Error("ブラウザ拡張が見つかりません。nos2x や Alby などを入れてから、このページを開き直してください");
+      }
+      const signer = new NDKNip07Signer(4000, ndk);
+      // 拡張の画面で許可されるまで待つ
+      await withSignerTimeout(signer.blockUntilReady(), 120_000);
+      await finish(signer);
+    });
+
+  const loginLocal = () =>
+    run(async () => {
+      if (!/^nsec1[02-9ac-hj-np-z]+$/.test(nsec.trim())) throw new Error("nsec1… の形で入力してください");
+      const signer = await NDKBiometricKeySigner.save(nsec, ndk);
+      setNsec("");
+      await finish(signer);
+    });
+
+  return (
+    <ScreenFrame>
+      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <Window
+          title={adding ? "アカウントを追加" : "ログイン"}
+          onClose={adding ? goBack : undefined}
+        >
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <View className="items-center gap-[8px] px-[24px] pb-[14px] pt-[22px]">
+              <View className="h-[64px] w-[64px] items-center justify-center rounded-full bg-soft">
+                <Icon name="flame" size={36} tone="accent" />
+              </View>
+              <Txt round accessibilityRole="header" className="text-[26px]">
+                {adding ? "アカウントを追加" : "Noroshi へようこそ"}
+              </Txt>
+              <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+                新しい鍵は作りません。いま使っている Nostr のアカウントでログインしてください。
+              </Txt>
+            </View>
+
+            {isWeb ? (
+              <Option
+                no="01"
+                title="ブラウザ拡張（推奨）"
+                body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
+                open={mode === "extension"}
+                onOpen={() => setMode("extension")}
+              >
+                <View className="flex-row">
+                  <Button label="拡張機能でログイン" variant="primary" disabled={busy} onPress={loginExtension} />
+                </View>
+              </Option>
+            ) : null}
+
+            <Option
+              no={isWeb ? "02" : "01"}
+              title={isWeb ? "リモート署名" : "リモート署名（推奨）"}
+              body="Clave などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。"
+              open={mode === "remote"}
+              onOpen={() => setMode("remote")}
+            >
+              <Txt className="text-[13px] font-bold">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
+              {connectUri ? (
+                <View className="gap-[6px]">
+                  <Txt tone="sub" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
+                    {connectUri}
+                  </Txt>
+                  <View className="flex-row flex-wrap gap-[6px]">
+                    <Button label="署名アプリで開く" variant="primary" onPress={() => Linking.openURL(connectUri).catch(() => {})} />
+                    <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri)} />
+                    <Button label="やめる" onPress={cancelNostrConnect} />
+                  </View>
+                  <Txt tone="sub" className="text-[11px] leading-[17px]">
+                    承認を待っています…{"\n"}署名アプリで承認したらこの画面に戻ってください。進まないときは「やめる」で作り直すか、下の bunker:// を使ってください
+                  </Txt>
+                </View>
+              ) : (
+                <View className="flex-row">
+                  <Button label="接続を作る" variant="primary" disabled={busy} onPress={startNostrConnect} />
+                </View>
+              )}
+              <Txt className="pt-[8px] text-[13px] font-bold">B. 署名アプリの接続文字列を貼り付ける（bunker://）</Txt>
+              <TextField
+                value={bunker}
+                onChangeText={setBunker}
+                placeholder="bunker://…"
+                accessibilityLabel="bunker 接続文字列"
+                returnKeyType="go"
+                onSubmitEditing={loginBunker}
+              />
+              <View className="flex-row">
+                <Button label="接続" variant="primary" disabled={busy || !bunker.trim()} onPress={loginBunker} />
+              </View>
+            </Option>
+
+            <Option
+              no={isWeb ? "03" : "02"}
+              title={isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
+              body={
+                isWeb
+                  ? "nsec をこのタブの中だけで使い、どこにも保存しません。再読み込みすると読み取り専用に戻ります。"
+                  : "nsec を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。新しい鍵は作れません。"
+              }
+              open={mode === "local"}
+              onOpen={() => setMode("local")}
+            >
+              <TextField
+                value={nsec}
+                onChangeText={setNsec}
+                placeholder="nsec1…"
+                accessibilityLabel="nsec"
+                secureTextEntry
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={loginLocal}
+              />
+              <View className="flex-row">
+                <Button
+                  label={isWeb ? "保存せずにログイン" : "Keychain に保存してログイン"}
+                  variant="primary"
+                  disabled={busy || !nsec.trim()}
+                  onPress={loginLocal}
+                />
+              </View>
+            </Option>
+
+            <Option
+              no={isWeb ? "04" : "03"}
+              title="読み取り専用"
+              body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
+              open={mode === "readonly"}
+              onOpen={() => setMode("readonly")}
+            >
+              <TextField
+                value={npub}
+                onChangeText={setNpub}
+                placeholder="npub1…"
+                accessibilityLabel="npub または NIP-05"
+                returnKeyType="go"
+                onSubmitEditing={loginReadonly}
+              />
+              <View className="flex-row">
+                <Button label="ログイン" variant="primary" disabled={busy || !npub.trim()} onPress={loginReadonly} />
+              </View>
+            </Option>
+
+            <View className="px-[16px] pb-[24px] pt-[8px]">
+              <ErrorText>{error}</ErrorText>
+              {busy ? (
+                <Txt tone="sub" className="text-[12px]">
+                  接続中…
+                </Txt>
+              ) : null}
+            </View>
+          </ScrollView>
+        </Window>
+      </KeyboardAvoidingView>
+    </ScreenFrame>
+  );
+}

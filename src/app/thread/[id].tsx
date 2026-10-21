@@ -1,0 +1,187 @@
+import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useRef } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
+
+import { Loading } from "@/components/Cursor";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
+import { NoteRow } from "@/components/note/NoteRow";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { useNote } from "@/nostr/eventCache";
+import { watchStats } from "@/nostr/stats";
+import { useMuteFilter } from "@/nostr/mute";
+import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useTheme } from "@/theme/ThemeProvider";
+import { goBack } from "@/lib/nav";
+
+const MAX_INDENT = 4;
+
+function idFromParam(param: string): string | null {
+  const s = param.replace(/^nostr:/, "");
+  if (/^[0-9a-f]{64}$/i.test(s)) return s.toLowerCase();
+  try {
+    const d = nip19.decode(s);
+    if (d.type === "note") return d.data;
+    if (d.type === "nevent") return d.data.id;
+  } catch {
+    // 読めない形式
+  }
+  return null;
+}
+
+type Row = { event: NDKEvent; depth: number };
+
+/** 返信ツリーを、深さ付きの 1 列に並べる（古い順） */
+function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: string): Row[] {
+  const byId = new Map<string, NDKEvent>();
+  if (root) byId.set(root.id, root);
+  for (const e of replies) byId.set(e.id, e);
+
+  const children = new Map<string, NDKEvent[]>();
+  for (const e of byId.values()) {
+    if (e.id === rootId) continue;
+    const parent = getEventReplyId(e);
+    // 親が見つからない返信は根に付ける
+    const key = parent && byId.has(parent) ? parent : rootId;
+    const list = children.get(key) ?? [];
+    list.push(e);
+    children.set(key, list);
+  }
+
+  const rows: Row[] = [];
+  const walk = (id: string, depth: number) => {
+    const kids = (children.get(id) ?? []).sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
+    for (const k of kids) {
+      rows.push({ event: k, depth });
+      walk(k.id, depth + 1);
+    }
+  };
+  if (root) rows.push({ event: root, depth: 0 });
+  walk(rootId, root ? 1 : 0);
+  return rows;
+}
+
+/** 一番下の「返信を書く」欄（押すと投稿作成へ） */
+function ReplyBar({ targetId }: { targetId: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="この投稿に返信する"
+      onPress={() => router.push({ pathname: "/compose", params: { reply: targetId } })}
+      className="border-t border-line p-[10px]"
+    >
+      <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
+        <Icon name="reply" size={18} tone="accent" />
+        <Txt tone="sub" className="text-[14px]">
+          返信する
+        </Txt>
+      </View>
+    </Pressable>
+  );
+}
+
+export default function ThreadScreen() {
+  const { colors } = useTheme();
+  const canSign = useCanSign();
+  const visible = useMuteFilter();
+  const listRef = useRef<FlashListRef<Row>>(null);
+  const scrolledTo = useRef<string | null>(null);
+  const params = useLocalSearchParams<{ id: string }>();
+  const focusId = idFromParam(params.id ?? "");
+  // nevent1… で開いたときは、中のリレーの手がかりも使って取る
+  const focusRef = focusId && /^(nostr:)?nevent1/.test(params.id ?? "") ? params.id!.replace(/^nostr:/, "") : focusId;
+  const focus = useNote(focusId, focusRef ?? undefined);
+  const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
+  // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
+  const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
+  const rootRef =
+    rootId && rootTag && (rootTag[2] || rootTag[4])
+      ? nip19.neventEncode({ id: rootId, relays: rootTag[2] ? [rootTag[2]] : [], author: rootTag[4] || undefined })
+      : rootId;
+  const root = useNote(rootId && rootId !== focus?.id ? rootId : null, rootRef ?? undefined);
+  const rootEvent = rootId === focus?.id ? (focus ?? null) : (root ?? null);
+  const me = useAccount((s) => s.pubkey);
+  // 開いた投稿と根の投稿の反応の数（返信の分は一覧が数える）
+  useEffect(() => {
+    const ids = [focus?.id, rootEvent?.id].filter((x): x is string => !!x);
+    if (ids.length > 0) watchStats(ids, me);
+  }, [focus?.id, rootEvent?.id, me]);
+
+  // 返信は時刻でさかのぼる一覧ではないので、まとめて取って全部出す
+  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, rootId ?? "none", undefined, {
+    paged: false,
+    limit: 500,
+  });
+  const rows = useMemo(() => {
+    if (!rootId) return focus ? [{ event: focus, depth: 0 }] : [];
+    const list = flattenThread(rootEvent, replies.events, rootId);
+    // 根がまだ届いていなくても、開いた投稿は必ず出す
+    if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0 });
+    // ミュートした人の返信は隠す（開いた投稿そのものは出す）
+    return list.filter((r) => r.event.id === focusId || visible(r.event));
+  }, [focus, focusId, rootEvent, replies.events, rootId, visible]);
+
+  // 返信を開いたときは、その投稿の位置までスクロールする（1 回だけ）
+  const focusIndex = rows.findIndex((r) => r.event.id === focusId);
+  useEffect(() => {
+    if (!focusId || focusIndex <= 0 || scrolledTo.current === focusId) return;
+    scrolledTo.current = focusId;
+    const id = setTimeout(() => listRef.current?.scrollToIndex({ index: focusIndex, animated: false, viewPosition: 0.1 }), 120);
+    return () => clearTimeout(id);
+  }, [focusId, focusIndex]);
+
+  return (
+    <ScreenFrame>
+      <Window title="スレッド" onClose={goBack}>
+        <FlashList
+          ref={listRef}
+          data={rows}
+          keyExtractor={(r) => r.event.id}
+          ItemSeparatorComponent={DashedLine}
+          maintainVisibleContentPosition={{ disabled: true }}
+          onEndReached={replies.loadMore}
+          refreshControl={
+            <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
+          }
+          renderItem={({ item }) => {
+            const indent = Math.min(item.depth, MAX_INDENT) * 12;
+            const isFocus = item.event.id === focusId;
+            return (
+              <View style={{ paddingLeft: indent }}>
+                <View className={item.depth > 0 ? "border-l-2 border-line" : ""}>
+                  <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+                </View>
+              </View>
+            );
+          }}
+          ListEmptyComponent={
+            <View className="p-[12px]">
+              {focusId === null || focus === null ? (
+                <Txt tone="sub" className="text-[12px]">
+                  [ 投稿が見つかりません ]
+                </Txt>
+              ) : (
+                <Loading />
+              )}
+            </View>
+          }
+          ListFooterComponent={
+            rows.length > 0 && replies.eose && rows.length === 1 ? (
+              <View className="p-[12px]">
+                <Txt tone="sub" className="text-[12px]">
+                  返信はまだありません
+                </Txt>
+              </View>
+            ) : null
+          }
+        />
+        {canSign && focusId ? <ReplyBar targetId={focusId} /> : null}
+      </Window>
+    </ScreenFrame>
+  );
+}

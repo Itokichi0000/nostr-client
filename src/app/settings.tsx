@@ -1,0 +1,525 @@
+import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import { router } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { PersonRow } from "@/components/PersonRow";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { isRelayUrl, Note, RelayRow, Section, useIsConnected } from "@/components/settings/parts";
+import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { NOTIFY_SERVER_URL } from "@/config/notify";
+import { DEV_RELAY_URL } from "@/config/relays";
+import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { Alert } from "@/lib/alert";
+import { feedback } from "@/lib/feedback";
+import { displayName, formatNumber, npubOf } from "@/lib/format";
+import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
+import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
+import { SIGNER_LABEL, useAccount, useAccounts, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
+import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
+import { forgetDms } from "@/nostr/dm/store";
+import { useActiveRelays } from "@/nostr/userRelays";
+import { pushConfigured, unregisterPush } from "@/nostr/push";
+import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
+import { THEME_MODES } from "@/theme/themes";
+import { goBack } from "@/lib/nav";
+
+const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
+
+const isWeb = Platform.OS === "web";
+
+function runtimeLabel(): string {
+  if (Platform.OS === "web") return "web（ブラウザ）";
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return "Expo Go";
+  return __DEV__ ? "開発ビルド（Mac の Metro に接続中）" : "単体ビルド（Mac なしで動く）";
+}
+
+/** いま動いているビルドの情報（不具合の報告用） */
+function BootLog() {
+  const relayMode = usePrefs((s) => s.relayMode);
+  const connected = useConnectedRelays().length;
+  const config = Constants.expoConfig;
+  const rows: [string, string][] = [
+    ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    ["expo sdk", config?.sdkVersion ?? "?"],
+    ["os", `${Platform.OS} ${Platform.Version}`],
+    ["runtime", runtimeLabel()],
+    ["relays", `${relayMode === "dev" ? "開発リレー" : "公開リレー"} · ${connected} 接続中`],
+  ];
+  return (
+    <View className="rounded-[12px] bg-chip px-[12px] py-[8px]">
+      {rows.map(([k, v]) => (
+        <View key={k} className="flex-row gap-[10px] py-[3px]">
+          <Txt tone="sub" className="w-[70px] text-[11px]">
+            {k}
+          </Txt>
+          <Txt className="flex-1 text-[11px]" selectable>
+            {v}
+          </Txt>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const NOTIFY_LABEL: Record<NotifyType, string> = {
+  reaction: "いいね",
+  reply: "返信",
+  mention: "メンション",
+  repost: "リポスト",
+  zap: "Zap",
+  dm: "DM",
+};
+
+function OnOff({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      className="min-h-[36px] flex-row items-center justify-between gap-[12px]"
+    >
+      <Txt className="flex-1 text-[15px]">{label}</Txt>
+      <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${value ? "bg-accent" : "bg-line"}`}>
+        <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: value ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
+      </View>
+    </Pressable>
+  );
+}
+
+/** 画像・動画を置く Blossom サーバー。入力を確定したときだけ保存する */
+function MediaServerField() {
+  const server = usePrefs((s) => s.mediaServer);
+  const setServer = usePrefs((s) => s.setMediaServer);
+  const [text, setText] = useState(server);
+  const save = () => {
+    const url = text.trim().replace(/\/+$/, "");
+    const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
+    if (!/^https?:\/\/[^\s/]+/.test(full)) return setText(server);
+    setServer(full);
+    setText(full);
+    feedback.tap();
+  };
+  return (
+    <TextField
+      value={text}
+      onChangeText={setText}
+      onSubmitEditing={save}
+      onBlur={save}
+      placeholder="https://blossom.primal.net"
+      keyboardType="url"
+      returnKeyType="done"
+      accessibilityLabel="Blossom サーバーの URL"
+    />
+  );
+}
+
+function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <View className="flex-row items-center gap-[8px]">
+      <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+        {displayName(profile, pubkey)}
+      </Txt>
+      <Pressable accessibilityRole="button" accessibilityLabel="ミュートを解除" hitSlop={10} onPress={onUnmute}>
+        <Txt tone="sub">×</Txt>
+      </Pressable>
+    </View>
+  );
+}
+
+export default function SettingsScreen() {
+  const prefs = usePrefs();
+  const me = useAccount((s) => s.pubkey);
+  const switchAccount = useSwitchAccount();
+  const accounts = useAccounts();
+  const mode = useSignerMode();
+  const canSign = mode !== "readonly";
+  const logout = useNDKSessionLogout();
+  const isConnected = useIsConnected();
+  const activeRelays = useActiveRelays();
+  const relayListEvent = useNDKSessionEvent(NDKKind.RelayList);
+  const dmRelayEvent = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
+  const wallet = useWallet();
+  const [newRelay, setNewRelay] = useState("");
+  const [relayError, setRelayError] = useState<string | null>(null);
+  const [nwc, setNwc] = useState("");
+  const [word, setWord] = useState("");
+  // 起動時のモード（切り替えは再起動後に反映）
+  const [bootMode] = useState(prefs.relayMode);
+
+  useEffect(() => {
+    loadWallet();
+  }, []);
+
+  const nip65: EditableRelay[] = useMemo(() => {
+    if (!relayListEvent) return [];
+    const list = NDKRelayList.from(relayListEvent);
+    const read = new Set(list.readRelayUrls.map(normalizeRelayUrl));
+    const write = new Set(list.writeRelayUrls.map(normalizeRelayUrl));
+    list.bothRelayUrls.map(normalizeRelayUrl).forEach((u) => {
+      read.add(u);
+      write.add(u);
+    });
+    return [...new Set([...read, ...write])].map((url) => ({
+      url,
+      marker: read.has(url) && write.has(url) ? "both" : read.has(url) ? "read" : "write",
+    }));
+  }, [relayListEvent]);
+
+  const dmRelays: EditableRelay[] = useMemo(
+    () =>
+      (dmRelayEvent?.tags ?? [])
+        .filter((t) => t[0] === "relay" && t[1])
+        .map((t) => ({ url: normalizeRelayUrl(t[1]), marker: "both" as const })),
+    [dmRelayEvent],
+  );
+
+  const addRelay = () => {
+    setRelayError(null);
+    if (!isRelayUrl(newRelay)) {
+      setRelayError("wss:// から始まる URL を入力してください");
+      return;
+    }
+    const url = normalizeRelayUrl(newRelay.trim());
+    // 接続のつけ外しは Services（applyRelays）がする
+    prefs.addRelay(url);
+    setNewRelay("");
+  };
+
+  const removeRelay = (url: string) => {
+    prefs.removeRelay(url);
+  };
+
+  const doConnectWallet = async () => {
+    try {
+      await connectWallet(nwc);
+      setNwc("");
+      feedback.sent();
+    } catch (e) {
+      feedback.error();
+      Alert.alert("ウォレットにつながりませんでした", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  /** 使っていないアカウントをログアウトする */
+  const removeAccount = (pubkey: string, accountMode: SignerMode) =>
+    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "ログアウト",
+        style: "destructive",
+        onPress: async () => {
+          forgetDms(pubkey);
+          if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
+          logout(pubkey);
+        },
+      },
+    ]);
+
+  const doLogout = () =>
+    Alert.alert(
+      "ログアウトしますか？",
+      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      [
+        { text: "やめる", style: "cancel" },
+        {
+          text: "ログアウト",
+          style: "destructive",
+          onPress: async () => {
+            if (!me) return;
+            await unregisterPush();
+            forgetDms(me);
+            if (mode === "local") await NDKBiometricKeySigner.forget(me);
+            logout(me);
+            // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
+            switchAccount(accounts.find((a) => a.pubkey !== me)?.pubkey ?? null);
+          },
+        },
+      ],
+    );
+
+  return (
+    <ScreenFrame>
+      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <Window title="設定" onClose={goBack}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <Section no="01" title="見た目">
+              <View className="flex-row flex-wrap gap-[6px]">
+                {THEME_MODES.map((m) => (
+                  <Button
+                    key={m.id}
+                    label={m.label}
+                    variant={prefs.themeMode === m.id ? "selected" : "outline"}
+                    accessibilityState={{ selected: prefs.themeMode === m.id }}
+                    onPress={() => prefs.setThemeMode(m.id)}
+                  />
+                ))}
+              </View>
+            </Section>
+
+            <Section no="02" title="表示と音">
+              <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
+              <OnOff label="リンクのプレビュー" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
+              <OnOff label="フォローの TL に返信も出す" value={prefs.showReplies} onChange={prefs.setShowReplies} />
+              <Note>
+                効果音はマナーモード中は鳴りません。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
+              </Note>
+            </Section>
+
+            <Section no="03" title="アカウント">
+              <Txt className="text-[12px]" selectable numberOfLines={1} ellipsizeMode="middle">
+                {me ? npubOf(me) : "-"}
+              </Txt>
+              <Note>
+                {mode === "remote"
+                  ? "リモート署名でログイン中です。署名・DM の復号は署名アプリに依頼します。"
+                  : mode === "extension"
+                    ? "ブラウザ拡張でログイン中です。署名・DM の復号は拡張機能に依頼します。"
+                    : mode === "local"
+                      ? isWeb
+                        ? "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
+                        : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
+                      : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
+                {` [${SIGNER_LABEL[mode]}]`}
+              </Note>
+              <View className="flex-row flex-wrap gap-[6px]">
+                <Button label="ログアウト" onPress={doLogout} />
+                <Button icon="plus" label="アカウントを追加" onPress={() => router.push("/account-add")} />
+              </View>
+              {accounts.length > 1 ? (
+                <View className="overflow-hidden rounded-[14px] bg-chip">
+                  {accounts.map((a) => (
+                    <PersonRow
+                      key={a.pubkey}
+                      pubkey={a.pubkey}
+                      sub={
+                        <Txt tone="sub" className="text-[11px]">
+                          [{SIGNER_LABEL[a.mode]}]
+                        </Txt>
+                      }
+                      right={
+                        a.pubkey === me ? (
+                          <Txt tone="accent" className="text-[12px] font-bold">
+                            使用中
+                          </Txt>
+                        ) : (
+                          <View className="flex-row gap-[6px]">
+                            <Button size="sm" icon="switch" label="切替" onPress={() => switchAccount(a.pubkey)} />
+                            <Button
+                              size="sm"
+                              icon="close"
+                              label=""
+                              accessibilityLabel="このアカウントをログアウト"
+                              onPress={() => removeAccount(a.pubkey, a.mode)}
+                            />
+                          </View>
+                        )
+                      }
+                    />
+                  ))}
+                </View>
+              ) : null}
+              <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
+            </Section>
+
+            <Section no="04" title="リレー（このアプリ）">
+              <View className="flex-row gap-[6px]">
+                <Button
+                  label="公開リレー"
+                  variant={prefs.relayMode === "public" ? "selected" : "outline"}
+                  onPress={() => prefs.setRelayMode("public")}
+                />
+                <Button
+                  label="開発リレー"
+                  variant={prefs.relayMode === "dev" ? "selected" : "outline"}
+                  onPress={() => prefs.setRelayMode("dev")}
+                />
+              </View>
+              {prefs.relayMode !== bootMode ? <Note tone="hot">切り替えはアプリの再起動後に反映されます。</Note> : null}
+              {bootMode === "dev" ? (
+                <>
+                  <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
+                  <Note>開発モードではこのテスト用リレーにだけ接続します（公開リレーには投稿しません）。</Note>
+                </>
+              ) : (
+                <>
+                  <OnOff label="自分のリレー一覧（NIP-65）を優先" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+                  {activeRelays.source === "nip65" ? (
+                    <>
+                      <Note>自分のリレー一覧（NIP-65）の {activeRelays.urls.length} 個を使っています。編集は下の「自分のリレー一覧」で。</Note>
+                      {activeRelays.urls.map((url) => (
+                        <RelayRow key={url} url={url} connected={isConnected(url)} />
+                      ))}
+                      <Note>自分のリレー一覧がないとき（または上をオフにしたとき）は、次のリレーを使います。</Note>
+                    </>
+                  ) : null}
+                  {prefs.relays.map((url) => (
+                    <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
+                  ))}
+                  <TextField
+                    value={newRelay}
+                    onChangeText={setNewRelay}
+                    placeholder="wss://relay.example"
+                    accessibilityLabel="追加するリレーの URL"
+                    keyboardType="url"
+                    returnKeyType="done"
+                    onSubmitEditing={addRelay}
+                  />
+                  {relayError ? <Note tone="hot">{relayError}</Note> : null}
+                  <View className="flex-row gap-[6px]">
+                    <Button label="＋ 追加" variant="accent" onPress={addRelay} />
+                    <Button label="初期値に戻す" onPress={prefs.resetRelays} />
+                  </View>
+                  <Note>
+                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。nostter と同じく、自分のリレー一覧（NIP-65）を公開していればそちらを使います。フォローしている人の書き込みリレーからも読み込みます。
+                  </Note>
+                </>
+              )}
+            </Section>
+
+            <Section no="05" title="自分のリレー一覧（NIP-65）">
+              <RelayListEditor
+                key={`nip65-${relayListEvent?.created_at ?? 0}`}
+                initial={nip65}
+                withMarkers
+                canSign={canSign}
+                onPublish={(list) => publishRelayList(list, relayListEvent?.created_at)}
+              />
+              <Note>[read+write] を押すと read / write を切り替えられます。</Note>
+            </Section>
+
+            <Section no="06" title="DM を受け取るリレー（kind 10050）">
+              <RelayListEditor
+                key={`dm-${dmRelayEvent?.created_at ?? 0}`}
+                initial={dmRelays}
+                withMarkers={false}
+                canSign={canSign}
+                onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
+              />
+              <Note>相手はこのリレーに DM を送ります。2〜3 個がおすすめです。</Note>
+            </Section>
+
+            <Section no="07" title="プッシュ通知">
+              {pushConfigured() ? (
+                <>
+                  {NOTIFY_TYPES.map((t) => (
+                    <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
+                  ))}
+                  <Note>{`通知サーバー：${NOTIFY_SERVER_URL}`}</Note>
+                </>
+              ) : (
+                <>
+                  <Note>
+                    アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                  </Note>
+                  <View className="flex-row">
+                    <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />
+                  </View>
+                  <Note>アプリを開いている間の通知は「通知」タブで見られます。</Note>
+                </>
+              )}
+            </Section>
+
+            <Section no="08" title="ウォレット（NWC）">
+              {wallet.status === "ready" ? (
+                <>
+                  <Txt className="text-[13px]">
+                    {wallet.alias ?? "NWC ウォレット"}
+                    {wallet.balance !== undefined ? `  ·  ${formatNumber(wallet.balance)} sats` : ""}
+                  </Txt>
+                  <View className="flex-row">
+                    <Button label="接続を解除" onPress={() => disconnectWallet()} />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <TextField
+                    value={nwc}
+                    onChangeText={setNwc}
+                    placeholder="nostr+walletconnect://…"
+                    accessibilityLabel="NWC 接続文字列"
+                    secureTextEntry
+                    returnKeyType="done"
+                    onSubmitEditing={doConnectWallet}
+                  />
+                  {wallet.status === "error" ? <Note tone="hot">{wallet.error ?? "つながりませんでした"}</Note> : null}
+                  <View className="flex-row">
+                    <Button
+                      label={wallet.status === "loading" ? "接続中…" : "つなぐ"}
+                      variant="accent"
+                      disabled={!nwc.trim() || wallet.status === "loading"}
+                      onPress={doConnectWallet}
+                    />
+                  </View>
+                </>
+              )}
+              <Note>
+                {isWeb
+                  ? "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。Alby Hub などの NWC 対応ウォレットで発行してください。"
+                  : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
+              </Note>
+              <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
+              <View className="flex-row flex-wrap gap-[6px]">
+                {ZAP_AMOUNTS.map((a) => (
+                  <Button
+                    key={a}
+                    label={`${formatNumber(a)}`}
+                    size="sm"
+                    icon="zap"
+                    variant={prefs.zapAmount === a ? "selected" : "outline"}
+                    accessibilityState={{ selected: prefs.zapAmount === a }}
+                    onPress={() => prefs.setZapAmount(a)}
+                  />
+                ))}
+              </View>
+              <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
+            </Section>
+
+            <Section no="09" title="画像・動画のアップロード（Blossom）">
+              <MediaServerField />
+              <Note>
+                投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
+              </Note>
+            </Section>
+
+            <Section no="10" title="ミュート">
+              <TextField
+                value={word}
+                onChangeText={setWord}
+                placeholder="隠したい言葉"
+                accessibilityLabel="ミュートする言葉"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  prefs.addMutedWord(word);
+                  setWord("");
+                }}
+              />
+              <View className="flex-row flex-wrap gap-[6px]">
+                {prefs.mutedWords.map((w) => (
+                  <Button key={w} label={`${w} ×`} size="sm" accessibilityHint="押すと外します" onPress={() => prefs.removeMutedWord(w)} />
+                ))}
+              </View>
+              {prefs.mutedPubkeys.map((p) => (
+                <MutedUser key={p} pubkey={p} onUnmute={() => prefs.toggleMutedPubkey(p)} />
+              ))}
+              <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
+            </Section>
+
+            <Section no="11" title="アプリの情報">
+              <BootLog />
+              <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
+            </Section>
+          </ScrollView>
+        </Window>
+      </KeyboardAvoidingView>
+    </ScreenFrame>
+  );
+}

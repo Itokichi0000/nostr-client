@@ -1,0 +1,152 @@
+// 自分のリスト（NIP-51）：ピン留め（kind 10001）、ブックマーク（kind 10003）、絵文字（kind 10030 と、そこから参照する絵文字セット kind 30030）。
+// ログイン中は購読し続け、書き換えるときは最新のものを土台にタグを足し引きする（ほかのクライアントが書いた項目や、
+// content に入っている非公開の項目は消さない）
+import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
+import { create } from "zustand";
+
+import { ndk } from "./ndk";
+import { signAndPublishReplaceable } from "./signers";
+
+const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList] as const;
+type ListKind = (typeof LIST_KINDS)[number];
+
+export type CustomEmoji = { shortcode: string; url: string };
+
+type ListsState = {
+  owner: string | null;
+  /** リレーから最初のひと通りが届いたか（届くまでは書き換えない） */
+  ready: boolean;
+  lists: Partial<Record<ListKind, NDKEvent>>;
+  /** 使える絵文字（自分の絵文字リストと、そこから参照している絵文字セット） */
+  emojis: CustomEmoji[];
+};
+
+export const useMyLists = create<ListsState>()(() => ({ owner: null, ready: false, lists: {}, emojis: [] }));
+
+let subs: NDKSubscription[] = [];
+const emojiSets = new Map<string, NDKEvent>();
+
+function rebuildEmojis() {
+  const list = useMyLists.getState().lists[NDKKind.EmojiList];
+  const out = new Map<string, string>();
+  const take = (e: NDKEvent | undefined) =>
+    e?.tags.forEach((t) => {
+      if (t[0] === "emoji" && t[1] && /^https?:\/\//.test(t[2] ?? "") && !out.has(t[1])) out.set(t[1], t[2]);
+    });
+  take(list);
+  list?.tags.filter((t) => t[0] === "a" && t[1]?.startsWith(`${NDKKind.EmojiSet}:`)).forEach((t) => take(emojiSets.get(t[1])));
+  useMyLists.setState({ emojis: [...out].map(([shortcode, url]) => ({ shortcode, url })) });
+}
+
+/** 絵文字リストが参照している絵文字セット（kind 30030）を取りに行く */
+function loadEmojiSets(list: NDKEvent) {
+  const refs = list.tags.filter((t) => t[0] === "a" && t[1]?.startsWith(`${NDKKind.EmojiSet}:`)).map((t) => t[1]);
+  const fresh = refs.filter((r) => !emojiSets.has(r));
+  if (fresh.length === 0) return;
+  const filters = fresh.map((r) => {
+    const [, author, ...d] = r.split(":");
+    return { kinds: [NDKKind.EmojiSet], authors: [author], "#d": [d.join(":")] };
+  });
+  const sub = ndk.subscribe(filters, {
+    closeOnEose: true,
+    cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+    onEvent: (e) => {
+      const key = `${NDKKind.EmojiSet}:${e.pubkey}:${e.tagValue("d") ?? ""}`;
+      const prev = emojiSets.get(key);
+      if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+      emojiSets.set(key, e);
+      rebuildEmojis();
+    },
+  });
+  subs.push(sub);
+}
+
+export function startLists(owner: string) {
+  if (useMyLists.getState().owner === owner && subs.length > 0) return;
+  stopLists();
+  useMyLists.setState({ owner, ready: false, lists: {}, emojis: [] });
+  subs = [
+    ndk.subscribe(
+      { kinds: [...LIST_KINDS], authors: [owner] },
+      {
+        closeOnEose: false,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (e) => {
+          if (e.pubkey !== owner || useMyLists.getState().owner !== owner) return;
+          const kind = e.kind as ListKind;
+          const prev = useMyLists.getState().lists[kind];
+          if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+          useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: e } }));
+          if (kind === NDKKind.EmojiList) {
+            rebuildEmojis();
+            loadEmojiSets(e);
+          }
+        },
+        onEose: () => useMyLists.setState({ ready: true }),
+      },
+    ),
+  ];
+}
+
+export function stopLists() {
+  subs.forEach((s) => s.stop());
+  subs = [];
+  useMyLists.setState({ owner: null, ready: false, lists: {}, emojis: [] });
+}
+
+const editQueues = new Map<ListKind, Promise<void>>();
+
+/**
+ * リストを書き換えて公開する。同じリストへの書き換えは 1 つずつ順に行う（署名を待つ間に次の操作が古い一覧から
+ * 始まって、先の変更を消さないように）。リレーから最新が届くまでは、古い一覧で上書きしないよう断る
+ */
+export function editList(kind: ListKind, mutate: (tags: string[][]) => string[][]): Promise<void> {
+  const run = (editQueues.get(kind) ?? Promise.resolve()).catch(() => {}).then(() => applyEdit(kind, mutate));
+  editQueues.set(kind, run);
+  return run;
+}
+
+async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][]) {
+  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const { ready, lists, owner } = useMyLists.getState();
+  if (!ready) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
+  const current = lists[kind];
+  const tags = mutate((current?.tags ?? []).map((t) => [...t]));
+  // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す。
+  // 同じ秒に 2 回書いてもリレーが新しいほうを残すよう、前のものより必ず後の時刻にする
+  const next = new NDKEvent(ndk, { kind, content: current?.content ?? "", tags });
+  await signAndPublishReplaceable(next, (current?.created_at ?? 0) + 1);
+  // 公開を待つ間にアカウントが切り替わったら、新しいアカウントの一覧には入れない
+  if (useMyLists.getState().owner !== owner) return;
+  useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: next } }));
+}
+
+const hasE = (list: NDKEvent | undefined, id: string) => !!list?.tags.some((t) => t[0] === "e" && t[1] === id);
+
+export function isBookmarked(id: string) {
+  return hasE(useMyLists.getState().lists[NDKKind.BookmarkList], id);
+}
+export function isPinned(id: string) {
+  return hasE(useMyLists.getState().lists[NDKKind.PinList], id);
+}
+
+export function useBookmarkIds(): string[] {
+  const list = useMyLists((s) => s.lists[NDKKind.BookmarkList]);
+  return list?.tags.filter((t) => t[0] === "e" && t[1]).map((t) => t[1]) ?? [];
+}
+
+/** ブックマークに入れる・外す（新しいものは末尾に足す） */
+export async function setBookmark(event: NDKEvent, on: boolean) {
+  await editList(NDKKind.BookmarkList, (tags) => {
+    const rest = tags.filter((t) => !(t[0] === "e" && t[1] === event.id));
+    return on ? [...rest, ["e", event.id]] : rest;
+  });
+}
+
+/** プロフィールにピン留めする・外す（自分の投稿だけ） */
+export async function setPin(event: NDKEvent, on: boolean) {
+  await editList(NDKKind.PinList, (tags) => {
+    const rest = tags.filter((t) => !(t[0] === "e" && t[1] === event.id));
+    return on ? [...rest, ["e", event.id]] : rest;
+  });
+}

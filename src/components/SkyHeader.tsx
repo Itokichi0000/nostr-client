@@ -1,0 +1,127 @@
+import { router } from "expo-router";
+import { memo, useMemo, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+
+import { useNow } from "@/lib/clock";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Icon } from "./icons/Icon";
+import { Txt } from "./Txt";
+
+/** 時刻ごとの空の色（上から下へ）と、奥・中ほどの丘の色 */
+type Sky = { name: string; stops: string[]; far: string; mid: string; stars: boolean; sun?: string };
+
+const SKIES: Record<"morning" | "day" | "evening" | "night", Sky> = {
+  morning: { name: "朝", stops: ["#6aaef5", "#a9d6ff", "#ffd9b0"], far: "#7d9fd0", mid: "#5d7fb8", stars: false, sun: "#fff3d1" },
+  day: { name: "昼", stops: ["#3f8ff0", "#86c3ff", "#d6edff"], far: "#78acdc", mid: "#5490c8", stars: false, sun: "#fffbe6" },
+  evening: { name: "夕方", stops: ["#3b1d6e", "#a2477f", "#ff9a5a", "#ffd08a"], far: "#7a3f7f", mid: "#4e2a68", stars: false, sun: "#fff1c9" },
+  night: { name: "夜", stops: ["#0b0820", "#1d1240", "#2f1a5c", "#3b2270"], far: "#2a1b4d", mid: "#20153b", stars: true },
+};
+
+export function skyAt(date: Date): Sky {
+  const h = date.getHours();
+  if (h >= 5 && h < 9) return SKIES.morning;
+  if (h >= 9 && h < 16) return SKIES.day;
+  if (h >= 16 && h < 19) return SKIES.evening;
+  return SKIES.night;
+}
+
+const W = 390;
+const STARS = [
+  [30, 18], [90, 10], [130, 30], [200, 14], [246, 6], [310, 22], [366, 12], [62, 38], [178, 34], [338, 40],
+];
+
+/** 丘の上の狼煙：lit なら炎とけむり、消えていれば小さな台だけ */
+function beacon(x: number, y: number, lit: boolean, key: number) {
+  if (!lit) {
+    return <Path key={key} d={`M${x - 5} ${y}h10l-2 -4h-6z`} fill="#1a0c33" opacity={0.55} />;
+  }
+  return (
+    <G key={key}>
+      <Circle cx={x + 3} cy={y - 19} r={4.5} fill="#f6efff" opacity={0.8} />
+      <Circle cx={x - 2} cy={y - 30} r={6} fill="#f6efff" opacity={0.55} />
+      <Circle cx={x + 4} cy={y - 43} r={8} fill="#f6efff" opacity={0.3} />
+      <Path d={`M${x} ${y - 13}C${x + 6} ${y - 6} ${x + 6} ${y - 1} ${x} ${y + 1}C${x - 6} ${y - 1} ${x - 6} ${y - 6} ${x} ${y - 13}Z`} fill="#ff8a3d" />
+      <Path d={`M${x} ${y - 6}C${x + 3} ${y - 3} ${x + 3} ${y} ${x} ${y + 1}C${x - 3} ${y} ${x - 3} ${y - 3} ${x} ${y - 6}Z`} fill="#ffd166" />
+    </G>
+  );
+}
+
+const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { sky: Sky; height: number; panel: string; lit: number; total: number }) {
+  const h = height;
+  // 奥の丘の稜線（狼煙はこの上に置く）
+  const ridge = (x: number) => h - 46 + Math.sin(x / 38) * 7 + Math.sin(x / 97) * 6;
+  let far = `M0 ${ridge(0)}`;
+  for (let x = 10; x <= W; x += 10) far += ` L${x} ${ridge(x)}`;
+  far += ` V${h} H0Z`;
+  const n = Math.max(1, Math.min(total, 6));
+  const beacons = Array.from({ length: n }, (_, i) => {
+    const x = Math.round(((i + 0.5) * W) / n);
+    return beacon(x, Math.round(ridge(x)) + 1, i < lit, i);
+  });
+  return (
+    <Svg width="100%" height={h} viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", top: 0, left: 0 }}>
+      <Defs>
+        <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          {sky.stops.map((c, i) => (
+            <Stop key={c} offset={i / (sky.stops.length - 1)} stopColor={c} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect x={0} y={0} width={W} height={h} fill="url(#sky)" />
+      {sky.stars ? STARS.map(([x, y], i) => <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />) : null}
+      {sky.stars ? <Circle cx={W * 0.55} cy={h * 0.42} r={9} fill="#fff6d6" opacity={0.9} /> : null}
+      {sky.sun ? <Circle cx={W * 0.55} cy={h - 44} r={18} fill={sky.sun} opacity={0.95} /> : null}
+      <Path d={far} fill={sky.far} />
+      {beacons}
+      <Path d={`M0 ${h - 22} Q${W * 0.25} ${h - 34} ${W * 0.5} ${h - 24} T${W} ${h - 26} V${h} H0Z`} fill={sky.mid} />
+      <Path d={`M0 ${h - 8} Q${W * 0.3} ${h - 18} ${W * 0.6} ${h - 10} T${W} ${h - 12} V${h} H0Z`} fill={panel} />
+    </Svg>
+  );
+});
+
+type Props = {
+  /** つながっているリレーの数（灯っている狼煙） */
+  lit: number;
+  /** 使っているリレーの数（丘の上の台の数） */
+  total: number;
+  right?: ReactNode;
+};
+
+/**
+ * ホームの上の空。時刻で色が変わり（朝・昼・夕方・夜）、つながっているリレーの数だけ丘の上で狼煙が上がる
+ */
+export function SkyHeader({ lit, total, right }: Props) {
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const now = useNow();
+  const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
+  const height = insets.top + 104;
+
+  return (
+    <View style={{ height }} accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています`}>
+      <Landscape sky={sky} height={height} panel={colors.panel} lit={lit} total={total} />
+      <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top + 6 }}>
+        <Txt round className="text-[24px]" style={{ color: "#fff", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } }}>
+          Noroshi
+        </Txt>
+        <View className="flex-row items-center gap-[8px]">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。リレーの設定を開く`}
+            onPress={() => router.push("/settings")}
+            className="h-[28px] flex-row items-center gap-[4px] rounded-full px-[10px]"
+            style={{ backgroundColor: "rgba(0,0,0,0.25)" }}
+          >
+            <Icon name="flame" size={13} tone="accent" />
+            <Txt className="text-[12px] font-bold" style={{ color: "#fff" }}>
+              {lit}/{total} リレー
+            </Txt>
+          </Pressable>
+          {right}
+        </View>
+      </View>
+    </View>
+  );
+}

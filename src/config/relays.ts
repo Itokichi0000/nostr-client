@@ -1,0 +1,52 @@
+// リレーの初期値は nostter（日本語の場合）と同じにしている。設定画面から追加・削除できる（src/lib/prefs.ts に保存）。
+// ログインした人が自分のリレー一覧（NIP-65 kind 10002）を公開していれば、nostter と同じくそちらを使う（src/nostr/userRelays.ts）
+
+/** 自分のリレー一覧がないときに使う初期リレー（nostter の defaultRelays ＋ 日本語の localizedRelays） */
+export const DEFAULT_RELAYS = [
+  "wss://nos.lol",
+  "wss://relay.damus.io",
+  "wss://relay-jp.nostr.wirednet.jp",
+  "wss://yabu.me",
+  "wss://r.kojira.io",
+  "wss://nrelay-jp.c-stellar.net",
+];
+
+/** 以前の初期値（保存済みの設定がこれのままなら、新しい初期値に置き換える） */
+export const LEGACY_DEFAULT_RELAYS = [
+  "wss://yabu.me",
+  "wss://relay-jp.nostr.wirednet.jp",
+  "wss://nos.lol",
+  "wss://relay.damus.io",
+];
+
+/** 人のリレー一覧（kind 10002）やプロフィールを探すリレー（nostter の metadataRelays） */
+export const METADATA_RELAYS = ["wss://purplepag.es", "wss://user.kindpag.es", "wss://directory.yabu.me"];
+
+/**
+ * 開発用のテストリレー。`npm run dev-relay` で立ち上がるローカルリレーを指す。
+ * 実機から使うときは .env に EXPO_PUBLIC_DEV_RELAY_URL=ws://<MacのIP>:7777 を書く。
+ */
+export const DEV_RELAY_URL = process.env.EXPO_PUBLIC_DEV_RELAY_URL ?? "ws://localhost:7777";
+
+export type RelayMode = "public" | "dev";
+
+/** 起動時のリレーモード。EXPO_PUBLIC_RELAY_MODE=dev で開発リレーだけに接続して起動する */
+export const INITIAL_RELAY_MODE: RelayMode =
+  process.env.EXPO_PUBLIC_RELAY_MODE === "dev" ? "dev" : "public";
+
+/** リモート署名（NIP-46 nostrconnect://）でやり取りするリレー */
+export const NIP46_RELAY = "wss://relay.nsec.app";
+
+/** 日本語フィード（フェーズ5）で読む日本語圏のリレー */
+export const JAPANESE_RELAYS = [
+  "wss://yabu.me",
+  "wss://relay-jp.nostr.wirednet.jp",
+  "wss://r.kojira.io",
+  "wss://nrelay-jp.c-stellar.net",
+];
+
+/**
+ * 全文検索（NIP-50）に対応したリレー。search.nos.today は日本語の検索にも対応している。
+ * 開発モードでは開発リレーから取り、本文に言葉を含むものだけを出す
+ */
+export const SEARCH_RELAYS = ["wss://search.nos.today", "wss://nostr.wine"];

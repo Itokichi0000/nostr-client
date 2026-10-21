@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "Noroshi",
+    "slug": "sats-os-nostr",
+    "scheme": "satsosnostr",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f1eef5",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.example.satsosnostr",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "署名のときに Face ID で本人確認をして、Keychain に保存した秘密鍵を使います"
+      }
+    },
+    "android": {
+      "package": "com.example.satsosnostr"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "lang": "ja"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-sqlite",
+      "expo-image",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "署名のときに Face ID で本人確認をして、Keychain に保存した秘密鍵を使います"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#120e09"
+        }
+      ],
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "color": "#f7931a"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "投稿や DM に添える写真・動画を選ぶために、写真ライブラリを使います",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-video"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

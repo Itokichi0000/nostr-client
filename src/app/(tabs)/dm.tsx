@@ -1,0 +1,239 @@
+import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { router, useScrollToTop } from "expo-router";
+import { useMemo, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { Avatar } from "@/components/Avatar";
+import { Loading } from "@/components/Cursor";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
+import { Tag } from "@/components/Tag";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { useNow } from "@/lib/clock";
+import { displayName, relativeTime, shortNpub } from "@/lib/format";
+import { usePrefs } from "@/lib/prefs";
+import { resolvePubkey } from "@/nostr/actions";
+import { useCanSign } from "@/nostr/account";
+import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
+import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import type { DmMessage } from "@/nostr/dm/types";
+import { stampByShortcode } from "@/nostr/stamps";
+
+function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
+  const profile = useProfileValue(peer);
+  const now = useNow();
+  const name = displayName(profile, peer);
+  const mine = last.sender === owner;
+
+  return (
+    <Pressable
+      onPress={() => router.push(`/dm/${peer}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
+    >
+      <Avatar pubkey={peer} size={48} border="line" />
+      <View className="flex-1 gap-[3px]">
+        <View className="flex-row items-center justify-between gap-[8px]">
+          <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
+            {name}
+          </Txt>
+          <Txt tone={unread > 0 ? "accent" : "sub"} className="text-[12px]">
+            {relativeTime(last.createdAt, now)}
+          </Txt>
+        </View>
+        <View className="flex-row items-center gap-[6px]">
+          {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
+          <Txt tone={unread > 0 ? "fg" : "sub"} className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`} numberOfLines={1}>
+            {mine ? "あなた: " : ""}
+            {preview(last.content)}
+          </Txt>
+          {unread > 0 ? (
+            <View className="min-w-[20px] items-center rounded-full bg-accent px-[6px] py-[1px]">
+              <Txt tone="panel" className="text-[11px] font-bold">
+                {unread}
+              </Txt>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+/** 一覧に出す 1 行分。スタンプだけのメッセージは「スタンプ」と出す */
+function preview(content: string) {
+  const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+  if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
+  return content.replace(/\s+/g, " ");
+}
+
+/** 新しい会話の宛先の候補（フォロー中の人から名前で探す） */
+function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; nip05?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name} にメッセージ`}
+      onPress={() => router.push(`/dm/${pubkey}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-row items-center gap-[10px] py-[6px]"
+    >
+      <Avatar pubkey={pubkey} size={28} />
+      <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
+        {name}
+      </Txt>
+      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
+        {nip05 ?? shortNpub(pubkey)}
+      </Txt>
+    </Pressable>
+  );
+}
+
+export default function DmListScreen() {
+  const canSign = useCanSign();
+  const state = useDmStore();
+  const muted = usePrefs((s) => s.mutedPubkeys);
+  const [composing, setComposing] = useState(false);
+  const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number }>>(null);
+  useScrollToTop(listRef);
+  const [target, setTarget] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const follows = useFollows();
+  usePreloadProfiles(composing ? follows : []);
+  const profileCount = useUserProfilesStore((st) => st.profiles.size);
+  const candidates = useMemo(
+    () => (composing && target.trim() ? searchDirectory(target, follows, 6) : []),
+    // 名簿が増えたら探し直す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [composing, target, follows, profileCount],
+  );
+
+  const conversations = useMemo(
+    () =>
+      Object.entries(state.byPeer)
+        .filter(([peer, list]) => list.length > 0 && !muted.includes(peer))
+        .map(([peer, list]) => ({ peer, last: list[list.length - 1], unread: unreadCount(state, peer) }))
+        .sort((a, b) => b.last.createdAt - a.last.createdAt),
+    [state, muted],
+  );
+
+  const openNew = async () => {
+    setError(null);
+    const pubkey = await resolvePubkey(target);
+    if (!pubkey) {
+      // npub や name@domain の形で打たれたものは、名前の一致で別の人を開かない（なりすまし対策）
+      const looksLikeId = /^(nostr:)?(npub1|nprofile1)|^[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(target.trim());
+      if (candidates[0] && !looksLikeId) {
+        setComposing(false);
+        setTarget("");
+        router.push(`/dm/${candidates[0].pubkey}`);
+        return;
+      }
+      setError("宛先が見つかりませんでした（名前・npub・name@domain で探せます）");
+      return;
+    }
+    setComposing(false);
+    setTarget("");
+    router.push(`/dm/${pubkey}`);
+  };
+
+  return (
+    <View className="flex-1">
+      <Window
+        title="メッセージ"
+        right={
+          canSign ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="新しいメッセージ"
+              accessibilityState={{ expanded: composing }}
+              hitSlop={8}
+              onPress={() => setComposing((v) => !v)}
+              className={`h-[36px] w-[36px] items-center justify-center rounded-full ${composing ? "bg-soft" : ""}`}
+            >
+              <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
+            </Pressable>
+          ) : undefined
+        }
+      >
+        <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
+          <Icon name="lock" size={13} tone="sub" />
+          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
+            {canSign
+              ? `暗号化されています。本文はこの端末の中でだけ読めます${state.pending > 0 ? `（読み込み中 ${state.pending}件）` : ""}`
+              : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
+          </Txt>
+        </View>
+        {canSign && state.failed > 0 ? (
+          <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
+            <Txt className="flex-1 text-[12.5px] leading-[18px]">
+              {state.failed}件のメッセージを読めませんでした。署名アプリ（Clave など）を開いてから、もう一度お試しください
+            </Txt>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="読めなかったメッセージをもう一度読む"
+              onPress={retryDms}
+              hitSlop={6}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              className="rounded-full bg-accent px-[12px] py-[6px]"
+            >
+              <Txt tone="panel" className="text-[12.5px] font-bold">
+                もう一度読む
+              </Txt>
+            </Pressable>
+          </View>
+        ) : null}
+        {composing ? (
+          <View className="gap-[6px] px-[16px] pb-[10px]">
+            <TextField
+              value={target}
+              onChangeText={setTarget}
+              placeholder="名前 / npub1… / name@domain"
+              accessibilityLabel="送り先（名前・npub・NIP-05）"
+              returnKeyType="go"
+              onSubmitEditing={openNew}
+              autoFocus
+            />
+            {candidates.map((c) => (
+              <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
+            ))}
+            {error ? (
+              <Txt tone="hot" className="text-[12px]">
+                {error}
+              </Txt>
+            ) : null}
+          </View>
+        ) : null}
+        <DashedLine />
+        <FlashList
+          ref={listRef}
+          data={conversations}
+          maintainVisibleContentPosition={{ disabled: true }}
+          keyExtractor={(c) => c.peer}
+          renderItem={({ item }) => (
+            <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
+          )}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
+            <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
+          )}
+          ListEmptyComponent={
+            canSign ? (
+              <View className="items-center gap-[8px] p-[32px]">
+                {state.ready ? (
+                  <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+                    メッセージはまだありません。{"\n"}右上のペンから始められます
+                  </Txt>
+                ) : (
+                  <Loading />
+                )}
+              </View>
+            ) : null
+          }
+        />
+      </Window>
+    </View>
+  );
+}

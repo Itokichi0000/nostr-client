@@ -1,0 +1,25 @@
+// 開発用：金額だけ読める形のダミー BOLT11（支払いには使えない）
+import { bech32 } from "@scure/base";
+
+function toWords(num, len) {
+  const out = [];
+  for (let i = len - 1; i >= 0; i--) out.push(Math.floor(num / 2 ** (5 * i)) % 32);
+  return out;
+}
+
+function tagged(code, words) {
+  return [code, ...toWords(words.length, 2), ...words];
+}
+
+/** sats → "lnbc21u…" のような請求書文字列 */
+export function fakeBolt11(sats, timestamp = Math.floor(Date.now() / 1000)) {
+  const msat = sats * 1000;
+  // 単位 n = 100 msat
+  const hrp = msat % 100_000 === 0 ? `lnbc${msat / 100_000}u` : `lnbc${msat / 100}n`;
+  const P = 1; // payment hash
+  const D = 13; // description
+  const hash = new Array(52).fill(0);
+  const desc = bech32.toWords(new TextEncoder().encode("dev zap"));
+  const words = [...toWords(timestamp, 7), ...tagged(P, hash), ...tagged(D, desc), ...new Array(104).fill(0)];
+  return bech32.encode(hrp, words, 2048);
+}

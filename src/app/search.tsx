@@ -1,0 +1,286 @@
+import { NDKKind, NDKRelaySet, nip19, profileFromEvent } from "@nostr-dev-kit/ndk";
+import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { Linking, Pressable, ScrollView, View } from "react-native";
+
+import { Avatar } from "@/components/Avatar";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { NoteList } from "@/components/NoteList";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { TextField } from "@/components/TextField";
+import { toast } from "@/components/overlay/Toast";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { addressKind } from "@/lib/content";
+import { shortNpub } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { resolvePubkey } from "@/nostr/actions";
+import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
+import { ndk } from "@/nostr/ndk";
+import { useNoteFeed } from "@/nostr/useNoteFeed";
+
+type Direct =
+  | { type: "user"; pubkey: string }
+  | { type: "note"; id: string }
+  | { type: "naddr"; naddr: string }
+  | { type: "nip05"; address: string }
+  | { type: "tag"; tag: string };
+
+/** 入力が npub・投稿 ID・NIP-05・ハッシュタグなら、そのまま開ける候補にする */
+function interpret(input: string): Direct[] {
+  const s = input.trim().replace(/^nostr:/i, "");
+  if (!s) return [];
+  if (/^[0-9a-f]{64}$/i.test(s)) {
+    return [
+      { type: "note", id: s.toLowerCase() },
+      { type: "user", pubkey: s.toLowerCase() },
+    ];
+  }
+  try {
+    const d = nip19.decode(s);
+    if (d.type === "npub") return [{ type: "user", pubkey: d.data }];
+    if (d.type === "nprofile") return [{ type: "user", pubkey: d.data.pubkey }];
+    if (d.type === "note") return [{ type: "note", id: d.data }];
+    if (d.type === "nevent") return [{ type: "note", id: d.data.id }];
+    if (d.type === "naddr") return [{ type: "naddr", naddr: s }];
+  } catch {
+    // 識別子ではない
+  }
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) return [{ type: "nip05", address: s }];
+  if (/^#?[^\s#]+$/.test(s)) return [{ type: "tag", tag: s.replace(/^#/, "") }];
+  return [];
+}
+
+const isIdentifier = (d: Direct[]) => d.some((x) => x.type !== "tag");
+
+function ActionRow({
+  icon,
+  label,
+  hint,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  hint?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
+    >
+      <Icon name={icon} size={16} tone="accent" />
+      <View className="flex-1">
+        <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
+          {label}
+        </Txt>
+        {hint ? (
+          <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+            {hint}
+          </Txt>
+        ) : null}
+      </View>
+      <Icon name="chevron-right" size={16} tone="sub" />
+    </Pressable>
+  );
+}
+
+function PersonRow({ entry }: { entry: DirectoryEntry }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${entry.name} のプロフィール`}
+      onPress={() => router.push(`/user/${entry.pubkey}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-row items-center gap-[10px] px-[12px] py-[8px]"
+    >
+      <Avatar pubkey={entry.pubkey} size={32} />
+      <View className="flex-1">
+        <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
+          {entry.name}
+        </Txt>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+          {entry.nip05 ?? shortNpub(entry.pubkey)}
+        </Txt>
+      </View>
+    </Pressable>
+  );
+}
+
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <Txt tone="sub" accessibilityRole="header" className="px-[16px] pb-[4px] pt-[14px] text-[12px] font-bold">
+      {children}
+    </Txt>
+  );
+}
+
+/** 検索：人（名前・NIP-05）、npub・投稿 ID を直接開く、ハッシュタグ、投稿の全文検索（NIP-50） */
+export default function SearchScreen() {
+  const params = useLocalSearchParams<{ q?: string }>();
+  const [input, setInput] = useState(params.q ?? "");
+  const [submitted, setSubmitted] = useState(params.q ?? "");
+  const [nip05Busy, setNip05Busy] = useState(false);
+  const devMode = usePrefs((s) => s.relayMode === "dev");
+  const follows = useFollows();
+  usePreloadProfiles(follows);
+  const profileCount = useUserProfilesStore((s) => s.profiles.size);
+
+  const direct = useMemo(() => interpret(input), [input]);
+  const people = useMemo(
+    () => (input.trim() && !isIdentifier(direct) ? searchDirectory(input, follows, 6) : []),
+    // 名簿が増えたら探し直す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [input, direct, follows, profileCount],
+  );
+
+  const q = submitted.trim();
+  const textQuery = q && !isIdentifier(interpret(q)) ? q : "";
+  const relays = devMode ? [DEV_RELAY_URL] : SEARCH_RELAYS;
+  const notes = useNoteFeed(
+    textQuery ? { kinds: [NDKKind.Text], search: textQuery } : null,
+    `search:${textQuery}`,
+    relays,
+  );
+
+  // ネットワーク上の人も探す（NIP-50 のプロフィール検索）。見つかった人は名簿に入れる
+  useEffect(() => {
+    if (!textQuery || devMode) return;
+    const sub = ndk.subscribe(
+      { kinds: [NDKKind.Metadata], search: textQuery, limit: 20 },
+      {
+        closeOnEose: true,
+        relaySet: NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk),
+        onEvent: (e) => {
+          try {
+            useUserProfilesStore.getState().setProfile(e.pubkey, profileFromEvent(e));
+          } catch {
+            // 壊れたプロフィールは無視する
+          }
+        },
+      },
+    );
+    return () => sub.stop();
+  }, [textQuery, devMode]);
+
+  const openNip05 = async (address: string) => {
+    setNip05Busy(true);
+    const pubkey = await resolvePubkey(address).catch(() => null);
+    setNip05Busy(false);
+    if (pubkey) router.push(`/user/${pubkey}`);
+    else toast(`${address} の持ち主を確かめられませんでした`, "error");
+  };
+
+  const onDirect = (d: Direct) => {
+    switch (d.type) {
+      case "user":
+        return router.push(`/user/${d.pubkey}`);
+      case "note":
+        return router.push(`/thread/${d.id}`);
+      case "naddr":
+        return addressKind(d.naddr) === NDKKind.Article
+          ? router.push(`/article/${d.naddr}`)
+          : Linking.openURL(`https://njump.me/${d.naddr}`).catch(() => {});
+      case "nip05":
+        return openNip05(d.address);
+      case "tag":
+        return router.push(`/tag/${encodeURIComponent(d.tag)}`);
+    }
+  };
+
+  const directLabel = (d: Direct): { icon: IconName; label: string; hint?: string } => {
+    switch (d.type) {
+      case "user":
+        return { icon: "user", label: "ユーザーを開く", hint: shortNpub(d.pubkey) };
+      case "note":
+        return { icon: "quote", label: "投稿を開く", hint: d.id.slice(0, 16) };
+      case "naddr":
+        return addressKind(d.naddr) === NDKKind.Article
+          ? { icon: "article", label: "記事を開く" }
+          : { icon: "external", label: "njump.me で開く" };
+      case "nip05":
+        return { icon: "at", label: nip05Busy ? "調べています…" : `${d.address} を開く`, hint: "NIP-05" };
+      case "tag":
+        return { icon: "hash", label: `#${d.tag} の投稿`, hint: "ハッシュタグ" };
+    }
+  };
+
+  const header = (
+    <View>
+      {direct.map((d, i) => {
+        const l = directLabel(d);
+        return (
+          <View key={`${d.type}-${i}`}>
+            <ActionRow icon={l.icon} label={l.label} hint={l.hint} onPress={() => onDirect(d)} />
+            <DashedLine />
+          </View>
+        );
+      })}
+      {people.length > 0 ? (
+        <>
+          <SectionLabel>{"人"}</SectionLabel>
+          {people.map((p) => (
+            <PersonRow key={p.pubkey} entry={p} />
+          ))}
+          <DashedLine />
+        </>
+      ) : null}
+      {input.trim() && !isIdentifier(direct) && input.trim() !== q ? (
+        <>
+          <ActionRow
+            icon="search"
+            label={`「${input.trim()}」を含む投稿を探す`}
+            hint={devMode ? "開発リレー" : "NIP-50 検索リレー"}
+            onPress={() => setSubmitted(input)}
+          />
+          <DashedLine />
+        </>
+      ) : null}
+      {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {!input.trim() ? (
+        <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
+          名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
+        </Txt>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <ScreenFrame>
+      <Window title="さがす" onClose={goBack}>
+        <View className="p-[10px]">
+          <TextField
+            value={input}
+            onChangeText={setInput}
+            placeholder="search"
+            accessibilityLabel="検索する言葉"
+            returnKeyType="search"
+            onSubmitEditing={() => {
+              const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;
+              if (only) onDirect(only);
+              else setSubmitted(input);
+            }}
+            autoFocus
+          />
+        </View>
+        <DashedLine />
+        {textQuery ? (
+          <NoteList
+            feed={notes}
+            header={header}
+            only={devMode ? (e) => e.content.toLowerCase().includes(textQuery.toLowerCase()) : undefined}
+            emptyText="見つかりませんでした"
+          />
+        ) : (
+          <ScrollView keyboardShouldPersistTaps="handled">{header}</ScrollView>
+        )}
+      </Window>
+    </ScreenFrame>
+  );
+}

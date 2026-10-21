@@ -1,0 +1,358 @@
+// 書き込み系の操作（フェーズ2）。署名は ndk.signer（リモート署名 or Keychain）に任せる
+import {
+  calculateRelaySetFromEvent,
+  NDKEvent,
+  NDKKind,
+  NDKRelayList,
+  NDKSubscriptionCacheUsage,
+  normalizeRelayUrl,
+  type NDKRelay,
+  type NDKTag,
+} from "@nostr-dev-kit/ndk";
+
+import { create } from "zustand";
+
+import { pubkeyFromInput } from "@/lib/format";
+import { ndk } from "./ndk";
+import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
+import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
+
+export class NotSignedInError extends Error {
+  constructor() {
+    super("署名方式でログインすると使えます");
+  }
+}
+
+function requireSigner() {
+  if (!ndk.signer) throw new NotSignedInError();
+}
+
+const sign = signEvent;
+
+/**
+ * 返信のタグ（NIP-10 の root / reply 印）。NDK の reply() は返信先の e タグ（返信先自身の reply 印も）を
+ * そのまま写すため、返信への返信がひとつ上の投稿への返信として扱われてしまう。そこで自分で組み立てる：
+ * スレッドの最初の投稿に root、返信先に reply。p タグは返信先の人を先頭に、返信先の p タグを重複なしで続ける
+ */
+function replyTags(parent: NDKEvent, me: string | undefined): NDKTag[] {
+  const hint = (e: NDKEvent) => e.relay?.url ?? "";
+  const eTags = parent.tags.filter((t) => t[0] === "e" && t[1]);
+  // root の印。印のない古い形式なら最初の e タグが root
+  const rootTag = eTags.find((t) => t[3] === "root") ?? (eTags.some((t) => t[3]) ? undefined : eTags[0]);
+  const tags: NDKTag[] = [];
+  if (rootTag && rootTag[1] !== parent.id) {
+    tags.push(["e", rootTag[1], rootTag[2] ?? "", "root", ...(rootTag[4] ? [rootTag[4]] : [])]);
+    tags.push(["e", parent.id, hint(parent), "reply", parent.pubkey]);
+  } else {
+    tags.push(["e", parent.id, hint(parent), "root", parent.pubkey]);
+  }
+  const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
+  for (const p of new Set(people)) if (p !== me) tags.push(["p", p]);
+  return tags;
+}
+
+/** 本文のハッシュタグ（NIP-24 では t タグは小文字にする。NDK は大文字のまま付けるので自分で付ける） */
+const HASHTAG = /(?<=\s|^)#([^\s!@#$%^&*()=+./,[{\]};:'"?><]+)/g;
+function hashtagTags(content: string): NDKTag[] {
+  const set = new Set([...content.matchAll(HASHTAG)].map((m) => m[1].toLowerCase()));
+  return [...set].map((t) => ["t", t]);
+}
+
+/**
+ * 本文中の @npub1… / npub1… を nostr:npub1… に直す（NIP-27）。
+ * p タグは NDK が nostr: 参照から自動で付ける。
+ */
+export function normalizeMentions(content: string): string {
+  return content.replace(/(^|[\s(])@?((?:npub1|nprofile1|note1|nevent1)[02-9ac-hj-np-z]+)/g, (_m, pre, ref) => {
+    return `${pre}nostr:${ref}`;
+  });
+}
+
+/** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
+export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
+
+/** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
+export async function publishNote(
+  content: string,
+  replyTo?: NDKEvent,
+  extraTags: NDKTag[] = [],
+  onDelivery?: (d: Delivery) => void,
+): Promise<NDKEvent> {
+  requireSigner();
+  const event = new NDKEvent(ndk, { kind: NDKKind.Text });
+  event.content = normalizeMentions(content.trim());
+  if (replyTo) event.tags.push(...replyTags(replyTo, ndk.signer?.pubkey));
+  event.tags.push(...hashtagTags(event.content));
+  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
+  event.tags.push(...extraTags);
+  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  await withSignerTimeout(event.sign(undefined, { filters: { excludeTypes: ["hashtag"] } }));
+  // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
+  const relaySet = await calculateRelaySetFromEvent(ndk, event);
+  const targets = [...relaySet.relays].map((r) => r.url);
+  const ok = new Set<string>();
+  const failed = new Set<string>();
+  const report = () => onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
+  event.on("relay:published", (r: NDKRelay) => {
+    ok.add(r.url);
+    report();
+  });
+  event.on("relay:publish:failed", (r: NDKRelay) => {
+    failed.add(r.url);
+    report();
+  });
+  report();
+  await event.publish(relaySet);
+  if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
+  return event;
+}
+
+const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
+  const next = { ...emojis, [label]: Math.max(0, (emojis[label] ?? 0) + n) };
+  if (next[label] === 0) delete next[label];
+  return next;
+};
+
+/** いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL */
+export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
+  requireSigner();
+  const label = reactionLabel(content);
+  bumpStats(target.id, (s) => ({
+    ...s,
+    likes: s.likes + 1,
+    likedByMe: true,
+    myReaction: content,
+    emojis: addEmoji(s.emojis, label, 1),
+  }));
+  try {
+    const reaction = await target.react(content, false);
+    if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
+    await sign(reaction);
+    await reaction.publish();
+    markCounted(reaction.id);
+    bumpStats(target.id, (s) => ({
+      ...s,
+      myReactionId: reaction.id,
+      emojiUrls: emoji ? { ...s.emojiUrls, [label]: emoji.url } : s.emojiUrls,
+    }));
+  } catch (e) {
+    bumpStats(target.id, (s) => ({
+      ...s,
+      likes: Math.max(0, s.likes - 1),
+      likedByMe: false,
+      myReaction: undefined,
+      emojis: addEmoji(s.emojis, label, -1),
+    }));
+    throw e;
+  }
+}
+
+/** 自分のリアクションを取り消す（NIP-09 の削除依頼 kind 5） */
+export async function unreact(target: NDKEvent): Promise<void> {
+  requireSigner();
+  const before = useStatsStore.getState().byId[target.id];
+  const id = before?.myReactionId;
+  if (!id) throw new Error("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください");
+  bumpStats(target.id, (s) => ({
+    ...s,
+    likes: Math.max(0, s.likes - 1),
+    likedByMe: false,
+    myReactionId: undefined,
+    myReaction: undefined,
+    emojis: addEmoji(s.emojis, reactionLabel(s.myReaction ?? "+"), -1),
+  }));
+  try {
+    const deletion = new NDKEvent(ndk, {
+      kind: NDKKind.EventDeletion,
+      content: "",
+      tags: [
+        ["e", id],
+        ["k", String(NDKKind.Reaction)],
+      ],
+    });
+    await sign(deletion);
+    await deletion.publish();
+  } catch (e) {
+    if (before) bumpStats(target.id, () => before);
+    throw e;
+  }
+}
+
+/** この端末で消した投稿（一覧からすぐ隠す） */
+export const useDeleted = create<{ ids: Record<string, true> }>()(() => ({ ids: {} }));
+
+/** 自分の投稿を消す（NIP-09）。リレーによっては消えないこともある */
+export async function deleteNote(event: NDKEvent): Promise<void> {
+  requireSigner();
+  if (event.pubkey !== ndk.signer?.pubkey && event.pubkey !== ndk.activeUser?.pubkey) {
+    throw new Error("自分の投稿だけ削除できます");
+  }
+  const deletion = await event.delete(undefined, false);
+  await sign(deletion);
+  await deletion.publish();
+  useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));
+}
+
+/** リポスト（kind 6） */
+export async function repost(target: NDKEvent): Promise<void> {
+  requireSigner();
+  bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
+  try {
+    const ev = await target.repost(false);
+    await sign(ev);
+    await ev.publish();
+    markCounted(ev.id);
+    bumpStats(target.id, (s) => ({ ...s, myRepostId: ev.id }));
+  } catch (e) {
+    bumpStats(target.id, (s) => ({ ...s, reposts: Math.max(0, s.reposts - 1), repostedByMe: false }));
+    throw e;
+  }
+}
+
+/** 自分のリポストを取り消す（NIP-09） */
+export async function unrepost(target: NDKEvent): Promise<void> {
+  requireSigner();
+  const before = useStatsStore.getState().byId[target.id];
+  const id = before?.myRepostId;
+  if (!id) throw new Error("取り消すリポストが見つかりません。少し待ってからもう一度お試しください");
+  bumpStats(target.id, (s) => ({
+    ...s,
+    reposts: Math.max(0, s.reposts - 1),
+    repostedByMe: false,
+    myRepostId: undefined,
+  }));
+  try {
+    const deletion = new NDKEvent(ndk, {
+      kind: NDKKind.EventDeletion,
+      content: "",
+      tags: [
+        ["e", id],
+        // kind 1 以外（記事など）のリポストは NIP-18 の汎用リポスト（kind 16）になる
+        ["k", String(target.kind === NDKKind.Text ? NDKKind.Repost : NDKKind.GenericRepost)],
+      ],
+    });
+    await sign(deletion);
+    await deletion.publish();
+    useDeleted.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
+  } catch (e) {
+    if (before) bumpStats(target.id, () => before);
+    throw e;
+  }
+}
+
+export type ReportReason = "spam" | "nudity" | "impersonation" | "illegal" | "profanity" | "other";
+
+/** 通報（NIP-56 kind 1984）。公開されるので、理由だけを付ける */
+export async function report(target: NDKEvent, reason: ReportReason): Promise<void> {
+  requireSigner();
+  const ev = new NDKEvent(ndk, {
+    kind: NDKKind.Report,
+    content: "",
+    tags: [
+      ["e", target.id, reason],
+      ["p", target.pubkey, reason],
+    ],
+  });
+  await sign(ev);
+  await ev.publish();
+}
+
+/** フォロー一覧を書き換える順番待ち（続けて押したとき、前の変更を土台にする） */
+let followQueue: Promise<unknown> = Promise.resolve();
+/** このアプリで最後に公開したフォロー一覧（リレーから戻ってくる前でも土台にする） */
+let lastContacts: NDKEvent | undefined;
+
+const newest = (events: (NDKEvent | null | undefined)[]) =>
+  events.filter((e): e is NDKEvent => !!e).sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
+
+/** リレーから自分の最新のフォロー一覧を取り直す（届かなければ数秒であきらめる） */
+async function fetchLatestContacts(me: string): Promise<NDKEvent | undefined> {
+  const fetch = ndk
+    .fetchEvent(
+      { kinds: [NDKKind.Contacts], authors: [me] },
+      { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false },
+    )
+    .catch(() => null);
+  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 6000));
+  return (await Promise.race([fetch, timeout])) ?? undefined;
+}
+
+/**
+ * フォロー・フォロー解除（kind 3）。最新の kind 3 をもとに p タグだけを足し引きし、
+ * 他のタグや content（古いクライアントのリレー情報）はそのまま残す。
+ * 書く直前にリレーから取り直し、手元・リレー・前回このアプリで書いたもののうち一番新しいものを土台にする
+ * （ほかのアプリでのフォローや、続けて押したフォローを消さないため）。
+ * kind 3 がどこにも見つからないときは、一覧を消してしまわないよう何もしない。
+ */
+export function setFollow(current: NDKEvent | undefined, target: string, follow: boolean): Promise<void> {
+  const run = followQueue.catch(() => {}).then(async () => {
+    requireSigner();
+    const me = ndk.signer?.pubkey;
+    if (!me) throw new NotSignedInError();
+    const mine = (e: NDKEvent | undefined) => (e && e.pubkey === me ? e : undefined);
+    const base = newest([mine(current), mine(lastContacts), await fetchLatestContacts(me)]);
+    if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
+    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
+    if (follow) tags.push(["p", target]);
+    const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags });
+    await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
+    lastContacts = next;
+  });
+  followQueue = run;
+  return run;
+}
+
+export type RelayMarker = "read" | "write" | "both";
+
+/**
+ * 置き換え型の一覧を書く前に、リレーにもっと新しいものがないか確かめる。
+ * 画面に出ていた一覧（basedOn はその時刻。読み込めていなければ undefined）より新しいものがあれば、
+ * 古い一覧で上書きして消してしまわないよう、書かずに知らせる
+ */
+async function assertLatest(kind: NDKKind, basedOn: number | undefined) {
+  const me = ndk.signer?.pubkey;
+  if (!me) throw new NotSignedInError();
+  const fetch = ndk
+    .fetchEvent({ kinds: [kind], authors: [me] }, { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false })
+    .catch(() => null);
+  const latest = await Promise.race([fetch, new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  if (latest && (latest.created_at ?? 0) > (basedOn ?? 0)) {
+    throw new Error("ほかのアプリで更新された新しい一覧があります。上書きして消さないよう、公開をやめました。設定を開き直して、最新の一覧で直してください");
+  }
+  return latest;
+}
+
+/** 自分のリレー一覧（NIP-65 kind 10002）を書き換えて公開する。basedOn は編集の元にした一覧の時刻 */
+export async function publishRelayList(relays: { url: string; marker: RelayMarker }[], basedOn?: number): Promise<void> {
+  requireSigner();
+  await assertLatest(NDKKind.RelayList, basedOn);
+  const list = new NDKRelayList(ndk);
+  list.tags = relays.map(({ url, marker }) =>
+    marker === "both" ? ["r", normalizeRelayUrl(url)] : ["r", normalizeRelayUrl(url), marker],
+  );
+  await signAndPublishReplaceable(list, (basedOn ?? 0) + 1);
+}
+
+/** DM を受け取るリレーの一覧（NIP-17 kind 10050）を公開する。basedOn は編集の元にした一覧の時刻 */
+export async function publishDmRelayList(relays: string[], basedOn?: number): Promise<void> {
+  requireSigner();
+  await assertLatest(NDKKind.DirectMessageReceiveRelayList, basedOn);
+  const event = new NDKEvent(ndk, {
+    kind: NDKKind.DirectMessageReceiveRelayList,
+    content: "",
+    tags: relays.map((url) => ["relay", normalizeRelayUrl(url)]),
+  });
+  await signAndPublishReplaceable(event, (basedOn ?? 0) + 1);
+}
+
+/** 入力（npub / nprofile / hex / NIP-05）から公開鍵を得る */
+export async function resolvePubkey(input: string): Promise<string | null> {
+  const direct = pubkeyFromInput(input);
+  if (direct) return direct;
+  const s = input.trim();
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || /^[^@\s]+\.[^@\s]+$/.test(s)) {
+    const user = await ndk.getUserFromNip05(s).catch(() => undefined);
+    return user?.pubkey ?? null;
+  }
+  return null;
+}

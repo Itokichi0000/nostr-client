@@ -1,0 +1,89 @@
+// 人の名前から探すための名簿。フォローしている人のプロフィール（kind 0）をまとめて読み込み、
+// NDK のプロフィール置き場（useUserProfilesStore）に入れておく。メンションの候補・検索・DM の宛先選びに使う
+import { NDKKind, NDKSubscriptionCacheUsage, profileFromEvent, type NDKUserProfile } from "@nostr-dev-kit/ndk";
+import { useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useEffect } from "react";
+
+import { ndk } from "./ndk";
+
+const CHUNK = 400;
+const requested = new Set<string>();
+/** 読み込んだプロフィールの作成時刻（古いものが後から届いても上書きしない） */
+const seenAt = new Map<string, number>();
+
+/** まだ読み込んでいない人のプロフィールを取りに行く（同じ人は 1 回だけ） */
+export function preloadProfiles(pubkeys: Iterable<string>) {
+  const fresh = [...pubkeys].filter((p) => !requested.has(p));
+  if (fresh.length === 0) return;
+  fresh.forEach((p) => requested.add(p));
+  for (let i = 0; i < fresh.length; i += CHUNK) {
+    ndk.subscribe(
+      { kinds: [NDKKind.Metadata], authors: fresh.slice(i, i + CHUNK) },
+      {
+        closeOnEose: true,
+        groupable: false,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (event) => {
+          const at = event.created_at ?? 0;
+          if (at < (seenAt.get(event.pubkey) ?? 0)) return;
+          seenAt.set(event.pubkey, at);
+          try {
+            useUserProfilesStore.getState().setProfile(event.pubkey, profileFromEvent(event));
+          } catch {
+            // 壊れたプロフィールは無視する
+          }
+        },
+      },
+    );
+  }
+}
+
+/** フォロー中の人のプロフィールを読み込んでおく */
+export function usePreloadProfiles(pubkeys: Set<string> | string[]) {
+  const key = [...pubkeys].length;
+  useEffect(() => {
+    preloadProfiles(pubkeys);
+    // 人数が変わったときだけ呼び直す（中身が同じ Set を毎回作り直されても重くならないように）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+}
+
+export type DirectoryEntry = { pubkey: string; name: string; nip05?: string };
+
+const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export function profileName(p: NDKUserProfile | undefined): string {
+  return text(p?.displayName) || text(p?.display_name) || text(p?.name);
+}
+
+/** カタカナをひらがなにそろえ、大文字小文字の違いもなくす（「ノード」でも「のーど」でも見つかるように） */
+function fold(s: string): string {
+  return s.toLowerCase().replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+
+/**
+ * 名簿から名前・NIP-05 で探す。先に見せたい人（フォロー中など）を priority に入れると上に並ぶ
+ * 前方一致 → 部分一致の順
+ */
+export function searchDirectory(query: string, priority: Set<string>, limit = 8): DirectoryEntry[] {
+  const q = fold(query.trim().replace(/^@/, ""));
+  const profiles = useUserProfilesStore.getState().profiles;
+  const scored: { e: DirectoryEntry; score: number }[] = [];
+  for (const [pubkey, p] of profiles) {
+    const name = profileName(p);
+    if (!name && !p.nip05) continue;
+    const nip05 = text(p.nip05) || undefined;
+    const hay = [name, text(p.name), nip05 ?? ""].map(fold);
+    let score = -1;
+    if (!q) score = 1;
+    else if (hay.some((h) => h.startsWith(q))) score = 3;
+    else if (hay.some((h) => h.includes(q))) score = 2;
+    if (score < 0) continue;
+    if (priority.has(pubkey)) score += 10;
+    scored.push({ e: { pubkey, name: name || nip05 || pubkey.slice(0, 8), nip05 }, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name))
+    .slice(0, limit)
+    .map((s) => s.e);
+}
