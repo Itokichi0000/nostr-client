@@ -65,12 +65,24 @@ export function resetStats() {
   generation += 1;
   watched.clear();
   counted.clear();
+  optimisticZaps.clear();
   useStatsStore.setState({ byId: {} });
 }
 
 /** 自分で送った反応を、あとで購読から届いたときに二重に数えないようにする */
 export function markCounted(eventId: string) {
   counted.add(eventId);
+}
+
+/**
+ * 自分の Zap で先に足した sats（投稿ごと）。Zap の受領（kind 9735）は相手のウォレットが作るので、
+ * 送った時点では id がわからない。あとで自分の受領が届いたら、先に足した分から引いて二重に数えない
+ */
+const optimisticZaps = new Map<string, number>();
+
+export function bumpZapStats(id: string, sats: number) {
+  optimisticZaps.set(id, (optimisticZaps.get(id) ?? 0) + sats);
+  bumpStats(id, (s) => ({ ...s, zapSats: s.zapSats + sats, zappedByMe: true }));
 }
 /**
  * 1 回の問い合わせで数える投稿の数。多いとリレーの返す上限（500 件ほど）で反応が切れて数が減るので、小さく分ける。
@@ -143,8 +155,13 @@ function apply(event: NDKEvent, me: string | null) {
         }
         case NDKKind.Zap: {
           const invoice = zapInvoiceFromEvent(event);
-          if (invoice?.amount) cur.zapSats += Math.floor(invoice.amount / 1000);
-          if (me && zapSenderPubkey(event) === me) cur.zappedByMe = true;
+          const sats = invoice?.amount ? Math.floor(invoice.amount / 1000) : 0;
+          const mine = !!me && zapSenderPubkey(event) === me;
+          const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;
+          // 先に足しておいた自分の Zap なら、その分は足さない
+          if (ahead > 0 && sats <= ahead) optimisticZaps.set(id, ahead - sats);
+          else cur.zapSats += sats;
+          if (mine) cur.zappedByMe = true;
           break;
         }
       }

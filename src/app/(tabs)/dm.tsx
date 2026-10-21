@@ -14,12 +14,12 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime, shortNpub } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
@@ -95,7 +95,7 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
 export default function DmListScreen() {
   const canSign = useCanSign();
   const state = useDmStore();
-  const muted = usePrefs((s) => s.mutedPubkeys);
+  const muted = useMutedPubkeys();
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number }>>(null);
   useScrollToTop(listRef);
@@ -114,7 +114,7 @@ export default function DmListScreen() {
   const conversations = useMemo(
     () =>
       Object.entries(state.byPeer)
-        .filter(([peer, list]) => list.length > 0 && !muted.includes(peer))
+        .filter(([peer, list]) => list.length > 0 && !muted.has(peer))
         .map(([peer, list]) => ({ peer, last: list[list.length - 1], unread: unreadCount(state, peer) }))
         .sort((a, b) => b.last.createdAt - a.last.createdAt),
     [state, muted],

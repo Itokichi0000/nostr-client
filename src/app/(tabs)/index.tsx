@@ -177,19 +177,24 @@ export default function FeedScreen() {
     if (list) {
       return {
         filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: list.pubkeys },
-        key: `${feed}:${hashList(list.pubkeys)}`,
+        key: feed,
+        revision: hashList(list.pubkeys),
       };
     }
     const ready = follows.size > 0 || waited;
     return ready
       ? {
           filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors },
-          key: `follow:${hashList(followAuthors)}`,
+          // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
+          key: "follow",
+          revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
   }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids]);
 
-  const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined);
+  const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
+    revision: "revision" in spec ? spec.revision : undefined,
+  });
 
   const chips: { id: FeedId; label: string }[] = [
     { id: "follow", label: "フォロー" },

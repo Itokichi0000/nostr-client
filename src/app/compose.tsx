@@ -1,7 +1,7 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 
@@ -311,7 +311,7 @@ export default function ComposeScreen() {
       // 丘に火が灯ったところを少し見せてから閉じる
       await new Promise((r) => setTimeout(r, 1100));
       toast(isReply ? "返信しました" : "のろしを上げました");
-      router.back();
+      goBack();
     } catch (e) {
       setDeliveryDone(true);
       feedback.error();

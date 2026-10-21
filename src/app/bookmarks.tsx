@@ -13,9 +13,11 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 export default function BookmarksScreen() {
   const ids = useBookmarkIds();
   const sorted = useMemo(() => [...ids].sort(), [ids]);
-  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, `bookmarks:${hashList(sorted)}`, undefined, {
+  // ブックマークを外しても一覧は読み直さず、外した投稿だけを除く（全部外したときは空の一覧にする）
+  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, sorted.length > 0 ? "bookmarks" : "bookmarks:empty", undefined, {
     paged: false,
     limit: Math.max(sorted.length, 50),
+    revision: hashList(sorted),
   });
 
   return (

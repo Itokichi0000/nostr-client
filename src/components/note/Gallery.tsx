@@ -1,9 +1,10 @@
 import { Image } from "expo-image";
 import { useRef, useState } from "react";
-import { Linking, Modal, Pressable, ScrollView, Share, useWindowDimensions, View } from "react-native";
+import { Linking, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ImageMeta } from "@/lib/content";
+import { shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -252,7 +253,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             accessibilityRole="button"
             accessibilityLabel="共有"
             hitSlop={10}
-            onPress={() => Share.share({ url: current.url, message: current.url }).catch(() => {})}
+            onPress={() => shareText(current.url, current.url)}
             className="flex-row items-center gap-[6px]"
           >
             <Icon name="share" size={16} tone="sub" />

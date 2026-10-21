@@ -15,7 +15,6 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
 import {
   markAlertsSeen,
   refreshAlerts,
@@ -25,6 +24,7 @@ import {
   type AlertType,
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
+import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Filter = "all" | "like" | "reply" | "zap";
@@ -170,7 +170,7 @@ export default function AlertsScreen() {
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
   const newCount = useNewAlertCount();
-  const muted = usePrefs((s) => s.mutedPubkeys);
+  const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
@@ -190,7 +190,7 @@ export default function AlertsScreen() {
   const list = useMemo(
     () =>
       Object.values(items)
-        .filter((i) => !i.actors.every((a) => muted.includes(a)))
+        .filter((i) => !i.actors.every((a) => muted.has(a)))
         .filter((i) =>
           filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
         )
@@ -230,6 +230,18 @@ export default function AlertsScreen() {
               onRefresh={() => {
                 setPulled(true);
                 refreshAlerts();
+                // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る
+                let unsubscribe = () => {};
+                const timer = setTimeout(() => done(), 10_000);
+                const done = () => {
+                  unsubscribe();
+                  clearTimeout(timer);
+                  setPulled(false);
+                };
+                unsubscribe = useAlertsStore.subscribe((st) => {
+                  if (st.ready) done();
+                });
+                if (useAlertsStore.getState().ready) done();
               }}
               tintColor={colors.accent}
             />

@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 
 import { useAccount } from "./account";
 import { ndk } from "./ndk";
+import { holdRelay, releaseRelay } from "./relayUse";
 import { forgetWatched, watchStats } from "./stats";
 
 const PAGE = 50;
@@ -25,6 +26,7 @@ const LOAD_MORE_TIMEOUT_MS = 10_000;
 /** これより長くアプリを離れていたら、戻ったときに購読し直す（iPhone は裏にいる間に接続が切れ、
  * NDK はつなぎ直しても続きの購読を送り直さないため、新着が止まってしまう） */
 const RESUME_AFTER_MS = 20_000;
+let feedCount = 0;
 
 type FeedFilter = Omit<NDKFilter, "limit" | "until" | "since">;
 
@@ -57,6 +59,8 @@ export type NoteFeed = ReturnType<typeof useNoteFeed>;
  * 投稿の一覧（新しい順）。最初の 1 ページを購読し続けて新着を受け取り、
  * loadMore で古い投稿をさかのぼる。filter が null のあいだは何もしない。
  * key が変わったら購読し直す（filter の中身が大きいときに比較を軽くするため）。
+ * revision は同じフィードのまま条件だけが変わったとき（フォローの追加・解除など）に変える。
+ * 一覧と読んでいる位置はそのまま、外れた人の投稿を除いて、新しい条件で取り直す。
  *
  * 一覧を下まで読んでいるあいだ（setFrozen(true)）に届いた新着は、読んでいる位置がずれないよう
  * pending に溜めておき、先頭に戻ったときか showPending() でまとめて差し込む。
@@ -65,8 +69,11 @@ export function useNoteFeed(
   filter: FeedFilter | null,
   key: string,
   relayUrls?: string[],
-  /** paged：時刻でさかのぼる一覧か（スレッドの返信・ブックマークのように、全部を一度に出すものは false）。limit：1 回に取る数 */
-  { paged = true, limit: pageSize = PAGE }: { paged?: boolean; limit?: number } = {},
+  /**
+   * paged：時刻でさかのぼる一覧か（スレッドの返信・ブックマークのように、全部を一度に出すものは false）。limit：1 回に取る数。
+   * revision：条件の中身の目印（変わったら一覧を残したまま取り直す）
+   */
+  { paged = true, limit: pageSize = PAGE, revision }: { paged?: boolean; limit?: number; revision?: string } = {},
 ) {
   const me = useAccount((s) => s.pubkey);
   const [stored, setState] = useState<FeedState>(() => initial(key));
@@ -77,6 +84,9 @@ export function useNoteFeed(
 
   const mapRef = useRef(new Map<string, NDKEvent>());
   const mapKeyRef = useRef<string | null>(null);
+  const revisionRef = useRef<string | undefined>(undefined);
+  // リレーをつないでおく理由の名前（一覧ごとに別）
+  const [instance] = useState(() => ++feedCount);
   const bufferRef = useRef(new Set<string>());
   const frozenRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,6 +134,8 @@ export function useNoteFeed(
   }, [me]);
 
   useEffect(() => {
+    // 同じフィードのまま条件だけが変わった（フォローの追加・解除など）
+    let refiltered = false;
     if (mapKeyRef.current !== key) {
       mapRef.current = new Map();
       mapKeyRef.current = key;
@@ -131,12 +143,25 @@ export function useNoteFeed(
       cursorRef.current = null;
       // 別のフィードに切り替えたら先頭から見せる（下まで読んでいた状態を持ち越さない）
       frozenRef.current = false;
+    } else if (revisionRef.current !== revision) {
+      refiltered = true;
     }
+    revisionRef.current = revision;
     let alive = true;
     const map = mapRef.current;
     const buffer = bufferRef.current;
     const f = filterRef.current;
     if (!f) return;
+    // 条件から外れた人（フォローを外した人など）・外した投稿（ブックマーク）は一覧から除く
+    if (refiltered && (f.authors || f.ids)) {
+      const authors = f.authors ? new Set(f.authors) : null;
+      const ids = f.ids ? new Set(f.ids) : null;
+      for (const [id, e] of map) {
+        if ((!authors || authors.has(e.pubkey)) && (!ids || ids.has(id))) continue;
+        map.delete(id);
+        buffer.delete(id);
+      }
+    }
 
     // 前のフィード・前の購読の遅れて届いた結果で、いまの一覧を書き換えない
     const update = (patch: Partial<FeedState>) => {
@@ -187,12 +212,9 @@ export function useNoteFeed(
     });
     // ふだんつないでいないリレーは、このフィードを見ている間つないでおく
     // （一時的なリレーとして使うと NDK が 30 秒で切り、新着が止まる）
-    const added: string[] = [];
-    for (const url of urls ?? []) {
-      if (ndk.pool.relays.has(url)) continue;
-      ndk.addExplicitRelay(url, undefined, true);
-      added.push(url);
-    }
+    // ほかで使っているリレーはそのまま（relayUse が数えていて、ここで手放しても切れない）
+    const reason = `feed:${instance}`;
+    for (const url of urls ?? []) holdRelay(url, reason);
     const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
     const fromChosenRelay = (relay?: NDKRelay) => !relay || !urls || urls.length === 0 || urls.includes(relay.url);
     relaySetRef.current = relaySet;
@@ -212,7 +234,8 @@ export function useNoteFeed(
     // （新しい 1 ページだけを取ると、離れていた間の投稿が途中で抜ける）
     let newestSeen = 0;
     for (const e of map.values()) newestSeen = Math.max(newestSeen, e.created_at ?? 0);
-    const resuming = newestSeen > 0;
+    // 条件が変わったときは、新しく加わった人の投稿も出るよう 1 ページ取り直す（取得済みの投稿は残る）
+    const resuming = newestSeen > 0 && !refiltered;
     const limit = resuming ? Math.max(CATCH_UP, pageSizeRef.current) : pageSizeRef.current;
     const paged = pagedRef.current;
     const sub = ndk.subscribe(
@@ -252,7 +275,7 @@ export function useNoteFeed(
     return () => {
       alive = false;
       sub.stop();
-      for (const url of added) ndk.pool.removeRelay(url);
+      for (const url of urls ?? []) releaseRelay(url, reason);
       moreSubRef.current?.stop();
       moreSubRef.current = null;
       clearTimeout(refreshTimer);
@@ -262,7 +285,7 @@ export function useNoteFeed(
       updateRef.current = null;
       flushRef.current = null;
     };
-  }, [key, nonce]);
+  }, [key, nonce, revision, instance]);
 
   const { loadingMore, exhausted } = state;
   const loadMore = useCallback(() => {

@@ -1,7 +1,7 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
-import { ScrollView, Share, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -13,6 +13,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { displayName, npubOf } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { shareText } from "@/lib/share";
 
 /** プロフィールの QR コード（nostr:npub…）。ほかのクライアントのカメラで読み取ってフォローしてもらう */
 export default function QrScreen() {
@@ -51,7 +52,7 @@ export default function QrScreen() {
             <Button
               icon="share"
               label="共有…"
-              onPress={() => Share.share({ message: `nostr:${npub}` }).catch(() => {})}
+              onPress={() => shareText(`nostr:${npub}`)}
             />
           </View>
           <Txt tone="sub" className="text-center text-[11px] leading-[18px]">

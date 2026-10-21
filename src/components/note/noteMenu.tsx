@@ -2,12 +2,13 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { Linking, Share } from "react-native";
+import { Linking } from "react-native";
 
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
+import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
@@ -145,7 +146,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       icon: "share",
       onPress: () => {
         const url = noteLink(event);
-        Share.share({ url, message: url }).catch(() => {});
+        shareText(url, url);
       },
     },
     {

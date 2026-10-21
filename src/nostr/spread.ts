@@ -25,6 +25,7 @@ export type SpreadNode = {
 /** フォロー一覧を取りに行く人数の上限（多すぎるとリレーの返す上限で切れる） */
 const MAX_CONTACTS = 80;
 const CONTACTS_TIMEOUT_MS = 10_000;
+const CARRIERS_TIMEOUT_MS = 10_000;
 
 /** 投稿を継いだ人（リポスト・引用）。1 人 1 回、いちばん早いものだけ */
 function useCarriers(id: string | undefined, author: string | undefined) {
@@ -57,8 +58,15 @@ function useCarriers(id: string | undefined, author: string | undefined) {
         },
       },
     );
+    // 返事をしないリレーがあっても、読み込み中のままにしない（その先のフォローのつながり調べも始める）
+    const giveUp = setTimeout(() => {
+      if (ended) return;
+      ended = true;
+      flush();
+    }, CARRIERS_TIMEOUT_MS);
     return () => {
       sub.stop();
+      clearTimeout(giveUp);
       if (timer) clearTimeout(timer);
     };
   }, [id]);
