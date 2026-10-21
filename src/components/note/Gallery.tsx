@@ -1,8 +1,11 @@
 import { Image } from "expo-image";
 import { useRef, useState } from "react";
-import { Linking, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWebKeys } from "@/hooks/useWebKeys";
+import { openUrl } from "@/lib/openUrl";
+import { useOverlayOpen } from "@/lib/overlay";
 import type { ImageMeta } from "@/lib/content";
 import { shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
@@ -54,7 +57,7 @@ function Tile({
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="画像を読み込めませんでした。ブラウザで開く"
-        onPress={() => Linking.openURL(img.url).catch(() => {})}
+        onPress={() => openUrl(img.url)}
         className="h-[44px] flex-1 flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px]"
       >
         <Icon name="image" size={16} tone="sub" />
@@ -69,7 +72,7 @@ function Tile({
     <Pressable
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
-      onPress={() => (failed ? Linking.openURL(img.url).catch(() => {}) : onPress())}
+      onPress={() => (failed ? openUrl(img.url) : onPress())}
       className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"
       style={{ aspectRatio: ratio, flex: 1 }}
     >
@@ -179,6 +182,26 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
   const pager = useRef<ScrollView>(null);
   const placed = useRef(false);
   const pageHeight = height - insets.top - insets.bottom - 84;
+  // 開いているあいだ、Esc で下の画面まで戻らないように
+  useOverlayOpen(true);
+
+  const go = (i: number) => {
+    const next = Math.max(0, Math.min(images.length - 1, i));
+    pager.current?.scrollTo({ x: next * width, animated: true });
+    setIndex(next);
+  };
+  // パソコンでは Esc で閉じ、← → でめくる
+  useWebKeys((e) => {
+    if (e.key === "Escape") {
+      onClose();
+      return true;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      go(index + (e.key === "ArrowLeft" ? -1 : 1));
+      return true;
+    }
+  });
+  const arrows = Platform.OS === "web" && images.length > 1;
 
   return (
     <Modal
@@ -212,6 +235,9 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             placed.current = true;
             pager.current?.scrollTo({ x: start * width, animated: false });
           }}
+          // Web では onMomentumScrollEnd が来ないので、めくっている途中の位置からも何枚目かを決める
+          scrollEventThrottle={64}
+          onScroll={(e) => setIndex(Math.max(0, Math.min(images.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))))}
           onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
         >
           {images.map((img, i) => (
@@ -236,12 +262,40 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
             </ScrollView>
           ))}
         </ScrollView>
+        {arrows
+          ? ([-1, 1] as const).map((d) => {
+              const disabled = d < 0 ? index === 0 : index === images.length - 1;
+              return (
+                <Pressable
+                  key={d}
+                  accessibilityRole="button"
+                  accessibilityLabel={d < 0 ? "前の画像" : "次の画像"}
+                  disabled={disabled}
+                  onPress={() => go(index + d)}
+                  style={{
+                    position: "absolute",
+                    top: insets.top + 42 + pageHeight / 2 - 22,
+                    [d < 0 ? "left" : "right"]: 14,
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: "rgba(255,255,255,0.16)",
+                    opacity: disabled ? 0.3 : 1,
+                  }}
+                >
+                  <Icon name={d < 0 ? "chevron-left" : "chevron-right"} size={24} color="#fff" />
+                </Pressable>
+              );
+            })
+          : null}
         <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="ブラウザで開く"
             hitSlop={10}
-            onPress={() => Linking.openURL(current.url).catch(() => {})}
+            onPress={() => openUrl(current.url)}
             className="flex-row items-center gap-[6px]"
           >
             <Icon name="external" size={16} tone="sub" />

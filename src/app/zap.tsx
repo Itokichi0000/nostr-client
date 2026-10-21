@@ -1,7 +1,7 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { toast } from "@/components/overlay/Toast";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, snippet } from "@/lib/format";
@@ -67,11 +68,10 @@ export default function ZapSheet() {
     }
   };
 
+  const keyboardInset = useKeyboardInset();
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, backgroundColor: colors.panel }}
-    >
+    // iOS のシートの中では KeyboardAvoidingView が効かないので、キーボードの高さだけ下をあける
+    <View style={{ flex: 1, backgroundColor: colors.panel, paddingBottom: keyboardInset }}>
       <View className="items-center pt-[8px]">
         <View className="h-[5px] w-[40px] rounded-full bg-line" />
       </View>
@@ -166,6 +166,6 @@ export default function ZapSheet() {
           </Txt>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

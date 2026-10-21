@@ -1,4 +1,4 @@
-import { NDKNip07Signer, NDKNip46Signer, type NDKSigner } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -6,11 +6,13 @@ import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } 
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
+import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
+import { openUrl } from "@/lib/openUrl";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
 import { goBack } from "@/lib/nav";
@@ -47,7 +49,7 @@ const PERMS = [
   "nip04_decrypt",
 ].join(",");
 
-type Mode = "extension" | "remote" | "local" | "readonly";
+type Mode = "extension" | "remote" | "local" | "create" | "readonly";
 
 /** Web 版だけ、ブラウザ拡張（NIP-07）でのログインを出す */
 const isWeb = Platform.OS === "web";
@@ -119,6 +121,13 @@ export default function LoginScreen() {
   const [npub, setNpub] = useState("");
   const [bunker, setBunker] = useState("");
   const [nsec, setNsec] = useState("");
+  // Web 版：入れた鍵をこのブラウザに保存するか（パスワードで暗号化する）
+  const [keep, setKeep] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  // パスワードで暗号化した鍵（NIP-49 ncryptsec1…）を入れたとき、それを開くパスワード
+  const [unlockWith, setUnlockWith] = useState("");
+  const isNcryptsec = /^ncryptsec1/.test(nsec.trim());
   const [connectUri, setConnectUri] = useState<string | null>(null);
   // 接続できる前の（承認待ちの）リモート署名。ログインできたら null にする
   // （画面を閉じるときに止めるのはこれだけ。つながった署名者を止めると、署名の返事を受け取れなくなる）
@@ -175,7 +184,7 @@ export default function LoginScreen() {
       pendingSigner.current?.stop();
       const signer = NDKNip46Signer.bunker(ndk, bunker.trim());
       pendingSigner.current = signer;
-      signer.on("authUrl", (url: string) => Linking.openURL(url).catch(() => {}));
+      signer.on("authUrl", (url: string) => openUrl(url));
       try {
         await withSignerTimeout(signer.blockUntilReady(), 120_000);
       } catch (e) {
@@ -230,9 +239,22 @@ export default function LoginScreen() {
 
   const loginLocal = () =>
     run(async () => {
-      if (!/^nsec1[02-9ac-hj-np-z]+$/.test(nsec.trim())) throw new Error("nsec1… の形で入力してください");
-      const signer = await NDKBiometricKeySigner.save(nsec, ndk);
+      let key = nsec.trim();
+      if (isNcryptsec) {
+        try {
+          key = NDKPrivateKeySigner.fromNcryptsec(key, unlockWith).nsec;
+        } catch {
+          throw new Error("パスワードが違うか、ncryptsec が壊れています");
+        }
+      } else if (!/^nsec1[02-9ac-hj-np-z]+$/.test(key)) {
+        throw new Error("nsec1… の形で入力してください");
+      }
+      if (isWeb && !passwordReady(keep, password, confirm)) throw new Error("保存に使うパスワードを確かめてください");
+      const signer = await NDKBiometricKeySigner.save(key, ndk, { password: isWeb && keep ? password : undefined });
       setNsec("");
+      setUnlockWith("");
+      setPassword("");
+      setConfirm("");
       await finish(signer);
     });
 
@@ -252,7 +274,7 @@ export default function LoginScreen() {
                 {adding ? "アカウントを追加" : "Noroshi へようこそ"}
               </Txt>
               <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-                新しい鍵は作りません。いま使っている Nostr のアカウントでログインしてください。
+                いま使っている Nostr のアカウントでログインするか、新しく作ってください。{adding ? "ログインしたアカウントは、マイページや設定からいつでも切り替えられます。" : ""}
               </Txt>
             </View>
 
@@ -316,8 +338,8 @@ export default function LoginScreen() {
               title={isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
               body={
                 isWeb
-                  ? "nsec をこのタブの中だけで使い、どこにも保存しません。再読み込みすると読み取り専用に戻ります。"
-                  : "nsec を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。新しい鍵は作れません。"
+                  ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
+                  : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
               }
               open={mode === "local"}
               onOpen={() => setMode("local")}
@@ -325,18 +347,31 @@ export default function LoginScreen() {
               <TextField
                 value={nsec}
                 onChangeText={setNsec}
-                placeholder="nsec1…"
+                placeholder="nsec1… / ncryptsec1…"
                 accessibilityLabel="nsec"
                 secureTextEntry
                 textContentType="password"
                 returnKeyType="go"
                 onSubmitEditing={loginLocal}
               />
+              {isNcryptsec ? (
+                <TextField
+                  value={unlockWith}
+                  onChangeText={setUnlockWith}
+                  placeholder="ncryptsec のパスワード"
+                  accessibilityLabel="ncryptsec のパスワード"
+                  secureTextEntry
+                  textContentType="password"
+                />
+              ) : null}
+              {isWeb ? (
+                <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
+              ) : null}
               <View className="flex-row">
                 <Button
-                  label={isWeb ? "保存せずにログイン" : "Keychain に保存してログイン"}
+                  label={isWeb ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : "Keychain に保存してログイン"}
                   variant="primary"
-                  disabled={busy || !nsec.trim()}
+                  disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (isWeb && !passwordReady(keep, password, confirm))}
                   onPress={loginLocal}
                 />
               </View>
@@ -344,6 +379,16 @@ export default function LoginScreen() {
 
             <Option
               no={isWeb ? "04" : "03"}
+              title="新しく作る"
+              body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
+              open={mode === "create"}
+              onOpen={() => setMode("create")}
+            >
+              <CreateAccount busy={busy} run={run} onCreated={finish} />
+            </Option>
+
+            <Option
+              no={isWeb ? "05" : "04"}
               title="読み取り専用"
               body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
               open={mode === "readonly"}

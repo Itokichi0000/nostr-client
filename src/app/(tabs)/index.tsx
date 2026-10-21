@@ -277,7 +277,9 @@ export default function FeedScreen() {
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"
-              ? "フォロー中の人の投稿がまだありません"
+              ? follows.size === 0
+                ? "まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます"
+                : "フォロー中の人の投稿がまだありません"
               : feed === "relay"
                 ? `${hostOf(globalRelay)} に投稿がないか、つながりません`
                 : "投稿がありません"

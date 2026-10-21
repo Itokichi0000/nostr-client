@@ -64,6 +64,8 @@ export default function ReactionsScreen() {
     const out: Record<Tab, Row[]> = { like: [], repost: [], zap: [] };
     const seen = new Set<string>();
     for (const e of [...events].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))) {
+      // 返信へのいいねは、返信先（スレッドの元）の e タグも持っている。反応した先は最後の e タグ（NIP-25）
+      if (e.kind !== NDKKind.Zap && e.tags.filter((t) => t[0] === "e").pop()?.[1] !== id) continue;
       const at = e.created_at ?? 0;
       if (e.kind === NDKKind.Reaction) {
         if (e.content === "-" || seen.has(`l:${e.pubkey}`)) continue;
@@ -88,7 +90,7 @@ export default function ReactionsScreen() {
     }
     out.zap.sort((a, b) => (b.sats ?? 0) - (a.sats ?? 0));
     return out;
-  }, [events]);
+  }, [events, id]);
 
   const total = rows.zap.reduce((n, r) => n + (r.sats ?? 0), 0);
   const tabs: { id: Tab; label: string }[] = [

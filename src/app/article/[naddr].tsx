@@ -3,7 +3,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
@@ -13,6 +13,7 @@ import { handleOf, NoteActions } from "@/components/note/NoteRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { openUrl } from "@/lib/openUrl";
 import { parseContent } from "@/lib/content";
 import { displayName, fullTime } from "@/lib/format";
 import { parseInline, parseMarkdown, type MdBlock } from "@/lib/markdown";
@@ -35,12 +36,12 @@ function openRef(url: string) {
       if (d.type === "note") return router.push(`/thread/${d.data}`);
       if (d.type === "nevent") return router.push(`/thread/${d.data.id}`);
       if (d.type === "naddr" && d.data.kind === NDKKind.Article) return router.push(`/article/${bare}`);
-      return Linking.openURL(`https://njump.me/${bare}`).catch(() => {});
+      return openUrl(`https://njump.me/${bare}`);
     } catch {
       return;
     }
   }
-  Linking.openURL(url).catch(() => {});
+  openUrl(url);
 }
 
 /** 文中の Markdown（リンク・太字・コード）と、Nostr の参照・URL・ハッシュタグ・絵文字をまとめて並べる */

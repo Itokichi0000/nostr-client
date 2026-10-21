@@ -53,11 +53,13 @@ export function DeliveryView({ delivery, done }: { delivery: Delivery; done: boo
       <View className="flex-row items-center gap-[8px]">
         <Icon name="flame" size={18} tone="accent" />
         <Txt round className="flex-1 text-[15px]">
-          {done ? (ok > 0 ? "のろしが上がりました" : "どのリレーにも届きませんでした") : "のろしを上げています…"}
+          {done ? (ok > 0 ? "のろしが上がりました" : "どのリレーにも届きませんでした") : total === 0 ? "署名しています…" : "のろしを上げています…"}
         </Txt>
-        <Txt tone="sub" className="text-[12.5px]">
-          {ok} / {total} のリレーに届いた
-        </Txt>
+        {total > 0 ? (
+          <Txt tone="sub" className="text-[12.5px]">
+            {ok} / {total} のリレーに届いた
+          </Txt>
+        ) : null}
       </View>
       <View className="h-[6px] overflow-hidden rounded-full bg-chip">
         <View className="h-full rounded-full bg-accent" style={{ width: `${total ? (ok / total) * 100 : 0}%` }} />

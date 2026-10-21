@@ -51,7 +51,7 @@ export function RelayListEditor({
     setInput("");
   };
 
-  const publish = async () => {
+  const send = async () => {
     setBusy(true);
     try {
       await onPublish(draft);
@@ -64,6 +64,15 @@ export function RelayListEditor({
       setBusy(false);
     }
   };
+
+  // 空の一覧を出すと、ほかのクライアントがどのリレーも使わなくなる。押しまちがいでないか確かめる
+  const publish = () =>
+    draft.length === 0
+      ? Alert.alert("空の一覧を公開しますか？", "ほかのクライアントが、あなたの投稿・DM をどのリレーで探せばよいかわからなくなります。", [
+          { text: "やめる", style: "cancel" },
+          { text: "公開する", style: "destructive", onPress: send },
+        ])
+      : send();
 
   return (
     <View className="gap-[8px]">
@@ -93,6 +102,7 @@ export function RelayListEditor({
           <View className="flex-row flex-wrap gap-[6px]">
             <Button label="＋ 追加" onPress={add} />
             <Button label={busy ? "公開中…" : "署名して公開"} variant="accent" disabled={!dirty || busy} onPress={publish} />
+            {dirty ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
           </View>
         </>
       ) : (

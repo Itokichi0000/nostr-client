@@ -337,6 +337,9 @@ async function inboxRelays(pubkey: string): Promise<string[]> {
   return usePrefs.getState().relays;
 }
 
+/** 1 つのリレーに届くまで待つ時間 */
+const SEND_TIMEOUT_MS = 10_000;
+
 /** NIP-17 で送る。相手宛てと自分宛て（ほかの端末で読むため）の 2 通を包んで送る */
 export async function sendDm(peer: string, text: string, extraTags: string[][] = []): Promise<void> {
   const owner = useDmStore.getState().owner;
@@ -359,8 +362,20 @@ export async function sendDm(peer: string, text: string, extraTags: string[][] =
     inboxRelays(owner),
   ]);
 
-  await toPeer.publish(NDKRelaySet.fromRelayUrls(peerRelays, ndk));
-  await toSelf.publish(NDKRelaySet.fromRelayUrls(myRelays, ndk)).catch(() => {});
+  // ふだんつないでいないリレーは NDK がすぐ切るので、送り終わるまでつないでおく。
+  // つなぎたてのリレーは返事が遅いので、1 つあたり 10 秒まで待つ
+  const held = [...new Set([...peerRelays, ...myRelays])].filter((url) => !ndk.pool.relays.has(url));
+  for (const url of held) holdRelay(url, "dm-send");
+  try {
+    try {
+      await toPeer.publish(NDKRelaySet.fromRelayUrls(peerRelays, ndk), SEND_TIMEOUT_MS);
+    } catch {
+      throw new Error(`相手の DM 用リレー（${peerRelays.length} 個）のどれにも届きませんでした。通信を確かめて、もう一度送ってください`);
+    }
+    await toSelf.publish(NDKRelaySet.fromRelayUrls(myRelays, ndk), SEND_TIMEOUT_MS).catch(() => {});
+  } finally {
+    for (const url of held) releaseRelay(url, "dm-send");
+  }
 
   // 自分の送ったものはその場で保存し、受信時に二重に復号しない
   const id = rumor.getEventHash();

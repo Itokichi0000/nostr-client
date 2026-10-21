@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Linking, Pressable, useWindowDimensions, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
@@ -13,11 +13,13 @@ import { useNow } from "@/lib/clock";
 import { parseContent } from "@/lib/content";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
+import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
+import { useMuteState } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Loading } from "./Cursor";
@@ -89,6 +91,7 @@ function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: numb
   const now = useNow();
   const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
   const puffs = Math.min(8, Math.ceil(weekly / 3));
+  const gid = useSvgId("psky");
   return (
     <Pressable
       accessibilityRole={banner ? "imagebutton" : undefined}
@@ -103,13 +106,13 @@ function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: numb
       ) : (
         <Svg width="100%" height={150} viewBox="0 0 390 150" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="psky" x1="0" y1="0" x2="0" y2="1">
+            <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
               {sky.stops.map((c, i) => (
                 <Stop key={c} offset={i / (sky.stops.length - 1)} stopColor={c} />
               ))}
             </LinearGradient>
           </Defs>
-          <Rect x={0} y={0} width={390} height={150} fill="url(#psky)" />
+          <Rect x={0} y={0} width={390} height={150} fill={`url(#${gid})`} />
           {Array.from({ length: puffs }, (_, i) => (
             <Circle key={i} cx={262 + Math.sin(i * 1.3) * 6} cy={100 - i * 12} r={4 + i * 1.4} fill="#f6efff" opacity={0.85 - i * 0.08} />
           ))}
@@ -383,7 +386,6 @@ type MediaItem = Img & { noteId: string };
 
 /** 「画像」タブ：その人の投稿に入っている画像を 3 列のマス目で */
 function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
-  const { width } = useWindowDimensions();
   const [viewer, setViewer] = useState<number | null>(null);
   const items = useMemo(() => {
     const out: MediaItem[] = [];
@@ -395,8 +397,6 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
     }
     return out;
   }, [feed.events]);
-  // ウィンドウの枠と余白を引いたおおよその幅から 1 マスの大きさを決める
-  const cell = Math.floor((width - 12 - 18 - 6 - 4) / 3);
 
   return (
     <View className="flex-1">
@@ -413,7 +413,8 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
             accessibilityLabel={`画像 ${index + 1}。タップで拡大、長押しで投稿を開く`}
             onPress={() => setViewer(index)}
             onLongPress={() => router.push(`/thread/${item.noteId}`)}
-            style={{ width: cell, height: cell, padding: 1 }}
+            // 1 マスは列の幅（FlashList が 3 等分する）の正方形。パソコンの広い画面でも列からはみ出さない
+            style={{ width: "100%", aspectRatio: 1, padding: 1 }}
           >
             <View className="flex-1 bg-chip">
               <Image
@@ -452,6 +453,9 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
 }
 
 /** プロフィールと、その人の投稿（投稿・返信も・画像のタブ） */
+/** ミュート中の人のプロフィールで、投稿をすべて隠す */
+const hideAll = () => false;
+
 export function ProfileView({
   pubkey,
   actions,
@@ -463,6 +467,8 @@ export function ProfileView({
 }) {
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
   const [tab, setTab] = useState<Tab>("notes");
+  const { muted } = useMuteState(pubkey);
+  const [reveal, setReveal] = useState(false);
   // 今週の投稿数（のろし台のけむりの高さ）と、よくもらうリアクションを数える投稿
   const now = useNow();
   const weekly = useMemo(
@@ -475,12 +481,25 @@ export function ProfileView({
   );
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
+  // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
+  if (muted && !reveal) {
+    return (
+      <NoteList
+        feed={feed}
+        header={header}
+        only={hideAll}
+        emptyText="ミュート中なので投稿を隠しています"
+        emptyAction={{ label: "表示する", icon: "eye", onPress: () => setReveal(true) }}
+      />
+    );
+  }
   return (
     <NoteList
       feed={feed}
       header={header}
       only={tab === "notes" ? notReply : undefined}
       emptyText={tab === "notes" ? "投稿はまだありません" : undefined}
+      ignoreMute={reveal}
     />
   );
 }

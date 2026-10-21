@@ -14,6 +14,8 @@ import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { signAndPublishReplaceable } from "@/nostr/signers";
@@ -106,6 +108,25 @@ export default function ProfileEditScreen() {
     setValues((v) => ({ ...v, [key]: value }));
   };
 
+  // アイコン・バナーは写真を選んで、自分の Blossom サーバーへ上げることもできる
+  const mediaServer = usePrefs((s) => s.mediaServer);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const upload = async (key: string) => {
+    try {
+      const picked = (await pickMedia()).find((m) => m.mime.startsWith("image/"));
+      if (!picked) return;
+      setUploading(key);
+      const up = await uploadMedia(picked, mediaServer);
+      set(key, up.url);
+      feedback.sent();
+    } catch (e) {
+      feedback.error();
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setUploading(null);
+    }
+  };
+
   const publish = async () => {
     if (!me) return;
     setBusy(true);
@@ -163,7 +184,7 @@ export default function ProfileEditScreen() {
             <ScrollView keyboardShouldPersistTaps="handled">
               <View className="flex-row items-center gap-[12px] px-[12px] pt-[12px]">
                 {me ? <Avatar pubkey={me} size={48} border="accent" /> : null}
-                <Note>公開されるプロフィールです。画像は URL で指定します（アップロードは nostr.build などで）。</Note>
+                <Note>公開されるプロフィールです。画像は URL を入れるか、「写真を選ぶ」で上げられます（上げ先は設定の画像サーバー）。</Note>
               </View>
               {FIELDS.map((f) => (
                 <Section key={f.key} title={f.label}>
@@ -181,7 +202,7 @@ export default function ProfileEditScreen() {
                         style={{
                           flex: 1,
                           color: colors.fg,
-                                                    fontSize: 14,
+                          fontSize: 14,
                           lineHeight: 22,
                           padding: 0,
                           outlineWidth: 0,
@@ -189,23 +210,36 @@ export default function ProfileEditScreen() {
                       />
                     </View>
                   ) : (
-                    <TextField
-                      value={values[f.key] ?? ""}
-                      onChangeText={(t) => set(f.key, t)}
-                      placeholder={f.placeholder}
-                      accessibilityLabel={f.label}
-                      keyboardType={f.url ? "url" : "default"}
-                      autoCapitalize="none"
-                    />
+                    <View className="gap-[6px]">
+                      <TextField
+                        value={values[f.key] ?? ""}
+                        onChangeText={(t) => set(f.key, t)}
+                        placeholder={f.placeholder}
+                        accessibilityLabel={f.label}
+                        keyboardType={f.url ? "url" : "default"}
+                        autoCapitalize="none"
+                      />
+                      {f.key === "picture" || f.key === "banner" ? (
+                        <View className="flex-row">
+                          <Button
+                            size="sm"
+                            icon="image-plus"
+                            label={uploading === f.key ? "上げています…" : "写真を選ぶ"}
+                            disabled={uploading !== null}
+                            onPress={() => upload(f.key)}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
                   )}
                 </Section>
               ))}
               <View className="flex-row justify-end p-[12px]">
                 <Button
-                  label={busy ? "saving…" : "署名して保存"}
+                  label={busy ? "保存しています…" : "署名して保存"}
                   variant="primary"
                   size="lg"
-                  disabled={busy}
+                  disabled={busy || uploading !== null}
                   onPress={save}
                 />
               </View>

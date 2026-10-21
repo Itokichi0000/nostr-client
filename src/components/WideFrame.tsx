@@ -1,5 +1,6 @@
 // 広い画面（パソコンのブラウザ）の枠。左にメニューと炎の投稿ボタン、真ん中に画面（スマホと同じ幅の列）、
 // さらに広ければ右に「いまの空」（狼煙・リレー・ブロック高）とキーボードの操作。スマホ・iPhone では何もしない
+import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, usePathname } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -9,8 +10,8 @@ import { COLUMN_WIDTH, useWide } from "@/hooks/useWide";
 import { useBlockTip } from "@/lib/blocks";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
-import { formatNumber } from "@/lib/format";
-import { useAccount, useCanSign } from "@/nostr/account";
+import { displayName, formatNumber } from "@/lib/format";
+import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSwitchAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useActiveRelays } from "@/nostr/userRelays";
@@ -97,6 +98,52 @@ function SideNav() {
           <Txt round tone="accent" className="text-[16px]">
             のろしを上げる
           </Txt>
+        </Pressable>
+      </View>
+      <AccountSwitcher />
+    </View>
+  );
+}
+
+/** ログインしているアカウント。押すとすぐに切り替わる（いまのアカウントは枠で示す） */
+function AccountSwitcher() {
+  const me = useAccount((s) => s.pubkey);
+  const accounts = useAccounts();
+  const switchAccount = useSwitchAccount();
+  const profiles = useUserProfilesStore((s) => s.profiles);
+  return (
+    <View className="mt-[18px] gap-[8px] px-[14px]">
+      <Txt tone="sub" className="text-[12px] font-bold">
+        アカウント
+      </Txt>
+      <View className="flex-row flex-wrap items-center gap-[8px]">
+        {accounts.map((a) => {
+          const current = a.pubkey === me;
+          const name = displayName(profiles.get(a.pubkey), a.pubkey);
+          return (
+            <Pressable
+              key={a.pubkey}
+              accessibilityRole="button"
+              accessibilityState={{ selected: current }}
+              accessibilityLabel={`${name}（${SIGNER_LABEL[a.mode]}）${current ? "・使用中" : "に切り替える"}`}
+              onPress={() => {
+                if (current) return;
+                feedback.tap();
+                switchAccount(a.pubkey);
+              }}
+              style={{ opacity: current ? 1 : 0.75 }}
+            >
+              <Avatar pubkey={a.pubkey} size={34} border={current ? "accent" : "line"} />
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="アカウントを追加"
+          onPress={() => router.push("/account-add")}
+          className="h-[34px] w-[34px] items-center justify-center rounded-full border border-dashed border-line"
+        >
+          <Icon name="plus" size={16} tone="sub" />
         </Pressable>
       </View>
     </View>

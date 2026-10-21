@@ -7,6 +7,7 @@ import {
   NDKSubscriptionCacheUsage,
   normalizeRelayUrl,
   type NDKRelay,
+  type NDKSigner,
   type NDKTag,
 } from "@nostr-dev-kit/ndk";
 
@@ -77,16 +78,18 @@ export async function publishNote(
   replyTo?: NDKEvent,
   extraTags: NDKTag[] = [],
   onDelivery?: (d: Delivery) => void,
+  /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
+  as?: NDKSigner,
 ): Promise<NDKEvent> {
-  requireSigner();
+  if (!as) requireSigner();
   const event = new NDKEvent(ndk, { kind: NDKKind.Text });
   event.content = normalizeMentions(content.trim());
-  if (replyTo) event.tags.push(...replyTags(replyTo, ndk.signer?.pubkey));
+  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
   event.tags.push(...hashtagTags(event.content));
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
   // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
-  await withSignerTimeout(event.sign(undefined, { filters: { excludeTypes: ["hashtag"] } }));
+  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
   const relaySet = await calculateRelaySetFromEvent(ndk, event);
   const targets = [...relaySet.relays].map((r) => r.url);
@@ -302,6 +305,28 @@ export function setFollow(current: NDKEvent | undefined, target: string, follow:
   });
   followQueue = run;
   return run;
+}
+
+/**
+ * ミュート一覧（NIP-51 kind 10000、ほかのアプリと共有）から人を外す。最新の一覧をもとに、その人の p タグだけを消す。
+ * ほかのタグや、暗号化された非公開の部分（content）はそのまま残す
+ */
+export async function removeFromMuteList(current: NDKEvent | null | undefined, target: string): Promise<void> {
+  requireSigner();
+  const me = ndk.signer?.pubkey;
+  if (!me) throw new NotSignedInError();
+  const fetched = await Promise.race([
+    ndk
+      .fetchEvent({ kinds: [NDKKind.MuteList], authors: [me] }, { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false })
+      .catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), 6000)),
+  ]);
+  const base = newest([current && current.pubkey === me ? current : undefined, fetched ?? undefined]);
+  if (!base) return;
+  const tags = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
+  if (tags.length === base.tags.length) return;
+  const next = new NDKEvent(ndk, { kind: NDKKind.MuteList, content: base.content, tags });
+  await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
 }
 
 export type RelayMarker = "read" | "write" | "both";

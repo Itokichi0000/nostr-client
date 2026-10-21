@@ -12,6 +12,7 @@ import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
+import { isMuted, mute, unmute } from "@/nostr/mute";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
@@ -76,7 +77,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
   const me = useAccount.getState().pubkey;
   const canSign = !!ndk.signer;
   const mine = event.pubkey === me;
-  const muted = usePrefs.getState().mutedPubkeys.includes(event.pubkey);
+  const muted = isMuted(event.pubkey);
   const items: SheetItem[] = [];
 
   if (canSign) {
@@ -166,10 +167,16 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
         icon: "mute",
         tone: muted ? "fg" : "hot",
-        hint: muted ? undefined : "この人の投稿と通知を隠します（この端末だけ）",
+        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ）",
         onPress: () => {
-          usePrefs.getState().toggleMutedPubkey(event.pubkey);
-          toast(muted ? "ミュートを解除しました" : "ミュートしました");
+          if (!muted) {
+            mute(event.pubkey);
+            toast("ミュートしました");
+            return;
+          }
+          unmute(event.pubkey)
+            .then(() => toast("ミュートを解除しました"))
+            .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
         },
       },
     );

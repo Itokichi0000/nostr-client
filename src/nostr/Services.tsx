@@ -6,12 +6,14 @@ import { AppState } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
-import { useAccount, useCanSign } from "./account";
+import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, stopAlerts } from "./alerts";
+import { usePreloadProfiles } from "./directory";
 import { resumeDms, startDmSync, stopDmSync } from "./dm/store";
 import { startLists, stopLists } from "./lists";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
+import { holdRelay } from "./relayUse";
 import { applyRelays } from "./userRelays";
 
 export function Services() {
@@ -24,11 +26,18 @@ export function Services() {
   const appRelays = usePrefs((s) => s.relays);
   const notify = usePrefs((s) => s.notify);
   const useNip65 = usePrefs((s) => s.useNip65Relays);
+  // 切り替えメニュー・投稿するアカウントの選択で名前とアイコンを出せるよう、ほかのアカウントのプロフィールも読んでおく
+  const accounts = useAccounts();
+  usePreloadProfiles(useMemo(() => accounts.map((a) => a.pubkey), [accounts]));
 
   // アプリのリレーはいつも使い、自分のリレー一覧（NIP-65）があればそれも足す。
   // 開発モードはテスト用リレーだけなので触らない
   useEffect(() => {
-    if (relayMode === "dev") return;
+    if (relayMode === "dev") {
+      // テスト用リレーもアプリのリレーとして数える（フィードを切り替えたときに切れないように）
+      holdRelay(DEV_RELAY_URL, "app");
+      return;
+    }
     applyRelays(appRelays, me ? relayList : null, useNip65);
   }, [relayMode, appRelays, relayList, useNip65, me]);
 

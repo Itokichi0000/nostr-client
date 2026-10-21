@@ -27,8 +27,8 @@ export class NDKBiometricKeySigner implements NDKSigner {
     if (ndk) this._user.ndk = ndk;
   }
 
-  /** nsec を Keychain に保存して署名者を作る。保存時にも Face ID を求める */
-  static async save(nsec: string, ndk?: NDK): Promise<NDKBiometricKeySigner> {
+  /** nsec を Keychain に保存して署名者を作る。保存時にも Face ID を求める（password は Web 版だけで使う） */
+  static async save(nsec: string, ndk?: NDK, _opts: { password?: string } = {}): Promise<NDKBiometricKeySigner> {
     const inner = new NDKPrivateKeySigner(nsec.trim());
     const pubkey = inner.pubkey;
     await SecureStore.setItemAsync(keyName(pubkey), inner.privateKey, {
@@ -37,6 +37,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
     return new NDKBiometricKeySigner(pubkey, ndk);
+  }
+
+  /** 保存するかどうか（iPhone は Keychain にいつも保存する） */
+  get persisted(): boolean {
+    return true;
   }
 
   /** ログアウト時に Keychain から消す */
@@ -68,6 +73,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
     const signer = new NDKPrivateKeySigner(hex);
     this.unlocked = { signer, until: Date.now() + UNLOCK_MS };
     return signer;
+  }
+
+  /** 控えるために nsec を取り出す（Face ID で確かめる） */
+  async exportNsec(): Promise<string> {
+    return (await this.unlock()).nsec;
   }
 
   async blockUntilReady(): Promise<NDKUser> {

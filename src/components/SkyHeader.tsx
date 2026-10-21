@@ -19,6 +19,7 @@ import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
+import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
@@ -84,6 +85,7 @@ export const Landscape = memo(function Landscape({
   total: number;
 }) {
   const h = height;
+  const gid = useSvgId("sky");
   const W = Math.max(1, Math.round(rawWidth || 390));
   const stars = sky.stars
     ? Array.from({ length: Math.ceil(W / STAR_TILE) }, (_, t) => STARS.map(([x, y]) => [x + t * STAR_TILE, y])).flat()
@@ -102,13 +104,13 @@ export const Landscape = memo(function Landscape({
   return (
     <Svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ position: "absolute", top: 0, left: 0 }}>
       <Defs>
-        <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           {sky.stops.map((c, i) => (
             <Stop key={c} offset={i / (sky.stops.length - 1)} stopColor={c} />
           ))}
         </LinearGradient>
       </Defs>
-      <Rect x={0} y={0} width={W} height={h} fill="url(#sky)" />
+      <Rect x={0} y={0} width={W} height={h} fill={`url(#${gid})`} />
       {stars.map(([x, y], i) => (
         <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />
       ))}
@@ -214,7 +216,7 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
         style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
       />
       {sky.stars && !reduced && width > 0 ? <Twinkles width={width} top={height * 0.25} /> : null}
-      <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + 44} day={!sky.stars && sky.name !== "夕方"} />
+      <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + 44} day={!sky.stars && sky.name !== "夕方"} paused={compact} />
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top + 6 }}>
         <Txt round className="text-[24px]" style={{ color: "#fff", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } }}>
           Noroshi
