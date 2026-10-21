@@ -23,7 +23,7 @@ export function Services() {
   const notify = usePrefs((s) => s.notify);
   const useNip65 = usePrefs((s) => s.useNip65Relays);
 
-  // 自分のリレー一覧（NIP-65）があればそれを、なければアプリの初期リレーを使う（nostter と同じ）。
+  // アプリのリレーはいつも使い、自分のリレー一覧（NIP-65）があればそれも足す。
   // 開発モードはテスト用リレーだけなので触らない
   useEffect(() => {
     if (relayMode === "dev") return;

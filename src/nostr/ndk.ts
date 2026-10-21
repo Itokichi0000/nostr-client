@@ -15,8 +15,9 @@ function createNdk(): NDK {
   const dev = relayMode === "dev";
 
   const ndk = new NDK({
-    // 開発モードではローカルのテストリレーだけに接続し、公開リレーには一切つながない
-    explicitRelayUrls: dev ? [DEV_RELAY_URL] : relays,
+    // 開発モードではローカルのテストリレーだけに接続し、公開リレーには一切つながない。
+    // NDK はこの配列をそのまま持ち、addExplicitRelay のたびに追記するので、設定の配列ではなく写しを渡す
+    explicitRelayUrls: dev ? [DEV_RELAY_URL] : [...relays],
     // NIP-65（アウトボックス）: フォローしている人の書き込みリレーから読む
     enableOutboxModel: !dev,
     // 人のリレー一覧（kind 10002）を探すリレー（nostter の metadataRelays と同じ）
