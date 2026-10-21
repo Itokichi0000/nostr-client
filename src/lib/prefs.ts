@@ -46,6 +46,12 @@ type Prefs = {
   /** フォローのタイムラインに返信も出す */
   showReplies: boolean;
   setShowReplies: (on: boolean) => void;
+  /** Zap を受け取ったら、ホームの空に花火を上げる */
+  zapFireworks: boolean;
+  setZapFireworks: (on: boolean) => void;
+  /** ビットコインの新しいブロックが掘られたら、ホームの空に流れ星を流す（mempool.space に接続する） */
+  blockMeteors: boolean;
+  setBlockMeteors: (on: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -85,6 +91,10 @@ export const usePrefs = create<Prefs>()(
       setMediaServer: (mediaServer) => set({ mediaServer }),
       showReplies: true,
       setShowReplies: (showReplies) => set({ showReplies }),
+      zapFireworks: true,
+      setZapFireworks: (zapFireworks) => set({ zapFireworks }),
+      blockMeteors: true,
+      setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),

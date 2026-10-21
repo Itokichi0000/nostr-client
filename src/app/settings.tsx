@@ -283,8 +283,13 @@ export default function SettingsScreen() {
               <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
               <OnOff label="リンクのプレビュー" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
               <OnOff label="フォローの TL に返信も出す" value={prefs.showReplies} onChange={prefs.setShowReplies} />
+              <OnOff label="Zap で空に花火" value={prefs.zapFireworks} onChange={prefs.setZapFireworks} />
+              <OnOff label="新しいブロックで流れ星" value={prefs.blockMeteors} onChange={prefs.setBlockMeteors} />
               <Note>
                 効果音はマナーモード中は鳴りません。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
+              </Note>
+              <Note>
+                Zap を受け取ると、ホームの空に花火が上がります（朝・昼は紙吹雪。金額が大きいほど大きく、1 万 sats 以上は 3 発）。流れ星は、ホームを開いているあいだ 1 分ごとに mempool.space で最新のブロックを確かめ、掘られたら流れます（mempool.space に接続します）。ホームの空を長押しすると試しに上げられます。
               </Note>
             </Section>
 

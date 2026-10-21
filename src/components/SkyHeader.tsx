@@ -1,12 +1,18 @@
 import { router } from "expo-router";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
+import { useBlockTip, useBlockWatcher } from "@/lib/blocks";
 import { useNow } from "@/lib/clock";
+import { feedback } from "@/lib/feedback";
+import { usePrefs } from "@/lib/prefs";
+import { enqueueSkyShow } from "@/lib/skyShows";
+import { useAccount } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
+import { SkyShowLayer } from "./SkyShows";
 import { Txt } from "./Txt";
 
 /** 時刻ごとの空の色（上から下へ）と、奥・中ほどの丘の色 */
@@ -89,8 +95,18 @@ type Props = {
   right?: ReactNode;
 };
 
+/** 空を長押ししたときの試し上げ：花火（既定の Zap の金額の 100 倍）と流れ星 */
+function demoShows() {
+  const id = Date.now();
+  const { zapAmount } = usePrefs.getState();
+  enqueueSkyShow({ id: `demo-zap:${id}`, kind: "firework", sats: zapAmount * 100, from: useAccount.getState().pubkey ?? undefined });
+  enqueueSkyShow({ id: `demo-block:${id}`, kind: "meteor", height: useBlockTip.getState().height ?? 0 });
+  feedback.tap();
+}
+
 /**
- * ホームの上の空。時刻で色が変わり（朝・昼・夕方・夜）、つながっているリレーの数だけ丘の上で狼煙が上がる
+ * ホームの上の空。時刻で色が変わり（朝・昼・夕方・夜）、つながっているリレーの数だけ丘の上で狼煙が上がる。
+ * Zap を受け取ると花火、新しいブロックが掘られると流れ星（SkyShows）。長押しで試しに上げられる
  */
 export function SkyHeader({ lit, total, right }: Props) {
   const insets = useSafeAreaInsets();
@@ -98,10 +114,24 @@ export function SkyHeader({ lit, total, right }: Props) {
   const now = useNow();
   const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
   const height = insets.top + 104;
+  const [width, setWidth] = useState(0);
+  const block = useBlockTip((s) => s.height);
+  useBlockWatcher();
 
   return (
-    <View style={{ height }} accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています`}>
+    <View
+      style={{ height }}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています${block ? `。ブロック高 ${block}` : ""}`}
+    >
       <Landscape sky={sky} height={height} panel={colors.panel} lit={lit} total={total} />
+      <Pressable
+        accessible={false}
+        onLongPress={demoShows}
+        delayLongPress={600}
+        style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+      />
+      <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + 44} day={!sky.stars && sky.name !== "夕方"} />
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top + 6 }}>
         <Txt round className="text-[24px]" style={{ color: "#fff", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } }}>
           Noroshi

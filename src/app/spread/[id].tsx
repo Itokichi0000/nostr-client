@@ -1,0 +1,156 @@
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { FlashList } from "@shopify/flash-list";
+import { router, useLocalSearchParams } from "expo-router";
+import { useMemo, useState } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { Loading } from "@/components/Cursor";
+import { DashedLine } from "@/components/DashedLine";
+import { Icon } from "@/components/icons/Icon";
+import { PersonRow } from "@/components/PersonRow";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { MAX_DRAWN, SpreadSky } from "@/components/SpreadSky";
+import { Tag } from "@/components/Tag";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { useNow } from "@/lib/clock";
+import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { useNote } from "@/nostr/eventCache";
+import { useSpread, type SpreadNode } from "@/nostr/spread";
+
+/** 継いだ人の補足：いつ・誰から（推しはかったもの） */
+function FromLine({ node, nodes }: { node: SpreadNode; nodes: SpreadNode[] }) {
+  const now = useNow();
+  const parent = node.parent === null ? null : nodes[node.parent];
+  const profile = useProfileValue(parent?.pubkey);
+  const from = !parent
+    ? ""
+    : !node.known
+      ? "つながり不明"
+      : parent.kind === "author"
+        ? "作者から"
+        : `${displayName(profile, parent.pubkey)} から`;
+  return (
+    <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+      {relativeTime(node.at, now)}・{from}
+      {node.depth > 1 ? `（${node.depth} 段目）` : ""}
+    </Txt>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View className="flex-1 items-center gap-[2px] rounded-[14px] bg-chip px-[6px] py-[8px]">
+      <Txt round tone="accent" className="text-[20px]">
+        {value}
+      </Txt>
+      <Txt tone="sub" className="text-center text-[11px]">
+        {label}
+      </Txt>
+    </View>
+  );
+}
+
+/** のろしの広がり：投稿がリポスト・引用で誰から誰へ伝わったか */
+export default function SpreadScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { width } = useWindowDimensions();
+  const note = useNote(id);
+  const { nodes, loading } = useSpread(note);
+  const [replay, setReplay] = useState(0);
+  const carriers = nodes.slice(1);
+
+  const stats = useMemo(() => {
+    const start = nodes[0]?.at ?? 0;
+    return {
+      people: carriers.length,
+      depth: Math.max(0, ...carriers.map((n) => n.depth)),
+      firstHour: carriers.filter((n) => n.at - start <= 3600).length,
+    };
+  }, [nodes, carriers]);
+
+  return (
+    <ScreenFrame>
+      <Window title="のろしの広がり" onClose={goBack}>
+        <FlashList
+          data={carriers}
+          keyExtractor={(n) => n.pubkey}
+          ItemSeparatorComponent={DashedLine}
+          ListHeaderComponent={
+            <View>
+              {note ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="元の投稿を開く"
+                  onPress={() => router.push(`/thread/${note.id}`)}
+                  className="flex-row items-center gap-[8px] px-[14px] py-[10px]"
+                >
+                  <Icon name="flame" size={16} tone="accent" />
+                  <Txt className="flex-1 text-[13px]" numberOfLines={2}>
+                    {snippet(note.content, 60) || "（本文なし）"}
+                  </Txt>
+                  <Icon name="chevron-right" size={16} tone="sub" />
+                </Pressable>
+              ) : null}
+              {nodes.length > 0 ? <SpreadSky nodes={nodes} minWidth={width} replay={replay} /> : null}
+              <View className="gap-[10px] px-[14px] py-[12px]">
+                <View className="flex-row gap-[8px]">
+                  <Stat value={formatNumber(stats.people)} label="人が継いだ" />
+                  <Stat value={`${stats.depth}`} label="段先まで届いた" />
+                  <Stat value={formatNumber(stats.firstHour)} label="人が 1 時間以内に" />
+                </View>
+                <View className="flex-row items-center gap-[8px]">
+                  <Txt tone="sub" className="flex-1 text-[11px] leading-[17px]">
+                    Nostr のリポストには「どこで見たか」が書かれていないので、フォローのつながりから推しはかっています。点線は、作者も前に継いだ人もフォローしていない人です。
+                    {carriers.length + 1 > MAX_DRAWN ? `絵には先に継いだ ${MAX_DRAWN - 1} 人まで描いています。` : ""}
+                  </Txt>
+                  {carriers.length > 0 ? <Button icon="flame" label="もう一度" size="sm" onPress={() => setReplay((r) => r + 1)} /> : null}
+                </View>
+              </View>
+              <DashedLine />
+            </View>
+          }
+          renderItem={({ item }) => (
+            <PersonRow
+              pubkey={item.pubkey}
+              sub={<FromLine node={item} nodes={nodes} />}
+              right={
+                item.kind === "quote" && item.eventId ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="引用した投稿を開く" hitSlop={8} onPress={() => router.push(`/thread/${item.eventId}`)}>
+                    <Tag kind="quote" label="引用" />
+                  </Pressable>
+                ) : (
+                  <Icon name="repost" size={16} tone="sub" />
+                )
+              }
+            />
+          )}
+          ListEmptyComponent={
+            <View className="p-[14px]">
+              {note === null ? (
+                <Txt tone="sub" className="text-[12px]">
+                  [ 投稿が見つかりません ]
+                </Txt>
+              ) : loading || note === undefined ? (
+                <Loading />
+              ) : (
+                <Txt tone="sub" className="text-[12px]">
+                  まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります
+                </Txt>
+              )}
+            </View>
+          }
+          ListFooterComponent={
+            carriers.length > 0 && loading ? (
+              <View className="p-[14px]">
+                <Loading label="つながりを調べています" />
+              </View>
+            ) : null
+          }
+        />
+      </Window>
+    </ScreenFrame>
+  );
+}
