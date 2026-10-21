@@ -1,7 +1,17 @@
 import { router } from "expo-router";
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { useBlockTip, useBlockWatcher } from "@/lib/blocks";
@@ -16,7 +26,7 @@ import { SkyShowLayer } from "./SkyShows";
 import { Txt } from "./Txt";
 
 /** 時刻ごとの空の色（上から下へ）と、奥・中ほどの丘の色 */
-type Sky = { name: string; stops: string[]; far: string; mid: string; stars: boolean; sun?: string };
+export type Sky = { name: string; stops: string[]; far: string; mid: string; stars: boolean; sun?: string };
 
 const SKIES: Record<"morning" | "day" | "evening" | "night", Sky> = {
   morning: { name: "朝", stops: ["#6aaef5", "#a9d6ff", "#ffd9b0"], far: "#7d9fd0", mid: "#5d7fb8", stars: false, sun: "#fff3d1" },
@@ -33,10 +43,11 @@ export function skyAt(date: Date): Sky {
   return SKIES.night;
 }
 
-const W = 390;
+/** 星の位置（幅 390 のときの座標。広い画面ではくり返して並べる） */
 const STARS = [
   [30, 18], [90, 10], [130, 30], [200, 14], [246, 6], [310, 22], [366, 12], [62, 38], [178, 34], [338, 40],
 ];
+const STAR_TILE = 390;
 
 /** 丘の上の狼煙：lit なら炎とけむり、消えていれば小さな台だけ */
 function beacon(x: number, y: number, lit: boolean, key: number) {
@@ -54,12 +65,34 @@ function beacon(x: number, y: number, lit: boolean, key: number) {
   );
 }
 
-const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { sky: Sky; height: number; panel: string; lit: number; total: number }) {
+/**
+ * 空・丘・狼煙の絵。幅に合わせて描き直す（横に引き伸ばさない）。panel は手前の丘の色（下の一覧の地に溶けこませる）
+ */
+export const Landscape = memo(function Landscape({
+  sky,
+  height,
+  width: rawWidth,
+  panel,
+  lit,
+  total,
+}: {
+  sky: Sky;
+  height: number;
+  width: number;
+  panel: string;
+  lit: number;
+  total: number;
+}) {
   const h = height;
+  const W = Math.max(1, Math.round(rawWidth || 390));
+  const stars = sky.stars
+    ? Array.from({ length: Math.ceil(W / STAR_TILE) }, (_, t) => STARS.map(([x, y]) => [x + t * STAR_TILE, y])).flat()
+    : [];
   // 奥の丘の稜線（狼煙はこの上に置く）
   const ridge = (x: number) => h - 46 + Math.sin(x / 38) * 7 + Math.sin(x / 97) * 6;
   let far = `M0 ${ridge(0)}`;
-  for (let x = 10; x <= W; x += 10) far += ` L${x} ${ridge(x)}`;
+  for (let x = 10; x < W; x += 10) far += ` L${x} ${ridge(x)}`;
+  far += ` L${W} ${ridge(W)}`;
   far += ` V${h} H0Z`;
   const n = Math.max(1, Math.min(total, 6));
   const beacons = Array.from({ length: n }, (_, i) => {
@@ -67,7 +100,7 @@ const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { 
     return beacon(x, Math.round(ridge(x)) + 1, i < lit, i);
   });
   return (
-    <Svg width="100%" height={h} viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", top: 0, left: 0 }}>
+    <Svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ position: "absolute", top: 0, left: 0 }}>
       <Defs>
         <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
           {sky.stops.map((c, i) => (
@@ -76,7 +109,9 @@ const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { 
         </LinearGradient>
       </Defs>
       <Rect x={0} y={0} width={W} height={h} fill="url(#sky)" />
-      {sky.stars ? STARS.map(([x, y], i) => <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />) : null}
+      {stars.map(([x, y], i) => (
+        <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />
+      ))}
       {sky.stars ? <Circle cx={W * 0.55} cy={h * 0.42} r={9} fill="#fff6d6" opacity={0.9} /> : null}
       {sky.sun ? <Circle cx={W * 0.55} cy={h - 44} r={18} fill={sky.sun} opacity={0.95} /> : null}
       <Path d={far} fill={sky.far} />
@@ -88,12 +123,51 @@ const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { 
 });
 
 type Props = {
+  /** 一覧を読み進めているあいだは、空を細い帯に縮める */
+  compact?: boolean;
   /** つながっているリレーの数（灯っている狼煙） */
   lit: number;
   /** 使っているリレーの数（丘の上の台の数） */
   total: number;
   right?: ReactNode;
 };
+
+/** またたく星（夜だけ）。いくつかの星が、間をずらしてゆっくり明るくなったり暗くなったりする */
+function Twinkle({ x, y, delay }: { x: number; y: number; delay: number }) {
+  const o = useSharedValue(0.15);
+  useEffect(() => {
+    o.value = withDelay(delay, withRepeat(withSequence(withTiming(1, { duration: 1100 }), withTiming(0.15, { duration: 1300 })), -1));
+  }, [o, delay]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { position: "absolute", left: x - 2, top: y - 2, width: 4, height: 4, borderRadius: 2, backgroundColor: "#fffbe6", boxShadow: "0 0 6px #fffbe6" },
+        style,
+      ]}
+    />
+  );
+}
+
+const TWINKLES = [
+  [52, 22, 0],
+  [158, 8, 700],
+  [284, 30, 1500],
+  [352, 16, 2300],
+];
+
+function Twinkles({ width, top }: { width: number; top: number }) {
+  return (
+    <>
+      {TWINKLES.flatMap(([x, y, delay]) =>
+        Array.from({ length: Math.ceil(width / STAR_TILE) }, (_, t) => (
+          <Twinkle key={`${t}:${x}`} x={x + t * STAR_TILE} y={y + top} delay={delay + t * 400} />
+        )),
+      ).filter((_, i) => i < 12)}
+    </>
+  );
+}
 
 /** 空を長押ししたときの試し上げ：花火（既定の Zap の金額の 100 倍）と流れ星 */
 function demoShows() {
@@ -108,7 +182,7 @@ function demoShows() {
  * ホームの上の空。時刻で色が変わり（朝・昼・夕方・夜）、つながっているリレーの数だけ丘の上で狼煙が上がる。
  * Zap を受け取ると花火、新しいブロックが掘られると流れ星（SkyShows）。長押しで試しに上げられる
  */
-export function SkyHeader({ lit, total, right }: Props) {
+export function SkyHeader({ lit, total, right, compact = false }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const now = useNow();
@@ -117,20 +191,29 @@ export function SkyHeader({ lit, total, right }: Props) {
   const [width, setWidth] = useState(0);
   const block = useBlockTip((s) => s.height);
   useBlockWatcher();
+  const reduced = useReducedMotion();
+  // 縮めたときは見出しの行だけを残す（下の丘は隠れる）
+  const shown = useSharedValue(height);
+  useEffect(() => {
+    const target = compact ? insets.top + 46 : height;
+    shown.value = reduced ? target : withTiming(target, { duration: 220, easing: Easing.out(Easing.cubic) });
+  }, [compact, height, insets.top, reduced, shown]);
+  const frame = useAnimatedStyle(() => ({ height: shown.value }));
 
   return (
-    <View
-      style={{ height }}
+    <Animated.View
+      style={[{ overflow: "hidden" }, frame]}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています${block ? `。ブロック高 ${block}` : ""}`}
     >
-      <Landscape sky={sky} height={height} panel={colors.panel} lit={lit} total={total} />
+      <Landscape sky={sky} height={height} width={width} panel={colors.panel} lit={lit} total={total} />
       <Pressable
         accessible={false}
         onLongPress={demoShows}
         delayLongPress={600}
         style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
       />
+      {sky.stars && !reduced && width > 0 ? <Twinkles width={width} top={height * 0.25} /> : null}
       <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + 44} day={!sky.stars && sky.name !== "夕方"} />
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top + 6 }}>
         <Txt round className="text-[24px]" style={{ color: "#fff", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } }}>
@@ -152,6 +235,6 @@ export function SkyHeader({ lit, total, right }: Props) {
           {right}
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }

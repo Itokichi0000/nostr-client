@@ -10,6 +10,7 @@ import { useAccount, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, stopAlerts } from "./alerts";
 import { resumeDms, startDmSync, stopDmSync } from "./dm/store";
 import { startLists, stopLists } from "./lists";
+import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { applyRelays } from "./userRelays";
 
@@ -18,6 +19,7 @@ export function Services() {
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);
   const dmRelayList = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
+  const muteList = useNDKSessionEvent(NDKKind.MuteList);
   const relayMode = usePrefs((s) => s.relayMode);
   const appRelays = usePrefs((s) => s.relays);
   const notify = usePrefs((s) => s.notify);
@@ -29,6 +31,11 @@ export function Services() {
     if (relayMode === "dev") return;
     applyRelays(appRelays, me ? relayList : null, useNip65);
   }, [relayMode, appRelays, relayList, useNip65, me]);
+
+  // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする
+  useEffect(() => {
+    setMuteList(me ? muteList : null);
+  }, [muteList, me]);
 
   useEffect(() => {
     if (!me) return;

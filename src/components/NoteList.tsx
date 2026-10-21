@@ -1,9 +1,10 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { useScrollToTop } from "expo-router";
+import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
+import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
@@ -11,9 +12,9 @@ import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
-import { Button } from "./Button";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
+import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
@@ -76,13 +77,15 @@ type Props = {
   bottomInset?: number;
   /** 何もないときに出すボタン（「人を探す」など） */
   emptyAction?: { label: string; icon?: IconName; onPress: () => void };
+  /** スクロールした位置（ホームの空を縮めるのに使う） */
+  onScrolled?: (y: number) => void;
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled }: Props) {
   const { colors } = useTheme();
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
@@ -106,10 +109,70 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [feed.key]);
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => setFrozen(e.nativeEvent.contentOffset.y > FREEZE_OFFSET),
-    [setFrozen],
+  // Web では、ほかの画面を開いているあいだ一覧が隠れ、ブラウザが読んでいた位置を忘れる。
+  // 離れるときの位置を覚えておき、戻ってきたら元の位置へ戻す
+  const offsetRef = useRef(0);
+  const savedRef = useRef(0);
+  // 戻している途中の位置（実際にその位置に着いたら null）
+  const restoringRef = useRef<number | null>(null);
+  /** 戻している途中なら、覚えておいた位置へ戻す（一覧が見えるようになったときにも呼ぶ） */
+  const restore = useCallback(() => {
+    const y = restoringRef.current;
+    if (y !== null) listRef.current?.scrollToOffset({ offset: y, animated: false });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      if (Platform.OS === "web" && savedRef.current > 0) {
+        // 戻ってきた直後は一覧がまだ隠れていて、位置を変えても効かない。見えるようになるまで何度か戻し直す
+        const y = savedRef.current;
+        restoringRef.current = y;
+        for (const ms of [0, 60, 160, 320, 600, 1000, 1600, 2400]) {
+          timers.push(setTimeout(restore, ms));
+        }
+        timers.push(setTimeout(() => (restoringRef.current = null), 3000));
+      }
+      return () => {
+        timers.forEach(clearTimeout);
+        restoringRef.current = null;
+        savedRef.current = offsetRef.current;
+      };
+    }, [restore]),
   );
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として覚えない
+      if (e.nativeEvent.layoutMeasurement.height > 0) {
+        offsetRef.current = y;
+        if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
+      }
+      setFrozen(y > FREEZE_OFFSET);
+      onScrolled?.(y);
+    },
+    [setFrozen, onScrolled],
+  );
+
+  // パソコンでは J / K で次・前の投稿へ、O か Enter で開く
+  const [selected, setSelected] = useState<string | null>(null);
+  useScreenWebKeys((e) => {
+    if (items.length === 0) return;
+    const at = selected ? items.findIndex((i) => i.event.id === selected) : -1;
+    let next = at;
+    if (plainKey(e, "j")) next = Math.min(items.length - 1, at + 1);
+    else if (plainKey(e, "k")) next = Math.max(0, at - 1);
+    else if ((plainKey(e, "o") || e.key === "Enter") && at >= 0) {
+      const item = items[at].event;
+      const target = isRepost(item) ? item.tagValue("e") : item.id;
+      if (target) router.push(`/thread/${target}`);
+      return true;
+    } else return;
+    const id = items[next].event.id;
+    setSelected(id);
+    listRef.current?.scrollToIndex({ index: next, animated: true, viewPosition: 0.15 });
+    return true;
+  });
 
   const jumpToTop = () => {
     feedback.tap();
@@ -119,7 +182,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1">
+    <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <FlashList
         ref={listRef}
         data={items}
@@ -127,10 +190,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         renderItem={({ item, index }) => (
           <>
             {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
-            <NoteRow event={item.event} reposters={item.reposters} />
+            <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
           </>
         )}
-        extraData={boundary}
+        extraData={`${boundary}:${selected}`}
         getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
         ItemSeparatorComponent={DashedLine}
         ListHeaderComponent={header}
@@ -150,20 +213,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           />
         }
         ListEmptyComponent={
-          <View className="p-[12px]">
-            {feed.eose ? (
-              <View className="items-start gap-[10px]">
-                <Txt tone="sub" className="text-[12px]">
-                  {emptyText ?? "投稿がありません"}
-                </Txt>
-                {emptyAction ? (
-                  <Button label={emptyAction.label} icon={emptyAction.icon} variant="accent" onPress={emptyAction.onPress} />
-                ) : null}
-              </View>
-            ) : (
-              <Loading />
-            )}
-          </View>
+          feed.eose ? <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} /> : <SkeletonRows />
         }
         ListFooterComponent={
           <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>

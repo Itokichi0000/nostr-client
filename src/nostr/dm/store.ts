@@ -18,7 +18,9 @@ import { DEV_RELAY_URL } from "@/config/relays";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
+import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
+import { holdRelay, releaseRelay } from "../relayUse";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import type { DmMessage } from "./types";
@@ -90,9 +92,9 @@ export function unreadCount(state: DmState, peer: string): number {
 
 /** 未読の合計（ミュートした人は一覧に出ず開けないので数えない） */
 export function useUnreadTotal(): number {
-  const muted = usePrefs((s) => s.mutedPubkeys);
+  const muted = useMutedPubkeys();
   return useDmStore((s) =>
-    Object.keys(s.byPeer).reduce((n, peer) => (muted.includes(peer) ? n : n + unreadCount(s, peer)), 0),
+    Object.keys(s.byPeer).reduce((n, peer) => (muted.has(peer) ? n : n + unreadCount(s, peer)), 0),
   );
 }
 
@@ -148,7 +150,7 @@ async function drain(owner: string) {
         addMessage(m);
         const { activePeer } = useDmStore.getState();
         // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
-        if (m.sender !== owner && m.createdAt >= liveSince && activePeer !== m.peer) feedback.alert();
+        if (m.sender !== owner && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.peer)) feedback.alert();
       } catch (e) {
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
@@ -180,8 +182,8 @@ function enqueue(owner: string, event: NDKEvent) {
 let authRelays = new Set<string>();
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
 ndk.relayAuthDefaultPolicy = async (relay) => authRelays.has(normalizeRelayUrl(relay.url));
-/** DM のためにつないだリレー（ふだんのリレーにないもの）。受信をやめるときに外す */
-let addedRelays: string[] = [];
+/** DM のためにつないでいるリレー。受信をやめるときに手放す（ほかで使っていれば切れない） */
+let heldRelays: string[] = [];
 
 /**
  * DM 用リレーを、受信している間ずっとつないでおく。
@@ -191,10 +193,9 @@ let addedRelays: string[] = [];
 function keepDmRelays(urls: string[]) {
   for (const url of urls) {
     const relay = ndk.pool.relays.get(url);
-    if (!relay) {
-      ndk.addExplicitRelay(url, undefined, true);
-      addedRelays.push(url);
-    } else if (relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING) {
+    holdRelay(url, "dm");
+    heldRelays.push(url);
+    if (relay && (relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING)) {
       relay.disconnect();
       relay.connect().catch(() => {});
     }
@@ -293,8 +294,8 @@ export function stopDmSync() {
   subs = [];
   queue = [];
   authRelays = new Set();
-  for (const url of addedRelays) ndk.pool.removeRelay(url);
-  addedRelays = [];
+  for (const url of heldRelays) releaseRelay(url, "dm");
+  heldRelays = [];
   useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, failed: 0, ready: false });
 }
 

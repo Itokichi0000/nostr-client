@@ -1,26 +1,76 @@
-// Web 版（画面確認用）はメモリにだけ置く
+// Web 版：復号した DM は、このブラウザの中（localStorage）にだけ置く（iPhone 版の SQLite と同じく、端末の外には出さない）。
+// 置かないと、開き直すたびに全部の DM の復号をブラウザ拡張・署名アプリに頼み直すことになる。ログアウトで消す
 import type { DmMessage } from "./types";
 
-const messages = new Map<string, DmMessage[]>();
-const processed = new Map<string, Set<string>>();
+type Stored = { messages: DmMessage[]; processed: string[] };
+
+/** 「読んだ」記録の上限（DM 以外の封筒も入るので、古いものから捨てる） */
+const MAX_PROCESSED = 5000;
+
+const keyOf = (owner: string) => `noroshi.dm.${owner}`;
+const cache = new Map<string, { messages: Map<string, DmMessage>; processed: Set<string> }>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function load(owner: string) {
+  let entry = cache.get(owner);
+  if (entry) return entry;
+  let stored: Stored = { messages: [], processed: [] };
+  try {
+    const raw = globalThis.localStorage?.getItem(keyOf(owner));
+    if (raw) stored = JSON.parse(raw) as Stored;
+  } catch {
+    // 壊れていたら空から始める（DM はリレーから読み直せる）
+  }
+  entry = { messages: new Map(stored.messages.map((m) => [m.id, m])), processed: new Set(stored.processed) };
+  cache.set(owner, entry);
+  return entry;
+}
+
+/** まとめて書く（復号は 1 件ずつ続けて届くので、そのたびに書かない） */
+function persist(owner: string) {
+  if (timers.has(owner)) return;
+  timers.set(
+    owner,
+    setTimeout(() => {
+      timers.delete(owner);
+      const entry = cache.get(owner);
+      if (!entry) return;
+      const stored: Stored = { messages: [...entry.messages.values()], processed: [...entry.processed].slice(-MAX_PROCESSED) };
+      try {
+        globalThis.localStorage?.setItem(keyOf(owner), JSON.stringify(stored));
+      } catch {
+        // 容量が足りないときは、このタブの中だけで持つ
+      }
+    }, 400),
+  );
+}
 
 export function loadMessages(owner: string): DmMessage[] {
-  return [...(messages.get(owner) ?? [])];
+  return [...load(owner).messages.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 export function loadProcessed(owner: string): Set<string> {
-  return new Set(processed.get(owner) ?? []);
+  return new Set(load(owner).processed);
 }
 export function saveMessage(owner: string, m: DmMessage) {
-  const list = messages.get(owner) ?? [];
-  if (!list.some((x) => x.id === m.id)) list.push(m);
-  messages.set(owner, list);
+  const entry = load(owner);
+  if (entry.messages.has(m.id)) return;
+  entry.messages.set(m.id, m);
+  persist(owner);
 }
 export function markProcessed(owner: string, eventId: string) {
-  const set = processed.get(owner) ?? new Set<string>();
-  set.add(eventId);
-  processed.set(owner, set);
+  const entry = load(owner);
+  if (entry.processed.has(eventId)) return;
+  entry.processed.add(eventId);
+  persist(owner);
 }
 export function clearOwner(owner: string) {
-  messages.delete(owner);
-  processed.delete(owner);
+  const timer = timers.get(owner);
+  if (timer) clearTimeout(timer);
+  timers.delete(owner);
+  cache.delete(owner);
+  try {
+    globalThis.localStorage?.removeItem(keyOf(owner));
+  } catch {
+    // 消せなくても続ける
+  }
 }

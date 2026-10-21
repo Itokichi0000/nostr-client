@@ -6,8 +6,9 @@ import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
+import { FadeEdge } from "@/components/FadeEdge";
+import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -15,7 +16,6 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
 import {
   markAlertsSeen,
   refreshAlerts,
@@ -25,6 +25,7 @@ import {
   type AlertType,
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
+import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Filter = "all" | "like" | "reply" | "zap";
@@ -170,7 +171,7 @@ export default function AlertsScreen() {
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
   const newCount = useNewAlertCount();
-  const muted = usePrefs((s) => s.mutedPubkeys);
+  const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
@@ -190,7 +191,7 @@ export default function AlertsScreen() {
   const list = useMemo(
     () =>
       Object.values(items)
-        .filter((i) => !i.actors.every((a) => muted.includes(a)))
+        .filter((i) => !i.actors.every((a) => muted.has(a)))
         .filter((i) =>
           filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
         )
@@ -201,24 +202,26 @@ export default function AlertsScreen() {
   return (
     <View className="flex-1">
       <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
-        >
-          {FILTERS.map((f) => (
-            <Button
-              key={f.id}
-              label={f.label}
-              icon={f.icon}
-              size="sm"
-              variant={filter === f.id ? "selected" : "outline"}
-              accessibilityState={{ selected: filter === f.id }}
-              onPress={() => setFilter(f.id)}
-            />
-          ))}
-        </ScrollView>
+        <FadeEdge>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
+          >
+            {FILTERS.map((f) => (
+              <Button
+                key={f.id}
+                label={f.label}
+                icon={f.icon}
+                size="sm"
+                variant={filter === f.id ? "selected" : "outline"}
+                accessibilityState={{ selected: filter === f.id }}
+                onPress={() => setFilter(f.id)}
+              />
+            ))}
+          </ScrollView>
+        </FadeEdge>
         <DashedLine />
         <FlashList
           ref={listRef}
@@ -230,6 +233,18 @@ export default function AlertsScreen() {
               onRefresh={() => {
                 setPulled(true);
                 refreshAlerts();
+                // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る
+                let unsubscribe = () => {};
+                const timer = setTimeout(() => done(), 10_000);
+                const done = () => {
+                  unsubscribe();
+                  clearTimeout(timer);
+                  setPulled(false);
+                };
+                unsubscribe = useAlertsStore.subscribe((st) => {
+                  if (st.ready) done();
+                });
+                if (useAlertsStore.getState().ready) done();
               }}
               tintColor={colors.accent}
             />
@@ -243,15 +258,14 @@ export default function AlertsScreen() {
             />
           )}
           ListEmptyComponent={
-            <View className="p-[12px]">
-              {ready ? (
-                <Txt tone="sub" className="text-[12px]">
-                  通知はまだありません
-                </Txt>
-              ) : (
-                <Loading />
-              )}
-            </View>
+            ready ? (
+              <EmptyState
+                title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                body="いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+              />
+            ) : (
+              <SkeletonRows count={6} />
+            )
           }
         />
       </Window>

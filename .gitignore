@@ -43,3 +43,7 @@ yarn-error.*
 # 環境変数（通知サーバーの鍵などもここに置く）
 .env
 !.env.example
+
+# 自動の確認（npm run e2e）で作るもの
+.e2e-dist/
+.e2e-out/

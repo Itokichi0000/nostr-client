@@ -20,6 +20,8 @@ Notifications.setNotificationHandler({
 });
 
 const TOKEN_KEY = "sats-os-nostr.push.token";
+/** 最後に開いた通知（同じ通知でアプリを開くたびに前の画面へ飛ばないように） */
+const LAST_TAP_KEY = "sats-os-nostr.push.lastTap";
 
 export type PushStatus = "unconfigured" | "simulator" | "denied" | "registered" | "error";
 
@@ -79,7 +81,12 @@ export async function unregisterPush() {
 /** 通知をタップしたら、該当の投稿・会話を開く（data.url は /thread/…、/dm、/alerts） */
 export function listenForTaps(): () => void {
   const open = (response: Notifications.NotificationResponse | null) => {
-    const url = response?.notification.request.content.data?.url;
+    if (!response) return;
+    // 同じ通知を 2 回開かない（getLastNotificationResponseAsync は、前に開いた通知をいつまでも返すことがある）
+    const id = response.notification.request.identifier;
+    if (id && kv.getItem(LAST_TAP_KEY) === id) return;
+    if (id) kv.setItem(LAST_TAP_KEY, id);
+    const url = response.notification.request.content.data?.url;
     if (typeof url === "string" && /^\/(thread\/|dm(\/|$)|alerts$)/.test(url)) router.push(url as never);
   };
   Notifications.getLastNotificationResponseAsync().then(open).catch(() => {});

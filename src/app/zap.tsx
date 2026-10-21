@@ -1,5 +1,5 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +13,7 @@ import { toast } from "@/components/overlay/Toast";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, snippet } from "@/lib/format";
+import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
@@ -57,7 +58,7 @@ export default function ZapSheet() {
       await sendZap(target, sats, comment);
       feedback.zap();
       toast(`⚡ ${formatNumber(sats)} sats を送りました`);
-      router.back();
+      goBack();
     } catch (e) {
       feedback.error();
       Alert.alert("Zap を送れませんでした", e instanceof Error ? e.message : String(e));
@@ -90,7 +91,7 @@ export default function ZapSheet() {
           accessibilityRole="button"
           accessibilityLabel="閉じる"
           hitSlop={12}
-          onPress={() => router.back()}
+          onPress={goBack}
           className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
         >
           <Icon name="close" size={16} tone="sub" />

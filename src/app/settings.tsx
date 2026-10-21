@@ -8,7 +8,7 @@ import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } 
 import { Button } from "@/components/Button";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
-import { isRelayUrl, Note, RelayRow, Section, useIsConnected } from "@/components/settings/parts";
+import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -77,16 +77,25 @@ const NOTIFY_LABEL: Record<NotifyType, string> = {
   dm: "DM",
 };
 
-function OnOff({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+/** オン・オフのスイッチ。hint は名前の下に出す 1 行の説明 */
+function OnOff({ value, onChange, label, hint }: { value: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={label}
+      accessibilityHint={hint}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
       className="min-h-[36px] flex-row items-center justify-between gap-[12px]"
     >
-      <Txt className="flex-1 text-[15px]">{label}</Txt>
+      <View className="flex-1 gap-[2px]">
+        <Txt className="text-[15px]">{label}</Txt>
+        {hint ? (
+          <Txt tone="sub" className="text-[12px] leading-[17px]">
+            {hint}
+          </Txt>
+        ) : null}
+      </View>
       <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${value ? "bg-accent" : "bg-line"}`}>
         <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: value ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
       </View>
@@ -264,8 +273,8 @@ export default function SettingsScreen() {
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Window title="設定" onClose={goBack}>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <Section no="01" title="見た目">
+          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+            <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
                 {THEME_MODES.map((m) => (
                   <Button
@@ -277,23 +286,41 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
-            </Section>
+            </Group>
 
-            <Section no="02" title="表示と音">
-              <OnOff label="効果音" value={prefs.sound} onChange={prefs.setSound} />
-              <OnOff label="リンクのプレビュー" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
-              <OnOff label="フォローの TL に返信も出す" value={prefs.showReplies} onChange={prefs.setShowReplies} />
-              <OnOff label="Zap で空に花火" value={prefs.zapFireworks} onChange={prefs.setZapFireworks} />
-              <OnOff label="新しいブロックで流れ星" value={prefs.blockMeteors} onChange={prefs.setBlockMeteors} />
-              <Note>
-                効果音はマナーモード中は鳴りません。リンクのプレビューは、本文にリンクだけがある投稿で、そのページの題名と画像を取りに行きます（相手のサイトに接続します）。返信を出さないと、フォロー・リストのフィードにほかの人あての返信が出なくなります。
-              </Note>
-              <Note>
-                Zap を受け取ると、ホームの空に花火が上がります（朝・昼は紙吹雪。金額が大きいほど大きく、1 万 sats 以上は 3 発）。流れ星は、ホームを開いているあいだ 1 分ごとに mempool.space で最新のブロックを確かめ、掘られたら流れます（mempool.space に接続します）。ホームの空を長押しすると試しに上げられます。
-              </Note>
-            </Section>
+            <Group title="表示" icon="list">
+              <OnOff
+                label="リンクのプレビュー"
+                hint="リンクだけの投稿で、ページの題名と画像を出す（相手のサイトに接続します）"
+                value={prefs.linkPreviews}
+                onChange={prefs.setLinkPreviews}
+              />
+              <OnOff
+                label="フォローの TL に返信も出す"
+                hint="オフにすると、ほかの人あての返信を隠します"
+                value={prefs.showReplies}
+                onChange={prefs.setShowReplies}
+              />
+            </Group>
 
-            <Section no="03" title="アカウント">
+            <Group title="音と演出" icon="flame">
+              <OnOff label="効果音" hint="マナーモード中は鳴りません" value={prefs.sound} onChange={prefs.setSound} />
+              <OnOff
+                label="Zap で空に花火"
+                hint="受け取るとホームの空に。金額が大きいほど大きく、朝・昼は紙吹雪"
+                value={prefs.zapFireworks}
+                onChange={prefs.setZapFireworks}
+              />
+              <OnOff
+                label="新しいブロックで流れ星"
+                hint="ホームを開いているあいだ 1 分ごとに mempool.space で確かめます"
+                value={prefs.blockMeteors}
+                onChange={prefs.setBlockMeteors}
+              />
+              <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
+            </Group>
+
+            <Group title="アカウント" icon="user">
               <Txt className="text-[12px]" selectable numberOfLines={1} ellipsizeMode="middle">
                 {me ? npubOf(me) : "-"}
               </Txt>
@@ -347,107 +374,9 @@ export default function SettingsScreen() {
                 </View>
               ) : null}
               <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
-            </Section>
+            </Group>
 
-            <Section no="04" title="リレー（このアプリ）">
-              <View className="flex-row gap-[6px]">
-                <Button
-                  label="公開リレー"
-                  variant={prefs.relayMode === "public" ? "selected" : "outline"}
-                  onPress={() => prefs.setRelayMode("public")}
-                />
-                <Button
-                  label="開発リレー"
-                  variant={prefs.relayMode === "dev" ? "selected" : "outline"}
-                  onPress={() => prefs.setRelayMode("dev")}
-                />
-              </View>
-              {prefs.relayMode !== bootMode ? <Note tone="hot">切り替えはアプリの再起動後に反映されます。</Note> : null}
-              {bootMode === "dev" ? (
-                <>
-                  <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
-                  <Note>開発モードではこのテスト用リレーにだけ接続します（公開リレーには投稿しません）。</Note>
-                </>
-              ) : (
-                <>
-                  <Note>次のリレーにいつもつなぎます。</Note>
-                  {prefs.relays.map((url) => (
-                    <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
-                  ))}
-                  <TextField
-                    value={newRelay}
-                    onChangeText={setNewRelay}
-                    placeholder="wss://relay.example"
-                    accessibilityLabel="追加するリレーの URL"
-                    keyboardType="url"
-                    returnKeyType="done"
-                    onSubmitEditing={addRelay}
-                  />
-                  {relayError ? <Note tone="hot">{relayError}</Note> : null}
-                  <View className="flex-row gap-[6px]">
-                    <Button label="＋ 追加" variant="accent" onPress={addRelay} />
-                    <Button label="初期値に戻す" onPress={prefs.resetRelays} />
-                  </View>
-                  <Note>
-                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。
-                  </Note>
-                  <OnOff label="自分のリレー一覧（NIP-65）も使う" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
-                  {nip65Extra.length > 0 ? (
-                    <>
-                      <Note>自分のリレー一覧（NIP-65）から、上にないものも {nip65Extra.length} 個つないでいます。編集は下の「自分のリレー一覧」で。</Note>
-                      {nip65Extra.map((url) => (
-                        <RelayRow key={url} url={url} connected={isConnected(url)} />
-                      ))}
-                    </>
-                  ) : null}
-                </>
-              )}
-            </Section>
-
-            <Section no="05" title="自分のリレー一覧（NIP-65）">
-              <RelayListEditor
-                key={`nip65-${relayListEvent?.created_at ?? 0}`}
-                initial={nip65}
-                withMarkers
-                canSign={canSign}
-                onPublish={(list) => publishRelayList(list, relayListEvent?.created_at)}
-              />
-              <Note>[read+write] を押すと read / write を切り替えられます。</Note>
-            </Section>
-
-            <Section no="06" title="DM を受け取るリレー（kind 10050）">
-              <RelayListEditor
-                key={`dm-${dmRelayEvent?.created_at ?? 0}`}
-                initial={dmRelays}
-                withMarkers={false}
-                canSign={canSign}
-                onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
-              />
-              <Note>相手はこのリレーに DM を送ります。2〜3 個がおすすめです。</Note>
-            </Section>
-
-            <Section no="07" title="プッシュ通知">
-              {pushConfigured() ? (
-                <>
-                  {NOTIFY_TYPES.map((t) => (
-                    <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
-                  ))}
-                  <Note>{`通知サーバー：${NOTIFY_SERVER_URL}`}</Note>
-                </>
-              ) : (
-                <>
-                  <Note>
-                    アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
-                  </Note>
-                  <View className="flex-row">
-                    <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />
-                  </View>
-                  <Note>アプリを開いている間の通知は「通知」タブで見られます。</Note>
-                </>
-              )}
-            </Section>
-
-            <Section no="08" title="ウォレット（NWC）">
+            <Group title="ウォレット（NWC）" icon="zap">
               {wallet.status === "ready" ? (
                 <>
                   <Txt className="text-[13px]">
@@ -500,16 +429,9 @@ export default function SettingsScreen() {
                 ))}
               </View>
               <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
-            </Section>
+            </Group>
 
-            <Section no="09" title="画像・動画のアップロード（Blossom）">
-              <MediaServerField />
-              <Note>
-                投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
-              </Note>
-            </Section>
-
-            <Section no="10" title="ミュート">
+            <Group title="ミュート" icon="mute">
               <TextField
                 value={word}
                 onChangeText={setWord}
@@ -530,12 +452,117 @@ export default function SettingsScreen() {
                 <MutedUser key={p} pubkey={p} onUnmute={() => prefs.toggleMutedPubkey(p)} />
               ))}
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
-            </Section>
+            </Group>
 
-            <Section no="11" title="アプリの情報">
+            <Group title="リレー（このアプリ）" icon="server">
+              <View className="flex-row gap-[6px]">
+                <Button
+                  label="公開リレー"
+                  variant={prefs.relayMode === "public" ? "selected" : "outline"}
+                  onPress={() => prefs.setRelayMode("public")}
+                />
+                <Button
+                  label="開発リレー"
+                  variant={prefs.relayMode === "dev" ? "selected" : "outline"}
+                  onPress={() => prefs.setRelayMode("dev")}
+                />
+              </View>
+              {prefs.relayMode !== bootMode ? <Note tone="hot">切り替えはアプリの再起動後に反映されます。</Note> : null}
+              {bootMode === "dev" ? (
+                <>
+                  <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
+                  <Note>開発モードではこのテスト用リレーにだけ接続します（公開リレーには投稿しません）。</Note>
+                </>
+              ) : (
+                <>
+                  <Note>次のリレーにいつもつなぎます。</Note>
+                  {prefs.relays.map((url) => (
+                    <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
+                  ))}
+                  <TextField
+                    value={newRelay}
+                    onChangeText={setNewRelay}
+                    placeholder="wss://relay.example"
+                    accessibilityLabel="追加するリレーの URL"
+                    keyboardType="url"
+                    returnKeyType="done"
+                    onSubmitEditing={addRelay}
+                  />
+                  {relayError ? <Note tone="hot">{relayError}</Note> : null}
+                  <View className="flex-row gap-[6px]">
+                    <Button label="＋ 追加" variant="accent" onPress={addRelay} />
+                    <Button label="初期値に戻す" onPress={prefs.resetRelays} />
+                  </View>
+                  <Note>
+                    初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。
+                  </Note>
+                  <OnOff label="自分のリレー一覧（NIP-65）も使う" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+                  {nip65Extra.length > 0 ? (
+                    <>
+                      <Note>自分のリレー一覧（NIP-65）から、上にないものも {nip65Extra.length} 個つないでいます。編集は下の「自分のリレー一覧」で。</Note>
+                      {nip65Extra.map((url) => (
+                        <RelayRow key={url} url={url} connected={isConnected(url)} />
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              )}
+            </Group>
+
+            <Group title="自分のリレー一覧（NIP-65）" icon="globe">
+              <RelayListEditor
+                key={`nip65-${relayListEvent?.created_at ?? 0}`}
+                initial={nip65}
+                withMarkers
+                canSign={canSign}
+                onPublish={(list) => publishRelayList(list, relayListEvent?.created_at)}
+              />
+              <Note>[read+write] を押すと read / write を切り替えられます。</Note>
+            </Group>
+
+            <Group title="DM を受け取るリレー（kind 10050）" icon="mail">
+              <RelayListEditor
+                key={`dm-${dmRelayEvent?.created_at ?? 0}`}
+                initial={dmRelays}
+                withMarkers={false}
+                canSign={canSign}
+                onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
+              />
+              <Note>相手はこのリレーに DM を送ります。2〜3 個がおすすめです。</Note>
+            </Group>
+
+            <Group title="プッシュ通知" icon="bell">
+              {pushConfigured() ? (
+                <>
+                  {NOTIFY_TYPES.map((t) => (
+                    <OnOff key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
+                  ))}
+                  <Note>{`通知サーバー：${NOTIFY_SERVER_URL}`}</Note>
+                </>
+              ) : (
+                <>
+                  <Note>
+                    アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                  </Note>
+                  <View className="flex-row">
+                    <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />
+                  </View>
+                  <Note>アプリを開いている間の通知は「通知」タブで見られます。</Note>
+                </>
+              )}
+            </Group>
+
+            <Group title="画像・動画のアップロード（Blossom）" icon="image">
+              <MediaServerField />
+              <Note>
+                投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
+              </Note>
+            </Group>
+
+            <Group title="アプリの情報" icon="gear">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
-            </Section>
+            </Group>
           </ScrollView>
         </Window>
       </KeyboardAvoidingView>

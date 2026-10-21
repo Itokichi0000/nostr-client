@@ -4,7 +4,7 @@
 import { NDKRelayList, normalizeRelayUrl, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
-import { ndk } from "./ndk";
+import { holdRelay, releaseRelay } from "./relayUse";
 
 export type ActiveRelays = { source: "nip65" | "app"; urls: string[] };
 
@@ -27,7 +27,8 @@ export function applyRelays(appRelays: string[], relayList: NDKEvent | null | un
     fromList.length > 0 ? { source: "nip65", urls: [...new Set([...app, ...fromList.map(norm)])] } : { source: "app", urls: app };
 
   const prev = useActiveRelays.getState().urls;
-  for (const url of next.urls) if (!ndk.pool.relays.has(url)) ndk.addExplicitRelay(url, undefined, true);
-  for (const url of prev) if (!next.urls.includes(url)) ndk.pool.removeRelay(url);
+  // DM 用リレーやフィードでも使っているリレーは、ここで外しても切れない（relayUse が数えている）
+  for (const url of next.urls) holdRelay(url, "app");
+  for (const url of prev) if (!next.urls.includes(url)) releaseRelay(url, "app");
   useActiveRelays.setState(next);
 }

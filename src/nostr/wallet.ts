@@ -6,7 +6,7 @@ import { create } from "zustand";
 
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
-import { bumpStats } from "./stats";
+import { bumpZapStats } from "./stats";
 
 const KEY = "nwc.connection";
 const PREFIX = "nostr+walletconnect://";
@@ -83,9 +83,34 @@ export async function refreshBalance(): Promise<void> {
   useWallet.setState({ balance: wallet.balance ? Math.floor(wallet.balance.amount) : undefined });
 }
 
+/**
+ * 時間切れになった Zap の相手（投稿の id か公開鍵）。時間切れでも、あとで支払いが通っていることがある。
+ * すぐに同じ相手へ送り直すと二重に払うおそれがあるので、1 回だけ止めて確かめてもらう
+ */
+const uncertain = new Map<string, number>();
+const UNCERTAIN_MS = 10 * 60_000;
+/** 送っている最中の相手（連打で二重に送らない） */
+const sending = new Set<string>();
+
 /** Zap を送る（NIP-57）。target は投稿か人 */
 export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment: string): Promise<void> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const key = "kind" in target ? target.id : target.pubkey;
+  if (sending.has(key)) throw new Error("この相手への Zap を送っているところです");
+  const since = uncertain.get(key);
+  if (since && Date.now() - since < UNCERTAIN_MS) {
+    uncertain.delete(key);
+    throw new Error("前の Zap が届いたか、まだわかりません。ウォレットの履歴を確かめて、届いていなければもう一度押してください");
+  }
+  sending.add(key);
+  try {
+    await zapOnce(target, sats, comment, key);
+  } finally {
+    sending.delete(key);
+  }
+}
+
+async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string, key: string): Promise<void> {
   if (!wallet) await loadWallet();
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
@@ -97,14 +122,17 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
   // 署名（リモート署名なら署名アプリ）・請求書の取得・支払いのどこかで止まっても、待ち続けない
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Zap が終わりませんでした。署名アプリとウォレットを確かめてください")), 90_000);
+    timer = setTimeout(() => {
+      uncertain.set(key, Date.now());
+      reject(new Error("Zap が終わりませんでした。署名アプリとウォレットを確かめてください"));
+    }, 90_000);
   });
   const results = await Promise.race([zapper.zap(["nip57"]), timeout]).finally(() => clearTimeout(timer));
   const errors = [...results.values()].filter((r): r is Error => r instanceof Error);
   const paid = [...results.values()].some((r) => r && !(r instanceof Error));
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");
 
-  if ("kind" in target) bumpStats(target.id, (s) => ({ ...s, zapSats: s.zapSats + sats, zappedByMe: true }));
+  if ("kind" in target) bumpZapStats(target.id, sats);
   refreshBalance();
 }
 

@@ -13,6 +13,7 @@ import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
+import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 
@@ -153,7 +154,8 @@ function add(event: NDKEvent, owner: string) {
       : item;
     return { items: { ...s.items, [item.key]: merged } };
   });
-  if (item.createdAt >= liveSince) {
+  // ミュートした人からの通知では、音・触覚・花火を出さない
+  if (item.createdAt >= liveSince && !item.actors.every(isMuted)) {
     feedback.alert();
     if (item.type === "zap") firework(item, owner);
   }
@@ -231,6 +233,10 @@ export function markAlertsSeen() {
   kv.setItem(lastSeenKey(owner), String(latest));
 }
 
+/** 新着の数（ミュートした人だけの通知は、一覧に出ないので数えない） */
 export function useNewAlertCount(): number {
-  return useAlertsStore((s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen).length);
+  const muted = useMutedPubkeys();
+  return useAlertsStore(
+    (s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !i.actors.every((a) => muted.has(a))).length,
+  );
 }

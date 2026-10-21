@@ -13,6 +13,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
+import { GlobalKeys } from "@/components/GlobalKeys";
+import { WideFrame } from "@/components/WideFrame";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { Services } from "@/nostr/Services";
@@ -48,42 +50,45 @@ function Shell() {
   return (
     <View style={{ flex: 1 }}>
       <StatusBar style={theme.light ? "dark" : "light"} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: "default",
-          gestureEnabled: true,
-          contentStyle: { backgroundColor: theme.colors.panel },
-        }}
-      >
-        <Stack.Protected guard={!!pubkey}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="thread/[id]" />
-          <Stack.Screen name="user/[pubkey]" />
-          <Stack.Screen name="tag/[tag]" />
-          <Stack.Screen name="search" />
-          <Stack.Screen name="profile-edit" />
-          <Stack.Screen name="bookmarks" />
-          <Stack.Screen name="article/[naddr]" />
-          <Stack.Screen name="qr/[pubkey]" />
-          <Stack.Screen name="account-add" />
-          <Stack.Screen name="reactions/[id]" />
-          <Stack.Screen name="spread/[id]" />
-          <Stack.Screen name="follows/[pubkey]" />
-          <Stack.Screen name="settings" />
-          <Stack.Screen name="compose" options={{ presentation: "modal" }} />
-          <Stack.Screen name="dm/[pubkey]" />
-          <Stack.Screen
-            name="zap"
-            options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
-          />
-        </Stack.Protected>
-        <Stack.Protected guard={!pubkey}>
-          <Stack.Screen name="login" />
-        </Stack.Protected>
-      </Stack>
+      <WideFrame nav={!!pubkey}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: "default",
+            gestureEnabled: true,
+            contentStyle: { backgroundColor: theme.colors.panel },
+          }}
+        >
+          <Stack.Protected guard={!!pubkey}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="thread/[id]" />
+            <Stack.Screen name="user/[pubkey]" />
+            <Stack.Screen name="tag/[tag]" />
+            <Stack.Screen name="search" />
+            <Stack.Screen name="profile-edit" />
+            <Stack.Screen name="bookmarks" />
+            <Stack.Screen name="article/[naddr]" />
+            <Stack.Screen name="qr/[pubkey]" />
+            <Stack.Screen name="account-add" />
+            <Stack.Screen name="reactions/[id]" />
+            <Stack.Screen name="spread/[id]" />
+            <Stack.Screen name="follows/[pubkey]" />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="compose" options={{ presentation: "modal" }} />
+            <Stack.Screen name="dm/[pubkey]" />
+            <Stack.Screen
+              name="zap"
+              options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
+            />
+          </Stack.Protected>
+          <Stack.Protected guard={!pubkey}>
+            <Stack.Screen name="login" />
+          </Stack.Protected>
+        </Stack>
+      </WideFrame>
       <ToastHost />
       <ActionSheetHost />
+      {pubkey ? <GlobalKeys /> : null}
     </View>
   );
 }

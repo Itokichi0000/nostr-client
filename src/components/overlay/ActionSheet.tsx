@@ -3,6 +3,7 @@ import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
@@ -27,6 +28,11 @@ type Sheet = {
 };
 
 const useSheet = create<{ sheet: Sheet | null }>()(() => ({ sheet: null }));
+
+/** メニューを開いているか（Esc で戻る操作と重ならないように） */
+export function isSheetOpen(): boolean {
+  return useSheet.getState().sheet !== null;
+}
 
 export function openSheet(sheet: Sheet) {
   feedback.tap();
@@ -56,6 +62,7 @@ export function ActionSheetHost() {
   const sheet = useSheet((s) => s.sheet);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { wide } = useWide();
 
   return (
     <Modal
@@ -74,17 +81,27 @@ export function ActionSheetHost() {
           style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)" }}
         />
         {sheet ? (
-          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-            <PopIn from={40}>
+          // 広い画面（パソコン）では、下から出すかわりに真ん中に小さく出す
+          <View
+            pointerEvents="box-none"
+            style={
+              wide
+                ? { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }
+                : { position: "absolute", left: 0, right: 0, bottom: 0 }
+            }
+          >
+            <PopIn from={wide ? 12 : 40} style={wide ? { width: 440 } : undefined}>
               <View
                 accessibilityViewIsModal
                 style={{
                   borderTopLeftRadius: 22,
                   borderTopRightRadius: 22,
+                  borderBottomLeftRadius: wide ? 22 : 0,
+                  borderBottomRightRadius: wide ? 22 : 0,
                   backgroundColor: colors.panel,
-                  paddingBottom: Math.max(insets.bottom, 12),
+                  paddingBottom: wide ? 12 : Math.max(insets.bottom, 12),
                   maxHeight: 560,
-                  boxShadow: "0 -8px 30px rgba(20,10,40,0.18)",
+                  boxShadow: wide ? "0 18px 50px rgba(20,10,40,0.28)" : "0 -8px 30px rgba(20,10,40,0.18)",
                 }}
               >
                 <View className="items-center pt-[8px]">

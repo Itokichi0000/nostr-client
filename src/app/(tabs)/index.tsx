@@ -7,6 +7,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
+import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
@@ -177,19 +178,24 @@ export default function FeedScreen() {
     if (list) {
       return {
         filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: list.pubkeys },
-        key: `${feed}:${hashList(list.pubkeys)}`,
+        key: feed,
+        revision: hashList(list.pubkeys),
       };
     }
     const ready = follows.size > 0 || waited;
     return ready
       ? {
           filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors },
-          key: `follow:${hashList(followAuthors)}`,
+          // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
+          key: "follow",
+          revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
   }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids]);
 
-  const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined);
+  const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
+    revision: "revision" in spec ? spec.revision : undefined,
+  });
 
   const chips: { id: FeedId; label: string }[] = [
     { id: "follow", label: "フォロー" },
@@ -201,6 +207,10 @@ export default function FeedScreen() {
   ];
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
+
+  // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
+  const [compact, setCompact] = useState(false);
+  const onScrolled = useCallback((y: number) => setCompact((c) => (c ? y > 24 : y > 90)), []);
 
   // 空の上ではステータスバーの文字を白くする
   const { light } = useTheme();
@@ -214,6 +224,7 @@ export default function FeedScreen() {
   return (
     <View className="flex-1 bg-panel">
       <SkyHeader
+        compact={compact}
         lit={Math.min(relays, total)}
         total={total}
         right={
@@ -228,26 +239,28 @@ export default function FeedScreen() {
           </Pressable>
         }
       />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
-        style={{ flexGrow: 0 }}
-      >
-        {chips.map((c) => (
-          <Button
-            key={c.id}
-            label={c.label}
-            size="sm"
-            variant={feed === c.id ? "selected" : "outline"}
-            accessibilityState={{ selected: feed === c.id }}
-            onPress={() => {
-              if (feed !== c.id) feedback.tap();
-              setFeed(c.id);
-            }}
-          />
-        ))}
-      </ScrollView>
+      <FadeEdge>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
+          style={{ flexGrow: 0 }}
+        >
+          {chips.map((c) => (
+            <Button
+              key={c.id}
+              label={c.label}
+              size="sm"
+              variant={feed === c.id ? "selected" : "outline"}
+              accessibilityState={{ selected: feed === c.id }}
+              onPress={() => {
+                if (feed !== c.id) feedback.tap();
+                setFeed(c.id);
+              }}
+            />
+          ))}
+        </ScrollView>
+      </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}
       <DashedLine />
       {feed === "trend" && trending.error ? (
@@ -260,6 +273,7 @@ export default function FeedScreen() {
       ) : (
         <NoteList
           feed={notes}
+          onScrolled={onScrolled}
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

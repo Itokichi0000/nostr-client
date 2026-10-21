@@ -1,21 +1,35 @@
-// ミュート（フェーズ5）。端末内のミュート（人・言葉）と、NIP-51 のミュート一覧（kind 10000）の p タグを合わせて使う
+// ミュート（フェーズ5）。端末内のミュート（人・言葉）と、NIP-51 のミュート一覧（kind 10000）の p タグを合わせて使う。
+// タイムラインだけでなく、通知（数・音）と DM（一覧・未読・音）も、ここの「ミュートした人」で判断する
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useNDKSessionEvent } from "@nostr-dev-kit/react";
 import { useCallback, useMemo } from "react";
+import { create } from "zustand";
 
 import { usePrefs } from "@/lib/prefs";
+
+/** ミュート一覧（kind 10000）の人。Services が、いま使っているアカウントの一覧が届くたびに入れる */
+const useListMutes = create<{ pubkeys: string[] }>()(() => ({ pubkeys: [] }));
+
+export function setMuteList(list: NDKEvent | null | undefined) {
+  const pubkeys = (list?.tags ?? []).filter((t) => t[0] === "p" && t[1]).map((t) => t[1]);
+  useListMutes.setState({ pubkeys });
+}
+
+/** ミュートした人か（React の外から：通知・DM の音など） */
+export function isMuted(pubkey: string): boolean {
+  return usePrefs.getState().mutedPubkeys.includes(pubkey) || useListMutes.getState().pubkeys.includes(pubkey);
+}
+
+/** ミュートした人（端末内のミュート＋ミュート一覧） */
+export function useMutedPubkeys(): Set<string> {
+  const local = usePrefs((s) => s.mutedPubkeys);
+  const listed = useListMutes((s) => s.pubkeys);
+  return useMemo(() => new Set([...local, ...listed]), [local, listed]);
+}
 
 /** 表示してよい投稿なら true */
 export function useMuteFilter(): (event: NDKEvent) => boolean {
   const words = usePrefs((s) => s.mutedWords);
-  const local = usePrefs((s) => s.mutedPubkeys);
-  const muteList = useNDKSessionEvent(NDKKind.MuteList);
-
-  const pubkeys = useMemo(() => {
-    const set = new Set(local);
-    muteList?.tags.filter((t) => t[0] === "p" && t[1]).forEach((t) => set.add(t[1]));
-    return set;
-  }, [local, muteList]);
+  const pubkeys = useMutedPubkeys();
   const lowered = useMemo(() => words.map((w) => w.toLowerCase()), [words]);
 
   return useCallback(

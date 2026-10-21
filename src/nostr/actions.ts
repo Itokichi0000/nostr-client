@@ -102,6 +102,8 @@ export async function publishNote(
     report();
   });
   report();
+  // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
+  if (replyTo) markCounted(event.id);
   await event.publish(relaySet);
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
   return event;
