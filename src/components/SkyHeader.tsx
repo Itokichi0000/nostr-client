@@ -16,7 +16,7 @@ import { SkyShowLayer } from "./SkyShows";
 import { Txt } from "./Txt";
 
 /** 時刻ごとの空の色（上から下へ）と、奥・中ほどの丘の色 */
-type Sky = { name: string; stops: string[]; far: string; mid: string; stars: boolean; sun?: string };
+export type Sky = { name: string; stops: string[]; far: string; mid: string; stars: boolean; sun?: string };
 
 const SKIES: Record<"morning" | "day" | "evening" | "night", Sky> = {
   morning: { name: "朝", stops: ["#6aaef5", "#a9d6ff", "#ffd9b0"], far: "#7d9fd0", mid: "#5d7fb8", stars: false, sun: "#fff3d1" },
@@ -33,10 +33,11 @@ export function skyAt(date: Date): Sky {
   return SKIES.night;
 }
 
-const W = 390;
+/** 星の位置（幅 390 のときの座標。広い画面ではくり返して並べる） */
 const STARS = [
   [30, 18], [90, 10], [130, 30], [200, 14], [246, 6], [310, 22], [366, 12], [62, 38], [178, 34], [338, 40],
 ];
+const STAR_TILE = 390;
 
 /** 丘の上の狼煙：lit なら炎とけむり、消えていれば小さな台だけ */
 function beacon(x: number, y: number, lit: boolean, key: number) {
@@ -54,8 +55,29 @@ function beacon(x: number, y: number, lit: boolean, key: number) {
   );
 }
 
-const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { sky: Sky; height: number; panel: string; lit: number; total: number }) {
+/**
+ * 空・丘・狼煙の絵。幅に合わせて描き直す（横に引き伸ばさない）。panel は手前の丘の色（下の一覧の地に溶けこませる）
+ */
+export const Landscape = memo(function Landscape({
+  sky,
+  height,
+  width: rawWidth,
+  panel,
+  lit,
+  total,
+}: {
+  sky: Sky;
+  height: number;
+  width: number;
+  panel: string;
+  lit: number;
+  total: number;
+}) {
   const h = height;
+  const W = Math.max(1, Math.round(rawWidth || 390));
+  const stars = sky.stars
+    ? Array.from({ length: Math.ceil(W / STAR_TILE) }, (_, t) => STARS.map(([x, y]) => [x + t * STAR_TILE, y])).flat()
+    : [];
   // 奥の丘の稜線（狼煙はこの上に置く）
   const ridge = (x: number) => h - 46 + Math.sin(x / 38) * 7 + Math.sin(x / 97) * 6;
   let far = `M0 ${ridge(0)}`;
@@ -67,7 +89,7 @@ const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { 
     return beacon(x, Math.round(ridge(x)) + 1, i < lit, i);
   });
   return (
-    <Svg width="100%" height={h} viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", top: 0, left: 0 }}>
+    <Svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ position: "absolute", top: 0, left: 0 }}>
       <Defs>
         <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
           {sky.stops.map((c, i) => (
@@ -76,7 +98,9 @@ const Landscape = memo(function Landscape({ sky, height, panel, lit, total }: { 
         </LinearGradient>
       </Defs>
       <Rect x={0} y={0} width={W} height={h} fill="url(#sky)" />
-      {sky.stars ? STARS.map(([x, y], i) => <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />) : null}
+      {stars.map(([x, y], i) => (
+        <Circle key={i} cx={x} cy={y + h * 0.25} r={i % 3 ? 1 : 1.6} fill="#fff" opacity={0.8} />
+      ))}
       {sky.stars ? <Circle cx={W * 0.55} cy={h * 0.42} r={9} fill="#fff6d6" opacity={0.9} /> : null}
       {sky.sun ? <Circle cx={W * 0.55} cy={h - 44} r={18} fill={sky.sun} opacity={0.95} /> : null}
       <Path d={far} fill={sky.far} />
@@ -124,7 +148,7 @@ export function SkyHeader({ lit, total, right }: Props) {
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityLabel={`${sky.name}の空。${total} 個のリレーのうち ${lit} 個につながっています${block ? `。ブロック高 ${block}` : ""}`}
     >
-      <Landscape sky={sky} height={height} panel={colors.panel} lit={lit} total={total} />
+      <Landscape sky={sky} height={height} width={width} panel={colors.panel} lit={lit} total={total} />
       <Pressable
         accessible={false}
         onLongPress={demoShows}

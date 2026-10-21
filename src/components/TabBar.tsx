@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
@@ -50,10 +51,13 @@ export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?
 /** 下のメニュー（メニュー・ホーム・通知・DM）と、右の炎の投稿ボタン */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  // 広い画面では左のメニュー（WideFrame）を使う
+  const { wide } = useWide();
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
   const bottom = Math.max(insets.bottom, 10);
+  if (wide) return null;
 
   return (
     <View
