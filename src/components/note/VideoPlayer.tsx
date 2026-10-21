@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
+import { openUrl } from "@/lib/openUrl";
 import { shortLink } from "@/lib/format";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -39,7 +40,7 @@ function NativeVideo({ url, mod }: { url: string; mod: VideoModule }) {
  */
 export function VideoPlayer({ url }: { url: string }) {
   const [playing, setPlaying] = useState(false);
-  const open = () => Linking.openURL(url).catch(() => {});
+  const open = () => openUrl(url);
 
   if (playing && Video) {
     return (

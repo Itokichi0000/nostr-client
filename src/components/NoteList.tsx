@@ -79,20 +79,22 @@ type Props = {
   emptyAction?: { label: string; icon?: IconName; onPress: () => void };
   /** スクロールした位置（ホームの空を縮めるのに使う） */
   onScrolled?: (y: number) => void;
+  /** ミュートした人の投稿も出す（ミュート中の人のプロフィールで「表示する」を押したとき） */
+  ignoreMute?: boolean;
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute }: Props) {
   const { colors } = useTheme();
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
   const keep = useCallback(
-    (e: NDKEvent) => !deleted[e.id] && visible(e) && (!only || only(e)),
-    [deleted, visible, only],
+    (e: NDKEvent) => !deleted[e.id] && (ignoreMute || visible(e)) && (!only || only(e)),
+    [deleted, visible, only, ignoreMute],
   );
   const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
@@ -154,7 +156,11 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     [setFrozen, onScrolled],
   );
 
-  // パソコンでは J / K で次・前の投稿へ、O か Enter で開く
+  // パソコンでは J / K で次・前の投稿へ、O か Enter で開く（ボタン・リンクの上の Enter はそちらを押す）
+  const onControl = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    return !!el && (el.tagName === "BUTTON" || el.tagName === "A" || el.getAttribute("role") === "button" || el.getAttribute("role") === "link");
+  };
   const [selected, setSelected] = useState<string | null>(null);
   useScreenWebKeys((e) => {
     if (items.length === 0) return;
@@ -162,7 +168,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     let next = at;
     if (plainKey(e, "j")) next = Math.min(items.length - 1, at + 1);
     else if (plainKey(e, "k")) next = Math.max(0, at - 1);
-    else if ((plainKey(e, "o") || e.key === "Enter") && at >= 0) {
+    else if ((plainKey(e, "o") || (e.key === "Enter" && !onControl(e))) && at >= 0) {
       const item = items[at].event;
       const target = isRepost(item) ? item.tagValue("e") : item.id;
       if (target) router.push(`/thread/${target}`);

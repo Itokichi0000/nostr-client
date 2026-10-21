@@ -13,6 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
+import { useSvgId } from "@/lib/svgId";
 import type { SpreadNode } from "@/nostr/spread";
 import { Avatar } from "./Avatar";
 
@@ -38,6 +39,7 @@ function arcPath(from: number, to: number): string {
 }
 
 const Backdrop = memo(function Backdrop({ width, count }: { width: number; count: number }) {
+  const gid = useSvgId("spread-sky");
   let far = `M0 ${ridge(0)}`;
   for (let x = 10; x <= width; x += 10) far += ` L${x} ${ridge(x)}`;
   far += ` V${H} H0Z`;
@@ -50,13 +52,13 @@ const Backdrop = memo(function Backdrop({ width, count }: { width: number; count
   return (
     <Svg width={width} height={H} style={{ position: "absolute", left: 0, top: 0 }}>
       <Defs>
-        <LinearGradient id="spread-sky" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <Stop offset={0} stopColor="#0b0820" />
           <Stop offset={0.55} stopColor="#1d1240" />
           <Stop offset={1} stopColor="#3b2270" />
         </LinearGradient>
       </Defs>
-      <Rect x={0} y={0} width={width} height={H} fill="url(#spread-sky)" />
+      <Rect x={0} y={0} width={width} height={H} fill={`url(#${gid})`} />
       {stars.map((s, i) => (
         <Circle key={i} cx={s.x} cy={s.y} r={s.big ? 1.5 : 0.9} fill="#fff" opacity={0.75} />
       ))}

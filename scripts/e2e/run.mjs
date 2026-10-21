@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
-import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip19, nip44 } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip17, nip19, nip44 } from "nostr-tools";
 import WebSocket from "ws";
 
 import { fakeBolt11 } from "../fake-bolt11.mjs";
@@ -51,7 +51,14 @@ async function build() {
 function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".ttf": "font/ttf", ".wav": "audio/wav", ".json": "application/json" };
   const server = http.createServer((req, res) => {
-    let file = path.join(DIST, decodeURIComponent(new URL(req.url, BASE).pathname));
+    const pathname = decodeURIComponent(new URL(req.url, BASE).pathname);
+    // 投稿に入れる画像（アプリのアイコンを使う）
+    if (pathname.startsWith("/e2e/")) {
+      res.writeHead(200, { "content-type": "image/png" });
+      fs.createReadStream(path.join(ROOT, "assets/icon", path.basename(pathname))).pipe(res);
+      return;
+    }
+    let file = path.join(DIST, pathname);
     if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
     res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
     fs.createReadStream(file).pipe(res);
@@ -98,6 +105,39 @@ async function publish(u, template) {
   });
   return event;
 }
+/** リレーにあるイベントを読む */
+async function query(filter) {
+  const id = `q${Math.random().toString(36).slice(2)}`;
+  return new Promise((resolve) => {
+    const got = [];
+    const onMessage = (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[1] !== id) return;
+      if (msg[0] === "EVENT") got.push(msg[2]);
+      if (msg[0] === "EOSE") {
+        socket.off("message", onMessage);
+        socket.send(JSON.stringify(["CLOSE", id]));
+        resolve(got);
+      }
+    };
+    socket.on("message", onMessage);
+    socket.send(JSON.stringify(["REQ", id, filter]));
+  });
+}
+/** 署名済みのイベントをそのまま送る（DM の封筒など） */
+async function sendRaw(event) {
+  await new Promise((resolve) => {
+    const onMessage = (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[0] === "OK" && msg[1] === event.id) {
+        socket.off("message", onMessage);
+        resolve();
+      }
+    };
+    socket.on("message", onMessage);
+    socket.send(JSON.stringify(["EVENT", event]));
+  });
+}
 const profile = (u) => publish(u, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: u.name }) });
 const contacts = (u, people) => publish(u, { kind: 3, tags: people.map((p) => ["p", p.pk]) });
 const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - ago, content });
@@ -136,11 +176,48 @@ async function open(u, { width = 390, height = 844, prefs } = {}) {
   return page;
 }
 
+/** ブラウザ拡張なしで、ログイン画面を開く */
+async function openFresh({ width = 390, height = 844 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.dialogs = [];
+  page.on("pageerror", (e) => page.errors.push(String(e)));
+  page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  await page.goto(BASE);
+  return page;
+}
+
+/** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
+async function createAccount(page, name, password) {
+  await page.getByText("新しく作る", { exact: true }).filter({ visible: true }).last().click();
+  await page.getByLabel("名前", { exact: true }).fill(name);
+  await page.getByText("鍵を作る").click();
+  const npub = await page.getByText(/^npub1/).filter({ visible: true }).first().textContent();
+  if (password) {
+    await page.getByLabel("鍵を暗号化するパスワード").fill(password);
+    await page.getByLabel("パスワードをもう一度").fill(password);
+  } else {
+    await page.getByRole("checkbox", { name: /このブラウザに保存する/ }).click();
+  }
+  // 控えたと答えるまでは始められない
+  if (await page.getByRole("button", { name: "このアカウントで始める" }).isEnabled().catch(() => false))
+    throw new Error("nsec を控える前に始められてしまう");
+  await page.getByRole("checkbox", { name: "nsec を安全な場所に控えました" }).click();
+  await page.getByRole("button", { name: "このアカウントで始める" }).click();
+  return nip19.decode(npub.trim()).data;
+}
+
 /** 条件が満たされるまで待つ */
 async function until(check, label, ms = 10_000) {
+  const t0 = Date.now();
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (await check()) return;
+    if (await check()) {
+      // E2E_TRACE=1 で、待った時間を出す（遅いところを探すとき）
+      if (process.env.E2E_TRACE) log(`      ${((Date.now() - t0) / 1000).toFixed(1)} 秒：${label}`);
+      return;
+    }
     await sleep(200);
   }
   throw new Error(`${label}（${ms / 1000} 秒待っても）`);
@@ -297,6 +374,112 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
   await until(() => visible(page, "新しいのろし"), "N で投稿画面が開かない");
   await page.keyboard.press("Escape");
   await until(async () => !(await visible(page, "新しいのろし")), "Esc で戻らない");
+  return page;
+});
+
+test("新しいアカウントを作り、再読み込みしてもパスワードで鍵を開いて投稿できる", async () => {
+  const page = await openFresh();
+  const pk = await createAccount(page, "e2e-新しい人", "correct horse");
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  await until(async () => (await query({ kinds: [0], authors: [pk] })).some((e) => JSON.parse(e.content).name === "e2e-新しい人"), "プロフィールがリレーに届かない");
+  if ((await query({ kinds: [10002, 10050], authors: [pk] })).length < 2) throw new Error("リレー一覧が届かない");
+  await page.reload();
+  await until(() => visible(page, "フォロー"), "再読み込みでログインが消えた");
+  // 開き直したあと、最初に鍵を使うところでパスワードを聞く（DM の受信が先に頼むこともある）
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("作ったアカウントで投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "鍵のロックを解除"), "パスワードを聞かれない");
+  await page.getByLabel("パスワード", { exact: true }).fill("wrong password");
+  await page.getByRole("button", { name: "解除" }).click();
+  await until(() => visible(page, "パスワードが違います"), "間違いを知らせない");
+  await page.getByLabel("パスワード", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "解除" }).click();
+  // 待っていた署名がそのまま続き、投稿される（もう一度押さなくてよい）
+  await until(async () => (await query({ kinds: [1], authors: [pk] })).some((e) => e.content === "作ったアカウントで投稿"), "投稿がリレーに届かない", 15_000);
+  await sleep(1500);
+  if ((await query({ kinds: [1], authors: [pk] })).length !== 1) throw new Error("同じ投稿が 2 回送られた");
+  return page;
+});
+
+test("2 つ目のアカウントを足しても、投稿画面で選んだアカウントで投稿できる", async () => {
+  const me = user("e2e-main");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/account-add`);
+  const second = await createAccount(page, "e2e-sub", "sub password");
+  await until(async () => !(await visible(page, "アカウントを追加")), "作ったあと画面が閉じない", 15_000);
+  await page.goto(`${BASE}/compose`);
+  await until(() => visible(page, "e2e-sub"), "新しいアカウントに切り替わっていない");
+  // ほかのアカウント（ブラウザ拡張）で投稿するので、e2e-sub の鍵のパスワードは要らない
+  await page.getByLabel("投稿するアカウントを選ぶ").click();
+  await page.getByText("e2e-main", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "ほかのアカウントで投稿"), "選んだアカウントにならない");
+  await page.getByLabel("投稿の本文").fill("切り替えずに投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "切り替えずに投稿"), "選んだアカウントで投稿されない", 15_000);
+  if ((await query({ kinds: [1], authors: [second] })).length > 0) throw new Error("使用中のアカウントで投稿された");
+  if (await visible(page, "鍵のロックを解除")) throw new Error("使っていない鍵のパスワードを聞かれた");
+  return page;
+});
+
+test("画像の全画面表示で Esc を押すと、全画面だけが閉じる（下の画面には戻らない）", async () => {
+  const me = user("e2e-gallery");
+  const author = user("e2e-photo");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png ${BASE}/e2e/icon-512.png`, 60);
+  const page = await open(me, { width: 1280, height: 800 });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  // スレッド → プロフィールへは画面の中で進む（戻る先があるように）
+  await page.getByText("e2e-photo", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.url().includes("/user/"), "プロフィールが開かない");
+  await page.getByLabel(/^画像 1\/2/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "1/2"), "全画面にならない");
+  await page.keyboard.press("ArrowRight");
+  await until(() => visible(page, "2/2"), "→ で次の画像にならない");
+  await page.keyboard.press("Escape");
+  await until(async () => !(await visible(page, "2/2")), "Esc で全画面が閉じない");
+  await sleep(600);
+  if (!page.url().includes("/user/")) throw new Error(`Esc で下の画面まで戻った（${page.url()}）`);
+  return page;
+});
+
+test("ミュートした人のプロフィールでは投稿を隠し、「表示する」で見られる", async () => {
+  const me = user("e2e-muter");
+  const other = user("e2e-noisy");
+  await profile(other);
+  await note(other, "うるさい投稿", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, "うるさい投稿"), "投稿が出ない");
+  await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートしても投稿が見えたまま");
+  await page.getByText("表示する", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "うるさい投稿"), "「表示する」で投稿が出ない");
+  return page;
+});
+
+test("DM の本文のリンクを押せる", async () => {
+  const me = user("e2e-dm-me");
+  const peer = user("e2e-dm-peer");
+  await profile(peer);
+  await sendRaw(nip17.wrapEvent(peer.sk, { publicKey: me.pk }, "これ見て https://example.com/page"));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await until(() => visible(page, "これ見て"), "DM が出ない", 15_000);
+  if ((await page.getByRole("link", { name: /example\.com/ }).count()) === 0) throw new Error("リンクになっていない");
+  return page;
+});
+
+test("フィードを切り替えても、テスト用リレーの接続が切れない", async () => {
+  const me = user("e2e-relay");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await page.getByText("日本語", { exact: true }).filter({ visible: true }).first().click();
+  await sleep(1500);
+  await page.getByText("フォロー", { exact: true }).filter({ visible: true }).first().click();
+  await sleep(2500);
+  if (!(await visible(page, "1/1 リレー"))) throw new Error("日本語フィードから戻るとリレーが切れた");
   return page;
 });
 

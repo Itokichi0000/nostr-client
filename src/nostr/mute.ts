@@ -5,14 +5,19 @@ import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 
 import { usePrefs } from "@/lib/prefs";
+import { removeFromMuteList } from "./actions";
 
 /** ミュート一覧（kind 10000）の人。Services が、いま使っているアカウントの一覧が届くたびに入れる */
 const useListMutes = create<{ pubkeys: string[] }>()(() => ({ pubkeys: [] }));
 
 export function setMuteList(list: NDKEvent | null | undefined) {
+  listEvent = list ?? null;
   const pubkeys = (list?.tags ?? []).filter((t) => t[0] === "p" && t[1]).map((t) => t[1]);
   useListMutes.setState({ pubkeys });
 }
+
+/** ミュート一覧（kind 10000）の元のイベント（外すときに使う） */
+let listEvent: NDKEvent | null = null;
 
 /** ミュートした人か（React の外から：通知・DM の音など） */
 export function isMuted(pubkey: string): boolean {
@@ -24,6 +29,27 @@ export function useMutedPubkeys(): Set<string> {
   const local = usePrefs((s) => s.mutedPubkeys);
   const listed = useListMutes((s) => s.pubkeys);
   return useMemo(() => new Set([...local, ...listed]), [local, listed]);
+}
+
+/** その人のミュートのようす（端末内か、ミュート一覧か） */
+export function useMuteState(pubkey: string): { muted: boolean; local: boolean; listed: boolean } {
+  const local = usePrefs((s) => s.mutedPubkeys.includes(pubkey));
+  const listed = useListMutes((s) => s.pubkeys.includes(pubkey));
+  return { muted: local || listed, local, listed };
+}
+
+/** 端末内のミュートにする */
+export function mute(pubkey: string) {
+  if (!usePrefs.getState().mutedPubkeys.includes(pubkey)) usePrefs.getState().toggleMutedPubkey(pubkey);
+}
+
+/** ミュートを解除する（端末内のミュートも、ミュート一覧も外す。一覧を書き換えるには署名がいる） */
+export async function unmute(pubkey: string) {
+  if (usePrefs.getState().mutedPubkeys.includes(pubkey)) usePrefs.getState().toggleMutedPubkey(pubkey);
+  if (useListMutes.getState().pubkeys.includes(pubkey)) {
+    await removeFromMuteList(listEvent, pubkey);
+    useListMutes.setState((s) => ({ pubkeys: s.pubkeys.filter((p) => p !== pubkey) }));
+  }
 }
 
 /** 表示してよい投稿なら true */

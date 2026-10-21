@@ -16,6 +16,7 @@ import {
   type Block,
   type InlineSegment,
 } from "@/lib/content";
+import { openUrl } from "@/lib/openUrl";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { fetchPreview, type LinkPreview } from "@/lib/ogp";
@@ -29,36 +30,38 @@ import { useNow } from "@/lib/clock";
 import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
-import { BodyText, Txt } from "../Txt";
+import { BodyText, Txt, type Tone } from "../Txt";
 import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 
 type TextSize = "sm" | "md" | "lg";
 
-function Mention({ pubkey }: { pubkey: string }) {
+function Mention({ pubkey, tone = "accent" }: { pubkey: string; tone?: Tone }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Txt inherit tone="accent" onPress={() => router.push(`/user/${pubkey}`)}>
+    <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/user/${pubkey}`)}>
       @{displayName(profile, pubkey)}
     </Txt>
   );
 }
 
-export function Inline({ seg }: { seg: InlineSegment }) {
+/** 文の中のリンク・メンション・ハッシュタグ・カスタム絵文字。tone はリンクの色（オレンジの吹き出しの上では地の色にして下線を引く） */
+export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: Tone }) {
+  const underline = tone === "accent" ? "" : "underline";
   switch (seg.type) {
     case "text":
       return seg.text;
     case "link":
       return (
-        <Txt inherit tone="accent" onPress={() => Linking.openURL(seg.url).catch(() => {})}>
+        <Txt inherit tone={tone} className={underline} accessibilityRole="link" onPress={() => openUrl(seg.url)}>
           {shortLink(seg.url)}
         </Txt>
       );
     case "mention":
-      return <Mention pubkey={seg.pubkey} />;
+      return <Mention pubkey={seg.pubkey} tone={tone} />;
     case "hashtag":
       return (
-        <Txt inherit tone="accent" onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
+        <Txt inherit tone={tone} className={underline} onPress={() => router.push(`/tag/${encodeURIComponent(seg.tag)}`)}>
           #{seg.tag}
         </Txt>
       );
@@ -187,7 +190,7 @@ function LinkPreviewCard({ url }: { url: string }) {
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`${preview.title ?? host} を開く`}
-      onPress={() => Linking.openURL(url).catch(() => {})}
+      onPress={() => openUrl(url)}
       className="overflow-hidden rounded-[14px] border border-line bg-chip"
     >
       {preview.image ? (
@@ -210,11 +213,20 @@ function LinkPreviewCard({ url }: { url: string }) {
   );
 }
 
+/** 払っている・払った請求書。一覧の行が使い回されたり、スクロールで作り直されたりしても「払う」に戻さない */
+const invoiceStates = new Map<string, "paying" | "paid">();
+
 /** ライトニングの請求書（BOLT11）。金額を出し、つないだウォレットで払える */
 function InvoiceCard({ pr }: { pr: string }) {
   const { colors } = useTheme();
   const sats = invoiceSats(pr);
-  const [state, setState] = useState<"idle" | "paying" | "paid">("idle");
+  const [, rerender] = useState(0);
+  const state = invoiceStates.get(pr) ?? "idle";
+  const setState = (next: "idle" | "paying" | "paid") => {
+    if (next === "idle") invoiceStates.delete(pr);
+    else invoiceStates.set(pr, next);
+    rerender((n) => n + 1);
+  };
   const pay = () =>
     Alert.alert("この請求書を払いますか？", sats ? `${formatNumber(sats)} sats` : "金額は請求書に入っていません", [
       { text: "やめる", style: "cancel" },
@@ -241,7 +253,7 @@ function InvoiceCard({ pr }: { pr: string }) {
       <Icon name="zap-filled" size={24} tone="accent" />
       <View className="flex-1 gap-[2px]">
         <Txt tone="sub" className="text-[11px]">
-          lightning invoice
+          ライトニングの請求書
         </Txt>
         <Txt
           round

@@ -1,5 +1,6 @@
 import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
+import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -21,7 +22,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
-import { SIGNER_LABEL, useAccount, useAccounts, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
+import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
 import { useActiveRelays } from "@/nostr/userRelays";
@@ -232,6 +233,28 @@ export default function SettingsScreen() {
     }
   };
 
+  const keySigner = useKeySigner(me);
+
+  /** 秘密鍵（nsec）を画面に出して控えてもらう。新しく作ったアカウントの控え直しに */
+  const exportKey = () =>
+    Alert.alert("秘密鍵（nsec）を表示しますか？", "周りに人がいないか、画面を共有していないか確かめてください。", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "表示する",
+        onPress: async () => {
+          try {
+            const nsec = await keySigner!.exportNsec();
+            Alert.alert("秘密鍵（nsec）", `${nsec}\n\n誰にも見せないでください。`, [
+              { text: "閉じる", style: "cancel" },
+              { text: "コピー", onPress: () => Clipboard.setStringAsync(nsec).catch(() => {}) },
+            ]);
+          } catch (e) {
+            Alert.alert("取り出せませんでした", e instanceof Error ? e.message : String(e));
+          }
+        },
+      },
+    ]);
+
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
     Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
@@ -331,13 +354,16 @@ export default function SettingsScreen() {
                     ? "ブラウザ拡張でログイン中です。署名・DM の復号は拡張機能に依頼します。"
                     : mode === "local"
                       ? isWeb
-                        ? "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
+                        ? keySigner?.persisted
+                          ? "秘密鍵でログイン中です。パスワードで暗号化してこのブラウザに保存しています（開き直したら最初の署名でパスワードを聞きます）。"
+                          : "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
                         : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
                       : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
               <View className="flex-row flex-wrap gap-[6px]">
                 <Button label="ログアウト" onPress={doLogout} />
+                {keySigner ? <Button icon="key" label="秘密鍵を控える" onPress={exportKey} /> : null}
                 <Button icon="plus" label="アカウントを追加" onPress={() => router.push("/account-add")} />
               </View>
               {accounts.length > 1 ? (
@@ -511,7 +537,6 @@ export default function SettingsScreen() {
 
             <Group title="自分のリレー一覧（NIP-65）" icon="globe">
               <RelayListEditor
-                key={`nip65-${relayListEvent?.created_at ?? 0}`}
                 initial={nip65}
                 withMarkers
                 canSign={canSign}
@@ -522,7 +547,6 @@ export default function SettingsScreen() {
 
             <Group title="DM を受け取るリレー（kind 10050）" icon="mail">
               <RelayListEditor
-                key={`dm-${dmRelayEvent?.created_at ?? 0}`}
                 initial={dmRelays}
                 withMarkers={false}
                 canSign={canSign}
@@ -541,8 +565,13 @@ export default function SettingsScreen() {
                 </>
               ) : (
                 <>
+                  {isWeb ? (
+                    <Note>
+                      Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。閉じているあいだも知りたいときは、通知サーバー（server/）と スマホの ntfy アプリを使ってください。
+                    </Note>
+                  ) : null}
                   <Note>
-                    アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                    {isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
                   </Note>
                   <View className="flex-row">
                     <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />

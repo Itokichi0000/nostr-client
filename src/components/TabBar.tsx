@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useWide } from "@/hooks/useWide";
+import { useAccountSwitcher } from "./account/switcher";
 import { feedback } from "@/lib/feedback";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
@@ -54,6 +55,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   // 広い画面では左のメニュー（WideFrame）を使う
   const { wide } = useWide();
   const me = useAccount((s) => s.pubkey);
+  const openAccounts = useAccountSwitcher();
   const canSign = useCanSign();
   const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
   const bottom = Math.max(insets.bottom, 10);
@@ -86,7 +88,9 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             accessibilityLabel={`${tab.label}${badge ? `、未読 ${badge}` : ""}`}
+            accessibilityHint={tab.name === "me" ? "長押しでアカウントを切り替え" : undefined}
             onPress={onPress}
+            onLongPress={tab.name === "me" ? openAccounts : undefined}
             className="flex-1 items-center gap-[3px]"
           >
             <View>

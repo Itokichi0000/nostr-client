@@ -1,5 +1,5 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
-import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useFollows, useNDKSessionSigners, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
+import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -27,7 +28,7 @@ import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
 import { publishNote, type Delivery } from "@/nostr/actions";
-import { SIGNER_LABEL, useAccount, useSignerMode } from "@/nostr/account";
+import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useMyLists } from "@/nostr/lists";
@@ -131,8 +132,16 @@ export default function ComposeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ reply?: string; quote?: string; text?: string }>();
   const me = useAccount((s) => s.pubkey);
-  const myProfile = useProfileValue(me ?? undefined);
-  const mode = useSignerMode();
+  // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
+  const signingAccounts = useAccounts().filter((a) => a.mode !== "readonly");
+  const signers = useNDKSessionSigners();
+  const profiles = useUserProfilesStore((s) => s.profiles);
+  const [asPubkey, setAsPubkey] = useState(me);
+  const author = signingAccounts.find((a) => a.pubkey === asPubkey) ?? signingAccounts.find((a) => a.pubkey === me);
+  const authorPubkey = author?.pubkey ?? me;
+  const myProfile = useProfileValue(authorPubkey ?? undefined);
+  const mode = author?.mode ?? "readonly";
+  const other = !!authorPubkey && authorPubkey !== me;
   const replyTo = useNote(params.reply);
   const quoted = useNote(params.quote);
   const isReply = !!params.reply;
@@ -304,24 +313,39 @@ export default function ComposeScreen() {
       if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);
       setDelivery({ targets: [], ok: [], failed: [] });
       setDeliveryDone(false);
-      await publishNote(content, replyTo ?? undefined, tags, setDelivery);
+      await publishNote(content, replyTo ?? undefined, tags, setDelivery, other ? signers.get(authorPubkey!) : undefined);
       sent.current = true;
       kv.removeItem(key);
       setDeliveryDone(true);
       feedback.sent();
       // 丘に火が灯ったところを少し見せてから閉じる
       await new Promise((r) => setTimeout(r, 1100));
-      toast(isReply ? "返信しました" : "のろしを上げました");
+      const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
+      toast(isReply ? `${as}返信しました` : `${as}のろしを上げました`);
       goBack();
     } catch (e) {
       setDeliveryDone(true);
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      // 署名の前に失敗した（送り先が決まっていない）ときは、丘を出さずにすぐ戻す
+      setDelivery((d) => (d && d.targets.length > 0 ? d : null));
       setTimeout(() => setDelivery(null), 2500);
     } finally {
       setBusy(false);
     }
   };
+
+  const chooseAuthor = () =>
+    openSheet({
+      title: "投稿するアカウント",
+      items: signingAccounts.map((a) => ({
+        label: displayName(profiles.get(a.pubkey), a.pubkey),
+        icon: a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
+        tone: a.pubkey === authorPubkey ? ("accent" as const) : undefined,
+        hint: `${SIGNER_LABEL[a.mode]}${a.pubkey === me ? "・使用中" : ""}`,
+        onPress: () => setAsPubkey(a.pubkey),
+      })),
+    });
 
   const keyboardInset = useKeyboardInset();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
@@ -357,17 +381,31 @@ export default function ComposeScreen() {
                 <DashedLine />
               </>
             ) : null}
-            <View className="flex-row items-center gap-[10px] px-[16px] pt-[14px]">
-              {me ? <Avatar pubkey={me} size={40} /> : null}
+            <Pressable
+              accessibilityRole={signingAccounts.length > 1 ? "button" : undefined}
+              accessibilityLabel={signingAccounts.length > 1 ? "投稿するアカウントを選ぶ" : undefined}
+              disabled={signingAccounts.length < 2 || busy}
+              onPress={chooseAuthor}
+              className="flex-row items-center gap-[10px] px-[16px] pt-[14px]"
+            >
+              {authorPubkey ? <Avatar pubkey={authorPubkey} size={40} /> : null}
               <View className="flex-1">
                 <Txt className="text-[15px] font-bold" numberOfLines={1}>
-                  {me ? displayName(myProfile, me) : ""}
+                  {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
                 </Txt>
-                <Txt tone="sub" className="text-[12px]">
-                  {SIGNER_LABEL[mode]}
+                <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
+                  {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
                 </Txt>
               </View>
-            </View>
+              {signingAccounts.length > 1 ? (
+                <View className="flex-row items-center gap-[4px] rounded-full bg-chip px-[10px] py-[5px]">
+                  <Icon name="switch" size={14} tone="sub" />
+                  <Txt tone="sub" className="text-[12px] font-bold">
+                    {signingAccounts.length}
+                  </Txt>
+                </View>
+              ) : null}
+            </Pressable>
             <View className="flex-row px-[16px] py-[12px]" style={{ minHeight: isQuote ? 120 : 200 }}>
               <TextInput
                 ref={input}
@@ -391,7 +429,7 @@ export default function ComposeScreen() {
                 style={{
                   flex: 1,
                   color: colors.fg,
-                                    fontSize: 17,
+                  fontSize: 17,
                   lineHeight: 27,
                   padding: 0,
                   outlineWidth: 0,

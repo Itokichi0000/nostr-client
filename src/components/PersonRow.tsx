@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { setFollow } from "@/nostr/actions";
@@ -20,10 +21,11 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
   const canSign = useCanSign();
   const follows = useFollows();
   const contacts = useNDKSessionEvent(NDKKind.Contacts);
+  const profile = useProfileValue(pubkey);
   const [busy, setBusy] = useState(false);
   if (!canSign || pubkey === me) return null;
   const following = follows.has(pubkey);
-  const toggle = async () => {
+  const apply = async () => {
     setBusy(true);
     try {
       await setFollow(contacts, pubkey, !following);
@@ -36,6 +38,14 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
       setBusy(false);
     }
   };
+  // 外すときは、押しまちがいで外さないように確かめる（プロフィール画面と同じ）
+  const toggle = () =>
+    following
+      ? Alert.alert(`${displayName(profile, pubkey)} のフォローを外しますか？`, undefined, [
+          { text: "やめる", style: "cancel" },
+          { text: "外す", style: "destructive", onPress: apply },
+        ])
+      : apply();
   return (
     <Button
       size="sm"

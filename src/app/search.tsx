@@ -258,7 +258,7 @@ export default function SearchScreen() {
           <TextField
             value={input}
             onChangeText={setInput}
-            placeholder="search"
+            placeholder="言葉・名前・npub・#タグ"
             accessibilityLabel="検索する言葉"
             returnKeyType="search"
             onSubmitEditing={() => {

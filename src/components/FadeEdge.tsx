@@ -3,22 +3,24 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
+import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
 
 export function FadeEdge({ children, width = 28 }: { children: ReactNode; width?: number }) {
   const { colors } = useTheme();
+  const gid = useSvgId("fade-edge");
   return (
     <View>
       {children}
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, right: 0, width }}>
         <Svg width="100%" height="100%">
           <Defs>
-            <LinearGradient id="fade-edge" x1="0" y1="0" x2="1" y2="0">
+            <LinearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
               <Stop offset={0} stopColor={colors.panel} stopOpacity={0} />
               <Stop offset={1} stopColor={colors.panel} stopOpacity={1} />
             </LinearGradient>
           </Defs>
-          <Rect x={0} y={0} width="100%" height="100%" fill="url(#fade-edge)" />
+          <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${gid})`} />
         </Svg>
       </View>
     </View>

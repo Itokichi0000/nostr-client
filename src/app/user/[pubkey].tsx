@@ -4,15 +4,16 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 
 import { Button } from "@/components/Button";
+import { toast } from "@/components/overlay/Toast";
 import { ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, pubkeyFromInput } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
 import { setFollow } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
+import { mute, unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
 
 export default function UserScreen() {
@@ -23,11 +24,28 @@ export default function UserScreen() {
   const follows = useFollows();
   const contacts = useNDKSessionEvent(NDKKind.Contacts);
   const canSign = useCanSign();
-  const muted = usePrefs((s) => s.mutedPubkeys.includes(pubkey));
-  const toggleMute = usePrefs((s) => s.toggleMutedPubkey);
+  const { muted, listed } = useMuteState(pubkey);
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
+
+  // ミュート一覧（ほかのアプリと共有）に入っている人を外すときは、一覧を書き換えることをことわる
+  const toggleMute = (now: boolean, inList: boolean) => {
+    if (!now) {
+      mute(pubkey);
+      toast("ミュートしました（この端末だけ）");
+      return;
+    }
+    const run = () =>
+      unmute(pubkey)
+        .then(() => toast("ミュートを解除しました"))
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
+    if (!inList) return void run();
+    Alert.alert(`${name} のミュートを解除しますか？`, "ほかのアプリと共有しているミュート一覧（NIP-51）からも外します。", [
+      { text: "やめる", style: "cancel" },
+      { text: "解除する", onPress: run },
+    ]);
+  };
   const isMe = pubkey === me;
 
   const onFollow = async () => {
@@ -81,7 +99,7 @@ export default function UserScreen() {
                     disabled={!canSign}
                     onPress={() => router.push({ pathname: "/zap", params: { pubkey } })}
                   />
-                  <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(pubkey)} />
+                  <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(muted, listed)} />
                 </>
               )
             }

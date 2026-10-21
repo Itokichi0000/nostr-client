@@ -241,10 +241,12 @@ type Props = {
   top: number;
   /** 朝・昼（紙吹雪にする） */
   day: boolean;
+  /** 空が縮んでいる（一覧を読み進めている）あいだは上げずに取っておく */
+  paused?: boolean;
 };
 
 /** 空に重ねる演出の層。触っても下の空に届くように、自分では受け取らない */
-export function SkyShowLayer({ width, height, ceiling, top, day }: Props) {
+export function SkyShowLayer({ width, height, ceiling, top, day, paused = false }: Props) {
   const reduced = useReducedMotion();
   const pending = useSkyShows((s) => s.queue.length);
   const [focused, setFocused] = useState(false);
@@ -259,10 +261,10 @@ export function SkyShowLayer({ width, height, ceiling, top, day }: Props) {
 
   // 空が見えていて、いま何も上げていなければ、次のものを少し間をおいて上げる
   useEffect(() => {
-    if (!focused || current || pending === 0 || width === 0) return;
+    if (!focused || paused || current || pending === 0 || width === 0) return;
     const timer = setTimeout(() => setCurrent(takeSkyShow() ?? null), 600);
     return () => clearTimeout(timer);
-  }, [focused, current, pending, width]);
+  }, [focused, paused, current, pending, width]);
 
   const duration = current ? showDuration(current, reduced) : 0;
   useEffect(() => {

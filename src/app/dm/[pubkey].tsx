@@ -1,21 +1,23 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { Gallery } from "@/components/note/Gallery";
+import { Inline } from "@/components/note/NoteContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
-import { BodyText, Txt } from "@/components/Txt";
+import { BodyText, Txt, type Tone } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
+import { parseContent, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
@@ -41,6 +43,36 @@ const EMPTY: DmMessage[] = [];
 
 const IMAGE_URL = /https?:\/\/[^\s<>"]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"]*)?/gi;
 
+/** DM の文の中の 1 かたまり。投稿の参照は開けるリンクにする（DM の中には埋め込まない） */
+function DmSegment({ seg, tone }: { seg: Segment; tone: Tone }) {
+  switch (seg.type) {
+    case "text":
+    case "link":
+    case "mention":
+    case "hashtag":
+      return <Inline seg={seg} tone={tone} />;
+    case "emoji":
+      return `:${seg.shortcode}:`;
+    case "image":
+    case "video":
+      return <Inline seg={{ type: "link", url: seg.url }} tone={tone} />;
+    case "note":
+      return (
+        <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/thread/${seg.id}`)}>
+          [投稿]
+        </Txt>
+      );
+    case "address":
+      return (
+        <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/article/${seg.naddr}`)}>
+          [記事]
+        </Txt>
+      );
+    case "invoice":
+      return `${seg.pr.slice(0, 16)}…`;
+  }
+}
+
 function Bubble({ m, mine }: { m: DmMessage; mine: boolean }) {
   const { colors } = useTheme();
   // 画像の URL は吹き出しの下に画像として出す
@@ -51,6 +83,8 @@ function Bubble({ m, mine }: { m: DmMessage; mine: boolean }) {
   const code = m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "";
   const customs = useMyLists((s) => s.emojis);
   const stampUri = code ? (stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
+  // リンク・nostr: の参照・ハッシュタグを押せるようにする（タグは送られてこないので、絵文字は文字のまま）
+  const segments = useMemo(() => parseContent(body), [body]);
   return (
     <View
       style={{
@@ -82,7 +116,11 @@ function Bubble({ m, mine }: { m: DmMessage; mine: boolean }) {
             paddingHorizontal: 14,
           }}
         >
-          <BodyText tone={mine ? "panel" : "fg"}>{body}</BodyText>
+          <BodyText tone={mine ? "panel" : "fg"}>
+            {segments.map((seg, i) => (
+              <DmSegment key={i} seg={seg} tone={mine ? "panel" : "accent"} />
+            ))}
+          </BodyText>
         </Pressable>
       ) : null}
       {images.length > 0 ? (
@@ -109,14 +147,21 @@ export default function DmChatScreen() {
   const mediaServer = usePrefs((s) => s.mediaServer);
   const listRef = useRef<FlatList<Row>>(null);
 
-  // 開いている間は新着の触覚を鳴らさず、既読にする
+  // 見えている間だけ（上にプロフィールなどを重ねていないとき）新着の触覚を鳴らさず、既読にする
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      useDmStore.setState({ activePeer: peer });
+      return () => {
+        setFocused(false);
+        useDmStore.setState({ activePeer: null });
+      };
+    }, [peer]),
+  );
   useEffect(() => {
-    useDmStore.setState({ activePeer: peer });
-    return () => useDmStore.setState({ activePeer: null });
-  }, [peer]);
-  useEffect(() => {
-    markRead(peer);
-  }, [peer, messages.length]);
+    if (focused) markRead(peer);
+  }, [peer, messages.length, focused]);
 
   // 新しい順に並べ、inverted の一覧で下から積む
   const rows = useMemo(() => {
@@ -143,8 +188,14 @@ export default function DmChatScreen() {
         await sendDm(peer, body, emoji ? [["emoji", emoji.shortcode, emoji.url]] : []);
         usePrefs.getState().pushRecentEmoji({ label: stamp.label, url: stamp.custom?.url });
       } else {
-        await sendDm(peer, body);
+        // 送り始めたら入力欄を空にする（署名を待つあいだに次の文を打てるように）。送れなかったら元の文を戻す
         setText("");
+        try {
+          await sendDm(peer, body);
+        } catch (e) {
+          setText((t) => (t.trim() ? `${body}\n${t}` : body));
+          throw e;
+        }
       }
       feedback.sent();
       announce("送信しました");

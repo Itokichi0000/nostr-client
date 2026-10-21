@@ -13,6 +13,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
+import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
 import { GlobalKeys } from "@/components/GlobalKeys";
 import { WideFrame } from "@/components/WideFrame";
 import { useAccount } from "@/nostr/account";
@@ -88,6 +89,7 @@ function Shell() {
       </WideFrame>
       <ToastHost />
       <ActionSheetHost />
+      <UnlockPrompt />
       {pubkey ? <GlobalKeys /> : null}
     </View>
   );
