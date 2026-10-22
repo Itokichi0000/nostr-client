@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
-import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip04, nip17, nip19, nip44 } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip04, nip17, nip19, nip44, nip59 } from "nostr-tools";
 import WebSocket from "ws";
 
 import { fakeBolt11 } from "../fake-bolt11.mjs";
@@ -104,6 +104,25 @@ async function restartRelay(downMs = 1500) {
   await sleep(downMs);
   relayProc = await startRelay();
   await openSocket();
+}
+/**
+ * リレーを止めて戻したあと、アプリがつなぎ直すまで待つ。NDK が自分で戻すこともあれば、
+ * 「0/1 リレー」のままのこともある（そのときは「つなぎ直す」を押す）。「N/M リレー」は 5 秒ごとに数え直すので、まず 6 秒待つ
+ */
+async function reconnected(page) {
+  await sleep(6000);
+  await until(
+    async () => {
+      if (await visible(page, "1/1 リレー")) return true;
+      if (await visible(page, "0/1 リレー")) {
+        await page.getByText("0/1 リレー").filter({ visible: true }).first().click();
+        await page.getByText("切れているリレーをつなぎ直す").click();
+      }
+      return false;
+    },
+    "リレーが止まったあと、つなぎ直しても戻らない",
+    20_000,
+  );
 }
 function user(name) {
   const sk = generateSecretKey();
@@ -671,10 +690,7 @@ test("リレーが止まって戻ったら、「つなぎ直す」ですぐに�
   const page = await open(me);
   await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
   await restartRelay();
-  await until(() => visible(page, "0/1 リレー"), "リレーが止まったことが出ない");
-  await page.getByText("0/1 リレー").filter({ visible: true }).first().click();
-  await page.getByText("切れているリレーをつなぎ直す").click();
-  await until(() => visible(page, "1/1 リレー"), "つなぎ直しても戻らない", 8000);
+  await reconnected(page);
   return page;
 });
 
@@ -958,6 +974,73 @@ test("偽の Zap の受領（中のリクエストの署名が別人）は、通
   await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
   await until(() => visible(page, "21 sats"), "本物の Zap が通知に出ない", 15_000);
   if (await visible(page, "1,000,000 sats")) throw new Error("偽の Zap の受領が通知に出ている");
+  return page;
+});
+
+/**
+ * 時刻を決めた封筒（kind 1059）を作る。nostr-tools の wrapEvent は封筒の時刻をランダムにずらすので、
+ * 「新しい 500 件より前」を確かめるときはこちらで時刻を決める
+ */
+function wrapAt(sender, recipientPk, content, rumorAt, wrapCreatedAt) {
+  const rumor = nip59.createRumor({ kind: 14, created_at: rumorAt, content, tags: [["p", recipientPk]] }, sender.sk);
+  const seal = nip59.createSeal(rumor, sender.sk, recipientPk);
+  const rk = generateSecretKey();
+  const ck = nip44.getConversationKey(rk, recipientPk);
+  return finalizeEvent({ kind: 1059, created_at: wrapCreatedAt, tags: [["p", recipientPk]], content: nip44.encrypt(JSON.stringify(seal), ck) }, rk);
+}
+
+test("DM：相手が DM 用リレー（kind 10050）を公開していないと、会話に注意が出る", async () => {
+  const me = user("e2e-noinbox-me");
+  const peer = user("e2e-noinbox-peer");
+  const listed = user("e2e-inbox-peer");
+  await profile(peer);
+  await profile(listed);
+  await dmRelays(listed, [RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await until(() => visible(page, /DM を受け取るリレー（kind 10050）を公開していません/), "一覧のない相手に注意が出ない", 15_000);
+  // 公開している相手には出ない
+  await page.goto(`${BASE}/dm/${listed.pk}`);
+  await until(() => visible(page, "暗号化された会話（NIP-17）"), "会話が開かない");
+  await sleep(1500);
+  if (await visible(page, /公開していません/)) throw new Error("一覧のある相手にも注意が出ている");
+  return page;
+});
+
+test("DM：購読で読める数より前の DM は「もっと前の DM を読む」で読める", async () => {
+  const me = user("e2e-older-me");
+  const a = user("e2e-older-a");
+  const b = user("e2e-older-b");
+  await profile(a);
+  await profile(b);
+  // 新しい 519 件は a から、いちばん古い 1 件だけ b から（購読の limit 500 には入らない）
+  const base = now() - 60;
+  for (let i = 0; i < 519; i++) await sendRaw(wrapAt(a, me.pk, `msg ${i}`, base - i * 60, base - i * 60 - 5));
+  await sendRaw(wrapAt(b, me.pk, "いちばん古い DM", base - 519 * 60, base - 519 * 60 - 5));
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-older-a"), "DM の一覧に a が出ない", 30_000);
+  await until(async () => (await page.getByLabel(/^e2e-older-a/).first().getAttribute("aria-label"))?.includes("msg 0"), "a の会話がいちばん新しい文になっていない", 30_000);
+  if (await visible(page, "e2e-older-b")) throw new Error("購読だけで b の古い DM まで読めている（limit が効いていない）");
+  await page.getByLabel("もっと前の DM を読む").click();
+  await until(() => visible(page, "e2e-older-b"), "「もっと前の DM を読む」で古い DM が出ない", 30_000);
+  return page;
+});
+
+// リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
+test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
+  const me = user("e2e-redm-me");
+  const friend = user("e2e-redm-friend");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await restartRelay();
+  await reconnected(page);
+  // 購読を作り直す間（1.5 秒ほど）を待ってから送る
+  await sleep(3000);
+  await profile(friend);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "つなぎ直したあとの DM"));
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-redm-friend"), "つなぎ直したあとの DM が届かない（購読が戻っていない）", 15_000);
   return page;
 });
 

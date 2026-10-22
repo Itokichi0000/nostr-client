@@ -99,7 +99,9 @@ function Shell() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({ MPLUSRounded1c_800ExtraBold, MPLUSRounded1c_700Bold });
+  // Web 版では同梱の TTF（1 つ 3.5MB、2 つで 7MB）を読まず、public/index.html の Google Fonts（必要な文字の分だけ届く woff2）を使う。
+  // iPhone 版はアプリに同梱してあるので通信は要らない
+  const [fontsLoaded, fontError] = useFonts(Platform.OS === "web" ? {} : { MPLUSRounded1c_800ExtraBold, MPLUSRounded1c_700Bold });
   const [fontTimedOut, setFontTimedOut] = useState(false);
   const initNDK = useNDKInit();
   const ndkReady = useNDK().ndk === ndk;

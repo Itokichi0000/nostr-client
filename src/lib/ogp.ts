@@ -92,3 +92,53 @@ export function fetchPreview(url: string): Promise<LinkPreview | null> {
   }
   return p;
 }
+
+/** 画面に出てからこれだけ待ってから取りに行く（速くスクロールして通り過ぎた投稿の分は取らない） */
+const PREVIEW_DELAY_MS = 400;
+/** 同時に取りに行く数（スクロール中に何十ものページを一度に読みに行って、通信と CPU を食わないように） */
+const PREVIEW_CONCURRENCY = 2;
+let inFlight = 0;
+const waiting: (() => void)[] = [];
+
+function next() {
+  while (inFlight < PREVIEW_CONCURRENCY && waiting.length > 0) waiting.shift()!();
+}
+
+/**
+ * 投稿が画面に出ているあいだだけプレビューを取りに行く。返す関数で取りやめる（画面から消えたとき）。
+ * 覚えているものはすぐ返す
+ */
+export function watchPreview(url: string, onResult: (p: LinkPreview | null) => void): () => void {
+  let alive = true;
+  const cached = cache.get(url);
+  if (cached) {
+    cached.then((p) => alive && onResult(p));
+    return () => {
+      alive = false;
+    };
+  }
+  let started = false;
+  const run = () => {
+    if (!alive) return next();
+    started = true;
+    inFlight += 1;
+    fetchPreview(url)
+      .then((p) => alive && onResult(p))
+      .finally(() => {
+        inFlight -= 1;
+        next();
+      });
+  };
+  const timer = setTimeout(() => {
+    waiting.push(run);
+    next();
+  }, PREVIEW_DELAY_MS);
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+    if (!started) {
+      const i = waiting.indexOf(run);
+      if (i >= 0) waiting.splice(i, 1);
+    }
+  };
+}
