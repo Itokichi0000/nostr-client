@@ -1,9 +1,11 @@
 // 新しいアカウントを作る。鍵の生成・署名は NDK（NDKPrivateKeySigner）に任せ、自前の暗号処理はしない。
 // 作った鍵（nsec）は画面に出して控えてもらうだけで、ログや AsyncStorage には入れない（4章）
 import { NDKEvent, NDKKind, NDKPrivateKeySigner, NDKRelaySet } from "@nostr-dev-kit/ndk";
+import { useUserProfilesStore } from "@nostr-dev-kit/react";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
+import { rememberContacts } from "./actions";
 import { ndk } from "./ndk";
 
 export type NewKey = { nsec: string; npub: string; pubkey: string };
@@ -15,6 +17,12 @@ export function generateKey(): NewKey {
 }
 
 const PUBLISH_TIMEOUT_MS = 10_000;
+
+/** リレーに届くのを待たずに、作ったプロフィールを画面に出す（名前・アイコンがすぐ出るように） */
+export function showStarterProfile(pubkey: string, profile: { name: string; about?: string }) {
+  const name = profile.name.trim();
+  useUserProfilesStore.getState().setProfile(pubkey, { name, displayName: name, about: profile.about?.trim() || undefined });
+}
 
 /**
  * 始めるのに要るものを出す：プロフィール（kind 0）、リレー一覧（kind 10002）、DM を受け取るリレー（kind 10050）。
@@ -34,6 +42,8 @@ export async function publishStarterEvents(nsec: string, profile: { name: string
   const events = [
     new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(meta), tags: [], created_at: now }),
     new NDKEvent(ndk, { kind: NDKKind.RelayList, content: "", tags: appRelays.map((u) => ["r", u]), created_at: now }),
+    // フォロー一覧（kind 3）も空で作っておく。ないと、はじめてのフォローで「一覧が見つからない」になる
+    new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: now }),
     new NDKEvent(ndk, {
       kind: NDKKind.DirectMessageReceiveRelayList,
       content: "",
@@ -45,6 +55,7 @@ export async function publishStarterEvents(nsec: string, profile: { name: string
   // プロフィールが届かなかったときだけ失敗にする（リレー一覧はあとから設定で出し直せる）
   for (const [i, e] of events.entries()) {
     await e.sign(signer);
+    if (e.kind === NDKKind.Contacts) rememberContacts(e);
     const sent = e.publish(relaySet, PUBLISH_TIMEOUT_MS);
     if (i === 0) await sent;
     else await sent.catch(() => {});

@@ -203,8 +203,15 @@ async function openFresh({ width = 390, height = 844 } = {}) {
 
 /** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
 async function createAccount(page, name, password) {
-  await page.getByText("新しく作る", { exact: true }).filter({ visible: true }).last().click();
-  await page.getByLabel("名前", { exact: true }).fill(name);
+  // 上の「はじめての方：アカウントを作る」から入る（押したら、下にある「新しく作る」まで送られて見える）
+  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  const field = page.getByLabel("名前", { exact: true });
+  await until(async () => {
+    const box = await field.boundingBox().catch(() => null);
+    const vp = page.viewportSize();
+    return !!box && !!vp && box.y >= 0 && box.y + box.height <= vp.height;
+  }, "「アカウントを作る」を押しても、名前の欄が画面に見えない");
+  await field.fill(name);
   await page.getByText("鍵を作る").click();
   const npub = await page.getByText(/^npub1/).filter({ visible: true }).first().textContent();
   if (password) {
@@ -213,9 +220,9 @@ async function createAccount(page, name, password) {
   } else {
     await page.getByRole("checkbox", { name: /このブラウザに保存する/ }).click();
   }
-  // 控えたと答えるまでは始められない
-  if (await page.getByRole("button", { name: "このアカウントで始める" }).isEnabled().catch(() => false))
-    throw new Error("nsec を控える前に始められてしまう");
+  // 控えたと答えるまでは始められず、押すとそのわけをボタンのそばに出す
+  await page.getByRole("button", { name: "このアカウントで始める" }).click();
+  await until(() => visible(page, /にチェックを入れてください/), "控える前に押しても、わけを知らせない");
   await page.getByRole("checkbox", { name: "nsec を安全な場所に控えました" }).click();
   await page.getByRole("button", { name: "このアカウントで始める" }).click();
   return nip19.decode(npub.trim()).data;
@@ -395,7 +402,7 @@ test("新しいアカウントを作り、再読み込みしてもパスワー�
   const pk = await createAccount(page, "e2e-新しい人", "correct horse");
   await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
   await until(async () => (await query({ kinds: [0], authors: [pk] })).some((e) => JSON.parse(e.content).name === "e2e-新しい人"), "プロフィールがリレーに届かない");
-  if ((await query({ kinds: [10002, 10050], authors: [pk] })).length < 2) throw new Error("リレー一覧が届かない");
+  await until(async () => (await query({ kinds: [3, 10002, 10050], authors: [pk] })).length >= 3, "フォロー一覧・リレー一覧が届かない");
   await page.reload();
   await until(() => visible(page, "フォロー"), "再読み込みでログインが消えた");
   // 開き直したあと、最初に鍵を使うところでパスワードを聞く（DM の受信が先に頼むこともある）
@@ -509,6 +516,64 @@ test("♥ を 1 回押すといいね、もう一度押すと取り消し（確�
   if (await visible(page, "リアクション")) throw new Error("いいねで絵文字の画面が開いた");
   await page.getByLabel(/いいね済み。押すと取り消し/).filter({ visible: true }).first().click();
   await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度押しても取り消されない");
+  return page;
+});
+
+test("新しく作ったアカウントで、そのまま投稿・いいね・フォロー・DM ができる（小さな画面）", async () => {
+  const friend = user("e2e-friend");
+  await profile(friend);
+  const hello = await note(friend, "はじめまして、の相手", 60);
+  const page = await openFresh({ width: 375, height: 667 });
+  const pk = await createAccount(page, "e2e-はじめて", "first password");
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  await until(() => visible(page, "アカウントを作りました"), "作ったことを知らせない");
+  // 投稿
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("はじめての投稿");
+  // 開き直したので、鍵のパスワードを聞かれたら答える
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  const unlock = async () => {
+    if (await visible(page, "鍵のロックを解除")) {
+      await page.getByLabel("パスワード", { exact: true }).fill("first password");
+      await page.getByRole("button", { name: "解除" }).click();
+    }
+  };
+  await sleep(500);
+  await unlock();
+  await until(async () => (await query({ kinds: [1], authors: [pk] })).some((e) => e.content === "はじめての投稿"), "新しいアカウントで投稿できない", 15_000);
+  // いいね・フォロー（相手のプロフィールから）
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await unlock();
+  await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
+  await page.getByLabel(/^いいね \d+件。押すといいね/).filter({ visible: true }).first().click();
+  await sleep(300);
+  await unlock();
+  await until(async () => (await query({ kinds: [7], authors: [pk], "#e": [hello.id] })).length > 0, "新しいアカウントでいいねできない");
+  await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+  await sleep(300);
+  await unlock();
+  await until(async () => (await query({ kinds: [3], authors: [pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === friend.pk)), "新しいアカウントでフォローできない");
+  // DM
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await unlock();
+  await page.getByLabel("メッセージ", { exact: true }).fill("よろしくお願いします");
+  await page.getByLabel("送信", { exact: true }).click();
+  await sleep(300);
+  await unlock();
+  await until(async () => (await query({ kinds: [1059], "#p": [friend.pk] })).length > 0, "新しいアカウントで DM を送れない", 15_000);
+  return page;
+});
+
+test("フォロー一覧（kind 3）がまだないアカウントでも、確かめてからフォローできる", async () => {
+  const me = user("e2e-nofollows");
+  const other = user("e2e-first-follow");
+  await profile(other);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, "e2e-first-follow"), "プロフィールが出ない");
+  await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [3], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === other.pk)), "フォローできない");
+  if (!page.dialogs.some((d) => d.includes("フォロー一覧を新しく作りますか"))) throw new Error("空から作る前に確かめていない");
   return page;
 });
 

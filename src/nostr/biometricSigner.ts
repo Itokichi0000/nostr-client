@@ -50,12 +50,28 @@ export class NDKBiometricKeySigner implements NDKSigner {
   static async save(nsec: string, ndk?: NDK, _opts: { password?: string } = {}): Promise<NDKBiometricKeySigner> {
     const inner = new NDKPrivateKeySigner(nsec.trim());
     const pubkey = inner.pubkey;
-    await SecureStore.setItemAsync(keyName(pubkey), inner.privateKey, {
-      requireAuthentication: true,
-      authenticationPrompt: "秘密鍵を Keychain に保存します",
-      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    });
-    return new NDKBiometricKeySigner(pubkey, ndk);
+    if (!SecureStore.canUseBiometricAuthentication()) {
+      throw new Error("この iPhone で Face ID（またはパスコード）が使えないため、秘密鍵を保存できません。設定 →「Face ID とパスコード」を確かめてください");
+    }
+    try {
+      await SecureStore.setItemAsync(keyName(pubkey), inner.privateKey, {
+        requireAuthentication: true,
+        authenticationPrompt: "秘密鍵を Keychain に保存します",
+        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      });
+    } catch {
+      throw new Error("秘密鍵を Keychain に保存できませんでした。Face ID を許可しているか（設定 → Noroshi → Face ID）を確かめて、もう一度お試しください");
+    }
+    const signer = new NDKBiometricKeySigner(pubkey, ndk);
+    // 入れたばかりの鍵はすでに手元にあるので、続けての署名で Face ID を出さない
+    signer.keepUnlocked(inner);
+    return signer;
+  }
+
+  /** すでに手元にある鍵を、取り出したものとして持つ */
+  private keepUnlocked(inner: NDKPrivateKeySigner) {
+    this.unlocked = { signer: inner, until: Date.now() + UNLOCK_MS };
+    unlockedSigners.add(this);
   }
 
   /** 保存するかどうか（iPhone は Keychain にいつも保存する） */

@@ -11,7 +11,7 @@ import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, pubkeyFromInput } from "@/lib/format";
-import { setFollow } from "@/nostr/actions";
+import { changeFollow } from "@/components/followAction";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { mute, unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
@@ -51,7 +51,7 @@ export default function UserScreen() {
   const onFollow = async () => {
     setBusy(true);
     try {
-      await setFollow(contacts, pubkey, !following);
+      if (!(await changeFollow(contacts, pubkey, !following))) return;
       feedback.sent();
     } catch (e) {
       feedback.error();
