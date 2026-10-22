@@ -19,7 +19,13 @@ import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { useSvgId } from "@/lib/svgId";
-import { useAccount } from "@/nostr/account";
+import { useFollows } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
+
+import { useAccount, useCanSign } from "@/nostr/account";
+import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
+import { Avatar } from "./Avatar";
+import { openStatusSheet } from "./statusSheet";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
 import { openRelayStatus } from "./relayStatus";
@@ -134,6 +140,33 @@ type Props = {
   right?: ReactNode;
 };
 
+/** 丘の上に灯る、フォローの人の合図（アイコンと、小さな札） */
+function StatusBeacons({ statuses, width, top, me }: { statuses: Status[]; width: number; top: number; me: string | null }) {
+  const slot = width / statuses.length;
+  return (
+    <>
+      {statuses.map((s, i) => (
+        <Pressable
+          key={s.pubkey}
+          accessibilityRole="button"
+          accessibilityLabel={`合図：${s.text}`}
+          onPress={() => (s.pubkey === me ? openStatusSheet(me) : router.push(`/user/${s.pubkey}`))}
+          style={{ position: "absolute", left: i * slot + 8, top, width: slot - 16, alignItems: "center", gap: 3 }}
+        >
+          <View style={{ borderRadius: 999, boxShadow: "0 0 0 3px rgba(255,170,90,0.35), 0 0 14px rgba(255,160,80,0.85)" }}>
+            <Avatar pubkey={s.pubkey} size={26} border="accent" />
+          </View>
+          <View className="rounded-full px-[7px] py-[1px]" style={{ backgroundColor: "rgba(30,15,50,0.55)", maxWidth: slot - 16 }}>
+            <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+              {s.text}
+            </Txt>
+          </View>
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
 /** またたく星（夜だけ）。いくつかの星が、間をずらしてゆっくり明るくなったり暗くなったりする */
 function Twinkle({ x, y, delay }: { x: number; y: number; delay: number }) {
   const o = useSharedValue(0.15);
@@ -189,7 +222,14 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
   const { colors } = useTheme();
   const now = useNow();
   const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
-  const height = insets.top + 104;
+  // 空の合図（フォローの人と自分）。上げている人がいれば、空を少し高くして丘の上に並べる
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const follows = useFollows();
+  const watched = useMemo(() => new Set([...(me ? [me] : []), ...follows]), [me, follows]);
+  const statuses = useLiveStatuses(watched, 4);
+  const mine = useStatus(me ?? undefined);
+  const height = insets.top + (statuses.length > 0 ? 136 : 104);
   const [width, setWidth] = useState(0);
   const block = useBlockTip((s) => s.height);
   useBlockWatcher();
@@ -222,6 +262,20 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
           Noroshi
         </Txt>
         <View className="flex-row items-center gap-[8px]">
+          {me && canSign ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={mine ? `いまの合図：${mine.text}。押すと変える` : "空に合図を上げる"}
+              onPress={() => openStatusSheet(me)}
+              className="h-[28px] max-w-[130px] flex-row items-center gap-[4px] rounded-full px-[10px]"
+              style={{ backgroundColor: mine ? "rgba(255,138,61,0.85)" : "rgba(0,0,0,0.25)" }}
+            >
+              {mine ? null : <Icon name="smile" size={13} tone="panel" />}
+              <Txt className="text-[12px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+                {mine ? mine.text : "合図"}
+              </Txt>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。押すとリレーごとの状態`}
@@ -237,6 +291,7 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
           {right}
         </View>
       </View>
+      {statuses.length > 0 && width > 0 && !compact ? <StatusBeacons statuses={statuses} width={width} top={height - 72} me={me} /> : null}
     </Animated.View>
   );
 }

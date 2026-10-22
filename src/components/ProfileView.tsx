@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
@@ -15,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
+import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
@@ -22,6 +23,7 @@ import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
+import { Diary } from "./Diary";
 import { Loading } from "./Cursor";
 import { Icon } from "./icons/Icon";
 import { ImageViewer, type Img } from "./note/Gallery";
@@ -74,11 +76,12 @@ function InfoRow({ icon, text, onPress }: { icon: "globe" | "zap"; text: string;
   );
 }
 
-type Tab = "notes" | "all" | "media";
+type Tab = "notes" | "all" | "media" | "diary";
 const TABS: { id: Tab; label: string }[] = [
   { id: "notes", label: "投稿" },
   { id: "all", label: "返信も" },
   { id: "media", label: "画像" },
+  { id: "diary", label: "日記" },
 ];
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
@@ -209,6 +212,10 @@ function ProfileHeader({
   );
   const followsMe = !!me && me !== pubkey && following.includes(me);
 
+  // 空の合図（NIP-38）。フォローしていない人は、開いたときに取りに行く
+  const status = useStatus(pubkey);
+  useEffect(() => fetchStatus(pubkey), [pubkey]);
+
   const copyNpub = () => Clipboard.setStringAsync(npub).then(() => toast("npub をコピーしました"));
 
   return (
@@ -226,6 +233,14 @@ function ProfileHeader({
             <Avatar pubkey={pubkey} size={84} border="panel" />
           </Pressable>
           <View className="flex-1 flex-row flex-wrap items-center gap-[6px] pb-[4px]">
+            {status ? (
+              <View className="flex-row items-center gap-[4px] rounded-full bg-soft px-[10px] py-[3px]">
+                <Icon name="flame" size={12} tone="accent" />
+                <Txt tone="accent" className="text-[12px] font-bold" numberOfLines={1}>
+                  {status.text}
+                </Txt>
+              </View>
+            ) : null}
             {followsMe ? (
               <View className="rounded-full bg-chip px-[10px] py-[3px]">
                 <Txt tone="sub" className="text-[11.5px] font-bold">
@@ -320,7 +335,7 @@ function ProfileHeader({
         <PinnedNotes pubkey={pubkey} />
       </View>
 
-      {/* 投稿・返信も・画像の切り替え */}
+      {/* 投稿・返信も・画像・日記の切り替え */}
       <View className="flex-row border-b border-line">
         {TABS.map((t) => {
           const selected = tab === t.id;
@@ -481,6 +496,13 @@ export function ProfileView({
   );
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
+  if (tab === "diary")
+    return (
+      <ScrollView>
+        {header}
+        <Diary pubkey={pubkey} />
+      </ScrollView>
+    );
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (

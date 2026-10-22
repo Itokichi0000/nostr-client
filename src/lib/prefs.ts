@@ -21,6 +21,10 @@ type Prefs = {
   setUseNip65Relays: (on: boolean) => void;
   /** フェーズ5：本文にこの言葉を含む投稿を隠す */
   mutedWords: string[];
+  /** キーワード通知：この言葉を含む投稿が上がったら「通知」に出す（だれの投稿でも） */
+  alertWords: string[];
+  addAlertWord: (word: string) => void;
+  removeAlertWord: (word: string) => void;
   /** フェーズ5：この人の投稿を隠す（端末内だけのミュート） */
   mutedPubkeys: string[];
   /** プッシュ通知の種類ごとのオン・オフ */
@@ -81,6 +85,13 @@ export const usePrefs = create<Prefs>()(
       setUseNip65Relays: (useNip65Relays) => set({ useNip65Relays }),
       mutedWords: [],
       mutedPubkeys: [],
+      alertWords: [],
+      addAlertWord: (word) =>
+        set((s) => {
+          const w = word.trim();
+          return !w || s.alertWords.some((x) => x.toLowerCase() === w.toLowerCase()) ? s : { alertWords: [...s.alertWords, w].slice(0, 10) };
+        }),
+      removeAlertWord: (word) => set((s) => ({ alertWords: s.alertWords.filter((w) => w !== word) })),
       notify: { reaction: true, reply: true, mention: true, repost: true, zap: true, dm: true },
       lastFeed: "follow",
       setLastFeed: (lastFeed) => set({ lastFeed }),

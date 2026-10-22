@@ -1,19 +1,20 @@
 // ログイン中に裏で動かすもの：通知の購読、DM の受信、プッシュ通知の登録、通知タップの受け取り
 import { NDKKind, NDKRelayList } from "@nostr-dev-kit/ndk";
-import { useNDKSessionEvent } from "@nostr-dev-kit/react";
+import { useFollows, useNDKSessionEvent } from "@nostr-dev-kit/react";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount, useAccounts, useCanSign } from "./account";
-import { refreshAlerts, startAlerts, stopAlerts } from "./alerts";
+import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { resumeDms, startDmSync, stopDmSync } from "./dm/store";
 import { startLists, stopLists } from "./lists";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { holdRelay } from "./relayUse";
+import { stopStatuses, watchStatuses } from "./status";
 import { applyRelays } from "./userRelays";
 
 export function Services() {
@@ -51,6 +52,19 @@ export function Services() {
     startAlerts(me);
     return () => stopAlerts();
   }, [me]);
+
+  // キーワード通知：言葉が変わったら購読し直す（startAlerts の中でも始まる）
+  const alertWords = usePrefs((s) => s.alertWords);
+  useEffect(() => {
+    if (me) startKeywordAlerts(me, alertWords);
+  }, [me, alertWords]);
+
+  // 空の合図（NIP-38）：フォローしている人と自分のいまの様子
+  const follows = useFollows();
+  useEffect(() => {
+    if (!me) return stopStatuses();
+    watchStatuses([me, ...follows]);
+  }, [me, follows]);
 
   // ピン留め・ブックマーク・絵文字のリスト
   useEffect(() => {

@@ -9,6 +9,7 @@ import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
+import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
@@ -115,6 +116,7 @@ function usePeopleLists(me: string | null) {
   }, [events]);
 }
 
+const NO_EVENTS: NDKEvent[] = [];
 const onlyJapanese = (e: NDKEvent) => JAPANESE_TEXT.test(e.content);
 /** 返信を出さない設定のとき、ほかの人への返信を隠す（自分の連投＝自分への返信は残す） */
 const noReplies = (e: NDKEvent) => {
@@ -205,6 +207,7 @@ export default function FeedScreen() {
     { id: "topic", label: "₿ ビットコイン" },
     ...lists.map((l) => ({ id: l.id, label: l.label })),
   ];
+  const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
 
@@ -274,6 +277,8 @@ export default function FeedScreen() {
         <NoteList
           feed={notes}
           onScrolled={onScrolled}
+          readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
+          header={feed === "follow" ? <Campfires fires={fires} /> : undefined}
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

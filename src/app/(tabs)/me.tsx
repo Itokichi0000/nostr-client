@@ -28,6 +28,7 @@ export default function MeScreen() {
                   <Button icon="bookmark" label="ブックマーク" onPress={() => router.push("/bookmarks")} />
                 </>
               ) : null}
+              <Button icon="users" label="星座" onPress={() => router.push("/constellation")} />
               <Button
                 icon="switch"
                 label={accounts.length > 1 ? `${accounts.length} アカウント` : "アカウント"}

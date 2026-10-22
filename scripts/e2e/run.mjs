@@ -23,6 +23,11 @@ const OUT = path.join(ROOT, ".e2e-out");
 const RELAY_PORT = 7781;
 const WEB_PORT = 8781;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
+/** 認証（NIP-42）が要る DM 用リレーのまね（AUTH=1 のテスト用リレー） */
+const AUTH_RELAY_PORT = 7782;
+const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
+/** だれも待っていないリレー（届かない DM 用リレーのまね） */
+const DEAD_RELAY = "ws://localhost:7799";
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 
@@ -66,12 +71,12 @@ function serve() {
   return new Promise((resolve) => server.listen(WEB_PORT, () => resolve(server)));
 }
 
-async function startRelay() {
-  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(RELAY_PORT) }, stdio: "ignore" });
+async function startRelay(port = RELAY_PORT, env = {}) {
+  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(port), ...env }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       await new Promise((resolve, reject) => {
-        const ws = new WebSocket(RELAY);
+        const ws = new WebSocket(`ws://localhost:${port}`);
         ws.on("open", () => (ws.close(), resolve()));
         ws.on("error", reject);
       });
@@ -151,6 +156,50 @@ async function sendRaw(event) {
     socket.send(JSON.stringify(["EVENT", event]));
   });
 }
+/** 認証の要るリレーに u として認証してから、送る・読む */
+async function withAuth(u, fn) {
+  const ws = new WebSocket(AUTH_RELAY);
+  const inbox = [];
+  ws.on("message", (d) => inbox.push(JSON.parse(String(d))));
+  await new Promise((r) => ws.on("open", r));
+  const wait = async (pred, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const i = inbox.findIndex(pred);
+      if (i >= 0) return inbox.splice(i, 1)[0];
+      await sleep(30);
+    }
+    throw new Error("認証の要るリレーが返事をしない");
+  };
+  const [, challenge] = await wait((m) => m[0] === "AUTH");
+  const auth = finalizeEvent({ kind: 22242, created_at: now(), content: "", tags: [["relay", AUTH_RELAY], ["challenge", challenge]] }, u.sk);
+  ws.send(JSON.stringify(["AUTH", auth]));
+  await wait((m) => m[0] === "OK" && m[1] === auth.id);
+  const api = {
+    send: async (event) => {
+      ws.send(JSON.stringify(["EVENT", event]));
+      const ok = await wait((m) => m[0] === "OK" && m[1] === event.id);
+      if (!ok[2]) throw new Error(`認証の要るリレーが受け取らない：${ok[3]}`);
+    },
+    query: async (filter) => {
+      const id = `a${Math.random().toString(36).slice(2)}`;
+      ws.send(JSON.stringify(["REQ", id, filter]));
+      const got = [];
+      for (;;) {
+        const m = await wait((x) => x[1] === id);
+        if (m[0] === "EVENT") got.push(m[2]);
+        else return got;
+      }
+    },
+  };
+  try {
+    return await fn(api);
+  } finally {
+    ws.close();
+  }
+}
+/** DM を受け取るリレー（kind 10050）を出す */
+const dmRelays = (u, urls) => publish(u, { kind: 10050, tags: urls.map((r) => ["relay", r]) });
 const profile = (u) => publish(u, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: u.name }) });
 const contacts = (u, people) => publish(u, { kind: 3, tags: people.map((p) => ["p", p.pk]) });
 const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - ago, content });
@@ -623,16 +672,227 @@ test("リレーが止まって戻ったら、「つなぎ直す」ですぐに�
 
 // ─── 実行 ─────────────────────────────────────────────────
 
+test("ここまで読んだ：開き直すと、前に読んだところに印が付く", async () => {
+  const me = user("e2e-mark");
+  const a = user("e2e-mark-a");
+  await profile(a);
+  for (let i = 1; i <= 3; i++) await note(a, `前に読んだ投稿 ${i}`, 600 + i * 10);
+  await contacts(me, [a]);
+  const page = await open(me);
+  await until(() => visible(page, "前に読んだ投稿 1"), "ホームに投稿が出ない", 15_000);
+  await sleep(1200);
+  // 閉じているあいだに新しい投稿が 2 つ
+  await note(a, "あとから来た投稿 1", 30);
+  await note(a, "あとから来た投稿 2", 20);
+  await page.reload();
+  await until(() => visible(page, "あとから来た投稿 2"), "開き直しても新しい投稿が出ない", 15_000);
+  await until(() => visible(page, "ここまで読んだ · この上に 2 件"), "「ここまで読んだ」の印が出ない");
+  return page;
+});
+
+test("焚き火：フォローの 2 人が同じハッシュタグで話すと、ホームに火が付く", async () => {
+  const me = user("e2e-fire");
+  const a = user("e2e-fire-a");
+  const b = user("e2e-fire-b");
+  await Promise.all([profile(a), profile(b)]);
+  await publish(a, { kind: 1, created_at: now() - 300, content: "今日は #e2efire の日", tags: [["t", "e2efire"]] });
+  await publish(b, { kind: 1, created_at: now() - 200, content: "わたしも #e2efire", tags: [["t", "e2efire"]] });
+  await contacts(me, [a, b]);
+  const page = await open(me);
+  await until(() => visible(page, "#e2efire"), "焚き火が出ない", 15_000);
+  if (!(await visible(page, "2 人"))) throw new Error("焚き火の人数が出ない");
+  await page.getByLabel("#e2efire、2人").click();
+  await until(() => visible(page, "わたしも #e2efire"), "焚き火を押しても話題の投稿が開かない");
+  return page;
+});
+
+test("空の合図：上げるとリレーに届き、フォローの人の合図は空に灯る", async () => {
+  const me = user("e2e-status");
+  const friend = user("e2e-status-f");
+  await profile(friend);
+  await publish(friend, { kind: 30315, content: "💻 作業中", tags: [["d", "general"], ["expiration", String(now() + 3600)]] });
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await until(() => visible(page, "💻 作業中"), "フォローの人の合図が空に出ない", 15_000);
+  await page.getByLabel("空に合図を上げる").click();
+  await page.getByLabel("☕ 休憩中（30 分）").click();
+  await until(async () => (await query({ kinds: [30315], authors: [me.pk] })).some((e) => e.content === "☕ 休憩中"), "合図がリレーに届かない");
+  const [ev] = await query({ kinds: [30315], authors: [me.pk] });
+  if (!ev.tags.some((t) => t[0] === "expiration")) throw new Error("合図に消える時刻（expiration）が付いていない");
+  await until(() => visible(page, "☕ 休憩中"), "自分の合図が空に出ない");
+  return page;
+});
+
+test("今日のハイライト：反応の多い投稿から並ぶ", async () => {
+  const me = user("e2e-hl");
+  const a = user("e2e-hl-a");
+  const fans = [user("e2e-hl-1"), user("e2e-hl-2"), user("e2e-hl-3")];
+  await profile(a);
+  const quiet = await note(a, "ハイライト：少し反応", 3000);
+  const loud = await note(a, "ハイライト：大人気", 2000);
+  await note(a, "ハイライト：反応なし", 1000);
+  for (const f of fans) await publish(f, { kind: 7, content: "+", tags: [["e", loud.id], ["p", a.pk]] });
+  await publish(fans[0], { kind: 7, content: "+", tags: [["e", quiet.id], ["p", a.pk]] });
+  await contacts(me, [a]);
+  const page = await open(me);
+  await page.getByLabel("今日のハイライト").filter({ visible: true }).first().click();
+  await until(() => visible(page, "ハイライト：少し反応"), "ハイライトが出ない", 15_000);
+  const order = await page.evaluate(() => {
+    const t = document.body.innerText;
+    return [t.indexOf("ハイライト：大人気"), t.indexOf("ハイライト：少し反応"), t.indexOf("ハイライト：反応なし")];
+  });
+  if (!(order[0] >= 0 && order[0] < order[1])) throw new Error(`反応の多い順に並んでいない（${order}）`);
+  if (order[2] >= 0) throw new Error("反応のない投稿までハイライトに出ている");
+  return page;
+});
+
+test("キーワード通知：決めた言葉を含む投稿が、知らない人のものでも通知に出る", async () => {
+  const me = user("e2e-kw");
+  const stranger = user("e2e-kw-s");
+  await profile(stranger);
+  const page = await open(me, { prefs: { alertWords: ["のろしテスト語"] } });
+  await sleep(1500);
+  await note(stranger, "今日は のろしテスト語 について話します");
+  await note(stranger, "関係のない投稿");
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "今日は のろしテスト語 について話します"), "言葉を含む投稿が通知に出ない");
+  await page.getByText("言葉", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "が「のろしテスト語」について"), "「言葉」の絞り込みに出ない");
+  if (await visible(page, "関係のない投稿")) throw new Error("言葉を含まない投稿まで通知に出た");
+  return page;
+});
+
+test("連投：長い文を分けて、返信でつなげて上げる", async () => {
+  const me = user("e2e-thread");
+  const page = await open(me);
+  const long = Array.from({ length: 4 }, (_, i) => `第${i + 1}段落。` + "のろしは丘から丘へ運ばれていく。".repeat(10)).join("\n\n");
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill(long);
+  await page.getByRole("switch", { name: /連投にする/ }).click();
+  const button = page.getByText(/^\d つ連投する$/).filter({ visible: true }).first();
+  const label = await button.textContent();
+  const n = Number(label.match(/\d/)[0]);
+  if (n < 2) throw new Error(`分ける数がおかしい：${label}`);
+  await button.click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).length === n, `${n} つの投稿がリレーに届かない`, 20_000);
+  const events = (await query({ kinds: [1], authors: [me.pk] })).sort((a, b) => a.created_at - b.created_at || 0);
+  const first = events.find((e) => e.content.includes(`(1/${n})`));
+  if (!first || first.tags.some((t) => t[0] === "e")) throw new Error("1 つ目が返信になっている");
+  for (let i = 2; i <= n; i++) {
+    const ev = events.find((e) => e.content.includes(`(${i}/${n})`));
+    const prev = events.find((e) => e.content.includes(`(${i - 1}/${n})`));
+    if (!ev?.tags.some((t) => t[0] === "e" && t[1] === prev?.id)) throw new Error(`${i} つ目が ${i - 1} つ目への返信になっていない`);
+  }
+  if (events.some((e) => [...e.content].length > 320)) throw new Error("長すぎる投稿がある");
+  return page;
+});
+
+test("星座：よく反応しあう人が、星として出る", async () => {
+  const me = user("e2e-star");
+  const close = user("e2e-star-close");
+  const far = user("e2e-star-far");
+  await Promise.all([profile(close), profile(far)]);
+  const c = await note(close, "仲よし", 500);
+  const f = await note(far, "たまに", 500);
+  for (let i = 0; i < 3; i++) await publish(me, { kind: 7, content: "+", created_at: now() - 100 - i, tags: [["e", c.id], ["p", close.pk]] });
+  await publish(me, { kind: 7, content: "+", tags: [["e", f.id], ["p", far.pk]] });
+  await publish(close, { kind: 7, content: "+", tags: [["e", (await note(me, "わたしの投稿", 400)).id], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/constellation`);
+  await until(() => visible(page, "あなたから 3 · あなたへ 1"), "よく反応しあう人が星座に出ない", 15_000);
+  // 名前は読み込めたものから出るので、両方の名前が出てから並びを見る
+  await until(async () => {
+    const t = await page.evaluate(() => document.body.innerText);
+    return t.includes("e2e-star-far") && t.indexOf("e2e-star-close") < t.indexOf("e2e-star-far");
+  }, "反応の多い人が先に並んでいない");
+  return page;
+});
+
+test("のろし日記：プロフィールの「日記」に、投稿した日と数が出る", async () => {
+  const me = user("e2e-diary");
+  await profile(me);
+  await note(me, "今日の 1", 60);
+  await note(me, "今日の 2", 30);
+  await note(me, "おととい", 2 * 86400);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await page.getByRole("tab", { name: "日記" }).click();
+  await until(() => visible(page, "のろし日記"), "日記が開かない");
+  await until(() => visible(page, "3 本"), "この 1 年の投稿数が出ない");
+  if (!(await page.getByText("2 日").count())) throw new Error("投稿した日の数が出ない");
+  return page;
+});
+
+test("DM：相手の DM 用リレーが認証（NIP-42）を求めても送れる", async () => {
+  const me = user("e2e-dmauth-me");
+  const peer = user("e2e-dmauth-peer");
+  await profile(peer);
+  await dmRelays(peer, [AUTH_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("認証の要るリレーへ");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    () =>
+      withAuth(peer, async (r) =>
+        (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "認証の要るリレーへ"),
+      ),
+    "相手の DM 用リレー（認証が要る）に DM が届かない",
+    20_000,
+  );
+  await until(() => visible(page, "送信済み"), "送れたのに「送信済み」にならない");
+  return page;
+});
+
+test("DM：自分の DM 用リレーが認証を求めても、届いた DM を読める", async () => {
+  const me = user("e2e-dminbox-me");
+  const friend = user("e2e-dminbox-friend");
+  await profile(friend);
+  await dmRelays(me, [AUTH_RELAY]);
+  await withAuth(friend, (r) => r.send(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "認証の要るリレーから届いた DM")));
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "認証の要るリレーから届いた DM"), "自分の DM 用リレー（認証が要る）の DM が読めない", 20_000);
+  return page;
+});
+
+test("DM：送れなかったメッセージは消えずに残り、押すと送り直せる", async () => {
+  const me = user("e2e-dmfail-me");
+  const peer = user("e2e-dmfail-peer");
+  await profile(peer);
+  await dmRelays(peer, [DEAD_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("届かないかもしれない DM");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "届かないかもしれない DM"), "送った文が吹き出しに出ない", 3000);
+  await until(() => visible(page, "送信中"), "送っているあいだ「送信中」と出ない", 3000);
+  await until(() => visible(page, /送れませんでした/), "届かなかったことを吹き出しに出さない", 30_000);
+  if (page.dialogs.length > 0) throw new Error(`ダイアログで知らせている：${page.dialogs[0]}`);
+  // 相手が DM 用リレーを直したら、送り直すと届く
+  await dmRelays(peer, [RELAY]);
+  await page.getByText(/送れませんでした/).filter({ visible: true }).first().click();
+  await page.getByText("もう一度送る", { exact: true }).filter({ visible: true }).first().click();
+  await until(
+    async () => (await query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "届かないかもしれない DM"),
+    "送り直しても届かない",
+    20_000,
+  );
+  await until(() => visible(page, "送信済み"), "送り直して届いたのに「送信済み」にならない");
+  return page;
+});
+
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();
   fs.mkdirSync(OUT, { recursive: true });
   const server = await serve();
   relayProc = await startRelay();
+  const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
   await openSocket();
   browser = await chromium.launch();
   let failed = 0;
   for (const t of tests) {
-    if (only && !t.name.includes(only)) continue;
+    if (only && !only.split("|").some((o) => t.name.includes(o))) continue;
     const started = Date.now();
     let page;
     try {
@@ -654,6 +914,7 @@ async function main() {
   await browser.close();
   socket.close();
   relayProc.kill();
+  authRelayProc.kill();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);
   process.exit(failed === 0 ? 0 : 1);

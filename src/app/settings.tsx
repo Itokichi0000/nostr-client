@@ -167,6 +167,7 @@ export default function SettingsScreen() {
   const [relayError, setRelayError] = useState<string | null>(null);
   const [nwc, setNwc] = useState("");
   const [word, setWord] = useState("");
+  const [alertWord, setAlertWord] = useState("");
   // 起動時のモード（切り替えは再起動後に反映）
   const [bootMode] = useState(prefs.relayMode);
 
@@ -504,6 +505,28 @@ export default function SettingsScreen() {
                 ))}
               </View>
               <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
+            </Group>
+
+            <Group title="キーワード通知" icon="bell">
+              <TextField
+                value={alertWord}
+                onChangeText={setAlertWord}
+                placeholder="知りたい言葉（例：ビットコイン、自分の名前）"
+                accessibilityLabel="通知する言葉"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  prefs.addAlertWord(alertWord);
+                  setAlertWord("");
+                }}
+              />
+              <View className="flex-row flex-wrap gap-[6px]">
+                {prefs.alertWords.map((w) => (
+                  <Button key={w} label={`${w} ×`} size="sm" icon="bell" accessibilityHint="押すと外します" onPress={() => prefs.removeAlertWord(w)} />
+                ))}
+              </View>
+              <Note>
+                この言葉を含む投稿が上がると、フォローしていない人のものでも「通知」の「言葉」に出ます（10 個まで）。アプリを開いているあいだの新着と、検索リレー（NIP-50）で見つかったこの 1 日の投稿です。
+              </Note>
             </Group>
 
             <Group title="ミュート" icon="mute">

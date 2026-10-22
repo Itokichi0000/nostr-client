@@ -15,6 +15,7 @@ import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useNow } from "@/lib/clock";
+import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import {
   markAlertsSeen,
@@ -28,12 +29,13 @@ import { useNote } from "@/nostr/eventCache";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
-type Filter = "all" | "like" | "reply" | "zap";
+type Filter = "all" | "like" | "reply" | "zap" | "keyword";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "all", label: "すべて", icon: "bell" },
   { id: "reply", label: "返信・メンション", icon: "reply" },
   { id: "like", label: "リアクション", icon: "smile" },
   { id: "zap", label: "Zap", icon: "zap" },
+  { id: "keyword", label: "言葉", icon: "search" },
 ];
 
 const TYPE_LABEL: Record<AlertType, string> = {
@@ -43,6 +45,7 @@ const TYPE_LABEL: Record<AlertType, string> = {
   repost: "リポスト",
   mention: "メンション",
   quote: "引用",
+  keyword: "キーワード",
 };
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
@@ -52,6 +55,7 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   repost: { icon: "repost", bg: "#3fb27f" },
   mention: { icon: "at", bg: "#8a5cf6" },
   quote: { icon: "quote", bg: "#8a5cf6" },
+  keyword: { icon: "search", bg: "#ff8a3d" },
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -109,6 +113,8 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           ? "が Zap"
           : item.type === "quote"
             ? "が引用"
+            : item.type === "keyword"
+              ? `が「${item.word ?? ""}」について`
             : item.type === "reply"
               ? "が返信"
               : "がメンション";
@@ -157,12 +163,34 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             {item.text ? `「${item.text}」` : ""}
           </Txt>
         ) : null}
-        {item.type === "reply" || item.type === "mention" || item.type === "quote" ? (
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" ? (
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
         ) : null}
-        {item.type !== "reply" && item.type !== "mention" ? <TargetQuote id={item.targetId} /> : null}
+        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" ? <TargetQuote id={item.targetId} /> : null}
       </View>
     </Pressable>
+  );
+}
+
+/** 通知を「今日・昨日・この 1 週間・それより前」に分ける */
+function bucketOf(at: number, now: number): string {
+  const start = new Date(now * 1000);
+  start.setHours(0, 0, 0, 0);
+  const today = start.getTime() / 1000;
+  if (at >= today) return "今日";
+  if (at >= today - 86400) return "昨日";
+  if (at >= today - 6 * 86400) return "この 1 週間";
+  return "それより前";
+}
+
+function SectionLabel({ label }: { label: string }) {
+  return (
+    <View className="flex-row items-center gap-[8px] px-[16px] pb-[4px] pt-[12px]">
+      <Txt round tone="sub" className="text-[12px]">
+        {label}
+      </Txt>
+      <View className="h-px flex-1 bg-line" />
+    </View>
   );
 }
 
@@ -173,6 +201,9 @@ export default function AlertsScreen() {
   const newCount = useNewAlertCount();
   const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");
+  // 「言葉」の絞り込みは、キーワード通知を使っているときだけ出す
+  const hasWords = usePrefs((s) => s.alertWords.length > 0);
+  const filters = useMemo(() => FILTERS.filter((f) => f.id !== "keyword" || hasWords), [hasWords]);
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
@@ -199,6 +230,19 @@ export default function AlertsScreen() {
     [items, filter, muted],
   );
 
+  // まとまりの最初の通知の上に、見出しを出す
+  const now = useNow();
+  const sections = useMemo(() => {
+    const heads = new Map<string, string>();
+    let last = "";
+    for (const i of list) {
+      const b = bucketOf(i.createdAt, now);
+      if (b !== last) heads.set(i.key, b);
+      last = b;
+    }
+    return heads;
+  }, [list, now]);
+
   return (
     <View className="flex-1">
       <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
@@ -209,7 +253,7 @@ export default function AlertsScreen() {
             style={{ flexGrow: 0 }}
             contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
           >
-            {FILTERS.map((f) => (
+            {filters.map((f) => (
               <Button
                 key={f.id}
                 label={f.label}
@@ -250,18 +294,31 @@ export default function AlertsScreen() {
             />
           }
           keyExtractor={(i) => i.key}
-          renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
-          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) => (
-            <DashedLine
-              inset={72}
-              tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
-            />
+          extraData={sections}
+          renderItem={({ item }) => (
+            <>
+              {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
+              <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
+            </>
           )}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
+            // 見出しの前には線を引かない
+            trailingItem && sections.has(trailingItem.key) ? null : (
+              <DashedLine
+                inset={72}
+                tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+              />
+            )
+          }
           ListEmptyComponent={
             ready ? (
               <EmptyState
                 title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
-                body="いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                body={
+                  filter === "keyword"
+                    ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                    : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                }
               />
             ) : (
               <SkeletonRows count={6} />
