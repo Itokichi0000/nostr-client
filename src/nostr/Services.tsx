@@ -1,6 +1,6 @@
 // ログイン中に裏で動かすもの：通知の購読、DM の受信、プッシュ通知の登録、通知タップの受け取り
 import { NDKKind, NDKRelayList } from "@nostr-dev-kit/ndk";
-import { useFollows, useNDKSessionEvent } from "@nostr-dev-kit/react";
+import { useFollows, useNDKSessionEvent, useNDKSessionSigners } from "@nostr-dev-kit/react";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
 
@@ -10,10 +10,12 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
-import { resumeDms, startDmSync, stopDmSync } from "./dm/store";
+import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
+import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
+import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
 import { stopStatuses, watchStatuses } from "./status";
@@ -81,7 +83,18 @@ export function Services() {
     return () => stopDmSync();
   }, [me, canSign]);
 
+  // 署名者ができる前に届いた DM（起動直後・アカウントの切り替え中）は待たせてあるので、できたら続けて読む
+  const signers = useNDKSessionSigners();
+  useEffect(() => {
+    signerReadyForDms();
+  }, [signers, me]);
+
   useEffect(() => listenForTaps(), []);
+
+  // iPhone 版の SQLite キャッシュは消さないと増え続けて遅くなるので、1 日に 1 回古いものを消す
+  useEffect(() => {
+    if (me) scheduleCachePrune(me);
+  }, [me]);
 
   // 偽の署名のイベントを何度も送ってきたリレーを切ったら、そのことを知らせる
   useEffect(
@@ -107,6 +120,7 @@ export function Services() {
         return;
       }
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
+        markResumed();
         refreshAlerts();
         resumeDms();
       }
@@ -114,6 +128,9 @@ export function Services() {
     });
     return () => sub.remove();
   }, []);
+
+  // アプリを開いたままリレーの接続が切れて戻ったときも、通知の購読を作り直す（DM は store が自分で受ける）
+  useEffect(() => onReconnect(refreshAlerts), []);
 
   // 通知サーバーが見張るリレー：自分の読み込みリレー（NIP-65）＋ DM 用リレー（kind 10050）
   const watchRelays = useMemo(() => {

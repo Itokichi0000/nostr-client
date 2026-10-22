@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 
 import { useAccount } from "./account";
 import { ndk } from "./ndk";
+import { onReconnect } from "./reconnect";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { forgetWatched, watchStats } from "./stats";
 
@@ -119,6 +120,15 @@ export function useNoteFeed(
     });
     return () => sub.remove();
   }, []);
+
+  // 開いたままリレーの接続が切れて戻ったときも、購読を作り直して離れていた間の分を取る（NDK は REQ を送り直さない）
+  useEffect(
+    () =>
+      onReconnect(() => {
+        if (filterRef.current) setNonce((n) => n + 1);
+      }),
+    [],
+  );
 
   useEffect(() => {
     filterRef.current = filter;

@@ -578,6 +578,26 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - Zap：起動時のウォレット接続で電池・通信が気にならないか。LNURL を先に取ることで、相手のサーバーに Zap の画面を開いただけで足あとが付く（送らなくても）
 - 偽の署名を 3 回送ってきたリレーを切る知らせが、実際の公開リレーで誤って出ないか（出たら、そのリレーがおかしい）
 
+### 10-17. DM の取りこぼし・重さ（2026-10-22）
+
+本人の問い「DM の仕様は適切か」と「サイトがやたら重い（iPhone も）」。内容は README の「DM の取りこぼしを直した・軽くした」。
+
+同じ不具合を作らないための決まり：
+
+- 相手の DM 用リレーは `dmRelayList`（EOSE まで待つ。見つからなければ null、時間切れなら `InboxLookupError`）で調べる。`ndk.fetchEvent` は時間切れと「ない」を区別できないので使わない。時間切れの結果は `inboxCache` に入れない
+- 長く続ける購読は、リレーのつなぎ直し（`reconnect.ts` の `onReconnect`）でも作り直す。NDK は socket が戻っても REQ を送り直さない。DM・通知・タイムラインは登録済み。新しく長い購読を作るときも登録する。裏から戻って作り直したときは `markResumed` で間をあける
+- 封筒を「処理済み」として端末に保存するのは、復号して中身を見たあとだけ。署名者がないとき（`NoSignerError`）は列に戻して待つ。あとの版で出すかもしれない kind（`LATER_KINDS`）は保存しない
+- Web 版のフォントは `public/index.html` の Google Fonts。`useFonts` に Web で TTF を渡さない（1 つ 3.5MB）。`tailwind.config.js` の fontFamily は「同梱の名前、Google の名前」の順（iPhone は先頭だけを使う）。CSP（`vercel.json`）に fonts.googleapis.com と fonts.gstatic.com を許している
+- リンクのプレビューは `watchPreview`（出てから 0.4 秒・同時 2 つ）。`fetchPreview` を画面から直接呼ばない
+- iPhone 版の SQLite キャッシュは `cachePrune.ts` が 1 日 1 回消す。残すもの（自分・kind 0・3・置き換え型）を増やすときはここを直す
+
+【要確認】：
+
+- Web 版（Vercel）で見出しが丸ゴシックで出るか（出なければ CSP か Google Fonts への通信を確かめる）。初回の転送量が 10MB → 1MB ほどになったか
+- iPhone で、15 秒後のキャッシュの掃除で画面が止まらないか（たまっている量による。止まるなら分けて消す）
+- 公開リレーで、Wi-Fi と LTE を切り替えたあとに DM が続けて届くか
+- 計れていないもの：iPhone 版の「重い」は実機で計っていない。署名の確かめ（JS の secp256k1）が Hermes では遅いので、それでも重ければそこが次の候補
+
 ---
 
 ## 付録A 画面の見本（HTML）

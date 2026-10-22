@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
+import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
@@ -258,6 +259,8 @@ function Bubble({ m, mine, last, head, tail }: { m: DmMessage; mine: boolean; la
 
 /** 会話のいちばん上：相手のアイコンと名前、暗号化されていること */
 function ChatIntro({ peer, name, nip05 }: { peer: string; name: string; nip05?: string }) {
+  // 相手が DM 用リレー（kind 10050）を公開していないと、代わりのリレーへ送る。相手のクライアントがそこを読んでいないと届いたことに気づけない
+  const inbox = useDmStore((s) => s.inbox[peer]);
   return (
     <View className="items-center gap-[6px] px-[24px] pb-[8px] pt-[18px]">
       <Pressable accessibilityRole="button" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${peer}`)}>
@@ -280,6 +283,15 @@ function ChatIntro({ peer, name, nip05 }: { peer: string; name: string; nip05?: 
       <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
         本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています
       </Txt>
+      {inbox?.source === "fallback" ? (
+        <View className="mt-[6px] flex-row items-start gap-[6px] rounded-[12px] bg-soft px-[12px] py-[8px]">
+          <Icon name="flag" size={13} tone="hot" />
+          <Txt tone="sub" className="flex-1 text-[11.5px] leading-[17px]">
+            {name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません
+          </Txt>
+        </View>
+      ) : null}
+      <LoadOlderDms compact />
     </View>
   );
 }

@@ -23,6 +23,7 @@ import { usePrefs } from "@/lib/prefs";
 import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
+import { markResumed, onReconnect } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
@@ -42,7 +43,14 @@ type DmState = {
   /** いま開いている会話の相手（新着の触覚を鳴らさないため） */
   activePeer: string | null;
   ready: boolean;
+  /** 相手ごとの、DM を送る先のリレー（調べられたものだけ）。fallback は kind 10050 を公開していない人 */
+  inbox: Record<string, InboxInfo>;
+  /** 「もっと前の DM を読む」の状態。done はもう前がない */
+  older: "idle" | "loading" | "done";
 };
+
+/** DM を送る先のリレー。inbox は本人が公開した kind 10050、fallback はそれがない人への代わり（NIP-65 の読み込みリレーなど） */
+export type InboxInfo = { urls: string[]; source: "inbox" | "fallback" };
 
 export const useDmStore = create<DmState>()(() => ({
   owner: null,
@@ -52,6 +60,8 @@ export const useDmStore = create<DmState>()(() => ({
   failed: 0,
   activePeer: null,
   ready: false,
+  inbox: {},
+  older: "idle",
 }));
 
 const lastReadKey = (owner: string) => `sats-os-nostr.dm.lastRead.${owner}`;
@@ -133,13 +143,23 @@ let liveSince = Infinity;
 /** 1 件の復号を待つ上限。署名アプリが返事をしないときに、ほかの DM まで止まらないように */
 const DECRYPT_TIMEOUT_MS = 30_000;
 
+/** 署名者がまだない（起動直後・アカウントの切り替え中）。読めなかったことにせず、あとで読み直す */
+class NoSignerError extends Error {}
+/** いまは出さないが、あとの版で出すかもしれない中身（NIP-17 のファイル kind 15）。「処理済み」として保存しない */
+class SkipForNowError extends Error {}
+/** あとの版で出すかもしれない kind（保存しないで、次に開いたときにまた読む） */
+const LATER_KINDS = new Set<number>([15]);
+
 async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | null> {
   const signer = ndk.signer;
-  if (!signer) return null;
+  if (!signer) throw new NoSignerError("署名者がまだありません");
   if (event.kind === NDKKind.GiftWrap) {
     // NDK のキャッシュに平文を残さないよう、キャッシュを持たない写しで開く（復号した本文はこのアプリの DM の保存先にだけ置く）
     const rumor = await giftUnwrap(new NDKEvent(undefined, event.rawEvent()), undefined, signer);
-    if (rumor.kind !== NDKKind.PrivateDirectMessage) return null;
+    if (rumor.kind !== NDKKind.PrivateDirectMessage) {
+      if (LATER_KINDS.has(rumor.kind ?? -1)) throw new SkipForNowError("あとの版で出す中身");
+      return null;
+    }
     const sender = rumor.pubkey;
     const peer = sender === owner ? (rumor.tags.find((t) => t[0] === "p" && t[1] !== owner)?.[1] ?? owner) : sender;
     // id の入っていない rumor もあるので、そのときは中身から計算する（空の id どうしで消し合わないように）
@@ -178,8 +198,9 @@ async function drain(owner: string) {
         const m = await withSignerTimeout(decryptOne(owner, event), DECRYPT_TIMEOUT_MS);
         // 復号を待つ間にアカウントが切り替わった・ログアウトしたら、保存も表示もしない（消した記録を書き戻さない）
         if (useDmStore.getState().owner !== owner) break;
-        markProcessed(owner, event.id);
+        // 届いたものから順に保存してから「処理済み」にする（保存に失敗したら、次に開いたときにまた読む）
         if (m) saveMessage(owner, m);
+        markProcessed(owner, event.id);
         processed.add(event.id);
         if (!m) continue;
         addMessage(m);
@@ -187,6 +208,17 @@ async function drain(owner: string) {
         // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
         if (m.sender !== owner && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.peer)) feedback.alert();
       } catch (e) {
+        if (e instanceof NoSignerError) {
+          // 署名者ができるまで待つ（列に戻して、署名者ができたとき・次に届いたときに続ける）
+          queue.unshift(event);
+          waitingForSigner = true;
+          break;
+        }
+        if (e instanceof SkipForNowError) {
+          // このセッションでは読み直さないが、端末には「処理済み」と残さない
+          processed.add(event.id);
+          continue;
+        }
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
         // 署名アプリが返事をしないなら、残りも同じなので 1 件ずつ待たずにまとめて後回しにする
@@ -202,15 +234,41 @@ async function drain(owner: string) {
     useDmStore.setState({ pending: queue.length });
     // 切り替え先のアカウント（または「もう一度読む」で読み直した分）の DM が待っていたら続けて復号する
     const current = useDmStore.getState().owner;
-    if (current && queue.length > 0) void drain(current);
+    if (current && queue.length > 0 && !waitingForSigner) void drain(current);
   }
 }
 
+/** 署名者がなくて復号を待っているか。署名者ができたら（Services の useEffect が呼ぶ）続ける */
+let waitingForSigner = false;
+
+/** いちばん古い封筒の時刻（「もっと前を読む」の起点）。kind 1059 と NIP-04（kind 4）で別に数える */
+let oldestAt: { wrap: number | null; nip04: number | null } = { wrap: null, nip04: null };
+
+function noteOldest(event: NDKEvent) {
+  const at = event.created_at ?? 0;
+  if (at <= 0) return;
+  const key = event.kind === NDKKind.GiftWrap ? "wrap" : "nip04";
+  const cur = oldestAt[key];
+  if (cur === null || at < cur) oldestAt[key] = at;
+}
+
 function enqueue(owner: string, event: NDKEvent) {
+  noteOldest(event);
   if (processed.has(event.id) || failed.has(event.id) || queue.some((e) => e.id === event.id)) return;
   queue.push(event);
   queueDirty = true;
   useDmStore.setState({ pending: queue.length });
+  if (!waitingForSigner || ndk.signer) {
+    waitingForSigner = false;
+    drain(owner);
+  }
+}
+
+/** 署名者ができた・変わったときに呼ぶ。署名者を待っていた DM があれば続けて読む */
+export function signerReadyForDms() {
+  const owner = useDmStore.getState().owner;
+  if (!owner || !ndk.signer || !waitingForSigner) return;
+  waitingForSigner = false;
   drain(owner);
 }
 
@@ -300,7 +358,9 @@ export function startDmSync(owner: string) {
     lastRead = { [ALL_READ]: Math.floor(Date.now() / 1000) };
     kv.setItem(lastReadKey(owner), JSON.stringify(lastRead));
   }
-  useDmStore.setState({ owner, byPeer: group(loadMessages(owner)), lastRead, ready: false, pending: 0, failed: 0 });
+  oldestAt = { wrap: null, nip04: null };
+  waitingForSigner = false;
+  useDmStore.setState({ owner, byPeer: group(loadMessages(owner)), lastRead, ready: false, pending: 0, failed: 0, inbox: {}, older: "idle" });
   // 前回わかった DM 用リレー。接続してすぐ認証を求めるリレーにも答えられるよう、取りに行く前から使う
   try {
     authRelays = new Set(JSON.parse(kv.getItem(dmRelaysKey(owner)) ?? "[]") as string[]);
@@ -340,14 +400,69 @@ function subscribeDms(owner: string) {
   // 普段のリレーとは別に、自分の DM 用リレーからも読む（開発リレーのときも、一覧があれば読む）
   dmRelayList(owner)
     .then((urls) => {
-      if (useDmStore.getState().owner !== owner || urls.length === 0) return;
+      if (useDmStore.getState().owner !== owner || !urls || urls.length === 0) return;
       authRelays = new Set(urls);
       kv.setItem(dmRelaysKey(owner), JSON.stringify(urls));
-      inboxCache.set(owner, { urls, at: Date.now() });
+      inboxCache.set(owner, { info: { urls, source: "inbox" }, at: Date.now() });
       keepDmRelays(urls);
       subscribeInbox(urls, giftWraps, opts);
     })
     .catch(() => {});
+
+  // リレーがつなぎ直されたら（Wi-Fi と LTE の切り替え・リレーの再起動）作り直す。NDK は REQ を送り直さない
+  cleanups.push(onReconnect(resumeDms));
+}
+
+/** 1 回に読む封筒の数 */
+const PAGE = 500;
+/** 「もっと前を読む」で返事を待つ上限 */
+const OLDER_TIMEOUT_MS = 15_000;
+
+/**
+ * もっと前の DM を読む。いちばん古い封筒の時刻より前のものを 1 ページ読む（購読の limit より前は、こうしないと読めない）。
+ * 新しく読めたものがなければ done
+ */
+export async function loadOlderDms(): Promise<void> {
+  const { owner, older } = useDmStore.getState();
+  if (!owner || older === "loading") return;
+  const filters: NDKFilter[] = [];
+  if (oldestAt.wrap !== null) filters.push({ kinds: [NDKKind.GiftWrap], "#p": [owner], until: oldestAt.wrap, limit: PAGE });
+  if (oldestAt.nip04 !== null) {
+    filters.push(
+      { kinds: [NDKKind.EncryptedDirectMessage], "#p": [owner], until: oldestAt.nip04, limit: PAGE },
+      { kinds: [NDKKind.EncryptedDirectMessage], authors: [owner], until: oldestAt.nip04, limit: PAGE },
+    );
+  }
+  if (filters.length === 0) {
+    useDmStore.setState({ older: "done" });
+    return;
+  }
+  useDmStore.setState({ older: "loading" });
+  let fresh = 0;
+  await new Promise<void>((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      sub.stop();
+      resolve();
+    };
+    const sub = ndk.subscribe(filters, {
+      closeOnEose: true,
+      groupable: false,
+      cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      onEvent: (e: NDKEvent) => {
+        if (useDmStore.getState().owner !== owner) return;
+        if (!processed.has(e.id) && !failed.has(e.id) && !queue.some((q) => q.id === e.id)) fresh += 1;
+        enqueue(owner, e);
+      },
+      onEose: finish,
+    });
+    const timer = setTimeout(finish, OLDER_TIMEOUT_MS);
+  });
+  if (useDmStore.getState().owner !== owner) return;
+  useDmStore.setState({ older: fresh === 0 ? "done" : "idle" });
 }
 
 /**
@@ -357,6 +472,7 @@ function subscribeDms(owner: string) {
 export function resumeDms() {
   const owner = useDmStore.getState().owner;
   if (!owner) return;
+  markResumed();
   stopSubs();
   subscribeDms(owner);
 }
@@ -382,7 +498,7 @@ export function stopDmSync() {
   authRelays = new Set();
   for (const url of heldRelays) releaseRelay(url, "dm");
   heldRelays = [];
-  useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, failed: 0, ready: false });
+  useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, failed: 0, ready: false, inbox: {}, older: "idle" });
 }
 
 /** ログアウト時：端末内の DM も消す */
@@ -416,7 +532,10 @@ const norm = (url: string) => {
 const LOOKUP_MS = 6000;
 /** わかった DM 用リレーを覚えておく時間 */
 const INBOX_TTL_MS = 10 * 60_000;
-const inboxCache = new Map<string, { urls: string[]; at: number }>();
+const inboxCache = new Map<string, { info: InboxInfo; at: number }>();
+
+/** 相手のリレー一覧を調べられなかった（リレーが返事をしない・つながっていない）。「一覧がない」とは別 */
+export class InboxLookupError extends Error {}
 
 function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -428,31 +547,70 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
 }
 
-/** DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。一覧がなければ空 */
-async function dmRelayList(pubkey: string): Promise<string[]> {
-  const list = await ndk.fetchEvent(
-    { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] },
-    { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
-  );
-  return [...new Set((list?.tags ?? []).filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))];
+/**
+ * DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。
+ * リレーが「ない」と答えきった（EOSE）ときは null。返事がそろう前に時間切れなら InboxLookupError
+ * （時間切れを「ない」と取りちがえると、相手の DM 用リレーとは別のところへ送って「送信済み」になってしまう）
+ */
+function dmRelayList(pubkey: string): Promise<string[] | null> {
+  return new Promise((resolve, reject) => {
+    let best: NDKEvent | null = null;
+    let finished = false;
+    const finish = (fn: () => void) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      sub.stop();
+      fn();
+    };
+    const sub = ndk.subscribe(
+      { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] },
+      {
+        closeOnEose: true,
+        groupable: false,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (e: NDKEvent) => {
+          if (!best || (best.created_at ?? 0) < (e.created_at ?? 0)) best = e;
+        },
+        onEose: () => {
+          // 偽の署名の一覧は土台にしない（いちばん新しいものが偽物なら、一覧がないものとして扱う）
+          const found = best;
+          finish(() =>
+            (found ? verified(found) : Promise.resolve(false)).then((ok) => {
+              if (!ok || !found) return resolve(null);
+              resolve([...new Set(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))]);
+            }),
+          );
+        },
+      },
+    );
+    const timer = setTimeout(() => finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした"))), LOOKUP_MS);
+  });
 }
 
-/** DM を受け取るリレー（kind 10050）。なければ NIP-65 の読み込みリレー、それもなければ普段のリレー */
-async function lookupInbox(pubkey: string): Promise<string[]> {
-  const fromList = await within(dmRelayList(pubkey), LOOKUP_MS, []);
-  if (fromList.length > 0) return fromList;
+/** 一覧を公開していない人への代わり：NIP-65 の読み込みリレー、それもなければ普段のリレー */
+async function fallbackInbox(pubkey: string): Promise<string[]> {
   if (usePrefs.getState().relayMode === "dev") return [norm(DEV_RELAY_URL)];
   const nip65 = await within(getRelayListForUser(pubkey, ndk), LOOKUP_MS, undefined);
   if (nip65 && nip65.readRelayUrls.length > 0) return [...new Set(nip65.readRelayUrls.map(norm))];
   return usePrefs.getState().relays.map(norm);
 }
 
-async function inboxRelays(pubkey: string, fresh = false): Promise<string[]> {
+/** DM を受け取るリレー（kind 10050）。公開していない人には代わりのリレー（fallback）。調べられなければ InboxLookupError */
+async function lookupInbox(pubkey: string): Promise<InboxInfo> {
+  const fromList = await dmRelayList(pubkey);
+  if (fromList && fromList.length > 0) return { urls: fromList, source: "inbox" };
+  return { urls: await fallbackInbox(pubkey), source: "fallback" };
+}
+
+/** 調べられた結果だけをおぼえる（時間切れはおぼえず、次に送るときにまた調べる） */
+async function inboxRelays(pubkey: string, fresh = false): Promise<InboxInfo> {
   const hit = inboxCache.get(pubkey);
-  if (!fresh && hit && Date.now() - hit.at < INBOX_TTL_MS) return hit.urls;
-  const urls = await lookupInbox(pubkey);
-  inboxCache.set(pubkey, { urls, at: Date.now() });
-  return urls;
+  if (!fresh && hit && Date.now() - hit.at < INBOX_TTL_MS) return hit.info;
+  const info = await lookupInbox(pubkey);
+  inboxCache.set(pubkey, { info, at: Date.now() });
+  useDmStore.setState((s) => ({ inbox: { ...s.inbox, [pubkey]: info } }));
+  return info;
 }
 
 /** 会話を開いたとき：相手の DM 用リレーを先に調べておく（送るときに待たないように） */
@@ -472,7 +630,16 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
   if (!schemes.includes("nip44"))
     throw new Error("この署名方式は NIP-44 の暗号化に対応していないので、DM を送れません（ブラウザ拡張なら、新しい版や Alby・nos2x を使ってください）");
 
-  const [peerRelays, myRelays] = await Promise.all([inboxRelays(peer, fresh), inboxRelays(owner, fresh)]);
+  // 相手の分は、調べられなければ送らない（別のリレーへ送って「送信済み」にしない）。
+  // 自分宛ての控えは届かなくても相手には届いているので、調べられなければ普段のリレーに送る（おぼえない）
+  const [{ urls: peerRelays }, myRelays] = await Promise.all([
+    // 時間切れは 1 回だけやり直す（開いた直後で相手のリレーにまだつながっていないときなど）
+    inboxRelays(peer, fresh).catch((e) => (e instanceof InboxLookupError ? inboxRelays(peer, true) : Promise.reject(e))),
+    inboxRelays(owner, fresh).then(
+      (i) => i.urls,
+      () => usePrefs.getState().relays.map(norm),
+    ),
+  ]);
   // 署名アプリ・ブラウザ拡張に同時に 2 つ頼むと、確認が重なって片方が止まることがあるので、1 つずつ包む
   const toPeer = await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: peer }), signer));
   const toSelf = peer === owner ? null : await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer));
@@ -517,6 +684,9 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
   }
 }
 
+/** 相手の DM 用リレーを調べられなかったときの文（送り直せるように、吹き出しに残す） */
+const LOOKUP_FAILED = "相手の DM 用リレーを調べられませんでした。通信を確かめて、もう一度送ってください";
+
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
 /** 届かなかったわけを、わかる言葉にする */
@@ -555,7 +725,14 @@ export async function sendDm(peer: string, text: string, extraTags: string[][] =
       if (relays.length > 0 && useDmStore.getState().owner === owner) patchMessage(peer, id, { relays });
     });
   } catch (e) {
-    const message = e instanceof SignerTimeoutError ? "署名アプリが返事をしませんでした" : e instanceof Error ? e.message : String(e);
+    const message =
+      e instanceof SignerTimeoutError
+        ? "署名アプリが返事をしませんでした"
+        : e instanceof InboxLookupError
+          ? LOOKUP_FAILED
+          : e instanceof Error
+            ? e.message
+            : String(e);
     if (useDmStore.getState().owner === owner) patchMessage(peer, id, { status: "failed", error: message });
     throw new Error(message);
   }

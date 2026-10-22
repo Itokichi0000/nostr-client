@@ -19,6 +19,7 @@ import { displayName, relativeTime, shortNpub } from "@/lib/format";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
+import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { useMutedPubkeys } from "@/nostr/mute";
@@ -262,6 +263,7 @@ export default function DmListScreen() {
           ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
             <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
           )}
+          ListFooterComponent={<LoadOlderDms />}
           ListEmptyComponent={
             canSign ? (
               settled ? (

@@ -19,7 +19,7 @@ import {
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
-import { fetchPreview, type LinkPreview } from "@/lib/ogp";
+import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { payInvoice } from "@/nostr/wallet";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -182,13 +182,8 @@ function AddressCard({ naddr }: { naddr: string }) {
 /** 本文の最初のリンクのプレビュー（ページのタイトル・説明・画像） */
 function LinkPreviewCard({ url }: { url: string }) {
   const [preview, setPreview] = useState<LinkPreview | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    fetchPreview(url).then((p) => alive && setPreview(p));
-    return () => {
-      alive = false;
-    };
-  }, [url]);
+  // 画面に出てから少し待って取りに行き、同時に取る数も抑える（速いスクロールで何十ページも読みに行かないように）
+  useEffect(() => watchPreview(url, setPreview), [url]);
   if (!preview) return null;
   let host = url;
   try {
