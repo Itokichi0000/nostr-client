@@ -1,11 +1,13 @@
 // 開くときの動き：下から少し浮き上がりながら現れる。「視差効果を減らす」がオンなら動かさない
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSequence,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -23,4 +25,23 @@ export function PopIn({ children, style, from = 16 }: { children: ReactNode; sty
   }));
 
   return <Animated.View style={[style, anim]}>{children}</Animated.View>;
+}
+
+/** on が true になった瞬間に、ぽんと弾む（いいねを押したときなど）。最初に描いたときは動かさない */
+export function Bump({ on, children }: { on: boolean; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const scale = useSharedValue(1);
+  const first = useRef(true);
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (!on || reduced) return;
+    scale.value = withSequence(withTiming(1.4, { duration: 110 }), withSpring(1, { damping: 7, stiffness: 260 }));
+  }, [on, reduced, scale]);
+
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <Animated.View style={anim}>{children}</Animated.View>;
 }

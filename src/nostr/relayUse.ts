@@ -33,3 +33,8 @@ export function releaseRelay(url: string, reason: string) {
   reasons.delete(u);
   ndk.pool.removeRelay(u);
 }
+
+/** どこかの用途でつないでおくと決めたリレーか（切れたらつなぎ直す対象） */
+export function isHeld(url: string): boolean {
+  return (reasons.get(norm(url))?.size ?? 0) > 0;
+}

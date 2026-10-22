@@ -2,12 +2,12 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { Linking } from "react-native";
 
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
+import { openUrl } from "@/lib/openUrl";
 import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
@@ -16,16 +16,17 @@ import { isMuted, mute, unmute } from "@/nostr/mute";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
-import { EmojiPicker, resolveChoice, type EmojiChoice } from "../EmojiPicker";
+import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 
 /** 失敗したら知らせる、送信系の操作 */
-export function runAction(fn: () => Promise<void>, done: string, kind: "sent" | "zap" = "sent") {
+export function runAction(fn: () => Promise<void>, done: string | null, kind: "sent" | "zap" = "sent") {
   fn()
     .then(() => {
       feedback[kind]();
-      toast(done);
+      // いいねのように何度も押すものは、知らせを出さない（ボタンの色と弾む動きでわかる）
+      if (done) toast(done);
     })
     .catch((e: unknown) => {
       feedback.error();
@@ -155,9 +156,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       icon: "globe",
       hint: "Google 翻訳で開きます",
       onPress: () =>
-        Linking.openURL(
-          `https://translate.google.com/?sl=auto&tl=ja&op=translate&text=${encodeURIComponent(event.content.slice(0, 4000))}`,
-        ).catch(() => {}),
+        openUrl(`https://translate.google.com/?sl=auto&tl=ja&op=translate&text=${encodeURIComponent(event.content.slice(0, 4000))}`),
     },
   );
   if (!mine) {
@@ -221,7 +220,22 @@ function openReportMenu(event: NDKEvent) {
   });
 }
 
-/** ♥ を長押ししたときの絵文字リアクション */
+/**
+ * ♥ ボタン：1 回押すといいね（設定で選んだリアクション。初期は ❤️）、もう一度押すと取り消し。
+ * 知らせは出さず、ボタンの色と弾む動きで示す
+ */
+export function toggleQuickReaction(event: NDKEvent) {
+  const stats = useStatsStore.getState().byId[event.id];
+  feedback.tap();
+  if (stats?.likedByMe) return runAction(() => unreact(event), null);
+  const choice = savedChoice(usePrefs.getState().quickReaction);
+  runAction(async () => {
+    const { content, emoji } = await resolveChoice(choice);
+    await reactTo(event, content, emoji);
+  }, null);
+}
+
+/** 絵文字を選んでリアクション（☺ ボタン・♥ の長押し） */
 
 export function openReactionPicker(event: NDKEvent) {
   const stats = useStatsStore.getState().byId[event.id];

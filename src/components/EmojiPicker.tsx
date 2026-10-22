@@ -19,6 +19,11 @@ export async function resolveChoice(choice: EmojiChoice): Promise<{ content: str
   return { content: choice.label };
 }
 
+/** 設定に覚えておいたリアクション（いいねボタンで送るもの）を、送れる形に戻す */
+export function savedChoice(saved: { label: string; url?: string }): EmojiChoice {
+  return choiceOf(saved.label, [], saved.url);
+}
+
 /** :shortcode: や文字から、ピッカーの 1 つ分を作る（のろしスタンプ・自分の絵文字・Unicode） */
 function choiceOf(label: string, customs: CustomEmoji[], url?: string): EmojiChoice {
   const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];

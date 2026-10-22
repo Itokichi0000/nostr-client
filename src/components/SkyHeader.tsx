@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +22,7 @@ import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
+import { openRelayStatus } from "./relayStatus";
 import { SkyShowLayer } from "./SkyShows";
 import { Txt } from "./Txt";
 
@@ -224,8 +224,8 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
         <View className="flex-row items-center gap-[8px]">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。リレーの設定を開く`}
-            onPress={() => router.push("/settings")}
+            accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。押すとリレーごとの状態`}
+            onPress={openRelayStatus}
             className="h-[28px] flex-row items-center gap-[4px] rounded-full px-[10px]"
             style={{ backgroundColor: "rgba(0,0,0,0.25)" }}
           >

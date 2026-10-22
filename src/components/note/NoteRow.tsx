@@ -2,10 +2,11 @@ import { NDKEvent, NDKKind, getReplyTag, nip19 } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { useNow } from "@/lib/clock";
+import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -15,10 +16,11 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
+import { Bump } from "../motion";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
-import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction } from "./noteMenu";
+import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
 export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
@@ -130,6 +132,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
 
 function Action({
   icon,
+  glyph,
+  bump = false,
   count,
   tone,
   onPress,
@@ -137,6 +141,10 @@ function Action({
   a11y,
 }: {
   icon: IconName;
+  /** アイコンの代わりに出すもの（自分が送ったスタンプなど） */
+  glyph?: ReactNode;
+  /** true になった瞬間に弾む */
+  bump?: boolean;
   count?: string;
   tone: Tone;
   onPress?: () => void;
@@ -156,7 +164,7 @@ function Action({
     >
       {({ pressed }) => (
         <>
-          <Icon name={icon} size={18} tone={pressed ? "accent" : tone} />
+          <Bump on={bump}>{glyph ?? <Icon name={icon} size={18} tone={pressed ? "accent" : tone} />}</Bump>
           {count ? (
             <Txt tone={pressed ? "accent" : tone} className="text-[12.5px] font-bold">
               {count}
@@ -227,6 +235,15 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
+  const quick = usePrefs((p) => p.quickReaction);
+  // ❤️ 以外を送った・送るときは、ハートの代わりにその絵文字・スタンプを出す
+  const shown = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : quick.label === "+" ? null : quick.label;
+  const likeGlyph =
+    shown && shown !== "♥" ? (
+      <View style={{ opacity: s.likedByMe ? 1 : 0.55 }}>
+        <ReactionGlyph label={shown} url={s.likedByMe ? s.emojiUrls[shown] : quick.url} size={17} />
+      </View>
+    ) : undefined;
 
   return (
     <View className="flex-row items-center gap-[14px]">
@@ -245,11 +262,19 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
       <Action
-        icon={s.likedByMe ? "heart-filled" : "plus"}
+        icon={s.likedByMe ? "heart-filled" : "heart"}
+        glyph={likeGlyph}
+        bump={s.likedByMe}
         tone={s.likedByMe ? "accent" : "sub"}
-        a11y={s.likedByMe ? "リアクション済み。押すと絵文字を選び直す" : "リアクションする（絵文字を選ぶ）。長押しで ❤️"}
+        a11y={s.likedByMe ? `いいね ${s.likes}件、いいね済み。押すと取り消し` : `いいね ${s.likes}件。押すといいね、長押しで絵文字を選ぶ`}
+        onPress={canSign ? () => toggleQuickReaction(event) : explainReadonly}
+        onLongPress={canSign ? () => openReactionPicker(event) : undefined}
+      />
+      <Action
+        icon="smile"
+        tone="sub"
+        a11y="絵文字・のろしスタンプでリアクション"
         onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
-        onLongPress={canSign && !s.likedByMe ? () => runAction(() => reactTo(event), "❤️ を送りました") : undefined}
       />
       <Action
         icon={s.zappedByMe ? "zap-filled" : "zap"}
