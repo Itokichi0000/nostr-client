@@ -75,6 +75,8 @@ function Shell() {
             <Stack.Screen name="reactions/[id]" />
             <Stack.Screen name="spread/[id]" />
             <Stack.Screen name="follows/[pubkey]" />
+            <Stack.Screen name="highlights" />
+            <Stack.Screen name="constellation" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />

@@ -1,6 +1,7 @@
 // 通知（フェーズ3）。自分宛て（p タグ）のリアクション・返信・メンション・リポスト・Zap を集める
 import {
   NDKKind,
+  NDKRelaySet,
   NDKSubscriptionCacheUsage,
   getReplyTag,
   zapInvoiceFromEvent,
@@ -13,11 +14,14 @@ import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
+import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { holdRelay, releaseRelay } from "./relayUse";
+import { verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -36,6 +40,8 @@ export type AlertItem = {
   reactions?: { label: string; url?: string }[];
   /** 開く先のイベント（返信・メンションは相手の投稿、それ以外は対象の投稿） */
   openId?: string;
+  /** キーワード通知：当たった言葉 */
+  word?: string;
 };
 
 type AlertsState = {
@@ -232,11 +238,13 @@ export function startAlerts(owner: string) {
       },
     },
   );
+  startKeywordAlerts(owner, usePrefs.getState().alertWords);
 }
 
 export function stopAlerts() {
   sub?.stop();
   sub = null;
+  stopKeywordAlerts();
   dropPending();
   seenEvents.clear();
   useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false });
@@ -266,4 +274,104 @@ export function useNewAlertCount(): number {
   return useAlertsStore(
     (s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !i.actors.every((a) => muted.has(a))).length,
   );
+}
+
+// ---- キーワード通知：だれの投稿でも、決めた言葉を含むものを「通知」に出す ----
+
+const KEYWORD_DAY = 86400;
+const KEYWORD_REASON = "keyword-alerts";
+let keywordSubs: NDKSubscription[] = [];
+let keywordKey = "";
+
+/** 本文に当たった言葉（大文字・小文字は区別しない）。なければ undefined */
+export function matchWord(content: string, words: string[]): string | undefined {
+  const text = content.toLowerCase();
+  return words.find((w) => text.includes(w.toLowerCase()));
+}
+
+function addKeyword(event: NDKEvent, owner: string, words: string[]) {
+  if (event.kind !== NDKKind.Text || event.pubkey === owner || seenEvents.has(event.id)) return;
+  // 自分宛て（返信・メンション）は、ふつうの通知の方に出す
+  if (event.tags.some((t) => t[0] === "p" && t[1] === owner)) return;
+  const word = matchWord(event.content, words);
+  if (!word) return;
+  seenEvents.add(event.id);
+  // 言葉の購読は数が多いので、当たったものだけを確かめる
+  void verifyInSlices(event).then((ok) => {
+    if (!ok || useAlertsStore.getState().owner !== owner) return;
+    remember(event);
+    pendingItems.push({
+      key: `kw:${event.id}`,
+      type: "keyword",
+      createdAt: event.created_at ?? 0,
+      actors: [event.pubkey],
+      openId: event.id,
+      text: event.content,
+      tags: event.tags,
+      word,
+    });
+    if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
+  });
+}
+
+/** 言葉が変わったら購読し直す。言葉がなければ止める */
+export function startKeywordAlerts(owner: string, words: string[]) {
+  const key = `${owner}:${[...words].sort().join("\u0000")}`;
+  if (key === keywordKey && keywordSubs.length > 0) return;
+  stopKeywordAlerts();
+  // 外した言葉の通知は一覧から消す
+  useAlertsStore.setState((s) => {
+    const items = Object.fromEntries(
+      Object.entries(s.items).filter(([, i]) => i.type !== "keyword" || (i.word && words.includes(i.word))),
+    );
+    return { items };
+  });
+  if (words.length === 0) return;
+  keywordKey = key;
+  const now = Math.floor(Date.now() / 1000);
+  const dev = usePrefs.getState().relayMode === "dev";
+  const opts = {
+    // 届いたものはほとんどが当たらないので、当たったものだけを addKeyword で確かめる
+    skipVerification: true,
+    cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+    // 当たらなかった投稿まで端末に残さない（当たったものは addKeyword で remember する）
+    dontSaveToCache: true,
+    onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
+  };
+  // アプリを開いているあいだの新着（開発リレーでは、この 1 日の分もここで拾う）
+  keywordSubs.push(
+    ndk.subscribe(
+      { kinds: [NDKKind.Text], since: dev ? now - KEYWORD_DAY : now, ...(dev ? { limit: 500 } : {}) },
+      { ...opts, closeOnEose: false },
+      dev ? NDKRelaySet.fromRelayUrls([DEV_RELAY_URL], ndk) : undefined,
+    ),
+  );
+  if (dev) return;
+  // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
+  for (const url of SEARCH_RELAYS) holdRelay(url, KEYWORD_REASON);
+  const relaySet = NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk);
+  let open = words.length;
+  for (const word of words) {
+    keywordSubs.push(
+      ndk.subscribe(
+        { kinds: [NDKKind.Text], search: word, since: now - KEYWORD_DAY, limit: 30 },
+        {
+          ...opts,
+          closeOnEose: true,
+          onEose: () => {
+            open -= 1;
+            if (open === 0) for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+          },
+        },
+        relaySet,
+      ),
+    );
+  }
+}
+
+export function stopKeywordAlerts() {
+  for (const s of keywordSubs) s.stop();
+  for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+  keywordSubs = [];
+  keywordKey = "";
 }

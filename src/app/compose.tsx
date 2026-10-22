@@ -27,6 +27,7 @@ import { kv } from "@/lib/kv";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
+import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
 import { publishNote, type Delivery } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
@@ -128,6 +129,16 @@ function Suggestion({ entry, onPick }: { entry: DirectoryEntry; onPick: (e: Dire
  * 投稿作成（新規・返信・引用）。@ に続けて名前を打つとフォロー中の人を候補に出す。
  * 書きかけの文は端末に保存しておき、閉じても次に開いたときに戻る
  */
+/** 連投で、このタグをこの投稿に付けるか（絵文字・画像はその本文にあるときだけ。閲覧注意などは全部に） */
+function tagBelongs(tag: string[], part: string): boolean {
+  if (tag[0] === "emoji") return part.includes(`:${tag[1]}:`);
+  if (tag[0] === "imeta") {
+    const url = tag.find((v) => v.startsWith("url "))?.slice(4);
+    return !url || part.includes(url);
+  }
+  return true;
+}
+
 export default function ComposeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ reply?: string; quote?: string; text?: string }>();
@@ -313,7 +324,15 @@ export default function ComposeScreen() {
       if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);
       setDelivery({ targets: [], ok: [], failed: [] });
       setDeliveryDone(false);
-      await publishNote(content, replyTo ?? undefined, tags, setDelivery, other ? signers.get(authorPubkey!) : undefined);
+      const signer = other ? signers.get(authorPubkey!) : undefined;
+      // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる
+      const parts = threaded ? numberThread(splitThread(content)) : [content];
+      let prev = replyTo ?? undefined;
+      for (const part of parts) {
+        // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
+        const own = parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
+        prev = await publishNote(part, prev, own, setDelivery, signer);
+      }
       sent.current = true;
       kv.removeItem(key);
       setDeliveryDone(true);
@@ -321,7 +340,7 @@ export default function ComposeScreen() {
       // 丘に火が灯ったところを少し見せてから閉じる
       await new Promise((r) => setTimeout(r, 1100));
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
-      toast(isReply ? `${as}返信しました` : `${as}のろしを上げました`);
+      toast(parts.length > 1 ? `${as}${parts.length} つ連投しました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`);
       goBack();
     } catch (e) {
       setDeliveryDone(true);
@@ -348,6 +367,10 @@ export default function ComposeScreen() {
     });
 
   const [focused, setFocused] = useState(false);
+  // 連投：長い文は、分けてつなげて上げられる
+  const [threadOn, setThreadOn] = useState(false);
+  const threadCount = useMemo(() => ([...text].length > THREAD_CHUNK ? splitThread(text).length : 1), [text]);
+  const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
   const chars = [...text].length;
@@ -534,6 +557,40 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
+          {!delivery && threadCount > 1 ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: threadOn }}
+              accessibilityLabel={`連投にする（${threadCount} つに分ける）`}
+              onPress={() => {
+                feedback.tap();
+                setThreadOn((v) => !v);
+              }}
+              className={`mx-[12px] mb-[8px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] px-[12px] py-[9px] ${threadOn ? "bg-soft" : "bg-chip"}`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+            >
+              <View className="flex-row items-end gap-[2px]">
+                {Array.from({ length: Math.min(threadCount, 5) }, (_, i) => (
+                  <View
+                    key={i}
+                    className={`w-[5px] rounded-full ${threadOn ? "bg-accent" : "bg-line"}`}
+                    style={{ height: 8 + i * 3 }}
+                  />
+                ))}
+              </View>
+              <View className="flex-1">
+                <Txt round className={`text-[13px] font-bold ${threadOn ? "text-accent" : ""}`}>
+                  {threadOn ? `${threadCount} つの連投にします` : `連投にする（${threadCount} つに分ける）`}
+                </Txt>
+                <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+                  長い文を {THREAD_CHUNK} 文字ほどで区切り、返信でつなげて上げます。番号（1/{threadCount}）が付きます
+                </Txt>
+              </View>
+              <View className={`h-[22px] w-[38px] justify-center rounded-full px-[2px] ${threadOn ? "bg-accent" : "bg-line"}`}>
+                <View className={`h-[18px] w-[18px] rounded-full bg-panel ${threadOn ? "self-end" : "self-start"}`} />
+              </View>
+            </Pressable>
+          ) : null}
           {!delivery && (text.trim() || uploading > 0) ? (
             <Txt tone="sub" className="px-[16px] pb-[6px] text-right text-[11px]" numberOfLines={1}>
               {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字 · 下書き保存済み`}
@@ -562,7 +619,7 @@ export default function ComposeScreen() {
               />
               <View className="flex-1" />
               <Button
-                label={isReply ? "返信する" : "のろしを上げる"}
+                label={threaded ? `${threadCount} つ連投する` : isReply ? "返信する" : "のろしを上げる"}
                 icon="flame"
                 variant="primary"
                 size="md"

@@ -1,0 +1,106 @@
+// 空の合図：いまの様子（NIP-38 のユーザーステータス、kind 30315・d タグ "general"）。
+// 「ごはん中」「作業中」などを上げると、フォローしている人のホームの空に小さな狼煙として灯る。
+// 標準の形式なので、ほかのクライアント（Amethyst・Damus など）でも名前の横に出る
+import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
+import { create } from "zustand";
+
+import { ndk } from "./ndk";
+import { signAndPublishReplaceable } from "./signers";
+
+export const STATUS_KIND = 30315 as NDKKind;
+
+export type Status = { pubkey: string; text: string; at: number; expires?: number };
+
+/** よく使う合図と、何時間で消えるか */
+export const STATUS_PRESETS: { text: string; hours: number }[] = [
+  { text: "🍚 ごはん中", hours: 1 },
+  { text: "💻 作業中", hours: 3 },
+  { text: "☕ 休憩中", hours: 0.5 },
+  { text: "🚃 移動中", hours: 1 },
+  { text: "📚 勉強中", hours: 3 },
+  { text: "🎮 遊び中", hours: 3 },
+  { text: "🎧 音楽を聴いてる", hours: 2 },
+  { text: "😴 おやすみ", hours: 8 },
+];
+
+type StatusState = { byPubkey: Record<string, Status> };
+export const useStatusStore = create<StatusState>()(() => ({ byPubkey: {} }));
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function toStatus(e: NDKEvent): Status | null {
+  if (e.tagValue("d") !== "general") return null;
+  const expires = Number(e.tagValue("expiration") ?? 0) || undefined;
+  return { pubkey: e.pubkey, text: e.content.trim(), at: e.created_at ?? 0, expires };
+}
+
+function put(e: NDKEvent) {
+  const s = toStatus(e);
+  if (!s) return;
+  useStatusStore.setState((st) => {
+    const prev = st.byPubkey[s.pubkey];
+    if (prev && prev.at >= s.at) return st;
+    return { byPubkey: { ...st.byPubkey, [s.pubkey]: s } };
+  });
+}
+
+const alive = (s: Status | undefined, now = nowSec()): s is Status => !!s && !!s.text && (!s.expires || s.expires > now);
+
+/** その人のいまの合図（なければ null） */
+export function useStatus(pubkey: string | undefined): Status | null {
+  const s = useStatusStore((st) => (pubkey ? st.byPubkey[pubkey] : undefined));
+  return alive(s) ? s : null;
+}
+
+/** いま合図を上げている人（新しい順） */
+export function useLiveStatuses(pubkeys: Set<string>, max = 4): Status[] {
+  const byPubkey = useStatusStore((st) => st.byPubkey);
+  const now = nowSec();
+  return Object.values(byPubkey)
+    .filter((s) => pubkeys.has(s.pubkey) && alive(s, now))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, max);
+}
+
+let sub: NDKSubscription | null = null;
+let watching = "";
+
+/** フォローしている人と自分の合図を聞く（Services から。人が変わったら聞き直す） */
+export function watchStatuses(pubkeys: string[]) {
+  const key = [...pubkeys].sort().join(",");
+  if (key === watching) return;
+  watching = key;
+  sub?.stop();
+  sub = null;
+  if (pubkeys.length === 0) return;
+  sub = ndk.subscribe(
+    // 合図は数時間で消えるものなので、2 日より前のものは聞かない
+    { kinds: [STATUS_KIND], authors: pubkeys, "#d": ["general"], since: nowSec() - 2 * 86400 },
+    { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, skipVerification: true, onEvent: put },
+  );
+}
+
+export function stopStatuses() {
+  sub?.stop();
+  sub = null;
+  watching = "";
+  useStatusStore.setState({ byPubkey: {} });
+}
+
+/** 一人分だけ取りに行く（フォローしていない人のプロフィールを開いたとき） */
+export function fetchStatus(pubkey: string) {
+  ndk
+    .fetchEvent({ kinds: [STATUS_KIND], authors: [pubkey], "#d": ["general"] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
+    .then((e) => e && put(e))
+    .catch(() => {});
+}
+
+/** 合図を上げる。hours 後に消える（NIP-40 の expiration）。text が空なら合図を下ろす */
+export async function setStatus(me: string, text: string, hours?: number) {
+  const tags = [["d", "general"]];
+  if (text && hours) tags.push(["expiration", String(nowSec() + Math.round(hours * 3600))]);
+  const event = new NDKEvent(ndk, { kind: STATUS_KIND, content: text, tags });
+  const prev = useStatusStore.getState().byPubkey[me];
+  await signAndPublishReplaceable(event, (prev?.at ?? 0) + 1);
+  put(event);
+}

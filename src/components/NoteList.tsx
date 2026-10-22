@@ -2,12 +2,13 @@ import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
+import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Loading } from "./Cursor";
@@ -53,6 +54,22 @@ function collapse(events: NDKEvent[]): Item[] {
   return out;
 }
 
+/** 前に開いたときに、ここまで読んでいた（ここから上が、そのあとに上がったのろし） */
+function ReadMarkDivider({ count }: { count: number }) {
+  return (
+    <View className="flex-row items-center gap-[8px] px-[16px] py-[10px]">
+      <View className="h-[1.5px] flex-1 rounded-full bg-accent" style={{ opacity: 0.5 }} />
+      <View className="flex-row items-center gap-[5px] rounded-full bg-soft px-[10px] py-[4px]">
+        <Icon name="bookmark" size={13} tone="accent" />
+        <Txt tone="accent" className="text-[12px] font-bold">
+          ここまで読んだ · この上に {count} 件
+        </Txt>
+      </View>
+      <View className="h-[1.5px] flex-1 rounded-full bg-accent" style={{ opacity: 0.5 }} />
+    </View>
+  );
+}
+
 /** ここから上が、いま差し込んだ新しい投稿 */
 function NewDivider() {
   return (
@@ -81,13 +98,15 @@ type Props = {
   onScrolled?: (y: number) => void;
   /** ミュートした人の投稿も出す（ミュート中の人のプロフィールで「表示する」を押したとき） */
   ignoreMute?: boolean;
+  /** 「ここまで読んだ」の印を覚える名前（フォローのタイムラインなど。アカウントごとに分ける） */
+  readMarkId?: string;
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute, readMarkId }: Props) {
   const { colors } = useTheme();
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
@@ -100,6 +119,50 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
 
   const listRef = useRef<FlashListRef<Item>>(null);
+
+  // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
+  const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
+  if (mark.id !== readMarkId) setMark({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 });
+  const seenMaxRef = useRef(0);
+  const markIndex = useMemo(() => {
+    if (!mark.at) return -1;
+    const i = items.findIndex((it) => (it.event.created_at ?? 0) <= mark.at);
+    return i > 0 ? i : -1;
+  }, [items, mark.at]);
+  const [jumped, setJumped] = useState(false);
+  const [markSeen, setMarkSeen] = useState(false);
+  const markIndexRef = useRef(markIndex);
+  useEffect(() => {
+    markIndexRef.current = markIndex;
+  }, [markIndex]);
+  // 一覧に渡す関数は変えない（FlashList は途中で差し替えると受け取らない）
+  const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Item; index: number | null }[] }) => {
+    for (const v of viewableItems) {
+      const at = v.item?.event.created_at ?? 0;
+      if (at > seenMaxRef.current) seenMaxRef.current = at;
+      if (v.index !== null && markIndexRef.current >= 0 && v.index >= markIndexRef.current) setMarkSeen(true);
+    }
+  });
+  const saveMark = useCallback(() => {
+    if (readMarkId && seenMaxRef.current) saveReadMark(readMarkId, seenMaxRef.current);
+  }, [readMarkId]);
+  // 画面を離れたとき・アプリを裏に回したときに覚える
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (st) => st !== "active" && saveMark());
+    const onHide = () => saveMark();
+    if (Platform.OS === "web" && typeof window !== "undefined") window.addEventListener("pagehide", onHide);
+    return () => {
+      saveMark();
+      sub.remove();
+      if (Platform.OS === "web" && typeof window !== "undefined") window.removeEventListener("pagehide", onHide);
+    };
+  }, [saveMark]);
+  const jumpToMark = () => {
+    if (markIndex < 0) return;
+    feedback.tap();
+    setJumped(true);
+    listRef.current?.scrollToIndex({ index: markIndex, animated: true, viewPosition: 0.08 });
+  };
   // いま開いているタブをもう一度押したら先頭へ
   useScrollToTop(listRef);
 
@@ -139,8 +202,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         timers.forEach(clearTimeout);
         restoringRef.current = null;
         savedRef.current = offsetRef.current;
+        saveMark();
       };
-    }, [restore]),
+    }, [restore, saveMark]),
   );
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -196,10 +260,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         renderItem={({ item, index }) => (
           <>
             {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
+            {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
             <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
           </>
         )}
-        extraData={`${boundary}:${selected}`}
+        extraData={`${boundary}:${selected}:${markIndex}`}
+        onViewableItemsChanged={readMarkId ? onViewable : undefined}
         getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
         ItemSeparatorComponent={DashedLine}
         ListHeaderComponent={header}
@@ -235,6 +301,24 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           </View>
         }
       />
+      {markIndex >= 3 && !jumped && !markSeen ? (
+        // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
+        <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`前回の続きへ。この上に新しい投稿 ${markIndex}件`}
+            onPress={jumpToMark}
+            className="h-[34px] flex-row items-center gap-[6px] rounded-full border border-line bg-panel px-[14px]"
+            style={{ boxShadow: "0 4px 14px rgba(60,30,90,0.14)" }}
+          >
+            <Icon name="bookmark" size={14} tone="accent" />
+            <Txt className="text-[13px] font-bold">前回の続きへ</Txt>
+            <Txt tone="sub" className="text-[12px]">
+              ↓ {markIndex} 件あと
+            </Txt>
+          </Pressable>
+        </View>
+      ) : null}
       {newCount > 0 ? (
         <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
           <Pressable

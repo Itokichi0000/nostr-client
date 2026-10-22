@@ -15,6 +15,7 @@ import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useNow } from "@/lib/clock";
+import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import {
   markAlertsSeen,
@@ -28,12 +29,13 @@ import { useNote } from "@/nostr/eventCache";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
-type Filter = "all" | "like" | "reply" | "zap";
+type Filter = "all" | "like" | "reply" | "zap" | "keyword";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "all", label: "すべて", icon: "bell" },
   { id: "reply", label: "返信・メンション", icon: "reply" },
   { id: "like", label: "リアクション", icon: "smile" },
   { id: "zap", label: "Zap", icon: "zap" },
+  { id: "keyword", label: "言葉", icon: "search" },
 ];
 
 const TYPE_LABEL: Record<AlertType, string> = {
@@ -43,6 +45,7 @@ const TYPE_LABEL: Record<AlertType, string> = {
   repost: "リポスト",
   mention: "メンション",
   quote: "引用",
+  keyword: "キーワード",
 };
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
@@ -52,6 +55,7 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   repost: { icon: "repost", bg: "#3fb27f" },
   mention: { icon: "at", bg: "#8a5cf6" },
   quote: { icon: "quote", bg: "#8a5cf6" },
+  keyword: { icon: "search", bg: "#ff8a3d" },
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -109,6 +113,8 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           ? "が Zap"
           : item.type === "quote"
             ? "が引用"
+            : item.type === "keyword"
+              ? `が「${item.word ?? ""}」について`
             : item.type === "reply"
               ? "が返信"
               : "がメンション";
@@ -157,10 +163,10 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             {item.text ? `「${item.text}」` : ""}
           </Txt>
         ) : null}
-        {item.type === "reply" || item.type === "mention" || item.type === "quote" ? (
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" ? (
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
         ) : null}
-        {item.type !== "reply" && item.type !== "mention" ? <TargetQuote id={item.targetId} /> : null}
+        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" ? <TargetQuote id={item.targetId} /> : null}
       </View>
     </Pressable>
   );
@@ -173,6 +179,9 @@ export default function AlertsScreen() {
   const newCount = useNewAlertCount();
   const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");
+  // 「言葉」の絞り込みは、キーワード通知を使っているときだけ出す
+  const hasWords = usePrefs((s) => s.alertWords.length > 0);
+  const filters = useMemo(() => FILTERS.filter((f) => f.id !== "keyword" || hasWords), [hasWords]);
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
@@ -209,7 +218,7 @@ export default function AlertsScreen() {
             style={{ flexGrow: 0 }}
             contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
           >
-            {FILTERS.map((f) => (
+            {filters.map((f) => (
               <Button
                 key={f.id}
                 label={f.label}
@@ -261,7 +270,11 @@ export default function AlertsScreen() {
             ready ? (
               <EmptyState
                 title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
-                body="いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                body={
+                  filter === "keyword"
+                    ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                    : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                }
               />
             ) : (
               <SkeletonRows count={6} />
