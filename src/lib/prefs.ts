@@ -52,6 +52,9 @@ type Prefs = {
   /** ビットコインの新しいブロックが掘られたら、ホームの空に流れ星を流す（mempool.space に接続する） */
   blockMeteors: boolean;
   setBlockMeteors: (on: boolean) => void;
+  /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
+  unlockOnce: boolean;
+  setUnlockOnce: (on: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -95,6 +98,8 @@ export const usePrefs = create<Prefs>()(
       setZapFireworks: (zapFireworks) => set({ zapFireworks }),
       blockMeteors: true,
       setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
+      unlockOnce: true,
+      setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),

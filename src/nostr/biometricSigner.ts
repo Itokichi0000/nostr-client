@@ -1,5 +1,6 @@
 // アプリ内保存（ログイン方式3）の署名者。nsec は Keychain に「生体認証が必要」な項目として保存し、
-// 署名のたびに Face ID で取り出す。署名そのものは NDK の NDKPrivateKeySigner に任せる（自前の暗号処理はしない）。
+// Face ID で取り出す。署名そのものは NDK の NDKPrivateKeySigner に任せる（自前の暗号処理はしない）。
+// 取り出すのは、既定ではアプリを開いたときに 1 回だけ（設定の unlockOnce）。しばらく閉じていたら、また Face ID を求める
 import NDK, {
   NDKPrivateKeySigner,
   NDKUser,
@@ -9,11 +10,29 @@ import NDK, {
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 import * as SecureStore from "expo-secure-store";
+import { AppState } from "react-native";
+
+import { usePrefs } from "@/lib/prefs";
 
 const TYPE = "sats-os-biometric";
 const keyName = (pubkey: string) => `nsec.${pubkey}`;
-/** 1 回の操作（例: DM 送信＝封筒の署名＋暗号化）で何度も Face ID を出さないための猶予（使うたびに延びる） */
+/** 署名のたびに確かめるときも、1 回の操作（例: DM 送信＝封筒の署名＋暗号化）で何度も Face ID を出さないための猶予（使うたびに延びる） */
 const UNLOCK_MS = 30_000;
+/** 開いたときに 1 回だけのとき：これより長くアプリを閉じていたら、次に使うときにまた Face ID を求める */
+const LOCK_AFTER_BACKGROUND_MS = 10 * 60_000;
+
+/** 鍵を取り出したままの署名者（アプリを長く閉じていたら手放す） */
+const unlockedSigners = new Set<NDKBiometricKeySigner>();
+let backgroundAt: number | null = null;
+AppState.addEventListener("change", (state) => {
+  if (state === "background") backgroundAt = Date.now();
+  else if (state === "active") {
+    if (backgroundAt !== null && Date.now() - backgroundAt > LOCK_AFTER_BACKGROUND_MS) {
+      for (const s of unlockedSigners) s.lock();
+    }
+    backgroundAt = null;
+  }
+});
 
 export class NDKBiometricKeySigner implements NDKSigner {
   private unlocked?: { signer: NDKPrivateKeySigner; until: number };
@@ -46,13 +65,21 @@ export class NDKBiometricKeySigner implements NDKSigner {
 
   /** ログアウト時に Keychain から消す */
   static async forget(pubkey: string) {
+    for (const s of unlockedSigners) if (s.pubkey === pubkey) s.lock();
     await SecureStore.deleteItemAsync(keyName(pubkey)).catch(() => {});
   }
 
   private unlocking?: Promise<NDKPrivateKeySigner>;
 
+  /** 取り出した鍵を手放す（次に使うときにまた Face ID を求める） */
+  lock() {
+    this.unlocked = undefined;
+    unlockedSigners.delete(this);
+  }
+
   private async unlock(): Promise<NDKPrivateKeySigner> {
-    if (this.unlocked && this.unlocked.until > Date.now()) {
+    const once = usePrefs.getState().unlockOnce;
+    if (this.unlocked && (once || this.unlocked.until > Date.now())) {
       // 続けて使っている間（DM をまとめて復号するときなど）は、そのたびに Face ID を出さない
       this.unlocked.until = Date.now() + UNLOCK_MS;
       return this.unlocked.signer;
@@ -67,11 +94,12 @@ export class NDKBiometricKeySigner implements NDKSigner {
   private async readKey(): Promise<NDKPrivateKeySigner> {
     const hex = await SecureStore.getItemAsync(keyName(this.pubkey), {
       requireAuthentication: true,
-      authenticationPrompt: "署名のために Face ID で確認します",
+      authenticationPrompt: usePrefs.getState().unlockOnce ? "Noroshi で署名できるようにします" : "署名のために Face ID で確認します",
     });
     if (!hex) throw new Error("秘密鍵が見つかりません。もう一度ログインしてください");
     const signer = new NDKPrivateKeySigner(hex);
     this.unlocked = { signer, until: Date.now() + UNLOCK_MS };
+    unlockedSigners.add(this);
     return signer;
   }
 

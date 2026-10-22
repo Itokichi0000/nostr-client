@@ -361,6 +361,19 @@ export default function SettingsScreen() {
                       : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
+              {!isWeb && accounts.some((a) => a.mode === "local") ? (
+                <OnOff
+                  label="Face ID はアプリを開いたときに 1 回だけ"
+                  hint="オフにすると、いいね・投稿などのたびに確かめます。10 分以上アプリを閉じていたら、次に使うときにもう一度確かめます"
+                  value={prefs.unlockOnce}
+                  onChange={prefs.setUnlockOnce}
+                />
+              ) : null}
+              {mode === "remote" ? (
+                <Note>いいねのたびに署名アプリ（Clave など）の確認が出るときは、署名アプリの設定で Noroshi を「いつも許可」にしてください。</Note>
+              ) : mode === "extension" ? (
+                <Note>いいねのたびに拡張機能の確認が出るときは、拡張機能の画面で「いつも許可（Remember）」を選んでください。</Note>
+              ) : null}
               <View className="flex-row flex-wrap gap-[6px]">
                 <Button label="ログアウト" onPress={doLogout} />
                 {keySigner ? <Button icon="key" label="秘密鍵を控える" onPress={exportKey} /> : null}
