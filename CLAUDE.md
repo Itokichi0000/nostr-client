@@ -590,6 +590,9 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - Web 版のフォントは `public/index.html` の Google Fonts。`useFonts` に Web で TTF を渡さない（1 つ 3.5MB）。`tailwind.config.js` の fontFamily は「同梱の名前、Google の名前」の順（iPhone は先頭だけを使う）。CSP（`vercel.json`）に fonts.googleapis.com と fonts.gstatic.com を許している
 - リンクのプレビューは `watchPreview`（出てから 0.4 秒・同時 2 つ）。`fetchPreview` を画面から直接呼ばない
 - iPhone 版の SQLite キャッシュは `cachePrune.ts` が 1 日 1 回消す。残すもの（自分・kind 0・3・置き換え型）を増やすときはここを直す
+- 公開している Web 版は CSP で `eval` / `new Function` を禁じている（`vercel.json`）。NDK が使う tseep は既定で `new Function` を使うので、`metro.config.js` で Web 版だけ eval を使わない版（`tseep/lib/ee-safe.js`）に差し替えている。新しいライブラリを足したら、Web 版の束ねたファイルに `eval(` や `new Function` が増えていないか確かめる
+- 自動の確認（`npm run e2e`）は `vercel.json` と同じヘッダー（CSP など）を付けて配り、CSP の違反を画面のエラーとして数える。前は付けずに確かめていたので、10-16 で CSP を足したときに公開中の Web 版がエラーの画面になったのに気づけなかった（2026-10-22 本人の報告）
+- 聞き手の集まり（Set・配列）に知らせを配るときは写しを回す（`[...listeners]`）。聞き手の側で外して付け直すと、そのまま回したときに終わらなくなる（`reconnect.ts` で画面が固まった）
 
 【要確認】：
 

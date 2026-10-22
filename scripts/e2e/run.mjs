@@ -52,7 +52,19 @@ async function build() {
   });
 }
 
-/** dist を配る（vercel.json と同じく、ファイルがない URL は index.html） */
+/**
+ * 公開している Web 版と同じヘッダー（vercel.json の "/(.*)" の分：CSP など）。
+ * 付けずに確かめていたので、CSP が eval を禁じて画面が止まるのに気づけなかった
+ */
+const VERCEL_HEADERS = Object.fromEntries(
+  JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"))
+    .headers.filter((h) => h.source === "/(.*)")
+    .flatMap((h) => h.headers.map((x) => [x.key, x.value]))
+    // https のときだけ意味があるもの（localhost で付けると、ブラウザが http を https に読みかえることがある）
+    .filter(([key]) => key !== "Strict-Transport-Security"),
+);
+
+/** dist を配る（vercel.json と同じく、ファイルがない URL は index.html。ヘッダーも同じものを付ける） */
 function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".ttf": "font/ttf", ".wav": "audio/wav", ".json": "application/json" };
   const server = http.createServer((req, res) => {
@@ -65,7 +77,7 @@ function serve() {
     }
     let file = path.join(DIST, pathname);
     if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
-    res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
+    res.writeHead(200, { ...VERCEL_HEADERS, "content-type": types[path.extname(file)] ?? "application/octet-stream" });
     fs.createReadStream(file).pipe(res);
   });
   return new Promise((resolve) => server.listen(WEB_PORT, () => resolve(server)));
@@ -115,8 +127,12 @@ async function reconnected(page) {
     async () => {
       if (await visible(page, "1/1 リレー")) return true;
       if (await visible(page, "0/1 リレー")) {
+        // 表示は 5 秒ごとに数え直すので、押したときにはもうつながっていて「つなぎ直す」が出ないことがある
         await page.getByText("0/1 リレー").filter({ visible: true }).first().click();
-        await page.getByText("切れているリレーをつなぎ直す").click();
+        const revive = page.getByText("切れているリレーをつなぎ直す").filter({ visible: true }).first();
+        if (await revive.isVisible({ timeout: 1500 }).catch(() => false)) await revive.click();
+        else await page.keyboard.press("Escape");
+        await sleep(500);
       }
       return false;
     },
@@ -258,6 +274,9 @@ async function open(u, { width = 390, height = 844, prefs } = {}) {
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error" && /Content Security Policy/i.test(m.text()) && !/fonts\.g/.test(m.text())) page.errors.push(m.text());
+  });
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
@@ -325,6 +344,18 @@ const visible = async (page, text) => (await page.getByText(text).filter({ visib
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+
+test("公開と同じ CSP でも、エラーの画面にならない（アカウントを追加・DM・設定）", async () => {
+  const me = user("e2e-csp-me");
+  const page = await open(me);
+  for (const route of ["/account-add", "/dm", "/settings", "/"]) {
+    await page.goto(`${BASE}${route}`);
+    await sleep(2500);
+    if (await visible(page, /noroshi — error/)) throw new Error(`${route} でエラーの画面になった`);
+  }
+  if (page.errors.length > 0) throw new Error(`CSP で止まった：${page.errors[0]}`);
+  return page;
+});
 
 test("ログインして、再読み込みしてもログインが残る", async () => {
   const me = user("e2e-login");
@@ -1041,6 +1072,9 @@ test("DM：リレーが切れて戻ったあとも、新しい DM が届く（�
   await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "つなぎ直したあとの DM"));
   await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
   await until(() => visible(page, "e2e-redm-friend"), "つなぎ直したあとの DM が届かない（購読が戻っていない）", 15_000);
+  // つなぎ直したあとも画面が固まっていない（作り直しが終わらずに固まったことがある）
+  const alive = await Promise.race([page.evaluate(() => true), sleep(3000).then(() => false)]);
+  if (!alive) throw new Error("つなぎ直したあと、画面が固まっている");
   return page;
 });
 
