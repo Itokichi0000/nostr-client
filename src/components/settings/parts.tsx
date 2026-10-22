@@ -77,11 +77,13 @@ export function RelayRow({
 }) {
   return (
     <View className="flex-row items-center gap-[8px]">
-      <View
-        accessible
-        accessibilityLabel={connected ? "接続中" : "未接続"}
-        className={`h-[8px] w-[8px] rounded-full ${connected ? "bg-[#3fb27f]" : "border border-sub"}`}
-      />
+      {/* 点の色だけに頼らず、文字でも状態を出す */}
+      <View accessible accessibilityLabel={connected ? "接続中" : "未接続"} className="w-[42px] flex-row items-center gap-[4px]">
+        <View className={`h-[8px] w-[8px] rounded-full ${connected ? "bg-[#3fb27f]" : "border border-sub"}`} />
+        <Txt tone={connected ? "fg" : "sub"} className="text-[10px]" style={connected ? { color: "#3fb27f" } : undefined}>
+          {connected ? "接続中" : "未接続"}
+        </Txt>
+      </View>
       <Txt className="flex-1 text-[14px]" numberOfLines={1}>
         {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
       </Txt>

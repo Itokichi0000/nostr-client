@@ -1,17 +1,19 @@
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useScrollToTop } from "expo-router";
-import { useMemo, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
+import { NoRelayState } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { useRelayCount } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime, shortNpub } from "@/lib/format";
 import { resolvePubkey } from "@/nostr/actions";
@@ -21,19 +23,25 @@ import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
+import { useTheme } from "@/theme/ThemeProvider";
+
+/** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
+const READY_TIMEOUT_MS = 8000;
 
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
   const profile = useProfileValue(peer);
   const now = useNow();
   const name = displayName(profile, peer);
   const mine = last.sender === owner;
+  const prefix = last.status === "failed" ? "送れませんでした: " : last.status === "sending" ? "送信中… " : mine ? "あなた: " : "";
 
   return (
     <Pressable
       onPress={() => router.push(`/dm/${peer}`)}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${preview(last.content).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
     >
       {/* 未読がある会話は、アイコンをオレンジの輪で囲む */}
       <Avatar pubkey={peer} size={48} border={unread > 0 ? "accent" : "line"} />
@@ -54,7 +62,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`}
             numberOfLines={1}
           >
-            {last.status === "failed" ? "送れませんでした: " : last.status === "sending" ? "送信中… " : mine ? "あなた: " : ""}
+            {prefix}
             {preview(last.content)}
           </Txt>
           {unread > 0 ? (
@@ -102,6 +110,19 @@ export default function DmListScreen() {
   const canSign = useCanSign();
   const state = useDmStore();
   const muted = useMutedPubkeys();
+  const relayCount = useRelayCount();
+  const { colors } = useTheme();
+  // 引っぱって更新したあいだだけくるくるを出す
+  const [pulled, setPulled] = useState(false);
+  // 読み込み中の影をいつまでも出さない（リレーにつながっていないと ready にならない）。アカウントごとに待つ
+  const [waitedFor, setWaitedFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (state.ready || !state.owner) return;
+    const owner = state.owner;
+    const id = setTimeout(() => setWaitedFor(owner), READY_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [state.ready, state.owner]);
+  const settled = state.ready || (waitedFor !== null && waitedFor === state.owner);
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number }>>(null);
   useScrollToTop(listRef);
@@ -218,6 +239,22 @@ export default function DmListScreen() {
           ref={listRef}
           data={conversations}
           maintainVisibleContentPosition={{ disabled: true }}
+          refreshControl={
+            canSign ? (
+              <RefreshControl
+                refreshing={pulled}
+                onRefresh={() => {
+                  // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
+                  setPulled(true);
+                  retryDms();
+                  setTimeout(() => setPulled(false), 1200);
+                }}
+                tintColor={colors.accent}
+                colors={[colors.accent]}
+                progressBackgroundColor={colors.panel}
+              />
+            ) : undefined
+          }
           keyExtractor={(c) => c.peer}
           renderItem={({ item }) => (
             <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
@@ -227,12 +264,22 @@ export default function DmListScreen() {
           )}
           ListEmptyComponent={
             canSign ? (
-              state.ready ? (
-                <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+              settled ? (
+                relayCount === 0 ? (
+                  <NoRelayState />
+                ) : (
+                  <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                )
               ) : (
                 <SkeletonRows count={5} />
               )
-            ) : null
+            ) : (
+              <EmptyState
+                title="DM は署名方式でログインすると使えます"
+                body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
+                action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
+              />
+            )
           }
         />
       </Window>

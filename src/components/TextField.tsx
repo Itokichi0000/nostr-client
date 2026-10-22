@@ -9,7 +9,8 @@ export function TextField({ className = "", onFocus, onBlur, ...rest }: TextInpu
   const [focused, setFocused] = useState(false);
   return (
     <View
-      className={`h-[44px] flex-row items-center rounded-[14px] px-[14px] ${className}`}
+      // 高さは下限だけ（文字を大きくする設定でも、文字が切れないように）
+      className={`min-h-[44px] flex-row items-center rounded-[14px] px-[14px] ${className}`}
       style={{
         backgroundColor: focused ? colors.panel : colors.chip,
         borderWidth: 1.5,

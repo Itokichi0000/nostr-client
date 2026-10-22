@@ -1,4 +1,4 @@
-import { NDKKind, NDKSubscriptionCacheUsage, zapInvoiceFromEvent, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -16,18 +16,12 @@ import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { ndk } from "@/nostr/ndk";
 import { reactionLabel } from "@/nostr/stats";
+import { isHttpUrl } from "@/lib/openUrl";
+import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Tab = "like" | "repost" | "zap";
 type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string };
-
-function zapSender(e: NDKEvent): string {
-  try {
-    return (JSON.parse(e.tagValue("description") ?? "{}") as { pubkey?: string }).pubkey ?? e.pubkey;
-  } catch {
-    return e.pubkey;
-  }
-}
 
 /** 投稿に反応した人（いいね・リポスト・Zap）の一覧 */
 export default function ReactionsScreen() {
@@ -71,17 +65,13 @@ export default function ReactionsScreen() {
         if (e.content === "-" || seen.has(`l:${e.pubkey}`)) continue;
         seen.add(`l:${e.pubkey}`);
         const label = reactionLabel(e.content);
-        const url = e.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label)?.[2];
+        const emojiUrl = e.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label)?.[2];
+        const url = isHttpUrl(emojiUrl) ? emojiUrl : undefined;
         out.like.push({ key: e.id, pubkey: e.pubkey, at, label, url });
       } else if (e.kind === NDKKind.Zap) {
-        const inv = zapInvoiceFromEvent(e);
-        out.zap.push({
-          key: e.id,
-          pubkey: zapSender(e),
-          at,
-          sats: inv?.amount ? Math.floor(inv.amount / 1000) : 0,
-          comment: inv?.comment || undefined,
-        });
+        const zap = readZapReceipt(e);
+        if (!zap || zap.eventId !== id) continue;
+        out.zap.push({ key: e.id, pubkey: zap.sender, at, sats: zap.sats, comment: zap.comment });
       } else {
         if (seen.has(`r:${e.pubkey}`)) continue;
         seen.add(`r:${e.pubkey}`);
@@ -96,12 +86,13 @@ export default function ReactionsScreen() {
   const tabs: { id: Tab; label: string }[] = [
     { id: "like", label: `いいね ${rows.like.length}` },
     { id: "repost", label: `リポスト ${rows.repost.length}` },
-    { id: "zap", label: `Zap ${formatNumber(total)}` },
+    // 人数で並べる（金額の合計は見出しに出す）
+    { id: "zap", label: `Zap ${rows.zap.length}` },
   ];
 
   return (
     <ScreenFrame>
-      <Window title="反応した人" onClose={goBack}>
+      <Window title={total > 0 ? `反応した人 · ⚡ ${formatNumber(total)} sats` : "反応した人"} onClose={goBack}>
         <View className="flex-row border-b border-line">
           {tabs.map((t, i) => {
             const selected = tab === t.id;

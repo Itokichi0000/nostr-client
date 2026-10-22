@@ -108,3 +108,80 @@ test("登録なしで .env の公開鍵を見張り、ntfy の宛先に届ける
     relay.kill();
   }
 });
+
+// 署名を確かめない偽のリレー（届いた EVENT をそのまま購読者に流す）。NDK 側で署名を確かめることを確かめる
+async function fakeRelay(port) {
+  const { WebSocketServer } = await import(new URL("../../node_modules/ws/wrapper.mjs", import.meta.url).href);
+  const wss = new WebSocketServer({ port });
+  const clients = new Set();
+  wss.on("connection", (ws) => {
+    const subs = new Set();
+    clients.add({ ws, subs });
+    ws.on("message", (raw) => {
+      const [type, a, b] = JSON.parse(String(raw));
+      if (type === "REQ") {
+        subs.add(a);
+        ws.send(JSON.stringify(["EOSE", a]));
+      } else if (type === "EVENT") {
+        ws.send(JSON.stringify(["OK", a.id, true, ""]));
+        for (const c of clients) for (const sub of c.subs) c.ws.send(JSON.stringify(["EVENT", sub, a]));
+      } else if (type === "CLOSE") subs.delete(a);
+    });
+    ws.on("close", () => clients.forEach((c) => c.ws === ws && clients.delete(c)));
+  });
+  await new Promise((r) => wss.on("listening", r));
+  return wss;
+}
+
+test("署名の壊れたイベントは、リレーが流してきても通知しない（何件確かめたあとでも）", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const port = 19000 + Math.floor(Math.random() * 1000);
+  const relay = await fakeRelay(port);
+  const url = `ws://localhost:${port}`;
+  const me = generateSecretKey();
+  const fan = generateSecretKey();
+  const sent = [];
+  const watcher = new Watcher({
+    store: new Store(null),
+    defaultRelays: [],
+    send: async () => {},
+    fixed: [{ name: "ntfy", pubkey: getPublicKey(me), relays: [], types: ["mention", "reply", "reaction"], deliver: async (m) => sent.push(m) }],
+    log: () => {},
+  });
+  try {
+    // リレーはあとから足す（登録が変わったときの道筋。NDK 3.0.3 はこの道筋で足したリレーの割合の計算が壊れる）
+    await watcher.refresh();
+    watcher.fixed[0].relays = [url];
+    await watcher.refresh();
+    assert.equal(watcher.ndk.pool.relays.size, 1);
+    await new Promise((r) => setTimeout(r, 500));
+    // NDK は確かめた件数が増えると割合を下げる。100 件確かめたあとの状態にしても、全部確かめる設定になっていること
+    for (const r of watcher.ndk.pool.relays.values()) {
+      r.targetValidationRatio = r.validationRatioFn(r, 100, 0);
+      assert.equal(r.shouldValidateEvent(), true);
+    }
+    const publish = (event) =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(url);
+        ws.onopen = () => ws.send(JSON.stringify(["EVENT", event]));
+        ws.onmessage = () => {
+          ws.close();
+          resolve();
+        };
+      });
+    const now = Math.floor(Date.now() / 1000);
+    for (let i = 0; i < 20; i++) {
+      const forged = finalizeEvent({ kind: 1, created_at: now + i, tags: [["p", getPublicKey(me)]], content: `にせもの ${i}` }, fan);
+      forged.sig = "0".repeat(128);
+      await publish(forged);
+    }
+    const real = finalizeEvent({ kind: 1, created_at: now + 30, tags: [["p", getPublicKey(me)]], content: "ほんもの" }, fan);
+    await publish(real);
+    for (let i = 0; i < 50 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body, "ほんもの");
+  } finally {
+    watcher.stop();
+    relay.close();
+  }
+});

@@ -1,13 +1,15 @@
 import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
+import { explainReadonly } from "@/components/note/noteMenu";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -66,14 +68,16 @@ function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: strin
   return rows;
 }
 
-/** 一番下の「返信を書く」欄（押すと投稿作成へ） */
-function ReplyBar({ targetId }: { targetId: string }) {
+/** 一番下の「返信を書く」欄（押すと投稿作成へ）。読み取り専用のときは、押したら理由を知らせる */
+function ReplyBar({ targetId, canSign }: { targetId: string; canSign: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="この投稿に返信する"
-      onPress={() => router.push({ pathname: "/compose", params: { reply: targetId } })}
+      accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+      onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: targetId } }) : explainReadonly}
       className="border-t border-line p-[10px]"
+      style={canSign ? undefined : { opacity: 0.6 }}
     >
       <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
         <Icon name="reply" size={18} tone="accent" />
@@ -95,7 +99,9 @@ export default function ThreadScreen() {
   const focusId = idFromParam(params.id ?? "");
   // nevent1… で開いたときは、中のリレーの手がかりも使って取る
   const focusRef = focusId && /^(nostr:)?nevent1/.test(params.id ?? "") ? params.id!.replace(/^nostr:/, "") : focusId;
-  const focus = useNote(focusId, focusRef ?? undefined);
+  // 「もう一度」で取り直す（key を変えて useNote を作り直す）
+  const [retry, setRetry] = useState(0);
+  const focus = useNote(focusId, focusRef ?? undefined, retry);
   const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
   // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
   const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
@@ -160,15 +166,19 @@ export default function ThreadScreen() {
             );
           }}
           ListEmptyComponent={
-            <View className="p-[12px]">
-              {focusId === null || focus === null ? (
-                <Txt tone="sub" className="text-[12px]">
-                  [ 投稿が見つかりません ]
-                </Txt>
-              ) : (
+            focusId === null ? (
+              <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
+            ) : focus === null ? (
+              <EmptyState
+                title="投稿が見つかりません"
+                body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
+                action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
+              />
+            ) : (
+              <View className="p-[12px]">
                 <Loading />
-              )}
-            </View>
+              </View>
+            )
           }
           ListFooterComponent={
             rows.length > 0 && replies.eose && rows.length === 1 ? (
@@ -180,7 +190,7 @@ export default function ThreadScreen() {
             ) : null
           }
         />
-        {canSign && focusId ? <ReplyBar targetId={focusId} /> : null}
+        {focusId ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
       </Window>
     </ScreenFrame>
   );

@@ -141,7 +141,9 @@ type Props = {
 };
 
 /** 丘の上に灯る、フォローの人の合図（アイコンと、小さな札） */
-function StatusBeacons({ statuses, width, top, me }: { statuses: Status[]; width: number; top: number; me: string | null }) {
+function StatusBeacons({ statuses: all, width, top, me }: { statuses: Status[]; width: number; top: number; me: string | null }) {
+  // 狭い画面では 3 つまで（札が小さくなりすぎて読めない・押しにくいため）
+  const statuses = width < 400 ? all.slice(0, 3) : all;
   const slot = width / statuses.length;
   return (
     <>
@@ -150,6 +152,7 @@ function StatusBeacons({ statuses, width, top, me }: { statuses: Status[]; width
           key={s.pubkey}
           accessibilityRole="button"
           accessibilityLabel={`合図：${s.text}`}
+          hitSlop={8}
           onPress={() => (s.pubkey === me ? openStatusSheet(me) : router.push(`/user/${s.pubkey}`))}
           style={{ position: "absolute", left: i * slot + 8, top, width: slot - 16, alignItems: "center", gap: 3 }}
         >
@@ -266,6 +269,7 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={mine ? `いまの合図：${mine.text}。押すと変える` : "空に合図を上げる"}
+              hitSlop={8}
               onPress={() => openStatusSheet(me)}
               className="h-[28px] max-w-[130px] flex-row items-center gap-[4px] rounded-full px-[10px]"
               style={{ backgroundColor: mine ? "rgba(255,138,61,0.85)" : "rgba(0,0,0,0.25)" }}
@@ -279,6 +283,7 @@ export function SkyHeader({ lit, total, right, compact = false }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。押すとリレーごとの状態`}
+            hitSlop={8}
             onPress={openRelayStatus}
             className="h-[28px] flex-row items-center gap-[4px] rounded-full px-[10px]"
             style={{ backgroundColor: "rgba(0,0,0,0.25)" }}

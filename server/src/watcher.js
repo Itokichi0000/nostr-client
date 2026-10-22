@@ -1,83 +1,217 @@
 // リレーを常時購読し、登録された公開鍵宛て（p タグ）のイベントを通知にする
-import NDK, { NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
+import NDK, { NDKRelayStatus, NDKSubscriptionCacheUsage, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 
-import { buildMessage } from "./format.js";
+import { buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
+import { createZapVerifier } from "./lnurl.js";
 
 const KINDS = [1, 6, 7, 16, 1059, 9735];
+/** NDK に渡す「署名をすべて確かめる」設定（inbox.js でも使う） */
+export const VERIFY_ALL = { initialValidationRatio: 1, lowestValidationRatio: 1, validationRatioFn: () => 1 };
 const NAME_TTL = 6 * 3600 * 1000;
+const NAME_MAX = 2000;
+const NOTE_MAX = 1000;
+const FOLLOWS_TTL = 3600 * 1000;
+const FOLLOWS_RETRY = 10 * 60 * 1000;
+// リレーにつなぎ直したら、2 秒まとめてから購読し直す。5 分ごとの見回りでも切れたリレーをつなぎ、購読し直す
+const RESUB_DEBOUNCE_MS = 2000;
+const WATCHDOG_MS = 5 * 60 * 1000;
+const RESUB_BACK_SEC = 60;
+// 届いたイベントは順番待ちに入れ、同時に 2 件まで処理する
+const QUEUE_MAX = 500;
+const CONCURRENCY = 2;
+// 送り主ごと 1 分に 3 件・1 時間に 20 件、全体で 1 時間に 60 件まで
+export const LIMIT = { minute: 3, hour: 20, global: 60 };
+const REACTION_WINDOW_MS = 5 * 60 * 1000;
+const NAME_LEN = 24;
+
+const short = (pubkey) => `${pubkey.slice(0, 8)}…`;
+
+/** プロフィールの名前。文字列だけ受け付け、制御文字を消して 24 文字まで。使えなければ undefined */
+export function cleanName(value) {
+  if (typeof value !== "string") return undefined;
+  const s = value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+  if (!s) return undefined;
+  return [...s].slice(0, NAME_LEN).join("");
+}
 
 export class Watcher {
   /**
    * fixed は端末の登録なしで、.env に書いた公開鍵を見張って届ける先（ntfy）
-   * @param {{ store: import("./store.js").Store, send: (tokens: string[], message: object) => Promise<void>, defaultRelays: string[], fixed?: Fixed[], log?: (...a: unknown[]) => void }} opts
+   * @param {{
+   *   store: import("./store.js").Store,
+   *   send: (tokens: string[], message: object) => Promise<void>,
+   *   defaultRelays: string[],
+   *   fixed?: Fixed[],
+   *   log?: (...a: unknown[]) => void,
+   *   now?: () => number,
+   *   followsOnly?: boolean,
+   *   reactionWindowMs?: number,
+   *   zapProvider?: (owner: string) => Promise<string | null>,
+   *   fetchImpl?: typeof fetch,
+   * }} opts
    */
-  constructor({ store, send, defaultRelays, fixed = [], log = console.log }) {
+  constructor({ store, send, defaultRelays, fixed = [], log = console.log, now = Date.now, followsOnly = false, reactionWindowMs = REACTION_WINDOW_MS, zapProvider, fetchImpl }) {
     this.store = store;
     this.send = send;
     this.fixed = fixed;
     this.defaultRelays = defaultRelays;
     this.log = log;
+    this.now = now;
+    this.followsOnly = followsOnly;
+    this.reactionWindowMs = reactionWindowMs;
     this.ndk = null;
     this.sub = null;
-    this.relayKey = "";
+    this.pubkeys = [];
+    this.subscribedAt = 0;
+    this.lastSeen = 0;
     this.names = new Map();
     this.notes = new Map();
-    this.startedAt = Math.floor(Date.now() / 1000);
+    this.follows = new Map();
+    /** @type {Map<string, number[]>} 送り主ごとの送った時刻 */
+    this.rate = new Map();
+    this.globalHits = [];
+    /** @type {Map<string, { owner: string, target: string, actors: Set<string>, timer: NodeJS.Timeout }>} まとめ中の いいね */
+    this.groups = new Map();
+    this.queue = [];
+    this.running = 0;
+    this.dropped = 0;
+    this.resubTimer = null;
+    this.watchdog = null;
+    this.onRelayConnect = null;
+    this.startedAt = Math.floor(now() / 1000);
+    const verifier = createZapVerifier({ fetchImpl, now, log });
+    this.zapProvider = zapProvider ?? ((owner) => verifier.providerPubkey(this.ndk, owner));
   }
 
-  /** 登録が変わったら購読し直す */
+  /** 登録が変わったら、リレーを足し引きして購読し直す（NDK は 1 つを使い続ける） */
   async refresh() {
     const watch = this.watchList();
-    const pubkeys = [...watch.keys()];
-    const relays = new Set(this.defaultRelays);
-    for (const set of watch.values()) set.forEach((r) => relays.add(r));
-    const relayKey = [...relays].sort().join(",");
+    this.pubkeys = [...watch.keys()];
+    const wanted = new Set();
+    const add = (url) => {
+      try {
+        wanted.add(normalizeRelayUrl(url));
+      } catch {
+        // 読めない URL は見張らない
+      }
+    };
+    this.defaultRelays.forEach(add);
+    for (const set of watch.values()) set.forEach(add);
 
-    if (!this.ndk || relayKey !== this.relayKey) {
-      this.sub?.stop();
-      this.ndk?.pool?.relays?.forEach((r) => r.disconnect());
-      this.ndk = new NDK({ explicitRelayUrls: [...relays], enableOutboxModel: false });
-      this.relayKey = relayKey;
+    if (!this.ndk) {
+      // 署名はすべて確かめる。NDK は既定だと 10 件確かめたあと 1 割しか確かめず、あとから足したリレーでは
+      // 割合の計算が NaN になって 1 件も確かめなくなる（3.0.3）ので、割合を決める関数ごと 1 に固定する
+      this.ndk = new NDK({ explicitRelayUrls: [...wanted], enableOutboxModel: false, ...VERIFY_ALL });
+      this.onRelayConnect = (relay) => this.relayConnected(relay);
+      this.ndk.pool.on("relay:connect", this.onRelayConnect);
       await this.ndk.connect(3000).catch(() => {});
+      this.watchdog = setInterval(() => this.check(), WATCHDOG_MS);
+      this.watchdog.unref?.();
+    } else {
+      for (const url of wanted) if (!this.ndk.pool.relays.has(url)) this.ndk.addExplicitRelay(url);
+      for (const url of [...this.ndk.pool.relays.keys()]) {
+        if (wanted.has(url)) continue;
+        this.ndk.pool.removeRelay(url);
+        this.ndk.explicitRelayUrls = (this.ndk.explicitRelayUrls ?? []).filter((u) => u !== url);
+      }
     }
+    this.subscribe();
+    this.log(`[watch] ${this.pubkeys.length} 人 / ${wanted.size} リレーを見張っています`);
+  }
+
+  /** 購読を作り直す。2 回目からは最後に見たイベントの 60 秒前から（同じものは markSeen で 1 回だけ） */
+  subscribe() {
     this.sub?.stop();
     this.sub = null;
-    if (pubkeys.length === 0) return;
-
+    if (!this.ndk || this.pubkeys.length === 0) return;
     // 起動前のイベントは通知しない（再起動のたびに過去の通知が届かないように）
+    const since = Math.max(this.startedAt, this.lastSeen - RESUB_BACK_SEC);
     this.sub = this.ndk.subscribe(
-      { kinds: KINDS, "#p": pubkeys, since: this.startedAt },
+      { kinds: KINDS, "#p": this.pubkeys, since },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-        onEvent: (event) => this.handle(event.rawEvent()).catch((e) => this.log("[watch] error", e)),
+        onEvent: (event) => this.enqueue(event.rawEvent()),
       },
     );
-    this.log(`[watch] ${pubkeys.length} 人 / ${relays.size} リレーを見張っています`);
+    this.subscribedAt = this.now();
+  }
+
+  /** リレーがつなぎ直したとき。NDK は購読を送り直さないので、こちらで作り直す */
+  relayConnected(relay) {
+    if (!this.sub || this.now() - this.subscribedAt < RESUB_DEBOUNCE_MS) return;
+    clearTimeout(this.resubTimer);
+    this.resubTimer = setTimeout(() => {
+      this.log(`[watch] ${relay.url} につなぎ直したので購読し直します`);
+      this.subscribe();
+    }, RESUB_DEBOUNCE_MS);
+    this.resubTimer.unref?.();
+  }
+
+  /** 5 分ごとの見回り：切れたままのリレーをつなぎ、購読を作り直す */
+  check() {
+    if (!this.ndk) return;
+    let revived = 0;
+    for (const relay of this.ndk.pool.relays.values()) {
+      const status = relay.status;
+      if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) continue;
+      const c = relay.connectivity;
+      if (status === NDKRelayStatus.FLAPPING && c) {
+        if (c._connectionStats) c._connectionStats.durations = [];
+        c._status = NDKRelayStatus.DISCONNECTED;
+      }
+      // NDK のつなぎ直しの予約があると connect は何もしないので取り消す
+      c?.resetReconnectionState?.();
+      relay.connect(3000).catch(() => {});
+      revived += 1;
+    }
+    if (revived > 0) this.log(`[watch] 切れていた ${revived} 個のリレーにつなぎ直します`);
+    if (this.sub) this.subscribe();
   }
 
   async name(pubkey) {
     const hit = this.names.get(pubkey);
-    if (hit && hit.at > Date.now() - NAME_TTL) return hit.name;
-    let name = `${pubkey.slice(0, 8)}…`;
+    if (hit && hit.at > this.now() - NAME_TTL) {
+      this.names.delete(pubkey);
+      this.names.set(pubkey, hit);
+      return hit.name;
+    }
+    let name = short(pubkey);
     try {
       const ev = await this.ndk.fetchEvent({ kinds: [0], authors: [pubkey] }, { groupable: false });
       const p = JSON.parse(ev?.content ?? "{}");
-      name = p.display_name || p.displayName || p.name || name;
+      name = cleanName(p?.display_name) ?? cleanName(p?.displayName) ?? cleanName(p?.name) ?? name;
     } catch {
       // 名前が取れなくても通知は送る
     }
-    this.names.set(pubkey, { name, at: Date.now() });
+    this.names.set(pubkey, { name, at: this.now() });
+    while (this.names.size > NAME_MAX) this.names.delete(this.names.keys().next().value);
     return name;
   }
 
   async note(id) {
+    if (!HEX64.test(id)) return undefined;
     if (this.notes.has(id)) return this.notes.get(id);
     const ev = await this.ndk.fetchEvent({ ids: [id] }, { groupable: false }).catch(() => null);
     const text = ev?.content;
     this.notes.set(id, text);
-    if (this.notes.size > 1000) this.notes.delete(this.notes.keys().next().value);
+    if (this.notes.size > NOTE_MAX) this.notes.delete(this.notes.keys().next().value);
     return text;
+  }
+
+  /** フォロー一覧（kind 3）。1 時間おぼえ、取れなければ前のもの（なければ null） */
+  async followsOf(owner) {
+    const hit = this.follows.get(owner);
+    if (hit && hit.at > this.now() - (hit.set ? FOLLOWS_TTL : FOLLOWS_RETRY)) return hit.set;
+    let set = hit?.set ?? null;
+    try {
+      const ev = await this.ndk.fetchEvent({ kinds: [3], authors: [owner] }, { groupable: false });
+      if (ev) set = new Set(ev.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]));
+    } catch {
+      // 前のものを使う
+    }
+    this.follows.set(owner, { set, at: this.now() });
+    return set;
   }
 
   /** 見張る公開鍵とリレー（アプリから登録された端末＋ .env の固定の宛先） */
@@ -91,42 +225,158 @@ export class Watcher {
     return watch;
   }
 
+  /** リレーから届いたイベントを順番待ちに入れる（あふれたら捨てる） */
+  enqueue(event) {
+    if (this.queue.length >= QUEUE_MAX) {
+      this.dropped += 1;
+      if (this.dropped % 100 === 1) this.log(`[watch] 順番待ちがいっぱいなので捨てました（${this.dropped} 件目）`);
+      return;
+    }
+    this.queue.push(event);
+    this.pump();
+  }
+
+  pump() {
+    while (this.running < CONCURRENCY && this.queue.length > 0) {
+      const event = this.queue.shift();
+      this.running += 1;
+      this.handle(event)
+        .catch((e) => this.log("[watch] error", e))
+        .finally(() => {
+          this.running -= 1;
+          this.pump();
+        });
+    }
+  }
+
   /** 1 件のイベントを、宛先の公開鍵ごとに通知する */
   async handle(event) {
+    if (!event || typeof event !== "object" || !Array.isArray(event.tags) || typeof event.pubkey !== "string") return;
+    const nowSec = Math.floor(this.now() / 1000);
+    if (Number.isFinite(event.created_at)) this.lastSeen = Math.max(this.lastSeen, Math.min(event.created_at, nowSec));
     const owners = new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1]));
     for (const owner of owners) {
       if (!this.watchList().has(owner)) continue;
       // 同じイベントは 1 回だけ（複数のリレーから届いても）
       if (!this.store.markSeen(`${owner}:${event.id}`)) continue;
+      const built = await this.messageFor(event, owner);
+      if (!built) continue;
+      await this.deliver(owner, built.message, built.actor);
+    }
+  }
 
-      // 名前と引用は先に取っておき、文言づくりは同期関数に任せる
-      const names = new Map();
-      const notes = new Map();
-      const actor = event.kind === 9735 ? zapSender(event) : event.pubkey;
-      if (actor) names.set(actor, await this.name(actor));
-      const target = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
-      if (target && event.kind !== 1) notes.set(target, await this.note(target));
+  /** 通知の文言と、送り主（しぼる単位）。通知しないなら null */
+  async messageFor(event, owner) {
+    const type = notifyType(event, owner);
+    if (!type) return null;
 
-      const message = buildMessage(event, owner, {
-        name: (pk) => names.get(pk) ?? `${pk.slice(0, 8)}…`,
-        note: (id) => notes.get(id),
-      });
-      if (!message) continue;
-      const tokens = this.store.tokensFor(owner, message.type);
-      if (tokens.length > 0) {
-        await this.send(tokens, message);
-        this.log(`[push] ${message.type} → ${tokens.length} 台`);
+    let actor = event.pubkey;
+    let zapVerified = true;
+    if (type === "zap") {
+      const req = zapRequest(event);
+      const provider = await this.zapProvider(owner);
+      if (provider && event.pubkey !== provider) {
+        this.log(`[zap] 出どころの違うレシートを捨てました（${short(event.pubkey)}）`);
+        return null;
       }
-      for (const f of this.fixed) {
-        if (f.pubkey !== owner || !f.types.includes(message.type)) continue;
-        await f.deliver(message);
-        this.log(`[${f.name}] ${message.type}`);
+      zapVerified = Boolean(provider && req);
+      actor = zapVerified ? req.pubkey : null;
+    }
+    // DM の差出人は暗号化されていてわからない（ギフトラップの鍵は使い捨て）
+    if (type === "dm") actor = null;
+
+    if (this.followsOnly && type !== "dm") {
+      const follows = await this.followsOf(owner);
+      if (!actor || !follows?.has(actor)) {
+        this.log(`[watch] フォローしていない人からの ${type} は通知しません`);
+        return null;
       }
+    }
+
+    const eTags = event.tags.filter((t) => t[0] === "e").map((t) => t[1]);
+    const target = type === "zap" ? eTags[0] : eTags.at(-1);
+    const targetId = typeof target === "string" && HEX64.test(target) ? target : undefined;
+
+    // 同じ投稿への いいね は、最初の 1 件だけすぐ送り、5 分のあいだのぶんは 1 件にまとめる
+    if (type === "reaction" && targetId) {
+      const key = `${owner}:${targetId}`;
+      const group = this.groups.get(key);
+      if (group) {
+        if (group.actors.size < 100) group.actors.add(actor);
+        return null;
+      }
+      const timer = setTimeout(() => this.summarize(key).catch((e) => this.log("[watch] error", e)), this.reactionWindowMs);
+      timer.unref?.();
+      this.groups.set(key, { owner, target: targetId, actors: new Set(), timer });
+    }
+
+    // 名前と引用は先に取っておき、文言づくりは同期関数に任せる（DM は名前を引かない）
+    const names = new Map();
+    const notes = new Map();
+    if (actor) names.set(actor, await this.name(actor));
+    if (targetId && event.kind !== 1) notes.set(targetId, await this.note(targetId));
+    const message = buildMessage(event, owner, { name: (pk) => names.get(pk) ?? short(pk), note: (id) => notes.get(id) }, { zapVerified });
+    return message ? { message, actor: actor ?? event.pubkey } : null;
+  }
+
+  /** まとめていた いいね を 1 件の通知にする */
+  async summarize(key) {
+    const group = this.groups.get(key);
+    this.groups.delete(key);
+    if (!group || group.actors.size === 0) return;
+    const [first] = group.actors;
+    const message = buildReactionSummary(await this.name(first), group.actors.size, group.target, { note: () => this.notes.get(group.target) });
+    await this.deliver(group.owner, message, null);
+  }
+
+  /** 送り主ごと・全体の上限におさまっていれば true（送った時刻を記録する） */
+  allow(actor) {
+    const t = this.now();
+    const prune = (arr, ms) => {
+      while (arr.length > 0 && arr[0] <= t - ms) arr.shift();
+    };
+    prune(this.globalHits, 3600 * 1000);
+    if (this.globalHits.length >= LIMIT.global) return false;
+    let hits = null;
+    if (actor) {
+      hits = this.rate.get(actor) ?? [];
+      prune(hits, 3600 * 1000);
+      if (hits.length >= LIMIT.hour || hits.filter((h) => h > t - 60 * 1000).length >= LIMIT.minute) return false;
+      hits.push(t);
+      this.rate.set(actor, hits);
+      if (this.rate.size > 5000) for (const [k, v] of this.rate) if (v.at(-1) <= t - 3600 * 1000) this.rate.delete(k);
+    }
+    this.globalHits.push(t);
+    return true;
+  }
+
+  /** @param {string | null} actor 送り主（null なら全体の上限だけ） */
+  async deliver(owner, message, actor) {
+    const tokens = this.store.tokensFor(owner, message.type);
+    const fixed = this.fixed.filter((f) => f.pubkey === owner && f.types.includes(message.type));
+    if (tokens.length === 0 && fixed.length === 0) return;
+    if (!this.allow(actor)) {
+      this.log(`[watch] ${message.type} が多すぎるので見送りました（${actor ? short(actor) : "全体"}）`);
+      return;
+    }
+    if (tokens.length > 0) {
+      await this.send(tokens, message);
+      this.log(`[push] ${message.type} → ${tokens.length} 台`);
+    }
+    for (const f of fixed) {
+      await f.deliver(message);
+      this.log(`[${f.name}] ${message.type}`);
     }
   }
 
   stop() {
+    clearTimeout(this.resubTimer);
+    clearInterval(this.watchdog);
+    for (const g of this.groups.values()) clearTimeout(g.timer);
+    this.groups.clear();
     this.sub?.stop();
+    this.sub = null;
+    if (this.ndk && this.onRelayConnect) this.ndk.pool.off("relay:connect", this.onRelayConnect);
     this.ndk?.pool?.relays?.forEach((r) => r.disconnect());
   }
 }
@@ -139,11 +389,3 @@ export class Watcher {
  * @property {string[]} types  届ける通知の種類
  * @property {(message: object) => Promise<void>} deliver
  */
-
-function zapSender(event) {
-  try {
-    return JSON.parse(event.tags.find((t) => t[0] === "description")?.[1] ?? "{}").pubkey;
-  } catch {
-    return undefined;
-  }
-}

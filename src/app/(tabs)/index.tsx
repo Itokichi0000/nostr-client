@@ -41,6 +41,7 @@ function RelayPicker() {
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const options = useMemo(
     () => [...new Set([current, ...(devMode ? [DEV_RELAY_URL] : []), ...mine, ...JAPANESE_RELAYS, ...GLOBAL_RELAYS])],
     [current, devMode, mine],
@@ -48,7 +49,12 @@ function RelayPicker() {
   const submit = () => {
     const url = text.trim().replace(/\/$/, "");
     const full = /^wss?:\/\//.test(url) ? url : `wss://${url}`;
-    if (!/^wss?:\/\/[^\s/]+/.test(full)) return;
+    if (!/^wss?:\/\/[^\s/]+/.test(full)) {
+      // 黙って何もしないのではなく、形が違うことを知らせる
+      setError("wss:// から始まる URL を入力してください");
+      return;
+    }
+    setError(null);
     setRelay(full);
     setText("");
     setAdding(false);
@@ -74,17 +80,25 @@ function RelayPicker() {
         <Button size="sm" icon="plus" label="追加" onPress={() => setAdding((a) => !a)} />
       </ScrollView>
       {adding ? (
-        <View className="px-[10px] pb-[10px]">
+        <View className="gap-[6px] px-[10px] pb-[10px]">
           <TextField
             autoFocus
             value={text}
-            onChangeText={setText}
+            onChangeText={(t) => {
+              setText(t);
+              if (error) setError(null);
+            }}
             placeholder="wss://relay.example.com"
             keyboardType="url"
             returnKeyType="go"
             onSubmitEditing={submit}
             accessibilityLabel="リレーの URL"
           />
+          {error ? (
+            <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
+              {error}
+            </Txt>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -234,6 +248,7 @@ export default function FeedScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="さがす"
+            hitSlop={8}
             onPress={() => router.push("/search")}
             className="h-[32px] w-[32px] items-center justify-center rounded-full"
             style={{ backgroundColor: "rgba(0,0,0,0.25)" }}

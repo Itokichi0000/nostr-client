@@ -1,8 +1,10 @@
 // 投稿ごとの反応の数（返信・リポスト・いいね・Zap）。表示中の投稿 ID をまとめて 1 回の購読で数える
-import { NDKKind, NDKSubscriptionCacheUsage, zapInvoiceFromEvent, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
+import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
+import { readZapReceipt } from "./zapReceipt";
 
 export type NoteStats = {
   replies: number;
@@ -143,16 +145,6 @@ function targetIds(event: NDKEvent): string[] {
   return target && watched.has(target[1]) ? [target[1]] : [];
 }
 
-function zapSenderPubkey(event: NDKEvent): string | undefined {
-  const desc = event.tagValue("description");
-  if (!desc) return undefined;
-  try {
-    return (JSON.parse(desc) as { pubkey?: string }).pubkey;
-  } catch {
-    return undefined;
-  }
-}
-
 function apply(event: NDKEvent, me: string | null) {
   const targets = targetIds(event);
   if (targets.length === 0 || counted.has(event.id)) return;
@@ -180,7 +172,7 @@ function apply(event: NDKEvent, me: string | null) {
           const label = reactionLabel(event.content);
           cur.emojis[label] = (cur.emojis[label] ?? 0) + 1;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
-          if (custom) cur.emojiUrls[label] = custom[2];
+          if (custom && isHttpUrl(custom[2])) cur.emojiUrls[label] = custom[2];
           if (event.pubkey === me) {
             cur.likedByMe = true;
             cur.myReactionId = event.id;
@@ -189,9 +181,11 @@ function apply(event: NDKEvent, me: string | null) {
           break;
         }
         case NDKKind.Zap: {
-          const invoice = zapInvoiceFromEvent(event);
-          const sats = invoice?.amount ? Math.floor(invoice.amount / 1000) : 0;
-          const mine = !!me && zapSenderPubkey(event) === me;
+          // 中の Zap リクエストを確かめる（偽の受領で額を水増しされない）
+          const zap = readZapReceipt(event);
+          if (!zap) break;
+          const sats = zap.sats;
+          const mine = !!me && zap.sender === me;
           const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;
           // 先に足しておいた自分の Zap なら、その分は足さない
           if (ahead > 0 && sats <= ahead) optimisticZaps.set(id, ahead - sats);
@@ -234,8 +228,12 @@ export function watchStats(ids: string[], me: string | null) {
       opts,
     );
     // 自分の反応は別に聞く（人気の投稿で上の結果が切れても「いいね済み」がわかるように）
+    // 自分の反応は、取り消すときに消すイベントの id になるので確かめる（偽物を信じると、押したときに他人の id の削除を署名してしまう）
     if (me)
-      ndk.subscribe({ kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [me], "#e": chunk }, opts);
+      ndk.subscribe(
+        { kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [me], "#e": chunk },
+        { ...opts, skipVerification: false },
+      );
   }
 }
 

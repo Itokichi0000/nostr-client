@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 
 import { Button } from "@/components/Button";
+import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -78,26 +79,30 @@ export default function UserScreen() {
             actions={
               isMe ? null : (
                 <>
+                  {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
                   <Button
                     icon={following ? "check" : "user-plus"}
                     label={following ? "フォロー中" : "フォロー"}
                     variant={following ? "selected" : "outline"}
-                    disabled={!canSign || busy}
+                    disabled={busy}
+                    style={canSign ? undefined : { opacity: 0.45 }}
                     accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
-                    onPress={confirmFollow}
+                    onPress={canSign ? confirmFollow : explainReadonly}
                   />
                   <Button
                     icon="mail"
                     label="DM"
                     variant="accent"
-                    disabled={!canSign}
-                    onPress={() => router.push(`/dm/${pubkey}`)}
+                    style={canSign ? undefined : { opacity: 0.45 }}
+                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    onPress={canSign ? () => router.push(`/dm/${pubkey}`) : explainReadonly}
                   />
                   <Button
                     icon="zap"
                     label="Zap"
-                    disabled={!canSign}
-                    onPress={() => router.push({ pathname: "/zap", params: { pubkey } })}
+                    style={canSign ? undefined : { opacity: 0.45 }}
+                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
                   />
                   <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(muted, listed)} />
                 </>

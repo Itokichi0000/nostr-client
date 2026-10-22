@@ -8,6 +8,8 @@ import type { ThemeMode } from "@/theme/themes";
 import { kv } from "./kv";
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
+/** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
+export const MAX_ALERT_WORDS = 10;
 export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
 
 type Prefs = {
@@ -89,7 +91,9 @@ export const usePrefs = create<Prefs>()(
       addAlertWord: (word) =>
         set((s) => {
           const w = word.trim();
-          return !w || s.alertWords.some((x) => x.toLowerCase() === w.toLowerCase()) ? s : { alertWords: [...s.alertWords, w].slice(0, 10) };
+          return !w || s.alertWords.some((x) => x.toLowerCase() === w.toLowerCase())
+            ? s
+            : { alertWords: [...s.alertWords, w].slice(0, MAX_ALERT_WORDS) };
         }),
       removeAlertWord: (word) => set((s) => ({ alertWords: s.alertWords.filter((w) => w !== word) })),
       notify: { reaction: true, reply: true, mention: true, repost: true, zap: true, dm: true },

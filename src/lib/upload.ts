@@ -102,9 +102,12 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
     throw new UploadServerError(`アップロードできませんでした（${res.status}${reason ? `: ${reason}` : ""}）`);
   }
   const json = (await res.json()) as { url?: string; sha256?: string; type?: string; size?: number };
-  if (!json.url) throw new UploadServerError("サーバーの返事に URL がありません");
+  // サーバーの返事の URL は、https で、このファイルのハッシュが入っているものだけ信じる
+  // （差し替えられた URL を、署名した投稿に入れてしまわないように）。そうでなければ Blossom の決まりの形で組み立てる
+  const returned = typeof json.url === "string" && /^https:\/\//.test(json.url) && json.url.includes(hash) ? json.url : null;
+  const ext = media.mime.split("/")[1]?.replace("jpeg", "jpg");
   return {
-    url: json.url,
+    url: returned ?? `${base}/${hash}${ext ? `.${ext}` : ""}`,
     sha256: json.sha256 ?? hash,
     mime: json.type ?? media.mime,
     size: json.size ?? bytes.length,

@@ -119,9 +119,9 @@ export class NDKBiometricKeySigner implements NDKSigner {
     return signer;
   }
 
-  /** 控えるために nsec を取り出す（Face ID で確かめる） */
+  /** 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず Face ID で確かめる */
   async exportNsec(): Promise<string> {
-    return (await this.unlock()).nsec;
+    return (await this.readKey()).nsec;
   }
 
   async blockUntilReady(): Promise<NDKUser> {

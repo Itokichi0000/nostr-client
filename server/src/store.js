@@ -4,8 +4,13 @@ import { join } from "node:path";
 
 export const TYPES = ["reaction", "reply", "mention", "repost", "zap", "dm"];
 const SEEN_MAX = 5000;
+// 続けて変わっても、書くのは 0.5 秒まとめて 1 回（終了時は flush() で書き切る）
+const SAVE_DELAY_MS = 500;
 
 export class Store {
+  #timer = null;
+  #dirty = false;
+
   /** @param {string | null} dir null ならメモリだけ（テスト用） */
   constructor(dir) {
     this.dir = dir;
@@ -36,6 +41,18 @@ export class Store {
 
   #save() {
     if (!this.dir) return;
+    this.#dirty = true;
+    if (this.#timer) return;
+    this.#timer = setTimeout(() => this.flush(), SAVE_DELAY_MS);
+    this.#timer.unref?.();
+  }
+
+  /** 待っている書き込みを今すぐ書く（一時ファイルに書いてから置き換える） */
+  flush() {
+    clearTimeout(this.#timer);
+    this.#timer = null;
+    if (!this.dir || !this.#dirty) return;
+    this.#dirty = false;
     const tmp = `${this.#file()}.tmp`;
     writeFileSync(tmp, JSON.stringify({ registrations: Object.fromEntries(this.registrations), seen: this.seen }));
     renameSync(tmp, this.#file());

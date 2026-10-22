@@ -30,13 +30,35 @@ function meta(html: string, keys: string[]): string | undefined {
   return undefined;
 }
 
+/** 取りに行ってよい URL か：https だけ。IP そのもの・localhost・家の中のアドレスには行かない */
+export function isPublicHttpsUrl(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
+  // IPv4 / IPv6 のアドレスそのもの
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[") || host.includes(":")) return false;
+  return host.includes(".");
+}
+
+/** これより大きいページは読まない（Content-Length でわかるとき） */
+const MAX_CONTENT_LENGTH = 2_000_000;
+
 async function load(url: string): Promise<LinkPreview | null> {
+  if (!isPublicHttpsUrl(url)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: "text/html" } });
+    // 先頭だけでよい（応じないサーバーもあるので、Content-Length でも確かめる）
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
     const type = res.headers.get("content-type") ?? "";
     if (!res.ok || !type.includes("html")) return null;
+    if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
     const html = (await res.text()).slice(0, MAX_BYTES);
     const title = meta(html, ["og:title", "twitter:title"]) ?? html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim();
     if (!title) return null;
@@ -48,6 +70,7 @@ async function load(url: string): Promise<LinkPreview | null> {
         image = undefined;
       }
     }
+    if (image && !/^https:\/\//.test(image)) image = undefined;
     return {
       title: decodeEntities(title),
       description: meta(html, ["og:description", "description", "twitter:description"]),

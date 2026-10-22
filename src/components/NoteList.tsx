@@ -4,17 +4,20 @@ import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
+import { useRelayCount } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
 import { loadReadMark, saveReadMark } from "@/nostr/readMark";
+import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
+import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
 
@@ -84,6 +87,24 @@ function NewDivider() {
   );
 }
 
+/** リレーに 1 つもつながっていないときの表示。「つなぎ直す」で切れているリレーをすぐにつなぎ直す */
+export function NoRelayState() {
+  return (
+    <EmptyState
+      title="リレーにつながっていません"
+      body="通信が戻るのを待つか、つなぎ直してください"
+      action={{
+        label: "つなぎ直す",
+        icon: "repost",
+        onPress: () => {
+          reviveRelays(true);
+          toast("つなぎ直しています…");
+        },
+      }}
+    />
+  );
+}
+
 type Props = {
   feed: NoteFeed;
   header?: ReactElement;
@@ -108,6 +129,8 @@ type Props = {
  */
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute, readMarkId }: Props) {
   const { colors } = useTheme();
+  // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
+  const relayCount = useRelayCount();
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
@@ -285,7 +308,15 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           />
         }
         ListEmptyComponent={
-          feed.eose ? <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} /> : <SkeletonRows />
+          feed.eose ? (
+            relayCount === 0 ? (
+              <NoRelayState />
+            ) : (
+              <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
+            )
+          ) : (
+            <SkeletonRows />
+          )
         }
         ListFooterComponent={
           <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>

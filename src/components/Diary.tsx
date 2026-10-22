@@ -121,7 +121,7 @@ export function Diary({ pubkey }: { pubkey: string }) {
       <View className="flex-row">
         <View style={{ paddingTop: 16, gap: GAP, marginRight: 4 }}>
           {WEEKDAYS.map((d, i) => (
-            <Txt key={i} tone="sub" style={{ height: CELL, fontSize: 9, lineHeight: CELL }}>
+            <Txt key={i} tone="sub" style={{ height: CELL, fontSize: 10.5, lineHeight: CELL }}>
               {d}
             </Txt>
           ))}
@@ -137,7 +137,7 @@ export function Diary({ pubkey }: { pubkey: string }) {
               {months.map((m, i) => (
                 <View key={i} style={{ width: CELL }}>
                   {m ? (
-                    <Txt tone="sub" numberOfLines={1} style={{ fontSize: 9, width: 30 }}>
+                    <Txt tone="sub" numberOfLines={1} style={{ fontSize: 10.5, width: 32 }}>
                       {m}
                     </Txt>
                   ) : null}
@@ -151,7 +151,11 @@ export function Diary({ pubkey }: { pubkey: string }) {
                     <Pressable
                       key={c.key}
                       disabled={c.future}
+                      accessibilityRole="button"
                       accessibilityLabel={`${label(c.key)}、${c.count} 件`}
+                      accessibilityState={{ selected: picked?.key === c.key }}
+                      // マスは小さいので、押せる範囲を少し広げる（隣と重ならない程度に）
+                      hitSlop={3}
                       onPress={() => setPicked((p) => (p?.key === c.key ? null : c))}
                       style={{
                         width: CELL,

@@ -1,5 +1,5 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,7 +18,7 @@ import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
-import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
+import { loadWallet, prefetchZap, sendZap, useWallet, type ZapStep } from "@/nostr/wallet";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const PRESETS = [21, 210, 2100, 21000];
@@ -42,29 +42,36 @@ export default function ZapSheet() {
     return PRESETS.includes(d) ? "" : String(d);
   });
   const [comment, setComment] = useState("");
-  const [sending, setSending] = useState(false);
+  const [step, setStep] = useState<ZapStep | null>(null);
+  const sending = step !== null && step !== "done";
 
   useEffect(() => {
     loadWallet();
   }, []);
+  // 相手の LNURL を先に取りに行っておく（押してから待たないように）
+  const lud16 = typeof profile?.lud16 === "string" ? profile.lud16 : null;
+  useEffect(() => prefetchZap(lud16), [lud16]);
 
-  const sats = custom ? Number(custom.replace(/[^0-9]/g, "")) : amount;
+  const sats = custom ? Number(custom) : amount;
   const lightning = typeof profile?.lud16 === "string" || typeof profile?.lud06 === "string";
+  const walletReady = wallet.status === "ready";
 
   const send = async () => {
-    if (!recipient || !sats || sending) return;
-    setSending(true);
+    if (!recipient || sending) return;
+    // 押せない理由は、押したときに知らせる（黙って押せないままにしない）
+    if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
+    if (!walletReady) return toast(wallet.status === "loading" ? "ウォレットに接続中です。少し待ってください" : "ウォレットがつながっていません。設定 → ウォレットで NWC をつないでください", "error");
+    setStep("invoice");
     try {
       const target = note ?? ndk.getUser({ pubkey: recipient });
-      await sendZap(target, sats, comment);
+      await sendZap(target, sats, comment, setStep);
       feedback.zap();
       toast(`⚡ ${formatNumber(sats)} sats を送りました`);
       goBack();
     } catch (e) {
+      setStep(null);
       feedback.error();
       Alert.alert("Zap を送れませんでした", e instanceof Error ? e.message : String(e));
-    } finally {
-      setSending(false);
     }
   };
 
@@ -122,14 +129,33 @@ export default function ZapSheet() {
           </View>
           <TextField
             value={custom}
-            onChangeText={setCustom}
+            onChangeText={(t) => setCustom(t.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, ""))}
             placeholder="ほかの金額（sats）"
             accessibilityLabel="金額（sats）"
             keyboardType="number-pad"
+            maxLength={9}
           />
+          {custom && !sats ? (
+            <Txt tone="hot" className="text-[12px]">
+              1 sats 以上を入れてください
+            </Txt>
+          ) : null}
           <TextField value={comment} onChangeText={setComment} placeholder="ひとこと（なくても大丈夫）" accessibilityLabel="コメント" />
         </View>
 
+        {!walletReady ? (
+          <View className="mx-[16px] mb-[10px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] bg-chip px-[12px] py-[10px]">
+            <Icon name="zap" size={16} tone={wallet.status === "error" ? "hot" : "sub"} />
+            <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="flex-1 text-[12px] leading-[18px]">
+              {wallet.status === "loading"
+                ? "ウォレットに接続中…"
+                : wallet.status === "error"
+                  ? `ウォレットにつながりません：${wallet.error ?? ""}`
+                  : "ウォレットがつながっていません。NWC をつなぐと Zap を送れます"}
+            </Txt>
+            {wallet.status !== "loading" ? <Button size="sm" icon="gear" label="設定" onPress={() => router.push("/settings")} /> : null}
+          </View>
+        ) : null}
         <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">
           <View className="shrink flex-row items-baseline gap-[6px]">
             <Txt
@@ -147,24 +173,20 @@ export default function ZapSheet() {
           </View>
           <Button
             icon="zap"
-            label={sending ? "送っています…" : "Zap する"}
+            label={step === "invoice" ? "請求書を取得中…" : step === "pay" ? "支払い中…" : step === "done" ? "送りました" : "Zap する"}
             variant="primary"
             size="lg"
-            disabled={sending || !sats || !recipient || wallet.status !== "ready"}
+            disabled={sending || !recipient}
             onPress={send}
           />
         </View>
-        <View className="px-[16px] pt-[10px]">
-          <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="text-[12px] leading-[18px]">
-            {wallet.status === "ready"
-              ? `ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`
-              : wallet.status === "loading"
-                ? "ウォレットに接続中…"
-                : wallet.status === "error"
-                  ? `ウォレットにつながりません：${wallet.error ?? ""}`
-                  : "ウォレットがつながっていません。マイページ → 設定 → ウォレットで NWC をつないでください"}
-          </Txt>
-        </View>
+        {walletReady ? (
+          <View className="px-[16px] pt-[10px]">
+            <Txt tone="sub" className="text-[12px] leading-[18px]">
+              {`ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`}
+            </Txt>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

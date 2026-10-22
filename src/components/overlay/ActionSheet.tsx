@@ -3,6 +3,7 @@ import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
@@ -63,6 +64,8 @@ export function ActionSheetHost() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { wide } = useWide();
+  // シートの中に入力欄があるとき（合図の文など）、キーボードに隠れないよう下に余白を足す
+  const keyboard = useKeyboardInset();
 
   return (
     <Modal
@@ -99,8 +102,8 @@ export function ActionSheetHost() {
                   borderBottomLeftRadius: wide ? 22 : 0,
                   borderBottomRightRadius: wide ? 22 : 0,
                   backgroundColor: colors.panel,
-                  paddingBottom: wide ? 12 : Math.max(insets.bottom, 12),
-                  maxHeight: 560,
+                  paddingBottom: wide ? 12 : Math.max(insets.bottom, 12) + keyboard,
+                  maxHeight: 560 + keyboard,
                   boxShadow: wide ? "0 18px 50px rgba(20,10,40,0.28)" : "0 -8px 30px rgba(20,10,40,0.18)",
                 }}
               >

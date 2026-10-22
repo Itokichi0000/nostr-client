@@ -9,6 +9,7 @@ import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { PersonRow } from "@/components/PersonRow";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { MAX_DRAWN, SpreadSky } from "@/components/SpreadSky";
 import { Tag } from "@/components/Tag";
@@ -128,19 +129,19 @@ export default function SpreadScreen() {
             />
           )}
           ListEmptyComponent={
-            <View className="p-[14px]">
-              {note === null ? (
-                <Txt tone="sub" className="text-[12px]">
-                  [ 投稿が見つかりません ]
-                </Txt>
-              ) : loading || note === undefined ? (
+            note === null ? (
+              <EmptyState title="投稿が見つかりません" body="つないでいるリレーにこの投稿がないのかもしれません" />
+            ) : loading || note === undefined ? (
+              <View className="p-[14px]">
                 <Loading />
-              ) : (
+              </View>
+            ) : (
+              <View className="p-[14px]">
                 <Txt tone="sub" className="text-[12px]">
                   まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります
                 </Txt>
-              )}
-            </View>
+              </View>
+            )
           }
           ListFooterComponent={
             carriers.length > 0 && loading ? (

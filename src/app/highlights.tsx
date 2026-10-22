@@ -51,6 +51,7 @@ function RankBadge({ rank }: { rank: number }) {
 
 /** 今日のハイライト：フォローの人のこの 24 時間の投稿を、反応の多い順に 10 件 */
 export default function HighlightsScreen() {
+  const { colors } = useTheme();
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const authors = useMemo(() => [...new Set([...(me ? [me] : []), ...follows])].sort(), [me, follows]);
@@ -77,7 +78,17 @@ export default function HighlightsScreen() {
   return (
     <ScreenFrame>
       <Window title="今日のハイライト" onClose={goBack}>
-        <ScrollView refreshControl={<RefreshControl refreshing={feed.refreshing} onRefresh={feed.refresh} />}>
+        <ScrollView
+          refreshControl={
+            <RefreshControl
+              refreshing={feed.refreshing}
+              onRefresh={feed.refresh}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.panel}
+            />
+          }
+        >
           <View className="flex-row items-center gap-[8px] px-[16px] pb-[10px] pt-[12px]">
             <Icon name="flame" size={16} tone="accent" />
             <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">

@@ -10,6 +10,7 @@ import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Note, Section } from "@/components/settings/parts";
 import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
@@ -23,18 +24,32 @@ import { useTheme } from "@/theme/ThemeProvider";
 
 const FETCH_TIMEOUT_MS = 8000;
 
-type Field = { key: string; label: string; placeholder: string; multiline?: boolean; url?: boolean };
+type Field = {
+  key: string;
+  label: string;
+  placeholder: string;
+  multiline?: boolean;
+  /** URL のキーボード */
+  url?: boolean;
+  /** name@domain の形（メールアドレスのキーボード） */
+  email?: boolean;
+  /** 保存の前に https:// で始まるか確かめる（画像は http や相対パスだと表示できない） */
+  https?: boolean;
+};
 
 const FIELDS: Field[] = [
   { key: "display_name", label: "表示名", placeholder: "ましゅ〜" },
   { key: "name", label: "ユーザー名", placeholder: "mashu" },
   { key: "about", label: "自己紹介", placeholder: "自己紹介", multiline: true },
-  { key: "picture", label: "アイコン画像の URL", placeholder: "https://…", url: true },
-  { key: "banner", label: "バナー画像の URL", placeholder: "https://…", url: true },
+  { key: "picture", label: "アイコン画像の URL", placeholder: "https://…", url: true, https: true },
+  { key: "banner", label: "バナー画像の URL", placeholder: "https://…", url: true, https: true },
   { key: "website", label: "Web サイト", placeholder: "https://…", url: true },
-  { key: "nip05", label: "NIP-05", placeholder: "name@example.com", url: true },
-  { key: "lud16", label: "ライトニングアドレス", placeholder: "name@wallet.example", url: true },
+  { key: "nip05", label: "NIP-05", placeholder: "name@example.com", email: true },
+  { key: "lud16", label: "ライトニングアドレス", placeholder: "name@wallet.example", email: true },
 ];
+
+/** 文字を大きくする設定でも、入力欄の文字はこれ以上大きくしない（欄からはみ出さないように） */
+const INPUT_MAX_SCALE = 1.3;
 
 /**
  * 自分のプロフィール（kind 0）の編集。保存の直前に最新の kind 0 を取り直し、
@@ -50,6 +65,12 @@ export default function ProfileEditScreen() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
+  // 開いたときの値（閉じるときに、変えたまま保存していないかを見る）
+  const [initial, setInitial] = useState<Record<string, string>>({});
+  // 保存の前に見つけた入力の間違い（項目ごと）
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // 自己紹介の欄を打っているあいだは、縁をオレンジにする
+  const [aboutFocused, setAboutFocused] = useState(false);
 
   const fetchLatest = async (): Promise<{
     content: Record<string, unknown>;
@@ -88,6 +109,7 @@ export default function ProfileEditScreen() {
           const value = content[f.key] ?? (f.key === "display_name" ? content.displayName : undefined);
           v[f.key] = typeof value === "string" ? value : "";
         }
+        setInitial(v);
         setValues(v);
       })
       .catch(() => {
@@ -106,6 +128,29 @@ export default function ProfileEditScreen() {
   const set = (key: string, value: string) => {
     edited.current = true;
     setValues((v) => ({ ...v, [key]: value }));
+    if (errors[key]) setErrors((e) => ({ ...e, [key]: "" }));
+  };
+
+  const dirty = FIELDS.some((f) => (values[f.key] ?? "").trim() !== (initial[f.key] ?? "").trim());
+
+  /** 変えたまま閉じようとしたら確かめる */
+  const close = () => {
+    if (!dirty || busy) return goBack();
+    Alert.alert("変更を保存していません", "このまま閉じると、入力した内容は消えます。", [
+      { text: "やめる", style: "cancel" },
+      { text: "閉じる", style: "destructive", onPress: goBack },
+    ]);
+  };
+
+  /** 保存の前の確認：画像の URL は https:// で始まっているか */
+  const validate = (): boolean => {
+    const next: Record<string, string> = {};
+    for (const f of FIELDS) {
+      const value = (values[f.key] ?? "").trim();
+      if (f.https && value && !/^https:\/\//i.test(value)) next[f.key] = "https:// から始まる URL を入力してください";
+    }
+    setErrors(next);
+    return Object.keys(next).length === 0;
   };
 
   // アイコン・バナーは写真を選んで、自分の Blossom サーバーへ上げることもできる
@@ -160,6 +205,10 @@ export default function ProfileEditScreen() {
   };
 
   const save = () => {
+    if (!validate()) {
+      feedback.error();
+      return;
+    }
     if (found === false) {
       Alert.alert(
         "プロフィールが見つかりません",
@@ -175,7 +224,7 @@ export default function ProfileEditScreen() {
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Window title="プロフィールを編集" onClose={goBack}>
+        <Window title="プロフィールを編集" onClose={close}>
           {raw === null ? (
             <View className="p-[12px]">
               <Loading label="今のプロフィールを読み込み中" />
@@ -189,7 +238,15 @@ export default function ProfileEditScreen() {
               {FIELDS.map((f) => (
                 <Section key={f.key} title={f.label}>
                   {f.multiline ? (
-                    <View className="min-h-[96px] flex-row rounded-[14px] bg-chip px-[14px] py-[10px]">
+                    <View
+                      className="min-h-[96px] flex-row rounded-[14px] px-[14px] py-[10px]"
+                      style={{
+                        // 打っているあいだは、投稿画面と同じ淡いオレンジの縁（ブラウザの黒い枠は出さない）
+                        backgroundColor: aboutFocused ? colors.panel : colors.chip,
+                        borderWidth: 1.5,
+                        borderColor: aboutFocused ? colors.accent : "transparent",
+                      }}
+                    >
                       <TextInput
                         value={values[f.key] ?? ""}
                         onChangeText={(t) => set(f.key, t)}
@@ -197,8 +254,11 @@ export default function ProfileEditScreen() {
                         placeholderTextColor={colors.sub}
                         selectionColor={colors.accent}
                         accessibilityLabel={f.label}
+                        maxFontSizeMultiplier={INPUT_MAX_SCALE}
                         multiline
                         textAlignVertical="top"
+                        onFocus={() => setAboutFocused(true)}
+                        onBlur={() => setAboutFocused(false)}
                         style={{
                           flex: 1,
                           color: colors.fg,
@@ -206,6 +266,7 @@ export default function ProfileEditScreen() {
                           lineHeight: 22,
                           padding: 0,
                           outlineWidth: 0,
+                          outlineStyle: "none" as never,
                         }}
                       />
                     </View>
@@ -216,9 +277,15 @@ export default function ProfileEditScreen() {
                         onChangeText={(t) => set(f.key, t)}
                         placeholder={f.placeholder}
                         accessibilityLabel={f.label}
-                        keyboardType={f.url ? "url" : "default"}
+                        keyboardType={f.url ? "url" : f.email ? "email-address" : "default"}
                         autoCapitalize="none"
+                        maxFontSizeMultiplier={INPUT_MAX_SCALE}
                       />
+                      {errors[f.key] ? (
+                        <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
+                          {errors[f.key]}
+                        </Txt>
+                      ) : null}
                       {f.key === "picture" || f.key === "banner" ? (
                         <View className="flex-row">
                           <Button

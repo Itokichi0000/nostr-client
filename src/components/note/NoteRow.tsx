@@ -470,7 +470,12 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
   const embedded = useMemo(() => {
     try {
       const raw = JSON.parse(repost.content);
-      if (raw?.id && raw?.pubkey && raw?.kind === NDKKind.Text) return new NDKEvent(ndk, raw);
+      if (raw?.id && raw?.pubkey && raw?.kind === NDKKind.Text) {
+        // 中身はリポストした人が書いたものなので、id と署名を確かめてから「元の人の投稿」として出す
+        const check = new NDKEvent(undefined, raw);
+        if (check.id === check.getEventHash() && check.verifySignature(false) === true) return new NDKEvent(ndk, raw);
+        return null;
+      }
     } catch {
       // 空のこともある
     }
@@ -502,7 +507,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
         <InnerNote event={inner} />
       ) : (
         <Txt tone="sub" className="text-[12px]">
-          {inner === null ? "[ 元の投稿が見つかりません ]" : "[ 読み込み中… ]"}
+          {inner === null ? "元の投稿が見つかりません" : "読み込み中…"}
         </Txt>
       )}
     </View>
@@ -528,7 +533,10 @@ export const NoteRow = memo(
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
+    const now = useNow();
     const { hot, count } = useHot(event);
+    // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
+    const pressable = !repost && !focus;
     const showHot = hot && !repost && !focus;
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
@@ -553,6 +561,8 @@ export const NoteRow = memo(
             : null,
           hoverable && hovered ? { backgroundColor: colors.chip } : null,
         ]}
+        accessibilityRole={pressable ? "button" : undefined}
+        accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, now)}` : undefined}
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
         {showHot ? (

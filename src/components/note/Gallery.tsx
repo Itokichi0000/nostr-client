@@ -62,7 +62,7 @@ function Tile({
       >
         <Icon name="image" size={16} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-          [ {fileName(img.url)} ]
+          画像を読み込めませんでした · {fileName(img.url)}
         </Txt>
         <Icon name="external" size={16} tone="sub" />
       </Pressable>
@@ -78,7 +78,8 @@ function Tile({
     >
       {failed ? (
         <Txt tone="sub" className="px-[8px] text-center text-[12px]" numberOfLines={2}>
-          [ {fileName(img.url)} ]
+          画像を読み込めませんでした{"\n"}
+          {fileName(img.url)}
         </Txt>
       ) : (
         <Image
@@ -300,7 +301,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
           >
             <Icon name="external" size={16} tone="sub" />
             <Txt tone="sub" className="text-[12px]">
-              open
+              ブラウザで開く
             </Txt>
           </Pressable>
           <Pressable
@@ -312,7 +313,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
           >
             <Icon name="share" size={16} tone="sub" />
             <Txt tone="sub" className="text-[12px]">
-              share
+              共有
             </Txt>
           </Pressable>
         </View>

@@ -17,6 +17,8 @@ const SEED = process.argv.includes("--seed");
  * 読むときは、認証した人宛て（#p）の DM だけを返す
  */
 const AUTH = process.env.AUTH === "1";
+/** ALLOW_BAD_SIG=1：署名の壊れたイベントも受け取って配る（悪いリレーのまね。アプリが偽物を信じないことを確かめる用） */
+const ALLOW_BAD_SIG = process.env.ALLOW_BAD_SIG === "1";
 const URL_SELF = `ws://localhost:${PORT}`;
 
 /** @type {Map<string, import("nostr-tools").Event>} */
@@ -86,9 +88,11 @@ wss.on("connection", (ws) => {
     }
     if (type === "EVENT") {
       const event = rest[0];
-      if (!verifyEvent(event)) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
+      const genuine = verifyEvent(event);
+      if (!genuine && !(ALLOW_BAD_SIG && typeof event?.id === "string")) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
       if (AUTH && event.kind === 1059 && !authed) return send(["OK", event.id, false, "auth-required: please authenticate"]);
-      const fresh = !events.has(event.id) && store(event);
+      // 偽物（署名の合わないもの）は、本物の置き換え型を消さずに横に置く（悪いリレーは本物も偽物も配る）
+      const fresh = !events.has(event.id) && (genuine ? store(event) : (events.set(event.id, event), true));
       send(["OK", event.id, true, fresh ? "" : "duplicate:"]);
       if (!fresh) return;
       for (const [client, clientSubs] of subs) {

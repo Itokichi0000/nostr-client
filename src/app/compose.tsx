@@ -3,7 +3,7 @@ import { useFollows, useNDKSessionSigners, useProfileValue, useUserProfilesStore
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Keyboard, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -160,6 +160,8 @@ export default function ComposeScreen() {
   const key = draftKey(isReply ? `reply:${params.reply}` : isQuote ? `quote:${params.quote}` : "new");
 
   const [draft] = useState(() => loadDraft(key));
+  // 本文がリンク（satsosnostr:// や /compose?text=）から入ったときは、そのことを出す（知らずに送らないように）
+  const [fromLink] = useState(() => typeof params.text === "string" && params.text.length > 0);
   const [text, setText] = useState(() => params.text ?? draft.text);
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
@@ -337,8 +339,8 @@ export default function ComposeScreen() {
       kv.removeItem(key);
       setDeliveryDone(true);
       feedback.sent();
-      // 丘に火が灯ったところを少し見せてから閉じる
-      await new Promise((r) => setTimeout(r, 1100));
+      // 1 つ目のリレーに届いた時点で返ってくる。丘に火が灯ったところを少しだけ見せてから閉じる（残りは裏で送り続ける）
+      await new Promise((r) => setTimeout(r, 550));
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
       toast(parts.length > 1 ? `${as}${parts.length} つ連投しました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`);
       goBack();
@@ -372,6 +374,7 @@ export default function ComposeScreen() {
   const threadCount = useMemo(() => ([...text].length > THREAD_CHUNK ? splitThread(text).length : 1), [text]);
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
+  const { height: windowHeight } = useWindowDimensions();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
   const chars = [...text].length;
   const cannotPost =
@@ -389,8 +392,22 @@ export default function ComposeScreen() {
   return (
     <ScreenFrame>
       <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
-        <Window title={title} onClose={goBack}>
+        <Window
+          title={title}
+          onClose={() => {
+            if (text.trim() && !sent.current) toast("下書きを保存しました");
+            goBack();
+          }}
+        >
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+            {fromLink ? (
+              <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+                <Icon name="link" size={14} tone="sub" />
+                <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]">
+                  本文はリンクから入ったものです。中身を確かめてから上げてください
+                </Txt>
+              </View>
+            ) : null}
             {isReply ? (
               <>
                 <View className="bg-chip p-[12px]">
@@ -536,7 +553,7 @@ export default function ComposeScreen() {
           {emojiOpen ? (
             <View className="border-t border-line bg-panel pt-[8px]">
               <EmojiPicker
-                height={300}
+                height={Math.min(300, Math.round(windowHeight * 0.38))}
                 onPick={(c) => {
                   usePrefs.getState().pushRecentEmoji({ label: c.label, url: c.custom?.url });
                   insertText(c.label === "+" ? "❤️" : c.label);
@@ -609,7 +626,11 @@ export default function ComposeScreen() {
                 icon="smile"
                 label="カスタム絵文字"
                 active={emojiOpen}
-                onPress={() => setEmojiOpen((v) => !v)}
+                onPress={() => {
+                  // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
+                  if (!emojiOpen) Keyboard.dismiss();
+                  setEmojiOpen((v) => !v);
+                }}
               />
               <ToolButton
                 icon="eye-off"
@@ -623,8 +644,19 @@ export default function ComposeScreen() {
                 icon="flame"
                 variant="primary"
                 size="md"
-                disabled={cannotPost}
-                onPress={submit}
+                disabled={busy}
+                onPress={() => {
+                  if (!cannotPost) return void submit();
+                  // 押せない理由は、押したときに知らせる
+                  toast(
+                    uploading > 0
+                      ? "アップロードが終わるまで待ってください"
+                      : (isReply && !replyTo) || (isQuote && !quoted)
+                        ? "返信先の投稿がまだ読み込めていません"
+                        : "本文を入れてください",
+                    "error",
+                  );
+                }}
               />
             </View>
           )}

@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
-import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip17, nip19, nip44 } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip04, nip17, nip19, nip44 } from "nostr-tools";
 import WebSocket from "ws";
 
 import { fakeBolt11 } from "../fake-bolt11.mjs";
@@ -72,7 +72,8 @@ function serve() {
 }
 
 async function startRelay(port = RELAY_PORT, env = {}) {
-  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(port), ...env }, stdio: "ignore" });
+  // テスト用リレーは、署名の壊れたイベントも配る（悪いリレーのまね）。偽物を信じないのはアプリの仕事
+  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(port), ALLOW_BAD_SIG: "1", ...env }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       await new Promise((resolve, reject) => {
@@ -197,6 +198,13 @@ async function withAuth(u, fn) {
   } finally {
     ws.close();
   }
+}
+/** 署名の偽物を作る：中身は u のものに見えるが、署名は別人のもの（id は中身に合わせる） */
+function forge(u, template) {
+  const event = { created_at: now(), content: "", tags: [], ...template, pubkey: u.pk };
+  event.id = getEventHash(event);
+  event.sig = finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig;
+  return event;
 }
 /** DM を受け取るリレー（kind 10050）を出す */
 const dmRelays = (u, urls) => publish(u, { kind: 10050, tags: urls.map((r) => ["relay", r]) });
@@ -879,6 +887,77 @@ test("DM：送れなかったメッセージは消えずに残り、押すと送
     20_000,
   );
   await until(() => visible(page, "送信済み"), "送り直して届いたのに「送信済み」にならない");
+  return page;
+});
+
+test("DM：相手の DM 用リレーに届かないものがあっても、1 つに届けばすぐ「送信済み」になる", async () => {
+  const me = user("e2e-dmfast-me");
+  const peer = user("e2e-dmfast-peer");
+  await profile(peer);
+  await dmRelays(peer, [DEAD_RELAY, RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("速く届く DM");
+  const t0 = Date.now();
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "届いたリレーがあるのに「送信済み」にならない", 8000);
+  const took = Date.now() - t0;
+  if (took > 6000) throw new Error(`届かないリレーの返事を待っていた（${took}ms）`);
+  return page;
+});
+
+test("偽の署名のフォロー一覧を信じず、本物を土台にフォローする", async () => {
+  const me = user("e2e-forge-me");
+  const friend = user("e2e-forge-friend");
+  const old = user("e2e-forge-old");
+  const attacker = user("e2e-forge-attacker");
+  await Promise.all([profile(friend), profile(old)]);
+  // 本物のフォロー一覧（old をフォロー）と、そのあとの時刻の偽物（attacker だけをフォロー）
+  await publish(me, { kind: 3, created_at: now() - 100, tags: [["p", old.pk]] });
+  await sendRaw(forge(me, { kind: 3, created_at: now() - 10, tags: [["p", attacker.pk]] }));
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await until(() => visible(page, "e2e-forge-friend"), "プロフィールが開かない");
+  await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [3], authors: [me.pk] })).some((e) => e.tags.some((t) => t[1] === friend.pk)), "フォローできない", 15_000);
+  const latest = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+  const people = latest.tags.filter((t) => t[0] === "p").map((t) => t[1]);
+  if (people.includes(attacker.pk)) throw new Error("偽の一覧を土台にして、知らない人をフォローした");
+  if (!people.includes(old.pk)) throw new Error("本物の一覧にいた人が消えた");
+  return page;
+});
+
+test("偽の署名の投稿は、タイムラインに残らない", async () => {
+  const me = user("e2e-forge2-me");
+  const friend = user("e2e-forge2-friend");
+  await profile(friend);
+  await note(friend, "本物の投稿", 120);
+  await sendRaw(forge(friend, { kind: 1, created_at: now() - 60, content: "偽物の投稿" }));
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await until(() => visible(page, "本物の投稿"), "本物の投稿が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "偽物の投稿")) throw new Error("署名の偽物がタイムラインに出ている");
+  return page;
+});
+
+test("偽の Zap の受領（中のリクエストの署名が別人）は、通知に出ない", async () => {
+  const me = user("e2e-fakezap-me");
+  const fan = user("e2e-fakezap-fan");
+  const liar = user("e2e-fakezap-liar");
+  await Promise.all([profile(fan), profile(liar)]);
+  const mine = await note(me, "Zap してね", 120);
+  const page = await open(me);
+  await sleep(2000);
+  // fan からに見せかけた、署名の合わないリクエストを中に入れた受領
+  const fake = forge(fan, { kind: 9734, tags: [["p", me.pk], ["e", mine.id], ["amount", "1000000000"]] });
+  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(1_000_000)], ["description", JSON.stringify(fake)]] });
+  // 本物の小さな Zap（これは出る）
+  const real = finalizeEvent({ kind: 9734, created_at: now(), content: "本物", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
+  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(real)]] });
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "21 sats"), "本物の Zap が通知に出ない", 15_000);
+  if (await visible(page, "1,000,000 sats")) throw new Error("偽の Zap の受領が通知に出ている");
   return page;
 });
 

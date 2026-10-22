@@ -1,20 +1,19 @@
 // 書き込み系の操作（フェーズ2）。署名は ndk.signer（リモート署名 or Keychain）に任せる
 import {
-  calculateRelaySetFromEvent,
   NDKEvent,
   NDKKind,
   NDKRelayList,
   NDKSubscriptionCacheUsage,
   normalizeRelayUrl,
-  type NDKRelay,
   type NDKSigner,
   type NDKTag,
 } from "@nostr-dev-kit/ndk";
 
-import { create } from "zustand";
-
 import { pubkeyFromInput } from "@/lib/format";
+import { useDeleted } from "./hidden";
 import { ndk } from "./ndk";
+import { publishFast, type Delivery } from "./publishFast";
+import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 
@@ -70,7 +69,7 @@ export function normalizeMentions(content: string): string {
 }
 
 /** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
-export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
+export type { Delivery } from "./publishFast";
 
 /** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
 export async function publishNote(
@@ -90,24 +89,11 @@ export async function publishNote(
   event.tags.push(...extraTags);
   // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
   await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
-  // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）
-  const relaySet = await calculateRelaySetFromEvent(ndk, event);
-  const targets = [...relaySet.relays].map((r) => r.url);
-  const ok = new Set<string>();
-  const failed = new Set<string>();
-  const report = () => onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
-  event.on("relay:published", (r: NDKRelay) => {
-    ok.add(r.url);
-    report();
-  });
-  event.on("relay:publish:failed", (r: NDKRelay) => {
-    failed.add(r.url);
-    report();
-  });
-  report();
   // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
   if (replyTo) markCounted(event.id);
-  await event.publish(relaySet);
+  // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
+  // 1 つ目のリレーが受け取ったら返す（残りは裏で送り続け、届き方は onDelivery で知らせる）
+  await publishFast(event, { onDelivery });
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
   return event;
 }
@@ -133,7 +119,7 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
     const reaction = await target.react(content, false);
     if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
     await sign(reaction);
-    await reaction.publish();
+    await publishFast(reaction);
     markCounted(reaction.id);
     bumpStats(target.id, (s) => ({
       ...s,
@@ -176,7 +162,7 @@ export async function unreact(target: NDKEvent): Promise<void> {
       ],
     });
     await sign(deletion);
-    await deletion.publish();
+    await publishFast(deletion);
   } catch (e) {
     if (before) bumpStats(target.id, () => before);
     throw e;
@@ -184,7 +170,7 @@ export async function unreact(target: NDKEvent): Promise<void> {
 }
 
 /** この端末で消した投稿（一覧からすぐ隠す） */
-export const useDeleted = create<{ ids: Record<string, true> }>()(() => ({ ids: {} }));
+export { useDeleted } from "./hidden";
 
 /** 自分の投稿を消す（NIP-09）。リレーによっては消えないこともある */
 export async function deleteNote(event: NDKEvent): Promise<void> {
@@ -194,7 +180,7 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
   }
   const deletion = await event.delete(undefined, false);
   await sign(deletion);
-  await deletion.publish();
+  await publishFast(deletion);
   useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));
 }
 
@@ -205,7 +191,7 @@ export async function repost(target: NDKEvent): Promise<void> {
   try {
     const ev = await target.repost(false);
     await sign(ev);
-    await ev.publish();
+    await publishFast(ev);
     markCounted(ev.id);
     bumpStats(target.id, (s) => ({ ...s, myRepostId: ev.id }));
   } catch (e) {
@@ -237,7 +223,7 @@ export async function unrepost(target: NDKEvent): Promise<void> {
       ],
     });
     await sign(deletion);
-    await deletion.publish();
+    await publishFast(deletion);
     useDeleted.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
   } catch (e) {
     if (before) bumpStats(target.id, () => before);
@@ -259,7 +245,7 @@ export async function report(target: NDKEvent, reason: ReportReason): Promise<vo
     ],
   });
   await sign(ev);
-  await ev.publish();
+  await publishFast(ev);
 }
 
 /** フォロー一覧を書き換える順番待ち（続けて押したとき、前の変更を土台にする） */
@@ -270,15 +256,32 @@ let lastContacts: NDKEvent | undefined;
 const newest = (events: (NDKEvent | null | undefined)[]) =>
   events.filter((e): e is NDKEvent => !!e).sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
 
+/** 一覧の土台にしてよいものだけ残す（署名が本物で、自分のもの）。偽物を土台にすると、それを署名して広めてしまう */
+async function genuine(events: (NDKEvent | null | undefined)[], me: string): Promise<NDKEvent[]> {
+  const out: NDKEvent[] = [];
+  for (const e of events) if (e && e.pubkey === me && (await verified(e))) out.push(e);
+  return out;
+}
+
 /** リレーから自分の最新のフォロー一覧を取り直す（届かなければ数秒であきらめる） */
 /** リレーから最新の kind 3 を取る。answered は「リレーが答えた（なかった）」か「時間切れ」かの区別 */
 async function fetchLatestContacts(me: string): Promise<{ event?: NDKEvent; answered: boolean }> {
-  const fetch = ndk
-    .fetchEvent(
-      { kinds: [NDKKind.Contacts], authors: [me] },
-      { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false },
-    )
-    .then((event) => ({ event: event ?? undefined, answered: true }))
+  // いちばん新しいものが偽物（署名が合わない）ということがあるので、いくつか取って、本物のうちいちばん新しいものを使う
+  // （NDK の fetchEvents は置き換え型をいちばん新しい 1 つにまとめてしまうので、購読で全部受け取る）
+  const fetch = new Promise<NDKEvent[]>((resolve) => {
+    const got = new Map<string, NDKEvent>();
+    ndk.subscribe(
+      { kinds: [NDKKind.Contacts], authors: [me], limit: 5 },
+      {
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+        groupable: false,
+        closeOnEose: true,
+        onEvent: (e) => got.set(e.id, e),
+        onEose: () => resolve([...got.values()]),
+      },
+    );
+  })
+    .then(async (list) => ({ event: newest(await genuine(list, me)), answered: true }))
     .catch(() => ({ event: undefined, answered: false }));
   const timeout = new Promise<{ event?: NDKEvent; answered: boolean }>((r) => setTimeout(() => r({ answered: false }), 6000));
   return Promise.race([fetch, timeout]);
@@ -314,9 +317,8 @@ export function setFollow(
     requireSigner();
     const me = ndk.signer?.pubkey;
     if (!me) throw new NotSignedInError();
-    const mine = (e: NDKEvent | undefined) => (e && e.pubkey === me ? e : undefined);
     const fetched = await fetchLatestContacts(me);
-    let base = newest([mine(current), mine(lastContacts), fetched.event]);
+    let base = newest(await genuine([current, lastContacts, fetched.event], me));
     if (!base && follow && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
     if (!base && follow && fetched.answered) throw new NoContactsError();
     if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
@@ -344,7 +346,7 @@ export async function removeFromMuteList(current: NDKEvent | null | undefined, t
       .catch(() => null),
     new Promise<null>((r) => setTimeout(() => r(null), 6000)),
   ]);
-  const base = newest([current && current.pubkey === me ? current : undefined, fetched ?? undefined]);
+  const base = newest(await genuine([current, fetched], me));
   if (!base) return;
   const tags = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
   if (tags.length === base.tags.length) return;
@@ -365,7 +367,8 @@ async function assertLatest(kind: NDKKind, basedOn: number | undefined) {
   const fetch = ndk
     .fetchEvent({ kinds: [kind], authors: [me] }, { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false })
     .catch(() => null);
-  const latest = await Promise.race([fetch, new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  const found = await Promise.race([fetch, new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  const latest = found && found.pubkey === me && (await verified(found)) ? found : null;
   if (latest && (latest.created_at ?? 0) > (basedOn ?? 0)) {
     throw new Error("ほかのアプリで更新された新しい一覧があります。上書きして消さないよう、公開をやめました。設定を開き直して、最新の一覧で直してください");
   }

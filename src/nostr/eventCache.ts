@@ -21,14 +21,20 @@ export function remember(event: NDKEvent) {
  * @nostr-dev-kit/react の useEvent は対象が変わっても取り直さず前の結果を返し続ける（一覧の行が使い回されると、
  * 別の投稿の中身が出る）ので、こちらを使う
  */
-export function useFetchEvent(target: string | NDKFilter | false | null | undefined): NDKEvent | null | undefined {
-  const key = !target ? "" : typeof target === "string" ? target : JSON.stringify(target);
+export function useFetchEvent(
+  target: string | NDKFilter | false | null | undefined,
+  /** 数を変えると取り直す（「もう一度」ボタン） */
+  retry = 0,
+): NDKEvent | null | undefined {
+  const target_ = !target ? "" : typeof target === "string" ? target : JSON.stringify(target);
+  // 取り直すたびに key を変える（前の「見つからない」が消えて、読み込み中に戻る）
+  const key = target_ ? `${target_}#${retry}` : "";
   const [state, setState] = useState<{ key: string; event: NDKEvent | null | undefined }>({ key: "", event: undefined });
 
   useEffect(() => {
     if (!key) return;
     let alive = true;
-    const t: string | NDKFilter = key.startsWith("{") ? (JSON.parse(key) as NDKFilter) : key;
+    const t: string | NDKFilter = target_.startsWith("{") ? (JSON.parse(target_) as NDKFilter) : target_;
     const timer = setTimeout(() => {
       if (alive) setState((s) => (s.key === key && s.event !== undefined ? s : { key, event: null }));
     }, FETCH_TIMEOUT_MS);
@@ -45,7 +51,7 @@ export function useFetchEvent(target: string | NDKFilter | false | null | undefi
       alive = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, target_]);
 
   return state.key === key ? state.event : undefined;
 }
@@ -54,8 +60,8 @@ export function useFetchEvent(target: string | NDKFilter | false | null | undefi
  * id の投稿。メモリになければリレーとキャッシュから取る（未取得は undefined、見つからなければ null）。
  * ref（nevent1… など）を渡すと、そこに入っているリレーの手がかりも使う
  */
-export function useNote(id: string | undefined | null, ref?: string): NDKEvent | null | undefined {
+export function useNote(id: string | undefined | null, ref?: string, retry = 0): NDKEvent | null | undefined {
   const known = id ? cache.get(id) : undefined;
-  const fetched = useFetchEvent(id && !known ? (ref ?? id) : false);
+  const fetched = useFetchEvent(id && !known ? (ref ?? id) : false, retry);
   return known ?? fetched;
 }

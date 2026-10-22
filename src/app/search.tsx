@@ -2,9 +2,10 @@ import { NDKKind, NDKRelaySet, nip19, profileFromEvent } from "@nostr-dev-kit/nd
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
@@ -17,6 +18,7 @@ import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { addressKind } from "@/lib/content";
 import { shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { resolvePubkey } from "@/nostr/actions";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
@@ -169,6 +171,12 @@ export default function SearchScreen() {
     return () => sub.stop();
   }, [textQuery, devMode]);
 
+  /** ホームのフィードを切り替えて戻る（フォローがまだない人の入り口） */
+  const showFeed = (id: "japanese" | "trend") => {
+    usePrefs.getState().setLastFeed(id);
+    goBack();
+  };
+
   const openNip05 = async (address: string) => {
     setNip05Busy(true);
     const pubkey = await resolvePubkey(address).catch(() => null);
@@ -186,7 +194,7 @@ export default function SearchScreen() {
       case "naddr":
         return addressKind(d.naddr) === NDKKind.Article
           ? router.push(`/article/${d.naddr}`)
-          : Linking.openURL(`https://njump.me/${d.naddr}`).catch(() => {});
+          : openUrl(`https://njump.me/${d.naddr}`);
       case "nip05":
         return openNip05(d.address);
       case "tag":
@@ -244,9 +252,24 @@ export default function SearchScreen() {
       ) : null}
       {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
       {!input.trim() ? (
-        <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
-          名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
-        </Txt>
+        <View className="gap-[10px] p-[12px]">
+          <Txt tone="sub" className="text-[12px] leading-[20px]">
+            名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
+          </Txt>
+          {follows.size === 0 ? (
+            // まだ誰もフォローしていない人の入り口：探す前に、日本語の投稿やトレンドを眺めて人を見つけられる
+            <View className="gap-[6px] rounded-[14px] bg-chip p-[12px]">
+              <Txt className="text-[13px] font-bold">まずは眺めてみる</Txt>
+              <Txt tone="sub" className="text-[12px] leading-[18px]">
+                気になる人が見つかったら、プロフィールからフォローできます
+              </Txt>
+              <View className="flex-row flex-wrap gap-[6px] pt-[2px]">
+                <Button icon="globe" label="日本語フィードを見る" size="sm" variant="accent" onPress={() => showFeed("japanese")} />
+                <Button icon="trending" label="トレンドを見る" size="sm" variant="accent" onPress={() => showFeed("trend")} />
+              </View>
+            </View>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -260,6 +283,7 @@ export default function SearchScreen() {
             onChangeText={setInput}
             placeholder="言葉・名前・npub・#タグ"
             accessibilityLabel="検索する言葉"
+            maxFontSizeMultiplier={1.3}
             returnKeyType="search"
             onSubmitEditing={() => {
               const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;

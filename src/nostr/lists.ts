@@ -5,6 +5,7 @@ import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } fr
 import { create } from "zustand";
 
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
 
 const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList] as const;
@@ -73,14 +74,18 @@ export function startLists(owner: string) {
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
         onEvent: (e) => {
           if (e.pubkey !== owner || useMyLists.getState().owner !== owner) return;
-          const kind = e.kind as ListKind;
-          const prev = useMyLists.getState().lists[kind];
-          if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
-          useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: e } }));
-          if (kind === NDKKind.EmojiList) {
-            rebuildEmojis();
-            loadEmojiSets(e);
-          }
+          // 一覧はほかの書き換えの土台になるので、署名を確かめてから使う（偽物を土台に署名して広めないように）
+          void verified(e).then((ok) => {
+            if (!ok || useMyLists.getState().owner !== owner) return;
+            const kind = e.kind as ListKind;
+            const prev = useMyLists.getState().lists[kind];
+            if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+            useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: e } }));
+            if (kind === NDKKind.EmojiList) {
+              rebuildEmojis();
+              loadEmojiSets(e);
+            }
+          });
         },
         onEose: () => useMyLists.setState({ ready: true }),
       },

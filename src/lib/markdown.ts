@@ -18,7 +18,7 @@ export type MdInline =
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const IMAGE = /^!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)\s*$/;
+const IMAGE = /^!\[([^\]]*)\]\((https?:\/\/\S+?)(?:\s+"[^"]*")?\)\s*$/;
 const QUOTE = /^>\s?(.*)$/;
 const ITEM = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```|~~~)/;
