@@ -3,6 +3,7 @@ import NDK from "@nostr-dev-kit/ndk";
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { createCacheAdapter } from "./cache";
+import { verifyInSlices } from "./sigQueue";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
 
@@ -25,6 +26,8 @@ function createNdk(): NDK {
     autoConnectUserRelays: !dev,
     relayConnectionFilter: dev ? (url) => url.replace(/\/$/, "") === DEV_RELAY_URL.replace(/\/$/, "") : undefined,
     clientName: "noroshi",
+    // 署名の確かめを少しずつに分ける（たくさん届いても画面が固まらないように）
+    signatureVerificationFunction: verifyInSlices,
   });
   ndk.cacheAdapter = createCacheAdapter(ndk);
   return ndk;

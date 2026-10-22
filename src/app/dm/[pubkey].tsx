@@ -142,6 +142,7 @@ export default function DmChatScreen() {
   const peerName = displayName(profile, peer);
   const messages = useDmStore((s) => s.byPeer[peer] ?? EMPTY);
   const [text, setText] = useState("");
+  const [inputFocused, setInputFocused] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const mediaServer = usePrefs((s) => s.mediaServer);
@@ -293,8 +294,13 @@ export default function DmChatScreen() {
             >
               <Icon name="zap" size={20} tone="accent" />
             </Pressable>
-            <View className="min-h-[40px] flex-1 flex-row items-center gap-[8px] rounded-[20px] bg-chip pl-[14px] pr-[8px]">
+            <View
+              className="min-h-[40px] flex-1 flex-row items-center gap-[8px] rounded-[20px] pl-[14px] pr-[8px]"
+              style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
+            >
               <TextInput
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => setInputFocused(false)}
                 value={text}
                 onChangeText={setText}
                 placeholder="メッセージ"
@@ -313,6 +319,7 @@ export default function DmChatScreen() {
                   paddingVertical: 9,
                   paddingHorizontal: 0,
                   outlineWidth: 0,
+                  outlineStyle: "none" as never,
                 }}
               />
               <Pressable

@@ -577,6 +577,37 @@ test("フォロー一覧（kind 3）がまだないアカウントでも、確�
   return page;
 });
 
+test("反応がたくさんある投稿が並んでも、ホームが固まらない", async () => {
+  const me = user("e2e-busy");
+  const author = user("e2e-popular");
+  await profile(author);
+  await contacts(me, [author]);
+  // 20 件の投稿に、それぞれ 80 件のいいね（ちがう人から）
+  const fans = Array.from({ length: 80 }, () => generateSecretKey());
+  for (let i = 0; i < 20; i++) {
+    const n = await note(author, `人気の投稿 ${i}`, 600 + i * 30);
+    await Promise.all(fans.map((sk) => sendRaw(finalizeEvent({ kind: 7, created_at: now() - 60, tags: [["e", n.id], ["p", author.pk]], content: "+" }, sk))));
+  }
+  const page = await open(me);
+  // 描画のすき間（固まっていた時間）を数える
+  await page.evaluate(() => {
+    window.__gaps = [];
+    let last = performance.now();
+    const loop = (t) => {
+      if (t - last > 100) window.__gaps.push(t - last);
+      last = t;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+  await until(() => visible(page, "人気の投稿 0"), "投稿が出ない", 15_000);
+  await sleep(4000);
+  const gaps = await page.evaluate(() => window.__gaps);
+  const total = gaps.reduce((a, b) => a + b, 0);
+  if (total > 900 || Math.max(0, ...gaps) > 500) throw new Error(`画面が固まった（合計 ${Math.round(total)}ms、最長 ${Math.round(Math.max(0, ...gaps))}ms）`);
+  return page;
+});
+
 // リレーを止めるので、いちばん最後に置く（止めるとリレーの中身は空になる）
 test("リレーが止まって戻ったら、「つなぎ直す」ですぐにつながる", async () => {
   const me = user("e2e-reconnect");

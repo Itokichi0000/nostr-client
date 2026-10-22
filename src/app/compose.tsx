@@ -347,6 +347,7 @@ export default function ComposeScreen() {
       })),
     });
 
+  const [focused, setFocused] = useState(false);
   const keyboardInset = useKeyboardInset();
   const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
   const chars = [...text].length;
@@ -398,16 +399,38 @@ export default function ComposeScreen() {
                 </Txt>
               </View>
               {signingAccounts.length > 1 ? (
-                <View className="flex-row items-center gap-[4px] rounded-full bg-chip px-[10px] py-[5px]">
-                  <Icon name="switch" size={14} tone="sub" />
+                // ほかのアカウントでも投稿できることを、アイコンを重ねた「切り替え」で見せる
+                <View className="flex-row items-center gap-[6px] rounded-full bg-chip py-[4px] pl-[4px] pr-[10px]">
+                  <View className="flex-row">
+                    {signingAccounts
+                      .filter((a) => a.pubkey !== authorPubkey)
+                      .slice(0, 2)
+                      .map((a, i) => (
+                        <View key={a.pubkey} style={{ marginLeft: i === 0 ? 0 : -8 }}>
+                          <Avatar pubkey={a.pubkey} size={22} border="line" />
+                        </View>
+                      ))}
+                  </View>
                   <Txt tone="sub" className="text-[12px] font-bold">
-                    {signingAccounts.length}
+                    切り替え
                   </Txt>
+                  <Icon name="chevron-down" size={13} tone="sub" />
                 </View>
               ) : null}
             </Pressable>
-            <View className="flex-row px-[16px] py-[12px]" style={{ minHeight: isQuote ? 120 : 200 }}>
+            <View
+              className="mx-[14px] mb-[10px] mt-[12px] flex-row rounded-[22px] rounded-tl-[8px] px-[16px] py-[14px]"
+              style={{
+                minHeight: isQuote ? 120 : 200,
+                backgroundColor: focused ? colors.panel : colors.chip,
+                borderWidth: 1.5,
+                borderColor: focused ? colors.accent : "transparent",
+                boxShadow: focused ? "0 6px 20px rgba(255,122,47,0.16)" : undefined,
+              }}
+            >
               <TextInput
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
                 ref={input}
                 value={text}
                 onChangeText={(next) => {
@@ -433,11 +456,18 @@ export default function ComposeScreen() {
                   lineHeight: 27,
                   padding: 0,
                   outlineWidth: 0,
+                  outlineStyle: "none" as never,
                 }}
               />
             </View>
             {isQuote ? (
-              <View className="px-[12px] pb-[12px]">
+              <View className="gap-[6px] px-[14px] pb-[12px]">
+                <View className="flex-row items-center gap-[5px] pl-[4px]">
+                  <Icon name="quote" size={13} tone="sub" />
+                  <Txt tone="sub" className="text-[12px] font-bold">
+                    引用する投稿
+                  </Txt>
+                </View>
                 {params.quote ? <QuoteCard id={params.quote} depth={0} /> : null}
               </View>
             ) : null}
@@ -505,17 +535,17 @@ export default function ComposeScreen() {
             </View>
           ) : null}
           {!delivery && (text.trim() || uploading > 0) ? (
-            <Txt tone="sub" className="px-[14px] pb-[6px] text-right text-[11px]" numberOfLines={1}>
+            <Txt tone="sub" className="px-[16px] pb-[6px] text-right text-[11px]" numberOfLines={1}>
               {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字 · 下書き保存済み`}
               {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
             </Txt>
           ) : null}
           {delivery ? (
             <View className="border-t border-line">
-              <DeliveryView delivery={delivery} done={deliveryDone} />
+              <DeliveryView delivery={delivery} done={deliveryDone} waitingFor={mode} />
             </View>
           ) : (
-            <View className="flex-row items-center gap-[8px] border-t border-line px-[12px] py-[10px]">
+            <View className="flex-row items-center gap-[6px] border-t border-line px-[12px] py-[10px]">
               <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={attach} />
               <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
               <ToolButton

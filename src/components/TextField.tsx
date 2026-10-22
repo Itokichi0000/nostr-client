@@ -1,19 +1,36 @@
+import { useState } from "react";
 import { TextInput, View, type TextInputProps } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
 
-/** 入力欄。薄い地の角丸 */
-export function TextField({ className = "", ...rest }: TextInputProps & { className?: string }) {
+/** 入力欄。薄い地の角丸。打っているあいだは、ブラウザの黒い枠の代わりに淡いオレンジの縁を出す */
+export function TextField({ className = "", onFocus, onBlur, ...rest }: TextInputProps & { className?: string }) {
   const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
-    <View className={`h-[44px] flex-row items-center rounded-[14px] bg-chip px-[14px] ${className}`}>
+    <View
+      className={`h-[44px] flex-row items-center rounded-[14px] px-[14px] ${className}`}
+      style={{
+        backgroundColor: focused ? colors.panel : colors.chip,
+        borderWidth: 1.5,
+        borderColor: focused ? colors.accent : "transparent",
+      }}
+    >
       <TextInput
         placeholderTextColor={colors.sub}
         selectionColor={colors.accent}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
-        style={{ flex: 1, minWidth: 0, color: colors.fg, fontSize: 15, padding: 0, outlineWidth: 0 }}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={{ flex: 1, minWidth: 0, color: colors.fg, fontSize: 15, padding: 0, outlineWidth: 0, outlineStyle: "none" as never }}
         {...rest}
       />
     </View>

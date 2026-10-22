@@ -541,7 +541,9 @@ export const NoteRow = memo(
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
         delayLongPress={350}
         className={`px-[14px] py-[12px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
-        style={[
+        style={({ pressed }) => [
+          // 押しているあいだは、行をふわっと淡く塗る
+          pressed && !focus && !repost ? { backgroundColor: colors.chip } : null,
           showHot
             ? {
                 borderLeftWidth: 3,
