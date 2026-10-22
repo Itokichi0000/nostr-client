@@ -27,7 +27,9 @@ function onConnect(relay: NDKRelay) {
   timer = setTimeout(() => {
     timer = null;
     lastResumeAt = Date.now();
-    for (const fn of listeners) fn();
+    // 写しを回す。作り直す側（DM など）は、自分の聞き手を外して付け直すので、
+    // Set をそのまま回すと付け直した分をまた呼び、終わらなくなる（画面が固まっていた）
+    for (const fn of [...listeners]) fn();
   }, wait);
 }
 

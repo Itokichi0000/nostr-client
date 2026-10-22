@@ -1,6 +1,17 @@
+const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 const { withNativeWind } = require("nativewind/metro");
 
 const config = getDefaultConfig(__dirname);
+
+// Web 版：NDK が使うイベントの部品（tseep）は、ふだんは new Function / eval で関数を組み立てる。
+// 公開している Web 版は CSP（vercel.json）で eval を禁じているので、そこで止まって画面がエラーになっていた。
+// tseep に同梱の、eval を使わない版（ee-safe）を Web 版だけで使う（iPhone 版は CSP がないので、速い方のまま）
+const TSEEP_SAFE = path.join(__dirname, "node_modules/tseep/lib/ee-safe.js");
+const resolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === "web" && moduleName === "tseep") return { type: "sourceFile", filePath: TSEEP_SAFE };
+  return resolveRequest ? resolveRequest(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
+};
 
 module.exports = withNativeWind(config, { input: "./src/global.css" });
