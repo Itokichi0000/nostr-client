@@ -72,6 +72,19 @@ function HighlightsChip() {
 
 export function Campfires({ fires }: { fires: Fire[] }) {
   const most = fires[0]?.people.length ?? 1;
+  // 焚き火がまだないときは、ハイライトの入り口と短いひとことを 1 行に
+  if (fires.length === 0)
+    return (
+      <View className="flex-row items-center gap-[10px] px-[12px] pb-[10px] pt-[4px]">
+        <HighlightsChip />
+        <View className="flex-1 flex-row items-center gap-[5px]">
+          <Icon name="flame" size={13} tone="sub" />
+          <Txt tone="sub" className="flex-1 text-[11.5px] leading-[16px]">
+            フォローの人の話題が集まると、ここに焚き火が付きます
+          </Txt>
+        </View>
+      </View>
+    );
   return (
     <View className="gap-[6px] pb-[10px] pt-[4px]">
       <View className="flex-row items-center gap-[6px] px-[14px]">
@@ -80,7 +93,7 @@ export function Campfires({ fires }: { fires: Fire[] }) {
           焚き火
         </Txt>
         <Txt tone="sub" className="text-[11.5px]">
-          {fires.length > 0 ? "フォローの人が集まっている話題" : "話題が集まると、ここに火が付きます"}
+          フォローの人が集まっている話題
         </Txt>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>

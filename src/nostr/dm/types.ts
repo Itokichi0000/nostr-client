@@ -9,4 +9,13 @@ export type DmMessage = {
   createdAt: number;
   content: string;
   proto: DmProto;
+  /**
+   * 自分が送っている途中（sending）・届かなかった（failed）メッセージ。届いたものと受け取ったものは undefined。
+   * 途中・失敗のものは端末に保存しない（アプリを閉じたら消える）
+   */
+  status?: "sending" | "failed";
+  /** 届かなかったわけ（吹き出しの下に出す） */
+  error?: string;
+  /** 送り直すときに使う、中に入れるタグ（スタンプの emoji タグなど） */
+  tags?: string[][];
 };

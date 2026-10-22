@@ -35,7 +35,8 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}`}
     >
-      <Avatar pubkey={peer} size={48} border="line" />
+      {/* 未読がある会話は、アイコンをオレンジの輪で囲む */}
+      <Avatar pubkey={peer} size={48} border={unread > 0 ? "accent" : "line"} />
       <View className="flex-1 gap-[3px]">
         <View className="flex-row items-center justify-between gap-[8px]">
           <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
@@ -47,8 +48,13 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
         </View>
         <View className="flex-row items-center gap-[6px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
-          <Txt tone={unread > 0 ? "fg" : "sub"} className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`} numberOfLines={1}>
-            {mine ? "あなた: " : ""}
+          {last.status === "failed" ? <Icon name="flag" size={13} tone="hot" /> : null}
+          <Txt
+            tone={last.status === "failed" ? "hot" : unread > 0 ? "fg" : "sub"}
+            className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`}
+            numberOfLines={1}
+          >
+            {last.status === "failed" ? "送れませんでした: " : last.status === "sending" ? "送信中… " : mine ? "あなた: " : ""}
             {preview(last.content)}
           </Txt>
           {unread > 0 ? (

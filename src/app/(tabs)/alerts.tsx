@@ -172,6 +172,28 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   );
 }
 
+/** 通知を「今日・昨日・この 1 週間・それより前」に分ける */
+function bucketOf(at: number, now: number): string {
+  const start = new Date(now * 1000);
+  start.setHours(0, 0, 0, 0);
+  const today = start.getTime() / 1000;
+  if (at >= today) return "今日";
+  if (at >= today - 86400) return "昨日";
+  if (at >= today - 6 * 86400) return "この 1 週間";
+  return "それより前";
+}
+
+function SectionLabel({ label }: { label: string }) {
+  return (
+    <View className="flex-row items-center gap-[8px] px-[16px] pb-[4px] pt-[12px]">
+      <Txt round tone="sub" className="text-[12px]">
+        {label}
+      </Txt>
+      <View className="h-px flex-1 bg-line" />
+    </View>
+  );
+}
+
 export default function AlertsScreen() {
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
@@ -207,6 +229,19 @@ export default function AlertsScreen() {
         .sort((a, b) => b.createdAt - a.createdAt),
     [items, filter, muted],
   );
+
+  // まとまりの最初の通知の上に、見出しを出す
+  const now = useNow();
+  const sections = useMemo(() => {
+    const heads = new Map<string, string>();
+    let last = "";
+    for (const i of list) {
+      const b = bucketOf(i.createdAt, now);
+      if (b !== last) heads.set(i.key, b);
+      last = b;
+    }
+    return heads;
+  }, [list, now]);
 
   return (
     <View className="flex-1">
@@ -259,13 +294,22 @@ export default function AlertsScreen() {
             />
           }
           keyExtractor={(i) => i.key}
-          renderItem={({ item }) => <AlertRow item={item} unread={item.createdAt > seenAtOpen} />}
-          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) => (
-            <DashedLine
-              inset={72}
-              tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
-            />
+          extraData={sections}
+          renderItem={({ item }) => (
+            <>
+              {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
+              <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
+            </>
           )}
+          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
+            // 見出しの前には線を引かない
+            trailingItem && sections.has(trailingItem.key) ? null : (
+              <DashedLine
+                inset={72}
+                tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+              />
+            )
+          }
           ListEmptyComponent={
             ready ? (
               <EmptyState

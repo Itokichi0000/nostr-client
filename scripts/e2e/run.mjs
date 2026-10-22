@@ -23,6 +23,11 @@ const OUT = path.join(ROOT, ".e2e-out");
 const RELAY_PORT = 7781;
 const WEB_PORT = 8781;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
+/** 認証（NIP-42）が要る DM 用リレーのまね（AUTH=1 のテスト用リレー） */
+const AUTH_RELAY_PORT = 7782;
+const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
+/** だれも待っていないリレー（届かない DM 用リレーのまね） */
+const DEAD_RELAY = "ws://localhost:7799";
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 
@@ -66,12 +71,12 @@ function serve() {
   return new Promise((resolve) => server.listen(WEB_PORT, () => resolve(server)));
 }
 
-async function startRelay() {
-  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(RELAY_PORT) }, stdio: "ignore" });
+async function startRelay(port = RELAY_PORT, env = {}) {
+  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: String(port), ...env }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       await new Promise((resolve, reject) => {
-        const ws = new WebSocket(RELAY);
+        const ws = new WebSocket(`ws://localhost:${port}`);
         ws.on("open", () => (ws.close(), resolve()));
         ws.on("error", reject);
       });
@@ -151,6 +156,50 @@ async function sendRaw(event) {
     socket.send(JSON.stringify(["EVENT", event]));
   });
 }
+/** 認証の要るリレーに u として認証してから、送る・読む */
+async function withAuth(u, fn) {
+  const ws = new WebSocket(AUTH_RELAY);
+  const inbox = [];
+  ws.on("message", (d) => inbox.push(JSON.parse(String(d))));
+  await new Promise((r) => ws.on("open", r));
+  const wait = async (pred, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const i = inbox.findIndex(pred);
+      if (i >= 0) return inbox.splice(i, 1)[0];
+      await sleep(30);
+    }
+    throw new Error("認証の要るリレーが返事をしない");
+  };
+  const [, challenge] = await wait((m) => m[0] === "AUTH");
+  const auth = finalizeEvent({ kind: 22242, created_at: now(), content: "", tags: [["relay", AUTH_RELAY], ["challenge", challenge]] }, u.sk);
+  ws.send(JSON.stringify(["AUTH", auth]));
+  await wait((m) => m[0] === "OK" && m[1] === auth.id);
+  const api = {
+    send: async (event) => {
+      ws.send(JSON.stringify(["EVENT", event]));
+      const ok = await wait((m) => m[0] === "OK" && m[1] === event.id);
+      if (!ok[2]) throw new Error(`認証の要るリレーが受け取らない：${ok[3]}`);
+    },
+    query: async (filter) => {
+      const id = `a${Math.random().toString(36).slice(2)}`;
+      ws.send(JSON.stringify(["REQ", id, filter]));
+      const got = [];
+      for (;;) {
+        const m = await wait((x) => x[1] === id);
+        if (m[0] === "EVENT") got.push(m[2]);
+        else return got;
+      }
+    },
+  };
+  try {
+    return await fn(api);
+  } finally {
+    ws.close();
+  }
+}
+/** DM を受け取るリレー（kind 10050）を出す */
+const dmRelays = (u, urls) => publish(u, { kind: 10050, tags: urls.map((r) => ["relay", r]) });
 const profile = (u) => publish(u, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: u.name }) });
 const contacts = (u, people) => publish(u, { kind: 3, tags: people.map((p) => ["p", p.pk]) });
 const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - ago, content });
@@ -774,11 +823,71 @@ test("のろし日記：プロフィールの「日記」に、投稿した日�
   return page;
 });
 
+test("DM：相手の DM 用リレーが認証（NIP-42）を求めても送れる", async () => {
+  const me = user("e2e-dmauth-me");
+  const peer = user("e2e-dmauth-peer");
+  await profile(peer);
+  await dmRelays(peer, [AUTH_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("認証の要るリレーへ");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    () =>
+      withAuth(peer, async (r) =>
+        (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "認証の要るリレーへ"),
+      ),
+    "相手の DM 用リレー（認証が要る）に DM が届かない",
+    20_000,
+  );
+  await until(() => visible(page, "送信済み"), "送れたのに「送信済み」にならない");
+  return page;
+});
+
+test("DM：自分の DM 用リレーが認証を求めても、届いた DM を読める", async () => {
+  const me = user("e2e-dminbox-me");
+  const friend = user("e2e-dminbox-friend");
+  await profile(friend);
+  await dmRelays(me, [AUTH_RELAY]);
+  await withAuth(friend, (r) => r.send(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "認証の要るリレーから届いた DM")));
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "認証の要るリレーから届いた DM"), "自分の DM 用リレー（認証が要る）の DM が読めない", 20_000);
+  return page;
+});
+
+test("DM：送れなかったメッセージは消えずに残り、押すと送り直せる", async () => {
+  const me = user("e2e-dmfail-me");
+  const peer = user("e2e-dmfail-peer");
+  await profile(peer);
+  await dmRelays(peer, [DEAD_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("届かないかもしれない DM");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "届かないかもしれない DM"), "送った文が吹き出しに出ない", 3000);
+  await until(() => visible(page, "送信中"), "送っているあいだ「送信中」と出ない", 3000);
+  await until(() => visible(page, /送れませんでした/), "届かなかったことを吹き出しに出さない", 30_000);
+  if (page.dialogs.length > 0) throw new Error(`ダイアログで知らせている：${page.dialogs[0]}`);
+  // 相手が DM 用リレーを直したら、送り直すと届く
+  await dmRelays(peer, [RELAY]);
+  await page.getByText(/送れませんでした/).filter({ visible: true }).first().click();
+  await page.getByText("もう一度送る", { exact: true }).filter({ visible: true }).first().click();
+  await until(
+    async () => (await query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "届かないかもしれない DM"),
+    "送り直しても届かない",
+    20_000,
+  );
+  await until(() => visible(page, "送信済み"), "送り直して届いたのに「送信済み」にならない");
+  return page;
+});
+
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();
   fs.mkdirSync(OUT, { recursive: true });
   const server = await serve();
   relayProc = await startRelay();
+  const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
   await openSocket();
   browser = await chromium.launch();
   let failed = 0;
@@ -805,6 +914,7 @@ async function main() {
   await browser.close();
   socket.close();
   relayProc.kill();
+  authRelayProc.kill();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);
   process.exit(failed === 0 ? 0 : 1);

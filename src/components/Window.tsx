@@ -20,7 +20,7 @@ type Props = {
 };
 
 /** 画面の枠：上に見出し（ステータスバーの分をあける）、下にパネルの地の本体 */
-export function Window({ title, onClose, right, bare, children }: Props) {
+export function Window({ title, status, onClose, right, bare, children }: Props) {
   const insets = useSafeAreaInsets();
   if (bare) return <View className="flex-1 bg-panel">{children}</View>;
   return (
@@ -35,14 +35,22 @@ export function Window({ title, onClose, right, bare, children }: Props) {
                 hitSlop={10}
                 onPress={onClose}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"
+                style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
               >
                 <Icon name="chevron-left" size={24} tone="fg" />
               </Pressable>
             ) : null}
           </View>
-          <Txt round accessibilityRole="header" className="flex-1 text-center text-[16px]" numberOfLines={1}>
-            {title}
-          </Txt>
+          <View className="flex-1 items-center">
+            <Txt round accessibilityRole="header" className="text-center text-[16px]" numberOfLines={1}>
+              {title}
+            </Txt>
+            {status ? (
+              <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1}>
+                {status}
+              </Txt>
+            ) : null}
+          </View>
           <View className="w-[64px] flex-row justify-end">{right}</View>
         </View>
       </View>

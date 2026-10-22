@@ -11,6 +11,13 @@ import { fakeBolt11 } from "./fake-bolt11.mjs";
 
 const PORT = Number(process.env.PORT ?? 7777);
 const SEED = process.argv.includes("--seed");
+/**
+ * AUTH=1：DM 用リレーによくある、認証（NIP-42）が要るリレーのまねをする。
+ * つないだらすぐ AUTH を送り、認証するまで DM（kind 1059）の読み書きを「auth-required」で断る。
+ * 読むときは、認証した人宛て（#p）の DM だけを返す
+ */
+const AUTH = process.env.AUTH === "1";
+const URL_SELF = `ws://localhost:${PORT}`;
 
 /** @type {Map<string, import("nostr-tools").Event>} */
 const events = new Map();
@@ -50,6 +57,11 @@ const subs = new Map();
 wss.on("connection", (ws) => {
   subs.set(ws, new Map());
   const send = (msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+  const challenge = Math.random().toString(36).slice(2);
+  /** 認証した人の公開鍵 */
+  let authed = null;
+  if (AUTH) send(["AUTH", challenge]);
+  const needsAuth = (filters) => filters.some((f) => !f.kinds || f.kinds.includes(1059));
 
   ws.on("message", (data) => {
     let msg;
@@ -60,9 +72,22 @@ wss.on("connection", (ws) => {
     }
     const [type, ...rest] = msg;
 
+    if (type === "AUTH") {
+      const event = rest[0];
+      const tag = (k) => event?.tags?.find((t) => t[0] === k)?.[1];
+      const ok =
+        verifyEvent(event) &&
+        event.kind === 22242 &&
+        tag("challenge") === challenge &&
+        (tag("relay") ?? "").replace(/\/$/, "") === URL_SELF &&
+        Math.abs(event.created_at - Math.floor(Date.now() / 1000)) < 600;
+      if (ok) authed = event.pubkey;
+      return send(["OK", event?.id ?? "", ok, ok ? "" : "auth-required: bad auth event"]);
+    }
     if (type === "EVENT") {
       const event = rest[0];
       if (!verifyEvent(event)) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
+      if (AUTH && event.kind === 1059 && !authed) return send(["OK", event.id, false, "auth-required: please authenticate"]);
       const fresh = !events.has(event.id) && store(event);
       send(["OK", event.id, true, fresh ? "" : "duplicate:"]);
       if (!fresh) return;
@@ -75,6 +100,12 @@ wss.on("connection", (ws) => {
       }
     } else if (type === "REQ") {
       const [subId, ...filters] = rest;
+      if (AUTH && needsAuth(filters)) {
+        if (!authed) return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        // 認証した人宛ての DM だけ（ほかの人の DM は、宛先を知っていても読ませない）
+        if (filters.some((f) => !(f["#p"]?.length === 1 && f["#p"][0] === authed)))
+          return send(["CLOSED", subId, "restricted: you can only read your own DMs"]);
+      }
       subs.get(ws).set(subId, filters);
       for (const e of query(filters)) send(["EVENT", subId, e]);
       send(["EOSE", subId]);

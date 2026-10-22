@@ -10,7 +10,9 @@ import {
   giftUnwrap,
   giftWrap,
   normalizeRelayUrl,
+  type NDKFilter,
   type NDKSubscription,
+  type NDKSubscriptionOptions,
 } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
@@ -67,6 +69,23 @@ function addMessage(m: DmMessage) {
     if (list.some((x) => x.id === m.id)) return s;
     const next = [...list, m].sort((a, b) => a.createdAt - b.createdAt);
     return { byPeer: { ...s.byPeer, [m.peer]: next } };
+  });
+}
+
+/** 送っている途中・届かなかったメッセージの状態を変える */
+function patchMessage(peer: string, id: string, patch: Partial<DmMessage>) {
+  useDmStore.setState((s) => {
+    const list = s.byPeer[peer];
+    if (!list?.some((m) => m.id === id)) return s;
+    return { byPeer: { ...s.byPeer, [peer]: list.map((m) => (m.id === id ? { ...m, ...patch } : m)) } };
+  });
+}
+
+function removeMessage(peer: string, id: string) {
+  useDmStore.setState((s) => {
+    const list = s.byPeer[peer];
+    if (!list) return s;
+    return { byPeer: { ...s.byPeer, [peer]: list.filter((m) => m.id !== id) } };
   });
 }
 
@@ -192,10 +211,33 @@ function enqueue(owner: string, event: NDKEvent) {
   drain(owner);
 }
 
-/** DM を受け取るリレー（kind 10050）では、読むのに NIP-42 の認証が要ることが多い。そのリレーにだけ認証する */
+/**
+ * DM を受け取るリレー（kind 10050）では、読み書きに NIP-42 の認証が要ることが多い。認証するのは次のリレーだけ：
+ * - 自分の DM 用リレー（読むため）
+ * - いま DM を送っている先のリレー（相手の DM 用リレーが、送るのにも認証を求めるため）
+ */
 let authRelays = new Set<string>();
+/** 送っている先のリレーと、そこへ送っている数（同時に送っても、終わった方が先に外さないように） */
+const sendingTo = new Map<string, number>();
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
-ndk.relayAuthDefaultPolicy = async (relay) => authRelays.has(normalizeRelayUrl(relay.url));
+ndk.relayAuthDefaultPolicy = async (relay) => {
+  const url = normalizeRelayUrl(relay.url);
+  return authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0;
+};
+
+/**
+ * 認証を断ったあとのリレーは、NDK がもう認証しない（リレーも AUTH を送り直さない）。
+ * 認証すると決めたリレーがその状態なら、つなぎ直して認証からやり直す
+ */
+function reauthIfDeclined(urls: string[]) {
+  for (const url of urls) {
+    const relay = ndk.pool.relays.get(url);
+    if (relay && relay.status === NDKRelayStatus.AUTH_REQUESTED) {
+      relay.disconnect();
+      relay.connect().catch(() => {});
+    }
+  }
+}
 /** DM のためにつないでいるリレー。受信をやめるときに手放す（ほかで使っていれば切れない） */
 let heldRelays: string[] = [];
 
@@ -206,13 +248,34 @@ let heldRelays: string[] = [];
  */
 function keepDmRelays(urls: string[]) {
   for (const url of urls) {
-    const relay = ndk.pool.relays.get(url);
     holdRelay(url, "dm");
     heldRelays.push(url);
-    if (relay && (relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING)) {
-      relay.disconnect();
-      relay.connect().catch(() => {});
-    }
+  }
+  reauthIfDeclined(urls);
+}
+
+/** 購読をやめるときに外すもの（DM 用リレーの「認証できた」の聞き耳など） */
+let cleanups: (() => void)[] = [];
+
+/**
+ * 自分の DM 用リレーから読む。リレーごとに購読し、認証が終わったら作り直す
+ * （認証の前に送った購読は「auth-required」で閉じられ、NDK は送り直さないため）
+ */
+function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscriptionOptions) {
+  for (const url of urls) {
+    const relaySet = NDKRelaySet.fromRelayUrls([url], ndk);
+    const make = () => ndk.subscribe(filter, { ...opts, groupable: false, relaySet });
+    let sub = make();
+    const relay = ndk.pool.relays.get(url);
+    const again = () => {
+      sub.stop();
+      sub = make();
+    };
+    relay?.on("authed", again);
+    cleanups.push(() => {
+      relay?.off("authed", again);
+      sub.stop();
+    });
   }
 }
 
@@ -271,15 +334,15 @@ function subscribeDms(owner: string) {
   ];
 
   // NIP-17 の DM は、受け取る人の DM 用リレー（kind 10050）にしか置かれないことが多い。
-  // 普段のリレーとは別に、自分の DM 用リレーからも読む
-  if (usePrefs.getState().relayMode === "dev") return;
+  // 普段のリレーとは別に、自分の DM 用リレーからも読む（開発リレーのときも、一覧があれば読む）
   dmRelayList(owner)
     .then((urls) => {
       if (useDmStore.getState().owner !== owner || urls.length === 0) return;
       authRelays = new Set(urls);
       kv.setItem(dmRelaysKey(owner), JSON.stringify(urls));
+      inboxCache.set(owner, { urls, at: Date.now() });
       keepDmRelays(urls);
-      subs.push(ndk.subscribe(giftWraps, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(urls, ndk) }));
+      subscribeInbox(urls, giftWraps, opts);
     })
     .catch(() => {});
 }
@@ -291,8 +354,15 @@ function subscribeDms(owner: string) {
 export function resumeDms() {
   const owner = useDmStore.getState().owner;
   if (!owner) return;
-  subs.forEach((sub) => sub.stop());
+  stopSubs();
   subscribeDms(owner);
+}
+
+function stopSubs() {
+  subs.forEach((sub) => sub.stop());
+  subs = [];
+  cleanups.forEach((f) => f());
+  cleanups = [];
 }
 
 /** 読めなかった DM をもう一度読む（署名アプリを開き直したあとなど） */
@@ -304,8 +374,7 @@ export function retryDms() {
 }
 
 export function stopDmSync() {
-  subs.forEach((s) => s.stop());
-  subs = [];
+  stopSubs();
   queue = [];
   authRelays = new Set();
   for (const url of heldRelays) releaseRelay(url, "dm");
@@ -332,33 +401,132 @@ export function forgetDms(owner: string) {
 
 // ─── 送信 ─────────────────────────────────────────────
 
+const norm = (url: string) => {
+  try {
+    return normalizeRelayUrl(url);
+  } catch {
+    return url;
+  }
+};
+
+/** リレー一覧を探す上限（見つからないリレーの返事を待ちすぎない） */
+const LOOKUP_MS = 6000;
+/** わかった DM 用リレーを覚えておく時間 */
+const INBOX_TTL_MS = 10 * 60_000;
+const inboxCache = new Map<string, { urls: string[]; at: number }>();
+
+function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    promise.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      () => (clearTimeout(timer), resolve(fallback)),
+    );
+  });
+}
+
 /** DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。一覧がなければ空 */
 async function dmRelayList(pubkey: string): Promise<string[]> {
   const list = await ndk.fetchEvent(
     { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] },
     { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
   );
-  return (list?.tags ?? []).filter((t) => t[0] === "relay" && t[1]).map((t) => normalizeRelayUrl(t[1]));
+  return [...new Set((list?.tags ?? []).filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))];
 }
 
 /** DM を受け取るリレー（kind 10050）。なければ NIP-65 の読み込みリレー、それもなければ普段のリレー */
-async function inboxRelays(pubkey: string): Promise<string[]> {
-  if (usePrefs.getState().relayMode === "dev") return [DEV_RELAY_URL];
-  const fromList = await dmRelayList(pubkey);
+async function lookupInbox(pubkey: string): Promise<string[]> {
+  const fromList = await within(dmRelayList(pubkey), LOOKUP_MS, []);
   if (fromList.length > 0) return fromList;
-  const nip65 = await getRelayListForUser(pubkey, ndk).catch(() => undefined);
-  if (nip65 && nip65.readRelayUrls.length > 0) return nip65.readRelayUrls;
-  return usePrefs.getState().relays;
+  if (usePrefs.getState().relayMode === "dev") return [norm(DEV_RELAY_URL)];
+  const nip65 = await within(getRelayListForUser(pubkey, ndk), LOOKUP_MS, undefined);
+  if (nip65 && nip65.readRelayUrls.length > 0) return [...new Set(nip65.readRelayUrls.map(norm))];
+  return usePrefs.getState().relays.map(norm);
 }
 
-/** 1 つのリレーに届くまで待つ時間 */
-const SEND_TIMEOUT_MS = 10_000;
+async function inboxRelays(pubkey: string, fresh = false): Promise<string[]> {
+  const hit = inboxCache.get(pubkey);
+  if (!fresh && hit && Date.now() - hit.at < INBOX_TTL_MS) return hit.urls;
+  const urls = await lookupInbox(pubkey);
+  inboxCache.set(pubkey, { urls, at: Date.now() });
+  return urls;
+}
 
-/** NIP-17 で送る。相手宛てと自分宛て（ほかの端末で読むため）の 2 通を包んで送る */
-export async function sendDm(peer: string, text: string, extraTags: string[][] = []): Promise<void> {
-  const owner = useDmStore.getState().owner;
+/** 会話を開いたとき：相手の DM 用リレーを先に調べておく（送るときに待たないように） */
+export function prepareDm(peer: string) {
+  void inboxRelays(peer).catch(() => {});
+}
+
+/** 1 つのリレーに届くまで待つ時間（認証が要るリレーは、署名を待つぶん長めに） */
+const SEND_TIMEOUT_MS = 20_000;
+
+const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
+
+/** 届かなかったわけを、わかる言葉にする */
+function explainFailure(targets: string[], reasons: Map<string, string>): string {
+  const all = [...reasons.values()].join(" ").toLowerCase();
+  const where = targets.slice(0, 3).map(hostOf).join("、") + (targets.length > 3 ? ` ほか ${targets.length - 3} 個` : "");
+  if (all.includes("auth")) return `相手の DM 用リレー（${where}）が認証を求めましたが、通りませんでした`;
+  if (all.includes("blocked") || all.includes("restricted") || all.includes("pay"))
+    return `相手の DM 用リレー（${where}）に受け取りを断られました`;
+  return `相手の DM 用リレー（${where}）に届きませんでした。通信を確かめて、もう一度送ってください`;
+}
+
+/** 包んで送る（相手宛てと、ほかの端末で読むための自分宛て） */
+async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: boolean) {
   const signer = ndk.signer;
-  if (!owner || !signer) throw new Error("署名方式でログインすると使えます");
+  if (!signer) throw new Error("署名方式でログインすると使えます");
+  // NIP-17 は NIP-44 の暗号化が要る（古いブラウザ拡張には、NIP-44 のないものがある）
+  const schemes: string[] = await (signer.encryptionEnabled ? signer.encryptionEnabled("nip44" as never) : Promise.resolve([])).catch(() => []);
+  if (!schemes.includes("nip44"))
+    throw new Error("この署名方式は NIP-44 の暗号化に対応していないので、DM を送れません（ブラウザ拡張なら、新しい版や Alby・nos2x を使ってください）");
+
+  const [peerRelays, myRelays] = await Promise.all([inboxRelays(peer, fresh), inboxRelays(owner, fresh)]);
+  // 署名アプリ・ブラウザ拡張に同時に 2 つ頼むと、確認が重なって片方が止まることがあるので、1 つずつ包む
+  const toPeer = await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: peer }), signer));
+  const toSelf = peer === owner ? null : await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer));
+
+  const targets = [...new Set([...peerRelays, ...myRelays])];
+  // 送り先のリレーには、認証を求められたら答える（相手の DM 用リレーは、送るのにも認証が要ることが多い）
+  for (const url of targets) sendingTo.set(url, (sendingTo.get(url) ?? 0) + 1);
+  reauthIfDeclined(targets);
+  // ふだんつないでいないリレーは NDK がすぐ切るので、送り終わるまでつないでおく
+  for (const url of targets) holdRelay(url, "dm-send");
+  const reasons = new Map<string, string>();
+  toPeer.on("relay:publish:failed", (relay: { url: string }, err: unknown) => {
+    reasons.set(relay.url, err instanceof Error ? err.message : String(err));
+  });
+  try {
+    try {
+      await toPeer.publish(NDKRelaySet.fromRelayUrls(peerRelays, ndk), SEND_TIMEOUT_MS);
+    } catch {
+      throw new Error(explainFailure(peerRelays, reasons));
+    }
+    // 自分宛ては届かなくても、相手には届いているので失敗にしない
+    if (toSelf) await toSelf.publish(NDKRelaySet.fromRelayUrls(myRelays, ndk), SEND_TIMEOUT_MS).catch(() => {});
+  } finally {
+    for (const url of targets) {
+      releaseRelay(url, "dm-send");
+      const n = (sendingTo.get(url) ?? 1) - 1;
+      if (n > 0) sendingTo.set(url, n);
+      else sendingTo.delete(url);
+    }
+  }
+  // 自分の送ったものは受信のときに二重に復号しない
+  for (const wrap of [toPeer, toSelf]) {
+    if (!wrap) continue;
+    markProcessed(owner, wrap.id);
+    processed.add(wrap.id);
+  }
+}
+
+/**
+ * NIP-17 で送る。押したらすぐ「送信中」の吹き出しを出し、届いたら「送信済み」に、
+ * 届かなかったら「送れませんでした」にして残す（押すと送り直せる）
+ */
+export async function sendDm(peer: string, text: string, extraTags: string[][] = [], fresh = false): Promise<void> {
+  const owner = useDmStore.getState().owner;
+  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
 
   const rumor = new NDKEvent(ndk, {
     kind: NDKKind.PrivateDirectMessage,
@@ -368,37 +536,34 @@ export async function sendDm(peer: string, text: string, extraTags: string[][] =
     created_at: Math.floor(Date.now() / 1000),
   });
   rumor.pubkey = owner;
-
-  const [toPeer, toSelf, peerRelays, myRelays] = await Promise.all([
-    withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: peer }), signer)),
-    withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer)),
-    inboxRelays(peer),
-    inboxRelays(owner),
-  ]);
-
-  // ふだんつないでいないリレーは NDK がすぐ切るので、送り終わるまでつないでおく。
-  // つなぎたてのリレーは返事が遅いので、1 つあたり 10 秒まで待つ
-  const held = [...new Set([...peerRelays, ...myRelays])].filter((url) => !ndk.pool.relays.has(url));
-  for (const url of held) holdRelay(url, "dm-send");
-  try {
-    try {
-      await toPeer.publish(NDKRelaySet.fromRelayUrls(peerRelays, ndk), SEND_TIMEOUT_MS);
-    } catch {
-      throw new Error(`相手の DM 用リレー（${peerRelays.length} 個）のどれにも届きませんでした。通信を確かめて、もう一度送ってください`);
-    }
-    await toSelf.publish(NDKRelaySet.fromRelayUrls(myRelays, ndk), SEND_TIMEOUT_MS).catch(() => {});
-  } finally {
-    for (const url of held) releaseRelay(url, "dm-send");
-  }
-
-  // 自分の送ったものはその場で保存し、受信時に二重に復号しない
   const id = rumor.getEventHash();
-  const m: DmMessage = { id, peer, sender: owner, createdAt: rumor.created_at!, content: text, proto: "nip17" };
-  saveMessage(owner, m);
-  addMessage(m);
-  for (const wrap of [toPeer, toSelf]) {
-    markProcessed(owner, wrap.id);
-    processed.add(wrap.id);
-  }
+  const local: DmMessage = { id, peer, sender: owner, createdAt: rumor.created_at!, content: text, proto: "nip17" };
+  addMessage({ ...local, status: "sending", tags: extraTags });
   markRead(peer);
+
+  try {
+    await deliver(rumor, owner, peer, fresh);
+  } catch (e) {
+    const message = e instanceof SignerTimeoutError ? "署名アプリが返事をしませんでした" : e instanceof Error ? e.message : String(e);
+    if (useDmStore.getState().owner === owner) patchMessage(peer, id, { status: "failed", error: message });
+    throw new Error(message);
+  }
+  // 届いたものだけを端末に保存する
+  if (useDmStore.getState().owner !== owner) return;
+  saveMessage(owner, local);
+  patchMessage(peer, id, { status: undefined, error: undefined, tags: undefined });
+}
+
+/** 届かなかったメッセージを送り直す（相手の DM 用リレーも調べ直す） */
+export async function resendDm(peer: string, id: string): Promise<void> {
+  const m = useDmStore.getState().byPeer[peer]?.find((x) => x.id === id);
+  if (!m || m.status !== "failed") return;
+  removeMessage(peer, id);
+  await sendDm(peer, m.content, m.tags ?? [], true);
+}
+
+/** 届かなかったメッセージを消す（端末には保存していないので、一覧から外すだけ） */
+export function discardDm(peer: string, id: string) {
+  const m = useDmStore.getState().byPeer[peer]?.find((x) => x.id === id);
+  if (m?.status === "failed") removeMessage(peer, id);
 }
