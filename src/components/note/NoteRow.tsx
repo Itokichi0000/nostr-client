@@ -465,6 +465,20 @@ function InnerNote({ event }: { event: NDKEvent }) {
   );
 }
 
+/**
+ * リポストの中身の署名を確かめた結果（id ごと）。一覧は行を使い回すので、スクロールのたびに
+ * 同じ中身をその場で確かめ直して（重い計算）引っかかっていた。数が増えすぎないよう古いものから捨てる
+ */
+const innerVerified = new Map<string, boolean>();
+function verifyInner(check: NDKEvent): boolean {
+  const known = innerVerified.get(check.id);
+  if (known !== undefined) return known;
+  const ok = check.id === check.getEventHash() && check.verifySignature(false) === true;
+  innerVerified.set(check.id, ok);
+  if (innerVerified.size > 1000) innerVerified.delete(innerVerified.keys().next().value as string);
+  return ok;
+}
+
 function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: string[] }) {
   // リポストの中身は content の JSON。入っていなければ e タグから取りに行く
   const embedded = useMemo(() => {
@@ -473,7 +487,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
       if (raw?.id && raw?.pubkey && raw?.kind === NDKKind.Text) {
         // 中身はリポストした人が書いたものなので、id と署名を確かめてから「元の人の投稿」として出す
         const check = new NDKEvent(undefined, raw);
-        if (check.id === check.getEventHash() && check.verifySignature(false) === true) return new NDKEvent(ndk, raw);
+        if (verifyInner(check)) return new NDKEvent(ndk, raw);
         return null;
       }
     } catch {

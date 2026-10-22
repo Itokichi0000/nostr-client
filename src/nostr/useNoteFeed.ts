@@ -22,6 +22,16 @@ const CATCH_UP = 300;
 const FLUSH_MS = 80;
 /** 引っぱって更新の表示・最初の読み込み中の表示を、EOSE が来なくてもこれで消す */
 const REFRESH_TIMEOUT_MS = 8000;
+/**
+ * 先頭を見ているあいだに持っておく投稿の数の上限。届き続ける新着で一覧が伸び続けると、
+ * 並べ直し・反応の数え直し・描き直しが投稿の数に比例して重くなり、使うほど遅くなっていた。
+ * 超えたら古い方を落として KEEP_EVENTS 件にする（下へ読めば、また取りに行く）。
+ * 下まで読んでいるあいだは、読んでいる位置を守るため落とさない（nostter・Rabbit も同じく 50 件ほどに抑えている）
+ */
+const MAX_EVENTS = 300;
+const KEEP_EVENTS = 150;
+/** 引っぱって更新したときに、反応の数を取り直す投稿の数（上から） */
+const REFRESH_STATS = 50;
 /** さかのぼって読むのを、EOSE が来なくてもこれで終える */
 const LOAD_MORE_TIMEOUT_MS = 10_000;
 /** これより長くアプリを離れていたら、戻ったときに購読し直す（iPhone は裏にいる間に接続が切れ、
@@ -101,13 +111,14 @@ export function useNoteFeed(
   const updateRef = useRef<((patch: Partial<FeedState>) => void) | null>(null);
   const flushRef = useRef<(() => void) | null>(null);
   const relaySetRef = useRef<NDKRelaySet | undefined>(undefined);
-  const cacheUsageRef = useRef(NDKSubscriptionCacheUsage.PARALLEL);
   /**
    * 一覧に出す下限の時刻。リレーから続けて読めたのはここまでなので、端末のキャッシュにある
    * これより古い投稿は、さかのぼって読み込みがここを越えるまで出さない（途中が抜けた一覧にしないため）
    */
   const cursorRef = useRef<number | null>(null);
   const moreSubRef = useRef<NDKSubscription | null>(null);
+  /** 一覧に出ている中で一番新しい時刻（null は数え直しが要る） */
+  const newestShownRef = useRef<number | null>(null);
 
   // 裏から戻ったら購読し直す
   useEffect(() => {
@@ -192,22 +203,40 @@ export function useNoteFeed(
       }
       events.sort(newestFirst);
       pending.sort(newestFirst);
-      update({ events, pending });
+      // 先頭を見ているあいだは、古い方を落として上限を超えないようにする
+      if (!frozenRef.current && pagedRef.current && events.length > MAX_EVENTS) {
+        for (const e of events.splice(KEEP_EVENTS)) map.delete(e.id);
+        const floor = events[events.length - 1]?.created_at;
+        if (floor !== undefined) cursorRef.current = Math.max(cursorRef.current ?? 0, floor);
+        newestShownRef.current = null;
+        update({ events, pending, exhausted: false });
+      } else {
+        update({ events, pending });
+      }
       watchStats(
         events.map((e) => e.id),
         meRef.current,
       );
     };
-    // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）
+    // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）。
+    // 届くたびに全部を見直さないよう、覚えておいて、溜めた新着を出したときだけ数え直す
+    newestShownRef.current = null;
     const newestShown = () => {
-      let t = 0;
-      for (const e of map.values()) if (!buffer.has(e.id)) t = Math.max(t, e.created_at ?? 0);
-      return t;
+      if (newestShownRef.current === null) {
+        let t = 0;
+        for (const e of map.values()) if (!buffer.has(e.id)) t = Math.max(t, e.created_at ?? 0);
+        newestShownRef.current = t;
+      }
+      return newestShownRef.current;
     };
     const add = (event: NDKEvent, older = false) => {
       if (!alive || map.has(event.id)) return;
       // 読んでいるあいだに届いた本当の新着だけを溜める。遅れてつながったリレーから届いた古い投稿は、そのまま差し込む
-      if (frozenRef.current && !older && (event.created_at ?? 0) > newestShown()) buffer.add(event.id);
+      const at = event.created_at ?? 0;
+      // 一覧に出す下限より古いもの（遅れて届いた古い投稿）は持たない。出さないのに、溜まっていく一方になる
+      if (!older && cursorRef.current !== null && at < cursorRef.current) return;
+      if (frozenRef.current && !older && at > newestShown()) buffer.add(event.id);
+      else if (newestShownRef.current !== null && at > newestShownRef.current) newestShownRef.current = at;
       map.set(event.id, event);
       if (!timerRef.current) timerRef.current = setTimeout(flush, FLUSH_MS);
     };
@@ -234,7 +263,6 @@ export function useNoteFeed(
     const relayScoped = relaySet && !f.authors && !f.ids;
     const cacheUsage =
       f.search || relayScoped ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
-    cacheUsageRef.current = cacheUsage;
     // つながらないリレー・断られたリレーがあると EOSE が来ないので、時間が来たら読み込み中の表示をやめる
     const refreshTimer = setTimeout(() => update({ eose: true, refreshing: false }), REFRESH_TIMEOUT_MS);
     // リレーから届いた投稿のうち一番古い時刻。ここから下はリレーから続けて読めている
@@ -253,7 +281,9 @@ export function useNoteFeed(
       {
         relaySet,
         closeOnEose: false,
-        cacheUsage,
+        // 作り直し（引っぱって更新・つなぎ直し）では、もう出ているので端末のキャッシュを読み直さない
+        // （iPhone 版のキャッシュは件数の上限なしに全部を読むので、作り直すたびに重い）
+        cacheUsage: resuming ? NDKSubscriptionCacheUsage.ONLY_RELAY : cacheUsage,
         // 端末のキャッシュからも 1 ページ分だけ出す（全部出すと、遅くなるうえに途中の抜けた一覧になる）
         cacheUnconstrainFilter: [],
         onEvent: (e: NDKEvent, relay?: NDKRelay) => {
@@ -298,6 +328,10 @@ export function useNoteFeed(
   }, [key, nonce, revision, instance]);
 
   const { loadingMore, exhausted } = state;
+  const stateRef = useRef<NDKEvent[]>(state.events);
+  useEffect(() => {
+    stateRef.current = state.events;
+  }, [state.events]);
   const loadMore = useCallback(() => {
     const f = filterRef.current;
     const add = addRef.current;
@@ -332,8 +366,9 @@ export function useNoteFeed(
       {
         relaySet: relaySetRef.current,
         closeOnEose: true,
-        cacheUsage: cacheUsageRef.current,
-        cacheUnconstrainFilter: [],
+        // さかのぼるときは端末のキャッシュを読まない。iPhone 版のキャッシュは until を使わずに全部を読んでから
+        // 捨てるので、下へ読むほど 1 ページが重くなっていた
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
         onEvent: (e: NDKEvent) => {
           if (done) return;
           // 端末のキャッシュから先に入っていた（まだ出していない）投稿も、ここまで読めた印として数える
@@ -352,6 +387,7 @@ export function useNoteFeed(
   const showPending = useCallback(() => {
     if (bufferRef.current.size === 0) return;
     bufferRef.current.clear();
+    newestShownRef.current = null;
     flushRef.current?.();
   }, []);
 
@@ -368,8 +404,8 @@ export function useNoteFeed(
   const refresh = useCallback(() => {
     if (!filterRef.current) return;
     showPending();
-    // 反応の数も取り直す
-    forgetWatched([...mapRef.current.keys()]);
+    // 反応の数も取り直す（上のほうだけ。全部を一度に取り直すと、リレーに何百もの問い合わせが一度に行く）
+    forgetWatched(stateRef.current.slice(0, REFRESH_STATS).map((e) => e.id));
     updateRef.current?.({ refreshing: true });
     setNonce((n) => n + 1);
   }, [showPending]);

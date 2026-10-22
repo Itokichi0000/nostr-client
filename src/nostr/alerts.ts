@@ -222,11 +222,13 @@ function catchUpFireworks(owner: string) {
   for (const item of missed) firework(item, owner);
 }
 
-export function startAlerts(owner: string) {
-  if (useAlertsStore.getState().owner === owner && sub) return;
-  stopAlerts();
+/** refresh：作り直し（キーワード通知の項目と購読はそのまま） */
+export function startAlerts(owner: string, refresh = false) {
+  if (!refresh && useAlertsStore.getState().owner === owner && sub) return;
+  if (refresh) stopMain(true);
+  else stopAlerts();
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
-  useAlertsStore.setState({ owner, items: {}, lastSeen, ready: false, timedOut: false });
+  useAlertsStore.setState((s) => ({ owner, items: refresh ? s.items : {}, lastSeen, ready: false, timedOut: false }));
   liveSince = Infinity;
   sub = ndk.subscribe(
     {
@@ -244,26 +246,40 @@ export function startAlerts(owner: string) {
   // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
-  startKeywordAlerts(owner, usePrefs.getState().alertWords);
+  if (!refresh) startKeywordAlerts(owner, usePrefs.getState().alertWords);
 }
 
-export function stopAlerts() {
+/** keepKeyword：作り直すときは、キーワード通知の項目を残す（検索リレーには聞き直さないので） */
+function stopMain(keepKeyword = false) {
   sub?.stop();
   sub = null;
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = null;
-  stopKeywordAlerts();
   dropPending();
   seenEvents.clear();
-  useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false, timedOut: false });
+  useAlertsStore.setState((s) => ({
+    owner: null,
+    items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword")) : {},
+    lastSeen: 0,
+    ready: false,
+    timedOut: false,
+  }));
 }
 
-/** 引っぱって更新：購読し直す（取りこぼしを拾う）。既読の位置はそのまま */
+export function stopAlerts() {
+  stopMain();
+  stopKeywordAlerts();
+}
+
+/**
+ * 引っぱって更新・つなぎ直したとき：購読し直す（取りこぼしを拾う）。既読の位置はそのまま。
+ * キーワード通知は、検索リレーに聞き直さず（つないで切ってを繰り返さない）、新着の購読だけを作り直す
+ */
 export function refreshAlerts() {
   const { owner } = useAlertsStore.getState();
   if (!owner) return;
-  stopAlerts();
-  startAlerts(owner);
+  startAlerts(owner, true);
+  restartKeywordLive(owner);
 }
 
 /** 通知タブを見たら既読にする */
@@ -325,7 +341,7 @@ function addKeyword(event: NDKEvent, owner: string, words: string[]) {
 /** 言葉が変わったら購読し直す。言葉がなければ止める */
 export function startKeywordAlerts(owner: string, words: string[]) {
   const key = `${owner}:${[...words].sort().join("\u0000")}`;
-  if (key === keywordKey && keywordSubs.length > 0) return;
+  if (key === keywordKey && (keywordSubs.length > 0 || keywordLive)) return;
   stopKeywordAlerts();
   // 外した言葉の通知は一覧から消す
   useAlertsStore.setState((s) => {
@@ -347,13 +363,8 @@ export function startKeywordAlerts(owner: string, words: string[]) {
     onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
   };
   // アプリを開いているあいだの新着（開発リレーでは、この 1 日の分もここで拾う）
-  keywordSubs.push(
-    ndk.subscribe(
-      { kinds: [NDKKind.Text], since: dev ? now - KEYWORD_DAY : now, ...(dev ? { limit: 500 } : {}) },
-      { ...opts, closeOnEose: false },
-      dev ? NDKRelaySet.fromRelayUrls([DEV_RELAY_URL], ndk) : undefined,
-    ),
-  );
+  keywordLive = subscribeKeywordLive(owner, words, dev ? now - KEYWORD_DAY : now);
+  keywordWords = words;
   if (dev) return;
   // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
   for (const url of SEARCH_RELAYS) holdRelay(url, KEYWORD_REASON);
@@ -377,7 +388,38 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   }
 }
 
+/** キーワード通知の新着の購読（言葉に当たったものだけを通知に入れる） */
+let keywordLive: NDKSubscription | null = null;
+let keywordWords: string[] = [];
+
+function subscribeKeywordLive(owner: string, words: string[], since: number): NDKSubscription {
+  const dev = usePrefs.getState().relayMode === "dev";
+  return ndk.subscribe(
+    { kinds: [NDKKind.Text], since, ...(dev ? { limit: 500 } : {}) },
+    {
+      // 届いたものはほとんどが当たらないので、当たったものだけを addKeyword で確かめる
+      skipVerification: true,
+      cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      // 当たらなかった投稿まで端末に残さない（当たったものは addKeyword で remember する）
+      dontSaveToCache: true,
+      closeOnEose: false,
+      onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
+    },
+    dev ? NDKRelaySet.fromRelayUrls([DEV_RELAY_URL], ndk) : undefined,
+  );
+}
+
+/** 新着の購読だけを作り直す（つなぎ直したあとは、NDK が REQ を送り直さないため）。少し前から聞いて取りこぼしを拾う */
+function restartKeywordLive(owner: string) {
+  if (!keywordLive || keywordWords.length === 0) return;
+  keywordLive.stop();
+  keywordLive = subscribeKeywordLive(owner, keywordWords, Math.floor(Date.now() / 1000) - 10 * 60);
+}
+
 export function stopKeywordAlerts() {
+  keywordLive?.stop();
+  keywordLive = null;
+  keywordWords = [];
   for (const s of keywordSubs) s.stop();
   for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
   keywordSubs = [];
