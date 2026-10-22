@@ -104,6 +104,8 @@ let subs: NDKSubscription[] = [];
 let processed = new Set<string>();
 const failed = new Set<string>();
 let queue: NDKEvent[] = [];
+/** 新しく届いて、並べ直しが要るか */
+let queueDirty = false;
 let draining = false;
 let liveSince = Infinity;
 
@@ -134,11 +136,22 @@ async function drain(owner: string) {
   if (draining) return;
   draining = true;
   try {
+    // 鍵が手元にある（アプリ内保存・秘密鍵）と復号はその場で終わるので、続けて回すと画面が固まる。
+    // 8 ミリ秒ごとに画面へ順番を返す
+    let sliceStart = Date.now();
     while (queue.length > 0 && useDmStore.getState().owner === owner) {
-      // 新しいものから復号する（会話一覧の上のほうが早く埋まる）
-      queue.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+      if (Date.now() - sliceStart > 8) {
+        await new Promise((r) => setTimeout(r, 0));
+        sliceStart = Date.now();
+        if (queue.length === 0 || useDmStore.getState().owner !== owner) break;
+      }
+      // 新しいものから復号する（会話一覧の上のほうが早く埋まる）。並べ直すのは新しく届いたときだけ
+      if (queueDirty) {
+        queue.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+        queueDirty = false;
+      }
       const event = queue.shift()!;
-      useDmStore.setState({ pending: queue.length });
+      if (queue.length % 20 === 0) useDmStore.setState({ pending: queue.length });
       try {
         const m = await withSignerTimeout(decryptOne(owner, event), DECRYPT_TIMEOUT_MS);
         // 復号を待つ間にアカウントが切り替わった・ログアウトしたら、保存も表示もしない（消した記録を書き戻さない）
@@ -174,6 +187,7 @@ async function drain(owner: string) {
 function enqueue(owner: string, event: NDKEvent) {
   if (processed.has(event.id) || failed.has(event.id) || queue.some((e) => e.id === event.id)) return;
   queue.push(event);
+  queueDirty = true;
   useDmStore.setState({ pending: queue.length });
   drain(owner);
 }

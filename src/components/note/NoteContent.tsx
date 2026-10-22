@@ -82,10 +82,19 @@ export function QuoteCard({ id, depth, refId }: { id: string; depth: number; ref
   const note = useNote(id, refId);
   const now = useNow();
   if (depth >= 1) {
+    // 引用の中の引用は、中身まで出さずに小さな入り口だけにする
     return (
-      <Txt tone="accent" onPress={() => router.push(`/thread/${id}`)} className="text-[13px]">
-        [引用 {id.slice(0, 8)}]
-      </Txt>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel="引用された投稿を開く"
+        onPress={() => router.push(`/thread/${id}`)}
+        className="flex-row items-center gap-[6px] self-start rounded-full bg-chip px-[12px] py-[6px]"
+      >
+        <Icon name="quote" size={13} tone="accent" />
+        <Txt tone="accent" className="text-[12.5px] font-bold">
+          引用された投稿を見る
+        </Txt>
+      </Pressable>
     );
   }
   return (
@@ -93,7 +102,8 @@ export function QuoteCard({ id, depth, refId }: { id: string; depth: number; ref
       accessibilityRole="button"
       accessibilityLabel="引用された投稿を開く"
       onPress={() => router.push(`/thread/${id}`)}
-      className="gap-[6px] rounded-[14px] border border-line px-[12px] py-[10px]"
+      className="gap-[6px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, boxShadow: "0 2px 10px rgba(60,30,90,0.06)" })}
     >
       {note ? (
         <>

@@ -64,8 +64,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   return (
     <View
       accessibilityRole="tablist"
-      className="flex-row items-start border-t border-line bg-panel px-[10px]"
-      style={{ paddingTop: 8, paddingBottom: bottom, height: 58 + bottom }}
+      className="flex-row items-start bg-panel px-[10px]"
+      style={{ paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: "0 -4px 18px rgba(60,30,90,0.07)" }}
     >
       {TABS.map((tab) => {
         const index = state.routes.findIndex((r) => r.name === tab.name);
@@ -93,7 +93,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             onLongPress={tab.name === "me" ? openAccounts : undefined}
             className="flex-1 items-center gap-[3px]"
           >
-            <View>
+            {/* 選んでいるタブは、アイコンの後ろに淡いオレンジの丸い地を敷く */}
+            <View className={`h-[32px] w-[52px] items-center justify-center rounded-full ${focused ? "bg-soft" : ""}`}>
               {tab.icon === "avatar" ? (
                 me ? (
                   <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
@@ -104,7 +105,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                 <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
               )}
               {badge ? (
-                <View className="absolute left-[16px] top-[-5px] h-[18px] min-w-[18px] items-center justify-center rounded-full bg-hot px-[4px]">
+                <View className="absolute left-[30px] top-[-3px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
                   <Txt tone="panel" className="text-[10.5px] font-bold">
                     {badge > 99 ? "99+" : badge}
                   </Txt>

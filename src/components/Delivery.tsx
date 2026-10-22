@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
+import type { SignerMode } from "@/nostr/account";
 import type { Delivery } from "@/nostr/actions";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
@@ -43,7 +44,14 @@ function Hill({ url, state }: { url: string; state: State }) {
 }
 
 /** 投稿をリレーへ送るようす（のろしを上げる）。リレーごとに丘の火が灯る */
-export function DeliveryView({ delivery, done }: { delivery: Delivery; done: boolean }) {
+/** 署名を待っているあいだに出す、次にすること（ログイン方式ごと） */
+const WAIT_HINT: Partial<Record<SignerMode, string>> = {
+  extension: "ブラウザ拡張の画面が出ていたら「許可」を押してください",
+  remote: "署名アプリ（Clave など）で承認してください",
+  local: "",
+};
+
+export function DeliveryView({ delivery, done, waitingFor }: { delivery: Delivery; done: boolean; waitingFor?: SignerMode }) {
   const total = delivery.targets.length;
   const ok = delivery.ok.length;
   const stateOf = (url: string): State =>
@@ -61,9 +69,19 @@ export function DeliveryView({ delivery, done }: { delivery: Delivery; done: boo
           </Txt>
         ) : null}
       </View>
-      <View className="h-[6px] overflow-hidden rounded-full bg-chip">
-        <View className="h-full rounded-full bg-accent" style={{ width: `${total ? (ok / total) * 100 : 0}%` }} />
-      </View>
+      {total === 0 && !done ? (
+        // 署名を待っているあいだは、空のバーの代わりに、次にすることを出す
+        waitingFor && WAIT_HINT[waitingFor] ? (
+          <View className="flex-row items-center gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
+            <Icon name="key" size={15} tone="accent" />
+            <Txt className="flex-1 text-[12.5px] leading-[18px]">{WAIT_HINT[waitingFor]}</Txt>
+          </View>
+        ) : null
+      ) : (
+        <View className="h-[6px] overflow-hidden rounded-full bg-chip">
+          <View className="h-full rounded-full bg-accent" style={{ width: `${total ? (ok / total) * 100 : 0}%` }} />
+        </View>
+      )}
       <View className="flex-row flex-wrap">
         {delivery.targets.slice(0, 8).map((url) => (
           <Hill key={url} url={url} state={stateOf(url)} />

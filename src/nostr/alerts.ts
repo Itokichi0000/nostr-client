@@ -136,24 +136,48 @@ function mergeReactions(a: AlertItem["reactions"], b: AlertItem["reactions"]): A
   return [...a, ...b.filter((r) => !a.some((x) => x.label === r.label))];
 }
 
+let pendingItems: AlertItem[] = [];
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function mergeItem(prev: AlertItem | undefined, item: AlertItem): AlertItem {
+  return prev
+    ? {
+        ...prev,
+        createdAt: Math.max(prev.createdAt, item.createdAt),
+        actors: prev.actors.includes(item.actors[0]) ? prev.actors : [item.actors[0], ...prev.actors],
+        reactions: mergeReactions(prev.reactions, item.reactions),
+      }
+    : item;
+}
+
+function flushItems() {
+  pendingTimer = null;
+  const batch = pendingItems;
+  pendingItems = [];
+  if (batch.length === 0) return;
+  useAlertsStore.setState((s) => {
+    const items = { ...s.items };
+    for (const item of batch) items[item.key] = mergeItem(items[item.key], item);
+    return { items };
+  });
+}
+
+/** 書きかけの通知を捨てる（アカウントの切り替え・ログアウト） */
+function dropPending() {
+  if (pendingTimer) clearTimeout(pendingTimer);
+  pendingTimer = null;
+  pendingItems = [];
+}
+
 function add(event: NDKEvent, owner: string) {
   if (seenEvents.has(event.id) || event.pubkey === owner) return;
   seenEvents.add(event.id);
   if (event.kind === NDKKind.Text) remember(event);
   const item = classify(event, owner);
   if (!item) return;
-  useAlertsStore.setState((s) => {
-    const prev = s.items[item.key];
-    const merged: AlertItem = prev
-      ? {
-          ...prev,
-          createdAt: Math.max(prev.createdAt, item.createdAt),
-          actors: prev.actors.includes(item.actors[0]) ? prev.actors : [item.actors[0], ...prev.actors],
-          reactions: mergeReactions(prev.reactions, item.reactions),
-        }
-      : item;
-    return { items: { ...s.items, [item.key]: merged } };
-  });
+  // 1 件ずつ書くと、通知の一覧と未読の数がそのたびに数え直されるので、まとめて書く
+  pendingItems.push(item);
+  if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
   // ミュートした人からの通知では、音・触覚・花火を出さない
   if (item.createdAt >= liveSince && !item.actors.every(isMuted)) {
     feedback.alert();
@@ -201,6 +225,8 @@ export function startAlerts(owner: string) {
       onEvent: (e) => add(e, owner),
       onEose: () => {
         liveSince = Math.floor(Date.now() / 1000);
+        // まとめて書く前のものを書いてから「読み込み終わり」にする（一瞬「通知はまだありません」が出ないように）
+        flushItems();
         useAlertsStore.setState({ ready: true });
         catchUpFireworks(owner);
       },
@@ -211,6 +237,7 @@ export function startAlerts(owner: string) {
 export function stopAlerts() {
   sub?.stop();
   sub = null;
+  dropPending();
   seenEvents.clear();
   useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false });
 }

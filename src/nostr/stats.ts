@@ -51,7 +51,40 @@ export function useNoteStats(id: string): NoteStats {
 
 /** 自分の操作の結果を先に数へ反映する（送信に失敗したら戻す） */
 export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
+  // まとめて書く前の反応があれば先に書く（あとから古い下書きで上書きしないように）
+  flushNow();
   useStatsStore.setState((st) => ({ byId: { ...st.byId, [id]: fn(st.byId[id] ?? EMPTY) } }));
+}
+
+/**
+ * 届いた反応は、1 件ずつではなくまとめて書く（人気の投稿では数千件届き、1 件ごとに書くと全部の行が
+ * そのたびに描き直されて画面が数秒止まっていた）
+ */
+let pending: Record<string, NoteStats> | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+const FLUSH_MS = 60;
+
+function draft(id: string): NoteStats {
+  pending ??= {};
+  let cur = pending[id];
+  if (!cur) {
+    const base = useStatsStore.getState().byId[id] ?? EMPTY;
+    cur = { ...base, emojis: { ...base.emojis }, emojiUrls: { ...base.emojiUrls } };
+    pending[id] = cur;
+  }
+  return cur;
+}
+
+function flushNow() {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  const p = pending;
+  pending = null;
+  if (p) useStatsStore.setState((st) => ({ byId: { ...st.byId, ...p } }));
+}
+
+function scheduleFlush() {
+  if (!flushTimer) flushTimer = setTimeout(flushNow, FLUSH_MS);
 }
 
 const watched = new Set<string>();
@@ -63,6 +96,9 @@ let generation = 0;
 /** アカウントを切り替えたときに数え直す（「自分がいいね済み」などは人ごとに違う） */
 export function resetStats() {
   generation += 1;
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  pending = null;
   watched.clear();
   counted.clear();
   optimisticZaps.clear();
@@ -123,10 +159,9 @@ function apply(event: NDKEvent, me: string | null) {
   counted.add(event.id);
   if (targets.length === 0) return;
 
-  useStatsStore.setState((s) => {
-    const byId = { ...s.byId };
+  {
     for (const id of targets) {
-      const cur = { ...(byId[id] ?? EMPTY) };
+      const cur = draft(id);
       switch (event.kind) {
         case NDKKind.Text:
           cur.replies += 1;
@@ -143,9 +178,9 @@ function apply(event: NDKEvent, me: string | null) {
           if (event.content === "-") break;
           cur.likes += 1;
           const label = reactionLabel(event.content);
-          cur.emojis = { ...cur.emojis, [label]: (cur.emojis[label] ?? 0) + 1 };
+          cur.emojis[label] = (cur.emojis[label] ?? 0) + 1;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
-          if (custom) cur.emojiUrls = { ...cur.emojiUrls, [label]: custom[2] };
+          if (custom) cur.emojiUrls[label] = custom[2];
           if (event.pubkey === me) {
             cur.likedByMe = true;
             cur.myReactionId = event.id;
@@ -165,10 +200,9 @@ function apply(event: NDKEvent, me: string | null) {
           break;
         }
       }
-      byId[id] = cur;
     }
-    return { byId };
-  });
+  }
+  scheduleFlush();
 }
 
 /** まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む */
@@ -180,6 +214,9 @@ export function watchStats(ids: string[], me: string | null) {
   const opts = {
     closeOnEose: true,
     groupable: false,
+    // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
+    // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
+    skipVerification: true,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
     onEvent: (event: NDKEvent) => {
       if (gen === generation) apply(event, me);
