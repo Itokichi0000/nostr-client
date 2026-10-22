@@ -86,6 +86,19 @@ async function startRelay() {
 // ─── テスト用の人と、リレーへの書き込み ───────────────────────────
 
 let socket;
+let relayProc;
+async function openSocket() {
+  socket = new WebSocket(RELAY);
+  await new Promise((r) => socket.on("open", r));
+}
+/** テスト用リレーを止めて、少ししてから立て直す（中身は空に戻る） */
+async function restartRelay(downMs = 1500) {
+  socket.close();
+  relayProc.kill();
+  await sleep(downMs);
+  relayProc = await startRelay();
+  await openSocket();
+}
 function user(name) {
   const sk = generateSecretKey();
   return { name, sk, pk: getPublicKey(sk) };
@@ -483,15 +496,43 @@ test("フィードを切り替えても、テスト用リレーの接続が切�
   return page;
 });
 
+test("♥ を 1 回押すといいね、もう一度押すと取り消し（確認や絵文字の画面を出さない）", async () => {
+  const me = user("e2e-liker");
+  const author = user("e2e-liked");
+  await profile(author);
+  const target = await note(author, "いいねしてね", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "いいねしてね"), "投稿が出ない");
+  await page.getByLabel(/^いいね \d+件。押すといいね/).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "+"), "1 回でいいねが送られない");
+  if (await visible(page, "リアクション")) throw new Error("いいねで絵文字の画面が開いた");
+  await page.getByLabel(/いいね済み。押すと取り消し/).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度押しても取り消されない");
+  return page;
+});
+
+// リレーを止めるので、いちばん最後に置く（止めるとリレーの中身は空になる）
+test("リレーが止まって戻ったら、「つなぎ直す」ですぐにつながる", async () => {
+  const me = user("e2e-reconnect");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await restartRelay();
+  await until(() => visible(page, "0/1 リレー"), "リレーが止まったことが出ない");
+  await page.getByText("0/1 リレー").filter({ visible: true }).first().click();
+  await page.getByText("切れているリレーをつなぎ直す").click();
+  await until(() => visible(page, "1/1 リレー"), "つなぎ直しても戻らない", 8000);
+  return page;
+});
+
 // ─── 実行 ─────────────────────────────────────────────────
 
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();
   fs.mkdirSync(OUT, { recursive: true });
   const server = await serve();
-  const relay = await startRelay();
-  socket = new WebSocket(RELAY);
-  await new Promise((r) => socket.on("open", r));
+  relayProc = await startRelay();
+  await openSocket();
   browser = await chromium.launch();
   let failed = 0;
   for (const t of tests) {
@@ -516,7 +557,7 @@ async function main() {
   }
   await browser.close();
   socket.close();
-  relay.kill();
+  relayProc.kill();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);
   process.exit(failed === 0 ? 0 : 1);

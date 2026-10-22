@@ -276,6 +276,11 @@ export default function LoginScreen() {
               <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
                 いま使っている Nostr のアカウントでログインするか、新しく作ってください。{adding ? "ログインしたアカウントは、マイページや設定からいつでも切り替えられます。" : ""}
               </Txt>
+              {mode !== "create" ? (
+                <View className="flex-row pt-[6px]">
+                  <Button icon="user-plus" label="はじめての方：アカウントを作る" variant="accent" onPress={() => setMode("create")} />
+                </View>
+              ) : null}
             </View>
 
             {isWeb ? (

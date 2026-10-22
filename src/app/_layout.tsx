@@ -18,6 +18,7 @@ import { GlobalKeys } from "@/components/GlobalKeys";
 import { WideFrame } from "@/components/WideFrame";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
+import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
 import { Services } from "@/nostr/Services";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
@@ -103,7 +104,9 @@ export default function RootLayout() {
 
   useEffect(() => {
     initNDK(ndk);
-    ndk.connect(2500).catch(() => {});
+    // 遠いリレー・電波の弱いところでも、最初の接続を待てるように少し長めに。切れたリレーは見張り番がつなぎ直す
+    ndk.connect(CONNECT_TIMEOUT_MS).catch(() => {});
+    startRelayWatchdog();
   }, [initNDK]);
 
   useEffect(() => {

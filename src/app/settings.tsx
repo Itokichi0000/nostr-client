@@ -7,6 +7,10 @@ import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { EmojiPicker } from "@/components/EmojiPicker";
+import { ReactionGlyph } from "@/components/note/NoteRow";
+import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
+import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
@@ -25,6 +29,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
+import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
@@ -255,6 +260,22 @@ export default function SettingsScreen() {
       },
     ]);
 
+  const chooseQuickReaction = () =>
+    openSheet({
+      title: "♥ ボタンで送るもの",
+      header: (
+        <EmojiPicker
+          selected={prefs.quickReaction.label}
+          onPick={(choice) => {
+            closeSheet();
+            prefs.setQuickReaction({ label: choice.label, url: choice.custom?.url });
+            feedback.tap();
+          }}
+        />
+      ),
+      items: prefs.quickReaction.label === "+" ? [] : [{ label: "❤️ に戻す", icon: "heart", onPress: () => prefs.setQuickReaction({ label: "+" }) }],
+    });
+
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
     Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
@@ -308,6 +329,21 @@ export default function SettingsScreen() {
                     onPress={() => prefs.setThemeMode(m.id)}
                   />
                 ))}
+              </View>
+            </Group>
+
+            <Group title="いいね" icon="heart">
+              <View className="flex-row items-center gap-[10px]">
+                <View className="h-[40px] w-[40px] items-center justify-center rounded-full bg-chip">
+                  <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={20} />
+                </View>
+                <View className="flex-1 gap-[2px]">
+                  <Txt className="text-[14px] font-bold">♥ ボタンで送るもの</Txt>
+                  <Txt tone="sub" className="text-[12px] leading-[17px]">
+                    1 回押すと送り、もう一度押すと取り消します。ほかの絵文字は ☺ か ♥ の長押しで
+                  </Txt>
+                </View>
+                <Button size="sm" label="変える" onPress={chooseQuickReaction} />
               </View>
             </Group>
 
@@ -531,7 +567,16 @@ export default function SettingsScreen() {
                   <View className="flex-row gap-[6px]">
                     <Button label="＋ 追加" variant="accent" onPress={addRelay} />
                     <Button label="初期値に戻す" onPress={prefs.resetRelays} />
+                    <Button
+                      icon="repost"
+                      label="つなぎ直す"
+                      onPress={() => {
+                        reviveRelays(true);
+                        toast("切れているリレーにつなぎ直しています…");
+                      }}
+                    />
                   </View>
+                  <Note>切れたリレーは、自動でも間をあけながらつなぎ直します（アプリに戻ったとき・通信が戻ったときはすぐに）。</Note>
                   <Note>
                     初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。
                   </Note>
