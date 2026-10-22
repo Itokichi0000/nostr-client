@@ -2,7 +2,7 @@ import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } f
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
@@ -65,6 +65,8 @@ function Option({
   open,
   onOpen,
   children,
+  footer,
+  onLayout,
 }: {
   no: string;
   title: string;
@@ -72,9 +74,15 @@ function Option({
   open: boolean;
   onOpen: () => void;
   children?: ReactNode;
+  /** 開いているときだけ、中身の下に出すもの（接続中・うまくいかなかった理由） */
+  footer?: ReactNode;
+  onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   return (
-    <View className={`mx-[16px] my-[6px] gap-[10px] rounded-[18px] border p-[14px] ${open ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+    <View
+      onLayout={onLayout}
+      className={`mx-[16px] my-[6px] gap-[10px] rounded-[18px] border p-[14px] ${open ? "border-accent bg-soft" : "border-line bg-panel"}`}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -96,6 +104,7 @@ function Option({
         {body}
       </Txt>
       {open ? children : null}
+      {open ? footer : null}
     </View>
   );
 }
@@ -115,6 +124,14 @@ export default function LoginScreen() {
   // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
   const [adding] = useState(() => !!useAccount.getState().pubkey);
   const [mode, setMode] = useState<Mode>(isWeb ? "extension" : "remote");
+  const scroll = useRef<ScrollView>(null);
+  const createY = useRef(0);
+  // 「アカウントを作る」を押したら、開いた「新しく作る」が見えるところまで送る（画面の下の方にあって気づかなかった）
+  const openCreate = () => {
+    setMode("create");
+    setError(null);
+    setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, createY.current - 12), animated: true }), 80);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -258,6 +275,19 @@ export default function LoginScreen() {
       await finish(signer);
     });
 
+  // 押したボタンのすぐ下に出す（画面のいちばん下に出しても気づかない）
+  const statusFooter =
+    error || busy ? (
+      <View className="gap-[4px]">
+        <ErrorText>{error}</ErrorText>
+        {busy ? (
+          <Txt tone="sub" className="text-[12px]">
+            接続中…
+          </Txt>
+        ) : null}
+      </View>
+    ) : null;
+
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -265,7 +295,7 @@ export default function LoginScreen() {
           title={adding ? "アカウントを追加" : "ログイン"}
           onClose={adding ? goBack : undefined}
         >
-          <ScrollView keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} keyboardShouldPersistTaps="handled">
             <View className="items-center gap-[8px] px-[24px] pb-[14px] pt-[22px]">
               <View className="h-[64px] w-[64px] items-center justify-center rounded-full bg-soft">
                 <Icon name="flame" size={36} tone="accent" />
@@ -278,7 +308,7 @@ export default function LoginScreen() {
               </Txt>
               {mode !== "create" ? (
                 <View className="flex-row pt-[6px]">
-                  <Button icon="user-plus" label="はじめての方：アカウントを作る" variant="accent" onPress={() => setMode("create")} />
+                  <Button icon="user-plus" label="はじめての方：アカウントを作る" variant="accent" onPress={openCreate} />
                 </View>
               ) : null}
             </View>
@@ -289,7 +319,8 @@ export default function LoginScreen() {
                 title="ブラウザ拡張（推奨）"
                 body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
                 open={mode === "extension"}
-                onOpen={() => setMode("extension")}
+              footer={statusFooter}
+                onOpen={() => (setMode("extension"), setError(null))}
               >
                 <View className="flex-row">
                   <Button label="拡張機能でログイン" variant="primary" disabled={busy} onPress={loginExtension} />
@@ -302,7 +333,8 @@ export default function LoginScreen() {
               title={isWeb ? "リモート署名" : "リモート署名（推奨）"}
               body="Clave などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。"
               open={mode === "remote"}
-              onOpen={() => setMode("remote")}
+              footer={statusFooter}
+              onOpen={() => (setMode("remote"), setError(null))}
             >
               <Txt className="text-[13px] font-bold">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
               {connectUri ? (
@@ -347,7 +379,8 @@ export default function LoginScreen() {
                   : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
               }
               open={mode === "local"}
-              onOpen={() => setMode("local")}
+              footer={statusFooter}
+              onOpen={() => (setMode("local"), setError(null))}
             >
               <TextField
                 value={nsec}
@@ -387,7 +420,8 @@ export default function LoginScreen() {
               title="新しく作る"
               body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
               open={mode === "create"}
-              onOpen={() => setMode("create")}
+              onOpen={openCreate}
+              onLayout={(e) => (createY.current = e.nativeEvent.layout.y)}
             >
               <CreateAccount busy={busy} run={run} onCreated={finish} />
             </Option>
@@ -397,7 +431,8 @@ export default function LoginScreen() {
               title="読み取り専用"
               body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
               open={mode === "readonly"}
-              onOpen={() => setMode("readonly")}
+              footer={statusFooter}
+              onOpen={() => (setMode("readonly"), setError(null))}
             >
               <TextField
                 value={npub}
@@ -412,14 +447,7 @@ export default function LoginScreen() {
               </View>
             </Option>
 
-            <View className="px-[16px] pb-[24px] pt-[8px]">
-              <ErrorText>{error}</ErrorText>
-              {busy ? (
-                <Txt tone="sub" className="text-[12px]">
-                  接続中…
-                </Txt>
-              ) : null}
-            </View>
+            <View className="pb-[24px]" />
           </ScrollView>
         </Window>
       </KeyboardAvoidingView>

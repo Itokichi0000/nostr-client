@@ -7,10 +7,10 @@ import { Pressable, View } from "react-native";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
-import { setFollow } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { Avatar } from "./Avatar";
 import { Button } from "./Button";
+import { changeFollow } from "./followAction";
 import { handleOf } from "./note/NoteRow";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
@@ -28,7 +28,7 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
   const apply = async () => {
     setBusy(true);
     try {
-      await setFollow(contacts, pubkey, !following);
+      if (!(await changeFollow(contacts, pubkey, !following))) return;
       feedback.sent();
       toast(following ? "フォローを外しました" : "フォローしました");
     } catch (e) {

@@ -11,7 +11,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
-import { generateKey, publishStarterEvents, type NewKey } from "@/nostr/newAccount";
+import { generateKey, publishStarterEvents, showStarterProfile, type NewKey } from "@/nostr/newAccount";
 
 const isWeb = Platform.OS === "web";
 /** Web 版で鍵を暗号化するパスワードの短さの下限 */
@@ -92,6 +92,15 @@ export function PasswordFields({
   );
 }
 
+function Problem({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <Txt tone="hot" className="text-[12px] leading-[18px]" accessibilityLiveRegion="polite">
+      {text}
+    </Txt>
+  );
+}
+
 export const passwordReady = (keep: boolean, password: string, confirm: string) =>
   !keep || (password.length >= MIN_PASSWORD && password === confirm);
 
@@ -112,6 +121,9 @@ export function CreateAccount({
   const [keep, setKeep] = useState(true);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  // ボタンのすぐ下に出す、いまの様子とうまくいかなかった理由（画面の下の方に出しても気づかないので）
+  const [status, setStatus] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   // 画面を離れたら、作った鍵を手元から消す
   useEffect(() => () => setKey(null), []);
@@ -128,18 +140,45 @@ export function CreateAccount({
     toast("nsec をコピーしました。控えたらクリップボードを消してください");
   };
 
-  const start = () =>
-    run(async () => {
-      if (!key) return;
-      const signer = await NDKBiometricKeySigner.save(key.nsec, ndk, { password: isWeb && keep ? password : undefined });
+  const makeKey = () => {
+    if (!name.trim()) {
+      setProblem("名前を入れてください（あとで変えられます）");
+      return;
+    }
+    setProblem(null);
+    setKey(generateKey());
+  };
+
+  const start = () => {
+    if (!key || busy) return;
+    // 押せないボタンにすると、なぜ進まないのかがわからない。押したら足りないものを知らせる
+    if (!saved) return setProblem("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください");
+    if (isWeb && keep && password.length < MIN_PASSWORD) return setProblem(`パスワードは ${MIN_PASSWORD} 文字以上にしてください`);
+    if (isWeb && keep && password !== confirm) return setProblem("2 つのパスワードが合っていません");
+    setProblem(null);
+    const nsec = key.nsec;
+    const profile = { name, about };
+    return run(async () => {
       try {
-        await publishStarterEvents(key.nsec, { name, about });
-      } catch {
-        toast("プロフィールをリレーに届けられませんでした。マイページの「編集」から出し直してください", "error");
+        setStatus(isWeb && keep ? "鍵をパスワードで暗号化しています…" : isWeb ? "準備しています…" : "Keychain に保存しています…");
+        // 暗号化は数秒かかり、そのあいだ画面が止まるので、先に今の様子を描いてから始める
+        await new Promise((r) => setTimeout(r, 60));
+        const signer = await NDKBiometricKeySigner.save(nsec, ndk, { password: isWeb && keep ? password : undefined });
+        setStatus("ログインしています…");
+        // プロフィールは先に手元に入れ、リレーへは裏で送る（リレーが遅くても待たせない）
+        showStarterProfile(signer.pubkey, profile);
+        await onCreated(signer);
+        publishStarterEvents(nsec, profile).catch(() =>
+          toast("プロフィールをリレーに届けられませんでした。マイページの「編集」から保存し直してください", "error"),
+        );
+        toast("アカウントを作りました。ようこそ！");
+      } catch (e) {
+        setStatus(null);
+        setProblem(e instanceof Error ? e.message : String(e));
+        throw e;
       }
-      await onCreated(signer);
-      setKey(null);
     });
+  };
 
   if (!key) {
     return (
@@ -147,8 +186,9 @@ export function CreateAccount({
         <TextField value={name} onChangeText={setName} placeholder="名前（あとで変えられます）" accessibilityLabel="名前" maxLength={60} />
         <TextField value={about} onChangeText={setAbout} placeholder="ひとこと（なくてもよい）" accessibilityLabel="自己紹介" maxLength={200} />
         <View className="flex-row">
-          <Button label="鍵を作る" icon="key" variant="primary" disabled={busy || !name.trim()} onPress={() => setKey(generateKey())} />
+          <Button label="鍵を作る" icon="key" variant="primary" disabled={busy} onPress={makeKey} />
         </View>
+        <Problem text={problem} />
       </View>
     );
   }
@@ -185,14 +225,15 @@ export function CreateAccount({
       ) : null}
       <Check checked={saved} onChange={setSaved} label="nsec を安全な場所に控えました" />
       <View className="flex-row flex-wrap gap-[6px]">
-        <Button
-          label="このアカウントで始める"
-          variant="primary"
-          disabled={busy || !saved || (isWeb && !passwordReady(keep, password, confirm))}
-          onPress={start}
-        />
+        <Button label={busy ? "作っています…" : "このアカウントで始める"} variant="primary" disabled={busy} onPress={start} />
         <Button label="作り直す" disabled={busy} onPress={reset} />
       </View>
+      {status && busy ? (
+        <Txt tone="sub" className="text-[12px]" accessibilityLiveRegion="polite">
+          {status}
+        </Txt>
+      ) : null}
+      <Problem text={problem} />
     </View>
   );
 }

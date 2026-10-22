@@ -271,15 +271,29 @@ const newest = (events: (NDKEvent | null | undefined)[]) =>
   events.filter((e): e is NDKEvent => !!e).sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
 
 /** リレーから自分の最新のフォロー一覧を取り直す（届かなければ数秒であきらめる） */
-async function fetchLatestContacts(me: string): Promise<NDKEvent | undefined> {
+/** リレーから最新の kind 3 を取る。answered は「リレーが答えた（なかった）」か「時間切れ」かの区別 */
+async function fetchLatestContacts(me: string): Promise<{ event?: NDKEvent; answered: boolean }> {
   const fetch = ndk
     .fetchEvent(
       { kinds: [NDKKind.Contacts], authors: [me] },
       { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, groupable: false },
     )
-    .catch(() => null);
-  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 6000));
-  return (await Promise.race([fetch, timeout])) ?? undefined;
+    .then((event) => ({ event: event ?? undefined, answered: true }))
+    .catch(() => ({ event: undefined, answered: false }));
+  const timeout = new Promise<{ event?: NDKEvent; answered: boolean }>((r) => setTimeout(() => r({ answered: false }), 6000));
+  return Promise.race([fetch, timeout]);
+}
+
+/** 作ったばかりのアカウントの kind 3 など、このアプリで書いたフォロー一覧を覚えておく（リレーに届く前でも土台にする） */
+export function rememberContacts(event: NDKEvent) {
+  lastContacts = event;
+}
+
+/** リレーが答えたのに、フォロー一覧（kind 3）がどこにもなかった（まだ誰もフォローしていないアカウント） */
+export class NoContactsError extends Error {
+  constructor() {
+    super("フォロー一覧（kind 3）がリレーに見つかりませんでした");
+  }
 }
 
 /**
@@ -289,13 +303,22 @@ async function fetchLatestContacts(me: string): Promise<NDKEvent | undefined> {
  * （ほかのアプリでのフォローや、続けて押したフォローを消さないため）。
  * kind 3 がどこにも見つからないときは、一覧を消してしまわないよう何もしない。
  */
-export function setFollow(current: NDKEvent | undefined, target: string, follow: boolean): Promise<void> {
+export function setFollow(
+  current: NDKEvent | undefined,
+  target: string,
+  follow: boolean,
+  /** フォロー一覧がどこにもないとき、空から作る（NoContactsError のあと、本人が「作る」と答えたとき） */
+  { startEmpty = false }: { startEmpty?: boolean } = {},
+): Promise<void> {
   const run = followQueue.catch(() => {}).then(async () => {
     requireSigner();
     const me = ndk.signer?.pubkey;
     if (!me) throw new NotSignedInError();
     const mine = (e: NDKEvent | undefined) => (e && e.pubkey === me ? e : undefined);
-    const base = newest([mine(current), mine(lastContacts), await fetchLatestContacts(me)]);
+    const fetched = await fetchLatestContacts(me);
+    let base = newest([mine(current), mine(lastContacts), fetched.event]);
+    if (!base && follow && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
+    if (!base && follow && fetched.answered) throw new NoContactsError();
     if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
     const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
     if (follow) tags.push(["p", target]);
