@@ -3,6 +3,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 
 import { useRelayCount } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
@@ -17,6 +18,8 @@ import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
+import { PullBeacon } from "./PullBeacon";
+import { ScrollLock } from "./note/SwipeRow";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
@@ -142,6 +145,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
 
   const listRef = useRef<FlashListRef<Item>>(null);
+  // 行をスワイプしているあいだは縦にスクロールさせない
+  const [scrollable, setScrollable] = useState(true);
+  // 先頭よりさらに下へ引いた量（引っぱって更新の絵に使う）
+  const pull = useSharedValue(0);
 
   // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
@@ -232,6 +239,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
+      pull.set(y < 0 ? -y : 0);
       // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として覚えない
       if (e.nativeEvent.layoutMeasurement.height > 0) {
         offsetRef.current = y;
@@ -240,7 +248,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       setFrozen(y > FREEZE_OFFSET);
       onScrolled?.(y);
     },
-    [setFrozen, onScrolled],
+    [setFrozen, onScrolled, pull],
   );
 
   // パソコンでは J / K で次・前の投稿へ、O か Enter で開く（ボタン・リンクの上の Enter はそちらを押す）
@@ -276,62 +284,69 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
 
   return (
     <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
-      <FlashList
-        ref={listRef}
-        data={items}
-        keyExtractor={(i) => i.event.id}
-        renderItem={({ item, index }) => (
-          <>
-            {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
-            {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-            <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
-          </>
-        )}
-        extraData={`${boundary}:${selected}:${markIndex}`}
-        onViewableItemsChanged={readMarkId ? onViewable : undefined}
-        getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
-        ItemSeparatorComponent={DashedLine}
-        ListHeaderComponent={header}
-        // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
-        maintainVisibleContentPosition={{ disabled: true }}
-        onScroll={onScroll}
-        scrollEventThrottle={100}
-        onEndReached={feed.loadMore}
-        onEndReachedThreshold={0.8}
-        refreshControl={
-          <RefreshControl
-            refreshing={feed.refreshing}
-            onRefresh={feed.refresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.panel}
-          />
-        }
-        ListEmptyComponent={
-          feed.eose ? (
-            relayCount === 0 ? (
-              <NoRelayState />
-            ) : (
-              <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
-            )
-          ) : (
-            <SkeletonRows />
-          )
-        }
-        ListFooterComponent={
-          <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
-            {items.length > 0 ? (
-              feed.loadingMore ? (
-                <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+      {/* 一覧の後ろに置く（引いて空いたところから見える） */}
+      <PullBeacon pull={pull} refreshing={feed.refreshing} />
+      <ScrollLock.Provider value={setScrollable}>
+        <FlashList
+          ref={listRef}
+          scrollEnabled={scrollable}
+          data={items}
+          keyExtractor={(i) => i.event.id}
+          renderItem={({ item, index }) => (
+            <>
+              {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
+              {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
+              <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+            </>
+          )}
+          extraData={`${boundary}:${selected}:${markIndex}`}
+          onViewableItemsChanged={readMarkId ? onViewable : undefined}
+          getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
+          ItemSeparatorComponent={DashedLine}
+          ListHeaderComponent={header}
+          // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
+          maintainVisibleContentPosition={{ disabled: true }}
+          onScroll={onScroll}
+          // 引っぱって更新の絵をなめらかに動かすため、毎フレーム受け取る（中でしていることは軽い）
+          scrollEventThrottle={16}
+          onEndReached={feed.loadMore}
+          onEndReachedThreshold={0.8}
+          refreshControl={
+            <RefreshControl
+              refreshing={feed.refreshing}
+              onRefresh={feed.refresh}
+              // iPhone の標準のくるくるは隠し、その場所に狼煙の絵（PullBeacon）を見せる
+              tintColor="transparent"
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.panel}
+            />
+          }
+          ListEmptyComponent={
+            feed.eose ? (
+              relayCount === 0 ? (
+                <NoRelayState />
               ) : (
-                <Txt tone="sub" className="text-center text-[11px]">
-                  {feed.exhausted ? "これより前の投稿はありません" : " "}
-                </Txt>
+                <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
               )
-            ) : null}
-          </View>
-        }
-      />
+            ) : (
+              <SkeletonRows />
+            )
+          }
+          ListFooterComponent={
+            <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
+              {items.length > 0 ? (
+                feed.loadingMore ? (
+                  <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+                ) : (
+                  <Txt tone="sub" className="text-center text-[11px]">
+                    {feed.exhausted ? "これより前の投稿はありません" : " "}
+                  </Txt>
+                )
+              ) : null}
+            </View>
+          }
+        />
+      </ScrollLock.Provider>
       {markIndex >= 3 && !jumped && !markSeen ? (
         // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
         <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>

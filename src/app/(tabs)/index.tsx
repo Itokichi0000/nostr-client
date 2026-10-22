@@ -1,8 +1,8 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useSubscribe } from "@nostr-dev-kit/react";
+import { useFollows } from "@nostr-dev-kit/react";
 import { router, useFocusEffect } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -10,6 +10,9 @@ import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
+import { BedtimeCard } from "@/components/home/BedtimeCard";
+import { RecapCard } from "@/components/home/RecapCard";
+import { Suggestions } from "@/components/home/Suggestions";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
@@ -23,6 +26,9 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useActiveRelays } from "@/nostr/userRelays";
+import { usePeopleLists } from "@/nostr/peopleLists";
+import { POLL_KIND } from "@/nostr/polls";
+import { VOICE_KIND } from "@/nostr/voice";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -105,31 +111,6 @@ function RelayPicker() {
   );
 }
 
-/** 自分の NIP-51 人物リスト（kind 30000）。タイトルがなければ d タグを名前にする */
-function usePeopleLists(me: string | null) {
-  const { events } = useSubscribe(
-    me ? [{ kinds: [NDKKind.FollowSet], authors: [me] }] : false,
-    { closeOnEose: false },
-    [me],
-  );
-  return useMemo(() => {
-    const latest = new Map<string, NDKEvent>();
-    for (const e of events) {
-      const d = e.tagValue("d") ?? "";
-      const prev = latest.get(d);
-      if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) latest.set(d, e);
-    }
-    return [...latest.entries()]
-      .map(([d, e]) => ({
-        id: `list:${d}` as const,
-        label: e.tagValue("title") || e.tagValue("name") || d,
-        pubkeys: e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1]),
-      }))
-      .filter((l) => l.pubkeys.length > 0 && l.label)
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [events]);
-}
-
 const NO_EVENTS: NDKEvent[] = [];
 const onlyJapanese = (e: NDKEvent) => JAPANESE_TEXT.test(e.content);
 /** 返信を出さない設定のとき、ほかの人への返信を隠す（自分の連投＝自分への返信は残す） */
@@ -146,7 +127,12 @@ export default function FeedScreen() {
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
   const globalRelay = usePrefs((s) => s.globalRelay);
-  const lists = usePeopleLists(me);
+  // 自分の NIP-51 人物リスト（kind 30000）。人が入っているものだけをフィードに出す
+  const peopleLists = usePeopleLists();
+  const lists = useMemo(
+    () => peopleLists.filter((l) => l.pubkeys.length > 0).map((l) => ({ id: `list:${l.d}` as const, label: l.title, pubkeys: l.pubkeys })),
+    [peopleLists],
+  );
   // 前回見ていたフィードを覚えておく（人物リストが消えていたらフォローに戻す）
   const savedFeed = usePrefs((s) => s.lastFeed) as FeedId;
   const setSavedFeed = usePrefs((s) => s.setLastFeed);
@@ -174,13 +160,17 @@ export default function FeedScreen() {
     if (feed === "topic") return { filter: { kinds: [NDKKind.Text], "#t": TOPIC_TAGS }, key: "topic" };
     if (feed === "japanese") {
       return {
-        filter: { kinds: [NDKKind.Text] },
+        filter: { kinds: [NDKKind.Text, POLL_KIND as NDKKind, VOICE_KIND] },
         key: "japanese",
         relays: devMode ? [DEV_RELAY_URL] : JAPANESE_RELAYS,
       };
     }
     if (feed === "relay") {
-      return { filter: { kinds: [NDKKind.Text, NDKKind.Repost] }, key: `relay:${globalRelay}`, relays: [globalRelay] };
+      return {
+        filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND as NDKKind, VOICE_KIND] },
+        key: `relay:${globalRelay}`,
+        relays: [globalRelay],
+      };
     }
     if (feed === "trend") {
       return trending.ids
@@ -193,7 +183,7 @@ export default function FeedScreen() {
     }
     if (list) {
       return {
-        filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: list.pubkeys },
+        filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND as NDKKind, VOICE_KIND], authors: list.pubkeys },
         key: feed,
         revision: hashList(list.pubkeys),
       };
@@ -201,7 +191,7 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited;
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors },
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND as NDKKind, VOICE_KIND], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),
@@ -224,6 +214,14 @@ export default function FeedScreen() {
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
+
+  // 選んでいるフィードのボタンが見えるように、並びを横に送る（リストのフィードは右のほうにある）
+  const chipBar = useRef<ScrollView>(null);
+  const chipX = useRef(new Map<string, number>());
+  useEffect(() => {
+    const x = chipX.current.get(feed);
+    if (x !== undefined) chipBar.current?.scrollTo({ x: Math.max(0, x - 40), animated: true });
+  }, [feed]);
 
   // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
   const [compact, setCompact] = useState(false);
@@ -259,24 +257,34 @@ export default function FeedScreen() {
       />
       <FadeEdge>
         <ScrollView
+          ref={chipBar}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
           style={{ flexGrow: 0 }}
         >
           {chips.map((c) => (
-            <Button
+            <View
               key={c.id}
-              label={c.label}
-              size="sm"
-              variant={feed === c.id ? "selected" : "outline"}
-              accessibilityState={{ selected: feed === c.id }}
-              onPress={() => {
-                if (feed !== c.id) feedback.tap();
-                setFeed(c.id);
+              onLayout={(e) => {
+                chipX.current.set(c.id, e.nativeEvent.layout.x);
+                // 開いたときに選ばれているのが右のほうなら、そこまで送る
+                if (c.id === feed && e.nativeEvent.layout.x > 200) chipBar.current?.scrollTo({ x: e.nativeEvent.layout.x - 40, animated: false });
               }}
-            />
+            >
+              <Button
+                label={c.label}
+                size="sm"
+                variant={feed === c.id ? "selected" : "outline"}
+                accessibilityState={{ selected: feed === c.id }}
+                onPress={() => {
+                  if (feed !== c.id) feedback.tap();
+                  setFeed(c.id);
+                }}
+              />
+            </View>
           ))}
+          <Button icon="plus" label="リスト" size="sm" variant="accent" accessibilityLabel="人物リストを作る・管理する" onPress={() => router.push("/lists")} />
         </ScrollView>
       </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}
@@ -293,7 +301,16 @@ export default function FeedScreen() {
           feed={notes}
           onScrolled={onScrolled}
           readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
-          header={feed === "follow" ? <Campfires fires={fires} /> : undefined}
+          header={
+            feed === "follow" ? (
+              <View>
+                <Campfires fires={fires} />
+                <BedtimeCard me={me} />
+                <RecapCard me={me} />
+                <Suggestions me={me} follows={follows} />
+              </View>
+            ) : undefined
+          }
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

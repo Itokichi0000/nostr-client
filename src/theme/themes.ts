@@ -6,9 +6,10 @@ export const TOKENS = ["page", "panel", "chip", "line", "fg", "sub", "accent", "
 export type Token = (typeof TOKENS)[number];
 export type Palette = Record<Token, string>;
 
-export type ThemeId = "light" | "dark";
+/** campfire は夜の焚き火モード（深夜だけ自動で使う。設定の「見た目」では選ばない） */
+export type ThemeId = "light" | "dark" | "campfire";
 /** 設定の「見た目」：端末に合わせる・いつもライト・いつもダーク */
-export type ThemeMode = "system" | ThemeId;
+export type ThemeMode = "system" | "light" | "dark";
 
 export type Theme = {
   id: ThemeId;
@@ -59,6 +60,24 @@ export const THEMES: Record<ThemeId, Theme> = {
       soft: "#3f292c",
       hot: "#ff6b7a",
       deep: "#e0661f",
+    },
+  },
+  // 夜の焚き火：青い光を減らした、温かい暗さ（紫をやめて、炭と熾火の色に）
+  campfire: {
+    id: "campfire",
+    label: "焚き火",
+    light: false,
+    colors: {
+      page: "#120b07",
+      panel: "#1b120c",
+      chip: "#271a12",
+      line: "#30211a",
+      fg: "#f1e2d0",
+      sub: "#a48b74",
+      accent: "#ff9a4a",
+      soft: "#3a2416",
+      hot: "#ff7a5c",
+      deep: "#e07a2a",
     },
   },
 };

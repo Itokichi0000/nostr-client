@@ -71,6 +71,34 @@ export function normalizeMentions(content: string): string {
 /** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
 export type { Delivery } from "./publishFast";
 
+type NoteOptions = {
+  /** 既定は kind 1。投票（NIP-88）は 1068 */
+  kind?: number;
+  /** 署名する時刻（のろし便：予約した時刻）。省略すると今 */
+  createdAt?: number;
+};
+
+/** 投稿（kind 1 など）を組み立てて署名する。送るのは publishNote か、のろし便（予約した時刻） */
+export async function signNote(
+  content: string,
+  replyTo?: NDKEvent,
+  extraTags: NDKTag[] = [],
+  as?: NDKSigner,
+  { kind = NDKKind.Text, createdAt }: NoteOptions = {},
+): Promise<NDKEvent> {
+  if (!as) requireSigner();
+  const event = new NDKEvent(ndk, { kind });
+  event.content = normalizeMentions(content.trim());
+  if (createdAt) event.created_at = createdAt;
+  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
+  event.tags.push(...hashtagTags(event.content));
+  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
+  event.tags.push(...extraTags);
+  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  return event;
+}
+
 /** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
 export async function publishNote(
   content: string,
@@ -79,16 +107,9 @@ export async function publishNote(
   onDelivery?: (d: Delivery) => void,
   /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
   as?: NDKSigner,
+  options: NoteOptions = {},
 ): Promise<NDKEvent> {
-  if (!as) requireSigner();
-  const event = new NDKEvent(ndk, { kind: NDKKind.Text });
-  event.content = normalizeMentions(content.trim());
-  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
-  event.tags.push(...hashtagTags(event.content));
-  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
-  event.tags.push(...extraTags);
-  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
-  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  const event = await signNote(content, replyTo, extraTags, as, options);
   // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
   if (replyTo) markCounted(event.id);
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
@@ -308,7 +329,8 @@ export class NoContactsError extends Error {
  */
 export function setFollow(
   current: NDKEvent | undefined,
-  target: string,
+  /** 1 人、またはまとめてフォローする人たち */
+  target: string | string[],
   follow: boolean,
   /** フォロー一覧がどこにもないとき、空から作る（NoContactsError のあと、本人が「作る」と答えたとき） */
   { startEmpty = false }: { startEmpty?: boolean } = {},
@@ -322,8 +344,9 @@ export function setFollow(
     if (!base && follow && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
     if (!base && follow && fetched.answered) throw new NoContactsError();
     if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
-    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
-    if (follow) tags.push(["p", target]);
+    const targets = new Set(Array.isArray(target) ? target : [target]);
+    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && targets.has(t[1])));
+    if (follow) for (const p of targets) tags.push(["p", p]);
     const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags });
     await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
     lastContacts = next;

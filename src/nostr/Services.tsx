@@ -13,6 +13,8 @@ import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
+import { startPeopleLists, stopPeopleLists } from "./peopleLists";
+import { startScheduler } from "./scheduled";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -74,7 +76,11 @@ export function Services() {
   useEffect(() => {
     if (!me) return;
     startLists(me);
-    return () => stopLists();
+    startPeopleLists(me);
+    return () => {
+      stopLists();
+      stopPeopleLists();
+    };
   }, [me]);
 
   useEffect(() => {
@@ -90,6 +96,8 @@ export function Services() {
   }, [signers, me]);
 
   useEffect(() => listenForTaps(), []);
+  // のろし便：時刻の来た予約投稿を送る
+  useEffect(() => startScheduler(), []);
 
   // iPhone 版の SQLite キャッシュは消さないと増え続けて遅くなるので、1 日に 1 回古いものを消す
   useEffect(() => {

@@ -46,7 +46,12 @@
           "backgroundColor": "#120e09"
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "声ののろし（音声の投稿）を録るために、マイクを使います"
+        }
+      ],
       [
         "expo-notifications",
         {

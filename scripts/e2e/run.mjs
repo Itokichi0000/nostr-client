@@ -6,6 +6,7 @@
 // はじめてのときだけ、ブラウザを入れる：npx playwright install chromium
 // 公開リレーにはつながない（テスト用のリレーだけ）。ブラウザ拡張（NIP-07）は、テストの中で作った鍵で代わりをする
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -52,11 +53,57 @@ async function build() {
   });
 }
 
+/** 1 秒の「ピー」の WAV（声ののろしの再生を確かめる） */
+function beepWav(seconds = 1, rate = 8000) {
+  const n = seconds * rate;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 8000), 44 + i * 2);
+  return buf;
+}
+const BEEP = beepWav();
+/** テスト用の Blossom（PUT /upload で受け取り、/<sha256>.<拡張子> で配る） */
+const blobs = new Map();
+
 /** dist を配る（vercel.json と同じく、ファイルがない URL は index.html） */
 function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".ttf": "font/ttf", ".wav": "audio/wav", ".json": "application/json" };
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, BASE).pathname);
+    if (pathname === "/e2e-audio/beep.wav") {
+      res.writeHead(200, { "content-type": "audio/wav", "content-length": BEEP.length });
+      res.end(BEEP);
+      return;
+    }
+    if (req.method === "PUT" && pathname === "/upload") {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const hash = crypto.createHash("sha256").update(body).digest("hex");
+        blobs.set(hash, { body, type: req.headers["content-type"] ?? "application/octet-stream" });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ sha256: hash, size: body.length, type: req.headers["content-type"] }));
+      });
+      return;
+    }
+    const blob = blobs.get(pathname.slice(1).split(".")[0]);
+    if (blob) {
+      res.writeHead(200, { "content-type": blob.type, "content-length": blob.body.length });
+      res.end(blob.body);
+      return;
+    }
     // 投稿に入れる画像（アプリのアイコンを使う）
     if (pathname.startsWith("/e2e/")) {
       res.writeHead(200, { "content-type": "image/png" });
@@ -236,7 +283,7 @@ const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - 
 let browser;
 
 /** u の鍵をブラウザ拡張（NIP-07）として渡したブラウザで、ログインまで済ませる */
-async function open(u, { width = 390, height = 844, prefs } = {}) {
+async function open(u, { width = 390, height = 844, prefs, beforeGoto } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   await ctx.exposeFunction("__nip07", async (m, a) => {
     if (m === "getPublicKey") return u.pk;
@@ -259,6 +306,7 @@ async function open(u, { width = 390, height = 844, prefs } = {}) {
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  if (beforeGoto) await beforeGoto(page);
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
@@ -318,6 +366,8 @@ async function until(check, label, ms = 10_000) {
   }
   throw new Error(`${label}（${ms / 1000} 秒待っても）`);
 }
+/** 途中の画面を残す（.e2e-out/<名前>.png。見た目を確かめるとき用） */
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`) }).catch(() => {});
 /** 画面に見えているか（前の画面が裏に残っていても、見えているものだけを数える） */
 const visible = async (page, text) => (await page.getByText(text).filter({ visible: true }).count().catch(() => 0)) > 0;
 
@@ -592,6 +642,367 @@ test("♥ を 1 回押すといいね、もう一度押すと取り消し（確�
   if (await visible(page, "リアクション")) throw new Error("いいねで絵文字の画面が開いた");
   await page.getByLabel(/いいね済み。押すと取り消し/).filter({ visible: true }).first().click();
   await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度押しても取り消されない");
+  return page;
+});
+
+/** 画面の (x, y) から dx だけ横に引く（指で引いたときのように、少しずつ動かす） */
+async function drag(page, x, y, dx) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(x + (dx * i) / 12, y + i * 0.3);
+    await sleep(16);
+  }
+  await page.mouse.up();
+}
+
+test("タイムライン：ダブルタップでいいね、左へスワイプでいいね、右へスワイプで返信", async () => {
+  const me = user("e2e-gesture");
+  const author = user("e2e-gesture-a");
+  await profile(author);
+  await contacts(me, [author]);
+  const a = await note(author, "ダブルタップしてね", 120);
+  const b = await note(author, "スワイプしてね", 60);
+  const page = await open(me);
+  await until(() => visible(page, "スワイプしてね"), "フォローの人の投稿が出ない");
+
+  // ダブルタップ：狼煙が上がっていいねが送られ、スレッドは開かない
+  await page.getByText("ダブルタップしてね").filter({ visible: true }).first().dblclick();
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [a.id] })).length > 0, "ダブルタップでいいねが送られない");
+  await sleep(500);
+  if (page.url().includes("/thread/")) throw new Error("ダブルタップでスレッドが開いた");
+  // 1 回だけ押したら、少し待ってスレッドが開く
+  await page.getByText("ダブルタップしてね").filter({ visible: true }).first().click();
+  await until(() => page.url().includes(`/thread/${a.id}`), "1 回押してもスレッドが開かない");
+  await page.goBack();
+  await until(() => visible(page, "スワイプしてね"), "ホームに戻れない");
+
+  // 左へスワイプ：いいね
+  const box = await page.getByText("スワイプしてね").filter({ visible: true }).first().boundingBox();
+  await drag(page, box.x + box.width / 2 + 60, box.y + box.height / 2, -150);
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [b.id] })).length > 0, "左へスワイプしてもいいねが送られない");
+  if (page.url().includes("/thread/")) throw new Error("スワイプでスレッドが開いた");
+  // 引いている途中の見た目
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + box.width / 2 - 60 + i * 12, box.y + box.height / 2);
+  await shot(page, "swipe-reply");
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2);
+  await page.mouse.up();
+  await sleep(500);
+  // 右へスワイプ：返信の画面
+  await drag(page, box.x + box.width / 2 - 60, box.y + box.height / 2, 150);
+  await until(() => page.url().includes("/compose"), "右へスワイプしても返信の画面が開かない");
+  return page;
+});
+
+test("スレッド：返信を開くと上に流れ（根・返信先）、下に返信。深い返信はたたみ、ほかの返信は数で出す", async () => {
+  const me = user("e2e-thread");
+  const a = user("e2e-thread-a");
+  const b = user("e2e-thread-b");
+  await profile(a);
+  await profile(b);
+  const reply = (u, content, root, parent, ago) =>
+    publish(u, {
+      kind: 1,
+      created_at: now() - ago,
+      content,
+      tags: [["e", root.id, "", "root"], ...(parent ? [["e", parent.id, "", "reply"]] : []), ["p", a.pk]],
+    });
+  const root = await note(a, "スレッドの根っこ", 600);
+  const r1 = await reply(b, "一段目の返信", root, null, 500);
+  const focus = await reply(a, "開く返信", root, r1, 400);
+  const d1 = await reply(b, "開いた返信への返信", root, focus, 300);
+  const d2 = await reply(a, "さらに返信", root, d1, 200);
+  await reply(b, "とても深い返信", root, d2, 100);
+  await reply(b, "根への別の返信", root, null, 50);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${focus.id}`);
+  await until(() => visible(page, "開く返信"), "開いた投稿が出ない");
+  for (const t of ["スレッドの根っこ", "一段目の返信", "開いた返信への返信", "さらに返信"]) {
+    await until(() => visible(page, t), `「${t}」が出ない`);
+  }
+  if (await visible(page, "とても深い返信")) throw new Error("深い返信がたたまれていない");
+  await until(() => visible(page, "このスレッドのほかの返信 1 件"), "流れに入らない返信の数が出ない");
+  if (await visible(page, "根への別の返信")) throw new Error("流れに入らない返信まで出ている");
+  // 上下の順番：根 → 一段目 → 開いた投稿 → 返信
+  const y = async (t) => (await page.getByText(t).filter({ visible: true }).first().boundingBox()).y;
+  if (!((await y("スレッドの根っこ")) < (await y("一段目の返信")) && (await y("一段目の返信")) < (await y("開く返信")) && (await y("開く返信")) < (await y("開いた返信への返信")))) {
+    throw new Error("流れの順番がちがう");
+  }
+  await page.getByText("返信 1 件を見る").click();
+  await until(() => visible(page, "とても深い返信"), "たたんだ返信を開けない");
+  return page;
+});
+
+test("投票（NIP-88）：作る・タイムラインで答える・結果が棒グラフで出る", async () => {
+  const me = user("e2e-poll");
+  const friend = user("e2e-poll-friend");
+  const voter = user("e2e-poll-voter");
+  await profile(friend);
+  await contacts(me, [friend]);
+  // 友だちの投票（1 つ選ぶ）。ほかの人がすでに 1 票入れている
+  const poll = await publish(friend, {
+    kind: 1068,
+    created_at: now() - 60,
+    content: "週末どこ行く？",
+    tags: [["option", "o1", "山"], ["option", "o2", "海"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", RELAY]],
+  });
+  await publish(voter, { kind: 1018, tags: [["e", poll.id], ["response", "o2"]] });
+  const page = await open(me);
+  await until(() => visible(page, "週末どこ行く？"), "フォローの人の投票がタイムラインに出ない");
+  await page.getByRole("button", { name: "山 に投票" }).first().click();
+  await until(
+    async () => (await query({ kinds: [1018], authors: [me.pk], "#e": [poll.id] })).some((e) => e.tags.some((t) => t[0] === "response" && t[1] === "o1")),
+    "選択肢を押しても投票が送られない",
+  );
+  await until(() => visible(page, "2 人が投票"), "投票した人の数が出ない");
+  await until(() => visible(page, "50%"), "結果の割合が出ない");
+  await shot(page, "poll-results");
+
+  // 自分で作る
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("お昼なに食べる？");
+  await page.getByLabel("投票を付ける").click();
+  await page.getByLabel("選択肢 1", { exact: true }).fill("ラーメン");
+  await page.getByLabel("選択肢 2", { exact: true }).fill("カレー");
+  await page.getByText("選択肢を足す").click();
+  await page.getByLabel("選択肢 3", { exact: true }).fill("そば");
+  await page.getByRole("switch", { name: "いくつでも選べるようにする" }).click();
+  await page.getByText("投票を始める").last().click();
+  await until(async () => (await query({ kinds: [1068], authors: [me.pk] })).length > 0, "投票の投稿が送られない");
+  const [mine] = await query({ kinds: [1068], authors: [me.pk] });
+  const labels = mine.tags.filter((t) => t[0] === "option").map((t) => t[2]);
+  if (labels.join() !== "ラーメン,カレー,そば") throw new Error(`選択肢がちがう：${labels.join()}`);
+  if (mine.tags.find((t) => t[0] === "polltype")?.[1] !== "multiplechoice") throw new Error("複数選べる投票になっていない");
+  if (!mine.tags.some((t) => t[0] === "endsAt")) throw new Error("締め切りが付いていない");
+  if (mine.content !== "お昼なに食べる？") throw new Error("問いがちがう");
+  return page;
+});
+
+test("下書きをいくつも残して入れ替えられる・最近の検索が残る", async () => {
+  const me = user("e2e-drafts");
+  const page = await open(me);
+  await page.goto(`${BASE}/compose`);
+  const box = page.locator("textarea").first();
+  await box.fill("下書きその1");
+  await page.getByLabel(/^下書き（/).click();
+  await page.getByText("いまの文を下書きに残して、新しく書く").click();
+  await until(async () => (await box.inputValue()) === "", "下書きに残しても欄が空にならない");
+  await box.fill("下書きその2");
+  await page.getByLabel(/^下書き（1 件）/).click();
+  await page.getByLabel("下書き「下書きその1」を開く").click();
+  await until(async () => (await box.inputValue()) === "下書きその1", "下書きを開いても文が入らない");
+  // 入れ替えたいまの文（その2）は一覧に残っている
+  await page.getByLabel(/^下書き（2 件）/).click();
+  await until(() => visible(page, "下書きその2"), "入れ替えた文が下書きに残っていない");
+  await page.getByLabel("下書き「下書きその2」を消す").click();
+  await until(async () => !(await visible(page, "下書きその2")), "下書きを消せない");
+  await shot(page, "drafts");
+  // 開き直しても、一覧から開いた下書きは一覧に残っている
+  await page.reload();
+  await page.locator("textarea").first().waitFor();
+  await page.getByLabel(/^下書き（1 件）/).click();
+  await until(() => visible(page, "下書きその1"), "開き直すと下書きが消えた");
+
+  await page.goto(`${BASE}/search`);
+  const field = page.getByLabel("検索する言葉");
+  await field.fill("ラーメン");
+  await field.press("Enter");
+  await until(() => visible(page, "「ラーメン」を含む投稿"), "言葉で探せない");
+  await page.goto(`${BASE}/search`);
+  await until(() => visible(page, "最近の検索"), "最近の検索が出ない");
+  await page.getByLabel("「ラーメン」でもう一度探す").click();
+  await until(() => visible(page, "「ラーメン」を含む投稿"), "最近の検索から探し直せない");
+  await page.getByLabel("検索する言葉").fill("");
+  await page.getByLabel("「ラーメン」を最近の検索から消す").click();
+  await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
+test("人物リスト（NIP-51）：プロフィールから作って入れる・外す・足す・フィードで見る", async () => {
+  const me = user("e2e-lists");
+  const friend = user("e2e-list-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "リストの人の投稿", 30);
+  const page = await open(me);
+  const latest = async () => {
+    const all = await query({ kinds: [30000], authors: [me.pk] });
+    return all.sort((a, b) => b.created_at - a.created_at)[0];
+  };
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await page.getByRole("button", { name: "リスト", exact: true }).first().click();
+  await page.getByLabel("新しいリストの名前").fill("テスト班");
+  await page.getByText("作って入れる").click();
+  await until(async () => {
+    const l = await latest();
+    return !!l && l.tags.some((t) => t[0] === "title" && t[1] === "テスト班") && l.tags.some((t) => t[0] === "p" && t[1] === friend.pk);
+  }, "リストを作って入れても、リレーに届かない");
+  await page.goto(`${BASE}/lists`);
+  await page.getByLabel(/^リスト「テスト班」、1人/).click();
+  await page.getByLabel("リストから外す").first().click();
+  await until(async () => !(await latest()).tags.some((t) => t[0] === "p" && t[1] === friend.pk), "リストから外せない");
+  await page.getByLabel("リストに足す人を探す").fill("e2e-list-friend");
+  await page.getByText("足す", { exact: true }).first().click();
+  await until(async () => (await latest()).tags.some((t) => t[0] === "p" && t[1] === friend.pk), "探して足せない");
+  await page.getByText("このリストのフィードを見る").click();
+  await until(() => visible(page, "リストの人の投稿"), "リストのフィードに投稿が出ない");
+  await shot(page, "list-feed");
+  return page;
+});
+
+test("はじめての人へのおすすめ：日本語でよく話している人を、まとめてフォローできる", async () => {
+  const me = user("e2e-newbie");
+  const talkers = [user("e2e-talker-a"), user("e2e-talker-b")];
+  for (const t of talkers) {
+    await profile(t);
+    await note(t, "こんにちは、今日もいい天気ですね", 300);
+    await note(t, "のろしを上げよう", 200);
+  }
+  const page = await open(me);
+  await until(() => visible(page, "はじめの狼煙仲間に"), "フォローがいないのに、おすすめが出ない");
+  await until(() => visible(page, "e2e-talker-a"), "日本語で話している人がおすすめに出ない");
+  await shot(page, "suggestions");
+  await page.getByText(/^まとめてフォロー（\d+ 人）$/).click();
+  await until(async () => {
+    const [c] = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at);
+    return !!c && talkers.every((t) => c.tags.some((x) => x[0] === "p" && x[1] === t.pk));
+  }, "まとめてフォローしても、フォロー一覧に入らない");
+  // フォローした人はおすすめから消える（ほかの人が残っていれば、× で閉じられる）
+  await until(async () => !(await visible(page, "e2e-talker-a")) || !(await visible(page, "はじめの狼煙仲間に")), "フォローした人がおすすめに残る");
+  if (await visible(page, "はじめの狼煙仲間に")) {
+    await page.getByLabel("おすすめを閉じる").click();
+    await until(async () => !(await visible(page, "はじめの狼煙仲間に")), "閉じても消えない");
+  }
+  return page;
+});
+
+test("のろし便：予約した時刻で署名して残し、時刻が来たら（開き直しても）上げる・今すぐ上げる", async () => {
+  const me = user("e2e-schedule");
+  const page = await open(me);
+  const mine = async (content) => (await query({ kinds: [1], authors: [me.pk] })).filter((e) => e.content === content);
+
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("夜に上げるのろし");
+  await page.getByLabel("のろし便（予約して上げる）").click();
+  await page.getByRole("button", { name: "30 分後" }).click();
+  await until(() => visible(page, /^のろし便 · /), "予約の時刻が投稿画面に出ない");
+  await page.getByText("予約する").last().click();
+  await until(() => visible(page, /のろし便を予約しました/), "予約できない");
+  await sleep(1500);
+  if ((await mine("夜に上げるのろし")).length > 0) throw new Error("予約したのに、すぐ上がった");
+
+  // 一覧に出て、今すぐ上げられる
+  await page.goto(`${BASE}/scheduled`);
+  await until(() => visible(page, "夜に上げるのろし"), "予約の一覧に出ない");
+  await shot(page, "scheduled");
+  await page.getByText("今すぐ上げる").click();
+  await until(async () => (await mine("夜に上げるのろし")).length > 0, "「今すぐ上げる」で上がらない");
+  // 先の時刻のままではリレーに断られるので、今すぐ上げるときは今の時刻で署名し直す
+  const [ev] = await mine("夜に上げるのろし");
+  if (Math.abs(ev.created_at - now()) > 120) throw new Error("今すぐ上げたのに、今の時刻になっていない");
+
+  // 時刻が来たら上げる：保存してある時刻を過去にして開き直す（署名済みのものはそのまま送る）
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("時刻が来たら上がるのろし");
+  await page.getByLabel("のろし便（予約して上げる）").click();
+  await page.getByRole("button", { name: "1 時間後" }).click();
+  await page.getByText("予約する").last().click();
+  await until(() => visible(page, /のろし便を予約しました/), "2 つ目を予約できない");
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("sats-os-nostr.scheduled"));
+    for (const p of raw.state.posts) if (p.status === "waiting") p.at = Math.floor(Date.now() / 1000) - 5;
+    localStorage.setItem("sats-os-nostr.scheduled", JSON.stringify(raw));
+  });
+  await page.reload();
+  await until(async () => (await mine("時刻が来たら上がるのろし")).length > 0, "時刻が来ても上がらない", 30_000);
+  return page;
+});
+
+test("今日のふりかえり：夜のホームに今日の数が出て、画面で見て、投稿できる", async () => {
+  const me = user("e2e-recap");
+  const friend = user("e2e-recap-friend");
+  await profile(friend);
+  const a = await note(me, "今日のひとつめ", 120);
+  await note(me, "今日のふたつめ", 60);
+  await publish(friend, { kind: 7, content: "+", tags: [["e", a.id], ["p", me.pk]] });
+  await publish(friend, { kind: 1, content: "いいね！", tags: [["e", a.id, "", "root"], ["p", me.pk]] });
+  // 夜の時刻にする（時計は止めるだけで、タイマーは動く）
+  const d = new Date();
+  if (d.getHours() >= 5) d.setHours(23, 30, 0, 0);
+  else d.setHours(4, 0, 0, 0);
+  const page = await open(me, { beforeGoto: (p) => p.clock.setFixedTime(d) });
+  await until(() => visible(page, /^今日ののろし · 2 本$/), "夜のホームに今日ののろしが出ない");
+  await shot(page, "recap-card");
+  await page.getByText(/^今日ののろし · 2 本$/).click();
+  await until(() => visible(page, "2 本ののろし"), "ふりかえりの画面に数が出ない");
+  await until(() => visible(page, "よく交わした人"), "交わした人が出ない");
+  await until(() => visible(page, "いちばん燃えた投稿"), "いちばん燃えた投稿が出ない");
+  await shot(page, "recap");
+  await page.getByText("ふりかえりを投稿する").click();
+  await until(async () => (await page.locator("textarea").first().inputValue()).includes("#のろし日報"), "ふりかえりの文が投稿画面に入らない");
+  if (await visible(page, "本文はリンクから入ったものです")) throw new Error("アプリの中から入れた文に、リンクの注意が出た");
+  return page;
+});
+
+test("夜の焚き火モード：深夜は温かい色になり、おやすみの合図を上げられる。設定で切れる", async () => {
+  const me = user("e2e-night");
+  const d = new Date();
+  d.setHours(0, 30, 0, 0);
+  const page = await open(me, { beforeGoto: (p) => p.clock.setFixedTime(d) });
+  await until(() => visible(page, "もう 0 時すぎ"), "深夜に「そろそろ休みませんか」が出ない");
+  // 焚き火の地の色（page #120b07）で塗られたところがあるか
+  const campfire = () => page.evaluate(() => [...document.querySelectorAll("div")].some((d) => getComputedStyle(d).backgroundColor === "rgb(18, 11, 7)"));
+  await until(campfire, "深夜なのに焚き火の色にならない");
+  await shot(page, "night");
+  await page.getByText(/おやすみの合図を上げる/).click();
+  await until(
+    async () => (await query({ kinds: [30315], authors: [me.pk] })).some((e) => e.content === "😴 おやすみ中" && e.tags.some((t) => t[0] === "expiration")),
+    "おやすみの合図が上がらない",
+  );
+  if (await visible(page, "もう 0 時すぎ")) throw new Error("合図を上げても、声かけが残っている");
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("switch", { name: /夜の焚き火モード/ }).click();
+  await until(async () => !(await campfire()), "焚き火モードを切っても色が戻らない");
+  return page;
+});
+
+test("声ののろし（NIP-A0）：タイムラインで聞ける・録って上げられる", async () => {
+  const me = user("e2e-voice");
+  const friend = user("e2e-voice-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const url = `${BASE}/e2e-audio/beep.wav`;
+  await publish(friend, {
+    kind: 1222,
+    created_at: now() - 30,
+    content: url,
+    tags: [["imeta", `url ${url}`, "m audio/wav", "duration 1", "waveform 10 40 80 60 30 70 90 50 20 10"]],
+  });
+  const page = await open(me, { prefs: { mediaServer: BASE } });
+  await page.context().grantPermissions(["microphone"], { origin: BASE });
+  await until(() => visible(page, "0:01"), "声ののろしがタイムラインに出ない");
+  await page.getByLabel("声を聞く").first().click();
+  await until(async () => (await page.getByLabel("声を止める").count()) > 0, "押しても声が鳴らない");
+  await shot(page, "voice-play");
+
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("声ののろし（音声で上げる）").click();
+  await page.getByLabel("録音を始める").click();
+  await until(async () => (await page.getByLabel("録音を止める").count()) > 0, "録音が始まらない");
+  await sleep(1800);
+  await page.getByLabel("録音を止める").click();
+  await until(() => visible(page, /^声ののろし · 0:0[12]$/), "録った声が出ない");
+  await shot(page, "voice-record");
+  await page.getByText("声を上げる").last().click();
+  await until(async () => (await query({ kinds: [1222], authors: [me.pk] })).length > 0, "声ののろしが上がらない", 15_000);
+  const [ev] = await query({ kinds: [1222], authors: [me.pk] });
+  if (!ev.content.startsWith(BASE)) throw new Error(`本文が声の URL になっていない：${ev.content}`);
+  const imeta = ev.tags.find((t) => t[0] === "imeta");
+  if (!imeta?.some((v) => v.startsWith("duration ")) || !imeta.some((v) => v.startsWith("waveform "))) throw new Error("長さ・波形が付いていない");
+  const res = await fetch(ev.content);
+  if (!res.ok || (await res.arrayBuffer()).byteLength < 100) throw new Error("上げた声のファイルが読めない");
   return page;
 });
 
@@ -1051,7 +1462,8 @@ async function main() {
   relayProc = await startRelay();
   const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
   await openSocket();
-  browser = await chromium.launch();
+  // 声ののろしを確かめるため、マイクは作りものの音を使い、音は押さなくても鳴らせるようにする
+  browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
   let failed = 0;
   for (const t of tests) {
     if (only && !only.split("|").some((o) => t.name.includes(o))) continue;

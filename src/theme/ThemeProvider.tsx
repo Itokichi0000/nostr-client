@@ -2,6 +2,7 @@ import { vars } from "nativewind";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { useNight } from "@/lib/night";
 import { usePrefs } from "@/lib/prefs";
 import { cssVarsFor, THEMES, type Theme } from "./themes";
 
@@ -15,12 +16,18 @@ export function useTheme(): Theme {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const mode = usePrefs((s) => s.themeMode);
   const scheme = useColorScheme();
-  const theme = THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light;
+  // 夜の焚き火モードのあいだは、選んだ見た目より焚き火の色を先にする
+  const night = useNight();
+  const theme = night ? THEMES.campfire : (THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light);
   const style = useMemo(() => vars(cssVarsFor(theme)), [theme]);
 
   return (
     <ThemeContext.Provider value={theme}>
-      <View style={[{ flex: 1, backgroundColor: theme.colors.page }, style]}>{children}</View>
+      <View style={[{ flex: 1, backgroundColor: theme.colors.page }, style]}>
+        {children}
+        {/* 焚き火の明かり：画面全体にうっすら橙をかける（青い光を減らす。触っても下に届く） */}
+        {night ? <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "rgba(255,120,30,0.06)", zIndex: 60 }} /> : null}
+      </View>
     </ThemeContext.Provider>
   );
 }

@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { PuffHost } from "@/components/note/Puffs";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
@@ -69,6 +70,10 @@ function Shell() {
             <Stack.Screen name="search" />
             <Stack.Screen name="profile-edit" />
             <Stack.Screen name="bookmarks" />
+            <Stack.Screen name="lists/index" />
+            <Stack.Screen name="lists/[d]" />
+            <Stack.Screen name="scheduled" />
+            <Stack.Screen name="recap" />
             <Stack.Screen name="article/[naddr]" />
             <Stack.Screen name="qr/[pubkey]" />
             <Stack.Screen name="account-add" />
@@ -90,6 +95,7 @@ function Shell() {
           </Stack.Protected>
         </Stack>
       </WideFrame>
+      <PuffHost />
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />

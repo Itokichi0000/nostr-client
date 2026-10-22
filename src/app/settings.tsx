@@ -31,6 +31,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
+import { forgetScheduled } from "@/nostr/scheduled";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
@@ -334,23 +335,30 @@ export default function SettingsScreen() {
 
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
-    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
-      { text: "やめる", style: "cancel" },
-      {
-        text: "ログアウト",
-        style: "destructive",
-        onPress: async () => {
-          forgetDms(pubkey);
-          if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
-          logout(pubkey);
+    Alert.alert(
+      "このアカウントをログアウトしますか？",
+      accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、予約中ののろし便も消します。" : "予約中ののろし便も消します。",
+      [
+        { text: "やめる", style: "cancel" },
+        {
+          text: "ログアウト",
+          style: "destructive",
+          onPress: async () => {
+            forgetDms(pubkey);
+            forgetScheduled(pubkey);
+            if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
+            logout(pubkey);
+          },
         },
-      },
-    ]);
+      ],
+    );
 
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      mode === "local" && !isWeb
+        ? "Keychain に保存した秘密鍵と、この端末の DM の記録・予約中ののろし便も消します。"
+        : "この端末の DM の記録と、予約中ののろし便も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -360,6 +368,7 @@ export default function SettingsScreen() {
             if (!me) return;
             await unregisterPush();
             forgetDms(me);
+            forgetScheduled(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
@@ -389,6 +398,48 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
+              <OnOff
+                label="夜の焚き火モード"
+                hint="夜ふけは温かい暗い色にして、効果音を鳴らさず、触覚も軽くします。日付が変わると「そろそろ休みませんか」と声をかけます"
+                value={prefs.nightMode}
+                onChange={prefs.setNightMode}
+              />
+              {prefs.nightMode ? (
+                <View className="gap-[6px]">
+                  <View className="flex-row flex-wrap items-center gap-[6px]">
+                    <Txt tone="sub" className="w-[44px] text-[12px]">
+                      から
+                    </Txt>
+                    {[21, 22, 23, 0].map((h) => (
+                      <Button
+                        key={h}
+                        size="sm"
+                        label={`${h} 時`}
+                        variant={prefs.nightFrom === h ? "selected" : "outline"}
+                        accessibilityLabel={`焚き火モードを ${h} 時から`}
+                        accessibilityState={{ selected: prefs.nightFrom === h }}
+                        onPress={() => prefs.setNightHours(h, prefs.nightTo)}
+                      />
+                    ))}
+                  </View>
+                  <View className="flex-row flex-wrap items-center gap-[6px]">
+                    <Txt tone="sub" className="w-[44px] text-[12px]">
+                      まで
+                    </Txt>
+                    {[5, 6, 7].map((h) => (
+                      <Button
+                        key={h}
+                        size="sm"
+                        label={`${h} 時`}
+                        variant={prefs.nightTo === h ? "selected" : "outline"}
+                        accessibilityLabel={`焚き火モードを ${h} 時まで`}
+                        accessibilityState={{ selected: prefs.nightTo === h }}
+                        onPress={() => prefs.setNightHours(prefs.nightFrom, h)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
             </Group>
 
             <Group title="いいね" icon="heart">
@@ -404,6 +455,21 @@ export default function SettingsScreen() {
                 </View>
                 <Button size="sm" label="変える" onPress={chooseQuickReaction} />
               </View>
+            </Group>
+
+            <Group title="操作" icon="sliders">
+              <OnOff
+                label="スワイプで返信・いいね"
+                hint="投稿を右へ引くと返信、左へ引くといいね（いいね済みなら取り消し）"
+                value={prefs.swipeActions}
+                onChange={prefs.setSwipeActions}
+              />
+              <OnOff
+                label="ダブルタップでいいね"
+                hint="押したところから小さな狼煙が上がります。オンのあいだは、1 回押してから開くまで少しだけ待ちます"
+                value={prefs.doubleTapLike}
+                onChange={prefs.setDoubleTapLike}
+              />
             </Group>
 
             <Group title="表示" icon="list">

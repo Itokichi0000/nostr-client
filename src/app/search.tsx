@@ -16,6 +16,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { addressKind } from "@/lib/content";
+import { useDrafts } from "@/lib/drafts";
 import { shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
@@ -123,6 +124,53 @@ function SectionLabel({ children }: { children: string }) {
   );
 }
 
+/** 最近の検索。押すとその言葉でもう一度探す。× で 1 つずつ、「すべて消す」でまとめて消せる */
+function RecentSearches({ onPick }: { onPick: (q: string) => void }) {
+  const searches = useDrafts((s) => s.searches);
+  const remove = useDrafts((s) => s.removeSearch);
+  const clear = useDrafts((s) => s.clearSearches);
+  if (searches.length === 0) return null;
+  return (
+    <View>
+      <View className="flex-row items-center pr-[12px]">
+        <View className="flex-1">
+          <SectionLabel>{"最近の検索"}</SectionLabel>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="最近の検索をすべて消す" hitSlop={8} onPress={clear} className="pt-[10px]">
+          <Txt tone="sub" className="text-[12px] font-bold">
+            すべて消す
+          </Txt>
+        </Pressable>
+      </View>
+      {searches.map((q) => (
+        <View key={q} className="flex-row items-center">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`「${q}」でもう一度探す`}
+            onPress={() => onPick(q)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            className="flex-1 flex-row items-center gap-[10px] py-[10px] pl-[16px]"
+          >
+            <Icon name="history" size={16} tone="sub" />
+            <Txt className="flex-1 text-[14px]" numberOfLines={1}>
+              {q}
+            </Txt>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`「${q}」を最近の検索から消す`}
+            hitSlop={8}
+            onPress={() => remove(q)}
+            className="h-[36px] w-[44px] items-center justify-center"
+          >
+            <Icon name="close" size={14} tone="sub" />
+          </Pressable>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** 検索：人（名前・NIP-05）、npub・投稿 ID を直接開く、ハッシュタグ、投稿の全文検索（NIP-50） */
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
@@ -185,7 +233,24 @@ export default function SearchScreen() {
     else toast(`${address} の持ち主を確かめられませんでした`, "error");
   };
 
-  const onDirect = (d: Direct) => {
+  const pushSearch = useDrafts((s) => s.pushSearch);
+  /** 言葉で探す（最近の検索に残す） */
+  const searchText = (t: string) => {
+    pushSearch(t);
+    setSubmitted(t);
+  };
+  /** 最近の検索を押した：識別子ならそのまま開き、言葉ならもう一度探す */
+  const rerun = (t: string) => {
+    setInput(t);
+    const d = interpret(t);
+    const only = d.length === 1 && isIdentifier(d) ? d[0] : null;
+    if (only) onDirect(only, t);
+    else searchText(t);
+  };
+
+  const onDirect = (d: Direct, raw = input) => {
+    // 開いたものも最近の検索に残す（npub・ハッシュタグなど）
+    if (raw.trim()) pushSearch(raw.trim());
     switch (d.type) {
       case "user":
         return router.push(`/user/${d.pubkey}`);
@@ -245,12 +310,13 @@ export default function SearchScreen() {
             icon="search"
             label={`「${input.trim()}」を含む投稿を探す`}
             hint={devMode ? "開発リレー" : "NIP-50 検索リレー"}
-            onPress={() => setSubmitted(input)}
+            onPress={() => searchText(input)}
           />
           <DashedLine />
         </>
       ) : null}
       {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {!input.trim() ? <RecentSearches onPick={rerun} /> : null}
       {!input.trim() ? (
         <View className="gap-[10px] p-[12px]">
           <Txt tone="sub" className="text-[12px] leading-[20px]">
@@ -288,7 +354,7 @@ export default function SearchScreen() {
             onSubmitEditing={() => {
               const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;
               if (only) onDirect(only);
-              else setSubmitted(input);
+              else if (input.trim()) searchText(input);
             }}
             autoFocus
           />

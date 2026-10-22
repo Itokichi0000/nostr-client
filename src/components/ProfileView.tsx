@@ -20,6 +20,8 @@ import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
+import { POLL_KIND } from "@/nostr/polls";
+import { VOICE_KIND } from "@/nostr/voice";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -481,7 +483,7 @@ export function ProfileView({
   actions?: ReactNode;
   heading?: ReactNode;
 }) {
-  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
+  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND as NDKKind, VOICE_KIND], authors: [pubkey] }, pubkey);
   const [tab, setTab] = useState<Tab>("notes");
   const { muted } = useMuteState(pubkey);
   const [reveal, setReveal] = useState(false);

@@ -64,6 +64,21 @@ type Prefs = {
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
+  /** 投稿の行を右へスワイプで返信、左へスワイプでいいね */
+  swipeActions: boolean;
+  setSwipeActions: (on: boolean) => void;
+  /** 投稿をダブルタップでいいね（1 回押してから開くまで 0.25 秒待つ） */
+  doubleTapLike: boolean;
+  setDoubleTapLike: (on: boolean) => void;
+  /** 夜の焚き火モード：この時刻のあいだ（from 時〜to 時）、温かい暗い色にして、音を鳴らさない */
+  nightMode: boolean;
+  nightFrom: number;
+  nightTo: number;
+  setNightMode: (on: boolean) => void;
+  setNightHours: (from: number, to: number) => void;
+  /** ホームの「はじめの狼煙仲間に」（おすすめの人）を閉じた */
+  suggestDismissed: boolean;
+  setSuggestDismissed: (on: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -120,6 +135,17 @@ export const usePrefs = create<Prefs>()(
       setQuickReaction: (quickReaction) => set({ quickReaction }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
+      swipeActions: true,
+      setSwipeActions: (swipeActions) => set({ swipeActions }),
+      doubleTapLike: true,
+      setDoubleTapLike: (doubleTapLike) => set({ doubleTapLike }),
+      nightMode: true,
+      nightFrom: 23,
+      nightTo: 5,
+      setNightMode: (nightMode) => set({ nightMode }),
+      setNightHours: (nightFrom, nightTo) => set({ nightFrom, nightTo }),
+      suggestDismissed: false,
+      setSuggestDismissed: (suggestDismissed) => set({ suggestDismissed }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),

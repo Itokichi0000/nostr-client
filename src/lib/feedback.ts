@@ -3,6 +3,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-aud
 import * as Haptics from "expo-haptics";
 import { AccessibilityInfo, Platform } from "react-native";
 
+import { isNightNow } from "./night";
 import { usePrefs } from "./prefs";
 
 const SOURCES = {
@@ -30,7 +31,8 @@ function player(sound: Sound): AudioPlayer {
 
 /** 効果音を鳴らす（設定がオフなら何もしない）。マナーモードでは鳴らさない */
 export function playSound(sound: Sound) {
-  if (!usePrefs.getState().sound) return;
+  // 夜の焚き火モードのあいだは鳴らさない
+  if (!usePrefs.getState().sound || isNightNow()) return;
   try {
     if (!audioReady) {
       audioReady = true;
@@ -46,6 +48,11 @@ export function playSound(sound: Sound) {
 
 function haptic(fn: () => Promise<void>) {
   if (Platform.OS === "web") return;
+  // 夜の焚き火モードのあいだは、どの手ごたえもいちばん軽いものにする
+  if (isNightNow()) {
+    Haptics.selectionAsync().catch(() => {});
+    return;
+  }
   fn().catch(() => {});
 }
 
@@ -69,6 +76,10 @@ export const feedback = {
   error() {
     haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
     playSound("beep");
+  },
+  /** 音を鳴らさない、ごく軽い手ごたえ（スワイプが決まる位置をこえたときなど） */
+  tick() {
+    haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
   },
   /** 軽い操作（タブ切り替えなど） */
   tap() {

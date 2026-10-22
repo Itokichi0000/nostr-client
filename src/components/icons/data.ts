@@ -65,6 +65,16 @@ const ICONS = {
   server: { d: "M5 3h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zM8 7h.01M8 17h.01" },
   switch: { d: "M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" },
   sliders: { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" },
+  mic: { d: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8" },
+  stop: { d: "M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z", fill: true },
+  pause: { d: "M7 5h3v14H7zM14 5h3v14h-3z", fill: true },
+  clock: { d: `${circle(12, 12, 9.5)}M12 6.5V12l3.5 2` },
+  poll: { d: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+  moon: { d: "M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" },
+  draft: { d: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" },
+  sparkles: { d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" },
+  history: { d: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" },
+  thread: { d: "M6 3v12M6 15a3 3 0 1 0 0 .01M6 15c0-3 3-4 6-4h3M15 8l3 3-3 3" },
 } satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

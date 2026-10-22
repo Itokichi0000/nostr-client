@@ -16,6 +16,7 @@ import { changeFollow } from "@/components/followAction";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { mute, unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
+import { openListSheet } from "@/components/listSheet";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -103,6 +104,13 @@ export default function UserScreen() {
                     style={canSign ? undefined : { opacity: 0.45 }}
                     accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
+                  />
+                  <Button
+                    icon="users"
+                    label="リスト"
+                    style={canSign ? undefined : { opacity: 0.45 }}
+                    accessibilityHint={canSign ? "この人を入れるリストを選ぶ" : "署名方式でログインすると使えます"}
+                    onPress={canSign ? () => openListSheet(pubkey, name) : explainReadonly}
                   />
                   <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(muted, listed)} />
                 </>

@@ -79,7 +79,9 @@ function SideNav() {
     { path: "/dm", label: "メッセージ", icon: "mail", badge: dms },
     { path: "/search", label: "さがす", icon: "search" },
     { path: "/highlights", label: "ハイライト", icon: "trending" },
-    { path: "/constellation", label: "星座", icon: "users" },
+    { path: "/lists", label: "リスト", icon: "users" },
+    { path: "/scheduled", label: "のろし便", icon: "clock" },
+    { path: "/constellation", label: "星座", icon: "sparkles" },
     { path: "/me", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];

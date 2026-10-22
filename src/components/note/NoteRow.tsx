@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
+import { useWide } from "@/hooks/useWide";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
@@ -13,14 +14,20 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useTheme } from "@/theme/ThemeProvider";
-import { reactionLabel, useNoteStats, watchStats } from "@/nostr/stats";
+import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
+import { readPoll } from "@/nostr/polls";
+import { readVoice } from "@/nostr/voice";
 import { Avatar } from "../Avatar";
 import { Bump } from "../motion";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
+import { PollCard } from "./PollCard";
+import { VoicePlayer } from "./VoicePlayer";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
+import { puff } from "./Puffs";
+import { SwipeRow, useTapOrDouble } from "./SwipeRow";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
 export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
@@ -160,7 +167,7 @@ function Action({
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={300}
-      className="min-w-[40px] flex-row items-center gap-[5px]"
+      className="min-w-[34px] flex-row items-center gap-[5px]"
     >
       {({ pressed }) => (
         <>
@@ -246,7 +253,8 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
     ) : undefined;
 
   return (
-    <View className="flex-row items-center gap-[14px]">
+    // 幅いっぱいに均等に並べる（スレッドの字下げで狭くなっても、右端の「⋯」がはみ出さない）
+    <View className="flex-row items-center justify-between" style={{ maxWidth: 460 }}>
       <Action
         icon="reply"
         count={s.replies ? String(s.replies) : undefined}
@@ -284,7 +292,6 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : explainReadonly}
         onLongPress={canSign ? () => quickZap(event) : undefined}
       />
-      <View className="flex-1" />
       <Action icon="more" tone="sub" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>
   );
@@ -351,6 +358,24 @@ type BodyProps = {
   focus?: boolean;
 };
 
+/** 本文。声ののろし（NIP-A0）なら再生の部品、それ以外は文・画像など */
+function Body({ event, focus }: { event: NDKEvent; focus?: boolean }) {
+  const voice = useMemo(() => readVoice(event), [event]);
+  if (voice) return <VoicePlayer key={event.id} id={event.id} voice={voice} />;
+  return focus ? (
+    <NoteContent key={event.id} event={event} selectable size="lg" />
+  ) : (
+    // 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない）
+    <NoteContent key={event.id} event={event} collapse />
+  );
+}
+
+/** 投票（NIP-88）の投稿なら、選択肢と結果 */
+function PollOf({ event }: { event: NDKEvent }) {
+  const poll = useMemo(() => readPoll(event), [event]);
+  return poll ? <PollCard key={event.id} event={event} poll={poll} /> : null;
+}
+
 /** 1 件の投稿（kind 1）の中身 */
 export function NoteBody({ event, showStats = true, hideReplyContext, focus }: BodyProps) {
   remember(event);
@@ -362,7 +387,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        <NoteContent key={event.id} event={event} selectable size="lg" />
+        <Body event={event} focus />
+        <PollOf event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
         {showStats ? <NoteActions event={event} name={name} /> : null}
@@ -377,8 +403,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       <View className="flex-1 gap-[5px]">
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-        <NoteContent key={event.id} event={event} collapse />
+        <Body event={event} />
+        <PollOf event={event} />
         {showStats ? (
           <View className="gap-[8px] pt-[3px]">
             <Reactions event={event} />
@@ -451,17 +477,59 @@ function RepostHeader({ reposters, createdAt, targetId }: { reposters: string[];
   );
 }
 
-/** リポストの中の投稿。タップでスレッド、長押しでその投稿のメニュー */
+/** ダブルタップ：押したところから狼煙を上げていいね（いいね済みなら狼煙だけ。取り消さない） */
+function likeByDoubleTap(event: NDKEvent, x: number, y: number) {
+  if (!ndk.signer) return explainReadonly();
+  puff(x, y);
+  if (!useStatsStore.getState().byId[event.id]?.likedByMe) toggleQuickReaction(event);
+}
+
+/** スワイプとダブルタップを使うか（パソコンの広い画面ではマウスなので使わない） */
+function useGestures() {
+  const swipe = usePrefs((p) => p.swipeActions);
+  const double = usePrefs((p) => p.doubleTapLike);
+  const canSign = useCanSign();
+  const { wide } = useWide();
+  return { swipe: swipe && !wide, double: double && canSign };
+}
+
+/** 右へスワイプで返信、左へスワイプでいいね（いいね済みなら取り消し） */
+function NoteSwipe({ event, enabled, children }: { event: NDKEvent; enabled: boolean; children: ReactNode }) {
+  const liked = useNoteStats(event.id).likedByMe;
+  const canSign = useCanSign();
+  return (
+    <SwipeRow
+      enabled={enabled}
+      right={{
+        icon: "reply",
+        label: "返信",
+        onCommit: canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly,
+      }}
+      left={{
+        icon: liked ? "heart" : "heart-filled",
+        label: liked ? "取り消す" : "いいね",
+        onCommit: canSign ? () => toggleQuickReaction(event) : explainReadonly,
+      }}
+    >
+      {children}
+    </SwipeRow>
+  );
+}
+
+/** リポストの中の投稿。タップでスレッド、長押しでその投稿のメニュー、スワイプ・ダブルタップも中の投稿に */
 function InnerNote({ event }: { event: NDKEvent }) {
   const profile = useProfileValue(event.pubkey);
+  const g = useGestures();
+  const onPress = useTapOrDouble(
+    () => router.push(`/thread/${event.id}`),
+    g.double ? (x, y) => likeByDoubleTap(event, x, y) : null,
+  );
   return (
-    <Pressable
-      onPress={() => router.push(`/thread/${event.id}`)}
-      onLongPress={() => openNoteMenu(event, displayName(profile, event.pubkey))}
-      delayLongPress={350}
-    >
-      <NoteBody event={event} />
-    </Pressable>
+    <NoteSwipe event={event} enabled={g.swipe}>
+      <Pressable onPress={onPress} onLongPress={() => openNoteMenu(event, displayName(profile, event.pubkey))} delayLongPress={350}>
+        <NoteBody event={event} />
+      </Pressable>
+    </NoteSwipe>
   );
 }
 
@@ -523,13 +591,29 @@ type RowProps = {
   focus?: boolean;
   /** キーボード（J / K）で選んでいる行 */
   selected?: boolean;
+  /** スレッドで、アイコンどうしを線でつなぐ（up：上の投稿から、down：下の投稿へ） */
+  link?: { up?: boolean; down?: boolean };
 };
+
+/** スレッドのつながりの線（アイコンの真ん中を縦に通る）。行の上下の余白とアイコンのあいだに引く */
+function ThreadLink({ up, down, focus }: { up?: boolean; down?: boolean; focus?: boolean }) {
+  const { colors } = useTheme();
+  const size = focus ? 48 : AVATAR;
+  const x = 14 + size / 2 - 1;
+  const line = { position: "absolute" as const, left: x, width: 2, borderRadius: 1, backgroundColor: colors.line };
+  return (
+    <>
+      {up ? <View pointerEvents="none" style={[line, { top: 0, height: 10 }]} /> : null}
+      {down ? <View pointerEvents="none" style={[line, { top: 12 + size + 4, bottom: 0 }]} /> : null}
+    </>
+  );
+}
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 
 /** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
 export const NoteRow = memo(
-  function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
+  function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected, link }: RowProps) {
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
@@ -537,15 +621,20 @@ export const NoteRow = memo(
     const { hot, count } = useHot(event);
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
-    const showHot = hot && !repost && !focus;
+    const showHot = hot && !repost && !focus && !link;
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
     const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
-    return (
+    const g = useGestures();
+    const onPress = useTapOrDouble(
+      () => router.push(`/thread/${event.id}`),
+      g.double ? (x, y) => likeByDoubleTap(event, x, y) : null,
+    );
+    const row = (
       <Pressable
         onHoverIn={hoverable ? () => setHovered(true) : undefined}
         onHoverOut={hoverable ? () => setHovered(false) : undefined}
-        onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
+        onPress={repost || focus ? undefined : onPress}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
         delayLongPress={350}
         className={`px-[14px] py-[12px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
@@ -563,8 +652,9 @@ export const NoteRow = memo(
         ]}
         accessibilityRole={pressable ? "button" : undefined}
         accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, now)}` : undefined}
-        accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
+        accessibilityHint={focus ? undefined : g.double ? "タップでスレッド、ダブルタップでいいね、長押しでメニュー" : "タップでスレッドを開きます。長押しでメニュー"}
       >
+        {link ? <ThreadLink up={link.up} down={link.down} focus={focus} /> : null}
         {showHot ? (
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
@@ -582,6 +672,13 @@ export const NoteRow = memo(
         )}
       </Pressable>
     );
+    // リポストの行は中の投稿（InnerNote）がスワイプを受け取る。スレッドの主役は文字を選べるようにスワイプしない
+    if (repost || focus) return row;
+    return (
+      <NoteSwipe event={event} enabled={g.swipe}>
+        {row}
+      </NoteSwipe>
+    );
   },
   (a, b) =>
     a.event === b.event &&
@@ -589,5 +686,7 @@ export const NoteRow = memo(
     a.hideReplyContext === b.hideReplyContext &&
     a.focus === b.focus &&
     a.selected === b.selected &&
+    a.link?.up === b.link?.up &&
+    a.link?.down === b.link?.down &&
     (a.reposters ?? []).join() === (b.reposters ?? []).join(),
 );

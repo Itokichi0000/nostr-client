@@ -6,7 +6,7 @@ import { Alert } from "@/lib/alert";
 import { NoContactsError, setFollow } from "@/nostr/actions";
 
 /** フォローを変える。確かめて「やめる」を選んだら false */
-export async function changeFollow(contacts: NDKEvent | undefined, pubkey: string, follow: boolean): Promise<boolean> {
+export async function changeFollow(contacts: NDKEvent | undefined, pubkey: string | string[], follow: boolean): Promise<boolean> {
   try {
     await setFollow(contacts, pubkey, follow);
     return true;
