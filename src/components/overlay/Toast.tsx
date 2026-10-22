@@ -1,9 +1,11 @@
 // 操作の結果を端末の出力のように数秒だけ出す（「> 投稿しました_」）。どこからでも toast() で出す
+import { usePathname } from "expo-router";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useWide } from "@/hooks/useWide";
 import { announce } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
@@ -22,6 +24,9 @@ export function toast(text: string, tone: "ok" | "error" = "ok") {
   announce(text);
 }
 
+/** 下のメニュー（TabBar）があるタブの画面。ここでは知らせをメニューの上に出す */
+const TAB_ROUTES = new Set(["/", "/alerts", "/dm", "/me"]);
+
 const SHOW_MS = 2400;
 /** エラーは読み終えられるよう長めに出す */
 const SHOW_ERROR_MS = 5000;
@@ -31,6 +36,10 @@ export function ToastHost() {
   const t = useToast((s) => s.toast);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const path = usePathname();
+  const { wide } = useWide();
+  // タブの画面では下のメニューにかぶらない高さに、ほかの画面（下のメニューがない）では画面の下に近づける
+  const lift = !wide && TAB_ROUTES.has(path) ? 96 : 24;
 
   useEffect(() => {
     if (!t) return;
@@ -45,7 +54,7 @@ export function ToastHost() {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 96, zIndex: 40, alignItems: "center" }}
+      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + lift, zIndex: 40, alignItems: "center" }}
     >
       <PopIn key={t.id}>
         <View

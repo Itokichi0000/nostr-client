@@ -37,3 +37,24 @@ export function verifyInSlices(event: NDKEvent): Promise<boolean> {
     }
   });
 }
+
+/** 署名が偽物だとわかったイベント（表示や土台に使わない） */
+const forged = new Set<string>();
+export function markForged(id: string) {
+  forged.add(id);
+}
+export function isForged(id: string): boolean {
+  return forged.has(id);
+}
+
+/**
+ * このイベントを信じてよいか（署名が本物か）。NDK は確かめを後回しにして先に画面へ渡すので、
+ * フォロー一覧・ミュート一覧の土台にする前や、DM を復号する前には、これで確かめてから使う
+ */
+export async function verified(event: NDKEvent): Promise<boolean> {
+  if (!event.id || !event.sig || forged.has(event.id)) return false;
+  if (event.signatureVerified === true) return true;
+  const ok = await verifyInSlices(event);
+  if (!ok) forged.add(event.id);
+  return ok;
+}

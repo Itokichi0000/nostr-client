@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -30,7 +30,21 @@ test("ファイルに保存して読み戻す", () => {
   const a = new Store(dir);
   a.upsert("ExponentPushToken[1]", { pubkey: PK, relays: [], types: {} });
   a.markSeen("y");
+  // 書くのは 0.5 秒まとめてから。flush() で今すぐ書ける
+  assert.equal(existsSync(join(dir, "state.json")), false);
+  a.flush();
+  assert.equal(existsSync(join(dir, "state.json")), true);
+  assert.equal(existsSync(join(dir, "state.json.tmp")), false);
   const b = new Store(dir);
   assert.equal(b.registrations.size, 1);
   assert.equal(b.markSeen("y"), false);
+});
+
+test("続けて変わっても、0.5 秒後にまとめて 1 回書く", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "notify-"));
+  const a = new Store(dir);
+  for (let i = 0; i < 50; i++) a.markSeen(`k${i}`);
+  assert.equal(existsSync(join(dir, "state.json")), false);
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(new Store(dir).markSeen("k49"), false);
 });

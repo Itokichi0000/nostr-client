@@ -4,10 +4,11 @@ import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { EmojiPicker } from "@/components/EmojiPicker";
+import { Icon } from "@/components/icons/Icon";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
@@ -24,7 +25,8 @@ import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
-import { NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
+import { openUrl } from "@/lib/openUrl";
+import { MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
@@ -91,7 +93,10 @@ function OnOff({ value, onChange, label, hint }: { value: boolean; onChange: (v:
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
+      onPress={() => {
+        feedback.tap();
+        onChange(!value);
+      }}
       className="min-h-[36px] flex-row items-center justify-between gap-[12px]"
     >
       <View className="flex-1 gap-[2px]">
@@ -116,8 +121,9 @@ function MediaServerField() {
   const [text, setText] = useState(server);
   const save = () => {
     const url = text.trim().replace(/\/+$/, "");
-    const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
-    if (!/^https?:\/\/[^\s/]+/.test(full)) return setText(server);
+    // 画像の置き場所は https だけ（http だと、アップロードの署名と画像が途中で読まれる）
+    const full = /^https:\/\//.test(url) ? url : `https://${url.replace(/^http:\/\//, "")}`;
+    if (!/^https:\/\/[^\s/]+/.test(full)) return setText(server);
     setServer(full);
     setText(full);
     feedback.tap();
@@ -143,8 +149,8 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
       <Txt className="flex-1 text-[13px]" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-      <Pressable accessibilityRole="button" accessibilityLabel="ミュートを解除" hitSlop={10} onPress={onUnmute}>
-        <Txt tone="sub">×</Txt>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(profile, pubkey)} のミュートを解除`} hitSlop={10} onPress={onUnmute}>
+        <Icon name="close" size={16} tone="sub" />
       </Pressable>
     </View>
   );
@@ -227,6 +233,55 @@ export default function SettingsScreen() {
   const removeRelay = (url: string) => {
     prefs.removeRelay(url);
   };
+
+  /** キーワード通知の言葉を足す。上限・重複は知らせる（黙って捨てない） */
+  const addAlertWord = () => {
+    const w = alertWord.trim();
+    if (!w) return;
+    if (prefs.alertWords.length >= MAX_ALERT_WORDS) {
+      feedback.error();
+      toast(`言葉は ${MAX_ALERT_WORDS} 個までです。使っていない言葉を外してから足してください`, "error");
+      return;
+    }
+    if (prefs.alertWords.some((x) => x.toLowerCase() === w.toLowerCase())) {
+      feedback.error();
+      toast(`「${w}」はもう入っています`, "error");
+      return;
+    }
+    prefs.addAlertWord(w);
+    setAlertWord("");
+    feedback.tap();
+    toast(`「${w}」を通知する言葉に足しました`);
+  };
+
+  // 35. リレーを初期値に戻す（いま並んでいるものが消えるので確かめる）
+  const resetRelays = () =>
+    Alert.alert("リレーを初期値に戻しますか？", "足したリレーは一覧から外れます（NIP-65 の一覧は変わりません）。", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "初期値に戻す",
+        onPress: () => {
+          prefs.resetRelays();
+          setRelayError(null);
+          feedback.tap();
+          toast("リレーを初期値に戻しました");
+        },
+      },
+    ]);
+
+  // 36. ウォレットの接続を解除（接続文字列を消すので確かめる）
+  const confirmDisconnectWallet = () =>
+    Alert.alert("ウォレットの接続を解除しますか？", "保存した接続文字列を消します。また使うときは、ウォレットで発行し直して貼り付けてください。", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "解除する",
+        style: "destructive",
+        onPress: () => {
+          disconnectWallet();
+          toast("ウォレットの接続を解除しました");
+        },
+      },
+    ]);
 
   const doConnectWallet = async () => {
     try {
@@ -327,7 +382,10 @@ export default function SettingsScreen() {
                     label={m.label}
                     variant={prefs.themeMode === m.id ? "selected" : "outline"}
                     accessibilityState={{ selected: prefs.themeMode === m.id }}
-                    onPress={() => prefs.setThemeMode(m.id)}
+                    onPress={() => {
+                      if (prefs.themeMode !== m.id) feedback.tap();
+                      prefs.setThemeMode(m.id);
+                    }}
                   />
                 ))}
               </View>
@@ -460,7 +518,7 @@ export default function SettingsScreen() {
                     {wallet.balance !== undefined ? `  ·  ${formatNumber(wallet.balance)} sats` : ""}
                   </Txt>
                   <View className="flex-row">
-                    <Button label="接続を解除" onPress={() => disconnectWallet()} />
+                    <Button label="接続を解除" onPress={confirmDisconnectWallet} />
                   </View>
                 </>
               ) : (
@@ -500,7 +558,10 @@ export default function SettingsScreen() {
                     icon="zap"
                     variant={prefs.zapAmount === a ? "selected" : "outline"}
                     accessibilityState={{ selected: prefs.zapAmount === a }}
-                    onPress={() => prefs.setZapAmount(a)}
+                    onPress={() => {
+                      if (prefs.zapAmount !== a) feedback.tap();
+                      prefs.setZapAmount(a);
+                    }}
                   />
                 ))}
               </View>
@@ -514,16 +575,25 @@ export default function SettingsScreen() {
                 placeholder="知りたい言葉（例：ビットコイン、自分の名前）"
                 accessibilityLabel="通知する言葉"
                 returnKeyType="done"
-                onSubmitEditing={() => {
-                  prefs.addAlertWord(alertWord);
-                  setAlertWord("");
-                }}
+                onSubmitEditing={addAlertWord}
               />
               <View className="flex-row flex-wrap gap-[6px]">
                 {prefs.alertWords.map((w) => (
-                  <Button key={w} label={`${w} ×`} size="sm" icon="bell" accessibilityHint="押すと外します" onPress={() => prefs.removeAlertWord(w)} />
+                  <Button
+                    key={w}
+                    label={`${w} ×`}
+                    size="sm"
+                    icon="bell"
+                    accessibilityHint="押すと外します"
+                    onPress={() => {
+                      feedback.tap();
+                      prefs.removeAlertWord(w);
+                    }}
+                  />
                 ))}
+                {alertWord.trim() ? <Button size="sm" icon="plus" label="足す" variant="accent" onPress={addAlertWord} /> : null}
               </View>
+              <Note>{`${prefs.alertWords.length} / ${MAX_ALERT_WORDS} 個`}</Note>
               <Note>
                 この言葉を含む投稿が上がると、フォローしていない人のものでも「通知」の「言葉」に出ます（10 個まで）。アプリを開いているあいだの新着と、検索リレー（NIP-50）で見つかったこの 1 日の投稿です。
               </Note>
@@ -543,7 +613,16 @@ export default function SettingsScreen() {
               />
               <View className="flex-row flex-wrap gap-[6px]">
                 {prefs.mutedWords.map((w) => (
-                  <Button key={w} label={`${w} ×`} size="sm" accessibilityHint="押すと外します" onPress={() => prefs.removeMutedWord(w)} />
+                  <Button
+                    key={w}
+                    label={`${w} ×`}
+                    size="sm"
+                    accessibilityHint="押すと外します"
+                    onPress={() => {
+                      feedback.tap();
+                      prefs.removeMutedWord(w);
+                    }}
+                  />
                 ))}
               </View>
               {prefs.mutedPubkeys.map((p) => (
@@ -557,12 +636,20 @@ export default function SettingsScreen() {
                 <Button
                   label="公開リレー"
                   variant={prefs.relayMode === "public" ? "selected" : "outline"}
-                  onPress={() => prefs.setRelayMode("public")}
+                  accessibilityState={{ selected: prefs.relayMode === "public" }}
+                  onPress={() => {
+                    if (prefs.relayMode !== "public") feedback.tap();
+                    prefs.setRelayMode("public");
+                  }}
                 />
                 <Button
                   label="開発リレー"
                   variant={prefs.relayMode === "dev" ? "selected" : "outline"}
-                  onPress={() => prefs.setRelayMode("dev")}
+                  accessibilityState={{ selected: prefs.relayMode === "dev" }}
+                  onPress={() => {
+                    if (prefs.relayMode !== "dev") feedback.tap();
+                    prefs.setRelayMode("dev");
+                  }}
                 />
               </View>
               {prefs.relayMode !== bootMode ? <Note tone="hot">切り替えはアプリの再起動後に反映されます。</Note> : null}
@@ -589,7 +676,7 @@ export default function SettingsScreen() {
                   {relayError ? <Note tone="hot">{relayError}</Note> : null}
                   <View className="flex-row gap-[6px]">
                     <Button label="＋ 追加" variant="accent" onPress={addRelay} />
-                    <Button label="初期値に戻す" onPress={prefs.resetRelays} />
+                    <Button label="初期値に戻す" onPress={resetRelays} />
                     <Button
                       icon="repost"
                       label="つなぎ直す"
@@ -655,7 +742,7 @@ export default function SettingsScreen() {
                     {isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
                   </Note>
                   <View className="flex-row">
-                    <Button icon="external" label="ntfy の使い方" onPress={() => Linking.openURL("https://docs.ntfy.sh/subscribe/phone/").catch(() => {})} />
+                    <Button icon="external" label="ntfy の使い方" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
                   </View>
                   <Note>アプリを開いている間の通知は「通知」タブで見られます。</Note>
                 </>

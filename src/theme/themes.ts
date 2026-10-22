@@ -32,9 +32,9 @@ export const THEMES: Record<ThemeId, Theme> = {
       chip: "#f4f1f8",
       // 区切り線
       line: "#ebe6f0",
-      // 文字・補足の文字
+      // 文字・補足の文字（補足は白い地でも読めるよう、やや濃いめ。panel 上でコントラスト比 5 以上）
       fg: "#2f2a3b",
-      sub: "#8f899c",
+      sub: "#6e6880",
       // 炎のオレンジ（主ボタン・選択中・自分のリアクション）と、その薄い地
       accent: "#ff7a2f",
       soft: "#fff0e6",

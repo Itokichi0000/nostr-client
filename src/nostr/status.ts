@@ -76,7 +76,8 @@ export function watchStatuses(pubkeys: string[]) {
   sub = ndk.subscribe(
     // 合図は数時間で消えるものなので、2 日より前のものは聞かない
     { kinds: [STATUS_KIND], authors: pubkeys, "#d": ["general"], since: nowSec() - 2 * 86400 },
-    { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, skipVerification: true, onEvent: put },
+    // 人の名前の下に出す言葉なので、署名を確かめる（数は少ない）
+    { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: put },
   );
 }
 

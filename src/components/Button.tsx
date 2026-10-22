@@ -39,7 +39,8 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       disabled={disabled}
       style={({ pressed }) => [
         {
-          height: HEIGHT[size],
+          // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
+          minHeight: HEIGHT[size],
           paddingHorizontal: size === "sm" ? 12 : 16,
           flexDirection: "row",
           gap: 6,

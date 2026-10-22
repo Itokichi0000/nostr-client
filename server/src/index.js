@@ -14,6 +14,21 @@ const defaultRelays = (process.env.DEFAULT_RELAYS ?? "")
   .map((s) => s.trim())
   .filter(Boolean);
 
+// 想定外のエラー：Promise のものは記録して続ける。それ以外は記録して終了し、タスク スケジューラなどに起動し直してもらう
+process.on("unhandledRejection", (e) => {
+  console.error("[notify] 処理の途中でエラー（続けます）", e instanceof Error ? e.stack ?? e.message : e);
+});
+process.on("uncaughtException", (e) => {
+  console.error("[notify] 想定外のエラーで終了します", e instanceof Error ? e.stack ?? e.message : e);
+  try {
+    store.flush();
+  } catch {
+    // 書けなくても終了する
+  }
+  process.exit(1);
+});
+process.on("exit", () => store.flush());
+
 const send = createExpoSender({
   accessToken: process.env.EXPO_ACCESS_TOKEN || undefined,
   onInvalidToken: (token) => {
@@ -43,11 +58,14 @@ if (process.env.WATCH_PUBKEY) {
     types,
     deliver: createNtfySender({ server, topic, token: process.env.NTFY_TOKEN || undefined, scheme: process.env.APP_SCHEME ?? "satsosnostr" }),
   });
-  console.log(`[ntfy] ${server.replace(/\/+$/, "")}/${topic} に送ります（${types.join(", ")}）`);
-  console.log("[ntfy] iPhone の ntfy アプリで、このトピックを購読してください（トピック名は人に教えない）");
+  // トピック名は知っている人が通知を読めるので、ログには先頭だけ出す（全部は .env か data/ntfy-topic.txt）
+  console.log(`[ntfy] ${server.replace(/\/+$/, "")}/${topic.slice(0, 8)}… に送ります（${types.join(", ")}）`);
+  console.log("[ntfy] iPhone の ntfy アプリで、このトピックを購読してください（トピック名の全部は data/ntfy-topic.txt。人に教えない）");
 }
 
-const watcher = new Watcher({ store, send, defaultRelays, fixed });
+const followsOnly = process.env.NOTIFY_FOLLOWS_ONLY === "1";
+if (followsOnly) console.log("[watch] フォローしている人からの通知だけ届けます（NOTIFY_FOLLOWS_ONLY=1。DM は差出人がわからないので全部届けます）");
+const watcher = new Watcher({ store, send, defaultRelays, fixed, followsOnly });
 
 // 登録が続けて変わっても、購読し直すのは少し待ってから 1 回にする
 let timer = null;
@@ -79,6 +97,7 @@ api.listen(PORT, HOST, () => {
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
     watcher.stop();
+    store.flush();
     api.close(() => process.exit(0));
   });
 }

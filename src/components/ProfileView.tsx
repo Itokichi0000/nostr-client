@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
@@ -13,6 +13,7 @@ import { useNow } from "@/lib/clock";
 import { parseContent } from "@/lib/content";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
+import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { fetchStatus, useStatus } from "@/nostr/status";
@@ -190,7 +191,7 @@ function ProfileHeader({
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const npub = npubOf(pubkey);
-  const banner = str(profile?.banner);
+  const banner = isHttpUrl(profile?.banner) ? profile.banner : undefined;
   const website = str(profile?.website);
   const lud16 = str(profile?.lud16);
   const nip05 = str(profile?.nip05);
@@ -199,7 +200,7 @@ function ProfileHeader({
   const aboutEvent = useMemo(() => ({ content: about ?? "", tags: [] }), [about]);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
-  const picture = str(profile?.picture);
+  const picture = isHttpUrl(profile?.picture) ? profile.picture : undefined;
 
   // その人のフォロー一覧（kind 3）：フォロー数と、自分をフォローしているか
   const fetchedContacts = useFetchEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] });
@@ -286,7 +287,7 @@ function ProfileHeader({
               accessibilityRole="button"
               accessibilityLabel="QR コードを表示"
               onPress={() => router.push(`/qr/${pubkey}`)}
-              hitSlop={6}
+              hitSlop={10}
             >
               <Icon name="qr" size={16} tone="sub" />
             </Pressable>
@@ -300,15 +301,14 @@ function ProfileHeader({
             <InfoRow
               icon="globe"
               text={shortLink(website)}
-              onPress={() =>
-                Linking.openURL(/^https?:\/\//.test(website) ? website : `https://${website}`).catch(() => {})
-              }
+              onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)}
             />
           ) : null}
           {lud16 ? <InfoRow icon="zap" text={lud16} /> : null}
           <View className="flex-row gap-[16px]">
             <Pressable
               accessibilityRole="link"
+              accessibilityLabel={`フォロー中 ${contacts ? formatNumber(following.length) : "-"} 人を見る`}
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
               hitSlop={6}
             >
@@ -318,11 +318,12 @@ function ProfileHeader({
             </Pressable>
             <Pressable
               accessibilityRole="link"
+              accessibilityLabel="フォロワーを見る"
               onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
               hitSlop={6}
             >
               <Txt tone="accent" className="text-[14px] font-bold">
-                フォロワー
+                フォロワーを見る ›
               </Txt>
             </Pressable>
           </View>

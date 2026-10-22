@@ -18,4 +18,6 @@ export type DmMessage = {
   error?: string;
   /** 送り直すときに使う、中に入れるタグ（スタンプの emoji タグなど） */
   tags?: string[][];
+  /** 届いた相手の DM 用リレー（相手に「どのリレーを見ればいいか」を伝えるため。端末には保存しない） */
+  relays?: string[];
 };

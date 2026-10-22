@@ -8,12 +8,15 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
+import { NoRelayState } from "@/components/NoteList";
+import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
+import { useRelayCount } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
@@ -37,16 +40,6 @@ const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "zap", label: "Zap", icon: "zap" },
   { id: "keyword", label: "言葉", icon: "search" },
 ];
-
-const TYPE_LABEL: Record<AlertType, string> = {
-  zap: "Zap",
-  like: "リアクション",
-  reply: "返信",
-  repost: "リポスト",
-  mention: "メンション",
-  quote: "引用",
-  keyword: "キーワード",
-};
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
 const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> = {
@@ -101,6 +94,7 @@ function Badge({ item }: { item: AlertItem }) {
 
 function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   const now = useNow();
+  const profile = useProfileValue(item.actors[0]);
   const many = item.actors.length > 1;
   const verb =
     item.type === "like"
@@ -119,13 +113,26 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
               ? "が返信"
               : "がメンション";
 
+  // スクリーンリーダー向けに、行の中身を 1 つの文にまとめる（未読・名前・ほか N 人・何をしたか・金額・本文の冒頭）。
+  // 「通知」で始めない（下のメニューの「通知」タブと取り違えないように）
+  const a11y = [
+    unread ? "未読、" : "",
+    displayName(profile, item.actors[0]),
+    many ? ` ほか ${item.actors.length - 1} 人` : "",
+    ` ${verb}`,
+    item.type === "zap" ? `、${formatNumber(item.sats ?? 0)} sats` : "",
+    item.text ? `。${snippet(item.text, 40)}` : "",
+    `。${relativeTime(item.createdAt, now)}`,
+  ].join("");
+
   return (
     <Pressable
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
       className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
       style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-      accessibilityLabel={`${unread ? "未読、" : ""}${TYPE_LABEL[item.type]}`}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
     >
       <View className="h-[44px]">
         <Avatar pubkey={item.actors[0]} size={44} />
@@ -198,6 +205,7 @@ export default function AlertsScreen() {
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
+  const relayCount = useRelayCount();
   const newCount = useNewAlertCount();
   const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");
@@ -277,16 +285,23 @@ export default function AlertsScreen() {
               onRefresh={() => {
                 setPulled(true);
                 refreshAlerts();
-                // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る
+                // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
+                // リレーが応えないまま時間切れになったときは、そのことを知らせる
                 let unsubscribe = () => {};
-                const timer = setTimeout(() => done(), 10_000);
+                const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
+                const timer = setTimeout(() => {
+                  done();
+                  failed();
+                }, 10_000);
                 const done = () => {
                   unsubscribe();
                   clearTimeout(timer);
                   setPulled(false);
                 };
                 unsubscribe = useAlertsStore.subscribe((st) => {
-                  if (st.ready) done();
+                  if (!st.ready) return;
+                  done();
+                  if (st.timedOut) failed();
                 });
                 if (useAlertsStore.getState().ready) done();
               }}
@@ -312,14 +327,19 @@ export default function AlertsScreen() {
           }
           ListEmptyComponent={
             ready ? (
-              <EmptyState
-                title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
-                body={
-                  filter === "keyword"
-                    ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
-                    : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
-                }
-              />
+              relayCount === 0 && filter === "all" ? (
+                <NoRelayState />
+              ) : (
+                <EmptyState
+                  title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                  body={
+                    filter === "keyword"
+                      ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                      : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                  }
+                  action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push("/settings") } : undefined}
+                />
+              )
             ) : (
               <SkeletonRows count={6} />
             )

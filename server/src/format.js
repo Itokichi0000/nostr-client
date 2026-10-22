@@ -11,13 +11,25 @@
  * @property {string} url    タップで開く画面（/thread/<id> か /dm）
  */
 
+export const HEX64 = /^[0-9a-f]{64}$/;
+/** ビットコインの総量（2,100 万 BTC）を超える金額は読み間違いか細工なので、ここで頭打ちにする */
+const MAX_SATS = 21e14;
+
 export function snippet(text, n = 30) {
   const s = String(text ?? "").replace(/\s+/g, " ").trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
 const tagValue = (event, name) => event.tags.find((t) => t[0] === name)?.[1];
-const lastTag = (event, name) => event.tags.filter((t) => t[0] === name).at(-1)?.[1];
+/** e タグの値は 64 桁の hex のときだけ使う（リンクや fetchEvent に変なものを渡さない） */
+const hexTag = (event, name) => {
+  const v = tagValue(event, name);
+  return typeof v === "string" && HEX64.test(v) ? v : undefined;
+};
+const lastHexTag = (event, name) => {
+  const v = event.tags.filter((t) => t[0] === name).at(-1)?.[1];
+  return typeof v === "string" && HEX64.test(v) ? v : undefined;
+};
 
 /** BOLT11 の金額（sats）。読めなければ 0。lnbc2100n / lnbc21u / lnbc1m など */
 export function bolt11Sats(invoice) {
@@ -25,15 +37,30 @@ export function bolt11Sats(invoice) {
   if (!m) return 0;
   const n = Number(m[1]);
   const btc = { "": 1, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12 }[m[2].toLowerCase()];
-  return Math.round(n * btc * 1e8);
+  const sats = Math.round(n * btc * 1e8);
+  return Number.isFinite(sats) && sats > 0 ? Math.min(sats, MAX_SATS) : 0;
 }
 
-function zapRequest(event) {
+/**
+ * Zap レシートの description（zap request、kind 9734）。形がおかしければ null。
+ * 文字列でない・JSON でない・配列・pubkey が hex でない、どれも例外にせず null にする
+ * @returns {{ pubkey: string, content: string, kind: number, tags: string[][] } | null}
+ */
+export function zapRequest(event) {
+  const raw = tagValue(event, "description");
+  if (typeof raw !== "string" || raw.length > 64 * 1024) return null;
+  let req;
   try {
-    return JSON.parse(tagValue(event, "description") ?? "{}");
+    req = JSON.parse(raw);
   } catch {
-    return {};
+    return null;
   }
+  if (!req || typeof req !== "object" || Array.isArray(req)) return null;
+  if (req.kind !== 9734) return null;
+  if (typeof req.pubkey !== "string" || !HEX64.test(req.pubkey)) return null;
+  if (req.tags !== undefined && !(Array.isArray(req.tags) && req.tags.every((t) => Array.isArray(t)))) return null;
+  if (req.content !== undefined && typeof req.content !== "string") return null;
+  return { pubkey: req.pubkey, content: req.content ?? "", kind: 9734, tags: req.tags ?? [] };
 }
 
 /** 通知の種類。自分宛てでない・自分の操作なら null */
@@ -46,7 +73,7 @@ export function notifyType(event, owner) {
     case 16:
       return "repost";
     case 9735:
-      return zapRequest(event).pubkey === owner ? null : "zap";
+      return zapRequest(event)?.pubkey === owner ? null : "zap";
     case 1059:
       return "dm";
     case 1:
@@ -60,12 +87,13 @@ export function notifyType(event, owner) {
  * @param {{kind:number,pubkey:string,content:string,tags:string[][],id:string}} event
  * @param {string} owner 通知を受け取る人の公開鍵（hex）
  * @param {{ name: (pubkey: string) => string, note: (id: string) => string | undefined }} lookup
+ * @param {{ zapVerified?: boolean }} [opts] zapVerified が false なら、送り主と金額を出さない（レシートの出どころを確かめられなかったとき）
  * @returns {Message | null}
  */
-export function buildMessage(event, owner, lookup) {
+export function buildMessage(event, owner, lookup, { zapVerified = true } = {}) {
   const type = notifyType(event, owner);
   if (!type) return null;
-  const target = lastTag(event, "e");
+  const target = lastHexTag(event, "e");
   const quote = (id) => {
     const text = id ? lookup.note(id) : undefined;
     return text ? `「${snippet(text, 21)}」` : "";
@@ -74,13 +102,16 @@ export function buildMessage(event, owner, lookup) {
   switch (type) {
     case "zap": {
       const req = zapRequest(event);
+      const zapped = hexTag(event, "e");
+      const url = zapped ? `/thread/${zapped}` : "/alerts";
+      // 出どころ（自分の LNURL の nostrPubkey）を確かめられなかったレシートは、金額と名前を信じない
+      if (!req || !zapVerified) return { type, title: "Zap が届いたかもしれません", body: "", url };
       const sats = bolt11Sats(tagValue(event, "bolt11"));
-      const who = lookup.name(req.pubkey ?? event.pubkey);
       return {
         type,
-        title: `${who}さんから${sats.toLocaleString("en-US")} satsのZap`,
-        body: req.content ? `「${snippet(req.content)}」` : quote(tagValue(event, "e")),
-        url: tagValue(event, "e") ? `/thread/${tagValue(event, "e")}` : "/alerts",
+        title: `${lookup.name(req.pubkey)}さんから${sats.toLocaleString("en-US")} satsのZap`,
+        body: req.content ? `「${snippet(req.content)}」` : quote(zapped),
+        url,
       };
     }
     case "reaction":
@@ -103,10 +134,26 @@ export function buildMessage(event, owner, lookup) {
         type,
         title: `${lookup.name(event.pubkey)}さんが${type === "reply" ? "返信" : "メンション"}しました`,
         body: snippet(event.content, 60),
-        url: `/thread/${event.id}`,
+        url: HEX64.test(event.id ?? "") ? `/thread/${event.id}` : "/alerts",
       };
     case "dm":
       return { type, title: "新しいDMが届きました", body: "本文はアプリを開くと表示されます", url: "/dm" };
   }
   return null;
+}
+
+/**
+ * 同じ投稿への いいね をまとめた通知（5 分のあいだに続けて届いたぶん）
+ * @param {string} first いいねした最初の人の名前
+ * @param {number} count いいねした人数（first を含む）
+ */
+export function buildReactionSummary(first, count, target, lookup) {
+  const text = target ? lookup.note(target) : undefined;
+  const others = Math.max(0, count - 1);
+  return {
+    type: "reaction",
+    title: others > 0 ? `${first}さんほか ${others} 人がいいねしました` : `${first}さんがいいねしました`,
+    body: text ? `「${snippet(text, 21)}」` : "",
+    url: target ? `/thread/${target}` : "/alerts",
+  };
 }

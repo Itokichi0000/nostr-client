@@ -44,6 +44,9 @@ async function getToken(): Promise<string | null> {
 }
 
 async function call(method: "POST" | "DELETE", body: object) {
+  // 公開鍵と端末のトークンを送るので、開発モード以外は https にしか送らない
+  if (!/^https:\/\//.test(NOTIFY_SERVER_URL) && usePrefs.getState().relayMode !== "dev")
+    throw new Error("通知サーバーの URL は https:// で始まるものにしてください");
   const res = await fetch(`${NOTIFY_SERVER_URL}/register`, {
     method,
     headers: {

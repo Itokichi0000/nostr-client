@@ -13,7 +13,7 @@ import { handleOf, NoteActions } from "@/components/note/NoteRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { openUrl } from "@/lib/openUrl";
+import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { parseContent } from "@/lib/content";
 import { displayName, fullTime } from "@/lib/format";
 import { parseInline, parseMarkdown, type MdBlock } from "@/lib/markdown";
@@ -177,7 +177,8 @@ export default function ArticleScreen() {
   }, [eventId, me]);
 
   const title = event?.tagValue("title") || "untitled";
-  const image = event?.tagValue("image");
+  const imageTag = event?.tagValue("image");
+  const image = isHttpUrl(imageTag) ? imageTag : undefined;
   const summary = event?.tagValue("summary");
   const published = Number(event?.tagValue("published_at")) || event?.created_at;
   const tags = event?.tags ?? [];

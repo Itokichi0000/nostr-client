@@ -11,4 +11,5 @@ const deliver = createNtfySender({
   scheme: process.env.APP_SCHEME ?? "satsosnostr",
 });
 await deliver({ type: "reaction", title: "Noroshi の通知テスト", body: "これが届けば準備完了です", url: "/alerts" });
-console.log(`${server.replace(/\/+$/, "")}/${topic} に送りました。iPhone の ntfy アプリに届いたか見てください`);
+// トピック名は知っている人が通知を読めるので、ログには先頭だけ出す
+console.log(`${server.replace(/\/+$/, "")}/${topic.slice(0, 8)}… に送りました。iPhone の ntfy アプリに届いたか見てください`);

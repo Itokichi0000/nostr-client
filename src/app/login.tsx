@@ -2,11 +2,12 @@ import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } f
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
+import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -267,6 +268,12 @@ export default function LoginScreen() {
         throw new Error("nsec1… の形で入力してください");
       }
       if (isWeb && !passwordReady(keep, password, confirm)) throw new Error("保存に使うパスワードを確かめてください");
+      // 形は合っていても壊れた nsec（検査の数字が合わない）は、NDK がその文字列ごとエラーに入れて返すので、ここで言い換える
+      try {
+        new NDKPrivateKeySigner(key);
+      } catch {
+        throw new Error("nsec が正しくありません（写しまちがいがないか確かめてください）");
+      }
       const signer = await NDKBiometricKeySigner.save(key, ndk, { password: isWeb && keep ? password : undefined });
       setNsec("");
       setUnlockWith("");
@@ -343,8 +350,8 @@ export default function LoginScreen() {
                     {connectUri}
                   </Txt>
                   <View className="flex-row flex-wrap gap-[6px]">
-                    <Button label="署名アプリで開く" variant="primary" onPress={() => Linking.openURL(connectUri).catch(() => {})} />
-                    <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri)} />
+                    <Button label="署名アプリで開く" variant="primary" onPress={() => openUrl(connectUri)} />
+                    <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
                     <Button label="やめる" onPress={cancelNostrConnect} />
                   </View>
                   <Txt tone="sub" className="text-[11px] leading-[17px]">
@@ -388,7 +395,10 @@ export default function LoginScreen() {
                 placeholder="nsec1… / ncryptsec1…"
                 accessibilityLabel="nsec"
                 secureTextEntry
-                textContentType="password"
+                // パスワードの自動入力・保存の対象にしない（秘密鍵を iCloud キーチェーンなどに覚えさせない）
+                textContentType="none"
+                autoComplete="off"
+                importantForAutofill="no"
                 returnKeyType="go"
                 onSubmitEditing={loginLocal}
               />
@@ -399,7 +409,9 @@ export default function LoginScreen() {
                   placeholder="ncryptsec のパスワード"
                   accessibilityLabel="ncryptsec のパスワード"
                   secureTextEntry
-                  textContentType="password"
+                  textContentType="none"
+                  autoComplete="off"
+                  importantForAutofill="no"
                 />
               ) : null}
               {isWeb ? (

@@ -4,7 +4,6 @@ import {
   NDKRelaySet,
   NDKSubscriptionCacheUsage,
   getReplyTag,
-  zapInvoiceFromEvent,
   type NDKEvent,
   type NDKSubscription,
 } from "@nostr-dev-kit/ndk";
@@ -12,6 +11,7 @@ import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
+import { isHttpUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
@@ -20,6 +20,7 @@ import { verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
+import { readZapReceipt } from "./zapReceipt";
 
 export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword";
 
@@ -49,9 +50,11 @@ type AlertsState = {
   items: Record<string, AlertItem>;
   lastSeen: number;
   ready: boolean;
+  /** ready が EOSE ではなく時間切れで立った（リレーが応えなかった） */
+  timedOut: boolean;
 };
 
-export const useAlertsStore = create<AlertsState>()(() => ({ owner: null, items: {}, lastSeen: 0, ready: false }));
+export const useAlertsStore = create<AlertsState>()(() => ({ owner: null, items: {}, lastSeen: 0, ready: false, timedOut: false }));
 
 const lastSeenKey = (owner: string) => `sats-os-nostr.alerts.lastSeen.${owner}`;
 /** 花火を上げ終わった Zap の時刻（閉じていたあいだに届いた Zap を、開いたときに 1 回だけ上げるため） */
@@ -61,13 +64,19 @@ const CATCH_UP_FIREWORKS = 3;
 const seenEvents = new Set<string>();
 let sub: NDKSubscription | null = null;
 let liveSince = Infinity;
+/** リレーが EOSE を返さなくても（つながっていないときなど）、これだけ待ったら「読み込み終わり」にする */
+const READY_TIMEOUT_MS = 8000;
+let readyTimer: ReturnType<typeof setTimeout> | null = null;
 
-function zapSender(event: NDKEvent): string | undefined {
-  try {
-    return (JSON.parse(event.tagValue("description") ?? "{}") as { pubkey?: string }).pubkey;
-  } catch {
-    return undefined;
-  }
+function markReady(owner: string, timedOut = false) {
+  if (readyTimer) clearTimeout(readyTimer);
+  readyTimer = null;
+  if (useAlertsStore.getState().owner !== owner || useAlertsStore.getState().ready) return;
+  liveSince = Math.floor(Date.now() / 1000);
+  // まとめて書く前のものを書いてから「読み込み終わり」にする（一瞬「通知はまだありません」が出ないように）
+  flushItems();
+  useAlertsStore.setState({ ready: true, timedOut });
+  catchUpFireworks(owner);
 }
 
 function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | undefined {
@@ -75,7 +84,7 @@ function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | und
   if (!label || label === "+") return undefined;
   const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   const url = code ? event.tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2] : undefined;
-  return [{ label, url }];
+  return [{ label, url: isHttpUrl(url) ? url : undefined }];
 }
 
 /** イベントを通知の 1 項目に変える。自分宛てでないものは null */
@@ -87,18 +96,18 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
   const lastP = event.tags.filter((t) => t[0] === "p").at(-1)?.[1];
   switch (event.kind) {
     case NDKKind.Zap: {
-      const invoice = zapInvoiceFromEvent(event);
-      const sender = zapSender(event) ?? event.pubkey;
-      if (sender === owner) return null;
+      // 中の Zap リクエストの署名・宛先・額を確かめる（偽の「X から 100 万 sats」を出さないように）
+      const zap = readZapReceipt(event);
+      if (!zap || zap.sender === owner || lastP !== owner) return null;
       return {
         key: event.id,
         type: "zap",
         createdAt: at,
-        actors: [sender],
-        targetId: event.tagValue("e"),
-        openId: event.tagValue("e"),
-        text: invoice?.comment || undefined,
-        sats: invoice?.amount ? Math.floor(invoice.amount / 1000) : 0,
+        actors: [zap.sender],
+        targetId: zap.eventId,
+        openId: zap.eventId,
+        text: zap.comment,
+        sats: zap.sats,
       };
     }
     case NDKKind.Reaction:
@@ -217,7 +226,7 @@ export function startAlerts(owner: string) {
   if (useAlertsStore.getState().owner === owner && sub) return;
   stopAlerts();
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
-  useAlertsStore.setState({ owner, items: {}, lastSeen, ready: false });
+  useAlertsStore.setState({ owner, items: {}, lastSeen, ready: false, timedOut: false });
   liveSince = Infinity;
   sub = ndk.subscribe(
     {
@@ -229,25 +238,24 @@ export function startAlerts(owner: string) {
       closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
       onEvent: (e) => add(e, owner),
-      onEose: () => {
-        liveSince = Math.floor(Date.now() / 1000);
-        // まとめて書く前のものを書いてから「読み込み終わり」にする（一瞬「通知はまだありません」が出ないように）
-        flushItems();
-        useAlertsStore.setState({ ready: true });
-        catchUpFireworks(owner);
-      },
+      onEose: () => markReady(owner),
     },
   );
+  // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
+  if (readyTimer) clearTimeout(readyTimer);
+  readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
   startKeywordAlerts(owner, usePrefs.getState().alertWords);
 }
 
 export function stopAlerts() {
   sub?.stop();
   sub = null;
+  if (readyTimer) clearTimeout(readyTimer);
+  readyTimer = null;
   stopKeywordAlerts();
   dropPending();
   seenEvents.clear();
-  useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false });
+  useAlertsStore.setState({ owner: null, items: {}, lastSeen: 0, ready: false, timedOut: false });
 }
 
 /** 引っぱって更新：購読し直す（取りこぼしを拾う）。既読の位置はそのまま */

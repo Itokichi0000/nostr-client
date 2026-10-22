@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bolt11Sats, buildMessage, notifyType, snippet } from "../src/format.js";
+import { bolt11Sats, buildMessage, buildReactionSummary, notifyType, snippet, zapRequest } from "../src/format.js";
 
 const ME = "a".repeat(64);
 const MIKA = "b".repeat(64);
@@ -59,4 +59,40 @@ test("DM は本文を載せない", () => {
 test("snippet は改行をつめて切る", () => {
   assert.equal(snippet("あ\nい  う", 10), "あ い う");
   assert.equal(snippet("1234567890abc", 10), "1234567890…");
+});
+
+test("Zap の金額は 2,100 万 BTC で頭打ち、description が壊れていても落ちない", () => {
+  assert.equal(bolt11Sats("lnbc999999999999999999991xyz"), 21e14);
+  assert.equal(bolt11Sats("lnbc0m1xyz"), 0);
+  for (const description of [undefined, 42, "{", "[]", "null", JSON.stringify({ kind: 9734, pubkey: "npub1x" }), JSON.stringify({ kind: 9734, pubkey: MIKA, tags: "x" })]) {
+    const tags = [["p", ME], ["bolt11", "lnbc21u1p4dv80"], ...(description === undefined ? [] : [["description", description]])];
+    assert.equal(zapRequest({ tags }), null);
+    const m = buildMessage({ ...ev(9735, { pubkey: "e".repeat(64) }), tags }, ME, lookup);
+    assert.equal(m.title, "Zap が届いたかもしれません");
+  }
+  const ok = zapRequest({ tags: [["description", JSON.stringify({ kind: 9734, pubkey: MIKA, content: "hi", tags: [["p", ME]] })]] });
+  assert.equal(ok.pubkey, MIKA);
+});
+
+test("出どころを確かめられなかった Zap は、送り主と金額を出さない", () => {
+  const request = { pubkey: MIKA, content: "ありがとう", kind: 9734, tags: [] };
+  const zap = { ...ev(9735, { pubkey: "e".repeat(64) }), tags: [["p", ME], ["e", NOTE], ["bolt11", "lnbc21u1p4dv80"], ["description", JSON.stringify(request)]] };
+  const m = buildMessage(zap, ME, lookup, { zapVerified: false });
+  assert.deepEqual(m, { type: "zap", title: "Zap が届いたかもしれません", body: "", url: `/thread/${NOTE}` });
+});
+
+test("e タグが 64 桁の hex でなければ、リンクは /alerts", () => {
+  const m = buildMessage(ev(7, { content: "+", tags: [["e", "../../etc"], ["p", ME]] }), ME, { ...lookup, note: () => assert.fail("取りに行かない") });
+  assert.equal(m.url, "/alerts");
+  assert.equal(m.body, "");
+  const reply = buildMessage({ ...ev(1, { content: "x", tags: [["e", NOTE], ["p", ME]] }), id: "bad" }, ME, lookup);
+  assert.equal(reply.url, "/alerts");
+  const zap = buildMessage({ ...ev(9735, { pubkey: "e".repeat(64) }), tags: [["p", ME], ["e", "x"], ["description", JSON.stringify({ kind: 9734, pubkey: MIKA, tags: [] })]] }, ME, lookup);
+  assert.equal(zap.url, "/alerts");
+});
+
+test("いいねのまとめ", () => {
+  assert.equal(buildReactionSummary("mika", 3, NOTE, lookup).title, "mikaさんほか 2 人がいいねしました");
+  assert.equal(buildReactionSummary("mika", 1, undefined, lookup).title, "mikaさんがいいねしました");
+  assert.equal(buildReactionSummary("mika", 1, undefined, lookup).url, "/alerts");
 });

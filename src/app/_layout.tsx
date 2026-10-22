@@ -166,7 +166,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         accessibilityRole="button"
         style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
       >
-        <Text style={{ color: colors.panel, fontSize: 16 }}>retry</Text>
+        <Text style={{ color: colors.panel, fontSize: 16 }}>もう一度</Text>
       </Pressable>
     </View>
   );

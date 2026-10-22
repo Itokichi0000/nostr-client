@@ -3,7 +3,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState } from "react";
-import { Image, Linking, Pressable, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
 
 import {
   addressKind,
@@ -16,7 +16,7 @@ import {
   type Block,
   type InlineSegment,
 } from "@/lib/content";
-import { openUrl } from "@/lib/openUrl";
+import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { fetchPreview, type LinkPreview } from "@/lib/ogp";
@@ -151,11 +151,11 @@ function AddressCard({ naddr }: { naddr: string }) {
       onPress={() =>
         isArticle
           ? router.push(`/article/${naddr}`)
-          : Linking.openURL(`https://njump.me/${naddr}`).catch(() => {})
+          : openUrl(`https://njump.me/${naddr}`)
       }
       className="overflow-hidden rounded-[14px] border border-line"
     >
-      {image ? (
+      {isHttpUrl(image) ? (
         <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
       ) : null}
       <View className="flex-row items-center gap-[8px] px-[10px] py-[8px]">

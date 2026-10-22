@@ -2,6 +2,8 @@
 // 反応・返信は NIP-65（kind 10002）の read リレーに、DM（NIP-17）は kind 10050 のリレーに届くので、そこも見張る
 import NDK, { NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
 
+import { VERIFY_ALL } from "./watcher.js";
+
 const DIRECTORY = ["wss://purplepag.es", "wss://directory.yabu.me"];
 const RELAY = /^wss?:\/\/[^\s]+$/;
 
@@ -19,7 +21,8 @@ export function inboxFromEvents(relayList, dmRelays) {
  * @returns {Promise<string[]>}
  */
 export async function lookupInbox(relays, pubkey) {
-  const ndk = new NDK({ explicitRelayUrls: [...new Set([...relays, ...DIRECTORY])], enableOutboxModel: false });
+  // 署名はすべて確かめる（NDK は既定だと、10 件確かめたあと 1 割しか確かめなくなる）
+  const ndk = new NDK({ explicitRelayUrls: [...new Set([...relays, ...DIRECTORY])], enableOutboxModel: false, ...VERIFY_ALL });
   try {
     await ndk.connect(4000).catch(() => {});
     const opts = { groupable: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY };

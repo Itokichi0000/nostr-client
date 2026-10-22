@@ -7,6 +7,7 @@ import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } 
 
 import { Avatar } from "@/components/Avatar";
 import { Loading } from "@/components/Cursor";
+import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { Gallery } from "@/components/note/Gallery";
 import { Inline } from "@/components/note/NoteContent";
@@ -17,6 +18,7 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
 import { BodyText, Txt, type Tone } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { explainReadonly } from "@/components/note/noteMenu";
 import { Alert } from "@/lib/alert";
 import { parseContent, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
@@ -128,15 +130,36 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
     );
   // いちばん新しい自分のメッセージにだけ「送信済み」を出す（全部に出すとうるさい）
   if (!last) return null;
+  const relays = m.relays ?? [];
   return (
-    <View className="flex-row items-center gap-[3px] px-[4px]">
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`送信済み${relays.length > 0 ? `、${relays.length} 個のリレーに届いた` : ""}`}
+      accessibilityHint="押すと、届いたリレーを見られます"
+      disabled={relays.length === 0}
+      onPress={() =>
+        openSheet({
+          title: `${relays.length} 個のリレーに届きました`,
+          header: (
+            <Txt tone="sub" className="px-[12px] pb-[6px] text-[12px] leading-[18px]">
+              相手がこのリレーから DM を読んでいれば届きます。相手に見えないときは、相手の DM 用リレー（kind 10050）を確かめてもらってください
+            </Txt>
+          ),
+          items: relays.map((url) => ({ label: hostOf(url), icon: "server" as const, onPress: () => void Clipboard.setStringAsync(url).then(() => toast("コピーしました")) })),
+        })
+      }
+      className="flex-row items-center gap-[3px] px-[4px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
       <Icon name="check" size={12} tone="sub" weight={2.4} />
       <Txt tone="sub" className="text-[11px]">
-        送信済み
+        送信済み{relays.length > 0 ? ` · ${relays.length} リレー` : ""}
       </Txt>
-    </View>
+    </Pressable>
   );
 }
+
+const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
 function Bubble({ m, mine, last, head, tail }: { m: DmMessage; mine: boolean; last: boolean; head: boolean; tail: boolean }) {
   const { colors } = useTheme();
@@ -183,8 +206,13 @@ function Bubble({ m, mine, last, head, tail }: { m: DmMessage; mine: boolean; la
           />
         ) : body ? (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body}`}
             onPress={failed ? () => openFailedMenu(m) : undefined}
-            onLongPress={() => Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"))}
+            onLongPress={() => {
+              feedback.tap();
+              void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました"));
+            }}
             delayLongPress={350}
             accessibilityHint="長押しでコピー"
             style={{
@@ -377,6 +405,16 @@ export default function DmChatScreen() {
       },
     ]);
 
+  // 相手の公開鍵が読めない URL（壊れたリンクなど）では、送れる入力欄を出さない
+  if (!peer)
+    return (
+      <ScreenFrame>
+        <Window title="メッセージ" onClose={goBack}>
+          <EmptyState title="相手が見つかりません" body="リンクが壊れているか、npub の形が正しくないようです" />
+        </Window>
+      </ScreenFrame>
+    );
+
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -440,8 +478,7 @@ export default function DmChatScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Zapを送る"
-              disabled={!canSign}
-              onPress={() => router.push({ pathname: "/zap", params: { pubkey: peer } })}
+              onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey: peer } }) : explainReadonly}
               hitSlop={4}
               className="h-[40px] w-[40px] items-center justify-center rounded-full bg-soft"
               style={({ pressed }) => ({ opacity: !canSign ? 0.45 : pressed ? 0.6 : 1 })}
@@ -490,9 +527,9 @@ export default function DmChatScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="スタンプ・絵文字"
-                disabled={!canSign}
-                onPress={openStamps}
+                onPress={canSign ? openStamps : explainReadonly}
                 hitSlop={6}
+                className="h-[40px] w-[34px] items-center justify-center"
                 style={{ opacity: canSign ? 1 : 0.45 }}
               >
                 <Icon name="smile" size={21} tone="sub" />
@@ -500,9 +537,9 @@ export default function DmChatScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="画像を送る"
-                disabled={!canSign || uploading}
-                onPress={attach}
+                onPress={!canSign ? explainReadonly : uploading ? () => toast("アップロードが終わるまで待ってください") : attach}
                 hitSlop={6}
+                className="h-[40px] w-[34px] items-center justify-center"
                 style={{ opacity: canSign && !uploading ? 1 : 0.45 }}
               >
                 <Icon name="image-plus" size={21} tone="sub" />
@@ -511,8 +548,8 @@ export default function DmChatScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="送信"
-              disabled={!canSign || !text.trim()}
-              onPress={() => send()}
+              disabled={!text.trim()}
+              onPress={canSign ? () => void send() : explainReadonly}
               className="h-[40px] w-[40px] items-center justify-center rounded-full bg-accent"
               style={({ pressed }) => ({ opacity: !canSign || !text.trim() ? 0.4 : pressed ? 0.7 : 1 })}
             >

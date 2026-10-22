@@ -1,0 +1,120 @@
+// Zap レシート（kind 9735）の出どころを確かめる。
+// NIP-57 では、レシートは受け取る人の LNURL サーバー（lud16 / lud06 の先）が署名する。
+// その nostrPubkey（/.well-known/lnurlp/<name> の応答）を取っておき、レシートの pubkey と比べる。
+// 確かめられなかったとき（kind 0 や LNURL が取れない）は null を返し、通知は金額と名前を出さない形にする
+import { HEX64 } from "./format.js";
+
+const TTL = 3600 * 1000; // 取れた nostrPubkey は 1 時間おぼえる
+const RETRY = 10 * 60 * 1000; // 取れなかったときは 10 分たったら取り直す
+const FETCH_MS = 5000;
+const MAX_BODY = 64 * 1024;
+const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+const IPV4 = /^\d+(\.\d+){3}$/;
+const publicHost = (host) => HOST.test(host) && !IPV4.test(host) && !host.endsWith(".local") && !host.endsWith(".localhost");
+
+const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+/** bech32（LNURL は URL を bech32 にしたもの）を読む。壊れていれば null */
+export function bech32Decode(input) {
+  const s = String(input ?? "");
+  if (s !== s.toLowerCase() && s !== s.toUpperCase()) return null;
+  const str = s.toLowerCase();
+  const pos = str.lastIndexOf("1");
+  if (pos < 1 || pos + 7 > str.length || str.length > 2000) return null;
+  const prefix = str.slice(0, pos);
+  const words = [];
+  for (const c of str.slice(pos + 1)) {
+    const v = CHARSET.indexOf(c);
+    if (v < 0) return null;
+    words.push(v);
+  }
+  if (polymod([...expand(prefix), ...words]) !== 1) return null;
+  const data = words.slice(0, -6);
+  // 5 ビットの並びを 8 ビットに戻す
+  const bytes = [];
+  let acc = 0;
+  let bits = 0;
+  for (const w of data) {
+    acc = (acc << 5) | w;
+    bits += 5;
+    while (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 0xff);
+    }
+  }
+  return { prefix, bytes: Uint8Array.from(bytes) };
+}
+
+function expand(prefix) {
+  const out = [];
+  for (const c of prefix) out.push(c.charCodeAt(0) >> 5);
+  out.push(0);
+  for (const c of prefix) out.push(c.charCodeAt(0) & 31);
+  return out;
+}
+
+function polymod(values) {
+  const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const b = chk >> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((b >> i) & 1) chk ^= GEN[i];
+  }
+  return chk >>> 0;
+}
+
+/** プロフィール（kind 0）の lud16 / lud06 から、LNURL の取り先（https のみ）を作る。作れなければ null */
+export function lnurlEndpoint({ lud16, lud06 } = {}) {
+  let url = null;
+  if (typeof lud16 === "string" && lud16.length <= 320) {
+    const m = /^([^@\s/]+)@([^@\s/]+)$/.exec(lud16.trim());
+    if (m && publicHost(m[2].toLowerCase())) url = `https://${m[2].toLowerCase()}/.well-known/lnurlp/${encodeURIComponent(m[1])}`;
+  }
+  if (!url && typeof lud06 === "string") {
+    const decoded = bech32Decode(lud06.trim());
+    if (decoded?.prefix === "lnurl") url = new TextDecoder().decode(decoded.bytes);
+  }
+  if (!url) return null;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || !publicHost(u.hostname) || u.username || u.password) return null;
+  return u.toString();
+}
+
+/**
+ * @param {{ fetchImpl?: typeof fetch, now?: () => number, log?: (...a: unknown[]) => void }} opts
+ */
+export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () => {} } = {}) {
+  /** @type {Map<string, { pubkey: string | null, at: number }>} */
+  const cache = new Map();
+
+  /** 受け取る人の LNURL サーバーの nostrPubkey。確かめられなければ null */
+  async function providerPubkey(ndk, owner) {
+    const hit = cache.get(owner);
+    if (hit && hit.at > now() - (hit.pubkey ? TTL : RETRY)) return hit.pubkey;
+    let pubkey = null;
+    try {
+      const ev = await ndk.fetchEvent({ kinds: [0], authors: [owner] }, { groupable: false });
+      const profile = JSON.parse(ev?.content ?? "{}");
+      const endpoint = lnurlEndpoint(profile ?? {});
+      if (endpoint) {
+        const res = await fetchImpl(endpoint, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(FETCH_MS) });
+        const text = res.ok ? await res.text() : "";
+        const json = text.length <= MAX_BODY ? JSON.parse(text || "{}") : {};
+        if (json && json.allowsNostr !== false && typeof json.nostrPubkey === "string" && HEX64.test(json.nostrPubkey)) pubkey = json.nostrPubkey;
+      }
+    } catch (e) {
+      log(`[zap] ${owner.slice(0, 8)}… の LNURL を確かめられませんでした：${e?.message ?? e}`);
+    }
+    cache.set(owner, { pubkey, at: now() });
+    if (cache.size > 500) cache.delete(cache.keys().next().value);
+    return pubkey;
+  }
+
+  return { providerPubkey, cache };
+}

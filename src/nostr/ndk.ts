@@ -1,11 +1,16 @@
-import NDK from "@nostr-dev-kit/ndk";
+import NDK, { type NDKEvent, type NDKRelay } from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { createCacheAdapter } from "./cache";
-import { verifyInSlices } from "./sigQueue";
+import { hideEvent } from "./hidden";
+import { quarantineRelay } from "./relayUse";
+import { markForged, verifyInSlices } from "./sigQueue";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
+
+/** 偽の署名のイベントをこれだけ送ってきたリレーは、このセッションのあいだ切る */
+const FORGED_LIMIT = 3;
 
 const hostOf = (url: string) => {
   try {
@@ -45,8 +50,25 @@ function createNdk(): NDK {
     clientName: "noroshi",
     // 署名の確かめを少しずつに分ける（たくさん届いても画面が固まらないように）
     signatureVerificationFunction: verifyInSlices,
+    // NDK は既定で、リレーを信用するほど確かめる割合を 1 割まで減らす。全部確かめる（後回しなので重くない）
+    initialValidationRatio: 1,
+    lowestValidationRatio: 1,
+    // あとから足したリレー（DM 用・NIP-65 など）は、NDK の既定の計算だと割合が NaN になって一切確かめなくなる。いつも 1
+    validationRatioFn: () => 1,
   });
   ndk.cacheAdapter = createCacheAdapter(ndk);
+  // 偽の署名のイベント：覚えておいて使わず、一覧から隠し、端末のキャッシュからも消す。
+  // 同じリレーから何度も来るなら、そのリレーはこのセッションのあいだ切る（1 回で切ると、たった 1 つのリレーしかないときに何も読めなくなる）
+  const forgedFrom = new Map<string, number>();
+  ndk.on("event:invalid-sig", (event: NDKEvent, relay?: NDKRelay) => {
+    markForged(event.id);
+    hideEvent(event.id);
+    ndk.cacheAdapter?.deleteEventIds?.([event.id]);
+    if (!relay) return;
+    const n = (forgedFrom.get(relay.url) ?? 0) + 1;
+    forgedFrom.set(relay.url, n);
+    if (n >= FORGED_LIMIT) quarantineRelay(relay.url);
+  });
   return ndk;
 }
 

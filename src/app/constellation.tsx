@@ -2,7 +2,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
+import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import Svg, { Circle, Defs, Line, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { Avatar } from "@/components/Avatar";
@@ -104,14 +104,29 @@ const Sky = memo(function Sky({ width, height, placed }: { width: number; height
   );
 });
 
-function StarLabel({ pubkey }: { pubkey: string }) {
-  const profile = useProfileValue(pubkey);
+/** 空の上の星（アイコン）。名前を読み上げに入れる */
+function StarDot({ star, rank, labeled }: { star: Placed; rank: number; labeled: boolean }) {
+  const profile = useProfileValue(star.pubkey);
+  const name = displayName(profile, star.pubkey);
   return (
-    <View className="mt-[3px] rounded-full px-[7px] py-[1px]" style={{ backgroundColor: "rgba(20,10,45,0.6)" }}>
-      <Txt className="text-[10.5px] font-bold" style={{ color: "#ffe7cc" }} numberOfLines={1}>
-        {displayName(profile, pubkey)}
-      </Txt>
-    </View>
+    <>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${name}、${rank} 番目に明るい星。あなたから ${star.given}、あなたへ ${star.received}`}
+        onPress={() => router.push(`/user/${star.pubkey}`)}
+        hitSlop={6}
+        style={{ borderRadius: star.size / 2, boxShadow: `0 0 ${Math.round(8 + 10 * star.glow)}px rgba(255,170,90,${star.glow.toFixed(2)})` }}
+      >
+        <Avatar pubkey={star.pubkey} size={star.size} border={rank <= 3 ? "accent" : "line"} />
+      </Pressable>
+      {labeled ? (
+        <View className="mt-[3px] rounded-full px-[7px] py-[1px]" style={{ backgroundColor: "rgba(20,10,45,0.6)" }}>
+          <Txt className="text-[10.5px] font-bold" style={{ color: "#ffe7cc" }} numberOfLines={1}>
+            {name}
+          </Txt>
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -147,6 +162,8 @@ export default function ConstellationScreen() {
   const [width, setWidth] = useState(0);
   const height = Math.round(Math.min(Math.max(width * 1.05, 340), 560));
   const placed = useMemo(() => (width > 0 ? place(stars, width, height) : []), [stars, width, height]);
+  // 「視差効果を減らす」がオンなら、星を順に浮かび上がらせずにそのまま出す
+  const reduced = useReducedMotion();
 
   return (
     <ScreenFrame>
@@ -159,19 +176,10 @@ export default function ConstellationScreen() {
                 {placed.map((s, i) => (
                   <Animated.View
                     key={s.pubkey}
-                    entering={FadeIn.delay(120 + i * 45).duration(380)}
+                    entering={reduced ? undefined : FadeIn.delay(120 + i * 45).duration(380)}
                     style={{ position: "absolute", left: s.x - 50, top: s.y - s.size / 2, width: 100, alignItems: "center" }}
                   >
-                    <Pressable
-                      accessibilityRole="link"
-                      accessibilityLabel={`${i + 1} 番目に明るい星`}
-                      onPress={() => router.push(`/user/${s.pubkey}`)}
-                      hitSlop={6}
-                      style={{ borderRadius: s.size / 2, boxShadow: `0 0 ${Math.round(8 + 10 * s.glow)}px rgba(255,170,90,${s.glow.toFixed(2)})` }}
-                    >
-                      <Avatar pubkey={s.pubkey} size={s.size} border={i < 3 ? "accent" : "line"} />
-                    </Pressable>
-                    {i < LABELED ? <StarLabel pubkey={s.pubkey} /> : null}
+                    <StarDot star={s} rank={i + 1} labeled={i < LABELED} />
                   </Animated.View>
                 ))}
                 {me ? (

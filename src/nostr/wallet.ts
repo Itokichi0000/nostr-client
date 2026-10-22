@@ -24,11 +24,14 @@ let wallet: NDKNWCWallet | null = null;
 
 async function open(uri: string): Promise<NDKNWCWallet> {
   const w = new NDKNWCWallet(ndk, { pairingCode: uri, timeout: 30_000 });
-  const info = await w.getInfo().catch(() => undefined);
-  const balanceOk = await w.updateBalance().then(
-    () => true,
-    () => false,
-  );
+  // 2 つの問い合わせは同時に出す（順に待つと、つなぐのに 2 倍かかっていた）
+  const [info, balanceOk] = await Promise.all([
+    w.getInfo().catch(() => undefined),
+    w.updateBalance().then(
+      () => true,
+      () => false,
+    ),
+  ]);
   // どちらにも返事がなければ、つながっていない（接続文字列の誤り・ウォレットが止まっている）
   if (!info && !balanceOk) throw new Error("ウォレットから返事がありません。接続文字列と、ウォレットが動いているかを確かめてください");
   useWallet.setState({
@@ -92,8 +95,41 @@ const UNCERTAIN_MS = 10 * 60_000;
 /** 送っている最中の相手（連打で二重に送らない） */
 const sending = new Set<string>();
 
-/** Zap を送る（NIP-57）。target は投稿か人 */
-export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment: string): Promise<void> {
+// ---- 速さのための下ごしらえ ----
+
+/** 受け取る人の LNURL（lud16 の .well-known/lnurlp）の返事を覚えておく時間 */
+const LNURL_TTL_MS = 10 * 60_000;
+const lnurlCache = new Map<string, { at: number; body: string; status: number }>();
+const LNURLP = /^https:\/\/[^/?#]+\/\.well-known\/lnurlp\/[^/?#]+$/;
+
+/**
+ * NDK が Zap のときに使う fetch。LNURL の問い合わせ（金額の決まっていない GET）だけを 10 分覚えて、
+ * 同じ人へ続けて Zap するときに待たないようにする。請求書の取得（金額つき）は毎回取りに行く
+ */
+async function zapFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  if (!LNURLP.test(url) || (init?.method && init.method !== "GET")) return fetch(input, init);
+  const hit = lnurlCache.get(url);
+  if (hit && Date.now() - hit.at < LNURL_TTL_MS) return new Response(hit.body, { status: hit.status, headers: { "content-type": "application/json" } });
+  const res = await fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(8000) });
+  const body = await res.text();
+  if (res.status === 200) lnurlCache.set(url, { at: Date.now(), body, status: res.status });
+  return new Response(body, { status: res.status, headers: { "content-type": "application/json" } });
+}
+ndk.httpFetch = zapFetch;
+
+/** Zap の画面を開いたとき・⚡ を長押ししたとき：相手の LNURL を先に取りに行く（押してから待たないように） */
+export function prefetchZap(lud16?: string | null) {
+  if (typeof lud16 !== "string" || !lud16.includes("@") || lud16.startsWith("LNURL")) return;
+  const [name, domain] = lud16.split("@");
+  if (!name || !domain || /[/?#\s]/.test(domain)) return;
+  void zapFetch(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`).catch(() => {});
+}
+
+export type ZapStep = "invoice" | "pay" | "done";
+
+/** Zap を送る（NIP-57）。target は投稿か人。onStep で進み具合（請求書の取得 → 支払い）を知らせる */
+export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment: string, onStep?: (s: ZapStep) => void): Promise<void> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   const key = "kind" in target ? target.id : target.pubkey;
   if (sending.has(key)) throw new Error("この相手への Zap を送っているところです");
@@ -104,20 +140,24 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
   }
   sending.add(key);
   try {
-    await zapOnce(target, sats, comment, key);
+    await zapOnce(target, sats, comment, key, onStep);
   } finally {
     sending.delete(key);
   }
 }
 
-async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string, key: string): Promise<void> {
+async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string, key: string, onStep?: (s: ZapStep) => void): Promise<void> {
   if (!wallet) await loadWallet();
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
 
+  onStep?.("invoice");
   const zapper = new NDKZapper(target, sats * 1000, "msat", {
     comment: comment.trim() || undefined,
-    lnPay: (payment) => w.lnPay(payment),
+    lnPay: (payment) => {
+      onStep?.("pay");
+      return w.lnPay(payment);
+    },
   });
   // 署名（リモート署名なら署名アプリ）・請求書の取得・支払いのどこかで止まっても、待ち続けない
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,8 +172,10 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
   const paid = [...results.values()].some((r) => r && !(r instanceof Error));
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");
 
+  onStep?.("done");
   if ("kind" in target) bumpZapStats(target.id, sats);
-  refreshBalance();
+  // 残高の取り直しは待たない
+  void refreshBalance();
 }
 
 /** 投稿に貼られたライトニングの請求書（BOLT11）を NWC のウォレットで払う */

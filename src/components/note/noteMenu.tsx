@@ -48,7 +48,7 @@ export function noteLink(event: NDKEvent): string {
 export function openRepostMenu(event: NDKEvent) {
   const reposted = useStatsStore.getState().byId[event.id]?.repostedByMe;
   openSheet({
-    title: "repost",
+    title: "リポスト",
     items: [
       reposted
         ? {
@@ -210,7 +210,7 @@ const REPORT_REASONS: { id: ReportReason; label: string }[] = [
 /** 通報（NIP-56）。理由を選ぶ。通報は公開されるイベントなので、そのことを書いておく */
 function openReportMenu(event: NDKEvent) {
   openSheet({
-    title: "report",
+    title: "通報",
     items: REPORT_REASONS.map((r) => ({
       label: r.label,
       icon: "flag",
