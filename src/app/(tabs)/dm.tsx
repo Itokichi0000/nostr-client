@@ -13,7 +13,7 @@ import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { useRelayCount } from "@/hooks/useRelayCount";
+import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime, shortNpub } from "@/lib/format";
 import { resolvePubkey } from "@/nostr/actions";
@@ -111,7 +111,7 @@ export default function DmListScreen() {
   const canSign = useCanSign();
   const state = useDmStore();
   const muted = useMutedPubkeys();
-  const relayCount = useRelayCount();
+  const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();
   // 引っぱって更新したあいだだけくるくるを出す
   const [pulled, setPulled] = useState(false);

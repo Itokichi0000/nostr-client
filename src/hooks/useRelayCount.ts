@@ -32,3 +32,23 @@ export function useConnectedRelays(): string[] {
 export function useRelayCount(): number {
   return useConnectedRelays().length;
 }
+
+/**
+ * 1 つでもリレーにつながっているか。一覧の画面は「つながっていない」の案内にしか使わないので、
+ * 数ではなくこれを使う（公開リレーでは一時的なリレーの出入りが多く、数を見ると出入りのたびに一覧ごと描き直していた）
+ */
+export function useAnyRelayConnected(): boolean {
+  const [any, setAny] = useState(() => ndk.pool.connectedRelays().length > 0);
+  useEffect(() => {
+    const update = () => setAny(ndk.pool.connectedRelays().length > 0);
+    ndk.pool.on("relay:connect", update);
+    ndk.pool.on("relay:disconnect", update);
+    const id = setInterval(update, 5000);
+    return () => {
+      ndk.pool.off("relay:connect", update);
+      ndk.pool.off("relay:disconnect", update);
+      clearInterval(id);
+    };
+  }, []);
+  return any;
+}

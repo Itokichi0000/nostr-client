@@ -16,7 +16,7 @@ import {
 } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
-import { DEV_RELAY_URL } from "@/config/relays";
+import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
@@ -310,7 +310,8 @@ let heldRelays: string[] = [];
 function keepDmRelays(urls: string[]) {
   for (const url of urls) {
     holdRelay(url, "dm");
-    heldRelays.push(url);
+    // 作り直すたびに足さない（裏から戻るたびに伸びていた）
+    if (!heldRelays.includes(url)) heldRelays.push(url);
   }
   reauthIfDeclined(urls);
 }
@@ -547,44 +548,69 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
 }
 
+/** 一覧が 1 つ届いてから、もっと新しい版を待つ時間（全部のリレーの返事はそろうまで長いので待たない） */
+const LIST_GRACE_MS = 1200;
+
 /**
- * DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。
- * リレーが「ない」と答えきった（EOSE）ときは null。返事がそろう前に時間切れなら InboxLookupError
- * （時間切れを「ない」と取りちがえると、相手の DM 用リレーとは別のところへ送って「送信済み」になってしまう）
+ * DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。見つからなければ null、調べられなければ InboxLookupError。
+ * - 一覧が届いたら、少しだけ新しい版を待ってから使う（NDK の「終わり」は半分以上のリレーの返事を待つので、公開リレーでは遅い）
+ * - 時間切れでも、届いていればそれを使う
+ * - 何も届かないときは、2 つ以上（または半分以上）のリレーが「ない」と答えていれば null（一覧がない人）。
+ *   それより少ないときは InboxLookupError（時間切れを「ない」と取りちがえると、相手の DM 用リレーとは別のところへ送ってしまう）
  */
 function dmRelayList(pubkey: string): Promise<string[] | null> {
   return new Promise((resolve, reject) => {
     let best: NDKEvent | null = null;
     let finished = false;
+    let grace: ReturnType<typeof setTimeout> | null = null;
+    const subs: NDKSubscription[] = [];
+    let eosed = 0;
     const finish = (fn: () => void) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      sub.stop();
+      if (grace) clearTimeout(grace);
+      for (const sub of subs) sub.stop();
       fn();
     };
-    const sub = ndk.subscribe(
-      { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] },
-      {
-        closeOnEose: true,
-        groupable: false,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e: NDKEvent) => {
-          if (!best || (best.created_at ?? 0) < (e.created_at ?? 0)) best = e;
-        },
-        onEose: () => {
-          // 偽の署名の一覧は土台にしない（いちばん新しいものが偽物なら、一覧がないものとして扱う）
-          const found = best;
-          finish(() =>
-            (found ? verified(found) : Promise.resolve(false)).then((ok) => {
-              if (!ok || !found) return resolve(null);
-              resolve([...new Set(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))]);
-            }),
-          );
-        },
+    const settle = () =>
+      finish(() => {
+        const found = best;
+        // 偽の署名の一覧は土台にしない（いちばん新しいものが偽物なら、一覧がないものとして扱う）
+        (found ? verified(found) : Promise.resolve(false)).then((ok) => {
+          if (!ok || !found) return resolve(null);
+          resolve([...new Set(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))]);
+        });
+      });
+    const filter: NDKFilter = { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] };
+    const opts: NDKSubscriptionOptions = {
+      closeOnEose: true,
+      groupable: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      onEvent: (e: NDKEvent) => {
+        if (!best || (best.created_at ?? 0) < (e.created_at ?? 0)) best = e;
+        if (!grace) grace = setTimeout(settle, LIST_GRACE_MS);
       },
-    );
-    const timer = setTimeout(() => finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした"))), LOOKUP_MS);
+      onEose: () => {
+        eosed += 1;
+        if (eosed >= subs.length) settle();
+      },
+    };
+    // NDK の探し方（相手の NIP-65 の書き込みリレー・つないでいるリレー）に加えて、
+    // リレー一覧を集めている索引リレー（purplepag.es など）とアプリのリレーにも同時に聞く（相手の NIP-65 がわからないと、NDK だけでは見つけられないことがある）
+    subs.push(ndk.subscribe(filter, opts));
+    const { relayMode, relays } = usePrefs.getState();
+    if (relayMode !== "dev") {
+      const extra = [...new Set([...METADATA_RELAYS, ...relays].map(norm))];
+      subs.push(ndk.subscribe(filter, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(extra, ndk) }));
+    }
+    const timer = setTimeout(() => {
+      if (best) return settle();
+      const answered = subs.reduce((n, sub) => n + sub.eosesSeen.size, 0);
+      const asked = subs.reduce((n, sub) => n + (sub.relayFilters?.size ?? 0), 0);
+      if (answered >= 2 || (asked > 0 && answered * 2 >= asked)) return settle();
+      finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした")));
+    }, LOOKUP_MS);
   });
 }
 

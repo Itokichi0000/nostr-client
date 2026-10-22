@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip04, nip17, nip19, nip44, nip59 } from "nostr-tools";
-import WebSocket from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 
 import { fakeBolt11 } from "../fake-bolt11.mjs";
 
@@ -28,6 +28,9 @@ const AUTH_RELAY_PORT = 7782;
 const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
 /** だれも待っていないリレー（届かない DM 用リレーのまね） */
 const DEAD_RELAY = "ws://localhost:7799";
+/** つながるけれど何も返さないリレー（公開リレーによくある、返事の遅いリレーのまね） */
+const SILENT_RELAY_PORT = 7786;
+const SILENT_RELAY = `ws://localhost:${SILENT_RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 
@@ -176,6 +179,20 @@ async function query(filter) {
     };
     socket.on("message", onMessage);
     socket.send(JSON.stringify(["REQ", id, filter]));
+  });
+}
+/** テスト用リレーが受け取った REQ の合計 */
+async function reqCount() {
+  return new Promise((resolve) => {
+    const on = (d) => {
+      const m = JSON.parse(String(d));
+      if (m[0] === "STATS") {
+        socket.off("message", on);
+        resolve(m[1].reqs);
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["STATS"]));
   });
 }
 /** 署名済みのイベントをそのまま送る（DM の封筒など） */
@@ -911,6 +928,74 @@ test("DM：自分の DM 用リレーが認証を求めても、届いた DM を�
   return page;
 });
 
+test("DM：返事をしないリレーが混ざっていても、相手の DM 用リレーを調べて送れる", async () => {
+  const me = user("e2e-dmsilent-me");
+  const peer = user("e2e-dmsilent-peer");
+  const listed = user("e2e-dmsilent-listed");
+  await profile(peer);
+  await profile(listed);
+  await dmRelays(listed, [RELAY]);
+  // peer は DM 用リレーの一覧を出していない（ほかのリレーが「ない」と答えきるまで待つと、返事をしないリレーのせいで時間切れになる）
+  // 自分の DM 用リレーに、返事をしないリレーを入れる（つないだままになり、問い合わせがそこにも行く）
+  await dmRelays(me, [RELAY, SILENT_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await sleep(1500);
+  await page.getByLabel("メッセージ", { exact: true }).fill("返事の遅いリレーがあっても");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "返事の遅いリレーがあっても"),
+    "返事をしないリレーが混ざると、相手に届かない",
+    25_000,
+  );
+  if (await visible(page, /調べられませんでした/)) throw new Error("相手の DM 用リレーを「調べられなかった」ことにしている");
+  await until(() => visible(page, "送信済み"), "届いたのに「送信済み」にならない");
+  await until(() => visible(page, /公開していません/), "一覧のない相手なのに、注意が出ない");
+  // 一覧を出している人には、その一覧のリレーへ送れる
+  await page.goto(`${BASE}/dm/${listed.pk}`);
+  await sleep(1500);
+  await page.getByLabel("メッセージ", { exact: true }).fill("一覧のある相手へ");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [1059], "#p": [listed.pk] })).some((w) => nip17.unwrapEvent(w, listed.sk).content === "一覧のある相手へ"),
+    "一覧のある相手に届かない",
+    25_000,
+  );
+  return page;
+});
+
+test("一時的につないで外したリレーがまたつながっても、購読を全部作り直さない（使うほど重くならない）", async () => {
+  // 公開リレーでは、NDK がほかの人のリレーを一時的につないで 30 秒で外し、また必要になるとつなぐ。
+  // それを「つなぎ直し」と取りちがえると、タイムライン・通知・DM の購読を何度も作り直して重くなる。
+  // ここでは、DM の送り先（自分のふだんのリレーにない相手の DM 用リレー）で同じことを起こす
+  const me = user("e2e-storm-me");
+  const peer = user("e2e-storm-peer");
+  await profile(peer);
+  await dmRelays(peer, [AUTH_RELAY]);
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  const sendOne = async (text) => {
+    await page.getByLabel("メッセージ", { exact: true }).fill(text);
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(
+      () => withAuth(peer, async (r) => (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === text)),
+      "DM が届かない",
+      20_000,
+    );
+  };
+  await sendOne("1 通目");
+  // 送り終わると、送り先のリレーは外される
+  await sleep(3000);
+  const before = await reqCount();
+  await sendOne("2 通目（外したリレーにまたつなぐ）");
+  await sleep(6000);
+  const extra = (await reqCount()) - before;
+  if (process.env.E2E_TRACE) log(`      作り直しで増えた REQ：${extra}`);
+  // 直す前は、通知と DM の購読を作り直して 3 つ増えていた（ホームを開いていればもっと）。直したあとは 0
+  if (extra > 1) throw new Error(`送り先のリレーにまたつないだだけで、ふだんのリレーに ${extra} 個の購読を作り直した`);
+  return page;
+});
+
 test("DM：送れなかったメッセージは消えずに残り、押すと送り直せる", async () => {
   const me = user("e2e-dmfail-me");
   const peer = user("e2e-dmfail-peer");
@@ -1084,6 +1169,9 @@ async function main() {
   const server = await serve();
   relayProc = await startRelay();
   const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
+  // 何も返さないリレー
+  const silentRelay = new WebSocketServer({ port: SILENT_RELAY_PORT });
+  silentRelay.on("connection", (ws) => ws.on("message", () => {}));
   await openSocket();
   browser = await chromium.launch();
   let failed = 0;
@@ -1111,6 +1199,7 @@ async function main() {
   socket.close();
   relayProc.kill();
   authRelayProc.kill();
+  silentRelay.close();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);
   process.exit(failed === 0 ? 0 : 1);

@@ -16,7 +16,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { useRelayCount } from "@/hooks/useRelayCount";
+import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
@@ -205,7 +205,7 @@ export default function AlertsScreen() {
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
-  const relayCount = useRelayCount();
+  const relayCount = useAnyRelayConnected() ? 1 : 0;
   const newCount = useNewAlertCount();
   const muted = useMutedPubkeys();
   const [filter, setFilter] = useState<Filter>("all");

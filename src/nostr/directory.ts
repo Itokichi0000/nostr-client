@@ -11,6 +11,31 @@ const requested = new Set<string>();
 /** 読み込んだプロフィールの作成時刻（古いものが後から届いても上書きしない） */
 const seenAt = new Map<string, number>();
 
+/**
+ * 届いたプロフィールは、まとめて置き場に入れる。置き場は 1 件入れるたびに全員分の Map を作り直すので、
+ * フォロー数百人分を 1 件ずつ入れると、そのたびに全部の名前・アイコンが描き直されて重かった
+ */
+const pendingProfiles = new Map<string, NDKUserProfile>();
+let profileTimer: ReturnType<typeof setTimeout> | null = null;
+const PROFILE_FLUSH_MS = 150;
+
+function flushProfiles() {
+  profileTimer = null;
+  if (pendingProfiles.size === 0) return;
+  const batch = [...pendingProfiles];
+  pendingProfiles.clear();
+  const now = Math.floor(Date.now() / 1000);
+  useUserProfilesStore.setState((state) => {
+    const profiles = new Map(state.profiles);
+    const lastFetchedAt = new Map(state.lastFetchedAt);
+    for (const [pubkey, profile] of batch) {
+      profiles.set(pubkey, profile);
+      lastFetchedAt.set(pubkey, now);
+    }
+    return { profiles, lastFetchedAt };
+  });
+}
+
 /** まだ読み込んでいない人のプロフィールを取りに行く（同じ人は 1 回だけ） */
 export function preloadProfiles(pubkeys: Iterable<string>) {
   const fresh = [...pubkeys].filter((p) => !requested.has(p));
@@ -28,7 +53,8 @@ export function preloadProfiles(pubkeys: Iterable<string>) {
           if (at < (seenAt.get(event.pubkey) ?? 0)) return;
           seenAt.set(event.pubkey, at);
           try {
-            useUserProfilesStore.getState().setProfile(event.pubkey, profileFromEvent(event));
+            pendingProfiles.set(event.pubkey, profileFromEvent(event));
+            if (!profileTimer) profileTimer = setTimeout(flushProfiles, PROFILE_FLUSH_MS);
           } catch {
             // 壊れたプロフィールは無視する
           }

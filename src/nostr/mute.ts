@@ -52,6 +52,20 @@ export async function unmute(pubkey: string) {
   }
 }
 
+/** リポストの中身（作者と本文）。一覧を描き直すたびに JSON を読み直さないよう、イベントごとに覚えておく */
+const repostInner = new WeakMap<NDKEvent, { pubkey?: string; content?: string } | null>();
+function innerOf(event: NDKEvent): { pubkey?: string; content?: string } | null {
+  if (repostInner.has(event)) return repostInner.get(event) ?? null;
+  let inner: { pubkey?: string; content?: string } | null = null;
+  try {
+    inner = JSON.parse(event.content) as { pubkey?: string; content?: string };
+  } catch {
+    inner = null;
+  }
+  repostInner.set(event, inner);
+  return inner;
+}
+
 /** 表示してよい投稿なら true */
 export function useMuteFilter(): (event: NDKEvent) => boolean {
   const words = usePrefs((s) => s.mutedWords);
@@ -64,12 +78,7 @@ export function useMuteFilter(): (event: NDKEvent) => boolean {
       let text = event.content;
       // リポストは中の投稿（元の作者と本文）で判断する（JSON のまま比べると "kind" などの文字に当たる）
       if (event.kind === NDKKind.Repost || event.kind === NDKKind.GenericRepost) {
-        let inner: { pubkey?: string; content?: string } | null = null;
-        try {
-          inner = JSON.parse(event.content) as { pubkey?: string; content?: string };
-        } catch {
-          inner = null;
-        }
+        const inner = innerOf(event);
         const author = inner?.pubkey ?? event.tags.filter((t) => t[0] === "p" && t[1]).at(-1)?.[1];
         if (author && pubkeys.has(author)) return false;
         text = typeof inner?.content === "string" ? inner.content : "";

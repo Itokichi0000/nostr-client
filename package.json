@@ -67,6 +67,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "e2e": "node scripts/e2e/run.mjs",
+    "soak": "node scripts/soak.mjs",
     "dev-relay": "node scripts/dev-relay.mjs"
   },
   "private": true,

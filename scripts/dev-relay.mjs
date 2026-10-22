@@ -53,6 +53,8 @@ function query(filters) {
 }
 
 const wss = new WebSocketServer({ port: PORT });
+/** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
+let reqTotal = 0;
 /** @type {Map<import("ws").WebSocket, Map<string, object[]>>} */
 const subs = new Map();
 
@@ -110,11 +112,17 @@ wss.on("connection", (ws) => {
         if (filters.some((f) => !(f["#p"]?.length === 1 && f["#p"][0] === authed)))
           return send(["CLOSED", subId, "restricted: you can only read your own DMs"]);
       }
+      reqTotal += 1;
       subs.get(ws).set(subId, filters);
       for (const e of query(filters)) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);
+    } else if (type === "STATS") {
+      // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
+      let open = 0;
+      for (const clientSubs of subs.values()) open += clientSubs.size;
+      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal }]);
     } else if (type === "COUNT") {
       const [subId, ...filters] = rest;
       send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);

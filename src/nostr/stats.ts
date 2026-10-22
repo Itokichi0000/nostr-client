@@ -1,5 +1,5 @@
 // 投稿ごとの反応の数（返信・リポスト・いいね・Zap）。表示中の投稿 ID をまとめて 1 回の購読で数える
-import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKSubscription, type NDKSubscriptionOptions } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
 import { isHttpUrl } from "@/lib/openUrl";
@@ -89,8 +89,36 @@ function scheduleFlush() {
   if (!flushTimer) flushTimer = setTimeout(flushNow, FLUSH_MS);
 }
 
+/** 数えている投稿（入れた順）。上限を超えたら古いものから忘れる（一覧から落ちた投稿の数を持ち続けない） */
 const watched = new Set<string>();
-const counted = new Set<string>();
+/** 投稿ごとの、数えた反応の id（同じ反応をいくつものリレーから受け取っても 1 回だけ数える） */
+const countedBy = new Map<string, Set<string>>();
+/** 自分で送った反応（先に数へ足したもの。あとで届いても数えない） */
+const mine = new Set<string>();
+/** 数えておく投稿の数の上限。一覧の上限（useNoteFeed の MAX_EVENTS）より十分大きく */
+const MAX_WATCHED = 2000;
+const FORGET_AT_ONCE = 400;
+
+/** 古い投稿の数を忘れる（数えた反応の記録も一緒に。また出てきたら数え直す） */
+function forgetOldest() {
+  if (watched.size <= MAX_WATCHED) return;
+  const drop: string[] = [];
+  for (const id of watched) {
+    drop.push(id);
+    if (drop.length >= FORGET_AT_ONCE) break;
+  }
+  for (const id of drop) {
+    watched.delete(id);
+    countedBy.delete(id);
+    optimisticZaps.delete(id);
+  }
+  if (pending) for (const id of drop) delete pending[id];
+  useStatsStore.setState((st) => {
+    const byId = { ...st.byId };
+    for (const id of drop) delete byId[id];
+    return { byId };
+  });
+}
 
 /** 数え直した回数。前のアカウントのときに始めた購読から遅れて届いた反応は数えない */
 let generation = 0;
@@ -102,14 +130,18 @@ export function resetStats() {
   flushTimer = null;
   pending = null;
   watched.clear();
-  counted.clear();
+  countedBy.clear();
+  mine.clear();
   optimisticZaps.clear();
+  stopAllStatsSubs();
   useStatsStore.setState({ byId: {} });
 }
 
 /** 自分で送った反応を、あとで購読から届いたときに二重に数えないようにする */
 export function markCounted(eventId: string) {
-  counted.add(eventId);
+  mine.add(eventId);
+  // 自分の反応は少ないが、念のため増え続けないようにする
+  if (mine.size > 2000) mine.delete(mine.values().next().value as string);
 }
 
 /**
@@ -147,9 +179,11 @@ function targetIds(event: NDKEvent): string[] {
 
 function apply(event: NDKEvent, me: string | null) {
   const targets = targetIds(event);
-  if (targets.length === 0 || counted.has(event.id)) return;
-  counted.add(event.id);
-  if (targets.length === 0) return;
+  if (targets.length === 0 || mine.has(event.id)) return;
+  const seen = countedBy.get(targets[0]) ?? new Set<string>();
+  if (seen.has(event.id)) return;
+  seen.add(event.id);
+  countedBy.set(targets[0], seen);
 
   {
     for (const id of targets) {
@@ -199,42 +233,93 @@ function apply(event: NDKEvent, me: string | null) {
   scheduleFlush();
 }
 
+/**
+ * 数える問い合わせは、同時にこの数まで（1 つの問い合わせは自分の分と合わせて 2 本）。
+ * 引っぱって更新などで一度に何百も出すと、リレーの同時購読の上限（20 ほど）に当たって断られ、終わらない購読が残っていた
+ */
+const MAX_IN_FLIGHT = 4;
+/** 返事がそろわなくても、この時間で問い合わせを閉じる（断ったリレーは EOSE を返さないので、閉じないと残り続ける） */
+const STATS_TIMEOUT_MS = 12_000;
+type Job = { chunk: string[]; me: string | null; gen: number };
+const jobs: Job[] = [];
+const running = new Set<() => void>();
+
+function stopAllStatsSubs() {
+  jobs.length = 0;
+  for (const stop of [...running]) stop();
+}
+
+function runJobs() {
+  while (running.size < MAX_IN_FLIGHT && jobs.length > 0) {
+    const job = jobs.shift()!;
+    if (job.gen !== generation) continue;
+    // 待っているあいだに忘れた投稿は聞かない
+    const chunk = job.chunk.filter((id) => watched.has(id));
+    if (chunk.length === 0) continue;
+    const subs: NDKSubscription[] = [];
+    let open = 0;
+    let done = false;
+    const stop = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      for (const sub of subs) sub.stop();
+      running.delete(stop);
+      runJobs();
+    };
+    const opts: NDKSubscriptionOptions = {
+      closeOnEose: true,
+      groupable: false,
+      // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
+      // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
+      skipVerification: true,
+      // 数えるだけの反応は端末のキャッシュに残さず、キャッシュも読まない（iPhone 版の SQLite が
+      // 何十万件にふくらみ、読むたびに遅くなっていた）
+      cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      dontSaveToCache: true,
+      onEvent: (event: NDKEvent) => {
+        if (job.gen === generation) apply(event, job.me);
+      },
+      onEose: () => {
+        open -= 1;
+        if (open <= 0) stop();
+      },
+    };
+    subs.push(
+      ndk.subscribe(
+        {
+          kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
+          "#e": chunk,
+          limit: 2000,
+        },
+        opts,
+      ),
+    );
+    // 自分の反応は別に聞く（人気の投稿で上の結果が切れても「いいね済み」がわかるように）
+    // 自分の反応は、取り消すときに消すイベントの id になるので確かめる（偽物を信じると、押したときに他人の id の削除を署名してしまう）
+    if (job.me)
+      subs.push(
+        ndk.subscribe(
+          { kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [job.me], "#e": chunk },
+          { ...opts, skipVerification: false },
+        ),
+      );
+    open = subs.length;
+    const timer = setTimeout(stop, STATS_TIMEOUT_MS);
+    running.add(stop);
+  }
+}
+
 /** まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む */
 export function watchStats(ids: string[], me: string | null) {
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
   const gen = generation;
-  const opts = {
-    closeOnEose: true,
-    groupable: false,
-    // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
-    // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
-    skipVerification: true,
-    cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-    onEvent: (event: NDKEvent) => {
-      if (gen === generation) apply(event, me);
-    },
-  };
-
-  for (let i = 0; i < fresh.length; i += CHUNK) {
-    const chunk = fresh.slice(i, i + CHUNK);
-    ndk.subscribe(
-      {
-        kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
-        "#e": chunk,
-        limit: 2000,
-      },
-      opts,
-    );
-    // 自分の反応は別に聞く（人気の投稿で上の結果が切れても「いいね済み」がわかるように）
-    // 自分の反応は、取り消すときに消すイベントの id になるので確かめる（偽物を信じると、押したときに他人の id の削除を署名してしまう）
-    if (me)
-      ndk.subscribe(
-        { kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [me], "#e": chunk },
-        { ...opts, skipVerification: false },
-      );
-  }
+  // 一覧の上（新しいもの）から先に聞く
+  for (let i = 0; i < fresh.length; i += CHUNK) jobs.push({ chunk: fresh.slice(i, i + CHUNK), me, gen });
+  forgetOldest();
+  runJobs();
 }
 
 /** 引っぱって更新したときなど：この投稿の数を、次の watchStats で取り直す（数えた反応は二重に数えない） */
