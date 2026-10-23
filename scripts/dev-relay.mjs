@@ -19,6 +19,8 @@ const SEED = process.argv.includes("--seed");
 const AUTH = process.env.AUTH === "1";
 /** ALLOW_BAD_SIG=1：署名の壊れたイベントも受け取って配る（悪いリレーのまね。アプリが偽物を信じないことを確かめる用） */
 const ALLOW_BAD_SIG = process.env.ALLOW_BAD_SIG === "1";
+/** LATENCY=400：返事をすべてこのミリ秒だけ遅らせる（遠い公開リレーのまね。DM を送る速さを確かめる用） */
+const LATENCY = Number(process.env.LATENCY ?? 0);
 const URL_SELF = `ws://localhost:${PORT}`;
 
 /** @type {Map<string, import("nostr-tools").Event>} */
@@ -66,7 +68,11 @@ const subs = new Map();
 
 wss.on("connection", (ws) => {
   subs.set(ws, new Map());
-  const send = (msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+  // LATENCY：返事を遅らせる（遠い公開リレーのまね）
+  const send = (msg) =>
+    LATENCY > 0
+      ? setTimeout(() => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)), LATENCY)
+      : ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   const challenge = Math.random().toString(36).slice(2);
   /** 認証した人の公開鍵 */
   let authed = null;

@@ -26,6 +26,9 @@ const RELAY = `ws://localhost:${RELAY_PORT}`;
 /** 認証（NIP-42）が要る DM 用リレーのまね（AUTH=1 のテスト用リレー） */
 const AUTH_RELAY_PORT = 7782;
 const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
+/** 認証が要り、返事が遅いリレー（遠い公開リレーの DM 用リレーのまね。LATENCY=400） */
+const SLOW_AUTH_RELAY_PORT = 7787;
+const SLOW_AUTH_RELAY = `ws://localhost:${SLOW_AUTH_RELAY_PORT}`;
 /** だれも待っていないリレー（届かない DM 用リレーのまね） */
 const DEAD_RELAY = "ws://localhost:7799";
 /** つながるけれど何も返さないリレー（公開リレーによくある、返事の遅いリレーのまね） */
@@ -947,6 +950,37 @@ test("DM：先にほかの用途でつないで認証を断ったリレーでも
   return page;
 });
 
+test("DM：会話を開いておけば、遠くて認証の要る相手の DM 用リレーにも、押してすぐ届く", async () => {
+  // 押してからつなぎ・認証していると、遠いリレーでは「送信中」が長く続いた（往復のたびに待つ）。
+  // 会話を開いたときにつなぎ、鍵がアプリの中にあれば認証も済ませておく
+  const me = user("e2e-dmquick-me");
+  const peer = user("e2e-dmquick-peer");
+  await profile(me);
+  await profile(peer);
+  await dmRelays(peer, [SLOW_AUTH_RELAY]);
+  const page = await openFresh();
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(me.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  // ページを開き直すと鍵が消えるので、画面の中で会話を開く
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await page.getByLabel("新しいメッセージ").filter({ visible: true }).first().click();
+  await page.getByLabel("送り先（名前・npub・NIP-05）").fill(nip19.npubEncode(peer.pk));
+  await page.keyboard.press("Enter");
+  // 会話を読んでいるあいだ
+  await sleep(3000);
+  await page.getByLabel("メッセージ", { exact: true }).fill("すぐ届く DM");
+  const t0 = Date.now();
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "「送信済み」にならない", 8000);
+  const took = Date.now() - t0;
+  if (process.env.E2E_TRACE) log(`      押してから送信済みまで：${took}ms`);
+  // 返事に 0.4 秒かかるリレーなので、1 往復（受け取り）だけなら 1 秒かからない。つなぐ・認証するのを待つと 1.2 秒以上
+  if (took > 1000) throw new Error(`押してから「送信済み」まで ${took}ms かかった`);
+  return page;
+});
+
 test("DM：自分の DM 用リレーが認証を求めても、届いた DM を読める", async () => {
   const me = user("e2e-dminbox-me");
   const friend = user("e2e-dminbox-friend");
@@ -1259,6 +1293,7 @@ async function main() {
   const server = await serve();
   relayProc = await startRelay();
   const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
+  const slowAuthRelayProc = await startRelay(SLOW_AUTH_RELAY_PORT, { AUTH: "1", LATENCY: "400" });
   // 何も返さないリレー
   const silentRelay = new WebSocketServer({ port: SILENT_RELAY_PORT });
   silentRelay.on("connection", (ws) => ws.on("message", () => {}));
@@ -1289,6 +1324,7 @@ async function main() {
   socket.close();
   relayProc.kill();
   authRelayProc.kill();
+  slowAuthRelayProc.kill();
   silentRelay.close();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);

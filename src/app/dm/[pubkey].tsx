@@ -332,7 +332,7 @@ export default function DmChatScreen() {
   }, [peer, messages.length, focused]);
   // 相手の DM 用リレーを先に調べておく（押してから待たないように）
   useEffect(() => {
-    if (peer && canSign) prepareDm(peer);
+    if (peer && canSign) return prepareDm(peer);
   }, [peer, canSign]);
   // いちばん新しい自分のメッセージ（「送信済み」を出す）
   const lastMineId = useMemo(() => [...messages].reverse().find((m) => m.sender === me && !m.status)?.id, [messages, me]);

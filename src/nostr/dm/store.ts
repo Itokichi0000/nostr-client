@@ -3,6 +3,8 @@
 import {
   NDKEvent,
   NDKKind,
+  NDKNip07Signer,
+  NDKNip46Signer,
   NDKRelaySet,
   NDKRelayStatus,
   NDKSubscriptionCacheUsage,
@@ -344,12 +346,14 @@ export function signerReadyForDms() {
 let authRelays = new Set<string>();
 /** 送っている先のリレーと、そこへ送っている数（同時に送っても、終わった方が先に外さないように） */
 const sendingTo = new Map<string, number>();
+/** 会話を開いていて、送る前から認証しておくリレー（prepareDm） */
+const warmAuth = new Map<string, number>();
 /** 認証の求めを断ったリレー（DM 用だとわかる前に、フィード・アウトボックスなどでつないだもの） */
 const declined = new Set<string>();
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
 ndk.relayAuthDefaultPolicy = async (relay) => {
   const url = normalizeRelayUrl(relay.url);
-  const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0;
+  const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0 || (warmAuth.get(url) ?? 0) > 0;
   if (ok) declined.delete(url);
   else declined.add(url);
   return ok;
@@ -825,8 +829,39 @@ async function myInboxRelays(owner: string, fresh: boolean): Promise<string[]> {
 }
 
 /** 会話を開いたとき：相手の DM 用リレーを先に調べておく（送るときに待たないように） */
-export function prepareDm(peer: string) {
-  void inboxRelays(peer).catch(() => {});
+/**
+ * 会話を開いているあいだ、相手の DM 用リレーにつないでおく（送るときにつなぐ・認証するのを待たない）。
+ * 鍵がこのアプリの中にあるとき（Mac に保存・アプリ内保存）は、認証（NIP-42）も先に済ませておく。
+ * ブラウザ拡張・リモート署名は、開いただけで確認の画面が出ないよう、認証は送るときにする。返す関数で手放す
+ */
+export function prepareDm(peer: string): () => void {
+  let done = false;
+  let held: string[] = [];
+  const preAuth = !!ndk.signer && !(ndk.signer instanceof NDKNip07Signer) && !(ndk.signer instanceof NDKNip46Signer);
+  // 自分宛ての控えを送る先も、先に調べておく
+  const owner = useDmStore.getState().owner;
+  if (owner) void myInboxRelays(owner, false).catch(() => {});
+  void inboxRelays(peer)
+    .then((info) => {
+      if (done) return;
+      held = info.urls;
+      for (const url of held) {
+        if (preAuth) warmAuth.set(url, (warmAuth.get(url) ?? 0) + 1);
+        holdRelay(url, "dm-open");
+      }
+      if (preAuth) void reauthIfDeclined(held);
+    })
+    .catch(() => {});
+  return () => {
+    done = true;
+    for (const url of held) {
+      releaseRelay(url, "dm-open");
+      if (!preAuth) continue;
+      const n = (warmAuth.get(url) ?? 1) - 1;
+      if (n > 0) warmAuth.set(url, n);
+      else warmAuth.delete(url);
+    }
+  };
 }
 
 /** 1 つのリレーに届くまで待つ時間（認証が要るリレーは、署名を待つぶん長めに） */
@@ -842,12 +877,13 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
     throw new Error("この署名方式は NIP-44 の暗号化に対応していないので、DM を送れません（ブラウザ拡張なら、新しい版や Alby・nos2x を使ってください）");
 
   // 相手の分は、調べられなければ送らない（別のリレーへ送って「送信済み」にしない）。
-  // 自分宛ての控えは届かなくても相手には届いているので、調べられなければ普段のリレーに送る（おぼえない）
-  const [{ urls: peerRelays }, myRelays] = await Promise.all([
-    // 時間切れは 1 回だけやり直す（開いた直後で相手のリレーにまだつながっていないときなど）
-    inboxRelays(peer, fresh).catch((e) => (e instanceof InboxLookupError ? inboxRelays(peer, true) : Promise.reject(e))),
-    myInboxRelays(owner, fresh),
-  ]);
+  // 時間切れは 1 回だけやり直す（開いた直後で相手のリレーにまだつながっていないときなど）
+  const { urls: peerRelays } = await inboxRelays(peer, fresh).catch((e) =>
+    e instanceof InboxLookupError ? inboxRelays(peer, true) : Promise.reject(e),
+  );
+  // 自分宛ての控えを送る先は、相手宛てを送るのを待たせない（前は両方を調べ終わるまで送らず、初めての送信が遅かった）。
+  // 控えは届かなくても相手には届いているので、調べられなければ普段のリレーに送る（おぼえない）
+  const myRelaysLater = myInboxRelays(owner, fresh);
   // 相手宛てを先に包んで、すぐ送り出す。自分宛ての控えは、そのあとで包んで裏で送る
   // （前は控えを包み終わるまで相手宛てを出さず、署名アプリだとそのぶん数秒待っていた）。
   // 署名アプリ・ブラウザ拡張に同時に 2 つ頼むと確認が重なって片方が止まることがあるので、同時には頼まない
@@ -856,46 +892,57 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
   markProcessed(owner, toPeer.id);
   processed.add(toPeer.id);
 
-  const targets = [...new Set([...peerRelays, ...myRelays])];
-  // 送り先のリレーには、認証を求められたら答える（相手の DM 用リレーは、送るのにも認証が要ることが多い）
-  for (const url of targets) sendingTo.set(url, (sendingTo.get(url) ?? 0) + 1);
-  // ふだんつないでいないリレーは NDK がすぐ切るので、送り終わるまでつないでおく
-  for (const url of targets) holdRelay(url, "dm-send");
-  await reauthIfDeclined(targets);
-  const release = () => {
-    for (const url of targets) {
-      releaseRelay(url, "dm-send");
-      const n = (sendingTo.get(url) ?? 1) - 1;
-      if (n > 0) sendingTo.set(url, n);
-      else sendingTo.delete(url);
-    }
-  };
+  const releasePeer = await holdSendRelays(peerRelays);
   const peerSend = publishFast(toPeer, {
     relaySet: NDKRelaySet.fromRelayUrls(peerRelays, ndk),
     timeoutMs: SEND_TIMEOUT_MS,
     onDelivery: (d) => onDelivered?.(d.ok),
   });
   // 自分宛ての控え：相手宛てを出したあとで包んで、裏で送る（届かなくても相手には届いている）
-  const self: Promise<unknown> =
-    peer === owner
-      ? Promise.resolve(undefined)
-      : withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer))
-          .then((toSelf) => {
-            markProcessed(owner, toSelf.id);
-            processed.add(toSelf.id);
-            return publishFast(toSelf, { relaySet: NDKRelaySet.fromRelayUrls(myRelays, ndk), timeoutMs: SEND_TIMEOUT_MS }).then((r) => r.settled);
-          })
-          .catch(() => undefined);
+  if (peer !== owner) {
+    void withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer))
+      .then(async (toSelf) => {
+        markProcessed(owner, toSelf.id);
+        processed.add(toSelf.id);
+        const myRelays = await myRelaysLater;
+        const releaseMine = await holdSendRelays(myRelays);
+        return publishFast(toSelf, { relaySet: NDKRelaySet.fromRelayUrls(myRelays, ndk), timeoutMs: SEND_TIMEOUT_MS })
+          .then((r) => r.settled)
+          .finally(releaseMine);
+      })
+      .catch(() => undefined);
+  }
   try {
     const { first, settled } = await peerSend;
     onDelivered?.([first]);
-    // 残りのリレーと自分宛ての分が終わってから、つないでいたリレーを手放す
-    void Promise.all([settled, self]).finally(release);
+    // 残りのリレーに送り終わってから、つないでいたリレーを手放す
+    void settled.finally(releasePeer);
   } catch (e) {
-    void self.finally(release);
+    releasePeer();
     if (e instanceof PublishError) throw new Error(explainFailure(peerRelays, e.reasons));
     throw e;
   }
+}
+
+/**
+ * 送り先のリレーを、送り終わるまでつないでおき、認証を求められたら答える（相手の DM 用リレーは、送るのにも認証が要ることが多い）。
+ * ふだんつないでいないリレーは NDK がすぐ切るので、つないでおく。返す関数で手放す
+ */
+async function holdSendRelays(urls: string[]): Promise<() => void> {
+  for (const url of urls) sendingTo.set(url, (sendingTo.get(url) ?? 0) + 1);
+  for (const url of urls) holdRelay(url, "dm-send");
+  await reauthIfDeclined(urls);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const url of urls) {
+      releaseRelay(url, "dm-send");
+      const n = (sendingTo.get(url) ?? 1) - 1;
+      if (n > 0) sendingTo.set(url, n);
+      else sendingTo.delete(url);
+    }
+  };
 }
 
 /** 相手の DM 用リレーを調べられなかったときの文（送り直せるように、吹き出しに残す） */

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   Easing,
@@ -14,6 +14,7 @@ import Animated, {
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { useBlockTip, useBlockWatcher } from "@/lib/blocks";
+import { twinkleStyle } from "@/lib/cssLoop";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
@@ -171,23 +172,28 @@ function StatusBeacons({ statuses: all, width, top, me }: { statuses: Status[]; 
   );
 }
 
+const starStyle = (x: number, y: number) =>
+  ({ position: "absolute", left: x - 2, top: y - 2, width: 4, height: 4, borderRadius: 2, backgroundColor: "#fffbe6", boxShadow: "0 0 6px #fffbe6" }) as const;
+
 /** またたく星（夜だけ）。いくつかの星が、間をずらしてゆっくり明るくなったり暗くなったりする */
-function Twinkle({ x, y, delay }: { x: number; y: number; delay: number }) {
+function TwinkleNative({ x, y, delay }: { x: number; y: number; delay: number }) {
   const o = useSharedValue(0.15);
   useEffect(() => {
     o.value = withDelay(delay, withRepeat(withSequence(withTiming(1, { duration: 1100 }), withTiming(0.15, { duration: 1300 })), -1));
   }, [o, delay]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        { position: "absolute", left: x - 2, top: y - 2, width: 4, height: 4, borderRadius: 2, backgroundColor: "#fffbe6", boxShadow: "0 0 6px #fffbe6" },
-        style,
-      ]}
-    />
-  );
+  return <Animated.View pointerEvents="none" style={[starStyle(x, y), style]} />;
 }
+
+/**
+ * Web 版：ブラウザの CSS アニメーションでまたたかせる（画面の合成の側だけで動き、JavaScript を使わない）。
+ * Reanimated だと星 1 つごとに毎フレーム JavaScript が動き、夜のあいだずっと CPU の 2 割近くを使っていた
+ */
+function TwinkleWeb({ x, y, delay }: { x: number; y: number; delay: number }) {
+  return <View pointerEvents="none" style={[starStyle(x, y), ...twinkleStyle(delay)]} />;
+}
+
+const Twinkle = Platform.OS === "web" ? TwinkleWeb : TwinkleNative;
 
 const TWINKLES = [
   [52, 22, 0],
