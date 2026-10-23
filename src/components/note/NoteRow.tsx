@@ -8,12 +8,13 @@ import { Platform, Pressable, View } from "react-native";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
+import { countRender } from "@/nostr/diagnostics";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useTheme } from "@/theme/ThemeProvider";
-import { reactionLabel, useNoteStats, watchStats } from "@/nostr/stats";
+import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
 import { Bump } from "../motion";
@@ -184,6 +185,7 @@ const glyphLabel = (label: string) => (label === "♥" ? "❤️" : label);
  * 押すと同じ絵文字で自分も反応する（もう一度押すと取り消し、別の絵文字を押すと付け替え）
  */
 export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number }) {
+  countRender("Reactions");
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
   const list = Object.entries(s.emojis)
@@ -233,6 +235,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 
 /** 返信・リポスト・リアクション（＋）・Zap と、その他のメニュー。読み取り専用のときは数だけ */
 export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
+  countRender("NoteActions");
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
@@ -293,12 +296,23 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
 /** 盛り上がっている投稿（のろし中）：3 時間以内に 10 以上の反応（リアクション・リポスト・返信） */
 const HOT_WINDOW = 3 * 3600;
 const HOT_MIN = 10;
-export function useHot(event: NDKEvent): { hot: boolean; count: number } {
-  const s = useNoteStats(event.id);
+/**
+ * のろし中かどうか（true / false だけ）。反応が届くたびに行全体を描き直さないよう、数ではなく結果だけを見る
+ * （反応の多い日本語圏のリレーでは、見えている行が 1 秒に何度も描き直されていた）
+ */
+export function useHot(event: NDKEvent): boolean {
   const now = useNow();
-  const count = s.likes + s.reposts + s.replies;
-  const age = now - (event.created_at ?? 0);
-  return { hot: count >= HOT_MIN && age <= HOT_WINDOW, count };
+  const young = now - (event.created_at ?? 0) <= HOT_WINDOW;
+  return useStatsStore((st) => {
+    const s = st.byId[event.id];
+    return young && !!s && s.likes + s.reposts + s.replies >= HOT_MIN;
+  });
+}
+
+/** 「のろし中 · N 件の反応」の数（ここだけが反応のたびに描き直される） */
+function HotCount({ id }: { id: string }) {
+  const s = useNoteStats(id);
+  return <>{s.likes + s.reposts + s.replies}</>;
 }
 
 /** のろし中の印（炎と、右上へ立ちのぼるけむり） */
@@ -544,11 +558,12 @@ const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKin
 /** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
 export const NoteRow = memo(
   function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
+    countRender("NoteRow");
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
     const now = useNow();
-    const { hot, count } = useHot(event);
+    const hot = useHot(event);
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
     const showHot = hot && !repost && !focus;
@@ -583,7 +598,7 @@ export const NoteRow = memo(
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
-                のろし中 · {count} 件の反応
+                のろし中 · <HotCount id={event.id} /> 件の反応
               </Txt>
             </View>
             <Smoke />

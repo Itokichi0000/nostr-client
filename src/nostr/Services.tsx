@@ -7,6 +7,7 @@ import { AppState } from "react-native";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { toast } from "@/components/overlay/Toast";
 import { usePrefs } from "@/lib/prefs";
+import { startDiagnostics } from "./diagnostics";
 import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
@@ -22,6 +23,8 @@ import { stopStatuses, watchStatuses } from "./status";
 import { applyRelays } from "./userRelays";
 
 export function Services() {
+  // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
+  useEffect(() => startDiagnostics(), []);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);

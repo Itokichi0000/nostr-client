@@ -64,6 +64,30 @@ export function preloadProfiles(pubkeys: Iterable<string>) {
   }
 }
 
+/**
+ * 画面の名前・アイコン（@nostr-dev-kit/react の useProfileValue）が 1 人ずつ取りに行くのを、まとめて取るようにする。
+ * 1 人ずつだと、タイムラインを開いただけで数百の問い合わせ（1 人分の REQ）をリレーに送っていた
+ */
+const PROFILE_BATCH_MS = 100;
+let queued = new Set<string>();
+let queueTimer: ReturnType<typeof setTimeout> | null = null;
+type FetchProfile = (pubkey?: string, opts?: { refresh?: boolean }) => void;
+const originalFetch = useUserProfilesStore.getState().fetchProfile as FetchProfile;
+useUserProfilesStore.setState({
+  fetchProfile: ((pubkey, opts) => {
+    // 取り直しを頼まれたとき（プロフィールの画面など）は、そのまま 1 人分を取る
+    if (opts?.refresh) return originalFetch(pubkey, opts);
+    if (!pubkey || requested.has(pubkey) || useUserProfilesStore.getState().profiles.has(pubkey)) return;
+    queued.add(pubkey);
+    queueTimer ??= setTimeout(() => {
+      queueTimer = null;
+      const batch = queued;
+      queued = new Set();
+      preloadProfiles(batch);
+    }, PROFILE_BATCH_MS);
+  }) as FetchProfile,
+});
+
 /** フォロー中の人のプロフィールを読み込んでおく */
 export function usePreloadProfiles(pubkeys: Set<string> | string[]) {
   const key = [...pubkeys].length;

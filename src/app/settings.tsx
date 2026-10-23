@@ -14,6 +14,7 @@ import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import { Diagnostics } from "@/components/settings/Diagnostics";
 import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
@@ -754,6 +755,11 @@ export default function SettingsScreen() {
               <Note>
                 投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
               </Note>
+            </Group>
+
+            <Group title="重さの記録" icon="sliders">
+              <Diagnostics />
+              <Note>重いと感じたら、少し使ってから「記録をコピー」を押して、そのまま貼って送ってください。届いたイベントの数・リレーの名前・画面が止まった時間などで、投稿の本文や相手の公開鍵は入りません。</Note>
             </Group>
 
             <Group title="アプリの情報" icon="gear">

@@ -27,7 +27,11 @@ const SAMPLE_MS = 30_000;
 const WEB_PORT = 8784;
 const BASE = `http://localhost:${WEB_PORT}`;
 const INDEX = "ws://localhost:7790";
-const WRITE = Array.from({ length: 10 }, (_, i) => `ws://localhost:${7801 + i}`);
+/** --relays=30：書き込みリレーの数（公開リレーでは、フォローが多いほどつなぐリレーが増える） */
+const RELAYS = Number(process.argv.find((a) => a.startsWith("--relays="))?.slice(9) ?? 10);
+/** --rate=5：届くものの量を何倍にするか（日本語圏の公開リレーは、反応がとても多い） */
+const RATE = Number(process.argv.find((a) => a.startsWith("--rate="))?.slice(7) ?? 1);
+const WRITE = Array.from({ length: RELAYS }, (_, i) => `ws://localhost:${7801 + i}`);
 const DEAD = "ws://localhost:7899";
 
 const log = (...a) => console.log(...a);
@@ -129,7 +133,7 @@ async function main() {
   const people = Array.from({ length: FOLLOWS }, (_, i) => {
     const p = user(`ob${i}`);
     // 書き込みリレー 2 つ。2 割の人は届かないリレーも、3 割の人はアプリのリレー（索引）も書いている
-    p.write = [WRITE[i % 10], WRITE[(i * 3 + 1) % 10]];
+    p.write = [WRITE[i % RELAYS], WRITE[(i * 3 + 1) % RELAYS]];
     if (i % 5 === 0) p.write.push(DEAD);
     if (i % 10 < 3) p.write.push(INDEX);
     p.write = [...new Set(p.write)];
@@ -214,14 +218,14 @@ async function main() {
   const producer = (async () => {
     while (!stopped) {
       tick += 1;
-      for (let k = 0; k < 2; k++) {
-        const a = people[(tick * 2 + k) % FOLLOWS];
+      for (let k = 0; k < 2 * RATE; k++) {
+        const a = people[(tick * 2 * RATE + k) % FOLLOWS];
         const n = sign(a, { kind: 1, content: `投稿 ${tick}-${k} ${"ながれてくる本文。".repeat(1 + (tick % 5))}` });
         notes.push(n);
         sendTo(live(a.write), n);
       }
-      if (notes.length > 600) notes.splice(0, notes.length - 600);
-      for (let k = 0; k < 6; k++) {
+      if (notes.length > 600 * RATE) notes.splice(0, notes.length - 600 * RATE);
+      for (let k = 0; k < 6 * RATE; k++) {
         const n = notes[notes.length - 1 - Math.floor(Math.random() * Math.min(120, notes.length))];
         const r = people[(tick * 7 + k) % FOLLOWS];
         sendTo(live(r.write), sign(r, { kind: 7, content: "+", tags: [["e", n.id], ["p", n.pubkey]] }));
@@ -368,6 +372,14 @@ async function main() {
       `  ${String(row.t).padStart(4)}s ${row.heap.toFixed(1).padStart(8)} ${String(row.nodes).padStart(7)} ${String(row.listeners).padStart(6)} ${String(row.ws).padStart(5)} ${String(row.newWs).padStart(9)} ${String(row.subs).padStart(5)} ${String(row.reqs).padStart(8)} ${row.busy.toFixed(0).padStart(7)} ${row.long.toFixed(0).padStart(10)} ${String(respond).padStart(7)}`,
     );
   }
+  // アプリの中の「重さの記録」（最後の 1 分）
+  const report = await page.evaluate(() => globalThis.__noroshiDiagnostics?.() ?? "").catch(() => "");
+  if (report) log(`\n  重さの記録（最後のほう）\n${report.split("\n").slice(-14).join("\n")}`);
+  // 画面が 1 秒以上止まった 10 秒の記録（何が起きていたか）
+  const lines = await page.evaluate(() => globalThis.__noroshiSamples?.() ?? []).catch(() => []);
+  const stalls = lines.filter((l) => Number(l.match(/止まった (\d+)ms/)?.[1] ?? 0) >= 1000);
+  if (stalls.length > 0) log(`\n  止まったときの記録（${stalls.length} 回）\n${stalls.slice(0, 6).join("\n")}`);
+  if (process.env.SOAK_FIRST) log(`\n  はじめの記録\n${lines.slice(0, Number(process.env.SOAK_FIRST)).join("\n")}`);
   // どの読み込みが REQ を出しているか（多いものから）
   const shapes = Object.entries((await allStats()).shapes).sort((a, b) => b[1] - a[1]);
   log("\n  REQ の形（多いものから）");

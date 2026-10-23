@@ -73,7 +73,45 @@ function createNdk(): NDK {
     if (n >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
   keepLiveTemporaryRelays(ndk);
+  batchOutboxRefresh(ndk);
   return ndk;
+}
+
+/** フォローの人のリレー一覧を覚えておく時間（NDK の既定は 2 分で、そのたびに全員分を取り直していた） */
+const OUTBOX_TTL_MS = 30 * 60_000;
+/** リレー一覧が届いてから、購読の送り先を計算し直すまでの間（続けて届く分を 1 回にまとめる） */
+const OUTBOX_REFRESH_MS = 1500;
+
+type OutboxTracker = {
+  data?: { entryExpirationTimeInMS?: number };
+  on: (event: "user:relay-list-updated", fn: (pubkey: string) => void) => void;
+  removeAllListeners: (event: "user:relay-list-updated") => void;
+};
+
+/**
+ * NDK は、フォローの人のリレー一覧（kind 10002）が 1 つ届くたびに、その人を含む購読すべての送り先を計算し直す。
+ * フォロー 500 人なら一覧が 500 届き、ホームの購読（500 人分）の計算を 500 回くり返して、画面が 5〜9 秒止まっていた。
+ * しかも一覧の記録は 2 分で消えるので、そのあとまた全員分を取り直して同じことが起きていた（開いてすぐ・ときどき重い原因）。
+ * 届いた一覧をまとめて、購読ごとに 1 回だけ計算し直す。一覧は 30 分覚えておく
+ */
+function batchOutboxRefresh(ndk: NDK) {
+  const tracker = (ndk as unknown as { outboxTracker?: OutboxTracker }).outboxTracker;
+  if (!tracker || typeof tracker.removeAllListeners !== "function") return;
+  if (tracker.data && typeof tracker.data.entryExpirationTimeInMS === "number") tracker.data.entryExpirationTimeInMS = OUTBOX_TTL_MS;
+  tracker.removeAllListeners("user:relay-list-updated");
+  const updated = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  tracker.on("user:relay-list-updated", (pubkey) => {
+    updated.add(pubkey);
+    timer ??= setTimeout(() => {
+      timer = null;
+      const keys = new Set(updated);
+      updated.clear();
+      for (const sub of ndk.subManager.subscriptions.values()) {
+        if (sub.filters.some((f) => f.authors?.some((a) => keys.has(a)))) sub.refreshRelayConnections?.();
+      }
+    }, OUTBOX_REFRESH_MS);
+  });
 }
 
 type TemporaryPool = {
