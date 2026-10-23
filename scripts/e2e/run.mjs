@@ -916,6 +916,37 @@ test("DM：相手の DM 用リレーが認証（NIP-42）を求めても送れ�
   return page;
 });
 
+test("DM：先にほかの用途でつないで認証を断ったリレーでも、相手の DM 用リレーなら認証し直して送れる", async () => {
+  // 公開リレーでは、相手の DM 用リレーに、フィード・アウトボックスなどで先につないでいることがよくある。
+  // そのときに届いた認証の求めは（DM 用だとまだわからないので）断る。NDK は断ったリレーを「認証中」のまま止め、
+  // 二度と認証しないので、そこへ送った DM は「auth-required」で受け取られず、20 秒待って「届きませんでした」になっていた
+  const me = user("e2e-dmdeclined-me");
+  const peer = user("e2e-dmdeclined-peer");
+  await profile(peer);
+  await dmRelays(peer, [AUTH_RELAY]);
+  const page = await open(me, { prefs: { globalRelay: AUTH_RELAY } });
+  // 「リレー」フィードで、相手の DM 用リレーを先につなぐ（ここで認証の求めを断る）
+  await page.getByText("リレー", { exact: true }).filter({ visible: true }).first().click();
+  await sleep(2500);
+  // ホームを開いたまま（リレーをつないだまま）、DM の画面へ
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await page.getByLabel("新しいメッセージ").filter({ visible: true }).first().click();
+  await page.getByLabel("送り先（名前・npub・NIP-05）").fill(nip19.npubEncode(peer.pk));
+  await page.keyboard.press("Enter");
+  await page.getByLabel("メッセージ", { exact: true }).fill("断ったあとの認証");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    () =>
+      withAuth(peer, async (r) =>
+        (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "断ったあとの認証"),
+      ),
+    "先に認証を断ったリレーへ DM が届かない",
+    15_000,
+  );
+  await until(() => visible(page, "送信済み"), "送れたのに「送信済み」にならない");
+  return page;
+});
+
 test("DM：自分の DM 用リレーが認証を求めても、届いた DM を読める", async () => {
   const me = user("e2e-dminbox-me");
   const friend = user("e2e-dminbox-friend");

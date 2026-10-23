@@ -55,6 +55,12 @@ function query(filters) {
 const wss = new WebSocketServer({ port: PORT });
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
+/** REQ の形（条件の名前と kind）ごとの数（開発用。どの読み込みが REQ を増やしているかを見る。scripts/soak-outbox.mjs） */
+const reqShapes = new Map();
+const shapeOf = (filters) =>
+  filters
+    .map((f) => `${Object.keys(f).filter((k) => k !== "limit" && k !== "since" && k !== "until").sort().join("+")}${f.kinds ? `[${f.kinds.join(",")}]` : ""}`)
+    .join(" | ");
 /** @type {Map<import("ws").WebSocket, Map<string, object[]>>} */
 const subs = new Map();
 
@@ -113,6 +119,8 @@ wss.on("connection", (ws) => {
           return send(["CLOSED", subId, "restricted: you can only read your own DMs"]);
       }
       reqTotal += 1;
+      const shape = shapeOf(filters);
+      reqShapes.set(shape, (reqShapes.get(shape) ?? 0) + 1);
       subs.get(ws).set(subId, filters);
       for (const e of query(filters)) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
@@ -122,7 +130,7 @@ wss.on("connection", (ws) => {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;
       for (const clientSubs of subs.values()) open += clientSubs.size;
-      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal }]);
+      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes) }]);
     } else if (type === "COUNT") {
       const [subId, ...filters] = rest;
       send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);

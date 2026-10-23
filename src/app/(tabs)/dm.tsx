@@ -16,6 +16,7 @@ import { Window } from "@/components/Window";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime, shortNpub } from "@/lib/format";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
@@ -237,6 +238,7 @@ export default function DmListScreen() {
         ) : null}
         <DashedLine />
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           ref={listRef}
           data={conversations}
           maintainVisibleContentPosition={{ disabled: true }}

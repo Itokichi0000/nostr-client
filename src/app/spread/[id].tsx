@@ -18,6 +18,7 @@ import { Window } from "@/components/Window";
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useNote } from "@/nostr/eventCache";
 import { useSpread, type SpreadNode } from "@/nostr/spread";
 
@@ -76,6 +77,7 @@ export default function SpreadScreen() {
     <ScreenFrame>
       <Window title="のろしの広がり" onClose={goBack}>
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           data={carriers}
           keyExtractor={(n) => n.pubkey}
           ItemSeparatorComponent={DashedLine}

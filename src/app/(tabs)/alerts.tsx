@@ -20,6 +20,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import {
   markAlertsSeen,
   refreshAlerts,
@@ -276,6 +277,7 @@ export default function AlertsScreen() {
         </FadeEdge>
         <DashedLine />
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           ref={listRef}
           data={list}
           maintainVisibleContentPosition={{ disabled: true }}

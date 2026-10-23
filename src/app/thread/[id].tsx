@@ -20,6 +20,7 @@ import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 
 const MAX_INDENT = 4;
 
@@ -145,6 +146,7 @@ export default function ThreadScreen() {
     <ScreenFrame>
       <Window title="スレッド" onClose={goBack}>
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           ref={listRef}
           data={rows}
           keyExtractor={(r) => r.event.id}

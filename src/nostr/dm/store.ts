@@ -296,24 +296,53 @@ export function signerReadyForDms() {
 let authRelays = new Set<string>();
 /** 送っている先のリレーと、そこへ送っている数（同時に送っても、終わった方が先に外さないように） */
 const sendingTo = new Map<string, number>();
+/** 認証の求めを断ったリレー（DM 用だとわかる前に、フィード・アウトボックスなどでつないだもの） */
+const declined = new Set<string>();
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
 ndk.relayAuthDefaultPolicy = async (relay) => {
   const url = normalizeRelayUrl(relay.url);
-  return authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0;
+  const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0;
+  if (ok) declined.delete(url);
+  else declined.add(url);
+  return ok;
 };
 
+/** 古い接続が閉じきるのを待つ上限 */
+const CLOSE_WAIT_MS = 3000;
+
 /**
- * 認証を断ったあとのリレーは、NDK がもう認証しない（リレーも AUTH を送り直さない）。
- * 認証すると決めたリレーがその状態なら、つなぎ直して認証からやり直す
+ * 認証を断ったあとのリレーは、NDK が「認証中」のまま止め、二度と認証しない（リレーも AUTH を送り直さない）。
+ * そこへ送った DM は「auth-required」で断られ、NDK は認証のあとに送り直すつもりで待ち続けるので、届かないまま時間切れになっていた。
+ * 認証すると決めたリレーがその状態なら、つなぎ直して認証からやり直す。
+ * 古い接続が閉じきってからつなぐ（すぐつなぐと、古い接続の「閉じた」が新しい接続を切れたことにして、送ったものを捨てていた）
  */
-function reauthIfDeclined(urls: string[]) {
+function reauthIfDeclined(urls: string[]): Promise<void> {
+  const waits: Promise<void>[] = [];
   for (const url of urls) {
     const relay = ndk.pool.relays.get(url);
-    if (relay && relay.status === NDKRelayStatus.AUTH_REQUESTED) {
-      relay.disconnect();
-      relay.connect().catch(() => {});
-    }
+    if (!relay) continue;
+    const stuck = relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING;
+    if (!declined.has(url) && !stuck) continue;
+    declined.delete(url);
+    if (relay.status < NDKRelayStatus.CONNECTED) continue;
+    waits.push(
+      new Promise<void>((resolve) => {
+        let done = false;
+        const again = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          relay.off("disconnect", again);
+          relay.connect().catch(() => {});
+          resolve();
+        };
+        const timer = setTimeout(again, CLOSE_WAIT_MS);
+        relay.on("disconnect", again);
+        relay.disconnect();
+      }),
+    );
   }
+  return Promise.all(waits).then(() => undefined);
 }
 /** DM のためにつないでいるリレー。受信をやめるときに手放す（ほかで使っていれば切れない） */
 let heldRelays: string[] = [];
@@ -329,7 +358,7 @@ function keepDmRelays(urls: string[]) {
     // 作り直すたびに足さない（裏から戻るたびに伸びていた）
     if (!heldRelays.includes(url)) heldRelays.push(url);
   }
-  reauthIfDeclined(urls);
+  void reauthIfDeclined(urls);
 }
 
 /** 購読をやめるときに外すもの（DM 用リレーの「認証できた」の聞き耳など） */
@@ -779,9 +808,9 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
   const targets = [...new Set([...peerRelays, ...myRelays])];
   // 送り先のリレーには、認証を求められたら答える（相手の DM 用リレーは、送るのにも認証が要ることが多い）
   for (const url of targets) sendingTo.set(url, (sendingTo.get(url) ?? 0) + 1);
-  reauthIfDeclined(targets);
   // ふだんつないでいないリレーは NDK がすぐ切るので、送り終わるまでつないでおく
   for (const url of targets) holdRelay(url, "dm-send");
+  await reauthIfDeclined(targets);
   const release = () => {
     for (const url of targets) {
       releaseRelay(url, "dm-send");

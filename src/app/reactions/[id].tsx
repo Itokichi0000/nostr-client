@@ -17,6 +17,7 @@ import { goBack } from "@/lib/nav";
 import { ndk } from "@/nostr/ndk";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -114,6 +115,7 @@ export default function ReactionsScreen() {
           })}
         </View>
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           data={rows[tab]}
           keyExtractor={(r) => r.key}
           ItemSeparatorComponent={DashedLine}

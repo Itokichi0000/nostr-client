@@ -13,6 +13,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { displayName, formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount } from "@/nostr/account";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { preloadProfiles } from "@/nostr/directory";
@@ -129,6 +130,7 @@ export default function FollowsScreen() {
           </Txt>
         ) : null}
         <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
           data={data}
           keyExtractor={(p) => p}
           ItemSeparatorComponent={DashedLine}

@@ -1,3 +1,6 @@
+// NDK より先に読み込む（NDK が作るキャッシュの重さを直す）
+import "./lruFix";
+
 import NDK, { type NDKEvent, type NDKRelay } from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
@@ -69,7 +72,55 @@ function createNdk(): NDK {
     forgedFrom.set(relay.url, n);
     if (n >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
+  keepLiveTemporaryRelays(ndk);
   return ndk;
+}
+
+type TemporaryPool = {
+  useTemporaryRelay: (relay: NDKRelay, removeIfUnusedAfter?: number, filters?: unknown) => void;
+  temporaryRelayTimers?: Map<string, ReturnType<typeof setTimeout>>;
+  removeRelay: (url: string) => boolean;
+};
+
+/**
+ * NDK はアウトボックス（フォローの人の書き込みリレー）でつないだリレーを「一時的なもの」として、30 秒たつと
+ * 使っている購読があっても外す。ホームのタイムラインのように開いたままの購読は、そのリレーからの新着が止まり、
+ * ほかの読み込みのたびにまたつないでは 30 秒で外す、をくり返していた（公開リレーで、つなぎ直しと REQ が増え続ける）。
+ * 開いたままの購読（closeOnEose でないもの）が使っているあいだは外さず、使わなくなってから外す。
+ * あわせて、NDK が外したあとも残していた予約の記録を消す（残ると、つなぎ直しても「一時的なもの」扱いのままになる）
+ */
+function keepLiveTemporaryRelays(ndk: NDK) {
+  const pool = ndk.pool as unknown as TemporaryPool;
+  const timers = pool.temporaryRelayTimers;
+  if (!timers || typeof pool.useTemporaryRelay !== "function") return;
+  const usedByLiveSub = (url: string) => {
+    for (const sub of ndk.subManager.subscriptions.values()) {
+      if (!sub.opts?.closeOnEose && sub.relayFilters?.has(url)) return true;
+    }
+    return false;
+  };
+  const original = pool.useTemporaryRelay.bind(pool);
+  pool.useTemporaryRelay = (relay, removeIfUnusedAfter = 30_000, filters) => {
+    original(relay, removeIfUnusedAfter, filters);
+    const url = relay.url;
+    const first = timers.get(url);
+    if (first === undefined) return;
+    clearTimeout(first);
+    const check = () => {
+      // 予約を取り消された（relayUse がアプリの持ち物にした）・ほかの予約に変わった
+      if (timers.get(url) !== timer) return;
+      if (usedByLiveSub(url)) {
+        timer = setTimeout(check, removeIfUnusedAfter);
+        timers.set(url, timer);
+        return;
+      }
+      timers.delete(url);
+      if (ndk.explicitRelayUrls?.includes(url)) return;
+      pool.removeRelay(url);
+    };
+    let timer = setTimeout(check, removeIfUnusedAfter);
+    timers.set(url, timer);
+  };
 }
 
 export const ndk = createNdk();

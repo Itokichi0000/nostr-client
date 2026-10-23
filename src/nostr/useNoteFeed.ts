@@ -50,6 +50,12 @@ type FeedState = {
   loadingMore: boolean;
   exhausted: boolean;
   refreshing: boolean;
+  /**
+   * 古い方を落とした回数。一覧（FlashList）はこれを key にして作り直す。
+   * FlashList は一度に大きく減ると、描いている途中の行の位置を探せず「not enough layouts」で落ち、
+   * React が画面全体を描き直して立て直していた（公開リレーで新着が多いと、数分ごとに起きて重くなる）
+   */
+  trims: number;
 };
 
 const initial = (key: string): FeedState => ({
@@ -60,6 +66,7 @@ const initial = (key: string): FeedState => ({
   loadingMore: false,
   exhausted: false,
   refreshing: false,
+  trims: 0,
 });
 
 const newestFirst = (a: NDKEvent, b: NDKEvent) => (b.created_at ?? 0) - (a.created_at ?? 0);
@@ -100,6 +107,8 @@ export function useNoteFeed(
   const [instance] = useState(() => ++feedCount);
   const bufferRef = useRef(new Set<string>());
   const frozenRef = useRef(false);
+  /** 古い方を落とした回数（作り直しても減らさない。一覧の key に使う） */
+  const stateTrimsRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterRef = useRef(filter);
   const relaysRef = useRef(relayUrls);
@@ -209,7 +218,8 @@ export function useNoteFeed(
         const floor = events[events.length - 1]?.created_at;
         if (floor !== undefined) cursorRef.current = Math.max(cursorRef.current ?? 0, floor);
         newestShownRef.current = null;
-        update({ events, pending, exhausted: false });
+        stateTrimsRef.current += 1;
+        update({ events, pending, exhausted: false, trims: stateTrimsRef.current });
       } else {
         update({ events, pending });
       }
@@ -419,6 +429,7 @@ export function useNoteFeed(
     loadingMore,
     exhausted,
     refreshing: state.refreshing,
+    trims: state.trims,
     refresh,
     showPending,
     setFrozen,
