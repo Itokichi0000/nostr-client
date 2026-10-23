@@ -74,3 +74,9 @@ export function clearOwner(owner: string) {
     // 消せなくても続ける
   }
 }
+/** 「読んだ」の記録だけを消す（読めた本文は残す）。DM を最初から読み直すとき */
+export function clearProcessed(owner: string) {
+  const entry = load(owner);
+  entry.processed.clear();
+  persist(owner);
+}

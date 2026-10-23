@@ -1,0 +1,425 @@
+// 公開リレーと同じ動き（アウトボックス：フォローの人それぞれの書き込みリレーへつなぐ）で、長く使ったときに重くならないかを確かめる。
+// scripts/soak.mjs はテスト用リレー 1 つだけ（開発モード）なので、公開リレーでだけ起きる重さ
+// （たくさんのリレーへの接続・NDK の一時的なリレーの出入り・届かないリレー）を見られなかった。
+//
+//   npm run soak:outbox                  … 6 分。初回は公開用の設定で Web 版を作る（.soak-outbox-dist）
+//   npm run soak:outbox -- --no-build    … 前に作ったもので
+//   --minutes=15 / --idle / --profile=ファイル / --follows=150 は soak.mjs と同じ
+//
+// テスト用リレー：索引とアプリのリレー（7790）、書き込みリレー 10 個（7801〜7810）、だれも待っていないリレー（7899）
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { chromium } from "playwright";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip17, nip44 } from "nostr-tools";
+import WebSocket from "ws";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DIST = path.join(ROOT, ".soak-outbox-dist");
+const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(10);
+const IDLE = process.argv.includes("--idle");
+const MINUTES = Number(process.argv.find((a) => a.startsWith("--minutes="))?.slice(10) ?? 6);
+const FOLLOWS = Number(process.argv.find((a) => a.startsWith("--follows="))?.slice(10) ?? 150);
+const SAMPLE_MS = 30_000;
+const WEB_PORT = 8784;
+const BASE = `http://localhost:${WEB_PORT}`;
+const INDEX = "ws://localhost:7790";
+const WRITE = Array.from({ length: 10 }, (_, i) => `ws://localhost:${7801 + i}`);
+const DEAD = "ws://localhost:7899";
+
+const log = (...a) => console.log(...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Math.floor(Date.now() / 1000);
+
+function run(cmd, args, env) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "inherit"] });
+    p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")} が失敗しました（${code}）`))));
+  });
+}
+
+async function build() {
+  log("公開用の設定で Web 版を作っています（索引リレーだけテスト用に差し替え）…");
+  await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear"], {
+    EXPO_PUBLIC_RELAY_MODE: "public",
+    EXPO_PUBLIC_METADATA_RELAYS: INDEX,
+  });
+}
+
+function serve() {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".ttf": "font/ttf", ".wav": "audio/wav", ".json": "application/json" };
+  const server = http.createServer((req, res) => {
+    const pathname = decodeURIComponent(new URL(req.url, BASE).pathname);
+    let file = path.join(DIST, pathname);
+    if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
+    res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(WEB_PORT, () => resolve(server)));
+}
+
+const procs = [];
+async function startRelay(url) {
+  const port = new URL(url).port;
+  const p = spawn("node", [path.join(ROOT, "scripts/dev-relay.mjs")], { env: { ...process.env, PORT: port }, stdio: "ignore" });
+  procs.push(p);
+  for (let i = 0; i < 50; i++) {
+    try {
+      const ws = await new Promise((resolve, reject) => {
+        const ws = new WebSocket(url);
+        ws.on("open", () => resolve(ws));
+        ws.on("error", reject);
+      });
+      return ws;
+    } catch {
+      await sleep(100);
+    }
+  }
+  throw new Error(`テスト用リレー ${url} が立ち上がりません`);
+}
+
+/** @type {Map<string, WebSocket>} */
+const sockets = new Map();
+function sendTo(urls, event) {
+  for (const u of urls) sockets.get(u)?.send(JSON.stringify(["EVENT", event]));
+}
+function sign(u, template) {
+  return finalizeEvent({ created_at: now(), content: "", tags: [], ...template }, u.sk);
+}
+function stats(url) {
+  const ws = sockets.get(url);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => (ws.off("message", on), resolve(null)), 3000);
+    const on = (d) => {
+      const m = JSON.parse(String(d));
+      if (m[0] !== "STATS") return;
+      clearTimeout(timer);
+      ws.off("message", on);
+      resolve(m[1]);
+    };
+    ws.on("message", on);
+    ws.send(JSON.stringify(["STATS"]));
+  });
+}
+async function allStats() {
+  const list = await Promise.all([INDEX, ...WRITE].map(stats));
+  const sum = (k) => list.reduce((n, s) => n + (s?.[k] ?? 0), 0);
+  // 自分（このスクリプト）の接続は 1 つずつ引く
+  const shapes = {};
+  for (const s of list) for (const [k, v] of Object.entries(s?.shapes ?? {})) shapes[k] = (shapes[k] ?? 0) + v;
+  return { connections: sum("connections") - list.length, subscriptions: sum("subscriptions"), reqs: sum("reqs"), shapes };
+}
+
+const user = (name) => {
+  const sk = generateSecretKey();
+  return { name, sk, pk: getPublicKey(sk) };
+};
+
+async function main() {
+  if (!process.argv.includes("--no-build") || !fs.existsSync(path.join(DIST, "index.html"))) await build();
+  const server = await serve();
+  for (const url of [INDEX, ...WRITE]) sockets.set(url, await startRelay(url));
+
+  // ─── 人と、その人のリレー一覧（kind 10002） ───
+  const me = user("outbox-me");
+  me.write = [INDEX, WRITE[0]];
+  const people = Array.from({ length: FOLLOWS }, (_, i) => {
+    const p = user(`ob${i}`);
+    // 書き込みリレー 2 つ。2 割の人は届かないリレーも、3 割の人はアプリのリレー（索引）も書いている
+    p.write = [WRITE[i % 10], WRITE[(i * 3 + 1) % 10]];
+    if (i % 5 === 0) p.write.push(DEAD);
+    if (i % 10 < 3) p.write.push(INDEX);
+    p.write = [...new Set(p.write)];
+    return p;
+  });
+  const live = (urls) => urls.filter((u) => u !== DEAD);
+  for (const p of [me, ...people]) {
+    const meta = [
+      sign(p, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: p.name, about: "アウトボックスの確認" }) }),
+      sign(p, { kind: 10002, created_at: now() - 3600, tags: p.write.map((r) => ["r", r]) }),
+    ];
+    for (const e of meta) sendTo([INDEX, ...live(p.write)], e);
+  }
+  sendTo([INDEX], sign(me, { kind: 3, created_at: now() - 3600, tags: people.map((p) => ["p", p.pk]) }));
+  sendTo([INDEX], sign(me, { kind: 10050, created_at: now() - 3600, tags: [["relay", INDEX]] }));
+  const notes = [];
+  for (let i = 0; i < FOLLOWS * 2; i++) {
+    const a = people[i % FOLLOWS];
+    const n = sign(a, { kind: 1, created_at: now() - 600 - i * 5, content: `はじめの投稿 ${i}` });
+    notes.push(n);
+    sendTo(live(a.write), n);
+  }
+  const mine = [];
+  for (let i = 0; i < 5; i++) {
+    const n = sign(me, { kind: 1, created_at: now() - 900 - i * 60, content: `自分の投稿 ${i}` });
+    mine.push(n);
+    sendTo(me.write, n);
+  }
+
+  const browser = await chromium.launch({ args: ["--js-flags=--expose-gc"] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.exposeFunction("__nip07", async (m, a) => {
+    if (m === "getPublicKey") return me.pk;
+    if (m === "signEvent") return finalizeEvent(a[0], me.sk);
+    if (m === "nip04.encrypt") return nip04.encrypt(me.sk, a[0], a[1]);
+    if (m === "nip04.decrypt") return nip04.decrypt(me.sk, a[0], a[1]);
+    const ck = nip44.getConversationKey(me.sk, a[0]);
+    return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
+  });
+  await ctx.addInitScript(
+    ([relays]) => {
+      // アプリのリレーは索引リレーだけ（公開リレーの yabu.me などの代わり）
+      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { relays }, version: 1 }));
+      const c = (m) => (...a) => window.__nip07(m, a);
+      window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
+      // React が立て直した描画のエラー（#520）は、本当の原因が cause に入っている
+      window.__causes = [];
+      window.addEventListener("error", (e) => {
+        const c = e.error?.cause;
+        if (c) window.__causes.push(String(c?.stack ?? c).slice(0, 1500));
+      });
+      window.__long = 0;
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__long += e.duration;
+        }).observe({ type: "longtask", buffered: true });
+      } catch {}
+    },
+    [[INDEX]],
+  );
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  await cdp.send("HeapProfiler.enable");
+  // つないでいる WebSocket の数（テスト用リレー以外の公開リレーへのものも含む）
+  const sockets_ = new Map();
+  cdp.on("Network.webSocketCreated", (e) => sockets_.set(e.requestId, e.url));
+  cdp.on("Network.webSocketClosed", (e) => sockets_.delete(e.requestId));
+  let opened = 0;
+  cdp.on("Network.webSocketCreated", () => (opened += 1));
+  await cdp.send("Network.enable");
+
+  await page.goto(BASE);
+  await page.getByText("拡張機能でログイン").click();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 30_000 });
+
+  // ─── 届き続けるもの ───
+  let tick = 0;
+  let stopped = false;
+  const producer = (async () => {
+    while (!stopped) {
+      tick += 1;
+      for (let k = 0; k < 2; k++) {
+        const a = people[(tick * 2 + k) % FOLLOWS];
+        const n = sign(a, { kind: 1, content: `投稿 ${tick}-${k} ${"ながれてくる本文。".repeat(1 + (tick % 5))}` });
+        notes.push(n);
+        sendTo(live(a.write), n);
+      }
+      if (notes.length > 600) notes.splice(0, notes.length - 600);
+      for (let k = 0; k < 6; k++) {
+        const n = notes[notes.length - 1 - Math.floor(Math.random() * Math.min(120, notes.length))];
+        const r = people[(tick * 7 + k) % FOLLOWS];
+        sendTo(live(r.write), sign(r, { kind: 7, content: "+", tags: [["e", n.id], ["p", n.pubkey]] }));
+      }
+      if (tick % 3 === 0) {
+        const n = notes[notes.length - 1 - Math.floor(Math.random() * Math.min(60, notes.length))];
+        const r = people[(tick + 11) % FOLLOWS];
+        sendTo(live(r.write), sign(r, { kind: 1, content: `返信 ${tick}`, tags: [["e", n.id, "", "root"], ["p", n.pubkey]] }));
+      }
+      if (tick % 5 === 0) {
+        const n = notes[notes.length - 1 - Math.floor(Math.random() * Math.min(60, notes.length))];
+        const r = people[(tick + 17) % FOLLOWS];
+        sendTo(live(r.write), sign(r, { kind: 6, content: "", tags: [["e", n.id], ["p", n.pubkey]] }));
+      }
+      if (tick % 4 === 0) {
+        const r = people[(tick + 3) % FOLLOWS];
+        sendTo([...new Set([...live(r.write), ...me.write])], sign(r, { kind: 7, content: "+", tags: [["e", mine[tick % 5].id], ["p", me.pk]] }));
+      }
+      if (tick % 20 === 0) sendTo([INDEX], nip17.wrapEvent(people[tick % FOLLOWS].sk, { publicKey: me.pk }, `DM ${tick}`));
+      await sleep(1000);
+    }
+  })();
+
+  const tab = (label) => page.getByLabel(label).filter({ visible: true }).first().click({ timeout: 5000 }).catch(() => {});
+  let step = 0;
+  const actor = (async () => {
+    while (!stopped && !IDLE) {
+      step += 1;
+      try {
+        if (step % 4 === 1) {
+          await tab(/^ホーム/);
+          for (let i = 0; i < 8; i++) {
+            await page.mouse.wheel(0, 700);
+            await sleep(250);
+          }
+          for (let i = 0; i < 8; i++) {
+            await page.mouse.wheel(0, -900);
+            await sleep(150);
+          }
+        } else if (step % 4 === 2) {
+          await tab(/^通知/);
+          await sleep(3000);
+        } else if (step % 4 === 3) {
+          await tab(/^DM/);
+          await sleep(3000);
+        } else {
+          await tab(/^ホーム/);
+          await sleep(800);
+          await page.getByText(/^投稿 \d+/).filter({ visible: true }).first().click({ timeout: 3000 }).catch(() => {});
+          await sleep(3000);
+          await page.keyboard.press("Escape").catch(() => {});
+        }
+      } catch {
+        // 押せなかったら次へ
+      }
+      await sleep(1500);
+    }
+  })();
+
+  // ─── 記録 ───
+  const rows = [];
+  const metric = (ms, n) => ms.find((x) => x.name === n)?.value ?? 0;
+  let prev = (await cdp.send("Performance.getMetrics")).metrics;
+  let prevLong = 0;
+  let prevAt = Date.now();
+  let prevReqs = (await allStats()).reqs;
+  let prevOpened = opened;
+  const start = Date.now();
+  const end = start + MINUTES * 60_000;
+  log(`  フォロー ${FOLLOWS} 人・書き込みリレー ${WRITE.length} 個で ${MINUTES} 分動かします${IDLE ? "（操作なし）" : ""}`);
+  log("   経過  ヒープMB  部品数  聞き手  WS数  新WS/30秒  購読  REQ/30秒  忙しさ%  長い処理ms  応答ms");
+  let profiling = false;
+  while (Date.now() < end) {
+    if (PROFILE_OUT && !profiling && end - Date.now() <= 65_000) {
+      profiling = true;
+      await cdp.send("Profiler.enable");
+      await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
+      await cdp.send("Profiler.start");
+    }
+    await sleep(SAMPLE_MS);
+    const t0 = Date.now();
+    const alive = await Promise.race([page.evaluate(() => 1), sleep(10_000).then(() => null)]);
+    const respond = alive === null ? 10_000 : Date.now() - t0;
+    await cdp.send("HeapProfiler.collectGarbage").catch(() => {});
+    const m = (await cdp.send("Performance.getMetrics")).metrics;
+    const long = await page.evaluate(() => window.__long).catch(() => prevLong);
+    const st = await allStats();
+    const wall = Date.now() - prevAt;
+    const row = {
+      t: Math.round((Date.now() - start) / 1000),
+      heap: metric(m, "JSHeapUsedSize") / 1048576,
+      nodes: metric(m, "Nodes"),
+      listeners: metric(m, "JSEventListeners"),
+      ws: sockets_.size,
+      newWs: opened - prevOpened,
+      subs: st.subscriptions,
+      reqs: st.reqs - prevReqs,
+      busy: (((metric(m, "TaskDuration") - metric(prev, "TaskDuration")) * 1000) / wall) * 100,
+      long: long - prevLong,
+      respond,
+    };
+    rows.push(row);
+    if (process.env.SOAK_SHOTS) await page.screenshot({ path: path.join(process.env.SOAK_SHOTS, `${row.t}.png`) }).catch(() => {});
+    if (process.env.SOAK_SHOTS) log(`        ${page.url()}`);
+    if (process.env.SOAK_SHOTS)
+      log(
+        await page.evaluate(() => {
+          // 部品の多いところを、枝分かれまでたどって出す
+          const count = (el) => el.getElementsByTagName("*").length;
+          const out = [];
+          const walk = (el, depth) => {
+            const kids = [...el.children].map((c) => [c, count(c)]).filter(([, n]) => n > 300).sort((a, b) => b[1] - a[1]);
+            if (depth > 40 || kids.length === 0) {
+              const all = [...el.children].map((c) => count(c) + 1);
+              out.push(`${"  ".repeat(Math.min(depth, 8))}末端 ${el.tagName} children=${el.children.length} 部品=${all.reduce((x, y) => x + y, 0)} 大きいもの=${all.sort((x, y) => y - x).slice(0, 5).join(",")}`);
+              // 一覧をスクロールしている箱の大きさ（中身の高さと同じなら、画面に見えない行まで全部描いている）
+              let box = el;
+              while (box && box !== document.body) {
+                const st = getComputedStyle(box);
+                if (/(auto|scroll)/.test(st.overflowY)) break;
+                box = box.parentElement;
+              }
+              if (box) out.push(`      スクロールの箱 client=${box.clientHeight} scroll=${box.scrollHeight} top=${box.scrollTop} 行の箱の高さ=${el.getBoundingClientRect().height.toFixed(0)} 見えている=${getComputedStyle(el).visibility}`);
+              const kids = [...el.children].slice(0, 3).map((c) => `${c.style.position || getComputedStyle(c).position}:${c.style.top}`);
+              out.push(`      行の置き方 ${kids.join(" ")}`);
+              return;
+            }
+            if (kids.length === 1) return walk(kids[0][0], depth + 1);
+            for (const [c, n] of kids.slice(0, 6)) {
+              out.push(`${"  ".repeat(Math.min(depth, 8))}${n} ${c.tagName} ${(c.getAttribute("aria-label") ?? c.getAttribute("data-testid") ?? c.className ?? "").toString().slice(0, 50)} children=${c.children.length} hidden=${getComputedStyle(c).display === "none" || c.getAttribute("aria-hidden") === "true"}`);
+              if (out.length < 30) walk(c, depth + 1);
+            }
+          };
+          walk(document.body, 0);
+          return out.join("\n");
+        }),
+      );
+    prev = m;
+    prevLong = long;
+    prevAt = Date.now();
+    prevReqs = st.reqs;
+    prevOpened = opened;
+    log(
+      `  ${String(row.t).padStart(4)}s ${row.heap.toFixed(1).padStart(8)} ${String(row.nodes).padStart(7)} ${String(row.listeners).padStart(6)} ${String(row.ws).padStart(5)} ${String(row.newWs).padStart(9)} ${String(row.subs).padStart(5)} ${String(row.reqs).padStart(8)} ${row.busy.toFixed(0).padStart(7)} ${row.long.toFixed(0).padStart(10)} ${String(respond).padStart(7)}`,
+    );
+  }
+  // どの読み込みが REQ を出しているか（多いものから）
+  const shapes = Object.entries((await allStats()).shapes).sort((a, b) => b[1] - a[1]);
+  log("\n  REQ の形（多いものから）");
+  for (const [k, v] of shapes.slice(0, 12)) log(`  ${String(v).padStart(6)}  ${k}`);
+  if (profiling) {
+    const { profile } = await cdp.send("Profiler.stop");
+    fs.writeFileSync(PROFILE_OUT, JSON.stringify(profile));
+    log(`  CPU の使い方を ${PROFILE_OUT} に書き出しました`);
+  }
+  stopped = true;
+  await Promise.race([Promise.all([producer, actor]), sleep(15_000)]);
+
+  const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;
+  const head = rows.slice(0, 2);
+  const tail = rows.slice(-2);
+  const problems = [];
+  const grow = (k, label, limit, unit = "") => {
+    const a = avg(head, k);
+    const b = avg(tail, k);
+    log(`  ${label}: ${a.toFixed(1)}${unit} → ${b.toFixed(1)}${unit}`);
+    if (b > a * limit && b - a > 1) problems.push(`${label}が増え続けている（${a.toFixed(1)}${unit} → ${b.toFixed(1)}${unit}）`);
+  };
+  log("");
+  grow("heap", "メモリ", 1.5, "MB");
+  grow("nodes", "画面の部品の数", 1.5);
+  grow("listeners", "聞き手の数", 1.5);
+  grow("ws", "WebSocket の数", 1.5);
+  grow("subs", "リレーに開いている購読", 1.5);
+  grow("reqs", "30 秒ごとの REQ", 2);
+  grow("busy", "忙しさ", 1.8, "%");
+  if (avg(tail, "busy") > 60) problems.push(`いつも忙しい（${avg(tail, "busy").toFixed(0)}%）`);
+  if (Math.max(...rows.map((r) => r.respond)) > 2000) problems.push(`応答に ${Math.max(...rows.map((r) => r.respond))}ms かかったことがある`);
+  if (errors.length > 0) {
+    problems.push(`画面でエラー：${errors[0]}`);
+    const causes = await page.evaluate(() => window.__causes).catch(() => []);
+    if (causes.length > 0) log(`\n  エラーの原因：\n${causes[0]}`);
+  }
+
+  await browser.close();
+  for (const ws of sockets.values()) ws.close();
+  for (const p of procs) p.kill();
+  server.close();
+  if (problems.length === 0) {
+    log("\n増え続けているものはありませんでした");
+    process.exit(0);
+  }
+  log(`\n${problems.map((p) => `  ✗ ${p}`).join("\n")}`);
+  process.exit(1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  for (const p of procs) p.kill();
+  process.exit(1);
+});

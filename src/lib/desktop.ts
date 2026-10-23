@@ -1,0 +1,26 @@
+// Mac 版（desktop/、Electron）のときだけある窓口（desktop/preload.js が用意する）。
+// Web 版・iPhone 版では null。Mac 版でも Node.js の機能はこれ以外に使えない
+export type DesktopBridge = {
+  platform: string;
+  keys: {
+    /** 秘密鍵をキーチェーンで守って保存する */
+    save: (pubkey: string, nsec: string) => Promise<void>;
+    /** 取り出す（Touch ID で確かめる） */
+    load: (pubkey: string) => Promise<string>;
+    remove: (pubkey: string) => Promise<void>;
+  };
+  /** Dock のアイコンに出す数 */
+  setBadge: (count: number) => void;
+  /** Mac の通知。押すと route の画面を開く */
+  notify: (title: string, body: string, route: string) => void;
+  /** 開く画面を知らせてもらう（通知を押したとき）。返す関数で外す */
+  onNavigate: (fn: (route: string) => void) => () => void;
+};
+
+export function desktop(): DesktopBridge | null {
+  const d = (globalThis as { noroshiDesktop?: DesktopBridge }).noroshiDesktop;
+  return d && typeof d.keys?.load === "function" ? d : null;
+}
+
+/** Mac 版か */
+export const isDesktop = (): boolean => desktop() !== null;

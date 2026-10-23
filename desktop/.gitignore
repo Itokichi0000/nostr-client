@@ -1,0 +1,4 @@
+node_modules/
+# 作るもの（npm run web・npm run mac）
+app/
+dist/

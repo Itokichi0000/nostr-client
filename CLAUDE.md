@@ -627,6 +627,73 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - DM：kohei さんに送れるか。相手が DM 用リレー（kind 10050）を出していないときは、会話の上に「公開していません」が出て、相手の読み込みリレーへ送る。相手のアプリがそこを読んでいないと届かない
 - タイムラインを先頭で長く見ていると、古い投稿は 150 件より下が消えて、下へスクロールしたときに取り直す。取り直しの待ちが気にならないか
 
+### 10-19. 前の DM が出てこない・DM をもっと早く送る（2026-10-23）
+
+本人の報告「以前にあった DM が出てこない」「DM がまだ送れない。既存のクライアントの DM まわりを参考に、より早く軽く送れるように」。内容は README の「前の DM が出てこない・DM をもっと早く送る」。
+
+参考にしたもの：Coracle の土台の welshman（coracle-social/welshman）の NIP-17 の送り方（`packages/app/src/plugins/wraps.ts`・`messagingRelayLists.ts`）。相手の kind 10050 は手元に覚えておいて送るときはそれを使い、相手ごと（自分を含む）に包んで並べて送る。nostter と Rabbit には NIP-17 の DM はなかった。
+
+同じ不具合を作らないための決まり：
+
+- **自分の DM 用リレーを読む**（`subscribeDms`）：端末に覚えている一覧（`rememberedInbox`）からすぐ読み始める。調べた一覧は前の分に足して 12 個まで覚え、変えたあとも前のリレーを読み続ける。調べられなかったら 20 秒・40 秒あとに調べ直す。調べ終わるまで読まない形に戻さない（失敗すると一度も読まず、前の DM が丸ごと出てこなかった）
+- **相手の DM 用リレー**（`inboxRelays`）：調べた結果は端末にも覚える（`noroshi.dm.peerInbox.v1`、200 人まで）。送るときは覚えているものをすぐ使い、10 分より古ければ裏で調べ直す。送り直し（`fresh`）だけは調べてから送る。ログアウトで消す
+- **送る順番**（`deliver`）：相手宛てを包んで、すぐ送り出す。自分宛ての控えはそのあとで包んで裏で送る。署名アプリ・ブラウザ拡張に同時に 2 つは頼まない
+- **最初から読み直す**（`rereadAllDms`）：「読んだ」の記録だけを消して、届いている封筒を全部開き直す。以前の版で、開かないまま「読んだ」と記録された DM を取り戻すためのもの。DM の一覧の下に出し、押すと確認を出す（署名アプリに復号の確認が DM の数だけ出ることがある）
+- 自動の確認に「開き直しても前の DM が出る」「DM 用リレーを変えたあとも前のリレーの DM を読める」「最初から読み直すで取り戻せる」を足した。あとの 2 つは直す前のコードで失敗した
+
+【要確認】：
+
+- 前の DM が出てこないときは、DM の一覧のいちばん下の「前の DM が見つからないとき：最初から読み直す」を押して出るか（ブラウザ拡張・Clave で、確認がたくさん出ることがある）
+- kohei さんへの DM が送れるか。送れないときは、吹き出しの下に出る文（「〜に届きませんでした」「認証を求めましたが」「調べられませんでした」など）を知らせてほしい
+- 2 通目からは、押してから「送信済み」までが速くなったか
+
+### 10-20. Mac アプリ（2026-10-23）
+
+本人の依頼「Mac のアプリとして、まずは自分が使えるように」。出した 3 案（Safari の Dock に追加／iPhone 版を Mac で動かす／Electron で包む）から、本人が Electron を選び、計画（Web 版を同梱・Touch ID で守る・自分の Mac で作る）を承認した。手順は README の 3-3 章。
+
+- 置き場所は `desktop/`（`server/` と同じく別の package.json）。足したのは electron 45・electron-builder 26（どちらも MIT）。iPhone 版・Web 版の依存関係には入れていない
+- `desktop/main.js`：Web 版（`desktop/app`、`build-web.mjs` が作る）を `app://noroshi` で配る（ファイルがない URL は index.html）。CSP は `build-web.mjs` が `vercel.json` から `app/csp.txt` に書き出したもの。読めなければ `default-src 'none'`
+- `desktop/preload.js` の `window.noroshiDesktop` だけが画面からの窓口（鍵・Dock の数・通知・通知を押したときの画面）。Web 版は `src/lib/desktop.ts` の `desktop()` / `isDesktop()` で見る。窓口を増やすときは、画面から Node.js を使える形にしない（contextIsolation・sandbox・nodeIntegration: false を外さない）
+- **鍵**：`biometricSigner.web.ts` の Mac 版の分岐。秘密鍵は main 側で `safeStorage` で暗号化して `userData/keys/<公開鍵>.bin` に置く（暗号化の鍵は Mac のキーチェーン）。取り出すときに Touch ID（`systemPreferences.promptTouchID`。Touch ID のない Mac ではキーチェーンの守りだけ）。署名者の保存（NDK のセッション）には公開鍵だけを書く（型 `noroshi-desktop-key`）。10 分以上アプリを隠していたら手放す。`safeStorage` が使えないときは保存しない（平文で置かない）。公開鍵は 64 桁の 16 進数だけ受け付ける（ファイル名に使うため）
+- 4 章の「Web 版で nsec を残すときは ncryptsec だけ」はブラウザの Web 版の決まり。Mac 版はキーチェーンで守るので、iPhone 版（Keychain＋Face ID）と同じ扱いにした
+- ログイン画面：Mac 版ではブラウザ拡張を出さず、「Mac に保存」（パスワード欄なし）を出す（`login.tsx` の `withExtension` / `withPassword`）
+- `DesktopIntegration`（`_layout.tsx` で Mac 版のときだけ置く）：Dock の数＝通知の新着＋DM の未読。見ていないあいだ（`document.hasFocus()` が false か隠れている）に増えたら Mac の通知。設定の「通知」の切り替えに従う。DM の本文は出さない
+- リンク：アプリの中にほかのサイトを開かない（`setWindowOpenHandler`・`will-navigate`）。外で開くのは http(s)・lightning・mailto・nostrconnect だけ（Web 版の `openUrl` と同じ）
+- 許可の求め：通知とクリップボードへの書き込みだけ許す
+- 自動の確認：`npm run e2e:desktop`（`scripts/e2e/desktop.mjs`、Playwright の Electron）。Linux ではキーチェーンがないので、テストのときだけ `NOROSHI_TEST_BASIC_KEYS=1` で Chromium の basic の保存を使う（Mac では使わない）。保存先は毎回 `NOROSHI_USER_DATA` でまっさらにする
+- 署名：Apple の署名はしない。Apple シリコンは署名のまったくないアプリを開かないので、`mac.identity` を `"-"`（自分用の署名、ad-hoc）にしている。`null` に戻さない
+- 1 つの `.app` に Apple シリコンと Intel をまとめる（`--universal`）のは Mac の上でしかできない。Linux では `--mac dir --arm64` までは組み立てられる（確かめた：アイコンは icon.icns に変換される）
+- アイコン：`scripts/make-mac-icon.mjs` が `assets/icon/noroshi-square.svg` から `desktop/icons/icon.png`（Apple の形、1024 四方）を作る
+
+【要確認】：
+
+- Mac で `npm run mac` が通り、`.dmg` から入れて「右クリック → 開く」で起動できるか（作業環境は Linux なので、`.app` を作る・開く確認はできていない）
+- Touch ID：「Mac に保存」でログインしたあと、開き直して最初の署名で Touch ID が出るか。Touch ID のない Mac では、キーチェーンの確認なしで使えるか
+- Mac の通知：ほかのアプリを見ているあいだに DM・返信が届くと通知が出るか、押すとその画面が開くか（初回に通知の許可を聞かれる）
+- Dock の数が、読んだら減るか
+
+### 10-21. DM のリレーの扱い・ブラウザがすぐ重くなる（2026-10-23）
+
+本人の報告「まだ DM の送受信に問題がある。リレー選択、リレー通信に問題があるのでは」「相変わらずすぐにブラウザが重くなる」。内容は README の「DM のリレーの扱いと、ブラウザがすぐ重くなるのを直した」。
+
+相手が「いまつないでいるリレー」は Nostr では知りようがない。使えるのは相手が出している DM 用リレー（kind 10050）とリレー一覧（kind 10002）で、それは前から使っている。送れなかった原因はリレーの接続の扱い（NDK の中の動き）だった。
+
+同じ不具合を作らないための決まり：
+
+- 認証（NIP-42）の判断は `dm/store.ts` の `relayAuthDefaultPolicy` だけ。断ったリレーは `declined` に覚え、あとで認証すると決めたら `reauthIfDeclined`（古い接続が閉じきってからつなぐ。すぐ `connect` すると、古い接続の「閉じた」が新しい接続を切れたことにする）
+- `holdRelay` は、NDK が一時的につないだリレーの「30 秒で外す」予約を取り消して持ち物にする。`releaseRelay` は `explicitRelayUrls` からも消す（残すと、外したリレーがずっとつながり、見張り番もつなぎ直し続ける）
+- 開いたままの購読（closeOnEose でないもの）が使っている一時的なリレーは、NDK に外させない（`ndk.ts` の `keepLiveTemporaryRelays`）
+- FlashList には必ず `maxItemsInRecyclePool={RECYCLE_POOL}`（`lib/recyclePool.ts`）を付ける。付けないと画面の外の行を上限なしに描き続ける
+- 一覧のデータを一度に大きく減らすときは、FlashList の key を変えて作り直す（`useNoteFeed` の `trims`）
+- 署名の確かめは `sigQueue.ts` が id と署名ごとに覚える。NDK の LRU キャッシュ（typescript-lru-cache）は `lruFix.ts` で直している。ライブラリを上げたら、`npm run soak:outbox -- --profile=…` で CPU の使い方を見直す
+- 確かめたこと：`npm run e2e`（45 件）・`npm run e2e:desktop`（4 件）・`npm run soak`（6 分）・`npm run soak:outbox`（6 分）がすべて通った
+- 重さに関わる変更は、`npm run soak`（テスト用リレー 1 つ）に加えて `npm run soak:outbox`（アウトボックス・11 リレー）でも確かめる。`SOAK_SHOTS=フォルダ` で 30 秒ごとの画面と、部品の多い場所を出す
+
+【要確認】：
+
+- 公開リレーで、DM が送れる・届くか。送れないときは吹き出しの下の文を知らせてほしい
+- しばらく使ってもブラウザ・iPhone が重くならないか（確かめたのはテスト用リレーでの再現だけ）
+
 ---
 
 ## 付録A 画面の見本（HTML）

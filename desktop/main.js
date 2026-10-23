@@ -1,0 +1,310 @@
+// Noroshi の Mac アプリ。Web 版（desktop/app に作ったもの）を Electron で開く。
+//
+// 守っていること：
+// - 画面（Web 版）からは Node.js を使えない（contextIsolation・sandbox）。使えるのは preload.js の窓口だけ
+// - 公開中の Web 版と同じ CSP を付ける（vercel.json から読む）。アプリの中にほかのサイトは開かない
+// - 秘密鍵は safeStorage（暗号化の鍵は Mac のキーチェーンが持つ）で暗号化して保存し、取り出すときに Touch ID で確かめる。
+//   暗号化できない環境では保存しない（平文では置かない）
+const fs = require("node:fs");
+const path = require("node:path");
+
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+  systemPreferences,
+  ipcMain,
+} = require("electron");
+
+const SCHEME = "app";
+const HOST = "noroshi";
+const ORIGIN = `${SCHEME}://${HOST}`;
+/** Web 版の置き場所。自動の確認では NOROSHI_APP_DIR で差し替える */
+const APP_DIR = path.resolve(process.env.NOROSHI_APP_DIR || path.join(__dirname, "app"));
+const KEYS_DIR = () => path.join(app.getPath("userData"), "keys");
+const WINDOW_STATE = () => path.join(app.getPath("userData"), "window.json");
+
+// 公開中の Web 版と同じ CSP（build-web.mjs が vercel.json から app/csp.txt に書き出す）。'self' は app://noroshi のこと。
+// 読めなければ、いちばん厳しい形にする（画面は出ないが、守りは外さない）
+const CSP = (() => {
+  try {
+    const text = fs.readFileSync(path.join(APP_DIR, "csp.txt"), "utf8").trim();
+    if (text) return text;
+  } catch {
+    // ない
+  }
+  return "default-src 'none'";
+})();
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".svg": "image/svg+xml",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
+  ".wav": "audio/wav",
+  ".webmanifest": "application/manifest+json",
+};
+
+// 自動の確認（scripts/e2e/desktop.mjs）が、Dock の数と通知を読めるようにする
+global.__noroshi = { badge: 0, notifications: [] };
+// 自動の確認では、毎回まっさらな保存先を使う
+if (process.env.NOROSHI_USER_DATA) app.setPath("userData", path.resolve(process.env.NOROSHI_USER_DATA));
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
+/** app://noroshi/… を desktop/app のファイルで返す。ファイルがない URL は index.html（Vercel と同じ） */
+function serveApp() {
+  protocol.handle(SCHEME, async (request) => {
+    const url = new URL(request.url);
+    if (url.host !== HOST) return new Response("not found", { status: 404 });
+    let file = path.normalize(path.join(APP_DIR, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(APP_DIR + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      file = path.join(APP_DIR, "index.html");
+    }
+    const body = await fs.promises.readFile(file);
+    return new Response(body, {
+      headers: {
+        "content-type": TYPES[path.extname(file)] || "application/octet-stream",
+        "content-security-policy": CSP,
+        "x-content-type-options": "nosniff",
+      },
+    });
+  });
+}
+
+/** 外で開いてよい URL（Web 版の openUrl と同じ） */
+const SAFE_EXTERNAL = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
+function openOutside(url) {
+  if (SAFE_EXTERNAL.test(url)) shell.openExternal(url).catch(() => {});
+}
+
+// ─── ウィンドウ ─────────────────────────────────────────
+
+let win = null;
+
+function loadWindowState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(WINDOW_STATE(), "utf8"));
+    if (Number.isFinite(s.width) && Number.isFinite(s.height)) return s;
+  } catch {
+    // はじめて
+  }
+  return { width: 1280, height: 860 };
+}
+
+function saveWindowState() {
+  if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+  try {
+    fs.writeFileSync(WINDOW_STATE(), JSON.stringify(win.getBounds()));
+  } catch {
+    // 覚えられなくても動く
+  }
+}
+
+function createWindow() {
+  const state = loadWindowState();
+  win = new BrowserWindow({
+    ...state,
+    minWidth: 380,
+    minHeight: 560,
+    title: "Noroshi",
+    backgroundColor: "#0f0c1c",
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+    },
+  });
+  win.once("ready-to-show", () => win.show());
+  for (const ev of ["resize", "move"]) win.on(ev, saveWindowState);
+  win.on("close", saveWindowState);
+  win.on("closed", () => {
+    win = null;
+  });
+
+  // アプリの中にほかのサイトを開かない。リンクは Mac の既定のブラウザで開く
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openOutside(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith(ORIGIN + "/")) return;
+    event.preventDefault();
+    openOutside(url);
+  });
+
+  win.loadURL(`${ORIGIN}/`);
+}
+
+function showWindow() {
+  if (!win) createWindow();
+  else {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+}
+
+// ─── Mac のメニュー（コピー・貼り付け・元に戻すのショートカットはここから効く） ───
+
+function buildMenu() {
+  const isMac = process.platform === "darwin";
+  const template = [
+    ...(isMac
+      ? [
+          {
+            label: "Noroshi",
+            submenu: [
+              { role: "about", label: "Noroshi について" },
+              { type: "separator" },
+              { role: "hide", label: "Noroshi を隠す" },
+              { role: "hideOthers", label: "ほかを隠す" },
+              { role: "unhide", label: "すべてを表示" },
+              { type: "separator" },
+              { role: "quit", label: "Noroshi を終了" },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: "編集",
+      submenu: [
+        { role: "undo", label: "取り消す" },
+        { role: "redo", label: "やり直す" },
+        { type: "separator" },
+        { role: "cut", label: "切り取り" },
+        { role: "copy", label: "コピー" },
+        { role: "paste", label: "貼り付け" },
+        { role: "selectAll", label: "すべてを選択" },
+      ],
+    },
+    {
+      label: "表示",
+      submenu: [
+        { role: "reload", label: "読み込み直す" },
+        { type: "separator" },
+        { role: "resetZoom", label: "実際のサイズ" },
+        { role: "zoomIn", label: "拡大" },
+        { role: "zoomOut", label: "縮小" },
+        { type: "separator" },
+        { role: "togglefullscreen", label: "フルスクリーン" },
+        ...(app.isPackaged ? [] : [{ role: "toggleDevTools", label: "開発者ツール" }]),
+      ],
+    },
+    { role: "windowMenu", label: "ウインドウ" },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// ─── 鍵（秘密鍵をキーチェーンで守って保存する） ─────────────────
+
+const HEX64 = /^[0-9a-f]{64}$/;
+function keyFile(pubkey) {
+  // 公開鍵は 64 桁の 16 進数だけ（ファイル名に使うので、それ以外は受け付けない）
+  if (typeof pubkey !== "string" || !HEX64.test(pubkey)) throw new Error("公開鍵の形が正しくありません");
+  return path.join(KEYS_DIR(), `${pubkey}.bin`);
+}
+
+// 自動の確認（Linux、キーチェーンなし）だけ：Chromium の basic の保存で代わりをする。Mac では使わない
+if (process.platform === "linux" && process.env.NOROSHI_TEST_BASIC_KEYS === "1") {
+  app.whenReady().then(() => safeStorage.setUsePlainTextEncryption?.(true));
+}
+
+function requireEncryption() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("この Mac では鍵を安全に保存できません（キーチェーンが使えません）。リモート署名でログインしてください");
+  }
+}
+
+/** 鍵を取り出す前に Touch ID で確かめる（Touch ID のない Mac では、キーチェーンの守りだけ） */
+async function confirmUser(reason) {
+  if (process.platform !== "darwin" || !systemPreferences.canPromptTouchID()) return;
+  await systemPreferences.promptTouchID(reason);
+}
+
+ipcMain.handle("keys:save", async (_e, pubkey, nsec) => {
+  if (typeof nsec !== "string" || !nsec.startsWith("nsec1")) throw new Error("nsec の形が正しくありません");
+  requireEncryption();
+  const file = keyFile(pubkey);
+  await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
+});
+
+ipcMain.handle("keys:load", async (_e, pubkey) => {
+  const file = keyFile(pubkey);
+  requireEncryption();
+  let data;
+  try {
+    data = await fs.promises.readFile(file);
+  } catch {
+    throw new Error("この Mac に保存した鍵が見つかりません。もう一度ログインしてください");
+  }
+  await confirmUser("Noroshi で署名する");
+  return safeStorage.decryptString(data);
+});
+
+ipcMain.handle("keys:remove", async (_e, pubkey) => {
+  await fs.promises.rm(keyFile(pubkey), { force: true });
+});
+
+// ─── Dock の数と通知 ─────────────────────────────────────
+
+ipcMain.on("badge", (_e, count) => {
+  const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)));
+  global.__noroshi.badge = n;
+  app.setBadgeCount(n);
+});
+
+ipcMain.on("notify", (_e, payload) => {
+  const title = String(payload?.title ?? "").slice(0, 120);
+  const body = String(payload?.body ?? "").slice(0, 240);
+  // 開く画面はアプリの中の道だけ（"/" で始まる）
+  const route = typeof payload?.route === "string" && /^\/[A-Za-z0-9/_-]*$/.test(payload.route) ? payload.route : "/";
+  if (!title) return;
+  global.__noroshi.notifications.push({ title, body, route });
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, silent: false });
+  n.on("click", () => {
+    showWindow();
+    win?.webContents.send("navigate", route);
+  });
+  n.show();
+});
+
+// ─── 起動 ─────────────────────────────────────────────
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", showWindow);
+  app.whenReady().then(() => {
+    serveApp();
+    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(permission === "notifications" || permission === "clipboard-sanitized-write");
+    });
+    buildMenu();
+    createWindow();
+    app.on("activate", showWindow);
+  });
+  // Mac では、ウインドウを閉じてもアプリは終わらない（Dock から開き直せる）
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

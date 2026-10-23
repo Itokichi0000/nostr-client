@@ -7,6 +7,7 @@ import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollE
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
 import { loadReadMark, saveReadMark } from "@/nostr/readMark";
@@ -277,6 +278,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   return (
     <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <FlashList
+        maxItemsInRecyclePool={RECYCLE_POOL}
+        // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
+        key={feed.trims}
         ref={listRef}
         data={items}
         keyExtractor={(i) => i.event.id}

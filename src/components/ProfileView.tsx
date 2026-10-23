@@ -14,6 +14,7 @@ import { parseContent } from "@/lib/content";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf, shortLink } from "@/lib/format";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { fetchStatus, useStatus } from "@/nostr/status";
@@ -417,6 +418,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   return (
     <View className="flex-1">
       <FlashList
+        maxItemsInRecyclePool={RECYCLE_POOL}
         data={items}
         numColumns={3}
         keyExtractor={(m, i) => `${m.noteId}:${m.url}:${i}`}

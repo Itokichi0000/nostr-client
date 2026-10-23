@@ -1,0 +1,47 @@
+{
+  "name": "noroshi-desktop",
+  "productName": "Noroshi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Noroshi の Mac アプリ（Web 版を Electron で包む）",
+  "main": "main.js",
+  "scripts": {
+    "web": "node build-web.mjs",
+    "start": "node build-web.mjs && electron .",
+    "dev": "electron .",
+    "mac": "node build-web.mjs && electron-builder --mac --universal"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "io.noroshi.desktop",
+    "productName": "Noroshi",
+    "copyright": "Noroshi",
+    "directories": {
+      "output": "dist",
+      "buildResources": "icons"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "icons/icon.png"
+    ],
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "icon": "icons/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true
+    },
+    "dmg": {
+      "title": "Noroshi"
+    }
+  }
+}

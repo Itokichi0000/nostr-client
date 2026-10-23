@@ -20,7 +20,10 @@ export const LEGACY_DEFAULT_RELAYS = [
 ];
 
 /** 人のリレー一覧（kind 10002）やプロフィールを探すリレー（nostter の metadataRelays） */
-export const METADATA_RELAYS = ["wss://purplepag.es", "wss://user.kindpag.es", "wss://directory.yabu.me"];
+export const METADATA_RELAYS = process.env.EXPO_PUBLIC_METADATA_RELAYS
+  ? // 長く動かす確認（scripts/soak-outbox.mjs）で、公開リレーと同じ動き（アウトボックス）をテスト用リレーで作るときだけ使う
+    process.env.EXPO_PUBLIC_METADATA_RELAYS.split(",")
+  : ["wss://purplepag.es", "wss://user.kindpag.es", "wss://directory.yabu.me"];
 
 /**
  * 開発用のテストリレー。`npm run dev-relay` で立ち上がるローカルリレーを指す。

@@ -11,11 +11,13 @@ import { useEffect, useState } from "react";
 import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { DesktopIntegration } from "@/components/DesktopIntegration";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
 import { GlobalKeys } from "@/components/GlobalKeys";
 import { WideFrame } from "@/components/WideFrame";
+import { desktop } from "@/lib/desktop";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
@@ -131,6 +133,7 @@ export default function RootLayout() {
       <ThemeProvider>
         <NostrSession />
         <Services />
+        {desktop() ? <DesktopIntegration /> : null}
         <Shell />
       </ThemeProvider>
     </SafeAreaProvider>

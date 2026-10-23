@@ -2,6 +2,8 @@
 // - 保存しない：メモリにだけ置く（再読み込みで読み取り専用に戻る）
 // - パスワードで暗号化して保存（NIP-49 ncryptsec）：このブラウザに暗号化した鍵だけを置き、
 //   開き直したあと最初に署名・復号するときにパスワードを聞く。暗号化・復号は NDK（nostr-tools）に任せる
+// Mac 版（desktop/、Electron）では、鍵を Mac のキーチェーンで守って保存する（暗号化は Electron の safeStorage）。
+// 取り出すのはアプリを開いたあと 1 回だけで、そのとき Touch ID で確かめる。10 分以上アプリを隠していたら手放す
 import NDK, {
   NDKPrivateKeySigner,
   NDKUser,
@@ -11,9 +13,27 @@ import NDK, {
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 
+import { desktop } from "@/lib/desktop";
 import { askPassword, UnlockDeclinedError } from "./keyUnlock";
 
 const TYPE = "noroshi-ncryptsec";
+/** Mac 版：キーチェーンで守って保存した鍵（中身は公開鍵だけ。鍵そのものは Mac 版の保存先にある） */
+const DESKTOP_TYPE = "noroshi-desktop-key";
+/** Mac 版：これより長くアプリを隠していたら、鍵を手放して次に使うときにまた Touch ID で確かめる */
+const LOCK_AFTER_HIDDEN_MS = 10 * 60_000;
+
+/** Mac 版で鍵を取り出したままの署名者 */
+const unlockedDesktop = new Set<NDKBiometricKeySigner>();
+let hiddenAt: number | null = null;
+if (typeof document !== "undefined" && desktop()) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else {
+      if (hiddenAt !== null && Date.now() - hiddenAt > LOCK_AFTER_HIDDEN_MS) for (const s of unlockedDesktop) s.lock();
+      hiddenAt = null;
+    }
+  });
+}
 /** 「あとで」と答えたあと、続けて届く頼み（DM の復号など）でまた聞かないための間 */
 const DECLINE_COOLDOWN_MS = 30_000;
 
@@ -28,33 +48,79 @@ export class NDKBiometricKeySigner implements NDKSigner {
     private readonly ncryptsec: string | null,
     inner?: NDKPrivateKeySigner,
     ndk?: NDK,
+    /** Mac 版：キーチェーンに保存した鍵 */
+    private readonly inKeychain = false,
   ) {
     this.inner = inner;
     this._user = new NDKUser({ pubkey });
     if (ndk) this._user.ndk = ndk;
+    if (inKeychain && inner) unlockedDesktop.add(this);
   }
 
-  /** password があれば暗号化してこのブラウザに保存する。なければこのタブだけ */
+  /**
+   * password があれば暗号化してこのブラウザに保存する。なければこのタブだけ。
+   * Mac 版では、パスワードは使わずキーチェーンで守って保存する
+   */
   static async save(nsec: string, ndk?: NDK, opts: { password?: string } = {}): Promise<NDKBiometricKeySigner> {
     const inner = new NDKPrivateKeySigner(nsec.trim());
+    const d = desktop();
+    if (d) {
+      await d.keys.save(inner.pubkey, inner.nsec);
+      return new NDKBiometricKeySigner(inner.pubkey, null, inner, ndk, true);
+    }
     const ncryptsec = opts.password ? inner.encryptToNcryptsec(opts.password) : null;
     return new NDKBiometricKeySigner(inner.pubkey, ncryptsec, inner, ndk);
   }
-  static async forget(_pubkey: string) {}
+  /** ログアウト：Mac 版ではキーチェーンに保存した鍵も消す */
+  static async forget(pubkey: string) {
+    await desktop()?.keys.remove(pubkey).catch(() => {});
+  }
 
   /** 保存するかどうか（ログイン方式の表示に使う） */
   get persisted(): boolean {
-    return !!this.ncryptsec;
+    return this.inKeychain || !!this.ncryptsec;
+  }
+
+  /** 鍵を手放す（Mac 版で長くアプリを隠していたとき）。次に使うときにまた取り出す */
+  lock() {
+    if (!this.inKeychain) return;
+    this.inner = undefined;
+    unlockedDesktop.delete(this);
   }
 
   private async unlock(): Promise<NDKPrivateKeySigner> {
     if (this.inner) return this.inner;
+    if (this.inKeychain) {
+      this.unlocking ??= this.loadFromKeychain().finally(() => {
+        this.unlocking = undefined;
+      });
+      return this.unlocking;
+    }
     if (!this.ncryptsec) throw new Error("秘密鍵が見つかりません。もう一度ログインしてください");
     if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
     this.unlocking ??= this.ask().finally(() => {
       this.unlocking = undefined;
     });
     return this.unlocking;
+  }
+
+  /** Mac 版：キーチェーンから取り出す（Touch ID で確かめる。断ったら署名しない） */
+  private async loadFromKeychain(): Promise<NDKPrivateKeySigner> {
+    const d = desktop();
+    if (!d) throw new Error("Mac 版のキーチェーンが使えません");
+    if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
+    let nsec: string;
+    try {
+      nsec = await d.keys.load(this.pubkey);
+    } catch (e) {
+      this.declinedAt = Date.now();
+      throw e instanceof Error ? e : new UnlockDeclinedError();
+    }
+    const signer = new NDKPrivateKeySigner(nsec);
+    if (signer.pubkey !== this.pubkey) throw new Error("保存した鍵が、このアカウントのものではありません");
+    this.inner = signer;
+    unlockedDesktop.add(this);
+    return signer;
   }
 
   private async ask(): Promise<NDKPrivateKeySigner> {
@@ -107,11 +173,17 @@ export class NDKBiometricKeySigner implements NDKSigner {
   }
   /** 保存するのは暗号化した鍵（ncryptsec）だけ。保存しない鍵は空を返す（NDK は署名者を保存しない） */
   toPayload(): string {
+    // Mac 版：保存するのは公開鍵だけ（鍵そのものはキーチェーンで守った保存先にある）
+    if (this.inKeychain) return JSON.stringify({ type: DESKTOP_TYPE, payload: JSON.stringify({ pubkey: this.pubkey }) });
     if (!this.ncryptsec) return "";
     return JSON.stringify({ type: TYPE, payload: JSON.stringify({ pubkey: this.pubkey, ncryptsec: this.ncryptsec }) });
   }
   static async fromPayload(payload: string, ndk?: NDK): Promise<NDKBiometricKeySigner> {
     const parsed = JSON.parse(payload) as { type: string; payload: string };
+    if (parsed.type === DESKTOP_TYPE) {
+      const { pubkey } = JSON.parse(parsed.payload) as { pubkey: string };
+      return new NDKBiometricKeySigner(pubkey, null, undefined, ndk, true);
+    }
     if (parsed.type !== TYPE) throw new Error(`unexpected signer type ${parsed.type}`);
     const { pubkey, ncryptsec } = JSON.parse(parsed.payload) as { pubkey: string; ncryptsec: string };
     return new NDKBiometricKeySigner(pubkey, ncryptsec, undefined, ndk);
@@ -119,3 +191,4 @@ export class NDKBiometricKeySigner implements NDKSigner {
 }
 
 registerSigner(TYPE, NDKBiometricKeySigner);
+registerSigner(DESKTOP_TYPE, NDKBiometricKeySigner);
