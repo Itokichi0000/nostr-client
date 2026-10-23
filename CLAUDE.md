@@ -686,13 +686,13 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - FlashList には必ず `maxItemsInRecyclePool={RECYCLE_POOL}`（`lib/recyclePool.ts`）を付ける。付けないと画面の外の行を上限なしに描き続ける
 - 一覧のデータを一度に大きく減らすときは、FlashList の key を変えて作り直す（`useNoteFeed` の `trims`）
 - 署名の確かめは `sigQueue.ts` が id と署名ごとに覚える。NDK の LRU キャッシュ（typescript-lru-cache）は `lruFix.ts` で直している。ライブラリを上げたら、`npm run soak:outbox -- --profile=…` で CPU の使い方を見直す
+- 確かめたこと：`npm run e2e`（45 件）・`npm run e2e:desktop`（4 件）・`npm run soak`（6 分）・`npm run soak:outbox`（6 分）がすべて通った
 - 重さに関わる変更は、`npm run soak`（テスト用リレー 1 つ）に加えて `npm run soak:outbox`（アウトボックス・11 リレー）でも確かめる。`SOAK_SHOTS=フォルダ` で 30 秒ごとの画面と、部品の多い場所を出す
 
 【要確認】：
 
 - 公開リレーで、DM が送れる・届くか。送れないときは吹き出しの下の文を知らせてほしい
 - しばらく使ってもブラウザ・iPhone が重くならないか（確かめたのはテスト用リレーでの再現だけ）
-- 自動の確認（`npm run e2e`）の全体は、このあと通す。DM の 12 件は通った
 
 ---
 
