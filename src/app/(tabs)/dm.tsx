@@ -3,6 +3,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useScrollToTop } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
+import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
@@ -110,7 +111,10 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
 
 export default function DmListScreen() {
   const canSign = useCanSign();
-  const state = useDmStore();
+  // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
+  const state = useDmStore(
+    useShallow((s) => ({ ready: s.ready, owner: s.owner, byPeer: s.byPeer, lastRead: s.lastRead, pending: s.pending, failed: s.failed })),
+  );
   const muted = useMutedPubkeys();
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();

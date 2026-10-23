@@ -100,6 +100,46 @@ function addMessage(m: DmMessage) {
   });
 }
 
+/**
+ * 復号した DM は、まとめて画面に出す（1 通ずつ出すと、たまっていた DM を開くときに一覧と会話が数百回描き直され、
+ * DM を開いた途端に重くなっていた）
+ */
+const ADD_FLUSH_MS = 150;
+let addBuffer: DmMessage[] = [];
+let addTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushAdds() {
+  if (addTimer) clearTimeout(addTimer);
+  addTimer = null;
+  const batch = addBuffer;
+  addBuffer = [];
+  if (batch.length === 0) return;
+  useDmStore.setState((s) => {
+    const byPeer = { ...s.byPeer };
+    const touched = new Set<string>();
+    for (const m of batch) {
+      const list = byPeer[m.peer] ?? [];
+      if (list.some((x) => x.id === m.id)) continue;
+      // この回で写しを作った会話には、そのまま足す（前の配列は書き換えない）
+      if (touched.has(m.peer)) list.push(m);
+      else byPeer[m.peer] = [...list, m];
+      touched.add(m.peer);
+    }
+    if (touched.size === 0) return s;
+    for (const peer of touched) byPeer[peer].sort((a, b) => a.createdAt - b.createdAt);
+    return { byPeer, pending: queue.length };
+  });
+}
+
+function queueAdd(m: DmMessage) {
+  addBuffer.push(m);
+  addTimer ??= setTimeout(flushAdds, ADD_FLUSH_MS);
+}
+
+/** 重さの記録（diagnostics.ts）が読む数：復号した数・かかった時間（署名アプリ・拡張の返事を待つ時間を含む） */
+export const dmCounters = { decrypted: 0, decryptMs: 0 };
+export const dmQueueLength = () => queue.length;
+
 /** 送っている途中・届かなかったメッセージの状態を変える */
 function patchMessage(peer: string, id: string, patch: Partial<DmMessage>) {
   useDmStore.setState((s) => {
@@ -129,7 +169,7 @@ export function markRead(peer: string) {
 }
 
 /** 未読数。自分が返信したところまでは読んだものとみなす */
-export function unreadCount(state: DmState, peer: string): number {
+export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner">, peer: string): number {
   const list = state.byPeer[peer] ?? [];
   const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
   // ALL_READ：このアプリで初めて DM を読み込んだ時刻。それより前のもの（ほかのアプリで読んだはず）は未読にしない
@@ -155,6 +195,7 @@ let queue: NDKEvent[] = [];
 let queueDirty = false;
 let draining = false;
 let liveSince = Infinity;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 1 件の復号を待つ上限。署名アプリが返事をしないときに、ほかの DM まで止まらないように */
 const DECRYPT_TIMEOUT_MS = 30_000;
@@ -209,9 +250,11 @@ async function drain(owner: string) {
         queueDirty = false;
       }
       const event = queue.shift()!;
-      if (queue.length % 20 === 0) useDmStore.setState({ pending: queue.length });
+      const t0 = Date.now();
       try {
         const m = await withSignerTimeout(decryptOne(owner, event), DECRYPT_TIMEOUT_MS);
+        dmCounters.decrypted += 1;
+        dmCounters.decryptMs += Date.now() - t0;
         // 復号を待つ間にアカウントが切り替わった・ログアウトしたら、保存も表示もしない（消した記録を書き戻さない）
         if (useDmStore.getState().owner !== owner) break;
         // 届いたものから順に保存してから「処理済み」にする（保存に失敗したら、次に開いたときにまた読む）
@@ -219,7 +262,7 @@ async function drain(owner: string) {
         markProcessed(owner, event.id);
         processed.add(event.id);
         if (!m) continue;
-        addMessage(m);
+        queueAdd(m);
         const { activePeer } = useDmStore.getState();
         // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
         if (m.sender !== owner && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.peer)) feedback.alert();
@@ -247,6 +290,7 @@ async function drain(owner: string) {
     }
   } finally {
     draining = false;
+    flushAdds();
     useDmStore.setState({ pending: queue.length });
     // 切り替え先のアカウント（または「もう一度読む」で読み直した分）の DM が待っていたら続けて復号する
     const current = useDmStore.getState().owner;
@@ -273,7 +317,11 @@ function enqueue(owner: string, event: NDKEvent) {
   if (processed.has(event.id) || failed.has(event.id) || queue.some((e) => e.id === event.id)) return;
   queue.push(event);
   queueDirty = true;
-  useDmStore.setState({ pending: queue.length });
+  // 待っている数は、まとめて出す（封筒が数百届くとき、1 通ごとに画面を描き直さない）
+  pendingTimer ??= setTimeout(() => {
+    pendingTimer = null;
+    useDmStore.setState({ pending: queue.length });
+  }, ADD_FLUSH_MS);
   if (!waitingForSigner || ndk.signer) {
     waitingForSigner = false;
     drain(owner);
@@ -568,6 +616,9 @@ export function retryDms() {
 export function stopDmSync() {
   stopSubs();
   queue = [];
+  addBuffer = [];
+  if (addTimer) clearTimeout(addTimer);
+  addTimer = null;
   authRelays = new Set();
   for (const url of heldRelays) releaseRelay(url, "dm");
   heldRelays = [];
