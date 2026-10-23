@@ -22,6 +22,7 @@ import { useSvgId } from "@/lib/svgId";
 import { useFollows } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 
+import { countRender } from "@/nostr/diagnostics";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
 import { Avatar } from "./Avatar";
@@ -221,6 +222,7 @@ function demoShows() {
  * Zap を受け取ると花火、新しいブロックが掘られると流れ星（SkyShows）。長押しで試しに上げられる
  */
 export function SkyHeader({ lit, total, right, compact = false }: Props) {
+  countRender("SkyHeader");
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const now = useNow();

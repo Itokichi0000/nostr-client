@@ -1,0 +1,247 @@
+// 重さの記録。使っている人の端末で「何が重いのか」を数で見るためのもの（設定 →「重さの記録」）。
+// 作業環境からは公開リレーにつながらず、本当の量（フォローの数・リレーの数・届くイベントの量）で起きる重さを再現できないため。
+//
+// 10 秒ごとに、届いたイベントの数（種類・リレーごと）・購読ごとの数・リレーの数・署名の確かめにかかった時間・
+// 画面が止まった時間・画面の部品の数などを記録する。本文・公開鍵は記録しない（リレーの名前と数だけ）
+import type { NDKRelay, NDKSubscription, NostrEvent } from "@nostr-dev-kit/ndk";
+import { NDKSubscription as SubscriptionClass } from "@nostr-dev-kit/ndk";
+import { Platform } from "react-native";
+
+import { useAlertsStore } from "./alerts";
+import { useDmStore } from "./dm/store";
+import { ndk } from "./ndk";
+import { verifyCounters, verifyQueueLength } from "./sigQueue";
+import { useStatsStore } from "./stats";
+
+const SAMPLE_MS = 10_000;
+/** 10 秒ごとの記録を、30 分ぶん残す */
+const MAX_SAMPLES = 180;
+
+export type Sample = {
+  /** 開いてからの秒数 */
+  t: number;
+  /** 1 秒あたりの届いたイベント（重なりを含む） */
+  eventsPerSec: number;
+  /** 種類ごとの数（多い順に 6 つ） */
+  kinds: [string, number][];
+  /** リレーごとの数（多い順に 5 つ） */
+  relays: [string, number][];
+  /** 購読ごとの数（多い順に 5 つ。条件の形だけ） */
+  subs: [string, number][];
+  /** 新しく作った購読（形ごと、多い順に 5 つ） */
+  created: [string, number][];
+  liveSubs: number;
+  poolRelays: number;
+  connected: number;
+  temporary: number;
+  verified: number;
+  verifyMs: number;
+  reused: number;
+  verifyQueue: number;
+  /** 画面が止まった時間（ミリ秒、10 秒のうち） */
+  stalledMs: number;
+  /** いちばん長く止まった時間 */
+  maxStallMs: number;
+  /** 50ms を超える長い処理の合計（ブラウザだけ） */
+  longTaskMs: number;
+  /** 画面の描き直しの回数（主な部品ごと） */
+  renders: [string, number][];
+  domNodes: number | null;
+  heapMb: number | null;
+  /** 手元に持っているものの数 */
+  stores: { stats: number; alerts: number; dm: number };
+};
+
+const samples: Sample[] = [];
+const listeners = new Set<() => void>();
+const startedAt = Date.now();
+
+let windowEvents = 0;
+let byKind = new Map<number, number>();
+let byRelay = new Map<string, number>();
+let bySub = new Map<NDKSubscription, number>();
+let createdSubs = new Map<NDKSubscription, number>();
+let renderCounts = new Map<string, number>();
+let stalledMs = 0;
+let maxStallMs = 0;
+let longTaskMs = 0;
+let lastVerify = { ...verifyCounters };
+
+const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
+
+/** 購読の条件の形（kind と、条件の名前・数）。中身（公開鍵・id）は出さない */
+function shapeOf(sub: NDKSubscription): string {
+  return sub.filters
+    .map((f) => {
+      const parts: string[] = [];
+      if (f.kinds) parts.push(`k${f.kinds.join(",")}`);
+      for (const [k, v] of Object.entries(f)) {
+        if (k === "kinds" || k === "limit" || k === "since" || k === "until") continue;
+        parts.push(Array.isArray(v) ? `${k}×${v.length}` : k);
+      }
+      return parts.join(" ");
+    })
+    .join(" | ")
+    .concat(sub.opts?.closeOnEose ? "" : " (続く)");
+}
+
+/** 主な部品の描き直しを数える（NoteRow など。描くたびに呼ぶ） */
+export function countRender(name: string) {
+  if (!started) return;
+  renderCounts.set(name, (renderCounts.get(name) ?? 0) + 1);
+}
+
+const top = <K>(m: Map<K, number>, n: number, label: (k: K) => string): [string, number][] => {
+  const merged = new Map<string, number>();
+  for (const [k, v] of m) merged.set(label(k), (merged.get(label(k)) ?? 0) + v);
+  return [...merged].sort((a, b) => b[1] - a[1]).slice(0, n);
+};
+
+function sample() {
+  const seconds = SAMPLE_MS / 1000;
+  const pool = ndk.pool as unknown as { temporaryRelayTimers?: Map<string, unknown> };
+  const doc = typeof document !== "undefined" ? document : null;
+  const memory = (globalThis.performance as unknown as { memory?: { usedJSHeapSize: number } } | undefined)?.memory;
+  const s: Sample = {
+    t: Math.round((Date.now() - startedAt) / 1000),
+    eventsPerSec: Math.round((windowEvents / seconds) * 10) / 10,
+    kinds: top(byKind, 6, (k) => `kind ${k}`),
+    relays: top(byRelay, 5, hostOf),
+    subs: top(bySub, 5, shapeOf),
+    created: top(createdSubs, 5, shapeOf),
+    liveSubs: ndk.subManager.subscriptions.size,
+    poolRelays: ndk.pool.relays.size,
+    connected: ndk.pool.connectedRelays().length,
+    temporary: pool.temporaryRelayTimers?.size ?? 0,
+    verified: verifyCounters.verified - lastVerify.verified,
+    verifyMs: Math.round(verifyCounters.ms - lastVerify.ms),
+    reused: verifyCounters.reused - lastVerify.reused,
+    verifyQueue: verifyQueueLength(),
+    stalledMs: Math.round(stalledMs),
+    maxStallMs: Math.round(maxStallMs),
+    longTaskMs: Math.round(longTaskMs),
+    renders: top(renderCounts, 6, (k) => k),
+    domNodes: doc ? doc.getElementsByTagName("*").length : null,
+    heapMb: memory ? Math.round(memory.usedJSHeapSize / 1048576) : null,
+    stores: {
+      stats: Object.keys(useStatsStore.getState().byId).length,
+      alerts: Object.keys(useAlertsStore.getState().items).length,
+      dm: Object.values(useDmStore.getState().byPeer).reduce((n, l) => n + l.length, 0),
+    },
+  };
+  samples.push(s);
+  if (samples.length > MAX_SAMPLES) samples.shift();
+  windowEvents = 0;
+  byKind = new Map();
+  byRelay = new Map();
+  bySub = new Map();
+  createdSubs = new Map();
+  renderCounts = new Map();
+  stalledMs = 0;
+  maxStallMs = 0;
+  longTaskMs = 0;
+  lastVerify = { ...verifyCounters };
+  for (const fn of [...listeners]) fn();
+}
+
+let started = false;
+
+/** アプリを起動したら 1 回だけ呼ぶ。数えるだけなので軽い */
+export function startDiagnostics() {
+  if (started) return;
+  started = true;
+
+  // 届いたイベント（リレーから。重なりを含む）
+  const manager = ndk.subManager as unknown as {
+    dispatchEvent: (event: NostrEvent, relay?: NDKRelay, optimistic?: boolean) => void;
+  };
+  const dispatch = manager.dispatchEvent.bind(manager);
+  manager.dispatchEvent = (event, relay, optimistic) => {
+    if (relay) {
+      windowEvents += 1;
+      byKind.set(event.kind ?? -1, (byKind.get(event.kind ?? -1) ?? 0) + 1);
+      byRelay.set(relay.url, (byRelay.get(relay.url) ?? 0) + 1);
+    }
+    dispatch(event, relay, optimistic);
+  };
+
+  // 新しく作った購読（同じものを何度も作り直していないか）
+  const subscribe = ndk.subscribe.bind(ndk);
+  ndk.subscribe = ((...args: Parameters<typeof ndk.subscribe>) => {
+    const sub = subscribe(...args);
+    createdSubs.set(sub, 1);
+    return sub;
+  }) as typeof ndk.subscribe;
+
+  // 購読ごとに届いた数
+  const proto = SubscriptionClass.prototype as unknown as { eventReceived: (this: NDKSubscription, ...a: unknown[]) => void };
+  const received = proto.eventReceived;
+  proto.eventReceived = function (this: NDKSubscription, ...args: unknown[]) {
+    bySub.set(this, (bySub.get(this) ?? 0) + 1);
+    return received.apply(this, args);
+  };
+
+  // 画面が止まった時間：250ms ごとのタイマーがどれだけ遅れたか
+  const TICK = 250;
+  let expected = Date.now() + TICK;
+  setInterval(() => {
+    const late = Date.now() - expected;
+    if (late > 50) {
+      stalledMs += late;
+      maxStallMs = Math.max(maxStallMs, late);
+    }
+    expected = Date.now() + TICK;
+  }, TICK);
+
+  if (Platform.OS === "web" && typeof PerformanceObserver !== "undefined") {
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) longTaskMs += e.duration;
+      }).observe({ type: "longtask", buffered: false });
+    } catch {
+      // longtask を数えられないブラウザ（Safari など）
+    }
+  }
+
+  setInterval(sample, SAMPLE_MS);
+  // 自動の確認（scripts/soak-outbox.mjs）からも読めるようにする
+  (globalThis as { __noroshiDiagnostics?: () => string }).__noroshiDiagnostics = diagnosticsReport;
+  (globalThis as { __noroshiSamples?: () => string[] }).__noroshiSamples = () => samples.map(line);
+}
+
+export function getSamples(): Sample[] {
+  return samples;
+}
+
+export function onSample(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+const pairs = (list: [string, number][]) => list.map(([k, v]) => `${k}=${v}`).join(", ") || "-";
+
+function line(s: Sample): string {
+  const mm = `${Math.floor(s.t / 60)}:${String(s.t % 60).padStart(2, "0")}`;
+  return [
+    `[${mm}] イベント ${s.eventsPerSec}/秒 · 購読 ${s.liveSubs} · リレー ${s.connected}/${s.poolRelays}（一時 ${s.temporary}）`,
+    `  止まった ${s.stalledMs}ms（最長 ${s.maxStallMs}）· 長い処理 ${s.longTaskMs}ms · 署名 ${s.verified} 件 ${s.verifyMs}ms（使い回し ${s.reused}・待ち ${s.verifyQueue}）`,
+    `  部品 ${s.domNodes ?? "-"} · メモリ ${s.heapMb ?? "-"}MB · 反応の数 ${s.stores.stats} · 通知 ${s.stores.alerts} · DM ${s.stores.dm}`,
+    `  種類: ${pairs(s.kinds)}`,
+    `  リレー: ${pairs(s.relays)}`,
+    `  購読: ${pairs(s.subs)}`,
+    `  新しい購読: ${pairs(s.created)}`,
+    `  描き直し: ${pairs(s.renders)}`,
+  ].join("\n");
+}
+
+/** コピーして送ってもらう文。最初の 1 分・その後は 1 分ごと・最後の 1 分は 10 秒ごと */
+export function diagnosticsReport(): string {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : Platform.OS;
+  const picked = samples.filter((s, i) => i < 6 || i >= samples.length - 6 || s.t % 60 < 10);
+  return [`Noroshi 重さの記録（${new Date().toLocaleString("ja-JP")}）`, ua, ...picked.map(line)].join("\n");
+}
+
+export function latestLine(): string | null {
+  const s = samples.at(-1);
+  return s ? line(s) : null;
+}

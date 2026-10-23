@@ -11,16 +11,23 @@ const SLICE_MS = 8;
 const queue: Job[] = [];
 let scheduled = false;
 
+/** 重さの記録（diagnostics.ts）が読む数：確かめた数・かかった時間・覚えていた結果を使った数 */
+export const verifyCounters = { verified: 0, ms: 0, reused: 0 };
+export const verifyQueueLength = () => queue.length;
+
 function pump() {
   const start = Date.now();
   while (queue.length > 0 && Date.now() - start < SLICE_MS) {
     const job = queue.shift()!;
     let ok = false;
+    const t0 = performance.now();
     try {
       ok = verifyEvent(job.raw);
     } catch {
       ok = false;
     }
+    verifyCounters.verified += 1;
+    verifyCounters.ms += performance.now() - t0;
     job.resolve(ok);
   }
   if (queue.length > 0) setTimeout(pump, 0);
@@ -59,10 +66,16 @@ const sameContent = (raw: NostrEvent) => {
 export function verifyInSlices(event: NDKEvent): Promise<boolean> {
   const raw = event.rawEvent() as NostrEvent;
   const hit = raw.id ? known.get(raw.id) : undefined;
-  if (hit && hit.sig === raw.sig) return Promise.resolve(hit.ok && sameContent(raw));
+  if (hit && hit.sig === raw.sig) {
+    verifyCounters.reused += 1;
+    return Promise.resolve(hit.ok && sameContent(raw));
+  }
   const key = `${raw.id}:${raw.sig}`;
   const pending = inflight.get(key);
-  if (pending) return pending.then((ok) => ok && sameContent(raw));
+  if (pending) {
+    verifyCounters.reused += 1;
+    return pending.then((ok) => ok && sameContent(raw));
+  }
   const job = new Promise<boolean>((resolve) => {
     queue.push({ raw, resolve });
     if (!scheduled) {

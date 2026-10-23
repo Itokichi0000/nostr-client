@@ -8,6 +8,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
 import { loadReadMark, saveReadMark } from "@/nostr/readMark";
@@ -129,6 +130,7 @@ type Props = {
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute, readMarkId }: Props) {
+  countRender("NoteList");
   const { colors } = useTheme();
   // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
   const relayCount = useAnyRelayConnected() ? 1 : 0;
