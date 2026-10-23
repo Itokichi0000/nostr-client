@@ -1,0 +1,27 @@
+// Mac 版に入れる Web 版を作る（desktop/app）。公開中の Web 版と同じものを、ここに書き出す
+//   node build-web.mjs
+// 自動の確認では、テスト用リレーにだけつなぐ設定で別の場所に作る（scripts/e2e/desktop.mjs）
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+const OUT = path.resolve(process.env.NOROSHI_APP_DIR || path.join(HERE, "app"));
+
+const r = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", OUT, "--clear"], { cwd: ROOT, stdio: "inherit", env: process.env });
+if (r.status !== 0) process.exit(r.status ?? 1);
+fs.mkdirSync(path.join(OUT, "icons"), { recursive: true });
+for (const f of fs.readdirSync(path.join(ROOT, "assets/icon"))) {
+  if (f.endsWith(".png")) fs.copyFileSync(path.join(ROOT, "assets/icon", f), path.join(OUT, "icons", f));
+}
+// 公開中の Web 版と同じ CSP を、Mac 版も使う（vercel.json がもと。main.js が読む）
+const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
+const csp = vercel.headers
+  .filter((h) => h.source === "/(.*)")
+  .flatMap((h) => h.headers)
+  .find((h) => h.key.toLowerCase() === "content-security-policy")?.value;
+if (!csp) throw new Error("vercel.json に CSP が見つかりません");
+fs.writeFileSync(path.join(OUT, "csp.txt"), csp);
+console.log(`Mac 版に入れる Web 版を ${path.relative(ROOT, OUT)} に作りました`);

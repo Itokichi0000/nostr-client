@@ -47,3 +47,6 @@ yarn-error.*
 # 自動の確認（npm run e2e）で作るもの
 .e2e-dist/
 .e2e-out/
+
+# Mac 版の自動の確認（npm run e2e:desktop）が作るもの
+.e2e-desktop-app/

@@ -68,6 +68,7 @@
     "typecheck": "tsc --noEmit",
     "e2e": "node scripts/e2e/run.mjs",
     "soak": "node scripts/soak.mjs",
+    "e2e:desktop": "node scripts/e2e/desktop.mjs",
     "dev-relay": "node scripts/dev-relay.mjs"
   },
   "private": true,

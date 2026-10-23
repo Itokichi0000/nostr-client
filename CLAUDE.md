@@ -647,6 +647,31 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - kohei さんへの DM が送れるか。送れないときは、吹き出しの下に出る文（「〜に届きませんでした」「認証を求めましたが」「調べられませんでした」など）を知らせてほしい
 - 2 通目からは、押してから「送信済み」までが速くなったか
 
+### 10-20. Mac アプリ（2026-10-23）
+
+本人の依頼「Mac のアプリとして、まずは自分が使えるように」。出した 3 案（Safari の Dock に追加／iPhone 版を Mac で動かす／Electron で包む）から、本人が Electron を選び、計画（Web 版を同梱・Touch ID で守る・自分の Mac で作る）を承認した。手順は README の 3-3 章。
+
+- 置き場所は `desktop/`（`server/` と同じく別の package.json）。足したのは electron 45・electron-builder 26（どちらも MIT）。iPhone 版・Web 版の依存関係には入れていない
+- `desktop/main.js`：Web 版（`desktop/app`、`build-web.mjs` が作る）を `app://noroshi` で配る（ファイルがない URL は index.html）。CSP は `build-web.mjs` が `vercel.json` から `app/csp.txt` に書き出したもの。読めなければ `default-src 'none'`
+- `desktop/preload.js` の `window.noroshiDesktop` だけが画面からの窓口（鍵・Dock の数・通知・通知を押したときの画面）。Web 版は `src/lib/desktop.ts` の `desktop()` / `isDesktop()` で見る。窓口を増やすときは、画面から Node.js を使える形にしない（contextIsolation・sandbox・nodeIntegration: false を外さない）
+- **鍵**：`biometricSigner.web.ts` の Mac 版の分岐。秘密鍵は main 側で `safeStorage` で暗号化して `userData/keys/<公開鍵>.bin` に置く（暗号化の鍵は Mac のキーチェーン）。取り出すときに Touch ID（`systemPreferences.promptTouchID`。Touch ID のない Mac ではキーチェーンの守りだけ）。署名者の保存（NDK のセッション）には公開鍵だけを書く（型 `noroshi-desktop-key`）。10 分以上アプリを隠していたら手放す。`safeStorage` が使えないときは保存しない（平文で置かない）。公開鍵は 64 桁の 16 進数だけ受け付ける（ファイル名に使うため）
+- 4 章の「Web 版で nsec を残すときは ncryptsec だけ」はブラウザの Web 版の決まり。Mac 版はキーチェーンで守るので、iPhone 版（Keychain＋Face ID）と同じ扱いにした
+- ログイン画面：Mac 版ではブラウザ拡張を出さず、「Mac に保存」（パスワード欄なし）を出す（`login.tsx` の `withExtension` / `withPassword`）
+- `DesktopIntegration`（`_layout.tsx` で Mac 版のときだけ置く）：Dock の数＝通知の新着＋DM の未読。見ていないあいだ（`document.hasFocus()` が false か隠れている）に増えたら Mac の通知。設定の「通知」の切り替えに従う。DM の本文は出さない
+- リンク：アプリの中にほかのサイトを開かない（`setWindowOpenHandler`・`will-navigate`）。外で開くのは http(s)・lightning・mailto・nostrconnect だけ（Web 版の `openUrl` と同じ）
+- 許可の求め：通知とクリップボードへの書き込みだけ許す
+- 自動の確認：`npm run e2e:desktop`（`scripts/e2e/desktop.mjs`、Playwright の Electron）。Linux ではキーチェーンがないので、テストのときだけ `NOROSHI_TEST_BASIC_KEYS=1` で Chromium の basic の保存を使う（Mac では使わない）。保存先は毎回 `NOROSHI_USER_DATA` でまっさらにする
+- 署名：Apple の署名はしない。Apple シリコンは署名のまったくないアプリを開かないので、`mac.identity` を `"-"`（自分用の署名、ad-hoc）にしている。`null` に戻さない
+- 1 つの `.app` に Apple シリコンと Intel をまとめる（`--universal`）のは Mac の上でしかできない。Linux では `--mac dir --arm64` までは組み立てられる（確かめた：アイコンは icon.icns に変換される）
+- アイコン：`scripts/make-mac-icon.mjs` が `assets/icon/noroshi-square.svg` から `desktop/icons/icon.png`（Apple の形、1024 四方）を作る
+
+【要確認】：
+
+- Mac で `npm run mac` が通り、`.dmg` から入れて「右クリック → 開く」で起動できるか（作業環境は Linux なので、`.app` を作る・開く確認はできていない）
+- Touch ID：「Mac に保存」でログインしたあと、開き直して最初の署名で Touch ID が出るか。Touch ID のない Mac では、キーチェーンの確認なしで使えるか
+- Mac の通知：ほかのアプリを見ているあいだに DM・返信が届くと通知が出るか、押すとその画面が開くか（初回に通知の許可を聞かれる）
+- Dock の数が、読んだら減るか
+
 ---
 
 ## 付録A 画面の見本（HTML）

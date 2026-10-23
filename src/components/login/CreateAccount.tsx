@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 
+import { isDesktop } from "@/lib/desktop";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -14,6 +15,8 @@ import { ndk } from "@/nostr/ndk";
 import { generateKey, publishStarterEvents, showStarterProfile, type NewKey } from "@/nostr/newAccount";
 
 const isWeb = Platform.OS === "web";
+/** 鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ。Mac 版はキーチェーンで守る） */
+const withPassword = isWeb && !isDesktop();
 /** Web 版で鍵を暗号化するパスワードの短さの下限 */
 export const MIN_PASSWORD = 8;
 
@@ -153,17 +156,17 @@ export function CreateAccount({
     if (!key || busy) return;
     // 押せないボタンにすると、なぜ進まないのかがわからない。押したら足りないものを知らせる
     if (!saved) return setProblem("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください");
-    if (isWeb && keep && password.length < MIN_PASSWORD) return setProblem(`パスワードは ${MIN_PASSWORD} 文字以上にしてください`);
-    if (isWeb && keep && password !== confirm) return setProblem("2 つのパスワードが合っていません");
+    if (withPassword && keep && password.length < MIN_PASSWORD) return setProblem(`パスワードは ${MIN_PASSWORD} 文字以上にしてください`);
+    if (withPassword && keep && password !== confirm) return setProblem("2 つのパスワードが合っていません");
     setProblem(null);
     const nsec = key.nsec;
     const profile = { name, about };
     return run(async () => {
       try {
-        setStatus(isWeb && keep ? "鍵をパスワードで暗号化しています…" : isWeb ? "準備しています…" : "Keychain に保存しています…");
+        setStatus(withPassword && keep ? "鍵をパスワードで暗号化しています…" : withPassword ? "準備しています…" : "キーチェーンに保存しています…");
         // 暗号化は数秒かかり、そのあいだ画面が止まるので、先に今の様子を描いてから始める
         await new Promise((r) => setTimeout(r, 60));
-        const signer = await NDKBiometricKeySigner.save(nsec, ndk, { password: isWeb && keep ? password : undefined });
+        const signer = await NDKBiometricKeySigner.save(nsec, ndk, { password: withPassword && keep ? password : undefined });
         setStatus("ログインしています…");
         // プロフィールは先に手元に入れ、リレーへは裏で送る（リレーが遅くても待たせない）
         showStarterProfile(signer.pubkey, profile);
@@ -217,10 +220,10 @@ export function CreateAccount({
         </View>
         <Txt tone="sub" className="text-[12px] leading-[18px]">
           これがこのアカウントの「合い言葉」です。なくすと二度とログインできず、誰にも戻せません。パスワード管理アプリなどに控えてください。
-          {isWeb ? "" : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
+          {isDesktop() ? "この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。" : isWeb ? "" : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
         </Txt>
       </View>
-      {isWeb ? (
+      {withPassword ? (
         <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
       ) : null}
       <Check checked={saved} onChange={setSaved} label="nsec を安全な場所に控えました" />

@@ -13,6 +13,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
+import { isDesktop } from "@/lib/desktop";
 import { openUrl } from "@/lib/openUrl";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
@@ -54,6 +55,11 @@ type Mode = "extension" | "remote" | "local" | "create" | "readonly";
 
 /** Web 版だけ、ブラウザ拡張（NIP-07）でのログインを出す */
 const isWeb = Platform.OS === "web";
+/** Mac 版（Electron）：ブラウザ拡張は使えない。秘密鍵はパスワードではなく Mac のキーチェーンで守って保存する */
+const onMac = isDesktop();
+const withExtension = isWeb && !onMac;
+/** 秘密鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ） */
+const withPassword = isWeb && !onMac;
 
 function hasExtension(): boolean {
   return typeof window !== "undefined" && !!window.nostr;
@@ -124,7 +130,7 @@ export default function LoginScreen() {
   const switchAccount = useSwitchAccount();
   // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
   const [adding] = useState(() => !!useAccount.getState().pubkey);
-  const [mode, setMode] = useState<Mode>(isWeb ? "extension" : "remote");
+  const [mode, setMode] = useState<Mode>(withExtension ? "extension" : "remote");
   const scroll = useRef<ScrollView>(null);
   const createY = useRef(0);
   // 「アカウントを作る」を押したら、開いた「新しく作る」が見えるところまで送る（画面の下の方にあって気づかなかった）
@@ -267,14 +273,14 @@ export default function LoginScreen() {
       } else if (!/^nsec1[02-9ac-hj-np-z]+$/.test(key)) {
         throw new Error("nsec1… の形で入力してください");
       }
-      if (isWeb && !passwordReady(keep, password, confirm)) throw new Error("保存に使うパスワードを確かめてください");
+      if (withPassword && !passwordReady(keep, password, confirm)) throw new Error("保存に使うパスワードを確かめてください");
       // 形は合っていても壊れた nsec（検査の数字が合わない）は、NDK がその文字列ごとエラーに入れて返すので、ここで言い換える
       try {
         new NDKPrivateKeySigner(key);
       } catch {
         throw new Error("nsec が正しくありません（写しまちがいがないか確かめてください）");
       }
-      const signer = await NDKBiometricKeySigner.save(key, ndk, { password: isWeb && keep ? password : undefined });
+      const signer = await NDKBiometricKeySigner.save(key, ndk, { password: withPassword && keep ? password : undefined });
       setNsec("");
       setUnlockWith("");
       setPassword("");
@@ -320,7 +326,7 @@ export default function LoginScreen() {
               ) : null}
             </View>
 
-            {isWeb ? (
+            {withExtension ? (
               <Option
                 no="01"
                 title="ブラウザ拡張（推奨）"
@@ -336,8 +342,8 @@ export default function LoginScreen() {
             ) : null}
 
             <Option
-              no={isWeb ? "02" : "01"}
-              title={isWeb ? "リモート署名" : "リモート署名（推奨）"}
+              no={withExtension ? "02" : "01"}
+              title={withExtension ? "リモート署名" : "リモート署名（推奨）"}
               body="Clave などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。"
               open={mode === "remote"}
               footer={statusFooter}
@@ -378,12 +384,14 @@ export default function LoginScreen() {
             </Option>
 
             <Option
-              no={isWeb ? "03" : "02"}
-              title={isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
+              no={withExtension ? "03" : "02"}
+              title={onMac ? "Mac に保存" : isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
               body={
-                isWeb
-                  ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
-                  : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
+                onMac
+                  ? "nsec（またはパスワードで暗号化した ncryptsec）を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。"
+                  : isWeb
+                    ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
+                    : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
               }
               open={mode === "local"}
               footer={statusFooter}
@@ -414,21 +422,21 @@ export default function LoginScreen() {
                   importantForAutofill="no"
                 />
               ) : null}
-              {isWeb ? (
+              {withPassword ? (
                 <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
               ) : null}
               <View className="flex-row">
                 <Button
-                  label={isWeb ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : "Keychain に保存してログイン"}
+                  label={onMac ? "キーチェーンに保存してログイン" : withPassword ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : "Keychain に保存してログイン"}
                   variant="primary"
-                  disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (isWeb && !passwordReady(keep, password, confirm))}
+                  disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (withPassword && !passwordReady(keep, password, confirm))}
                   onPress={loginLocal}
                 />
               </View>
             </Option>
 
             <Option
-              no={isWeb ? "04" : "03"}
+              no={withExtension ? "04" : "03"}
               title="新しく作る"
               body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
               open={mode === "create"}
@@ -439,7 +447,7 @@ export default function LoginScreen() {
             </Option>
 
             <Option
-              no={isWeb ? "05" : "04"}
+              no={withExtension ? "05" : "04"}
               title="読み取り専用"
               body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
               open={mode === "readonly"}

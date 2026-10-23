@@ -492,6 +492,38 @@ npm run e2e
 
 スマートフォンのブラウザで開き、「ホーム画面に追加」するとアプリのように全画面で開けます。
 
+## 3-3. Mac アプリとして使う（`desktop/`）
+
+Web 版を Electron で包んだ Mac アプリ（`Noroshi.app`）です。中身は Web 版と同じで、広い画面の 3 列表示とキーボード操作がそのまま使えます。iPhone 版のコードは使いません。
+
+**作る（Mac で）**
+
+```sh
+git pull
+npm install
+cd desktop
+npm install
+npm run mac
+```
+
+- `desktop/dist/` に `Noroshi-1.0.0-universal.dmg` ができます（Apple シリコンと Intel のどちらの Mac でも動きます）。開いて `Noroshi` をアプリケーションフォルダに入れます
+- Apple の署名（有料の Developer ID）はしていません。Apple シリコンの Mac で開けるよう、自分用の署名（ad-hoc）だけを付けています。自分の Mac で作ったものはそのまま開けることが多く、開けないときは Finder でアプリを**右クリック →「開く」**→「開く」（それでも開けないときは「システム設定 → プライバシーとセキュリティ」の下の「このまま開く」）
+- 作り直さずに試すだけなら `npm start`（Web 版を作ってから、その場で開く）
+
+**Mac 版でできること・できないこと**
+
+| | |
+| --- | --- |
+| ログイン | リモート署名（Clave などの bunker://・nostrconnect://）か、**Mac に保存**（秘密鍵を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめる）。ブラウザ拡張（nos2x・Alby）は使えない |
+| 通知 | アプリを見ていないあいだに届いた通知・DM を Mac の通知で知らせる（設定の「通知」の切り替えに従う。DM の本文は出さない）。押すとその画面が開く |
+| Dock | 未読の数（通知の新着＋DM の未読）をアイコンに出す |
+| リンク | Mac の既定のブラウザで開く（アプリの中にほかのサイトは開かない） |
+| 更新 | Web 版を直したら、`npm run mac` で作り直して入れ直す（アプリに同梱しているので、Vercel の更新では変わらない） |
+
+**守っていること**：画面からは Node.js を使えません（Electron の contextIsolation・sandbox）。公開中の Web 版と同じ CSP を付けます（`vercel.json` から書き出す）。秘密鍵はキーチェーンが使えないときは保存しません（平文では置かない）。ログアウトすると、保存した鍵も消えます。
+
+**自動の確認**：`npm run e2e:desktop`（Mac では そのまま、Linux では `xvfb-run -a npm run e2e:desktop`）。先に `cd desktop && npm install`。ログイン画面・鍵の保存と開き直し・ログアウトで鍵が消える・リンクを外に出す・見ていないあいだの DM の通知と Dock の数を確かめます。Touch ID と通知センターの見た目は Mac の実機で確かめてください。
+
 ## 4. 通知サーバーの起動方法
 
 アプリを閉じている間の いいね・返信・メンション・リポスト・Zap・DM を iPhone に知らせる小さなサーバーです。
@@ -653,6 +685,8 @@ scripts/
 | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |
+| [Electron](https://github.com/electron/electron)（`desktop/`） | Mac アプリの入れ物（Web 版を包む。鍵の保存は safeStorage でキーチェーンを使う） | MIT |
+| [electron-builder](https://github.com/electron-userland/electron-builder)（`desktop/`、作るときだけ） | `Noroshi.app` と `.dmg` を作る | MIT |
 
 フォントは [@expo-google-fonts](https://github.com/expo/google-fonts) 経由で読み込んでいます。
 アプリのアイコン、のろしスタンプ（`assets/stamps/`）、効果音、線のアイコン（Lucide / Feather の形を参考に手で描いたもの）は、このリポジトリで作ったものです。
