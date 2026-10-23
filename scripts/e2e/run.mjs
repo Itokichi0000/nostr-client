@@ -996,6 +996,65 @@ test("一時的につないで外したリレーがまたつながっても、�
   return page;
 });
 
+test("DM：前に届いた DM と、閉じていたあいだに届いた DM が、開き直しても出る", async () => {
+  const me = user("e2e-dmkeep-me");
+  const friend = user("e2e-dmkeep-friend");
+  const other = user("e2e-dmkeep-other");
+  await profile(friend);
+  await profile(other);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "前からある DM"));
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-dmkeep-friend"), "前からある DM が一覧に出ない", 15_000);
+  // 閉じているあいだに、別の人から届く
+  await sendRaw(nip17.wrapEvent(other.sk, { publicKey: me.pk }, "閉じていたあいだの DM"));
+  await page.reload();
+  await until(() => visible(page, "e2e-dmkeep-friend"), "開き直すと、前からある DM が消える", 15_000);
+  await until(() => visible(page, "e2e-dmkeep-other"), "開き直したあと、閉じていたあいだの DM が出ない", 15_000);
+  await page.getByText("e2e-dmkeep-other").filter({ visible: true }).first().click();
+  await until(() => visible(page, "閉じていたあいだの DM"), "会話を開いても本文が出ない", 10_000);
+  return page;
+});
+
+test("DM：自分の DM 用リレーを変えたあとも、前のリレーに届いた DM を読める", async () => {
+  const me = user("e2e-dmmove-me");
+  const friend = user("e2e-dmmove-friend");
+  const late = user("e2e-dmmove-late");
+  await profile(friend);
+  await profile(late);
+  await dmRelays(me, [AUTH_RELAY]);
+  await withAuth(friend, (r) => r.send(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "前のリレーの DM")));
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-dmmove-friend"), "DM 用リレーの DM が読めない", 20_000);
+  // DM 用リレーを変える。前のリレーには、変えたことを知らない人からまだ届く
+  await sleep(1100);
+  await dmRelays(me, [RELAY]);
+  await withAuth(late, (r) => r.send(nip17.wrapEvent(late.sk, { publicKey: me.pk }, "変えたあとに前のリレーへ届いた DM")));
+  await page.reload();
+  await until(() => visible(page, "e2e-dmmove-late"), "DM 用リレーを変えたあと、前のリレーに届いた DM を読まない", 20_000);
+  return page;
+});
+
+test("DM：「読んだ」と記録だけ残った DM を、「最初から読み直す」で取り戻せる", async () => {
+  const me = user("e2e-dmreread-me");
+  const friend = user("e2e-dmreread-friend");
+  await profile(friend);
+  const wrap = nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "記録だけ残っていた DM");
+  await sendRaw(wrap);
+  // 以前の版の不具合のあと：封筒は「読んだ」と記録されているのに、本文は保存されていない
+  const page = await open(me);
+  await page.evaluate(([owner, id]) => localStorage.setItem(`noroshi.dm.${owner}`, JSON.stringify({ messages: [], processed: [id] })), [me.pk, wrap.id]);
+  await page.reload();
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "前の DM が見つからないとき：最初から読み直す"), "「最初から読み直す」が出ない", 15_000);
+  if (await visible(page, "e2e-dmreread-friend")) throw new Error("記録だけ残った DM が、読み直す前から出ている（再現できていない）");
+  await page.getByText("前の DM が見つからないとき：最初から読み直す").filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-dmreread-friend"), "最初から読み直しても、DM が出ない", 15_000);
+  if (!page.dialogs.some((d) => d.includes("復号の確認"))) throw new Error("読み直す前に確認を出していない");
+  return page;
+});
+
 test("DM：送れなかったメッセージは消えずに残り、押すと送り直せる", async () => {
   const me = user("e2e-dmfail-me");
   const peer = user("e2e-dmfail-peer");

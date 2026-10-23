@@ -55,3 +55,8 @@ export function clearOwner(owner: string) {
   open().runSync("DELETE FROM messages WHERE owner = ?", owner);
   open().runSync("DELETE FROM processed WHERE owner = ?", owner);
 }
+
+/** 「読んだ」の記録だけを消す（読めた本文は残す）。DM を最初から読み直すとき */
+export function clearProcessed(owner: string) {
+  open().runSync("DELETE FROM processed WHERE owner = ?", owner);
+}

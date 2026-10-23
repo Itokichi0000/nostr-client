@@ -27,7 +27,7 @@ import { markResumed, onReconnect } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
-import { clearOwner, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
+import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import type { DmMessage } from "./types";
 
 type DmState = {
@@ -66,6 +66,22 @@ export const useDmStore = create<DmState>()(() => ({
 
 const lastReadKey = (owner: string) => `sats-os-nostr.dm.lastRead.${owner}`;
 const dmRelaysKey = (owner: string) => `noroshi.dm.inboxRelays.${owner}`;
+/** 覚えておく DM 用リレーの数（新しくわかったものを先に。変えたあとの前のリレーも、この数まで読み続ける） */
+const MAX_REMEMBERED_INBOX = 12;
+
+function rememberedInbox(owner: string): string[] {
+  try {
+    const list = JSON.parse(kv.getItem(dmRelaysKey(owner)) ?? "[]") as unknown;
+    return Array.isArray(list) ? list.filter((u): u is string => typeof u === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberInbox(owner: string, urls: string[]) {
+  const merged = [...new Set([...urls, ...rememberedInbox(owner)])].slice(0, MAX_REMEMBERED_INBOX);
+  kv.setItem(dmRelaysKey(owner), JSON.stringify(merged));
+}
 const ALL_READ = "*";
 
 function group(messages: DmMessage[]): Record<string, DmMessage[]> {
@@ -363,11 +379,7 @@ export function startDmSync(owner: string) {
   waitingForSigner = false;
   useDmStore.setState({ owner, byPeer: group(loadMessages(owner)), lastRead, ready: false, pending: 0, failed: 0, inbox: {}, older: "idle" });
   // 前回わかった DM 用リレー。接続してすぐ認証を求めるリレーにも答えられるよう、取りに行く前から使う
-  try {
-    authRelays = new Set(JSON.parse(kv.getItem(dmRelaysKey(owner)) ?? "[]") as string[]);
-  } catch {
-    authRelays = new Set();
-  }
+  authRelays = new Set(rememberedInbox(owner));
   liveSince = Infinity;
   subscribeDms(owner);
 }
@@ -398,17 +410,35 @@ function subscribeDms(owner: string) {
   ];
 
   // NIP-17 の DM は、受け取る人の DM 用リレー（kind 10050）にしか置かれないことが多い。
-  // 普段のリレーとは別に、自分の DM 用リレーからも読む（開発リレーのときも、一覧があれば読む）
-  dmRelayList(owner)
-    .then((urls) => {
-      if (useDmStore.getState().owner !== owner || !urls || urls.length === 0) return;
-      authRelays = new Set(urls);
-      kv.setItem(dmRelaysKey(owner), JSON.stringify(urls));
-      inboxCache.set(owner, { info: { urls, source: "inbox" }, at: Date.now() });
-      keepDmRelays(urls);
-      subscribeInbox(urls, giftWraps, opts);
-    })
-    .catch(() => {});
+  // 普段のリレーとは別に、自分の DM 用リレーからも読む（開発リレーのときも、一覧があれば読む）。
+  // 前にわかった一覧（端末に覚えている）からすぐ読み始める。一覧を探すのに失敗しても、DM 用リレーを読まないままにしない
+  // （前は探し終わるまで読まず、失敗するとそのまま一度も読まなかったので、前の DM が丸ごと出てこなかった）
+  const reading = new Set<string>();
+  const readInbox = (urls: string[]) => {
+    const fresh = urls.filter((u) => !reading.has(u));
+    if (fresh.length === 0) return;
+    for (const u of fresh) {
+      reading.add(u);
+      authRelays.add(u);
+    }
+    keepDmRelays(fresh);
+    subscribeInbox(fresh, giftWraps, opts);
+  };
+  readInbox(rememberedInbox(owner));
+  const lookup = (attempt: number) =>
+    dmRelayList(owner)
+      .then((urls) => {
+        if (useDmStore.getState().owner !== owner || !urls || urls.length === 0) return;
+        inboxCache.set(owner, { info: { urls, source: "inbox" }, at: Date.now() });
+        // DM 用リレーを変えたあとも、前のリレーに残っている DM を読めるよう、前の分も覚えておく
+        rememberInbox(owner, urls);
+        readInbox(urls);
+      })
+      .catch(() => {
+        // 調べられなかったら、少しあとにもう一度（覚えている一覧は読み続けている）
+        if (attempt < 3 && useDmStore.getState().owner === owner) setTimeout(() => void lookup(attempt + 1), 20_000 * attempt);
+      });
+  void lookup(1);
 
   // リレーがつなぎ直されたら（Wi-Fi と LTE の切り替え・リレーの再起動）作り直す。NDK は REQ を送り直さない
   cleanups.push(onReconnect(resumeDms));
@@ -485,6 +515,19 @@ function stopSubs() {
   cleanups = [];
 }
 
+/**
+ * DM を最初から読み直す。「読んだ」の記録を消して、届いている封筒を全部もう一度開く（読めた本文は残る・同じものは二重に出ない）。
+ * 以前の版には、署名の準備ができる前に届いた DM を、開かないまま「読んだ」と記録してしまう不具合があり、
+ * その DM は二度と出てこなかった。それを取り戻すためのもの。署名アプリ・ブラウザ拡張に、封筒の数だけ復号を頼む
+ */
+export function rereadAllDms() {
+  const owner = useDmStore.getState().owner;
+  if (!owner) return;
+  clearProcessed(owner);
+  stopDmSync();
+  startDmSync(owner);
+}
+
 /** 読めなかった DM をもう一度読む（署名アプリを開き直したあとなど） */
 export function retryDms() {
   const owner = useDmStore.getState().owner;
@@ -517,6 +560,10 @@ export function forgetDms(owner: string) {
   }
   kv.removeItem(lastReadKey(owner));
   kv.removeItem(dmRelaysKey(owner));
+  // だれと DM しているかがわかるので、覚えた相手の DM 用リレーも消す（共用のパソコンで残さない）
+  kv.removeItem(PEER_INBOX_KEY);
+  persistedInbox = null;
+  inboxCache.clear();
 }
 
 // ─── 送信 ─────────────────────────────────────────────
@@ -629,14 +676,72 @@ async function lookupInbox(pubkey: string): Promise<InboxInfo> {
   return { urls: await fallbackInbox(pubkey), source: "fallback" };
 }
 
-/** 調べられた結果だけをおぼえる（時間切れはおぼえず、次に送るときにまた調べる） */
-async function inboxRelays(pubkey: string, fresh = false): Promise<InboxInfo> {
-  const hit = inboxCache.get(pubkey);
-  if (!fresh && hit && Date.now() - hit.at < INBOX_TTL_MS) return hit.info;
-  const info = await lookupInbox(pubkey);
-  inboxCache.set(pubkey, { info, at: Date.now() });
+/**
+ * 調べた結果は端末にも覚えておき（開き直しても使う）、送るときは覚えているものをすぐ使う。
+ * 古くなっていたら裏で調べ直す（Coracle の welshman と同じく、送るたびに調べに行って待たない）。
+ * 時間切れはおぼえず、次に送るときにまた調べる
+ */
+const PEER_INBOX_KEY = "noroshi.dm.peerInbox.v1";
+/** 端末に覚えておく相手の数 */
+const MAX_PEER_INBOX = 200;
+let persistedInbox: Record<string, { info: InboxInfo; at: number }> | null = null;
+
+function persisted(): Record<string, { info: InboxInfo; at: number }> {
+  if (persistedInbox) return persistedInbox;
+  try {
+    persistedInbox = JSON.parse(kv.getItem(PEER_INBOX_KEY) ?? "{}") as Record<string, { info: InboxInfo; at: number }>;
+  } catch {
+    persistedInbox = {};
+  }
+  return persistedInbox;
+}
+
+function remember(pubkey: string, info: InboxInfo) {
+  const at = Date.now();
+  inboxCache.set(pubkey, { info, at });
+  const all = persisted();
+  all[pubkey] = { info, at };
+  const keys = Object.keys(all);
+  if (keys.length > MAX_PEER_INBOX) {
+    for (const k of keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - MAX_PEER_INBOX)) delete all[k];
+  }
+  kv.setItem(PEER_INBOX_KEY, JSON.stringify(all));
   useDmStore.setState((s) => ({ inbox: { ...s.inbox, [pubkey]: info } }));
+}
+
+const refreshing = new Set<string>();
+function refreshInBackground(pubkey: string) {
+  if (refreshing.has(pubkey)) return;
+  refreshing.add(pubkey);
+  lookupInbox(pubkey)
+    .then((info) => remember(pubkey, info))
+    .catch(() => {})
+    .finally(() => refreshing.delete(pubkey));
+}
+
+async function inboxRelays(pubkey: string, fresh = false): Promise<InboxInfo> {
+  if (!fresh) {
+    const hit = inboxCache.get(pubkey) ?? persisted()[pubkey];
+    if (hit && hit.info.urls.length > 0) {
+      if (!inboxCache.has(pubkey)) inboxCache.set(pubkey, hit);
+      useDmStore.setState((s) => (s.inbox[pubkey] ? s : { inbox: { ...s.inbox, [pubkey]: hit.info } }));
+      if (Date.now() - hit.at >= INBOX_TTL_MS) refreshInBackground(pubkey);
+      return hit.info;
+    }
+  }
+  const info = await lookupInbox(pubkey);
+  remember(pubkey, info);
   return info;
+}
+
+/** 自分の DM 用リレー（控えを送る先）。覚えている一覧があればすぐ使い、なければ調べる。調べられなければ普段のリレー */
+async function myInboxRelays(owner: string, fresh: boolean): Promise<string[]> {
+  const known = rememberedInbox(owner);
+  if (!fresh && known.length > 0) return known;
+  return inboxRelays(owner, fresh).then(
+    (i) => i.urls,
+    () => (known.length > 0 ? known : usePrefs.getState().relays.map(norm)),
+  );
 }
 
 /** 会話を開いたとき：相手の DM 用リレーを先に調べておく（送るときに待たないように） */
@@ -661,14 +766,15 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
   const [{ urls: peerRelays }, myRelays] = await Promise.all([
     // 時間切れは 1 回だけやり直す（開いた直後で相手のリレーにまだつながっていないときなど）
     inboxRelays(peer, fresh).catch((e) => (e instanceof InboxLookupError ? inboxRelays(peer, true) : Promise.reject(e))),
-    inboxRelays(owner, fresh).then(
-      (i) => i.urls,
-      () => usePrefs.getState().relays.map(norm),
-    ),
+    myInboxRelays(owner, fresh),
   ]);
-  // 署名アプリ・ブラウザ拡張に同時に 2 つ頼むと、確認が重なって片方が止まることがあるので、1 つずつ包む
+  // 相手宛てを先に包んで、すぐ送り出す。自分宛ての控えは、そのあとで包んで裏で送る
+  // （前は控えを包み終わるまで相手宛てを出さず、署名アプリだとそのぶん数秒待っていた）。
+  // 署名アプリ・ブラウザ拡張に同時に 2 つ頼むと確認が重なって片方が止まることがあるので、同時には頼まない
   const toPeer = await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: peer }), signer));
-  const toSelf = peer === owner ? null : await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer));
+  // 自分の送ったものは受信のときに二重に復号しない
+  markProcessed(owner, toPeer.id);
+  processed.add(toPeer.id);
 
   const targets = [...new Set([...peerRelays, ...myRelays])];
   // 送り先のリレーには、認証を求められたら答える（相手の DM 用リレーは、送るのにも認証が要ることが多い）
@@ -684,22 +790,24 @@ async function deliver(rumor: NDKEvent, owner: string, peer: string, fresh: bool
       else sendingTo.delete(url);
     }
   };
-  // 自分の送ったものは受信のときに二重に復号しない
-  for (const wrap of [toPeer, toSelf]) {
-    if (!wrap) continue;
-    markProcessed(owner, wrap.id);
-    processed.add(wrap.id);
-  }
-  // 自分宛ては届かなくても相手には届いているので、待たずに裏で送る
-  const self = toSelf
-    ? publishFast(toSelf, { relaySet: NDKRelaySet.fromRelayUrls(myRelays, ndk), timeoutMs: SEND_TIMEOUT_MS }).then((r) => r.settled, () => undefined)
-    : Promise.resolve(undefined);
+  const peerSend = publishFast(toPeer, {
+    relaySet: NDKRelaySet.fromRelayUrls(peerRelays, ndk),
+    timeoutMs: SEND_TIMEOUT_MS,
+    onDelivery: (d) => onDelivered?.(d.ok),
+  });
+  // 自分宛ての控え：相手宛てを出したあとで包んで、裏で送る（届かなくても相手には届いている）
+  const self: Promise<unknown> =
+    peer === owner
+      ? Promise.resolve(undefined)
+      : withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer))
+          .then((toSelf) => {
+            markProcessed(owner, toSelf.id);
+            processed.add(toSelf.id);
+            return publishFast(toSelf, { relaySet: NDKRelaySet.fromRelayUrls(myRelays, ndk), timeoutMs: SEND_TIMEOUT_MS }).then((r) => r.settled);
+          })
+          .catch(() => undefined);
   try {
-    const { first, settled } = await publishFast(toPeer, {
-      relaySet: NDKRelaySet.fromRelayUrls(peerRelays, ndk),
-      timeoutMs: SEND_TIMEOUT_MS,
-      onDelivery: (d) => onDelivered?.(d.ok),
-    });
+    const { first, settled } = await peerSend;
     onDelivered?.([first]);
     // 残りのリレーと自分宛ての分が終わってから、つないでいたリレーを手放す
     void Promise.all([settled, self]).finally(release);
