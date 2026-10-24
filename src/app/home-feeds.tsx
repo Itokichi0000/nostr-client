@@ -37,7 +37,7 @@ export default function HomeFeedsScreen() {
   const tags = useFollowedTags().length > 0;
   const communities = useJoinedCommunities().length > 0;
   const own: FeedChip[] = [
-    ...(tags ? [{ id: "tags", label: "# タグ" }] : []),
+    ...(tags ? [{ id: "tags", label: "タグ" }] : []),
     ...(communities ? [{ id: "communities", label: "コミュニティ" }] : []),
   ];
   const available = [...BASE_FEEDS, ...own, ...seen].filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);

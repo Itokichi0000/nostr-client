@@ -174,8 +174,8 @@ function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boole
       accessibilityRole="button"
       accessibilityLabel="返信先"
       onPress={onPress}
-      className="max-w-[260px] flex-row gap-[6px] rounded-[12px] bg-chip px-[9px] py-[5px]"
-      style={{ borderLeftWidth: 3, borderLeftColor: "rgba(255,122,47,0.7)", alignSelf: mine ? "flex-end" : "flex-start" }}
+      className="max-w-[260px] flex-row gap-[6px] rounded-[12px] border-l-[3px] border-accent/70 bg-chip px-[9px] py-[5px]"
+      style={{ alignSelf: mine ? "flex-end" : "flex-start" }}
     >
       <View className="shrink">
         <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>

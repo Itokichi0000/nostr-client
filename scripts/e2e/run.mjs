@@ -739,7 +739,7 @@ test("フィードを切り替えても、テスト用リレーの接続が切�
   return page;
 });
 
-test("♥ を 1 回押すといいね、もう一度押すと取り消し（確認や絵文字の画面を出さない）", async () => {
+test("＋ を長押しするとすぐ ❤️、リアクション済みの ＋ を押すと取り消し（確認や絵文字の画面を出さない）", async () => {
   const me = user("e2e-liker");
   const author = user("e2e-liked");
   await profile(author);
@@ -747,10 +747,10 @@ test("♥ を 1 回押すといいね、もう一度押すと取り消し（確�
   const page = await open(me);
   await page.goto(`${BASE}/thread/${target.id}`);
   await until(() => visible(page, "いいねしてね"), "投稿が出ない");
-  await page.getByLabel(/^いいね \d+件。押すといいね/).filter({ visible: true }).first().click();
-  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "+"), "1 回でいいねが送られない");
-  if (await visible(page, "リアクション")) throw new Error("いいねで絵文字の画面が開いた");
-  await page.getByLabel(/いいね済み。押すと取り消し/).filter({ visible: true }).first().click();
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "+"), "長押しでいいねが送られない");
+  if (await visible(page, "よく使う")) throw new Error("長押しで絵文字の画面が開いた");
+  await page.getByLabel(/でリアクション済み。押すと取り消し/).filter({ visible: true }).first().click();
   await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度押しても取り消されない");
   return page;
 });
@@ -781,7 +781,7 @@ test("新しく作ったアカウントで、そのまま投稿・いいね・�
   await page.goto(`${BASE}/user/${friend.pk}`);
   await unlock();
   await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
-  await page.getByLabel(/^いいね \d+件。押すといいね/).filter({ visible: true }).first().click();
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
   await sleep(300);
   await unlock();
   await until(async () => (await query({ kinds: [7], authors: [pk], "#e": [hello.id] })).length > 0, "新しいアカウントでいいねできない");
@@ -1691,10 +1691,10 @@ test("ハッシュタグのフォロー（kind 10015）と、フォローパッ�
   await until(async () => (await query({ kinds: [10015], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "t" && t[1] === "noroshie2e")), "タグのフォロー（kind 10015）が上がらない", 15_000);
   // フォローしたタグのフィードは、＋ の「ホームのフィード」から足す
   await page.goto(`${BASE}/home-feeds`);
-  await until(async () => (await page.getByLabel("# タグ をホームに足す").count()) > 0, "足せるフィードに「タグ」が出ない", 15_000);
-  await page.getByLabel("# タグ をホームに足す").click();
+  await until(async () => (await page.getByLabel("タグ をホームに足す", { exact: true }).count()) > 0, "足せるフィードに「タグ」が出ない", 15_000);
+  await page.getByLabel("タグ をホームに足す", { exact: true }).click();
   await page.goto(`${BASE}/`);
-  await until(() => visible(page, "# タグ"), "ホームに「タグ」が出ない", 15_000);
+  await until(async () => (await page.getByRole("tab", { name: "タグ", exact: true }).count()) > 0, "ホームに「タグ」が出ない", 15_000);
   await publish(maker, { kind: 39089, content: "", tags: [["d", "pack1"], ["title", "のろしの仲間"], ["p", a.pk], ["p", b.pk]] });
   await page.goto(`${BASE}/pack/${nip19.naddrEncode({ kind: 39089, pubkey: maker.pk, identifier: "pack1" })}`);
   await until(() => visible(page, "2 人をまとめてフォロー"), "フォローパックが開けない", 15_000);
@@ -1877,7 +1877,7 @@ test("声（NIP-A0）：録音して声を上げられ、声で返信でき、�
     tags: [["imeta", `url ${BASE}/blossom/0000`, "m audio/webm", "duration 12", "waveform 10 40 80 40 10"]],
   });
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom`, homeFeeds: ["voice"] } });
-  await page.getByRole("button", { name: "🎙 声" }).click();
+  await page.getByRole("tab", { name: "声", exact: true }).click();
   await until(async () => (await page.getByLabel("声の投稿、12 秒").count()) > 0, "届いた声がタイムラインに出ない", 15_000);
   // 声を上げる
   await page.goto(`${BASE}/voice`);
@@ -2050,14 +2050,14 @@ test("ホームの上：けむりの列が先頭にあり、フィードは少�
   if ((await page.getByLabel("新しいけむりを上げる").count()) === 0) throw new Error("自分の ＋（新しいけむり）がない");
   // けむりの列が、フィードの切り替えより上にある
   const ring = await page.getByLabel(/^e2e-home-top-f のけむり/).first().boundingBox();
-  const chip = await page.getByRole("button", { name: "フォロー", exact: true }).first().boundingBox();
+  const chip = await page.getByRole("tab", { name: "フォロー", exact: true }).first().boundingBox();
   if (!ring || !chip || ring.y > chip.y) throw new Error("けむりの列がフィードの切り替えより上にない");
   // 初めは「フォロー・日本語」だけ。トレンドは ＋ から足す
-  if ((await page.getByRole("button", { name: "トレンド", exact: true }).count()) > 0) throw new Error("初めからトレンドが出ている（多すぎる）");
+  if ((await page.getByRole("tab", { name: "トレンド", exact: true }).count()) > 0) throw new Error("初めからトレンドが出ている（多すぎる）");
   await page.getByLabel("フィードを足す・並べ替える").click();
   await page.getByLabel("トレンド をホームに足す").click();
   await page.goto(BASE);
-  await until(async () => (await page.getByRole("button", { name: "トレンド", exact: true }).count()) > 0, "足したトレンドがホームに出ない");
+  await until(async () => (await page.getByRole("tab", { name: "トレンド", exact: true }).count()) > 0, "足したトレンドがホームに出ない");
   return page;
 });
 
@@ -2137,9 +2137,9 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
   );
   // 写真のタイル（初めはホームに出ていないので、＋ から足す）
   await page.goto(`${BASE}/home-feeds`);
-  await page.getByLabel("📷 写真 をホームに足す").click();
+  await page.getByLabel("写真 をホームに足す").click();
   await page.goto(BASE);
-  await page.getByRole("button", { name: "📷 写真" }).click();
+  await page.getByRole("tab", { name: "写真", exact: true }).click();
   await until(async () => (await page.getByLabel("写真。押すと投稿へ").count()) > 0, "写真のタイルが出ない", 15_000);
   // 翻訳：ブラウザが訳せないときは Google 翻訳を開く
   await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
@@ -2158,8 +2158,8 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
   await page.goto(`${BASE}/home-feeds`);
   await page.getByLabel("日本語 をホームから外す").click();
   await page.goto(BASE);
-  await until(() => visible(page, "📷 写真"), "ホームが出ない");
-  if ((await page.getByRole("button", { name: "日本語", exact: true }).count()) > 0) throw new Error("出さないと決めたフィードがホームに残っている");
+  await until(async () => (await page.getByRole("tab", { name: "写真", exact: true }).count()) > 0, "ホームが出ない");
+  if ((await page.getByRole("tab", { name: "日本語", exact: true }).count()) > 0) throw new Error("出さないと決めたフィードがホームに残っている");
   return page;
 });
 
@@ -2245,7 +2245,7 @@ test("DM：長い URL の吹き出しも枠の中で折り返し、画面から�
   return null;
 });
 
-test("スタンプ：のろしスタンプが 20 種類あり、自分の画像のスタンプを足してリアクションに使える", async () => {
+test("スタンプ：のろしスタンプと文字スタンプがあり、自分の画像のスタンプを足してリアクションに使える。文字スタンプも送れる", async () => {
   const me = user("e2e-stamp-me");
   const friend = user("e2e-stamp-friend");
   await profile(friend);
@@ -2265,9 +2265,13 @@ test("スタンプ：のろしスタンプが 20 種類あり、自分の画像�
   );
   await page.goto(`${BASE}/thread/${target.id}`);
   await until(() => visible(page, "スタンプください"), "投稿が出ない", 15_000);
-  await page.getByLabel("絵文字・のろしスタンプでリアクション").first().click();
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
   for (const label of ["おはよう", "おやすみ", "ガチホ", "かんぱい"]) {
     if ((await page.getByLabel(`のろしスタンプ ${label}`).count()) === 0) throw new Error(`新しいのろしスタンプ「${label}」がない`);
+  }
+  // 文字スタンプ（Misskey の文字絵文字の形）も並ぶ
+  for (const label of ["えらい", "わかる", "草", "ありがとう"]) {
+    if ((await page.getByLabel(`文字スタンプ ${label}`, { exact: true }).count()) === 0) throw new Error(`文字スタンプ「${label}」がない`);
   }
   await page.getByLabel(":my_fire:").first().click();
   await until(
@@ -2275,6 +2279,19 @@ test("スタンプ：のろしスタンプが 20 種類あり、自分の画像�
     "自分のスタンプでリアクション（kind 7、emoji タグ）が送られない",
     15_000,
   );
+  // 別の投稿に文字スタンプ
+  const second = await publish(friend, { kind: 1, content: "文字スタンプもください", tags: [] });
+  await page.goto(`${BASE}/thread/${second.id}`);
+  await until(() => visible(page, "文字スタンプもください"), "2 つ目の投稿が出ない", 15_000);
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
+  await page.getByLabel("文字スタンプ えらい", { exact: true }).first().click();
+  await until(
+    async () => (await query({ kinds: [7], authors: [me.pk], "#e": [second.id] })).some((e) => e.content === ":noroshi_moji_erai:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "noroshi_moji_erai" && t[2])),
+    "文字スタンプのリアクション（:noroshi_moji_erai: と emoji タグ）が送られない",
+    15_000,
+  );
+  // 投稿の下に、自分のリアクションとして並ぶ
+  await until(async () => (await page.getByLabel(/^:noroshi_moji_erai: 1件、自分も反応済み/).count()) > 0, "送った文字スタンプが投稿の下に並ばない");
   return page;
 });
 
@@ -2477,7 +2494,16 @@ if (process.env.TOUR) {
     await publish(me, { kind: 3, created_at: now() + 1, tags: [friend, ...others].map((p) => ["p", p.pk]) });
     const liked = await note(others[0], "今夜は勉強会でした #bitcoin #noroshi", 400);
     for (const o of [friend, others[1], others[2]]) await publish(o, { kind: 7, content: "+", tags: [["e", liked.id], ["p", others[0].pk]] });
-    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
+    // 文字スタンプ・のろしスタンプのリアクション（Misskey 風のリアクションの並びが写るように）
+    const stampUrl = (code) => `${BASE}/e2e/icon-192.png#${code}`;
+    for (const [o, code] of [[friend, "noroshi_moji_erai"], [others[1], "noroshi_moji_erai"], [others[2], "noroshi_moji_wakaru"], [friend, "noroshi_iine"]])
+      await publish(o, { kind: 7, content: `:${code}:`, tags: [["e", first.id], ["p", me.pk], ["emoji", code, stampUrl(code)]] });
+    await publish(others[0], { kind: 7, content: "🔥", tags: [["e", first.id], ["p", me.pk]] });
+    // DM（会話の見た目が写るように）
+    await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "今夜の勉強会、何時からでしたっけ？"));
+    await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "了解です！じゃあ 19 時に"));
+    // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る
+    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : undefined });
     const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/collections,/constellation,/travel,/passport,/events,/live,/scheduled,/drafts,/stamps,/bookmarks,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/goal-new,/close-friends,/story-new,/voice,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
       await page.goto(`${BASE}${r}`);
@@ -2489,6 +2515,15 @@ if (process.env.TOUR) {
       await page.mouse.wheel(0, 700);
       await sleep(700);
       await page.screenshot({ path: path.join(dir, `${name}-2.png`) });
+    }
+    // リアクションのピッカー（TOUR_PICKER=1 のとき）
+    if (process.env.TOUR_PICKER) {
+      await page.goto(`${BASE}/thread/${first.id}`);
+      await sleep(2500);
+      await page.screenshot({ path: path.join(dir, "thread-reactions.png") });
+      await page.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
+      await sleep(1200);
+      await page.screenshot({ path: path.join(dir, "picker.png") });
     }
     return page;
   });

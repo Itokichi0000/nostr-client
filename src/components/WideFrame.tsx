@@ -11,12 +11,13 @@ import { displayName } from "@/lib/format";
 import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSwitchAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
+import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
 import { MENU_SECTIONS } from "./menu/menuItems";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
 import { RightRail } from "./RightRail";
-import { FlameButton } from "./TabBar";
 import { Txt } from "./Txt";
 
 type NavItem = { path: string; label: string; icon: IconName | "avatar"; badge?: number };
@@ -108,16 +109,40 @@ function SideNav() {
         </Txt>
       </Pressable>
       {showMore ? more.map((item) => <NavRow key={item.path} item={item} active={isActive(item)} />) : null}
-      <View className="mt-[14px] flex-row items-center gap-[12px] pl-[2px]">
-        <FlameButton size={48} onPress={compose} />
-        <Pressable accessibilityElementsHidden importantForAccessibility="no" onPress={compose}>
-          <Txt round tone="accent" className="text-[16px]">
-            のろしを上げる
-          </Txt>
-        </Pressable>
-      </View>
+      <PostButton onPress={compose} />
       <AccountSwitcher />
     </ScrollView>
+  );
+}
+
+/** Misskey の左のメニューの「ノート」と同じ、幅いっぱいのグラデーションの投稿ボタン */
+function PostButton({ onPress }: { onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="投稿する（のろしを上げる）"
+      onPress={onPress}
+      // className と関数の style を一緒に使うと、NativeWind が地の色を落とす（10-14 章）ので、style だけで書く
+      style={({ pressed }) => ({
+        marginTop: 14,
+        height: 50,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        borderRadius: 999,
+        backgroundColor: colors.accent,
+        experimental_backgroundImage: `linear-gradient(90deg, ${colors.accent}, ${colors.deep})`,
+        boxShadow: `0 6px 16px ${withAlpha(colors.accent, 0.35)}`,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
+      })}
+    >
+      <Icon name="flame" size={20} tone="panel" />
+      <Txt round tone="panel" className="text-[16px]">
+        のろしを上げる
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -173,7 +198,8 @@ export function WideFrame({ children, nav }: { children: ReactNode; nav: boolean
   return (
     <View className="flex-1 flex-row justify-center bg-page">
       {nav ? <SideNav /> : null}
-      <View className="border-x border-line bg-panel" style={{ width: COLUMN_WIDTH, flexShrink: 1 }}>
+      {/* Misskey と同じく、地の上に角の丸いパネルとして真ん中の列を置く */}
+      <View className="my-[10px] overflow-hidden rounded-[16px] border border-line bg-panel" style={{ width: COLUMN_WIDTH, flexShrink: 1, boxShadow: "0 2px 12px rgba(30,20,50,0.06)" }}>
         {children}
       </View>
       {nav && xwide ? <RightRail /> : null}

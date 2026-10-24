@@ -131,8 +131,7 @@ export function ReactionChips({ groups, me, onPress }: { groups: ReactionGroup[]
             accessibilityRole="button"
             accessibilityLabel={`${g.emoji} ${g.by.length}`}
             onPress={() => onPress(g)}
-            className={`flex-row items-center gap-[3px] rounded-full px-[7px] py-[2px] ${mine ? "bg-soft" : "bg-chip"}`}
-            style={{ borderWidth: 1, borderColor: mine ? "rgba(255,122,47,0.5)" : "transparent" }}
+            className={`flex-row items-center gap-[3px] rounded-full border px-[7px] py-[2px] ${mine ? "border-accent/50 bg-soft" : "border-transparent bg-chip"}`}
           >
             {custom ? <Image source={{ uri: g.url }} style={{ width: 16, height: 16 }} contentFit="contain" /> : <Txt className="text-[13px]">{g.emoji}</Txt>}
             {g.by.length > 1 ? (

@@ -16,6 +16,7 @@ import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
@@ -389,7 +390,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               paddingHorizontal: 14,
               borderRadius: 17,
               backgroundColor: pressed ? colors.deep : colors.accent,
-              boxShadow: "0 4px 14px rgba(255,110,60,0.35)",
+              boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
             })}
           >
             <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />

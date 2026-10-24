@@ -17,7 +17,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
-import { Bump } from "../motion";
+import { Bump, Burst } from "../motion";
+import { justReacted } from "@/lib/reactionFx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
@@ -186,12 +187,13 @@ function Action({
 const glyphLabel = (label: string) => (label === "♥" ? "❤️" : label);
 
 /**
- * 押されたリアクションのボタン（Misskey と同じ）。数の多い順に並べ、自分が押したものはオレンジで塗る。
- * 押すと同じ絵文字で自分も反応する（もう一度押すと取り消し、別の絵文字を押すと付け替え）
+ * 押されたリアクションのボタン（Misskey と同じ）。大きな絵文字と数を、数の多い順に並べる。自分が押したものはアクセントの色の枠。
+ * 押すと同じ絵文字で自分も反応する（もう一度押すと取り消し、別の絵文字を押すと付け替え）。自分が押した瞬間に弾む
  */
 export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number }) {
   countRender("Reactions");
   const s = useNoteStats(event.id);
+  const { colors } = useTheme();
   const canSign = useCanSign();
   const list = Object.entries(s.emojis)
     .filter(([, n]) => n > 0)
@@ -214,21 +216,24 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   };
 
   return (
-    <View className="flex-row flex-wrap gap-[6px]">
+    <View className="flex-row flex-wrap gap-[5px]">
       {list.map(([label, n]) => {
         const isMine = mine === label;
+        const image = /^:[a-zA-Z0-9_+-]+:$/.test(label);
         return (
           <Pressable
             key={label}
             accessibilityRole="button"
             accessibilityLabel={`${label} ${n}件${isMine ? "、自分も反応済み。押すと取り消し" : "。押すと同じ絵文字で反応"}`}
             onPress={() => press(label)}
-            hitSlop={4}
+            hitSlop={3}
             style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-            className={`h-[30px] flex-row items-center gap-[4px] rounded-[15px] rounded-bl-[6px] pl-[7px] pr-[10px] ${isMine ? "bg-accent" : "bg-chip"}`}
+            className={`h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${isMine ? "border-accent bg-soft" : "border-line bg-panel"}`}
           >
-            <ReactionGlyph label={glyphLabel(label)} url={s.emojiUrls[label]} size={18} />
-            <Txt tone={isMine ? "panel" : "sub"} className="text-[13px] font-bold">
+            <Burst play={isMine} fresh={isMine && justReacted(event.id)} color={colors.accent}>
+              <ReactionGlyph label={glyphLabel(label)} url={s.emojiUrls[label]} size={image ? 30 : 22} />
+            </Burst>
+            <Txt tone={isMine ? "accent" : "sub"} className="text-[13px] font-bold">
               {n}
             </Txt>
           </Pressable>
@@ -238,25 +243,29 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   );
 }
 
-/** 返信・リポスト・リアクション（＋）・Zap と、その他のメニュー。読み取り専用のときは数だけ */
+/**
+ * 返信・リポスト・＋（リアクション）・Zap と、その他のメニュー（Misskey と同じ並びに ⚡ を足したもの）。
+ * ＋ は押すと絵文字・スタンプを選ぶ。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る。
+ * リアクション済みなら、自分のリアクションと − を出し、押すと取り消す。読み取り専用のときは数だけ
+ */
 export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   countRender("NoteActions");
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
-  // ❤️ 以外を送った・送るときは、ハートの代わりにその絵文字・スタンプを出す
-  const shown = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : quick.label === "+" ? null : quick.label;
-  const likeGlyph =
-    shown && shown !== "♥" ? (
-      <View style={{ opacity: s.likedByMe ? 1 : 0.55 }}>
-        <ReactionGlyph label={shown} url={s.likedByMe ? s.emojiUrls[shown] : quick.url} size={17} />
-      </View>
-    ) : undefined;
+  const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
+  const quickShown = quick.label === "+" ? "❤️" : quick.label;
+  const reactGlyph = mine ? (
+    <View className="flex-row items-center gap-[2px]">
+      <ReactionGlyph label={glyphLabel(mine)} url={s.emojiUrls[mine]} size={15} />
+      <Icon name="minus" size={14} tone="accent" weight={2.4} />
+    </View>
+  ) : undefined;
 
   // 狭い iPhone（375 の幅）のスレッドの返信（字下げあり）でも、右端の「⋯」がはみ出さない間隔にする
   return (
-    <View className="flex-row items-center gap-[8px]">
+    <View className="flex-row items-center gap-[14px]">
       <Action
         icon="reply"
         count={s.replies ? String(s.replies) : undefined}
@@ -272,19 +281,18 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
       <Action
-        icon={s.likedByMe ? "heart-filled" : "heart"}
-        glyph={likeGlyph}
+        icon="plus"
+        glyph={reactGlyph}
         bump={s.likedByMe}
+        count={s.likes ? String(s.likes) : undefined}
         tone={s.likedByMe ? "accent" : "sub"}
-        a11y={s.likedByMe ? `いいね ${s.likes}件、いいね済み。押すと取り消し` : `いいね ${s.likes}件。押すといいね、長押しで絵文字を選ぶ`}
-        onPress={canSign ? () => toggleQuickReaction(event) : explainReadonly}
-        onLongPress={canSign ? () => openReactionPicker(event) : undefined}
-      />
-      <Action
-        icon="smile"
-        tone="sub"
-        a11y="絵文字・のろしスタンプでリアクション"
-        onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
+        a11y={
+          mine
+            ? `リアクション ${s.likes}件、${glyphLabel(mine)} でリアクション済み。押すと取り消し`
+            : `リアクション ${s.likes}件。押すと絵文字・スタンプを選ぶ、長押しで ${quickShown} をすぐ送る`
+        }
+        onPress={canSign ? () => (mine ? toggleQuickReaction(event) : openReactionPicker(event)) : explainReadonly}
+        onLongPress={canSign && !mine ? () => toggleQuickReaction(event) : undefined}
       />
       <Action
         icon={s.zappedByMe ? "zap-filled" : "zap"}
@@ -451,8 +459,8 @@ function RepostHeader({ reposters, createdAt, targetId }: { reposters: string[];
         hitSlop={6}
         className="flex-row items-center gap-[5px]"
       >
-        <Icon name="repost" size={14} tone="sub" />
-        <Txt tone="sub" className="text-[12px]">
+        <Icon name="repost" size={14} tone="accent" weight={2.4} />
+        <Txt tone="accent" className="text-[12px] font-bold">
           のろしを継いだ
         </Txt>
       </Pressable>

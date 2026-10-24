@@ -23,7 +23,7 @@ import { awardBadge, createBadge, setBadgeShown, useMyBadgeDefs, useReceivedBadg
 
 function Stamp({ badge, size = 64 }: { badge: Badge; size?: number }) {
   return (
-    <View className="items-center justify-center overflow-hidden rounded-full bg-soft" style={{ width: size, height: size, borderWidth: 2, borderStyle: "dashed", borderColor: "rgba(255,122,47,0.6)" }}>
+    <View className="items-center justify-center overflow-hidden rounded-full border-accent/60 bg-soft" style={{ width: size, height: size, borderWidth: 2, borderStyle: "dashed" }}>
       {badge.thumb || badge.image ? (
         <Image source={{ uri: badge.thumb ?? badge.image }} style={{ width: size - 10, height: size - 10, borderRadius: size }} contentFit="cover" />
       ) : (

@@ -38,7 +38,8 @@ import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
-import { THEME_MODES } from "@/theme/themes";
+import { useTheme } from "@/theme/ThemeProvider";
+import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
@@ -162,7 +163,7 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
 /** 設定の目次（見出しの短い名前 → まとまりの見出し） */
 const JUMPS: [string, string][] = [
   ["見た目", "見た目"],
-  ["いいね", "いいね"],
+  ["リアクション", "リアクション"],
   ["表示", "表示"],
   ["音と演出", "音と演出"],
   ["アカウント", "アカウント"],
@@ -182,6 +183,7 @@ export default function SettingsScreen() {
   const positions = useRef(new Map<string, number>());
   const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
   const prefs = usePrefs();
+  const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
   const switchAccount = useSwitchAccount();
   const accounts = useAccounts();
@@ -342,7 +344,7 @@ export default function SettingsScreen() {
 
   const chooseQuickReaction = () =>
     openSheet({
-      title: "♥ ボタンで送るもの",
+      title: "＋ の長押しで送るもの",
       header: (
         <EmojiPicker
           selected={prefs.quickReaction.label}
@@ -442,17 +444,44 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
+              <Txt className="pt-[6px] text-[14px] font-bold">アクセントの色</Txt>
+              <View className="flex-row flex-wrap gap-[10px]">
+                {ACCENTS.map((a) => {
+                  const on = prefs.accent === a.id;
+                  const c = theme.light ? a.light.accent : a.dark.accent;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`アクセントの色：${a.label}`}
+                      onPress={() => {
+                        if (!on) feedback.tap();
+                        prefs.setAccent(a.id);
+                      }}
+                      className="items-center gap-[4px]"
+                    >
+                      <View className="h-[38px] w-[38px] items-center justify-center rounded-full" style={{ backgroundColor: c, borderWidth: 3, borderColor: on ? theme.colors.fg : "transparent" }}>
+                        {on ? <Icon name="check" size={16} color="#fff" weight={3} /> : null}
+                      </View>
+                      <Txt tone={on ? "fg" : "sub"} className="text-[11.5px]">
+                        {a.label}
+                      </Txt>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </Group>
 
-            <Group title="いいね" icon="heart">
+            <Group title="リアクション" icon="smile">
               <View className="flex-row items-center gap-[10px]">
                 <View className="h-[40px] w-[40px] items-center justify-center rounded-full bg-chip">
                   <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={20} />
                 </View>
                 <View className="flex-1 gap-[2px]">
-                  <Txt className="text-[14px] font-bold">♥ ボタンで送るもの</Txt>
+                  <Txt className="text-[14px] font-bold">＋ の長押しで送るもの</Txt>
                   <Txt tone="sub" className="text-[12px] leading-[17px]">
-                    1 回押すと送り、もう一度押すと取り消します。ほかの絵文字は ☺ か ♥ の長押しで
+                    投稿の下の ＋ を長押しすると、すぐに送ります。押すと絵文字・スタンプを選べます
                   </Txt>
                 </View>
                 <Button size="sm" label="変える" onPress={chooseQuickReaction} />

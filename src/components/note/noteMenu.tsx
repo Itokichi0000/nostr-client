@@ -100,7 +100,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       },
       { label: "声で返信", icon: "mic", onPress: () => router.push({ pathname: "/voice", params: { reply: event.id } }) },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
-      { label: "絵文字でリアクション", icon: "smile", hint: "♥ の長押しでも選べます", onPress: () => openReactionPicker(event) },
+      { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
     const saved = isBookmarked(event.id);
     items.push({
@@ -253,7 +253,7 @@ function openReportMenu(event: NDKEvent) {
 }
 
 /**
- * ♥ ボタン：1 回押すといいね（設定で選んだリアクション。初期は ❤️）、もう一度押すと取り消し。
+ * ＋ の長押し：設定で選んだリアクション（初期は ❤️）をすぐ送る。リアクション済みなら ＋ を押すと取り消し。
  * 知らせは出さず、ボタンの色と弾む動きで示す
  */
 export function toggleQuickReaction(event: NDKEvent) {
@@ -267,7 +267,7 @@ export function toggleQuickReaction(event: NDKEvent) {
   }, null);
 }
 
-/** 絵文字を選んでリアクション（☺ ボタン・♥ の長押し） */
+/** 絵文字・スタンプを選んでリアクション（投稿の下の ＋） */
 
 export function openReactionPicker(event: NDKEvent) {
   const stats = useStatsStore.getState().byId[event.id];

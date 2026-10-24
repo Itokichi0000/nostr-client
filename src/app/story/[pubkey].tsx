@@ -79,7 +79,7 @@ function StoryBody({ story }: { story: Story }) {
       </View>
     );
   return (
-    <View className="flex-1 items-center justify-center px-[28px]" style={{ backgroundColor: "#ff7a2f" }}>
+    <View className="flex-1 items-center justify-center bg-accent px-[28px]">
       <Txt round className="text-center text-[24px] leading-[36px]" style={{ color: "#fff" }}>
         {story.text}
       </Txt>

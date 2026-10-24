@@ -100,8 +100,8 @@ export default function StoryNewScreen() {
             accessibilityRole="button"
             accessibilityLabel={picked ? "写真を選び直す" : "写真を選ぶ"}
             onPress={() => void pick()}
-            className="items-center justify-center overflow-hidden rounded-[22px] bg-soft"
-            style={{ aspectRatio: ratio, maxHeight: 420, borderWidth: picked ? 0 : 2, borderStyle: "dashed", borderColor: "rgba(255,122,47,0.5)" }}
+            className="items-center justify-center overflow-hidden rounded-[22px] border-accent/50 bg-soft"
+            style={{ aspectRatio: ratio, maxHeight: 420, borderWidth: picked ? 0 : 2, borderStyle: "dashed" }}
           >
             {picked ? (
               <Image source={{ uri: picked.uri }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
@@ -130,8 +130,8 @@ export default function StoryNewScreen() {
                   accessibilityState={{ checked: audience === o.id }}
                   accessibilityLabel={o.label}
                   onPress={() => setAudience(o.id)}
-                  className={`flex-row items-center gap-[8px] rounded-[16px] px-[14px] py-[12px] ${audience === o.id ? "bg-soft" : "bg-chip"}`}
-                  style={{ borderWidth: 1.5, borderColor: audience === o.id ? "rgba(255,122,47,0.6)" : "transparent" }}
+                  className={`flex-row items-center gap-[8px] rounded-[16px] px-[14px] py-[12px] ${audience === o.id ? "border-accent/60 bg-soft" : "border-transparent bg-chip"}`}
+                  style={{ borderWidth: 1.5 }}
                 >
                   <Icon name={o.icon} size={16} tone={audience === o.id ? "accent" : "sub"} />
                   <Txt tone={audience === o.id ? "accent" : "fg"} className="flex-1 text-[13.5px] font-bold">

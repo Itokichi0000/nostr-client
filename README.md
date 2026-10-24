@@ -421,6 +421,18 @@ NIP-17 の DM を実装している Coracle の土台 welshman の送り方を�
 | パソコンの右の列の「夜の空」はいらない | 「いまの話題」（フォローの人の 24 時間の投稿で反応の多いもの）、「よく見るタグ」、「おすすめの人」に変えた。リレー・ブロック高とキーボードの操作は下に 1 行ずつ |
 | Web というタブで、みんなが公開した nsite を探して見たい | パソコンは左のメニューの「Web」、スマホはメニュータブの「Web（nsite）」。フォローの人・みんなのサイトを並べ、言葉でしぼれる。押すと Web 版は画面の中に開き、iPhone 版はブラウザで開く（nsite.lol を通す） |
 
+### スタンプと全体を Misskey 風に（2026-10-24）
+
+| 依頼 | 変えたこと |
+| --- | --- |
+| スタンプを Misskey っぽく | Misskey でよく使われる「文字絵文字」の形の**文字スタンプ**を 24 種類足した（えらい・わかる・それな・草・おつ・ありがとう・天才・優勝・尊い・ぴえん など）。けむりのキャラクターののろしスタンプもそのまま使える |
+| リアクションを Misskey っぽく | 投稿の下に、大きな絵文字と数の四角いボタンを並べる。押すと同じ絵文字で自分も反応。自分が押した瞬間にぽんと弾んで粒が飛ぶ |
+| 投稿の下のボタン | Misskey と同じ「返信・リポスト・＋」に ⚡ を足した並び。＋ を押すとピッカー、長押しで ❤️（設定で変えられる）をすぐ送る。反応済みなら − で取り消し |
+| ピッカー | 検索・よく使う・最近・文字スタンプ・のろしスタンプ・自分のスタンプ・絵文字の見出しを押してたためる。スタンプは大きめのマス |
+| タイムライン | フィードの切り替えをアイコンつきのタブに（下の線がすべる）。閲覧注意は「もっと見る（N 文字）」、長い投稿は幅いっぱいの「もっと見る」 |
+| 枠と配置 | パソコンでは真ん中の列を角の丸いパネルに、左のメニューの下に大きな「のろしを上げる」。投稿ボタンはアクセントの色のグラデーション |
+| 色 | 設定 → 見た目 →「アクセントの色」で、炎（オレンジ）・Misskey（黄緑）・空・さくら・ラベンダーから選べる |
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
@@ -813,7 +825,7 @@ scripts/
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の画像の暗号化（NIP-17 kind 15 の AES-GCM。nostr-tools が使っているものをそのまま使う） | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
-| [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック | SIL OFL 1.1 |
+| [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック。文字スタンプの絵も Black（900）で描いた | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |
 | [Electron](https://github.com/electron/electron)（`desktop/`） | Mac アプリの入れ物（Web 版を包む。鍵の保存は safeStorage でキーチェーンを使う） | MIT |

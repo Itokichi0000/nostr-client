@@ -75,6 +75,7 @@ import { useMyLists } from "@/nostr/lists";
 import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -837,7 +838,7 @@ export default function ComposeScreen() {
                 borderWidth: 1.5,
                 borderColor: focused ? colors.accent : "transparent",
                 boxShadow: focused
-                  ? "0 6px 20px rgba(255,122,47,0.16)"
+                  ? `0 6px 20px ${withAlpha(colors.accent, 0.16)}`
                   : undefined,
               }}
             >

@@ -5,11 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { DashedLine } from "@/components/DashedLine";
-import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
+import { FeedTabs } from "@/components/home/FeedTabs";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
@@ -20,7 +19,6 @@ import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
 import { useRelayCount } from "@/hooks/useRelayCount";
-import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
@@ -249,7 +247,7 @@ export default function FeedScreen() {
 
   const allChips: { id: FeedId; label: string }[] = [
     ...(BASE_FEEDS as { id: FeedId; label: string }[]),
-    ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "# タグ" }] : []),
+    ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "タグ" }] : []),
     ...(joinedCommunities.length > 0 ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
     ...lists.map((l) => ({ id: l.id, label: l.label })),
   ];
@@ -285,39 +283,8 @@ export default function FeedScreen() {
           </Pressable>
         }
       />
-      <FadeEdge>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}
-          style={{ flexGrow: 0 }}
-        >
-          {chips.map((c) => (
-            <Button
-              key={c.id}
-              label={c.label}
-              size="sm"
-              variant={feed === c.id ? "selected" : "outline"}
-              accessibilityState={{ selected: feed === c.id }}
-              onPress={() => {
-                if (feed !== c.id) feedback.tap();
-                setFeed(c.id);
-              }}
-              onLongPress={() => router.push("/home-feeds")}
-            />
-          ))}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="フィードを足す・並べ替える"
-            onPress={() => router.push("/home-feeds")}
-            className="h-[34px] w-[34px] items-center justify-center rounded-full border border-dashed border-line"
-          >
-            <Icon name="plus" size={16} tone="sub" weight={2.4} />
-          </Pressable>
-        </ScrollView>
-      </FadeEdge>
+      <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
-      <DashedLine />
       {feed === "trend" && trending.error ? (
         <View className="items-start gap-[10px] p-[16px]">
           <Txt tone="sub" className="text-[13px] leading-[21px]">

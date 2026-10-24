@@ -9,6 +9,7 @@ const ZAP = "M13 2L4 14h8l-1 8 9-12h-8l1-8z";
 const ICONS = {
   home: { d: "M3 10l9-7 9 7v10a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z" },
   menu: { d: "M3 6h18M3 12h18M3 18h18" },
+  minus: { d: "M5 12h14" },
   reply: { d: "M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 21l1.9-5.1A8.5 8.5 0 1 1 21 11.5z" },
   repost: { d: "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" },
   heart: { d: HEART },

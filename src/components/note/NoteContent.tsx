@@ -23,6 +23,7 @@ import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { payInvoice } from "@/nostr/wallet";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
@@ -328,6 +329,18 @@ function BlockView({
   }
 }
 
+/** 閲覧注意のボタンに出す中身の大きさ（「120 文字・画像 2 枚」など） */
+function cwSummary(blocks: Block[]): string {
+  let chars = 0;
+  let media = 0;
+  for (const b of blocks) {
+    if (b.type === "text") for (const seg of b.segments) chars += seg.type === "text" ? seg.text.length : 0;
+    else if (b.type === "images") media += b.images.length;
+    else if (b.type === "video") media += 1;
+  }
+  return [chars > 0 ? `${chars} 文字` : null, media > 0 ? `画像・動画 ${media}` : null].filter(Boolean).join("・") || "中身";
+}
+
 type Props = {
   event: Pick<NDKEvent, "content" | "tags">;
   /** タイムラインでは長い投稿を折りたたむ */
@@ -351,6 +364,7 @@ export const NoteContent = memo(function NoteContent({
   selectable,
   size = depth > 0 ? "sm" : "md",
 }: Props) {
+  const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
@@ -361,24 +375,27 @@ export const NoteContent = memo(function NoteContent({
     [all, collapse, expanded],
   );
 
-  if (warning !== null && !revealed) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
-        onPress={() => setRevealed(true)}
-        className="flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px] py-[10px]"
-      >
-        <Icon name="eye-off" size={16} tone="hot" />
-        <Txt tone="hot" className="flex-1 text-[12px]" numberOfLines={2}>
-          閲覧注意{warning ? `：${warning}` : ""}
-        </Txt>
-        <Txt tone="accent" className="text-[12px]">
-          表示する
-        </Txt>
-      </Pressable>
-    );
-  }
+  // 閲覧注意（Misskey の CW と同じ形）：注意書きと「もっと見る（N 文字・画像）」。開いたあとは「隠す」
+  const cwHead =
+    warning !== null ? (
+      <View className="gap-[6px]">
+        <View className="flex-row items-center gap-[6px]">
+          <Icon name="eye-off" size={15} tone="hot" />
+          <Txt className="flex-1 text-[14px] leading-[21px]" numberOfLines={3}>
+            {warning || "閲覧注意"}
+          </Txt>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={revealed ? "閲覧注意の中身を隠す" : `閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
+          onPress={() => setRevealed((r) => !r)}
+          className="self-start rounded-[8px] bg-chip px-[12px] py-[5px]"
+        >
+          <Txt className="text-[12px] font-bold">{revealed ? "隠す" : `もっと見る（${cwSummary(all)}）`}</Txt>
+        </Pressable>
+      </View>
+    ) : null;
+  if (cwHead && !revealed) return cwHead;
 
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）
@@ -389,6 +406,7 @@ export const NoteContent = memo(function NoteContent({
 
   return (
     <View className="gap-[8px]">
+      {cwHead}
       {shown.map((block, i) => (
         <BlockView
           key={i}
@@ -406,16 +424,33 @@ export const NoteContent = memo(function NoteContent({
           … 続きはタップして読む
         </Txt>
       ) : truncated ? (
+        // Misskey と同じ：文の下の方をうすくぼかし、幅いっぱいの「もっと見る」
+        <View>
+          <View
+            pointerEvents="none"
+            className="absolute left-0 right-0"
+            style={{ top: -44, height: 40, experimental_backgroundImage: `linear-gradient(to bottom, ${withAlpha(colors.panel, 0)}, ${colors.panel})` }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="続きを読む"
+            hitSlop={4}
+            onPress={() => setExpanded(true)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
+          >
+            <Txt className="text-[12.5px] font-bold">もっと見る</Txt>
+          </Pressable>
+        </View>
+      ) : collapse && expanded && depth === 0 ? (
         <Pressable
           accessibilityRole="button"
-          hitSlop={8}
-          onPress={() => setExpanded(true)}
-          className="flex-row items-center gap-[4px] self-start"
+          accessibilityLabel="たたむ"
+          hitSlop={4}
+          onPress={() => setExpanded(false)}
+          className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
-          <Icon name="chevron-down" size={16} tone="accent" />
-          <Txt tone="accent" className="text-[12px]">
-            続きを読む
-          </Txt>
+          <Txt className="text-[12.5px] font-bold">閉じる</Txt>
         </Pressable>
       ) : null}
     </View>

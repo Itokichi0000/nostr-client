@@ -79,7 +79,7 @@ function Badge({ item }: { item: AlertItem }) {
     const r = item.reactions?.[0];
     return (
       <View className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]">
-        {r ? <ReactionGlyph label={r.label} url={r.url} size={15} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
+        {r ? <ReactionGlyph label={r.label} url={r.url} size={17} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
       </View>
     );
   }
@@ -160,7 +160,10 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
         {item.type === "like" && item.reactions && item.reactions.length > 1 ? (
           <View className="flex-row flex-wrap gap-[6px]">
             {item.reactions.slice(0, 8).map((r) => (
-              <ReactionGlyph key={r.label} label={r.label} url={r.url} size={17} />
+              // Misskey と同じく、届いたリアクションを小さな枠に入れて並べる（文字スタンプも読める大きさで）
+              <View key={r.label} className="h-[34px] min-w-[34px] items-center justify-center rounded-[8px] border border-line bg-panel px-[3px]">
+                <ReactionGlyph label={r.label} url={r.url} size={/^:[a-zA-Z0-9_+-]+:$/.test(r.label) ? 26 : 18} />
+              </View>
             ))}
           </View>
         ) : null}

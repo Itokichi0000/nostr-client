@@ -63,6 +63,32 @@ export const THEMES: Record<ThemeId, Theme> = {
   },
 };
 
+/** アクセントの色（設定の「アクセントの色」）。炎のオレンジが既定。Misskey の標準の黄緑なども選べる */
+export type AccentId = "flame" | "misskey" | "sky" | "sakura" | "lavender";
+
+type AccentColors = Pick<Palette, "accent" | "soft" | "deep">;
+
+export const ACCENTS: { id: AccentId; label: string; light: AccentColors; dark: AccentColors }[] = [
+  { id: "flame", label: "炎", light: { accent: "#ff7a2f", soft: "#fff0e6", deep: "#d9541a" }, dark: { accent: "#ff8a3d", soft: "#3f292c", deep: "#e0661f" } },
+  { id: "misskey", label: "Misskey", light: { accent: "#86b300", soft: "#f0f6dc", deep: "#6a8f00" }, dark: { accent: "#9bcc0e", soft: "#29311a", deep: "#7aa600" } },
+  { id: "sky", label: "空", light: { accent: "#2f8cf0", soft: "#e6f1fe", deep: "#1c6fcc" }, dark: { accent: "#4da3ff", soft: "#1d2b44", deep: "#2f86e6" } },
+  { id: "sakura", label: "さくら", light: { accent: "#f05f96", soft: "#fdeaf2", deep: "#d03f78" }, dark: { accent: "#ff7aa8", soft: "#3d2233", deep: "#e65a8f" } },
+  { id: "lavender", label: "ラベンダー", light: { accent: "#8a63f0", soft: "#f0eafe", deep: "#6c45d6" }, dark: { accent: "#a084ff", soft: "#2c2547", deep: "#8a66f0" } },
+];
+
+/** ライト・ダークのテーマに、選んだアクセントの色をあてる */
+export function themeWithAccent(base: Theme, accent: AccentId): Theme {
+  const a = ACCENTS.find((x) => x.id === accent);
+  if (!a || accent === "flame") return base;
+  return { ...base, colors: { ...base.colors, ...(base.light ? a.light : a.dark) } };
+}
+
+/** "#86b300" と 0.5 → "rgba(134,179,0,0.5)"（影・点線の縁などの薄い色） */
+export function withAlpha(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
 export const THEME_MODES: { id: ThemeMode; label: string }[] = [
   { id: "system", label: "端末に合わせる" },
   { id: "light", label: "ライト" },

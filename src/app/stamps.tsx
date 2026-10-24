@@ -63,8 +63,8 @@ function AddForm() {
               toast(e instanceof Error ? e.message : String(e), "error");
             }
           }}
-          className="h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-[16px] bg-panel"
-          style={{ borderWidth: picked ? 0 : 1.5, borderStyle: "dashed", borderColor: "rgba(255,122,47,0.55)" }}
+          className="h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-[16px] border-accent/50 bg-panel"
+          style={{ borderWidth: picked ? 0 : 1.5, borderStyle: "dashed" }}
         >
           {picked ? <Image source={{ uri: picked.uri }} style={{ width: 72, height: 72 }} contentFit="contain" /> : <Icon name="image-plus" size={24} tone="accent" />}
         </Pressable>

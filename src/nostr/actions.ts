@@ -16,6 +16,7 @@ import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
+import { markReacted } from "@/lib/reactionFx";
 
 export class NotSignedInError extends Error {
   constructor() {
@@ -124,6 +125,7 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
 /** いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL */
 export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
   requireSigner();
+  markReacted(target.id);
   const label = reactionLabel(content);
   bumpStats(target.id, (s) => ({
     ...s,

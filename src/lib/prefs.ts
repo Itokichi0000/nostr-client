@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
-import type { ThemeMode } from "@/theme/themes";
+import type { AccentId, ThemeMode } from "@/theme/themes";
 import { kv } from "./kv";
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
@@ -15,6 +15,9 @@ export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repo
 type Prefs = {
   /** 見た目：端末に合わせる・ライト・ダーク */
   themeMode: ThemeMode;
+  /** アクセントの色（炎のオレンジ・Misskey の黄緑など） */
+  accent: AccentId;
+  setAccent: (accent: AccentId) => void;
   sound: boolean;
   relayMode: RelayMode;
   relays: string[];
@@ -58,7 +61,7 @@ type Prefs = {
   /** ビットコインの新しいブロックが掘られたら、ホームの空に流れ星を流す（mempool.space に接続する） */
   blockMeteors: boolean;
   setBlockMeteors: (on: boolean) => void;
-  /** ♥ ボタン 1 回で送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
+  /** ＋ の長押しで送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
   quickReaction: { label: string; url?: string };
   setQuickReaction: (r: { label: string; url?: string }) => void;
   /** ⚡ を 1 回押すだけで既定の金額を送る（オフなら Zap の画面を開き、長押しで既定の金額） */
@@ -89,6 +92,8 @@ export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       themeMode: "system",
+      accent: "flame",
+      setAccent: (accent) => set({ accent }),
       sound: true,
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
