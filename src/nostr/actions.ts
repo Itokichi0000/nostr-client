@@ -71,6 +71,30 @@ export function normalizeMentions(content: string): string {
 /** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
 export type { Delivery } from "./publishFast";
 
+/**
+ * 投稿（kind 1。投票は kind 1068）を組み立てて署名する（送らない）。at を渡すと、その時刻の投稿にする（予約送信）
+ */
+export async function signNote(
+  content: string,
+  replyTo?: NDKEvent,
+  extraTags: NDKTag[] = [],
+  as?: NDKSigner,
+  at?: number,
+  kind: number = NDKKind.Text,
+): Promise<NDKEvent> {
+  if (!as) requireSigner();
+  const event = new NDKEvent(ndk, { kind });
+  event.content = normalizeMentions(content.trim());
+  if (at) event.created_at = at;
+  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
+  event.tags.push(...hashtagTags(event.content));
+  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
+  event.tags.push(...extraTags);
+  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  return event;
+}
+
 /** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
 export async function publishNote(
   content: string,
@@ -79,16 +103,9 @@ export async function publishNote(
   onDelivery?: (d: Delivery) => void,
   /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
   as?: NDKSigner,
+  kind: number = NDKKind.Text,
 ): Promise<NDKEvent> {
-  if (!as) requireSigner();
-  const event = new NDKEvent(ndk, { kind: NDKKind.Text });
-  event.content = normalizeMentions(content.trim());
-  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
-  event.tags.push(...hashtagTags(event.content));
-  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
-  event.tags.push(...extraTags);
-  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
-  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  const event = await signNote(content, replyTo, extraTags, as, undefined, kind);
   // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
   if (replyTo) markCounted(event.id);
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
@@ -327,6 +344,31 @@ export function setFollow(
     const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags });
     await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
     lastContacts = next;
+  });
+  followQueue = run;
+  return run;
+}
+
+/**
+ * まとめてフォローする（フォローパックなど）。1 つの kind 3 に足すので、署名は 1 回。ほかは setFollow と同じ決まり
+ */
+export function followMany(current: NDKEvent | undefined, targets: string[], { startEmpty = false }: { startEmpty?: boolean } = {}): Promise<number> {
+  const run = followQueue.catch(() => {}).then(async () => {
+    requireSigner();
+    const me = ndk.signer?.pubkey;
+    if (!me) throw new NotSignedInError();
+    const fetched = await fetchLatestContacts(me);
+    let base = newest(await genuine([current, lastContacts, fetched.event], me));
+    if (!base && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
+    if (!base && fetched.answered) throw new NoContactsError();
+    if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
+    const have = new Set(base.tags.filter((t) => t[0] === "p").map((t) => t[1]));
+    const add = [...new Set(targets)].filter((t) => t !== me && !have.has(t) && /^[0-9a-f]{64}$/.test(t));
+    if (add.length === 0) return 0;
+    const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags: [...base.tags, ...add.map((p) => ["p", p])] });
+    await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
+    lastContacts = next;
+    return add.length;
   });
   followQueue = run;
   return run;

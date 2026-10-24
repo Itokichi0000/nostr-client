@@ -33,6 +33,7 @@ import { Icon } from "../icons/Icon";
 import { BodyText, Txt, type Tone } from "../Txt";
 import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
+import { CalendarCard, LiveCard } from "./AddressableCards";
 
 type TextSize = "sm" | "md" | "lg";
 
@@ -137,22 +138,35 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
   );
 }
 
-/** 長文記事など（naddr）。記事（kind 30023）はアプリの中で読み、それ以外は njump.me で開く */
+/** naddr の種類ごとに、アプリの中で開く画面（ないものは njump.me） */
+function inAppRoute(kind: number | undefined, naddr: string): string | null {
+  if (kind === NDKKind.Article) return `/article/${naddr}`;
+  if (kind === 34550) return `/community/${naddr}`;
+  if (kind === NDKKind.FollowPack || kind === NDKKind.FollowSet) return `/pack/${naddr}`;
+  return null;
+}
+
+/** 長文記事など（naddr）。記事・コミュニティ・フォローパックはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
 function AddressCard({ naddr }: { naddr: string }) {
   const event = useFetchEvent(naddr);
-  const isArticle = addressKind(naddr) === NDKKind.Article;
+  const kind = addressKind(naddr);
+  if (event && kind === 30311) return <LiveCard event={event} />;
+  if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
+  return <PlainAddressCard naddr={naddr} event={event} />;
+}
+
+function PlainAddressCard({ naddr, event }: { naddr: string; event: NDKEvent | null | undefined }) {
+  const kind = addressKind(naddr);
+  const route = inAppRoute(kind, naddr);
+  const isArticle = kind === NDKKind.Article;
   const title =
-    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : "読み込み中…");
+    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : event ? (isArticle ? "記事" : "（題名なし）") : "読み込み中…");
   const summary = event?.tagValue("summary");
   const image = event?.tagValue("image");
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() =>
-        isArticle
-          ? router.push(`/article/${naddr}`)
-          : openUrl(`https://njump.me/${naddr}`)
-      }
+      onPress={() => (route ? router.push(route) : openUrl(`https://njump.me/${naddr}`))}
       className="overflow-hidden rounded-[14px] border border-line"
     >
       {isHttpUrl(image) ? (
@@ -170,10 +184,10 @@ function AddressCard({ naddr }: { naddr: string }) {
             </Txt>
           ) : null}
           <Txt tone="sub" className="text-[11px]">
-            {isArticle ? "記事 · タップで読む" : "njump.me で開く"}
+            {isArticle ? "記事 · タップで読む" : route ? "タップで開く" : "njump.me で開く"}
           </Txt>
         </View>
-        <Icon name={isArticle ? "chevron-right" : "external"} size={16} tone="sub" />
+        <Icon name={route ? "chevron-right" : "external"} size={16} tone="sub" />
       </View>
     </Pressable>
   );

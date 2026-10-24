@@ -65,6 +65,15 @@ const ICONS = {
   server: { d: "M5 3h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zM8 7h.01M8 17h.01" },
   switch: { d: "M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" },
   sliders: { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" },
+  clock: { d: `${circle(12, 12, 9.5)}M12 7v5l3 2` },
+  calendar: { d: "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM16 2v4M8 2v4M3 10h18" },
+  poll: { d: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+  hourglass: { d: "M6 2h12M6 22h12M7 2v4a5 5 0 0 0 10 0V2M7 22v-4a5 5 0 0 1 10 0v4" },
+  live: { d: `${circle(12, 12, 2)}M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2` },
+  award: { d: `${circle(12, 8, 6)}M8.2 13.1L7 22l5-3 5 3-1.2-8.9` },
+  draft: { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 15l1.5 1.5L15 12" },
+  "corner-left": { d: "M9 14L4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4" },
+  envelope: { d: "M4 6h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 7l9 7 9-7M12 11v0" },
 } satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

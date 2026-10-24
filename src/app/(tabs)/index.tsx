@@ -21,12 +21,16 @@ import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
+import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | `list:${string}`;
+type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | `list:${string}`;
+
+/** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
+const POLL_KIND = 1068 as NDKKind;
 
 /** 「リレー」フィードの選択肢に出す、よく使われる公開リレー */
 const GLOBAL_RELAYS = ["wss://yabu.me", "wss://relay-jp.nostr.wirednet.jp", "wss://nos.lol", "wss://relay.damus.io"];
@@ -147,12 +151,18 @@ export default function FeedScreen() {
   const showReplies = usePrefs((s) => s.showReplies);
   const globalRelay = usePrefs((s) => s.globalRelay);
   const lists = usePeopleLists(me);
+  const followedTags = useFollowedTags();
+  const joinedCommunities = useJoinedCommunities();
   // 前回見ていたフィードを覚えておく（人物リストが消えていたらフォローに戻す）
   const savedFeed = usePrefs((s) => s.lastFeed) as FeedId;
   const setSavedFeed = usePrefs((s) => s.setLastFeed);
   const listsLoaded = lists.length > 0;
   const feed: FeedId =
-    savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed) ? "follow" : savedFeed;
+    (savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed)) ||
+    (savedFeed === "tags" && followedTags.length === 0) ||
+    (savedFeed === "communities" && joinedCommunities.length === 0)
+      ? "follow"
+      : savedFeed;
   const setFeed = (id: FeedId) => setSavedFeed(id);
 
   // フォロー一覧が届くのを少し待つ。誰もフォローしていなければ自分の投稿だけを出す
@@ -172,6 +182,14 @@ export default function FeedScreen() {
   const trending = useTrendingIds(feed === "trend");
   const spec = useMemo(() => {
     if (feed === "topic") return { filter: { kinds: [NDKKind.Text], "#t": TOPIC_TAGS }, key: "topic" };
+    if (feed === "tags" && followedTags.length > 0)
+      return { filter: { kinds: [NDKKind.Text, POLL_KIND], "#t": followedTags }, key: "tags", revision: hashList(followedTags) };
+    if (feed === "communities" && joinedCommunities.length > 0)
+      return {
+        filter: { kinds: [NDKKind.Text, NDKKind.GenericReply], "#a": joinedCommunities },
+        key: "communities",
+        revision: hashList(joinedCommunities),
+      };
     if (feed === "japanese") {
       return {
         filter: { kinds: [NDKKind.Text] },
@@ -201,13 +219,13 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited;
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost], authors: followAuthors },
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids]);
+  }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -219,6 +237,8 @@ export default function FeedScreen() {
     { id: "relay", label: "リレー" },
     { id: "trend", label: "トレンド" },
     { id: "topic", label: "₿ ビットコイン" },
+    ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "# タグ" }] : []),
+    ...(joinedCommunities.length > 0 ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
     ...lists.map((l) => ({ id: l.id, label: l.label })),
   ];
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);

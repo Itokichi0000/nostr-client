@@ -82,6 +82,16 @@ function Shell() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
+            <Stack.Screen name="dm/new-group" />
+            <Stack.Screen name="scheduled" />
+            <Stack.Screen name="communities" />
+            <Stack.Screen name="community/[naddr]" />
+            <Stack.Screen name="community-new" />
+            <Stack.Screen name="drafts" />
+            <Stack.Screen name="packs" />
+            <Stack.Screen name="pack/[naddr]" />
+            <Stack.Screen name="live" />
+            <Stack.Screen name="events" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

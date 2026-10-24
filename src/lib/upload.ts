@@ -1,7 +1,8 @@
 // 画像・動画のアップロード（Blossom、BUD-02）。写真を選ぶ部分（expo-image-picker）は、入っていない古いビルドでも
 // 落ちないよう、使うときに読み込む。認可のイベント（kind 24242）の署名は NDK に任せ、ハッシュは @noble/hashes を使う
+import { gcm } from "@noble/ciphers/aes.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "@/nostr/ndk";
@@ -69,8 +70,53 @@ export class UploadServerError extends Error {}
 
 /** Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す */
 export async function uploadMedia(media: PickedMedia, server: string): Promise<UploadedMedia> {
+  return uploadBytes(await readBytes(media), media.mime, server, media);
+}
+
+/**
+ * DM の画像（NIP-17 の kind 15）：AES-GCM で暗号化してから Blossom サーバーへ送る。
+ * サーバーには暗号文しか置かれず、鍵は DM の中（暗号化された封筒）でだけ相手に渡る。暗号化は @noble/ciphers に任せる
+ */
+export async function uploadEncrypted(media: PickedMedia, server: string) {
+  const plain = await readBytes(media);
+  const key = randomBytes(32);
+  const nonce = randomBytes(12);
+  const cipher = gcm(key, nonce).encrypt(plain);
+  const up = await uploadBytes(cipher, "application/octet-stream", server, {});
+  return {
+    url: up.url,
+    mime: media.mime,
+    key: bytesToHex(key),
+    nonce: bytesToHex(nonce),
+    hash: up.sha256,
+    size: cipher.length,
+    dim: media.width && media.height ? `${media.width}x${media.height}` : undefined,
+  };
+}
+
+/** 暗号化した DM の画像を取ってきて復号する。ハッシュが合わないもの（差し替えられたもの）は読まない */
+export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }): Promise<Uint8Array> {
+  const res = await fetch(file.url);
+  if (!res.ok) throw new Error(`画像を読めませんでした（${res.status}）`);
+  const cipher = new Uint8Array(await res.arrayBuffer());
+  if (file.hash && bytesToHex(sha256(cipher)) !== file.hash.toLowerCase()) throw new Error("画像が差し替えられています");
+  return gcm(hexToBytes(file.key), hexToBytes(file.nonce)).decrypt(cipher);
+}
+
+/** バイト列を画像として出せる形（data: の URI）にする */
+export function bytesToDataUri(bytes: Uint8Array, mime: string): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
+async function uploadBytes(
+  bytes: Uint8Array,
+  mime: string,
+  server: string,
+  dims: { width?: number; height?: number },
+): Promise<UploadedMedia> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
-  const bytes = await readBytes(media);
   const hash = bytesToHex(sha256(bytes));
   const base = server.replace(/\/+$/, "");
 
@@ -89,7 +135,7 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
     method: "PUT",
     headers: {
       Authorization: `Nostr ${utf8ToBase64(JSON.stringify(auth.rawEvent()))}`,
-      "Content-Type": media.mime,
+      "Content-Type": mime,
       "X-SHA-256": hash,
     },
     body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
@@ -105,14 +151,14 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
   // サーバーの返事の URL は、https で、このファイルのハッシュが入っているものだけ信じる
   // （差し替えられた URL を、署名した投稿に入れてしまわないように）。そうでなければ Blossom の決まりの形で組み立てる
   const returned = typeof json.url === "string" && /^https:\/\//.test(json.url) && json.url.includes(hash) ? json.url : null;
-  const ext = media.mime.split("/")[1]?.replace("jpeg", "jpg");
+  const ext = mime === "application/octet-stream" ? "" : mime.split("/")[1]?.replace("jpeg", "jpg");
   return {
     url: returned ?? `${base}/${hash}${ext ? `.${ext}` : ""}`,
     sha256: json.sha256 ?? hash,
-    mime: json.type ?? media.mime,
+    mime: json.type ?? mime,
     size: json.size ?? bytes.length,
-    width: media.width,
-    height: media.height,
+    width: dims.width,
+    height: dims.height,
   };
 }
 

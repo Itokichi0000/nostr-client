@@ -80,6 +80,10 @@ function SideNav() {
     { path: "/search", label: "さがす", icon: "search" },
     { path: "/highlights", label: "ハイライト", icon: "trending" },
     { path: "/constellation", label: "星座", icon: "users" },
+    { path: "/communities", label: "コミュニティ", icon: "users" },
+    { path: "/events", label: "イベント", icon: "calendar" },
+    { path: "/live", label: "ライブ", icon: "live" },
+    { path: "/scheduled", label: "予約送信", icon: "clock" },
     { path: "/me", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];

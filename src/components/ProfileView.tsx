@@ -35,6 +35,7 @@ import { skyAt } from "./SkyHeader";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
+import { ProfileBadges } from "./ProfileBadges";
 
 /** NIP-05 の確認結果（同じ組み合わせは 1 回だけ確かめる） */
 const nip05Results = new Map<string, boolean | null>();
@@ -296,6 +297,7 @@ function ProfileHeader({
         </View>
 
         {about ? <NoteContent event={aboutEvent} collapse /> : null}
+        <ProfileBadges pubkey={pubkey} />
 
         <View className="gap-[6px]">
           {website ? (

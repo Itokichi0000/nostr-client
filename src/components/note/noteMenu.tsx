@@ -1,5 +1,5 @@
 // 投稿の長押しメニューと、♥ 長押しの絵文字リアクション
-import type { NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 
@@ -180,6 +180,14 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       },
     );
     if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
+  }
+  if (mine && canSign && event.kind === NDKKind.Text) {
+    items.push({
+      label: "書き直す",
+      icon: "edit",
+      hint: "新しく上げ直して、この投稿を消します（Nostr の投稿は直せないため）",
+      onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }),
+    });
   }
   if (mine && canSign) {
     items.push({

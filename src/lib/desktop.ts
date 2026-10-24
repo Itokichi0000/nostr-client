@@ -15,6 +15,8 @@ export type DesktopBridge = {
   notify: (title: string, body: string, route: string) => void;
   /** 開く画面を知らせてもらう（通知を押したとき）。返す関数で外す */
   onNavigate: (fn: (route: string) => void) => () => void;
+  /** 予約送信の数。あるあいだは、ウインドウを閉じても裏で動き続け、Mac に休ませない（古い版の Mac アプリにはない） */
+  setScheduled?: (count: number) => void;
 };
 
 export function desktop(): DesktopBridge | null {

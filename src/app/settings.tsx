@@ -32,6 +32,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
+import { forgetScheduled } from "@/nostr/schedule";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
@@ -342,6 +343,7 @@ export default function SettingsScreen() {
         style: "destructive",
         onPress: async () => {
           forgetDms(pubkey);
+          forgetScheduled(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
         },
@@ -351,7 +353,7 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録と、送っていない予約も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -361,6 +363,7 @@ export default function SettingsScreen() {
             if (!me) return;
             await unregisterPush();
             forgetDms(me);
+            forgetScheduled(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）

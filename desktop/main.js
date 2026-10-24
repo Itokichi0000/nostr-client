@@ -13,6 +13,7 @@ const {
   BrowserWindow,
   Menu,
   Notification,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   session,
@@ -133,7 +134,14 @@ function createWindow() {
   });
   win.once("ready-to-show", () => win.show());
   for (const ev of ["resize", "move"]) win.on(ev, saveWindowState);
-  win.on("close", saveWindowState);
+  win.on("close", (e) => {
+    saveWindowState();
+    // 予約送信があるあいだは、閉じても隠すだけ（画面が残っていないと、時刻が来ても送れない）。終了（⌘Q）のときは閉じる
+    if (scheduledCount > 0 && !quitting && process.platform === "darwin") {
+      e.preventDefault();
+      win.hide();
+    }
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -269,6 +277,26 @@ ipcMain.on("badge", (_e, count) => {
   const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)));
   global.__noroshi.badge = n;
   app.setBadgeCount(n);
+});
+
+// ─── 予約送信 ─────────────────────────────────────────
+
+let scheduledCount = 0;
+let quitting = false;
+/** 予約があるあいだ、Mac がアプリを休ませない（App Nap でタイマーが止まると時刻どおりに送れない） */
+let blockerId = null;
+
+ipcMain.on("scheduled", (_e, count) => {
+  scheduledCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  if (scheduledCount > 0 && blockerId === null) blockerId = powerSaveBlocker.start("prevent-app-suspension");
+  if (scheduledCount === 0 && blockerId !== null) {
+    powerSaveBlocker.stop(blockerId);
+    blockerId = null;
+  }
+});
+
+app.on("before-quit", () => {
+  quitting = true;
 });
 
 ipcMain.on("notify", (_e, payload) => {

@@ -22,6 +22,8 @@ import { NoteRow } from "./note/NoteRow";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
+import { expirationOf } from "./note/NoteExtras";
+import { useNow } from "@/lib/clock";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
@@ -137,9 +139,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
+  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
+  const now = useNow();
   const keep = useCallback(
-    (e: NDKEvent) => !deleted[e.id] && (ignoreMute || visible(e)) && (!only || only(e)),
-    [deleted, visible, only, ignoreMute],
+    (e: NDKEvent) => {
+      const exp = expirationOf(e);
+      return !deleted[e.id] && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
+    },
+    [deleted, visible, only, ignoreMute, now],
   );
   const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);

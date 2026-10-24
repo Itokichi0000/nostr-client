@@ -1,7 +1,7 @@
 // 復号した DM は端末内の SQLite にだけ保存する（5-2章）。サーバーやリレーには平文を出さない
 import * as SQLite from "expo-sqlite";
 
-import type { DmMessage } from "./types";
+import { metaOf, type DmMessage } from "./types";
 
 let db: SQLite.SQLiteDatabase | null = null;
 
@@ -18,14 +18,27 @@ function open(): SQLite.SQLiteDatabase {
     CREATE INDEX IF NOT EXISTS messages_peer ON messages (owner, peer, created_at);
     CREATE TABLE IF NOT EXISTS processed (owner TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (owner, event_id));
   `);
+  // グループ・返信・リアクション・暗号化した画像の情報（JSON）。以前の版の DB には列がないので足す
+  const columns = db.getAllSync<{ name: string }>("PRAGMA table_info(messages)");
+  if (!columns.some((c) => c.name === "meta")) db.execSync("ALTER TABLE messages ADD COLUMN meta TEXT");
   return db;
 }
 
+type Row = Omit<DmMessage, "members"> & { meta: string | null };
+
 export function loadMessages(owner: string): DmMessage[] {
-  return open().getAllSync<DmMessage>(
-    "SELECT id, peer, sender, created_at AS createdAt, content, proto FROM messages WHERE owner = ? ORDER BY created_at",
+  const rows = open().getAllSync<Row>(
+    "SELECT id, peer, sender, created_at AS createdAt, content, proto, meta FROM messages WHERE owner = ? ORDER BY created_at",
     owner,
   );
+  return rows.map(({ meta, ...m }) => {
+    if (!meta) return m;
+    try {
+      return { ...m, ...(JSON.parse(meta) as object) };
+    } catch {
+      return m;
+    }
+  });
 }
 
 export function loadProcessed(owner: string): Set<string> {
@@ -34,8 +47,9 @@ export function loadProcessed(owner: string): Set<string> {
 }
 
 export function saveMessage(owner: string, m: DmMessage) {
+  const meta = metaOf(m);
   open().runSync(
-    "INSERT OR IGNORE INTO messages (owner, id, peer, sender, created_at, content, proto) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO messages (owner, id, peer, sender, created_at, content, proto, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     owner,
     m.id,
     m.peer,
@@ -43,6 +57,7 @@ export function saveMessage(owner: string, m: DmMessage) {
     m.createdAt,
     m.content,
     m.proto,
+    meta ? JSON.stringify(meta) : null,
   );
 }
 

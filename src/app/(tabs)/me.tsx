@@ -29,6 +29,16 @@ export default function MeScreen() {
                 </>
               ) : null}
               <Button icon="users" label="星座" onPress={() => router.push("/constellation")} />
+              <Button icon="users" label="コミュニティ" onPress={() => router.push("/communities")} />
+              <Button icon="user-plus" label="フォローパック" onPress={() => router.push("/packs")} />
+              <Button icon="calendar" label="イベント" onPress={() => router.push("/events")} />
+              <Button icon="live" label="ライブ" onPress={() => router.push("/live")} />
+              {signer !== "readonly" ? (
+                <>
+                  <Button icon="draft" label="下書き" onPress={() => router.push("/drafts")} />
+                  <Button icon="clock" label="予約送信" onPress={() => router.push("/scheduled")} />
+                </>
+              ) : null}
               <Button
                 icon="switch"
                 label={accounts.length > 1 ? `${accounts.length} アカウント` : "アカウント"}

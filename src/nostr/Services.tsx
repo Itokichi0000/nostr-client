@@ -8,6 +8,7 @@ import { DEV_RELAY_URL } from "@/config/relays";
 import { toast } from "@/components/overlay/Toast";
 import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
+import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
@@ -25,6 +26,8 @@ import { applyRelays } from "./userRelays";
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
   useEffect(() => startDiagnostics(), []);
+  // 予約送信：時刻の来たものを送る（開いているあいだ。Mac アプリは閉じても裏で）
+  useEffect(() => startScheduler(), []);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);
