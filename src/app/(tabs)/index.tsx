@@ -10,6 +10,7 @@ import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
+import { StoriesBar } from "@/components/home/StoriesBar";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
@@ -313,7 +314,14 @@ export default function FeedScreen() {
           feed={notes}
           onScrolled={onScrolled}
           readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
-          header={feed === "follow" ? <Campfires fires={fires} /> : undefined}
+          header={
+            feed === "follow" ? (
+              <View>
+                <StoriesBar follows={follows} />
+                <Campfires fires={fires} />
+              </View>
+            ) : undefined
+          }
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

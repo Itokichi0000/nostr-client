@@ -1760,6 +1760,58 @@ test("旅のモード：街を選ぶと、その街の投稿・お店（BTC Map�
   return page;
 });
 
+test("けむり（ストーリー）：フォローの人のけむりがホームに並び、自分も上げられる。親しい友達だけのけむりは封をして届く", async () => {
+  const me = user("e2e-story-me");
+  const friend = user("e2e-story-friend");
+  const close = user("e2e-story-close");
+  await profile(friend);
+  await profile(close);
+  await contacts(me, [friend, close]);
+  const story = (text) => ({ kind: 20, content: text, created_at: now(), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  await publish(friend, story("朝の焚き火"));
+  // close から me へ：親しい友達だけのけむり（kind 20 の rumor を封をして）
+  await sendRaw(nip59.wrapEvent({ ...story("ないしょの夕焼け"), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] }, close.sk, me.pk));
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^e2e-story-friend のけむり 1 件（まだ見ていない）/).count()) > 0, "フォローの人のけむりがホームに出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-story-close のけむり 1 件.*親しい友達だけ/).count()) > 0, "親しい友達だけのけむりがホームに出ない", 15_000);
+  await page.getByLabel(/^e2e-story-friend のけむり/).first().click();
+  await until(() => visible(page, "朝の焚き火"), "けむりを開いても中身が出ない");
+  // 返事は DM で届く
+  await page.getByLabel("けむりに返事").fill("いいね");
+  await page.getByLabel("返事を送る").click();
+  await until(async () => (await rumorsFor(friend, (r) => r.kind === 14 && r.content.includes("いいね") && r.content.includes("朝の焚き火"))).length > 0, "けむりへの返事が DM で届かない", 20_000);
+  await page.goto(BASE);
+  await until(async () => (await page.getByLabel(/^e2e-story-friend のけむり 1 件$/).count()) > 0, "見たけむりが「見た」にならない", 15_000);
+  // 自分のけむり（みんなに）
+  await page.goto(`${BASE}/story-new`);
+  await page.getByLabel("けむりのひとこと").fill("はじめてのけむり");
+  await page.getByText("けむりを上げる").last().click();
+  await until(
+    async () =>
+      (await query({ kinds: [20], authors: [me.pk] })).some(
+        (e) => e.content === "はじめてのけむり" && e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story") && e.tags.some((t) => t[0] === "expiration" && Number(t[1]) > now()),
+      ),
+    "自分のけむり（kind 20、24 時間で消える）が上がらない",
+    15_000,
+  );
+  // 親しい友達を選んで、親しい友達だけのけむり
+  await page.goto(`${BASE}/close-friends`);
+  await page.getByLabel("名前でさがす").fill("e2e-story-close");
+  await page.getByLabel("親しい友達に入れる").first().click();
+  await until(async () => (await page.getByLabel("親しい友達から外す").count()) > 0, "親しい友達に入らない");
+  const list = (await query({ kinds: [30000], authors: [me.pk], "#d": ["noroshi-close-friends"] }))[0];
+  if (!list) throw new Error("親しい友達の一覧（kind 30000）が上がらない");
+  if (JSON.stringify(list).includes(close.pk)) throw new Error("親しい友達の一覧が暗号化されていない");
+  await page.goto(`${BASE}/story-new`);
+  await page.getByLabel("けむりのひとこと").fill("友達だけに");
+  await page.getByRole("radio", { name: /親しい友達だけ（1 人）/ }).click();
+  await page.getByText("けむりを上げる").last().click();
+  await until(async () => (await rumorsFor(close, (r) => r.kind === 20 && r.content === "友達だけに")).length > 0, "親しい友達だけのけむりが封をして届かない", 20_000);
+  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "友達だけに")) throw new Error("親しい友達だけのけむりが、みんなに見える形で上がっている");
+  if ((await rumorsFor(friend, (r) => r.kind === 20)).length > 0) throw new Error("親しい友達でない人にも届いている");
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

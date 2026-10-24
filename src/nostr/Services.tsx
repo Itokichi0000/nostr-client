@@ -15,6 +15,7 @@ import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
+import { startStories, stopStories } from "./stories";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -81,6 +82,13 @@ export function Services() {
     if (!me) return;
     startLists(me);
     return () => stopLists();
+  }, [me]);
+
+  // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
+  useEffect(() => {
+    if (!me) return;
+    startStories(me);
+    return () => stopStories();
   }, [me]);
 
   useEffect(() => {

@@ -31,6 +31,7 @@ import { publishFast, PublishError } from "../publishFast";
 import { markResumed, onReconnect } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
+import { receivePrivateStory, STORY_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import type { DmFile, DmMessage } from "./types";
@@ -302,6 +303,11 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     // NDK のキャッシュに平文を残さないよう、キャッシュを持たない写しで開く（復号した本文はこのアプリの DM の保存先にだけ置く）
     const rumor = await giftUnwrap(new NDKEvent(undefined, event.rawEvent()), undefined, signer);
     const kind = rumor.kind ?? -1;
+    // 親しい友達だけのけむり（ストーリー）：DM ではなく、けむりの置き場へ
+    if (kind === STORY_KIND) {
+      if (!isMuted(rumor.pubkey)) receivePrivateStory(owner, { ...rumor.rawEvent(), id: rumor.id || rumor.getEventHash() });
+      return null;
+    }
     if (!DM_KINDS.has(kind)) {
       if (LATER_KINDS.has(kind)) throw new SkipForNowError("あとの版で出す中身");
       return null;
@@ -1189,6 +1195,13 @@ function explainFailure(targets: string[], reasons: Map<string, string>): string
   if (all.includes("blocked") || all.includes("restricted") || all.includes("pay"))
     return `相手の DM 用リレー（${where}）に受け取りを断られました`;
   return `相手の DM 用リレー（${where}）に届きませんでした。通信を確かめて、もう一度送ってください`;
+}
+
+/** 親しい友達だけのけむり（stories.ts の buildPrivateStory で作った rumor）を、1 人ずつ封をして送る。届かなかった人とわけを返す */
+export async function sendPrivateStory(rumor: NDKEvent, recipients: string[]): Promise<Map<string, string>> {
+  const owner = useDmStore.getState().owner;
+  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  return deliver(rumor, owner, recipients, false);
 }
 
 /** DM に添えるもの：返信先・暗号化した画像・送り直すときの宛先 */
