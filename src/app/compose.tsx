@@ -5,7 +5,6 @@ import {
   useProfileValue,
   useUserProfilesStore,
 } from "@nostr-dev-kit/react";
-import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -52,12 +51,7 @@ import { geoTags } from "@/lib/geohash";
 import { canLocate, currentPosition } from "@/lib/location";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
-import {
-  imetaTag,
-  pickMedia,
-  uploadMedia,
-  type UploadedMedia,
-} from "@/lib/upload";
+import { imetaTag, pickMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
 import {
   deleteNote,
@@ -78,6 +72,7 @@ import {
 } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useMyLists } from "@/nostr/lists";
+import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -235,7 +230,7 @@ export default function ComposeScreen() {
             : newDraftId(),
   );
   const [draft] = useState(
-    () => getDraft(key) ?? { text: "", mentions: [] as [string, string][] },
+    () => getDraft(key) ?? { text: "", mentions: [] as [string, string][], media: undefined },
   );
   const draftCount = useDrafts(
     (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key).length,
@@ -277,10 +272,12 @@ export default function ComposeScreen() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const customEmojis = useMyLists((st) => st.emojis);
-  // アップロード中の数と、アップロードした画像・動画（URL → imeta の情報）
-  const [uploading, setUploading] = useState(0);
-  const [media, setMedia] = useState<UploadedMedia[]>([]);
+  // 添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で置く。本文には URL を入れない
   const mediaServer = usePrefs((st) => st.mediaServer);
+  const att = useAttachments(mediaServer, draft.media ?? []);
+  const uploading = att.uploading;
+  const media = att.done;
+  const dropping = useWebFileDrop(att.add);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
   const mentions = useRef(
     new Map<string, string>(params.text ? [] : draft.mentions),
@@ -310,6 +307,10 @@ export default function ComposeScreen() {
     }),
     [params.reply, params.quote, params.community],
   );
+  const latestMedia = useRef(media);
+  useEffect(() => {
+    latestMedia.current = media;
+  });
   useEffect(() => {
     latest.current = text;
     const id = setTimeout(() => {
@@ -318,11 +319,12 @@ export default function ComposeScreen() {
           id: key,
           text,
           mentions: [...mentions.current],
+          media: latestMedia.current,
           ...draftMeta,
         });
     }, 400);
     return () => clearTimeout(id);
-  }, [text, key, draftMeta]);
+  }, [text, key, draftMeta, media.length]);
   // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
   useEffect(() => {
     const draftMentions = mentions.current;
@@ -332,6 +334,7 @@ export default function ComposeScreen() {
           id: key,
           text: latest.current,
           mentions: [...draftMentions],
+          media: latestMedia.current,
           ...draftMeta,
         });
     };
@@ -378,43 +381,14 @@ export default function ComposeScreen() {
     input.current?.focus();
   };
 
-  /** 写真ライブラリから選んで Blossom サーバーへ送り、本文の最後に URL を足す */
+  /** 写真ライブラリから選ぶ（選んだらすぐ下に並び、裏で Blossom サーバーへ置く） */
   const attach = async () => {
-    let picked;
     try {
-      picked = await pickMedia();
+      att.add(await pickMedia());
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
-      return;
-    }
-    for (const item of picked) {
-      setUploading((n) => n + 1);
-      try {
-        const up = await uploadMedia(item, mediaServer);
-        setMedia((m) => [...m, up]);
-        setText((t) => `${t}${t && !t.endsWith("\n") ? "\n" : ""}${up.url}`);
-        feedback.tap();
-      } catch (e) {
-        feedback.error();
-        toast(e instanceof Error ? e.message : String(e), "error");
-      } finally {
-        setUploading((n) => n - 1);
-      }
     }
   };
-
-  /** 添付を外す（本文の URL も消す） */
-  const detach = (url: string) => {
-    setMedia((m) => m.filter((x) => x.url !== url));
-    setText((t) =>
-      t
-        .split(url)
-        .join("")
-        .replace(/\n{3,}/g, "\n\n")
-        .trimEnd(),
-    );
-  };
-  const attached = media.filter((m) => text.includes(m.url));
 
   const body = () => {
     let out = text;
@@ -440,7 +414,7 @@ export default function ComposeScreen() {
   const pollReady = !pollOn || pollLabels.length >= 2;
 
   const submit = async () => {
-    if (busy || (!text.trim() && !isQuote)) return;
+    if (busy || (!text.trim() && !isQuote && media.length === 0)) return;
     if (
       (isReply && !replyTo) ||
       (isQuote && !quoted) ||
@@ -453,7 +427,11 @@ export default function ComposeScreen() {
     }
     setBusy(true);
     try {
-      const content = body();
+      // 添付の URL は本文の最後に足す（連投では 1 つ目に）
+      const urls = media.map((m) => m.url).join("\n");
+      const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
+      const textBody = body();
+      const content = withMedia(textBody);
       const tags: string[][] = [];
       // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
       // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
@@ -501,7 +479,7 @@ export default function ComposeScreen() {
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
       const parts =
         threaded && !pollOn && !community
-          ? numberThread(splitThread(content))
+          ? numberThread(splitThread(textBody)).map((p, i) => (i === 0 ? withMedia(p) : p))
           : [content];
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
 
@@ -669,7 +647,7 @@ export default function ComposeScreen() {
   const cannotPost =
     busy ||
     uploading > 0 ||
-    (!text.trim() && !isQuote) ||
+    (!text.trim() && !isQuote && media.length === 0) ||
     (isReply && !replyTo) ||
     (isQuote && !quoted) ||
     (isCommunity && !community) ||
@@ -878,41 +856,14 @@ export default function ComposeScreen() {
               </ScrollView>
             </View>
           ) : null}
-          {attached.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, padding: 10 }}
-              className="flex-grow-0 border-t border-line"
-            >
-              {attached.map((m) => (
-                <View
-                  key={m.url}
-                  className="h-[72px] w-[72px] overflow-hidden rounded-[12px] bg-chip"
-                >
-                  {m.mime.startsWith("image/") ? (
-                    <Image
-                      source={{ uri: m.url }}
-                      style={{ width: "100%", height: "100%" }}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <View className="flex-1 items-center justify-center">
-                      <Icon name="play" size={24} tone="accent" />
-                    </View>
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="添付を外す"
-                    onPress={() => detach(m.url)}
-                    hitSlop={6}
-                    className="absolute right-0 top-0 h-[22px] w-[22px] items-center justify-center bg-panel"
-                  >
-                    <Icon name="close" size={14} tone="fg" />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
+          <AttachmentStrip att={att} />
+          {dropping ? (
+            <View className="absolute inset-0 items-center justify-center rounded-[20px] bg-soft" style={{ borderWidth: 2, borderStyle: "dashed", borderColor: colors.accent, opacity: 0.95 }} pointerEvents="none">
+              <Icon name="image-plus" size={34} tone="accent" />
+              <Txt tone="accent" className="pt-[6px] text-[15px] font-bold">
+                ここに落とすと添付します
+              </Txt>
+            </View>
           ) : null}
           {emojiOpen ? (
             <View className="border-t border-line bg-panel pt-[8px]">
@@ -1109,15 +1060,17 @@ export default function ComposeScreen() {
               </View>
             </Pressable>
           ) : null}
-          {!delivery && (text.trim() || uploading > 0) ? (
+          {!delivery && (text.trim() || att.items.length > 0) ? (
             <Txt
               tone="sub"
               className="px-[16px] pb-[6px] text-right text-[11px]"
               numberOfLines={1}
             >
               {uploading > 0
-                ? `アップロード中 ${uploading}…`
-                : `${chars} 文字 · 下書き保存済み`}
+                ? `写真を置いています（${uploading}）…`
+                : att.failed > 0
+                  ? `置けなかった写真が ${att.failed} つ（押すと置き直します）`
+                  : `${chars} 文字${media.length ? ` · 写真 ${media.length}` : ""} · 下書き保存済み`}
               {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
             </Txt>
           ) : null}
@@ -1227,7 +1180,7 @@ export default function ComposeScreen() {
                   // 押せない理由は、押したときに知らせる
                   toast(
                     uploading > 0
-                      ? "アップロードが終わるまで待ってください"
+                      ? "写真を置き終わるまで待ってください"
                       : (isReply && !replyTo) || (isQuote && !quoted)
                         ? "返信先の投稿がまだ読み込めていません"
                         : isCommunity && !community

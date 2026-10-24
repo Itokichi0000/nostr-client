@@ -2150,6 +2150,79 @@ test("スタンプ：のろしスタンプが 20 種類あり、自分の画像�
   return page;
 });
 
+test("写真の添付：選ぶとすぐ下に並び、本文に URL を入れずに、説明（ALT）と大きさを付けて上げる。貼り付けでも添付できる", async () => {
+  const me = user("e2e-attach-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("夕焼けの写真");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-512.png"));
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "選んだ写真が下に並ばない");
+  if ((await page.locator("textarea").first().inputValue()).includes("http")) throw new Error("本文に写真の URL が入っている");
+  await page.getByLabel("添付 1 に説明を付ける").click();
+  await page.getByLabel("画像の説明").fill("丘の上の狼煙");
+  await page.getByText("説明を付ける").click();
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("夕焼けの写真"));
+      return !!ev;
+    },
+    "写真つきの投稿が上がらない",
+    15_000,
+  );
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
+  if (!url || !ev.content.includes(url)) throw new Error("本文の最後に写真の URL がない");
+  if (!imeta.includes("alt 丘の上の狼煙")) throw new Error("写真の説明（alt）が imeta にない");
+  if (!imeta.some((v) => v.startsWith("dim "))) throw new Error("写真の大きさ（dim）が imeta にない");
+  // 大きな写真は縮め、写真の中の情報（撮った場所など）を落としてから置く
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("位置の入った写真");
+  const [chooser2] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser2.setFiles(path.join(ROOT, "scripts/e2e/fixtures/gps.jpg"));
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "選んだ写真が並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let gpsEv;
+  await until(
+    async () => {
+      gpsEv = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("位置の入った写真"));
+      return !!gpsEv;
+    },
+    "位置の入った写真の投稿が上がらない",
+    15_000,
+  );
+  const gpsMeta = gpsEv.tags.find((t) => t[0] === "imeta") ?? [];
+  const stored = blobs.get(gpsMeta.find((v) => v.startsWith("x "))?.slice(2));
+  if (!stored) throw new Error("写真がサーバーにない");
+  if (Buffer.from(stored).includes(Buffer.from("Exif")) || Buffer.from(stored).includes(Buffer.from("TestCam"))) throw new Error("写真の中の情報（EXIF、位置）が残っている");
+  if (!gpsMeta.includes("dim 2048x1339")) throw new Error(`大きな写真が縮んでいない（${gpsMeta.find((v) => v.startsWith("dim "))}）`);
+  // 貼り付け（写真だけの投稿）
+  await page.goto(`${BASE}/compose`);
+  await sleep(800);
+  const b64 = fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")).toString("base64");
+  await page.evaluate((data) => {
+    const bin = atob(data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+  }, b64);
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "貼り付けた写真が並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "貼り付けた写真を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  await until(
+    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => /^https?:\/\/\S+$/.test(e.content.trim()) && e.tags.some((t) => t[0] === "imeta")),
+    "本文なし・写真だけの投稿が上がらない",
+    15_000,
+  );
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

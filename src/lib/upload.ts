@@ -4,12 +4,13 @@ import { gcm } from "@noble/ciphers/aes.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
+import { Platform } from "react-native";
 
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
 
 export type PickedMedia = { uri: string; mime: string; base64?: string; width?: number; height?: number };
-export type UploadedMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number };
+export type UploadedMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
 
 type ImagePickerModule = typeof import("expo-image-picker");
 
@@ -68,8 +69,41 @@ async function readBytes(media: PickedMedia): Promise<Uint8Array> {
 /** サーバーが受け取らなかった・つながらなかった（署名の失敗とは分けて、別のサーバーで試せるように） */
 export class UploadServerError extends Error {}
 
+/** 長い辺をこれより大きくしない（Web 版。写真をそのまま送ると数 MB になり、見る人も重い） */
+const MAX_EDGE = 2048;
+
+/**
+ * Web 版（ブラウザ・Mac アプリ）の写真を、送る前に描き直す。大きすぎる写真を縮め、撮った場所（GPS）などの
+ * 写真の中の情報（EXIF）を落とす（iPhone 版は写真を選ぶ部品が書き出し直すので要らない）。
+ * GIF（動く）と、小さな PNG（透明な絵）はそのまま
+ */
+async function shrinkOnWeb(media: PickedMedia): Promise<{ bytes: Uint8Array; mime: string; width: number; height: number } | null> {
+  if (Platform.OS !== "web" || typeof document === "undefined" || typeof createImageBitmap === "undefined") return null;
+  if (!/^image\/(jpeg|jpg|png|webp|heic|heif|avif)$/.test(media.mime)) return null;
+  const raw = await readBytes(media);
+  const blob = new Blob([raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer], { type: media.mime });
+  const bmp = await createImageBitmap(blob).catch(() => null);
+  if (!bmp) return null;
+  const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
+  const png = media.mime === "image/png";
+  if (png && scale === 1 && raw.length < 1_500_000) return null;
+  const width = Math.max(1, Math.round(bmp.width * scale));
+  const height = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")?.drawImage(bmp, 0, 0, width, height);
+  bmp.close?.();
+  const mime = png ? "image/png" : "image/jpeg";
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, 0.86));
+  if (!out) return null;
+  return { bytes: new Uint8Array(await out.arrayBuffer()), mime, width, height };
+}
+
 /** Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す */
 export async function uploadMedia(media: PickedMedia, server: string): Promise<UploadedMedia> {
+  const small = await shrinkOnWeb(media).catch(() => null);
+  if (small) return uploadBytes(small.bytes, small.mime, server, small);
   return uploadBytes(await readBytes(media), media.mime, server, media);
 }
 
@@ -78,7 +112,9 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
  * サーバーには暗号文しか置かれず、鍵は DM の中（暗号化された封筒）でだけ相手に渡る。暗号化は @noble/ciphers に任せる
  */
 export async function uploadEncrypted(media: PickedMedia, server: string) {
-  const plain = await readBytes(media);
+  const small = await shrinkOnWeb(media).catch(() => null);
+  if (small) media = { ...media, mime: small.mime, width: small.width, height: small.height };
+  const plain = small?.bytes ?? (await readBytes(media));
   const key = randomBytes(32);
   const nonce = randomBytes(12);
   const cipher = gcm(key, nonce).encrypt(plain);
@@ -166,5 +202,6 @@ async function uploadBytes(
 export function imetaTag(m: UploadedMedia): string[] {
   const tag = ["imeta", `url ${m.url}`, `m ${m.mime}`, `x ${m.sha256}`, `size ${m.size}`];
   if (m.width && m.height) tag.push(`dim ${m.width}x${m.height}`);
+  if (m.alt?.trim()) tag.push(`alt ${m.alt.trim().replace(/\s+/g, " ")}`);
   return tag;
 }

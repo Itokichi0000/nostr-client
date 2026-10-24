@@ -12,6 +12,8 @@ export type Draft = {
   reply?: string;
   quote?: string;
   community?: string;
+  /** 置き終わった添付（写真・動画） */
+  media?: import("./upload").UploadedMedia[];
 };
 
 const KEY = "noroshi.drafts.v1";
