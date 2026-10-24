@@ -85,6 +85,7 @@ function SideNav() {
     { path: "/discover", label: "見つける", icon: "compass" },
     { path: "/collections", label: "コレクション", icon: "layers" },
     { path: "/travel", label: "旅のモード", icon: "map" },
+    { path: "/passport", label: "パスポート", icon: "passport" },
     { path: "/events", label: "イベント", icon: "calendar" },
     { path: "/live", label: "ライブ", icon: "live" },
     { path: "/scheduled", label: "予約送信", icon: "clock" },

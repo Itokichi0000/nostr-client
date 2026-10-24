@@ -1952,6 +1952,89 @@ test("リレーのグループ（NIP-29）：部屋をさがして入り、発�
   return page;
 });
 
+test("パスポート（NIP-58）：もらったスタンプを飾り、スタンプを作って渡せる", async () => {
+  const me = user("e2e-pass-me");
+  const shop = user("e2e-pass-shop");
+  const guest = user("e2e-pass-guest");
+  await profile(shop);
+  await publish(shop, { kind: 30009, content: "", tags: [["d", "visit"], ["name", "のろし珈琲 来店"], ["description", "来てくれてありがとう"]] });
+  const award = await publish(shop, { kind: 8, content: "", tags: [["a", `30009:${shop.pk}:visit`], ["p", me.pk]] });
+  // 定義を作っていない人の証は数えない
+  await publish(guest, { kind: 8, content: "", tags: [["a", `30009:${shop.pk}:visit`], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/passport`);
+  await until(() => visible(page, "1 個のスタンプ"), "もらったスタンプが出ない（数）", 15_000);
+  await page.getByLabel("のろし珈琲 来店 をプロフィールに飾る").click();
+  await until(
+    async () =>
+      (await query({ kinds: [30008], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30009:${shop.pk}:visit`) && e.tags.some((t) => t[0] === "e" && t[1] === award.id)),
+    "飾ったスタンプがプロフィールのバッジ（kind 30008）に入らない",
+    15_000,
+  );
+  await page.getByText("スタンプを作る").click();
+  await page.getByLabel("スタンプの名前").fill("焚き火の会 参加");
+  await page.getByText("作る", { exact: true }).click();
+  await until(() => visible(page, "焚き火の会 参加"), "作ったスタンプが出ない", 15_000);
+  await page.getByLabel("「焚き火の会 参加」を渡す").click();
+  await page.getByLabel("渡す人の npub").fill(nip19.npubEncode(guest.pk));
+  await page.getByText("スタンプを渡す").click();
+  await until(
+    async () => (await query({ kinds: [8], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === guest.pk) && e.tags.some((t) => t[0] === "a" && t[1]?.startsWith(`30009:${me.pk}:`))),
+    "スタンプを渡しても kind 8 が上がらない",
+    15_000,
+  );
+  return page;
+});
+
+test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻訳", async () => {
+  const me = user("e2e-goal-me");
+  const friend = user("e2e-goal-friend");
+  const fan = user("e2e-goal-fan");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const goal = await publish(friend, { kind: 9041, content: "勉強会の会場代", tags: [["amount", "100000000"], ["relays", RELAY]] });
+  const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", friend.pk], ["e", goal.id], ["amount", "21000000"]] }, fan.sk);
+  await publish(user("e2e-goal-lnurl"), { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["description", JSON.stringify(request)]] });
+  await publish(friend, { kind: 1, content: `夕焼け ${BASE}/blossom/sunset.png`, tags: [] });
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends", tags: [] });
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^Zap ゴール：勉強会の会場代。21,000 \/ 100,000 sats、21%/).count()) > 0, "Zap ゴールのカードと集まった額が出ない", 15_000);
+  // ゴールを作る
+  await page.goto(`${BASE}/goal-new`);
+  await page.getByLabel("ゴールの目的").fill("ノードを立てる");
+  await page.getByText("10,000", { exact: true }).click();
+  await page.getByText(/sats のゴールを作る/).click();
+  await until(
+    async () => (await query({ kinds: [9041], authors: [me.pk] })).some((e) => e.content === "ノードを立てる" && e.tags.some((t) => t[0] === "amount" && t[1] === "10000000") && e.tags.some((t) => t[0] === "closed_at")),
+    "Zap ゴール（kind 9041）が上がらない",
+    15_000,
+  );
+  // 写真のタイル
+  await page.goto(BASE);
+  await page.getByRole("button", { name: "📷 写真" }).click();
+  await until(async () => (await page.getByLabel("写真。押すと投稿へ").count()) > 0, "写真のタイルが出ない", 15_000);
+  // 翻訳：ブラウザが訳せないときは Google 翻訳を開く
+  await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
+  await page.goto(`${BASE}/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends"), "英語の投稿が出ない", 15_000);
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page", { timeout: 15_000 }),
+    (async () => {
+      await page.getByLabel("その他の操作").first().click();
+      await page.getByText("翻訳する").click();
+    })(),
+  ]);
+  if (!popup.url().includes("translate.google.com") || !popup.url().includes("Good")) throw new Error(`翻訳のページが開かない：${popup.url()}`);
+  await popup.close();
+  // ホームの並び：日本語を出さない
+  await page.goto(`${BASE}/home-feeds`);
+  await page.getByLabel("日本語 をホームに出す").click();
+  await page.goto(BASE);
+  await until(() => visible(page, "📷 写真"), "ホームが出ない");
+  if ((await page.getByRole("button", { name: "日本語", exact: true }).count()) > 0) throw new Error("出さないと決めたフィードがホームに残っている");
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

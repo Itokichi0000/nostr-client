@@ -1,6 +1,7 @@
 // 投稿の長押しメニューと、♥ 長押しの絵文字リアクション
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
+import { translateNote } from "@/lib/translate";
 import { router } from "expo-router";
 
 import { Alert } from "@/lib/alert";
@@ -126,6 +127,12 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     icon: "flame",
     hint: "リポスト・引用で、誰から誰へ伝わったか",
     onPress: () => router.push(`/spread/${event.id}`),
+  });
+  items.push({
+    label: "翻訳する",
+    icon: "translate",
+    hint: "ブラウザが訳せるときはその場で、できないときは Google 翻訳を開きます",
+    onPress: () => void translateNote(event.id, event.content),
   });
   items.push(
     {

@@ -35,12 +35,14 @@ export default function MeScreen() {
               <Button icon="compass" label="見つける" onPress={() => router.push("/discover")} />
               <Button icon="layers" label="コレクション" onPress={() => router.push("/collections")} />
               <Button icon="map" label="旅のモード" onPress={() => router.push("/travel")} />
+              <Button icon="passport" label="パスポート" onPress={() => router.push("/passport")} />
               <Button icon="calendar" label="イベント" onPress={() => router.push("/events")} />
               <Button icon="live" label="ライブ" onPress={() => router.push("/live")} />
               {signer !== "readonly" ? (
                 <>
                   <Button icon="draft" label="下書き" onPress={() => router.push("/drafts")} />
                   <Button icon="clock" label="予約送信" onPress={() => router.push("/scheduled")} />
+                  <Button icon="target" label="Zap ゴール" onPress={() => router.push("/goal-new")} />
                 </>
               ) : null}
               <Button

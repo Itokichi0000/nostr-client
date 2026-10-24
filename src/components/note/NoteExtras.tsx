@@ -10,6 +10,7 @@ import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
+import { clearTranslation, languageName, useTranslations } from "@/lib/translate";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useCommunity } from "@/nostr/community";
 import { parsePoll, usePollResult, vote, type Poll } from "@/nostr/polls";
@@ -154,14 +155,44 @@ function ExpiryBadge({ expires }: { expires: number }) {
   );
 }
 
-/** 本文の下の、投票・消える時刻・コミュニティ */
+/** 訳（メニューの「翻訳する」を押したときだけ） */
+function Translation({ id }: { id: string }) {
+  const t = useTranslations((s) => s.byId[id]);
+  if (!t) return null;
+  return (
+    <View className="gap-[3px] rounded-[14px] bg-chip px-[11px] py-[8px]" accessibilityLabel="訳">
+      <View className="flex-row items-center gap-[5px]">
+        <Icon name="translate" size={12} tone="sub" />
+        <Txt tone="sub" className="flex-1 text-[11px]">
+          {t.state === "done" ? `${languageName(t.from)}から訳しました（この端末の中で）` : t.state === "loading" ? "訳しています…" : "訳せませんでした"}
+        </Txt>
+        <Pressable accessibilityRole="button" accessibilityLabel="訳を閉じる" hitSlop={8} onPress={() => clearTranslation(id)}>
+          <Icon name="close" size={12} tone="sub" />
+        </Pressable>
+      </View>
+      {t.state === "done" ? (
+        <Txt className="text-[14.5px] leading-[22px]" selectable>
+          {t.text}
+        </Txt>
+      ) : t.state === "error" ? (
+        <Txt tone="hot" className="text-[12.5px]">
+          {t.message}
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
+
+/** 本文の下の、訳・投票・消える時刻・コミュニティ */
 export const NoteExtras = memo(function NoteExtras({ event }: { event: NDKEvent }) {
   const poll = useMemo(() => parsePoll(event), [event]);
   const expires = expirationOf(event);
   const community = event.tags.find((t) => (t[0] === "A" || t[0] === "a") && t[1]?.startsWith("34550:"))?.[1];
-  if (!poll && !expires && !community) return null;
+  const translated = useTranslations((s) => !!s.byId[event.id]);
+  if (!poll && !expires && !community && !translated) return null;
   return (
     <View className="gap-[6px]">
+      {translated ? <Translation id={event.id} /> : null}
       {poll ? <PollView event={event} poll={poll} /> : null}
       <View className="flex-row flex-wrap items-center gap-[6px]">
         {community ? <CommunityBadge coord={community} /> : null}

@@ -572,7 +572,17 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
-              <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
+              <Note>
+                {prefs.oneTapZap
+                  ? "投稿の ⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ画面）。"
+                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。"}
+              </Note>
+              <OnOff
+                value={prefs.oneTapZap}
+                onChange={prefs.setOneTapZap}
+                label="ワンタップ Zap"
+                hint="⚡ を 1 回押すだけで、既定の金額を送ります。押しまちがいに気をつけてください"
+              />
             </Group>
 
             <Group title="キーワード通知" icon="bell">

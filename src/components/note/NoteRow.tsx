@@ -22,7 +22,9 @@ import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
 import { VoicePlayer } from "@/components/voice/VoicePlayer";
+import { GOAL_KIND } from "@/nostr/goals";
 import { isVoice, parseVoice } from "@/nostr/voice";
+import { GoalCard } from "./GoalCard";
 import { NoteExtras } from "./NoteExtras";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 
@@ -242,6 +244,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
+  const oneTap = usePrefs((p) => p.oneTapZap);
   // ❤️ 以外を送った・送るときは、ハートの代わりにその絵文字・スタンプを出す
   const shown = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : quick.label === "+" ? null : quick.label;
   const likeGlyph =
@@ -286,9 +289,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={s.zapSats ? formatNumber(s.zapSats) : undefined}
         tone={s.zappedByMe || s.zapSats > 0 ? "accent" : "sub"}
-        a11y={`Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
-        onPress={canSign ? () => router.push({ pathname: "/zap", params: { event: event.id } }) : explainReadonly}
-        onLongPress={canSign ? () => quickZap(event) : undefined}
+        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
+        onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
+        onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}
       />
       <View className="flex-1" />
       <Action icon="more" tone="sub" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
@@ -375,13 +378,15 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   const name = displayName(profile, event.pubkey);
   // 声の投稿（NIP-A0）は、本文（音声の URL）のかわりに聞くボタンと波形
   const voice = isVoice(event) ? parseVoice(event) : null;
+  // Zap ゴール（NIP-75）は、本文のかわりに進み具合のカード
+  const goal = event.kind === GOAL_KIND;
 
   if (focus) {
     return (
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        {voice ? <VoicePlayer info={voice} /> : <NoteContent key={event.id} event={event} selectable size="lg" />}
+        {voice ? <VoicePlayer info={voice} /> : goal ? <GoalCard event={event} /> : <NoteContent key={event.id} event={event} selectable size="lg" />}
         <NoteExtras event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
@@ -398,7 +403,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-        {voice ? <VoicePlayer info={voice} /> : <NoteContent key={event.id} event={event} collapse />}
+        {voice ? <VoicePlayer info={voice} /> : goal ? <GoalCard event={event} /> : <NoteContent key={event.id} event={event} collapse />}
         <NoteExtras event={event} />
         {showStats ? (
           <View className="gap-[8px] pt-[3px]">

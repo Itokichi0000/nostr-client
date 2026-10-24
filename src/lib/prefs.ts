@@ -61,6 +61,13 @@ type Prefs = {
   /** ♥ ボタン 1 回で送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
   quickReaction: { label: string; url?: string };
   setQuickReaction: (r: { label: string; url?: string }) => void;
+  /** ⚡ を 1 回押すだけで既定の金額を送る（オフなら Zap の画面を開き、長押しで既定の金額） */
+  oneTapZap: boolean;
+  setOneTapZap: (on: boolean) => void;
+  /** ホームの上のフィードの並びと、出さないフィード（id。list:… も入る） */
+  feedOrder: string[];
+  hiddenFeeds: string[];
+  setHomeFeeds: (order: string[], hidden: string[]) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
@@ -118,6 +125,11 @@ export const usePrefs = create<Prefs>()(
       setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
       quickReaction: { label: "+" },
       setQuickReaction: (quickReaction) => set({ quickReaction }),
+      oneTapZap: false,
+      setOneTapZap: (oneTapZap) => set({ oneTapZap }),
+      feedOrder: [],
+      hiddenFeeds: [],
+      setHomeFeeds: (feedOrder, hiddenFeeds) => set({ feedOrder, hiddenFeeds }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       setThemeMode: (themeMode) => set({ themeMode }),

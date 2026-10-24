@@ -10,6 +10,8 @@ import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
+import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
+import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { StoriesBar } from "@/components/home/StoriesBar";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
@@ -26,13 +28,16 @@ import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { GOAL_KIND } from "@/nostr/goals";
 import { VOICE_KIND } from "@/nostr/voice";
 import { useTheme } from "@/theme/ThemeProvider";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | `list:${string}`;
+type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | `list:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
+/** 写真の投稿（NIP-68 kind 20） */
+const PHOTO_KIND = 20 as NDKKind;
 
 /** 「リレー」フィードの選択肢に出す、よく使われる公開リレー */
 const GLOBAL_RELAYS = ["wss://yabu.me", "wss://relay-jp.nostr.wirednet.jp", "wss://nos.lol", "wss://relay.damus.io"];
@@ -159,10 +164,13 @@ export default function FeedScreen() {
   const savedFeed = usePrefs((s) => s.lastFeed) as FeedId;
   const setSavedFeed = usePrefs((s) => s.setLastFeed);
   const listsLoaded = lists.length > 0;
+  const hiddenFeeds = usePrefs((s) => s.hiddenFeeds);
+  const feedOrder = usePrefs((s) => s.feedOrder);
   const feed: FeedId =
     (savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed)) ||
     (savedFeed === "tags" && followedTags.length === 0) ||
-    (savedFeed === "communities" && joinedCommunities.length === 0)
+    (savedFeed === "communities" && joinedCommunities.length === 0) ||
+    hiddenFeeds.includes(savedFeed)
       ? "follow"
       : savedFeed;
   const setFeed = (id: FeedId) => setSavedFeed(id);
@@ -192,6 +200,8 @@ export default function FeedScreen() {
         key: "communities",
         revision: hashList(joinedCommunities),
       };
+    if (feed === "photos")
+      return { filter: { kinds: [NDKKind.Text, PHOTO_KIND], authors: followAuthors }, key: "photos", revision: hashList(followAuthors) };
     if (feed === "voice")
       return { filter: { kinds: [VOICE_KIND], authors: followAuthors }, key: "voice", revision: hashList(followAuthors) };
     if (feed === "japanese") {
@@ -223,7 +233,7 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited;
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, VOICE_KIND], authors: followAuthors },
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, VOICE_KIND, GOAL_KIND], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),
@@ -235,17 +245,18 @@ export default function FeedScreen() {
     revision: "revision" in spec ? spec.revision : undefined,
   });
 
-  const chips: { id: FeedId; label: string }[] = [
-    { id: "follow", label: "フォロー" },
-    { id: "japanese", label: "日本語" },
-    { id: "relay", label: "リレー" },
-    { id: "trend", label: "トレンド" },
-    { id: "topic", label: "₿ ビットコイン" },
-    { id: "voice", label: "🎙 声" },
+  const allChips: { id: FeedId; label: string }[] = [
+    ...(BASE_FEEDS as { id: FeedId; label: string }[]),
     ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "# タグ" }] : []),
     ...(joinedCommunities.length > 0 ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
     ...lists.map((l) => ({ id: l.id, label: l.label })),
   ];
+  const chipsKey = allChips.map((c) => `${c.id}=${c.label}`).join("|");
+  // 並びを変える画面に、いま出せるフィードを知らせる
+  useEffect(() => {
+    useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
+  }, [chipsKey]);
+  const chips = arrangeChips(allChips, feedOrder, hiddenFeeds);
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
@@ -302,6 +313,7 @@ export default function FeedScreen() {
               }}
             />
           ))}
+          <Button size="sm" icon="sliders" label="並び" accessibilityLabel="ホームのフィードの並びを変える" onPress={() => router.push("/home-feeds")} />
         </ScrollView>
       </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}
@@ -313,6 +325,8 @@ export default function FeedScreen() {
           </Txt>
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
+      ) : feed === "photos" ? (
+        <PhotoGrid feed={notes} />
       ) : (
         <NoteList
           feed={notes}
