@@ -8,6 +8,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
@@ -157,11 +158,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
   if (mark.id !== readMarkId) setMark({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 });
   const seenMaxRef = useRef(0);
+  const me = useAccount((s) => s.pubkey);
   const markIndex = useMemo(() => {
     if (!mark.at) return -1;
     const i = items.findIndex((it) => (it.event.created_at ?? 0) <= mark.at);
+    // 上にあるのが自分の投稿だけなら、印は出さない（投稿したすぐあとに「この上に 1 件」と出ていた）
+    if (i > 0 && items.slice(0, i).every((it) => it.event.pubkey === me)) return -1;
     return i > 0 ? i : -1;
-  }, [items, mark.at]);
+  }, [items, mark.at, me]);
   const [jumped, setJumped] = useState(false);
   const [markSeen, setMarkSeen] = useState(false);
   const markIndexRef = useRef(markIndex);
@@ -235,18 +239,21 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         timers.forEach(clearTimeout);
         restoringRef.current = null;
         savedRef.current = offsetRef.current;
+        // ほかの画面を開いているあいだは、読んでいた位置を動かさない（届いた新着は「↑ N 件」に溜める）
+        if (offsetRef.current > FREEZE_OFFSET) setFrozen(true);
         saveMark();
       };
-    }, [restore, saveMark]),
+    }, [restore, saveMark, setFrozen]),
   );
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
-      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として覚えない
-      if (e.nativeEvent.layoutMeasurement.height > 0) {
-        offsetRef.current = y;
-        if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
-      }
+      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として扱わない。
+      // これで「先頭にいる」と思って新着をそのまま上に足していたため、投稿画面などから戻ると
+      // 足した分だけ位置がずれ、隠れているあいだに測れなかった行が重なって、一覧が崩れていた
+      if (e.nativeEvent.layoutMeasurement.height <= 0) return;
+      offsetRef.current = y;
+      if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
       setFrozen(y > FREEZE_OFFSET);
       onScrolled?.(y);
     },

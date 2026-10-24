@@ -2035,6 +2035,88 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
   return page;
 });
 
+test("投稿画面を開いているあいだに新着が届いても、戻ったホームの読んでいた位置がずれず、行が重ならない", async () => {
+  const me = user("e2e-mess-me");
+  const friends = Array.from({ length: 6 }, (_, i) => user(`e2e-mess-f${i}`));
+  for (const f of friends) await profile(f);
+  await contacts(me, friends);
+  for (let i = 0; i < 30; i++) await note(friends[i % 6], `読んでいる投稿 ${i} ` + "長めの本文です。".repeat(1 + (i % 4)), 60 * (30 - i));
+  for (const [w, h] of [[1280, 820], [390, 844]]) {
+    const page = await open(me, { width: w, height: h });
+    await until(() => visible(page, "読んでいる投稿 29"), "投稿が出ない", 15_000);
+    await page.mouse.move(w > 900 ? 600 : 195, 500);
+    await page.mouse.wheel(0, 1400);
+    await sleep(1000);
+    // いちばん上に見えている投稿
+    const topText = async () =>
+      page.evaluate(() => {
+        const els = [...document.querySelectorAll("div")].filter((d) => /^読んでいる投稿 \d+ /.test(d.textContent ?? "") && d.children.length === 0);
+        const shown = els.map((d) => ({ t: d.textContent.split(" ").slice(0, 2).join(" "), y: d.getBoundingClientRect().top })).filter((x) => x.y > 120 && x.y < innerHeight);
+        shown.sort((a, b) => a.y - b.y);
+        return shown[0]?.t ?? null;
+      });
+    const before = await topText();
+    if (w > 900) await page.keyboard.press("n");
+    else await page.getByLabel("投稿する（のろしを上げる）").first().click();
+    await page.locator("textarea").first().fill(`戻る前の投稿 ${w}`);
+    // 書いているあいだに、フォローの人の新着がいくつも届く
+    for (let i = 0; i < 4; i++) await note(friends[i], `書いているあいだの新着 ${w} ${i}`);
+    await sleep(1500);
+    await page.getByText("のろしを上げる").last().click();
+    await sleep(3500);
+    const after = await topText();
+    if (before !== after) throw new Error(`戻ったら読んでいた位置がずれた（${w}px：${before} → ${after}）`);
+    // 行どうしが重なっていない
+    const overlap = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("div")].filter((d) => /^(読んでいる投稿|書いているあいだの新着|戻る前の投稿)/.test(d.textContent ?? "") && d.children.length === 0);
+      const boxes = rows.map((d) => d.getBoundingClientRect()).filter((r) => r.height > 0 && r.bottom > 0 && r.top < innerHeight);
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (Math.abs(boxes[i].left - boxes[j].left) < 2 && boxes[i].top < boxes[j].bottom - 2 && boxes[j].top < boxes[i].bottom - 2) return true;
+      return false;
+    });
+    if (overlap) throw new Error(`戻ったら投稿の行が重なっている（${w}px）`);
+    await until(() => visible(page, /新しいのろし/), `書いているあいだの新着が「新しいのろし」に溜まらない（${w}px）`);
+    await page.context().close();
+  }
+  return null;
+});
+
+test("DM：長い URL の吹き出しも枠の中で折り返し、画面からはみ出さない", async () => {
+  const me = user("e2e-longurl-me");
+  const peer = user("e2e-longurl-peer");
+  await profile(peer);
+  const url = "https://docs.google.com/forms/d/e/1FAIpQLScCbJaEoWbHDhP2wika64ZwDBCAgNGXWJMwH8SzTX9sRuCNOQ/viewform?usp=sharing&ouid=1234567890";
+  await sendRaw(nip17.wrapEvent(peer.sk, { publicKey: me.pk }, `このフォームにお願いします ${url}`));
+  for (const [w, h] of [[1280, 820], [390, 844]]) {
+    const page = await open(me, { width: w, height: h });
+    await page.goto(`${BASE}/dm/${peer.pk}`);
+    await until(() => visible(page, /このフォームにお願いします/), "DM が出ない", 15_000);
+    const bad = await page.evaluate(() => {
+      const el = [...document.querySelectorAll("div")].find((d) => /^このフォームにお願いします/.test(d.textContent ?? "") && d.children.length >= 0 && d.getBoundingClientRect().height > 0 && !d.querySelector("div div"));
+      if (!el) return "吹き出しが見つからない";
+      // 吹き出し（押せる枠）と、会話の列
+      let bubble = el;
+      while (bubble && bubble.getAttribute("role") !== "button") bubble = bubble.parentElement;
+      const box = (bubble ?? el).getBoundingClientRect();
+      const list = document.querySelector("[data-testid], main") ?? document.body;
+      void list;
+      if (box.left < 0 || box.right > innerWidth) return `画面からはみ出している（${Math.round(box.left)}〜${Math.round(box.right)} / ${innerWidth}）`;
+      if (el.scrollWidth > el.clientWidth + 2) return "文字が枠からはみ出している";
+      return null;
+    });
+    if (bad) throw new Error(`${w}px：${bad}`);
+    // 広い画面では、真ん中の列（左のメニューの右）より左に出ない
+    if (w > 900) {
+      const left = await page.evaluate(() => {
+        const el = [...document.querySelectorAll("div")].find((d) => /^このフォームにお願いします/.test(d.textContent ?? "") && !d.querySelector("div div"));
+        return el ? el.getBoundingClientRect().left : 9999;
+      });
+      if (left < 300) throw new Error(`広い画面で、吹き出しが左のメニューに重なっている（left=${Math.round(left)}）`);
+    }
+    await page.context().close();
+  }
+  return null;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

@@ -257,7 +257,7 @@ function Bubble({
           ) : null}
         </View>
       ) : null}
-      <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start" }}>
+      <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
         {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
         {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
         {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} /> : null}
@@ -296,6 +296,7 @@ function Bubble({
               ...corners,
               paddingVertical: 9,
               paddingHorizontal: 14,
+              maxWidth: "100%",
               // 届くまでは少し淡く
               opacity: pending ? 0.7 : 1,
               boxShadow: mine && !failed ? `0 2px 8px ${colors.accent}38` : undefined,
