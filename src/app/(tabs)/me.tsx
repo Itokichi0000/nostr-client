@@ -41,6 +41,7 @@ export default function MeScreen() {
               {signer !== "readonly" ? (
                 <>
                   <Button icon="draft" label="下書き" onPress={() => router.push("/drafts")} />
+                  <Button icon="smile" label="スタンプ" onPress={() => router.push("/stamps")} />
                   <Button icon="clock" label="予約送信" onPress={() => router.push("/scheduled")} />
                   <Button icon="target" label="Zap ゴール" onPress={() => router.push("/goal-new")} />
                 </>

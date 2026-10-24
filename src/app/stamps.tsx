@@ -1,0 +1,143 @@
+// 自分のスタンプ：好きな画像をスタンプにして、リアクション・投稿・DM で使う（NIP-30 のカスタム絵文字。
+// 自分の絵文字リスト kind 10030 に入るので、ほかの対応クライアントでも使える）
+import { Image } from "expo-image";
+import { useState } from "react";
+import { FlatList, Pressable, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { toast } from "@/components/overlay/Toast";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
+import { feedback } from "@/lib/feedback";
+import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { pickMedia, uploadMedia, type PickedMedia } from "@/lib/upload";
+import { useCanSign } from "@/nostr/account";
+import { addCustomEmoji, removeCustomEmoji, useMyLists, useOwnEmojiCodes } from "@/nostr/lists";
+
+/** 画像のファイル名から、スタンプの名前の候補を作る */
+const suggest = (n: number) => `stamp_${n}`;
+
+function AddForm() {
+  const server = usePrefs((s) => s.mediaServer);
+  const count = useMyLists((s) => s.emojis.length);
+  const [picked, setPicked] = useState<PickedMedia | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const add = async () => {
+    if (!picked) {
+      toast("画像を選んでください", "error");
+      return;
+    }
+    const code = (name.trim() || suggest(count + 1)).replace(/^:|:$/g, "");
+    setBusy("画像を置いています…");
+    try {
+      const up = await uploadMedia(picked, server);
+      setBusy("リストに入れています…");
+      await addCustomEmoji(code, up.url);
+      feedback.sent();
+      toast(`:${code}: を足しました`);
+      setPicked(null);
+      setName("");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <View className="gap-[10px] rounded-[20px] bg-soft p-[12px]">
+      <View className="flex-row items-center gap-[12px]">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={picked ? "スタンプの画像を選び直す" : "スタンプの画像を選ぶ"}
+          onPress={async () => {
+            try {
+              const img = (await pickMedia()).find((m) => m.mime.startsWith("image/"));
+              if (img) setPicked(img);
+            } catch (e) {
+              toast(e instanceof Error ? e.message : String(e), "error");
+            }
+          }}
+          className="h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-[16px] bg-panel"
+          style={{ borderWidth: picked ? 0 : 1.5, borderStyle: "dashed", borderColor: "rgba(255,122,47,0.55)" }}
+        >
+          {picked ? <Image source={{ uri: picked.uri }} style={{ width: 72, height: 72 }} contentFit="contain" /> : <Icon name="image-plus" size={24} tone="accent" />}
+        </Pressable>
+        <View className="flex-1 gap-[4px]">
+          <TextField value={name} onChangeText={(t) => setName(t.replace(/[^a-zA-Z0-9_]/g, ""))} placeholder={`名前（英数字と _。例：${suggest(count + 1)}）`} accessibilityLabel="スタンプの名前" autoCapitalize="none" maxLength={30} />
+          <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+            :名前: と書くと、投稿や DM の中でも使えます。正方形・背景が透明な画像がきれいです
+          </Txt>
+        </View>
+      </View>
+      <Button variant="primary" icon="plus" label={busy ?? "スタンプを足す"} disabled={!!busy} onPress={() => void add()} />
+    </View>
+  );
+}
+
+export default function StampsScreen() {
+  const canSign = useCanSign();
+  const emojis = useMyLists((s) => s.emojis);
+  const own = useOwnEmojiCodes();
+  const remove = (code: string) =>
+    Alert.alert(`:${code}: を外しますか？`, "これまでの投稿やリアクションの絵は、そのまま残ります", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "外す",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await removeCustomEmoji(code);
+            toast(`:${code}: を外しました`);
+          } catch (e) {
+            toast(e instanceof Error ? e.message : String(e), "error");
+          }
+        },
+      },
+    ]);
+  return (
+    <ScreenFrame>
+      <Window title="自分のスタンプ" onClose={goBack}>
+        <FlatList
+          data={emojis}
+          keyExtractor={(e) => e.shortcode}
+          numColumns={4}
+          columnWrapperStyle={{ gap: 8 }}
+          contentContainerStyle={{ padding: 14, gap: 8 }}
+          ListHeaderComponent={
+            <View className="gap-[12px] pb-[6px]">
+              <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+                好きな画像をスタンプにして、リアクション・投稿・DM で使えます。のろしスタンプ（20 種類）といっしょに、絵文字の一覧の「自分のスタンプ」に並びます
+              </Txt>
+              {canSign ? <AddForm /> : null}
+              <Txt className="text-[13px] font-bold">いまのスタンプ（{emojis.length}）</Txt>
+            </View>
+          }
+          renderItem={({ item }) => (
+            <View className="flex-1 items-center gap-[4px] rounded-[16px] border border-line bg-panel py-[10px]" style={{ maxWidth: "24%" }}>
+              <Image source={{ uri: item.url }} style={{ width: 48, height: 48 }} contentFit="contain" accessibilityLabel={`:${item.shortcode}:`} />
+              <Txt tone="sub" className="text-[10.5px]" numberOfLines={1}>
+                :{item.shortcode}:
+              </Txt>
+              {own.has(item.shortcode) && canSign ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={`:${item.shortcode}: を外す`} hitSlop={6} onPress={() => remove(item.shortcode)}>
+                  <Icon name="trash" size={13} tone="sub" />
+                </Pressable>
+              ) : null}
+            </View>
+          )}
+          ListEmptyComponent={
+            <Txt tone="sub" className="text-[12.5px]">
+              まだありません
+            </Txt>
+          }
+        />
+      </Window>
+    </ScreenFrame>
+  );
+}

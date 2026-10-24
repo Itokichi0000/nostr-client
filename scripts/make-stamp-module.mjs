@@ -5,8 +5,29 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const dir = path.join(root, "assets/stamps");
-const ORDER = ["iine", "wakaru", "kusa", "atsui", "zap", "azasu", "otsu", "miteru"];
-const LABEL = { iine: "いいね", wakaru: "わかる", kusa: "草", atsui: "アツい", zap: "ZAP", azasu: "あざす", otsu: "おつ", miteru: "みてる" };
+const ORDER = ["iine", "wakaru", "kusa", "atsui", "zap", "azasu", "otsu", "miteru", "ohayo", "oyasumi", "suki", "bikkuri", "naku", "naruhodo", "omedeto", "erai", "hodl", "kanpai", "hitoiki", "ok"];
+const LABEL = {
+  iine: "いいね",
+  wakaru: "わかる",
+  kusa: "草",
+  atsui: "アツい",
+  zap: "ZAP",
+  azasu: "あざす",
+  otsu: "おつ",
+  miteru: "みてる",
+  ohayo: "おはよう",
+  oyasumi: "おやすみ",
+  suki: "すき",
+  bikkuri: "びっくり",
+  naku: "かなしい",
+  naruhodo: "なるほど",
+  omedeto: "おめでとう",
+  erai: "えらい",
+  hodl: "ガチホ",
+  kanpai: "かんぱい",
+  hitoiki: "ひといき",
+  ok: "OK",
+};
 const lines = ORDER.map((id) => {
   const b64 = fs.readFileSync(path.join(dir, `${id}.png`)).toString("base64");
   return `  { id: "${id}", label: "${LABEL[id]}", png: "${b64}" },`;

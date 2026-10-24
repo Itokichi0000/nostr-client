@@ -1,11 +1,14 @@
 import { Image } from "expo-image";
 import { useMemo, useRef, useState } from "react";
+import { router } from "expo-router";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from "@/lib/emojiData";
 import { usePrefs } from "@/lib/prefs";
 import { useMyLists, type CustomEmoji } from "@/nostr/lists";
 import { ensureStampUrl, stampByShortcode, STAMPS, type Stamp } from "@/nostr/stamps";
+import { Icon } from "./icons/Icon";
+import { closeSheet, isSheetOpen } from "./overlay/ActionSheet";
 import { TextField } from "./TextField";
 import { Txt } from "./Txt";
 
@@ -54,6 +57,27 @@ function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: E
   );
 }
 
+/** 自分のスタンプを足す画面へ（メニューのシートの中なら、閉じてから開く） */
+function AddStampCell() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="自分のスタンプを追加"
+      onPress={() => {
+        const go = () => router.push("/stamps");
+        if (isSheetOpen()) closeSheet(go);
+        else go();
+      }}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="h-[46px] w-[14.28%] items-center justify-center"
+    >
+      <View className="h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-soft" style={{ borderWidth: 1.5, borderStyle: "dashed", borderColor: "rgba(255,122,47,0.55)" }}>
+        <Icon name="plus" size={16} tone="accent" />
+      </View>
+    </Pressable>
+  );
+}
+
 type Section = { id: string; label: string; icon: string; list: EmojiChoice[] };
 
 /**
@@ -72,8 +96,8 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
     if (recents.length > 0)
       out.push({ id: "recent", label: "最近使った", icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
     out.push({ id: "noroshi", label: "のろしスタンプ", icon: "noroshi", list: STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
-    if (customs.length > 0)
-      out.push({ id: "custom", label: "自分の絵文字", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
+    // 自分のスタンプ（NIP-30）。まだなくても、足す入り口を出す
+    out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
     for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: c.label, icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
     return out;
   }, [recents, customs]);
@@ -124,6 +148,7 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
                 {s.list.map((c, i) => (
                   <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={selected === c.label} />
                 ))}
+                {s.id === "custom" ? <AddStampCell /> : null}
               </View>
             </View>
           ))

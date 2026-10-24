@@ -185,3 +185,21 @@ export async function setTagFollowed(tag: string, on: boolean) {
     return on ? [...rest, ["t", t]] : rest;
   });
 }
+
+/** 自分のスタンプ（NIP-30）。絵文字リスト（kind 10030）に emoji タグで足す */
+export async function addCustomEmoji(shortcode: string, url: string) {
+  if (!/^[a-zA-Z0-9_]+$/.test(shortcode)) throw new Error("名前は英数字と _ だけにしてください");
+  await editList(NDKKind.EmojiList, (tags) => [...tags.filter((t) => !(t[0] === "emoji" && t[1] === shortcode)), ["emoji", shortcode, url]]);
+  rebuildEmojis();
+}
+
+export async function removeCustomEmoji(shortcode: string) {
+  await editList(NDKKind.EmojiList, (tags) => tags.filter((t) => !(t[0] === "emoji" && t[1] === shortcode)));
+  rebuildEmojis();
+}
+
+/** 絵文字リストに直接入っているもの（絵文字セットから来たものは、ここからは外せない） */
+export function useOwnEmojiCodes(): Set<string> {
+  const list = useMyLists((s) => s.lists[NDKKind.EmojiList]);
+  return useMemo(() => new Set((list?.tags ?? []).filter((t) => t[0] === "emoji" && t[1]).map((t) => t[1])), [list]);
+}

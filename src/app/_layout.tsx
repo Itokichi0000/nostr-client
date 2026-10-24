@@ -105,6 +105,7 @@ function Shell() {
             <Stack.Screen name="discover" />
             <Stack.Screen name="groups" />
             <Stack.Screen name="home-feeds" />
+            <Stack.Screen name="stamps" />
             <Stack.Screen name="passport" />
             <Stack.Screen name="goal-new" />
             <Stack.Screen name="group/[id]" />

@@ -2117,6 +2117,39 @@ test("DM：長い URL の吹き出しも枠の中で折り返し、画面から�
   return null;
 });
 
+test("スタンプ：のろしスタンプが 20 種類あり、自分の画像のスタンプを足してリアクションに使える", async () => {
+  const me = user("e2e-stamp-me");
+  const friend = user("e2e-stamp-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const target = await publish(friend, { kind: 1, content: "スタンプください", tags: [] });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/stamps`);
+  await sleep(1000);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("スタンプの画像を選ぶ").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-192.png"));
+  await page.getByLabel("スタンプの名前").fill("my_fire");
+  await page.getByText("スタンプを足す").click();
+  await until(
+    async () => (await query({ kinds: [10030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "emoji" && t[1] === "my_fire" && t[2].startsWith(`${BASE}/blossom/`))),
+    "自分のスタンプが絵文字リスト（kind 10030）に入らない",
+    15_000,
+  );
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "スタンプください"), "投稿が出ない", 15_000);
+  await page.getByLabel("絵文字・のろしスタンプでリアクション").first().click();
+  for (const label of ["おはよう", "おやすみ", "ガチホ", "かんぱい"]) {
+    if ((await page.getByLabel(`のろしスタンプ ${label}`).count()) === 0) throw new Error(`新しいのろしスタンプ「${label}」がない`);
+  }
+  await page.getByLabel(":my_fire:").first().click();
+  await until(
+    async () => (await query({ kinds: [7], authors: [me.pk] })).some((e) => e.content === ":my_fire:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "my_fire")),
+    "自分のスタンプでリアクション（kind 7、emoji タグ）が送られない",
+    15_000,
+  );
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");
