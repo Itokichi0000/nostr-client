@@ -59,6 +59,8 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    // Mac アプリは作ったときのコード（desktop/build-web.mjs が入れる）。更新できたかをここで見分ける
+    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? "—"],
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],

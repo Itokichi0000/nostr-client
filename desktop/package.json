@@ -9,7 +9,8 @@
     "web": "node build-web.mjs",
     "start": "node build-web.mjs && electron .",
     "dev": "electron .",
-    "mac": "node build-web.mjs && electron-builder --mac --universal"
+    "mac": "node build-web.mjs && electron-builder --mac --universal",
+    "update": "bash update.sh"
   },
   "devDependencies": {
     "electron": "45.0.0",
