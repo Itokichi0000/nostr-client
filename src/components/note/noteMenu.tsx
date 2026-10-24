@@ -14,6 +14,7 @@ import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReas
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
 import { isMuted, mute, unmute } from "@/nostr/mute";
+import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
@@ -36,9 +37,17 @@ export function runAction(fn: () => Promise<void>, done: string | null, kind: "s
 }
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
+/** 署名できないときに押されたら、わけと、ログインし直す入り口を出す（ボタンは隠さない） */
 export function explainReadonly() {
   feedback.error();
-  toast("読み取り専用のログインです。設定 →「アカウントを追加」で署名方式でログインすると、投稿・いいね・DM が使えます", "error");
+  Alert.alert(
+    "いまは読むだけのログインです",
+    `投稿・いいね・DM・プロフィールの編集は、${SIGNING_LOGINS}でログインすると使えます`,
+    [
+      { text: "やめる", style: "cancel" },
+      { text: "ログインし直す", onPress: () => router.push("/account-add") },
+    ],
+  );
 }
 
 export function noteLink(event: NDKEvent): string {

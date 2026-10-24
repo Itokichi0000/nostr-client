@@ -13,6 +13,7 @@ import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { StoriesBar } from "@/components/home/StoriesBar";
+import { SignerBanner } from "@/components/account/SignerBanner";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
@@ -335,6 +336,7 @@ export default function FeedScreen() {
           header={
             feed === "follow" ? (
               <View>
+                <SignerBanner />
                 <StoriesBar follows={follows} />
                 <Campfires fires={fires} />
               </View>

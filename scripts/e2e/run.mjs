@@ -446,6 +446,42 @@ test("ログインして、再読み込みしてもログインが残る", async
   return page;
 });
 
+test("保存したログインを読み込めないときも、ボタンを隠さず、わけとログインし直す入り口を出す", async () => {
+  const me = user("e2e-lost-signer");
+  const page = await open(me);
+  // 保存した署名者を、作り直せない形にする（iPhone で起きていた「黙って読み取り専用になる」の再現）
+  await page.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
+    for (const s of list) s.signerPayload = JSON.stringify({ type: "e2e-broken", payload: "" });
+    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
+  });
+  await page.reload();
+  await until(() => visible(page, "ログインを読み込めませんでした"), "署名者を読み込めなかったことを知らせない", 15_000);
+  await page.goto(`${BASE}/me`);
+  await until(() => visible(page, "ログインを読み込めませんでした"), "マイページでも知らせない");
+  // 署名が要るボタンも出ていて、押すとわけを出す
+  await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => page.dialogs.some((d) => /読むだけのログイン/.test(d)), "読み取り専用で押したときに、わけを出さない");
+  // 確認で「ログインし直す」を選ぶと、アカウントを追加する画面が開く
+  await until(() => visible(page, "拡張機能でログイン"), "わけの確認から、ログインし直す画面が開かない");
+  return page;
+});
+
+test("npub だけでログインしたら、読み取り専用だと知らせる", async () => {
+  const me = user("e2e-readonly");
+  const page = await openFresh();
+  await page.getByText("読み取り専用", { exact: true }).first().click();
+  await page.getByLabel("npub または NIP-05").fill(nip19.npubEncode(me.pk));
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
+  await page.goto(`${BASE}/me`);
+  for (const label of ["編集", "下書き", "スタンプ"])
+    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`マイページに「${label}」が出ていない`);
+  await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
+  return page;
+});
+
 test("投稿して、メニューから削除できる（確認が出る）", async () => {
   const me = user("e2e-post");
   const page = await open(me);
