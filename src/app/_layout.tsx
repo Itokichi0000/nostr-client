@@ -103,6 +103,8 @@ function Shell() {
             <Stack.Screen name="collection-new" />
             <Stack.Screen name="collect/[id]" />
             <Stack.Screen name="discover" />
+            <Stack.Screen name="web" />
+            <Stack.Screen name="site/[id]" />
             <Stack.Screen name="groups" />
             <Stack.Screen name="home-feeds" />
             <Stack.Screen name="stamps" />

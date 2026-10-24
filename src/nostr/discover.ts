@@ -10,12 +10,17 @@ import { verified } from "./sigQueue";
 export type Suggestion = { pubkey: string; count: number; via: string[] };
 
 /** フォローの人のフォロー一覧（kind 3）を読み、何人にフォローされているかで並べる */
-export function useFriendsOfFriends(me: string | null, follows: Set<string>, max = 80): { list: Suggestion[]; loading: boolean; from: number } {
+export function useFriendsOfFriends(
+  me: string | null,
+  follows: Set<string>,
+  max = 80,
+  { enabled = true, sample = 400 }: { enabled?: boolean; sample?: number } = {},
+): { list: Suggestion[]; loading: boolean; from: number } {
   const [state, setState] = useState<{ key: string; byFollow: Map<string, string[]>; done: boolean }>({ key: "", byFollow: new Map(), done: false });
-  const authors = useMemo(() => [...follows].sort().slice(0, 400), [follows]);
+  const authors = useMemo(() => [...follows].sort().slice(0, sample), [follows, sample]);
   const key = `${me}:${authors.length}:${authors[0] ?? ""}`;
   useEffect(() => {
-    if (authors.length === 0) return;
+    if (authors.length === 0 || !enabled) return;
     const byFollow = new Map<string, string[]>();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
@@ -45,7 +50,7 @@ export function useFriendsOfFriends(me: string | null, follows: Set<string>, max
       if (timer) clearTimeout(timer);
       sub.stop();
     };
-  }, [authors, key]);
+  }, [authors, key, enabled]);
   const muted = useMutedPubkeys();
   const current = state.key === key ? state : { byFollow: new Map<string, string[]>(), done: false };
   const list = useMemo(() => {

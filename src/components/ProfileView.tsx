@@ -31,7 +31,7 @@ import { Icon } from "./icons/Icon";
 import { ImageViewer, type Img } from "./note/Gallery";
 import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { ReactionGlyph } from "./note/NoteRow";
-import { skyAt } from "./SkyHeader";
+import { skyAt } from "@/lib/sky";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";

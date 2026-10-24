@@ -64,10 +64,9 @@ type Prefs = {
   /** ⚡ を 1 回押すだけで既定の金額を送る（オフなら Zap の画面を開き、長押しで既定の金額） */
   oneTapZap: boolean;
   setOneTapZap: (on: boolean) => void;
-  /** ホームの上のフィードの並びと、出さないフィード（id。list:… も入る） */
-  feedOrder: string[];
-  hiddenFeeds: string[];
-  setHomeFeeds: (order: string[], hidden: string[]) => void;
+  /** ホームの上に出すフィード（並びの順。id。list:… も入る）。「フォロー」はいつも先頭に出すので入れない */
+  homeFeeds: string[];
+  setHomeFeeds: (ids: string[]) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
@@ -82,6 +81,9 @@ type Prefs = {
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
 };
+
+/** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
+export const DEFAULT_HOME_FEEDS = ["japanese", "web"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -127,9 +129,8 @@ export const usePrefs = create<Prefs>()(
       setQuickReaction: (quickReaction) => set({ quickReaction }),
       oneTapZap: false,
       setOneTapZap: (oneTapZap) => set({ oneTapZap }),
-      feedOrder: [],
-      hiddenFeeds: [],
-      setHomeFeeds: (feedOrder, hiddenFeeds) => set({ feedOrder, hiddenFeeds }),
+      homeFeeds: DEFAULT_HOME_FEEDS,
+      setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -166,6 +167,10 @@ export const usePrefs = create<Prefs>()(
         if (p.mediaServer === "https://blossom.primal.net") p.mediaServer = current.mediaServer;
         // Sats-OS の頃の 6 テーマ（themeId）は使わない
         delete (p as Record<string, unknown>).themeId;
+        // 以前の「全部出して、出さないものを選ぶ」形（feedOrder・hiddenFeeds）はやめた。
+        // フィードが多すぎたので、少ない初期値（DEFAULT_HOME_FEEDS）から、自分で足す形にそろえる
+        delete (p as Record<string, unknown>).feedOrder;
+        delete (p as Record<string, unknown>).hiddenFeeds;
         return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
       },
     },

@@ -1,16 +1,19 @@
-// けむり（ストーリー）を見る画面。1 人のけむりを古い順に、6 秒ずつ送る。左を押すと戻る、右を押すと次へ。
-// 返事は DM（NIP-17）で送る
-import { useProfileValue } from "@nostr-dev-kit/react";
+// けむり（ストーリー）を見る画面。Instagram と同じ動き：
+//   - 1 人のけむりを古い順に 6 秒ずつ送り、終わったら次の人のけむりへ。左を押すと戻る、右を押すと次へ
+//   - 押しているあいだは止める（まわりの表示も隠す）。下へはらうと閉じる、横にはらうと次・前の人へ
+//   - 返事は DM（NIP-17）で送る
+import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Animated, PanResponder, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
+import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { bytesToDataUri, fetchDecrypted } from "@/lib/upload";
@@ -87,6 +90,27 @@ function StoryBody({ story }: { story: Story }) {
 export default function StoryScreen() {
   const { pubkey = "" } = useLocalSearchParams<{ pubkey: string }>();
   const me = useAccount((s) => s.pubkey);
+  const follows = useFollows();
+  const people = useMemo(() => new Set([...(me ? [me] : []), ...follows, pubkey]), [me, follows, pubkey]);
+  const rings = useStoryRings(people);
+  // 送る順番（ホームの列と同じ）。見ているうちに「見た」の人が後ろへ動いても順番が変わらないよう、最初に決めたものを使う
+  const [order, setOrder] = useState<string[]>([]);
+  if (order.length === 0 && rings.length > 0) setOrder(rings.map((r) => r.pubkey));
+  const at = order.indexOf(pubkey);
+  const go = (d: 1 | -1) => {
+    const next = at >= 0 ? order[at + d] : undefined;
+    if (!next || !rings.some((r) => r.pubkey === next)) {
+      if (d === 1) goBack();
+      return false;
+    }
+    router.setParams({ pubkey: next });
+    return true;
+  };
+  return <StoryPerson key={pubkey} pubkey={pubkey} onNextPerson={() => go(1)} onPrevPerson={() => go(-1)} />;
+}
+
+function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; onNextPerson: () => boolean; onPrevPerson: () => boolean }) {
+  const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const insets = useSafeAreaInsets();
   const profile = useProfileValue(pubkey);
@@ -104,18 +128,20 @@ export default function StoryScreen() {
   const story = stories[i];
   const [started, setStarted] = useState(() => Date.now());
   const [typing, setTyping] = useState(false);
+  const [held, setHeld] = useState(false);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
-  const paused = typing || sending;
+  const paused = typing || sending || held;
   const mine = pubkey === me;
 
   const next = () => {
     if (i + 1 < stories.length) {
       setIndex(i + 1);
       setStarted(Date.now());
-    } else goBack();
+    } else onNextPerson();
   };
   const prev = () => {
+    if (i === 0 && onPrevPerson()) return;
     setIndex(Math.max(0, i - 1));
     setStarted(Date.now());
   };
@@ -124,10 +150,26 @@ export default function StoryScreen() {
     if (story) markStorySeen(story.id);
   }, [story]);
 
-  // 6 秒で次へ（返事を打っているあいだは止める）
+  // 止めていたあいだの時間は数えない（止めた位置から続ける）
+  const pausedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (paused) {
+      pausedAt.current ??= Date.now();
+      return;
+    }
+    if (pausedAt.current !== null) {
+      const d = Date.now() - pausedAt.current;
+      pausedAt.current = null;
+      setStarted((s) => s + d);
+    }
+  }, [paused]);
+
+  // 6 秒で次へ（返事を打っている・押しているあいだは止める）
   const nextRef = useRef(next);
+  const prevRef = useRef(prev);
   useEffect(() => {
     nextRef.current = next;
+    prevRef.current = prev;
   });
   useEffect(() => {
     if (!story || paused) return;
@@ -135,6 +177,46 @@ export default function StoryScreen() {
     const t = setTimeout(() => nextRef.current(), left);
     return () => clearTimeout(t);
   }, [story, paused, started]);
+
+  // 下へはらうと閉じる・横にはらうと次・前の人へ
+  const [drag] = useState(() => new Animated.Value(0));
+  const personRef = useRef({ onNextPerson, onPrevPerson });
+  useEffect(() => {
+    personRef.current = { onNextPerson, onPrevPerson };
+  });
+  const pan = useMemo(
+    () =>
+      // 手の動きのときだけ personRef を読む（描くときには読まない）
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 16 || g.dy > 16,
+        onPanResponderGrant: () => setHeld(true),
+        onPanResponderMove: (_, g) => {
+          if (g.dy > 0 && g.dy > Math.abs(g.dx)) drag.setValue(g.dy);
+        },
+        onPanResponderRelease: (_, g) => {
+          setHeld(false);
+          const vertical = g.dy > Math.abs(g.dx);
+          if (vertical && g.dy > 110) return goBack();
+          Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+          if (vertical) return;
+          if (g.dx < -60) personRef.current.onNextPerson();
+          else if (g.dx > 60) personRef.current.onPrevPerson();
+        },
+        onPanResponderTerminate: () => {
+          setHeld(false);
+          Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+        },
+      }),
+    [drag],
+  );
+
+  // パソコンでは ← → で前・次、スペースで止める
+  useScreenWebKeys((e) => {
+    if (e.key === "ArrowRight") return nextRef.current(), true;
+    if (e.key === "ArrowLeft") return prevRef.current(), true;
+    if (e.key === " ") return setHeld((h) => !h), true;
+  });
 
   if (!story)
     return (
@@ -165,7 +247,6 @@ export default function StoryScreen() {
       toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
       setSending(false);
-      setStarted(Date.now());
     }
   };
 
@@ -187,40 +268,67 @@ export default function StoryScreen() {
       },
     ]);
 
+  // 押しているあいだは、まわりの表示を隠して写真だけを見せる
+  const chrome = { opacity: held ? 0 : 1 };
+  const opacity = drag.interpolate({ inputRange: [0, 300], outputRange: [1, 0.4], extrapolate: "clamp" });
+
   return (
-    <View className="flex-1 bg-black" style={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom }} accessibilityLabel="けむり">
-      <Progress count={stories.length} index={i} started={started} paused={paused} />
-      <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
-        <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)}>
-          <Avatar pubkey={pubkey} size={34} />
-        </Pressable>
-        <View className="flex-1">
-          <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
-            {mine ? "あなた" : displayName(profile, pubkey)}
-          </Txt>
-          <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
-            {relativeTime(story.createdAt)}
-            {story.close ? " · 親しい友達だけ" : ""}
-          </Txt>
-        </View>
-        {mine ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="このけむりを消す" hitSlop={8} onPress={remove} className="p-[6px]">
-            <Icon name="trash" size={20} color="#fff" />
+    <Animated.View
+      className="flex-1 bg-black"
+      style={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom, transform: [{ translateY: drag }], opacity }}
+      accessibilityLabel="けむり"
+      {...pan.panHandlers}
+    >
+      <View style={chrome}>
+        <Progress count={stories.length} index={i} started={started} paused={paused} />
+        <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
+          <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)}>
+            <Avatar pubkey={pubkey} size={34} />
           </Pressable>
-        ) : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={goBack} className="p-[6px]">
-          <Icon name="close" size={22} color="#fff" />
-        </Pressable>
+          <View className="flex-1">
+            <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+              {mine ? "あなた" : displayName(profile, pubkey)}
+            </Txt>
+            <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
+              {relativeTime(story.createdAt)}
+              {story.close ? " · 親しい友達だけ" : ""}
+            </Txt>
+          </View>
+          {mine ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="このけむりを消す" hitSlop={8} onPress={remove} className="p-[6px]">
+              <Icon name="trash" size={20} color="#fff" />
+            </Pressable>
+          ) : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={goBack} className="p-[6px]">
+            <Icon name="close" size={22} color="#fff" />
+          </Pressable>
+        </View>
       </View>
       <View className="flex-1">
         <StoryBody story={story} />
         <View className="absolute inset-0 flex-row">
-          <Pressable accessibilityRole="button" accessibilityLabel="前のけむり" onPress={prev} className="flex-1" />
-          <Pressable accessibilityRole="button" accessibilityLabel="次のけむり" onPress={next} className="flex-[2]" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="前のけむり"
+            onPress={prev}
+            onLongPress={() => setHeld(true)}
+            onPressOut={() => setHeld(false)}
+            delayLongPress={220}
+            className="flex-1"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="次のけむり"
+            onPress={next}
+            onLongPress={() => setHeld(true)}
+            onPressOut={() => setHeld(false)}
+            delayLongPress={220}
+            className="flex-[2]"
+          />
         </View>
       </View>
       {!mine ? (
-        <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]">
+        <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
           <TextInput
             value={reply}
             onChangeText={setReply}
@@ -244,6 +352,6 @@ export default function StoryScreen() {
           )}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }

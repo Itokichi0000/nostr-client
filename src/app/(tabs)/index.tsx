@@ -1,7 +1,6 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useSubscribe } from "@nostr-dev-kit/react";
-import { router, useFocusEffect } from "expo-router";
-import { setStatusBarStyle } from "expo-status-bar";
+import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -12,10 +11,11 @@ import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
-import { StoriesBar } from "@/components/home/StoriesBar";
+import { SiteList } from "@/components/web/SiteList";
+import { HomeHeader } from "@/components/home/HomeHeader";
+import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { NoteList } from "@/components/NoteList";
-import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
@@ -31,9 +31,8 @@ import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { GOAL_KIND } from "@/nostr/goals";
 import { VOICE_KIND } from "@/nostr/voice";
-import { useTheme } from "@/theme/ThemeProvider";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | `list:${string}`;
+type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | "web" | `list:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -165,13 +164,12 @@ export default function FeedScreen() {
   const savedFeed = usePrefs((s) => s.lastFeed) as FeedId;
   const setSavedFeed = usePrefs((s) => s.setLastFeed);
   const listsLoaded = lists.length > 0;
-  const hiddenFeeds = usePrefs((s) => s.hiddenFeeds);
-  const feedOrder = usePrefs((s) => s.feedOrder);
+  const homeFeeds = usePrefs((s) => s.homeFeeds);
   const feed: FeedId =
     (savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed)) ||
     (savedFeed === "tags" && followedTags.length === 0) ||
     (savedFeed === "communities" && joinedCommunities.length === 0) ||
-    hiddenFeeds.includes(savedFeed)
+    (savedFeed !== "follow" && !homeFeeds.includes(savedFeed))
       ? "follow"
       : savedFeed;
   const setFeed = (id: FeedId) => setSavedFeed(id);
@@ -201,6 +199,7 @@ export default function FeedScreen() {
         key: "communities",
         revision: hashList(joinedCommunities),
       };
+    if (feed === "web") return { filter: null, key: "web" };
     if (feed === "photos")
       return { filter: { kinds: [NDKKind.Text, PHOTO_KIND], authors: followAuthors }, key: "photos", revision: hashList(followAuthors) };
     if (feed === "voice")
@@ -245,6 +244,10 @@ export default function FeedScreen() {
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
   });
+  // 広い画面の右の列（話題・よく見るタグ）に、フォローのタイムラインを渡す
+  useEffect(() => {
+    if (feed === "follow") useHomeDigest.setState({ events: notes.events });
+  }, [feed, notes.events]);
 
   const allChips: { id: FeedId; label: string }[] = [
     ...(BASE_FEEDS as { id: FeedId; label: string }[]),
@@ -257,7 +260,7 @@ export default function FeedScreen() {
   useEffect(() => {
     useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
   }, [chipsKey]);
-  const chips = arrangeChips(allChips, feedOrder, hiddenFeeds);
+  const chips = arrangeChips(allChips, homeFeeds);
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
@@ -266,18 +269,9 @@ export default function FeedScreen() {
   const [compact, setCompact] = useState(false);
   const onScrolled = useCallback((y: number) => setCompact((c) => (c ? y > 24 : y > 90)), []);
 
-  // 空の上ではステータスバーの文字を白くする
-  const { light } = useTheme();
-  useFocusEffect(
-    useCallback(() => {
-      setStatusBarStyle("light");
-      return () => setStatusBarStyle(light ? "dark" : "light");
-    }, [light]),
-  );
-
   return (
     <View className="flex-1 bg-panel">
-      <SkyHeader
+      <HomeHeader
         compact={compact}
         lit={Math.min(relays, total)}
         total={total}
@@ -287,10 +281,9 @@ export default function FeedScreen() {
             accessibilityLabel="さがす"
             hitSlop={8}
             onPress={() => router.push("/search")}
-            className="h-[32px] w-[32px] items-center justify-center rounded-full"
-            style={{ backgroundColor: "rgba(0,0,0,0.25)" }}
+            className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
           >
-            <Icon name="search" size={17} tone="panel" weight={2.3} />
+            <Icon name="search" size={17} tone="fg" weight={2.3} />
           </Pressable>
         }
       />
@@ -312,9 +305,17 @@ export default function FeedScreen() {
                 if (feed !== c.id) feedback.tap();
                 setFeed(c.id);
               }}
+              onLongPress={() => router.push("/home-feeds")}
             />
           ))}
-          <Button size="sm" icon="sliders" label="並び" accessibilityLabel="フィードの並びを変える" onPress={() => router.push("/home-feeds")} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="フィードを足す・並べ替える"
+            onPress={() => router.push("/home-feeds")}
+            className="h-[34px] w-[34px] items-center justify-center rounded-full border border-dashed border-line"
+          >
+            <Icon name="plus" size={16} tone="sub" weight={2.4} />
+          </Pressable>
         </ScrollView>
       </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}
@@ -326,6 +327,8 @@ export default function FeedScreen() {
           </Txt>
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
+      ) : feed === "web" ? (
+        <SiteList />
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (
@@ -337,7 +340,6 @@ export default function FeedScreen() {
             feed === "follow" ? (
               <View>
                 <SignerBanner />
-                <StoriesBar follows={follows} />
                 <Campfires fires={fires} />
               </View>
             ) : undefined

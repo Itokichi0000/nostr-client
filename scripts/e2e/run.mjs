@@ -2035,6 +2035,77 @@ test("パスポート（NIP-58）：もらったスタンプを飾り、スタ�
   return page;
 });
 
+test("ホームの上：けむりの列が先頭にあり、フィードは少なく始まって ＋ から足せる", async () => {
+  const me = user("e2e-home-top");
+  const friend = user("e2e-home-top-f");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await publish(friend, { kind: 20, content: "丘の上から", created_at: now(), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^e2e-home-top-f のけむり 1 件（まだ見ていない）/).count()) > 0, "けむりの列にフォローの人が出ない", 15_000);
+  if ((await page.getByLabel("新しいけむりを上げる").count()) === 0) throw new Error("自分の ＋（新しいけむり）がない");
+  // けむりの列が、フィードの切り替えより上にある
+  const ring = await page.getByLabel(/^e2e-home-top-f のけむり/).first().boundingBox();
+  const chip = await page.getByRole("button", { name: "フォロー", exact: true }).first().boundingBox();
+  if (!ring || !chip || ring.y > chip.y) throw new Error("けむりの列がフィードの切り替えより上にない");
+  // 初めは「フォロー・日本語・Web」だけ。トレンドは ＋ から足す
+  if ((await page.getByRole("button", { name: "トレンド", exact: true }).count()) > 0) throw new Error("初めからトレンドが出ている（多すぎる）");
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  await page.getByLabel("トレンド をホームに足す").click();
+  await page.goto(BASE);
+  await until(async () => (await page.getByRole("button", { name: "トレンド", exact: true }).count()) > 0, "足したトレンドがホームに出ない");
+  return page;
+});
+
+test("けむりを見る：1 人のけむりが終わると、次の人のけむりへ進む", async () => {
+  const me = user("e2e-story-next");
+  const a = user("e2e-story-next-a");
+  const b = user("e2e-story-next-b");
+  await profile(a);
+  await profile(b);
+  await contacts(me, [a, b]);
+  const story = (text, ago) => ({ kind: 20, content: text, created_at: now() - ago, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  await publish(a, story("A の朝ごはん", 60));
+  await publish(b, story("B の夕焼け", 120));
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^e2e-story-next-[ab] のけむり/).count()) >= 2, "けむりの列に 2 人が出ない", 15_000);
+  // 列のいちばん左の人を開き、右を押して次の人へ
+  await page.getByLabel(/^e2e-story-next-[ab] のけむり/).first().click();
+  const first = (await visible(page, "A の朝ごはん")) ? "A の朝ごはん" : "B の夕焼け";
+  const second = first === "A の朝ごはん" ? "B の夕焼け" : "A の朝ごはん";
+  await until(() => visible(page, first), "けむりを開いても中身が出ない");
+  await page.getByLabel("次のけむり").click();
+  await until(() => visible(page, second), "次の人のけむりへ進まない");
+  return page;
+});
+
+test("Web：フォローの人の nsite が並び、開くとゲートウェイのサイトが中に出る", async () => {
+  const me = user("e2e-nsite-me");
+  const friend = user("e2e-nsite-f");
+  const old = user("e2e-nsite-old");
+  await profile(friend);
+  await profile(old);
+  await contacts(me, [friend, old]);
+  const hash = "a".repeat(64);
+  await publish(friend, { kind: 35128, content: "", tags: [["d", "blog"], ["path", "/index.html", hash], ["path", "/about.html", "b".repeat(64)], ["title", "のろしブログ"], ["description", "丘の上の日記"]] });
+  // 以前の形（ファイルごとの kind 34128）
+  await publish(old, { kind: 34128, content: "", tags: [["d", "/index.html"], ["x", hash]] });
+  const page = await open(me);
+  await page.context().route("https://*.nsite.lol/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>nsite の中身</h1>" }));
+  await page.getByRole("button", { name: "🌐 Web" }).click();
+  await until(() => visible(page, "のろしブログ"), "フォローの人の名前つきサイト（kind 35128）が並ばない", 15_000);
+  await until(() => visible(page, "e2e-nsite-old のサイト"), "以前の形のサイト（kind 34128）が並ばない", 15_000);
+  await page.getByLabel(/^サイト：のろしブログ/).click();
+  await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
+  const b36 = BigInt(`0x${friend.pk}`).toString(36).padStart(50, "0");
+  const frame = page.locator("iframe");
+  await until(async () => (await frame.count()) > 0, "サイトの枠（iframe）が出ない");
+  const src = await frame.first().getAttribute("src");
+  if (src !== `https://${b36}blog.nsite.lol/`) throw new Error(`名前つきサイトの URL が違う：${src}`);
+  await until(async () => (await page.frameLocator("iframe").getByText("nsite の中身").count()) > 0, "サイトの中身が出ない（CSP で止められている？）");
+  return page;
+});
+
 test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻訳", async () => {
   const me = user("e2e-goal-me");
   const friend = user("e2e-goal-friend");
@@ -2058,7 +2129,9 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
     "Zap ゴール（kind 9041）が上がらない",
     15_000,
   );
-  // 写真のタイル
+  // 写真のタイル（初めはホームに出ていないので、＋ から足す）
+  await page.goto(`${BASE}/home-feeds`);
+  await page.getByLabel("📷 写真 をホームに足す").click();
   await page.goto(BASE);
   await page.getByRole("button", { name: "📷 写真" }).click();
   await until(async () => (await page.getByLabel("写真。押すと投稿へ").count()) > 0, "写真のタイルが出ない", 15_000);
@@ -2077,7 +2150,7 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
   await popup.close();
   // ホームの並び：日本語を出さない
   await page.goto(`${BASE}/home-feeds`);
-  await page.getByLabel("日本語 をホームに出す").click();
+  await page.getByLabel("日本語 をホームから外す").click();
   await page.goto(BASE);
   await until(() => visible(page, "📷 写真"), "ホームが出ない");
   if ((await page.getByRole("button", { name: "日本語", exact: true }).count()) > 0) throw new Error("出さないと決めたフィードがホームに残っている");

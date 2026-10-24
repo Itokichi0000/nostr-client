@@ -31,6 +31,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/search", label: "さがす", icon: "search" },
       { path: "/highlights", label: "ハイライト", icon: "trending" },
       { path: "/discover", label: "おすすめの人", icon: "compass" },
+      { path: "/web", label: "Web（nsite）", icon: "globe" },
       { path: "/packs", label: "フォローパック", icon: "user-plus" },
     ],
   },
