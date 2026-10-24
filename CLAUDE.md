@@ -755,7 +755,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じ不具合を作らないための決まり：
 
-- `publishFast` は、送る前に切れているリレーを `connectNow` でいますぐつなぐ。返事がない・切れた（timeout・disconnected）ときは、`reconnectStale` で接続を捨ててつなぎ直し、1 回だけ送り直す。断られた（blocked・auth など）ときは送り直さない
+- `publishFast` は、送る前に切れているリレーを `connectNow` でいますぐつなぐ。つながっているはずなのに返事がない（timeout）ときは `reconnectStale` で接続を捨ててつなぎ直し、送っている途中で切れた（disconnected）ときはつなぎ直して、1 回だけ送り直す。断られた（blocked・auth など）ときと、そもそもつながらなかったリレーは送り直さない（送り直すと DM の「送れませんでした」が出るまでが倍になる）
 - リレーを今つなぐときは `relayHealth.ts` の `connectNow`（NDK の予約と「不安定」の印を取り消す）。`relay.connect()` を直接呼ぶと、予約があるあいだは何もしない
 - つながったときに、止まっている見張りのタイマーを戻す（`restoreMonitoring`）
 - 回線が戻ったとき・1 分以上隠れていたあとは、つながっているリレーにも返事を確かめる（`probeConnected`、NDK の `handlePossibleWake`）

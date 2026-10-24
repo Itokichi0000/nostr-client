@@ -35,9 +35,6 @@ export type FastResult = {
   settled: Promise<Delivery>;
 };
 
-/** つなぎ直せば届くかもしれない失敗（返事がない・切れた） */
-const RETRYABLE = /timeout|disconnected/i;
-
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -76,11 +73,14 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
       try {
         await attempt(relay);
       } catch (e) {
-        // 断られた（blocked・auth など）ときはそのまま。返事がない・切れたときは、つなぎ直してもう 1 回だけ送る
-        // （同じイベントなので、届いていても二重にはならない）
-        if (!RETRYABLE.test(reasonOf(e))) throw e;
+        // つながっているはずなのに返事がない（開いて見えるのに届かない接続）・送っている途中で切れたときだけ、
+        // つなぎ直してもう 1 回だけ送る（同じイベントなので、届いていても二重にはならない）。
+        // 断られた（blocked・auth など）ときと、そもそもつながらなかったリレー（もう今つなぎにいっている）は送り直さない
         const status = relay.status;
-        if (status === NDKRelayStatus.CONNECTED || status === NDKRelayStatus.AUTHENTICATED) reconnectStale(relay);
+        const stale = /timeout/i.test(reasonOf(e)) && (status === NDKRelayStatus.CONNECTED || status === NDKRelayStatus.AUTHENTICATED);
+        const dropped = /disconnected/i.test(reasonOf(e));
+        if (!stale && !dropped) throw e;
+        if (stale) reconnectStale(relay);
         await attempt(relay);
       }
       ok.push(relay.url);
