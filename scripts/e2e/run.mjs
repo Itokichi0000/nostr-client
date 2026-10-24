@@ -1036,7 +1036,7 @@ test("DM：先にほかの用途でつないで認証を断ったリレーでも
   const peer = user("e2e-dmdeclined-peer");
   await profile(peer);
   await dmRelays(peer, [AUTH_RELAY]);
-  const page = await open(me, { prefs: { globalRelay: AUTH_RELAY } });
+  const page = await open(me, { prefs: { globalRelay: AUTH_RELAY, homeFeeds: ["relay"] } });
   // 「リレー」フィードで、相手の DM 用リレーを先につなぐ（ここで認証の求めを断る）
   await page.getByText("リレー", { exact: true }).filter({ visible: true }).first().click();
   await sleep(2500);
@@ -1689,6 +1689,10 @@ test("ハッシュタグのフォロー（kind 10015）と、フォローパッ�
   await page.goto(`${BASE}/tag/noroshie2e`);
   await page.getByLabel("#noroshie2e をフォロー").click();
   await until(async () => (await query({ kinds: [10015], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "t" && t[1] === "noroshie2e")), "タグのフォロー（kind 10015）が上がらない", 15_000);
+  // フォローしたタグのフィードは、＋ の「ホームのフィード」から足す
+  await page.goto(`${BASE}/home-feeds`);
+  await until(async () => (await page.getByLabel("# タグ をホームに足す").count()) > 0, "足せるフィードに「タグ」が出ない", 15_000);
+  await page.getByLabel("# タグ をホームに足す").click();
   await page.goto(`${BASE}/`);
   await until(() => visible(page, "# タグ"), "ホームに「タグ」が出ない", 15_000);
   await publish(maker, { kind: 39089, content: "", tags: [["d", "pack1"], ["title", "のろしの仲間"], ["p", a.pk], ["p", b.pk]] });
@@ -1872,7 +1876,7 @@ test("声（NIP-A0）：録音して声を上げられ、声で返信でき、�
     content: `${BASE}/blossom/0000`,
     tags: [["imeta", `url ${BASE}/blossom/0000`, "m audio/webm", "duration 12", "waveform 10 40 80 40 10"]],
   });
-  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom`, homeFeeds: ["voice"] } });
   await page.getByRole("button", { name: "🎙 声" }).click();
   await until(async () => (await page.getByLabel("声の投稿、12 秒").count()) > 0, "届いた声がタイムラインに出ない", 15_000);
   // 声を上げる
@@ -2458,6 +2462,19 @@ if (process.env.TOUR) {
     for (let i = 0; i < 6; i++) await note(friend, `のろしの投稿 ${i + 1}：今日は丘の上から合図を送ります #noroshi`, 60 * (i + 1));
     const first = await note(me, "はじめての投稿です。よろしくお願いします", 30);
     await publish(friend, { kind: 1, created_at: now() - 20, content: "ようこそ！これからよろしく🔥", tags: [["e", first.id, "", "root"], ["p", me.pk]] });
+    // ホームの上のけむり・合図と、右の列の話題が見えるように
+    const story = (text) => ({ kind: 20, content: text, created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+    await publish(friend, story("朝の焚き火"));
+    await publish(friend, { kind: 30315, content: "☕ 休憩中", tags: [["d", "general"], ["expiration", String(now() + 3600)]] });
+    const others = ["みか", "とむ", "サトコ"].map((n) => user(n));
+    for (const o of others) {
+      await profile(o);
+      await publish(o, story(`${o.name} のけむり`));
+    }
+    // 前のフォロー一覧と同じ秒にならないよう、1 秒あとの時刻で
+    await publish(me, { kind: 3, created_at: now() + 1, tags: [friend, ...others].map((p) => ["p", p.pk]) });
+    const liked = await note(others[0], "今夜は勉強会でした #bitcoin #noroshi", 400);
+    for (const o of [friend, others[1], others[2]]) await publish(o, { kind: 7, content: "+", tags: [["e", liked.id], ["p", others[0].pk]] });
     const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
     const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/collections,/constellation,/travel,/passport,/events,/live,/scheduled,/drafts,/stamps,/bookmarks,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/goal-new,/close-friends,/story-new,/voice,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {

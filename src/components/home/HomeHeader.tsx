@@ -10,6 +10,7 @@ import { Icon } from "@/components/icons/Icon";
 import { openRelayStatus } from "@/components/relayStatus";
 import { SkyShowLayer } from "@/components/SkyShows";
 import { Txt } from "@/components/Txt";
+import { useWide } from "@/hooks/useWide";
 import { useBlockWatcher } from "@/lib/blocks";
 import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -33,6 +34,8 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
   const { light } = useTheme();
   const reduced = useReducedMotion();
   const row = useStoryRow();
+  // 広い画面では左のメニューに Noroshi の名前があるので、見出しには出さない
+  const { wide } = useWide();
   useBlockWatcher();
   const [width, setWidth] = useState(0);
 
@@ -48,12 +51,18 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
   return (
     <View className="bg-panel" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top, height: TITLE_HEIGHT }}>
-        <View className="flex-row items-center gap-[6px]">
-          <Icon name="flame" size={24} tone="accent" />
-          <Txt round className="text-[25px]">
-            Noroshi
+        {wide ? (
+          <Txt round className="text-[18px]">
+            ホーム
           </Txt>
-        </View>
+        ) : (
+          <View className="flex-row items-center gap-[6px]">
+            <Icon name="flame" size={24} tone="accent" />
+            <Txt round className="text-[25px]">
+              Noroshi
+            </Txt>
+          </View>
+        )}
         <View className="flex-row items-center gap-[8px]">
           <Pressable
             accessibilityRole="button"

@@ -10,6 +10,7 @@ import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { DEFAULT_HOME_FEEDS, usePrefs } from "@/lib/prefs";
+import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 
 function Row({ chip, children }: { chip: FeedChip; children: React.ReactNode }) {
   const about = aboutFeed(chip.id);
@@ -32,8 +33,14 @@ function Row({ chip, children }: { chip: FeedChip; children: React.ReactNode }) 
 
 export default function HomeFeedsScreen() {
   const seen = useAvailableFeeds((s) => s.chips);
-  // ホームをまだ開いていなくても、いつものフィードは並べる
-  const available = [...BASE_FEEDS, ...seen.filter((c) => !BASE_FEEDS.some((b) => b.id === c.id))];
+  // ホームをまだ開いていなくても、いつものフィードと、フォローしたタグ・参加したコミュニティは並べる
+  const tags = useFollowedTags().length > 0;
+  const communities = useJoinedCommunities().length > 0;
+  const own: FeedChip[] = [
+    ...(tags ? [{ id: "tags", label: "# タグ" }] : []),
+    ...(communities ? [{ id: "communities", label: "コミュニティ" }] : []),
+  ];
+  const available = [...BASE_FEEDS, ...own, ...seen].filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
   const shownIds = usePrefs((s) => s.homeFeeds);
   const setHomeFeeds = usePrefs((s) => s.setHomeFeeds);
   const shown = arrangeChips(available, shownIds);
