@@ -1865,6 +1865,61 @@ test("声（NIP-A0）：録音して声を上げられ、声で返信でき、�
   return page;
 });
 
+test("会話マップ・コレクション（NIP-51 kind 30004）・見つける（フォローのフォロー）", async () => {
+  const me = user("e2e-cmap-me");
+  const a = user("e2e-cmap-a");
+  const b = user("e2e-cmap-b");
+  const star = user("e2e-cmap-star");
+  for (const u of [a, b, star]) await profile(u);
+  await contacts(me, [a, b]);
+  // a と b が star をフォローしている → 見つけるに star が出る
+  await contacts(a, [star, b]);
+  await contacts(b, [star]);
+  await publish(star, { kind: 1, content: "星の人の投稿です", tags: [] });
+  // 会話：a の投稿に b が返信、それに a が返信
+  const root = await publish(a, { kind: 1, content: "会話の根っこ", tags: [] });
+  const r1 = await publish(b, { kind: 1, content: "枝その一", tags: [["e", root.id, "", "root"], ["p", a.pk]] });
+  await publish(a, { kind: 1, content: "枝その二", tags: [["e", root.id, "", "root"], ["e", r1.id, "", "reply"], ["p", b.pk]] });
+  await publish(me, { kind: 1, content: "別の枝", tags: [["e", root.id, "", "root"], ["p", a.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await page.getByLabel("会話マップで見る").click();
+  await until(() => visible(page, /4 の発言 · 3 人/), "会話マップに発言の数と人数が出ない", 15_000);
+  await page.getByLabel(/^e2e-cmap-b：枝その一/).click();
+  await until(() => visible(page, "枝その一"), "会話マップの枝を押しても、その投稿が開かない");
+  // コレクション：作って入れる
+  await page.goto(`${BASE}/collect/${root.id}`);
+  await page.getByText("新しいコレクションを作って入れる").click();
+  await page.getByLabel("コレクションの題").fill("よい会話");
+  await page.getByText("作る", { exact: true }).click();
+  await until(() => visible(page, "会話の根っこ"), "作ったコレクションに投稿が入っていない", 15_000);
+  const col = (await query({ kinds: [30004], authors: [me.pk] }))[0];
+  if (!col || !col.tags.some((t) => t[0] === "e" && t[1] === root.id) || !col.tags.some((t) => t[0] === "title" && t[1] === "よい会話")) throw new Error("コレクション（kind 30004）が正しく上がらない");
+  // もう 1 つ入れて、外す
+  await page.goto(`${BASE}/collect/${r1.id}`);
+  await page.getByLabel("「よい会話」に入れる").click();
+  await until(async () => (await query({ kinds: [30004], authors: [me.pk] }))[0]?.tags.some((t) => t[0] === "e" && t[1] === r1.id), "コレクションに 2 つ目が入らない", 15_000);
+  // ほかの人のコレクションをフォロー
+  await publish(b, { kind: 30004, content: "", tags: [["d", "b-best"], ["title", "b のおすすめ"], ["e", root.id]] });
+  await page.goto(`${BASE}/collections`);
+  await page.getByRole("tab", { name: "フォローの人" }).click();
+  await until(() => visible(page, "b のおすすめ"), "フォローの人のコレクションが出ない", 15_000);
+  await page.getByText("b のおすすめ").click();
+  await page.getByLabel("このコレクションをフォロー").click();
+  await until(
+    async () => (await query({ kinds: [10003], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30004:${b.pk}:b-best`)),
+    "コレクションのフォローがブックマーク（kind 10003）に入らない",
+    15_000,
+  );
+  // 見つける
+  await page.goto(`${BASE}/discover`);
+  await until(() => visible(page, "e2e-cmap-star"), "フォローのフォローが「見つける」に出ない", 15_000);
+  await until(() => visible(page, /がフォロー$/), "おすすめのわけ（だれがフォローしているか）が出ない");
+  await page.getByRole("tab", { name: "その人たちの投稿" }).click();
+  await until(() => visible(page, "星の人の投稿です"), "見つけた人の投稿が出ない", 15_000);
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

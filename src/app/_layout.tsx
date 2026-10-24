@@ -97,6 +97,12 @@ function Shell() {
             <Stack.Screen name="story-new" />
             <Stack.Screen name="close-friends" />
             <Stack.Screen name="voice" options={{ presentation: "modal" }} />
+            <Stack.Screen name="map/[id]" />
+            <Stack.Screen name="collections" />
+            <Stack.Screen name="collection/[naddr]" />
+            <Stack.Screen name="collection-new" />
+            <Stack.Screen name="collect/[id]" />
+            <Stack.Screen name="discover" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

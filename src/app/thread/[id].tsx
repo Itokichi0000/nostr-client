@@ -145,7 +145,17 @@ export default function ThreadScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="スレッド" onClose={goBack}>
+      <Window
+        title="スレッド"
+        onClose={goBack}
+        right={
+          focusId && rows.length > 2 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="会話マップで見る" hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="p-[4px]">
+              <Icon name="map" size={20} tone="accent" />
+            </Pressable>
+          ) : undefined
+        }
+      >
         <FlashList
           maxItemsInRecyclePool={RECYCLE_POOL}
           ref={listRef}

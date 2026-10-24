@@ -99,6 +99,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       hint: saved ? undefined : "Me → ブックマーク から見られます",
       onPress: () => runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました"),
     });
+    items.push({ label: "コレクションに入れる", icon: "layers", hint: "題を付けて集めた投稿（NIP-51）", onPress: () => router.push(`/collect/${event.id}`) });
     if (mine) {
       const pinned = isPinned(event.id);
       items.push({
@@ -113,6 +114,12 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     icon: "heart",
     hint: "いいね・リポスト・Zap した人",
     onPress: () => router.push(`/reactions/${event.id}`),
+  });
+  items.push({
+    label: "会話マップで見る",
+    icon: "map",
+    hint: "返信のつながりを木の形で",
+    onPress: () => router.push(`/map/${event.id}`),
   });
   items.push({
     label: "のろしの広がりを見る",
