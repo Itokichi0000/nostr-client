@@ -29,6 +29,9 @@ const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
 /** 認証が要り、返事が遅いリレー（遠い公開リレーの DM 用リレーのまね。LATENCY=400） */
 const SLOW_AUTH_RELAY_PORT = 7787;
 const SLOW_AUTH_RELAY = `ws://localhost:${SLOW_AUTH_RELAY_PORT}`;
+/** 認証を必ず断り、断った REQ のたびに AUTH を送り直すリレー（会員だけの DM 用リレーのまね。AUTH_REJECT=1・AUTH_ON_REQ=1） */
+const MEMBERS_RELAY_PORT = 7788;
+const MEMBERS_RELAY = `ws://localhost:${MEMBERS_RELAY_PORT}`;
 /** だれも待っていないリレー（届かない DM 用リレーのまね） */
 const DEAD_RELAY = "ws://localhost:7799";
 /** つながるけれど何も返さないリレー（公開リレーによくある、返事の遅いリレーのまね） */
@@ -197,6 +200,23 @@ async function reqCount() {
     socket.on("message", on);
     socket.send(JSON.stringify(["STATS"]));
   });
+}
+/** ほかのテスト用リレーが受け取った REQ の合計（断ったものも含む） */
+async function reqCountAt(url) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  const n = await new Promise((resolve) => {
+    ws.on("message", (d) => {
+      const m = JSON.parse(String(d));
+      if (m[0] === "STATS") resolve(m[1].reqs);
+    });
+    ws.send(JSON.stringify(["STATS"]));
+  });
+  ws.close();
+  return n;
 }
 /** 署名済みのイベントをそのまま送る（DM の封筒など） */
 async function sendRaw(event) {
@@ -993,6 +1013,21 @@ test("DM：自分の DM 用リレーが認証を求めても、届いた DM を�
   return page;
 });
 
+test("DM：認証を断る DM 用リレーがあっても、購読を作り直し続けない（固まらない）", async () => {
+  // 会員だけのリレー（nostr.wine など）は認証を断り、REQ のたびに AUTH を送り直す。NDK は AUTH が来るたびに
+  // 「認証できた」を知らせるので、それで購読を作り直すと、REQ → AUTH → 作り直し…が止まらず、10 秒で 1 万回を超えていた
+  const me = user("e2e-dmmembers-me");
+  await dmRelays(me, [RELAY, MEMBERS_RELAY]);
+  const before = await reqCountAt(MEMBERS_RELAY);
+  const page = await open(me);
+  await sleep(8000);
+  const reqs = (await reqCountAt(MEMBERS_RELAY)) - before;
+  if (reqs > 20) throw new Error(`認証を断るリレーに 8 秒で ${reqs} 回 REQ を送った`);
+  const alive = await Promise.race([page.evaluate(() => true), sleep(3000).then(() => false)]);
+  if (!alive) throw new Error("画面が固まっている");
+  return page;
+});
+
 test("DM：返事をしないリレーが混ざっていても、相手の DM 用リレーを調べて送れる", async () => {
   const me = user("e2e-dmsilent-me");
   const peer = user("e2e-dmsilent-peer");
@@ -1294,6 +1329,7 @@ async function main() {
   relayProc = await startRelay();
   const authRelayProc = await startRelay(AUTH_RELAY_PORT, { AUTH: "1" });
   const slowAuthRelayProc = await startRelay(SLOW_AUTH_RELAY_PORT, { AUTH: "1", LATENCY: "400" });
+  const membersRelayProc = await startRelay(MEMBERS_RELAY_PORT, { AUTH: "1", AUTH_REJECT: "1", AUTH_ON_REQ: "1" });
   // 何も返さないリレー
   const silentRelay = new WebSocketServer({ port: SILENT_RELAY_PORT });
   silentRelay.on("connection", (ws) => ws.on("message", () => {}));
@@ -1325,6 +1361,7 @@ async function main() {
   relayProc.kill();
   authRelayProc.kill();
   slowAuthRelayProc.kill();
+  membersRelayProc.kill();
   silentRelay.close();
   server.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした（画面は .e2e-out/ に）`);

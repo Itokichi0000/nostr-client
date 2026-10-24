@@ -6,6 +6,7 @@ import {
   NDKNip07Signer,
   NDKNip46Signer,
   NDKRelaySet,
+  type NDKRelay,
   NDKRelayStatus,
   NDKSubscriptionCacheUsage,
   getRelayListForUser,
@@ -350,9 +351,44 @@ const sendingTo = new Map<string, number>();
 const warmAuth = new Map<string, number>();
 /** 認証の求めを断ったリレー（DM 用だとわかる前に、フィード・アウトボックスなどでつないだもの） */
 const declined = new Set<string>();
+
+/** 認証を断られたリレー（会員だけのリレーなど）と、その時刻。このあいだは認証し直さない */
+const authRejected = new Map<string, number>();
+const AUTH_RETRY_MS = 10 * 60_000;
+/** リレーごとの、認証を求められた時刻。短いあいだに何度も求めるリレーには、しばらく答えない */
+const authAsks = new Map<string, number[]>();
+const ASK_WINDOW_MS = 30_000;
+const ASK_LIMIT = 4;
+const watchedRelays = new WeakSet<NDKRelay>();
+
+/**
+ * 認証しても無駄なリレーか。会員だけのリレー（nostr.wine など）は認証を断り、REQ のたびに AUTH を送り直す。
+ * NDK は AUTH が来るたびに署名して送り、すぐ「認証できた」を知らせて購読を送り直すので、答え続けると
+ * REQ → AUTH → 署名 → REQ… が止まらず、画面が数秒ずつ止まり、メモリも増え続けていた。
+ * 答えなければ NDK はそのリレーを「認証中」のまま止め、AUTH が来ても何もしなくなる
+ */
+function authBlocked(url: string): boolean {
+  const at = authRejected.get(url);
+  if (at !== undefined && Date.now() - at < AUTH_RETRY_MS) return true;
+  const recent = (authAsks.get(url) ?? []).filter((t) => Date.now() - t < ASK_WINDOW_MS);
+  return recent.length >= ASK_LIMIT;
+}
+
+function noteAuthAsk(relay: NDKRelay, url: string) {
+  const recent = (authAsks.get(url) ?? []).filter((t) => Date.now() - t < ASK_WINDOW_MS);
+  recent.push(Date.now());
+  authAsks.set(url, recent);
+  if (watchedRelays.has(relay)) return;
+  watchedRelays.add(relay);
+  relay.on("auth:failed", () => authRejected.set(normalizeRelayUrl(relay.url), Date.now()));
+}
+
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
 ndk.relayAuthDefaultPolicy = async (relay) => {
   const url = normalizeRelayUrl(relay.url);
+  const blocked = authBlocked(url);
+  noteAuthAsk(relay, url);
+  if (blocked) return false;
   const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0 || (warmAuth.get(url) ?? 0) > 0;
   if (ok) declined.delete(url);
   else declined.add(url);
@@ -372,7 +408,7 @@ function reauthIfDeclined(urls: string[]): Promise<void> {
   const waits: Promise<void>[] = [];
   for (const url of urls) {
     const relay = ndk.pool.relays.get(url);
-    if (!relay) continue;
+    if (!relay || authBlocked(url)) continue;
     const stuck = relay.status === NDKRelayStatus.AUTH_REQUESTED || relay.status === NDKRelayStatus.AUTHENTICATING;
     if (!declined.has(url) && !stuck) continue;
     declined.delete(url);
@@ -416,6 +452,9 @@ function keepDmRelays(urls: string[]) {
 /** 購読をやめるときに外すもの（DM 用リレーの「認証できた」の聞き耳など） */
 let cleanups: (() => void)[] = [];
 
+/** 認証できたリレーで購読を作り直す間の下限 */
+const AGAIN_MIN_MS = 5000;
+
 /**
  * 自分の DM 用リレーから読む。リレーごとに購読し、認証が終わったら作り直す
  * （認証の前に送った購読は「auth-required」で閉じられ、NDK は送り直さないため）
@@ -426,7 +465,12 @@ function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscription
     const make = () => ndk.subscribe(filter, { ...opts, groupable: false, relaySet });
     let sub = make();
     const relay = ndk.pool.relays.get(url);
+    let lastAgain = 0;
     const again = () => {
+      // NDK は AUTH を受け取った時点（まだ認証の途中）でも「認証できた」を知らせる。本当に認証できたときだけ作り直す。
+      // 何度も認証し直すリレーでも、作り直しは 5 秒に 1 回まで
+      if (relay?.status !== NDKRelayStatus.AUTHENTICATED || Date.now() - lastAgain < AGAIN_MIN_MS) return;
+      lastAgain = Date.now();
       sub.stop();
       sub = make();
     };

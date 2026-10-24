@@ -17,6 +17,10 @@ const SEED = process.argv.includes("--seed");
  * 読むときは、認証した人宛て（#p）の DM だけを返す
  */
 const AUTH = process.env.AUTH === "1";
+/** AUTH_REJECT=1：認証を必ず断る（会員だけのリレーのまね。nostr.wine など） */
+const AUTH_REJECT = process.env.AUTH_REJECT === "1";
+/** AUTH_ON_REQ=1：認証の要る REQ を断るたびに、AUTH をもう一度送る（khatru などの公開リレーのふるまい） */
+const AUTH_ON_REQ = process.env.AUTH_ON_REQ === "1";
 /** ALLOW_BAD_SIG=1：署名の壊れたイベントも受け取って配る（悪いリレーのまね。アプリが偽物を信じないことを確かめる用） */
 const ALLOW_BAD_SIG = process.env.ALLOW_BAD_SIG === "1";
 /** LATENCY=400：返事をすべてこのミリ秒だけ遅らせる（遠い公開リレーのまね。DM を送る速さを確かめる用） */
@@ -97,6 +101,7 @@ wss.on("connection", (ws) => {
         tag("challenge") === challenge &&
         (tag("relay") ?? "").replace(/\/$/, "") === URL_SELF &&
         Math.abs(event.created_at - Math.floor(Date.now() / 1000)) < 600;
+      if (ok && AUTH_REJECT) return send(["OK", event.id, false, "restricted: not a member"]);
       if (ok) authed = event.pubkey;
       return send(["OK", event?.id ?? "", ok, ok ? "" : "auth-required: bad auth event"]);
     }
@@ -119,7 +124,11 @@ wss.on("connection", (ws) => {
     } else if (type === "REQ") {
       const [subId, ...filters] = rest;
       if (AUTH && needsAuth(filters)) {
-        if (!authed) return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        if (!authed) {
+          reqTotal += 1;
+          if (AUTH_ON_REQ) send(["AUTH", challenge]);
+          return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        }
         // 認証した人宛ての DM だけ（ほかの人の DM は、宛先を知っていても読ませない）
         if (filters.some((f) => !(f["#p"]?.length === 1 && f["#p"][0] === authed)))
           return send(["CLOSED", subId, "restricted: you can only read your own DMs"]);
