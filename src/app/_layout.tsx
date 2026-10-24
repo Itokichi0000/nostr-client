@@ -186,6 +186,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
       </Text>
       <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
+        {/* どの画面で起きたか（Web 版・Mac アプリ） */}
+        {typeof globalThis.location?.pathname === "string" ? (
+          <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 11, marginBottom: 6 }}>
+            画面：{globalThis.location.pathname}
+          </Text>
+        ) : null}
         <Text selectable style={{ color: colors.fg, fontFamily: mono, fontSize: 12 }}>
           {error.message}
         </Text>

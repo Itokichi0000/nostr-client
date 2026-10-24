@@ -32,6 +32,7 @@ import {
 import { useNote } from "@/nostr/eventCache";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
+import { ListGuard } from "@/components/ListGuard";
 
 type Filter = "all" | "like" | "reply" | "zap" | "keyword";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
@@ -276,77 +277,79 @@ export default function AlertsScreen() {
           </ScrollView>
         </FadeEdge>
         <DashedLine />
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          ref={listRef}
-          data={list}
-          maintainVisibleContentPosition={{ disabled: true }}
-          refreshControl={
-            <RefreshControl
-              refreshing={pulled && !ready}
-              onRefresh={() => {
-                setPulled(true);
-                refreshAlerts();
-                // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
-                // リレーが応えないまま時間切れになったときは、そのことを知らせる
-                let unsubscribe = () => {};
-                const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
-                const timer = setTimeout(() => {
-                  done();
-                  failed();
-                }, 10_000);
-                const done = () => {
-                  unsubscribe();
-                  clearTimeout(timer);
-                  setPulled(false);
-                };
-                unsubscribe = useAlertsStore.subscribe((st) => {
-                  if (!st.ready) return;
-                  done();
-                  if (st.timedOut) failed();
-                });
-                if (useAlertsStore.getState().ready) done();
-              }}
-              tintColor={colors.accent}
-            />
-          }
-          keyExtractor={(i) => i.key}
-          extraData={sections}
-          renderItem={({ item }) => (
-            <>
-              {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
-              <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
-            </>
-          )}
-          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
-            // 見出しの前には線を引かない
-            trailingItem && sections.has(trailingItem.key) ? null : (
-              <DashedLine
-                inset={72}
-                tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            ref={listRef}
+            data={list}
+            maintainVisibleContentPosition={{ disabled: true }}
+            refreshControl={
+              <RefreshControl
+                refreshing={pulled && !ready}
+                onRefresh={() => {
+                  setPulled(true);
+                  refreshAlerts();
+                  // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
+                  // リレーが応えないまま時間切れになったときは、そのことを知らせる
+                  let unsubscribe = () => {};
+                  const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
+                  const timer = setTimeout(() => {
+                    done();
+                    failed();
+                  }, 10_000);
+                  const done = () => {
+                    unsubscribe();
+                    clearTimeout(timer);
+                    setPulled(false);
+                  };
+                  unsubscribe = useAlertsStore.subscribe((st) => {
+                    if (!st.ready) return;
+                    done();
+                    if (st.timedOut) failed();
+                  });
+                  if (useAlertsStore.getState().ready) done();
+                }}
+                tintColor={colors.accent}
               />
-            )
-          }
-          ListEmptyComponent={
-            ready ? (
-              relayCount === 0 && filter === "all" ? (
-                <NoRelayState />
-              ) : (
-                <EmptyState
-                  title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
-                  body={
-                    filter === "keyword"
-                      ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
-                      : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
-                  }
-                  action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push("/settings") } : undefined}
+            }
+            keyExtractor={(i) => i.key}
+            extraData={sections}
+            renderItem={({ item }) => (
+              <>
+                {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
+                <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
+              </>
+            )}
+            ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
+              // 見出しの前には線を引かない
+              trailingItem && sections.has(trailingItem.key) ? null : (
+                <DashedLine
+                  inset={72}
+                  tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
                 />
               )
-            ) : (
-              <SkeletonRows count={6} />
-            )
-          }
-        />
+            }
+            ListEmptyComponent={
+              ready ? (
+                relayCount === 0 && filter === "all" ? (
+                  <NoRelayState />
+                ) : (
+                  <EmptyState
+                    title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                    body={
+                      filter === "keyword"
+                        ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                        : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                    }
+                    action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push("/settings") } : undefined}
+                  />
+                )
+              ) : (
+                <SkeletonRows count={6} />
+              )
+            }
+          />
+        </ListGuard>
       </Window>
     </View>
   );

@@ -2225,6 +2225,36 @@ test("写真の添付：選ぶとすぐ下に並び、本文に URL を入れず
   return page;
 });
 
+test("ほかの画面を開いているあいだに新着がたくさん届いても、戻ったホームが固まらない（先頭で読んでいたとき）", async () => {
+  const me = user("e2e-burst-me");
+  const friends = Array.from({ length: 8 }, (_, i) => user(`e2e-burst-f${i}`));
+  for (const f of friends) await profile(f);
+  await contacts(me, friends);
+  for (let i = 0; i < 20; i++) await note(friends[i % 8], `前からの投稿 ${i}`, 600 + i * 10);
+  for (const [w, h] of [[1280, 820], [390, 844]]) {
+    const page = await open(me, { width: w, height: h });
+    await until(() => visible(page, /前からの投稿|届いた新着/), "投稿が出ない", 15_000);
+    await sleep(800);
+    if (w > 900) await page.keyboard.press("n");
+    else await page.getByLabel("投稿する（のろしを上げる）").first().click();
+    await page.locator("textarea").first().fill(`たくさんのあいだ ${w}`);
+    // 書いているあいだに、長さのばらばらな新着が 80 件
+    await Promise.all(
+      Array.from({ length: 80 }, (_, i) =>
+        note(friends[i % 8], `届いた新着 ${w} ${i} ` + "長い本文です。".repeat(1 + (i % 9)) + (i % 5 === 0 ? `\n${BASE}/blossom/none${i}.png` : "")),
+      ),
+    );
+    await sleep(1500);
+    await page.getByText("のろしを上げる").last().click();
+    await sleep(4000);
+    if (page.errors.length > 0) throw new Error(`戻ったら画面でエラー（${w}px）：${page.errors[0]}`);
+    await until(() => visible(page, new RegExp(`届いた新着 ${w} \\d+`)), `戻ったホームに新着が出ない（${w}px）`, 10_000);
+    if (page.errors.length > 0) throw new Error(`画面でエラー（${w}px）：${page.errors[0]}`);
+    await page.context().close();
+  }
+  return null;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

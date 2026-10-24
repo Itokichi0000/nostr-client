@@ -29,6 +29,7 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
+import { ListGuard } from "@/components/ListGuard";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -277,55 +278,57 @@ export default function DmListScreen() {
           </View>
         ) : null}
         <DashedLine />
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          ref={listRef}
-          data={conversations}
-          maintainVisibleContentPosition={{ disabled: true }}
-          refreshControl={
-            canSign ? (
-              <RefreshControl
-                refreshing={pulled}
-                onRefresh={() => {
-                  // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
-                  setPulled(true);
-                  retryDms();
-                  setTimeout(() => setPulled(false), 1200);
-                }}
-                tintColor={colors.accent}
-                colors={[colors.accent]}
-                progressBackgroundColor={colors.panel}
-              />
-            ) : undefined
-          }
-          keyExtractor={(c) => c.peer}
-          renderItem={({ item }) => (
-            <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
-          )}
-          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
-            <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
-          )}
-          ListFooterComponent={<LoadOlderDms />}
-          ListEmptyComponent={
-            canSign ? (
-              settled ? (
-                relayCount === 0 ? (
-                  <NoRelayState />
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            ref={listRef}
+            data={conversations}
+            maintainVisibleContentPosition={{ disabled: true }}
+            refreshControl={
+              canSign ? (
+                <RefreshControl
+                  refreshing={pulled}
+                  onRefresh={() => {
+                    // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
+                    setPulled(true);
+                    retryDms();
+                    setTimeout(() => setPulled(false), 1200);
+                  }}
+                  tintColor={colors.accent}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.panel}
+                />
+              ) : undefined
+            }
+            keyExtractor={(c) => c.peer}
+            renderItem={({ item }) => (
+              <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
+            )}
+            ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
+              <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
+            )}
+            ListFooterComponent={<LoadOlderDms />}
+            ListEmptyComponent={
+              canSign ? (
+                settled ? (
+                  relayCount === 0 ? (
+                    <NoRelayState />
+                  ) : (
+                    <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                  )
                 ) : (
-                  <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                  <SkeletonRows count={5} />
                 )
               ) : (
-                <SkeletonRows count={5} />
+                <EmptyState
+                  title="DM は署名方式でログインすると使えます"
+                  body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
+                  action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
+                />
               )
-            ) : (
-              <EmptyState
-                title="DM は署名方式でログインすると使えます"
-                body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
-                action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
-              />
-            )
-          }
-        />
+            }
+          />
+        </ListGuard>
       </Window>
     </View>
   );
