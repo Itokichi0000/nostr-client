@@ -61,6 +61,8 @@ function query(filters) {
 const wss = new WebSocketServer({ port: PORT });
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
+/** 認証がないので断った REQ の数（AUTH=1 のとき） */
+let refusedTotal = 0;
 /** REQ の形（条件の名前と kind）ごとの数（開発用。どの読み込みが REQ を増やしているかを見る。scripts/soak-outbox.mjs） */
 const reqShapes = new Map();
 const shapeOf = (filters) =>
@@ -125,7 +127,7 @@ wss.on("connection", (ws) => {
       const [subId, ...filters] = rest;
       if (AUTH && needsAuth(filters)) {
         if (!authed) {
-          reqTotal += 1;
+          refusedTotal += 1;
           if (AUTH_ON_REQ) send(["AUTH", challenge]);
           return send(["CLOSED", subId, "auth-required: please authenticate"]);
         }
@@ -145,7 +147,7 @@ wss.on("connection", (ws) => {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;
       for (const clientSubs of subs.values()) open += clientSubs.size;
-      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes) }]);
+      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes), refused: refusedTotal }]);
     } else if (type === "COUNT") {
       const [subId, ...filters] = rest;
       send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);

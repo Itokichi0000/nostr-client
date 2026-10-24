@@ -201,8 +201,8 @@ async function reqCount() {
     socket.send(JSON.stringify(["STATS"]));
   });
 }
-/** ほかのテスト用リレーが受け取った REQ の合計（断ったものも含む） */
-async function reqCountAt(url) {
+/** 認証の要るテスト用リレーが、認証がないので断った REQ の合計 */
+async function refusedReqsAt(url) {
   const ws = new WebSocket(url);
   await new Promise((resolve, reject) => {
     ws.once("open", resolve);
@@ -211,7 +211,7 @@ async function reqCountAt(url) {
   const n = await new Promise((resolve) => {
     ws.on("message", (d) => {
       const m = JSON.parse(String(d));
-      if (m[0] === "STATS") resolve(m[1].reqs);
+      if (m[0] === "STATS") resolve(m[1].refused);
     });
     ws.send(JSON.stringify(["STATS"]));
   });
@@ -1018,11 +1018,15 @@ test("DM：認証を断る DM 用リレーがあっても、購読を作り直�
   // 「認証できた」を知らせるので、それで購読を作り直すと、REQ → AUTH → 作り直し…が止まらず、10 秒で 1 万回を超えていた
   const me = user("e2e-dmmembers-me");
   await dmRelays(me, [RELAY, MEMBERS_RELAY]);
-  const before = await reqCountAt(MEMBERS_RELAY);
+  const before = await refusedReqsAt(MEMBERS_RELAY);
   const page = await open(me);
+  // 開いてすぐは、DM・ほかの読み込みの REQ がいくつか断られる。そのあとは増えない
+  await sleep(4000);
+  const early = (await refusedReqsAt(MEMBERS_RELAY)) - before;
+  if (early > 30) throw new Error(`認証を断るリレーに、開いてから 4 秒で認証の要る REQ を ${early} 回送った`);
   await sleep(8000);
-  const reqs = (await reqCountAt(MEMBERS_RELAY)) - before;
-  if (reqs > 20) throw new Error(`認証を断るリレーに 8 秒で ${reqs} 回 REQ を送った`);
+  const later = (await refusedReqsAt(MEMBERS_RELAY)) - before - early;
+  if (later > 2) throw new Error(`認証を断るリレーに、そのあとの 8 秒でも認証の要る REQ を ${later} 回送った（作り直し続けている）`);
   const alive = await Promise.race([page.evaluate(() => true), sleep(3000).then(() => false)]);
   if (!alive) throw new Error("画面が固まっている");
   return page;
