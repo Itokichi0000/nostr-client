@@ -1691,6 +1691,75 @@ test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-5
   return page;
 });
 
+/** geohash（テストで場所つきの投稿を作るため） */
+function geohash(lat, lon, precision = 5) {
+  const B = "0123456789bcdefghjkmnpqrstuvwxyz";
+  let [la0, la1, lo0, lo1] = [-90, 90, -180, 180];
+  let out = "";
+  let bit = 0;
+  let ch = 0;
+  let even = true;
+  while (out.length < precision) {
+    if (even) {
+      const m = (lo0 + lo1) / 2;
+      if (lon >= m) (ch = (ch << 1) | 1), (lo0 = m);
+      else (ch <<= 1), (lo1 = m);
+    } else {
+      const m = (la0 + la1) / 2;
+      if (lat >= m) (ch = (ch << 1) | 1), (la0 = m);
+      else (ch <<= 1), (la1 = m);
+    }
+    even = !even;
+    if (++bit === 5) (out += B[ch]), (bit = 0), (ch = 0);
+  }
+  return out;
+}
+
+test("旅のモード：街を選ぶと、その街の投稿・お店（BTC Map）・予定が出て、場所を付けて投稿できる", async () => {
+  const me = user("e2e-travel-me");
+  const local = user("e2e-travel-local");
+  const shop = user("e2e-travel-shop");
+  await profile(local);
+  await profile(shop);
+  const g = geohash(35.681, 139.767, 5);
+  await publish(local, { kind: 1, content: "東京駅のそばで焚き火カフェ", tags: [["g", g.slice(0, 4)], ["g", g]] });
+  await publish(local, { kind: 1, content: "大阪のたこ焼き", tags: [["g", geohash(34.702, 135.495, 5)]] });
+  const start = now() + 86400;
+  await publish(local, { kind: 31923, content: "", tags: [["d", "meetup"], ["title", "東京ビットコイン会"], ["start", String(start)], ["g", g]] });
+  const page = await open(me);
+  // BTC Map は外に出ないので、返事をまねる
+  await page.route("https://api.btcmap.org/**", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([
+        { id: 101, name: "のろし珈琲", lat: 35.682, lon: 139.768, address: "東京都千代田区", "osm:contact:nostr": nip19.npubEncode(shop.pk) },
+        { id: 102, name: "サトシ食堂", lat: 35.69, lon: 139.7 },
+      ]),
+    }),
+  );
+  await page.goto(`${BASE}/travel`);
+  await page.getByRole("button", { name: "東京（日本）" }).click();
+  await until(() => visible(page, "東京駅のそばで焚き火カフェ"), "東京の場所つきの投稿が出ない", 15_000);
+  if (await visible(page, "大阪のたこ焼き")) throw new Error("ほかの街の投稿まで出ている");
+  await page.getByRole("tab", { name: "お店" }).click();
+  await until(() => visible(page, "のろし珈琲"), "BTC Map のお店が出ない");
+  await until(() => visible(page, "サトシ食堂"), "2 つ目のお店が出ない");
+  if ((await page.getByLabel("のろし珈琲 の Nostr を開く").count()) === 0) throw new Error("お店の Nostr のアカウントが出ない");
+  await page.getByRole("tab", { name: "イベント" }).click();
+  await until(() => visible(page, "東京ビットコイン会"), "場所つきの予定が出ない", 15_000);
+  // ここから投稿：g タグが付く
+  await page.getByRole("button", { name: "この街から投稿する" }).click();
+  await page.locator("textarea").first().fill("旅のテスト投稿");
+  await until(async () => (await page.getByLabel(/^場所：/).count()) > 0, "投稿画面に場所が出ない");
+  await page.getByText("のろしを上げる").last().click();
+  await until(
+    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "旅のテスト投稿" && e.tags.some((t) => t[0] === "g" && t[1] === g)),
+    "投稿に場所（g タグ）が付かない",
+    15_000,
+  );
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

@@ -74,6 +74,20 @@ const ICONS = {
   draft: { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 15l1.5 1.5L15 12" },
   "corner-left": { d: "M9 14L4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4" },
   envelope: { d: "M4 6h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 7l9 7 9-7M12 11v0" },
+  bitcoin: { d: "M9 4v16M13 4v2M13 18v2M7 6h7a3 3 0 0 1 0 6H7M7 12h8a3 3 0 0 1 0 6H7" },
+  pencil: { d: "M17 3l4 4L8 20H4v-4zM14 6l4 4" },
+  mic: { d: "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8" },
+  stop: { d: "M6 6h12v12H6z", fill: true },
+  pause: { d: "M7 5h3v14H7zM14 5h3v14h-3z", fill: true },
+  map: { d: "M9 3L3 6v15l6-3 6 3 6-3V3l-6 3-6-3zM9 3v15M15 6v15" },
+  translate: { d: "M4 5h9M8.5 3v2M6 5c.5 3 2.5 6 6 8M11 5c-.5 3-3 6.5-7 8.5M13 21l4-10 4 10M14.5 17.5h5" },
+  grid: { d: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
+  layers: { d: "M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5" },
+  target: { d: `${circle(12, 12, 9.5)}${circle(12, 12, 5.5)}${circle(12, 12, 1.5)}` },
+  passport: { d: "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" + circle(12, 10, 3.5) + "M8.5 17h7" },
+  story: { d: `${circle(12, 12, 9.5)}M12 8v8M8 12h8` },
+  compass: { d: `${circle(12, 12, 9.5)}M16 8l-2 6-6 2 2-6z` },
+  hand: { d: "M8 13V5a1.5 1.5 0 0 1 3 0v6M11 10V3.5a1.5 1.5 0 0 1 3 0V10M14 10V5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 14.5a1.5 1.5 0 0 1 2.5-1.6L8 15" },
 } satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

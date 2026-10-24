@@ -323,9 +323,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", showWindow);
   app.whenReady().then(() => {
     serveApp();
-    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-      callback(permission === "notifications" || permission === "clipboard-sanitized-write");
+    // 画面からの許可の求め：通知・クリップボードへの書き込み・位置（旅のモードの「いまの場所」）・マイク（声の投稿）だけ許す。
+    // カメラ・画面の共有は使わない。位置とマイクは、使うときに Mac がもう一度たずねる
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+      const audioOnly =
+        permission === "media" && Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === "audio");
+      callback(permission === "notifications" || permission === "clipboard-sanitized-write" || permission === "geolocation" || audioOnly);
     });
     buildMenu();
     createWindow();

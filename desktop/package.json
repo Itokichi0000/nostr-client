@@ -38,7 +38,12 @@
       ],
       "identity": "-",
       "hardenedRuntime": false,
-      "darkModeSupport": true
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "声の投稿・声で返信を録音するために使います",
+        "NSLocationUsageDescription": "旅のモードで、いまいる街を探すために使います",
+        "NSLocationWhenInUseUsageDescription": "旅のモードで、いまいる街を探すために使います"
+      }
     },
     "dmg": {
       "title": "Noroshi"

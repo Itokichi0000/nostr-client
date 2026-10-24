@@ -92,6 +92,7 @@ function Shell() {
             <Stack.Screen name="pack/[naddr]" />
             <Stack.Screen name="live" />
             <Stack.Screen name="events" />
+            <Stack.Screen name="travel" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

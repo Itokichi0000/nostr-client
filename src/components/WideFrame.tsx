@@ -81,6 +81,7 @@ function SideNav() {
     { path: "/highlights", label: "ハイライト", icon: "trending" },
     { path: "/constellation", label: "星座", icon: "users" },
     { path: "/communities", label: "コミュニティ", icon: "users" },
+    { path: "/travel", label: "旅のモード", icon: "map" },
     { path: "/events", label: "イベント", icon: "calendar" },
     { path: "/live", label: "ライブ", icon: "live" },
     { path: "/scheduled", label: "予約送信", icon: "clock" },

@@ -48,6 +48,8 @@ import {
   saveDraft,
   useDrafts,
 } from "@/lib/drafts";
+import { geoTags } from "@/lib/geohash";
+import { canLocate, currentPosition } from "@/lib/location";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import {
@@ -66,6 +68,7 @@ import {
 import { communityTags, useCommunity } from "@/nostr/community";
 import { POLL_KIND, pollTags } from "@/nostr/polls";
 import { scheduleNotes } from "@/nostr/schedule";
+import { cityNear, useTravel } from "@/nostr/travel";
 import { ndk } from "@/nostr/ndk";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
 import {
@@ -193,6 +196,8 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
+    /** 場所を付けて開く（旅のモードの「ここから投稿」。"緯度,経度"） */
+    geo?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -250,6 +255,12 @@ export default function ComposeScreen() {
   const [sendAt, setSendAt] = useState<number | null>(null);
   const [expireSec, setExpireSec] = useState<number | null>(null);
   const [pollOn, setPollOn] = useState(false);
+  // 場所（g タグ）。付けるのは本人が選んだときだけ。細かさは 5 文字（約 5km 四方）まで
+  const travelCity = useTravel((st) => st.city);
+  const [place, setPlace] = useState<{ lat: number; lon: number; name: string } | null>(() => {
+    const [lat, lon] = (params.geo ?? "").split(",").map(Number);
+    return Number.isFinite(lat) && Number.isFinite(lon) && params.geo ? { lat, lon, name: travelCity?.name ?? "この場所" } : null;
+  });
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollEnds, setPollEnds] = useState<number | null>(86400);
@@ -469,6 +480,7 @@ export default function ComposeScreen() {
       // 消える投稿（NIP-40）：送る時刻から数える
       const base = sendAt ?? Math.floor(Date.now() / 1000);
       if (expireSec) tags.push(["expiration", String(base + expireSec)]);
+      if (place) tags.push(...geoTags(place.lat, place.lon, 5));
       // 投票（NIP-88）：答えを集めるリレーも書いておく
       if (pollOn)
         tags.push(
@@ -586,6 +598,38 @@ export default function ComposeScreen() {
               },
             ]
           : []),
+      ],
+    });
+
+  const choosePlace = () =>
+    openSheet({
+      title: "場所を付ける",
+      header: (
+        <Txt tone="sub" className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]">
+          だいたいの場所（5km 四方ほど）を付けます。旅のモードで、その街の投稿として見つけてもらえます
+        </Txt>
+      ),
+      items: [
+        ...(travelCity
+          ? [{ label: travelCity.name, icon: "pin" as const, onPress: () => setPlace({ lat: travelCity.lat, lon: travelCity.lon, name: travelCity.name }) }]
+          : []),
+        ...(canLocate()
+          ? [
+              {
+                label: "いまの場所",
+                icon: "compass" as const,
+                onPress: () =>
+                  void currentPosition()
+                    .then((p) => {
+                      const c = cityNear(p.lat, p.lon);
+                      setPlace({ lat: c.lat, lon: c.lon, name: c.name });
+                    })
+                    .catch((e) => toast(e instanceof Error ? e.message : String(e), "error")),
+              },
+            ]
+          : []),
+        { label: "旅のモードで街を選ぶ", icon: "map" as const, onPress: () => router.push("/travel") },
+        ...(place ? [{ label: "場所を外す", icon: "close" as const, onPress: () => setPlace(null) }] : []),
       ],
     });
 
@@ -976,7 +1020,7 @@ export default function ComposeScreen() {
               </Txt>
             </View>
           ) : null}
-          {!delivery && (sendAt || expireSec) ? (
+          {!delivery && (sendAt || expireSec || place) ? (
             <View className="flex-row flex-wrap gap-[6px] px-[12px] pb-[8px]">
               {sendAt ? (
                 <Pressable
@@ -990,6 +1034,18 @@ export default function ComposeScreen() {
                     {formatSendTime(sendAt)}（{untilText(sendAt)}）に予約
                   </Txt>
                   <Icon name="close" size={12} tone="accent" />
+                </Pressable>
+              ) : null}
+              {place ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`場所：${place.name}。押すと外す`}
+                  onPress={() => setPlace(null)}
+                  className="flex-row items-center gap-[6px] rounded-full bg-chip px-[10px] py-[5px]"
+                >
+                  <Icon name="pin" size={13} tone="fg" />
+                  <Txt className="text-[12px] font-bold">{place.name}</Txt>
+                  <Icon name="close" size={12} tone="sub" />
                 </Pressable>
               ) : null}
               {expireSec ? (
@@ -1118,6 +1174,12 @@ export default function ComposeScreen() {
                     onPress={() => setPollOn((v) => !v)}
                   />
                 ) : null}
+                <ToolButton
+                  icon="pin"
+                  label="場所を付ける"
+                  active={!!place}
+                  onPress={choosePlace}
+                />
                 <ToolButton
                   icon="hourglass"
                   label="消える投稿にする"
