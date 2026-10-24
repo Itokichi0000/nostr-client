@@ -1174,6 +1174,13 @@ export default function ComposeScreen() {
                     onPress={() => setPollOn((v) => !v)}
                   />
                 ) : null}
+                {!isQuote && !isCommunity && !isRewrite ? (
+                  <ToolButton
+                    icon="mic"
+                    label={isReply ? "声で返信" : "声で投稿"}
+                    onPress={() => router.replace({ pathname: "/voice", params: params.reply ? { reply: params.reply } : {} })}
+                  />
+                ) : null}
                 <ToolButton
                   icon="pin"
                   label="場所を付ける"

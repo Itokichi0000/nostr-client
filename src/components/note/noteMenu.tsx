@@ -88,6 +88,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         icon: "reply",
         onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
       },
+      { label: "声で返信", icon: "mic", onPress: () => router.push({ pathname: "/voice", params: { reply: event.id } }) },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
       { label: "絵文字でリアクション", icon: "smile", hint: "♥ の長押しでも選べます", onPress: () => openReactionPicker(event) },
     );

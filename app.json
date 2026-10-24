@@ -46,7 +46,12 @@
           "backgroundColor": "#120e09"
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "声の投稿・声で返信を録音するために、マイクを使います"
+        }
+      ],
       [
         "expo-notifications",
         {

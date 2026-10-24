@@ -96,6 +96,7 @@ function Shell() {
             <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
             <Stack.Screen name="close-friends" />
+            <Stack.Screen name="voice" options={{ presentation: "modal" }} />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

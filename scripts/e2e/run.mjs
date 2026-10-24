@@ -1812,6 +1812,59 @@ test("けむり（ストーリー）：フォローの人のけむりがホー�
   return page;
 });
 
+test("声（NIP-A0）：録音して声を上げられ、声で返信でき、届いた声はタイムラインで聞ける", async () => {
+  const me = user("e2e-voice-me");
+  const friend = user("e2e-voice-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const note = await publish(friend, { kind: 1, content: "声で返事してね", tags: [] });
+  await publish(friend, {
+    kind: 1222,
+    content: `${BASE}/blossom/0000`,
+    tags: [["imeta", `url ${BASE}/blossom/0000`, "m audio/webm", "duration 12", "waveform 10 40 80 40 10"]],
+  });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.getByRole("button", { name: "🎙 声" }).click();
+  await until(async () => (await page.getByLabel("声の投稿、12 秒").count()) > 0, "届いた声がタイムラインに出ない", 15_000);
+  // 声を上げる
+  await page.goto(`${BASE}/voice`);
+  await page.getByLabel("録音を始める").click();
+  await sleep(2200);
+  await page.getByLabel("録音を止める").click();
+  await until(async () => (await page.getByLabel("声を聞く").count()) > 0, "録音を止めても、聞き直せない");
+  await page.getByText("声を上げる").last().click();
+  let voice;
+  await until(
+    async () => {
+      voice = (await query({ kinds: [1222], authors: [me.pk] }))[0];
+      return !!voice;
+    },
+    "声の投稿（kind 1222）が上がらない",
+    15_000,
+  );
+  const imeta = voice.tags.find((t) => t[0] === "imeta") ?? [];
+  if (!voice.content.startsWith(`${BASE}/blossom/`)) throw new Error(`声の URL がおかしい：${voice.content}`);
+  if (!imeta.some((v) => /^duration \d+$/.test(v))) throw new Error("声の長さ（duration）がない");
+  if (!blobs.get(voice.content.split("/").pop().replace(/\..*$/, ""))) throw new Error("声のファイルがサーバーにない");
+  // 声で返信
+  await page.goto(`${BASE}/voice?reply=${note.id}`);
+  await page.getByLabel("録音を始める").click();
+  await sleep(1500);
+  await page.getByLabel("録音を止める").click();
+  await page.getByText("声で返信する").last().click();
+  await until(
+    async () =>
+      (await query({ kinds: [1244], authors: [me.pk] })).some(
+        (e) => e.tags.some((t) => t[0] === "E" && t[1] === note.id) && e.tags.some((t) => t[0] === "e" && t[1] === note.id) && e.tags.some((t) => t[0] === "p" && t[1] === friend.pk),
+      ),
+    "声の返信（kind 1244、E / e / p）が上がらない",
+    15_000,
+  );
+  await page.goto(`${BASE}/thread/${note.id}`);
+  await until(async () => (await page.getByLabel(/^声の投稿/).count()) > 0, "スレッドに声の返信が出ない", 15_000);
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");
@@ -1861,7 +1914,8 @@ async function main() {
   const silentRelay = new WebSocketServer({ port: SILENT_RELAY_PORT });
   silentRelay.on("connection", (ws) => ws.on("message", () => {}));
   await openSocket();
-  browser = await chromium.launch();
+  // 声の投稿の確認のため、作りもののマイクを使う（許可も自動で出す）
+  browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   let failed = 0;
   for (const t of tests) {
     if (only && !only.split("|").some((o) => t.name.includes(o))) continue;
