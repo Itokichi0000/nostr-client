@@ -59,6 +59,8 @@ function query(filters) {
 }
 
 const wss = new WebSocketServer({ port: PORT });
+/** 黙らせた接続（BLACKHOLE） */
+const blackholed = new WeakSet();
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
 /** 認証がないので断った REQ の数（AUTH=1 のとき） */
@@ -86,6 +88,8 @@ wss.on("connection", (ws) => {
   const needsAuth = (filters) => filters.some((f) => !f.kinds || f.kinds.includes(1059));
 
   ws.on("message", (data) => {
+    // 切れているのに気づかない接続のまね（BLACKHOLE のあと）：受け取っても何も返さない
+    if (blackholed.has(ws)) return;
     let msg;
     try {
       msg = JSON.parse(String(data));
@@ -143,6 +147,11 @@ wss.on("connection", (ws) => {
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);
+    } else if (type === "BLACKHOLE") {
+      // 開発用：いまある接続（送ってきた接続のほか）を、閉じないまま黙らせる。
+      // Mac のスリープ・回線の切り替えのあとに残る、開いて見えるのに届かない接続のまね。新しい接続はふつうに使える
+      for (const other of subs.keys()) if (other !== ws) blackholed.add(other);
+      send(["BLACKHOLE", blackholed.size]);
     } else if (type === "STATS") {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;

@@ -187,6 +187,19 @@ async function query(filter) {
     socket.send(JSON.stringify(["REQ", id, filter]));
   });
 }
+/** テスト用リレーの、いまある接続（このテストの接続のほか）を、閉じないまま黙らせる */
+async function blackhole() {
+  await new Promise((resolve) => {
+    const on = (d) => {
+      if (JSON.parse(String(d))[0] === "BLACKHOLE") {
+        socket.off("message", on);
+        resolve();
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["BLACKHOLE"]));
+  });
+}
 /** テスト用リレーが受け取った REQ の合計 */
 async function reqCount() {
   return new Promise((resolve) => {
@@ -1323,6 +1336,23 @@ test("DM：リレーが切れて戻ったあとも、新しい DM が届く（�
   // つなぎ直したあとも画面が固まっていない（作り直しが終わらずに固まったことがある）
   const alive = await Promise.race([page.evaluate(() => true), sleep(3000).then(() => false)]);
   if (!alive) throw new Error("つなぎ直したあと、画面が固まっている");
+  return page;
+});
+
+test("切れているのに気づかない接続があっても、投稿はつなぎ直して届く", async () => {
+  // Mac のスリープ・回線の切り替えのあと、開いて見えるのに届かない接続が残る。NDK はそれに気づくまで 2 分かかり、
+  // そのあいだの投稿は 8 秒待って「届かなかった」になっていた（Mac アプリで、ちょくちょくリレーに届かない）
+  const me = user("e2e-postdead");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await sleep(1500);
+  await blackhole();
+  const text = `黙った接続のあとの投稿 ${Date.now()}`;
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.locator("textarea").first().fill(text);
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === text), "黙った接続のあと、投稿がリレーに届かない", 20_000);
+  if (await visible(page, "届かなかった")) throw new Error("届いたのに「届かなかった」が出ている");
   return page;
 });
 

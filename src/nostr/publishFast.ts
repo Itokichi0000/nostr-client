@@ -1,9 +1,10 @@
 // 速い公開。NDK の publish は送り先の全部のリレーの返事（または時間切れ）を待つので、
 // 1 つ遅いリレーがあるだけで投稿・DM が数秒〜数十秒待たされていた。
 // ここではリレーごとに送り、1 つ目が受け取った時点で返す。残りは裏で送り続け、届き方は onDelivery で知らせる
-import { calculateRelaySetFromEvent, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
+import { calculateRelaySetFromEvent, NDKRelayStatus, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "./ndk";
+import { connectNow, reconnectStale } from "./relayHealth";
 
 export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
 
@@ -34,6 +35,9 @@ export type FastResult = {
   settled: Promise<Delivery>;
 };
 
+/** つなぎ直せば届くかもしれない失敗（返事がない・切れた） */
+const RETRYABLE = /timeout|disconnected/i;
+
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -62,9 +66,23 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
     rejectFirst = reject;
   });
   let settledCount = 0;
+  const attempt = (relay: NDKRelay) => {
+    // 切れているリレーは、NDK のつなぎ直しの順番を待たずに今つなぐ（NDK の publish はつながるのを待つ）
+    connectNow(relay);
+    return relay.publish(event, timeoutMs);
+  };
   const one = async (relay: NDKRelay) => {
     try {
-      await relay.publish(event, timeoutMs);
+      try {
+        await attempt(relay);
+      } catch (e) {
+        // 断られた（blocked・auth など）ときはそのまま。返事がない・切れたときは、つなぎ直してもう 1 回だけ送る
+        // （同じイベントなので、届いていても二重にはならない）
+        if (!RETRYABLE.test(reasonOf(e))) throw e;
+        const status = relay.status;
+        if (status === NDKRelayStatus.CONNECTED || status === NDKRelayStatus.AUTHENTICATED) reconnectStale(relay);
+        await attempt(relay);
+      }
       ok.push(relay.url);
       ndk.subManager.seenEvent(event.id, relay);
       resolveFirst(relay.url);
