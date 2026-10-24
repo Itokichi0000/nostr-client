@@ -11,7 +11,6 @@ import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
-import { SiteList } from "@/components/web/SiteList";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
@@ -32,7 +31,7 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { GOAL_KIND } from "@/nostr/goals";
 import { VOICE_KIND } from "@/nostr/voice";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | "web" | `list:${string}`;
+type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | `list:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -199,7 +198,6 @@ export default function FeedScreen() {
         key: "communities",
         revision: hashList(joinedCommunities),
       };
-    if (feed === "web") return { filter: null, key: "web" };
     if (feed === "photos")
       return { filter: { kinds: [NDKKind.Text, PHOTO_KIND], authors: followAuthors }, key: "photos", revision: hashList(followAuthors) };
     if (feed === "voice")
@@ -327,8 +325,6 @@ export default function FeedScreen() {
           </Txt>
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
-      ) : feed === "web" ? (
-        <SiteList />
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (

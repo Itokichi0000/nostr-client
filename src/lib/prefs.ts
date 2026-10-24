@@ -83,7 +83,7 @@ type Prefs = {
 };
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
-export const DEFAULT_HOME_FEEDS = ["japanese", "web"];
+export const DEFAULT_HOME_FEEDS = ["japanese"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -171,6 +171,8 @@ export const usePrefs = create<Prefs>()(
         // フィードが多すぎたので、少ない初期値（DEFAULT_HOME_FEEDS）から、自分で足す形にそろえる
         delete (p as Record<string, unknown>).feedOrder;
         delete (p as Record<string, unknown>).hiddenFeeds;
+        // Web（nsite）はホームのフィードから左のメニューに移した
+        if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
         return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
       },
     },

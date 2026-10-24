@@ -2052,7 +2052,7 @@ test("ホームの上：けむりの列が先頭にあり、フィードは少�
   const ring = await page.getByLabel(/^e2e-home-top-f のけむり/).first().boundingBox();
   const chip = await page.getByRole("button", { name: "フォロー", exact: true }).first().boundingBox();
   if (!ring || !chip || ring.y > chip.y) throw new Error("けむりの列がフィードの切り替えより上にない");
-  // 初めは「フォロー・日本語・Web」だけ。トレンドは ＋ から足す
+  // 初めは「フォロー・日本語」だけ。トレンドは ＋ から足す
   if ((await page.getByRole("button", { name: "トレンド", exact: true }).count()) > 0) throw new Error("初めからトレンドが出ている（多すぎる）");
   await page.getByLabel("フィードを足す・並べ替える").click();
   await page.getByLabel("トレンド をホームに足す").click();
@@ -2083,7 +2083,7 @@ test("けむりを見る：1 人のけむりが終わると、次の人のけむ
   return page;
 });
 
-test("Web：フォローの人の nsite が並び、開くとゲートウェイのサイトが中に出る", async () => {
+test("Web：左のメニューから開くと、フォローの人の nsite が並び、開くとゲートウェイのサイトが中に出る", async () => {
   const me = user("e2e-nsite-me");
   const friend = user("e2e-nsite-f");
   const old = user("e2e-nsite-old");
@@ -2094,9 +2094,11 @@ test("Web：フォローの人の nsite が並び、開くとゲートウェイ�
   await publish(friend, { kind: 35128, content: "", tags: [["d", "blog"], ["path", "/index.html", hash], ["path", "/about.html", "b".repeat(64)], ["title", "のろしブログ"], ["description", "丘の上の日記"]] });
   // 以前の形（ファイルごとの kind 34128）
   await publish(old, { kind: 34128, content: "", tags: [["d", "/index.html"], ["x", hash]] });
-  const page = await open(me);
+  const page = await open(me, { width: 1280, height: 860 });
   await page.context().route("https://*.nsite.lol/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>nsite の中身</h1>" }));
-  await page.getByRole("button", { name: "🌐 Web" }).click();
+  // パソコンの左のメニューにある（ホームのフィードには出さない）
+  if ((await page.getByRole("button", { name: "🌐 Web" }).count()) > 0) throw new Error("Web がホームのフィードに残っている");
+  await page.getByRole("link", { name: "Web", exact: true }).click();
   await until(() => visible(page, "のろしブログ"), "フォローの人の名前つきサイト（kind 35128）が並ばない", 15_000);
   await until(() => visible(page, "e2e-nsite-old のサイト"), "以前の形のサイト（kind 34128）が並ばない", 15_000);
   await page.getByLabel(/^サイト：のろしブログ/).click();

@@ -7,7 +7,6 @@ export type FeedChip = { id: string; label: string; about?: string };
 export const BASE_FEEDS: FeedChip[] = [
   { id: "follow", label: "フォロー", about: "フォローしている人の投稿" },
   { id: "japanese", label: "日本語", about: "日本語のリレーに流れる、日本語の投稿" },
-  { id: "web", label: "🌐 Web", about: "みんなが Nostr に置いた Web サイト（nsite）を探して開く" },
   { id: "photos", label: "📷 写真", about: "フォローの人の写真を、タイルで並べる" },
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },

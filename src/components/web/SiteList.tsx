@@ -1,5 +1,5 @@
 // nsite（Nostr に置かれた Web サイト）の一覧。「フォロー」の人のサイトと、つながっているリレーにある「みんな」のサイトを切り替え、言葉でしぼれる。
-// ホームの「Web」フィードと、/web の画面で使う
+// /web の画面（パソコンの左のメニュー・スマホのメニューの「Web」）で使う
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useMemo, useState } from "react";
