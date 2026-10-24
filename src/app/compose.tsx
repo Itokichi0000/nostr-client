@@ -633,7 +633,9 @@ export default function ComposeScreen() {
   );
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  // スマホの幅では、道具を全部並べると「のろしを上げる」と重なって隠れる
+  const compactTools = windowWidth < 560;
   const title = isRewrite
     ? "書き直す"
     : isReply
@@ -652,6 +654,53 @@ export default function ComposeScreen() {
     (isQuote && !quoted) ||
     (isCommunity && !community) ||
     !pollReady;
+  /** 投稿の道具。main：スマホの幅でも下に並べるもの（ほかは「そのほかの道具」にまとめる） */
+  type ToolId = "attach" | "emoji" | "mention" | "poll" | "voice" | "warning" | "place" | "expire" | "schedule";
+  type Tool = { id: ToolId; icon: IconName; label: string; hint?: string; active?: boolean; main?: boolean };
+  const tools: Tool[] = [
+    { id: "attach", icon: "image-plus", label: "画像・動画を添付", active: uploading > 0, main: true },
+    { id: "emoji", icon: "smile", label: "カスタム絵文字", active: emojiOpen, main: true },
+    { id: "mention", icon: "at", label: "メンションを入れる", main: true },
+    ...(!isReply && !isQuote && !isCommunity && !isRewrite
+      ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", hint: "選択肢から選んでもらう", active: pollOn }]
+      : []),
+    ...(!isQuote && !isCommunity && !isRewrite
+      ? [{ id: "voice" as const, icon: "mic" as const, label: isReply ? "声で返信" : "声で投稿", hint: "60 秒まで話して上げる" }]
+      : []),
+    { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", hint: "本文をたたんで、理由を出す", active: warning !== null },
+    { id: "place", icon: "pin", label: "場所を付ける", hint: place ? `いま：${place.name}` : "街の名前（だいたいの場所）を付ける", active: !!place },
+    { id: "expire", icon: "hourglass", label: "消える投稿にする", hint: "決めた時間がたつと見えなくなる", active: !!expireSec },
+    ...(!isRewrite
+      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", hint: sendAt ? "押すと予約をやめる" : "決めた時刻に送る", active: !!sendAt }]
+      : []),
+  ];
+  const runTool = (id: ToolId) => {
+    switch (id) {
+      case "attach":
+        return attach();
+      case "emoji":
+        // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
+        if (!emojiOpen) Keyboard.dismiss();
+        return setEmojiOpen((v) => !v);
+      case "mention":
+        return insertAt();
+      case "poll":
+        return setPollOn((v) => !v);
+      case "voice":
+        return router.replace({ pathname: "/voice", params: params.reply ? { reply: params.reply } : {} });
+      case "warning":
+        return setWarning((w) => (w === null ? "" : null));
+      case "place":
+        return choosePlace();
+      case "expire":
+        return chooseExpire();
+      case "schedule":
+        return sendAt ? setSendAt(null) : chooseSendTime({}, (at) => setSendAt(at));
+    }
+  };
+  const mainTools = tools.filter((t) => !compactTools || t.main);
+  const moreTools = compactTools ? tools.filter((t) => !t.main) : [];
+
   // パソコンでは Ctrl + Enter（Mac は ⌘ + Enter）で投稿する
   useScreenWebKeys(
     (e) => {
@@ -1084,81 +1133,31 @@ export default function ComposeScreen() {
             </View>
           ) : (
             <View className="flex-row items-center gap-[8px] border-t border-line py-[10px] pl-[12px] pr-[12px]">
-              {/* 道具が多いので、狭い画面では横に送れるようにする */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                keyboardShouldPersistTaps="always"
-                style={{ flex: 1 }}
-                contentContainerStyle={{ gap: 6, alignItems: "center" }}
-              >
-                <ToolButton
-                  icon="image-plus"
-                  label="画像・動画を添付"
-                  active={uploading > 0}
-                  onPress={attach}
-                />
-                <ToolButton
-                  icon="at"
-                  label="メンションを入れる"
-                  onPress={insertAt}
-                />
-                <ToolButton
-                  icon="smile"
-                  label="カスタム絵文字"
-                  active={emojiOpen}
-                  onPress={() => {
-                    // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
-                    if (!emojiOpen) Keyboard.dismiss();
-                    setEmojiOpen((v) => !v);
-                  }}
-                />
-                <ToolButton
-                  icon="eye-off"
-                  label="閲覧注意を付ける"
-                  active={warning !== null}
-                  onPress={() => setWarning((w) => (w === null ? "" : null))}
-                />
-                {!isReply && !isQuote && !isCommunity && !isRewrite ? (
+              {/* 狭い画面（スマホ）では、よく使う道具だけを並べ、ほかは「そのほか」のメニューにまとめる（横にはみ出して隠れないように） */}
+              <View className="flex-1 flex-row items-center" style={{ gap: 6 }}>
+                {mainTools.map((t) => (
+                  <ToolButton key={t.id} icon={t.icon} label={t.label} active={t.active} onPress={() => runTool(t.id)} />
+                ))}
+                {moreTools.length > 0 ? (
                   <ToolButton
-                    icon="poll"
-                    label="投票を作る"
-                    active={pollOn}
-                    onPress={() => setPollOn((v) => !v)}
-                  />
-                ) : null}
-                {!isQuote && !isCommunity && !isRewrite ? (
-                  <ToolButton
-                    icon="mic"
-                    label={isReply ? "声で返信" : "声で投稿"}
-                    onPress={() => router.replace({ pathname: "/voice", params: params.reply ? { reply: params.reply } : {} })}
-                  />
-                ) : null}
-                <ToolButton
-                  icon="pin"
-                  label="場所を付ける"
-                  active={!!place}
-                  onPress={choosePlace}
-                />
-                <ToolButton
-                  icon="hourglass"
-                  label="消える投稿にする"
-                  active={!!expireSec}
-                  onPress={chooseExpire}
-                />
-                {!isRewrite ? (
-                  <ToolButton
-                    icon="clock"
-                    label="予約して送る"
-                    active={!!sendAt}
+                    icon="more"
+                    label="そのほかの道具"
+                    active={moreTools.some((t) => t.active)}
                     onPress={() =>
-                      sendAt
-                        ? setSendAt(null)
-                        : chooseSendTime({}, (at) => setSendAt(at))
+                      openSheet({
+                        title: "そのほかの道具",
+                        items: moreTools.map((t) => ({
+                          label: t.label,
+                          icon: t.icon,
+                          hint: t.hint,
+                          tone: t.active ? ("accent" as const) : undefined,
+                          onPress: () => runTool(t.id),
+                        })),
+                      })
                     }
                   />
                 ) : null}
-              </ScrollView>
+              </View>
               <Button
                 label={
                   sendAt

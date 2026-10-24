@@ -24,7 +24,7 @@ import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 
-const MAX_INDENT = 4;
+const MAX_INDENT = 3;
 
 function idFromParam(param: string): string | null {
   const s = param.replace(/^nostr:/, "");
@@ -170,7 +170,7 @@ export default function ThreadScreen() {
               <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
             }
             renderItem={({ item }) => {
-              const indent = Math.min(item.depth, MAX_INDENT) * 12;
+              const indent = Math.min(item.depth, MAX_INDENT) * 10;
               const isFocus = item.event.id === focusId;
               return (
                 <View style={{ paddingLeft: indent }}>

@@ -166,7 +166,7 @@ function Action({
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={300}
-      className="min-w-[40px] flex-row items-center gap-[5px]"
+      className="min-w-[34px] flex-row items-center gap-[5px]"
     >
       {({ pressed }) => (
         <>
@@ -254,8 +254,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       </View>
     ) : undefined;
 
+  // 狭い iPhone（375 の幅）のスレッドの返信（字下げあり）でも、右端の「⋯」がはみ出さない間隔にする
   return (
-    <View className="flex-row items-center gap-[14px]">
+    <View className="flex-row items-center gap-[8px]">
       <Action
         icon="reply"
         count={s.replies ? String(s.replies) : undefined}

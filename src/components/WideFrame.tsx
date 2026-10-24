@@ -17,6 +17,7 @@ import { useUnreadTotal } from "@/nostr/dm/store";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
+import { MENU_SECTIONS } from "./menu/menuItems";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
 import { Landscape, skyAt } from "./SkyHeader";
@@ -82,19 +83,8 @@ function SideNav() {
     { path: "/me", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];
-  // あまり毎日は使わないもの（「もっと見る」で開く）
-  const more: NavItem[] = [
-    { path: "/discover", label: "見つける", icon: "compass" },
-    { path: "/communities", label: "コミュニティ", icon: "users" },
-    { path: "/groups", label: "グループ", icon: "hash" },
-    { path: "/collections", label: "コレクション", icon: "layers" },
-    { path: "/constellation", label: "星座", icon: "users" },
-    { path: "/travel", label: "旅のモード", icon: "map" },
-    { path: "/passport", label: "パスポート", icon: "passport" },
-    { path: "/events", label: "イベント", icon: "calendar" },
-    { path: "/live", label: "ライブ", icon: "live" },
-    { path: "/scheduled", label: "予約送信", icon: "clock" },
-  ];
+  // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
+  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items).filter((m) => !items.some((i) => i.path === m.path));
   const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
   const [openMore, setOpenMore] = useState(false);
   const showMore = openMore || more.some(isActive);

@@ -403,6 +403,13 @@ async function createAccount(page, name, password) {
   return nip19.decode(npub.trim()).data;
 }
 
+/** 投稿画面の道具を押す（スマホの幅では「そのほかの道具」の中にあるものは、それを開いてから） */
+async function composeTool(page, label) {
+  const direct = page.getByRole("button", { name: label, exact: true }).filter({ visible: true });
+  if ((await direct.count()) === 0) await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first().click();
+}
+
 /** 条件が満たされるまで待つ */
 async function until(check, label, ms = 10_000) {
   const t0 = Date.now();
@@ -489,8 +496,10 @@ test("投稿して、メニューから削除できる（確認が出る）", as
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill(text);
   await page.getByText("のろしを上げる").last().click();
+  // メニューの「プロフィールと投稿を見る」から自分の投稿を開く
   await page.goto(`${BASE}/me`);
-  await until(() => visible(page, text), "投稿がマイページに出ない");
+  await page.getByLabel(/のプロフィールと投稿を見る$/).first().click();
+  await until(() => visible(page, text), "投稿が自分のプロフィールに出ない");
   await page.getByLabel("その他の操作").first().click();
   await page.getByText("この投稿を削除").click();
   await until(async () => !(await visible(page, text)), "削除しても消えない");
@@ -603,7 +612,7 @@ test("共有できないブラウザでは、コピーして知らせる", async
   const me = user("e2e-share");
   await note(me, "共有してみる", 60);
   const page = await open(me);
-  await page.goto(`${BASE}/me`);
+  await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "共有してみる"), "投稿が出ない");
   await page.getByLabel("その他の操作").first().click();
   await page.getByText("共有…").click();
@@ -697,6 +706,8 @@ test("ミュートした人のプロフィールでは投稿を隠し、「表�
   const page = await open(me);
   await page.goto(`${BASE}/user/${other.pk}`);
   await until(() => visible(page, "うるさい投稿"), "投稿が出ない");
+  // ミュートは「⋯」の中
+  await page.getByLabel(/^そのほかの操作（ミュート/).filter({ visible: true }).first().click();
   await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートしても投稿が見えたまま");
   await page.getByText("表示する", { exact: true }).filter({ visible: true }).first().click();
@@ -1500,7 +1511,7 @@ test("予約送信：時刻を決めた投稿は、その時刻になってか�
   const page = await open(me, { clock: true });
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("予約した投稿です");
-  await page.getByLabel("予約して送る").click();
+  await composeTool(page, "予約して送る");
   await page.getByText("この時刻に予約").click();
   await until(() => visible(page, /に予約/), "予約の時刻が投稿画面に出ない");
   await page.getByText("予約する", { exact: true }).filter({ visible: true }).last().click();
@@ -1545,7 +1556,7 @@ test("投票（NIP-88）：投票を作れて、届いた投票に答えられ�
   const page = await open(me);
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("好きな時間は？");
-  await page.getByLabel("投票を作る").click();
+  await composeTool(page, "投票を作る");
   await page.getByLabel("選択肢 1", { exact: true }).fill("朝");
   await page.getByLabel("選択肢 2", { exact: true }).fill("夜");
   await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
@@ -1631,7 +1642,7 @@ test("消える投稿（NIP-40）：時刻を過ぎた投稿は出さず、投�
   if (await visible(page, "もう消えた投稿")) throw new Error("時刻を過ぎた投稿が出ている");
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("一時間で消える");
-  await page.getByLabel("消える投稿にする").click();
+  await composeTool(page, "消える投稿にする");
   await page.getByText("1 時間で消える", { exact: true }).click();
   await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
   await until(
@@ -2327,6 +2338,69 @@ test("切れているのに気づかない接続があっても、投稿はつ�
   if (await visible(page, "届かなかった")) throw new Error("届いたのに「届かなかった」が出ている");
   return page;
 });
+
+test("小さな iPhone の幅：メニューから機能を開け、設定の目次で送れ、スレッドの返信の「⋯」がはみ出さない", async () => {
+  const me = user("e2e-small");
+  const friend = user("e2e-small-friend");
+  await profile(me);
+  await profile(friend);
+  const root = await note(me, "小さな画面の確認", 60);
+  // 深い返信（字下げがいちばん深くなる）
+  let parent = root;
+  for (let i = 1; i <= 4; i++) parent = await publish(i % 2 ? friend : me, { kind: 1, created_at: now() - 60 + i, content: `返信 ${i}`, tags: [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", me.pk]] });
+  const page = await open(me, { width: 375, height: 667 });
+  await page.goto(`${BASE}/me`);
+  await until(() => visible(page, "プロフィールと投稿を見る ›"), "メニューにプロフィールのカードが出ない");
+  for (const label of ["グループ", "おすすめの人", "パスポート", "下書き"])
+    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
+  await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "部屋をさがす"), "メニューの「グループ」でグループの画面が開かない");
+  // 設定の目次
+  await page.goto(`${BASE}/settings`);
+  await page.getByLabel("ミュートの設定へ").click();
+  await until(async () => {
+    const box = await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().boundingBox().catch(() => null);
+    return !!box && box.y < 300;
+  }, "目次の「ミュート」で、ミュートの設定まで送られない");
+  // スレッドのいちばん深い返信でも、右端の「⋯」が画面の中にある
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "返信 4"), "深い返信が出ない", 15_000);
+  const boxes = await page.getByLabel("その他の操作").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
+  const over = boxes.filter((r) => r > 375);
+  if (over.length > 0) throw new Error(`「⋯」が画面の外にはみ出している（右端 ${Math.round(Math.max(...over))}）`);
+  return page;
+});
+
+// 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
+if (process.env.TOUR) {
+  tests.length = 0;
+  test("見回り", async () => {
+    const dir = path.resolve(process.env.TOUR);
+    fs.mkdirSync(dir, { recursive: true });
+    const me = user("見回りの人");
+    const friend = user("のろし友だち");
+    await publish(me, { kind: 0, content: JSON.stringify({ name: "ましゅ〜", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com" }) });
+    await profile(friend);
+    await contacts(me, [friend]);
+    for (let i = 0; i < 6; i++) await note(friend, `のろしの投稿 ${i + 1}：今日は丘の上から合図を送ります #noroshi`, 60 * (i + 1));
+    const first = await note(me, "はじめての投稿です。よろしくお願いします", 30);
+    await publish(friend, { kind: 1, created_at: now() - 20, content: "ようこそ！これからよろしく🔥", tags: [["e", first.id, "", "root"], ["p", me.pk]] });
+    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
+    const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/collections,/constellation,/travel,/passport,/events,/live,/scheduled,/drafts,/stamps,/bookmarks,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/goal-new,/close-friends,/story-new,/voice,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
+    for (const r of routes) {
+      await page.goto(`${BASE}${r}`);
+      await sleep(2500);
+      const name = r === "/" ? "home" : r.replace(/^\//, "").replace(/[/[\]]/g, "_").slice(0, 40);
+      await page.screenshot({ path: path.join(dir, `${name}.png`) });
+      // 下のほうも見る（長い画面）
+      await page.mouse.move(195, 500);
+      await page.mouse.wheel(0, 700);
+      await sleep(700);
+      await page.screenshot({ path: path.join(dir, `${name}-2.png`) });
+    }
+    return page;
+  });
+}
 
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();

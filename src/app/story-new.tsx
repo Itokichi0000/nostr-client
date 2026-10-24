@@ -117,7 +117,7 @@ export default function StoryNewScreen() {
           <TextField value={text} onChangeText={setText} placeholder="ひとこと" maxLength={300} multiline accessibilityLabel="けむりのひとこと" className="min-h-[70px]" />
           <View className="gap-[8px]">
             <Txt className="text-[13px] font-bold">見せる人</Txt>
-            <View className="flex-row gap-[8px]">
+            <View className="gap-[8px]">
               {(
                 [
                   { id: "public", label: "フォローしてくれている人みんな", icon: "users" },
@@ -130,13 +130,14 @@ export default function StoryNewScreen() {
                   accessibilityState={{ checked: audience === o.id }}
                   accessibilityLabel={o.label}
                   onPress={() => setAudience(o.id)}
-                  className={`flex-1 flex-row items-center gap-[6px] rounded-[16px] px-[12px] py-[10px] ${audience === o.id ? "bg-soft" : "bg-chip"}`}
+                  className={`flex-row items-center gap-[8px] rounded-[16px] px-[14px] py-[12px] ${audience === o.id ? "bg-soft" : "bg-chip"}`}
                   style={{ borderWidth: 1.5, borderColor: audience === o.id ? "rgba(255,122,47,0.6)" : "transparent" }}
                 >
-                  <Icon name={o.icon} size={15} tone={audience === o.id ? "accent" : "sub"} />
-                  <Txt tone={audience === o.id ? "accent" : "fg"} className="flex-1 text-[12.5px] font-bold">
+                  <Icon name={o.icon} size={16} tone={audience === o.id ? "accent" : "sub"} />
+                  <Txt tone={audience === o.id ? "accent" : "fg"} className="flex-1 text-[13.5px] font-bold">
                     {o.label}
                   </Txt>
+                  <Icon name={audience === o.id ? "check" : "plus"} size={15} tone={audience === o.id ? "accent" : "line"} />
                 </Pressable>
               ))}
             </View>

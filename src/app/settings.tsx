@@ -3,7 +3,7 @@ import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr
 import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -15,7 +15,7 @@ import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
-import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
+import { Group, GroupPositions, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -159,7 +159,28 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
   );
 }
 
+/** 設定の目次（見出しの短い名前 → まとまりの見出し） */
+const JUMPS: [string, string][] = [
+  ["見た目", "見た目"],
+  ["いいね", "いいね"],
+  ["表示", "表示"],
+  ["音と演出", "音と演出"],
+  ["アカウント", "アカウント"],
+  ["ウォレット", "ウォレット（NWC）"],
+  ["キーワード", "キーワード通知"],
+  ["ミュート", "ミュート"],
+  ["リレー", "リレー（このアプリ）"],
+  ["DM", "DM を受け取るリレー（kind 10050）"],
+  ["プッシュ通知", "プッシュ通知"],
+  ["アップロード", "画像・動画のアップロード（Blossom）"],
+  ["重さ", "重さの記録"],
+  ["情報", "アプリの情報"],
+];
+
 export default function SettingsScreen() {
+  const scrollRef = useRef<ScrollView>(null);
+  const positions = useRef(new Map<string, number>());
+  const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
   const prefs = usePrefs();
   const me = useAccount((s) => s.pubkey);
   const switchAccount = useSwitchAccount();
@@ -380,7 +401,32 @@ export default function SettingsScreen() {
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Window title="設定" onClose={goBack}>
-          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+          {/* 目次：長い設定の中から、まとまりへすぐ送る */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="border-b border-line bg-panel"
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
+            accessibilityLabel="設定の目次"
+          >
+            {JUMPS.map(([label, title]) => (
+              <Pressable
+                key={title}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}の設定へ`}
+                onPress={() => {
+                  const y = positions.current.get(title);
+                  if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+                }}
+                className="rounded-full bg-chip px-[12px] py-[6px]"
+              >
+                <Txt className="text-[12.5px] font-bold">{label}</Txt>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <GroupPositions.Provider value={registerGroup}>
+          <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
             <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
                 {THEME_MODES.map((m) => (
@@ -783,6 +829,7 @@ export default function SettingsScreen() {
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Group>
           </ScrollView>
+          </GroupPositions.Provider>
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
