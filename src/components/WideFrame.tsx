@@ -79,21 +79,27 @@ function SideNav() {
     { path: "/dm", label: "メッセージ", icon: "mail", badge: dms },
     { path: "/search", label: "さがす", icon: "search" },
     { path: "/highlights", label: "ハイライト", icon: "trending" },
-    { path: "/constellation", label: "星座", icon: "users" },
+    { path: "/me", label: "マイページ", icon: "avatar" },
+    { path: "/settings", label: "設定", icon: "gear" },
+  ];
+  // あまり毎日は使わないもの（「もっと見る」で開く）
+  const more: NavItem[] = [
+    { path: "/discover", label: "見つける", icon: "compass" },
     { path: "/communities", label: "コミュニティ", icon: "users" },
     { path: "/groups", label: "グループ", icon: "hash" },
-    { path: "/discover", label: "見つける", icon: "compass" },
     { path: "/collections", label: "コレクション", icon: "layers" },
+    { path: "/constellation", label: "星座", icon: "users" },
     { path: "/travel", label: "旅のモード", icon: "map" },
     { path: "/passport", label: "パスポート", icon: "passport" },
     { path: "/events", label: "イベント", icon: "calendar" },
     { path: "/live", label: "ライブ", icon: "live" },
     { path: "/scheduled", label: "予約送信", icon: "clock" },
-    { path: "/me", label: "マイページ", icon: "avatar" },
-    { path: "/settings", label: "設定", icon: "gear" },
   ];
+  const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
+  const [openMore, setOpenMore] = useState(false);
+  const showMore = openMore || more.some(isActive);
   return (
-    <View className="gap-[4px] px-[14px] py-[18px]" style={{ width: 250, flexShrink: 0 }}>
+    <ScrollView style={{ width: 250, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
       <Pressable accessibilityRole="link" accessibilityLabel="ホームへ" onPress={() => router.navigate("/")} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
         <Icon name="flame" size={26} tone="accent" />
         <Txt round className="text-[24px]">
@@ -101,8 +107,21 @@ function SideNav() {
         </Txt>
       </Pressable>
       {items.map((item) => (
-        <NavRow key={item.path} item={item} active={item.path === "/" ? path === "/" : path.startsWith(item.path)} />
+        <NavRow key={item.path} item={item} active={isActive(item)} />
       ))}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: showMore }}
+        accessibilityLabel={showMore ? "たたむ" : "もっと見る"}
+        onPress={() => setOpenMore((v) => !v)}
+        className="flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]"
+      >
+        <Icon name={showMore ? "chevron-down" : "more"} size={20} tone="sub" />
+        <Txt tone="sub" className="text-[14px] font-bold">
+          {showMore ? "たたむ" : "もっと見る"}
+        </Txt>
+      </Pressable>
+      {showMore ? more.map((item) => <NavRow key={item.path} item={item} active={isActive(item)} />) : null}
       <View className="mt-[14px] flex-row items-center gap-[12px] pl-[2px]">
         <FlameButton size={48} onPress={compose} />
         <Pressable accessibilityElementsHidden importantForAccessibility="no" onPress={compose}>
@@ -112,7 +131,7 @@ function SideNav() {
         </Pressable>
       </View>
       <AccountSwitcher />
-    </View>
+    </ScrollView>
   );
 }
 

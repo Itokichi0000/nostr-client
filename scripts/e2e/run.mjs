@@ -508,6 +508,8 @@ test("人をフォローしても、ホームの読んでいた位置が残り�
   const after = await scrollTop();
   if (after < before / 2) throw new Error(`フォローしたら一覧が読み直しになり、先頭に戻った（${before}px → ${after}px）`);
   // 先頭に戻ると、新しくフォローした人の投稿が加わっている
+  // （ほかの画面を開いていたあいだに届いたものは「↑ 新しいのろし」に溜まり、先頭に戻ると加わる）
+  await page.mouse.move(195, 500);
   await page.mouse.wheel(0, -5000);
   await until(() => visible(page, "これからフォローする人の投稿"), "新しくフォローした人の投稿が加わらない", 12_000);
   return page;

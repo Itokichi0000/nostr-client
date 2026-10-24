@@ -226,6 +226,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useFocusEffect(
     useCallback(() => {
       const timers: ReturnType<typeof setTimeout>[] = [];
+      // 戻ってきたとき先頭にいたなら、溜めていた新着を出す
+      if (offsetRef.current <= FREEZE_OFFSET) setFrozen(false);
       if (Platform.OS === "web" && savedRef.current > 0) {
         // 戻ってきた直後は一覧がまだ隠れていて、位置を変えても効かない。見えるようになるまで何度か戻し直す
         const y = savedRef.current;
@@ -239,8 +241,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         timers.forEach(clearTimeout);
         restoringRef.current = null;
         savedRef.current = offsetRef.current;
-        // ほかの画面を開いているあいだは、読んでいた位置を動かさない（届いた新着は「↑ N 件」に溜める）
-        if (offsetRef.current > FREEZE_OFFSET) setFrozen(true);
+        // ほかの画面を開いているあいだは、読んでいた位置を動かさず、隠れた一覧を描き直さない（届いた新着は溜める）
+        setFrozen(true);
         saveMark();
       };
     }, [restore, saveMark, setFrozen]),

@@ -313,7 +313,7 @@ export default function FeedScreen() {
               }}
             />
           ))}
-          <Button size="sm" icon="sliders" label="並び" accessibilityLabel="ホームのフィードの並びを変える" onPress={() => router.push("/home-feeds")} />
+          <Button size="sm" icon="sliders" label="並び" accessibilityLabel="フィードの並びを変える" onPress={() => router.push("/home-feeds")} />
         </ScrollView>
       </FadeEdge>
       {feed === "relay" ? <RelayPicker /> : null}

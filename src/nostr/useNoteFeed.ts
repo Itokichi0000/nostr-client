@@ -106,6 +106,8 @@ export function useNoteFeed(
   // リレーをつないでおく理由の名前（一覧ごとに別）
   const [instance] = useState(() => ++feedCount);
   const bufferRef = useRef(new Set<string>());
+  /** いま一覧に出している配列（中身が変わらないときは同じものを渡す） */
+  const shownRef = useRef<NDKEvent[]>([]);
   const frozenRef = useRef(false);
   /** 古い方を落とした回数（作り直しても減らさない。一覧の key に使う） */
   const stateTrimsRef = useRef(0);
@@ -168,6 +170,7 @@ export function useNoteFeed(
     let refiltered = false;
     if (mapKeyRef.current !== key) {
       mapRef.current = new Map();
+      shownRef.current = [];
       mapKeyRef.current = key;
       bufferRef.current = new Set();
       cursorRef.current = null;
@@ -212,6 +215,18 @@ export function useNoteFeed(
       }
       events.sort(newestFirst);
       pending.sort(newestFirst);
+      // 溜めている新着が多すぎるときは、古い方を持たない（ほかの画面を長く開いていても、溜まり続けないように）
+      if (pending.length > MAX_EVENTS)
+        for (const e of pending.splice(MAX_EVENTS)) {
+          map.delete(e.id);
+          buffer.delete(e.id);
+        }
+      // 一覧に出ているものが変わらない（新着を溜めただけ）なら、前の配列をそのまま使う。
+      // 新しい配列を渡すと、見えている行を全部描き直していた（隠れているホームでも）
+      const prev = shownRef.current;
+      const same = prev.length === events.length && prev.every((e, i) => e === events[i]);
+      const shown = same ? prev : events;
+      shownRef.current = shown;
       // 先頭を見ているあいだは、古い方を落として上限を超えないようにする
       if (!frozenRef.current && pagedRef.current && events.length > MAX_EVENTS) {
         for (const e of events.splice(KEEP_EVENTS)) map.delete(e.id);
@@ -219,14 +234,16 @@ export function useNoteFeed(
         if (floor !== undefined) cursorRef.current = Math.max(cursorRef.current ?? 0, floor);
         newestShownRef.current = null;
         stateTrimsRef.current += 1;
+        shownRef.current = events;
         update({ events, pending, exhausted: false, trims: stateTrimsRef.current });
       } else {
-        update({ events, pending });
+        update({ events: shown, pending });
       }
-      watchStats(
-        events.map((e) => e.id),
-        meRef.current,
-      );
+      if (!same)
+        watchStats(
+          events.map((e) => e.id),
+          meRef.current,
+        );
     };
     // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）。
     // 届くたびに全部を見直さないよう、覚えておいて、溜めた新着を出したときだけ数え直す
