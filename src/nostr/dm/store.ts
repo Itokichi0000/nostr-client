@@ -506,11 +506,29 @@ ndk.relayAuthDefaultPolicy = async (relay) => {
   const blocked = authBlocked(url);
   noteAuthAsk(relay, url);
   if (blocked) return false;
-  const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0 || (warmAuth.get(url) ?? 0) > 0;
+  const ok = authRelays.has(url) || (sendingTo.get(url) ?? 0) > 0 || (warmAuth.get(url) ?? 0) > 0 || (otherAuth.get(url) ?? 0) > 0;
   if (ok) declined.delete(url);
   else declined.add(url);
   return ok;
 };
+
+/** DM のほかに認証してよいリレー（NIP-29 のグループのリレーなど。開いているあいだだけ） */
+const otherAuth = new Map<string, number>();
+
+/** url のリレーに認証（NIP-42）してよいことにする。返す関数でやめる。認証を断っていたら、つなぎ直して認証し直す */
+export function allowRelayAuth(url: string): () => void {
+  const u = normalizeRelayUrl(url);
+  otherAuth.set(u, (otherAuth.get(u) ?? 0) + 1);
+  void reauthIfDeclined([u]);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = (otherAuth.get(u) ?? 1) - 1;
+    if (n > 0) otherAuth.set(u, n);
+    else otherAuth.delete(u);
+  };
+}
 
 /** 古い接続が閉じきるのを待つ上限 */
 const CLOSE_WAIT_MS = 3000;

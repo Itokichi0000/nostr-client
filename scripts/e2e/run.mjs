@@ -1920,6 +1920,38 @@ test("会話マップ・コレクション（NIP-51 kind 30004）・見つける
   return page;
 });
 
+test("リレーのグループ（NIP-29）：部屋をさがして入り、発言でき、ほかの人の発言が届く", async () => {
+  const me = user("e2e-g29-me");
+  const host = user("e2e-g29-relay");
+  const friend = user("e2e-g29-friend");
+  await profile(friend);
+  // 部屋の情報（本当はリレーが署名する。テスト用リレーは同じパソコンのものなので、だれの署名でも読む）
+  await publish(host, { kind: 39000, content: "", tags: [["d", "bonfire"], ["name", "焚き火部屋"], ["about", "のんびり話す部屋"], ["public"], ["open"]] });
+  await publish(host, { kind: 39002, content: "", tags: [["d", "bonfire"], ["p", friend.pk]] });
+  await publish(friend, { kind: 9, content: "ようこそ焚き火部屋へ", tags: [["h", "bonfire"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/groups`);
+  await until(() => visible(page, "焚き火部屋"), "部屋の一覧に部屋が出ない", 15_000);
+  await page.getByLabel("部屋 焚き火部屋").click();
+  await until(() => visible(page, "ようこそ焚き火部屋へ"), "部屋の発言が出ない", 15_000);
+  await page.getByLabel("この部屋に入る").click();
+  await until(async () => (await query({ kinds: [9021], authors: [me.pk], "#h": ["bonfire"] })).length > 0, "入る（kind 9021）が届かない", 15_000);
+  await until(
+    async () => (await query({ kinds: [10009], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "group" && t[1] === "bonfire")),
+    "自分の部屋の一覧（kind 10009）に入らない",
+    15_000,
+  );
+  await page.getByLabel("部屋に書く").fill("こんばんは");
+  await page.getByLabel("発言する").click();
+  await until(async () => (await query({ kinds: [9], authors: [me.pk], "#h": ["bonfire"] })).some((e) => e.content === "こんばんは" && e.tags.some((t) => t[0] === "previous")), "発言（kind 9、h と previous）が届かない", 15_000);
+  await until(() => visible(page, "こんばんは"), "自分の発言が部屋に出ない");
+  await publish(friend, { kind: 9, content: "いらっしゃい", tags: [["h", "bonfire"]] });
+  await until(() => visible(page, "いらっしゃい"), "ほかの人の新しい発言が届かない", 15_000);
+  await page.goto(`${BASE}/groups`);
+  await until(async () => (await page.getByText("入っている部屋").count()) > 0, "入っている部屋が出ない", 15_000);
+  return page;
+});
+
 // リレーを止めるので、ここより後にはリレーの中身に頼るものを置かない
 test("DM：リレーが切れて戻ったあとも、新しい DM が届く（開き直さなくても）", async () => {
   const me = user("e2e-redm-me");

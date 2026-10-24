@@ -103,6 +103,8 @@ function Shell() {
             <Stack.Screen name="collection-new" />
             <Stack.Screen name="collect/[id]" />
             <Stack.Screen name="discover" />
+            <Stack.Screen name="groups" />
+            <Stack.Screen name="group/[id]" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
