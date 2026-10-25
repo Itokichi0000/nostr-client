@@ -30,7 +30,13 @@ export function createExpoSender({ accessToken, fetchImpl = fetch, onInvalidToke
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
         body: JSON.stringify(chunk),
+        // Expo が返事をしないときに、ほかの通知まで止めない
+        signal: AbortSignal.timeout(10_000),
+      }).catch((e) => {
+        log(`[push] Expo に送れませんでした：${e.message}`);
+        return null;
       });
+      if (!res) continue;
       if (!res.ok) {
         log(`[push] Expo が ${res.status} を返しました`);
         continue;

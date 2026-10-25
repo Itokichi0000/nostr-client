@@ -20,6 +20,7 @@ import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
+import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
@@ -178,9 +179,11 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     }
     const sender = rumor.pubkey;
     const peer = sender === owner ? (rumor.tags.find((t) => t[0] === "p" && t[1] !== owner)?.[1] ?? owner) : sender;
-    // id の入っていない rumor もあるので、そのときは中身から計算する（空の id どうしで消し合わないように）
-    const id = rumor.id || rumor.getEventHash();
-    return { id, peer, sender, createdAt: rumor.created_at ?? 0, content: rumor.content, proto: "nip17" };
+    // id はいつも中身から計算する（送り手が書いた id をそのまま使うと、ほかの DM と同じ id にして消し合わせられる）
+    const id = rumor.getEventHash();
+    // 先の時刻にして、会話のいちばん上に居座ったり既読の位置を未来に進めたりさせない
+    const createdAt = Math.min(rumor.created_at ?? 0, Math.floor(Date.now() / 1000) + 900);
+    return { id, peer, sender, createdAt, content: rumor.content, proto: "nip17" };
   }
   // NIP-04（旧形式）は受信だけ。署名を確かめてから復号する（偽の「自分が送った DM」を出さないように）
   if (!(await verified(event))) return null;
@@ -624,6 +627,19 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
 }
 
+/**
+ * DM 用リレーの一覧（kind 10050）から使うリレーは、この数まで。一覧はだれでも好きに書けるので、
+ * 何十ものリレーを並べられると、そのすべてにつないで認証（自分の公開鍵を名乗る）してしまう
+ */
+const MAX_INBOX_RELAYS = 6;
+
+/** 一覧のうち、つないでよいもの（wss:// で家の中を指さないもの。開発モードでは NDK が開発リレーだけに絞る）を上から */
+function usableInboxRelays(urls: string[]): string[] {
+  const { relayMode, relays } = usePrefs.getState();
+  const ok = relayMode === "dev" ? urls : urls.filter((u) => isSafeRelayUrl(u, relays));
+  return [...new Set(ok.map(norm))].slice(0, MAX_INBOX_RELAYS);
+}
+
 /** 一覧が 1 つ届いてから、もっと新しい版を待つ時間（全部のリレーの返事はそろうまで長いので待たない） */
 const LIST_GRACE_MS = 1200;
 
@@ -655,7 +671,7 @@ function dmRelayList(pubkey: string): Promise<string[] | null> {
         // 偽の署名の一覧は土台にしない（いちばん新しいものが偽物なら、一覧がないものとして扱う）
         (found ? verified(found) : Promise.resolve(false)).then((ok) => {
           if (!ok || !found) return resolve(null);
-          resolve([...new Set(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => norm(t[1])))]);
+          resolve(usableInboxRelays(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => t[1])));
         });
       });
     const filter: NDKFilter = { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] };

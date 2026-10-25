@@ -10,6 +10,8 @@ export type ZapInfo = {
   comment?: string;
   /** Zap された投稿 */
   eventId?: string;
+  /** 中の Zap リクエストの id（同じリクエストを包み直した受領を 2 回数えないため） */
+  requestId: string;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -20,8 +22,9 @@ const MAX_SATS = 21e14;
  * 受領を確かめて、送った人と額を返す。おかしければ null：
  * - description が署名の正しい kind 9734 でない
  * - リクエストの宛先（p・e）が受領のものと違う
- * - リクエストの amount と、請求書（bolt11）の額が違う（どちらもあるとき）
- * 受領を書いた人（LNURL の提供者）の鍵までは、ここでは確かめない
+ * - 請求書（bolt11）に額がない（額は請求書だけを信じる。リクエストの amount は送る人が好きに書ける）
+ * - リクエストの amount と、請求書の額が違う（amount があるとき）
+ * 受領を書いた人（LNURL の提供者）の鍵は、ここでは確かめない（自分宛ての通知は zapProvider.ts で確かめる）
  */
 export function readZapReceipt(event: NDKEvent): ZapInfo | null {
   let request: NostrEvent;
@@ -49,13 +52,15 @@ export function readZapReceipt(event: NDKEvent): ZapInfo | null {
   const fromInvoice = invoice?.amount ? Math.floor(invoice.amount / 1000) : 0;
   const amountTag = Number(tagOf(request.tags, "amount") ?? 0);
   const fromRequest = Number.isFinite(amountTag) && amountTag > 0 ? Math.floor(amountTag / 1000) : 0;
-  if (fromInvoice && fromRequest && fromInvoice !== fromRequest) return null;
-  const sats = fromInvoice || fromRequest;
-  if (!Number.isFinite(sats) || sats < 0 || sats > MAX_SATS) return null;
+  if (!fromInvoice) return null;
+  if (fromRequest && fromInvoice !== fromRequest) return null;
+  const sats = fromInvoice;
+  if (!Number.isFinite(sats) || sats <= 0 || sats > MAX_SATS) return null;
   return {
     sender: request.pubkey,
     sats,
     comment: typeof request.content === "string" && request.content.trim() ? request.content.trim() : undefined,
     eventId: recE,
+    requestId: request.id,
   };
 }

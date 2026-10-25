@@ -4,8 +4,11 @@ import { NDKZapper, type NDKEvent, type NDKUser } from "@nostr-dev-kit/ndk";
 import { NDKNWCWallet } from "@nostr-dev-kit/wallet";
 import { create } from "zustand";
 
+import { invoiceMsat } from "@/lib/content";
+import { isPrivateHost } from "@/lib/relayUrl";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 import { bumpZapStats } from "./stats";
 
 const KEY = "nwc.connection";
@@ -102,19 +105,70 @@ const LNURL_TTL_MS = 10 * 60_000;
 const lnurlCache = new Map<string, { at: number; body: string; status: number }>();
 const LNURLP = /^https:\/\/[^/?#]+\/\.well-known\/lnurlp\/[^/?#]+$/;
 
+/** LNURL の返事の大きさの上限（ふつうは 1KB もない） */
+const LNURL_MAX_BYTES = 64 * 1024;
+
+/** https で、家の中・このパソコンを指さない URL か（相手の lud16 / lud06 はだれでも書けるので、家の中の機械に問い合わせない） */
+function isPublicHttps(url: unknown): url is string {
+  if (typeof url !== "string" || url.length > 2048) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password && !isPrivateHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * NDK が Zap のときに使う fetch。LNURL の問い合わせ（金額の決まっていない GET）だけを 10 分覚えて、
- * 同じ人へ続けて Zap するときに待たないようにする。請求書の取得（金額つき）は毎回取りに行く
+ * LNURL の返事が Zap（NIP-57）に使えるものか。請求書を取りに行く先（callback）も https の公開の場所であること、
+ * Zap の受領に署名する鍵（nostrPubkey）があること
+ */
+function zapSpecProblem(body: string): string | null {
+  let spec: { tag?: unknown; callback?: unknown; allowsNostr?: unknown; nostrPubkey?: unknown; minSendable?: unknown; maxSendable?: unknown };
+  try {
+    spec = JSON.parse(body);
+  } catch {
+    return "相手の Lightning アドレスの返事が読めません";
+  }
+  if (!spec || typeof spec !== "object") return "相手の Lightning アドレスの返事が読めません";
+  if (spec.tag !== "payRequest") return "相手の Lightning アドレスが支払いを受け付けていません";
+  if (!isPublicHttps(spec.callback)) return "相手の Lightning アドレスの請求書の取り先が安全ではありません（https ではない、など）";
+  if (spec.allowsNostr !== true || typeof spec.nostrPubkey !== "string" || !/^[0-9a-f]{64}$/.test(spec.nostrPubkey))
+    return "相手の Lightning アドレスが Zap に対応していません";
+  return null;
+}
+
+const jsonResponse = (body: string, status: number) => new Response(body, { status, headers: { "content-type": "application/json" } });
+
+/** 上限までだけ読む（大きすぎる返事で止まらないように） */
+async function readLimited(res: Response): Promise<string> {
+  const length = Number(res.headers.get("content-length") ?? 0);
+  if (length > LNURL_MAX_BYTES) throw new Error("相手の Lightning アドレスの返事が大きすぎます");
+  const text = await res.text();
+  if (text.length > LNURL_MAX_BYTES) throw new Error("相手の Lightning アドレスの返事が大きすぎます");
+  return text;
+}
+
+/**
+ * NDK が Zap のときに使う fetch（相手の LNURL の問い合わせだけに使われる）。
+ * - https の公開の場所だけに問い合わせ、返事が Zap に使えるかを確かめる（使えなければ 400 を返して NDK に止めてもらう）
+ * - lud16（.well-known/lnurlp）の返事は 10 分覚えて、同じ人へ続けて Zap するときに待たないようにする
  */
 async function zapFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  if (!LNURLP.test(url) || (init?.method && init.method !== "GET")) return fetch(input, init);
-  const hit = lnurlCache.get(url);
-  if (hit && Date.now() - hit.at < LNURL_TTL_MS) return new Response(hit.body, { status: hit.status, headers: { "content-type": "application/json" } });
-  const res = await fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(8000) });
-  const body = await res.text();
-  if (res.status === 200) lnurlCache.set(url, { at: Date.now(), body, status: res.status });
-  return new Response(body, { status: res.status, headers: { "content-type": "application/json" } });
+  if (!isPublicHttps(url)) return jsonResponse(JSON.stringify({ status: "ERROR", reason: "相手の Lightning アドレスが https ではありません" }), 400);
+  if (init?.method && init.method !== "GET") return fetch(input, init);
+  const cacheable = LNURLP.test(url);
+  const hit = cacheable ? lnurlCache.get(url) : undefined;
+  if (hit && Date.now() - hit.at < LNURL_TTL_MS) return jsonResponse(hit.body, hit.status);
+  // 転送（redirect）で家の中の機械に向けられないよう、転送は受けない
+  const res = await fetch(input, { ...init, redirect: "error", signal: init?.signal ?? AbortSignal.timeout(8000) });
+  const body = await readLimited(res);
+  if (res.status !== 200) return jsonResponse(body, res.status);
+  const problem = zapSpecProblem(body);
+  if (problem) return jsonResponse(JSON.stringify({ status: "ERROR", reason: problem }), 400);
+  if (cacheable) lnurlCache.set(url, { at: Date.now(), body, status: res.status });
+  return jsonResponse(body, res.status);
 }
 ndk.httpFetch = zapFetch;
 
@@ -124,6 +178,24 @@ export function prefetchZap(lud16?: string | null) {
   const [name, domain] = lud16.split("@");
   if (!name || !domain || /[/?#\s]/.test(domain)) return;
   void zapFetch(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`).catch(() => {});
+}
+
+/**
+ * Lightning アドレス（lud16）の Zap の受領に署名する鍵（nostrPubkey）。読めなければ undefined（問い合わせの失敗）、
+ * Zap に対応していなければ null
+ */
+export async function zapProviderPubkey(lud16: string): Promise<string | null | undefined> {
+  const [name, domain] = lud16.split("@");
+  if (!name || !domain || /[/?#\s@]/.test(domain)) return null;
+  try {
+    const res = await zapFetch(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`);
+    if (res.status === 400) return null;
+    if (res.status !== 200) return undefined;
+    const spec = (await res.json()) as { nostrPubkey?: string };
+    return spec.nostrPubkey ?? null;
+  } catch {
+    return undefined;
+  }
 }
 
 export type ZapStep = "invoice" | "pay" | "done";
@@ -151,10 +223,18 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
 
+  checkZapSplits(target);
   onStep?.("invoice");
+  await checkRecipientProfiles(target);
   const zapper = new NDKZapper(target, sats * 1000, "msat", {
     comment: comment.trim() || undefined,
     lnPay: (payment) => {
+      // 相手のサーバーが返した請求書の金額が、頼んだ金額とぴったり同じときだけ払う
+      // （21 sats の Zap に 10 万 sats の請求書を返されても払わない）
+      const msat = invoiceMsat(payment.pr);
+      if (msat === undefined || msat !== payment.amount || msat > sats * 1000) {
+        throw new Error("相手のサーバーが、頼んだ金額と違う請求書を返しました。支払いはしていません");
+      }
       onStep?.("pay");
       return w.lnPay(payment);
     },
@@ -178,11 +258,49 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
   void refreshBalance();
 }
 
+/** Zap を分ける先（投稿の zap タグ、NIP-57 付録 G）は、この数まで。それより多い・形のおかしい投稿には送らない */
+const MAX_ZAP_SPLITS = 8;
+
+/**
+ * 投稿の zap タグ（受け取りを何人かで分ける）を確かめる。数が多すぎる・重みが読めないと、
+ * 1 sats 未満に分かれて払えない請求書ができたり、署名をたくさん頼むことになる
+ */
+function checkZapSplits(target: NDKEvent | NDKUser) {
+  if (!("kind" in target)) return;
+  const tags = target.getMatchingTags("zap");
+  if (tags.length === 0) return;
+  if (tags.length > MAX_ZAP_SPLITS) throw new Error(`この投稿は Zap を ${tags.length} 人に分けるようになっているので、送れません`);
+  for (const t of tags) {
+    if (!/^[0-9a-f]{64}$/.test(t[1] ?? "") || !/^\d{1,6}$/.test(t[2] ?? "") || Number(t[2]) <= 0) {
+      throw new Error("この投稿の Zap の分け方が読めないので、送れません");
+    }
+  }
+}
+
+/**
+ * 受け取る人のプロフィール（Lightning アドレスの書いてある kind 0）の署名を確かめる。
+ * 偽のプロフィール（Lightning アドレスだけ差し替えたもの）で、Zap を別の人の財布に向けさせない
+ */
+async function checkRecipientProfiles(target: NDKEvent | NDKUser) {
+  const pubkeys =
+    "kind" in target
+      ? (() => {
+          const split = target.getMatchingTags("zap").map((t) => t[1]);
+          return split.length > 0 ? split : [target.pubkey];
+        })()
+      : [target.pubkey];
+  for (const pubkey of new Set(pubkeys)) {
+    const profile = await ndk.fetchEvent({ kinds: [0], authors: [pubkey] }, { groupable: false }).catch(() => null);
+    if (profile && !(await verified(profile))) throw new Error("相手のプロフィールの署名が確かめられないので、Zap を送りませんでした");
+  }
+}
+
 /** 投稿に貼られたライトニングの請求書（BOLT11）を NWC のウォレットで払う */
 export async function payInvoice(pr: string): Promise<void> {
   if (!wallet) await loadWallet();
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
+  if (!invoiceMsat(pr)) throw new Error("金額が入っていない請求書は払えません");
   const result = await w.lnPay({ pr });
   if (!result) throw new Error("支払いを確認できませんでした");
   refreshBalance();

@@ -1,5 +1,9 @@
 // プッシュ通知（フェーズ3）のアプリ側。Expo Push トークンを取り、通知サーバー（server/）に登録する。
-// サーバーに渡すのは公開鍵・読み込みリレー・通知の種類だけ（秘密鍵は渡さない）
+// サーバーに渡すのは公開鍵・読み込みリレー・通知の種類だけ（秘密鍵は渡さない）。
+// 登録には NIP-98（kind 27235）の署名を付けて、その公開鍵の持ち主だと示す（ほかの人の公開鍵で登録させない）
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { NDKEvent } from "@nostr-dev-kit/ndk";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
@@ -8,6 +12,8 @@ import { router } from "expo-router";
 import { NOTIFY_API_KEY, NOTIFY_SERVER_URL } from "@/config/notify";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
+import { ndk } from "./ndk";
+import { signEvent } from "./signers";
 
 // アプリを開いているときは画面内の Alerts で気づけるので、バナーは出さず一覧にだけ残す
 Notifications.setNotificationHandler({
@@ -22,6 +28,10 @@ Notifications.setNotificationHandler({
 const TOKEN_KEY = "sats-os-nostr.push.token";
 /** 最後に開いた通知（同じ通知でアプリを開くたびに前の画面へ飛ばないように） */
 const LAST_TAP_KEY = "sats-os-nostr.push.lastTap";
+/** 最後に登録できた中身（同じなら登録し直さない。署名のたびに Face ID・署名アプリの確認を出さないように） */
+const LAST_REGISTERED_KEY = "sats-os-nostr.push.registered";
+/** 中身が同じでも、これだけたったら登録し直す（サーバーの記録が消えていたとき用） */
+const REREGISTER_MS = 7 * 24 * 3600_000;
 
 export type PushStatus = "unconfigured" | "simulator" | "denied" | "registered" | "error";
 
@@ -43,17 +53,44 @@ async function getToken(): Promise<string | null> {
   return token.data;
 }
 
+/** base64（NIP-98 の Authorization に入れる。中身は ASCII の JSON） */
+function toBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/** NIP-98：この URL・この本文への POST を、ログイン中の署名者で署名する */
+async function nip98(url: string, body: string): Promise<string> {
+  const event = new NDKEvent(ndk, {
+    kind: 27235,
+    content: "",
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [
+      ["u", url],
+      ["method", "POST"],
+      ["payload", bytesToHex(sha256(new TextEncoder().encode(body)))],
+    ],
+  } as never);
+  await signEvent(event);
+  return `Nostr ${toBase64(JSON.stringify(event.rawEvent()))}`;
+}
+
 async function call(method: "POST" | "DELETE", body: object) {
   // 公開鍵と端末のトークンを送るので、開発モード以外は https にしか送らない
   if (!/^https:\/\//.test(NOTIFY_SERVER_URL) && usePrefs.getState().relayMode !== "dev")
     throw new Error("通知サーバーの URL は https:// で始まるものにしてください");
-  const res = await fetch(`${NOTIFY_SERVER_URL}/register`, {
+  const url = `${NOTIFY_SERVER_URL}/register`;
+  const text = JSON.stringify(body);
+  const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(NOTIFY_API_KEY ? { Authorization: `Bearer ${NOTIFY_API_KEY}` } : {}),
+      ...(NOTIFY_API_KEY ? { "X-Api-Key": NOTIFY_API_KEY } : {}),
+      ...(method === "POST" ? { Authorization: await nip98(url, text) } : {}),
     },
-    body: JSON.stringify(body),
+    body: text,
   });
   if (!res.ok) throw new Error(`通知サーバーが ${res.status} を返しました`);
 }
@@ -62,11 +99,25 @@ async function call(method: "POST" | "DELETE", body: object) {
 export async function registerPush(pubkey: string, relays: string[]): Promise<PushStatus> {
   if (!pushConfigured()) return "unconfigured";
   if (!Device.isDevice) return "simulator";
+  // 署名できない（読み取り専用の）アカウントは、公開鍵の持ち主だと示せないので登録できない
+  const signerPubkey = ndk.signer ? (await ndk.signer.user().catch(() => null))?.pubkey : null;
+  if (signerPubkey !== pubkey) return "error";
   try {
     const token = await getToken();
     if (!token) return "denied";
-    await call("POST", { token, pubkey, relays, types: usePrefs.getState().notify });
+    const body = { token, pubkey, relays, types: usePrefs.getState().notify };
+    const key = JSON.stringify(body);
+    const last = (() => {
+      try {
+        return JSON.parse(kv.getItem(LAST_REGISTERED_KEY) ?? "null") as { key: string; at: number } | null;
+      } catch {
+        return null;
+      }
+    })();
+    if (last?.key === key && Date.now() - last.at < REREGISTER_MS) return "registered";
+    await call("POST", body);
     kv.setItem(TOKEN_KEY, token);
+    kv.setItem(LAST_REGISTERED_KEY, JSON.stringify({ key, at: Date.now() }));
     return "registered";
   } catch {
     return "error";
@@ -79,6 +130,7 @@ export async function unregisterPush() {
   if (!token || !pushConfigured()) return;
   await call("DELETE", { token }).catch(() => {});
   kv.removeItem(TOKEN_KEY);
+  kv.removeItem(LAST_REGISTERED_KEY);
 }
 
 /** 通知をタップしたら、該当の投稿・会話を開く（data.url は /thread/…、/dm、/alerts） */
@@ -90,7 +142,7 @@ export function listenForTaps(): () => void {
     if (id && kv.getItem(LAST_TAP_KEY) === id) return;
     if (id) kv.setItem(LAST_TAP_KEY, id);
     const url = response.notification.request.content.data?.url;
-    if (typeof url === "string" && /^\/(thread\/|dm(\/|$)|alerts$)/.test(url)) router.push(url as never);
+    if (typeof url === "string" && /^\/(thread\/[0-9a-f]{64}|dm(\/[0-9a-f]{64})?|alerts)$/.test(url)) router.push(url as never);
   };
   Notifications.getLastNotificationResponseAsync().then(open).catch(() => {});
   const sub = Notifications.addNotificationResponseReceivedListener(open);

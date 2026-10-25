@@ -86,6 +86,30 @@ export function lnurlEndpoint({ lud16, lud06 } = {}) {
   return u.toString();
 }
 
+/** 本文を上限まで読む。超えたら読むのをやめてエラー（大きな返事を全部読み込まない） */
+export async function readCapped(res, max) {
+  if (Number(res.headers?.get?.("content-length") ?? 0) > max) throw new Error("応答が大きすぎます");
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (text.length > max) throw new Error("応答が大きすぎます");
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new Error("応答が大きすぎます");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /**
  * @param {{ fetchImpl?: typeof fetch, now?: () => number, log?: (...a: unknown[]) => void }} opts
  */
@@ -103,9 +127,10 @@ export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () 
       const profile = JSON.parse(ev?.content ?? "{}");
       const endpoint = lnurlEndpoint(profile ?? {});
       if (endpoint) {
-        const res = await fetchImpl(endpoint, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(FETCH_MS) });
-        const text = res.ok ? await res.text() : "";
-        const json = text.length <= MAX_BODY ? JSON.parse(text || "{}") : {};
+        // 転送（redirect）は受けない（公開の URL から、家の中の機械やこのパソコンに向けられないように）
+        const res = await fetchImpl(endpoint, { headers: { Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
+        const text = res.ok ? await readCapped(res, MAX_BODY) : "";
+        const json = JSON.parse(text || "{}");
         if (json && json.allowsNostr !== false && typeof json.nostrPubkey === "string" && HEX64.test(json.nostrPubkey)) pubkey = json.nostrPubkey;
       }
     } catch (e) {

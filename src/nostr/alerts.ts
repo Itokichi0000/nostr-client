@@ -20,6 +20,7 @@ import { verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
+import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
 
 export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword";
@@ -100,7 +101,8 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
       const zap = readZapReceipt(event);
       if (!zap || zap.sender === owner || lastP !== owner) return null;
       return {
-        key: event.id,
+        // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 つにまとめる
+        key: `zap:${zap.requestId}`,
         type: "zap",
         createdAt: at,
         actors: [zap.sender],
@@ -190,6 +192,22 @@ function add(event: NDKEvent, owner: string) {
   if (event.kind === NDKKind.Text) remember(event);
   const item = classify(event, owner);
   if (!item) return;
+  if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
+    // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（開発リレーではテスト用に確かめない）
+    const signer = event.pubkey;
+    void isOwnZapProvider(owner, signer).then((ok) => {
+      if (ok && useAlertsStore.getState().owner === owner) push(item);
+    });
+    return;
+  }
+  push(item);
+}
+
+function push(item: AlertItem) {
+  const { owner, items } = useAlertsStore.getState();
+  if (!owner) return;
+  // 同じ Zap（包み直した受領）は 2 回目を出さない（花火・音も）
+  if (item.type === "zap" && (items[item.key] || pendingItems.some((i) => i.key === item.key))) return;
   // 1 件ずつ書くと、通知の一覧と未読の数がそのたびに数え直されるので、まとめて書く
   pendingItems.push(item);
   if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
@@ -205,7 +223,7 @@ function firework(item: AlertItem, owner: string) {
   if (!usePrefs.getState().zapFireworks) return;
   enqueueSkyShow({ id: `zap:${item.key}`, kind: "firework", sats: item.sats ?? 0, from: item.actors[0] });
   const last = Number(kv.getItem(lastFireworkKey(owner)) ?? 0);
-  if (item.createdAt > last) kv.setItem(lastFireworkKey(owner), String(item.createdAt));
+  if (item.createdAt > last) kv.setItem(lastFireworkKey(owner), String(Math.min(item.createdAt, Math.floor(Date.now() / 1000) + 900)));
 }
 
 /** 閉じていたあいだに届いた Zap の花火（新しいものから数個）。初めて開いたときは昔の Zap を上げない */
@@ -286,7 +304,8 @@ export function refreshAlerts() {
 export function markAlertsSeen() {
   const { owner, items, lastSeen } = useAlertsStore.getState();
   if (!owner) return;
-  const latest = Math.max(lastSeen, ...Object.values(items).map((i) => i.createdAt));
+  // 先の時刻の通知で既読の位置を未来に進めない
+  const latest = Math.min(Math.max(lastSeen, ...Object.values(items).map((i) => i.createdAt)), Math.floor(Date.now() / 1000) + 900);
   if (latest === lastSeen) return;
   useAlertsStore.setState({ lastSeen: latest });
   kv.setItem(lastSeenKey(owner), String(latest));

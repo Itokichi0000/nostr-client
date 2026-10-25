@@ -3,6 +3,7 @@ import { NDKSubscriptionCacheUsage, type NDKEvent, type NDKFilter } from "@nostr
 import { useEffect, useState } from "react";
 
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 
 const MAX = 2000;
 const cache = new Map<string, NDKEvent>();
@@ -40,6 +41,8 @@ export function useFetchEvent(
     }, FETCH_TIMEOUT_MS);
     ndk
       .fetchEvent(t, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false })
+      // 署名を確かめてから出す（偽の記事・プロフィールを本人のものとして出さない）
+      .then(async (found) => (found && (await verified(found)) ? found : null))
       .then((event) => {
         // 時間切れのあとに届いたものも出す
         if (alive) setState((s) => (event || s.key !== key || s.event === undefined ? { key, event: event ?? null } : s));

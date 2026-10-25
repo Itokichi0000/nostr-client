@@ -29,6 +29,14 @@
       "app/**/*",
       "icons/icon.png"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
     "mac": {
       "category": "public.app-category.social-networking",
       "icon": "icons/icon.png",

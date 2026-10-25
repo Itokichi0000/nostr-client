@@ -13,6 +13,7 @@ import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
+import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
@@ -42,15 +43,20 @@ export function ReactionGlyph({ label, url: remote, size }: { label: string; url
   return <Txt style={{ fontSize: size, lineHeight: size + 5 }}>{label}</Txt>;
 }
 
-/** 名前の下に出す呼び名：NIP-05 があればそれ（_@ は省く）、なければ短い npub */
-export function handleOf(profile: Record<string, unknown> | undefined | null, pubkey: string): string {
+/**
+ * 名前の下に出す呼び名：確かめられた NIP-05 があればそれ（_@ は省く）、なければ短い npub。
+ * 確かめていない NIP-05 は出さない（だれでも「jack@cash.app」と書けるので、本人と見分けがつかなくなる）
+ */
+export function useHandle(profile: Record<string, unknown> | undefined | null, pubkey: string): string {
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
-  return nip05 ? nip05.replace(/^_@/, "") : shortNpub(pubkey);
+  const ok = useNip05(pubkey, nip05 || undefined);
+  return nip05 && ok === true ? nip05.replace(/^_@/, "") : shortNpub(pubkey);
 }
 
 /** 一覧の行の名前・呼び名・時刻（アイコンは左の列に出す） */
 function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
   const profile = useProfileValue(pubkey);
+  const handle = useHandle(profile, pubkey);
   const now = useNow();
   return (
     <View className="flex-row items-baseline gap-[6px]">
@@ -63,7 +69,7 @@ function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number })
         {displayName(profile, pubkey)}
       </Txt>
       <Txt tone="sub" className="shrink text-[12.5px]" numberOfLines={1}>
-        {handleOf(profile, pubkey)}
+        {handle}
       </Txt>
       <Txt tone="sub" className="ml-auto shrink-0 pl-[4px] text-[12.5px]">
         {relativeTime(createdAt, now)}
@@ -90,6 +96,7 @@ function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
 /** スレッドの主役の投稿の見出し：大きめのアイコンと、名前・呼び名を 2 段で */
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
+  const handle = useHandle(profile, pubkey);
   return (
     <View className="flex-row items-center gap-[10px]">
       <AvatarLink pubkey={pubkey} size={48} />
@@ -103,7 +110,7 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
           {displayName(profile, pubkey)}
         </Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          {handleOf(profile, pubkey)}
+          {handle}
         </Txt>
       </View>
     </View>

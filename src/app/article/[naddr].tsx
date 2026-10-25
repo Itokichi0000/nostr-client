@@ -9,7 +9,7 @@ import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
 import { Gallery } from "@/components/note/Gallery";
 import { Inline } from "@/components/note/NoteContent";
-import { handleOf, NoteActions } from "@/components/note/NoteRow";
+import { NoteActions, useHandle } from "@/components/note/NoteRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -168,6 +168,7 @@ export default function ArticleScreen() {
   const event = useFetchEvent(naddr);
   const pubkey = event?.pubkey;
   const profile = useProfileValue(pubkey);
+  const handle = useHandle(profile, pubkey ?? "");
   const blocks = useMemo(() => (event ? parseMarkdown(event.content) : []), [event]);
   const me = useAccount((s) => s.pubkey);
   // いいね・リポスト・Zap の数と、自分が反応済みか
@@ -219,7 +220,7 @@ export default function ArticleScreen() {
                       {displayName(profile, pubkey)}
                     </Txt>
                     <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-                      {handleOf(profile, pubkey)} · {fullTime(published)}
+                      {handle} · {fullTime(published)}
                     </Txt>
                   </View>
                 </Pressable>

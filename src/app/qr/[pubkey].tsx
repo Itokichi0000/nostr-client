@@ -5,7 +5,7 @@ import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { handleOf } from "@/components/note/NoteRow";
+import { useHandle } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
 import { QrCode } from "@/components/QrCode";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -19,6 +19,7 @@ import { shareText } from "@/lib/share";
 export default function QrScreen() {
   const { pubkey = "" } = useLocalSearchParams<{ pubkey: string }>();
   const profile = useProfileValue(pubkey);
+  const handle = useHandle(profile, pubkey);
   const npub = npubOf(pubkey);
   const name = displayName(profile, pubkey);
 
@@ -33,7 +34,7 @@ export default function QrScreen() {
                 {name}
               </Txt>
               <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-                {handleOf(profile, pubkey)}
+                {handle}
               </Txt>
             </View>
           </View>

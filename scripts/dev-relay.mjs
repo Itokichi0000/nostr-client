@@ -23,6 +23,8 @@ const URL_SELF = `ws://localhost:${PORT}`;
 
 /** @type {Map<string, import("nostr-tools").Event>} */
 const events = new Map();
+/** ALLOW_BAD_SIG のとき：本物と同じ id の偽物（中身を差し替えたもの・署名だけ壊したもの）。読まれたら本物のあとに配る */
+const sameIdFakes = [];
 
 const isReplaceable = (k) => k === 0 || k === 3 || (k >= 10000 && k < 20000);
 const isEphemeral = (k) => k >= 20000 && k < 30000;
@@ -99,8 +101,16 @@ wss.on("connection", (ws) => {
       const genuine = verifyEvent(event);
       if (!genuine && !(ALLOW_BAD_SIG && typeof event?.id === "string")) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
       if (AUTH && event.kind === 1059 && !authed) return send(["OK", event.id, false, "auth-required: please authenticate"]);
-      // 偽物（署名の合わないもの）は、本物の置き換え型を消さずに横に置く（悪いリレーは本物も偽物も配る）
-      const fresh = !events.has(event.id) && (genuine ? store(event) : (events.set(event.id, event), true));
+      // 偽物（署名の合わないもの）は、本物の置き換え型を消さずに横に置く（悪いリレーは本物も偽物も配る）。
+      // 本物と同じ id の偽物（中身を差し替えたもの・署名だけ壊したもの）も、いま購読している人には配る
+      let fresh;
+      if (genuine) fresh = !events.has(event.id) && store(event);
+      else {
+        if (events.has(event.id)) sameIdFakes.push(event);
+        else events.set(event.id, event);
+        if (sameIdFakes.length > 1000) sameIdFakes.shift();
+        fresh = true;
+      }
       send(["OK", event.id, true, fresh ? "" : "duplicate:"]);
       if (!fresh) return;
       for (const [client, clientSubs] of subs) {
@@ -123,6 +133,7 @@ wss.on("connection", (ws) => {
       reqShapes.set(shape, (reqShapes.get(shape) ?? 0) + 1);
       subs.get(ws).set(subId, filters);
       for (const e of query(filters)) send(["EVENT", subId, e]);
+      for (const e of sameIdFakes) if (matchFilters(filters, e)) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);

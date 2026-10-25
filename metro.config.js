@@ -8,9 +8,13 @@ const config = getDefaultConfig(__dirname);
 // 公開している Web 版は CSP（vercel.json）で eval を禁じているので、そこで止まって画面がエラーになっていた。
 // tseep に同梱の、eval を使わない版（ee-safe）を Web 版だけで使う（iPhone 版は CSP がないので、速い方のまま）
 const TSEEP_SAFE = path.join(__dirname, "node_modules/tseep/lib/ee-safe.js");
+// expo-router が使う decode-uri-component 0.2.2 は、壊れた %XX の多い URL で画面が固まる（GHSA-vcc3-ghjq-m6fr）。
+// 直った版は require できないので、同じ働きのもの（src/lib/shims/decode-uri-component.js）に差し替える
+const DECODE_URI_SAFE = path.join(__dirname, "src/lib/shims/decode-uri-component.js");
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform === "web" && moduleName === "tseep") return { type: "sourceFile", filePath: TSEEP_SAFE };
+  if (moduleName === "decode-uri-component") return { type: "sourceFile", filePath: DECODE_URI_SAFE };
   return resolveRequest ? resolveRequest(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
 };
 

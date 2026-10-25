@@ -40,8 +40,14 @@ const EMPTY: NoteStats = {
 /** リアクションの中身を表示用にそろえる（+ と空は ♥、:shortcode: はそのまま） */
 export function reactionLabel(content: string): string {
   const c = content.trim();
-  return c === "" || c === "+" ? "♥" : c;
+  if (c === "" || c === "+") return "♥";
+  // 他人が書いた中身なので、長すぎるものは切る（:shortcode: と絵文字が入る長さ）
+  const chars = [...c];
+  return chars.length > 32 ? chars.slice(0, 32).join("") : c;
 }
+
+/** 数の表に足す（「constructor」などの名前のリアクションで、Object の持ち物を数に混ぜない） */
+const countOf = (table: Record<string, number>, key: string) => (Object.hasOwn(table, key) ? table[key] : 0);
 
 type StatsState = { byId: Record<string, NoteStats> };
 
@@ -204,7 +210,7 @@ function apply(event: NDKEvent, me: string | null) {
           if (event.content === "-") break;
           cur.likes += 1;
           const label = reactionLabel(event.content);
-          cur.emojis[label] = (cur.emojis[label] ?? 0) + 1;
+          cur.emojis[label] = countOf(cur.emojis, label) + 1;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
           if (custom && isHttpUrl(custom[2])) cur.emojiUrls[label] = custom[2];
           if (event.pubkey === me) {
@@ -218,6 +224,10 @@ function apply(event: NDKEvent, me: string | null) {
           // 中の Zap リクエストを確かめる（偽の受領で額を水増しされない）
           const zap = readZapReceipt(event);
           if (!zap) break;
+          // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 回だけ数える
+          const requestKey = `zapreq:${zap.requestId}`;
+          if (seen.has(requestKey)) break;
+          seen.add(requestKey);
           const sats = zap.sats;
           const mine = !!me && zap.sender === me;
           const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;

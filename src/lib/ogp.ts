@@ -1,5 +1,7 @@
 // リンクのプレビュー（OGP）。ページの <meta property="og:…"> を読む。
 // 同じ URL は 1 回だけ取りに行き、結果（取れなかったことも）を覚えておく
+import { isPrivateHost } from "./relayUrl";
+
 export type LinkPreview = { title?: string; description?: string; image?: string; site?: string };
 
 const cache = new Map<string, Promise<LinkPreview | null>>();
@@ -15,17 +17,60 @@ function decodeEntities(s: string): string {
     .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)));
 }
 
-function meta(html: string, keys: string[]): string | undefined {
+/** <head> のうち読む長さと、1 つの <meta> の長さの上限 */
+const HEAD_MAX = 64 * 1024;
+const TAG_MAX = 4096;
+const META_MAX = 300;
+/** 属性（name="…" / name='…' / name=…）。値は "…" と '…' を分けて読む（「Don't」の ' で切れないように） */
+const ATTR = /([a-zA-Z_:][-a-zA-Z0-9_:.]{0,63})\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+
+/**
+ * ページの <head> の <meta property|name=… content=…> を読む。
+ * 正規表現でページ全体をなめると、細工したページ（<meta が何万も続くなど）で何十秒も止まるので、
+ * <meta から > までを indexOf で切り出し、その短い中だけを読む（長さに比例する時間で終わる）
+ */
+export function readMeta(html: string): Map<string, string> {
+  const lower = html.slice(0, HEAD_MAX).toLowerCase();
+  const end = lower.indexOf("</head");
+  const limit = end >= 0 ? end : lower.length;
+  const out = new Map<string, string>();
+  let i = 0;
+  for (let n = 0; n < META_MAX; n++) {
+    const start = lower.indexOf("<meta", i);
+    if (start < 0 || start >= limit) break;
+    const close = lower.indexOf(">", start);
+    if (close < 0) break;
+    i = close + 1;
+    if (close - start > TAG_MAX) continue;
+    let key: string | undefined;
+    let content: string | undefined;
+    for (const m of html.slice(start + 5, close).matchAll(ATTR)) {
+      const name = m[1].toLowerCase();
+      const value = m[2] ?? m[3] ?? m[4] ?? "";
+      if (name === "property" || name === "name") key ??= value.toLowerCase();
+      else if (name === "content") content = value;
+    }
+    if (key && content?.trim() && !out.has(key)) out.set(key, decodeEntities(content.trim()));
+  }
+  return out;
+}
+
+/** <title>…</title>（indexOf で探す） */
+export function readTitle(html: string): string | undefined {
+  const lower = html.slice(0, HEAD_MAX).toLowerCase();
+  const open = lower.indexOf("<title");
+  if (open < 0) return undefined;
+  const from = lower.indexOf(">", open);
+  const to = from < 0 ? -1 : lower.indexOf("</title", from);
+  if (to < 0) return undefined;
+  const text = html.slice(from + 1, to).trim();
+  return text ? text.slice(0, 500) : undefined;
+}
+
+function meta(tags: Map<string, string>, keys: string[]): string | undefined {
   for (const key of keys) {
-    // 値は "…" と '…' を分けて読む（「Don't」の ' で切れないように）
-    const value = `(?:"([^"]*)"|'([^']*)')`;
-    const re = new RegExp(
-      `<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=${value}|<meta[^>]+content=${value}[^>]*(?:property|name)=["']${key}["']`,
-      "i",
-    );
-    const m = html.match(re);
-    const v = m?.[1] ?? m?.[2] ?? m?.[3] ?? m?.[4];
-    if (v?.trim()) return decodeEntities(v.trim());
+    const v = tags.get(key);
+    if (v) return v;
   }
   return undefined;
 }
@@ -40,7 +85,7 @@ export function isPublicHttpsUrl(url: string): boolean {
   }
   if (u.protocol !== "https:" || u.username || u.password) return false;
   const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
+  if (isPrivateHost(host)) return false;
   // IPv4 / IPv6 のアドレスそのもの
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[") || host.includes(":")) return false;
   return host.includes(".");
@@ -55,14 +100,16 @@ async function load(url: string): Promise<LinkPreview | null> {
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
     // 先頭だけでよい（応じないサーバーもあるので、Content-Length でも確かめる）
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
+    // 転送（redirect）は受けない（公開の URL から、家の中の機械に向けられないように）
+    const res = await fetch(url, { signal: controller.signal, redirect: "error", headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
     const type = res.headers.get("content-type") ?? "";
     if (!res.ok || !type.includes("html")) return null;
     if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
     const html = (await res.text()).slice(0, MAX_BYTES);
-    const title = meta(html, ["og:title", "twitter:title"]) ?? html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim();
+    const tags = readMeta(html);
+    const title = meta(tags, ["og:title", "twitter:title"]) ?? readTitle(html);
     if (!title) return null;
-    let image = meta(html, ["og:image", "og:image:url", "twitter:image"]);
+    let image = meta(tags, ["og:image", "og:image:url", "twitter:image"]);
     if (image && !/^https?:\/\//.test(image)) {
       try {
         image = new URL(image, url).toString();
@@ -73,9 +120,9 @@ async function load(url: string): Promise<LinkPreview | null> {
     if (image && !/^https:\/\//.test(image)) image = undefined;
     return {
       title: decodeEntities(title),
-      description: meta(html, ["og:description", "description", "twitter:description"]),
+      description: meta(tags, ["og:description", "description", "twitter:description"]),
       image,
-      site: meta(html, ["og:site_name"]),
+      site: meta(tags, ["og:site_name"]),
     };
   } catch {
     return null;

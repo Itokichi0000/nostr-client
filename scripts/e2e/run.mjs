@@ -1183,6 +1183,74 @@ test("偽の Zap の受領（中のリクエストの署名が別人）は、通
   return page;
 });
 
+test("本物のイベントの id のまま中身を差し替えた偽物（なりすまし）は、タイムラインに出ない", async () => {
+  const me = user("e2e-sameid-me");
+  const friend = user("e2e-sameid-friend");
+  const attacker = user("e2e-sameid-attacker");
+  await profile(friend);
+  // 攻撃する人の本物のプロフィール。アプリが読んで署名を確かめると、NDK はこの id を「確かめ済み」と覚える
+  const real = await publish(attacker, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "e2e-sameid-attacker" }) });
+  await note(friend, "友だちの本物の投稿", 120);
+  await note(attacker, "攻撃する人のふつうの投稿", 100);
+  await contacts(me, [friend, attacker]);
+  const page = await open(me);
+  await until(() => visible(page, "友だちの本物の投稿"), "本物の投稿が出ない", 15_000);
+  await until(() => visible(page, "e2e-sameid-attacker"), "攻撃する人の名前が読み込まれない", 15_000);
+  await sleep(1000);
+  // id と署名は本物のプロフィールのまま、友だちが書いた投稿のふりをする
+  await sendRaw({ ...real, kind: 1, pubkey: friend.pk, created_at: now() - 60, tags: [], content: "なりすましの投稿" });
+  // 開いたまま（NDK が id を覚えているうちに）友だちのページへ。リレーは本物の投稿と一緒に偽物も返す
+  await page.getByText("e2e-sameid-friend").filter({ visible: true }).first().click();
+  await until(async () => page.url().includes("/user/"), "友だちのページに移らない", 10_000);
+  await until(() => visible(page, "友だちの本物の投稿"), "友だちのページが開かない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "なりすましの投稿")) throw new Error("id を使い回したなりすましの投稿が出ている");
+  return page;
+});
+
+test("本物の投稿の署名だけ壊した写しが届いても、本物は消えない", async () => {
+  const me = user("e2e-badcopy-me");
+  const friend = user("e2e-badcopy-friend");
+  await profile(friend);
+  const real = await note(friend, "消されたくない投稿", 120);
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await until(() => visible(page, "消されたくない投稿"), "本物の投稿が出ない", 15_000);
+  await sleep(1500);
+  const garbage = finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig;
+  await sendRaw({ ...real, sig: garbage });
+  // 友だちのページを開くと、リレーは本物と署名だけ壊した写しの両方を返す
+  await page.getByText("e2e-badcopy-friend").filter({ visible: true }).first().click();
+  await until(async () => page.url().includes("/user/"), "友だちのページに移らない", 10_000);
+  await sleep(3000);
+  if (!(await visible(page, "消されたくない投稿"))) throw new Error("署名だけ壊した写しで、本物の投稿が消えた");
+  return page;
+});
+
+test("Zap の受領：同じリクエストを包み直した受領は 1 回だけ、請求書のない受領は出さない", async () => {
+  const me = user("e2e-zapdup-me");
+  const fan = user("e2e-zapdup-fan");
+  await profile(fan);
+  const mine = await note(me, "Zap してね", 120);
+  // 花火の札にも額が出るので、通知の一覧だけで数えられるよう花火は止める
+  const page = await open(me, { prefs: { zapFireworks: false } });
+  await sleep(2000);
+  const request = finalizeEvent({ kind: 9734, created_at: now(), content: "一度だけ", tags: [["p", me.pk], ["e", mine.id], ["amount", "777000"]] }, fan.sk);
+  const receipt = (extra = []) => publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ...extra, ["description", JSON.stringify(request)]] });
+  await receipt([["bolt11", fakeBolt11(777)]]);
+  await receipt([["bolt11", fakeBolt11(777)], ["x", "包み直し"]]);
+  // 請求書のない受領（中のリクエストの amount だけで額を決めさせない）
+  const big = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "999000000"]] }, fan.sk);
+  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["description", JSON.stringify(big)]] });
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "777 sats"), "Zap が通知に出ない", 15_000);
+  await sleep(1500);
+  const shown = await page.getByText("777 sats").filter({ visible: true }).count();
+  if (shown !== 1) throw new Error(`同じ Zap が ${shown} 回出ている`);
+  if (await visible(page, "999,000 sats")) throw new Error("請求書のない受領が通知に出ている");
+  return page;
+});
+
 /**
  * 時刻を決めた封筒（kind 1059）を作る。nostr-tools の wrapEvent は封筒の時刻をランダムにずらすので、
  * 「新しい 500 件より前」を確かめるときはこちらで時刻を決める

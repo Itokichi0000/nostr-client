@@ -710,6 +710,36 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 - Mac のブラウザで、開いてすぐ・しばらく使ったあとに止まらなくなったか。まだ重いときは、設定 →「重さの記録」→「記録をコピー」を貼って送ってほしい
 
+### 10-23. 公開に向けたセキュリティの見直し（2026-10-25）
+
+本人の依頼「これからこのクライアントを公開するにあたり、セキュリティ面の脆弱性などを徹底的に修正して」。アプリの表示（他人が書いたものの扱い）・Zap と DM と署名・通知サーバー・Mac 版の 4 つに分けて点検し、見つかったものを直した。内容は README の「公開に向けたセキュリティの見直し」と、4 章の末尾・3-3 章。
+
+同じ不具合を作らないための決まり：
+
+- **NDK は確かめた署名を id だけで 1 分覚え、同じ id なら中身を見ずに本物とする**（3.0.3）。`eventIdFix.ts`（サーバーは `server/src/eventId.js`）が、購読に届いたイベントの id を中身から計算し直す。NDK より先に読み込む（`ndk.ts` のいちばん上）。NDK を上げたら、この直しがまだ効くか（`NDKEvent.prototype.isValid` があるか）を確かめる
+- `verified()` は id を中身から計算し直してから `signatureVerified` を信じる。**土台にする一覧（フォロー・ミュート・リレー・DM 用リレー）、名簿に入れるプロフィール、`useFetchEvent` の結果は、`verified()` を通してから使う**
+- 偽の署名は `markForged(id, sig)`（id と署名の組）で覚える。id だけで隠さない（本物の署名だけ壊した写しで、本物を消させない）。隠すのは `hideForged`、本物を確かめたら `unhideForged`
+- **Zap は請求書の金額が頼んだ額とぴったり同じときだけ払う**（`wallet.ts` の `lnPay`）。LNURL の問い合わせは `zapFetch` だけ（https の公開の場所・転送なし・64KB まで・`allowsNostr` と `nostrPubkey` を確かめる）。金額のない請求書は払わない
+- Zap の受領の額は請求書（bolt11）だけを信じる。同じ Zap リクエストは `requestId` で 1 回だけ数える。自分宛ての通知は `zapProvider.ts` で、受領を書いたのが自分の LNURL の `nostrPubkey` かを確かめる（開発リレーでは確かめない）
+- **リレーにつなぐかどうかは `relayUrl.ts` の `isSafeRelayUrl`**（`ndk.ts` の `relayConnectionFilter`）。公開の設定では `wss://` で家の中・このパソコンを指さないものだけ。自分で設定画面に入れたリレーだけは例外。長く動かす確認（soak-outbox）は `EXPO_PUBLIC_ALLOW_LOCAL_RELAYS=1`
+- 他人が書いた文字列に正規表現を当てるときは、量指定子に上限を付けるか、`indexOf` で短く切り出してから当てる（`ogp.ts` の `readMeta`、`markdown.ts`）。`(.*?)\s*#*\s*$` のように、同じ文字を取り合う量指定子を並べない
+- `decodeURIComponent` は必ず try で囲む。expo-router の decode-uri-component は `metro.config.js` で `src/lib/shims/decode-uri-component.js` に差し替えている
+- `nostrconnect://` は `openConnectUri`（ログイン画面だけ）で開く。`openUrl` は http(s)・lightning・mailto だけ
+- 一覧の呼び名は `useHandle`（確かめられた NIP-05 だけ）。名前は `displayName`（`cleanName` で見えない文字・向きを変える記号を取る）
+- 他人が書いた文字列を object のキーにして数えるときは `Object.hasOwn` で確かめる（「constructor」などで数が壊れる）
+- 通知サーバーの端末の登録は NIP-98（kind 27235、u・method・payload、前後 60 秒、同じものは 1 回）。`Origin` のある要求・JSON でない要求は断る。ntfy だけのときは `/register` を開かない（`EXPO_PUSH=1` で開く）
+- Mac 版の `ipcMain` の窓口は `guarded` / `fromApp` で送り主を確かめる。自動の確認のための環境変数は `testEnv`（作ったアプリでは読まない）
+- 自動の確認：テスト用リレー（`ALLOW_BAD_SIG=1`）は、本物と同じ id の偽物も配る（`sameIdFakes`）。`npm run e2e` が途中で落ちると、テスト用リレーが残って次の実行で古いコードのリレーが答えることがある（`ps aux | grep dev-relay` で確かめて止める）
+
+【要確認】：
+
+- Zap：ふだん使っている相手（Wallet of Satoshi・Alby など）に送れるか。請求書の金額の確かめで、正しい Zap まで断っていないか（断られたときの文：「頼んだ金額と違う請求書を返しました」）
+- 自分宛ての Zap の通知：自分の Lightning アドレスのサーバーに聞けないときは通している。届いた Zap が通知に出るか
+- 一覧の呼び名：NIP-05 を確かめるまでは短い npub が出る。チラつきが気にならないか
+- 通知サーバー（Expo Push を使うとき）：読み取り専用のアカウントは登録できなくなった。リバースプロキシの後ろでは `PUBLIC_URL` が要る
+- Mac 版：Electron の fuses を足した（`onlyLoadAppFromAsar` など）。`npm run mac` で作ったアプリが開くか（作業環境は Linux なので、`.app` を開く確認はできていない）。asar の中身の確かめ（`enableEmbeddedAsarIntegrityValidation`）は、開けなくなるおそれがあるので入れていない
+- 見送ったもの：リンクのプレビューは、開いた人の IP を相手のサイトに知らせる（既定でオン）。知らない人からの DM の画像も自動で読む（読んだことが相手にわかる）。気になるなら、オフ・押してから読むに変える
+
 ---
 
 ## 付録A 画面の見本（HTML）

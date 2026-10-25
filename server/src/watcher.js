@@ -1,4 +1,6 @@
 // リレーを常時購読し、登録された公開鍵宛て（p タグ）のイベントを通知にする
+// id を差し替えた偽物を NDK が通さないよう、NDK より先に直しを読み込む
+import "./eventId.js";
 import NDK, { NDKRelayStatus, NDKSubscriptionCacheUsage, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 
 import { buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
@@ -19,8 +21,11 @@ const RESUB_BACK_SEC = 60;
 // 届いたイベントは順番待ちに入れ、同時に 2 件まで処理する
 const QUEUE_MAX = 500;
 const CONCURRENCY = 2;
-// 送り主ごと 1 分に 3 件・1 時間に 20 件、全体で 1 時間に 60 件まで
-export const LIMIT = { minute: 3, hour: 20, global: 60 };
+// 送り主ごと 1 分に 3 件・1 時間に 20 件、受け取る人ごとに 1 時間に 60 件（DM は 20 件）まで。
+// 受け取る人ごとに分けるのは、ある人へのいたずら（使い捨ての鍵で大量に送る）で、ほかの人の通知まで止めないため
+export const LIMIT = { minute: 3, hour: 20, global: 60, dm: 20 };
+/** 引用する投稿の本文は、通知に出す分だけ覚える */
+const NOTE_KEEP = 200;
 const REACTION_WINDOW_MS = 5 * 60 * 1000;
 const NAME_LEN = 24;
 
@@ -69,7 +74,8 @@ export class Watcher {
     this.follows = new Map();
     /** @type {Map<string, number[]>} 送り主ごとの送った時刻 */
     this.rate = new Map();
-    this.globalHits = [];
+    /** @type {Map<string, number[]>} 受け取る人ごと（DM は "dm:" を付けた別の枠）の送った時刻 */
+    this.ownerHits = new Map();
     /** @type {Map<string, { owner: string, target: string, actors: Set<string>, timer: NodeJS.Timeout }>} まとめ中の いいね */
     this.groups = new Map();
     this.queue = [];
@@ -193,7 +199,7 @@ export class Watcher {
     if (!HEX64.test(id)) return undefined;
     if (this.notes.has(id)) return this.notes.get(id);
     const ev = await this.ndk.fetchEvent({ ids: [id] }, { groupable: false }).catch(() => null);
-    const text = ev?.content;
+    const text = typeof ev?.content === "string" ? ev.content.slice(0, NOTE_KEEP) : undefined;
     this.notes.set(id, text);
     if (this.notes.size > NOTE_MAX) this.notes.delete(this.notes.keys().next().value);
     return text;
@@ -255,8 +261,9 @@ export class Watcher {
     const nowSec = Math.floor(this.now() / 1000);
     if (Number.isFinite(event.created_at)) this.lastSeen = Math.max(this.lastSeen, Math.min(event.created_at, nowSec));
     const owners = new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1]));
+    const watching = new Set(this.pubkeys.length > 0 ? this.pubkeys : this.watchList().keys());
     for (const owner of owners) {
-      if (!this.watchList().has(owner)) continue;
+      if (!watching.has(owner)) continue;
       // 同じイベントは 1 回だけ（複数のリレーから届いても）
       if (!this.store.markSeen(`${owner}:${event.id}`)) continue;
       const built = await this.messageFor(event, owner);
@@ -329,14 +336,16 @@ export class Watcher {
     await this.deliver(group.owner, message, null);
   }
 
-  /** 送り主ごと・全体の上限におさまっていれば true（送った時刻を記録する） */
-  allow(actor) {
+  /** 送り主ごと・受け取る人ごとの上限におさまっていれば true（送った時刻を記録する） */
+  allow(owner, actor, type) {
     const t = this.now();
     const prune = (arr, ms) => {
       while (arr.length > 0 && arr[0] <= t - ms) arr.shift();
     };
-    prune(this.globalHits, 3600 * 1000);
-    if (this.globalHits.length >= LIMIT.global) return false;
+    const bucketKey = type === "dm" ? `dm:${owner}` : owner;
+    const bucket = this.ownerHits.get(bucketKey) ?? [];
+    prune(bucket, 3600 * 1000);
+    if (bucket.length >= (type === "dm" ? LIMIT.dm : LIMIT.global)) return false;
     let hits = null;
     if (actor) {
       hits = this.rate.get(actor) ?? [];
@@ -346,7 +355,9 @@ export class Watcher {
       this.rate.set(actor, hits);
       if (this.rate.size > 5000) for (const [k, v] of this.rate) if (v.at(-1) <= t - 3600 * 1000) this.rate.delete(k);
     }
-    this.globalHits.push(t);
+    bucket.push(t);
+    this.ownerHits.set(bucketKey, bucket);
+    if (this.ownerHits.size > 5000) for (const [k, v] of this.ownerHits) if (v.at(-1) <= t - 3600 * 1000) this.ownerHits.delete(k);
     return true;
   }
 
@@ -355,7 +366,7 @@ export class Watcher {
     const tokens = this.store.tokensFor(owner, message.type);
     const fixed = this.fixed.filter((f) => f.pubkey === owner && f.types.includes(message.type));
     if (tokens.length === 0 && fixed.length === 0) return;
-    if (!this.allow(actor)) {
+    if (!this.allow(owner, actor, message.type)) {
       this.log(`[watch] ${message.type} が多すぎるので見送りました（${actor ? short(actor) : "全体"}）`);
       return;
     }

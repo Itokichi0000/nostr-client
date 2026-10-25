@@ -20,6 +20,7 @@ import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
 import { stopStatuses, watchStatuses } from "./status";
+import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
 
 export function Services() {
@@ -46,12 +47,27 @@ export function Services() {
       holdRelay(DEV_RELAY_URL, "app");
       return;
     }
-    applyRelays(appRelays, me ? relayList : null, useNip65);
+    // NDK は署名を確かめる前に一覧を渡してくるので、確かめてから使う（偽の一覧で知らないリレーにつながせない）
+    let live = true;
+    const list = me ? relayList : null;
+    void (list ? verified(list) : Promise.resolve(true)).then((ok) => {
+      if (live) applyRelays(appRelays, ok ? list : null, useNip65);
+    });
+    return () => {
+      live = false;
+    };
   }, [relayMode, appRelays, relayList, useNip65, me]);
 
-  // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする
+  // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする（署名を確かめてから）
   useEffect(() => {
-    setMuteList(me ? muteList : null);
+    let live = true;
+    const list = me ? muteList : null;
+    void (list ? verified(list) : Promise.resolve(true)).then((ok) => {
+      if (live) setMuteList(ok ? list : null);
+    });
+    return () => {
+      live = false;
+    };
   }, [muteList, me]);
 
   useEffect(() => {

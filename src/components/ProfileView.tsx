@@ -19,7 +19,6 @@ import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
-import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
@@ -32,33 +31,10 @@ import { ImageViewer, type Img } from "./note/Gallery";
 import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { ReactionGlyph } from "./note/NoteRow";
 import { skyAt } from "./SkyHeader";
+import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
-
-/** NIP-05 の確認結果（同じ組み合わせは 1 回だけ確かめる） */
-const nip05Results = new Map<string, boolean | null>();
-
-function useNip05(pubkey: string, nip05: string | undefined): boolean | null | undefined {
-  const key = `${pubkey}:${nip05}`;
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!nip05 || nip05Results.has(key)) return;
-    let alive = true;
-    ndk
-      .getUser({ pubkey })
-      .validateNip05(nip05)
-      .catch(() => null)
-      .then((ok) => {
-        nip05Results.set(key, ok);
-        if (alive) setTick((t) => t + 1);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [key, nip05, pubkey]);
-  return nip05 ? nip05Results.get(key) : undefined;
-}
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
@@ -146,13 +122,13 @@ function TopReactions({ ids }: { ids: string[] }) {
     for (const id of ids) {
       const st = byId[id];
       if (!st) continue;
-      for (const [label, n] of Object.entries(st.emojis)) count[label] = (count[label] ?? 0) + n;
+      for (const [label, n] of Object.entries(st.emojis)) count[label] = (Object.hasOwn(count, label) ? count[label] : 0) + n;
       Object.assign(urls, st.emojiUrls);
     }
     return Object.entries(count)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6)
-      .map(([label, n]) => ({ label, n, url: urls[label] }));
+      .map(([label, n]) => ({ label, n, url: Object.hasOwn(urls, label) ? urls[label] : undefined }));
   }, [byId, ids]);
   if (top.length === 0) return null;
   return (
