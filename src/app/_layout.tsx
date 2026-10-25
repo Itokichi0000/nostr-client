@@ -16,7 +16,10 @@ import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
 import { GlobalKeys } from "@/components/GlobalKeys";
+import { useRetro } from "@/components/retro/bevel";
+import { RetroHosts } from "@/components/retro/RetroHosts";
 import { WideFrame } from "@/components/WideFrame";
+import { usePrefs } from "@/lib/prefs";
 import { desktop } from "@/lib/desktop";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
@@ -50,6 +53,8 @@ function NostrSession() {
 function Shell() {
   const theme = useTheme();
   const pubkey = useAccount((s) => s.pubkey);
+  const retro = useRetro();
+  const desk = usePrefs((s) => s.retroDesk);
 
   return (
     <View style={{ flex: 1 }}>
@@ -60,7 +65,7 @@ function Shell() {
             headerShown: false,
             animation: "default",
             gestureEnabled: true,
-            contentStyle: { backgroundColor: theme.colors.panel },
+            contentStyle: { backgroundColor: retro ? desk : theme.colors.panel },
           }}
         >
           <Stack.Protected guard={!!pubkey}>
@@ -79,6 +84,8 @@ function Shell() {
             <Stack.Screen name="follows/[pubkey]" />
             <Stack.Screen name="highlights" />
             <Stack.Screen name="constellation" />
+            <Stack.Screen name="photos" />
+            <Stack.Screen name="plaza" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
@@ -92,6 +99,7 @@ function Shell() {
           </Stack.Protected>
         </Stack>
       </WideFrame>
+      {pubkey && retro ? <RetroHosts /> : null}
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />

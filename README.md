@@ -343,6 +343,24 @@ NIP-17 の DM を実装している Coracle の土台 welshman の送り方を�
 
 通知サーバー（`server/`）と Mac 版も直した（4 章の末尾と 3-3 章）。自動の確認（`npm run e2e`）に「id を使い回したなりすまし」「署名だけ壊した写し」「包み直した Zap の受領」を足した。どれも直す前のコードで失敗した。
 
+### Mac 版のレトロ表示・写真・ストーリー・ほかのアプリの広場（2026-10-25）
+
+Mac 版（`desktop/`）だけの見た目と機能。iPhone 版・ブラウザの Web 版は今までどおり。設定 →「Mac の画面（レトロ表示）」でオフにできる（タスクバーのスタート →「ふつうの表示に戻す」でも）。
+
+| | 内容 |
+| --- | --- |
+| 投稿を窓で | 1 つの投稿が昔の Windows の窓になる。タイトルバーは「名前 — 写真のファイル名」（写真がなければ本文の書き出し `.txt`）。＿ でたたむ・□ でスレッドを開く・× でこの画面から隠す。下の欄に「のろし中」・どのアプリから来たか（Mastodon・Misskey・Bluesky・写真アプリ・client タグ）・ストーリーに出ているか。マウスを乗せた窓だけタイトルバーに色が付く |
+| 写真を大きく | 1 枚は大きく、2 枚は横並び、3 枚は左に大きく右に 2 つ、4 枚以上は 2×2（「+N」）。閲覧注意（NIP-36）はモザイクの上の「閲覧注意」の窓で隠す |
+| スタンプの絵が主役 | 押されたスタンプは枠なしで大きな絵（のろしスタンプ・カスタム絵文字は画像、絵文字は大きな文字、「かわいい」などの言葉は色つきの文字スタンプ）。右下に数。マウスを乗せると「だれが押したか」を黄色い吹き出しで。押すと同じスタンプで自分も反応（もう一度で取り消し） |
+| スタンプ帳.exe | 「＋ スタンプ」で開く。のろし・最近・ことば・絵文字のタブ。大きな絵を押すとすぐ送り、送った絵が画面に舞い上がる |
+| 写真（左のメニュー） | 写真・動画のある投稿だけを、小さな窓のタイルで敷き詰める。フォロー／みんな／写真アプリ（Olas など、kind 20）／短い動画（kind 21・22）。押すと大きく見る（← → でめくる）。キーボードの ← → で選び、Space・Enter で大きく |
+| ストーリー | 写真つきで投稿すると、自動で 24 時間ストーリーに並ぶ（ストーリー用の投稿は作らない。フォローの人の「この 24 時間の写真つきの投稿」を集める。ほかのアプリで上げた写真も並ぶ。閲覧注意のものは出さない）。ホームの上の列とタスクバーから開く。6 秒ごとに次へ、← → でめくる、Space・マウスを乗せると止まる。下のスタンプの絵で反応、返信は DM（NIP-17）で届く、Zap も送れる |
+| ほかのアプリの広場（左のメニュー） | ふつうのタイムラインに流れてこない投稿。Fediverse（Mastodon・Misskey を Mostr のブリッジが運んだもの、`wss://relay.mostr.pub`）／Bluesky（Bridgy Fed → Mostr を通って届いたもの）／写真アプリ／短い動画／ライブ（kind 30311、押すと zap.stream で開く） |
+| 投稿画面 | Finder から写真を落とす・コピーした写真を ⌘ + V で貼るだけで添付（4 つまで。ブラウザの Web 版でも使える） |
+| 画面の枠 | デスクトップの色（青緑・夜の紫・淡いラベンダー）の上に、左のメニューの窓・真ん中の列（720）・右の「いまの空.exe」と「キーボード.txt」。下にタスクバー（スタートメニュー・新しいストーリーの人・リレーの数・ブロック高・時計） |
+
+書体はドットの DotGothic16（Google Fonts）。ライブラリは足していない（立体の縁は box-shadow の重ね、98.css と同じ作り方）。自動の確認（`npm run e2e:desktop`）に「窓とスタンプ帳」「写真だけの一覧」「ストーリーと DM の返信」「広場の Fediverse と Bluesky」「Finder から落とした写真」を足した。どれも直す前のコードで失敗した。
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
@@ -571,11 +589,12 @@ npm run mac
 | Dock | 未読の数（通知の新着＋DM の未読）をアイコンに出す |
 | リンク | Mac の既定のブラウザで開く（アプリの中にほかのサイトは開かない） |
 | 更新 | Web 版を直したら、`npm run mac` で作り直して入れ直す（アプリに同梱しているので、Vercel の更新では変わらない） |
+| 見た目 | 昔の Windows 風のレトロ表示・写真・ストーリー・ほかのアプリの広場（上の「Mac 版のレトロ表示」）。設定でふつうの表示に戻せる |
 
 **守っていること**：画面からは Node.js を使えません（Electron の contextIsolation・sandbox）。公開中の Web 版と同じ CSP を付けます（`vercel.json` から書き出す）。秘密鍵はキーチェーンが使えないときは保存しません（平文では置かない）。ログアウトすると、保存した鍵も消えます。
 鍵・通知・Dock の窓口は、このアプリの画面（`app://noroshi` のいちばん上の枠）からの頼みだけに答えます。webview・新しいウィンドウ・ほかのサイトへの移動は、どの画面でも断ります。作ったアプリ（`.app`）は、自動の確認のための環境変数（`NOROSHI_APP_DIR` など）を読みません。Electron の fuses で、`ELECTRON_RUN_AS_NODE`・`NODE_OPTIONS`・`--inspect` を効かなくし、Cookie を暗号化し、アプリは `app.asar` からだけ読み込みます。
 
-**自動の確認**：`npm run e2e:desktop`（Mac では そのまま、Linux では `xvfb-run -a npm run e2e:desktop`）。先に `cd desktop && npm install`。ログイン画面・鍵の保存と開き直し・ログアウトで鍵が消える・リンクを外に出す・見ていないあいだの DM の通知と Dock の数を確かめます。Touch ID と通知センターの見た目は Mac の実機で確かめてください。
+**自動の確認**：`npm run e2e:desktop`（Mac では そのまま、Linux では `xvfb-run -a npm run e2e:desktop`）。先に `cd desktop && npm install`。ログイン画面・鍵の保存と開き直し・ログアウトで鍵が消える・リンクを外に出す・見ていないあいだの DM の通知と Dock の数、レトロ表示（窓・スタンプ帳・写真・ストーリー・広場・写真を落として添付）を確かめます。Touch ID と通知センターの見た目は Mac の実機で確かめてください。
 
 ## 4. 通知サーバーの起動方法
 
@@ -744,6 +763,7 @@ scripts/
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
 | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック | SIL OFL 1.1 |
+| [DotGothic16](https://fonts.google.com/specimen/DotGothic16)（Web 版・Mac 版、Google Fonts から読む） | Mac 版のレトロ表示の窓・ボタンの文字 | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |
 | [Electron](https://github.com/electron/electron)（`desktop/`） | Mac アプリの入れ物（Web 版を包む。鍵の保存は safeStorage でキーチェーンを使う） | MIT |

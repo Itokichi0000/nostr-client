@@ -1,4 +1,5 @@
 // 書き込み系の操作（フェーズ2）。署名は ndk.signer（リモート署名 or Keychain）に任せる
+import { burstStamp } from "@/lib/stampBurst";
 import {
   NDKEvent,
   NDKKind,
@@ -108,6 +109,8 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
 export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
   requireSigner();
   const label = reactionLabel(content);
+  // 送った瞬間の演出（Mac 版のレトロ表示のときだけ画面に出る）
+  burstStamp(label, emoji?.url);
   bumpStats(target.id, (s) => ({
     ...s,
     likes: s.likes + 1,

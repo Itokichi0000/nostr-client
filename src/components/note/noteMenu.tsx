@@ -16,7 +16,9 @@ import { isMuted, mute, unmute } from "@/nostr/mute";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
+import { openStampBook } from "@/lib/stampBook";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
+import { isRetro } from "../retro/bevel";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 
@@ -237,19 +239,27 @@ export function toggleQuickReaction(event: NDKEvent) {
 
 /** 絵文字を選んでリアクション（☺ ボタン・♥ の長押し） */
 
+/** 選んだ絵文字・スタンプで反応する（すでに別の反応をしていたら、取り消してから送る） */
+export function reactWithChoice(event: NDKEvent, choice: EmojiChoice) {
+  const stats = useStatsStore.getState().byId[event.id];
+  usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
+  const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
+  const go = async () => {
+    const { content, emoji } = await resolveChoice(choice);
+    if (stats?.likedByMe && stats.myReactionId) await unreact(event);
+    await reactTo(event, content, emoji);
+  };
+  // Mac 版のレトロ表示では、スタンプが舞う演出で伝える（知らせは出さない）
+  runAction(go, isRetro() ? null : `${shown} を送りました`);
+}
+
 export function openReactionPicker(event: NDKEvent) {
+  // Mac 版のレトロ表示は「スタンプ帳.exe」の窓で選ぶ
+  if (isRetro()) return openStampBook(event);
   const stats = useStatsStore.getState().byId[event.id];
   const pick = (choice: EmojiChoice) => {
     closeSheet();
-    usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
-    const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
-    const go = async () => {
-      const { content, emoji } = await resolveChoice(choice);
-      // すでに別の反応をしていたら、取り消してから送る
-      if (stats?.likedByMe && stats.myReactionId) await unreact(event);
-      await reactTo(event, content, emoji);
-    };
-    runAction(go, `${shown} を送りました`);
+    reactWithChoice(event, choice);
   };
 
   openSheet({

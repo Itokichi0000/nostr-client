@@ -2,6 +2,7 @@ import { vars } from "nativewind";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { isDesktop } from "@/lib/desktop";
 import { usePrefs } from "@/lib/prefs";
 import { cssVarsFor, THEMES, type Theme } from "./themes";
 
@@ -15,7 +16,9 @@ export function useTheme(): Theme {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const mode = usePrefs((s) => s.themeMode);
   const scheme = useColorScheme();
-  const theme = THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light;
+  // Mac 版のレトロ表示は、昔の Windows の灰色と白の地に合わせて、いつも明るいテーマ
+  const retro = usePrefs((s) => s.retro) && isDesktop();
+  const theme = retro ? THEMES.light : (THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light);
   const style = useMemo(() => vars(cssVarsFor(theme)), [theme]);
 
   return (

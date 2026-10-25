@@ -26,7 +26,8 @@ import { displayName } from "@/lib/format";
 import { kv } from "@/lib/kv";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
-import { imetaTag, pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
+import { useFileDrop } from "@/hooks/useFileDrop";
+import { imetaTag, pickMedia, uploadMedia, type PickedMedia, type UploadedMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
 import { publishNote, type Delivery } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
@@ -137,6 +138,26 @@ function tagBelongs(tag: string[], part: string): boolean {
     return !url || part.includes(url);
   }
   return true;
+}
+
+/** 写真を持って画面の上にいるあいだの「ここに落とす」 */
+function DropHint() {
+  const { colors } = useTheme();
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityRole="text"
+      style={{ position: "absolute", left: 10, right: 10, top: 10, bottom: 10, zIndex: 100, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderStyle: "dashed", borderColor: colors.accent, backgroundColor: "rgba(255, 240, 230, 0.92)" }}
+    >
+      <Icon name="image-plus" size={48} tone="accent" />
+      <Txt round tone="accent" className="mt-[10px] text-[20px]">
+        ここに落とすと添付します
+      </Txt>
+      <Txt tone="sub" className="mt-[4px] text-[13px]">
+        写真・動画 4 つまで（コピーした写真は ⌘ + V でも貼れます）
+      </Txt>
+    </View>
+  );
 }
 
 export default function ComposeScreen() {
@@ -256,6 +277,11 @@ export default function ComposeScreen() {
       toast(e instanceof Error ? e.message : String(e), "error");
       return;
     }
+    await uploadPicked(picked);
+  };
+
+  /** 選んだ・落とした・貼った写真を Blossom サーバーへ送り、本文の最後に URL を足す */
+  const uploadPicked = async (picked: PickedMedia[]) => {
     for (const item of picked) {
       setUploading((n) => n + 1);
       try {
@@ -389,8 +415,12 @@ export default function ComposeScreen() {
     { whileTyping: true },
   );
 
+  // パソコンでは、Finder から写真を落とす・コピーした写真を貼るだけで添付できる
+  const { dragging } = useFileDrop((files) => void uploadPicked(files));
+
   return (
     <ScreenFrame>
+      {dragging ? <DropHint /> : null}
       <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
         <Window
           title={title}

@@ -7,6 +7,13 @@ import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMo
 import type { ThemeMode } from "@/theme/themes";
 import { kv } from "./kv";
 
+export type RetroTitle = "noroshi" | "classic";
+export type PhotoSource = "follow" | "global" | "pictures" | "videos";
+/** レトロ表示で選べるデスクトップの色（青緑・夜・いまの薄紫） */
+export const RETRO_DESKS = ["#008080", "#3a2f5c", "#f1eef5"] as const;
+/** 見終わったストーリーを覚えておく数 */
+const SEEN_STORIES_MAX = 500;
+
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 /** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
 export const MAX_ALERT_WORDS = 10;
@@ -61,6 +68,21 @@ type Prefs = {
   /** ♥ ボタン 1 回で送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
   quickReaction: { label: string; url?: string };
   setQuickReaction: (r: { label: string; url?: string }) => void;
+  /** Mac 版：昔の Windows 風の見た目（投稿を窓で見せる）。Mac 版でだけ効く */
+  retro: boolean;
+  setRetro: (on: boolean) => void;
+  /** Mac 版のレトロ表示：タイトルバーの色（のろし色・クラシック） */
+  retroTitle: RetroTitle;
+  setRetroTitle: (t: RetroTitle) => void;
+  /** Mac 版のレトロ表示：デスクトップ（背景）の色 */
+  retroDesk: string;
+  setRetroDesk: (c: string) => void;
+  /** 写真の画面：どこから集めるか */
+  photoSource: PhotoSource;
+  setPhotoSource: (s: PhotoSource) => void;
+  /** ストーリーで見終わった投稿の id（新しい順、上限あり） */
+  seenStories: string[];
+  markStorySeen: (id: string) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
@@ -118,6 +140,17 @@ export const usePrefs = create<Prefs>()(
       setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
       quickReaction: { label: "+" },
       setQuickReaction: (quickReaction) => set({ quickReaction }),
+      retro: true,
+      setRetro: (retro) => set({ retro }),
+      retroTitle: "noroshi",
+      setRetroTitle: (retroTitle) => set({ retroTitle }),
+      retroDesk: RETRO_DESKS[0],
+      setRetroDesk: (retroDesk) => set({ retroDesk }),
+      photoSource: "follow",
+      setPhotoSource: (photoSource) => set({ photoSource }),
+      seenStories: [],
+      markStorySeen: (id) =>
+        set((s) => (s.seenStories.includes(id) ? s : { seenStories: [id, ...s.seenStories].slice(0, SEEN_STORIES_MAX) })),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       setThemeMode: (themeMode) => set({ themeMode }),

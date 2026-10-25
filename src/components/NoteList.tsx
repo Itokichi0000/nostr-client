@@ -14,7 +14,9 @@ import { useMuteFilter } from "@/nostr/mute";
 import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
+import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
+import { useRetro } from "./retro/bevel";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
@@ -132,6 +134,8 @@ type Props = {
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute, readMarkId }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
+  const retro = useRetro();
+  const desk = usePrefs((s) => s.retroDesk);
   // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
@@ -278,7 +282,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={retro ? { backgroundColor: desk } : undefined} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <FlashList
         maxItemsInRecyclePool={RECYCLE_POOL}
         // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
@@ -296,7 +300,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         extraData={`${boundary}:${selected}:${markIndex}`}
         onViewableItemsChanged={readMarkId ? onViewable : undefined}
         getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
-        ItemSeparatorComponent={DashedLine}
+        // レトロ表示（Mac 版）は投稿が窓なので、区切り線は引かない（窓のまわりのすき間で分ける）
+        ItemSeparatorComponent={retro ? undefined : DashedLine}
         ListHeaderComponent={header}
         // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
         maintainVisibleContentPosition={{ disabled: true }}

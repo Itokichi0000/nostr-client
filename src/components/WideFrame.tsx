@@ -19,6 +19,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
+import { useRetro } from "./retro/bevel";
+import { RetroFrame } from "./retro/RetroFrame";
 import { Landscape, skyAt } from "./SkyHeader";
 import { FlameButton } from "./TabBar";
 import { Txt } from "./Txt";
@@ -213,6 +215,14 @@ function RightRail() {
 /** 広い画面なら左のメニュー・真ん中の列・右の空で包む（nav が false のとき＝ログイン前は真ん中の列だけ）。狭ければそのまま */
 export function WideFrame({ children, nav }: { children: ReactNode; nav: boolean }) {
   const { wide, xwide } = useWide();
+  const retro = useRetro();
+  if (retro) {
+    return (
+      <RetroFrame nav={nav} accounts={<AccountSwitcher />}>
+        {children}
+      </RetroFrame>
+    );
+  }
   if (!wide) return <>{children}</>;
   return (
     <View className="flex-1 flex-row justify-center bg-page">

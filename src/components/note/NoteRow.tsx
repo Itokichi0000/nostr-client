@@ -18,6 +18,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
+import { useRetro } from "../retro/bevel";
+import { RetroNote } from "../retro/RetroNote";
 import { Bump } from "../motion";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
@@ -79,7 +81,7 @@ function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number })
 }
 
 /** アイコン（押すとプロフィール） */
-function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
+export function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
   const profile = useProfileValue(pubkey);
   return (
     <Pressable
@@ -121,7 +123,7 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
 const AVATAR = 44;
 const GUTTER = 10;
 
-function ReplyContext({ event }: { event: NDKEvent }) {
+export function ReplyContext({ event }: { event: NDKEvent }) {
   const tag = getReplyTag(event);
   // 返信先の人：e タグに作者が書いてあればそれ、なければ最後の p タグ（返信先の作者は最後に付けるのがふつう）
   const others = event.tags.filter((t) => t[0] === "p" && t[1] && t[1] !== event.pubkey).map((t) => t[1]);
@@ -500,9 +502,14 @@ function verifyInner(check: NDKEvent): boolean {
   return ok;
 }
 
-function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: string[] }) {
+/**
+ * リポストの中の投稿（中身の JSON の署名を確かめて使い、入っていなければ e タグから取りに行く）。
+ * repost が null なら何もしない。未取得は undefined、見つからなければ null
+ */
+export function useRepostInner(repost: NDKEvent | null): { inner: NDKEvent | null | undefined; targetId?: string } {
   // リポストの中身は content の JSON。入っていなければ e タグから取りに行く
   const embedded = useMemo(() => {
+    if (!repost) return null;
     try {
       const raw = JSON.parse(repost.content);
       if (raw?.id && raw?.pubkey && raw?.kind === NDKKind.Text) {
@@ -517,26 +524,31 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
     return null;
   }, [repost]);
   // 中身が入っていなければ e タグから取りに行く（リレーの手がかりと作者があれば使う）
-  const eTag = repost.tags.find((t) => t[0] === "e" && t[1]);
+  const eTag = repost?.tags.find((t) => t[0] === "e" && t[1]);
   const targetRef = eTag
     ? eTag[2] || eTag[4]
-      ? nip19.neventEncode({ id: eTag[1], relays: eTag[2] ? [eTag[2]] : [], author: eTag[4] || repost.tagValue("p") })
+      ? nip19.neventEncode({ id: eTag[1], relays: eTag[2] ? [eTag[2]] : [], author: eTag[4] || repost?.tagValue("p") })
       : eTag[1]
     : undefined;
   const fetched = useFetchEvent(embedded || !targetRef ? false : targetRef);
-  const inner = embedded ?? fetched;
+  const inner = repost ? (embedded ?? fetched) : undefined;
   const me = useAccount((s) => s.pubkey);
 
   useEffect(() => {
     if (inner) watchStats([inner.id], me);
   }, [inner, me]);
+  return { inner, targetId: eTag?.[1] };
+}
+
+function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: string[] }) {
+  const { inner, targetId } = useRepostInner(repost);
 
   return (
     <View className="gap-[6px]">
       <RepostHeader
         reposters={reposters.length > 0 ? reposters : [repost.pubkey]}
         createdAt={repost.created_at}
-        targetId={eTag?.[1]}
+        targetId={targetId}
       />
       {inner ? (
         <InnerNote event={inner} />
@@ -549,7 +561,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
   );
 }
 
-type RowProps = {
+export type RowProps = {
   event: NDKEvent;
   highlight?: boolean;
   /** 同じ投稿をリポストした人（新しい順）。リポストの行だけ */
@@ -564,7 +576,22 @@ const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKin
 
 /** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
 export const NoteRow = memo(
-  function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
+  function NoteRow(props: RowProps) {
+    // Mac 版のレトロ表示：投稿を昔の Windows の窓で見せる
+    const retro = useRetro();
+    if (retro) return <RetroNote {...props} />;
+    return <ModernNoteRow {...props} />;
+  },
+  (a, b) =>
+    a.event === b.event &&
+    a.highlight === b.highlight &&
+    a.hideReplyContext === b.hideReplyContext &&
+    a.focus === b.focus &&
+    a.selected === b.selected &&
+    (a.reposters ?? []).join() === (b.reposters ?? []).join(),
+);
+
+function ModernNoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
     countRender("NoteRow");
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
@@ -618,12 +645,4 @@ export const NoteRow = memo(
         )}
       </Pressable>
     );
-  },
-  (a, b) =>
-    a.event === b.event &&
-    a.highlight === b.highlight &&
-    a.hideReplyContext === b.hideReplyContext &&
-    a.focus === b.focus &&
-    a.selected === b.selected &&
-    (a.reposters ?? []).join() === (b.reposters ?? []).join(),
-);
+}
