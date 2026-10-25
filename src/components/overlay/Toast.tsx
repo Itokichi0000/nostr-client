@@ -54,7 +54,7 @@ export function ToastHost() {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + lift, zIndex: 1000, alignItems: "center" }}
+      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + lift, zIndex: 40, alignItems: "center" }}
     >
       <PopIn key={t.id}>
         <View

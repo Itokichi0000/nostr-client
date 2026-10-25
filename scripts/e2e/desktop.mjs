@@ -66,11 +66,7 @@ function send(event) {
     socket.send(JSON.stringify(["EVENT", event]));
   });
 }
-const publish = async (u, t) => {
-  const e = finalizeEvent({ created_at: now(), content: "", tags: [], ...t }, u.sk);
-  await send(e);
-  return e;
-};
+const publish = (u, t) => send(finalizeEvent({ created_at: now(), content: "", tags: [], ...t }, u.sk));
 function query(filter) {
   const id = `q${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve) => {
@@ -211,124 +207,6 @@ test("Mac 版：見ていないあいだに届いた DM を Mac の通知で知�
   await until(async () => (await app.evaluate(() => global.__noroshi.notifications)).some((n) => n.title.includes("DM")), "Mac の通知を頼まない");
   const notes = await app.evaluate(() => global.__noroshi.notifications);
   if (notes.some((n) => n.body.includes("こっそり届いた本文"))) throw new Error("通知に DM の本文を出している");
-});
-
-// ─── レトロ表示（Mac 版だけ）─────────────────────────────────
-
-/** テスト用の写真（https の URL を、色の付いた SVG で返す。作業環境から外へはつながないので） */
-const PICTURE_HOST = "https://img.noroshi.test";
-const picture = (name) => `${PICTURE_HOST}/${name}.png`;
-async function servePictures(app) {
-  await app.context().route(`${PICTURE_HOST}/**`, (route) => {
-    const name = route.request().url().split("/").pop();
-    let h = 0;
-    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},80%,70%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},70%,45%)"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><circle cx="560" cy="200" r="90" fill="rgba(255,255,255,0.55)"/><path d="M0 600 L220 330 L400 520 L560 380 L800 600Z" fill="rgba(0,0,0,0.28)"/></svg>`;
-    return route.fulfill({ status: 200, contentType: "image/svg+xml", body: svg });
-  });
-}
-
-/** 自分（me）が friend をフォローし、friend が写真つきの投稿をした状態でログインする */
-async function withFriendPhoto(page, app, { me, friend, text = "夕焼けがきれい" }) {
-  await servePictures(app);
-  await publish(friend, { kind: 0, created_at: now() - 120, content: JSON.stringify({ name: friend.name }) });
-  await publish(me, { kind: 3, created_at: now() - 120, tags: [["p", friend.pk]] });
-  const note = await publish(friend, { kind: 1, created_at: now() - 60, content: `${text}\n${picture(friend.name)}` });
-  await loginWithKey(page, me);
-  return note;
-}
-
-test("レトロ表示：投稿を窓で出し、ことばのスタンプをスタンプ帳から送れる", async ({ page, app }) => {
-  const me = user("retro-me");
-  const friend = user("retro-friend");
-  const note = await withFriendPhoto(page, app, { me, friend });
-  // 窓のタイトル（名前 — 写真のファイル名）と、＿（たたむ）のボタン
-  await until(() => visible(page, `${friend.name} — ${friend.name}.png`), "投稿が窓で出ない");
-  await page.getByLabel("スタンプ帳を開いてスタンプを送る").first().click();
-  await until(() => visible(page, "スタンプ帳.exe"), "スタンプ帳が開かない");
-  await page.getByRole("tab", { name: "ことば" }).click();
-  await page.getByLabel("かわいい を送る").click();
-  await until(
-    async () => (await query({ kinds: [7], authors: [me.pk], "#e": [note.id] })).some((e) => e.content === "かわいい"),
-    "スタンプ帳で選んだスタンプが送られない",
-  );
-  // 送ったスタンプは、投稿の下に絵（文字のスタンプ）で出て、自分が押したものとして示す
-  await until(() => page.getByLabel(/かわいい 1件、自分も反応済み/).count().then((n) => n > 0), "送ったスタンプが投稿の下に出ない");
-});
-
-test("写真：写真のある投稿だけをタイルで並べ、押すと大きく見られる", async ({ page, app }) => {
-  const me = user("photos-me");
-  const friend = user("photos-friend");
-  await withFriendPhoto(page, app, { me, friend });
-  await publish(friend, { kind: 1, created_at: now() - 30, content: "文字だけの投稿" });
-  await page.getByLabel("写真", { exact: true }).first().click();
-  await until(() => page.getByLabel(`${friend.name}の写真。押すと大きく見る`).count().then((n) => n > 0), "写真のタイルが出ない");
-  if (await visible(page, "文字だけの投稿")) throw new Error("写真のない投稿まで並べている");
-  await page.getByLabel(`${friend.name}の写真。押すと大きく見る`).first().click();
-  await until(() => page.getByLabel("ブラウザで開く").count().then((n) => n > 0), "押しても大きく見られない");
-});
-
-test("ストーリー：写真を上げた人がホームのストーリーの列に出て、開くと見られ、DM で返信できる", async ({ page, app }) => {
-  const me = user("story-me");
-  const friend = user("story-friend");
-  await withFriendPhoto(page, app, { me, friend, text: "ストーリーの写真" });
-  const tile = page.getByLabel(new RegExp(`${friend.name}のストーリー、1 枚、まだ見ていません`));
-  await until(() => tile.count().then((n) => n > 0), "ストーリーの列に出ない");
-  await tile.first().click();
-  await until(() => visible(page, `ストーリー — ${friend.name}`), "ストーリーの窓が開かない");
-  await page.getByLabel("ストーリーに DM で返信").fill("すてき！");
-  await page.getByLabel("DM で返信を送る").click();
-  await until(async () => (await query({ kinds: [1059], "#p": [friend.pk] })).length > 0, "ストーリーへの返信が DM で届かない");
-  // 見たストーリーは「まだ見ていません」でなくなる
-  await page.keyboard.press("Escape");
-  await until(() => page.getByLabel(`${friend.name}のストーリー、1 枚`, { exact: true }).count().then((n) => n > 0), "見たのに、まだ見ていない印が残る");
-});
-
-test("ほかのアプリの広場：ブリッジで届いた Mastodon・Bluesky の投稿を分けて出す", async ({ page, app }) => {
-  const me = user("plaza-me");
-  const fedi = user("plaza-fedi");
-  const bsky = user("plaza-bsky");
-  const plain = user("plaza-plain");
-  await publish(fedi, { kind: 1, content: "Mastodon からこんにちは", tags: [["proxy", "https://mastodon.social/users/alice/statuses/1", "activitypub"]] });
-  await publish(bsky, { kind: 1, content: "Bluesky からこんにちは", tags: [["proxy", "https://bsky.brid.gy/convert/ap/at://did:plc:abc/app.bsky.feed.post/3k", "activitypub"]] });
-  await publish(plain, { kind: 1, content: "ふつうの Nostr の投稿" });
-  await loginWithKey(page, me);
-  await page.getByLabel("ほかのアプリの広場", { exact: true }).first().click();
-  await until(() => visible(page, "Mastodon からこんにちは"), "Fediverse の投稿が出ない");
-  if (await visible(page, "ふつうの Nostr の投稿")) throw new Error("ブリッジを通っていない投稿まで出している");
-  if (await visible(page, "Bluesky からこんにちは")) throw new Error("Bluesky の投稿が Fediverse に混ざっている");
-  await page.getByRole("tab", { name: "Bluesky" }).click();
-  await until(() => visible(page, "Bluesky からこんにちは"), "Bluesky の投稿が出ない");
-});
-
-test("投稿画面：Finder から落とした写真を Blossom に上げて添付する", async ({ page, app }) => {
-  const me = user("drop-me");
-  await loginWithKey(page, me);
-  // Blossom サーバーのまね（受け取ったファイルのハッシュの URL を返す）
-  let uploaded = 0;
-  await app.context().route("https://blossom.band/**", (route) => {
-    const req = route.request();
-    if (req.method() !== "PUT") return route.fulfill({ status: 404, body: "" });
-    uploaded += 1;
-    const hash = req.headers()["x-sha-256"];
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: `https://blossom.band/${hash}.png`, sha256: hash, type: "image/png", size: 3 }) });
-  });
-  await page.goto(`${ORIGIN}/compose`);
-  await page.locator("textarea").first().fill("落とした写真");
-  await page.evaluate(() => {
-    const file = new File([new Uint8Array([137, 80, 78])], "finder.png", { type: "image/png" });
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt }));
-    window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, cancelable: true }));
-  });
-  await until(async () => (await page.locator("textarea").first().inputValue()).includes("https://blossom.band/"), "落とした写真が添付されない");
-  if (uploaded !== 1) throw new Error(`アップロードが ${uploaded} 回`);
-  await page.getByText("のろしを上げる").last().click();
-  await until(
-    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "imeta")),
-    "添付した写真の imeta タグが投稿に付かない",
-  );
 });
 
 // ─── 実行 ─────────────────────────────────────────────────

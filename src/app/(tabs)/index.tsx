@@ -10,8 +10,6 @@ import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
-import { SUNKEN, useRetro } from "@/components/retro/bevel";
-import { StoryBar } from "@/components/retro/StoryBar";
 import { NoteList } from "@/components/NoteList";
 import { SkyHeader } from "@/components/SkyHeader";
 import { TextField } from "@/components/TextField";
@@ -143,7 +141,6 @@ const noReplies = (e: NDKEvent) => {
 
 export default function FeedScreen() {
   const me = useAccount((s) => s.pubkey);
-  const retro = useRetro();
   const follows = useFollows();
   const relays = useRelayCount();
   const devMode = usePrefs((s) => s.relayMode === "dev");
@@ -242,7 +239,7 @@ export default function FeedScreen() {
   );
 
   return (
-    <View className={retro ? "flex-1" : "flex-1 bg-panel"}>
+    <View className="flex-1 bg-panel">
       <SkyHeader
         compact={compact}
         lit={Math.min(relays, total)}
@@ -296,20 +293,7 @@ export default function FeedScreen() {
           feed={notes}
           onScrolled={onScrolled}
           readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
-          header={
-            retro ? (
-              <>
-                <StoryBar />
-                {feed === "follow" ? (
-                  <View style={{ marginHorizontal: 14, marginTop: 4, marginBottom: 6, paddingTop: 8, backgroundColor: "#ffffff", boxShadow: SUNKEN }}>
-                    <Campfires fires={fires} />
-                  </View>
-                ) : null}
-              </>
-            ) : feed === "follow" ? (
-              <Campfires fires={fires} />
-            ) : undefined
-          }
+          header={feed === "follow" ? <Campfires fires={fires} /> : undefined}
           only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
           emptyText={
             feed === "follow"

@@ -10,8 +10,6 @@ import type { ImageMeta } from "@/lib/content";
 import { shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
-import { FACE, RAISED, SUNKEN, useRetro } from "../retro/bevel";
-import { DotText } from "../retro/Retro";
 import { Txt } from "../Txt";
 
 export type Img = { url: string; meta?: ImageMeta };
@@ -125,124 +123,14 @@ function Tile({
   );
 }
 
-/** レトロ表示の画像の 1 枚：窪みの枠に入れて、地いっぱいに切り抜く。badge は左上（何枚目か）・右下（残りの枚数） */
-function RetroTile({ img, onPress, label, badge, more, style }: { img: Img; onPress: () => void; label: string; badge?: string; more?: string; style?: object }) {
-  const [failed, setFailed] = useState(() => failedUrls.has(img.url));
-  return (
-    <Pressable
-      accessibilityRole="imagebutton"
-      accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
-      onPress={() => (failed ? openUrl(img.url) : onPress())}
-      style={[{ backgroundColor: "#ffffff", padding: 2, boxShadow: SUNKEN }, style]}
-    >
-      <View style={{ flex: 1, overflow: "hidden", backgroundColor: "#dcd6e4", alignItems: "center", justifyContent: "center" }}>
-        {failed ? (
-          <DotText style={{ fontSize: 12, textAlign: "center", paddingHorizontal: 8 }}>
-            画像を読み込めませんでした{"\n"}
-            {fileName(img.url)}
-          </DotText>
-        ) : (
-          <Image
-            source={img.url}
-            placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
-            style={{ width: "100%", height: "100%" }}
-            contentFit="cover"
-            transition={0}
-            recyclingKey={img.url}
-            onLoad={(e) => {
-              const { width, height } = e.source;
-              if (width > 0 && height > 0) ratios.set(img.url, width / height);
-            }}
-            onError={() => {
-              failedUrls.add(img.url);
-              setFailed(true);
-            }}
-          />
-        )}
-        {badge ? (
-          <View style={{ position: "absolute", left: 6, top: 6, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: FACE, boxShadow: RAISED }}>
-            <DotText style={{ fontSize: 12 }}>{badge}</DotText>
-          </View>
-        ) : null}
-        {more ? (
-          <View style={{ position: "absolute", right: 6, bottom: 6, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: FACE, boxShadow: RAISED }}>
-            <DotText style={{ fontSize: 13 }}>{more}</DotText>
-          </View>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-}
-
-/**
- * レトロ表示（Mac 版）の画像の並べ方（Misskey と同じ形）：1 枚は縦横比どおり大きく、2 枚は横に 2 つ、
- * 3 枚は左に大きく 1 枚・右に縦に 2 枚、4 枚以上は 2×2（残りの枚数を右下に）
- */
-function RetroMosaic({ images, open }: { images: Img[]; open: (i: number) => void }) {
-  const n = images.length;
-  const label = (i: number) => `画像 ${i + 1}/${n}。押すと大きく見る`;
-  if (n === 1) {
-    const r = Math.min(MAX_RATIO, Math.max(MIN_RATIO, knownRatio(images[0]) ?? DEFAULT_RATIO));
-    return <RetroTile img={images[0]} onPress={() => open(0)} label="画像。押すと大きく見る" style={{ aspectRatio: r, maxHeight: 560 }} />;
-  }
-  if (n === 2) {
-    return (
-      <View style={{ flexDirection: "row", gap: 6, height: 300 }}>
-        {images.map((img, i) => (
-          <RetroTile key={img.url + i} img={img} onPress={() => open(i)} label={label(i)} badge={`${i + 1} / ${n}`} style={{ flex: 1 }} />
-        ))}
-      </View>
-    );
-  }
-  if (n === 3) {
-    return (
-      <View style={{ flexDirection: "row", gap: 6, height: 420 }}>
-        <RetroTile img={images[0]} onPress={() => open(0)} label={label(0)} badge={`1 / ${n}`} style={{ flex: 2 }} />
-        <View style={{ flex: 1, gap: 6 }}>
-          {images.slice(1).map((img, i) => (
-            <RetroTile key={img.url + i} img={img} onPress={() => open(i + 1)} label={label(i + 1)} style={{ flex: 1 }} />
-          ))}
-        </View>
-      </View>
-    );
-  }
-  const shown = images.slice(0, 4);
-  const rest = n - shown.length;
-  return (
-    <View style={{ gap: 6 }}>
-      {[0, 2].map((row) => (
-        <View key={row} style={{ flexDirection: "row", gap: 6, height: 220 }}>
-          {shown.slice(row, row + 2).map((img, j) => {
-            const i = row + j;
-            return (
-              <RetroTile
-                key={img.url + i}
-                img={img}
-                onPress={() => open(i)}
-                label={label(i)}
-                badge={i === 0 ? `1 / ${n}` : undefined}
-                more={i === 3 && rest > 0 ? `+${rest}` : undefined}
-                style={{ flex: 1 }}
-              />
-            );
-          })}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 /** 投稿内の画像。1 枚なら縦横比どおり、2 枚以上は 2 列のマス目。タップで全体表示 */
 export function Gallery({ images }: { images: Img[] }) {
   const [viewer, setViewer] = useState<number | null>(null);
   const [, setTick] = useState(0);
   const open = (i: number) => setViewer(i);
-  const retro = useRetro();
 
   let body;
-  if (retro) {
-    body = <RetroMosaic images={images} open={open} />;
-  } else if (images.length === 1) {
+  if (images.length === 1) {
     const r = knownRatio(images[0]) ?? DEFAULT_RATIO;
     body = (
       <View className="flex-row">

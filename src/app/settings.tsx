@@ -27,8 +27,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
-import { isDesktop } from "@/lib/desktop";
-import { MAX_ALERT_WORDS, NOTIFY_TYPES, RETRO_DESKS, usePrefs, type NotifyType, type RetroTitle } from "@/lib/prefs";
+import { MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
@@ -88,12 +87,6 @@ const NOTIFY_LABEL: Record<NotifyType, string> = {
 };
 
 /** オン・オフのスイッチ。hint は名前の下に出す 1 行の説明 */
-const RETRO_TITLES: { id: RetroTitle; label: string }[] = [
-  { id: "noroshi", label: "のろしのオレンジ" },
-  { id: "classic", label: "昔の紺色" },
-];
-const RETRO_DESK_NAMES = ["昔の青緑", "夜の紫", "淡いラベンダー"];
-
 function OnOff({ value, onChange, label, hint }: { value: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <Pressable
@@ -401,46 +394,6 @@ export default function SettingsScreen() {
                 ))}
               </View>
             </Group>
-
-            {isDesktop() ? (
-              <Group title="Mac の画面（レトロ表示）" icon="image">
-                <OnOff
-                  label="昔の Windows の窓で見る"
-                  hint="投稿を 1 つずつ窓で出し、写真とスタンプの絵を大きく。写真・ストーリー・ほかのアプリの広場もここから"
-                  value={prefs.retro}
-                  onChange={prefs.setRetro}
-                />
-                {prefs.retro ? (
-                  <>
-                    <Txt className="text-[13px] font-bold">タイトルバーの色</Txt>
-                    <View className="flex-row flex-wrap gap-[6px]">
-                      {RETRO_TITLES.map((t) => (
-                        <Button
-                          key={t.id}
-                          label={t.label}
-                          variant={prefs.retroTitle === t.id ? "selected" : "outline"}
-                          accessibilityState={{ selected: prefs.retroTitle === t.id }}
-                          onPress={() => prefs.setRetroTitle(t.id)}
-                        />
-                      ))}
-                    </View>
-                    <Txt className="text-[13px] font-bold">デスクトップの色</Txt>
-                    <View className="flex-row flex-wrap gap-[10px]">
-                      {RETRO_DESKS.map((c, i) => (
-                        <Pressable
-                          key={c}
-                          accessibilityRole="button"
-                          accessibilityLabel={`デスクトップの色 ${RETRO_DESK_NAMES[i] ?? c}`}
-                          accessibilityState={{ selected: prefs.retroDesk === c }}
-                          onPress={() => prefs.setRetroDesk(c)}
-                          style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: c, borderWidth: prefs.retroDesk === c ? 3 : 1, borderColor: prefs.retroDesk === c ? "#ff7a2f" : "#c9c2d6" }}
-                        />
-                      ))}
-                    </View>
-                  </>
-                ) : null}
-              </Group>
-            ) : null}
 
             <Group title="いいね" icon="heart">
               <View className="flex-row items-center gap-[10px]">

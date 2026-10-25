@@ -17,7 +17,6 @@ import {
   type Block,
   type InlineSegment,
 } from "@/lib/content";
-import { mediaFromTags, PICTURE_KIND, VIDEO_KINDS } from "@/lib/media";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
@@ -33,8 +32,6 @@ import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { BodyText, Txt, type Tone } from "../Txt";
-import { useRetro } from "../retro/bevel";
-import { RetroSensitive } from "../retro/RetroSensitive";
 import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -324,7 +321,7 @@ function BlockView({
 }
 
 type Props = {
-  event: Pick<NDKEvent, "content" | "tags"> & { kind?: number };
+  event: Pick<NDKEvent, "content" | "tags">;
   /** タイムラインでは長い投稿を折りたたむ */
   collapse?: boolean;
   /** 通知の一覧など、文を何行かだけ見せるとき（画像などのブロックは出さない） */
@@ -350,26 +347,12 @@ export const NoteContent = memo(function NoteContent({
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
   const [revealed, setRevealed] = useState(false);
-  const kind = event.kind;
-  const all = useMemo(() => {
-    const out = toBlocks(parseContent(event.content, event.tags));
-    // 写真アプリの写真（kind 20）・短い動画（kind 21・22）は、写真・動画が本文ではなく imeta タグに入る。写真を先頭に出す
-    if (kind !== PICTURE_KIND && (kind === undefined || !VIDEO_KINDS.includes(kind))) return out;
-    const have = new Set(out.flatMap((b) => (b.type === "images" ? b.images.map((i) => i.url) : b.type === "video" ? [b.url] : [])));
-    const tagged = mediaFromTags(event.tags);
-    const images = tagged.images.filter((i) => !have.has(i.url)).map((i) => ({ type: "image" as const, url: i.url, meta: i.meta }));
-    const videos = tagged.videos.filter((v) => !have.has(v.url)).map((v) => ({ type: "video" as const, url: v.url }));
-    return [...(images.length > 0 ? [{ type: "images" as const, images }] : []), ...videos, ...out];
-  }, [event.content, event.tags, kind]);
-  const retro = useRetro();
+  const all = useMemo(() => toBlocks(parseContent(event.content, event.tags)), [event.content, event.tags]);
   const { blocks, truncated } = useMemo(
     () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
     [all, collapse, expanded],
   );
 
-  if (warning !== null && !revealed && retro) {
-    return <RetroSensitive reason={warning} onReveal={() => setRevealed(true)} />;
-  }
   if (warning !== null && !revealed) {
     return (
       <Pressable

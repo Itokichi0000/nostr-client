@@ -15,8 +15,6 @@ module.exports = {
         // iPhone 版は同梱の TTF（先頭の名前）。Web 版は Google Fonts の "M PLUS Rounded 1c"（public/index.html で読む）に落ちる
         round: ["MPLUSRounded1c_800ExtraBold", '"M PLUS Rounded 1c"', "sans-serif"],
         "round-bold": ["MPLUSRounded1c_700Bold", '"M PLUS Rounded 1c"', "sans-serif"],
-        // Mac 版のレトロ表示（昔の Windows 風）のドットの書体。Google Fonts の DotGothic16（public/index.html で読む）
-        dot: ['"DotGothic16"', "sans-serif"],
       },
     },
   },

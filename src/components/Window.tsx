@@ -3,8 +3,6 @@ import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "./icons/Icon";
-import { useRetro } from "./retro/bevel";
-import { RetroButton, RetroWindow } from "./retro/Retro";
 import { Txt } from "./Txt";
 
 type Props = {
@@ -24,25 +22,7 @@ type Props = {
 /** 画面の枠：上に見出し（ステータスバーの分をあける）、下にパネルの地の本体 */
 export function Window({ title, status, onClose, right, bare, children }: Props) {
   const insets = useSafeAreaInsets();
-  const retro = useRetro();
   if (bare) return <View className="flex-1 bg-panel">{children}</View>;
-  if (retro) {
-    // Mac 版のレトロ表示：画面ごとに昔の Windows の窓にする（戻るは左の「← 戻る」）
-    return (
-      <RetroWindow title={status ? `${title} — ${status}` : title} shadow={false} onClose={onClose} closeLabel="閉じて戻る" style={{ flex: 1 }}>
-        {onClose || right ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 3, paddingVertical: 4 }}>
-            {onClose ? <RetroButton label="← 戻る" a11y="戻る" onPress={onClose} /> : null}
-            <View style={{ flex: 1 }} />
-            {right}
-          </View>
-        ) : null}
-        <View className="flex-1 bg-panel" style={{ marginTop: 2 }}>
-          {children}
-        </View>
-      </RetroWindow>
-    );
-  }
   return (
     <View className="flex-1 bg-panel">
       <View className="border-b border-line bg-panel" style={{ paddingTop: insets.top }}>
