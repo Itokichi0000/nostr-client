@@ -588,6 +588,63 @@ test("画像の全画面表示で Esc を押すと、全画面だけが閉じる
   return page;
 });
 
+test("フォローの人の写真つき投稿が自動でのろしに並び、見ると灰色の輪になる（写真なし・返信・ミュート・フォロー外は出ない）", async () => {
+  const me = user("e2e-story-me");
+  const friend = user("e2e-story-friend");
+  const later = user("e2e-story-later");
+  const plain = user("e2e-story-plain");
+  const replier = user("e2e-story-reply");
+  const muted = user("e2e-story-muted");
+  const stranger = user("e2e-story-stranger");
+  for (const u of [friend, later, plain, replier, muted, stranger]) await profile(u);
+  await contacts(me, [friend, later, plain, replier, muted]);
+  const img = (n) => `${BASE}/e2e/icon-${n}.png`;
+  const first = await note(friend, `朝の空 ${img(192)} ${img(512)}`, 600);
+  await note(friend, `夕方の空 ${img(192)}`, 300);
+  await note(plain, "写真のない投稿", 200);
+  await publish(replier, { kind: 1, created_at: now() - 200, content: `返信の写真 ${img(192)}`, tags: [["e", first.id, "", "root"], ["p", friend.pk]] });
+  await note(muted, `ミュートした人の写真 ${img(192)}`, 200);
+  await note(stranger, `フォロー外の写真 ${img(192)}`, 200);
+  // 24 時間より前の写真は並ばない
+  await note(later, `きのうの写真 ${img(192)}`, 90_000);
+
+  const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
+  const bubble = (u) => page.getByLabel(new RegExp(`^${u.name}ののろし`));
+  await until(async () => (await bubble(friend).count()) > 0, "写真つきの投稿がのろしに並ばない", 15_000);
+  const label = await bubble(friend).first().getAttribute("aria-label");
+  if (!label?.includes("写真 3 枚、まだ見ていません")) throw new Error(`のろしの数・輪が違う：${label}`);
+  await sleep(1500);
+  for (const u of [plain, replier, muted, stranger, later]) {
+    if ((await bubble(u).count()) > 0) throw new Error(`${u.name} がのろしに並んだ`);
+  }
+
+  // 押すと全画面で、古い写真から順に → でめくる。最後まで見ると閉じて、灰色の輪になる
+  await bubble(friend).first().click();
+  await until(() => visible(page, "朝の空"), "のろしを開いても本文が出ない");
+  await until(async () => (await page.getByLabel(/^写真 1\/3/).count()) > 0, "1 枚目から始まらない");
+  await page.keyboard.press("ArrowRight");
+  await until(async () => (await page.getByLabel(/^写真 2\/3/).count()) > 0, "→ で次の写真にならない");
+  await page.keyboard.press("ArrowRight");
+  await until(() => visible(page, "夕方の空"), "次の投稿の写真にならない");
+  await page.keyboard.press("ArrowRight");
+  await until(async () => (await page.getByLabel(/^写真 \d\/3/).count()) === 0, "最後まで見ても閉じない");
+  await until(
+    async () => !(await bubble(friend).first().getAttribute("aria-label"))?.includes("まだ見ていません"),
+    "見終わっても灰色の輪にならない",
+  );
+
+  // 開いているあいだに写真の投稿（NIP-68 の kind 20）が届いたら、そのまま列に加わる
+  await publish(later, { kind: 20, content: "いまの写真", tags: [["imeta", `url ${img(512)}`, "m image/png"], ["title", "いま"]] });
+  await until(async () => (await bubble(later).count()) > 0, "新しい写真の投稿が列に加わらない");
+  if (!(await bubble(later).first().getAttribute("aria-label"))?.includes("まだ見ていません")) throw new Error("新しい写真が見ていない印にならない");
+
+  // 開き直しても、見た印は残る
+  await page.reload();
+  await until(async () => (await bubble(friend).count()) > 0, "開き直すとのろしが出ない", 15_000);
+  if ((await bubble(friend).first().getAttribute("aria-label"))?.includes("まだ見ていません")) throw new Error("開き直すと見た印が消えた");
+  return page;
+});
+
 test("ミュートした人のプロフィールでは投稿を隠し、「表示する」で見られる", async () => {
   const me = user("e2e-muter");
   const other = user("e2e-noisy");
@@ -1224,6 +1281,18 @@ test("本物の投稿の署名だけ壊した写しが届いても、本物は�
   await until(async () => page.url().includes("/user/"), "友だちのページに移らない", 10_000);
   await sleep(3000);
   if (!(await visible(page, "消されたくない投稿"))) throw new Error("署名だけ壊した写しで、本物の投稿が消えた");
+  return page;
+});
+
+test("偽の署名を 3 つ送ってきたリレーは切る（同じ偽物を何度数えても 1 つ）", async () => {
+  const me = user("e2e-forger-me");
+  const friend = user("e2e-forger-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  // 1 つ目の偽物はホーム・のろし・プロフィールの購読がそれぞれ受け取るが、1 つと数える（上の「署名だけ壊した写し」で切らないことを確かめている）
+  for (let i = 0; i < 3; i++) await sendRaw(forge(friend, { kind: 1, created_at: now() - 60 - i, content: `偽物 ${i} ${BASE}/e2e/icon-192.png` }));
+  const page = await open(me);
+  await until(() => visible(page, "偽の署名のイベントを送ってきたので"), "偽物を 3 つ送ってきたリレーを切らない", 15_000);
   return page;
 });
 

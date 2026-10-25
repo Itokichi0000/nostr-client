@@ -20,6 +20,7 @@ import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
 import { stopStatuses, watchStatuses } from "./status";
+import { refreshStories, stopStories, watchStories } from "./stories";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
 
@@ -89,6 +90,12 @@ export function Services() {
     watchStatuses([me, ...follows]);
   }, [me, follows]);
 
+  // のろし：フォローしている人と自分の、この 24 時間の写真つきの投稿
+  useEffect(() => {
+    if (!me) return stopStories();
+    watchStories([me, ...follows]);
+  }, [me, follows]);
+
   // ピン留め・ブックマーク・絵文字のリスト
   useEffect(() => {
     if (!me) return;
@@ -141,6 +148,7 @@ export function Services() {
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
         markResumed();
         refreshAlerts();
+        refreshStories();
         resumeDms();
       }
       hiddenAt = 0;
@@ -148,8 +156,15 @@ export function Services() {
     return () => sub.remove();
   }, []);
 
-  // アプリを開いたままリレーの接続が切れて戻ったときも、通知の購読を作り直す（DM は store が自分で受ける）
-  useEffect(() => onReconnect(refreshAlerts), []);
+  // アプリを開いたままリレーの接続が切れて戻ったときも、通知とのろしの購読を作り直す（DM は store が自分で受ける）
+  useEffect(
+    () =>
+      onReconnect(() => {
+        refreshAlerts();
+        refreshStories();
+      }),
+    [],
+  );
 
   // 通知サーバーが見張るリレー：自分の読み込みリレー（NIP-65）＋ DM 用リレー（kind 10050）
   const watchRelays = useMemo(() => {

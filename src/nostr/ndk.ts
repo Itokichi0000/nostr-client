@@ -78,8 +78,10 @@ function createNdk(): NDK {
   });
   ndk.cacheAdapter = createCacheAdapter(ndk);
   // 偽の署名のイベント：覚えておいて使わず、一覧から隠し、端末のキャッシュからも消す。
-  // 同じリレーから何度も来るなら、そのリレーはこのセッションのあいだ切る（1 回で切ると、たった 1 つのリレーしかないときに何も読めなくなる）
-  const forgedFrom = new Map<string, number>();
+  // 同じリレーから何度も来るなら、そのリレーはこのセッションのあいだ切る（1 回で切ると、たった 1 つのリレーしかないときに何も読めなくなる）。
+  // 数えるのは違う偽物の数。NDK は届いた 1 つを、条件の合う購読ごと（ホーム・のろし・プロフィール…）に確かめて知らせるので、
+  // 知らせの回数で数えると、偽物 1 つでリレーを切っていた
+  const forgedFrom = new Map<string, Set<string>>();
   // 同じ id の本物の署名を確かめたことがあれば、偽物（署名だけ壊した写し）のために本物を隠さない。
   // 隠したあとで本物が届いたら戻す
   setOnGenuine(unhideForged);
@@ -90,9 +92,10 @@ function createNdk(): NDK {
       ndk.cacheAdapter?.deleteEventIds?.([event.id]);
     }
     if (!relay) return;
-    const n = (forgedFrom.get(relay.url) ?? 0) + 1;
-    forgedFrom.set(relay.url, n);
-    if (n >= FORGED_LIMIT) quarantineRelay(relay.url);
+    const seen = forgedFrom.get(relay.url) ?? new Set<string>();
+    seen.add(`${event.id}:${event.sig ?? ""}`);
+    forgedFrom.set(relay.url, seen);
+    if (seen.size >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
   keepLiveTemporaryRelays(ndk);
   batchOutboxRefresh(ndk);
