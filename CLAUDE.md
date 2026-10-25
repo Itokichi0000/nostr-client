@@ -729,6 +729,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 他人が書いた文字列を object のキーにして数えるときは `Object.hasOwn` で確かめる（「constructor」などで数が壊れる）
 - 通知サーバーの端末の登録は NIP-98（kind 27235、u・method・payload、前後 60 秒、同じものは 1 回）。`Origin` のある要求・JSON でない要求は断る。ntfy だけのときは `/register` を開かない（`EXPO_PUSH=1` で開く）
 - Mac 版の `ipcMain` の窓口は `guarded` / `fromApp` で送り主を確かめる。自動の確認のための環境変数は `testEnv`（作ったアプリでは読まない）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run e2e`（48 件）・`npm run e2e:desktop`（4 件）・`npm run soak:outbox -- --minutes=2`・`cd server && npm test`（46 件）がすべて通った。足した 3 つの e2e は、直す前のコードで失敗した。正規表現は、細工した入力で 数十秒 → 数ミリ秒 になった
 - 自動の確認：テスト用リレー（`ALLOW_BAD_SIG=1`）は、本物と同じ id の偽物も配る（`sameIdFakes`）。`npm run e2e` が途中で落ちると、テスト用リレーが残って次の実行で古いコードのリレーが答えることがある（`ps aux | grep dev-relay` で確かめて止める）
 
 【要確認】：
