@@ -20,6 +20,8 @@ export function TextField({ className = "", onFocus, onBlur, ...rest }: TextInpu
       <TextInput
         placeholderTextColor={colors.sub}
         selectionColor={colors.accent}
+        // Android の入力欄に出る下線を消す（縁は外の View で出している）
+        underlineColorAndroid="transparent"
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}

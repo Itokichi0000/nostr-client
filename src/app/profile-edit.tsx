@@ -1,7 +1,7 @@
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -12,6 +12,7 @@ import { Note, Section } from "@/components/settings/parts";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
@@ -223,7 +224,7 @@ export default function ProfileEditScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window title="プロフィールを編集" onClose={close}>
           {raw === null ? (
             <View className="p-[12px]">
@@ -248,6 +249,7 @@ export default function ProfileEditScreen() {
                       }}
                     >
                       <TextInput
+                        underlineColorAndroid="transparent"
                         value={values[f.key] ?? ""}
                         onChangeText={(t) => set(f.key, t)}
                         placeholder={f.placeholder}

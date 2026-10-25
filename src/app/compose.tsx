@@ -469,6 +469,7 @@ export default function ComposeScreen() {
               }}
             >
               <TextInput
+                underlineColorAndroid="transparent"
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 ref={input}

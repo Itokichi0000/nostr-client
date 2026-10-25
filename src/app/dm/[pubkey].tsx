@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
@@ -32,6 +32,7 @@ import type { DmMessage } from "@/nostr/dm/types";
 import { useMyLists } from "@/nostr/lists";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useWide } from "@/hooks/useWide";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
 
@@ -429,7 +430,7 @@ export default function DmChatScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
           title={peerName}
           status="暗号化された会話"
@@ -502,6 +503,7 @@ export default function DmChatScreen() {
               style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
             >
               <TextInput
+                underlineColorAndroid="transparent"
                 onFocus={() => setInputFocused(true)}
                 onBlur={() => setInputFocused(false)}
                 value={text}
