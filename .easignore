@@ -1,0 +1,31 @@
+# EAS Build に送らないもの。このファイルがあると EAS は .gitignore の代わりにこれだけを見るので、
+# .gitignore と同じものも書いておく。アプリのビルドに要らない Mac 版（desktop/）と通知サーバー（server/）も送らない
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+/ios
+/android
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+*.tsbuildinfo
+.env
+.env*.local
+.e2e-dist/
+.e2e-out/
+.e2e-desktop-app/
+.soak-outbox-dist/
+desktop/
+server/

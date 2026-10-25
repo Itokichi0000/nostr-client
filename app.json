@@ -85,6 +85,12 @@
     ],
     "experiments": {
       "typedRoutes": false
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "cd3c86dd-d632-4599-8a2e-deeef13506b9"
+      }
+    },
+    "owner": "itokichi"
   }
 }

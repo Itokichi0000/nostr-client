@@ -576,6 +576,8 @@ npm run mac
 4. 終わると APK のダウンロード URL と QR コードが出ます。Android 端末でその URL を開いて APK を落とし、開いて入れます。「この提供元のアプリを許可」を聞かれたら、ダウンロードに使ったアプリ（Chrome など）に許可します
 5. 更新するときは、もう一度 3〜4。上書きで入るので、ログインや設定はそのままです
 
+EAS に送るファイルは `.easignore` で絞っています（Mac 版の `desktop/` と通知サーバーの `server/` は送らない）。
+
 `android-apk` は普段使いの版（アプリの中にプログラムがまるごと入る）です。開発中に `npx expo start` とつないで使うときは `--profile development` で作ります。
 
 ### Android Studio で自分のパソコンから入れる
