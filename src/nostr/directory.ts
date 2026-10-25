@@ -5,6 +5,7 @@ import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect } from "react";
 
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 
 const CHUNK = 400;
 const requested = new Set<string>();
@@ -51,13 +52,18 @@ export function preloadProfiles(pubkeys: Iterable<string>) {
         onEvent: (event) => {
           const at = event.created_at ?? 0;
           if (at < (seenAt.get(event.pubkey) ?? 0)) return;
-          seenAt.set(event.pubkey, at);
-          try {
-            pendingProfiles.set(event.pubkey, profileFromEvent(event));
-            if (!profileTimer) profileTimer = setTimeout(flushProfiles, PROFILE_FLUSH_MS);
-          } catch {
-            // 壊れたプロフィールは無視する
-          }
+          // NDK は署名を確かめる前に渡してくるので、確かめてから名簿に入れる
+          // （偽のプロフィールで名前・アイコン・Lightning アドレスを差し替えさせない）
+          void verified(event).then((ok) => {
+            if (!ok || at < (seenAt.get(event.pubkey) ?? 0)) return;
+            seenAt.set(event.pubkey, at);
+            try {
+              pendingProfiles.set(event.pubkey, profileFromEvent(event));
+              if (!profileTimer) profileTimer = setTimeout(flushProfiles, PROFILE_FLUSH_MS);
+            } catch {
+              // 壊れたプロフィールは無視する
+            }
+          });
         },
       },
     );

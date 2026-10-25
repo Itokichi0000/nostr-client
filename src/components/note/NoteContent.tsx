@@ -9,6 +9,7 @@ import {
   addressKind,
   contentWarning,
   firstLink,
+  invoiceMsat,
   invoiceSats,
   parseContent,
   toBlocks,
@@ -232,8 +233,12 @@ function InvoiceCard({ pr }: { pr: string }) {
     else invoiceStates.set(pr, next);
     rerender((n) => n + 1);
   };
-  const pay = () =>
-    Alert.alert("この請求書を払いますか？", sats ? `${formatNumber(sats)} sats` : "金額は請求書に入っていません", [
+  const msat = invoiceMsat(pr);
+  const pay = () => {
+    // 金額の入っていない請求書は払わない（いくら払うかを相手が決められてしまう）
+    if (!msat) return Alert.alert("この請求書は払えません", "金額が入っていない（または読めない）請求書です");
+    const exact = msat % 1000 === 0 ? formatNumber(msat / 1000) : (msat / 1000).toLocaleString("ja-JP", { maximumFractionDigits: 3 });
+    Alert.alert("この請求書を払いますか？", `${exact} sats`, [
       { text: "やめる", style: "cancel" },
       {
         text: "払う",
@@ -253,6 +258,7 @@ function InvoiceCard({ pr }: { pr: string }) {
         },
       },
     ]);
+  };
   return (
     <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
       <Icon name="zap-filled" size={24} tone="accent" />

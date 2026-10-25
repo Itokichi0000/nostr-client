@@ -1,9 +1,10 @@
 // 外のリンクを開く。投稿・記事・リモート署名から届く URL は他人が書いたものなので、
 // http(s)・lightning・mailto 以外（javascript: など）は開かない（Web 版でスクリプトが動くのを防ぐ）。
-// nostrconnect:// は、ログイン画面で自分が作った接続 URI を署名アプリに渡すためのもの
+// nostrconnect:// は openConnectUri だけで開く（記事のリンクなどに書かれた、他人の接続 URI で
+// 署名アプリを開かせ、Noroshi のふりをして署名の権限を取らせないため）
 import { Linking } from "react-native";
 
-const SAFE = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
+const SAFE = /^(https?:\/\/|lightning:|mailto:)/i;
 
 export function isSafeUrl(url: string): boolean {
   return SAFE.test(url.trim());
@@ -12,6 +13,13 @@ export function isSafeUrl(url: string): boolean {
 export function openUrl(url: string) {
   const u = url.trim();
   if (!isSafeUrl(u)) return;
+  Linking.openURL(u).catch(() => {});
+}
+
+/** ログイン画面で、このアプリが作った接続 URI（nostrconnect://）を署名アプリに渡す */
+export function openConnectUri(uri: string) {
+  const u = uri.trim();
+  if (!/^nostrconnect:\/\//i.test(u)) return;
   Linking.openURL(u).catch(() => {});
 }
 

@@ -22,6 +22,7 @@ import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { resolvePubkey } from "@/nostr/actions";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
+import { verified } from "@/nostr/sigQueue";
 import { ndk } from "@/nostr/ndk";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 
@@ -160,11 +161,15 @@ export default function SearchScreen() {
         closeOnEose: true,
         relaySet: NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk),
         onEvent: (e) => {
-          try {
-            useUserProfilesStore.getState().setProfile(e.pubkey, profileFromEvent(e));
-          } catch {
-            // 壊れたプロフィールは無視する
-          }
+          // 検索リレーが返したプロフィールも、署名を確かめてから名簿に入れる
+          void verified(e).then((ok) => {
+            if (!ok) return;
+            try {
+              useUserProfilesStore.getState().setProfile(e.pubkey, profileFromEvent(e));
+            } catch {
+              // 壊れたプロフィールは無視する
+            }
+          });
         },
       },
     );

@@ -50,6 +50,8 @@ async function build() {
   await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear"], {
     EXPO_PUBLIC_RELAY_MODE: "public",
     EXPO_PUBLIC_METADATA_RELAYS: INDEX,
+    // 公開の設定では家の中・このパソコンのリレーにつながないので、テスト用リレーだけ許す
+    EXPO_PUBLIC_ALLOW_LOCAL_RELAYS: "1",
   });
 }
 

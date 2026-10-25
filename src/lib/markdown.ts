@@ -16,12 +16,26 @@ export type MdInline =
   | { type: "bold"; text: string }
   | { type: "code"; text: string };
 
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+// 見出しの終わりの「 ##」と空白は、正規表現ではなく trimHeading で取る
+// （/(.*?)\s*#*\s*$/ の形は、空白の多い行で時間が 3 乗で増え、細工した記事を開くと画面が止まる）
+const HEADING = /^(#{1,6})[ \t]+(.*)$/;
 const HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const IMAGE = /^!\[([^\]]*)\]\((https?:\/\/\S+?)(?:\s+"[^"]*")?\)\s*$/;
 const QUOTE = /^>\s?(.*)$/;
 const ITEM = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```|~~~)/;
+
+/** 見出しの終わりの空白と「#」の並びを取る */
+function trimHeading(text: string): string {
+  let end = text.length;
+  while (end > 0 && /\s/.test(text[end - 1])) end--;
+  let hashes = end;
+  while (hashes > 0 && text[hashes - 1] === "#") hashes--;
+  // 「# C#」の # は残す（前が空白のときだけ、閉じの # として取る）
+  if (hashes < end && (hashes === 0 || /\s/.test(text[hashes - 1]))) end = hashes;
+  while (end > 0 && /\s/.test(text[end - 1])) end--;
+  return text.slice(0, end);
+}
 
 export function parseMarkdown(src: string): MdBlock[] {
   const out: MdBlock[] = [];
@@ -50,7 +64,7 @@ export function parseMarkdown(src: string): MdBlock[] {
     let m: RegExpMatchArray | null;
     if ((m = line.match(HEADING))) {
       flush();
-      out.push({ type: "heading", level: m[1].length, text: m[2] });
+      out.push({ type: "heading", level: m[1].length, text: trimHeading(m[2]) });
     } else if (HR.test(line)) {
       flush();
       out.push({ type: "hr" });
@@ -82,7 +96,8 @@ export function parseMarkdown(src: string): MdBlock[] {
   return out;
 }
 
-const INLINE = /!\[([^\]]*)\]\((\S+?)\)|\[([^\]]+)\]\((\S+?)\)|\*\*(.+?)\*\*|__(.+?)__|`([^`]+)`/g;
+// 長さに上限を付ける（上限がないと「[」が何万も続く本文で、時間が 2 乗で増える）
+const INLINE = /!\[([^\]]{0,500})\]\((\S{1,2048}?)\)|\[([^\]]{1,500})\]\((\S{1,2048}?)\)|\*\*(.{1,2000}?)\*\*|__(.{1,2000}?)__|`([^`]{1,2000})`/g;
 
 export function parseInline(text: string): MdInline[] {
   const out: MdInline[] = [];

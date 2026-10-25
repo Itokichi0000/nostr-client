@@ -11,7 +11,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { Avatar } from "./Avatar";
 import { Button } from "./Button";
 import { changeFollow } from "./followAction";
-import { handleOf } from "./note/NoteRow";
+import { useHandle } from "./note/NoteRow";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
 
@@ -61,6 +61,7 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
 /** 人の 1 行：アイコン・名前・呼び名・自己紹介の冒頭。押すとプロフィール。右に任意の部品 */
 export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: ReactNode; sub?: ReactNode }) {
   const profile = useProfileValue(pubkey);
+  const handle = useHandle(profile, pubkey);
   const about = typeof profile?.about === "string" ? profile.about.replace(/\s+/g, " ").trim() : "";
   return (
     <Pressable
@@ -76,7 +77,7 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
           {displayName(profile, pubkey)}
         </Txt>
         <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-          {handleOf(profile, pubkey)}
+          {handle}
         </Txt>
         {sub ??
           (about ? (

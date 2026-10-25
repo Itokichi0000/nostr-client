@@ -16,7 +16,12 @@ export const HEX64 = /^[0-9a-f]{64}$/;
 const MAX_SATS = 21e14;
 
 export function snippet(text, n = 30) {
-  const s = String(text ?? "").replace(/\s+/g, " ").trim();
+  // 文字の向きを変える記号（U+202E など）や見えない文字で、通知の文を見せかけで書き換えさせない
+  const s = String(text ?? "")
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 

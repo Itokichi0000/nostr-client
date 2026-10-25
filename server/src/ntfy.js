@@ -36,8 +36,9 @@ export function ntfyTopic(configured, dataDir) {
     // まだない
   }
   const topic = `noroshi-${randomBytes(12).toString("hex")}`;
-  mkdirSync(dataDir, { recursive: true });
-  writeFileSync(file, `${topic}\n`);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  // トピック名を知っている人は通知を読めるので、このパソコンのほかの利用者には読ませない
+  writeFileSync(file, `${topic}\n`, { mode: 0o600 });
   return topic;
 }
 
@@ -69,6 +70,8 @@ export function createNtfySender({ server = "https://ntfy.sh", topic, token, sch
       method: "POST",
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(ntfyPayload(message, { topic, scheme })),
+      // ntfy が返事をしないときに、ほかの通知まで止めない
+      signal: AbortSignal.timeout(10_000),
     }).catch((e) => {
       log(`[ntfy] 送れませんでした：${e.message}`);
       return null;

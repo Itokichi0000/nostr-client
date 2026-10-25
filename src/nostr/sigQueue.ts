@@ -45,9 +45,17 @@ const known = new Map<string, { sig: string; ok: boolean }>();
 const inflight = new Map<string, Promise<boolean>>();
 
 function remember(id: string, sig: string, ok: boolean) {
+  // 本物の署名を確かめた記録は、同じ id の偽物（署名だけ壊したもの）で上書きしない
+  if (!ok && known.get(id)?.ok) return;
   known.delete(id);
   known.set(id, { sig, ok });
   if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+  if (ok) onGenuine(id);
+}
+
+/** この id の本物の署名を確かめたことがあるか */
+export function hasGenuine(id: string): boolean {
+  return known.get(id)?.ok === true;
 }
 
 /**
@@ -91,13 +99,23 @@ export function verifyInSlices(event: NDKEvent): Promise<boolean> {
   return job;
 }
 
-/** 署名が偽物だとわかったイベント（表示や土台に使わない） */
+/**
+ * 署名が偽物だとわかったイベント（id と署名の組。表示や土台に使わない）。
+ * id だけで覚えると、本物の投稿の署名だけを壊した偽物を送るだけで、本物まで使えなくなる
+ */
 const forged = new Set<string>();
-export function markForged(id: string) {
-  forged.add(id);
+const forgedKey = (id: string, sig: string | undefined) => `${id}:${sig ?? ""}`;
+export function markForged(id: string, sig: string | undefined) {
+  forged.add(forgedKey(id, sig));
 }
-export function isForged(id: string): boolean {
-  return forged.has(id);
+export function isForged(id: string, sig: string | undefined): boolean {
+  return forged.has(forgedKey(id, sig));
+}
+
+/** 本物だとわかったとき（偽物のせいで隠していた投稿を戻す。ndk.ts が受け取る） */
+let onGenuine: (id: string) => void = () => {};
+export function setOnGenuine(fn: (id: string) => void) {
+  onGenuine = fn;
 }
 
 /**
@@ -105,9 +123,12 @@ export function isForged(id: string): boolean {
  * フォロー一覧・ミュート一覧の土台にする前や、DM を復号する前には、これで確かめてから使う
  */
 export async function verified(event: NDKEvent): Promise<boolean> {
-  if (!event.id || !event.sig || forged.has(event.id)) return false;
+  if (!event.id || !event.sig || isForged(event.id, event.sig)) return false;
+  const raw = event.rawEvent() as NostrEvent;
+  // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる
+  if (!sameContent(raw)) return false;
   if (event.signatureVerified === true) return true;
   const ok = await verifyInSlices(event);
-  if (!ok) forged.add(event.id);
+  if (!ok) markForged(event.id, event.sig);
   return ok;
 }

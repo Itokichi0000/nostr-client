@@ -301,6 +301,28 @@ export function invoiceSats(pr: string): number | undefined {
   return Math.round(n * btc * 1e8);
 }
 
+/**
+ * 請求書（BOLT11）の金額をミリサトシで読む（ぴったりの値。読めない・金額がないときは undefined）。
+ * Zap で、相手のサーバーが頼んだ金額と違う請求書を返していないか確かめるのに使う
+ */
+export function invoiceMsat(pr: string): number | undefined {
+  const m = pr.trim().toLowerCase().match(/^(?:lightning:)?ln(?:bc|tb|bcrt|sb)(\d+)([munp])?1[02-9ac-hj-np-z]+$/);
+  if (!m || m[1].length > 15) return undefined;
+  const n = BigInt(m[1]);
+  // 1 BTC = 1000 億ミリサトシ。p（ピコ）は 10 の倍数のときだけ、ミリサトシで割り切れる
+  const unit = m[2];
+  let msat: bigint;
+  if (unit === "p") {
+    if (n % 10n !== 0n) return undefined;
+    msat = n / 10n;
+  } else {
+    const per: Record<string, bigint> = { m: 100_000_000n, u: 100_000n, n: 100n };
+    msat = n * (unit ? per[unit] : 100_000_000_000n);
+  }
+  if (msat <= 0n || msat > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+  return Number(msat);
+}
+
 /** 本文の最初のリンク（プレビューを出す候補） */
 export function firstLink(blocks: Block[]): string | undefined {
   for (const b of blocks) {

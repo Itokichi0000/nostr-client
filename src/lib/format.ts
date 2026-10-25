@@ -41,11 +41,25 @@ export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
 }
 
+/** 名前に使わない文字：制御文字・文字の向きを変える記号（U+202E など）・見えない文字。見せかけで別の名前に見せられないように */
+const NAME_JUNK = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const NAME_MAX = 64;
+
+/** 他人が書いた名前・呼び名を、出してよい形にする（見えない文字を消し、空白を 1 つにつめて 64 文字まで） */
+export function cleanName(v: string): string {
+  const s = v.replace(NAME_JUNK, "").replace(/\s+/g, " ").trim();
+  const chars = [...s];
+  return chars.length > NAME_MAX ? `${chars.slice(0, NAME_MAX).join("")}…` : s;
+}
+
 /** プロフィールの表示名。なければ短い npub */
 export function displayName(profile: Record<string, unknown> | undefined | null, pubkey: string): string {
   for (const key of ["displayName", "display_name", "name"]) {
     const v = profile?.[key];
-    if (typeof v === "string" && v.trim()) return v.trim();
+    if (typeof v === "string") {
+      const name = cleanName(v);
+      if (name) return name;
+    }
   }
   return shortNpub(pubkey);
 }

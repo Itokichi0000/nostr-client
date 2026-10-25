@@ -20,7 +20,7 @@ export class Store {
     this.seen = [];
     this.seenSet = new Set();
     if (dir) {
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       const data = this.#read();
       for (const [token, reg] of Object.entries(data.registrations ?? {})) this.registrations.set(token, reg);
       for (const id of data.seen ?? []) this.#remember(id);
@@ -54,7 +54,8 @@ export class Store {
     if (!this.dir || !this.#dirty) return;
     this.#dirty = false;
     const tmp = `${this.#file()}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ registrations: Object.fromEntries(this.registrations), seen: this.seen }));
+    // 端末のトークンが入っているので、このパソコンのほかの利用者には読ませない
+    writeFileSync(tmp, JSON.stringify({ registrations: Object.fromEntries(this.registrations), seen: this.seen }), { mode: 0o600 });
     renameSync(tmp, this.#file());
   }
 
@@ -64,10 +65,14 @@ export class Store {
     while (this.seen.length > SEEN_MAX) this.seenSet.delete(this.seen.shift());
   }
 
+  /** 登録する。見張る相手・リレーが前と変わったら true（変わらなければ購読し直さなくてよい） */
   upsert(token, { pubkey, relays, types }) {
     const clean = Object.fromEntries(TYPES.map((t) => [t, types?.[t] !== false]));
+    const prev = this.registrations.get(token);
+    const changed = !prev || prev.pubkey !== pubkey || prev.relays.join(",") !== relays.join(",");
     this.registrations.set(token, { pubkey, relays, types: clean, updatedAt: Date.now() });
     this.#save();
+    return changed;
   }
 
   remove(token) {

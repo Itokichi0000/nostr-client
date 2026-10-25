@@ -24,8 +24,13 @@ const {
 const SCHEME = "app";
 const HOST = "noroshi";
 const ORIGIN = `${SCHEME}://${HOST}`;
+/**
+ * 自動の確認のための差し替え（NOROSHI_APP_DIR・NOROSHI_USER_DATA・NOROSHI_TEST_BASIC_KEYS）は、作ったアプリ（.app）では読まない。
+ * 読むと、環境変数を書ける人がほかの画面を読み込ませたり、鍵を暗号化せずに保存させたりできてしまう
+ */
+const testEnv = (name) => (app.isPackaged ? undefined : process.env[name]);
 /** Web 版の置き場所。自動の確認では NOROSHI_APP_DIR で差し替える */
-const APP_DIR = path.resolve(process.env.NOROSHI_APP_DIR || path.join(__dirname, "app"));
+const APP_DIR = path.resolve(testEnv("NOROSHI_APP_DIR") || path.join(__dirname, "app"));
 const KEYS_DIR = () => path.join(app.getPath("userData"), "keys");
 const WINDOW_STATE = () => path.join(app.getPath("userData"), "window.json");
 
@@ -58,7 +63,7 @@ const TYPES = {
 // 自動の確認（scripts/e2e/desktop.mjs）が、Dock の数と通知を読めるようにする
 global.__noroshi = { badge: 0, notifications: [] };
 // 自動の確認では、毎回まっさらな保存先を使う
-if (process.env.NOROSHI_USER_DATA) app.setPath("userData", path.resolve(process.env.NOROSHI_USER_DATA));
+if (testEnv("NOROSHI_USER_DATA")) app.setPath("userData", path.resolve(testEnv("NOROSHI_USER_DATA")));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -69,7 +74,13 @@ function serveApp() {
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
     if (url.host !== HOST) return new Response("not found", { status: 404 });
-    let file = path.normalize(path.join(APP_DIR, decodeURIComponent(url.pathname)));
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return new Response("bad request", { status: 400 });
+    }
+    let file = path.normalize(path.join(APP_DIR, pathname));
     if (!file.startsWith(APP_DIR + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       file = path.join(APP_DIR, "index.html");
     }
@@ -79,6 +90,8 @@ function serveApp() {
         "content-type": TYPES[path.extname(file)] || "application/octet-stream",
         "content-security-policy": CSP,
         "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "cross-origin-opener-policy": "same-origin",
       },
     });
   });
@@ -87,8 +100,30 @@ function serveApp() {
 /** 外で開いてよい URL（Web 版の openUrl と同じ） */
 const SAFE_EXTERNAL = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
 function openOutside(url) {
-  if (SAFE_EXTERNAL.test(url)) shell.openExternal(url).catch(() => {});
+  if (typeof url !== "string" || url.length > 8192 || !SAFE_EXTERNAL.test(url)) return;
+  // https?:// は URL として読めるものだけ（壊れた URL を Mac に渡さない）
+  if (/^https?:/i.test(url)) {
+    try {
+      new URL(url);
+    } catch {
+      return;
+    }
+  }
+  shell.openExternal(url).catch(() => {});
 }
+
+/** 画面からの頼みが、このアプリの画面（app://noroshi のいちばん上の枠）から来たものか */
+function fromApp(event) {
+  const frame = event.senderFrame;
+  if (!frame || !win || event.sender !== win.webContents || frame.parent) return false;
+  return typeof frame.url === "string" && frame.url.startsWith(ORIGIN + "/");
+}
+
+/** fromApp でない頼みは断る（ipcMain.handle 用） */
+const guarded = (fn) => (event, ...args) => {
+  if (!fromApp(event)) throw new Error("このアプリの画面からの頼みではありません");
+  return fn(event, ...args);
+};
 
 // ─── ウィンドウ ─────────────────────────────────────────
 
@@ -222,7 +257,7 @@ function keyFile(pubkey) {
 }
 
 // 自動の確認（Linux、キーチェーンなし）だけ：Chromium の basic の保存で代わりをする。Mac では使わない
-if (process.platform === "linux" && process.env.NOROSHI_TEST_BASIC_KEYS === "1") {
+if (process.platform === "linux" && testEnv("NOROSHI_TEST_BASIC_KEYS") === "1") {
   app.whenReady().then(() => safeStorage.setUsePlainTextEncryption?.(true));
 }
 
@@ -238,15 +273,15 @@ async function confirmUser(reason) {
   await systemPreferences.promptTouchID(reason);
 }
 
-ipcMain.handle("keys:save", async (_e, pubkey, nsec) => {
-  if (typeof nsec !== "string" || !nsec.startsWith("nsec1")) throw new Error("nsec の形が正しくありません");
+ipcMain.handle("keys:save", guarded(async (_e, pubkey, nsec) => {
+  if (typeof nsec !== "string" || !/^nsec1[02-9ac-hj-np-z]{58}$/.test(nsec)) throw new Error("nsec の形が正しくありません");
   requireEncryption();
   const file = keyFile(pubkey);
   await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
   await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
-});
+}));
 
-ipcMain.handle("keys:load", async (_e, pubkey) => {
+ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
   const file = keyFile(pubkey);
   requireEncryption();
   let data;
@@ -257,21 +292,23 @@ ipcMain.handle("keys:load", async (_e, pubkey) => {
   }
   await confirmUser("Noroshi で署名する");
   return safeStorage.decryptString(data);
-});
+}));
 
-ipcMain.handle("keys:remove", async (_e, pubkey) => {
+ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
   await fs.promises.rm(keyFile(pubkey), { force: true });
-});
+}));
 
 // ─── Dock の数と通知 ─────────────────────────────────────
 
-ipcMain.on("badge", (_e, count) => {
+ipcMain.on("badge", (e, count) => {
+  if (!fromApp(e)) return;
   const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)));
   global.__noroshi.badge = n;
   app.setBadgeCount(n);
 });
 
-ipcMain.on("notify", (_e, payload) => {
+ipcMain.on("notify", (e, payload) => {
+  if (!fromApp(e)) return;
   const title = String(payload?.title ?? "").slice(0, 120);
   const body = String(payload?.body ?? "").slice(0, 240);
   // 開く画面はアプリの中の道だけ（"/" で始まる）
@@ -293,12 +330,30 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", showWindow);
+  // どの画面（あとから作られるものも）でも、webview を作らせず、ほかのサイトへ移らせず、新しいウィンドウを開かせない
+  app.on("web-contents-created", (_e, contents) => {
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+    contents.on("will-navigate", (event, url) => {
+      if (!url.startsWith(ORIGIN + "/")) event.preventDefault();
+    });
+    contents.on("will-redirect", (event, url) => {
+      if (!url.startsWith(ORIGIN + "/")) event.preventDefault();
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      openOutside(url);
+      return { action: "deny" };
+    });
+  });
   app.whenReady().then(() => {
     serveApp();
-    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-      callback(permission === "notifications" || permission === "clipboard-sanitized-write");
+    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）。
+    // このアプリの画面（app://noroshi）からの求めだけ
+    const allowed = (permission, origin) =>
+      (permission === "notifications" || permission === "clipboard-sanitized-write") && typeof origin === "string" && origin.startsWith(ORIGIN);
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      callback(allowed(permission, details?.requestingUrl ?? wc.getURL()));
     });
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin));
     buildMenu();
     createWindow();
     app.on("activate", showWindow);

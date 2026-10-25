@@ -30,7 +30,15 @@ function knownRatio(img: Img): number | undefined {
   return width && height ? width / height : undefined;
 }
 
-const fileName = (url: string) => decodeURIComponent(url.split("/").pop()?.split("?")[0] ?? "image");
+/** URL の最後のファイル名。壊れた %XX（他人が書いた URL）でも落ちないように、読めなければそのまま */
+const fileName = (url: string) => {
+  const name = (url.split("/").pop()?.split("?")[0] ?? "").slice(0, 200) || "image";
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+};
 
 function Tile({
   img,

@@ -363,8 +363,11 @@ export default function SettingsScreen() {
             forgetDms(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
+            const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
+            // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）
+            if (!next) await disconnectWallet();
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
-            switchAccount(accounts.find((a) => a.pubkey !== me)?.pubkey ?? null);
+            switchAccount(next);
           },
         },
       ],

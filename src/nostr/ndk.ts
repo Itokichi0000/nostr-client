@@ -1,14 +1,16 @@
-// NDK より先に読み込む（NDK が作るキャッシュの重さを直す）
+// NDK より先に読み込む（NDK が作るキャッシュの重さを直す・id を差し替えた偽物を通さない）
 import "./lruFix";
+import "./eventIdFix";
 
 import NDK, { type NDKEvent, type NDKRelay } from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
+import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { createCacheAdapter } from "./cache";
-import { hideEvent } from "./hidden";
+import { hideForged, unhideForged } from "./hidden";
 import { quarantineRelay } from "./relayUse";
-import { markForged, verifyInSlices } from "./sigQueue";
+import { hasGenuine, markForged, setOnGenuine, verifyInSlices } from "./sigQueue";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
 
@@ -32,6 +34,18 @@ function isDevMachineRelay(url: string): boolean {
   return host !== "" && (host === hostOf(DEV_RELAY_URL) || host === "localhost" || host === "127.0.0.1");
 }
 
+/** 長く動かす確認（scripts/soak-outbox.mjs）だけ：公開の設定のまま、このパソコンのテスト用リレーにつなぐ */
+const ALLOW_LOCAL_FOR_TEST = process.env.EXPO_PUBLIC_ALLOW_LOCAL_RELAYS === "1";
+
+/**
+ * 公開モードでつないでよいリレー：wss:// で、家の中・このパソコンを指さないもの（src/lib/relayUrl.ts）。
+ * 人のリレー一覧やタグに ws://192.168.… を書かれても、そこにはつながない。自分で設定したリレーはそのままつなぐ
+ */
+function isAllowedPublicRelay(url: string): boolean {
+  if (ALLOW_LOCAL_FOR_TEST && /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(url)) return true;
+  return isSafeRelayUrl(url, usePrefs.getState().relays);
+}
+
 /**
  * アプリ全体で 1 つだけの NDK。起動時の設定（リレーモード・リレー一覧）で作る。
  * リレーモードの切り替えは再起動後に反映する。
@@ -49,8 +63,11 @@ function createNdk(): NDK {
     // 人のリレー一覧（kind 10002）を探すリレー（nostter の metadataRelays と同じ）
     outboxRelayUrls: dev ? [] : METADATA_RELAYS,
     autoConnectUserRelays: !dev,
-    relayConnectionFilter: dev ? isDevMachineRelay : undefined,
+    relayConnectionFilter: dev ? isDevMachineRelay : isAllowedPublicRelay,
     clientName: "noroshi",
+    // 15 分より先の時刻のイベントは受け取らない（2100 年の時刻の通知 1 つで、既読の位置がずっと先に進み、
+    // 新着の数がもう増えなくなるのを防ぐ。DM の封筒の時刻はいつも過去にずらすので影響しない）
+    futureTimestampGrace: 900,
     // 署名の確かめを少しずつに分ける（たくさん届いても画面が固まらないように）
     signatureVerificationFunction: verifyInSlices,
     // NDK は既定で、リレーを信用するほど確かめる割合を 1 割まで減らす。全部確かめる（後回しなので重くない）
@@ -63,10 +80,15 @@ function createNdk(): NDK {
   // 偽の署名のイベント：覚えておいて使わず、一覧から隠し、端末のキャッシュからも消す。
   // 同じリレーから何度も来るなら、そのリレーはこのセッションのあいだ切る（1 回で切ると、たった 1 つのリレーしかないときに何も読めなくなる）
   const forgedFrom = new Map<string, number>();
+  // 同じ id の本物の署名を確かめたことがあれば、偽物（署名だけ壊した写し）のために本物を隠さない。
+  // 隠したあとで本物が届いたら戻す
+  setOnGenuine(unhideForged);
   ndk.on("event:invalid-sig", (event: NDKEvent, relay?: NDKRelay) => {
-    markForged(event.id);
-    hideEvent(event.id);
-    ndk.cacheAdapter?.deleteEventIds?.([event.id]);
+    markForged(event.id, event.sig);
+    if (!hasGenuine(event.id)) {
+      hideForged(event.id);
+      ndk.cacheAdapter?.deleteEventIds?.([event.id]);
+    }
     if (!relay) return;
     const n = (forgedFrom.get(relay.url) ?? 0) + 1;
     forgedFrom.set(relay.url, n);

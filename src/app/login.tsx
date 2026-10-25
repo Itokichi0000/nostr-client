@@ -14,7 +14,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
 import { isDesktop } from "@/lib/desktop";
-import { openUrl } from "@/lib/openUrl";
+import { openConnectUri, openUrl } from "@/lib/openUrl";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
 import { goBack } from "@/lib/nav";
@@ -356,7 +356,7 @@ export default function LoginScreen() {
                     {connectUri}
                   </Txt>
                   <View className="flex-row flex-wrap gap-[6px]">
-                    <Button label="署名アプリで開く" variant="primary" onPress={() => openUrl(connectUri)} />
+                    <Button label="署名アプリで開く" variant="primary" onPress={() => openConnectUri(connectUri)} />
                     <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
                     <Button label="やめる" onPress={cancelNostrConnect} />
                   </View>
