@@ -12,6 +12,7 @@ import { feedback } from "@/lib/feedback";
 import { openUrl } from "@/lib/openUrl";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { naddrOf } from "@/nostr/addressable";
+import { endLive, goLive } from "@/nostr/live";
 import { parseCalendar, parseLive, sendRsvp, useMyRsvp, type Rsvp } from "@/nostr/calendar";
 
 const WEEK = "日月火水木金土";
@@ -24,54 +25,111 @@ function when(start: number, allDay: boolean, end?: number): string {
   return end ? `${day} ${hm(d)}〜${hm(new Date(end * 1000))}` : `${day} ${hm(d)}`;
 }
 
-/** ライブ配信のカード。押すと配信のページ（zap.stream）を開く */
+/** HLS（.m3u8）の配信は zap.stream で見られる。それ以外（YouTube など）は、その URL をそのまま開く */
+const isHls = (url: string | undefined) => !!url && /\.m3u8(\?|$)/i.test(url);
+
+/** 自分の配信のカードの下：ライブ中なら「配信を終える」、予定なら「いま始める」 */
+function MyLiveActions({ event, status }: { event: NDKEvent; status: "live" | "planned" }) {
+  const [busy, setBusy] = useState(false);
+  const run = (fn: () => Promise<void>, done: string) => {
+    setBusy(true);
+    fn()
+      .then(() => {
+        feedback.sent();
+        toast(done);
+      })
+      .catch((e: unknown) => {
+        feedback.error();
+        toast(e instanceof Error ? e.message : String(e), "error");
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <View className="flex-row gap-[8px] border-t border-line px-[12px] py-[8px]">
+      {status === "planned" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="いま配信を始める"
+          disabled={busy}
+          onPress={() => run(() => goLive(event), "ライブ配信を始めました")}
+          className="flex-row items-center gap-[6px] rounded-full bg-hot px-[12px] py-[6px]"
+        >
+          <Icon name="live" size={13} tone="panel" />
+          <Txt tone="panel" className="text-[12px] font-bold">
+            いま始める
+          </Txt>
+        </Pressable>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={status === "live" ? "配信を終える" : "配信の予定をやめる"}
+        disabled={busy}
+        onPress={() => run(() => endLive(event), status === "live" ? "配信を終えました" : "配信の予定をやめました")}
+        className="flex-row items-center gap-[6px] rounded-full border border-line px-[12px] py-[6px]"
+      >
+        <Icon name="close" size={13} tone="sub" />
+        <Txt tone="sub" className="text-[12px] font-bold">
+          {status === "live" ? "配信を終える" : "予定をやめる"}
+        </Txt>
+      </Pressable>
+    </View>
+  );
+}
+
+/** ライブ配信のカード。押すと配信を開く（HLS は zap.stream、ほかは配信の URL） */
 export function LiveCard({ event }: { event: NDKEvent }) {
+  const me = useAccount((s) => s.pubkey);
   const live = parseLive(event);
   if (!live) return null;
   const label = live.status === "live" ? "ライブ中" : live.status === "planned" ? "予定" : "終了";
+  const direct = live.streaming && !isHls(live.streaming) ? live.streaming : null;
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${label}：${live.title}。押すと配信を開きます`}
-      onPress={() => openUrl(`https://zap.stream/${naddrOf(event)}`)}
-      className="overflow-hidden rounded-[16px] border border-line bg-panel"
-      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-    >
-      {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" /> : null}
-      <View className="gap-[4px] px-[12px] py-[10px]">
-        <View className="flex-row items-center gap-[6px]">
-          <View className={`flex-row items-center gap-[4px] rounded-full px-[8px] py-[2px] ${live.status === "live" ? "bg-hot" : "bg-chip"}`}>
-            <Icon name="live" size={12} tone={live.status === "live" ? "panel" : "sub"} />
-            <Txt tone={live.status === "live" ? "panel" : "sub"} className="text-[11px] font-bold">
-              {label}
-            </Txt>
+    <View className="overflow-hidden rounded-[16px] border border-line bg-panel">
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${label}：${live.title}。押すと配信を開きます`}
+        onPress={() => openUrl(direct ?? `https://zap.stream/${naddrOf(event)}`)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+      >
+        {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" /> : null}
+        <View className="gap-[4px] px-[12px] py-[10px]">
+          <View className="flex-row items-center gap-[6px]">
+            <View
+              className={`flex-row items-center gap-[4px] rounded-full px-[8px] py-[2px] ${live.status === "live" ? "bg-hot" : "bg-chip"}`}
+            >
+              <Icon name="live" size={12} tone={live.status === "live" ? "panel" : "sub"} />
+              <Txt tone={live.status === "live" ? "panel" : "sub"} className="text-[11px] font-bold">
+                {label}
+              </Txt>
+            </View>
+            {live.viewers ? (
+              <Txt tone="sub" className="text-[11.5px]">
+                {live.viewers} 人が見ています
+              </Txt>
+            ) : null}
           </View>
-          {live.viewers ? (
-            <Txt tone="sub" className="text-[11.5px]">
-              {live.viewers} 人が見ています
+          <Txt className="text-[15px] font-bold" numberOfLines={2}>
+            {live.title}
+          </Txt>
+          {live.summary ? (
+            <Txt tone="sub" className="text-[12.5px] leading-[18px]" numberOfLines={2}>
+              {live.summary}
             </Txt>
           ) : null}
+          <View className="flex-row items-center gap-[4px]">
+            {[event.pubkey, ...live.participants.filter((p) => p !== event.pubkey)].slice(0, 5).map((p) => (
+              <Avatar key={p} pubkey={p} size={18} />
+            ))}
+            <View className="flex-1" />
+            <Txt tone="accent" className="text-[12px] font-bold">
+              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "配信を開く" : "zap.stream で開く"}
+            </Txt>
+            <Icon name="external" size={13} tone="accent" />
+          </View>
         </View>
-        <Txt className="text-[15px] font-bold" numberOfLines={2}>
-          {live.title}
-        </Txt>
-        {live.summary ? (
-          <Txt tone="sub" className="text-[12.5px] leading-[18px]" numberOfLines={2}>
-            {live.summary}
-          </Txt>
-        ) : null}
-        <View className="flex-row items-center gap-[4px]">
-          {[event.pubkey, ...live.participants.filter((p) => p !== event.pubkey)].slice(0, 5).map((p) => (
-            <Avatar key={p} pubkey={p} size={18} />
-          ))}
-          <View className="flex-1" />
-          <Txt tone="accent" className="text-[12px] font-bold">
-            {live.status === "planned" && live.starts ? when(live.starts, false) : "zap.stream で開く"}
-          </Txt>
-          <Icon name="external" size={13} tone="accent" />
-        </View>
-      </View>
-    </Pressable>
+      </Pressable>
+      {event.pubkey === me && live.status !== "ended" ? <MyLiveActions event={event} status={live.status} /> : null}
+    </View>
   );
 }
 

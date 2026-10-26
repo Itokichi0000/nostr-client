@@ -49,7 +49,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "声の投稿・声で返信を録音するために、マイクを使います"
+          "microphonePermission": false
         }
       ],
       [

@@ -11,7 +11,6 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },
   { id: "topic", label: "ビットコイン", about: "#bitcoin・#ビットコイン などの付いた投稿" },
-  { id: "voice", label: "声", about: "フォローの人の声の投稿" },
 ];
 
 /** 自分のタグ・コミュニティ・人物リストのフィードの説明 */

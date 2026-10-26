@@ -23,10 +23,6 @@ import { justReacted } from "@/lib/reactionFx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt, type Tone } from "../Txt";
 import { NoteContent } from "./NoteContent";
-import { VoicePlayer } from "@/components/voice/VoicePlayer";
-import { GOAL_KIND } from "@/nostr/goals";
-import { isVoice, parseVoice } from "@/nostr/voice";
-import { GoalCard } from "./GoalCard";
 import { NoteExtras } from "./NoteExtras";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 
@@ -392,17 +388,13 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   remember(event);
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
-  // 声の投稿（NIP-A0）は、本文（音声の URL）のかわりに聞くボタンと波形
-  const voice = isVoice(event) ? parseVoice(event) : null;
-  // Zap ゴール（NIP-75）は、本文のかわりに進み具合のカード
-  const goal = event.kind === GOAL_KIND;
 
   if (focus) {
     return (
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        {voice ? <VoicePlayer info={voice} /> : goal ? <GoalCard event={event} /> : <NoteContent key={event.id} event={event} selectable size="lg" />}
+        <NoteContent key={event.id} event={event} selectable size="lg" />
         <NoteExtras event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
@@ -419,7 +411,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-        {voice ? <VoicePlayer info={voice} /> : goal ? <GoalCard event={event} /> : <NoteContent key={event.id} event={event} collapse />}
+        <NoteContent key={event.id} event={event} collapse />
         <NoteExtras event={event} />
         {showStats ? (
           <View className="gap-[8px] pt-[3px]">

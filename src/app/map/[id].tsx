@@ -16,7 +16,6 @@ import { goBack } from "@/lib/nav";
 import { useNote } from "@/nostr/eventCache";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
-import { VOICE_REPLY_KIND } from "@/nostr/voice";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const COL = 64;
@@ -81,7 +80,7 @@ export default function ConversationMap() {
   const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
   const root = useNote(rootId && rootId !== focus?.id ? rootId : null);
   const rootEvent = rootId === focus?.id ? focus : root;
-  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text, VOICE_REPLY_KIND], "#e": [rootId] } : null, `map:${rootId ?? "none"}`, undefined, { paged: false, limit: 500 });
+  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, `map:${rootId ?? "none"}`, undefined, { paged: false, limit: 500 });
   const tree = useMemo(() => (rootEvent ? layout(rootEvent, replies.events.filter(visible)) : null), [rootEvent, replies.events, visible]);
   const people = useMemo(() => new Set(tree?.nodes.map((n) => n.event.pubkey)).size, [tree]);
 

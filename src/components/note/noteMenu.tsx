@@ -98,7 +98,6 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         icon: "reply",
         onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
       },
-      { label: "声で返信", icon: "mic", onPress: () => router.push({ pathname: "/voice", params: { reply: event.id } }) },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
       { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
@@ -106,10 +105,9 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     items.push({
       label: saved ? "ブックマークを外す" : "ブックマーク",
       icon: "bookmark",
-      hint: saved ? undefined : "Me → ブックマーク から見られます",
+      hint: saved ? undefined : "メニュー →「いいね・ブックマーク」から見られます",
       onPress: () => runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました"),
     });
-    items.push({ label: "コレクションに入れる", icon: "layers", hint: "題を付けて集めた投稿（NIP-51）", onPress: () => router.push(`/collect/${event.id}`) });
     if (mine) {
       const pinned = isPinned(event.id);
       items.push({

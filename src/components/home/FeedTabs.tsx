@@ -11,7 +11,7 @@ import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 
-export type FeedTab = { id: string; label: string };
+export type FeedTab = { id: string; label: string; icon?: IconName };
 
 /** フィードごとのアイコン */
 function iconOf(id: string): IconName {
@@ -21,13 +21,23 @@ function iconOf(id: string): IconName {
   if (id === "trend") return "trending";
   if (id === "relay") return "server";
   if (id === "topic") return "bitcoin";
-  if (id === "voice") return "mic";
   if (id === "tags") return "hash";
   if (id === "communities") return "users";
   return "list";
 }
 
-export function FeedTabs<T extends string>({ tabs, current, onSelect }: { tabs: FeedTab[]; current: T; onSelect: (id: T) => void }) {
+/** タブの並び。homeFeeds が false のときは、ホームのフィードを足す ＋・長押しを出さない（ほかの画面で使うとき） */
+export function FeedTabs<T extends string>({
+  tabs,
+  current,
+  onSelect,
+  homeFeeds = true,
+}: {
+  tabs: FeedTab[];
+  current: T;
+  onSelect: (id: T) => void;
+  homeFeeds?: boolean;
+}) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
   const layouts = useRef(new Map<string, { x: number; width: number }>());
@@ -64,24 +74,26 @@ export function FeedTabs<T extends string>({ tabs, current, onSelect }: { tabs: 
                   if (!on) feedback.tap();
                   onSelect(t.id as T);
                 }}
-                onLongPress={() => router.push("/home-feeds")}
+                onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
                 className="h-[44px] flex-row items-center gap-[6px] px-[12px]"
               >
-                <Icon name={iconOf(t.id)} size={16} tone={on ? "accent" : "sub"} weight={on ? 2.4 : 2} />
+                <Icon name={t.icon ?? iconOf(t.id)} size={16} tone={on ? "accent" : "sub"} weight={on ? 2.4 : 2} />
                 <Txt tone={on ? "accent" : "sub"} className="text-[13.5px] font-bold" numberOfLines={1}>
                   {t.label}
                 </Txt>
               </Pressable>
             );
           })}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="フィードを足す・並べ替える"
-            onPress={() => router.push("/home-feeds")}
-            className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
-          >
-            <Icon name="plus" size={15} tone="sub" weight={2.4} />
-          </Pressable>
+          {homeFeeds ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="フィードを足す・並べ替える"
+              onPress={() => router.push("/home-feeds")}
+              className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
+            >
+              <Icon name="plus" size={15} tone="sub" weight={2.4} />
+            </Pressable>
+          ) : null}
           <Animated.View pointerEvents="none" style={[{ position: "absolute", bottom: 0, height: 3, borderRadius: 999, backgroundColor: colors.accent }, line]} />
         </ScrollView>
       </FadeEdge>

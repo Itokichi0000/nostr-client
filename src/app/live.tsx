@@ -10,6 +10,7 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
+import { useAccount } from "@/nostr/account";
 import { useAddressables } from "@/nostr/addressable";
 import { LIVE_KIND, parseLive } from "@/nostr/calendar";
 
@@ -17,7 +18,9 @@ const ORDER = { live: 0, planned: 1, ended: 2 } as const;
 
 export default function LiveScreen() {
   const followSet = useFollows();
-  const authors = useMemo(() => [...followSet].slice(0, 300), [followSet]);
+  const me = useAccount((s) => s.pubkey);
+  // 自分の配信も並べる（終える・始めるのボタンが出る）
+  const authors = useMemo(() => [...new Set([...(me ? [me] : []), ...followSet])].slice(0, 300), [followSet, me]);
   const filters = useMemo(
     () =>
       authors.length > 0
@@ -49,7 +52,7 @@ export default function LiveScreen() {
             <View className="flex-row items-start gap-[8px] pb-[2px]">
               <Icon name="live" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                フォローの人の配信と、フォローの人が出ている配信（NIP-53）。押すと zap.stream で開きます
+                自分とフォローの人の配信、フォローの人が出ている配信（NIP-53）。投稿画面の「ライブ配信」から、自分の配信を知らせられます
               </Txt>
             </View>
           }

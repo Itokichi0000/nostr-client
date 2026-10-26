@@ -47,8 +47,6 @@ import {
   saveDraft,
   useDrafts,
 } from "@/lib/drafts";
-import { geoTags } from "@/lib/geohash";
-import { canLocate, currentPosition } from "@/lib/location";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia } from "@/lib/upload";
@@ -61,8 +59,7 @@ import {
 } from "@/nostr/actions";
 import { communityTags, useCommunity } from "@/nostr/community";
 import { POLL_KIND, pollTags } from "@/nostr/polls";
-import { scheduleNotes } from "@/nostr/schedule";
-import { cityNear, useTravel } from "@/nostr/travel";
+import { scheduleNotes, useSchedule } from "@/nostr/schedule";
 import { ndk } from "@/nostr/ndk";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
 import {
@@ -189,8 +186,6 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
-    /** 場所を付けて開く（旅のモードの「ここから投稿」。"緯度,経度"） */
-    geo?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -233,6 +228,8 @@ export default function ComposeScreen() {
   const draftCount = useDrafts(
     (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key).length,
   );
+  // 予約した投稿・DM の数（一覧はここから開く。メニューには置いていない）
+  const scheduledCount = useSchedule((s) => s.items.filter((i) => i.owner === me).length);
   // 本文がリンク（satsosnostr:// や /compose?text=）から入ったときは、そのことを出す（知らずに送らないように）
   const [fromLink] = useState(
     () => typeof params.text === "string" && params.text.length > 0,
@@ -248,12 +245,6 @@ export default function ComposeScreen() {
   const [sendAt, setSendAt] = useState<number | null>(null);
   const [expireSec, setExpireSec] = useState<number | null>(null);
   const [pollOn, setPollOn] = useState(false);
-  // 場所（g タグ）。付けるのは本人が選んだときだけ。細かさは 5 文字（約 5km 四方）まで
-  const travelCity = useTravel((st) => st.city);
-  const [place, setPlace] = useState<{ lat: number; lon: number; name: string } | null>(() => {
-    const [lat, lon] = (params.geo ?? "").split(",").map(Number);
-    return Number.isFinite(lat) && Number.isFinite(lon) && params.geo ? { lat, lon, name: travelCity?.name ?? "この場所" } : null;
-  });
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollEnds, setPollEnds] = useState<number | null>(86400);
@@ -456,7 +447,6 @@ export default function ComposeScreen() {
       // 消える投稿（NIP-40）：送る時刻から数える
       const base = sendAt ?? Math.floor(Date.now() / 1000);
       if (expireSec) tags.push(["expiration", String(base + expireSec)]);
-      if (place) tags.push(...geoTags(place.lat, place.lon, 5));
       // 投票（NIP-88）：答えを集めるリレーも書いておく
       if (pollOn)
         tags.push(
@@ -577,38 +567,6 @@ export default function ComposeScreen() {
       ],
     });
 
-  const choosePlace = () =>
-    openSheet({
-      title: "場所を付ける",
-      header: (
-        <Txt tone="sub" className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]">
-          だいたいの場所（5km 四方ほど）を付けます。旅のモードで、その街の投稿として見つけてもらえます
-        </Txt>
-      ),
-      items: [
-        ...(travelCity
-          ? [{ label: travelCity.name, icon: "pin" as const, onPress: () => setPlace({ lat: travelCity.lat, lon: travelCity.lon, name: travelCity.name }) }]
-          : []),
-        ...(canLocate()
-          ? [
-              {
-                label: "いまの場所",
-                icon: "compass" as const,
-                onPress: () =>
-                  void currentPosition()
-                    .then((p) => {
-                      const c = cityNear(p.lat, p.lon);
-                      setPlace({ lat: c.lat, lon: c.lon, name: c.name });
-                    })
-                    .catch((e) => toast(e instanceof Error ? e.message : String(e), "error")),
-              },
-            ]
-          : []),
-        { label: "旅のモードで街を選ぶ", icon: "map" as const, onPress: () => router.push("/travel") },
-        ...(place ? [{ label: "場所を外す", icon: "close" as const, onPress: () => setPlace(null) }] : []),
-      ],
-    });
-
   const chooseAuthor = () =>
     openSheet({
       title: "投稿するアカウント",
@@ -632,8 +590,10 @@ export default function ComposeScreen() {
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  // スマホの幅では、道具を全部並べると「のろしを上げる」と重なって隠れる
+  // スマホの幅では、道具を「のろしを上げる」と同じ段に並べると重なって隠れるので、道具の段と送る段に分ける
   const compactTools = windowWidth < 560;
+  // 道具の段の幅（入るだけ並べ、入らない分は「そのほかの道具」にまとめる）
+  const [toolsWidth, setToolsWidth] = useState(0);
   const title = isRewrite
     ? "書き直す"
     : isReply
@@ -653,7 +613,7 @@ export default function ComposeScreen() {
     (isCommunity && !community) ||
     !pollReady;
   /** 投稿の道具。main：スマホの幅でも下に並べるもの（ほかは「そのほかの道具」にまとめる） */
-  type ToolId = "attach" | "emoji" | "mention" | "poll" | "voice" | "warning" | "place" | "expire" | "schedule";
+  type ToolId = "attach" | "emoji" | "mention" | "poll" | "warning" | "expire" | "schedule" | "live";
   type Tool = { id: ToolId; icon: IconName; label: string; hint?: string; active?: boolean; main?: boolean };
   const tools: Tool[] = [
     { id: "attach", icon: "image-plus", label: "画像・動画を添付", active: uploading > 0, main: true },
@@ -662,14 +622,14 @@ export default function ComposeScreen() {
     ...(!isReply && !isQuote && !isCommunity && !isRewrite
       ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", hint: "選択肢から選んでもらう", active: pollOn }]
       : []),
-    ...(!isQuote && !isCommunity && !isRewrite
-      ? [{ id: "voice" as const, icon: "mic" as const, label: isReply ? "声で返信" : "声で投稿", hint: "60 秒まで話して上げる" }]
-      : []),
     { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", hint: "本文をたたんで、理由を出す", active: warning !== null },
-    { id: "place", icon: "pin", label: "場所を付ける", hint: place ? `いま：${place.name}` : "街の名前（だいたいの場所）を付ける", active: !!place },
     { id: "expire", icon: "hourglass", label: "消える投稿にする", hint: "決めた時間がたつと見えなくなる", active: !!expireSec },
+    // 予約して送る・ライブ配信は、スマホの幅でも下に並べる（「そのほかの道具」の奥に入れない）
     ...(!isRewrite
-      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", hint: sendAt ? "押すと予約をやめる" : "決めた時刻に送る", active: !!sendAt }]
+      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", hint: sendAt ? "押すと予約をやめる" : "決めた時刻に送る", active: !!sendAt, main: true }]
+      : []),
+    ...(!isReply && !isQuote && !isCommunity && !isRewrite
+      ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", hint: "配信を Nostr で知らせる（NIP-53）", main: true }]
       : []),
   ];
   const runTool = (id: ToolId) => {
@@ -684,20 +644,22 @@ export default function ComposeScreen() {
         return insertAt();
       case "poll":
         return setPollOn((v) => !v);
-      case "voice":
-        return router.replace({ pathname: "/voice", params: params.reply ? { reply: params.reply } : {} });
       case "warning":
         return setWarning((w) => (w === null ? "" : null));
-      case "place":
-        return choosePlace();
       case "expire":
         return chooseExpire();
       case "schedule":
         return sendAt ? setSendAt(null) : chooseSendTime({}, (at) => setSendAt(at));
+      case "live":
+        return router.replace("/live-new");
     }
   };
-  const mainTools = tools.filter((t) => !compactTools || t.main);
-  const moreTools = compactTools ? tools.filter((t) => !t.main) : [];
+  // 並べる順：main のもの → ほか。入る数は道具の段の幅から（1 つ 38 と間 6）
+  const ordered = [...tools.filter((t) => t.main), ...tools.filter((t) => !t.main)];
+  const fits = toolsWidth > 0 ? Math.max(2, Math.floor((toolsWidth + 6) / 44)) : compactTools ? Math.floor((windowWidth - 18) / 44) : ordered.length;
+  const overflow = ordered.length > fits;
+  const mainTools = overflow ? ordered.slice(0, fits - 1) : ordered;
+  const moreTools = overflow ? ordered.slice(fits - 1) : [];
 
   // パソコンでは Ctrl + Enter（Mac は ⌘ + Enter）で投稿する
   useScreenWebKeys(
@@ -729,25 +691,39 @@ export default function ComposeScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ flexGrow: 1 }}
           >
-            {!text &&
-            !isReply &&
-            !isQuote &&
-            !isRewrite &&
-            !params.draft &&
-            draftCount > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`下書き ${draftCount} 件を開く`}
-                onPress={() => router.push("/drafts")}
-                className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
-                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-              >
-                <Icon name="draft" size={15} tone="accent" />
-                <Txt tone="accent" className="flex-1 text-[12.5px] font-bold">
-                  下書き {draftCount} 件
-                </Txt>
-                <Icon name="chevron-right" size={14} tone="accent" />
-              </Pressable>
+            {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
+              <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
+                {draftCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`下書き ${draftCount} 件を開く`}
+                    onPress={() => router.push("/drafts")}
+                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                  >
+                    <Icon name="draft" size={15} tone="accent" />
+                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                      下書き {draftCount} 件
+                    </Txt>
+                    <Icon name="chevron-right" size={14} tone="accent" />
+                  </Pressable>
+                ) : null}
+                {scheduledCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`予約 ${scheduledCount} 件を開く`}
+                    onPress={() => router.push("/scheduled")}
+                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                  >
+                    <Icon name="clock" size={15} tone="accent" />
+                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                      予約 {scheduledCount} 件
+                    </Txt>
+                    <Icon name="chevron-right" size={14} tone="accent" />
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
             {isRewrite ? (
               <View className="mx-[12px] mt-[10px] flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
@@ -1018,7 +994,7 @@ export default function ComposeScreen() {
               </Txt>
             </View>
           ) : null}
-          {!delivery && (sendAt || expireSec || place) ? (
+          {!delivery && (sendAt || expireSec) ? (
             <View className="flex-row flex-wrap gap-[6px] px-[12px] pb-[8px]">
               {sendAt ? (
                 <Pressable
@@ -1032,18 +1008,6 @@ export default function ComposeScreen() {
                     {formatSendTime(sendAt)}（{untilText(sendAt)}）に予約
                   </Txt>
                   <Icon name="close" size={12} tone="accent" />
-                </Pressable>
-              ) : null}
-              {place ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`場所：${place.name}。押すと外す`}
-                  onPress={() => setPlace(null)}
-                  className="flex-row items-center gap-[6px] rounded-full bg-chip px-[10px] py-[5px]"
-                >
-                  <Icon name="pin" size={13} tone="fg" />
-                  <Txt className="text-[12px] font-bold">{place.name}</Txt>
-                  <Icon name="close" size={12} tone="sub" />
                 </Pressable>
               ) : null}
               {expireSec ? (
@@ -1130,9 +1094,15 @@ export default function ComposeScreen() {
               />
             </View>
           ) : (
-            <View className="flex-row items-center gap-[8px] border-t border-line py-[10px] pl-[12px] pr-[12px]">
-              {/* 狭い画面（スマホ）では、よく使う道具だけを並べ、ほかは「そのほか」のメニューにまとめる（横にはみ出して隠れないように） */}
-              <View className="flex-1 flex-row items-center" style={{ gap: 6 }}>
+            <View
+              className={`border-t border-line py-[10px] pl-[12px] pr-[12px] ${compactTools ? "gap-[10px]" : "flex-row items-center gap-[8px]"}`}
+            >
+              {/* 道具は入るだけ並べ、入らない分は「そのほか」のメニューにまとめる（横にはみ出して隠れないように）。スマホでは送るボタンの上の段 */}
+              <View
+                className={`flex-row items-center ${compactTools ? "" : "flex-1"}`}
+                style={{ gap: 6 }}
+                onLayout={(e) => setToolsWidth(Math.round(e.nativeEvent.layout.width))}
+              >
                 {mainTools.map((t) => (
                   <ToolButton key={t.id} icon={t.icon} label={t.label} active={t.active} onPress={() => runTool(t.id)} />
                 ))}

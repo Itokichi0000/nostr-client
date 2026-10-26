@@ -1,0 +1,126 @@
+// ライブ配信を始める（NIP-53 のお知らせを出す）。映像は OBS・zap.stream・YouTube などで流し、その URL を入れる。
+// 投稿画面の「ライブ配信」から開く
+import { router } from "expo-router";
+import { useState, type ReactNode } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { explainReadonly } from "@/components/note/noteMenu";
+import { toast } from "@/components/overlay/Toast";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { chooseSendTime, formatSendTime, untilText } from "@/components/SendTimePicker";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { feedback } from "@/lib/feedback";
+import { goBack } from "@/lib/nav";
+import { useCanSign } from "@/nostr/account";
+import { startLive } from "@/nostr/live";
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View className="gap-[6px]">
+      <Txt tone="sub" className="text-[12px] font-bold">
+        {label}
+      </Txt>
+      {children}
+    </View>
+  );
+}
+
+export default function NewLiveScreen() {
+  const canSign = useCanSign();
+  const [title, setTitle] = useState("");
+  const [streaming, setStreaming] = useState("");
+  const [summary, setSummary] = useState("");
+  const [starts, setStarts] = useState<number | null>(null);
+  const [announce, setAnnounce] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const start = async () => {
+    if (!canSign) return explainReadonly();
+    setBusy(true);
+    try {
+      await startLive({ title, streaming, summary, starts: starts ?? undefined }, announce);
+      feedback.sent();
+      toast(starts ? "配信の予定を出しました" : "ライブ配信を始めました");
+      router.replace("/live");
+    } catch (e) {
+      feedback.error();
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ScreenFrame>
+      <Window title="ライブ配信" onClose={goBack}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
+          <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
+            <Icon name="live" size={14} tone="accent" />
+            <Txt className="flex-1 text-[12.5px] leading-[19px]">
+              配信を Nostr で知らせます（NIP-53）。映像は OBS・zap.stream・YouTube などで流し、その URL を入れてください。フォローの人の「ライブ」の一覧と、zap.stream などのクライアントに出ます。アプリを開いているあいだは、ライブ中の印を出し直し続けます
+            </Txt>
+          </View>
+          <Field label="題">
+            <TextField value={title} onChangeText={setTitle} placeholder="例：ノードを立てながら雑談" accessibilityLabel="配信の題" maxLength={120} />
+          </Field>
+          <Field label="配信の URL（.m3u8 なら、その場で見られます）">
+            <TextField
+              value={streaming}
+              onChangeText={setStreaming}
+              placeholder="https://…/live.m3u8"
+              accessibilityLabel="配信の URL"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+          </Field>
+          <Field label="説明（なくてもよい）">
+            <TextField value={summary} onChangeText={setSummary} placeholder="どんな配信か" accessibilityLabel="配信の説明" multiline maxLength={300} />
+          </Field>
+          <Field label="始める時刻">
+            <View className="flex-row flex-wrap gap-[8px]">
+              <Button
+                size="sm"
+                icon="live"
+                label="いますぐ"
+                variant={starts === null ? "selected" : "outline"}
+                accessibilityState={{ selected: starts === null }}
+                onPress={() => setStarts(null)}
+              />
+              <Button
+                size="sm"
+                icon="clock"
+                label={starts ? `${formatSendTime(starts)}（${untilText(starts)}）` : "時刻を決める"}
+                variant={starts !== null ? "selected" : "outline"}
+                accessibilityState={{ selected: starts !== null }}
+                onPress={() => chooseSendTime({ title: "配信を始める時刻", initial: starts ?? undefined }, (at) => setStarts(at))}
+              />
+            </View>
+          </Field>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: announce }}
+            accessibilityLabel="タイムラインにも投稿で知らせる"
+            onPress={() => setAnnounce((a) => !a)}
+            className="flex-row items-center gap-[10px] rounded-[16px] border border-line bg-panel px-[12px] py-[10px]"
+          >
+            <Icon name={announce ? "check" : "plus"} size={16} tone={announce ? "accent" : "sub"} />
+            <Txt className="flex-1 text-[13px]">タイムラインにも投稿で知らせる（配信のカードが付きます）</Txt>
+          </Pressable>
+          <Button
+            label={starts ? "配信の予定を出す" : "配信を始める"}
+            icon="live"
+            variant="primary"
+            size="lg"
+            disabled={busy}
+            onPress={() => void start()}
+          />
+        </ScrollView>
+      </Window>
+    </ScreenFrame>
+  );
+}

@@ -17,7 +17,6 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
-import { VOICE_REPLY_KIND } from "@/nostr/voice";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
@@ -122,7 +121,7 @@ export default function ThreadScreen() {
   }, [focus?.id, rootEvent?.id, me]);
 
   // 返信は時刻でさかのぼる一覧ではないので、まとめて取って全部出す
-  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text, VOICE_REPLY_KIND], "#e": [rootId] } : null, rootId ?? "none", undefined, {
+  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, rootId ?? "none", undefined, {
     paged: false,
     limit: 500,
   });

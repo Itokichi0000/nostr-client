@@ -385,21 +385,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     serveApp();
-    // 画面からの許可の求め：通知・クリップボードへの書き込み・位置（旅のモードの「いまの場所」）・マイク（声の投稿）だけ許す。
-    // カメラ・画面の共有は使わない。位置とマイクは、使うときに Mac がもう一度たずねる。このアプリの画面（app://noroshi）からの求めだけ
-    const allowed = (permission, origin, details) => {
-      if (typeof origin !== "string" || !origin.startsWith(ORIGIN)) return false;
-      const audioOnly =
-        permission === "media" && Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === "audio");
-      return permission === "notifications" || permission === "clipboard-sanitized-write" || permission === "geolocation" || audioOnly;
-    };
+    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）。
+    // このアプリの画面（app://noroshi）からの求めだけ
+    const allowed = (permission, origin) =>
+      (permission === "notifications" || permission === "clipboard-sanitized-write") && typeof origin === "string" && origin.startsWith(ORIGIN);
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-      callback(allowed(permission, details?.requestingUrl ?? wc.getURL(), details));
+      callback(allowed(permission, details?.requestingUrl ?? wc.getURL()));
     });
-    // 確かめ（check）では、details.mediaType が "audio" のときだけマイクとして扱う
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
-      allowed(permission, requestingOrigin, details?.mediaType === "audio" ? { mediaTypes: ["audio"] } : undefined),
-    );
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin));
     buildMenu();
     createWindow();
     app.on("activate", showWindow);

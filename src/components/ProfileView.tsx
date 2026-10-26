@@ -35,7 +35,6 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
-import { ProfileBadges } from "./ProfileBadges";
 import { ListGuard } from "@/components/ListGuard";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -274,7 +273,6 @@ function ProfileHeader({
         </View>
 
         {about ? <NoteContent event={aboutEvent} collapse /> : null}
-        <ProfileBadges pubkey={pubkey} />
 
         <View className="gap-[6px]">
           {website ? (

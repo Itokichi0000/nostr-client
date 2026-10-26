@@ -21,6 +21,7 @@ import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
+import { keepLiveFresh } from "./live";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
@@ -92,6 +93,12 @@ export function Services() {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);
   }, [me, follows]);
+
+  // ライブ配信のお知らせ（NIP-53）：ライブ中の自分の配信を、1 時間で終わったことにならないよう出し直す
+  useEffect(() => {
+    if (!me || !canSign) return;
+    return keepLiveFresh(me);
+  }, [me, canSign]);
 
   // ピン留め・ブックマーク・絵文字のリスト
   useEffect(() => {

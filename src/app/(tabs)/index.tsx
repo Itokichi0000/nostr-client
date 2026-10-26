@@ -26,10 +26,8 @@ import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
-import { GOAL_KIND } from "@/nostr/goals";
-import { VOICE_KIND } from "@/nostr/voice";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "voice" | "photos" | `list:${string}`;
+type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -198,8 +196,6 @@ export default function FeedScreen() {
       };
     if (feed === "photos")
       return { filter: { kinds: [NDKKind.Text, PHOTO_KIND], authors: followAuthors }, key: "photos", revision: hashList(followAuthors) };
-    if (feed === "voice")
-      return { filter: { kinds: [VOICE_KIND], authors: followAuthors }, key: "voice", revision: hashList(followAuthors) };
     if (feed === "japanese") {
       return {
         filter: { kinds: [NDKKind.Text] },
@@ -229,7 +225,7 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited;
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, VOICE_KIND, GOAL_KIND], authors: followAuthors },
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),

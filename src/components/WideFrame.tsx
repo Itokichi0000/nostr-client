@@ -81,7 +81,7 @@ function SideNav() {
     { path: "/settings", label: "設定", icon: "gear" },
   ];
   // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
-  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items).filter((m) => !items.some((i) => i.path === m.path));
+  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items).filter((m) => !m.phoneOnly && !items.some((i) => i.path === m.path));
   const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
   const [openMore, setOpenMore] = useState(false);
   const showMore = openMore || more.some(isActive);

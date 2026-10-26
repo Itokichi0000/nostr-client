@@ -70,7 +70,7 @@ function Shell() {
             <Stack.Screen name="tag/[tag]" />
             <Stack.Screen name="search" />
             <Stack.Screen name="profile-edit" />
-            <Stack.Screen name="bookmarks" />
+            <Stack.Screen name="saved" />
             <Stack.Screen name="article/[naddr]" />
             <Stack.Screen name="qr/[pubkey]" />
             <Stack.Screen name="account-add" />
@@ -91,25 +91,18 @@ function Shell() {
             <Stack.Screen name="packs" />
             <Stack.Screen name="pack/[naddr]" />
             <Stack.Screen name="live" />
+            <Stack.Screen name="live-new" />
             <Stack.Screen name="events" />
-            <Stack.Screen name="travel" />
             <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
             <Stack.Screen name="close-friends" />
-            <Stack.Screen name="voice" options={{ presentation: "modal" }} />
             <Stack.Screen name="map/[id]" />
-            <Stack.Screen name="collections" />
-            <Stack.Screen name="collection/[naddr]" />
-            <Stack.Screen name="collection-new" />
-            <Stack.Screen name="collect/[id]" />
             <Stack.Screen name="discover" />
             <Stack.Screen name="web" />
             <Stack.Screen name="site/[id]" />
             <Stack.Screen name="groups" />
             <Stack.Screen name="home-feeds" />
             <Stack.Screen name="stamps" />
-            <Stack.Screen name="passport" />
-            <Stack.Screen name="goal-new" />
             <Stack.Screen name="group/[id]" />
             <Stack.Screen
               name="zap"

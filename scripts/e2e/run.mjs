@@ -482,7 +482,7 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
-  for (const label of ["編集", "下書き", "スタンプ"])
+  for (const label of ["編集", "いいね・ブックマーク"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`マイページに「${label}」が出ていない`);
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
@@ -628,6 +628,13 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
   await until(() => visible(page, "新しいのろし"), "N で投稿画面が開かない");
   await page.keyboard.press("Escape");
   await until(async () => !(await visible(page, "新しいのろし")), "Esc で戻らない");
+  // 「もっと見る」には、ほかの場所から開けるもの・やめた機能を並べない
+  await page.getByRole("button", { name: "もっと見る", exact: true }).click();
+  await until(async () => (await page.getByRole("link", { name: "いいね・ブックマーク", exact: true }).count()) > 0, "「もっと見る」に「いいね・ブックマーク」がない");
+  for (const label of ["フォローパック", "コミュニティ", "グループ", "イベント", "ライブ", "星座"])
+    if ((await page.getByRole("link", { name: label, exact: true }).count()) === 0) throw new Error(`「もっと見る」に「${label}」がない`);
+  for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション"])
+    if ((await page.getByRole("link", { name: label, exact: true }).count()) > 0) throw new Error(`「もっと見る」に「${label}」が残っている`);
   return page;
 });
 
@@ -753,6 +760,72 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
   await until(async () => (await page.getByLabel(/^e2e-photo-friend のけむり 3 件$/).count()) > 0, "見終わっても灰色の輪にならない", 15_000);
   await publish(later, { kind: 20, content: "いまの写真", tags: [["imeta", `url ${img(512)}`, "m image/png"], ["title", "いま"]] });
   await until(async () => (await page.getByLabel(/^e2e-photo-later のけむり 1 件（まだ見ていない）/).count()) > 0, "新しい写真の投稿が列に加わらない");
+  return page;
+});
+
+test("いいね・ブックマーク：いいねした投稿とブックマークした投稿を 1 か所で見られる（取り消したいいねは出さない）", async () => {
+  const me = user("e2e-saved-me");
+  const friend = user("e2e-saved-friend");
+  await profile(friend);
+  const liked = await note(friend, "いいねした投稿", 300);
+  const unliked = await note(friend, "いいねを取り消した投稿", 200);
+  const marked = await note(friend, "ブックマークした投稿", 100);
+  await publish(me, { kind: 7, content: "+", tags: [["e", liked.id], ["p", friend.pk]] });
+  const undone = await publish(me, { kind: 7, content: "+", tags: [["e", unliked.id], ["p", friend.pk]] });
+  await publish(me, { kind: 5, content: "", tags: [["e", undone.id], ["k", "7"]] });
+  await publish(me, { kind: 10003, content: "", tags: [["e", marked.id]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/me`);
+  await page.getByRole("button", { name: "いいね・ブックマーク", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "いいねした投稿"), "いいねした投稿が出ない", 15_000);
+  await sleep(1000);
+  if (await visible(page, "いいねを取り消した投稿")) throw new Error("取り消したいいねの投稿が出た");
+  if (await visible(page, "ブックマークした投稿")) throw new Error("いいねのタブにブックマークが混ざった");
+  await page.getByRole("tab", { name: "ブックマーク" }).click();
+  await until(() => visible(page, "ブックマークした投稿"), "ブックマークした投稿が出ない", 15_000);
+  return page;
+});
+
+test("投稿画面：予約とライブ配信が小さな iPhone でもすぐ押せ、ライブ配信を知らせて終えられる（NIP-53）", async () => {
+  const me = user("e2e-live-me");
+  await profile(me);
+  const page = await open(me, { width: 375, height: 667 });
+  await page.goto(`${BASE}/compose`);
+  for (const label of ["予約して送る", "ライブ配信"])
+    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`投稿画面の下に「${label}」がない（そのほかの道具に隠れている）`);
+  await page.getByRole("button", { name: "ライブ配信", exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel("配信の題").fill("ノードを立てる配信");
+  // URL がないときは、わけを出す（押せないままにしない）
+  await page.getByText("配信を始める").last().click();
+  await until(() => visible(page, "配信の URL（https:// から始まるもの）を入れてください"), "URL がないときのわけが出ない");
+  await page.getByLabel("配信の URL").fill("https://example.com/live.m3u8");
+  await page.getByText("配信を始める").last().click();
+  let live;
+  await until(
+    async () => {
+      live = (await query({ kinds: [30311], authors: [me.pk] }))[0];
+      return !!live;
+    },
+    "ライブ配信のお知らせ（kind 30311）が上がらない",
+    15_000,
+  );
+  const tag = (e, k) => e.tags.find((t) => t[0] === k)?.[1];
+  if (tag(live, "status") !== "live" || tag(live, "streaming") !== "https://example.com/live.m3u8" || tag(live, "title") !== "ノードを立てる配信")
+    throw new Error(`ライブ配信のお知らせの中身が違う：${JSON.stringify(live.tags)}`);
+  const d = tag(live, "d");
+  await until(
+    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes("ノードを立てる配信") && e.content.includes("nostr:naddr1")),
+    "タイムラインへのお知らせ（配信のカードつきの投稿）が上がらない",
+    15_000,
+  );
+  // ライブの一覧に自分の配信が出て、終えられる
+  await until(() => visible(page, "ノードを立てる配信"), "ライブの一覧に自分の配信が出ない", 15_000);
+  await page.getByLabel("配信を終える").first().click();
+  await until(
+    async () => (await query({ kinds: [30311], authors: [me.pk], "#d": [d] })).some((e) => tag(e, "status") === "ended" && tag(e, "ends")),
+    "配信を終えても status が ended にならない",
+    15_000,
+  );
   return page;
 });
 
@@ -1849,7 +1922,7 @@ test("ハッシュタグのフォロー（kind 10015）と、フォローパッ�
   return page;
 });
 
-test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-53）とバッジ（NIP-58）が出る", async () => {
+test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-53）が出る", async () => {
   const me = user("e2e-cal-me");
   const host = user("e2e-cal-host");
   await profile(host);
@@ -1857,12 +1930,6 @@ test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-5
   const start = now() + 86400;
   await publish(host, { kind: 31923, content: "みんなで焚き火", tags: [["d", "camp"], ["title", "焚き火の夜"], ["start", String(start)], ["end", String(start + 7200)], ["location", "河原"]] });
   await publish(host, { kind: 30311, content: "", tags: [["d", "stream1"], ["title", "のろし配信"], ["status", "live"], ["streaming", "https://example.com/live.m3u8"]] });
-  // バッジ：host が定義して me に贈り、me がプロフィールに出す
-  const def = await publish(host, { kind: 30009, content: "", tags: [["d", "early"], ["name", "はじめての狼煙"], ["description", "最初に試した人"]] });
-  void def;
-  const award = await publish(host, { kind: 8, content: "", tags: [["a", `30009:${host.pk}:early`], ["p", me.pk]] });
-  await profile(me);
-  await publish(me, { kind: 30008, content: "", tags: [["d", "profile_badges"], ["a", `30009:${host.pk}:early`], ["e", award.id]] });
   const page = await open(me);
   await page.goto(`${BASE}/events`);
   await until(() => visible(page, "焚き火の夜"), "予定が「イベント」に出ない", 15_000);
@@ -1875,79 +1942,6 @@ test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-5
   await page.goto(`${BASE}/live`);
   await until(() => visible(page, "のろし配信"), "ライブ配信が出ない", 15_000);
   await until(() => visible(page, "ライブ中"), "ライブ中の印が出ない");
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await until(async () => (await page.getByLabel("バッジ：はじめての狼煙").count()) > 0, "プロフィールにバッジが出ない", 15_000);
-  await page.getByLabel("バッジ：はじめての狼煙").first().click();
-  await until(() => visible(page, "最初に試した人"), "バッジを押しても説明が出ない");
-  return page;
-});
-
-/** geohash（テストで場所つきの投稿を作るため） */
-function geohash(lat, lon, precision = 5) {
-  const B = "0123456789bcdefghjkmnpqrstuvwxyz";
-  let [la0, la1, lo0, lo1] = [-90, 90, -180, 180];
-  let out = "";
-  let bit = 0;
-  let ch = 0;
-  let even = true;
-  while (out.length < precision) {
-    if (even) {
-      const m = (lo0 + lo1) / 2;
-      if (lon >= m) (ch = (ch << 1) | 1), (lo0 = m);
-      else (ch <<= 1), (lo1 = m);
-    } else {
-      const m = (la0 + la1) / 2;
-      if (lat >= m) (ch = (ch << 1) | 1), (la0 = m);
-      else (ch <<= 1), (la1 = m);
-    }
-    even = !even;
-    if (++bit === 5) (out += B[ch]), (bit = 0), (ch = 0);
-  }
-  return out;
-}
-
-test("旅のモード：街を選ぶと、その街の投稿・お店（BTC Map）・予定が出て、場所を付けて投稿できる", async () => {
-  const me = user("e2e-travel-me");
-  const local = user("e2e-travel-local");
-  const shop = user("e2e-travel-shop");
-  await profile(local);
-  await profile(shop);
-  const g = geohash(35.681, 139.767, 5);
-  await publish(local, { kind: 1, content: "東京駅のそばで焚き火カフェ", tags: [["g", g.slice(0, 4)], ["g", g]] });
-  await publish(local, { kind: 1, content: "大阪のたこ焼き", tags: [["g", geohash(34.702, 135.495, 5)]] });
-  const start = now() + 86400;
-  await publish(local, { kind: 31923, content: "", tags: [["d", "meetup"], ["title", "東京ビットコイン会"], ["start", String(start)], ["g", g]] });
-  const page = await open(me);
-  // BTC Map は外に出ないので、返事をまねる
-  await page.route("https://api.btcmap.org/**", (r) =>
-    r.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify([
-        { id: 101, name: "のろし珈琲", lat: 35.682, lon: 139.768, address: "東京都千代田区", "osm:contact:nostr": nip19.npubEncode(shop.pk) },
-        { id: 102, name: "サトシ食堂", lat: 35.69, lon: 139.7 },
-      ]),
-    }),
-  );
-  await page.goto(`${BASE}/travel`);
-  await page.getByRole("button", { name: "東京（日本）" }).click();
-  await until(() => visible(page, "東京駅のそばで焚き火カフェ"), "東京の場所つきの投稿が出ない", 15_000);
-  if (await visible(page, "大阪のたこ焼き")) throw new Error("ほかの街の投稿まで出ている");
-  await page.getByRole("tab", { name: "お店" }).click();
-  await until(() => visible(page, "のろし珈琲"), "BTC Map のお店が出ない");
-  await until(() => visible(page, "サトシ食堂"), "2 つ目のお店が出ない");
-  if ((await page.getByLabel("のろし珈琲 の Nostr を開く").count()) === 0) throw new Error("お店の Nostr のアカウントが出ない");
-  await page.getByRole("tab", { name: "イベント" }).click();
-  await until(() => visible(page, "東京ビットコイン会"), "場所つきの予定が出ない", 15_000);
-  // ここから投稿：g タグが付く
-  await page.getByRole("button", { name: "この街から投稿する" }).click();
-  await page.locator("textarea").first().fill("旅のテスト投稿");
-  await until(async () => (await page.getByLabel(/^場所：/).count()) > 0, "投稿画面に場所が出ない");
-  await page.getByText("のろしを上げる").last().click();
-  await until(
-    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "旅のテスト投稿" && e.tags.some((t) => t[0] === "g" && t[1] === g)),
-    "投稿に場所（g タグ）が付かない",
-    15_000,
-  );
   return page;
 });
 
@@ -2003,60 +1997,7 @@ test("けむり（ストーリー）：フォローの人のけむりがホー�
   return page;
 });
 
-test("声（NIP-A0）：録音して声を上げられ、声で返信でき、届いた声はタイムラインで聞ける", async () => {
-  const me = user("e2e-voice-me");
-  const friend = user("e2e-voice-friend");
-  await profile(friend);
-  await contacts(me, [friend]);
-  const note = await publish(friend, { kind: 1, content: "声で返事してね", tags: [] });
-  await publish(friend, {
-    kind: 1222,
-    content: `${BASE}/blossom/0000`,
-    tags: [["imeta", `url ${BASE}/blossom/0000`, "m audio/webm", "duration 12", "waveform 10 40 80 40 10"]],
-  });
-  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom`, homeFeeds: ["voice"] } });
-  await page.getByRole("tab", { name: "声", exact: true }).click();
-  await until(async () => (await page.getByLabel("声の投稿、12 秒").count()) > 0, "届いた声がタイムラインに出ない", 15_000);
-  // 声を上げる
-  await page.goto(`${BASE}/voice`);
-  await page.getByLabel("録音を始める").click();
-  await sleep(2200);
-  await page.getByLabel("録音を止める").click();
-  await until(async () => (await page.getByLabel("声を聞く").count()) > 0, "録音を止めても、聞き直せない");
-  await page.getByText("声を上げる").last().click();
-  let voice;
-  await until(
-    async () => {
-      voice = (await query({ kinds: [1222], authors: [me.pk] }))[0];
-      return !!voice;
-    },
-    "声の投稿（kind 1222）が上がらない",
-    15_000,
-  );
-  const imeta = voice.tags.find((t) => t[0] === "imeta") ?? [];
-  if (!voice.content.startsWith(`${BASE}/blossom/`)) throw new Error(`声の URL がおかしい：${voice.content}`);
-  if (!imeta.some((v) => /^duration \d+$/.test(v))) throw new Error("声の長さ（duration）がない");
-  if (!blobs.get(voice.content.split("/").pop().replace(/\..*$/, ""))) throw new Error("声のファイルがサーバーにない");
-  // 声で返信
-  await page.goto(`${BASE}/voice?reply=${note.id}`);
-  await page.getByLabel("録音を始める").click();
-  await sleep(1500);
-  await page.getByLabel("録音を止める").click();
-  await page.getByText("声で返信する").last().click();
-  await until(
-    async () =>
-      (await query({ kinds: [1244], authors: [me.pk] })).some(
-        (e) => e.tags.some((t) => t[0] === "E" && t[1] === note.id) && e.tags.some((t) => t[0] === "e" && t[1] === note.id) && e.tags.some((t) => t[0] === "p" && t[1] === friend.pk),
-      ),
-    "声の返信（kind 1244、E / e / p）が上がらない",
-    15_000,
-  );
-  await page.goto(`${BASE}/thread/${note.id}`);
-  await until(async () => (await page.getByLabel(/^声の投稿/).count()) > 0, "スレッドに声の返信が出ない", 15_000);
-  return page;
-});
-
-test("会話マップ・コレクション（NIP-51 kind 30004）・見つける（フォローのフォロー）", async () => {
+test("会話マップ・見つける（フォローのフォロー）", async () => {
   const me = user("e2e-cmap-me");
   const a = user("e2e-cmap-a");
   const b = user("e2e-cmap-b");
@@ -2078,30 +2019,6 @@ test("会話マップ・コレクション（NIP-51 kind 30004）・見つける
   await until(() => visible(page, /4 の発言 · 3 人/), "会話マップに発言の数と人数が出ない", 15_000);
   await page.getByLabel(/^e2e-cmap-b：枝その一/).click();
   await until(() => visible(page, "枝その一"), "会話マップの枝を押しても、その投稿が開かない");
-  // コレクション：作って入れる
-  await page.goto(`${BASE}/collect/${root.id}`);
-  await page.getByText("新しいコレクションを作って入れる").click();
-  await page.getByLabel("コレクションの題").fill("よい会話");
-  await page.getByText("作る", { exact: true }).click();
-  await until(() => visible(page, "会話の根っこ"), "作ったコレクションに投稿が入っていない", 15_000);
-  const col = (await query({ kinds: [30004], authors: [me.pk] }))[0];
-  if (!col || !col.tags.some((t) => t[0] === "e" && t[1] === root.id) || !col.tags.some((t) => t[0] === "title" && t[1] === "よい会話")) throw new Error("コレクション（kind 30004）が正しく上がらない");
-  // もう 1 つ入れて、外す
-  await page.goto(`${BASE}/collect/${r1.id}`);
-  await page.getByLabel("「よい会話」に入れる").click();
-  await until(async () => (await query({ kinds: [30004], authors: [me.pk] }))[0]?.tags.some((t) => t[0] === "e" && t[1] === r1.id), "コレクションに 2 つ目が入らない", 15_000);
-  // ほかの人のコレクションをフォロー
-  await publish(b, { kind: 30004, content: "", tags: [["d", "b-best"], ["title", "b のおすすめ"], ["e", root.id]] });
-  await page.goto(`${BASE}/collections`);
-  await page.getByRole("tab", { name: "フォローの人" }).click();
-  await until(() => visible(page, "b のおすすめ"), "フォローの人のコレクションが出ない", 15_000);
-  await page.getByText("b のおすすめ").click();
-  await page.getByLabel("このコレクションをフォロー").click();
-  await until(
-    async () => (await query({ kinds: [10003], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30004:${b.pk}:b-best`)),
-    "コレクションのフォローがブックマーク（kind 10003）に入らない",
-    15_000,
-  );
   // 見つける
   await page.goto(`${BASE}/discover`);
   await until(() => visible(page, "e2e-cmap-star"), "フォローのフォローが「見つける」に出ない", 15_000);
@@ -2140,40 +2057,6 @@ test("リレーのグループ（NIP-29）：部屋をさがして入り、発�
   await until(() => visible(page, "いらっしゃい"), "ほかの人の新しい発言が届かない", 15_000);
   await page.goto(`${BASE}/groups`);
   await until(async () => (await page.getByText("入っている部屋").count()) > 0, "入っている部屋が出ない", 15_000);
-  return page;
-});
-
-test("パスポート（NIP-58）：もらったスタンプを飾り、スタンプを作って渡せる", async () => {
-  const me = user("e2e-pass-me");
-  const shop = user("e2e-pass-shop");
-  const guest = user("e2e-pass-guest");
-  await profile(shop);
-  await publish(shop, { kind: 30009, content: "", tags: [["d", "visit"], ["name", "のろし珈琲 来店"], ["description", "来てくれてありがとう"]] });
-  const award = await publish(shop, { kind: 8, content: "", tags: [["a", `30009:${shop.pk}:visit`], ["p", me.pk]] });
-  // 定義を作っていない人の証は数えない
-  await publish(guest, { kind: 8, content: "", tags: [["a", `30009:${shop.pk}:visit`], ["p", me.pk]] });
-  const page = await open(me);
-  await page.goto(`${BASE}/passport`);
-  await until(() => visible(page, "1 個のスタンプ"), "もらったスタンプが出ない（数）", 15_000);
-  await page.getByLabel("のろし珈琲 来店 をプロフィールに飾る").click();
-  await until(
-    async () =>
-      (await query({ kinds: [30008], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30009:${shop.pk}:visit`) && e.tags.some((t) => t[0] === "e" && t[1] === award.id)),
-    "飾ったスタンプがプロフィールのバッジ（kind 30008）に入らない",
-    15_000,
-  );
-  await page.getByText("スタンプを作る").click();
-  await page.getByLabel("スタンプの名前").fill("焚き火の会 参加");
-  await page.getByText("作る", { exact: true }).click();
-  await until(() => visible(page, "焚き火の会 参加"), "作ったスタンプが出ない", 15_000);
-  await page.getByLabel("「焚き火の会 参加」を渡す").click();
-  await page.getByLabel("渡す人の npub").fill(nip19.npubEncode(guest.pk));
-  await page.getByText("スタンプを渡す").click();
-  await until(
-    async () => (await query({ kinds: [8], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === guest.pk) && e.tags.some((t) => t[0] === "a" && t[1]?.startsWith(`30009:${me.pk}:`))),
-    "スタンプを渡しても kind 8 が上がらない",
-    15_000,
-  );
   return page;
 });
 
@@ -2250,32 +2133,14 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   return page;
 });
 
-test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻訳", async () => {
+test("写真のタイル・ホームの並び・翻訳", async () => {
   const me = user("e2e-goal-me");
   const friend = user("e2e-goal-friend");
-  const fan = user("e2e-goal-fan");
   await profile(friend);
   await contacts(me, [friend]);
-  const goal = await publish(friend, { kind: 9041, content: "勉強会の会場代", tags: [["amount", "100000000"], ["relays", RELAY]] });
-  const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", friend.pk], ["e", goal.id], ["amount", "21000000"]] }, fan.sk);
-  // 額は請求書（bolt11）だけを信じる。同じリクエストを包み直した受領は 1 回だけ数える
-  const lnurl = user("e2e-goal-lnurl");
-  await publish(lnurl, { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["bolt11", fakeBolt11(21000)], ["description", JSON.stringify(request)]] });
-  await publish(lnurl, { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["bolt11", fakeBolt11(21000)], ["x", "包み直し"], ["description", JSON.stringify(request)]] });
   await publish(friend, { kind: 1, content: `夕焼け ${BASE}/blossom/sunset.png`, tags: [] });
   const english = await publish(friend, { kind: 1, content: "Good morning, friends", tags: [] });
   const page = await open(me);
-  await until(async () => (await page.getByLabel(/^Zap ゴール：勉強会の会場代。21,000 \/ 100,000 sats、21%/).count()) > 0, "Zap ゴールのカードと集まった額が出ない", 15_000);
-  // ゴールを作る
-  await page.goto(`${BASE}/goal-new`);
-  await page.getByLabel("ゴールの目的").fill("ノードを立てる");
-  await page.getByText("10,000", { exact: true }).click();
-  await page.getByText(/sats のゴールを作る/).click();
-  await until(
-    async () => (await query({ kinds: [9041], authors: [me.pk] })).some((e) => e.content === "ノードを立てる" && e.tags.some((t) => t[0] === "amount" && t[1] === "10000000") && e.tags.some((t) => t[0] === "closed_at")),
-    "Zap ゴール（kind 9041）が上がらない",
-    15_000,
-  );
   // 写真のタイル（初めはホームに出ていないので、＋ から足す）
   await page.goto(`${BASE}/home-feeds`);
   await page.getByLabel("写真 をホームに足す").click();
@@ -2590,8 +2455,11 @@ test("小さな iPhone の幅：メニューから機能を開け、設定の目
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/me`);
   await until(() => visible(page, "プロフィールと投稿を見る ›"), "メニューにプロフィールのカードが出ない");
-  for (const label of ["グループ", "おすすめの人", "パスポート", "下書き"])
+  for (const label of ["グループ", "おすすめの人", "いいね・ブックマーク", "星座"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
+  // ほかの場所から開けるもの・やめた機能は、メニューに並べない
+  for (const label of ["下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "さがす", "ハイライト", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション"])
+    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`メニューに「${label}」が残っている`);
   await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "部屋をさがす"), "メニューの「グループ」でグループの画面が開かない");
   // 設定の目次
@@ -2647,7 +2515,7 @@ if (process.env.TOUR) {
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "了解です！じゃあ 19 時に"));
     // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る
     const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : undefined });
-    const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/collections,/constellation,/travel,/passport,/events,/live,/scheduled,/drafts,/stamps,/bookmarks,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/goal-new,/close-friends,/story-new,/voice,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
+    const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
       await page.goto(`${BASE}${r}`);
       await sleep(2500);
