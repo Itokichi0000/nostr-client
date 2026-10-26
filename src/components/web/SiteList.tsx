@@ -2,7 +2,8 @@
 // /web の画面（パソコンの左のメニュー・スマホのメニューの「Web」）で使う
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
-import { memo, useMemo, useState } from "react";
+import { Image } from "expo-image";
+import { memo, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -12,61 +13,150 @@ import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { displayName, relativeTime } from "@/lib/format";
+import { cleanName, displayName, relativeTime } from "@/lib/format";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { watchPreview, type LinkPreview } from "@/lib/ogp";
+import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { useMutedPubkeys } from "@/nostr/mute";
-import { siteId, useNsites, type Site } from "@/nostr/nsite";
+import { siteArt, siteId, siteMix, useNsites, type Site } from "@/nostr/nsite";
 
 export function siteName(site: Site, author: string): string {
   return site.title ?? (site.d ? site.d : `${author} のサイト`);
 }
 
-const SiteCard = memo(function SiteCard({ site }: { site: Site }) {
+/** 名前から決まる色（表紙・アイコンのない サイトでも、見分けがつくように） */
+function hueOf(key: string): number {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360;
+  return h;
+}
+
+const clean = (v: string | undefined, max: number) => (v ? cleanName(v).replace(/\s+/g, " ").trim().slice(0, max) || undefined : undefined);
+
+/** 表紙の画像がないときの絵：名前から決まる色のグラデーションに、頭文字とドメイン */
+function MadeCover({ name, hue }: { name: string; hue: number }) {
+  return (
+    <View
+      className="flex-1 items-center justify-center"
+      style={{ experimental_backgroundImage: `linear-gradient(135deg, hsl(${hue}, 72%, 64%), hsl(${(hue + 50) % 360}, 68%, 46%))`, backgroundColor: `hsl(${hue}, 70%, 55%)` }}
+    >
+      <Txt round className="text-[56px] leading-[64px]" style={{ color: "rgba(255,255,255,0.92)" }}>
+        {[...name.trim()][0]?.toUpperCase() ?? "?"}
+      </Txt>
+    </View>
+  );
+}
+
+/** サイトのアイコン（ファイルにあれば。なければ頭文字） */
+function SiteIcon({ icon, name, hue }: { icon?: string; name: string; hue: number }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <View className="h-[48px] w-[48px] items-center justify-center overflow-hidden rounded-[14px] border-[3px] border-panel bg-panel" style={{ boxShadow: "0 2px 8px rgba(30,20,50,0.12)" }}>
+      {icon && !failed ? (
+        <Image source={icon} style={{ width: 42, height: 42 }} contentFit="contain" transition={0} onError={() => setFailed(true)} />
+      ) : (
+        <View className="h-full w-full items-center justify-center" style={{ backgroundColor: `hsl(${hue}, 70%, 55%)` }}>
+          <Txt round className="text-[20px]" style={{ color: "#fff" }}>
+            {[...name.trim()][0]?.toUpperCase() ?? "?"}
+          </Txt>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * サイトのカード。表紙（サイトの og:image か、ファイルの中の表紙らしい画像。なければ色の絵）・アイコン・題・説明・作った人。
+ * 題や画像のないサイトは、画面に出ているあいだだけサイトの <head> を読みに行く（設定の「リンクのプレビュー」がオンのとき）
+ */
+const SiteCard = memo(function SiteCard({ site, visible }: { site: Site; visible: boolean }) {
   const profile = useProfileValue(site.pubkey);
   const author = displayName(profile, site.pubkey);
-  const name = siteName(site, author);
+  const previews = usePrefs((p) => p.linkPreviews);
+  const [meta, setMeta] = useState<LinkPreview | null>(null);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const art = useMemo(() => siteArt(site), [site]);
+  const mix = useMemo(() => siteMix(site), [site]);
+  const wantMeta = previews && visible && (!site.title || !art.cover);
+  useEffect(() => {
+    if (!wantMeta) return;
+    return watchPreview(site.url, (p) => setMeta(p));
+  }, [wantMeta, site.url]);
+  const hue = hueOf(site.key);
+  const name = site.title ?? clean(meta?.title, 80) ?? siteName(site, author);
+  const description = site.description ?? clean(meta?.description, 200);
+  const metaImage = meta?.image && isMediaUrl(meta.image) ? meta.image : undefined;
+  const cover = previews && !coverFailed ? (metaImage ?? art.cover) : undefined;
+  const host = site.url.replace(/^https:\/\//, "").replace(/\/$/, "");
+  const tags = [mix.app ? "アプリ" : null, mix.pages > 1 ? `${mix.pages} ページ` : null, mix.images > 0 ? `画像 ${mix.images}` : null].filter(Boolean);
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`サイト：${name}（${author}）`}
+      accessibilityLabel={`サイト：${name}（${author}）${description ? `。${description}` : ""}`}
       onPress={() => {
         feedback.tap();
         router.push(`/site/${encodeURIComponent(siteId(site))}`);
       }}
-      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-      className="mx-[12px] gap-[8px] rounded-[18px] border border-line bg-panel p-[12px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.99 : 1 }], boxShadow: "0 2px 12px rgba(30,20,50,0.06)" })}
+      className="flex-1 overflow-hidden rounded-[20px] border border-line bg-panel"
     >
-      <View className="flex-row items-center gap-[10px]">
-        <View className="h-[42px] w-[42px] items-center justify-center rounded-[12px] bg-soft">
-          <Icon name="globe" size={22} tone="accent" />
-        </View>
-        <View className="flex-1 gap-[1px]">
-          <Txt round className="text-[15px]" numberOfLines={1}>
-            {name}
+      <View style={{ aspectRatio: 1.91 }} className="bg-chip">
+        {cover ? (
+          <Image source={cover} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={150} onError={() => setCoverFailed(true)} />
+        ) : (
+          <MadeCover name={name} hue={hue} />
+        )}
+        <View className="absolute left-[10px] top-[10px] max-w-[80%] flex-row items-center gap-[4px] rounded-full px-[9px] py-[3px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
+          <Icon name="globe" size={11} color="#fff" />
+          <Txt className="shrink text-[11px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+            {site.d ? `${site.d} · ` : ""}
+            {author}
           </Txt>
-          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-            {site.url.replace(/^https:\/\//, "").replace(/\/$/, "")}
-          </Txt>
         </View>
-        <Icon name="chevron-right" size={18} tone="sub" />
       </View>
-      {site.description ? (
-        <Txt className="text-[13px] leading-[19px]" numberOfLines={2}>
-          {site.description}
-        </Txt>
-      ) : null}
-      <View className="flex-row items-center gap-[6px]">
-        <Avatar pubkey={site.pubkey} size={18} />
-        <Txt tone="sub" className="flex-1 text-[11.5px]" numberOfLines={1}>
-          {author}
-          {site.files > 0 ? ` · ${site.files} ファイル` : ""} · {relativeTime(site.updatedAt)}に更新
-        </Txt>
+      <View className="flex-row gap-[10px] px-[12px] pb-[12px]">
+        <View style={{ marginTop: -24 }}>
+          <SiteIcon icon={previews ? art.icon : undefined} name={name} hue={hue} />
+        </View>
+        <View className="flex-1 gap-[3px] pt-[8px]" style={{ minWidth: 0 }}>
+          <View className="flex-row items-center gap-[6px]">
+            <Txt round className="shrink text-[16px] leading-[21px]" numberOfLines={2}>
+              {name}
+            </Txt>
+            <Icon name="external" size={14} tone="sub" />
+          </View>
+          {description ? (
+            <Txt tone="sub" className="text-[13px] leading-[19px]" numberOfLines={2}>
+              {description}
+            </Txt>
+          ) : null}
+          {tags.length > 0 ? (
+            <View className="flex-row flex-wrap gap-[4px] pt-[2px]">
+              {tags.map((t) => (
+                <View key={t} className="rounded-full bg-chip px-[7px] py-[1px]">
+                  <Txt tone="sub" className="text-[10.5px] font-bold">
+                    {t}
+                  </Txt>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          <View className="flex-row items-center gap-[5px] pt-[3px]">
+            <Avatar pubkey={site.pubkey} size={16} />
+            <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
+              {author} · {relativeTime(site.updatedAt)}に更新 · {host.length > 40 ? `${host.slice(0, 18)}…${host.slice(-14)}` : host}
+            </Txt>
+          </View>
+        </View>
       </View>
     </Pressable>
   );
 });
 
 type Scope = "follow" | "all";
+
+const VIEWABILITY = { itemVisiblePercentThreshold: 10, minimumViewTime: 250 };
 
 export function SiteList({ header }: { header?: React.ReactElement }) {
   const me = useAccount((s) => s.pubkey);
@@ -78,6 +168,14 @@ export function SiteList({ header }: { header?: React.ReactElement }) {
   const muted = useMutedPubkeys();
   const profiles = useUserProfilesStore((s) => s.profiles);
   const q = query.trim().toLowerCase();
+  // 広い列では 2 つずつ並べる
+  const [width, setWidth] = useState(0);
+  const cols = width >= 520 ? 2 : 1;
+  // 画面に出ているカードだけが、サイトの題・画像を読みに行く
+  const [visible, setVisible] = useState<Set<string>>(() => new Set());
+  const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Site }[] }) => {
+    setVisible(new Set(viewableItems.map((v) => v.item.key)));
+  });
   const shown = useMemo(
     () =>
       sites.filter((s) => {
@@ -123,12 +221,26 @@ export function SiteList({ header }: { header?: React.ReactElement }) {
 
   return (
     <FlatList
+      key={`cols-${cols}`}
       data={shown}
+      numColumns={cols}
       keyExtractor={(s) => s.key}
       ListHeaderComponent={top}
-      contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      contentContainerStyle={{ gap: 12, paddingBottom: 24 }}
+      columnWrapperStyle={cols > 1 ? { gap: 12, paddingHorizontal: 12 } : undefined}
       keyboardShouldPersistTaps="handled"
-      renderItem={({ item }) => <SiteCard site={item} />}
+      onViewableItemsChanged={onViewable}
+      viewabilityConfig={VIEWABILITY}
+      renderItem={({ item }) =>
+        cols > 1 ? (
+          <SiteCard site={item} visible={visible.has(item.key)} />
+        ) : (
+          <View className="px-[12px]">
+            <SiteCard site={item} visible={visible.has(item.key)} />
+          </View>
+        )
+      }
       ListEmptyComponent={
         loading ? (
           <SkeletonRows count={3} />

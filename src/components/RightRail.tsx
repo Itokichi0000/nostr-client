@@ -225,10 +225,10 @@ function Footer() {
   );
 }
 
-export function RightRail() {
+export function RightRail({ width = 320 }: { width?: number }) {
   countRender("RightRail");
   return (
-    <ScrollView style={{ width: 320, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 14, padding: 18 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ width, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 14, padding: 18 }} showsVerticalScrollIndicator={false}>
       <Trending />
       <Tags />
       <Suggestions />

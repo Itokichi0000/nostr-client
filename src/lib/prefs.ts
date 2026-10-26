@@ -73,6 +73,9 @@ type Prefs = {
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
+  /** パソコンの広い画面の列の幅（左のメニュー・真ん中・右の列）。つまみを引いて変える */
+  layout: Layout;
+  setLayout: (l: Partial<Layout>) => void;
   /** ほかの人のプロフィールを見たら、相手にだけ足あとを残す（footprints.ts） */
   leaveFootprints: boolean;
   setLeaveFootprints: (on: boolean) => void;
@@ -87,6 +90,19 @@ type Prefs = {
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
 };
+
+export type Layout = { nav: number; column: number; rail: number };
+export const DEFAULT_LAYOUT: Layout = { nav: 250, column: 600, rail: 320 };
+/** それぞれの列の幅の下限と上限 */
+export const LAYOUT_LIMITS: Record<keyof Layout, [number, number]> = { nav: [200, 360], column: [460, 1100], rail: [260, 480] };
+const clampN = (v: unknown, [lo, hi]: [number, number], d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : d);
+export function clampLayout(l: Partial<Layout> | undefined): Layout {
+  return {
+    nav: clampN(l?.nav, LAYOUT_LIMITS.nav, DEFAULT_LAYOUT.nav),
+    column: clampN(l?.column, LAYOUT_LIMITS.column, DEFAULT_LAYOUT.column),
+    rail: clampN(l?.rail, LAYOUT_LIMITS.rail, DEFAULT_LAYOUT.rail),
+  };
+}
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
 export const DEFAULT_HOME_FEEDS = ["japanese"];
@@ -141,6 +157,8 @@ export const usePrefs = create<Prefs>()(
       setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
+      layout: DEFAULT_LAYOUT,
+      setLayout: (l) => set((s) => ({ layout: clampLayout({ ...s.layout, ...l }) })),
       leaveFootprints: true,
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -183,7 +201,7 @@ export const usePrefs = create<Prefs>()(
         delete (p as Record<string, unknown>).hiddenFeeds;
         // Web（nsite）はホームのフィードから左のメニューに移した
         if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
-        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
+        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) }, layout: clampLayout(p.layout) };
       },
     },
   ),

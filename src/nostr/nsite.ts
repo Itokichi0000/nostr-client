@@ -47,6 +47,45 @@ export function siteUrl(pubkey: string, d?: string): string {
   return `https://${label}.${NSITE_GATEWAY}/`;
 }
 
+const IMG = /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i;
+/** サイトのファイルの URL（パスの区切りごとに符号化する） */
+function fileUrl(site: Pick<Site, "url">, path: string): string {
+  return site.url + path.slice(1).split("/").map(encodeURIComponent).join("/");
+}
+
+/**
+ * ファイルの一覧から、サイトのアイコンと表紙になりそうな画像を選ぶ（一覧で、どんなサイトか一目でわかるように）。
+ * アイコン：favicon・apple-touch-icon・icon・logo。表紙：og・preview・screenshot・banner・hero・cover など
+ */
+export function siteArt(site: Pick<Site, "url" | "paths">): { icon?: string; cover?: string } {
+  const imgs = site.paths.filter((p) => IMG.test(p) && p.length < 200);
+  const depth = (p: string) => p.split("/").length;
+  const pick = (re: RegExp) =>
+    imgs
+      .filter((p) => re.test(p.slice(p.lastIndexOf("/") + 1)))
+      .sort((a, b) => depth(a) - depth(b) || a.length - b.length)[0];
+  const icon =
+    pick(/^apple-touch-icon/i) ??
+    pick(/^(favicon|icon|logo)[^/]*\.(png|svg|webp)$/i) ??
+    pick(/^(android-chrome|icon|logo)[-_]/i) ??
+    pick(/^favicon/i);
+  const cover = pick(/^(og|ogp|og-image|social|preview|screenshot|share|card|banner|hero|cover|thumbnail|header)[^/]*$/i);
+  return { icon: icon ? fileUrl(site, icon) : undefined, cover: cover ? fileUrl(site, cover) : undefined };
+}
+
+/** サイトの中身の傾向（ページ・画像・スクリプトの数）。一覧の札に出す */
+export function siteMix(site: Pick<Site, "paths">): { pages: number; images: number; app: boolean } {
+  let pages = 0;
+  let images = 0;
+  let app = false;
+  for (const p of site.paths) {
+    if (/\.html?$/i.test(p)) pages++;
+    else if (IMG.test(p)) images++;
+    else if (/\.(js|mjs|wasm)$/i.test(p)) app = true;
+  }
+  return { pages, images, app };
+}
+
 /** 画面の URL に使う id（kind:pubkey:d） */
 export const siteId = (s: Pick<Site, "kind" | "pubkey" | "d">) => `${s.kind}:${s.pubkey}:${s.d ?? ""}`;
 

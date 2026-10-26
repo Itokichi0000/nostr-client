@@ -2169,16 +2169,38 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   await profile(old);
   await contacts(me, [friend, old]);
   const hash = "a".repeat(64);
-  await publish(friend, { kind: 35128, content: "", tags: [["d", "blog"], ["path", "/index.html", hash], ["path", "/about.html", "b".repeat(64)], ["title", "のろしブログ"], ["description", "丘の上の日記"]] });
+  await publish(friend, {
+    kind: 35128,
+    content: "",
+    tags: [["d", "blog"], ["path", "/index.html", hash], ["path", "/about.html", "b".repeat(64)], ["path", "/images/og-image.png", "c".repeat(64)], ["path", "/favicon.png", "d".repeat(64)], ["title", "のろしブログ"], ["description", "丘の上の日記"]],
+  });
   // 以前の形（ファイルごとの kind 34128）
   await publish(old, { kind: 34128, content: "", tags: [["d", "/index.html"], ["x", hash]] });
   const page = await open(me, { width: 1280, height: 860 });
-  await page.context().route("https://*.nsite.lol/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>nsite の中身</h1>" }));
+  const oldNpub = nip19.npubEncode(old.pk);
+  await page.context().route("https://*.nsite.lol/**", (r) => {
+    const url = r.request().url();
+    if (/\.png$/.test(url)) return r.fulfill({ path: "assets/icon/icon-192.png", contentType: "image/png" });
+    // 題のない以前の形のサイトは、サイトの <head> から題と説明を読む
+    if (url.startsWith(`https://${oldNpub}.`))
+      return r.fulfill({
+        contentType: "text/html; charset=utf-8",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: '<html><head><title>むかしのサイト</title><meta property="og:description" content="古い形でも題が出る"></head><body></body></html>',
+      });
+    return r.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>nsite の中身</h1>" });
+  });
   // パソコンの左のメニューにある（ホームのフィードには出さない）
   if ((await page.getByRole("button", { name: "🌐 Web" }).count()) > 0) throw new Error("Web がホームのフィードに残っている");
   await page.getByRole("link", { name: "Web", exact: true }).click();
   await until(() => visible(page, "のろしブログ"), "フォローの人の名前つきサイト（kind 35128）が並ばない", 15_000);
-  await until(() => visible(page, "e2e-nsite-old のサイト"), "以前の形のサイト（kind 34128）が並ばない", 15_000);
+  await until(() => visible(page, "むかしのサイト"), "以前の形のサイト（kind 34128）が、サイトの <head> の題で並ばない", 15_000);
+  if (!(await visible(page, "古い形でも題が出る"))) throw new Error("サイトの <head> の説明が出ない");
+  // ファイルの中の表紙（og-image）とアイコン（favicon）を出す
+  const srcs = await page.evaluate(() => [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? ""));
+  if (!srcs.some((u) => u.endsWith("blog.nsite.lol/images/og-image.png"))) throw new Error(`サイトの表紙が出ない：${srcs.filter((u) => u.includes("nsite")).join(", ")}`);
+  if (!srcs.some((u) => u.endsWith("blog.nsite.lol/favicon.png"))) throw new Error("サイトのアイコンが出ない");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "web-list.png") });
   await page.getByLabel(/^サイト：のろしブログ/).click();
   await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
   const b36 = BigInt(`0x${friend.pk}`).toString(36).padStart(50, "0");
@@ -2187,6 +2209,42 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   const src = await frame.first().getAttribute("src");
   if (src !== `https://${b36}blog.nsite.lol/`) throw new Error(`名前つきサイトの URL が違う：${src}`);
   await until(async () => (await page.frameLocator("iframe").getByText("nsite の中身").count()) > 0, "サイトの中身が出ない（CSP で止められている？）");
+  return page;
+});
+
+test("パソコンの列の幅：つまみを引くと変わり、覚えていて、設定で元に戻せる", async () => {
+  const me = user("e2e-layout");
+  const page = await open(me, { width: 1440, height: 900 });
+  await until(() => visible(page, "マイページ"), "左のメニューが出ない");
+  const layout = () => page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.layout);
+  const drag = async (label, dx) => {
+    const box = await page.getByLabel(label, { exact: true }).boundingBox();
+    if (!box) throw new Error(`「${label}」のつまみがない`);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) await page.mouse.move(x + (dx * i) / 5, y);
+    await page.mouse.up();
+  };
+  await drag("真ん中の列の幅", 160);
+  await until(async () => (await layout())?.column >= 740, "真ん中の列を広げられない");
+  await drag("左のメニューの幅", -40);
+  await until(async () => (await layout())?.nav <= 215, "左のメニューを狭められない");
+  // 上限・下限を超えない
+  await drag("右の列の幅", 600);
+  await until(async () => (await layout())?.rail === 480, "右の列の幅が上限で止まらない");
+  await page.reload();
+  await until(() => visible(page, "マイページ"), "開き直すと左のメニューが出ない");
+  const after = await layout();
+  if (after?.nav > 215 || after?.column < 740) throw new Error(`開き直すと、列の幅が戻った：${JSON.stringify(after)}`);
+  // 左のメニューの右の端（つまみ）の位置が、狭めた幅のところにある
+  const handle = await page.getByLabel("左のメニューの幅", { exact: true }).boundingBox();
+  const panel = await page.getByLabel("真ん中の列の幅", { exact: true }).boundingBox();
+  if (!handle || !panel || panel.x - handle.x < after.column - 4) throw new Error(`開き直した画面の列の幅が、覚えた幅と違う：${JSON.stringify({ handle, panel, after })}`);
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("button", { name: "元の幅に戻す" }).click();
+  await until(async () => JSON.stringify(await layout()) === JSON.stringify({ nav: 250, column: 600, rail: 320 }), "設定で元の幅に戻らない");
   return page;
 });
 

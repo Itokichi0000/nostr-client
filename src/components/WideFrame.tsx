@@ -2,10 +2,11 @@
 // さらに広ければ右の列（RightRail：いまの話題・よく見るタグ・おすすめの人）。スマホ・iPhone では何もしない
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, usePathname } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { COLUMN_WIDTH, useWide } from "@/hooks/useWide";
+import { useWide } from "@/hooks/useWide";
+import { LAYOUT_LIMITS, usePrefs, type Layout } from "@/lib/prefs";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSwitchAccount } from "@/nostr/account";
@@ -65,7 +66,7 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-function SideNav() {
+function SideNav({ width }: { width: number }) {
   const path = usePathname();
   const canSign = useCanSign();
   const compose = canSign ? () => router.push("/compose") : explainReadonly;
@@ -91,7 +92,7 @@ function SideNav() {
   const [openMore, setOpenMore] = useState(false);
   const showMore = openMore || more.some(isActive);
   return (
-    <ScrollView style={{ width: 250, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ width, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
       <Pressable accessibilityRole="link" accessibilityLabel="ホームへ" onPress={() => router.navigate("/")} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
         <Icon name="flame" size={26} tone="accent" />
         <Txt round className="text-[24px]">
@@ -196,18 +197,89 @@ function AccountSwitcher() {
   );
 }
 
-/** 広い画面なら左のメニュー・真ん中の列・右の列で包む（nav が false のとき＝ログイン前は真ん中の列だけ）。狭ければそのまま */
+/**
+ * 列の右の端のつまみ。左右に引くと、その列の幅が変わる（離したときに覚える）。
+ * キーボード・読み上げでは、ふやす・へらすで 20 ずつ
+ */
+function ResizeHandle({ part, value, onDrag, onDone, label }: { part: keyof Layout; value: number; onDrag: (v: number) => void; onDone: (v: number) => void; label: string }) {
+  const { colors } = useTheme();
+  const start = useRef({ x: 0, v: 0 });
+  const [active, setActive] = useState(false);
+  const [lo, hi] = LAYOUT_LIMITS[part];
+  const clamp = (v: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  const last = useRef(value);
+  return (
+    <View
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: lo, max: hi, now: value }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(e) => onDone(clamp(value + (e.nativeEvent.actionName === "increment" ? 20 : -20)))}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        start.current = { x: e.nativeEvent.pageX, v: value };
+        last.current = value;
+        setActive(true);
+      }}
+      onResponderMove={(e) => {
+        last.current = clamp(start.current.v + e.nativeEvent.pageX - start.current.x);
+        onDrag(last.current);
+      }}
+      onResponderRelease={() => {
+        setActive(false);
+        onDone(last.current);
+      }}
+      onResponderTerminate={() => {
+        setActive(false);
+        onDone(last.current);
+      }}
+      style={{ width: 12, alignSelf: "stretch", alignItems: "center", justifyContent: "center", cursor: "col-resize", userSelect: "none" } as never}
+    >
+      <View style={{ width: active ? 4 : 3, height: active ? 80 : 44, borderRadius: 3, backgroundColor: active ? colors.accent : colors.line }} />
+    </View>
+  );
+}
+
+/**
+ * 広い画面なら左のメニュー・真ん中の列・右の列で包む（nav が false のとき＝ログイン前は真ん中の列だけ）。狭ければそのまま。
+ * 列のあいだのつまみを引くと、それぞれの幅を変えられる（設定 → 見た目で元に戻せる）
+ */
 export function WideFrame({ children, nav }: { children: ReactNode; nav: boolean }) {
   const { wide, xwide } = useWide();
+  const saved = usePrefs((s) => s.layout);
+  const setLayout = usePrefs((s) => s.setLayout);
+  // 引いているあいだは、ここだけで幅を変える（離したときに保存する）
+  const [draft, setDraft] = useState<Partial<Layout>>({});
+  const layout = { ...saved, ...draft };
+  const handle = (part: keyof Layout, label: string) => (
+    <ResizeHandle
+      part={part}
+      value={layout[part]}
+      label={label}
+      onDrag={(v) => setDraft((d) => ({ ...d, [part]: v }))}
+      onDone={(v) => {
+        setLayout({ [part]: v });
+        setDraft({});
+      }}
+    />
+  );
   if (!wide) return <>{children}</>;
   return (
     <View className="flex-1 flex-row justify-center bg-page">
-      {nav ? <SideNav /> : null}
+      {nav ? <SideNav width={layout.nav} /> : null}
+      {nav ? handle("nav", "左のメニューの幅") : null}
       {/* Misskey と同じく、地の上に角の丸いパネルとして真ん中の列を置く */}
-      <View className="my-[10px] overflow-hidden rounded-[16px] border border-line bg-panel" style={{ width: COLUMN_WIDTH, flexShrink: 1, boxShadow: "0 2px 12px rgba(30,20,50,0.06)" }}>
+      <View className="my-[10px] overflow-hidden rounded-[16px] border border-line bg-panel" style={{ width: layout.column, flexShrink: 1, boxShadow: "0 2px 12px rgba(30,20,50,0.06)" }}>
         {children}
       </View>
-      {nav && xwide ? <RightRail /> : null}
+      {nav ? handle("column", "真ん中の列の幅") : null}
+      {nav && xwide ? (
+        <>
+          <RightRail width={layout.rail} />
+          {handle("rail", "右の列の幅")}
+        </>
+      ) : null}
     </View>
   );
 }

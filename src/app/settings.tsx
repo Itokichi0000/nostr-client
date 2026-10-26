@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon } from "@/components/icons/Icon";
 import { ReactionGlyph } from "@/components/note/NoteRow";
@@ -27,7 +28,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
-import { MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
+import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
@@ -186,6 +187,7 @@ export default function SettingsScreen() {
   const positions = useRef(new Map<string, number>());
   const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
   const prefs = usePrefs();
+  const { wide } = useWide();
   const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
   const switchAccount = useSwitchAccount();
@@ -479,6 +481,17 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              {wide ? (
+                <View className="gap-[6px] pt-[6px]">
+                  <Txt className="text-[14px] font-bold">列の幅</Txt>
+                  <Txt tone="sub" className="text-[12px] leading-[17px]">
+                    左のメニュー・真ん中・右の列の右の端にあるつまみを、左右に引くと幅を変えられます（左のメニュー {prefs.layout.nav}・真ん中 {prefs.layout.column}・右 {prefs.layout.rail}）
+                  </Txt>
+                  <View className="flex-row">
+                    <Button size="sm" icon="sliders" label="元の幅に戻す" onPress={() => prefs.setLayout(DEFAULT_LAYOUT)} />
+                  </View>
+                </View>
+              ) : null}
             </Group>
 
             <Group title="リアクション" icon="smile">
