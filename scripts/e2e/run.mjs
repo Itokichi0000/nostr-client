@@ -698,73 +698,61 @@ test("画像の全画面表示で Esc を押すと、全画面だけが閉じる
   return page;
 });
 
-test("フォローの人の写真つき投稿が自動でのろしに並び、見ると灰色の輪になる（写真なし・返信・ミュート・フォロー外は出ない）", async () => {
-  const me = user("e2e-story-me");
-  const friend = user("e2e-story-friend");
-  const later = user("e2e-story-later");
-  const plain = user("e2e-story-plain");
-  const replier = user("e2e-story-reply");
-  const muted = user("e2e-story-muted");
-  const stranger = user("e2e-story-stranger");
+test("けむり：フォローの人の写真つき投稿が自動で並び、♥・投稿を開くが使え、見ると灰色の輪になる（写真なし・返信・ミュート・フォロー外は出ない）", async () => {
+  const me = user("e2e-photo-me");
+  const friend = user("e2e-photo-friend");
+  const later = user("e2e-photo-later");
+  const plain = user("e2e-photo-plain");
+  const replier = user("e2e-photo-reply");
+  const muted = user("e2e-photo-muted");
+  const stranger = user("e2e-photo-stranger");
   for (const u of [friend, later, plain, replier, muted, stranger]) await profile(u);
   await contacts(me, [friend, later, plain, replier, muted]);
   const img = (n) => `${BASE}/e2e/icon-${n}.png`;
   const first = await note(friend, `朝の空 ${img(192)} ${img(512)}`, 600);
-  await note(friend, `夕方の空 ${img(192)}`, 300);
+  const second = await note(friend, `夕方の空 ${img(192)}`, 300);
   await note(plain, "写真のない投稿", 200);
   await publish(replier, { kind: 1, created_at: now() - 200, content: `返信の写真 ${img(192)}`, tags: [["e", first.id, "", "root"], ["p", friend.pk]] });
   await note(muted, `ミュートした人の写真 ${img(192)}`, 200);
   await note(stranger, `フォロー外の写真 ${img(192)}`, 200);
+  await publish(friend, { kind: 1, created_at: now() - 100, content: `閲覧注意の写真 ${img(192)}`, tags: [["content-warning", "nsfw"]] });
   // 24 時間より前の写真は並ばない
   await note(later, `きのうの写真 ${img(192)}`, 90_000);
 
   const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
-  const bubble = (u) => page.getByLabel(new RegExp(`^${u.name}ののろし`));
-  await until(async () => (await bubble(friend).count()) > 0, "写真つきの投稿がのろしに並ばない", 15_000);
-  const label = await bubble(friend).first().getAttribute("aria-label");
-  if (!label?.includes("写真 3 枚、まだ見ていません")) throw new Error(`のろしの数・輪が違う：${label}`);
+  const ring = (u) => page.getByLabel(new RegExp(`^${u.name} のけむり`));
+  await until(async () => (await ring(friend).count()) > 0, "写真つきの投稿がけむりに並ばない", 15_000);
+  const label = await ring(friend).first().getAttribute("aria-label");
+  if (!label?.startsWith("e2e-photo-friend のけむり 3 件（まだ見ていない）")) throw new Error(`けむりの数・輪が違う：${label}`);
   await sleep(1500);
   for (const u of [plain, replier, muted, stranger, later]) {
-    if ((await bubble(u).count()) > 0) throw new Error(`${u.name} がのろしに並んだ`);
+    if ((await ring(u).count()) > 0) throw new Error(`${u.name} がけむりに並んだ`);
   }
 
-  // 押すと全画面で、古い写真から順に → でめくる。最後まで見ると閉じて、灰色の輪になる
-  await bubble(friend).first().click();
-  await until(() => visible(page, "朝の空"), "のろしを開いても本文が出ない");
-  await until(async () => (await page.getByLabel(/^写真 1\/3/).count()) > 0, "1 枚目から始まらない");
-  await page.keyboard.press("ArrowRight");
-  await until(async () => (await page.getByLabel(/^写真 2\/3/).count()) > 0, "→ で次の写真にならない");
-  await page.keyboard.press("ArrowRight");
-  await until(() => visible(page, "夕方の空"), "次の投稿の写真にならない");
-  await page.keyboard.press("ArrowRight");
-  await until(async () => (await page.getByLabel(/^写真 \d\/3/).count()) === 0, "最後まで見ても閉じない");
-  await until(
-    async () => !(await bubble(friend).first().getAttribute("aria-label"))?.includes("まだ見ていません"),
-    "見終わっても灰色の輪にならない",
-  );
+  // 押すと全画面で、古い写真から。投稿の写真には ♥（元の投稿へのリアクション）がある
+  await ring(friend).first().click();
+  await until(() => visible(page, "朝の空"), "けむりを開いても本文が出ない");
+  await until(() => visible(page, "写真の投稿"), "投稿から来たけむりの印が出ない");
+  // 全画面に広がっている（Animated.View に className が効かず、125px に縮んでいたことがある）
+  const box = await page.getByLabel("けむり", { exact: true }).first().boundingBox();
+  if (!box || box.height < 600) throw new Error(`けむりの画面が画面いっぱいに広がらない（高さ ${box?.height}）`);
+  await page.getByLabel("この投稿にいいね").click();
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [first.id] })).length > 0, "けむりの ♥ が元の投稿に届かない");
+  // 6 秒で自動で進むので、まだ「夕方の空」でなければ → で進める
+  for (let i = 0; i < 3 && !(await visible(page, "夕方の空")); i++) {
+    await page.keyboard.press("ArrowRight");
+    await sleep(300);
+  }
+  await until(() => visible(page, "夕方の空"), "→ で次の投稿の写真にならない");
+  if (await visible(page, "閲覧注意の写真")) throw new Error("閲覧注意の写真がけむりに出た");
+  await page.getByLabel("投稿を開く").click();
+  await until(() => page.url().includes(`/thread/${second.id}`), "「投稿を開く」で元の投稿が開かない");
 
-  // 開いているあいだに写真の投稿（NIP-68 の kind 20）が届いたら、そのまま列に加わる
+  // 全部見たので灰色の輪に。開いているあいだに写真の投稿（NIP-68 の kind 20）が届いたら、そのまま列に加わる
+  await page.goto(BASE);
+  await until(async () => (await page.getByLabel(/^e2e-photo-friend のけむり 3 件$/).count()) > 0, "見終わっても灰色の輪にならない", 15_000);
   await publish(later, { kind: 20, content: "いまの写真", tags: [["imeta", `url ${img(512)}`, "m image/png"], ["title", "いま"]] });
-  await until(async () => (await bubble(later).count()) > 0, "新しい写真の投稿が列に加わらない");
-  if (!(await bubble(later).first().getAttribute("aria-label"))?.includes("まだ見ていません")) throw new Error("新しい写真が見ていない印にならない");
-
-  // 開き直しても、見た印は残る
-  await page.reload();
-  await until(async () => (await bubble(friend).count()) > 0, "開き直すとのろしが出ない", 15_000);
-  if ((await bubble(friend).first().getAttribute("aria-label"))?.includes("まだ見ていません")) throw new Error("開き直すと見た印が消えた");
-  return page;
-});
-
-test("のろし：まだ誰も写真を上げていなくても列が出て、「写真を上げる」で投稿画面が開く", async () => {
-  const me = user("e2e-story-empty");
-  const friend = user("e2e-story-quiet");
-  await profile(friend);
-  await contacts(me, [friend]);
-  await note(friend, "写真のない投稿", 60);
-  const page = await open(me);
-  await until(() => visible(page, "フォローの人が写真つきの投稿をすると、ここに並びます"), "写真がないとき、のろしの列が出ない");
-  await page.getByLabel(/^写真を上げる/).first().click();
-  await until(() => page.url().includes("/compose"), "「写真を上げる」で投稿画面が開かない");
+  await until(async () => (await page.getByLabel(/^e2e-photo-later のけむり 1 件（まだ見ていない）/).count()) > 0, "新しい写真の投稿が列に加わらない");
   return page;
 });
 
@@ -2270,7 +2258,10 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
   await contacts(me, [friend]);
   const goal = await publish(friend, { kind: 9041, content: "勉強会の会場代", tags: [["amount", "100000000"], ["relays", RELAY]] });
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", friend.pk], ["e", goal.id], ["amount", "21000000"]] }, fan.sk);
-  await publish(user("e2e-goal-lnurl"), { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["description", JSON.stringify(request)]] });
+  // 額は請求書（bolt11）だけを信じる。同じリクエストを包み直した受領は 1 回だけ数える
+  const lnurl = user("e2e-goal-lnurl");
+  await publish(lnurl, { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["bolt11", fakeBolt11(21000)], ["description", JSON.stringify(request)]] });
+  await publish(lnurl, { kind: 9735, content: "", tags: [["p", friend.pk], ["e", goal.id], ["bolt11", fakeBolt11(21000)], ["x", "包み直し"], ["description", JSON.stringify(request)]] });
   await publish(friend, { kind: 1, content: `夕焼け ${BASE}/blossom/sunset.png`, tags: [] });
   const english = await publish(friend, { kind: 1, content: "Good morning, friends", tags: [] });
   const page = await open(me);
@@ -2302,6 +2293,8 @@ test("Zap ゴール（NIP-75）・写真のタイル・ホームの並び・翻�
       await page.getByText("翻訳する").click();
     })(),
   ]);
+  // 開いた直後は about:blank のことがある（COOP などで）。移るのを待ってから見る
+  await popup.waitForURL(/translate\.google\.com.*Good/, { timeout: 10_000 }).catch(() => {});
   if (!popup.url().includes("translate.google.com") || !popup.url().includes("Good")) throw new Error(`翻訳のページが開かない：${popup.url()}`);
   await popup.close();
   // ホームの並び：日本語を出さない

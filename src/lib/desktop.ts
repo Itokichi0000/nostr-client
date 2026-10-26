@@ -9,6 +9,8 @@ export type DesktopBridge = {
     load: (pubkey: string) => Promise<string>;
     remove: (pubkey: string) => Promise<void>;
   };
+  /** 外のアプリ・ブラウザで開く（古い版の Mac アプリにはない） */
+  openExternal?: (url: string) => void;
   /** Dock のアイコンに出す数 */
   setBadge: (count: number) => void;
   /** Mac の通知。押すと route の画面を開く */

@@ -12,7 +12,8 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { displayName, shortNpub } from "@/lib/format";
+import { Handle } from "@/components/Handle";
+import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { resolvePubkey } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
@@ -119,9 +120,7 @@ export default function NewGroupScreen() {
                 <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
                   {c.name}
                 </Txt>
-                <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                  {c.nip05 ?? shortNpub(c.pubkey)}
-                </Txt>
+                <Handle pubkey={c.pubkey} nip05={c.nip05} />
                 <View className="flex-1" />
                 <Icon name="plus" size={16} tone="accent" />
               </Pressable>

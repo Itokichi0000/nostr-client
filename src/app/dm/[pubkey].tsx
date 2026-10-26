@@ -23,6 +23,7 @@ import { Tag } from "@/components/Tag";
 import { BodyText, Txt, type Tone } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { explainReadonly } from "@/components/note/noteMenu";
+import { Handle } from "@/components/Handle";
 import { parseContent, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
@@ -349,11 +350,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
       <Txt round className="text-[17px]" numberOfLines={1}>
         {name}
       </Txt>
-      {nip05 ? (
-        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          {nip05}
-        </Txt>
-      ) : null}
+      {nip05 ? <Handle pubkey={peer} nip05={nip05} className="text-[12px]" /> : null}
       {group ? (
         <Txt tone="sub" className="text-[12px]">
           グループ · あなたと {members.length} 人

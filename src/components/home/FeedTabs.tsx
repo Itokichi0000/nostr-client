@@ -9,6 +9,7 @@ import { FadeEdge } from "@/components/FadeEdge";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
+import { useTheme } from "@/theme/ThemeProvider";
 
 export type FeedTab = { id: string; label: string };
 
@@ -27,6 +28,7 @@ function iconOf(id: string): IconName {
 }
 
 export function FeedTabs<T extends string>({ tabs, current, onSelect }: { tabs: FeedTab[]; current: T; onSelect: (id: T) => void }) {
+  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const layouts = useRef(new Map<string, { x: number; width: number }>());
   const [measured, setMeasured] = useState(0);
@@ -80,7 +82,7 @@ export function FeedTabs<T extends string>({ tabs, current, onSelect }: { tabs: 
           >
             <Icon name="plus" size={15} tone="sub" weight={2.4} />
           </Pressable>
-          <Animated.View pointerEvents="none" className="absolute bottom-0 h-[3px] rounded-full bg-accent" style={line} />
+          <Animated.View pointerEvents="none" style={[{ position: "absolute", bottom: 0, height: 3, borderRadius: 999, backgroundColor: colors.accent }, line]} />
         </ScrollView>
       </FadeEdge>
     </View>

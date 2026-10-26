@@ -1,7 +1,7 @@
 // けむり（ストーリー）を見る画面。Instagram と同じ動き：
 //   - 1 人のけむりを古い順に 6 秒ずつ送り、終わったら次の人のけむりへ。左を押すと戻る、右を押すと次へ
 //   - 押しているあいだは止める（まわりの表示も隠す）。下へはらうと閉じる、横にはらうと次・前の人へ
-//   - 返事は DM（NIP-17）で送る
+//   - 返事は DM（NIP-17）で送る。フォローの人のふつうの写真つき投稿から来たけむりは、元の投稿に ♥・返信・「投稿を開く」
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
@@ -17,10 +17,13 @@ import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { bytesToDataUri, fetchDecrypted } from "@/lib/upload";
-import { displayName, relativeTime, snippet } from "@/lib/format";
+import { displayName, readable, relativeTime, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { sendDm } from "@/nostr/dm/store";
+import { useNote } from "@/nostr/eventCache";
+import { useNoteStats, watchStats } from "@/nostr/stats";
+import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu";
 import { deleteStory, markStorySeen, useStories, useStoryRings, type Story } from "@/nostr/stories";
 
 const STEP_MS = 6000;
@@ -71,8 +74,9 @@ function StoryBody({ story }: { story: Story }) {
         <Image source={uri ? { uri } : undefined} style={{ width: "100%", height: "100%" }} contentFit="contain" accessibilityLabel={story.text ? `写真：${story.text}` : "写真"} />
         {story.text ? (
           <View className="absolute bottom-[24px] left-[16px] right-[16px] rounded-[16px] px-[14px] py-[10px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
-            <Txt className="text-[15px] leading-[22px]" style={{ color: "#fff" }}>
-              {story.text}
+            {/* 投稿の本文は長いことがあるので 4 行まで（全部は「投稿を開く」で） */}
+            <Txt className="text-[15px] leading-[22px]" style={{ color: "#fff" }} numberOfLines={story.note ? 4 : undefined}>
+              {story.note ? readable(story.text) : story.text}
             </Txt>
           </View>
         ) : null}
@@ -84,6 +88,61 @@ function StoryBody({ story }: { story: Story }) {
         {story.text}
       </Txt>
     </View>
+  );
+}
+
+/** 投稿から来たけむりの下の段：元の投稿に ♥・返信・「投稿を開く」 */
+function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const event = useNote(noteId);
+  const liked = useNoteStats(noteId).likedByMe;
+  useEffect(() => {
+    watchStats([noteId], me);
+  }, [noteId, me]);
+  const pill = "h-[42px] flex-row items-center gap-[6px] rounded-full px-[16px]";
+  const pillStyle = { borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)" };
+  return (
+    <>
+      {mine ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={liked ? "いいね済み。押すと取り消し" : "この投稿にいいね"}
+          onPress={() => {
+            if (!canSign) return explainReadonly();
+            if (event) toggleQuickReaction(event);
+          }}
+          className={pill}
+          style={pillStyle}
+        >
+          <Icon name={liked ? "heart-filled" : "heart"} size={20} color="#fff" />
+          <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
+            {liked ? "いいね済み" : "いいね"}
+          </Txt>
+        </Pressable>
+      )}
+      {mine ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="この投稿に返信"
+          onPress={() => (canSign ? router.push(`/compose?reply=${noteId}`) : explainReadonly())}
+          className={pill}
+          style={pillStyle}
+        >
+          <Icon name="reply" size={19} color="#fff" />
+          <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
+            返信
+          </Txt>
+        </Pressable>
+      )}
+      <View className="flex-1" />
+      <Pressable accessibilityRole="link" accessibilityLabel="投稿を開く" onPress={() => router.push(`/thread/${noteId}`)} className={pill} style={pillStyle}>
+        <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
+          投稿を開く
+        </Txt>
+        <Icon name="chevron-right" size={16} color="#fff" />
+      </Pressable>
+    </>
   );
 }
 
@@ -273,9 +332,9 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
   const opacity = drag.interpolate({ inputRange: [0, 300], outputRange: [1, 0.4], extrapolate: "clamp" });
 
   return (
+    // Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた）
     <Animated.View
-      className="flex-1 bg-black"
-      style={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom, transform: [{ translateY: drag }], opacity }}
+      style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom, transform: [{ translateY: drag }], opacity }}
       accessibilityLabel="けむり"
       {...pan.panHandlers}
     >
@@ -291,10 +350,10 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
             </Txt>
             <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
               {relativeTime(story.createdAt)}
-              {story.close ? " · 親しい友達だけ" : ""}
+              {story.close ? " · 親しい友達だけ" : story.note ? " · 写真の投稿" : ""}
             </Txt>
           </View>
-          {mine ? (
+          {mine && !story.note ? (
             <Pressable accessibilityRole="button" accessibilityLabel="このけむりを消す" hitSlop={8} onPress={remove} className="p-[6px]">
               <Icon name="trash" size={20} color="#fff" />
             </Pressable>
@@ -327,7 +386,11 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
           />
         </View>
       </View>
-      {!mine ? (
+      {story.note ? (
+        <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
+          <NoteActions noteId={story.note} mine={mine} />
+        </View>
+      ) : !mine ? (
         <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
           <TextInput
             value={reply}

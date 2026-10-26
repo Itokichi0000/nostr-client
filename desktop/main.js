@@ -98,10 +98,15 @@ function serveApp() {
   });
 }
 
-/** 外で開いてよい URL（Web 版の openUrl と同じ） */
+/**
+ * 外で開いてよい URL。このアプリの画面からの頼み（open-external）は Web 版の openUrl・openConnectUri と同じ。
+ * window.open・移動（nsite の枠の中のサイトからも来る）は http(s) だけ。
+ * 枠の中のサイトに、nostrconnect:// で署名アプリを開かせたり、lightning: で財布を開かせたりしない
+ */
 const SAFE_EXTERNAL = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
-function openOutside(url) {
-  if (typeof url !== "string" || url.length > 8192 || !SAFE_EXTERNAL.test(url)) return;
+const WEB_ONLY = /^https?:\/\//i;
+function openOutside(url, fromAppScreen = false) {
+  if (typeof url !== "string" || url.length > 8192 || !(fromAppScreen ? SAFE_EXTERNAL : WEB_ONLY).test(url)) return;
   // https?:// は URL として読めるものだけ（壊れた URL を Mac に渡さない）
   if (/^https?:/i.test(url)) {
     try {
@@ -307,6 +312,11 @@ ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
 }));
 
 // ─── Dock の数と通知 ─────────────────────────────────────
+
+ipcMain.on("open-external", (e, url) => {
+  if (!fromApp(e)) return;
+  openOutside(url, true);
+});
 
 ipcMain.on("badge", (e, count) => {
   if (!fromApp(e)) return;

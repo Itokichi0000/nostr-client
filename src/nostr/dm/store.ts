@@ -24,6 +24,9 @@ import { create } from "zustand";
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { isHttpUrl } from "@/lib/openUrl";
+import { cleanName } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { isMuted, useMutedPubkeys } from "../mute";
@@ -284,7 +287,7 @@ function fileOf(content: string, tags: string[][]): DmFile | undefined {
   const nonce = tagValue(tags, "decryption-nonce");
   // https だけ（開発・自動の確認のときの、同じパソコンのサーバーは http も）
   const url = content.trim();
-  if (alg !== "aes-gcm" || !key || !nonce || !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url)) return undefined;
+  if (alg !== "aes-gcm" || !key || !nonce || !isMediaUrl(url)) return undefined;
   const size = Number(tagValue(tags, "size"));
   return {
     url,
@@ -306,7 +309,8 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     const kind = rumor.kind ?? -1;
     // 親しい友達だけのけむり（ストーリー）：DM ではなく、けむりの置き場へ
     if (kind === STORY_KIND) {
-      if (!isMuted(rumor.pubkey)) receivePrivateStory(owner, { ...rumor.rawEvent(), id: rumor.id || rumor.getEventHash() });
+      // id は中身から計算する（送り手が書いた id で、本物のけむりを隠させない）
+      if (!isMuted(rumor.pubkey)) receivePrivateStory(owner, { ...rumor.rawEvent(), id: rumor.getEventHash() });
       return null;
     }
     if (!DM_KINDS.has(kind)) {
@@ -317,6 +321,8 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     // 会話は、送った人と宛先（p タグ）全員の組で決まる（NIP-17）。自分のほかに 2 人以上いればグループ
     const pTags = rumor.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]);
     const others = [...new Set([sender, ...pTags])].filter((p) => p !== owner).sort();
+    // 何百人も宛先に書いたグループで、開いたとき・返事のときに全員のリレーを調べさせない（作るときと同じ上限）
+    if (others.length > MAX_GROUP) return null;
     const isGroup = others.length >= 2;
     const peer = isGroup ? groupKey(owner, others) : (others[0] ?? owner);
     // id はいつも中身から計算する（送り手が書いた id をそのまま使うと、ほかの DM と同じ id にして消し合わせられる）
@@ -327,14 +333,15 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     if (isGroup) {
       m.members = others;
       const subject = tagValue(rumor.tags, "subject");
-      if (subject) m.subject = subject.slice(0, 100);
+      if (subject) m.subject = cleanName(subject).slice(0, 100);
     }
     const reply = rumor.tags.find((t) => t[0] === "e" && t[1])?.[1];
     if (kind === NDKKind.Reaction) {
       if (!reply) return null;
       const emojiTag = rumor.tags.find((t) => t[0] === "emoji");
       const emoji = rumor.content.trim() || "+";
-      m.react = { target: reply, emoji, url: emojiTag && `:${emojiTag[1]}:` === emoji ? emojiTag[2] : undefined };
+      const url = emojiTag && `:${emojiTag[1]}:` === emoji ? emojiTag[2] : undefined;
+      m.react = { target: reply, emoji, url: isHttpUrl(url) ? url : undefined };
       return m;
     }
     if (reply) m.replyTo = reply;

@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
     load: (pubkey) => call("keys:load", pubkey),
     remove: (pubkey) => call("keys:remove", pubkey),
   },
+  /** 外のアプリ・ブラウザで開く（lightning:・mailto:・nostrconnect:// もここから。window.open は http(s) だけ） */
+  openExternal: (url) => ipcRenderer.send("open-external", url),
   /** Dock のアイコンに出す数 */
   setBadge: (count) => ipcRenderer.send("badge", count),
   /** Mac の通知。押すと route の画面を開く */

@@ -928,6 +928,32 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 見送ったもの：リンクのプレビューは、開いた人の IP を相手のサイトに知らせる（既定でオン）。知らない人からの DM の画像も自動で読む（読んだことが相手にわかる）。気になるなら、オフ・押してから読むに変える
 
 
+
+### 10-33. フォローの人の写真の投稿をけむりに・二つの版をまとめた（2026-10-26）
+
+本人の依頼「フォローしている人が写真付きの投稿をしていたら、ストーリーに自動的に追加」。最初は main から作り（別の「のろし」の列）、Mac で入れ直したら右の列などが前の形に戻った。Mac で使っていたのは `claude/sharp-wozniak-i4cmed`（main に入っていない 25 件）だったため。本人の決定で、そちらを取り込み、写真の投稿は既にある「けむり」の列に入れる。名前は「けむり」のまま。内容は README の「フォローの人の写真の投稿をけむりに」。
+
+- 取り込み：`claude/sharp-wozniak-i4cmed` は 10-32 のセキュリティの見直しより前に分かれていたので、ぶつかったところは両方を残した（desktop/main.js の予約送信・位置・マイクの許可に送り主の確かめ、DM のグループ・リアクションに id の計算し直しと時刻の上限）
+- `src/nostr/stories.ts` の `storiesFromPost`：kind 1 の画像・kind 20（けむりの印がないもの）を、写真 1 枚ずつのけむりにする（`note` に元の投稿の id）。`watchPublicStories` が 1 つの購読（kind 1・20）で聞き、写真のありそうなものだけを確かめる
+- 見る画面（`app/story/[pubkey].tsx`）：投稿から来たけむりは「写真の投稿」と出し、♥（元の投稿へのリアクション）・返信・投稿を開く。消すボタンは出さない
+
+同じ不具合を作らないための決まり：
+
+- ブランチを切るときは、本人が今使っている版（Mac の 設定 → アプリの情報 の build）から切る。main だけを見ない
+- Animated.View（react-native の Animated・Reanimated とも）には NativeWind の className が効かない。広がり・地の色・位置は style で付ける（けむりの画面が 125px に縮み、タブの下線が出ていなかった）
+- 他人が書いた写真・音声・ファイルの URL は `lib/mediaUrl.ts` の `isMediaUrl`（https だけ。開発の設定のときだけ localhost の http）
+- Mac 版：window.open・移動（nsite の枠の中からも来る）で外に開くのは http(s) だけ。lightning:・mailto:・nostrconnect:// は、このアプリの画面からの `open-external`（`fromApp` で確かめる）だけ。Web 版の `openUrl`・`openConnectUri` は Mac 版ではこの窓口を使う
+- 自分の一覧を土台にして署名し直すとき（コレクション・バッジ）は、`verified()` を通したものの中からいちばん新しいものを選ぶ（先に選んでから確かめると、偽の新しい版 1 つで本物が隠れる）
+- 届いたグループ DM も `MAX_GROUP`（20 人）まで。Zap ゴールの額も `requestId` で 1 回だけ数える。親しい友達だけのけむりはフォローしている人からだけ出す
+- 人の呼び名は `components/Handle.tsx`（確かめた NIP-05 だけ）。名簿の名前は `profileName` で `cleanName` を通す
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run e2e`（82 件）・`npm run e2e:desktop`（4 件）・`npm run soak`（3 分）・`npm run soak:outbox`（3 分）
+
+【要確認】：
+
+- Mac で `bash desktop/update.sh claude/dazzling-hamilton-j660ba` のあと、右の列（いまの話題）・けむりの列が新しい版のままか、フォローの人の写真の投稿がけむりに並ぶか
+- 公開リレーで、フォローが多いときに写真の投稿を取りこぼさないか（kind 1 の 24 時間分を、写真のありそうなものだけ確かめている）
+- Mac 版：nsite の中のリンクのうち、lightning: などは開かなくなった。困る場面があるか
+
 ---
 
 ## 付録A 画面の見本（HTML）

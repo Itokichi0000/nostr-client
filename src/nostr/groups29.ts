@@ -67,8 +67,10 @@ export function relayPubkey(url: string): Promise<string | null> {
   if (isLocal(u)) return Promise.resolve(null);
   let p = relayKeys.get(u);
   if (!p) {
-    p = fetch(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" } })
-      .then((r) => (r.ok ? r.json() : null))
+    // リレーの情報（NIP-11）。転送は受けず、大きすぎる返事は読まない
+    p = fetch(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" }, redirect: "error" })
+      .then((r) => (r.ok ? r.text() : null))
+      .then((t) => (t && t.length <= 64 * 1024 ? (JSON.parse(t) as { pubkey?: unknown }) : null))
       .then((j: { pubkey?: unknown } | null) => (typeof j?.pubkey === "string" && /^[0-9a-f]{64}$/.test(j.pubkey) ? j.pubkey : null))
       .catch(() => null);
     relayKeys.set(u, p);

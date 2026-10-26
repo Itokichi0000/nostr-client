@@ -77,7 +77,8 @@ export function usePollResult(event: NDKEvent, poll: Poll | null, me: string | n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id, relayKey, !!poll]);
   return useMemo(() => {
-    const counts: Record<string, number> = {};
+    // 選択肢の id は投票を作った人が書いたもの。「constructor」などで数が壊れないよう、プロトタイプのない入れ物で数える
+    const counts: Record<string, number> = Object.create(null) as Record<string, number>;
     const valid = new Set(poll?.options.map((o) => o.id));
     for (const { ids } of answers.values()) for (const id of ids) if (valid.has(id)) counts[id] = (counts[id] ?? 0) + 1;
     return { counts, voters: answers.size, mine: (me && answers.get(me)?.ids) || [] };

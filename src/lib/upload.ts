@@ -131,10 +131,16 @@ export async function uploadEncrypted(media: PickedMedia, server: string) {
 }
 
 /** 暗号化した DM の画像を取ってきて復号する。ハッシュが合わないもの（差し替えられたもの）は読まない */
+/** 暗号化した画像として読む大きさの上限（DM・親しい友達のけむりの画像。自動で読むので大きすぎるものは断る） */
+const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
+
 export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }): Promise<Uint8Array> {
-  const res = await fetch(file.url);
+  // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）
+  const res = await fetch(file.url, { redirect: "error" });
   if (!res.ok) throw new Error(`画像を読めませんでした（${res.status}）`);
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_ENCRYPTED_BYTES) throw new Error("画像が大きすぎます");
   const cipher = new Uint8Array(await res.arrayBuffer());
+  if (cipher.length > MAX_ENCRYPTED_BYTES) throw new Error("画像が大きすぎます");
   if (file.hash && bytesToHex(sha256(cipher)) !== file.hash.toLowerCase()) throw new Error("画像が差し替えられています");
   return gcm(hexToBytes(file.key), hexToBytes(file.nonce)).decrypt(cipher);
 }

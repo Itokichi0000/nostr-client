@@ -4,6 +4,8 @@
 //   - imeta タグに、波形（waveform：0〜100 の数を空白でつなぐ）と長さ（duration：秒）
 import { NDKEvent, type NDKKind } from "@nostr-dev-kit/ndk";
 
+import { isMediaUrl } from "@/lib/mediaUrl";
+
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { signEvent } from "./signers";
@@ -21,7 +23,7 @@ export type VoiceInfo = { url: string; mime?: string; duration?: number; wavefor
 /** 声の投稿から、音声の URL・長さ・波形を読む（https だけ。開発・確認のときの同じパソコンのサーバーは http も） */
 export function parseVoice(e: { content: string; tags: string[][] }): VoiceInfo | null {
   const url = e.content.trim().split(/\s+/)[0] ?? "";
-  if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url)) return null;
+  if (!isMediaUrl(url)) return null;
   const imeta = e.tags.find((t) => t[0] === "imeta" && t.some((v) => v === `url ${url}`)) ?? e.tags.find((t) => t[0] === "imeta");
   const field = (k: string) => imeta?.find((v) => v.startsWith(`${k} `))?.slice(k.length + 1);
   const duration = Number(field("duration"));

@@ -16,7 +16,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
-import { displayName, relativeTime, shortNpub } from "@/lib/format";
+import { displayName, relativeTime } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
@@ -30,6 +30,7 @@ import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { Handle } from "@/components/Handle";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -118,9 +119,7 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
       <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
         {name}
       </Txt>
-      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-        {nip05 ?? shortNpub(pubkey)}
-      </Txt>
+      <Handle pubkey={pubkey} nip05={nip05} />
     </Pressable>
   );
 }

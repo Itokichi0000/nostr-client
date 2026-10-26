@@ -3,12 +3,19 @@
 //   - 親しい友達だけ：同じ中身を rumor にして、友達 1 人ずつにギフトラップ（NIP-59）で送る（DM と同じ封筒。リレーには中身も宛先の一覧も見えない）。
 //     受け取った側は DM の受信（dm/store.ts）が開けて、ここに渡す
 //   - 親しい友達の一覧：kind 30000（NIP-51 のフォローセット）d="noroshi-close-friends"。中身は自分あてに暗号化（NIP-44）して、ほかの人には見えない
-import { NDKEvent, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
+//   - フォローの人のふつうの写真つき投稿（kind 1 の画像・kind 20）も、上げてから 24 時間はけむりとして並べる（何もしなくても自動で）。
+//     写真 1 枚を 1 つのけむりにし、元の投稿（note）に ♥・返信・「投稿を開く」でつなぐ
+import { getReplyTag, NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { useMemo } from "react";
 import { create } from "zustand";
 
+import { contentWarning, imageMetaFromTags, parseContent } from "@/lib/content";
 import { kv } from "@/lib/kv";
+import { isMediaUrl } from "@/lib/mediaUrl";
 
+import { remember } from "./eventCache";
+import { useDeleted } from "./hidden";
+import { useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
@@ -33,6 +40,8 @@ export type Story = {
   image?: { url: string; mime: string; dim?: string; key?: string; nonce?: string; hash?: string };
   /** 親しい友達だけに送られたもの */
   close?: boolean;
+  /** フォローの人のふつうの写真つき投稿から作ったもの（元の投稿の id）。消すのは投稿の画面から */
+  note?: string;
 };
 
 type StoriesState = {
@@ -48,6 +57,9 @@ type StoriesState = {
 export const useStories = create<StoriesState>()(() => ({ owner: null, byId: {}, seen: {}, closeFriends: null, closeEvent: null }));
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+/** これより先の時刻のけむりは受け取らない（いつまでも列の先頭に居座らせない） */
+const FUTURE_GRACE = 900;
+
 const seenKey = (owner: string) => `noroshi.stories.seen.${owner}`;
 const closeKey = (owner: string) => `noroshi.stories.close.${owner}`;
 const tagValue = (tags: string[][], name: string) => tags.find((t) => t[0] === name)?.[1];
@@ -65,6 +77,7 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
   if (e.kind !== STORY_KIND || !e.id) return null;
   if (!e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return null;
   const createdAt = e.created_at ?? 0;
+  if (createdAt > nowSec() + FUTURE_GRACE || contentWarning(e.tags) !== null) return null;
   const exp = Number(tagValue(e.tags, "expiration"));
   // 24 時間より長くは残さない（期限のないもの・遠い先の期限も 24 時間で消す）
   const expires = Math.min(Number.isFinite(exp) && exp > 0 ? exp : createdAt + STORY_SEC, createdAt + STORY_SEC);
@@ -77,12 +90,64 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
     const key = field("decryption-key");
     const nonce = field("decryption-nonce");
     const enc = !!key && !!nonce && field("encryption-algorithm") === "aes-gcm";
-    if (url && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url) && mime.startsWith("image/"))
+    if (url && isMediaUrl(url) && mime.startsWith("image/"))
       image = { url, mime, dim: field("dim"), ...(enc ? { key, nonce, hash: field("x") } : {}) };
   }
   const text = e.content.slice(0, 500);
   if (!image && !text.trim()) return null;
   return { id: e.id, pubkey: e.pubkey, createdAt, expires, text, image, close };
+}
+
+/** 画像の URL がありそうか（細かくは parseContent で見る。たくさん届くので、署名を確かめる前に軽く見分ける） */
+const MAYBE_IMAGE = /\.(png|jpe?g|gif|webp|avif|heic)/i;
+const PICTURE_KIND = 20;
+
+/** 写真のありそうな投稿か（署名を確かめる前の、軽い見分け） */
+function maybePhotoPost(e: NDKEvent): boolean {
+  if (e.kind === PICTURE_KIND) return true;
+  return e.kind === NDKKind.Text && (MAYBE_IMAGE.test(e.content) || e.tags.some((t) => t[0] === "imeta"));
+}
+
+/** ほかの人への返信か（自分の連投＝自分への返信は、ふつうの投稿として扱う） */
+function isReplyToOthers(e: NDKEvent): boolean {
+  if (!getReplyTag(e)) return false;
+  return e.tags.some((t) => t[0] === "p" && t[1] && t[1] !== e.pubkey);
+}
+
+/**
+ * フォローの人のふつうの写真つき投稿を、写真 1 枚ずつのけむりにする（写真がなければ空）。
+ * 返信・閲覧注意（content-warning）・先の時刻のものは並べない
+ */
+export function storiesFromPost(e: NDKEvent): Story[] {
+  if (!e.id || !maybePhotoPost(e) || isReplyToOthers(e) || contentWarning(e.tags) !== null) return [];
+  const createdAt = e.created_at ?? 0;
+  if (createdAt > nowSec() + FUTURE_GRACE) return [];
+  const images: { url: string; mime: string; dim?: string }[] = [];
+  const add = (url: string, mime = "image/jpeg", width?: number, height?: number) => {
+    if (!isMediaUrl(url) || images.some((i) => i.url === url) || images.length >= 10) return;
+    images.push({ url, mime, dim: width && height ? `${width}x${height}` : undefined });
+  };
+  let text = e.content;
+  if (e.kind === PICTURE_KIND) {
+    // kind 20 は imeta タグに写真が入っている（本文は説明だけ）
+    for (const [url, m] of imageMetaFromTags(e.tags)) if (!m.mime || m.mime.startsWith("image/")) add(url, m.mime, m.width, m.height);
+  } else {
+    for (const seg of parseContent(e.content, e.tags)) {
+      if (seg.type !== "image") continue;
+      add(seg.url, seg.meta?.mime, seg.meta?.width, seg.meta?.height);
+      text = text.split(seg.url).join(" ");
+    }
+  }
+  const caption = text.replace(/\s+/g, " ").trim().slice(0, 500);
+  return images.map((image, i) => ({
+    id: `${e.id}:${i}`,
+    pubkey: e.pubkey,
+    createdAt,
+    expires: createdAt + STORY_SEC,
+    text: caption,
+    image,
+    note: e.id,
+  }));
 }
 
 function put(stories: Story[]) {
@@ -182,19 +247,26 @@ export function watchPublicStories(authors: string[]): () => void {
   };
   const start = () => {
     sub?.stop();
+    // けむり（kind 20 ＋ noroshi-story）と、ふつうの写真つき投稿（kind 1・kind 20）をまとめて 1 つの購読で聞く
     sub = ndk.subscribe(
-      { kinds: [STORY_KIND], authors: authors.slice(0, 500), "#t": [STORY_TAG], since: nowSec() - STORY_SEC },
+      { kinds: [NDKKind.Text, STORY_KIND], authors: authors.slice(0, 500), since: nowSec() - STORY_SEC },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e) =>
+        onEvent: (e) => {
+          // 写真のない投稿がほとんどなので、署名を確かめる前に落とす
+          if (!maybePhotoPost(e)) return;
           void verified(e).then((ok) => {
             if (!ok) return;
-            const s = parseStory(e.rawEvent() as Parameters<typeof parseStory>[0]);
-            if (!s) return;
-            pending.push(s);
+            const story = parseStory(e.rawEvent() as Parameters<typeof parseStory>[0]);
+            const found = story ? [story] : storiesFromPost(e);
+            if (found.length === 0) return;
+            // 「投稿を開く」・♥ ですぐ使えるよう、元の投稿を覚えておく
+            if (!story) remember(e);
+            pending.push(...found);
             timer ??= setTimeout(flush, 150);
-          }),
+          });
+        },
       },
     );
   };
@@ -214,12 +286,18 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
   const byId = useStories((s) => s.byId);
   const seen = useStories((s) => s.seen);
   const owner = useStories((s) => s.owner);
+  const muted = useMutedPubkeys();
+  // 消した投稿・偽の署名だとわかった投稿のけむりは出さない
+  const deleted = useDeleted((s) => s.ids);
   return useMemo(() => {
     const now = nowSec();
     const groups = new Map<string, Story[]>();
     for (const s of Object.values(byId)) {
       if (s.expires <= now) continue;
-      if (authors && !authors.has(s.pubkey) && s.pubkey !== owner && !s.close) continue;
+      if (s.pubkey !== owner && muted.has(s.pubkey)) continue;
+      if (deleted[s.note ?? s.id]) continue;
+      // 親しい友達だけのけむりも、フォローしている人のものだけ（知らない人に全画面のけむりを送り込ませない）
+      if (authors && !authors.has(s.pubkey) && s.pubkey !== owner) continue;
       const list = groups.get(s.pubkey) ?? [];
       list.push(s);
       groups.set(s.pubkey, list);
@@ -235,7 +313,7 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
         if (a.unseen !== b.unseen) return a.unseen ? -1 : 1;
         return b.stories[b.stories.length - 1].createdAt - a.stories[a.stories.length - 1].createdAt;
       });
-  }, [byId, seen, owner, authors]);
+  }, [byId, seen, owner, authors, muted, deleted]);
 }
 
 // ─── 上げる・消す ─────────────────────────────────────

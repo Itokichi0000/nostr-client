@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { useAddressables } from "./addressable";
 import { editList, useMyLists } from "./lists";
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
 
 export const COLLECTION_KIND = 30004;
@@ -104,7 +105,9 @@ export async function createCollection(title: string, description: string, first
 export async function setInCollection(c: Collection, eventId: string, on: boolean): Promise<Collection> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   if (c.author !== ndk.signer.pubkey) throw new Error("自分のコレクションだけを変えられます");
-  const latest = (await ndk.fetchEvent({ kinds: [COLLECTION_KIND], authors: [c.author], "#d": [c.d] }).catch(() => null)) ?? c.event;
+  // 土台にする版は、自分が書いたものだと確かめてから（偽の「新しい版」を自分の署名で出し直さない）
+  const found = await ndk.fetchEvent({ kinds: [COLLECTION_KIND], authors: [c.author], "#d": [c.d] }).catch(() => null);
+  const latest = found && found.pubkey === c.author && found.tagValue("d") === c.d && (await verified(found)) ? found : c.event;
   const base = (latest.created_at ?? 0) >= (c.event.created_at ?? 0) ? latest : c.event;
   const has = base.tags.some((t) => t[0] === "e" && t[1] === eventId);
   if (has === on) return parseCollection(base) ?? c;

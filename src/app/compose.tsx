@@ -73,6 +73,7 @@ import {
 import { useNote } from "@/nostr/eventCache";
 import { useMyLists } from "@/nostr/lists";
 import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
+import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -160,11 +161,7 @@ function Suggestion({
       <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
         {entry.name}
       </Txt>
-      {entry.nip05 ? (
-        <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-          {entry.nip05}
-        </Txt>
-      ) : null}
+      {entry.nip05 ? <Handle pubkey={entry.pubkey} nip05={entry.nip05} /> : null}
     </Pressable>
   );
 }

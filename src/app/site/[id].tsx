@@ -20,9 +20,18 @@ import { openUrl } from "@/lib/openUrl";
 import { shareText } from "@/lib/share";
 import { NSITE_NAMED, NSITE_ROOT, useSite } from "@/nostr/nsite";
 
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
 export default function SiteScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
-  const [k, pubkey = "", d = ""] = decodeURIComponent(id).split(":");
+  // expo-router が読み終えた値。壊れた %XX が残っていても落ちないよう、読めなければそのまま使う
+  const [k, pubkey = "", d = ""] = safeDecode(id).split(":");
   const kind = Number(k) === NSITE_NAMED ? NSITE_NAMED : NSITE_ROOT;
   const { site, loading } = useSite(kind, pubkey, d);
   const profile = useProfileValue(pubkey);

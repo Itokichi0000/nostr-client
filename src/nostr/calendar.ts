@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { coordOf } from "./addressable";
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 import { publishFast } from "./publishFast";
 import { signEvent } from "./signers";
 
@@ -53,12 +54,15 @@ export function useMyRsvp(event: NDKEvent | null | undefined, me: string | null)
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (r) => {
-          const s = r.tagValue("status") as Rsvp | undefined;
-          if (s !== "accepted" && s !== "declined" && s !== "tentative") return;
-          const at = r.created_at ?? 0;
-          setStatus((cur) => (cur && cur.at >= at ? cur : { at, s }));
-        },
+        // 自分の返事として出すので、自分が書いたものだと確かめてから
+        onEvent: (r) =>
+          void verified(r).then((ok) => {
+            if (!ok || r.pubkey !== me) return;
+            const s = r.tagValue("status") as Rsvp | undefined;
+            if (s !== "accepted" && s !== "declined" && s !== "tentative") return;
+            const at = r.created_at ?? 0;
+            setStatus((cur) => (cur && cur.at >= at ? cur : { at, s }));
+          }),
       },
     );
     return () => sub.stop();

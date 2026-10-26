@@ -52,11 +52,12 @@ export function useGoalProgress(goal: Goal | null): { sats: number; people: numb
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
       onEvent: (e: NDKEvent) =>
         void verified(e).then((ok) => {
-          if (!ok || seen.has(e.id)) return;
+          if (!ok) return;
           if (closedAt && (e.created_at ?? 0) > closedAt) return;
           const z = readZapReceipt(e);
-          if (!z || z.eventId !== id) return;
-          seen.add(e.id);
+          // 同じ Zap リクエストを包み直した受領は 1 回だけ数える（受領の id ごとに数えると、包み直すだけで額を水増しできる）
+          if (!z || z.eventId !== id || seen.has(z.requestId)) return;
+          seen.add(z.requestId);
           sats += z.sats;
           senders.add(z.sender);
           timer ??= setTimeout(flush, 200);

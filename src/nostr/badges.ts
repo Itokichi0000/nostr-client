@@ -33,6 +33,12 @@ function once(filter: Parameters<typeof ndk.subscribe>[0]): Promise<NDKEvent[]> 
   });
 }
 
+/** 署名を確かめられたもののうち、いちばん新しいもの（なければ null） */
+async function newestVerified(events: NDKEvent[]): Promise<NDKEvent | null> {
+  for (const e of [...events].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))) if (await verified(e)) return e;
+  return null;
+}
+
 const httpsOr = (u: string | undefined) => (u && /^https:\/\//.test(u) ? u : undefined);
 
 export function useProfileBadges(pubkey: string | undefined): Badge[] {
@@ -42,8 +48,9 @@ export function useProfileBadges(pubkey: string | undefined): Badge[] {
     let alive = true;
     void (async () => {
       const lists = (await once({ kinds: [PROFILE_BADGES], authors: [pubkey], "#d": ["profile_badges"] })).filter((e) => e.pubkey === pubkey);
-      const list = lists.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
-      if (!list || !(await verified(list))) return;
+      // 確かめてから新しいものを選ぶ（先に選ぶと、偽の新しい版 1 つで本物の一覧が隠れる）
+      const list = await newestVerified(lists);
+      if (!list) return;
       // a（定義）と、その直後の e（証）の組
       const pairs: { coord: string; award: string }[] = [];
       for (let i = 0; i < list.tags.length - 1; i++) {
@@ -67,10 +74,8 @@ export function useProfileBadges(pubkey: string | undefined): Badge[] {
         const award = awards.find((x) => x.id === p.award);
         if (!award || award.pubkey !== issuer || !award.tags.some((t) => t[0] === "a" && t[1] === p.coord)) continue;
         if (!award.tags.some((t) => t[0] === "p" && t[1] === pubkey)) continue;
-        const def = defs
-          .filter((x) => x.pubkey === issuer && x.tagValue("d") === d.join(":"))
-          .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
-        if (!def || !(await verified(award)) || !(await verified(def))) continue;
+        const def = await newestVerified(defs.filter((x) => x.pubkey === issuer && x.tagValue("d") === d.join(":")));
+        if (!def || !(await verified(award))) continue;
         out.push({
           coord: p.coord,
           name: (def.tagValue("name") || d.join(":")).slice(0, 60),
@@ -115,12 +120,14 @@ async function latestDefs(coords: string[]): Promise<Map<string, Badge>> {
     }),
   );
   const newest = new Map<string, NDKEvent>();
+  // 確かめてから新しいものを選ぶ（偽の新しい版で、本物の定義を隠させない）
   for (const e of defs) {
     const b = `30009:${e.pubkey}:${e.tagValue("d") ?? ""}`;
     const prev = newest.get(b);
-    if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) newest.set(b, e);
+    if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) continue;
+    if (await verified(e)) newest.set(b, e);
   }
-  for (const [c, e] of newest) if (await verified(e)) out.set(c, toBadge(e));
+  for (const [c, e] of newest) out.set(c, toBadge(e));
   return out;
 }
 
@@ -156,7 +163,8 @@ export function useReceivedBadges(me: string | null, nonce = 0): { list: Receive
         seen.add(coord);
         list.push({ award: a, badge });
       }
-      const profileList = lists.filter((e) => e.pubkey === me).sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0] ?? null;
+      // 飾る・外すときにこの一覧を土台にして署名し直すので、確かめたものだけ
+      const profileList = await newestVerified(lists.filter((e) => e.pubkey === me));
       const shown = new Set((profileList?.tags ?? []).filter((t) => t[0] === "a").map((t) => t[1]));
       if (alive) setSt({ key, list, shown, profileList, loading: false });
     })();
