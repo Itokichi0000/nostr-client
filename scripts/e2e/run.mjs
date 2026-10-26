@@ -645,6 +645,19 @@ test("フォローの人の写真つき投稿が自動でのろしに並び、�
   return page;
 });
 
+test("のろし：まだ誰も写真を上げていなくても列が出て、「写真を上げる」で投稿画面が開く", async () => {
+  const me = user("e2e-story-empty");
+  const friend = user("e2e-story-quiet");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "写真のない投稿", 60);
+  const page = await open(me);
+  await until(() => visible(page, "フォローの人が写真つきの投稿をすると、ここに並びます"), "写真がないとき、のろしの列が出ない");
+  await page.getByLabel(/^写真を上げる/).first().click();
+  await until(() => page.url().includes("/compose"), "「写真を上げる」で投稿画面が開かない");
+  return page;
+});
+
 test("ミュートした人のプロフィールでは投稿を隠し、「表示する」で見られる", async () => {
   const me = user("e2e-muter");
   const other = user("e2e-noisy");

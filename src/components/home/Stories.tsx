@@ -1,6 +1,7 @@
 // のろし（ストーリー）の列：ホームの上に、この 24 時間に写真を上げた人のアイコンを並べる。
 // 見ていない写真がある人は炎の色の輪、見終わった人は灰色の輪。押すと StoryViewer で写真をめくる
 import { useProfileValue } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -93,6 +94,36 @@ const Bubble = memo(function Bubble({ group, mine, onPress }: { group: StoryGrou
   );
 });
 
+/** 自分の写真がまだないとき：先頭の「自分」。押すと投稿画面（写真を添えて上げると、ここに並ぶ） */
+function AddBubble({ me }: { me: string }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="写真を上げる（のろしに並びます）"
+      onPress={() => {
+        feedback.tap();
+        router.push("/compose");
+      }}
+      className="w-[70px] items-center gap-[4px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+    >
+      <View style={{ width: RING, height: RING, borderRadius: RING / 2, padding: 2.5, borderWidth: 2.5, borderColor: colors.line }}>
+        <Avatar pubkey={me} size={RING - 10} />
+      </View>
+      <View
+        className="absolute h-[20px] w-[20px] items-center justify-center rounded-full bg-accent"
+        style={{ top: RING - 20, left: (70 - RING) / 2 + RING - 20, borderWidth: 2, borderColor: colors.panel }}
+      >
+        <Icon name="plus" size={12} color={colors.panel} weight={2.6} />
+      </View>
+      <Txt tone="sub" className="w-[70px] text-center text-[11px]" numberOfLines={1}>
+        写真を上げる
+      </Txt>
+    </Pressable>
+  );
+}
+
 export function Stories() {
   const me = useAccount((s) => s.pubkey);
   const groups = useStoryGroups();
@@ -100,7 +131,9 @@ export function Stories() {
   // 開いたときの並びを止めておく（見たそばから並びが変わって、めくる順がずれないように）
   const [open, setOpen] = useState<{ groups: StoryGroup[]; seenAt: Record<string, number>; start: number } | null>(null);
   const close = useCallback(() => setOpen(null), []);
-  if (groups.length === 0 && !open) return null;
+  if (!me) return null;
+  const hasMine = groups.some((g) => g.pubkey === me);
+  const hasOthers = groups.some((g) => g.pubkey !== me);
   return (
     <View className="gap-[6px] pb-[8px] pt-[4px]">
       <View className="flex-row items-center gap-[6px] px-[14px]">
@@ -112,7 +145,12 @@ export function Stories() {
           フォローの人の写真・{STORY_HOURS} 時間
         </Txt>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingHorizontal: 8 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 4, paddingHorizontal: 8, alignItems: "center" }}
+      >
+        {hasMine ? null : <AddBubble me={me} />}
         {groups.map((g, i) => (
           <Bubble
             key={g.pubkey}
@@ -124,6 +162,12 @@ export function Stories() {
             }}
           />
         ))}
+        {hasOthers ? null : (
+          // まだ誰も写真を上げていないとき（列があることと、何が並ぶかがわかるように）
+          <Txt tone="sub" className="ml-[6px] w-[220px] pb-[18px] text-[11.5px] leading-[17px]">
+            フォローの人が写真つきの投稿をすると、ここに並びます
+          </Txt>
+        )}
       </ScrollView>
       {open ? <StoryViewer groups={open.groups} seenAt={open.seenAt} start={open.start} onClose={close} /> : null}
     </View>
