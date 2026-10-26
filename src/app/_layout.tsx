@@ -82,6 +82,35 @@ function Shell() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
+            <Stack.Screen name="dm/new-group" />
+            <Stack.Screen name="scheduled" />
+            <Stack.Screen name="communities" />
+            <Stack.Screen name="community/[naddr]" />
+            <Stack.Screen name="community-new" />
+            <Stack.Screen name="drafts" />
+            <Stack.Screen name="packs" />
+            <Stack.Screen name="pack/[naddr]" />
+            <Stack.Screen name="live" />
+            <Stack.Screen name="events" />
+            <Stack.Screen name="travel" />
+            <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
+            <Stack.Screen name="story-new" />
+            <Stack.Screen name="close-friends" />
+            <Stack.Screen name="voice" options={{ presentation: "modal" }} />
+            <Stack.Screen name="map/[id]" />
+            <Stack.Screen name="collections" />
+            <Stack.Screen name="collection/[naddr]" />
+            <Stack.Screen name="collection-new" />
+            <Stack.Screen name="collect/[id]" />
+            <Stack.Screen name="discover" />
+            <Stack.Screen name="web" />
+            <Stack.Screen name="site/[id]" />
+            <Stack.Screen name="groups" />
+            <Stack.Screen name="home-feeds" />
+            <Stack.Screen name="stamps" />
+            <Stack.Screen name="passport" />
+            <Stack.Screen name="goal-new" />
+            <Stack.Screen name="group/[id]" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
@@ -159,6 +188,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
       </Text>
       <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
+        {/* どの画面で起きたか（Web 版・Mac アプリ） */}
+        {typeof globalThis.location?.pathname === "string" ? (
+          <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 11, marginBottom: 6 }}>
+            画面：{globalThis.location.pathname}
+          </Text>
+        ) : null}
         <Text selectable style={{ color: colors.fg, fontFamily: mono, fontSize: 12 }}>
           {error.message}
         </Text>

@@ -1,8 +1,10 @@
 // 読み込み中の影（投稿の形をしたうすい行）と、何もないときの絵（丘と、まだ灯っていない狼煙）
 import { useEffect, type ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
+
+import { pulseStyle } from "@/lib/cssLoop";
 
 import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
@@ -12,14 +14,33 @@ import { useTheme } from "@/theme/ThemeProvider";
 /** 投稿の行の形をした影。ゆっくり明るさが変わる（視差効果を減らすなら止める） */
 export function SkeletonRows({ count = 5 }: { count?: number }) {
   const reduced = useReducedMotion();
+  return Platform.OS === "web" ? (
+    // Web 版はブラウザの CSS アニメーションで（毎フレーム JavaScript を動かさない）
+    <View style={reduced ? undefined : pulseStyle} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
+      <SkeletonBody count={count} />
+    </View>
+  ) : (
+    <SkeletonNative count={count} reduced={reduced} />
+  );
+}
+
+function SkeletonNative({ count, reduced }: { count: number; reduced: boolean }) {
   const o = useSharedValue(1);
   useEffect(() => {
     if (!reduced) o.value = withRepeat(withTiming(0.45, { duration: 900 }), -1, true);
   }, [o, reduced]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
-  const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
   return (
     <Animated.View style={style} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
+      <SkeletonBody count={count} />
+    </Animated.View>
+  );
+}
+
+function SkeletonBody({ count }: { count: number }) {
+  const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
+  return (
+    <>
       {Array.from({ length: count }, (_, i) => (
         <View key={i} className="flex-row gap-[12px] border-b border-line px-[14px] py-[14px]">
           <View className="h-[44px] w-[44px] rounded-full bg-chip" />
@@ -30,7 +51,7 @@ export function SkeletonRows({ count = 5 }: { count?: number }) {
           </View>
         </View>
       ))}
-    </Animated.View>
+    </>
   );
 }
 

@@ -3,7 +3,7 @@ import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr
 import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -15,7 +15,7 @@ import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
-import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
+import { Group, GroupPositions, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -32,11 +32,14 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
+import { forgetScheduled } from "@/nostr/schedule";
+import { forgetStories } from "@/nostr/stories";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
-import { THEME_MODES } from "@/theme/themes";
+import { useTheme } from "@/theme/ThemeProvider";
+import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
@@ -56,6 +59,8 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    // Mac アプリは作ったときのコード（desktop/build-web.mjs が入れる）。更新できたかをここで見分ける
+    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? "—"],
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],
@@ -157,8 +162,30 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
   );
 }
 
+/** 設定の目次（見出しの短い名前 → まとまりの見出し） */
+const JUMPS: [string, string][] = [
+  ["見た目", "見た目"],
+  ["リアクション", "リアクション"],
+  ["表示", "表示"],
+  ["音と演出", "音と演出"],
+  ["アカウント", "アカウント"],
+  ["ウォレット", "ウォレット（NWC）"],
+  ["キーワード", "キーワード通知"],
+  ["ミュート", "ミュート"],
+  ["リレー", "リレー（このアプリ）"],
+  ["DM", "DM を受け取るリレー（kind 10050）"],
+  ["プッシュ通知", "プッシュ通知"],
+  ["アップロード", "画像・動画のアップロード（Blossom）"],
+  ["重さ", "重さの記録"],
+  ["情報", "アプリの情報"],
+];
+
 export default function SettingsScreen() {
+  const scrollRef = useRef<ScrollView>(null);
+  const positions = useRef(new Map<string, number>());
+  const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
   const prefs = usePrefs();
+  const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
   const switchAccount = useSwitchAccount();
   const accounts = useAccounts();
@@ -319,7 +346,7 @@ export default function SettingsScreen() {
 
   const chooseQuickReaction = () =>
     openSheet({
-      title: "♥ ボタンで送るもの",
+      title: "＋ の長押しで送るもの",
       header: (
         <EmojiPicker
           selected={prefs.quickReaction.label}
@@ -342,6 +369,8 @@ export default function SettingsScreen() {
         style: "destructive",
         onPress: async () => {
           forgetDms(pubkey);
+          forgetScheduled(pubkey);
+          forgetStories(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
         },
@@ -351,7 +380,7 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録と、送っていない予約も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -361,6 +390,8 @@ export default function SettingsScreen() {
             if (!me) return;
             await unregisterPush();
             forgetDms(me);
+            forgetScheduled(me);
+            forgetStories(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
@@ -377,7 +408,32 @@ export default function SettingsScreen() {
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Window title="設定" onClose={goBack}>
-          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+          {/* 目次：長い設定の中から、まとまりへすぐ送る */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="border-b border-line bg-panel"
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
+            accessibilityLabel="設定の目次"
+          >
+            {JUMPS.map(([label, title]) => (
+              <Pressable
+                key={title}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}の設定へ`}
+                onPress={() => {
+                  const y = positions.current.get(title);
+                  if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+                }}
+                className="rounded-full bg-chip px-[12px] py-[6px]"
+              >
+                <Txt className="text-[12.5px] font-bold">{label}</Txt>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <GroupPositions.Provider value={registerGroup}>
+          <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
             <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
                 {THEME_MODES.map((m) => (
@@ -393,17 +449,44 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
+              <Txt className="pt-[6px] text-[14px] font-bold">アクセントの色</Txt>
+              <View className="flex-row flex-wrap gap-[10px]">
+                {ACCENTS.map((a) => {
+                  const on = prefs.accent === a.id;
+                  const c = theme.light ? a.light.accent : a.dark.accent;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`アクセントの色：${a.label}`}
+                      onPress={() => {
+                        if (!on) feedback.tap();
+                        prefs.setAccent(a.id);
+                      }}
+                      className="items-center gap-[4px]"
+                    >
+                      <View className="h-[38px] w-[38px] items-center justify-center rounded-full" style={{ backgroundColor: c, borderWidth: 3, borderColor: on ? theme.colors.fg : "transparent" }}>
+                        {on ? <Icon name="check" size={16} color="#fff" weight={3} /> : null}
+                      </View>
+                      <Txt tone={on ? "fg" : "sub"} className="text-[11.5px]">
+                        {a.label}
+                      </Txt>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </Group>
 
-            <Group title="いいね" icon="heart">
+            <Group title="リアクション" icon="smile">
               <View className="flex-row items-center gap-[10px]">
                 <View className="h-[40px] w-[40px] items-center justify-center rounded-full bg-chip">
                   <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={20} />
                 </View>
                 <View className="flex-1 gap-[2px]">
-                  <Txt className="text-[14px] font-bold">♥ ボタンで送るもの</Txt>
+                  <Txt className="text-[14px] font-bold">＋ の長押しで送るもの</Txt>
                   <Txt tone="sub" className="text-[12px] leading-[17px]">
-                    1 回押すと送り、もう一度押すと取り消します。ほかの絵文字は ☺ か ♥ の長押しで
+                    投稿の下の ＋ を長押しすると、すぐに送ります。押すと絵文字・スタンプを選べます
                   </Txt>
                 </View>
                 <Button size="sm" label="変える" onPress={chooseQuickReaction} />
@@ -569,7 +652,17 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
-              <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
+              <Note>
+                {prefs.oneTapZap
+                  ? "投稿の ⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ画面）。"
+                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。"}
+              </Note>
+              <OnOff
+                value={prefs.oneTapZap}
+                onChange={prefs.setOneTapZap}
+                label="ワンタップ Zap"
+                hint="⚡ を 1 回押すだけで、既定の金額を送ります。押しまちがいに気をつけてください"
+              />
             </Group>
 
             <Group title="キーワード通知" icon="bell">
@@ -770,6 +863,7 @@ export default function SettingsScreen() {
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Group>
           </ScrollView>
+          </GroupPositions.Provider>
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>

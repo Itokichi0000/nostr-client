@@ -10,6 +10,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
 import { explainReadonly } from "./note/noteMenu";
 import { Icon, type IconName } from "./icons/Icon";
@@ -35,12 +36,12 @@ export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?
         width: size,
         height: size,
         borderRadius: size / 2,
-        borderBottomLeftRadius: size * 0.18,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: pressed ? colors.deep : colors.accent,
-        experimental_backgroundImage: `linear-gradient(160deg, #ffb35c, ${colors.accent} 55%, ${colors.hot})`,
-        boxShadow: "0 6px 18px rgba(255,110,80,0.45)",
+        // Misskey の投稿ボタンと同じ、アクセントの色のグラデーションの丸
+        experimental_backgroundImage: `linear-gradient(135deg, ${colors.accent}, ${colors.deep})`,
+        boxShadow: `0 6px 18px ${withAlpha(colors.accent, 0.45)}`,
         transform: [{ scale: pressed ? 0.94 : 1 }],
       })}
     >

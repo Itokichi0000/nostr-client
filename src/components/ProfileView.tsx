@@ -30,11 +30,13 @@ import { Icon } from "./icons/Icon";
 import { ImageViewer, type Img } from "./note/Gallery";
 import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { ReactionGlyph } from "./note/NoteRow";
-import { skyAt } from "./SkyHeader";
+import { skyAt } from "@/lib/sky";
 import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
+import { ProfileBadges } from "./ProfileBadges";
+import { ListGuard } from "@/components/ListGuard";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
@@ -272,6 +274,7 @@ function ProfileHeader({
         </View>
 
         {about ? <NoteContent event={aboutEvent} collapse /> : null}
+        <ProfileBadges pubkey={pubkey} />
 
         <View className="gap-[6px]">
           {website ? (
@@ -393,54 +396,56 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
 
   return (
     <View className="flex-1">
-      <FlashList
-        maxItemsInRecyclePool={RECYCLE_POOL}
-        data={items}
-        numColumns={3}
-        keyExtractor={(m, i) => `${m.noteId}:${m.url}:${i}`}
-        ListHeaderComponent={header}
-        onEndReached={feed.loadMore}
-        onEndReachedThreshold={0.8}
-        renderItem={({ item, index }) => (
-          <Pressable
-            accessibilityRole="imagebutton"
-            accessibilityLabel={`画像 ${index + 1}。タップで拡大、長押しで投稿を開く`}
-            onPress={() => setViewer(index)}
-            onLongPress={() => router.push(`/thread/${item.noteId}`)}
-            // 1 マスは列の幅（FlashList が 3 等分する）の正方形。パソコンの広い画面でも列からはみ出さない
-            style={{ width: "100%", aspectRatio: 1, padding: 1 }}
-          >
-            <View className="flex-1 bg-chip">
-              <Image
-                source={item.url}
-                placeholder={item.meta?.blurhash ? { blurhash: item.meta.blurhash } : undefined}
-                style={{ width: "100%", height: "100%" }}
-                contentFit="cover"
-                transition={0}
-                recyclingKey={item.url}
-              />
+      <ListGuard>
+        <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
+          data={items}
+          numColumns={3}
+          keyExtractor={(m, i) => `${m.noteId}:${m.url}:${i}`}
+          ListHeaderComponent={header}
+          onEndReached={feed.loadMore}
+          onEndReachedThreshold={0.8}
+          renderItem={({ item, index }) => (
+            <Pressable
+              accessibilityRole="imagebutton"
+              accessibilityLabel={`画像 ${index + 1}。タップで拡大、長押しで投稿を開く`}
+              onPress={() => setViewer(index)}
+              onLongPress={() => router.push(`/thread/${item.noteId}`)}
+              // 1 マスは列の幅（FlashList が 3 等分する）の正方形。パソコンの広い画面でも列からはみ出さない
+              style={{ width: "100%", aspectRatio: 1, padding: 1 }}
+            >
+              <View className="flex-1 bg-chip">
+                <Image
+                  source={item.url}
+                  placeholder={item.meta?.blurhash ? { blurhash: item.meta.blurhash } : undefined}
+                  style={{ width: "100%", height: "100%" }}
+                  contentFit="cover"
+                  transition={0}
+                  recyclingKey={item.url}
+                />
+              </View>
+            </Pressable>
+          )}
+          ListEmptyComponent={
+            <View className="p-[14px]">
+              {feed.eose ? (
+                <Txt tone="sub" className="text-[12px]">
+                  画像の投稿はまだありません
+                </Txt>
+              ) : (
+                <Loading />
+              )}
             </View>
-          </Pressable>
-        )}
-        ListEmptyComponent={
-          <View className="p-[14px]">
-            {feed.eose ? (
-              <Txt tone="sub" className="text-[12px]">
-                画像の投稿はまだありません
-              </Txt>
-            ) : (
-              <Loading />
-            )}
-          </View>
-        }
-        ListFooterComponent={
-          items.length > 0 && feed.loadingMore ? (
-            <View className="p-[12px]">
-              <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
-            </View>
-          ) : null
-        }
-      />
+          }
+          ListFooterComponent={
+            items.length > 0 && feed.loadingMore ? (
+              <View className="p-[12px]">
+                <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+              </View>
+            ) : null
+          }
+        />
+      </ListGuard>
       {viewer !== null ? <ImageViewer images={items} start={viewer} onClose={() => setViewer(null)} /> : null}
     </View>
   );

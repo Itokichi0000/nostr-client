@@ -108,6 +108,80 @@ const STAMP_ART = {
     `<path d="M50 6 C80 34 86 62 72 82 C64 94 36 94 28 82 C14 62 20 34 50 6Z" fill="#ff8a3d" stroke="${INK}" stroke-width="3.5"/>` +
     `<path d="M50 40 C64 54 66 70 56 80 C52 84 48 84 44 80 C34 70 36 54 50 40Z" fill="#ffd166"/>` +
     `<path d="M40 60l6 4M60 60l-6 4" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><path d="M44 72q6 5 12 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+  ohayo:
+    `<g stroke="#ffb35c" stroke-width="4" stroke-linecap="round"><path d="M84 6v8M98 20h-8M94 9l-6 6M74 9l4 5"/></g><circle cx="84" cy="22" r="10" fill="#ffd166" stroke="${INK}" stroke-width="3"/>` +
+    puffBody(4) +
+    happyEyes(4) +
+    cheeks(4) +
+    `<path d="M43 67q7 8 14 0z" fill="${INK}"/>`,
+  oyasumi:
+    puffBody(6) +
+    `<path d="M37 61q5 4 10 0M53 61q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    cheeks(6) +
+    `<path d="M47 71q3 2 6 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M22 6a12 12 0 1 0 10 18a10 10 0 0 1-10-18z" fill="#ffd166" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>` +
+    `<path d="M70 10h10l-10 10h10M84 26h6l-6 6h6" stroke="#9c8bd6" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  suki:
+    puffBody() +
+    `<path d="M42 59l-6-6a3.6 3.6 0 0 1 6-4 3.6 3.6 0 0 1 6 4z" fill="#ff5d7a" stroke="${INK}" stroke-width="2"/><path d="M58 59l-6-6a3.6 3.6 0 0 1 6-4 3.6 3.6 0 0 1 6 4z" fill="#ff5d7a" stroke="${INK}" stroke-width="2"/>` +
+    cheeks() +
+    `<path d="M44 65q6 6 12 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M84 16l-5-5a3 3 0 0 1 5-3 3 3 0 0 1 5 3zM16 26l-4-4a2.4 2.4 0 0 1 4-2.4 2.4 2.4 0 0 1 4 2.4z" fill="#ff8aa0" stroke="${INK}" stroke-width="2"/>`,
+  bikkuri:
+    puffBody() +
+    `<circle cx="41" cy="54" r="7.5" fill="#fff" stroke="${INK}" stroke-width="3"/><circle cx="59" cy="54" r="7.5" fill="#fff" stroke="${INK}" stroke-width="3"/><circle cx="41" cy="54" r="3" fill="${INK}"/><circle cx="59" cy="54" r="3" fill="${INK}"/>` +
+    `<ellipse cx="50" cy="69" rx="4.5" ry="5.5" fill="${INK}"/>` +
+    `<path d="M86 8l-3 22" stroke="#ff5d7a" stroke-width="6" stroke-linecap="round"/><circle cx="81.5" cy="39" r="3.5" fill="#ff5d7a"/>`,
+  naku:
+    puffBody(2) +
+    `<path d="M37 56q5-4 10 0M53 56q5-4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M39 60q-4 10 0 16q4-6 0-16zM61 60q-4 10 0 16q4-6 0-16z" fill="#7cc6ff" stroke="${INK}" stroke-width="2"/>` +
+    `<path d="M44 72q6-5 12 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+  naruhodo:
+    puffBody(8) +
+    eyes(8) +
+    cheeks(8) +
+    `<path d="M45 72q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M50 2a11 11 0 0 1 6 20v4h-12v-4a11 11 0 0 1 6-20z" fill="#ffd166" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M45 29h10" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>` +
+    `<path d="M30 10l5 4M70 10l-5 4M28 22h6M72 22h-6" stroke="#ffb35c" stroke-width="3" stroke-linecap="round"/>`,
+  omedeto:
+    puffBody(4) +
+    happyEyes(4) +
+    cheeks(4) +
+    `<path d="M42 66q8 12 16 0z" fill="${INK}"/>` +
+    `<rect x="12" y="10" width="7" height="4" rx="1" fill="#ff5d7a" transform="rotate(30 15 12)"/><rect x="80" y="8" width="7" height="4" rx="1" fill="#52c46b" transform="rotate(-25 83 10)"/><rect x="70" y="22" width="6" height="4" rx="1" fill="#7cc6ff" transform="rotate(40 73 24)"/><rect x="22" y="24" width="6" height="4" rx="1" fill="#ffd166" transform="rotate(-35 25 26)"/><circle cx="50" cy="6" r="3" fill="#ff8a3d"/><circle cx="90" cy="34" r="2.5" fill="#ff5d7a"/><circle cx="8" cy="40" r="2.5" fill="#52c46b"/>`,
+  erai:
+    puffBody(8) +
+    happyEyes(8) +
+    cheeks(8) +
+    `<path d="M45 70q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M32 26l4-18 10 12 4-14 4 14 10-12 4 18z" fill="#ffd166" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><circle cx="50" cy="20" r="2.5" fill="#ff5d7a"/>`,
+  hodl:
+    puffBody(-4) +
+    eyes(-4) +
+    cheeks(-4) +
+    `<path d="M45 61q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<circle cx="50" cy="80" r="17" fill="#f7931a" stroke="${INK}" stroke-width="3.5"/><text x="50" y="88.5" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="23" fill="#fff">₿</text>` +
+    `<ellipse cx="33" cy="78" rx="6" ry="5" fill="${PUFF}" stroke="${INK}" stroke-width="3"/><ellipse cx="67" cy="78" rx="6" ry="5" fill="${PUFF}" stroke="${INK}" stroke-width="3"/>`,
+  kanpai:
+    puffBody() +
+    happyEyes() +
+    cheeks() +
+    `<path d="M43 64q7 9 14 0z" fill="${INK}"/>` +
+    `<path d="M70 50h18v34a4 4 0 0 1-4 4H74a4 4 0 0 1-4-4z" fill="#ffd166" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M88 58h5a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-5" fill="none" stroke="${INK}" stroke-width="3"/><path d="M68 50a5 5 0 0 1 5-6 6 6 0 0 1 11 0 5 5 0 0 1 6 6z" fill="#fff" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`,
+  hitoiki:
+    puffBody(-2) +
+    `<path d="M37 53q5 4 10 0M53 53q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    cheeks(-2) +
+    `<path d="M46 63q4 3 8 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<path d="M30 74h40v10a12 12 0 0 1-12 12H42a12 12 0 0 1-12-12z" fill="#fff" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M70 78h4a5 5 0 0 1 0 10h-4" fill="none" stroke="${INK}" stroke-width="3"/><path d="M38 80h24" stroke="#a0673f" stroke-width="5" stroke-linecap="round"/>` +
+    `<path d="M80 18q4-6 0-12M88 26q4-6 0-12" stroke="#c7b8ef" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
+  ok:
+    puffBody(10) +
+    happyEyes(10) +
+    cheeks(10) +
+    `<path d="M45 72q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+    `<circle cx="50" cy="18" r="15" fill="none" stroke="#ff5d7a" stroke-width="7"/>`,
 };
 export const STAMPS = [
   { id: "iine", label: "いいね" },
@@ -118,6 +192,18 @@ export const STAMPS = [
   { id: "azasu", label: "あざす" },
   { id: "otsu", label: "おつ" },
   { id: "miteru", label: "みてる" },
+  { id: "ohayo", label: "おはよう" },
+  { id: "oyasumi", label: "おやすみ" },
+  { id: "suki", label: "すき" },
+  { id: "bikkuri", label: "びっくり" },
+  { id: "naku", label: "かなしい" },
+  { id: "naruhodo", label: "なるほど" },
+  { id: "omedeto", label: "おめでとう" },
+  { id: "erai", label: "えらい" },
+  { id: "hodl", label: "ガチホ" },
+  { id: "kanpai", label: "かんぱい" },
+  { id: "hitoiki", label: "ひといき" },
+  { id: "ok", label: "OK" },
 ];
 export const stampLabel = (id) => STAMPS.find((s) => s.id === id)?.label ?? id;
 

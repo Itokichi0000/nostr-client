@@ -10,7 +10,17 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const OUT = path.resolve(process.env.NOROSHI_APP_DIR || path.join(HERE, "app"));
 
-const r = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", OUT, "--clear"], { cwd: ROOT, stdio: "inherit", env: process.env });
+// どのコードから作ったかを、アプリの 設定 → アプリの情報 の「build」に出す（更新できたかを見分けるため）
+const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout?.trim() || "";
+const sha = git("rev-parse", "--short", "HEAD") || "?";
+const dirty = git("status", "--porcelain", "--", "src", "app.json") ? "+手元の変更" : "";
+const buildId = `${sha}${dirty} · ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+console.log(`build ${buildId}（${git("rev-parse", "--abbrev-ref", "HEAD")}）`);
+const r = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", OUT, "--clear"], {
+  cwd: ROOT,
+  stdio: "inherit",
+  env: { ...process.env, EXPO_PUBLIC_BUILD_ID: buildId },
+});
 if (r.status !== 0) process.exit(r.status ?? 1);
 fs.mkdirSync(path.join(OUT, "icons"), { recursive: true });
 for (const f of fs.readdirSync(path.join(ROOT, "assets/icon"))) {

@@ -1,6 +1,7 @@
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "./icons/Icon";
 import { Txt } from "./Txt";
 
@@ -52,7 +53,7 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
           borderRadius: r,
           borderBottomLeftRadius: variant === "primary" ? 8 : r,
           backgroundColor: filled ? (pressed ? colors.deep : colors.accent) : variant === "accent" ? colors.soft : colors.chip,
-          boxShadow: variant === "primary" ? "0 6px 16px rgba(255,110,60,0.3)" : undefined,
+          boxShadow: variant === "primary" ? `0 6px 16px ${withAlpha(colors.accent, 0.3)}` : undefined,
         },
         style,
       ]}

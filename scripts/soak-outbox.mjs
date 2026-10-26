@@ -47,7 +47,9 @@ function run(cmd, args, env) {
 
 async function build() {
   log("公開用の設定で Web 版を作っています（索引リレーだけテスト用に差し替え）…");
-  await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear"], {
+  // --maps：CPU の記録を元のファイル名で読めるよう、ソースマップ付きで作る（scripts/profile-top.mjs で読む）
+  const maps = process.argv.includes("--maps") ? ["--source-maps"] : [];
+  await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear", ...maps], {
     EXPO_PUBLIC_RELAY_MODE: "public",
     EXPO_PUBLIC_METADATA_RELAYS: INDEX,
     // 公開の設定では家の中・このパソコンのリレーにつながないので、テスト用リレーだけ許す
@@ -166,7 +168,19 @@ async function main() {
   }
 
   const browser = await chromium.launch({ args: ["--js-flags=--expose-gc"] });
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // --night：ブラウザの時刻を夜（23 時）にする（空に星がまたたく）。--wide：パソコンの広い画面
+  const zoneAt = (hour) => {
+    let off = (hour - new Date().getUTCHours() + 24) % 24;
+    if (off > 14) off -= 24;
+    return off === 0 ? "UTC" : `Etc/GMT${off > 0 ? "-" : "+"}${Math.abs(off)}`;
+  };
+  const wide = process.argv.includes("--wide");
+  const ctx = await browser.newContext({
+    viewport: wide ? { width: 1400, height: 900 } : { width: 390, height: 844 },
+    // --hour=12 のように、ブラウザの時刻を決める（空の朝・昼・夕方・夜）
+    ...(process.argv.includes("--night") ? { timezoneId: zoneAt(23) } : {}),
+    ...(process.argv.some((a) => a.startsWith("--hour=")) ? { timezoneId: zoneAt(Number(process.argv.find((a) => a.startsWith("--hour=")).slice(7))) } : {}),
+  });
   await ctx.exposeFunction("__nip07", async (m, a) => {
     if (m === "getPublicKey") return me.pk;
     if (m === "signEvent") return finalizeEvent(a[0], me.sk);
@@ -386,6 +400,20 @@ async function main() {
   const shapes = Object.entries((await allStats()).shapes).sort((a, b) => b[1] - a[1]);
   log("\n  REQ の形（多いものから）");
   for (const [k, v] of shapes.slice(0, 12)) log(`  ${String(v).padStart(6)}  ${k}`);
+  // --trace=ファイル：最後の 15 秒のブラウザの仕事の内訳（見た目の計算・描画・スクリプト）を書き出す
+  const TRACE_OUT = process.argv.find((a) => a.startsWith("--trace="))?.slice(8);
+  if (TRACE_OUT) {
+    const chunks = [];
+    cdp.on("Tracing.dataCollected", (e) => chunks.push(...e.value));
+    await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,v8.execute", transferMode: "ReportEvents" });
+    await sleep(15_000);
+    await new Promise((resolve) => {
+      cdp.once("Tracing.tracingComplete", resolve);
+      cdp.send("Tracing.end");
+    });
+    fs.writeFileSync(TRACE_OUT, JSON.stringify(chunks));
+    log(`  ブラウザの仕事の内訳を ${TRACE_OUT} に書き出しました`);
+  }
   if (profiling) {
     const { profile } = await cdp.send("Profiler.stop");
     fs.writeFileSync(PROFILE_OUT, JSON.stringify(profile));

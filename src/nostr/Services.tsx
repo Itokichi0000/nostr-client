@@ -8,25 +8,28 @@ import { DEV_RELAY_URL } from "@/config/relays";
 import { toast } from "@/components/overlay/Toast";
 import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
+import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
+import { startStories, stopStories } from "./stories";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
 import { stopStatuses, watchStatuses } from "./status";
-import { refreshStories, stopStories, watchStories } from "./stories";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
   useEffect(() => startDiagnostics(), []);
+  // 予約送信：時刻の来たものを送る（開いているあいだ。Mac アプリは閉じても裏で）
+  useEffect(() => startScheduler(), []);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);
@@ -90,17 +93,18 @@ export function Services() {
     watchStatuses([me, ...follows]);
   }, [me, follows]);
 
-  // のろし：フォローしている人と自分の、この 24 時間の写真つきの投稿
-  useEffect(() => {
-    if (!me) return stopStories();
-    watchStories([me, ...follows]);
-  }, [me, follows]);
-
   // ピン留め・ブックマーク・絵文字のリスト
   useEffect(() => {
     if (!me) return;
     startLists(me);
     return () => stopLists();
+  }, [me]);
+
+  // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
+  useEffect(() => {
+    if (!me) return;
+    startStories(me);
+    return () => stopStories();
   }, [me]);
 
   useEffect(() => {
@@ -148,7 +152,6 @@ export function Services() {
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
         markResumed();
         refreshAlerts();
-        refreshStories();
         resumeDms();
       }
       hiddenAt = 0;
@@ -156,15 +159,8 @@ export function Services() {
     return () => sub.remove();
   }, []);
 
-  // アプリを開いたままリレーの接続が切れて戻ったときも、通知とのろしの購読を作り直す（DM は store が自分で受ける）
-  useEffect(
-    () =>
-      onReconnect(() => {
-        refreshAlerts();
-        refreshStories();
-      }),
-    [],
-  );
+  // アプリを開いたままリレーの接続が切れて戻ったときも、通知の購読を作り直す（DM は store が自分で受ける）
+  useEffect(() => onReconnect(refreshAlerts), []);
 
   // 通知サーバーが見張るリレー：自分の読み込みリレー（NIP-65）＋ DM 用リレー（kind 10050）
   const watchRelays = useMemo(() => {

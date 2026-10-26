@@ -7,8 +7,9 @@ import type { NDKRelay, NDKSubscription, NostrEvent } from "@nostr-dev-kit/ndk";
 import { NDKSubscription as SubscriptionClass } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
+import { modeOf } from "./account";
 import { useAlertsStore } from "./alerts";
-import { useDmStore } from "./dm/store";
+import { dmCounters, dmQueueLength, useDmStore } from "./dm/store";
 import { ndk } from "./ndk";
 import { verifyCounters, verifyQueueLength } from "./sigQueue";
 import { useStatsStore } from "./stats";
@@ -50,6 +51,10 @@ export type Sample = {
   heapMb: number | null;
   /** 手元に持っているものの数 */
   stores: { stats: number; alerts: number; dm: number };
+  /** DM：復号を待っている封筒・この 10 秒で復号した数・かかった時間（署名アプリ・拡張の返事を待つ時間を含む） */
+  dm: { queue: number; decrypted: number; ms: number };
+  /** ログインの方式（拡張・リモート署名・アプリ内の鍵） */
+  signer: string;
 };
 
 const samples: Sample[] = [];
@@ -66,6 +71,7 @@ let stalledMs = 0;
 let maxStallMs = 0;
 let longTaskMs = 0;
 let lastVerify = { ...verifyCounters };
+let lastDm = { ...dmCounters };
 
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
@@ -128,6 +134,8 @@ function sample() {
       alerts: Object.keys(useAlertsStore.getState().items).length,
       dm: Object.values(useDmStore.getState().byPeer).reduce((n, l) => n + l.length, 0),
     },
+    dm: { queue: dmQueueLength(), decrypted: dmCounters.decrypted - lastDm.decrypted, ms: Math.round(dmCounters.decryptMs - lastDm.decryptMs) },
+    signer: modeOf(ndk.signer),
   };
   samples.push(s);
   if (samples.length > MAX_SAMPLES) samples.shift();
@@ -141,6 +149,7 @@ function sample() {
   maxStallMs = 0;
   longTaskMs = 0;
   lastVerify = { ...verifyCounters };
+  lastDm = { ...dmCounters };
   for (const fn of [...listeners]) fn();
 }
 
@@ -226,6 +235,7 @@ function line(s: Sample): string {
     `[${mm}] イベント ${s.eventsPerSec}/秒 · 購読 ${s.liveSubs} · リレー ${s.connected}/${s.poolRelays}（一時 ${s.temporary}）`,
     `  止まった ${s.stalledMs}ms（最長 ${s.maxStallMs}）· 長い処理 ${s.longTaskMs}ms · 署名 ${s.verified} 件 ${s.verifyMs}ms（使い回し ${s.reused}・待ち ${s.verifyQueue}）`,
     `  部品 ${s.domNodes ?? "-"} · メモリ ${s.heapMb ?? "-"}MB · 反応の数 ${s.stores.stats} · 通知 ${s.stores.alerts} · DM ${s.stores.dm}`,
+    `  DM の復号: 待ち ${s.dm.queue} · ${s.dm.decrypted} 件 ${s.dm.ms}ms · ログイン ${s.signer}`,
     `  種類: ${pairs(s.kinds)}`,
     `  リレー: ${pairs(s.relays)}`,
     `  購読: ${pairs(s.subs)}`,

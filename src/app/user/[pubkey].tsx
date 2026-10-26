@@ -1,9 +1,12 @@
-import { NDKKind } from "@nostr-dev-kit/ndk";
+import { NDKKind, nip19 } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
+import { Pressable } from "react-native";
 
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { openSheet } from "@/components/overlay/ActionSheet";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ProfileView } from "@/components/ProfileView";
@@ -16,6 +19,7 @@ import { changeFollow } from "@/components/followAction";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { mute, unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
+import { shareText } from "@/lib/share";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -77,7 +81,12 @@ export default function UserScreen() {
           <ProfileView
             pubkey={pubkey}
             actions={
-              isMe ? null : (
+              isMe ? (
+                <>
+                  <Button icon="edit" label="プロフィール編集" onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+                  <Button icon="share" label="共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
+                </>
+              ) : (
                 <>
                   {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
                   <Button
@@ -104,7 +113,24 @@ export default function UserScreen() {
                     accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
                   />
-                  <Button icon="mute" label={muted ? "ミュート解除" : "ミュート"} onPress={() => toggleMute(muted, listed)} />
+                  {/* あまり使わない操作は「⋯」にまとめる（狭い iPhone でボタンが 2 段にならないように） */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="そのほかの操作（ミュート・共有・QR コード）"
+                    onPress={() =>
+                      openSheet({
+                        title: name,
+                        items: [
+                          { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
+                          { label: "プロフィールを共有", icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
+                          { label: "QR コードを表示", icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
+                        ],
+                      })
+                    }
+                    className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip"
+                  >
+                    <Icon name="more" size={18} tone="fg" />
+                  </Pressable>
                 </>
               )
             }

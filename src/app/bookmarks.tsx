@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import { NoteList } from "@/components/NoteList";
 import { ScreenFrame } from "@/components/ScreenFrame";
-import { Txt } from "@/components/Txt";
+import { EmptyState } from "@/components/Placeholders";
 import { Window } from "@/components/Window";
 import { hashList } from "@/lib/format";
 import { goBack } from "@/lib/nav";
@@ -24,9 +24,7 @@ export default function BookmarksScreen() {
     <ScreenFrame>
       <Window title="ブックマーク" onClose={goBack}>
         {ids.length === 0 ? (
-          <Txt tone="sub" className="p-[12px] text-[12px] leading-[20px]">
-            まだありません。投稿の長押しメニュー（⋯）から「ブックマーク」で保存できます。
-          </Txt>
+          <EmptyState title="ブックマークはまだありません" body="投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります" />
         ) : (
           <NoteList feed={feed} emptyText="ブックマークした投稿が見つかりません" />
         )}

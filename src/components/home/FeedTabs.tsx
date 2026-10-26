@@ -1,0 +1,88 @@
+// ホームのフィードの切り替え（Misskey のタブと同じ形）：アイコンと名前を横に並べ、選んでいるものの下に線。
+// 線は選んだタブへすべって動く。右端の ＋ でフィードを足す・並べ替える
+import { router } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+
+import { FadeEdge } from "@/components/FadeEdge";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { Txt } from "@/components/Txt";
+import { feedback } from "@/lib/feedback";
+
+export type FeedTab = { id: string; label: string };
+
+/** フィードごとのアイコン */
+function iconOf(id: string): IconName {
+  if (id === "follow") return "home";
+  if (id === "japanese") return "globe";
+  if (id === "photos") return "image";
+  if (id === "trend") return "trending";
+  if (id === "relay") return "server";
+  if (id === "topic") return "bitcoin";
+  if (id === "voice") return "mic";
+  if (id === "tags") return "hash";
+  if (id === "communities") return "users";
+  return "list";
+}
+
+export function FeedTabs<T extends string>({ tabs, current, onSelect }: { tabs: FeedTab[]; current: T; onSelect: (id: T) => void }) {
+  const reduced = useReducedMotion();
+  const layouts = useRef(new Map<string, { x: number; width: number }>());
+  const [measured, setMeasured] = useState(0);
+  const left = useSharedValue(0);
+  const width = useSharedValue(0);
+
+  useEffect(() => {
+    const at = layouts.current.get(current);
+    if (!at) return;
+    const go = (v: number) => (reduced || width.value === 0 ? v : withTiming(v, { duration: 200, easing: Easing.out(Easing.cubic) }));
+    left.value = go(at.x + 10);
+    width.value = go(Math.max(12, at.width - 20));
+  }, [current, measured, reduced, left, width]);
+  const line = useAnimatedStyle(() => ({ left: left.value, width: width.value }));
+
+  return (
+    <View className="border-b border-line">
+      <FadeEdge>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
+          {tabs.map((t) => {
+            const on = t.id === current;
+            return (
+              <Pressable
+                key={t.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={t.label}
+                onLayout={(e) => {
+                  layouts.current.set(t.id, { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width });
+                  setMeasured((n) => n + 1);
+                }}
+                onPress={() => {
+                  if (!on) feedback.tap();
+                  onSelect(t.id as T);
+                }}
+                onLongPress={() => router.push("/home-feeds")}
+                className="h-[44px] flex-row items-center gap-[6px] px-[12px]"
+              >
+                <Icon name={iconOf(t.id)} size={16} tone={on ? "accent" : "sub"} weight={on ? 2.4 : 2} />
+                <Txt tone={on ? "accent" : "sub"} className="text-[13.5px] font-bold" numberOfLines={1}>
+                  {t.label}
+                </Txt>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="フィードを足す・並べ替える"
+            onPress={() => router.push("/home-feeds")}
+            className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
+          >
+            <Icon name="plus" size={15} tone="sub" weight={2.4} />
+          </Pressable>
+          <Animated.View pointerEvents="none" className="absolute bottom-0 h-[3px] rounded-full bg-accent" style={line} />
+        </ScrollView>
+      </FadeEdge>
+    </View>
+  );
+}

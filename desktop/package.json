@@ -9,7 +9,8 @@
     "web": "node build-web.mjs",
     "start": "node build-web.mjs && electron .",
     "dev": "electron .",
-    "mac": "node build-web.mjs && electron-builder --mac --universal"
+    "mac": "node build-web.mjs && electron-builder --mac --universal",
+    "update": "bash update.sh"
   },
   "devDependencies": {
     "electron": "45.0.0",
@@ -46,7 +47,12 @@
       ],
       "identity": "-",
       "hardenedRuntime": false,
-      "darkModeSupport": true
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "声の投稿・声で返信を録音するために使います",
+        "NSLocationUsageDescription": "旅のモードで、いまいる街を探すために使います",
+        "NSLocationWhenInUseUsageDescription": "旅のモードで、いまいる街を探すために使います"
+      }
     },
     "dmg": {
       "title": "Noroshi"

@@ -1,9 +1,21 @@
-import { nip19 } from "@nostr-dev-kit/ndk";
-import { useFollows, useNDKSessionSigners, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
-import { Image } from "expo-image";
-import { useLocalSearchParams } from "expo-router";
+import { NDKKind, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
+import {
+  useFollows,
+  useNDKSessionSigners,
+  useProfileValue,
+  useUserProfilesStore,
+} from "@nostr-dev-kit/react";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -16,6 +28,11 @@ import { NoteBody } from "@/components/note/NoteRow";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import {
+  chooseSendTime,
+  formatSendTime,
+  untilText,
+} from "@/components/SendTimePicker";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { TextField } from "@/components/TextField";
@@ -23,40 +40,57 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
-import { kv } from "@/lib/kv";
+import {
+  getDraft,
+  newDraftId,
+  removeDraft,
+  saveDraft,
+  useDrafts,
+} from "@/lib/drafts";
+import { geoTags } from "@/lib/geohash";
+import { canLocate, currentPosition } from "@/lib/location";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
-import { imetaTag, pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
+import { imetaTag, pickMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
-import { publishNote, type Delivery } from "@/nostr/actions";
+import {
+  deleteNote,
+  publishNote,
+  signNote,
+  type Delivery,
+} from "@/nostr/actions";
+import { communityTags, useCommunity } from "@/nostr/community";
+import { POLL_KIND, pollTags } from "@/nostr/polls";
+import { scheduleNotes } from "@/nostr/schedule";
+import { cityNear, useTravel } from "@/nostr/travel";
+import { ndk } from "@/nostr/ndk";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
-import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
+import {
+  searchDirectory,
+  usePreloadProfiles,
+  type DirectoryEntry,
+} from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useMyLists } from "@/nostr/lists";
+import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 
-const draftKey = (kind: string) => `sats-os-nostr.draft.${kind}`;
+/** 消えるまでの時間（NIP-40） */
+const EXPIRE_CHOICES: { label: string; sec: number }[] = [
+  { label: "1 時間", sec: 3600 },
+  { label: "24 時間", sec: 86400 },
+  { label: "7 日", sec: 7 * 86400 },
+];
 
-type Draft = { text: string; mentions: [string, string][] };
-
-function writeDraft(key: string, text: string, mentions: Map<string, string>) {
-  if (text.trim()) kv.setItem(key, JSON.stringify({ text, mentions: [...mentions] } satisfies Draft));
-  else kv.removeItem(key);
-}
-
-/** 保存してある書きかけ（以前の形式の、文だけのものも読む） */
-function loadDraft(key: string): Draft {
-  const raw = kv.getItem(key);
-  if (!raw) return { text: "", mentions: [] };
-  try {
-    const d = JSON.parse(raw) as Partial<Draft>;
-    if (typeof d?.text === "string") return { text: d.text, mentions: Array.isArray(d.mentions) ? d.mentions : [] };
-  } catch {
-    // 以前の形式（文だけ）
-  }
-  return { text: raw, mentions: [] };
-}
+/** 投票の締め切り */
+const POLL_ENDS: { label: string; sec: number | null }[] = [
+  { label: "1 日", sec: 86400 },
+  { label: "3 日", sec: 3 * 86400 },
+  { label: "7 日", sec: 7 * 86400 },
+  { label: "なし", sec: null },
+];
 
 /**
  * 入力の前後を比べて、変わったところの直後（＝カーソルの位置）を求める。
@@ -67,7 +101,11 @@ function cursorAfterEdit(prev: string, next: string): number {
   let head = 0;
   while (head < max && prev[head] === next[head]) head++;
   let tail = 0;
-  while (tail < max - head && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  while (
+    tail < max - head &&
+    prev[prev.length - 1 - tail] === next[next.length - 1 - tail]
+  )
+    tail++;
   return next.length - tail;
 }
 
@@ -103,7 +141,13 @@ function ToolButton({
   );
 }
 
-function Suggestion({ entry, onPick }: { entry: DirectoryEntry; onPick: (e: DirectoryEntry) => void }) {
+function Suggestion({
+  entry,
+  onPick,
+}: {
+  entry: DirectoryEntry;
+  onPick: (e: DirectoryEntry) => void;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -141,14 +185,25 @@ function tagBelongs(tag: string[], part: string): boolean {
 
 export default function ComposeScreen() {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ reply?: string; quote?: string; text?: string }>();
+  const params = useLocalSearchParams<{
+    reply?: string;
+    quote?: string;
+    text?: string;
+    community?: string;
+    draft?: string;
+    rewrite?: string;
+    /** 場所を付けて開く（旅のモードの「ここから投稿」。"緯度,経度"） */
+    geo?: string;
+  }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
   const signingAccounts = useAccounts().filter((a) => a.mode !== "readonly");
   const signers = useNDKSessionSigners();
   const profiles = useUserProfilesStore((s) => s.profiles);
   const [asPubkey, setAsPubkey] = useState(me);
-  const author = signingAccounts.find((a) => a.pubkey === asPubkey) ?? signingAccounts.find((a) => a.pubkey === me);
+  const author =
+    signingAccounts.find((a) => a.pubkey === asPubkey) ??
+    signingAccounts.find((a) => a.pubkey === me);
   const authorPubkey = author?.pubkey ?? me;
   const myProfile = useProfileValue(authorPubkey ?? undefined);
   const mode = author?.mode ?? "readonly";
@@ -157,15 +212,59 @@ export default function ComposeScreen() {
   const quoted = useNote(params.quote);
   const isReply = !!params.reply;
   const isQuote = !!params.quote;
-  const key = draftKey(isReply ? `reply:${params.reply}` : isQuote ? `quote:${params.quote}` : "new");
-
-  const [draft] = useState(() => loadDraft(key));
+  // 書き直す（自分の投稿を消して、新しく上げ直す。Nostr には編集の仕組みがないため）
+  const rewriteOf = useNote(params.rewrite);
+  const isRewrite = !!params.rewrite;
+  // コミュニティ（NIP-72）に投稿する
+  const community = useCommunity(params.community);
+  const isCommunity = !!params.community;
+  // 下書き：返信・引用は相手の投稿ごとに 1 つ、新しい投稿は書くたびに 1 つ（「下書き」から開き直せる）
+  const [key] = useState(() =>
+    params.draft
+      ? params.draft
+      : isReply
+        ? `reply:${params.reply}`
+        : isQuote
+          ? `quote:${params.quote}`
+          : isRewrite
+            ? `rewrite:${params.rewrite}`
+            : newDraftId(),
+  );
+  const [draft] = useState(
+    () => getDraft(key) ?? { text: "", mentions: [] as [string, string][], media: undefined },
+  );
+  const draftCount = useDrafts(
+    (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key).length,
+  );
   // 本文がリンク（satsosnostr:// や /compose?text=）から入ったときは、そのことを出す（知らずに送らないように）
-  const [fromLink] = useState(() => typeof params.text === "string" && params.text.length > 0);
+  const [fromLink] = useState(
+    () => typeof params.text === "string" && params.text.length > 0,
+  );
   const [text, setText] = useState(() => params.text ?? draft.text);
+  // 書き直すときは、元の投稿の本文を入れる（読み込めたら 1 回だけ）
+  const [rewriteLoaded, setRewriteLoaded] = useState(false);
+  if (isRewrite && rewriteOf && !rewriteLoaded) {
+    setRewriteLoaded(true);
+    if (!text) setText(rewriteOf.content);
+  }
+  // 予約送信の時刻、消えるまでの時間、投票
+  const [sendAt, setSendAt] = useState<number | null>(null);
+  const [expireSec, setExpireSec] = useState<number | null>(null);
+  const [pollOn, setPollOn] = useState(false);
+  // 場所（g タグ）。付けるのは本人が選んだときだけ。細かさは 5 文字（約 5km 四方）まで
+  const travelCity = useTravel((st) => st.city);
+  const [place, setPlace] = useState<{ lat: number; lon: number; name: string } | null>(() => {
+    const [lat, lon] = (params.geo ?? "").split(",").map(Number);
+    return Number.isFinite(lat) && Number.isFinite(lon) && params.geo ? { lat, lon, name: travelCity?.name ?? "この場所" } : null;
+  });
+  const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+  const [pollMultiple, setPollMultiple] = useState(false);
+  const [pollEnds, setPollEnds] = useState<number | null>(86400);
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
-  const [forcedSelection, setForcedSelection] = useState<{ start: number; end: number } | undefined>();
+  const [forcedSelection, setForcedSelection] = useState<
+    { start: number; end: number } | undefined
+  >();
   const [busy, setBusy] = useState(false);
   // 送っている間の、リレーごとの届き具合
   const [delivery, setDelivery] = useState<Delivery | null>(null);
@@ -174,12 +273,16 @@ export default function ComposeScreen() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const customEmojis = useMyLists((st) => st.emojis);
-  // アップロード中の数と、アップロードした画像・動画（URL → imeta の情報）
-  const [uploading, setUploading] = useState(0);
-  const [media, setMedia] = useState<UploadedMedia[]>([]);
+  // 添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で置く。本文には URL を入れない
   const mediaServer = usePrefs((st) => st.mediaServer);
+  const att = useAttachments(mediaServer, draft.media ?? []);
+  const uploading = att.uploading;
+  const media = att.done;
+  const dropping = useWebFileDrop(att.add);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
-  const mentions = useRef(new Map<string, string>(params.text ? [] : draft.mentions));
+  const mentions = useRef(
+    new Map<string, string>(params.text ? [] : draft.mentions),
+  );
   // 送信が済んだら書きかけを保存し直さない
   const sent = useRef(false);
   const latest = useRef(text);
@@ -197,27 +300,59 @@ export default function ComposeScreen() {
   );
 
   // 書きかけを保存（空になったら消す）。メンションの対応も一緒に残す
+  const draftMeta = useMemo(
+    () => ({
+      reply: params.reply,
+      quote: params.quote,
+      community: params.community,
+    }),
+    [params.reply, params.quote, params.community],
+  );
+  const latestMedia = useRef(media);
+  useEffect(() => {
+    latestMedia.current = media;
+  });
   useEffect(() => {
     latest.current = text;
     const id = setTimeout(() => {
-      if (!sent.current) writeDraft(key, text, mentions.current);
+      if (!sent.current)
+        saveDraft({
+          id: key,
+          text,
+          mentions: [...mentions.current],
+          media: latestMedia.current,
+          ...draftMeta,
+        });
     }, 400);
     return () => clearTimeout(id);
-  }, [text, key]);
+  }, [text, key, draftMeta, media.length]);
   // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
   useEffect(() => {
     const draftMentions = mentions.current;
     return () => {
-      if (!sent.current) writeDraft(key, latest.current, draftMentions);
+      if (!sent.current)
+        saveDraft({
+          id: key,
+          text: latest.current,
+          mentions: [...draftMentions],
+          media: latestMedia.current,
+          ...draftMeta,
+        });
     };
-  }, [key]);
+  }, [key, draftMeta]);
 
   const pick = (entry: DirectoryEntry) => {
     const before = text.slice(0, cursor).replace(/@([^\s@]{0,30})$/, "");
     // 同じ名前の別の人をすでに入れていたら、印を変えて区別する（@mika と @mika_2）
     const baseLabel = `@${entry.name.replace(/\s+/g, "_")}`;
     let label = baseLabel;
-    for (let i = 2; mentions.current.has(label) && mentions.current.get(label) !== entry.pubkey; i++) label = `${baseLabel}_${i}`;
+    for (
+      let i = 2;
+      mentions.current.has(label) &&
+      mentions.current.get(label) !== entry.pubkey;
+      i++
+    )
+      label = `${baseLabel}_${i}`;
     mentions.current.set(label, entry.pubkey);
     const next = `${before}${label} ${text.slice(cursor)}`;
     const at = before.length + label.length + 1;
@@ -247,54 +382,28 @@ export default function ComposeScreen() {
     input.current?.focus();
   };
 
-  /** 写真ライブラリから選んで Blossom サーバーへ送り、本文の最後に URL を足す */
+  /** 写真ライブラリから選ぶ（選んだらすぐ下に並び、裏で Blossom サーバーへ置く） */
   const attach = async () => {
-    let picked;
     try {
-      picked = await pickMedia();
+      att.add(await pickMedia());
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
-      return;
-    }
-    for (const item of picked) {
-      setUploading((n) => n + 1);
-      try {
-        const up = await uploadMedia(item, mediaServer);
-        setMedia((m) => [...m, up]);
-        setText((t) => `${t}${t && !t.endsWith("\n") ? "\n" : ""}${up.url}`);
-        feedback.tap();
-      } catch (e) {
-        feedback.error();
-        toast(e instanceof Error ? e.message : String(e), "error");
-      } finally {
-        setUploading((n) => n - 1);
-      }
     }
   };
-
-  /** 添付を外す（本文の URL も消す） */
-  const detach = (url: string) => {
-    setMedia((m) => m.filter((x) => x.url !== url));
-    setText((t) =>
-      t
-        .split(url)
-        .join("")
-        .replace(/\n{3,}/g, "\n\n")
-        .trimEnd(),
-    );
-  };
-  const attached = media.filter((m) => text.includes(m.url));
 
   const body = () => {
     let out = text;
     // 長い名前から置き換える（「@mika」が「@mika_dev」の一部を置き換えないように）
-    const labels = [...mentions.current.keys()].sort((a, b) => b.length - a.length);
+    const labels = [...mentions.current.keys()].sort(
+      (a, b) => b.length - a.length,
+    );
     // 行頭か空白のあとにある印だけを置き換える（foo@mika.com のような文の一部は触らない）
     const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (const label of labels)
       out = out.replace(
         new RegExp(`(^|\\s)${escape(label)}(?![\\w])`, "g"),
-        (_m, pre: string) => `${pre}nostr:${nip19.npubEncode(mentions.current.get(label)!)}`,
+        (_m, pre: string) =>
+          `${pre}nostr:${nip19.npubEncode(mentions.current.get(label)!)}`,
       );
     // nevent に作者を入れておくと、NDK が引用元の人の p タグも付ける（note1… だと付かず、相手に通知が届かない）
     if (quoted)
@@ -302,12 +411,28 @@ export default function ComposeScreen() {
     return out;
   };
 
+  const pollLabels = pollOptions.map((o) => o.trim()).filter(Boolean);
+  const pollReady = !pollOn || pollLabels.length >= 2;
+
   const submit = async () => {
-    if (busy || (!text.trim() && !isQuote)) return;
-    if ((isReply && !replyTo) || (isQuote && !quoted)) return;
+    if (busy || (!text.trim() && !isQuote && media.length === 0)) return;
+    if (
+      (isReply && !replyTo) ||
+      (isQuote && !quoted) ||
+      (isCommunity && !community)
+    )
+      return;
+    if (!pollReady) {
+      toast("投票の選択肢を 2 つ以上入れてください", "error");
+      return;
+    }
     setBusy(true);
     try {
-      const content = body();
+      // 添付の URL は本文の最後に足す（連投では 1 つ目に）
+      const urls = media.map((m) => m.url).join("\n");
+      const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
+      const textBody = body();
+      const content = withMedia(textBody);
       const tags: string[][] = [];
       // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
       // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
@@ -318,31 +443,100 @@ export default function ComposeScreen() {
         emojiDone.add(st.shortcode);
       }
       for (const e of customEmojis) {
-        if (!content.includes(`:${e.shortcode}:`) || emojiDone.has(e.shortcode)) continue;
+        if (!content.includes(`:${e.shortcode}:`) || emojiDone.has(e.shortcode))
+          continue;
         tags.push(["emoji", e.shortcode, e.url]);
         emojiDone.add(e.shortcode);
       }
-      for (const m of media) if (content.includes(m.url)) tags.push(imetaTag(m));
-      if (warning !== null) tags.push(warning.trim() ? ["content-warning", warning.trim()] : ["content-warning"]);
+      for (const m of media)
+        if (content.includes(m.url)) tags.push(imetaTag(m));
+      if (warning !== null)
+        tags.push(
+          warning.trim()
+            ? ["content-warning", warning.trim()]
+            : ["content-warning"],
+        );
+      // 消える投稿（NIP-40）：送る時刻から数える
+      const base = sendAt ?? Math.floor(Date.now() / 1000);
+      if (expireSec) tags.push(["expiration", String(base + expireSec)]);
+      if (place) tags.push(...geoTags(place.lat, place.lon, 5));
+      // 投票（NIP-88）：答えを集めるリレーも書いておく
+      if (pollOn)
+        tags.push(
+          ...pollTags(
+            pollLabels,
+            pollMultiple,
+            pollEnds ? base + pollEnds : undefined,
+            (ndk.explicitRelayUrls ?? []).slice(0, 3),
+          ),
+        );
+      if (community) tags.push(...communityTags(community));
+      const kind = pollOn
+        ? POLL_KIND
+        : community
+          ? NDKKind.GenericReply
+          : NDKKind.Text;
+      const signer = other ? signers.get(authorPubkey!) : undefined;
+      // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
+      const parts =
+        threaded && !pollOn && !community
+          ? numberThread(splitThread(textBody)).map((p, i) => (i === 0 ? withMedia(p) : p))
+          : [content];
+      const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
+
+      if (sendAt) {
+        // 予約送信：いま署名だけして、この端末に置いておく（時刻は送る時刻。連投は 1 秒ずつずらして順番を保つ）
+        const events: NDKEvent[] = [];
+        let prev: NDKEvent | undefined = replyTo ?? undefined;
+        for (const [i, part] of parts.entries()) {
+          const own =
+            parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
+          prev = await signNote(part, prev, own, signer, sendAt + i, kind);
+          events.push(prev);
+        }
+        scheduleNotes(authorPubkey!, events, sendAt, content);
+        sent.current = true;
+        removeDraft(key);
+        feedback.sent();
+        toast(`${as}${formatSendTime(sendAt)} に上げます`);
+        goBack();
+        return;
+      }
+
       setDelivery({ targets: [], ok: [], failed: [] });
       setDeliveryDone(false);
-      const signer = other ? signers.get(authorPubkey!) : undefined;
-      // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる
-      const parts = threaded ? numberThread(splitThread(content)) : [content];
       let prev = replyTo ?? undefined;
       for (const part of parts) {
         // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
-        const own = parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-        prev = await publishNote(part, prev, own, setDelivery, signer);
+        const own =
+          parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
+        prev = await publishNote(part, prev, own, setDelivery, signer, kind);
       }
       sent.current = true;
-      kv.removeItem(key);
+      removeDraft(key);
       setDeliveryDone(true);
       feedback.sent();
+      // 書き直し：新しい投稿が上がったら、元の投稿を消す
+      if (rewriteOf)
+        await deleteNote(rewriteOf).catch(() =>
+          toast(
+            "元の投稿を消せませんでした。メニューから消してください",
+            "error",
+          ),
+        );
       // 1 つ目のリレーに届いた時点で返ってくる。丘に火が灯ったところを少しだけ見せてから閉じる（残りは裏で送り続ける）
       await new Promise((r) => setTimeout(r, 550));
-      const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
-      toast(parts.length > 1 ? `${as}${parts.length} つ連投しました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`);
+      toast(
+        parts.length > 1
+          ? `${as}${parts.length} つ連投しました`
+          : rewriteOf
+            ? "書き直しました"
+            : pollOn
+              ? `${as}投票を上げました`
+              : isReply
+                ? `${as}返信しました`
+                : `${as}のろしを上げました`,
+      );
       goBack();
     } catch (e) {
       setDeliveryDone(true);
@@ -356,12 +550,75 @@ export default function ComposeScreen() {
     }
   };
 
+  const chooseExpire = () =>
+    openSheet({
+      title: "消える投稿",
+      header: (
+        <Txt
+          tone="sub"
+          className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]"
+        >
+          選んだ時間がたつと、対応しているリレーとクライアントから消えます（NIP-40）。すべてのリレーで消えるとは限りません
+        </Txt>
+      ),
+      items: [
+        ...EXPIRE_CHOICES.map((c) => ({
+          label: `${c.label}で消える`,
+          icon: "hourglass" as const,
+          tone: expireSec === c.sec ? ("accent" as const) : undefined,
+          onPress: () => setExpireSec(c.sec),
+        })),
+        ...(expireSec
+          ? [
+              {
+                label: "消えないようにする",
+                icon: "close" as const,
+                onPress: () => setExpireSec(null),
+              },
+            ]
+          : []),
+      ],
+    });
+
+  const choosePlace = () =>
+    openSheet({
+      title: "場所を付ける",
+      header: (
+        <Txt tone="sub" className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]">
+          だいたいの場所（5km 四方ほど）を付けます。旅のモードで、その街の投稿として見つけてもらえます
+        </Txt>
+      ),
+      items: [
+        ...(travelCity
+          ? [{ label: travelCity.name, icon: "pin" as const, onPress: () => setPlace({ lat: travelCity.lat, lon: travelCity.lon, name: travelCity.name }) }]
+          : []),
+        ...(canLocate()
+          ? [
+              {
+                label: "いまの場所",
+                icon: "compass" as const,
+                onPress: () =>
+                  void currentPosition()
+                    .then((p) => {
+                      const c = cityNear(p.lat, p.lon);
+                      setPlace({ lat: c.lat, lon: c.lon, name: c.name });
+                    })
+                    .catch((e) => toast(e instanceof Error ? e.message : String(e), "error")),
+              },
+            ]
+          : []),
+        { label: "旅のモードで街を選ぶ", icon: "map" as const, onPress: () => router.push("/travel") },
+        ...(place ? [{ label: "場所を外す", icon: "close" as const, onPress: () => setPlace(null) }] : []),
+      ],
+    });
+
   const chooseAuthor = () =>
     openSheet({
       title: "投稿するアカウント",
       items: signingAccounts.map((a) => ({
         label: displayName(profiles.get(a.pubkey), a.pubkey),
-        icon: a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
+        icon:
+          a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
         tone: a.pubkey === authorPubkey ? ("accent" as const) : undefined,
         hint: `${SIGNER_LABEL[a.mode]}${a.pubkey === me ? "・使用中" : ""}`,
         onPress: () => setAsPubkey(a.pubkey),
@@ -371,18 +628,90 @@ export default function ComposeScreen() {
   const [focused, setFocused] = useState(false);
   // 連投：長い文は、分けてつなげて上げられる
   const [threadOn, setThreadOn] = useState(false);
-  const threadCount = useMemo(() => ([...text].length > THREAD_CHUNK ? splitThread(text).length : 1), [text]);
+  const threadCount = useMemo(
+    () => ([...text].length > THREAD_CHUNK ? splitThread(text).length : 1),
+    [text],
+  );
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
-  const { height: windowHeight } = useWindowDimensions();
-  const title = isReply ? "返信" : isQuote ? "引用して投稿" : "新しいのろし";
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  // スマホの幅では、道具を全部並べると「のろしを上げる」と重なって隠れる
+  const compactTools = windowWidth < 560;
+  const title = isRewrite
+    ? "書き直す"
+    : isReply
+      ? "返信"
+      : isQuote
+        ? "引用して投稿"
+        : community
+          ? `${community.name} に投稿`
+          : "新しいのろし";
   const chars = [...text].length;
   const cannotPost =
-    busy || uploading > 0 || (!text.trim() && !isQuote) || (isReply && !replyTo) || (isQuote && !quoted);
+    busy ||
+    uploading > 0 ||
+    (!text.trim() && !isQuote && media.length === 0) ||
+    (isReply && !replyTo) ||
+    (isQuote && !quoted) ||
+    (isCommunity && !community) ||
+    !pollReady;
+  /** 投稿の道具。main：スマホの幅でも下に並べるもの（ほかは「そのほかの道具」にまとめる） */
+  type ToolId = "attach" | "emoji" | "mention" | "poll" | "voice" | "warning" | "place" | "expire" | "schedule";
+  type Tool = { id: ToolId; icon: IconName; label: string; hint?: string; active?: boolean; main?: boolean };
+  const tools: Tool[] = [
+    { id: "attach", icon: "image-plus", label: "画像・動画を添付", active: uploading > 0, main: true },
+    { id: "emoji", icon: "smile", label: "カスタム絵文字", active: emojiOpen, main: true },
+    { id: "mention", icon: "at", label: "メンションを入れる", main: true },
+    ...(!isReply && !isQuote && !isCommunity && !isRewrite
+      ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", hint: "選択肢から選んでもらう", active: pollOn }]
+      : []),
+    ...(!isQuote && !isCommunity && !isRewrite
+      ? [{ id: "voice" as const, icon: "mic" as const, label: isReply ? "声で返信" : "声で投稿", hint: "60 秒まで話して上げる" }]
+      : []),
+    { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", hint: "本文をたたんで、理由を出す", active: warning !== null },
+    { id: "place", icon: "pin", label: "場所を付ける", hint: place ? `いま：${place.name}` : "街の名前（だいたいの場所）を付ける", active: !!place },
+    { id: "expire", icon: "hourglass", label: "消える投稿にする", hint: "決めた時間がたつと見えなくなる", active: !!expireSec },
+    ...(!isRewrite
+      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", hint: sendAt ? "押すと予約をやめる" : "決めた時刻に送る", active: !!sendAt }]
+      : []),
+  ];
+  const runTool = (id: ToolId) => {
+    switch (id) {
+      case "attach":
+        return attach();
+      case "emoji":
+        // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
+        if (!emojiOpen) Keyboard.dismiss();
+        return setEmojiOpen((v) => !v);
+      case "mention":
+        return insertAt();
+      case "poll":
+        return setPollOn((v) => !v);
+      case "voice":
+        return router.replace({ pathname: "/voice", params: params.reply ? { reply: params.reply } : {} });
+      case "warning":
+        return setWarning((w) => (w === null ? "" : null));
+      case "place":
+        return choosePlace();
+      case "expire":
+        return chooseExpire();
+      case "schedule":
+        return sendAt ? setSendAt(null) : chooseSendTime({}, (at) => setSendAt(at));
+    }
+  };
+  const mainTools = tools.filter((t) => !compactTools || t.main);
+  const moreTools = compactTools ? tools.filter((t) => !t.main) : [];
+
   // パソコンでは Ctrl + Enter（Mac は ⌘ + Enter）で投稿する
   useScreenWebKeys(
     (e) => {
-      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || cannotPost || delivery) return;
+      if (
+        e.key !== "Enter" ||
+        !(e.ctrlKey || e.metaKey) ||
+        cannotPost ||
+        delivery
+      )
+        return;
       submit();
       return true;
     },
@@ -399,7 +728,39 @@ export default function ComposeScreen() {
             goBack();
           }}
         >
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ flexGrow: 1 }}
+          >
+            {!text &&
+            !isReply &&
+            !isQuote &&
+            !isRewrite &&
+            !params.draft &&
+            draftCount > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`下書き ${draftCount} 件を開く`}
+                onPress={() => router.push("/drafts")}
+                className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+              >
+                <Icon name="draft" size={15} tone="accent" />
+                <Txt tone="accent" className="flex-1 text-[12.5px] font-bold">
+                  下書き {draftCount} 件
+                </Txt>
+                <Icon name="chevron-right" size={14} tone="accent" />
+              </Pressable>
+            ) : null}
+            {isRewrite ? (
+              <View className="mx-[12px] mt-[10px] flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
+                <Icon name="edit" size={14} tone="accent" />
+                <Txt className="flex-1 text-[12px] leading-[17px]">
+                  Nostr
+                  の投稿は直せないので、新しく上げてから元の投稿を消します（元の投稿への反応は引き継がれません）
+                </Txt>
+              </View>
+            ) : null}
             {fromLink ? (
               <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
                 <Icon name="link" size={14} tone="sub" />
@@ -415,7 +776,9 @@ export default function ComposeScreen() {
                     <NoteBody event={replyTo} showStats={false} />
                   ) : (
                     <Txt tone="sub" className="text-[12px]">
-                      {replyTo === null ? "[ 返信先が見つかりません ]" : "読み込み中…"}
+                      {replyTo === null
+                        ? "[ 返信先が見つかりません ]"
+                        : "読み込み中…"}
                     </Txt>
                   )}
                 </View>
@@ -423,8 +786,14 @@ export default function ComposeScreen() {
               </>
             ) : null}
             <Pressable
-              accessibilityRole={signingAccounts.length > 1 ? "button" : undefined}
-              accessibilityLabel={signingAccounts.length > 1 ? "投稿するアカウントを選ぶ" : undefined}
+              accessibilityRole={
+                signingAccounts.length > 1 ? "button" : undefined
+              }
+              accessibilityLabel={
+                signingAccounts.length > 1
+                  ? "投稿するアカウントを選ぶ"
+                  : undefined
+              }
               disabled={signingAccounts.length < 2 || busy}
               onPress={chooseAuthor}
               className="flex-row items-center gap-[10px] px-[16px] pt-[14px]"
@@ -446,7 +815,10 @@ export default function ComposeScreen() {
                       .filter((a) => a.pubkey !== authorPubkey)
                       .slice(0, 2)
                       .map((a, i) => (
-                        <View key={a.pubkey} style={{ marginLeft: i === 0 ? 0 : -8 }}>
+                        <View
+                          key={a.pubkey}
+                          style={{ marginLeft: i === 0 ? 0 : -8 }}
+                        >
                           <Avatar pubkey={a.pubkey} size={22} border="line" />
                         </View>
                       ))}
@@ -465,7 +837,9 @@ export default function ComposeScreen() {
                 backgroundColor: focused ? colors.panel : colors.chip,
                 borderWidth: 1.5,
                 borderColor: focused ? colors.accent : "transparent",
-                boxShadow: focused ? "0 6px 20px rgba(255,122,47,0.16)" : undefined,
+                boxShadow: focused
+                  ? `0 6px 20px ${withAlpha(colors.accent, 0.16)}`
+                  : undefined,
               }}
             >
               <TextInput
@@ -482,7 +856,13 @@ export default function ComposeScreen() {
                   setCursor(e.nativeEvent.selection.end);
                   if (forcedSelection) setForcedSelection(undefined);
                 }}
-                placeholder={isReply ? "返信を書く" : isQuote ? "ひとこと添える" : "いまどうしてる？"}
+                placeholder={
+                  isReply
+                    ? "返信を書く"
+                    : isQuote
+                      ? "ひとこと添える"
+                      : "いまどうしてる？"
+                }
                 placeholderTextColor={colors.sub}
                 selectionColor={colors.accent}
                 accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
@@ -508,54 +888,41 @@ export default function ComposeScreen() {
                     引用する投稿
                   </Txt>
                 </View>
-                {params.quote ? <QuoteCard id={params.quote} depth={0} /> : null}
+                {params.quote ? (
+                  <QuoteCard id={params.quote} depth={0} />
+                ) : null}
               </View>
             ) : null}
           </ScrollView>
           {suggestions.length > 0 ? (
             <View className="border-t border-line">
-              <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 180 }}>
+              <ScrollView
+                keyboardShouldPersistTaps="always"
+                style={{ maxHeight: 180 }}
+              >
                 {suggestions.map((s) => (
                   <Suggestion key={s.pubkey} entry={s} onPick={pick} />
                 ))}
               </ScrollView>
             </View>
           ) : null}
-          {attached.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, padding: 10 }}
-              className="flex-grow-0 border-t border-line"
-            >
-              {attached.map((m) => (
-                <View key={m.url} className="h-[72px] w-[72px] overflow-hidden rounded-[12px] bg-chip">
-                  {m.mime.startsWith("image/") ? (
-                    <Image source={{ uri: m.url }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
-                  ) : (
-                    <View className="flex-1 items-center justify-center">
-                      <Icon name="play" size={24} tone="accent" />
-                    </View>
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="添付を外す"
-                    onPress={() => detach(m.url)}
-                    hitSlop={6}
-                    className="absolute right-0 top-0 h-[22px] w-[22px] items-center justify-center bg-panel"
-                  >
-                    <Icon name="close" size={14} tone="fg" />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
+          <AttachmentStrip att={att} />
+          {dropping ? (
+            <View className="absolute inset-0 items-center justify-center rounded-[20px] bg-soft" style={{ borderWidth: 2, borderStyle: "dashed", borderColor: colors.accent, opacity: 0.95 }} pointerEvents="none">
+              <Icon name="image-plus" size={34} tone="accent" />
+              <Txt tone="accent" className="pt-[6px] text-[15px] font-bold">
+                ここに落とすと添付します
+              </Txt>
+            </View>
           ) : null}
           {emojiOpen ? (
             <View className="border-t border-line bg-panel pt-[8px]">
               <EmojiPicker
                 height={Math.min(300, Math.round(windowHeight * 0.38))}
                 onPick={(c) => {
-                  usePrefs.getState().pushRecentEmoji({ label: c.label, url: c.custom?.url });
+                  usePrefs
+                    .getState()
+                    .pushRecentEmoji({ label: c.label, url: c.custom?.url });
                   insertText(c.label === "+" ? "❤️" : c.label);
                 }}
               />
@@ -574,7 +941,131 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
-          {!delivery && threadCount > 1 ? (
+          {pollOn && !delivery ? (
+            <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]">
+              <View className="flex-row items-center gap-[6px]">
+                <Icon name="poll" size={15} tone="accent" />
+                <Txt round className="flex-1 text-[13px]">
+                  投票（本文が問いになります）
+                </Txt>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="投票をやめる"
+                  hitSlop={8}
+                  onPress={() => setPollOn(false)}
+                >
+                  <Icon name="close" size={16} tone="sub" />
+                </Pressable>
+              </View>
+              {pollOptions.map((o, i) => (
+                <View key={i} className="flex-row items-center gap-[6px]">
+                  <View className="flex-1">
+                    <TextField
+                      value={o}
+                      onChangeText={(v) =>
+                        setPollOptions((list) =>
+                          list.map((x, j) => (j === i ? v.slice(0, 80) : x)),
+                        )
+                      }
+                      placeholder={`選択肢 ${i + 1}`}
+                      accessibilityLabel={`選択肢 ${i + 1}`}
+                    />
+                  </View>
+                  {pollOptions.length > 2 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`選択肢 ${i + 1} を消す`}
+                      hitSlop={6}
+                      onPress={() =>
+                        setPollOptions((list) => list.filter((_, j) => j !== i))
+                      }
+                    >
+                      <Icon name="close" size={15} tone="sub" />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ))}
+              <View className="flex-row flex-wrap items-center gap-[6px]">
+                {pollOptions.length < 6 ? (
+                  <Button
+                    label="選択肢を足す"
+                    icon="plus"
+                    size="sm"
+                    variant="accent"
+                    onPress={() => setPollOptions((l) => [...l, ""])}
+                  />
+                ) : null}
+                <Button
+                  label={pollMultiple ? "いくつでも選べる" : "1 つだけ選ぶ"}
+                  size="sm"
+                  variant="outline"
+                  onPress={() => setPollMultiple((v) => !v)}
+                />
+              </View>
+              <View className="flex-row flex-wrap items-center gap-[6px]">
+                <Txt tone="sub" className="text-[12px]">
+                  締め切り
+                </Txt>
+                {POLL_ENDS.map((c) => (
+                  <Button
+                    key={c.label}
+                    label={c.label}
+                    size="sm"
+                    variant={pollEnds === c.sec ? "selected" : "outline"}
+                    onPress={() => setPollEnds(c.sec)}
+                  />
+                ))}
+              </View>
+              <Txt tone="sub" className="text-[11px] leading-[16px]">
+                投票（NIP-88）に対応していないクライアントでは、投票として見えないことがあります
+              </Txt>
+            </View>
+          ) : null}
+          {!delivery && (sendAt || expireSec || place) ? (
+            <View className="flex-row flex-wrap gap-[6px] px-[12px] pb-[8px]">
+              {sendAt ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${formatSendTime(sendAt)} に予約。押すと予約をやめる`}
+                  onPress={() => setSendAt(null)}
+                  className="flex-row items-center gap-[6px] rounded-full bg-soft px-[10px] py-[5px]"
+                >
+                  <Icon name="clock" size={13} tone="accent" />
+                  <Txt tone="accent" className="text-[12px] font-bold">
+                    {formatSendTime(sendAt)}（{untilText(sendAt)}）に予約
+                  </Txt>
+                  <Icon name="close" size={12} tone="accent" />
+                </Pressable>
+              ) : null}
+              {place ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`場所：${place.name}。押すと外す`}
+                  onPress={() => setPlace(null)}
+                  className="flex-row items-center gap-[6px] rounded-full bg-chip px-[10px] py-[5px]"
+                >
+                  <Icon name="pin" size={13} tone="fg" />
+                  <Txt className="text-[12px] font-bold">{place.name}</Txt>
+                  <Icon name="close" size={12} tone="sub" />
+                </Pressable>
+              ) : null}
+              {expireSec ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="消える時間を変える"
+                  onPress={chooseExpire}
+                  className="flex-row items-center gap-[6px] rounded-full bg-chip px-[10px] py-[5px]"
+                >
+                  <Icon name="hourglass" size={13} tone="fg" />
+                  <Txt className="text-[12px] font-bold">
+                    {EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label}
+                    で消える
+                  </Txt>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {!delivery && threadCount > 1 && !pollOn && !isCommunity ? (
             <Pressable
               accessibilityRole="switch"
               accessibilityState={{ checked: threadOn }}
@@ -596,52 +1087,91 @@ export default function ComposeScreen() {
                 ))}
               </View>
               <View className="flex-1">
-                <Txt round className={`text-[13px] font-bold ${threadOn ? "text-accent" : ""}`}>
-                  {threadOn ? `${threadCount} つの連投にします` : `連投にする（${threadCount} つに分ける）`}
+                <Txt
+                  round
+                  className={`text-[13px] font-bold ${threadOn ? "text-accent" : ""}`}
+                >
+                  {threadOn
+                    ? `${threadCount} つの連投にします`
+                    : `連投にする（${threadCount} つに分ける）`}
                 </Txt>
                 <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-                  長い文を {THREAD_CHUNK} 文字ほどで区切り、返信でつなげて上げます。番号（1/{threadCount}）が付きます
+                  長い文を {THREAD_CHUNK}{" "}
+                  文字ほどで区切り、返信でつなげて上げます。番号（1/
+                  {threadCount}）が付きます
                 </Txt>
               </View>
-              <View className={`h-[22px] w-[38px] justify-center rounded-full px-[2px] ${threadOn ? "bg-accent" : "bg-line"}`}>
-                <View className={`h-[18px] w-[18px] rounded-full bg-panel ${threadOn ? "self-end" : "self-start"}`} />
+              <View
+                className={`h-[22px] w-[38px] justify-center rounded-full px-[2px] ${threadOn ? "bg-accent" : "bg-line"}`}
+              >
+                <View
+                  className={`h-[18px] w-[18px] rounded-full bg-panel ${threadOn ? "self-end" : "self-start"}`}
+                />
               </View>
             </Pressable>
           ) : null}
-          {!delivery && (text.trim() || uploading > 0) ? (
-            <Txt tone="sub" className="px-[16px] pb-[6px] text-right text-[11px]" numberOfLines={1}>
-              {uploading > 0 ? `アップロード中 ${uploading}…` : `${chars} 文字 · 下書き保存済み`}
+          {!delivery && (text.trim() || att.items.length > 0) ? (
+            <Txt
+              tone="sub"
+              className="px-[16px] pb-[6px] text-right text-[11px]"
+              numberOfLines={1}
+            >
+              {uploading > 0
+                ? `写真を置いています（${uploading}）…`
+                : att.failed > 0
+                  ? `置けなかった写真が ${att.failed} つ（押すと置き直します）`
+                  : `${chars} 文字${media.length ? ` · 写真 ${media.length}` : ""} · 下書き保存済み`}
               {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
             </Txt>
           ) : null}
           {delivery ? (
             <View className="border-t border-line">
-              <DeliveryView delivery={delivery} done={deliveryDone} waitingFor={mode} />
+              <DeliveryView
+                delivery={delivery}
+                done={deliveryDone}
+                waitingFor={mode}
+              />
             </View>
           ) : (
-            <View className="flex-row items-center gap-[6px] border-t border-line px-[12px] py-[10px]">
-              <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={attach} />
-              <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
-              <ToolButton
-                icon="smile"
-                label="カスタム絵文字"
-                active={emojiOpen}
-                onPress={() => {
-                  // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
-                  if (!emojiOpen) Keyboard.dismiss();
-                  setEmojiOpen((v) => !v);
-                }}
-              />
-              <ToolButton
-                icon="eye-off"
-                label="閲覧注意を付ける"
-                active={warning !== null}
-                onPress={() => setWarning((w) => (w === null ? "" : null))}
-              />
-              <View className="flex-1" />
+            <View className="flex-row items-center gap-[8px] border-t border-line py-[10px] pl-[12px] pr-[12px]">
+              {/* 狭い画面（スマホ）では、よく使う道具だけを並べ、ほかは「そのほか」のメニューにまとめる（横にはみ出して隠れないように） */}
+              <View className="flex-1 flex-row items-center" style={{ gap: 6 }}>
+                {mainTools.map((t) => (
+                  <ToolButton key={t.id} icon={t.icon} label={t.label} active={t.active} onPress={() => runTool(t.id)} />
+                ))}
+                {moreTools.length > 0 ? (
+                  <ToolButton
+                    icon="more"
+                    label="そのほかの道具"
+                    active={moreTools.some((t) => t.active)}
+                    onPress={() =>
+                      openSheet({
+                        title: "そのほかの道具",
+                        items: moreTools.map((t) => ({
+                          label: t.label,
+                          icon: t.icon,
+                          hint: t.hint,
+                          tone: t.active ? ("accent" as const) : undefined,
+                          onPress: () => runTool(t.id),
+                        })),
+                      })
+                    }
+                  />
+                ) : null}
+              </View>
               <Button
-                label={threaded ? `${threadCount} つ連投する` : isReply ? "返信する" : "のろしを上げる"}
-                icon="flame"
+                label={
+                  sendAt
+                    ? "予約する"
+                    : threaded && !pollOn && !isCommunity
+                      ? `${threadCount} つ連投する`
+                      : isRewrite
+                        ? "書き直す"
+                        : isReply
+                          ? "返信する"
+                          : "のろしを上げる"
+                }
+                icon={sendAt ? "clock" : "flame"}
                 variant="primary"
                 size="md"
                 disabled={busy}
@@ -650,10 +1180,14 @@ export default function ComposeScreen() {
                   // 押せない理由は、押したときに知らせる
                   toast(
                     uploading > 0
-                      ? "アップロードが終わるまで待ってください"
+                      ? "写真を置き終わるまで待ってください"
                       : (isReply && !replyTo) || (isQuote && !quoted)
                         ? "返信先の投稿がまだ読み込めていません"
-                        : "本文を入れてください",
+                        : isCommunity && !community
+                          ? "コミュニティを読み込み中です"
+                          : !pollReady
+                            ? "投票の選択肢を 2 つ以上入れてください"
+                            : "本文を入れてください",
                     "error",
                   );
                 }}

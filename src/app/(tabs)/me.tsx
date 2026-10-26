@@ -2,38 +2,49 @@ import { router } from "expo-router";
 import { View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
+import { MenuHome } from "@/components/menu/MenuHome";
+import { explainReadonly } from "@/components/note/noteMenu";
 import { ProfileView } from "@/components/ProfileView";
 import { Window } from "@/components/Window";
+import { useWide } from "@/hooks/useWide";
 import { useAccount, useAccounts, useSignerMode } from "@/nostr/account";
 
+/**
+ * 下の「メニュー」タブ。スマホでは機能の一覧（プロフィールのカード・アカウント・分けた機能のマス目）。
+ * パソコンの広い画面は左のメニューに機能が並んでいるので、ここは自分のプロフィールにする
+ */
 export default function MeScreen() {
   const me = useAccount((s) => s.pubkey);
+  const { wide } = useWide();
+  if (!me) return null;
+  if (!wide)
+    return (
+      <View className="flex-1">
+        <Window title="メニュー">
+          <MenuHome pubkey={me} />
+        </Window>
+      </View>
+    );
+  return <WideProfile pubkey={me} />;
+}
+
+function WideProfile({ pubkey }: { pubkey: string }) {
   const signer = useSignerMode();
   const accounts = useAccounts();
   const openAccounts = useAccountSwitcher();
-  if (!me) return null;
-
   return (
     <View className="flex-1">
       <Window title="マイページ">
+        <SignerBanner />
         <ProfileView
-          pubkey={me}
+          pubkey={pubkey}
           actions={
             <>
+              <Button icon="edit" label="プロフィール編集" onPress={signer === "readonly" ? explainReadonly : () => router.push("/profile-edit")} />
               <Button icon="gear" label="設定" variant="accent" onPress={() => router.push("/settings")} />
-              {signer !== "readonly" ? (
-                <>
-                  <Button icon="edit" label="編集" onPress={() => router.push("/profile-edit")} />
-                  <Button icon="bookmark" label="ブックマーク" onPress={() => router.push("/bookmarks")} />
-                </>
-              ) : null}
-              <Button icon="users" label="星座" onPress={() => router.push("/constellation")} />
-              <Button
-                icon="switch"
-                label={accounts.length > 1 ? `${accounts.length} アカウント` : "アカウント"}
-                onPress={openAccounts}
-              />
+              <Button icon="switch" label={accounts.length > 1 ? `${accounts.length} アカウント` : "アカウント"} onPress={openAccounts} />
             </>
           }
         />

@@ -57,7 +57,7 @@ export function useSwitchAccount() {
 /** ログイン方式（4章）。署名者がなければ読み取り専用。extension は Web 版だけ（NIP-07 のブラウザ拡張） */
 export type SignerMode = "readonly" | "remote" | "local" | "extension";
 
-function modeOf(signer: unknown): SignerMode {
+export function modeOf(signer: unknown): SignerMode {
   if (!signer) return "readonly";
   if (signer instanceof NDKNip46Signer) return "remote";
   if (signer instanceof NDKNip07Signer) return "extension";

@@ -10,7 +10,8 @@ import { usePrefs } from "@/lib/prefs";
 import { UploadServerError, uploadMedia } from "@/lib/upload";
 import { STAMP_DATA } from "./data";
 
-export type Stamp = { id: string; label: string; shortcode: string; uri: string; png: string };
+/** group が moji のものは文字スタンプ（Misskey の文字絵文字の形）。ほかは、けむりのキャラクターののろしスタンプ */
+export type Stamp = { id: string; label: string; shortcode: string; uri: string; png: string; group?: "moji" };
 
 export const STAMPS: Stamp[] = STAMP_DATA.map((s) => ({
   id: s.id,
@@ -18,7 +19,16 @@ export const STAMPS: Stamp[] = STAMP_DATA.map((s) => ({
   shortcode: `noroshi_${s.id}`,
   uri: `data:image/png;base64,${s.png}`,
   png: s.png,
+  group: s.group,
 }));
+
+/** けむりのキャラクターのスタンプ */
+export const CHARACTER_STAMPS = STAMPS.filter((s) => !s.group);
+/** 文字スタンプ */
+export const MOJI_STAMPS = STAMPS.filter((s) => s.group === "moji");
+
+/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」） */
+export const stampName = (s: Stamp) => `${s.group === "moji" ? "文字スタンプ" : "のろしスタンプ"} ${s.label}`;
 
 export function stampByShortcode(shortcode: string): Stamp | undefined {
   return STAMPS.find((s) => s.shortcode === shortcode);

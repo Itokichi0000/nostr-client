@@ -1,26 +1,23 @@
 // 広い画面（パソコンのブラウザ）の枠。左にメニューと炎の投稿ボタン、真ん中に画面（スマホと同じ幅の列）、
-// さらに広ければ右に「いまの空」（狼煙・リレー・ブロック高）とキーボードの操作。スマホ・iPhone では何もしない
+// さらに広ければ右の列（RightRail：いまの話題・よく見るタグ・おすすめの人）。スマホ・iPhone では何もしない
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, usePathname } from "expo-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { useRelayCount } from "@/hooks/useRelayCount";
 import { COLUMN_WIDTH, useWide } from "@/hooks/useWide";
-import { useBlockTip } from "@/lib/blocks";
-import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
-import { displayName, formatNumber } from "@/lib/format";
+import { displayName } from "@/lib/format";
 import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSwitchAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
-import { useActiveRelays } from "@/nostr/userRelays";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
+import { MENU_SECTIONS } from "./menu/menuItems";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
-import { Landscape, skyAt } from "./SkyHeader";
-import { FlameButton } from "./TabBar";
+import { RightRail } from "./RightRail";
 import { Txt } from "./Txt";
 
 type NavItem = { path: string; label: string; icon: IconName | "avatar"; badge?: number };
@@ -79,12 +76,17 @@ function SideNav() {
     { path: "/dm", label: "メッセージ", icon: "mail", badge: dms },
     { path: "/search", label: "さがす", icon: "search" },
     { path: "/highlights", label: "ハイライト", icon: "trending" },
-    { path: "/constellation", label: "星座", icon: "users" },
+    { path: "/web", label: "Web", icon: "globe" },
     { path: "/me", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];
+  // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
+  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items).filter((m) => !items.some((i) => i.path === m.path));
+  const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
+  const [openMore, setOpenMore] = useState(false);
+  const showMore = openMore || more.some(isActive);
   return (
-    <View className="gap-[4px] px-[14px] py-[18px]" style={{ width: 250, flexShrink: 0 }}>
+    <ScrollView style={{ width: 250, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
       <Pressable accessibilityRole="link" accessibilityLabel="ホームへ" onPress={() => router.navigate("/")} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
         <Icon name="flame" size={26} tone="accent" />
         <Txt round className="text-[24px]">
@@ -92,18 +94,55 @@ function SideNav() {
         </Txt>
       </Pressable>
       {items.map((item) => (
-        <NavRow key={item.path} item={item} active={item.path === "/" ? path === "/" : path.startsWith(item.path)} />
+        <NavRow key={item.path} item={item} active={isActive(item)} />
       ))}
-      <View className="mt-[14px] flex-row items-center gap-[12px] pl-[2px]">
-        <FlameButton size={48} onPress={compose} />
-        <Pressable accessibilityElementsHidden importantForAccessibility="no" onPress={compose}>
-          <Txt round tone="accent" className="text-[16px]">
-            のろしを上げる
-          </Txt>
-        </Pressable>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: showMore }}
+        accessibilityLabel={showMore ? "たたむ" : "もっと見る"}
+        onPress={() => setOpenMore((v) => !v)}
+        className="flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]"
+      >
+        <Icon name={showMore ? "chevron-down" : "more"} size={20} tone="sub" />
+        <Txt tone="sub" className="text-[14px] font-bold">
+          {showMore ? "たたむ" : "もっと見る"}
+        </Txt>
+      </Pressable>
+      {showMore ? more.map((item) => <NavRow key={item.path} item={item} active={isActive(item)} />) : null}
+      <PostButton onPress={compose} />
       <AccountSwitcher />
-    </View>
+    </ScrollView>
+  );
+}
+
+/** Misskey の左のメニューの「ノート」と同じ、幅いっぱいのグラデーションの投稿ボタン */
+function PostButton({ onPress }: { onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="投稿する（のろしを上げる）"
+      onPress={onPress}
+      // className と関数の style を一緒に使うと、NativeWind が地の色を落とす（10-14 章）ので、style だけで書く
+      style={({ pressed }) => ({
+        marginTop: 14,
+        height: 50,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        borderRadius: 999,
+        backgroundColor: colors.accent,
+        experimental_backgroundImage: `linear-gradient(90deg, ${colors.accent}, ${colors.deep})`,
+        boxShadow: `0 6px 16px ${withAlpha(colors.accent, 0.35)}`,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
+      })}
+    >
+      <Icon name="flame" size={20} tone="panel" />
+      <Txt round tone="panel" className="text-[16px]">
+        のろしを上げる
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -152,72 +191,15 @@ function AccountSwitcher() {
   );
 }
 
-/** 右の列：いまの空（つながっているリレーの数だけ狼煙が灯る）と、キーボードの操作 */
-function RightRail() {
-  const { colors } = useTheme();
-  const now = useNow();
-  const sky = useMemo(() => skyAt(new Date(now * 1000)), [now]);
-  const lit = useRelayCount();
-  const active = useActiveRelays((s) => s.urls.length);
-  const total = Math.max(active, lit, 1);
-  const block = useBlockTip((s) => s.height);
-  const keys: [string, string][] = [
-    ["N", "新しい投稿"],
-    ["J / K", "次・前の投稿"],
-    ["Ctrl + Enter", "投稿する（Mac は ⌘ + Enter）"],
-    ["Esc", "閉じる・戻る"],
-  ];
-  return (
-    <ScrollView style={{ width: 320, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 14, padding: 18 }}>
-      <View className="overflow-hidden rounded-[20px] border border-line bg-panel">
-        <View style={{ height: 120 }}>
-          <Landscape sky={sky} height={120} width={284} panel={colors.panel} lit={Math.min(lit, total)} total={total} />
-        </View>
-        <View className="gap-[4px] px-[14px] pb-[14px]">
-          <Txt round className="text-[15px]">
-            {sky.name}の空
-          </Txt>
-          <Txt tone="sub" className="text-[12px] leading-[19px]">
-            {total} 個のリレーのうち {lit} 個に狼煙が灯っています。
-            {block ? `ビットコインのブロック高は #${formatNumber(block)}。` : ""}
-          </Txt>
-          <Pressable accessibilityRole="link" onPress={() => router.push("/settings")} className="pt-[4px]">
-            <Txt tone="accent" className="text-[12px] font-bold">
-              リレーの設定 ›
-            </Txt>
-          </Pressable>
-        </View>
-      </View>
-      <View className="gap-[8px] rounded-[20px] border border-line bg-panel p-[14px]">
-        <Txt round className="text-[15px]">
-          キーボードで
-        </Txt>
-        {keys.map(([k, v]) => (
-          <View key={k} className="flex-row items-center gap-[10px]">
-            <View className="min-w-[96px] items-center rounded-[8px] bg-chip px-[8px] py-[3px]">
-              <Txt className="text-[11px] font-bold">{k}</Txt>
-            </View>
-            <Txt tone="sub" className="flex-1 text-[12px]">
-              {v}
-            </Txt>
-          </View>
-        ))}
-      </View>
-      <Txt tone="sub" className="px-[4px] text-[11px] leading-[17px]">
-        Noroshi — 丘から丘へ合図を運ぶ狼煙のように、リレーが投稿を運ぶ Nostr クライアント
-      </Txt>
-    </ScrollView>
-  );
-}
-
-/** 広い画面なら左のメニュー・真ん中の列・右の空で包む（nav が false のとき＝ログイン前は真ん中の列だけ）。狭ければそのまま */
+/** 広い画面なら左のメニュー・真ん中の列・右の列で包む（nav が false のとき＝ログイン前は真ん中の列だけ）。狭ければそのまま */
 export function WideFrame({ children, nav }: { children: ReactNode; nav: boolean }) {
   const { wide, xwide } = useWide();
   if (!wide) return <>{children}</>;
   return (
     <View className="flex-1 flex-row justify-center bg-page">
       {nav ? <SideNav /> : null}
-      <View className="border-x border-line bg-panel" style={{ width: COLUMN_WIDTH, flexShrink: 1 }}>
+      {/* Misskey と同じく、地の上に角の丸いパネルとして真ん中の列を置く */}
+      <View className="my-[10px] overflow-hidden rounded-[16px] border border-line bg-panel" style={{ width: COLUMN_WIDTH, flexShrink: 1, boxShadow: "0 2px 12px rgba(30,20,50,0.06)" }}>
         {children}
       </View>
       {nav && xwide ? <RightRail /> : null}

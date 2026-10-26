@@ -1,0 +1,30 @@
+// 旅のモードで選べる街（Bitcoin のコミュニティがある街を多めに）。緯度・経度は街の真ん中あたり
+export type City = { id: string; name: string; country: string; lat: number; lon: number };
+
+export const CITIES: City[] = [
+  { id: "tokyo", name: "東京", country: "日本", lat: 35.681, lon: 139.767 },
+  { id: "osaka", name: "大阪", country: "日本", lat: 34.702, lon: 135.495 },
+  { id: "kyoto", name: "京都", country: "日本", lat: 35.011, lon: 135.768 },
+  { id: "fukuoka", name: "福岡", country: "日本", lat: 33.59, lon: 130.401 },
+  { id: "sapporo", name: "札幌", country: "日本", lat: 43.062, lon: 141.354 },
+  { id: "nagoya", name: "名古屋", country: "日本", lat: 35.17, lon: 136.882 },
+  { id: "naha", name: "那覇", country: "日本", lat: 26.212, lon: 127.681 },
+  { id: "san-salvador", name: "サンサルバドル", country: "エルサルバドル", lat: 13.692, lon: -89.218 },
+  { id: "el-zonte", name: "エル・ソンテ（ビットコイン・ビーチ）", country: "エルサルバドル", lat: 13.495, lon: -89.442 },
+  { id: "lugano", name: "ルガーノ", country: "スイス", lat: 46.005, lon: 8.952 },
+  { id: "prague", name: "プラハ", country: "チェコ", lat: 50.075, lon: 14.437 },
+  { id: "berlin", name: "ベルリン", country: "ドイツ", lat: 52.52, lon: 13.405 },
+  { id: "amsterdam", name: "アムステルダム", country: "オランダ", lat: 52.37, lon: 4.895 },
+  { id: "london", name: "ロンドン", country: "イギリス", lat: 51.507, lon: -0.128 },
+  { id: "madeira", name: "マデイラ", country: "ポルトガル", lat: 32.65, lon: -16.908 },
+  { id: "new-york", name: "ニューヨーク", country: "アメリカ", lat: 40.713, lon: -74.006 },
+  { id: "san-francisco", name: "サンフランシスコ", country: "アメリカ", lat: 37.775, lon: -122.418 },
+  { id: "nashville", name: "ナッシュビル", country: "アメリカ", lat: 36.163, lon: -86.781 },
+  { id: "austin", name: "オースティン", country: "アメリカ", lat: 30.267, lon: -97.743 },
+  { id: "buenos-aires", name: "ブエノスアイレス", country: "アルゼンチン", lat: -34.604, lon: -58.382 },
+  { id: "bali", name: "バリ（デンパサール）", country: "インドネシア", lat: -8.65, lon: 115.216 },
+  { id: "seoul", name: "ソウル", country: "韓国", lat: 37.566, lon: 126.978 },
+  { id: "taipei", name: "台北", country: "台湾", lat: 25.033, lon: 121.565 },
+  { id: "bangkok", name: "バンコク", country: "タイ", lat: 13.756, lon: 100.502 },
+  { id: "cape-town", name: "ケープタウン", country: "南アフリカ", lat: -33.925, lon: 18.424 },
+];

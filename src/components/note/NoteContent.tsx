@@ -24,6 +24,7 @@ import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { payInvoice } from "@/nostr/wallet";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
@@ -34,6 +35,7 @@ import { Icon } from "../icons/Icon";
 import { BodyText, Txt, type Tone } from "../Txt";
 import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
+import { CalendarCard, LiveCard } from "./AddressableCards";
 
 type TextSize = "sm" | "md" | "lg";
 
@@ -138,22 +140,35 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
   );
 }
 
-/** 長文記事など（naddr）。記事（kind 30023）はアプリの中で読み、それ以外は njump.me で開く */
+/** naddr の種類ごとに、アプリの中で開く画面（ないものは njump.me） */
+function inAppRoute(kind: number | undefined, naddr: string): string | null {
+  if (kind === NDKKind.Article) return `/article/${naddr}`;
+  if (kind === 34550) return `/community/${naddr}`;
+  if (kind === NDKKind.FollowPack || kind === NDKKind.FollowSet) return `/pack/${naddr}`;
+  return null;
+}
+
+/** 長文記事など（naddr）。記事・コミュニティ・フォローパックはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
 function AddressCard({ naddr }: { naddr: string }) {
   const event = useFetchEvent(naddr);
-  const isArticle = addressKind(naddr) === NDKKind.Article;
+  const kind = addressKind(naddr);
+  if (event && kind === 30311) return <LiveCard event={event} />;
+  if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
+  return <PlainAddressCard naddr={naddr} event={event} />;
+}
+
+function PlainAddressCard({ naddr, event }: { naddr: string; event: NDKEvent | null | undefined }) {
+  const kind = addressKind(naddr);
+  const route = inAppRoute(kind, naddr);
+  const isArticle = kind === NDKKind.Article;
   const title =
-    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : "読み込み中…");
+    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : event ? (isArticle ? "記事" : "（題名なし）") : "読み込み中…");
   const summary = event?.tagValue("summary");
   const image = event?.tagValue("image");
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() =>
-        isArticle
-          ? router.push(`/article/${naddr}`)
-          : openUrl(`https://njump.me/${naddr}`)
-      }
+      onPress={() => (route ? router.push(route) : openUrl(`https://njump.me/${naddr}`))}
       className="overflow-hidden rounded-[14px] border border-line"
     >
       {isHttpUrl(image) ? (
@@ -171,10 +186,10 @@ function AddressCard({ naddr }: { naddr: string }) {
             </Txt>
           ) : null}
           <Txt tone="sub" className="text-[11px]">
-            {isArticle ? "記事 · タップで読む" : "njump.me で開く"}
+            {isArticle ? "記事 · タップで読む" : route ? "タップで開く" : "njump.me で開く"}
           </Txt>
         </View>
-        <Icon name={isArticle ? "chevron-right" : "external"} size={16} tone="sub" />
+        <Icon name={route ? "chevron-right" : "external"} size={16} tone="sub" />
       </View>
     </Pressable>
   );
@@ -320,6 +335,18 @@ function BlockView({
   }
 }
 
+/** 閲覧注意のボタンに出す中身の大きさ（「120 文字・画像 2 枚」など） */
+function cwSummary(blocks: Block[]): string {
+  let chars = 0;
+  let media = 0;
+  for (const b of blocks) {
+    if (b.type === "text") for (const seg of b.segments) chars += seg.type === "text" ? seg.text.length : 0;
+    else if (b.type === "images") media += b.images.length;
+    else if (b.type === "video") media += 1;
+  }
+  return [chars > 0 ? `${chars} 文字` : null, media > 0 ? `画像・動画 ${media}` : null].filter(Boolean).join("・") || "中身";
+}
+
 type Props = {
   event: Pick<NDKEvent, "content" | "tags">;
   /** タイムラインでは長い投稿を折りたたむ */
@@ -343,6 +370,7 @@ export const NoteContent = memo(function NoteContent({
   selectable,
   size = depth > 0 ? "sm" : "md",
 }: Props) {
+  const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
@@ -353,24 +381,27 @@ export const NoteContent = memo(function NoteContent({
     [all, collapse, expanded],
   );
 
-  if (warning !== null && !revealed) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
-        onPress={() => setRevealed(true)}
-        className="flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px] py-[10px]"
-      >
-        <Icon name="eye-off" size={16} tone="hot" />
-        <Txt tone="hot" className="flex-1 text-[12px]" numberOfLines={2}>
-          閲覧注意{warning ? `：${warning}` : ""}
-        </Txt>
-        <Txt tone="accent" className="text-[12px]">
-          表示する
-        </Txt>
-      </Pressable>
-    );
-  }
+  // 閲覧注意（Misskey の CW と同じ形）：注意書きと「もっと見る（N 文字・画像）」。開いたあとは「隠す」
+  const cwHead =
+    warning !== null ? (
+      <View className="gap-[6px]">
+        <View className="flex-row items-center gap-[6px]">
+          <Icon name="eye-off" size={15} tone="hot" />
+          <Txt className="flex-1 text-[14px] leading-[21px]" numberOfLines={3}>
+            {warning || "閲覧注意"}
+          </Txt>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={revealed ? "閲覧注意の中身を隠す" : `閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
+          onPress={() => setRevealed((r) => !r)}
+          className="self-start rounded-[8px] bg-chip px-[12px] py-[5px]"
+        >
+          <Txt className="text-[12px] font-bold">{revealed ? "隠す" : `もっと見る（${cwSummary(all)}）`}</Txt>
+        </Pressable>
+      </View>
+    ) : null;
+  if (cwHead && !revealed) return cwHead;
 
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）
@@ -381,6 +412,7 @@ export const NoteContent = memo(function NoteContent({
 
   return (
     <View className="gap-[8px]">
+      {cwHead}
       {shown.map((block, i) => (
         <BlockView
           key={i}
@@ -398,16 +430,33 @@ export const NoteContent = memo(function NoteContent({
           … 続きはタップして読む
         </Txt>
       ) : truncated ? (
+        // Misskey と同じ：文の下の方をうすくぼかし、幅いっぱいの「もっと見る」
+        <View>
+          <View
+            pointerEvents="none"
+            className="absolute left-0 right-0"
+            style={{ top: -44, height: 40, experimental_backgroundImage: `linear-gradient(to bottom, ${withAlpha(colors.panel, 0)}, ${colors.panel})` }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="続きを読む"
+            hitSlop={4}
+            onPress={() => setExpanded(true)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
+          >
+            <Txt className="text-[12.5px] font-bold">もっと見る</Txt>
+          </Pressable>
+        </View>
+      ) : collapse && expanded && depth === 0 ? (
         <Pressable
           accessibilityRole="button"
-          hitSlop={8}
-          onPress={() => setExpanded(true)}
-          className="flex-row items-center gap-[4px] self-start"
+          accessibilityLabel="たたむ"
+          hitSlop={4}
+          onPress={() => setExpanded(false)}
+          className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
-          <Icon name="chevron-down" size={16} tone="accent" />
-          <Txt tone="accent" className="text-[12px]">
-            続きを読む
-          </Txt>
+          <Txt className="text-[12.5px] font-bold">閉じる</Txt>
         </Pressable>
       ) : null}
     </View>

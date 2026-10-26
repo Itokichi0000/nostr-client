@@ -8,6 +8,7 @@
     "@cashu/crypto": "^0.3.4",
     "@expo-google-fonts/m-plus-rounded-1c": "^0.4.4",
     "@expo/metro-runtime": "~57.0.17",
+    "@noble/ciphers": "^2.1.1",
     "@noble/hashes": "^1.8.0",
     "@nostr-dev-kit/mobile": "^0.9.3",
     "@nostr-dev-kit/ndk": "^3.0.3",

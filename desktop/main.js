@@ -13,6 +13,7 @@ const {
   BrowserWindow,
   Menu,
   Notification,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   session,
@@ -168,7 +169,14 @@ function createWindow() {
   });
   win.once("ready-to-show", () => win.show());
   for (const ev of ["resize", "move"]) win.on(ev, saveWindowState);
-  win.on("close", saveWindowState);
+  win.on("close", (e) => {
+    saveWindowState();
+    // 予約送信があるあいだは、閉じても隠すだけ（画面が残っていないと、時刻が来ても送れない）。終了（⌘Q）のときは閉じる
+    if (scheduledCount > 0 && !quitting && process.platform === "darwin") {
+      e.preventDefault();
+      win.hide();
+    }
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -307,6 +315,27 @@ ipcMain.on("badge", (e, count) => {
   app.setBadgeCount(n);
 });
 
+// ─── 予約送信 ─────────────────────────────────────────
+
+let scheduledCount = 0;
+let quitting = false;
+/** 予約があるあいだ、Mac がアプリを休ませない（App Nap でタイマーが止まると時刻どおりに送れない） */
+let blockerId = null;
+
+ipcMain.on("scheduled", (e, count) => {
+  if (!fromApp(e)) return;
+  scheduledCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  if (scheduledCount > 0 && blockerId === null) blockerId = powerSaveBlocker.start("prevent-app-suspension");
+  if (scheduledCount === 0 && blockerId !== null) {
+    powerSaveBlocker.stop(blockerId);
+    blockerId = null;
+  }
+});
+
+app.on("before-quit", () => {
+  quitting = true;
+});
+
 ipcMain.on("notify", (e, payload) => {
   if (!fromApp(e)) return;
   const title = String(payload?.title ?? "").slice(0, 120);
@@ -346,14 +375,21 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     serveApp();
-    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）。
-    // このアプリの画面（app://noroshi）からの求めだけ
-    const allowed = (permission, origin) =>
-      (permission === "notifications" || permission === "clipboard-sanitized-write") && typeof origin === "string" && origin.startsWith(ORIGIN);
+    // 画面からの許可の求め：通知・クリップボードへの書き込み・位置（旅のモードの「いまの場所」）・マイク（声の投稿）だけ許す。
+    // カメラ・画面の共有は使わない。位置とマイクは、使うときに Mac がもう一度たずねる。このアプリの画面（app://noroshi）からの求めだけ
+    const allowed = (permission, origin, details) => {
+      if (typeof origin !== "string" || !origin.startsWith(ORIGIN)) return false;
+      const audioOnly =
+        permission === "media" && Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === "audio");
+      return permission === "notifications" || permission === "clipboard-sanitized-write" || permission === "geolocation" || audioOnly;
+    };
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-      callback(allowed(permission, details?.requestingUrl ?? wc.getURL()));
+      callback(allowed(permission, details?.requestingUrl ?? wc.getURL(), details));
     });
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin));
+    // 確かめ（check）では、details.mediaType が "audio" のときだけマイクとして扱う
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
+      allowed(permission, requestingOrigin, details?.mediaType === "audio" ? { mediaTypes: ["audio"] } : undefined),
+    );
     buildMenu();
     createWindow();
     app.on("activate", showWindow);

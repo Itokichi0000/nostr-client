@@ -1,6 +1,7 @@
 // 投稿の長押しメニューと、♥ 長押しの絵文字リアクション
-import type { NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
+import { translateNote } from "@/lib/translate";
 import { router } from "expo-router";
 
 import { Alert } from "@/lib/alert";
@@ -13,6 +14,7 @@ import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReas
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
 import { isMuted, mute, unmute } from "@/nostr/mute";
+import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
@@ -35,9 +37,17 @@ export function runAction(fn: () => Promise<void>, done: string | null, kind: "s
 }
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
+/** 署名できないときに押されたら、わけと、ログインし直す入り口を出す（ボタンは隠さない） */
 export function explainReadonly() {
   feedback.error();
-  toast("読み取り専用のログインです。設定 →「アカウントを追加」で署名方式でログインすると、投稿・いいね・DM が使えます", "error");
+  Alert.alert(
+    "いまは読むだけのログインです",
+    `投稿・いいね・DM・プロフィールの編集は、${SIGNING_LOGINS}でログインすると使えます`,
+    [
+      { text: "やめる", style: "cancel" },
+      { text: "ログインし直す", onPress: () => router.push("/account-add") },
+    ],
+  );
 }
 
 export function noteLink(event: NDKEvent): string {
@@ -88,8 +98,9 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         icon: "reply",
         onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
       },
+      { label: "声で返信", icon: "mic", onPress: () => router.push({ pathname: "/voice", params: { reply: event.id } }) },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
-      { label: "絵文字でリアクション", icon: "smile", hint: "♥ の長押しでも選べます", onPress: () => openReactionPicker(event) },
+      { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
     const saved = isBookmarked(event.id);
     items.push({
@@ -98,6 +109,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       hint: saved ? undefined : "Me → ブックマーク から見られます",
       onPress: () => runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました"),
     });
+    items.push({ label: "コレクションに入れる", icon: "layers", hint: "題を付けて集めた投稿（NIP-51）", onPress: () => router.push(`/collect/${event.id}`) });
     if (mine) {
       const pinned = isPinned(event.id);
       items.push({
@@ -114,10 +126,22 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     onPress: () => router.push(`/reactions/${event.id}`),
   });
   items.push({
+    label: "会話マップで見る",
+    icon: "map",
+    hint: "返信のつながりを木の形で",
+    onPress: () => router.push(`/map/${event.id}`),
+  });
+  items.push({
     label: "のろしの広がりを見る",
     icon: "flame",
     hint: "リポスト・引用で、誰から誰へ伝わったか",
     onPress: () => router.push(`/spread/${event.id}`),
+  });
+  items.push({
+    label: "翻訳する",
+    icon: "translate",
+    hint: "ブラウザが訳せるときはその場で、できないときは Google 翻訳を開きます",
+    onPress: () => void translateNote(event.id, event.content),
   });
   items.push(
     {
@@ -181,6 +205,14 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     );
     if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
   }
+  if (mine && canSign && event.kind === NDKKind.Text) {
+    items.push({
+      label: "書き直す",
+      icon: "edit",
+      hint: "新しく上げ直して、この投稿を消します（Nostr の投稿は直せないため）",
+      onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }),
+    });
+  }
   if (mine && canSign) {
     items.push({
       label: "この投稿を削除",
@@ -221,7 +253,7 @@ function openReportMenu(event: NDKEvent) {
 }
 
 /**
- * ♥ ボタン：1 回押すといいね（設定で選んだリアクション。初期は ❤️）、もう一度押すと取り消し。
+ * ＋ の長押し：設定で選んだリアクション（初期は ❤️）をすぐ送る。リアクション済みなら ＋ を押すと取り消し。
  * 知らせは出さず、ボタンの色と弾む動きで示す
  */
 export function toggleQuickReaction(event: NDKEvent) {
@@ -235,7 +267,7 @@ export function toggleQuickReaction(event: NDKEvent) {
   }, null);
 }
 
-/** 絵文字を選んでリアクション（☺ ボタン・♥ の長押し） */
+/** 絵文字・スタンプを選んでリアクション（投稿の下の ＋） */
 
 export function openReactionPicker(event: NDKEvent) {
   const stats = useStatsStore.getState().byId[event.id];
