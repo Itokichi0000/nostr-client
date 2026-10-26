@@ -752,7 +752,7 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
   }
   await until(() => visible(page, "夕方の空"), "→ で次の投稿の写真にならない");
   if (await visible(page, "閲覧注意の写真")) throw new Error("閲覧注意の写真がけむりに出た");
-  await page.getByLabel("投稿を開く").click();
+  await page.getByLabel("投稿を開く", { exact: true }).click();
   await until(() => page.url().includes(`/thread/${second.id}`), "「投稿を開く」で元の投稿が開かない");
 
   // 全部見たので灰色の輪に。開いているあいだに写真の投稿（NIP-68 の kind 20）が届いたら、そのまま列に加わる
