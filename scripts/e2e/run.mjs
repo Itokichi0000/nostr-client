@@ -482,7 +482,7 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
-  for (const label of ["編集", "いいね・ブックマーク"])
+  for (const label of ["編集", "ブックマーク"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`マイページに「${label}」が出ていない`);
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
@@ -630,10 +630,10 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
   await until(async () => !(await visible(page, "新しいのろし")), "Esc で戻らない");
   // 「もっと見る」には、ほかの場所から開けるもの・やめた機能を並べない
   await page.getByRole("button", { name: "もっと見る", exact: true }).click();
-  await until(async () => (await page.getByRole("link", { name: "いいね・ブックマーク", exact: true }).count()) > 0, "「もっと見る」に「いいね・ブックマーク」がない");
-  for (const label of ["フォローパック", "コミュニティ", "グループ", "イベント", "ライブ", "星座"])
+  if ((await page.getByRole("link", { name: "ブックマーク", exact: true }).count()) === 0) throw new Error("左のメニューに「ブックマーク」がない");
+  for (const label of ["足あと", "コミュニティ", "グループ", "イベント", "ライブ", "星座"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) === 0) throw new Error(`「もっと見る」に「${label}」がない`);
-  for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション"])
+  for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック", "いいね・ブックマーク"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) > 0) throw new Error(`「もっと見る」に「${label}」が残っている`);
   return page;
 });
@@ -763,26 +763,100 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
   return page;
 });
 
-test("いいね・ブックマーク：いいねした投稿とブックマークした投稿を 1 か所で見られる（取り消したいいねは出さない）", async () => {
+test("プロフィールの「いいね」タブ（自分もほかの人も。取り消したいいねは出さない）と、ブックマーク", async () => {
   const me = user("e2e-saved-me");
   const friend = user("e2e-saved-friend");
+  await profile(me);
   await profile(friend);
   const liked = await note(friend, "いいねした投稿", 300);
   const unliked = await note(friend, "いいねを取り消した投稿", 200);
   const marked = await note(friend, "ブックマークした投稿", 100);
+  const friendLiked = await note(me, "友だちがいいねした自分の投稿", 250);
   await publish(me, { kind: 7, content: "+", tags: [["e", liked.id], ["p", friend.pk]] });
   const undone = await publish(me, { kind: 7, content: "+", tags: [["e", unliked.id], ["p", friend.pk]] });
   await publish(me, { kind: 5, content: "", tags: [["e", undone.id], ["k", "7"]] });
   await publish(me, { kind: 10003, content: "", tags: [["e", marked.id]] });
+  await publish(friend, { kind: 7, content: "+", tags: [["e", friendLiked.id], ["p", me.pk]] });
   const page = await open(me);
-  await page.goto(`${BASE}/me`);
-  await page.getByRole("button", { name: "いいね・ブックマーク", exact: true }).filter({ visible: true }).first().click();
-  await until(() => visible(page, "いいねした投稿"), "いいねした投稿が出ない", 15_000);
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await page.getByRole("tab", { name: "いいね", exact: true }).click();
+  await until(() => visible(page, "いいねした投稿"), "自分のいいねのタブに、いいねした投稿が出ない", 15_000);
   await sleep(1000);
   if (await visible(page, "いいねを取り消した投稿")) throw new Error("取り消したいいねの投稿が出た");
   if (await visible(page, "ブックマークした投稿")) throw new Error("いいねのタブにブックマークが混ざった");
-  await page.getByRole("tab", { name: "ブックマーク" }).click();
+  // ほかの人が何をいいねしているか
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await page.getByRole("tab", { name: "いいね", exact: true }).click();
+  await until(() => visible(page, "友だちがいいねした自分の投稿"), "ほかの人のいいねのタブに、その人がいいねした投稿が出ない", 15_000);
+  // ブックマークだけの画面
+  await page.goto(`${BASE}/saved`);
   await until(() => visible(page, "ブックマークした投稿"), "ブックマークした投稿が出ない", 15_000);
+  if (await visible(page, "いいねした投稿")) throw new Error("ブックマークの画面に、いいねが混ざった");
+  return page;
+});
+
+test("プロフィールの「返信」タブは返信だけ、「投稿」タブは返信を除く", async () => {
+  const me = user("e2e-replytab-me");
+  const friend = user("e2e-replytab-friend");
+  await profile(friend);
+  const root = await note(me, "返信される元の投稿", 400);
+  // 返信は古いところにだけある（新しい投稿がたくさんあっても、さかのぼって探す）
+  await publish(friend, { kind: 1, created_at: now() - 300, content: "これは友だちの返信です", tags: [["e", root.id, "", "root"], ["p", me.pk]] });
+  for (let i = 0; i < 25; i++) await note(friend, `ふつうの投稿 ${i}`, 200 - i);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await until(() => visible(page, "ふつうの投稿 24"), "投稿のタブに投稿が出ない", 15_000);
+  if (await visible(page, "これは友だちの返信です")) throw new Error("投稿のタブに返信が出た");
+  await page.getByRole("tab", { name: "返信", exact: true }).click();
+  await until(() => visible(page, "これは友だちの返信です"), "返信のタブに返信が出ない", 20_000);
+  if (await visible(page, "ふつうの投稿 24")) throw new Error("返信のタブに、返信でない投稿が出た");
+  return page;
+});
+
+test("足あと：ほかの人のプロフィールを見ると、相手にだけ届き、相手の足あとに出る（通知サーバーには DM と見えない）", async () => {
+  const visitor = user("e2e-foot-visitor");
+  const owner = user("e2e-foot-owner");
+  await profile(visitor);
+  await profile(owner);
+  await contacts(visitor, [owner]);
+  await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
+  await note(owner, "足あとの相手の投稿", 30);
+  const footprintsTo = async (pk) => (await query({ kinds: [1059], "#p": [pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && t[1] === "2771"));
+  // 足あとを残すのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。ページを開き直すと鍵が消えるので、画面の中で動く
+  const page = await openFresh();
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(visitor.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  await until(() => visible(page, "足あとの相手の投稿"), "フォローの人の投稿が出ない", 15_000);
+  const openOwner = async () => {
+    await page.getByText("e2e-foot-owner", { exact: true }).filter({ visible: true }).first().click();
+    await until(() => visible(page, "フォロワー"), "プロフィールが開かない");
+  };
+  await openOwner();
+  await until(async () => (await footprintsTo(owner.pk)).length > 0, "足あとの封筒が届かない", 15_000);
+  const wraps = await footprintsTo(owner.pk);
+  if (wraps.some((e) => e.pubkey === visitor.pk)) throw new Error("封筒に見た人の公開鍵が出ている");
+  if (!wraps.every((e) => e.tags.some((t) => t[0] === "expiration"))) throw new Error("足あとの封筒に expiration がない");
+  // 同じ人をすぐ見直しても、続けては残さない
+  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await openOwner();
+  await sleep(4500);
+  if ((await footprintsTo(owner.pk)).length !== 1) throw new Error("6 時間たたないうちに、もう一度足あとを残した");
+  // 見られた人の画面
+  const ownerPage = await open(owner);
+  await ownerPage.goto(`${BASE}/user/${owner.pk}`);
+  await until(async () => (await ownerPage.getByLabel(/^足あと（新しく 1 人）を見る/).count()) > 0, "自分のプロフィールに新しい足あとの数が出ない", 20_000);
+  await ownerPage.getByLabel(/^足あと（新しく 1 人）を見る/).first().click();
+  await until(() => visible(ownerPage, "e2e-foot-visitor"), "足あとに、見た人が出ない", 15_000);
+  await until(() => visible(ownerPage, "NEW"), "新しい足あとに印が付かない");
+  // ブラウザ拡張でログインしている人は（そのたびに確認が出るので）残さない
+  const ext = user("e2e-foot-ext");
+  const extPage = await open(ext);
+  await extPage.goto(`${BASE}/user/${owner.pk}`);
+  await sleep(4500);
+  if ((await footprintsTo(owner.pk)).length !== 1) throw new Error("ブラウザ拡張のログインで足あとを残した（確認が出てしまう）");
+  await ownerPage.close();
+  await extPage.close();
   return page;
 });
 
@@ -1889,12 +1963,8 @@ test("下書き：閉じた投稿は下書きに残り、開くと続きを書�
   return page;
 });
 
-test("ハッシュタグのフォロー（kind 10015）と、フォローパックのまとめてフォロー（kind 39089）", async () => {
+test("ハッシュタグのフォロー（kind 10015）", async () => {
   const me = user("e2e-follow-me");
-  const a = user("e2e-pack-a");
-  const b = user("e2e-pack-b");
-  const maker = user("e2e-pack-maker");
-  for (const u of [a, b, maker]) await profile(u);
   await contacts(me, []);
   const page = await open(me);
   await page.goto(`${BASE}/tag/noroshie2e`);
@@ -1906,19 +1976,6 @@ test("ハッシュタグのフォロー（kind 10015）と、フォローパッ�
   await page.getByLabel("タグ をホームに足す", { exact: true }).click();
   await page.goto(`${BASE}/`);
   await until(async () => (await page.getByRole("tab", { name: "タグ", exact: true }).count()) > 0, "ホームに「タグ」が出ない", 15_000);
-  await publish(maker, { kind: 39089, content: "", tags: [["d", "pack1"], ["title", "のろしの仲間"], ["p", a.pk], ["p", b.pk]] });
-  await page.goto(`${BASE}/pack/${nip19.naddrEncode({ kind: 39089, pubkey: maker.pk, identifier: "pack1" })}`);
-  await until(() => visible(page, "2 人をまとめてフォロー"), "フォローパックが開けない", 15_000);
-  await page.getByText("2 人をまとめてフォロー").click();
-  await until(
-    async () => {
-      const k3 = (await query({ kinds: [3], authors: [me.pk] })).sort((x, y) => y.created_at - x.created_at)[0];
-      const ps = k3?.tags.filter((t) => t[0] === "p").map((t) => t[1]) ?? [];
-      return ps.includes(a.pk) && ps.includes(b.pk);
-    },
-    "まとめてフォローしても、フォロー一覧に入らない",
-    15_000,
-  );
   return page;
 });
 
@@ -2455,10 +2512,10 @@ test("小さな iPhone の幅：メニューから機能を開け、設定の目
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/me`);
   await until(() => visible(page, "プロフィールと投稿を見る ›"), "メニューにプロフィールのカードが出ない");
-  for (const label of ["グループ", "おすすめの人", "いいね・ブックマーク", "星座"])
+  for (const label of ["グループ", "おすすめの人", "ブックマーク", "足あと", "星座"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   // ほかの場所から開けるもの・やめた機能は、メニューに並べない
-  for (const label of ["下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "さがす", "ハイライト", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション"])
+  for (const label of ["下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "さがす", "ハイライト", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`メニューに「${label}」が残っている`);
   await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "部屋をさがす"), "メニューの「グループ」でグループの画面が開かない");
@@ -2515,7 +2572,7 @@ if (process.env.TOUR) {
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "了解です！じゃあ 19 時に"));
     // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る
     const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : undefined });
-    const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/packs,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
+    const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/footprints,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
       await page.goto(`${BASE}${r}`);
       await sleep(2500);

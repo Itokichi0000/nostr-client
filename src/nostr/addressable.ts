@@ -1,4 +1,4 @@
-// 置き換え型（アドレスで指す）イベントを読む小さな道具。フォローパック（39089）・ライブ配信（30311）・
+// 置き換え型（アドレスで指す）イベントを読む小さな道具。ライブ配信（30311）・
 // イベントの予定（31922 / 31923）・バッジ（30009）などで使う。同じ座標はいちばん新しいものだけ、署名を確かめてから
 import { NDKSubscriptionCacheUsage, nip19, type NDKEvent, type NDKFilter } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo, useState } from "react";

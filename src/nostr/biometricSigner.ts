@@ -74,6 +74,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
     unlockedSigners.add(this);
   }
 
+  /** いま Face ID を出さずに署名できるか（鍵を取り出してある） */
+  get ready(): boolean {
+    return !!this.unlocked && (usePrefs.getState().unlockOnce || this.unlocked.until > Date.now());
+  }
+
   /** 保存するかどうか（iPhone は Keychain にいつも保存する） */
   get persisted(): boolean {
     return true;

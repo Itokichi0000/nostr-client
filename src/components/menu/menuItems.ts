@@ -9,24 +9,29 @@ export type MenuItem = {
   sign?: boolean;
   /** スマホのメニューだけに出す（パソコンでは右の列など、ほかの場所から開ける） */
   phoneOnly?: boolean;
+  /** 新しいものの数を出す（足あと） */
+  badge?: "footprints";
 };
 
 export type MenuSection = { title: string; items: MenuItem[] };
 
 // ほかの場所から開けるものは並べない（重ねて出さない）：
 //   さがす・ハイライト … ホームの上（パソコンは左のメニュー）／下書き・予約送信 … 投稿画面／スタンプ … 絵文字の一覧／
-//   けむり・親しい友達 … ホームのけむりの列／Web … パソコンは左のメニュー（スマホはここだけ）
+//   けむり・親しい友達 … ホームのけむりの列／Web・ブックマーク … パソコンは左のメニュー（スマホはここだけ）／
+//   いいね … プロフィールの「いいね」タブ
 export const MENU_SECTIONS: MenuSection[] = [
   {
     title: "自分のもの",
-    items: [{ path: "/saved", label: "いいね・ブックマーク", icon: "bookmark", sign: true }],
+    items: [
+      { path: "/saved", label: "ブックマーク", icon: "bookmark", sign: true },
+      { path: "/footprints", label: "足あと", icon: "footprints", sign: true, badge: "footprints" },
+    ],
   },
   {
     title: "見つける",
     items: [
       { path: "/discover", label: "おすすめの人", icon: "compass", phoneOnly: true },
       { path: "/web", label: "Web（nsite）", icon: "globe" },
-      { path: "/packs", label: "フォローパック", icon: "user-plus" },
       { path: "/constellation", label: "星座", icon: "story" },
     ],
   },

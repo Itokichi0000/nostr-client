@@ -154,6 +154,20 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
 
+  // 絞り込みで 1 件も残らないときは、空と決める前にさかのぼって探す（プロフィールの「返信」タブなど）。6 回まで
+  const [dig, setDig] = useState({ key: feed.key, n: 0 });
+  const tries = dig.key === feed.key ? dig.n : 0;
+  const digging = !!only && items.length === 0 && feed.eose && !feed.exhausted && tries < 6;
+  const { loadMore, loadingMore } = feed;
+  useEffect(() => {
+    if (!digging || loadingMore) return;
+    const t = setTimeout(() => {
+      setDig((d) => ({ key: feed.key, n: d.key === feed.key ? d.n + 1 : 1 }));
+      loadMore();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [digging, loadingMore, loadMore, feed.key]);
+
   const listRef = useRef<FlashListRef<Item>>(null);
 
   // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
@@ -333,7 +347,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             />
           }
           ListEmptyComponent={
-            feed.eose ? (
+            feed.eose && !digging && !(only && loadingMore) ? (
               relayCount === 0 ? (
                 <NoRelayState />
               ) : (

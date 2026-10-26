@@ -13,6 +13,7 @@ import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { displayName, shortNpub } from "@/lib/format";
 import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSignerMode, useSwitchAccount } from "@/nostr/account";
+import { useNewFootprints } from "@/nostr/footprints";
 import { MENU_SECTIONS, type MenuItem } from "./menuItems";
 
 function ProfileCard({ pubkey }: { pubkey: string }) {
@@ -129,12 +130,12 @@ function Accounts() {
   );
 }
 
-function Tile({ item, canSign }: { item: MenuItem; canSign: boolean }) {
+function Tile({ item, canSign, badge = 0 }: { item: MenuItem; canSign: boolean; badge?: number }) {
   const locked = item.sign && !canSign;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={item.label}
+      accessibilityLabel={badge > 0 ? `${item.label}（新しく ${badge} 人）` : item.label}
       accessibilityHint={locked ? "署名方式でログインすると使えます" : undefined}
       onPress={() => {
         if (locked) return explainReadonly();
@@ -150,6 +151,12 @@ function Tile({ item, canSign }: { item: MenuItem; canSign: boolean }) {
           <View className="absolute bottom-[-3px] right-[-3px] h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-panel bg-chip">
             <Icon name="lock" size={10} tone="sub" />
           </View>
+        ) : badge > 0 ? (
+          <View className="absolute right-[-6px] top-[-5px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
+            <Txt tone="panel" className="text-[10px] font-bold">
+              {badge > 99 ? "99+" : badge}
+            </Txt>
+          </View>
         ) : null}
       </View>
       <Txt className="text-center text-[11px] leading-[15px]" numberOfLines={2}>
@@ -161,6 +168,7 @@ function Tile({ item, canSign }: { item: MenuItem; canSign: boolean }) {
 
 export function MenuHome({ pubkey }: { pubkey: string }) {
   const canSign = useCanSign();
+  const footprints = useNewFootprints(pubkey);
   return (
     <ScrollView className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 16 }}>
       <SignerBanner />
@@ -173,7 +181,7 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
           </Txt>
           <View className="flex-row flex-wrap rounded-[22px] border border-line bg-panel px-[4px] py-[6px]">
             {section.items.map((item) => (
-              <Tile key={item.path} item={item} canSign={canSign} />
+              <Tile key={item.path} item={item} canSign={canSign} badge={item.badge === "footprints" ? footprints : 0} />
             ))}
           </View>
         </View>

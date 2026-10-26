@@ -33,15 +33,28 @@ const GRADIENT = ["#ffd166", "#ff8a3d", "#ff5268", "#d6337f"];
 /** 親しい友達だけのけむりの輪 */
 const CLOSE_GREEN = "#1fbf5f";
 
-type RingKind = "unseen" | "close" | "seen" | "none";
+export type RingKind = "unseen" | "close" | "seen" | "none";
 
-const ringKind = (r: StoryRing | undefined): RingKind => (!r ? "none" : !r.unseen ? "seen" : r.close ? "close" : "unseen");
+export const ringKind = (r: StoryRing | undefined): RingKind => (!r ? "none" : !r.unseen ? "seen" : r.close ? "close" : "unseen");
 
-/** アイコンと、そのまわりの輪 */
-function Ringed({ pubkey, kind }: { pubkey: string; kind: RingKind }) {
+/** アイコンと、そのまわりの輪（プロフィールでは大きくして使う） */
+export function Ringed({
+  pubkey,
+  kind,
+  avatar = AVATAR,
+  ring = RING,
+  border,
+}: {
+  pubkey: string;
+  kind: RingKind;
+  avatar?: number;
+  ring?: number;
+  border?: "panel";
+}) {
+  const RING = ring;
   const { colors } = useTheme();
   const gid = useSvgId("story");
-  const stroke = kind === "seen" ? 1.5 : 2.5;
+  const stroke = (kind === "seen" ? 1.5 : 2.5) * (ring / 70 > 1.2 ? 1.4 : 1);
   const r = RING / 2 - stroke / 2;
   return (
     <View style={{ width: RING, height: RING, alignItems: "center", justifyContent: "center" }}>
@@ -66,7 +79,7 @@ function Ringed({ pubkey, kind }: { pubkey: string; kind: RingKind }) {
           />
         </Svg>
       )}
-      <Avatar pubkey={pubkey} size={AVATAR} />
+      <Avatar pubkey={pubkey} size={avatar} border={border} />
     </View>
   );
 }

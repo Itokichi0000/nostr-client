@@ -73,6 +73,9 @@ type Prefs = {
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
+  /** ほかの人のプロフィールを見たら、相手にだけ足あとを残す（footprints.ts） */
+  leaveFootprints: boolean;
+  setLeaveFootprints: (on: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -138,6 +141,8 @@ export const usePrefs = create<Prefs>()(
       setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
+      leaveFootprints: true,
+      setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),

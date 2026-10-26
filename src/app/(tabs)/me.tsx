@@ -6,7 +6,7 @@ import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { MenuHome } from "@/components/menu/MenuHome";
 import { explainReadonly } from "@/components/note/noteMenu";
-import { ProfileView } from "@/components/ProfileView";
+import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { Window } from "@/components/Window";
 import { useWide } from "@/hooks/useWide";
 import { useAccount, useAccounts, useSignerMode } from "@/nostr/account";
@@ -42,9 +42,9 @@ function WideProfile({ pubkey }: { pubkey: string }) {
           pubkey={pubkey}
           actions={
             <>
-              <Button icon="edit" label="プロフィール編集" onPress={signer === "readonly" ? explainReadonly : () => router.push("/profile-edit")} />
-              <Button icon="gear" label="設定" variant="accent" onPress={() => router.push("/settings")} />
-              <Button icon="switch" label={accounts.length > 1 ? `${accounts.length} アカウント` : "アカウント"} onPress={openAccounts} />
+              <ProfileIconButton icon="gear" label="設定" onPress={() => router.push("/settings")} />
+              <ProfileIconButton icon="switch" label={accounts.length > 1 ? `アカウントを切り替える（${accounts.length} アカウント）` : "アカウント"} onPress={openAccounts} />
+              <Button size="sm" icon="edit" label="プロフィール編集" onPress={signer === "readonly" ? explainReadonly : () => router.push("/profile-edit")} />
             </>
           }
         />

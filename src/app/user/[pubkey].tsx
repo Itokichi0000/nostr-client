@@ -1,15 +1,13 @@
 import { NDKKind, nip19 } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Pressable } from "react-native";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
-import { Icon } from "@/components/icons/Icon";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
-import { ProfileView } from "@/components/ProfileView";
+import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
@@ -17,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, pubkeyFromInput } from "@/lib/format";
 import { changeFollow } from "@/components/followAction";
 import { useAccount, useCanSign } from "@/nostr/account";
+import { leaveFootprint } from "@/nostr/footprints";
 import { mute, unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
 import { shareText } from "@/lib/share";
@@ -33,6 +32,12 @@ export default function UserScreen() {
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
+  // しばらく見ていたら、相手にだけ足あとを残す（通りすがりにすぐ閉じたものは残さない）
+  useEffect(() => {
+    if (!pubkey || pubkey === me) return;
+    const t = setTimeout(() => leaveFootprint(pubkey), 3000);
+    return () => clearTimeout(t);
+  }, [pubkey, me]);
 
   // ミュート一覧（ほかのアプリと共有）に入っている人を外すときは、一覧を書き換えることをことわる
   const toggleMute = (now: boolean, inList: boolean) => {
@@ -83,40 +88,31 @@ export default function UserScreen() {
             actions={
               isMe ? (
                 <>
-                  <Button icon="edit" label="プロフィール編集" onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
-                  <Button icon="share" label="共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
+                  <Button size="sm" icon="edit" label="編集" onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+                  <ProfileIconButton icon="share" label="プロフィールを共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
                 </>
               ) : (
                 <>
                   {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
-                  <Button
-                    icon={following ? "check" : "user-plus"}
-                    label={following ? "フォロー中" : "フォロー"}
-                    variant={following ? "selected" : "outline"}
-                    disabled={busy}
-                    style={canSign ? undefined : { opacity: 0.45 }}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
-                    onPress={canSign ? confirmFollow : explainReadonly}
-                  />
-                  <Button
+                  <ProfileIconButton
                     icon="mail"
                     label="DM"
-                    variant="accent"
-                    style={canSign ? undefined : { opacity: 0.45 }}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    tone="soft"
+                    dim={!canSign}
+                    hint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push(`/dm/${pubkey}`) : explainReadonly}
                   />
-                  <Button
+                  <ProfileIconButton
                     icon="zap"
                     label="Zap"
-                    style={canSign ? undefined : { opacity: 0.45 }}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    dim={!canSign}
+                    hint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
                   />
-                  {/* あまり使わない操作は「⋯」にまとめる（狭い iPhone でボタンが 2 段にならないように） */}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="そのほかの操作（ミュート・共有・QR コード）"
+                  {/* あまり使わない操作は「⋯」にまとめる */}
+                  <ProfileIconButton
+                    icon="more"
+                    label="そのほかの操作（ミュート・共有・QR コード）"
                     onPress={() =>
                       openSheet({
                         title: name,
@@ -127,10 +123,17 @@ export default function UserScreen() {
                         ],
                       })
                     }
-                    className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip"
-                  >
-                    <Icon name="more" size={18} tone="fg" />
-                  </Pressable>
+                  />
+                  <Button
+                    size="sm"
+                    icon={following ? "check" : "user-plus"}
+                    label={following ? "フォロー中" : "フォロー"}
+                    variant={following ? "outline" : "primary"}
+                    disabled={busy}
+                    style={canSign ? undefined : { opacity: 0.45 }}
+                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    onPress={canSign ? confirmFollow : explainReadonly}
+                  />
                 </>
               )
             }

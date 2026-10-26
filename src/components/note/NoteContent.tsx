@@ -144,11 +144,10 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
 function inAppRoute(kind: number | undefined, naddr: string): string | null {
   if (kind === NDKKind.Article) return `/article/${naddr}`;
   if (kind === 34550) return `/community/${naddr}`;
-  if (kind === NDKKind.FollowPack || kind === NDKKind.FollowSet) return `/pack/${naddr}`;
   return null;
 }
 
-/** 長文記事など（naddr）。記事・コミュニティ・フォローパックはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
+/** 長文記事など（naddr）。記事・コミュニティはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
 function AddressCard({ naddr }: { naddr: string }) {
   const event = useFetchEvent(naddr);
   const kind = addressKind(naddr);

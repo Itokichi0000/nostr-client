@@ -71,6 +71,7 @@ function Shell() {
             <Stack.Screen name="search" />
             <Stack.Screen name="profile-edit" />
             <Stack.Screen name="saved" />
+            <Stack.Screen name="footprints" />
             <Stack.Screen name="article/[naddr]" />
             <Stack.Screen name="qr/[pubkey]" />
             <Stack.Screen name="account-add" />
@@ -88,8 +89,6 @@ function Shell() {
             <Stack.Screen name="community/[naddr]" />
             <Stack.Screen name="community-new" />
             <Stack.Screen name="drafts" />
-            <Stack.Screen name="packs" />
-            <Stack.Screen name="pack/[naddr]" />
             <Stack.Screen name="live" />
             <Stack.Screen name="live-new" />
             <Stack.Screen name="events" />

@@ -35,6 +35,7 @@ import { publishFast, PublishError } from "../publishFast";
 import { markResumed, onReconnect } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
+import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, STORY_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
@@ -311,6 +312,11 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     if (kind === STORY_KIND) {
       // id は中身から計算する（送り手が書いた id で、本物のけむりを隠させない）
       if (!isMuted(rumor.pubkey)) receivePrivateStory(owner, { ...rumor.rawEvent(), id: rumor.getEventHash() });
+      return null;
+    }
+    // 足あと：DM ではなく、足あとの置き場へ（だれが自分のプロフィールを見たか）
+    if (kind === FOOTPRINT_KIND) {
+      receiveFootprint(owner, { id: rumor.getEventHash(), pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
       return null;
     }
     if (!DM_KINDS.has(kind)) {
@@ -1153,6 +1159,8 @@ async function deliver(
   recipients: string[],
   fresh: boolean,
   onDelivered?: (relays: string[]) => void,
+  /** selfCopy：自分宛ての控えも送る（既定）。wrapTags：外の封筒に足すタグ */
+  opts: { selfCopy?: boolean; wrapTags?: string[][] } = {},
 ): Promise<Map<string, string>> {
   const signer = ndk.signer;
   if (!signer) throw new Error("署名方式でログインすると使えます");
@@ -1174,7 +1182,9 @@ async function deliver(
     }
     let wrap: NDKEvent;
     try {
-      wrap = await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: to }), signer));
+      // NDK は渡したタグの配列にそのまま p を足すので、宛先ごとに写す
+      const params = opts.wrapTags ? { wrapTags: opts.wrapTags.map((t) => [...t]) } : undefined;
+      wrap = await withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: to }), signer, params));
     } catch (e) {
       // 署名アプリが返事をしないなら、残りの人も同じなので待たない
       for (const r of recipients.slice(i)) failures.set(r, reasonText(e));
@@ -1190,7 +1200,7 @@ async function deliver(
       }),
     );
   }
-  if (!recipients.includes(owner) && failures.size < recipients.length) {
+  if (opts.selfCopy !== false && !recipients.includes(owner) && failures.size < recipients.length) {
     void withSignerTimeout(giftWrap(rumor, ndk.getUser({ pubkey: owner }), signer))
       .then((toSelf) => {
         markMine(owner, toSelf.id);
@@ -1243,6 +1253,14 @@ export async function sendPrivateStory(rumor: NDKEvent, recipients: string[]): P
   const owner = useDmStore.getState().owner;
   if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
   return deliver(rumor, owner, recipients, false);
+}
+
+/** 足あと（footprints.ts の leaveFootprint で作った rumor）を、見た人にだけ封をして送る。自分宛ての控えは送らない */
+export async function sendFootprint(rumor: NDKEvent, to: string, wrapTags: string[][]): Promise<boolean> {
+  const owner = useDmStore.getState().owner;
+  if (!owner || !ndk.signer || rumor.pubkey !== owner) return false;
+  const failures = await deliver(rumor, owner, [to], false, undefined, { selfCopy: false, wrapTags });
+  return failures.size === 0;
 }
 
 /** DM に添えるもの：返信先・暗号化した画像・送り直すときの宛先 */

@@ -105,7 +105,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     items.push({
       label: saved ? "ブックマークを外す" : "ブックマーク",
       icon: "bookmark",
-      hint: saved ? undefined : "メニュー →「いいね・ブックマーク」から見られます",
+      hint: saved ? undefined : "メニューの「ブックマーク」から見られます",
       onPress: () => runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました"),
     });
     if (mine) {

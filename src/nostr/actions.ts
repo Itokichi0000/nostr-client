@@ -352,31 +352,6 @@ export function setFollow(
 }
 
 /**
- * まとめてフォローする（フォローパックなど）。1 つの kind 3 に足すので、署名は 1 回。ほかは setFollow と同じ決まり
- */
-export function followMany(current: NDKEvent | undefined, targets: string[], { startEmpty = false }: { startEmpty?: boolean } = {}): Promise<number> {
-  const run = followQueue.catch(() => {}).then(async () => {
-    requireSigner();
-    const me = ndk.signer?.pubkey;
-    if (!me) throw new NotSignedInError();
-    const fetched = await fetchLatestContacts(me);
-    let base = newest(await genuine([current, lastContacts, fetched.event], me));
-    if (!base && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
-    if (!base && fetched.answered) throw new NoContactsError();
-    if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
-    const have = new Set(base.tags.filter((t) => t[0] === "p").map((t) => t[1]));
-    const add = [...new Set(targets)].filter((t) => t !== me && !have.has(t) && /^[0-9a-f]{64}$/.test(t));
-    if (add.length === 0) return 0;
-    const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags: [...base.tags, ...add.map((p) => ["p", p])] });
-    await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
-    lastContacts = next;
-    return add.length;
-  });
-  followQueue = run;
-  return run;
-}
-
-/**
  * ミュート一覧（NIP-51 kind 10000、ほかのアプリと共有）から人を外す。最新の一覧をもとに、その人の p タグだけを消す。
  * ほかのタグや、暗号化された非公開の部分（content）はそのまま残す
  */

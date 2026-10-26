@@ -14,6 +14,7 @@ import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
+import { useNewFootprints } from "@/nostr/footprints";
 import { MENU_SECTIONS } from "./menu/menuItems";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
@@ -70,6 +71,7 @@ function SideNav() {
   const compose = canSign ? () => router.push("/compose") : explainReadonly;
   const alerts = useNewAlertCount();
   const dms = useUnreadTotal();
+  const footprints = useNewFootprints(useAccount((s) => s.pubkey));
   const items: NavItem[] = [
     { path: "/", label: "ホーム", icon: "home" },
     { path: "/alerts", label: "通知", icon: "bell", badge: alerts },
@@ -77,11 +79,14 @@ function SideNav() {
     { path: "/search", label: "さがす", icon: "search" },
     { path: "/highlights", label: "ハイライト", icon: "trending" },
     { path: "/web", label: "Web", icon: "globe" },
+    { path: "/saved", label: "ブックマーク", icon: "bookmark" },
     { path: "/me", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];
   // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
-  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items).filter((m) => !m.phoneOnly && !items.some((i) => i.path === m.path));
+  const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items)
+    .filter((m) => !m.phoneOnly && !items.some((i) => i.path === m.path))
+    .map((m) => ({ path: m.path, label: m.label, icon: m.icon, badge: m.badge === "footprints" ? footprints : undefined }));
   const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
   const [openMore, setOpenMore] = useState(false);
   const showMore = openMore || more.some(isActive);

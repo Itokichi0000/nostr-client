@@ -1,5 +1,5 @@
-// 自分がいいね（リアクション、kind 7）した投稿。「いいね・ブックマーク」の画面で使う。
-// 自分のリアクションの新しいほうから READ_LIMIT 件を読み、取り消したもの（kind 5 の e タグ）は除く
+// その人がいいね（リアクション、kind 7）した投稿。プロフィールの「いいね」タブで使う（自分のものも、ほかの人のものも）。
+// その人のリアクションの新しいほうから READ_LIMIT 件を読み、取り消したもの（kind 5 の e タグ）は除く
 import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useEffect, useState } from "react";
 

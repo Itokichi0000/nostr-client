@@ -33,6 +33,7 @@ import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, use
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
+import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
@@ -371,6 +372,7 @@ export default function SettingsScreen() {
           forgetDms(pubkey);
           forgetScheduled(pubkey);
           forgetStories(pubkey);
+          forgetFootprints(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
         },
@@ -392,6 +394,7 @@ export default function SettingsScreen() {
             forgetDms(me);
             forgetScheduled(me);
             forgetStories(me);
+            forgetFootprints(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
@@ -499,6 +502,12 @@ export default function SettingsScreen() {
                 hint="リンクだけの投稿で、ページの題名と画像を出す（相手のサイトに接続します）"
                 value={prefs.linkPreviews}
                 onChange={prefs.setLinkPreviews}
+              />
+              <OnOff
+                label="足あとを残す"
+                hint="ほかの人のプロフィールを 3 秒ほど見ると、その人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）"
+                value={prefs.leaveFootprints}
+                onChange={prefs.setLeaveFootprints}
               />
               <OnOff
                 label="フォローの TL に返信も出す"

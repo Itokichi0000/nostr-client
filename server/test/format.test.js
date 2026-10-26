@@ -56,6 +56,11 @@ test("DM は本文を載せない", () => {
   assert.deepEqual(m, { type: "dm", title: "新しいDMが届きました", body: "本文はアプリを開くと表示されます", url: "/dm" });
 });
 
+test("アプリの足あと（k タグの付いた封筒）は DM として知らせない", () => {
+  const footprint = ev(1059, { content: "暗号文", pubkey: "f".repeat(64), tags: [["k", "2771"], ["p", ME]] });
+  assert.equal(buildMessage(footprint, ME, lookup), null);
+});
+
 test("snippet は改行をつめて切る", () => {
   assert.equal(snippet("あ\nい  う", 10), "あ い う");
   assert.equal(snippet("1234567890abc", 10), "1234567890…");
