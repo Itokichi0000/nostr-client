@@ -19,6 +19,11 @@ export type DesktopBridge = {
   onNavigate: (fn: (route: string) => void) => () => void;
   /** 予約送信の数。あるあいだは、ウインドウを閉じても裏で動き続け、Mac に休ませない（古い版の Mac アプリにはない） */
   setScheduled?: (count: number) => void;
+  /**
+   * Blossom サーバーへの PUT /upload を、アプリ本体（main プロセス）から送る（サーバーの CORS に左右されない。古い版の Mac アプリにはない）。
+   * status は返事の番号（つながらなかったら 0）
+   */
+  blossomUpload?: (req: { base: string; auth: string; mime: string; hash: string; bytes: Uint8Array }) => Promise<{ status: number; reason: string; body: string }>;
 };
 
 export function desktop(): DesktopBridge | null {

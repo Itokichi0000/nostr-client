@@ -7,7 +7,9 @@
 // Touch ID と Mac の通知センターは Mac の実機でしか確かめられない（ここでは、鍵をキーチェーン相当で暗号化して保存すること・
 // Mac 版に通知を頼んだこと・Dock の数を確かめる）
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +112,7 @@ async function launch(userData) {
       NOROSHI_APP_DIR: APP_DIR,
       NOROSHI_USER_DATA: userData,
       ELECTRON_DISABLE_SECURITY_WARNINGS: "1",
+      NOROSHI_ALLOW_LOCAL_BLOSSOM: "1",
       ...(process.platform === "linux" ? { NOROSHI_TEST_BASIC_KEYS: "1" } : {}),
     },
   });
@@ -226,6 +229,60 @@ test("Mac 版：見ていないあいだに届いた DM を Mac の通知で知�
   if (notes.some((n) => n.body.includes("こっそり届いた本文"))) throw new Error("通知に DM の本文を出している");
 });
 
+/**
+ * ブラウザ向けの許可（CORS）を出さず、暗号化したファイルの種類（application/octet-stream）を 415 で断る Blossom サーバーのまね
+ * （2026-10-27 本人の報告：blossom.band は 415、blossom.primal.net は「つながりませんでした」）
+ */
+const BLOSSOM_PORT = 8790;
+const blossomFiles = new Map();
+const blossomTypes = [];
+function startBlossom() {
+  const server = http.createServer((req, res) => {
+    if (req.method === "PUT" && req.url === "/upload") {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const type = req.headers["content-type"];
+        blossomTypes.push(type);
+        if (type === "application/octet-stream") {
+          res.writeHead(415, { "x-reason": "unsupported media type" });
+          return res.end();
+        }
+        const body = Buffer.concat(chunks);
+        const hash = createHash("sha256").update(body).digest("hex");
+        blossomFiles.set(hash, body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ url: `http://localhost:${BLOSSOM_PORT}/${hash}`, sha256: hash, size: body.length, type }));
+      });
+      return;
+    }
+    const file = blossomFiles.get((req.url ?? "").slice(1).split(".")[0]);
+    res.writeHead(file ? 200 : 404, { "access-control-allow-origin": "*" });
+    res.end(file ?? "");
+  });
+  return new Promise((r) => server.listen(BLOSSOM_PORT, () => r(server)));
+}
+
+test("Mac 版：CORS を出さず、暗号化したファイルを 415 で断るサーバーにも、DM の写真を置いて送れる", async ({ page }) => {
+  const me = user("desktop-dmimg-me");
+  const peer = user("desktop-dmimg-peer");
+  await publish(peer, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: peer.name }) });
+  await publish(peer, { kind: 10050, tags: [["relay", RELAY]] });
+  await page.evaluate((port) => localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { mediaServer: `http://localhost:${port}` }, version: 1 })), BLOSSOM_PORT);
+  await page.reload();
+  await loginWithKey(page, me);
+  await page.goto(`${ORIGIN}/dm/${peer.pk}`);
+  await until(() => visible(page, "暗号化された会話（NIP-17）"), "会話が開かない");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を送る（暗号化）").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-192.png"));
+  await until(() => visible(page, "送信済み"), "写真を送っても「送信済み」にならない", 30_000);
+  if (await visible(page, /送れませんでした/)) throw new Error("送れなかった");
+  if (!blossomTypes.includes("application/octet-stream") || !blossomTypes.includes("image/png")) throw new Error(`415 のあと、写真の種類で送り直していない：${JSON.stringify(blossomTypes)}`);
+  if (blossomFiles.size === 0) throw new Error("サーバーに置かれていない");
+  const wraps = await query({ kinds: [1059], "#p": [peer.pk] });
+  if (wraps.length === 0) throw new Error("相手に DM が届いていない");
+});
+
 // ─── 実行 ─────────────────────────────────────────────────
 
 async function main() {
@@ -242,6 +299,7 @@ async function main() {
     });
   }
   const relayProc = await startRelay();
+  const blossomServer = await startBlossom();
   socket = new WebSocket(RELAY);
   await new Promise((r) => socket.on("open", r));
   let failed = 0;
@@ -270,6 +328,7 @@ async function main() {
   }
   socket.close();
   relayProc.kill();
+  blossomServer.close();
   log(failed === 0 ? "\nすべて通りました" : `\n${failed} 件が通りませんでした`);
   process.exit(failed === 0 ? 0 : 1);
 }

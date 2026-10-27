@@ -5,6 +5,7 @@
 // - 公開中の Web 版と同じ CSP を付ける（vercel.json から読む）。アプリの中にほかのサイトは開かない
 // - 秘密鍵は safeStorage（暗号化の鍵は Mac のキーチェーンが持つ）で暗号化して保存し、取り出すときに Touch ID で確かめる。
 //   暗号化できない環境では保存しない（平文では置かない）
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -20,6 +21,7 @@ const {
   shell,
   systemPreferences,
   ipcMain,
+  net,
 } = require("electron");
 
 const SCHEME = "app";
@@ -309,6 +311,60 @@ ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
 
 ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
   await fs.promises.rm(keyFile(pubkey), { force: true });
+}));
+
+// ─── 写真・動画のアップロード（Blossom） ─────────────────────
+// 画面から送ると、サーバーがブラウザ向けの許可（CORS）を出していないときに失敗する（app://noroshi からの PUT）。
+// ここ（アプリ本体）から送れば CORS に左右されない。送れるのは https の公開の場所の /upload への PUT だけ
+
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 120_000;
+/** 家の中・このパソコンを指す名前（そこへは送らない） */
+const PRIVATE_HOST = /^(localhost|.*\.local|.*\.internal|.*\.lan|127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i;
+
+function blossomBase(base) {
+  if (typeof base !== "string" || base.length > 512) return null;
+  let url;
+  try {
+    url = new URL(base);
+  } catch {
+    return null;
+  }
+  // 自動の確認だけは、同じパソコンの http を許す（作ったアプリでは読まない）
+  const local = testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1" && url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
+  if (!local && (url.protocol !== "https:" || PRIVATE_HOST.test(url.hostname))) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
+  const { base, auth, mime, hash, bytes } = req ?? {};
+  const root = blossomBase(base);
+  if (!root) throw new Error("アップロード先の URL が正しくありません（https の公開のサーバーだけ）");
+  if (typeof auth !== "string" || auth.length > 16384 || !/^[A-Za-z0-9+/=]+$/.test(auth)) throw new Error("認可の形が正しくありません");
+  if (typeof mime !== "string" || mime.length > 100 || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(mime)) throw new Error("ファイルの種類が正しくありません");
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAX_UPLOAD_BYTES) throw new Error("ファイルが大きすぎます");
+  if (typeof hash !== "string" || !HEX64.test(hash) || crypto.createHash("sha256").update(bytes).digest("hex") !== hash) {
+    throw new Error("ファイルのハッシュが合いません");
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT_MS);
+  try {
+    const res = await net.fetch(`${root}/upload`, {
+      method: "PUT",
+      headers: { Authorization: `Nostr ${auth}`, "Content-Type": mime, "X-SHA-256": hash },
+      body: bytes,
+      // 転送（redirect）は受けない（家の中の機械へ回されないように）
+      redirect: "error",
+      signal: abort.signal,
+    });
+    const body = (await res.text().catch(() => "")).slice(0, 65536);
+    return { status: res.status, reason: (res.headers.get("x-reason") ?? "").slice(0, 300), body };
+  } catch (e) {
+    return { status: 0, reason: abort.signal.aborted ? "timeout" : String(e?.message ?? e).slice(0, 200), body: "" };
+  } finally {
+    clearTimeout(timer);
+  }
 }));
 
 // ─── Dock の数と通知 ─────────────────────────────────────
