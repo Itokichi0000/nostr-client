@@ -4,6 +4,7 @@ import { NDKZapper, type NDKEvent, type NDKUser } from "@nostr-dev-kit/ndk";
 import { NDKNWCWallet } from "@nostr-dev-kit/wallet";
 import { create } from "zustand";
 
+import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { secrets } from "@/lib/secrets";
@@ -254,6 +255,8 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
 
   onStep?.("done");
   if ("kind" in target) bumpZapStats(target.id, sats);
+  // 支払いが済んでから、広場に稲妻を出す（失敗・取り消しでは出さない）
+  emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats, at: Date.now() });
   // 残高の取り直しは待たない
   void refreshBalance();
 }

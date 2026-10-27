@@ -3320,6 +3320,148 @@ test("小さな iPhone の幅：メニューから機能を開け、設定はま
   return page;
 });
 
+test("広場：フォローの人がアバターになって投稿を吹き出しにし、押すと近づいて話しかけ、その返信が Nostr のスレッドに上がる", async () => {
+  const me = user("e2e-plaza-me");
+  const a = user("e2e-plaza-a");
+  const b = user("e2e-plaza-b");
+  const c = user("e2e-plaza-c");
+  await Promise.all([profile(me), profile(a), profile(b), profile(c)]);
+  const postA = await note(a, "広場のみなさん、こんにちは。今日は焚き火日和", 120);
+  await note(b, "ベンチでひとやすみ", 60);
+  // コミュニティ（NIP-72）への投稿（kind 1111）。返信は NIP-22 のコメントになる
+  const coord = `34550:${c.pk}:e2e-plaza-room`;
+  const postC = await publish(c, {
+    kind: 1111,
+    created_at: now() - 30,
+    content: "広場のコミュニティからです",
+    tags: [["A", coord, ""], ["a", coord, ""], ["K", "34550"], ["k", "34550"], ["P", c.pk], ["p", c.pk]],
+  });
+  await contacts(me, [a, b, c]);
+  // c のコミュニティに参加している（ホームの「コミュニティ」のフィード）
+  await publish(me, { kind: 10004, tags: [["a", coord]] });
+  const page = await open(me, { prefs: { homeFeeds: ["japanese", "communities"] } });
+  // 初めはいつものタイムライン
+  await until(() => visible(page, "ベンチでひとやすみ"), "タイムラインに投稿が出ない", 15_000);
+  await page.getByRole("tab", { name: "広場", exact: true }).click();
+  await until(() => visible(page, "フォローの広場 · 2 人"), "広場にフォローの 2 人が集まらない", 15_000);
+  // 1 人 1 人が、その人の投稿の吹き出しになっている（公開鍵とアバターと吹き出しが対応している）
+  await page.getByLabel("e2e-plaza-a：広場のみなさん、こんにちは。今日は焚き火日和").waitFor({ timeout: 10_000 });
+  await page.getByLabel("e2e-plaza-b：ベンチでひとやすみ").waitFor({ timeout: 10_000 });
+  if ((await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").count()) !== 1) throw new Error("同じ人のアバターが 1 つではない");
+  await page.getByLabel("自分（押すと広場で話す）").waitFor();
+  // ほかの人の動きは演出だと書いてある
+  await page.getByRole("button", { name: /フォローの広場/ }).click();
+  await until(() => visible(page, /動きは演出/), "演出だという説明が出ない");
+
+  // a を押すと、自分が a のそばまで歩いていき、着いたら会話が開く
+  await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").click();
+  await until(() => visible(page, "近づいて話しかけています"), "近づいても会話が開かない", 10_000);
+  await sleep(400);
+  const center = async (label) => {
+    const box = await page.getByLabel(label).boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height };
+  };
+  const [pSelf, pA] = [await center("自分（押すと広場で話す）"), await center("e2e-plaza-a（押すと近づいて話しかける）")];
+  const gap = Math.hypot(pSelf.x - pA.x, pSelf.y - pA.y);
+  if (gap > 90) throw new Error(`自分が相手のそばまで歩いていない（${Math.round(gap)}px）`);
+  // 2 人が会話のパネルに隠れず、広場の見えているところにいる（広場の端の人に話しかけても）
+  await until(async () => {
+    const panel = await page.getByLabel("e2e-plaza-a との会話").boundingBox();
+    const area = await page.getByLabel("フォローの広場", { exact: true }).boundingBox();
+    const a1 = await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").boundingBox();
+    const s1 = await page.getByLabel("自分（押すと広場で話す）").boundingBox();
+    return [a1, s1].every((b) => b.y >= area.y - 4 && b.y + b.height <= panel.y + 4);
+  }, "話している 2 人が会話のパネルの下に隠れている", 4000);
+  if (!(await visible(page, "まだだれも返信していません"))) throw new Error("会話の欄が出ない");
+
+  // 話しかける → 返信が NIP-10 の返信として上がる
+  await page.getByLabel("e2e-plaza-a に話しかける").fill("広場から話しかけています");
+  await page.getByRole("button", { name: "返信を送る" }).click();
+  let reply;
+  await until(async () => {
+    reply = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "広場から話しかけています");
+    return !!reply;
+  }, "返信がリレーに届かない");
+  if (!reply.tags.some((t) => t[0] === "e" && t[1] === postA.id && t[3] === "root")) throw new Error(`返信が元の投稿を指していない：${JSON.stringify(reply.tags)}`);
+  if (!reply.tags.some((t) => t[0] === "p" && t[1] === a.pk)) throw new Error("返信に相手の p タグがない");
+  // 自分の頭の上に吹き出しが出て、会話の欄にも並ぶ
+  await page.getByLabel(/^あなた|自分（押すと/).first().waitFor();
+  await until(() => visible(page, "広場から話しかけています"), "送った言葉が広場に出ない");
+  await until(async () => (await page.getByLabel(/^e2e-plaza-me：広場から話しかけています/).count()) > 0, "自分の吹き出しに出ない");
+
+  // 広場の投稿の取り先を「コミュニティ」に替えると、コミュニティの人が集まる。
+  // コミュニティの投稿（kind 1111）の人に話しかける → NIP-22 のコメント（kind 1111）。スレッドの元（コミュニティ）を保つ
+  await page.getByRole("button", { name: "会話を閉じる" }).click();
+  await page.getByRole("tab", { name: "コミュニティ", exact: true }).click();
+  await until(() => visible(page, "コミュニティの広場 · 1 人"), "コミュニティの広場に人が集まらない", 15_000);
+  await page.getByLabel("e2e-plaza-c（押すと近づいて話しかける）").click();
+  await until(() => visible(page, "近づいて話しかけています"), "c との会話が開かない", 10_000);
+  await page.getByLabel("e2e-plaza-c に話しかける").fill("コミュニティにも返信");
+  await page.getByRole("button", { name: "返信を送る" }).click();
+  let comment;
+  await until(async () => {
+    comment = (await query({ kinds: [1111], authors: [me.pk] })).find((e) => e.content === "コミュニティにも返信");
+    return !!comment;
+  }, "コメント（kind 1111）がリレーに届かない");
+  const has = (...t) => comment.tags.some((x) => t.every((v, i) => x[i] === v));
+  if (!has("A", coord) || !has("K", "34550") || !has("P", c.pk) || !has("e", postC.id) || !has("k", "1111") || !has("p", c.pk))
+    throw new Error(`NIP-22 の root と parent が違う：${JSON.stringify(comment.tags)}`);
+  if (comment.tags.some((t) => t[0] === "e" && t[3] === "root")) throw new Error("kind 1111 に NIP-10 の印が入っている");
+
+  // 通常のスレッドの画面でも読める
+  await page.goto(`${BASE}/thread/${postA.id}`);
+  await until(() => visible(page, "広場から話しかけています"), "スレッドに広場からの返信が出ない", 15_000);
+  // タイムラインに戻せる
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "タイムライン", exact: true }).click();
+  await page.getByRole("tab", { name: "フォロー", exact: true }).click();
+  await until(() => visible(page, "ベンチでひとやすみ"), "タイムラインに戻らない");
+  if ((await page.getByLabel("自分（押すと広場で話す）").count()) > 0) throw new Error("タイムラインに戻しても広場が残っている");
+  return page;
+});
+
+test("広場：だれもフォローしていなくても開け、案内が出る。リアクションが届くと、その人のまわりに ♥ が出る", async () => {
+  const lonely = user("e2e-plaza-lonely");
+  await profile(lonely);
+  const page = await open(lonely, { prefs: { homeView: "plaza" } });
+  await until(() => visible(page, /まだ誰もフォローしていません/), "フォローがないときの案内が出ない", 15_000);
+  await page.getByLabel("自分（押すと広場で話す）").waitFor();
+  // 地面を押すと、自分がそこへ歩く
+  await sleep(800);
+  const before = await page.getByLabel("自分（押すと広場で話す）").boundingBox();
+  await page.mouse.click(before.x - 90, before.y + 60);
+  await until(async () => {
+    const after = await page.getByLabel("自分（押すと広場で話す）").boundingBox();
+    return Math.hypot(after.x - before.x, after.y - before.y) > 40;
+  }, "地面を押しても、自分がそこへ歩かない");
+  // 「話す」：広場から投稿すると、自分の吹き出しになり、ふつうの投稿（返信ではない）として上がる
+  await page.getByRole("button", { name: "広場で話す", exact: true }).click();
+  await page.getByLabel("広場でひとこと（Nostr に投稿されます）").fill("ひとりの広場でつぶやく");
+  await page.getByRole("button", { name: "広場に投稿する" }).click();
+  let said;
+  await until(async () => {
+    said = (await query({ kinds: [1], authors: [lonely.pk] })).find((e) => e.content === "ひとりの広場でつぶやく");
+    return !!said;
+  }, "広場から話した投稿がリレーに届かない");
+  if (said.tags.some((t) => t[0] === "e")) throw new Error("広場で話した投稿が返信になっている");
+  await until(async () => (await page.getByLabel(/^e2e-plaza-lonely：ひとりの広場でつぶやく/).count()) > 0, "話した言葉が自分の吹き出しに出ない");
+
+  const me = user("e2e-plaza-heart");
+  const friend = user("e2e-plaza-friend");
+  await Promise.all([profile(me), profile(friend)]);
+  await note(friend, "ハートをください", 30);
+  await contacts(me, [friend]);
+  const page2 = await open(me, { prefs: { homeView: "plaza" } });
+  await page2.getByLabel("e2e-plaza-friend（押すと近づいて話しかける）").click();
+  await until(() => visible(page2, "近づいて話しかけています"), "会話が開かない", 10_000);
+  // 会話のパネルの ＋ を長押しすると、すぐ ❤️（いつもの投稿の操作と同じ）
+  await page2.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(async () => (await query({ kinds: [7], authors: [me.pk] })).length > 0, "リアクションがリレーに届かない");
+  await until(async () => (await page2.getByTestId("plaza-fx-heart").count()) > 0, "♥ の演出が出ない", 5000);
+  await page.close();
+  return page2;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

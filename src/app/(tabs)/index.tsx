@@ -14,11 +14,13 @@ import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { NoteList } from "@/components/NoteList";
+import { Plaza } from "@/components/plaza/Plaza";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
 import { useRelayCount } from "@/hooks/useRelayCount";
+import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { knownEmptyContacts } from "@/nostr/actions";
@@ -146,12 +148,44 @@ const noReplies = (e: NDKEvent) => {
   return to.length === 0 || to.every((p) => p === e.pubkey);
 };
 
+/** ホームの見せ方の切り替え：いつものタイムラインと、投稿をアバターの吹き出しにして並べる広場 */
+function ViewToggle() {
+  const view = usePrefs((s) => s.homeView);
+  const setView = usePrefs((s) => s.setHomeView);
+  const item = (id: "timeline" | "plaza", icon: "list" | "users", label: string) => {
+    const on = view === id;
+    return (
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: on }}
+        accessibilityLabel={label}
+        hitSlop={4}
+        onPress={() => {
+          if (on) return;
+          feedback.tap();
+          setView(id);
+        }}
+        className={`h-[26px] w-[30px] items-center justify-center rounded-full ${on ? "bg-accent" : ""}`}
+      >
+        <Icon name={icon} size={15} color={on ? "#ffffff" : undefined} tone="sub" weight={2.4} />
+      </Pressable>
+    );
+  };
+  return (
+    <View accessibilityRole="tablist" className="h-[32px] flex-row items-center gap-[2px] rounded-full bg-chip px-[3px]">
+      {item("timeline", "list", "タイムライン")}
+      {item("plaza", "users", "広場")}
+    </View>
+  );
+}
+
 export default function FeedScreen() {
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const relays = useRelayCount();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
+  const homeView = usePrefs((s) => s.homeView);
   const globalRelay = usePrefs((s) => s.globalRelay);
   const lists = usePeopleLists(me);
   const followedTags = useFollowedTags();
@@ -255,6 +289,12 @@ export default function FeedScreen() {
     useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
   }, [chipsKey]);
   const chips = arrangeChips(allChips, homeFeeds);
+  const plaza = homeView === "plaza" && !(feed === "trend" && trending.error);
+  // 広場には新着をそのまま流す（タイムラインのように、読み進めているあいだ溜めておくことはしない）
+  const { setFrozen } = notes;
+  useEffect(() => {
+    if (plaza) setFrozen(false);
+  }, [plaza, setFrozen]);
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
   const activeRelays = useActiveRelays((s) => s.urls.length);
   const total = Math.max(activeRelays, relays, 1);
@@ -270,15 +310,18 @@ export default function FeedScreen() {
         lit={Math.min(relays, total)}
         total={total}
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="さがす"
-            hitSlop={8}
-            onPress={() => router.push("/search")}
-            className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
-          >
-            <Icon name="search" size={17} tone="fg" weight={2.3} />
-          </Pressable>
+          <>
+            <ViewToggle />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="さがす"
+              hitSlop={8}
+              onPress={() => router.push("/search")}
+              className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
+            >
+              <Icon name="search" size={17} tone="fg" weight={2.3} />
+            </Pressable>
+          </>
         }
       />
       <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
@@ -290,6 +333,19 @@ export default function FeedScreen() {
           </Txt>
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
+      ) : plaza ? (
+        <Plaza
+          source={{ key: feed, label: chips.find((c) => c.id === feed)?.label ?? "フォロー", events: notes.events, ready: notes.eose || waited }}
+          emptyText={
+            feed === "follow"
+              ? follows.size === 0
+                ? "まだ誰もフォローしていません。人をフォローすると、その人たちがここに集まります"
+                : "フォロー中の人の投稿がまだありません"
+              : "この広場にはまだ投稿がありません"
+          }
+          emptyAction={feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined}
+          emptySecondary={feed === "follow" ? { label: "日本語の広場を見る", icon: "globe", onPress: () => setFeed("japanese") } : undefined}
+        />
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (

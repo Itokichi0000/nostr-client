@@ -16,6 +16,7 @@ import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
+import { emitPlazaFx } from "@/lib/plazaFx";
 import { markReacted } from "@/lib/reactionFx";
 
 export class NotSignedInError extends Error {
@@ -52,6 +53,31 @@ function replyTags(parent: NDKEvent, me: string | undefined): NDKTag[] {
   return tags;
 }
 
+/**
+ * NIP-22 のコメント（kind 1111）のタグ。kind 1 以外（コミュニティの投稿 1111・写真 20・投票 1068 など）への返信に使う。
+ * 大文字（E / A / I・K・P）はいちばん上（スレッドの元）、小文字（e・k・p）はすぐ上の親。
+ * 親がコメント（1111）なら、親の大文字のタグをそのまま写して、スレッドの元を保つ
+ */
+export function commentTags(parent: NDKEvent): NDKTag[] {
+  const hint = parent.relay?.url ?? "";
+  const rootScope = parent.kind === NDKKind.GenericReply ? parent.tags.filter((t) => ["A", "E", "I", "K", "P"].includes(t[0]) && t[1]) : [];
+  const tags: NDKTag[] =
+    rootScope.some((t) => t[0] === "A" || t[0] === "E" || t[0] === "I") && rootScope.some((t) => t[0] === "K")
+      ? rootScope.map((t) => [...t])
+      : [
+          // 親がスレッドの元（またはスレッドの元が読めないコメント）なら、親を元にする
+          parent.isParamReplaceable() ? ["A", parent.tagId(), hint, parent.pubkey] : ["E", parent.id, hint, parent.pubkey],
+          ["K", String(parent.kind)],
+          ["P", parent.pubkey],
+        ];
+  if (parent.isParamReplaceable()) tags.push(["a", parent.tagId(), hint, parent.pubkey]);
+  tags.push(["e", parent.id, hint, parent.pubkey], ["k", String(parent.kind)], ["p", parent.pubkey]);
+  return tags;
+}
+
+/** kind 1 以外への返信は、NIP-22 のコメント（kind 1111）にする（NIP-10 の kind 1 の返信は kind 1 にだけ使う） */
+export const isCommentTarget = (parent: NDKEvent) => parent.kind !== NDKKind.Text;
+
 /** 本文のハッシュタグ（NIP-24 では t タグは小文字にする。NDK は大文字のまま付けるので自分で付ける） */
 const HASHTAG = /(?<=\s|^)#([^\s!@#$%^&*()=+./,[{\]};:'"?><]+)/g;
 function hashtagTags(content: string): NDKTag[] {
@@ -84,10 +110,11 @@ export async function signNote(
   kind: number = NDKKind.Text,
 ): Promise<NDKEvent> {
   if (!as) requireSigner();
-  const event = new NDKEvent(ndk, { kind });
+  const comment = !!replyTo && kind === NDKKind.Text && isCommentTarget(replyTo);
+  const event = new NDKEvent(ndk, { kind: comment ? NDKKind.GenericReply : kind });
   event.content = normalizeMentions(content.trim());
   if (at) event.created_at = at;
-  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
+  if (replyTo) event.tags.push(...(comment ? commentTags(replyTo) : replyTags(replyTo, (as ?? ndk.signer)?.pubkey)));
   event.tags.push(...hashtagTags(event.content));
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
@@ -160,6 +187,8 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
       mine: Object.hasOwn(s.mine, label) ? { ...s.mine, [label]: { id: reaction.id, content } } : s.mine,
       emojiUrls: emoji ? { ...s.emojiUrls, [label]: emoji.url } : s.emojiUrls,
     }));
+    // リレーが受け取ってから、広場に♥を出す（失敗したときは出さない）
+    emitPlazaFx({ kind: "react", eventId: target.id, pubkey: target.pubkey, label, at: Date.now() });
   } catch (e) {
     bumpStats(target.id, (s) => {
       const mine = withoutKey(s.mine, label);

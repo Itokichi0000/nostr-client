@@ -2,6 +2,7 @@
 //
 //   npm run soak                 … 6 分（npm run e2e で作った .e2e-dist を使う。先に一度 npm run e2e を通す）
 //   npm run soak -- --minutes=15 … 長さを変える
+//   npm run soak -- --plaza      … ホームを「広場」にして動かす（歩き回るアバターと吹き出しが重くならないか）
 //
 // フォローしている 30 人が投稿し続け、いいね・返信・DM も届き続けるなかで、ホーム・通知・DM・スレッドを行き来する。
 // 30 秒ごとに「メモリ（GC のあと）・画面の部品の数・聞き手の数・リレーに開いている購読の数・忙しさ」を記録し、
@@ -23,6 +24,8 @@ const DIST = process.env.SOAK_DIST ? path.resolve(process.env.SOAK_DIST) : path.
 const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(10);
 /** --idle：画面を操作せず、ホームの先頭で新着を受け続けるだけ（開いたまま置いておくと重くなるかを見る） */
 const IDLE = process.argv.includes("--idle");
+/** --plaza：ホームを「広場」（アバターと吹き出し）にして動かす */
+const PLAZA = process.argv.includes("--plaza");
 const RELAY_PORT = 7781;
 const WEB_PORT = 8783;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
@@ -121,7 +124,8 @@ async function main() {
     const ck = nip44.getConversationKey(me.sk, a[0]);
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
-  await ctx.addInitScript(() => {
+  await ctx.addInitScript((plaza) => {
+    if (plaza && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { homeView: "plaza" }, version: 1 }));
     const c = (m) => (...a) => window.__nip07(m, a);
     window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
     // 長い処理（50ms 以上）の合計を数える
@@ -131,7 +135,7 @@ async function main() {
         for (const e of list.getEntries()) window.__long += e.duration;
       }).observe({ type: "longtask", buffered: true });
     } catch {}
-  });
+  }, PLAZA);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
