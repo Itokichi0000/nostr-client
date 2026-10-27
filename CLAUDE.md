@@ -1136,6 +1136,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - FlashList は `ListGuard` で包む（10-27）。`ListGuard` は Web 版で、ほかの画面・タブを開いているあいだ中身を React の `Activity`（hidden）で止める。隠れた FlashList は高さ 0 で全部の行を描いていた。新しい一覧も `ListGuard` で包めばこれが効く
+- 隠れているあいだ（Activity）は FlashList が「捨てた」状態になり、そのまま一覧が減ると、もうない行の keyExtractor を呼んでエラーの画面になっていた（2026-10-27 本人の報告、Mac アプリ）。`lib/flashListFix.ts`（`ListGuard` が読み込む）が直している。FlashList を上げたら、自動の確認「隠れた通知の一覧が減っても」が通るかを見る
 - 一覧の行・小さなボタンに、ぼかした影（`boxShadow` の blur）を付けない。線で区切る。ステッカーの形の影（ぼかしなし）は、選んだ人だけ
 - 同じ投稿をいくつもの購読で聞き続けない。けむりの写真の投稿は `watchPublicStories` が 3 分ごとに読み、あいだは `useHomeDigest`（ホームの「フォロー」に届いたもの）を使う
 - 重さを調べるとき：`npm run soak:outbox -- --minutes=3 --maps --rate=3 --follows=300 --relays=20 --profile=…` と `SOAK_SHOTS=フォルダ`（30 秒ごとの画面と URL）。部品の数がはねたら、その時の画面を見る

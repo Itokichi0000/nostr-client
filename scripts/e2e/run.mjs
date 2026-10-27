@@ -920,6 +920,31 @@ test("ミュートした人のプロフィールでは投稿を隠し、「表�
   return page;
 });
 
+test("隠れた通知の一覧が減っても、エラーの画面にならない（ミュートで通知が消える）", async () => {
+  const me = user("e2e-hidden-shrink");
+  const fans = [user("e2e-hs-a"), user("e2e-hs-b"), user("e2e-hs-c")];
+  await Promise.all(fans.map(profile));
+  const mine = await note(me, "反応してね", 600);
+  await Promise.all(fans.map((u, i) => publish(u, { kind: 1, created_at: now() - 60 * (i + 1), content: `返信 ${i}`, tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] })));
+  const page = await open(me);
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(async () => (await visible(page, "返信 0")) && (await visible(page, "返信 2")), "通知が出ない");
+  // 通知の一覧は裏に隠れたまま、いちばん下の通知を出した人をミュートする（一覧が 1 つ減る）
+  // 画面の中で移る（page.goto だと読み直しになり、通知の一覧が作り直される）
+  await page.getByText("e2e-hs-c", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "今週の投稿"), "プロフィールが開かない");
+  await page.getByLabel(/^そのほかの操作（ミュート/).filter({ visible: true }).first().click();
+  await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートできない");
+  await sleep(1500);
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("隠れた通知の一覧が減って、エラーの画面になった");
+  await page.goBack();
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "返信 0"), "通知に戻ると出ない");
+  if (await visible(page, "返信 2")) throw new Error("ミュートした人の通知が残った");
+  return page;
+});
+
 test("DM の本文のリンクを押せる", async () => {
   const me = user("e2e-dm-me");
   const peer = user("e2e-dm-peer");
