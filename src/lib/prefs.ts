@@ -18,6 +18,9 @@ import {
 } from "@/theme/postLook";
 import { kv } from "./kv";
 
+/** ホームの見せ方 */
+export type HomeView = "timeline" | "plaza";
+
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 /** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
 export const MAX_ALERT_WORDS = 10;
@@ -81,6 +84,9 @@ type Prefs = {
   /** ホームの上に出すフィード（並びの順。id。list:… も入る）。「フォロー」はいつも先頭に出すので入れない */
   homeFeeds: string[];
   setHomeFeeds: (ids: string[]) => void;
+  /** ホームの見せ方：いつものタイムライン・広場（投稿をアバターの吹き出しにして並べる、components/plaza） */
+  homeView: HomeView;
+  setHomeView: (v: HomeView) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
@@ -175,6 +181,8 @@ export const usePrefs = create<Prefs>()(
       setOneTapZap: (oneTapZap) => set({ oneTapZap }),
       homeFeeds: DEFAULT_HOME_FEEDS,
       setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
+      homeView: "timeline",
+      setHomeView: (homeView) => set({ homeView }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       layout: DEFAULT_LAYOUT,
@@ -230,6 +238,7 @@ export const usePrefs = create<Prefs>()(
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
+        if (p.homeView !== undefined && p.homeView !== "timeline" && p.homeView !== "plaza") delete p.homeView;
         return {
           ...current,
           ...p,

@@ -121,7 +121,7 @@ export default function ThreadScreen() {
   }, [focus?.id, rootEvent?.id, me]);
 
   // 返信は時刻でさかのぼる一覧ではないので、まとめて取って全部出す
-  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, rootId ?? "none", undefined, {
+  const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text, NDKKind.GenericReply], "#e": [rootId] } : null, rootId ?? "none", undefined, {
     paged: false,
     limit: 500,
   });
