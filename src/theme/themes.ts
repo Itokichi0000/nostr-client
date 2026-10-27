@@ -89,6 +89,14 @@ export function withAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
+/** 2 つの色を混ぜた、透けない色（t が 0 なら a、1 なら b）。うすく色を付けた地の上で、ぼかしの色を合わせるのに使う */
+export function mixColor(a: string, b: string, t: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((x >> shift) & 255) * (1 - t) + ((y >> shift) & 255) * t);
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`;
+}
+
 export const THEME_MODES: { id: ThemeMode; label: string }[] = [
   { id: "system", label: "端末に合わせる" },
   { id: "light", label: "ライト" },

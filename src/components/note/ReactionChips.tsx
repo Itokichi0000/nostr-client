@@ -1,0 +1,324 @@
+// 投稿の下に並ぶ、押されたスタンプ（リアクション）。並べ方は 設定 → 投稿の見た目（prefs.reactionStyle）
+//   square    … 絵文字と数の四角いボタン（前の形、Misskey 風）
+//   bubble    … 丸いあめ玉の上にスタンプ、数は右上のバッジ
+//   faces     … スタンプの横に、押した人のアイコンを重ねる
+//   summary   … 多い 3 つを重ねて合計だけ。押すと全部が開く
+//   bigStamps … のろしスタンプ・文字スタンプは大きなタイル、ふつうの絵文字は小さな札
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { Image } from "expo-image";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { displayName } from "@/lib/format";
+import { justReacted } from "@/lib/reactionFx";
+import { stampByShortcode } from "@/nostr/stamps";
+import type { ReactionStyleId } from "@/theme/postLook";
+import { useTheme } from "@/theme/ThemeProvider";
+import { Avatar } from "../Avatar";
+import { Burst } from "../motion";
+import { Txt } from "../Txt";
+
+/** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
+export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
+  // のろしスタンプはアプリに同梱の絵を使う（画像の URL が付いていなくても、読み込みを待たずに出せる）
+  const stamp = stampByShortcode(label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
+  const url = stamp?.uri ?? remote;
+  if (url) {
+    return (
+      <Image
+        source={url}
+        style={{ width: size + 4, height: size + 4 }}
+        contentFit="contain"
+        transition={0}
+        accessibilityLabel={label}
+      />
+    );
+  }
+  return <Txt style={{ fontSize: size, lineHeight: size + 5 }}>{label}</Txt>;
+}
+
+/** ♥（content が + のいいね）は絵文字のハートで出す */
+export const glyphLabel = (label: string) => (label === "♥" ? "❤️" : label);
+const isImageLabel = (label: string) => /^:[a-zA-Z0-9_+-]+:$/.test(label);
+
+export type ReactionItem = {
+  label: string;
+  n: number;
+  url?: string;
+  /** 自分も押した */
+  mine: boolean;
+  /** 押した人（自分が押していれば先頭に自分） */
+  by: string[];
+};
+
+type Props = {
+  look: ReactionStyleId;
+  eventId: string;
+  items: ReactionItem[];
+  /** 全部の数（まとめて 1 行のとき） */
+  total: number;
+  /** 自分（まとめて 1 行の名前に出さない） */
+  me?: string | null;
+  onPress: (label: string) => void;
+};
+
+const a11yOf = (it: ReactionItem) => `${it.label} ${it.n}件${it.mine ? "、自分も反応済み。押すと取り消し" : "。押すと同じ絵文字で反応"}`;
+
+/** 押した瞬間に弾む（自分のものだけ） */
+function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size: number }) {
+  const { colors } = useTheme();
+  return (
+    <Burst play={it.mine} fresh={it.mine && justReacted(eventId)} color={colors.accent}>
+      <ReactionGlyph label={glyphLabel(it.label)} url={it.url} size={size} />
+    </Burst>
+  );
+}
+
+export function ReactionChips(props: Props) {
+  if (props.items.length === 0) return null;
+  switch (props.look) {
+    case "bubble":
+      return <Bubbles {...props} />;
+    case "faces":
+      return <Faces {...props} />;
+    case "summary":
+      return <Summary {...props} />;
+    case "bigStamps":
+      return <BigStamps {...props} />;
+    default:
+      return <Squares {...props} />;
+  }
+}
+
+/** 前の形：絵文字と数の四角いボタン。自分が押したものはアクセントの色の枠 */
+function Squares({ items, eventId, onPress }: Props) {
+  return (
+    <View className="flex-row flex-wrap gap-[5px]">
+      {items.map((it) => (
+        <Pressable
+          key={it.label}
+          accessibilityRole="button"
+          accessibilityLabel={a11yOf(it)}
+          onPress={() => onPress(it.label)}
+          hitSlop={3}
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+          className={`h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}
+        >
+          <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
+          <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
+            {it.n}
+          </Txt>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** ぷっくり泡：丸いあめ玉の上にスタンプ、数は右上のバッジ */
+function Bubbles({ items, eventId, onPress }: Props) {
+  const { colors, light } = useTheme();
+  return (
+    <View className="flex-row flex-wrap" style={{ gap: 9, paddingTop: 5, paddingRight: 4 }}>
+      {items.map((it) => (
+        <Pressable
+          key={it.label}
+          accessibilityRole="button"
+          accessibilityLabel={a11yOf(it)}
+          onPress={() => onPress(it.label)}
+          hitSlop={3}
+          style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.92 : 1 }] })}
+        >
+          <View
+            className="items-center justify-center rounded-full"
+            style={{
+              width: 44,
+              height: 44,
+              backgroundColor: it.mine ? colors.soft : colors.chip,
+              // 下側だけ濃くして、ぷっくりした玉に見せる
+              borderBottomWidth: 3,
+              borderBottomColor: it.mine ? colors.accent : light ? "#e3dcec" : colors.line,
+              borderWidth: it.mine ? 2 : 0,
+              borderColor: colors.accent,
+            }}
+          >
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 28 : 22} />
+          </View>
+          <View
+            className="absolute items-center justify-center rounded-full px-[5px]"
+            style={{ right: -4, top: -4, minWidth: 20, height: 20, backgroundColor: it.mine ? colors.accent : colors.fg, borderWidth: 2, borderColor: colors.panel }}
+          >
+            <Txt className="text-[10.5px] font-bold" style={{ color: colors.panel }}>
+              {it.n}
+            </Txt>
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** アイコンを少し重ねて並べる */
+export function FaceStack({ pubkeys, size }: { pubkeys: string[]; size: number }) {
+  return (
+    <View className="flex-row">
+      {pubkeys.map((p, i) => (
+        <View key={p} style={{ marginLeft: i === 0 ? 0 : -Math.round(size * 0.35), zIndex: pubkeys.length - i }}>
+          <Avatar pubkey={p} size={size} border="panel" />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** 押した人の顔：スタンプ・押した人のアイコン（3 人まで）・数 */
+function Faces({ items, eventId, onPress }: Props) {
+  return (
+    <View className="flex-row flex-wrap gap-[6px]">
+      {items.map((it) => (
+        <Pressable
+          key={it.label}
+          accessibilityRole="button"
+          accessibilityLabel={a11yOf(it)}
+          onPress={() => onPress(it.label)}
+          hitSlop={3}
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+          className={`h-[36px] flex-row items-center gap-[6px] rounded-full pl-[6px] pr-[10px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}
+        >
+          <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
+          {it.by.length > 0 ? <FaceStack pubkeys={it.by.slice(0, 3)} size={22} /> : null}
+          <Txt tone={it.mine ? "accent" : "sub"} className="text-[12.5px] font-bold">
+            {it.n}
+          </Txt>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function PersonName({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return <>{displayName(profile, pubkey)}</>;
+}
+
+/** まとめて 1 行：多い 3 つを重ねて合計の数と、押した人の名前。押すと全部が開く */
+function Summary({ items, eventId, total, me, onPress }: Props) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <View className="flex-row flex-wrap items-center gap-x-[12px] gap-y-[6px] rounded-[14px] border-[1.5px] border-dashed border-line px-[10px] py-[6px]">
+        {items.map((it) => (
+          <Pressable
+            key={it.label}
+            accessibilityRole="button"
+            accessibilityLabel={a11yOf(it)}
+            onPress={() => onPress(it.label)}
+            hitSlop={4}
+            className="flex-row items-center gap-[3px]"
+          >
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 17} />
+            <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+              {it.n}
+            </Txt>
+          </Pressable>
+        ))}
+        <Pressable accessibilityRole="button" accessibilityLabel="リアクションをたたむ" onPress={() => setOpen(false)} hitSlop={6} className="ml-auto">
+          <Txt tone="sub" className="text-[12px] font-bold">
+            たたむ
+          </Txt>
+        </Pressable>
+      </View>
+    );
+  }
+  const top = items.slice(0, 3);
+  // 名前は押した人から 2 人まで（自分は名前に出さない）
+  const names: string[] = [];
+  for (const it of items) for (const p of it.by) if (names.length < 2 && !names.includes(p) && p !== me) names.push(p);
+  const mine = items.some((it) => it.mine);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`リアクション ${total}件。押すと全部を見る`}
+      onPress={() => setOpen(true)}
+      hitSlop={3}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className={`max-w-full flex-row items-center gap-[8px] self-start rounded-full py-[4px] pl-[5px] pr-[12px] ${mine ? "bg-soft" : "bg-chip"}`}
+    >
+      <View className="flex-row">
+        {top.map((it, i) => (
+          <View
+            key={it.label}
+            className="h-[28px] w-[28px] items-center justify-center rounded-full"
+            style={{ marginLeft: i === 0 ? 0 : -8, backgroundColor: colors.panel, borderWidth: 2, borderColor: mine ? colors.soft : colors.chip, zIndex: 3 - i }}
+          >
+            <ReactionGlyph label={glyphLabel(it.label)} url={it.url} size={isImageLabel(it.label) ? 17 : 14} />
+          </View>
+        ))}
+      </View>
+      <Txt tone={mine ? "accent" : "fg"} className="text-[13px] font-bold">
+        {total}
+      </Txt>
+      {names.length > 0 ? (
+        <Txt tone="sub" className="shrink text-[11.5px] font-bold" numberOfLines={1}>
+          {names.map((p, i) => (
+            <Txt key={p} inherit>
+              {i > 0 ? "・" : ""}
+              <PersonName pubkey={p} />
+            </Txt>
+          ))}
+          {total > names.length ? " ほか" : ""}
+        </Txt>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** スタンプは大きく：画像のスタンプは大きなタイル、ふつうの絵文字は小さな札 */
+function BigStamps({ items, eventId, onPress }: Props) {
+  const big = items.filter((it) => isImageLabel(it.label));
+  const small = items.filter((it) => !isImageLabel(it.label));
+  return (
+    <View className="gap-[6px]">
+      {big.length > 0 ? (
+        <View className="flex-row flex-wrap gap-[8px]">
+          {big.map((it) => (
+            <Pressable
+              key={it.label}
+              accessibilityRole="button"
+              accessibilityLabel={a11yOf(it)}
+              onPress={() => onPress(it.label)}
+              hitSlop={3}
+              style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.94 : 1 }] })}
+              className={`w-[70px] items-center rounded-[16px] border-[1.5px] pb-[3px] pt-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-chip"}`}
+            >
+              <Glyph it={it} eventId={eventId} size={44} />
+              <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+                {it.n}
+              </Txt>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {small.length > 0 ? (
+        <View className="flex-row flex-wrap gap-[6px]">
+          {small.map((it) => (
+            <Pressable
+              key={it.label}
+              accessibilityRole="button"
+              accessibilityLabel={a11yOf(it)}
+              onPress={() => onPress(it.label)}
+              hitSlop={3}
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+              className={`h-[30px] flex-row items-center gap-[4px] rounded-full px-[9px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}
+            >
+              <Glyph it={it} eventId={eventId} size={15} />
+              <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+                {it.n}
+              </Txt>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}

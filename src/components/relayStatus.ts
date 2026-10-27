@@ -62,7 +62,7 @@ export function openRelayStatus() {
           toast(`${hostOf(s.url)} につなぎ直しています…`);
         },
       })),
-      { label: "リレーの設定", icon: "gear" as const, onPress: () => router.push("/settings") },
+      { label: "リレーの設定", icon: "gear" as const, onPress: () => router.push({ pathname: "/settings", params: { section: "relays" } }) },
     ],
   });
 }

@@ -1937,10 +1937,11 @@ test("見た目：けむりの輪がオレンジで描かれ、設定で色・�
   const first = await ring();
   if (!(first.r > 20) || !first.stops.includes("#ff7a2f")) throw new Error(`けむりの輪がオレンジで描かれていない：${JSON.stringify(first)}`);
   if (!(first.avatar > 30 && first.avatar <= 60)) throw new Error(`けむりのアイコンの大きさがおかしい：${JSON.stringify(first)}`);
-  // 設定 → 見た目 で、アクセントの色・太い輪に
-  await page.goto(`${BASE}/settings`);
-  await page.getByRole("button", { name: "アクセントの色", exact: true }).click();
-  await page.getByRole("button", { name: "太い", exact: true }).click();
+  // 設定 → 見た目 → 投稿の見た目 で、アクセントの色・太い輪に
+  await page.goto(`${BASE}/settings?section=look`);
+  await page.getByLabel(/^投稿の見た目/).click();
+  await page.getByRole("radio", { name: "輪の色：アクセントの色", exact: true }).click();
+  await page.getByRole("radio", { name: "太さ：太い", exact: true }).click();
   await page.goto(BASE);
   await until(async () => {
     const r = await ring();
@@ -1971,7 +1972,7 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
     const l = await look();
     return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.colorEdge;
   }, "初めの見た目（パステルのボタン・その人の色の枠）になっていない");
-  await page.goto(`${BASE}/settings`);
+  await page.goto(`${BASE}/look`);
   await page.getByRole("radio", { name: "ボタン：すっきり" }).click();
   await page.getByRole("radio", { name: "枠：線で区切る" }).click();
   await page.goto(BASE);
@@ -1983,11 +1984,55 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   return page;
 });
 
+test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポストを、見本を見ながら選べる", async () => {
+  const me = user("e2e-look2-me");
+  const [a, b, c] = [user("e2e-look2-a"), user("e2e-look2-b"), user("e2e-look2-c")];
+  await Promise.all([a, b, c].map(profile));
+  await contacts(me, [a, b]);
+  const n = await note(a, "見た目を選ぶ投稿", 120);
+  const old = await note(c, "継がれた投稿", 600);
+  await publish(b, { kind: 7, content: "+", tags: [["e", n.id], ["p", a.pk]] });
+  await publish(c, { kind: 7, content: "🔥", tags: [["e", n.id], ["p", a.pk]] });
+  await publish(b, { kind: 6, content: JSON.stringify(old), tags: [["e", old.id, RELAY], ["p", c.pk]] });
+  const page = await open(me);
+  await until(() => visible(page, "見た目を選ぶ投稿"), "投稿が出ない", 15_000);
+  // 初めは「ぽかぽか」：リポストはけむりのリレー、スタンプはぷっくり泡（押した人の数はバッジ）
+  await until(() => visible(page, /つの丘を渡ってきた/), "初めのリポストがけむりのリレーになっていない", 15_000);
+  await until(async () => (await page.getByLabel(/^♥ 1件/).count()) > 0, "押されたスタンプが出ない");
+
+  // 設定は一覧から：見た目 → 投稿の見た目。上に見本が出る
+  await page.goto(`${BASE}/settings`);
+  await page.getByLabel("見た目の設定").click();
+  await page.getByLabel(/^投稿の見た目/).click();
+  await until(() => page.getByLabel("投稿の見た目の見本").isVisible(), "見本が出ない");
+  await until(() => visible(page, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
+  if ((await page.getByRole("radio", { name: "組み合わせ：ぽかぽか" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「ぽかぽか」になっていない");
+  // 組み合わせ「お手紙」：リポストは入れ子のカード、スタンプは押した人の顔
+  await page.getByRole("radio", { name: "組み合わせ：お手紙" }).click();
+  await until(() => visible(page, /が継ぎました/), "見本のリポストが入れ子の形にならない");
+  // 1 つだけ変えると「自分で組み合わせた形」
+  await page.getByRole("radio", { name: "スタンプ：まとめて 1 行" }).click();
+  await until(() => visible(page, "いまは自分で組み合わせた形です"), "1 つ変えても、自分で組み合わせた形にならない");
+  await page.getByRole("radio", { name: "リポスト：緑の帯" }).click();
+  await page.getByRole("radio", { name: "並べ方：吹き出し" }).click();
+
+  // ホームに戻ると、選んだ形になっている
+  await page.goto(BASE);
+  await until(() => visible(page, "見た目を選ぶ投稿"), "投稿が出ない", 15_000);
+  await until(() => visible(page, /が継いだ/), "リポストが緑の帯にならない", 15_000);
+  await until(async () => (await page.getByLabel(/^リアクション 2件。押すと全部を見る/).count()) > 0, "スタンプがまとめて 1 行にならない");
+  await page.getByLabel(/^リアクション 2件。押すと全部を見る/).first().click();
+  await until(async () => (await page.getByLabel(/^🔥 1件/).count()) > 0, "まとめた 1 行を押しても、全部が開かない");
+  // 見本の人の名前は、見本の画面を閉じたら残らない
+  if (await visible(page, "ノード太郎")) throw new Error("見本の人の名前が残っている");
+  return page;
+});
+
 test("設定：DM を受け取るリレーを公開していない人には、おすすめを入れた形で出し、そのまま公開できる", async () => {
   const me = user("e2e-dminbox-me");
   await profile(me);
   const page = await open(me);
-  await page.goto(`${BASE}/settings`);
+  await page.goto(`${BASE}/settings?section=dmRelays`);
   await until(() => visible(page, /まだ公開していません。おすすめのリレーを入れてあります/), "DM を受け取るリレーに、おすすめが入っていない", 15_000);
   if (process.env.E2E_SHOTS) {
     await page.getByText(/まだ公開していません。おすすめのリレーを入れてあります/).scrollIntoViewIfNeeded();
@@ -2636,7 +2681,7 @@ test("パソコンの列の幅：つまみを引くと変わり、覚えてい�
   if (!(await railShown(page))) throw new Error("列を広げたら、右の列（おすすめ・いまの話題）が消えた");
   const room = 1440 - after.nav - after.rail - 60;
   if (!handle || !panel || panel.x - handle.x < Math.min(after.column, room) - 24) throw new Error(`開き直した画面の列の幅が、覚えた幅と違う：${JSON.stringify({ handle, panel, after })}`);
-  await page.goto(`${BASE}/settings`);
+  await page.goto(`${BASE}/settings?section=look`);
   await page.getByRole("button", { name: "元の幅に戻す" }).click();
   await until(async () => JSON.stringify(await layout()) === JSON.stringify({ nav: 250, column: 600, rail: 320 }), "設定で元の幅に戻らない");
   return page;
@@ -2971,7 +3016,7 @@ test("切れているのに気づかない接続があっても、投稿はつ�
   return page;
 });
 
-test("小さな iPhone の幅：メニューから機能を開け、設定の目次で送れ、スレッドの返信の「⋯」がはみ出さない", async () => {
+test("小さな iPhone の幅：メニューから機能を開け、設定はまとまりの一覧から開け、スレッドの返信の「⋯」がはみ出さない", async () => {
   const me = user("e2e-small");
   const friend = user("e2e-small-friend");
   await profile(me);
@@ -2990,13 +3035,10 @@ test("小さな iPhone の幅：メニューから機能を開け、設定の目
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`メニューに「${label}」が残っている`);
   await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "部屋をさがす"), "メニューの「グループ」でグループの画面が開かない");
-  // 設定の目次
+  // 設定は、まとまりの一覧から開く
   await page.goto(`${BASE}/settings`);
-  await page.getByLabel("ミュートの設定へ").click();
-  await until(async () => {
-    const box = await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().boundingBox().catch(() => null);
-    return !!box && box.y < 300;
-  }, "目次の「ミュート」で、ミュートの設定まで送られない");
+  await page.getByLabel("ミュートの設定").click();
+  await until(() => page.getByLabel("ミュートする言葉").isVisible(), "一覧の「ミュート」で、ミュートの設定が開かない");
   // スレッドのいちばん深い返信でも、右端の「⋯」が画面の中にある
   await page.goto(`${BASE}/thread/${root.id}`);
   await until(() => visible(page, "返信 4"), "深い返信が出ない", 15_000);

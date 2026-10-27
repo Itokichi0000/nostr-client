@@ -178,7 +178,7 @@ test("Mac 版：秘密鍵をキーチェーンで守って保存し、開き直�
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "Mac 版からの投稿 2"), "開き直したあと署名できない");
 
   // ログアウトすると、保存した鍵も消える
-  await again.page.goto(`${ORIGIN}/settings`);
+  await again.page.goto(`${ORIGIN}/settings?section=account`);
   await again.page.getByText("ログアウト", { exact: true }).filter({ visible: true }).last().click();
   await until(() => !fs.existsSync(file), "ログアウトしても、保存した鍵が残っている");
   return again;

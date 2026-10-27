@@ -9,11 +9,21 @@ import {
   cleanStoryRingLook,
   DEFAULT_ACTION_STYLE,
   DEFAULT_POST_FRAME,
+  DEFAULT_POST_LAYOUT,
+  DEFAULT_REACTION_STYLE,
+  DEFAULT_REPOST_STYLE,
   DEFAULT_STORY_RING_LOOK,
   isActionStyle,
   isPostFrame,
+  isPostLayout,
+  isReactionStyle,
+  isRepostStyle,
   type ActionStyleId,
   type PostFrameId,
+  type PostLayoutId,
+  type PostLook,
+  type ReactionStyleId,
+  type RepostStyleId,
   type StoryRingLook,
 } from "@/theme/postLook";
 import { kv } from "./kv";
@@ -96,6 +106,17 @@ type Prefs = {
   /** 投稿の枠（一覧の行をカードにするか、その人の色を付けるか） */
   postFrame: PostFrameId;
   setPostFrame: (f: PostFrameId) => void;
+  /** 投稿の中の並べ方（名前にマーカー・吹き出し・便箋など） */
+  postLayout: PostLayoutId;
+  setPostLayout: (l: PostLayoutId) => void;
+  /** 押されたスタンプ（リアクション）の並べ方 */
+  reactionStyle: ReactionStyleId;
+  setReactionStyle: (s: ReactionStyleId) => void;
+  /** リポスト（のろしを継ぐ）の見せ方 */
+  repostStyle: RepostStyleId;
+  setRepostStyle: (s: RepostStyleId) => void;
+  /** 投稿の見た目をまとめて変える（組み合わせを選んだとき） */
+  setPostLook: (look: PostLook) => void;
   /** けむり（ストーリー）の輪の色・太さ・見た人の輪・親しい友達の輪 */
   storyRing: StoryRingLook;
   setStoryRing: (r: Partial<StoryRingLook>) => void;
@@ -185,6 +206,13 @@ export const usePrefs = create<Prefs>()(
       setActionStyle: (actionStyle) => set({ actionStyle }),
       postFrame: DEFAULT_POST_FRAME,
       setPostFrame: (postFrame) => set({ postFrame }),
+      postLayout: DEFAULT_POST_LAYOUT,
+      setPostLayout: (postLayout) => set({ postLayout }),
+      reactionStyle: DEFAULT_REACTION_STYLE,
+      setReactionStyle: (reactionStyle) => set({ reactionStyle }),
+      repostStyle: DEFAULT_REPOST_STYLE,
+      setRepostStyle: (repostStyle) => set({ repostStyle }),
+      setPostLook: (l) => set({ postLayout: l.layout, postFrame: l.frame, actionStyle: l.action, reactionStyle: l.reaction, repostStyle: l.repost }),
       storyRing: DEFAULT_STORY_RING_LOOK,
       setStoryRing: (r) => set((s) => ({ storyRing: cleanStoryRingLook({ ...s.storyRing, ...r }) })),
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -230,6 +258,9 @@ export const usePrefs = create<Prefs>()(
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
+        if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
+        if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
+        if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
         return {
           ...current,
           ...p,
