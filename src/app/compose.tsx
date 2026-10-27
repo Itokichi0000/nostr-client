@@ -117,14 +117,33 @@ function mentionQuery(text: string, cursor: number): string | null {
 function ToolButton({
   icon,
   label,
+  short,
   active,
   onPress,
 }: {
   icon: IconName;
   label: string;
+  /** 広い画面で、絵の横に出す短い名前 */
+  short?: string;
   active?: boolean;
   onPress: () => void;
 }) {
+  if (short)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ selected: !!active }}
+        onPress={onPress}
+        className={`h-[34px] flex-row items-center gap-[6px] rounded-full px-[11px] ${active ? "bg-accent" : "bg-chip"}`}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      >
+        <Icon name={icon} size={16} tone={active ? "panel" : "fg"} />
+        <Txt tone={active ? "panel" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
+          {short}
+        </Txt>
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole="button"
@@ -617,6 +636,8 @@ export default function ComposeScreen() {
   /** 投稿の道具。main：スマホの幅でも下に並べるもの（ほかは「そのほかの道具」にまとめる） */
   type ToolId = "attach" | "emoji" | "mention" | "poll" | "warning" | "expire" | "schedule" | "live";
   type Tool = { id: ToolId; icon: IconName; label: string; hint?: string; active?: boolean; main?: boolean };
+  /** 広い画面で道具の絵の横に出す短い名前 */
+  const SHORT: Record<ToolId, string> = { attach: "写真", emoji: "絵文字", mention: "メンション", poll: "投票", warning: "閲覧注意", expire: "消える", schedule: "予約", live: "ライブ" };
   const tools: Tool[] = [
     { id: "attach", icon: "image-plus", label: "画像・動画を添付", active: uploading > 0, main: true },
     { id: "emoji", icon: "smile", label: "カスタム絵文字", active: emojiOpen, main: true },
@@ -658,7 +679,17 @@ export default function ComposeScreen() {
   };
   // 並べる順：main のもの → ほか。入る数は道具の段の幅から（1 つ 38 と間 6）
   const ordered = [...tools.filter((t) => t.main), ...tools.filter((t) => !t.main)];
-  const fits = toolsWidth > 0 ? Math.max(2, Math.floor((toolsWidth + 6) / 44)) : compactTools ? Math.floor((windowWidth - 18) / 44) : ordered.length;
+  // 広い画面は名前つき（1 つの幅は名前の長さで変わる）、スマホの幅は絵だけ（1 つ 38 と間 6）
+  const toolW = (t: Tool) => (compactTools ? 44 : 22 + 16 + 6 + [...SHORT[t.id]].length * 13 + 6);
+  const fitCount = (width: number) => {
+    // 全部入るなら全部。入らなければ「そのほか」（44）のぶんをあけて、入るだけ（fits - 1 個を並べる）
+    if (ordered.reduce((n, t) => n + toolW(t), 0) <= width + 6) return ordered.length;
+    let used = 44;
+    let n = 0;
+    while (n < ordered.length && used + toolW(ordered[n]) <= width + 6) used += toolW(ordered[n++]);
+    return n + 1;
+  };
+  const fits = toolsWidth > 0 ? Math.max(2, fitCount(toolsWidth)) : compactTools ? Math.floor((windowWidth - 18) / 44) : ordered.length;
   const overflow = ordered.length > fits;
   const mainTools = overflow ? ordered.slice(0, fits - 1) : ordered;
   const moreTools = overflow ? ordered.slice(fits - 1) : [];
@@ -679,197 +710,10 @@ export default function ComposeScreen() {
     { whileTyping: true },
   );
 
-  return (
-    <ScreenFrame>
-      <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
-        <Window
-          title={title}
-          onClose={() => {
-            if (text.trim() && !sent.current) toast("下書きを保存しました");
-            goBack();
-          }}
-        >
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ flexGrow: 1 }}
-          >
-            {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
-              <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
-                {draftCount > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`下書き ${draftCount} 件を開く`}
-                    onPress={() => router.push("/drafts")}
-                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <Icon name="draft" size={15} tone="accent" />
-                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                      下書き {draftCount} 件
-                    </Txt>
-                    <Icon name="chevron-right" size={14} tone="accent" />
-                  </Pressable>
-                ) : null}
-                {scheduledCount > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`予約 ${scheduledCount} 件を開く`}
-                    onPress={() => router.push("/scheduled")}
-                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <Icon name="clock" size={15} tone="accent" />
-                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                      予約 {scheduledCount} 件
-                    </Txt>
-                    <Icon name="chevron-right" size={14} tone="accent" />
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-            {isRewrite ? (
-              <View className="mx-[12px] mt-[10px] flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
-                <Icon name="edit" size={14} tone="accent" />
-                <Txt className="flex-1 text-[12px] leading-[17px]">
-                  Nostr
-                  の投稿は直せないので、新しく上げてから元の投稿を消します（元の投稿への反応は引き継がれません）
-                </Txt>
-              </View>
-            ) : null}
-            {fromLink ? (
-              <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
-                <Icon name="link" size={14} tone="sub" />
-                <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]">
-                  本文はリンクから入ったものです。中身を確かめてから上げてください
-                </Txt>
-              </View>
-            ) : null}
-            {isReply ? (
-              <>
-                <View className="bg-chip p-[12px]">
-                  {replyTo ? (
-                    <NoteBody event={replyTo} showStats={false} />
-                  ) : (
-                    <Txt tone="sub" className="text-[12px]">
-                      {replyTo === null
-                        ? "[ 返信先が見つかりません ]"
-                        : "読み込み中…"}
-                    </Txt>
-                  )}
-                </View>
-                <DashedLine />
-              </>
-            ) : null}
-            <Pressable
-              accessibilityRole={
-                signingAccounts.length > 1 ? "button" : undefined
-              }
-              accessibilityLabel={
-                signingAccounts.length > 1
-                  ? "投稿するアカウントを選ぶ"
-                  : undefined
-              }
-              disabled={signingAccounts.length < 2 || busy}
-              onPress={chooseAuthor}
-              className="flex-row items-center gap-[10px] px-[16px] pt-[14px]"
-            >
-              {authorPubkey ? <Avatar pubkey={authorPubkey} size={40} /> : null}
-              <View className="flex-1">
-                <Txt className="text-[15px] font-bold" numberOfLines={1}>
-                  {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
-                </Txt>
-                <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
-                  {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
-                </Txt>
-              </View>
-              {signingAccounts.length > 1 ? (
-                // ほかのアカウントでも投稿できることを、アイコンを重ねた「切り替え」で見せる
-                <View className="flex-row items-center gap-[6px] rounded-full bg-chip py-[4px] pl-[4px] pr-[10px]">
-                  <View className="flex-row">
-                    {signingAccounts
-                      .filter((a) => a.pubkey !== authorPubkey)
-                      .slice(0, 2)
-                      .map((a, i) => (
-                        <View
-                          key={a.pubkey}
-                          style={{ marginLeft: i === 0 ? 0 : -8 }}
-                        >
-                          <Avatar pubkey={a.pubkey} size={22} border="line" />
-                        </View>
-                      ))}
-                  </View>
-                  <Txt tone="sub" className="text-[12px] font-bold">
-                    切り替え
-                  </Txt>
-                  <Icon name="chevron-down" size={13} tone="sub" />
-                </View>
-              ) : null}
-            </Pressable>
-            <View
-              className="mx-[14px] mb-[10px] mt-[12px] flex-row rounded-[22px] rounded-tl-[8px] px-[16px] py-[14px]"
-              style={{
-                minHeight: isQuote ? 120 : 200,
-                backgroundColor: focused ? colors.panel : colors.chip,
-                borderWidth: 1.5,
-                borderColor: focused ? colors.accent : "transparent",
-                boxShadow: focused
-                  ? `0 6px 20px ${withAlpha(colors.accent, 0.16)}`
-                  : undefined,
-              }}
-            >
-              <TextInput
-                underlineColorAndroid="transparent"
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                ref={input}
-                value={text}
-                onChangeText={(next) => {
-                  setCursor(cursorAfterEdit(text, next));
-                  setText(next);
-                }}
-                selection={forcedSelection}
-                onSelectionChange={(e) => {
-                  setCursor(e.nativeEvent.selection.end);
-                  if (forcedSelection) setForcedSelection(undefined);
-                }}
-                placeholder={
-                  isReply
-                    ? "返信を書く"
-                    : isQuote
-                      ? "ひとこと添える"
-                      : "いまどうしてる？"
-                }
-                placeholderTextColor={colors.sub}
-                selectionColor={colors.accent}
-                accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
-                multiline
-                autoFocus
-                textAlignVertical="top"
-                style={{
-                  flex: 1,
-                  color: colors.fg,
-                  fontSize: 17,
-                  lineHeight: 27,
-                  padding: 0,
-                  outlineWidth: 0,
-                  outlineStyle: "none" as never,
-                }}
-              />
-            </View>
-            {isQuote ? (
-              <View className="gap-[6px] px-[14px] pb-[12px]">
-                <View className="flex-row items-center gap-[5px] pl-[4px]">
-                  <Icon name="quote" size={13} tone="sub" />
-                  <Txt tone="sub" className="text-[12px] font-bold">
-                    引用する投稿
-                  </Txt>
-                </View>
-                {params.quote ? (
-                  <QuoteCard id={params.quote} depth={0} />
-                ) : null}
-              </View>
-            ) : null}
-          </ScrollView>
+  // 下の段（候補・添付・絵文字・閲覧注意・投票・予約・連投・文字数・道具と送るボタン）。
+  // スマホの幅では画面の下（キーボードの上）に、広い画面では入力欄のすぐ下に置く（離れた下の端に並べると、何の道具かわかりにくい）
+  const bottom = (
+    <>
           {suggestions.length > 0 ? (
             <View className="border-t border-line">
               <ScrollView
@@ -1107,7 +951,7 @@ export default function ComposeScreen() {
                 onLayout={(e) => setToolsWidth(Math.round(e.nativeEvent.layout.width))}
               >
                 {mainTools.map((t) => (
-                  <ToolButton key={t.id} icon={t.icon} label={t.label} active={t.active} onPress={() => runTool(t.id)} />
+                  <ToolButton key={t.id} icon={t.icon} label={t.label} short={compactTools ? undefined : SHORT[t.id]} active={t.active} onPress={() => runTool(t.id)} />
                 ))}
                 {moreTools.length > 0 ? (
                   <ToolButton
@@ -1164,6 +1008,203 @@ export default function ComposeScreen() {
               />
             </View>
           )}
+    </>
+  );
+
+  return (
+    <ScreenFrame>
+      <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
+        <Window
+          title={title}
+          onClose={() => {
+            if (text.trim() && !sent.current) toast("下書きを保存しました");
+            goBack();
+          }}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ flexGrow: 1 }}
+          >
+            {/* 広い画面では、入力欄と道具をまとめた 1 枚を真ん中に（横に広がりすぎない幅で） */}
+            <View style={compactTools ? { flex: 1 } : { width: "100%", maxWidth: 760, alignSelf: "center", paddingBottom: 16 }}>
+            {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
+              <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
+                {draftCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`下書き ${draftCount} 件を開く`}
+                    onPress={() => router.push("/drafts")}
+                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                  >
+                    <Icon name="draft" size={15} tone="accent" />
+                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                      下書き {draftCount} 件
+                    </Txt>
+                    <Icon name="chevron-right" size={14} tone="accent" />
+                  </Pressable>
+                ) : null}
+                {scheduledCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`予約 ${scheduledCount} 件を開く`}
+                    onPress={() => router.push("/scheduled")}
+                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                  >
+                    <Icon name="clock" size={15} tone="accent" />
+                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                      予約 {scheduledCount} 件
+                    </Txt>
+                    <Icon name="chevron-right" size={14} tone="accent" />
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+            {isRewrite ? (
+              <View className="mx-[12px] mt-[10px] flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
+                <Icon name="edit" size={14} tone="accent" />
+                <Txt className="flex-1 text-[12px] leading-[17px]">
+                  Nostr
+                  の投稿は直せないので、新しく上げてから元の投稿を消します（元の投稿への反応は引き継がれません）
+                </Txt>
+              </View>
+            ) : null}
+            {fromLink ? (
+              <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+                <Icon name="link" size={14} tone="sub" />
+                <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]">
+                  本文はリンクから入ったものです。中身を確かめてから上げてください
+                </Txt>
+              </View>
+            ) : null}
+            {isReply ? (
+              <>
+                <View className="bg-chip p-[12px]">
+                  {replyTo ? (
+                    <NoteBody event={replyTo} showStats={false} />
+                  ) : (
+                    <Txt tone="sub" className="text-[12px]">
+                      {replyTo === null
+                        ? "[ 返信先が見つかりません ]"
+                        : "読み込み中…"}
+                    </Txt>
+                  )}
+                </View>
+                <DashedLine />
+              </>
+            ) : null}
+            <Pressable
+              accessibilityRole={
+                signingAccounts.length > 1 ? "button" : undefined
+              }
+              accessibilityLabel={
+                signingAccounts.length > 1
+                  ? "投稿するアカウントを選ぶ"
+                  : undefined
+              }
+              disabled={signingAccounts.length < 2 || busy}
+              onPress={chooseAuthor}
+              className="flex-row items-center gap-[10px] px-[16px] pt-[14px]"
+            >
+              {authorPubkey ? <Avatar pubkey={authorPubkey} size={40} /> : null}
+              <View className="flex-1">
+                <Txt className="text-[15px] font-bold" numberOfLines={1}>
+                  {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
+                </Txt>
+                <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
+                  {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
+                </Txt>
+              </View>
+              {signingAccounts.length > 1 ? (
+                // ほかのアカウントでも投稿できることを、アイコンを重ねた「切り替え」で見せる
+                <View className="flex-row items-center gap-[6px] rounded-full bg-chip py-[4px] pl-[4px] pr-[10px]">
+                  <View className="flex-row">
+                    {signingAccounts
+                      .filter((a) => a.pubkey !== authorPubkey)
+                      .slice(0, 2)
+                      .map((a, i) => (
+                        <View
+                          key={a.pubkey}
+                          style={{ marginLeft: i === 0 ? 0 : -8 }}
+                        >
+                          <Avatar pubkey={a.pubkey} size={22} border="line" />
+                        </View>
+                      ))}
+                  </View>
+                  <Txt tone="sub" className="text-[12px] font-bold">
+                    切り替え
+                  </Txt>
+                  <Icon name="chevron-down" size={13} tone="sub" />
+                </View>
+              ) : null}
+            </Pressable>
+            <View
+              className="mx-[14px] mb-[10px] mt-[12px] flex-row rounded-[22px] rounded-tl-[8px] px-[16px] py-[14px]"
+              style={{
+                minHeight: isQuote ? 110 : compactTools ? 200 : 150,
+                backgroundColor: focused ? colors.panel : colors.chip,
+                // 光らせず、打っているあいだだけ淡い縁を付ける
+                borderWidth: 1.5,
+                borderColor: focused ? withAlpha(colors.accent, 0.55) : "transparent",
+              }}
+            >
+              <TextInput
+                underlineColorAndroid="transparent"
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                ref={input}
+                value={text}
+                onChangeText={(next) => {
+                  setCursor(cursorAfterEdit(text, next));
+                  setText(next);
+                }}
+                selection={forcedSelection}
+                onSelectionChange={(e) => {
+                  setCursor(e.nativeEvent.selection.end);
+                  if (forcedSelection) setForcedSelection(undefined);
+                }}
+                placeholder={
+                  isReply
+                    ? "返信を書く"
+                    : isQuote
+                      ? "ひとこと添える"
+                      : "いまどうしてる？"
+                }
+                placeholderTextColor={colors.sub}
+                selectionColor={colors.accent}
+                accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
+                multiline
+                autoFocus
+                textAlignVertical="top"
+                style={{
+                  flex: 1,
+                  color: colors.fg,
+                  fontSize: 17,
+                  lineHeight: 27,
+                  padding: 0,
+                  outlineWidth: 0,
+                  outlineStyle: "none" as never,
+                }}
+              />
+            </View>
+            {isQuote ? (
+              <View className="gap-[6px] px-[14px] pb-[12px]">
+                <View className="flex-row items-center gap-[5px] pl-[4px]">
+                  <Icon name="quote" size={13} tone="sub" />
+                  <Txt tone="sub" className="text-[12px] font-bold">
+                    引用する投稿
+                  </Txt>
+                </View>
+                {params.quote ? (
+                  <QuoteCard id={params.quote} depth={0} />
+                ) : null}
+              </View>
+            ) : null}
+          {compactTools ? null : bottom}
+            </View>
+          </ScrollView>
+          {compactTools ? bottom : null}
         </Window>
       </View>
     </ScreenFrame>
