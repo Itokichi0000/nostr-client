@@ -1235,7 +1235,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - 下から出るメニュー（`openSheet` とそれを使う `openPeopleSheet`・`openBadgeInfo` など）を、Modal の中から開かない。Modal の中で一覧や選ぶものが要るときは、その Modal の中に描くか、Modal をやめて画面に重ねる
-- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
+- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）。変数はかならず `${…}` で書く（bash 3.2 は `$NAME（` のように全角の文字が続くと、それも名前に含めて「unbound variable」で止まる。2026-10-27 本人の Mac で止まった）。`xcrun devicectl` の一覧にはシミュレーター（transportType が sameMachine、reality が virtual）も入るので除く
 - 作ったコードの番号は `EXPO_PUBLIC_BUILD_ID` で、設定 → アプリの情報 の「build」に出す（Mac アプリと同じ形）
 
 【要確認】：

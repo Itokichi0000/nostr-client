@@ -1,5 +1,5 @@
 // scripts/iphone.sh から使う：`xcrun devicectl list devices --json-output <ファイル>` の結果から、
-// いま入れられる iPhone を「UDID<TAB>名前<TAB>つなぎ方」で 1 行に 1 台ずつ出す（つながっていない・ペアリングしていないものは出さない）
+// いま入れられる iPhone を「UDID<TAB>名前<TAB>つなぎ方」で 1 行に 1 台ずつ出す（つながっていない・ペアリングしていないもの、シミュレーターは出さない）
 import fs from "node:fs";
 
 const file = process.argv[2];
@@ -14,6 +14,8 @@ for (const d of devices) {
   const hw = d.hardwareProperties ?? {};
   const conn = d.connectionProperties ?? {};
   if (hw.platform !== "iOS" || (hw.deviceType && hw.deviceType !== "iPhone")) continue;
+  // シミュレーター（この Mac の中の仮の iPhone。sameMachine・virtual）は除く
+  if (conn.transportType === "sameMachine" || hw.reality === "virtual") continue;
   if (conn.pairingState && conn.pairingState !== "paired") continue;
   // unavailable：前につないだことはあるが、いまはケーブルにも同じ Wi-Fi にもいない
   if (conn.tunnelState === "unavailable") continue;
