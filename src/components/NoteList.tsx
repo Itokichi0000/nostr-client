@@ -7,6 +7,7 @@ import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollE
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
+import { usePrefs } from "@/lib/prefs";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
@@ -22,6 +23,7 @@ import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
+import { PostFrame } from "./note/PostFrame";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
@@ -140,6 +142,7 @@ type Props = {
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
+  const frame = usePrefs((p) => p.postFrame);
   // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
@@ -313,7 +316,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={frame === "line" ? undefined : { backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <ListGuard>
         <FlashList
           maxItemsInRecyclePool={RECYCLE_POOL}
@@ -326,13 +329,16 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <>
               {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
               {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-              <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+              <PostFrame frame={frame} pubkey={item.event.pubkey}>
+                <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+              </PostFrame>
             </>
           )}
-          extraData={`${boundary}:${selected}:${markIndex}`}
+          extraData={`${boundary}:${selected}:${markIndex}:${frame}`}
           onViewableItemsChanged={readMarkId ? onViewable : undefined}
           getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
-          ItemSeparatorComponent={DashedLine}
+          // カードの枠のときは、カードのあいだをあけるので線を引かない
+          ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
           ListHeaderComponent={header}
           // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
           maintainVisibleContentPosition={{ disabled: true }}

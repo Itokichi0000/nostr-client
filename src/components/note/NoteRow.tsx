@@ -15,14 +15,15 @@ import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { ACTION_COLORS, type ActionKind, type ActionStyleId } from "@/theme/postLook";
 import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Avatar } from "../Avatar";
-import { Bump, Burst } from "../motion";
+import { Burst } from "../motion";
 import { justReacted } from "@/lib/reactionFx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { ActionFace, fillsWhenActive } from "./ActionFace";
 import { NoteContent } from "./NoteContent";
 import { NoteExtras } from "./NoteExtras";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
@@ -172,43 +173,39 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   );
 }
 
-/** 投稿の下の操作の色（押したとき・済んだとき）。返信は空、リポストは緑、リアクションは赤、Zap はビットコインの橙 */
-const ACTION_COLORS = { reply: "#2f8cf0", repost: "#17b26a", react: "#ff5268", zap: "#f7931a" } as const;
-
 function Action({
+  kind,
   icon,
   glyph,
   bump = false,
   count,
-  color,
   active = false,
   onPress,
   onLongPress,
   a11y,
-  grow = true,
+  look,
 }: {
+  kind: ActionKind;
   icon: IconName;
   /** アイコンの代わりに出すもの（自分が送ったスタンプなど） */
   glyph?: ReactNode;
   /** true になった瞬間に弾む */
   bump?: boolean;
   count?: string;
-  /** 押したとき・済んだときの色（なければアクセントの色） */
-  color?: string;
   /** 自分が済ませた（リポスト済み・Zap 済みなど） */
   active?: boolean;
   onPress?: () => void;
   onLongPress?: () => void;
   a11y: string;
-  /** 横に均等に広がる（「⋯」は広がらない） */
-  grow?: boolean;
+  /** ボタンの形（設定 → 見た目） */
+  look: ActionStyleId;
 }) {
-  const { colors } = useTheme();
-  const tint = color ?? colors.accent;
-  // パソコンではマウスを乗せたときにも、丸く色を付ける
+  // パソコンではマウスを乗せたときにも色を付ける
   const [hover, setHover] = useState(false);
+  // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。ほかの形は詰めて並べる（行の側で間をあける）
+  const grow = look === "simple" && kind !== "more";
   return (
-    <View style={grow ? { flex: 1, alignItems: "flex-start" } : undefined}>
+    <View style={grow ? { flex: 1, alignItems: "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -219,27 +216,8 @@ function Action({
         onHoverIn={Platform.OS === "web" ? () => setHover(true) : undefined}
         onHoverOut={Platform.OS === "web" ? () => setHover(false) : undefined}
         delayLongPress={300}
-        className="flex-row items-center"
       >
-        {({ pressed }) => {
-          const lit = pressed || hover;
-          const c = lit || active ? tint : colors.sub;
-          return (
-            <>
-              <View
-                className="h-[32px] min-w-[32px] items-center justify-center rounded-full px-[6px]"
-                style={{ marginLeft: -7, backgroundColor: lit ? withAlpha(tint, 0.13) : "transparent" }}
-              >
-                <Bump on={bump}>{glyph ?? <Icon name={icon} size={18} color={c} weight={active ? 2.3 : 1.9} />}</Bump>
-              </View>
-              {count ? (
-                <Txt className="text-[12.5px] font-bold" style={{ color: c, marginLeft: -3 }}>
-                  {count}
-                </Txt>
-              ) : null}
-            </>
-          );
-        }}
+        {({ pressed }) => <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />}
       </Pressable>
     </View>
   );
@@ -316,39 +294,46 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
+  const look = usePrefs((p) => p.actionStyle);
   const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const reactGlyph = mine ? (
     <View className="flex-row items-center gap-[2px]">
       <ReactionGlyph label={glyphLabel(mine)} url={s.emojiUrls[mine]} size={15} />
-      <Icon name="minus" size={14} color={ACTION_COLORS.react} weight={2.4} />
+      <Icon name="minus" size={14} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.4} />
     </View>
   ) : undefined;
 
-  // 返信・リポスト・＋・⚡ は横に均等に広げ、「⋯」は右端に（狭い iPhone のスレッドの返信でもはみ出さない）
+  // すっきりは横に均等に広げ、「⋯」は右端に。ほかの形は詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
   return (
-    <View className="flex-row items-center" style={{ maxWidth: 520 }}>
+    <View
+      className="flex-row items-center"
+      style={look === "simple" ? { maxWidth: 520 } : { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingTop: look === "candy" || look === "puff" ? 6 : 0 }}
+    >
       <Action
+        look={look}
+        kind="reply"
         icon="reply"
         count={s.replies ? String(s.replies) : undefined}
-        color={ACTION_COLORS.reply}
         a11y={`返信 ${s.replies}件。返信する`}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
       />
       <Action
+        look={look}
+        kind="repost"
         icon="repost"
         count={s.reposts ? String(s.reposts) : undefined}
-        color={ACTION_COLORS.repost}
         active={s.repostedByMe}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
       <Action
+        look={look}
+        kind="react"
         icon="plus"
         glyph={reactGlyph}
         bump={s.likedByMe}
         count={s.likes ? String(s.likes) : undefined}
-        color={ACTION_COLORS.react}
         active={s.likedByMe}
         a11y={
           mine
@@ -359,15 +344,16 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         onLongPress={canSign && !mine ? () => toggleQuickReaction(event) : undefined}
       />
       <Action
+        look={look}
+        kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={s.zapSats ? formatNumber(s.zapSats) : undefined}
-        color={ACTION_COLORS.zap}
         active={s.zappedByMe || s.zapSats > 0}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}
       />
-      <Action icon="more" a11y="その他の操作" grow={false} onPress={() => openNoteMenu(event, name)} />
+      <Action look={look} kind="more" icon="more" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>
   );
 }

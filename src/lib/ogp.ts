@@ -1,6 +1,8 @@
 // リンクのプレビュー（OGP）。ページの <meta property="og:…"> を読む。
 // 同じ URL は 1 回だけ取りに行き、結果（取れなかったことも）を覚えておく
+import { desktop } from "./desktop";
 import { isPrivateHost } from "./relayUrl";
+import { NSITE_GATEWAY } from "@/nostr/nsite";
 
 export type LinkPreview = { title?: string; description?: string; image?: string; site?: string };
 
@@ -94,18 +96,32 @@ export function isPublicHttpsUrl(url: string): boolean {
 /** これより大きいページは読まない（Content-Length でわかるとき） */
 const MAX_CONTENT_LENGTH = 2_000_000;
 
+/**
+ * ページの先頭の HTML。Mac アプリで nsite（ゲートウェイ）のページを読むときは、アプリの本体に頼む
+ * （画面から読むと、ゲートウェイが CORS を許していないので読めず、Web の一覧の題・表紙が出なかった）
+ */
+async function readHtml(url: string, signal: AbortSignal): Promise<string | null> {
+  const viaDesktop = desktop()?.siteHead;
+  if (viaDesktop && new URL(url).hostname.toLowerCase().endsWith(`.${NSITE_GATEWAY}`)) {
+    const html = await viaDesktop(url).catch(() => null);
+    return typeof html === "string" ? html.slice(0, MAX_BYTES) : null;
+  }
+  // 先頭だけでよい（応じないサーバーもあるので、Content-Length でも確かめる）
+  // 転送（redirect）は受けない（公開の URL から、家の中の機械に向けられないように）
+  const res = await fetch(url, { signal, redirect: "error", headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
+  const type = res.headers.get("content-type") ?? "";
+  if (!res.ok || !type.includes("html")) return null;
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
+  return (await res.text()).slice(0, MAX_BYTES);
+}
+
 async function load(url: string): Promise<LinkPreview | null> {
   if (!isPublicHttpsUrl(url)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    // 先頭だけでよい（応じないサーバーもあるので、Content-Length でも確かめる）
-    // 転送（redirect）は受けない（公開の URL から、家の中の機械に向けられないように）
-    const res = await fetch(url, { signal: controller.signal, redirect: "error", headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
-    const type = res.headers.get("content-type") ?? "";
-    if (!res.ok || !type.includes("html")) return null;
-    if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
-    const html = (await res.text()).slice(0, MAX_BYTES);
+    const html = await readHtml(url, controller.signal);
+    if (html === null) return null;
     const tags = readMeta(html);
     const title = meta(tags, ["og:title", "twitter:title"]) ?? readTitle(html);
     if (!title) return null;

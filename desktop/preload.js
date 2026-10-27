@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
   setScheduled: (count) => ipcRenderer.send("scheduled", count),
   /** Blossom サーバーへの PUT /upload を、アプリ本体から送る（サーバーの CORS に左右されない） */
   blossomUpload: (req) => call("blossom:upload", req),
+  siteHead: (url) => call("site:head", url),
   /** 通知を押したときなど、開く画面を知らせてもらう */
   onNavigate: (fn) => {
     const listener = (_e, route) => fn(route);

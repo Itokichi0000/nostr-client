@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { ActionStylePicker, PostFramePicker, StoryRingPicker } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon } from "@/components/icons/Icon";
@@ -485,6 +486,9 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              <ActionStylePicker />
+              <PostFramePicker />
+              <StoryRingPicker />
               {wide ? (
                 <View className="gap-[6px] pt-[6px]">
                   <Txt className="text-[14px] font-bold">列の幅</Txt>

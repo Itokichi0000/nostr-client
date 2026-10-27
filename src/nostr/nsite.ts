@@ -69,8 +69,20 @@ export function siteArt(site: Pick<Site, "url" | "paths">): { icon?: string; cov
     pick(/^(favicon|icon|logo)[^/]*\.(png|svg|webp)$/i) ??
     pick(/^(android-chrome|icon|logo)[-_]/i) ??
     pick(/^favicon/i);
-  const cover = pick(/^(og|ogp|og-image|social|preview|screenshot|share|card|banner|hero|cover|thumbnail|header)[^/]*$/i);
+  const cover = pick(/^(og|ogp|og-image|social|preview|screenshot|share|card|banner|hero|cover|thumbnail|header)[^/]*$/i) ?? anyPhoto(imgs);
   return { icon: icon ? fileUrl(site, icon) : undefined, cover: cover ? fileUrl(site, cover) : undefined };
+}
+
+/**
+ * 表紙らしい名前の画像がないとき：写真らしい画像（jpg・png・webp・avif）のうち、浅いところにあるもの。
+ * アイコン・ボタン・飾りのような名前のもの（icon・logo・favicon・sprite・arrow・btn など）は選ばない
+ */
+const NOT_COVER = /(icon|logo|favicon|sprite|arrow|btn|button|close|spinner|loading|avatar|emoji|badge|bullet|check|chevron|cursor|flag|pixel|spacer|1x1)/i;
+function anyPhoto(imgs: string[]): string | undefined {
+  const depth = (p: string) => p.split("/").length;
+  return imgs
+    .filter((p) => /\.(jpe?g|png|webp|avif)$/i.test(p) && !NOT_COVER.test(p.slice(p.lastIndexOf("/") + 1)))
+    .sort((a, b) => depth(a) - depth(b) || Number(!/\.(jpe?g|webp|avif)$/i.test(a)) - Number(!/\.(jpe?g|webp|avif)$/i.test(b)) || a.length - b.length)[0];
 }
 
 /** サイトの中身の傾向（ページ・画像・スクリプトの数）。一覧の札に出す */

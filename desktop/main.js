@@ -367,6 +367,47 @@ ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
   }
 }));
 
+// ─── nsite の <head> を読む ─────────────────────────────────
+// Web（nsite）の一覧で、サイトの題・説明・表紙（og:image）を出すため。画面（app://noroshi）から読むと
+// ゲートウェイが CORS を許していないので読めない。読むのはゲートウェイ（src/nostr/nsite.ts の NSITE_GATEWAY と
+// 同じ nsite.lol）のサイトだけで、HTML の先頭 256KB だけを返す（ほかのサイトはこの窓口では読まない）
+const SITE_GATEWAY = "nsite.lol";
+const MAX_HEAD_BYTES = 256 * 1024;
+ipcMain.handle("site:head", guarded(async (_e, raw) => {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  if (!host.endsWith(`.${SITE_GATEWAY}`) || !/^[a-z0-9-]+$/.test(host.slice(0, -SITE_GATEWAY.length - 1))) return null;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try {
+    const res = await net.fetch(url.toString(), { headers: { Accept: "text/html" }, redirect: "error", signal: abort.signal });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !type.includes("html") || !res.body) return null;
+    // 先頭だけを読む（大きなページを全部読まない）
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (size < MAX_HEAD_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+    }
+    reader.cancel().catch(() => {});
+    return Buffer.concat(chunks.map((c) => Buffer.from(c))).subarray(0, MAX_HEAD_BYTES).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}));
+
 // ─── Dock の数と通知 ─────────────────────────────────────
 
 ipcMain.on("open-external", (e, url) => {

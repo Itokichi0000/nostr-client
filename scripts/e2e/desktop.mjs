@@ -263,6 +263,20 @@ function startBlossom() {
   return new Promise((r) => server.listen(BLOSSOM_PORT, () => r(server)));
 }
 
+test("Mac 版：アプリの本体でページを読む窓口は、nsite のゲートウェイ以外を読まない", async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const d = window.noroshiDesktop;
+    return Promise.all([
+      d.siteHead("https://example.com/"),
+      d.siteHead("http://abc.nsite.lol/"),
+      d.siteHead("https://abc.nsite.lol.evil.example/"),
+      d.siteHead("https://user:pw@abc.nsite.lol/"),
+      d.siteHead("https://a.b.nsite.lol/"),
+    ]);
+  });
+  if (results.some((r) => r !== null)) throw new Error(`ゲートウェイ以外のページを読んだ：${JSON.stringify(results)}`);
+});
+
 test("Mac 版：CORS を出さず、暗号化したファイルを 415 で断るサーバーにも、DM の写真を置いて送れる", async ({ page }) => {
   const me = user("desktop-dmimg-me");
   const peer = user("desktop-dmimg-peer");

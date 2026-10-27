@@ -1890,6 +1890,74 @@ test("はじめての人：作ったばかりのアカウントのホームに�
   return page;
 });
 
+test("見た目：けむりの輪がオレンジで描かれ、設定で色・太さ・見た人の輪を変えられる", async () => {
+  const me = user("e2e-ring-me");
+  const o = user("e2e-ring-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await publish(o, { kind: 20, content: "けむり", created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  const ring = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('[aria-label*="のけむり 1 件"]');
+      const c = el?.querySelector("circle");
+      if (!c) return null;
+      const stroke = c.getAttribute("stroke") ?? "";
+      const id = stroke.match(/url\(#(.+)\)/)?.[1];
+      const stops = id ? [...document.getElementById(id)?.querySelectorAll("stop") ?? []].map((s) => s.getAttribute("stop-color")) : [stroke];
+      const img = el.querySelector("svg[viewBox='0 0 5 5']")?.getAttribute("width");
+      return { r: Number(c.getAttribute("r")), width: Number(c.getAttribute("stroke-width")), stops, avatar: Number(img) };
+    });
+  await until(async () => (await ring()) !== null, "けむりの輪が出ない", 15_000);
+  const first = await ring();
+  if (!(first.r > 20) || !first.stops.includes("#ff7a2f")) throw new Error(`けむりの輪がオレンジで描かれていない：${JSON.stringify(first)}`);
+  if (!(first.avatar > 30 && first.avatar <= 60)) throw new Error(`けむりのアイコンの大きさがおかしい：${JSON.stringify(first)}`);
+  // 設定 → 見た目 で、アクセントの色・太い輪に
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("button", { name: "アクセントの色", exact: true }).click();
+  await page.getByRole("button", { name: "太い", exact: true }).click();
+  await page.goto(BASE);
+  await until(async () => {
+    const r = await ring();
+    return !!r && r.stops.length === 1 && r.width > 4;
+  }, "設定で選んだ輪の色・太さにならない", 15_000);
+  return page;
+});
+
+test("見た目：投稿のボタンの形と投稿の枠を、設定で選べる", async () => {
+  const me = user("e2e-look-me");
+  const o = user("e2e-look-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await note(o, "見た目の確認の投稿", 30);
+  const page = await open(me);
+  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
+  // 初めはぷっくりパステル（返信のボタンに淡い地）とその人の色の枠
+  const look = () =>
+    page.evaluate(() => {
+      const btn = document.querySelector('[aria-label^="返信 "]');
+      const face = btn?.firstElementChild;
+      const bg = face ? getComputedStyle(face).backgroundColor : "";
+      let card = btn;
+      while (card && !(getComputedStyle(card).borderLeftWidth === "5px")) card = card.parentElement;
+      return { bg, colorEdge: !!card };
+    });
+  await until(async () => {
+    const l = await look();
+    return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.colorEdge;
+  }, "初めの見た目（パステルのボタン・その人の色の枠）になっていない");
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("radio", { name: "ボタン：すっきり" }).click();
+  await page.getByRole("radio", { name: "枠：線で区切る" }).click();
+  await page.goto(BASE);
+  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
+  await until(async () => {
+    const l = await look();
+    return l.bg === "rgba(0, 0, 0, 0)" && !l.colorEdge;
+  }, "設定で選んだボタンの形・枠にならない");
+  return page;
+});
+
 test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP-17 kind 15）", async () => {
   const me = user("e2e-dmimg-me");
   const peer = user("e2e-dmimg-peer");
@@ -2371,7 +2439,6 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   const old = user("e2e-nsite-old");
   await profile(friend);
   await profile(old);
-  await contacts(me, [friend, old]);
   const hash = "a".repeat(64);
   await publish(friend, {
     kind: 35128,
@@ -2380,11 +2447,20 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   });
   // 以前の形（ファイルごとの kind 34128）
   await publish(old, { kind: 34128, content: "", tags: [["d", "/index.html"], ["x", hash]] });
+  // 表紙らしい名前の画像がなく、題がハッシュだけのサイト：写真らしい画像を表紙にし、名前（d）を題にする
+  const deco = user("e2e-nsite-deco");
+  await profile(deco);
+  await publish(deco, {
+    kind: 35128,
+    content: "",
+    tags: [["d", "photos"], ["path", "/index.html", hash], ["path", "/icons/arrow.png", "e".repeat(64)], ["path", "/img/trip-1.jpg", "f".repeat(64)], ["title", "0cb1cd9ec0c63ff6354411ade726eb69971616c586913233aaaaaaaaaaaaaaaa"]],
+  });
+  await contacts(me, [friend, old, deco]);
   const page = await open(me, { width: 1280, height: 860 });
   const oldNpub = nip19.npubEncode(old.pk);
   await page.context().route("https://*.nsite.lol/**", (r) => {
     const url = r.request().url();
-    if (/\.png$/.test(url)) return r.fulfill({ path: "assets/icon/icon-192.png", contentType: "image/png" });
+    if (/\.(png|jpg)$/.test(url)) return r.fulfill({ path: "assets/icon/icon-192.png", contentType: "image/png" });
     // 題のない以前の形のサイトは、サイトの <head> から題と説明を読む
     if (url.startsWith(`https://${oldNpub}.`))
       return r.fulfill({
@@ -2404,6 +2480,10 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   const srcs = await page.evaluate(() => [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? ""));
   if (!srcs.some((u) => u.endsWith("blog.nsite.lol/images/og-image.png"))) throw new Error(`サイトの表紙が出ない：${srcs.filter((u) => u.includes("nsite")).join(", ")}`);
   if (!srcs.some((u) => u.endsWith("blog.nsite.lol/favicon.png"))) throw new Error("サイトのアイコンが出ない");
+  await until(() => visible(page, /^photos$/), "題がハッシュだけのサイトに、名前（d）が題として出ない", 10_000);
+  if (await visible(page, /^0cb1cd9ec0c63ff/)) throw new Error("ハッシュだけの題を、そのまま出している");
+  const srcs2 = await page.evaluate(() => [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? ""));
+  if (!srcs2.some((u) => u.endsWith("photos.nsite.lol/img/trip-1.jpg"))) throw new Error(`表紙らしい名前のない写真が、表紙に出ない：${srcs2.filter((u) => u.includes("photos")).join(", ")}`);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "web-list.png") });
   await page.getByLabel(/^サイト：のろしブログ/).click();
   await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
@@ -2857,8 +2937,8 @@ if (process.env.TOUR) {
     // DM（会話の見た目が写るように）
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "今夜の勉強会、何時からでしたっけ？"));
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "了解です！じゃあ 19 時に"));
-    // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る
-    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : undefined });
+    // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る。TOUR_PREFS='{"actionStyle":"candy"}' でほかの設定も
+    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: { ...(process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : {}), ...JSON.parse(process.env.TOUR_PREFS || "{}") } });
     const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/footprints,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
       await page.goto(`${BASE}${r}`);

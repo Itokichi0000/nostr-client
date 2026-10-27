@@ -24,6 +24,8 @@ export type DesktopBridge = {
    * status は返事の番号（つながらなかったら 0）
    */
   blossomUpload?: (req: { base: string; auth: string; mime: string; hash: string; bytes: Uint8Array }) => Promise<{ status: number; reason: string; body: string }>;
+  /** nsite のゲートウェイのページの先頭（HTML）。画面からは CORS で読めないので Mac アプリの本体が読む（古い Mac アプリにはない） */
+  siteHead?: (url: string) => Promise<string | null>;
 };
 
 export function desktop(): DesktopBridge | null {
