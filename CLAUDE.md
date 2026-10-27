@@ -1224,6 +1224,25 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - スタンプをいくつも付けたとき、ほかのクライアント（nostter・Amethyst・Misskey 連携）でも全部が数えられるか。12 個までにしたのでよいか
 - ＋ を押すと、付けたあとも取り消しではなく選ぶ画面が開く（前は取り消し）。取り消しは、付けたものをもう一度選ぶか、投稿の下のスタンプを押す。この形でよいか
 
+### 10-46. iPhone での確かめと、Mac から iPhone に入れるスクリプト（2026-10-27）
+
+本人の依頼「iPhone でもきちんと機能するか確認して、その後に iPhone とこの Mac をつないでアプリを入れられるコードを」。作業環境は Linux なので、iPhone・シミュレーターで動かす確認はできない。できる範囲で確かめた：
+
+- `npx expo export --platform ios`（iOS 向けに束ねられる）と `npx expo prebuild --platform ios --no-install --clean`（Info.plist の Face ID・写真ライブラリの説明、SceneDelegate の手直し、プッシュの権限を外す、が入る）が通った
+- 見つけて直したもの：けむりの記録で、大きく見る画面（Modal）から「見た人」の一覧（下から出るメニュー）を開くと、iPhone では出なかった。React Native の iOS は Modal を、その部品のいちばん近い画面から出すので、根元に置いたメニューは、Modal を出している画面からはもう出せない。大きく見る画面を Modal でなく画面の上に重ねる形にした（Android の戻るボタンは BackHandler で受ける）
+- けむりを上げる・バッジを贈るの画面は、入力欄がキーボードに隠れないよう ScrollView に `automaticallyAdjustKeyboardInsets` を付けた
+
+同じ不具合を作らないための決まり：
+
+- 下から出るメニュー（`openSheet` とそれを使う `openPeopleSheet`・`openBadgeInfo` など）を、Modal の中から開かない。Modal の中で一覧や選ぶものが要るときは、その Modal の中に描くか、Modal をやめて画面に重ねる
+- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
+- 作ったコードの番号は `EXPO_PUBLIC_BUILD_ID` で、設定 → アプリの情報 の「build」に出す（Mac アプリと同じ形）
+
+【要確認】：
+
+- Mac で `bash scripts/iphone.sh` が最後まで通り、iPhone に入って開けるか（作業環境は Linux なので、置き換えのコマンドで流れだけを確かめた）
+- iPhone で、プロフィールの編集（アイコンの切り取り・誕生日・NIP-05 の確かめ）、けむり（上げる・見る・見た人・記録）、スタンプをいくつも付ける、バッジを飾る・贈るが動くか
+
 ---
 
 ## 付録A 画面の見本（HTML）
