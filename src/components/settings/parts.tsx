@@ -45,7 +45,7 @@ export function Group({ title, icon, children }: { title: string; icon: IconName
   );
 }
 
-export function Note({ children, tone = "sub" }: { children: ReactNode; tone?: "sub" | "hot" }) {
+export function Note({ children, tone = "sub" }: { children: ReactNode; tone?: "sub" | "hot" | "accent" }) {
   return (
     <Txt tone={tone} className="text-[12px] leading-[18px]">
       {children}

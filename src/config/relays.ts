@@ -40,6 +40,13 @@ export const INITIAL_RELAY_MODE: RelayMode =
 /** リモート署名（NIP-46 nostrconnect://）でやり取りするリレー */
 export const NIP46_RELAY = "wss://relay.nsec.app";
 
+/**
+ * おすすめの DM 用リレー（kind 10050 の初期値）。NIP-17 は 1〜3 個を勧めている。
+ * auth.nostr1.com は認証（NIP-42）した宛先本人にだけ封筒を渡す DM 向けのリレー、relay.0xchat.com は DM のアプリ 0xchat のリレー、
+ * nos.lol は大きくて安定したリレー（どれも無料で、だれからの封筒も受け取る）
+ */
+export const RECOMMENDED_DM_RELAYS = ["wss://auth.nostr1.com", "wss://relay.0xchat.com", "wss://nos.lol"];
+
 /** 日本語フィード（フェーズ5）で読む日本語圏のリレー */
 export const JAPANESE_RELAYS = [
   "wss://yabu.me",

@@ -23,17 +23,25 @@ export function RelayListEditor({
   withMarkers,
   canSign,
   onPublish,
+  suggestions,
 }: {
   initial: EditableRelay[];
   withMarkers: boolean;
   canSign: boolean;
   onPublish: (relays: EditableRelay[]) => Promise<void>;
+  /**
+   * おすすめのリレー。まだ一覧を公開していない（initial が空）ときは、これを入れた形で始める（「署名して公開」で出せる）。
+   * 一覧があるときは、入っていないおすすめを足すボタンを出す
+   */
+  suggestions?: string[];
 }) {
   const isConnected = useIsConnected();
   // 編集していないあいだはリレーから届いた一覧をそのまま見せる
   const [edited, setEdited] = useState<EditableRelay[] | null>(null);
-  const draft = edited ?? initial;
-  const dirty = edited !== null;
+  const suggested = initial.length === 0 && !!suggestions?.length;
+  const draft = edited ?? (suggested ? suggestions!.map((url) => ({ url: normalizeRelayUrl(url), marker: "both" as const })) : initial);
+  const dirty = edited !== null || suggested;
+  const missing = (suggestions ?? []).map(normalizeRelayUrl).filter((u) => !draft.some((r) => r.url === u));
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,6 +85,9 @@ export function RelayListEditor({
   return (
     <View className="gap-[8px]">
       {draft.length === 0 ? <Note>リレーが登録されていません。</Note> : null}
+      {suggested && edited === null ? (
+        <Note tone="accent">まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。</Note>
+      ) : null}
       {draft.map((r, i) => (
         <RelayRow
           key={r.url}
@@ -101,8 +112,14 @@ export function RelayListEditor({
           {error ? <Note tone="hot">{error}</Note> : null}
           <View className="flex-row flex-wrap gap-[6px]">
             <Button label="＋ 追加" onPress={add} />
+            {missing.length > 0 ? (
+              <Button
+                label="おすすめを入れる"
+                onPress={() => change([...draft, ...missing.map((url) => ({ url, marker: "both" as const }))])}
+              />
+            ) : null}
             <Button label={busy ? "公開中…" : "署名して公開"} variant="accent" disabled={!dirty || busy} onPress={publish} />
-            {dirty ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
+            {edited !== null ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
           </View>
         </>
       ) : (

@@ -1958,6 +1958,24 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   return page;
 });
 
+test("設定：DM を受け取るリレーを公開していない人には、おすすめを入れた形で出し、そのまま公開できる", async () => {
+  const me = user("e2e-dminbox-me");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/settings`);
+  await until(() => visible(page, /まだ公開していません。おすすめのリレーを入れてあります/), "DM を受け取るリレーに、おすすめが入っていない", 15_000);
+  if (process.env.E2E_SHOTS) {
+    await page.getByText(/まだ公開していません。おすすめのリレーを入れてあります/).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-inbox-suggested.png") });
+  }
+  // 「署名して公開」は DM のリレーの欄のもの（リレー一覧の欄にもある）
+  const group = page.getByText("まだ公開していません。おすすめのリレーを入れてあります", { exact: false }).locator("xpath=ancestor::div[.//*[text()='署名して公開']][1]");
+  await group.getByText("署名して公開", { exact: true }).click();
+  await until(async () => (await query({ kinds: [10050], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "relay" && t[1].startsWith(RELAY))), "おすすめの DM 用リレーが公開されない", 15_000);
+  await until(async () => !(await visible(page, /まだ公開していません/)), "公開したあとも「まだ公開していません」が出ている");
+  return page;
+});
+
 test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP-17 kind 15）", async () => {
   const me = user("e2e-dmimg-me");
   const peer = user("e2e-dmimg-peer");
