@@ -139,7 +139,20 @@ export EXPO_PUBLIC_BUILD_ID="${BUILD}${DIRTY} · $(date '+%Y-%m-%d %H:%M')"
 
 say "作って ${NAME} に入れます（初回は 10 分ほどかかります）"
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-ios-build.XXXXXX")"
+TRUST_MSG="has not been explicitly trusted|invalid code signature|inadequate entitlements"
 if ! npx expo run:ios --device "${UDID}" --configuration "${CONFIG}" 2>&1 | tee "${LOG}"; then
+  # 入れるところまでは済み、最後に開くところだけ iPhone に断られた（初めての Apple ID を、iPhone がまだ信頼していない）
+  if grep -Eqi "${TRUST_MSG}" "${LOG}" && grep -q "Complete 100%" "${LOG}"; then
+    rm -f "${LOG}"
+    say "iPhone には入りました。あと 1 つだけ、iPhone で操作してください"
+    echo "  iPhone がまだこの Apple ID を信頼していないので、自動では開けませんでした。"
+    echo "  1. iPhone の「設定 → 一般 → VPN とデバイス管理」"
+    echo "  2. 「デベロッパ App」の下の自分の Apple ID を選ぶ"
+    echo "  3. 「“…”を信頼」→「信頼」"
+    echo "  4. ホーム画面の Noroshi を開く（このスクリプトをもう一度実行しなくてよい）"
+    echo "  - 設定 → アプリの情報 の build が ${BUILD} で始まっていれば最新です"
+    exit 0
+  fi
   hint=""
   if grep -Eqi "Failed to register bundle identifier|is not available|cannot be registered" "${LOG}"; then
     hint="アプリの ID（Bundle ID）がほかの人と重なっています。.env に次の 1 行を足して、もう一度実行してください：
@@ -162,7 +175,7 @@ if ! npx expo run:ios --device "${UDID}" --configuration "${CONFIG}" 2>&1 | tee 
 ${hint}}
   （上の英語のメッセージは README の「うまくいかないとき」の表にも載っています）"
 fi
-if grep -Eqi "untrusted|has not been explicitly trusted|invalid code signature" "${LOG}"; then
+if grep -Eqi "untrusted|${TRUST_MSG}" "${LOG}"; then
   echo
   echo "  ※ iPhone で開けないときは「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」"
 fi

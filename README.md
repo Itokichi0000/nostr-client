@@ -761,6 +761,7 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
 | Signing requires a development team / No profiles for … / No code signing certificates | Xcode の「Settings → Accounts」で Apple ID を選び、「Manage Certificates…」→ 左下の「＋」→「Apple Development」を作って、もう一度 5 を実行（署名は `expo run:ios` が証明書から自動で設定します） |
 | …is not available / Failed to register bundle identifier | Bundle ID がほかの人と重なっています。`.env` に `IOS_BUNDLE_ID=com.自分の名前.noroshi` のように書いて、もう一度 5 を実行 |
 | Personal development teams do not support the Push Notifications capability | `bash scripts/iphone.sh --no-push` で入れ直す（`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にしても同じ。通知は ntfy で受け取る） |
+| Unable to launch … has not been explicitly trusted by the user | iPhone には入っています。iPhone の「設定 → 一般 → VPN とデバイス管理」→「デベロッパ App」の自分の Apple ID →「信頼」のあと、ホーム画面から開く（初めての Apple ID のときに 1 回だけ出ます） |
 | 7 日たってアプリが開かなくなった | もう一度 5 を実行（上書きで入るので、ログインや設定はそのまま） |
 | iPhone が見つかりません | ケーブルでつないでロックを外す・「このコンピュータを信頼」・デベロッパモードをオン（Xcode の「Window → Devices and Simulators」で一度選ぶと、デベロッパモードの項目が出てきます） |
 | The maximum number of apps for free development profiles has been reached | 無料の Apple ID で入れられるのは 3 つまで。Xcode で入れたほかのアプリを iPhone から消す |
