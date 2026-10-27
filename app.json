@@ -19,7 +19,20 @@
       }
     },
     "android": {
-      "package": "com.example.satsosnostr"
+      "package": "com.example.satsosnostr",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android/icon-foreground.png",
+        "backgroundImage": "./assets/android/icon-background.png",
+        "monochromeImage": "./assets/android/icon-monochrome.png"
+      },
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.USE_BIOMETRIC"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -34,7 +47,8 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "署名のときに Face ID で本人確認をして、Keychain に保存した秘密鍵を使います"
+          "faceIDPermission": "署名のときに Face ID で本人確認をして、Keychain に保存した秘密鍵を使います",
+          "configureAndroidBackup": false
         }
       ],
       [
@@ -49,13 +63,15 @@
       [
         "expo-audio",
         {
-          "microphonePermission": false
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
         "expo-notifications",
         {
-          "color": "#f7931a"
+          "icon": "./assets/android/notification-icon.png",
+          "color": "#ff7a2f"
         }
       ],
       [
@@ -70,6 +86,12 @@
     ],
     "experiments": {
       "typedRoutes": false
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "cd3c86dd-d632-4599-8a2e-deeef13506b9"
+      }
+    },
+    "owner": "itokichi"
   }
 }

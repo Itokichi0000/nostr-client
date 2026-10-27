@@ -18,6 +18,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { signerAppName } from "@/lib/deviceWords";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
@@ -226,7 +227,7 @@ export default function DmListScreen() {
         {canSign && state.failed > 0 ? (
           <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
             <Txt className="flex-1 text-[12.5px] leading-[18px]">
-              {state.failed}件のメッセージを読めませんでした。署名アプリ（Clave など）を開いてから、もう一度お試しください
+              {state.failed}件のメッセージを読めませんでした。署名アプリ（{signerAppName} など）を開いてから、もう一度お試しください
             </Txt>
             <Pressable
               accessibilityRole="button"

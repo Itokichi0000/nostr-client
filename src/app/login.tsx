@@ -13,7 +13,9 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { isDesktop } from "@/lib/desktop";
+import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { openConnectUri, openUrl } from "@/lib/openUrl";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
@@ -303,7 +305,7 @@ export default function LoginScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
           title={adding ? "アカウントを追加" : "ログイン"}
           onClose={adding ? goBack : undefined}
@@ -344,7 +346,7 @@ export default function LoginScreen() {
             <Option
               no={withExtension ? "02" : "01"}
               title={withExtension ? "リモート署名" : "リモート署名（推奨）"}
-              body="Clave などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。"
+              body={`${signerAppName} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。`}
               open={mode === "remote"}
               footer={statusFooter}
               onOpen={() => (setMode("remote"), setError(null))}
@@ -391,7 +393,9 @@ export default function LoginScreen() {
                   ? "nsec（またはパスワードで暗号化した ncryptsec）を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。"
                   : isWeb
                     ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
-                    : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
+                    : isAndroid
+                      ? "nsec（またはパスワードで暗号化した ncryptsec）を端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確認します。"
+                      : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
               }
               open={mode === "local"}
               footer={statusFooter}
@@ -427,7 +431,7 @@ export default function LoginScreen() {
               ) : null}
               <View className="flex-row">
                 <Button
-                  label={onMac ? "キーチェーンに保存してログイン" : withPassword ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : "Keychain に保存してログイン"}
+                  label={onMac ? "キーチェーンに保存してログイン" : withPassword ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : isAndroid ? "端末に保存してログイン" : "Keychain に保存してログイン"}
                   variant="primary"
                   disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (withPassword && !passwordReady(keep, password, confirm))}
                   onPress={loginLocal}

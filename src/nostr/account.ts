@@ -13,6 +13,7 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { isDesktop } from "@/lib/desktop";
+import { bioName } from "@/lib/deviceWords";
 import { NDKBiometricKeySigner } from "./biometricSigner";
 import { sessionStorage } from "./sessionStorage";
 import { resetStats } from "./stats";
@@ -89,7 +90,7 @@ export const SIGNER_LABEL: Record<SignerMode, string> = {
   readonly: "読み取り専用",
   remote: "リモート署名",
   // Web 版は、パスワードで暗号化して保存するか、このタブだけで使う
-  local: isDesktop() ? "Mac に保存（Touch ID）" : Platform.OS === "web" ? "秘密鍵" : "アプリ内保存（Face ID）",
+  local: isDesktop() ? "Mac に保存（Touch ID）" : Platform.OS === "web" ? "秘密鍵" : `アプリ内保存（${bioName}）`,
   extension: "ブラウザ拡張（NIP-07）",
 };
 

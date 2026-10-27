@@ -7,6 +7,7 @@
 import NDK, { NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
 
 import "./biometricSigner";
+import { signerAppName } from "@/lib/deviceWords";
 
 const restoreNip46 = {
   async fromPayload(payload: string, ndk?: NDK) {
@@ -25,7 +26,7 @@ export const SIGNER_TIMEOUT_MS = 45_000;
 
 export class SignerTimeoutError extends Error {
   constructor() {
-    super("署名アプリから返事がありません。署名アプリ（Clave など）を開いてから、もう一度お試しください");
+    super(`署名アプリから返事がありません。署名アプリ（${signerAppName} など）を開いてから、もう一度お試しください`);
   }
 }
 

@@ -114,7 +114,7 @@ Nostr部分はNDK Mobileに任せ、プロトコルを自前実装しない。ND
 | 4. Zap | NWCでウォレット接続、Zap送信（NIP-57）、受け取ったZapの表示 | Zapを送れる |
 | 5. 自分専用機能 | 【要確認】。候補：特定の人だけのフィード（NIP-51リスト）、キーワードフィルタ・ミュート、日本語リレー優先、ビットコイン話題専用タブ | 既存クライアントを開かなくなる |
 
-やらないこと（初期）：App Store公開、Android対応、長文記事（NIP-23）の作成。新規アカウント作成とメディアのアップロード（Blossom）は、のちに本人の依頼で足した（10-2・10-10 章）。
+やらないこと（初期）：App Store公開、長文記事（NIP-23）の作成。新規アカウント作成とメディアのアップロード（Blossom）は、のちに本人の依頼で足した（10-2・10-10 章）。Android 対応も、2026-10-25 に本人の依頼で足した（10-23 章。Google Play には出さず APK を直接入れる）。
 
 ## 5-2. DMと通知の仕組み
 
@@ -1030,6 +1030,36 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - iPhone で、写真・動画を選んで送れるか（iCloud にだけある写真も）。送れないときは、吹き出しの下に出る文を知らせてほしい（どのサーバーが何と答えたかが出る）
 - iPhone では暗号化を JavaScript で行うので、大きな動画（数十 MB）は「暗号化しています」のあいだに数秒画面が止まることがある。気になるなら上限（50MB）を下げるか、ネイティブの暗号化（EAS Build の作り直しが要る）を検討する
 - Amethyst・0xchat で、Noroshi から送った写真・動画が見えるか。向こうから送ったものが Noroshi で見えるか
+
+### 10-37. Android 版（2026-10-25）
+
+本人の依頼「Android にこのアプリ入れられる？」→「Android 用のコードを作成して」。計画（追加ライブラリなし・ビルドの設定・Android でずれるところ・文言）を出して承認をもらった。手順は README の 3-4 章。
+
+- ビルド：`eas.json` の `android-apk`（普段使い）と `development` が APK を作る。Google Play には出さない。`npm run android`（`expo run:android`）も足した
+- `app.json` の `android`：形が変わるアイコン（`assets/android/`、`scripts/make-android-icons.mjs` が SVG から作る）、`allowBackup: false`（復号した DM を Google ドライブに出さない。そのため expo-secure-store の `configureAndroidBackup` も切った）、`USE_BIOMETRIC` を足し、マイク（`RECORD_AUDIO`・`FOREGROUND_SERVICE_MICROPHONE`）を外した。カメラは expo-image-picker の `cameraPermission: false` で外れている
+- アプリ内保存：expo-secure-store の `requireAuthentication` は、Android では強い生体認証（BIOMETRIC_STRONG。多くの機種では指紋）が要る。指紋・顔の登録を変えると Keystore の鍵が無効になり、`getItemAsync` は null を返す（`biometricSigner.ts` がわけを出す）
+- 通知のアイコン・色は expo-notifications の設定（`assets/android/notification-icon.png`、`#ff7a2f`）。Android は通知のチャンネルがないと許可を聞けないので、`push.ts` が "default" を作る。Expo Push は Firebase（`google-services.json`）がないと失敗する（いまは ntfy だけ）
+- 確かめたこと：`expo prebuild --platform android`（権限・アイコン・`edgeToEdgeEnabled=true`・`allowBackup="false"` が入る）、`expo export --platform android`（束ねられる）、型チェック・Lint・`npm run e2e`。作業環境からは dl.google.com（Android SDK・Google の Maven）に届かず、APK を作る・動かす確認はできていない
+
+同じ不具合を作らないための決まり：
+
+- Android は画面を端まで使う表示（edge-to-edge）が必須（Expo SDK 57・Android 16）。キーボードが出ても画面は縮まない。`KeyboardAvoidingView` の behavior は `useKeyboardInset.ts` の `keyboardAvoidBehavior`（iOS・Android とも padding、Web は何もしない）を使う。`Platform.OS === "ios" ? "padding" : undefined` に戻さない
+- `useKeyboardInset` は Android では `keyboardDidShow` の高さをそのまま使う（React Native がナビゲーションバーの分を引いて知らせる。iOS のように `insets.bottom` を引かない）
+- 自前の `TextInput` には `underlineColorAndroid="transparent"` を付ける（Android の入力欄に出る下線を消す）。`TextField` は付けてある
+- 画面に出す「iPhone」「Face ID」「Keychain」「Clave」は、Android では言い換える（`lib/deviceWords.ts` の `isAndroid`・`bioName`・`signerAppName`）。iPhone の文は英単語の前後に空白があるので、言葉だけを差し込まず文ごと分ける
+- `Alert.alert` のボタンは Android では 3 つまで（いまはどれも 2 つまで）。それより多いときは `ActionSheet` にする
+- 画面の上に重ねるもの（Modal）には、戻るボタンで閉じるよう `onRequestClose` を付ける
+
+【要確認】（Android の実機で確かめてほしいこと）：
+
+- EAS Build（`--profile android-apk`）が通り、APK を入れて開けるか
+- アプリ内保存：指紋（または顔）の確認が出て保存・署名できるか。開き直したあとの最初の署名で 1 回だけ出るか
+- Amber：`bunker://` と `nostrconnect://` のどちらでつながるか。いいね・DM の復号で Amber の確認が出るか
+- キーボード：ログイン・DM・投稿・Zap・設定で、入力欄と送るボタンがキーボードに隠れないか（余白が足りない・多すぎるときはスクリーンショットで）。下から出るメニュー（ActionSheet。合図の文など）は Modal の中なので、キーボードの知らせが届くか特にあやしい
+- 戻るボタン：画像の全画面・下から出るメニュー・パスワードを聞く画面が、戻るボタンで閉じるか
+- ntfy（Android）で通知が届き、押すと Noroshi のその画面が開くか（`satsosnostr://`）
+- アイコン：ホーム画面の形（丸・角丸）で絵が切れていないか。テーマアイコンをオンにしたときの見え方
+- 写真の添付（Android の写真の選択画面）と、動画の再生
 
 ---
 

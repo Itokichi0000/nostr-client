@@ -24,7 +24,9 @@ import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
+import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
@@ -47,6 +49,8 @@ import { goBack } from "@/lib/nav";
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
 const isWeb = Platform.OS === "web";
+/** ログアウトの確認で出す、秘密鍵の置き場所 */
+const KEY_PLACE = isAndroid ? "端末に保存した" : "Keychain に保存した";
 
 function runtimeLabel(): string {
   if (Platform.OS === "web") return "web（ブラウザ）";
@@ -365,7 +369,7 @@ export default function SettingsScreen() {
 
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
-    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
+    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵も消します。` : undefined, [
       { text: "やめる", style: "cancel" },
       {
         text: "ログアウト",
@@ -384,7 +388,7 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録と、送っていない予約も消します。",
+      mode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵と、この端末の DM の記録も消します。` : "この端末の DM の記録と、送っていない予約も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -411,7 +415,7 @@ export default function SettingsScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window title="設定" onClose={goBack}>
           {/* 目次：長い設定の中から、まとまりへすぐ送る */}
           <ScrollView
@@ -561,20 +565,22 @@ export default function SettingsScreen() {
                         ? keySigner?.persisted
                           ? "秘密鍵でログイン中です。パスワードで暗号化してこのブラウザに保存しています（開き直したら最初の署名でパスワードを聞きます）。"
                           : "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
-                        : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
+                        : isAndroid
+                          ? "アプリ内保存でログイン中です。署名のたびに指紋・顔の認証で確認します。"
+                          : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
                       : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
               {!isWeb && accounts.some((a) => a.mode === "local") ? (
                 <OnOff
-                  label="Face ID はアプリを開いたときに 1 回だけ"
+                  label={isAndroid ? "指紋・顔の認証はアプリを開いたときに 1 回だけ" : "Face ID はアプリを開いたときに 1 回だけ"}
                   hint="オフにすると、いいね・投稿などのたびに確かめます。10 分以上アプリを閉じていたら、次に使うときにもう一度確かめます"
                   value={prefs.unlockOnce}
                   onChange={prefs.setUnlockOnce}
                 />
               ) : null}
               {mode === "remote" ? (
-                <Note>いいねのたびに署名アプリ（Clave など）の確認が出るときは、署名アプリの設定で Noroshi を「いつも許可」にしてください。</Note>
+                <Note>{`いいねのたびに署名アプリ（${signerAppName} など）の確認が出るときは、署名アプリの設定で Noroshi を「いつも許可」にしてください。`}</Note>
               ) : mode === "extension" ? (
                 <Note>いいねのたびに拡張機能の確認が出るときは、拡張機能の画面で「いつも許可（Remember）」を選んでください。</Note>
               ) : null}
@@ -655,7 +661,9 @@ export default function SettingsScreen() {
               <Note>
                 {isWeb
                   ? "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。Alby Hub などの NWC 対応ウォレットで発行してください。"
-                  : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
+                  : isAndroid
+                    ? "接続文字列はこの端末の安全な保存場所（Android Keystore）にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"
+                    : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
               </Note>
               <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
               <View className="flex-row flex-wrap gap-[6px]">
@@ -858,7 +866,10 @@ export default function SettingsScreen() {
                     </Note>
                   ) : null}
                   <Note>
-                    {isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                    {isAndroid
+                      ? "アプリを閉じている間の通知は、Android の ntfy アプリ（Google Play・F-Droid）で受け取れます。"
+                      : `${isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。`}
+                    パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
                   </Note>
                   <View className="flex-row">
                     <Button icon="external" label="ntfy の使い方" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />

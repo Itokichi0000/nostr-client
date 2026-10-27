@@ -4,7 +4,7 @@
 
 # Noroshi（のろし）
 
-自分専用の Nostr クライアント（iPhone アプリ。同じコードを Web サイトとしても公開できる → [3-2 章](#3-2-web-サイトとして公開するvercel)）。見た目は Misskey のような一般的な SNS の形を土台に、「狼煙」の個性（時刻で変わる空、リレーの数だけ灯る狼煙、押せるのろしスタンプ）を足しています。
+自分専用の Nostr クライアント（iPhone アプリ。同じコードを Web サイトとしても公開できる → [3-2 章](#3-2-web-サイトとして公開するvercel)。Android にも入れられる → [3-4 章](#3-4-android-に入れる)）。見た目は Misskey のような一般的な SNS の形を土台に、「狼煙」の個性（時刻で変わる空、リレーの数だけ灯る狼煙、押せるのろしスタンプ）を足しています。
 
 名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。アイコンも、手前の丘で上げた煙を奥の丘が受け継ぐ様子を描いています。
 企画・仕様・作業ルールは [`CLAUDE.md`](./CLAUDE.md) にまとめてあります。
@@ -531,6 +531,7 @@ NIP-17 の DM を実装している Coracle の土台 welshman の送り方を�
 | `noroshi-maskable.svg` | PWA の maskable アイコン用。絵柄を 80% に縮めてセーフゾーンに収めている |
 | `favicon.ico`、`favicon-16/32/48.png` | ファビコン（`noroshi-small.svg` から。Web 版は `assets/favicon.png` に 48px を使う） |
 | `apple-touch-icon.png`、`icon-192/512.png`、`icon-maskable-192/512.png` | Web・PWA 用 |
+| `assets/android/` | Android 用（`scripts/make-android-icons.mjs` が `noroshi-square.svg`・`noroshi-small.svg` から書き出す）。形が変わるアイコンの地と絵、テーマアイコン、通知のアイコン |
 
 主な色：夜空 `#2a1550` → `#5a2a9e`、手前の丘 `#1a0c33`、奥の丘 `#3b1d6e`、煙 `#f3ecff`、炎 `#ff8a3d` / `#ffd166`。
 
@@ -763,6 +764,56 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 
 **自動の確認**：`npm run e2e:desktop`（Mac では そのまま、Linux では `xvfb-run -a npm run e2e:desktop`）。先に `cd desktop && npm install`。ログイン画面・鍵の保存と開き直し・ログアウトで鍵が消える・リンクを外に出す・見ていないあいだの DM の通知と Dock の数を確かめます。Touch ID と通知センターの見た目は Mac の実機で確かめてください。
 
+## 3-4. Android に入れる
+
+同じコードから Android 版も作れます（2026-10-25 に足しました）。Google Play には出さず、APK（Android のアプリのファイル）を端末に直接入れます。Google の開発者登録は要りません。
+
+> まだ Android の実機・エミュレーターで動かしていません。作業環境から Android の SDK を取れないため、確かめたのは「Android のネイティブのプロジェクトを作れる（`expo prebuild`）」「Android 用の JavaScript を最後まで束ねられる（`expo export --platform android`）」「型チェック・Lint・Web 版の自動の確認が通る」までです。
+
+### EAS Build で APK を作る（Android Studio なし・いちばん簡単）
+
+1. 3 章の 1・3 と同じく、Expo にログインして `npx eas-cli@latest init`（初回だけ）
+2. 【初回だけ】`app.json` の `android.package`（いまは仮の `com.example.satsosnostr`）を自分のものに変える（EAS のサーバーには `.env` が送られないので、`app.json` を直します）
+3. ビルドする（Expo のサーバーで作るので、パソコンに Android の道具は要りません。15 分ほど）
+
+   ```sh
+   npx eas-cli@latest build --platform android --profile android-apk
+   ```
+
+   初回は「Android の署名の鍵を作りますか？」と聞かれるので「はい」。鍵は EAS が覚えておき、次からも同じ鍵で作ります
+4. 終わると APK のダウンロード URL と QR コードが出ます。Android 端末でその URL を開いて APK を落とし、開いて入れます。「この提供元のアプリを許可」を聞かれたら、ダウンロードに使ったアプリ（Chrome など）に許可します
+5. 更新するときは、もう一度 3〜4。上書きで入るので、ログインや設定はそのままです
+
+EAS に送るファイルは `.easignore` で絞っています（Mac 版の `desktop/` と通知サーバーの `server/` は送らない）。
+
+`android-apk` は普段使いの版（アプリの中にプログラムがまるごと入る）です。開発中に `npx expo start` とつないで使うときは `--profile development` で作ります。
+
+### Android Studio で自分のパソコンから入れる
+
+1. [Android Studio](https://developer.android.com/studio) を入れて一度開き、案内に従って Android SDK を入れる
+2. 端末の「設定 → デバイス情報」の「ビルド番号」を 7 回押して開発者向けオプションを出し、「USB デバッグ」をオンにして USB でつなぐ
+3. このフォルダーで実行する
+
+   ```sh
+   npx expo prebuild --platform android --clean
+   npx expo run:android --device --variant release
+   ```
+
+   `--variant release` を付けると、パソコンがなくても使える版になります（付けないと `npx expo start` を動かしている間しか開けない開発用）
+   - パッケージ名は `.env` に `ANDROID_PACKAGE=com.自分の名前.noroshi` と書いても変えられます
+
+### iPhone 版とのちがい
+
+| | iPhone | Android |
+| --- | --- | --- |
+| アプリ内保存の鍵 | Keychain＋Face ID | Android Keystore で暗号化して保存＋指紋・顔の認証。指紋か顔（強い認証として扱われるもの）を登録していないと保存できません。指紋・顔の登録を変えると保存した鍵は読めなくなるので、nsec でログインし直します |
+| リモート署名 | Clave など | [Amber](https://github.com/greenart7c3/Amber) など（NIP-46 の `bunker://` か `nostrconnect://`）。Amber 独自の呼び出し方（NIP-55）には対応していません |
+| アプリを閉じている間の通知 | ntfy | ntfy（Google Play・F-Droid）。Expo Push は Firebase の設定（`google-services.json`）が要るので、まだ使えません |
+| 戻る | 左端からのスワイプ | 戻るボタン・戻るジェスチャー（重ねて開いたメニューや画像は、先に閉じる） |
+| バックアップ | — | Google ドライブへの自動バックアップは切っています（復号した DM を端末の外に出さないため）。機種変更のときは nsec を控えておき、ログインし直します |
+
+アイコンは `node scripts/make-android-icons.mjs` で `assets/android/` に書き出します（形が変わるアイコン、テーマアイコン、通知の小さなアイコン）。
+
 ## 4. 通知サーバーの起動方法
 
 アプリを閉じている間の いいね・返信・メンション・リポスト・Zap・DM を iPhone に知らせる小さなサーバーです。
@@ -887,6 +938,7 @@ scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   e2e/run.mjs         自動の確認（npm run e2e）。Web 版をブラウザで動かして確かめる
   make-sounds.mjs     効果音（assets/sounds）を作り直す
+  make-android-icons.mjs  Android のアイコン（assets/android）を作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
 ```

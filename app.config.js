@@ -4,6 +4,8 @@
 // expo-notifications は入っているだけで自動で通知の権限を足すので、
 // 通知サーバーの URL（EXPO_PUBLIC_NOTIFY_SERVER_URL）が .env にないときは、最後にその権限を取り除く。
 // Bundle ID は IOS_BUNDLE_ID で上書きできる（個人チームで「使えない」と言われたとき用）。
+// Android のパッケージ名は ANDROID_PACKAGE で上書きできる（ほかのアプリと名前がぶつかったとき用）。
+// 上の 2 つ（プッシュの権限・SceneDelegate）は iOS だけの手直しで、Android のビルドには効かない。
 const fs = require("node:fs");
 const path = require("node:path");
 const { withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
@@ -62,10 +64,12 @@ const withSceneDelegate = (config) => {
 module.exports = ({ config }) => {
   const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL;
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
+  const androidPackage = process.env.ANDROID_PACKAGE || config.android?.package;
 
   return {
     ...config,
     ios: { ...config.ios, bundleIdentifier },
+    android: { ...config.android, package: androidPackage },
     plugins: [...(config.plugins ?? []), withSceneDelegate, ...(pushEnabled ? [] : [withoutPush])],
   };
 };

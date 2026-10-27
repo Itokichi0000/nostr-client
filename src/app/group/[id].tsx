@@ -3,8 +3,9 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { memo, useMemo, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from "react-native";
 
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -133,7 +134,7 @@ export default function GroupScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
           title={name}
           status={`${groupHost(ref?.relay ?? "")}${members.length ? ` · ${members.length} 人` : ""}`}
@@ -167,6 +168,7 @@ export default function GroupScreen() {
           {isMember ? (
             <View className="flex-row items-end gap-[8px] border-t border-line px-[10px] py-[8px]">
               <TextInput
+                underlineColorAndroid="transparent"
                 value={text}
                 onChangeText={setText}
                 placeholder={`${name} に書く`}

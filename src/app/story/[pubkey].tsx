@@ -393,6 +393,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
       ) : !mine ? (
         <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
           <TextInput
+            underlineColorAndroid="transparent"
             value={reply}
             onChangeText={setReply}
             onFocus={() => setTyping(true)}
