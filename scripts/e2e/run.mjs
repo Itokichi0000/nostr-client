@@ -969,7 +969,7 @@ test("フィードを切り替えても、テスト用リレーの接続が切�
   return page;
 });
 
-test("＋ を長押しするとすぐ ❤️、リアクション済みの ＋ を押すと取り消し（確認や絵文字の画面を出さない）", async () => {
+test("＋ を長押しするとすぐ ❤️、もう一度長押しすると取り消し（確認や絵文字の画面を出さない）", async () => {
   const me = user("e2e-liker");
   const author = user("e2e-liked");
   await profile(author);
@@ -980,8 +980,148 @@ test("＋ を長押しするとすぐ ❤️、リアクション済みの ＋ �
   await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
   await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "+"), "長押しでいいねが送られない");
   if (await visible(page, "よく使う")) throw new Error("長押しで絵文字の画面が開いた");
-  await page.getByLabel(/でリアクション済み。押すと取り消し/).filter({ visible: true }).first().click();
-  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度押しても取り消されない");
+  await page.getByLabel(/でリアクション済み。押すと絵文字・スタンプを足す/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度長押ししても取り消されない");
+  return page;
+});
+
+test("プロフィールの編集：写真を選んでアイコンを変え、誕生日・ボット・Web サイトを入れ、見え方を確かめて保存する（知らない項目は残す）", async () => {
+  const me = user("e2e-pedit");
+  await publish(me, {
+    kind: 0,
+    created_at: now() - 3600,
+    content: JSON.stringify({ name: "pedit", display_name: "前の名前", custom_field: "残してね" }),
+    tags: [["emoji", "kao", "https://example.com/kao.png"]],
+  });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/profile-edit`);
+  await until(async () => (await page.getByLabel("表示名", { exact: true }).inputValue().catch(() => "")) === "前の名前", "今のプロフィールが読み込まれない", 15_000);
+  const saveTop = page.getByRole("button", { name: "保存", exact: true });
+  if ((await saveTop.getAttribute("aria-disabled")) !== "true") throw new Error("変えていないのに、保存が押せる");
+  await page.getByLabel("表示名", { exact: true }).fill("のろし太郎");
+  await page.getByLabel("自己紹介", { exact: true }).fill("丘の上から #のろし");
+  // ユーザー名に空白を入れると注意が出て、「元に戻す」で戻る
+  await page.getByLabel("ユーザー名", { exact: true }).fill("pe dit");
+  await until(() => visible(page, "空白を入れないことをおすすめします"), "ユーザー名の空白に注意が出ない");
+  await page.getByLabel("ユーザー名を元に戻す").click();
+  if ((await page.getByLabel("ユーザー名", { exact: true }).inputValue()) !== "pedit") throw new Error("元に戻すで戻らない");
+  // Web サイトは https:// を付ける
+  await page.getByLabel("Web サイト", { exact: true }).fill("example.com/nr");
+  await page.getByLabel("誕生日の月").click();
+  await until(async () => (await page.getByLabel("Web サイト", { exact: true }).inputValue()) === "https://example.com/nr", "Web サイトに https:// が付かない");
+  await page.getByLabel("誕生日の月").fill("3");
+  await page.getByLabel("誕生日の日").fill("14");
+  await page.getByRole("switch", { name: "ボットのアカウント" }).click();
+  // NIP-05 は形を確かめる
+  await page.getByLabel("NIP-05", { exact: true }).fill("あいう");
+  await until(() => visible(page, "名前@ドメイン の形で入れてください（例：name@example.com）"), "NIP-05 の形の間違いを知らせない");
+  await page.getByLabel("NIP-05", { exact: true }).fill("");
+  // アイコン：押すとメニュー →「写真を選ぶ」
+  await page.getByLabel("アイコンを変える").click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("写真を選ぶ", { exact: true }).click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-512.png"));
+  await until(async () => {
+    await page.getByLabel("画像の URL を開く").click().catch(() => {});
+    return (await page.getByLabel("アイコン画像の URL", { exact: true }).inputValue().catch(() => "")).startsWith(`${BASE}/blossom/`);
+  }, "選んだ写真がアイコンにならない", 15_000);
+  // 見え方
+  await page.getByRole("tab", { name: "見え方" }).click();
+  await until(() => visible(page, "のろし太郎"), "見え方に新しい名前が出ない");
+  for (const t of ["3月14日", "ボット", "example.com/nr"]) if (!(await visible(page, t))) throw new Error(`見え方に「${t}」が出ない`);
+  await saveTop.click();
+  const latest = async () => (await query({ kinds: [0], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+  await until(async () => JSON.parse((await latest()).content).display_name === "のろし太郎", "保存しても kind 0 が変わらない", 15_000);
+  const ev = await latest();
+  const c = JSON.parse(ev.content);
+  if (c.custom_field !== "残してね") throw new Error("知らない項目が消えた");
+  if (!ev.tags.some((t) => t[0] === "emoji" && t[1] === "kao")) throw new Error("kind 0 のタグが消えた");
+  if (c.website !== "https://example.com/nr" || c.about !== "丘の上から #のろし" || c.name !== "pedit") throw new Error(`中身が違う：${ev.content}`);
+  if (c.bot !== true || c.birthday?.month !== 3 || c.birthday?.day !== 14 || "year" in c.birthday) throw new Error(`誕生日・ボットが違う：${ev.content}`);
+  if (!String(c.picture).startsWith(`${BASE}/blossom/`)) throw new Error("アイコンの URL が入っていない");
+  // プロフィールに誕生日とボットが出る
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await until(() => visible(page, "3月14日"), "プロフィールに誕生日が出ない", 15_000);
+  if (!(await visible(page, "ボット"))) throw new Error("プロフィールにボットの印が出ない");
+  return page;
+});
+
+test("バッジ：もらったバッジを編集で飾ってプロフィールに出し、自分のバッジを作ってフォローの人に贈る", async () => {
+  const me = user("e2e-badge-me");
+  const issuer = user("e2e-badge-issuer");
+  const friend = user("e2e-badge-friend");
+  for (const u of [issuer, friend]) await profile(u);
+  await profile(me);
+  await contacts(me, [friend]);
+  await publish(issuer, { kind: 30009, content: "", tags: [["d", "e2e-meetup"], ["name", "のろし会 参加"], ["description", "来てくれてありがとう"]] });
+  const award = await publish(issuer, { kind: 8, content: "", tags: [["a", `30009:${issuer.pk}:e2e-meetup`], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/profile-edit`);
+  await until(async () => (await page.getByLabel(/^バッジ：のろし会 参加（新しい）/).count()) > 0, "もらったバッジが NEW つきで出ない", 15_000);
+  await page.getByLabel("のろし会 参加 を飾る").click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await until(
+    async () =>
+      (await query({ kinds: [30008], authors: [me.pk] })).some(
+        (e) => e.tags.some((t) => t[0] === "a" && t[1] === `30009:${issuer.pk}:e2e-meetup`) && e.tags.some((t) => t[0] === "e" && t[1] === award.id),
+      ),
+    "飾ったバッジ（kind 30008）が保存されない",
+    15_000,
+  );
+  if ((await query({ kinds: [0], authors: [me.pk] })).length > 1) throw new Error("バッジだけ変えたのに、プロフィール（kind 0）まで上げ直した");
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await page.getByLabel("バッジ：のろし会 参加").count()) > 0, "プロフィールにバッジが出ない", 15_000);
+  // 自分のバッジを作って贈る
+  await page.goto(`${BASE}/badges`);
+  await page.getByText("バッジを作る", { exact: true }).click();
+  await page.getByLabel("バッジの名前").fill("e2e 手作り");
+  await page.getByText("作る", { exact: true }).click();
+  await until(async () => (await query({ kinds: [30009], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "name" && t[1] === "e2e 手作り")), "バッジ（kind 30009）が作られない", 15_000);
+  await until(async () => (await page.getByLabel("「e2e 手作り」を贈る").count()) > 0, "作ったバッジが一覧に出ない", 15_000);
+  await page.getByLabel("「e2e 手作り」を贈る").click();
+  await page.getByText("フォローの人から選ぶ").click();
+  await page.getByLabel("贈る人を名前でさがす").fill(friend.name);
+  await page.getByRole("checkbox", { name: friend.name, exact: true }).click();
+  await page.getByText("1 人に贈る").click();
+  await until(async () => (await query({ kinds: [8], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === friend.pk)), "バッジを贈れない（kind 8）", 15_000);
+  await until(() => visible(page, "1 人に贈りました"), "贈った人数が出ない", 15_000);
+  return page;
+});
+
+test("スタンプはひとつの投稿にいくつも付けられ、付けたものだけを取り消せる", async () => {
+  const me = user("e2e-multi-react");
+  const author = user("e2e-multi-reacted");
+  await profile(author);
+  const target = await note(author, "いくつでもどうぞ", 60);
+  // 文字スタンプは、はじめて使うときに画像を自分の画像サーバーへ置く（テストの Blossom のまね）
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "いくつでもどうぞ"), "投稿が出ない");
+  const mine = async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).map((e) => e.content);
+  const plus = () => page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first();
+  // ❤️ → 🔥 → 文字スタンプ「えらい」を順に付ける（付け替えにならない）
+  await plus().click();
+  await page.getByLabel("❤️ いいね").first().click();
+  await until(async () => (await mine()).includes("+"), "❤️ が送られない");
+  await plus().click();
+  await page.getByLabel("🔥", { exact: true }).first().click();
+  await until(async () => (await mine()).includes("🔥"), "2 つ目（🔥）が送られない");
+  await plus().click();
+  await page.getByLabel("文字スタンプ えらい", { exact: true }).first().click();
+  await until(async () => (await mine()).includes(":noroshi_moji_erai:"), "3 つ目（文字スタンプ）が送られない", 15_000);
+  if ((await query({ kinds: [5], authors: [me.pk] })).length > 0) throw new Error("スタンプを足したのに、前のリアクションを取り消した");
+  for (const label of [/^♥ 1件、自分も反応済み/, /^🔥 1件、自分も反応済み/, /^:noroshi_moji_erai: 1件、自分も反応済み/])
+    await until(async () => (await page.getByLabel(label).count()) > 0, `付けたスタンプ（${label}）が投稿の下に並ばない`);
+  // 🔥 だけを取り消す
+  const fire = (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).find((e) => e.content === "🔥");
+  await page.getByLabel(/^🔥 1件、自分も反応済み/).first().click();
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.some((t) => t[0] === "e" && t[1] === fire.id)), "🔥 だけを取り消せない");
+  const del = (await query({ kinds: [5], authors: [me.pk] }))[0];
+  if (del.tags.filter((t) => t[0] === "e").length !== 1) throw new Error("🔥 のほかのリアクションまで取り消した");
+  if ((await page.getByLabel(/^♥ 1件、自分も反応済み/).count()) === 0) throw new Error("🔥 を取り消したら ❤️ まで消えた");
+  // 残りを全部取り消す
+  await plus().click();
+  await page.getByText("付けたリアクションを全部取り消す（2）").click();
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.filter((t) => t[0] === "e").length === 2), "全部取り消すで、残りの 2 つが取り消されない");
   return page;
 });
 

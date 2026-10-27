@@ -16,7 +16,7 @@ import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { mixColor, withAlpha } from "@/theme/themes";
-import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
+import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -267,7 +267,7 @@ function Action({
 }
 
 /**
- * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し、別の絵文字を押すと付け替え）。
+ * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し。いくつでも付けられる）。
  * 並べ方は 設定 → 投稿の見た目（ReactionChips.tsx）
  */
 export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number }) {
@@ -276,7 +276,6 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   const canSign = useCanSign();
   const me = useAccount((a) => a.pubkey);
   const look = usePrefs((p) => p.reactionStyle);
-  const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
   const items = useMemo<ReactionItem[]>(
     () =>
       Object.entries(s.emojis)
@@ -285,24 +284,21 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
         .slice(0, max)
         .map(([label, n]) => {
           const others = Object.hasOwn(s.emojiBy, label) ? s.emojiBy[label].filter((p) => p !== me) : [];
-          const isMine = mine === label;
+          const isMine = Object.hasOwn(s.mine, label);
           return { label, n, url: s.emojiUrls[label], mine: isMine, by: isMine && me ? [me, ...others] : others };
         }),
-    [s.emojis, s.emojiBy, s.emojiUrls, mine, me, max],
+    [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
   );
   if (items.length === 0) return null;
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
-    if (mine === label) return runAction(() => unreact(event), "取り消しました");
+    if (Object.hasOwn(s.mine, label)) return runAction(() => unreact(event, label), `${glyphLabel(label)} を取り消しました`);
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code ? s.emojiUrls[label] : undefined;
     const emoji = code && url ? { shortcode: code, url } : undefined;
-    runAction(async () => {
-      if (mine) await unreact(event);
-      await reactTo(event, content, emoji);
-    }, `${glyphLabel(label)} を送りました`);
+    runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`);
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
@@ -311,8 +307,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 
 /**
  * 返信・リポスト・＋（リアクション）・Zap と、その他のメニュー（Misskey と同じ並びに ⚡ を足したもの）。
- * ＋ は押すと絵文字・スタンプを選ぶ。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る。
- * リアクション済みなら、自分のリアクションと − を出し、押すと取り消す。読み取り専用のときは数だけ
+ * ＋ は押すと絵文字・スタンプを選ぶ（いくつでも付けられる。付けたものを選ぶと取り消し）。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る・取り消す。
+ * リアクション済みなら、自分のリアクション（2 つまで）と ＋ を出す。読み取り専用のときは数だけ
  */
 export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   countRender("NoteActions");
@@ -321,14 +317,17 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
   const look = usePrefs((p) => p.actionStyle);
-  const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
+  const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
-  const reactGlyph = mine ? (
-    <View className="flex-row items-center gap-[2px]">
-      <ReactionGlyph label={glyphLabel(mine)} url={s.emojiUrls[mine]} size={15} />
-      <Icon name="minus" size={14} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.4} />
-    </View>
-  ) : undefined;
+  const reactGlyph =
+    mine.length > 0 ? (
+      <View className="flex-row items-center gap-[2px]">
+        {mine.slice(-2).map((l) => (
+          <ReactionGlyph key={l} label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
+        ))}
+        <Icon name="plus" size={13} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.6} />
+      </View>
+    ) : undefined;
 
   // すっきりは横に均等に広げ、「⋯」は右端に。ほかの形は詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
   return (
@@ -362,12 +361,12 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         a11y={
-          mine
-            ? `リアクション ${s.likes}件、${glyphLabel(mine)} でリアクション済み。押すと取り消し`
+          mine.length > 0
+            ? `リアクション ${s.likes}件、${mine.map(glyphLabel).join("・")} でリアクション済み。押すと絵文字・スタンプを足す・取り消す`
             : `リアクション ${s.likes}件。押すと絵文字・スタンプを選ぶ、長押しで ${quickShown} をすぐ送る`
         }
-        onPress={canSign ? () => (mine ? toggleQuickReaction(event) : openReactionPicker(event)) : explainReadonly}
-        onLongPress={canSign && !mine ? () => toggleQuickReaction(event) : undefined}
+        onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
+        onLongPress={canSign ? () => toggleQuickReaction(event) : undefined}
       />
       <Action
         look={look}

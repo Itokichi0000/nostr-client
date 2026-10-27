@@ -96,6 +96,7 @@ function Shell() {
             <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
             <Stack.Screen name="story-archive" />
+            <Stack.Screen name="badges" />
             <Stack.Screen name="close-friends" />
             <Stack.Screen name="map/[id]" />
             <Stack.Screen name="discover" />

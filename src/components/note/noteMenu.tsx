@@ -16,7 +16,7 @@ import { useAccount } from "@/nostr/account";
 import { isMuted, mute, unmute } from "@/nostr/mute";
 import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
-import { useStatsStore } from "@/nostr/stats";
+import { reactionLabel, useStatsStore } from "@/nostr/stats";
 import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
@@ -258,17 +258,18 @@ function openReportMenu(event: NDKEvent) {
 }
 
 /**
- * ＋ の長押し：設定で選んだリアクション（初期は ❤️）をすぐ送る。リアクション済みなら ＋ を押すと取り消し。
+ * ＋ の長押し：設定で選んだリアクション（初期は ❤️）をすぐ送る。もう付けていれば、それだけを取り消す。
  * 知らせは出さず、ボタンの色と弾む動きで示す
  */
 export function toggleQuickReaction(event: NDKEvent) {
-  const stats = useStatsStore.getState().byId[event.id];
   feedback.tap();
-  if (stats?.likedByMe) return runAction(() => unreact(event), null);
   const choice = savedChoice(usePrefs.getState().quickReaction);
   runAction(async () => {
     const { content, emoji } = await resolveChoice(choice);
-    await reactTo(event, content, emoji);
+    const label = reactionLabel(content);
+    const mine = useStatsStore.getState().byId[event.id]?.mine ?? {};
+    if (Object.hasOwn(mine, label)) await unreact(event, label);
+    else await reactTo(event, content, emoji);
   }, null);
 }
 
@@ -280,28 +281,34 @@ export function openReactionPicker(event: NDKEvent) {
     closeSheet();
     usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
     const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
+    // スタンプはいくつも付けられる。もう付けているものを選ぶと、それだけを取り消す
+    const already = Object.values(stats?.mine ?? {}).some((m) => m.content === choice.label || (choice.label === "+" && m.content === "+"));
     const go = async () => {
       const { content, emoji } = await resolveChoice(choice);
-      // すでに別の反応をしていたら、取り消してから送る
-      if (stats?.likedByMe && stats.myReactionId) await unreact(event);
-      await reactTo(event, content, emoji);
+      const label = reactionLabel(content);
+      const mine = useStatsStore.getState().byId[event.id]?.mine ?? {};
+      if (Object.hasOwn(mine, label)) await unreact(event, label);
+      else await reactTo(event, content, emoji);
     };
-    runAction(go, `${shown} を送りました`);
+    runAction(go, already ? `${shown} を取り消しました` : `${shown} を送りました`);
   };
+  const count = Object.keys(stats?.mine ?? {}).length;
 
   openSheet({
-    title: "リアクション",
-    header: <EmojiPicker onPick={pick} selected={stats?.likedByMe ? (stats.myReaction ?? "+") : undefined} />,
-    items: stats?.likedByMe
-      ? [
-          {
-            label: "リアクションを取り消す",
-            icon: "close",
-            tone: "hot",
-            onPress: () => runAction(() => unreact(event), "取り消しました"),
-          },
-        ]
-      : [],
+    title: count > 0 ? `リアクション（付けたもの ${count}）` : "リアクション",
+    header: <EmojiPicker onPick={pick} selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} />,
+    items:
+      count > 0
+        ? [
+            {
+              label: count > 1 ? `付けたリアクションを全部取り消す（${count}）` : "リアクションを取り消す",
+              icon: "close",
+              tone: "hot",
+              hint: "絵文字・スタンプはいくつでも付けられます。付けたものをもう一度選ぶと、それだけを取り消します",
+              onPress: () => runAction(() => unreact(event), "取り消しました"),
+            },
+          ]
+        : [],
   });
 }
 

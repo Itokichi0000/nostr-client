@@ -1,5 +1,5 @@
-// けむりを「選んだ人だけ」に見せるときの、人を選ぶ画面（作る画面の上に重ねる）。
-// フォローの人から選ぶ（MAX_CHOSEN 人まで）。選んだ人は上にまとめて並べる
+// フォローの人から何人かを選ぶ画面（上に重ねる）。けむりを「選んだ人だけ」に見せるとき（MAX_CHOSEN 人まで）、バッジを贈るときに使う。
+// 選んだ人は上にまとめて並べる
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, View } from "react-native";
@@ -41,7 +41,25 @@ function Row({ pubkey, on, onPress }: { pubkey: string; on: boolean; onPress: ()
   );
 }
 
-export function PeoplePicker({ visible, initial, onDone, onClose }: { visible: boolean; initial: string[]; onDone: (people: string[]) => void; onClose: () => void }) {
+export function PeoplePicker({
+  visible,
+  initial,
+  onDone,
+  onClose,
+  title = "見せる人を選ぶ",
+  searchLabel = "見せる人を名前でさがす",
+  max = MAX_CHOSEN,
+  doneLabel = (n) => `${n} 人に決める`,
+}: {
+  visible: boolean;
+  initial: string[];
+  onDone: (people: string[]) => void;
+  onClose: () => void;
+  title?: string;
+  searchLabel?: string;
+  max?: number;
+  doneLabel?: (n: number) => string;
+}) {
   useOverlayOpen(visible);
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
@@ -74,7 +92,7 @@ export function PeoplePicker({ visible, initial, onDone, onClose }: { visible: b
   }, [people, q, profiles, openedAt]);
   const toggle = (pk: string) => {
     if (set.has(pk)) return setPicked(picked.filter((p) => p !== pk));
-    if (picked.length >= MAX_CHOSEN) return toast(`選べるのは ${MAX_CHOSEN} 人までです`, "error");
+    if (picked.length >= max) return toast(`選べるのは ${max} 人までです`, "error");
     feedback.tap();
     setPicked([...picked, pk]);
   };
@@ -91,13 +109,13 @@ export function PeoplePicker({ visible, initial, onDone, onClose }: { visible: b
             <View className="gap-[10px] px-[16px] pb-[8px] pt-[16px]">
               <View className="flex-row items-center gap-[8px]">
                 <Txt round accessibilityRole="header" className="flex-1 text-[17px]">
-                  見せる人を選ぶ
+                  {title}
                 </Txt>
                 <Txt tone="sub" className="text-[12.5px]">
-                  {picked.length} / {MAX_CHOSEN} 人
+                  {picked.length} / {max} 人
                 </Txt>
               </View>
-              <TextField value={q} onChangeText={setQ} placeholder="名前でさがす" accessibilityLabel="見せる人を名前でさがす" />
+              <TextField value={q} onChangeText={setQ} placeholder="名前でさがす" accessibilityLabel={searchLabel} />
             </View>
             <FlatList
               data={shown}
@@ -113,7 +131,7 @@ export function PeoplePicker({ visible, initial, onDone, onClose }: { visible: b
             <View className="flex-row gap-[8px] px-[16px] pt-[10px]">
               {picked.length > 0 ? <Button label="選び直す" onPress={() => setPicked([])} /> : null}
               <View className="flex-1">
-                <Button variant="primary" icon="check" label={picked.length > 0 ? `${picked.length} 人に決める` : "閉じる"} onPress={() => (picked.length > 0 ? onDone(picked) : onClose())} />
+                <Button variant="primary" icon="check" label={picked.length > 0 ? doneLabel(picked.length) : "閉じる"} onPress={() => (picked.length > 0 ? onDone(picked) : onClose())} />
               </View>
             </View>
           </View>

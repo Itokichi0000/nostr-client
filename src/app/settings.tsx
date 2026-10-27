@@ -39,6 +39,7 @@ import { forgetDms } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
+import { forgetBadges } from "@/nostr/badges";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
@@ -420,6 +421,7 @@ export default function SettingsScreen() {
           forgetDms(pubkey);
           forgetScheduled(pubkey);
           forgetStories(pubkey);
+          forgetBadges(pubkey);
           forgetFootprints(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
@@ -442,6 +444,7 @@ export default function SettingsScreen() {
             forgetDms(me);
             forgetScheduled(me);
             forgetStories(me);
+            forgetBadges(me);
             forgetFootprints(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
