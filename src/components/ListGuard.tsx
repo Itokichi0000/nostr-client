@@ -2,7 +2,9 @@
 // FlashList は行の高さが決まるまで最大 40 回続けて描き直す。同じ画面でほかの部品も描き直しを頼むと、
 // React の上限（続けて 50 回）を超えて「Maximum update depth exceeded（#185）」で止まっていた（Mac アプリで本人が報告）。
 // そのときは一覧だけを作り直す（読んでいた位置は先頭に戻る）。ほかのエラーと、短いあいだに何度も起きるときは、そのまま上へ渡す
-import { Component, type ReactNode } from "react";
+import { useFocusEffect } from "expo-router";
+import { Activity, Component, useCallback, useState, type ReactNode } from "react";
+import { Platform } from "react-native";
 
 const isUpdateDepth = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
@@ -45,6 +47,20 @@ export class ListGuard extends Component<{ children: ReactNode }, State> {
   }
 }
 
+/**
+ * Web 版で、ほかの画面・タブを開いているあいだは一覧を止める（React の Activity）。
+ * 隠れた一覧は高さが 0 になり、FlashList が「見えている範囲」を測れずに全部の行を描いていた
+ * （投稿を開くたびに、裏のホームの 100 件以上を一度に描いて固まっていた）。止めているあいだは測り直さず、戻ったら測り直す
+ */
 function Wrap({ children }: { children: ReactNode }) {
-  return <>{children}</>;
+  const [hidden, setHidden] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setHidden(false);
+      return () => {
+        if (Platform.OS === "web") setHidden(true);
+      };
+    }, []),
+  );
+  return <Activity mode={hidden ? "hidden" : "visible"}>{children}</Activity>;
 }

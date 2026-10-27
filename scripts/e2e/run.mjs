@@ -1976,6 +1976,67 @@ test("設定：DM を受け取るリレーを公開していない人には、�
   return page;
 });
 
+test("DM：パソコンでは吹き出しにマウスを乗せるとボタンが出て、相手のメッセージにスタンプを付け、写真をコピーできる", async () => {
+  const me = user("e2e-dmstamp-me");
+  const friend = user("e2e-dmstamp-friend");
+  await profile(friend);
+  const first = nip59.wrapEvent({ kind: 14, created_at: now() - 30, content: "スタンプちょうだい", tags: [["p", me.pk]] }, friend.sk, me.pk);
+  await sendRaw(first);
+  const target = nip59.unwrapEvent(first, me.sk);
+  await sendRaw(fileWrap(friend, me.pk, fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")), "image/png"));
+  const page = await open(me, { width: 1280, height: 860, prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "スタンプちょうだい"), "届いた DM が出ない", 15_000);
+  // マウスを乗せると、リアクション・スタンプのボタンが出る
+  await page.getByLabel(/：スタンプちょうだい$/).first().hover();
+  await page.getByLabel("リアクション・スタンプ・コピー").first().click();
+  if (process.env.E2E_SHOTS) {
+    await sleep(500);
+    await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-stamp-menu.png") });
+  }
+  await page.getByLabel(/^のろしスタンプ .+ を付ける$/).first().click();
+  await until(
+    async () =>
+      (await rumorsFor(friend, (r) => r.kind === 7)).some(
+        (r) => r.tags.some((t) => t[0] === "e" && t[1] === target.id) && r.tags.some((t) => t[0] === "emoji" && t[1].startsWith("noroshi_")),
+      ),
+    "相手のメッセージにスタンプ（emoji タグつきのリアクション）が付かない",
+    20_000,
+  );
+  // 相手の写真をコピーする
+  const photo = page.getByLabel(/暗号化された写真。タップで拡大/).first();
+  await until(async () => (await photo.count()) > 0, "相手の写真が出ない", 15_000);
+  await photo.click({ delay: 700 });
+  await page.getByText("画像をコピー", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "画像をコピーしました"), "画像をコピーしたと出ない");
+  const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
+  if (!types.includes("image/png")) throw new Error(`クリップボードに画像が入っていない：${types.join(", ")}`);
+  return page;
+});
+
+test("重さ：投稿を開いても、裏に隠れたホームの一覧が全部の行を描かない（Web 版で固まらない）", async () => {
+  const me = user("e2e-hidden-me");
+  const people = Array.from({ length: 10 }, (_, i) => user(`e2e-hidden-${i}`));
+  for (const p of people) await profile(p);
+  await contacts(me, people);
+  for (let i = 0; i < 120; i++) await note(people[i % 10], `隠れた一覧 ${i} の本文`, 3000 - i * 10);
+  const page = await open(me);
+  await until(() => visible(page, /^隠れた一覧 \d+ の本文$/), "投稿が出ない", 15_000);
+  await sleep(2500);
+  const count = () => page.evaluate(() => document.getElementsByTagName("*").length);
+  const home = await count();
+  await page.getByText(/^隠れた一覧 \d+ の本文$/).filter({ visible: true }).first().click();
+  await until(() => page.url().includes("/thread/"), "投稿が開かない");
+  await sleep(2000);
+  const thread = await count();
+  if (thread > home * 1.6) throw new Error(`投稿を開くと、裏のホームが全部の行を描いている（部品 ${home} → ${thread}）`);
+  // 戻るとホームの一覧がそのまま出る
+  await page.goBack();
+  await until(() => visible(page, /^隠れた一覧 \d+ の本文$/), "戻ったホームに投稿が出ない", 10_000);
+  return page;
+});
+
 test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP-17 kind 15）", async () => {
   const me = user("e2e-dmimg-me");
   const peer = user("e2e-dmimg-peer");

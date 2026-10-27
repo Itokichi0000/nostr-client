@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
@@ -111,6 +111,8 @@ function SectionHeader({ s, open, onToggle }: { s: Section; open: boolean; onTog
   );
 }
 
+const EMOJI_IDS = new Set(EMOJI_CATEGORIES.map((c) => c.id));
+
 /**
  * 絵文字ピッカー（Misskey と同じ並び）：検索、よく使う、最近、文字スタンプ、のろしスタンプ、自分のスタンプ（NIP-30）、Unicode。
  * 見出しを押すとたたむ。下のアイコンでその見出しまで移る
@@ -122,6 +124,12 @@ export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: Em
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Record<string, number>>({});
+  // 開いたときは上の段（最近・スタンプ）だけを描き、絵文字の段は次のフレームで描く（全部を一度に描くと、開くまで一瞬固まる）
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setTimeout(() => setFull(true), 0));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
@@ -184,7 +192,7 @@ export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: Em
             </Txt>
           )
         ) : (
-          sections.map((s) => {
+          (full ? sections : sections.filter((s) => !EMOJI_IDS.has(s.id))).map((s) => {
             const open = !closed[s.id];
             return (
               <View key={s.id} onLayout={(e: LayoutChangeEvent) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>

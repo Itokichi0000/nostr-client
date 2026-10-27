@@ -5,6 +5,7 @@
 //   - 親しい友達の一覧：kind 30000（NIP-51 のフォローセット）d="noroshi-close-friends"。中身は自分あてに暗号化（NIP-44）して、ほかの人には見えない
 //   - フォローの人のふつうの写真つき投稿（kind 1 の画像・kind 20）も、上げてから 24 時間はけむりとして並べる（何もしなくても自動で）。
 //     写真 1 枚を 1 つのけむりにし、元の投稿（note）に ♥・返信・「投稿を開く」でつなぐ
+import { useHomeDigest } from "@/components/home/homeDigest";
 import { getReplyTag, NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { useMemo } from "react";
 import { create } from "zustand";
@@ -235,47 +236,76 @@ export function markStorySeen(id: string) {
 // ─── みんなのけむり（フォローの人） ───────────────────────
 
 /** フォローの人のけむりを購読する（ホームが見えているあいだ） */
+/** 写真つきのふつうの投稿（kind 1）を読み直す間隔。けむりは急がないので、ずっと聞かずにときどき読む */
+const PHOTO_POLL_MS = 3 * 60 * 1000;
+
 export function watchPublicStories(authors: string[]): () => void {
   if (authors.length === 0) return () => {};
-  let sub: NDKSubscription | null = null;
+  const who = authors.slice(0, 500);
+  let live: NDKSubscription | null = null;
+  let poll: NDKSubscription | null = null;
   let pending: Story[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let since = nowSec() - STORY_SEC;
   const flush = () => {
     timer = null;
     put(pending);
     pending = [];
   };
+  const onEvent = (e: NDKEvent) => {
+    // 写真のない投稿がほとんどなので、署名を確かめる前に落とす
+    if (!maybePhotoPost(e)) return;
+    void verified(e).then((ok) => {
+      if (!ok) return;
+      const story = parseStory(e.rawEvent() as Parameters<typeof parseStory>[0]);
+      const found = story ? [story] : storiesFromPost(e);
+      if (found.length === 0) return;
+      // 「投稿を開く」・♥ ですぐ使えるよう、元の投稿を覚えておく
+      if (!story) remember(e);
+      pending.push(...found);
+      timer ??= setTimeout(flush, 150);
+    });
+  };
+  // けむり（kind 20）はずっと聞く。ふつうの写真つき投稿（kind 1）は、タイムラインと同じものを二重に聞き続けると重いので、
+  // 3 分ごとに前回より新しいものだけを読みに行く（前は kind 1 もずっと聞いていて、届く投稿を全部 2 回ずつ受け取っていた）
   const start = () => {
-    sub?.stop();
-    // けむり（kind 20 ＋ noroshi-story）と、ふつうの写真つき投稿（kind 1・kind 20）をまとめて 1 つの購読で聞く
-    sub = ndk.subscribe(
-      { kinds: [NDKKind.Text, STORY_KIND], authors: authors.slice(0, 500), since: nowSec() - STORY_SEC },
-      {
-        closeOnEose: false,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e) => {
-          // 写真のない投稿がほとんどなので、署名を確かめる前に落とす
-          if (!maybePhotoPost(e)) return;
-          void verified(e).then((ok) => {
-            if (!ok) return;
-            const story = parseStory(e.rawEvent() as Parameters<typeof parseStory>[0]);
-            const found = story ? [story] : storiesFromPost(e);
-            if (found.length === 0) return;
-            // 「投稿を開く」・♥ ですぐ使えるよう、元の投稿を覚えておく
-            if (!story) remember(e);
-            pending.push(...found);
-            timer ??= setTimeout(flush, 150);
-          });
-        },
-      },
+    live?.stop();
+    live = ndk.subscribe(
+      { kinds: [STORY_KIND], authors: who, since: nowSec() - STORY_SEC },
+      { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent },
     );
   };
+  const readPhotos = () => {
+    poll?.stop();
+    const from = since;
+    since = nowSec() - 60;
+    poll = ndk.subscribe({ kinds: [NDKKind.Text], authors: who, since: from }, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent });
+  };
   start();
-  const off = onReconnect(start);
+  readPhotos();
+  const every = setInterval(readPhotos, PHOTO_POLL_MS);
+  // あいだに届いた写真つきの投稿は、ホームのタイムライン（もう聞いている）から拾う
+  const whoSet = new Set(who);
+  const handled = new Set<string>();
+  const offDigest = useHomeDigest.subscribe((st) => {
+    for (const e of st.events) {
+      if (e.kind !== NDKKind.Text || !whoSet.has(e.pubkey) || handled.has(e.id)) continue;
+      handled.add(e.id);
+      onEvent(e);
+    }
+    if (handled.size > 3000) handled.clear();
+  });
+  const off = onReconnect(() => {
+    start();
+    readPhotos();
+  });
   return () => {
     off();
+    offDigest();
+    clearInterval(every);
     if (timer) clearTimeout(timer);
-    sub?.stop();
+    live?.stop();
+    poll?.stop();
   };
 }
 

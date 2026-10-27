@@ -56,7 +56,6 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           minWidth: 34,
           paddingHorizontal: count ? 9 : 8,
           backgroundColor: strong ? color : kind === "more" ? colors.chip : withAlpha(color, (light ? 0.12 : 0.2) + (lit ? 0.1 : 0)),
-          boxShadow: strong ? `0 2px 0 ${withAlpha(color, 0.35)}` : undefined,
         }}
       >
         <Bump on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.2} />}</Bump>
@@ -164,7 +163,8 @@ function Candy({ kind, icon, glyph, count, on, lit, bump }: { kind: ActionKind; 
   const fg = on ? "#fff" : kind === "more" ? colors.sub : c;
   return (
     <View style={{ width: 36, height: 36, marginRight: count ? 8 : 0 }}>
-      <View style={{ width: 36, height: 36, borderRadius: 18, boxShadow: on ? `0 3px 8px ${withAlpha(c, 0.4)}` : "0 2px 5px rgba(60,40,90,0.1)" }}>
+      {/* ぼかした影は付けない（ボタンごとに影を描くとスクロールが重い）。つやと下の濃い色で丸みを出す */}
+      <View style={{ width: 36, height: 36, borderRadius: 18 }}>
         <Svg width={36} height={36} viewBox="0 0 36 36" style={{ position: "absolute" }} pointerEvents="none">
           <Defs>
             <LinearGradient id={id} x1="0.2" y1="0" x2="0.8" y2="1">
@@ -181,8 +181,8 @@ function Candy({ kind, icon, glyph, count, on, lit, bump }: { kind: ActionKind; 
       </View>
       {count ? (
         <View
-          className="absolute h-[18px] items-center justify-center rounded-full bg-panel px-[5px]"
-          style={{ top: -6, left: 24, minWidth: 18, boxShadow: "0 1px 4px rgba(0,0,0,0.15)" }}
+          className="absolute h-[18px] items-center justify-center rounded-full border border-line bg-panel px-[5px]"
+          style={{ top: -6, left: 24, minWidth: 18 }}
         >
           <Txt className="text-[11px] font-bold" style={{ color: kind === "more" ? colors.sub : c }} numberOfLines={1}>
             {count}
