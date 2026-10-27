@@ -8,7 +8,17 @@
 # 無料の Apple ID で入れたアプリは 7 日で開けなくなる。そのときはもう一度これを実行する（上書きなので、ログイン・設定はそのまま）
 # macOS に入っている bash（3.2）で動くように書いている（mapfile・連想配列などは使わない）
 set -euo pipefail
-cd "$(dirname "$0")/.."
+
+# 途中でブランチを切り替えると、このファイル自体が書き換わる（bash は読みながら動くので、続きがおかしくなる）。
+# はじめに写しを作って、写しのほうで動かす
+if [ -z "${NOROSHI_IPHONE_ROOT:-}" ]; then
+  NOROSHI_IPHONE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  COPY="$(mktemp "${TMPDIR:-/tmp}/noroshi-iphone.XXXXXX")"
+  cp "$0" "$COPY"
+  NOROSHI_IPHONE_ROOT="$NOROSHI_IPHONE_ROOT" exec bash "$COPY" "$@"
+fi
+trap 'rm -f "$0"' EXIT
+cd "$NOROSHI_IPHONE_ROOT"
 
 say() { printf '\n== %s\n' "$*"; }
 fail() {
@@ -26,7 +36,7 @@ for a in "$@"; do
     --no-push) NOPUSH=1 ;;
     --dev) CONFIG=Debug ;;
     -h | --help)
-      sed -n '2,9p' "$0"
+      sed -n '2,9p' "$NOROSHI_IPHONE_ROOT/scripts/iphone.sh"
       exit 0
       ;;
     -*) fail "知らないオプションです：$a（--here・--no-push・--dev が使えます）" ;;
@@ -50,6 +60,12 @@ if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Devel
   3. その Apple ID を選んで「Manage Certificates…」→ 左下の「＋」→「Apple Development」"
 fi
 echo "  Xcode：$(xcodebuild -version | head -1) / Node.js：$(node -v) / CocoaPods：$(pod --version)"
+
+# つないでいる iPhone の一覧を読む小さなプログラム（ブランチを切り替える前に写しておく）
+PARSER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/noroshi-iphone.XXXXXX")"
+PARSER="$PARSER_DIR/iphone-devices.mjs"
+cp scripts/iphone-devices.mjs "$PARSER"
+trap 'rm -f "$0"; rm -rf "$PARSER_DIR"' EXIT
 
 # ─── 2. コードを取ってくる ─────────────────────────────────
 if [ "$FETCH" = 1 ]; then
@@ -75,7 +91,7 @@ DEVICES=""
 LIST="$(mktemp "${TMPDIR:-/tmp}/noroshi-devices.XXXXXX")"
 if xcrun devicectl list devices --json-output "$LIST" >/dev/null 2>&1; then
   # 1 行に 1 台：「UDID<TAB>名前<TAB>つなぎ方」。使えない（つながっていない・ペアリングしていない）ものは除く
-  DEVICES="$(node scripts/iphone-devices.mjs "$LIST")"
+  DEVICES="$(node "$PARSER" "$LIST")"
 fi
 rm -f "$LIST"
 if [ -z "$DEVICES" ]; then
