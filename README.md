@@ -519,6 +519,8 @@ NIP-17 の DM を実装している Coracle の土台 welshman の送り方を�
 
 暗号化は、ブラウザ・Mac 版では WebCrypto（速く、画面を止めない）、iPhone では @noble/ciphers を使う。鍵 32 バイト・nonce 16 バイト（Amethyst と同じ形）。
 
+あわせて、パソコンの画面で真ん中の列を広げたり、ウインドウを少し細くしたりすると、右の列（いまの話題・おすすめの人）が丸ごと消えていたのを直した。入りきらないときは真ん中の列を縮める。
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。

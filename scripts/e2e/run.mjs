@@ -2288,6 +2288,9 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   return page;
 });
 
+/** 右の列（いまの話題・よく見るタグ・おすすめの人）が出ているか。中のカードは中身があるときだけ出るので、列のつまみで見る */
+const railShown = async (page) => (await page.getByLabel("右の列の幅", { exact: true }).count()) > 0;
+
 test("パソコンの列の幅：つまみを引くと変わり、覚えていて、設定で元に戻せる", async () => {
   const me = user("e2e-layout");
   const page = await open(me, { width: 1440, height: 900 });
@@ -2317,10 +2320,32 @@ test("パソコンの列の幅：つまみを引くと変わり、覚えてい�
   // 左のメニューの右の端（つまみ）の位置が、狭めた幅のところにある
   const handle = await page.getByLabel("左のメニューの幅", { exact: true }).boundingBox();
   const panel = await page.getByLabel("真ん中の列の幅", { exact: true }).boundingBox();
-  if (!handle || !panel || panel.x - handle.x < after.column - 4) throw new Error(`開き直した画面の列の幅が、覚えた幅と違う：${JSON.stringify({ handle, panel, after })}`);
+  // 3 つの列が入りきらないときは、右の列を消さずに真ん中の列を縮める
+  if (!(await railShown(page))) throw new Error("列を広げたら、右の列（おすすめ・いまの話題）が消えた");
+  const room = 1440 - after.nav - after.rail - 60;
+  if (!handle || !panel || panel.x - handle.x < Math.min(after.column, room) - 24) throw new Error(`開き直した画面の列の幅が、覚えた幅と違う：${JSON.stringify({ handle, panel, after })}`);
   await page.goto(`${BASE}/settings`);
   await page.getByRole("button", { name: "元の幅に戻す" }).click();
   await until(async () => JSON.stringify(await layout()) === JSON.stringify({ nav: 250, column: 600, rail: 320 }), "設定で元の幅に戻らない");
+  return page;
+});
+
+test("パソコンの列の幅：Mac アプリの大きさ（1280）で真ん中の列を広げても、右の列（おすすめ）は消えない", async () => {
+  const me = user("e2e-layout-rail");
+  const page = await open(me, { width: 1280, height: 860 });
+  await until(() => railShown(page), "右の列が出ない");
+  const box = await page.getByLabel("真ん中の列の幅", { exact: true }).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 5; i++) await page.mouse.move(box.x + box.width / 2 + 60 * i, box.y + box.height / 2);
+  await page.mouse.up();
+  await until(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.layout?.column ?? 0)) >= 800, "真ん中の列を広げられない");
+  await sleep(500);
+  if (!(await railShown(page))) throw new Error("真ん中の列を広げたら、右の列（おすすめ・いまの話題）が消えた");
+  // ウインドウを少し細くしても出ている
+  await page.setViewportSize({ width: 1150, height: 860 });
+  await sleep(500);
+  if (!(await railShown(page))) throw new Error("ウインドウを少し細くしたら、右の列（おすすめ・いまの話題）が消えた");
   return page;
 });
 
