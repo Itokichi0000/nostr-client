@@ -26,6 +26,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/saved", label: "ブックマーク", icon: "bookmark", sign: true },
       { path: "/footprints", label: "足あと", icon: "footprints", sign: true, badge: "footprints" },
       { path: "/story-archive", label: "けむりの記録", icon: "clock" },
+      { path: "/badges", label: "バッジを贈る", icon: "award", sign: true },
     ],
   },
   {

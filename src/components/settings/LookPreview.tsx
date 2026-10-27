@@ -31,6 +31,7 @@ const base: NoteStats = {
   likedByMe: false,
   repostedByMe: false,
   zappedByMe: false,
+  mine: {},
   emojis: {},
   emojiUrls: {},
   emojiBy: {},
@@ -57,7 +58,7 @@ function useSampleData() {
           likes: 19,
           zapSats: 2100,
           likedByMe: true,
-          myReaction: ":noroshi_moji_iine:",
+          mine: { ":noroshi_moji_iine:": { content: ":noroshi_moji_iine:" } },
           emojis: { "♥": 8, ":noroshi_moji_iine:": 5, "🔥": 3, ":noroshi_moji_wakaru:": 2, ":noroshi_kanpai:": 1 },
           emojiBy: {
             "♥": [P.tom, P.sato, P.taro],

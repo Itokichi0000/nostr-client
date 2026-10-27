@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { TextInput, View, type TextInputProps } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
 
 /** 入力欄。薄い地の角丸。打っているあいだは、ブラウザの黒い枠の代わりに淡いオレンジの縁を出す */
-export function TextField({ className = "", onFocus, onBlur, ...rest }: TextInputProps & { className?: string }) {
+export function TextField({ className = "", onFocus, onBlur, ref, ...rest }: TextInputProps & { className?: string; ref?: Ref<TextInput> }) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
@@ -18,6 +18,7 @@ export function TextField({ className = "", onFocus, onBlur, ...rest }: TextInpu
       }}
     >
       <TextInput
+        ref={ref}
         placeholderTextColor={colors.sub}
         selectionColor={colors.accent}
         // Android の入力欄に出る下線を消す（縁は外の View で出している）
