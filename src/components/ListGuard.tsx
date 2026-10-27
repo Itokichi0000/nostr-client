@@ -6,6 +6,9 @@ import { useFocusEffect } from "expo-router";
 import { Activity, Component, useCallback, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
 
+// 隠れているあいだ（Activity）に一覧が減っても落ちないように、FlashList を直しておく
+import "@/lib/flashListFix";
+
 const isUpdateDepth = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
   return /Maximum update depth|error #185|#185;/.test(m);

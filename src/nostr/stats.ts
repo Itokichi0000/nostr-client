@@ -23,6 +23,8 @@ export type NoteStats = {
   emojis: Record<string, number>;
   /** カスタム絵文字のリアクション（:shortcode:）の画像 */
   emojiUrls: Record<string, string>;
+  /** リアクションの中身ごとの、押した人（自分のほか、先に届いた 4 人まで）。「押した人の顔」の表示に使う */
+  emojiBy: Record<string, string[]>;
 };
 
 const EMPTY: NoteStats = {
@@ -35,6 +37,7 @@ const EMPTY: NoteStats = {
   zappedByMe: false,
   emojis: {},
   emojiUrls: {},
+  emojiBy: {},
 };
 
 /** 盛り上がりの点（ハイライト・右の列の話題）。Zap は額が大きくても点が伸びすぎないように平方根にする */
@@ -54,6 +57,9 @@ export function reactionLabel(content: string): string {
 
 /** 数の表に足す（「constructor」などの名前のリアクションで、Object の持ち物を数に混ぜない） */
 const countOf = (table: Record<string, number>, key: string) => (Object.hasOwn(table, key) ? table[key] : 0);
+
+/** 押した人を覚えておく数（リアクションの中身ごと） */
+const FACES = 4;
 
 type StatsState = { byId: Record<string, NoteStats> };
 
@@ -83,7 +89,7 @@ function draft(id: string): NoteStats {
   let cur = pending[id];
   if (!cur) {
     const base = useStatsStore.getState().byId[id] ?? EMPTY;
-    cur = { ...base, emojis: { ...base.emojis }, emojiUrls: { ...base.emojiUrls } };
+    cur = { ...base, emojis: { ...base.emojis }, emojiUrls: { ...base.emojiUrls }, emojiBy: { ...base.emojiBy } };
     pending[id] = cur;
   }
   return cur;
@@ -219,6 +225,10 @@ function apply(event: NDKEvent, me: string | null) {
           cur.emojis[label] = countOf(cur.emojis, label) + 1;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
           if (custom && isHttpUrl(custom[2])) cur.emojiUrls[label] = custom[2];
+          if (event.pubkey !== me && label !== "__proto__") {
+            const by = Object.hasOwn(cur.emojiBy, label) ? cur.emojiBy[label] : [];
+            if (by.length < FACES && !by.includes(event.pubkey)) cur.emojiBy[label] = [...by, event.pubkey];
+          }
           if (event.pubkey === me) {
             cur.likedByMe = true;
             cur.myReactionId = event.id;

@@ -37,7 +37,7 @@ import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 
-type TextSize = "sm" | "md" | "lg";
+type TextSize = "sm" | "md" | "big" | "lg";
 
 function Mention({ pubkey, tone = "accent" }: { pubkey: string; tone?: Tone }) {
   const profile = useProfileValue(pubkey);
@@ -358,6 +358,8 @@ type Props = {
   selectable?: boolean;
   /** 文字の大きさ（スレッドの主役は大きめ、引用・通知は小さめ） */
   size?: TextSize;
+  /** 長い投稿の下をぼかす色（地の色。吹き出しの中など、地が panel でないとき） */
+  fade?: string;
 };
 
 /** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
@@ -368,6 +370,7 @@ export const NoteContent = memo(function NoteContent({
   depth = 0,
   selectable,
   size = depth > 0 ? "sm" : "md",
+  fade,
 }: Props) {
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
@@ -434,7 +437,7 @@ export const NoteContent = memo(function NoteContent({
           <View
             pointerEvents="none"
             className="absolute left-0 right-0"
-            style={{ top: -44, height: 40, experimental_backgroundImage: `linear-gradient(to bottom, ${withAlpha(colors.panel, 0)}, ${colors.panel})` }}
+            style={{ top: -44, height: 40, experimental_backgroundImage: `linear-gradient(to bottom, ${withAlpha(fade ?? colors.panel, 0)}, ${fade ?? colors.panel})` }}
           />
           <Pressable
             accessibilityRole="button"

@@ -81,6 +81,7 @@ function Shell() {
             <Stack.Screen name="highlights" />
             <Stack.Screen name="constellation" />
             <Stack.Screen name="settings" />
+            <Stack.Screen name="look" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
             <Stack.Screen name="dm/new-group" />
