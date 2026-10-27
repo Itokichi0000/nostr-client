@@ -2,8 +2,8 @@
 // 下には、けむりをミュートした人（解除できる）と、「見たことを知らせる」の切り替え
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
-import { FlatList, Modal, Pressable, View, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { BackHandler, FlatList, Pressable, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/Avatar";
@@ -25,7 +25,6 @@ import { usePrefs } from "@/lib/prefs";
 import { useCanSign } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { removeFromArchive, repostStory, setStoryMuted, useStories, useStoryViewers, type Story } from "@/nostr/stories";
-import { ThemeScope } from "@/theme/ThemeProvider";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -75,9 +74,21 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
   );
 }
 
-/** 記録のけむりを大きく見る（重ねて開く） */
+/**
+ * 記録のけむりを大きく見る。この画面の上に重ねる（Modal にしない：iPhone は Modal を開いているあいだ、
+ * 見た人の一覧（下から出るメニュー）を重ねて開けない。React Native は、メニューの Modal を画面のいちばん下から出そうとして失敗する）
+ */
 function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }) {
   useOverlayOpen(!!story);
+  // Android の戻るボタンで閉じる
+  useEffect(() => {
+    if (!story) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [story, onClose]);
   const insets = useSafeAreaInsets();
   const canSign = useCanSign();
   const viewers = useStoryViewers(story?.id);
@@ -112,43 +123,43 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
         },
       },
     ]);
+  if (!story) return null;
   return (
-    <Modal visible={!!story} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <ThemeScope>
-        <View style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom + 8 }}>
-          {story ? (
-            <>
-              <View className="flex-row items-center gap-[10px] px-[14px] py-[8px]">
-                <View className="flex-1">
-                  <Txt className="text-[14px] font-bold" style={{ color: "#fff" }}>
-                    {new Date(story.createdAt * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                  </Txt>
-                  <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
-                    {audienceLabel(story)}
-                    {story.expires > nowSec() ? " · いま出ています" : " · 消えました"}
-                  </Txt>
-                </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={onClose} className="p-[6px]">
-                  <Icon name="close" size={22} color="#fff" />
-                </Pressable>
-              </View>
-              <View className="flex-1">
-                <StoryBody story={story} />
-              </View>
-              <View className="flex-row flex-wrap items-center gap-[8px] px-[12px] pt-[10px]">
-                <Button label={`見た人 ${viewers.length}`} icon="eye" size="sm" onPress={() => showPeople(`見た人（${viewers.length} 人）`, viewers)} />
-                {story.to && story.to.length > 0 ? (
-                  <Button label={`見せた人 ${story.to.length}`} icon="users" size="sm" onPress={() => showPeople(`見せた人（${story.to?.length ?? 0} 人）`, (story.to ?? []).map((pubkey) => ({ pubkey })))} />
-                ) : null}
-                <View className="flex-1" />
-                {canSign && !story.close ? <Button label={busy ? "上げています…" : "もう一度上げる"} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
-                <Button label="記録から消す" icon="trash" size="sm" onPress={remove} />
-              </View>
-            </>
-          ) : null}
-        </View>
-      </ThemeScope>
-    </Modal>
+    <View
+      accessibilityViewIsModal
+      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom + 8 }}
+    >
+      {story ? (
+        <>
+          <View className="flex-row items-center gap-[10px] px-[14px] py-[8px]">
+            <View className="flex-1">
+              <Txt className="text-[14px] font-bold" style={{ color: "#fff" }}>
+                {new Date(story.createdAt * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </Txt>
+              <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
+                {audienceLabel(story)}
+                {story.expires > nowSec() ? " · いま出ています" : " · 消えました"}
+              </Txt>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={onClose} className="p-[6px]">
+              <Icon name="close" size={22} color="#fff" />
+            </Pressable>
+          </View>
+          <View className="flex-1">
+            <StoryBody story={story} />
+          </View>
+          <View className="flex-row flex-wrap items-center gap-[8px] px-[12px] pt-[10px]">
+            <Button label={`見た人 ${viewers.length}`} icon="eye" size="sm" onPress={() => showPeople(`見た人（${viewers.length} 人）`, viewers)} />
+            {story.to && story.to.length > 0 ? (
+              <Button label={`見せた人 ${story.to.length}`} icon="users" size="sm" onPress={() => showPeople(`見せた人（${story.to?.length ?? 0} 人）`, (story.to ?? []).map((pubkey) => ({ pubkey })))} />
+            ) : null}
+            <View className="flex-1" />
+            {canSign && !story.close ? <Button label={busy ? "上げています…" : "もう一度上げる"} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
+            <Button label="記録から消す" icon="trash" size="sm" onPress={remove} />
+          </View>
+        </>
+      ) : null}
+    </View>
   );
 }
 

@@ -175,7 +175,7 @@ export default function BadgesScreen() {
   return (
     <ScreenFrame>
       <Window title="バッジを贈る" onClose={goBack}>
-        <ScrollView contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View className="flex-row items-start gap-[10px] rounded-[18px] bg-soft px-[14px] py-[12px]">
             <Icon name="award" size={18} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">

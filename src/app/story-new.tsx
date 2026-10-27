@@ -238,7 +238,7 @@ export default function StoryNewScreen() {
           </Pressable>
         }
       >
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View className="items-center gap-[10px]">
             <View accessibilityLabel="けむりの見本" className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
               <StoryBody story={preview} />
