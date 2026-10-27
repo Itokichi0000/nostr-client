@@ -8,17 +8,20 @@ import { DEV_RELAY_URL } from "@/config/relays";
 import { toast } from "@/components/overlay/Toast";
 import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
+import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
 import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
+import { startStories, stopStories } from "./stories";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelay, onRelayQuarantined } from "./relayUse";
+import { keepLiveFresh } from "./live";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
@@ -26,6 +29,8 @@ import { applyRelays } from "./userRelays";
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
   useEffect(() => startDiagnostics(), []);
+  // 予約送信：時刻の来たものを送る（開いているあいだ。Mac アプリは閉じても裏で）
+  useEffect(() => startScheduler(), []);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);
@@ -89,11 +94,24 @@ export function Services() {
     watchStatuses([me, ...follows]);
   }, [me, follows]);
 
+  // ライブ配信のお知らせ（NIP-53）：ライブ中の自分の配信を、1 時間で終わったことにならないよう出し直す
+  useEffect(() => {
+    if (!me || !canSign) return;
+    return keepLiveFresh(me);
+  }, [me, canSign]);
+
   // ピン留め・ブックマーク・絵文字のリスト
   useEffect(() => {
     if (!me) return;
     startLists(me);
     return () => stopLists();
+  }, [me]);
+
+  // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
+  useEffect(() => {
+    if (!me) return;
+    startStories(me);
+    return () => stopStories();
   }, [me]);
 
   useEffect(() => {

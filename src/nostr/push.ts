@@ -8,6 +8,7 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
+import { Platform } from "react-native";
 
 import { NOTIFY_API_KEY, NOTIFY_SERVER_URL } from "@/config/notify";
 import { kv } from "@/lib/kv";
@@ -41,6 +42,14 @@ export function pushConfigured(): boolean {
 
 async function getToken(): Promise<string | null> {
   if (!Device.isDevice) return null;
+  // Android 13 以降は、通知のチャンネルがないと許可を聞く画面が出ない（Expo Push もこの "default" に届ける）
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "Noroshi",
+      importance: Notifications.AndroidImportance.DEFAULT,
+      lightColor: "#ff7a2f",
+    });
+  }
   const current = await Notifications.getPermissionsAsync();
   let granted = current.granted;
   if (!granted) granted = (await Notifications.requestPermissionsAsync()).granted;
@@ -49,6 +58,7 @@ async function getToken(): Promise<string | null> {
   const projectId =
     (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId ??
     Constants.easConfig?.projectId;
+  // Android は Firebase（google-services.json）を設定していないと、ここで失敗する（registerPush は "error" を返す）
   const token = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
   return token.data;
 }

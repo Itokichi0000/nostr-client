@@ -9,12 +9,16 @@ export type DesktopBridge = {
     load: (pubkey: string) => Promise<string>;
     remove: (pubkey: string) => Promise<void>;
   };
+  /** 外のアプリ・ブラウザで開く（古い版の Mac アプリにはない） */
+  openExternal?: (url: string) => void;
   /** Dock のアイコンに出す数 */
   setBadge: (count: number) => void;
   /** Mac の通知。押すと route の画面を開く */
   notify: (title: string, body: string, route: string) => void;
   /** 開く画面を知らせてもらう（通知を押したとき）。返す関数で外す */
   onNavigate: (fn: (route: string) => void) => () => void;
+  /** 予約送信の数。あるあいだは、ウインドウを閉じても裏で動き続け、Mac に休ませない（古い版の Mac アプリにはない） */
+  setScheduled?: (count: number) => void;
 };
 
 export function desktop(): DesktopBridge | null {

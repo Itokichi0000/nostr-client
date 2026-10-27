@@ -1,0 +1,83 @@
+// ホームの「写真」：フォローの人の投稿から画像だけを、3 列のタイルで並べる。押すとその投稿へ
+import type { NDKEvent } from "@nostr-dev-kit/ndk";
+import { Image } from "expo-image";
+import { router } from "expo-router";
+import { memo, useMemo } from "react";
+import { FlatList, Pressable, useWindowDimensions, View } from "react-native";
+
+import { Loading } from "@/components/Cursor";
+import { Icon } from "@/components/icons/Icon";
+import { EmptyState } from "@/components/Placeholders";
+import { parseContent } from "@/lib/content";
+import { isHttpUrl } from "@/lib/openUrl";
+import { useMuteFilter } from "@/nostr/mute";
+import { STORY_TAG } from "@/nostr/stories";
+import type { NoteFeed } from "@/nostr/useNoteFeed";
+
+type Tile = { key: string; url: string; event: NDKEvent; more: number };
+
+/** 投稿の画像（本文の URL と、kind 20 の imeta）。閲覧注意のものは出さない */
+export function imagesOf(e: NDKEvent): string[] {
+  if (e.tags.some((t) => t[0] === "content-warning") || e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return [];
+  const out = new Set<string>();
+  for (const s of parseContent(e.content, e.tags)) if (s.type === "image" && isHttpUrl(s.url)) out.add(s.url);
+  if (e.kind === 20)
+    for (const t of e.tags) {
+      if (t[0] !== "imeta") continue;
+      const url = t.find((v) => v.startsWith("url "))?.slice(4);
+      const mime = t.find((v) => v.startsWith("m "))?.slice(2);
+      if (url && isHttpUrl(url) && (!mime || mime.startsWith("image/"))) out.add(url);
+    }
+  return [...out];
+}
+
+const TileView = memo(function TileView({ tile, size }: { tile: Tile; size: number }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={tile.more > 0 ? `写真（ほか ${tile.more} 枚）。押すと投稿へ` : "写真。押すと投稿へ"}
+      onPress={() => router.push(`/thread/${tile.event.id}`)}
+      style={({ pressed }) => ({ width: size, height: size, opacity: pressed ? 0.8 : 1 })}
+      className="overflow-hidden bg-chip"
+    >
+      <Image source={{ uri: tile.url }} style={{ width: size, height: size }} contentFit="cover" recyclingKey={tile.url} transition={0} />
+      {tile.more > 0 ? (
+        <View className="absolute right-[5px] top-[5px] rounded-full p-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
+          <Icon name="layers" size={12} color="#fff" />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+});
+
+export function PhotoGrid({ feed, header }: { feed: NoteFeed; header?: React.ReactElement }) {
+  const { width } = useWindowDimensions();
+  const visible = useMuteFilter();
+  const cols = width >= 900 ? 4 : 3;
+  // 広い画面では真ん中の列の幅（600）に収める
+  const size = Math.floor((Math.min(width, 600) - (cols - 1) * 2) / cols);
+  const tiles = useMemo(() => {
+    const out: Tile[] = [];
+    for (const e of feed.events) {
+      if (!visible(e)) continue;
+      const imgs = imagesOf(e);
+      if (imgs.length > 0) out.push({ key: e.id, url: imgs[0], event: e, more: imgs.length - 1 });
+    }
+    return out;
+  }, [feed.events, visible]);
+  return (
+    <FlatList
+      data={tiles}
+      key={cols}
+      numColumns={cols}
+      keyExtractor={(t) => t.key}
+      columnWrapperStyle={{ gap: 2 }}
+      contentContainerStyle={{ gap: 2, paddingBottom: 100 }}
+      ListHeaderComponent={header}
+      renderItem={({ item }) => <TileView tile={item} size={size} />}
+      onEndReached={feed.loadMore}
+      onEndReachedThreshold={1.5}
+      ListEmptyComponent={feed.eose ? <EmptyState title="写真がまだありません" body="フォローの人が写真を上げると、ここに並びます" /> : <View className="p-[16px]"><Loading /></View>}
+    />
+  );
+}

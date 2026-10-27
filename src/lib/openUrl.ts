@@ -4,6 +4,15 @@
 // 署名アプリを開かせ、Noroshi のふりをして署名の権限を取らせないため）
 import { Linking } from "react-native";
 
+import { desktop } from "./desktop";
+
+/** Mac 版は窓口から開く（window.open は枠の中のサイトからも来るので、Mac 版では http(s) しか開かない） */
+function open(u: string) {
+  const d = desktop();
+  if (d?.openExternal) return d.openExternal(u);
+  Linking.openURL(u).catch(() => {});
+}
+
 const SAFE = /^(https?:\/\/|lightning:|mailto:)/i;
 
 export function isSafeUrl(url: string): boolean {
@@ -13,14 +22,14 @@ export function isSafeUrl(url: string): boolean {
 export function openUrl(url: string) {
   const u = url.trim();
   if (!isSafeUrl(u)) return;
-  Linking.openURL(u).catch(() => {});
+  open(u);
 }
 
 /** ログイン画面で、このアプリが作った接続 URI（nostrconnect://）を署名アプリに渡す */
 export function openConnectUri(uri: string) {
   const u = uri.trim();
   if (!/^nostrconnect:\/\//i.test(u)) return;
-  Linking.openURL(u).catch(() => {});
+  open(u);
 }
 
 /** 画像・動画などに使ってよい URL か（http(s) だけ。data: や file: は、投稿やプロフィールから来たものを読み込まない） */

@@ -1,0 +1,111 @@
+name: AI Factory - Claude build / Codex review
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number to implement'
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-factory-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-review:
+    if: >-
+      (github.event_name == 'issues' &&
+       github.event.label.name == 'ai-build' &&
+       github.actor == 'Itokichi0000' &&
+       github.event.issue.user.login == 'Itokichi0000') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.actor == 'Itokichi0000')
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+      AI_OWNER: Itokichi0000
+      BASE_BRANCH: main
+      AI_BRANCH: ai/issue-${{ github.event.issue.number || inputs.issue_number }}-run-${{ github.run_id }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Claude Code and Codex
+        run: npm install -g @anthropic-ai/claude-code @openai/codex
+
+      - name: Obtain owner-created issue and create isolated branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json number,title,body,author > "$RUNNER_TEMP/issue.json"
+          git switch -c "$AI_BRANCH"
+
+      - name: Claude implementation and independent Codex review
+        id: agents
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ISSUE_PATH: ${{ runner.temp }}/issue.json
+          REPORT_PATH: ${{ runner.temp }}/report.json
+          SUMMARY_PATH: ${{ runner.temp }}/summary.md
+        run: python3 scripts/ai_factory.py
+
+      - name: Create pull request without merging
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_PATH: ${{ runner.temp }}/report.json
+          SUMMARY_PATH: ${{ runner.temp }}/summary.md
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$REPORT_PATH" ]]; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AI実行が完了できませんでした。Actionsのログをご確認ください: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            exit 1
+          fi
+          if [[ -z "$(git status --porcelain --untracked-files=all)" ]]; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AIはコード変更を作成しませんでした。Actionsのログをご確認ください。"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m "AI implementation for issue #$ISSUE_NUMBER"
+          gh auth setup-git
+          git push -u origin "$AI_BRANCH"
+          draft="$(python3 -c 'import json,os;print(str(json.load(open(os.environ["REPORT_PATH"]))["draft"]).lower())')"
+          pr_args=()
+          if [[ "$draft" == "true" ]]; then pr_args+=(--draft); fi
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$AI_BRANCH" --title "AI: issue #$ISSUE_NUMBER" --body-file "$SUMMARY_PATH" "${pr_args[@]}")"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AI開発のPRができました: $pr_url"
+          echo "AI Factory PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload structured review results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-factory-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/report.json
+            ${{ runner.temp }}/summary.md
+            ${{ runner.temp }}/codex-review.json
+          if-no-files-found: ignore
+          retention-days: 14

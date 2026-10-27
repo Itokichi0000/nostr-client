@@ -1,0 +1,75 @@
+// 下書きの一覧。押すと投稿画面で続きを書ける
+import { router } from "expo-router";
+import { ScrollView, Pressable, View } from "react-native";
+
+import { Icon } from "@/components/icons/Icon";
+import { EmptyState } from "@/components/Placeholders";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
+import { useNow } from "@/lib/clock";
+import { removeDraft, useDrafts, type Draft } from "@/lib/drafts";
+import { relativeTime } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+
+function open(d: Draft) {
+  const params: Record<string, string> = { draft: d.id };
+  if (d.reply) params.reply = d.reply;
+  if (d.quote) params.quote = d.quote;
+  if (d.community) params.community = d.community;
+  router.push({ pathname: "/compose", params });
+}
+
+export default function DraftsScreen() {
+  const drafts = useDrafts((s) => s.drafts);
+  const now = useNow();
+  return (
+    <ScreenFrame>
+      <Window title="下書き" onClose={goBack}>
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}>
+          {drafts.length === 0 ? (
+            <EmptyState title="下書きはありません" body="投稿画面を閉じると、書きかけの文はここに残ります" />
+          ) : (
+            drafts.map((d) => (
+              <Pressable
+                key={d.id}
+                accessibilityRole="button"
+                accessibilityLabel={`下書き：${d.text.slice(0, 60)}`}
+                accessibilityHint="押すと続きを書けます。長押しで消す"
+                onPress={() => open(d)}
+                onLongPress={() =>
+                  Alert.alert("この下書きを消しますか？", undefined, [
+                    { text: "やめる", style: "cancel" },
+                    { text: "消す", style: "destructive", onPress: () => removeDraft(d.id) },
+                  ])
+                }
+                className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
+                style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1, boxShadow: "0 2px 10px rgba(40,20,60,0.06)" })}
+              >
+                <Icon name={d.reply ? "reply" : d.quote ? "quote" : d.community ? "users" : "draft"} size={18} tone="accent" />
+                <View className="flex-1 gap-[3px]">
+                  <Txt tone="sub" className="text-[11.5px]">
+                    {d.reply ? "返信" : d.quote ? "引用" : d.community ? "コミュニティ" : "投稿"} · {relativeTime(Math.floor(d.updatedAt / 1000), now)}
+                  </Txt>
+                  <Txt className="text-[14px] leading-[20px]" numberOfLines={4}>
+                    {d.text}
+                  </Txt>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="この下書きを消す"
+                  hitSlop={8}
+                  onPress={() => removeDraft(d.id)}
+                  className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip"
+                >
+                  <Icon name="trash" size={14} tone="sub" />
+                </Pressable>
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
+      </Window>
+    </ScreenFrame>
+  );
+}

@@ -13,6 +13,7 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { isDesktop } from "@/lib/desktop";
+import { bioName } from "@/lib/deviceWords";
 import { NDKBiometricKeySigner } from "./biometricSigner";
 import { sessionStorage } from "./sessionStorage";
 import { resetStats } from "./stats";
@@ -57,7 +58,7 @@ export function useSwitchAccount() {
 /** ログイン方式（4章）。署名者がなければ読み取り専用。extension は Web 版だけ（NIP-07 のブラウザ拡張） */
 export type SignerMode = "readonly" | "remote" | "local" | "extension";
 
-function modeOf(signer: unknown): SignerMode {
+export function modeOf(signer: unknown): SignerMode {
   if (!signer) return "readonly";
   if (signer instanceof NDKNip46Signer) return "remote";
   if (signer instanceof NDKNip07Signer) return "extension";
@@ -89,7 +90,7 @@ export const SIGNER_LABEL: Record<SignerMode, string> = {
   readonly: "読み取り専用",
   remote: "リモート署名",
   // Web 版は、パスワードで暗号化して保存するか、このタブだけで使う
-  local: isDesktop() ? "Mac に保存（Touch ID）" : Platform.OS === "web" ? "秘密鍵" : "アプリ内保存（Face ID）",
+  local: isDesktop() ? "Mac に保存（Touch ID）" : Platform.OS === "web" ? "秘密鍵" : `アプリ内保存（${bioName}）`,
   extension: "ブラウザ拡張（NIP-07）",
 };
 

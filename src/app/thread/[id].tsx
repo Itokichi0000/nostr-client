@@ -21,8 +21,9 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ListGuard } from "@/components/ListGuard";
 
-const MAX_INDENT = 4;
+const MAX_INDENT = 3;
 
 function idFromParam(param: string): string | null {
   const s = param.replace(/^nostr:/, "");
@@ -144,54 +145,66 @@ export default function ThreadScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="スレッド" onClose={goBack}>
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          ref={listRef}
-          data={rows}
-          keyExtractor={(r) => r.event.id}
-          ItemSeparatorComponent={DashedLine}
-          maintainVisibleContentPosition={{ disabled: true }}
-          onEndReached={replies.loadMore}
-          refreshControl={
-            <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
-          }
-          renderItem={({ item }) => {
-            const indent = Math.min(item.depth, MAX_INDENT) * 12;
-            const isFocus = item.event.id === focusId;
-            return (
-              <View style={{ paddingLeft: indent }}>
-                <View className={item.depth > 0 ? "border-l-2 border-line" : ""}>
-                  <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+      <Window
+        title="スレッド"
+        onClose={goBack}
+        right={
+          focusId && rows.length > 2 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="会話マップで見る" hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="p-[4px]">
+              <Icon name="map" size={20} tone="accent" />
+            </Pressable>
+          ) : undefined
+        }
+      >
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            ref={listRef}
+            data={rows}
+            keyExtractor={(r) => r.event.id}
+            ItemSeparatorComponent={DashedLine}
+            maintainVisibleContentPosition={{ disabled: true }}
+            onEndReached={replies.loadMore}
+            refreshControl={
+              <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
+            }
+            renderItem={({ item }) => {
+              const indent = Math.min(item.depth, MAX_INDENT) * 10;
+              const isFocus = item.event.id === focusId;
+              return (
+                <View style={{ paddingLeft: indent }}>
+                  <View className={item.depth > 0 ? "border-l-2 border-line" : ""}>
+                    <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+                  </View>
                 </View>
-              </View>
-            );
-          }}
-          ListEmptyComponent={
-            focusId === null ? (
-              <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
-            ) : focus === null ? (
-              <EmptyState
-                title="投稿が見つかりません"
-                body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
-                action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
-              />
-            ) : (
-              <View className="p-[12px]">
-                <Loading />
-              </View>
-            )
-          }
-          ListFooterComponent={
-            rows.length > 0 && replies.eose && rows.length === 1 ? (
-              <View className="p-[12px]">
-                <Txt tone="sub" className="text-[12px]">
-                  返信はまだありません
-                </Txt>
-              </View>
-            ) : null
-          }
-        />
+              );
+            }}
+            ListEmptyComponent={
+              focusId === null ? (
+                <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
+              ) : focus === null ? (
+                <EmptyState
+                  title="投稿が見つかりません"
+                  body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
+                  action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
+                />
+              ) : (
+                <View className="p-[12px]">
+                  <Loading />
+                </View>
+              )
+            }
+            ListFooterComponent={
+              rows.length > 0 && replies.eose && rows.length === 1 ? (
+                <View className="p-[12px]">
+                  <Txt tone="sub" className="text-[12px]">
+                    返信はまだありません
+                  </Txt>
+                </View>
+              ) : null
+            }
+          />
+        </ListGuard>
         {focusId ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
       </Window>
     </ScreenFrame>

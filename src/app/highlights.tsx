@@ -15,18 +15,12 @@ import { hashList } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { useMuteFilter } from "@/nostr/mute";
-import { useStatsStore, type NoteStats } from "@/nostr/stats";
+import { heat, useStatsStore } from "@/nostr/stats";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const DAY = 24 * 60 * 60;
 const TOP = 10;
-
-/** 盛り上がりの点。Zap は額が大きくても点が伸びすぎないように平方根にする */
-export function heat(s: NoteStats | undefined): number {
-  if (!s) return 0;
-  return s.likes + s.reposts * 2 + s.replies + Math.sqrt(s.zapSats) / 3;
-}
 
 /** ほかの人への返信はハイライトに出さない（自分への返信＝連投は残す） */
 const isRoot = (e: NDKEvent) => {

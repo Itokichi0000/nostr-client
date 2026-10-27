@@ -37,6 +37,12 @@ const EMPTY: NoteStats = {
   emojiUrls: {},
 };
 
+/** 盛り上がりの点（ハイライト・右の列の話題）。Zap は額が大きくても点が伸びすぎないように平方根にする */
+export function heat(s: NoteStats | undefined): number {
+  if (!s) return 0;
+  return s.likes + s.reposts * 2 + s.replies + Math.sqrt(s.zapSats) / 3;
+}
+
 /** リアクションの中身を表示用にそろえる（+ と空は ♥、:shortcode: はそのまま） */
 export function reactionLabel(content: string): string {
   const c = content.trim();

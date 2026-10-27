@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
+import { signerAppName } from "@/lib/deviceWords";
 import type { SignerMode } from "@/nostr/account";
 import type { Delivery } from "@/nostr/actions";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -47,7 +48,7 @@ function Hill({ url, state }: { url: string; state: State }) {
 /** 署名を待っているあいだに出す、次にすること（ログイン方式ごと） */
 const WAIT_HINT: Partial<Record<SignerMode, string>> = {
   extension: "ブラウザ拡張の画面が出ていたら「許可」を押してください",
-  remote: "署名アプリ（Clave など）で承認してください",
+  remote: `署名アプリ（${signerAppName} など）で承認してください`,
   local: "",
 };
 

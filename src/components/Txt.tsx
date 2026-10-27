@@ -1,4 +1,4 @@
-import { Text, type TextProps } from "react-native";
+import { Platform, Text, type TextProps } from "react-native";
 
 import { BODY_MAX_SCALE, ROUND_MAX_SCALE } from "@/theme/fonts";
 
@@ -43,7 +43,14 @@ const BODY_SIZE = {
 export function BodyText({
   size = "md",
   className = "",
+  style,
   ...rest
 }: Omit<Props, "round" | "inherit"> & { size?: keyof typeof BODY_SIZE }) {
-  return <Txt inherit className={`${BODY_SIZE[size]} ${className}`} maxFontSizeMultiplier={BODY_MAX_SCALE} {...rest} />;
+  return <Txt inherit className={`${BODY_SIZE[size]} ${className}`} maxFontSizeMultiplier={BODY_MAX_SCALE} {...rest} style={[WRAP_ANYWHERE, style]} />;
 }
+
+/**
+ * 長い URL などの切れ目のない文字列も、枠の中で折り返す（Web 版。iPhone はもともと折り返す）。
+ * これがないと、吹き出しや投稿の枠が URL の長さまで広がり、画面からはみ出していた
+ */
+const WRAP_ANYWHERE = Platform.OS === "web" ? ({ overflowWrap: "anywhere", wordBreak: "break-word" } as object) : null;

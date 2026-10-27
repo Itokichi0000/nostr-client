@@ -1,5 +1,5 @@
 import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
-import { useCallback, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { useConnectedRelays } from "@/hooks/useRelayCount";
@@ -21,10 +21,17 @@ export function Section({ title, children }: { no?: string; title: string; child
   );
 }
 
+/** まとまりの位置を覚える（設定の上の「目次」から、そのまとまりへ送るため） */
+export const GroupPositions = createContext<((title: string, y: number) => void) | null>(null);
+
 /** 設定画面のまとまり：角の丸いカード。見出しの左に小さなアイコン */
 export function Group({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
+  const register = useContext(GroupPositions);
   return (
-    <View className="mx-[12px] mb-[12px] gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[14px]">
+    <View
+      onLayout={register ? (e) => register(title, e.nativeEvent.layout.y) : undefined}
+      className="mx-[12px] mb-[12px] gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[14px]"
+    >
       <View className="flex-row items-center gap-[8px]">
         <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
           <Icon name={icon} size={16} tone="accent" />

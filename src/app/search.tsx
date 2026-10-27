@@ -14,6 +14,7 @@ import { TextField } from "@/components/TextField";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { Handle } from "@/components/Handle";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { addressKind } from "@/lib/content";
 import { shortNpub } from "@/lib/format";
@@ -108,9 +109,7 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
         <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
           {entry.name}
         </Txt>
-        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-          {entry.nip05 ?? shortNpub(entry.pubkey)}
-        </Txt>
+        <Handle pubkey={entry.pubkey} nip05={entry.nip05} className="text-[11px]" />
       </View>
     </Pressable>
   );

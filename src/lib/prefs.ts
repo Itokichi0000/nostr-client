@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
-import type { ThemeMode } from "@/theme/themes";
+import type { AccentId, ThemeMode } from "@/theme/themes";
 import { kv } from "./kv";
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
@@ -15,6 +15,9 @@ export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repo
 type Prefs = {
   /** 見た目：端末に合わせる・ライト・ダーク */
   themeMode: ThemeMode;
+  /** アクセントの色（炎のオレンジ・Misskey の黄緑など） */
+  accent: AccentId;
+  setAccent: (accent: AccentId) => void;
   sound: boolean;
   relayMode: RelayMode;
   relays: string[];
@@ -58,12 +61,24 @@ type Prefs = {
   /** ビットコインの新しいブロックが掘られたら、ホームの空に流れ星を流す（mempool.space に接続する） */
   blockMeteors: boolean;
   setBlockMeteors: (on: boolean) => void;
-  /** ♥ ボタン 1 回で送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
+  /** ＋ の長押しで送るリアクション（+ は ❤️。のろしスタンプ・カスタム絵文字は :shortcode: と画像） */
   quickReaction: { label: string; url?: string };
   setQuickReaction: (r: { label: string; url?: string }) => void;
+  /** ⚡ を 1 回押すだけで既定の金額を送る（オフなら Zap の画面を開き、長押しで既定の金額） */
+  oneTapZap: boolean;
+  setOneTapZap: (on: boolean) => void;
+  /** ホームの上に出すフィード（並びの順。id。list:… も入る）。「フォロー」はいつも先頭に出すので入れない */
+  homeFeeds: string[];
+  setHomeFeeds: (ids: string[]) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
+  /** パソコンの広い画面の列の幅（左のメニュー・真ん中・右の列）。つまみを引いて変える */
+  layout: Layout;
+  setLayout: (l: Partial<Layout>) => void;
+  /** ほかの人のプロフィールを見たら、相手にだけ足あとを残す（footprints.ts） */
+  leaveFootprints: boolean;
+  setLeaveFootprints: (on: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -76,10 +91,28 @@ type Prefs = {
   setNotify: (type: NotifyType, on: boolean) => void;
 };
 
+export type Layout = { nav: number; column: number; rail: number };
+export const DEFAULT_LAYOUT: Layout = { nav: 250, column: 600, rail: 320 };
+/** それぞれの列の幅の下限と上限 */
+export const LAYOUT_LIMITS: Record<keyof Layout, [number, number]> = { nav: [200, 360], column: [460, 1100], rail: [260, 480] };
+const clampN = (v: unknown, [lo, hi]: [number, number], d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : d);
+export function clampLayout(l: Partial<Layout> | undefined): Layout {
+  return {
+    nav: clampN(l?.nav, LAYOUT_LIMITS.nav, DEFAULT_LAYOUT.nav),
+    column: clampN(l?.column, LAYOUT_LIMITS.column, DEFAULT_LAYOUT.column),
+    rail: clampN(l?.rail, LAYOUT_LIMITS.rail, DEFAULT_LAYOUT.rail),
+  };
+}
+
+/** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
+export const DEFAULT_HOME_FEEDS = ["japanese"];
+
 export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       themeMode: "system",
+      accent: "flame",
+      setAccent: (accent) => set({ accent }),
       sound: true,
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
@@ -118,8 +151,16 @@ export const usePrefs = create<Prefs>()(
       setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
       quickReaction: { label: "+" },
       setQuickReaction: (quickReaction) => set({ quickReaction }),
+      oneTapZap: false,
+      setOneTapZap: (oneTapZap) => set({ oneTapZap }),
+      homeFeeds: DEFAULT_HOME_FEEDS,
+      setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
+      layout: DEFAULT_LAYOUT,
+      setLayout: (l) => set((s) => ({ layout: clampLayout({ ...s.layout, ...l }) })),
+      leaveFootprints: true,
+      setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),
@@ -154,7 +195,13 @@ export const usePrefs = create<Prefs>()(
         if (p.mediaServer === "https://blossom.primal.net") p.mediaServer = current.mediaServer;
         // Sats-OS の頃の 6 テーマ（themeId）は使わない
         delete (p as Record<string, unknown>).themeId;
-        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) } };
+        // 以前の「全部出して、出さないものを選ぶ」形（feedOrder・hiddenFeeds）はやめた。
+        // フィードが多すぎたので、少ない初期値（DEFAULT_HOME_FEEDS）から、自分で足す形にそろえる
+        delete (p as Record<string, unknown>).feedOrder;
+        delete (p as Record<string, unknown>).hiddenFeeds;
+        // Web（nsite）はホームのフィードから左のメニューに移した
+        if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
+        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) }, layout: clampLayout(p.layout) };
       },
     },
   ),

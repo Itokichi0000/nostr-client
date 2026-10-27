@@ -1,11 +1,14 @@
 import { Image } from "expo-image";
 import { useMemo, useRef, useState } from "react";
+import { router } from "expo-router";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from "@/lib/emojiData";
 import { usePrefs } from "@/lib/prefs";
 import { useMyLists, type CustomEmoji } from "@/nostr/lists";
-import { ensureStampUrl, stampByShortcode, STAMPS, type Stamp } from "@/nostr/stamps";
+import { CHARACTER_STAMPS, ensureStampUrl, MOJI_STAMPS, stampByShortcode, stampName, STAMPS, type Stamp } from "@/nostr/stamps";
+import { Icon } from "./icons/Icon";
+import { closeSheet, isSheetOpen } from "./overlay/ActionSheet";
 import { TextField } from "./TextField";
 import { Txt } from "./Txt";
 
@@ -35,35 +38,88 @@ function choiceOf(label: string, customs: CustomEmoji[], url?: string): EmojiCho
 }
 
 export function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number }) {
-  if (choice.stamp) return <Image source={choice.stamp.uri} style={{ width: size + 6, height: size + 6 }} contentFit="contain" transition={0} />;
+  if (choice.stamp) return <Image source={choice.stamp.uri} style={{ width: size + 6, height: size + 6 }} contentFit="contain" transition={0} accessibilityElementsHidden />;
   if (choice.custom) return <Image source={choice.custom.url} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
   return <Txt style={{ fontSize: size, lineHeight: size + 6 }}>{choice.label === "+" ? "❤️" : choice.label}</Txt>;
 }
 
+/** 1 マス。スタンプ（絵・文字）は大きめのマスで 5 つ、Unicode の絵文字は 7 つ並べる（Misskey と同じ見え方） */
 function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: EmojiChoice) => void; selected?: boolean }) {
+  const big = !!choice.stamp || !!choice.custom;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={choice.stamp ? `のろしスタンプ ${choice.stamp.label}` : choice.label === "+" ? "❤️ いいね" : choice.label}
+      accessibilityLabel={choice.stamp ? stampName(choice.stamp) : choice.label === "+" ? "❤️ いいね" : choice.label}
       onPress={() => onPick(choice)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-      className={`h-[46px] w-[14.28%] items-center justify-center rounded-[12px] ${selected ? "bg-soft" : ""}`}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: hovered ? 1.12 : 1 }] })}
+      className={`items-center justify-center rounded-[10px] ${big ? "h-[58px] w-[20%]" : "h-[44px] w-[14.28%]"} ${selected ? "bg-soft" : ""}`}
     >
-      <EmojiGlyph choice={choice} size={choice.stamp ? 28 : 24} />
+      <EmojiGlyph choice={choice} size={big ? 38 : 24} />
     </Pressable>
   );
 }
 
-type Section = { id: string; label: string; icon: string; list: EmojiChoice[] };
+/** 自分のスタンプを足す画面へ（メニューのシートの中なら、閉じてから開く） */
+function AddStampCell() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="自分のスタンプを追加"
+      onPress={() => {
+        const go = () => router.push("/stamps");
+        if (isSheetOpen()) closeSheet(go);
+        else go();
+      }}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="h-[58px] w-[20%] items-center justify-center"
+    >
+      <View className="h-[40px] w-[40px] items-center justify-center rounded-[10px] border-accent/50 bg-soft" style={{ borderWidth: 1.5, borderStyle: "dashed" }}>
+        <Icon name="plus" size={18} tone="accent" />
+      </View>
+    </Pressable>
+  );
+}
+
+type Section = { id: string; label: string; icon: string | Stamp; list: EmojiChoice[] };
+
+function SectionIcon({ icon, size }: { icon: string | Stamp; size: number }) {
+  if (typeof icon !== "string") return <Image source={icon.uri} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
+  return <Txt style={{ fontSize: size - 3, lineHeight: size + 2 }}>{icon}</Txt>;
+}
+
+/** 見出し（Misskey のフォルダーの形）。押すとたたむ・広げる */
+function SectionHeader({ s, open, onToggle }: { s: Section; open: boolean; onToggle: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityLabel={`${s.label}（${open ? "たたむ" : "広げる"}）`}
+      onPress={onToggle}
+      className="flex-row items-center gap-[6px] px-[6px] pb-[4px] pt-[10px]"
+    >
+      <SectionIcon icon={s.icon} size={16} />
+      <Txt tone="sub" className="flex-1 text-[12px] font-bold">
+        {s.label}
+      </Txt>
+      <Txt tone="sub" className="text-[11px]">
+        {s.list.length}
+      </Txt>
+      <View style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }}>
+        <Icon name="chevron-down" size={14} tone="sub" />
+      </View>
+    </Pressable>
+  );
+}
 
 /**
- * 絵文字ピッカー（Misskey と同じ並び）：検索、よく使う、最近、のろしスタンプ、自分の絵文字（NIP-30）、Unicode。
- * 下のアイコンでその見出しまで移る
+ * 絵文字ピッカー（Misskey と同じ並び）：検索、よく使う、最近、文字スタンプ、のろしスタンプ、自分のスタンプ（NIP-30）、Unicode。
+ * 見出しを押すとたたむ。下のアイコンでその見出しまで移る
  */
-export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: EmojiChoice) => void; selected?: string; height?: number }) {
+export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: EmojiChoice) => void; selected?: string; height?: number }) {
   const customs = useMyLists((s) => s.emojis);
   const recents = usePrefs((s) => s.recentEmojis);
   const [query, setQuery] = useState("");
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Record<string, number>>({});
 
@@ -71,9 +127,10 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
     const out: Section[] = [];
     if (recents.length > 0)
       out.push({ id: "recent", label: "最近使った", icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
-    out.push({ id: "noroshi", label: "のろしスタンプ", icon: "noroshi", list: STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
-    if (customs.length > 0)
-      out.push({ id: "custom", label: "自分の絵文字", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
+    out.push({ id: "moji", label: "文字スタンプ", icon: MOJI_STAMPS[0], list: MOJI_STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
+    out.push({ id: "noroshi", label: "のろしスタンプ", icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
+    // 自分のスタンプ（NIP-30）。まだなくても、足す入り口を出す
+    out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
     for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: c.label, icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
     return out;
   }, [recents, customs]);
@@ -92,11 +149,23 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
 
   return (
     <View style={{ height }}>
-      <View className="gap-[8px] px-[8px] pb-[6px]">
-        <TextField value={query} onChangeText={setQuery} placeholder="絵文字を検索（kusa、ねこ など）" accessibilityLabel="絵文字を検索" />
+      <View className="gap-[6px] px-[8px] pb-[6px]">
+        <TextField value={query} onChangeText={setQuery} placeholder="絵文字・スタンプを検索（えらい、kusa、ねこ など）" accessibilityLabel="絵文字を検索" />
+        <Txt tone="sub" className="px-[6px] text-[11.5px] font-bold">
+          よく使う
+        </Txt>
         <View className="flex-row">
           {quick.map((c) => (
-            <Cell key={c.label} choice={c} onPick={onPick} selected={selected === c.label} />
+            <Pressable
+              key={c.label}
+              accessibilityRole="button"
+              accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? "❤️ いいね" : c.label}
+              onPress={() => onPick(c)}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              className={`h-[44px] flex-1 items-center justify-center rounded-[10px] ${selected === c.label ? "bg-soft" : ""}`}
+            >
+              <EmojiGlyph choice={c} size={c.stamp ? 30 : 24} />
+            </Pressable>
           ))}
         </View>
       </View>
@@ -115,18 +184,22 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
             </Txt>
           )
         ) : (
-          sections.map((s) => (
-            <View key={s.id} onLayout={(e: LayoutChangeEvent) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
-              <Txt tone="sub" className="px-[6px] pb-[2px] pt-[10px] text-[12px] font-bold">
-                {s.label}
-              </Txt>
-              <View className="flex-row flex-wrap">
-                {s.list.map((c, i) => (
-                  <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={selected === c.label} />
-                ))}
+          sections.map((s) => {
+            const open = !closed[s.id];
+            return (
+              <View key={s.id} onLayout={(e: LayoutChangeEvent) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
+                <SectionHeader s={s} open={open} onToggle={() => setClosed((c) => ({ ...c, [s.id]: open }))} />
+                {open ? (
+                  <View className="flex-row flex-wrap">
+                    {s.list.map((c, i) => (
+                      <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={selected === c.label} />
+                    ))}
+                    {s.id === "custom" ? <AddStampCell /> : null}
+                  </View>
+                ) : null}
               </View>
-            </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
       {results ? null : (
@@ -137,14 +210,13 @@ export function EmojiPicker({ onPick, selected, height = 330 }: { onPick: (c: Em
               accessibilityRole="button"
               accessibilityLabel={`${s.label}へ`}
               hitSlop={4}
-              onPress={() => scroll.current?.scrollTo({ y: offsets.current[s.id] ?? 0, animated: true })}
+              onPress={() => {
+                setClosed((c) => ({ ...c, [s.id]: false }));
+                scroll.current?.scrollTo({ y: offsets.current[s.id] ?? 0, animated: true });
+              }}
               className="h-[30px] w-[30px] items-center justify-center rounded-[8px]"
             >
-              {s.icon === "noroshi" ? (
-                <Image source={STAMPS[0].uri} style={{ width: 22, height: 22 }} contentFit="contain" />
-              ) : (
-                <Txt style={{ fontSize: 17, lineHeight: 22 }}>{s.icon}</Txt>
-              )}
+              <SectionIcon icon={s.icon} size={20} />
             </Pressable>
           ))}
         </View>

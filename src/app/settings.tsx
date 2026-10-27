@@ -3,10 +3,11 @@ import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr
 import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon } from "@/components/icons/Icon";
 import { ReactionGlyph } from "@/components/note/NoteRow";
@@ -15,7 +16,7 @@ import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
-import { Group, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
+import { Group, GroupPositions, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -23,25 +24,33 @@ import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
+import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
-import { MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
+import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetDms } from "@/nostr/dm/store";
+import { forgetScheduled } from "@/nostr/schedule";
+import { forgetFootprints } from "@/nostr/footprints";
+import { forgetStories } from "@/nostr/stories";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
-import { THEME_MODES } from "@/theme/themes";
+import { useTheme } from "@/theme/ThemeProvider";
+import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
 const isWeb = Platform.OS === "web";
+/** ログアウトの確認で出す、秘密鍵の置き場所 */
+const KEY_PLACE = isAndroid ? "端末に保存した" : "Keychain に保存した";
 
 function runtimeLabel(): string {
   if (Platform.OS === "web") return "web（ブラウザ）";
@@ -56,6 +65,8 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    // Mac アプリは作ったときのコード（desktop/build-web.mjs が入れる）。更新できたかをここで見分ける
+    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? "—"],
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],
@@ -157,8 +168,31 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
   );
 }
 
+/** 設定の目次（見出しの短い名前 → まとまりの見出し） */
+const JUMPS: [string, string][] = [
+  ["見た目", "見た目"],
+  ["リアクション", "リアクション"],
+  ["表示", "表示"],
+  ["音と演出", "音と演出"],
+  ["アカウント", "アカウント"],
+  ["ウォレット", "ウォレット（NWC）"],
+  ["キーワード", "キーワード通知"],
+  ["ミュート", "ミュート"],
+  ["リレー", "リレー（このアプリ）"],
+  ["DM", "DM を受け取るリレー（kind 10050）"],
+  ["プッシュ通知", "プッシュ通知"],
+  ["アップロード", "画像・動画のアップロード（Blossom）"],
+  ["重さ", "重さの記録"],
+  ["情報", "アプリの情報"],
+];
+
 export default function SettingsScreen() {
+  const scrollRef = useRef<ScrollView>(null);
+  const positions = useRef(new Map<string, number>());
+  const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
   const prefs = usePrefs();
+  const { wide } = useWide();
+  const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
   const switchAccount = useSwitchAccount();
   const accounts = useAccounts();
@@ -319,7 +353,7 @@ export default function SettingsScreen() {
 
   const chooseQuickReaction = () =>
     openSheet({
-      title: "♥ ボタンで送るもの",
+      title: "＋ の長押しで送るもの",
       header: (
         <EmojiPicker
           selected={prefs.quickReaction.label}
@@ -335,13 +369,16 @@ export default function SettingsScreen() {
 
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
-    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? "Keychain に保存した秘密鍵も消します。" : undefined, [
+    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵も消します。` : undefined, [
       { text: "やめる", style: "cancel" },
       {
         text: "ログアウト",
         style: "destructive",
         onPress: async () => {
           forgetDms(pubkey);
+          forgetScheduled(pubkey);
+          forgetStories(pubkey);
+          forgetFootprints(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
         },
@@ -351,7 +388,7 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? "Keychain に保存した秘密鍵と、この端末の DM の記録も消します。" : "この端末の DM の記録も消します。",
+      mode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵と、この端末の DM の記録も消します。` : "この端末の DM の記録と、送っていない予約も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -361,6 +398,9 @@ export default function SettingsScreen() {
             if (!me) return;
             await unregisterPush();
             forgetDms(me);
+            forgetScheduled(me);
+            forgetStories(me);
+            forgetFootprints(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
@@ -375,9 +415,34 @@ export default function SettingsScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window title="設定" onClose={goBack}>
-          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+          {/* 目次：長い設定の中から、まとまりへすぐ送る */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="border-b border-line bg-panel"
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
+            accessibilityLabel="設定の目次"
+          >
+            {JUMPS.map(([label, title]) => (
+              <Pressable
+                key={title}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}の設定へ`}
+                onPress={() => {
+                  const y = positions.current.get(title);
+                  if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+                }}
+                className="rounded-full bg-chip px-[12px] py-[6px]"
+              >
+                <Txt className="text-[12.5px] font-bold">{label}</Txt>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <GroupPositions.Provider value={registerGroup}>
+          <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
             <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
                 {THEME_MODES.map((m) => (
@@ -393,17 +458,55 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
+              <Txt className="pt-[6px] text-[14px] font-bold">アクセントの色</Txt>
+              <View className="flex-row flex-wrap gap-[10px]">
+                {ACCENTS.map((a) => {
+                  const on = prefs.accent === a.id;
+                  const c = theme.light ? a.light.accent : a.dark.accent;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`アクセントの色：${a.label}`}
+                      onPress={() => {
+                        if (!on) feedback.tap();
+                        prefs.setAccent(a.id);
+                      }}
+                      className="items-center gap-[4px]"
+                    >
+                      <View className="h-[38px] w-[38px] items-center justify-center rounded-full" style={{ backgroundColor: c, borderWidth: 3, borderColor: on ? theme.colors.fg : "transparent" }}>
+                        {on ? <Icon name="check" size={16} color="#fff" weight={3} /> : null}
+                      </View>
+                      <Txt tone={on ? "fg" : "sub"} className="text-[11.5px]">
+                        {a.label}
+                      </Txt>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {wide ? (
+                <View className="gap-[6px] pt-[6px]">
+                  <Txt className="text-[14px] font-bold">列の幅</Txt>
+                  <Txt tone="sub" className="text-[12px] leading-[17px]">
+                    左のメニュー・真ん中・右の列の右の端にあるつまみを、左右に引くと幅を変えられます（左のメニュー {prefs.layout.nav}・真ん中 {prefs.layout.column}・右 {prefs.layout.rail}）
+                  </Txt>
+                  <View className="flex-row">
+                    <Button size="sm" icon="sliders" label="元の幅に戻す" onPress={() => prefs.setLayout(DEFAULT_LAYOUT)} />
+                  </View>
+                </View>
+              ) : null}
             </Group>
 
-            <Group title="いいね" icon="heart">
+            <Group title="リアクション" icon="smile">
               <View className="flex-row items-center gap-[10px]">
                 <View className="h-[40px] w-[40px] items-center justify-center rounded-full bg-chip">
                   <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={20} />
                 </View>
                 <View className="flex-1 gap-[2px]">
-                  <Txt className="text-[14px] font-bold">♥ ボタンで送るもの</Txt>
+                  <Txt className="text-[14px] font-bold">＋ の長押しで送るもの</Txt>
                   <Txt tone="sub" className="text-[12px] leading-[17px]">
-                    1 回押すと送り、もう一度押すと取り消します。ほかの絵文字は ☺ か ♥ の長押しで
+                    投稿の下の ＋ を長押しすると、すぐに送ります。押すと絵文字・スタンプを選べます
                   </Txt>
                 </View>
                 <Button size="sm" label="変える" onPress={chooseQuickReaction} />
@@ -416,6 +519,12 @@ export default function SettingsScreen() {
                 hint="リンクだけの投稿で、ページの題名と画像を出す（相手のサイトに接続します）"
                 value={prefs.linkPreviews}
                 onChange={prefs.setLinkPreviews}
+              />
+              <OnOff
+                label="足あとを残す"
+                hint="ほかの人のプロフィールを 3 秒ほど見ると、その人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）"
+                value={prefs.leaveFootprints}
+                onChange={prefs.setLeaveFootprints}
               />
               <OnOff
                 label="フォローの TL に返信も出す"
@@ -456,20 +565,22 @@ export default function SettingsScreen() {
                         ? keySigner?.persisted
                           ? "秘密鍵でログイン中です。パスワードで暗号化してこのブラウザに保存しています（開き直したら最初の署名でパスワードを聞きます）。"
                           : "秘密鍵でログイン中です。保存していないので、再読み込みすると読み取り専用に戻ります。"
-                        : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
+                        : isAndroid
+                          ? "アプリ内保存でログイン中です。署名のたびに指紋・顔の認証で確認します。"
+                          : "アプリ内保存でログイン中です。署名のたびに Face ID で確認します。"
                       : "読み取り専用でログイン中です。投稿・DM・Zap はできません。"}
                 {` [${SIGNER_LABEL[mode]}]`}
               </Note>
               {!isWeb && accounts.some((a) => a.mode === "local") ? (
                 <OnOff
-                  label="Face ID はアプリを開いたときに 1 回だけ"
+                  label={isAndroid ? "指紋・顔の認証はアプリを開いたときに 1 回だけ" : "Face ID はアプリを開いたときに 1 回だけ"}
                   hint="オフにすると、いいね・投稿などのたびに確かめます。10 分以上アプリを閉じていたら、次に使うときにもう一度確かめます"
                   value={prefs.unlockOnce}
                   onChange={prefs.setUnlockOnce}
                 />
               ) : null}
               {mode === "remote" ? (
-                <Note>いいねのたびに署名アプリ（Clave など）の確認が出るときは、署名アプリの設定で Noroshi を「いつも許可」にしてください。</Note>
+                <Note>{`いいねのたびに署名アプリ（${signerAppName} など）の確認が出るときは、署名アプリの設定で Noroshi を「いつも許可」にしてください。`}</Note>
               ) : mode === "extension" ? (
                 <Note>いいねのたびに拡張機能の確認が出るときは、拡張機能の画面で「いつも許可（Remember）」を選んでください。</Note>
               ) : null}
@@ -550,7 +661,9 @@ export default function SettingsScreen() {
               <Note>
                 {isWeb
                   ? "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。Alby Hub などの NWC 対応ウォレットで発行してください。"
-                  : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
+                  : isAndroid
+                    ? "接続文字列はこの端末の安全な保存場所（Android Keystore）にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"
+                    : "接続文字列は iPhone の Keychain にだけ保存します。Alby Hub などの NWC 対応ウォレットで発行してください。"}
               </Note>
               <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
               <View className="flex-row flex-wrap gap-[6px]">
@@ -569,7 +682,17 @@ export default function SettingsScreen() {
                   />
                 ))}
               </View>
-              <Note>Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。</Note>
+              <Note>
+                {prefs.oneTapZap
+                  ? "投稿の ⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ画面）。"
+                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。"}
+              </Note>
+              <OnOff
+                value={prefs.oneTapZap}
+                onChange={prefs.setOneTapZap}
+                label="ワンタップ Zap"
+                hint="⚡ を 1 回押すだけで、既定の金額を送ります。押しまちがいに気をつけてください"
+              />
             </Group>
 
             <Group title="キーワード通知" icon="bell">
@@ -743,7 +866,10 @@ export default function SettingsScreen() {
                     </Note>
                   ) : null}
                   <Note>
-                    {isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
+                    {isAndroid
+                      ? "アプリを閉じている間の通知は、Android の ntfy アプリ（Google Play・F-Droid）で受け取れます。"
+                      : `${isWeb ? "iPhone では、" : ""}アプリを閉じている間の通知は、iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）。`}
+                    パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。
                   </Note>
                   <View className="flex-row">
                     <Button icon="external" label="ntfy の使い方" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
@@ -770,6 +896,7 @@ export default function SettingsScreen() {
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Group>
           </ScrollView>
+          </GroupPositions.Provider>
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>

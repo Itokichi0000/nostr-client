@@ -13,6 +13,7 @@ const {
   BrowserWindow,
   Menu,
   Notification,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   session,
@@ -97,10 +98,15 @@ function serveApp() {
   });
 }
 
-/** 外で開いてよい URL（Web 版の openUrl と同じ） */
+/**
+ * 外で開いてよい URL。このアプリの画面からの頼み（open-external）は Web 版の openUrl・openConnectUri と同じ。
+ * window.open・移動（nsite の枠の中のサイトからも来る）は http(s) だけ。
+ * 枠の中のサイトに、nostrconnect:// で署名アプリを開かせたり、lightning: で財布を開かせたりしない
+ */
 const SAFE_EXTERNAL = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
-function openOutside(url) {
-  if (typeof url !== "string" || url.length > 8192 || !SAFE_EXTERNAL.test(url)) return;
+const WEB_ONLY = /^https?:\/\//i;
+function openOutside(url, fromAppScreen = false) {
+  if (typeof url !== "string" || url.length > 8192 || !(fromAppScreen ? SAFE_EXTERNAL : WEB_ONLY).test(url)) return;
   // https?:// は URL として読めるものだけ（壊れた URL を Mac に渡さない）
   if (/^https?:/i.test(url)) {
     try {
@@ -168,7 +174,14 @@ function createWindow() {
   });
   win.once("ready-to-show", () => win.show());
   for (const ev of ["resize", "move"]) win.on(ev, saveWindowState);
-  win.on("close", saveWindowState);
+  win.on("close", (e) => {
+    saveWindowState();
+    // 予約送信があるあいだは、閉じても隠すだけ（画面が残っていないと、時刻が来ても送れない）。終了（⌘Q）のときは閉じる
+    if (scheduledCount > 0 && !quitting && process.platform === "darwin") {
+      e.preventDefault();
+      win.hide();
+    }
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -300,11 +313,37 @@ ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
 
 // ─── Dock の数と通知 ─────────────────────────────────────
 
+ipcMain.on("open-external", (e, url) => {
+  if (!fromApp(e)) return;
+  openOutside(url, true);
+});
+
 ipcMain.on("badge", (e, count) => {
   if (!fromApp(e)) return;
   const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)));
   global.__noroshi.badge = n;
   app.setBadgeCount(n);
+});
+
+// ─── 予約送信 ─────────────────────────────────────────
+
+let scheduledCount = 0;
+let quitting = false;
+/** 予約があるあいだ、Mac がアプリを休ませない（App Nap でタイマーが止まると時刻どおりに送れない） */
+let blockerId = null;
+
+ipcMain.on("scheduled", (e, count) => {
+  if (!fromApp(e)) return;
+  scheduledCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  if (scheduledCount > 0 && blockerId === null) blockerId = powerSaveBlocker.start("prevent-app-suspension");
+  if (scheduledCount === 0 && blockerId !== null) {
+    powerSaveBlocker.stop(blockerId);
+    blockerId = null;
+  }
+});
+
+app.on("before-quit", () => {
+  quitting = true;
 });
 
 ipcMain.on("notify", (e, payload) => {

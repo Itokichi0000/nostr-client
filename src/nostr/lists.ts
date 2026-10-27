@@ -1,14 +1,16 @@
-// 自分のリスト（NIP-51）：ピン留め（kind 10001）、ブックマーク（kind 10003）、絵文字（kind 10030 と、そこから参照する絵文字セット kind 30030）。
+// 自分のリスト（NIP-51）：ピン留め（kind 10001）、ブックマーク（kind 10003）、絵文字（kind 10030 と、そこから参照する絵文字セット kind 30030）、
+// 参加しているコミュニティ（kind 10004、NIP-72）、フォローしているハッシュタグ（kind 10015）。
 // ログイン中は購読し続け、書き換えるときは最新のものを土台にタグを足し引きする（ほかのクライアントが書いた項目や、
 // content に入っている非公開の項目は消さない）
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
 
-const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList] as const;
+const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList, NDKKind.CommunityList, NDKKind.InterestList] as const;
 type ListKind = (typeof LIST_KINDS)[number];
 
 export type CustomEmoji = { shortcode: string; url: string };
@@ -154,4 +156,50 @@ export async function setPin(event: NDKEvent, on: boolean) {
     const rest = tags.filter((t) => !(t[0] === "e" && t[1] === event.id));
     return on ? [...rest, ["e", event.id]] : rest;
   });
+}
+
+/** 参加しているコミュニティ（kind 34550 の座標 "34550:<作った人>:<d>"） */
+export function useJoinedCommunities(): string[] {
+  const list = useMyLists((s) => s.lists[NDKKind.CommunityList]);
+  return useMemo(() => list?.tags.filter((t) => t[0] === "a" && t[1]?.startsWith("34550:")).map((t) => t[1]) ?? [], [list]);
+}
+
+export async function setCommunityJoined(coord: string, on: boolean) {
+  await editList(NDKKind.CommunityList, (tags) => {
+    const rest = tags.filter((t) => !(t[0] === "a" && t[1] === coord));
+    return on ? [...rest, ["a", coord]] : rest;
+  });
+}
+
+/** フォローしているハッシュタグ（小文字） */
+export function useFollowedTags(): string[] {
+  const list = useMyLists((s) => s.lists[NDKKind.InterestList]);
+  return useMemo(() => [...new Set(list?.tags.filter((t) => t[0] === "t" && t[1]).map((t) => t[1].toLowerCase()) ?? [])], [list]);
+}
+
+export async function setTagFollowed(tag: string, on: boolean) {
+  const t = tag.replace(/^#/, "").toLowerCase();
+  if (!t) return;
+  await editList(NDKKind.InterestList, (tags) => {
+    const rest = tags.filter((x) => !(x[0] === "t" && x[1]?.toLowerCase() === t));
+    return on ? [...rest, ["t", t]] : rest;
+  });
+}
+
+/** 自分のスタンプ（NIP-30）。絵文字リスト（kind 10030）に emoji タグで足す */
+export async function addCustomEmoji(shortcode: string, url: string) {
+  if (!/^[a-zA-Z0-9_]+$/.test(shortcode)) throw new Error("名前は英数字と _ だけにしてください");
+  await editList(NDKKind.EmojiList, (tags) => [...tags.filter((t) => !(t[0] === "emoji" && t[1] === shortcode)), ["emoji", shortcode, url]]);
+  rebuildEmojis();
+}
+
+export async function removeCustomEmoji(shortcode: string) {
+  await editList(NDKKind.EmojiList, (tags) => tags.filter((t) => !(t[0] === "emoji" && t[1] === shortcode)));
+  rebuildEmojis();
+}
+
+/** 絵文字リストに直接入っているもの（絵文字セットから来たものは、ここからは外せない） */
+export function useOwnEmojiCodes(): Set<string> {
+  const list = useMyLists((s) => s.lists[NDKKind.EmojiList]);
+  return useMemo(() => new Set((list?.tags ?? []).filter((t) => t[0] === "emoji" && t[1]).map((t) => t[1])), [list]);
 }

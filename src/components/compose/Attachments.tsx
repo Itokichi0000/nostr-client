@@ -1,0 +1,244 @@
+// 投稿画面の添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で Blossom に置く。
+// 本文には URL を入れず（長い URL が文に混ざらないように）、送るときに本文の最後へ足す。
+// 外す・置けなかったものを置き直す・画像の説明（alt、NIP-92）を付ける
+import { Image } from "expo-image";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, ScrollView, View } from "react-native";
+
+import { Icon } from "@/components/icons/Icon";
+import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
+import { toast } from "@/components/overlay/Toast";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { feedback } from "@/lib/feedback";
+import { uploadMedia, type PickedMedia, type UploadedMedia } from "@/lib/upload";
+import { Button } from "../Button";
+
+export type Attachment = {
+  key: string;
+  /** 手元の絵（置き終わる前から出す） */
+  preview: string;
+  mime: string;
+  status: "uploading" | "done" | "failed";
+  picked?: PickedMedia;
+  up?: UploadedMedia;
+  alt?: string;
+  error?: string;
+};
+
+/** 1 つの投稿に付けられる数 */
+export const MAX_ATTACHMENTS = 8;
+
+let seq = 0;
+
+export function useAttachments(server: string, initial: UploadedMedia[] = []) {
+  const [items, setItems] = useState<Attachment[]>(() =>
+    initial.map((up) => ({ key: `a${++seq}`, preview: up.url, mime: up.mime, status: "done" as const, up, alt: up.alt })),
+  );
+  const serverRef = useRef(server);
+  useEffect(() => {
+    serverRef.current = server;
+  }, [server]);
+  const patch = (key: string, p: Partial<Attachment>) => setItems((list) => list.map((a) => (a.key === key ? { ...a, ...p } : a)));
+
+  const upload = useCallback((key: string, picked: PickedMedia) => {
+    patch(key, { status: "uploading", error: undefined });
+    uploadMedia(picked, serverRef.current)
+      .then((up) => {
+        patch(key, { status: "done", up });
+        feedback.tap();
+      })
+      .catch((e: unknown) => {
+        feedback.error();
+        patch(key, { status: "failed", error: e instanceof Error ? e.message : String(e) });
+      });
+  }, []);
+
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const add = useCallback(
+    (picked: PickedMedia[]) => {
+      const room = MAX_ATTACHMENTS - itemsRef.current.length;
+      if (picked.length > room) toast(`添付は ${MAX_ATTACHMENTS} つまでです`, "error");
+      const next: Attachment[] = picked
+        .slice(0, Math.max(0, room))
+        .map((p) => ({ key: `a${++seq}`, preview: p.uri, mime: p.mime, status: "uploading" as const, picked: p }));
+      if (next.length === 0) return;
+      itemsRef.current = [...itemsRef.current, ...next];
+      setItems((list) => [...list, ...next]);
+      for (const a of next) upload(a.key, a.picked!);
+    },
+    [upload],
+  );
+
+  const retry = (key: string) => {
+    const a = items.find((x) => x.key === key);
+    if (a?.picked) upload(key, a.picked);
+  };
+  const remove = (key: string) => setItems((list) => list.filter((a) => a.key !== key));
+  const setAlt = (key: string, alt: string) => patch(key, { alt });
+  const move = (key: string, d: -1 | 1) =>
+    setItems((list) => {
+      const i = list.findIndex((a) => a.key === key);
+      const j = i + d;
+      if (i < 0 || j < 0 || j >= list.length) return list;
+      const next = [...list];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  const done = items.filter((a) => a.status === "done" && a.up).map((a) => ({ ...a.up!, alt: a.alt }));
+  return {
+    items,
+    add,
+    retry,
+    remove,
+    setAlt,
+    move,
+    done,
+    uploading: items.filter((a) => a.status === "uploading").length,
+    failed: items.filter((a) => a.status === "failed").length,
+  };
+}
+
+export type Attachments = ReturnType<typeof useAttachments>;
+
+/** Web 版：貼り付け（⌘V）と、ファイルを落とす（ドラッグ）で添付する */
+export function useWebFileDrop(add: (p: PickedMedia[]) => void) {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const toPicked = (files: FileList | File[] | null | undefined): PickedMedia[] =>
+      [...(files ?? [])].filter((f) => /^(image|video)\//.test(f.type)).map((f) => ({ uri: URL.createObjectURL(f), mime: f.type }));
+    const onPaste = (e: ClipboardEvent) => {
+      const picked = toPicked(e.clipboardData?.files);
+      if (picked.length === 0) return;
+      e.preventDefault();
+      add(picked);
+    };
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setOver(true);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setOver(false);
+      const picked = toPicked(e.dataTransfer?.files);
+      if (picked.length > 0) add(picked);
+      else toast("画像か動画を落としてください", "error");
+    };
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("dragover", onOver);
+    document.addEventListener("dragleave", onLeave);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("paste", onPaste);
+      document.removeEventListener("dragover", onOver);
+      document.removeEventListener("dragleave", onLeave);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [add]);
+  return over;
+}
+
+function AltEditor({ initial, onSave }: { initial: string; onSave: (alt: string) => void }) {
+  const [alt, setAlt] = useState(initial);
+  return (
+    <View className="gap-[8px] px-[12px] pb-[8px]">
+      <Txt tone="sub" className="text-[12.5px] leading-[18px]">
+        目の見えない人の読み上げや、画像が読めないときに出る説明です
+      </Txt>
+      <TextField value={alt} onChangeText={setAlt} placeholder="例：夕焼けの丘で上がる狼煙" accessibilityLabel="画像の説明" maxLength={300} multiline autoFocus />
+      <Button
+        variant="primary"
+        label="説明を付ける"
+        onPress={() => {
+          onSave(alt.trim());
+          closeSheet();
+        }}
+      />
+    </View>
+  );
+}
+
+export function AttachmentStrip({ att }: { att: Attachments }) {
+  if (att.items.length === 0) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
+      {att.items.map((a, i) => {
+        const video = a.mime.startsWith("video/");
+        return (
+          <View key={a.key} className="gap-[4px]" style={{ width: 96 }}>
+            <View className="h-[96px] w-[96px] overflow-hidden rounded-[16px] bg-chip" accessibilityLabel={`添付 ${i + 1}${a.status === "uploading" ? "（置いています）" : a.status === "failed" ? "（置けませんでした）" : ""}`}>
+              {video ? (
+                <View className="flex-1 items-center justify-center">
+                  <Icon name="play" size={26} tone="accent" />
+                </View>
+              ) : (
+                <Image source={{ uri: a.preview }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
+              )}
+              {a.status !== "done" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={a.status === "failed" ? "もう一度置く" : "置いています"}
+                  disabled={a.status !== "failed"}
+                  onPress={() => att.retry(a.key)}
+                  className="absolute inset-0 items-center justify-center gap-[2px]"
+                  style={{ backgroundColor: a.status === "failed" ? "rgba(255,82,104,0.55)" : "rgba(0,0,0,0.35)" }}
+                >
+                  {a.status === "uploading" ? <ActivityIndicator color="#fff" /> : <Icon name="repost" size={20} color="#fff" />}
+                  <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+                    {a.status === "uploading" ? "置いています" : "もう一度"}
+                  </Txt>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`添付 ${i + 1} を外す`}
+                onPress={() => att.remove(a.key)}
+                hitSlop={6}
+                className="absolute right-[4px] top-[4px] h-[24px] w-[24px] items-center justify-center rounded-full"
+                style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+              >
+                <Icon name="close" size={13} color="#fff" />
+              </Pressable>
+            </View>
+            <View className="flex-row items-center gap-[4px]">
+              {!video ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={a.alt ? `画像の説明：${a.alt}` : `添付 ${i + 1} に説明を付ける`}
+                  onPress={() => openSheet({ title: "画像の説明（ALT）", header: <AltEditor initial={a.alt ?? ""} onSave={(t) => att.setAlt(a.key, t)} />, items: [] })}
+                  className={`rounded-full px-[7px] py-[2px] ${a.alt ? "bg-accent" : "bg-chip"}`}
+                >
+                  <Txt tone={a.alt ? "panel" : "sub"} className="text-[10.5px] font-bold">
+                    ALT
+                  </Txt>
+                </Pressable>
+              ) : null}
+              <View className="flex-1" />
+              {att.items.length > 1 ? (
+                <>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={4} style={{ opacity: i === 0 ? 0.25 : 1 }}>
+                    <Icon name="chevron-left" size={15} tone="sub" />
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={4} style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
+                    <Icon name="chevron-right" size={15} tone="sub" />
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+}

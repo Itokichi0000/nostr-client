@@ -17,8 +17,14 @@ const SEED = process.argv.includes("--seed");
  * 読むときは、認証した人宛て（#p）の DM だけを返す
  */
 const AUTH = process.env.AUTH === "1";
+/** AUTH_REJECT=1：認証を必ず断る（会員だけのリレーのまね。nostr.wine など） */
+const AUTH_REJECT = process.env.AUTH_REJECT === "1";
+/** AUTH_ON_REQ=1：認証の要る REQ を断るたびに、AUTH をもう一度送る（khatru などの公開リレーのふるまい） */
+const AUTH_ON_REQ = process.env.AUTH_ON_REQ === "1";
 /** ALLOW_BAD_SIG=1：署名の壊れたイベントも受け取って配る（悪いリレーのまね。アプリが偽物を信じないことを確かめる用） */
 const ALLOW_BAD_SIG = process.env.ALLOW_BAD_SIG === "1";
+/** LATENCY=400：返事をすべてこのミリ秒だけ遅らせる（遠い公開リレーのまね。DM を送る速さを確かめる用） */
+const LATENCY = Number(process.env.LATENCY ?? 0);
 const URL_SELF = `ws://localhost:${PORT}`;
 
 /** @type {Map<string, import("nostr-tools").Event>} */
@@ -55,8 +61,12 @@ function query(filters) {
 }
 
 const wss = new WebSocketServer({ port: PORT });
+/** 黙らせた接続（BLACKHOLE） */
+const blackholed = new WeakSet();
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
+/** 認証がないので断った REQ の数（AUTH=1 のとき） */
+let refusedTotal = 0;
 /** REQ の形（条件の名前と kind）ごとの数（開発用。どの読み込みが REQ を増やしているかを見る。scripts/soak-outbox.mjs） */
 const reqShapes = new Map();
 const shapeOf = (filters) =>
@@ -68,7 +78,11 @@ const subs = new Map();
 
 wss.on("connection", (ws) => {
   subs.set(ws, new Map());
-  const send = (msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+  // LATENCY：返事を遅らせる（遠い公開リレーのまね）
+  const send = (msg) =>
+    LATENCY > 0
+      ? setTimeout(() => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)), LATENCY)
+      : ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   const challenge = Math.random().toString(36).slice(2);
   /** 認証した人の公開鍵 */
   let authed = null;
@@ -76,6 +90,8 @@ wss.on("connection", (ws) => {
   const needsAuth = (filters) => filters.some((f) => !f.kinds || f.kinds.includes(1059));
 
   ws.on("message", (data) => {
+    // 切れているのに気づかない接続のまね（BLACKHOLE のあと）：受け取っても何も返さない
+    if (blackholed.has(ws)) return;
     let msg;
     try {
       msg = JSON.parse(String(data));
@@ -93,6 +109,7 @@ wss.on("connection", (ws) => {
         tag("challenge") === challenge &&
         (tag("relay") ?? "").replace(/\/$/, "") === URL_SELF &&
         Math.abs(event.created_at - Math.floor(Date.now() / 1000)) < 600;
+      if (ok && AUTH_REJECT) return send(["OK", event.id, false, "restricted: not a member"]);
       if (ok) authed = event.pubkey;
       return send(["OK", event?.id ?? "", ok, ok ? "" : "auth-required: bad auth event"]);
     }
@@ -123,7 +140,11 @@ wss.on("connection", (ws) => {
     } else if (type === "REQ") {
       const [subId, ...filters] = rest;
       if (AUTH && needsAuth(filters)) {
-        if (!authed) return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        if (!authed) {
+          refusedTotal += 1;
+          if (AUTH_ON_REQ) send(["AUTH", challenge]);
+          return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        }
         // 認証した人宛ての DM だけ（ほかの人の DM は、宛先を知っていても読ませない）
         if (filters.some((f) => !(f["#p"]?.length === 1 && f["#p"][0] === authed)))
           return send(["CLOSED", subId, "restricted: you can only read your own DMs"]);
@@ -137,11 +158,16 @@ wss.on("connection", (ws) => {
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);
+    } else if (type === "BLACKHOLE") {
+      // 開発用：いまある接続（送ってきた接続のほか）を、閉じないまま黙らせる。
+      // Mac のスリープ・回線の切り替えのあとに残る、開いて見えるのに届かない接続のまね。新しい接続はふつうに使える
+      for (const other of subs.keys()) if (other !== ws) blackholed.add(other);
+      send(["BLACKHOLE", blackholed.size]);
     } else if (type === "STATS") {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;
       for (const clientSubs of subs.values()) open += clientSubs.size;
-      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes) }]);
+      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes), refused: refusedTotal }]);
     } else if (type === "COUNT") {
       const [subId, ...filters] = rest;
       send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);

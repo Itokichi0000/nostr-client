@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
-import { cssVarsFor, THEMES, type Theme } from "./themes";
+import { cssVarsFor, THEMES, themeWithAccent, type Theme } from "./themes";
 
 const ThemeContext = createContext<Theme>(THEMES.light);
 
@@ -14,8 +14,10 @@ export function useTheme(): Theme {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const mode = usePrefs((s) => s.themeMode);
+  const accent = usePrefs((s) => s.accent);
   const scheme = useColorScheme();
-  const theme = THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light;
+  const base = THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light;
+  const theme = useMemo(() => themeWithAccent(base, accent), [base, accent]);
   const style = useMemo(() => vars(cssVarsFor(theme)), [theme]);
 
   return (

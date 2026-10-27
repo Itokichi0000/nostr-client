@@ -16,6 +16,7 @@ import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
+import { markReacted } from "@/lib/reactionFx";
 
 export class NotSignedInError extends Error {
   constructor() {
@@ -71,6 +72,30 @@ export function normalizeMentions(content: string): string {
 /** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
 export type { Delivery } from "./publishFast";
 
+/**
+ * 投稿（kind 1。投票は kind 1068）を組み立てて署名する（送らない）。at を渡すと、その時刻の投稿にする（予約送信）
+ */
+export async function signNote(
+  content: string,
+  replyTo?: NDKEvent,
+  extraTags: NDKTag[] = [],
+  as?: NDKSigner,
+  at?: number,
+  kind: number = NDKKind.Text,
+): Promise<NDKEvent> {
+  if (!as) requireSigner();
+  const event = new NDKEvent(ndk, { kind });
+  event.content = normalizeMentions(content.trim());
+  if (at) event.created_at = at;
+  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
+  event.tags.push(...hashtagTags(event.content));
+  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
+  event.tags.push(...extraTags);
+  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  return event;
+}
+
 /** 新規投稿・返信（kind 1）。onDelivery で、リレーごとに届いたかを順に知らせる */
 export async function publishNote(
   content: string,
@@ -79,16 +104,9 @@ export async function publishNote(
   onDelivery?: (d: Delivery) => void,
   /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
   as?: NDKSigner,
+  kind: number = NDKKind.Text,
 ): Promise<NDKEvent> {
-  if (!as) requireSigner();
-  const event = new NDKEvent(ndk, { kind: NDKKind.Text });
-  event.content = normalizeMentions(content.trim());
-  if (replyTo) event.tags.push(...replyTags(replyTo, (as ?? ndk.signer)?.pubkey));
-  event.tags.push(...hashtagTags(event.content));
-  // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
-  event.tags.push(...extraTags);
-  // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
-  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  const event = await signNote(content, replyTo, extraTags, as, undefined, kind);
   // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
   if (replyTo) markCounted(event.id);
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
@@ -107,6 +125,7 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
 /** いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL */
 export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
   requireSigner();
+  markReacted(target.id);
   const label = reactionLabel(content);
   bumpStats(target.id, (s) => ({
     ...s,

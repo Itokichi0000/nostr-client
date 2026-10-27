@@ -8,6 +8,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
@@ -15,6 +16,7 @@ import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
@@ -22,6 +24,9 @@ import { NoteRow } from "./note/NoteRow";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
+import { expirationOf } from "./note/NoteExtras";
+import { useNow } from "@/lib/clock";
+import { ListGuard } from "@/components/ListGuard";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
@@ -137,12 +142,31 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
+  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
+  const now = useNow();
   const keep = useCallback(
-    (e: NDKEvent) => !deleted[e.id] && (ignoreMute || visible(e)) && (!only || only(e)),
-    [deleted, visible, only, ignoreMute],
+    (e: NDKEvent) => {
+      const exp = expirationOf(e);
+      return !deleted[e.id] && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
+    },
+    [deleted, visible, only, ignoreMute, now],
   );
   const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
+
+  // 絞り込みで 1 件も残らないときは、空と決める前にさかのぼって探す（プロフィールの「返信」タブなど）。6 回まで
+  const [dig, setDig] = useState({ key: feed.key, n: 0 });
+  const tries = dig.key === feed.key ? dig.n : 0;
+  const digging = !!only && items.length === 0 && feed.eose && !feed.exhausted && tries < 6;
+  const { loadMore, loadingMore } = feed;
+  useEffect(() => {
+    if (!digging || loadingMore) return;
+    const t = setTimeout(() => {
+      setDig((d) => ({ key: feed.key, n: d.key === feed.key ? d.n + 1 : 1 }));
+      loadMore();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [digging, loadingMore, loadMore, feed.key]);
 
   const listRef = useRef<FlashListRef<Item>>(null);
 
@@ -150,11 +174,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
   if (mark.id !== readMarkId) setMark({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 });
   const seenMaxRef = useRef(0);
+  const me = useAccount((s) => s.pubkey);
   const markIndex = useMemo(() => {
     if (!mark.at) return -1;
     const i = items.findIndex((it) => (it.event.created_at ?? 0) <= mark.at);
+    // 上にあるのが自分の投稿だけなら、印は出さない（投稿したすぐあとに「この上に 1 件」と出ていた）
+    if (i > 0 && items.slice(0, i).every((it) => it.event.pubkey === me)) return -1;
     return i > 0 ? i : -1;
-  }, [items, mark.at]);
+  }, [items, mark.at, me]);
   const [jumped, setJumped] = useState(false);
   const [markSeen, setMarkSeen] = useState(false);
   const markIndexRef = useRef(markIndex);
@@ -215,6 +242,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useFocusEffect(
     useCallback(() => {
       const timers: ReturnType<typeof setTimeout>[] = [];
+      // 戻ってきたとき先頭にいたなら、溜めていた新着を出す
+      if (offsetRef.current <= FREEZE_OFFSET) setFrozen(false);
       if (Platform.OS === "web" && savedRef.current > 0) {
         // 戻ってきた直後は一覧がまだ隠れていて、位置を変えても効かない。見えるようになるまで何度か戻し直す
         const y = savedRef.current;
@@ -228,18 +257,21 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         timers.forEach(clearTimeout);
         restoringRef.current = null;
         savedRef.current = offsetRef.current;
+        // ほかの画面を開いているあいだは、読んでいた位置を動かさず、隠れた一覧を描き直さない（届いた新着は溜める）
+        setFrozen(true);
         saveMark();
       };
-    }, [restore, saveMark]),
+    }, [restore, saveMark, setFrozen]),
   );
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
-      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として覚えない
-      if (e.nativeEvent.layoutMeasurement.height > 0) {
-        offsetRef.current = y;
-        if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
-      }
+      // 隠れた瞬間（高さ 0）に届く「位置 0」は、読んでいた位置として扱わない。
+      // これで「先頭にいる」と思って新着をそのまま上に足していたため、投稿画面などから戻ると
+      // 足した分だけ位置がずれ、隠れているあいだに測れなかった行が重なって、一覧が崩れていた
+      if (e.nativeEvent.layoutMeasurement.height <= 0) return;
+      offsetRef.current = y;
+      if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
       setFrozen(y > FREEZE_OFFSET);
       onScrolled?.(y);
     },
@@ -279,65 +311,67 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
 
   return (
     <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
-      <FlashList
-        maxItemsInRecyclePool={RECYCLE_POOL}
-        // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
-        key={feed.trims}
-        ref={listRef}
-        data={items}
-        keyExtractor={(i) => i.event.id}
-        renderItem={({ item, index }) => (
-          <>
-            {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
-            {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-            <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
-          </>
-        )}
-        extraData={`${boundary}:${selected}:${markIndex}`}
-        onViewableItemsChanged={readMarkId ? onViewable : undefined}
-        getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
-        ItemSeparatorComponent={DashedLine}
-        ListHeaderComponent={header}
-        // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
-        maintainVisibleContentPosition={{ disabled: true }}
-        onScroll={onScroll}
-        scrollEventThrottle={100}
-        onEndReached={feed.loadMore}
-        onEndReachedThreshold={0.8}
-        refreshControl={
-          <RefreshControl
-            refreshing={feed.refreshing}
-            onRefresh={feed.refresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.panel}
-          />
-        }
-        ListEmptyComponent={
-          feed.eose ? (
-            relayCount === 0 ? (
-              <NoRelayState />
-            ) : (
-              <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
-            )
-          ) : (
-            <SkeletonRows />
-          )
-        }
-        ListFooterComponent={
-          <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
-            {items.length > 0 ? (
-              feed.loadingMore ? (
-                <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+      <ListGuard>
+        <FlashList
+          maxItemsInRecyclePool={RECYCLE_POOL}
+          // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
+          key={feed.trims}
+          ref={listRef}
+          data={items}
+          keyExtractor={(i) => i.event.id}
+          renderItem={({ item, index }) => (
+            <>
+              {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
+              {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
+              <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+            </>
+          )}
+          extraData={`${boundary}:${selected}:${markIndex}`}
+          onViewableItemsChanged={readMarkId ? onViewable : undefined}
+          getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
+          ItemSeparatorComponent={DashedLine}
+          ListHeaderComponent={header}
+          // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
+          maintainVisibleContentPosition={{ disabled: true }}
+          onScroll={onScroll}
+          scrollEventThrottle={100}
+          onEndReached={feed.loadMore}
+          onEndReachedThreshold={0.8}
+          refreshControl={
+            <RefreshControl
+              refreshing={feed.refreshing}
+              onRefresh={feed.refresh}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.panel}
+            />
+          }
+          ListEmptyComponent={
+            feed.eose && !digging && !(only && loadingMore) ? (
+              relayCount === 0 ? (
+                <NoRelayState />
               ) : (
-                <Txt tone="sub" className="text-center text-[11px]">
-                  {feed.exhausted ? "これより前の投稿はありません" : " "}
-                </Txt>
+                <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
               )
-            ) : null}
-          </View>
-        }
-      />
+            ) : (
+              <SkeletonRows />
+            )
+          }
+          ListFooterComponent={
+            <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
+              {items.length > 0 ? (
+                feed.loadingMore ? (
+                  <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+                ) : (
+                  <Txt tone="sub" className="text-center text-[11px]">
+                    {feed.exhausted ? "これより前の投稿はありません" : " "}
+                  </Txt>
+                )
+              ) : null}
+            </View>
+          }
+        />
+      </ListGuard>
       {markIndex >= 3 && !jumped && !markSeen ? (
         // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
         <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>
@@ -370,7 +404,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               paddingHorizontal: 14,
               borderRadius: 17,
               backgroundColor: pressed ? colors.deep : colors.accent,
-              boxShadow: "0 4px 14px rgba(255,110,60,0.35)",
+              boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
             })}
           >
             <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />

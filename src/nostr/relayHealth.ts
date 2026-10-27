@@ -38,6 +38,64 @@ function clearFlapping(relay: NDKRelay) {
   c._status = NDKRelayStatus.DISCONNECTED;
 }
 
+type Connectivity = {
+  resetReconnectionState?: () => void;
+  handleStaleConnection?: () => void;
+  setupMonitoring?: () => void;
+  keepalive?: { stop: () => void; start: () => void };
+  sleepDetector?: unknown;
+  handlePossibleWake?: () => void;
+};
+const connectivityOf = (relay: NDKRelay) => (relay as unknown as { connectivity?: Connectivity }).connectivity;
+
+/**
+ * いますぐつなぐ。NDK のつなぎ直しの予約（待つことがある）と「不安定」の印を取り消してからつなぐ。
+ * 切れているリレーにだけ効く（つないでいる途中・つながっているものはそのまま）
+ */
+export function connectNow(relay: NDKRelay) {
+  const status = relay.status;
+  if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
+  if (status === NDKRelayStatus.FLAPPING) clearFlapping(relay);
+  connectivityOf(relay)?.resetReconnectionState?.();
+  relay.connect(CONNECT_TIMEOUT_MS).catch(() => {});
+}
+
+/**
+ * つながっているはずなのに返事がない接続を捨てて、つなぎ直す。
+ * Mac のスリープ・回線の切り替えのあと、開いて見えるのに届かない接続が残る（NDK が気づくのは 2 分黙ったあと）
+ */
+export function reconnectStale(relay: NDKRelay) {
+  const c = connectivityOf(relay);
+  if (!c?.handleStaleConnection) return;
+  c.handleStaleConnection();
+  connectNow(relay);
+}
+
+/**
+ * NDK は disconnect() で、切れた接続・スリープからの戻りを見張るタイマーを止め、つなぎ直しても戻さない
+ * （DM の認証のやり直しで切ったリレーは、それ以降、黙って切れても気づかなかった）。つながったときに戻す
+ */
+function restoreMonitoring(relay: NDKRelay) {
+  const c = connectivityOf(relay);
+  if (!c || c.sleepDetector || typeof c.setupMonitoring !== "function") return;
+  c.keepalive?.stop();
+  c.setupMonitoring();
+  c.keepalive?.start();
+}
+
+/** 隠れていたのがこれより長ければ、戻ったときにつながっているリレーも確かめる */
+const PROBE_AFTER_HIDDEN_MS = 60_000;
+
+/**
+ * つながっているリレーが、本当に返事をするか確かめる（返事がなければ NDK が捨ててつなぎ直す）。
+ * 回線が戻ったとき・しばらく隠れていたあとに呼ぶ。投稿してから 8 秒待って気づくより先に、つなぎ直しておく
+ */
+function probeConnected() {
+  for (const relay of ndk.pool.relays.values()) {
+    if (relay.status >= NDKRelayStatus.CONNECTED) connectivityOf(relay)?.handlePossibleWake?.();
+  }
+}
+
 function revive(relay: NDKRelay, force: boolean) {
   const status = relay.status;
   if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
@@ -45,13 +103,11 @@ function revive(relay: NDKRelay, force: boolean) {
   const url = norm(relay.url);
   const b = backoff.get(url) ?? { attempts: 0, next: 0 };
   if (!force && Date.now() < b.next) return;
-  if (status === NDKRelayStatus.FLAPPING) clearFlapping(relay);
-  // NDK のつなぎ直しの予約（最大 1 分待つことがある）があると connect は何もしないので、今すぐのときは取り消す
-  if (force) (relay as unknown as { connectivity?: { resetReconnectionState?: () => void } }).connectivity?.resetReconnectionState?.();
   b.attempts += 1;
   b.next = Date.now() + Math.min(CHECK_MS * 2 ** (b.attempts - 1), MAX_BACKOFF_MS);
   backoff.set(url, b);
-  relay.connect(CONNECT_TIMEOUT_MS).catch(() => {});
+  // NDK のつなぎ直しの予約があると connect は何もしないので、取り消してからつなぐ（間はこちらの backoff であける）
+  connectNow(relay);
 }
 
 /** 切れているリレーをつなぎ直す。force なら待ち時間を気にせず今すぐ（「つなぎ直す」ボタン・アプリに戻ったとき） */
@@ -66,16 +122,28 @@ export function startRelayWatchdog() {
   if (started) return;
   started = true;
   // つながったら待ち時間を戻す
-  ndk.pool.on("relay:connect", (relay: NDKRelay) => backoff.delete(norm(relay.url)));
+  ndk.pool.on("relay:connect", (relay: NDKRelay) => {
+    backoff.delete(norm(relay.url));
+    restoreMonitoring(relay);
+  });
   setInterval(() => reviveRelays(), CHECK_MS);
   AppState.addEventListener("change", (state) => {
     if (state === "active") reviveRelays(true);
   });
   if (Platform.OS === "web" && typeof window !== "undefined") {
     // 通信が戻ったとき・タブに戻ったとき
-    window.addEventListener("online", () => reviveRelays(true));
+    window.addEventListener("online", () => {
+      reviveRelays(true);
+      probeConnected();
+    });
+    let hiddenAt = 0;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") reviveRelays(true);
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      reviveRelays(true);
+      if (hiddenAt && Date.now() - hiddenAt > PROBE_AFTER_HIDDEN_MS) probeConnected();
     });
   }
 }

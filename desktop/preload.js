@@ -18,10 +18,14 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
     load: (pubkey) => call("keys:load", pubkey),
     remove: (pubkey) => call("keys:remove", pubkey),
   },
+  /** 外のアプリ・ブラウザで開く（lightning:・mailto:・nostrconnect:// もここから。window.open は http(s) だけ） */
+  openExternal: (url) => ipcRenderer.send("open-external", url),
   /** Dock のアイコンに出す数 */
   setBadge: (count) => ipcRenderer.send("badge", count),
   /** Mac の通知。押すと route の画面を開く */
   notify: (title, body, route) => ipcRenderer.send("notify", { title, body, route }),
+  /** 予約送信の数。あるあいだは、ウインドウを閉じても隠すだけにして、時刻が来たら送れるようにする */
+  setScheduled: (count) => ipcRenderer.send("scheduled", count),
   /** 通知を押したときなど、開く画面を知らせてもらう */
   onNavigate: (fn) => {
     const listener = (_e, route) => fn(route);

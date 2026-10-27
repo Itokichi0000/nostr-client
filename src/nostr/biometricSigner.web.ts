@@ -77,6 +77,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
   }
 
   /** 保存するかどうか（ログイン方式の表示に使う） */
+  /** いま Touch ID・パスワードを聞かずに署名できるか（鍵を取り出してある） */
+  get ready(): boolean {
+    return !!this.inner;
+  }
+
   get persisted(): boolean {
     return this.inKeychain || !!this.ncryptsec;
   }

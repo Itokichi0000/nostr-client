@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { isDesktop } from "@/lib/desktop";
+import { isAndroid } from "@/lib/deviceWords";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -220,7 +221,13 @@ export function CreateAccount({
         </View>
         <Txt tone="sub" className="text-[12px] leading-[18px]">
           これがこのアカウントの「合い言葉」です。なくすと二度とログインできず、誰にも戻せません。パスワード管理アプリなどに控えてください。
-          {isDesktop() ? "この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。" : isWeb ? "" : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
+          {isDesktop()
+            ? "この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。"
+            : isWeb
+              ? ""
+              : isAndroid
+                ? "この端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確かめます。"
+                : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
         </Txt>
       </View>
       {withPassword ? (

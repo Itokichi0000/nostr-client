@@ -4,6 +4,8 @@ import { NDKKind, NDKSubscriptionCacheUsage, profileFromEvent, type NDKUserProfi
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect } from "react";
 
+import { cleanName } from "@/lib/format";
+
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 
@@ -109,7 +111,8 @@ export type DirectoryEntry = { pubkey: string; name: string; nip05?: string };
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 export function profileName(p: NDKUserProfile | undefined): string {
-  return text(p?.displayName) || text(p?.display_name) || text(p?.name);
+  // 見えない文字・向きを変える記号を取る（名前で探す・宛先を選ぶ画面に、そのまま出すため）
+  return cleanName(text(p?.displayName) || text(p?.display_name) || text(p?.name));
 }
 
 /** カタカナをひらがなにそろえ、大文字小文字の違いもなくす（「ノード」でも「のーど」でも見つかるように） */

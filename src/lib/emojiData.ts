@@ -78,4 +78,4 @@ export const EMOJI_CATEGORIES: EmojiCategory[] = [
 ];
 
 /** 投稿の下の「よく使う」の並び（♥ は + のいいねとして送る） */
-export const QUICK_REACTIONS = ["+", ":noroshi_iine:", "🔥", "😂", "🙏", "👀", "🤙"];
+export const QUICK_REACTIONS = ["+", ":noroshi_moji_erai:", ":noroshi_moji_wakaru:", ":noroshi_iine:", "🔥", "😂", "🙏"];

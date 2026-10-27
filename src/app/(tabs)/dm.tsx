@@ -3,6 +3,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useScrollToTop } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
+import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
 import { DashedLine } from "@/components/DashedLine";
@@ -15,27 +16,42 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
-import { displayName, relativeTime, shortNpub } from "@/lib/format";
+import { displayName, relativeTime } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { signerAppName } from "@/lib/deviceWords";
 import { resolvePubkey } from "@/nostr/actions";
 import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
+import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
+import { ListGuard } from "@/components/ListGuard";
+import { Handle } from "@/components/Handle";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
 
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
-  const profile = useProfileValue(peer);
   const now = useNow();
-  const name = displayName(profile, peer);
+  const name = useConversationName(peer);
+  const group = isGroupKey(peer);
+  const sender = useProfileValue(group && last.sender !== owner ? last.sender : undefined);
   const mine = last.sender === owner;
-  const prefix = last.status === "failed" ? "送れませんでした: " : last.status === "sending" ? "送信中… " : mine ? "あなた: " : "";
+  const prefix =
+    last.status === "failed"
+      ? "送れませんでした: "
+      : last.status === "sending"
+        ? "送信中… "
+        : mine
+          ? "あなた: "
+          : group
+            ? `${displayName(sender, last.sender)}: `
+            : "";
 
   return (
     <Pressable
@@ -43,15 +59,18 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${preview(last.content).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
     >
       {/* 未読がある会話は、アイコンをオレンジの輪で囲む */}
-      <Avatar pubkey={peer} size={48} border={unread > 0 ? "accent" : "line"} />
+      <ConversationAvatar conv={peer} size={48} border={unread > 0 ? "accent" : "line"} />
       <View className="flex-1 gap-[3px]">
         <View className="flex-row items-center justify-between gap-[8px]">
-          <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
-            {name}
-          </Txt>
+          <View className="shrink flex-row items-center gap-[5px]">
+            {group ? <Icon name="users" size={13} tone="sub" /> : null}
+            <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
+              {name}
+            </Txt>
+          </View>
           <Txt tone={unread > 0 ? "accent" : "sub"} className="text-[12px]">
             {relativeTime(last.createdAt, now)}
           </Txt>
@@ -65,7 +84,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             numberOfLines={1}
           >
             {prefix}
-            {preview(last.content)}
+            {lastText(last)}
           </Txt>
           {unread > 0 ? (
             <View className="min-w-[20px] items-center rounded-full bg-accent px-[6px] py-[1px]">
@@ -81,6 +100,13 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
 }
 
 /** 一覧に出す 1 行分。スタンプだけのメッセージは「スタンプ」と出す */
+/** 一覧に出す最後のメッセージ。写真・動画は種類を出す */
+function lastText(m: DmMessage) {
+  const mime = m.file?.mime ?? m.local?.mime;
+  if (mime) return mime.startsWith("image/") ? "📷 写真" : mime.startsWith("video/") ? "🎬 動画" : "📎 ファイル";
+  return preview(m.content);
+}
+
 function preview(content: string) {
   const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
@@ -101,16 +127,17 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
       <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
         {name}
       </Txt>
-      <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-        {nip05 ?? shortNpub(pubkey)}
-      </Txt>
+      <Handle pubkey={pubkey} nip05={nip05} />
     </Pressable>
   );
 }
 
 export default function DmListScreen() {
   const canSign = useCanSign();
-  const state = useDmStore();
+  // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
+  const state = useDmStore(
+    useShallow((s) => ({ ready: s.ready, owner: s.owner, byPeer: s.byPeer, lastRead: s.lastRead, pending: s.pending, failed: s.failed })),
+  );
   const muted = useMutedPubkeys();
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();
@@ -144,7 +171,8 @@ export default function DmListScreen() {
     () =>
       Object.entries(state.byPeer)
         .filter(([peer, list]) => list.length > 0 && !muted.has(peer))
-        .map(([peer, list]) => ({ peer, last: list[list.length - 1], unread: unreadCount(state, peer) }))
+        // 最後の行に出すのは、リアクションでないいちばん新しいもの
+        .map(([peer, list]) => ({ peer, last: [...list].reverse().find((m) => !m.react) ?? list[list.length - 1], unread: unreadCount(state, peer) }))
         .sort((a, b) => b.last.createdAt - a.last.createdAt),
     [state, muted],
   );
@@ -199,7 +227,7 @@ export default function DmListScreen() {
         {canSign && state.failed > 0 ? (
           <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
             <Txt className="flex-1 text-[12.5px] leading-[18px]">
-              {state.failed}件のメッセージを読めませんでした。署名アプリ（Clave など）を開いてから、もう一度お試しください
+              {state.failed}件のメッセージを読めませんでした。署名アプリ（{signerAppName} など）を開いてから、もう一度お試しください
             </Txt>
             <Pressable
               accessibilityRole="button"
@@ -229,6 +257,26 @@ export default function DmListScreen() {
             {candidates.map((c) => (
               <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
             ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="グループを作る"
+              onPress={() => {
+                setComposing(false);
+                router.push("/dm/new-group");
+              }}
+              className="flex-row items-center gap-[10px] py-[6px]"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
+                <Icon name="users" size={15} tone="accent" />
+              </View>
+              <Txt tone="accent" className="text-[14px] font-bold">
+                グループを作る
+              </Txt>
+              <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
+                暗号化したまま数人で話す
+              </Txt>
+            </Pressable>
             {error ? (
               <Txt tone="hot" className="text-[12px]">
                 {error}
@@ -237,55 +285,57 @@ export default function DmListScreen() {
           </View>
         ) : null}
         <DashedLine />
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          ref={listRef}
-          data={conversations}
-          maintainVisibleContentPosition={{ disabled: true }}
-          refreshControl={
-            canSign ? (
-              <RefreshControl
-                refreshing={pulled}
-                onRefresh={() => {
-                  // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
-                  setPulled(true);
-                  retryDms();
-                  setTimeout(() => setPulled(false), 1200);
-                }}
-                tintColor={colors.accent}
-                colors={[colors.accent]}
-                progressBackgroundColor={colors.panel}
-              />
-            ) : undefined
-          }
-          keyExtractor={(c) => c.peer}
-          renderItem={({ item }) => (
-            <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
-          )}
-          ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
-            <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
-          )}
-          ListFooterComponent={<LoadOlderDms />}
-          ListEmptyComponent={
-            canSign ? (
-              settled ? (
-                relayCount === 0 ? (
-                  <NoRelayState />
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            ref={listRef}
+            data={conversations}
+            maintainVisibleContentPosition={{ disabled: true }}
+            refreshControl={
+              canSign ? (
+                <RefreshControl
+                  refreshing={pulled}
+                  onRefresh={() => {
+                    // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
+                    setPulled(true);
+                    retryDms();
+                    setTimeout(() => setPulled(false), 1200);
+                  }}
+                  tintColor={colors.accent}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.panel}
+                />
+              ) : undefined
+            }
+            keyExtractor={(c) => c.peer}
+            renderItem={({ item }) => (
+              <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
+            )}
+            ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
+              <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
+            )}
+            ListFooterComponent={<LoadOlderDms />}
+            ListEmptyComponent={
+              canSign ? (
+                settled ? (
+                  relayCount === 0 ? (
+                    <NoRelayState />
+                  ) : (
+                    <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                  )
                 ) : (
-                  <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                  <SkeletonRows count={5} />
                 )
               ) : (
-                <SkeletonRows count={5} />
+                <EmptyState
+                  title="DM は署名方式でログインすると使えます"
+                  body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
+                  action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
+                />
               )
-            ) : (
-              <EmptyState
-                title="DM は署名方式でログインすると使えます"
-                body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
-                action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
-              />
-            )
-          }
-        />
+            }
+          />
+        </ListGuard>
       </Window>
     </View>
   );

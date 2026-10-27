@@ -181,8 +181,25 @@ test("Mac 版：秘密鍵をキーチェーンで守って保存し、開き直�
   return again;
 });
 
-test("Mac 版：リンクはアプリの中で開かない（Mac のブラウザに渡す）", async ({ page, app }) => {
+test("Mac 版：リンクはアプリの中で開かない（Mac のブラウザに渡す）。window.open では nostrconnect:// などを開かない", async ({ page, app }) => {
+  // 外で開いたものを数える（本当には開かない）
+  await app.evaluate(({ shell }) => {
+    global.__opened = [];
+    shell.openExternal = async (url) => {
+      global.__opened.push(url);
+    };
+  });
   await page.evaluate(() => window.open("https://example.com/"));
+  // nsite の枠の中のサイトも window.open は使える。署名アプリ・財布を開かせない
+  await page.evaluate(() => window.open("nostrconnect://" + "a".repeat(64) + "?relay=wss%3A%2F%2Fevil.example&name=Noroshi"));
+  await page.evaluate(() => window.open("lightning:lnbc1"));
+  // このアプリの画面からの頼み（ログイン画面の接続 URI）は開く
+  await page.evaluate(() => window.noroshiDesktop.openExternal("nostrconnect://" + "b".repeat(64) + "?relay=wss%3A%2F%2Frelay.example"));
+  await sleep(800);
+  const opened = await app.evaluate(() => global.__opened);
+  if (!opened.includes("https://example.com/")) throw new Error(`https のリンクを外で開かない：${JSON.stringify(opened)}`);
+  if (opened.some((u) => u.startsWith("nostrconnect://" + "a") || u.startsWith("lightning:"))) throw new Error(`window.open で nostrconnect:// や lightning: を開いた：${JSON.stringify(opened)}`);
+  if (!opened.some((u) => u.startsWith("nostrconnect://" + "b"))) throw new Error("アプリの画面から頼んだ接続 URI を開かない");
   await page.evaluate(() => {
     location.href = "https://example.com/elsewhere";
   });
