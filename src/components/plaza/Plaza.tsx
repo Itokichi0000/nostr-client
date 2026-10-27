@@ -73,8 +73,10 @@ const PEOPLE_WIDE = 20;
 /** 一度に出す吹き出しの数 */
 const BUBBLES = 8;
 const BUBBLES_WIDE = 12;
-/** 会話のパネルを右の列にする広さ */
+/** 会話のパネルを右の列にする広さと、右の列の幅・下からのシートの高さ（広場の高さに対して） */
 const SIDE_PANEL_WIDTH = 760;
+const SIDE_PANEL = 360;
+const PANEL_SHARE = 0.62;
 const TICK_MS = 700;
 /** 話の輪に集まる人の数 */
 const RING = 4;
@@ -268,16 +270,21 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+  // 会話のパネルを開いているあいだは、広場の下（右の列なら右）に、パネルの大きさだけ余白を足す。
+  // 足さないと、広場の端のほうにいる人に話しかけたとき、2 人がパネルの下に隠れたまま、カメラをそれ以上すべらせられない
+  const [cameraTick, setCameraTick] = useState(0);
+  const cameraGoal = useRef<Point | null>(null);
+  const padRef = useRef({ bottom: 0, right: 0 });
   const centerOn = useCallback(
     (p: Point, animated = true, panel = false) => {
       const v = viewRef.current;
       const w = usePlaza.getState().world;
       if (!w) return;
-      const visH = panel && !sidePanel ? v.h * 0.38 : v.h;
-      const visW = panel && sidePanel ? v.w - 360 : v.w;
+      const visH = panel && !sidePanel ? v.h * (1 - PANEL_SHARE) : v.h;
+      const visW = panel && sidePanel ? v.w - SIDE_PANEL : v.w;
       const clamp = (n: number, hi: number) => Math.max(0, Math.min(Math.max(0, hi), n));
-      outer.current?.scrollTo({ y: clamp(p.y - visH / 2 - 30, w.height - v.h), animated });
-      inner.current?.scrollTo({ x: clamp(p.x - visW / 2, w.width - v.w), animated });
+      outer.current?.scrollTo({ y: clamp(p.y - visH / 2 - 30, w.height + padRef.current.bottom - v.h), animated });
+      inner.current?.scrollTo({ x: clamp(p.x - visW / 2, w.width + padRef.current.right - v.w), animated });
     },
     [sidePanel],
   );
@@ -340,7 +347,9 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       moveBody(me, spot, dur, { mode: "held" });
       setTalk(null);
       setApproach(pk);
-      centerOn({ x: (spot.x + other.x) / 2, y: spot.y }, !reduced, true);
+      // パネルの分の余白ができてから、2 人が見えるところへすべらせる（下の effect）
+      cameraGoal.current = { x: (spot.x + other.x) / 2, y: spot.y };
+      setCameraTick((n) => n + 1);
       approachTimer.current = setTimeout(() => {
         approachTimer.current = null;
         faceToward(me, other);
@@ -350,7 +359,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         setTalk({ pubkey: pk });
       }, dur + 60);
     },
-    [me, reduced, release, centerOn],
+    [me, reduced, release],
   );
 
   const closeTalk = useCallback(() => {
@@ -364,6 +373,17 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
 
   // 会話を開いているあいだは、Android の戻るボタン・パソコンの Esc で会話だけを閉じる（下の画面には戻らない）
   const talking = !!talk || !!approach;
+  const padBottom = talking && !sidePanel ? Math.round(view.h * PANEL_SHARE) : 0;
+  const padRight = talking && sidePanel ? SIDE_PANEL : 0;
+  useEffect(() => {
+    padRef.current = { bottom: padBottom, right: padRight };
+  }, [padBottom, padRight]);
+  useEffect(() => {
+    const goal = cameraGoal.current;
+    if (!goal) return;
+    cameraGoal.current = null;
+    centerOn(goal, !reduced, true);
+  }, [cameraTick, padBottom, padRight, centerOn, reduced]);
   useOverlayOpen(talking);
   useScreenWebKeys(
     (e) => {
@@ -464,34 +484,36 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {view.w > 0 ? (
         <ScrollView ref={outer} style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled bounces={false} accessibilityLabel={`${source.label}の広場`}>
-          <ScrollView ref={inner} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled bounces={false} style={{ height: world.height }}>
-            <View style={{ width: world.width, height: world.height }}>
-              <PlazaGround world={world} tod={tod} />
-              {/* 地面を押すと、自分がそこへ歩く */}
-              <Pressable accessible={false} onPress={walkTo} style={{ position: "absolute", left: 0, top: 0, width: world.width, height: world.height }} />
-              <Campfire p={world.fire} big paused={paused} />
-              {fires.slice(1, 1 + world.topicFires.length).map((_, i) => (
-                <Campfire key={i} p={world.topicFires[i]} big={false} paused={paused} />
-              ))}
-              {fires.slice(0, firePoints.length).map((f, i) => (
-                <Pressable
-                  key={f.tag}
-                  accessibilityRole="link"
-                  accessibilityLabel={`焚き火の話題 #${f.tag}、${f.people.length}人`}
-                  onPress={() => router.push(`/tag/${encodeURIComponent(f.tag)}`)}
-                  style={{ position: "absolute", left: firePoints[i].x - 60, top: firePoints[i].y + 8, width: 120, alignItems: "center", zIndex: Math.round(firePoints[i].y) + 2 }}
-                >
-                  <View className="rounded-full px-[8px] py-[2px]" style={{ backgroundColor: withAlpha(colors.panel, 0.9) }}>
-                    <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>
-                      #{f.tag}
-                    </Txt>
-                  </View>
-                </Pressable>
-              ))}
-              {residents.map((pk) => (
-                <Resident key={pk} pubkey={pk} post={voices.get(pk)?.posts[0]} paused={paused} onPress={goTalk} />
-              ))}
-              {me ? <Resident key={`self-${me}`} pubkey={me} post={myLatest} self say={selfSay} paused={paused} onPress={goTalk} /> : null}
+          <ScrollView ref={inner} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled bounces={false} style={{ height: world.height + padBottom }}>
+            <View style={{ width: world.width + padRight, height: world.height + padBottom }}>
+              <View style={{ width: world.width, height: world.height }}>
+                <PlazaGround world={world} tod={tod} />
+                {/* 地面を押すと、自分がそこへ歩く */}
+                <Pressable accessible={false} onPress={walkTo} style={{ position: "absolute", left: 0, top: 0, width: world.width, height: world.height }} />
+                <Campfire p={world.fire} big paused={paused} />
+                {fires.slice(1, 1 + world.topicFires.length).map((_, i) => (
+                  <Campfire key={i} p={world.topicFires[i]} big={false} paused={paused} />
+                ))}
+                {fires.slice(0, firePoints.length).map((f, i) => (
+                  <Pressable
+                    key={f.tag}
+                    accessibilityRole="link"
+                    accessibilityLabel={`焚き火の話題 #${f.tag}、${f.people.length}人`}
+                    onPress={() => router.push(`/tag/${encodeURIComponent(f.tag)}`)}
+                    style={{ position: "absolute", left: firePoints[i].x - 60, top: firePoints[i].y + 8, width: 120, alignItems: "center", zIndex: Math.round(firePoints[i].y) + 2 }}
+                  >
+                    <View className="rounded-full px-[8px] py-[2px]" style={{ backgroundColor: withAlpha(colors.panel, 0.9) }}>
+                      <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>
+                        #{f.tag}
+                      </Txt>
+                    </View>
+                  </Pressable>
+                ))}
+                {residents.map((pk) => (
+                  <Resident key={pk} pubkey={pk} post={voices.get(pk)?.posts[0]} paused={paused} onPress={goTalk} />
+                ))}
+                {me ? <Resident key={`self-${me}`} pubkey={me} post={myLatest} self say={selfSay} paused={paused} onPress={goTalk} /> : null}
+              </View>
             </View>
           </ScrollView>
         </ScrollView>

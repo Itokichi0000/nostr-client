@@ -3025,6 +3025,14 @@ test("広場：フォローの人がアバターになって投稿を吹き出�
   const [pSelf, pA] = [await center("自分（押すと広場で話す）"), await center("e2e-plaza-a（押すと近づいて話しかける）")];
   const gap = Math.hypot(pSelf.x - pA.x, pSelf.y - pA.y);
   if (gap > 90) throw new Error(`自分が相手のそばまで歩いていない（${Math.round(gap)}px）`);
+  // 2 人が会話のパネルに隠れず、広場の見えているところにいる（広場の端の人に話しかけても）
+  await until(async () => {
+    const panel = await page.getByLabel("e2e-plaza-a との会話").boundingBox();
+    const area = await page.getByLabel("フォローの広場", { exact: true }).boundingBox();
+    const a1 = await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").boundingBox();
+    const s1 = await page.getByLabel("自分（押すと広場で話す）").boundingBox();
+    return [a1, s1].every((b) => b.y >= area.y - 4 && b.y + b.height <= panel.y + 4);
+  }, "話している 2 人が会話のパネルの下に隠れている", 4000);
   if (!(await visible(page, "まだだれも返信していません"))) throw new Error("会話の欄が出ない");
 
   // 話しかける → 返信が NIP-10 の返信として上がる
