@@ -132,6 +132,8 @@ function ToolButton({
       accessibilityState={{ selected: !!active }}
       hitSlop={6}
       onPress={onPress}
+      // 絵だけではわかりにくいので、長押しで名前を出す
+      onLongPress={() => toast(label)}
       className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}
     >
       <Icon name={icon} size={19} tone={active ? "panel" : "fg"} />

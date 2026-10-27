@@ -33,6 +33,7 @@ export const DmMedia = memo(function DmMedia({
   dim,
   onPress,
   onLongPress,
+  size,
 }: {
   file?: DmFile;
   local?: DmLocalMedia;
@@ -41,6 +42,8 @@ export const DmMedia = memo(function DmMedia({
   onPress?: () => void;
   /** 長押し（返信のメニュー） */
   onLongPress?: () => void;
+  /** 一覧（会話の写真・動画）の小さな四角で出すときの大きさ */
+  size?: number;
 }) {
   const mime = file?.mime ?? local?.mime ?? "application/octet-stream";
   const kind = kindOf(mime);
@@ -54,7 +57,8 @@ export const DmMedia = memo(function DmMedia({
   const [fw, fh] = (file?.dim ?? "").split("x").map(Number);
   const w = fw > 0 ? fw : local?.width;
   const h = fh > 0 ? fh : local?.height;
-  const ratio = w && h ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) : kind === "video" ? 16 / 9 : 4 / 3;
+  const ratio = size ? 1 : w && h ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) : kind === "video" ? 16 / 9 : 4 / 3;
+  const width = size ?? WIDTH;
 
   // 写真は見えたらすぐ読む（動画・ほかのファイルは押してから）
   const auto = kind === "image";
@@ -81,12 +85,12 @@ export const DmMedia = memo(function DmMedia({
         accessibilityLabel={`${kind === "video" ? "動画" : "写真"}を読み込めませんでした。押すともう一度`}
         onPress={retry}
         className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[10px]"
-        style={{ width: WIDTH }}
+        style={{ width }}
       >
         <Icon name="flag" size={15} tone="hot" />
         <View className="flex-1">
           <Txt tone="sub" className="text-[12px] leading-[17px]" numberOfLines={3}>
-            {error}
+            {size ? "読み込めませんでした" : error}
           </Txt>
           <Txt tone="accent" className="text-[12px] font-bold">
             押すともう一度
@@ -106,14 +110,14 @@ export const DmMedia = memo(function DmMedia({
           onPress={onPress ?? (() => setViewer(true))}
           onLongPress={onLongPress}
           delayLongPress={350}
-          className="overflow-hidden rounded-[16px] bg-chip"
-          style={{ width: WIDTH, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
+          className={`overflow-hidden bg-chip ${size ? "rounded-[10px]" : "rounded-[16px]"}`}
+          style={{ width, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
         >
           {uri ? (
             <Image source={uri} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={120} />
           ) : (
             <View className="flex-1 items-center justify-center">
-              {loading ? <Loading label="復号しています" /> : <Icon name="image" size={26} tone="sub" />}
+              {loading && !size ? <Loading label="復号しています" /> : <Icon name="image" size={26} tone="sub" />}
             </View>
           )}
         </Pressable>
@@ -123,7 +127,7 @@ export const DmMedia = memo(function DmMedia({
   }
 
   if (kind === "video") {
-    if (playing && uri) {
+    if (playing && uri && !size) {
       return (
         <View style={{ width: WIDTH + 30 }}>
           <VideoPlayer url={uri} local />
@@ -143,10 +147,14 @@ export const DmMedia = memo(function DmMedia({
         }
         onLongPress={onLongPress}
         delayLongPress={350}
-        className="items-center justify-center gap-[8px] overflow-hidden rounded-[16px] bg-chip"
-        style={{ width: WIDTH, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
+        className={`items-center justify-center gap-[8px] overflow-hidden bg-chip ${size ? "rounded-[10px]" : "rounded-[16px]"}`}
+        style={{ width, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
       >
-        {loading ? (
+        {size ? (
+          <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-accent">
+            <Icon name="play" size={18} tone="panel" />
+          </View>
+        ) : loading ? (
           <Loading label="復号しています" />
         ) : (
           <>
@@ -183,7 +191,7 @@ export const DmMedia = memo(function DmMedia({
             .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
       }}
       className="flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[10px]"
-      style={{ width: WIDTH, opacity: dim ? 0.6 : 1 }}
+      style={{ width, opacity: dim ? 0.6 : 1 }}
     >
       <Icon name="article" size={20} tone="accent" />
       <View className="flex-1">

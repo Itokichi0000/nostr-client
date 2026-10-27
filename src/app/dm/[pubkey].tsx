@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { ConversationAvatar, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
@@ -30,10 +30,12 @@ import { parseContent, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
-import { pickMedia } from "@/lib/upload";
+import { mediaFromFiles, pickMedia, type PickedMedia } from "@/lib/upload";
+import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { discardDm, markRead, prepareDm, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
@@ -41,6 +43,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import { useWide } from "@/hooks/useWide";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
@@ -165,6 +168,23 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
   );
 }
 
+/** メッセージのひとこと（返信先・検索・転送に出す） */
+function previewText(m: DmMessage): string {
+  const mime = m.file?.mime ?? m.local?.mime;
+  if (mime) return mime.startsWith("video/") ? "動画" : mime.startsWith("image/") ? "写真" : "ファイル";
+  return m.content;
+}
+
+/** 文に言葉を含むメッセージ（新しい順。写真・動画は除く） */
+function searchMessages(messages: DmMessage[], query: string): DmMessage[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return messages.filter((m) => !m.file && !m.local && m.content.toLowerCase().includes(q)).reverse();
+}
+
+/** メッセージを押したまま選ぶ、すぐのリアクション（ふつうのメッセージアプリと同じ並び） */
+const QUICK_REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
+
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
 /** 返信先の吹き出しの、ひとこと */
@@ -183,7 +203,7 @@ function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boole
           {target ? displayName(name, target.sender) : "返信"}
         </Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-          {target ? (target.file ? "画像" : target.content) : "（前のメッセージ）"}
+          {target ? previewText(target) : "（前のメッセージ）"}
         </Txt>
       </View>
     </Pressable>
@@ -212,6 +232,8 @@ function Bubble({
   me,
   onMenu,
   onReact,
+  onDoubleTap,
+  onJump,
 }: {
   m: DmMessage;
   mine: boolean;
@@ -224,8 +246,25 @@ function Bubble({
   me: string | null;
   onMenu: (m: DmMessage) => void;
   onReact: (m: DmMessage, g: ReactionGroup) => void;
+  /** ダブルタップ（❤️ を付ける） */
+  onDoubleTap: (m: DmMessage) => void;
+  /** 返信先へ移る */
+  onJump: (id: string) => void;
 }) {
   const { colors } = useTheme();
+  // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）
+  const lastTap = useRef(0);
+  const tap = () => {
+    if (m.status) {
+      if (m.status === "failed") openFailedMenu(m);
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTap.current < 320) {
+      lastTap.current = 0;
+      onDoubleTap(m);
+    } else lastTap.current = now;
+  };
   const pending = m.status === "sending";
   const failed = m.status === "failed";
   const media = !!(m.file || m.local);
@@ -269,7 +308,7 @@ function Bubble({
       <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
         {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
         {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
-        {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} /> : null}
+        {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
         {media ? (
           <DmMedia
             file={m.file}
@@ -279,7 +318,7 @@ function Bubble({
             onLongPress={pending || failed ? undefined : () => onMenu(m)}
           />
         ) : stampUri ? (
-          <Pressable onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="長押しで返信・リアクション">
+          <Pressable onPress={tap} onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="ダブルタップで ❤️、長押しで返信・リアクション">
             <Image
               source={stampUri}
               style={{ width: 120, height: 120, opacity: pending || failed ? 0.55 : 1 }}
@@ -291,10 +330,10 @@ function Bubble({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body}`}
-            onPress={failed ? () => openFailedMenu(m) : undefined}
+            onPress={tap}
             onLongPress={() => onMenu(m)}
             delayLongPress={350}
-            accessibilityHint="長押しで返信・リアクション・コピー"
+            accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
             style={{
               backgroundColor: failed ? colors.soft : mine ? colors.accent : colors.chip,
               borderWidth: failed ? 1.5 : 0,
@@ -432,10 +471,31 @@ export default function DmChatScreen() {
   const profiles = useUserProfilesStore((s) => s.profiles);
   const all = useDmStore((s) => s.byPeer[peer] ?? EMPTY);
   // リアクションは吹き出しにせず、対象の吹き出しの下にまとめる
-  const messages = useMemo(() => all.filter((m) => !m.react), [all]);
+  // 自分の画面から消したものは出さない（相手の画面・ほかの端末には残る）
+  const removed = useConvPrefs((s) => s.removed);
+  const pinned = useConvPrefs((s) => s.pinned.includes(peer));
+  const muted = useConvPrefs((s) => s.muted.includes(peer));
+  const messages = useMemo(() => {
+    const gone = new Set(removed);
+    return all.filter((m) => !m.react && !gone.has(m.id));
+  }, [all, removed]);
   const reactions = useMemo(() => groupReactions(all), [all]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
-  const [text, setText] = useState("");
+  // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
+  // （開き直した直後は、会話の設定を読み終わってから下書きを読む）
+  const prefsOwner = useConvPrefs((s) => s.owner);
+  const draftKey = prefsOwner ? `${prefsOwner}:${peer}` : "";
+  const [text, setText] = useState(() => loadDraft(peer));
+  const [draftFor, setDraftFor] = useState(draftKey);
+  if (draftFor !== draftKey) {
+    setDraftFor(draftKey);
+    // 別の会話へ移ったら、その会話の下書きに替える（設定を読み込む前に打ち始めていたら、それを残す）
+    if (draftFor) setText(draftKey ? loadDraft(peer) : "");
+    else if (draftKey) setText((t) => t || loadDraft(peer));
+  }
+  useEffect(() => {
+    if (draftKey && draftFor === draftKey) saveDraft(peer, text);
+  }, [peer, draftKey, draftFor, text]);
   const [replyTo, setReplyTo] = useState<DmMessage | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -486,6 +546,67 @@ export default function DmChatScreen() {
     return out.reverse();
   }, [messages]);
 
+  // ─── 移る・探す・いちばん下へ ───
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** メッセージの位置へ移って、少しのあいだ色を付ける（返信先・検索・写真の一覧から） */
+  const jumpTo = (id: string, keep = false) => {
+    const index = rows.findIndex((r) => r.kind === "msg" && r.m.id === id);
+    if (index < 0) {
+      toast("そのメッセージはまだ読み込まれていません（上へさかのぼると出ます）");
+      return;
+    }
+    listRef.current?.scrollToIndex({
+      index,
+      animated: true,
+      viewPosition: 0.5,
+    });
+    setHighlight(id);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    if (!keep) highlightTimer.current = setTimeout(() => setHighlight((h) => (h === id ? null : h)), 1800);
+  };
+  useEffect(() => () => void (highlightTimer.current && clearTimeout(highlightTimer.current)), []);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState(0);
+  // 新しいものから順に、文に言葉を含むメッセージ
+  const matches = useMemo(() => (searchOpen ? searchMessages(messages, query) : []), [messages, query, searchOpen]);
+  /** 言葉が変わったら、いちばん新しいものへ移る */
+  const changeQuery = (q: string) => {
+    setQuery(q);
+    setHit(0);
+    const first = searchMessages(messages, q)[0];
+    if (first) jumpTo(first.id, true);
+    else setHighlight(null);
+  };
+  const stepHit = (d: number) => {
+    if (matches.length === 0) return;
+    const next = (hit + d + matches.length) % matches.length;
+    setHit(next);
+    jumpTo(matches[next].id, true);
+  };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery("");
+    setHighlight(null);
+  };
+
+  // 上へさかのぼっているあいだに届いたメッセージを数えて、「いちばん下へ」に出す
+  const [away, setAway] = useState(false);
+  const awayRef = useRef(false);
+  const [unseen, setUnseen] = useState(0);
+  const newestRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const newest = messages.at(-1);
+    if (newest && newestRef.current && newest.id !== newestRef.current && awayRef.current && newest.sender !== me) setUnseen((n) => n + 1);
+    newestRef.current = newest?.id;
+  }, [messages, me]);
+  const toLatest = () => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    setUnseen(0);
+  };
+
   // 押したらすぐ入力欄を空にして「送信中」の吹き出しを出す。届かなかったときは吹き出しに出して残す（押すと送り直せる）
   const send = async (stamp?: EmojiChoice) => {
     const body = stamp ? stamp.label : text.trim();
@@ -493,6 +614,7 @@ export default function DmChatScreen() {
     if (!stamp) setText("");
     const reply = replyTo?.id;
     setReplyTo(null);
+    if (awayRef.current) toLatest();
     try {
       if (stamp) {
         const { emoji } = await resolveChoice(stamp);
@@ -553,12 +675,68 @@ export default function DmChatScreen() {
       }
     })();
 
-  /** 吹き出しの長押し：返信・リアクション・コピー */
+  /** すべての絵文字・スタンプから選んで付ける */
+  const openReactionPicker = (m: DmMessage) =>
+    openSheet({
+      title: "リアクション",
+      header: <EmojiPicker height={300} onPick={(c) => closeSheet(() => react(m, c))} />,
+      items: [],
+    });
+
+  /** ダブルタップ：❤️ を付ける（もう付けていたら何もしない） */
+  const heart = (m: DmMessage) => {
+    if (!canSign) return;
+    if (me && reactions.get(m.id)?.some((g) => g.emoji === "❤️" && g.by.includes(me))) return;
+    react(m, { label: "❤️" });
+  };
+
+  /** 自分の画面からだけ消す（NIP-17 には相手の画面から消す方法がない） */
+  const removeMine = (m: DmMessage) =>
+    Alert.alert("自分の画面から消しますか？", "この端末の一覧から消えます。相手の画面・ほかの端末には残ります。", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "消す",
+        style: "destructive",
+        onPress: () => {
+          removeForMe(m.id);
+          if (replyTo?.id === m.id) setReplyTo(null);
+        },
+      },
+    ]);
+
+  /** 吹き出しの長押し：すぐのリアクション・返信・転送・コピー・消す */
   const openMessageMenu = (m: DmMessage) => {
     feedback.tap();
+    const media = !!(m.file || m.local);
     openSheet({
-      title: "メッセージ",
-      header: canSign ? <EmojiPicker height={220} onPick={(c) => closeSheet(() => react(m, c))} /> : undefined,
+      title: `${m.sender === me ? "あなた" : "メッセージ"} · ${clockTime(m.createdAt)}`,
+      header:
+        canSign && !m.status ? (
+          <View className="flex-row items-center justify-between px-[6px] py-[4px]">
+            {QUICK_REACTIONS.map((e) => (
+              <Pressable
+                key={e}
+                accessibilityRole="button"
+                accessibilityLabel={`${e} を付ける`}
+                onPress={() => closeSheet(() => react(m, { label: e }))}
+                className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip"
+                style={({ pressed }) => ({
+                  transform: [{ scale: pressed ? 1.15 : 1 }],
+                })}
+              >
+                <Txt className="text-[24px]">{e}</Txt>
+              </Pressable>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="ほかの絵文字・スタンプ"
+              onPress={() => closeSheet(() => openReactionPicker(m))}
+              className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip"
+            >
+              <Icon name="plus" size={20} tone="sub" />
+            </Pressable>
+          </View>
+        ) : undefined,
       items: [
         ...(canSign && !m.status
           ? [
@@ -570,12 +748,108 @@ export default function DmChatScreen() {
                   input.current?.focus();
                 },
               },
+              {
+                label: "転送",
+                icon: "share" as const,
+                hint: "ほかの会話に送ります",
+                onPress: () => openForward(m),
+              },
             ]
           : []),
-        ...(m.file ? [] : [{ label: "文をコピー", icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました")) }]),
+        ...(media
+          ? []
+          : [
+              {
+                label: "文をコピー",
+                icon: "copy" as const,
+                onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました")),
+              },
+            ]),
+        ...(m.status
+          ? []
+          : [
+              {
+                label: "自分の画面から消す",
+                icon: "trash" as const,
+                tone: "hot" as const,
+                hint: "相手の画面には残ります",
+                onPress: () => removeMine(m),
+              },
+            ]),
       ],
     });
   };
+
+  /** ほかの会話に送る（写真・動画は、置いてある暗号文をそのまま使う。鍵は宛先ごとの封筒に入る） */
+  const forward = (m: DmMessage, to: string, name: string) =>
+    void (async () => {
+      try {
+        const emojiTags = Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]);
+        if (m.file) await sendDm(to, "", [], false, { file: m.file });
+        else await sendDm(to, m.content, emojiTags);
+        feedback.sent();
+        toast(`${name} に転送しました`);
+      } catch (e) {
+        feedback.error();
+        toast(`${name} に転送できませんでした（${e instanceof Error ? e.message : String(e)}）`, "error");
+      }
+    })();
+
+  const openForward = (m: DmMessage) => {
+    if (m.local && !m.file) return;
+    openSheet({
+      title: "転送する相手",
+      header: <ForwardTargets exclude={peer} onPick={(to, name) => closeSheet(() => forward(m, to, name))} />,
+      items: [],
+    });
+  };
+
+  /** 会話の写真・動画（押すとその場所へ） */
+  const openMediaGallery = () =>
+    openSheet({
+      title: "写真・動画",
+      header: <MediaGrid messages={messages} onPick={(id) => closeSheet(() => jumpTo(id))} />,
+      items: [],
+    });
+
+  /** 見出しの「⋯」：探す・写真・ピン留め・通知 */
+  const openChatMenu = () =>
+    openSheet({
+      title: peerName,
+      items: [
+        {
+          label: "会話の中を探す",
+          icon: "search",
+          onPress: () => setSearchOpen(true),
+        },
+        { label: "写真・動画", icon: "image", onPress: openMediaGallery },
+        {
+          label: pinned ? "ピン留めを外す" : "一覧の上にピン留め",
+          icon: "pin",
+          onPress: () => setPinned(peer, !pinned),
+        },
+        {
+          label: muted ? "通知を入れる" : "通知を切る",
+          icon: muted ? "bell" : "mute",
+          hint: muted ? undefined : "届いても音・バッジを出しません",
+          onPress: () => {
+            setMutedConv(peer, !muted);
+            toast(muted ? "通知を入れました" : "この会話の通知を切りました");
+          },
+        },
+        group
+          ? {
+              label: "参加者・グループの名前",
+              icon: "users",
+              onPress: () => openMembers(),
+            }
+          : {
+              label: "プロフィールを見る",
+              icon: "user",
+              onPress: () => router.push(`/user/${peer}`),
+            },
+      ],
+    });
 
   // リアクションの並びを押したら、同じ絵文字を付ける（自分がもう付けていたら何もしない）
   const onReact = (m: DmMessage, g: ReactionGroup) => {
@@ -611,7 +885,13 @@ export default function DmChatScreen() {
     } finally {
       setUploading(false);
     }
+    await sendMedia(picked);
+  };
+
+  /** 選んだ・貼り付けた・落とした写真と動画を 1 つずつ送る */
+  const sendMedia = async (picked: PickedMedia[]) => {
     if (picked.length === 0) return;
+    if (awayRef.current) toLatest();
     const reply = replyTo?.status ? undefined : replyTo?.id;
     setReplyTo(null);
     let sent = 0;
@@ -626,6 +906,50 @@ export default function DmChatScreen() {
     }
     if (sent > 0) feedback.sent();
   };
+
+  // Web 版・Mac アプリ：写真を貼り付ける・ウインドウに落とすと、そのまま暗号化して送る
+  const [dragging, setDragging] = useState(false);
+  const sendMediaRef = useRef(sendMedia);
+  useEffect(() => {
+    sendMediaRef.current = sendMedia;
+  });
+  useEffect(() => {
+    if (Platform.OS !== "web" || !focused || !canSign || typeof document === "undefined") return;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const onPaste = (e: ClipboardEvent) => {
+      const media = mediaFromFiles(e.clipboardData?.files ?? []);
+      if (media.length === 0) return;
+      e.preventDefault();
+      void sendMediaRef.current(media);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      const media = mediaFromFiles(e.dataTransfer?.files ?? []);
+      if (media.length === 0) toast("送れるのは写真と動画です", "error");
+      else void sendMediaRef.current(media);
+    };
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("dragleave", onDragLeave);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("paste", onPaste);
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("dragleave", onDragLeave);
+      document.removeEventListener("drop", onDrop);
+      setDragging(false);
+    };
+  }, [focused, canSign]);
 
   /** グループの参加者と、名前の変更 */
   const openMembers = () =>
@@ -664,57 +988,197 @@ export default function DmChatScreen() {
           status={group ? `グループ · ${members.length + 1} 人` : "暗号化された会話"}
           onClose={goBack}
           right={
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={group ? "参加者を見る" : `${peerName} のプロフィール`}
-              onPress={group ? openMembers : () => router.push(`/user/${peer}`)}
-              hitSlop={6}
-            >
-              <ConversationAvatar conv={peer} size={32} />
-            </Pressable>
+            <View className="flex-row items-center gap-[2px]">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="会話のメニュー（探す・写真・ピン留め・通知）"
+                onPress={openChatMenu}
+                hitSlop={6}
+                className="h-[32px] w-[30px] items-center justify-center"
+                style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+              >
+                <Icon name="more" size={20} tone="fg" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={group ? "参加者を見る" : `${peerName} のプロフィール`}
+                onPress={group ? openMembers : () => router.push(`/user/${peer}`)}
+                hitSlop={6}
+              >
+                <ConversationAvatar conv={peer} size={30} />
+              </Pressable>
+            </View>
           }
         >
-          <FlatList
-            ref={listRef}
-            data={rows}
-            inverted
-            keyExtractor={(r) => r.key}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14 }}
-            renderItem={({ item }) =>
-              item.kind === "date" ? (
-                <View className="mt-[16px] flex-row items-center gap-[10px] px-[24px]">
-                  <View className="h-px flex-1 bg-line" />
-                  <Txt tone="sub" className="text-[11px] font-bold">
-                    {item.label}
-                  </Txt>
-                  <View className="h-px flex-1 bg-line" />
-                </View>
-              ) : (
-                <Bubble
-                  m={item.m}
-                  mine={item.m.sender === me}
-                  last={item.m.id === lastMineId}
-                  head={item.head}
-                  tail={item.tail}
-                  group={group}
-                  replyTarget={item.m.replyTo ? byId.get(item.m.replyTo) : undefined}
-                  reactions={reactions.get(item.m.id)}
-                  me={me}
-                  onMenu={openMessageMenu}
-                  onReact={onReact}
+          {searchOpen ? (
+            <View className="flex-row items-center gap-[6px] border-b border-line px-[10px] py-[6px]">
+              <View className="flex-1">
+                <TextField
+                  value={query}
+                  onChangeText={changeQuery}
+                  placeholder="会話の中を探す"
+                  accessibilityLabel="会話の中を探す"
+                  autoFocus
+                  returnKeyType="search"
+                  onSubmitEditing={() => stepHit(1)}
                 />
-              )
-            }
-            // 一覧はさかさまに積むので、いちばん上に出すものはフッターに置く
-            ListFooterComponent={
-              <ChatIntro
-                peer={peer}
-                name={peerName}
-                nip05={!group && typeof profile?.nip05 === "string" ? profile.nip05 : undefined}
-                onMembers={openMembers}
-              />
-            }
-          />
+              </View>
+              <Txt tone="sub" className="min-w-[44px] text-center text-[12px]" accessibilityLiveRegion="polite">
+                {query.trim() ? (matches.length > 0 ? `${hit + 1} / ${matches.length}` : "なし") : ""}
+              </Txt>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="ひとつ前（古い方）"
+                disabled={matches.length < 2}
+                onPress={() => stepHit(1)}
+                hitSlop={4}
+                className="h-[34px] w-[30px] items-center justify-center"
+                style={{ opacity: matches.length < 2 ? 0.35 : 1 }}
+              >
+                <Icon name="arrow-up" size={18} tone="fg" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="ひとつ次（新しい方）"
+                disabled={matches.length < 2}
+                onPress={() => stepHit(-1)}
+                hitSlop={4}
+                className="h-[34px] w-[30px] items-center justify-center"
+                style={{ opacity: matches.length < 2 ? 0.35 : 1 }}
+              >
+                <Icon name="chevron-down" size={20} tone="fg" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="探すのをやめる"
+                onPress={closeSearch}
+                hitSlop={6}
+                className="h-[34px] w-[30px] items-center justify-center"
+              >
+                <Icon name="close" size={18} tone="sub" />
+              </Pressable>
+            </View>
+          ) : null}
+          <View className="flex-1">
+            <FlatList
+              ref={listRef}
+              data={rows}
+              inverted
+              keyExtractor={(r) => r.key}
+              extraData={highlight}
+              onScroll={(e) => {
+                // inverted なので、いちばん新しいところが 0
+                const a = e.nativeEvent.contentOffset.y > 360;
+                if (a === awayRef.current) return;
+                awayRef.current = a;
+                setAway(a);
+                if (!a) setUnseen(0);
+              }}
+              scrollEventThrottle={100}
+              onScrollToIndexFailed={(info) => {
+                // まだ描いていない行：だいたいの位置まで動いてから、もう一度
+                listRef.current?.scrollToOffset({
+                  offset: info.averageItemLength * info.index,
+                  animated: false,
+                });
+                setTimeout(
+                  () =>
+                    listRef.current?.scrollToIndex({
+                      index: info.index,
+                      animated: true,
+                      viewPosition: 0.5,
+                    }),
+                  150,
+                );
+              }}
+              contentContainerStyle={{
+                paddingHorizontal: 12,
+                paddingTop: 8,
+                paddingBottom: 14,
+              }}
+              renderItem={({ item }) =>
+                item.kind === "date" ? (
+                  <View className="mt-[16px] flex-row items-center gap-[10px] px-[24px]">
+                    <View className="h-px flex-1 bg-line" />
+                    <Txt tone="sub" className="text-[11px] font-bold">
+                      {item.label}
+                    </Txt>
+                    <View className="h-px flex-1 bg-line" />
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      marginHorizontal: -12,
+                      paddingHorizontal: 12,
+                      backgroundColor: highlight === item.m.id ? withAlpha(colors.accent, 0.13) : undefined,
+                    }}
+                  >
+                    <Bubble
+                      m={item.m}
+                      mine={item.m.sender === me}
+                      last={item.m.id === lastMineId}
+                      head={item.head}
+                      tail={item.tail}
+                      group={group}
+                      replyTarget={item.m.replyTo ? byId.get(item.m.replyTo) : undefined}
+                      reactions={reactions.get(item.m.id)}
+                      me={me}
+                      onMenu={openMessageMenu}
+                      onReact={onReact}
+                      onDoubleTap={heart}
+                      onJump={(id) => jumpTo(id)}
+                    />
+                  </View>
+                )
+              }
+              // 一覧はさかさまに積むので、いちばん上に出すものはフッターに置く
+              ListFooterComponent={
+                <ChatIntro
+                  peer={peer}
+                  name={peerName}
+                  nip05={!group && typeof profile?.nip05 === "string" ? profile.nip05 : undefined}
+                  onMembers={openMembers}
+                />
+              }
+            />
+            {away ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={unseen > 0 ? `新しいメッセージ ${unseen} 件。いちばん下へ` : "いちばん下へ"}
+                onPress={toLatest}
+                className="absolute bottom-[12px] right-[14px] h-[40px] flex-row items-center gap-[6px] rounded-full bg-panel px-[12px]"
+                style={{
+                  boxShadow: "0 3px 12px rgba(20,10,40,0.2)",
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                }}
+              >
+                {unseen > 0 ? (
+                  <Txt tone="accent" className="text-[12.5px] font-bold">
+                    新着 {unseen}
+                  </Txt>
+                ) : null}
+                <Icon name="chevron-down" size={20} tone={unseen > 0 ? "accent" : "fg"} />
+              </Pressable>
+            ) : null}
+            {dragging ? (
+              <View
+                pointerEvents="none"
+                className="absolute inset-[8px] items-center justify-center gap-[8px] rounded-[20px]"
+                style={{
+                  backgroundColor: withAlpha(colors.accent, 0.12),
+                  borderWidth: 2,
+                  borderStyle: "dashed",
+                  borderColor: colors.accent,
+                }}
+              >
+                <Icon name="image-plus" size={34} tone="accent" />
+                <Txt tone="accent" className="text-[14px] font-bold">
+                  ここに落とすと、暗号化して送ります
+                </Txt>
+              </View>
+            ) : null}
+          </View>
           <ScheduledNote conv={peer} />
           {messages.length === 0 ? (
             <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pb-[10px]">
@@ -748,7 +1212,7 @@ export default function DmChatScreen() {
                   {displayName(profiles.get(replyTo.sender), replyTo.sender)} に返信
                 </Txt>
                 <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-                  {replyTo.file ? "画像" : replyTo.content}
+                  {previewText(replyTo)}
                 </Txt>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" hitSlop={8} onPress={() => setReplyTo(null)}>
@@ -856,6 +1320,102 @@ export default function DmChatScreen() {
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
+  );
+}
+
+/** 転送する相手：最近の会話から選ぶ */
+function ForwardTargets({ exclude, onPick }: { exclude: string; onPick: (conv: string, name: string) => void }) {
+  const byPeer = useDmStore((s) => s.byPeer);
+  const convs = useMemo(
+    () =>
+      Object.entries(byPeer)
+        .filter(([k, list]) => k !== exclude && list.length > 0)
+        .sort((a, b) => (b[1].at(-1)?.createdAt ?? 0) - (a[1].at(-1)?.createdAt ?? 0))
+        .slice(0, 30)
+        .map(([k]) => k),
+    [byPeer, exclude],
+  );
+  if (convs.length === 0)
+    return (
+      <Txt tone="sub" className="px-[12px] py-[16px] text-center text-[13px]">
+        ほかの会話がまだありません
+      </Txt>
+    );
+  return (
+    <ScrollView style={{ maxHeight: 400 }} bounces={false}>
+      {convs.map((c) => (
+        <ForwardRow key={c} conv={c} onPick={onPick} />
+      ))}
+    </ScrollView>
+  );
+}
+
+function ForwardRow({ conv, onPick }: { conv: string; onPick: (conv: string, name: string) => void }) {
+  const name = useConversationName(conv);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name} に転送`}
+      onPress={() => onPick(conv, name)}
+      className="flex-row items-center gap-[12px] rounded-[14px] px-[12px] py-[8px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <ConversationAvatar conv={conv} size={38} />
+      <Txt className="flex-1 text-[15px]" numberOfLines={1}>
+        {name}
+      </Txt>
+      <Icon name="send" size={17} tone="accent" />
+    </Pressable>
+  );
+}
+
+/** 会話の写真・動画を、新しい順に並べる（暗号化したものも、文の中の URL も） */
+const GRID_LIMIT = 60;
+function MediaGrid({ messages, onPick }: { messages: DmMessage[]; onPick: (id: string) => void }) {
+  const items = useMemo(() => {
+    const out: { id: string; m: DmMessage; url?: string; video?: boolean }[] = [];
+    for (let i = messages.length - 1; i >= 0 && out.length < GRID_LIMIT; i--) {
+      const m = messages[i];
+      if (m.file || m.local) {
+        out.push({ id: m.id, m });
+        continue;
+      }
+      if (!m.content.includes("http")) continue;
+      for (const seg of parseContent(m.content)) {
+        if (seg.type === "image") out.push({ id: m.id, m, url: seg.url });
+        else if (seg.type === "video") out.push({ id: m.id, m, url: seg.url, video: true });
+      }
+    }
+    return out.slice(0, GRID_LIMIT);
+  }, [messages]);
+  if (items.length === 0)
+    return (
+      <Txt tone="sub" className="px-[12px] py-[16px] text-center text-[13px]">
+        この会話には、まだ写真・動画がありません
+      </Txt>
+    );
+  const size = 96;
+  return (
+    <ScrollView style={{ maxHeight: 420 }} bounces={false}>
+      <View className="flex-row flex-wrap gap-[6px] px-[6px] pb-[6px]">
+        {items.map((it, i) =>
+          it.url ? (
+            <Pressable
+              key={`${it.id}-${i}`}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={it.video ? "動画。押すとその場所へ" : "写真。押すとその場所へ"}
+              onPress={() => onPick(it.id)}
+              className="items-center justify-center overflow-hidden rounded-[10px] bg-chip"
+              style={{ width: size, height: size }}
+            >
+              {it.video ? <Icon name="play" size={22} tone="accent" /> : <Image source={it.url} style={{ width: "100%", height: "100%" }} contentFit="cover" />}
+            </Pressable>
+          ) : (
+            <DmMedia key={`${it.id}-${i}`} file={it.m.file} local={it.m.local} size={size} onPress={() => onPick(it.id)} />
+          ),
+        )}
+      </View>
+    </ScrollView>
   );
 }
 

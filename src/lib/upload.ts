@@ -73,6 +73,19 @@ export async function pickMedia({ base64 = true }: { base64?: boolean } = {}): P
   }));
 }
 
+/** Web 版で、貼り付け・落としたファイルを、選んだ写真と同じ形にする（写真・動画だけ。ほかの種類は捨てる） */
+export function mediaFromFiles(files: ArrayLike<File>, limit = 10): PickedMedia[] {
+  return Array.from(files)
+    .filter((f) => /^(image|video)\//.test(f.type))
+    .slice(0, limit)
+    .map((f) => ({
+      uri: URL.createObjectURL(f),
+      mime: f.type,
+      size: f.size,
+      file: f,
+    }));
+}
+
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);

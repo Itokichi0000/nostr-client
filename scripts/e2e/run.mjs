@@ -1762,6 +1762,134 @@ test("DM：吹き出しの長押しで返信でき、相手のリアクション
   return page;
 });
 
+test("DM：ふつうのメッセージアプリと同じく、ダブルタップで ❤️・転送・自分の画面から消す・下書きが残る", async () => {
+  const me = user("e2e-dmapp-me");
+  const friend = user("e2e-dmapp-friend");
+  const other = user("e2e-dmapp-other");
+  await profile(friend);
+  await profile(other);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "ほかの会話", tags: [["p", me.pk]] }, other.sk, me.pk));
+  const first = nip59.wrapEvent({ kind: 14, created_at: now() - 30, content: "ダブルタップしてね", tags: [["p", me.pk]] }, friend.sk, me.pk);
+  await sendRaw(first);
+  const target = nip59.unwrapEvent(first, me.sk);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 20, content: "これは消すもの", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "これは消すもの"), "届いた DM が出ない", 15_000);
+  // ダブルタップで ❤️（相手に kind 7 が届く）
+  await page.getByLabel(/：ダブルタップしてね$/).first().dblclick();
+  await until(
+    async () => (await rumorsFor(friend, (r) => r.kind === 7 && r.content === "❤️")).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === target.id)),
+    "ダブルタップで ❤️ が付かない",
+    15_000,
+  );
+  // 長押し → 転送 → ほかの会話へ
+  await page.getByLabel(/：ダブルタップしてね$/).first().click({ delay: 700 });
+  await page.getByText("転送", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel(`${other.name} に転送`).click();
+  await until(async () => (await rumorsFor(other, (r) => r.kind === 14 && r.content === "ダブルタップしてね")).length > 0, "転送したメッセージが、ほかの会話の相手に届かない", 15_000);
+  // 長押し → 自分の画面から消す（確かめてから）。開き直しても出ない
+  await page.getByLabel(/：これは消すもの$/).first().click({ delay: 700 });
+  await page.getByText("自分の画面から消す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => page.dialogs.some((d) => d.includes("自分の画面から消しますか")), "消す前に確かめていない");
+  await until(async () => !(await visible(page, "これは消すもの")), "消したメッセージが残っている");
+  // 書きかけは、ほかの画面へ行って戻っても残る
+  await page.getByLabel("メッセージ", { exact: true }).fill("書きかけの文");
+  await sleep(300);
+  await page.goto(`${BASE}/dm`);
+  await until(async () => (await page.getByLabel(new RegExp(`^${other.name}(、未読|。)`)).count()) > 0, "一覧が出ない", 10_000);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ダブルタップしてね"), "会話が出ない", 15_000);
+  if (await visible(page, "これは消すもの")) throw new Error("開き直すと、消したメッセージがまた出る");
+  await until(async () => (await page.getByLabel("メッセージ", { exact: true }).inputValue()) === "書きかけの文", "書きかけ（下書き）が残っていない");
+  return page;
+});
+
+test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
+  const me = user("e2e-dmfind-me");
+  const friend = user("e2e-dmfind-friend");
+  await profile(friend);
+  for (let i = 0; i < 30; i++) {
+    const content = i === 2 ? "りんごを買った" : i === 20 ? "りんごが好き" : `ふつうのメッセージ ${i}`;
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 3000 + i * 60, content, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  }
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ふつうのメッセージ 29"), "届いた DM が出ない", 15_000);
+  await page.getByLabel(/^会話のメニュー/).click();
+  await page.getByText("会話の中を探す", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel("会話の中を探す", { exact: true }).fill("りんご");
+  await until(() => visible(page, "1 / 2"), "見つかった数が出ない");
+  await page.getByLabel("ひとつ前（古い方）").click();
+  await until(() => visible(page, "2 / 2"), "次の見つかったものへ進まない");
+  // 古い方は、いちばん下からさかのぼった場所にある。移ったら見える
+  await until(() => visible(page, "りんごを買った"), "見つかったメッセージの場所へ移らない", 5000);
+  await page.getByLabel("探すのをやめる").click();
+  // さかのぼっていると「いちばん下へ」が出る
+  await until(async () => (await page.getByLabel(/いちばん下へ$/).count()) > 0, "さかのぼっているのに「いちばん下へ」が出ない");
+  await page.getByLabel(/いちばん下へ$/).click();
+  // 写真を貼り付ける
+  const png = fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")).toString("base64");
+  await page.getByLabel("メッセージ", { exact: true }).click();
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png);
+  await until(async () => (await rumorsFor(friend, (r) => r.kind === 15)).length > 0, "貼り付けた写真が、暗号化した画像（kind 15）として届かない", 20_000);
+  // 会話の写真・動画の一覧に出る
+  await page.getByLabel(/^会話のメニュー/).click();
+  await page.getByText("写真・動画", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("写真。押すとその場所へ").or(page.getByLabel(/暗号化された写真/)).filter({ visible: true }).count()) > 1, "写真・動画の一覧に、送った写真が出ない");
+  return page;
+});
+
+test("DM の一覧：ピン留めで上に固定・通知を切る・一覧から外す（新しいメッセージでまた出る）", async () => {
+  const me = user("e2e-dmlist-me");
+  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d"].map(user);
+  for (const [i, p] of people.entries()) {
+    await profile(p);
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600 + i * 60, content: `${p.name} から`, tags: [["p", me.pk]] }, p.sk, me.pk));
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  for (const p of people) await until(() => visible(page, `${p.name} から`), "届いた DM が一覧に出ない", 15_000);
+  const order = async () =>
+    page.evaluate((names) => {
+      const ys = names.map((n) => {
+        const el = [...document.querySelectorAll("div")].find((d) => d.textContent === `${n} から` && d.offsetParent);
+        return el ? el.getBoundingClientRect().top : Infinity;
+      });
+      return names.map((n, i) => [n, ys[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+    }, people.map((p) => p.name));
+  // いちばん古い a をピン留めすると、いちばん上に来る
+  const row = (p) => page.getByLabel(new RegExp(`^${p.name}(、未読|。)`)).filter({ visible: true }).first();
+  await row(people[0]).click({ delay: 800 });
+  await page.getByText("上にピン留め", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await order())[0] === people[0].name, "ピン留めした会話が、いちばん上に来ない");
+  // 会話を探す
+  await page.getByLabel("会話を探す", { exact: true }).fill("dmlist-c");
+  await until(async () => !(await visible(page, `${people[1].name} から`)) && (await visible(page, `${people[2].name} から`)), "会話を探すと、ほかの会話が残る / 探した会話が出ない");
+  await page.getByLabel("会話を探す", { exact: true }).fill("");
+  // b を一覧から外す → 新しいメッセージが来たら、また出る
+  await row(people[1]).click({ delay: 800 });
+  await page.getByText("一覧から外す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, `${people[1].name} から`)), "一覧から外した会話が残っている");
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now(), content: "また来たよ", tags: [["p", me.pk]] }, people[1].sk, me.pk));
+  await until(() => visible(page, "また来たよ"), "外した会話に新しいメッセージが来ても、一覧に戻らない", 15_000);
+  return page;
+});
+
+test("はじめての人：作ったばかりのアカウントのホームに、待たずに人を探す・日本語のタイムラインへの案内が出る", async () => {
+  const page = await openFresh();
+  await createAccount(page, "はじめての人");
+  await until(() => visible(page, "まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
+  await page.getByRole("button", { name: "日本語のタイムラインを見る" }).click();
+  await until(async () => !(await visible(page, /まだ誰もフォローしていません/)), "「日本語のタイムラインを見る」で日本語のフィードに切り替わらない");
+  return page;
+});
+
 test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP-17 kind 15）", async () => {
   const me = user("e2e-dmimg-me");
   const peer = user("e2e-dmimg-peer");
@@ -2742,6 +2870,26 @@ if (process.env.TOUR) {
       await page.mouse.wheel(0, 700);
       await sleep(700);
       await page.screenshot({ path: path.join(dir, `${name}-2.png`) });
+    }
+    // はじめての人が見る画面（TOUR_FRESH=1 のとき）：ログイン、作ったばかりのアカウントのホーム・通知・DM・メニュー
+    if (process.env.TOUR_FRESH) {
+      const fresh = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
+      await sleep(2500);
+      await fresh.screenshot({ path: path.join(dir, "fresh-login.png") });
+      await fresh.mouse.move(195, 500);
+      await fresh.mouse.wheel(0, 700);
+      await sleep(700);
+      await fresh.screenshot({ path: path.join(dir, "fresh-login-2.png") });
+      await fresh.goto(BASE);
+      await sleep(1500);
+      await createAccount(fresh, "はじめての人", "tour-password-1");
+      await sleep(3000);
+      await fresh.screenshot({ path: path.join(dir, "fresh-after-create.png") });
+      for (const r of ["/", "/alerts", "/dm", "/me", "/search", "/compose"]) {
+        await fresh.goto(`${BASE}${r}`);
+        await sleep(2500);
+        await fresh.screenshot({ path: path.join(dir, `fresh-${r === "/" ? "home" : r.slice(1)}.png`) });
+      }
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

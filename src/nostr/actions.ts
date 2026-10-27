@@ -311,6 +311,11 @@ export function rememberContacts(event: NDKEvent) {
   lastContacts = event;
 }
 
+/** このアプリで作ったばかりで、まだだれもフォローしていないアカウントか（ホームでフォロー一覧を待たずに案内を出す） */
+export function knownEmptyContacts(pubkey: string | null | undefined): boolean {
+  return !!pubkey && lastContacts?.pubkey === pubkey && !lastContacts.tags.some((t) => t[0] === "p");
+}
+
 /** リレーが答えたのに、フォロー一覧（kind 3）がどこにもなかった（まだ誰もフォローしていないアカウント） */
 export class NoContactsError extends Error {
   constructor() {
