@@ -2,6 +2,7 @@
 //   - 先頭は自分（＋ で新しいけむり）。まだ見ていないけむりのある人は、アイコンのまわりがグラデーションの輪で灯る。
 //     親しい友達だけのけむりは緑の輪、見たけむりは細い灰色の輪
 //   - 空の合図（NIP-38）は、アイコンの上の小さな吹き出し（Instagram のメモと同じ置き方）。自分の吹き出しを押すと合図を変える
+//   - 長押し：ほかの人は「プロフィール・けむりをミュート」、自分は「新しいけむり・記録・親しい友達」
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
@@ -10,6 +11,8 @@ import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
 
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
+import { openSheet } from "@/components/overlay/ActionSheet";
+import { toast } from "@/components/overlay/Toast";
 import { openStatusSheet } from "@/components/statusSheet";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
@@ -18,7 +21,7 @@ import { useSvgId } from "@/lib/svgId";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
-import { useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
+import { setStoryMuted, useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
 import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -148,6 +151,24 @@ const Person = memo(function Person({ pubkey, ring, status }: { pubkey: string; 
         feedback.tap();
         router.push(ring ? `/story/${pubkey}` : `/user/${pubkey}`);
       }}
+      onLongPress={() =>
+        openSheet({
+          title: name,
+          items: [
+            { label: `${name} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
+            {
+              label: `${name} のけむりをミュート`,
+              icon: "eye-off",
+              hint: "けむりの列に出なくなります（フォローはそのまま）。けむりの記録の画面で解除できます",
+              onPress: () => {
+                setStoryMuted(pubkey, true);
+                toast("けむりをミュートしました");
+              },
+            },
+          ],
+        })
+      }
+      delayLongPress={450}
       className="items-center gap-[6px] pt-[16px]"
       style={{ width: ITEM_W }}
     >
@@ -177,6 +198,17 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
           feedback.tap();
           router.push(`/story/${me}`);
         }}
+        onLongPress={() =>
+          openSheet({
+            title: "けむり",
+            items: [
+              ...(canSign ? [{ label: "新しいけむりを上げる", icon: "plus" as const, onPress: newStory }] : []),
+              { label: "けむりの記録", icon: "clock", hint: "消えたけむりも、この端末で見返せます", onPress: () => router.push("/story-archive") },
+              ...(canSign ? [{ label: "親しい友達を選ぶ", icon: "heart" as const, onPress: () => router.push("/close-friends") }] : []),
+            ],
+          })
+        }
+        delayLongPress={450}
       >
         <Ringed pubkey={me} kind={kind} />
       </Pressable>

@@ -268,7 +268,8 @@ function ProfileHeader({
   // けむり（ストーリー）があれば、アイコンのまわりに輪。押すとけむりを見る
   const follows = useFollows();
   const ringAuthors = useMemo(() => new Set([...follows, ...(me ? [me] : [])]), [follows, me]);
-  const ring = useStoryRings(ringAuthors).find((r) => r.pubkey === pubkey);
+  // けむりをミュートした人でも、プロフィールではけむりの輪を出す（開きに来た人なので）
+  const ring = useStoryRings(ringAuthors, true).find((r) => r.pubkey === pubkey);
 
   // 空の合図（NIP-38）。フォローしていない人は、開いたときに取りに行く
   const status = useStatus(pubkey);

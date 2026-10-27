@@ -531,6 +531,12 @@ export default function SettingsScreen() {
                 onChange={prefs.setLeaveFootprints}
               />
               <OnOff
+                label="けむりを見たことを知らせる"
+                hint="ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると「見た人」に出ません"
+                value={prefs.storyViews}
+                onChange={prefs.setStoryViews}
+              />
+              <OnOff
                 label="フォローの TL に返信も出す"
                 hint="オフにすると、ほかの人あての返信を隠します"
                 value={prefs.showReplies}

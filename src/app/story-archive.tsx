@@ -1,0 +1,254 @@
+// けむりの記録：自分が上げたけむり（消えたものも）を、この端末で見返す。見た人・見せた人、もう一度上げる、記録から消す。
+// 下には、けむりをミュートした人（解除できる）と、「見たことを知らせる」の切り替え
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
+import { useMemo, useState } from "react";
+import { FlatList, Modal, Pressable, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { toast } from "@/components/overlay/Toast";
+import { EmptyState } from "@/components/Placeholders";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { openPeopleSheet } from "@/components/story/PeopleSheet";
+import { StoryBody } from "@/components/story/StoryBody";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
+import { feedback } from "@/lib/feedback";
+import { displayName } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { useOverlayOpen } from "@/lib/overlay";
+import { usePrefs } from "@/lib/prefs";
+import { useCanSign } from "@/nostr/account";
+import { usePreloadProfiles } from "@/nostr/directory";
+import { removeFromArchive, repostStory, setStoryMuted, useStories, useStoryViewers, type Story } from "@/nostr/stories";
+import { ThemeScope } from "@/theme/ThemeProvider";
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function dateLabel(at: number): string {
+  const d = new Date(at * 1000);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function audienceLabel(s: Story): string {
+  return s.audience === "chosen" ? `選んだ人だけ（${s.to?.length ?? 0} 人）` : s.close ? "親しい友達だけ" : "みんな";
+}
+
+function Tile({ story, width, onPress }: { story: Story; width: number; onPress: () => void }) {
+  const viewers = useStoryViewers(story.id);
+  const live = story.expires > nowSec();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${dateLabel(story.createdAt)} のけむり${story.text ? `：${story.text}` : ""}${live ? "（いま出ている）" : ""}`}
+      onPress={onPress}
+      className="overflow-hidden rounded-[14px] bg-black"
+      // 高さは数で渡す（aspectRatio は Web の一覧の中で効かず、つぶれた）
+      style={{ width, height: Math.round((width * 16) / 9) }}
+    >
+      <StoryBody story={story} compact />
+      <View pointerEvents="none" className="absolute left-[6px] top-[6px] rounded-full px-[7px] py-[2px]" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+        <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+          {dateLabel(story.createdAt)}
+        </Txt>
+      </View>
+      {live ? (
+        <View pointerEvents="none" className="absolute right-[6px] top-[6px] rounded-full bg-accent px-[7px] py-[2px]">
+          <Txt tone="panel" className="text-[10px] font-bold">
+            いま
+          </Txt>
+        </View>
+      ) : null}
+      <View pointerEvents="none" className="absolute bottom-[6px] left-[6px] right-[6px] flex-row items-center gap-[4px]">
+        {story.close ? <Icon name={story.audience === "chosen" ? "user-plus" : "heart"} size={11} color="#fff" /> : null}
+        <View className="flex-1" />
+        <Icon name="eye" size={11} color="#fff" />
+        <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+          {viewers.length}
+        </Txt>
+      </View>
+    </Pressable>
+  );
+}
+
+/** 記録のけむりを大きく見る（重ねて開く） */
+function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }) {
+  useOverlayOpen(!!story);
+  const insets = useSafeAreaInsets();
+  const canSign = useCanSign();
+  const viewers = useStoryViewers(story?.id);
+  usePreloadProfiles(useMemo(() => [...viewers.map((v) => v.pubkey), ...(story?.to ?? [])].slice(0, 100), [viewers, story?.to]));
+  const [busy, setBusy] = useState(false);
+  const showPeople = (title: string, people: { pubkey: string; at?: number }[]) =>
+    openPeopleSheet(title, people, "まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人は出ません", onClose);
+  const repost = async () => {
+    if (!story) return;
+    setBusy(true);
+    try {
+      await repostStory(story);
+      feedback.sent();
+      toast("けむりをもう一度上げました");
+      onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = () =>
+    story &&
+    Alert.alert("記録から消しますか？", "この端末の記録から消えます（上げたけむりはそのまま）", [
+      { text: "やめる", style: "cancel" },
+      {
+        text: "消す",
+        style: "destructive",
+        onPress: () => {
+          removeFromArchive(story.id);
+          onClose();
+        },
+      },
+    ]);
+  return (
+    <Modal visible={!!story} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+      <ThemeScope>
+        <View style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom + 8 }}>
+          {story ? (
+            <>
+              <View className="flex-row items-center gap-[10px] px-[14px] py-[8px]">
+                <View className="flex-1">
+                  <Txt className="text-[14px] font-bold" style={{ color: "#fff" }}>
+                    {new Date(story.createdAt * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </Txt>
+                  <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
+                    {audienceLabel(story)}
+                    {story.expires > nowSec() ? " · いま出ています" : " · 消えました"}
+                  </Txt>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={onClose} className="p-[6px]">
+                  <Icon name="close" size={22} color="#fff" />
+                </Pressable>
+              </View>
+              <View className="flex-1">
+                <StoryBody story={story} />
+              </View>
+              <View className="flex-row flex-wrap items-center gap-[8px] px-[12px] pt-[10px]">
+                <Button label={`見た人 ${viewers.length}`} icon="eye" size="sm" onPress={() => showPeople(`見た人（${viewers.length} 人）`, viewers)} />
+                {story.to && story.to.length > 0 ? (
+                  <Button label={`見せた人 ${story.to.length}`} icon="users" size="sm" onPress={() => showPeople(`見せた人（${story.to?.length ?? 0} 人）`, (story.to ?? []).map((pubkey) => ({ pubkey })))} />
+                ) : null}
+                <View className="flex-1" />
+                {canSign && !story.close ? <Button label={busy ? "上げています…" : "もう一度上げる"} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
+                <Button label="記録から消す" icon="trash" size="sm" onPress={remove} />
+              </View>
+            </>
+          ) : null}
+        </View>
+      </ThemeScope>
+    </Modal>
+  );
+}
+
+function MutedRow({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return (
+    <View className="flex-row items-center gap-[10px] py-[6px]">
+      <Avatar pubkey={pubkey} size={34} />
+      <Txt className="flex-1 text-[14px] font-bold" numberOfLines={1}>
+        {displayName(profile, pubkey)}
+      </Txt>
+      <Button label="解除" size="sm" onPress={() => setStoryMuted(pubkey, false)} accessibilityLabel={`${displayName(profile, pubkey)} のけむりのミュートを解除`} />
+    </View>
+  );
+}
+
+function Footer() {
+  const muted = useStories((s) => s.muted);
+  const views = usePrefs((s) => s.storyViews);
+  const setViews = usePrefs((s) => s.setStoryViews);
+  const list = Object.keys(muted);
+  return (
+    <View className="gap-[14px] px-[14px] pb-[28px] pt-[18px]">
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel="けむりを見たことを知らせる"
+        accessibilityState={{ checked: views }}
+        onPress={() => {
+          feedback.tap();
+          setViews(!views);
+        }}
+        className="flex-row items-center gap-[12px] rounded-[16px] bg-chip px-[14px] py-[12px]"
+      >
+        <View className="flex-1 gap-[2px]">
+          <Txt className="text-[14px] font-bold">けむりを見たことを知らせる</Txt>
+          <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+            ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません
+          </Txt>
+        </View>
+        <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${views ? "bg-accent" : "bg-line"}`}>
+          <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: views ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
+        </View>
+      </Pressable>
+      <View className="gap-[4px]">
+        <Txt className="text-[13px] font-bold">けむりをミュートした人</Txt>
+        {list.length === 0 ? (
+          <Txt tone="sub" className="text-[12px] leading-[18px]">
+            いません。けむりの列で人を長押しすると、その人のけむりをミュートできます
+          </Txt>
+        ) : (
+          list.map((pk) => <MutedRow key={pk} pubkey={pk} />)
+        )}
+      </View>
+      <Pressable accessibilityRole="link" accessibilityLabel="親しい友達を選ぶ" onPress={() => router.push("/close-friends")} className="self-start py-[4px]">
+        <Txt tone="accent" className="text-[12.5px] font-bold">
+          親しい友達を選ぶ →
+        </Txt>
+      </Pressable>
+    </View>
+  );
+}
+
+export default function StoryArchiveScreen() {
+  const archive = useStories((s) => s.archive);
+  const canSign = useCanSign();
+  const { width } = useWindowDimensions();
+  const [open, setOpen] = useState<Story | null>(null);
+  // 3 列（パソコンの広い画面でも、真ん中の列の幅に収める）
+  const tile = Math.floor((Math.min(width, 600) - 14 * 2 - 8 * 2) / 3);
+  return (
+    <ScreenFrame>
+      <Window
+        title="けむりの記録"
+        onClose={goBack}
+        right={
+          canSign ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="新しいけむりを上げる" hitSlop={8} onPress={() => router.push("/story-new")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+              <Icon name="plus" size={22} tone="fg" />
+            </Pressable>
+          ) : undefined
+        }
+      >
+        <FlatList
+          data={archive}
+          key={`cols-${tile}`}
+          numColumns={3}
+          keyExtractor={(s) => s.id}
+          columnWrapperStyle={{ gap: 8, paddingHorizontal: 14 }}
+          contentContainerStyle={{ gap: 8, paddingTop: 12, width: "100%", maxWidth: 600, alignSelf: "center" }}
+          ListHeaderComponent={
+            <Txt tone="sub" className="px-[14px] pb-[4px] text-[12.5px] leading-[19px]">
+              自分のけむりは、消えたあともこの端末に残ります（{archive.length} 件）。ほかの人には見えません
+            </Txt>
+          }
+          renderItem={({ item }) => <Tile story={item} width={tile} onPress={() => setOpen(item)} />}
+          ListEmptyComponent={<EmptyState title="まだけむりがありません" body="ホームのいちばん上の「あなた」の ＋ から上げられます" />}
+          ListFooterComponent={<Footer />}
+        />
+      </Window>
+      <Viewer story={open} onClose={() => setOpen(null)} />
+    </ScreenFrame>
+  );
+}

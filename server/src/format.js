@@ -70,6 +70,8 @@ export function zapRequest(event) {
 
 /** アプリの足あとの中身の kind（src/nostr/footprints.ts と同じ値） */
 const FOOTPRINT_KIND = "2771";
+/** けむりの「見ました」の中身の kind（src/nostr/stories.ts の STORY_VIEW_KIND と同じ値） */
+const STORY_VIEW_KIND = "2772";
 
 /** 通知の種類。自分宛てでない・自分の操作なら null */
 export function notifyType(event, owner) {
@@ -83,8 +85,8 @@ export function notifyType(event, owner) {
     case 9735:
       return zapRequest(event)?.pubkey === owner ? null : "zap";
     case 1059:
-      // アプリの足あと（だれかがプロフィールを見た）は DM ではないので知らせない。外の封筒の k タグでわかる
-      return event.tags.some((t) => t[0] === "k" && t[1] === FOOTPRINT_KIND) ? null : "dm";
+      // アプリの足あと（だれかがプロフィールを見た）・けむりの「見ました」は DM ではないので知らせない。外の封筒の k タグでわかる
+      return event.tags.some((t) => t[0] === "k" && (t[1] === FOOTPRINT_KIND || t[1] === STORY_VIEW_KIND)) ? null : "dm";
     case 1:
       return event.tags.some((t) => t[0] === "e") ? "reply" : "mention";
     default:

@@ -1,13 +1,17 @@
-// けむり（ストーリー）を上げる：写真とひとこと。24 時間で消える。みんなに、または親しい友達だけに
+// けむり（ストーリー）を上げる：写真とひとこと、または文字だけ（地の色・文字の大きさ）。投稿の紹介（?quote=）もできる。
+// 見本はけむりを見る画面と同じ形（StoryBody）。写真をいくつか選ぶと、1 枚ずつのけむりにして続けて上げる。
+// 見せる人：みんな／親しい友達だけ／このけむりだけ選んだ人（封をして 1 人ずつ届ける）。消えるまで：6・12・24 時間
 import { Image } from "expo-image";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { Icon } from "@/components/icons/Icon";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import { PeoplePicker } from "@/components/story/PeoplePicker";
+import { StoryBody } from "@/components/story/StoryBody";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -17,144 +21,414 @@ import { usePrefs } from "@/lib/prefs";
 import { pickMedia, uploadEncrypted, uploadMedia, type PickedMedia } from "@/lib/upload";
 import { useAccount } from "@/nostr/account";
 import { sendPrivateStory } from "@/nostr/dm/store";
-import { buildPrivateStory, postPublicStory, rememberOwnPrivateStory, useStories, type StoryMedia } from "@/nostr/stories";
+import { useNote } from "@/nostr/eventCache";
+import {
+  buildPrivateStory,
+  lastChosen,
+  postPublicStory,
+  signerReadyForStories,
+  rememberChosen,
+  rememberOwnPrivateStory,
+  useStories,
+  type Story,
+  type StoryMedia,
+  type StoryOptions,
+} from "@/nostr/stories";
+import { useTheme } from "@/theme/ThemeProvider";
+import { DEFAULT_STORY_BG, STORY_BGS, STORY_HOURS, STORY_TEXT_SIZES, type StoryTextSize } from "@/theme/storyLook";
 
-type Audience = "public" | "close";
+type Audience = "public" | "close" | "chosen";
+type Item = { media: PickedMedia; text: string };
+
+/** 一度に上げる写真の数 */
+const MAX_PHOTOS = 10;
+const TEXT_MAX = 300;
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View className="gap-[8px]">
+      <Txt className="text-[13px] font-bold">{title}</Txt>
+      {children}
+    </View>
+  );
+}
+
+function Chip({ label, on, onPress, a11y }: { label: string; on: boolean; onPress: () => void; a11y?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={a11y ?? label}
+      onPress={onPress}
+      className={`h-[34px] items-center justify-center rounded-full px-[14px] ${on ? "bg-accent" : "bg-chip"}`}
+    >
+      <Txt tone={on ? "panel" : "fg"} className="text-[13px] font-bold">
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
+function AudienceOption({ icon, label, hint, on, onPress }: { icon: IconName; label: string; hint: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={label}
+      onPress={onPress}
+      className={`flex-row items-center gap-[10px] rounded-[16px] px-[14px] py-[11px] ${on ? "border-accent/60 bg-soft" : "border-transparent bg-chip"}`}
+      style={{ borderWidth: 1.5 }}
+    >
+      <Icon name={icon} size={17} tone={on ? "accent" : "sub"} />
+      <View className="flex-1 gap-[1px]">
+        <Txt tone={on ? "accent" : "fg"} className="text-[13.5px] font-bold">
+          {label}
+        </Txt>
+        <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+          {hint}
+        </Txt>
+      </View>
+      <Icon name={on ? "check" : "plus"} size={15} tone={on ? "accent" : "line"} />
+    </Pressable>
+  );
+}
 
 export default function StoryNewScreen() {
+  const { quote: quoteParam } = useLocalSearchParams<{ quote?: string }>();
+  const { colors } = useTheme();
   const me = useAccount((s) => s.pubkey);
   const mediaServer = usePrefs((s) => s.mediaServer);
+  const hours = usePrefs((s) => s.storyHours);
+  const setHours = usePrefs((s) => s.setStoryHours);
   const closeFriends = useStories((s) => s.closeFriends);
-  const [picked, setPicked] = useState<PickedMedia | null>(null);
+  useEffect(() => signerReadyForStories(), []);
+  const [quote, setQuote] = useState(() => (quoteParam && /^[0-9a-f]{64}$/.test(quoteParam) ? quoteParam : undefined));
+  const quoted = useNote(quote);
+  const [items, setItems] = useState<Item[]>([]);
+  const [cur, setCur] = useState(0);
   const [text, setText] = useState("");
+  const [bg, setBg] = useState(DEFAULT_STORY_BG);
+  const [size, setSize] = useState<StoryTextSize>("m");
   const [audience, setAudience] = useState<Audience>("public");
+  const [chosen, setChosen] = useState<string[]>(() => (me ? lastChosen(me) : []));
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+
+  const at = Math.min(cur, Math.max(0, items.length - 1));
+  const current = items[at];
+  const caption = current ? current.text : text;
+  const setCaption = (v: string) => {
+    if (!current) return setText(v);
+    setItems(items.map((it, k) => (k === at ? { ...it, text: v } : it)));
+  };
 
   const pick = async () => {
     try {
       const list = await pickMedia();
-      const img = list.find((m) => m.mime.startsWith("image/"));
-      if (list.length > 0 && !img) toast("けむりには写真を選んでください", "error");
-      if (img) setPicked(img);
+      const photos = list.filter((m) => m.mime.startsWith("image/"));
+      if (list.length > photos.length) toast("けむりには写真だけを使えます（動画は入れませんでした）", "error");
+      if (photos.length === 0) return;
+      const room = MAX_PHOTOS - items.length;
+      if (photos.length > room) toast(`写真は ${MAX_PHOTOS} 枚までです`, "error");
+      const add = photos.slice(0, room).map((media, k) => ({ media, text: items.length === 0 && k === 0 ? text : "" }));
+      if (add.length === 0) return;
+      setItems([...items, ...add]);
+      setCur(items.length);
+      // 紹介と写真は一緒にしない（写真を選んだら、紹介はやめる）
+      setQuote(undefined);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     }
   };
 
+  const removeCurrent = () => {
+    const next = items.filter((_, k) => k !== at);
+    if (next.length === 0) setText(current?.text ?? "");
+    setItems(next);
+    setCur(Math.max(0, at - 1));
+  };
+
+  const recipients = audience === "close" ? (closeFriends ?? []) : audience === "chosen" ? chosen : [];
+
   const post = async () => {
-    if (!me) return;
-    if (!picked && !text.trim()) {
+    if (!me || busy) return;
+    if (items.length === 0 && !text.trim() && !quote) {
       toast("写真を選ぶか、ひとこと書いてください", "error");
       return;
     }
-    if (audience === "close" && (!closeFriends || closeFriends.length === 0)) {
-      toast("親しい友達がまだいません。先に選んでください", "error");
+    if (audience === "close" && recipients.length === 0) {
+      toast(closeFriends === null ? "親しい友達の一覧を読み込み中です。少し待ってからもう一度お試しください" : "親しい友達がまだいません。先に選んでください", "error");
       return;
     }
+    if (audience === "chosen" && recipients.length === 0) {
+      setPicking(true);
+      return;
+    }
+    const entries: { media?: PickedMedia; text: string }[] = items.length > 0 ? items : [{ text }];
+    const opt: StoryOptions = { bg, size, hours, quote: quote ? { id: quote, author: quoted?.pubkey } : undefined };
+    let posted = 0;
     try {
-      let media: StoryMedia | undefined;
-      if (picked) {
-        setBusy("写真を置いています…");
-        if (audience === "close") {
-          // 親しい友達だけのものは、写真も暗号化して置く（鍵は封筒の中でだけ渡る）
-          const f = await uploadEncrypted(picked, mediaServer);
-          media = { url: f.url, mime: f.mime, sha256: f.hash, width: picked.width, height: picked.height, key: f.key, nonce: f.nonce };
-        } else {
-          const up = await uploadMedia(picked, mediaServer);
-          media = { url: up.url, mime: up.mime, sha256: up.sha256, width: up.width, height: up.height };
+      for (const [k, entry] of entries.entries()) {
+        const step = entries.length > 1 ? `（${k + 1} / ${entries.length}）` : "";
+        let media: StoryMedia | undefined;
+        if (entry.media) {
+          setBusy(`写真を置いています…${step}`);
+          if (audience !== "public") {
+            // 封をして届けるものは、写真も暗号化して置く（鍵は封筒の中でだけ渡る）
+            const f = await uploadEncrypted(entry.media, mediaServer);
+            media = { url: f.url, mime: f.mime, sha256: f.hash, width: entry.media.width, height: entry.media.height, key: f.key, nonce: f.nonce };
+          } else {
+            const up = await uploadMedia(entry.media, mediaServer);
+            media = { url: up.url, mime: up.mime, sha256: up.sha256, width: up.width, height: up.height };
+          }
         }
+        if (audience === "public") {
+          setBusy(`けむりを上げています…${step}`);
+          await postPublicStory(entry.text, media, opt);
+        } else {
+          setBusy(`${recipients.length} 人に届けています…${step}`);
+          const rumor = buildPrivateStory(me, entry.text, media, { ...opt, chosen: audience === "chosen" });
+          const failures = await sendPrivateStory(rumor, recipients);
+          if (failures.size === recipients.length) throw new Error([...failures.values()][0] ?? "届けられませんでした");
+          rememberOwnPrivateStory(me, rumor, recipients.filter((p) => !failures.has(p)));
+          if (failures.size > 0) toast(`${failures.size} 人には届きませんでした`, "error");
+        }
+        posted++;
       }
-      if (audience === "public") {
-        setBusy("けむりを上げています…");
-        await postPublicStory(text, media);
-      } else {
-        const friends = closeFriends ?? [];
-        setBusy(`${friends.length} 人に届けています…`);
-        const rumor = buildPrivateStory(me, text, media);
-        const failures = await sendPrivateStory(rumor, friends);
-        rememberOwnPrivateStory(me, rumor);
-        if (failures.size === friends.length) throw new Error([...failures.values()][0] ?? "届けられませんでした");
-        if (failures.size > 0) toast(`${failures.size} 人には届きませんでした`, "error");
-      }
+      if (audience === "chosen") rememberChosen(me, chosen);
       feedback.sent();
-      toast("けむりを上げました。24 時間で消えます");
+      toast(posted > 1 ? `けむりを ${posted} つ上げました` : `けむりを上げました。${hours} 時間で消えます`);
       goBack();
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      // 上がったものは外して、残りだけをやり直せるように
+      if (posted > 0 && items.length > 0) {
+        setItems(items.slice(posted));
+        setCur(0);
+      }
     } finally {
       setBusy(null);
     }
   };
 
-  const ratio = picked?.width && picked.height ? Math.min(Math.max(picked.width / picked.height, 0.56), 1.4) : 0.75;
+  // 見本（見る画面と同じ形）
+  const preview: Story = {
+    id: "preview",
+    pubkey: me ?? "",
+    createdAt: 0,
+    expires: 0,
+    text: caption,
+    bg,
+    size,
+    quote,
+    image: current ? { url: current.media.uri, mime: current.media.mime } : undefined,
+  };
+  const empty = !current && !caption.trim() && !quote;
+  const textOnly = !current;
 
   return (
     <ScreenFrame>
-      <Window title="けむりを上げる" onClose={goBack}>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
-          <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-            写真とひとことを、24 時間だけ。ホームの上のけむりの列に出ます
-          </Txt>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={picked ? "写真を選び直す" : "写真を選ぶ"}
-            onPress={() => void pick()}
-            className="items-center justify-center overflow-hidden rounded-[22px] border-accent/50 bg-soft"
-            style={{ aspectRatio: ratio, maxHeight: 420, borderWidth: picked ? 0 : 2, borderStyle: "dashed" }}
-          >
-            {picked ? (
-              <Image source={{ uri: picked.uri }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
-            ) : (
-              <View className="items-center gap-[6px]">
-                <Icon name="image-plus" size={30} tone="accent" />
-                <Txt tone="accent" className="text-[13px] font-bold">
-                  写真を選ぶ（なくてもよい）
+      <Window
+        title="けむりを上げる"
+        onClose={goBack}
+        right={
+          <Pressable accessibilityRole="link" accessibilityLabel="けむりの記録" hitSlop={8} onPress={() => router.push("/story-archive")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+            <Icon name="clock" size={20} tone="fg" />
+          </Pressable>
+        }
+      >
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+          <View className="items-center gap-[10px]">
+            <View accessibilityLabel="けむりの見本" className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
+              <StoryBody story={preview} />
+              {empty ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="写真を選ぶ"
+                  onPress={() => void pick()}
+                  className="absolute inset-0 items-center justify-center gap-[8px] px-[24px]"
+                >
+                  <View className="h-[56px] w-[56px] items-center justify-center rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.25)" }}>
+                    <Icon name="image-plus" size={26} color="#fff" />
+                  </View>
+                  <Txt className="text-center text-[13px] font-bold" style={{ color: "#fff" }}>
+                    写真を選ぶ
+                  </Txt>
+                  <Txt className="text-center text-[11.5px] leading-[17px]" style={{ color: "rgba(255,255,255,0.85)" }}>
+                    文字だけのけむりにするときは、下にひとことを書きます
+                  </Txt>
+                </Pressable>
+              ) : null}
+              {current ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="この写真を外す"
+                  hitSlop={6}
+                  onPress={removeCurrent}
+                  className="absolute right-[10px] top-[10px] h-[32px] w-[32px] items-center justify-center rounded-full"
+                  style={{ backgroundColor: "rgba(0,0,0,0.5)" }}
+                >
+                  <Icon name="close" size={16} color="#fff" />
+                </Pressable>
+              ) : null}
+              <View className="absolute bottom-[10px] left-[10px] rounded-full px-[10px] py-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }} pointerEvents="none">
+                <Txt className="text-[11px] font-bold" style={{ color: "#fff" }}>
+                  {hours} 時間で消える
                 </Txt>
               </View>
-            )}
-          </Pressable>
-          <TextField value={text} onChangeText={setText} placeholder="ひとこと" maxLength={300} multiline accessibilityLabel="けむりのひとこと" className="min-h-[70px]" />
-          <View className="gap-[8px]">
-            <Txt className="text-[13px] font-bold">見せる人</Txt>
-            <View className="gap-[8px]">
-              {(
-                [
-                  { id: "public", label: "フォローしてくれている人みんな", icon: "users" },
-                  { id: "close", label: `親しい友達だけ（${closeFriends?.length ?? 0} 人）`, icon: "heart" },
-                ] as const
-              ).map((o) => (
-                <Pressable
-                  key={o.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: audience === o.id }}
-                  accessibilityLabel={o.label}
-                  onPress={() => setAudience(o.id)}
-                  className={`flex-row items-center gap-[8px] rounded-[16px] px-[14px] py-[12px] ${audience === o.id ? "border-accent/60 bg-soft" : "border-transparent bg-chip"}`}
-                  style={{ borderWidth: 1.5 }}
-                >
-                  <Icon name={o.icon} size={16} tone={audience === o.id ? "accent" : "sub"} />
-                  <Txt tone={audience === o.id ? "accent" : "fg"} className="flex-1 text-[13.5px] font-bold">
-                    {o.label}
-                  </Txt>
-                  <Icon name={audience === o.id ? "check" : "plus"} size={15} tone={audience === o.id ? "accent" : "line"} />
-                </Pressable>
-              ))}
             </View>
-            <Pressable accessibilityRole="link" accessibilityLabel="親しい友達を選ぶ" onPress={() => router.push("/close-friends")} className="self-start py-[4px]">
-              <Txt tone="accent" className="text-[12.5px] font-bold">
-                親しい友達を選ぶ →
-              </Txt>
-            </Pressable>
-            {audience === "close" ? (
-              <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの友達にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります
-              </Txt>
+            {items.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, maxWidth: "100%" }} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>
+                {items.map((it, k) => (
+                  <Pressable
+                    key={`${it.media.uri}-${k}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: k === at }}
+                    accessibilityLabel={`写真 ${k + 1}`}
+                    onPress={() => setCur(k)}
+                    className="overflow-hidden rounded-[12px]"
+                    style={{ width: 48, height: 64, borderWidth: 2.5, borderColor: k === at ? colors.accent : "transparent" }}
+                  >
+                    <Image source={{ uri: it.media.uri }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
+                  </Pressable>
+                ))}
+                {items.length < MAX_PHOTOS ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="写真を足す"
+                    onPress={() => void pick()}
+                    className="items-center justify-center rounded-[12px] border-accent/50 bg-soft"
+                    style={{ width: 48, height: 64, borderWidth: 2, borderStyle: "dashed" }}
+                  >
+                    <Icon name="plus" size={18} tone="accent" />
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+            ) : null}
+            {quote ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="投稿の紹介をやめる" onPress={() => setQuote(undefined)} className="flex-row items-center gap-[6px] rounded-full bg-chip px-[12px] py-[6px]">
+                <Icon name="close" size={13} tone="sub" />
+                <Txt tone="sub" className="text-[12px] font-bold">
+                  投稿の紹介をやめる
+                </Txt>
+              </Pressable>
             ) : null}
           </View>
-          <Button variant="primary" icon="flame" label={busy ?? "けむりを上げる"} disabled={!!busy} onPress={() => void post()} />
+
+          <TextField
+            value={caption}
+            onChangeText={setCaption}
+            placeholder={current ? (items.length > 1 ? `写真 ${at + 1} のひとこと` : "写真にひとこと") : quote ? "紹介のひとこと" : "ひとこと"}
+            maxLength={TEXT_MAX}
+            multiline
+            accessibilityLabel="けむりのひとこと"
+            className="min-h-[64px]"
+          />
+
+          {textOnly ? (
+            <Section title="地の色・文字">
+              <View className="flex-row flex-wrap gap-[10px]">
+                {STORY_BGS.map((b) => {
+                  const paint = b.colors.length > 0 ? b.colors : [colors.accent, colors.deep];
+                  return (
+                    <Pressable
+                      key={b.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: bg === b.id }}
+                      accessibilityLabel={`地の色：${b.label}`}
+                      onPress={() => setBg(b.id)}
+                      className="h-[36px] w-[36px] items-center justify-center rounded-full"
+                      style={{ borderWidth: 2.5, borderColor: bg === b.id ? colors.fg : "transparent", padding: 2 }}
+                    >
+                      <View className="h-full w-full overflow-hidden rounded-full" style={{ flexDirection: "row" }}>
+                        <View style={{ flex: 1, backgroundColor: paint[0] }} />
+                        <View style={{ flex: 1, backgroundColor: paint[paint.length - 1] }} />
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View className="flex-row gap-[8px]">
+                {STORY_TEXT_SIZES.map((s) => (
+                  <Chip key={s.id} label={s.label} a11y={`文字の大きさ：${s.label}`} on={size === s.id} onPress={() => setSize(s.id)} />
+                ))}
+              </View>
+            </Section>
+          ) : null}
+
+          <Section title="消えるまで">
+            <View className="flex-row gap-[8px]">
+              {STORY_HOURS.map((h) => (
+                <Chip key={h} label={`${h} 時間`} a11y={`${h} 時間で消える`} on={hours === h} onPress={() => setHours(h)} />
+              ))}
+            </View>
+          </Section>
+
+          <Section title="見せる人">
+            <View className="gap-[8px]">
+              <AudienceOption icon="globe" label="みんな" hint="だれでも見られます（フォローの人のけむりの列に出ます）" on={audience === "public"} onPress={() => setAudience("public")} />
+              <AudienceOption
+                icon="heart"
+                label={closeFriends === null ? "親しい友達だけ（読み込み中）" : `親しい友達だけ（${closeFriends.length} 人）`}
+                hint="いつもの親しい友達に。輪が緑になります"
+                on={audience === "close"}
+                onPress={() => setAudience("close")}
+              />
+              <AudienceOption
+                icon="user-plus"
+                label={`選んだ人だけ（${chosen.length} 人）`}
+                hint={chosen.length > 0 ? "このけむりだけ、選んだ人に見せます" : "このけむりだけ見せる人を選びます"}
+                on={audience === "chosen"}
+                onPress={() => {
+                  setAudience("chosen");
+                  if (chosen.length === 0) setPicking(true);
+                }}
+              />
+            </View>
+            <View className="flex-row flex-wrap gap-x-[16px]">
+              <Pressable accessibilityRole="link" accessibilityLabel="親しい友達を選ぶ" onPress={() => router.push("/close-friends")} className="py-[4px]">
+                <Txt tone="accent" className="text-[12.5px] font-bold">
+                  親しい友達を選ぶ →
+                </Txt>
+              </Pressable>
+              {audience === "chosen" ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="見せる人を選び直す" onPress={() => setPicking(true)} className="py-[4px]">
+                  <Txt tone="accent" className="text-[12.5px] font-bold">
+                    見せる人を選び直す →
+                  </Txt>
+                </Pressable>
+              ) : null}
+            </View>
+            {audience !== "public" ? (
+              <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+                1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの人にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります
+              </Txt>
+            ) : null}
+          </Section>
+
+          <Button
+            variant="primary"
+            icon="flame"
+            label={busy ?? (items.length > 1 ? `けむりを ${items.length} つ上げる` : "けむりを上げる")}
+            disabled={!!busy}
+            onPress={() => void post()}
+          />
         </ScrollView>
       </Window>
+      <PeoplePicker
+        visible={picking}
+        initial={chosen}
+        onClose={() => {
+          setPicking(false);
+          if (chosen.length === 0 && audience === "chosen") setAudience("public");
+        }}
+        onDone={(people) => {
+          setChosen(people);
+          setAudience("chosen");
+          setPicking(false);
+        }}
+      />
     </ScreenFrame>
   );
 }

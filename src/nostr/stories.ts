@@ -5,6 +5,9 @@
 //   - 親しい友達の一覧：kind 30000（NIP-51 のフォローセット）d="noroshi-close-friends"。中身は自分あてに暗号化（NIP-44）して、ほかの人には見えない
 //   - フォローの人のふつうの写真つき投稿（kind 1 の画像・kind 20）も、上げてから 24 時間はけむりとして並べる（何もしなくても自動で）。
 //     写真 1 枚を 1 つのけむりにし、元の投稿（note）に ♥・返信・「投稿を開く」でつなぐ
+//   - 選んだ人だけ：親しい友達と同じ封筒で、そのけむりだけ選んだ人（30 人まで）に送る。rumor に ["noroshi-audience","chosen"]
+//   - 見た人：見た人の Noroshi が、上げた人にだけ封筒（kind STORY_VIEW_KIND の rumor）で知らせる（足あとと同じ仕組み・同じ条件）
+//   - 記録：自分のけむりは、消えたあとも端末に残して見返せる（ログアウトで消す）。ミュート：その人のけむりを列に出さない（端末の中だけ）
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { getReplyTag, NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { useMemo } from "react";
@@ -13,10 +16,14 @@ import { create } from "zustand";
 import { contentWarning, imageMetaFromTags, parseContent } from "@/lib/content";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
+import { usePrefs } from "@/lib/prefs";
+import { isStoryTextSize, STORY_BGS, type StoryTextSize } from "@/theme/storyLook";
 
+import { sendFootprint } from "./dm/store";
 import { remember } from "./eventCache";
+import { signsWithoutAsking } from "./footprints";
 import { useDeleted } from "./hidden";
-import { useMutedPubkeys } from "./mute";
+import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
@@ -30,6 +37,13 @@ export const CLOSE_FRIENDS_KIND = 30000;
 export const CLOSE_FRIENDS_D = "noroshi-close-friends";
 /** 親しい友達の上限（1 人ずつ封をするので、署名アプリに頼む数が増えすぎないように） */
 export const MAX_CLOSE_FRIENDS = 30;
+/** そのけむりだけ選んで見せる人の上限（親しい友達と同じ） */
+export const MAX_CHOSEN = 30;
+/** 「見ました」の中身の kind（NIP にない。通知サーバーの server/src/format.js と同じ値） */
+export const STORY_VIEW_KIND = 2772;
+const AUDIENCE_TAG = "noroshi-audience";
+const BG_TAG = "noroshi-bg";
+const SIZE_TAG = "noroshi-size";
 
 export type Story = {
   id: string;
@@ -39,8 +53,17 @@ export type Story = {
   text: string;
   /** 親しい友達だけのものは、画像も暗号化して置く（key・nonce・hash で開く） */
   image?: { url: string; mime: string; dim?: string; key?: string; nonce?: string; hash?: string };
-  /** 親しい友達だけに送られたもの */
+  /** 親しい友達だけ・選んだ人だけに送られたもの（封をして届いたもの） */
   close?: boolean;
+  /** 親しい友達でなく、そのけむりのために選ばれた人に送られたもの */
+  audience?: "chosen";
+  /** 文字だけのけむりの地の色・文字の大きさ（theme/storyLook.ts） */
+  bg?: string;
+  size?: StoryTextSize;
+  /** 紹介している投稿（q タグ） */
+  quote?: string;
+  /** 自分の封をしたけむりを届けた人（端末の中だけ。rumor には入れない） */
+  to?: string[];
   /** フォローの人のふつうの写真つき投稿から作ったもの（元の投稿の id）。消すのは投稿の画面から */
   note?: string;
 };
@@ -53,9 +76,17 @@ type StoriesState = {
   /** 親しい友達（null は読み込み中） */
   closeFriends: string[] | null;
   closeEvent: NDKEvent | null;
+  /** けむりをミュートした人（端末の中だけ。フォローもミュートもそのまま） */
+  muted: Record<string, true>;
+  /** 自分のけむりを見た人：けむりの id → 公開鍵 → 見た時刻 */
+  views: Record<string, Record<string, number>>;
+  /** 自分のけむりの記録（新しい順。消えたあとも端末に残す） */
+  archive: Story[];
 };
 
-export const useStories = create<StoriesState>()(() => ({ owner: null, byId: {}, seen: {}, closeFriends: null, closeEvent: null }));
+const EMPTY = { byId: {}, seen: {}, closeFriends: null, closeEvent: null, muted: {}, views: {}, archive: [] };
+
+export const useStories = create<StoriesState>()(() => ({ owner: null, ...EMPTY }));
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 /** これより先の時刻のけむりは受け取らない（いつまでも列の先頭に居座らせない） */
@@ -63,6 +94,12 @@ const FUTURE_GRACE = 900;
 
 const seenKey = (owner: string) => `noroshi.stories.seen.${owner}`;
 const closeKey = (owner: string) => `noroshi.stories.close.${owner}`;
+const mutedKey = (owner: string) => `noroshi.stories.muted.${owner}`;
+const viewsKey = (owner: string) => `noroshi.stories.views.${owner}`;
+const archiveKey = (owner: string) => `noroshi.stories.archive.${owner}`;
+const chosenKey = (owner: string) => `noroshi.stories.chosen.${owner}`;
+const viewedKey = (owner: string) => `noroshi.stories.viewed.${owner}`;
+const HEX = /^[0-9a-f]{64}$/;
 const tagValue = (tags: string[][], name: string) => tags.find((t) => t[0] === name)?.[1];
 
 function readJson<T>(key: string, fallback: T): T {
@@ -95,8 +132,24 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
       image = { url, mime, dim: field("dim"), ...(enc ? { key, nonce, hash: field("x") } : {}) };
   }
   const text = e.content.slice(0, 500);
-  if (!image && !text.trim()) return null;
-  return { id: e.id, pubkey: e.pubkey, createdAt, expires, text, image, close };
+  const q = tagValue(e.tags, "q");
+  const quote = q && HEX.test(q) ? q : undefined;
+  if (!image && !text.trim() && !quote) return null;
+  const bg = tagValue(e.tags, BG_TAG);
+  const size = tagValue(e.tags, SIZE_TAG);
+  return {
+    id: e.id,
+    pubkey: e.pubkey,
+    createdAt,
+    expires,
+    text,
+    image,
+    close,
+    ...(close && tagValue(e.tags, AUDIENCE_TAG) === "chosen" ? { audience: "chosen" as const } : {}),
+    ...(bg && STORY_BGS.some((b) => b.id === bg) ? { bg } : {}),
+    ...(isStoryTextSize(size) ? { size } : {}),
+    ...(quote ? { quote } : {}),
+  };
 }
 
 /** 画像の URL がありそうか（細かくは parseContent で見る。たくさん届くので、署名を確かめる前に軽く見分ける） */
@@ -160,6 +213,158 @@ function put(stories: Story[]) {
     for (const s of fresh) byId[s.id] = s;
     return { byId };
   });
+  // 自分のけむり（ほかの端末で上げたものも）は記録に残す
+  const { owner } = useStories.getState();
+  const own = fresh.filter((s) => s.pubkey === owner && !s.note);
+  if (owner && own.length > 0) addToArchive(owner, own);
+}
+
+// ─── 記録（自分のけむり） ───────────────────────────────
+
+/** 記録に残す数 */
+const ARCHIVE_MAX = 300;
+
+function addToArchive(owner: string, stories: Story[]) {
+  const st = useStories.getState();
+  if (st.owner !== owner) return;
+  const known = new Set(st.archive.map((s) => s.id));
+  const add = stories.filter((s) => !known.has(s.id));
+  if (add.length === 0) return;
+  const archive = [...add, ...st.archive].sort((a, b) => b.createdAt - a.createdAt).slice(0, ARCHIVE_MAX);
+  useStories.setState({ archive });
+  kv.setItem(archiveKey(owner), JSON.stringify(archive));
+}
+
+/** 記録から消す（端末の中だけ。リレーの上のけむりはそのまま） */
+export function removeFromArchive(id: string) {
+  const { owner, archive } = useStories.getState();
+  if (!owner) return;
+  const next = archive.filter((s) => s.id !== id);
+  useStories.setState({ archive: next });
+  kv.setItem(archiveKey(owner), JSON.stringify(next));
+}
+
+// ─── ミュート（その人のけむりを列に出さない） ───────────────────
+
+export function setStoryMuted(pubkey: string, on: boolean) {
+  const { owner, muted } = useStories.getState();
+  if (!owner || !HEX.test(pubkey)) return;
+  const next = { ...muted };
+  if (on) next[pubkey] = true;
+  else delete next[pubkey];
+  useStories.setState({ muted: next });
+  kv.setItem(mutedKey(owner), JSON.stringify(next));
+}
+
+// ─── 選んだ人（前回選んだ人を覚えておく） ─────────────────────
+
+export function lastChosen(owner: string): string[] {
+  const list = readJson<unknown>(chosenKey(owner), []);
+  return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string" && HEX.test(p)).slice(0, MAX_CHOSEN) : [];
+}
+
+export function rememberChosen(owner: string, people: string[]) {
+  kv.setItem(chosenKey(owner), JSON.stringify(people.slice(0, MAX_CHOSEN)));
+}
+
+// ─── 見た人 ─────────────────────────────────────────
+
+/** 「見ました」の封筒が消えるまで */
+const VIEW_EXPIRE_SEC = 2 * 86400;
+/** 見た人を覚えておく長さ・けむりの数 */
+const VIEWS_KEEP_SEC = 30 * 86400;
+const VIEWS_MAX = 200;
+/** 1 つのけむりに覚える見た人の数 */
+const VIEWERS_MAX = 1000;
+
+let viewsTimer: ReturnType<typeof setTimeout> | null = null;
+function saveViews() {
+  if (viewsTimer) return;
+  viewsTimer = setTimeout(() => {
+    viewsTimer = null;
+    const { owner, views } = useStories.getState();
+    if (owner) kv.setItem(viewsKey(owner), JSON.stringify(views));
+  }, 500);
+}
+
+/** 届いた「見ました」（dm/store.ts の decryptOne が、開いた rumor を渡す）。自分のけむりのものだけ数える */
+export function receiveStoryView(owner: string, rumor: { pubkey: string; created_at?: number; tags: string[][] }) {
+  const st = useStories.getState();
+  const from = rumor.pubkey;
+  if (st.owner !== owner || !HEX.test(from) || from === owner) return;
+  if (!rumor.tags.some((t) => t[0] === "p" && t[1] === owner)) return;
+  const id = tagValue(rumor.tags, "e");
+  if (!id || !HEX.test(id)) return;
+  const now = nowSec();
+  const at = Math.min(rumor.created_at ?? now, now);
+  const prev = st.views[id] ?? {};
+  if (at < now - VIEWS_KEEP_SEC || Object.hasOwn(prev, from) || Object.keys(prev).length >= VIEWERS_MAX) return;
+  // 自分のけむりがまだ届いていないうち（開いた直後は DM の方が先に開くことがある）にも数えておく。
+  // 出すのは自分のけむりのものだけ。数が増えたら、記録にあるけむりのものを残す（知らない id で、本物を押し出させない）
+  let views: StoriesState["views"] = { ...st.views, [id]: { ...prev, [from]: at } };
+  const ids = Object.keys(views);
+  if (ids.length > VIEWS_MAX) {
+    const order = new Map(st.archive.map((s, i) => [s.id, i]));
+    const latest = (k: string) => Math.max(...Object.values(views[k]));
+    const rank = (k: string) => (order.has(k) || st.byId[k] ? 0 : 1);
+    const keep = ids.sort((a, b) => rank(a) - rank(b) || (order.get(a) ?? 0) - (order.get(b) ?? 0) || latest(b) - latest(a)).slice(0, VIEWS_MAX);
+    views = Object.fromEntries(keep.map((k) => [k, views[k]]));
+  }
+  useStories.setState({ views });
+  saveViews();
+}
+
+/** 自分のけむりを見た人（新しい順。ミュートした人は出さない） */
+export function useStoryViewers(id: string | undefined): { pubkey: string; at: number }[] {
+  const views = useStories((s) => (id ? s.views[id] : undefined));
+  const muted = useMutedPubkeys();
+  return useMemo(
+    () =>
+      Object.entries(views ?? {})
+        .filter(([pk]) => !muted.has(pk))
+        .map(([pubkey, at]) => ({ pubkey, at }))
+        .sort((a, b) => b.at - a.at),
+    [views, muted],
+  );
+}
+
+/**
+ * ほかの人のけむりを見た（story/[pubkey].tsx が呼ぶ）。足あとと同じく、署名の確認が出ないとき（秘密鍵がアプリの中にある）だけ、
+ * 上げた人にだけ封をして知らせる。同じけむりには 1 回だけ。フォローの人のふつうの投稿から作ったけむりには送らない
+ */
+export function sendStoryView(s: Story): void {
+  const me = ndk.signer?.pubkey;
+  if (!usePrefs.getState().storyViews || !me || s.pubkey === me || s.note || !HEX.test(s.id) || !HEX.test(s.pubkey)) return;
+  if (isMuted(s.pubkey) || !signsWithoutAsking()) return;
+  const now = nowSec();
+  const sent = readJson<Record<string, number>>(viewedKey(me), {});
+  if (Object.hasOwn(sent, s.id)) return;
+  const keep = Object.fromEntries(Object.entries(sent).filter(([, at]) => typeof at === "number" && now - at < STORY_SEC * 2));
+  kv.setItem(viewedKey(me), JSON.stringify({ ...keep, [s.id]: now }));
+  const rumor = new NDKEvent(ndk, {
+    kind: STORY_VIEW_KIND,
+    pubkey: me,
+    created_at: now,
+    content: "",
+    tags: [
+      ["p", s.pubkey],
+      ["e", s.id],
+      ["alt", "Noroshi のけむりを見ました"],
+    ],
+  });
+  const undo = () => {
+    const cur = readJson<Record<string, number>>(viewedKey(me), {});
+    if (cur[s.id] === now) {
+      delete cur[s.id];
+      kv.setItem(viewedKey(me), JSON.stringify(cur));
+    }
+  };
+  void sendFootprint(rumor, s.pubkey, [
+    ["k", String(STORY_VIEW_KIND)],
+    ["expiration", String(now + VIEW_EXPIRE_SEC)],
+  ])
+    .then((ok) => (ok ? undefined : undo()))
+    .catch(undo);
 }
 
 // ─── 親しい友達だけのけむり（端末に覚えておく。開き直しても 24 時間は見られる） ───
@@ -181,6 +386,37 @@ export function receivePrivateStory(owner: string, rumor: { id?: string; pubkey:
 // ─── 始める・やめる ───────────────────────────────────
 
 let closeSub: NDKSubscription | null = null;
+/** 署名者ができる前に届いた親しい友達の一覧（開けないので、署名者ができたら開く） */
+let waitingClose: NDKEvent | null = null;
+
+/** 届いた親しい友達の一覧を開いて置く。署名者がまだなければ待たせる（空の一覧と決めつけない） */
+async function takeCloseFriends(owner: string, e: NDKEvent) {
+  const prev = useStories.getState().closeEvent;
+  if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+  if (e.content && ndk.signer?.pubkey !== owner) {
+    if (!waitingClose || (waitingClose.created_at ?? 0) < (e.created_at ?? 0)) waitingClose = e;
+    return;
+  }
+  const list = await readCloseFriends(owner, e).catch(() => null);
+  if (useStories.getState().owner !== owner) return;
+  // 開けなかった（署名アプリが答えない など）ときも待たせる。署名者が変わったらもう一度開く
+  if (list === null) {
+    if (!waitingClose || (waitingClose.created_at ?? 0) < (e.created_at ?? 0)) waitingClose = e;
+    return;
+  }
+  const now = useStories.getState().closeEvent;
+  if (now && (now.created_at ?? 0) >= (e.created_at ?? 0)) return;
+  useStories.setState({ closeEvent: e, closeFriends: list });
+}
+
+/** 署名者ができた・変わったときに呼ぶ（Services）。待たせていた親しい友達の一覧を開く */
+export function signerReadyForStories() {
+  const { owner } = useStories.getState();
+  const e = waitingClose;
+  if (!owner || !e || ndk.signer?.pubkey !== owner) return;
+  waitingClose = null;
+  void takeCloseFriends(owner, e);
+}
 
 export function startStories(owner: string) {
   if (useStories.getState().owner === owner) return;
@@ -188,23 +424,44 @@ export function startStories(owner: string) {
   const now = nowSec();
   const saved = readJson<Story[]>(closeKey(owner), []).filter((s) => s && s.expires > now);
   const seen = readJson<Record<string, true>>(seenKey(owner), {});
-  useStories.setState({ owner, byId: Object.fromEntries(saved.map((s) => [s.id, s])), seen, closeFriends: null, closeEvent: null });
+  const archive = readJson<unknown>(archiveKey(owner), []);
+  useStories.setState({
+    owner,
+    ...EMPTY,
+    byId: Object.fromEntries(saved.map((s) => [s.id, s])),
+    seen,
+    muted: readJson<Record<string, true>>(mutedKey(owner), {}),
+    views: readJson<StoriesState["views"]>(viewsKey(owner), {}),
+    archive: Array.isArray(archive) ? (archive as Story[]).filter((s) => s && typeof s.id === "string" && typeof s.createdAt === "number") : [],
+  });
+  // 一覧がないとわかったら（読み終わって、届いたものを開き終わり、開くのを待っているものもない）空にする。
+  // 届いた一覧を開く前に空と決めると、空のまま選んだときに前の一覧を上書きしてしまう
+  let busy = 0;
+  let eosed = false;
+  const settle = () => {
+    if (!eosed || busy > 0 || waitingClose || useStories.getState().owner !== owner) return;
+    if (useStories.getState().closeFriends === null) useStories.setState({ closeFriends: [] });
+  };
   closeSub = ndk.subscribe(
     { kinds: [CLOSE_FRIENDS_KIND], authors: [owner], "#d": [CLOSE_FRIENDS_D] },
     {
       closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-      onEvent: (e) =>
-        void verified(e).then(async (ok) => {
-          if (!ok || e.pubkey !== owner || useStories.getState().owner !== owner) return;
-          const prev = useStories.getState().closeEvent;
-          if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
-          const list = await readCloseFriends(owner, e).catch(() => null);
-          if (useStories.getState().owner !== owner || list === null) return;
-          useStories.setState({ closeEvent: e, closeFriends: list });
-        }),
+      onEvent: (e) => {
+        busy++;
+        void verified(e)
+          .then((ok) => {
+            if (!ok || e.pubkey !== owner || useStories.getState().owner !== owner) return;
+            return takeCloseFriends(owner, e);
+          })
+          .finally(() => {
+            busy--;
+            settle();
+          });
+      },
       onEose: () => {
-        if (useStories.getState().owner === owner && useStories.getState().closeFriends === null) useStories.setState({ closeFriends: [] });
+        eosed = true;
+        settle();
       },
     },
   );
@@ -213,13 +470,13 @@ export function startStories(owner: string) {
 export function stopStories() {
   closeSub?.stop();
   closeSub = null;
-  useStories.setState({ owner: null, byId: {}, seen: {}, closeFriends: null, closeEvent: null });
+  waitingClose = null;
+  useStories.setState({ owner: null, ...EMPTY });
 }
 
-/** ログアウトで、端末に覚えた親しい友達だけのけむりと「見た」の記録を消す */
+/** ログアウトで、端末に覚えたけむり（親しい友達だけのもの・記録・見た人・ミュート・選んだ人）と「見た」の記録を消す */
 export function forgetStories(owner: string) {
-  kv.removeItem(closeKey(owner));
-  kv.removeItem(seenKey(owner));
+  for (const key of [closeKey, seenKey, mutedKey, viewsKey, archiveKey, chosenKey, viewedKey]) kv.removeItem(key(owner));
 }
 
 export function markStorySeen(id: string) {
@@ -311,11 +568,12 @@ export function watchPublicStories(authors: string[]): () => void {
 
 export type StoryRing = { pubkey: string; stories: Story[]; unseen: boolean; close: boolean };
 
-/** けむりを人ごとにまとめる（まだ見ていない人を先に、新しい順） */
-export function useStoryRings(authors: Set<string> | null): StoryRing[] {
+/** けむりを人ごとにまとめる（まだ見ていない人を先に、新しい順）。withMuted：けむりをミュートした人も入れる（その人のけむりを開いたとき） */
+export function useStoryRings(authors: Set<string> | null, withMuted = false): StoryRing[] {
   const byId = useStories((s) => s.byId);
   const seen = useStories((s) => s.seen);
   const owner = useStories((s) => s.owner);
+  const storyMuted = useStories((s) => s.muted);
   const muted = useMutedPubkeys();
   // 消した投稿・偽の署名だとわかった投稿のけむりは出さない
   const deleted = useDeleted((s) => s.ids);
@@ -325,6 +583,7 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
     for (const s of Object.values(byId)) {
       if (s.expires <= now) continue;
       if (s.pubkey !== owner && muted.has(s.pubkey)) continue;
+      if (!withMuted && Object.hasOwn(storyMuted, s.pubkey)) continue;
       if (deleted[s.note ?? s.id]) continue;
       // 親しい友達だけのけむりも、フォローしている人のものだけ（知らない人に全画面のけむりを送り込ませない）
       if (authors && !authors.has(s.pubkey) && s.pubkey !== owner) continue;
@@ -335,7 +594,7 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
     return [...groups]
       .map(([pubkey, stories]) => {
         stories.sort((a, b) => a.createdAt - b.createdAt);
-        return { pubkey, stories, unseen: stories.some((s) => !seen[s.id]), close: stories.some((s) => s.close) };
+        return { pubkey, stories, unseen: stories.some((s) => !seen[s.id]), close: stories.some((s) => s.close && s.audience !== "chosen") };
       })
       .sort((a, b) => {
         if (a.pubkey === owner) return -1;
@@ -343,7 +602,7 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
         if (a.unseen !== b.unseen) return a.unseen ? -1 : 1;
         return b.stories[b.stories.length - 1].createdAt - a.stories[a.stories.length - 1].createdAt;
       });
-  }, [byId, seen, owner, authors, muted, deleted]);
+  }, [byId, seen, owner, authors, muted, deleted, storyMuted, withMuted]);
 }
 
 // ─── 上げる・消す ─────────────────────────────────────
@@ -351,8 +610,15 @@ export function useStoryRings(authors: Set<string> | null): StoryRing[] {
 /** けむりの写真。親しい友達だけのものは暗号化して置いたもの（key・nonce） */
 export type StoryMedia = { url: string; mime: string; sha256?: string; width?: number; height?: number; key?: string; nonce?: string };
 
-function storyTags(media: StoryMedia | undefined, at: number): string[][] {
-  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + STORY_SEC)], ["alt", "けむり（24 時間で消えるストーリー）"]];
+/** けむりの見た目と紹介する投稿・消えるまでの時間 */
+export type StoryOptions = { bg?: string; size?: StoryTextSize; quote?: { id: string; author?: string }; hours?: number };
+
+function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions = {}): string[][] {
+  const hours = Math.min(Math.max(opt.hours ?? 24, 1), 24);
+  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + hours * 3600)], ["alt", "けむり（24 時間で消えるストーリー）"]];
+  if (opt.quote && HEX.test(opt.quote.id)) tags.push(opt.quote.author && HEX.test(opt.quote.author) ? ["q", opt.quote.id, "", opt.quote.author] : ["q", opt.quote.id]);
+  if (!media && opt.bg && STORY_BGS.some((b) => b.id === opt.bg)) tags.push([BG_TAG, opt.bg]);
+  if (!media && opt.size) tags.push([SIZE_TAG, opt.size]);
   if (media) {
     const im = ["imeta", `url ${media.url}`, `m ${media.mime}`];
     if (media.sha256) im.push(`x ${media.sha256}`);
@@ -364,10 +630,10 @@ function storyTags(media: StoryMedia | undefined, at: number): string[][] {
 }
 
 /** みんなに見えるけむりを上げる */
-export async function postPublicStory(text: string, media?: StoryMedia): Promise<void> {
+export async function postPublicStory(text: string, media?: StoryMedia, opt?: StoryOptions): Promise<void> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   const at = nowSec();
-  const ev = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags: storyTags(media, at), created_at: at });
+  const ev = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags: storyTags(media, at, opt), created_at: at });
   await signEvent(ev);
   await publishFast(ev);
   const s = parseStory(ev.rawEvent() as Parameters<typeof parseStory>[0]);
@@ -378,15 +644,31 @@ export async function postPublicStory(text: string, media?: StoryMedia): Promise
  * 親しい友達だけのけむり。中身（rumor）を作って返す（送るのは DM の送り方で、dm/store.ts の sendPrivateStory）。
  * rumor には宛先の p タグを入れない（受け取った人どうしに、ほかの友達がわからないように）
  */
-export function buildPrivateStory(owner: string, text: string, media?: StoryMedia): NDKEvent {
+export function buildPrivateStory(owner: string, text: string, media?: StoryMedia, opt?: StoryOptions & { chosen?: boolean }): NDKEvent {
   const at = nowSec();
-  const rumor = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags: storyTags(media, at), created_at: at, pubkey: owner });
+  const tags = storyTags(media, at, opt);
+  if (opt?.chosen) tags.push([AUDIENCE_TAG, "chosen"]);
+  const rumor = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags, created_at: at, pubkey: owner });
   rumor.id = rumor.getEventHash();
   return rumor;
 }
 
-export function rememberOwnPrivateStory(owner: string, rumor: NDKEvent) {
-  receivePrivateStory(owner, rumor.rawEvent() as Parameters<typeof parseStory>[0]);
+/** 自分の封をしたけむりを手元に置く（届けた人 to も覚える。見せた人の一覧に使う） */
+export function rememberOwnPrivateStory(owner: string, rumor: NDKEvent, to: string[] = []) {
+  const s = parseStory(rumor.rawEvent() as Parameters<typeof parseStory>[0], true);
+  if (!s || useStories.getState().owner !== owner) return;
+  put([{ ...s, to: to.slice(0, MAX_CHOSEN) }]);
+  savePrivate(owner);
+}
+
+/** 記録のけむりを、もう一度みんなに上げる（みんなに上げたものだけ。封をして届けたものを公開にしない） */
+export async function repostStory(s: Story): Promise<void> {
+  if (s.close || s.image?.key) throw new Error("親しい友達・選んだ人だけのけむりは、みんなに上げ直せません");
+  const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
+  const media: StoryMedia | undefined = s.image
+    ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
+    : undefined;
+  await postPublicStory(s.text, media, { bg: s.bg, size: s.size, quote: s.quote ? { id: s.quote } : undefined });
 }
 
 /** 自分のけむりを消す（みんなのものは削除のイベント、親しい友達のものは手元から） */
@@ -404,6 +686,7 @@ export async function deleteStory(s: Story): Promise<void> {
     return { byId };
   });
   if (owner && s.close) savePrivate(owner);
+  removeFromArchive(s.id);
 }
 
 // ─── 親しい友達の一覧 ─────────────────────────────────

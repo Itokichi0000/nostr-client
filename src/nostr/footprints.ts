@@ -135,7 +135,7 @@ export function forgetFootprints(owner: string) {
 }
 
 /** 署名の確認（Face ID・Touch ID・パスワード・署名アプリ）を出さずに署名できるか */
-function signsWithoutAsking(): boolean {
+export function signsWithoutAsking(): boolean {
   const s = ndk.signer;
   if (s instanceof NDKPrivateKeySigner) return true;
   if (s instanceof NDKBiometricKeySigner) return s.ready;
