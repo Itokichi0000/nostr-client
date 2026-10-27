@@ -756,26 +756,29 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
 
 **入れる（入れ直す）**
 
-5. ターミナルで、このフォルダーに入って実行する
+5. iPhone を Mac につないでロックを外し、ターミナルでこのフォルダーに入って実行する
    ```sh
-   git pull
-   npm install
-   npx expo prebuild --platform ios --clean
-   npx expo run:ios --device --configuration Release
+   bash scripts/iphone.sh
    ```
-   - つないだ iPhone を選ぶ。初回は 10 分ほどかかります
-   - `--configuration Release` を付けると、アプリの中にプログラムがまるごと入るので、**Mac がなくても外で使えます**（付けないと Mac で `npx expo start` を動かしている間しか開けない「開発用」になります）
-   - `prebuild --clean` は、アプリ名・アイコン・入れた部品が変わったときに必要です。迷ったら毎回付けて大丈夫です
+   - main の最新を取ってきて、部品を入れ、iOS のプロジェクトを作り直し（`expo prebuild --clean`）、つないでいる iPhone に Release で入れるところまで、1 回で行います。初回は 10 分ほどかかります
+   - 先に Mac の準備（Xcode・Node.js・CocoaPods・署名の証明書）と、つないでいる iPhone を確かめ、足りないものがあれば何をすればよいかを日本語で出して止まります。iPhone が何台もつながっていれば、番号で選びます
+   - Release で入れるので、アプリの中にプログラムがまるごと入り、**Mac がなくても外で使えます**
+   - ほかのブランチで入れるとき：`bash scripts/iphone.sh <ブランチ名>`。手元のコードのまま入れるとき：`bash scripts/iphone.sh --here`
+   - `.env` に通知サーバーの URL（`EXPO_PUBLIC_NOTIFY_SERVER_URL`）があって、無料の Apple ID で入れるとき：`bash scripts/iphone.sh --no-push`（プッシュ通知の権限を外して作ります。通知は ntfy で受け取る）
+   - 入れ終わると、設定 → アプリの情報 の「build」に、作ったコードの番号（例：`db622a4`）が出ます
+   - スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform ios --clean` → `npx expo run:ios --device --configuration Release` の順に実行します
 6. 初めて開くときに「信頼されていないデベロッパ」と出たら、iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」
 
 **うまくいかないとき**
 
 | 出たメッセージ | すること |
 | --- | --- |
-| Signing requires a development team / No profiles for … | `ios/Noroshi.xcworkspace` を Xcode で開き、左の「Noroshi」→「Signing & Capabilities」→ Team を「(Personal Team)」にして、もう一度 5 を実行 |
+| Signing requires a development team / No profiles for … / No code signing certificates | Xcode の「Settings → Accounts」で Apple ID を選び、「Manage Certificates…」→ 左下の「＋」→「Apple Development」を作って、もう一度 5 を実行（署名は `expo run:ios` が証明書から自動で設定します） |
 | …is not available / Failed to register bundle identifier | Bundle ID がほかの人と重なっています。`.env` に `IOS_BUNDLE_ID=com.自分の名前.noroshi` のように書いて、もう一度 5 を実行 |
-| Personal development teams do not support the Push Notifications capability | `.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にして、もう一度 5 を実行（空のときは通知の権限を外してビルドします。通知は ntfy で受け取る） |
+| Personal development teams do not support the Push Notifications capability | `bash scripts/iphone.sh --no-push` で入れ直す（`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にしても同じ。通知は ntfy で受け取る） |
 | 7 日たってアプリが開かなくなった | もう一度 5 を実行（上書きで入るので、ログインや設定はそのまま） |
+| iPhone が見つかりません | ケーブルでつないでロックを外す・「このコンピュータを信頼」・デベロッパモードをオン（Xcode の「Window → Devices and Simulators」で一度選ぶと、デベロッパモードの項目が出てきます） |
+| The maximum number of apps for free development profiles has been reached | 無料の Apple ID で入れられるのは 3 つまで。Xcode で入れたほかのアプリを iPhone から消す |
 
 - アプリを消してから入れ直すと、ログインや DM の記録も消えます。入れ直しは上書きで
 - 2 回目からはケーブルなしでも入れられます：Xcode の「Window → Devices and Simulators」で iPhone を選び「Connect via network」にチェック（同じ Wi-Fi のとき）
