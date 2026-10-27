@@ -344,7 +344,7 @@ export default function AlertsScreen() {
                         ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
                         : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
                     }
-                    action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push("/settings") } : undefined}
+                    action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
                   />
                 )
               ) : (

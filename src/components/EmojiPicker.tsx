@@ -117,7 +117,9 @@ const EMOJI_IDS = new Set(EMOJI_CATEGORIES.map((c) => c.id));
  * 絵文字ピッカー（Misskey と同じ並び）：検索、よく使う、最近、文字スタンプ、のろしスタンプ、自分のスタンプ（NIP-30）、Unicode。
  * 見出しを押すとたたむ。下のアイコンでその見出しまで移る
  */
-export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: EmojiChoice) => void; selected?: string; height?: number }) {
+export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { onPick: (c: EmojiChoice) => void; selected?: string | string[]; height?: number }) {
+  // 自分がもう付けているもの（いくつでも）
+  const chosen = new Set(Array.isArray(selectedIn) ? selectedIn : selectedIn ? [selectedIn] : []);
   const customs = useMyLists((s) => s.emojis);
   const recents = usePrefs((s) => s.recentEmojis);
   const [query, setQuery] = useState("");
@@ -170,7 +172,7 @@ export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: Em
               accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? "❤️ いいね" : c.label}
               onPress={() => onPick(c)}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-              className={`h-[44px] flex-1 items-center justify-center rounded-[10px] ${selected === c.label ? "bg-soft" : ""}`}
+              className={`h-[44px] flex-1 items-center justify-center rounded-[10px] ${chosen.has(c.label) ? "bg-soft" : ""}`}
             >
               <EmojiGlyph choice={c} size={c.stamp ? 30 : 24} />
             </Pressable>
@@ -183,7 +185,7 @@ export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: Em
           results.length > 0 ? (
             <View className="flex-row flex-wrap pt-[6px]">
               {results.map((c, i) => (
-                <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={selected === c.label} />
+                <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} />
               ))}
             </View>
           ) : (
@@ -200,7 +202,7 @@ export function EmojiPicker({ onPick, selected, height = 360 }: { onPick: (c: Em
                 {open ? (
                   <View className="flex-row flex-wrap">
                     {s.list.map((c, i) => (
-                      <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={selected === c.label} />
+                      <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} />
                     ))}
                     {s.id === "custom" ? <AddStampCell /> : null}
                   </View>

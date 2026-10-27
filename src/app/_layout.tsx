@@ -81,6 +81,7 @@ function Shell() {
             <Stack.Screen name="highlights" />
             <Stack.Screen name="constellation" />
             <Stack.Screen name="settings" />
+            <Stack.Screen name="look" />
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
             <Stack.Screen name="dm/new-group" />
@@ -94,6 +95,8 @@ function Shell() {
             <Stack.Screen name="events" />
             <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
+            <Stack.Screen name="story-archive" />
+            <Stack.Screen name="badges" />
             <Stack.Screen name="close-friends" />
             <Stack.Screen name="map/[id]" />
             <Stack.Screen name="discover" />

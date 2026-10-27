@@ -16,13 +16,17 @@ export type NoteStats = {
   /** 自分のリポスト（取り消すときに消すイベント） */
   myRepostId?: string;
   zappedByMe: boolean;
-  /** 自分のリアクション（取り消すときに消すイベント）と、その中身（+ や絵文字） */
-  myReactionId?: string;
-  myReaction?: string;
+  /**
+   * 自分のリアクション：表示の中身（♥ や :shortcode:）ごとに、取り消すときに消すイベントと送った中身。
+   * 1 つの投稿にいくつも付けられる（Nostr の kind 7 は 1 つずつのイベントなので、同じ投稿に何個でも出せる）
+   */
+  mine: Record<string, { id?: string; content: string }>;
   /** リアクションの中身ごとの数（+ は ♥ として数える） */
   emojis: Record<string, number>;
   /** カスタム絵文字のリアクション（:shortcode:）の画像 */
   emojiUrls: Record<string, string>;
+  /** リアクションの中身ごとの、押した人（自分のほか、先に届いた 4 人まで）。「押した人の顔」の表示に使う */
+  emojiBy: Record<string, string[]>;
 };
 
 const EMPTY: NoteStats = {
@@ -33,9 +37,14 @@ const EMPTY: NoteStats = {
   likedByMe: false,
   repostedByMe: false,
   zappedByMe: false,
+  mine: {},
   emojis: {},
   emojiUrls: {},
+  emojiBy: {},
 };
+
+/** 自分のリアクションの中身（表示用。新しく付けた順） */
+export const myLabels = (s: NoteStats): string[] => Object.keys(s.mine ?? {});
 
 /** 盛り上がりの点（ハイライト・右の列の話題）。Zap は額が大きくても点が伸びすぎないように平方根にする */
 export function heat(s: NoteStats | undefined): number {
@@ -54,6 +63,9 @@ export function reactionLabel(content: string): string {
 
 /** 数の表に足す（「constructor」などの名前のリアクションで、Object の持ち物を数に混ぜない） */
 const countOf = (table: Record<string, number>, key: string) => (Object.hasOwn(table, key) ? table[key] : 0);
+
+/** 押した人を覚えておく数（リアクションの中身ごと） */
+const FACES = 4;
 
 type StatsState = { byId: Record<string, NoteStats> };
 
@@ -83,7 +95,7 @@ function draft(id: string): NoteStats {
   let cur = pending[id];
   if (!cur) {
     const base = useStatsStore.getState().byId[id] ?? EMPTY;
-    cur = { ...base, emojis: { ...base.emojis }, emojiUrls: { ...base.emojiUrls } };
+    cur = { ...base, emojis: { ...base.emojis }, emojiUrls: { ...base.emojiUrls }, emojiBy: { ...base.emojiBy } };
     pending[id] = cur;
   }
   return cur;
@@ -219,10 +231,13 @@ function apply(event: NDKEvent, me: string | null) {
           cur.emojis[label] = countOf(cur.emojis, label) + 1;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
           if (custom && isHttpUrl(custom[2])) cur.emojiUrls[label] = custom[2];
-          if (event.pubkey === me) {
+          if (event.pubkey !== me && label !== "__proto__") {
+            const by = Object.hasOwn(cur.emojiBy, label) ? cur.emojiBy[label] : [];
+            if (by.length < FACES && !by.includes(event.pubkey)) cur.emojiBy[label] = [...by, event.pubkey];
+          }
+          if (event.pubkey === me && label !== "__proto__") {
             cur.likedByMe = true;
-            cur.myReactionId = event.id;
-            cur.myReaction = event.content;
+            cur.mine = { ...cur.mine, [label]: { id: event.id, content: event.content } };
           }
           break;
         }

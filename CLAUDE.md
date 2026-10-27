@@ -1136,6 +1136,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - FlashList は `ListGuard` で包む（10-27）。`ListGuard` は Web 版で、ほかの画面・タブを開いているあいだ中身を React の `Activity`（hidden）で止める。隠れた FlashList は高さ 0 で全部の行を描いていた。新しい一覧も `ListGuard` で包めばこれが効く
+- 隠れているあいだ（Activity）は FlashList が「捨てた」状態になり、そのまま一覧が減ると、もうない行の keyExtractor を呼んでエラーの画面になっていた（2026-10-27 本人の報告、Mac アプリ）。`lib/flashListFix.ts`（`ListGuard` が読み込む）が直している。FlashList を上げたら、自動の確認「隠れた通知の一覧が減っても」が通るかを見る
 - 一覧の行・小さなボタンに、ぼかした影（`boxShadow` の blur）を付けない。線で区切る。ステッカーの形の影（ぼかしなし）は、選んだ人だけ
 - 同じ投稿をいくつもの購読で聞き続けない。けむりの写真の投稿は `watchPublicStories` が 3 分ごとに読み、あいだは `useHomeDigest`（ホームの「フォロー」に届いたもの）を使う
 - 重さを調べるとき：`npm run soak:outbox -- --minutes=3 --maps --rate=3 --follows=300 --relays=20 --profile=…` と `SOAK_SHOTS=フォルダ`（30 秒ごとの画面と URL）。部品の数がはねたら、その時の画面を見る
@@ -1150,7 +1151,80 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - iPhone で、DM の「画像をコピー」が使えるか（expo-clipboard の画像のコピー）
 - 投稿画面（パソコン）の道具の名前・並びが使いやすいか
 
-### 10-43. 広場：歩いて話しかける SNS（2026-10-27、ブランチ `claude/sweet-brown-ycpryj`）
+### 10-43. 投稿・スタンプ・リポストの見た目を選べるように・設定を分けた（2026-10-27）
+
+本人の依頼「投稿の表示・スタンプの表示・RT の表示など細かい UI をもっと魅力的に、候補を」→ 案を 3 枚の画像（それぞれ 4 案）で出した →「全て実装して細かくユーザーが設定できるように。オプションが多くなってきたので、選びやすいように、情報量が多くなりすぎないように」。内容は README の「投稿・スタンプ・リポストの見た目を選べるように・設定を分けた」。途中で本人から Mac アプリのエラーの画面（reading 'key'）が届き、先に直して push した（10-42 の決まりに追記）。
+
+- 選べるもの・組み合わせ・初期値は `theme/postLook.ts`（`POST_LAYOUTS`・`REACTION_STYLES`・`REPOST_STYLES`・`LOOK_PRESETS`）。設定は `prefs.postLayout`・`prefs.reactionStyle`・`prefs.repostStyle`、まとめて変えるのは `setPostLook`
+- 並べ方は `NoteRow.tsx` の `ListBody`（`NameLine` の `look`・`LetterHead`）。スタンプは `note/ReactionChips.tsx`（`ReactionGlyph` もここ。NoteRow から再び export している）。リポストは `note/RepostHeads.tsx` と `NoteRow.tsx` の `RepostLayout`
+- 押した人の顔のために、`stats.ts` の `NoteStats.emojiBy`（中身ごとに、自分のほか先に届いた 4 人まで）を足した
+- 設定の画面（`/look`、`app/look.tsx`）：上に見本（`settings/LookPreview.tsx`。本物の部品で描く。見本の人の名前と反応の数は、開いているあいだだけ置き場に入れて閉じたら消す）、下に選び方（`settings/LookPickers.tsx`）
+- 設定は `settings.tsx` の `SECTIONS`。はじめは一覧（`SettingsMenu`）だけ、`/settings?section=<id>` でそのまとまりだけを開く
+
+同じことを起こさないための決まり：
+
+- 設定を足すときは、どれかのまとまり（`SECTIONS`）に入れる。新しいまとまりを足すときは `SECTIONS` に 1 行足して `{show("<id>") ? (…) : null}` で包む。ほかの画面から設定へ送るときは `router.push({ pathname: "/settings", params: { section } })`
+- 選ぶものが多い設定は、全部の説明を並べない。名前の札を横に並べ、選んでいるものの説明だけを 1 行出す（`LookPickers.tsx` の `Choice`）。組み合わせを先に出す
+- 選ぶ札（role="radio"）は `aria-checked` も付ける（react-native-web は `accessibilityState` の checked を Pressable で出さない）。自動の確認は `getByRole("radio", { name: "<見出し>：<名前>" })`
+- 投稿の下のボタンの数は `compactNumber`（2.1k）。`formatNumber`（2,100）はスレッドの主役の数の行など、幅のあるところだけ
+- 見本など、本物の部品に作りものの投稿を渡すときは、押せないように `pointerEvents="none"` で包み、置き場に入れたものは閉じたら消す
+- 自動の確認に「投稿の見た目：組み合わせ・並べ方・スタンプ・リポストを、見本を見ながら選べる」を足した。見回りは `TOUR_ROUTES="/,/look" TOUR_PREFS='{"postLayout":"letter",…}'`
+
+【要確認】：
+
+- 初めの組み合わせ（ぽかぽか：名前にマーカー・ぷっくり泡・けむりのリレー）でよいか
+- iPhone で、便箋の罫線が出るか（出なければ、ただの地になる）。ステッカー・吹き出しの形が崩れないか
+- 押した人の顔・まとめて 1 行は、押した人のプロフィールを読みに行く。反応の多い投稿が並んでも重くならないか
+- 設定の一覧の分け方（見た目と操作・アカウントと通知・リレー・そのほか）で探しやすいか
+
+### 10-44. けむり（ストーリー）の充実（2026-10-27）
+
+本人の依頼「ストーリー機能周りの実装、UIUX をもっと充実させて。公開する人を選べるとか、その他細かいアイディアも」。案を出して、本人が選んだもの（見せる人：その場で人を選ぶ／見た人の一覧・作る画面の作り直し・見る画面の充実・記録と投稿の紹介）を作った。内容は README の「けむり（ストーリー）を充実させた」。ライブラリは足していない。
+
+同じ不具合を作らないための決まり：
+
+- けむりの見た目は `theme/storyLook.ts`（`STORY_BGS`・`STORY_TEXT_SIZES`・`STORY_HOURS`）。タグは `noroshi-bg`・`noroshi-size`（写真のけむりには付けない）、紹介は `q`、選んだ人だけは rumor の `["noroshi-audience","chosen"]`。読むのは `parseStory` だけ（知らない値は捨てる）
+- けむりの中身は `components/story/StoryBody.tsx` 1 か所（見る画面・上げる画面の見本・記録）。押す場所（前・次）は中身の**下**に置き、中身は紹介のカードのほかを `pointerEvents="none"` にする（カードを押せるように）
+- 「見ました」は `stories.ts` の `sendStoryView`（kind `STORY_VIEW_KIND` = 2772。通知サーバーの `server/src/format.js` と同じ値）。足あとと同じく `signsWithoutAsking` のときだけ、`sendFootprint` で送る。受け取りは `dm/store.ts` の `decryptOne` → `receiveStoryView`。自分のけむりが届く前に開いても落とさない（数を超えたら、記録にあるけむりのものを残す）
+- 封をしたけむりを公開しない：記録の「もう一度上げる」は `close` でないものだけ（`repostStory` も断る）
+- けむりのミュート（`setStoryMuted`）は端末の中だけ。`useStoryRings(authors, withMuted)`：ホームの列は除き、その人のけむり・プロフィールを開いたときは入れる
+- 親しい友達の一覧は、署名者ができるまで開かずに待たせる（`waitingClose`・`signerReadyForStories`。Services が署名者の変化で呼ぶ）。開けないうちに `closeFriends` を `[]` にしない（空のまま選ぶと、前の一覧を上書きする）
+- 自分のけむりの記録（`archive`）・見た人（`views`）・ミュート・前回選んだ人・送った「見ました」は、アカウントごとに端末へ置き、`forgetStories` で消す
+- 下から出す人の一覧は `components/story/PeopleSheet.tsx`（行ごとに名前を読む。開いたときの名前で固めない）
+- 自動の確認に「選んだ人だけ・地の色・時間・紹介・記録」「写真 2 枚を続けて上げる」「見た人・絵文字の返事・ミュート」を足した
+
+【要確認】：
+
+- iPhone で、上げる画面の見本の大きさ（高さ 420）・写真の並び・地の色の丸が押しやすいか（確かめたのは Web 版だけ）
+- 「見た人」は秘密鍵でログインしている人の分だけ（Clave・ブラウザ拡張の人は、見るたびに確認が出るので送らない）。それでよいか
+- 記録の「もう一度上げる」は、みんなに上げたものだけ。親しい友達のけむりも、同じ相手にもう一度送れるようにしたいか
+- すぐ送れる絵文字（🔥😂😮😢👏😍）の並びは好みに合うか
+
+### 10-45. プロフィールの編集・バッジ・スタンプをいくつも（2026-10-27）
+
+本人の依頼「プロフィールの編集ページの UI と UX を、ほかの SNS も参考に底上げ」。案（見たまま編集する上部・入力の手助け・見え方の確認・項目を足す）をすべて選び、「バッジ機能も」と足された（10-34 でやめたパスポートを、プロフィールの編集とメニュー「バッジを贈る」に作り直した）。途中で「投稿へのスタンプは複数つけられるように」も足された。内容は README の「プロフィールの編集を作り直した・バッジ・スタンプをいくつも付ける」。ライブラリは足していない。
+
+同じ不具合を作らないための決まり：
+
+- プロフィールの編集（`app/profile-edit.tsx`）の部品は `components/profileEdit/`（`EditHeader`・`Field`・`Card`・`BadgeShelf`・`ProfilePreview`）。項目を足すときは `KEYS`（kind 0 の文字の項目）か、誕生日・ボットのように `publish` で書き足す。保存の直前に取り直した kind 0 に重ねる（知らない項目・タグを消さない）
+- 誕生日・ボットを読むのは `lib/profileExtras.ts`（`parseBirthday`・`isBot`）だけ。他人が書いた形を確かめる
+- 写真の切り取り：`pickMedia({ crop: [w, h] })`（iPhone は正方形だけ選ぶ画面で切り取れる。ほかの比は切り取らない）と `uploadMedia(…, { aspect, maxWidth })`（Web 版は `cropOnWeb` で真ん中を切り取る）
+- 画像の URL の確かめは `isMediaUrl`（開発のテスト用リレーのときだけ localhost の http も通す。自動の確認の画像サーバーのため）
+- バッジは `nostr/badges.ts`。飾る一覧（kind 30008）は `saveProfileBadges(current, shown, received, removed)` で並びごと書く。定義を読めなかったバッジは、外すと決めたもの以外は残す。土台にする一覧は `verified()` を通したいちばん新しいもの（10-33 の決まり）。新しくもらったものの印は `badgesSeenAt` / `markBadgesSeen`、ログアウトで `forgetBadges`
+- 人を選ぶ画面は `components/story/PeoplePicker.tsx`（`title`・`max`・`doneLabel` を渡す。けむりとバッジで使う）
+- **自分のリアクションは中身ごと**（`NoteStats.mine`：表示の中身 → イベントの id と送った中身）。`reactTo` は足すだけ（同じ中身は何もしない・12 個まで）、`unreact(target, label)` はその 1 つ、label なしは全部（1 つの kind 5 に e タグを並べる）。付け替えのために先に取り消さない。`likedByMe` は「1 つでも付けているか」
+- `TextField` は `ref` を受け取る（React 19 の ref は props）
+- 自動の確認に「プロフィールの編集」「バッジ：飾る・作って贈る」「スタンプはいくつも付けられ、付けたものだけを取り消せる」を足した。「＋ の長押し」の確認は、もう一度長押しで取り消す形に直した
+
+【要確認】：
+
+- iPhone で、アイコンの写真を選ぶと正方形の切り取りの画面が出るか。バナーは切り取らずに上がる（表示は 3:1 に収める）。Android は両方とも切り取りの画面が出るか
+- NIP-05・ライトニングアドレスの確かめが、公開のサーバー（自分のドメイン・Wallet of Satoshi・Alby など）で ✓ になるか（作業環境からは公開のサーバーにつながらない）
+- 誕生日の札（当日は「今日が誕生日 🎉」）・ボットの札が、ほかのクライアントで書いた誕生日でも出るか（NIP-24 の形でないものは出さない）
+- スタンプをいくつも付けたとき、ほかのクライアント（nostter・Amethyst・Misskey 連携）でも全部が数えられるか。12 個までにしたのでよいか
+- ＋ を押すと、付けたあとも取り消しではなく選ぶ画面が開く（前は取り消し）。取り消しは、付けたものをもう一度選ぶか、投稿の下のスタンプを押す。この形でよいか
+
+### 10-46. 広場：歩いて話しかける SNS（2026-10-27、ブランチ `claude/sweet-brown-ycpryj`）
 
 本人の依頼「タイムラインを、アバターが歩き回り、近づいて話しかけられる『生きた SNS 空間』に」（Nostr Plaza）。P0（切り替え・広場・アバター・吹き出し・近づいて話しかける・Nostr への返信・会話の表示）と、P1 のうち リアクション・Zap の演出、向き合う動き、話の輪、自分の投稿の吹き出し、古い吹き出しを控えめに、話題ごとの焚き火 を作った。P2（コミュニティ別の街・部屋・着せ替え・位置の同期・3D）は作っていない。足したライブラリはない。内容は README の「広場：歩いて話しかける SNS」。
 

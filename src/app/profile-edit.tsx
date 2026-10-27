@@ -1,90 +1,145 @@
+// 自分のプロフィール（kind 0）の編集。X・Instagram・Bluesky・Misskey の編集画面にならって：
+//   - 上に本物と同じバナーとアイコン。押すと「写真を選ぶ（アイコンは正方形・バナーは 3:1 に切り取る）・URL を入れる・外す」
+//   - 項目は「基本・リンク・確認と支払い・そのほか・バッジ」に分け、NIP-05 とライトニングアドレスは打ったそばから確かめる
+//   - 「見え方」で、保存する前の内容のプロフィールを見られる。保存は右上（変えていないときは押せない）と下
+//   - 誕生日・ボット（NIP-24）、飾るバッジと並び（NIP-58 の kind 30008）も、ここで一緒に保存する
+// 保存の直前に最新の kind 0 を取り直し、このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInput } from "react-native";
 
-import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { Loading } from "@/components/Cursor";
+import { Icon } from "@/components/icons/Icon";
+import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
+import { SkeletonRows } from "@/components/Placeholders";
+import { BadgeShelf } from "@/components/profileEdit/BadgeShelf";
+import { EditHeader } from "@/components/profileEdit/EditHeader";
+import { Card, Field, type FieldStatus } from "@/components/profileEdit/Field";
+import { ProfilePreview } from "@/components/profileEdit/ProfilePreview";
 import { ScreenFrame } from "@/components/ScreenFrame";
-import { Note, Section } from "@/components/settings/parts";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
+import { isBot, parseBirthday, type Birthday } from "@/lib/profileExtras";
 import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount } from "@/nostr/account";
+import { badgesSeenAt, markBadgesSeen, saveProfileBadges, useReceivedBadges } from "@/nostr/badges";
 import { ndk } from "@/nostr/ndk";
+import { useNip05 } from "@/nostr/nip05";
 import { signAndPublishReplaceable } from "@/nostr/signers";
-import { useTheme } from "@/theme/ThemeProvider";
+import { zapProviderPubkey } from "@/nostr/wallet";
 
 const FETCH_TIMEOUT_MS = 8000;
 
-type Field = {
-  key: string;
-  label: string;
-  placeholder: string;
-  multiline?: boolean;
-  /** URL のキーボード */
-  url?: boolean;
-  /** name@domain の形（メールアドレスのキーボード） */
-  email?: boolean;
-  /** 保存の前に https:// で始まるか確かめる（画像は http や相対パスだと表示できない） */
-  https?: boolean;
+/** kind 0 の文字の項目（このアプリが書き換えるもの） */
+const KEYS = ["display_name", "name", "about", "picture", "banner", "website", "nip05", "lud16"] as const;
+type Key = (typeof KEYS)[number];
+
+/** 切り取る形と大きさ（アイコンは正方形、バナーは X・Nostr のクライアントと同じ 3:1） */
+const CROP = {
+  picture: { pick: [1, 1] as [number, number], aspect: 1, maxWidth: 800 },
+  banner: { pick: [3, 1] as [number, number], aspect: 3, maxWidth: 1500 },
 };
 
-const FIELDS: Field[] = [
-  { key: "display_name", label: "表示名", placeholder: "ましゅ〜" },
-  { key: "name", label: "ユーザー名", placeholder: "mashu" },
-  { key: "about", label: "自己紹介", placeholder: "自己紹介", multiline: true },
-  { key: "picture", label: "アイコン画像の URL", placeholder: "https://…", url: true, https: true },
-  { key: "banner", label: "バナー画像の URL", placeholder: "https://…", url: true, https: true },
-  { key: "website", label: "Web サイト", placeholder: "https://…", url: true },
-  { key: "nip05", label: "NIP-05", placeholder: "name@example.com", email: true },
-  { key: "lud16", label: "ライトニングアドレス", placeholder: "name@wallet.example", email: true },
-];
+/** 打ち終わってから少し待った値（打つたびに問い合わせない） */
+function useSettled<T>(value: T, ms = 700): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
 
-/** 文字を大きくする設定でも、入力欄の文字はこれ以上大きくしない（欄からはみ出さないように） */
-const INPUT_MAX_SCALE = 1.3;
+const NIP05_FORM = /^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+const LN_FORM = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 
-/**
- * 自分のプロフィール（kind 0）の編集。保存の直前に最新の kind 0 を取り直し、
- * このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
- */
+/** NIP-05：自分の公開鍵と結びついているか（打ち終わってから確かめる） */
+function useNip05Status(me: string, value: string): FieldStatus | null {
+  const v = useSettled(value.trim());
+  const ok = useNip05(me, v && NIP05_FORM.test(v) ? v : undefined);
+  if (!value.trim()) return { tone: "sub", text: "名前@ドメイン の形。確かめられると、名前の下に ✓ つきで出ます" };
+  if (!NIP05_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: "名前@ドメイン の形で入れてください（例：name@example.com）" };
+  if (v !== value.trim() || ok === undefined) return { tone: "sub", text: "確かめています…" };
+  if (ok) return { tone: "accent", icon: "check", text: "確かめられました。あなたの公開鍵と結びついています" };
+  if (ok === false) return { tone: "hot", icon: "close", text: "このアドレスに登録された公開鍵が、あなたのものと違います（ほかの人には ✓ なしで出ます）" };
+  return { tone: "sub", text: "確かめられませんでした（サーバーに届かないか、まだ登録されていません）" };
+}
+
+/** ライトニングアドレス：Zap（NIP-57）を受け取れるか */
+function useLightningStatus(value: string): FieldStatus | null {
+  const v = useSettled(value.trim());
+  const [st, setSt] = useState<{ for: string; result: string | null | undefined } | null>(null);
+  useEffect(() => {
+    if (!v || !LN_FORM.test(v)) return;
+    let alive = true;
+    void zapProviderPubkey(v).then((result) => alive && setSt({ for: v, result }));
+    return () => {
+      alive = false;
+    };
+  }, [v]);
+  if (!value.trim()) return { tone: "sub", text: "Zap を受け取るアドレス（例：name@walletofsatoshi.com）" };
+  if (!LN_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: "名前@ドメイン の形で入れてください" };
+  if (v !== value.trim() || st?.for !== v) return { tone: "sub", text: "確かめています…" };
+  if (typeof st.result === "string") return { tone: "accent", icon: "zap", text: "Zap を受け取れます" };
+  if (st.result === null) return { tone: "hot", icon: "close", text: "見つからないか、Zap（NIP-57）に対応していません。ふつうの送金だけ届くことがあります" };
+  return { tone: "sub", text: "確かめられませんでした（ウォレットのサーバーに届きません）" };
+}
+
+/** Web サイト：http(s):// がなければ https:// を付ける */
+function withScheme(url: string): string {
+  const v = url.trim();
+  if (!v || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
+  return `https://${v}`;
+}
+
+type Mode = "edit" | "preview";
+
 export default function ProfileEditScreen() {
-  const { colors } = useTheme();
   const me = useAccount((s) => s.pubkey);
   const [raw, setRaw] = useState<Record<string, unknown> | null>(null);
   // kind 0 のタグ（NIP-30 の絵文字、NIP-39 の外部アカウントなど）も保存し直すときに残す
   const rawTags = useRef<string[][]>([]);
   const [found, setFound] = useState<boolean | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [initial, setInitial] = useState<Record<string, string>>({});
+  // 誕生日（月・日・年を文字のまま持つ）とボット
+  const [bday, setBday] = useState({ month: "", day: "", year: "" });
+  const [initialBday, setInitialBday] = useState({ month: "", day: "", year: "" });
+  const [bot, setBot] = useState(false);
+  const [initialBot, setInitialBot] = useState(false);
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
-  // 開いたときの値（閉じるときに、変えたまま保存していないかを見る）
-  const [initial, setInitial] = useState<Record<string, string>>({});
-  // 保存の前に見つけた入力の間違い（項目ごと）
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  // 自己紹介の欄を打っているあいだは、縁をオレンジにする
-  const [aboutFocused, setAboutFocused] = useState(false);
+  const [mode, setMode] = useState<Mode>("edit");
+  const [showUrls, setShowUrls] = useState(false);
+  const urlRefs = useRef<Partial<Record<"picture" | "banner", TextInput | null>>>({});
+  const scrollRef = useRef<ScrollView>(null);
 
-  const fetchLatest = async (): Promise<{
-    content: Record<string, unknown>;
-    tags: string[][];
-    exists: boolean;
-    createdAt?: number;
-  }> => {
+  // バッジ：もらったもの・いま飾っているもの（並び）
+  const [badgeNonce, setBadgeNonce] = useState(0);
+  const received = useReceivedBadges(me, badgeNonce);
+  const [shown, setShown] = useState<string[] | null>(null);
+  const [seenAt] = useState(() => (me ? badgesSeenAt(me) : 0));
+  if (!received.loading && shown === null) setShown(received.shown);
+  const badgesChanged = shown !== null && !received.loading && shown.join(",") !== received.shown.join(",");
+  // 開いたら、もらったバッジは「見た」にする（次に開いたときは NEW を外す）
+  useEffect(() => {
+    if (!me || received.loading || received.list.length === 0) return;
+    markBadgesSeen(me, Math.max(...received.list.map((r) => r.award.created_at ?? 0)));
+  }, [me, received.loading, received.list]);
+
+  const fetchLatest = async (): Promise<{ content: Record<string, unknown>; tags: string[][]; exists: boolean; createdAt?: number }> => {
     // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）
     const event = await Promise.race([
-      ndk.fetchEvent(
-        { kinds: [NDKKind.Metadata], authors: [me!] },
-        { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false },
-      ),
+      ndk.fetchEvent({ kinds: [NDKKind.Metadata], authors: [me!] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
     ]);
     if (!event) return { content: {}, tags: [], exists: false };
@@ -106,12 +161,18 @@ export default function ProfileEditScreen() {
         setFound(exists);
         if (edited.current) return;
         const v: Record<string, string> = {};
-        for (const f of FIELDS) {
-          const value = content[f.key] ?? (f.key === "display_name" ? content.displayName : undefined);
-          v[f.key] = typeof value === "string" ? value : "";
+        for (const k of KEYS) {
+          const value = content[k] ?? (k === "display_name" ? content.displayName : undefined);
+          v[k] = typeof value === "string" ? value : "";
         }
         setInitial(v);
         setValues(v);
+        const b = parseBirthday(content.birthday);
+        const bt = { month: b?.month ? String(b.month) : "", day: b?.day ? String(b.day) : "", year: b?.year ? String(b.year) : "" };
+        setBday(bt);
+        setInitialBday(bt);
+        setBot(isBot(content.bot));
+        setInitialBot(isBot(content.bot));
       })
       .catch(() => {
         if (alive) {
@@ -126,13 +187,32 @@ export default function ProfileEditScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
 
-  const set = (key: string, value: string) => {
+  const set = (key: Key, value: string) => {
     edited.current = true;
     setValues((v) => ({ ...v, [key]: value }));
-    if (errors[key]) setErrors((e) => ({ ...e, [key]: "" }));
   };
+  const val = (k: Key) => values[k] ?? "";
 
-  const dirty = FIELDS.some((f) => (values[f.key] ?? "").trim() !== (initial[f.key] ?? "").trim());
+  // 誕生日の確かめ（月と日がそろっていれば有効。年は空でよい）
+  const birthday: Birthday | null = (() => {
+    const m = Number(bday.month);
+    const d = Number(bday.day);
+    const y = Number(bday.year);
+    if (!bday.month && !bday.day && !bday.year) return null;
+    if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(d) || d < 1 || d > new Date(2024, m, 0).getDate()) return null;
+    if (bday.year && (!Number.isInteger(y) || y < 1900 || y > new Date().getFullYear())) return null;
+    return { month: m, day: d, ...(bday.year ? { year: y } : {}) };
+  })();
+  const bdayFilled = !!(bday.month || bday.day || bday.year);
+  const bdayError = bdayFilled && !birthday;
+  const bdayChanged = bday.month !== initialBday.month || bday.day !== initialBday.day || bday.year !== initialBday.year;
+
+  const fieldsChanged = KEYS.some((k) => val(k).trim() !== (initial[k] ?? "").trim());
+  const profileChanged = fieldsChanged || bdayChanged || bot !== initialBot;
+  const dirty = profileChanged || badgesChanged;
+
+  const nip05Status = useNip05Status(me ?? "", val("nip05"));
+  const lnStatus = useLightningStatus(val("lud16"));
 
   /** 変えたまま閉じようとしたら確かめる */
   const close = () => {
@@ -143,26 +223,15 @@ export default function ProfileEditScreen() {
     ]);
   };
 
-  /** 保存の前の確認：画像の URL は https:// で始まっているか */
-  const validate = (): boolean => {
-    const next: Record<string, string> = {};
-    for (const f of FIELDS) {
-      const value = (values[f.key] ?? "").trim();
-      if (f.https && value && !/^https:\/\//i.test(value)) next[f.key] = "https:// から始まる URL を入力してください";
-    }
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
-
-  // アイコン・バナーは写真を選んで、自分の Blossom サーバーへ上げることもできる
+  // アイコン・バナー：写真を選んで切り取り、自分の Blossom サーバーへ上げる
   const mediaServer = usePrefs((s) => s.mediaServer);
-  const [uploading, setUploading] = useState<string | null>(null);
-  const upload = async (key: string) => {
+  const [uploading, setUploading] = useState<"picture" | "banner" | null>(null);
+  const upload = async (key: "picture" | "banner") => {
     try {
-      const picked = (await pickMedia()).find((m) => m.mime.startsWith("image/"));
+      const picked = (await pickMedia({ crop: CROP[key].pick })).find((m) => m.mime.startsWith("image/"));
       if (!picked) return;
       setUploading(key);
-      const up = await uploadMedia(picked, mediaServer);
+      const up = await uploadMedia(picked, mediaServer, { aspect: CROP[key].aspect, maxWidth: CROP[key].maxWidth });
       set(key, up.url);
       feedback.sent();
     } catch (e) {
@@ -172,28 +241,71 @@ export default function ProfileEditScreen() {
       setUploading(null);
     }
   };
+  const imageMenu = (key: "picture" | "banner") => {
+    const what = key === "picture" ? "アイコン" : "バナー";
+    openSheet({
+      title: what,
+      items: [
+        { label: "写真を選ぶ", icon: "image-plus", hint: key === "picture" ? "正方形に切り取ります" : "横長（3:1）に切り取ります", onPress: () => void upload(key) },
+        {
+          label: "画像の URL を入れる",
+          icon: "link",
+          onPress: () => {
+            setShowUrls(true);
+            setTimeout(() => {
+              scrollRef.current?.scrollToEnd({ animated: true });
+              urlRefs.current[key]?.focus();
+            }, 250);
+          },
+        },
+        ...(val(key) ? [{ label: `${what}を外す`, icon: "trash" as const, tone: "hot" as const, onPress: () => set(key, "") }] : []),
+      ],
+    });
+  };
+
+  /** 保存の前の確認：画像の URL は https:// で始まっているか（開発のテスト用リレーのときだけ、このパソコンの http も）・誕生日の形 */
+  const problems = (): string[] => {
+    const out: string[] = [];
+    for (const k of ["picture", "banner"] as const) {
+      const v = val(k).trim();
+      if (v && !isMediaUrl(v)) out.push(`${k === "picture" ? "アイコン" : "バナー"}の画像の URL は https:// から始めてください`);
+    }
+    if (bdayError) out.push("誕生日は、月と日をそろえて入れてください（年はなくてもかまいません）");
+    return out;
+  };
 
   const publish = async () => {
     if (!me) return;
     setBusy(true);
     try {
-      // ほかの端末で変えた内容を消さないよう、保存の直前にもう一度取り直して重ねる。
-      // 取り直せなかったときは、開いたときに読めた内容を土台にする（空から作り直さない）
-      const latest = await fetchLatest().catch(() => null);
-      const base = latest?.exists ? latest : { content: raw ?? {}, tags: rawTags.current };
-      const next: Record<string, unknown> = { ...base.content };
-      for (const f of FIELDS) {
-        const value = (values[f.key] ?? "").trim();
-        if (value) next[f.key] = value;
-        else delete next[f.key];
-      }
-      // 古いクライアント向けの displayName もそろえる
-      if ("displayName" in next || values.display_name) next.displayName = next.display_name;
-      if (!next.displayName) delete next.displayName;
+      if (profileChanged) {
+        // ほかの端末で変えた内容を消さないよう、保存の直前にもう一度取り直して重ねる。
+        // 取り直せなかったときは、開いたときに読めた内容を土台にする（空から作り直さない）
+        const latest = await fetchLatest().catch(() => null);
+        const base = latest?.exists ? latest : { content: raw ?? {}, tags: rawTags.current };
+        const next: Record<string, unknown> = { ...base.content };
+        for (const k of KEYS) {
+          const value = (k === "website" ? withScheme(val(k)) : val(k)).trim();
+          if (value) next[k] = value;
+          else delete next[k];
+        }
+        // 古いクライアント向けの displayName もそろえる
+        if ("displayName" in next || values.display_name) next.displayName = next.display_name;
+        if (!next.displayName) delete next.displayName;
+        if (birthday) next.birthday = birthday;
+        else delete next.birthday;
+        if (bot) next.bot = true;
+        else delete next.bot;
 
-      const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags });
-      await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
-      useUserProfilesStore.getState().setProfile(me, profileFromEvent(event));
+        const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags });
+        await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
+        useUserProfilesStore.getState().setProfile(me, profileFromEvent(event));
+      }
+      if (badgesChanged && shown) {
+        const removed = received.shown.filter((c) => !shown.includes(c));
+        await saveProfileBadges(received.profileList, shown, received.list, removed);
+        setBadgeNonce((n) => n + 1);
+      }
       feedback.sent();
       toast("プロフィールを保存しました");
       goBack();
@@ -206,11 +318,14 @@ export default function ProfileEditScreen() {
   };
 
   const save = () => {
-    if (!validate()) {
+    if (!dirty || busy) return;
+    const found_ = problems();
+    if (found_.length > 0) {
       feedback.error();
+      toast(found_[0], "error");
       return;
     }
-    if (found === false) {
+    if (profileChanged && found === false) {
       Alert.alert(
         "プロフィールが見つかりません",
         "リレーから今のプロフィールを読めませんでした。このまま保存すると、ここに入力した内容だけのプロフィールになります。",
@@ -219,98 +334,229 @@ export default function ProfileEditScreen() {
           { text: "保存する", onPress: publish },
         ],
       );
-    } else publish();
+    } else void publish();
   };
+
+  const saveLabel = busy ? "保存しています…" : "保存";
 
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
-        <Window title="プロフィールを編集" onClose={close}>
-          {raw === null ? (
-            <View className="p-[12px]">
-              <Loading label="今のプロフィールを読み込み中" />
-            </View>
+        <Window
+          title="プロフィールを編集"
+          onClose={close}
+          right={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="保存"
+              accessibilityState={{ disabled: !dirty || busy }}
+              disabled={!dirty || busy || uploading !== null}
+              onPress={save}
+              className={`h-[34px] items-center justify-center rounded-full px-[14px] ${dirty ? "bg-accent" : "bg-chip"}`}
+            >
+              <Txt tone={dirty ? "panel" : "sub"} className="text-[13px] font-bold">
+                {busy ? "…" : "保存"}
+              </Txt>
+            </Pressable>
+          }
+        >
+          {raw === null || !me ? (
+            <SkeletonRows count={4} />
           ) : (
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <View className="flex-row items-center gap-[12px] px-[12px] pt-[12px]">
-                {me ? <Avatar pubkey={me} size={48} border="accent" /> : null}
-                <Note>公開されるプロフィールです。画像は URL を入れるか、「写真を選ぶ」で上げられます（上げ先は設定の画像サーバー）。</Note>
+            <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24, width: "100%", maxWidth: 640, alignSelf: "center" }}>
+              {/* 編集と見え方の切り替え */}
+              <View className="flex-row gap-[4px] self-center rounded-full bg-chip p-[3px]" style={{ marginVertical: 10 }}>
+                {(
+                  [
+                    { id: "edit", label: "編集", icon: "pencil" },
+                    { id: "preview", label: "見え方", icon: "eye" },
+                  ] as const
+                ).map((t) => (
+                  <Pressable
+                    key={t.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: mode === t.id }}
+                    aria-selected={mode === t.id}
+                    accessibilityLabel={t.label}
+                    onPress={() => setMode(t.id)}
+                    className={`flex-row items-center gap-[5px] rounded-full px-[16px] py-[7px] ${mode === t.id ? "bg-panel" : ""}`}
+                  >
+                    <Icon name={t.icon} size={14} tone={mode === t.id ? "accent" : "sub"} />
+                    <Txt tone={mode === t.id ? "accent" : "sub"} className="text-[13px] font-bold">
+                      {t.label}
+                    </Txt>
+                  </Pressable>
+                ))}
               </View>
-              {FIELDS.map((f) => (
-                <Section key={f.key} title={f.label}>
-                  {f.multiline ? (
-                    <View
-                      className="min-h-[96px] flex-row rounded-[14px] px-[14px] py-[10px]"
-                      style={{
-                        // 打っているあいだは、投稿画面と同じ淡いオレンジの縁（ブラウザの黒い枠は出さない）
-                        backgroundColor: aboutFocused ? colors.panel : colors.chip,
-                        borderWidth: 1.5,
-                        borderColor: aboutFocused ? colors.accent : "transparent",
-                      }}
-                    >
-                      <TextInput
-                        underlineColorAndroid="transparent"
-                        value={values[f.key] ?? ""}
-                        onChangeText={(t) => set(f.key, t)}
-                        placeholder={f.placeholder}
-                        placeholderTextColor={colors.sub}
-                        selectionColor={colors.accent}
-                        accessibilityLabel={f.label}
-                        maxFontSizeMultiplier={INPUT_MAX_SCALE}
-                        multiline
-                        textAlignVertical="top"
-                        onFocus={() => setAboutFocused(true)}
-                        onBlur={() => setAboutFocused(false)}
-                        style={{
-                          flex: 1,
-                          color: colors.fg,
-                          fontSize: 14,
-                          lineHeight: 22,
-                          padding: 0,
-                          outlineWidth: 0,
-                          outlineStyle: "none" as never,
-                        }}
-                      />
-                    </View>
-                  ) : (
+
+              {mode === "preview" ? (
+                <View className="mx-[12px] overflow-hidden rounded-[18px] border border-line bg-panel">
+                  <ProfilePreview
+                    pubkey={me}
+                    values={{ ...values, website: withScheme(val("website")) }}
+                    birthday={birthday}
+                    bot={bot}
+                    badges={(shown ?? []).map((c) => received.list.find((r) => r.badge.coord === c)).filter((r) => !!r)}
+                  />
+                </View>
+              ) : (
+                <>
+                  <View className="mx-[12px] mb-[12px] overflow-hidden rounded-[18px] border border-line bg-panel pb-[12px]">
+                    <EditHeader pubkey={me} picture={val("picture")} banner={val("banner")} busy={uploading} onAvatar={() => imageMenu("picture")} onBanner={() => imageMenu("banner")} />
+                    <Txt tone="sub" className="px-[16px] pt-[8px] text-[12px] leading-[18px]">
+                      アイコン・バナーを押すと、写真を選べます（上げ先は設定の画像サーバー）
+                    </Txt>
+                  </View>
+
+                  <Card title="基本" icon="user">
+                    <Field label="表示名" value={val("display_name")} onChange={(t) => set("display_name", t)} initial={initial.display_name} count={48} placeholder="ましゅ〜" autoCapitalize="none" />
+                    <Field
+                      label="ユーザー名"
+                      value={val("name")}
+                      onChange={(t) => set("name", t)}
+                      initial={initial.name}
+                      placeholder="mashu"
+                      status={/\s/.test(val("name").trim()) ? { tone: "hot", text: "空白を入れないことをおすすめします（@ のうしろに出すクライアントがあります）" } : null}
+                      hint="英数字の短い名前。表示名がないときに使われます"
+                    />
+                    <Field label="自己紹介" value={val("about")} onChange={(t) => set("about", t)} initial={initial.about} count={300} multiline placeholder="好きなこと・やっていること・リンクなど" hint="改行・リンク・#タグ・絵文字がそのまま出ます（「見え方」で確かめられます）" />
+                  </Card>
+
+                  <Card title="リンク" icon="link">
+                    <Field
+                      label="Web サイト"
+                      value={val("website")}
+                      onChange={(t) => set("website", t)}
+                      initial={initial.website}
+                      placeholder="example.com"
+                      keyboardType="url"
+                      onBlur={() => val("website").trim() && set("website", withScheme(val("website")))}
+                      hint="https:// は付けなくてもかまいません"
+                    />
+                  </Card>
+
+                  <Card title="確認と支払い" icon="check">
+                    <Field label="NIP-05" value={val("nip05")} onChange={(t) => set("nip05", t)} initial={initial.nip05} placeholder="name@example.com" keyboardType="email-address" status={nip05Status} />
+                    <Field
+                      label="ライトニングアドレス"
+                      value={val("lud16")}
+                      onChange={(t) => set("lud16", t)}
+                      initial={initial.lud16}
+                      placeholder="name@wallet.example"
+                      keyboardType="email-address"
+                      status={lnStatus}
+                    />
+                  </Card>
+
+                  <Card title="そのほか" icon="sliders">
                     <View className="gap-[6px]">
-                      <TextField
-                        value={values[f.key] ?? ""}
-                        onChangeText={(t) => set(f.key, t)}
-                        placeholder={f.placeholder}
-                        accessibilityLabel={f.label}
-                        keyboardType={f.url ? "url" : f.email ? "email-address" : "default"}
-                        autoCapitalize="none"
-                        maxFontSizeMultiplier={INPUT_MAX_SCALE}
-                      />
-                      {errors[f.key] ? (
-                        <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
-                          {errors[f.key]}
-                        </Txt>
-                      ) : null}
-                      {f.key === "picture" || f.key === "banner" ? (
-                        <View className="flex-row">
-                          <Button
-                            size="sm"
-                            icon="image-plus"
-                            label={uploading === f.key ? "上げています…" : "写真を選ぶ"}
-                            disabled={uploading !== null}
-                            onPress={() => upload(f.key)}
-                          />
+                      <View className="flex-row items-center">
+                        <Txt className="flex-1 text-[13px] font-bold">誕生日</Txt>
+                        {bdayFilled ? (
+                          <Pressable accessibilityRole="button" accessibilityLabel="誕生日を消す" hitSlop={6} onPress={() => setBday({ month: "", day: "", year: "" })}>
+                            <Txt tone="accent" className="text-[12px] font-bold">
+                              消す
+                            </Txt>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                      <View className="flex-row items-center gap-[6px]">
+                        <View style={{ width: 70 }}>
+                          <TextField value={bday.month} onChangeText={(t) => setBday((b) => ({ ...b, month: t.replace(/\D/g, "").slice(0, 2) }))} placeholder="月" keyboardType="number-pad" accessibilityLabel="誕生日の月" />
                         </View>
-                      ) : null}
+                        <Txt tone="sub">月</Txt>
+                        <View style={{ width: 70 }}>
+                          <TextField value={bday.day} onChangeText={(t) => setBday((b) => ({ ...b, day: t.replace(/\D/g, "").slice(0, 2) }))} placeholder="日" keyboardType="number-pad" accessibilityLabel="誕生日の日" />
+                        </View>
+                        <Txt tone="sub">日</Txt>
+                        <View style={{ width: 92 }}>
+                          <TextField value={bday.year} onChangeText={(t) => setBday((b) => ({ ...b, year: t.replace(/\D/g, "").slice(0, 4) }))} placeholder="年（任意）" keyboardType="number-pad" accessibilityLabel="誕生日の年" />
+                        </View>
+                      </View>
+                      <Txt tone={bdayError ? "hot" : "sub"} className="text-[12px] leading-[17px]">
+                        {bdayError ? "月と日をそろえて入れてください（年はなくてもかまいません）" : "当日はプロフィールに「今日が誕生日 🎉」と出ます。年は入れなくても大丈夫です"}
+                      </Txt>
                     </View>
-                  )}
-                </Section>
-              ))}
-              <View className="flex-row justify-end p-[12px]">
-                <Button
-                  label={busy ? "保存しています…" : "署名して保存"}
-                  variant="primary"
-                  size="lg"
-                  disabled={busy || uploading !== null}
-                  onPress={save}
-                />
+                    <Pressable
+                      accessibilityRole="switch"
+                      accessibilityLabel="ボットのアカウント"
+                      accessibilityState={{ checked: bot }}
+                      onPress={() => {
+                        feedback.tap();
+                        setBot(!bot);
+                      }}
+                      className="flex-row items-center gap-[12px]"
+                    >
+                      <View className="flex-1 gap-[2px]">
+                        <Txt className="text-[13px] font-bold">ボットのアカウント</Txt>
+                        <Txt tone="sub" className="text-[12px] leading-[17px]">
+                          自動で投稿するアカウントなら、名前の横に「ボット」と出します
+                        </Txt>
+                      </View>
+                      <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${bot ? "bg-accent" : "bg-line"}`}>
+                        <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: bot ? "flex-end" : "flex-start" }} />
+                      </View>
+                    </Pressable>
+                  </Card>
+
+                  <Card title="バッジ" icon="award">
+                    <BadgeShelf received={received.list} loading={received.loading} shown={shown ?? []} onChange={setShown} seenAt={seenAt} />
+                  </Card>
+
+                  <Card
+                    title="画像の URL"
+                    icon="image"
+                    right={
+                      <Pressable accessibilityRole="button" accessibilityLabel={showUrls ? "画像の URL を閉じる" : "画像の URL を開く"} hitSlop={8} onPress={() => setShowUrls(!showUrls)}>
+                        <View style={{ transform: [{ rotate: showUrls ? "180deg" : "0deg" }] }}>
+                          <Icon name="chevron-down" size={18} tone="sub" />
+                        </View>
+                      </Pressable>
+                    }
+                  >
+                    {showUrls ? (
+                      <>
+                        <Field
+                          label="アイコン画像の URL"
+                          value={val("picture")}
+                          onChange={(t) => set("picture", t)}
+                          initial={initial.picture}
+                          placeholder="https://…"
+                          keyboardType="url"
+                          inputRef={(r: TextInput | null) => {
+                            urlRefs.current.picture = r;
+                          }}
+                          status={val("picture").trim() && !isMediaUrl(val("picture").trim()) ? { tone: "hot", text: "https:// から始まる URL を入れてください" } : null}
+                        />
+                        <Field
+                          label="バナー画像の URL"
+                          value={val("banner")}
+                          onChange={(t) => set("banner", t)}
+                          initial={initial.banner}
+                          placeholder="https://…"
+                          keyboardType="url"
+                          inputRef={(r: TextInput | null) => {
+                            urlRefs.current.banner = r;
+                          }}
+                          status={val("banner").trim() && !isMediaUrl(val("banner").trim()) ? { tone: "hot", text: "https:// から始まる URL を入れてください" } : null}
+                        />
+                      </>
+                    ) : (
+                      <Txt tone="sub" className="text-[12px]">
+                        写真の代わりに、置いてある画像の URL を入れるとき
+                      </Txt>
+                    )}
+                  </Card>
+                </>
+              )}
+
+              <View className="flex-row items-center justify-end gap-[10px] px-[12px] pt-[4px]">
+                {dirty ? (
+                  <Txt tone="sub" className="flex-1 text-[12px]">
+                    保存していない変更があります
+                  </Txt>
+                ) : null}
+                <Button label={dirty ? `署名して${saveLabel}` : "変更はありません"} variant="primary" size="lg" disabled={!dirty || busy || uploading !== null} onPress={save} />
               </View>
             </ScrollView>
           )}

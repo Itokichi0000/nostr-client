@@ -149,16 +149,31 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
   return next;
 };
 
-/** いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL */
+/** 1 つの投稿に付けられる自分のリアクションの数（押しまちがいで並べすぎないように） */
+export const MAX_MY_REACTIONS = 12;
+
+const withoutKey = <T,>(table: Record<string, T>, key: string) => {
+  const next = { ...table };
+  delete next[key];
+  return next;
+};
+
+/**
+ * いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL。
+ * 1 つの投稿にいくつも付けられる（同じ中身は 1 つだけ。もう付けていれば何もしない）
+ */
 export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
   requireSigner();
-  markReacted(target.id);
   const label = reactionLabel(content);
+  const before = useStatsStore.getState().byId[target.id];
+  if (before && Object.hasOwn(before.mine ?? {}, label)) return;
+  if (before && Object.keys(before.mine ?? {}).length >= MAX_MY_REACTIONS) throw new Error(`1 つの投稿に付けられるのは ${MAX_MY_REACTIONS} 個までです`);
+  markReacted(target.id);
   bumpStats(target.id, (s) => ({
     ...s,
     likes: s.likes + 1,
     likedByMe: true,
-    myReaction: content,
+    mine: { ...s.mine, [label]: { content } },
     emojis: addEmoji(s.emojis, label, 1),
   }));
   try {
@@ -169,45 +184,45 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
     markCounted(reaction.id);
     bumpStats(target.id, (s) => ({
       ...s,
-      myReactionId: reaction.id,
+      mine: Object.hasOwn(s.mine, label) ? { ...s.mine, [label]: { id: reaction.id, content } } : s.mine,
       emojiUrls: emoji ? { ...s.emojiUrls, [label]: emoji.url } : s.emojiUrls,
     }));
     // リレーが受け取ってから、広場に♥を出す（失敗したときは出さない）
     emitPlazaFx({ kind: "react", eventId: target.id, pubkey: target.pubkey, label, at: Date.now() });
   } catch (e) {
-    bumpStats(target.id, (s) => ({
-      ...s,
-      likes: Math.max(0, s.likes - 1),
-      likedByMe: false,
-      myReaction: undefined,
-      emojis: addEmoji(s.emojis, label, -1),
-    }));
+    bumpStats(target.id, (s) => {
+      const mine = withoutKey(s.mine, label);
+      return { ...s, likes: Math.max(0, s.likes - 1), mine, likedByMe: Object.keys(mine).length > 0, emojis: addEmoji(s.emojis, label, -1) };
+    });
     throw e;
   }
 }
 
-/** 自分のリアクションを取り消す（NIP-09 の削除依頼 kind 5） */
-export async function unreact(target: NDKEvent): Promise<void> {
+/**
+ * 自分のリアクションを取り消す（NIP-09 の削除依頼 kind 5）。label を渡すとその 1 つ、渡さなければ自分のものを全部
+ */
+export async function unreact(target: NDKEvent, label?: string): Promise<void> {
   requireSigner();
   const before = useStatsStore.getState().byId[target.id];
-  const id = before?.myReactionId;
-  if (!id) throw new Error("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください");
-  bumpStats(target.id, (s) => ({
-    ...s,
-    likes: Math.max(0, s.likes - 1),
-    likedByMe: false,
-    myReactionId: undefined,
-    myReaction: undefined,
-    emojis: addEmoji(s.emojis, reactionLabel(s.myReaction ?? "+"), -1),
-  }));
+  const mine = before?.mine ?? {};
+  const labels = label ? (Object.hasOwn(mine, label) ? [label] : []) : Object.keys(mine);
+  const ids = labels.map((l) => mine[l].id).filter((id): id is string => !!id);
+  if (labels.length === 0) return;
+  if (ids.length < labels.length) throw new Error("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください");
+  bumpStats(target.id, (s) => {
+    let next = s.mine;
+    let emojis = s.emojis;
+    for (const l of labels) {
+      next = withoutKey(next, l);
+      emojis = addEmoji(emojis, l, -1);
+    }
+    return { ...s, likes: Math.max(0, s.likes - labels.length), mine: next, likedByMe: Object.keys(next).length > 0, emojis };
+  });
   try {
     const deletion = new NDKEvent(ndk, {
       kind: NDKKind.EventDeletion,
       content: "",
-      tags: [
-        ["e", id],
-        ["k", String(NDKKind.Reaction)],
-      ],
+      tags: [...ids.map((id) => ["e", id]), ["k", String(NDKKind.Reaction)]],
     });
     await sign(deletion);
     await publishFast(deletion);

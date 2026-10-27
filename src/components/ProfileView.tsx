@@ -13,6 +13,7 @@ import { useNow } from "@/lib/clock";
 import { parseContent } from "@/lib/content";
 import { displayName, formatNumber, hashList, npubOf, shortLink, shortNpub } from "@/lib/format";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { birthdayText, isBirthdayToday, isBot, parseBirthday } from "@/lib/profileExtras";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
@@ -36,6 +37,7 @@ import { ReactionGlyph } from "./note/NoteRow";
 import { skyAt } from "@/lib/sky";
 import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
+import { ProfileBadges } from "./ProfileBadges";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
 import { ListGuard } from "@/components/ListGuard";
@@ -146,7 +148,7 @@ const notReply = (e: NDKEvent) => isRepost(e) || !getReplyTag(e);
 const onlyReply = (e: NDKEvent) => !isRepost(e) && !!getReplyTag(e);
 
 /** その人の丘とけむり（のろし台）。バナー画像がなければ空と丘を描き、今週の投稿が多いほどけむりが高い */
-function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: number; onPress: () => void }) {
+export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: number; onPress: () => void }) {
   const H = 140;
   const { colors } = useTheme();
   const now = useNow();
@@ -247,6 +249,8 @@ function ProfileHeader({
   const nip05 = str(profile?.nip05);
   const verified = useNip05(pubkey, nip05);
   const about = str(profile?.about);
+  const birthday = parseBirthday((profile as Record<string, unknown> | undefined)?.birthday);
+  const bot = isBot((profile as Record<string, unknown> | undefined)?.bot);
   const aboutEvent = useMemo(() => ({ content: about ?? "", tags: [] }), [about]);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -268,7 +272,8 @@ function ProfileHeader({
   // けむり（ストーリー）があれば、アイコンのまわりに輪。押すとけむりを見る
   const follows = useFollows();
   const ringAuthors = useMemo(() => new Set([...follows, ...(me ? [me] : [])]), [follows, me]);
-  const ring = useStoryRings(ringAuthors).find((r) => r.pubkey === pubkey);
+  // けむりをミュートした人でも、プロフィールではけむりの輪を出す（開きに来た人なので）
+  const ring = useStoryRings(ringAuthors, true).find((r) => r.pubkey === pubkey);
 
   // 空の合図（NIP-38）。フォローしていない人は、開いたときに取りに行く
   const status = useStatus(pubkey);
@@ -303,6 +308,14 @@ function ProfileHeader({
             <Txt round className="shrink text-[22px] leading-[29px]" numberOfLines={2}>
               {name}
             </Txt>
+            {bot ? (
+              <View className="flex-row items-center gap-[3px] rounded-[8px] bg-chip px-[7px] py-[2px]" accessibilityLabel="ボットのアカウント">
+                <Icon name="server" size={11} tone="sub" />
+                <Txt tone="sub" className="text-[11px] font-bold">
+                  ボット
+                </Txt>
+              </View>
+            ) : null}
             {followsMe ? (
               <View className="rounded-[8px] bg-chip px-[7px] py-[2px]">
                 <Txt tone="sub" className="text-[11px] font-bold">
@@ -345,12 +358,22 @@ function ProfileHeader({
           </View>
         ) : null}
 
-        {/* ウェブサイト・Lightning・npub・QR */}
+        <ProfileBadges pubkey={pubkey} />
+
+        {/* ウェブサイト・Lightning・誕生日・npub・QR */}
         <View className="mt-[10px] flex-row flex-wrap gap-[6px]">
           {website ? (
             <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
           ) : null}
           {lud16 ? <Chip icon="zap" text={lud16} label={`Lightning アドレス ${lud16}`} /> : null}
+          {birthday ? (
+            <Chip
+              icon="calendar"
+              text={isBirthdayToday(birthday) ? `今日が誕生日 🎉` : birthdayText(birthday)}
+              label={`誕生日 ${birthdayText(birthday)}`}
+              accent={isBirthdayToday(birthday)}
+            />
+          ) : null}
           <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
           <Chip icon="qr" label="QR コードを表示" onPress={() => router.push(`/qr/${pubkey}`)} />
         </View>

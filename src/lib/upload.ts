@@ -37,15 +37,19 @@ function loadPicker(): ImagePickerModule | null {
 /**
  * 写真ライブラリから画像・動画を選ぶ（最大 4 つ）。やめたときは空の配列。
  * base64：画像の中身を一緒にもらう（DM は大きな動画を 2 重に持たないよう false にして、ファイルから読む）
+ * crop：写真 1 枚だけを選び、その縦横の比で切り取る（プロフィールのアイコン・バナー）。iPhone・Android は選ぶ画面で切り取り
+ * （iPhone の切り取りは正方形だけなので、ほかの比は切り取らずに選ぶ）、Web 版はあとで真ん中を切り取る（cropOnWeb）
  */
-export async function pickMedia({ base64 = true }: { base64?: boolean } = {}): Promise<PickedMedia[]> {
+export async function pickMedia({ base64 = true, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
   const picker = loadPicker();
   if (!picker) throw new Error("このビルドには写真の選択が入っていません。新しいビルドに更新してください");
+  const edit = !!crop && Platform.OS !== "web" && (Platform.OS === "android" || crop[0] === crop[1]);
   const res = await picker
     .launchImageLibraryAsync({
-      mediaTypes: ["images", "videos"],
-      allowsMultipleSelection: true,
-      selectionLimit: 4,
+      mediaTypes: crop ? ["images"] : ["images", "videos"],
+      allowsMultipleSelection: !crop,
+      selectionLimit: crop ? 1 : 4,
+      ...(edit ? { allowsEditing: true, aspect: crop } : {}),
       orderedSelection: true,
       // 0.85 で JPEG に書き出し直す（位置情報などのメタデータも落ちる）
       quality: 0.85,
@@ -170,8 +174,41 @@ async function shrinkOnWeb(media: PickedMedia): Promise<{ bytes: Uint8Array; mim
   return { bytes: new Uint8Array(await out.arrayBuffer()), mime, width, height };
 }
 
-/** Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す */
-export async function uploadMedia(media: PickedMedia, server: string): Promise<UploadedMedia> {
+/**
+ * Web 版で、写真の真ん中を縦横の比 aspect（幅 / 高さ）で切り取り、長い辺を maxWidth までに縮める（プロフィールのアイコン・バナー）。
+ * Web 版でないとき・読めない形のときは null（そのまま上げる）
+ */
+async function cropOnWeb(media: PickedMedia, aspect: number, maxWidth: number): Promise<{ bytes: Uint8Array; mime: string; width: number; height: number } | null> {
+  if (Platform.OS !== "web" || typeof document === "undefined" || typeof createImageBitmap === "undefined") return null;
+  if (!/^image\/(jpeg|jpg|png|webp|heic|heif|avif)$/.test(media.mime)) return null;
+  const raw = await readBytes(media);
+  const blob = new Blob([raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer], { type: media.mime });
+  const bmp = await createImageBitmap(blob).catch(() => null);
+  if (!bmp) return null;
+  // 切り取る範囲（元の写真の中の、真ん中の aspect の四角）
+  const sw = Math.min(bmp.width, bmp.height * aspect);
+  const sh = sw / aspect;
+  const sx = (bmp.width - sw) / 2;
+  const sy = (bmp.height - sh) / 2;
+  const width = Math.max(1, Math.round(Math.min(sw, maxWidth)));
+  const height = Math.max(1, Math.round(width / aspect));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")?.drawImage(bmp, sx, sy, sw, sh, 0, 0, width, height);
+  bmp.close?.();
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  if (!out) return null;
+  return { bytes: new Uint8Array(await out.arrayBuffer()), mime: "image/jpeg", width, height };
+}
+
+/**
+ * Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す。
+ * crop：Web 版で、真ん中を縦横の比（幅 / 高さ）で切り取ってから送る（maxWidth まで縮める）
+ */
+export async function uploadMedia(media: PickedMedia, server: string, crop?: { aspect: number; maxWidth: number }): Promise<UploadedMedia> {
+  const cut = crop ? await cropOnWeb(media, crop.aspect, crop.maxWidth).catch(() => null) : null;
+  if (cut) return uploadBytes(cut.bytes, cut.mime, server, cut);
   const small = await shrinkOnWeb(media).catch(() => null);
   if (small) return uploadBytes(small.bytes, small.mime, server, small);
   return uploadBytes(await readBytes(media), media.mime, server, media);

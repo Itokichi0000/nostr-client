@@ -15,7 +15,7 @@ import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
-import { startStories, stopStories } from "./stories";
+import { signerReadyForStories, startStories, stopStories } from "./stories";
 import { setMuteList } from "./mute";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -124,6 +124,7 @@ export function Services() {
   const signers = useNDKSessionSigners();
   useEffect(() => {
     signerReadyForDms();
+    signerReadyForStories();
   }, [signers, me]);
 
   useEffect(() => listenForTaps(), []);

@@ -1,13 +1,12 @@
 import { NDKEvent, NDKKind, getReplyTag, nip19 } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
-import { displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
+import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
 import { countRender } from "@/nostr/diagnostics";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -15,37 +14,20 @@ import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
-import { ACTION_COLORS, type ActionKind, type ActionStyleId } from "@/theme/postLook";
-import { reactionLabel, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
-import { stampByShortcode } from "@/nostr/stamps";
+import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
+import { mixColor, withAlpha } from "@/theme/themes";
+import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { Avatar } from "../Avatar";
-import { Burst } from "../motion";
-import { justReacted } from "@/lib/reactionFx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
+import { RepostHead } from "./RepostHeads";
+import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteContent } from "./NoteContent";
 import { NoteExtras } from "./NoteExtras";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 
-/** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
-export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
-  // のろしスタンプはアプリに同梱の絵を使う（画像の URL が付いていなくても、読み込みを待たずに出せる）
-  const stamp = stampByShortcode(label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
-  const url = stamp?.uri ?? remote;
-  if (url) {
-    return (
-      <Image
-        source={url}
-        style={{ width: size + 4, height: size + 4 }}
-        contentFit="contain"
-        transition={0}
-        accessibilityLabel={label}
-      />
-    );
-  }
-  return <Txt style={{ fontSize: size, lineHeight: size + 5 }}>{label}</Txt>;
-}
+export { ReactionGlyph } from "./ReactionChips";
 
 /**
  * 名前の下に出す呼び名：確かめられた NIP-05 があればそれ（_@ は省く）、なければ短い npub。
@@ -61,21 +43,37 @@ export function useHandle(profile: Record<string, unknown> | undefined | null, p
  * 一覧の行の名前・呼び名・時刻（アイコンは左の列に出す）。呼び名は確かめられた NIP-05 だけを ✓ つきで出す
  * （短い npub は一覧では読めず、見た目をうるさくするだけなので出さない。プロフィールとスレッドの主役には出す）
  */
-function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
+function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; createdAt?: number; look?: PostLayoutId }) {
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
   const now = useNow();
+  const { light } = useTheme();
+  const compact = look === "compact";
+  const name = (
+    <Txt
+      className={`shrink font-bold ${compact ? "text-[14px]" : "text-[15px]"}`}
+      numberOfLines={1}
+      onPress={() => router.push(`/user/${pubkey}`)}
+      accessibilityRole="link"
+    >
+      {displayName(profile, pubkey)}
+    </Txt>
+  );
   return (
     <View className="flex-row items-center gap-[5px]">
-      <Txt
-        className="shrink text-[15px] font-bold"
-        numberOfLines={1}
-        onPress={() => router.push(`/user/${pubkey}`)}
-        accessibilityRole="link"
-      >
-        {displayName(profile, pubkey)}
-      </Txt>
+      {look === "marker" ? (
+        // 名前の下半分に、その人の色の蛍光ペン
+        <View className="shrink" style={{ minWidth: 0 }}>
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", left: -2, right: -2, bottom: 2, height: 8, borderRadius: 3, backgroundColor: withAlpha(personColor(pubkey), light ? 0.42 : 0.5) }}
+          />
+          {name}
+        </View>
+      ) : (
+        name
+      )}
       {nip05 && ok === true ? (
         <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0 }}>
           <Icon name="check" size={12} tone="accent" weight={2.8} />
@@ -84,9 +82,54 @@ function NameLine({ pubkey, createdAt }: { pubkey: string; createdAt?: number })
           </Txt>
         </View>
       ) : null}
-      <Txt tone="sub" className="ml-auto shrink-0 pl-[6px] text-[12px]" accessibilityLabel={fullTime(createdAt)}>
-        {relativeTime(createdAt, now)}
-      </Txt>
+      {look === "marker" ? (
+        <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
+          <Txt tone="sub" className="text-[11.5px] font-bold" accessibilityLabel={fullTime(createdAt)}>
+            {relativeTime(createdAt, now)}
+          </Txt>
+        </View>
+      ) : (
+        <Txt tone="sub" className={`ml-auto shrink-0 pl-[6px] ${compact ? "text-[11.5px]" : "text-[12px]"}`} accessibilityLabel={fullTime(createdAt)}>
+          {relativeTime(createdAt, now)}
+        </Txt>
+      )}
+    </View>
+  );
+}
+
+/** 便箋の見出し：その人の色の地に、アイコン・名前・呼び名。右に時刻の消印 */
+function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
+  const profile = useProfileValue(pubkey);
+  const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
+  const ok = useNip05(pubkey, nip05 || undefined);
+  const now = useNow();
+  const { light } = useTheme();
+  const color = personColor(pubkey);
+  return (
+    <View
+      className="flex-row items-center gap-[9px] rounded-[12px] px-[10px] py-[7px]"
+      style={{ backgroundColor: withAlpha(color, light ? 0.15 : 0.2), borderWidth: 1.5, borderStyle: "dashed", borderColor: withAlpha(color, light ? 0.5 : 0.6) }}
+    >
+      <AvatarLink pubkey={pubkey} size={34} />
+      <View className="flex-1 gap-[1px]" style={{ minWidth: 0 }}>
+        <Txt className="text-[14.5px] font-bold" numberOfLines={1} onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+          {displayName(profile, pubkey)}
+        </Txt>
+        {nip05 && ok === true ? (
+          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+            {nip05.replace(/^_@/, "")}
+          </Txt>
+        ) : null}
+      </View>
+      {/* 消印：その人の色の丸い枠を、少し傾けて */}
+      <View
+        className="shrink-0 items-center justify-center rounded-full px-[8px]"
+        style={{ minWidth: 40, height: 26, borderWidth: 2, borderColor: color, transform: [{ rotate: "-10deg" }] }}
+      >
+        <Txt className="text-[11px] font-bold" style={{ color }} accessibilityLabel={fullTime(createdAt)}>
+          {relativeTime(createdAt, now)}
+        </Txt>
+      </View>
     </View>
   );
 }
@@ -223,70 +266,49 @@ function Action({
   );
 }
 
-/** ♥（content が + のいいね）は絵文字のハートで出す */
-const glyphLabel = (label: string) => (label === "♥" ? "❤️" : label);
-
 /**
- * 押されたリアクションのボタン（Misskey と同じ）。大きな絵文字と数を、数の多い順に並べる。自分が押したものはアクセントの色の枠。
- * 押すと同じ絵文字で自分も反応する（もう一度押すと取り消し、別の絵文字を押すと付け替え）。自分が押した瞬間に弾む
+ * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し。いくつでも付けられる）。
+ * 並べ方は 設定 → 投稿の見た目（ReactionChips.tsx）
  */
 export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number }) {
   countRender("Reactions");
   const s = useNoteStats(event.id);
-  const { colors } = useTheme();
   const canSign = useCanSign();
-  const list = Object.entries(s.emojis)
-    .filter(([, n]) => n > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, max);
-  if (list.length === 0) return null;
-  const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
+  const me = useAccount((a) => a.pubkey);
+  const look = usePrefs((p) => p.reactionStyle);
+  const items = useMemo<ReactionItem[]>(
+    () =>
+      Object.entries(s.emojis)
+        .filter(([, n]) => n > 0)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, max)
+        .map(([label, n]) => {
+          const others = Object.hasOwn(s.emojiBy, label) ? s.emojiBy[label].filter((p) => p !== me) : [];
+          const isMine = Object.hasOwn(s.mine, label);
+          return { label, n, url: s.emojiUrls[label], mine: isMine, by: isMine && me ? [me, ...others] : others };
+        }),
+    [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
+  );
+  if (items.length === 0) return null;
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
-    if (mine === label) return runAction(() => unreact(event), "取り消しました");
+    if (Object.hasOwn(s.mine, label)) return runAction(() => unreact(event, label), `${glyphLabel(label)} を取り消しました`);
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code ? s.emojiUrls[label] : undefined;
     const emoji = code && url ? { shortcode: code, url } : undefined;
-    runAction(async () => {
-      if (mine) await unreact(event);
-      await reactTo(event, content, emoji);
-    }, `${glyphLabel(label)} を送りました`);
+    runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`);
   };
 
-  return (
-    <View className="flex-row flex-wrap gap-[5px]">
-      {list.map(([label, n]) => {
-        const isMine = mine === label;
-        const image = /^:[a-zA-Z0-9_+-]+:$/.test(label);
-        return (
-          <Pressable
-            key={label}
-            accessibilityRole="button"
-            accessibilityLabel={`${label} ${n}件${isMine ? "、自分も反応済み。押すと取り消し" : "。押すと同じ絵文字で反応"}`}
-            onPress={() => press(label)}
-            hitSlop={3}
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-            className={`h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${isMine ? "border-accent bg-soft" : "border-line bg-panel"}`}
-          >
-            <Burst play={isMine} fresh={isMine && justReacted(event.id)} color={colors.accent}>
-              <ReactionGlyph label={glyphLabel(label)} url={s.emojiUrls[label]} size={image ? 30 : 22} />
-            </Burst>
-            <Txt tone={isMine ? "accent" : "sub"} className="text-[13px] font-bold">
-              {n}
-            </Txt>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
+  return <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
 }
 
 /**
  * 返信・リポスト・＋（リアクション）・Zap と、その他のメニュー（Misskey と同じ並びに ⚡ を足したもの）。
- * ＋ は押すと絵文字・スタンプを選ぶ。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る。
- * リアクション済みなら、自分のリアクションと − を出し、押すと取り消す。読み取り専用のときは数だけ
+ * ＋ は押すと絵文字・スタンプを選ぶ（いくつでも付けられる。付けたものを選ぶと取り消し）。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る・取り消す。
+ * リアクション済みなら、自分のリアクション（2 つまで）と ＋ を出す。読み取り専用のときは数だけ
  */
 export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
   countRender("NoteActions");
@@ -295,14 +317,17 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
   const look = usePrefs((p) => p.actionStyle);
-  const mine = s.likedByMe ? reactionLabel(s.myReaction ?? "+") : null;
+  const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
-  const reactGlyph = mine ? (
-    <View className="flex-row items-center gap-[2px]">
-      <ReactionGlyph label={glyphLabel(mine)} url={s.emojiUrls[mine]} size={15} />
-      <Icon name="minus" size={14} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.4} />
-    </View>
-  ) : undefined;
+  const reactGlyph =
+    mine.length > 0 ? (
+      <View className="flex-row items-center gap-[2px]">
+        {mine.slice(-2).map((l) => (
+          <ReactionGlyph key={l} label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
+        ))}
+        <Icon name="plus" size={13} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.6} />
+      </View>
+    ) : undefined;
 
   // すっきりは横に均等に広げ、「⋯」は右端に。ほかの形は詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
   return (
@@ -314,7 +339,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         look={look}
         kind="reply"
         icon="reply"
-        count={s.replies ? String(s.replies) : undefined}
+        count={s.replies ? compactNumber(s.replies) : undefined}
         a11y={`返信 ${s.replies}件。返信する`}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
       />
@@ -322,7 +347,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         look={look}
         kind="repost"
         icon="repost"
-        count={s.reposts ? String(s.reposts) : undefined}
+        count={s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
@@ -333,21 +358,21 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon="plus"
         glyph={reactGlyph}
         bump={s.likedByMe}
-        count={s.likes ? String(s.likes) : undefined}
+        count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         a11y={
-          mine
-            ? `リアクション ${s.likes}件、${glyphLabel(mine)} でリアクション済み。押すと取り消し`
+          mine.length > 0
+            ? `リアクション ${s.likes}件、${mine.map(glyphLabel).join("・")} でリアクション済み。押すと絵文字・スタンプを足す・取り消す`
             : `リアクション ${s.likes}件。押すと絵文字・スタンプを選ぶ、長押しで ${quickShown} をすぐ送る`
         }
-        onPress={canSign ? () => (mine ? toggleQuickReaction(event) : openReactionPicker(event)) : explainReadonly}
-        onLongPress={canSign && !mine ? () => toggleQuickReaction(event) : undefined}
+        onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
+        onLongPress={canSign ? () => toggleQuickReaction(event) : undefined}
       />
       <Action
         look={look}
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
-        count={s.zapSats ? formatNumber(s.zapSats) : undefined}
+        count={s.zapSats ? compactNumber(s.zapSats) : undefined}
         active={s.zappedByMe || s.zapSats > 0}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
@@ -476,84 +501,66 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
     );
   }
 
-  // 左にアイコン、右に名前・本文・操作の 2 列
-  return (
-    <View className="flex-row" style={{ gap: GUTTER }}>
-      <AvatarLink pubkey={event.pubkey} size={AVATAR} />
-      <View className="flex-1 gap-[4px]" style={{ minWidth: 0 }}>
-        <NameLine pubkey={event.pubkey} createdAt={event.created_at} />
-        {hideReplyContext ? null : <ReplyContext event={event} />}
-        {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-        <NoteContent key={event.id} event={event} collapse />
-        <NoteExtras event={event} />
-        {showStats ? (
-          <View className="gap-[6px] pt-[2px]">
-            <Reactions event={event} />
-            <NoteActions event={event} name={name} />
-          </View>
-        ) : null}
-      </View>
+  return <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />;
+}
+
+/** 一覧の 1 件。並べ方は設定 → 投稿の見た目（prefs.postLayout） */
+function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEvent; name: string; showStats: boolean; hideReplyContext?: boolean }) {
+  const look = usePrefs((p) => p.postLayout);
+  const { colors, light } = useTheme();
+  const color = personColor(event.pubkey);
+  // 吹き出しの地は、その人の色をうすく混ぜた色（長い投稿の下のぼかしも同じ色にする）
+  const bubbleBg = look === "bubble" ? mixColor(colors.panel, color, light ? 0.08 : 0.12) : undefined;
+  const content = (
+    <>
+      {hideReplyContext ? null : <ReplyContext event={event} />}
+      {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
+      <NoteContent key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
+      <NoteExtras event={event} />
+    </>
+  );
+  const stats = showStats ? (
+    <View className="gap-[6px] pt-[2px]">
+      <Reactions event={event} />
+      <NoteActions event={event} name={name} />
     </View>
-  );
-}
+  ) : null;
 
-function ChainName({ pubkey }: { pubkey: string }) {
-  const profile = useProfileValue(pubkey);
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
-      onPress={() => router.push(`/user/${pubkey}`)}
-      hitSlop={6}
-      className="shrink flex-row items-center gap-[3px]"
-    >
-      <Avatar pubkey={pubkey} size={18} />
-      <Txt className="shrink text-[12px] font-bold" numberOfLines={1}>
-        {displayName(profile, pubkey)}
-      </Txt>
-    </Pressable>
-  );
-}
-
-/** リポスト（のろしを継ぐ）：誰から誰へ伝わってきたかを、古い順に「A → B → C」で見せる */
-function RepostHeader({ reposters, createdAt, targetId }: { reposters: string[]; createdAt?: number; targetId?: string }) {
-  const now = useNow();
-  const chain = [...reposters].reverse();
-  const shown = chain.slice(-3);
-  const rest = chain.length - shown.length;
-  return (
-    <View className="flex-row items-center gap-[5px] pl-[6px]">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="のろしの広がりを見る"
-        disabled={!targetId}
-        onPress={() => router.push(`/spread/${targetId}`)}
-        hitSlop={6}
-        className="flex-row items-center gap-[5px]"
-      >
-        <Icon name="repost" size={14} tone="accent" weight={2.4} />
-        <Txt tone="accent" className="text-[12px] font-bold">
-          のろしを継いだ
-        </Txt>
-      </Pressable>
-      {rest > 0 ? (
-        <Txt tone="sub" className="text-[12px]">
-          ほか{rest}人 →
-        </Txt>
-      ) : null}
-      {shown.map((p, i) => (
-        <View key={p} className="shrink flex-row items-center gap-[5px]">
-          {i > 0 ? (
-            <Txt tone="accent" className="text-[12px] font-bold">
-              →
-            </Txt>
-          ) : null}
-          <ChainName pubkey={p} />
+  if (look === "letter") {
+    return (
+      <View className="gap-[8px]">
+        <LetterHead pubkey={event.pubkey} createdAt={event.created_at} />
+        <View
+          className="gap-[4px] px-[4px]"
+          // 罫線（本文の行の高さ 25 に合わせる）。iPhone で描けないときは、ただの地になる
+          style={{ experimental_backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 24px, ${colors.line} 24px, ${colors.line} 25px)` }}
+        >
+          {content}
         </View>
-      ))}
-      <Txt tone="sub" className="ml-auto shrink-0 pl-[4px] text-[12px]">
-        {relativeTime(createdAt, now)}
-      </Txt>
+        {stats}
+      </View>
+    );
+  }
+
+  // 左にアイコン、右に名前・本文・操作の 2 列
+  const compact = look === "compact";
+  return (
+    <View className="flex-row" style={{ gap: compact ? 8 : GUTTER }}>
+      <AvatarLink pubkey={event.pubkey} size={compact ? 34 : AVATAR} />
+      <View className="flex-1" style={{ minWidth: 0, gap: compact ? 2 : 4 }}>
+        <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />
+        {look === "bubble" ? (
+          <View
+            className="gap-[6px] px-[12px] py-[8px]"
+            style={{ backgroundColor: bubbleBg, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 1.5, borderColor: withAlpha(color, light ? 0.35 : 0.45) }}
+          >
+            {content}
+          </View>
+        ) : (
+          content
+        )}
+        {stats}
+      </View>
     </View>
   );
 }
@@ -617,20 +624,44 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
     if (inner) watchStats([inner.id], me);
   }, [inner, me]);
 
+  const body = inner ? (
+    <InnerNote event={inner} />
+  ) : (
+    <Txt tone="sub" className="text-[12px]">
+      {inner === null ? "元の投稿が見つかりません" : "読み込み中…"}
+    </Txt>
+  );
   return (
-    <View className="gap-[6px]">
-      <RepostHeader
-        reposters={reposters.length > 0 ? reposters : [repost.pubkey]}
-        createdAt={repost.created_at}
-        targetId={eTag?.[1]}
-      />
-      {inner ? (
-        <InnerNote event={inner} />
-      ) : (
-        <Txt tone="sub" className="text-[12px]">
-          {inner === null ? "元の投稿が見つかりません" : "読み込み中…"}
-        </Txt>
-      )}
+    <RepostLayout
+      reposters={reposters.length > 0 ? reposters : [repost.pubkey]}
+      author={inner?.pubkey ?? [eTag?.[4], repost.tagValue("p")].find((p) => !!p && /^[0-9a-f]{64}$/.test(p))}
+      createdAt={repost.created_at}
+      targetId={eTag?.[1]}
+    >
+      {body}
+    </RepostLayout>
+  );
+}
+
+/** リポストの見出しと、元の投稿の並べ方（設定 → 投稿の見た目 の「リポスト」）。設定の見本でも使う */
+export function RepostLayout({
+  reposters,
+  author,
+  createdAt,
+  targetId,
+  children,
+}: {
+  reposters: string[];
+  author?: string;
+  createdAt?: number;
+  targetId?: string;
+  children: ReactNode;
+}) {
+  const look = usePrefs((p) => p.repostStyle);
+  return (
+    <View className={look === "nested" ? "gap-[8px]" : "gap-[6px]"}>
+      <RepostHead look={look} reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
+      {look === "nested" ? <View className="rounded-[14px] border-[1.5px] border-line bg-panel px-[10px] pb-[4px] pt-[10px]">{children}</View> : children}
     </View>
   );
 }
@@ -657,6 +688,8 @@ export const NoteRow = memo(
     const { colors } = useTheme();
     const now = useNow();
     const hot = useHot(event);
+    const layout = usePrefs((p) => p.postLayout);
+    const compact = layout === "compact";
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
     const showHot = hot && !repost && !focus;
@@ -670,7 +703,7 @@ export const NoteRow = memo(
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
         delayLongPress={350}
-        className={`px-[16px] pb-[8px] pt-[13px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
+        className={`px-[16px] ${compact ? "pb-[5px] pt-[9px]" : "pb-[8px] pt-[13px]"} ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
         style={({ pressed }) => [
           // 押しているあいだは、行をふわっと淡く塗る
           pressed && !focus && !repost ? { backgroundColor: colors.chip } : null,
@@ -688,7 +721,7 @@ export const NoteRow = memo(
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: AVATAR + GUTTER }}>
+          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
                 のろし中 · <HotCount id={event.id} /> 件の反応
