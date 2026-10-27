@@ -23,7 +23,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
-import { DEV_RELAY_URL } from "@/config/relays";
+import { DEV_RELAY_URL, RECOMMENDED_DM_RELAYS } from "@/config/relays";
 import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
@@ -847,11 +847,14 @@ export default function SettingsScreen() {
             <Group title="DM を受け取るリレー（kind 10050）" icon="mail">
               <RelayListEditor
                 initial={dmRelays}
+                suggestions={prefs.relayMode === "dev" ? [DEV_RELAY_URL] : RECOMMENDED_DM_RELAYS}
                 withMarkers={false}
                 canSign={canSign}
                 onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
               />
-              <Note>相手はこのリレーに DM を送ります。2〜3 個がおすすめです。</Note>
+              <Note>
+                相手はこのリレーに DM を送ります。2〜3 個がおすすめです。おすすめは auth.nostr1.com（認証した本人にだけ DM を渡す）・relay.0xchat.com（DM のアプリ 0xchat のリレー）・nos.lol（大きくて安定したリレー）
+              </Note>
             </Group>
 
             <Group title="プッシュ通知" icon="bell">

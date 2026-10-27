@@ -39,7 +39,9 @@ import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, useConvPref
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
-import { stampByShortcode } from "@/nostr/stamps";
+import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
+import { canCopyImage, copyImage } from "@/lib/clipboardImage";
+import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
 import { useWide } from "@/hooks/useWide";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -182,6 +184,76 @@ function searchMessages(messages: DmMessage[], query: string): DmMessage[] {
   return messages.filter((m) => !m.file && !m.local && m.content.toLowerCase().includes(q)).reverse();
 }
 
+/** スタンプだけのメッセージなら、その画像（同梱ののろしスタンプか、中の emoji タグ） */
+function stampOf(m: DmMessage): string | undefined {
+  if (m.file || m.local) return undefined;
+  const code = m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+  if (!code) return undefined;
+  return stampByShortcode(code)?.uri ?? m.emojis?.[code];
+}
+
+/** コピーできる画像（暗号化した写真・送っている途中の写真・スタンプ）があるか */
+function imageOf(m: DmMessage): boolean {
+  const mime = m.file?.mime ?? m.local?.mime;
+  if (mime) return mime.startsWith("image/");
+  return !!stampOf(m);
+}
+
+/** 画像をコピーする。暗号化した写真は、この端末で復号したものを使う */
+async function copyMessageImage(m: DmMessage) {
+  try {
+    const uri = m.local?.uri ?? (m.file ? (cachedDmMedia(m.file) ?? (await loadDmMedia(m.file))) : stampOf(m));
+    if (!uri) throw new Error("画像が見つかりません");
+    await copyImage(uri);
+    toast("画像をコピーしました");
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+  }
+}
+
+/** 長押しのメニューに並べるスタンプ（最近使ったもの → のろしスタンプ → 文字スタンプ）。押すとリアクションとして付ける */
+function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
+  const recents = usePrefs((p) => p.recentEmojis);
+  const list = useMemo(() => {
+    const seen = new Set<string>();
+    const out: EmojiChoice[] = [];
+    for (const r of recents) {
+      const code = r.label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+      if (!code) continue;
+      const stamp = stampByShortcode(code);
+      const choice: EmojiChoice | null = stamp ? { label: r.label, stamp } : r.url ? { label: r.label, custom: { shortcode: code, url: r.url } } : null;
+      if (choice && !seen.has(r.label)) {
+        seen.add(r.label);
+        out.push(choice);
+      }
+    }
+    for (const s of [...CHARACTER_STAMPS, ...MOJI_STAMPS]) {
+      const label = `:${s.shortcode}:`;
+      if (!seen.has(label)) {
+        seen.add(label);
+        out.push({ label, stamp: s });
+      }
+    }
+    return out.slice(0, 24);
+  }, [recents]);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
+      {list.map((c) => (
+        <Pressable
+          key={c.label}
+          accessibilityRole="button"
+          accessibilityLabel={c.stamp ? `${stampName(c.stamp)} を付ける` : `${c.label} を付ける`}
+          onPress={() => onPick(c)}
+          className="h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-chip"
+          style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.1 : 1 }] })}
+        >
+          <Image source={c.stamp?.uri ?? c.custom?.url} style={{ width: 42, height: 42 }} contentFit="contain" transition={0} />
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 /** メッセージを押したまま選ぶ、すぐのリアクション（ふつうのメッセージアプリと同じ並び） */
 const QUICK_REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
 
@@ -210,6 +282,21 @@ function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boole
   );
 }
 
+/** 吹き出しの横の小さな丸いボタン（パソコンでマウスを乗せたとき） */
+function HoverButton({ icon, label, onPress }: { icon: "smile" | "corner-left"; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      className="h-[30px] w-[30px] items-center justify-center rounded-full border border-line bg-panel"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <Icon name={icon} size={16} tone="sub" />
+    </Pressable>
+  );
+}
+
 /** グループで、相手のまとまりの頭に出す名前 */
 function SenderName({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
@@ -234,6 +321,7 @@ function Bubble({
   onReact,
   onDoubleTap,
   onJump,
+  onReply,
 }: {
   m: DmMessage;
   mine: boolean;
@@ -250,6 +338,8 @@ function Bubble({
   onDoubleTap: (m: DmMessage) => void;
   /** 返信先へ移る */
   onJump: (id: string) => void;
+  /** 返信する（パソコンでマウスを乗せたときのボタン） */
+  onReply?: (m: DmMessage) => void;
 }) {
   const { colors } = useTheme();
   // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）
@@ -290,11 +380,36 @@ function Bubble({
   const corners = mine
     ? { borderTopRightRadius: head ? 20 : near, borderBottomRightRadius: tail ? 5 : near }
     : { borderTopLeftRadius: head ? 20 : near, borderBottomLeftRadius: tail ? 5 : near };
+  // パソコン（Web 版・Mac アプリ）では、マウスを乗せると吹き出しの横にリアクション・返信のボタンを出す（長押しに気づかなくても使えるように）
+  const [hover, setHover] = useState(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverable = Platform.OS === "web" && !m.status;
+  // ボタンへ動かすあいだに消えないよう、離れてから少し待って隠す
+  const enter = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    setHover(true);
+  };
+  const leave = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => setHover(false), 250);
+  };
+  useEffect(() => () => void (leaveTimer.current && clearTimeout(leaveTimer.current)), []);
   return (
     <View
+      onPointerEnter={hoverable ? enter : undefined}
+      onPointerLeave={hoverable ? leave : undefined}
       className="flex-row items-end gap-[8px]"
       style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%", marginTop: head ? 12 : 2 }}
     >
+      {hover ? (
+        <View
+          className="absolute top-0 flex-row gap-[4px]"
+          style={mine ? { right: "100%", paddingRight: 6 } : { left: "100%", paddingLeft: 6 }}
+        >
+          <HoverButton icon="smile" label="リアクション・スタンプ・コピー" onPress={() => onMenu(m)} />
+          {onReply ? <HoverButton icon="corner-left" label="返信" onPress={() => onReply(m)} /> : null}
+        </View>
+      ) : null}
       {/* 相手のまとまりの最後にだけアイコン（ほかは同じ幅をあけてそろえる） */}
       {!mine ? (
         <View style={{ width: 30 }}>
@@ -667,6 +782,7 @@ export default function DmChatScreen() {
     void (async () => {
       try {
         const { content, emoji } = await resolveChoice(choice);
+        if (choice.stamp || choice.custom) usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
         await reactDm(peer, target, content === "+" ? "❤️" : content, emoji);
         feedback.tap();
       } catch (e) {
@@ -712,6 +828,7 @@ export default function DmChatScreen() {
       title: `${m.sender === me ? "あなた" : "メッセージ"} · ${clockTime(m.createdAt)}`,
       header:
         canSign && !m.status ? (
+          <View className="gap-[6px]">
           <View className="flex-row items-center justify-between px-[6px] py-[4px]">
             {QUICK_REACTIONS.map((e) => (
               <Pressable
@@ -736,6 +853,8 @@ export default function DmChatScreen() {
               <Icon name="plus" size={20} tone="sub" />
             </Pressable>
           </View>
+          <StampStrip onPick={(c) => closeSheet(() => react(m, c))} />
+          </View>
         ) : undefined,
       items: [
         ...(canSign && !m.status
@@ -756,7 +875,16 @@ export default function DmChatScreen() {
               },
             ]
           : []),
-        ...(media
+        ...(imageOf(m) && canCopyImage()
+          ? [
+              {
+                label: "画像をコピー",
+                icon: "image" as const,
+                onPress: () => void copyMessageImage(m),
+              },
+            ]
+          : []),
+        ...(media || stampOf(m)
           ? []
           : [
               {
@@ -854,7 +982,10 @@ export default function DmChatScreen() {
   // リアクションの並びを押したら、同じ絵文字を付ける（自分がもう付けていたら何もしない）
   const onReact = (m: DmMessage, g: ReactionGroup) => {
     if (!canSign || (me && g.by.includes(me))) return;
-    react(m, { label: g.emoji });
+    // スタンプ・カスタム絵文字は、絵（emoji タグ）ごと付ける
+    const code = g.emoji.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+    const stamp = code ? stampByShortcode(code) : undefined;
+    react(m, stamp ? { label: g.emoji, stamp } : code && g.url ? { label: g.emoji, custom: { shortcode: code, url: g.url } } : { label: g.emoji });
   };
 
   const openStamps = () =>
@@ -1066,6 +1197,10 @@ export default function DmChatScreen() {
               inverted
               keyExtractor={(r) => r.key}
               extraData={highlight}
+            // 長い会話でも、見えているあたりだけを描く（前は既定の大きさで、さかのぼるほど描く量が増えた）
+            initialNumToRender={14}
+            maxToRenderPerBatch={10}
+            windowSize={9}
               onScroll={(e) => {
                 // inverted なので、いちばん新しいところが 0
                 const a = e.nativeEvent.contentOffset.y > 360;
@@ -1127,6 +1262,14 @@ export default function DmChatScreen() {
                       onReact={onReact}
                       onDoubleTap={heart}
                       onJump={(id) => jumpTo(id)}
+                  onReply={
+                    canSign
+                      ? (target) => {
+                          setReplyTo(target);
+                          input.current?.focus();
+                        }
+                      : undefined
+                  }
                     />
                   </View>
                 )

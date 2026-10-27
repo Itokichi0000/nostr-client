@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
+import { stampByShortcode } from "@/nostr/stamps";
 import { Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
 import { usePreloadProfiles } from "@/nostr/directory";
@@ -81,7 +82,9 @@ export function ReactionChips({ groups, me, onPress }: { groups: ReactionGroup[]
     <View className="flex-row flex-wrap gap-[4px]">
       {groups.map((g) => {
         const mine = !!me && g.by.includes(me);
-        const custom = /^:[a-zA-Z0-9_+-]+:$/.test(g.emoji) && g.url;
+        // スタンプ・カスタム絵文字は絵で（のろしスタンプはアプリに同梱の絵）
+        const code = g.emoji.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+        const custom = code ? (stampByShortcode(code)?.uri ?? g.url) : undefined;
         return (
           <Pressable
             key={g.emoji}
@@ -90,7 +93,7 @@ export function ReactionChips({ groups, me, onPress }: { groups: ReactionGroup[]
             onPress={() => onPress(g)}
             className={`flex-row items-center gap-[3px] rounded-full border px-[7px] py-[2px] ${mine ? "border-accent/50 bg-soft" : "border-transparent bg-chip"}`}
           >
-            {custom ? <Image source={{ uri: g.url }} style={{ width: 16, height: 16 }} contentFit="contain" /> : <Txt className="text-[13px]">{g.emoji}</Txt>}
+            {custom ? <Image source={custom} style={{ width: 24, height: 24 }} contentFit="contain" transition={0} /> : <Txt className="text-[13px]">{g.emoji}</Txt>}
             {g.by.length > 1 ? (
               <Txt tone="sub" className="text-[11px] font-bold">
                 {g.by.length}

@@ -3,7 +3,7 @@
 import { NDKEvent, NDKKind, NDKPrivateKeySigner, NDKRelaySet } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 
-import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
+import { DEV_RELAY_URL, METADATA_RELAYS, RECOMMENDED_DM_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { rememberContacts } from "./actions";
 import { ndk } from "./ndk";
@@ -47,7 +47,8 @@ export async function publishStarterEvents(nsec: string, profile: { name: string
     new NDKEvent(ndk, {
       kind: NDKKind.DirectMessageReceiveRelayList,
       content: "",
-      tags: appRelays.slice(0, 3).map((u) => ["relay", u]),
+      // DM 用リレーはおすすめのもの（開発リレーのときは開発リレー）
+      tags: (dev ? [DEV_RELAY_URL] : RECOMMENDED_DM_RELAYS).map((u) => ["relay", u]),
       created_at: now,
     }),
   ];

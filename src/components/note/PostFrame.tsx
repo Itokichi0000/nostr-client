@@ -18,10 +18,9 @@ export function PostFrame({ frame, pubkey, children }: { frame: PostFrameId; pub
   const card = {
     borderRadius: 18,
     backgroundColor: colors.panel,
-    // ダークの地では影が見えないので、細い線で囲む
-    borderWidth: light ? 0 : 1,
-    borderColor: colors.line,
-    boxShadow: light ? "0 2px 10px rgba(60,40,90,0.07)" : undefined,
+    // 影は付けない（一覧の行ごとに影を描くと、スクロールが重くなる。特に iPhone）。細い線で囲む
+    borderWidth: 1,
+    borderColor: light ? "#e6e0ee" : colors.line,
   } as const;
   return (
     <View style={{ marginHorizontal: SIDE, marginVertical: GAP, paddingTop: frame === "tape" ? 4 : 0 }}>
