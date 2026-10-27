@@ -6,14 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
-import { ConversationAvatar, DmFileView, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
+import { ConversationAvatar, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { TextField } from "@/components/TextField";
 import { chooseSendTime, formatSendTime } from "@/components/SendTimePicker";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
+import { DmMedia } from "@/components/dm/DmMedia";
 import { Gallery } from "@/components/note/Gallery";
+import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Inline } from "@/components/note/NoteContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -28,9 +30,9 @@ import { parseContent, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
-import { pickMedia, uploadEncrypted } from "@/lib/upload";
+import { pickMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { discardDm, markRead, prepareDm, reactDm, renameGroup, resendDm, sendDm, useDmStore } from "@/nostr/dm/store";
+import { discardDm, markRead, prepareDm, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
@@ -55,21 +57,18 @@ function dateLabel(unix: number) {
 
 const EMPTY: DmMessage[] = [];
 
-const IMAGE_URL = /https?:\/\/[^\s<>"]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"]*)?/gi;
-
-/** DM の文の中の 1 かたまり。投稿の参照は開けるリンクにする（DM の中には埋め込まない） */
+/** DM の文の中の 1 かたまり。投稿の参照は開けるリンクにする（DM の中には埋め込まない）。画像・動画は吹き出しの下に出す */
 function DmSegment({ seg, tone }: { seg: Segment; tone: Tone }) {
   switch (seg.type) {
     case "text":
     case "link":
     case "mention":
     case "hashtag":
-      return <Inline seg={seg} tone={tone} />;
     case "emoji":
-      return `:${seg.shortcode}:`;
+      return <Inline seg={seg} tone={tone} />;
     case "image":
     case "video":
-      return <Inline seg={{ type: "link", url: seg.url }} tone={tone} />;
+      return null;
     case "note":
       return (
         <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/thread/${seg.id}`)}>
@@ -109,7 +108,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
   if (m.status === "sending")
     return (
       <View className="flex-row items-center gap-[4px] px-[4px]">
-        <Loading label="送信中" className="text-[11px]" />
+        <Loading label={m.stage === "encrypt" ? "暗号化しています" : m.stage === "upload" ? "アップロードしています" : "送信中"} className="text-[11px]" />
       </View>
     );
   if (m.status === "failed")
@@ -228,16 +227,24 @@ function Bubble({
   const { colors } = useTheme();
   const pending = m.status === "sending";
   const failed = m.status === "failed";
-  // 画像の URL は吹き出しの下に画像として出す
-  const images = m.content.match(IMAGE_URL) ?? [];
-  const body = images.length > 0 ? m.content.replace(IMAGE_URL, "").trim() : m.content;
-  // のろしスタンプだけのメッセージは大きく出す
-  // （自分の絵文字は中の emoji タグを残していないので、自分の絵文字セットにあるものだけ画像にする）
-  const code = m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "";
+  const media = !!(m.file || m.local);
+  // のろしスタンプだけのメッセージは大きく出す（中の emoji タグ、のろしスタンプ、自分の絵文字セットの順に探す）
+  const code = media ? "" : (m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
   const customs = useMyLists((s) => s.emojis);
-  const stampUri = code ? (stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
-  // リンク・nostr: の参照・ハッシュタグを押せるようにする（タグは送られてこないので、絵文字は文字のまま）
-  const segments = useMemo(() => parseContent(body), [body]);
+  const stampUri = code ? (m.emojis?.[code] ?? stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
+  // リンク・nostr: の参照・ハッシュタグ・カスタム絵文字を押せる・見えるようにする。画像・動画の URL は吹き出しの下に出す
+  const segments = useMemo(
+    () => (media ? [] : parseContent(m.content, Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]))),
+    [m.content, m.emojis, media],
+  );
+  const images = segments.filter((x): x is Extract<Segment, { type: "image" }> => x.type === "image");
+  const videos = segments.filter((x): x is Extract<Segment, { type: "video" }> => x.type === "video");
+  const textSegments = segments.filter((x) => x.type !== "image" && x.type !== "video");
+  // 文のはじめと終わりの空白・改行は詰める（画像の URL を抜いたあとに残る）
+  if (textSegments[0]?.type === "text") textSegments[0] = { type: "text", text: textSegments[0].text.trimStart() };
+  const lastSeg = textSegments.at(-1);
+  if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
+  const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? m.content : "";
   // まとまりの中の吹き出しは、つながって見えるよう内側の角を小さく。最後の 1 つだけしっぽを付ける
   const near = 7;
   const corners = mine
@@ -262,16 +269,14 @@ function Bubble({
         {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
         {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
         {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} /> : null}
-        {m.file ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityHint="長押しで返信・リアクション"
+        {media ? (
+          <DmMedia
+            file={m.file}
+            local={m.local}
+            dim={pending || failed}
             onPress={failed ? () => openFailedMenu(m) : undefined}
-            onLongPress={() => onMenu(m)}
-            delayLongPress={350}
-          >
-            <DmFileView file={m.file} faded={pending || failed} />
-          </Pressable>
+            onLongPress={pending || failed ? undefined : () => onMenu(m)}
+          />
         ) : stampUri ? (
           <Pressable onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="長押しで返信・リアクション">
             <Image
@@ -304,7 +309,7 @@ function Bubble({
             }}
           >
             <BodyText tone={mine && !failed ? "panel" : "fg"}>
-              {segments.map((seg, i) => (
+              {textSegments.map((seg, i) => (
                 <DmSegment key={i} seg={seg} tone={mine && !failed ? "panel" : "accent"} />
               ))}
             </BodyText>
@@ -312,9 +317,14 @@ function Bubble({
         ) : null}
         {images.length > 0 ? (
           <View style={{ width: 240 }}>
-            <Gallery images={images.map((url) => ({ url }))} />
+            <Gallery images={images.map((x) => ({ url: x.url, meta: x.meta }))} />
           </View>
         ) : null}
+        {videos.map((v) => (
+          <View key={v.url} style={{ width: 260 }}>
+            <VideoPlayer url={v.url} />
+          </View>
+        ))}
         {reactions && reactions.length > 0 ? <ReactionChips groups={reactions} me={me} onPress={(g) => onReact(m, g)} /> : null}
         {/* 時刻はまとまりの最後にだけ。自分のものは、届いたかどうかと並べる */}
         {mine && m.status ? (
@@ -428,7 +438,6 @@ export default function DmChatScreen() {
   const [replyTo, setReplyTo] = useState<DmMessage | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const mediaServer = usePrefs((s) => s.mediaServer);
   const { wide } = useWide();
   const listRef = useRef<FlatList<Row>>(null);
   const input = useRef<TextInput>(null);
@@ -587,27 +596,34 @@ export default function DmChatScreen() {
       items: [],
     });
 
-  // DM の画像は、端末の中で暗号化してから置く（NIP-17 の kind 15。サーバーには暗号文しか置かれない）
+  // 写真・動画は、端末の中で暗号化してから置く（NIP-17 の kind 15。サーバーには暗号文しか置かれない）。
+  // 選んだらすぐ吹き出しを出して、1 つずつ送る（送れなかったわけは吹き出しに出し、押すと送り直せる）
   const attach = async () => {
+    let picked;
+    setUploading(true);
     try {
-      const picked = await pickMedia();
-      if (picked.length === 0) return;
-      setUploading(true);
-      for (const item of picked) {
-        if (!item.mime.startsWith("image/")) {
-          toast("DM で送れるのは画像だけです", "error");
-          continue;
-        }
-        const file = await uploadEncrypted(item, mediaServer);
-        void sendDm(peer, "", [], false, { file, replyTo: replyTo?.id }).catch(() => feedback.error());
-      }
-      setReplyTo(null);
+      picked = await pickMedia({ base64: false });
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      return;
     } finally {
       setUploading(false);
     }
+    if (picked.length === 0) return;
+    const reply = replyTo?.status ? undefined : replyTo?.id;
+    setReplyTo(null);
+    let sent = 0;
+    for (const item of picked) {
+      try {
+        // 返信先は最初の 1 つにだけ付ける
+        await sendDmMedia(peer, item, sent === 0 ? reply : undefined);
+        sent += 1;
+      } catch {
+        feedback.error();
+      }
+    }
+    if (sent > 0) feedback.sent();
   };
 
   /** グループの参加者と、名前の変更 */
@@ -804,8 +820,8 @@ export default function DmChatScreen() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="画像を送る（暗号化）"
-                onPress={!canSign ? explainReadonly : uploading ? () => toast("アップロードが終わるまで待ってください") : () => void attach()}
+                accessibilityLabel="写真・動画を送る（暗号化）"
+                onPress={!canSign ? explainReadonly : uploading ? undefined : () => void attach()}
                 hitSlop={6}
                 className="h-[40px] w-[32px] items-center justify-center"
                 style={{ opacity: canSign && !uploading ? 1 : 0.45 }}

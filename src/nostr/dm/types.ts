@@ -14,6 +14,9 @@ export type DmFile = {
   dim?: string;
 };
 
+/** 送っている途中の、この端末の中の写真・動画（送り直しと、送っているあいだの表示に使う。保存しない） */
+export type DmLocalMedia = { uri: string; mime: string; width?: number; height?: number; size?: number; file?: Blob; base64?: string };
+
 export type DmMessage = {
   /** NIP-17 は rumor の id、NIP-04 はイベントの id */
   id: string;
@@ -33,6 +36,12 @@ export type DmMessage = {
   react?: { target: string; emoji: string; url?: string };
   /** 暗号化した画像・ファイル（kind 15） */
   file?: DmFile;
+  /** 本文のカスタム絵文字（NIP-30 の emoji タグ：shortcode → 画像の URL） */
+  emojis?: Record<string, string>;
+  /** 送っている途中・送れなかった写真・動画の、この端末の中の元のファイル（保存しない） */
+  local?: DmLocalMedia;
+  /** 写真・動画を送っている途中の段階（暗号化・アップロード） */
+  stage?: "encrypt" | "upload";
   /**
    * 自分が送っている途中（sending）・届かなかった（failed）メッセージ。届いたものと受け取ったものは undefined。
    * 途中・失敗のものは端末に保存しない（アプリを閉じたら消える）
@@ -49,7 +58,7 @@ export type DmMessage = {
 };
 
 /** 端末に保存するときに、決まった列のほかにまとめて持つもの */
-export type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file">;
+export type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file" | "emojis">;
 
 export function metaOf(m: DmMessage): DmMeta | null {
   const meta: DmMeta = {};
@@ -58,5 +67,6 @@ export function metaOf(m: DmMessage): DmMeta | null {
   if (m.replyTo) meta.replyTo = m.replyTo;
   if (m.react) meta.react = m.react;
   if (m.file) meta.file = m.file;
+  if (m.emojis && Object.keys(m.emojis).length > 0) meta.emojis = m.emojis;
   return Object.keys(meta).length > 0 ? meta : null;
 }

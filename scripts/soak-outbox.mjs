@@ -167,7 +167,7 @@ async function main() {
     sendTo(me.write, n);
   }
 
-  const browser = await chromium.launch({ args: ["--js-flags=--expose-gc"] });
+  const browser = await chromium.launch({ args: ["--js-flags=--expose-gc"], executablePath: process.env.CHROMIUM_PATH || undefined });
   // --night：ブラウザの時刻を夜（23 時）にする（空に星がまたたく）。--wide：パソコンの広い画面
   const zoneAt = (hour) => {
     let off = (hour - new Date().getUTCHours() + 24) % 24;

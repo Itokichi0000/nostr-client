@@ -1007,6 +1007,30 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 投稿の操作の色（返信は青・リポストは緑・リアクションは赤・Zap は橙）が好みに合うか。一覧から npub を外したのでよいか
 - プロフィールの新しい見た目（アイコンの横のボタン・数のカード）が iPhone で押しやすいか。タブが 5 つになり、小さな iPhone では「日記」が横にすべらせないと見えないことがある
 
+### 10-36. DM の写真・動画をしっかり送れるように・ほかのアプリの DM をきちんと出す（2026-10-27）
+
+本人の依頼「DM をもっと早く滑らかに送受信」「写真や動画もしっかり送れるように（いまはエラーが起きる）」「前の DM も今の DM も、ほかの端末・クライアントで送ったものをきちんと表示」。内容は README の「DM の写真・動画をしっかり送れるように・ほかのアプリの DM をきちんと出す」。
+
+はじめ main を土台に作ってしまい（`claude/eloquent-dirac-pbn6eg` の最初の版）、Mac 版を作り直すと 1 つ前の見た目に戻った。いまの版は `claude/dazzling-hamilton-j660ba` の上に作り直した。**作業は、いちばん新しいブランチ（main より先にあるもの）を土台にする**。
+
+参考にしたもの：NIP-17 の原文（File Message）と、Amethyst の土台 quartz（vitorpamplona/quartz）の `nip17Dm/files`（鍵 32 バイト・nonce 16 バイトを 16 進数で、暗号文のうしろに認証タグ）。
+
+同じ不具合を作らないための決まり：
+
+- DM の写真・動画は `sendDmMedia`（すぐ吹き出しを出し、`stage` で段階を出す → `uploadEncrypted` → `sendDm`）。画面から `uploadEncrypted` を待ってから `sendDm` を呼ばない
+- 暗号化・復号は `lib/fileCrypto.ts` だけ（WebCrypto があればそれ、なければ @noble/ciphers）。`fetchDecrypted` は x タグが合わなくても復号を試す（AES-GCM の認証タグで確かめる）
+- 受け取った写真・動画は `components/dm/DmMedia.tsx` → `lib/dmMedia.ts` の `loadDmMedia`（同時に 2 つ・100MB まで）。復号したものは端末のキャッシュ（iPhone）・Blob（Web）にだけ置き、ログアウトで `clearDmMedia`
+- 写真の選択（`pickMedia`）は `shouldDownloadFromNetwork: true`（iCloud の写真）を外さない。DM は `base64: false` で選び、ファイルから読む（`readBytes`）
+- DM のアップロードは `uploadBytesAnywhere`（設定のサーバー → `KNOWN_BLOSSOM_SERVERS`）。署名できなかったときは、ほかのサーバーで試さない
+- 本文のカスタム絵文字は `emojis`（DmMeta に入れて保存する）
+- 自動の確認に「ほかのアプリの写真（x が元のファイルのハッシュでも）を出す・開き直しても出る」「動画を押して再生」「絵文字と本文の動画」を足し、「画像を送る」には「押したらすぐ吹き出し」を足した。作業環境の Chromium で確かめるときは `CHROMIUM_PATH=/opt/pw-browsers/chromium`
+
+【要確認】：
+
+- iPhone で、写真・動画を選んで送れるか（iCloud にだけある写真も）。送れないときは、吹き出しの下に出る文を知らせてほしい（どのサーバーが何と答えたかが出る）
+- iPhone では暗号化を JavaScript で行うので、大きな動画（数十 MB）は「暗号化しています」のあいだに数秒画面が止まることがある。気になるなら上限（50MB）を下げるか、ネイティブの暗号化（EAS Build の作り直しが要る）を検討する
+- Amethyst・0xchat で、Noroshi から送った写真・動画が見えるか。向こうから送ったものが Noroshi で見えるか
+
 ---
 
 ## 付録A 画面の見本（HTML）

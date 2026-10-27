@@ -183,7 +183,18 @@ export function Gallery({ images }: { images: Img[] }) {
 }
 
 /** 全画面の画像ビューア。左右にめくれて、2 本指で拡大できる */
-export function ImageViewer({ images, start, onClose }: { images: Img[]; start: number; onClose: () => void }) {
+export function ImageViewer({
+  images,
+  start,
+  onClose,
+  local = false,
+}: {
+  images: Img[];
+  start: number;
+  onClose: () => void;
+  /** この端末の中の画像（DM で復号したもの）。ファイル名・ブラウザで開く・共有を出さない */
+  local?: boolean;
+}) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(start);
@@ -223,7 +234,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
       <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <View className="h-[42px] flex-row items-center gap-[10px] border-b border-line px-[14px]">
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-            {fileName(current.url)}
+            {local ? "暗号化された画像" : fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
           </Txt>
           <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
@@ -299,7 +310,7 @@ export function ImageViewer({ images, start, onClose }: { images: Img[]; start: 
               );
             })
           : null}
-        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]">
+        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]" style={local ? { opacity: 0 } : undefined} pointerEvents={local ? "none" : "auto"}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="ブラウザで開く"

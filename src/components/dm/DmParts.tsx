@@ -1,17 +1,15 @@
-// DM の画面の小さな部品：グループのアイコン・会話の名前・暗号化した画像・リアクションの並び
+// DM の画面の小さな部品：グループのアイコン・会話の名前・リアクションの並び（暗号化した写真・動画は DmMedia.tsx）
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
 import { Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
-import { bytesToDataUri, fetchDecrypted } from "@/lib/upload";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { useDmStore } from "@/nostr/dm/store";
-import type { DmFile, DmMessage } from "@/nostr/dm/types";
+import type { DmMessage } from "@/nostr/dm/types";
 import { isGroupKey } from "@/nostr/dm/wrap";
 
 const EMPTY: string[] = [];
@@ -53,47 +51,6 @@ export function ConversationAvatar({ conv, size, border }: { conv: string; size:
           <Avatar pubkey={members[0]} size={small} border={border ?? "line"} />
         </View>
       ) : null}
-    </View>
-  );
-}
-
-/** 暗号化した画像（kind 15）。取ってきて端末の中で復号して出す */
-export function DmFileView({ file, faded }: { file: DmFile; faded?: boolean }) {
-  const [uri, setUri] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    if (!file.mime.startsWith("image/")) return;
-    fetchDecrypted(file)
-      .then((bytes) => alive && setUri(bytesToDataUri(bytes, file.mime)))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      alive = false;
-    };
-  }, [file]);
-  const [w, h] = (file.dim ?? "").split("x").map(Number);
-  const ratio = w > 0 && h > 0 ? Math.min(Math.max(w / h, 0.5), 2) : 1;
-  if (!file.mime.startsWith("image/"))
-    return (
-      <View className="rounded-[16px] bg-chip px-[12px] py-[9px]">
-        <Txt className="text-[13px]">暗号化されたファイル（{file.mime}）</Txt>
-      </View>
-    );
-  return (
-    <View
-      accessibilityLabel="暗号化された画像"
-      className="overflow-hidden rounded-[18px] bg-chip"
-      style={{ width: 220, aspectRatio: ratio, opacity: faded ? 0.6 : 1 }}
-    >
-      {uri ? (
-        <Image source={{ uri }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
-      ) : (
-        <View className="flex-1 items-center justify-center px-[10px]">
-          <Txt tone={error ? "hot" : "sub"} className="text-center text-[12px]">
-            {error ?? "画像を復号しています…"}
-          </Txt>
-        </View>
-      )}
     </View>
   );
 }

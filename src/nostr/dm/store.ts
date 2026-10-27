@@ -22,6 +22,7 @@ import {
 import { create } from "zustand";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
+import { clearDmMedia, seedDmMedia } from "@/lib/dmMedia";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
@@ -29,6 +30,7 @@ import { isHttpUrl } from "@/lib/openUrl";
 import { cleanName } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
+import { uploadEncrypted } from "@/lib/upload";
 import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
@@ -39,7 +41,7 @@ import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, STORY_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
-import type { DmFile, DmMessage } from "./types";
+import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 
 type DmState = {
@@ -281,6 +283,18 @@ const DM_KINDS = new Set<number>([NDKKind.PrivateDirectMessage, 15, NDKKind.Reac
 
 const tagValue = (tags: string[][], name: string) => tags.find((t) => t[0] === name)?.[1];
 
+/** 本文のカスタム絵文字（NIP-30 の emoji タグ。他人が書いたものなので、形と数を確かめる） */
+function readEmojis(tags: string[][]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const t of tags) {
+    if (t[0] !== "emoji" || !/^[a-zA-Z0-9_+-]{1,64}$/.test(t[1] ?? "") || !isHttpUrl(t[2]) || Object.hasOwn(out, t[1])) continue;
+    out[t[1]] = t[2];
+    if (++n >= 30) break;
+  }
+  return n > 0 ? out : undefined;
+}
+
 /** kind 15 のタグから、暗号化したファイルの情報を読む（AES-GCM 以外・鍵のないものは読まない） */
 function fileOf(content: string, tags: string[][]): DmFile | undefined {
   const alg = tagValue(tags, "encryption-algorithm");
@@ -351,10 +365,12 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       return m;
     }
     if (reply) m.replyTo = reply;
+    const emojis = readEmojis(rumor.tags);
+    if (emojis) m.emojis = emojis;
     if (kind === 15) {
+      // 暗号化の情報が読めないファイルは、URL を文として出す（暗号化していないファイルを送ってくるアプリもある）
       const file = fileOf(rumor.content, rumor.tags);
-      if (!file) return null;
-      m.file = file;
+      if (file) m.file = file;
     }
     return m;
   }
@@ -838,6 +854,8 @@ export function forgetDms(owner: string) {
   // 使っていないアカウントを消すときは、いまのアカウントの受信は止めない
   if (useDmStore.getState().owner === owner) stopDmSync();
   clearOwner(owner);
+  // 復号した写真・動画も消す
+  clearDmMedia();
   // 以前の版が NDK のキャッシュに残した、復号済みの DM も消す
   try {
     (ndk.cacheAdapter as unknown as { db?: { runSync: (sql: string) => void } } | undefined)?.db?.runSync(
@@ -1312,6 +1330,8 @@ function localMessage(rumor: NDKEvent, conv: string, owner: string, text: string
     m.file = extra.file;
     m.content = extra.file.url;
   }
+  const emojis = readEmojis(rumor.tags);
+  if (emojis) m.emojis = emojis;
   return m;
 }
 
@@ -1368,6 +1388,8 @@ export async function resendDm(conv: string, id: string): Promise<void> {
   const m = useDmStore.getState().byPeer[conv]?.find((x) => x.id === id);
   if (!m || m.status !== "failed") return;
   removeMessage(conv, id);
+  // アップロードの前で止まった写真・動画は、選んだファイルから置き直す
+  if (m.local && !m.file) return sendDmMedia(conv, m.local, m.replyTo);
   await sendDm(conv, m.file ? "" : m.content, m.tags ?? [], true, { replyTo: m.replyTo, file: m.file, only: m.failedTo });
 }
 
@@ -1375,6 +1397,37 @@ export async function resendDm(conv: string, id: string): Promise<void> {
 export function discardDm(conv: string, id: string) {
   const m = useDmStore.getState().byPeer[conv]?.find((x) => x.id === id);
   if (m?.status === "failed") removeMessage(conv, id);
+}
+
+let localSeq = 0;
+
+/**
+ * 写真・動画を NIP-17 のファイル（kind 15）として送る。選んだらすぐ写真の吹き出しを出し（この端末の中のファイルで）、
+ * 「暗号化しています → アップロードしています → 送信中」と出す。暗号化・アップロードで止まったら、吹き出しに残して送り直せるようにする
+ */
+export async function sendDmMedia(conv: string, media: DmLocalMedia, replyTo?: string): Promise<void> {
+  const owner = useDmStore.getState().owner;
+  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const showId = `local:${Date.now()}:${++localSeq}`;
+  addMessage({ id: showId, peer: conv, sender: owner, createdAt: Math.floor(Date.now() / 1000), content: "", proto: "nip17", replyTo, local: media, status: "sending", stage: "encrypt" });
+  markRead(conv);
+  let file: DmFile;
+  try {
+    // 吹き出しが出てから重い処理を始める（iPhone の暗号化のあいだは、画面が止まることがある）
+    await new Promise((r) => setTimeout(r, 30));
+    file = await uploadEncrypted(media, usePrefs.getState().mediaServer, () => {
+      if (useDmStore.getState().owner === owner) patchMessage(conv, showId, { stage: "upload" });
+    });
+  } catch (e) {
+    const message = e instanceof SignerTimeoutError ? "署名アプリが返事をしませんでした（アップロードの許可）" : e instanceof Error ? e.message : String(e);
+    if (useDmStore.getState().owner === owner) patchMessage(conv, showId, { status: "failed", stage: undefined, error: message });
+    throw new Error(message);
+  }
+  if (useDmStore.getState().owner !== owner) return;
+  // 送った写真は、選んだファイルのまま出す（送ったあとに取りに行って復号し直さない）
+  seedDmMedia(file, media.uri);
+  removeMessage(conv, showId);
+  await sendDm(conv, "", [], false, { file, replyTo });
 }
 
 /**

@@ -504,6 +504,21 @@ NIP-17 の DM を実装している Coracle の土台 welshman の送り方を�
 | **列の幅（パソコン）** | 左のメニュー・真ん中・右の列の右の端のつまみを左右に引くと、幅を変えられる（左 200〜360・真ん中 460〜1100・右 260〜480）。離したときに覚える。設定 → 見た目の「元の幅に戻す」 |
 | **投稿の見た目** | 名前の横は、確かめられた NIP-05（✓ つき）だけ（一覧では npub を出さない）。「〇〇 への返信」は小さな札で、押すと返信先を開く。返信・リポスト・＋・⚡ は横に均等に並べ、押す・マウスを乗せると丸く色が付く（返信は青、リポストは緑、リアクションは赤、Zap はビットコインの橙）。スレッドの主役には、返信・リポスト・リアクション・sats の数の行 |
 
+### DM の写真・動画をしっかり送れるように・ほかのアプリの DM をきちんと出す（2026-10-27）
+
+| 困りごと | 原因 | 直したこと |
+| --- | --- | --- |
+| DM で写真を送ると、iPhone でエラーになる | iCloud にだけある写真（「iPhone のストレージを最適化」）を取りに行かない設定のままだった。設定のサーバーが受け取らないと、そこで止まっていた | iCloud の写真も取りに行く。HEIC は JPEG で、動画は 720p に書き出し直してもらう。設定のサーバーが受け取らなければ、ほかのよく使われる Blossom サーバーで試す |
+| DM で動画を送れない（「画像だけです」） | 画像しか受け付けていなかった | 動画も、写真と同じく端末の中で暗号化してから送る（50MB まで） |
+| 送るまで何も出ず、待たされる | アップロードが終わってから吹き出しを出していた | 選んだらすぐ写真の吹き出しが出て、「暗号化しています → アップロードしています → 送信中」と出る。止まったら吹き出しに残り、押すと送り直せる |
+| ほかのアプリから届いた動画が出ない | 暗号化されたファイルは画像しか出していなかった | 動画は押すと、端末の中で復号してその場で再生する |
+| ほかのアプリから届いた写真が「差し替えられています」で出ないことがある | x タグ（ハッシュ）が合わないと読まなかった。元のファイルのハッシュを書くアプリもある | 中身の確かめは AES-GCM の認証タグに任せる（置き場所で差し替えられても、鍵で開けない） |
+| 暗号化の情報がない写真の DM が消える | 読めないものを捨てていた | URL を文として出す |
+| ほかのアプリのカスタム絵文字が文字のまま・本文の動画の URL がリンクのまま | 中の emoji タグを残していなかった。画像の URL だけを見ていた | 絵文字は絵で、動画はその場で再生できる |
+| 写真を開くたびに取りに行き直す | 復号した写真を持っていなかった | 復号したものは端末の中（iPhone はアプリのキャッシュのフォルダ、Web 版はタブの中）に置いて使い回す。ログアウトで消す |
+
+暗号化は、ブラウザ・Mac 版では WebCrypto（速く、画面を止めない）、iPhone では @noble/ciphers を使う。鍵 32 バイト・nonce 16 バイト（Amethyst と同じ形）。
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
@@ -630,6 +645,7 @@ npm run e2e
 - はじめてのときだけ、確認に使うブラウザを入れます：`npx playwright install chromium`
 - 作り直さずに確かめるとき：`npm run e2e -- --no-build`。1 つだけ：`npm run e2e -- --no-build --only=ミュート`
 - 通らなかったときは、最後の画面が `.e2e-out/` に残ります
+- Playwright が入れたものとは別の Chromium で確かめるとき：`CHROMIUM_PATH=/path/to/chromium npm run e2e`（`npm run soak`・`soak:outbox` も同じ）
 
 ## 3. EAS Build と TestFlight への配信
 
@@ -884,7 +900,7 @@ scripts/
 - **Web 版**：ブラウザ拡張（NIP-07）では秘密鍵はサイトに来ません。nsec は、「このブラウザに保存する」を選んだときだけ、パスワードで暗号化した形（NIP-49 ncryptsec、暗号化は NDK＝nostr-tools）で localStorage に置きます。選ばなければメモリにだけ置きます。NWC の接続文字列はメモリにだけ置き、保存しません（再読み込みで消えます）。ログインの記録（どのアカウントか・リモート署名の接続情報）と、復号した DM の本文（iPhone 版の SQLite と同じ扱い）はブラウザの localStorage に置き、ログアウトで DM を消します
 - 署名・暗号化（NIP-44 / NIP-04 / NIP-59）はすべて NDK に任せ、自前で実装していません
 - 復号した DM は端末内の SQLite にだけ保存し、ログアウトで消します
-- 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します。ファイルの SHA-256 は @noble/hashes で計算します。アップロードした画像・動画は誰でも見られます（DM に添えたものも暗号化されません）
+- 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します。ファイルの SHA-256 は @noble/hashes で計算します。投稿・プロフィールに添えた画像・動画は誰でも見られます。DM の写真・動画は端末の中で暗号化してから置きます（鍵は暗号化された DM の中にだけ書きます）
 
 ## 7. 技術メモ
 
@@ -911,7 +927,8 @@ scripts/
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | プロフィールの QR コード（JavaScript だけで作り、react-native-svg で描く） | MIT |
 | expo-image-picker、expo-video（Expo の一部） | 写真・動画の選択、動画の再生 | MIT |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
-| [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の画像の暗号化（NIP-17 kind 15 の AES-GCM。nostr-tools が使っているものをそのまま使う） | MIT |
+| [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の写真・動画の暗号化（NIP-17 kind 15 の AES-GCM。iPhone 版。ブラウザ・Mac 版は WebCrypto） | MIT |
+| expo-file-system（Expo の一部。Expo に最初から入っている） | DM の写真・動画を選んだファイルから読む・復号したものを端末のキャッシュに置く | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
 | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック。文字スタンプの絵も Black（900）で描いた | SIL OFL 1.1 |

@@ -58,7 +58,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${(last.file ? "画像" : preview(last.content)).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
     >
       {/* 未読がある会話は、アイコンをオレンジの輪で囲む */}
       <ConversationAvatar conv={peer} size={48} border={unread > 0 ? "accent" : "line"} />
@@ -83,7 +83,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             numberOfLines={1}
           >
             {prefix}
-            {last.file ? "画像" : preview(last.content)}
+            {lastText(last)}
           </Txt>
           {unread > 0 ? (
             <View className="min-w-[20px] items-center rounded-full bg-accent px-[6px] py-[1px]">
@@ -99,6 +99,13 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
 }
 
 /** 一覧に出す 1 行分。スタンプだけのメッセージは「スタンプ」と出す */
+/** 一覧に出す最後のメッセージ。写真・動画は種類を出す */
+function lastText(m: DmMessage) {
+  const mime = m.file?.mime ?? m.local?.mime;
+  if (mime) return mime.startsWith("image/") ? "📷 写真" : mime.startsWith("video/") ? "🎬 動画" : "📎 ファイル";
+  return preview(m.content);
+}
+
 function preview(content: string) {
   const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";

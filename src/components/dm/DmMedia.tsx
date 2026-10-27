@@ -1,0 +1,199 @@
+// DM の写真・動画（NIP-17 の kind 15）。暗号文を取りに行き、この端末の中で復号して出す。
+// 写真はすぐ読み、動画は大きいので押してから読む。送っているあいだは、選んだ写真をそのまま出す
+import { Image } from "expo-image";
+import { memo, useEffect, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
+
+import { Loading } from "@/components/Cursor";
+import { Icon } from "@/components/icons/Icon";
+import { ImageViewer } from "@/components/note/Gallery";
+import { VideoPlayer } from "@/components/note/VideoPlayer";
+import { Txt } from "@/components/Txt";
+import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
+import type { DmFile, DmLocalMedia } from "@/nostr/dm/types";
+
+/** 吹き出しの中の写真の幅 */
+const WIDTH = 230;
+const MIN_RATIO = 0.6;
+const MAX_RATIO = 1.9;
+
+const sizeText = (bytes?: number) =>
+  !bytes ? "" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
+
+function kindOf(mime: string): "image" | "video" | "audio" | "other" {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return "other";
+}
+
+export const DmMedia = memo(function DmMedia({
+  file,
+  local,
+  dim,
+  onPress,
+  onLongPress,
+}: {
+  file?: DmFile;
+  local?: DmLocalMedia;
+  dim?: boolean;
+  /** 押したときの動き（送れなかったときのメニューなど）。なければ拡大・再生 */
+  onPress?: () => void;
+  /** 長押し（返信のメニュー） */
+  onLongPress?: () => void;
+}) {
+  const mime = file?.mime ?? local?.mime ?? "application/octet-stream";
+  const kind = kindOf(mime);
+  const [uri, setUri] = useState<string | null>(() => local?.uri ?? (file ? cachedDmMedia(file) : null));
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [viewer, setViewer] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  const [fw, fh] = (file?.dim ?? "").split("x").map(Number);
+  const w = fw > 0 ? fw : local?.width;
+  const h = fh > 0 ? fh : local?.height;
+  const ratio = w && h ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) : kind === "video" ? 16 / 9 : 4 / 3;
+
+  // 写真は見えたらすぐ読む（動画・ほかのファイルは押してから）
+  const auto = kind === "image";
+  useEffect(() => {
+    if (uri || !file || (!auto && tick === 0)) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    loadDmMedia(file)
+      .then((u) => alive && setUri(u))
+      .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [file, uri, auto, tick]);
+
+  const retry = () => setTick((t) => t + 1);
+
+  if (error) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${kind === "video" ? "動画" : "写真"}を読み込めませんでした。押すともう一度`}
+        onPress={retry}
+        className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[10px]"
+        style={{ width: WIDTH }}
+      >
+        <Icon name="flag" size={15} tone="hot" />
+        <View className="flex-1">
+          <Txt tone="sub" className="text-[12px] leading-[17px]" numberOfLines={3}>
+            {error}
+          </Txt>
+          <Txt tone="accent" className="text-[12px] font-bold">
+            押すともう一度
+          </Txt>
+        </View>
+      </Pressable>
+    );
+  }
+
+  if (kind === "image") {
+    return (
+      <>
+        <Pressable
+          accessibilityRole="imagebutton"
+          accessibilityLabel={uri ? "暗号化された写真。タップで拡大" : "暗号化された写真を読み込み中"}
+          disabled={!uri && !onPress}
+          onPress={onPress ?? (() => setViewer(true))}
+          onLongPress={onLongPress}
+          delayLongPress={350}
+          className="overflow-hidden rounded-[16px] bg-chip"
+          style={{ width: WIDTH, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
+        >
+          {uri ? (
+            <Image source={uri} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={120} />
+          ) : (
+            <View className="flex-1 items-center justify-center">
+              {loading ? <Loading label="復号しています" /> : <Icon name="image" size={26} tone="sub" />}
+            </View>
+          )}
+        </Pressable>
+        {viewer && uri ? <ImageViewer images={[{ url: uri }]} start={0} onClose={() => setViewer(false)} local /> : null}
+      </>
+    );
+  }
+
+  if (kind === "video") {
+    if (playing && uri) {
+      return (
+        <View style={{ width: WIDTH + 30 }}>
+          <VideoPlayer url={uri} local />
+        </View>
+      );
+    }
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`暗号化された動画${file?.size ? `（${sizeText(file.size)}）` : ""}。タップで再生`}
+        onPress={
+          onPress ??
+          (() => {
+            setPlaying(true);
+            if (!uri) retry();
+          })
+        }
+        onLongPress={onLongPress}
+        delayLongPress={350}
+        className="items-center justify-center gap-[8px] overflow-hidden rounded-[16px] bg-chip"
+        style={{ width: WIDTH, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
+      >
+        {loading ? (
+          <Loading label="復号しています" />
+        ) : (
+          <>
+            <View className="h-[50px] w-[50px] items-center justify-center rounded-full bg-accent">
+              <Icon name="play" size={26} tone="panel" />
+            </View>
+            <Txt tone="sub" className="text-[11px]">
+              タップで再生{file?.size ? ` · ${sizeText(file.size)}` : ""}
+            </Txt>
+          </>
+        )}
+      </Pressable>
+    );
+  }
+
+  // 音声・そのほかのファイル：Web 版は復号して新しいタブで開く。iPhone ではこのアプリで開けない
+  const canOpen = Platform.OS === "web";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`暗号化されたファイル（${mime}）`}
+      disabled={(!canOpen && !onPress) || loading}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      onPress={() => {
+        if (onPress) onPress();
+        else if (uri) window.open(uri, "_blank", "noopener");
+        else if (file)
+          void loadDmMedia(file)
+            .then((u) => {
+              setUri(u);
+              window.open(u, "_blank", "noopener");
+            })
+            .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      }}
+      className="flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[10px]"
+      style={{ width: WIDTH, opacity: dim ? 0.6 : 1 }}
+    >
+      <Icon name="article" size={20} tone="accent" />
+      <View className="flex-1">
+        <Txt className="text-[13px] font-bold" numberOfLines={1}>
+          {kind === "audio" ? "音声" : "ファイル"}（{mime}）
+        </Txt>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+          {[sizeText(file?.size), canOpen ? "押すと開きます" : "このアプリでは開けない種類です"].filter(Boolean).join(" · ")}
+        </Txt>
+      </View>
+    </Pressable>
+  );
+});

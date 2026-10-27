@@ -1770,8 +1770,10 @@ test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   const file = path.join(ROOT, "assets/icon/icon-192.png");
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像を送る（暗号化）").click()]);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を送る（暗号化）").click()]);
   await chooser.setFiles(file);
+  // 押したらすぐ、選んだ写真の吹き出しが出る（アップロードが終わるのを待たない）
+  await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "選んだ写真が吹き出しに出ない", 5000);
   let rumor;
   await until(
     async () => {
@@ -1788,6 +1790,80 @@ test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP
   const plain = gcm(hexToBytes(tag("decryption-key")), hexToBytes(tag("decryption-nonce"))).decrypt(new Uint8Array(stored));
   if (Buffer.compare(Buffer.from(plain), fs.readFileSync(file)) !== 0) throw new Error("相手の鍵で開いた画像が、元の画像と違う");
   if (Buffer.compare(Buffer.from(stored), fs.readFileSync(file)) === 0) throw new Error("サーバーに暗号化していない画像が置かれている");
+  return page;
+});
+
+/** ほかのアプリ（Amethyst など）と同じ形の、暗号化したファイルの DM（kind 15）を作る。鍵 32 バイト・nonce 16 バイト */
+function fileWrap(sender, recipientPk, plain, mime, { badHash = false } = {}) {
+  const key = generateSecretKey();
+  const nonce = generateSecretKey().slice(0, 16);
+  const cipher = gcm(key, nonce).encrypt(new Uint8Array(plain));
+  const hash = bytesToHex(sha256(cipher));
+  blobs.set(hash, Buffer.from(cipher));
+  const tags = [
+    ["p", recipientPk],
+    ["file-type", mime],
+    ["encryption-algorithm", "aes-gcm"],
+    ["decryption-key", bytesToHex(key)],
+    ["decryption-nonce", bytesToHex(nonce)],
+    // 元のファイルのハッシュを x に書くアプリもある（それでも開ける）
+    ["x", badHash ? bytesToHex(sha256(new Uint8Array(plain))) : hash],
+    ["size", String(cipher.length)],
+    ["dim", "192x192"],
+  ];
+  return nip59.wrapEvent({ kind: 15, created_at: now(), content: `${BASE}/blossom/${hash}`, tags }, sender.sk, recipientPk);
+}
+
+test("DM：ほかのアプリから届いた暗号化された写真（kind 15）を復号して出し、開き直しても出る", async () => {
+  const me = user("e2e-dmfile-me");
+  const friend = user("e2e-dmfile-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 5, content: "写真を送ります", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(fileWrap(friend, me.pk, fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")), "image/png", { badHash: true }));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  await until(() => visible(page, "📷 写真"), "一覧の最後のメッセージに「写真」と出ない", 15_000);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "写真を送ります"), "文の DM が出ない", 10_000);
+  const blobImages = () => page.locator('img[src^="blob:"]').filter({ visible: true }).count();
+  await until(async () => (await blobImages()) > 0, "暗号化された写真を復号して出していない（x が元のファイルのハッシュでも開けるはず）", 15_000);
+  await page.reload();
+  await until(async () => (await blobImages()) > 0, "開き直すと写真が出ない", 20_000);
+  return page;
+});
+
+test("DM：暗号化された動画は、押すと復号してその場で再生する", async () => {
+  const me = user("e2e-dmvideo-me");
+  const friend = user("e2e-dmvideo-friend");
+  await profile(friend);
+  // 中身は本物の動画でなくてよい（復号して <video> に渡すところまでを見る）
+  await sendRaw(fileWrap(friend, me.pk, Buffer.from("not really a video, but encrypted like one"), "video/mp4"));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(async () => (await page.getByLabel(/暗号化された動画/).filter({ visible: true }).count()) > 0, "動画の吹き出しが出ない", 15_000);
+  if ((await page.locator('video[src^="blob:"]').count()) > 0) throw new Error("押す前から動画を読んでいる");
+  await page.getByLabel(/暗号化された動画/).filter({ visible: true }).first().click();
+  await until(async () => (await page.locator('video[src^="blob:"]').count()) > 0, "押しても、復号した動画を再生しない", 10_000);
+  return page;
+});
+
+test("DM：ほかのアプリのカスタム絵文字は絵で出し、本文の動画の URL はその場で再生できる", async () => {
+  const me = user("e2e-dmemoji-me");
+  const friend = user("e2e-dmemoji-friend");
+  await profile(friend);
+  await sendRaw(
+    nip59.wrapEvent(
+      { kind: 14, created_at: now() - 10, content: "きらきら :e2e_star:", tags: [["p", me.pk], ["emoji", "e2e_star", `${BASE}/e2e/icon-192.png`]] },
+      friend.sk,
+      me.pk,
+    ),
+  );
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now(), content: `動画です ${BASE}/e2e/clip.mp4`, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "きらきら"), "絵文字の DM が出ない", 15_000);
+  if (await visible(page, ":e2e_star:")) throw new Error("カスタム絵文字が文字のまま");
+  await until(async () => (await page.getByLabel("動画を再生").filter({ visible: true }).count()) > 0, "本文の動画の URL に再生ボタンが出ない", 5000);
   return page;
 });
 
@@ -2668,7 +2744,11 @@ async function main() {
   silentRelay.on("connection", (ws) => ws.on("message", () => {}));
   await openSocket();
   // 声の投稿の確認のため、作りもののマイクを使う（許可も自動で出す）
-  browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  // CHROMIUM_PATH：Playwright の入れたものとは別のブラウザで確かめるとき（作業環境に入っている Chromium など）
+  browser = await chromium.launch({
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
   let failed = 0;
   for (const t of tests) {
     if (only && !only.split("|").some((o) => t.name.includes(o))) continue;
