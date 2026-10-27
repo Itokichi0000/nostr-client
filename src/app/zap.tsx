@@ -153,7 +153,7 @@ export default function ZapSheet() {
                   ? `ウォレットにつながりません：${wallet.error ?? ""}`
                   : "ウォレットがつながっていません。NWC をつなぐと Zap を送れます"}
             </Txt>
-            {wallet.status !== "loading" ? <Button size="sm" icon="gear" label="設定" onPress={() => router.push("/settings")} /> : null}
+            {wallet.status !== "loading" ? <Button size="sm" icon="gear" label="設定" onPress={() => router.push({ pathname: "/settings", params: { section: "wallet" } })} /> : null}
           </View>
         ) : null}
         <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">

@@ -1136,6 +1136,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - FlashList は `ListGuard` で包む（10-27）。`ListGuard` は Web 版で、ほかの画面・タブを開いているあいだ中身を React の `Activity`（hidden）で止める。隠れた FlashList は高さ 0 で全部の行を描いていた。新しい一覧も `ListGuard` で包めばこれが効く
+- 隠れているあいだ（Activity）は FlashList が「捨てた」状態になり、そのまま一覧が減ると、もうない行の keyExtractor を呼んでエラーの画面になっていた（2026-10-27 本人の報告、Mac アプリ）。`lib/flashListFix.ts`（`ListGuard` が読み込む）が直している。FlashList を上げたら、自動の確認「隠れた通知の一覧が減っても」が通るかを見る
 - 一覧の行・小さなボタンに、ぼかした影（`boxShadow` の blur）を付けない。線で区切る。ステッカーの形の影（ぼかしなし）は、選んだ人だけ
 - 同じ投稿をいくつもの購読で聞き続けない。けむりの写真の投稿は `watchPublicStories` が 3 分ごとに読み、あいだは `useHomeDigest`（ホームの「フォロー」に届いたもの）を使う
 - 重さを調べるとき：`npm run soak:outbox -- --minutes=3 --maps --rate=3 --follows=300 --relays=20 --profile=…` と `SOAK_SHOTS=フォルダ`（30 秒ごとの画面と URL）。部品の数がはねたら、その時の画面を見る
@@ -1150,7 +1151,33 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - iPhone で、DM の「画像をコピー」が使えるか（expo-clipboard の画像のコピー）
 - 投稿画面（パソコン）の道具の名前・並びが使いやすいか
 
-### 10-43. けむり（ストーリー）の充実（2026-10-27）
+### 10-43. 投稿・スタンプ・リポストの見た目を選べるように・設定を分けた（2026-10-27）
+
+本人の依頼「投稿の表示・スタンプの表示・RT の表示など細かい UI をもっと魅力的に、候補を」→ 案を 3 枚の画像（それぞれ 4 案）で出した →「全て実装して細かくユーザーが設定できるように。オプションが多くなってきたので、選びやすいように、情報量が多くなりすぎないように」。内容は README の「投稿・スタンプ・リポストの見た目を選べるように・設定を分けた」。途中で本人から Mac アプリのエラーの画面（reading 'key'）が届き、先に直して push した（10-42 の決まりに追記）。
+
+- 選べるもの・組み合わせ・初期値は `theme/postLook.ts`（`POST_LAYOUTS`・`REACTION_STYLES`・`REPOST_STYLES`・`LOOK_PRESETS`）。設定は `prefs.postLayout`・`prefs.reactionStyle`・`prefs.repostStyle`、まとめて変えるのは `setPostLook`
+- 並べ方は `NoteRow.tsx` の `ListBody`（`NameLine` の `look`・`LetterHead`）。スタンプは `note/ReactionChips.tsx`（`ReactionGlyph` もここ。NoteRow から再び export している）。リポストは `note/RepostHeads.tsx` と `NoteRow.tsx` の `RepostLayout`
+- 押した人の顔のために、`stats.ts` の `NoteStats.emojiBy`（中身ごとに、自分のほか先に届いた 4 人まで）を足した
+- 設定の画面（`/look`、`app/look.tsx`）：上に見本（`settings/LookPreview.tsx`。本物の部品で描く。見本の人の名前と反応の数は、開いているあいだだけ置き場に入れて閉じたら消す）、下に選び方（`settings/LookPickers.tsx`）
+- 設定は `settings.tsx` の `SECTIONS`。はじめは一覧（`SettingsMenu`）だけ、`/settings?section=<id>` でそのまとまりだけを開く
+
+同じことを起こさないための決まり：
+
+- 設定を足すときは、どれかのまとまり（`SECTIONS`）に入れる。新しいまとまりを足すときは `SECTIONS` に 1 行足して `{show("<id>") ? (…) : null}` で包む。ほかの画面から設定へ送るときは `router.push({ pathname: "/settings", params: { section } })`
+- 選ぶものが多い設定は、全部の説明を並べない。名前の札を横に並べ、選んでいるものの説明だけを 1 行出す（`LookPickers.tsx` の `Choice`）。組み合わせを先に出す
+- 選ぶ札（role="radio"）は `aria-checked` も付ける（react-native-web は `accessibilityState` の checked を Pressable で出さない）。自動の確認は `getByRole("radio", { name: "<見出し>：<名前>" })`
+- 投稿の下のボタンの数は `compactNumber`（2.1k）。`formatNumber`（2,100）はスレッドの主役の数の行など、幅のあるところだけ
+- 見本など、本物の部品に作りものの投稿を渡すときは、押せないように `pointerEvents="none"` で包み、置き場に入れたものは閉じたら消す
+- 自動の確認に「投稿の見た目：組み合わせ・並べ方・スタンプ・リポストを、見本を見ながら選べる」を足した。見回りは `TOUR_ROUTES="/,/look" TOUR_PREFS='{"postLayout":"letter",…}'`
+
+【要確認】：
+
+- 初めの組み合わせ（ぽかぽか：名前にマーカー・ぷっくり泡・けむりのリレー）でよいか
+- iPhone で、便箋の罫線が出るか（出なければ、ただの地になる）。ステッカー・吹き出しの形が崩れないか
+- 押した人の顔・まとめて 1 行は、押した人のプロフィールを読みに行く。反応の多い投稿が並んでも重くならないか
+- 設定の一覧の分け方（見た目と操作・アカウントと通知・リレー・そのほか）で探しやすいか
+
+### 10-44. けむり（ストーリー）の充実（2026-10-27）
 
 本人の依頼「ストーリー機能周りの実装、UIUX をもっと充実させて。公開する人を選べるとか、その他細かいアイディアも」。案を出して、本人が選んだもの（見せる人：その場で人を選ぶ／見た人の一覧・作る画面の作り直し・見る画面の充実・記録と投稿の紹介）を作った。内容は README の「けむり（ストーリー）を充実させた」。ライブラリは足していない。
 

@@ -36,6 +36,7 @@ export function Txt({ round, inherit, tone = "fg", className = "", maxFontSizeMu
 const BODY_SIZE = {
   sm: "text-[14px] leading-[21px]",
   md: "text-[15.5px] leading-[25px]",
+  big: "text-[16.5px] leading-[26px]",
   lg: "text-[18px] leading-[28px]",
 };
 

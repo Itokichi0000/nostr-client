@@ -24,8 +24,83 @@ export const POST_FRAMES: { id: PostFrameId; label: string; hint: string }[] = [
 ];
 export const DEFAULT_POST_FRAME: PostFrameId = "color";
 
+/** 投稿の中の並べ方 */
+export type PostLayoutId = "standard" | "marker" | "bubble" | "letter" | "compact";
+export const POST_LAYOUTS: { id: PostLayoutId; label: string; hint: string }[] = [
+  { id: "marker", label: "名前にマーカー", hint: "名前にその人の色の蛍光ペン。時刻は小さな札、本文は少し大きく" },
+  { id: "bubble", label: "吹き出し", hint: "本文をアイコンから出る吹き出しに入れる" },
+  { id: "letter", label: "便箋", hint: "上にその人の色の見出し、本文は罫線の上。時刻は消印" },
+  { id: "compact", label: "ぎゅっと詰める", hint: "アイコンと余白を小さく。たくさん読みたいとき" },
+  { id: "standard", label: "ふつう", hint: "アイコンの右に名前と本文（前の形）" },
+];
+export const DEFAULT_POST_LAYOUT: PostLayoutId = "marker";
+
+/** 押されたスタンプ（リアクション）の並べ方 */
+export type ReactionStyleId = "square" | "bubble" | "faces" | "summary" | "bigStamps";
+export const REACTION_STYLES: { id: ReactionStyleId; label: string; hint: string }[] = [
+  { id: "bubble", label: "ぷっくり泡", hint: "丸いあめ玉にスタンプ、数は右上のバッジ" },
+  { id: "faces", label: "押した人の顔", hint: "スタンプの横に、押した人のアイコンを重ねる" },
+  { id: "summary", label: "まとめて 1 行", hint: "多い 3 つと合計だけ。押すと全部が開く" },
+  { id: "bigStamps", label: "スタンプは大きく", hint: "のろしスタンプ・文字スタンプを大きなタイルで" },
+  { id: "square", label: "四角いボタン", hint: "絵文字と数の四角いボタン（前の形、Misskey 風）" },
+];
+export const DEFAULT_REACTION_STYLE: ReactionStyleId = "bubble";
+
+/** リポスト（のろしを継ぐ）の見せ方 */
+export type RepostStyleId = "text" | "faces" | "nested" | "smoke" | "belt";
+export const REPOST_STYLES: { id: RepostStyleId; label: string; hint: string }[] = [
+  { id: "smoke", label: "けむりのリレー", hint: "元の人から継いだ人へ、アイコンとけむりでつなぐ" },
+  { id: "faces", label: "顔を重ねて", hint: "継いだ人のアイコンを重ねて「〇〇さん ほか N 人」" },
+  { id: "nested", label: "入れ子のカード", hint: "元の投稿を、継いだ人の下に小さなカードで" },
+  { id: "belt", label: "緑の帯", hint: "上に緑の帯。ふつうの投稿と見分けやすい" },
+  { id: "text", label: "文字の 1 行", hint: "「のろしを継いだ A → B」（前の形）" },
+];
+export const DEFAULT_REPOST_STYLE: RepostStyleId = "smoke";
+
 export const isActionStyle = (v: unknown): v is ActionStyleId => ACTION_STYLES.some((s) => s.id === v);
 export const isPostFrame = (v: unknown): v is PostFrameId => POST_FRAMES.some((f) => f.id === v);
+export const isPostLayout = (v: unknown): v is PostLayoutId => POST_LAYOUTS.some((s) => s.id === v);
+export const isReactionStyle = (v: unknown): v is ReactionStyleId => REACTION_STYLES.some((s) => s.id === v);
+export const isRepostStyle = (v: unknown): v is RepostStyleId => REPOST_STYLES.some((s) => s.id === v);
+
+/** 投稿の見た目の組（設定 → 投稿の見た目） */
+export type PostLook = { layout: PostLayoutId; frame: PostFrameId; action: ActionStyleId; reaction: ReactionStyleId; repost: RepostStyleId };
+
+/**
+ * まとめて選べる組み合わせ。選ぶものが多いので、まずここから選び、気になるところだけ 1 つずつ変えてもらう
+ */
+export const LOOK_PRESETS: { id: string; label: string; hint: string; look: PostLook }[] = [
+  {
+    id: "warm",
+    label: "ぽかぽか",
+    hint: "おすすめ。その人の色とけむり",
+    look: { layout: "marker", frame: "color", action: "pastel", reaction: "bubble", repost: "smoke" },
+  },
+  {
+    id: "cute",
+    label: "かわいい",
+    hint: "吹き出しと、にっこりボタン",
+    look: { layout: "bubble", frame: "tint", action: "smiley", reaction: "bigStamps", repost: "faces" },
+  },
+  {
+    id: "letter",
+    label: "お手紙",
+    hint: "便箋とマスキングテープ",
+    look: { layout: "letter", frame: "tape", action: "sticker", reaction: "faces", repost: "nested" },
+  },
+  {
+    id: "tidy",
+    label: "すっきり",
+    hint: "詰めて、たくさん読む",
+    look: { layout: "compact", frame: "line", action: "simple", reaction: "summary", repost: "belt" },
+  },
+  {
+    id: "classic",
+    label: "前の形",
+    hint: "Misskey 風の、はじめの形",
+    look: { layout: "standard", frame: "line", action: "simple", reaction: "square", repost: "text" },
+  },
+];
 
 /** 操作ごとの色（アクセントの色を変えても変わらない）。返信は空、リポストは緑、リアクションは赤、Zap はビットコインの橙 */
 export const ACTION_COLORS = { reply: "#2f8cf0", repost: "#17b26a", react: "#ff5268", zap: "#f7931a" } as const;

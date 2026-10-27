@@ -41,6 +41,14 @@ export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
 }
 
+/** 投稿の下のボタンに出す短い数（2,100 → 2.1k、21,000 → 21k）。狭いボタンで数が「2,1…」と切れないように */
+export function compactNumber(n: number): string {
+  if (n < 1000) return String(n);
+  const [d, unit] = n < 1_000_000 ? [1000, "k"] : [1_000_000, "M"];
+  const v = n / d;
+  return `${v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v)}${unit}`;
+}
+
 /** 名前に使わない文字：制御文字・文字の向きを変える記号（U+202E など）・見えない文字。見せかけで別の名前に見せられないように */
 const NAME_JUNK = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 const NAME_MAX = 64;

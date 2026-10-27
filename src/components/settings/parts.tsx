@@ -24,22 +24,28 @@ export function Section({ title, children }: { no?: string; title: string; child
 /** まとまりの位置を覚える（設定の上の「目次」から、そのまとまりへ送るため） */
 export const GroupPositions = createContext<((title: string, y: number) => void) | null>(null);
 
+/** まとまりの見出しを出すか（設定の画面は、上の見出しに名前が出ているので出さない） */
+export const GroupTitle = createContext(true);
+
 /** 設定画面のまとまり：角の丸いカード。見出しの左に小さなアイコン */
 export function Group({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
   const register = useContext(GroupPositions);
+  const showTitle = useContext(GroupTitle);
   return (
     <View
       onLayout={register ? (e) => register(title, e.nativeEvent.layout.y) : undefined}
       className="mx-[12px] mb-[12px] gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[14px]"
     >
-      <View className="flex-row items-center gap-[8px]">
-        <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
-          <Icon name={icon} size={16} tone="accent" />
+      {showTitle ? (
+        <View className="flex-row items-center gap-[8px]">
+          <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
+            <Icon name={icon} size={16} tone="accent" />
+          </View>
+          <Txt round accessibilityRole="header" className="text-[16px]">
+            {title}
+          </Txt>
         </View>
-        <Txt round accessibilityRole="header" className="text-[16px]">
-          {title}
-        </Txt>
-      </View>
+      ) : null}
       {children}
     </View>
   );

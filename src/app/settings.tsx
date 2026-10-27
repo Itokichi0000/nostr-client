@@ -2,22 +2,22 @@ import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
-import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { ActionStylePicker, PostFramePicker, StoryRingPicker } from "@/components/settings/LookPickers";
+import { LookLink } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
-import { Icon } from "@/components/icons/Icon";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
-import { Group, GroupPositions, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
+import { Group, GroupTitle, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -169,28 +169,69 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
   );
 }
 
-/** 設定の目次（見出しの短い名前 → まとまりの見出し） */
-const JUMPS: [string, string][] = [
-  ["見た目", "見た目"],
-  ["リアクション", "リアクション"],
-  ["表示", "表示"],
-  ["音と演出", "音と演出"],
-  ["アカウント", "アカウント"],
-  ["ウォレット", "ウォレット（NWC）"],
-  ["キーワード", "キーワード通知"],
-  ["ミュート", "ミュート"],
-  ["リレー", "リレー（このアプリ）"],
-  ["DM", "DM を受け取るリレー（kind 10050）"],
-  ["プッシュ通知", "プッシュ通知"],
-  ["アップロード", "画像・動画のアップロード（Blossom）"],
-  ["重さ", "重さの記録"],
-  ["情報", "アプリの情報"],
+/** 設定のまとまり。はじめは一覧だけを出し、押したまとまりだけを開く（1 画面に全部を並べると、長すぎて探せなかった） */
+const SECTIONS: { id: string; title: string; icon: IconName; hint: string; heading?: string }[] = [
+  { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・けむりの輪", heading: "見た目と操作" },
+  { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
+  { id: "effects", title: "音と演出", icon: "flame", hint: "効果音・Zap の花火・流れ星" },
+  { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
+  { id: "wallet", title: "ウォレット（NWC）", icon: "zap", hint: "Zap を払うウォレット" },
+  { id: "push", title: "プッシュ通知", icon: "bell", hint: "アプリを閉じているあいだの通知" },
+  { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
+  { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
+  { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
+  { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
+  { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
+  { id: "upload", title: "画像・動画のアップロード（Blossom）", icon: "image", hint: "写真・動画を置くサーバー" },
+  { id: "perf", title: "重さの記録", icon: "sliders", hint: "重いと感じたときに送る記録", heading: "そのほか" },
+  { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境" },
 ];
 
+/** 設定のはじめの画面：まとまりの一覧 */
+function SettingsMenu() {
+  return (
+    <ScrollView className="bg-page" contentContainerStyle={{ paddingTop: 6, paddingBottom: 24 }}>
+      {SECTIONS.map((sec, i) => {
+        const first = i === 0 || !!sec.heading;
+        const last = i === SECTIONS.length - 1 || !!SECTIONS[i + 1].heading;
+        return (
+          <View key={sec.id}>
+            {sec.heading ? (
+              <Txt round tone="sub" className="px-[20px] pb-[6px] pt-[14px] text-[12.5px]">
+                {sec.heading}
+              </Txt>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${sec.title}の設定`}
+              onPress={() => router.push({ pathname: "/settings", params: { section: sec.id } })}
+              className={`mx-[12px] flex-row items-center gap-[12px] border-line bg-panel px-[14px] py-[11px] ${first ? "rounded-t-[16px]" : "border-t"} ${last ? "rounded-b-[16px]" : ""}`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <View className="h-[32px] w-[32px] items-center justify-center rounded-full bg-soft">
+                <Icon name={sec.icon} size={17} tone="accent" />
+              </View>
+              <View className="flex-1 gap-[1px]">
+                <Txt className="text-[15px] font-bold" numberOfLines={1}>
+                  {sec.title}
+                </Txt>
+                <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+                  {sec.hint}
+                </Txt>
+              </View>
+              <Icon name="chevron-right" size={18} tone="sub" />
+            </Pressable>
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 export default function SettingsScreen() {
-  const scrollRef = useRef<ScrollView>(null);
-  const positions = useRef(new Map<string, number>());
-  const registerGroup = useCallback((title: string, y: number) => void positions.current.set(title, y), []);
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const current = SECTIONS.find((s) => s.id === section);
+  const show = (id: string) => current?.id === id;
   const prefs = usePrefs();
   const { wide } = useWide();
   const theme = useTheme();
@@ -417,33 +458,11 @@ export default function SettingsScreen() {
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
-        <Window title="設定" onClose={goBack}>
-          {/* 目次：長い設定の中から、まとまりへすぐ送る */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="border-b border-line bg-panel"
-            style={{ flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" }}
-            accessibilityLabel="設定の目次"
-          >
-            {JUMPS.map(([label, title]) => (
-              <Pressable
-                key={title}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}の設定へ`}
-                onPress={() => {
-                  const y = positions.current.get(title);
-                  if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
-                }}
-                className="rounded-full bg-chip px-[12px] py-[6px]"
-              >
-                <Txt className="text-[12.5px] font-bold">{label}</Txt>
-              </Pressable>
-            ))}
-          </ScrollView>
-          <GroupPositions.Provider value={registerGroup}>
-          <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+        <Window title={current?.title ?? "設定"} onClose={goBack}>
+          {current ? (
+          <GroupTitle.Provider value={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+            {show("look") ? (
             <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
                 {THEME_MODES.map((m) => (
@@ -486,9 +505,7 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
-              <ActionStylePicker />
-              <PostFramePicker />
-              <StoryRingPicker />
+              <LookLink />
               {wide ? (
                 <View className="gap-[6px] pt-[6px]">
                   <Txt className="text-[14px] font-bold">列の幅</Txt>
@@ -501,8 +518,10 @@ export default function SettingsScreen() {
                 </View>
               ) : null}
             </Group>
+            ) : null}
 
-            <Group title="リアクション" icon="smile">
+            {show("display") ? (
+            <Group title="表示" icon="list">
               <View className="flex-row items-center gap-[10px]">
                 <View className="h-[40px] w-[40px] items-center justify-center rounded-full bg-chip">
                   <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={20} />
@@ -515,9 +534,6 @@ export default function SettingsScreen() {
                 </View>
                 <Button size="sm" label="変える" onPress={chooseQuickReaction} />
               </View>
-            </Group>
-
-            <Group title="表示" icon="list">
               <OnOff
                 label="リンクのプレビュー"
                 hint="リンクだけの投稿で、ページの題名と画像を出す（相手のサイトに接続します）"
@@ -543,7 +559,9 @@ export default function SettingsScreen() {
                 onChange={prefs.setShowReplies}
               />
             </Group>
+            ) : null}
 
+            {show("effects") ? (
             <Group title="音と演出" icon="flame">
               <OnOff label="効果音" hint="マナーモード中は鳴りません" value={prefs.sound} onChange={prefs.setSound} />
               <OnOff
@@ -560,7 +578,9 @@ export default function SettingsScreen() {
               />
               <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
             </Group>
+            ) : null}
 
+            {show("account") ? (
             <Group title="アカウント" icon="user">
               <Txt className="text-[12px]" selectable numberOfLines={1} ellipsizeMode="middle">
                 {me ? npubOf(me) : "-"}
@@ -634,7 +654,9 @@ export default function SettingsScreen() {
               ) : null}
               <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
             </Group>
+            ) : null}
 
+            {show("wallet") ? (
             <Group title="ウォレット（NWC）" icon="zap">
               {wallet.status === "ready" ? (
                 <>
@@ -704,7 +726,9 @@ export default function SettingsScreen() {
                 hint="⚡ を 1 回押すだけで、既定の金額を送ります。押しまちがいに気をつけてください"
               />
             </Group>
+            ) : null}
 
+            {show("keyword") ? (
             <Group title="キーワード通知" icon="bell">
               <TextField
                 value={alertWord}
@@ -735,7 +759,9 @@ export default function SettingsScreen() {
                 この言葉を含む投稿が上がると、フォローしていない人のものでも「通知」の「言葉」に出ます（10 個まで）。アプリを開いているあいだの新着と、検索リレー（NIP-50）で見つかったこの 1 日の投稿です。
               </Note>
             </Group>
+            ) : null}
 
+            {show("mute") ? (
             <Group title="ミュート" icon="mute">
               <TextField
                 value={word}
@@ -767,7 +793,9 @@ export default function SettingsScreen() {
               ))}
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Group>
+            ) : null}
 
+            {show("relays") ? (
             <Group title="リレー（このアプリ）" icon="server">
               <View className="flex-row gap-[6px]">
                 <Button
@@ -839,7 +867,9 @@ export default function SettingsScreen() {
                 </>
               )}
             </Group>
+            ) : null}
 
+            {show("nip65") ? (
             <Group title="自分のリレー一覧（NIP-65）" icon="globe">
               <RelayListEditor
                 initial={nip65}
@@ -849,7 +879,9 @@ export default function SettingsScreen() {
               />
               <Note>[read+write] を押すと read / write を切り替えられます。</Note>
             </Group>
+            ) : null}
 
+            {show("dmRelays") ? (
             <Group title="DM を受け取るリレー（kind 10050）" icon="mail">
               <RelayListEditor
                 initial={dmRelays}
@@ -862,7 +894,9 @@ export default function SettingsScreen() {
                 相手はこのリレーに DM を送ります。2〜3 個がおすすめです。おすすめは auth.nostr1.com（認証した本人にだけ DM を渡す）・relay.0xchat.com（DM のアプリ 0xchat のリレー）・nos.lol（大きくて安定したリレー）
               </Note>
             </Group>
+            ) : null}
 
+            {show("push") ? (
             <Group title="プッシュ通知" icon="bell">
               {pushConfigured() ? (
                 <>
@@ -891,25 +925,35 @@ export default function SettingsScreen() {
                 </>
               )}
             </Group>
+            ) : null}
 
+            {show("upload") ? (
             <Group title="画像・動画のアップロード（Blossom）" icon="image">
               <MediaServerField />
               <Note>
                 投稿作成の画像ボタンで選んだ写真・動画を、このサーバーに置いて URL を本文に入れます。アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。
               </Note>
             </Group>
+            ) : null}
 
+            {show("perf") ? (
             <Group title="重さの記録" icon="sliders">
               <Diagnostics />
               <Note>重いと感じたら、少し使ってから「記録をコピー」を押して、そのまま貼って送ってください。届いたイベントの数・リレーの名前・画面が止まった時間などで、投稿の本文や相手の公開鍵は入りません。</Note>
             </Group>
+            ) : null}
 
+            {show("about") ? (
             <Group title="アプリの情報" icon="gear">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
             </Group>
+            ) : null}
           </ScrollView>
-          </GroupPositions.Provider>
+          </GroupTitle.Provider>
+          ) : (
+            <SettingsMenu />
+          )}
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
