@@ -127,6 +127,15 @@ elif [ -f .env ] && grep -Eq '^EXPO_PUBLIC_NOTIFY_SERVER_URL=.+' .env; then
   echo "  無料の Apple ID で失敗したら、--no-push を付けてもう一度実行してください"
 fi
 
+# ─── 4-2. アプリの ID（Bundle ID） ───────────────────────────
+# app.json の Bundle ID（com.itokichi.noroshi）は TestFlight で配る版のもの。無料の Apple ID（個人チーム）で一度でも使うと、
+# あとで Apple Developer Program のチームで「使えない」と言われることがあるので、ここでは前から使ってきた ID で入れる。
+# .env に IOS_BUNDLE_ID があればそれを使う（app.config.js が読む）
+if [ -z "${IOS_BUNDLE_ID:-}" ] && ! { [ -f .env ] && grep -Eq '^IOS_BUNDLE_ID=.+' .env; }; then
+  export IOS_BUNDLE_ID="com.example.satsosnostr"
+fi
+echo "  アプリの ID：${IOS_BUNDLE_ID:-$(grep -E '^IOS_BUNDLE_ID=' .env | tail -1 | cut -d= -f2-)}"
+
 # ─── 5. 作って入れる ───────────────────────────────────────
 say "iOS のプロジェクトを作り直します（expo prebuild）"
 npx expo prebuild --platform ios --clean
@@ -142,7 +151,7 @@ if ! npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LO
   hint=""
   if grep -Eqi "Failed to register bundle identifier|is not available|cannot be registered" "$LOG"; then
     hint="アプリの ID（Bundle ID）がほかの人と重なっています。.env に次の 1 行を足して、もう一度実行してください：
-  IOS_BUNDLE_ID=com.$(whoami | tr -cd 'a-zA-Z0-9').noroshi
+  IOS_BUNDLE_ID=com.$(whoami | tr -cd 'a-zA-Z0-9').noroshi.dev
   （ID を変えると別のアプリとして入ります。前のアプリは消してかまいません）"
   elif grep -Eqi "Push Notifications|aps-environment" "$LOG"; then
     hint="無料の Apple ID ではプッシュ通知の権限つきのアプリは入れられません。次で入れ直してください：

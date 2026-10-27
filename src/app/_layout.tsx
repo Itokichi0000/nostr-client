@@ -114,6 +114,8 @@ function Shell() {
           <Stack.Protected guard={!pubkey}>
             <Stack.Screen name="login" />
           </Stack.Protected>
+          {/* 利用規約・プライバシーポリシーは、ログインの前にも読む */}
+          <Stack.Screen name="legal" />
         </Stack>
       </WideFrame>
       <ToastHost />

@@ -67,8 +67,8 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
-    // Mac アプリは作ったときのコード（desktop/build-web.mjs が入れる）。更新できたかをここで見分ける
-    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? "—"],
+    // 作ったときのコード（Mac アプリは desktop/build-web.mjs、iPhone は scripts/iphone.sh、EAS Build は app.config.js が入れる）。更新できたかをここで見分ける
+    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],
@@ -185,7 +185,7 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
   { id: "upload", title: "画像・動画のアップロード（Blossom）", icon: "image", hint: "写真・動画を置くサーバー" },
   { id: "perf", title: "重さの記録", icon: "sliders", hint: "重いと感じたときに送る記録", heading: "そのほか" },
-  { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境" },
+  { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境・利用規約" },
 ];
 
 /** 設定のはじめの画面：まとまりの一覧 */
@@ -950,6 +950,10 @@ export default function SettingsScreen() {
             <Group title="アプリの情報" icon="gear">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
+              <View className="flex-row flex-wrap gap-[8px]">
+                <Button size="sm" icon="article" label="利用規約" onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
+                <Button size="sm" icon="lock" label="プライバシーポリシー" onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
+              </View>
             </Group>
             ) : null}
           </ScrollView>

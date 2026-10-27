@@ -7,6 +7,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type Layou
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
+import { TermsGate } from "@/components/login/TermsGate";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -17,6 +18,7 @@ import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { openConnectUri, openUrl } from "@/lib/openUrl";
+import { useTerms } from "@/lib/terms";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
 import { goBack } from "@/lib/nav";
@@ -132,6 +134,8 @@ export default function LoginScreen() {
   const switchAccount = useSwitchAccount();
   // ログイン済みで開いたときは「アカウントを追加」（設定・Me から）
   const [adding] = useState(() => !!useAccount.getState().pubkey);
+  // はじめてのときは、ログインの方法より先に利用規約への同意を求める（アカウントを追加するときは済んでいる）
+  const gate = !useTerms((s) => s.accepted) && !adding;
   const [mode, setMode] = useState<Mode>(withExtension ? "extension" : "remote");
   const scroll = useRef<ScrollView>(null);
   const createY = useRef(0);
@@ -321,155 +325,161 @@ export default function LoginScreen() {
               <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
                 いま使っている Nostr のアカウントでログインするか、新しく作ってください。{adding ? "ログインしたアカウントは、マイページや設定からいつでも切り替えられます。" : ""}
               </Txt>
-              {mode !== "create" ? (
+              {mode !== "create" && !gate ? (
                 <View className="flex-row pt-[6px]">
                   <Button icon="user-plus" label="はじめての方：アカウントを作る" variant="accent" onPress={openCreate} />
                 </View>
               ) : null}
             </View>
 
-            {withExtension ? (
-              <Option
-                no="01"
-                title="ブラウザ拡張（推奨）"
-                body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
-                open={mode === "extension"}
-              footer={statusFooter}
-                onOpen={() => (setMode("extension"), setError(null))}
-              >
-                <View className="flex-row">
-                  <Button label="拡張機能でログイン" variant="primary" disabled={busy} onPress={loginExtension} />
-                </View>
-              </Option>
-            ) : null}
+            {gate ? (
+              <TermsGate />
+            ) : (
+              <>
+                {withExtension ? (
+                  <Option
+                    no="01"
+                    title="ブラウザ拡張（推奨）"
+                    body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
+                    open={mode === "extension"}
+                    footer={statusFooter}
+                    onOpen={() => (setMode("extension"), setError(null))}
+                  >
+                    <View className="flex-row">
+                      <Button label="拡張機能でログイン" variant="primary" disabled={busy} onPress={loginExtension} />
+                    </View>
+                  </Option>
+                ) : null}
 
-            <Option
-              no={withExtension ? "02" : "01"}
-              title={withExtension ? "リモート署名" : "リモート署名（推奨）"}
-              body={`${signerAppName} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。`}
-              open={mode === "remote"}
-              footer={statusFooter}
-              onOpen={() => (setMode("remote"), setError(null))}
-            >
-              <Txt className="text-[13px] font-bold">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
-              {connectUri ? (
-                <View className="gap-[6px]">
-                  <Txt tone="sub" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
-                    {connectUri}
-                  </Txt>
-                  <View className="flex-row flex-wrap gap-[6px]">
-                    <Button label="署名アプリで開く" variant="primary" onPress={() => openConnectUri(connectUri)} />
-                    <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
-                    <Button label="やめる" onPress={cancelNostrConnect} />
+                <Option
+                  no={withExtension ? "02" : "01"}
+                  title={withExtension ? "リモート署名" : "リモート署名（推奨）"}
+                  body={`${signerAppName} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。`}
+                  open={mode === "remote"}
+                  footer={statusFooter}
+                  onOpen={() => (setMode("remote"), setError(null))}
+                >
+                  <Txt className="text-[13px] font-bold">A. 署名アプリでこの接続を承認する（nostrconnect://）</Txt>
+                  {connectUri ? (
+                    <View className="gap-[6px]">
+                      <Txt tone="sub" className="text-[11px]" numberOfLines={2} ellipsizeMode="middle" selectable>
+                        {connectUri}
+                      </Txt>
+                      <View className="flex-row flex-wrap gap-[6px]">
+                        <Button label="署名アプリで開く" variant="primary" onPress={() => openConnectUri(connectUri)} />
+                        <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
+                        <Button label="やめる" onPress={cancelNostrConnect} />
+                      </View>
+                      <Txt tone="sub" className="text-[11px] leading-[17px]">
+                        承認を待っています…{"\n"}署名アプリで承認したらこの画面に戻ってください。進まないときは「やめる」で作り直すか、下の bunker:// を使ってください
+                      </Txt>
+                    </View>
+                  ) : (
+                    <View className="flex-row">
+                      <Button label="接続を作る" variant="primary" disabled={busy} onPress={startNostrConnect} />
+                    </View>
+                  )}
+                  <Txt className="pt-[8px] text-[13px] font-bold">B. 署名アプリの接続文字列を貼り付ける（bunker://）</Txt>
+                  <TextField
+                    value={bunker}
+                    onChangeText={setBunker}
+                    placeholder="bunker://…"
+                    accessibilityLabel="bunker 接続文字列"
+                    returnKeyType="go"
+                    onSubmitEditing={loginBunker}
+                  />
+                  <View className="flex-row">
+                    <Button label="接続" variant="primary" disabled={busy || !bunker.trim()} onPress={loginBunker} />
                   </View>
-                  <Txt tone="sub" className="text-[11px] leading-[17px]">
-                    承認を待っています…{"\n"}署名アプリで承認したらこの画面に戻ってください。進まないときは「やめる」で作り直すか、下の bunker:// を使ってください
-                  </Txt>
-                </View>
-              ) : (
-                <View className="flex-row">
-                  <Button label="接続を作る" variant="primary" disabled={busy} onPress={startNostrConnect} />
-                </View>
-              )}
-              <Txt className="pt-[8px] text-[13px] font-bold">B. 署名アプリの接続文字列を貼り付ける（bunker://）</Txt>
-              <TextField
-                value={bunker}
-                onChangeText={setBunker}
-                placeholder="bunker://…"
-                accessibilityLabel="bunker 接続文字列"
-                returnKeyType="go"
-                onSubmitEditing={loginBunker}
-              />
-              <View className="flex-row">
-                <Button label="接続" variant="primary" disabled={busy || !bunker.trim()} onPress={loginBunker} />
-              </View>
-            </Option>
+                </Option>
 
-            <Option
-              no={withExtension ? "03" : "02"}
-              title={onMac ? "Mac に保存" : isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
-              body={
-                onMac
-                  ? "nsec（またはパスワードで暗号化した ncryptsec）を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。"
-                  : isWeb
-                    ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
-                    : isAndroid
-                      ? "nsec（またはパスワードで暗号化した ncryptsec）を端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確認します。"
-                      : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
-              }
-              open={mode === "local"}
-              footer={statusFooter}
-              onOpen={() => (setMode("local"), setError(null))}
-            >
-              <TextField
-                value={nsec}
-                onChangeText={setNsec}
-                placeholder="nsec1… / ncryptsec1…"
-                accessibilityLabel="nsec"
-                secureTextEntry
-                // パスワードの自動入力・保存の対象にしない（秘密鍵を iCloud キーチェーンなどに覚えさせない）
-                textContentType="none"
-                autoComplete="off"
-                importantForAutofill="no"
-                returnKeyType="go"
-                onSubmitEditing={loginLocal}
-              />
-              {isNcryptsec ? (
-                <TextField
-                  value={unlockWith}
-                  onChangeText={setUnlockWith}
-                  placeholder="ncryptsec のパスワード"
-                  accessibilityLabel="ncryptsec のパスワード"
-                  secureTextEntry
-                  textContentType="none"
-                  autoComplete="off"
-                  importantForAutofill="no"
-                />
-              ) : null}
-              {withPassword ? (
-                <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
-              ) : null}
-              <View className="flex-row">
-                <Button
-                  label={onMac ? "キーチェーンに保存してログイン" : withPassword ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : isAndroid ? "端末に保存してログイン" : "Keychain に保存してログイン"}
-                  variant="primary"
-                  disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (withPassword && !passwordReady(keep, password, confirm))}
-                  onPress={loginLocal}
-                />
-              </View>
-            </Option>
+                <Option
+                  no={withExtension ? "03" : "02"}
+                  title={onMac ? "Mac に保存" : isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
+                  body={
+                    onMac
+                      ? "nsec（またはパスワードで暗号化した ncryptsec）を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。"
+                      : isWeb
+                        ? "nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。"
+                        : isAndroid
+                          ? "nsec（またはパスワードで暗号化した ncryptsec）を端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確認します。"
+                          : "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。"
+                  }
+                  open={mode === "local"}
+                  footer={statusFooter}
+                  onOpen={() => (setMode("local"), setError(null))}
+                >
+                  <TextField
+                    value={nsec}
+                    onChangeText={setNsec}
+                    placeholder="nsec1… / ncryptsec1…"
+                    accessibilityLabel="nsec"
+                    secureTextEntry
+                    // パスワードの自動入力・保存の対象にしない（秘密鍵を iCloud キーチェーンなどに覚えさせない）
+                    textContentType="none"
+                    autoComplete="off"
+                    importantForAutofill="no"
+                    returnKeyType="go"
+                    onSubmitEditing={loginLocal}
+                  />
+                  {isNcryptsec ? (
+                    <TextField
+                      value={unlockWith}
+                      onChangeText={setUnlockWith}
+                      placeholder="ncryptsec のパスワード"
+                      accessibilityLabel="ncryptsec のパスワード"
+                      secureTextEntry
+                      textContentType="none"
+                      autoComplete="off"
+                      importantForAutofill="no"
+                    />
+                  ) : null}
+                  {withPassword ? (
+                    <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
+                  ) : null}
+                  <View className="flex-row">
+                    <Button
+                      label={onMac ? "キーチェーンに保存してログイン" : withPassword ? (keep ? "暗号化して保存・ログイン" : "保存せずにログイン") : isAndroid ? "端末に保存してログイン" : "Keychain に保存してログイン"}
+                      variant="primary"
+                      disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (withPassword && !passwordReady(keep, password, confirm))}
+                      onPress={loginLocal}
+                    />
+                  </View>
+                </Option>
 
-            <Option
-              no={withExtension ? "04" : "03"}
-              title="新しく作る"
-              body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
-              open={mode === "create"}
-              onOpen={openCreate}
-              onLayout={(e) => (createY.current = e.nativeEvent.layout.y)}
-            >
-              <CreateAccount busy={busy} run={run} onCreated={finish} />
-            </Option>
+                <Option
+                  no={withExtension ? "04" : "03"}
+                  title="新しく作る"
+                  body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
+                  open={mode === "create"}
+                  onOpen={openCreate}
+                  onLayout={(e) => (createY.current = e.nativeEvent.layout.y)}
+                >
+                  <CreateAccount busy={busy} run={run} onCreated={finish} />
+                </Option>
 
-            <Option
-              no={withExtension ? "05" : "04"}
-              title="読み取り専用"
-              body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
-              open={mode === "readonly"}
-              footer={statusFooter}
-              onOpen={() => (setMode("readonly"), setError(null))}
-            >
-              <TextField
-                value={npub}
-                onChangeText={setNpub}
-                placeholder="npub1…"
-                accessibilityLabel="npub または NIP-05"
-                returnKeyType="go"
-                onSubmitEditing={loginReadonly}
-              />
-              <View className="flex-row">
-                <Button label="ログイン" variant="primary" disabled={busy || !npub.trim()} onPress={loginReadonly} />
-              </View>
-            </Option>
+                <Option
+                  no={withExtension ? "05" : "04"}
+                  title="読み取り専用"
+                  body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
+                  open={mode === "readonly"}
+                  footer={statusFooter}
+                  onOpen={() => (setMode("readonly"), setError(null))}
+                >
+                  <TextField
+                    value={npub}
+                    onChangeText={setNpub}
+                    placeholder="npub1…"
+                    accessibilityLabel="npub または NIP-05"
+                    returnKeyType="go"
+                    onSubmitEditing={loginReadonly}
+                  />
+                  <View className="flex-row">
+                    <Button label="ログイン" variant="primary" disabled={busy || !npub.trim()} onPress={loginReadonly} />
+                  </View>
+                </Option>
+              </>
+            )}
 
             <View className="pb-[24px]" />
           </ScrollView>

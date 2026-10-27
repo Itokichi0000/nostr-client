@@ -13,6 +13,7 @@ import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
+import { hideReported } from "@/nostr/hidden";
 import { isMuted, mute, unmute } from "@/nostr/mute";
 import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
@@ -252,7 +253,12 @@ function openReportMenu(event: NDKEvent) {
       label: r.label,
       icon: "flag",
       hint: r.id === "spam" ? "通報は公開されます（誰が通報したかも見えます）" : undefined,
-      onPress: () => runAction(() => report(event, r.id), "通報しました"),
+      // 通報した投稿は、この端末ですぐに隠す（開き直しても隠したまま）
+      onPress: () =>
+        runAction(async () => {
+          await report(event, r.id);
+          hideReported(event.id);
+        }, "通報しました。この投稿は表示しません"),
     })),
   });
 }

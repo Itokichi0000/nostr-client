@@ -44,6 +44,7 @@
 - 鍵の持ち方：Clave（NIP-46）に任せるか、アプリ内のKeychainに保存するか → 両方実装し、初期値はリモート署名
 - Apple Developer Program（年額有料、TestFlightに必要）の登録状況
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
+  → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
@@ -1277,6 +1278,36 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - Zap の ⚡ の演出：自動の確認ではウォレットのまねがなく、確かめていない（支払いが済んだあとに出す作りにはしてある）
 - 住む人の数・歩く速さ・吹き出しの数（スマホ 8・広い画面 12）が好みに合うか。初めをタイムラインにしたが、広場を初めにしたいか
 - スマホでは上のけむりの列のぶん、広場が狭い。広場のあいだは、けむりの列をたたむか
+
+### 10-48. TestFlight に向けた準備（2026-10-27）
+
+本人の依頼「iPhone で実際に TestFlight でリリースを目指していく」。計画（Bundle ID・説明文・プライバシーマニフェスト・点検・README）を出し、本人が決めた：Apple Developer Program は**まだ登録していない**、Bundle ID は `com.itokichi.noroshi`、**仲間にも配る（外部テスター）**、通知は **ntfy のまま**。外部テスターのベータ審査のため、利用規約への同意・プライバシーポリシー・通報した投稿を隠すことも足した。ライブラリは足していない。手順は README の 3 章。
+
+- `app.json`：Bundle ID、`ios.privacyManifests`（UserDefaults・FileTimestamp・SystemBootTime・DiskSpace）、`NSLocalNetworkUsageDescription`（expo-dev-client の英語の文を日本語に）。Android のパッケージ名は変えていない
+- `app.config.js`：`withUnusedPurposes`（カメラ・マイクの説明文）、`extra.buildId`（EAS Build のときはコミットから）
+- `eas.json` の `production.env`：公開リレー・通知サーバーなし。`.env` は `.easignore` で EAS に送られない
+- `npm run testflight:check`（`scripts/testflight-check.mjs`）／`npm run testflight`（点検 → EAS Build → `--auto-submit`）
+- 利用規約・プライバシーポリシー：文は `src/legal/legal.json` 1 か所。アプリは `/legal?doc=terms|privacy`、Web は `public/terms.html`・`privacy.html`（`node scripts/make-legal-pages.mjs` で作る）
+- 同意は `lib/terms.ts`（`noroshi.terms` に版を置く）。ログイン画面（`TermsGate`）で、アカウントを追加するときは出さない
+
+同じ不具合を作らないための決まり：
+
+- `app.config.js` の Info.plist の手直しは、**plugins の後ろにあるものほど先に動く**。プラグインが消す・上書きするキーを書き足すときは、plugins の先頭に置く（`withUnusedPurposes`。後ろに置いたら expo-image-picker が消した）
+- expo-image-picker・expo-audio の `cameraPermission: false` などは Info.plist の説明文を消すが、API はアプリに残る（ITMS-90683）。説明文は `UNUSED_PURPOSES` で戻している。ネイティブの部品を足したら、`npm run testflight:check` で説明文を確かめる
+- 規約の文を変えたら `node scripts/make-legal-pages.mjs`（点検が食い違いを × にする）。同意し直してほしい変更なら `TERMS_VERSION` を上げる。自動の確認（e2e・soak・desktop）は `noroshi.terms` に `"1"` を入れて同意したことにしているので、一緒に直す
+- 無料の Apple ID（`scripts/iphone.sh`）では `com.itokichi.noroshi` を使わない。個人チームで一度使うと、有料のチームで使えなくなることがある。iphone.sh は `.env` に `IOS_BUNDLE_ID` がなければ `com.example.satsosnostr` で入れる
+- 通報した投稿は `hidden.ts` の `hideReported` で隠す（端末に覚えて、開き直しても隠したまま。ガイドライン 1.2）。通報の入り口を足すときも同じにする
+- 自動の確認に「はじめて開くと、ログインの前に利用規約への同意を求める」「通報すると、その投稿はすぐに隠れる」を足した
+
+【要確認】：
+
+- Apple Developer Program の登録が済んだら、`npm run testflight` が最後まで通るか（作業環境は Linux で Apple のアカウントもないので、`expo prebuild` で作った Info.plist・PrivacyInfo.xcprivacy を見るところまでしか確かめていない）
+- 連絡先（`src/legal/legal.json` の `contact`）：外部テスターに配る前に、公開してよい連絡先（メール・Nostr のアカウントなど）を書く。いまは空（点検が「！」を出す）
+- 利用規約の「開発者への連絡先に届いた報告は 24 時間以内に確かめて対応します」で本人がよいか（ガイドライン 1.2 で求められる。対応のしかたは、アプリの次の版で表示しないようにする、など）
+- App Store Connect の「App のプライバシー」を「データを収集していない」にしてよいか（開発者のサーバーには何も送らない。リレー・Blossom などは利用者が選んだ相手）
+- App Store の名前「Noroshi」が使えるか（使われていれば `Noroshi - Nostr` など。ホーム画面の名前は Noroshi のまま）
+- ベータ審査で、Nostr の分散のしくみ（開発者がリレーの投稿を消せない）について追加の対応を求められないか。求められたら、開発者のミュート一覧をアプリの初期値に入れるなどを考える
+- 使わないカメラ・マイクの説明文の書き方（「使いません」）で審査に通るか
 
 ---
 

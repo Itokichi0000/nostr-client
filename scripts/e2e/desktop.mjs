@@ -125,6 +125,12 @@ async function launch(userData) {
   });
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
   await page.waitForLoadState("domcontentloaded");
+  // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は npm run e2e で見る）
+  if (!(await page.evaluate(() => localStorage.getItem("noroshi.terms")))) {
+    await page.evaluate(() => localStorage.setItem("noroshi.terms", "1"));
+    await page.reload();
+    await page.waitForLoadState("domcontentloaded");
+  }
   return { app, page };
 }
 

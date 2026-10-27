@@ -26,7 +26,11 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_RELAY_MODE": "public",
+        "EXPO_PUBLIC_NOTIFY_SERVER_URL": ""
+      }
     }
   },
   "submit": {

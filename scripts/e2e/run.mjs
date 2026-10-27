@@ -345,6 +345,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
   await ctx.addInitScript(
     ([p]) => {
       if (p && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 }));
+      // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
+      if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
     },
@@ -364,9 +366,10 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
   return page;
 }
 
-/** ブラウザ拡張なしで、ログイン画面を開く */
-async function openFresh({ width = 390, height = 844 } = {}) {
+/** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
+async function openFresh({ width = 390, height = 844, terms = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   page.errors = [];
   page.dialogs = [];
@@ -471,6 +474,51 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   await until(async () => page.dialogs.some((d) => /読むだけのログイン/.test(d)), "読み取り専用で押したときに、わけを出さない");
   // 確認で「ログインし直す」を選ぶと、アカウントを追加する画面が開く
   await until(() => visible(page, "拡張機能でログイン"), "わけの確認から、ログインし直す画面が開かない");
+  return page;
+});
+
+test("はじめて開くと、ログインの前に利用規約への同意を求める（読める・同意すると方法が出る・開き直しても残る）", async () => {
+  const page = await openFresh({ terms: false });
+  await until(() => visible(page, "はじめる前に"), "利用規約への同意を求めない", 15_000);
+  if (await visible(page, "読み取り専用")) throw new Error("同意する前に、ログインの方法が出ている");
+  await page.getByText("プライバシーポリシーを読む").click();
+  await until(() => visible(page, "端末の中だけに置くもの"), "プライバシーポリシーが開かない");
+  await page.goBack();
+  await until(() => visible(page, "はじめる前に"), "プライバシーポリシーから戻れない");
+  await page.getByRole("button", { name: "同意して始める" }).click();
+  await until(() => visible(page, "読み取り専用"), "同意しても、ログインの方法が出ない");
+  await page.reload();
+  await until(() => visible(page, "読み取り専用"), "開き直すとログインの方法が出ない");
+  if (await visible(page, "はじめる前に")) throw new Error("開き直すと、もう一度同意を求める");
+  // App Store Connect に入れる URL：アプリの中と同じ文の Web のページ（index.html に化けない）
+  for (const [file, text] of [["privacy.html", "端末の中だけに置くもの"], ["terms.html", "不快な内容・悪質な利用は許しません"]]) {
+    const html = await (await fetch(`${BASE}/${file}`)).text();
+    if (!html.includes(text)) throw new Error(`/${file} に規約の文がない`);
+  }
+  return page;
+});
+
+test("通報すると、その投稿はすぐに隠れ、通報（kind 1984）がリレーに届く", async () => {
+  const me = user("e2e-reporter");
+  const spammer = user("e2e-spammer");
+  await profile(spammer);
+  await note(spammer, "ふつうの投稿です", 120);
+  await note(spammer, "スパムの投稿です", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${spammer.pk}`);
+  await until(async () => (await visible(page, "スパムの投稿です")) && (await visible(page, "ふつうの投稿です")), "投稿が出ない");
+  // いちばん上（新しい方）の投稿の「⋯」
+  await page.getByLabel("その他の操作", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("通報…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("スパム", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "スパムの投稿です")), "通報しても投稿が見えたまま");
+  if (!(await visible(page, "ふつうの投稿です"))) throw new Error("通報していない投稿まで隠れた");
+  await until(async () => (await query({ kinds: [1984], authors: [me.pk] })).length > 0, "通報がリレーに届かない");
+  // 開き直しても隠したまま
+  await page.reload();
+  await until(() => visible(page, "ふつうの投稿です"), "開き直すと投稿が出ない");
+  await sleep(1000);
+  if (await visible(page, "スパムの投稿です")) throw new Error("開き直すと、通報した投稿がまた出た");
   return page;
 });
 
@@ -3513,6 +3561,10 @@ if (process.env.TOUR) {
     }
     // はじめての人が見る画面（TOUR_FRESH=1 のとき）：ログイン、作ったばかりのアカウントのホーム・通知・DM・メニュー
     if (process.env.TOUR_FRESH) {
+      const gate = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), terms: false });
+      await sleep(2500);
+      await gate.screenshot({ path: path.join(dir, "fresh-terms.png") });
+      await gate.context().close();
       const fresh = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
       await sleep(2500);
       await fresh.screenshot({ path: path.join(dir, "fresh-login.png") });
