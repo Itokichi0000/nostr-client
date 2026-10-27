@@ -38,7 +38,7 @@ import { markResumed, onReconnect } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
-import { receivePrivateStory, STORY_KIND } from "../stories";
+import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
@@ -343,6 +343,11 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     // 足あと：DM ではなく、足あとの置き場へ（だれが自分のプロフィールを見たか）
     if (kind === FOOTPRINT_KIND) {
       receiveFootprint(owner, { id: rumor.getEventHash(), pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
+      return null;
+    }
+    // けむりを見た人：DM ではなく、けむりの「見た人」へ
+    if (kind === STORY_VIEW_KIND) {
+      receiveStoryView(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
       return null;
     }
     if (!DM_KINDS.has(kind)) {
@@ -1288,7 +1293,7 @@ export async function sendPrivateStory(rumor: NDKEvent, recipients: string[]): P
   return deliver(rumor, owner, recipients, false);
 }
 
-/** 足あと（footprints.ts の leaveFootprint で作った rumor）を、見た人にだけ封をして送る。自分宛ての控えは送らない */
+/** 足あと（footprints.ts の leaveFootprint）・けむりの「見ました」（stories.ts の sendStoryView）の rumor を、相手にだけ封をして送る。自分宛ての控えは送らない */
 export async function sendFootprint(rumor: NDKEvent, to: string, wrapTags: string[][]): Promise<boolean> {
   const owner = useDmStore.getState().owner;
   if (!owner || !ndk.signer || rumor.pubkey !== owner) return false;

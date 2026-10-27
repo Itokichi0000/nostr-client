@@ -100,6 +100,12 @@ type Prefs = {
   /** ほかの人のプロフィールを見たら、相手にだけ足あとを残す（footprints.ts） */
   leaveFootprints: boolean;
   setLeaveFootprints: (on: boolean) => void;
+  /** ほかの人のけむりを見たら、上げた人にだけ「見ました」を知らせる（stories.ts の sendStoryView） */
+  storyViews: boolean;
+  setStoryViews: (on: boolean) => void;
+  /** けむりが消えるまでの時間（前回選んだもの） */
+  storyHours: number;
+  setStoryHours: (h: number) => void;
   /** 投稿の下のボタン（返信・リポスト・リアクション・Zap）の形（theme/postLook.ts） */
   actionStyle: ActionStyleId;
   setActionStyle: (s: ActionStyleId) => void;
@@ -202,6 +208,10 @@ export const usePrefs = create<Prefs>()(
       setLayout: (l) => set((s) => ({ layout: clampLayout({ ...s.layout, ...l }) })),
       leaveFootprints: true,
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
+      storyViews: true,
+      setStoryViews: (storyViews) => set({ storyViews }),
+      storyHours: 24,
+      setStoryHours: (storyHours) => set({ storyHours }),
       actionStyle: DEFAULT_ACTION_STYLE,
       setActionStyle: (actionStyle) => set({ actionStyle }),
       postFrame: DEFAULT_POST_FRAME,
@@ -258,6 +268,7 @@ export const usePrefs = create<Prefs>()(
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
+        if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
         if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
         if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;

@@ -35,6 +35,9 @@ export function isSheetOpen(): boolean {
   return useSheet.getState().sheet !== null;
 }
 
+/** メニューが開いているか（けむりを見る画面は、開いているあいだ止める） */
+export const useSheetOpen = () => useSheet((s) => s.sheet !== null);
+
 export function openSheet(sheet: Sheet) {
   feedback.tap();
   useSheet.setState({ sheet });

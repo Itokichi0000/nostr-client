@@ -2582,6 +2582,138 @@ test("けむりを見る：1 人のけむりが終わると、次の人のけむ
   return page;
 });
 
+test("けむりを上げる：選んだ人だけに封をして届け、地の色・文字の大きさ・消えるまでの時間・投稿の紹介が付き、記録に残る", async () => {
+  const me = user("e2e-story-pick-me");
+  const a = user("e2e-story-pick-a");
+  const b = user("e2e-story-pick-b");
+  const c = user("e2e-story-pick-c");
+  for (const u of [a, b, c]) await profile(u);
+  await contacts(me, [a, b, c]);
+  const shared = await note(a, "けむりで紹介される投稿", 120);
+  const page = await open(me);
+  // 選んだ人だけ（a と b）・夜の地・大きな文字・12 時間
+  await page.goto(`${BASE}/story-new`);
+  await page.getByLabel("けむりのひとこと").fill("選んだ二人へ");
+  await page.getByRole("radio", { name: /^選んだ人だけ/ }).click();
+  for (const u of [a, b]) {
+    await page.getByLabel("見せる人を名前でさがす").fill(u.name);
+    await page.getByRole("checkbox", { name: u.name, exact: true }).click();
+  }
+  await page.getByText("2 人に決める").click();
+  await until(async () => (await page.getByRole("radio", { name: /選んだ人だけ（2 人）/ }).count()) > 0, "選んだ人の数が出ない");
+  await page.getByLabel("地の色：夜").click();
+  await page.getByLabel("文字の大きさ：大").click();
+  await page.getByLabel("12 時間で消える").click();
+  await page.getByText("けむりを上げる").last().click();
+  const got = async (u) => (await rumorsFor(u, (r) => r.kind === 20 && r.content === "選んだ二人へ"))[0];
+  await until(async () => !!(await got(a)) && !!(await got(b)), "選んだ人にけむりが封をして届かない", 20_000);
+  const r = await got(a);
+  const tag = (name) => r.tags.find((t) => t[0] === name)?.[1];
+  if (tag("noroshi-audience") !== "chosen") throw new Error(`選んだ人だけの印がない：${JSON.stringify(r.tags)}`);
+  if (tag("noroshi-bg") !== "night" || tag("noroshi-size") !== "l") throw new Error(`地の色・文字の大きさが付いていない：${JSON.stringify(r.tags)}`);
+  const exp = Number(tag("expiration")) - r.created_at;
+  if (exp !== 12 * 3600) throw new Error(`12 時間で消えるようになっていない（${exp} 秒）`);
+  if (r.tags.some((t) => t[0] === "p")) throw new Error("けむりの中身に、ほかの宛先（p タグ）が入っている");
+  if ((await rumorsFor(c, (x) => x.kind === 20)).length > 0) throw new Error("選んでいない人にも届いている");
+  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "選んだ二人へ")) throw new Error("選んだ人だけのけむりが、みんなに見える形で上がっている");
+  // 次に開いたときは、前に選んだ人から始まる
+  await page.goto(`${BASE}/story-new?quote=${shared.id}`);
+  await until(async () => (await page.getByRole("radio", { name: /選んだ人だけ（2 人）/ }).count()) > 0, "前に選んだ人を覚えていない");
+  // 投稿の紹介（みんなに・6 時間）。見本に投稿のカードが出る
+  await until(() => visible(page, "けむりで紹介される投稿"), "紹介する投稿のカードが見本に出ない", 15_000);
+  await page.getByLabel("けむりのひとこと").fill("これおすすめ");
+  await page.getByRole("radio", { name: /^みんな/ }).click();
+  await page.getByLabel("6 時間で消える").click();
+  await page.getByText("けむりを上げる").last().click();
+  await until(async () => (await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "これおすすめ"), "紹介のけむりが上がらない", 15_000);
+  const pub = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "これおすすめ");
+  if (!pub.tags.some((t) => t[0] === "q" && t[1] === shared.id)) throw new Error(`紹介する投稿（q タグ）が付いていない：${JSON.stringify(pub.tags)}`);
+  if (Number(pub.tags.find((t) => t[0] === "expiration")[1]) - pub.created_at !== 6 * 3600) throw new Error("6 時間で消えるようになっていない");
+  // 記録に両方が残り、開くと見せた人の数が出る
+  await page.goto(`${BASE}/story-archive`);
+  await until(async () => (await page.getByLabel(/のけむり：選んだ二人へ（いま出ている）/).count()) > 0, "記録に選んだ人だけのけむりがない", 15_000);
+  if ((await page.getByLabel(/のけむり：これおすすめ（いま出ている）/).count()) === 0) throw new Error("記録に紹介のけむりがない");
+  await page.getByLabel(/のけむり：選んだ二人へ/).first().click();
+  await until(() => visible(page, "選んだ人だけ（2 人）"), "記録のけむりに見せた人が出ない");
+  await until(async () => (await page.getByRole("button", { name: /見せた人 2/ }).count()) > 0, "見せた人の数が出ない");
+  return page;
+});
+
+test("けむりを上げる：写真を 2 枚選ぶと 1 枚ずつのけむりになり、それぞれのひとことで続けて上がる", async () => {
+  const me = user("e2e-story-multi");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/story-new`);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真を選ぶ").click()]);
+  await chooser.setFiles([path.join(ROOT, "assets/icon/icon-192.png"), path.join(ROOT, "assets/icon/apple-touch-icon.png")]);
+  await until(async () => (await page.getByLabel("写真 2").count()) > 0, "選んだ 2 枚が並ばない");
+  await page.getByLabel("写真 1").click();
+  await page.getByLabel("けむりのひとこと").fill("1 枚目の丘");
+  await page.getByLabel("写真 2").click();
+  await page.getByLabel("けむりのひとこと").fill("2 枚目の空");
+  // 写真のけむりには地の色・文字の大きさを出さない
+  if ((await page.getByLabel("地の色：夜").count()) > 0) throw new Error("写真のけむりに地の色の選択が出ている");
+  await page.getByText("けむりを 2 つ上げる").click();
+  const mine = async () => (await query({ kinds: [20], authors: [me.pk] })).filter((e) => e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story"));
+  await until(async () => (await mine()).length === 2, "写真のけむりが 2 つ上がらない", 20_000);
+  const list = await mine();
+  for (const caption of ["1 枚目の丘", "2 枚目の空"]) {
+    const e = list.find((x) => x.content === caption);
+    if (!e) throw new Error(`「${caption}」のけむりがない`);
+    if (!e.tags.some((t) => t[0] === "imeta" && t.some((v) => v.startsWith("url ")))) throw new Error(`「${caption}」に写真（imeta）が付いていない`);
+    if (e.tags.some((t) => t[0] === "noroshi-bg")) throw new Error("写真のけむりに地の色が付いている");
+  }
+  return page;
+});
+
+test("けむりを見る：見たことが上げた人にだけ届き「見た人」に出る。絵文字ですぐ返事、長押しでミュート・記録で解除", async () => {
+  const owner = user("e2e-sv-owner");
+  const viewer = user("e2e-sv-viewer");
+  await profile(owner);
+  await profile(viewer);
+  await contacts(viewer, [owner]);
+  await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
+  const st = await publish(owner, { kind: 20, content: "見られるけむり", created_at: now() - 60, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const viewsTo = async () => (await query({ kinds: [1059], "#p": [owner.pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && t[1] === "2772"));
+  // 見たことを知らせるのは、署名の確認が出ないとき（秘密鍵でログイン）だけ
+  const page = await openFresh();
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(viewer.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  const ring = () => page.getByLabel(/^e2e-sv-owner のけむり/);
+  await until(async () => (await ring().count()) > 0, "けむりの列に出ない", 15_000);
+  await ring().first().click();
+  await until(() => visible(page, "見られるけむり"), "けむりを開いても中身が出ない");
+  await until(async () => (await viewsTo()).length > 0, "見たことが上げた人に届かない", 15_000);
+  const wraps = await viewsTo();
+  if (wraps.some((e) => e.pubkey === viewer.pk)) throw new Error("封筒に見た人の公開鍵が出ている");
+  const view = (await rumorsFor(owner, (r) => r.kind === 2772))[0];
+  if (!view?.tags.some((t) => t[0] === "e" && t[1] === st.id)) throw new Error("「見ました」にけむりの id が入っていない");
+  // 返事の欄を押すと絵文字が並び、押すと DM で届く
+  await page.getByLabel("けむりに返事").click();
+  await page.getByLabel("🔥 を送る").click();
+  await until(async () => (await rumorsFor(owner, (r) => r.kind === 14 && r.content.includes("🔥") && r.content.includes("見られるけむり"))).length > 0, "絵文字の返事が DM で届かない", 20_000);
+  // 上げた人の画面：見た人に出る
+  const ownerPage = await open(owner);
+  await until(async () => (await ownerPage.getByLabel(/^あなた のけむり 1 件/).count()) > 0, "自分のけむりが列に出ない", 15_000);
+  await ownerPage.getByLabel(/^あなた のけむり 1 件/).first().click();
+  await until(async () => (await ownerPage.getByLabel("見た人 1 人").count()) > 0, "自分のけむりに「見た人 1 人」が出ない", 20_000);
+  await ownerPage.getByLabel("見た人 1 人").click();
+  await until(() => visible(ownerPage, "e2e-sv-viewer"), "見た人の一覧に見た人が出ない");
+  if (await visible(ownerPage, "けむりに返事")) throw new Error("自分のけむりに返事の欄が出ている");
+  await ownerPage.close();
+  // 長押しでミュートすると列から消え、記録の画面で解除すると戻る
+  await page.goto(BASE);
+  await until(async () => (await ring().count()) > 0, "見たあとのけむりが列に出ない", 15_000);
+  await ring().first().click({ delay: 800 });
+  await page.getByText("e2e-sv-owner のけむりをミュート").click();
+  await until(async () => (await ring().count()) === 0, "ミュートしてもけむりが列に残る");
+  await page.goto(`${BASE}/story-archive`);
+  await page.getByLabel("e2e-sv-owner のけむりのミュートを解除").click();
+  await page.goto(BASE);
+  await until(async () => (await ring().count()) > 0, "ミュートを解除してもけむりが列に戻らない", 15_000);
+  return page;
+});
+
 test("Web：左のメニューから開くと、フォローの人の nsite が並び、開くとゲートウェイのサイトが中に出る", async () => {
   const me = user("e2e-nsite-me");
   const friend = user("e2e-nsite-f");

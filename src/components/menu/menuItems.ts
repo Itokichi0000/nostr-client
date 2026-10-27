@@ -17,7 +17,7 @@ export type MenuSection = { title: string; items: MenuItem[] };
 
 // ほかの場所から開けるものは並べない（重ねて出さない）：
 //   さがす・ハイライト … ホームの上（パソコンは左のメニュー）／下書き・予約送信 … 投稿画面／スタンプ … 絵文字の一覧／
-//   けむり・親しい友達 … ホームのけむりの列／Web・ブックマーク … パソコンは左のメニュー（スマホはここだけ）／
+//   けむり・親しい友達 … ホームのけむりの列（けむりの記録は列の「あなた」の長押しからも開くが、見つけにくいのでここにも置く）／Web・ブックマーク … パソコンは左のメニュー（スマホはここだけ）／
 //   いいね … プロフィールの「いいね」タブ
 export const MENU_SECTIONS: MenuSection[] = [
   {
@@ -25,6 +25,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { path: "/saved", label: "ブックマーク", icon: "bookmark", sign: true },
       { path: "/footprints", label: "足あと", icon: "footprints", sign: true, badge: "footprints" },
+      { path: "/story-archive", label: "けむりの記録", icon: "clock" },
     ],
   },
   {

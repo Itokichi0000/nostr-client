@@ -1,6 +1,6 @@
 // 親しい友達：親しい友達だけのけむりを見せる人。一覧は自分あてに暗号化して上げる（ほかの人には、だれを選んだかわからない）
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
@@ -15,7 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePreloadProfiles } from "@/nostr/directory";
-import { MAX_CLOSE_FRIENDS, setCloseFriend, useStories } from "@/nostr/stories";
+import { MAX_CLOSE_FRIENDS, setCloseFriend, signerReadyForStories, useStories } from "@/nostr/stories";
 
 function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -46,6 +46,8 @@ function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
 
 export default function CloseFriendsScreen() {
   const friends = useStories((s) => s.closeFriends);
+  // 開けずに待たせている一覧があれば、もう一度開いてみる
+  useEffect(() => signerReadyForStories(), []);
   const follows = useFollows();
   const [q, setQ] = useState("");
   const people = useMemo(() => [...new Set([...(friends ?? []), ...follows])], [friends, follows]);

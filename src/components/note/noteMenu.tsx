@@ -101,6 +101,13 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
       { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
+    if (event.kind === 1)
+      items.push({
+        label: "けむりで紹介",
+        icon: "flame",
+        hint: "この投稿のカードを載せたけむり（24 時間で消える）",
+        onPress: () => router.push({ pathname: "/story-new", params: { quote: event.id } }),
+      });
     const saved = isBookmarked(event.id);
     items.push({
       label: saved ? "ブックマークを外す" : "ブックマーク",
