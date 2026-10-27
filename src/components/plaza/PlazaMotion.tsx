@@ -1,7 +1,7 @@
 // iPhone・Android 版の、広場の人の動き（Reanimated。画面の側で動くので軽い）。
 // Web 版は PlazaMotion.web.tsx（ブラウザの CSS で動かす。Reanimated の Web 版は、動く部品ごとに毎フレーム JavaScript を動かすため）
 import { useEffect, type ReactNode } from "react";
-import { View, type ViewStyle } from "react-native";
+import { View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -50,7 +50,7 @@ export function Steps({
   walking: boolean;
   paused: boolean;
   /** 左の足・右の足 */
-  feet: [ViewStyle, ViewStyle];
+  feet: [ReactNode, ReactNode];
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -79,8 +79,8 @@ export function Steps({
     <View style={{ alignItems: "center" }}>
       <Animated.View style={[{ alignItems: "center", transformOrigin: "bottom" }, body]}>{children}</Animated.View>
       <View style={{ flexDirection: "row", gap: 6, marginTop: -3 }}>
-        <Animated.View style={[feet[0], left]} />
-        <Animated.View style={[feet[1], right]} />
+        <Animated.View style={left}>{feet[0]}</Animated.View>
+        <Animated.View style={right}>{feet[1]}</Animated.View>
       </View>
     </View>
   );

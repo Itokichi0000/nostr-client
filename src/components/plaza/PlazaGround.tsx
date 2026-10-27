@@ -1,12 +1,14 @@
-// 広場の地面と空（1 枚の SVG）。芝生・道・木・花・ベンチ・街灯と、上の空の丘と狼煙。
-// 朝・昼・夕方・夜で色が変わり、夕方と夜は街灯と焚き火が灯る。時刻の帯が変わるまで描き直さない
+// 広場の地面（ドット絵、1 枚の SVG）。芝生・縁の茂み・石だたみの広場・木の床・飛び石・大きな木・花・街灯・ベンチ。
+// ドットは色ごとに 1 本の path にまとめる（ドット 1 つずつ部品にすると重い）。朝・昼・夕方・夜で色が変わり、夕方と夜は街灯と焚き火が灯る。
+// 時刻の帯が変わるまで描き直さない
 import { memo, useMemo } from "react";
 import { View } from "react-native";
-import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 
-import { skyAt, type Sky } from "@/lib/sky";
+import { skyAt } from "@/lib/sky";
 import { useSvgId } from "@/lib/svgId";
-import { dist, seeded, SKY_HEIGHT, type Point, type World } from "./plazaModel";
+import { gridToLayers, OUTLINE, type Layer } from "./pixelArt";
+import { EDGE, seeded, TILE, type Point, type Rect as Box, type World } from "./plazaModel";
 import { Flicker } from "./PlazaMotion";
 
 export type TimeOfDay = "morning" | "day" | "evening" | "night";
@@ -16,212 +18,366 @@ export function timeOfDay(date: Date): TimeOfDay {
   return name === "朝" ? "morning" : name === "昼" ? "day" : name === "夕方" ? "evening" : "night";
 }
 
-/** 時刻ごとの地面の色 */
-const GROUND: Record<TimeOfDay, { grass: string; tuft: string; path: string; edge: string; crown: [string, string]; trunk: string; bench: string; dim: number }> = {
-  morning: { grass: "#b5e39b", tuft: "#8fcf76", path: "#f3e2b8", edge: "#e2c98f", crown: ["#6cc164", "#52a64f"], trunk: "#9a6a43", bench: "#b9814f", dim: 1 },
-  day: { grass: "#a7dd8c", tuft: "#86c96c", path: "#f0ddb0", edge: "#dcc388", crown: ["#62b95b", "#4a9f49"], trunk: "#966540", bench: "#b07a4a", dim: 1 },
-  evening: { grass: "#b9c07c", tuft: "#9aa35f", path: "#e9cd98", edge: "#d1b077", crown: ["#7f9a4c", "#66803c"], trunk: "#7f5638", bench: "#9a6a43", dim: 0.85 },
-  night: { grass: "#2f4f3e", tuft: "#264334", path: "#5d5546", edge: "#4c4538", crown: ["#25503a", "#1c3f2d"], trunk: "#4a3526", bench: "#5e4532", dim: 0.55 },
+/** 地面の色（昼の色。ほかの時刻は上に色を重ねる） */
+const C = {
+  grass: "#7ec850",
+  grassDark: "#67b13f",
+  grassLight: "#98da68",
+  bush: "#3f9a3f",
+  bushDark: "#2e7a33",
+  bushLight: "#58b84e",
+  stone: "#dcdce4",
+  stoneAlt: "#d0d0da",
+  grout: "#b9b9c6",
+  stoneEdge: "#8f8fa0",
+  wood: "#f2c464",
+  woodLight: "#ffdc8a",
+  woodLine: "#d69c3c",
+  woodEdge: "#a86e2a",
+  trunk: "#8a5a32",
+  trunkDark: "#6b4424",
+  crown: "#3f9a3f",
+  crownMid: "#58b84e",
+  crownLight: "#7fd36a",
+  crownDark: "#2f7f34",
+  /** 木の影（石の上でも草の上でも見えるよう、半分すける色） */
+  shadow: "rgba(24,60,24,0.28)",
+  lampPost: "#4a4458",
 };
 
-const FLOWERS = ["#ff8fab", "#ffd166", "#ffffff", "#b388ff", "#ff9f68", "#7ad3ff"];
+const FLOWERS = ["#ff8fab", "#ffd166", "#ffffff", "#b388ff", "#ff9f68"];
 
-/** 街灯の場所（焚き火のまわりの道ぞい） */
-export function lampSpots(world: World): Point[] {
-  const { fire, width, height } = world;
-  return [
-    { x: fire.x - 170, y: fire.y - 40 },
-    { x: fire.x + 170, y: fire.y - 40 },
-    { x: fire.x - 150, y: fire.y + 110 },
-    { x: fire.x + 150, y: fire.y + 110 },
-  ].filter((p) => p.x > 30 && p.x < width - 30 && p.y < height - 30);
+/** 時刻ごとに地面に重ねる色 */
+const TINT: Record<TimeOfDay, { color: string; opacity: number } | null> = {
+  morning: { color: "#ffd9b0", opacity: 0.1 },
+  day: null,
+  evening: { color: "#ff7a2f", opacity: 0.07 },
+  night: { color: "#0b1236", opacity: 0.46 },
+};
+
+/** 色ごとに長方形をためて、描く順を保ったまま path にする */
+class Painter {
+  layers: Layer[] = [];
+  private parts: string[] = [];
+  private color = "";
+  /** px で長方形（TILE の倍数にそろえる） */
+  rect(color: string, x: number, y: number, w: number, h: number) {
+    if (w <= 0 || h <= 0) return;
+    if (color !== this.color) this.flush(color);
+    this.parts.push(`M${x} ${y}h${w}v${h}h${-w}z`);
+  }
+  /** ドット 1 つ */
+  dot(color: string, x: number, y: number, w = 1, h = 1) {
+    this.rect(color, x * TILE, y * TILE, w * TILE, h * TILE);
+  }
+  /** ドットの円（cx・cy・r はドット） */
+  disc(color: string, cx: number, cy: number, r: number) {
+    for (let dy = -r; dy <= r; dy++) {
+      const half = Math.floor(Math.sqrt(r * r - dy * dy));
+      this.dot(color, cx - half, cy + dy, half * 2 + 1, 1);
+    }
+  }
+  private flush(next: string) {
+    if (this.parts.length > 0) this.layers.push({ color: this.color, d: this.parts.join("") });
+    this.parts = [];
+    this.color = next;
+  }
+  done(): Layer[] {
+    this.flush("");
+    return this.layers;
+  }
 }
 
-function Hills({ width, sky, id }: { width: number; sky: Sky; id: string }) {
-  const w = width;
-  const far = `M0 ${SKY_HEIGHT - 52} Q ${w * 0.12} ${SKY_HEIGHT - 92} ${w * 0.27} ${SKY_HEIGHT - 60} T ${w * 0.55} ${SKY_HEIGHT - 66} T ${w * 0.82} ${SKY_HEIGHT - 58} T ${w} ${SKY_HEIGHT - 80} V ${SKY_HEIGHT + 10} H 0 Z`;
-  const mid = `M0 ${SKY_HEIGHT - 26} Q ${w * 0.18} ${SKY_HEIGHT - 58} ${w * 0.38} ${SKY_HEIGHT - 30} T ${w * 0.7} ${SKY_HEIGHT - 34} T ${w} ${SKY_HEIGHT - 28} V ${SKY_HEIGHT + 10} H 0 Z`;
-  // 丘の上の狼煙（Noroshi の名前のもと）：火の点と、上へ細くなるけむり
-  const smokes = [
-    { x: w * 0.12, y: SKY_HEIGHT - 82 },
-    { x: w * 0.55, y: SKY_HEIGHT - 66 },
-    { x: w * 0.9, y: SKY_HEIGHT - 70 },
-  ];
-  const lit = sky.stars ? "#ffcf6b" : "#ff8a3d";
-  return (
-    <G>
-      <Rect x={0} y={0} width={w} height={SKY_HEIGHT + 10} fill={`url(#${id}-sky)`} />
-      {sky.sun ? <Circle cx={w * 0.78} cy={36} r={16} fill={sky.sun} opacity={0.95} /> : null}
-      {sky.stars
-        ? [...Array(26)].map((_, i) => {
-            const r = seeded(i * 97 + 13);
-            return <Circle key={i} cx={r() * w} cy={6 + r() * (SKY_HEIGHT - 70)} r={0.6 + r() * 1.2} fill="#fff7d6" opacity={0.5 + r() * 0.5} />;
-          })
-        : null}
-      {sky.stars ? <Circle cx={w * 0.2} cy={30} r={11} fill="#fff3c4" opacity={0.9} /> : null}
-      <Path d={far} fill={sky.far} />
-      {smokes.map((s, i) => (
-        <G key={i}>
-          <Circle cx={s.x} cy={s.y - 13} r={5} fill="#ffffff" opacity={0.42} />
-          <Circle cx={s.x + 4} cy={s.y - 25} r={6.5} fill="#ffffff" opacity={0.3} />
-          <Circle cx={s.x + 1} cy={s.y - 40} r={8} fill="#ffffff" opacity={0.18} />
-          <Circle cx={s.x} cy={s.y - 3} r={3} fill={lit} />
-        </G>
-      ))}
-      <Path d={mid} fill={sky.mid} />
-    </G>
-  );
+const dotOf = (n: number) => Math.round(n / TILE);
+
+function grass(p: Painter, w: World, rand: () => number) {
+  p.rect(C.grass, 0, 0, w.width, w.height);
+  // 草のすじ（濃い）と、明るいドット
+  const cols = dotOf(w.width);
+  const rows = dotOf(w.height);
+  for (let i = 0; i < (cols * rows) / 30; i++) p.dot(C.grassDark, Math.floor(rand() * cols), Math.floor(rand() * rows), 1, 2);
+  for (let i = 0; i < (cols * rows) / 60; i++) p.dot(C.grassLight, Math.floor(rand() * cols), Math.floor(rand() * rows));
 }
 
-function Tree({ p, g, scale }: { p: Point; g: (typeof GROUND)[TimeOfDay]; scale: number }) {
-  return (
-    <G transform={`translate(${p.x} ${p.y}) scale(${scale})`}>
-      <Ellipse cx={0} cy={2} rx={22} ry={7} fill="rgba(0,0,0,0.13)" />
-      <Rect x={-4} y={-22} width={8} height={24} rx={3} fill={g.trunk} />
-      <Circle cx={0} cy={-38} r={22} fill={g.crown[1]} />
-      <Circle cx={-11} cy={-32} r={15} fill={g.crown[0]} />
-      <Circle cx={10} cy={-44} r={14} fill={g.crown[0]} />
-      <Circle cx={-5} cy={-48} r={6} fill="#ffffff" opacity={0.14} />
-    </G>
-  );
+/** 広場の縁の茂み（内側がもこもこ） */
+function border(p: Painter, w: World, rand: () => number) {
+  const e = dotOf(EDGE);
+  const cols = dotOf(w.width);
+  const rows = dotOf(w.height);
+  const ring = (color: string, inset: number) => {
+    p.dot(color, 0, 0, cols, e - inset);
+    p.dot(color, 0, rows - e + inset, cols, e - inset);
+    p.dot(color, 0, 0, e - inset, rows);
+    p.dot(color, cols - e + inset, 0, e - inset, rows);
+  };
+  ring(C.bushDark, 0);
+  const bumps: Point[] = [];
+  for (let x = 0; x < cols; x += 7) bumps.push({ x, y: e - 1 }, { x, y: rows - e });
+  for (let y = 0; y < rows; y += 7) bumps.push({ x: e - 1, y }, { x: cols - e, y });
+  for (const b of bumps) p.disc(C.bushDark, b.x, b.y, 4 + Math.floor(rand() * 3));
+  ring(C.bush, 3);
+  for (const b of bumps) p.disc(C.bush, b.x + (b.x < e ? -1 : b.x > cols - e ? 1 : 0), b.y + (b.y < e ? -1 : b.y > rows - e ? 1 : 0), 3 + Math.floor(rand() * 2));
+  for (const b of bumps) if (rand() < 0.6) p.dot(C.bushLight, b.x - 1, b.y - 2, 2, 1);
 }
 
-function Bench({ p, g }: { p: Point; g: (typeof GROUND)[TimeOfDay] }) {
-  return (
-    <G transform={`translate(${p.x} ${p.y})`}>
-      <Ellipse cx={0} cy={6} rx={28} ry={5} fill="rgba(0,0,0,0.12)" />
-      <Rect x={-24} y={-16} width={48} height={7} rx={3} fill={g.bench} />
-      <Rect x={-24} y={-6} width={48} height={7} rx={3} fill={g.bench} />
-      <Rect x={-20} y={0} width={4} height={7} rx={1.5} fill={g.trunk} />
-      <Rect x={16} y={0} width={4} height={7} rx={1.5} fill={g.trunk} />
-    </G>
-  );
+/** 石だたみ（れんがのようにずらした石） */
+function stones(p: Painter, r: Box, rand: () => number) {
+  const x0 = dotOf(r.x);
+  const y0 = dotOf(r.y);
+  const w = dotOf(r.w);
+  const h = dotOf(r.h);
+  p.dot(C.stoneEdge, x0 - 1, y0 - 1, w + 2, h + 3);
+  p.dot(C.stone, x0, y0, w, h);
+  const tw = 8;
+  const th = 6;
+  const tiles: { sx: number; ex: number; ty: number }[] = [];
+  for (let ty = 0; ty < h; ty += th) {
+    const off = (ty / th) % 2 ? tw / 2 : 0;
+    for (let tx = -off; tx < w; tx += tw) tiles.push({ sx: Math.max(0, tx), ex: Math.min(w, tx + tw), ty });
+  }
+  // 少し色の違う石 → 目地（下と右）の順に、色ごとにまとめて
+  for (const t of tiles) if (rand() < 0.25) p.dot(C.stoneAlt, x0 + t.sx, y0 + t.ty, t.ex - t.sx - 1, Math.min(th, h - t.ty) - 1);
+  for (const t of tiles) {
+    p.dot(C.grout, x0 + t.sx, y0 + Math.min(h, t.ty + th) - 1, t.ex - t.sx, 1);
+    if (t.ex < w) p.dot(C.grout, x0 + t.ex - 1, y0 + t.ty, 1, Math.min(th, h - t.ty));
+  }
 }
 
-function Lamp({ p, lit }: { p: Point; lit: boolean }) {
-  return (
-    <G transform={`translate(${p.x} ${p.y})`}>
-      <Ellipse cx={0} cy={2} rx={9} ry={3} fill="rgba(0,0,0,0.15)" />
-      <Rect x={-2} y={-44} width={4} height={46} rx={2} fill="#5d5670" />
-      <Rect x={-8} y={-54} width={16} height={12} rx={5} fill={lit ? "#ffe9a8" : "#e7e1ee"} stroke="#5d5670" strokeWidth={2} />
-    </G>
-  );
+/** 木の床（敷物）：板と、ひし形の模様 */
+function deck(p: Painter, r: Box) {
+  const x0 = dotOf(r.x);
+  const y0 = dotOf(r.y);
+  const w = dotOf(r.w);
+  const h = dotOf(r.h);
+  p.dot(C.woodEdge, x0 - 1, y0 - 1, w + 2, h + 3);
+  p.dot(C.wood, x0, y0, w, h);
+  for (let y = 4; y < h; y += 5) p.dot(C.woodLine, x0, y0 + y, w, 1);
+  for (let y = 0; y < h; y += 5) {
+    for (let x = ((y / 5) % 2) * 6; x < w; x += 12) {
+      p.dot(C.woodLight, x0 + x + 2, y0 + y + 1, 2, 1);
+      p.dot(C.woodLight, x0 + x + 1, y0 + y + 2, 4, 1);
+      p.dot(C.woodLight, x0 + x + 2, y0 + y + 3, 2, 1);
+    }
+  }
+}
+
+/** 飛び石の場所（描くのは stepping でまとめて） */
+function steppingPath(from: Point, to: Point): Point[] {
+  const n = Math.max(2, Math.round(Math.hypot(to.x - from.x, to.y - from.y) / 44));
+  const out: Point[] = [];
+  for (let i = 1; i < n; i++) out.push({ x: dotOf(from.x + ((to.x - from.x) * i) / n), y: dotOf(from.y + ((to.y - from.y) * i) / n) });
+  return out;
+}
+
+function stepping(p: Painter, list: Point[]) {
+  for (const s of list) p.dot(C.stoneEdge, s.x - 4, s.y - 2, 8, 6);
+  for (const s of list) p.dot(C.stone, s.x - 3, s.y - 2, 6, 4);
+  for (const s of list) p.dot("#ffffff", s.x - 2, s.y - 2, 2, 1);
+}
+
+/** 大きな木（全部の木をまとめて、影 → 幹 → 葉の順に重ねる。色ごとの path の数を増やさないため） */
+function trees(p: Painter, bases: Point[], rand: () => number) {
+  const list = [...bases].sort((a, b) => a.y - b.y).map((b) => ({ x: dotOf(b.x), y: dotOf(b.y), cy: dotOf(b.y) - 30 }));
+  const blobs = [[-12, 4, 11], [12, 5, 11], [-6, -10, 12], [8, -12, 11], [0, 8, 12]];
+  for (const t of list)
+    for (let dy = -3; dy <= 3; dy++) {
+      const half = Math.floor(22 * Math.sqrt(1 - (dy * dy) / 12));
+      p.dot(C.shadow, t.x - half + 4, t.y + dy, half * 2, 1);
+    }
+  for (const t of list) p.dot(C.trunkDark, t.x - 3, t.y - 14, 7, 15);
+  for (const t of list) p.dot(C.trunk, t.x - 3, t.y - 14, 4, 15);
+  for (const t of list) {
+    p.disc(C.crownDark, t.x, t.cy + 1, 21);
+    for (const [dx, dy, r] of blobs) p.disc(C.crownDark, t.x + dx, t.cy + dy, r + 1);
+  }
+  for (const t of list) {
+    p.disc(C.crown, t.x, t.cy, 19);
+    for (const [dx, dy, r] of blobs) p.disc(C.crown, t.x + dx, t.cy + dy - 1, r);
+  }
+  // 葉のかたまりごとに、左上を明るく（見本の木のように、もこもこに見せる）
+  const clusters = [[0, -2, 16], ...blobs];
+  for (const t of list) for (const [dx, dy, r] of clusters) p.disc(C.crownMid, t.x + dx - 2, t.cy + dy - 3, Math.max(3, r - 5));
+  const leaf = (color: string, n: number) => {
+    for (const t of list)
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = rand() * 19;
+        p.dot(color, t.x + Math.round(Math.cos(a) * rr), t.cy + Math.round(Math.sin(a) * rr));
+      }
+  };
+  leaf(C.crown, 40);
+  for (const t of list) for (const [dx, dy, r] of clusters) p.disc(C.crownLight, t.x + dx - Math.round(r / 2), t.cy + dy - Math.round(r / 2), Math.max(1, Math.round(r / 4)));
+  leaf(C.crownDark, 30);
+}
+
+type Flower = { x: number; y: number; color: string };
+
+/** 花だんの花の場所（描くのは flowers でまとめて） */
+function flowerBed(cx: number, cy: number, rand: () => number): Flower[] {
+  const out: Flower[] = [];
+  for (let i = 0; i < 9; i++)
+    out.push({ x: dotOf(cx) + Math.floor(rand() * 14) - 7, y: dotOf(cy) + Math.floor(rand() * 8) - 4, color: FLOWERS[Math.floor(rand() * FLOWERS.length)] });
+  return out;
+}
+
+function flowers(p: Painter, list: Flower[]) {
+  for (const f of list) p.dot(C.grassDark, f.x, f.y + 1);
+  for (const color of FLOWERS)
+    for (const f of list) {
+      if (f.color !== color) continue;
+      p.dot(color, f.x - 1, f.y);
+      p.dot(color, f.x + 1, f.y);
+      p.dot(color, f.x, f.y - 1);
+    }
+  for (const f of list) p.dot("#ffcf3f", f.x, f.y);
+}
+
+function bush(p: Painter, c: Point) {
+  const x = dotOf(c.x);
+  const y = dotOf(c.y);
+  p.disc(C.bushDark, x, y, 6);
+  p.disc(C.bush, x, y - 1, 5);
+  p.dot(C.bushLight, x - 3, y - 4, 3, 1);
+}
+
+function bench(p: Painter, c: Point) {
+  const x = dotOf(c.x);
+  const y = dotOf(c.y);
+  p.dot(C.trunkDark, x - 9, y - 4, 18, 6);
+  p.dot(C.woodLine, x - 8, y - 4, 16, 2);
+  p.dot(C.wood, x - 8, y - 1, 16, 2);
+  p.dot(C.trunkDark, x - 7, y + 2, 2, 2);
+  p.dot(C.trunkDark, x + 5, y + 2, 2, 2);
+}
+
+function lamp(p: Painter, c: Point, lit: boolean) {
+  const x = dotOf(c.x);
+  const y = dotOf(c.y);
+  p.dot(C.lampPost, x - 2, y - 1, 5, 2);
+  p.dot(C.lampPost, x - 1, y - 13, 2, 13);
+  p.dot(OUTLINE, x - 3, y - 18, 6, 6);
+  p.dot(lit ? "#ffe9a8" : "#ece6f2", x - 2, y - 17, 4, 4);
+  p.dot(OUTLINE, x - 2, y - 19, 4, 1);
+}
+
+/** 広場の地面のドット（世界の大きさが変わるまで同じ） */
+function paint(w: World, lit: boolean): Layer[] {
+  const rand = seeded(w.width * 7 + w.height);
+  const p = new Painter();
+  grass(p, w, rand);
+  // 花だん（石だたみのまわり）と、ところどころの花
+  const pl = w.plaza;
+  const beds: Flower[] = [];
+  for (const f of [
+    { x: pl.x - 40, y: pl.y + 60 },
+    { x: pl.x + pl.w + 40, y: pl.y + pl.h - 60 },
+    { x: pl.x + pl.w / 2 - 140, y: pl.y + pl.h + 44 },
+    { x: pl.x + pl.w / 2 - 40, y: pl.y - 44 },
+    { x: w.deck.x + w.deck.w + 40, y: w.deck.y + 30 },
+    { x: w.deck.x - 30, y: w.deck.y + w.deck.h + 20 },
+  ])
+    beds.push(...flowerBed(f.x, f.y, rand));
+  for (let i = 0; i < 40; i++) {
+    const c = { x: EDGE + rand() * (w.width - EDGE * 2), y: EDGE + rand() * (w.height - EDGE * 2) };
+    if (w.slots.some((s) => Math.hypot(s.x - c.x, s.y - c.y) < 60)) continue;
+    if (c.x > pl.x - 30 && c.x < pl.x + pl.w + 30 && c.y > pl.y - 30 && c.y < pl.y + pl.h + 30) continue;
+    beds.push({ x: dotOf(c.x), y: dotOf(c.y), color: FLOWERS[i % FLOWERS.length] });
+  }
+  flowers(p, beds);
+  stepping(p, [
+    ...steppingPath({ x: w.deck.x + w.deck.w, y: w.deck.y + w.deck.h / 2 + 20 }, { x: pl.x, y: pl.y + 90 }),
+    ...steppingPath({ x: pl.x + pl.w / 2, y: pl.y + pl.h }, { x: pl.x + pl.w / 2 - 20, y: w.height - EDGE }),
+    ...steppingPath({ x: pl.x + pl.w, y: pl.y + pl.h / 2 }, { x: w.width - EDGE, y: pl.y + pl.h / 2 + 30 }),
+    ...steppingPath({ x: pl.x + pl.w / 2 + 20, y: pl.y }, { x: pl.x + pl.w / 2 + 40, y: EDGE }),
+  ]);
+  stones(p, pl, rand);
+  deck(p, w.deck);
+  bush(p, { x: pl.x - 24, y: pl.y - 16 });
+  bush(p, { x: pl.x + pl.w + 22, y: pl.y + pl.h + 16 });
+  bush(p, { x: w.deck.x - 20, y: w.deck.y - 12 });
+  for (const b of w.benches) bench(p, b);
+  for (const l of w.lamps) lamp(p, l, lit);
+  trees(p, w.trees, rand);
+  border(p, w, rand);
+  return p.done();
 }
 
 /** 広場の地面（人より下に描くもの） */
 export const PlazaGround = memo(function PlazaGround({ world, tod }: { world: World; tod: TimeOfDay }) {
   const id = useSvgId("plaza");
-  const g = GROUND[tod];
-  const sky = skyAt(new Date(2026, 0, 1, tod === "morning" ? 7 : tod === "day" ? 12 : tod === "evening" ? 17 : 22));
   const lit = tod === "evening" || tod === "night";
+  const layers = useMemo(() => paint(world, lit), [world, lit]);
+  const tint = TINT[tod];
   const { width: W, height: H, fire } = world;
-  const lamps = useMemo(() => lampSpots(world), [world]);
-
-  // 木・花・草：持ち場と道をよけて、毎回同じところに置く
-  const deco = useMemo(() => {
-    const rand = seeded(W * 31 + H);
-    const blocked = (p: Point, r: number) =>
-      world.slots.some((s) => dist(s, p) < r) ||
-      dist(p, fire) < 150 ||
-      Math.abs(p.x - fire.x) < 26 ||
-      Math.abs(p.y - fire.y) < 22 ||
-      lamps.some((l) => dist(l, p) < 26);
-    const trees: { p: Point; scale: number }[] = [];
-    for (let y = SKY_HEIGHT + 60; y < H - 20; y += 96) {
-      for (const x of [26 + rand() * 18, W - 26 - rand() * 18]) {
-        const p = { x, y: y + rand() * 40 };
-        if (!world.slots.some((s) => dist(s, p) < 58)) trees.push({ p, scale: 0.8 + rand() * 0.35 });
-      }
-    }
-    const flowers: { p: Point; color: string }[] = [];
-    const tufts: Point[] = [];
-    for (let i = 0; i < 260 && (flowers.length < 46 || tufts.length < 70); i++) {
-      const p = { x: 20 + rand() * (W - 40), y: SKY_HEIGHT + 24 + rand() * (H - SKY_HEIGHT - 40) };
-      if (blocked(p, 34)) continue;
-      if (i % 3 === 0 && flowers.length < 46) flowers.push({ p, color: FLOWERS[Math.floor(rand() * FLOWERS.length)] });
-      else if (tufts.length < 70) tufts.push(p);
-    }
-    return { trees: trees.sort((a, b) => a.p.y - b.p.y), flowers, tufts };
-  }, [W, H, world.slots, fire, lamps]);
-
-  const road = `M ${fire.x} ${SKY_HEIGHT + 10} L ${fire.x} ${H} M 0 ${fire.y} Q ${W * 0.25} ${fire.y - 18} ${fire.x} ${fire.y} T ${W} ${fire.y}`;
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: W, height: H }}>
       <Svg width={W} height={H}>
         <Defs>
-          <LinearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
-            {sky.stops.map((c, i) => (
-              <Stop key={i} offset={i / Math.max(1, sky.stops.length - 1)} stopColor={c} />
-            ))}
-          </LinearGradient>
           <RadialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor="#ffcf6b" stopOpacity={tod === "night" ? 0.55 : 0.35} />
-            <Stop offset="1" stopColor="#ffcf6b" stopOpacity={0} />
+            <Stop offset="0" stopColor="#ffd27a" stopOpacity={tod === "night" ? 0.6 : 0.35} />
+            <Stop offset="1" stopColor="#ffd27a" stopOpacity={0} />
           </RadialGradient>
         </Defs>
-        <Rect x={0} y={0} width={W} height={H} fill={g.grass} />
-        <Hills width={W} sky={sky} id={id} />
-        {/* 丘のふもと（芝生につながる） */}
-        <Path d={`M0 ${SKY_HEIGHT - 4} Q ${W * 0.3} ${SKY_HEIGHT - 20} ${W * 0.55} ${SKY_HEIGHT - 2} T ${W} ${SKY_HEIGHT - 8} V ${SKY_HEIGHT + 30} H 0 Z`} fill={g.grass} />
-        {deco.tufts.map((p, i) => (
-          <Path key={i} d={`M ${p.x - 4} ${p.y} l 2 -5 l 2 5 l 2 -6 l 2 6`} stroke={g.tuft} strokeWidth={1.6} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        {layers.map((l, i) => (
+          <Path key={i} d={l.d} fill={l.color} />
         ))}
-        {/* 道と、焚き火のまわりの広場 */}
-        <Path d={road} stroke={g.edge} strokeWidth={40} fill="none" strokeLinecap="round" />
-        <Path d={road} stroke={g.path} strokeWidth={32} fill="none" strokeLinecap="round" />
-        <Ellipse cx={fire.x} cy={fire.y + 8} rx={138} ry={82} fill={g.edge} />
-        <Ellipse cx={fire.x} cy={fire.y + 8} rx={132} ry={77} fill={g.path} />
-        {[...Array(14)].map((_, i) => {
-          const a = (i / 14) * Math.PI * 2;
-          return <Ellipse key={i} cx={fire.x + Math.cos(a) * 112} cy={fire.y + 8 + Math.sin(a) * 62} rx={9} ry={5} fill={g.edge} opacity={0.7} />;
-        })}
-        {world.topicFires.map((f, i) => (
-          <Ellipse key={i} cx={f.x} cy={f.y + 6} rx={52} ry={30} fill={g.path} opacity={0.85} />
-        ))}
-        {deco.flowers.map((f, i) => (
-          <G key={i} opacity={g.dim}>
-            <Circle cx={f.p.x - 2.5} cy={f.p.y} r={2.6} fill={f.color} />
-            <Circle cx={f.p.x + 2.5} cy={f.p.y} r={2.6} fill={f.color} />
-            <Circle cx={f.p.x} cy={f.p.y - 2.5} r={2.6} fill={f.color} />
-            <Circle cx={f.p.x} cy={f.p.y + 2.5} r={2.6} fill={f.color} />
-            <Circle cx={f.p.x} cy={f.p.y} r={1.6} fill="#ffcf3f" />
-          </G>
-        ))}
-        <Bench p={{ x: fire.x - 92, y: fire.y - 40 }} g={g} />
-        <Bench p={{ x: fire.x + 92, y: fire.y - 40 }} g={g} />
-        {lit ? lamps.map((l, i) => <Circle key={i} cx={l.x} cy={l.y - 6} r={58} fill={`url(#${id}-glow)`} />) : null}
-        {lit ? <Ellipse cx={fire.x} cy={fire.y + 4} rx={120} ry={80} fill={`url(#${id}-glow)`} /> : null}
-        {lamps.map((l, i) => (
-          <Lamp key={i} p={l} lit={lit} />
-        ))}
-        {deco.trees.map((t, i) => (
-          <Tree key={i} p={t.p} g={g} scale={t.scale} />
-        ))}
-        {/* 夜は全体を少し暗く（焚き火・街灯のまわりだけ明るく見える） */}
-        {tod === "night" ? <Rect x={0} y={SKY_HEIGHT} width={W} height={H - SKY_HEIGHT} fill="#0b0820" opacity={0.18} /> : null}
+        {tint ? <Rect x={0} y={0} width={W} height={H} fill={tint.color} opacity={tint.opacity} /> : null}
+        {lit ? world.lamps.map((l, i) => <Circle key={i} cx={l.x} cy={l.y - 40} r={80} fill={`url(#${id}-glow)`} />) : null}
+        {lit ? <Circle cx={fire.x} cy={fire.y - 10} r={170} fill={`url(#${id}-glow)`} /> : null}
+        {lit ? world.topicFires.map((f, i) => <Circle key={i} cx={f.x} cy={f.y - 8} r={90} fill={`url(#${id}-glow)`} />) : null}
       </Svg>
     </View>
   );
 });
 
-/** 焚き火（薪と、ゆらめく炎）。big はまんなかの焚き火 */
+// 焚き火（ドット 12×12）：石の輪と薪、ゆらめく炎
+const FIRE_BASE = [
+  "............",
+  "............",
+  "............",
+  "............",
+  "............",
+  "............",
+  "............",
+  "..gg....gg..",
+  ".gwwlllllwwg",
+  "gwlLlLLlLlwg",
+  ".gglllllllg.",
+  "..gggggggg..",
+];
+const FLAME = [
+  ".....r......",
+  "....rr..r...",
+  "...rrr.rr...",
+  "..rrorrrr...",
+  "..rooorrr.r.",
+  ".rroyyoorrr.",
+  ".rooyyyoorr.",
+  ".royyyyyor..",
+  "..oyyyyyo...",
+  "...oyyyo....",
+  "............",
+  "............",
+];
+const fireBase = gridToLayers(FIRE_BASE, { g: "#8f8fa0", w: "#6b4424", l: "#8a5a32", L: "#a86e3c" });
+const fireFlame = gridToLayers(FLAME, { r: "#ff5a1f", o: "#ff9a3d", y: "#ffe066" });
+
+/** 焚き火。big はまんなかの焚き火 */
 export function Campfire({ p, big, paused }: { p: Point; big: boolean; paused: boolean }) {
-  const s = big ? 1 : 0.7;
+  const dot = big ? 5 : 4;
+  const size = 12 * dot;
   return (
-    <View pointerEvents="none" style={{ position: "absolute", left: p.x - 30 * s, top: p.y - 52 * s, width: 60 * s, height: 60 * s, zIndex: Math.round(p.y) }}>
-      <Svg width={60 * s} height={60 * s} viewBox="0 0 60 60" style={{ position: "absolute" }}>
-        <Ellipse cx={30} cy={52} rx={22} ry={6} fill="rgba(0,0,0,0.18)" />
-        <Rect x={10} y={44} width={40} height={8} rx={4} fill="#7a4b2c" transform="rotate(-14 30 48)" />
-        <Rect x={10} y={44} width={40} height={8} rx={4} fill="#8c5733" transform="rotate(14 30 48)" />
-        {[0, 1, 2, 3, 4, 5].map((i) => {
-          const a = Math.PI + (i / 5) * Math.PI;
-          return <Ellipse key={i} cx={30 + Math.cos(a) * -24} cy={52 + Math.sin(a) * -5} rx={4.5} ry={3.5} fill="#9a9aa8" />;
-        })}
+    <View pointerEvents="none" style={{ position: "absolute", left: p.x - size / 2, top: p.y - size + dot * 2, width: size, height: size, zIndex: Math.round(p.y) }}>
+      <Svg width={size} height={size} viewBox="0 0 12 12" style={{ position: "absolute" }}>
+        {fireBase.map((l) => (
+          <Path key={l.color} d={l.d} fill={l.color} />
+        ))}
       </Svg>
       <Flicker paused={paused}>
-        <Svg width={60 * s} height={50 * s} viewBox="0 0 60 50">
-          <Path d="M30 4 C 40 16 46 24 44 34 C 42 44 36 48 30 48 C 24 48 17 44 16 34 C 15 26 22 22 24 14 C 27 20 29 22 30 24 C 32 16 31 10 30 4 Z" fill="#ff7a2f" />
-          <Path d="M30 20 C 36 28 38 32 37 38 C 36 44 33 46 30 46 C 27 46 23 44 23 38 C 23 33 27 31 28 27 C 29 30 30 31 31 32 C 32 28 31 24 30 20 Z" fill="#ffd166" />
+        <Svg width={size} height={size} viewBox="0 0 12 12">
+          {fireFlame.map((l) => (
+            <Path key={l.color} d={l.d} fill={l.color} />
+          ))}
         </Svg>
       </Flicker>
     </View>

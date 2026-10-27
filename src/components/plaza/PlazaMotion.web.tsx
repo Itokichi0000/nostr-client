@@ -89,7 +89,7 @@ export function Steps({
 }: {
   walking: boolean;
   paused: boolean;
-  feet: [ViewStyle, ViewStyle];
+  feet: [ReactNode, ReactNode];
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -98,8 +98,8 @@ export function Steps({
     <View style={{ alignItems: "center" }}>
       <View style={[{ alignItems: "center", transformOrigin: "bottom" } as ViewStyle, still ? null : walking ? styles.bob : styles.breath]}>{children}</View>
       <View style={{ flexDirection: "row", gap: 6, marginTop: -3 }}>
-        <View style={[feet[0], !still && walking ? styles.footL : null]} />
-        <View style={[feet[1], !still && walking ? styles.footR : null]} />
+        <View style={!still && walking ? styles.footL : null}>{feet[0]}</View>
+        <View style={!still && walking ? styles.footR : null}>{feet[1]}</View>
       </View>
     </View>
   );

@@ -12,70 +12,98 @@ export const SELF_SPEED = 150;
 export const WANDER_RADIUS = 38;
 /** 話しかけるときに、相手と離れて立つ距離 */
 export const TALK_GAP = 50;
-/** 広場の上の空（丘と狼煙）の高さ。人はここより下を歩く */
-export const SKY_HEIGHT = 150;
-const MARGIN_X = 70;
-const TOP = SKY_HEIGHT + 70;
-const BOTTOM = 80;
-const CELL_W = 132;
-const CELL_H = 122;
+/** 広場のまわりの、人が歩かない縁（木の茂み） */
+export const EDGE = 64;
+/** 地面のドット 1 つの大きさ（px）。物の位置はこの倍数にそろえる */
+export const TILE = 4;
+const CELL = 124;
 
 export type Point = { x: number; y: number };
+export type Rect = { x: number; y: number; w: number; h: number };
 
 export type World = {
   width: number;
   height: number;
+  /** まんなかの石だたみの広場 */
+  plaza: Rect;
+  /** 木の板の床（敷物） */
+  deck: Rect;
   /** 広場のまんなかの焚き火 */
   fire: Point;
   /** 話題ごとの小さな焚き火（2 つ目・3 つ目の話題） */
   topicFires: Point[];
-  /** 人の持ち場 */
+  /** 大きな木（幹の根もと） */
+  trees: Point[];
+  /** 街灯・ベンチ */
+  lamps: Point[];
+  benches: Point[];
+  /** 人の持ち場（広場のまんなかに近い順） */
   slots: Point[];
   /** 自分が最初に立つところ（焚き火の前） */
   start: Point;
 };
 
-/** 広場の大きさと持ち場。見える幅より狭くはしない（スマホでは横にもすべらせて見る） */
-export function makeWorld(viewWidth: number, viewHeight: number, people: number): World {
-  const width = Math.max(Math.round(viewWidth), 740);
-  const cols = Math.max(4, Math.floor((width - MARGIN_X * 2) / CELL_W));
-  // 焚き火のまわりなどをあけても、全員の持ち場が足りるまで行を増やす
-  for (let rows = Math.max(4, Math.ceil((people + 4) / cols)); ; rows++) {
-    const world = layout(width, Math.max(Math.round(viewHeight), TOP + rows * CELL_H + BOTTOM), cols, rows);
-    if (world.slots.length >= people || rows > 40) return world;
-  }
-}
+const snap = (n: number) => Math.round(n / TILE) * TILE;
+const snapPt = (p: Point): Point => ({ x: snap(p.x), y: snap(p.y) });
+const inside = (p: Point, r: Rect, pad = 0) => p.x > r.x - pad && p.x < r.x + r.w + pad && p.y > r.y - pad && p.y < r.y + r.h + pad;
 
-function layout(width: number, height: number, cols: number, rows: number): World {
-  const cellW = (width - MARGIN_X * 2) / cols;
-  const cellH = (height - TOP - BOTTOM) / rows;
-  const fire = { x: width / 2, y: TOP + cellH * Math.min(1.5, rows / 2 - 0.5) + cellH * 0.25 };
-  const topicFires = [
-    { x: MARGIN_X + cellW * 0.9, y: TOP + cellH * (rows - 0.9) },
-    { x: width - MARGIN_X - cellW * 0.9, y: TOP + cellH * (rows - 0.9) },
-  ];
-  const start = { x: fire.x + 4, y: fire.y + 84 };
-  const slots: Point[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // 1 行おきに半分ずらして、碁盤の目に見えないように
-      const shift = r % 2 === 1 ? cellW * 0.22 : -cellW * 0.12;
-      const p = { x: MARGIN_X + cellW * (c + 0.5) + shift, y: TOP + cellH * (r + 0.55) };
-      // 焚き火のまわりはあけておく（自分が立ち、話の輪ができるところ）
-      if (dist(p, fire) < 95 || dist(p, start) < 64 || topicFires.some((f) => dist(p, f) < 60)) continue;
-      slots.push(p);
+/**
+ * 広場の大きさと置き物と持ち場。広く作り（スマホでは縦横にすべらせて歩き回る）、
+ * 人の持ち場は、まんなかの石だたみに近いところから人数より少し多く取る（広いぶん、まばらにならないように）
+ */
+export function makeWorld(viewWidth: number, viewHeight: number, people: number): World {
+  const width = snap(Math.max(viewWidth, 1600));
+  const height = snap(Math.max(viewHeight, 1400));
+  const cx = width / 2;
+  const cy = height / 2;
+  // 見本の絵のように：まんなかに石だたみ、その左上に木の床、石だたみの右上の角に大きな木
+  const plaza = { x: snap(cx - 200), y: snap(cy - 150), w: 456, h: 344 };
+  const deck = { x: snap(plaza.x - 252), y: snap(plaza.y - 156), w: 232, h: 176 };
+  const fire = snapPt({ x: plaza.x + plaza.w / 2, y: plaza.y + plaza.h / 2 });
+  const topicFires = [snapPt({ x: plaza.x - 120, y: plaza.y + plaza.h + 56 }), snapPt({ x: plaza.x + plaza.w + 140, y: fire.y + 70 })];
+  const trees = [
+    { x: plaza.x + plaza.w - 28, y: plaza.y + 52 },
+    { x: deck.x - 90, y: deck.y + deck.h + 190 },
+    { x: plaza.x + 150, y: plaza.y + plaza.h + 210 },
+    { x: plaza.x + plaza.w + 250, y: plaza.y + plaza.h + 120 },
+    { x: deck.x + 60, y: deck.y - 130 },
+    { x: plaza.x + plaza.w + 120, y: plaza.y - 190 },
+    { x: plaza.x + 180, y: deck.y - 110 },
+    { x: deck.x - 200, y: deck.y + 40 },
+    { x: plaza.x + plaza.w + 360, y: plaza.y + 60 },
+    { x: plaza.x - 280, y: plaza.y + plaza.h + 300 },
+  ]
+    .filter((t) => t.x > EDGE + 40 && t.x < width - EDGE - 40 && t.y > EDGE + 80 && t.y < height - EDGE - 10)
+    .map(snapPt);
+  const lamps = [
+    { x: plaza.x + 28, y: plaza.y + 40 },
+    { x: plaza.x + 28, y: plaza.y + plaza.h - 16 },
+    { x: plaza.x + plaza.w - 28, y: plaza.y + plaza.h - 16 },
+  ].map(snapPt);
+  const benches = [
+    { x: fire.x - 110, y: fire.y - 80 },
+    { x: fire.x + 60, y: fire.y - 96 },
+  ].map(snapPt);
+  const start = snapPt({ x: fire.x + 4, y: fire.y + 92 });
+  const free: Point[] = [];
+  for (let y = EDGE + 70; y < height - EDGE - 20; y += CELL * 0.86) {
+    const row = Math.round(y / CELL);
+    for (let x = EDGE + 50 + (row % 2 ? CELL / 2 : 0); x < width - EDGE - 40; x += CELL) {
+      const p = snapPt({ x, y });
+      // 焚き火・自分の立つところ・木・街灯・ベンチのまわりはあけておく
+      if (dist(p, fire) < 100 || dist(p, start) < 70) continue;
+      if (topicFires.some((f) => dist(p, f) < 64) || trees.some((t) => dist(p, { x: t.x, y: t.y - 30 }) < 96)) continue;
+      if (lamps.some((l) => dist(p, l) < 44) || benches.some((b) => dist(p, b) < 50)) continue;
+      free.push(p);
     }
   }
-  return { width, height, fire, topicFires, slots, start };
+  // 焚き火に近いものから（石だたみと木の床の上は近いことにする）。広いぶん、まばらにならないように
+  const score = (p: Point) => dist(p, fire) - (inside(p, plaza, 10) || inside(p, deck, 10) ? 90 : 0);
+  const slots = free.sort((a, b2) => score(a) - score(b2)).slice(0, Math.max(people + 6, Math.ceil(people * 1.6)));
+  return { width, height, plaza, deck, fire, topicFires, trees, lamps, benches, slots, start };
 }
 
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-
-/** 公開鍵から決まる数（同じ人はいつも同じ） */
-export function hashOf(pubkey: string, from = 8): number {
-  const n = parseInt(pubkey.slice(from, from + 8), 16);
-  return Number.isFinite(n) ? n : 0;
-}
 
 /** 種から決まる、くり返しのきく乱数（広場の木や花の置き場所） */
 export function seeded(seed: number): () => number {
@@ -148,7 +176,7 @@ export function pickResidents(
 }
 
 /**
- * 持ち場を決める。前の持ち場はそのまま。新しく来た人は、話題の焚き火があればその近く、なければ公開鍵で決まる場所（ふさがっていれば次）
+ * 持ち場を決める。前の持ち場はそのまま。新しく来た人は、話題の焚き火があればその近く、なければ焚き火にいちばん近いあいているところ
  */
 export function assignSlots(
   prev: Map<string, number>,
@@ -179,11 +207,10 @@ export function assignSlots(
         }
       });
     } else {
-      const start = hashOf(p) % slots.length;
+      // 持ち場は焚き火に近い順に並んでいるので、あいているうちのいちばん近いところ
       for (let k = 0; k < slots.length; k++) {
-        const s = (start + k) % slots.length;
-        if (!used.has(s)) {
-          pick = s;
+        if (!used.has(k)) {
+          pick = k;
           break;
         }
       }
@@ -205,8 +232,8 @@ export function wanderTarget(home: Point, world: World, rand: () => number): Poi
 
 export function clampToGround(p: Point, world: World): Point {
   return {
-    x: Math.min(world.width - 40, Math.max(40, p.x)),
-    y: Math.min(world.height - 40, Math.max(SKY_HEIGHT + 60, p.y)),
+    x: Math.min(world.width - EDGE, Math.max(EDGE, p.x)),
+    y: Math.min(world.height - EDGE, Math.max(EDGE + 60, p.y)),
   };
 }
 
