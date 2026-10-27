@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
+import { desktop } from "@/lib/desktop";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
@@ -72,6 +73,19 @@ export async function pickMedia({ base64 = true }: { base64?: boolean } = {}): P
   }));
 }
 
+/** Web 版で、貼り付け・落としたファイルを、選んだ写真と同じ形にする（写真・動画だけ。ほかの種類は捨てる） */
+export function mediaFromFiles(files: ArrayLike<File>, limit = 10): PickedMedia[] {
+  return Array.from(files)
+    .filter((f) => /^(image|video)\//.test(f.type))
+    .slice(0, limit)
+    .map((f) => ({
+      uri: URL.createObjectURL(f),
+      mime: f.type,
+      size: f.size,
+      file: f,
+    }));
+}
+
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -115,7 +129,15 @@ export async function readBytes(media: PickedMedia): Promise<Uint8Array> {
 }
 
 /** サーバーが受け取らなかった・つながらなかった（署名の失敗とは分けて、別のサーバーで試せるように） */
-export class UploadServerError extends Error {}
+export class UploadServerError extends Error {
+  constructor(
+    message: string,
+    /** サーバーの返事の番号（つながらなかったときは 0） */
+    readonly status = 0,
+  ) {
+    super(message);
+  }
+}
 
 /** 長い辺をこれより大きくしない（Web 版。写真をそのまま送ると数 MB になり、見る人も重い） */
 const MAX_EDGE = 2048;
@@ -158,25 +180,50 @@ export async function uploadMedia(media: PickedMedia, server: string): Promise<U
 /**
  * よく使われる Blossom サーバー。自分のサーバー（設定）が受け取らないときに、順に試す
  */
-export const KNOWN_BLOSSOM_SERVERS = ["https://blossom.band", "https://blossom.primal.net", "https://cdn.satellite.earth"];
+export const KNOWN_BLOSSOM_SERVERS = [
+  "https://blossom.primal.net",
+  "https://nostr.download",
+  "https://cdn.nostrcheck.me",
+  "https://blossom.yakihonne.com",
+  "https://files.sovbit.host",
+  "https://blossom.band",
+  "https://cdn.satellite.earth",
+];
 
 /**
  * 自分のサーバー（設定）に送り、受け取らなければほかのよく使われるサーバーで試す。
  * 署名できなかった（やめた・署名アプリが返事をしない）ときは、ほかのサーバーでも同じなのでやめる
  */
-async function uploadBytesAnywhere(bytes: Uint8Array, mime: string, preferred: string, dims: { width?: number; height?: number }): Promise<UploadedMedia> {
+async function uploadBytesAnywhere(
+  bytes: Uint8Array,
+  mime: string,
+  preferred: string,
+  dims: { width?: number; height?: number },
+  /** 415（その種類は受け付けない）と言われたときに、同じサーバーへもう 1 回送るときの種類（暗号化した写真なら元の写真の種類） */
+  retryMime?: string,
+): Promise<UploadedMedia> {
   const first = preferred.replace(/\/+$/, "");
   const servers = [first, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first)];
+  const hash = bytesToHex(sha256(bytes));
+  // 認可（kind 24242）の署名は 1 回だけにして、どのサーバーにも使い回す（Touch ID・署名アプリの確認が何度も出ないように）
+  const auth = await signUploadAuth(hash);
   const reasons: string[] = [];
   for (const s of servers) {
     try {
-      return await uploadBytes(bytes, mime, s, dims);
+      return await uploadBytes(bytes, mime, s, dims, { auth, hash });
     } catch (e) {
       if (!(e instanceof UploadServerError)) throw e;
+      if (e.status === 415 && retryMime && retryMime !== mime) {
+        try {
+          return await uploadBytes(bytes, retryMime, s, dims, { auth, hash });
+        } catch (e2) {
+          if (!(e2 instanceof UploadServerError)) throw e2;
+        }
+      }
       reasons.push(e.message);
     }
   }
-  throw new UploadServerError(`アップロードできませんでした。${reasons.join("、")}`);
+  throw new UploadServerError(`どのサーバーにも置けませんでした（設定 →「画像・動画のアップロード（Blossom）」で、ほかのサーバーを選べます）。${reasons.join("、")}`);
 }
 
 /** DM で送れるファイルの大きさの上限（暗号化・アップロードのあいだ、これより大きいと待ちすぎる） */
@@ -198,7 +245,7 @@ export async function uploadEncrypted(media: PickedMedia, server: string, onStag
   if (plain.length > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(plain.length)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
   const enc = await encryptFile(plain);
   onStage?.("upload");
-  const up = await uploadBytesAnywhere(enc.data, "application/octet-stream", server, {});
+  const up = await uploadBytesAnywhere(enc.data, "application/octet-stream", server, {}, media.mime);
   return {
     url: up.url,
     mime: media.mime,
@@ -237,61 +284,88 @@ export function bytesToDataUri(bytes: Uint8Array, mime: string): string {
 /** 1 つのサーバーへの送信を待つ上限 */
 const UPLOAD_TIMEOUT_MS = 120_000;
 
-async function uploadBytes(
-  bytes: Uint8Array,
-  mime: string,
-  server: string,
-  dims: { width?: number; height?: number },
-): Promise<UploadedMedia> {
+/** Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す */
+async function signUploadAuth(hash: string): Promise<string> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
-  const hash = bytesToHex(sha256(bytes));
-  const base = server.replace(/\/+$/, "");
-
   const auth = new NDKEvent(ndk, {
     kind: 24242,
     content: "Upload media",
     tags: [
       ["t", "upload"],
       ["x", hash],
-      ["expiration", String(Math.floor(Date.now() / 1000) + 300)],
+      // いくつかのサーバーで試すあいだ使い回すので、少し長めに
+      ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
     ],
   });
   await withSignerTimeout(auth.sign());
+  return utf8ToBase64(JSON.stringify(auth.rawEvent()));
+}
 
+type PutResult = { status: number; reason: string; body: string };
+
+/**
+ * PUT /upload を送る。Mac アプリはアプリ本体（main プロセス）から送る：画面から送ると、サーバーがブラウザ向けの許可（CORS）を
+ * 出していないときに「つながりませんでした」になる（2026-10-27 本人の報告、blossom.primal.net）
+ */
+async function putBlob(base: string, auth: string, mime: string, hash: string, bytes: Uint8Array): Promise<PutResult> {
+  const bridge = desktop()?.blossomUpload;
+  if (bridge) return bridge({ base, auth, mime, hash, bytes });
   // 大きな動画もあるので長めに待つ。返事がなければ、ほかのサーバーで試せるようにする
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT_MS);
-  const host = base.replace(/^https?:\/\//, "");
-  const res = await fetch(`${base}/upload`, {
-    method: "PUT",
-    headers: {
-      Authorization: `Nostr ${utf8ToBase64(JSON.stringify(auth.rawEvent()))}`,
-      "Content-Type": mime,
-      "X-SHA-256": hash,
-    },
-    body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-    signal: abort.signal,
-  })
-    .catch((e: unknown) => {
-      throw new UploadServerError(
-        abort.signal.aborted ? `${host} が時間内に受け取りませんでした` : `${host} につながりませんでした（${e instanceof Error ? e.message : String(e)}）`,
-      );
-    })
-    .finally(() => clearTimeout(timer));
-  if (!res.ok) {
-    const reason = res.headers.get("x-reason");
-    throw new UploadServerError(`${host} が受け取りませんでした（${res.status}${reason ? `: ${reason}` : ""}）`);
+  try {
+    const res = await fetch(`${base}/upload`, {
+      method: "PUT",
+      headers: { Authorization: `Nostr ${auth}`, "Content-Type": mime, "X-SHA-256": hash },
+      body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+      signal: abort.signal,
+    });
+    return { status: res.status, reason: res.headers.get("x-reason") ?? "", body: await res.text().catch(() => "") };
+  } catch (e) {
+    return { status: 0, reason: abort.signal.aborted ? "timeout" : e instanceof Error ? e.message : String(e), body: "" };
+  } finally {
+    clearTimeout(timer);
   }
-  const json = (await res.json().catch(() => ({}))) as { url?: string; sha256?: string; type?: string; size?: number };
+}
+
+async function uploadBytes(
+  bytes: Uint8Array,
+  mime: string,
+  server: string,
+  dims: { width?: number; height?: number },
+  signed?: { auth: string; hash: string },
+): Promise<UploadedMedia> {
+  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const hash = signed?.hash ?? bytesToHex(sha256(bytes));
+  const auth = signed?.auth ?? (await signUploadAuth(hash));
+  const base = server.replace(/\/+$/, "");
+  const host = base.replace(/^https?:\/\//, "");
+  const res = await putBlob(base, auth, mime, hash, bytes);
+  if (res.status === 0) {
+    throw new UploadServerError(res.reason === "timeout" ? `${host} が時間内に受け取りませんでした` : `${host} につながりませんでした（${res.reason}）`, 0);
+  }
+  if (res.status < 200 || res.status >= 300) {
+    throw new UploadServerError(`${host} が受け取りませんでした（${res.status}${res.reason ? `: ${res.reason.slice(0, 120)}` : ""}）`, res.status);
+  }
+  let json: { url?: string; sha256?: string; type?: string; size?: number } = {};
+  try {
+    json = JSON.parse(res.body) as typeof json;
+  } catch {
+    // 返事が JSON でなくても、Blossom の決まりの形で URL を組み立てる
+  }
+  // 置いたものが、送ったものと同じか（写真を描き直すサーバーだと、暗号化したファイルが壊れる）
+  if (typeof json.sha256 === "string" && json.sha256.toLowerCase() !== hash) {
+    throw new UploadServerError(`${host} がファイルを書き換えました`, res.status);
+  }
   // サーバーの返事の URL は、https で、このファイルのハッシュが入っているものだけ信じる
   // （差し替えられた URL を、署名した投稿に入れてしまわないように）。そうでなければ Blossom の決まりの形で組み立てる
   const returned = typeof json.url === "string" && /^https:\/\//.test(json.url) && json.url.includes(hash) ? json.url : null;
   const ext = mime === "application/octet-stream" ? "" : mime.split("/")[1]?.replace("jpeg", "jpg");
   return {
     url: returned ?? `${base}/${hash}${ext ? `.${ext}` : ""}`,
-    sha256: json.sha256 ?? hash,
-    mime: json.type ?? mime,
-    size: json.size ?? bytes.length,
+    sha256: hash,
+    mime: typeof json.type === "string" ? json.type : mime,
+    size: typeof json.size === "number" ? json.size : bytes.length,
     width: dims.width,
     height: dims.height,
   };

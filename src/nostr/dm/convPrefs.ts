@@ -1,0 +1,116 @@
+// 会話ごとの設定（ふつうのメッセージアプリにあるもの）：ピン留め・通知を切る・未読にする・非表示・自分の画面から消す・下書き。
+// どれもこの端末の中だけのもの（リレーには出さない。相手にも、ほかの端末にも伝わらない）
+import { create } from "zustand";
+
+import { kv } from "@/lib/kv";
+
+type ConvPrefs = {
+  owner: string | null;
+  /** 上に固定する会話（固定した順） */
+  pinned: string[];
+  /** 通知・未読の数に入れない会話 */
+  muted: string[];
+  /** 「未読にする」を押した会話（開いたら消える） */
+  unread: string[];
+  /** 非表示にした会話と、そのときの時刻（それより新しいメッセージが来たらまた出す） */
+  hidden: Record<string, number>;
+  /** 自分の画面から消したメッセージの id */
+  removed: string[];
+};
+
+const EMPTY: ConvPrefs = {
+  owner: null,
+  pinned: [],
+  muted: [],
+  unread: [],
+  hidden: {},
+  removed: [],
+};
+const keyOf = (owner: string) => `noroshi.dm.convPrefs.${owner}`;
+const draftKey = (owner: string, conv: string) => `noroshi.dm.draft.${owner}.${conv}`;
+/** 自分の画面から消したメッセージを覚えておく数 */
+const MAX_REMOVED = 5000;
+
+export const useConvPrefs = create<ConvPrefs>()(() => EMPTY);
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length <= 200) : [];
+}
+
+/** アカウントが変わったら、その人の設定を読む（DM の受信を始めるときに呼ぶ） */
+export function loadConvPrefs(owner: string | null) {
+  if (!owner) {
+    useConvPrefs.setState(EMPTY);
+    return;
+  }
+  if (useConvPrefs.getState().owner === owner) return;
+  let saved: Partial<ConvPrefs> = {};
+  try {
+    saved = JSON.parse(kv.getItem(keyOf(owner)) ?? "{}") as Partial<ConvPrefs>;
+  } catch {
+    saved = {};
+  }
+  const hidden: Record<string, number> = {};
+  if (saved.hidden && typeof saved.hidden === "object") {
+    for (const [k, v] of Object.entries(saved.hidden)) if (typeof v === "number" && k.length <= 200) hidden[k] = v;
+  }
+  useConvPrefs.setState({
+    owner,
+    pinned: strings(saved.pinned),
+    muted: strings(saved.muted),
+    unread: strings(saved.unread),
+    hidden,
+    removed: strings(saved.removed).slice(-MAX_REMOVED),
+  });
+}
+
+function update(fn: (s: ConvPrefs) => Partial<ConvPrefs>) {
+  const s = useConvPrefs.getState();
+  if (!s.owner) return;
+  const next = { ...s, ...fn(s) };
+  useConvPrefs.setState(next);
+  const { owner, ...rest } = next;
+  kv.setItem(keyOf(owner!), JSON.stringify(rest));
+}
+
+const toggle = (list: string[], conv: string, on: boolean) => (on ? [...list.filter((x) => x !== conv), conv] : list.filter((x) => x !== conv));
+
+export const setPinned = (conv: string, on: boolean) => update((s) => ({ pinned: toggle(s.pinned, conv, on) }));
+export const setMutedConv = (conv: string, on: boolean) => update((s) => ({ muted: toggle(s.muted, conv, on) }));
+export const setMarkedUnread = (conv: string, on: boolean) => {
+  if (!on && !useConvPrefs.getState().unread.includes(conv)) return;
+  update((s) => ({ unread: toggle(s.unread, conv, on) }));
+};
+/** 会話を一覧から外す（at より新しいメッセージが来たら、また出る） */
+export const hideConversation = (conv: string, at: number) =>
+  update((s) => ({
+    hidden: { ...s.hidden, [conv]: at },
+    pinned: s.pinned.filter((x) => x !== conv),
+    unread: s.unread.filter((x) => x !== conv),
+  }));
+export const removeForMe = (id: string) =>
+  update((s) => ({
+    removed: [...s.removed.filter((x) => x !== id), id].slice(-MAX_REMOVED),
+  }));
+
+/** 通知・未読の数に入れない会話か（store がふだんの状態から読む） */
+export const isConvMuted = (conv: string) => useConvPrefs.getState().muted.includes(conv);
+
+/** 会話ごとの下書き（開き直しても、書きかけが残る） */
+export function loadDraft(conv: string): string {
+  const owner = useConvPrefs.getState().owner;
+  return owner ? (kv.getItem(draftKey(owner, conv)) ?? "") : "";
+}
+export function saveDraft(conv: string, text: string) {
+  const owner = useConvPrefs.getState().owner;
+  if (!owner) return;
+  if (text.trim()) kv.setItem(draftKey(owner, conv), text.slice(0, 10_000));
+  else kv.removeItem(draftKey(owner, conv));
+}
+
+/** ログアウトのとき：その人の会話の設定を消す（下書きは会話ごとの鍵なので、わかっている会話の分だけ消す） */
+export function forgetConvPrefs(owner: string, convs: string[]) {
+  kv.removeItem(keyOf(owner));
+  for (const c of convs) kv.removeItem(draftKey(owner, c));
+  if (useConvPrefs.getState().owner === owner) useConvPrefs.setState(EMPTY);
+}

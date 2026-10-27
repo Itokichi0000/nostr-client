@@ -1762,6 +1762,202 @@ test("DM：吹き出しの長押しで返信でき、相手のリアクション
   return page;
 });
 
+test("DM：ふつうのメッセージアプリと同じく、ダブルタップで ❤️・転送・自分の画面から消す・下書きが残る", async () => {
+  const me = user("e2e-dmapp-me");
+  const friend = user("e2e-dmapp-friend");
+  const other = user("e2e-dmapp-other");
+  await profile(friend);
+  await profile(other);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "ほかの会話", tags: [["p", me.pk]] }, other.sk, me.pk));
+  const first = nip59.wrapEvent({ kind: 14, created_at: now() - 30, content: "ダブルタップしてね", tags: [["p", me.pk]] }, friend.sk, me.pk);
+  await sendRaw(first);
+  const target = nip59.unwrapEvent(first, me.sk);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 20, content: "これは消すもの", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "これは消すもの"), "届いた DM が出ない", 15_000);
+  // ダブルタップで ❤️（相手に kind 7 が届く）
+  await page.getByLabel(/：ダブルタップしてね$/).first().dblclick();
+  await until(
+    async () => (await rumorsFor(friend, (r) => r.kind === 7 && r.content === "❤️")).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === target.id)),
+    "ダブルタップで ❤️ が付かない",
+    15_000,
+  );
+  // 長押し → 転送 → ほかの会話へ
+  await page.getByLabel(/：ダブルタップしてね$/).first().click({ delay: 700 });
+  await page.getByText("転送", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel(`${other.name} に転送`).click();
+  await until(async () => (await rumorsFor(other, (r) => r.kind === 14 && r.content === "ダブルタップしてね")).length > 0, "転送したメッセージが、ほかの会話の相手に届かない", 15_000);
+  // 長押し → 自分の画面から消す（確かめてから）。開き直しても出ない
+  await page.getByLabel(/：これは消すもの$/).first().click({ delay: 700 });
+  await page.getByText("自分の画面から消す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => page.dialogs.some((d) => d.includes("自分の画面から消しますか")), "消す前に確かめていない");
+  await until(async () => !(await visible(page, "これは消すもの")), "消したメッセージが残っている");
+  // 書きかけは、ほかの画面へ行って戻っても残る
+  await page.getByLabel("メッセージ", { exact: true }).fill("書きかけの文");
+  await sleep(300);
+  await page.goto(`${BASE}/dm`);
+  await until(async () => (await page.getByLabel(new RegExp(`^${other.name}(、未読|。)`)).count()) > 0, "一覧が出ない", 10_000);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ダブルタップしてね"), "会話が出ない", 15_000);
+  if (await visible(page, "これは消すもの")) throw new Error("開き直すと、消したメッセージがまた出る");
+  await until(async () => (await page.getByLabel("メッセージ", { exact: true }).inputValue()) === "書きかけの文", "書きかけ（下書き）が残っていない");
+  return page;
+});
+
+test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
+  const me = user("e2e-dmfind-me");
+  const friend = user("e2e-dmfind-friend");
+  await profile(friend);
+  for (let i = 0; i < 30; i++) {
+    const content = i === 2 ? "りんごを買った" : i === 20 ? "りんごが好き" : `ふつうのメッセージ ${i}`;
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 3000 + i * 60, content, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  }
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ふつうのメッセージ 29"), "届いた DM が出ない", 15_000);
+  await page.getByLabel(/^会話のメニュー/).click();
+  await page.getByText("会話の中を探す", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel("会話の中を探す", { exact: true }).fill("りんご");
+  await until(() => visible(page, "1 / 2"), "見つかった数が出ない");
+  await page.getByLabel("ひとつ前（古い方）").click();
+  await until(() => visible(page, "2 / 2"), "次の見つかったものへ進まない");
+  // 古い方は、いちばん下からさかのぼった場所にある。移ったら見える
+  await until(() => visible(page, "りんごを買った"), "見つかったメッセージの場所へ移らない", 5000);
+  await page.getByLabel("探すのをやめる").click();
+  // さかのぼっていると「いちばん下へ」が出る
+  await until(async () => (await page.getByLabel(/いちばん下へ$/).count()) > 0, "さかのぼっているのに「いちばん下へ」が出ない");
+  await page.getByLabel(/いちばん下へ$/).click();
+  // 写真を貼り付ける
+  const png = fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")).toString("base64");
+  await page.getByLabel("メッセージ", { exact: true }).click();
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png);
+  await until(async () => (await rumorsFor(friend, (r) => r.kind === 15)).length > 0, "貼り付けた写真が、暗号化した画像（kind 15）として届かない", 20_000);
+  // 会話の写真・動画の一覧に出る
+  await page.getByLabel(/^会話のメニュー/).click();
+  await page.getByText("写真・動画", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("写真。押すとその場所へ").or(page.getByLabel(/暗号化された写真/)).filter({ visible: true }).count()) > 1, "写真・動画の一覧に、送った写真が出ない");
+  return page;
+});
+
+test("DM の一覧：ピン留めで上に固定・通知を切る・一覧から外す（新しいメッセージでまた出る）", async () => {
+  const me = user("e2e-dmlist-me");
+  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d"].map(user);
+  for (const [i, p] of people.entries()) {
+    await profile(p);
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600 + i * 60, content: `${p.name} から`, tags: [["p", me.pk]] }, p.sk, me.pk));
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  for (const p of people) await until(() => visible(page, `${p.name} から`), "届いた DM が一覧に出ない", 15_000);
+  const order = async () =>
+    page.evaluate((names) => {
+      const ys = names.map((n) => {
+        const el = [...document.querySelectorAll("div")].find((d) => d.textContent === `${n} から` && d.offsetParent);
+        return el ? el.getBoundingClientRect().top : Infinity;
+      });
+      return names.map((n, i) => [n, ys[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+    }, people.map((p) => p.name));
+  // いちばん古い a をピン留めすると、いちばん上に来る
+  const row = (p) => page.getByLabel(new RegExp(`^${p.name}(、未読|。)`)).filter({ visible: true }).first();
+  await row(people[0]).click({ delay: 800 });
+  await page.getByText("上にピン留め", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await order())[0] === people[0].name, "ピン留めした会話が、いちばん上に来ない");
+  // 会話を探す
+  await page.getByLabel("会話を探す", { exact: true }).fill("dmlist-c");
+  await until(async () => !(await visible(page, `${people[1].name} から`)) && (await visible(page, `${people[2].name} から`)), "会話を探すと、ほかの会話が残る / 探した会話が出ない");
+  await page.getByLabel("会話を探す", { exact: true }).fill("");
+  // b を一覧から外す → 新しいメッセージが来たら、また出る
+  await row(people[1]).click({ delay: 800 });
+  await page.getByText("一覧から外す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, `${people[1].name} から`)), "一覧から外した会話が残っている");
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now(), content: "また来たよ", tags: [["p", me.pk]] }, people[1].sk, me.pk));
+  await until(() => visible(page, "また来たよ"), "外した会話に新しいメッセージが来ても、一覧に戻らない", 15_000);
+  return page;
+});
+
+test("はじめての人：作ったばかりのアカウントのホームに、待たずに人を探す・日本語のタイムラインへの案内が出る", async () => {
+  const page = await openFresh();
+  await createAccount(page, "はじめての人");
+  await until(() => visible(page, "まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
+  await page.getByRole("button", { name: "日本語のタイムラインを見る" }).click();
+  await until(async () => !(await visible(page, /まだ誰もフォローしていません/)), "「日本語のタイムラインを見る」で日本語のフィードに切り替わらない");
+  return page;
+});
+
+test("見た目：けむりの輪がオレンジで描かれ、設定で色・太さ・見た人の輪を変えられる", async () => {
+  const me = user("e2e-ring-me");
+  const o = user("e2e-ring-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await publish(o, { kind: 20, content: "けむり", created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  const ring = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('[aria-label*="のけむり 1 件"]');
+      const c = el?.querySelector("circle");
+      if (!c) return null;
+      const stroke = c.getAttribute("stroke") ?? "";
+      const id = stroke.match(/url\(#(.+)\)/)?.[1];
+      const stops = id ? [...document.getElementById(id)?.querySelectorAll("stop") ?? []].map((s) => s.getAttribute("stop-color")) : [stroke];
+      const img = el.querySelector("svg[viewBox='0 0 5 5']")?.getAttribute("width");
+      return { r: Number(c.getAttribute("r")), width: Number(c.getAttribute("stroke-width")), stops, avatar: Number(img) };
+    });
+  await until(async () => (await ring()) !== null, "けむりの輪が出ない", 15_000);
+  const first = await ring();
+  if (!(first.r > 20) || !first.stops.includes("#ff7a2f")) throw new Error(`けむりの輪がオレンジで描かれていない：${JSON.stringify(first)}`);
+  if (!(first.avatar > 30 && first.avatar <= 60)) throw new Error(`けむりのアイコンの大きさがおかしい：${JSON.stringify(first)}`);
+  // 設定 → 見た目 で、アクセントの色・太い輪に
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("button", { name: "アクセントの色", exact: true }).click();
+  await page.getByRole("button", { name: "太い", exact: true }).click();
+  await page.goto(BASE);
+  await until(async () => {
+    const r = await ring();
+    return !!r && r.stops.length === 1 && r.width > 4;
+  }, "設定で選んだ輪の色・太さにならない", 15_000);
+  return page;
+});
+
+test("見た目：投稿のボタンの形と投稿の枠を、設定で選べる", async () => {
+  const me = user("e2e-look-me");
+  const o = user("e2e-look-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await note(o, "見た目の確認の投稿", 30);
+  const page = await open(me);
+  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
+  // 初めはぷっくりパステル（返信のボタンに淡い地）とその人の色の枠
+  const look = () =>
+    page.evaluate(() => {
+      const btn = document.querySelector('[aria-label^="返信 "]');
+      const face = btn?.firstElementChild;
+      const bg = face ? getComputedStyle(face).backgroundColor : "";
+      let card = btn;
+      while (card && !(getComputedStyle(card).borderLeftWidth === "5px")) card = card.parentElement;
+      return { bg, colorEdge: !!card };
+    });
+  await until(async () => {
+    const l = await look();
+    return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.colorEdge;
+  }, "初めの見た目（パステルのボタン・その人の色の枠）になっていない");
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("radio", { name: "ボタン：すっきり" }).click();
+  await page.getByRole("radio", { name: "枠：線で区切る" }).click();
+  await page.goto(BASE);
+  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
+  await until(async () => {
+    const l = await look();
+    return l.bg === "rgba(0, 0, 0, 0)" && !l.colorEdge;
+  }, "設定で選んだボタンの形・枠にならない");
+  return page;
+});
+
 test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP-17 kind 15）", async () => {
   const me = user("e2e-dmimg-me");
   const peer = user("e2e-dmimg-peer");
@@ -2243,7 +2439,6 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   const old = user("e2e-nsite-old");
   await profile(friend);
   await profile(old);
-  await contacts(me, [friend, old]);
   const hash = "a".repeat(64);
   await publish(friend, {
     kind: 35128,
@@ -2252,11 +2447,20 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   });
   // 以前の形（ファイルごとの kind 34128）
   await publish(old, { kind: 34128, content: "", tags: [["d", "/index.html"], ["x", hash]] });
+  // 表紙らしい名前の画像がなく、題がハッシュだけのサイト：写真らしい画像を表紙にし、名前（d）を題にする
+  const deco = user("e2e-nsite-deco");
+  await profile(deco);
+  await publish(deco, {
+    kind: 35128,
+    content: "",
+    tags: [["d", "photos"], ["path", "/index.html", hash], ["path", "/icons/arrow.png", "e".repeat(64)], ["path", "/img/trip-1.jpg", "f".repeat(64)], ["title", "0cb1cd9ec0c63ff6354411ade726eb69971616c586913233aaaaaaaaaaaaaaaa"]],
+  });
+  await contacts(me, [friend, old, deco]);
   const page = await open(me, { width: 1280, height: 860 });
   const oldNpub = nip19.npubEncode(old.pk);
   await page.context().route("https://*.nsite.lol/**", (r) => {
     const url = r.request().url();
-    if (/\.png$/.test(url)) return r.fulfill({ path: "assets/icon/icon-192.png", contentType: "image/png" });
+    if (/\.(png|jpg)$/.test(url)) return r.fulfill({ path: "assets/icon/icon-192.png", contentType: "image/png" });
     // 題のない以前の形のサイトは、サイトの <head> から題と説明を読む
     if (url.startsWith(`https://${oldNpub}.`))
       return r.fulfill({
@@ -2276,6 +2480,10 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   const srcs = await page.evaluate(() => [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? ""));
   if (!srcs.some((u) => u.endsWith("blog.nsite.lol/images/og-image.png"))) throw new Error(`サイトの表紙が出ない：${srcs.filter((u) => u.includes("nsite")).join(", ")}`);
   if (!srcs.some((u) => u.endsWith("blog.nsite.lol/favicon.png"))) throw new Error("サイトのアイコンが出ない");
+  await until(() => visible(page, /^photos$/), "題がハッシュだけのサイトに、名前（d）が題として出ない", 10_000);
+  if (await visible(page, /^0cb1cd9ec0c63ff/)) throw new Error("ハッシュだけの題を、そのまま出している");
+  const srcs2 = await page.evaluate(() => [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? ""));
+  if (!srcs2.some((u) => u.endsWith("photos.nsite.lol/img/trip-1.jpg"))) throw new Error(`表紙らしい名前のない写真が、表紙に出ない：${srcs2.filter((u) => u.includes("photos")).join(", ")}`);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "web-list.png") });
   await page.getByLabel(/^サイト：のろしブログ/).click();
   await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
@@ -2729,8 +2937,8 @@ if (process.env.TOUR) {
     // DM（会話の見た目が写るように）
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "今夜の勉強会、何時からでしたっけ？"));
     await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "了解です！じゃあ 19 時に"));
-    // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る
-    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : undefined });
+    // TOUR_ACCENT=misskey などで、アクセントの色を変えて撮る。TOUR_PREFS='{"actionStyle":"candy"}' でほかの設定も
+    const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: { ...(process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : {}), ...JSON.parse(process.env.TOUR_PREFS || "{}") } });
     const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/footprints,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
       await page.goto(`${BASE}${r}`);
@@ -2742,6 +2950,26 @@ if (process.env.TOUR) {
       await page.mouse.wheel(0, 700);
       await sleep(700);
       await page.screenshot({ path: path.join(dir, `${name}-2.png`) });
+    }
+    // はじめての人が見る画面（TOUR_FRESH=1 のとき）：ログイン、作ったばかりのアカウントのホーム・通知・DM・メニュー
+    if (process.env.TOUR_FRESH) {
+      const fresh = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
+      await sleep(2500);
+      await fresh.screenshot({ path: path.join(dir, "fresh-login.png") });
+      await fresh.mouse.move(195, 500);
+      await fresh.mouse.wheel(0, 700);
+      await sleep(700);
+      await fresh.screenshot({ path: path.join(dir, "fresh-login-2.png") });
+      await fresh.goto(BASE);
+      await sleep(1500);
+      await createAccount(fresh, "はじめての人", "tour-password-1");
+      await sleep(3000);
+      await fresh.screenshot({ path: path.join(dir, "fresh-after-create.png") });
+      for (const r of ["/", "/alerts", "/dm", "/me", "/search", "/compose"]) {
+        await fresh.goto(`${BASE}${r}`);
+        await sleep(2500);
+        await fresh.screenshot({ path: path.join(dir, `fresh-${r === "/" ? "home" : r.slice(1)}.png`) });
+      }
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

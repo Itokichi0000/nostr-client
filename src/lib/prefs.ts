@@ -5,6 +5,17 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
 import type { AccentId, ThemeMode } from "@/theme/themes";
+import {
+  cleanStoryRingLook,
+  DEFAULT_ACTION_STYLE,
+  DEFAULT_POST_FRAME,
+  DEFAULT_STORY_RING_LOOK,
+  isActionStyle,
+  isPostFrame,
+  type ActionStyleId,
+  type PostFrameId,
+  type StoryRingLook,
+} from "@/theme/postLook";
 import { kv } from "./kv";
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
@@ -79,6 +90,15 @@ type Prefs = {
   /** ほかの人のプロフィールを見たら、相手にだけ足あとを残す（footprints.ts） */
   leaveFootprints: boolean;
   setLeaveFootprints: (on: boolean) => void;
+  /** 投稿の下のボタン（返信・リポスト・リアクション・Zap）の形（theme/postLook.ts） */
+  actionStyle: ActionStyleId;
+  setActionStyle: (s: ActionStyleId) => void;
+  /** 投稿の枠（一覧の行をカードにするか、その人の色を付けるか） */
+  postFrame: PostFrameId;
+  setPostFrame: (f: PostFrameId) => void;
+  /** けむり（ストーリー）の輪の色・太さ・見た人の輪・親しい友達の輪 */
+  storyRing: StoryRingLook;
+  setStoryRing: (r: Partial<StoryRingLook>) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setSound: (on: boolean) => void;
   setRelayMode: (mode: RelayMode) => void;
@@ -161,6 +181,12 @@ export const usePrefs = create<Prefs>()(
       setLayout: (l) => set((s) => ({ layout: clampLayout({ ...s.layout, ...l }) })),
       leaveFootprints: true,
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
+      actionStyle: DEFAULT_ACTION_STYLE,
+      setActionStyle: (actionStyle) => set({ actionStyle }),
+      postFrame: DEFAULT_POST_FRAME,
+      setPostFrame: (postFrame) => set({ postFrame }),
+      storyRing: DEFAULT_STORY_RING_LOOK,
+      setStoryRing: (r) => set((s) => ({ storyRing: cleanStoryRingLook({ ...s.storyRing, ...r }) })),
       setThemeMode: (themeMode) => set({ themeMode }),
       setSound: (sound) => set({ sound }),
       setRelayMode: (relayMode) => set({ relayMode }),
@@ -201,7 +227,16 @@ export const usePrefs = create<Prefs>()(
         delete (p as Record<string, unknown>).hiddenFeeds;
         // Web（nsite）はホームのフィードから左のメニューに移した
         if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
-        return { ...current, ...p, notify: { ...current.notify, ...(p.notify ?? {}) }, layout: clampLayout(p.layout) };
+        // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
+        if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
+        if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
+        return {
+          ...current,
+          ...p,
+          notify: { ...current.notify, ...(p.notify ?? {}) },
+          layout: clampLayout(p.layout),
+          storyRing: cleanStoryRingLook(p.storyRing),
+        };
       },
     },
   ),

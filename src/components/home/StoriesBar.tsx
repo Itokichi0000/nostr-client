@@ -19,17 +19,20 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
 import { useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
+import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
+import { personColor, STORY_RING_COLORS, STORY_RING_WIDTHS, type StoryRingLook } from "@/theme/postLook";
 
 /** アイコンの大きさ・輪の外の大きさ・1 人ぶんの幅 */
 const AVATAR = 60;
 const RING = 70;
+/** Ringed の既定の大きさ（Ringed の中では SIZE と呼ぶ。中で RING を作り直すと、既定の値が壊れる） */
+const RING_SIZE = RING;
 const ITEM_W = 78;
 /** 列の高さ（吹き出しのぶんの上の余白・輪・名前・下の余白）。縮めるときに使う */
 export const STORIES_ROW_HEIGHT = 16 + RING + 6 + 16 + 10;
 
-/** まだ見ていないけむりの輪（Instagram の色を、Noroshi の炎の色に寄せたもの） */
-const GRADIENT = ["#ffd166", "#ff8a3d", "#ff5268", "#d6337f"];
 /** 親しい友達だけのけむりの輪 */
 const CLOSE_GREEN = "#1fbf5f";
 
@@ -37,49 +40,65 @@ export type RingKind = "unseen" | "close" | "seen" | "none";
 
 export const ringKind = (r: StoryRing | undefined): RingKind => (!r ? "none" : !r.unseen ? "seen" : r.close ? "close" : "unseen");
 
-/** アイコンと、そのまわりの輪（プロフィールでは大きくして使う） */
+/**
+ * アイコンと、そのまわりの輪（プロフィールでは大きくして使う）。輪の色・太さ・見た人の輪は設定 → 見た目（prefs.storyRing）。
+ * look を渡すと設定の代わりにそれで描く（設定画面の見本）
+ */
 export function Ringed({
   pubkey,
   kind,
   avatar = AVATAR,
-  ring = RING,
+  ring = RING_SIZE,
   border,
+  look: forced,
 }: {
   pubkey: string;
   kind: RingKind;
   avatar?: number;
   ring?: number;
   border?: "panel";
+  look?: StoryRingLook;
 }) {
-  const RING = ring;
+  const SIZE = ring;
   const { colors } = useTheme();
+  const saved = usePrefs((p) => p.storyRing);
+  const look = forced ?? saved;
   const gid = useSvgId("story");
-  const stroke = (kind === "seen" ? 1.5 : 2.5) * (ring / 70 > 1.2 ? 1.4 : 1);
-  const r = RING / 2 - stroke / 2;
+  // まだ見ていない輪の色（グラデーションか 1 色）
+  const preset = STORY_RING_COLORS.find((c) => c.id === look.color);
+  const unseen: string[] = preset?.colors ?? [look.color === "person" ? personColor(pubkey) : colors.accent];
+  const paint: string[] =
+    kind === "close"
+      ? look.close === "green"
+        ? [CLOSE_GREEN]
+        : unseen
+      : kind === "seen"
+        ? look.seen === "faded"
+          ? unseen.map((c) => withAlpha(c, 0.35))
+          : [colors.line]
+        : unseen;
+  const scale = ring / 70 > 1.2 ? 1.4 : 1;
+  const px = STORY_RING_WIDTHS.find((w) => w.id === look.width)?.px ?? 3;
+  const stroke = (kind === "seen" && look.seen === "gray" ? 1.5 : kind === "seen" ? Math.max(1.5, px - 1) : px) * scale;
+  const r = SIZE / 2 - stroke / 2;
+  const hidden = kind === "none" || (kind === "seen" && look.seen === "none");
   return (
-    <View style={{ width: RING, height: RING, alignItems: "center", justifyContent: "center" }}>
-      {kind === "none" ? null : (
-        <Svg width={RING} height={RING} style={{ position: "absolute", top: 0, left: 0 }}>
-          {kind === "unseen" ? (
+    <View style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}>
+      {hidden ? null : (
+        <Svg width={SIZE} height={SIZE} style={{ position: "absolute", top: 0, left: 0 }}>
+          {paint.length > 1 ? (
             <Defs>
               <LinearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
-                {GRADIENT.map((c, i) => (
-                  <Stop key={c} offset={i / (GRADIENT.length - 1)} stopColor={c} />
+                {paint.map((c, i) => (
+                  <Stop key={`${c}-${i}`} offset={i / (paint.length - 1)} stopColor={c} />
                 ))}
               </LinearGradient>
             </Defs>
           ) : null}
-          <Circle
-            cx={RING / 2}
-            cy={RING / 2}
-            r={r}
-            fill="none"
-            strokeWidth={stroke}
-            stroke={kind === "unseen" ? `url(#${gid})` : kind === "close" ? CLOSE_GREEN : colors.line}
-          />
+          <Circle cx={SIZE / 2} cy={SIZE / 2} r={r} fill="none" strokeWidth={stroke} stroke={paint.length > 1 ? `url(#${gid})` : paint[0]} />
         </Svg>
       )}
-      <Avatar pubkey={pubkey} size={avatar} border={border} />
+      <Avatar pubkey={pubkey} size={hidden ? avatar : Math.min(avatar, Math.round(SIZE - 2 * stroke - 4))} border={border} />
     </View>
   );
 }

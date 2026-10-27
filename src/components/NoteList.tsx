@@ -7,6 +7,7 @@ import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollE
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
+import { usePrefs } from "@/lib/prefs";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
@@ -17,10 +18,12 @@ import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
+import { Button } from "./Button";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
+import { PostFrame } from "./note/PostFrame";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
@@ -122,6 +125,8 @@ type Props = {
   bottomInset?: number;
   /** 何もないときに出すボタン（「人を探す」など） */
   emptyAction?: { label: string; icon?: IconName; onPress: () => void };
+  /** 空のときの、2 つ目のボタン（ほかの見方への入り口） */
+  emptySecondary?: { label: string; icon?: IconName; onPress: () => void };
   /** スクロールした位置（ホームの空を縮めるのに使う） */
   onScrolled?: (y: number) => void;
   /** ミュートした人の投稿も出す（ミュート中の人のプロフィールで「表示する」を押したとき） */
@@ -134,9 +139,10 @@ type Props = {
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, onScrolled, ignoreMute, readMarkId }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
+  const frame = usePrefs((p) => p.postFrame);
   // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
@@ -310,7 +316,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={frame === "line" ? undefined : { backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <ListGuard>
         <FlashList
           maxItemsInRecyclePool={RECYCLE_POOL}
@@ -323,13 +329,16 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <>
               {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
               {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-              <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+              <PostFrame frame={frame} pubkey={item.event.pubkey}>
+                <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+              </PostFrame>
             </>
           )}
-          extraData={`${boundary}:${selected}:${markIndex}`}
+          extraData={`${boundary}:${selected}:${markIndex}:${frame}`}
           onViewableItemsChanged={readMarkId ? onViewable : undefined}
           getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
-          ItemSeparatorComponent={DashedLine}
+          // カードの枠のときは、カードのあいだをあけるので線を引かない
+          ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
           ListHeaderComponent={header}
           // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
           maintainVisibleContentPosition={{ disabled: true }}
@@ -351,7 +360,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               relayCount === 0 ? (
                 <NoRelayState />
               ) : (
-                <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction} />
+                <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction}>
+                  {emptySecondary ? <Button label={emptySecondary.label} icon={emptySecondary.icon} onPress={emptySecondary.onPress} /> : null}
+                </EmptyState>
               )
             ) : (
               <SkeletonRows />

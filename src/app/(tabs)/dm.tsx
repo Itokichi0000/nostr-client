@@ -24,7 +24,10 @@ import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
-import { retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import { hideConversation, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { markRead, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import { openSheet } from "@/components/overlay/ActionSheet";
+import { feedback } from "@/lib/feedback";
 import type { DmMessage } from "@/nostr/dm/types";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
@@ -36,7 +39,46 @@ import { Handle } from "@/components/Handle";
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
 
+/** 会話の長押し：ピン留め・通知・未読・非表示（どれもこの端末の中だけ） */
+function openConversationMenu(peer: string, name: string, last: DmMessage, unread: number) {
+  feedback.tap();
+  const prefs = useConvPrefs.getState();
+  const pinned = prefs.pinned.includes(peer);
+  const muted = prefs.muted.includes(peer);
+  openSheet({
+    title: name,
+    items: [
+      {
+        label: pinned ? "ピン留めを外す" : "上にピン留め",
+        icon: "pin",
+        onPress: () => setPinned(peer, !pinned),
+      },
+      {
+        label: muted ? "通知を入れる" : "通知を切る",
+        icon: muted ? "bell" : "mute",
+        hint: muted ? undefined : "新しいメッセージが来ても音を鳴らさず、未読の数にも入れません",
+        onPress: () => setMutedConv(peer, !muted),
+      },
+      unread > 0
+        ? { label: "既読にする", icon: "check", onPress: () => markRead(peer) }
+        : {
+            label: "未読にする",
+            icon: "mail",
+            onPress: () => setMarkedUnread(peer, true),
+          },
+      {
+        label: "一覧から外す",
+        icon: "eye-off",
+        hint: "新しいメッセージが来たら、また出ます（メッセージは消えません）",
+        onPress: () => hideConversation(peer, last.createdAt),
+      },
+    ],
+  });
+}
+
 function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
+  const pinned = useConvPrefs((s) => s.pinned.includes(peer));
+  const muted = useConvPrefs((s) => s.muted.includes(peer));
   const now = useNow();
   const name = useConversationName(peer);
   const group = isGroupKey(peer);
@@ -56,6 +98,9 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
   return (
     <Pressable
       onPress={() => router.push(`/dm/${peer}`)}
+      onLongPress={() => openConversationMenu(peer, name, last, unread)}
+      delayLongPress={400}
+      accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す"
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityRole="button"
@@ -71,9 +116,13 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
               {name}
             </Txt>
           </View>
-          <Txt tone={unread > 0 ? "accent" : "sub"} className="text-[12px]">
-            {relativeTime(last.createdAt, now)}
-          </Txt>
+          <View className="flex-row items-center gap-[5px]">
+            {muted ? <Icon name="mute" size={12} tone="sub" /> : null}
+            {pinned ? <Icon name="pin" size={12} tone="accent" /> : null}
+            <Txt tone={unread > 0 && !muted ? "accent" : "sub"} className="text-[12px]">
+              {relativeTime(last.createdAt, now)}
+            </Txt>
+          </View>
         </View>
         <View className="flex-row items-center gap-[6px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
@@ -87,7 +136,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             {lastText(last)}
           </Txt>
           {unread > 0 ? (
-            <View className="min-w-[20px] items-center rounded-full bg-accent px-[6px] py-[1px]">
+            <View className={`min-w-[20px] items-center rounded-full px-[6px] py-[1px] ${muted ? "bg-sub" : "bg-accent"}`}>
               <Txt tone="panel" className="text-[11px] font-bold">
                 {unread}
               </Txt>
@@ -167,15 +216,35 @@ export default function DmListScreen() {
     [composing, target, follows, profileCount],
   );
 
-  const conversations = useMemo(
-    () =>
+  const conv = useConvPrefs();
+  const [search, setSearch] = useState("");
+  const profilesForSearch = useUserProfilesStore((st) => (search.trim() ? st.profiles : null));
+  const groupsForSearch = useDmStore((st) => (search.trim() ? st.groups : null));
+  const conversations = useMemo(() => {
+    const removed = new Set(conv.removed);
+    const q = search.trim().toLowerCase();
+    return (
       Object.entries(state.byPeer)
         .filter(([peer, list]) => list.length > 0 && !muted.has(peer))
-        // 最後の行に出すのは、リアクションでないいちばん新しいもの
-        .map(([peer, list]) => ({ peer, last: [...list].reverse().find((m) => !m.react) ?? list[list.length - 1], unread: unreadCount(state, peer) }))
-        .sort((a, b) => b.last.createdAt - a.last.createdAt),
-    [state, muted],
-  );
+        // 最後の行に出すのは、リアクションでも、自分の画面から消したものでもない、いちばん新しいもの
+        .map(([peer, list]) => ({
+          peer,
+          last: [...list].reverse().find((m) => !m.react && !removed.has(m.id)) ?? list[list.length - 1],
+          latest: list[list.length - 1].createdAt,
+          unread: unreadCount(state, peer),
+          pinned: conv.pinned.indexOf(peer),
+        }))
+        // 一覧から外した会話は、そのあと新しいメッセージが来るまで出さない（探しているときは出す）
+        .filter((c) => q || (conv.hidden[c.peer] ?? -1) < c.latest)
+        .filter((c) => {
+          if (!q) return true;
+          const name = isGroupKey(c.peer) ? (groupsForSearch?.[c.peer]?.subject ?? "") : displayName(profilesForSearch?.get(c.peer), c.peer);
+          return name.toLowerCase().includes(q) || c.last.content.toLowerCase().includes(q);
+        })
+        // ピン留めした会話を上に（あとから留めたものほど上）、ほかは新しい順
+        .sort((a, b) => (a.pinned >= 0 || b.pinned >= 0 ? b.pinned - a.pinned : b.last.createdAt - a.last.createdAt))
+    );
+  }, [state, muted, conv, search, profilesForSearch, groupsForSearch]);
 
   const openNew = async () => {
     setError(null);
@@ -284,6 +353,17 @@ export default function DmListScreen() {
             ) : null}
           </View>
         ) : null}
+        {!composing && Object.keys(state.byPeer).length > 3 ? (
+          <View className="px-[16px] pb-[10px]">
+            <TextField
+              value={search}
+              onChangeText={setSearch}
+              placeholder="会話を探す（名前・メッセージ）"
+              accessibilityLabel="会話を探す"
+              returnKeyType="search"
+            />
+          </View>
+        ) : null}
         <DashedLine />
         <ListGuard>
           <FlashList
@@ -320,8 +400,14 @@ export default function DmListScreen() {
                 settled ? (
                   relayCount === 0 ? (
                     <NoRelayState />
+                  ) : search.trim() ? (
+                    <EmptyState title="見つかりませんでした" body="名前か、最後のメッセージの言葉で探せます" />
                   ) : (
-                    <EmptyState title="メッセージはまだありません" body="右上のペンから、名前で相手を選んで始められます" />
+                    <EmptyState
+                      title="メッセージはまだありません"
+                      body="相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません"
+                      action={composing ? undefined : { label: "メッセージを書く", icon: "edit", onPress: () => setComposing(true) }}
+                    />
                   )
                 ) : (
                   <SkeletonRows count={5} />

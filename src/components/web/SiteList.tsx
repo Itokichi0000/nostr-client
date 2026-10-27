@@ -22,7 +22,8 @@ import { useMutedPubkeys } from "@/nostr/mute";
 import { siteArt, siteId, siteMix, useNsites, type Site } from "@/nostr/nsite";
 
 export function siteName(site: Site, author: string): string {
-  return site.title ?? (site.d ? site.d : `${author} のサイト`);
+  const title = site.title && !/^[0-9a-f]{32,}$/i.test(site.title) ? site.title : undefined;
+  return title ?? (site.d ? site.d : `${author} のサイト`);
 }
 
 /** 名前から決まる色（表紙・アイコンのない サイトでも、見分けがつくように） */
@@ -32,7 +33,11 @@ function hueOf(key: string): number {
   return h;
 }
 
-const clean = (v: string | undefined, max: number) => (v ? cleanName(v).replace(/\s+/g, " ").trim().slice(0, max) || undefined : undefined);
+const clean = (v: string | undefined, max: number) => {
+  const t = v ? cleanName(v).replace(/\s+/g, " ").trim().slice(0, max) : "";
+  // ハッシュ（16 進数の長い並び）だけの題は、題として読めないので使わない
+  return t && !/^[0-9a-f]{32,}$/i.test(t) ? t : undefined;
+};
 
 /** 表紙の画像がないときの絵：名前から決まる色のグラデーションに、頭文字とドメイン */
 function MadeCover({ name, hue }: { name: string; hue: number }) {
@@ -78,13 +83,13 @@ const SiteCard = memo(function SiteCard({ site, visible }: { site: Site; visible
   const [coverFailed, setCoverFailed] = useState(false);
   const art = useMemo(() => siteArt(site), [site]);
   const mix = useMemo(() => siteMix(site), [site]);
-  const wantMeta = previews && visible && (!site.title || !art.cover);
+  const wantMeta = previews && visible && (!clean(site.title, 80) || !art.cover);
   useEffect(() => {
     if (!wantMeta) return;
     return watchPreview(site.url, (p) => setMeta(p));
   }, [wantMeta, site.url]);
   const hue = hueOf(site.key);
-  const name = site.title ?? clean(meta?.title, 80) ?? siteName(site, author);
+  const name = clean(site.title, 80) ?? clean(meta?.title, 80) ?? siteName(site, author);
   const description = site.description ?? clean(meta?.description, 200);
   const metaImage = meta?.image && isMediaUrl(meta.image) ? meta.image : undefined;
   const cover = previews && !coverFailed ? (metaImage ?? art.cover) : undefined;

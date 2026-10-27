@@ -41,6 +41,7 @@ import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, STORY_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
+import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 
@@ -233,6 +234,8 @@ function removeMessage(peer: string, id: string) {
 export function markRead(peer: string) {
   const { owner, byPeer, lastRead } = useDmStore.getState();
   if (!owner) return;
+  // 「未読にする」の印は、開いたら外す
+  setMarkedUnread(peer, false);
   const latest = byPeer[peer]?.at(-1)?.createdAt ?? 0;
   if ((lastRead[peer] ?? 0) >= latest) return;
   const next = { ...lastRead, [peer]: latest };
@@ -246,14 +249,23 @@ export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner"
   const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
   // ALL_READ：このアプリで初めて DM を読み込んだ時刻。それより前のもの（ほかのアプリで読んだはず）は未読にしない
   const read = Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, lastMine);
-  return list.filter((m) => m.sender !== state.owner && !m.react && m.createdAt > read).length;
+  const n = list.filter((m) => m.sender !== state.owner && !m.react && m.createdAt > read).length;
+  // 「未読にする」を押した会話は、読んでいても 1 と数える
+  return n === 0 && useConvPrefs.getState().unread.includes(peer) ? 1 : n;
 }
 
 /** 未読の合計（ミュートした人は一覧に出ず開けないので数えない） */
 export function useUnreadTotal(): number {
   const muted = useMutedPubkeys();
+  // 通知を切った会話・非表示にした会話は数えない（「未読にする」の印が変わったときも数え直す）
+  const conv = useConvPrefs();
   return useDmStore((s) =>
-    Object.keys(s.byPeer).reduce((n, peer) => (muted.has(peer) ? n : n + unreadCount(s, peer)), 0),
+    Object.keys(s.byPeer).reduce((n, peer) => {
+      if (muted.has(peer) || conv.muted.includes(peer)) return n;
+      const latest = s.byPeer[peer]?.at(-1)?.createdAt ?? 0;
+      if ((conv.hidden[peer] ?? -1) >= latest) return n;
+      return n + unreadCount(s, peer);
+    }, 0),
   );
 }
 
@@ -417,7 +429,7 @@ async function drain(owner: string) {
         queueAdd(m);
         const { activePeer } = useDmStore.getState();
         // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
-        if (m.sender !== owner && !m.react && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.sender)) feedback.alert();
+        if (m.sender !== owner && !m.react && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.sender) && !isConvMuted(m.peer)) feedback.alert();
       } catch (e) {
         if (e instanceof NoSignerError) {
           // 署名者ができるまで待つ（列に戻して、署名者ができたとき・次に届いたときに続ける）
@@ -653,6 +665,7 @@ function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscription
 export function startDmSync(owner: string) {
   if (useDmStore.getState().owner === owner && subs.length > 0) return;
   stopDmSync();
+  loadConvPrefs(owner);
   processed = loadProcessed(owner);
   failed.clear();
   let lastRead: Record<string, number> = {};
@@ -851,6 +864,8 @@ export function stopDmSync() {
 
 /** ログアウト時：端末内の DM も消す */
 export function forgetDms(owner: string) {
+  // 会話ごとの設定（ピン留め・下書きなど）も消す
+  forgetConvPrefs(owner, useDmStore.getState().owner === owner ? Object.keys(useDmStore.getState().byPeer) : []);
   // 使っていないアカウントを消すときは、いまのアカウントの受信は止めない
   if (useDmStore.getState().owner === owner) stopDmSync();
   clearOwner(owner);

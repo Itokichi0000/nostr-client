@@ -21,6 +21,7 @@ import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
 import { useRelayCount } from "@/hooks/useRelayCount";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
+import { knownEmptyContacts } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
@@ -222,7 +223,8 @@ export default function FeedScreen() {
         revision: hashList(list.pubkeys),
       };
     }
-    const ready = follows.size > 0 || waited;
+    // このアプリで作ったばかりのアカウント（フォロー一覧は空）は、待たずに案内を出す
+    const ready = follows.size > 0 || waited || knownEmptyContacts(me);
     return ready
       ? {
           filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND], authors: followAuthors },
@@ -231,7 +233,7 @@ export default function FeedScreen() {
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities]);
+  }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -315,6 +317,10 @@ export default function FeedScreen() {
           }
           emptyAction={
             feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined
+          }
+          emptySecondary={
+            // はじめての人は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように
+            feed === "follow" && follows.size === 0 ? { label: "日本語のタイムラインを見る", icon: "globe", onPress: () => setFeed("japanese") } : undefined
           }
         />
       )}
