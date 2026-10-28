@@ -147,7 +147,16 @@ export EXPO_PUBLIC_BUILD_ID="$BUILD$DIRTY · $(date '+%Y-%m-%d %H:%M')"
 
 say "作って $NAME に入れます（初回は 10 分ほどかかります）"
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-ios-build.XXXXXX")"
-if ! npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LOG"; then
+if npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LOG"; then
+  :
+elif grep -Eqi "has not been explicitly trusted|invalid code signature" "$LOG"; then
+  # 入れ終わったあと、開くところだけで止まった（無料の Apple ID で初めて入れたとき）。入ってはいる
+  rm -f "$LOG"
+  say "入れました。ただ、iPhone がまだこの Apple ID を信頼していないので、開けませんでした"
+  echo "  iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」を押してから、"
+  echo "  ホーム画面の Noroshi を開いてください（もう一度このスクリプトを実行する必要はありません）"
+  exit 0
+else
   hint=""
   if grep -Eqi "Failed to register bundle identifier|is not available|cannot be registered" "$LOG"; then
     hint="アプリの ID（Bundle ID）がほかの人と重なっています。.env に次の 1 行を足して、もう一度実行してください：
@@ -158,6 +167,12 @@ if ! npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LO
   bash scripts/iphone.sh --no-push"
   elif grep -Eqi "maximum number of apps|limit on the number of apps" "$LOG"; then
     hint="無料の Apple ID で入れられるアプリは 3 つまでです。iPhone から、Xcode で入れたほかのアプリを消してから、もう一度実行してください"
+  elif grep -Eqi "Timed out waiting for all destinations" "$LOG"; then
+    # この知らせの中にも「Developer Mode」の文があるので、デベロッパモードより先に見る
+    hint="iPhone が見つかりませんでした（ケーブルでつないでいないか、ロックがかかっている）。次を確かめてから、もう一度実行してください：
+  1. iPhone を Mac にケーブルでつなぎ、ロックを外したままにする（「このコンピュータを信頼しますか？」が出たら「信頼」）
+  2. 「設定 → プライバシーとセキュリティ → デベロッパモード」がオンになっている
+  3. それでも出るときは、Xcode の「Window → Devices and Simulators」を開き、左の一覧で iPhone を選んで、準備が終わるまで待つ"
   elif grep -Eqi "Developer Mode" "$LOG"; then
     hint="iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにして再起動してから、もう一度実行してください"
   elif grep -Eqi "No code signing certificates|Signing requires a development team|No profiles for" "$LOG"; then
