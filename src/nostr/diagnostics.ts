@@ -5,7 +5,7 @@
 // 画面が止まった時間・画面の部品の数などを記録する。本文・公開鍵は記録しない（リレーの名前と数だけ）
 import type { NDKRelay, NDKSubscription, NostrEvent } from "@nostr-dev-kit/ndk";
 import { NDKSubscription as SubscriptionClass } from "@nostr-dev-kit/ndk";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { modeOf } from "./account";
 import { useAlertsStore } from "./alerts";
@@ -190,12 +190,17 @@ export function startDiagnostics() {
     return received.apply(this, args);
   };
 
-  // 画面が止まった時間：250ms ごとのタイマーがどれだけ遅れたか
+  // 画面が止まった時間：250ms ごとのタイマーがどれだけ遅れたか。
+  // 裏にいるあいだ（iPhone はタイマーごと止まり、ブラウザは隠れたタブのタイマーを間引く）は数えない。
+  // 前は、iPhone で裏から戻ると、裏にいた時間がまるごと「止まった」に入っていた
   const TICK = 250;
   let expected = Date.now() + TICK;
+  AppState.addEventListener("change", () => {
+    expected = Date.now() + TICK;
+  });
   setInterval(() => {
     const late = Date.now() - expected;
-    if (late > 50) {
+    if (late > 50 && AppState.currentState === "active") {
       stalledMs += late;
       maxStallMs = Math.max(maxStallMs, late);
     }

@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
+import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
@@ -188,6 +189,8 @@ export default function ZapSheet() {
           </View>
         ) : null}
       </ScrollView>
+      {/* iPhone ではこの画面がシートになるので、知らせをこの中にも置く（hostStack.ts） */}
+      <ScreenOverlays />
     </View>
   );
 }

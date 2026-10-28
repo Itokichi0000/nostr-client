@@ -127,8 +127,17 @@ export function startRelayWatchdog() {
     restoreMonitoring(relay);
   });
   setInterval(() => reviveRelays(), CHECK_MS);
+  // iPhone・Android は、裏にいるあいだに通信が止まり、開いて見えるのに届かない接続が残る（Mac のスリープと同じ。10-25 章）。
+  // 1 分以上裏にいたら、戻ったときにつながっているリレーにも返事を確かめる（Web 版は下の visibilitychange で同じことをする）
+  let backgroundAt = 0;
   AppState.addEventListener("change", (state) => {
-    if (state === "active") reviveRelays(true);
+    if (state !== "active") {
+      if (!backgroundAt) backgroundAt = Date.now();
+      return;
+    }
+    reviveRelays(true);
+    if (Platform.OS !== "web" && backgroundAt && Date.now() - backgroundAt > PROBE_AFTER_HIDDEN_MS) probeConnected();
+    backgroundAt = 0;
   });
   if (Platform.OS === "web" && typeof window !== "undefined") {
     // 通信が戻ったとき・タブに戻ったとき

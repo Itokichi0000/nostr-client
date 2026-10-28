@@ -8,6 +8,7 @@ import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
+import { useTopHost } from "./hostStack";
 import { PopIn } from "../motion";
 import { Txt, type Tone } from "../Txt";
 
@@ -61,9 +62,11 @@ export function closeSheet(then?: () => void) {
   if (then) setTimeout(runAfterClose, Platform.OS === "ios" ? 600 : 0);
 }
 
-/** ルートに 1 つだけ置く */
+/** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ */
 export function ActionSheetHost() {
-  const sheet = useSheet((s) => s.sheet);
+  const top = useTopHost("sheet");
+  const current = useSheet((s) => s.sheet);
+  const sheet = top ? current : null;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { wide } = useWide();

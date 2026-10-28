@@ -26,6 +26,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
 import { openSheet } from "@/components/overlay/ActionSheet";
+import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import {
@@ -1207,6 +1208,8 @@ export default function ComposeScreen() {
           {compactTools ? bottom : null}
         </Window>
       </View>
+      {/* iPhone ではこの画面がシートになるので、メニューと知らせをこの中にも置く（hostStack.ts） */}
+      <ScreenOverlays />
     </ScreenFrame>
   );
 }

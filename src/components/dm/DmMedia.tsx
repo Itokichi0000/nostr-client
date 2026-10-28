@@ -2,7 +2,7 @@
 // 写真はすぐ読み、動画は大きいので押してから読む。送っているあいだは、選んだ写真をそのまま出す
 import { Image } from "expo-image";
 import { memo, useEffect, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, Share, View } from "react-native";
 
 import { Loading } from "@/components/Cursor";
 import { Icon } from "@/components/icons/Icon";
@@ -170,8 +170,13 @@ export const DmMedia = memo(function DmMedia({
     );
   }
 
-  // 音声・そのほかのファイル：Web 版は復号して新しいタブで開く。iPhone ではこのアプリで開けない
-  const canOpen = Platform.OS === "web";
+  // 音声・そのほかのファイル：Web 版は復号して新しいタブで開く。iPhone は復号したファイルを共有シートに渡す
+  // （「ファイル」に保存・ほかのアプリで開く。前は「このアプリでは開けない」だけだった）。Android の共有は文しか渡せない
+  const canOpen = Platform.OS === "web" || Platform.OS === "ios";
+  const openFile = (u: string) => {
+    if (Platform.OS === "web") window.open(u, "_blank", "noopener");
+    else void Share.share({ url: u }).catch(() => {});
+  };
   return (
     <Pressable
       accessibilityRole="button"
@@ -181,12 +186,12 @@ export const DmMedia = memo(function DmMedia({
       delayLongPress={350}
       onPress={() => {
         if (onPress) onPress();
-        else if (uri) window.open(uri, "_blank", "noopener");
+        else if (uri) openFile(uri);
         else if (file)
           void loadDmMedia(file)
             .then((u) => {
               setUri(u);
-              window.open(u, "_blank", "noopener");
+              openFile(u);
             })
             .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
       }}

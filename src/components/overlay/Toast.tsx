@@ -11,6 +11,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { PopIn } from "../motion";
 import { Txt } from "../Txt";
+import { useTopHost } from "./hostStack";
 
 type ToastState = { id: number; text: string; tone: "ok" | "error" } | null;
 
@@ -31,9 +32,11 @@ const SHOW_MS = 2400;
 /** エラーは読み終えられるよう長めに出す */
 const SHOW_ERROR_MS = 5000;
 
-/** ルートに 1 つだけ置く。触っても下の画面に届く */
+/** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ。触っても下の画面に届く */
 export function ToastHost() {
-  const t = useToast((s) => s.toast);
+  const top = useTopHost("toast");
+  const current = useToast((s) => s.toast);
+  const t = top ? current : null;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const path = usePathname();
