@@ -39,7 +39,7 @@ for a in "$@"; do
       sed -n '2,9p' "$NOROSHI_IPHONE_ROOT/scripts/iphone.sh"
       exit 0
       ;;
-    -*) fail "知らないオプションです：$a（--here・--no-push・--dev が使えます）" ;;
+    -*) fail "知らないオプションです：${a}（--here・--no-push・--dev が使えます）" ;;
     *) BRANCH="$a" ;;
   esac
 done
@@ -114,7 +114,7 @@ else
 fi
 UDID="$(printf '%s' "$CHOICE" | cut -f1)"
 NAME="$(printf '%s' "$CHOICE" | cut -f2)"
-echo "  入れる先：$NAME（$UDID）"
+echo "  入れる先：${NAME}（${UDID}）"
 
 # ─── 4. 通知（プッシュ）の権限 ──────────────────────────────
 # 無料の Apple ID（個人チーム）では、プッシュ通知の権限つきのアプリは入れられない。
