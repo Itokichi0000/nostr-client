@@ -803,6 +803,7 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
 | Personal development teams do not support the Push Notifications capability | `bash scripts/iphone.sh --no-push` で入れ直す（`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にしても同じ。通知は ntfy で受け取る） |
 | 7 日たってアプリが開かなくなった | もう一度 5 を実行（上書きで入るので、ログインや設定はそのまま） |
 | Timed out waiting for all destinations（Browsing on the local area network…） | iPhone が見つかっていません。ケーブルでつないでロックを外したままにし、デベロッパモードがオンか確かめる。直らなければ Xcode の「Window → Devices and Simulators」で iPhone を選び、準備が終わるまで待ってから、もう一度 5 を実行 |
+| Cannot launch Noroshi on … because the device is locked | 入ってはいます。ホーム画面から開く。作っている 10 分ほどのあいだに iPhone が自動でロックしたため。次からは待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」に |
 | …has not been explicitly trusted by the user / invalid code signature | 入ってはいます。iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」を押して、ホーム画面から開く |
 | iPhone が見つかりません | ケーブルでつないでロックを外す・「このコンピュータを信頼」・デベロッパモードをオン（Xcode の「Window → Devices and Simulators」で一度選ぶと、デベロッパモードの項目が出てきます） |
 | The maximum number of apps for free development profiles has been reached | 無料の Apple ID で入れられるのは 3 つまで。Xcode で入れたほかのアプリを iPhone から消す |

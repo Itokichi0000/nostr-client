@@ -146,9 +146,18 @@ git status --porcelain -- src app.json | grep -q . && DIRTY="+手元の変更"
 export EXPO_PUBLIC_BUILD_ID="$BUILD$DIRTY · $(date '+%Y-%m-%d %H:%M')"
 
 say "作って $NAME に入れます（初回は 10 分ほどかかります）"
+echo "  作り始めと入れ終わりに、iPhone のロックが外れている必要があります。"
+echo "  待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしておくと確実です（終わったら戻してください）"
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-ios-build.XXXXXX")"
 if npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LOG"; then
   :
+elif grep -Eqi "Cannot launch .* because the device is locked" "$LOG"; then
+  # 入れ終わったあと、開くところだけで止まった（作っているあいだに iPhone が自動でロックした）。入ってはいる
+  rm -f "$LOG"
+  say "入れました。開くときに iPhone がロックされていたので、自動では開けませんでした"
+  echo "  ホーム画面の Noroshi を開いてください（もう一度このスクリプトを実行する必要はありません）"
+  echo "  次からは、作っているあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしておくと、最後まで自動で進みます"
+  exit 0
 elif grep -Eqi "has not been explicitly trusted|invalid code signature" "$LOG"; then
   # 入れ終わったあと、開くところだけで止まった（無料の Apple ID で初めて入れたとき）。入ってはいる
   rm -f "$LOG"
