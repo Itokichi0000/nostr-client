@@ -9,7 +9,7 @@ import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { useRelayCount } from "@/hooks/useRelayCount";
+import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { useBlockTip } from "@/lib/blocks";
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, snippet } from "@/lib/format";
@@ -18,7 +18,6 @@ import { countRender } from "@/nostr/diagnostics";
 import { useFriendsOfFriends } from "@/nostr/discover";
 import { useMuteFilter } from "@/nostr/mute";
 import { heat, useNoteStats, useStatsStore } from "@/nostr/stats";
-import { useActiveRelays } from "@/nostr/userRelays";
 import { Avatar } from "./Avatar";
 import { useHomeDigest } from "./home/homeDigest";
 import { Icon, type IconName } from "./icons/Icon";
@@ -206,9 +205,9 @@ function Suggestions() {
 
 /** いちばん下の小さな行：リレー・ブロック高と、キーボードの操作 */
 function Footer() {
-  const lit = useRelayCount();
-  const active = useActiveRelays((s) => s.urls.length);
-  const total = Math.max(active, lit, 1);
+  const relays = useActiveRelayCount();
+  const lit = relays.lit;
+  const total = Math.max(relays.total, 1);
   const block = useBlockTip((s) => s.height);
   return (
     <View className="gap-[6px] px-[6px]">

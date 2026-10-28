@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
 import { FeedTabs } from "@/components/home/FeedTabs";
+import { HighlightsList, useHighlightsFeed } from "@/components/home/HighlightsList";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
@@ -19,7 +20,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
-import { useRelayCount } from "@/hooks/useRelayCount";
+import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
@@ -27,10 +28,9 @@ import { knownEmptyContacts } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
-import { useActiveRelays } from "@/nostr/userRelays";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 
-type FeedId = "follow" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}`;
+type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -182,7 +182,7 @@ function ViewToggle() {
 export default function FeedScreen() {
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
-  const relays = useRelayCount();
+  const relays = useActiveRelayCount();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
   const homeView = usePrefs((s) => s.homeView);
@@ -219,7 +219,11 @@ export default function FeedScreen() {
 
   const list = lists.find((l) => l.id === feed);
   const trending = useTrendingIds(feed === "trend");
+  // ハイライトのタブは、タイムラインでは自分の一覧（HighlightsList）が読む。広場ではフォローの人を住まわせる
+  const highlightsList = feed === "highlights" && homeView !== "plaza";
+  const highlights = useHighlightsFeed(highlightsList);
   const spec = useMemo(() => {
+    if (highlightsList) return { filter: null, key: "highlights" };
     if (feed === "topic") return { filter: { kinds: [NDKKind.Text], "#t": TOPIC_TAGS }, key: "topic" };
     if (feed === "tags" && followedTags.length > 0)
       return { filter: { kinds: [NDKKind.Text, POLL_KIND], "#t": followedTags }, key: "tags", revision: hashList(followedTags) };
@@ -267,7 +271,7 @@ export default function FeedScreen() {
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
+  }, [feed, highlightsList, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -296,8 +300,6 @@ export default function FeedScreen() {
     if (plaza) setFrozen(false);
   }, [plaza, setFrozen]);
   const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
-  const activeRelays = useActiveRelays((s) => s.urls.length);
-  const total = Math.max(activeRelays, relays, 1);
 
   // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
   const [compact, setCompact] = useState(false);
@@ -307,8 +309,8 @@ export default function FeedScreen() {
     <View className="flex-1 bg-panel">
       <HomeHeader
         compact={compact}
-        lit={Math.min(relays, total)}
-        total={total}
+        lit={relays.lit}
+        total={Math.max(relays.total, 1)}
         right={
           <>
             <ViewToggle />
@@ -346,6 +348,8 @@ export default function FeedScreen() {
           emptyAction={feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined}
           emptySecondary={feed === "follow" ? { label: "日本語の広場を見る", icon: "globe", onPress: () => setFeed("japanese") } : undefined}
         />
+      ) : feed === "highlights" ? (
+        <HighlightsList feed={highlights} />
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (

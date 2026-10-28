@@ -107,14 +107,15 @@ export function FloatUp({ play, rise = 34, duration = 1100, children }: { play: 
   );
 }
 
-/** 新しい投稿をしたとき・話しかけられたときの、小さなジャンプ */
-export function Hop({ play, children }: { play: number; children: ReactNode }) {
+/** 新しい投稿をしたとき・話しかけられたとき・話の輪で話しはじめたときの小さなジャンプ。small はうなずき（話を聞いている人） */
+export function Hop({ play, small = false, children }: { play: number; small?: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   const y = useSharedValue(0);
   useEffect(() => {
     if (!play || reduced) return;
-    y.value = withSequence(withTiming(-9, { duration: 140, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 220, easing: Easing.in(Easing.quad) }));
-  }, [play, reduced, y]);
+    const up = small ? -4 : -9;
+    y.value = withSequence(withTiming(up, { duration: small ? 120 : 140, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: small ? 160 : 220, easing: Easing.in(Easing.quad) }));
+  }, [play, small, reduced, y]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
   return <Animated.View style={style}>{children}</Animated.View>;
 }

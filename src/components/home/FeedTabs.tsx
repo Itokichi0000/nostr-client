@@ -19,6 +19,7 @@ function iconOf(id: string): IconName {
   if (id === "japanese") return "globe";
   if (id === "photos") return "image";
   if (id === "trend") return "trending";
+  if (id === "highlights") return "flame";
   if (id === "relay") return "server";
   if (id === "topic") return "bitcoin";
   if (id === "tags") return "hash";

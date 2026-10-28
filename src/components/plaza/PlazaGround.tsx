@@ -324,7 +324,6 @@ export const PlazaGround = memo(function PlazaGround({ world, tod }: { world: Wo
         {tint ? <Rect x={0} y={0} width={W} height={H} fill={tint.color} opacity={tint.opacity} /> : null}
         {lit ? world.lamps.map((l, i) => <Circle key={i} cx={l.x} cy={l.y - 40} r={80} fill={`url(#${id}-glow)`} />) : null}
         {lit ? <Circle cx={fire.x} cy={fire.y - 10} r={170} fill={`url(#${id}-glow)`} /> : null}
-        {lit ? world.topicFires.map((f, i) => <Circle key={i} cx={f.x} cy={f.y - 8} r={90} fill={`url(#${id}-glow)`} />) : null}
       </Svg>
     </View>
   );

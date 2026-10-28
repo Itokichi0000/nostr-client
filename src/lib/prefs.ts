@@ -94,6 +94,9 @@ type Prefs = {
   /** ホームの上に出すフィード（並びの順。id。list:… も入る）。「フォロー」はいつも先頭に出すので入れない */
   homeFeeds: string[];
   setHomeFeeds: (ids: string[]) => void;
+  /** 下のメニューのタブの並び（ルート名。長押しして左右に動かすと変わる。components/TabBar.tsx） */
+  tabOrder: string[];
+  setTabOrder: (order: string[]) => void;
   /** ホームの見せ方：いつものタイムライン・広場（投稿をアバターの吹き出しにして並べる、components/plaza） */
   homeView: HomeView;
   setHomeView: (v: HomeView) => void;
@@ -157,8 +160,14 @@ export function clampLayout(l: Partial<Layout> | undefined): Layout {
   };
 }
 
+/** 下のメニューのタブ（ルート名）の初めの並び */
+export const DEFAULT_TAB_ORDER = ["me", "index", "alerts", "dm"];
+/** 下のメニューの並びとして使えるか（同じタブを 1 つずつ、全部そろっている） */
+export const isTabOrder = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
+
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
-export const DEFAULT_HOME_FEEDS = ["japanese"];
+export const DEFAULT_HOME_FEEDS = ["highlights", "japanese"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -208,6 +217,8 @@ export const usePrefs = create<Prefs>()(
       setOneTapZap: (oneTapZap) => set({ oneTapZap }),
       homeFeeds: DEFAULT_HOME_FEEDS,
       setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
+      tabOrder: DEFAULT_TAB_ORDER,
+      setTabOrder: (order) => set({ tabOrder: isTabOrder(order) ? [...order] : DEFAULT_TAB_ORDER }),
       homeView: "timeline",
       setHomeView: (homeView) => set({ homeView }),
       unlockOnce: true,
@@ -257,7 +268,15 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 1,
+      version: 2,
+      // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
+      migrate: (persisted, version) => {
+        const p = (persisted ?? {}) as Partial<Prefs>;
+        if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
+          p.homeFeeds = ["highlights", ...p.homeFeeds];
+        }
+        return p as Prefs;
+      },
       // 古い保存データに新しい項目の初期値を足す
       merge: (persisted, current) => {
         const p = { ...((persisted ?? {}) as Partial<Prefs>) };
@@ -277,6 +296,7 @@ export const usePrefs = create<Prefs>()(
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
         if (p.homeView !== undefined && p.homeView !== "timeline" && p.homeView !== "plaza") delete p.homeView;
+        if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
         if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;

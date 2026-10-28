@@ -9,7 +9,6 @@ import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
-import { useTheme } from "@/theme/ThemeProvider";
 import { Txt } from "../Txt";
 
 type Fire = { tag: string; people: string[] };
@@ -41,50 +40,10 @@ export function useCampfires(events: NDKEvent[]): Fire[] {
   }, [events, now]);
 }
 
-/** 焚き火の列の先頭に置く「今日のハイライト」への入り口 */
-function HighlightsChip() {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel="今日のハイライト"
-      onPress={() => {
-        feedback.tap();
-        router.push("/highlights");
-      }}
-      className="flex-row items-center gap-[7px] rounded-[18px] rounded-bl-[6px] bg-accent py-[6px] pl-[10px] pr-[12px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1, boxShadow: `0 3px 10px ${colors.accent}55` })}
-    >
-      <View className="h-[28px] items-center justify-center">
-        <Icon name="trending" size={18} color={colors.page} />
-      </View>
-      <View className="gap-[1px]">
-        <Txt round className="text-[13px] font-extrabold" style={{ color: colors.page }}>
-          今日のハイライト
-        </Txt>
-        <Txt className="text-[11px]" style={{ color: colors.page, opacity: 0.85 }}>
-          盛り上がった 10 件
-        </Txt>
-      </View>
-    </Pressable>
-  );
-}
-
 export function Campfires({ fires }: { fires: Fire[] }) {
   const most = fires[0]?.people.length ?? 1;
-  // 焚き火がまだないときは、ハイライトの入り口と短いひとことを 1 行に
-  if (fires.length === 0)
-    return (
-      <View className="flex-row items-center gap-[10px] px-[12px] pb-[10px] pt-[4px]">
-        <HighlightsChip />
-        <View className="flex-1 flex-row items-center gap-[5px]">
-          <Icon name="flame" size={13} tone="sub" />
-          <Txt tone="sub" className="flex-1 text-[11.5px] leading-[16px]">
-            フォローの人の話題が集まると、ここに焚き火が付きます
-          </Txt>
-        </View>
-      </View>
-    );
+  // 焚き火がまだないときは何も出さない（今日のハイライトは、ホームのタブ「ハイライト」）
+  if (fires.length === 0) return null;
   return (
     <View className="gap-[6px] pb-[10px] pt-[4px]">
       <View className="flex-row items-center gap-[6px] px-[14px]">
@@ -97,7 +56,6 @@ export function Campfires({ fires }: { fires: Fire[] }) {
         </Txt>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
-        <HighlightsChip />
         {fires.map((f) => {
           // 集まっている人が多いほど炎を大きく（いちばん大きい焚き火を 26）
           const size = 15 + Math.round((11 * f.people.length) / most);

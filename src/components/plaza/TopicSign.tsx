@@ -1,0 +1,129 @@
+// 話の輪の看板と、足もとの敷物。同じ話題の人が 1 つの輪に集まっていることと、だれが何を話しているかが一目でわかるように。
+// 看板：上の帯（輪の色・種類・人数）・話題（#bitcoin・ラーメン・「今日の勉強会…」）・いま話している人の言葉（話す番が替わると替わる）。
+// 押すと輪の人の話の一覧
+import { useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useMemo } from "react";
+import { Pressable, View } from "react-native";
+
+import { Avatar } from "@/components/Avatar";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { Txt } from "@/components/Txt";
+import { displayName } from "@/lib/format";
+import { withAlpha } from "@/theme/themes";
+import { OUTLINE } from "./pixelArt";
+import { arcRadius, bubbleText, signSpot, type Point } from "./plazaModel";
+import { usePlaza } from "./plazaStore";
+import type { PlazaGroup, TopicKind } from "./plazaTopics";
+
+const PAPER = "#ffffff";
+const WOOD = "#a86e2a";
+
+export const TOPIC_KIND: Record<TopicKind, { icon: IconName; word: string }> = {
+  thread: { icon: "reply", word: "やりとり" },
+  tag: { icon: "hash", word: "タグ" },
+  greeting: { icon: "hand", word: "あいさつ" },
+  word: { icon: "quote", word: "話題" },
+};
+
+/** 輪の足もとの、輪の色の敷物（人より下） */
+export function TopicRug({ center, count, color }: { center: Point; count: number; color: string }) {
+  const { rx, ry } = arcRadius(count);
+  const w = (rx + 46) * 2;
+  const h = Math.max(70, (ry + 34) * 2);
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: center.x - w / 2,
+        top: center.y - h / 2 + 6,
+        width: w,
+        height: h,
+        borderRadius: h / 2,
+        backgroundColor: withAlpha(color, 0.13),
+        borderWidth: 2,
+        borderStyle: "dashed",
+        borderColor: withAlpha(color, 0.5),
+        zIndex: 1,
+      }}
+    />
+  );
+}
+
+/** 看板に出す、いま話している人の言葉 */
+function SpeakerLine({ pubkey, group }: { pubkey: string; group: PlazaGroup }) {
+  const profile = useProfileValue(pubkey);
+  const post = group.posts[pubkey];
+  const text = useMemo(
+    () => (post ? bubbleText(post, (pk) => displayName(useUserProfilesStore.getState().profiles.get(pk), pk), 40).text : ""),
+    [post],
+  );
+  if (!text) return null;
+  return (
+    <View className="flex-row items-start gap-[5px]">
+      <Avatar pubkey={pubkey} size={16} border="line" />
+      <Txt className="flex-1 text-[11.5px]" numberOfLines={2} style={{ color: OUTLINE, lineHeight: 15 }}>
+        <Txt className="text-[11.5px] font-bold" style={{ color: OUTLINE }}>
+          {displayName(profile, pubkey)}：
+        </Txt>
+        {text}
+      </Txt>
+    </View>
+  );
+}
+
+/** 話題の看板（輪の手前に立てる） */
+export function TopicSign({
+  group,
+  center,
+  color,
+  onPress,
+}: {
+  group: PlazaGroup;
+  center: Point;
+  color: string;
+  onPress: () => void;
+}) {
+  const at = signSpot(center, group.members.length);
+  const kind = TOPIC_KIND[group.kind];
+  const speaker = usePlaza((s) => s.speaking[group.key]);
+  const W = 214;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`話の輪：${group.label}、${group.members.length}人。押すと、それぞれの話`}
+      onPress={onPress}
+      style={{ position: "absolute", left: at.x - W / 2, top: at.y - 22, width: W, alignItems: "center", zIndex: Math.round(at.y) + 40 }}
+    >
+      <View style={{ width: W, borderWidth: 2, borderColor: OUTLINE, borderRadius: 5, backgroundColor: PAPER, overflow: "hidden" }}>
+        <View className="flex-row items-center gap-[4px] px-[7px]" style={{ height: 18, backgroundColor: color }}>
+          <Icon name={kind.icon} size={11} color="#ffffff" weight={2.6} />
+          <Txt className="flex-1 text-[10px] font-bold" style={{ color: "#ffffff", lineHeight: 13 }}>
+            {kind.word}
+          </Txt>
+          <View className="flex-row">
+            {group.members.slice(0, 5).map((pk, i) => (
+              <View key={pk} style={{ marginLeft: i === 0 ? 0 : -5 }}>
+                <Avatar pubkey={pk} size={13} border="line" />
+              </View>
+            ))}
+          </View>
+          <Txt className="text-[10px] font-bold" style={{ color: "#ffffff", lineHeight: 13 }}>
+            {group.members.length}人
+          </Txt>
+        </View>
+        <View className="gap-[3px] px-[8px] pb-[6px] pt-[3px]">
+          <Txt round className="text-[13.5px]" numberOfLines={1} style={{ color: OUTLINE, lineHeight: 18 }}>
+            {group.label}
+          </Txt>
+          {speaker ? <SpeakerLine pubkey={speaker} group={group} /> : null}
+        </View>
+      </View>
+      {/* 看板の脚（ドットの棒 2 本） */}
+      <View style={{ flexDirection: "row", gap: 60 }}>
+        <View style={{ width: 4, height: 8, backgroundColor: WOOD, borderLeftWidth: 1, borderRightWidth: 1, borderColor: OUTLINE }} />
+        <View style={{ width: 4, height: 8, backgroundColor: WOOD, borderLeftWidth: 1, borderRightWidth: 1, borderColor: OUTLINE }} />
+      </View>
+    </Pressable>
+  );
+}

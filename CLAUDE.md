@@ -1335,6 +1335,36 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - iPhone の投稿画面で「そのほかの道具」のシートが開き、投稿できなかったときの知らせが見えるか
 - DM で届いた音声・ファイルを押すと共有シートが出るか
 
+### 10-50. iPhone だけのボタン・メニューの崩れ・下のタブの並べ替え・広場の話の輪（2026-10-28、ブランチ `claude/ui-fixes-timeline-plaza-vanocm`）
+
+本人の報告（iPhone のスクリーンショット 7 枚）「相変わらず UI がデタラメなところがある」「ハイライトはタブにあるのに、ボタンのようなものがある」「投稿するためのボタンがない。投稿ができない」「下のタブを長押しで並べ替えたい」「広場をもっと見やすく。似た会話をしている人は同じ場所で会話しているように、だれが何を話しているかがわかるように」。土台は本人が iPhone に入れていた `claude/great-goodall-crkzgj`（main より 5 件先）。内容は README の「iPhone でボタン・メニューが崩れていたのを直した・下のタブの並べ替え・広場の話の輪」。
+
+原因：NativeWind（react-native-css-interop 0.2.7）は iPhone・Android で、すべての Pressable を自分の部品で包み、`style={({ pressed }) => …}` の関数を `{ ...関数 }`（空のもの）にして元の style を上書きしていた。下から出るメニューの行・炎の投稿ボタン・`Button`（作る・贈る・編集・もう一度）など 70 か所あまりが、iPhone でだけ並び・余白・色を失っていた（className は残るので、className だけのボタンは崩れていなかった）。Web 版は別の作りで起きないので、Web と Mac の自動の確認では気づけなかった。
+
+同じ不具合を作らないための決まり：
+
+- `src/lib/pressableStyleFix.native.ts`（`index.ts` のいちばん上で読む）が、Pressable の包みを差し替えて直している。関数の style は className の計算から外して受け取り、押した状態ごとに重ねる。Web 版は何もしない（`pressableStyleFix.ts`）
+- NativeWind はアプリの中の `createElement`（react から import したもの）も、自分の包み（`createInteropElement`）に書き換える。包みの中から元の部品を描くときは `cssInterop: false` を渡す（渡さないと自分自身に戻って止まらない。iOS 向けに束ねたもので確かめた）
+- NativeWind を上げたら、`npm run check:native`（`scripts/native-pressable-check.mjs`）を通す。iPhone の NativeWind の作り（native/api）を react-native-web で動かし、関数の style・className との重ね・ふつうの style を確かめる。`--without-fix` で直しを読まずに確かめると失敗する（直す前の形）
+- Web で確かめた見た目が iPhone でも同じとは限らない。NativeWind の native の作り（`react-native-css-interop/dist/runtime/native/`）を通る書き方を足したら、`check:native` に確かめを足す
+- ホームのフィードの「ハイライト」（`components/home/HighlightsList.tsx`）。パソコンの左のメニューの「ハイライト」の画面（`app/highlights.tsx`）も同じ部品。prefs は版 2（`migrate` で前の版の人の `homeFeeds` に 1 回だけ足す。自動の確認は版 1 で prefs を入れるので、`homeFeeds` を渡したテストにもハイライトが足される）
+- 下のタブの並びは `prefs.tabOrder`（`isTabOrder` で 4 つのタブがそろっているかを確かめる）。持ち上げは Pressable の `onLongPress`、指が動いたら上の View の PanResponder（`onMoveShouldSetPanResponderCapture`）が引き取る。動かさずに離したときは `onPressOut`（引き取ったときは来ない）
+- 広場の話の輪は `components/plaza/plazaTopics.ts`（画面の部品を持たない）。話題の強さは やりとり ＞ タグ ＞ あいさつ ＞ ことば。輪をほどく・人が別の輪へ移る組み替えは 20 秒に 1 回まで（人が加わるだけ・新しい輪ができるだけなら、すぐ）。輪の場所は `world.spots`（焚き火・木の床・右・左下・右上・右下）、立つところは `arcPositions`（2 人は向かい合う、3 人からは手前をあけた弧）、看板は `signSpot`
+- 輪の人の体は `mode: "group"`。ぶらぶら歩くタイマーは動かさず、輪の立つところへ歩かせるのも同じタイマー。自分との会話を閉じたとき（`release`）、輪の人は `group` に戻して輪へ歩かせる（`wander` にしない）
+- 輪で話す番の人は `shown` に入る（頭の上の小さな印）。聞いている人は「…」も出さない（`Resident` の `listening`）。話す番が替わるとき、話す人は小さく跳ね、聞いている人の 1 人がうなずく（`Fx` の `nod`。札は出さない）。リアクション・Zap のような、ほかの人が本当にしたように見える演出は足さない
+- 輪では話す人の頭に小さな「💬」の印だけを出し、言葉は輪の看板（`TopicSign` の `SpeakerLine`、`usePlaza` の `speaking`）に出す。輪の中で大きな吹き出しを出すと、となりの人の名札にかぶり、スマホの幅では画面の外にはみ出した
+- 見回り：`TOUR=フォルダ TOUR_PLAZA=1 TOUR_ROUTES="/" npm run e2e -- --no-build` で、タグ・ことば・あいさつ・やりとりの輪のある広場と、「いまの話題」を順に押したところを撮る
+- 自動の確認に「広場：同じ話題の人は 1 つの輪に集まって看板が立ち、順に話す」「下のメニュー：タブを長押しして左右に動かすと並びが変わる」を足し、「今日のハイライト」をタブで開く形に直した
+- ホームの「N/M リレー」は `useActiveRelayCount`（使うと決めたリレーのうち、つながっている数）。押したときの一覧（`relayStatus.ts`）と同じものを数える。前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた（同じスクリーンショットで見つけた）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`（111 件のうち 110 件。「写真のタイル・ホームの並び・翻訳」だけ、作業環境の新しい Chromium が端末の中の翻訳（Translator API）を持っていて、Google 翻訳の窓を開かないため通らない。翻訳のところは変えていない）・`npm run soak -- --plaza --minutes=3`（忙しさ 8% ほど、増え続けるものなし）・`npx expo export --platform ios`（束ねたもので、直しが画面より先に読まれ、`cssInterop: false` が付いていることを見た）
+
+【要確認】：
+
+- iPhone で、下から出るメニュー（投稿の「⋯」・リレーの状態）・投稿の炎のボタン・バッジの「作る」・プロフィールの「編集」が、Web 版と同じ見た目になったか（作業環境では iPhone で動かせず、NativeWind の native の作りを Node で動かして確かめた）
+- 下のタブの長押し（0.35 秒）が、スクロール・ふつうに押す操作とぶつからないか
+- 広場の輪の大きさ・看板・「いまの話題」の札が、iPhone の幅で見やすいか。輪の数（スマホ 4・広い画面 6）・1 つの輪の人数（5・6）・話す長さ（4〜6 秒）が好みに合うか
+- 「ことば」の話題は形だけで見つけている（カタカナ 3 文字から・漢字 2〜6 文字・英字 4 文字から）。関係のない輪ができることがある。気になる言葉があれば `STOP_WORDS` に足す
+
 ---
 
 ## 付録A 画面の見本（HTML）

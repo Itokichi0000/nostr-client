@@ -30,8 +30,8 @@ export type World = {
   deck: Rect;
   /** 広場のまんなかの焚き火 */
   fire: Point;
-  /** 話題ごとの小さな焚き火（2 つ目・3 つ目の話題） */
-  topicFires: Point[];
+  /** 話の輪を作る場所（まんなかの焚き火から順に。1 つ目は焚き火そのもの）。輪のない場所はあけておく */
+  spots: Point[];
   /** 大きな木（幹の根もと） */
   trees: Point[];
   /** 街灯・ベンチ */
@@ -39,8 +39,10 @@ export type World = {
   benches: Point[];
   /** 人の持ち場（広場のまんなかに近い順） */
   slots: Point[];
-  /** 自分が最初に立つところ（焚き火の前） */
+  /** 自分が最初に立つところ（焚き火の輪の前） */
   start: Point;
+  /** 広場を開いたときに見せるところ（焚き火の輪と自分が入るように） */
+  view: Point;
 };
 
 const snap = (n: number) => Math.round(n / TILE) * TILE;
@@ -60,7 +62,17 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
   const plaza = { x: snap(cx - 200), y: snap(cy - 150), w: 456, h: 344 };
   const deck = { x: snap(plaza.x - 252), y: snap(plaza.y - 156), w: 232, h: 176 };
   const fire = snapPt({ x: plaza.x + plaza.w / 2, y: plaza.y + plaza.h / 2 });
-  const topicFires = [snapPt({ x: plaza.x - 120, y: plaza.y + plaza.h + 56 }), snapPt({ x: plaza.x + plaza.w + 140, y: fire.y + 70 })];
+  // 話の輪の場所：焚き火・木の床・石だたみの右・左下・右上・右下（たがいに 380px ほど離す。輪の看板と吹き出しが重ならないように）
+  const spots = [
+    fire,
+    { x: deck.x + deck.w / 2, y: deck.y + deck.h / 2 + 10 },
+    { x: plaza.x + plaza.w + 230, y: fire.y + 40 },
+    { x: plaza.x - 130, y: plaza.y + plaza.h + 170 },
+    { x: plaza.x + plaza.w + 170, y: plaza.y - 170 },
+    { x: plaza.x + plaza.w / 2 + 220, y: plaza.y + plaza.h + 230 },
+  ]
+    .filter((s) => s.x > EDGE + 150 && s.x < width - EDGE - 150 && s.y > EDGE + 170 && s.y < height - EDGE - 110)
+    .map(snapPt);
   const trees = [
     { x: plaza.x + plaza.w - 28, y: plaza.y + 52 },
     { x: deck.x - 90, y: deck.y + deck.h + 190 },
@@ -74,25 +86,30 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
     { x: plaza.x - 280, y: plaza.y + plaza.h + 300 },
   ]
     .filter((t) => t.x > EDGE + 40 && t.x < width - EDGE - 40 && t.y > EDGE + 80 && t.y < height - EDGE - 10)
+    // 輪の場所には木を立てない（看板と人が葉に隠れないように）
+    .filter((t) => spots.every((s) => dist({ x: t.x, y: t.y - 40 }, s) > 200))
     .map(snapPt);
   const lamps = [
     { x: plaza.x + 28, y: plaza.y + 40 },
     { x: plaza.x + 28, y: plaza.y + plaza.h - 16 },
     { x: plaza.x + plaza.w - 28, y: plaza.y + plaza.h - 16 },
   ].map(snapPt);
+  // ベンチは石だたみの隅に（焚き火の輪の人と重ならないように）
   const benches = [
-    { x: fire.x - 110, y: fire.y - 80 },
-    { x: fire.x + 60, y: fire.y - 96 },
+    { x: plaza.x + 20, y: plaza.y + plaza.h - 70 },
+    { x: plaza.x + plaza.w - 76, y: plaza.y + 22 },
   ].map(snapPt);
-  const start = snapPt({ x: fire.x + 4, y: fire.y + 92 });
+  // 自分は焚き火の輪の看板より下に（自分の吹き出しが看板にかぶらないように）
+  const start = snapPt({ x: fire.x + 4, y: fire.y + 280 });
+  const view = snapPt({ x: fire.x, y: fire.y + 90 });
   const free: Point[] = [];
   for (let y = EDGE + 70; y < height - EDGE - 20; y += CELL * 0.86) {
     const row = Math.round(y / CELL);
     for (let x = EDGE + 50 + (row % 2 ? CELL / 2 : 0); x < width - EDGE - 40; x += CELL) {
       const p = snapPt({ x, y });
-      // 焚き火・自分の立つところ・木・街灯・ベンチのまわりはあけておく
-      if (dist(p, fire) < 100 || dist(p, start) < 70) continue;
-      if (topicFires.some((f) => dist(p, f) < 64) || trees.some((t) => dist(p, { x: t.x, y: t.y - 30 }) < 96)) continue;
+      // 話の輪の場所・自分の立つところ・木・街灯・ベンチのまわりはあけておく
+      if (spots.some((s) => Math.abs(p.x - s.x) < 210 && Math.abs(p.y - s.y) < 170) || dist(p, start) < 80) continue;
+      if (trees.some((t) => dist(p, { x: t.x, y: t.y - 30 }) < 96)) continue;
       if (lamps.some((l) => dist(p, l) < 44) || benches.some((b) => dist(p, b) < 50)) continue;
       free.push(p);
     }
@@ -100,7 +117,7 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
   // 焚き火に近いものから（石だたみと木の床の上は近いことにする）。広いぶん、まばらにならないように
   const score = (p: Point) => dist(p, fire) - (inside(p, plaza, 10) || inside(p, deck, 10) ? 90 : 0);
   const slots = free.sort((a, b2) => score(a) - score(b2)).slice(0, Math.max(people + 6, Math.ceil(people * 1.6)));
-  return { width, height, plaza, deck, fire, topicFires, trees, lamps, benches, slots, start };
+  return { width, height, plaza, deck, fire, spots, trees, lamps, benches, slots, start, view };
 }
 
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -260,6 +277,33 @@ export function ringAround(center: Point, count: number, avoid: Point, world: Wo
   return out;
 }
 
+/** 話の輪の広さ（横・縦の半径）。人数が多いほど広く */
+export function arcRadius(count: number): { rx: number; ry: number } {
+  if (count <= 2) return { rx: 58, ry: 0 };
+  return { rx: Math.min(64 + 18 * count, 156), ry: 34 + 10 * count };
+}
+
+/**
+ * 話の輪で立つところ。2 人なら向かい合って左右に、3 人からは輪の場所を囲む弧（左下から上を回って右下へ）。
+ * 手前（下）はあけておき、そこに話題の看板を立てる
+ */
+export function arcPositions(center: Point, count: number, world: World): Point[] {
+  const { rx, ry } = arcRadius(count);
+  if (count <= 2) return [clampToGround({ x: center.x - rx, y: center.y }, world), clampToGround({ x: center.x + rx, y: center.y }, world)].slice(0, count);
+  const out: Point[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = ((160 + (220 * i) / (count - 1)) * Math.PI) / 180;
+    out.push(snapPt(clampToGround({ x: center.x + Math.cos(a) * rx, y: center.y + Math.sin(a) * ry }, world)));
+  }
+  return out;
+}
+
+/** 話題の看板を立てるところ（輪の手前のまんなか） */
+export function signSpot(center: Point, count: number): Point {
+  const { ry } = arcRadius(count);
+  return { x: center.x, y: center.y + Math.max(46, ry * 0.5 + 30) };
+}
+
 /** 吹き出しの大きさ（重なりを数えるとき）と、頭の上からの高さ */
 export const BUBBLE_W = 150;
 export const BUBBLE_H = 52;
@@ -269,8 +313,13 @@ export const BUBBLE_LIFT = 74;
  * 出す吹き出しを選ぶ：新しく話した人から順に、すでに出すと決めたものと重ならないものだけ。
  * 重なるもの・数を超えたものは、頭の上の小さな「…」にする
  */
-export function chooseBubbles(items: { key: string; x: number; y: number; at: number; pinned?: boolean }[], max: number): Set<string> {
-  const placed: { x: number; y: number }[] = [];
+export function chooseBubbles(
+  items: { key: string; x: number; y: number; at: number; pinned?: boolean }[],
+  max: number,
+  /** すでに吹き出しを出しているところ（話の輪で話している人） */
+  occupied: Point[] = [],
+): Set<string> {
+  const placed: { x: number; y: number }[] = [...occupied];
   const shown = new Set<string>();
   const order = [...items].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.at - a.at);
   for (const it of order) {
