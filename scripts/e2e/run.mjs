@@ -2368,7 +2368,7 @@ test("DM：ほかのアプリから届いた暗号化された写真（kind 15�
   return page;
 });
 
-test("DM：暗号化された動画は、押すと復号してその場で再生する", async () => {
+test("DM：暗号化された動画は、押すと復号してその場で再生する（再生できない中身なら、黒い枠にせずわけを出す）", async () => {
   const me = user("e2e-dmvideo-me");
   const friend = user("e2e-dmvideo-friend");
   await profile(friend);
@@ -2379,7 +2379,13 @@ test("DM：暗号化された動画は、押すと復号してその場で再生
   await until(async () => (await page.getByLabel(/暗号化された動画/).filter({ visible: true }).count()) > 0, "動画の吹き出しが出ない", 15_000);
   if ((await page.locator('video[src^="blob:"]').count()) > 0) throw new Error("押す前から動画を読んでいる");
   await page.getByLabel(/暗号化された動画/).filter({ visible: true }).first().click();
-  await until(async () => (await page.locator('video[src^="blob:"]').count()) > 0, "押しても、復号した動画を再生しない", 10_000);
+  // 復号したものを動画の部品に渡す（中身が動画でないので、すぐ「再生できない」に替わることがある）
+  await until(
+    async () => (await page.locator('video[src^="blob:"]').count()) > 0 || (await visible(page, "再生できない形式の動画です")),
+    "押しても、復号した動画を再生しない",
+    10_000,
+  );
+  await until(() => visible(page, "再生できない形式の動画です"), "再生できない中身なのに、黒い枠のままわけを出さない", 10_000);
   return page;
 });
 
