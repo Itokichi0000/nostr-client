@@ -126,7 +126,7 @@ export default function StoryNewScreen() {
     try {
       const list = await pickMedia();
       const photos = list.filter((m) => m.mime.startsWith("image/"));
-      if (list.length > photos.length) toast("けむりには写真だけを使えます（動画は入れませんでした）", "error");
+      if (list.length > photos.length) toast("Kemuri には写真だけを使えます（動画は入れませんでした）", "error");
       if (photos.length === 0) return;
       const room = MAX_PHOTOS - items.length;
       if (photos.length > room) toast(`写真は ${MAX_PHOTOS} 枚までです`, "error");
@@ -183,7 +183,7 @@ export default function StoryNewScreen() {
           }
         }
         if (audience === "public") {
-          setBusy(`けむりを上げています…${step}`);
+          setBusy(`Kemuri を上げています…${step}`);
           await postPublicStory(entry.text, media, opt);
         } else {
           setBusy(`${recipients.length} 人に届けています…${step}`);
@@ -197,7 +197,7 @@ export default function StoryNewScreen() {
       }
       if (audience === "chosen") rememberChosen(me, chosen);
       feedback.sent();
-      toast(posted > 1 ? `けむりを ${posted} つ上げました` : `けむりを上げました。${hours} 時間で消えます`);
+      toast(posted > 1 ? `Kemuri を ${posted} つ上げました` : `Kemuri を上げました。${hours} 時間で消えます`);
       goBack();
     } catch (e) {
       feedback.error();
@@ -230,17 +230,17 @@ export default function StoryNewScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="けむりを上げる"
+        title="Kemuri を上げる"
         onClose={goBack}
         right={
-          <Pressable accessibilityRole="link" accessibilityLabel="けむりの記録" hitSlop={8} onPress={() => router.push("/story-archive")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+          <Pressable accessibilityRole="link" accessibilityLabel="Kemuri の記録" hitSlop={8} onPress={() => router.push("/story-archive")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
             <Icon name="clock" size={20} tone="fg" />
           </Pressable>
         }
       >
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View className="items-center gap-[10px]">
-            <View accessibilityLabel="けむりの見本" className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
+            <View accessibilityLabel="Kemuri の見本" className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
               <StoryBody story={preview} />
               {empty ? (
                 <Pressable
@@ -256,7 +256,7 @@ export default function StoryNewScreen() {
                     写真を選ぶ
                   </Txt>
                   <Txt className="text-center text-[11.5px] leading-[17px]" style={{ color: "rgba(255,255,255,0.85)" }}>
-                    文字だけのけむりにするときは、下にひとことを書きます
+                    文字だけの Kemuri にするときは、下にひとことを書きます
                   </Txt>
                 </Pressable>
               ) : null}
@@ -322,7 +322,7 @@ export default function StoryNewScreen() {
             placeholder={current ? (items.length > 1 ? `写真 ${at + 1} のひとこと` : "写真にひとこと") : quote ? "紹介のひとこと" : "ひとこと"}
             maxLength={TEXT_MAX}
             multiline
-            accessibilityLabel="けむりのひとこと"
+            accessibilityLabel="Kemuri のひとこと"
             className="min-h-[64px]"
           />
 
@@ -367,7 +367,7 @@ export default function StoryNewScreen() {
 
           <Section title="見せる人">
             <View className="gap-[8px]">
-              <AudienceOption icon="globe" label="みんな" hint="だれでも見られます（フォローの人のけむりの列に出ます）" on={audience === "public"} onPress={() => setAudience("public")} />
+              <AudienceOption icon="globe" label="みんな" hint="だれでも見られます（フォローの人の Kemuri の列に出ます）" on={audience === "public"} onPress={() => setAudience("public")} />
               <AudienceOption
                 icon="heart"
                 label={closeFriends === null ? "親しい友達だけ（読み込み中）" : `親しい友達だけ（${closeFriends.length} 人）`}
@@ -378,7 +378,7 @@ export default function StoryNewScreen() {
               <AudienceOption
                 icon="user-plus"
                 label={`選んだ人だけ（${chosen.length} 人）`}
-                hint={chosen.length > 0 ? "このけむりだけ、選んだ人に見せます" : "このけむりだけ見せる人を選びます"}
+                hint={chosen.length > 0 ? "この Kemuri だけ、選んだ人に見せます" : "この Kemuri だけ見せる人を選びます"}
                 on={audience === "chosen"}
                 onPress={() => {
                   setAudience("chosen");
@@ -410,7 +410,7 @@ export default function StoryNewScreen() {
           <Button
             variant="primary"
             icon="flame"
-            label={busy ?? (items.length > 1 ? `けむりを ${items.length} つ上げる` : "けむりを上げる")}
+            label={busy ?? (items.length > 1 ? `Kemuri を ${items.length} つ上げる` : "Kemuri を上げる")}
             disabled={!!busy}
             onPress={() => void post()}
           />

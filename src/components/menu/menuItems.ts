@@ -29,7 +29,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { path: "/saved", label: "ブックマーク", icon: "bookmark", desc: "あとで読むために取っておいた投稿", color: "#ff9f0a", sign: true },
       { path: "/footprints", label: "足あと", icon: "footprints", desc: "プロフィールを見に来た人", color: "#ff6b8a", sign: true, badge: "footprints" },
-      { path: "/story-archive", label: "けむりの記録", icon: "clock", desc: "上げたけむり（ストーリー）と、見た人", color: "#9b6cf0" },
+      { path: "/story-archive", label: "Kemuri の記録", icon: "clock", desc: "上げた Kemuri（ストーリー）と、見た人", color: "#9b6cf0" },
       { path: "/badges", label: "バッジを贈る", icon: "award", desc: "バッジを作って、だれかに贈る", color: "#e6a800", sign: true },
     ],
   },

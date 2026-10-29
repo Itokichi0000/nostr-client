@@ -152,9 +152,9 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
     );
     if (event.kind === 1)
       items.push({
-        label: "けむりで紹介",
+        label: "Kemuri で紹介",
         icon: "flame",
-        hint: "この投稿のカードを載せたけむり（24 時間で消える）",
+        hint: "この投稿のカードを載せた Kemuri（24 時間で消える）",
         onPress: () => router.push({ pathname: "/story-new", params: { quote: event.id } }),
       });
     const saved = isBookmarked(event.id);

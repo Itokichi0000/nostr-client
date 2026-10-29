@@ -812,7 +812,7 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
   if ((await page.getByRole("link", { name: "ブックマーク", exact: true }).count()) === 0) throw new Error("左のメニューに「ブックマーク」がない");
   for (const label of ["足あと", "コミュニティ", "グループ", "イベント", "ライブ", "星座"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) === 0) throw new Error(`「もっと見る」に「${label}」がない`);
-  for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック", "いいね・ブックマーク"])
+  for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "Kemuri", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック", "いいね・ブックマーク"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) > 0) throw new Error(`「もっと見る」に「${label}」が残っている`);
   return page;
 });
@@ -1120,10 +1120,10 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
   await note(later, `きのうの写真 ${img(192)}`, 90_000);
 
   const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
-  const ring = (u) => page.getByLabel(new RegExp(`^${u.name} のけむり`));
+  const ring = (u) => page.getByLabel(new RegExp(`^${u.name} の Kemuri`));
   await until(async () => (await ring(friend).count()) > 0, "写真つきの投稿がけむりに並ばない", 15_000);
   const label = await ring(friend).first().getAttribute("aria-label");
-  if (!label?.startsWith("e2e-photo-friend のけむり 3 件（まだ見ていない）")) throw new Error(`けむりの数・輪が違う：${label}`);
+  if (!label?.startsWith("e2e-photo-friend の Kemuri 3 件（まだ見ていない）")) throw new Error(`けむりの数・輪が違う：${label}`);
   await sleep(1500);
   for (const u of [plain, replier, muted, stranger, later]) {
     if ((await ring(u).count()) > 0) throw new Error(`${u.name} がけむりに並んだ`);
@@ -1134,7 +1134,7 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
   await until(() => visible(page, "朝の空"), "けむりを開いても本文が出ない");
   await until(() => visible(page, "写真の投稿"), "投稿から来たけむりの印が出ない");
   // 全画面に広がっている（Animated.View に className が効かず、125px に縮んでいたことがある）
-  const box = await page.getByLabel("けむり", { exact: true }).first().boundingBox();
+  const box = await page.getByLabel("Kemuri", { exact: true }).first().boundingBox();
   if (!box || box.height < 600) throw new Error(`けむりの画面が画面いっぱいに広がらない（高さ ${box?.height}）`);
   await page.getByLabel("この投稿にいいね").click();
   await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [first.id] })).length > 0, "けむりの ♥ が元の投稿に届かない");
@@ -1150,9 +1150,9 @@ test("けむり：フォローの人の写真つき投稿が自動で並び、�
 
   // 全部見たので灰色の輪に。開いているあいだに写真の投稿（NIP-68 の kind 20）が届いたら、そのまま列に加わる
   await page.goto(BASE);
-  await until(async () => (await page.getByLabel(/^e2e-photo-friend のけむり 3 件$/).count()) > 0, "見終わっても灰色の輪にならない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-photo-friend の Kemuri 3 件$/).count()) > 0, "見終わっても灰色の輪にならない", 15_000);
   await publish(later, { kind: 20, content: "いまの写真", tags: [["imeta", `url ${img(512)}`, "m image/png"], ["title", "いま"]] });
-  await until(async () => (await page.getByLabel(/^e2e-photo-later のけむり 1 件（まだ見ていない）/).count()) > 0, "新しい写真の投稿が列に加わらない");
+  await until(async () => (await page.getByLabel(/^e2e-photo-later の Kemuri 1 件（まだ見ていない）/).count()) > 0, "新しい写真の投稿が列に加わらない");
   return page;
 });
 
@@ -3089,7 +3089,7 @@ test("見た目：けむりの輪がオレンジで描かれ、設定で色・�
   const page = await open(me);
   const ring = () =>
     page.evaluate(() => {
-      const el = document.querySelector('[aria-label*="のけむり 1 件"]');
+      const el = document.querySelector('[aria-label*="の Kemuri 1 件"]');
       const c = el?.querySelector("circle");
       if (!c) return null;
       const stroke = c.getAttribute("stroke") ?? "";
@@ -3626,7 +3626,7 @@ test("イベントの予定（NIP-52）に返事でき、ライブ配信（NIP-5
   return page;
 });
 
-test("けむり（ストーリー）：フォローの人のけむりがホームに並び、自分も上げられる。親しい友達だけのけむりは封をして届く", async () => {
+test("けむり（ストーリー）：フォローの人の Kemuri がホームに並び、自分も上げられる。親しい友達だけの Kemuri は封をして届く", async () => {
   const me = user("e2e-story-me");
   const friend = user("e2e-story-friend");
   const close = user("e2e-story-close");
@@ -3635,32 +3635,32 @@ test("けむり（ストーリー）：フォローの人のけむりがホー�
   await contacts(me, [friend, close]);
   const story = (text) => ({ kind: 20, content: text, created_at: now(), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
   await publish(friend, story("朝の焚き火"));
-  // close から me へ：親しい友達だけのけむり（kind 20 の rumor を封をして）
+  // close から me へ：親しい友達だけの Kemuri（kind 20 の rumor を封をして）
   await sendRaw(nip59.wrapEvent({ ...story("ないしょの夕焼け"), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] }, close.sk, me.pk));
   const page = await open(me);
-  await until(async () => (await page.getByLabel(/^e2e-story-friend のけむり 1 件（まだ見ていない）/).count()) > 0, "フォローの人のけむりがホームに出ない", 15_000);
-  await until(async () => (await page.getByLabel(/^e2e-story-close のけむり 1 件.*親しい友達だけ/).count()) > 0, "親しい友達だけのけむりがホームに出ない", 15_000);
-  await page.getByLabel(/^e2e-story-friend のけむり/).first().click();
+  await until(async () => (await page.getByLabel(/^e2e-story-friend の Kemuri 1 件（まだ見ていない）/).count()) > 0, "フォローの人の Kemuri がホームに出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-story-close の Kemuri 1 件.*親しい友達だけ/).count()) > 0, "親しい友達だけの Kemuri がホームに出ない", 15_000);
+  await page.getByLabel(/^e2e-story-friend の Kemuri/).first().click();
   await until(() => visible(page, "朝の焚き火"), "けむりを開いても中身が出ない");
   // 返事は DM で届く
-  await page.getByLabel("けむりに返事").fill("いいね");
+  await page.getByLabel("Kemuri に返事").fill("いいね");
   await page.getByLabel("返事を送る").click();
   await until(async () => (await rumorsFor(friend, (r) => r.kind === 14 && r.content.includes("いいね") && r.content.includes("朝の焚き火"))).length > 0, "けむりへの返事が DM で届かない", 20_000);
   await page.goto(BASE);
-  await until(async () => (await page.getByLabel(/^e2e-story-friend のけむり 1 件$/).count()) > 0, "見たけむりが「見た」にならない", 15_000);
-  // 自分のけむり（みんなに）
+  await until(async () => (await page.getByLabel(/^e2e-story-friend の Kemuri 1 件$/).count()) > 0, "見たけむりが「見た」にならない", 15_000);
+  // 自分の Kemuri（みんなに）
   await page.goto(`${BASE}/story-new`);
-  await page.getByLabel("けむりのひとこと").fill("はじめてのけむり");
-  await page.getByText("けむりを上げる").last().click();
+  await page.getByLabel("Kemuri のひとこと").fill("はじめての Kemuri");
+  await page.getByText("Kemuri を上げる").last().click();
   await until(
     async () =>
       (await query({ kinds: [20], authors: [me.pk] })).some(
-        (e) => e.content === "はじめてのけむり" && e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story") && e.tags.some((t) => t[0] === "expiration" && Number(t[1]) > now()),
+        (e) => e.content === "はじめての Kemuri" && e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story") && e.tags.some((t) => t[0] === "expiration" && Number(t[1]) > now()),
       ),
-    "自分のけむり（kind 20、24 時間で消える）が上がらない",
+    "自分の Kemuri（kind 20、24 時間で消える）が上がらない",
     15_000,
   );
-  // 親しい友達を選んで、親しい友達だけのけむり
+  // 親しい友達を選んで、親しい友達だけの Kemuri
   await page.goto(`${BASE}/close-friends`);
   await page.getByLabel("名前でさがす").fill("e2e-story-close");
   await page.getByLabel("親しい友達に入れる").first().click();
@@ -3669,11 +3669,11 @@ test("けむり（ストーリー）：フォローの人のけむりがホー�
   if (!list) throw new Error("親しい友達の一覧（kind 30000）が上がらない");
   if (JSON.stringify(list).includes(close.pk)) throw new Error("親しい友達の一覧が暗号化されていない");
   await page.goto(`${BASE}/story-new`);
-  await page.getByLabel("けむりのひとこと").fill("友達だけに");
+  await page.getByLabel("Kemuri のひとこと").fill("友達だけに");
   await page.getByRole("radio", { name: /親しい友達だけ（1 人）/ }).click();
-  await page.getByText("けむりを上げる").last().click();
-  await until(async () => (await rumorsFor(close, (r) => r.kind === 20 && r.content === "友達だけに")).length > 0, "親しい友達だけのけむりが封をして届かない", 20_000);
-  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "友達だけに")) throw new Error("親しい友達だけのけむりが、みんなに見える形で上がっている");
+  await page.getByText("Kemuri を上げる").last().click();
+  await until(async () => (await rumorsFor(close, (r) => r.kind === 20 && r.content === "友達だけに")).length > 0, "親しい友達だけの Kemuri が封をして届かない", 20_000);
+  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "友達だけに")) throw new Error("親しい友達だけの Kemuri が、みんなに見える形で上がっている");
   if ((await rumorsFor(friend, (r) => r.kind === 20)).length > 0) throw new Error("親しい友達でない人にも届いている");
   return page;
 });
@@ -3748,10 +3748,10 @@ test("ホームの上：けむりの列が先頭にあり、フィードは少�
   await contacts(me, [friend]);
   await publish(friend, { kind: 20, content: "丘の上から", created_at: now(), tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
   const page = await open(me);
-  await until(async () => (await page.getByLabel(/^e2e-home-top-f のけむり 1 件（まだ見ていない）/).count()) > 0, "けむりの列にフォローの人が出ない", 15_000);
-  if ((await page.getByLabel("新しいけむりを上げる").count()) === 0) throw new Error("自分の ＋（新しいけむり）がない");
+  await until(async () => (await page.getByLabel(/^e2e-home-top-f の Kemuri 1 件（まだ見ていない）/).count()) > 0, "けむりの列にフォローの人が出ない", 15_000);
+  if ((await page.getByLabel("新しい Kemuri を上げる").count()) === 0) throw new Error("自分の ＋（新しいけむり）がない");
   // けむりの列が、フィードの切り替えより上にある
-  const ring = await page.getByLabel(/^e2e-home-top-f のけむり/).first().boundingBox();
+  const ring = await page.getByLabel(/^e2e-home-top-f の Kemuri/).first().boundingBox();
   const chip = await page.getByRole("tab", { name: "フォロー", exact: true }).first().boundingBox();
   if (!ring || !chip || ring.y > chip.y) throw new Error("けむりの列がフィードの切り替えより上にない");
   // 初めは「フォロー・ハイライト・日本語」だけ。トレンドは ＋ から足す
@@ -3763,7 +3763,7 @@ test("ホームの上：けむりの列が先頭にあり、フィードは少�
   return page;
 });
 
-test("けむりを見る：1 人のけむりが終わると、次の人のけむりへ進む", async () => {
+test("けむりを見る：1 人の Kemuri が終わると、次の人の Kemuri へ進む", async () => {
   const me = user("e2e-story-next");
   const a = user("e2e-story-next-a");
   const b = user("e2e-story-next-b");
@@ -3774,14 +3774,50 @@ test("けむりを見る：1 人のけむりが終わると、次の人のけむ
   await publish(a, story("A の朝ごはん", 60));
   await publish(b, story("B の夕焼け", 120));
   const page = await open(me);
-  await until(async () => (await page.getByLabel(/^e2e-story-next-[ab] のけむり/).count()) >= 2, "けむりの列に 2 人が出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-story-next-[ab] の Kemuri/).count()) >= 2, "けむりの列に 2 人が出ない", 15_000);
   // 列のいちばん左の人を開き、右を押して次の人へ
-  await page.getByLabel(/^e2e-story-next-[ab] のけむり/).first().click();
+  await page.getByLabel(/^e2e-story-next-[ab] の Kemuri/).first().click();
   const first = (await visible(page, "A の朝ごはん")) ? "A の朝ごはん" : "B の夕焼け";
   const second = first === "A の朝ごはん" ? "B の夕焼け" : "A の朝ごはん";
   await until(() => visible(page, first), "けむりを開いても中身が出ない");
-  await page.getByLabel("次のけむり").click();
-  await until(() => visible(page, second), "次の人のけむりへ進まない");
+  await page.getByLabel("次の Kemuri").click();
+  await until(() => visible(page, second), "次の人の Kemuri へ進まない");
+  return page;
+});
+
+test("Kemuri：ほかの人の Kemuri を、自分の Kemuri に載せられる（元の人の名前つき・元が消えても見える）", async () => {
+  const me = user("e2e-reshare-me");
+  const friend = user("e2e-reshare-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const original = await publish(friend, { kind: 20, content: "丘の上の朝焼け", created_at: now() - 60, tags: [["t", "noroshi-story"], ["noroshi-bg", "dusk"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  await page.getByLabel(/^e2e-reshare-friend の Kemuri/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, "丘の上の朝焼け"), "Kemuri を開いても中身が出ない");
+  await page.getByLabel("自分の Kemuri に載せる").first().click();
+  await until(async () => (await page.getByLabel(/^載せる Kemuri の見本/).count()) > 0, "載せる画面が開かない");
+  await page.getByLabel("載せるときのひとこと").fill("すてきな空");
+  await page.getByRole("button", { name: "自分の Kemuri に載せる" }).filter({ visible: true }).last().click();
+  let mine;
+  await until(
+    async () => {
+      mine = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "すてきな空");
+      return !!mine;
+    },
+    "載せた Kemuri が上がらない",
+    15_000,
+  );
+  const tag = (n) => mine.tags.find((t) => t[0] === n);
+  if (tag("noroshi-from")?.[1] !== friend.pk) throw new Error("載せた Kemuri に元の人が入っていない");
+  if (tag("noroshi-from-text")?.[1] !== "丘の上の朝焼け") throw new Error("文字だけの元の文が写されていない（元が消えると見えなくなる）");
+  if (tag("q")?.[1] !== original.id || tag("q")?.[3] !== friend.pk) throw new Error("q タグで元の Kemuri を指していない");
+  if (tag("noroshi-bg")?.[1] !== "dusk") throw new Error("元の地の色が写されていない");
+  // 自分の Kemuri を開くと、元の人の名前のついたカードで出る
+  await page.goto(BASE);
+  await page.getByLabel(/^あなた の Kemuri 1 件/).first().click({ timeout: 15_000 });
+  await until(async () => (await page.getByLabel(/^e2e-reshare-friend の Kemuri を載せたもの：すてきな空/).count()) > 0, "載せた Kemuri が、元の人のカードで出ない");
+  await until(() => visible(page, "丘の上の朝焼け"), "載せた Kemuri に元の文が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "reshare.png") });
   return page;
 });
 
@@ -3796,7 +3832,7 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   const page = await open(me);
   // 選んだ人だけ（a と b）・夜の地・大きな文字・12 時間
   await page.goto(`${BASE}/story-new`);
-  await page.getByLabel("けむりのひとこと").fill("選んだ二人へ");
+  await page.getByLabel("Kemuri のひとこと").fill("選んだ二人へ");
   await page.getByRole("radio", { name: /^選んだ人だけ/ }).click();
   for (const u of [a, b]) {
     await page.getByLabel("見せる人を名前でさがす").fill(u.name);
@@ -3807,7 +3843,7 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   await page.getByLabel("地の色：夜").click();
   await page.getByLabel("文字の大きさ：大").click();
   await page.getByLabel("12 時間で消える").click();
-  await page.getByText("けむりを上げる").last().click();
+  await page.getByText("Kemuri を上げる").last().click();
   const got = async (u) => (await rumorsFor(u, (r) => r.kind === 20 && r.content === "選んだ二人へ"))[0];
   await until(async () => !!(await got(a)) && !!(await got(b)), "選んだ人にけむりが封をして届かない", 20_000);
   const r = await got(a);
@@ -3818,31 +3854,31 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   if (exp !== 12 * 3600) throw new Error(`12 時間で消えるようになっていない（${exp} 秒）`);
   if (r.tags.some((t) => t[0] === "p")) throw new Error("けむりの中身に、ほかの宛先（p タグ）が入っている");
   if ((await rumorsFor(c, (x) => x.kind === 20)).length > 0) throw new Error("選んでいない人にも届いている");
-  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "選んだ二人へ")) throw new Error("選んだ人だけのけむりが、みんなに見える形で上がっている");
+  if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "選んだ二人へ")) throw new Error("選んだ人だけの Kemuri が、みんなに見える形で上がっている");
   // 次に開いたときは、前に選んだ人から始まる
   await page.goto(`${BASE}/story-new?quote=${shared.id}`);
   await until(async () => (await page.getByRole("radio", { name: /選んだ人だけ（2 人）/ }).count()) > 0, "前に選んだ人を覚えていない");
   // 投稿の紹介（みんなに・6 時間）。見本に投稿のカードが出る
   await until(() => visible(page, "けむりで紹介される投稿"), "紹介する投稿のカードが見本に出ない", 15_000);
-  await page.getByLabel("けむりのひとこと").fill("これおすすめ");
+  await page.getByLabel("Kemuri のひとこと").fill("これおすすめ");
   await page.getByRole("radio", { name: /^みんな/ }).click();
   await page.getByLabel("6 時間で消える").click();
-  await page.getByText("けむりを上げる").last().click();
-  await until(async () => (await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "これおすすめ"), "紹介のけむりが上がらない", 15_000);
+  await page.getByText("Kemuri を上げる").last().click();
+  await until(async () => (await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "これおすすめ"), "紹介の Kemuri が上がらない", 15_000);
   const pub = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "これおすすめ");
   if (!pub.tags.some((t) => t[0] === "q" && t[1] === shared.id)) throw new Error(`紹介する投稿（q タグ）が付いていない：${JSON.stringify(pub.tags)}`);
   if (Number(pub.tags.find((t) => t[0] === "expiration")[1]) - pub.created_at !== 6 * 3600) throw new Error("6 時間で消えるようになっていない");
   // 記録に両方が残り、開くと見せた人の数が出る
   await page.goto(`${BASE}/story-archive`);
-  await until(async () => (await page.getByLabel(/のけむり：選んだ二人へ（いま出ている）/).count()) > 0, "記録に選んだ人だけのけむりがない", 15_000);
-  if ((await page.getByLabel(/のけむり：これおすすめ（いま出ている）/).count()) === 0) throw new Error("記録に紹介のけむりがない");
-  await page.getByLabel(/のけむり：選んだ二人へ/).first().click();
-  await until(() => visible(page, "選んだ人だけ（2 人）"), "記録のけむりに見せた人が出ない");
+  await until(async () => (await page.getByLabel(/の Kemuri：選んだ二人へ（いま出ている）/).count()) > 0, "記録に選んだ人だけの Kemuri がない", 15_000);
+  if ((await page.getByLabel(/の Kemuri：これおすすめ（いま出ている）/).count()) === 0) throw new Error("記録に紹介の Kemuri がない");
+  await page.getByLabel(/の Kemuri：選んだ二人へ/).first().click();
+  await until(() => visible(page, "選んだ人だけ（2 人）"), "記録の Kemuri に見せた人が出ない");
   await until(async () => (await page.getByRole("button", { name: /見せた人 2/ }).count()) > 0, "見せた人の数が出ない");
   return page;
 });
 
-test("けむりを上げる：写真を 2 枚選ぶと 1 枚ずつのけむりになり、それぞれのひとことで続けて上がる", async () => {
+test("けむりを上げる：写真を 2 枚選ぶと 1 枚ずつの Kemuri になり、それぞれのひとことで続けて上がる", async () => {
   const me = user("e2e-story-multi");
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
   await page.goto(`${BASE}/story-new`);
@@ -3850,20 +3886,20 @@ test("けむりを上げる：写真を 2 枚選ぶと 1 枚ずつのけむり�
   await chooser.setFiles([path.join(ROOT, "assets/icon/icon-192.png"), path.join(ROOT, "assets/icon/apple-touch-icon.png")]);
   await until(async () => (await page.getByLabel("写真 2").count()) > 0, "選んだ 2 枚が並ばない");
   await page.getByLabel("写真 1").click();
-  await page.getByLabel("けむりのひとこと").fill("1 枚目の丘");
+  await page.getByLabel("Kemuri のひとこと").fill("1 枚目の丘");
   await page.getByLabel("写真 2").click();
-  await page.getByLabel("けむりのひとこと").fill("2 枚目の空");
-  // 写真のけむりには地の色・文字の大きさを出さない
-  if ((await page.getByLabel("地の色：夜").count()) > 0) throw new Error("写真のけむりに地の色の選択が出ている");
-  await page.getByText("けむりを 2 つ上げる").click();
+  await page.getByLabel("Kemuri のひとこと").fill("2 枚目の空");
+  // 写真の Kemuri には地の色・文字の大きさを出さない
+  if ((await page.getByLabel("地の色：夜").count()) > 0) throw new Error("写真の Kemuri に地の色の選択が出ている");
+  await page.getByText("Kemuri を 2 つ上げる").click();
   const mine = async () => (await query({ kinds: [20], authors: [me.pk] })).filter((e) => e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story"));
-  await until(async () => (await mine()).length === 2, "写真のけむりが 2 つ上がらない", 20_000);
+  await until(async () => (await mine()).length === 2, "写真の Kemuri が 2 つ上がらない", 20_000);
   const list = await mine();
   for (const caption of ["1 枚目の丘", "2 枚目の空"]) {
     const e = list.find((x) => x.content === caption);
-    if (!e) throw new Error(`「${caption}」のけむりがない`);
+    if (!e) throw new Error(`「${caption}」の Kemuri がない`);
     if (!e.tags.some((t) => t[0] === "imeta" && t.some((v) => v.startsWith("url ")))) throw new Error(`「${caption}」に写真（imeta）が付いていない`);
-    if (e.tags.some((t) => t[0] === "noroshi-bg")) throw new Error("写真のけむりに地の色が付いている");
+    if (e.tags.some((t) => t[0] === "noroshi-bg")) throw new Error("写真の Kemuri に地の色が付いている");
   }
   return page;
 });
@@ -3882,7 +3918,7 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(viewer.sk));
   await page.getByText("保存せずにログイン").first().click();
-  const ring = () => page.getByLabel(/^e2e-sv-owner のけむり/);
+  const ring = () => page.getByLabel(/^e2e-sv-owner の Kemuri/);
   await until(async () => (await ring().count()) > 0, "けむりの列に出ない", 15_000);
   await ring().first().click();
   await until(() => visible(page, "見られるけむり"), "けむりを開いても中身が出ない");
@@ -3892,26 +3928,26 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   const view = (await rumorsFor(owner, (r) => r.kind === 2772))[0];
   if (!view?.tags.some((t) => t[0] === "e" && t[1] === st.id)) throw new Error("「見ました」にけむりの id が入っていない");
   // 返事の欄を押すと絵文字が並び、押すと DM で届く
-  await page.getByLabel("けむりに返事").click();
+  await page.getByLabel("Kemuri に返事").click();
   await page.getByLabel("🔥 を送る").click();
   await until(async () => (await rumorsFor(owner, (r) => r.kind === 14 && r.content.includes("🔥") && r.content.includes("見られるけむり"))).length > 0, "絵文字の返事が DM で届かない", 20_000);
   // 上げた人の画面：見た人に出る
   const ownerPage = await open(owner);
-  await until(async () => (await ownerPage.getByLabel(/^あなた のけむり 1 件/).count()) > 0, "自分のけむりが列に出ない", 15_000);
-  await ownerPage.getByLabel(/^あなた のけむり 1 件/).first().click();
-  await until(async () => (await ownerPage.getByLabel("見た人 1 人").count()) > 0, "自分のけむりに「見た人 1 人」が出ない", 20_000);
+  await until(async () => (await ownerPage.getByLabel(/^あなた の Kemuri 1 件/).count()) > 0, "自分の Kemuri が列に出ない", 15_000);
+  await ownerPage.getByLabel(/^あなた の Kemuri 1 件/).first().click();
+  await until(async () => (await ownerPage.getByLabel("見た人 1 人").count()) > 0, "自分の Kemuri に「見た人 1 人」が出ない", 20_000);
   await ownerPage.getByLabel("見た人 1 人").click();
   await until(() => visible(ownerPage, "e2e-sv-viewer"), "見た人の一覧に見た人が出ない");
-  if (await visible(ownerPage, "けむりに返事")) throw new Error("自分のけむりに返事の欄が出ている");
+  if (await visible(ownerPage, "Kemuri に返事")) throw new Error("自分のKemuri に返事の欄が出ている");
   await ownerPage.close();
   // 長押しでミュートすると列から消え、記録の画面で解除すると戻る
   await page.goto(BASE);
-  await until(async () => (await ring().count()) > 0, "見たあとのけむりが列に出ない", 15_000);
+  await until(async () => (await ring().count()) > 0, "見たあとの Kemuri が列に出ない", 15_000);
   await ring().first().click({ delay: 800 });
-  await page.getByText("e2e-sv-owner のけむりをミュート").click();
+  await page.getByText("e2e-sv-owner の Kemuri をミュート").click();
   await until(async () => (await ring().count()) === 0, "ミュートしてもけむりが列に残る");
   await page.goto(`${BASE}/story-archive`);
-  await page.getByLabel("e2e-sv-owner のけむりのミュートを解除").click();
+  await page.getByLabel("e2e-sv-owner の Kemuri のミュートを解除").click();
   await page.goto(BASE);
   await until(async () => (await ring().count()) > 0, "ミュートを解除してもけむりが列に戻らない", 15_000);
   return page;
@@ -4366,7 +4402,7 @@ test("小さな iPhone の幅：メニューから機能を開け、設定はま
   for (const label of ["グループ", "おすすめの人", "ブックマーク", "足あと", "星座"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   // ほかの場所から開けるもの・やめた機能は、メニューに並べない
-  for (const label of ["下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "さがす", "ハイライト", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック"])
+  for (const label of ["下書き", "予約送信", "スタンプ", "Kemuri", "親しい友達", "さがす", "ハイライト", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`メニューに「${label}」が残っている`);
   await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "部屋をさがす"), "メニューの「グループ」でグループの画面が開かない");
@@ -4587,16 +4623,16 @@ test("けむりを見る：上の棒は時間とともになめらかに伸び�
   const friend = user("e2e-storybar-friend");
   await profile(friend);
   await contacts(me, [friend]);
-  // 文字だけのけむりは、文が長いほど長く見せる（この長さなら 12 秒）
+  // 文字だけの Kemuri は、文が長いほど長く見せる（この長さなら 12 秒）
   const long = "棒の伸びを見るけむり。" + "ゆっくり読んでください。".repeat(10);
   await publish(friend, { kind: 20, content: long, created_at: now() - 30, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
   const page = await open(me);
-  await page.getByLabel(/^e2e-storybar-friend のけむり/).first().click({ timeout: 15_000 });
+  await page.getByLabel(/^e2e-storybar-friend の Kemuri/).first().click({ timeout: 15_000 });
   await until(() => visible(page, /^棒の伸びを見るけむり/), "けむりが出ない", 15_000);
   // いま伸びている棒の長さ（scaleX）
   const scale = () =>
     page.evaluate(() => {
-      const row = document.querySelector('[aria-label^="けむりの進み"]');
+      const row = document.querySelector('[aria-label^="Kemuri の進み"]');
       const fill = row?.children[0]?.firstElementChild;
       const m = fill ? getComputedStyle(fill).transform : "";
       const v = m.startsWith("matrix(") ? Number(m.slice(7).split(",")[0]) : 1;
@@ -4621,10 +4657,10 @@ test("けむりを見る：上の棒は時間とともになめらかに伸び�
   await page.mouse.down();
   await page.mouse.move(195, 420, { steps: 10 });
   await page.mouse.up();
-  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "けむりに返事"), "上へはらっても返事の欄に入らない", 5000);
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Kemuri に返事"), "上へはらっても返事の欄に入らない", 5000);
   await page.evaluate(() => document.activeElement?.blur());
   // 紙飛行機：DM で送る画面が開く
-  await page.getByLabel("このけむりを DM で送る").click();
+  await page.getByLabel("この Kemuri を DM で送る").click();
   await until(() => page.url().includes("/dm-share"), "紙飛行機を押しても DM で送る画面が開かない");
   return page;
 });
@@ -4729,14 +4765,14 @@ if (process.env.TOUR) {
       await sendRaw(nip59.wrapEvent(rumor, from.sk, me.pk));
       if (from === me) await sendRaw(nip59.wrapEvent(rumor, from.sk, friend.pk));
     }
-    // ホームの上のけむり・合図と、右の列の話題が見えるように
+    // ホームの上の Kemuri ・合図と、右の列の話題が見えるように
     const story = (text) => ({ kind: 20, content: text, created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
     await publish(friend, story("朝の焚き火"));
     await publish(friend, { kind: 30315, content: "☕ 休憩中", tags: [["d", "general"], ["expiration", String(now() + 3600)]] });
     const others = ["みか", "とむ", "サトコ"].map((n) => user(n));
     for (const o of others) {
       await profile(o);
-      await publish(o, story(`${o.name} のけむり`));
+      await publish(o, story(`${o.name} の Kemuri`));
     }
     // 広場の話の輪が写るように（TOUR_PLAZA=1 のとき）：同じタグ・同じことば・あいさつ・同じ投稿への返信と、話題のない人
     const plazaPeople = [];

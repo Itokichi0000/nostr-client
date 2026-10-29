@@ -71,7 +71,7 @@ export default function CloseFriendsScreen() {
           ListHeaderComponent={
             <View className="gap-[10px] px-[14px] pb-[6px] pt-[14px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                親しい友達だけのけむりを見せる人（{set.size} / {MAX_CLOSE_FRIENDS} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません
+                親しい友達だけの Kemuri を見せる人（{set.size} / {MAX_CLOSE_FRIENDS} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません
               </Txt>
               <TextField value={q} onChangeText={setQ} placeholder="名前でさがす" accessibilityLabel="名前でさがす" />
             </View>

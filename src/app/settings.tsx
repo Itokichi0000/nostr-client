@@ -225,7 +225,7 @@ function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string
 
 /** 設定のまとまり。はじめは一覧だけを出し、押したまとまりだけを開く（1 画面に全部を並べると、長すぎて探せなかった） */
 const SECTIONS: { id: string; title: string; icon: IconName; hint: string; heading?: string }[] = [
-  { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・けむりの輪", heading: "見た目と操作" },
+  { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・Kemuri の輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
   { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
   { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
@@ -636,8 +636,8 @@ export default function SettingsScreen() {
                 onChange={prefs.setLeaveFootprints}
               />
               <OnOff
-                label="けむりを見たことを知らせる"
-                hint="ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると「見た人」に出ません"
+                label="Kemuri を見たことを知らせる"
+                hint="ほかの人の Kemuri を見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると「見た人」に出ません"
                 value={prefs.storyViews}
                 onChange={prefs.setStoryViews}
               />
