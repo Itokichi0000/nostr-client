@@ -47,6 +47,7 @@ import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
 import { Button } from "./Button";
 import { ListGuard } from "@/components/ListGuard";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
@@ -171,7 +172,7 @@ export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekl
       className="overflow-hidden bg-chip"
     >
       {banner ? (
-        <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={0} />
+        <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={IMAGE_FADE_MS} />
       ) : (
         <Svg width="100%" height={H} viewBox="0 0 390 150" preserveAspectRatio="none">
           <Defs>
@@ -631,7 +632,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
                   placeholder={item.meta?.blurhash ? { blurhash: item.meta.blurhash } : undefined}
                   style={{ width: "100%", height: "100%" }}
                   contentFit="cover"
-                  transition={0}
+                  transition={IMAGE_FADE_MS}
                   recyclingKey={item.url}
                 />
               </View>

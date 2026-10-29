@@ -4007,6 +4007,86 @@ test("広場：同じ話題の人は 1 つの輪に集まって看板が立ち�
   return page;
 });
 
+test("けむりを見る：上の棒は時間とともになめらかに伸び、押しているあいだは止まる。上へはらうと返事の欄、紙飛行機で DM に送れる", async () => {
+  const me = user("e2e-storybar-me");
+  const friend = user("e2e-storybar-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  // 文字だけのけむりは、文が長いほど長く見せる（この長さなら 12 秒）
+  const long = "棒の伸びを見るけむり。" + "ゆっくり読んでください。".repeat(10);
+  await publish(friend, { kind: 20, content: long, created_at: now() - 30, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  await page.getByLabel(/^e2e-storybar-friend のけむり/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, /^棒の伸びを見るけむり/), "けむりが出ない", 15_000);
+  // いま伸びている棒の長さ（scaleX）
+  const scale = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('[aria-label^="けむりの進み"]');
+      const fill = row?.children[0]?.firstElementChild;
+      const m = fill ? getComputedStyle(fill).transform : "";
+      const v = m.startsWith("matrix(") ? Number(m.slice(7).split(",")[0]) : 1;
+      return Number.isFinite(v) ? v : 0;
+    });
+  await sleep(700);
+  const a = await scale();
+  await sleep(700);
+  const b = await scale();
+  if (!(b > a + 0.03)) throw new Error(`上の棒が伸びていない（${a} → ${b}）`);
+  // 押しているあいだは止まる
+  await page.mouse.move(250, 420);
+  await page.mouse.down();
+  await sleep(600);
+  const c = await scale();
+  await sleep(900);
+  const d = await scale();
+  await page.mouse.up();
+  if (Math.abs(d - c) > 0.02) throw new Error(`押しているのに棒が伸びた（${c} → ${d}）`);
+  // 上へはらうと返事の欄に入る（打っているあいだは止まる）
+  await page.mouse.move(195, 560);
+  await page.mouse.down();
+  await page.mouse.move(195, 420, { steps: 10 });
+  await page.mouse.up();
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "けむりに返事"), "上へはらっても返事の欄に入らない", 5000);
+  await page.evaluate(() => document.activeElement?.blur());
+  // 紙飛行機：DM で送る画面が開く
+  await page.getByLabel("このけむりを DM で送る").click();
+  await until(() => page.url().includes("/dm-share"), "紙飛行機を押しても DM で送る画面が開かない");
+  return page;
+});
+
+test("広場：話題のカードに顔ぶれとそれぞれのひとことが出て、「一覧」で話題ごとにだれが何を書いたかを見られ、押すと話しかける", async () => {
+  const me = user("e2e-digest-me");
+  const [a, b, c, f] = ["a", "b", "c", "f"].map((x) => user(`e2e-digest-${x}`));
+  await Promise.all([me, a, b, c, f].map(profile));
+  await note(a, "朝の焚き火はあたたかい #e2edigest", 300);
+  await note(b, "コーヒーをいれました #e2edigest", 200);
+  await note(c, "薪を割っています #e2edigest", 100);
+  await note(f, "ひとりで散歩中", 30);
+  await contacts(me, [a, b, c, f]);
+  const page = await open(me, { prefs: { homeView: "plaza" } });
+  await until(() => visible(page, "フォローの広場 · 4 人"), "広場に 4 人が集まらない", 15_000);
+  // 話題のカード：話題・人数のあとに、輪の人のひとこと
+  const card = page.getByRole("button", { name: /^#e2edigest 3人。/ });
+  await card.waitFor({ timeout: 15_000 });
+  // 名前はプロフィールが届いたら出る
+  await until(async () => {
+    const label = (await card.getAttribute("aria-label")) ?? "";
+    return [a, b, c].every((u) => label.includes(`${u.name}：`));
+  }, "話題のカードに、輪の人の名前とひとことが出ない", 10_000);
+  await page.getByRole("button", { name: /^ひとりで話している人 1人/ }).waitFor();
+  // 一覧：話題ごとに、だれが何を書いたか
+  await page.getByRole("button", { name: "一覧", exact: true }).click();
+  await page.getByLabel("広場のようす", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^話題：#e2edigest、3人/ }).waitFor();
+  for (const [u, t] of [[a, "朝の焚き火はあたたかい"], [b, "コーヒーをいれました"], [c, "薪を割っています"], [f, "ひとりで散歩中"]])
+    await page.getByRole("button", { name: new RegExp(`^${u.name}：${t}`) }).waitFor({ timeout: 5000 });
+  // 押すと一覧を閉じ、その人に話しかける
+  await page.getByRole("button", { name: new RegExp(`^${f.name}：ひとりで散歩中`) }).click();
+  await until(async () => (await page.getByLabel("広場のようす", { exact: true }).count()) === 0, "人を押しても一覧が閉じない");
+  await page.getByLabel(`${f.name} に話しかける`).waitFor({ timeout: 10_000 });
+  return page;
+});
+
 test("下のメニュー：タブを長押しして左右に動かすと並びが変わり、開き直しても残る。「メニュー」は動かさずに離すとアカウントの切り替え", async () => {
   const me = user("e2e-tabs");
   await profile(me);
@@ -4154,6 +4234,10 @@ if (process.env.TOUR) {
         await sleep(1500);
         await page.screenshot({ path: path.join(dir, `plaza-topic-${i + 1}.png`) });
       }
+      // 広場のようす（話題ごとに、だれが何を書いたか）
+      if ((await page.getByLabel("広場のようす", { exact: true }).count()) === 0) await page.getByRole("button", { name: "一覧", exact: true }).click();
+      await sleep(1200);
+      await page.screenshot({ path: path.join(dir, "plaza-overview.png") });
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

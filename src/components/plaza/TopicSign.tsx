@@ -1,5 +1,6 @@
 // 話の輪の看板と、足もとの敷物。同じ話題の人が 1 つの輪に集まっていることと、だれが何を話しているかが一目でわかるように。
-// 看板：上の帯（輪の色・種類・人数）・話題（#bitcoin・ラーメン・「今日の勉強会…」）・いま話している人の言葉（話す番が替わると替わる）。
+// 看板：上の帯（輪の色・種類・人数）・話題（#bitcoin・ラーメン・「今日の勉強会…」）・輪の人の言葉を 3 人まで
+// （いま話している人がいちばん上で、輪の色の線と濃い字。話す番が替わると並びも替わる）。
 // 押すと輪の人の話の一覧
 import { useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useMemo } from "react";
@@ -50,8 +51,8 @@ export function TopicRug({ center, count, color }: { center: Point; count: numbe
   );
 }
 
-/** 看板に出す、いま話している人の言葉 */
-function SpeakerLine({ pubkey, group }: { pubkey: string; group: PlazaGroup }) {
+/** 看板に出す、輪の人の言葉（active はいま話している人） */
+function SpeakerLine({ pubkey, group, active, color }: { pubkey: string; group: PlazaGroup; active: boolean; color: string }) {
   const profile = useProfileValue(pubkey);
   const post = group.posts[pubkey];
   const text = useMemo(
@@ -60,9 +61,10 @@ function SpeakerLine({ pubkey, group }: { pubkey: string; group: PlazaGroup }) {
   );
   if (!text) return null;
   return (
-    <View className="flex-row items-start gap-[5px]">
+    <View className="flex-row items-start gap-[5px]" style={{ opacity: active ? 1 : 0.72 }}>
+      <View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: active ? color : "transparent" }} />
       <Avatar pubkey={pubkey} size={16} border="line" />
-      <Txt className="flex-1 text-[11.5px]" numberOfLines={2} style={{ color: OUTLINE, lineHeight: 15 }}>
+      <Txt className="flex-1 text-[11.5px]" numberOfLines={active ? 2 : 1} style={{ color: OUTLINE, lineHeight: 15 }}>
         <Txt className="text-[11.5px] font-bold" style={{ color: OUTLINE }}>
           {displayName(profile, pubkey)}：
         </Txt>
@@ -87,7 +89,9 @@ export function TopicSign({
   const at = signSpot(center, group.members.length);
   const kind = TOPIC_KIND[group.kind];
   const speaker = usePlaza((s) => s.speaking[group.key]);
-  const W = 214;
+  const W = 236;
+  // いま話している人をいちばん上に、ほかの人を 2 人まで
+  const order = speaker && group.members.includes(speaker) ? [speaker, ...group.members.filter((pk) => pk !== speaker)] : group.members;
   return (
     <Pressable
       accessibilityRole="button"
@@ -116,7 +120,9 @@ export function TopicSign({
           <Txt round className="text-[13.5px]" numberOfLines={1} style={{ color: OUTLINE, lineHeight: 18 }}>
             {group.label}
           </Txt>
-          {speaker ? <SpeakerLine pubkey={speaker} group={group} /> : null}
+          {order.slice(0, 3).map((pk) => (
+            <SpeakerLine key={pk} pubkey={pk} group={group} active={pk === speaker} color={color} />
+          ))}
         </View>
       </View>
       {/* 看板の脚（ドットの棒 2 本） */}

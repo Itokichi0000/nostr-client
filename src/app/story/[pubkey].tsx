@@ -1,6 +1,9 @@
 // けむり（ストーリー）を見る画面。Instagram と同じ動き：
-//   - 1 人のけむりを古い順に 6 秒ずつ送り、終わったら次の人のけむりへ。左を押すと戻る、右を押すと次へ
-//   - 押しているあいだは止める（まわりの表示も隠す）。下へはらうと閉じる、横にはらうと次・前の人へ
+//   - 1 人のけむりを古い順に送り、終わったら次の人のけむりへ。左を押すと戻る、右を押すと次へ。
+//     写真は 6 秒、文字だけのものは文の長さに合わせて長く（storyTiming.ts）。写真を読み終わるまでは時間を進めない。
+//     上の棒は UI のスレッドで動かす（Reanimated。JS で 10 回/秒描き直していたのでカクついていた）
+//   - 押しているあいだは止める（まわりの表示も隠す）。下へはらうと小さくなって閉じる、横にはらうと次・前の人へ（すべって入れ替わる）、
+//     上へはらうと返事の欄（自分のけむりは見た人の一覧）。次の写真・次の人の写真は先に読んでおく
 //   - 返事は DM（NIP-17）で送る。返事の欄を押すと、すぐ送れる絵文字の並びも出る。
 //     フォローの人のふつうの写真つき投稿から来たけむりは、元の投稿に ♥・返信・「投稿を開く」
 //   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる
@@ -8,8 +11,10 @@
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { nip19 } from "nostr-tools";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Keyboard, PanResponder, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, PanResponder, Pressable, TextInput, View } from "react-native";
+import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/Avatar";
@@ -18,6 +23,7 @@ import { openSheet, useSheetOpen } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
 import { StoryBody } from "@/components/story/StoryBody";
+import { prefetchStories, storyDuration } from "@/components/story/storyTiming";
 import { Txt } from "@/components/Txt";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
@@ -33,9 +39,13 @@ import { useNoteStats, watchStats } from "@/nostr/stats";
 import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu";
 import { deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
 
-const STEP_MS = 6000;
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
+
+/** はらった時刻を覚える（手の動きの知らせの中で呼ぶ） */
+function markPanned(ref: { current: number }) {
+  ref.current = Date.now();
+}
 
 /** 消えるまでの残り（「あと 5 時間」） */
 function timeLeft(expires: number): string {
@@ -45,8 +55,18 @@ function timeLeft(expires: number): string {
 }
 
 /** 自分のけむりの下の段：見た人・見せた人・もう 1 つ上げる */
-function OwnBar({ story }: { story: Story }) {
+function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() => void) | null } }) {
   const viewers = useStoryViewers(story.id);
+  const openViewers = () =>
+    openPeopleSheet(
+      `見た人（${viewers.length} 人）`,
+      viewers,
+      "まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人・知らせない設定の人は出ません",
+    );
+  // 上へはらったときにも開けるように
+  useEffect(() => {
+    openerRef.current = openViewers;
+  });
   // 一覧を開いたときに名前で出せるよう、先に読んでおく
   usePreloadProfiles(useMemo(() => [...viewers.map((v) => v.pubkey), ...(story.to ?? [])].slice(0, 100), [viewers, story.to]));
   const pill = "h-[42px] flex-row items-center gap-[6px] rounded-full px-[16px]";
@@ -56,13 +76,7 @@ function OwnBar({ story }: { story: Story }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`見た人 ${viewers.length} 人`}
-        onPress={() =>
-          openPeopleSheet(
-            `見た人（${viewers.length} 人）`,
-            viewers,
-            "まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人・知らせない設定の人は出ません",
-          )
-        }
+        onPress={openViewers}
         className={pill}
         style={pillStyle}
       >
@@ -96,21 +110,21 @@ function OwnBar({ story }: { story: Story }) {
   );
 }
 
-function Progress({ count, index, started, paused }: { count: number; index: number; started: number; paused: boolean }) {
-  // 今のけむりの進み具合は、短い間隔で描き直す（この小さな部品だけ）
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (paused) return;
-    const t = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(t);
-  }, [paused]);
-  const frac = Math.max(0, Math.min(1, (now - started) / STEP_MS));
+/** 上の棒の 1 本。いま見ているものは progress（0〜1）で UI のスレッドから伸ばす（React は描き直さない） */
+function Segment({ state, progress }: { state: "done" | "current" | "todo"; progress: SharedValue<number> }) {
+  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: state === "done" ? 1 : state === "todo" ? 0 : progress.value }] }));
   return (
-    <View className="flex-row gap-[4px] px-[10px]">
+    <View style={{ height: 3, flex: 1, overflow: "hidden", borderRadius: 2, backgroundColor: "rgba(255,255,255,0.3)" }}>
+      <Animated.View style={[{ height: "100%", width: "100%", borderRadius: 2, backgroundColor: "#fff", transformOrigin: "left" }, fill]} />
+    </View>
+  );
+}
+
+function Progress({ count, index, progress }: { count: number; index: number; progress: SharedValue<number> }) {
+  return (
+    <View className="flex-row gap-[4px] px-[10px]" accessibilityLabel={`けむりの進み ${index + 1}/${count}`}>
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} className="h-[3px] flex-1 overflow-hidden rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.3)" }}>
-          <View className="h-full rounded-full bg-white" style={{ width: `${i < index ? 100 : i === index ? frac * 100 : 0}%` }} />
-        </View>
+        <Segment key={i} state={i < index ? "done" : i === index ? "current" : "todo"} progress={progress} />
       ))}
     </View>
   );
@@ -181,19 +195,39 @@ export default function StoryScreen() {
   const [order, setOrder] = useState<string[]>([]);
   if (order.length === 0 && rings.length > 0) setOrder(rings.map((r) => r.pubkey));
   const at = order.indexOf(pubkey);
+  // 次・前の人へ移ったとき、どちらからすべって入るか
+  const [enter, setEnter] = useState(0);
   const go = (d: 1 | -1) => {
     const next = at >= 0 ? order[at + d] : undefined;
     if (!next || !rings.some((r) => r.pubkey === next)) {
       if (d === 1) goBack();
       return false;
     }
+    setEnter(d);
     router.setParams({ pubkey: next });
     return true;
   };
-  return <StoryPerson key={pubkey} pubkey={pubkey} onNextPerson={() => go(1)} onPrevPerson={() => go(-1)} />;
+  // 次の人の最初のけむり（まだ見ていないもの）の写真を先に読んでおく
+  const nextRing = at >= 0 ? rings.find((r) => r.pubkey === order[at + 1]) : undefined;
+  const seen = useStories((s) => s.seen);
+  useEffect(() => {
+    if (nextRing) prefetchStories([nextRing.stories.find((s) => !seen[s.id]) ?? nextRing.stories[0]]);
+  }, [nextRing, seen]);
+  return <StoryPerson key={pubkey} pubkey={pubkey} enter={enter} onNextPerson={() => go(1)} onPrevPerson={() => go(-1)} />;
 }
 
-function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; onNextPerson: () => boolean; onPrevPerson: () => boolean }) {
+function StoryPerson({
+  pubkey,
+  enter,
+  onNextPerson,
+  onPrevPerson,
+}: {
+  pubkey: string;
+  /** すべって入る向き（1：右から・-1：左から・0：そのまま） */
+  enter: number;
+  onNextPerson: () => boolean;
+  onPrevPerson: () => boolean;
+}) {
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const insets = useSafeAreaInsets();
@@ -213,7 +247,9 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
   }
   const i = Math.min(index ?? 0, Math.max(0, stories.length - 1));
   const story = stories[i];
-  const [started, setStarted] = useState(() => Date.now());
+  // 見せられるようになったけむり（写真を読み終わったもの）の id。読み込み中は時間を進めない
+  const [ready, setReady] = useState<string | null>(null);
+  const isReady = !!story && ready === story.id;
   const [typing, setTyping] = useState(false);
   const [held, setHeld] = useState(false);
   const [reply, setReply] = useState("");
@@ -226,88 +262,164 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
   // 6 秒たつと上に開いた画面まで閉じていた
   const focused = useIsFocused();
   const paused = typing || sending || held || sheetOpen || !focused;
+  const replyInput = useRef<TextInput>(null);
+  const viewersOpener = useRef<(() => void) | null>(null);
   // 返事を打つあいだ、欄と絵文字の並びがキーボードに隠れないよう下をあける
   const keyboard = useKeyboardInset();
   const mine = pubkey === me;
 
   const next = () => {
-    if (i + 1 < stories.length) {
-      setIndex(i + 1);
-      setStarted(Date.now());
-    } else onNextPerson();
+    if (i + 1 < stories.length) setIndex(i + 1);
+    else onNextPerson();
   };
   const prev = () => {
     if (i === 0 && onPrevPerson()) return;
     setIndex(Math.max(0, i - 1));
-    setStarted(Date.now());
   };
 
+  // 見せられるようになってから「見た」にする（読み込み中に次へ送ったものは数えない）
   useEffect(() => {
-    if (!story) return;
+    if (!story || !isReady) return;
     markStorySeen(story.id);
     if (!mine) sendStoryView(story);
-  }, [story, mine]);
+  }, [story, isReady, mine]);
 
-  // 止めていたあいだの時間は数えない（止めた位置から続ける）
-  const pausedAt = useRef<number | null>(null);
+  // 次のけむりの写真を先に読んでおく（押したときにすぐ出るように）
   useEffect(() => {
-    if (paused) {
-      pausedAt.current ??= Date.now();
-      return;
-    }
-    if (pausedAt.current !== null) {
-      const d = Date.now() - pausedAt.current;
-      pausedAt.current = null;
-      setStarted((s) => s + d);
-    }
-  }, [paused]);
+    prefetchStories([stories[i + 1], stories[i + 2]]);
+  }, [stories, i]);
 
-  // 6 秒で次へ（返事を打っている・押しているあいだは止める）
+  // 写真が読めないまま止まり続けないよう、10 秒たったら進める
+  useEffect(() => {
+    if (!story || isReady) return;
+    const t = setTimeout(() => setReady(story.id), 10_000);
+    return () => clearTimeout(t);
+  }, [story, isReady]);
+
   const nextRef = useRef(next);
   const prevRef = useRef(prev);
   useEffect(() => {
     nextRef.current = next;
     prevRef.current = prev;
   });
-  useEffect(() => {
-    if (!story || paused) return;
-    const left = Math.max(300, STEP_MS - (Date.now() - started));
-    const t = setTimeout(() => nextRef.current(), left);
-    return () => clearTimeout(t);
-  }, [story, paused, started]);
 
-  // 下へはらうと閉じる・横にはらうと次・前の人へ
-  const [drag] = useState(() => new Animated.Value(0));
+  // 上の棒と時間：UI のスレッドで progress を 0 → 1 に伸ばし、伸びきったら次へ。
+  // 止めたら（押している・返事を打っている・上に画面がある）その位置で止め、続きから伸ばす
+  const progress = useSharedValue(0);
+  const storyId = story?.id;
+  const advance = (id: string) => {
+    if (id === storyId) nextRef.current();
+  };
+  const advanceRef = useRef(advance);
+  useEffect(() => {
+    advanceRef.current = advance;
+  });
+  const onFinished = (id: string) => advanceRef.current(id);
+  useEffect(() => {
+    cancelAnimation(progress);
+    progress.set(0);
+  }, [storyId, progress]);
+  const duration = story ? storyDuration(story) : 6000;
+  useEffect(() => {
+    if (!storyId || paused || !isReady) {
+      cancelAnimation(progress);
+      return;
+    }
+    const left = Math.max(60, duration * (1 - progress.get()));
+    progress.set(
+      withTiming(1, { duration: left, easing: Easing.linear }, (finished) => {
+        if (finished) runOnJS(onFinished)(storyId);
+      }),
+    );
+    return () => cancelAnimation(progress);
+  }, [storyId, paused, isReady, duration, progress]);
+
+  // はらう動き：下へ → 小さくなって閉じる、横へ → 次・前の人、上へ → 返事の欄（自分のけむりは見た人）
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  // 次・前の人へ移ってきたときは、その向きからすべって入る
+  const slide = useSharedValue(enter * 90);
+  useEffect(() => {
+    slide.set(withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic) }));
+  }, [slide]);
   const personRef = useRef({ onNextPerson, onPrevPerson });
   useEffect(() => {
     personRef.current = { onNextPerson, onPrevPerson };
   });
+  const swipeUpRef = useRef<() => void>(() => {});
+  // はらったすぐあとの「押した」は数えない（Web 版では、はらったあとに前・次の Pressable の押す知らせも届き、2 つ進んでいた）
+  const pannedAt = useRef(0);
+  const tapped = (fn: () => void) => () => {
+    if (Date.now() - pannedAt.current < 400) return;
+    fn();
+  };
+  useEffect(() => {
+    swipeUpRef.current = () => {
+      if (mine) viewersOpener.current?.();
+      else if (!story?.note) replyInput.current?.focus();
+    };
+  });
   const pan = useMemo(
     () =>
-      // 手の動きのときだけ personRef を読む（描くときには読まない）
+      // 手の動きのときだけ ref を読む（描くときには読まない）
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 16 || g.dy > 16,
-        onPanResponderGrant: () => setHeld(true),
+        // 前・次を押す場所（Pressable）が先に受け取っていても、指が動いたら引き取る（capture。でないと Web 版ではらえなかった）
+        onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 14 || Math.abs(g.dy) > 14,
+        onPanResponderGrant: () => {
+          markPanned(pannedAt);
+          setHeld(true);
+        },
         onPanResponderMove: (_, g) => {
-          if (g.dy > 0 && g.dy > Math.abs(g.dx)) drag.setValue(g.dy);
+          markPanned(pannedAt);
+          if (Math.abs(g.dy) > Math.abs(g.dx)) {
+            // 下へは指についてくる。上へは少しだけ（返事の欄を出す合図）
+            dragY.set(g.dy > 0 ? g.dy : g.dy / 4);
+            dragX.set(0);
+          } else {
+            // 横へは半分の重さでついてくる
+            dragX.set(g.dx / 2);
+            dragY.set(0);
+          }
         },
         onPanResponderRelease: (_, g) => {
+          markPanned(pannedAt);
           setHeld(false);
-          const vertical = g.dy > Math.abs(g.dx);
-          if (vertical && g.dy > 110) return goBack();
-          Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
-          if (vertical) return;
+          const vertical = Math.abs(g.dy) > Math.abs(g.dx);
+          if (vertical && g.dy > 110) {
+            // 小さくなりながら下へ抜けて閉じる
+            dragY.set(
+              withTiming(900, { duration: 180, easing: Easing.in(Easing.quad) }, (done) => {
+                if (done) runOnJS(goBack)();
+              }),
+            );
+            return;
+          }
+          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          if (vertical) {
+            if (g.dy < -60) swipeUpRef.current();
+            return;
+          }
           if (g.dx < -60) personRef.current.onNextPerson();
           else if (g.dx > 60) personRef.current.onPrevPerson();
         },
         onPanResponderTerminate: () => {
           setHeld(false);
-          Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
         },
       }),
-    [drag],
+    [dragX, dragY],
   );
+  const cardStyle = useAnimatedStyle(() => {
+    const down = Math.max(0, dragY.value);
+    return {
+      transform: [{ translateX: dragX.value + slide.value }, { translateY: dragY.value }, { scale: 1 - Math.min(down, 600) / 1500 }],
+      borderRadius: Math.min(down / 3, 28),
+      opacity: 1 - Math.min(down, 500) / 900 - Math.abs(slide.value) / 300,
+    };
+  });
 
   // パソコンでは ← → で前・次、スペースで止める
   useScreenWebKeys((e) => {
@@ -390,19 +502,26 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
 
   // 押しているあいだは、まわりの表示を隠して写真だけを見せる
   const chrome = { opacity: held ? 0 : 1 };
-  const opacity = drag.interpolate({ inputRange: [0, 300], outputRange: [1, 0.4], extrapolate: "clamp" });
+  // 公開のけむり・投稿から来たけむりは、DM でほかの人に送れる（Instagram の紙飛行機）
+  const shareable = !story.close;
+  const shareToDm = () => {
+    if (!canSign) return explainReadonly();
+    const id = story.note ?? story.id;
+    router.push({ pathname: "/dm-share", params: { note: id, ref: nip19.neventEncode({ id, author: pubkey }), author: pubkey } });
+  };
 
   return (
-    // Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた）
+    <View style={{ flex: 1, backgroundColor: "#000" }}>
+    {/* Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた） */}
     <Animated.View
-      style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom + keyboard, transform: [{ translateY: drag }], opacity }}
+      style={[{ flex: 1, backgroundColor: "#000", overflow: "hidden", paddingTop: insets.top + 6, paddingBottom: insets.bottom + keyboard }, cardStyle]}
       accessibilityLabel="けむり"
       {...pan.panHandlers}
     >
       {/* 黒い地の上なので、明るいテーマでもステータスバー（時刻・電池）は白で描く（上に開いた画面では元に戻す） */}
       {focused ? <StatusBar style="light" /> : null}
       <View style={chrome}>
-        <Progress count={stories.length} index={i} started={started} paused={paused} />
+        <Progress count={stories.length} index={i} progress={progress} />
         <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
           <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)}>
             <Avatar pubkey={pubkey} size={34} />
@@ -438,7 +557,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="前のけむり"
-            onPress={prev}
+            onPress={tapped(prev)}
             onLongPress={() => setHeld(true)}
             onPressOut={() => setHeld(false)}
             delayLongPress={220}
@@ -447,14 +566,19 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="次のけむり"
-            onPress={next}
+            onPress={tapped(next)}
             onLongPress={() => setHeld(true)}
             onPressOut={() => setHeld(false)}
             delayLongPress={220}
             className="flex-[2]"
           />
         </View>
-        <StoryBody story={story} />
+        <StoryBody key={story.id} story={story} onReady={() => setReady(story.id)} />
+        {story.image && !isReady ? (
+          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+            <ActivityIndicator color="#fff" accessibilityLabel="写真を読み込んでいます" />
+          </View>
+        ) : null}
       </View>
       {story.note ? (
         <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
@@ -462,7 +586,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
         </View>
       ) : mine ? (
         <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
-          <OwnBar story={story} />
+          <OwnBar story={story} openerRef={viewersOpener} />
         </View>
       ) : (
         <View style={chrome}>
@@ -487,6 +611,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
           ) : null}
           <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]">
             <TextInput
+              ref={replyInput}
               underlineColorAndroid="transparent"
               value={reply}
               onChangeText={setReply}
@@ -506,13 +631,21 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
                 <Icon name="send" size={18} tone="panel" />
               </Pressable>
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel="♥ を送る" disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
-                <Icon name="heart" size={24} color="#fff" />
-              </Pressable>
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel="♥ を送る" disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
+                  <Icon name="heart" size={24} color="#fff" />
+                </Pressable>
+                {shareable ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="このけむりを DM で送る" onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
+                    <Icon name="send" size={22} color="#fff" />
+                  </Pressable>
+                ) : null}
+              </>
             )}
           </View>
         </View>
       )}
     </Animated.View>
+    </View>
   );
 }

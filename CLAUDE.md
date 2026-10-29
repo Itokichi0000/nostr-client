@@ -1498,6 +1498,29 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「今夜 21 時」「明日の朝 9 時」の時刻でよいか
 - DM のスターのボタンの絵（バッジの形）がわかりやすいか。星の絵はアイコンにないので、バッジを使った
 
+
+### 10-56. けむりをなめらかに・広場を一目でわかるように（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「ストーリー周りの実装・UI を改善。アプリ全体をもっとサクサクぬるぬる」「上のタイマーの動きがカクカク」「インスタなどを見て勉強して」、途中で足された「広場で、だれがどんなことを呟いて、共通の話題は何かを一目でわかるように」。内容は README の「けむり（ストーリー）をなめらかに・広場を一目でわかるように」。ライブラリは足していない。
+
+- けむりを見る画面（`app/story/[pubkey].tsx`）：上の棒は `Segment`（Reanimated の `useAnimatedStyle` で scaleX、`transformOrigin: "left"`）。時間は `progress`（shared value）を `withTiming` で 0 → 1 にし、終わったら `runOnJS` で次へ。止めるときは `cancelAnimation`、続きは残りの時間で。`setInterval` で描き直す形に戻さない
+- 写真のけむりは `StoryBody` の `onReady`（expo-image の onLoad・onError）を待ってから時間を進める。見せる長さ・先に読むのは `components/story/storyTiming.ts`（`storyDuration`・`prefetchStories`）
+- はらう動きは PanResponder ＋ Reanimated（`dragX`・`dragY`・`slide`）。Web 版では前・次の Pressable の押す知らせも届くので、はらったすぐあと（400 ミリ秒）の押すは数えない（`tapped`）。引き取りは `onMoveShouldSetPanResponderCapture`
+- 一覧の写真のふわっと出す長さは `lib/imageFade.ts` の `IMAGE_FADE_MS`（アイコン・絵文字は 0 のまま）
+- 広場：`components/plaza/PlazaDigest.tsx`（`TopicCards`・`PlazaOverview`）。カードの読み上げは「話題 N人。名前：ひとこと／…」で始める（自動の確認がこれで探す）。看板（`TopicSign`）は輪の人を 3 人まで
+
+同じ不具合を作らないための決まり：
+
+- Reanimated の shared value を、React Compiler が見る場所（effect・useMemo の中の関数）で書き換えるときは `.set()`・`.get()` を使う（`.value =` は lint の react-hooks/immutability で止まる）
+- ずっと伸び続ける・動き続けるものを `setInterval` ＋ state で描き直さない（10 回/秒でもカクついて見え、描き直しも増える）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`xvfb-run -a npm run e2e:desktop`。足した自動の確認：「けむりを見る：上の棒がなめらかに伸び、押しているあいだは止まる・上へはらうと返事の欄・紙飛行機」「広場：話題のカードと一覧」。見回り（`TOUR_PLAZA=1`）に「広場のようす」を足した
+
+【要確認】：
+
+- iPhone で、上の棒がなめらかに伸びるか。はらって閉じる・次の人へすべる動きが指に合っているか（確かめたのは Web 版だけ）
+- 文字だけのけむりの長さ（5〜12 秒）でよいか
+- 広場の話題のカードが、スマホでは広場を少し隠す。たたむボタン（⌃）でよいか、初めからたたんでおくか
+
 ---
 
 ## 付録A 画面の見本（HTML）
