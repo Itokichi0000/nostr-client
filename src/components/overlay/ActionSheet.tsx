@@ -11,7 +11,7 @@ import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { useTopHost } from "./hostStack";
-import { PopIn, PressGlow, usePressGlow } from "../motion";
+import { PopIn, PressGlow, SPRING, usePressGlow } from "../motion";
 import { Txt, type Tone } from "../Txt";
 
 export type SheetItem = {
@@ -95,8 +95,11 @@ function useSheetDrag(open: boolean) {
           }
         },
         onPanResponderRelease: (_e, g) => {
+          const felt = armed.current;
           armed.current = false;
+          // はじいて閉じたとき（境目の手前）も「コトッ」
           if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
+            if (!felt) feedback.snap();
             y.set(withTiming(600, { duration: 170 }));
             // 閉じたら元の位置に戻しておく（次に開いたとき、1 コマだけ下にずれて見えないように）
             setTimeout(() => {
@@ -104,12 +107,12 @@ function useSheetDrag(open: boolean) {
               y.set(0);
             }, 150);
           } else {
-            y.set(withSpring(0, { damping: 16, stiffness: 300 }));
+            y.set(withSpring(0, SPRING.settle));
           }
         },
         onPanResponderTerminate: () => {
           armed.current = false;
-          y.set(withSpring(0, { damping: 16, stiffness: 300 }));
+          y.set(withSpring(0, SPRING.settle));
         },
       }),
     [y],
@@ -141,7 +144,12 @@ function SheetRow({ item }: { item: SheetItem }) {
       }}
     >
       <PressGlow glow={glow.glow} radius={14} />
-      {item.icon ? <Icon name={item.icon} size={20} tone={item.tone ?? "fg"} /> : null}
+      {/* 絵は View で包む（Web 版では、包んでいない svg の上に、押したときの地が描かれる） */}
+      {item.icon ? (
+        <View>
+          <Icon name={item.icon} size={20} tone={item.tone ?? "fg"} />
+        </View>
+      ) : null}
       <View className="flex-1 gap-[2px]">
         <Txt tone={item.tone ?? "fg"} className="text-[15px]">
           {item.label}

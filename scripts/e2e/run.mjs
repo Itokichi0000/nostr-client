@@ -660,8 +660,9 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
+  // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
   for (const label of ["編集", "ブックマーク"])
-    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`マイページに「${label}」が出ていない`);
+    await until(async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0, `マイページに「${label}」が出ていない`);
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
   return page;
@@ -1379,7 +1380,7 @@ test("＋ を長押しするとすぐ ❤️、もう一度長押しすると取
   return page;
 });
 
-test("手ざわり：いいねは届くのを待たずに押した瞬間に手ごたえ、ボタンは沈んでばねで戻る、メニューは下へはらって閉じる、タブの並べ替えはカチッ", async () => {
+test("手ざわり：いいねは届くのを待たずに押した瞬間に手ごたえ（届くまでは淡く）、ボタンは沈んでばねで戻る、メニューは下へはらって閉じる、タブの並べ替えはカチッ", async () => {
   const me = user("e2e-feel");
   const author = user("e2e-feel-author");
   await profile(author);
@@ -1399,8 +1400,15 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   const right = await feels();
   if (!right.includes("pop")) throw new Error(`押した瞬間に「付けた」の手ごたえがない（${right.join(",")}）`);
   if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0) throw new Error("リレーが黙っているのに、もう届いている（確かめになっていない）");
+  // リレーが受け取るまでは、付けたスタンプを淡く出す（押した瞬間に足しただけ）。受け取ったら濃くなる
+  const chip = page.getByLabel(/^♥ 1件、自分も反応済み/).filter({ visible: true }).first();
+  const faint = () => chip.evaluate((el) => [...el.querySelectorAll("*")].some((e) => { const o = Number(getComputedStyle(e).opacity); return o > 0.3 && o < 0.6; }));
+  await chip.waitFor();
+  await sleep(800);
+  if (!(await faint())) throw new Error("リレーが受け取る前なのに、スタンプが淡くない（届いたように見える）");
   // 届くのはつなぎ直してから（10-25 章）。届いたあとに「付けた」をもう一度返さない
   await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0, "つなぎ直したあとも、いいねが届かない", 30_000);
+  await until(async () => !(await faint()), "リレーが受け取っても、スタンプが淡いまま", 5000);
   if ((await feels()).filter((f) => f === "pop").length !== 1) throw new Error(`届いたあとにも手ごたえを返した（${(await feels()).join(",")}）`);
 
   // 「その他の操作」のメニュー：少し引いただけでは閉じず、境目を越えて離すと閉じる（越えた瞬間に「コトッ」）
@@ -1434,7 +1442,8 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   await page.mouse.down();
   await sleep(200);
   const sunk = await scaleOf();
-  if (!(sunk < 0.97)) throw new Error(`押しているのにボタンが沈まない（${sunk}）`);
+  // 押したときの大きさは 0.97（components/motion.tsx の MOTION.press）
+  if (!(sunk < 0.985)) throw new Error(`押しているのにボタンが沈まない（${sunk}）`);
   const outer = await button.boundingBox();
   if (Math.abs(outer.width - box.width) > 0.5) throw new Error("押せる範囲まで縮んだ");
   await page.mouse.up();
@@ -3037,8 +3046,8 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   const look = () =>
     page.evaluate(() => {
       const btn = document.querySelector('[aria-label^="返信 "]');
-      // ボタンの中は、ばねで沈む包み（Animated.View）→ 見た目（ActionFace）
-      const face = btn?.firstElementChild?.firstElementChild;
+      // ボタンの中は、ばねで沈む包み → 届くまで淡くする包み（Pending）→ 見た目（ActionFace）
+      const face = btn?.firstElementChild?.firstElementChild?.firstElementChild;
       const bg = face ? getComputedStyle(face).backgroundColor : "";
       let card = btn;
       while (card && !(getComputedStyle(card).borderLeftWidth === "5px")) card = card.parentElement;

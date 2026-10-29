@@ -3,7 +3,7 @@ import { type PressableProps, type StyleProp, type ViewStyle } from "react-nativ
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "./icons/Icon";
-import { Squish } from "./motion";
+import { MOTION, Squish } from "./motion";
 import { Txt } from "./Txt";
 
 type Variant =
@@ -39,7 +39,7 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      to={disabled ? 1 : size === "lg" ? 0.965 : 0.94}
+      to={disabled ? 1 : MOTION.press}
       style={[{ opacity: disabled ? 0.45 : 1 }, style]}
       faceStyle={({ pressed }) => ({
         // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）

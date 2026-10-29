@@ -8,7 +8,7 @@ import { Avatar } from "@/components/Avatar";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { RowPress, Squish } from "@/components/motion";
+import { MOTION, RowPress, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
@@ -61,7 +61,7 @@ function CardAction({ icon, label, onPress }: { icon: IconName; label: string; o
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      to={0.93}
+      to={MOTION.press}
       style={{ flex: 1 }}
       faceStyle={({ pressed }) => ({ height: 64, alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 16, backgroundColor: pressed ? colors.line : colors.chip })}
     >

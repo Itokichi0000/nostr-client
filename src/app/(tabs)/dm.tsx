@@ -35,6 +35,7 @@ import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
 import { Handle } from "@/components/Handle";
 import { readableRefs } from "@/lib/content";
@@ -378,67 +379,70 @@ export default function DmListScreen() {
           </View>
         ) : null}
         <DashedLine />
-        <ListGuard>
-          <FlashList
-            maxItemsInRecyclePool={RECYCLE_POOL}
-            ref={listRef}
-            data={conversations}
-            maintainVisibleContentPosition={{ disabled: true }}
-            // 会話を探しているときも、1 回で会話を開けるように。すべらせるとキーボードをしまう
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            refreshControl={
-              canSign ? (
-                <RefreshControl
-                  refreshing={pulled}
-                  onRefresh={() => {
-                    feedback.snap();
-                    // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
-                    setPulled(true);
-                    retryDms();
-                    setTimeout(() => setPulled(false), 1200);
-                  }}
-                  tintColor={colors.accent}
-                  colors={[colors.accent]}
-                  progressBackgroundColor={colors.panel}
-                />
-              ) : undefined
-            }
-            keyExtractor={(c) => c.peer}
-            renderItem={({ item }) => (
-              <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
-            )}
-            ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
-              <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
-            )}
-            ListFooterComponent={<LoadOlderDms />}
-            ListEmptyComponent={
-              canSign ? (
-                settled ? (
-                  relayCount === 0 ? (
-                    <NoRelayState />
-                  ) : search.trim() ? (
-                    <EmptyState title="見つかりませんでした" body="名前か、最後のメッセージの言葉で探せます" />
+        <View className="flex-1">
+          <ListGuard>
+            <FlashList
+              maxItemsInRecyclePool={RECYCLE_POOL}
+              ref={listRef}
+              data={conversations}
+              maintainVisibleContentPosition={{ disabled: true }}
+              // 会話を探しているときも、1 回で会話を開けるように。すべらせるとキーボードをしまう
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              refreshControl={
+                canSign ? (
+                  <RefreshControl
+                    refreshing={pulled}
+                    onRefresh={() => {
+                      feedback.refresh();
+                      // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
+                      setPulled(true);
+                      retryDms();
+                      setTimeout(() => setPulled(false), 1200);
+                    }}
+                    tintColor={refreshTint(colors.accent)}
+                    colors={[colors.accent]}
+                    progressBackgroundColor={colors.panel}
+                  />
+                ) : undefined
+              }
+              keyExtractor={(c) => c.peer}
+              renderItem={({ item }) => (
+                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
+              )}
+              ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
+                <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
+              )}
+              ListFooterComponent={<LoadOlderDms />}
+              ListEmptyComponent={
+                canSign ? (
+                  settled ? (
+                    relayCount === 0 ? (
+                      <NoRelayState />
+                    ) : search.trim() ? (
+                      <EmptyState title="見つかりませんでした" body="名前か、最後のメッセージの言葉で探せます" />
+                    ) : (
+                      <EmptyState
+                        title="メッセージはまだありません"
+                        body="相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません"
+                        action={composing ? undefined : { label: "メッセージを書く", icon: "edit", onPress: () => setComposing(true) }}
+                      />
+                    )
                   ) : (
-                    <EmptyState
-                      title="メッセージはまだありません"
-                      body="相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません"
-                      action={composing ? undefined : { label: "メッセージを書く", icon: "edit", onPress: () => setComposing(true) }}
-                    />
+                    <SkeletonRows count={5} />
                   )
                 ) : (
-                  <SkeletonRows count={5} />
+                  <EmptyState
+                    title="DM は署名方式でログインすると使えます"
+                    body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
+                    action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
+                  />
                 )
-              ) : (
-                <EmptyState
-                  title="DM は署名方式でログインすると使えます"
-                  body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
-                  action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
-                />
-              )
-            }
-          />
-        </ListGuard>
+              }
+            />
+          </ListGuard>
+          <RefreshSmoke refreshing={pulled} />
+        </View>
       </Window>
     </View>
   );

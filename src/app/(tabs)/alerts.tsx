@@ -36,6 +36,7 @@ import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
@@ -364,83 +365,85 @@ export default function AlertsScreen() {
         </FadeEdge>
         <PendingReminders />
         <DashedLine />
-        <ListGuard>
-          <FlashList
-            maxItemsInRecyclePool={RECYCLE_POOL}
-            ref={listRef}
-            data={list}
-            maintainVisibleContentPosition={{ disabled: true }}
-            refreshControl={
-              <RefreshControl
-                refreshing={pulled && !ready}
-                onRefresh={() => {
-                  // 引っぱって、更新が始まる位置を越えた：コトッ
-                  feedback.snap();
-                  setPulled(true);
-                  refreshAlerts();
-                  // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
-                  // リレーが応えないまま時間切れになったときは、そのことを知らせる
-                  let unsubscribe = () => {};
-                  const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
-                  const timer = setTimeout(() => {
-                    done();
-                    failed();
-                  }, 10_000);
-                  const done = () => {
-                    unsubscribe();
-                    clearTimeout(timer);
-                    setPulled(false);
-                  };
-                  unsubscribe = useAlertsStore.subscribe((st) => {
-                    if (!st.ready) return;
-                    done();
-                    if (st.timedOut) failed();
-                  });
-                  if (useAlertsStore.getState().ready) done();
-                }}
-                tintColor={colors.accent}
-              />
-            }
-            keyExtractor={(i) => i.key}
-            extraData={sections}
-            renderItem={({ item }) => (
-              <>
-                {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
-                <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
-              </>
-            )}
-            ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
-              // 見出しの前には線を引かない
-              trailingItem && sections.has(trailingItem.key) ? null : (
-                <DashedLine
-                  inset={72}
-                  tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
+        <View className="flex-1">
+          <ListGuard>
+            <FlashList
+              maxItemsInRecyclePool={RECYCLE_POOL}
+              ref={listRef}
+              data={list}
+              maintainVisibleContentPosition={{ disabled: true }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pulled && !ready}
+                  onRefresh={() => {
+                    feedback.refresh();
+                    setPulled(true);
+                    refreshAlerts();
+                    // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
+                    // リレーが応えないまま時間切れになったときは、そのことを知らせる
+                    let unsubscribe = () => {};
+                    const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
+                    const timer = setTimeout(() => {
+                      done();
+                      failed();
+                    }, 10_000);
+                    const done = () => {
+                      unsubscribe();
+                      clearTimeout(timer);
+                      setPulled(false);
+                    };
+                    unsubscribe = useAlertsStore.subscribe((st) => {
+                      if (!st.ready) return;
+                      done();
+                      if (st.timedOut) failed();
+                    });
+                    if (useAlertsStore.getState().ready) done();
+                  }}
+                  tintColor={refreshTint(colors.accent)}
                 />
-              )
-            }
-            ListEmptyComponent={
-              ready ? (
-                relayCount === 0 && filter === "all" ? (
-                  <NoRelayState />
-                ) : (
-                  <EmptyState
-                    title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
-                    body={
-                      filter === "keyword"
-                        ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
-                        : filter === "post"
-                          ? "プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます"
-                          : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
-                    }
-                    action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
+              }
+              keyExtractor={(i) => i.key}
+              extraData={sections}
+              renderItem={({ item }) => (
+                <>
+                  {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
+                  <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
+                </>
+              )}
+              ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
+                // 見出しの前には線を引かない
+                trailingItem && sections.has(trailingItem.key) ? null : (
+                  <DashedLine
+                    inset={72}
+                    tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
                   />
                 )
-              ) : (
-                <SkeletonRows count={6} />
-              )
-            }
-          />
-        </ListGuard>
+              }
+              ListEmptyComponent={
+                ready ? (
+                  relayCount === 0 && filter === "all" ? (
+                    <NoRelayState />
+                  ) : (
+                    <EmptyState
+                      title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                      body={
+                        filter === "keyword"
+                          ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                          : filter === "post"
+                            ? "プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます"
+                            : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                      }
+                      action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
+                    />
+                  )
+                ) : (
+                  <SkeletonRows count={6} />
+                )
+              }
+            />
+          </ListGuard>
+          <RefreshSmoke refreshing={pulled && !ready} />
+        </View>
       </Window>
     </View>
   );

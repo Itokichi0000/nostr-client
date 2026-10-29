@@ -30,6 +30,7 @@ import { Txt } from "./Txt";
 import { expirationOf } from "./note/NoteExtras";
 import { useNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
+import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
@@ -359,11 +360,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <RefreshControl
               refreshing={feed.refreshing}
               onRefresh={() => {
-                // 引っぱって、更新が始まる位置を越えた：コトッ
-                feedback.snap();
+                feedback.refresh();
                 feed.refresh();
               }}
-              tintColor={colors.accent}
+              tintColor={refreshTint(colors.accent)}
               colors={[colors.accent]}
               progressBackgroundColor={colors.panel}
             />
@@ -396,6 +396,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           }
         />
       </ListGuard>
+      <RefreshSmoke refreshing={feed.refreshing} />
       {markIndex >= 3 && !jumped && !markSeen ? (
         // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
         <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>

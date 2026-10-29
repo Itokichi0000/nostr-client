@@ -3,7 +3,6 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
-import Animated from "react-native-reanimated";
 
 import { feedback } from "@/lib/feedback";
 import { useNow } from "@/lib/clock";
@@ -19,9 +18,10 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
+import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
-import { PressGlow, usePressGlow, useSquish } from "../motion";
+import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
@@ -226,6 +226,7 @@ function Action({
   bump = false,
   count,
   active = false,
+  pending = false,
   onPress,
   onLongPress,
   a11y,
@@ -240,6 +241,8 @@ function Action({
   count?: string;
   /** 自分が済ませた（リポスト済み・Zap 済みなど） */
   active?: boolean;
+  /** 押したけれど、まだ済んでいない（リレーが受け取る前・払っている最中）。淡く出す */
+  pending?: boolean;
   onPress?: () => void;
   onLongPress?: () => void;
   a11y: string;
@@ -249,7 +252,7 @@ function Action({
   // パソコンではマウスを乗せたときにも色を付ける
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
-  const squish = useSquish(0.8);
+  const squish = useSquish(MOTION.pressIcon);
   // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。ほかの形は詰めて並べる（行の側で間をあける）
   const grow = look === "simple" && kind !== "more";
   return (
@@ -268,9 +271,11 @@ function Action({
         delayLongPress={300}
       >
         {({ pressed }) => (
-          <Animated.View style={squish.style}>
-            <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />
-          </Animated.View>
+          <SquishView style={squish.style}>
+            <Pending on={pending}>
+              <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />
+            </Pending>
+          </SquishView>
         )}
       </Pressable>
     </View>
@@ -296,7 +301,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
         .map(([label, n]) => {
           const others = Object.hasOwn(s.emojiBy, label) ? s.emojiBy[label].filter((p) => p !== me) : [];
           const isMine = Object.hasOwn(s.mine, label);
-          return { label, n, url: s.emojiUrls[label], mine: isMine, by: isMine && me ? [me, ...others] : others };
+          // 自分のリアクションは、リレーが受け取ると id が付く（それまでは押した瞬間に足しただけ）
+          return { label, n, url: s.emojiUrls[label], mine: isMine, pending: isMine && !s.mine[label].id, by: isMine && me ? [me, ...others] : others };
         }),
     [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
   );
@@ -331,13 +337,17 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
   const look = usePrefs((p) => p.actionStyle);
+  // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
+  const zapping = useZapPending(event.id);
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const reactGlyph =
     mine.length > 0 ? (
       <View className="flex-row items-center gap-[2px]">
         {mine.slice(-2).map((l) => (
-          <ReactionGlyph key={l} label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
+          <Pending key={l} on={!s.mine[l]?.id}>
+            <ReactionGlyph label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
+          </Pending>
         ))}
         <Icon name="plus" size={13} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.6} />
       </View>
@@ -364,6 +374,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
         bump={s.repostedByMe}
+        pending={s.repostedByMe && !s.myRepostId}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
@@ -390,6 +401,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.zapSats ? compactNumber(s.zapSats) : undefined}
         active={s.zappedByMe || s.zapSats > 0}
         bump={s.zappedByMe}
+        pending={zapping}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}

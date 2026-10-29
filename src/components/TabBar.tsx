@@ -1,7 +1,7 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PanResponder, Pressable, View } from "react-native";
+import { PanResponder, Platform, Pressable, View, type ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,7 +17,7 @@ import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
 import { explainReadonly } from "./note/noteMenu";
 import { Icon, type IconName } from "./icons/Icon";
-import { Bump, SINK, RELEASE, Squish } from "./motion";
+import { Bump, MOTION, RELEASE, SINK, SPRING, Squish } from "./motion";
 import { Txt } from "./Txt";
 
 /** 下のメニューのタブ（ルート名 → 表示）。並びは prefs.tabOrder */
@@ -35,7 +35,7 @@ export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?
     <Squish
       accessibilityRole="button"
       accessibilityLabel="投稿する（のろしを上げる）"
-      to={0.88}
+      to={MOTION.pressIcon}
       onPress={() => {
         feedback.press();
         onPress();
@@ -56,29 +56,39 @@ export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?
   );
 }
 
-/** 場所をあける・戻るときのばね */
-const SLIDE = { damping: 18, stiffness: 300, mass: 0.7 };
-/** 持ち上げる・置くときのばね（少し弾む） */
-const LIFT = { damping: 12, stiffness: 320, mass: 0.6 };
+
+/** 選んでいるタブの淡い地。選ぶと、ばねで横に広がりながら濃くなる（ぱっと切り替わらない） */
+function SelectPillNative({ on }: { on: boolean }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const v = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    v.set(reduced ? (on ? 1 : 0) : on ? withSpring(1, SPRING.release) : withTiming(0, { duration: 160 }));
+  }, [on, reduced, v]);
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, v.get()), transform: [{ scaleX: 0.6 + 0.4 * v.get() }] }));
+  return <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 16, backgroundColor: colors.soft }, style]} />;
+}
 
 /**
  * タブの中身。持ち上げたタブは指について動き、ほかのタブはばねで横にずれて場所をあける。押すと沈み、選ぶと小さく弾む。
  * 並べ替えが決まった（dragging が false になった）ときは、新しい位置からすぐに描く（ばねで動かすと、前の位置から余計にすべる）
  */
-function TabFace({ shift, lifted, dragging, focused, pressed, children }: { shift: number; lifted: boolean; dragging: boolean; focused: boolean; pressed: boolean; children: ReactNode }) {
+type TabFaceProps = { shift: number; lifted: boolean; dragging: boolean; focused: boolean; pressed: boolean; children: ReactNode };
+
+function TabFaceNative({ shift, lifted, dragging, focused, pressed, children }: TabFaceProps) {
   const reduced = useReducedMotion();
   const x = useSharedValue(shift);
   const up = useSharedValue(lifted ? 1 : 0);
   const sink = useSharedValue(1);
   useEffect(() => {
-    x.set(lifted || !dragging || reduced ? shift : withSpring(shift, SLIDE));
+    x.set(lifted || !dragging || reduced ? shift : withSpring(shift, SPRING.slide));
   }, [shift, lifted, dragging, reduced, x]);
   useEffect(() => {
-    up.set(reduced ? (lifted ? 1 : 0) : withSpring(lifted ? 1 : 0, LIFT));
+    up.set(reduced ? (lifted ? 1 : 0) : withSpring(lifted ? 1 : 0, SPRING.lift));
   }, [lifted, reduced, up]);
   // 押しているあいだ沈む（持ち上げたら戻す）
   useEffect(() => {
-    if (!reduced) sink.set(pressed && !lifted ? withTiming(0.88, SINK) : withSpring(1, RELEASE));
+    if (!reduced) sink.set(pressed && !lifted ? withTiming(MOTION.pressIcon, SINK) : withSpring(1, RELEASE));
   }, [pressed, lifted, reduced, sink]);
   const move = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }, { translateY: -6 * up.get() }, { scale: 1 + 0.1 * up.get() }] }));
   const squish = useAnimatedStyle(() => ({ transform: [{ scale: sink.get() }] }));
@@ -92,6 +102,71 @@ function TabFace({ shift, lifted, dragging, focused, pressed, children }: { shif
     </Animated.View>
   );
 }
+
+/** 離したときの戻り方（少しだけ行きすぎて戻る。SPRING とだいたい同じ） */
+const WEB_SPRING = "cubic-bezier(0.34, 1.45, 0.64, 1)";
+
+/**
+ * Web 版（Mac アプリも）のタブの動き。ブラウザの CSS の transition で動かす。下のメニューはいつも見えていて、
+ * 通知の数が届くたびに描き直されるので、Reanimated にすると忙しさが 6% → 13% に増えた（npm run soak）
+ */
+function TabFaceWeb({ shift, lifted, dragging, pressed, children }: TabFaceProps) {
+  const reduced = useReducedMotion();
+  // 持ち上げたタブは指についてくる（遅らせない）。並べ替えが決まったら、新しい位置からすぐに描く
+  const slide = !reduced && dragging && !lifted;
+  const outer = {
+    alignItems: "center",
+    gap: 3,
+    transform: [{ translateX: shift }, { translateY: lifted ? -6 : 0 }, { scale: lifted ? 1.1 : 1 }],
+    transitionProperty: slide ? "transform" : undefined,
+    transitionDuration: "260ms",
+    transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+  } as unknown as ViewStyle;
+  const down = pressed && !lifted;
+  const inner = {
+    alignItems: "center",
+    gap: 3,
+    transform: [{ scale: down && !reduced ? MOTION.pressIcon : 1 }],
+    transitionProperty: reduced ? undefined : "transform",
+    transitionDuration: down ? `${MOTION.sinkMs}ms` : "420ms",
+    transitionTimingFunction: down ? "ease-out" : WEB_SPRING,
+  } as unknown as ViewStyle;
+  return (
+    <View style={outer}>
+      <View style={inner}>{children}</View>
+    </View>
+  );
+}
+
+function SelectPillWeb({ on }: { on: boolean }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  return (
+    <View
+      pointerEvents="none"
+      style={
+        {
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: 0,
+          borderRadius: 16,
+          backgroundColor: colors.soft,
+          opacity: on ? 1 : 0,
+          transform: [{ scaleX: on ? 1 : 0.6 }],
+          transitionProperty: reduced ? undefined : "opacity, transform",
+          transitionDuration: on ? "380ms" : "160ms",
+          transitionTimingFunction: on ? WEB_SPRING : "ease-out",
+        } as unknown as ViewStyle
+      }
+    />
+  );
+}
+
+/** iPhone・Android は Reanimated（画面の側で動く）、Web 版は CSS の transition */
+const TabFace = Platform.OS === "web" ? TabFaceWeb : TabFaceNative;
+const SelectPill = Platform.OS === "web" ? SelectPillWeb : SelectPillNative;
 
 /** 持ち上げたタブを、いまの指の位置（持ち上げたところからの横のずれ）で落とすと何番目になるか */
 export function dropIndex(from: number, dx: number, width: number, count: number): number {
@@ -277,18 +352,22 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               <TabFace shift={shift} lifted={isLifted} dragging={!!drag} focused={focused} pressed={pressed}>
                 {/* 選んでいるタブは、アイコンの後ろに淡いオレンジの丸い地を敷く */}
                 <View
-                  className={`h-[32px] w-[52px] items-center justify-center rounded-full ${focused || isLifted ? "bg-soft" : ""}`}
+                  className="h-[32px] w-[52px] items-center justify-center rounded-full"
                   style={isLifted ? { boxShadow: "0 6px 16px rgba(60,30,90,0.22)" } : undefined}
                 >
-                  {tab.icon === "avatar" ? (
-                    me ? (
-                      <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
+                  <SelectPill on={focused || isLifted} />
+                  {/* Web 版では、absolute の地が、包んでいない絵（svg）の上に描かれるので、View で包んで地の上に出す */}
+                  <View>
+                    {tab.icon === "avatar" ? (
+                      me ? (
+                        <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
+                      ) : (
+                        <Icon name="user" size={25} tone={focused ? "accent" : "sub"} />
+                      )
                     ) : (
-                      <Icon name="user" size={25} tone={focused ? "accent" : "sub"} />
-                    )
-                  ) : (
-                    <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
-                  )}
+                      <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
+                    )}
+                  </View>
                   {badge ? (
                     <View className="absolute left-[30px] top-[-3px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
                       {/* 小さな赤い丸に収める（文字を大きくする設定で、数が丸からはみ出していた） */}

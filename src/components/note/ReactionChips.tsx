@@ -15,7 +15,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "../Avatar";
-import { Burst, Squish } from "../motion";
+import { Burst, MOTION, Pending, Squish } from "../motion";
 import { Txt } from "../Txt";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
@@ -52,6 +52,8 @@ export type ReactionItem = {
   url?: string;
   /** 自分も押した */
   mine: boolean;
+  /** 自分が押したけれど、まだリレーが受け取っていない（淡く出す） */
+  pending?: boolean;
   /** 押した人（自分が押していれば先頭に自分） */
   by: string[];
 };
@@ -67,14 +69,17 @@ type Props = {
   onPress: (label: string) => void;
 };
 
-const a11yOf = (it: ReactionItem) => `${it.label} ${it.n}件${it.mine ? "、自分も反応済み。押すと取り消し" : "。押すと同じ絵文字で反応"}`;
+const a11yOf = (it: ReactionItem) =>
+  `${it.label} ${it.n}件${it.mine ? `、自分も反応済み${it.pending ? "（リレーに届くのを待っています）" : ""}。押すと取り消し` : "。押すと同じ絵文字で反応"}`;
 
 /** 押した瞬間に弾む（自分のものだけ） */
 function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size: number }) {
   const { colors } = useTheme();
   return (
     <Burst play={it.mine} fresh={it.mine && justReacted(eventId)} color={colors.accent}>
-      <ReactionGlyph label={glyphLabel(it.label)} url={it.url} size={size} />
+      <Pending on={!!it.pending}>
+        <ReactionGlyph label={glyphLabel(it.label)} url={it.url} size={size} />
+      </Pending>
     </Burst>
   );
 }
@@ -100,7 +105,7 @@ function Squares({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap gap-[5px]">
       {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.86}>
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}>
             <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
             <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
@@ -119,7 +124,7 @@ function Bubbles({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap" style={{ gap: 9, paddingTop: 5, paddingRight: 4 }}>
       {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.84}>
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View
             className="items-center justify-center rounded-full"
             style={{
@@ -167,7 +172,7 @@ function Faces({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap gap-[6px]">
       {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.88}>
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View className={`h-[36px] flex-row items-center gap-[6px] rounded-full pl-[6px] pr-[10px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}>
             <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
             {it.by.length > 0 ? <FaceStack pubkeys={it.by.slice(0, 3)} size={22} /> : null}

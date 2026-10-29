@@ -22,6 +22,7 @@ import { Icon } from "@/components/icons/Icon";
 import { openSheet, useSheetOpen } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
+import { SPRING } from "@/components/motion";
 import { StoryBody } from "@/components/story/StoryBody";
 import { prefetchStories, storyDuration } from "@/components/story/storyTiming";
 import { Txt } from "@/components/Txt";
@@ -399,9 +400,18 @@ function StoryPerson({
         onPanResponderRelease: (_, g) => {
           markPanned(pannedAt);
           setHeld(false);
+          // はじいて境目の手前で決まったときは、ここで「コトッ」を返す（越えていれば、もう返している）
+          const felt = crossed.current !== null;
           crossed.current = null;
+          const go = (fn: () => void) => {
+            if (!felt) feedback.snap();
+            fn();
+          };
           const vertical = Math.abs(g.dy) > Math.abs(g.dx);
-          if (vertical && g.dy > 110) {
+          // 指をはじいた速さも見る（短く速くはらっても、閉じる・次の人へ移る）
+          const flick = (d: number, v: number) => Math.abs(d) > 30 && Math.abs(v) > 0.8 && Math.sign(d) === Math.sign(v);
+          if (vertical && (g.dy > 110 || (g.dy > 0 && flick(g.dy, g.vy)))) {
+            if (!felt) feedback.snap();
             // 小さくなりながら下へ抜けて閉じる
             dragY.set(
               withTiming(900, { duration: 180, easing: Easing.in(Easing.quad) }, (done) => {
@@ -410,20 +420,20 @@ function StoryPerson({
             );
             return;
           }
-          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
-          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          dragY.set(withSpring(0, SPRING.settle));
+          dragX.set(withSpring(0, SPRING.settle));
           if (vertical) {
-            if (g.dy < -60) swipeUpRef.current();
+            if (g.dy < -60 || (g.dy < 0 && flick(g.dy, g.vy))) go(() => swipeUpRef.current());
             return;
           }
-          if (g.dx < -60) personRef.current.onNextPerson();
-          else if (g.dx > 60) personRef.current.onPrevPerson();
+          if (g.dx < -60 || (g.dx < 0 && flick(g.dx, g.vx))) go(() => personRef.current.onNextPerson());
+          else if (g.dx > 60 || (g.dx > 0 && flick(g.dx, g.vx))) go(() => personRef.current.onPrevPerson());
         },
         onPanResponderTerminate: () => {
           setHeld(false);
           crossed.current = null;
-          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
-          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          dragY.set(withSpring(0, SPRING.settle));
+          dragX.set(withSpring(0, SPRING.settle));
         },
       }),
     [dragX, dragY],

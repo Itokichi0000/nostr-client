@@ -81,7 +81,7 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
         <RefreshControl
           refreshing={feed.refreshing}
           onRefresh={() => {
-            feedback.snap();
+            feedback.refresh();
             feed.refresh();
           }}
           tintColor={colors.accent}

@@ -198,9 +198,16 @@ export const feedback = {
   thud() {
     feel("thud");
   },
-  /** 境目を越えた（引っぱって更新が始まる位置・はらって閉じる・次の人へ移る） */
+  /** 境目を越えた（はらって閉じる・次の人へ移る・並べ替えで置いた） */
   snap() {
     feel("snap");
+  },
+  /**
+   * 引っぱって更新が始まった。iPhone は、引っぱって更新の部品（UIRefreshControl）が自分で震えるので重ねない。
+   * Android の部品は震えないので、ここで「コトッ」
+   */
+  refresh() {
+    if (Platform.OS !== "ios") feel("snap");
   },
   /** 送った（投稿・DM を押した瞬間）：軽い手ごたえと、送った音 */
   send() {

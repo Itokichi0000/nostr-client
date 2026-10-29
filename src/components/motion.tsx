@@ -1,6 +1,6 @@
 // 動き：開くときに浮き上がる・押すと沈んでばねで戻る・押した行をふわっと塗る・弾む・粒が飛ぶ。
 // 「視差効果を減らす」がオンなら動かさない
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Pressable, View, type GestureResponderEvent, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   Easing,
@@ -15,7 +15,11 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { MOTION, SPRING } from "./motionTokens";
+import { PressGlow, SquishView, useSquish, usePressGlow } from "./pressFx";
+
+export { MOTION, SPRING } from "./motionTokens";
+export { PressGlow, SquishView, useSquish, usePressGlow, type PressGlowValue } from "./pressFx";
 
 export function PopIn({ children, style, from = 16, spring = false }: { children: ReactNode; style?: StyleProp<ViewStyle>; from?: number; spring?: boolean }) {
   const reduced = useReducedMotion();
@@ -23,7 +27,7 @@ export function PopIn({ children, style, from = 16, spring = false }: { children
 
   useEffect(() => {
     // spring：下から出るメニューは、ばねで少しだけ行きすぎてから落ち着く
-    progress.value = reduced ? 1 : spring ? withSpring(1, { damping: 17, stiffness: 240, mass: 0.8 }) : withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
+    progress.value = reduced ? 1 : spring ? withSpring(1, SPRING.sheetIn) : withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
   }, [progress, reduced, spring]);
 
   const anim = useAnimatedStyle(() => ({
@@ -100,26 +104,9 @@ function Particle({ angle, spread, color }: { angle: number; spread: SharedValue
 }
 
 /** 押したときの沈み方（すっと沈む） */
-export const SINK = { duration: 90, easing: Easing.out(Easing.quad) };
-/** 離したときのばね（少しだけ行きすぎて、ぷにっと戻る） */
-export const RELEASE = { damping: 11, stiffness: 420, mass: 0.7 };
-
-/**
- * 押すと少し沈み、離すとばねで弾んで戻る。返す onPressIn・onPressOut を Pressable に渡し、style を動かす中身（Animated.View）に付ける。
- * 押した状態で React に描き直させない（UI のスレッドで動く）ので、一覧の行に並べても重くならない
- */
-export function useSquish(to = 0.95) {
-  const reduced = useReducedMotion();
-  const scale = useSharedValue(1);
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
-  const onPressIn = useCallback(() => {
-    if (!reduced) scale.set(withTiming(to, SINK));
-  }, [reduced, scale, to]);
-  const onPressOut = useCallback(() => {
-    if (!reduced) scale.set(withSpring(1, RELEASE));
-  }, [reduced, scale]);
-  return { style, onPressIn, onPressOut };
-}
+export const SINK = { duration: MOTION.sinkMs, easing: Easing.out(Easing.quad) };
+/** 離したときのばね */
+export const RELEASE = SPRING.release;
 
 type Face = StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
 
@@ -154,40 +141,11 @@ export function Squish({
       }}
     >
       {(state) => (
-        <Animated.View style={[{ flexGrow: 1 }, typeof faceStyle === "function" ? faceStyle(state) : faceStyle, squish.style]}>
+        <SquishView style={[{ flexGrow: 1 }, typeof faceStyle === "function" ? faceStyle(state) : faceStyle, squish.style]}>
           {typeof children === "function" ? children(state) : children}
-        </Animated.View>
+        </SquishView>
       )}
     </Pressable>
-  );
-}
-
-/**
- * 押した行をふわっと塗る（一覧の行・メニューの行）。押した瞬間にすっと濃くなり、離すとゆっくり消える（iPhone の一覧と同じ）。
- * 返す onPressIn・onPressOut を Pressable に、glow を <PressGlow> に渡す。Pressable には unstable_pressDelay を付けて、
- * スクロールしはじめただけの指で塗らないようにする
- */
-export function usePressGlow() {
-  const reduced = useReducedMotion();
-  const glow = useSharedValue(0);
-  const onPressIn = useCallback(() => {
-    glow.set(reduced ? 1 : withTiming(1, { duration: 70 }));
-  }, [glow, reduced]);
-  const onPressOut = useCallback(() => {
-    glow.set(reduced ? 0 : withTiming(0, { duration: 320, easing: Easing.out(Easing.quad) }));
-  }, [glow, reduced]);
-  return { glow, onPressIn, onPressOut };
-}
-
-/** 行をうすく塗る地。Pressable のいちばん前（中身より奥）に置く。色は文字の色を薄くしたもの（未読の淡い地の上でも同じように見える） */
-export function PressGlow({ glow, color, radius = 0 }: { glow: SharedValue<number>; color?: string; radius?: number }) {
-  const { colors, light } = useTheme();
-  const style = useAnimatedStyle(() => ({ opacity: glow.get() }));
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius, backgroundColor: color ?? withAlpha(colors.fg, light ? 0.06 : 0.09) }, style]}
-    />
   );
 }
 
@@ -228,7 +186,7 @@ export function SwitchFace({ on }: { on: boolean }) {
   const reduced = useReducedMotion();
   const x = useSharedValue(on ? 1 : 0);
   useEffect(() => {
-    x.set(reduced ? (on ? 1 : 0) : withSpring(on ? 1 : 0, { damping: 16, stiffness: 340, mass: 0.6 }));
+    x.set(reduced ? (on ? 1 : 0) : withSpring(on ? 1 : 0, SPRING.toggle));
   }, [on, reduced, x]);
   const off = colors.line;
   const lit = colors.accent;
@@ -242,4 +200,13 @@ export function SwitchFace({ on }: { on: boolean }) {
       <Animated.View style={[{ height: 24, width: 24, borderRadius: 12, backgroundColor: colors.panel, boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }, thumb]} />
     </Animated.View>
   );
+}
+
+/**
+ * 送ったけれど、まだリレーが受け取っていない（・まだ払えていない）ものを淡く出す。受け取ったら濃くなる（Web 版はすっと）。
+ * 押した瞬間（楽観的に足したもの）・リレーが受け取った・払えた、を見分けるためのもの。
+ * 投稿の下の操作ごとに並ぶので、動きの部品（Reanimated）にしない（ふつうの View の opacity）
+ */
+export function Pending({ on, children }: { on: boolean; children: ReactNode }) {
+  return <View style={{ opacity: on ? 0.45 : 1, transitionProperty: "opacity", transitionDuration: on ? "120ms" : "260ms" } as ViewStyle}>{children}</View>;
 }
