@@ -20,6 +20,8 @@ type ConvPrefs = {
   removed: string[];
   /** 会話の上に固定したメッセージ（会話 → メッセージの id。LINE のアナウンス・Telegram のピン留めと同じ） */
   pinnedMsg: Record<string, string>;
+  /** スターを付けたメッセージの id（WhatsApp・LINE の「スター」「Keep」。どの会話のものでも） */
+  starred: string[];
 };
 
 const EMPTY: ConvPrefs = {
@@ -31,11 +33,14 @@ const EMPTY: ConvPrefs = {
   hidden: {},
   removed: [],
   pinnedMsg: {},
+  starred: [],
 };
 const keyOf = (owner: string) => `noroshi.dm.convPrefs.${owner}`;
 const draftKey = (owner: string, conv: string) => `noroshi.dm.draft.${owner}.${conv}`;
 /** 自分の画面から消したメッセージを覚えておく数 */
 const MAX_REMOVED = 5000;
+/** スターを付けられる数 */
+export const MAX_STARRED = 500;
 
 export const useConvPrefs = create<ConvPrefs>()(() => EMPTY);
 
@@ -77,6 +82,7 @@ export function loadConvPrefs(owner: string | null) {
     unread: strings(saved.unread),
     hidden,
     removed: strings(saved.removed).slice(-MAX_REMOVED),
+    starred: strings(saved.starred).slice(-MAX_STARRED),
   });
 }
 
@@ -134,6 +140,10 @@ export const setPinnedMessage = (conv: string, id: string | null) =>
     else delete next[conv];
     return { pinnedMsg: next };
   });
+
+/** メッセージにスターを付ける・外す */
+export const setStarred = (id: string, on: boolean) =>
+  update((s) => ({ starred: on ? [...s.starred.filter((x) => x !== id), id].slice(-MAX_STARRED) : s.starred.filter((x) => x !== id) }));
 
 /** 通知・未読の数に入れない会話か（store がふだんの状態から読む） */
 export const isConvMuted = (conv: string) => useConvPrefs.getState().muted.includes(conv);

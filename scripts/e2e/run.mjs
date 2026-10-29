@@ -2379,6 +2379,79 @@ test("おやすみ時間：設定で時刻を選べ、開き直しても残る",
   return page;
 });
 
+test("さがす：最近見た人が並び、押すとプロフィールが開く", async () => {
+  const me = user("e2e-recentppl-me");
+  const other = user("e2e-recentppl-other");
+  await profile(other);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, other.name), "プロフィールが開かない");
+  await page.goto(`${BASE}/search`);
+  await until(() => page.getByLabel(`最近見た人：${other.name}`).isVisible(), "最近見た人が出ない", 15_000);
+  await page.getByLabel(`最近見た人：${other.name}`).click();
+  await until(() => page.url().includes(`/user/${other.pk}`), "最近見た人を押してもプロフィールが開かない");
+  return page;
+});
+
+test("投稿画面：「#」を打つと、前に使ったタグが候補に出て、押すと入る", async () => {
+  const me = user("e2e-tagsuggest-me");
+  const page = await open(me);
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("はじめて #のろしテスト を使う");
+  await page.getByText("のろしを上げる").last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes("#のろしテスト")), "投稿が上がらない", 15_000);
+  await page.goto(`${BASE}/compose`);
+  const box = page.locator("textarea").first();
+  await box.click();
+  await page.keyboard.type("つづき #のろ");
+  await until(() => page.getByLabel("#のろしテスト を入れる").isVisible(), "使ったタグが候補に出ない");
+  await page.getByLabel("#のろしテスト を入れる").click();
+  await until(async () => (await box.inputValue()) === "つづき #のろしテスト ", "候補を押してもタグが入らない");
+  return page;
+});
+
+test("DM：スターを付けたメッセージが一覧に並び、押すとその会話を開く", async () => {
+  const me = user("e2e-star-me");
+  const friend = user("e2e-star-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 120, content: "集合は改札の前", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "ふつうの話", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "集合は改札の前"), "DM が出ない", 15_000);
+  await page.getByLabel(/：集合は改札の前$/).first().click({ delay: 700 });
+  await page.getByText("スターを付ける", { exact: true }).filter({ visible: true }).first().click();
+  await page.goto(`${BASE}/dm`);
+  await page.getByLabel("スター付きのメッセージ").click();
+  await until(() => visible(page, "集合は改札の前"), "スターを付けたメッセージが一覧に出ない", 15_000);
+  if (await visible(page, "ふつうの話")) throw new Error("スターを付けていないメッセージまで並んだ");
+  await page.getByText("集合は改札の前").first().click();
+  await until(() => page.url().includes(`/dm/${friend.pk}`), "押しても会話が開かない");
+  return page;
+});
+
+test("あとで知らせる：選んだ時刻になると、その投稿が通知に出る", async () => {
+  const me = user("e2e-remind-me");
+  const author = user("e2e-remind-author");
+  await profile(author);
+  const post = await note(author, "あとで読みたい長い話", 300);
+  const page = await open(me, { clock: true });
+  await page.goto(`${BASE}/thread/${post.id}`);
+  await until(() => visible(page, "あとで読みたい長い話"), "投稿が開けない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("あとで知らせる", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("1 時間後", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /に知らせます$/), "リマインダーを付けた知らせが出ない");
+  await page.goto(`${BASE}/alerts`);
+  await until(() => page.getByLabel(/^あとで知らせる投稿 1 件/).isVisible(), "待っているリマインダーが通知の画面に出ない", 15_000);
+  if (await visible(page, "の投稿：あとで見る時間です")) throw new Error("時刻の前に知らせた");
+  await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+  await page.clock.runFor(61_000);
+  await until(() => visible(page, "の投稿：あとで見る時間です"), "時刻になっても通知に出ない", 15_000);
+  await until(async () => !(await page.getByLabel(/^あとで知らせる投稿/).isVisible()), "知らせたあとも待っている一覧に残る");
+  return page;
+});
+
 test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
   const me = user("e2e-dmfind-me");
   const friend = user("e2e-dmfind-friend");

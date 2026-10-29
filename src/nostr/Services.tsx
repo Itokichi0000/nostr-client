@@ -10,13 +10,14 @@ import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
 import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
-import { refreshAlerts, setAlertFollows, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
+import { refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
 import { setMuteList, sweepExpiredMutes } from "./mute";
+import { sweepReminders } from "./reminders";
 import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -97,11 +98,18 @@ export function Services() {
     const sweep = () => {
       sweepExpiredMutes();
       sweepExpiredConvMutes();
+      // 時刻の来た「あとで知らせる」を通知に出す
+      sweepReminders();
     };
     sweep();
     const t = setInterval(sweep, 60_000);
     return () => clearInterval(t);
   }, []);
+  // 通知を読み込み直したら（アカウントの切り替えなど）、知らせたリマインダーをすぐ戻す
+  const alertsOwner = useAlertsStore((s) => s.owner);
+  useEffect(() => {
+    if (alertsOwner) sweepReminders();
+  }, [alertsOwner]);
 
   // 空の合図（NIP-38）：フォローしている人と自分のいまの様子
   const follows = useFollows();

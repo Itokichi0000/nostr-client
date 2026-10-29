@@ -1477,6 +1477,27 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「この会話の通知を切る」は、会話のいちばん上の投稿への反応と、その会話への返信を止める。会話の中のほかの返信へのいいねは止まらない。それでよいか
 - おやすみ時間は、アプリを開いているあいだの音・振動と Mac の通知だけ。通知サーバー（ntfy）のプッシュは止めない（ntfy アプリ側の「おやすみ」を使う）
 
+
+### 10-55. あとで知らせる・DM のスター・最近見た人・ハッシュタグの候補（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「もっと便利な機能を追加して」（3 回目）。内容は README の「もっと便利に：あとで知らせる・DM のスター・最近見た人・タグの候補」。ライブラリは足していない。
+
+- **あとで知らせる**：`nostr/reminders.ts`（`noroshi.reminders.<自分>`、100 件まで。端末の中だけ）。`sweepReminders` を Services が 1 分ごとと、通知を読み込み直したとき（`useAlertsStore` の owner が変わったとき）に呼び、時刻の来たものを `type: "reminder"`（key は `reminder:<投稿の id>`）の通知にする。知らせたものは 7 日のあいだ通知に残す（作り直しで消えても sweep が戻す）。メニューは `components/note/remindMenu.ts`。ログアウト・アカウントを外すときに `forgetReminders`
+- **DM のスター**：`convPrefs.ts` の `starred`（500 件まで）・`setStarred`。一覧は `app/dm-starred.tsx`。会話の画面は `/dm/<相手>?msg=<id>` で開くと、読み込めたあと 1 回だけそこへ移る
+- **最近見た人**：`lib/searchHistory.ts` の `people`（12 人）・`rememberProfileView`（プロフィールを開いたとき）・`forgetProfileView`。`clearSearchHistory` は言葉と人の両方を消す
+- **ハッシュタグの候補**：`lib/hashtagHistory.ts`（`hashtagQuery`・`hashtagCandidates`・`rememberHashtags`・`tagsInEvents`）。並びは「使ったタグ → フォローしているタグ（kind 10015）→ ホームで見かけるタグ（`useHomeDigest`）」。投稿を送るとき（予約も）に使ったタグを覚える。最後のアカウントのログアウトで `forgetHashtags`
+
+同じ不具合を作らないための決まり：
+
+- 通知の種類（`AlertType`）を足したら、`alerts.tsx` の `BADGE`・動詞、`DesktopIntegration` の `LABEL`・`PREF`、`constellation.ts` の重みを足す（型が足りないと教えてくれる）。端末の中で作る通知（キーワード・投稿・リマインダー）は、`stopMain` の作り直しで消さない種類に入れる
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`xvfb-run -a npm run e2e:desktop`（作業環境は画面がないので、Mac 版の確認は xvfb-run で動かす）。足した自動の確認：「最近見た人」「タグの候補」「DM のスター」「あとで知らせる」
+
+【要確認】：
+
+- あとで知らせるは、アプリを開いているあいだだけ知らせる（閉じていたら、次に開いたときに通知に出る）。iPhone のロック画面にも出してほしいか（通知サーバーに預ける形にすれば出せる）
+- 「今夜 21 時」「明日の朝 9 時」の時刻でよいか
+- DM のスターのボタンの絵（バッジの形）がわかりやすいか。星の絵はアイコンにないので、バッジを使った
+
 ---
 
 ## 付録A 画面の見本（HTML）
