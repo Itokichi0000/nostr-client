@@ -122,6 +122,7 @@ function Choice<T extends string>({
         ) : null}
       </View>
       <ScrollView
+        scrollsToTop={false}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0, flexShrink: 0 }}
@@ -151,6 +152,7 @@ function Presets() {
         </Txt>
       </View>
       <ScrollView
+        scrollsToTop={false}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0, flexShrink: 0 }}

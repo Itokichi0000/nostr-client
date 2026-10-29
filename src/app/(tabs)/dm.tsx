@@ -371,6 +371,9 @@ export default function DmListScreen() {
             ref={listRef}
             data={conversations}
             maintainVisibleContentPosition={{ disabled: true }}
+            // 会話を探しているときも、1 回で会話を開けるように。すべらせるとキーボードをしまう
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             refreshControl={
               canSign ? (
                 <RefreshControl

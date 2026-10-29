@@ -306,7 +306,9 @@ export default function SearchScreen() {
             emptyText="見つかりませんでした"
           />
         ) : (
-          <ScrollView keyboardShouldPersistTaps="handled">{header}</ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
+            {header}
+          </ScrollView>
         )}
       </Window>
     </ScreenFrame>

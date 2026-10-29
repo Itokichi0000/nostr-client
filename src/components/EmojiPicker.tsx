@@ -40,7 +40,12 @@ function choiceOf(label: string, customs: CustomEmoji[], url?: string): EmojiCho
 export function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number }) {
   if (choice.stamp) return <Image source={choice.stamp.uri} style={{ width: size + 6, height: size + 6 }} contentFit="contain" transition={0} accessibilityElementsHidden />;
   if (choice.custom) return <Image source={choice.custom.url} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
-  return <Txt style={{ fontSize: size, lineHeight: size + 6 }}>{choice.label === "+" ? "❤️" : choice.label}</Txt>;
+  // 絵文字はマスの大きさが決まっているので、文字を大きくする設定でも大きくしない（となりのマスに重なっていた）
+  return (
+    <Txt maxFontSizeMultiplier={1} style={{ fontSize: size, lineHeight: size + 6 }}>
+      {choice.label === "+" ? "❤️" : choice.label}
+    </Txt>
+  );
 }
 
 /** 1 マス。スタンプ（絵・文字）は大きめのマスで 5 つ、Unicode の絵文字は 7 つ並べる（Misskey と同じ見え方） */
@@ -158,7 +163,8 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
   const quick = QUICK_REACTIONS.map((l) => choiceOf(l, customs));
 
   return (
-    <View style={{ height }}>
+    // 入れ物（メニュー）の高さが足りないときは縮む
+    <View style={{ height, flexShrink: 1, minHeight: 0 }}>
       <View className="gap-[6px] px-[8px] pb-[6px]">
         <TextField value={query} onChangeText={setQuery} placeholder="絵文字・スタンプを検索（えらい、kusa、ねこ など）" accessibilityLabel="絵文字を検索" />
         <Txt tone="sub" className="px-[6px] text-[11.5px] font-bold">

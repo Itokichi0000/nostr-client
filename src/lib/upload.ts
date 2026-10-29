@@ -6,6 +6,7 @@ import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
 import { desktop } from "@/lib/desktop";
+import { fetchNoRedirect } from "@/lib/safeFetch";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
@@ -40,7 +41,8 @@ function loadPicker(): ImagePickerModule | null {
  * crop：写真 1 枚だけを選び、その縦横の比で切り取る（プロフィールのアイコン・バナー）。iPhone・Android は選ぶ画面で切り取り
  * （iPhone の切り取りは正方形だけなので、ほかの比は切り取らずに選ぶ）、Web 版はあとで真ん中を切り取る（cropOnWeb）
  */
-export async function pickMedia({ base64 = true, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
+// iPhone・Android はファイルから読む（readBytes）。base64 でもらうと、写真 1 枚ごとに JavaScript で 1 文字ずつ戻すので、選んだあと画面が止まる
+export async function pickMedia({ base64 = false, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
   const picker = loadPicker();
   if (!picker) throw new Error("このビルドには写真の選択が入っていません。新しいビルドに更新してください");
   const edit = !!crop && Platform.OS !== "web" && (Platform.OS === "android" || crop[0] === crop[1]);
@@ -303,7 +305,7 @@ const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
  */
 export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }, maxBytes = MAX_ENCRYPTED_BYTES): Promise<Uint8Array> {
   // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）
-  const res = await fetch(file.url, { redirect: "error" });
+  const res = await fetchNoRedirect(file.url);
   if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
   if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("大きすぎます");
   const cipher = new Uint8Array(await res.arrayBuffer());

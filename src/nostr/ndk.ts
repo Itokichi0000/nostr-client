@@ -7,6 +7,7 @@ import NDK, { type NDKEvent, type NDKRelay } from "@nostr-dev-kit/ndk";
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
+import { parseUrl } from "@/lib/urlParts";
 import { createCacheAdapter } from "./cache";
 import { hideForged, unhideForged } from "./hidden";
 import { quarantineRelay } from "./relayUse";
@@ -17,13 +18,7 @@ import "./signers";
 /** 偽の署名のイベントをこれだけ送ってきたリレーは、このセッションのあいだ切る */
 const FORGED_LIMIT = 3;
 
-const hostOf = (url: string) => {
-  try {
-    return new URL(url.replace(/^ws/, "http")).hostname;
-  } catch {
-    return "";
-  }
-};
+const hostOf = (url: string) => parseUrl(url)?.hostname ?? "";
 
 /**
  * 開発モードでつないでよいリレー：開発リレーと同じパソコンで動いているもの（ポートは問わない）。

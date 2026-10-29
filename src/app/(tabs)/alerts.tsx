@@ -261,6 +261,7 @@ export default function AlertsScreen() {
       <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
         <FadeEdge>
           <ScrollView
+            scrollsToTop={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{ flexGrow: 0 }}

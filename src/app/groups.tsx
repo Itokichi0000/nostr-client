@@ -107,6 +107,10 @@ export default function GroupsScreen() {
         <FlatList
           data={groups}
           keyExtractor={(g) => `${g.relay}'${g.id}`}
+          // 部屋を作る欄を打っているときも、1 回で「作る」を押せるように（既定ではキーボードを閉じるだけになる）
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ padding: 14, gap: 8 }}
           ListHeaderComponent={
             <View className="gap-[10px] pb-[4px]">
@@ -122,7 +126,7 @@ export default function GroupsScreen() {
                 </View>
               ) : null}
               <Txt className="pt-[6px] text-[13px] font-bold">部屋をさがす</Txt>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                 {relays.map((r) => (
                   <Button key={r} size="sm" icon="server" label={groupHost(r)} variant={r === relay ? "selected" : "outline"} accessibilityState={{ selected: r === relay }} onPress={() => setRelay(r)} />
                 ))}

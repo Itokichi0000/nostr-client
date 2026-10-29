@@ -2,6 +2,8 @@
 // 同じ URL は 1 回だけ取りに行き、結果（取れなかったことも）を覚えておく
 import { desktop } from "./desktop";
 import { isPrivateHost } from "./relayUrl";
+import { fetchNoRedirect } from "./safeFetch";
+import { parseUrl, resolveUrl } from "./urlParts";
 import { NSITE_GATEWAY } from "@/nostr/nsite";
 
 export type LinkPreview = { title?: string; description?: string; image?: string; site?: string };
@@ -79,13 +81,8 @@ function meta(tags: Map<string, string>, keys: string[]): string | undefined {
 
 /** 取りに行ってよい URL か：https だけ。IP そのもの・localhost・家の中のアドレスには行かない */
 export function isPublicHttpsUrl(url: string): boolean {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const u = parseUrl(url);
+  if (!u || u.protocol !== "https:" || u.username || u.password) return false;
   const host = u.hostname.toLowerCase();
   if (isPrivateHost(host)) return false;
   // IPv4 / IPv6 のアドレスそのもの
@@ -102,13 +99,13 @@ const MAX_CONTENT_LENGTH = 2_000_000;
  */
 async function readHtml(url: string, signal: AbortSignal): Promise<string | null> {
   const viaDesktop = desktop()?.siteHead;
-  if (viaDesktop && new URL(url).hostname.toLowerCase().endsWith(`.${NSITE_GATEWAY}`)) {
+  if (viaDesktop && (parseUrl(url)?.hostname ?? "").endsWith(`.${NSITE_GATEWAY}`)) {
     const html = await viaDesktop(url).catch(() => null);
     return typeof html === "string" ? html.slice(0, MAX_BYTES) : null;
   }
   // 先頭だけでよい（応じないサーバーもあるので、Content-Length でも確かめる）
   // 転送（redirect）は受けない（公開の URL から、家の中の機械に向けられないように）
-  const res = await fetch(url, { signal, redirect: "error", headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
+  const res = await fetchNoRedirect(url, { signal, headers: { Accept: "text/html", Range: `bytes=0-${MAX_BYTES - 1}` } });
   const type = res.headers.get("content-type") ?? "";
   if (!res.ok || !type.includes("html")) return null;
   if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
@@ -126,13 +123,7 @@ async function load(url: string): Promise<LinkPreview | null> {
     const title = meta(tags, ["og:title", "twitter:title"]) ?? readTitle(html);
     if (!title) return null;
     let image = meta(tags, ["og:image", "og:image:url", "twitter:image"]);
-    if (image && !/^https?:\/\//.test(image)) {
-      try {
-        image = new URL(image, url).toString();
-      } catch {
-        image = undefined;
-      }
-    }
+    if (image && !/^https?:\/\//.test(image)) image = resolveUrl(image, url) ?? undefined;
     if (image && !/^https:\/\//.test(image)) image = undefined;
     return {
       title: decodeEntities(title),

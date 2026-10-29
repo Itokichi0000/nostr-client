@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+import { useEffect, useMemo, useState } from "react";
 
 import { ndk } from "@/nostr/ndk";
+import { useActiveRelays } from "@/nostr/userRelays";
 
 const connectedUrls = () => ndk.pool.connectedRelays().map((r) => r.url);
 
@@ -28,9 +30,26 @@ export function useConnectedRelays(): string[] {
   return urls;
 }
 
-/** 接続中のリレー数 */
-export function useRelayCount(): number {
-  return useConnectedRelays().length;
+const norm = (url: string) => {
+  try {
+    return normalizeRelayUrl(url);
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * 使うと決めたリレー（アプリのリレー＋NIP-65）のうち、つながっている数と全部の数。ホームの「N/M リレー」に使う。
+ * 押したときの一覧（relayStatus.ts）と同じものを数える（前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた）
+ */
+export function useActiveRelayCount(): { lit: number; total: number } {
+  const connected = useConnectedRelays();
+  const active = useActiveRelays((s) => s.urls);
+  return useMemo(() => {
+    const urls = active.length > 0 ? active : (ndk.explicitRelayUrls ?? []);
+    const on = new Set(connected.map(norm));
+    return { lit: urls.filter((u) => on.has(norm(u))).length, total: urls.length };
+  }, [connected, active]);
 }
 
 /**

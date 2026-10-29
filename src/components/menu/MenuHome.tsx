@@ -204,7 +204,7 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
                     <Icon name="lock" size={14} tone="sub" />
                   ) : badge > 0 ? (
                     <View className="h-[22px] min-w-[22px] items-center justify-center rounded-full bg-hot px-[7px]">
-                      <Txt tone="panel" className="text-[11.5px] font-bold">
+                      <Txt tone="panel" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1}>
                         {badge > 99 ? "99+" : `${badge}`}
                       </Txt>
                     </View>

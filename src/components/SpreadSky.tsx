@@ -162,7 +162,7 @@ export function SpreadSky({ nodes, minWidth, replay }: Props) {
   }, [n, reduced, p, replay]);
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+    <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <View style={{ width, height: H }} accessibilityLabel={`作者から ${n - 1} 人に伝わったのろしの絵`}>
         <Backdrop width={width} count={n} />
         {drawn.map((node, i) =>

@@ -85,7 +85,7 @@ export function ProfilePreview({
           </Txt>
         )}
         {badges.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, marginTop: 10 }} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, marginTop: 10 }} contentContainerStyle={{ gap: 8 }}>
             {badges.map((r) => (
               <View key={r.badge.coord} className="items-center gap-[3px]" style={{ width: 58 }}>
                 <BadgeArt badge={r.badge} size={44} />

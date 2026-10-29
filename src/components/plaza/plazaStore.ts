@@ -3,6 +3,7 @@
 import { create } from "zustand";
 
 import type { Point, World } from "./plazaModel";
+import type { PlazaGroup } from "./plazaTopics";
 
 export type Body = Point & {
   /** 今の場所まで歩くのにかける時間（ミリ秒。0 ならすぐ） */
@@ -15,11 +16,14 @@ export type Body = Point & {
   arriveAt: number;
   /** 次にぶらぶら歩き出す時刻 */
   nextMoveAt: number;
-  /** wander：ぶらぶら歩く／held：話しかけられて止まっている／gather：話の輪に集まっている */
-  mode: "wander" | "held" | "gather";
+  /**
+   * wander：ぶらぶら歩く／group：同じ話題の輪で話している（plazaTopics）／
+   * held：自分が話しかけて止まっている／gather：自分との会話に返信した人が集まっている
+   */
+  mode: "wander" | "group" | "held" | "gather";
 };
 
-export type Fx = { id: number; kind: "heart" | "zap" | "talk" | "hop"; label?: string };
+export type Fx = { id: number; kind: "heart" | "zap" | "talk" | "hop" | "nod"; label?: string };
 
 type PlazaState = {
   /** 広場に住んでいる人（並びは変えない） */
@@ -30,11 +34,18 @@ type PlazaState = {
   bodies: Record<string, Body>;
   /** 吹き出しを出す人（重なるものは小さな「…」にする） */
   shown: Record<string, true>;
+  /** 話の輪（同じ話題の人の集まり）と、輪ごとの場所（world.spots の番号） */
+  groups: PlazaGroup[];
+  spotOf: Record<string, number>;
+  /** 人ごとの、入っている輪（話題の印と色）。輪にいない人は入らない */
+  circle: Record<string, { key: string; color: string }>;
+  /** 輪ごとの、いま話している人（輪の看板にその人の言葉を出す） */
+  speaking: Record<string, string>;
   /** 人ごとの、いま出している演出 */
   fx: Record<string, Fx | undefined>;
 };
 
-const EMPTY: PlazaState = { residents: [], homes: {}, world: null, bodies: {}, shown: {}, fx: {} };
+const EMPTY: PlazaState = { residents: [], homes: {}, world: null, bodies: {}, shown: {}, groups: [], spotOf: {}, circle: {}, speaking: {}, fx: {} };
 export const usePlaza = create<PlazaState>()(() => EMPTY);
 
 /** 広場を離れたら片づける */
@@ -49,7 +60,7 @@ export function playFx(pubkey: string, kind: Fx["kind"], label?: string) {
   usePlaza.setState((s) => ({ fx: { ...s.fx, [pubkey]: fx } }));
   setTimeout(() => {
     usePlaza.setState((s) => (s.fx[pubkey]?.id === fx.id ? { fx: { ...s.fx, [pubkey]: undefined } } : s));
-  }, kind === "zap" ? 1600 : 1400);
+  }, kind === "zap" ? 1600 : kind === "nod" ? 700 : 1400);
 }
 
 /** 1 人を動かす（行き先・かける時間）。向きは歩く方向 */

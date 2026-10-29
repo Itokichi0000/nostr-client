@@ -94,6 +94,8 @@ function Bubble({
   onPress,
   name,
   shift,
+  color,
+  listening,
 }: {
   info: BubbleText | null;
   createdAt?: number;
@@ -103,6 +105,10 @@ function Bubble({
   name: string;
   /** 横にずらす（話している 2 人の吹き出しが重ならないよう、相手と反対の側へ） */
   shift: number;
+  /** 話の輪の色（輪で話している人の吹き出しの縁） */
+  color?: string;
+  /** 話の輪にいる（話す番でなければ何も出さず、話す番なら頭の上に小さな印だけ） */
+  listening: boolean;
 }) {
   const { colors } = useTheme();
   const now = useNow();
@@ -112,7 +118,24 @@ function Bubble({
   const failed = say?.status === "failed";
   const sending = say?.status === "sending";
   const opacity = age === "old" ? 0.62 : age === "recent" ? 0.88 : 1;
+  // 話の輪で話している人：頭の上に小さな「💬」の印だけ（言葉は輪の看板に出す。輪の中で吹き出しが重ならないように）
+  if (listening && shown && !say) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${name}：${text}`}
+        onPress={onPress}
+        hitSlop={8}
+        style={{ position: "absolute", bottom: FOOT_Y + 4, alignSelf: "center", opacity }}
+      >
+        <View style={{ height: 22, minWidth: 30, paddingHorizontal: 5, borderRadius: 11, backgroundColor: PAPER, borderWidth: 2, borderColor: color ?? INK, alignItems: "center", justifyContent: "center" }}>
+          <Txt style={{ fontSize: 11, lineHeight: 14 }}>💬</Txt>
+        </View>
+      </Pressable>
+    );
+  }
   if (!shown && !say) {
+    if (listening) return null;
     return (
       <Pressable
         accessibilityRole="button"
@@ -143,7 +166,7 @@ function Bubble({
       </Pressable>
     );
   }
-  const border = failed ? colors.hot : INK;
+  const border = failed ? colors.hot : (color ?? INK);
   return (
     <Pressable
       accessibilityRole="button"
@@ -191,7 +214,8 @@ function Bubble({
 /** 演出（♥ リアクション・⚡ Zap・！ 話しかけた）：頭の上に丸い札がふわっと上がって消える */
 function Effects({ pubkey }: { pubkey: string }) {
   const fx = usePlaza((s) => s.fx[pubkey]);
-  if (!fx || fx.kind === "hop") return null;
+  // 跳ねる・うなずくは体の動きだけ（札は出さない）
+  if (!fx || fx.kind === "hop" || fx.kind === "nod") return null;
   const glyph = fx.kind === "heart" ? (fx.label && fx.label !== "+" && [...fx.label].length <= 3 ? fx.label : "❤️") : fx.kind === "zap" ? "⚡" : "❗";
   return (
     <View testID={`plaza-fx-${fx.kind}`} pointerEvents="none" style={{ position: "absolute", bottom: FOOT_Y + 18, alignSelf: "center" }}>
@@ -211,7 +235,9 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   const { colors } = useTheme();
   const body = usePlaza((s) => s.bodies[pubkey]);
   const shown = usePlaza((s) => !!s.shown[pubkey]);
-  const hop = usePlaza((s) => (s.fx[pubkey]?.kind === "hop" || s.fx[pubkey]?.kind === "talk" ? s.fx[pubkey]!.id : 0));
+  const hop = usePlaza((s) => (s.fx[pubkey]?.kind === "hop" || s.fx[pubkey]?.kind === "talk" || s.fx[pubkey]?.kind === "nod" ? s.fx[pubkey]!.id : 0));
+  const nod = usePlaza((s) => s.fx[pubkey]?.kind === "nod");
+  const groupColor = usePlaza((s) => s.circle[pubkey]?.color);
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const look = useMemo(() => lookOf(pubkey), [pubkey]);
@@ -223,7 +249,9 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   );
   if (!body) return null;
   const press = () => onPress(pubkey);
+  // 話しているあいだ（話の輪・自分との会話）は、相手のほうへ少し体を傾ける
   const talking = body.mode !== "wander";
+
   return (
     <Walker x={body.x - BOX_W / 2} y={body.y - FOOT_Y} dur={body.dur} zIndex={Math.round(body.y) + (self ? 1 : 0)}>
       <View style={{ width: BOX_W, alignItems: "center" }}>
@@ -234,7 +262,10 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
           shown={shown || self}
           onPress={press}
           name={name}
-          shift={talking ? -body.facing * 44 : 0}
+          // 自分と話している 2 人の吹き出しは、相手と反対の側へずらす
+          shift={body.mode === "held" || body.mode === "gather" ? -body.facing * 44 : 0}
+          color={groupColor}
+          listening={!!groupColor && body.mode === "group"}
         />
         <Effects pubkey={pubkey} />
         {/* 足もとの影（自分は輪を重ねる） */}
@@ -258,7 +289,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
           hitSlop={8}
           style={{ height: FOOT_Y + 2, width: BODY_W, justifyContent: "flex-end", alignItems: "center" }}
         >
-          <Hop play={hop}>
+          <Hop play={hop} small={nod}>
             <View style={{ transform: [{ rotate: talking ? `${body.facing * 4}deg` : "0deg" }] }}>
               <Steps
                 walking={body.walking}
@@ -285,8 +316,8 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
             paddingRight: 5,
             paddingVertical: 1,
             borderRadius: 4,
-            borderWidth: 1.5,
-            borderColor: INK,
+            borderWidth: groupColor ? 2 : 1.5,
+            borderColor: groupColor ?? INK,
             backgroundColor: self ? colors.accent : PAPER,
           }}
         >

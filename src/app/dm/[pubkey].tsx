@@ -41,6 +41,7 @@ import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
 import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
 import { canCopyImage, copyImage } from "@/lib/clipboardImage";
+import { canShareFile, shareFile } from "@/lib/share";
 import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
 import { useWide } from "@/hooks/useWide";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
@@ -159,6 +160,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
           items: relays.map((url) => ({ label: hostOf(url), icon: "server" as const, onPress: () => void Clipboard.setStringAsync(url).then(() => toast("コピーしました")) })),
         })
       }
+      hitSlop={8}
       className="flex-row items-center gap-[3px] px-[4px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
@@ -211,6 +213,17 @@ async function copyMessageImage(m: DmMessage) {
   }
 }
 
+/** 写真・動画・ファイルを共有シートに渡す（iPhone：写真に保存・「ファイル」に保存・ほかのアプリで開く） */
+async function shareMessageMedia(m: DmMessage) {
+  try {
+    const uri = m.local?.uri ?? (m.file ? (cachedDmMedia(m.file) ?? (await loadDmMedia(m.file))) : null);
+    if (!uri) throw new Error("ファイルが見つかりません");
+    shareFile(uri);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+  }
+}
+
 /** 長押しのメニューに並べるスタンプ（最近使ったもの → のろしスタンプ → 文字スタンプ）。押すとリアクションとして付ける */
 function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
   const recents = usePrefs((p) => p.recentEmojis);
@@ -237,7 +250,7 @@ function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
     return out.slice(0, 24);
   }, [recents]);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
+    <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
       {list.map((c) => (
         <Pressable
           key={c.label}
@@ -875,6 +888,16 @@ export default function DmChatScreen() {
               },
             ]
           : []),
+        ...(media && canShareFile
+          ? [
+              {
+                label: "保存・共有",
+                icon: "share" as const,
+                hint: "写真・「ファイル」に保存、ほかのアプリで開く",
+                onPress: () => void shareMessageMedia(m),
+              },
+            ]
+          : []),
         ...(imageOf(m) && canCopyImage()
           ? [
               {
@@ -1008,7 +1031,7 @@ export default function DmChatScreen() {
     let picked;
     setUploading(true);
     try {
-      picked = await pickMedia({ base64: false });
+      picked = await pickMedia();
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -1197,6 +1220,10 @@ export default function DmChatScreen() {
               inverted
               keyExtractor={(r) => r.key}
               extraData={highlight}
+              // 打っているあいだも、吹き出しの長押し・リンク・リアクションを 1 回で押せるように（既定ではキーボードを閉じるだけになる）。
+              // 下へはらうとキーボードをしまう
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
             // 長い会話でも、見えているあたりだけを描く（前は既定の大きさで、さかのぼるほど描く量が増えた）
             initialNumToRender={14}
             maxToRenderPerBatch={10}
