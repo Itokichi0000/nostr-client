@@ -51,6 +51,31 @@ export function explainReadonly() {
   );
 }
 
+/** ミュートする期間（X と同じ。期限が来たら自動で外す） */
+const MUTE_SPANS: { label: string; seconds: number | null }[] = [
+  { label: "24 時間", seconds: 86400 },
+  { label: "7 日", seconds: 7 * 86400 },
+  { label: "30 日", seconds: 30 * 86400 },
+  { label: "ずっと", seconds: null },
+];
+
+/** 人をミュートする期間を選ぶ（この端末だけのミュート） */
+export function openMuteMenu(pubkey: string, name: string) {
+  openSheet({
+    title: `${name} をミュートする期間`,
+    items: MUTE_SPANS.map((span) => ({
+      label: span.label,
+      icon: span.seconds ? ("clock" as const) : ("mute" as const),
+      tone: span.seconds ? undefined : ("hot" as const),
+      hint: span.seconds ? "過ぎたら自動で解除します" : "自分で解除するまで",
+      onPress: () => {
+        mute(pubkey, span.seconds ? Math.floor(Date.now() / 1000) + span.seconds : undefined);
+        toast(span.seconds ? `${span.label} ミュートしました` : "ミュートしました");
+      },
+    })),
+  });
+}
+
 /** 投稿を DM で送る画面を開く（X の「ダイレクトメッセージで送る」） */
 export function shareToDm(event: NDKEvent) {
   if (!ndk.signer) return explainReadonly();
@@ -208,13 +233,9 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
         icon: "mute",
         tone: muted ? "fg" : "hot",
-        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ）",
+        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ。期間を選べます）",
         onPress: () => {
-          if (!muted) {
-            mute(event.pubkey);
-            toast("ミュートしました");
-            return;
-          }
+          if (!muted) return openMuteMenu(event.pubkey, authorName);
           unmute(event.pubkey)
             .then(() => toast("ミュートを解除しました"))
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));

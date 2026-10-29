@@ -1,5 +1,5 @@
 import { NDKKind, NDKRelaySet, nip19, profileFromEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -17,7 +17,7 @@ import { Window } from "@/components/Window";
 import { Handle } from "@/components/Handle";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { addressKind } from "@/lib/content";
-import { shortNpub } from "@/lib/format";
+import { displayName, shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
@@ -126,7 +126,11 @@ function SectionLabel({ children }: { children: string }) {
 
 /** 検索：人（名前・NIP-05）、npub・投稿 ID を直接開く、ハッシュタグ、投稿の全文検索（NIP-50） */
 export default function SearchScreen() {
-  const params = useLocalSearchParams<{ q?: string }>();
+  const params = useLocalSearchParams<{ q?: string; author?: string }>();
+  // この人の投稿の中だけをさがす（X の from:）。プロフィールの「⋯」から開く
+  const [author, setAuthor] = useState(() => (params.author && /^[0-9a-f]{64}$/.test(params.author) ? params.author : ""));
+  const authorProfile = useProfileValue(author || undefined);
+  const authorName = author ? displayName(authorProfile, author) : "";
   const [input, setInput] = useState(params.q ?? "");
   const [submitted, setSubmitted] = useState(params.q ?? "");
   const [nip05Busy, setNip05Busy] = useState(false);
@@ -147,8 +151,8 @@ export default function SearchScreen() {
   const textQuery = q && !isIdentifier(interpret(q)) ? q : "";
   const relays = devMode ? [DEV_RELAY_URL] : SEARCH_RELAYS;
   const notes = useNoteFeed(
-    textQuery ? { kinds: [NDKKind.Text], search: textQuery } : null,
-    `search:${textQuery}`,
+    textQuery ? { kinds: [NDKKind.Text], search: textQuery, ...(author ? { authors: [author] } : {}) } : null,
+    `search:${author}:${textQuery}`,
     relays,
   );
 
@@ -265,14 +269,14 @@ export default function SearchScreen() {
         <>
           <ActionRow
             icon="search"
-            label={`「${input.trim()}」を含む投稿を探す`}
+            label={author ? `${authorName} の投稿から「${input.trim()}」を探す` : `「${input.trim()}」を含む投稿を探す`}
             hint={devMode ? "開発リレー" : "NIP-50 検索リレー"}
             onPress={() => searchText(input)}
           />
           <DashedLine />
         </>
       ) : null}
-      {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {textQuery ? <SectionLabel>{author ? `${authorName} の「${textQuery}」を含む投稿` : `「${textQuery}」を含む投稿`}</SectionLabel> : null}
       {!input.trim() && history.length > 0 ? (
         <View className="pb-[4px] pt-[8px]">
           <View className="flex-row items-center px-[12px] pb-[2px]">
@@ -339,11 +343,22 @@ export default function SearchScreen() {
   return (
     <ScreenFrame>
       <Window title="さがす" onClose={goBack}>
-        <View className="p-[10px]">
+        <View className="gap-[8px] p-[10px]">
+          {author ? (
+            <View className="flex-row items-center gap-[8px] self-start rounded-full bg-soft py-[4px] pl-[4px] pr-[6px]">
+              <Avatar pubkey={author} size={22} />
+              <Txt tone="accent" className="max-w-[220px] text-[12.5px] font-bold" numberOfLines={1}>
+                {authorName} の投稿の中
+              </Txt>
+              <Pressable accessibilityRole="button" accessibilityLabel="人を限らずにさがす" onPress={() => setAuthor("")} hitSlop={8}>
+                <Icon name="close" size={14} tone="accent" />
+              </Pressable>
+            </View>
+          ) : null}
           <TextField
             value={input}
             onChangeText={setInput}
-            placeholder="言葉・名前・npub・#タグ"
+            placeholder={author ? "この人の投稿の中の言葉" : "言葉・名前・npub・#タグ"}
             accessibilityLabel="検索する言葉"
             maxFontSizeMultiplier={1.3}
             returnKeyType="search"

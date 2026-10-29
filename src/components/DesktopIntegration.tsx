@@ -19,6 +19,7 @@ const LABEL: Record<AlertType, string> = {
   mention: "メンションされました",
   quote: "引用されました",
   keyword: "キーワードの投稿があります",
+  post: "新しい投稿があります",
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -30,6 +31,7 @@ const PREF: Record<AlertType, NotifyType | null> = {
   mention: "mention",
   quote: "mention",
   keyword: null,
+  post: null,
 };
 
 const looking = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();

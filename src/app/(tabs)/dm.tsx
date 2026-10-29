@@ -25,6 +25,7 @@ import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { markRead, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
@@ -57,8 +58,8 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
       {
         label: muted ? "通知を入れる" : "通知を切る",
         icon: muted ? "bell" : "mute",
-        hint: muted ? undefined : "新しいメッセージが来ても音を鳴らさず、未読の数にも入れません",
-        onPress: () => setMutedConv(peer, !muted),
+        hint: muted ? undefined : "1 時間・8 時間・1 週間・ずっとから選べます。音を鳴らさず、未読の数にも入れません",
+        onPress: () => (muted ? setMutedConv(peer, false) : openConvMuteMenu(peer)),
       },
       unread > 0
         ? { label: "既読にする", icon: "check", onPress: () => markRead(peer) }

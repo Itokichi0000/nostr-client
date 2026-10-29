@@ -38,9 +38,29 @@ export function useMuteState(pubkey: string): { muted: boolean; local: boolean; 
   return { muted: local || listed, local, listed };
 }
 
-/** 端末内のミュートにする */
-export function mute(pubkey: string) {
-  if (!usePrefs.getState().mutedPubkeys.includes(pubkey)) usePrefs.getState().toggleMutedPubkey(pubkey);
+/** 端末内のミュートにする。until（UNIX 秒）を渡すと、その時刻に自動で解除する（X の「24 時間」など） */
+export function mute(pubkey: string, until?: number) {
+  const prefs = usePrefs.getState();
+  if (!prefs.mutedPubkeys.includes(pubkey)) prefs.toggleMutedPubkey(pubkey);
+  const { [pubkey]: _old, ...rest } = usePrefs.getState().muteUntil;
+  usePrefs.setState({ muteUntil: until ? { ...rest, [pubkey]: until } : rest });
+}
+
+/** 期限つきのミュートの期限（ずっとのとき・ミュートしていないときは undefined） */
+export function useMuteUntil(pubkey: string): number | undefined {
+  return usePrefs((s) => s.muteUntil[pubkey]);
+}
+
+/** 期限の過ぎたミュートを外す（Services が開いたとき・1 分ごとに呼ぶ） */
+export function sweepExpiredMutes(now = Math.floor(Date.now() / 1000)) {
+  const { muteUntil, mutedPubkeys } = usePrefs.getState();
+  const expired = Object.entries(muteUntil).filter(([, until]) => until <= now).map(([pk]) => pk);
+  if (expired.length === 0) return;
+  const gone = new Set(expired);
+  usePrefs.setState({
+    mutedPubkeys: mutedPubkeys.filter((p) => !gone.has(p)),
+    muteUntil: Object.fromEntries(Object.entries(muteUntil).filter(([pk]) => !gone.has(pk))),
+  });
 }
 
 /** ミュートを解除する（端末内のミュートも、ミュート一覧も外す。一覧を書き換えるには署名がいる） */

@@ -41,6 +41,9 @@ import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
 import { forgetBadges } from "@/nostr/badges";
 import { clearSearchHistory } from "@/lib/searchHistory";
+import { forgetPersonNotes } from "@/lib/personNotes";
+import { useMuteUntil } from "@/nostr/mute";
+import { untilText } from "@/components/SendTimePicker";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
@@ -159,11 +162,17 @@ function MediaServerField() {
 
 function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void }) {
   const profile = useProfileValue(pubkey);
+  const until = useMuteUntil(pubkey);
   return (
     <View className="flex-row items-center gap-[8px]">
       <Txt className="flex-1 text-[13px]" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
+      {until ? (
+        <Txt tone="sub" className="text-[11.5px]">
+          {untilText(until)}
+        </Txt>
+      ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(profile, pubkey)} のミュートを解除`} hitSlop={10} onPress={onUnmute}>
         <Icon name="close" size={16} tone="sub" />
       </Pressable>
@@ -430,6 +439,7 @@ export default function SettingsScreen() {
           forgetStories(pubkey);
           forgetBadges(pubkey);
           forgetFootprints(pubkey);
+          forgetPersonNotes(pubkey);
           if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
           logout(pubkey);
         },
@@ -453,6 +463,7 @@ export default function SettingsScreen() {
             forgetStories(me);
             forgetBadges(me);
             forgetFootprints(me);
+            forgetPersonNotes(me);
             if (mode === "local") await NDKBiometricKeySigner.forget(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;

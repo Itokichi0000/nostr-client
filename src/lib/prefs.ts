@@ -34,6 +34,9 @@ export type HomeView = "timeline" | "plaza";
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 /** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
 export const MAX_ALERT_WORDS = 10;
+/** 投稿したら知らせる人の数（X・Instagram のベル） */
+export const MAX_POST_ALERTS = 50;
+const HEX64 = /^[0-9a-f]{64}$/;
 export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
 
 type Prefs = {
@@ -56,6 +59,11 @@ type Prefs = {
   removeAlertWord: (word: string) => void;
   /** フェーズ5：この人の投稿を隠す（端末内だけのミュート） */
   mutedPubkeys: string[];
+  /** 期限つきのミュート（公開鍵 → この時刻（UNIX 秒）まで）。ないものは「ずっと」 */
+  muteUntil: Record<string, number>;
+  /** 投稿したら「通知」に出す人（X・Instagram のベル） */
+  postAlerts: string[];
+  setPostAlert: (pubkey: string, on: boolean) => void;
   /** プッシュ通知の種類ごとのオン・オフ */
   notify: Record<NotifyType, boolean>;
   /** 最後に見ていたフィード（follow / topic / japanese / list:…） */
@@ -182,6 +190,12 @@ export const usePrefs = create<Prefs>()(
       setUseNip65Relays: (useNip65Relays) => set({ useNip65Relays }),
       mutedWords: [],
       mutedPubkeys: [],
+      muteUntil: {},
+      postAlerts: [],
+      setPostAlert: (pubkey, on) =>
+        set((s) => ({
+          postAlerts: on ? [...s.postAlerts.filter((p) => p !== pubkey), pubkey].slice(-MAX_POST_ALERTS) : s.postAlerts.filter((p) => p !== pubkey),
+        })),
       alertWords: [],
       addAlertWord: (word) =>
         set((s) => {
@@ -257,11 +271,14 @@ export const usePrefs = create<Prefs>()(
         }),
       removeMutedWord: (word) => set((s) => ({ mutedWords: s.mutedWords.filter((w) => w !== word) })),
       toggleMutedPubkey: (pubkey) =>
-        set((s) => ({
-          mutedPubkeys: s.mutedPubkeys.includes(pubkey)
-            ? s.mutedPubkeys.filter((p) => p !== pubkey)
-            : [...s.mutedPubkeys, pubkey],
-        })),
+        set((s) => {
+          // 外すとき・付け直すときは、期限も消す（期限つきにするのは mute.ts の mute）
+          const { [pubkey]: _gone, ...muteUntil } = s.muteUntil;
+          return {
+            mutedPubkeys: s.mutedPubkeys.includes(pubkey) ? s.mutedPubkeys.filter((p) => p !== pubkey) : [...s.mutedPubkeys, pubkey],
+            muteUntil,
+          };
+        }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
     }),
     {
@@ -301,6 +318,14 @@ export const usePrefs = create<Prefs>()(
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
         if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
         if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
+        if (p.postAlerts !== undefined)
+          p.postAlerts = Array.isArray(p.postAlerts) ? p.postAlerts.filter((x) => typeof x === "string" && HEX64.test(x)).slice(-MAX_POST_ALERTS) : [];
+        if (p.muteUntil !== undefined) {
+          const clean: Record<string, number> = {};
+          if (p.muteUntil && typeof p.muteUntil === "object")
+            for (const [k, v] of Object.entries(p.muteUntil)) if (HEX64.test(k) && typeof v === "number" && Number.isFinite(v)) clean[k] = v;
+          p.muteUntil = clean;
+        }
         return {
           ...current,
           ...p,

@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { DmMedia } from "@/components/dm/DmMedia";
 import { DmEmbeds, type DmEmbed } from "@/components/dm/DmCards";
+import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { Gallery } from "@/components/note/Gallery";
 import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Inline } from "@/components/note/NoteContent";
@@ -1062,10 +1063,11 @@ export default function DmChatScreen() {
         {
           label: muted ? "通知を入れる" : "通知を切る",
           icon: muted ? "bell" : "mute",
-          hint: muted ? undefined : "届いても音・バッジを出しません",
+          hint: muted ? undefined : "1 時間・8 時間・1 週間・ずっとから選べます。届いても音・バッジを出しません",
           onPress: () => {
-            setMutedConv(peer, !muted);
-            toast(muted ? "通知を入れました" : "この会話の通知を切りました");
+            if (!muted) return openConvMuteMenu(peer);
+            setMutedConv(peer, false);
+            toast("通知を入れました");
           },
         },
         group

@@ -10,6 +10,8 @@ type ConvPrefs = {
   pinned: string[];
   /** 通知・未読の数に入れない会話 */
   muted: string[];
+  /** 期限つきで通知を切った会話（会話 → この時刻（UNIX 秒）まで。LINE・WhatsApp の「1 時間」など） */
+  mutedUntil: Record<string, number>;
   /** 「未読にする」を押した会話（開いたら消える） */
   unread: string[];
   /** 非表示にした会話と、そのときの時刻（それより新しいメッセージが来たらまた出す） */
@@ -24,6 +26,7 @@ const EMPTY: ConvPrefs = {
   owner: null,
   pinned: [],
   muted: [],
+  mutedUntil: {},
   unread: [],
   hidden: {},
   removed: [],
@@ -57,6 +60,10 @@ export function loadConvPrefs(owner: string | null) {
   if (saved.hidden && typeof saved.hidden === "object") {
     for (const [k, v] of Object.entries(saved.hidden)) if (typeof v === "number" && k.length <= 200) hidden[k] = v;
   }
+  const mutedUntil: Record<string, number> = {};
+  if (saved.mutedUntil && typeof saved.mutedUntil === "object") {
+    for (const [k, v] of Object.entries(saved.mutedUntil)) if (typeof v === "number" && Number.isFinite(v) && k.length <= 200) mutedUntil[k] = v;
+  }
   const pinnedMsg: Record<string, string> = {};
   if (saved.pinnedMsg && typeof saved.pinnedMsg === "object") {
     for (const [k, v] of Object.entries(saved.pinnedMsg)) if (typeof v === "string" && v.length <= 200 && k.length <= 200) pinnedMsg[k] = v;
@@ -64,6 +71,7 @@ export function loadConvPrefs(owner: string | null) {
   useConvPrefs.setState({
     owner,
     pinnedMsg,
+    mutedUntil,
     pinned: strings(saved.pinned),
     muted: strings(saved.muted),
     unread: strings(saved.unread),
@@ -84,7 +92,24 @@ function update(fn: (s: ConvPrefs) => Partial<ConvPrefs>) {
 const toggle = (list: string[], conv: string, on: boolean) => (on ? [...list.filter((x) => x !== conv), conv] : list.filter((x) => x !== conv));
 
 export const setPinned = (conv: string, on: boolean) => update((s) => ({ pinned: toggle(s.pinned, conv, on) }));
-export const setMutedConv = (conv: string, on: boolean) => update((s) => ({ muted: toggle(s.muted, conv, on) }));
+/** 会話の通知を切る・入れる。until（UNIX 秒）を渡すと、その時刻にまた入る */
+export const setMutedConv = (conv: string, on: boolean, until?: number) =>
+  update((s) => {
+    const { [conv]: _old, ...rest } = s.mutedUntil;
+    return { muted: toggle(s.muted, conv, on), mutedUntil: on && until ? { ...rest, [conv]: until } : rest };
+  });
+
+/** 期限の過ぎた「通知を切る」を戻す（Services が 1 分ごとに呼ぶ） */
+export function sweepExpiredConvMutes(now = Math.floor(Date.now() / 1000)) {
+  const s = useConvPrefs.getState();
+  const expired = Object.entries(s.mutedUntil).filter(([, until]) => until <= now).map(([conv]) => conv);
+  if (expired.length === 0) return;
+  const gone = new Set(expired);
+  update((p) => ({
+    muted: p.muted.filter((c) => !gone.has(c)),
+    mutedUntil: Object.fromEntries(Object.entries(p.mutedUntil).filter(([c]) => !gone.has(c))),
+  }));
+}
 export const setMarkedUnread = (conv: string, on: boolean) => {
   if (!on && !useConvPrefs.getState().unread.includes(conv)) return;
   update((s) => ({ unread: toggle(s.unread, conv, on) }));
