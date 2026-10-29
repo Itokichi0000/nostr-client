@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
+import { verified } from "./sigQueue";
 import { readZapReceipt } from "./zapReceipt";
 
 export type NoteStats = {
@@ -265,12 +266,14 @@ function apply(event: NDKEvent, me: string | null) {
 }
 
 /**
- * 数える問い合わせは、同時にこの数まで（1 つの問い合わせは自分の分と合わせて 2 本）。
+ * 数える問い合わせは、同時にこの数まで。
  * 引っぱって更新などで一度に何百も出すと、リレーの同時購読の上限（20 ほど）に当たって断られ、終わらない購読が残っていた
  */
 const MAX_IN_FLIGHT = 4;
 /** 返事がそろわなくても、この時間で問い合わせを閉じる（断ったリレーは EOSE を返さないので、閉じないと残り続ける） */
 const STATS_TIMEOUT_MS = 12_000;
+/** 1 つの問い合わせで受け取る数の上限（これに近い数が届いたら、自分の反応だけを聞き直す） */
+const STATS_LIMIT = 2000;
 type Job = { chunk: string[]; me: string | null; gen: number };
 const jobs: Job[] = [];
 const running = new Set<() => void>();
@@ -298,44 +301,71 @@ function runJobs() {
       running.delete(stop);
       runJobs();
     };
-    const opts: NDKSubscriptionOptions = {
+    // 数えるだけの問い合わせは 1 本（リレーに送る REQ を半分にする）。自分の反応は、取り消すときに消すイベントの id になるので、
+    // この中に届いたものも 1 件ずつ確かめてから数える（偽物を信じると、押したときに他人の id の削除を署名してしまう）
+    let got = 0;
+    let mineAsked = false;
+    const ownKinds: number[] = [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction];
+    const applyOwn = (event: NDKEvent) => {
+      void verified(event).then((ok) => {
+        if (ok && job.gen === generation) apply(event, job.me);
+      });
+    };
+    const base: NDKSubscriptionOptions = {
       closeOnEose: true,
       groupable: false,
-      // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
-      // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
-      skipVerification: true,
       // 数えるだけの反応は端末のキャッシュに残さず、キャッシュも読まない（iPhone 版の SQLite が
       // 何十万件にふくらみ、読むたびに遅くなっていた）
       cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
       dontSaveToCache: true,
-      onEvent: (event: NDKEvent) => {
-        if (job.gen === generation) apply(event, job.me);
-      },
-      onEose: () => {
-        open -= 1;
-        if (open <= 0) stop();
-      },
+    };
+    /** 人気の投稿で上の結果が上限（STATS_LIMIT）で切れたときだけ、自分の反応を別に聞く（「いいね済み」がわかるように） */
+    const askMine = () => {
+      mineAsked = true;
+      open += 1;
+      subs.push(
+        ndk.subscribe(
+          { kinds: ownKinds, authors: [job.me!], "#e": chunk },
+          {
+            ...base,
+            onEvent: (event: NDKEvent) => {
+              if (job.gen === generation) apply(event, job.me);
+            },
+            onEose: () => {
+              open -= 1;
+              if (open <= 0) stop();
+            },
+          },
+        ),
+      );
     };
     subs.push(
       ndk.subscribe(
         {
           kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
           "#e": chunk,
-          limit: 2000,
+          limit: STATS_LIMIT,
         },
-        opts,
+        {
+          ...base,
+          // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
+          // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
+          skipVerification: true,
+          onEvent: (event: NDKEvent) => {
+            if (job.gen !== generation) return;
+            got += 1;
+            if (job.me && event.pubkey === job.me && ownKinds.includes(event.kind ?? -1)) applyOwn(event);
+            else apply(event, job.me);
+          },
+          onEose: () => {
+            open -= 1;
+            if (!mineAsked && job.me && got >= STATS_LIMIT * 0.9) return askMine();
+            if (open <= 0) stop();
+          },
+        },
       ),
     );
-    // 自分の反応は別に聞く（人気の投稿で上の結果が切れても「いいね済み」がわかるように）
-    // 自分の反応は、取り消すときに消すイベントの id になるので確かめる（偽物を信じると、押したときに他人の id の削除を署名してしまう）
-    if (job.me)
-      subs.push(
-        ndk.subscribe(
-          { kinds: [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [job.me], "#e": chunk },
-          { ...opts, skipVerification: false },
-        ),
-      );
-    open = subs.length;
+    open = 1;
     const timer = setTimeout(stop, STATS_TIMEOUT_MS);
     running.add(stop);
   }
