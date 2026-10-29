@@ -4079,9 +4079,9 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   await page.getByLabel("広場のようす", { exact: true }).waitFor();
   await page.getByRole("button", { name: /^話題：#e2edigest、3人/ }).waitFor();
   for (const [u, t] of [[a, "朝の焚き火はあたたかい"], [b, "コーヒーをいれました"], [c, "薪を割っています"], [f, "ひとりで散歩中"]])
-    await page.getByRole("button", { name: new RegExp(`^${u.name}：${t}`) }).waitFor({ timeout: 5000 });
-  // 押すと一覧を閉じ、その人に話しかける
-  await page.getByRole("button", { name: new RegExp(`^${f.name}：ひとりで散歩中`) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${u.name}：${t}.*。押すと話しかける$`) }).waitFor({ timeout: 5000 });
+  // 押すと一覧を閉じ、その人に話しかける（広場の吹き出しにも同じ名前とひとことが出るので、一覧の行を「押すと話しかける」で選ぶ）
+  await page.getByRole("button", { name: new RegExp(`^${f.name}：ひとりで散歩中.*。押すと話しかける$`) }).click();
   await until(async () => (await page.getByLabel("広場のようす", { exact: true }).count()) === 0, "人を押しても一覧が閉じない");
   await page.getByLabel(`${f.name} に話しかける`).waitFor({ timeout: 10_000 });
   return page;
