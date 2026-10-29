@@ -50,6 +50,8 @@ import {
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
 import { sendWithUndo } from "@/components/compose/undoSend";
+import { useHomeDigest } from "@/components/home/homeDigest";
+import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
@@ -70,7 +72,7 @@ import {
   type DirectoryEntry,
 } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
-import { useMyLists } from "@/nostr/lists";
+import { useFollowedTags, useMyLists } from "@/nostr/lists";
 import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
@@ -183,6 +185,35 @@ function Suggestion({
       </Txt>
       {entry.nip05 ? <Handle pubkey={entry.pubkey} nip05={entry.nip05} /> : null}
     </Pressable>
+  );
+}
+
+/** 「#」の候補（押すとそのタグを入れる） */
+function TagSuggestions({ tags, onPick }: { tags: string[]; onPick: (tag: string) => void }) {
+  return (
+    <ScrollView
+      horizontal
+      keyboardShouldPersistTaps="always"
+      showsHorizontalScrollIndicator={false}
+      scrollsToTop={false}
+      style={{ flexGrow: 0, flexShrink: 0 }}
+      contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }}
+    >
+      {tags.map((t) => (
+        <Pressable
+          key={t}
+          accessibilityRole="button"
+          accessibilityLabel={`#${t} を入れる`}
+          onPress={() => onPick(t)}
+          className="rounded-full bg-chip px-[12px] py-[6px]"
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        >
+          <Txt tone="accent" className="text-[14px] font-bold">
+            #{t}
+          </Txt>
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -314,6 +345,17 @@ export default function ComposeScreen() {
   usePreloadProfiles(follows);
   const profileCount = useUserProfilesStore((s) => s.profiles.size);
   const query = mentionQuery(text, cursor);
+  // 「#」に続けて打つと、使ったタグ・フォローしているタグ・ホームで見かけるタグを候補に出す
+  const tagQuery = query === null ? hashtagQuery(text, cursor) : null;
+  const usedTags = useUsedHashtags((s) => s.tags);
+  const followedTags = useFollowedTags();
+  const digest = useHomeDigest((s) => s.events);
+  const tagging = tagQuery !== null;
+  const seenTags = useMemo(() => (tagging ? tagsInEvents(digest) : []), [tagging, digest]);
+  const tagSuggestions = useMemo(
+    () => (tagQuery === null ? [] : hashtagCandidates(tagQuery, [usedTags, followedTags, seenTags])),
+    [tagQuery, usedTags, followedTags, seenTags],
+  );
   const suggestions = useMemo(
     () => (query === null ? [] : searchDirectory(query, follows, 6)),
     // 名簿が増えたら候補を出し直す
@@ -362,6 +404,18 @@ export default function ComposeScreen() {
         });
     };
   }, [key, draftMeta]);
+
+  const pickTag = (tag: string) => {
+    const before = text.slice(0, cursor).replace(/#[^\s#]{0,40}$/u, "");
+    const add = `#${tag} `;
+    const next = `${before}${add}${text.slice(cursor)}`;
+    const at = before.length + add.length;
+    setText(next);
+    setCursor(at);
+    setForcedSelection({ start: at, end: at });
+    feedback.tap();
+    input.current?.focus();
+  };
 
   const pick = (entry: DirectoryEntry) => {
     const before = text.slice(0, cursor).replace(/@([^\s@]{0,30})$/, "");
@@ -508,6 +562,8 @@ export default function ComposeScreen() {
           : [content];
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
 
+      // 使ったタグは、次から「#」の候補に出す
+      rememberHashtags(content);
       if (sendAt) {
         // 予約送信：いま署名だけして、この端末に置いておく（時刻は送る時刻。連投は 1 秒ずつずらして順番を保つ）
         const events: NDKEvent[] = [];
@@ -774,7 +830,11 @@ export default function ComposeScreen() {
   // 下の段（候補・添付・絵文字・閲覧注意・投票・予約・連投・文字数・道具と送るボタン）。
   // スマホの幅では画面の下（キーボードの上）に、広い画面では入力欄のすぐ下に置く（離れた下の端に並べると、何の道具かわかりにくい）
   const suggestionList =
-    suggestions.length > 0 ? (
+    tagSuggestions.length > 0 ? (
+      <View className="border-t border-line">
+        <TagSuggestions tags={tagSuggestions} onPick={pickTag} />
+      </View>
+    ) : suggestions.length > 0 ? (
       <View className="border-t border-line">
         <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 180 }}>
           {suggestions.map((s) => (

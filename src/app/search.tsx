@@ -21,7 +21,7 @@ import { displayName, shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
-import { clearSearchHistory, forgetSearch, rememberSearch, useSearchHistory } from "@/lib/searchHistory";
+import { clearSearchHistory, forgetProfileView, forgetSearch, rememberSearch, useSearchHistory } from "@/lib/searchHistory";
 import { resolvePubkey } from "@/nostr/actions";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { verified } from "@/nostr/sigQueue";
@@ -125,6 +125,29 @@ function SectionLabel({ children }: { children: string }) {
 }
 
 /** 検索：人（名前・NIP-05）、npub・投稿 ID を直接開く、ハッシュタグ、投稿の全文検索（NIP-50） */
+/** 最近見た人の 1 人（押すとプロフィール、長押しで一覧から外す） */
+function RecentPerson({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  const name = displayName(profile, pubkey);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`最近見た人：${name}`}
+      accessibilityHint="長押しで一覧から外す"
+      onPress={() => router.push(`/user/${pubkey}`)}
+      onLongPress={() => forgetProfileView(pubkey)}
+      delayLongPress={500}
+      className="w-[68px] items-center gap-[4px] py-[2px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <Avatar pubkey={pubkey} size={52} />
+      <Txt className="w-full text-center text-[11.5px]" numberOfLines={1}>
+        {name}
+      </Txt>
+    </Pressable>
+  );
+}
+
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string; author?: string }>();
   // この人の投稿の中だけをさがす（X の from:）。プロフィールの「⋯」から開く
@@ -200,6 +223,7 @@ export default function SearchScreen() {
     setSubmitted(text);
   };
   const history = useSearchHistory((s) => s.items);
+  const recentPeople = useSearchHistory((s) => s.people);
   /** 最近の検索から選んだとき：入れ直して、そのままさがす */
   const reuse = (text: string) => {
     setInput(text);
@@ -277,6 +301,19 @@ export default function SearchScreen() {
         </>
       ) : null}
       {textQuery ? <SectionLabel>{author ? `${authorName} の「${textQuery}」を含む投稿` : `「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {!input.trim() && recentPeople.length > 0 ? (
+        <View className="pt-[8px]">
+          <Txt tone="sub" className="px-[12px] pb-[6px] text-[12px] font-bold" accessibilityRole="header">
+            最近見た人
+          </Txt>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 8 }}>
+            {recentPeople.map((p) => (
+              <RecentPerson key={p} pubkey={p} />
+            ))}
+          </ScrollView>
+          <DashedLine />
+        </View>
+      ) : null}
       {!input.trim() && history.length > 0 ? (
         <View className="pb-[4px] pt-[8px]">
           <View className="flex-row items-center px-[12px] pb-[2px]">

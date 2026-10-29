@@ -274,6 +274,16 @@ export default function DmListScreen() {
         title="メッセージ"
         right={
           canSign ? (
+            <View className="flex-row items-center gap-[2px]">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="スター付きのメッセージ"
+              hitSlop={8}
+              onPress={() => router.push("/dm-starred")}
+              className="h-[36px] w-[36px] items-center justify-center rounded-full"
+            >
+              <Icon name="award" size={20} tone="accent" />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="新しいメッセージ"
@@ -284,6 +294,7 @@ export default function DmListScreen() {
             >
               <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
             </Pressable>
+            </View>
           ) : undefined
         }
       >

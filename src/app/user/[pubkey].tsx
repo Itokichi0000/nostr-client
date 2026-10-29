@@ -21,6 +21,7 @@ import { goBack } from "@/lib/nav";
 import { shareText } from "@/lib/share";
 import { usePrefs } from "@/lib/prefs";
 import { openPersonNote } from "@/lib/personNotes";
+import { rememberProfileView } from "@/lib/searchHistory";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -36,6 +37,10 @@ export default function UserScreen() {
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
+  // さがすの画面の「最近見た人」に残す（この端末だけ）
+  useEffect(() => {
+    if (pubkey && pubkey !== me) rememberProfileView(pubkey);
+  }, [pubkey, me]);
   // しばらく見ていたら、相手にだけ足あとを残す（通りすがりにすぐ閉じたものは残さない）
   useEffect(() => {
     if (!pubkey || pubkey === me) return;

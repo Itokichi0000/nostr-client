@@ -37,7 +37,7 @@ import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { discardDm, markRead, prepareDm, readMark, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
-import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMessage, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMessage, setStarred, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
@@ -646,7 +646,7 @@ function ScheduledNote({ conv }: { conv: string }) {
 
 export default function DmChatScreen() {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ pubkey: string }>();
+  const params = useLocalSearchParams<{ pubkey: string; msg?: string }>();
   const raw = params.pubkey ?? "";
   // 会話の鍵：グループは "g-…"、1 対 1 は相手の公開鍵（npub でも開ける）
   const peer = isGroupKey(raw) ? raw : (pubkeyFromInput(raw) ?? "");
@@ -719,6 +719,7 @@ export default function DmChatScreen() {
   if (readAt.key !== readKey) setReadAt({ key: readKey, at: readKey ? readMark(peer) : Infinity });
   // 会話の上に固定したメッセージ
   const pinnedMsgId = useConvPrefs((s) => s.pinnedMsg[peer]);
+  const starredIds = useConvPrefs((s) => s.starred);
   const pinnedMsg = pinnedMsgId ? byId.get(pinnedMsgId) : undefined;
   // いちばん新しい自分のメッセージ（「送信済み」を出す）
   const lastMineId = useMemo(() => [...messages].reverse().find((m) => m.sender === me && !m.status)?.id, [messages, me]);
@@ -766,6 +767,16 @@ export default function DmChatScreen() {
     if (!keep) highlightTimer.current = setTimeout(() => setHighlight((h) => (h === id ? null : h)), 1800);
   };
   useEffect(() => () => void (highlightTimer.current && clearTimeout(highlightTimer.current)), []);
+  // スター付きの一覧などから、メッセージを指して開いたとき：読み込めたら 1 回だけそこへ移る
+  const jumped = useRef<string | null>(null);
+  const hasTarget = !!params.msg && rows.some((r) => r.kind === "msg" && r.m.id === params.msg);
+  useEffect(() => {
+    if (!hasTarget || !params.msg || jumped.current === params.msg) return;
+    jumped.current = params.msg;
+    const t = setTimeout(() => jumpTo(params.msg!), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasTarget, params.msg]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -965,6 +976,20 @@ export default function DmChatScreen() {
                 onPress: () => {
                   setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
                   toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
+                },
+              },
+            ]
+          : []),
+        ...(!m.status
+          ? [
+              {
+                label: starredIds.includes(m.id) ? "スターを外す" : "スターを付ける",
+                icon: "award" as const,
+                hint: starredIds.includes(m.id) ? undefined : "DM の一覧の「スター」から、あとでまとめて見返せます（この端末だけ）",
+                onPress: () => {
+                  const on = !useConvPrefs.getState().starred.includes(m.id);
+                  setStarred(m.id, on);
+                  toast(on ? "スターを付けました" : "スターを外しました");
                 },
               },
             ]
