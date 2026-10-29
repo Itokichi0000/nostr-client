@@ -36,6 +36,13 @@ export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "
 export const MAX_ALERT_WORDS = 10;
 /** 投稿したら知らせる人の数（X・Instagram のベル） */
 export const MAX_POST_ALERTS = 50;
+/** リポストを隠す人の数の上限 */
+const MAX_HIDE_REPOSTS = 500;
+/** 通知を切った会話（スレッド）の数の上限（古いものから外す） */
+const MAX_MUTED_THREADS = 300;
+/** おやすみ時間（この時刻のあいだは、通知の音・触覚・Mac の通知を出さない。時は 0〜23） */
+export type QuietHours = { on: boolean; from: number; to: number };
+const isHour = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 23;
 const HEX64 = /^[0-9a-f]{64}$/;
 export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
 
@@ -64,6 +71,21 @@ type Prefs = {
   /** 投稿したら「通知」に出す人（X・Instagram のベル） */
   postAlerts: string[];
   setPostAlert: (pubkey: string, on: boolean) => void;
+  /** この人のリポストをタイムラインに出さない（X の「リポストを非表示」。その人の投稿は出す） */
+  hideRepostsOf: string[];
+  setHideReposts: (pubkey: string, on: boolean) => void;
+  /** 通知を切った会話（投稿・スレッドのいちばん上の id）。返信・いいねなどの通知を出さない（X の「この会話をミュート」） */
+  mutedThreads: string[];
+  setThreadMuted: (ids: string[], on: boolean) => void;
+  /** 通知は、フォローしている人からのものだけ出す（Zap は除く） */
+  alertsFollowingOnly: boolean;
+  setAlertsFollowingOnly: (on: boolean) => void;
+  /** おやすみ時間 */
+  quietHours: QuietHours;
+  setQuietHours: (q: QuietHours) => void;
+  /** 投稿したあと 5 秒だけ「取り消す」を出してから上げる（Gmail・X の送信の取り消し） */
+  undoSend: boolean;
+  setUndoSend: (on: boolean) => void;
   /** プッシュ通知の種類ごとのオン・オフ */
   notify: Record<NotifyType, boolean>;
   /** 最後に見ていたフィード（follow / topic / japanese / list:…） */
@@ -196,6 +218,25 @@ export const usePrefs = create<Prefs>()(
         set((s) => ({
           postAlerts: on ? [...s.postAlerts.filter((p) => p !== pubkey), pubkey].slice(-MAX_POST_ALERTS) : s.postAlerts.filter((p) => p !== pubkey),
         })),
+      hideRepostsOf: [],
+      setHideReposts: (pubkey, on) =>
+        set((s) => ({
+          hideRepostsOf: on
+            ? [...s.hideRepostsOf.filter((p) => p !== pubkey), pubkey].slice(-MAX_HIDE_REPOSTS)
+            : s.hideRepostsOf.filter((p) => p !== pubkey),
+        })),
+      mutedThreads: [],
+      setThreadMuted: (ids, on) =>
+        set((s) => {
+          const rest = s.mutedThreads.filter((t) => !ids.includes(t));
+          return { mutedThreads: on ? [...rest, ...ids].slice(-MAX_MUTED_THREADS) : rest };
+        }),
+      alertsFollowingOnly: false,
+      setAlertsFollowingOnly: (alertsFollowingOnly) => set({ alertsFollowingOnly }),
+      quietHours: { on: false, from: 23, to: 7 },
+      setQuietHours: (quietHours) => set({ quietHours }),
+      undoSend: true,
+      setUndoSend: (undoSend) => set({ undoSend }),
       alertWords: [],
       addAlertWord: (word) =>
         set((s) => {
@@ -320,6 +361,15 @@ export const usePrefs = create<Prefs>()(
         if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
         if (p.postAlerts !== undefined)
           p.postAlerts = Array.isArray(p.postAlerts) ? p.postAlerts.filter((x) => typeof x === "string" && HEX64.test(x)).slice(-MAX_POST_ALERTS) : [];
+        for (const key of ["hideRepostsOf", "mutedThreads"] as const)
+          if (p[key] !== undefined)
+            p[key] = Array.isArray(p[key])
+              ? p[key].filter((x) => typeof x === "string" && HEX64.test(x)).slice(key === "hideRepostsOf" ? -MAX_HIDE_REPOSTS : -MAX_MUTED_THREADS)
+              : [];
+        if (p.quietHours !== undefined) {
+          const q = p.quietHours as Partial<QuietHours> | null;
+          p.quietHours = q && typeof q === "object" && isHour(q.from) && isHour(q.to) ? { on: q.on === true, from: q.from, to: q.to } : current.quietHours;
+        }
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")
@@ -337,3 +387,10 @@ export const usePrefs = create<Prefs>()(
     },
   ),
 );
+
+/** いまがおやすみ時間か（from から to の前まで。23 時から 7 時のように日をまたいでもよい） */
+export function inQuietHours(q: QuietHours = usePrefs.getState().quietHours, at = new Date()): boolean {
+  if (!q.on || q.from === q.to) return false;
+  const h = at.getHours();
+  return q.from < q.to ? h >= q.from && h < q.to : h >= q.from || h < q.to;
+}

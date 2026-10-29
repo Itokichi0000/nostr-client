@@ -1451,6 +1451,32 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 投稿の通知をオンにしたとき、その人の 1 日前までの投稿も通知に並ぶ。新しいものだけにしたいか
 - ミュートの期間（24 時間・7 日・30 日・ずっと）と会話の期間（1 時間・8 時間・1 週間・ずっと）でよいか
 
+
+### 10-54. 送信の取り消し・リポストを非表示・会話の通知を切る・フォロー中だけ・おやすみ時間（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「もっと便利な機能を追加して」（2 回目）。ほかの SNS にある細かい機能を足した。内容は README の「もっと便利に：送信の取り消し・会話の通知を切る・おやすみ時間」。ライブラリは足していない。
+
+- **送信の取り消し**：`components/compose/undoSend.ts` の `sendWithUndo`。投稿画面は 1 つだけの投稿（連投・書き直しでない）なら `signNote` で署名だけして閉じ、`UNDO_MS`（5 秒）待って `publishSigned`（`actions.ts`。`publishNote` の署名のあとの部分）で上げる。上がるまで下書きを残し、上がったら `removeDraft`。`prefs.undoSend`（初期はオン）
+- 知らせ（`toast`）にボタンを付けられる：`toast(text, tone, { action: { label, onPress }, ms })`。戻り値の id で `dismissToast(id)`。ボタンのある知らせだけ押せる（`pointerEvents="box-none"`）
+- **リポストを非表示**：`prefs.hideRepostsOf`（500 人まで）。`NoteList` が kind 6・16 を隠す。その人のプロフィールでは隠さない（`showRepostsOf`）
+- **会話の通知を切る**：`prefs.mutedThreads`（300 件まで）。`components/note/threadMute.ts`（`threadRootOf`・`threadMuteItem`・`openAlertMenu`）。通知の `AlertItem.thread`（返信のいちばん上の投稿、NIP-10 の root）・`targetId`・`openId` のどれかが入っていれば出さない
+- **フォロー中だけ**：`prefs.alertsFollowingOnly`。いいね・返信・リポスト・メンション・引用だけに効く（Zap・キーワード・投稿の通知は残す）
+- 出さない通知の判断は `alerts.ts` の `alertSilenced`（ミュート・会話・フォロー中だけ）1 か所。画面は `useAlertSilencer`、音は `silencer()`（フォローは Services が `setAlertFollows` で入れる）。未読の数（`useNewAlertCount`）・Mac の通知（`DesktopIntegration`）も同じもので数える
+- **おやすみ時間**：`prefs.quietHours`（`{ on, from, to }`、時は 0〜23。日をまたいでよい）と `inQuietHours()`。`feedback.alert()`（通知・DM の音と振動）と Mac の通知が見る
+
+同じ不具合を作らないための決まり：
+
+- 通知を一覧・未読の数・音から外す条件を足すときは、`alertSilenced` に足す（画面ごとに別の条件を書かない）
+- 自動の確認（`open`）は prefs に `undoSend: false` を入れている（投稿がすぐリレーに届くように）。送信の取り消しを確かめるときは `open(me, { prefs: { undoSend: true } })`
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run e2e:desktop`。足した自動の確認：「リポストを非表示」「この会話の通知を切る」「フォロー中だけ」「送信の取り消し」「おやすみ時間」
+
+【要確認】：
+
+- 送信の取り消しの 5 秒は長すぎないか。待っているあいだにアプリを閉じると上がらない（下書きに残る）。iPhone でアプリを裏に回しても 5 秒以内なら上がるか
+- 返信も取り消しの対象にしたが、返信はすぐ上げたいか
+- 「この会話の通知を切る」は、会話のいちばん上の投稿への反応と、その会話への返信を止める。会話の中のほかの返信へのいいねは止まらない。それでよいか
+- おやすみ時間は、アプリを開いているあいだの音・振動と Mac の通知だけ。通知サーバー（ntfy）のプッシュは止めない（ntfy アプリ側の「おやすみ」を使う）
+
 ---
 
 ## 付録A 画面の見本（HTML）

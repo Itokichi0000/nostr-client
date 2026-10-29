@@ -1,7 +1,7 @@
 // 操作の結果を端末の出力のように数秒だけ出す（「> 投稿しました_」）。どこからでも toast() で出す
 import { usePathname } from "expo-router";
 import { useEffect } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
@@ -14,16 +14,24 @@ import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 import { useTopHost } from "./hostStack";
 
-type ToastState = { id: number; text: string; tone: "ok" | "error" } | null;
+/** 知らせの右に出すボタン（「取り消す」など） */
+type ToastAction = { label: string; onPress: () => void };
+type ToastState = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number } | null;
 
 const useToast = create<{ toast: ToastState }>()(() => ({ toast: null }));
 let seq = 0;
 
 /** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
-export function toast(text: string, tone: "ok" | "error" = "ok") {
+export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number }) {
   seq += 1;
-  useToast.setState({ toast: { id: seq, text, tone } });
+  useToast.setState({ toast: { id: seq, text, tone, action: opts?.action, ms: opts?.ms } });
   announce(text);
+  return seq;
+}
+
+/** 出している知らせを閉じる（id を渡すと、それがまだ出ているときだけ） */
+export function dismissToast(id?: number) {
+  useToast.setState((s) => (id === undefined || s.toast?.id === id ? { toast: null } : s));
 }
 
 /** 下のメニュー（TabBar）があるタブの画面。ここでは知らせをメニューの上に出す */
@@ -50,7 +58,7 @@ export function ToastHost() {
 
   useEffect(() => {
     if (!t) return;
-    const ms = t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS;
+    const ms = t.ms ?? (t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS);
     const id = setTimeout(() => useToast.setState((s) => (s.toast?.id === t.id ? { toast: null } : s)), ms);
     return () => clearTimeout(id);
   }, [t]);
@@ -60,7 +68,8 @@ export function ToastHost() {
 
   return (
     <View
-      pointerEvents="none"
+      // ボタンのある知らせだけ押せるようにする（ほかは触っても下の画面に届く）
+      pointerEvents={t.action ? "box-none" : "none"}
       style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center" }}
     >
       <PopIn key={t.id}>
@@ -80,6 +89,24 @@ export function ToastHost() {
           <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
             {t.text}
           </Txt>
+          {t.action ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.action.label}
+              hitSlop={10}
+              onPress={() => {
+                const action = t.action;
+                dismissToast(t.id);
+                action?.onPress();
+              }}
+              className="ml-[4px] rounded-full bg-accent px-[12px] py-[5px]"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <Txt tone="panel" className="text-[13.5px] font-bold">
+                {t.action.label}
+              </Txt>
+            </Pressable>
+          ) : null}
         </View>
       </PopIn>
     </View>

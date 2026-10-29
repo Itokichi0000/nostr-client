@@ -133,13 +133,15 @@ type Props = {
   ignoreMute?: boolean;
   /** 「ここまで読んだ」の印を覚える名前（フォローのタイムラインなど。アカウントごとに分ける） */
   readMarkId?: string;
+  /** リポストを非表示にした人でも、この人のリポストは出す（その人のプロフィール） */
+  showRepostsOf?: string;
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePrefs((p) => p.postFrame);
@@ -148,14 +150,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
+  // リポストを非表示にした人（X の「リポストを非表示」）。その人の投稿は出す
+  const hideRepostsOf = usePrefs((p) => p.hideRepostsOf);
+  const hiddenReposters = useMemo(() => new Set(hideRepostsOf.filter((p) => p !== showRepostsOf)), [hideRepostsOf, showRepostsOf]);
   // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
   const now = useNow();
   const keep = useCallback(
     (e: NDKEvent) => {
       const exp = expirationOf(e);
+      if ((e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost) && hiddenReposters.has(e.pubkey)) return false;
       return !deleted[e.id] && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
     },
-    [deleted, visible, only, ignoreMute, now],
+    [deleted, visible, only, ignoreMute, now, hiddenReposters],
   );
   const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);

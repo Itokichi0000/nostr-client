@@ -134,13 +134,18 @@ export async function publishNote(
   kind: number = NDKKind.Text,
 ): Promise<NDKEvent> {
   const event = await signNote(content, replyTo, extraTags, as, undefined, kind);
+  await publishSigned(event, replyTo, onDelivery);
+  return event;
+}
+
+/** 署名済みの投稿を上げる（送信の取り消しを待ったあとなど） */
+export async function publishSigned(event: NDKEvent, replyTo?: NDKEvent, onDelivery?: (d: Delivery) => void): Promise<void> {
   // 返信の数は先に 1 足すので、購読から同じ返信が届いても数えない（いいね・リポストと同じ）
   if (replyTo) markCounted(event.id);
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
   // 1 つ目のリレーが受け取ったら返す（残りは裏で送り続け、届き方は onDelivery で知らせる）
   await publishFast(event, { onDelivery });
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
-  return event;
 }
 
 const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {

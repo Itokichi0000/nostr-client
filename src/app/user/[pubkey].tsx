@@ -32,6 +32,7 @@ export default function UserScreen() {
   const canSign = useCanSign();
   const { muted, listed } = useMuteState(pubkey);
   const postAlert = usePrefs((s) => s.postAlerts.includes(pubkey));
+  const hidingReposts = usePrefs((s) => s.hideRepostsOf.includes(pubkey));
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
@@ -111,7 +112,7 @@ export default function UserScreen() {
                   {/* あまり使わない操作は「⋯」にまとめる */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（投稿の通知・さがす・メモ・ミュート・DM で紹介・共有・QR コード）"
+                    label="そのほかの操作（投稿の通知・さがす・メモ・リポストの非表示・ミュート・DM で紹介・共有・QR コード）"
                     onPress={() =>
                       openSheet({
                         title: name,
@@ -136,6 +137,15 @@ export default function UserScreen() {
                             icon: "edit",
                             hint: "どこで知り合ったかなど。この端末の中だけに残り、相手には見えません",
                             onPress: () => openPersonNote(pubkey),
+                          },
+                          {
+                            label: hidingReposts ? "リポストを表示する" : "リポストを非表示",
+                            icon: "repost",
+                            hint: hidingReposts ? undefined : "この人がリポストしたものをタイムラインに出しません。この人の投稿は出します",
+                            onPress: () => {
+                              usePrefs.getState().setHideReposts(pubkey, !hidingReposts);
+                              toast(hidingReposts ? "リポストを表示します" : `${name} のリポストを出さないようにしました`);
+                            },
                           },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
                           {

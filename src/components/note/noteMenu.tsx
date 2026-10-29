@@ -22,6 +22,7 @@ import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { threadMuteItem } from "./threadMute";
 
 /** 失敗したら知らせる、送信系の操作 */
 export function runAction(fn: () => Promise<void>, done: string | null, kind: "sent" | "zap" = "sent") {
@@ -226,6 +227,8 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         openUrl(`https://translate.google.com/?sl=auto&tl=ja&op=translate&text=${encodeURIComponent(event.content.slice(0, 4000))}`),
     },
   );
+  // 会話の通知を切る（自分の投稿がたくさん反応をもらっているときなど）。ログインしているときだけ
+  if (me) items.push(threadMuteItem(event));
   if (!mine) {
     items.push(
       { label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) },
