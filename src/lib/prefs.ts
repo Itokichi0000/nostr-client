@@ -1,4 +1,4 @@
-// アプリの設定（テーマ・ブラウン管効果・効果音・リレー・ミュート・通知）。端末内にだけ保存する。
+// アプリの設定（テーマ・効果音・触覚・リレー・ミュート・通知）。端末内にだけ保存する。
 // 秘密鍵や NWC 接続文字列はここに入れない（expo-secure-store 側）。
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -31,6 +31,10 @@ import { kv } from "./kv";
 /** ホームの見せ方 */
 export type HomeView = "timeline" | "plaza";
 
+/** 触覚の強さ（lib/feedback.ts） */
+export type HapticLevel = "off" | "gentle" | "normal" | "strong";
+export const HAPTIC_LEVELS: HapticLevel[] = ["off", "gentle", "normal", "strong"];
+
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 /** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
 export const MAX_ALERT_WORDS = 10;
@@ -53,6 +57,9 @@ type Prefs = {
   accent: AccentId;
   setAccent: (accent: AccentId) => void;
   sound: boolean;
+  /** 触覚の強さ（オフ・ひかえめ・ふつう・しっかり） */
+  haptics: HapticLevel;
+  setHaptics: (level: HapticLevel) => void;
   relayMode: RelayMode;
   relays: string[];
   /** 自分のリレー一覧（NIP-65）があればそれを使う（nostter と同じ）。オフならいつも relays を使う */
@@ -206,6 +213,8 @@ export const usePrefs = create<Prefs>()(
       accent: "flame",
       setAccent: (accent) => set({ accent }),
       sound: true,
+      haptics: "normal",
+      setHaptics: (haptics) => set({ haptics }),
       relayMode: INITIAL_RELAY_MODE,
       relays: DEFAULT_RELAYS,
       useNip65Relays: true,
@@ -354,6 +363,7 @@ export const usePrefs = create<Prefs>()(
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
         if (p.homeView !== undefined && p.homeView !== "timeline" && p.homeView !== "plaza") delete p.homeView;
+        if (p.haptics !== undefined && !HAPTIC_LEVELS.includes(p.haptics)) delete p.haptics;
         if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;

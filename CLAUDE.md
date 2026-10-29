@@ -1585,6 +1585,42 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - ウォレットによっては preimage を返さないことがある（NIP-47 では返すことになっている）。そのときは「この請求書の支払いと合いません」と出て、払えていても失敗に見える。出たら、どのウォレットかを知らせてほしい
 - Clave などで、署名アプリと別のアカウントのまま使っていると、投稿・いいねが「署名アプリが返した署名が…合いません」で止まるようになった。出たら、署名アプリで選んでいるアカウントを確かめる
 
+### 10-59. 触ったときの手ごたえ：触覚・ばね・やわらかい音（2026-10-29、ブランチ `claude/hopeful-wozniak-2hrd6g`）
+
+本人の依頼「UI の感触というか、ユーザーが触っていて気持ちいい感じに。触覚というか」。いまの手ざわりを調べて出した案（A 押した瞬間に返す・B ばねの押し心地・C 境目の手ごたえ・D Zap だけの手ざわり）を本人が全部選び、効果音は「やわらかく作り直して、送った・Zap・通知だけ鳴らす」、触覚の強さは「4 段階で選べる」に決まった。途中で、詳しい指示（押す大きさは 0.97 から・ばねをそろえる・はじく速さ・押した／リレーが受け取った／払えたを見分ける・けむりの引っぱって更新・なめらかなタブ・系の部品と触覚を重ねない）が届き、合わせて直した。内容は README の「触ったときの手ごたえ」。ライブラリは足していない。
+
+同じことを起こさないための決まり：
+
+- 触覚は `lib/feedback.ts` の `feedback` だけで出す（`expo-haptics` を画面から直に呼ばない）。呼ぶのは「何が起きたか」：`tap`（選ぶ・切り替える）・`press`（押した、結果はあとで）・`pop(on)`（付けた・外した）・`thud`（長押し）・`snap`（境目を越えた）・`send`（送った、音つき）・`sent`（届いた）・`zap(sats)`・`alert`・`error`。強さは `prefs.haptics`。同じ瞬間（90 ミリ秒）に重なったら強いほうだけ
+- **手ごたえは押した瞬間に返す**。リレーの返事を待ってから震わせない（前は `runAction` が届いたあとに `feedback.sent()` を呼んで、0.3〜数秒遅れていた）。`runAction(fn, done, onDone?)` は失敗の「ブブッ」だけを返す。済んでから返すもの（Zap のビリビリ）は `onDone` に渡す
+- 効果音は 3 つだけ（send・zap・alert。`scripts/make-sounds.mjs` で作る）。いいね・タブの切り替え・失敗では鳴らさない
+- 長押しの「ゴツッ」は `lib/pressableStyleFix.native.ts` が、iPhone・Android のすべての Pressable の `onLongPress` に付ける（`setLongPressFeel`）。長押しの画面ごとに `feedback.thud()` を書かない。押しているあいだ止めるだけの長押しは `quietLongPress(fn)` で包む（けむりを見る画面）。`npm run check:native` が確かめる
+- 押すと沈むボタンは `motion.tsx` の `Squish`（`style`・`className` は押せる範囲の外側、見た目は `faceStyle` か中の View に。押せる範囲は沈まない）。自前の Pressable に沈む動きを付けるときは `useSquish`（onPressIn・onPressOut で動かし、React に描き直させない）。`transform: [{ scale: pressed ? … }]` の、ばねのない形に戻さない
+- 一覧の行は `RowPress`（または `usePressGlow` と `PressGlow`）。押した色を `style={({ pressed }) => …}` の地の色・opacity で出さない。スクロールの中の行には `unstable_pressDelay`（RowPress は 60 ミリ秒）
+- 押したときの地（`PressGlow`）・選んだタブの地（`SelectPill`）のような absolute の地を先に置くときは、その上に出すアイコン（`Icon` は svg）を View で包む。Web 版では、absolute の地が、包んでいない svg の上に描かれてアイコンが消えた（ホームのタブ）
+- スイッチの見た目は `SwitchFace`（つまみを `alignSelf` で切り替える形に戻さない）
+- 下から出るメニューの見出しは、下へ引くと閉じる（`ActionSheet.tsx` の `useSheetDrag`）。Web 版では文字を選びはじめると引く動きが止まるので、見出しは `userSelect: "none"`
+- **Web 版（Mac アプリも）では、いつも見えている部品・一覧に何十と並ぶ部品の押す動きを Reanimated にしない**。下のメニュー（`TabBar.tsx` の `TabFaceWeb`・`SelectPillWeb`）と、押すと沈む・行の塗り（`pressFx.web.tsx`）は、ブラウザの CSS の transition で動かす（離したときのばねは cubic-bezier(0.34, 1.45, 0.64, 1)）。下のメニューを Reanimated にしたら、`npm run soak` の忙しさが 6% → 13% に増えた（通知の数が届くたびに描き直される）。iPhone・Android は Reanimated（`pressFx.tsx`・`TabFaceNative`）。動きのある部品を足したら `npm run soak -- --minutes=3` で前と比べる
+- 押す大きさ・ばねは `motion.tsx` の `MOTION`（press 0.97・pressIcon 0.9）と `SPRING`（release・sheetIn・settle・slide・lift・toggle）を使う。画面ごとに数を書かない
+- 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
+- 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
+- 下のタブは iPhone・Web はすぐ切り替える、Android だけ fade（`(tabs)/_layout.tsx`）
+- 自動の確認は、Web 版の `window.__noroshiFeel`（配列を置いたときだけ、`feedback` が震わせる代わりに名前を足す）で手ごたえを見る。読み込み直すと消えるので、確認の中で画面を移るときは `goInApp`。足した確認「手ざわり：…」は、手ごたえをリレーの返事のあとに戻すと失敗することを確かめた
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone で、触覚の強さ（ふつう）がちょうどよいか。いいねの「ぽんっ」、長押しの「ゴツッ」、Zap の「ビリビリッ」が気持ちいいか、うるさくないか（作業環境では震えを確かめられない。どの手ごたえを返したかだけを Web 版で確かめた）
+- Android で、端末の触覚（ひかえめ・ふつう）が弱すぎないか。弱ければ「しっかり」（振動のモーター）にする
+- 新しい効果音（ぽこっ・きらきらっ・ぽん・ぽん）が好みに合うか。音量はどうか
+- 一覧の行を押したときの塗り・ボタンの沈み方・メニューのばねが、iPhone でなめらかか（確かめたのは Web 版だけ）。スクロールしようとした指で行が塗られないか
+- 下から出るメニューを見出しから下へ引いて閉じる操作が、iPhone で絵文字の一覧のスクロールとぶつからないか
+- 押した大きさ 0.97 が小さすぎ・大きすぎないか（ボタン）。0.9（投稿の下の操作・スタンプ・タブ）はどうか
+- いいね・リポストを押したあと、淡い → 濃い の変わり目が見えるか（リレーが速いと一瞬）。Zap の ⚡ が払っているあいだ淡いか
+- 引っぱって更新のけむりが、iPhone で上のすき間に出るか（くるくるを消している。すき間からずれて見えたら知らせてほしい）。iPhone の引っぱって更新で、触覚が 1 回だけ出るか（出ないなら Noroshi からも返す）
+- Android のタブのふわっとした切り替え（150ms）が遅く感じないか
+- iPhone で、下のメニュー（Reanimated のばね）を出したまま通知が次々届いても、スクロールが重くならないか（Web 版では Reanimated だと忙しさが倍になったので CSS にした。iPhone は確かめられていない。重ければ Xcode の Instruments か、開発ビルドの Perf Monitor で JS の忙しさを見る）
+
 ---
 
 ## 付録A 画面の見本（HTML）

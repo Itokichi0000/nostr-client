@@ -21,6 +21,7 @@ import { Card, Field, type FieldStatus } from "@/components/profileEdit/Field";
 import { ProfilePreview } from "@/components/profileEdit/ProfilePreview";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
+import { SwitchFace } from "@/components/motion";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
@@ -505,9 +506,7 @@ export default function ProfileEditScreen() {
                           自動で投稿するアカウントなら、名前の横に「ボット」と出します
                         </Txt>
                       </View>
-                      <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${bot ? "bg-accent" : "bg-line"}`}>
-                        <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: bot ? "flex-end" : "flex-start" }} />
-                      </View>
+                      <SwitchFace on={bot} />
                     </Pressable>
                   </Card>
 

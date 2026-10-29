@@ -11,6 +11,7 @@ import { NoteRow } from "@/components/note/NoteRow";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
+import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { useMuteFilter } from "@/nostr/mute";
@@ -79,7 +80,10 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
       refreshControl={
         <RefreshControl
           refreshing={feed.refreshing}
-          onRefresh={feed.refresh}
+          onRefresh={() => {
+            feedback.refresh();
+            feed.refresh();
+          }}
           tintColor={colors.accent}
           colors={[colors.accent]}
           progressBackgroundColor={colors.panel}

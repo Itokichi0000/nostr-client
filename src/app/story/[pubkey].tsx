@@ -22,6 +22,7 @@ import { Icon } from "@/components/icons/Icon";
 import { openSheet, useSheetOpen } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
+import { SPRING } from "@/components/motion";
 import { StoryBody } from "@/components/story/StoryBody";
 import { prefetchStories, storyDuration } from "@/components/story/storyTiming";
 import { Txt } from "@/components/Txt";
@@ -29,6 +30,7 @@ import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
+import { quietLongPress } from "@/lib/pressableStyleFix";
 import { displayName, relativeTime, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -252,6 +254,8 @@ function StoryPerson({
   const isReady = !!story && ready === story.id;
   const [typing, setTyping] = useState(false);
   const [held, setHeld] = useState(false);
+  // 押しているあいだ止めるだけの長押しなので、長押しの「ゴツッ」は返さない
+  const hold = quietLongPress(() => setHeld(true));
   const [reply, setReply] = useState("");
   const replyRef = useRef(reply);
   useEffect(() => {
@@ -353,6 +357,16 @@ function StoryPerson({
     if (Date.now() - pannedAt.current < 400) return;
     fn();
   };
+  // はらって、閉じる・次の人へ・前の人へ・返事の欄の境目を越えた瞬間に「コトッ」（戻ったらもう一度越えたときに）
+  const crossed = useRef<"close" | "next" | "prev" | "up" | null>(null);
+  const crossAt = (g: { dx: number; dy: number }) => {
+    const vertical = Math.abs(g.dy) > Math.abs(g.dx);
+    const now = vertical ? (g.dy > 110 ? "close" : g.dy < -60 ? "up" : null) : g.dx < -60 ? "next" : g.dx > 60 ? "prev" : null;
+    if (now !== crossed.current) {
+      crossed.current = now;
+      if (now) feedback.snap();
+    }
+  };
   useEffect(() => {
     swipeUpRef.current = () => {
       if (mine) viewersOpener.current?.();
@@ -372,6 +386,7 @@ function StoryPerson({
         },
         onPanResponderMove: (_, g) => {
           markPanned(pannedAt);
+          crossAt(g);
           if (Math.abs(g.dy) > Math.abs(g.dx)) {
             // 下へは指についてくる。上へは少しだけ（返事の欄を出す合図）
             dragY.set(g.dy > 0 ? g.dy : g.dy / 4);
@@ -385,8 +400,18 @@ function StoryPerson({
         onPanResponderRelease: (_, g) => {
           markPanned(pannedAt);
           setHeld(false);
+          // はじいて境目の手前で決まったときは、ここで「コトッ」を返す（越えていれば、もう返している）
+          const felt = crossed.current !== null;
+          crossed.current = null;
+          const go = (fn: () => void) => {
+            if (!felt) feedback.snap();
+            fn();
+          };
           const vertical = Math.abs(g.dy) > Math.abs(g.dx);
-          if (vertical && g.dy > 110) {
+          // 指をはじいた速さも見る（短く速くはらっても、閉じる・次の人へ移る）
+          const flick = (d: number, v: number) => Math.abs(d) > 30 && Math.abs(v) > 0.8 && Math.sign(d) === Math.sign(v);
+          if (vertical && (g.dy > 110 || (g.dy > 0 && flick(g.dy, g.vy)))) {
+            if (!felt) feedback.snap();
             // 小さくなりながら下へ抜けて閉じる
             dragY.set(
               withTiming(900, { duration: 180, easing: Easing.in(Easing.quad) }, (done) => {
@@ -395,19 +420,20 @@ function StoryPerson({
             );
             return;
           }
-          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
-          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          dragY.set(withSpring(0, SPRING.settle));
+          dragX.set(withSpring(0, SPRING.settle));
           if (vertical) {
-            if (g.dy < -60) swipeUpRef.current();
+            if (g.dy < -60 || (g.dy < 0 && flick(g.dy, g.vy))) go(() => swipeUpRef.current());
             return;
           }
-          if (g.dx < -60) personRef.current.onNextPerson();
-          else if (g.dx > 60) personRef.current.onPrevPerson();
+          if (g.dx < -60 || (g.dx < 0 && flick(g.dx, g.vx))) go(() => personRef.current.onNextPerson());
+          else if (g.dx > 60 || (g.dx > 0 && flick(g.dx, g.vx))) go(() => personRef.current.onPrevPerson());
         },
         onPanResponderTerminate: () => {
           setHeld(false);
-          dragY.set(withSpring(0, { damping: 18, stiffness: 220 }));
-          dragX.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          crossed.current = null;
+          dragY.set(withSpring(0, SPRING.settle));
+          dragX.set(withSpring(0, SPRING.settle));
         },
       }),
     [dragX, dragY],
@@ -558,7 +584,7 @@ function StoryPerson({
             accessibilityRole="button"
             accessibilityLabel="前のけむり"
             onPress={tapped(prev)}
-            onLongPress={() => setHeld(true)}
+            onLongPress={hold}
             onPressOut={() => setHeld(false)}
             delayLongPress={220}
             className="flex-1"
@@ -567,7 +593,7 @@ function StoryPerson({
             accessibilityRole="button"
             accessibilityLabel="次のけむり"
             onPress={tapped(next)}
-            onLongPress={() => setHeld(true)}
+            onLongPress={hold}
             onPressOut={() => setHeld(false)}
             delayLongPress={220}
             className="flex-[2]"

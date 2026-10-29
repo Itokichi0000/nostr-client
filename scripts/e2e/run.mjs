@@ -660,8 +660,9 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
+  // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
   for (const label of ["編集", "ブックマーク"])
-    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`マイページに「${label}」が出ていない`);
+    await until(async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0, `マイページに「${label}」が出ていない`);
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
   return page;
@@ -1376,6 +1377,124 @@ test("＋ を長押しするとすぐ ❤️、もう一度長押しすると取
   if (await visible(page, "よく使う")) throw new Error("長押しで絵文字の画面が開いた");
   await page.getByLabel(/でリアクション済み。押すと絵文字・スタンプを足す/).filter({ visible: true }).first().click({ delay: 800 });
   await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "もう一度長押ししても取り消されない");
+  return page;
+});
+
+test("手ざわり：いいねは届くのを待たずに押した瞬間に手ごたえ（届くまでは淡く）、ボタンは沈んでばねで戻る、メニューは下へはらって閉じる、タブの並べ替えはカチッ", async () => {
+  const me = user("e2e-feel");
+  const author = user("e2e-feel-author");
+  await profile(author);
+  const target = await note(author, "さわってみて", 60);
+  const page = await open(me);
+  // Web 版には触覚がないので、手ごたえの名前を記録させる（lib/feedback.ts の record。読み込み直すと消えるので、画面の中で移る）
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  const feels = () => page.evaluate(() => [...window.__noroshiFeel]);
+  const reset = () => page.evaluate(() => (window.__noroshiFeel.length = 0));
+  await goInApp(page, `/thread/${target.id}`);
+  await until(() => visible(page, "さわってみて"), "投稿が出ない");
+  await sleep(800);
+
+  // リレーへの接続を黙らせても、＋ の長押しの手ごたえ（付けた）はすぐ返る（前は、リレーが受け取ってから震えていた）
+  await blackhole();
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  const right = await feels();
+  if (!right.includes("pop")) throw new Error(`押した瞬間に「付けた」の手ごたえがない（${right.join(",")}）`);
+  if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0) throw new Error("リレーが黙っているのに、もう届いている（確かめになっていない）");
+  // リレーが受け取るまでは、付けたスタンプを淡く出す（押した瞬間に足しただけ）。受け取ったら濃くなる
+  const chip = page.getByLabel(/^♥ 1件、自分も反応済み/).filter({ visible: true }).first();
+  const faint = () => chip.evaluate((el) => [...el.querySelectorAll("*")].some((e) => { const o = Number(getComputedStyle(e).opacity); return o > 0.3 && o < 0.6; }));
+  await chip.waitFor();
+  await sleep(800);
+  if (!(await faint())) throw new Error("リレーが受け取る前なのに、スタンプが淡くない（届いたように見える）");
+  // 届くのはつなぎ直してから（10-25 章）。届いたあとに「付けた」をもう一度返さない
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0, "つなぎ直したあとも、いいねが届かない", 30_000);
+  await until(async () => !(await faint()), "リレーが受け取っても、スタンプが淡いまま", 5000);
+  if ((await feels()).filter((f) => f === "pop").length !== 1) throw new Error(`届いたあとにも手ごたえを返した（${(await feels()).join(",")}）`);
+
+  // 「その他の操作」のメニュー：少し引いただけでは閉じず、境目を越えて離すと閉じる（越えた瞬間に「コトッ」）
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  const close = page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).last();
+  await close.waitFor();
+  const drag = async (dy) => {
+    const b = await close.boundingBox();
+    const [x, y] = [b.x - 120, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + dy, { steps: 10 });
+    await page.mouse.up();
+  };
+  await reset();
+  await drag(40);
+  await sleep(500);
+  if (!(await visible(page, "反応した人を見る"))) throw new Error("少し引いただけで、メニューが閉じた");
+  if ((await feels()).includes("snap")) throw new Error("境目を越えていないのに「コトッ」と返した");
+  await drag(160);
+  await until(async () => !(await visible(page, "反応した人を見る")), "下へはらっても、メニューが閉じない", 3000);
+  if (!(await feels()).includes("snap")) throw new Error("境目を越えたときに手ごたえがない");
+
+  // ボタンは押しているあいだ沈み、離すとばねで元の大きさに戻る（押せる範囲は沈まない）
+  await goInApp(page, "/settings?section=look");
+  const button = page.getByRole("button", { name: "ライト", exact: true }).filter({ visible: true }).first();
+  await button.waitFor();
+  const scaleOf = () => button.evaluate((el) => new DOMMatrix(getComputedStyle(el.firstElementChild).transform).a);
+  const box = await button.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await sleep(200);
+  const sunk = await scaleOf();
+  // 押したときの大きさは 0.97（components/motion.tsx の MOTION.press）
+  if (!(sunk < 0.985)) throw new Error(`押しているのにボタンが沈まない（${sunk}）`);
+  const outer = await button.boundingBox();
+  if (Math.abs(outer.width - box.width) > 0.5) throw new Error("押せる範囲まで縮んだ");
+  await page.mouse.up();
+  await sleep(900);
+  const back = await scaleOf();
+  if (Math.abs(back - 1) > 0.005) throw new Error(`離しても元の大きさに戻らない（${back}）`);
+
+  // スイッチのつまみは、ばねで横にすべる。音の設定の説明に、鳴るときを書いてある。Web 版には触覚の強さを出さない
+  await goInApp(page, "/settings?section=effects");
+  const sw = page.getByRole("switch", { name: "効果音" });
+  await sw.waitFor();
+  const thumbX = () => sw.evaluate((el) => new DOMMatrix(getComputedStyle(el.lastElementChild.firstElementChild).transform).e);
+  if (Math.abs((await thumbX()) - 20) > 1) throw new Error(`オンなのに、つまみが右にない（${await thumbX()}）`);
+  await reset();
+  await sw.click();
+  await sleep(900);
+  if (Math.abs(await thumbX()) > 1) throw new Error(`オフにしても、つまみが左へすべらない（${await thumbX()}）`);
+  if (!(await feels()).includes("tick")) throw new Error("スイッチを切り替えても手ごたえがない");
+  if (!(await visible(page, "送ったとき・Zap・通知のときだけ鳴ります"))) throw new Error("効果音の説明に、鳴るときが書いていない");
+  if (await visible(page, "しっかり")) throw new Error("触覚のない Web 版に、触覚の強さを出している");
+
+  // 下のメニューの並べ替え：となりのタブの上に来るたびにカチッ、置いたらコトッ
+  await goInApp(page, "/");
+  const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
+  await tab("通知").waitFor();
+  await reset();
+  const tb = await tab("通知").boundingBox();
+  const [cx, cy] = [tb.x + tb.width / 2, tb.y + tb.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await sleep(700);
+  // 指の速さで動かす（一度に動かすと、2 つの「カチッ」が同じ瞬間に重なって 1 つにまとまる）
+  for (let i = 1; i <= 14; i++) {
+    await page.mouse.move(cx - (tb.width * 2 * i) / 14, cy);
+    await sleep(30);
+  }
+  await page.mouse.up();
+  await sleep(300);
+  const moved = await feels();
+  if (moved.filter((f) => f === "tick").length < 2) throw new Error(`となりのタブを越えても、カチッと返さない（${moved.join(",")}）`);
+  if (!moved.includes("snap")) throw new Error(`置いたときに、コトッと返さない（${moved.join(",")}）`);
+
+  // 触覚をオフにした人には、何も返さない
+  const quiet = await open(user("e2e-feel-off"), { prefs: { haptics: "off" } });
+  await quiet.evaluate(() => (window.__noroshiFeel = []));
+  await goInApp(quiet, `/thread/${target.id}`);
+  await until(() => visible(quiet, "さわってみて"), "投稿が出ない（触覚オフ）");
+  await quiet.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  await sleep(300);
+  const off = await quiet.evaluate(() => [...window.__noroshiFeel]);
+  if (off.length > 0) throw new Error(`触覚をオフにしても手ごたえを返した（${off.join(",")}）`);
   return page;
 });
 
@@ -2927,7 +3046,8 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   const look = () =>
     page.evaluate(() => {
       const btn = document.querySelector('[aria-label^="返信 "]');
-      const face = btn?.firstElementChild;
+      // ボタンの中は、ばねで沈む包み → 届くまで淡くする包み（Pending）→ 見た目（ActionFace）
+      const face = btn?.firstElementChild?.firstElementChild?.firstElementChild;
       const bg = face ? getComputedStyle(face).backgroundColor : "";
       let card = btn;
       while (card && !(getComputedStyle(card).borderLeftWidth === "5px")) card = card.parentElement;

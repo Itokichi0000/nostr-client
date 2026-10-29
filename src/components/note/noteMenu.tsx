@@ -25,11 +25,14 @@ import { toast } from "../overlay/Toast";
 import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 
-/** 失敗したら知らせる、送信系の操作 */
-export function runAction(fn: () => Promise<void>, done: string | null, kind: "sent" | "zap" = "sent") {
+/**
+ * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
+ * ここで返すのは、届かなかったときの「ブブッ」と、onDone（Zap のビリビリなど、済んでから返すもの）だけ
+ */
+export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void) {
   fn()
     .then(() => {
-      feedback[kind]();
+      onDone?.();
       // いいねのように何度も押すものは、知らせを出さない（ボタンの色と弾む動きでわかる）
       if (done) toast(done);
     })
@@ -100,13 +103,19 @@ export function openRepostMenu(event: NDKEvent) {
             icon: "repost",
             tone: "hot",
             hint: "削除の依頼を送ります",
-            onPress: () => runAction(() => unrepost(event), "リポストを取り消しました"),
+            onPress: () => {
+              feedback.pop(false);
+              runAction(() => unrepost(event), "リポストを取り消しました");
+            },
           }
         : {
             label: "リポスト",
             icon: "repost",
             hint: "そのまま自分のタイムラインに流します",
-            onPress: () => runAction(() => repost(event), "リポストしました"),
+            onPress: () => {
+              feedback.pop();
+              runAction(() => repost(event), "リポストしました");
+            },
           },
       {
         label: "引用して投稿",
@@ -153,14 +162,20 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       label: saved ? "ブックマークを外す" : "ブックマーク",
       icon: "bookmark",
       hint: saved ? undefined : "メニューの「ブックマーク」から見られます",
-      onPress: () => runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました"),
+      onPress: () => {
+        feedback.pop(!saved);
+        runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました");
+      },
     });
     if (mine) {
       const pinned = isPinned(event.id);
       items.push({
         label: pinned ? "ピン留めを外す" : "プロフィールにピン留め",
         icon: "pin",
-        onPress: () => runAction(() => setPin(event, !pinned), pinned ? "ピン留めを外しました" : "ピン留めしました"),
+        onPress: () => {
+          feedback.pop(!pinned);
+          runAction(() => setPin(event, !pinned), pinned ? "ピン留めを外しました" : "ピン留めしました");
+        },
       });
     }
   }
@@ -307,8 +322,10 @@ function openReportMenu(event: NDKEvent) {
  * 知らせは出さず、ボタンの色と弾む動きで示す
  */
 export function toggleQuickReaction(event: NDKEvent) {
-  feedback.tap();
   const choice = savedChoice(usePrefs.getState().quickReaction);
+  // 押した瞬間に（付ける・外す）手ごたえ。長押しが決まった「ゴツッ」は Pressable が先に返している
+  const had = Object.hasOwn(useStatsStore.getState().byId[event.id]?.mine ?? {}, reactionLabel(choice.label));
+  feedback.pop(!had);
   runAction(async () => {
     const { content, emoji } = await resolveChoice(choice);
     const label = reactionLabel(content);
@@ -328,6 +345,7 @@ export function openReactionPicker(event: NDKEvent) {
     const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
     // スタンプはいくつも付けられる。もう付けているものを選ぶと、それだけを取り消す
     const already = Object.values(stats?.mine ?? {}).some((m) => m.content === choice.label || (choice.label === "+" && m.content === "+"));
+    feedback.pop(!already);
     const go = async () => {
       const { content, emoji } = await resolveChoice(choice);
       const label = reactionLabel(content);
@@ -350,7 +368,10 @@ export function openReactionPicker(event: NDKEvent) {
               icon: "close",
               tone: "hot",
               hint: "絵文字・スタンプはいくつでも付けられます。付けたものをもう一度選ぶと、それだけを取り消します",
-              onPress: () => runAction(() => unreact(event), "取り消しました"),
+              onPress: () => {
+                feedback.pop(false);
+                runAction(() => unreact(event), "取り消しました");
+              },
             },
           ]
         : [],
@@ -365,6 +386,7 @@ export async function quickZap(event: NDKEvent) {
     return;
   }
   const sats = usePrefs.getState().zapAmount;
+  feedback.press();
   toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
-  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, "zap");
+  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats));
 }

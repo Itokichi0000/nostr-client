@@ -2,7 +2,7 @@ import { NDKKind } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
@@ -12,6 +12,7 @@ import { Avatar } from "./Avatar";
 import { Button } from "./Button";
 import { changeFollow } from "./followAction";
 import { useHandle } from "./note/NoteRow";
+import { RowPress } from "./motion";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
 
@@ -28,8 +29,9 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
   const apply = async () => {
     setBusy(true);
     try {
+      // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら「ブブッ」）
+      feedback.pop(!following);
       if (!(await changeFollow(contacts, pubkey, !following))) return;
-      feedback.sent();
       toast(following ? "フォローを外しました" : "フォローしました");
     } catch (e) {
       feedback.error();
@@ -64,11 +66,10 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
   const handle = useHandle(profile, pubkey);
   const about = typeof profile?.about === "string" ? profile.about.replace(/\s+/g, " ").trim() : "";
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
       onPress={() => router.push(`/user/${pubkey}`)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
     >
       <Avatar pubkey={pubkey} size={40} />
@@ -87,6 +88,6 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
           ) : null)}
       </View>
       {right}
-    </Pressable>
+    </RowPress>
   );
 }

@@ -1,8 +1,9 @@
-import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
+import { type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "./icons/Icon";
+import { MOTION, Squish } from "./motion";
 import { Txt } from "./Txt";
 
 type Variant =
@@ -27,36 +28,32 @@ type Props = Omit<PressableProps, "children" | "style"> & {
 const HEIGHT = { sm: 30, md: 36, lg: 46 };
 const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 
-/** 角の丸いボタン */
+/** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
 export function Button({ label, icon, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
   const { colors } = useTheme();
   const filled = variant === "primary" || variant === "selected";
   const r = HEIGHT[size] / 2;
 
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      style={({ pressed }) => [
-        {
-          // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
-          minHeight: HEIGHT[size],
-          paddingHorizontal: size === "sm" ? 12 : 16,
-          flexDirection: "row",
-          gap: 6,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
-          // 押すと少し沈む
-          transform: [{ scale: pressed && !disabled ? 0.96 : 1 }],
-          borderRadius: r,
-          borderBottomLeftRadius: variant === "primary" ? 8 : r,
-          backgroundColor: filled ? (pressed ? colors.deep : colors.accent) : variant === "accent" ? colors.soft : colors.chip,
-          boxShadow: variant === "primary" ? `0 6px 16px ${withAlpha(colors.accent, 0.3)}` : undefined,
-        },
-        style,
-      ]}
+      to={disabled ? 1 : MOTION.press}
+      style={[{ opacity: disabled ? 0.45 : 1 }, style]}
+      faceStyle={({ pressed }) => ({
+        // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
+        minHeight: HEIGHT[size],
+        paddingHorizontal: size === "sm" ? 12 : 16,
+        flexDirection: "row",
+        gap: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: r,
+        borderBottomLeftRadius: variant === "primary" ? 8 : r,
+        backgroundColor: filled ? (pressed ? colors.deep : colors.accent) : variant === "accent" ? (pressed ? withAlpha(colors.accent, 0.22) : colors.soft) : pressed ? colors.line : colors.chip,
+        boxShadow: variant === "primary" ? `0 ${pressed ? 3 : 6}px ${pressed ? 10 : 16}px ${withAlpha(colors.accent, pressed ? 0.22 : 0.3)}` : undefined,
+      })}
       {...rest}
     >
       {icon ? <Icon name={icon} size={size === "sm" ? 15 : 18} tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} weight={2.2} /> : null}
@@ -65,6 +62,6 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
           {label}
         </Txt>
       ) : null}
-    </Pressable>
+    </Squish>
   );
 }

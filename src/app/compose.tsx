@@ -506,6 +506,8 @@ export default function ComposeScreen() {
       return;
     }
     setBusy(true);
+    // 押した瞬間に「送った」の手ごたえと音。届いたら「届いた」の手ごたえ（feedback.sent）、届かなければ「ブブッ」
+    feedback.send();
     try {
       // 添付の URL は本文の最後に足す（連投では 1 つ目に）
       const urls = media.map((m) => m.url).join("\n");

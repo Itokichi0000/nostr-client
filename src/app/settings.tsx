@@ -11,6 +11,7 @@ import { LookLink } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { SwitchFace } from "@/components/motion";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
@@ -31,7 +32,7 @@ import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
-import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
+import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type HapticLevel, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
@@ -129,10 +130,48 @@ function OnOff({ value, onChange, label, hint }: { value: boolean; onChange: (v:
           </Txt>
         ) : null}
       </View>
-      <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${value ? "bg-accent" : "bg-line"}`}>
-        <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: value ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
-      </View>
+      <SwitchFace on={value} />
     </Pressable>
+  );
+}
+
+/** 触覚の強さ（iPhone・Android だけ。Web・Mac は触覚がない）。選ぶと、その強さで試しに震わせる */
+const HAPTIC_CHOICES: { id: HapticLevel; label: string; hint: string }[] = [
+  { id: "off", label: "オフ", hint: "震わせません（通知の振動は端末の設定に従います）" },
+  { id: "gentle", label: "ひかえめ", hint: "いいね・長押し・送れたときだけ、そっと震えます" },
+  { id: "normal", label: "ふつう", hint: "タブやスイッチの切り替えにも、軽い手ごたえを返します" },
+  { id: "strong", label: "しっかり", hint: "どれも一段強く震えます" },
+];
+
+function HapticChoice() {
+  const level = usePrefs((s) => s.haptics);
+  const setLevel = usePrefs((s) => s.setHaptics);
+  const current = HAPTIC_CHOICES.find((c) => c.id === level) ?? HAPTIC_CHOICES[2];
+  return (
+    <View className="gap-[6px]">
+      <Txt className="text-[15px]">触覚</Txt>
+      <View className="flex-row flex-wrap gap-[6px]">
+        {HAPTIC_CHOICES.map((c) => (
+          <Button
+            key={c.id}
+            size="sm"
+            label={c.label}
+            variant={level === c.id ? "selected" : "outline"}
+            accessibilityRole="radio"
+            accessibilityLabel={`触覚：${c.label}`}
+            accessibilityState={{ checked: level === c.id }}
+            aria-checked={level === c.id}
+            onPress={() => {
+              setLevel(c.id);
+              feedback.preview();
+            }}
+          />
+        ))}
+      </View>
+      <Txt tone="sub" className="text-[12px] leading-[17px]">
+        {current.hint}
+      </Txt>
+    </View>
   );
 }
 
@@ -188,7 +227,7 @@ function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string
 const SECTIONS: { id: string; title: string; icon: IconName; hint: string; heading?: string }[] = [
   { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・けむりの輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
-  { id: "effects", title: "音と演出", icon: "flame", hint: "効果音・Zap の花火・流れ星" },
+  { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
   { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
   { id: "wallet", title: "ウォレット（NWC）", icon: "zap", hint: "Zap を払うウォレット" },
   { id: "push", title: "プッシュ通知", icon: "bell", hint: "アプリを閉じているあいだの通知" },
@@ -618,8 +657,9 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("effects") ? (
-            <Group title="音と演出" icon="flame">
-              <OnOff label="効果音" hint="マナーモード中は鳴りません" value={prefs.sound} onChange={prefs.setSound} />
+            <Group title={isWeb ? "音と演出" : "音・触覚・演出"} icon="flame">
+              <OnOff label="効果音" hint="送ったとき・Zap・通知のときだけ鳴ります。マナーモード中は鳴りません" value={prefs.sound} onChange={prefs.setSound} />
+              {isWeb ? null : <HapticChoice />}
               <OnOff
                 label="Zap で空に花火"
                 hint="受け取るとホームの空に。金額が大きいほど大きく、朝・昼は紙吹雪"

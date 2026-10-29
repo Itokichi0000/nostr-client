@@ -104,6 +104,24 @@ const UNCERTAIN_MS = 10 * 60_000;
 /** 送っている最中の相手（連打で二重に送らない） */
 const sending = new Set<string>();
 
+/** 払っている最中の Zap の相手（投稿の id か公開鍵）。投稿の ⚡ が「払っています」と「払えた」を見分けて出すため */
+const useZapSending = create<{ keys: Record<string, true> }>()(() => ({ keys: {} }));
+
+function setSending(key: string, on: boolean) {
+  if (on) sending.add(key);
+  else sending.delete(key);
+  useZapSending.setState((st) => {
+    if (on === Object.hasOwn(st.keys, key)) return st;
+    const keys = { ...st.keys };
+    if (on) keys[key] = true;
+    else delete keys[key];
+    return { keys };
+  });
+}
+
+/** この投稿（または人）への Zap を、いま払っているところか */
+export const useZapPending = (key: string) => useZapSending((st) => Object.hasOwn(st.keys, key));
+
 // ---- 速さのための下ごしらえ ----
 
 /** 受け取る人の LNURL（lud16 の .well-known/lnurlp）の返事を覚えておく時間 */
@@ -246,16 +264,16 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
     uncertain.delete(key);
     throw new Error("前の Zap が届いたか、まだわかりません。ウォレットの履歴を確かめて、届いていなければもう一度押してください");
   }
-  sending.add(key);
+  setSending(key, true);
   // 「送っている最中」は、NDK の Zap が本当に終わるまで外さない（時間切れのあとも NDK は動き続けるので、
   // すぐ押し直すと、遅れて払った分と二重になる）
   let release: () => void = () => {
-    sending.delete(key);
+    setSending(key, false);
   };
   try {
     await zapOnce(target, sats, comment, key, onStep, (settled) => {
       release = () => {};
-      void settled.finally(() => sending.delete(key));
+      void settled.finally(() => setSending(key, false));
     });
   } finally {
     release();

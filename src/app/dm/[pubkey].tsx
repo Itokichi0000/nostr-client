@@ -111,7 +111,10 @@ function openFailedMenu(m: DmMessage) {
       </Txt>
     ) : undefined,
     items: [
-      { label: "もう一度送る", icon: "send", tone: "accent", onPress: () => void resendDm(m.peer, m.id).catch(() => feedback.error()) },
+      { label: "もう一度送る", icon: "send", tone: "accent", onPress: () => {
+          feedback.send();
+          void resendDm(m.peer, m.id).catch(() => feedback.error());
+        } },
       { label: "文をコピー", icon: "copy", onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました")) },
       { label: "消す", icon: "trash", tone: "hot", onPress: () => discardDm(m.peer, m.id) },
     ],
@@ -826,6 +829,8 @@ export default function DmChatScreen() {
     const reply = replyTo?.id;
     setReplyTo(null);
     if (awayRef.current) toLatest();
+    // 押した瞬間に「送った」の手ごたえと音（吹き出しもすぐ出る）。届かなかったら「ブブッ」と、吹き出しに残す
+    feedback.send();
     try {
       if (stamp) {
         const { emoji } = await resolveChoice(stamp);
@@ -834,7 +839,6 @@ export default function DmChatScreen() {
       } else {
         await sendDm(peer, body, [], false, { replyTo: reply });
       }
-      feedback.sent();
       announce("送信しました");
     } catch {
       feedback.error();
@@ -876,11 +880,12 @@ export default function DmChatScreen() {
 
   const react = (target: DmMessage, choice: EmojiChoice) =>
     void (async () => {
+      // 付けた瞬間に手ごたえ（届くのを待たない）
+      feedback.pop();
       try {
         const { content, emoji } = await resolveChoice(choice);
         if (choice.stamp || choice.custom) usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
         await reactDm(peer, target, content === "+" ? "❤️" : content, emoji);
-        feedback.tap();
       } catch (e) {
         feedback.error();
         toast(e instanceof Error ? e.message : String(e), "error");
@@ -918,7 +923,6 @@ export default function DmChatScreen() {
 
   /** 吹き出しの長押し：すぐのリアクション・返信・転送・コピー・消す */
   const openMessageMenu = (m: DmMessage) => {
-    feedback.tap();
     const media = !!(m.file || m.local);
     openSheet({
       title: `${m.sender === me ? "あなた" : "メッセージ"} · ${clockTime(m.createdAt)}`,
@@ -1155,6 +1159,7 @@ export default function DmChatScreen() {
     if (awayRef.current) toLatest();
     const reply = replyTo?.status ? undefined : replyTo?.id;
     setReplyTo(null);
+    feedback.send();
     let sent = 0;
     for (const item of picked) {
       try {

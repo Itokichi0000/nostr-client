@@ -16,6 +16,7 @@ function StatusPicker({ me }: { me: string }) {
   const [text, setText] = useState("");
   const raise = (label: string, hours: number) => {
     closeSheet();
+    feedback.pop();
     runAction(() => setStatus(me, label, hours), `合図を上げました：${label}`);
   };
   return (
