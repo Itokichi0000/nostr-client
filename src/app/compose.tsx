@@ -5,10 +5,11 @@ import {
   useProfileValue,
   useUserProfilesStore,
 } from "@nostr-dev-kit/react";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
+  type LayoutChangeEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -296,6 +297,17 @@ export default function ComposeScreen() {
   const sent = useRef(false);
   const latest = useRef(text);
   const input = useRef<TextInput>(null);
+  // この画面がまだあるか。送っているあいだに閉じた（戻るボタン）なら、送り終わっても前の画面まで戻さない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const leave = () => {
+    if (alive.current) goBack();
+  };
 
   const follows = useFollows();
   usePreloadProfiles(follows);
@@ -372,13 +384,16 @@ export default function ComposeScreen() {
     input.current?.focus();
   };
 
-  /** カーソルの位置に文字を入れる */
-  const insertText = (add: string) => {
+  /**
+   * カーソルの位置に文字を入れる。iPhone・Android で絵文字の一覧から入れるときは入力欄に戻らない
+   * （iPhone では入力欄に戻るとキーボードが出て、絵文字の一覧と重なり本文が見えなくなる）
+   */
+  const insertText = (add: string, focus = true) => {
     const at = cursor + add.length;
     setText(`${text.slice(0, cursor)}${add}${text.slice(cursor)}`);
     setCursor(at);
     setForcedSelection({ start: at, end: at });
-    input.current?.focus();
+    if (focus) input.current?.focus();
   };
 
   const insertAt = () => {
@@ -507,7 +522,7 @@ export default function ComposeScreen() {
         removeDraft(key);
         feedback.sent();
         toast(`${as}${formatSendTime(sendAt)} に上げます`);
-        goBack();
+        leave();
         return;
       }
 
@@ -545,7 +560,7 @@ export default function ComposeScreen() {
                 ? `${as}返信しました`
                 : `${as}のろしを上げました`,
       );
-      goBack();
+      leave();
     } catch (e) {
       setDeliveryDone(true);
       feedback.error();
@@ -615,6 +630,28 @@ export default function ComposeScreen() {
   const compactTools = windowWidth < 560;
   // 道具の段の幅（入るだけ並べ、入らない分は「そのほかの道具」にまとめる）
   const [toolsWidth, setToolsWidth] = useState(0);
+  // スマホの幅では、投票・絵文字・閲覧注意の欄も入力欄と同じスクロールの中に置き（キーボードの下に隠れて届かなくならないように）、
+  // 開いた欄・打ち始めた欄を見えるところまで動かす。spots は欄の上の位置（選択肢は投票の欄の中の位置）
+  const scrollRef = useRef<ScrollView>(null);
+  const spots = useMemo(() => {
+    const at: Record<string, number> = {};
+    return {
+      spot: (key: string) => (e: LayoutChangeEvent) => {
+        at[key] = e.nativeEvent.layout.y;
+      },
+      y: (key: string) => at[key],
+    };
+  }, []);
+  const spot = spots.spot;
+  const reveal = (key: string, inner?: string) => {
+    if (!compactTools) return;
+    // 欄が描かれ、キーボードの分だけ画面が縮んでから動かす
+    setTimeout(() => {
+      const y = spots.y(key);
+      if (y === undefined) return;
+      scrollRef.current?.scrollTo({ y: Math.max(0, y + (inner ? (spots.y(inner) ?? 0) : 0) - 12), animated: true });
+    }, 280);
+  };
   const title = isRewrite
     ? "書き直す"
     : isReply
@@ -661,13 +698,18 @@ export default function ComposeScreen() {
         return attach();
       case "emoji":
         // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
-        if (!emojiOpen) Keyboard.dismiss();
+        if (!emojiOpen) {
+          Keyboard.dismiss();
+          reveal("emoji");
+        }
         return setEmojiOpen((v) => !v);
       case "mention":
         return insertAt();
       case "poll":
+        if (!pollOn) reveal("poll");
         return setPollOn((v) => !v);
       case "warning":
+        if (warning === null) reveal("warning");
         return setWarning((w) => (w === null ? "" : null));
       case "expire":
         return chooseExpire();
@@ -712,20 +754,19 @@ export default function ComposeScreen() {
 
   // 下の段（候補・添付・絵文字・閲覧注意・投票・予約・連投・文字数・道具と送るボタン）。
   // スマホの幅では画面の下（キーボードの上）に、広い画面では入力欄のすぐ下に置く（離れた下の端に並べると、何の道具かわかりにくい）
-  const bottom = (
+  const suggestionList =
+    suggestions.length > 0 ? (
+      <View className="border-t border-line">
+        <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 180 }}>
+          {suggestions.map((s) => (
+            <Suggestion key={s.pubkey} entry={s} onPick={pick} />
+          ))}
+        </ScrollView>
+      </View>
+    ) : null;
+  // 添付・絵文字・閲覧注意・投票・予約・連投・文字数。スマホの幅では入力欄と同じスクロールの中に置く
+  const extras = (
     <>
-          {suggestions.length > 0 ? (
-            <View className="border-t border-line">
-              <ScrollView
-                keyboardShouldPersistTaps="always"
-                style={{ maxHeight: 180 }}
-              >
-                {suggestions.map((s) => (
-                  <Suggestion key={s.pubkey} entry={s} onPick={pick} />
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
           <AttachmentStrip att={att} />
           {dropping ? (
             <View className="absolute inset-0 items-center justify-center rounded-[20px] bg-soft" style={{ borderWidth: 2, borderStyle: "dashed", borderColor: colors.accent, opacity: 0.95 }} pointerEvents="none">
@@ -736,20 +777,22 @@ export default function ComposeScreen() {
             </View>
           ) : null}
           {emojiOpen ? (
-            <View className="border-t border-line bg-panel pt-[8px]">
+            <View className="border-t border-line bg-panel pt-[8px]" onLayout={spot("emoji")}>
               <EmojiPicker
-                height={Math.min(300, Math.round(windowHeight * 0.38))}
+                // 絵文字を探す欄を打っているあいだは、キーボードの上に収まる高さにする
+                height={keyboardInset > 0 && compactTools ? 170 : Math.min(300, Math.round(windowHeight * 0.38))}
                 onPick={(c) => {
                   usePrefs
                     .getState()
                     .pushRecentEmoji({ label: c.label, url: c.custom?.url });
-                  insertText(c.label === "+" ? "❤️" : c.label);
+                  // パソコンは入力欄に戻す（キーボードが画面を覆わないので、そのまま続きを打てる）
+                  insertText(c.label === "+" ? "❤️" : c.label, Platform.OS === "web");
                 }}
               />
             </View>
           ) : null}
           {warning !== null ? (
-            <View className="gap-[6px] border-t border-line bg-soft p-[12px]">
+            <View className="gap-[6px] border-t border-line bg-soft p-[12px]" onLayout={spot("warning")}>
               <Txt tone="hot" className="text-[12px]">
                 閲覧注意を付けて投稿します（タップするまで本文が隠れます）
               </Txt>
@@ -758,11 +801,12 @@ export default function ComposeScreen() {
                 onChangeText={setWarning}
                 placeholder="理由（なくてもよい）"
                 accessibilityLabel="閲覧注意の理由"
+                onFocus={() => reveal("warning")}
               />
             </View>
           ) : null}
           {pollOn && !delivery ? (
-            <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]">
+            <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]" onLayout={spot("poll")}>
               <View className="flex-row items-center gap-[6px]">
                 <Icon name="poll" size={15} tone="accent" />
                 <Txt round className="flex-1 text-[13px]">
@@ -778,9 +822,10 @@ export default function ComposeScreen() {
                 </Pressable>
               </View>
               {pollOptions.map((o, i) => (
-                <View key={i} className="flex-row items-center gap-[6px]">
+                <View key={i} className="flex-row items-center gap-[6px]" onLayout={spot(`poll${i}`)}>
                   <View className="flex-1">
                     <TextField
+                      onFocus={() => reveal("poll", `poll${i}`)}
                       value={o}
                       onChangeText={(v) =>
                         setPollOptions((list) =>
@@ -932,6 +977,11 @@ export default function ComposeScreen() {
               {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
             </Txt>
           ) : null}
+    </>
+  );
+  // 送っている丘、または道具と送るボタン。スマホの幅では画面の下（キーボードの上）に置く
+  const actionRow = (
+    <>
           {delivery ? (
             <View className="border-t border-line">
               <DeliveryView
@@ -1013,6 +1063,8 @@ export default function ComposeScreen() {
 
   return (
     <ScreenFrame>
+      {/* 送っているあいだは、下へはらってシートを閉じられないようにする（閉じたあとに送り終わると、前の画面まで閉じていた） */}
+      <Stack.Screen options={{ gestureEnabled: !busy }} />
       <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
         <Window
           title={title}
@@ -1022,7 +1074,9 @@ export default function ComposeScreen() {
           }}
         >
           <ScrollView
+            ref={scrollRef}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             contentContainerStyle={{ flexGrow: 1 }}
           >
             {/* 広い画面では、入力欄と道具をまとめた 1 枚を真ん中に（横に広がりすぎない幅で） */}
@@ -1151,7 +1205,11 @@ export default function ComposeScreen() {
             >
               <TextInput
                 underlineColorAndroid="transparent"
-                onFocus={() => setFocused(true)}
+                onFocus={() => {
+                  setFocused(true);
+                  // スマホの幅で本文を打ち始めたら、絵文字の一覧はたたむ（キーボードと重なって本文が見えなくなる）
+                  if (compactTools) setEmojiOpen(false);
+                }}
                 onBlur={() => setFocused(false)}
                 ref={input}
                 value={text}
@@ -1201,12 +1259,26 @@ export default function ComposeScreen() {
                 ) : null}
               </View>
             ) : null}
-          {compactTools ? null : bottom}
+          {compactTools ? (
+            extras
+          ) : (
+            <>
+              {suggestionList}
+              {extras}
+              {actionRow}
+            </>
+          )}
             </View>
           </ScrollView>
-          {compactTools ? bottom : null}
+          {compactTools ? (
+            <>
+              {suggestionList}
+              {actionRow}
+            </>
+          ) : null}
         </Window>
       </View>
+      {/* iPhone ではこの画面がシートになるので、メニューと知らせの置き場は ScreenFrame がこの中にも置く（hostStack.ts） */}
     </ScreenFrame>
   );
 }

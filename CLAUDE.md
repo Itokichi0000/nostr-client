@@ -44,6 +44,7 @@
 - 鍵の持ち方：Clave（NIP-46）に任せるか、アプリ内のKeychainに保存するか → 両方実装し、初期値はリモート署名
 - Apple Developer Program（年額有料、TestFlightに必要）の登録状況
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
+  → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
@@ -1235,7 +1236,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - 下から出るメニュー（`openSheet` とそれを使う `openPeopleSheet`・`openBadgeInfo` など）を、Modal の中から開かない。Modal の中で一覧や選ぶものが要るときは、その Modal の中に描くか、Modal をやめて画面に重ねる
-- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
+- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない。変数のすぐ後ろに全角の文字を続けるときは `${NAME}（` のように {} で囲む。`$NAME（` は bash 3.2 が全角の文字まで変数名に読み、`set -u` で止まる。2026-10-28 本人の報告）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
 - 作ったコードの番号は `EXPO_PUBLIC_BUILD_ID` で、設定 → アプリの情報 の「build」に出す（Mac アプリと同じ形）
 
 【要確認】：
@@ -1277,6 +1278,129 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - Zap の ⚡ の演出：自動の確認ではウォレットのまねがなく、確かめていない（支払いが済んだあとに出す作りにはしてある）
 - 住む人の数・歩く速さ・吹き出しの数（スマホ 8・広い画面 12）が好みに合うか。初めをタイムラインにしたが、広場を初めにしたいか
 - スマホでは上のけむりの列のぶん、広場が狭い。広場のあいだは、けむりの列をたたむか
+
+### 10-48. TestFlight に向けた準備（2026-10-27）
+
+本人の依頼「iPhone で実際に TestFlight でリリースを目指していく」。計画（Bundle ID・説明文・プライバシーマニフェスト・点検・README）を出し、本人が決めた：Apple Developer Program は**まだ登録していない**、Bundle ID は `com.itokichi.noroshi`、**仲間にも配る（外部テスター）**、通知は **ntfy のまま**。外部テスターのベータ審査のため、利用規約への同意・プライバシーポリシー・通報した投稿を隠すことも足した。ライブラリは足していない。手順は README の 3 章。
+
+- `app.json`：Bundle ID、`ios.privacyManifests`（UserDefaults・FileTimestamp・SystemBootTime・DiskSpace）、`NSLocalNetworkUsageDescription`（expo-dev-client の英語の文を日本語に）。Android のパッケージ名は変えていない
+- `app.config.js`：`withUnusedPurposes`（カメラ・マイクの説明文）、`extra.buildId`（EAS Build のときはコミットから）
+- `eas.json` の `production.env`：公開リレー・通知サーバーなし。`.env` は `.easignore` で EAS に送られない
+- `npm run testflight:check`（`scripts/testflight-check.mjs`）／`npm run testflight`（点検 → EAS Build → `--auto-submit`）
+- 利用規約・プライバシーポリシー：文は `src/legal/legal.json` 1 か所。アプリは `/legal?doc=terms|privacy`、Web は `public/terms.html`・`privacy.html`（`node scripts/make-legal-pages.mjs` で作る）
+- 同意は `lib/terms.ts`（`noroshi.terms` に版を置く）。ログイン画面（`TermsGate`）で、アカウントを追加するときは出さない
+
+同じ不具合を作らないための決まり：
+
+- `app.config.js` の Info.plist の手直しは、**plugins の後ろにあるものほど先に動く**。プラグインが消す・上書きするキーを書き足すときは、plugins の先頭に置く（`withUnusedPurposes`。後ろに置いたら expo-image-picker が消した）
+- expo-image-picker・expo-audio の `cameraPermission: false` などは Info.plist の説明文を消すが、API はアプリに残る（ITMS-90683）。説明文は `UNUSED_PURPOSES` で戻している。ネイティブの部品を足したら、`npm run testflight:check` で説明文を確かめる
+- 規約の文を変えたら `node scripts/make-legal-pages.mjs`（点検が食い違いを × にする）。同意し直してほしい変更なら `TERMS_VERSION` を上げる。自動の確認（e2e・soak・desktop）は `noroshi.terms` に `"1"` を入れて同意したことにしているので、一緒に直す
+- 無料の Apple ID（`scripts/iphone.sh`）では `com.itokichi.noroshi` を使わない。個人チームで一度使うと、有料のチームで使えなくなることがある。iphone.sh は `.env` に `IOS_BUNDLE_ID` がなければ `com.example.satsosnostr` で入れる
+- 通報した投稿は `hidden.ts` の `hideReported` で隠す（端末に覚えて、開き直しても隠したまま。ガイドライン 1.2）。通報の入り口を足すときも同じにする
+- 自動の確認に「はじめて開くと、ログインの前に利用規約への同意を求める」「通報すると、その投稿はすぐに隠れる」を足した
+
+【要確認】：
+
+- Apple Developer Program の登録が済んだら、`npm run testflight` が最後まで通るか（作業環境は Linux で Apple のアカウントもないので、`expo prebuild` で作った Info.plist・PrivacyInfo.xcprivacy を見るところまでしか確かめていない）
+- 連絡先（`src/legal/legal.json` の `contact`）：外部テスターに配る前に、公開してよい連絡先（メール・Nostr のアカウントなど）を書く。いまは空（点検が「！」を出す）
+- 利用規約の「開発者への連絡先に届いた報告は 24 時間以内に確かめて対応します」で本人がよいか（ガイドライン 1.2 で求められる。対応のしかたは、アプリの次の版で表示しないようにする、など）
+- App Store Connect の「App のプライバシー」を「データを収集していない」にしてよいか（開発者のサーバーには何も送らない。リレー・Blossom などは利用者が選んだ相手）
+- App Store の名前「Noroshi」が使えるか（使われていれば `Noroshi - Nostr` など。ホーム画面の名前は Noroshi のまま）
+- ベータ審査で、Nostr の分散のしくみ（開発者がリレーの投稿を消せない）について追加の対応を求められないか。求められたら、開発者のミュート一覧をアプリの初期値に入れるなどを考える
+- 使わないカメラ・マイクの説明文の書き方（「使いません」）で審査に通るか
+
+### 10-49. Mac で直したものが iPhone にも効いているかの点検（2026-10-28）
+
+本人の依頼「これまでに Mac の方のクライアントで指摘してきた全ての問題点や改善が、iPhone のアプリの方に反映されているかチェックして修正して」。Mac アプリ・Web 版・iPhone 版は同じ `src/` から作るので、直したことの大半はそのまま iPhone にも入っている。点検したのは、Web・Mac でしか効かない形で直したところ（`*.web.ts`、`Platform.OS === "web"` の分岐、`desktop/`）と、iPhone でしか起きない形（画面ごと重ねるシート・裏に回ったあと）。
+
+見つけて直したもの：
+
+- **投稿画面・Zap の画面で、メニューと知らせが iPhone でだけ出ていなかった**。投稿画面（`presentation: "modal"`）と Zap（`formSheet`）は iPhone では画面ごと重ねるシートになり、ルートに置いた置き場（`ActionSheetHost` の Modal・`ToastHost`）はその上に出せない（Modal は出ず、知らせはシートの下に隠れる）。「そのほかの道具」「画像の説明（ALT）」と、投稿できなかったとき・投票の選択肢が足りないとき・金額がないときの知らせが、押しても何も起きないように見えていた。シートの画面にも置き場（`ScreenOverlays`）を置き、いちばん上のものだけが描く（`overlay/hostStack.ts` の `useTopHost`）
+- **裏から戻ったとき、つながって見えるのに届かない接続を確かめていなかった**（10-25 章の直しは Web・Mac の visibilitychange だけだった）。iPhone は裏に回ると通信が止まるので、1 分以上裏にいたら、戻ったときに `probeConnected` する（`relayHealth.ts`）
+- DM の「画像をコピー」：iPhone は file:・data: しかコピーできず、カスタム絵文字・自分のスタンプ（https）で「この画像はコピーできません」になっていた。https の画像は取りに行ってからコピーする（`clipboardImage.ts`、20MB まで）
+- DM で届いた音声・ファイル：iPhone は「このアプリでは開けない種類です」だった。復号したファイルを共有シート（`Share.share({ url })`）に渡し、「ファイル」に保存・ほかのアプリで開けるようにした（Android の共有は文しか渡せないので、そのまま）
+- 重さの記録：裏にいた時間（iPhone はタイマーごと止まり、ブラウザは隠れたタブのタイマーを間引く）を「止まった」に数えていた。アプリが前にあるときだけ数える（`diagnostics.ts`）
+
+そのままでよかったもの（同じ `src/` なので iPhone にも入っている）：DM の送受信と認証（10-15・10-19・10-21・10-24）、重さの直し（10-18・10-22。CSS の動き 10-23 は Web だけの直しで、iPhone は Reanimated のまま）、投稿がリレーに届かない（10-25 の `publishFast`）、一覧の #185 とエラーの画面（10-27・10-42 の `ListGuard`・`flashListFix`。隠れた一覧を止める Activity は Web だけの問題）、DM の写真の 415（10-39。iPhone は CORS がないので Mac のような窓口は要らない）、DM の長押しのスタンプとコピー（10-42。Mac のマウスを乗せるボタンは、iPhone では長押しのメニュー）。写真の位置情報は、iPhone は書き出し直し（quality 0.85）で落ちている
+
+同じ不具合を作らないための決まり：
+
+- 画面ごと重ねるシート（`presentation: "modal"`・`"formSheet"` など）の画面を足したら、その画面に `<ScreenOverlays />` を置く。置かないと、その画面から開いたメニュー・知らせが iPhone でだけ出ない
+- Web・Mac で直したときは、同じことが iPhone で起きないかを考える。`Platform.OS === "web"` の分岐・`*.web.ts`・`desktop/` だけで直したら、iPhone のほうの形（AppState・共有シート・expo-file-system）も確かめる
+- 裏に回ったことを知るのは、iPhone・Android は `AppState`（Web は visibilitychange。react-native-web の AppState も visibility を見ているので、両方で同じことをしない）
+
+【要確認】：
+
+- iPhone の build が新しい版か（設定 → アプリの情報 の「build」）。このブランチで入れ直す：`bash scripts/iphone.sh claude/great-goodall-crkzgj`。投稿ボタン（下のメニューの右の炎の丸）は 10-28 章のあと、読み取り専用でも出している。新しい版でも見当たらなければスクリーンショットがほしい
+- iPhone の投稿画面で「そのほかの道具」のシートが開き、投稿できなかったときの知らせが見えるか
+- DM で届いた音声・ファイルを押すと共有シートが出るか
+
+### 10-50. iPhone だけのボタン・メニューの崩れ・下のタブの並べ替え・広場の話の輪（2026-10-28、ブランチ `claude/ui-fixes-timeline-plaza-vanocm`）
+
+本人の報告（iPhone のスクリーンショット 7 枚）「相変わらず UI がデタラメなところがある」「ハイライトはタブにあるのに、ボタンのようなものがある」「投稿するためのボタンがない。投稿ができない」「下のタブを長押しで並べ替えたい」「広場をもっと見やすく。似た会話をしている人は同じ場所で会話しているように、だれが何を話しているかがわかるように」。土台は本人が iPhone に入れていた `claude/great-goodall-crkzgj`（main より 5 件先）。内容は README の「iPhone でボタン・メニューが崩れていたのを直した・下のタブの並べ替え・広場の話の輪」。
+
+原因：NativeWind（react-native-css-interop 0.2.7）は iPhone・Android で、すべての Pressable を自分の部品で包み、`style={({ pressed }) => …}` の関数を `{ ...関数 }`（空のもの）にして元の style を上書きしていた。下から出るメニューの行・炎の投稿ボタン・`Button`（作る・贈る・編集・もう一度）など 70 か所あまりが、iPhone でだけ並び・余白・色を失っていた（className は残るので、className だけのボタンは崩れていなかった）。Web 版は別の作りで起きないので、Web と Mac の自動の確認では気づけなかった。
+
+同じ不具合を作らないための決まり：
+
+- `src/lib/pressableStyleFix.native.ts`（`index.ts` のいちばん上で読む）が、Pressable の包みを差し替えて直している。関数の style は className の計算から外して受け取り、押した状態ごとに重ねる。Web 版は何もしない（`pressableStyleFix.ts`）
+- NativeWind はアプリの中の `createElement`（react から import したもの）も、自分の包み（`createInteropElement`）に書き換える。包みの中から元の部品を描くときは `cssInterop: false` を渡す（渡さないと自分自身に戻って止まらない。iOS 向けに束ねたもので確かめた）
+- NativeWind を上げたら、`npm run check:native`（`scripts/native-check.mjs`）を通す。iPhone の NativeWind の作り（native/api）を react-native-web で動かし、関数の style・className との重ね・ふつうの style を確かめる。`--without-fix` で直しを読まずに確かめると失敗する（直す前の形）
+- Web で確かめた見た目が iPhone でも同じとは限らない。NativeWind の native の作り（`react-native-css-interop/dist/runtime/native/`）を通る書き方を足したら、`check:native` に確かめを足す
+- ホームのフィードの「ハイライト」（`components/home/HighlightsList.tsx`）。パソコンの左のメニューの「ハイライト」の画面（`app/highlights.tsx`）も同じ部品。prefs は版 2（`migrate` で前の版の人の `homeFeeds` に 1 回だけ足す。自動の確認は版 1 で prefs を入れるので、`homeFeeds` を渡したテストにもハイライトが足される）
+- 下のタブの並びは `prefs.tabOrder`（`isTabOrder` で 4 つのタブがそろっているかを確かめる）。持ち上げは Pressable の `onLongPress`、指が動いたら上の View の PanResponder（`onMoveShouldSetPanResponderCapture`）が引き取る。動かさずに離したときは `onPressOut`（引き取ったときは来ない）
+- 広場の話の輪は `components/plaza/plazaTopics.ts`（画面の部品を持たない）。話題の強さは やりとり ＞ タグ ＞ あいさつ ＞ ことば。輪をほどく・人が別の輪へ移る組み替えは 20 秒に 1 回まで（人が加わるだけ・新しい輪ができるだけなら、すぐ）。輪の場所は `world.spots`（焚き火・木の床・右・左下・右上・右下）、立つところは `arcPositions`（2 人は向かい合う、3 人からは手前をあけた弧）、看板は `signSpot`
+- 輪の人の体は `mode: "group"`。ぶらぶら歩くタイマーは動かさず、輪の立つところへ歩かせるのも同じタイマー。自分との会話を閉じたとき（`release`）、輪の人は `group` に戻して輪へ歩かせる（`wander` にしない）
+- 輪で話す番の人は `shown` に入る（頭の上の小さな印）。聞いている人は「…」も出さない（`Resident` の `listening`）。話す番が替わるとき、話す人は小さく跳ね、聞いている人の 1 人がうなずく（`Fx` の `nod`。札は出さない）。リアクション・Zap のような、ほかの人が本当にしたように見える演出は足さない
+- 輪では話す人の頭に小さな「💬」の印だけを出し、言葉は輪の看板（`TopicSign` の `SpeakerLine`、`usePlaza` の `speaking`）に出す。輪の中で大きな吹き出しを出すと、となりの人の名札にかぶり、スマホの幅では画面の外にはみ出した
+- 見回り：`TOUR=フォルダ TOUR_PLAZA=1 TOUR_ROUTES="/" npm run e2e -- --no-build` で、タグ・ことば・あいさつ・やりとりの輪のある広場と、「いまの話題」を順に押したところを撮る
+- 自動の確認に「広場：同じ話題の人は 1 つの輪に集まって看板が立ち、順に話す」「下のメニュー：タブを長押しして左右に動かすと並びが変わる」を足し、「今日のハイライト」をタブで開く形に直した
+- ホームの「N/M リレー」は `useActiveRelayCount`（使うと決めたリレーのうち、つながっている数）。押したときの一覧（`relayStatus.ts`）と同じものを数える。前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた（同じスクリーンショットで見つけた）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`（111 件のうち 110 件。「写真のタイル・ホームの並び・翻訳」だけ、作業環境の新しい Chromium が端末の中の翻訳（Translator API）を持っていて、Google 翻訳の窓を開かないため通らない。翻訳のところは変えていない）・`npm run soak -- --plaza --minutes=3`（忙しさ 8% ほど、増え続けるものなし）・`npx expo export --platform ios`（束ねたもので、直しが画面より先に読まれ、`cssInterop: false` が付いていることを見た）
+
+【要確認】：
+
+- iPhone で、下から出るメニュー（投稿の「⋯」・リレーの状態）・投稿の炎のボタン・バッジの「作る」・プロフィールの「編集」が、Web 版と同じ見た目になったか（作業環境では iPhone で動かせず、NativeWind の native の作りを Node で動かして確かめた）
+- 下のタブの長押し（0.35 秒）が、スクロール・ふつうに押す操作とぶつからないか
+- 広場の輪の大きさ・看板・「いまの話題」の札が、iPhone の幅で見やすいか。輪の数（スマホ 4・広い画面 6）・1 つの輪の人数（5・6）・話す長さ（4〜6 秒）が好みに合うか
+- 「ことば」の話題は形だけで見つけている（カタカナ 3 文字から・漢字 2〜6 文字・英字 4 文字から）。関係のない輪ができることがある。気になる言葉があれば `STOP_WORDS` に足す
+
+### 10-51. iPhone だけの細かい不具合の点検（2026-10-29、ブランチ `claude/ui-fixes-timeline-plaza-vanocm`）
+
+本人の依頼「そのほかに iPhone 用に細かい UI や機能の問題がないかをしっかり探して、全て修正して、クォリティを底上げして」。作業環境は Linux で iPhone を動かせないので、iPhone でだけ違う動きをするもの（React Native の URL・AbortController・fetch、キーボード、シート、ステータスバー、文字の大きさ、押す場所）を、画面を 3 つに分けてコードと node_modules のソース（KeyboardAvoidingView・RCTScrollView・react-native-screens・expo-router のスタック）で突き合わせて探した。内容は README の「iPhone だけの細かい不具合をまとめて直した」。
+
+いちばん大きかったもの：iPhone の `URL`（React Native の作り）は wss:// のホスト名を読めず、公開のリレーかどうかの判断（`relayUrl.ts`）が全部「家の中」になって、ほかの人のリレー・DM 用リレーにつながっていなかった。Zap は `AbortSignal.timeout` がなくて落ちていた。
+
+同じ不具合を作らないための決まり：
+
+- src では `new URL`・`AbortSignal.timeout` / `any` / `abort`・`redirect: "error"` を使わない。URL の部分は `lib/urlParts.ts` の `parseUrl` / `resolveUrl` / `hostLabel`、時間で打ち切るのは `lib/safeFetch.ts` の `timeoutSignal`、転送を受けない fetch は `fetchNoRedirect`（iPhone の fetch は redirect の指定を読まないので、返事の URL を比べる）。`npm run check:native` が src を見て、使っていたら失敗する
+- iPhone でシートになる画面：投稿画面（modal）・Zap（formSheet）と、**その上に開いた画面すべて**（expo-router のスタックは、modal より上の presentation を決めていない画面を modal にする）。`ScreenFrame` が `useSheetScreen` で見分けて、上の余白（insets.top）を 0 にし、メニューと知らせの置き場（`ScreenOverlays`）を置く。`ScreenFrame` を使わない画面をシートにするとき（Zap）は、自分で `ScreenOverlays` を置く。`_layout.tsx` で presentation を決める画面を足したら、`useSheetScreen.ts` の `SHEET_ROUTES` にも足す
+- 送る・払う画面（投稿・Zap）：送っているあいだは `<Stack.Screen options={{ gestureEnabled: false }} />` で、はらって閉じられないようにする。送り終わったときは、その画面がまだあるか（`alive`）を確かめてから戻る（閉じたあとに `goBack` すると、前の画面まで閉じる）。変えたまま閉じると消える画面（プロフィールの編集）も、変えたあいだは `gestureEnabled: false`
+- 入力欄の上下にある ScrollView・FlatList・FlashList には `keyboardShouldPersistTaps="handled"`（既定のままだと、キーボードが出ているときの 1 回目の押しがキーボードを閉じるだけになる）。一覧は `keyboardDismissMode`（on-drag・interactive）も付ける
+- 中身が ScrollView だけの画面は、iPhone では ScrollView の `automaticallyAdjustKeyboardInsets` に任せ（押した欄まで動かす）、KeyboardAvoidingView の behavior は `scrollKeyboardAvoidBehavior`（iPhone では何もしない。重ねると余白が 2 倍になる）
+- KeyboardAvoidingView は自分の位置を親の中で測る。画面の途中（上に部品がある位置）に置くときは、`keyboardVerticalOffset` に画面の上からの位置を渡す（`TalkPanel` は `measureInWindow`）
+- 投稿画面の下の段：スマホの幅では、候補と道具・送るボタンだけをキーボードの上に置き、添付・絵文字・閲覧注意・投票などは本文と同じスクロールの中に置く（`extras`）。開いた欄・打ち始めた欄は `reveal` で見えるところまで動かす
+- `openSheet` はキーボードを閉じてから開く。メニューの高さは画面の高さまで（上の中身は縮む）
+- 黒い地の全画面（けむり・写真を見る画面）は `expo-status-bar` の `<StatusBar style="light" />`。スタックの画面に置くときは、見えているあいだだけ（`useIsFocused`）置く（iPhone は前の画面を残すので、上に開いた画面まで白い文字になる）
+- 動画は画面を離れたら止める（`VideoPlayer` の `useFocusEffect`）。再生できない形式はわけを出す（`statusChange` の error）
+- 決まった大きさの枠の中の文字（絵文字・未読の数・ロゴ）は `maxFontSizeMultiplier={1}`、枠の高さは `h-` でなく `min-h-`
+- 横にすべる ScrollView には `scrollsToTop={false}`（iPhone は、画面に scrollsToTop の ScrollView が 2 つ以上あると、ステータスバーを押しても先頭に戻らない）
+- 押す場所は 32 四方くらい。小さなアイコン・札には `hitSlop` を付ける
+- 写真の選択（`pickMedia`）は base64 でもらわない（ファイルから読む）。DM で届いたファイルの拡張子は `dmMedia.ts` の `extOf`（iPhone はファイルの種類を拡張子で決める）
+- 秘密鍵のコピーは `lib/secretClipboard.ts` の `copySecret`（60 秒で消す）
+- RN の Modal の中で知らせを出すときは、その Modal の中に `ToastHost` を置く（`PeoplePicker`。ルートの知らせは Modal の下に隠れる）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npx expo export --platform ios`
+
+【要確認】：
+
+- iPhone で、公開リレー（ほかの人の書き込みリレー・相手の DM 用リレー）につながるようになったか。設定 → リレーの数、DM が届くか
+- Zap が送れるか（前は iPhone でだけ、LNURL を取りに行くところで落ちていた）
+- 投稿画面：投票・絵文字の欄がキーボードの上で使えるか。見出しの上の空きがなくなったか。下書き・予約の一覧（投稿画面から開いたもの）でメニュー・知らせが出るか
+- ログインの nsec の欄・設定のリレーの欄・プロフィールの誕生日の欄を押すと、欄が見えるところまで動くか
+- 広場で人に話しかけて返信を打つとき、欄がキーボードの上に出るか
+- けむりを見る画面：明るいテーマでステータスバー（時刻・電池）が白く見えるか。左の端から右へはらうと前の人に戻るか（閉じない）
+- DM で届いた写真・動画の「保存・共有」（長押しのメニュー・写真を見る画面の下）で、写真に保存できるか
+- 広場の地面（1600×1400 の SVG 1 枚）で、iPhone のメモリが多すぎないか（Xcode のメモリの表示で 100MB を大きく超えるなら、絵を分けるか PNG にする）
 
 ---
 

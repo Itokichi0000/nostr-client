@@ -25,11 +25,22 @@ export function openUrl(url: string) {
   open(u);
 }
 
-/** ログイン画面で、このアプリが作った接続 URI（nostrconnect://）を署名アプリに渡す */
-export function openConnectUri(uri: string) {
+/**
+ * ログイン画面で、このアプリが作った接続 URI（nostrconnect://）を署名アプリに渡す。
+ * 開けなかったら false（iPhone は、受け取るアプリが入っていないと何も出さずに失敗する）
+ */
+export async function openConnectUri(uri: string): Promise<boolean> {
   const u = uri.trim();
-  if (!/^nostrconnect:\/\//i.test(u)) return;
-  open(u);
+  if (!/^nostrconnect:\/\//i.test(u)) return false;
+  const d = desktop();
+  if (d?.openExternal) {
+    d.openExternal(u);
+    return true;
+  }
+  return Linking.openURL(u).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** 画像・動画などに使ってよい URL か（http(s) だけ。data: や file: は、投稿やプロフィールから来たものを読み込まない） */

@@ -345,6 +345,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
   await ctx.addInitScript(
     ([p]) => {
       if (p && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 }));
+      // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
+      if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
     },
@@ -364,9 +366,10 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
   return page;
 }
 
-/** ブラウザ拡張なしで、ログイン画面を開く */
-async function openFresh({ width = 390, height = 844 } = {}) {
+/** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
+async function openFresh({ width = 390, height = 844, terms = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   page.errors = [];
   page.dialogs = [];
@@ -471,6 +474,51 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   await until(async () => page.dialogs.some((d) => /読むだけのログイン/.test(d)), "読み取り専用で押したときに、わけを出さない");
   // 確認で「ログインし直す」を選ぶと、アカウントを追加する画面が開く
   await until(() => visible(page, "拡張機能でログイン"), "わけの確認から、ログインし直す画面が開かない");
+  return page;
+});
+
+test("はじめて開くと、ログインの前に利用規約への同意を求める（読める・同意すると方法が出る・開き直しても残る）", async () => {
+  const page = await openFresh({ terms: false });
+  await until(() => visible(page, "はじめる前に"), "利用規約への同意を求めない", 15_000);
+  if (await visible(page, "読み取り専用")) throw new Error("同意する前に、ログインの方法が出ている");
+  await page.getByText("プライバシーポリシーを読む").click();
+  await until(() => visible(page, "端末の中だけに置くもの"), "プライバシーポリシーが開かない");
+  await page.goBack();
+  await until(() => visible(page, "はじめる前に"), "プライバシーポリシーから戻れない");
+  await page.getByRole("button", { name: "同意して始める" }).click();
+  await until(() => visible(page, "読み取り専用"), "同意しても、ログインの方法が出ない");
+  await page.reload();
+  await until(() => visible(page, "読み取り専用"), "開き直すとログインの方法が出ない");
+  if (await visible(page, "はじめる前に")) throw new Error("開き直すと、もう一度同意を求める");
+  // App Store Connect に入れる URL：アプリの中と同じ文の Web のページ（index.html に化けない）
+  for (const [file, text] of [["privacy.html", "端末の中だけに置くもの"], ["terms.html", "不快な内容・悪質な利用は許しません"]]) {
+    const html = await (await fetch(`${BASE}/${file}`)).text();
+    if (!html.includes(text)) throw new Error(`/${file} に規約の文がない`);
+  }
+  return page;
+});
+
+test("通報すると、その投稿はすぐに隠れ、通報（kind 1984）がリレーに届く", async () => {
+  const me = user("e2e-reporter");
+  const spammer = user("e2e-spammer");
+  await profile(spammer);
+  await note(spammer, "ふつうの投稿です", 120);
+  await note(spammer, "スパムの投稿です", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${spammer.pk}`);
+  await until(async () => (await visible(page, "スパムの投稿です")) && (await visible(page, "ふつうの投稿です")), "投稿が出ない");
+  // いちばん上（新しい方）の投稿の「⋯」
+  await page.getByLabel("その他の操作", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("通報…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("スパム", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "スパムの投稿です")), "通報しても投稿が見えたまま");
+  if (!(await visible(page, "ふつうの投稿です"))) throw new Error("通報していない投稿まで隠れた");
+  await until(async () => (await query({ kinds: [1984], authors: [me.pk] })).length > 0, "通報がリレーに届かない");
+  // 開き直しても隠したまま
+  await page.reload();
+  await until(() => visible(page, "ふつうの投稿です"), "開き直すと投稿が出ない");
+  await sleep(1000);
+  if (await visible(page, "スパムの投稿です")) throw new Error("開き直すと、通報した投稿がまた出た");
   return page;
 });
 
@@ -1289,7 +1337,10 @@ test("今日のハイライト：反応の多い投稿から並ぶ", async () =>
   await publish(fans[0], { kind: 7, content: "+", tags: [["e", quiet.id], ["p", a.pk]] });
   await contacts(me, [a]);
   const page = await open(me);
-  await page.getByLabel("今日のハイライト").filter({ visible: true }).first().click();
+  // ホームの上のボタンではなく、フィードのタブ「ハイライト」（初めから出ている）
+  await until(() => visible(page, "ハイライト：反応なし"), "フォローのタイムラインが出ない", 15_000);
+  if ((await page.getByLabel("今日のハイライト").count()) > 0) throw new Error("ホームの上に、タブと重なる「今日のハイライト」のボタンが残っている");
+  await page.getByRole("tab", { name: "ハイライト", exact: true }).click();
   await until(() => visible(page, "ハイライト：少し反応"), "ハイライトが出ない", 15_000);
   const order = await page.evaluate(() => {
     const t = document.body.innerText;
@@ -2317,7 +2368,7 @@ test("DM：ほかのアプリから届いた暗号化された写真（kind 15�
   return page;
 });
 
-test("DM：暗号化された動画は、押すと復号してその場で再生する", async () => {
+test("DM：暗号化された動画は、押すと復号してその場で再生する（再生できない中身なら、黒い枠にせずわけを出す）", async () => {
   const me = user("e2e-dmvideo-me");
   const friend = user("e2e-dmvideo-friend");
   await profile(friend);
@@ -2328,7 +2379,13 @@ test("DM：暗号化された動画は、押すと復号してその場で再生
   await until(async () => (await page.getByLabel(/暗号化された動画/).filter({ visible: true }).count()) > 0, "動画の吹き出しが出ない", 15_000);
   if ((await page.locator('video[src^="blob:"]').count()) > 0) throw new Error("押す前から動画を読んでいる");
   await page.getByLabel(/暗号化された動画/).filter({ visible: true }).first().click();
-  await until(async () => (await page.locator('video[src^="blob:"]').count()) > 0, "押しても、復号した動画を再生しない", 10_000);
+  // 復号したものを動画の部品に渡す（中身が動画でないので、すぐ「再生できない」に替わることがある）
+  await until(
+    async () => (await page.locator('video[src^="blob:"]').count()) > 0 || (await visible(page, "再生できない形式の動画です")),
+    "押しても、復号した動画を再生しない",
+    10_000,
+  );
+  await until(() => visible(page, "再生できない形式の動画です"), "再生できない中身なのに、黒い枠のままわけを出さない", 10_000);
   return page;
 });
 
@@ -2691,7 +2748,7 @@ test("ホームの上：けむりの列が先頭にあり、フィードは少�
   const ring = await page.getByLabel(/^e2e-home-top-f のけむり/).first().boundingBox();
   const chip = await page.getByRole("tab", { name: "フォロー", exact: true }).first().boundingBox();
   if (!ring || !chip || ring.y > chip.y) throw new Error("けむりの列がフィードの切り替えより上にない");
-  // 初めは「フォロー・日本語」だけ。トレンドは ＋ から足す
+  // 初めは「フォロー・ハイライト・日本語」だけ。トレンドは ＋ から足す
   if ((await page.getByRole("tab", { name: "トレンド", exact: true }).count()) > 0) throw new Error("初めからトレンドが出ている（多すぎる）");
   await page.getByLabel("フィードを足す・並べ替える").click();
   await page.getByLabel("トレンド をホームに足す").click();
@@ -3462,6 +3519,102 @@ test("広場：だれもフォローしていなくても開け、案内が出�
   return page2;
 });
 
+test("広場：同じ話題の人は 1 つの輪に集まって看板が立ち、順に話す。上の「いまの話題」から輪へ移れる", async () => {
+  const me = user("e2e-circle-me");
+  const [a, b, c, d, e, f] = ["a", "b", "c", "d", "e", "f"].map((x) => user(`e2e-circle-${x}`));
+  await Promise.all([me, a, b, c, d, e, f].map(profile));
+  await note(a, "焚き火でマシュマロを焼いた #e2ecamp", 300);
+  await note(b, "キャンプの夜は星がきれい #e2ecamp", 200);
+  await note(c, "テントを張りました #e2ecamp", 100);
+  // 同じ投稿への返信は「やりとり」の輪
+  const root = await note(d, "ラーメンの話", 400);
+  await publish(e, { kind: 1, created_at: now() - 50, content: "味噌がいちばん", tags: [["e", root.id, "", "root"], ["p", d.pk]] });
+  // 話題のない人は輪に入らない
+  await note(f, "ひとりで散歩", 30);
+  await contacts(me, [a, b, c, d, e, f]);
+  const page = await open(me, { prefs: { homeView: "plaza" } });
+  await until(() => visible(page, "フォローの広場 · 6 人"), "広場に 6 人が集まらない", 15_000);
+  // 話の輪の看板と、上の「いまの話題」
+  await page.getByLabel(/^話の輪：#e2ecamp、3人/).waitFor({ timeout: 15_000 });
+  await page.getByLabel(/^話の輪：「ラーメンの話」、2人/).waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: /^#e2ecamp 3人/ }).waitFor();
+  if ((await page.getByLabel(/^話の輪：.*ひとりで散歩/).count()) > 0) throw new Error("話題のない人に看板が立っている");
+  // 輪の人は看板のそばに集まっている
+  const sign = await page.getByLabel(/^話の輪：#e2ecamp/).boundingBox();
+  for (const u of [a, b, c]) {
+    await until(async () => {
+      const box = await page.getByLabel(`${u.name}（押すと近づいて話しかける）`).boundingBox();
+      return Math.hypot(box.x + box.width / 2 - (sign.x + sign.width / 2), box.y + box.height - sign.y) < 230;
+    }, `${u.name} が #e2ecamp の輪に集まっていない`, 8000);
+  }
+  // 輪では 1 人ずつ話す（話している人の頭に印が 1 つ。聞いている人は「…」も出さない）。言葉は看板に出る。しばらくすると次の人の番になる
+  const texts = { [a.name]: "焚き火でマシュマロを焼いた #e2ecamp", [b.name]: "キャンプの夜は星がきれい #e2ecamp", [c.name]: "テントを張りました #e2ecamp" };
+  const speaking = async () => {
+    const out = [];
+    for (const [name, text] of Object.entries(texts)) if ((await page.getByLabel(`${name}：${text}`, { exact: true }).count()) > 0) out.push(name);
+    return out;
+  };
+  let first = [];
+  await until(async () => (first = await speaking()).length === 1, "輪の中で話している人が 1 人ではない", 8000);
+  if ((await page.getByLabel(/^e2e-circle-[abc] の投稿：/).count()) > 0) throw new Error("輪で聞いている人に「…」が出ている");
+  await until(async () => (await page.getByLabel(/^話の輪：#e2ecamp/).innerText()).includes(texts[first[0]].slice(0, 6)), "看板に、いま話している人の言葉が出ない", 4000);
+  await until(async () => {
+    const now2 = await speaking();
+    return now2.length === 1 && now2[0] !== first[0];
+  }, "輪の中で次の人に順番が回らない", 10_000);
+  // 看板を押すと、輪の人がそれぞれ何を話しているかの一覧
+  await page.getByLabel(/^話の輪：#e2ecamp/).click();
+  await until(() => visible(page, "#e2ecamp（3人）"), "看板を押しても、輪の人の話の一覧が出ない");
+  for (const u of [a, b, c]) if (!(await page.getByRole("button", { name: u.name, exact: true }).count())) throw new Error(`輪の人の一覧に ${u.name} がいない`);
+  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  // 「いまの話題」の札を押すと、その輪が見えるところへすべる
+  await page.getByRole("button", { name: /^「ラーメンの話」 2人/ }).click();
+  await until(async () => {
+    const box = await page.getByLabel(/^話の輪：「ラーメンの話」/).boundingBox();
+    return box && box.x > 0 && box.x + box.width < 390 && box.y > 80 && box.y < 760;
+  }, "「いまの話題」を押しても、その輪が見えるところへ移らない", 5000);
+  return page;
+});
+
+test("下のメニュー：タブを長押しして左右に動かすと並びが変わり、開き直しても残る。「メニュー」は動かさずに離すとアカウントの切り替え", async () => {
+  const me = user("e2e-tabs");
+  await profile(me);
+  const page = await open(me);
+  const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
+  const order = async () => {
+    const names = ["メニュー", "ホーム", "通知", "DM"];
+    const xs = await Promise.all(names.map(async (n) => (await tab(n).boundingBox()).x));
+    return names.map((n, i) => [n, xs[i]]).sort((p, q) => p[1] - q[1]).map((x) => x[0]).join(",");
+  };
+  if ((await order()) !== "メニュー,ホーム,通知,DM") throw new Error(`初めの並びが違う：${await order()}`);
+  // 投稿のボタンがある
+  if (!(await page.getByRole("button", { name: "投稿する（のろしを上げる）" }).isVisible())) throw new Error("下のメニューに投稿のボタンがない");
+  // 「通知」を長押しして、左へ 2 つ分動かして離す
+  const box = await tab("通知").boundingBox();
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await sleep(700);
+  await until(() => visible(page, "左右に動かして並べ替え"), "長押ししても、並べ替えの案内が出ない", 3000);
+  await page.mouse.move(cx - box.width * 2, cy, { steps: 12 });
+  await page.mouse.up();
+  await until(async () => (await order()) === "通知,メニュー,ホーム,DM", `並びが変わらない（${await order()}）`, 4000);
+  // 開き直しても残る。ふつうに押せばその画面へ移る
+  await page.goto(BASE);
+  await tab("通知").waitFor({ timeout: 15_000 });
+  if ((await order()) !== "通知,メニュー,ホーム,DM") throw new Error(`開き直すと並びが戻る：${await order()}`);
+  await tab("DM").click();
+  await until(() => visible(page, "メッセージ"), "並べ替えたあと、タブを押しても画面が変わらない");
+  // 「メニュー」を長押しして、動かさずに離すと、アカウントの切り替え
+  const mb = await tab("メニュー").boundingBox();
+  await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+  await page.mouse.down();
+  await sleep(700);
+  await page.mouse.up();
+  await until(() => visible(page, "アカウントを切り替え"), "「メニュー」を長押しして離しても、アカウントの切り替えが出ない");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
@@ -3485,8 +3638,30 @@ if (process.env.TOUR) {
       await profile(o);
       await publish(o, story(`${o.name} のけむり`));
     }
+    // 広場の話の輪が写るように（TOUR_PLAZA=1 のとき）：同じタグ・同じことば・あいさつ・同じ投稿への返信と、話題のない人
+    const plazaPeople = [];
+    if (process.env.TOUR_PLAZA) {
+      const say = async (name, content, ago, tags = []) => {
+        const u = plazaPeople.find((x) => x.name === name) ?? user(name);
+        if (!plazaPeople.includes(u)) {
+          plazaPeople.push(u);
+          await profile(u);
+        }
+        return publish(u, { kind: 1, created_at: now() - ago, content, tags });
+      };
+      await say("hodler_mika", "今日のブロック、手数料が高い #bitcoin", 500, [["t", "bitcoin"]]);
+      await say("ノード太郎", "ノードを立て直しました #bitcoin", 420, [["t", "bitcoin"]]);
+      await say("lnとむ", "チャネルを開けた #bitcoin", 360, [["t", "bitcoin"]]);
+      await say("ラーメン部", "今夜は家系ラーメンにする", 300);
+      await say("麺好き", "ラーメンなら味噌派です", 280);
+      await say("あさひ", "おはようございます☀️", 240);
+      await say("こむぎ", "おはよう〜 今日も寒い", 200);
+      const root = await say("サトシ", "週末の勉強会、場所どこにしよう", 600);
+      await say("ナカモ", "四谷はどうですか", 150, [["e", root.id, "", "root"], ["p", plazaPeople.find((x) => x.name === "サトシ").pk]]);
+      await say("さんぽ", "ひとりで川べりを散歩", 100);
+    }
     // 前のフォロー一覧と同じ秒にならないよう、1 秒あとの時刻で
-    await publish(me, { kind: 3, created_at: now() + 1, tags: [friend, ...others].map((p) => ["p", p.pk]) });
+    await publish(me, { kind: 3, created_at: now() + 1, tags: [friend, ...others, ...plazaPeople].map((p) => ["p", p.pk]) });
     const liked = await note(others[0], "今夜は勉強会でした #bitcoin #noroshi", 400);
     for (const o of [friend, others[1], others[2]]) await publish(o, { kind: 7, content: "+", tags: [["e", liked.id], ["p", others[0].pk]] });
     // 文字スタンプ・のろしスタンプのリアクション（Misskey 風のリアクションの並びが写るように）
@@ -3513,6 +3688,10 @@ if (process.env.TOUR) {
     }
     // はじめての人が見る画面（TOUR_FRESH=1 のとき）：ログイン、作ったばかりのアカウントのホーム・通知・DM・メニュー
     if (process.env.TOUR_FRESH) {
+      const gate = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), terms: false });
+      await sleep(2500);
+      await gate.screenshot({ path: path.join(dir, "fresh-terms.png") });
+      await gate.context().close();
       const fresh = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });
       await sleep(2500);
       await fresh.screenshot({ path: path.join(dir, "fresh-login.png") });
@@ -3529,6 +3708,20 @@ if (process.env.TOUR) {
         await fresh.goto(`${BASE}${r}`);
         await sleep(2500);
         await fresh.screenshot({ path: path.join(dir, `fresh-${r === "/" ? "home" : r.slice(1)}.png`) });
+      }
+    }
+    // 広場（TOUR_PLAZA=1 のとき）：開いたところと、上の「いまの話題」を順に押したところ
+    if (process.env.TOUR_PLAZA) {
+      await page.goto(BASE);
+      await page.getByRole("tab", { name: "広場", exact: true }).click();
+      await sleep(4500);
+      await page.screenshot({ path: path.join(dir, "plaza.png") });
+      const chips = page.getByLabel("いまの話題").getByRole("button");
+      const n = await chips.count();
+      for (let i = 0; i < n; i++) {
+        await chips.nth(i).click();
+        await sleep(1500);
+        await page.screenshot({ path: path.join(dir, `plaza-topic-${i + 1}.png`) });
       }
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）

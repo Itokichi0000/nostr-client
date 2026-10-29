@@ -6,9 +6,10 @@
 //   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる
 //   - ほかの人のけむり：⋯ からミュート。見たことは、上げた人にだけ知らせる（sendStoryView。設定でオフにできる）
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, TextInput, View } from "react-native";
+import { Animated, Keyboard, PanResponder, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/Avatar";
@@ -18,6 +19,7 @@ import { toast } from "@/components/overlay/Toast";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
 import { StoryBody } from "@/components/story/StoryBody";
 import { Txt } from "@/components/Txt";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
@@ -220,7 +222,12 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
     replyRef.current = reply;
   });
   const [sending, setSending] = useState(false);
-  const paused = typing || sending || held || sheetOpen;
+  // ほかの画面（プロフィール・返信・投稿）を上に開いているあいだも止める。止めないと、見ていないけむりを「見た」と送り、
+  // 6 秒たつと上に開いた画面まで閉じていた
+  const focused = useIsFocused();
+  const paused = typing || sending || held || sheetOpen || !focused;
+  // 返事を打つあいだ、欄と絵文字の並びがキーボードに隠れないよう下をあける
+  const keyboard = useKeyboardInset();
   const mine = pubkey === me;
 
   const next = () => {
@@ -312,6 +319,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
   if (!story)
     return (
       <View className="flex-1 items-center justify-center gap-[12px] bg-black">
+        {focused ? <StatusBar style="light" /> : null}
         <Txt style={{ color: "#fff" }}>けむりは消えました</Txt>
         <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={goBack} className="rounded-full bg-accent px-[16px] py-[8px]">
           <Txt tone="panel" className="font-bold">
@@ -334,6 +342,8 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
       toast([...text].length <= 2 && !/\w/.test(text) ? `${text} を DM で送りました` : "DM で返事を送りました");
       setReply("");
       setTyping(false);
+      // iPhone は絵文字のボタンを押しても入力欄から外れないので、送ったらキーボードをしまう
+      Keyboard.dismiss();
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
@@ -385,10 +395,12 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
   return (
     // Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた）
     <Animated.View
-      style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom, transform: [{ translateY: drag }], opacity }}
+      style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top + 6, paddingBottom: insets.bottom + keyboard, transform: [{ translateY: drag }], opacity }}
       accessibilityLabel="けむり"
       {...pan.panHandlers}
     >
+      {/* 黒い地の上なので、明るいテーマでもステータスバー（時刻・電池）は白で描く（上に開いた画面では元に戻す） */}
+      {focused ? <StatusBar style="light" /> : null}
       <View style={chrome}>
         <Progress count={stories.length} index={i} started={started} paused={paused} />
         <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
@@ -466,7 +478,9 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
                   className="h-[46px] w-[46px] items-center justify-center rounded-full"
                   style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.25 : 1 }] })}
                 >
-                  <Txt className="text-[28px] leading-[36px]">{emoji}</Txt>
+                  <Txt maxFontSizeMultiplier={1} className="text-[28px] leading-[36px]">
+                    {emoji}
+                  </Txt>
                 </Pressable>
               ))}
             </View>
@@ -482,6 +496,7 @@ function StoryPerson({ pubkey, onNextPerson, onPrevPerson }: { pubkey: string; o
               placeholder="けむりに返事（DM で届きます）"
               placeholderTextColor="rgba(255,255,255,0.6)"
               accessibilityLabel="けむりに返事"
+              maxFontSizeMultiplier={1.4}
               onSubmitEditing={() => reply.trim() && void send(reply.trim())}
               className="h-[42px] flex-1 rounded-full px-[16px] text-[14px]"
               style={{ color: "#fff", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)", outlineStyle: "none" } as object}

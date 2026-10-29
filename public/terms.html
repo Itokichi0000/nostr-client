@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- scripts/make-legal-pages.mjs が src/legal/legal.json から作ったもの。直接直さない -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>利用規約 — Noroshi</title>
+<style>
+:root{--page:#f1eef5;--panel:#fff;--fg:#2f2a3b;--sub:#8f899c;--accent:#ff7a2f;--line:#ebe6f0}
+@media (prefers-color-scheme:dark){:root{--page:#0f0c1c;--panel:#1b1729;--fg:#ece7f7;--sub:#8f88a8;--accent:#ff8a3d;--line:#2a2540}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.75}
+main{max-width:720px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.updated{color:var(--sub);font-size:13px;margin:0 0 20px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin:14px 0}
+h2{font-size:17px;margin:4px 0 8px}
+p{margin:8px 0;overflow-wrap:anywhere}
+nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:24px}
+a{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>利用規約</h1>
+<p class="updated">Noroshi（のろし） · 最終更新：2026-10-27</p>
+<p>Noroshi（のろし）は、Nostr という分散型の SNS を読み書きするためのアプリです。使い始める前に、次のことに同意してください。</p>
+<section>
+<h2>1. 不快な内容・悪質な利用は許しません</h2>
+<p>Noroshi では、次のような投稿・メッセージ・ふるまいを一切許しません：違法な内容、嫌がらせ・脅し・差別、未成年を性的に扱う内容、同意のない性的な画像、暴力をあおる内容、スパム、なりすまし、ほかの人の権利（著作権・プライバシーなど）を侵すもの。</p>
+<p>これに反する利用者は、このアプリの中で表示しないようにすることがあります。</p>
+</section>
+<section>
+<h2>2. 見たくないものから身を守る</h2>
+<p>投稿の「⋯」→「通報…」で、理由を選んで通報できます。通報した投稿は、すぐにこの端末で表示されなくなります。</p>
+<p>同じ「⋯」の「ミュート」で、その人の投稿と通知を隠せます（設定 → ミュート で、言葉を指定して隠すこともできます）。</p>
+<p>閲覧注意（NIP-36）の付いた投稿は、押すまで中身を隠します。</p>
+<p>通報は Nostr の公開のイベント（NIP-56）としてリレーに送られ、ほかのクライアントやリレーの運営者も見られます。開発者への連絡先に届いた報告は、24 時間以内に確かめて対応します。</p>
+</section>
+<section>
+<h2>3. 投稿は公開され、完全には消せません</h2>
+<p>投稿・リアクション・プロフィール・フォローの一覧は、あなたが選んだリレー（世界中のだれかが運営するサーバー）に送られ、だれでも読めます。</p>
+<p>削除の依頼は送れますが、リレーやほかの人の端末に残ることがあります。投稿する前に、公開してよい内容かを確かめてください。</p>
+<p>開発者はリレーを運営しておらず、リレーに置かれた内容を消すことはできません。</p>
+</section>
+<section>
+<h2>4. 鍵とお金はご自身で管理してください</h2>
+<p>アカウントは秘密鍵（nsec）そのものです。秘密鍵を失くすと、だれにも取り戻せません。他人に教えないでください。</p>
+<p>Zap などの Lightning の支払いは取り消せません。開発者はお金を預からず、ウォレットとの間に入りません。</p>
+</section>
+<section>
+<h2>5. テスト中のアプリです</h2>
+<p>Noroshi は TestFlight で配っているテスト版です。不具合があることや、予告なく機能が変わることがあります。このアプリを使ったことで生じた損害について、開発者は法律で認められる範囲で責任を負いません。</p>
+<p>この規約を変えるときは、アプリの中で知らせ、あらためて同意をお願いします。</p>
+</section>
+<nav><a href="/privacy.html">プライバシーポリシー</a><a href="/">Noroshi を開く</a></nav>
+</main>
+</body>
+</html>

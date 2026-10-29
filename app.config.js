@@ -5,7 +5,8 @@
 // 通知サーバーの URL（EXPO_PUBLIC_NOTIFY_SERVER_URL）が .env にないときは、最後にその権限を取り除く。
 // Bundle ID は IOS_BUNDLE_ID で上書きできる（個人チームで「使えない」と言われたとき用）。
 // Android のパッケージ名は ANDROID_PACKAGE で上書きできる（ほかのアプリと名前がぶつかったとき用）。
-// 上の 2 つ（プッシュの権限・SceneDelegate）は iOS だけの手直しで、Android のビルドには効かない。
+// 上の 2 つ（プッシュの権限・SceneDelegate）と、カメラ・マイクの説明文は iOS だけの手直しで、Android のビルドには効かない。
+// EAS Build で作るときは、コミットとビルドの種類を extra.buildId に入れる（設定 → アプリの情報 の「build」に出る）。
 const fs = require("node:fs");
 const path = require("node:path");
 const { withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
@@ -61,6 +62,29 @@ const withSceneDelegate = (config) => {
   });
 };
 
+// App Store Connect は、カメラ・マイクの API を含むアプリに説明文がないと受け付けない（ITMS-90683）。
+// expo-image-picker（写真の選択）と expo-audio（効果音）はその API を含むが、Noroshi は使わない。
+// 両方のプラグインは cameraPermission などを false にすると説明文を消すので、そのあとに書き足す
+// （Info.plist の手直しは、あとに並べたプラグインのものほど先に動く。だから plugins の先頭に置く）。
+// 許可を求めることはないので、iPhone の画面にこの文が出ることはない。
+const UNUSED_PURPOSES = {
+  NSCameraUsageDescription: "Noroshi はカメラを使いません（写真の選択に使う部品にカメラの機能が含まれているための記載です）",
+  NSMicrophoneUsageDescription: "Noroshi はマイクを使いません（効果音・動画の再生に使う部品に録音の機能が含まれているための記載です）",
+};
+const withUnusedPurposes = (config) =>
+  withInfoPlist(config, (c) => {
+    for (const [key, text] of Object.entries(UNUSED_PURPOSES)) c.modResults[key] ??= text;
+    return c;
+  });
+
+/** 作ったコードの番号。scripts/iphone.sh・Mac 版は EXPO_PUBLIC_BUILD_ID を渡す。EAS Build はコミットから作る */
+function buildId() {
+  if (process.env.EXPO_PUBLIC_BUILD_ID) return process.env.EXPO_PUBLIC_BUILD_ID;
+  const commit = process.env.EAS_BUILD_GIT_COMMIT_HASH;
+  if (!commit) return undefined;
+  return `${commit.slice(0, 7)} · EAS ${process.env.EAS_BUILD_PROFILE ?? ""}`.trim();
+}
+
 module.exports = ({ config }) => {
   const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL;
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
@@ -70,6 +94,7 @@ module.exports = ({ config }) => {
     ...config,
     ios: { ...config.ios, bundleIdentifier },
     android: { ...config.android, package: androidPackage },
-    plugins: [...(config.plugins ?? []), withSceneDelegate, ...(pushEnabled ? [] : [withoutPush])],
+    extra: { ...config.extra, buildId: buildId() },
+    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, ...(pushEnabled ? [] : [withoutPush])],
   };
 };

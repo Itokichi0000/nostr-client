@@ -54,7 +54,12 @@ const styles = StyleSheet.create({
     animationDuration: "360ms",
     animationTimingFunction: "ease-out",
   },
-} as unknown as Record<"footL" | "footR" | "bob" | "breath" | "float" | "flicker" | "hop", ViewStyle>);
+  nod: {
+    animationKeyframes: [{ "0%": { transform: [{ translateY: 0 }] }, "40%": { transform: [{ translateY: -4 }] }, "100%": { transform: [{ translateY: 0 }] } }],
+    animationDuration: "280ms",
+    animationTimingFunction: "ease-out",
+  },
+} as unknown as Record<"footL" | "footR" | "bob" | "breath" | "float" | "flicker" | "hop" | "nod", ViewStyle>);
 
 type WalkerProps = { x: number; y: number; dur: number; zIndex: number; children: ReactNode };
 
@@ -116,10 +121,10 @@ export function FloatUp({ play, children }: { play: number; rise?: number; durat
   );
 }
 
-export function Hop({ play, children }: { play: number; children: ReactNode }) {
+export function Hop({ play, small = false, children }: { play: number; small?: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   return (
-    <View key={play} style={play && !reduced ? styles.hop : undefined}>
+    <View key={play} style={play && !reduced ? (small ? styles.nod : styles.hop) : undefined}>
       {children}
     </View>
   );

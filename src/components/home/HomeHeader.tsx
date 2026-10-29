@@ -56,9 +56,10 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
             ホーム
           </Txt>
         ) : (
-          <View className="flex-row items-center gap-[6px]">
+          // ロゴと右の並びは見出しの高さに収める（文字を大きくする設定で、さがすボタンが画面の右にはみ出していた）
+          <View className="flex-row items-center gap-[6px]" style={{ flexShrink: 1 }}>
             <Icon name="flame" size={24} tone="accent" />
-            <Txt round className="text-[25px]">
+            <Txt round className="text-[25px]" numberOfLines={1} maxFontSizeMultiplier={1}>
               Noroshi
             </Txt>
           </View>
@@ -72,7 +73,7 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
             className="h-[30px] flex-row items-center gap-[5px] rounded-full bg-chip px-[10px]"
           >
             <View className={`h-[7px] w-[7px] rounded-full ${lit > 0 ? "bg-accent" : "bg-hot"}`} />
-            <Txt tone="sub" className="text-[12px] font-bold">
+            <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {lit}/{total} リレー
             </Txt>
           </Pressable>

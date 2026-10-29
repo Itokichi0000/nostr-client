@@ -10,6 +10,7 @@ import { ImageViewer } from "@/components/note/Gallery";
 import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Txt } from "@/components/Txt";
 import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
+import { shareFile } from "@/lib/share";
 import type { DmFile, DmLocalMedia } from "@/nostr/dm/types";
 
 /** 吹き出しの中の写真の幅 */
@@ -127,6 +128,21 @@ export const DmMedia = memo(function DmMedia({
   }
 
   if (kind === "video") {
+    // iPhone の再生は WebM を読めない（ブラウザ・Android から届く動画に多い）。黒い枠を出さず、保存・共有の案内にする
+    if (playing && uri && !size && Platform.OS === "ios" && mime === "video/webm") {
+      return (
+        <View className="items-center justify-center gap-[8px] rounded-[16px] bg-chip px-[12px]" style={{ width, aspectRatio: ratio }}>
+          <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
+            iPhone では再生できない形式（WebM）の動画です
+          </Txt>
+          <Pressable accessibilityRole="button" accessibilityLabel="動画を保存・共有" onPress={() => shareFile(uri)} className="rounded-full bg-accent px-[14px] py-[7px]">
+            <Txt tone="panel" className="text-[12.5px] font-bold">
+              保存・共有
+            </Txt>
+          </Pressable>
+        </View>
+      );
+    }
     if (playing && uri && !size) {
       return (
         <View style={{ width: WIDTH + 30 }}>
@@ -170,8 +186,13 @@ export const DmMedia = memo(function DmMedia({
     );
   }
 
-  // 音声・そのほかのファイル：Web 版は復号して新しいタブで開く。iPhone ではこのアプリで開けない
-  const canOpen = Platform.OS === "web";
+  // 音声・そのほかのファイル：Web 版は復号して新しいタブで開く。iPhone は復号したファイルを共有シートに渡す
+  // （「ファイル」に保存・ほかのアプリで開く。前は「このアプリでは開けない」だけだった）。Android の共有は文しか渡せない
+  const canOpen = Platform.OS === "web" || Platform.OS === "ios";
+  const openFile = (u: string) => {
+    if (Platform.OS === "web") window.open(u, "_blank", "noopener");
+    else shareFile(u);
+  };
   return (
     <Pressable
       accessibilityRole="button"
@@ -181,12 +202,12 @@ export const DmMedia = memo(function DmMedia({
       delayLongPress={350}
       onPress={() => {
         if (onPress) onPress();
-        else if (uri) window.open(uri, "_blank", "noopener");
+        else if (uri) openFile(uri);
         else if (file)
           void loadDmMedia(file)
             .then((u) => {
               setUri(u);
-              window.open(u, "_blank", "noopener");
+              openFile(u);
             })
             .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
       }}

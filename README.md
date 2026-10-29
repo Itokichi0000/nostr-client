@@ -690,6 +690,69 @@ DM：
 - ほかの人の姿と動きは、この画面だけの演出（その人がいま広場にいる・操作しているわけではない）。左上の札を押すと、そう説明する
 - 軽さ：1 人が歩いても、その人だけを描き直す（`plazaStore.ts`）。歩く・足踏み・炎は、iPhone・Android 版は Reanimated、Web 版はブラウザの CSS で動かす（Web 版の Reanimated は、動く部品ごとに毎フレーム JavaScript を動かすため）。ほかの画面を開いているあいだ・アプリが裏にあるあいだは止める。「視差効果を減らす」がオンなら歩かない
 
+### TestFlight に向けた準備（2026-10-27）
+
+iPhone に TestFlight で入れて、仲間にも配れるようにしました。手順は [3 章](#3-testflight-で配るeas-build)。
+
+| 変えたところ | 内容 |
+| --- | --- |
+| アプリの ID | `com.itokichi.noroshi`（App Store Connect に登録すると変えられない）。`scripts/iphone.sh` は前からの ID のまま |
+| 点検 | `npm run testflight:check`：Bundle ID・アイコン・説明文・プライバシーマニフェスト・本番のリレーの設定・規約のページを、送る前に確かめる。`npm run testflight` で点検 → ビルド → TestFlight へ送信 |
+| 説明文・プライバシーマニフェスト | 使わないカメラ・マイクの説明文（部品に含まれているため、ないと受け付けられない）と、理由の申告が要る API 4 つ |
+| 利用規約・プライバシーポリシー | 初めて開くと、ログインの前に同意を求める。設定 → アプリの情報 からも読める。Web では `/terms.html`・`/privacy.html`（文は `src/legal/legal.json` 1 か所。`node scripts/make-legal-pages.mjs` で Web のページを作る） |
+| 通報 | 通報した投稿は、その場でこの端末から隠す（開き直しても隠したまま） |
+| build の表示 | EAS Build で作った版も、設定 → アプリの情報 の「build」にコミットが出る |
+
+### Mac で直したものが iPhone にも効いているかの点検（2026-10-28）
+
+Mac アプリ・Web 版・iPhone 版は同じコードから作るので、Mac で直したことの大半は iPhone にも入っています。Web・Mac でしか効かない形で直したところと、iPhone でしか起きない形を点検して、次を直しました。
+
+| 直したところ | 内容 |
+| --- | --- |
+| 投稿画面・Zap のメニューと知らせ | iPhone ではこの 2 つの画面が画面ごと重なるシートになり、「そのほかの道具」などのメニューと、投稿できなかったときの知らせが出ていなかった。シートの中にも出すようにした |
+| 裏から戻ったときのリレー | 1 分以上裏にいたら、戻ったときにリレーが返事をするか確かめる（Mac のスリープのあとと同じ直し） |
+| DM の画像のコピー | カスタム絵文字・自分のスタンプも、iPhone でコピーできるように |
+| DM で届いた音声・ファイル | iPhone では押すと共有シートが出て、「ファイル」に保存・ほかのアプリで開ける |
+| 重さの記録 | 裏にいた時間を「止まった」に数えない |
+
+### iPhone でボタン・メニューが崩れていたのを直した・下のタブの並べ替え・広場の話の輪（2026-10-28）
+
+| 直したところ | 内容 |
+| --- | --- |
+| iPhone だけの崩れ | 下から出るメニューの行（アイコンと文字が縦に並び、余白もない）・投稿の炎のボタン（見えない）・「作る」「贈る」「編集」「もう一度」などのボタン（文字だけ・縦並び・白い文字が見えない）。NativeWind が iPhone・Android で、押したときに変わる書き方の style を空にしていた（70 か所あまり）。1 か所（`src/lib/pressableStyleFix.native.ts`）で直した。Web 版・Mac アプリでは起きていなかった |
+| 投稿のボタン | 下のメニューの右の炎の丸（上と同じ原因で見えていなかった） |
+| 今日のハイライト | ホームの上のボタンをやめて、フィードのタブ「ハイライト」にした（初めから出ている。前の版の人にも 1 回だけ足す）。焚き火の列は、話題があるときだけ出す |
+| 下のタブの並べ替え | タブを長押しすると持ち上がり、そのまま左右に動かして離すと並びが変わる（開き直しても残る）。「メニュー」は、動かさずに離すといままでどおりアカウントの切り替え。VoiceOver では「左へ動かす・右へ動かす」 |
+| 広場の話の輪 | 同じ話題の人は 1 つの輪に集まる（同じ投稿への返信・同じハッシュタグ・あいさつ・2 人以上が書いたことば）。輪の手前に話題の看板、足もとに輪の色の敷物。輪では 1 人ずつ順に話し（話す人の頭に 💬、言葉は看板に「名前：言葉」で出る）、聞いている人は話す人のほうを向いてうなずく。看板を押すと、輪の人それぞれの話の一覧（押すとその人に話しかける）。上の「いまの話題」の札を押すと、その輪へ移る。輪にいない人の吹き出しは、重ならない 4 つ（広い画面は 7 つ）まで |
+
+`npm run check:native` で、iPhone・Android の NativeWind の動きを Node で再現して、押したときに変わる style が消えずに届くかを確かめる（iPhone で確かめられない作業環境のため）。
+
+### iPhone だけの細かい不具合をまとめて直した（2026-10-29）
+
+Web 版・Mac アプリでは起きず、iPhone でだけ起きていたものを点検して直しました。
+
+| 直したところ | 内容 |
+| --- | --- |
+| 公開リレーにつながらない | iPhone の URL の読み方（React Native の作り）では wss:// のホスト名が空になり、公開のリレーがすべて「家の中のリレー」と判断されて、ほかの人の書き込みリレー・相手の DM 用リレーにつながっていなかった |
+| Zap が送れない | iPhone にない時間切れの書き方（AbortSignal.timeout）を使っていて、相手の LNURL を取りに行くところで失敗していた |
+| 転送・相対の URL | iPhone の fetch は「転送されたら断る」指定を読まないので、返事の URL で確かめる。リンクのプレビュー・Web（nsite）の相対の画像も、ブラウザと同じ読み方にした |
+| 投稿画面 | 投票・絵文字・閲覧注意の欄が、キーボードの下に押し出されて届かなかった（本文と同じスクロールの中に移し、開いた欄まで動かす）。絵文字を選ぶとキーボードが戻って一覧と重なっていた。見出しの上の 50px ほどの空きをなくした。送っている途中に下へはらって閉じると、前の画面まで閉じていた |
+| 投稿画面・Zap から開いた画面 | 下書き・予約・プロフィール・スタンプ・設定などもシートになり、メニュー・知らせが出ず、上に空きがあった |
+| 下から出るメニュー | キーボードを閉じてから開く。画面より高くならない（小さな iPhone で絵文字を探すと、見出しと × が画面の上にはみ出していた） |
+| 知らせ | キーボードが出ているときは、その上に出す |
+| キーボードに隠れる欄 | ログイン（nsec の欄）・設定（リレーの欄）・プロフィールの編集・さがす・グループ／コミュニティを作る・ライブ配信・広場の会話・けむりの返事。押した欄が見えるところまで動く |
+| 打っているときの 1 回目の押し | DM の会話・部屋・DM の一覧の検索・さがす・グループ・スタンプ・添付の並びで、1 回目がキーボードを閉じるだけだった。1 回で押せる。一覧をすべらせるとキーボードをしまう |
+| けむりを見る画面 | 明るいテーマでステータスバー（時刻・電池）が黒い地に黒で見えなかった。左の端から右へはらうと閉じていた（前の人に戻る）。プロフィールなどを上に開いても 6 秒で進み、上の画面まで閉じていた。送ったあとキーボードが残っていた |
+| 写真を見る画面・DM の写真と動画 | ステータスバーを白に。DM で届いた写真・動画を「保存・共有」で写真に保存できる（長押しのメニュー・写真を見る画面の下）。WebM の動画は「iPhone では再生できない形式」と出す。音声・PDF などが開けない形で保存されていた |
+| 動画 | 別の画面を開いても音が鳴り続けていた。再生できないときは、黒い枠のままにせずわけを出す |
+| プロフィールの編集 | 左の端からはらうと、保存していない変更が確かめずに消えていた |
+| 文字を大きくする設定 | 見出し・ホームの上（さがすボタンがはみ出していた）・絵文字・リアクション・未読の数・設定のリレーのボタン |
+| ステータスバーを押して先頭へ | 横にすべる並び（けむりの列・フィードのタブなど）があると効かなかった |
+| 小さな押す場所 | スタンプのごみ箱、添付の ‹ ›・ALT、DM のリアクション・「送信済み」、リレーの read / write、バッジの「飾る」 |
+| そのほか | 写真を選んだあとの引っかかり（ファイルから読む）。共有でリンクが 2 つ並んでいた。スタンプの名前の欄は英字のキーボードに（日本語のキーボードでは何も入らなかった）。「署名アプリで開く」で署名アプリがないときにわけを出す。コピーした nsec は 60 秒でクリップボードから消す。NWC の欄にパスワードの候補を出さない。人を選ぶ画面の「選べるのは N 人まで」が見えていなかった |
+
+`npm run check:native` は、iPhone で違う動きをする書き方（`new URL`・`AbortSignal.timeout`・`redirect: "error"`）が src にないことと、URL の読み方がブラウザと同じことも確かめる。
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
@@ -774,9 +837,12 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
 | 出たメッセージ | すること |
 | --- | --- |
 | Signing requires a development team / No profiles for … / No code signing certificates | Xcode の「Settings → Accounts」で Apple ID を選び、「Manage Certificates…」→ 左下の「＋」→「Apple Development」を作って、もう一度 5 を実行（署名は `expo run:ios` が証明書から自動で設定します） |
-| …is not available / Failed to register bundle identifier | Bundle ID がほかの人と重なっています。`.env` に `IOS_BUNDLE_ID=com.自分の名前.noroshi` のように書いて、もう一度 5 を実行 |
+| …is not available / Failed to register bundle identifier | Bundle ID がほかの人と重なっています。`.env` に `IOS_BUNDLE_ID=com.自分の名前.noroshi.dev` のように書いて、もう一度 5 を実行 |
 | Personal development teams do not support the Push Notifications capability | `bash scripts/iphone.sh --no-push` で入れ直す（`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を空にしても同じ。通知は ntfy で受け取る） |
 | 7 日たってアプリが開かなくなった | もう一度 5 を実行（上書きで入るので、ログインや設定はそのまま） |
+| Timed out waiting for all destinations（Browsing on the local area network…） | iPhone が見つかっていません。ケーブルでつないでロックを外したままにし、デベロッパモードがオンか確かめる。直らなければ Xcode の「Window → Devices and Simulators」で iPhone を選び、準備が終わるまで待ってから、もう一度 5 を実行 |
+| Cannot launch Noroshi on … because the device is locked | 入ってはいます。ホーム画面から開く。作っている 10 分ほどのあいだに iPhone が自動でロックしたため。次からは待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」に |
+| …has not been explicitly trusted by the user / invalid code signature | 入ってはいます。iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」を押して、ホーム画面から開く |
 | iPhone が見つかりません | ケーブルでつないでロックを外す・「このコンピュータを信頼」・デベロッパモードをオン（Xcode の「Window → Devices and Simulators」で一度選ぶと、デベロッパモードの項目が出てきます） |
 | The maximum number of apps for free development profiles has been reached | 無料の Apple ID で入れられるのは 3 つまで。Xcode で入れたほかのアプリを iPhone から消す |
 
@@ -812,6 +878,7 @@ npx expo start --web
 ```sh
 npm run typecheck
 npm run lint
+npm run check:native
 npm run e2e
 ```
 
@@ -822,37 +889,114 @@ npm run e2e
 - 通らなかったときは、最後の画面が `.e2e-out/` に残ります
 - Playwright が入れたものとは別の Chromium で確かめるとき：`CHROMIUM_PATH=/path/to/chromium npm run e2e`（`npm run soak`・`soak:outbox` も同じ）
 
-## 3. EAS Build と TestFlight への配信
+## 3. TestFlight で配る（EAS Build）
 
-1. [Expo](https://expo.dev) のアカウントを作り、ログインする
+TestFlight は、App Store に出す前のアプリを iPhone に入れるための Apple のしくみです。2 章の「無料の Apple ID で入れる」とちがって、**7 日ごとの入れ直しが要らず**、Mac につながなくても更新でき、仲間にも配れます（1 つのビルドは 90 日使えます）。
+ビルドは Expo のサーバー（EAS Build）で行うので、Mac で Xcode を動かす必要はありません。
+
+| | 無料の Apple ID（2 章、`scripts/iphone.sh`） | TestFlight（この章） |
+| --- | --- | --- |
+| 費用 | なし | Apple Developer Program（年額・有料） |
+| アプリの ID（Bundle ID） | 前から使っている ID（初期は `com.example.satsosnostr`、`.env` の `IOS_BUNDLE_ID`） | `com.itokichi.noroshi`（`app.json`） |
+| 入れ直し | 7 日ごと（Mac につなぐ） | 要らない（ビルドは 90 日） |
+| 配れる相手 | 自分だけ | 自分（内部テスター）と仲間（外部テスター） |
+
+2 つは**別のアプリ**として並びます。TestFlight 版では、ログインをし直してください（秘密鍵を控えてから、無料の版は消してかまいません）。
+
+> 無料の Apple ID で `com.itokichi.noroshi` を使わないでください。個人チームで一度でも使うと、Apple Developer Program のチームで「使えない」と言われることがあります。`scripts/iphone.sh` は、`.env` に `IOS_BUNDLE_ID` がなければ前からの `com.example.satsosnostr` で入れます。
+
+### 準備（最初の 1 回だけ）
+
+1. **Apple Developer Program に登録する**（https://developer.apple.com/programs/enroll/ ）
+   - 個人（Individual）で登録します。Apple ID の 2 ファクタ認証が要ります
+   - 支払いのあと、使えるようになるまで 1〜2 日かかることがあります。App Store Connect（https://appstoreconnect.apple.com ）に入れれば準備完了です
+2. **Expo にログインする**（このプロジェクトはもう EAS につながっています。`app.json` の `owner: itokichi` のアカウントで）
 
    ```sh
    npx eas-cli@latest login
    ```
 
-2. 【初回だけ】`app.json` の `ios.bundleIdentifier`（いまは仮の `com.example.satsosnostr`）を自分のものに変える（アプリ名は `Noroshi` に決定済み）
-3. 【初回だけ】プロジェクトを EAS につなぐ（プッシュ通知に必要なプロジェクト ID が `app.json` に入ります）
+3. **点検する**
 
    ```sh
-   npx eas-cli@latest init
+   npm run testflight:check
    ```
 
-4. 本番用ビルドを作る（Apple Developer Program のアカウントを聞かれるので、案内に従う。プッシュ通知の鍵も EAS が作ってくれます）
+   Bundle ID・アイコン・説明文（Face ID・写真・カメラ・マイク）・プライバシーマニフェスト・本番のリレーの設定などを確かめます。「×」が出たら、その下の「→」のとおりに直します。「！」は知らせるだけです
+
+### ビルドして TestFlight に送る
+
+```sh
+npm run testflight
+```
+
+点検 → EAS Build（本番用、`eas.json` の `production`）→ App Store Connect への送信（`--auto-submit`）までを 1 回で行います。
+
+- **初回だけ**いくつか聞かれます。基本はすべて Enter（はい）で進めます
+  - Apple ID でのログイン・チームの選択
+  - 配布用の証明書（Distribution Certificate）とプロビジョニングプロファイルを作るか → はい（EAS が作って預かります）
+  - App Store Connect にアプリがないときは、作るか → はい。名前（Noroshi）がもう使われていると言われたら、`Noroshi - Nostr` のように変えます（ホーム画面の名前は Noroshi のまま）
+  - App Store Connect の API キーを作るか → はい（次から送信でログインを聞かれなくなります）
+- ビルドは Expo のサーバーで 15〜30 分ほど（無料のプランは順番待ちがあり、月に作れる数に上限があります）。進み具合は表示される URL で見られます
+- 送り終わると、App Store Connect の処理に 5〜15 分ほどかかり、終わるとメールが届きます
+- 暗号化の質問：`app.json` で「標準の暗号だけを使う」（`ITSAppUsesNonExemptEncryption = NO`）と申告しているので、ふつうは聞かれません（DM の暗号化は NIP-44・AES など標準のものだけ）
+
+### 自分の iPhone に入れる（内部テスター）
+
+1. App Store Connect →「アプリ」→ Noroshi →「TestFlight」→ 左の「内部テスト」の ＋ でグループを作り、自分（Apple ID）を足す
+2. iPhone に App Store から **TestFlight** アプリを入れる
+3. 届いた招待のメール、または TestFlight アプリから Noroshi を「インストール」
+
+内部テスターは Apple の審査なしで、送ったビルドをすぐに入れられます。新しい版を送ると、TestFlight アプリに「アップデート」が出ます。
+
+### 仲間に配る（外部テスター）
+
+外部テスターに配るには、Apple の**ベータ版 App 審査**（初回は 1 日ほど。2 回目からは短いか、なしのことが多い）を通します。
+
+1. **連絡先を書く**：`src/legal/legal.json` の `contact` に、審査や利用者からの連絡を受ける先（メールアドレスなど）を書いて、ページを作り直す
 
    ```sh
-   npx eas-cli@latest build --platform ios --profile production
+   node scripts/make-legal-pages.mjs
    ```
 
-5. TestFlight に送る
+2. **プライバシーポリシーを公開する**：コミットして Vercel（3-2 章）に出すと、`https://<Vercel の URL>/privacy.html` と `/terms.html` で見られます
+3. App Store Connect →「アプリ」→ Noroshi で：
+   - 「App 情報」：プライバシーポリシー の URL に上の `privacy.html` を入れる。年齢制限の質問に答える（人が書いたものを制限なく見られるので、高めの年齢になります）
+   - 「App のプライバシー」：開発者は情報を集めていない（`privacy.html` の 1〜3）ので、「データを収集していない」を選ぶ【要確認】
+   - 「TestFlight」→「テスト情報」：ベータ版の説明、フィードバックを受けるメールアドレス、審査担当への連絡先。「サインインが必要」は**オフ**にし、メモに「最初の画面の『同意して始める』→『はじめての方：アカウントを作る』で、その場でアカウントを作って試せます」と書く
+4. 「外部テスト」の ＋ でグループを作り、ビルドを足して「審査に提出」
+5. 通ったら、グループの「公開リンク」を作って仲間に送る（TestFlight アプリから入れられます）
 
-   ```sh
-   npx eas-cli@latest submit --platform ios --latest
-   ```
+審査では、人が書いたものを見せるアプリの決まり（ガイドライン 1.2）を見られます。Noroshi では次のように対応しています。
 
-6. App Store Connect の TestFlight タブで処理が終わるのを待ち、iPhone の TestFlight アプリからインストールする
+| 求められること | Noroshi では |
+| --- | --- |
+| 不快な内容を許さない規約に、使う前に同意してもらう | 初めて開くと、ログインの前に「はじめる前に」で同意を求める（`src/lib/terms.ts`、文は `src/legal/legal.json`） |
+| 不快な内容を通報できる | 投稿の「⋯」→「通報…」（NIP-56）。通報した投稿は、その場でこの端末から隠れる |
+| 悪質な人をブロックできる | 投稿・プロフィールの「⋯」→「ミュート」。言葉のミュート、閲覧注意の投稿を隠す |
+| 開発者の連絡先 | 利用規約・プライバシーポリシーの連絡先（`contact`） |
 
-開発ビルドを実機に入れたいときは `--profile development` でビルドします。
-`.env` の `EXPO_PUBLIC_…` はビルド時に埋め込まれます。EAS でビルドするときは、同じ値を EAS の環境変数（`npx eas-cli env:create`）にも登録してください。
+### 新しい版を送る
+
+コードを直したらコミットして、もう一度 `npm run testflight` を実行します。
+
+- ビルド番号は EAS が 1 つずつ増やします（`eas.json` の `autoIncrement`）。見た目の版（1.0 など）を上げたいときは `app.json` の `version`
+- 設定 → アプリの情報 の「build」に、作ったコミット（例：`1f24ffb · EAS production`）が出ます
+- `.env` は EAS に送られません（`.easignore`）。本番で使う値は `eas.json` の `production.env` に書くか、`npx eas-cli@latest env:create` で登録します。今は「公開リレーにつなぐ」「通知サーバーなし（ntfy で受け取る）」にしています
+- TestFlight のビルドは 90 日で使えなくなります。それまでに新しい版を送ります
+- 開発ビルドを実機に入れたいときは `npx eas-cli@latest build --platform ios --profile development`
+
+### うまくいかないとき
+
+| 出たメッセージ | すること |
+| --- | --- |
+| You have no team associated / Apple Developer Program に入っていない | 登録の手続きが終わるのを待つ。App Store Connect に入れるようになってから、もう一度 |
+| Bundle identifier … is not available | ほかの人（または無料の Apple ID の個人チーム）が使っています。`app.json` の `ios.bundleIdentifier` を変える（App Store Connect にアプリを作る前に決める。作ったあとは変えられない） |
+| ITMS-90683: Missing purpose string | 説明文が足りない。`npm run testflight:check` に出る項目を直す（使わない機能の説明文は `app.config.js` の `UNUSED_PURPOSES`） |
+| ITMS-91053: Missing API declaration | プライバシーマニフェストが足りない。メールに書かれた項目を `app.json` の `ios.privacyManifests` に足す |
+| TestFlight に「輸出コンプライアンス情報がありません」 | 「いいえ（標準の暗号化だけ）」を選ぶ |
+| 証明書・プロファイルのエラー | `npx eas-cli@latest credentials` で iOS → production を選び、作り直す |
+| 審査で「ガイドライン 1.2」と言われた | 上の表のどれが足りないと言われたかを知らせてほしい |
 
 ## 3-2. Web サイトとして公開する（Vercel）
 
@@ -946,7 +1090,7 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 
 ### EAS Build で APK を作る（Android Studio なし・いちばん簡単）
 
-1. 3 章の 1・3 と同じく、Expo にログインして `npx eas-cli@latest init`（初回だけ）
+1. 3 章の「準備」の 2 と同じく、Expo にログインする（このプロジェクトはもう EAS につながっています）
 2. 【初回だけ】`app.json` の `android.package`（いまは仮の `com.example.satsosnostr`）を自分のものに変える（EAS のサーバーには `.env` が送られないので、`app.json` を直します）
 3. ビルドする（Expo のサーバーで作るので、パソコンに Android の道具は要りません。15 分ほど）
 
@@ -1096,7 +1240,8 @@ src/
     profile-edit.tsx  自分のプロフィールの編集
     zap.tsx           Zap のシート
     settings.tsx      設定
-    login.tsx         ログイン
+    login.tsx         ログイン（はじめては利用規約への同意から）
+    legal.tsx         利用規約・プライバシーポリシー
   components/         部品（Window, TabBar と炎の投稿ボタン, SkyHeader, EmojiPicker, Delivery, Button, Avatar など）
     icons/            線のアイコン
     note/             投稿の 1 行、本文、画像、長押しメニュー
@@ -1106,7 +1251,8 @@ src/
   nostr/              NDK の初期化、のろしスタンプ（stamps/）、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
-public/               Web 版の index.html のひな形と manifest（そのまま公開される）
+  legal/legal.json    利用規約・プライバシーポリシーの文（アプリの中と public/terms.html・privacy.html）
+public/               Web 版の index.html のひな形と manifest、利用規約・プライバシーポリシーのページ（そのまま公開される）
 vercel.json           Web 版を Vercel で公開するときの設定
 server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
 scripts/
@@ -1116,6 +1262,9 @@ scripts/
   make-android-icons.mjs  Android のアイコン（assets/android）を作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
+  make-legal-pages.mjs   src/legal/legal.json から public/terms.html・privacy.html を作る
+  testflight-check.mjs   TestFlight に送る前の点検（npm run testflight:check）
+  iphone.sh           無料の Apple ID で、Mac につないだ iPhone に入れる（npm run iphone）
 ```
 
 ## 6. 鍵と秘密の扱い（CLAUDE.md 4章）

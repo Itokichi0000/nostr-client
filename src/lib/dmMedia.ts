@@ -52,8 +52,26 @@ const EXT: Record<string, string> = {
   "audio/aac": "aac",
   "audio/ogg": "ogg",
   "audio/webm": "weba",
+  "audio/x-m4a": "m4a",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/flac": "flac",
+  "audio/opus": "opus",
+  "video/3gpp": "3gp",
+  "video/3gpp2": "3g2",
+  "application/pdf": "pdf",
+  "application/zip": "zip",
+  "text/plain": "txt",
 };
-const extOf = (mime: string) => EXT[mime.toLowerCase()] ?? "bin";
+// iPhone の再生・共有シートは、ファイルの種類を拡張子で決める（.bin だと再生・プレビューできない）。
+// 表にない写真・動画・音声は「/」のあとを使う（英数字 5 文字までのときだけ。他人が書いた種類をファイル名に入れるので）
+const extOf = (mime: string) => {
+  const m = mime.toLowerCase();
+  if (EXT[m]) return EXT[m];
+  const [type, sub = ""] = m.split("/");
+  const ext = sub.replace(/^x-/, "");
+  return /^(image|video|audio)$/.test(type) && /^[a-z0-9]{1,5}$/.test(ext) ? ext : "bin";
+};
 
 function cachedFile(file: DmFile) {
   if (!fs) return null;

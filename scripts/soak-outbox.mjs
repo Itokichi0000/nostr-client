@@ -193,6 +193,7 @@ async function main() {
     ([relays]) => {
       // アプリのリレーは索引リレーだけ（公開リレーの yabu.me などの代わり）
       if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { relays }, version: 1 }));
+      if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
       // React が立て直した描画のエラー（#520）は、本当の原因が cause に入っている

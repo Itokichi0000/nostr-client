@@ -14,6 +14,7 @@ import { publishFast } from "./publishFast";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
+import { fetchNoRedirect } from "@/lib/safeFetch";
 
 export const GROUP_META = 39000;
 export const GROUP_ADMINS = 39001;
@@ -68,7 +69,7 @@ export function relayPubkey(url: string): Promise<string | null> {
   let p = relayKeys.get(u);
   if (!p) {
     // リレーの情報（NIP-11）。転送は受けず、大きすぎる返事は読まない
-    p = fetch(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" }, redirect: "error" })
+    p = fetchNoRedirect(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" } })
       .then((r) => (r.ok ? r.text() : null))
       .then((t) => (t && t.length <= 64 * 1024 ? (JSON.parse(t) as { pubkey?: unknown }) : null))
       .then((j: { pubkey?: unknown } | null) => (typeof j?.pubkey === "string" && /^[0-9a-f]{64}$/.test(j.pubkey) ? j.pubkey : null))

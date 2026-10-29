@@ -29,3 +29,10 @@ export function useKeyboardInset(): number {
 
 /** KeyboardAvoidingView の behavior。Android も画面が縮まないので、iOS と同じく下に余白を足す（Web は何もしない） */
 export const keyboardAvoidBehavior = Platform.OS === "web" ? undefined : ("padding" as const);
+
+/**
+ * 中身が ScrollView だけの画面（ログイン・設定・プロフィールの編集）の KeyboardAvoidingView の behavior。
+ * iPhone では ScrollView の automaticallyAdjustKeyboardInsets に任せる（キーボードの分だけ下をあけ、押した欄が隠れていれば欄まで動かす）。
+ * KeyboardAvoidingView で縮めるだけでは、押した欄がキーボードの下に隠れたままだった（小さな iPhone のログインの nsec の欄など）
+ */
+export const scrollKeyboardAvoidBehavior = Platform.OS === "ios" ? undefined : keyboardAvoidBehavior;

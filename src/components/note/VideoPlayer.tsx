@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { openUrl } from "@/lib/openUrl";
 import { shortLink } from "@/lib/format";
+import { canShareFile, shareFile } from "@/lib/share";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
@@ -19,11 +21,31 @@ function loadVideo(): VideoModule | null {
 }
 const Video = loadVideo();
 
-function NativeVideo({ url, mod }: { url: string; mod: VideoModule }) {
+function NativeVideo({ url, mod, onError }: { url: string; mod: VideoModule; onError: () => void }) {
   const player = mod.useVideoPlayer(url, (p) => {
     p.loop = false;
     p.play();
   });
+  // ほかの画面を上に開いたら止める（iPhone は前の画面を閉じずに残すので、音が後ろで鳴り続けていた）
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        try {
+          player.pause();
+        } catch {
+          // 片づけ終わった player
+        }
+      },
+      [player],
+    ),
+  );
+  // 読めない形式（iPhone は WebM を再生できない）・届かないときは、黒い枠のままにせずわけを出す
+  useEffect(() => {
+    const sub = player.addListener("statusChange", ({ status }) => {
+      if (status === "error") onError();
+    });
+    return () => sub.remove();
+  }, [player, onError]);
   return (
     <mod.VideoView
       player={player}
@@ -41,12 +63,36 @@ function NativeVideo({ url, mod }: { url: string; mod: VideoModule }) {
  */
 export function VideoPlayer({ url, local = false }: { url: string; local?: boolean }) {
   const [playing, setPlaying] = useState(local);
+  const [failed, setFailed] = useState(false);
+  const fail = useCallback(() => setFailed(true), []);
   const open = () => openUrl(url);
 
+  if (failed) {
+    return (
+      <View className="items-center justify-center gap-[8px] rounded-[12px] bg-chip px-[12px]" style={{ aspectRatio: 16 / 9 }}>
+        <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
+          {local ? "この端末では再生できない形式の動画です" : "動画を再生できませんでした"}
+        </Txt>
+        {local && canShareFile ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="動画を保存・共有" onPress={() => shareFile(url)} className="rounded-full bg-accent px-[14px] py-[7px]">
+            <Txt tone="panel" className="text-[12.5px] font-bold">
+              保存・共有
+            </Txt>
+          </Pressable>
+        ) : !local ? (
+          <Pressable accessibilityRole="link" accessibilityLabel="動画をブラウザで開く" onPress={open} className="rounded-full bg-accent px-[14px] py-[7px]">
+            <Txt tone="panel" className="text-[12.5px] font-bold">
+              ブラウザで開く
+            </Txt>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
   if (playing && Video) {
     return (
       <View className="overflow-hidden rounded-[12px]">
-        <NativeVideo url={url} mod={Video} />
+        <NativeVideo url={url} mod={Video} onError={fail} />
       </View>
     );
   }

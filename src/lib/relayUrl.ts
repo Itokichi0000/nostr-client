@@ -3,6 +3,7 @@
 // 書かれると、アプリがその機械に勝手につないで中身を送ってしまう（つないだ先の機械を調べる・操作する足がかりになる）。
 // 公開のリレーとしては wss:// で、家の中・このパソコンを指さないものだけを使う。
 // 自分で設定画面に入れたリレー（allowed）だけは、ws:// や家の中のリレーでもつなぐ
+import { parseUrl } from "./urlParts";
 
 /** 家の中・このパソコン・特別な用途のアドレスか（IPv4 / IPv6 / 名前） */
 export function isPrivateHost(hostname: string): boolean {
@@ -54,13 +55,9 @@ export function isSafeRelayUrl(url: string, allowed: readonly string[] = []): bo
   if (typeof url !== "string" || url.length > 512) return false;
   const n = normalize(url);
   if (allowed.some((a) => normalize(a) === n)) return true;
-  let parsed: URL;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "wss:") return false;
+  // new URL は使わない（iPhone・Android の URL は wss:// のホスト名を読めず、全部が「家の中」になっていた。urlParts.ts）
+  const parsed = parseUrl(url);
+  if (!parsed || parsed.protocol !== "wss:") return false;
   if (parsed.username || parsed.password) return false;
   return !isPrivateHost(parsed.hostname);
 }

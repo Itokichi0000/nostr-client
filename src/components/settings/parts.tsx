@@ -101,15 +101,19 @@ export function RelayRow({
         {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
       </Txt>
       {label ? (
-        <Txt
-          tone={onLabelPress ? "accent" : "sub"}
-          className={`overflow-hidden rounded-full px-[8px] py-[2px] text-[11px] font-bold ${onLabelPress ? "bg-soft" : "bg-chip"}`}
+        // 押せる札は、まわりも押せるようにする（小さな札だけでは指で押しにくかった）
+        <Pressable
+          disabled={!onLabelPress}
           onPress={onLabelPress}
-          accessibilityRole={onLabelPress ? "button" : undefined}
+          hitSlop={8}
+          accessibilityRole={onLabelPress ? "button" : "text"}
           accessibilityHint={onLabelPress ? "押すと read / write / read+write を切り替えます" : undefined}
+          className={`rounded-full px-[8px] py-[2px] ${onLabelPress ? "bg-soft" : "bg-chip"}`}
         >
-          {label}
-        </Txt>
+          <Txt tone={onLabelPress ? "accent" : "sub"} className="text-[11px] font-bold">
+            {label}
+          </Txt>
+        </Pressable>
       ) : null}
       {onRemove ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`${url} を外す`} hitSlop={10} onPress={onRemove}>

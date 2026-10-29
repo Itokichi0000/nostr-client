@@ -1,6 +1,6 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
+import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
@@ -44,6 +45,14 @@ export default function ZapSheet() {
   const [comment, setComment] = useState("");
   const [step, setStep] = useState<ZapStep | null>(null);
   const sending = step !== null && step !== "done";
+  // この画面がまだあるか。払っているあいだに閉じたら、払い終わっても前の画面まで戻さない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     loadWallet();
@@ -67,7 +76,7 @@ export default function ZapSheet() {
       await sendZap(target, sats, comment, setStep);
       feedback.zap();
       toast(`⚡ ${formatNumber(sats)} sats を送りました`);
-      goBack();
+      if (alive.current) goBack();
     } catch (e) {
       setStep(null);
       feedback.error();
@@ -79,6 +88,8 @@ export default function ZapSheet() {
   return (
     // iOS のシートの中では KeyboardAvoidingView が効かないので、キーボードの高さだけ下をあける
     <View style={{ flex: 1, backgroundColor: colors.panel, paddingBottom: keyboardInset }}>
+      {/* 払っているあいだは、下へはらってシートを閉じられないようにする */}
+      <Stack.Screen options={{ gestureEnabled: !sending }} />
       <View className="items-center pt-[8px]">
         <View className="h-[5px] w-[40px] rounded-full bg-line" />
       </View>
@@ -188,6 +199,8 @@ export default function ZapSheet() {
           </View>
         ) : null}
       </ScrollView>
+      {/* iPhone ではこの画面がシートになるので、知らせをこの中にも置く（hostStack.ts） */}
+      <ScreenOverlays />
     </View>
   );
 }

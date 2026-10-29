@@ -279,6 +279,7 @@ export function StoriesBar({ row }: { row: ReturnType<typeof useStoryRow> }) {
   const { me, canSign, mine, items } = row;
   return (
     <ScrollView
+      scrollsToTop={false}
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ gap: 2, paddingHorizontal: 8, paddingBottom: 10 }}

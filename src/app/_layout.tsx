@@ -93,7 +93,8 @@ function Shell() {
             <Stack.Screen name="live" />
             <Stack.Screen name="live-new" />
             <Stack.Screen name="events" />
-            <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", contentStyle: { backgroundColor: "#000" } }} />
+            {/* 左の端から右へはらうのは「前の人」（iOS の戻る操作にしない。閉じるのは下へはらう） */}
+            <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", gestureEnabled: false, contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
             <Stack.Screen name="story-archive" />
             <Stack.Screen name="badges" />
@@ -114,6 +115,8 @@ function Shell() {
           <Stack.Protected guard={!pubkey}>
             <Stack.Screen name="login" />
           </Stack.Protected>
+          {/* 利用規約・プライバシーポリシーは、ログインの前にも読む */}
+          <Stack.Screen name="legal" />
         </Stack>
       </WideFrame>
       <ToastHost />

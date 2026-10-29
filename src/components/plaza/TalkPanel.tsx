@@ -13,7 +13,7 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { NoteActions, Reactions } from "@/components/note/NoteRow";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
-import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
+import { keyboardAvoidBehavior, useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { displayName, relativeTime, snippet } from "@/lib/format";
@@ -126,6 +126,11 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
   const [text, setText] = useState("");
   const [outbox, setOutbox] = useState<Outgoing[]>([]);
   const inputRef = useRef<TextInput>(null);
+  // KeyboardAvoidingView は自分の位置を親の中で測り、キーボードの位置は画面全体で比べる。広場はホームの見出し・
+  // けむりの列・フィードのタブの下にあるので、その分（画面の上からの位置）を渡さないと、返信の欄がキーボードに隠れたままだった
+  const frameRef = useRef<View>(null);
+  const [windowTop, setWindowTop] = useState(0);
+  const keyboard = useKeyboardInset();
 
   // 相手が替わったら、作り直す（Plaza が key に相手の公開鍵を入れる）
   useEffect(() => {
@@ -218,7 +223,14 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
       <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
         {pubkey && list.length > 1 ? (
           // その人の最近の投稿から選ぶ（吹き出しはいちばん新しいもの）
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingBottom: 8 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            scrollsToTop={false}
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ gap: 6, paddingBottom: 8 }}
+          >
             {list.map((p, i) => (
               <Pressable
                 key={p.id}
@@ -226,7 +238,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
                 accessibilityState={{ selected: i === index }}
                 accessibilityLabel={`${i === 0 ? "最新の投稿" : `${i} つ前の投稿`}：${snippet(p.content, 20)}`}
                 onPress={() => setIndex(i)}
-                className={`h-[28px] justify-center rounded-full px-[10px] ${i === index ? "bg-accent" : "bg-chip"}`}
+                className={`min-h-[28px] justify-center rounded-full px-[10px] ${i === index ? "bg-accent" : "bg-chip"}`}
               >
                 <Txt className="text-[11.5px] font-bold" numberOfLines={1} style={{ color: i === index ? "#ffffff" : colors.fg, maxWidth: 130 }}>
                   {i === 0 ? "最新" : snippet(p.content, 10) || `${i} つ前`}
@@ -320,8 +332,16 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
 
   if (wide) return <View style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 360, zIndex: 100000 }}>{sheet}</View>;
   return (
-    <KeyboardAvoidingView behavior={keyboardAvoidBehavior} pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: 0, justifyContent: "flex-end", zIndex: 100000 }}>
-      <View style={{ maxHeight: "62%" }}>{sheet}</View>
-    </KeyboardAvoidingView>
+    <View
+      ref={frameRef}
+      pointerEvents="box-none"
+      onLayout={() => frameRef.current?.measureInWindow((_x, y) => setWindowTop(Math.max(0, Math.round(y))))}
+      style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: 0, zIndex: 100000 }}
+    >
+      <KeyboardAvoidingView behavior={keyboardAvoidBehavior} keyboardVerticalOffset={windowTop} pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end" }}>
+        {/* キーボードが出ているあいだは、残った高さをいっぱいに使う（62% のままだと会話が数 px しか見えなかった） */}
+        <View style={{ maxHeight: keyboard > 0 ? "100%" : "62%" }}>{sheet}</View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }

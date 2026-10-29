@@ -1,4 +1,5 @@
 import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
 import { useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,7 +8,7 @@ import { useWebKeys } from "@/hooks/useWebKeys";
 import { openUrl } from "@/lib/openUrl";
 import { useOverlayOpen } from "@/lib/overlay";
 import type { ImageMeta } from "@/lib/content";
-import { shareText } from "@/lib/share";
+import { canShareFile, shareFile, shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -232,6 +233,8 @@ export function ImageViewer({
       supportedOrientations={["portrait"]}
     >
       <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
+        {/* 黒い地なので、明るいテーマでもステータスバーは白で描く（閉じると元に戻る） */}
+        <StatusBar style="light" />
         <View className="h-[42px] flex-row items-center gap-[10px] border-b border-line px-[14px]">
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
             {local ? "暗号化された画像" : fileName(current.url)}
@@ -244,6 +247,7 @@ export function ImageViewer({
           </Pressable>
         </View>
         <ScrollView
+          scrollsToTop={false}
           ref={pager}
           horizontal
           pagingEnabled
@@ -310,7 +314,26 @@ export function ImageViewer({
               );
             })
           : null}
-        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]" style={local ? { opacity: 0 } : undefined} pointerEvents={local ? "none" : "auto"}>
+        {local ? (
+          // DM で届いた写真（この端末の中で復号したもの）：iPhone は共有シートから写真に保存できる。ほかでは何も出さない（場所だけあける）
+          <View className="h-[42px] flex-row items-center justify-end border-t border-line px-[14px]">
+            {canShareFile ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="写真を保存・共有"
+                hitSlop={10}
+                onPress={() => shareFile(current.url)}
+                className="flex-row items-center gap-[6px]"
+              >
+                <Icon name="share" size={16} tone="sub" />
+                <Txt tone="sub" className="text-[12px]">
+                  保存・共有
+                </Txt>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : (
+        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="ブラウザで開く"
@@ -336,6 +359,7 @@ export function ImageViewer({
             </Txt>
           </Pressable>
         </View>
+        )}
       </ThemeScope>
     </Modal>
   );

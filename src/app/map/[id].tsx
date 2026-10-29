@@ -96,7 +96,7 @@ export default function ConversationMap() {
             <Txt tone="sub" className="px-[16px] pt-[12px] text-[12.5px]">
               {tree.nodes.length} の発言 · {people} 人 · いちばん深いところまで {Math.max(...tree.nodes.map((n) => n.depth))} 段。押すとその投稿へ
             </Txt>
-            <ScrollView horizontal contentContainerStyle={{ minWidth: "100%" }}>
+            <ScrollView scrollsToTop={false} horizontal contentContainerStyle={{ minWidth: "100%" }}>
               <View style={{ width: tree.width, height: tree.height }} accessibilityLabel="会話の木">
                 <Svg width={tree.width} height={tree.height} style={{ position: "absolute" }}>
                   {tree.nodes.flatMap((n) =>

@@ -279,7 +279,7 @@ export default function StoryNewScreen() {
               </View>
             </View>
             {items.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, maxWidth: "100%" }} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>
+              <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, maxWidth: "100%" }} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>
                 {items.map((it, k) => (
                   <Pressable
                     key={`${it.media.uri}-${k}`}

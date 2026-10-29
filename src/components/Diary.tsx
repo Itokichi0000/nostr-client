@@ -127,6 +127,7 @@ export function Diary({ pubkey }: { pubkey: string }) {
           ))}
         </View>
         <ScrollView
+          scrollsToTop={false}
           ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}

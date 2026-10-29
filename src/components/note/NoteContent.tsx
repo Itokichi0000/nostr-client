@@ -22,6 +22,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
+import { hostLabel } from "@/lib/urlParts";
 import { payInvoice } from "@/nostr/wallet";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -200,12 +201,7 @@ function LinkPreviewCard({ url }: { url: string }) {
   // 画面に出てから少し待って取りに行き、同時に取る数も抑える（速いスクロールで何十ページも読みに行かないように）
   useEffect(() => watchPreview(url, setPreview), [url]);
   if (!preview) return null;
-  let host = url;
-  try {
-    host = new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    // そのまま
-  }
+  const host = hostLabel(url) || url;
   return (
     <Pressable
       accessibilityRole="link"

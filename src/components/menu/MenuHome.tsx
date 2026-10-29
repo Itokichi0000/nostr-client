@@ -88,7 +88,7 @@ function Accounts() {
           </Txt>
         </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 2 }}>
+      <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 2 }}>
         {accounts.map((a) => {
           const current = a.pubkey === me;
           const name = displayName(profiles.get(a.pubkey), a.pubkey);
@@ -153,7 +153,7 @@ function Tile({ item, canSign, badge = 0 }: { item: MenuItem; canSign: boolean; 
           </View>
         ) : badge > 0 ? (
           <View className="absolute right-[-6px] top-[-5px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
-            <Txt tone="panel" className="text-[10px] font-bold">
+            <Txt tone="panel" className="text-[10px] font-bold" maxFontSizeMultiplier={1}>
               {badge > 99 ? "99+" : badge}
             </Txt>
           </View>

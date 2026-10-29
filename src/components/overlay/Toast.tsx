@@ -5,12 +5,14 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { announce } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { PopIn } from "../motion";
 import { Txt } from "../Txt";
+import { useTopHost } from "./hostStack";
 
 type ToastState = { id: number; text: string; tone: "ok" | "error" } | null;
 
@@ -31,15 +33,20 @@ const SHOW_MS = 2400;
 /** エラーは読み終えられるよう長めに出す */
 const SHOW_ERROR_MS = 5000;
 
-/** ルートに 1 つだけ置く。触っても下の画面に届く */
+/** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ。触っても下の画面に届く */
 export function ToastHost() {
-  const t = useToast((s) => s.toast);
+  const top = useTopHost("toast");
+  const current = useToast((s) => s.toast);
+  const t = top ? current : null;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const { wide } = useWide();
   // タブの画面では下のメニューにかぶらない高さに、ほかの画面（下のメニューがない）では画面の下に近づける
   const lift = !wide && TAB_ROUTES.has(path) ? 96 : 24;
+  // キーボードが出ているときは、その上に出す（iPhone では画面の下の知らせがキーボードに隠れ、DM を打っているあいだの「送れませんでした」が見えなかった）
+  const keyboard = useKeyboardInset();
+  const bottom = keyboard > 0 ? keyboard + Math.max(insets.bottom, 12) + 8 : Math.max(insets.bottom, 12) + lift;
 
   useEffect(() => {
     if (!t) return;
@@ -54,7 +61,7 @@ export function ToastHost() {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + lift, zIndex: 40, alignItems: "center" }}
+      style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center" }}
     >
       <PopIn key={t.id}>
         <View

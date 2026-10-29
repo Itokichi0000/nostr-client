@@ -149,7 +149,7 @@ function BlockView({ block, tags }: { block: MdBlock; tags: Tags }) {
       );
     case "code":
       return (
-        <ScrollView horizontal className="rounded-[12px]" style={{ backgroundColor: colors.chip }}>
+        <ScrollView scrollsToTop={false} horizontal className="rounded-[12px]" style={{ backgroundColor: colors.chip }}>
           <Txt selectable className="p-[10px] text-[12px] leading-[18px]">
             {block.text}
           </Txt>

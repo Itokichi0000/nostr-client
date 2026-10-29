@@ -7,6 +7,8 @@ import { create } from "zustand";
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
 import { isPrivateHost } from "@/lib/relayUrl";
+import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
@@ -112,12 +114,8 @@ const LNURL_MAX_BYTES = 64 * 1024;
 /** https で、家の中・このパソコンを指さない URL か（相手の lud16 / lud06 はだれでも書けるので、家の中の機械に問い合わせない） */
 function isPublicHttps(url: unknown): url is string {
   if (typeof url !== "string" || url.length > 2048) return false;
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && !u.username && !u.password && !isPrivateHost(u.hostname);
-  } catch {
-    return false;
-  }
+  const u = parseUrl(url);
+  return !!u && u.protocol === "https:" && !u.username && !u.password && !isPrivateHost(u.hostname);
 }
 
 /**
@@ -163,7 +161,7 @@ async function zapFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
   const hit = cacheable ? lnurlCache.get(url) : undefined;
   if (hit && Date.now() - hit.at < LNURL_TTL_MS) return jsonResponse(hit.body, hit.status);
   // 転送（redirect）で家の中の機械に向けられないよう、転送は受けない
-  const res = await fetch(input, { ...init, redirect: "error", signal: init?.signal ?? AbortSignal.timeout(8000) });
+  const res = await fetchNoRedirect(url, { ...init, signal: init?.signal ?? timeoutSignal(8000) });
   const body = await readLimited(res);
   if (res.status !== 200) return jsonResponse(body, res.status);
   const problem = zapSpecProblem(body);

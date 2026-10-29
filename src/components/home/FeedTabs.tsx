@@ -19,6 +19,7 @@ function iconOf(id: string): IconName {
   if (id === "japanese") return "globe";
   if (id === "photos") return "image";
   if (id === "trend") return "trending";
+  if (id === "highlights") return "flame";
   if (id === "relay") return "server";
   if (id === "topic") return "bitcoin";
   if (id === "tags") return "hash";
@@ -57,7 +58,7 @@ export function FeedTabs<T extends string>({
   return (
     <View className="border-b border-line">
       <FadeEdge>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
+        <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
           {tabs.map((t) => {
             const on = t.id === current;
             return (

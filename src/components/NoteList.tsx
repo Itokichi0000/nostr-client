@@ -325,6 +325,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           ref={listRef}
           data={items}
           keyExtractor={(i) => i.event.id}
+          // 上の欄（さがすの入力など）を打っているときも、人・投稿を 1 回で押せるように。すべらせるとキーボードをしまう
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           renderItem={({ item, index }) => (
             <>
               {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
