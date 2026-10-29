@@ -297,10 +297,10 @@ export function useWatchMyGroups(owner: string | null) {
 }
 
 async function editMyGroups(mutate: (tags: string[][]) => string[][]) {
-  const { event, ready } = useMyGroups.getState();
+  const { event, ready, owner } = useMyGroups.getState();
   if (!ready) throw new Error("一覧を読み込み中です。少し待ってからもう一度お試しください");
   const tags = mutate((event?.tags ?? []).map((t) => [...t]));
-  const ev = new NDKEvent(ndk, { kind: GROUP_LIST, content: event?.content ?? "", tags });
+  const ev = new NDKEvent(ndk, { kind: GROUP_LIST, content: event?.content ?? "", tags, ...(owner ? { pubkey: owner } : {}) });
   await signAndPublishReplaceable(ev, (event?.created_at ?? 0) + 1);
   useMyGroups.setState({ event: ev, list: parseList(ev) });
 }

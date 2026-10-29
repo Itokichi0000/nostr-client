@@ -44,6 +44,8 @@ export class NDKBiometricKeySigner implements NDKSigner {
   private readonly _user: NDKUser;
   private unlocking?: Promise<NDKPrivateKeySigner>;
   private declinedAt = 0;
+  /** ログアウトのたびに増やす。手放したあとに終わった Touch ID・パスワードの結果を持たないため */
+  private generation = 0;
 
   private constructor(
     readonly pubkey: string,
@@ -78,6 +80,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
   static async forget(pubkey: string) {
     for (const s of allSigners)
       if (s.pubkey === pubkey) {
+        s.generation += 1;
         s.inner = undefined;
         s.unlocking = undefined;
         unlockedDesktop.delete(s);
@@ -124,7 +127,10 @@ export class NDKBiometricKeySigner implements NDKSigner {
     const d = desktop();
     if (!d) throw new Error("Mac 版のキーチェーンが使えません");
     if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
+    const generation = this.generation;
     const signer = await this.readKeychain();
+    // 待っているあいだにログアウトした（その結果は持たない）
+    if (generation !== this.generation) throw new UnlockDeclinedError();
     this.inner = signer;
     unlockedDesktop.add(this);
     return signer;
@@ -149,6 +155,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
   }
 
   private async ask(): Promise<NDKPrivateKeySigner> {
+    const generation = this.generation;
     let error: string | undefined;
     for (;;) {
       let password: string;
@@ -158,14 +165,18 @@ export class NDKBiometricKeySigner implements NDKSigner {
         this.declinedAt = Date.now();
         throw e;
       }
+      // 待っているあいだにログアウトした（その結果は持たない）
+      if (generation !== this.generation) throw new UnlockDeclinedError();
+      let signer: NDKPrivateKeySigner;
       try {
-        const signer = NDKPrivateKeySigner.fromNcryptsec(this.ncryptsec!, password);
+        signer = NDKPrivateKeySigner.fromNcryptsec(this.ncryptsec!, password);
         if (signer.pubkey !== this.pubkey) throw new Error("mismatch");
-        this.inner = signer;
-        return signer;
       } catch {
         error = "パスワードが違います";
+        continue;
       }
+      this.inner = signer;
+      return signer;
     }
   }
 

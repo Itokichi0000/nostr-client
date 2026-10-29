@@ -9,7 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { ImageViewer } from "@/components/note/Gallery";
 import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Txt } from "@/components/Txt";
-import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
+import { AUTO_DM_MEDIA_BYTES, cachedDmMedia, inlineMime, loadDmMedia } from "@/lib/dmMedia";
 import { shareFile } from "@/lib/share";
 import type { DmFile, DmLocalMedia } from "@/nostr/dm/types";
 
@@ -68,7 +68,8 @@ export const DmMedia = memo(function DmMedia({
     let alive = true;
     setLoading(true);
     setError(null);
-    loadDmMedia(file)
+    // 押さずに読むときは上限を小さくする（大きいものは押してから）
+    loadDmMedia(file, tick === 0 ? AUTO_DM_MEDIA_BYTES : undefined)
       .then((u) => alive && setUri(u))
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => alive && setLoading(false));
@@ -190,8 +191,16 @@ export const DmMedia = memo(function DmMedia({
   // （「ファイル」に保存・ほかのアプリで開く。前は「このアプリでは開けない」だけだった）。Android の共有は文しか渡せない
   const canOpen = Platform.OS === "web" || Platform.OS === "ios";
   const openFile = (u: string) => {
-    if (Platform.OS === "web") window.open(u, "_blank", "noopener");
-    else shareFile(u);
+    if (Platform.OS !== "web") return shareFile(u);
+    // 写真・動画・音声のほかは、開かずに保存する（送った人が決めた種類のまま、このサイトのページとして開かない）
+    if (inlineMime(mime)) window.open(u, "_blank", "noopener");
+    else {
+      const a = document.createElement("a");
+      a.href = u;
+      a.download = "noroshi-file";
+      a.rel = "noopener";
+      a.click();
+    }
   };
   return (
     <Pressable

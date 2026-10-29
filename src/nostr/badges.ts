@@ -205,7 +205,8 @@ export async function saveProfileBadges(current: NDKEvent | null, shown: string[
     tags.push(...pair);
   }
   for (const [coord, pair] of oldPairs) if (!used.has(coord) && !removed.includes(coord) && !byCoord.has(coord)) tags.push(...pair);
-  const ev = new NDKEvent(ndk, { kind: PROFILE_BADGES, content: "", tags });
+  // 土台にした一覧の書き手で署名する（読み込みのあいだにアカウントを切り替えたら、署名しない）
+  const ev = new NDKEvent(ndk, { kind: PROFILE_BADGES, content: "", tags, ...(current?.pubkey ? { pubkey: current.pubkey } : {}) });
   await signAndPublishReplaceable(ev, (current?.created_at ?? 0) + 1);
   return ev;
 }

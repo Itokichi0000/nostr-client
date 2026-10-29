@@ -19,7 +19,7 @@ import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { holdRelay, releaseRelay } from "./relayUse";
-import { verifyInSlices } from "./sigQueue";
+import { verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
@@ -194,19 +194,28 @@ function dropPending() {
 
 function add(event: NDKEvent, owner: string) {
   if (seenEvents.has(event.id) || event.pubkey === owner) return;
-  seenEvents.add(event.id);
-  if (event.kind === NDKKind.Text) remember(event);
   const item = classify(event, owner);
   if (!item) return;
-  if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
-    // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（開発リレーではテスト用に確かめない）
-    const signer = event.pubkey;
-    void isOwnZapProvider(owner, signer).then((ok) => {
-      if (ok && useAlertsStore.getState().owner === owner) push(item);
-    });
-    return;
-  }
-  push(item);
+  seenEvents.add(event.id);
+  // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
+  // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう
+  void verified(event).then((ok) => {
+    if (!ok) {
+      // 署名だけ壊した写しが先に届いても、あとから届く本物を通す
+      seenEvents.delete(event.id);
+      return;
+    }
+    if (useAlertsStore.getState().owner !== owner) return;
+    if (event.kind === NDKKind.Text) remember(event);
+    if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
+      // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（開発リレーではテスト用に確かめない）
+      void isOwnZapProvider(owner, event.pubkey).then((own) => {
+        if (own && useAlertsStore.getState().owner === owner) push(item);
+      });
+      return;
+    }
+    push(item);
+  });
 }
 
 function push(item: AlertItem) {

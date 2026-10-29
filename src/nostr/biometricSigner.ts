@@ -171,6 +171,8 @@ export class NDKBiometricKeySigner implements NDKSigner {
       );
     }
     const signer = new NDKPrivateKeySigner(hex);
+    // 保存した鍵がこのアカウントのものか（別の鍵で署名して、違う人として投稿しないように）
+    if (signer.pubkey !== this.pubkey) throw new Error("保存した鍵が、このアカウントのものではありません。もう一度ログインしてください");
     this.unlocked = { signer, until: Date.now() + UNLOCK_MS };
     unlockedSigners.add(this);
     return signer;

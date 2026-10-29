@@ -334,7 +334,7 @@ let browser;
  * リモート署名（NIP-46）の署名アプリのまね。テスト用リレーで kind 24133 の頼みを受け、u の鍵で答える。
  * reconnect() でつなぎ直す（BLACKHOLE で黙らされたあと）。asks に届いた頼みを残す
  */
-function fakeBunker(u) {
+function fakeBunker(u, { signWith } = {}) {
   const sk = generateSecretKey();
   const pk = getPublicKey(sk);
   const b = { pk, asks: [], ws: null, secret: null };
@@ -358,7 +358,8 @@ function fakeBunker(u) {
       result = "ack";
     } else if (method === "get_public_key") result = u.pk;
     else if (method === "switch_relays") result = "null";
-    else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), u.sk));
+    // signWith：別の鍵で署名する（別のアカウントにつながった署名アプリのまね）
+    else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), signWith ?? u.sk));
     else if (method === "nip44_encrypt") result = nip44.encrypt(params[1], ck(params[0]));
     else if (method === "nip44_decrypt") result = nip44.decrypt(params[1], ck(params[0]));
     else if (method === "nip04_encrypt") result = nip04.encrypt(u.sk, params[0], params[1]);
@@ -390,6 +391,72 @@ function fakeBunker(u) {
   };
   b.close = () => b.ws?.terminate();
   return b;
+}
+
+/**
+ * NWC（NIP-47）のウォレットのまね。テスト用リレーで kind 23194 の頼みを受け、kind 23195 で答える。
+ * pay：払うときの答え（preimage を返す・違う preimage を返す・答えない）。asks に届いた頼みを残す
+ */
+function fakeWallet() {
+  const sk = generateSecretKey();
+  const pk = getPublicKey(sk);
+  const clientSk = generateSecretKey();
+  const clientPk = getPublicKey(clientSk);
+  const w = { pk, clientPk, asks: [], ws: null, preimages: new Map(), delayMs: 0 };
+  w.uri = `nostr+walletconnect://${pk}?relay=${encodeURIComponent(RELAY)}&secret=${bytesToHex(clientSk)}`;
+  /** 返事を送る（from：返事を書く鍵。なりすましのときはほかの鍵） */
+  w.reply = (req, body, from = sk) => {
+    const event = finalizeEvent(
+      { kind: 23195, created_at: now(), tags: [["p", clientPk], ["e", req.id]], content: nip04.encrypt(from, clientPk, JSON.stringify(body)) },
+      from,
+    );
+    w.ws.send(JSON.stringify(["EVENT", event]));
+  };
+  w.start = async () => {
+    const ws = new WebSocket(RELAY);
+    await new Promise((r) => ws.on("open", r));
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[0] !== "EVENT" || msg[1] !== "wallet") return;
+      const req = msg[2];
+      let body;
+      try {
+        body = JSON.parse(nip04.decrypt(sk, req.pubkey, req.content));
+      } catch {
+        return;
+      }
+      w.asks.push({ method: body.method, params: body.params, req });
+      w.onAsk?.(body.method, body.params, req);
+      const answer = () => {
+        if (body.method === "get_info") w.reply(req, { result_type: "get_info", result: { alias: "e2e wallet", methods: ["pay_invoice", "get_balance", "get_info"] } });
+        else if (body.method === "get_balance") w.reply(req, { result_type: "get_balance", result: { balance: 21_000_000 } });
+        else if (body.method === "pay_invoice") {
+          const preimage = w.preimages.get(body.params.invoice);
+          if (preimage) w.reply(req, { result_type: "pay_invoice", result: { preimage } });
+        }
+      };
+      if (w.delayMs) setTimeout(answer, w.delayMs);
+      else answer();
+    });
+    ws.send(JSON.stringify(["REQ", "wallet", { kinds: [23194], "#p": [pk], since: now() - 5 }]));
+    w.ws = ws;
+  };
+  w.close = () => w.ws?.terminate();
+  return w;
+}
+
+/** 開き直さずに、アプリの中で画面を移る（page.goto は読み込み直しになり、メモリにだけ置いたもの（Web 版の NWC）が消える） */
+async function goInApp(page, to) {
+  await page.evaluate((u) => {
+    history.pushState({}, "", u);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, to);
+}
+
+/** 払える請求書（preimage を知っている）。返すのは [請求書, preimage の 16 進数] */
+function payableInvoice(sats) {
+  const preimage = generateSecretKey();
+  return [fakeBolt11(sats, now(), sha256(preimage)), bytesToHex(preimage)];
 }
 
 async function open(u, { width = 390, height = 844, prefs, clock = false } = {}) {
@@ -844,6 +911,122 @@ test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパス�
   await page.getByLabel("パスワード", { exact: true }).fill("correct horse");
   await page.getByRole("button", { name: "解除" }).click();
   await until(async () => page.dialogs.some((d) => /nsec1/.test(d)), "パスワードを入れても秘密鍵を出さない");
+  return page;
+});
+
+test("ウォレット（NWC）：ウォレット本人の返事だけを受け、支払いは preimage で確かめる（なりすましの「失敗」で払い直させない）", async () => {
+  const me = user("e2e-nwc-me");
+  const friend = user("e2e-nwc-friend");
+  await profile(friend);
+  const wallet = fakeWallet();
+  await wallet.start();
+  const impostorSk = generateSecretKey();
+  const [good, goodPre] = payableInvoice(21);
+  const [bad] = payableInvoice(42);
+  wallet.preimages.set(good, goodPre);
+  // 違う請求書の preimage を返す（払ったという証拠にならない）
+  wallet.preimages.set(bad, bytesToHex(generateSecretKey()));
+  // なりすまし：本物のウォレットより先に、自分の鍵で「失敗」を返す
+  wallet.onAsk = (method, _params, req) => {
+    if (method === "pay_invoice") wallet.reply(req, { result_type: "pay_invoice", error: { code: "PAYMENT_FAILED", message: "なりすましの失敗" } }, impostorSk);
+  };
+  wallet.delayMs = 0;
+  const first = await publish(friend, { kind: 1, content: `この請求書を払ってください ${good}` });
+  const second = await publish(friend, { kind: 1, content: `こちらもお願いします ${bad}` });
+  const page = await open(me);
+  await page.goto(`${BASE}/settings?section=wallet`);
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "ウォレットにつながらない", 20_000);
+  // 本物の返事はなりすましより遅れて届く
+  wallet.delayMs = 1500;
+  await goInApp(page, `/thread/${first.id}`);
+  await until(() => visible(page, "この請求書を払ってください"), "投稿の画面に移れない", 10_000);
+  await page.getByRole("button", { name: "払う", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "支払いました"), "本物のウォレットが払ったのに「支払いました」と出ない（なりすましの返事を受けた？）", 20_000);
+  if (await visible(page, "なりすましの失敗")) throw new Error("なりすましの返事を受け取った");
+  // 違う preimage：払ったと見なさない
+  await goInApp(page, `/thread/${second.id}`);
+  await until(() => visible(page, "こちらもお願いします"), "2 つ目の投稿の画面に移れない", 10_000);
+  await page.getByRole("button", { name: "払う", exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, /この請求書の支払いと合いません/), "請求書と合わない preimage を、払った証拠として受けた", 20_000);
+  wallet.close();
+  return page;
+});
+
+test("リモート署名：署名アプリが別の鍵で署名したら、送らずに知らせる", async () => {
+  const me = user("e2e-bunker-wrongkey");
+  const bunker = fakeBunker(me, { signWith: generateSecretKey() });
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("別の鍵の署名");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, /署名アプリが返した署名が、このアカウントのものと合いません/), "署名が合わないことを知らせない", 20_000);
+  await sleep(1500);
+  const sent = await query({ kinds: [1], authors: [me.pk] });
+  if (sent.some((e) => e.content === "別の鍵の署名")) throw new Error("合わない署名の投稿をリレーに送った");
+  bunker.close();
+  return page;
+});
+
+test("通知：署名の正しくない返信（ほかの人のなりすまし）は出さない", async () => {
+  const me = user("e2e-forged-alert-me");
+  const friend = user("e2e-forged-alert-friend");
+  await profile(friend);
+  const mine = await publish(me, { kind: 1, content: "なりすましの通知の確認" });
+  await sendRaw(forge(friend, { kind: 1, content: "なりすましの返信", tags: [["e", mine.id, "", "root"], ["p", me.pk]] }));
+  await publish(friend, { kind: 1, content: "本物の返信", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "本物の返信"), "本物の返信の通知が出ない", 15_000);
+  await sleep(1500);
+  if (await visible(page, "なりすましの返信")) throw new Error("署名の正しくない返信を通知に出した");
+  return page;
+});
+
+test("プロフィールの編集：偽の新しいプロフィール（署名が正しくない）を土台にしない", async () => {
+  const me = user("e2e-pedit-forged");
+  await publish(me, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "本物", display_name: "本物の名前", lud16: "real@example.com" }) });
+  // 偽物：Lightning アドレスを差し替えた、より新しいプロフィール
+  await sendRaw(forge(me, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: "偽物", display_name: "偽物の名前", lud16: "evil@example.com" }) }));
+  const page = await open(me);
+  await page.goto(`${BASE}/profile-edit`);
+  await until(async () => (await page.getByLabel("表示名", { exact: true }).inputValue().catch(() => "")) !== "", "プロフィールが読み込まれない", 15_000);
+  const shown = await page.getByLabel("表示名", { exact: true }).inputValue();
+  if (shown !== "本物の名前") throw new Error(`偽のプロフィールを土台にした（表示名：${shown}）`);
+  await page.getByLabel("自己紹介", { exact: true }).fill("本物から編集");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [0], authors: [me.pk] })).some((e) => e.content.includes("本物から編集")),
+    "保存したプロフィールがリレーに届かない",
+    15_000,
+  );
+  const saved = (await query({ kinds: [0], authors: [me.pk] })).find((e) => e.content.includes("本物から編集"));
+  if (JSON.parse(saved.content).lud16 !== "real@example.com") throw new Error("偽のプロフィールの Lightning アドレスで保存した");
+  return page;
+});
+
+test("DM（Web）：写真・動画・音声でないファイル（text/html など）は、このサイトのページとして開かず保存する", async () => {
+  const me = user("e2e-dmhtml-me");
+  const friend = user("e2e-dmhtml-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 5, content: "ファイルを送ります", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(fileWrap(friend, me.pk, new TextEncoder().encode("<h1>偽のログイン</h1>"), "text/html"));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ファイルを送ります"), "DM が出ない", 15_000);
+  const file = page.getByLabel("暗号化されたファイル（text/html）").filter({ visible: true }).first();
+  await file.waitFor({ timeout: 15_000 });
+  let popup = false;
+  page.context().once("page", () => (popup = true));
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), file.click()]);
+  if (popup) throw new Error("text/html のファイルを、このサイトのページとして開いた");
+  if (!download) throw new Error("ファイルを保存しない");
   return page;
 });
 

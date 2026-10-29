@@ -906,7 +906,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - **NDK は確かめた署名を id だけで 1 分覚え、同じ id なら中身を見ずに本物とする**（3.0.3）。`eventIdFix.ts`（サーバーは `server/src/eventId.js`）が、購読に届いたイベントの id を中身から計算し直す。NDK より先に読み込む（`ndk.ts` のいちばん上）。NDK を上げたら、この直しがまだ効くか（`NDKEvent.prototype.isValid` があるか）を確かめる
 - `verified()` は id を中身から計算し直してから `signatureVerified` を信じる。**土台にする一覧（フォロー・ミュート・リレー・DM 用リレー）、名簿に入れるプロフィール、`useFetchEvent` の結果は、`verified()` を通してから使う**
 - 偽の署名は `markForged(id, sig)`（id と署名の組）で覚える。id だけで隠さない（本物の署名だけ壊した写しで、本物を消させない）。隠すのは `hideForged`、本物を確かめたら `unhideForged`
-- **Zap は請求書の金額が頼んだ額とぴったり同じときだけ払う**（`wallet.ts` の `lnPay`）。LNURL の問い合わせは `zapFetch` だけ（https の公開の場所・転送なし・64KB まで・`allowsNostr` と `nostrPubkey` を確かめる）。金額のない請求書は払わない
+- **Zap は請求書の金額が頼んだ額とぴったり同じときだけ払う**（`wallet.ts` の `lnPay`）。LNURL の問い合わせは `zapFetch` だけ（請求書の取得は `getLnInvoice` の差し替え。10-58）（https の公開の場所・転送なし・64KB まで・`allowsNostr` と `nostrPubkey` を確かめる）。金額のない請求書は払わない
 - Zap の受領の額は請求書（bolt11）だけを信じる。同じ Zap リクエストは `requestId` で 1 回だけ数える。自分宛ての通知は `zapProvider.ts` で、受領を書いたのが自分の LNURL の `nostrPubkey` かを確かめる（開発リレーでは確かめない）
 - **リレーにつなぐかどうかは `relayUrl.ts` の `isSafeRelayUrl`**（`ndk.ts` の `relayConnectionFilter`）。公開の設定では `wss://` で家の中・このパソコンを指さないものだけ。自分で設定画面に入れたリレーだけは例外。長く動かす確認（soak-outbox）は `EXPO_PUBLIC_ALLOW_LOCAL_RELAYS=1`
 - 他人が書いた文字列に正規表現を当てるときは、量指定子に上限を付けるか、`indexOf` で短く切り出してから当てる（`ogp.ts` の `readMeta`、`markdown.ts`）。`(.*?)\s*#*\s*$` のように、同じ文字を取り合う量指定子を並べない
@@ -1547,7 +1547,45 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 見送ったもの：nsec を出す画面のスクリーンショット・画面の録画を止める（ネイティブの部品が要る）。Chrome が nsec の欄をパスワードとして保存を勧めることがあるか（確かめていない）
 - はじめの画面の絵（けむりの子たちの空）・色が好みに合うか
 
-### 10-58. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
+### 10-58. 鍵・署名・暗号のまわりの点検（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「鍵や署名周りのセキュリティや精度などしっかりチェックして底上げして」。署名の流れ（だれの鍵で・何に署名し・返ってきた署名を確かめているか）と、暗号（DM・ファイル・ウォレット・Zap）を 2 つに分けて点検し、確かめてから直した。内容は README の「鍵・署名・暗号のまわりの点検」。足したライブラリは light-bolt11-decoder（MIT。NDK がすでに使っていたもの。請求書の payment_hash を読むため）。
+
+同じ不具合を作らないための決まり：
+
+- **ウォレット（NWC）は `src/nostr/nwc.ts` の `openNwcWallet` で作る**。`new NDKNWCWallet(ndk, { pairingCode })` を使わない（ライブラリは new URL() で読み、iPhone ではウォレットの公開鍵が空になって一度もつながらなかった）。頼みは `request`（ウォレット本人の、署名の正しい、頼んだ result_type への返事だけを受ける）。ライブラリの `req` を差し替えている
+- 支払いは `wallet.ts` の `payChecked`：ウォレットが返した preimage の sha256 が請求書の payment_hash と同じときだけ「払った」とする。返事がない・合わないときは `uncertain` に印を付けて、すぐ払い直させない
+- Zap は、時間切れで「終わりませんでした」と知らせたあとは払わない（`abandoned`）。「送っている最中」は NDK の Zap が本当に終わるまで外さない
+- 請求書の取得（NDK の `getLnInvoice`）も `zapFetch` と同じ守り（https の公開の場所・転送なし・大きさの上限）で取る（`wallet.ts` で差し替えている）
+- Zap のリクエスト（kind 9734）は、署名のときに本文から p タグを足さない（`skipContentTagging`。ひとことの中の nostr:npub で p タグが 2 つになり、相手のサーバーに断られていた）
+- **署名アプリ（NIP-46）・ブラウザ拡張（NIP-07）が返した署名は `signCheck.ts` が確かめる**（NDK の `sign` を包んでいる）。合わなければ `SignatureMismatchError`（送らない）
+- **書き手を決めて署名する**：`signers.ts` の `signEvent` は、イベントの pubkey が決めてあれば、いまの署名者がその人のときだけ署名する（`AccountChangedError`）。置き換え型の一覧（フォロー・ミュート・リレー一覧・DM 用リレー・プロフィール・親しい友達・リスト・合図・バッジ・NIP-29 の一覧）は、書きはじめたときのアカウントを pubkey に入れてから `signAndPublishReplaceable` に渡す。DM の `deliver` も、署名者が owner のときだけ封をする
+- **自分の置き換え型のイベントを取り直すのは `actions.ts` の `fetchLatestOwn`**（いくつか取って、署名を確かめた本物のうちいちばん新しいもの）。`ndk.fetchEvent`・`fetchEvents` は置き換え型をいちばん新しい 1 つにまとめるので、偽の新しい版 1 つで本物が隠れる。プロフィールの編集・リレー一覧の公開前の確かめ・ミュート一覧から外す、もこれを使う
+- 設定のリレー一覧・DM 用リレーの編集の土台は `useVerified`（`src/nostr/useVerified.ts`）を通す
+- 返信・リポスト・リアクションの相手の投稿は `assertGenuineTarget`（`verified`）で確かめてから
+- 通知（`alerts.ts` の `add`）は署名を確かめてから出す。署名だけ壊した写しが先に届いても、本物を通す（`seenEvents` から外す）
+- 署名を確かめずに数えるだけの購読（`skipVerification`）には `dontSaveToCache: true` を付ける（NDK はキャッシュから読むときに確かめないので、偽物がほかの画面に本物として出る）
+- NIP-46（`nip46.ts`）：暗号化の方式は署名アプリ本人の返事の方式だけに合わせる（`schemeOf`。NDK は、だれのイベントでも NIP-04 に切り替えていた）。頼みは呼んだ側が待つあいだ（50 秒、connect は 2 分）だけ覚える。auth_url は起動時に作り直した署名者でも `onSignerAuthUrl`（Services の知らせ）で出す。switch_relays の移り先は `isNip46Relay` を通ったものだけ（NDK の `switchRelays` を差し替えている）。nostrconnect:// の secret は `randomBytes`
+- `NDKEvent` の `verifySignature`・`serialize` などは、NDK がイベントごとに作る（class のフィールドで bind）。prototype を差し替えても効かない。`isValid`（getter）・`sign`（メソッド）は prototype で効く
+- Web 版の DM のファイル：写真・動画・音声（`dmMedia.ts` の `inlineMime`）のほかは application/octet-stream にして保存させる（送った人が決めた text/html のまま開くと、このサイトのページとして動く）
+- DM の写真を見えたらすぐ読むのは 15MB まで（`AUTO_DM_MEDIA_BYTES`）。大きいものは押してから。`fetchDecrypted` は大きさを書かない返事でも、読みながら上限で止める
+- Web・Mac のアプリ内保存の鍵も、ログアウトのあとに終わった Touch ID・パスワードの結果を持たない（`generation`）
+- 自動の確認に「ウォレット（NWC）：本人の返事だけ・preimage で確かめる」「署名アプリが別の鍵で署名したら送らない」「署名の正しくない返信は通知に出さない」「偽の新しいプロフィールを土台にしない」「DM の text/html のファイルは開かずに保存」を足した。ウォレットのまねは `fakeWallet`、払える請求書は `payableInvoice`（`fake-bolt11.mjs` に payment_hash を渡せる）。Web 版の NWC はメモリにだけ置くので、確認の中で画面を移るときは `goInApp`（`page.goto` は読み込み直しになる）
+
+直さなかったもの（わけ）：
+
+- ほかの人の投稿の Zap の合計：受領を書いたのがその人の Lightning アドレスのサーバーかは確かめていない（確かめるには、Zap の付いた投稿の人ごとに LNURL を取りに行くことになり、通信と、どの投稿を見ているかが相手のサーバーにわかる）。自分宛ての Zap の通知だけは確かめている
+- DM を送るとき、相手の DM 用リレーに自分の鍵で認証する（NIP-42）ので、そのリレーには「だれに DM を送ったか」がわかる。認証しないと送れないリレーがあるため
+- 足あと・「見ました」の封筒の外に k タグ（2771・2772）が出ている（通知サーバーが DM として知らせないため）
+- Blossom の認可（kind 24242）に server タグを付けていない（対応していないサーバーがあるため）。リレーの認証（kind 22242）に期限がない（NDK が署名する）
+
+【要確認】：
+
+- iPhone で、ウォレット（NWC）につながるか（前は iPhone でだけ、つなぐところで必ず失敗していた）。Zap と、投稿の請求書の「払う」ができるか
+- ウォレットによっては preimage を返さないことがある（NIP-47 では返すことになっている）。そのときは「この請求書の支払いと合いません」と出て、払えていても失敗に見える。出たら、どのウォレットかを知らせてほしい
+- Clave などで、署名アプリと別のアカウントのまま使っていると、投稿・いいねが「署名アプリが返した署名が…合いません」で止まるようになった。出たら、署名アプリで選んでいるアカウントを確かめる
+
+### 10-59. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
 
 本人の依頼「このクライアントを Mac に繋いだ Android に入れたい」。10-46 の `scripts/iphone.sh` と同じ形で `scripts/android.sh`（`npm run android:device`）を作った。手順は README の 3-4 章。ライブラリは足していない。
 
