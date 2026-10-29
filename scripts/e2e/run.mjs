@@ -1258,8 +1258,13 @@ test("投稿画面：予約とライブ配信が小さな iPhone でもすぐ押
   await profile(me);
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/compose`);
+  // 道具の段は幅を測ってから並べるので、開いた直後は待つ（待たずに数えると、ときどき 0 になっていた）
   for (const label of ["予約して送る", "ライブ配信"])
-    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`投稿画面の下に「${label}」がない（そのほかの道具に隠れている）`);
+    await until(
+      async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0,
+      `投稿画面の下に「${label}」がない（そのほかの道具に隠れている）`,
+      5000,
+    );
   await page.getByRole("button", { name: "ライブ配信", exact: true }).filter({ visible: true }).first().click();
   await page.getByLabel("配信の題").fill("ノードを立てる配信");
   // URL がないときは、わけを出す（押せないままにしない）
@@ -2440,6 +2445,56 @@ test("DM：吹き出しの長押しで返信でき、相手のリアクション
   // 相手が付けたリアクション（kind 7 を封筒に入れて送る）
   await sendRaw(nip59.wrapEvent({ kind: 7, content: "🔥", created_at: now(), tags: [["p", me.pk], ["e", target.id]] }, friend.sk, me.pk));
   await until(() => visible(page, "🔥"), "相手のリアクションが吹き出しの下に出ない", 15_000);
+  return page;
+});
+
+test("DM：吹き出しを左へはらうと返信（少しだけでは返信にならない・境目を越えると「コトッ」・右へは動かない）", async () => {
+  const me = user("e2e-dmswipe-me");
+  const friend = user("e2e-dmswipe-friend");
+  await profile(friend);
+  const wrap = nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "はらって返信してね");
+  await sendRaw(wrap);
+  const target = nip59.unwrapEvent(wrap, me.sk);
+  const page = await open(me);
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "はらって返信してね"), "届いた DM が出ない", 15_000);
+  // 手ごたえの名前を記録させる（lib/feedback.ts の record）
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  const bubble = page.getByLabel(/：はらって返信してね$/).first();
+  const swipe = async (dx) => {
+    const b = await bubble.boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(x + (dx * i) / 12, y);
+      await sleep(16);
+    }
+    await page.mouse.up();
+    await sleep(500);
+  };
+  const replying = () => visible(page, /に返信$/);
+  await swipe(-30);
+  if (await replying()) throw new Error("少しはらっただけで返信になった");
+  await swipe(120);
+  if (await replying()) throw new Error("右へはらって返信になった（iPhone の「戻る」と重なる）");
+  await swipe(-120);
+  await until(replying, "左へはらっても、返信先が入力欄の上に出ない", 3000);
+  if (!(await page.evaluate(() => window.__noroshiFeel.includes("snap")))) throw new Error("境目を越えたときに手ごたえがない");
+  // はらったあと、吹き出しは元の位置に戻る
+  const back = await bubble.evaluate((el) => {
+    let e = el;
+    while (e && !getComputedStyle(e).transform.startsWith("matrix")) e = e.parentElement;
+    return e ? new DOMMatrix(getComputedStyle(e).transform).e : 0;
+  });
+  if (Math.abs(back) > 1) throw new Error(`はらったあと、吹き出しが元の位置に戻らない（${back}）`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("はらって返信した");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    async () => (await rumorsFor(friend, (r) => r.content === "はらって返信した")).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === target.id)),
+    "はらって返信したのに、返信先（e タグ）が入っていない",
+    15_000,
+  );
   return page;
 });
 

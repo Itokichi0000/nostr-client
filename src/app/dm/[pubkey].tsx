@@ -13,6 +13,7 @@ import { chooseSendTime, formatSendTime } from "@/components/SendTimePicker";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
+import { SwipeReply } from "@/components/dm/SwipeReply";
 import { DmMedia } from "@/components/dm/DmMedia";
 import { DmEmbeds, type DmEmbed } from "@/components/dm/DmCards";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
@@ -362,7 +363,7 @@ function Bubble({
   onDoubleTap: (m: DmMessage) => void;
   /** 返信先へ移る */
   onJump: (id: string) => void;
-  /** 返信する（パソコンでマウスを乗せたときのボタン） */
+  /** 返信する（左へはらう・パソコンでマウスを乗せたときのボタン） */
   onReply?: (m: DmMessage) => void;
 }) {
   const { colors } = useTheme();
@@ -443,102 +444,104 @@ function Bubble({
     <View
       onPointerEnter={hoverable ? enter : undefined}
       onPointerLeave={hoverable ? leave : undefined}
-      className="flex-row items-end gap-[8px]"
       style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%", marginTop: head ? 12 : 2 }}
     >
-      {hover ? (
-        <View
-          className="absolute top-0 flex-row gap-[4px]"
-          style={mine ? { right: "100%", paddingRight: 6 } : { left: "100%", paddingLeft: 6 }}
-        >
-          <HoverButton icon="smile" label="リアクション・スタンプ・コピー" onPress={() => onMenu(m)} />
-          {onReply ? <HoverButton icon="corner-left" label="返信" onPress={() => onReply(m)} /> : null}
-        </View>
-      ) : null}
-      {/* 相手のまとまりの最後にだけアイコン（ほかは同じ幅をあけてそろえる） */}
-      {!mine ? (
-        <View style={{ width: 30 }}>
-          {tail ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="プロフィールを開く" onPress={() => router.push(`/user/${m.sender}`)}>
-              <Avatar pubkey={m.sender} size={30} />
+    {/* 左へはらうと返信（送っている途中・送れなかったものは返信できない） */}
+      <SwipeReply enabled={!!onReply && !m.status} onReply={() => onReply?.(m)} rowStyle={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+        {hover ? (
+          <View
+            className="absolute top-0 flex-row gap-[4px]"
+            style={mine ? { right: "100%", paddingRight: 6 } : { left: "100%", paddingLeft: 6 }}
+          >
+            <HoverButton icon="smile" label="リアクション・スタンプ・コピー" onPress={() => onMenu(m)} />
+            {onReply ? <HoverButton icon="corner-left" label="返信" onPress={() => onReply(m)} /> : null}
+          </View>
+        ) : null}
+        {/* 相手のまとまりの最後にだけアイコン（ほかは同じ幅をあけてそろえる） */}
+        {!mine ? (
+          <View style={{ width: 30 }}>
+            {tail ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="プロフィールを開く" onPress={() => router.push(`/user/${m.sender}`)}>
+                <Avatar pubkey={m.sender} size={30} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
+          {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
+          {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
+          {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
+          {media ? (
+            <DmMedia
+              file={m.file}
+              local={m.local}
+              dim={pending || failed}
+              onPress={failed ? () => openFailedMenu(m) : undefined}
+              onLongPress={pending || failed ? undefined : () => onMenu(m)}
+            />
+          ) : stampUri ? (
+            <Pressable onPress={tap} onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="ダブルタップで ❤️、長押しで返信・リアクション">
+              <Image
+                source={stampUri}
+                style={{ width: 120, height: 120, opacity: pending || failed ? 0.55 : 1 }}
+                contentFit="contain"
+                accessibilityLabel={`スタンプ ${code}`}
+              />
+            </Pressable>
+          ) : body ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body}`}
+              onPress={tap}
+              onLongPress={() => onMenu(m)}
+              delayLongPress={350}
+              accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
+              style={{
+                backgroundColor: failed ? colors.soft : mine ? colors.accent : colors.chip,
+                borderWidth: failed ? 1.5 : 0,
+                borderColor: colors.hot,
+                borderRadius: 20,
+                ...corners,
+                paddingVertical: 9,
+                paddingHorizontal: 14,
+                maxWidth: "100%",
+                // 届くまでは少し淡く
+                opacity: pending ? 0.7 : 1,
+                boxShadow: mine && !failed ? `0 2px 8px ${colors.accent}38` : undefined,
+              }}
+            >
+              <BodyText tone={mine && !failed ? "panel" : "fg"}>
+                {textSegments.map((seg, i) => (
+                  <DmSegment key={i} seg={seg} tone={mine && !failed ? "panel" : "accent"} />
+                ))}
+              </BodyText>
             </Pressable>
           ) : null}
+          <DmEmbeds embeds={embeds} profile={profileCard} link={previewLink} onLongPress={pending || failed ? undefined : () => onMenu(m)} />
+          {images.length > 0 ? (
+            <View style={{ width: 240 }}>
+              <Gallery images={images.map((x) => ({ url: x.url, meta: x.meta }))} />
+            </View>
+          ) : null}
+          {videos.map((v) => (
+            <View key={v.url} style={{ width: 260 }}>
+              <VideoPlayer url={v.url} />
+            </View>
+          ))}
+          {reactions && reactions.length > 0 ? <ReactionChips groups={reactions} me={me} onPress={(g) => onReact(m, g)} /> : null}
+          {/* 時刻はまとまりの最後にだけ。自分のものは、届いたかどうかと並べる */}
+          {mine && m.status ? (
+            <DeliveryMark m={m} last={last} />
+          ) : tail ? (
+            <View className="flex-row items-center gap-[6px] px-[4px]">
+              <Txt tone="sub" className="text-[11px]">
+                {clockTime(m.createdAt)}
+              </Txt>
+              {mine ? <DeliveryMark m={m} last={last} /> : null}
+            </View>
+          ) : null}
         </View>
-      ) : null}
-      <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
-        {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
-        {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
-        {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
-        {media ? (
-          <DmMedia
-            file={m.file}
-            local={m.local}
-            dim={pending || failed}
-            onPress={failed ? () => openFailedMenu(m) : undefined}
-            onLongPress={pending || failed ? undefined : () => onMenu(m)}
-          />
-        ) : stampUri ? (
-          <Pressable onPress={tap} onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="ダブルタップで ❤️、長押しで返信・リアクション">
-            <Image
-              source={stampUri}
-              style={{ width: 120, height: 120, opacity: pending || failed ? 0.55 : 1 }}
-              contentFit="contain"
-              accessibilityLabel={`スタンプ ${code}`}
-            />
-          </Pressable>
-        ) : body ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body}`}
-            onPress={tap}
-            onLongPress={() => onMenu(m)}
-            delayLongPress={350}
-            accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
-            style={{
-              backgroundColor: failed ? colors.soft : mine ? colors.accent : colors.chip,
-              borderWidth: failed ? 1.5 : 0,
-              borderColor: colors.hot,
-              borderRadius: 20,
-              ...corners,
-              paddingVertical: 9,
-              paddingHorizontal: 14,
-              maxWidth: "100%",
-              // 届くまでは少し淡く
-              opacity: pending ? 0.7 : 1,
-              boxShadow: mine && !failed ? `0 2px 8px ${colors.accent}38` : undefined,
-            }}
-          >
-            <BodyText tone={mine && !failed ? "panel" : "fg"}>
-              {textSegments.map((seg, i) => (
-                <DmSegment key={i} seg={seg} tone={mine && !failed ? "panel" : "accent"} />
-              ))}
-            </BodyText>
-          </Pressable>
-        ) : null}
-        <DmEmbeds embeds={embeds} profile={profileCard} link={previewLink} onLongPress={pending || failed ? undefined : () => onMenu(m)} />
-        {images.length > 0 ? (
-          <View style={{ width: 240 }}>
-            <Gallery images={images.map((x) => ({ url: x.url, meta: x.meta }))} />
-          </View>
-        ) : null}
-        {videos.map((v) => (
-          <View key={v.url} style={{ width: 260 }}>
-            <VideoPlayer url={v.url} />
-          </View>
-        ))}
-        {reactions && reactions.length > 0 ? <ReactionChips groups={reactions} me={me} onPress={(g) => onReact(m, g)} /> : null}
-        {/* 時刻はまとまりの最後にだけ。自分のものは、届いたかどうかと並べる */}
-        {mine && m.status ? (
-          <DeliveryMark m={m} last={last} />
-        ) : tail ? (
-          <View className="flex-row items-center gap-[6px] px-[4px]">
-            <Txt tone="sub" className="text-[11px]">
-              {clockTime(m.createdAt)}
-            </Txt>
-            {mine ? <DeliveryMark m={m} last={last} /> : null}
-          </View>
-        ) : null}
-      </View>
+      </SwipeReply>
     </View>
   );
 }

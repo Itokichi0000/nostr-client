@@ -1605,6 +1605,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
 - 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
 - 下のタブは iPhone・Web はすぐ切り替える、Android だけ fade（`(tabs)/_layout.tsx`）
+- DM の吹き出しを左へはらうと返信（`components/dm/SwipeReply.tsx`、2026-10-29 本人の依頼「DM のスワイプで返信も」）。右へはらう形にしない（iPhone の左の端からの「戻る」と重なる）。吹き出しの中の Pressable（押す・長押し・ダブルタップ）が先に受け取っていても、左へはっきり動いたとき（横が縦の 1.8 倍）だけ `onMoveShouldSetPanResponderCapture` で引き取り、縦の動きは一覧のスクロールに渡す。境目は `REPLY_AT`（64）、はじく速さは 0.6。動きは React Native の Animated（吹き出しは何十と並ぶので Reanimated にしない。Animated の値は `useState(() => new Animated.Value(0))` で持つ。`useRef(…).current` は React Compiler の lint で止まる）。自動の確認「DM：吹き出しを左へはらうと返信」は、はらう動きを止めると失敗することを確かめた
 - 自動の確認は、Web 版の `window.__noroshiFeel`（配列を置いたときだけ、`feedback` が震わせる代わりに名前を足す）で手ごたえを見る。読み込み直すと消えるので、確認の中で画面を移るときは `goInApp`。足した確認「手ざわり：…」は、手ごたえをリレーの返事のあとに戻すと失敗することを確かめた
 - 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`
 
@@ -1619,6 +1620,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - いいね・リポストを押したあと、淡い → 濃い の変わり目が見えるか（リレーが速いと一瞬）。Zap の ⚡ が払っているあいだ淡いか
 - 引っぱって更新のけむりが、iPhone で上のすき間に出るか（くるくるを消している。すき間からずれて見えたら知らせてほしい）。iPhone の引っぱって更新で、触覚が 1 回だけ出るか（出ないなら Noroshi からも返す）
 - Android のタブのふわっとした切り替え（150ms）が遅く感じないか
+- DM の吹き出しを左へはらって返信：iPhone で、一覧のスクロール・長押し・ダブルタップの ❤️ とぶつからないか。境目（64px）・手ごたえの強さがちょうどよいか。Android の端からの「戻る」（左右どちらの端からも出る）と重ならないか
 - iPhone で、下のメニュー（Reanimated のばね）を出したまま通知が次々届いても、スクロールが重くならないか（Web 版では Reanimated だと忙しさが倍になったので CSS にした。iPhone は確かめられていない。重ければ Xcode の Instruments か、開発ビルドの Perf Monitor で JS の忙しさを見る）
 
 ---
