@@ -37,6 +37,7 @@ import { BodyText, Txt, type Tone } from "../Txt";
 import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -214,7 +215,7 @@ export function LinkPreviewCard({ url }: { url: string }) {
       className="overflow-hidden rounded-[14px] border border-line bg-chip"
     >
       {preview.image ? (
-        <ExpoImage source={preview.image} style={{ width: "100%", aspectRatio: 1.91 }} contentFit="cover" transition={0} />
+        <ExpoImage source={preview.image} style={{ width: "100%", aspectRatio: 1.91 }} contentFit="cover" transition={IMAGE_FADE_MS} />
       ) : null}
       <View className="gap-[2px] px-[10px] py-[8px]">
         <Txt tone="sub" className="text-[11px]" numberOfLines={1}>

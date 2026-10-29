@@ -21,7 +21,8 @@ import { useSvgId } from "@/lib/svgId";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
-import { setStoryMuted, useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
+import { setStoryMuted, useStories, useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
+import { prefetchStories } from "@/components/story/storyTiming";
 import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -257,6 +258,19 @@ export function useStoryRow(): { me: string | null; canSign: boolean; mine?: Sto
   const set = useMemo(() => new Set(authors), [authors]);
   const rings = useStoryRings(set);
   const statuses = useLiveStatuses(set, 30);
+  // 列の前のほうの人の、まだ見ていない最初のけむりの写真を先に読んでおく（押したらすぐ出るように）。少し待ってから
+  const firstUnseen = useMemo(
+    () =>
+      rings
+        .filter((r) => r.unseen && r.pubkey !== me)
+        .slice(0, 5)
+        .map((r) => r.stories.find((st) => !useStories.getState().seen[st.id]) ?? r.stories[0]),
+    [rings, me],
+  );
+  useEffect(() => {
+    const t = setTimeout(() => prefetchStories(firstUnseen), 1500);
+    return () => clearTimeout(t);
+  }, [firstUnseen]);
   return useMemo(() => {
     const byStatus = new Map(statuses.map((s) => [s.pubkey, s]));
     const mine = rings.find((r) => r.pubkey === me);
