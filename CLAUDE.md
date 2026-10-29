@@ -1641,7 +1641,7 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - 使い方の文は `src/help/guide.json` 1 か所（はじめてのガイド・`/help`・解説サイト）。直したら `npm run site:build`（`--check` で合っているかを見る）。解説サイトの npub は `src/config/helpSite.json`（`scripts/deploy-site.sh` が書く）。空のあいだ、左上の Noroshi はアプリの中の `/help` を開く（`lib/help.ts` の `openHelp`）
 - 解説サイトを上げるのは本人の Mac（`npm run site:deploy -- npub1…`、nsyte）。署名は本人の署名アプリ（bunker://）。秘密鍵をスクリプト・ファイル・コマンドに書かない（`NOROSHI_SITE_SEC` は bunker:// か nbunksec）
 - QR コード（`QrCode` に `colors` と `hole`）は誤り訂正 H。色を足すときは、白い地の上で読める濃さにして、jsQR などで読めることを確かめる（e2e は `SHOT=フォルダ` で色ごとに撮る）
-- 反応の数の問い合わせ（`stats.ts`）は 1 本。自分の反応は、その中に届いたものを `verified()` で確かめてから数える。結果が上限（`STATS_LIMIT` の 9 割）に届いたときだけ、自分の反応を別に聞く。`useFetchEvent` の id の取り寄せは `groupable: true`（120 ミリ秒でまとめる）。フィルターで取るものはまとめない
+- 反応の数の問い合わせ（`stats.ts`）は 1 本。自分の反応は、その中に届いたものを `verified()` で確かめてから数える。結果が上限（`STATS_LIMIT` の 9 割）に届いたときだけ、自分の反応を別に聞く。`useFetchEvent` は `groupable: false` のまま（まとめると、取り寄せた返信先が返ってこず返信できなかった。「返信すると、返信の数が 1 になる」の確認が失敗した）
 - 裏から戻ったときの DM の読み直し（`Services.tsx`）は 0.9 秒ずらす
 - 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run soak:outbox`（6 分、増え続けるものなし）。足した自動の確認：「新しく作ったアカウントは、出した DM 用リレーをすぐ覚えて読み…」「開いたあとに DM 用リレーの一覧が届いても、調べ直して…」（どちらも直す前のコードで失敗した）、「Kemuri：ほかの人の Kemuri を、自分の Kemuri に載せられる」「左上の Noroshi を押すと使い方が開き、QR コードは…」、「はじめて開くと、使い方のガイドを 1 枚ずつ見てから…」に直した。「DM：画像は暗号化…」に「選んだだけでは送らない・外す・足す・ひとことと一緒に送る」を足した
 

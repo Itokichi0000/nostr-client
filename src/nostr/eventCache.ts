@@ -40,9 +40,8 @@ export function useFetchEvent(
       if (alive) setState((s) => (s.key === key && s.event !== undefined ? s : { key, event: null }));
     }, FETCH_TIMEOUT_MS);
     ndk
-      // id で取るもの（引用・返信先など）は、同じ時に出たものを NDK に 1 つの REQ へまとめさせる（一覧に並ぶと、1 件ずつの REQ が何十も出ていた）。
-      // フィルターで取るものは形がまちまちなので、まとめない
-      .fetchEvent(t, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, ...(typeof t === "string" ? { groupable: true, groupableDelay: 120 } : { groupable: false }) })
+      // NDK にまとめさせない（groupable: true にすると、まとめた REQ で取り寄せた返信先が返ってこず、返信できなかった。2026-10-29 の自動の確認）
+      .fetchEvent(t, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false })
       // 署名を確かめてから出す（偽の記事・プロフィールを本人のものとして出さない）
       .then(async (found) => (found && (await verified(found)) ? found : null))
       .then((event) => {
