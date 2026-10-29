@@ -342,3 +342,13 @@ export function addressKind(naddr: string): number | undefined {
     return undefined;
   }
 }
+
+/** 一覧・返信先に出すひとこと用に、nostr: の参照を読める言葉にする（「nostr:nevent1…」の長い文字列を出さない） */
+export function readableRefs(text: string): string {
+  return text
+    .replace(/(?:nostr:)?(?:note1|nevent1)[02-9ac-hj-np-z]{20,}/gi, "［投稿］")
+    .replace(/(?:nostr:)?naddr1[02-9ac-hj-np-z]{20,}/gi, "［記事］")
+    .replace(/(?:nostr:)?(?:npub1|nprofile1)[02-9ac-hj-np-z]{20,}/gi, "［プロフィール］")
+    .replace(/\s+/g, " ")
+    .trim();
+}

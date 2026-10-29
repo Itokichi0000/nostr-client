@@ -51,6 +51,12 @@ export function explainReadonly() {
   );
 }
 
+/** 投稿を DM で送る画面を開く（X の「ダイレクトメッセージで送る」） */
+export function shareToDm(event: NDKEvent) {
+  if (!ndk.signer) return explainReadonly();
+  router.push({ pathname: "/dm-share", params: { note: event.id, ref: event.encode(), author: event.pubkey } });
+}
+
 export function noteLink(event: NDKEvent): string {
   return `https://njump.me/${event.encode()}`;
 }
@@ -100,6 +106,12 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
       },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
+      {
+        label: "DM で送る",
+        icon: "send",
+        hint: "この投稿を会話に送ります。相手の DM では中身ごとカードで出ます",
+        onPress: () => shareToDm(event),
+      },
       { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
     if (event.kind === 1)
@@ -128,7 +140,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
   items.push({
     label: "反応した人を見る",
     icon: "heart",
-    hint: "いいね・リポスト・Zap した人",
+    hint: "いいね・リポスト・引用・Zap した人",
     onPress: () => router.push(`/reactions/${event.id}`),
   });
   items.push({
