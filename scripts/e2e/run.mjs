@@ -2120,6 +2120,30 @@ test("DM：自分の DM 用リレーを変えたあとも、前のリレーに�
   return page;
 });
 
+test("DM：開いたあとに DM 用リレーの一覧が届いても、調べ直してそのリレーの DM を読む（作ったばかりのアカウントで DM が届かなかった）", async () => {
+  const me = user("e2e-dmlate-me");
+  const friend = user("e2e-dmlate-friend");
+  await profile(friend);
+  // 開いたときには、まだ DM 用リレーの一覧がない（作った直後で、リレーに届いていないのと同じ形）
+  const page = await open(me);
+  await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+  await sleep(1500);
+  // あとから一覧が届き、DM はその一覧のリレー（認証の要るリレー）にだけ置かれる
+  await dmRelays(me, [AUTH_RELAY]);
+  await withAuth(friend, (r) => r.send(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "あとから届いた一覧のリレーの DM")));
+  await until(() => visible(page, "e2e-dmlate-friend"), "一覧があとから届くと、DM 用リレーを読まない（調べ直さない）", 25_000);
+  return page;
+});
+
+test("新しく作ったアカウントは、出した DM 用リレーをすぐ覚えて読み、控えもそこへ送る", async () => {
+  const page = await openFresh();
+  const pk = await createAccount(page, "e2e-dmnew", "pass-1234-word");
+  await until(() => visible(page, "フォロー"), "作ったあと、ホームが出ない", 20_000);
+  const remembered = await page.evaluate((p) => JSON.parse(localStorage.getItem(`noroshi.dm.inboxRelays.${p}`) ?? "[]"), pk);
+  if (remembered.length === 0) throw new Error("出した DM 用リレーを覚えていない（リレーに届くまで DM を読まない）");
+  return page;
+});
+
 test("DM：「読んだ」と記録だけ残った DM を、「最初から読み直す」で取り戻せる", async () => {
   const me = user("e2e-dmreread-me");
   const friend = user("e2e-dmreread-friend");

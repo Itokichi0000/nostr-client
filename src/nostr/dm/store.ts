@@ -156,6 +156,19 @@ function rememberInbox(owner: string, urls: string[]) {
   const merged = [...new Set([...urls, ...rememberedInbox(owner)])].slice(0, MAX_REMEMBERED_INBOX);
   kv.setItem(dmRelaysKey(owner), JSON.stringify(merged));
 }
+
+/**
+ * 自分の DM 用リレーを、いま出した一覧で覚える（新しく作ったアカウント・設定で公開し直したとき）。
+ * 出した直後はリレーに届いていないことがあり、調べ直すまで自分の DM 用リレーを読まなかった（新しいアカウントに DM が届かなかった）。
+ * DM を読んでいるあいだなら、すぐその一覧からも読みはじめる
+ */
+export function rememberOwnInbox(owner: string, urls: string[]) {
+  const list = usableInboxRelays(urls);
+  if (list.length === 0) return;
+  rememberInbox(owner, list);
+  inboxCache.set(owner, { info: { urls: list, source: "inbox" }, at: Date.now() });
+  if (useDmStore.getState().owner === owner && subs.length > 0) resumeDms();
+}
 const ALL_READ = "*";
 
 function group(messages: DmMessage[]): Record<string, DmMessage[]> {
@@ -754,24 +767,35 @@ function subscribeDms(owner: string) {
     subscribeInbox(fresh, giftWraps, opts);
   };
   readInbox(rememberedInbox(owner));
+  // 「見つからない」（一覧がない・出したばかりでまだ届いていない）ときも、「調べられない」ときも、少しあとに調べ直す。
+  // 前は「見つからない」と一度でも答えが出ると調べ直さず、作ったばかりのアカウントは自分の DM 用リレーを一度も読まなかった
+  const again = (attempt: number) => {
+    const wait = LOOKUP_RETRY_MS[attempt - 1];
+    if (wait === undefined) return;
+    const timer = setTimeout(() => {
+      if (useDmStore.getState().owner === owner) void lookup(attempt + 1);
+    }, wait);
+    cleanups.push(() => clearTimeout(timer));
+  };
   const lookup = (attempt: number) =>
     dmRelayList(owner)
       .then((urls) => {
-        if (useDmStore.getState().owner !== owner || !urls || urls.length === 0) return;
+        if (useDmStore.getState().owner !== owner) return;
+        if (!urls || urls.length === 0) return again(attempt);
         inboxCache.set(owner, { info: { urls, source: "inbox" }, at: Date.now() });
         // DM 用リレーを変えたあとも、前のリレーに残っている DM を読めるよう、前の分も覚えておく
         rememberInbox(owner, urls);
         readInbox(urls);
       })
-      .catch(() => {
-        // 調べられなかったら、少しあとにもう一度（覚えている一覧は読み続けている）
-        if (attempt < 3 && useDmStore.getState().owner === owner) setTimeout(() => void lookup(attempt + 1), 20_000 * attempt);
-      });
+      .catch(() => again(attempt));
   void lookup(1);
 
   // リレーがつなぎ直されたら（Wi-Fi と LTE の切り替え・リレーの再起動）作り直す。NDK は REQ を送り直さない
   cleanups.push(onReconnect(resumeDms));
 }
+
+/** 自分の DM 用リレーが見つからない・調べられないときに、調べ直すまでの時間（1 回目のあと・2 回目のあと…） */
+const LOOKUP_RETRY_MS = [8_000, 30_000, 120_000];
 
 /** 1 回に読む封筒の数 */
 const PAGE = 500;
@@ -1069,9 +1093,20 @@ function refreshInBackground(pubkey: string) {
     .finally(() => refreshing.delete(pubkey));
 }
 
+/** 「一覧がない」とわかった人（代わりのリレーへ送っている人）を、調べ直さずに使う時間。出したばかりの一覧が、あとから届くことがある */
+const FALLBACK_TTL_MS = 60_000;
+/** 代わりのリレーを覚えている人を調べ直すときに、送るのを待つ上限 */
+const RECHECK_MS = 3000;
+
 async function inboxRelays(pubkey: string, fresh = false): Promise<InboxInfo> {
   if (!fresh) {
     const hit = inboxCache.get(pubkey) ?? persisted()[pubkey];
+    // 「一覧がない」は 1 分しか信じない。届いたばかりの一覧を見落としたまま、相手の読まない場所へ送り続けないように
+    if (hit && hit.info.source === "fallback" && Date.now() - hit.at >= FALLBACK_TTL_MS) {
+      const info = await within(lookupInbox(pubkey), RECHECK_MS, hit.info);
+      if (info !== hit.info) remember(pubkey, info);
+      return info;
+    }
     if (hit && hit.info.urls.length > 0) {
       if (!inboxCache.has(pubkey)) inboxCache.set(pubkey, hit);
       useDmStore.setState((s) => (s.inbox[pubkey] ? s : { inbox: { ...s.inbox, [pubkey]: hit.info } }));

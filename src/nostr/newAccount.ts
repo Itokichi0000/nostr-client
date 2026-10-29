@@ -6,6 +6,7 @@ import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { DEV_RELAY_URL, METADATA_RELAYS, RECOMMENDED_DM_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { rememberContacts } from "./actions";
+import { rememberOwnInbox } from "./dm/store";
 import { ndk } from "./ndk";
 
 export type NewKey = { nsec: string; npub: string; pubkey: string };
@@ -39,6 +40,9 @@ export async function publishStarterEvents(nsec: string, profile: { name: string
   const meta: Record<string, string> = { name, display_name: name };
   if (profile.about?.trim()) meta.about = profile.about.trim();
 
+  // 出した DM 用リレーを、リレーに届くのを待たずに覚えて読みはじめる（届く前に調べると「見つからない」になり、DM が届かなかった）
+  const dmRelays = (dev ? [DEV_RELAY_URL] : RECOMMENDED_DM_RELAYS).slice();
+  rememberOwnInbox(signer.pubkey, dmRelays);
   const events = [
     new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(meta), tags: [], created_at: now }),
     new NDKEvent(ndk, { kind: NDKKind.RelayList, content: "", tags: appRelays.map((u) => ["r", u]), created_at: now }),
@@ -48,7 +52,7 @@ export async function publishStarterEvents(nsec: string, profile: { name: string
       kind: NDKKind.DirectMessageReceiveRelayList,
       content: "",
       // DM 用リレーはおすすめのもの（開発リレーのときは開発リレー）
-      tags: (dev ? [DEV_RELAY_URL] : RECOMMENDED_DM_RELAYS).map((u) => ["relay", u]),
+      tags: dmRelays.map((u) => ["relay", u]),
       created_at: now,
     }),
   ];

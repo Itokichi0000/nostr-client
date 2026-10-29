@@ -38,7 +38,7 @@ import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, use
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetRemoteSigner } from "@/nostr/nip46";
 import { useVerified } from "@/nostr/useVerified";
-import { forgetDms } from "@/nostr/dm/store";
+import { forgetDms, rememberOwnInbox } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
@@ -1036,7 +1036,12 @@ export default function SettingsScreen() {
                 suggestions={prefs.relayMode === "dev" ? [DEV_RELAY_URL] : RECOMMENDED_DM_RELAYS}
                 withMarkers={false}
                 canSign={canSign}
-                onPublish={(list) => publishDmRelayList(list.map((r) => r.url), dmRelayEvent?.created_at)}
+                onPublish={async (list) => {
+                  const urls = list.map((r) => r.url);
+                  await publishDmRelayList(urls, dmRelayEvent?.created_at);
+                  // 公開した一覧から、すぐ DM を読みはじめる（リレーに届くのを待たない）
+                  if (me) rememberOwnInbox(me, urls);
+                }}
               />
               <Note>
                 相手はこのリレーに DM を送ります。2〜3 個がおすすめです。おすすめは auth.nostr1.com（認証した本人にだけ DM を渡す）・relay.0xchat.com（DM のアプリ 0xchat のリレー）・nos.lol（大きくて安定したリレー）
