@@ -18,6 +18,7 @@ import { displayName, relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { shareText } from "@/lib/share";
+import { resolveUrl } from "@/lib/urlParts";
 import { NSITE_NAMED, NSITE_ROOT, useSite } from "@/nostr/nsite";
 
 function safeDecode(v: string): string {
@@ -90,7 +91,10 @@ export default function SiteScreen() {
             {showFiles && site.paths.length > 0 ? (
               <ScrollView style={canEmbedSite ? { maxHeight: 180 } : undefined} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8, gap: 4 }} className="border-b border-line">
                 {site.paths.map((p) => (
-                  <Pressable key={p} accessibilityRole="link" onPress={() => openUrl(new URL(p.replace(/^\//, ""), site.url).toString())}>
+                  <Pressable key={p} accessibilityRole="link" onPress={() => {
+                      const to = resolveUrl(p.replace(/^\//, ""), site.url);
+                      if (to) openUrl(to);
+                    }}>
                     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
                       {p}
                     </Txt>

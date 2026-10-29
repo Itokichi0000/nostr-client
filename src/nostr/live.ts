@@ -5,6 +5,7 @@ import { NDKEvent, nip19 } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
 import { kv } from "@/lib/kv";
+import { parseUrl } from "@/lib/urlParts";
 import { publishNote } from "./actions";
 import { LIVE_KIND } from "./calendar";
 import { ndk } from "./ndk";
@@ -30,12 +31,8 @@ export const useMyLive = create<{ mine: Mine | null }>()(() => ({ mine: null }))
 
 /** 配信の URL として受け付けるか（https だけ） */
 export function isStreamUrl(url: string): boolean {
-  try {
-    const u = new URL(url.trim());
-    return u.protocol === "https:" && !!u.hostname;
-  } catch {
-    return false;
-  }
+  const u = parseUrl(url);
+  return !!u && u.protocol === "https:" && !!u.hostname;
 }
 
 function load(me: string): Mine | null {

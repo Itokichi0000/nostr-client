@@ -4,6 +4,7 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { parseContent, type Segment } from "@/lib/content";
+import { hostLabel } from "@/lib/urlParts";
 
 /** 歩く速さ（px / 秒）。ほかの人はゆっくり、自分は相手のところへ少し急いで */
 export const WANDER_SPEED = 34;
@@ -349,7 +350,7 @@ export function bubbleText(event: NDKEvent, nameOf: (pubkey: string) => string, 
     if (s.type === "text") text += s.text;
     else if (s.type === "hashtag") text += `#${s.tag}`;
     else if (s.type === "mention") text += `@${nameOf(s.pubkey)}`;
-    else if (s.type === "link") text += `🔗${hostOf(s.url)} `;
+    else if (s.type === "link") text += `🔗${hostLabel(s.url)} `;
     else if (s.type === "image") image ??= s.url;
     else if (s.type === "video") text += "🎬 ";
     else if (s.type === "note" || s.type === "address") text += "［引用］";
@@ -369,14 +370,6 @@ export function bubbleText(event: NDKEvent, nameOf: (pubkey: string) => string, 
       ? !event.tags.some((t) => t[0] === "k" && t[1] === "34550")
       : event.tags.some((t) => t[0] === "e" && t[3] !== "mention");
   return { text, image, reply };
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
 }
 
 /** 吹き出しの古さ：新しい（1 時間まで）・少し前（6 時間まで）・前のもの */

@@ -6,6 +6,7 @@ import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
 import { desktop } from "@/lib/desktop";
+import { fetchNoRedirect } from "@/lib/safeFetch";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
@@ -303,7 +304,7 @@ const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
  */
 export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }, maxBytes = MAX_ENCRYPTED_BYTES): Promise<Uint8Array> {
   // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）
-  const res = await fetch(file.url, { redirect: "error" });
+  const res = await fetchNoRedirect(file.url);
   if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
   if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("大きすぎます");
   const cipher = new Uint8Array(await res.arrayBuffer());
