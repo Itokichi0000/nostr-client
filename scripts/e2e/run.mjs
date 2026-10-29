@@ -2840,9 +2840,25 @@ test("DM：パソコンでは吹き出しにマウスを乗せるとボタンが
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
   await page.goto(`${BASE}/dm/${friend.pk}`);
   await until(() => visible(page, "スタンプちょうだい"), "届いた DM が出ない", 15_000);
+  // 写真が出るのを待ってから（あとから写真が出ると、会話が上へずれて、マウスの下が写真の吹き出しに替わる）
+  const photo = page.getByLabel(/暗号化された写真。タップで拡大/).first();
+  await until(async () => (await photo.count()) > 0, "相手の写真が出ない", 15_000);
+  await sleep(800);
   // マウスを乗せると、リアクション・スタンプのボタンが出る
-  await page.getByLabel(/：スタンプちょうだい$/).first().hover();
-  await page.getByLabel("リアクション・スタンプ・コピー").first().click();
+  const bubble = page.getByLabel(/：スタンプちょうだい$/).first();
+  await bubble.hover();
+  // 出たボタンのうち、乗せた吹き出しのそばのもの（写真の吹き出しのボタンが残っていることがある）
+  const at = await bubble.boundingBox();
+  const buttons = page.getByLabel("リアクション・スタンプ・コピー");
+  await buttons.first().waitFor();
+  let best = null;
+  for (const b of await buttons.all()) {
+    const box = await b.boundingBox();
+    if (!box) continue;
+    const d = Math.abs(box.y + box.height / 2 - (at.y + at.height / 2));
+    if (!best || d < best.d) best = { b, d };
+  }
+  await best.b.click();
   if (process.env.E2E_SHOTS) {
     await sleep(500);
     await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-stamp-menu.png") });
@@ -2857,8 +2873,6 @@ test("DM：パソコンでは吹き出しにマウスを乗せるとボタンが
     20_000,
   );
   // 相手の写真をコピーする
-  const photo = page.getByLabel(/暗号化された写真。タップで拡大/).first();
-  await until(async () => (await photo.count()) > 0, "相手の写真が出ない", 15_000);
   await photo.click({ delay: 700 });
   await page.getByText("画像をコピー", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "画像をコピーしました"), "画像をコピーしたと出ない");
