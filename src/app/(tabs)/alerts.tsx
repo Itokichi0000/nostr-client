@@ -22,25 +22,28 @@ import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import {
+  alertSilenced,
   markAlertsSeen,
   refreshAlerts,
+  useAlertSilencer,
   useAlertsStore,
   useNewAlertCount,
   type AlertItem,
   type AlertType,
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
-import { useMutedPubkeys } from "@/nostr/mute";
+import { openAlertMenu } from "@/components/note/threadMute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 
-type Filter = "all" | "like" | "reply" | "zap" | "keyword";
+type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "all", label: "すべて", icon: "bell" },
   { id: "reply", label: "返信・メンション", icon: "reply" },
   { id: "like", label: "リアクション", icon: "smile" },
   { id: "zap", label: "Zap", icon: "zap" },
   { id: "keyword", label: "言葉", icon: "search" },
+  { id: "post", label: "投稿", icon: "bell" },
 ];
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
@@ -51,6 +54,7 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   mention: { icon: "at", bg: "#8a5cf6" },
   quote: { icon: "quote", bg: "#8a5cf6" },
   keyword: { icon: "search", bg: "#ff8a3d" },
+  post: { icon: "bell", bg: "#17a2b8" },
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -111,6 +115,8 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             ? "が引用"
             : item.type === "keyword"
               ? `が「${item.word ?? ""}」について`
+            : item.type === "post"
+              ? "が投稿しました"
             : item.type === "reply"
               ? "が返信"
               : "がメンション";
@@ -131,6 +137,9 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
     <Pressable
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
+      onLongPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
+      delayLongPress={400}
+      accessibilityHint="長押しで、この会話の通知を切る・ミュート"
       className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
       style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
       accessibilityRole="button"
@@ -175,10 +184,10 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             {item.text ? `「${item.text}」` : ""}
           </Txt>
         ) : null}
-        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" ? (
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" ? (
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
         ) : null}
-        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" ? <TargetQuote id={item.targetId} /> : null}
+        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" ? <TargetQuote id={item.targetId} /> : null}
       </View>
     </Pressable>
   );
@@ -212,11 +221,17 @@ export default function AlertsScreen() {
   const ready = useAlertsStore((s) => s.ready);
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const newCount = useNewAlertCount();
-  const muted = useMutedPubkeys();
+  const silence = useAlertSilencer();
+  const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
   const [filter, setFilter] = useState<Filter>("all");
   // 「言葉」の絞り込みは、キーワード通知を使っているときだけ出す
   const hasWords = usePrefs((s) => s.alertWords.length > 0);
-  const filters = useMemo(() => FILTERS.filter((f) => f.id !== "keyword" || hasWords), [hasWords]);
+  // 「投稿」の絞り込みは、投稿を知らせる人がいるときだけ出す
+  const hasPostAlerts = usePrefs((s) => s.postAlerts.length > 0);
+  const filters = useMemo(
+    () => FILTERS.filter((f) => (f.id !== "keyword" || hasWords) && (f.id !== "post" || hasPostAlerts)),
+    [hasWords, hasPostAlerts],
+  );
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
@@ -235,12 +250,12 @@ export default function AlertsScreen() {
   const list = useMemo(
     () =>
       Object.values(items)
-        .filter((i) => !i.actors.every((a) => muted.has(a)))
+        .filter((i) => !alertSilenced(i, silence))
         .filter((i) =>
           filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
         )
         .sort((a, b) => b.createdAt - a.createdAt),
-    [items, filter, muted],
+    [items, filter, silence],
   );
 
   // まとまりの最初の通知の上に、見出しを出す
@@ -278,6 +293,20 @@ export default function AlertsScreen() {
                 onPress={() => setFilter(f.id)}
               />
             ))}
+            <View className="mx-[2px] my-[6px] w-px bg-line" />
+            {/* X の「フォローしている人から」：知らない人の反応・返信を出さない（Zap は残す） */}
+            <Button
+              label="フォロー中だけ"
+              icon="users"
+              size="sm"
+              variant={followingOnly ? "selected" : "outline"}
+              accessibilityLabel={followingOnly ? "フォローしている人からの通知だけを出しています。押すと全部出す" : "フォローしている人からの通知だけにする"}
+              accessibilityState={{ selected: followingOnly }}
+              onPress={() => {
+                usePrefs.getState().setAlertsFollowingOnly(!followingOnly);
+                toast(followingOnly ? "すべての人からの通知を出します" : "フォローしている人からの通知だけにしました（Zap は出します）");
+              }}
+            />
           </ScrollView>
         </FadeEdge>
         <DashedLine />
@@ -343,7 +372,9 @@ export default function AlertsScreen() {
                     body={
                       filter === "keyword"
                         ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
-                        : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                        : filter === "post"
+                          ? "プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます"
+                          : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
                     }
                     action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
                   />

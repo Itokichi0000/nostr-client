@@ -22,6 +22,7 @@ import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { threadMuteItem } from "./threadMute";
 
 /** 失敗したら知らせる、送信系の操作 */
 export function runAction(fn: () => Promise<void>, done: string | null, kind: "sent" | "zap" = "sent") {
@@ -49,6 +50,37 @@ export function explainReadonly() {
       { text: "ログインし直す", onPress: () => router.push("/account-add") },
     ],
   );
+}
+
+/** ミュートする期間（X と同じ。期限が来たら自動で外す） */
+const MUTE_SPANS: { label: string; seconds: number | null }[] = [
+  { label: "24 時間", seconds: 86400 },
+  { label: "7 日", seconds: 7 * 86400 },
+  { label: "30 日", seconds: 30 * 86400 },
+  { label: "ずっと", seconds: null },
+];
+
+/** 人をミュートする期間を選ぶ（この端末だけのミュート） */
+export function openMuteMenu(pubkey: string, name: string) {
+  openSheet({
+    title: `${name} をミュートする期間`,
+    items: MUTE_SPANS.map((span) => ({
+      label: span.label,
+      icon: span.seconds ? ("clock" as const) : ("mute" as const),
+      tone: span.seconds ? undefined : ("hot" as const),
+      hint: span.seconds ? "過ぎたら自動で解除します" : "自分で解除するまで",
+      onPress: () => {
+        mute(pubkey, span.seconds ? Math.floor(Date.now() / 1000) + span.seconds : undefined);
+        toast(span.seconds ? `${span.label} ミュートしました` : "ミュートしました");
+      },
+    })),
+  });
+}
+
+/** 投稿を DM で送る画面を開く（X の「ダイレクトメッセージで送る」） */
+export function shareToDm(event: NDKEvent) {
+  if (!ndk.signer) return explainReadonly();
+  router.push({ pathname: "/dm-share", params: { note: event.id, ref: event.encode(), author: event.pubkey } });
 }
 
 export function noteLink(event: NDKEvent): string {
@@ -100,6 +132,12 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
       },
       { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
+      {
+        label: "DM で送る",
+        icon: "send",
+        hint: "この投稿を会話に送ります。相手の DM では中身ごとカードで出ます",
+        onPress: () => shareToDm(event),
+      },
       { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
     );
     if (event.kind === 1)
@@ -128,7 +166,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
   items.push({
     label: "反応した人を見る",
     icon: "heart",
-    hint: "いいね・リポスト・Zap した人",
+    hint: "いいね・リポスト・引用・Zap した人",
     onPress: () => router.push(`/reactions/${event.id}`),
   });
   items.push({
@@ -189,6 +227,8 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         openUrl(`https://translate.google.com/?sl=auto&tl=ja&op=translate&text=${encodeURIComponent(event.content.slice(0, 4000))}`),
     },
   );
+  // 会話の通知を切る（自分の投稿がたくさん反応をもらっているときなど）。ログインしているときだけ
+  if (me) items.push(threadMuteItem(event));
   if (!mine) {
     items.push(
       { label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) },
@@ -196,13 +236,9 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
         icon: "mute",
         tone: muted ? "fg" : "hot",
-        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ）",
+        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ。期間を選べます）",
         onPress: () => {
-          if (!muted) {
-            mute(event.pubkey);
-            toast("ミュートしました");
-            return;
-          }
+          if (!muted) return openMuteMenu(event.pubkey, authorName);
           unmute(event.pubkey)
             .then(() => toast("ミュートを解除しました"))
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));

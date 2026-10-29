@@ -1,5 +1,5 @@
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -18,6 +18,9 @@ import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
+import { useKnownFollowers } from "@/nostr/knownFollowers";
+import { usePreloadProfiles } from "@/nostr/directory";
+import { closePersonNote, MAX_NOTE, openPersonNote, savePersonNote, usePersonNote, usePersonNotes } from "@/lib/personNotes";
 import { useLikedNoteIds } from "@/nostr/likes";
 import { useStoryRings } from "@/nostr/stories";
 import { fetchStatus, useStatus } from "@/nostr/status";
@@ -26,6 +29,7 @@ import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
+import { Avatar } from "./Avatar";
 import { Diary } from "./Diary";
 import { Loading } from "./Cursor";
 import { FeedTabs } from "./home/FeedTabs";
@@ -39,7 +43,9 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { toast } from "./overlay/Toast";
-import { Txt } from "./Txt";
+import { BodyText, Txt } from "./Txt";
+import { TextField } from "./TextField";
+import { Button } from "./Button";
 import { ListGuard } from "@/components/ListGuard";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -185,6 +191,106 @@ export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekl
           <Path d="M0 142 Q160 130 390 144 V150 H0Z" fill={colors.panel} />
         </Svg>
       )}
+    </Pressable>
+  );
+}
+
+/** 自分だけのメモ（Mastodon の個人用メモ）。あるときだけ出し、押すと書き直す。書く欄は「⋯」→「メモを書く」でも開く */
+function PersonNoteCard({ pubkey }: { pubkey: string }) {
+  const note = usePersonNote(pubkey);
+  const editing = usePersonNotes((s) => s.editing === pubkey);
+  const [draft, setDraft] = useState("");
+  const [wasEditing, setWasEditing] = useState(false);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) setDraft(note);
+  }
+  if (editing)
+    return (
+      <View className="gap-[8px] rounded-[14px] border border-accent/40 bg-soft px-[12px] py-[10px]">
+        <View className="flex-row items-center gap-[6px]">
+          <Icon name="edit" size={13} tone="accent" />
+          <Txt tone="accent" className="flex-1 text-[12px] font-bold">
+            自分だけのメモ（相手には見えません）
+          </Txt>
+          <Txt tone="sub" className="text-[11px]">
+            {draft.length} / {MAX_NOTE}
+          </Txt>
+        </View>
+        <TextField
+          value={draft}
+          onChangeText={(t) => setDraft(t.slice(0, MAX_NOTE))}
+          placeholder="どこで知り合ったか・呼び方など"
+          accessibilityLabel="自分だけのメモ"
+          multiline
+          autoFocus
+        />
+        <View className="flex-row justify-end gap-[8px]">
+          <Button size="sm" label="やめる" onPress={closePersonNote} />
+          <Button
+            size="sm"
+            variant="primary"
+            icon="check"
+            label="メモを残す"
+            onPress={() => {
+              savePersonNote(pubkey, draft);
+              toast(draft.trim() ? "メモを残しました（この端末だけ）" : "メモを消しました");
+            }}
+          />
+        </View>
+      </View>
+    );
+  if (!note) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`自分だけのメモ：${note}。押すと書き直す`}
+      onPress={() => openPersonNote(pubkey)}
+      className="flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+    >
+      <Icon name="edit" size={13} tone="accent" />
+      <View className="flex-1 gap-[2px]">
+        <Txt tone="accent" className="text-[11px] font-bold">
+          自分だけのメモ
+        </Txt>
+        <BodyText size="sm">{note}</BodyText>
+      </View>
+    </Pressable>
+  );
+}
+
+/** 「〇〇、〇〇 ほか N 人がフォローしています」（自分のフォローの人のうち、この人をフォローしている人）。押すとフォロワーの一覧 */
+function KnownFollowers({ pubkey }: { pubkey: string }) {
+  const me = useAccount((s) => s.pubkey);
+  const follows = useFollows();
+  const people = useKnownFollowers(pubkey, me, follows);
+  const shown = people.slice(0, 3);
+  usePreloadProfiles(shown);
+  const profiles = useUserProfilesStore((s) => s.profiles);
+  if (people.length === 0) return null;
+  const names = people.slice(0, 2).map((p) => displayName(profiles.get(p), p));
+  const rest = people.length - names.length;
+  const text = `${names.join("、")}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ""} がフォローしています`;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
+      onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+      className="flex-row items-center gap-[8px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <View className="flex-row" style={{ width: 20 + (shown.length - 1) * 14 }}>
+        {shown.map((p, i) => (
+          <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
+            <Avatar pubkey={p} size={20} />
+          </View>
+        ))}
+        <View style={{ height: 24 }} />
+      </View>
+      <Txt tone="sub" className="flex-1 text-[12.5px] leading-[17px]" numberOfLines={2}>
+        {text}
+      </Txt>
     </Pressable>
   );
 }
@@ -410,6 +516,8 @@ function ProfileHeader({
         </View>
 
         <View className="mt-[12px] gap-[12px]">
+          {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
+          {isMe ? null : <KnownFollowers pubkey={pubkey} />}
           <TopReactions ids={ids} />
           <PinnedNotes pubkey={pubkey} />
         </View>
@@ -610,6 +718,7 @@ export function ProfileView({
       only={tab === "notes" ? notReply : onlyReply}
       emptyText={tab === "notes" ? "投稿はまだありません" : "返信はまだありません"}
       ignoreMute={reveal}
+      showRepostsOf={pubkey}
     />
   );
 }

@@ -1402,7 +1402,82 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - DM で届いた写真・動画の「保存・共有」（長押しのメニュー・写真を見る画面の下）で、写真に保存できるか
 - 広場の地面（1600×1400 の SVG 1 枚）で、iPhone のメモリが多すぎないか（Xcode のメモリの表示で 100MB を大きく超えるなら、絵を分けるか PNG にする）
 
-### 10-52. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
+### 10-52. 投稿を DM で送る・ほかの SNS の細かい便利機能（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「DM で、Nostr の投稿をそのまま X のように引用できるように」「ほかの SNS にある細かい機能で、より便利になりそうなものをどんどん」。内容は README の「投稿を DM で送る・ほかの SNS の細かい便利機能」。ライブラリは足していない。
+
+- **投稿を DM で送る**（X の「ダイレクトメッセージで送る」）：投稿の「⋯」→「DM で送る」（`noteMenu.tsx` の `shareToDm`）→ `app/dm-share.tsx`。最近の会話とフォローの人から 10 件まで選び、ひとこと添えて送る。本文は「ひとこと＋`nostr:nevent…`」、タグは `["q", id, "", 作者]`。プロフィールの「⋯」→「DM で紹介する」は `nostr:npub…`
+- **DM の吹き出し**：文の中の `nostr:note`・`nevent`・`naddr` は、吹き出しの下にカード（`components/dm/DmCards.tsx` の `DmEmbeds`。投稿は `QuoteCard`、記事は `AddressCard`）。npub・nprofile だけのメッセージはプロフィールのカード。リンクのプレビューは、自分とフォローしている人のメッセージで、設定の「リンクのプレビュー」がオンのときだけ
+- **DM の会話**：「会話の上に固定」（`convPrefs.ts` の `pinnedMsg`・`setPinnedMessage`、端末の中だけ）。開いたときの「ここから未読」の線（`store.ts` の `readMark`）
+- **プロフィール**：「〇〇、〇〇 ほか N 人がフォローしています」（`nostr/knownFollowers.ts`。自分のフォローの人の kind 3 を `#p` で探し、署名を確かめたものだけ数える。10 分おぼえる）
+- **さがす**：最近の検索（`lib/searchHistory.ts`、20 件、端末の中だけ。最後のアカウントのログアウトで消す）
+- **反応した人**：「引用」のタブ（`#q` の kind 1。署名を確かめてから並べる）
+
+同じ不具合を作らないための決まり：
+
+- NIP-17 の rumor では **p タグが宛先**。DM に投稿を載せるとき、作者の p タグを付けない（作者にまで DM が届く）。作者は q タグの 4 つ目に入れる
+- 一覧・返信先・転送に DM のひとことを出すときは、`lib/content.ts` の `readableRefs`（`nostr:nevent1…` の長い文字列を「［投稿］」などにする）
+- 「ここから未読」の位置は、DM を読み込み終わってから（`useDmStore` の `owner` が決まってから）取る。前に取ると、全部が未読に見える
+- 知らない人の DM のリンクは、プレビューを取りに行かない（開いただけで、読んだことが相手のサイトにわかる）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run e2e`。足した自動の確認：「投稿を DM で送る」「ここから未読・会話の上に固定」「フォローしている人がフォローしています」「最近の検索」「引用のタブ」
+
+【要確認】：
+
+- iPhone で、DM の投稿のカードの幅（280）・長押しでメニューが出るか（カードの上でも長押しで返信・転送のメニュー）
+- 「DM で送る」で複数の人に送るとき、Clave・ブラウザ拡張だと人数分の確認が出る。10 件まででよいか
+- ほかのクライアント（Amethyst・0xchat など）で、Noroshi から DM で送った投稿が引用として見えるか（本文の nostr:nevent をカードにするかはそのアプリ次第）
+- 「フォローしている人がフォローしています」は、フォロー 1000 人までを調べる。フォローが多いと出るまで数秒かかる
+
+
+### 10-53. 投稿の通知・期間つきミュート・自分だけのメモ・人を限った検索（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「もっと便利な機能を追加して」。ほかの SNS にある細かい機能を足した。内容は README の「もっと便利に：投稿の通知・期間つきミュート・自分だけのメモ」。ライブラリは足していない。
+
+- **投稿したら知らせる**：`prefs.postAlerts`（50 人まで）。`alerts.ts` の `startPostAlerts`（Services が呼ぶ）が kind 1 を 1 つの購読で聞き、返信（印が mention でない e タグ）を除き、`verifyInSlices` で確かめてから `type: "post"` の通知にする。キーワード通知と同じく、つなぎ直しでは新着の購読だけ作り直す
+- **期間つきミュート**：`prefs.muteUntil`（公開鍵 → 期限の秒）。`mute(pubkey, until)`、`openMuteMenu`（`noteMenu.tsx`）。期限が来たら `sweepExpiredMutes`（Services が 1 分ごと）が外す。NIP-51 のミュート一覧には期限を書けないので、期間つきは端末の中だけ
+- **会話の通知を期間で切る**：`convPrefs.ts` の `mutedUntil`・`setMutedConv(conv, on, until)`・`sweepExpiredConvMutes`、`components/dm/convMuteMenu.ts`
+- **自分だけのメモ**：`lib/personNotes.ts`（`noroshi.personNotes.<自分>`、500 文字・1000 人まで）。リレーに出さない。ログアウト・アカウントを外すときに `forgetPersonNotes`
+- **この人の投稿をさがす**：`/search?author=<公開鍵>`。NIP-50 の search に `authors` を足す
+
+同じ不具合を作らないための決まり：
+
+- 「ミュート」はすぐミュートせず、期間を選ぶシートを開く。自動の確認でミュートするときは「ミュート」のあとに「ずっと」などを押す。プロフィールの「⋯」のラベルは `そのほかの操作（…）` で、中身は増えるので、確認では `/^そのほかの操作（/` で探す
+- 期限つきのものは、期限を過ぎたら見張りが外す。手で解除したときは期限も一緒に消す（`toggleMutedPubkey`）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`。足した自動の確認：「投稿したら知らせる」「ミュートは期間を選べ、24 時間たつと自動で解ける」「会話の通知は期間を選んで切れ、期限が来たら戻る」「自分だけのメモ」「この人の投稿をさがす」
+
+【要確認】：
+
+- 「投稿したら知らせる」は、アプリを開いているあいだだけ（通知サーバーのプッシュには入れていない）。閉じていても知らせてほしいか
+- 投稿の通知をオンにしたとき、その人の 1 日前までの投稿も通知に並ぶ。新しいものだけにしたいか
+- ミュートの期間（24 時間・7 日・30 日・ずっと）と会話の期間（1 時間・8 時間・1 週間・ずっと）でよいか
+
+
+### 10-54. 送信の取り消し・リポストを非表示・会話の通知を切る・フォロー中だけ・おやすみ時間（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「もっと便利な機能を追加して」（2 回目）。ほかの SNS にある細かい機能を足した。内容は README の「もっと便利に：送信の取り消し・会話の通知を切る・おやすみ時間」。ライブラリは足していない。
+
+- **送信の取り消し**：`components/compose/undoSend.ts` の `sendWithUndo`。投稿画面は 1 つだけの投稿（連投・書き直しでない）なら `signNote` で署名だけして閉じ、`UNDO_MS`（5 秒）待って `publishSigned`（`actions.ts`。`publishNote` の署名のあとの部分）で上げる。上がるまで下書きを残し、上がったら `removeDraft`。`prefs.undoSend`（初期はオン）
+- 知らせ（`toast`）にボタンを付けられる：`toast(text, tone, { action: { label, onPress }, ms })`。戻り値の id で `dismissToast(id)`。ボタンのある知らせだけ押せる（`pointerEvents="box-none"`）
+- **リポストを非表示**：`prefs.hideRepostsOf`（500 人まで）。`NoteList` が kind 6・16 を隠す。その人のプロフィールでは隠さない（`showRepostsOf`）
+- **会話の通知を切る**：`prefs.mutedThreads`（300 件まで）。`components/note/threadMute.ts`（`threadRootOf`・`threadMuteItem`・`openAlertMenu`）。通知の `AlertItem.thread`（返信のいちばん上の投稿、NIP-10 の root）・`targetId`・`openId` のどれかが入っていれば出さない
+- **フォロー中だけ**：`prefs.alertsFollowingOnly`。いいね・返信・リポスト・メンション・引用だけに効く（Zap・キーワード・投稿の通知は残す）
+- 出さない通知の判断は `alerts.ts` の `alertSilenced`（ミュート・会話・フォロー中だけ）1 か所。画面は `useAlertSilencer`、音は `silencer()`（フォローは Services が `setAlertFollows` で入れる）。未読の数（`useNewAlertCount`）・Mac の通知（`DesktopIntegration`）も同じもので数える
+- **おやすみ時間**：`prefs.quietHours`（`{ on, from, to }`、時は 0〜23。日をまたいでよい）と `inQuietHours()`。`feedback.alert()`（通知・DM の音と振動）と Mac の通知が見る
+
+同じ不具合を作らないための決まり：
+
+- 通知を一覧・未読の数・音から外す条件を足すときは、`alertSilenced` に足す（画面ごとに別の条件を書かない）
+- 自動の確認（`open`）は prefs に `undoSend: false` を入れている（投稿がすぐリレーに届くように）。送信の取り消しを確かめるときは `open(me, { prefs: { undoSend: true } })`
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run e2e:desktop`。足した自動の確認：「リポストを非表示」「この会話の通知を切る」「フォロー中だけ」「送信の取り消し」「おやすみ時間」
+
+【要確認】：
+
+- 送信の取り消しの 5 秒は長すぎないか。待っているあいだにアプリを閉じると上がらない（下書きに残る）。iPhone でアプリを裏に回しても 5 秒以内なら上がるか
+- 返信も取り消しの対象にしたが、返信はすぐ上げたいか
+- 「この会話の通知を切る」は、会話のいちばん上の投稿への反応と、その会話への返信を止める。会話の中のほかの返信へのいいねは止まらない。それでよいか
+- おやすみ時間は、アプリを開いているあいだの音・振動と Mac の通知だけ。通知サーバー（ntfy）のプッシュは止めない（ntfy アプリ側の「おやすみ」を使う）
+
+### 10-55. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
 
 本人の依頼「このクライアントを Mac に繋いだ Android に入れたい」。10-46 の `scripts/iphone.sh` と同じ形で `scripts/android.sh`（`npm run android:device`）を作った。手順は README の 3-4 章。ライブラリは足していない。
 

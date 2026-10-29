@@ -10,13 +10,14 @@ import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
 import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
-import { refreshAlerts, startAlerts, startKeywordAlerts, stopAlerts } from "./alerts";
+import { refreshAlerts, setAlertFollows, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
-import { setMuteList } from "./mute";
+import { setMuteList, sweepExpiredMutes } from "./mute";
+import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
@@ -86,9 +87,26 @@ export function Services() {
   useEffect(() => {
     if (me) startKeywordAlerts(me, alertWords);
   }, [me, alertWords]);
+  // 投稿したら知らせる人（ベル）が変わったら購読し直す
+  const postAlerts = usePrefs((s) => s.postAlerts);
+  useEffect(() => {
+    if (me) startPostAlerts(me, postAlerts);
+  }, [me, postAlerts]);
+  // 期限つきのミュートは、期限が来たら外す（開いたとき・1 分ごと）
+  useEffect(() => {
+    const sweep = () => {
+      sweepExpiredMutes();
+      sweepExpiredConvMutes();
+    };
+    sweep();
+    const t = setInterval(sweep, 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   // 空の合図（NIP-38）：フォローしている人と自分のいまの様子
   const follows = useFollows();
+  // 通知を「フォローしている人だけ」にしたとき、音を鳴らすかを決めるのに使う
+  useEffect(() => setAlertFollows(follows), [follows]);
   useEffect(() => {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);

@@ -7,7 +7,7 @@ import { Pressable, View } from "react-native";
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
-import { ReactionGlyph } from "@/components/note/NoteRow";
+import { NoteRow, ReactionGlyph } from "@/components/note/NoteRow";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
@@ -15,16 +15,17 @@ import { Window } from "@/components/Window";
 import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { ndk } from "@/nostr/ndk";
+import { verified } from "@/nostr/sigQueue";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 
-type Tab = "like" | "repost" | "zap";
-type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string };
+type Tab = "like" | "repost" | "quote" | "zap";
+type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent };
 
-/** 投稿に反応した人（いいね・リポスト・Zap）の一覧 */
+/** 投稿に反応した人（いいね・リポスト・引用・Zap）の一覧。引用は X の「引用」のように、引用した投稿ごと出す */
 export default function ReactionsScreen() {
   const { colors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,8 +56,39 @@ export default function ReactionsScreen() {
     };
   }, [id]);
 
+  // 引用（q タグでこの投稿を指す kind 1。NIP-18）。投稿の中身を出すので、署名を確かめてから並べる
+  const [quotes, setQuotes] = useState<NDKEvent[]>([]);
+  useEffect(() => {
+    if (!id) return;
+    const map = new Map<string, NDKEvent>();
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = ndk.subscribe(
+      { kinds: [NDKKind.Text], "#q": [id], limit: 200 },
+      {
+        closeOnEose: true,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (e) => {
+          if (map.has(e.id) || !e.tags.some((t) => t[0] === "q" && t[1] === id)) return;
+          void verified(e).then((ok) => {
+            if (!ok || stopped || map.has(e.id)) return;
+            map.set(e.id, e);
+            if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
+          });
+        },
+      },
+    );
+    return () => {
+      stopped = true;
+      sub.stop();
+      if (timer) clearTimeout(timer);
+    };
+  }, [id]);
+
   const rows = useMemo(() => {
-    const out: Record<Tab, Row[]> = { like: [], repost: [], zap: [] };
+    const out: Record<Tab, Row[]> = { like: [], repost: [], quote: [], zap: [] };
+    for (const e of [...quotes].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)))
+      out.quote.push({ key: e.id, pubkey: e.pubkey, at: e.created_at ?? 0, event: e });
     const seen = new Set<string>();
     for (const e of [...events].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))) {
       // 返信へのいいねは、返信先（スレッドの元）の e タグも持っている。反応した先は最後の e タグ（NIP-25）
@@ -81,12 +113,13 @@ export default function ReactionsScreen() {
     }
     out.zap.sort((a, b) => (b.sats ?? 0) - (a.sats ?? 0));
     return out;
-  }, [events, id]);
+  }, [events, quotes, id]);
 
   const total = rows.zap.reduce((n, r) => n + (r.sats ?? 0), 0);
   const tabs: { id: Tab; label: string }[] = [
     { id: "like", label: `いいね ${rows.like.length}` },
     { id: "repost", label: `リポスト ${rows.repost.length}` },
+    { id: "quote", label: `引用 ${rows.quote.length}` },
     // 人数で並べる（金額の合計は見出しに出す）
     { id: "zap", label: `Zap ${rows.zap.length}` },
   ];
@@ -119,41 +152,46 @@ export default function ReactionsScreen() {
           data={rows[tab]}
           keyExtractor={(r) => r.key}
           ItemSeparatorComponent={DashedLine}
-          renderItem={({ item }) => (
-            <PersonRow
-              pubkey={item.pubkey}
-              sub={
-                item.comment ? (
-                  <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-                    「{item.comment}」
-                  </Txt>
-                ) : undefined
-              }
-              right={
-                tab === "like" && item.label ? (
-                  <ReactionGlyph label={item.label} url={item.url} size={20} />
-                ) : tab === "zap" ? (
-                  <View className="flex-row items-center gap-[4px]">
-                    <Icon name="zap-filled" size={16} tone="accent" />
-                    <Txt
-                      round
-                      tone="accent"
-                      className="text-[24px]"
-                      style={{
-                        textShadowColor: colors.deep,
-                        textShadowOffset: { width: 2, height: 2 },
-                        textShadowRadius: 0,
-                      }}
-                    >
-                      {formatNumber(item.sats ?? 0)}
+          getItemType={() => tab}
+          renderItem={({ item }) =>
+            item.event ? (
+              <NoteRow event={item.event} />
+            ) : (
+              <PersonRow
+                pubkey={item.pubkey}
+                sub={
+                  item.comment ? (
+                    <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+                      「{item.comment}」
                     </Txt>
-                  </View>
-                ) : (
-                  <Icon name="repost" size={16} tone="sub" />
-                )
-              }
-            />
-          )}
+                  ) : undefined
+                }
+                right={
+                  tab === "like" && item.label ? (
+                    <ReactionGlyph label={item.label} url={item.url} size={20} />
+                  ) : tab === "zap" ? (
+                    <View className="flex-row items-center gap-[4px]">
+                      <Icon name="zap-filled" size={16} tone="accent" />
+                      <Txt
+                        round
+                        tone="accent"
+                        className="text-[24px]"
+                        style={{
+                          textShadowColor: colors.deep,
+                          textShadowOffset: { width: 2, height: 2 },
+                          textShadowRadius: 0,
+                        }}
+                      >
+                        {formatNumber(item.sats ?? 0)}
+                      </Txt>
+                    </View>
+                  ) : (
+                    <Icon name="repost" size={16} tone="sub" />
+                  )
+                }
+              />
+            )
+          }
           ListEmptyComponent={
             <View className="p-[12px]">
               {eose ? (

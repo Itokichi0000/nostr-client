@@ -344,7 +344,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
   });
   await ctx.addInitScript(
     ([p]) => {
-      if (p && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 }));
+      // 送信の取り消し（5 秒待ってから上げる）は、確かめるテストのほかでは切っておく（投稿がすぐリレーに届くように）
+      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, ...(p ?? {}) }, version: 1 }));
       // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
       if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
@@ -960,8 +961,9 @@ test("ミュートした人のプロフィールでは投稿を隠し、「表�
   await page.goto(`${BASE}/user/${other.pk}`);
   await until(() => visible(page, "うるさい投稿"), "投稿が出ない");
   // ミュートは「⋯」の中
-  await page.getByLabel(/^そのほかの操作（ミュート/).filter({ visible: true }).first().click();
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
   await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("ずっと", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートしても投稿が見えたまま");
   await page.getByText("表示する", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "うるさい投稿"), "「表示する」で投稿が出ない");
@@ -981,8 +983,9 @@ test("隠れた通知の一覧が減っても、エラーの画面にならな�
   // 画面の中で移る（page.goto だと読み直しになり、通知の一覧が作り直される）
   await page.getByText("e2e-hs-c", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "今週の投稿"), "プロフィールが開かない");
-  await page.getByLabel(/^そのほかの操作（ミュート/).filter({ visible: true }).first().click();
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
   await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("ずっと", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートできない");
   await sleep(1500);
   if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("隠れた通知の一覧が減って、エラーの画面になった");
@@ -2018,6 +2021,361 @@ test("DM：ふつうのメッセージアプリと同じく、ダブルタップ
   await until(() => visible(page, "ダブルタップしてね"), "会話が出ない", 15_000);
   if (await visible(page, "これは消すもの")) throw new Error("開き直すと、消したメッセージがまた出る");
   await until(async () => (await page.getByLabel("メッセージ", { exact: true }).inputValue()) === "書きかけの文", "書きかけ（下書き）が残っていない");
+  return page;
+});
+
+test("DM：投稿を「DM で送る」で会話に送れ、届いた投稿・プロフィールは中身ごとカードで出る（X の DM 共有）", async () => {
+  const me = user("e2e-dmshare-me");
+  const friend = user("e2e-dmshare-friend");
+  const author = user("e2e-dmshare-author");
+  await profile(friend);
+  await profile(author);
+  const post = await note(author, "DM で共有する投稿の本文", 120);
+  // 最近の会話に friend がいる
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "やあ", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  await until(async () => (await page.getByLabel(new RegExp(`^${friend.name}(、未読|。)`)).count()) > 0, "一覧が出ない", 15_000);
+  // 投稿の「⋯」→「DM で送る」→ 相手を選び、ひとこと添えて送る
+  await page.goto(`${BASE}/thread/${post.id}`);
+  await until(() => visible(page, "DM で共有する投稿の本文"), "投稿が出ない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("DM で送る", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.getByLabel("添えるひとこと").isVisible(), "DM で送る画面が開かない");
+  await page.getByLabel("添えるひとこと").fill("これ見て！");
+  await page.getByRole("checkbox", { name: friend.name, exact: true }).first().click();
+  await page.getByRole("button", { name: "送る", exact: true }).click();
+  let sent;
+  await until(
+    async () => {
+      sent = (await rumorsFor(friend, (r) => r.kind === 14 && r.pubkey === me.pk && r.content.startsWith("これ見て！")))[0];
+      return !!sent;
+    },
+    "DM で送った投稿が相手に届かない",
+    15_000,
+  );
+  const ref = sent.content.match(/nostr:(nevent1[0-9a-z]+|note1[0-9a-z]+)/)?.[1];
+  if (!ref || nip19.decode(ref).data.id !== post.id && nip19.decode(ref).data !== post.id) throw new Error(`送った DM に投稿の参照がない：${sent.content}`);
+  if (!sent.tags.some((t) => t[0] === "q" && t[1] === post.id)) throw new Error("送った DM に q タグ（引用）がない");
+  if (sent.tags.some((t) => t[0] === "p" && t[1] === author.pk)) throw new Error("投稿の作者が DM の宛先（p タグ）に入っている");
+  // 自分の会話では、投稿が中身ごとカードで出る（「[投稿]」の文字ではなく）
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "DM で共有する投稿の本文"), "送った投稿がカードで出ない", 15_000);
+  if (await visible(page, "[投稿]")) throw new Error("投稿の参照が「[投稿]」のまま出ている");
+  await until(() => visible(page, "これ見て！"), "添えたひとことが出ない");
+  // 相手から届いたプロフィールだけのメッセージは、プロフィールのカード
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now(), content: `nostr:${nip19.npubEncode(author.pk)}`, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await until(() => visible(page, "プロフィールを見る ›"), "プロフィールのカードが出ない", 15_000);
+  // 一覧の最後の 1 行は、長い nostr: の文字列ではなく「［プロフィール］」
+  await page.goto(`${BASE}/dm`);
+  await until(() => visible(page, "［プロフィール］"), "一覧の最後のひとことに参照の文字列が出ている", 15_000);
+  return page;
+});
+
+test("DM：開くと「ここから未読」の線が出て、メッセージを会話の上に固定できる（開き直しても残る）", async () => {
+  const me = user("e2e-dmpin-me");
+  const friend = user("e2e-dmpin-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600, content: "前に読んだメッセージ", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "前に読んだメッセージ"), "届いた DM が出ない", 15_000);
+  if (await visible(page, "ここから未読")) throw new Error("読んだメッセージしかないのに「ここから未読」が出る");
+  await page.goto(`${BASE}/dm`);
+  await sleep(500);
+  // 一覧にいるあいだに新しく届く
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() + 1, content: "待ち合わせは駅の北口で", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() + 2, content: "よろしく", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await until(async () => (await page.getByLabel(new RegExp(`^${friend.name}、未読`)).count()) > 0, "新しい DM が未読にならない", 15_000);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "待ち合わせは駅の北口で"), "新しい DM が出ない", 15_000);
+  await until(() => visible(page, "ここから未読"), "「ここから未読」の線が出ない");
+  // 長押し →「会話の上に固定」
+  await page.getByLabel(/：待ち合わせは駅の北口で$/).first().click({ delay: 700 });
+  await page.getByText("会話の上に固定", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "固定したメッセージ"), "固定したメッセージが上に出ない");
+  await page.reload();
+  await until(() => visible(page, "固定したメッセージ"), "開き直すと固定が消えている", 15_000);
+  // 開き直したら読んだので、もう線は出ない
+  if (await visible(page, "ここから未読")) throw new Error("読んだあと開き直しても「ここから未読」が出る");
+  await page.getByLabel("固定を外す", { exact: true }).click();
+  await until(async () => !(await visible(page, "固定したメッセージ")), "固定を外せない");
+  return page;
+});
+
+test("プロフィールに「フォローしている 〇〇 さんほか N 人がフォローしています」が出る（X・Instagram）", async () => {
+  const me = user("e2e-known-me");
+  const target = user("e2e-known-target");
+  const a = user("e2e-known-a");
+  const b = user("e2e-known-b");
+  const stranger = user("e2e-known-stranger");
+  for (const u of [target, a, b, stranger]) await profile(u);
+  await contacts(me, [a, b]);
+  await contacts(a, [target]);
+  await contacts(b, [target]);
+  // フォローしていない人がフォローしていても数えない
+  await contacts(stranger, [target]);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${target.pk}`);
+  await until(() => visible(page, "がフォローしています"), "フォローしている人がフォローしていることが出ない", 15_000);
+  const labelNow = () => page.getByLabel(/^あなたがフォローしている /).first().getAttribute("aria-label");
+  await until(async () => {
+    const l = await labelNow();
+    return l.includes(a.name) && l.includes(b.name);
+  }, "フォローしている人の名前が出ない", 15_000);
+  const label = await labelNow();
+  if (label.includes(stranger.name) || label.includes("ほか")) throw new Error(`フォローしていない人まで数えている：${label}`);
+  return page;
+});
+
+test("反応した人：X と同じく「引用」のタブに、その投稿を引用した投稿が出る", async () => {
+  const me = user("e2e-quotes-me");
+  const quoter = user("e2e-quotes-quoter");
+  await profile(quoter);
+  const post = await note(me, "引用される投稿", 120);
+  await publish(quoter, { kind: 1, created_at: now() - 60, content: `いい話 nostr:${nip19.noteEncode(post.id)}`, tags: [["q", post.id, "", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/reactions/${post.id}`);
+  await until(() => visible(page, "引用 1"), "引用のタブに数が出ない", 15_000);
+  await page.getByRole("tab", { name: "引用 1" }).click();
+  await until(() => visible(page, "いい話"), "引用した投稿が出ない");
+  return page;
+});
+
+test("さがす：最近の検索が残り、押すともう一度さがせ、✕ で消せる", async () => {
+  const me = user("e2e-history");
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  await page.getByLabel("検索する言葉").fill("のろしの言葉");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "さがせない");
+  await page.goto(`${BASE}/search`);
+  await until(() => visible(page, "最近の検索"), "最近の検索が出ない");
+  await page.getByLabel("「のろしの言葉」をもう一度さがす").click();
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "最近の検索からさがし直せない");
+  await page.goto(`${BASE}/search`);
+  await page.getByLabel("「のろしの言葉」を最近の検索から消す").click();
+  await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
+test("プロフィール：「投稿したら知らせる」にすると、その人の新しい投稿が通知に出る（返信は出さない）", async () => {
+  const me = user("e2e-bell-me");
+  const author = user("e2e-bell-author");
+  await profile(author);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${author.pk}`);
+  await until(() => visible(page, author.name), "プロフィールが開かない");
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("投稿したら知らせる", { exact: true }).filter({ visible: true }).first().click();
+  const other = await note(user("e2e-bell-other"), "よその投稿", 30);
+  await publish(author, { kind: 1, created_at: now(), content: "返信なので知らせない", tags: [["e", other.id, RELAY, "root"]] });
+  await publish(author, { kind: 1, created_at: now(), content: "新しい投稿です", tags: [] });
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "新しい投稿です"), "知らせると決めた人の投稿が、通知に出ない", 15_000);
+  await until(() => visible(page, "が投稿しました"), "「が投稿しました」が出ない");
+  if (await visible(page, "返信なので知らせない")) throw new Error("返信まで投稿の通知に出た");
+  await page.getByRole("button", { name: "投稿", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "新しい投稿です"), "「投稿」で絞ると出ない");
+  return page;
+});
+
+test("ミュートは期間を選べ、24 時間たつと自動で解ける", async () => {
+  const me = user("e2e-mute24-me");
+  const other = user("e2e-mute24-other");
+  await profile(other);
+  await note(other, "しばらく静かに", 60);
+  const page = await open(me, { clock: true });
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, "しばらく静かに"), "投稿が出ない");
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("24 時間", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "ミュート中なので投稿を隠しています"), "ミュートしても投稿が見えたまま");
+  // 25 時間進めて、見張り（1 分ごと）を動かす
+  await page.clock.setSystemTime(Date.now() + 25 * 3600_000);
+  await page.clock.runFor(61_000);
+  await until(async () => !(await visible(page, "ミュート中なので投稿を隠しています")), "期限を過ぎてもミュートが解けない", 15_000);
+  await until(() => visible(page, "しばらく静かに"), "ミュートが解けても投稿が出ない");
+  return page;
+});
+
+test("DM：会話の通知は期間を選んで切れ、期限が来たら戻る", async () => {
+  const me = user("e2e-convmute-me");
+  const friend = user("e2e-convmute-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "通知のテスト", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me, { clock: true });
+  await page.goto(`${BASE}/dm`);
+  await until(() => visible(page, "通知のテスト"), "届いた DM が一覧に出ない", 15_000);
+  const row = () => page.getByLabel(new RegExp(`^${friend.name}(、未読|。)`)).filter({ visible: true }).first();
+  await row().click({ delay: 800 });
+  await page.getByText("通知を切る", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("1 時間", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "1 時間 通知を切りました"), "期間を選んで通知を切れない");
+  await row().click({ delay: 800 });
+  await until(() => visible(page, "通知を入れる"), "通知を切ったのに、メニューが「通知を入れる」にならない");
+  await page.keyboard.press("Escape");
+  await until(async () => !(await visible(page, "通知を入れる")), "メニューが閉じない");
+  await page.clock.setSystemTime(Date.now() + 2 * 3600_000);
+  await page.clock.runFor(61_000);
+  await sleep(500);
+  await row().click({ delay: 800 });
+  await until(() => visible(page, "通知を切る"), "期限を過ぎても会話の通知が切れたまま");
+  return page;
+});
+
+test("プロフィール：自分だけのメモを残せ、開き直しても残る", async () => {
+  const me = user("e2e-pnote-me");
+  const other = user("e2e-pnote-other");
+  await profile(other);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, other.name), "プロフィールが開かない");
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("メモを書く（自分だけ）", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByLabel("自分だけのメモ", { exact: true }).fill("勉強会で会った人");
+  await page.getByText("メモを残す", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "勉強会で会った人"), "残したメモが出ない");
+  await page.reload();
+  await until(() => visible(page, "勉強会で会った人"), "開き直すとメモが消える", 15_000);
+  // 空にして残すと消える
+  await page.getByLabel(/^自分だけのメモ：/).first().click();
+  await page.getByLabel("自分だけのメモ", { exact: true }).fill("");
+  await page.getByText("メモを残す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "勉強会で会った人")), "空にしてもメモが残る");
+  return page;
+});
+
+test("プロフィール：「この人の投稿をさがす」で、その人の投稿の中だけをさがせる", async () => {
+  const me = user("e2e-authsearch-me");
+  const author = user("e2e-authsearch-author");
+  const other = user("e2e-authsearch-other");
+  await Promise.all([profile(author), profile(other)]);
+  await note(author, "あの人のりんごの話", 120);
+  await note(other, "ほかの人のりんごの話", 100);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${author.pk}`);
+  await until(() => visible(page, "あの人のりんごの話"), "プロフィールに投稿が出ない");
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("この人の投稿をさがす", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "の投稿の中"), "さがす画面に、人を限った印が出ない");
+  await page.getByLabel("検索する言葉").fill("りんご");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "あの人のりんごの話"), "その人の投稿が見つからない", 15_000);
+  await sleep(1500);
+  if (await visible(page, "ほかの人のりんごの話")) throw new Error("ほかの人の投稿まで出た");
+  // ✕ で人を限らずにさがす
+  await page.getByLabel("人を限らずにさがす").click();
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "ほかの人のりんごの話"), "人の限りを外しても、ほかの人の投稿が出ない", 15_000);
+  return page;
+});
+
+test("プロフィール：「リポストを非表示」にすると、その人のリポストだけがタイムラインから消える（投稿は出る）", async () => {
+  const me = user("e2e-hiderp-me");
+  const b = user("e2e-hiderp-b");
+  const c = user("e2e-hiderp-c");
+  await Promise.all([profile(b), profile(c)]);
+  await contacts(me, [b]);
+  const old = await note(c, "回ってきた投稿", 600);
+  await publish(b, { kind: 6, created_at: now() - 60, content: JSON.stringify(old), tags: [["e", old.id, RELAY], ["p", c.pk]] });
+  await note(b, "本人の投稿", 30);
+  const page = await open(me);
+  await until(async () => (await visible(page, "回ってきた投稿")) && (await visible(page, "本人の投稿")), "リポストと投稿がホームに出ない", 15_000);
+  await page.goto(`${BASE}/user/${b.pk}`);
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("リポストを非表示", { exact: true }).filter({ visible: true }).first().click();
+  await page.goto(BASE);
+  await until(() => visible(page, "本人の投稿"), "その人の投稿まで消えた", 15_000);
+  await sleep(1500);
+  if (await visible(page, "回ってきた投稿")) throw new Error("リポストを非表示にしても、ホームにリポストが出る");
+  return page;
+});
+
+test("通知：長押しで「この会話の通知を切る」と、その会話への返信が出なくなる（ほかの会話は出る）", async () => {
+  const me = user("e2e-threadmute-me");
+  const r1 = user("e2e-threadmute-r1");
+  const r2 = user("e2e-threadmute-r2");
+  await Promise.all([profile(r1), profile(r2)]);
+  const busy = await note(me, "にぎやかな投稿", 600);
+  const quiet = await note(me, "しずかな投稿", 500);
+  await publish(r1, { kind: 1, created_at: now() - 120, content: "にぎやかへの返信 1", tags: [["e", busy.id, RELAY, "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "にぎやかへの返信 1"), "返信の通知が出ない", 15_000);
+  await page.getByLabel(/にぎやかへの返信 1/).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("この会話の通知を切る", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "にぎやかへの返信 1")), "会話の通知を切っても、返信が残っている");
+  await publish(r2, { kind: 1, created_at: now(), content: "にぎやかへの返信 2", tags: [["e", busy.id, RELAY, "root"], ["p", me.pk]] });
+  await publish(r2, { kind: 1, created_at: now(), content: "しずかへの返信", tags: [["e", quiet.id, RELAY, "root"], ["p", me.pk]] });
+  await until(() => visible(page, "しずかへの返信"), "ほかの会話の返信まで出なくなった", 15_000);
+  if (await visible(page, "にぎやかへの返信 2")) throw new Error("通知を切った会話に新しく来た返信が出る");
+  // 設定から戻せる
+  await page.goto(`${BASE}/settings?section=alerts`);
+  await until(() => visible(page, "通知を切った会話：1 件"), "設定に切った会話の数が出ない");
+  await page.getByText("すべて戻す", { exact: true }).click();
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "にぎやかへの返信 2"), "会話の通知を戻しても出ない", 15_000);
+  return page;
+});
+
+test("通知：「フォロー中だけ」にすると、フォローしていない人の返信を出さない", async () => {
+  const me = user("e2e-fonly-me");
+  const friend = user("e2e-fonly-friend");
+  const stranger = user("e2e-fonly-stranger");
+  await Promise.all([profile(friend), profile(stranger)]);
+  await contacts(me, [friend]);
+  const mine = await note(me, "みんなへの投稿", 600);
+  await publish(friend, { kind: 1, created_at: now() - 120, content: "友だちの返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  await publish(stranger, { kind: 1, created_at: now() - 60, content: "知らない人の返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await until(async () => (await visible(page, "友だちの返信")) && (await visible(page, "知らない人の返信")), "返信の通知が出ない", 15_000);
+  await page.getByLabel("フォローしている人からの通知だけにする").click();
+  await until(async () => !(await visible(page, "知らない人の返信")), "フォロー中だけにしても、知らない人の返信が残る");
+  if (!(await visible(page, "友だちの返信"))) throw new Error("フォローしている人の返信まで消えた");
+  await page.getByLabel(/^フォローしている人からの通知だけを出しています/).click();
+  await until(() => visible(page, "知らない人の返信"), "戻しても、知らない人の返信が出ない");
+  return page;
+});
+
+test("送信の取り消し：上げる前に「取り消す」が出て、押すと上がらず下書きに残る。押さなければ上がる", async () => {
+  const me = user("e2e-undo-me");
+  const page = await open(me, { prefs: { undoSend: true } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("やっぱりやめる投稿");
+  await page.getByText("のろしを上げる").last().click();
+  await until(() => page.getByRole("button", { name: "取り消す" }).isVisible(), "「取り消す」が出ない");
+  await page.getByRole("button", { name: "取り消す" }).click();
+  await until(() => visible(page, "取り消しました。下書きに残しています"), "取り消した知らせが出ない");
+  await sleep(6500);
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "やっぱりやめる投稿")) throw new Error("取り消したのに上がった");
+  await page.goto(`${BASE}/drafts`);
+  await until(() => visible(page, "やっぱりやめる投稿"), "取り消した投稿が下書きに残っていない");
+  // 取り消さなければ、少し待って上がり、下書きから消える
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("ちゃんと上げる投稿");
+  await page.getByText("のろしを上げる").last().click();
+  await until(() => page.getByRole("button", { name: "取り消す" }).isVisible(), "「取り消す」が出ない（2 回目）");
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "ちゃんと上げる投稿")) throw new Error("待たずに上がった");
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "ちゃんと上げる投稿"), "待っても上がらない", 15_000);
+  await page.goto(`${BASE}/drafts`);
+  await until(() => visible(page, "やっぱりやめる投稿"), "下書きの一覧が開かない");
+  if (await visible(page, "ちゃんと上げる投稿")) throw new Error("上げた投稿が下書きに残っている");
+  return page;
+});
+
+test("おやすみ時間：設定で時刻を選べ、開き直しても残る", async () => {
+  const me = user("e2e-quiet-me");
+  const page = await open(me);
+  await page.goto(`${BASE}/settings?section=alerts`);
+  await page.getByRole("switch", { name: "おやすみ時間" }).click();
+  await page.getByLabel("おやすみ時間の始まり：23 時").click();
+  await page.getByText("22 時", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.getByLabel("おやすみ時間の始まり：22 時").isVisible(), "始まりの時刻が変わらない");
+  await page.reload();
+  await until(() => page.getByLabel("おやすみ時間の始まり：22 時").isVisible(), "開き直すとおやすみ時間が消える", 15_000);
   return page;
 });
 

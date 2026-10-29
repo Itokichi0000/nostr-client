@@ -82,7 +82,7 @@ export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: To
 }
 
 /** 埋め込まれた投稿（nostr:nevent / note）。中の引用はさらに埋め込まず、リンクにする */
-export function QuoteCard({ id, depth, refId }: { id: string; depth: number; refId?: string }) {
+export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth: number; refId?: string; onLongPress?: () => void }) {
   const note = useNote(id, refId);
   const now = useNow();
   if (depth >= 1) {
@@ -106,6 +106,8 @@ export function QuoteCard({ id, depth, refId }: { id: string; depth: number; ref
       accessibilityRole="button"
       accessibilityLabel="引用された投稿を開く"
       onPress={() => router.push(`/thread/${id}`)}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       className="gap-[6px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, boxShadow: "0 2px 10px rgba(60,30,90,0.06)" })}
     >
@@ -149,15 +151,15 @@ function inAppRoute(kind: number | undefined, naddr: string): string | null {
 }
 
 /** 長文記事など（naddr）。記事・コミュニティはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
-function AddressCard({ naddr }: { naddr: string }) {
+export function AddressCard({ naddr, onLongPress }: { naddr: string; onLongPress?: () => void }) {
   const event = useFetchEvent(naddr);
   const kind = addressKind(naddr);
   if (event && kind === 30311) return <LiveCard event={event} />;
   if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
-  return <PlainAddressCard naddr={naddr} event={event} />;
+  return <PlainAddressCard naddr={naddr} event={event} onLongPress={onLongPress} />;
 }
 
-function PlainAddressCard({ naddr, event }: { naddr: string; event: NDKEvent | null | undefined }) {
+function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event: NDKEvent | null | undefined; onLongPress?: () => void }) {
   const kind = addressKind(naddr);
   const route = inAppRoute(kind, naddr);
   const isArticle = kind === NDKKind.Article;
@@ -169,7 +171,9 @@ function PlainAddressCard({ naddr, event }: { naddr: string; event: NDKEvent | n
     <Pressable
       accessibilityRole="link"
       onPress={() => (route ? router.push(route) : openUrl(`https://njump.me/${naddr}`))}
-      className="overflow-hidden rounded-[14px] border border-line"
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      className="overflow-hidden rounded-[14px] border border-line bg-panel"
     >
       {isHttpUrl(image) ? (
         <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
@@ -196,7 +200,7 @@ function PlainAddressCard({ naddr, event }: { naddr: string; event: NDKEvent | n
 }
 
 /** 本文の最初のリンクのプレビュー（ページのタイトル・説明・画像） */
-function LinkPreviewCard({ url }: { url: string }) {
+export function LinkPreviewCard({ url }: { url: string }) {
   const [preview, setPreview] = useState<LinkPreview | null | undefined>(undefined);
   // 画面に出てから少し待って取りに行き、同時に取る数も抑える（速いスクロールで何十ページも読みに行かないように）
   useEffect(() => watchPreview(url, setPreview), [url]);

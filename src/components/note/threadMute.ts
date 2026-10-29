@@ -1,0 +1,67 @@
+// 会話の通知を切る（X の「この会話をミュート」）。この端末だけのもので、リレーには出さない。
+// 切った会話のいちばん上の投稿への返信・その投稿へのいいね・リポスト・Zap を、通知に出さない
+import { getRootTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
+
+import { usePrefs } from "@/lib/prefs";
+import type { AlertItem } from "@/nostr/alerts";
+import { isMuted } from "@/nostr/mute";
+import { openSheet, type SheetItem } from "../overlay/ActionSheet";
+import { toast } from "../overlay/Toast";
+import { openMuteMenu } from "./noteMenu";
+
+/** 投稿が属する会話のいちばん上（返信でなければその投稿） */
+export function threadRootOf(event: NDKEvent): string {
+  return (event.kind === NDKKind.Text ? getRootTag(event)?.[1] : undefined) ?? event.id;
+}
+
+/** 通知が指す会話（返信はいちばん上の投稿、反応は反応された投稿） */
+function alertThread(item: AlertItem): string | undefined {
+  if (item.type === "reply") return item.thread ?? item.targetId;
+  if (item.type === "keyword" || item.type === "post") return undefined;
+  if (item.type === "mention") return item.openId;
+  return item.targetId;
+}
+
+export const isThreadMuted = (id: string) => usePrefs.getState().mutedThreads.includes(id);
+
+export function setThreadMute(id: string, on: boolean) {
+  usePrefs.getState().setThreadMuted([id], on);
+  toast(on ? "この会話の通知を切りました" : "この会話の通知を戻しました");
+}
+
+/** 投稿のメニューに足す 1 行 */
+export function threadMuteItem(event: NDKEvent): SheetItem {
+  const root = threadRootOf(event);
+  const muted = isThreadMuted(root);
+  return {
+    label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
+    icon: muted ? "bell" : "mute",
+    hint: muted ? undefined : "この会話への返信・反応を通知に出しません（この端末だけ）",
+    onPress: () => setThreadMute(root, !muted),
+  };
+}
+
+/** 通知の行の長押し */
+export function openAlertMenu(item: AlertItem, name: string) {
+  const thread = alertThread(item);
+  const items: SheetItem[] = [];
+  if (thread) {
+    const muted = isThreadMuted(thread);
+    items.push({
+      label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
+      icon: muted ? "bell" : "mute",
+      hint: muted ? undefined : "この会話への返信・この投稿への反応を出しません（この端末だけ）",
+      onPress: () => setThreadMute(thread, !muted),
+    });
+  }
+  const actor = item.actors[0];
+  if (actor && !isMuted(actor))
+    items.push({
+      label: `${name} をミュート`,
+      icon: "mute",
+      tone: "hot",
+      hint: "この人の投稿と通知を隠します（期間を選べます）",
+      onPress: () => openMuteMenu(actor, name),
+    });
+  if (items.length) openSheet({ title: "この通知", items });
+}

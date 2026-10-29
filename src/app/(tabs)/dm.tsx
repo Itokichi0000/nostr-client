@@ -25,6 +25,7 @@ import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { markRead, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
@@ -35,6 +36,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { Handle } from "@/components/Handle";
+import { readableRefs } from "@/lib/content";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -56,8 +58,8 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
       {
         label: muted ? "通知を入れる" : "通知を切る",
         icon: muted ? "bell" : "mute",
-        hint: muted ? undefined : "新しいメッセージが来ても音を鳴らさず、未読の数にも入れません",
-        onPress: () => setMutedConv(peer, !muted),
+        hint: muted ? undefined : "1 時間・8 時間・1 週間・ずっとから選べます。音を鳴らさず、未読の数にも入れません",
+        onPress: () => (muted ? setMutedConv(peer, false) : openConvMuteMenu(peer)),
       },
       unread > 0
         ? { label: "既読にする", icon: "check", onPress: () => markRead(peer) }
@@ -159,7 +161,7 @@ function lastText(m: DmMessage) {
 function preview(content: string) {
   const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
-  return content.replace(/\s+/g, " ");
+  return readableRefs(content);
 }
 
 /** 新しい会話の宛先の候補（フォロー中の人から名前で探す） */

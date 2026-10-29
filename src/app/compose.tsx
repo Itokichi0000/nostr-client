@@ -49,6 +49,7 @@ import {
   useDrafts,
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
+import { sendWithUndo } from "@/components/compose/undoSend";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
@@ -522,6 +523,24 @@ export default function ComposeScreen() {
         removeDraft(key);
         feedback.sent();
         toast(`${as}${formatSendTime(sendAt)} に上げます`);
+        leave();
+        return;
+      }
+
+      // 送信の取り消し：1 つだけの投稿は、署名だけして画面を閉じ、数秒待ってから上げる（連投・書き直しはすぐ上げる）
+      if (usePrefs.getState().undoSend && parts.length === 1 && !rewriteOf) {
+        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind);
+        // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
+        saveDraft({ id: key, text, mentions: [...mentions.current], media, ...draftMeta });
+        sent.current = true;
+        const what = pollOn ? "投票" : isReply ? "返信" : "のろし";
+        sendWithUndo(event, {
+          replyTo: replyTo ?? undefined,
+          waiting: `${as}${what}を上げます…`,
+          done: pollOn ? `${as}投票を上げました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`,
+          draftKey: key,
+          reopen: { draft: key, ...draftMeta },
+        });
         leave();
         return;
       }

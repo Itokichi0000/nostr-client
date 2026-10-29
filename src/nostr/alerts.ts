@@ -4,9 +4,12 @@ import {
   NDKRelaySet,
   NDKSubscriptionCacheUsage,
   getReplyTag,
+  getRootTag,
   type NDKEvent,
   type NDKSubscription,
 } from "@nostr-dev-kit/ndk";
+import { useFollows } from "@nostr-dev-kit/react";
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
@@ -23,7 +26,7 @@ import { remember } from "./eventCache";
 import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -44,6 +47,8 @@ export type AlertItem = {
   openId?: string;
   /** キーワード通知：当たった言葉 */
   word?: string;
+  /** 返信・メンションが属する会話のいちばん上の投稿（「この会話の通知を切る」に使う） */
+  thread?: string;
 };
 
 type AlertsState = {
@@ -140,6 +145,7 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
         openId: event.id,
         text: event.content,
         tags: event.tags,
+        thread: isReply ? getRootTag(event)?.[1] : undefined,
       };
     }
     default:
@@ -211,8 +217,8 @@ function push(item: AlertItem) {
   // 1 件ずつ書くと、通知の一覧と未読の数がそのたびに数え直されるので、まとめて書く
   pendingItems.push(item);
   if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
-  // ミュートした人からの通知では、音・触覚・花火を出さない
-  if (item.createdAt >= liveSince && !item.actors.every(isMuted)) {
+  // 出さない通知（ミュートした人・通知を切った会話・フォローしていない人）では、音・触覚・花火を出さない
+  if (item.createdAt >= liveSince && !alertSilenced(item, silencer())) {
     feedback.alert();
     if (item.type === "zap") firework(item, owner);
   }
@@ -264,7 +270,11 @@ export function startAlerts(owner: string, refresh = false) {
   // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
-  if (!refresh) startKeywordAlerts(owner, usePrefs.getState().alertWords);
+  if (!refresh) {
+    startKeywordAlerts(owner, usePrefs.getState().alertWords);
+    postKey = "";
+    startPostAlerts(owner, usePrefs.getState().postAlerts);
+  }
 }
 
 /** keepKeyword：作り直すときは、キーワード通知の項目を残す（検索リレーには聞き直さないので） */
@@ -277,7 +287,7 @@ function stopMain(keepKeyword = false) {
   seenEvents.clear();
   useAlertsStore.setState((s) => ({
     owner: null,
-    items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword")) : {},
+    items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword" || i.type === "post")) : {},
     lastSeen: 0,
     ready: false,
     timedOut: false,
@@ -287,6 +297,7 @@ function stopMain(keepKeyword = false) {
 export function stopAlerts() {
   stopMain();
   stopKeywordAlerts();
+  stopPostAlerts();
 }
 
 /**
@@ -298,6 +309,7 @@ export function refreshAlerts() {
   if (!owner) return;
   startAlerts(owner, true);
   restartKeywordLive(owner);
+  restartPostLive(owner);
 }
 
 /** 通知タブを見たら既読にする */
@@ -311,12 +323,47 @@ export function markAlertsSeen() {
   kv.setItem(lastSeenKey(owner), String(latest));
 }
 
-/** 新着の数（ミュートした人だけの通知は、一覧に出ないので数えない） */
-export function useNewAlertCount(): number {
+// ---- 出さない通知：ミュートした人・通知を切った会話・（選んだときは）フォローしていない人 ----
+
+export type AlertSilencer = { muted: (pubkey: string) => boolean; threads: Set<string>; follows: Set<string> | null };
+
+/** この通知を一覧・未読の数・音から外すか */
+export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
+  if (item.actors.every(s.muted)) return true;
+  for (const id of [item.thread, item.targetId, item.openId]) if (id && s.threads.has(id)) return true;
+  // 「フォローしている人だけ」：Zap（お金が届いた）・キーワード・投稿の通知（自分で選んだもの）は残す
+  if (s.follows && (item.type === "like" || item.type === "reply" || item.type === "repost" || item.type === "mention" || item.type === "quote"))
+    return !item.actors.some((a) => s.follows!.has(a));
+  return false;
+}
+
+/** フォローしている人（Services が入れる。音を鳴らすかを決めるのに使う） */
+let followSnapshot: Set<string> = new Set();
+export function setAlertFollows(follows: Set<string>) {
+  followSnapshot = follows;
+}
+
+function silencer(): AlertSilencer {
+  const p = usePrefs.getState();
+  return { muted: isMuted, threads: new Set(p.mutedThreads), follows: p.alertsFollowingOnly ? followSnapshot : null };
+}
+
+/** 画面で使う：出さない通知を決める関数（ミュート・会話・フォローが変わったら作り直す） */
+export function useAlertSilencer(): AlertSilencer {
+  const follows = useFollows();
   const muted = useMutedPubkeys();
-  return useAlertsStore(
-    (s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !i.actors.every((a) => muted.has(a))).length,
+  const threads = usePrefs((s) => s.mutedThreads);
+  const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
+  return useMemo(
+    () => ({ muted: (a: string) => muted.has(a), threads: new Set(threads), follows: followingOnly ? follows : null }),
+    [muted, threads, followingOnly, follows],
   );
+}
+
+/** 新着の数（出さない通知は、一覧に出ないので数えない） */
+export function useNewAlertCount(): number {
+  const silence = useAlertSilencer();
+  return useAlertsStore((s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !alertSilenced(i, silence)).length);
 }
 
 // ---- キーワード通知：だれの投稿でも、決めた言葉を含むものを「通知」に出す ----
@@ -443,4 +490,81 @@ export function stopKeywordAlerts() {
   for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
   keywordSubs = [];
   keywordKey = "";
+}
+
+// ─── 投稿したら知らせる（X・Instagram のベル） ───────────────────
+// 選んだ人の投稿（返信は除く）を「通知」に出す。開いていなかったあいだの分は、この 1 日まで拾う
+
+const POST_ALERT_DAY = 24 * 60 * 60;
+let postLive: NDKSubscription | null = null;
+let postKey = "";
+let postPeople: string[] = [];
+const seenPosts = new Set<string>();
+
+/** 返信か（NIP-10。mention の印の e タグは引用なので返信ではない） */
+function isReply(event: NDKEvent): boolean {
+  return event.tags.some((t) => t[0] === "e" && t[3] !== "mention");
+}
+
+function addPost(event: NDKEvent, owner: string, people: Set<string>) {
+  if (event.kind !== NDKKind.Text || !people.has(event.pubkey) || seenPosts.has(event.id) || isReply(event)) return;
+  seenPosts.add(event.id);
+  // 名前の下に出すので、署名を確かめてから
+  void verifyInSlices(event).then((ok) => {
+    if (!ok || useAlertsStore.getState().owner !== owner) return;
+    remember(event);
+    pendingItems.push({
+      key: `post:${event.id}`,
+      type: "post",
+      createdAt: event.created_at ?? 0,
+      actors: [event.pubkey],
+      openId: event.id,
+      text: event.content,
+      tags: event.tags,
+    });
+    if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
+  });
+}
+
+function subscribePosts(owner: string, people: string[], since: number): NDKSubscription {
+  const set = new Set(people);
+  return ndk.subscribe(
+    { kinds: [NDKKind.Text], authors: people, since },
+    {
+      closeOnEose: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      onEvent: (e: NDKEvent) => addPost(e, owner, set),
+    },
+  );
+}
+
+/** 知らせる人が変わったら購読し直す。いなければ止める */
+export function startPostAlerts(owner: string, people: string[]) {
+  const key = `${owner}:${[...people].sort().join(",")}`;
+  if (key === postKey && postLive) return;
+  stopPostAlerts();
+  // 外した人の通知は一覧から消す
+  const keep = new Set(people);
+  useAlertsStore.setState((s) => ({
+    items: Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type !== "post" || keep.has(i.actors[0]))),
+  }));
+  if (people.length === 0) return;
+  postKey = key;
+  postPeople = people;
+  postLive = subscribePosts(owner, people, Math.floor(Date.now() / 1000) - POST_ALERT_DAY);
+}
+
+/** 新着の購読だけを作り直す（つなぎ直したあと）。少し前から聞いて取りこぼしを拾う */
+function restartPostLive(owner: string) {
+  if (!postLive || postPeople.length === 0) return;
+  postLive.stop();
+  postLive = subscribePosts(owner, postPeople, Math.floor(Date.now() / 1000) - 10 * 60);
+}
+
+export function stopPostAlerts() {
+  postLive?.stop();
+  postLive = null;
+  postPeople = [];
+  postKey = "";
+  seenPosts.clear();
 }

@@ -7,8 +7,8 @@ import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 
 import { desktop } from "@/lib/desktop";
-import { usePrefs, type NotifyType } from "@/lib/prefs";
-import { useNewAlertCount, useAlertsStore, type AlertItem, type AlertType } from "@/nostr/alerts";
+import { inQuietHours, usePrefs, type NotifyType } from "@/lib/prefs";
+import { alertSilenced, useAlertSilencer, useNewAlertCount, useAlertsStore, type AlertItem, type AlertSilencer, type AlertType } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 
 const LABEL: Record<AlertType, string> = {
@@ -19,6 +19,7 @@ const LABEL: Record<AlertType, string> = {
   mention: "メンションされました",
   quote: "引用されました",
   keyword: "キーワードの投稿があります",
+  post: "新しい投稿があります",
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -30,19 +31,25 @@ const PREF: Record<AlertType, NotifyType | null> = {
   mention: "mention",
   quote: "mention",
   keyword: null,
+  post: null,
 };
 
 const looking = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
 
-function newestAfter(items: Record<string, AlertItem>, after: number): AlertItem | null {
+function newestAfter(items: Record<string, AlertItem>, after: number, silence: AlertSilencer): AlertItem | null {
   let best: AlertItem | null = null;
-  for (const i of Object.values(items)) if (i.createdAt > after && (!best || i.createdAt > best.createdAt)) best = i;
+  for (const i of Object.values(items)) if (i.createdAt > after && !alertSilenced(i, silence) && (!best || i.createdAt > best.createdAt)) best = i;
   return best;
 }
 
 export function DesktopIntegration() {
   const bridge = desktop();
   const alerts = useNewAlertCount();
+  const silence = useAlertSilencer();
+  const silenceRef = useRef(silence);
+  useEffect(() => {
+    silenceRef.current = silence;
+  });
   const dms = useUnreadTotal();
   const prevAlerts = useRef<number | null>(null);
   const prevDms = useRef<number | null>(null);
@@ -63,11 +70,11 @@ export function DesktopIntegration() {
     const before = prevAlerts.current;
     prevAlerts.current = alerts;
     if (before === null || alerts <= before || looking()) return;
-    const item = newestAfter(useAlertsStore.getState().items, shownUntil.current ?? 0);
+    const item = newestAfter(useAlertsStore.getState().items, shownUntil.current ?? 0, silenceRef.current);
     if (!item) return;
     shownUntil.current = item.createdAt;
     const pref = PREF[item.type];
-    if (pref && !usePrefs.getState().notify[pref]) return;
+    if ((pref && !usePrefs.getState().notify[pref]) || inQuietHours()) return;
     const body = item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" ? (item.text ?? "").slice(0, 80) : "";
     bridge.notify(LABEL[item.type], body, "/alerts");
   }, [bridge, alerts]);
@@ -77,7 +84,7 @@ export function DesktopIntegration() {
     const before = prevDms.current;
     prevDms.current = dms;
     if (before === null || dms <= before || looking()) return;
-    if (!usePrefs.getState().notify.dm) return;
+    if (!usePrefs.getState().notify.dm || inQuietHours()) return;
     // 本文は出さない（ほかの人に画面を見られても、DM の中身が通知に出ないように。プッシュ通知と同じ）
     bridge.notify("新しい DM が届きました", "本文はアプリを開くと見られます", "/dm");
   }, [bridge, dms]);
