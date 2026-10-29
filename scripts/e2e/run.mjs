@@ -607,9 +607,44 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   return page;
 });
 
-test("はじめて開くと、ログインの前に利用規約への同意を求める（読める・同意すると方法が出る・開き直しても残る）", async () => {
+test("左上の Noroshi を押すと使い方が開き、プロフィールの QR コードは色の地に丸い点で描かれ、地を押すと色が変わる", async () => {
+  const me = user("e2e-help-me");
+  await profile(me);
+  const page = await open(me);
+  await page.getByLabel("Noroshi の使い方を開く").first().click();
+  await until(() => visible(page, "よくある質問"), "Noroshi を押しても使い方が開かない");
+  await until(() => visible(page, "Kemuri（24 時間で消える）"), "使い方に Kemuri の説明がない");
+  await page.goto(`${BASE}/qr/${me.pk}`);
+  await until(async () => (await page.getByLabel(/^色を変える（いまは 焚き火）/).count()) > 0, "QR コードの画面が開かない");
+  const stops = () => page.evaluate(() => [...document.querySelectorAll("stop")].map((s) => s.getAttribute("stop-color") ?? s.getAttribute("stopColor")).join(","));
+  const before = await stops();
+  if (!before.includes("#ff7a2f")) throw new Error(`QR コードが焚き火の色で描かれていない：${before}`);
+  await page.getByLabel(/^色：焚き火/).click();
+  await until(async () => (await page.getByLabel(/^色を変える（いまは 夕暮れ）/).count()) > 0, "地を押しても色が変わらない");
+  if ((await stops()) === before) throw new Error("色を変えても QR コードの色が変わらない");
+  await until(() => visible(page, "e2e-help-me"), "QR コードの下に名前が出ない");
+  // 見回り：SHOT=フォルダ で、色ごとの QR を撮る（読めるかは jsQR などで確かめる）
+  if (process.env.SHOT)
+    for (let i = 0; i < 5; i++) {
+      await page.screenshot({ path: path.join(process.env.SHOT, `qr-${i}.png`) });
+      await page.getByLabel(/^色：/).click();
+      await sleep(300);
+    }
+  return page;
+});
+
+test("はじめて開くと、使い方のガイドを 1 枚ずつ見てから、利用規約への同意を求める（読める・同意すると方法が出る・開き直しても残る）", async () => {
   const page = await openFresh({ terms: false });
-  await until(() => visible(page, "はじめる前に"), "利用規約への同意を求めない", 15_000);
+  // はじめは使い方のガイド（src/help/guide.json）。次へで 1 枚ずつ、最後は「はじめる」
+  await until(async () => (await visible(page, "1 / 6")) && (await visible(page, "Noroshi へようこそ")), "はじめて開いても、使い方のガイドが出ない", 15_000);
+  if (await visible(page, "はじめる前に")) throw new Error("ガイドより先に、利用規約への同意が出ている");
+  for (const title of ["アカウントは「鍵」", "のろしを上げる（投稿）", "Kemuri（24 時間で消える）", "DM は暗号化", "いつでも見返せます"]) {
+    await page.getByRole("button", { name: "次へ", exact: true }).click();
+    await until(() => visible(page, title), `ガイドの「${title}」へ進まない`);
+  }
+  await page.getByRole("button", { name: "はじめる", exact: true }).click();
+  await until(() => visible(page, "はじめる前に"), "ガイドのあとに、利用規約への同意を求めない", 15_000);
+  if (await visible(page, "6 / 6")) throw new Error("はじめるを押しても、ガイドが閉じない");
   if (await visible(page, "読み取り専用")) throw new Error("同意する前に、ログインの方法が出ている");
   await page.getByText("プライバシーポリシーを読む").click();
   await until(() => visible(page, "端末の中だけに置くもの"), "プライバシーポリシーが開かない");
@@ -620,6 +655,7 @@ test("はじめて開くと、ログインの前に利用規約への同意を�
   await page.reload();
   await until(() => visible(page, "読み取り専用"), "開き直すとログインの方法が出ない");
   if (await visible(page, "はじめる前に")) throw new Error("開き直すと、もう一度同意を求める");
+  if (await visible(page, "1 / 6")) throw new Error("開き直すと、もう一度ガイドが出る");
   // App Store Connect に入れる URL：アプリの中と同じ文の Web のページ（index.html に化けない）
   for (const [file, text] of [["privacy.html", "端末の中だけに置くもの"], ["terms.html", "不快な内容・悪質な利用は許しません"]]) {
     const html = await (await fetch(`${BASE}/${file}`)).text();
@@ -4826,6 +4862,9 @@ if (process.env.TOUR) {
     if (process.env.TOUR_FRESH) {
       const gate = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), terms: false });
       await sleep(2500);
+      await gate.screenshot({ path: path.join(dir, "fresh-guide.png") });
+      await gate.getByRole("button", { name: "使い方をとばす" }).click();
+      await sleep(600);
       await gate.screenshot({ path: path.join(dir, "fresh-terms.png") });
       await gate.context().close();
       const fresh = await openFresh({ width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844) });

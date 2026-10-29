@@ -64,6 +64,8 @@
     "ws": "^8.22.0"
   },
   "scripts": {
+    "site:build": "node scripts/make-help-site.mjs",
+    "site:deploy": "bash scripts/deploy-site.sh",
     "start": "expo start",
     "ios": "expo run:ios",
     "android": "expo run:android",

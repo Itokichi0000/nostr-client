@@ -12,6 +12,7 @@ import { SkyShowLayer } from "@/components/SkyShows";
 import { Txt } from "@/components/Txt";
 import { useWide } from "@/hooks/useWide";
 import { useBlockWatcher } from "@/lib/blocks";
+import { openHelp } from "@/lib/help";
 import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
@@ -57,12 +58,20 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
           </Txt>
         ) : (
           // ロゴと右の並びは見出しの高さに収める（文字を大きくする設定で、さがすボタンが画面の右にはみ出していた）
-          <View className="flex-row items-center gap-[6px]" style={{ flexShrink: 1 }}>
+          // 押すと Noroshi の使い方（解説サイト）を開く
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Noroshi の使い方を開く"
+            onPress={openHelp}
+            hitSlop={6}
+            className="flex-row items-center gap-[6px]"
+            style={({ pressed }) => ({ flexShrink: 1, opacity: pressed ? 0.6 : 1 })}
+          >
             <Icon name="flame" size={24} tone="accent" />
             <Txt round className="text-[25px]" numberOfLines={1} maxFontSizeMultiplier={1}>
               Noroshi
             </Txt>
-          </View>
+          </Pressable>
         )}
         <View className="flex-row items-center gap-[8px]">
           <Pressable
