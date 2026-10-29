@@ -14,7 +14,7 @@ import NDK, {
 } from "@nostr-dev-kit/ndk";
 
 import { desktop } from "@/lib/desktop";
-import { askPassword, UnlockDeclinedError } from "./keyUnlock";
+import { askPassword, trackPrompt, UnlockDeclinedError } from "./keyUnlock";
 
 const TYPE = "noroshi-ncryptsec";
 /** Mac 版：キーチェーンで守って保存した鍵（中身は公開鍵だけ。鍵そのものは Mac 版の保存先にある） */
@@ -24,6 +24,8 @@ const LOCK_AFTER_HIDDEN_MS = 10 * 60_000;
 
 /** Mac 版で鍵を取り出したままの署名者 */
 const unlockedDesktop = new Set<NDKBiometricKeySigner>();
+/** 作った署名者（ログアウトで、手元の鍵を手放すため） */
+const allSigners = new Set<NDKBiometricKeySigner>();
 let hiddenAt: number | null = null;
 if (typeof document !== "undefined" && desktop()) {
   document.addEventListener("visibilitychange", () => {
@@ -55,6 +57,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
     this._user = new NDKUser({ pubkey });
     if (ndk) this._user.ndk = ndk;
     if (inKeychain && inner) unlockedDesktop.add(this);
+    allSigners.add(this);
   }
 
   /**
@@ -71,8 +74,15 @@ export class NDKBiometricKeySigner implements NDKSigner {
     const ncryptsec = opts.password ? inner.encryptToNcryptsec(opts.password) : null;
     return new NDKBiometricKeySigner(inner.pubkey, ncryptsec, inner, ndk);
   }
-  /** ログアウト：Mac 版ではキーチェーンに保存した鍵も消す */
+  /** ログアウト：手元の鍵を手放し、Mac 版ではキーチェーンに保存した鍵も消す */
   static async forget(pubkey: string) {
+    for (const s of allSigners)
+      if (s.pubkey === pubkey) {
+        s.inner = undefined;
+        s.unlocking = undefined;
+        unlockedDesktop.delete(s);
+        allSigners.delete(s);
+      }
     await desktop()?.keys.remove(pubkey).catch(() => {});
   }
 
@@ -114,17 +124,27 @@ export class NDKBiometricKeySigner implements NDKSigner {
     const d = desktop();
     if (!d) throw new Error("Mac 版のキーチェーンが使えません");
     if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
+    const signer = await this.readKeychain();
+    this.inner = signer;
+    unlockedDesktop.add(this);
+    return signer;
+  }
+
+  /** Mac 版：キーチェーンから読む（Touch ID）。断ったときの英語の文はそのまま出さない */
+  private async readKeychain(): Promise<NDKPrivateKeySigner> {
+    const d = desktop();
+    if (!d) throw new Error("Mac 版のキーチェーンが使えません");
     let nsec: string;
     try {
-      nsec = await d.keys.load(this.pubkey);
+      nsec = await trackPrompt(d.keys.load(this.pubkey));
     } catch (e) {
       this.declinedAt = Date.now();
-      throw e instanceof Error ? e : new UnlockDeclinedError();
+      // こちらで書いた文（鍵が見つからない・キーチェーンが使えない）はそのまま、Touch ID を断ったなどは言い換える
+      const message = e instanceof Error ? e.message : "";
+      throw /[ぁ-んァ-ン一-龠]/.test(message) ? new Error(message) : new UnlockDeclinedError();
     }
     const signer = new NDKPrivateKeySigner(nsec);
     if (signer.pubkey !== this.pubkey) throw new Error("保存した鍵が、このアカウントのものではありません");
-    this.inner = signer;
-    unlockedDesktop.add(this);
     return signer;
   }
 
@@ -149,9 +169,28 @@ export class NDKBiometricKeySigner implements NDKSigner {
     }
   }
 
-  /** 控えるために nsec を取り出す（暗号化して保存した鍵はパスワードを聞く） */
+  /**
+   * 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず本人を確かめる
+   * （Mac 版は Touch ID、暗号化して保存した鍵はパスワード）。開いたままのパソコンで、ほかの人が写せないように
+   */
   async exportNsec(): Promise<string> {
     this.declinedAt = 0;
+    if (this.inKeychain) return (await this.readKeychain()).nsec;
+    if (this.ncryptsec) {
+      const ncryptsec = this.ncryptsec;
+      let error: string | undefined;
+      for (;;) {
+        const password = await askPassword(this.pubkey, error);
+        try {
+          const signer = NDKPrivateKeySigner.fromNcryptsec(ncryptsec, password);
+          if (signer.pubkey !== this.pubkey) throw new Error("mismatch");
+          this.inner ??= signer;
+          return signer.nsec;
+        } catch {
+          error = "パスワードが違います";
+        }
+      }
+    }
     return (await this.unlock()).nsec;
   }
 

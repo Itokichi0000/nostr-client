@@ -5,15 +5,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { Button } from "@/components/Button";
-import { Icon } from "@/components/icons/Icon";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
 import { TermsGate } from "@/components/login/TermsGate";
+import { FeatureChips, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { NIP46_RELAY } from "@/config/relays";
+import { DEV_RELAY_URL, NIP46_RELAYS } from "@/config/relays";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
@@ -22,11 +23,14 @@ import { useTerms } from "@/lib/terms";
 import { feedback } from "@/lib/feedback";
 import { resolvePubkey } from "@/nostr/actions";
 import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
 import { useAccount, useSwitchAccount } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { sessionStorage } from "@/nostr/sessionStorage";
+import { connectBunker, createNostrConnect, parseBunkerUri, track, untrack, waitNostrConnect } from "@/nostr/nip46";
 import { withSignerTimeout } from "@/nostr/signers";
+import { withAlpha } from "@/theme/themes";
 
 /** リモート署名で求める権限（NIP-46 perms） */
 const PERMS = [
@@ -70,7 +74,8 @@ function hasExtension(): boolean {
 }
 
 function Option({
-  no,
+  icon,
+  color,
   title,
   body,
   open,
@@ -79,7 +84,9 @@ function Option({
   footer,
   onLayout,
 }: {
-  no: string;
+  icon: IconName;
+  /** アイコンの丸の色（方式ごとに見分けられるように） */
+  color: string;
   title: string;
   body: string;
   open: boolean;
@@ -92,24 +99,25 @@ function Option({
   return (
     <View
       onLayout={onLayout}
-      className={`mx-[16px] my-[6px] gap-[10px] rounded-[18px] border p-[14px] ${open ? "border-accent bg-soft" : "border-line bg-panel"}`}
+      className={`mx-[16px] my-[5px] gap-[10px] rounded-[22px] border-2 p-[14px] ${open ? "bg-panel" : "border-transparent bg-panel"}`}
+      style={open ? { borderColor: withAlpha(color, 0.55) } : undefined}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={onOpen}
         hitSlop={8}
-        className="flex-row items-center gap-[10px]"
+        className="flex-row items-center gap-[12px]"
       >
-        <View className={`h-[26px] w-[26px] items-center justify-center rounded-full ${open ? "bg-accent" : "bg-chip"}`}>
-          <Txt round tone={open ? "panel" : "sub"} className="text-[12px]">
-            {Number(no)}
-          </Txt>
+        <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px]" style={{ backgroundColor: withAlpha(color, open ? 0.22 : 0.14) }}>
+          <Icon name={icon} size={20} color={color} weight={2.4} />
         </View>
         <Txt round className="flex-1 text-[16px]">
           {title}
         </Txt>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={18} tone="sub" />
+        <View className="h-[26px] w-[26px] items-center justify-center rounded-full bg-chip">
+          <Icon name={open ? "chevron-down" : "chevron-right"} size={15} tone="sub" />
+        </View>
       </Pressable>
       <Txt tone="sub" className="text-[13px] leading-[20px]">
         {body}
@@ -119,6 +127,15 @@ function Option({
     </View>
   );
 }
+
+/** ログインの方式の色（パステルの空に合わせた、やさしい色） */
+const OPTION_COLORS = {
+  extension: "#8b7cf6",
+  remote: "#3fa2e0",
+  local: "#f28c3a",
+  create: "#ec6a9c",
+  readonly: "#3fae78",
+};
 
 function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
@@ -164,10 +181,15 @@ export default function LoginScreen() {
   const pendingSigner = useRef<NDKNip46Signer | null>(null);
 
   // 画面を離れたら、承認待ちのまま終わったリモート署名を止める
-  useEffect(() => () => pendingSigner.current?.stop(), []);
+  useEffect(
+    () => () => {
+      if (pendingSigner.current) untrack(pendingSigner.current);
+    },
+    [],
+  );
 
   const cancelNostrConnect = () => {
-    pendingSigner.current?.stop();
+    if (pendingSigner.current) untrack(pendingSigner.current);
     pendingSigner.current = null;
     setConnectUri(null);
   };
@@ -179,7 +201,8 @@ export default function LoginScreen() {
       : (await login(ndk.getUser({ pubkey: signerOrPubkey as string }), true), signerOrPubkey as string);
     // 次に開いたときも同じログインで使えるよう、ここで保存する（NDK の自動保存は、同じ人で
     // ログインし直したときや、読み取り専用から署名方式に変えたときに保存しないことがある）
-    await addOrUpdateStoredSession(sessionStorage, pubkey, signer?.toPayload() || undefined);
+    // 保存しない鍵・読み取り専用は空を書く（undefined だと NDK は前に保存した署名者をそのまま残す）
+    await addOrUpdateStoredSession(sessionStorage, pubkey, signer ? signer.toPayload() : "");
     storeActivePubkey(sessionStorage, pubkey);
     feedback.sent();
     switchAccount(pubkey);
@@ -208,21 +231,27 @@ export default function LoginScreen() {
 
   const loginBunker = () =>
     run(async () => {
-      if (!/^bunker:\/\//.test(bunker.trim()) && !bunker.includes("@")) {
+      const text = bunker.trim();
+      const info = parseBunkerUri(text);
+      let signer: NDKNip46Signer;
+      if (info) {
+        signer = await connectBunker(ndk, info, PERMS, (url) => openUrl(url));
+      } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
+        // name@example.com（NIP-05 で署名アプリを探す）は NDK に任せる
+        signer = NDKNip46Signer.bunker(ndk, text);
+        track(signer);
+        signer.on("authUrl", (url: string) => openUrl(url));
+        try {
+          await withSignerTimeout(signer.blockUntilReady(), 120_000);
+        } catch (e) {
+          untrack(signer);
+          throw e;
+        }
+      } else if (/^bunker:\/\//i.test(text)) {
+        throw new Error("bunker:// の接続文字列を読み取れませんでした。署名アプリの公開鍵（64 文字）と relay=wss://… が入っているか確かめてください");
+      } else {
         throw new Error("bunker:// から始まる接続文字列を貼り付けてください");
       }
-      pendingSigner.current?.stop();
-      const signer = NDKNip46Signer.bunker(ndk, bunker.trim());
-      pendingSigner.current = signer;
-      signer.on("authUrl", (url: string) => openUrl(url));
-      try {
-        await withSignerTimeout(signer.blockUntilReady(), 120_000);
-      } catch (e) {
-        signer.stop();
-        pendingSigner.current = null;
-        throw e;
-      }
-      pendingSigner.current = null;
       await finish(signer);
       setBunker("");
     });
@@ -233,15 +262,13 @@ export default function LoginScreen() {
    */
   const startNostrConnect = async () => {
     setError(null);
-    pendingSigner.current?.stop();
-    const signer = NDKNip46Signer.nostrconnect(ndk, NIP46_RELAY, undefined, {
-      name: "Noroshi",
-      perms: PERMS,
-    });
+    if (pendingSigner.current) untrack(pendingSigner.current);
+    const relays = usePrefs.getState().relayMode === "dev" ? [DEV_RELAY_URL] : NIP46_RELAYS;
+    const signer = createNostrConnect(ndk, relays, { name: "Noroshi", perms: PERMS });
     pendingSigner.current = signer;
     setConnectUri(signer.nostrConnectUri ?? null);
     try {
-      await signer.blockUntilReady();
+      await waitNostrConnect(signer);
       if (pendingSigner.current !== signer) return; // やめた・作り直した
       pendingSigner.current = null;
       setBusy(true);
@@ -315,22 +342,36 @@ export default function LoginScreen() {
           onClose={adding ? goBack : undefined}
         >
           <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive">
-            <View className="items-center gap-[8px] px-[24px] pb-[14px] pt-[22px]">
-              <View className="h-[64px] w-[64px] items-center justify-center rounded-full bg-soft">
-                <Icon name="flame" size={36} tone="accent" />
+            <WelcomeHero
+              title={adding ? "アカウントを追加" : "Noroshi へようこそ"}
+              lead={
+                adding
+                  ? "ほかの Nostr のアカウントでログインするか、新しく作ってください。マイページや設定からいつでも切り替えられます。"
+                  : "のろしを上げて、だれかとつながろう。いま使っている Nostr のアカウントでログインするか、新しく作ってください。"
+              }
+            />
+            {!adding ? (
+              <View className="pt-[10px]">
+                <FeatureChips />
               </View>
-              <Txt round accessibilityRole="header" className="text-[26px]">
-                {adding ? "アカウントを追加" : "Noroshi へようこそ"}
-              </Txt>
-              <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-                いま使っている Nostr のアカウントでログインするか、新しく作ってください。{adding ? "ログインしたアカウントは、マイページや設定からいつでも切り替えられます。" : ""}
-              </Txt>
-              {mode !== "create" && !gate ? (
-                <View className="flex-row pt-[6px]">
-                  <Button icon="user-plus" label="はじめての方：アカウントを作る" variant="accent" onPress={openCreate} />
-                </View>
-              ) : null}
-            </View>
+            ) : null}
+            {mode !== "create" && !gate ? (
+              <View className="items-center gap-[8px] px-[24px] pb-[6px] pt-[16px]">
+                <StartButton label="はじめての方：アカウントを作る" onPress={openCreate} />
+                <Txt tone="sub" className="text-[11.5px]">
+                  かんたん 3 ステップ・すぐに投稿できます
+                </Txt>
+              </View>
+            ) : null}
+            {!gate ? (
+              <View className="flex-row items-center gap-[10px] px-[28px] pb-[4px] pt-[14px]">
+                <View className="h-[1px] flex-1 bg-line" />
+                <Txt tone="sub" className="text-[11.5px]">
+                  アカウントを持っている方は
+                </Txt>
+                <View className="h-[1px] flex-1 bg-line" />
+              </View>
+            ) : null}
 
             {gate ? (
               <TermsGate />
@@ -338,7 +379,8 @@ export default function LoginScreen() {
               <>
                 {withExtension ? (
                   <Option
-                    no="01"
+                    icon="globe"
+                    color={OPTION_COLORS.extension}
                     title="ブラウザ拡張（推奨）"
                     body="nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。"
                     open={mode === "extension"}
@@ -352,7 +394,8 @@ export default function LoginScreen() {
                 ) : null}
 
                 <Option
-                  no={withExtension ? "02" : "01"}
+                  icon="link"
+                  color={OPTION_COLORS.remote}
                   title={withExtension ? "リモート署名" : "リモート署名（推奨）"}
                   body={`${signerAppName} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。`}
                   open={mode === "remote"}
@@ -402,7 +445,8 @@ export default function LoginScreen() {
                 </Option>
 
                 <Option
-                  no={withExtension ? "03" : "02"}
+                  icon="key"
+                  color={OPTION_COLORS.local}
                   title={onMac ? "Mac に保存" : isWeb ? "秘密鍵を入れる" : "アプリ内保存"}
                   body={
                     onMac
@@ -456,7 +500,8 @@ export default function LoginScreen() {
                 </Option>
 
                 <Option
-                  no={withExtension ? "04" : "03"}
+                  icon="user-plus"
+                  color={OPTION_COLORS.create}
                   title="新しく作る"
                   body="Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。"
                   open={mode === "create"}
@@ -467,7 +512,8 @@ export default function LoginScreen() {
                 </Option>
 
                 <Option
-                  no={withExtension ? "05" : "04"}
+                  icon="eye"
+                  color={OPTION_COLORS.readonly}
                   title="読み取り専用"
                   body="npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。"
                   open={mode === "readonly"}

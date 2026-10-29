@@ -37,8 +37,11 @@ export type RelayMode = "public" | "dev";
 export const INITIAL_RELAY_MODE: RelayMode =
   process.env.EXPO_PUBLIC_RELAY_MODE === "dev" ? "dev" : "public";
 
-/** リモート署名（NIP-46 nostrconnect://）でやり取りするリレー */
-export const NIP46_RELAY = "wss://relay.nsec.app";
+/**
+ * リモート署名（NIP-46 nostrconnect://）でやり取りするリレー。署名アプリはどれか 1 つに届けばよいので 2 つ書く
+ * （relay.nsec.app は NIP-46 のためのリレー。nos.lol は Amber・Clave などがよく使う）
+ */
+export const NIP46_RELAYS = ["wss://relay.nsec.app", "wss://nos.lol"];
 
 /**
  * おすすめの DM 用リレー（kind 10050 の初期値）。NIP-17 は 1〜3 個を勧めている。

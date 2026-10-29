@@ -330,6 +330,68 @@ const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - 
 let browser;
 
 /** u の鍵をブラウザ拡張（NIP-07）として渡したブラウザで、ログインまで済ませる */
+/**
+ * リモート署名（NIP-46）の署名アプリのまね。テスト用リレーで kind 24133 の頼みを受け、u の鍵で答える。
+ * reconnect() でつなぎ直す（BLACKHOLE で黙らされたあと）。asks に届いた頼みを残す
+ */
+function fakeBunker(u) {
+  const sk = generateSecretKey();
+  const pk = getPublicKey(sk);
+  const b = { pk, asks: [], ws: null, secret: null };
+  const decrypt = (from, content) => {
+    try {
+      return nip44.decrypt(content, nip44.getConversationKey(sk, from));
+    } catch {
+      return nip04.decrypt(sk, from, content);
+    }
+  };
+  b.reply = (to, body) => {
+    const event = finalizeEvent({ kind: 24133, created_at: now(), tags: [["p", to]], content: nip44.encrypt(JSON.stringify(body), nip44.getConversationKey(sk, to)) }, sk);
+    b.ws.send(JSON.stringify(["EVENT", event]));
+  };
+  const answer = (from, { id, method, params }) => {
+    b.asks.push({ method, params });
+    const ck = (other) => nip44.getConversationKey(u.sk, other);
+    let result;
+    if (method === "connect") {
+      if (b.secret && params[1] !== b.secret) return b.reply(from, { id, result: "", error: "secret が違います" });
+      result = "ack";
+    } else if (method === "get_public_key") result = u.pk;
+    else if (method === "switch_relays") result = "null";
+    else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), u.sk));
+    else if (method === "nip44_encrypt") result = nip44.encrypt(params[1], ck(params[0]));
+    else if (method === "nip44_decrypt") result = nip44.decrypt(params[1], ck(params[0]));
+    else if (method === "nip04_encrypt") result = nip04.encrypt(u.sk, params[0], params[1]);
+    else if (method === "nip04_decrypt") result = nip04.decrypt(u.sk, params[0], params[1]);
+    else return b.reply(from, { id, result: "", error: `unknown method ${method}` });
+    b.reply(from, { id, result });
+  };
+  b.reconnect = async () => {
+    b.ws?.terminate();
+    const ws = new WebSocket(RELAY);
+    await new Promise((r) => ws.on("open", r));
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[0] !== "EVENT" || msg[1] !== "bunker") return;
+      const e = msg[2];
+      try {
+        const body = JSON.parse(decrypt(e.pubkey, e.content));
+        if (body.method) answer(e.pubkey, body);
+      } catch {
+        // 読めない頼みは捨てる
+      }
+    });
+    ws.send(JSON.stringify(["REQ", "bunker", { kinds: [24133], "#p": [pk], since: now() - 5 }]));
+    b.ws = ws;
+  };
+  b.uri = (secret) => {
+    b.secret = secret ?? null;
+    return `bunker://${pk}?relay=${encodeURIComponent(RELAY)}${secret ? `&secret=${secret}` : ""}`;
+  };
+  b.close = () => b.ws?.terminate();
+  return b;
+}
+
 async function open(u, { width = 390, height = 844, prefs, clock = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
@@ -684,6 +746,104 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
     if ((await page.getByRole("link", { name: label, exact: true }).count()) === 0) throw new Error(`「もっと見る」に「${label}」がない`);
   for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック", "いいね・ブックマーク"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) > 0) throw new Error(`「もっと見る」に「${label}」が残っている`);
+  return page;
+});
+
+test("リモート署名（bunker://）：接続文字列でつなぎ、署名アプリに署名を頼んで投稿できる", async () => {
+  const me = user("e2e-bunker");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri("s3cret"));
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  // NIP-46：connect の最初の引数は署名アプリの公開鍵、2 つ目が secret
+  const connect = bunker.asks.find((a) => a.method === "connect");
+  if (connect?.params[0] !== bunker.pk || connect?.params[1] !== "s3cret") throw new Error(`connect の引数が違う：${JSON.stringify(connect?.params?.slice(0, 2))}`);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("署名アプリで署名した投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "署名アプリで署名した投稿"), "署名アプリに頼んだ投稿がリレーに届かない", 20_000);
+  // 開き直しても、署名アプリとつながったまま
+  await page.reload();
+  await until(() => visible(page, "フォロー"), "開き直すとログインが消えた", 15_000);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("開き直したあとの投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "開き直したあとの投稿"), "開き直したあと署名できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名：署名アプリとのつながりが黙って切れても、つなぎ直して頼み直す", async () => {
+  const me = user("e2e-bunker-revive");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  await sleep(1500);
+  // アプリのリレーへの接続（署名アプリとのやり取りの接続も）を、閉じないまま黙らせる。署名アプリは新しくつなぎ直す
+  await blackhole();
+  await bunker.reconnect();
+  const asked = bunker.asks.filter((a) => a.method === "sign_event").length;
+  // 開き直さずに（page.goto は読み込み直しになり、接続も作り直される）投稿の画面を開く
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("切れたあとでも届く投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "切れたあとでも届く投稿"), "黙って切れたあと、署名を頼み直さない", 40_000);
+  if (bunker.asks.filter((a) => a.method === "sign_event").length <= asked) throw new Error("署名アプリに頼みが届いていない");
+  bunker.close();
+  return page;
+});
+
+test("リモート署名（nostrconnect://）：secret を返した署名アプリだけを受け入れる（ack だけのなりすましは受けない）", async () => {
+  const me = user("e2e-nostrconnect");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByRole("button", { name: "接続を作る" }).click();
+  const uri = await page.getByText(/^nostrconnect:\/\//).filter({ visible: true }).first().textContent();
+  const m = uri.match(/^nostrconnect:\/\/([0-9a-f]{64})\?(.*)$/);
+  if (!m) throw new Error(`nostrconnect:// を読めない：${uri}`);
+  const client = m[1];
+  const params = new URLSearchParams(m[2]);
+  if (!params.getAll("relay").includes(RELAY)) throw new Error("nostrconnect:// にリレーが書かれていない");
+  const secret = params.get("secret");
+  // なりすまし：secret を知らないので "ack" だけを返す
+  const impostor = fakeBunker(user("e2e-impostor"));
+  await impostor.reconnect();
+  impostor.reply(client, { id: "x1", result: "ack" });
+  await sleep(2500);
+  if (await visible(page, "フォロー")) throw new Error("ack だけのなりすましでログインしてしまった");
+  impostor.close();
+  // 本物の署名アプリ：secret を返す
+  bunker.reply(client, { id: "x2", result: secret });
+  await until(() => visible(page, "フォロー"), "secret を返してもログインできない", 20_000);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("nostrconnect で署名した投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "nostrconnect で署名した投稿"), "nostrconnect の署名アプリで投稿できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパスワードを聞き直す", async () => {
+  const page = await openFresh();
+  await createAccount(page, "e2e-控える人", "correct horse");
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // 作ったばかりで、鍵は開いたまま。それでも画面に出す前に、パスワードで本人を確かめる（開いたままのパソコンでほかの人が写せないように）
+  await page.goto(`${BASE}/settings?section=account`);
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(() => visible(page, "鍵のロックを解除"), "パスワードを聞かずに秘密鍵を出した");
+  if (page.dialogs.some((d) => /nsec1/.test(d))) throw new Error("パスワードを聞く前に秘密鍵を出した");
+  await page.getByLabel("パスワード", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "解除" }).click();
+  await until(async () => page.dialogs.some((d) => /nsec1/.test(d)), "パスワードを入れても秘密鍵を出さない");
   return page;
 });
 
