@@ -1402,6 +1402,31 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - DM で届いた写真・動画の「保存・共有」（長押しのメニュー・写真を見る画面の下）で、写真に保存できるか
 - 広場の地面（1600×1400 の SVG 1 枚）で、iPhone のメモリが多すぎないか（Xcode のメモリの表示で 100MB を大きく超えるなら、絵を分けるか PNG にする）
 
+### 10-52. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
+
+本人の依頼「このクライアントを Mac に繋いだ Android に入れたい」。10-46 の `scripts/iphone.sh` と同じ形で `scripts/android.sh`（`npm run android:device`）を作った。手順は README の 3-4 章。ライブラリは足していない。
+
+- 流れ：Mac の準備（Node.js・Android SDK・adb・ライセンス・Java）→ コードを取ってくる → `npm install` → つないでいる Android（`adb devices`）→ `expo prebuild --platform android --clean` → `./gradlew app:assembleRelease` → `adb install -r -d` → 開く。`expo run:android` は使っていない（端末を機種名でしか選べず、署名の鍵を渡せないため）
+- Java は Android Studio に入っている jbr をいちばんに使う（Android Studio が Gradle に使うのと同じもの）。なければ JAVA_HOME・`/usr/libexec/java_home`（17 以上）
+- 作るのは、つないだ端末の CPU（`ro.product.cpu.abi`）の分だけ（`-PreactNativeArchitectures`）
+- 署名：はじめて実行したときに、この Mac だけの鍵（`~/.noroshi/android/release.keystore`、パスワードは同じフォルダのファイル、どちらも 600）を keytool で作り、`android.injected.signing.*`（Android Studio の「Generate Signed APK」と同じ指定）で Gradle に渡す。作ったあと apksigner で、その鍵で署名できたかを確かめる（違えば知らせて、そのまま入れる）
+- 前に別の鍵（EAS Build・ほかのパソコン）で入れたものがあると上書きできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。消すとログイン・DM の記録も消えるので、わけを出して `y` と答えたときだけ `adb uninstall` する
+
+同じ不具合を作らないための決まり：
+
+- 10-46 の決まり（macOS の bash 3.2・はじめに自分の写しを作って写しで動かす・変数のすぐ後ろの全角の文字は `${NAME}（`）は android.sh にも当てはまる
+- ループの中で `adb shell` を呼ぶときは `</dev/null` を付ける（付けないと、ループが読んでいる一覧を adb が読んでしまう）
+- `ANDROID_SDK_ROOT` は消してから Gradle を呼ぶ（`ANDROID_HOME` と違う場所を指していると Gradle が止まる）
+- 署名の鍵・パスワードをリポジトリ・`android/`（prebuild --clean で作り直す）に書かない
+- 確かめ方：作業環境（Linux）では Android SDK を取れないので、`uname`・`adb`・`java`（Gradle の代わり）・`apksigner` を置き換えのコマンドにして、ふつうの流れ・署名の違う前のアプリ（y / 答えない）・USB 経由のインストールがオフ・USB デバッグの許可待ち・端末なし・2 台から選ぶ・古い Android・空き容量・開発用・ライセンス・SDK なしを通した
+
+【要確認】：
+
+- Mac で `bash scripts/android.sh` が最後まで通り、Android に入って開けるか（作業環境では Gradle で APK を作るところを確かめられていない）
+- 「作ったアプリが、この Mac の鍵でなく開発用の鍵で署名されていました」が出ないか（出たら、Android の道具が署名の指定を読んでいない。知らせてほしい）
+- 初回の時間（20〜40 分）と、Mac の空き容量（10GB ほど）が足りるか
+- 前に EAS Build の APK を入れていた場合、消して入れ直すことになる。それでよいか（いやなら、`.env` の `ANDROID_PACKAGE` で別のアプリとして入れられる）
+
 ---
 
 ## 付録A 画面の見本（HTML）
