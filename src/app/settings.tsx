@@ -40,6 +40,7 @@ import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
 import { forgetBadges } from "@/nostr/badges";
+import { clearSearchHistory } from "@/lib/searchHistory";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
@@ -457,6 +458,8 @@ export default function SettingsScreen() {
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
             // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）
             if (!next) await disconnectWallet();
+            // 最後のアカウントなら、最近の検索も消す（次にこの端末を使う人に見せない）
+            if (!next) clearSearchHistory();
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
             switchAccount(next);
           },

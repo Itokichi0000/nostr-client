@@ -243,6 +243,14 @@ export function markRead(peer: string) {
   kv.setItem(lastReadKey(owner), JSON.stringify(next));
 }
 
+/** どこまで読んだか（この時刻より新しい相手のメッセージが未読）。会話を開いたときの「ここから未読」の線に使う */
+export function readMark(peer: string): number {
+  const state = useDmStore.getState();
+  const list = state.byPeer[peer] ?? [];
+  const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
+  return Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, lastMine);
+}
+
 /** 未読数。自分が返信したところまでは読んだものとみなす */
 export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner">, peer: string): number {
   const list = state.byPeer[peer] ?? [];

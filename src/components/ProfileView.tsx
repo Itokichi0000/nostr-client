@@ -1,5 +1,5 @@
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -18,6 +18,8 @@ import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
+import { useKnownFollowers } from "@/nostr/knownFollowers";
+import { usePreloadProfiles } from "@/nostr/directory";
 import { useLikedNoteIds } from "@/nostr/likes";
 import { useStoryRings } from "@/nostr/stories";
 import { fetchStatus, useStatus } from "@/nostr/status";
@@ -26,6 +28,7 @@ import { useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
+import { Avatar } from "./Avatar";
 import { Diary } from "./Diary";
 import { Loading } from "./Cursor";
 import { FeedTabs } from "./home/FeedTabs";
@@ -185,6 +188,41 @@ export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekl
           <Path d="M0 142 Q160 130 390 144 V150 H0Z" fill={colors.panel} />
         </Svg>
       )}
+    </Pressable>
+  );
+}
+
+/** 「〇〇、〇〇 ほか N 人がフォローしています」（自分のフォローの人のうち、この人をフォローしている人）。押すとフォロワーの一覧 */
+function KnownFollowers({ pubkey }: { pubkey: string }) {
+  const me = useAccount((s) => s.pubkey);
+  const follows = useFollows();
+  const people = useKnownFollowers(pubkey, me, follows);
+  const shown = people.slice(0, 3);
+  usePreloadProfiles(shown);
+  const profiles = useUserProfilesStore((s) => s.profiles);
+  if (people.length === 0) return null;
+  const names = people.slice(0, 2).map((p) => displayName(profiles.get(p), p));
+  const rest = people.length - names.length;
+  const text = `${names.join("、")}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ""} がフォローしています`;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
+      onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+      className="flex-row items-center gap-[8px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <View className="flex-row" style={{ width: 20 + (shown.length - 1) * 14 }}>
+        {shown.map((p, i) => (
+          <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
+            <Avatar pubkey={p} size={20} />
+          </View>
+        ))}
+        <View style={{ height: 24 }} />
+      </View>
+      <Txt tone="sub" className="flex-1 text-[12.5px] leading-[17px]" numberOfLines={2}>
+        {text}
+      </Txt>
     </Pressable>
   );
 }
@@ -410,6 +448,7 @@ function ProfileHeader({
         </View>
 
         <View className="mt-[12px] gap-[12px]">
+          {isMe ? null : <KnownFollowers pubkey={pubkey} />}
           <TopReactions ids={ids} />
           <PinnedNotes pubkey={pubkey} />
         </View>

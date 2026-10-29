@@ -35,6 +35,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { Handle } from "@/components/Handle";
+import { readableRefs } from "@/lib/content";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -159,7 +160,7 @@ function lastText(m: DmMessage) {
 function preview(content: string) {
   const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
-  return content.replace(/\s+/g, " ");
+  return readableRefs(content);
 }
 
 /** 新しい会話の宛先の候補（フォロー中の人から名前で探す） */

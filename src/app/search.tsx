@@ -21,6 +21,7 @@ import { shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
+import { clearSearchHistory, forgetSearch, rememberSearch, useSearchHistory } from "@/lib/searchHistory";
 import { resolvePubkey } from "@/nostr/actions";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { verified } from "@/nostr/sigQueue";
@@ -189,6 +190,23 @@ export default function SearchScreen() {
     else toast(`${address} の持ち主を確かめられませんでした`, "error");
   };
 
+  /** 言葉で投稿をさがす（最近の検索に残す） */
+  const searchText = (text: string) => {
+    rememberSearch(text);
+    setSubmitted(text);
+  };
+  const history = useSearchHistory((s) => s.items);
+  /** 最近の検索から選んだとき：入れ直して、そのままさがす */
+  const reuse = (text: string) => {
+    setInput(text);
+    const d = interpret(text);
+    const only = d.length === 1 && isIdentifier(d) ? d[0] : null;
+    if (only) {
+      rememberSearch(text);
+      onDirect(only);
+    } else searchText(text);
+  };
+
   const onDirect = (d: Direct) => {
     switch (d.type) {
       case "user":
@@ -249,12 +267,52 @@ export default function SearchScreen() {
             icon="search"
             label={`「${input.trim()}」を含む投稿を探す`}
             hint={devMode ? "開発リレー" : "NIP-50 検索リレー"}
-            onPress={() => setSubmitted(input)}
+            onPress={() => searchText(input)}
           />
           <DashedLine />
         </>
       ) : null}
       {textQuery ? <SectionLabel>{`「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {!input.trim() && history.length > 0 ? (
+        <View className="pb-[4px] pt-[8px]">
+          <View className="flex-row items-center px-[12px] pb-[2px]">
+            <Txt tone="sub" className="flex-1 text-[12px] font-bold" accessibilityRole="header">
+              最近の検索
+            </Txt>
+            <Pressable accessibilityRole="button" accessibilityLabel="最近の検索をすべて消す" onPress={clearSearchHistory} hitSlop={8}>
+              <Txt tone="accent" className="text-[12px] font-bold">
+                すべて消す
+              </Txt>
+            </Pressable>
+          </View>
+          {history.map((h) => (
+            <View key={h} className="flex-row items-center">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`「${h}」をもう一度さがす`}
+                onPress={() => reuse(h)}
+                className="flex-1 flex-row items-center gap-[10px] px-[12px] py-[9px]"
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              >
+                <Icon name="clock" size={16} tone="sub" />
+                <Txt className="flex-1 text-[14px]" numberOfLines={1}>
+                  {h}
+                </Txt>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`「${h}」を最近の検索から消す`}
+                onPress={() => forgetSearch(h)}
+                hitSlop={6}
+                className="h-[36px] w-[40px] items-center justify-center"
+              >
+                <Icon name="close" size={14} tone="sub" />
+              </Pressable>
+            </View>
+          ))}
+          <DashedLine />
+        </View>
+      ) : null}
       {!input.trim() ? (
         <View className="gap-[10px] p-[12px]">
           <Txt tone="sub" className="text-[12px] leading-[20px]">
@@ -291,8 +349,10 @@ export default function SearchScreen() {
             returnKeyType="search"
             onSubmitEditing={() => {
               const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;
-              if (only) onDirect(only);
-              else setSubmitted(input);
+              if (only) {
+                rememberSearch(input);
+                onDirect(only);
+              } else searchText(input);
             }}
             autoFocus
           />

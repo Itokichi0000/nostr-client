@@ -1,4 +1,4 @@
-// 会話ごとの設定（ふつうのメッセージアプリにあるもの）：ピン留め・通知を切る・未読にする・非表示・自分の画面から消す・下書き。
+// 会話ごとの設定（ふつうのメッセージアプリにあるもの）：ピン留め・通知を切る・未読にする・非表示・自分の画面から消す・下書き・会話の上に固定したメッセージ。
 // どれもこの端末の中だけのもの（リレーには出さない。相手にも、ほかの端末にも伝わらない）
 import { create } from "zustand";
 
@@ -16,6 +16,8 @@ type ConvPrefs = {
   hidden: Record<string, number>;
   /** 自分の画面から消したメッセージの id */
   removed: string[];
+  /** 会話の上に固定したメッセージ（会話 → メッセージの id。LINE のアナウンス・Telegram のピン留めと同じ） */
+  pinnedMsg: Record<string, string>;
 };
 
 const EMPTY: ConvPrefs = {
@@ -25,6 +27,7 @@ const EMPTY: ConvPrefs = {
   unread: [],
   hidden: {},
   removed: [],
+  pinnedMsg: {},
 };
 const keyOf = (owner: string) => `noroshi.dm.convPrefs.${owner}`;
 const draftKey = (owner: string, conv: string) => `noroshi.dm.draft.${owner}.${conv}`;
@@ -54,8 +57,13 @@ export function loadConvPrefs(owner: string | null) {
   if (saved.hidden && typeof saved.hidden === "object") {
     for (const [k, v] of Object.entries(saved.hidden)) if (typeof v === "number" && k.length <= 200) hidden[k] = v;
   }
+  const pinnedMsg: Record<string, string> = {};
+  if (saved.pinnedMsg && typeof saved.pinnedMsg === "object") {
+    for (const [k, v] of Object.entries(saved.pinnedMsg)) if (typeof v === "string" && v.length <= 200 && k.length <= 200) pinnedMsg[k] = v;
+  }
   useConvPrefs.setState({
     owner,
+    pinnedMsg,
     pinned: strings(saved.pinned),
     muted: strings(saved.muted),
     unread: strings(saved.unread),
@@ -92,6 +100,15 @@ export const removeForMe = (id: string) =>
   update((s) => ({
     removed: [...s.removed.filter((x) => x !== id), id].slice(-MAX_REMOVED),
   }));
+
+/** 会話の上にメッセージを固定する（id が null なら外す） */
+export const setPinnedMessage = (conv: string, id: string | null) =>
+  update((s) => {
+    const next = { ...s.pinnedMsg };
+    if (id) next[conv] = id;
+    else delete next[conv];
+    return { pinnedMsg: next };
+  });
 
 /** 通知・未読の数に入れない会話か（store がふだんの状態から読む） */
 export const isConvMuted = (conv: string) => useConvPrefs.getState().muted.includes(conv);

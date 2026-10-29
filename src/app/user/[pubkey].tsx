@@ -112,12 +112,18 @@ export default function UserScreen() {
                   {/* あまり使わない操作は「⋯」にまとめる */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（ミュート・共有・QR コード）"
+                    label="そのほかの操作（ミュート・DM で紹介・共有・QR コード）"
                     onPress={() =>
                       openSheet({
                         title: name,
                         items: [
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
+                          {
+                            label: "DM で紹介する",
+                            icon: "send",
+                            hint: "このプロフィールを会話に送ります（カードで出ます）",
+                            onPress: canSign ? () => router.push({ pathname: "/dm-share", params: { profile: pubkey } }) : explainReadonly,
+                          },
                           { label: "プロフィールを共有", icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
                           { label: "QR コードを表示", icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
                         ],

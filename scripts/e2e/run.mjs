@@ -2021,6 +2021,141 @@ test("DM：ふつうのメッセージアプリと同じく、ダブルタップ
   return page;
 });
 
+test("DM：投稿を「DM で送る」で会話に送れ、届いた投稿・プロフィールは中身ごとカードで出る（X の DM 共有）", async () => {
+  const me = user("e2e-dmshare-me");
+  const friend = user("e2e-dmshare-friend");
+  const author = user("e2e-dmshare-author");
+  await profile(friend);
+  await profile(author);
+  const post = await note(author, "DM で共有する投稿の本文", 120);
+  // 最近の会話に friend がいる
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "やあ", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  await until(async () => (await page.getByLabel(new RegExp(`^${friend.name}(、未読|。)`)).count()) > 0, "一覧が出ない", 15_000);
+  // 投稿の「⋯」→「DM で送る」→ 相手を選び、ひとこと添えて送る
+  await page.goto(`${BASE}/thread/${post.id}`);
+  await until(() => visible(page, "DM で共有する投稿の本文"), "投稿が出ない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("DM で送る", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.getByLabel("添えるひとこと").isVisible(), "DM で送る画面が開かない");
+  await page.getByLabel("添えるひとこと").fill("これ見て！");
+  await page.getByRole("checkbox", { name: friend.name, exact: true }).first().click();
+  await page.getByRole("button", { name: "送る", exact: true }).click();
+  let sent;
+  await until(
+    async () => {
+      sent = (await rumorsFor(friend, (r) => r.kind === 14 && r.pubkey === me.pk && r.content.startsWith("これ見て！")))[0];
+      return !!sent;
+    },
+    "DM で送った投稿が相手に届かない",
+    15_000,
+  );
+  const ref = sent.content.match(/nostr:(nevent1[0-9a-z]+|note1[0-9a-z]+)/)?.[1];
+  if (!ref || nip19.decode(ref).data.id !== post.id && nip19.decode(ref).data !== post.id) throw new Error(`送った DM に投稿の参照がない：${sent.content}`);
+  if (!sent.tags.some((t) => t[0] === "q" && t[1] === post.id)) throw new Error("送った DM に q タグ（引用）がない");
+  if (sent.tags.some((t) => t[0] === "p" && t[1] === author.pk)) throw new Error("投稿の作者が DM の宛先（p タグ）に入っている");
+  // 自分の会話では、投稿が中身ごとカードで出る（「[投稿]」の文字ではなく）
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "DM で共有する投稿の本文"), "送った投稿がカードで出ない", 15_000);
+  if (await visible(page, "[投稿]")) throw new Error("投稿の参照が「[投稿]」のまま出ている");
+  await until(() => visible(page, "これ見て！"), "添えたひとことが出ない");
+  // 相手から届いたプロフィールだけのメッセージは、プロフィールのカード
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now(), content: `nostr:${nip19.npubEncode(author.pk)}`, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await until(() => visible(page, "プロフィールを見る ›"), "プロフィールのカードが出ない", 15_000);
+  // 一覧の最後の 1 行は、長い nostr: の文字列ではなく「［プロフィール］」
+  await page.goto(`${BASE}/dm`);
+  await until(() => visible(page, "［プロフィール］"), "一覧の最後のひとことに参照の文字列が出ている", 15_000);
+  return page;
+});
+
+test("DM：開くと「ここから未読」の線が出て、メッセージを会話の上に固定できる（開き直しても残る）", async () => {
+  const me = user("e2e-dmpin-me");
+  const friend = user("e2e-dmpin-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600, content: "前に読んだメッセージ", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "前に読んだメッセージ"), "届いた DM が出ない", 15_000);
+  if (await visible(page, "ここから未読")) throw new Error("読んだメッセージしかないのに「ここから未読」が出る");
+  await page.goto(`${BASE}/dm`);
+  await sleep(500);
+  // 一覧にいるあいだに新しく届く
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() + 1, content: "待ち合わせは駅の北口で", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() + 2, content: "よろしく", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await until(async () => (await page.getByLabel(new RegExp(`^${friend.name}、未読`)).count()) > 0, "新しい DM が未読にならない", 15_000);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "待ち合わせは駅の北口で"), "新しい DM が出ない", 15_000);
+  await until(() => visible(page, "ここから未読"), "「ここから未読」の線が出ない");
+  // 長押し →「会話の上に固定」
+  await page.getByLabel(/：待ち合わせは駅の北口で$/).first().click({ delay: 700 });
+  await page.getByText("会話の上に固定", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "固定したメッセージ"), "固定したメッセージが上に出ない");
+  await page.reload();
+  await until(() => visible(page, "固定したメッセージ"), "開き直すと固定が消えている", 15_000);
+  // 開き直したら読んだので、もう線は出ない
+  if (await visible(page, "ここから未読")) throw new Error("読んだあと開き直しても「ここから未読」が出る");
+  await page.getByLabel("固定を外す", { exact: true }).click();
+  await until(async () => !(await visible(page, "固定したメッセージ")), "固定を外せない");
+  return page;
+});
+
+test("プロフィールに「フォローしている 〇〇 さんほか N 人がフォローしています」が出る（X・Instagram）", async () => {
+  const me = user("e2e-known-me");
+  const target = user("e2e-known-target");
+  const a = user("e2e-known-a");
+  const b = user("e2e-known-b");
+  const stranger = user("e2e-known-stranger");
+  for (const u of [target, a, b, stranger]) await profile(u);
+  await contacts(me, [a, b]);
+  await contacts(a, [target]);
+  await contacts(b, [target]);
+  // フォローしていない人がフォローしていても数えない
+  await contacts(stranger, [target]);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${target.pk}`);
+  await until(() => visible(page, "がフォローしています"), "フォローしている人がフォローしていることが出ない", 15_000);
+  const labelNow = () => page.getByLabel(/^あなたがフォローしている /).first().getAttribute("aria-label");
+  await until(async () => {
+    const l = await labelNow();
+    return l.includes(a.name) && l.includes(b.name);
+  }, "フォローしている人の名前が出ない", 15_000);
+  const label = await labelNow();
+  if (label.includes(stranger.name) || label.includes("ほか")) throw new Error(`フォローしていない人まで数えている：${label}`);
+  return page;
+});
+
+test("反応した人：X と同じく「引用」のタブに、その投稿を引用した投稿が出る", async () => {
+  const me = user("e2e-quotes-me");
+  const quoter = user("e2e-quotes-quoter");
+  await profile(quoter);
+  const post = await note(me, "引用される投稿", 120);
+  await publish(quoter, { kind: 1, created_at: now() - 60, content: `いい話 nostr:${nip19.noteEncode(post.id)}`, tags: [["q", post.id, "", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/reactions/${post.id}`);
+  await until(() => visible(page, "引用 1"), "引用のタブに数が出ない", 15_000);
+  await page.getByRole("tab", { name: "引用 1" }).click();
+  await until(() => visible(page, "いい話"), "引用した投稿が出ない");
+  return page;
+});
+
+test("さがす：最近の検索が残り、押すともう一度さがせ、✕ で消せる", async () => {
+  const me = user("e2e-history");
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  await page.getByLabel("検索する言葉").fill("のろしの言葉");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "さがせない");
+  await page.goto(`${BASE}/search`);
+  await until(() => visible(page, "最近の検索"), "最近の検索が出ない");
+  await page.getByLabel("「のろしの言葉」をもう一度さがす").click();
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "最近の検索からさがし直せない");
+  await page.goto(`${BASE}/search`);
+  await page.getByLabel("「のろしの言葉」を最近の検索から消す").click();
+  await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
 test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
   const me = user("e2e-dmfind-me");
   const friend = user("e2e-dmfind-friend");

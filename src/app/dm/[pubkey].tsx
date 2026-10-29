@@ -1,4 +1,4 @@
-import { useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -14,6 +14,7 @@ import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { DmMedia } from "@/components/dm/DmMedia";
+import { DmEmbeds, type DmEmbed } from "@/components/dm/DmCards";
 import { Gallery } from "@/components/note/Gallery";
 import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Inline } from "@/components/note/NoteContent";
@@ -26,16 +27,16 @@ import { BodyText, Txt, type Tone } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Handle } from "@/components/Handle";
-import { parseContent, type Segment } from "@/lib/content";
+import { parseContent, readableRefs, type Segment } from "@/lib/content";
 import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { mediaFromFiles, pickMedia, type PickedMedia } from "@/lib/upload";
 import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { discardDm, markRead, prepareDm, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
+import { discardDm, markRead, prepareDm, readMark, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
-import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMessage, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
@@ -50,7 +51,13 @@ import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
-type Row = { kind: "date"; key: string; label: string } | { kind: "msg"; key: string; m: DmMessage; head: boolean; tail: boolean };
+type Row =
+  | { kind: "date"; key: string; label: string }
+  | { kind: "unread"; key: string }
+  | { kind: "msg"; key: string; m: DmMessage; head: boolean; tail: boolean };
+
+/** 1 つのメッセージに出す投稿・記事のカードの数 */
+const MAX_EMBEDS = 3;
 
 /** この秒数より間があいたら、別のまとまりにする */
 const GROUP_GAP = 5 * 60;
@@ -176,7 +183,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
 function previewText(m: DmMessage): string {
   const mime = m.file?.mime ?? m.local?.mime;
   if (mime) return mime.startsWith("video/") ? "動画" : mime.startsWith("image/") ? "写真" : "ファイル";
-  return m.content;
+  return readableRefs(m.content);
 }
 
 /** 文に言葉を含むメッセージ（新しい順。写真・動画は除く） */
@@ -382,12 +389,33 @@ function Bubble({
   );
   const images = segments.filter((x): x is Extract<Segment, { type: "image" }> => x.type === "image");
   const videos = segments.filter((x): x is Extract<Segment, { type: "video" }> => x.type === "video");
-  const textSegments = segments.filter((x) => x.type !== "image" && x.type !== "video");
-  // 文のはじめと終わりの空白・改行は詰める（画像の URL を抜いたあとに残る）
+  // 送られてきた投稿・記事は、文の中の参照を抜いて、吹き出しの下にカードで出す（X の「DM で送る」と同じ見せ方）
+  const embeds = useMemo(() => {
+    const out: DmEmbed[] = [];
+    for (const x of segments) {
+      if (out.length >= MAX_EMBEDS) break;
+      if (x.type === "note" && !out.some((e) => e.type === "note" && e.id === x.id)) out.push({ type: "note", id: x.id, ref: x.ref });
+      else if (x.type === "address" && !out.some((e) => e.type === "address" && e.naddr === x.naddr)) out.push({ type: "address", naddr: x.naddr });
+    }
+    return out;
+  }, [segments]);
+  let textSegments = segments.filter((x) => x.type !== "image" && x.type !== "video" && x.type !== "note" && x.type !== "address");
+  // プロフィール（npub・nprofile）だけを送ってきたメッセージは、プロフィールのカードにする
+  const filled = textSegments.filter((x) => x.type !== "text" || x.text.trim().length > 0);
+  const profileCard = filled.length === 1 && filled[0].type === "mention" ? filled[0].pubkey : null;
+  if (profileCard) textSegments = [];
+  // 文のはじめと終わりの空白・改行は詰める（画像の URL・投稿の参照を抜いたあとに残る）
   if (textSegments[0]?.type === "text") textSegments[0] = { type: "text", text: textSegments[0].text.trimStart() };
   const lastSeg = textSegments.at(-1);
   if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
   const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? m.content : "";
+  // リンクのプレビューは、自分とフォローしている人のメッセージだけ（知らない人のリンクを開いただけで、読んだことが相手のサイトにわからないように）
+  const follows = useFollows();
+  const linkPreviews = usePrefs((p) => p.linkPreviews);
+  const previewLink =
+    linkPreviews && embeds.length === 0 && !profileCard && images.length === 0 && videos.length === 0 && (mine || follows.has(m.sender))
+      ? (textSegments.find((x): x is Extract<Segment, { type: "link" }> => x.type === "link")?.url ?? null)
+      : null;
   // まとまりの中の吹き出しは、つながって見えるよう内側の角を小さく。最後の 1 つだけしっぽを付ける
   const near = 7;
   const corners = mine
@@ -483,6 +511,7 @@ function Bubble({
             </BodyText>
           </Pressable>
         ) : null}
+        <DmEmbeds embeds={embeds} profile={profileCard} link={previewLink} onLongPress={pending || failed ? undefined : () => onMenu(m)} />
         {images.length > 0 ? (
           <View style={{ width: 240 }}>
             <Gallery images={images.map((x) => ({ url: x.url, meta: x.meta }))} />
@@ -506,6 +535,36 @@ function Bubble({
           </View>
         ) : null}
       </View>
+    </View>
+  );
+}
+
+/** 会話の上に固定したメッセージ。押すとその場所へ、✕ で外す */
+function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void; onUnpin: () => void }) {
+  return (
+    <View className="flex-row items-center gap-[8px] border-b border-line bg-panel py-[6px] pl-[12px] pr-[6px]">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`固定したメッセージ：${previewText(m)}。押すとその場所へ`}
+        onPress={onPress}
+        className="flex-1 flex-row items-center gap-[8px]"
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <View className="h-[28px] w-[28px] items-center justify-center rounded-[9px] bg-soft">
+          <Icon name="pin" size={14} tone="accent" />
+        </View>
+        <View className="flex-1">
+          <Txt tone="accent" className="text-[11px] font-bold">
+            固定したメッセージ
+          </Txt>
+          <Txt className="text-[13px]" numberOfLines={1}>
+            {previewText(m) || "（メッセージ）"}
+          </Txt>
+        </View>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="固定を外す" onPress={onUnpin} hitSlop={6} className="h-[32px] w-[32px] items-center justify-center">
+        <Icon name="close" size={16} tone="sub" />
+      </Pressable>
     </View>
   );
 }
@@ -651,6 +710,15 @@ export default function DmChatScreen() {
   useEffect(() => {
     if (peer && canSign && !unknownGroup) return prepareDm(peer);
   }, [peer, canSign, unknownGroup]);
+  // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
+  // （DM を読み込み終わるまで＝持ち主が決まるまでは、どこまで読んだかもわからないので線を出さない）
+  const dmOwner = useDmStore((s) => s.owner);
+  const readKey = dmOwner ? `${dmOwner}:${peer}` : "";
+  const [readAt, setReadAt] = useState(() => ({ key: readKey, at: readKey ? readMark(peer) : Infinity }));
+  if (readAt.key !== readKey) setReadAt({ key: readKey, at: readKey ? readMark(peer) : Infinity });
+  // 会話の上に固定したメッセージ
+  const pinnedMsgId = useConvPrefs((s) => s.pinnedMsg[peer]);
+  const pinnedMsg = pinnedMsgId ? byId.get(pinnedMsgId) : undefined;
   // いちばん新しい自分のメッセージ（「送信済み」を出す）
   const lastMineId = useMemo(() => [...messages].reverse().find((m) => m.sender === me && !m.status)?.id, [messages, me]);
 
@@ -658,7 +726,10 @@ export default function DmChatScreen() {
   const rows = useMemo(() => {
     const out: Row[] = [];
     let lastDay = "";
+    // 相手の最初の未読（自分のメッセージより後ろは読んだものとみなす）
+    const firstUnread = messages.find((m) => m.sender !== me && m.createdAt > readAt.at && !m.status)?.id;
     messages.forEach((m, i) => {
+      if (m.id === firstUnread) out.push({ kind: "unread", key: "unread" });
       const day = dateLabel(m.createdAt);
       const newDay = day !== lastDay;
       if (newDay) {
@@ -672,7 +743,7 @@ export default function DmChatScreen() {
       out.push({ kind: "msg", key: m.id, m, head: newDay || !joins(prev, m), tail: !joins(m, next) });
     });
     return out.reverse();
-  }, [messages]);
+  }, [messages, me, readAt]);
 
   // ─── 移る・探す・いちばん下へ ───
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -885,6 +956,15 @@ export default function DmChatScreen() {
                 icon: "share" as const,
                 hint: "ほかの会話に送ります",
                 onPress: () => openForward(m),
+              },
+              {
+                label: pinnedMsgId === m.id ? "上の固定を外す" : "会話の上に固定",
+                icon: "pin" as const,
+                hint: pinnedMsgId === m.id ? undefined : "待ち合わせの場所など、あとで見返すものを上に出しておけます（この端末だけ）",
+                onPress: () => {
+                  setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
+                  toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
+                },
               },
             ]
           : []),
@@ -1213,6 +1293,9 @@ export default function DmChatScreen() {
               </Pressable>
             </View>
           ) : null}
+          {pinnedMsg ? (
+            <PinnedBar m={pinnedMsg} onPress={() => jumpTo(pinnedMsg.id)} onUnpin={() => setPinnedMessage(peer, null)} />
+          ) : null}
           <View className="flex-1">
             <FlatList
               ref={listRef}
@@ -1259,7 +1342,17 @@ export default function DmChatScreen() {
                 paddingBottom: 14,
               }}
               renderItem={({ item }) =>
-                item.kind === "date" ? (
+                item.kind === "unread" ? (
+                  <View accessibilityRole="text" accessibilityLabel="ここから未読" className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
+                    <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
+                    <View className="rounded-full bg-soft px-[10px] py-[3px]">
+                      <Txt tone="accent" className="text-[11px] font-bold">
+                        ここから未読
+                      </Txt>
+                    </View>
+                    <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
+                  </View>
+                ) : item.kind === "date" ? (
                   <View className="mt-[16px] flex-row items-center gap-[10px] px-[24px]">
                     <View className="h-px flex-1 bg-line" />
                     <Txt tone="sub" className="text-[11px] font-bold">
