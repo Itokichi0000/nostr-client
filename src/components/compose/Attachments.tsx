@@ -172,7 +172,8 @@ function AltEditor({ initial, onSave }: { initial: string; onSave: (alt: string)
 export function AttachmentStrip({ att }: { att: Attachments }) {
   if (att.items.length === 0) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
+    // keyboardShouldPersistTaps：投稿画面はキーボードが出たまま開くので、既定のままだと × や ALT の 1 回目がキーボードを閉じるだけだった
+    <ScrollView scrollsToTop={false} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
       {att.items.map((a, i) => {
         const video = a.mime.startsWith("video/");
         return (
@@ -217,6 +218,7 @@ export function AttachmentStrip({ att }: { att: Attachments }) {
                   accessibilityRole="button"
                   accessibilityLabel={a.alt ? `画像の説明：${a.alt}` : `添付 ${i + 1} に説明を付ける`}
                   onPress={() => openSheet({ title: "画像の説明（ALT）", header: <AltEditor initial={a.alt ?? ""} onSave={(t) => att.setAlt(a.key, t)} />, items: [] })}
+                  hitSlop={8}
                   className={`rounded-full px-[7px] py-[2px] ${a.alt ? "bg-accent" : "bg-chip"}`}
                 >
                   <Txt tone={a.alt ? "panel" : "sub"} className="text-[10.5px] font-bold">
@@ -227,10 +229,10 @@ export function AttachmentStrip({ att }: { att: Attachments }) {
               <View className="flex-1" />
               {att.items.length > 1 ? (
                 <>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={4} style={{ opacity: i === 0 ? 0.25 : 1 }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === 0 ? 0.25 : 1 }}>
                     <Icon name="chevron-left" size={15} tone="sub" />
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={4} style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
                     <Icon name="chevron-right" size={15} tone="sub" />
                   </Pressable>
                 </>

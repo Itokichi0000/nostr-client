@@ -1,6 +1,6 @@
 // ログイン画面の「新しく作る」。名前を決めて鍵を作り、nsec を控えてもらってから始める。
 // nsec は画面に出すだけで、ログ・AsyncStorage には入れない（iPhone は Keychain、Web はパスワードで暗号化して保存）
-import * as Clipboard from "expo-clipboard";
+import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -140,8 +140,8 @@ export function CreateAccount({
 
   const copyNsec = async () => {
     if (!key) return;
-    await Clipboard.setStringAsync(key.nsec);
-    toast("nsec をコピーしました。控えたらクリップボードを消してください");
+    await copySecret(key.nsec);
+    toast(`nsec をコピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`);
   };
 
   const makeKey = () => {

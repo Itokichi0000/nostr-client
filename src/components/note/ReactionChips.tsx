@@ -34,7 +34,12 @@ export function ReactionGlyph({ label, url: remote, size }: { label: string; url
       />
     );
   }
-  return <Txt style={{ fontSize: size, lineHeight: size + 5 }}>{label}</Txt>;
+  // 絵文字は枠の大きさが決まっているので、文字を大きくする設定でも大きくしない（枠からはみ出し、となりに重なっていた）
+  return (
+    <Txt maxFontSizeMultiplier={1} style={{ fontSize: size, lineHeight: size + 5 }}>
+      {label}
+    </Txt>
+  );
 }
 
 /** ♥（content が + のいいね）は絵文字のハートで出す */
@@ -102,7 +107,7 @@ function Squares({ items, eventId, onPress }: Props) {
           onPress={() => onPress(it.label)}
           hitSlop={3}
           style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-          className={`h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}
+          className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}
         >
           <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
           <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
@@ -147,7 +152,7 @@ function Bubbles({ items, eventId, onPress }: Props) {
             className="absolute items-center justify-center rounded-full px-[5px]"
             style={{ right: -4, top: -4, minWidth: 20, height: 20, backgroundColor: it.mine ? colors.accent : colors.fg, borderWidth: 2, borderColor: colors.panel }}
           >
-            <Txt className="text-[10.5px] font-bold" style={{ color: colors.panel }}>
+            <Txt className="text-[10.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel }}>
               {it.n}
             </Txt>
           </View>

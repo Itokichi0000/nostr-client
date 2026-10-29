@@ -55,7 +55,7 @@ export function Campfires({ fires }: { fires: Fire[] }) {
           フォローの人が集まっている話題
         </Txt>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
+      <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
         {fires.map((f) => {
           // 集まっている人が多いほど炎を大きく（いちばん大きい焚き火を 26）
           const size = 15 + Math.round((11 * f.people.length) / most);

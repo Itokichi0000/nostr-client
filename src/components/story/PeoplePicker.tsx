@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
-import { toast } from "@/components/overlay/Toast";
+import { toast, ToastHost } from "@/components/overlay/Toast";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -136,6 +136,8 @@ export function PeoplePicker({
             </View>
           </View>
         </View>
+        {/* 知らせ（「選べるのは N 人まで」など）は、この Modal の上に出す（ルートの置き場は Modal の下に隠れる。hostStack.ts） */}
+        {visible ? <ToastHost /> : null}
       </ThemeScope>
     </Modal>
   );

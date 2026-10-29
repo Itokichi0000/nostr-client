@@ -127,7 +127,7 @@ function Chip({
       accessibilityHint={hint}
       onPress={onPress}
       disabled={!onPress}
-      className="h-[32px] flex-row items-center gap-[6px] rounded-full px-[11px]"
+      className="min-h-[32px] flex-row items-center gap-[6px] rounded-full px-[11px]"
       style={{ backgroundColor: withAlpha(colors.panel, 0.92), borderWidth: dot ? 2 : 1, borderColor: dot ?? colors.line }}
     >
       {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} /> : null}
@@ -667,7 +667,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {view.w > 0 ? (
         <ScrollView ref={outer} style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled bounces={false} accessibilityLabel={`${source.label}の広場`}>
-          <ScrollView ref={inner} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled bounces={false} style={{ height: world.height + padBottom }}>
+          <ScrollView scrollsToTop={false} ref={inner} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled bounces={false} style={{ height: world.height + padBottom }}>
             <View style={{ width: world.width + padRight, height: world.height + padBottom }}>
               <View style={{ width: world.width, height: world.height }}>
                 <PlazaGround world={world} tod={tod} />
@@ -727,6 +727,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       {circles.length > 0 ? (
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, top: 48, zIndex: 99999 }}>
           <ScrollView
+            scrollsToTop={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             accessibilityLabel="いまの話題"

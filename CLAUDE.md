@@ -1345,7 +1345,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 - `src/lib/pressableStyleFix.native.ts`（`index.ts` のいちばん上で読む）が、Pressable の包みを差し替えて直している。関数の style は className の計算から外して受け取り、押した状態ごとに重ねる。Web 版は何もしない（`pressableStyleFix.ts`）
 - NativeWind はアプリの中の `createElement`（react から import したもの）も、自分の包み（`createInteropElement`）に書き換える。包みの中から元の部品を描くときは `cssInterop: false` を渡す（渡さないと自分自身に戻って止まらない。iOS 向けに束ねたもので確かめた）
-- NativeWind を上げたら、`npm run check:native`（`scripts/native-pressable-check.mjs`）を通す。iPhone の NativeWind の作り（native/api）を react-native-web で動かし、関数の style・className との重ね・ふつうの style を確かめる。`--without-fix` で直しを読まずに確かめると失敗する（直す前の形）
+- NativeWind を上げたら、`npm run check:native`（`scripts/native-check.mjs`）を通す。iPhone の NativeWind の作り（native/api）を react-native-web で動かし、関数の style・className との重ね・ふつうの style を確かめる。`--without-fix` で直しを読まずに確かめると失敗する（直す前の形）
 - Web で確かめた見た目が iPhone でも同じとは限らない。NativeWind の native の作り（`react-native-css-interop/dist/runtime/native/`）を通る書き方を足したら、`check:native` に確かめを足す
 - ホームのフィードの「ハイライト」（`components/home/HighlightsList.tsx`）。パソコンの左のメニューの「ハイライト」の画面（`app/highlights.tsx`）も同じ部品。prefs は版 2（`migrate` で前の版の人の `homeFeeds` に 1 回だけ足す。自動の確認は版 1 で prefs を入れるので、`homeFeeds` を渡したテストにもハイライトが足される）
 - 下のタブの並びは `prefs.tabOrder`（`isTabOrder` で 4 つのタブがそろっているかを確かめる）。持ち上げは Pressable の `onLongPress`、指が動いたら上の View の PanResponder（`onMoveShouldSetPanResponderCapture`）が引き取る。動かさずに離したときは `onPressOut`（引き取ったときは来ない）
@@ -1364,6 +1364,43 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 下のタブの長押し（0.35 秒）が、スクロール・ふつうに押す操作とぶつからないか
 - 広場の輪の大きさ・看板・「いまの話題」の札が、iPhone の幅で見やすいか。輪の数（スマホ 4・広い画面 6）・1 つの輪の人数（5・6）・話す長さ（4〜6 秒）が好みに合うか
 - 「ことば」の話題は形だけで見つけている（カタカナ 3 文字から・漢字 2〜6 文字・英字 4 文字から）。関係のない輪ができることがある。気になる言葉があれば `STOP_WORDS` に足す
+
+### 10-51. iPhone だけの細かい不具合の点検（2026-10-29、ブランチ `claude/ui-fixes-timeline-plaza-vanocm`）
+
+本人の依頼「そのほかに iPhone 用に細かい UI や機能の問題がないかをしっかり探して、全て修正して、クォリティを底上げして」。作業環境は Linux で iPhone を動かせないので、iPhone でだけ違う動きをするもの（React Native の URL・AbortController・fetch、キーボード、シート、ステータスバー、文字の大きさ、押す場所）を、画面を 3 つに分けてコードと node_modules のソース（KeyboardAvoidingView・RCTScrollView・react-native-screens・expo-router のスタック）で突き合わせて探した。内容は README の「iPhone だけの細かい不具合をまとめて直した」。
+
+いちばん大きかったもの：iPhone の `URL`（React Native の作り）は wss:// のホスト名を読めず、公開のリレーかどうかの判断（`relayUrl.ts`）が全部「家の中」になって、ほかの人のリレー・DM 用リレーにつながっていなかった。Zap は `AbortSignal.timeout` がなくて落ちていた。
+
+同じ不具合を作らないための決まり：
+
+- src では `new URL`・`AbortSignal.timeout` / `any` / `abort`・`redirect: "error"` を使わない。URL の部分は `lib/urlParts.ts` の `parseUrl` / `resolveUrl` / `hostLabel`、時間で打ち切るのは `lib/safeFetch.ts` の `timeoutSignal`、転送を受けない fetch は `fetchNoRedirect`（iPhone の fetch は redirect の指定を読まないので、返事の URL を比べる）。`npm run check:native` が src を見て、使っていたら失敗する
+- iPhone でシートになる画面：投稿画面（modal）・Zap（formSheet）と、**その上に開いた画面すべて**（expo-router のスタックは、modal より上の presentation を決めていない画面を modal にする）。`ScreenFrame` が `useSheetScreen` で見分けて、上の余白（insets.top）を 0 にし、メニューと知らせの置き場（`ScreenOverlays`）を置く。`ScreenFrame` を使わない画面をシートにするとき（Zap）は、自分で `ScreenOverlays` を置く。`_layout.tsx` で presentation を決める画面を足したら、`useSheetScreen.ts` の `SHEET_ROUTES` にも足す
+- 送る・払う画面（投稿・Zap）：送っているあいだは `<Stack.Screen options={{ gestureEnabled: false }} />` で、はらって閉じられないようにする。送り終わったときは、その画面がまだあるか（`alive`）を確かめてから戻る（閉じたあとに `goBack` すると、前の画面まで閉じる）。変えたまま閉じると消える画面（プロフィールの編集）も、変えたあいだは `gestureEnabled: false`
+- 入力欄の上下にある ScrollView・FlatList・FlashList には `keyboardShouldPersistTaps="handled"`（既定のままだと、キーボードが出ているときの 1 回目の押しがキーボードを閉じるだけになる）。一覧は `keyboardDismissMode`（on-drag・interactive）も付ける
+- 中身が ScrollView だけの画面は、iPhone では ScrollView の `automaticallyAdjustKeyboardInsets` に任せ（押した欄まで動かす）、KeyboardAvoidingView の behavior は `scrollKeyboardAvoidBehavior`（iPhone では何もしない。重ねると余白が 2 倍になる）
+- KeyboardAvoidingView は自分の位置を親の中で測る。画面の途中（上に部品がある位置）に置くときは、`keyboardVerticalOffset` に画面の上からの位置を渡す（`TalkPanel` は `measureInWindow`）
+- 投稿画面の下の段：スマホの幅では、候補と道具・送るボタンだけをキーボードの上に置き、添付・絵文字・閲覧注意・投票などは本文と同じスクロールの中に置く（`extras`）。開いた欄・打ち始めた欄は `reveal` で見えるところまで動かす
+- `openSheet` はキーボードを閉じてから開く。メニューの高さは画面の高さまで（上の中身は縮む）
+- 黒い地の全画面（けむり・写真を見る画面）は `expo-status-bar` の `<StatusBar style="light" />`。スタックの画面に置くときは、見えているあいだだけ（`useIsFocused`）置く（iPhone は前の画面を残すので、上に開いた画面まで白い文字になる）
+- 動画は画面を離れたら止める（`VideoPlayer` の `useFocusEffect`）。再生できない形式はわけを出す（`statusChange` の error）
+- 決まった大きさの枠の中の文字（絵文字・未読の数・ロゴ）は `maxFontSizeMultiplier={1}`、枠の高さは `h-` でなく `min-h-`
+- 横にすべる ScrollView には `scrollsToTop={false}`（iPhone は、画面に scrollsToTop の ScrollView が 2 つ以上あると、ステータスバーを押しても先頭に戻らない）
+- 押す場所は 32 四方くらい。小さなアイコン・札には `hitSlop` を付ける
+- 写真の選択（`pickMedia`）は base64 でもらわない（ファイルから読む）。DM で届いたファイルの拡張子は `dmMedia.ts` の `extOf`（iPhone はファイルの種類を拡張子で決める）
+- 秘密鍵のコピーは `lib/secretClipboard.ts` の `copySecret`（60 秒で消す）
+- RN の Modal の中で知らせを出すときは、その Modal の中に `ToastHost` を置く（`PeoplePicker`。ルートの知らせは Modal の下に隠れる）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npx expo export --platform ios`
+
+【要確認】：
+
+- iPhone で、公開リレー（ほかの人の書き込みリレー・相手の DM 用リレー）につながるようになったか。設定 → リレーの数、DM が届くか
+- Zap が送れるか（前は iPhone でだけ、LNURL を取りに行くところで落ちていた）
+- 投稿画面：投票・絵文字の欄がキーボードの上で使えるか。見出しの上の空きがなくなったか。下書き・予約の一覧（投稿画面から開いたもの）でメニュー・知らせが出るか
+- ログインの nsec の欄・設定のリレーの欄・プロフィールの誕生日の欄を押すと、欄が見えるところまで動くか
+- 広場で人に話しかけて返信を打つとき、欄がキーボードの上に出るか
+- けむりを見る画面：明るいテーマでステータスバー（時刻・電池）が白く見えるか。左の端から右へはらうと前の人に戻るか（閉じない）
+- DM で届いた写真・動画の「保存・共有」（長押しのメニュー・写真を見る画面の下）で、写真に保存できるか
+- 広場の地面（1600×1400 の SVG 1 枚）で、iPhone のメモリが多すぎないか（Xcode のメモリの表示で 100MB を大きく超えるなら、絵を分けるか PNG にする）
 
 ---
 

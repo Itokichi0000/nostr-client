@@ -41,7 +41,8 @@ function loadPicker(): ImagePickerModule | null {
  * crop：写真 1 枚だけを選び、その縦横の比で切り取る（プロフィールのアイコン・バナー）。iPhone・Android は選ぶ画面で切り取り
  * （iPhone の切り取りは正方形だけなので、ほかの比は切り取らずに選ぶ）、Web 版はあとで真ん中を切り取る（cropOnWeb）
  */
-export async function pickMedia({ base64 = true, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
+// iPhone・Android はファイルから読む（readBytes）。base64 でもらうと、写真 1 枚ごとに JavaScript で 1 文字ずつ戻すので、選んだあと画面が止まる
+export async function pickMedia({ base64 = false, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
   const picker = loadPicker();
   if (!picker) throw new Error("このビルドには写真の選択が入っていません。新しいビルドに更新してください");
   const edit = !!crop && Platform.OS !== "web" && (Platform.OS === "android" || crop[0] === crop[1]);

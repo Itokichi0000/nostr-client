@@ -1,5 +1,5 @@
 // 長押しメニューなどに使う、下から出るメニュー。どの画面からでも openSheet() で開く
-import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
@@ -41,6 +41,9 @@ export const useSheetOpen = () => useSheet((s) => s.sheet !== null);
 
 export function openSheet(sheet: Sheet) {
   feedback.tap();
+  // iPhone・Android では、Modal を出してもキーボードは下の画面の入力欄に残り、メニューがキーボードの分だけ持ち上がって
+  // 上がはみ出していた（DM・投稿画面を打っているあいだに開いたとき）。メニューの中の入力欄は、出たあとに押せば出る
+  if (Platform.OS !== "web") Keyboard.dismiss();
   useSheet.setState({ sheet });
 }
 
@@ -72,6 +75,8 @@ export function ActionSheetHost() {
   const { wide } = useWide();
   // シートの中に入力欄があるとき（合図の文など）、キーボードに隠れないよう下に余白を足す
   const keyboard = useKeyboardInset();
+  // 画面より高くしない（小さな iPhone で絵文字を探す欄を打つと、見出しと閉じるボタンが画面の上にはみ出していた）
+  const { height: windowHeight } = useWindowDimensions();
 
   return (
     <Modal
@@ -109,7 +114,7 @@ export function ActionSheetHost() {
                   borderBottomRightRadius: wide ? 22 : 0,
                   backgroundColor: colors.panel,
                   paddingBottom: wide ? 12 : Math.max(insets.bottom, 12) + keyboard,
-                  maxHeight: 560 + keyboard,
+                  maxHeight: Math.min(560 + keyboard, windowHeight - insets.top - 8),
                   boxShadow: wide ? "0 18px 50px rgba(20,10,40,0.28)" : "0 -8px 30px rgba(20,10,40,0.18)",
                 }}
               >
@@ -130,8 +135,13 @@ export function ActionSheetHost() {
                     <Icon name="close" size={16} tone="sub" />
                   </Pressable>
                 </View>
-                {sheet.header ? <View className="px-[8px] pb-[6px]">{sheet.header}</View> : null}
-                <ScrollView bounces={false}>
+                {/* 高さが足りないときは、上の中身（絵文字の一覧など）も縮める */}
+                {sheet.header ? (
+                  <View className="px-[8px] pb-[6px]" style={{ flexShrink: 1, minHeight: 0 }}>
+                    {sheet.header}
+                  </View>
+                ) : null}
+                <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
                   {sheet.items.map((item, i) => (
                     <Pressable
                       key={`${item.label}-${i}`}

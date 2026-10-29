@@ -14,7 +14,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NIP46_RELAY } from "@/config/relays";
-import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
+import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { openConnectUri, openUrl } from "@/lib/openUrl";
@@ -309,12 +309,12 @@ export default function LoginScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
+      <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
         <Window
           title={adding ? "アカウントを追加" : "ログイン"}
           onClose={adding ? goBack : undefined}
         >
-          <ScrollView ref={scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive">
             <View className="items-center gap-[8px] px-[24px] pb-[14px] pt-[22px]">
               <View className="h-[64px] w-[64px] items-center justify-center rounded-full bg-soft">
                 <Icon name="flame" size={36} tone="accent" />
@@ -366,7 +366,15 @@ export default function LoginScreen() {
                         {connectUri}
                       </Txt>
                       <View className="flex-row flex-wrap gap-[6px]">
-                        <Button label="署名アプリで開く" variant="primary" onPress={() => openConnectUri(connectUri)} />
+                        <Button
+                          label="署名アプリで開く"
+                          variant="primary"
+                          onPress={() =>
+                            void openConnectUri(connectUri).then((ok) => {
+                              if (!ok) toast(`署名アプリが見つかりませんでした。${signerAppName} などを入れるか、「コピー」して署名アプリに貼り付けてください`, "error");
+                            })
+                          }
+                        />
                         <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
                         <Button label="やめる" onPress={cancelNostrConnect} />
                       </View>

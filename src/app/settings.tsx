@@ -1,6 +1,6 @@
 import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
-import * as Clipboard from "expo-clipboard";
+import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -25,7 +25,7 @@ import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL, RECOMMENDED_DM_RELAYS } from "@/config/relays";
 import { useConnectedRelays } from "@/hooks/useRelayCount";
-import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
+import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
@@ -385,7 +385,13 @@ export default function SettingsScreen() {
             const nsec = await keySigner!.exportNsec();
             Alert.alert("秘密鍵（nsec）", `${nsec}\n\n誰にも見せないでください。`, [
               { text: "閉じる", style: "cancel" },
-              { text: "コピー", onPress: () => Clipboard.setStringAsync(nsec).catch(() => {}) },
+              {
+                text: "コピー",
+                onPress: () =>
+                  copySecret(nsec)
+                    .then(() => toast(`コピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`))
+                    .catch(() => {}),
+              },
             ]);
           } catch (e) {
             Alert.alert("取り出せませんでした", e instanceof Error ? e.message : String(e));
@@ -460,11 +466,11 @@ export default function SettingsScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
+      <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
         <Window title={current?.title ?? "設定"} onClose={goBack}>
           {current ? (
           <GroupTitle.Provider value={false}>
-          <ScrollView keyboardShouldPersistTaps="handled" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }}>
             {show("look") ? (
             <Group title="見た目" icon="eye">
               <View className="flex-row flex-wrap gap-[6px]">
@@ -679,6 +685,10 @@ export default function SettingsScreen() {
                     placeholder="nostr+walletconnect://…"
                     accessibilityLabel="NWC 接続文字列"
                     secureTextEntry
+                    // パスワードの自動入力・保存の対象にしない（iPhone のパスワードの候補が出ていた）
+                    textContentType="none"
+                    autoComplete="off"
+                    importantForAutofill="no"
                     returnKeyType="done"
                     onSubmitEditing={doConnectWallet}
                   />
@@ -842,7 +852,7 @@ export default function SettingsScreen() {
                     onSubmitEditing={addRelay}
                   />
                   {relayError ? <Note tone="hot">{relayError}</Note> : null}
-                  <View className="flex-row gap-[6px]">
+                  <View className="flex-row flex-wrap gap-[6px]">
                     <Button label="＋ 追加" variant="accent" onPress={addRelay} />
                     <Button label="初期値に戻す" onPress={resetRelays} />
                     <Button

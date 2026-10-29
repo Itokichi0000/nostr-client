@@ -65,7 +65,8 @@ export default function NewGroupScreen() {
   return (
     <ScreenFrame>
       <Window title="グループを作る" onClose={goBack}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
+        {/* iPhone：打っている欄と下のボタンがキーボードに隠れないよう、その分だけ下をあけて欄まで動かす */}
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
           <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="lock" size={14} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">

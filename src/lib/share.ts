@@ -6,7 +6,9 @@ import { toast } from "@/components/overlay/Toast";
 
 export async function shareText(text: string, url?: string) {
   if (Platform.OS !== "web") {
-    await Share.share(url ? { url, message: text } : { message: text }).catch(() => {});
+    // iPhone は url と message を別のものとして渡すので、同じ文字を両方に入れると、メッセージ・LINE などにリンクが 2 つ並ぶ
+    const content = url && url === text && Platform.OS === "ios" ? { url } : url ? { url, message: text } : { message: text };
+    await Share.share(content).catch(() => {});
     return;
   }
   const nav = globalThis.navigator as Navigator | undefined;
@@ -21,4 +23,12 @@ export async function shareText(text: string, url?: string) {
   }
   await Clipboard.setStringAsync(url ?? text);
   toast("共有できないブラウザなので、コピーしました");
+}
+
+/** iPhone で、この端末の中のファイル（DM で復号した写真・動画など）を共有シートに渡す（写真に保存・「ファイル」に保存・ほかのアプリで開く）。
+ * Android の共有は文しか渡せないので使えない */
+export const canShareFile = Platform.OS === "ios";
+
+export function shareFile(uri: string) {
+  if (canShareFile) void Share.share({ url: uri }).catch(() => {});
 }

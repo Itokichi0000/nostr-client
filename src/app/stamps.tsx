@@ -69,7 +69,10 @@ function AddForm() {
           {picked ? <Image source={{ uri: picked.uri }} style={{ width: 72, height: 72 }} contentFit="contain" /> : <Icon name="image-plus" size={24} tone="accent" />}
         </Pressable>
         <View className="flex-1 gap-[4px]">
-          <TextField value={name} onChangeText={(t) => setName(t.replace(/[^a-zA-Z0-9_]/g, ""))} placeholder={`名前（英数字と _。例：${suggest(count + 1)}）`} accessibilityLabel="スタンプの名前" autoCapitalize="none" maxLength={30} />
+          <TextField value={name} onChangeText={(t) => setName(t.replace(/[^a-zA-Z0-9_]/g, ""))} placeholder={`名前（英数字と _。例：${suggest(count + 1)}）`} accessibilityLabel="スタンプの名前" autoCapitalize="none" maxLength={30}
+            // 英数字だけなので、iPhone では英字のキーボードにする（日本語のキーボードだと、打ったかなが消えて何も入らなかった）
+            keyboardType="ascii-capable"
+          />
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
             :名前: と書くと、投稿や DM の中でも使えます。正方形・背景が透明な画像がきれいです
           </Txt>
@@ -106,6 +109,10 @@ export default function StampsScreen() {
         <FlatList
           data={emojis}
           keyExtractor={(e) => e.shortcode}
+          // 名前を打っているときも、1 回で「スタンプを足す」を押せるように
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode="on-drag"
           numColumns={4}
           columnWrapperStyle={{ gap: 8 }}
           contentContainerStyle={{ padding: 14, gap: 8 }}
@@ -125,8 +132,14 @@ export default function StampsScreen() {
                 :{item.shortcode}:
               </Txt>
               {own.has(item.shortcode) && canSign ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={`:${item.shortcode}: を外す`} hitSlop={6} onPress={() => remove(item.shortcode)}>
-                  <Icon name="trash" size={13} tone="sub" />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`:${item.shortcode}: を外す`}
+                  hitSlop={8}
+                  onPress={() => remove(item.shortcode)}
+                  className="h-[32px] w-[32px] items-center justify-center"
+                >
+                  <Icon name="trash" size={15} tone="sub" />
                 </Pressable>
               ) : null}
             </View>

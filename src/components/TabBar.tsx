@@ -240,7 +240,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               )}
               {badge ? (
                 <View className="absolute left-[30px] top-[-3px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
-                  <Txt tone="panel" className="text-[10.5px] font-bold">
+                  {/* 小さな赤い丸に収める（文字を大きくする設定で、数が丸からはみ出していた） */}
+                  <Txt tone="panel" className="text-[10.5px] font-bold" maxFontSizeMultiplier={1}>
                     {badge > 99 ? "99+" : badge}
                   </Txt>
                 </View>

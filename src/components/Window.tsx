@@ -26,7 +26,8 @@ export function Window({ title, status, onClose, right, bare, children }: Props)
   return (
     <View className="flex-1 bg-panel">
       <View className="border-b border-line bg-panel" style={{ paddingTop: insets.top }}>
-        <View className="h-[48px] flex-row items-center px-[8px]">
+        {/* 高さは下限だけ（文字を大きくする設定で、見出しと補足の 2 行が下の線にはみ出さないように） */}
+        <View className="min-h-[48px] flex-row items-center px-[8px] py-[4px]">
           <View className="w-[64px] flex-row">
             {onClose ? (
               <Pressable

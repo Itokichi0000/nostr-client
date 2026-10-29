@@ -50,6 +50,7 @@ export function ProfileBadges({ pubkey }: { pubkey: string }) {
   if (badges.length === 0) return null;
   return (
     <ScrollView
+      scrollsToTop={false}
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0, flexShrink: 0, marginTop: 10 }}

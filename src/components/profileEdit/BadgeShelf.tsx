@@ -123,6 +123,7 @@ export function BadgeShelf({
                           feedback.tap();
                           onChange([...shown, r.badge.coord]);
                         }}
+                        hitSlop={8}
                         className="flex-row items-center gap-[3px] rounded-full bg-soft px-[9px] py-[3px]"
                       >
                         <Icon name="plus" size={11} tone="accent" weight={2.8} />

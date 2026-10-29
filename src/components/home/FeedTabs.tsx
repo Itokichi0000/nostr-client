@@ -58,7 +58,7 @@ export function FeedTabs<T extends string>({
   return (
     <View className="border-b border-line">
       <FadeEdge>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
+        <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
           {tabs.map((t) => {
             const on = t.id === current;
             return (

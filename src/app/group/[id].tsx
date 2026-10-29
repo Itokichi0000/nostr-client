@@ -151,6 +151,9 @@ export default function GroupScreen() {
             data={rows}
             inverted
             keyExtractor={(e) => e.id}
+            // 打っているあいだも、発言・リンクを 1 回で押せるように。下へはらうとキーボードをしまう
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10 }}
             renderItem={({ item, index }) => {
               const older = rows[index + 1];

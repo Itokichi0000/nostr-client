@@ -71,6 +71,7 @@ function RelayPicker() {
   return (
     <View>
       <ScrollView
+        scrollsToTop={false}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 6, paddingHorizontal: 10, paddingBottom: 10 }}

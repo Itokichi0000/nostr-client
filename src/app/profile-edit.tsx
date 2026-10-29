@@ -6,6 +6,7 @@
 // 保存の直前に最新の kind 0 を取り直し、このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
+import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInput } from "react-native";
 
@@ -22,7 +23,7 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
+import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { isMediaUrl } from "@/lib/mediaUrl";
@@ -341,7 +342,9 @@ export default function ProfileEditScreen() {
 
   return (
     <ScreenFrame>
-      <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
+      {/* 変えたままのときは、iOS の左の端からはらう「戻る」を止める（確かめずに入力が消えていた）。戻るボタンなら確かめてから閉じる */}
+      <Stack.Screen options={{ gestureEnabled: !dirty || busy }} />
+      <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
         <Window
           title="プロフィールを編集"
           onClose={close}
@@ -363,7 +366,7 @@ export default function ProfileEditScreen() {
           {raw === null || !me ? (
             <SkeletonRows count={4} />
           ) : (
-            <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24, width: "100%", maxWidth: 640, alignSelf: "center" }}>
+            <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ paddingBottom: 24, width: "100%", maxWidth: 640, alignSelf: "center" }}>
               {/* 編集と見え方の切り替え */}
               <View className="flex-row gap-[4px] self-center rounded-full bg-chip p-[3px]" style={{ marginVertical: 10 }}>
                 {(

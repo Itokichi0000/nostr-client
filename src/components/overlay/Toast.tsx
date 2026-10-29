@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { announce } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -43,6 +44,9 @@ export function ToastHost() {
   const { wide } = useWide();
   // タブの画面では下のメニューにかぶらない高さに、ほかの画面（下のメニューがない）では画面の下に近づける
   const lift = !wide && TAB_ROUTES.has(path) ? 96 : 24;
+  // キーボードが出ているときは、その上に出す（iPhone では画面の下の知らせがキーボードに隠れ、DM を打っているあいだの「送れませんでした」が見えなかった）
+  const keyboard = useKeyboardInset();
+  const bottom = keyboard > 0 ? keyboard + Math.max(insets.bottom, 12) + 8 : Math.max(insets.bottom, 12) + lift;
 
   useEffect(() => {
     if (!t) return;
@@ -57,7 +61,7 @@ export function ToastHost() {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + lift, zIndex: 40, alignItems: "center" }}
+      style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center" }}
     >
       <PopIn key={t.id}>
         <View
