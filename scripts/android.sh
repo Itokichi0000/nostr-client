@@ -67,25 +67,48 @@ if [ ! -f "$SDK/licenses/android-sdk-license" ]; then
   fail "Android SDK のライセンスにまだ同意していません。Android Studio の「Settings… → Languages & Frameworks → Android SDK」→「SDK Platforms」で「API Level 36」にチェックを入れて「Apply」を押し、出てくるライセンスに「Accept」してから、もう一度実行してください"
 fi
 
-# Java（17 以上）。Android Studio に入っているもの（jbr）をいちばんに使う。Android Studio が Gradle に使うのと同じもの
+# Java は 17〜21。22 からの Java は、ネイティブの部品（react-native-worklets・screens など）の CMake の準備で
+# 「A restricted method in java.lang.System has been called」と出て止まる。Android Studio に入っている Java（jbr）は
+# 新しい Android Studio では 25 なので、17〜21 のものを先に探す
 java_major() {
   "$1/bin/java" -version 2>&1 | awk -F'"' '/version/ { split($2, v, "."); print (v[1] == "1" ? v[2] : v[1]); exit }'
 }
-JDK=""
-for c in "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-  "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-  "${JAVA_HOME:-}" \
-  "$(/usr/libexec/java_home -v 21 2>/dev/null || true)" \
-  "$(/usr/libexec/java_home -v 17 2>/dev/null || true)"; do
-  [ -n "$c" ] && [ -x "$c/bin/java" ] || continue
-  m="$(java_major "$c" || true)"
-  case "$m" in "" | *[!0-9]*) continue ;; esac
-  if [ "$m" -ge 17 ]; then
-    JDK="$c"
-    break
+BREW=""
+for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && BREW="$b" && break; done
+find_jdk() {
+  JDK=""
+  for c in "${JAVA_HOME:-}" \
+    "$(/usr/libexec/java_home -v 21 2>/dev/null || true)" \
+    "$(/usr/libexec/java_home -v 17 2>/dev/null || true)" \
+    /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+    /usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+    /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+    /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do
+    [ -n "$c" ] && [ -x "$c/bin/java" ] || continue
+    m="$(java_major "$c" || true)"
+    case "$m" in "" | *[!0-9]*) continue ;; esac
+    if [ "$m" -ge 17 ] && [ "$m" -le 21 ]; then
+      JDK="$c"
+      return 0
+    fi
+  done
+  return 1
+}
+if ! find_jdk; then
+  echo "  Android のアプリを作るのに Java 21 が要ります（Android Studio に入っている Java は新しすぎて使えません）"
+  if [ -n "$BREW" ]; then
+    read -r -p "  Homebrew で Java 21 を入れますか？（brew install openjdk@21。数分かかります）[y/N] " ans || ans=""
+    case "$ans" in
+      y | Y | yes)
+        "$BREW" install openjdk@21 || fail "Java 21 を入れられませんでした。上のメッセージを確かめてください"
+        find_jdk || fail "Java 21 を入れましたが、見つけられませんでした。もう一度実行してください"
+        ;;
+    esac
   fi
-done
-[ -n "$JDK" ] || fail "Java（17 以上）が見つかりません。Android Studio をアプリケーションフォルダに入れると、一緒に入ります（入れたら、もう一度実行してください）"
+  [ -n "$JDK" ] || fail "Java 21 が見つかりません。ターミナルで「brew install openjdk@21」を実行してから、もう一度実行してください（Homebrew がなければ https://adoptium.net から「Temurin 21」の .pkg を入れます）"
+fi
 export JAVA_HOME="$JDK"
 export PATH="$JDK/bin:$PATH"
 echo "  Node.js：$(node -v) / Java：$(java_major "$JDK") / Android SDK：$SDK"
@@ -242,8 +265,8 @@ else
     hint="Mac の空き容量が足りません。10GB ほど空けてから、もう一度実行してください"
   elif grep -Eqi "OutOfMemoryError|Java heap space|Metaspace" "$LOG"; then
     hint="作っている途中でメモリが足りなくなりました。ほかのアプリを閉じてから、もう一度実行してください"
-  elif grep -Eqi "requires Java|Unsupported class file major version|Unsupported Java" "$LOG"; then
-    hint="Java の版が合いません。Android Studio を新しくしてから、もう一度実行してください（Android Studio に入っている Java を使います）"
+  elif grep -Eqi "restricted method in java\.lang\.System|requires Java|Unsupported class file major version|Unsupported Java" "$LOG"; then
+    hint="Java の版が合いません（使った Java：$(java_major "$JDK")）。Java 21 を使います。JAVA_HOME を消して（unset JAVA_HOME）から、もう一度実行してください"
   elif grep -Eqi "NDK .*(did not have a source\.properties|is not a valid)|CXX1101" "$LOG"; then
     hint="Android の NDK が途中までしか入っていません。${SDK}/ndk の中のフォルダを消してから、もう一度実行してください（自動で入れ直します）"
   elif grep -Eqi "Could not (resolve|download|GET)|UnknownHostException|Connection (refused|timed out|reset)|Read timed out" "$LOG"; then

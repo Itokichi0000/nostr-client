@@ -1146,13 +1146,14 @@ iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Androi
 
 **最初の 1 回だけ**
 
-1. Mac に [Android Studio](https://developer.android.com/studio) を入れて一度開き、最初の案内（Setup Wizard）を「Standard」のまま進める（Android SDK と Java が入り、ライセンスに同意する）
-2. Android の「設定 → デバイス情報（端末情報）」の「ビルド番号」を 7 回押して「開発者向けオプション」を出し、その中の「USB デバッグ」をオンにする（Galaxy は「設定 → 端末情報 → ソフトウェア情報」に「ビルド番号」がある）
-3. Android を USB で Mac につなぎ、Android に出る「USB デバッグを許可しますか？」で「このパソコンからの USB デバッグを常に許可する」にチェックを入れて「許可」
+1. Mac に [Android Studio](https://developer.android.com/studio) を入れて一度開き、最初の案内（Setup Wizard）を「Standard」のまま進める（Android SDK が入り、ライセンスに同意する）
+2. Java 21 を入れる：`brew install openjdk@21`（Android Studio に入っている Java は 25 で、ネイティブの部品を作るところで止まるため。入っていなければ、スクリプトが入れるかを聞きます）
+3. Android の「設定 → デバイス情報（端末情報）」の「ビルド番号」を 7 回押して「開発者向けオプション」を出し、その中の「USB デバッグ」をオンにする（Galaxy は「設定 → 端末情報 → ソフトウェア情報」に「ビルド番号」がある）
+4. Android を USB で Mac につなぎ、Android に出る「USB デバッグを許可しますか？」で「このパソコンからの USB デバッグを常に許可する」にチェックを入れて「許可」
 
 **入れる（入れ直す）**
 
-4. Android のロックを外し、ターミナルでこのフォルダーに入って実行する
+5. Android のロックを外し、ターミナルでこのフォルダーに入って実行する
    ```sh
    bash scripts/android.sh
    ```
@@ -1175,6 +1176,7 @@ iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Androi
 | 前に入れた Noroshi は…上書きできません | EAS Build・ほかのパソコンで作ったものが入っています。消して入れ直すかを聞くので、nsec を控えてから「y」。消すとログイン・設定・端末に保存した DM の記録も消えます |
 | INSTALL_FAILED_USER_RESTRICTED | 「開発者向けオプション」の「USB 経由でインストール」をオンに（Xiaomi・Redmi・POCO は Mi アカウントでのログインが要ることがある） |
 | Play プロテクトにブロックされた | Android に出た確認で「詳細」→「このままインストール」 |
+| A restricted method in java.lang.System has been called | Java が新しすぎます（22 から）。`brew install openjdk@21` のあと、`unset JAVA_HOME` してからもう一度 |
 | licences have not been accepted | Android Studio の「Settings… → Languages & Frameworks → Android SDK」→「SDK Tools」で「NDK (Side by side)」と「CMake」を入れ、ライセンスに「Accept」 |
 
 - スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform android --clean` → `npx expo run:android --device --variant release` の順に実行します（この方法は開発用の鍵で署名します。スクリプトで入れたものの上には上書きできません）
