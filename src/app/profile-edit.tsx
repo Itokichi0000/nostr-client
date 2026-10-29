@@ -31,10 +31,12 @@ import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { isBot, parseBirthday, type Birthday } from "@/lib/profileExtras";
 import { pickMedia, uploadMedia } from "@/lib/upload";
+import { fetchLatestOwn } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { badgesSeenAt, markBadgesSeen, saveProfileBadges, useReceivedBadges } from "@/nostr/badges";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
+import { verified } from "@/nostr/sigQueue";
 import { signAndPublishReplaceable } from "@/nostr/signers";
 import { zapProviderPubkey } from "@/nostr/wallet";
 
@@ -138,11 +140,18 @@ export default function ProfileEditScreen() {
   }, [me, received.loading, received.list]);
 
   const fetchLatest = async (): Promise<{ content: Record<string, unknown>; tags: string[][]; exists: boolean; createdAt?: number }> => {
-    // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）
-    const event = await Promise.race([
-      ndk.fetchEvent({ kinds: [NDKKind.Metadata], authors: [me!] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
-    ]);
+    // リレーが応えないときも待ち続けないよう、上限時間を設ける（見つからない扱いにして、保存前に確認する）。
+    // 署名を確かめた本物のうちいちばん新しいものを土台にする。偽のプロフィール（Lightning アドレスなどを差し替えたもの）を
+    // 土台にすると、編集していない項目ごと、自分の署名で公開してしまう（Zap の行き先を変えられる）
+    const fromRelay = await fetchLatestOwn(NDKKind.Metadata, me!, FETCH_TIMEOUT_MS);
+    let event = fromRelay.event;
+    if (!event && !fromRelay.answered) {
+      // リレーが答えないときは、端末に覚えているもの（署名を確かめてから）
+      const cached = await ndk
+        .fetchEvent({ kinds: [NDKKind.Metadata], authors: [me!] }, { cacheUsage: NDKSubscriptionCacheUsage.ONLY_CACHE, groupable: false })
+        .catch(() => null);
+      if (cached && cached.pubkey === me && (await verified(cached))) event = cached;
+    }
     if (!event) return { content: {}, tags: [], exists: false };
     try {
       return { content: JSON.parse(event.content) as Record<string, unknown>, tags: event.tags, exists: true, createdAt: event.created_at };
@@ -298,7 +307,7 @@ export default function ProfileEditScreen() {
         if (bot) next.bot = true;
         else delete next.bot;
 
-        const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags });
+        const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags, pubkey: me });
         await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
         useUserProfilesStore.getState().setProfile(me, profileFromEvent(event));
       }

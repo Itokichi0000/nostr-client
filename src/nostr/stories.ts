@@ -712,7 +712,8 @@ export function setCloseFriend(pubkey: string, on: boolean): Promise<void> {
     const next = on ? [...new Set([...closeFriends, pubkey])] : closeFriends.filter((p) => p !== pubkey);
     if (next.length > MAX_CLOSE_FRIENDS) throw new Error(`親しい友達は ${MAX_CLOSE_FRIENDS} 人までです`);
     const content = await withSignerTimeout(ndk.signer.encrypt(ndk.getUser({ pubkey: owner }), JSON.stringify(next.map((p) => ["p", p])), "nip44"));
-    const ev = new NDKEvent(ndk, { kind: CLOSE_FRIENDS_KIND, content, tags: [["d", CLOSE_FRIENDS_D], ["title", "親しい友達"]] });
+    // 書き手を決めておく（暗号化を待つあいだにアカウントを切り替えたら、署名しない）
+    const ev = new NDKEvent(ndk, { kind: CLOSE_FRIENDS_KIND, content, tags: [["d", CLOSE_FRIENDS_D], ["title", "親しい友達"]], pubkey: owner });
     await signAndPublishReplaceable(ev, (closeEvent?.created_at ?? 0) + 1);
     if (useStories.getState().owner !== owner) return;
     useStories.setState({ closeFriends: next, closeEvent: ev });

@@ -121,7 +121,8 @@ async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][
   const tags = mutate((current?.tags ?? []).map((t) => [...t]));
   // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す。
   // 同じ秒に 2 回書いてもリレーが新しいほうを残すよう、前のものより必ず後の時刻にする
-  const next = new NDKEvent(ndk, { kind, content: current?.content ?? "", tags });
+  // 書き手を決めておく（署名を待つあいだにアカウントを切り替えたら、署名しない）
+  const next = new NDKEvent(ndk, { kind, content: current?.content ?? "", tags, ...(owner ? { pubkey: owner } : {}) });
   await signAndPublishReplaceable(next, (current?.created_at ?? 0) + 1);
   // 公開を待つ間にアカウントが切り替わったら、新しいアカウントの一覧には入れない
   if (useMyLists.getState().owner !== owner) return;

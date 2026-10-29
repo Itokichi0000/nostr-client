@@ -10,6 +10,15 @@ import type { DmFile } from "@/nostr/dm/types";
 
 /** 読む暗号文の大きさの上限（これより大きいものは取りに行かない） */
 export const MAX_DM_MEDIA_BYTES = 100 * 1024 * 1024;
+/** 写真を見えたらすぐ読むときの上限（これより大きいものは、押してから読む。知らない人に大きなファイルを読まされないように） */
+export const AUTO_DM_MEDIA_BYTES = 15 * 1024 * 1024;
+
+/** 押さずに読んだら大きすぎた（押せば読める） */
+export class TooLargeForAutoError extends Error {
+  constructor() {
+    super("大きいファイルです。押すと読み込みます");
+  }
+}
 /** 同時に取りに行く数（会話を開いたときに、全部の写真を一度に読まない） */
 const PARALLEL = 2;
 /** Web 版で、復号した Blob を持っておく数（古いものから手放す） */
@@ -110,23 +119,35 @@ async function turn<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function load(file: DmFile): Promise<string> {
+async function load(file: DmFile, maxBytes: number): Promise<string> {
   const cached = cachedDmMedia(file);
   if (cached) return cached;
   if (!isMediaUrl(file.url)) throw new Error("ファイルの置き場所が正しくありません");
+  // 送った人が書いた大きさ（size）が上限を超えていれば、取りに行かない
+  if (maxBytes < MAX_DM_MEDIA_BYTES && (file.size ?? 0) > maxBytes) throw new TooLargeForAutoError();
   return turn(async () => {
     try {
-      return toUri(file, await fetchDecrypted(file, MAX_DM_MEDIA_BYTES));
+      return toUri(file, await fetchDecrypted(file, maxBytes));
     } catch (e) {
+      if (maxBytes < MAX_DM_MEDIA_BYTES && e instanceof Error && e.message === "大きすぎます") throw new TooLargeForAutoError();
       throw new Error(`ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）`);
     }
   });
 }
 
+/**
+ * Web 版で、そのまま開いてよい種類（写真・動画・音声）。ほかの種類（text/html・image/svg+xml など）は、送った人が決めた種類のまま
+ * 開くと、このサイトのページとして動いてしまう（偽のログインの画面など）。application/octet-stream にして保存させる
+ */
+export function inlineMime(mime: string | undefined): boolean {
+  return /^(image\/(png|jpe?g|gif|webp|avif|heic|heif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|aac|ogg|wav|webm|x-m4a|flac))$/i.test(mime ?? "");
+}
+
 function toUri(file: DmFile, plain: Uint8Array): string {
   const k = keyOf(file);
   if (!fs) {
-    const url = URL.createObjectURL(new Blob([plain.buffer.slice(plain.byteOffset, plain.byteOffset + plain.byteLength) as ArrayBuffer], { type: file.mime }));
+    const type = inlineMime(file.mime) ? file.mime : "application/octet-stream";
+    const url = URL.createObjectURL(new Blob([plain.buffer.slice(plain.byteOffset, plain.byteOffset + plain.byteLength) as ArrayBuffer], { type }));
     webBlobs.set(k, url);
     if (webBlobs.size > MAX_WEB_BLOBS) {
       const [oldKey, oldUrl] = webBlobs.entries().next().value!;
@@ -145,11 +166,11 @@ function toUri(file: DmFile, plain: Uint8Array): string {
 }
 
 /** 復号した写真・動画の URI。同じものを何度呼んでも 1 回だけ読む（失敗したら、次に呼んだときにやり直す） */
-export function loadDmMedia(file: DmFile): Promise<string> {
+export function loadDmMedia(file: DmFile, maxBytes = MAX_DM_MEDIA_BYTES): Promise<string> {
   const k = keyOf(file);
   let p = loading.get(k);
   if (!p) {
-    p = load(file);
+    p = load(file, maxBytes);
     loading.set(k, p);
     p.catch(() => loading.delete(k));
   }

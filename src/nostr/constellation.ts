@@ -72,6 +72,9 @@ export function useConstellation(me: string | null): { stars: Star[]; loading: b
         // 自分のイベントの数を数えるだけ
         skipVerification: true,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        // 署名を確かめずに数えるだけなので、端末のキャッシュに残さない（NDK はキャッシュから読むときに確かめないので、
+        // 残すと偽物がほかの画面に本物として出る）
+        dontSaveToCache: true,
         onEvent: (e: NDKEvent) => {
           events.push(e);
         },

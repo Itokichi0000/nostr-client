@@ -36,6 +36,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { forgetRemoteSigner } from "@/nostr/nip46";
+import { useVerified } from "@/nostr/useVerified";
 import { forgetDms } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
@@ -258,8 +259,9 @@ export default function SettingsScreen() {
   const logout = useNDKSessionLogout();
   const isConnected = useIsConnected();
   const activeRelays = useActiveRelays();
-  const relayListEvent = useNDKSessionEvent(NDKKind.RelayList);
-  const dmRelayEvent = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
+  // 編集の土台にするので、署名を確かめたものだけを使う（偽の一覧を土台に、自分の署名で公開しない）
+  const relayListEvent = useVerified(useNDKSessionEvent(NDKKind.RelayList), me);
+  const dmRelayEvent = useVerified(useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList), me);
   const wallet = useWallet();
   const [newRelay, setNewRelay] = useState("");
   const [relayError, setRelayError] = useState<string | null>(null);

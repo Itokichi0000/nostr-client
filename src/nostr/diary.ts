@@ -36,6 +36,9 @@ function fetchPage(pubkey: string, since: number, until: number): Promise<{ id: 
         // 日付を数えるだけなので確かめない
         skipVerification: true,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        // 署名を確かめずに数えるだけなので、端末のキャッシュに残さない（NDK はキャッシュから読むときに確かめないので、
+        // 残すと偽物がほかの画面に本物として出る）
+        dontSaveToCache: true,
         onEvent: (e: NDKEvent) => {
           if (e.created_at) times.push({ id: e.id, at: e.created_at });
         },
