@@ -29,6 +29,7 @@ const RECEIVED_WEIGHT: Record<AlertType, number> = {
   reply: 3,
   zap: 3,
   keyword: 0,
+  post: 0,
 };
 
 /** 自分が送った反応を、相手ごとの点にする */

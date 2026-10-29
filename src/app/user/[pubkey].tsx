@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
 import { openSheet } from "@/components/overlay/ActionSheet";
-import { explainReadonly } from "@/components/note/noteMenu";
+import { explainReadonly, openMuteMenu } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -16,9 +16,11 @@ import { displayName, pubkeyFromInput } from "@/lib/format";
 import { changeFollow } from "@/components/followAction";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { leaveFootprint } from "@/nostr/footprints";
-import { mute, unmute, useMuteState } from "@/nostr/mute";
+import { unmute, useMuteState } from "@/nostr/mute";
 import { goBack } from "@/lib/nav";
 import { shareText } from "@/lib/share";
+import { usePrefs } from "@/lib/prefs";
+import { openPersonNote } from "@/lib/personNotes";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -29,6 +31,7 @@ export default function UserScreen() {
   const contacts = useNDKSessionEvent(NDKKind.Contacts);
   const canSign = useCanSign();
   const { muted, listed } = useMuteState(pubkey);
+  const postAlert = usePrefs((s) => s.postAlerts.includes(pubkey));
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
@@ -41,11 +44,7 @@ export default function UserScreen() {
 
   // ミュート一覧（ほかのアプリと共有）に入っている人を外すときは、一覧を書き換えることをことわる
   const toggleMute = (now: boolean, inList: boolean) => {
-    if (!now) {
-      mute(pubkey);
-      toast("ミュートしました（この端末だけ）");
-      return;
-    }
+    if (!now) return openMuteMenu(pubkey, name);
     const run = () =>
       unmute(pubkey)
         .then(() => toast("ミュートを解除しました"))
@@ -112,11 +111,32 @@ export default function UserScreen() {
                   {/* あまり使わない操作は「⋯」にまとめる */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（ミュート・DM で紹介・共有・QR コード）"
+                    label="そのほかの操作（投稿の通知・さがす・メモ・ミュート・DM で紹介・共有・QR コード）"
                     onPress={() =>
                       openSheet({
                         title: name,
                         items: [
+                          {
+                            label: postAlert ? "投稿の通知を止める" : "投稿したら知らせる",
+                            icon: "bell",
+                            hint: postAlert ? undefined : "この人が投稿すると「通知」に出ます（X・Instagram のベル）",
+                            onPress: () => {
+                              usePrefs.getState().setPostAlert(pubkey, !postAlert);
+                              toast(postAlert ? "投稿の通知を止めました" : `${name} が投稿したら知らせます`);
+                            },
+                          },
+                          {
+                            label: "この人の投稿をさがす",
+                            icon: "search",
+                            hint: "言葉を入れて、この人の投稿の中だけをさがします",
+                            onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }),
+                          },
+                          {
+                            label: "メモを書く（自分だけ）",
+                            icon: "edit",
+                            hint: "どこで知り合ったかなど。この端末の中だけに残り、相手には見えません",
+                            onPress: () => openPersonNote(pubkey),
+                          },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
                           {
                             label: "DM で紹介する",
