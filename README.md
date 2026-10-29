@@ -908,6 +908,48 @@ iPhone・Android は Reanimated（画面の側で動く）で動かす。Web 版
 
 iPhone の「設定 → サウンドと触覚 → システムの触覚」をオフにしていると、Noroshi の触覚も出ない（iPhone の決まり）。Web 版・Mac アプリには触覚がないので、押したときの動きと音だけ。
 
+### はじめてのガイド・使い方のサイト・Kemuri に載せる・Messenger のような DM・軽くした（2026-10-29）
+
+| 変えたところ | 中身 |
+| --- | --- |
+| はじめてのガイド | はじめて開くと、ログインの前に使い方を 6 枚のカードで見せる（次へ・スキップ・はじめる）。そのあと利用規約への同意。前から使っている人（同意済み）には出ない |
+| 左上の Noroshi | 押すと使い方を開く（パソコンは左のメニューの Noroshi）。解説サイトを Nostr に上げたあとは、そのサイト（`https://<npub>.nsite.lol/`）を開く。上げるまでは、アプリの中の「使い方」（メニュー →「使い方」からも開ける） |
+| 使い方の解説サイト | `site/dist`（`npm run site:build` で `src/help/guide.json` から作る。アプリの中の「使い方」と同じ文）。上げるのは下の手順 |
+| QR コード | Instagram の QR のように、色の地に白いカード、丸い点と角の丸い目をグラデーションで描き、真ん中にアイコン。地（または上の色の名前）を押すと色が変わる（焚き火・夕暮れ・空・若葉・夜）。どの色でも読めることを確かめた |
+| Kemuri | ストーリーの呼び名を「けむり」から **Kemuri** にした |
+| Kemuri に載せる | ほかの人の Kemuri を見ているとき、下の Kemuri のボタンで「自分の Kemuri に載せる」（Instagram の「ストーリーズに追加」）。夜の地に元の Kemuri を少し傾けたカードで置き、左上に元の人の名前。ひとことを添えられる。写真は同じ URL、文字だけのものは文も写す（元が先に消えても 24 時間見える）。載せられるのは、みんなに上げたものだけ |
+| DM の写真・動画 | 選んだら、すぐには送らず入力欄の上（送る前の欄）に置く。× で外す・＋ で足す（10 個まで）、ひとことを書いて送信を押すと、写真を送ってから文を送る。貼り付け・ウインドウに落とすのも同じ |
+| Messenger のような DM | 上に相手のアイコンと名前（押すとプロフィール）、右に ⚡ と ⋯。吹き出しは丸く、続けて送ったものはつながって見える形。時刻は吹き出しの下でなく、15 分あいたときに真ん中に出す。入力欄は「Aa」、何も打っていないときは右のボタンが ❤️（ひと押しで送る）。一覧はアイコンを大きくし、最後のひとことと時刻を 1 行に |
+| 新しく作ったアカウントの DM | 作ったときに出した DM 用リレー（kind 10050）を、その場で覚えて読み始める（前はリレーから一覧が届くまで読まず、届かないあいだに来た DM を取りこぼしていた）。自分宛ての控えもそこへ送る。開いたあとに一覧が届いても調べ直す（8 秒・30 秒・2 分）。設定で DM 用リレーを変えたときも、すぐそこを読む |
+| リレーとの通信 | 投稿の反応の数を聞く問い合わせを 1 本にした（前は「みんなの反応」と「自分の反応」の 2 本。自分の反応は届いたものを 1 件ずつ確かめて数え、人気の投稿で結果が上限に届いたときだけ別に聞く）。引用・返信先などの投稿の取り寄せは、同じ時に出たものを 1 つの REQ にまとめる。11 リレー・フォロー 150 人の確かめ（`npm run soak:outbox`）で、REQ が 3 分で 約 800 → 約 560、忙しさ 6.8% → 5.9% |
+| 戻ったとき | 裏から戻ったとき、DM の読み直しを 0.9 秒あとにずらす（タイムラインの読み直しと重なって、iPhone・Android で画面が引っかかっていた） |
+
+#### 解説サイトを Nostr に上げる（自分の Mac で）
+
+サイトは自分のアカウントで署名して、Blossom（ファイル）とリレー（場所の一覧、kind 15128）に置く。作業環境からは公開のリレー・Blossom につながらないので、上げるのは本人の Mac で行う。秘密鍵は打ち込まず、署名アプリ（Clave・nsec.app など）の bunker:// でつなぐ。
+
+1. nsyte を入れる：
+
+   ```bash
+   curl -fsSL https://nsyte.run/get/install.sh | bash
+   ```
+
+2. 署名アプリでつなぐ（bunker:// は署名アプリの「接続」からコピー）：
+
+   ```bash
+   nsyte bunker connect 'bunker://…'
+   ```
+
+3. 上げる（npub は署名した自分のもの）：
+
+   ```bash
+   npm run site:deploy -- npub1…
+   ```
+
+4. `src/config/helpSite.json` に npub が書かれるので、コミットしてアプリを作り直す。左上の Noroshi から `https://<npub>.nsite.lol/` が開くようになる
+
+置き場所（リレー・Blossom サーバー）は `site/.nsite/config.json`。文を変えるときは `src/help/guide.json` を直して `npm run site:build`（アプリの中の「使い方」も同じ文になる）。
+
 ## アイコン
 
 `assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
@@ -1407,13 +1449,18 @@ src/
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
   legal/legal.json    利用規約・プライバシーポリシーの文（アプリの中と public/terms.html・privacy.html）
+  help/guide.json     使い方の文（はじめてのガイド・アプリの中の「使い方」・解説サイト）
+  config/helpSite.json 解説サイトを上げた人の npub（scripts/deploy-site.sh が書く）
 public/               Web 版の index.html のひな形と manifest、利用規約・プライバシーポリシーのページ（そのまま公開される）
 vercel.json           Web 版を Vercel で公開するときの設定
 server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
+site/                 使い方の解説サイト（dist/ を nsite として Nostr に上げる。.nsite/config.json は置き場所）
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   e2e/run.mjs         自動の確認（npm run e2e）。Web 版をブラウザで動かして確かめる
   make-sounds.mjs     効果音（assets/sounds）を作り直す
+  make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
+  deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
   make-android-icons.mjs  Android のアイコン（assets/android）を作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
