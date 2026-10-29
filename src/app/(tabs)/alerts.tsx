@@ -18,6 +18,7 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
+import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
@@ -35,6 +36,7 @@ import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { RowPress } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
 import { removeReminder, usePendingReminders } from "@/nostr/reminders";
@@ -140,14 +142,13 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   ].join("");
 
   return (
-    <Pressable
+    <RowPress
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
       onLongPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
       delayLongPress={400}
       accessibilityHint="長押しで、この会話の通知を切る・ミュート"
       className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
       accessibilityRole="button"
       accessibilityLabel={a11y}
     >
@@ -195,7 +196,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
         ) : null}
         {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" ? <TargetQuote id={item.targetId} /> : null}
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -373,6 +374,8 @@ export default function AlertsScreen() {
               <RefreshControl
                 refreshing={pulled && !ready}
                 onRefresh={() => {
+                  // 引っぱって、更新が始まる位置を越えた：コトッ
+                  feedback.snap();
                   setPulled(true);
                   refreshAlerts();
                   // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。

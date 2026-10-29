@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
 import { StoryBody } from "@/components/story/StoryBody";
+import { SwitchFace } from "@/components/motion";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
@@ -199,9 +200,7 @@ function Footer() {
             ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません
           </Txt>
         </View>
-        <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${views ? "bg-accent" : "bg-line"}`}>
-          <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: views ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
-        </View>
+        <SwitchFace on={views} />
       </Pressable>
       <View className="gap-[4px]">
         <Txt className="text-[13px] font-bold">けむりをミュートした人</Txt>

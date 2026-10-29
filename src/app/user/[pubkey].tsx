@@ -66,8 +66,9 @@ export default function UserScreen() {
   const onFollow = async () => {
     setBusy(true);
     try {
+      // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら「ブブッ」）
+      feedback.pop(!following);
       if (!(await changeFollow(contacts, pubkey, !following))) return;
-      feedback.sent();
     } catch (e) {
       feedback.error();
       Alert.alert("フォローを変更できませんでした", e instanceof Error ? e.message : String(e));

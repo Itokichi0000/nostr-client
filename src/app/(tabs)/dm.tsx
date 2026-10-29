@@ -35,6 +35,7 @@ import { useMutedPubkeys } from "@/nostr/mute";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { RowPress } from "@/components/motion";
 import { Handle } from "@/components/Handle";
 import { readableRefs } from "@/lib/content";
 
@@ -98,12 +99,11 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             : "";
 
   return (
-    <Pressable
+    <RowPress
       onPress={() => router.push(`/dm/${peer}`)}
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
       accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す"
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
       accessibilityRole="button"
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
@@ -146,7 +146,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
           ) : null}
         </View>
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -392,6 +392,7 @@ export default function DmListScreen() {
                 <RefreshControl
                   refreshing={pulled}
                   onRefresh={() => {
+                    feedback.snap();
                     // 読めなかった DM を読み直す。くるくるは短く出して戻す（読み直しの終わりは store が知らせないため）
                     setPulled(true);
                     retryDms();

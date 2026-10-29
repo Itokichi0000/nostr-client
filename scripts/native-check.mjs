@@ -1,6 +1,7 @@
 // iPhone・Android でだけ違う動きをするところを、Node で確かめる（npm run check:native）。iPhone で確かめられない作業環境のためのもの。
 //
 // 1. NativeWind（react-native-css-interop の native の作り）で、Pressable の関数の style が消えずに届くか。
+//    あわせて、長押しが決まった瞬間に震わせる手直し（setLongPressFeel・quietLongPress）が効いているか。
 //    native の部品の代わりに react-native-web を読み込ませ、NativeWind の native の包み（native/api）と
 //    src/lib/pressableStyleFix.native.ts を、アプリと同じ順で読む。NativeWind を上げたら通す。
 //    `--without-fix` を付けると直しを読まずに確かめる（直す前の形で失敗することを見る）
@@ -17,6 +18,8 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nm = path.join(repo, "node_modules") + "/";
 const interop = nm + "react-native-css-interop/dist/";
 const withFix = !process.argv.includes("--without-fix");
+/** 直し（pressableStyleFix.native.ts）が書き出したもの */
+let fix = null;
 
 const resolve = Module._resolveFilename;
 Module._resolveFilename = function (request, parent, ...rest) {
@@ -47,6 +50,7 @@ if (withFix) {
   m.filename = file;
   m.paths = Module._nodeModulePaths(repo);
   m._compile(outputText, file);
+  fix = m.exports;
 }
 
 const React = require(nm + "react");
@@ -94,6 +98,20 @@ check("className と関数の style を重ねる", () => {
 check("ふつうの style・className はいままでどおり", () => {
   assert.deepStrictEqual(flat(render({ style: { width: 10 } }).style), { width: 10 });
   assert.deepStrictEqual(flat(render({ className: "flex-row p-4" }).style), { flexDirection: "row", padding: 16 });
+});
+
+check("長押しが決まった瞬間に震わせる（quietLongPress で包んだものは震わせない）", () => {
+  assert.ok(fix, "直しを読んでいない");
+  let felt = 0;
+  let ran = 0;
+  fix.setLongPressFeel(() => felt++);
+  render({ onLongPress: () => ran++ }).onLongPress({});
+  assert.deepStrictEqual([felt, ran], [1, 1]);
+  render({ style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }), onLongPress: () => ran++ }).onLongPress({});
+  assert.deepStrictEqual([felt, ran], [2, 2]);
+  render({ onLongPress: fix.quietLongPress(() => ran++) }).onLongPress({});
+  assert.deepStrictEqual([felt, ran], [2, 3]);
+  assert.strictEqual(render({}).onLongPress, undefined);
 });
 
 // ─── 2. iPhone・Android の JavaScript で違う動きをするもの ───────────────

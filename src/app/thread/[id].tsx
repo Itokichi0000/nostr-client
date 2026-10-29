@@ -19,6 +19,7 @@ import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
+import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
@@ -166,7 +167,14 @@ export default function ThreadScreen() {
             maintainVisibleContentPosition={{ disabled: true }}
             onEndReached={replies.loadMore}
             refreshControl={
-              <RefreshControl refreshing={replies.refreshing} onRefresh={replies.refresh} tintColor={colors.accent} />
+              <RefreshControl
+                refreshing={replies.refreshing}
+                onRefresh={() => {
+                  feedback.snap();
+                  replies.refresh();
+                }}
+                tintColor={colors.accent}
+              />
             }
             renderItem={({ item }) => {
               const indent = Math.min(item.depth, MAX_INDENT) * 10;

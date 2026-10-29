@@ -358,7 +358,11 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           refreshControl={
             <RefreshControl
               refreshing={feed.refreshing}
-              onRefresh={feed.refresh}
+              onRefresh={() => {
+                // 引っぱって、更新が始まる位置を越えた：コトッ
+                feedback.snap();
+                feed.refresh();
+              }}
               tintColor={colors.accent}
               colors={[colors.accent]}
               progressBackgroundColor={colors.panel}

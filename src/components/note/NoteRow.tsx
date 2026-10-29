@@ -3,7 +3,9 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 
+import { feedback } from "@/lib/feedback";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
@@ -19,6 +21,7 @@ import { mixColor, withAlpha } from "@/theme/themes";
 import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
+import { PressGlow, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
@@ -245,6 +248,8 @@ function Action({
 }) {
   // パソコンではマウスを乗せたときにも色を付ける
   const [hover, setHover] = useState(false);
+  // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
+  const squish = useSquish(0.8);
   // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。ほかの形は詰めて並べる（行の側で間をあける）
   const grow = look === "simple" && kind !== "more";
   return (
@@ -256,11 +261,17 @@ function Action({
         hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
         onPress={onPress}
         onLongPress={onLongPress}
+        onPressIn={squish.onPressIn}
+        onPressOut={squish.onPressOut}
         onHoverIn={Platform.OS === "web" ? () => setHover(true) : undefined}
         onHoverOut={Platform.OS === "web" ? () => setHover(false) : undefined}
         delayLongPress={300}
       >
-        {({ pressed }) => <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />}
+        {({ pressed }) => (
+          <Animated.View style={squish.style}>
+            <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />
+          </Animated.View>
+        )}
       </Pressable>
     </View>
   );
@@ -293,7 +304,10 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
-    if (Object.hasOwn(s.mine, label)) return runAction(() => unreact(event, label), `${glyphLabel(label)} を取り消しました`);
+    // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）
+    const had = Object.hasOwn(s.mine, label);
+    feedback.pop(!had);
+    if (had) return runAction(() => unreact(event, label), `${glyphLabel(label)} を取り消しました`);
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code ? s.emojiUrls[label] : undefined;
@@ -349,6 +363,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon="repost"
         count={s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
+        bump={s.repostedByMe}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
@@ -374,6 +389,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={s.zapSats ? compactNumber(s.zapSats) : undefined}
         active={s.zappedByMe || s.zapSats > 0}
+        bump={s.zappedByMe}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}
@@ -696,17 +712,22 @@ export const NoteRow = memo(
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
     const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
+    // 押しているあいだは、行をふわっと淡く塗る（離すとゆっくり消える）
+    const glow = usePressGlow();
+    const glows = !focus && !repost;
     return (
       <Pressable
         onHoverIn={hoverable ? () => setHovered(true) : undefined}
         onHoverOut={hoverable ? () => setHovered(false) : undefined}
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
+        onPressIn={glows ? glow.onPressIn : undefined}
+        onPressOut={glows ? glow.onPressOut : undefined}
+        // スクロールしはじめただけの指で、行を塗らない
+        unstable_pressDelay={60}
         delayLongPress={350}
         className={`px-[16px] ${compact ? "pb-[5px] pt-[9px]" : "pb-[8px] pt-[13px]"} ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
-        style={({ pressed }) => [
-          // 押しているあいだは、行をふわっと淡く塗る
-          pressed && !focus && !repost ? { backgroundColor: colors.chip } : null,
+        style={[
           showHot
             ? {
                 borderLeftWidth: 3,
@@ -720,6 +741,7 @@ export const NoteRow = memo(
         accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, now)}` : undefined}
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
+        {glows ? <PressGlow glow={glow.glow} /> : null}
         {showHot ? (
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">

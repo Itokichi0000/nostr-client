@@ -15,7 +15,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "../Avatar";
-import { Burst } from "../motion";
+import { Burst, Squish } from "../motion";
 import { Txt } from "../Txt";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
@@ -100,20 +100,14 @@ function Squares({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap gap-[5px]">
       {items.map((it) => (
-        <Pressable
-          key={it.label}
-          accessibilityRole="button"
-          accessibilityLabel={a11yOf(it)}
-          onPress={() => onPress(it.label)}
-          hitSlop={3}
-          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-          className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}
-        >
-          <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
-          <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
-            {it.n}
-          </Txt>
-        </Pressable>
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.86}>
+          <View className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
+            <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
+              {it.n}
+            </Txt>
+          </View>
+        </Squish>
       ))}
     </View>
   );
@@ -125,14 +119,7 @@ function Bubbles({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap" style={{ gap: 9, paddingTop: 5, paddingRight: 4 }}>
       {items.map((it) => (
-        <Pressable
-          key={it.label}
-          accessibilityRole="button"
-          accessibilityLabel={a11yOf(it)}
-          onPress={() => onPress(it.label)}
-          hitSlop={3}
-          style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.92 : 1 }] })}
-        >
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.84}>
           <View
             className="items-center justify-center rounded-full"
             style={{
@@ -156,7 +143,7 @@ function Bubbles({ items, eventId, onPress }: Props) {
               {it.n}
             </Txt>
           </View>
-        </Pressable>
+        </Squish>
       ))}
     </View>
   );
@@ -180,21 +167,15 @@ function Faces({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap gap-[6px]">
       {items.map((it) => (
-        <Pressable
-          key={it.label}
-          accessibilityRole="button"
-          accessibilityLabel={a11yOf(it)}
-          onPress={() => onPress(it.label)}
-          hitSlop={3}
-          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-          className={`h-[36px] flex-row items-center gap-[6px] rounded-full pl-[6px] pr-[10px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}
-        >
-          <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
-          {it.by.length > 0 ? <FaceStack pubkeys={it.by.slice(0, 3)} size={22} /> : null}
-          <Txt tone={it.mine ? "accent" : "sub"} className="text-[12.5px] font-bold">
-            {it.n}
-          </Txt>
-        </Pressable>
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={0.88}>
+          <View className={`h-[36px] flex-row items-center gap-[6px] rounded-full pl-[6px] pr-[10px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}>
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
+            {it.by.length > 0 ? <FaceStack pubkeys={it.by.slice(0, 3)} size={22} /> : null}
+            <Txt tone={it.mine ? "accent" : "sub"} className="text-[12.5px] font-bold">
+              {it.n}
+            </Txt>
+          </View>
+        </Squish>
       ))}
     </View>
   );

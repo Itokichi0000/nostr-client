@@ -262,7 +262,7 @@ function InvoiceCard({ pr }: { pr: string }) {
           payInvoice(pr)
             .then(() => {
               setState("paid");
-              feedback.zap();
+              feedback.zap(Math.round(msat / 1000));
               toast("支払いました");
             })
             .catch((e: unknown) => {

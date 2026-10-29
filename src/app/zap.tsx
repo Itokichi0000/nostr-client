@@ -71,10 +71,12 @@ export default function ZapSheet() {
     if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
     if (!walletReady) return toast(wallet.status === "loading" ? "ウォレットに接続中です。少し待ってください" : "ウォレットがつながっていません。設定 → ウォレットで NWC をつないでください", "error");
     setStep("invoice");
+    feedback.press();
     try {
       const target = note ?? ndk.getUser({ pubkey: recipient });
       await sendZap(target, sats, comment, setStep);
-      feedback.zap();
+      // 払えたら、金額に合わせた長さでビリビリッ
+      feedback.zap(sats);
       toast(`⚡ ${formatNumber(sats)} sats を送りました`);
       if (alive.current) goBack();
     } catch (e) {
@@ -132,6 +134,8 @@ export default function ZapSheet() {
                 variant={!custom && amount === p ? "selected" : "outline"}
                 accessibilityState={{ selected: !custom && amount === p }}
                 onPress={() => {
+                  // 金額を替えるたびに、カチッ
+                  if (custom || amount !== p) feedback.tap();
                   setCustom("");
                   setAmount(p);
                 }}

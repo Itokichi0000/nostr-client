@@ -88,7 +88,8 @@ export default function GroupScreen() {
     try {
       await sendGroupMessage(ref, text, messages);
       setText("");
-      feedback.sent();
+      // 部屋の発言は、DM と同じく「送った」の音
+      feedback.send();
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? `送れませんでした（${e.message}）` : "送れませんでした", "error");

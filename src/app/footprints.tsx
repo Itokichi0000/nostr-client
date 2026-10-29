@@ -8,6 +8,7 @@ import { ListGuard } from "@/components/ListGuard";
 import { PersonRow } from "@/components/PersonRow";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
+import { SwitchFace } from "@/components/motion";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
@@ -50,9 +51,7 @@ function About() {
               : "いまのログインのしかたでは残しません（リモート署名・ブラウザ拡張は、そのたびに確認が出るため）"}
           </Txt>
         </View>
-        <View className={`h-[30px] w-[50px] justify-center rounded-full px-[3px] ${on ? "bg-accent" : "bg-line"}`}>
-          <View className="h-[24px] w-[24px] rounded-full bg-panel" style={{ alignSelf: on ? "flex-end" : "flex-start", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
-        </View>
+        <SwitchFace on={on} />
       </Pressable>
     </View>
   );

@@ -8,12 +8,14 @@ import { Avatar } from "@/components/Avatar";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { RowPress, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { displayName, shortNpub } from "@/lib/format";
 import { useAccount, useAccounts, useCanSign, useSignerMode } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
+import { useTheme } from "@/theme/ThemeProvider";
 import { MENU_SECTIONS } from "./menuItems";
 
 function ProfileCard({ pubkey }: { pubkey: string }) {
@@ -53,17 +55,19 @@ function ProfileCard({ pubkey }: { pubkey: string }) {
 }
 
 function CardAction({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const { colors } = useTheme();
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      className="h-[64px] flex-1 items-center justify-center gap-[5px] rounded-[16px] bg-chip"
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      to={0.93}
+      style={{ flex: 1 }}
+      faceStyle={({ pressed }) => ({ height: 64, alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 16, backgroundColor: pressed ? colors.line : colors.chip })}
     >
       <Icon name={icon} size={21} tone="accent" />
       <Txt className="text-[12.5px] font-bold">{label}</Txt>
-    </Pressable>
+    </Squish>
   );
 }
 
@@ -101,13 +105,12 @@ function Row({
   last?: boolean;
 }) {
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint ?? desc}
       onPress={onPress}
       className="flex-row items-center gap-[12px] pl-[14px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
     >
       {left ?? (icon && color ? <IconBadge icon={icon} color={color} /> : null)}
       <View className={`min-h-[60px] flex-1 flex-row items-center gap-[8px] py-[10px] pr-[14px] ${last ? "" : "border-b border-line"}`}>
@@ -124,7 +127,7 @@ function Row({
         {right}
         <Icon name="chevron-right" size={16} tone="sub" />
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
