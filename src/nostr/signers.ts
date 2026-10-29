@@ -3,17 +3,20 @@
 // - アプリ内保存（Face ID）の署名者は、種類が登録されていないと作り直せず、黙って読み取り専用になる。
 //   Release ビルドでは画面のファイル（login.tsx）は開くまで読み込まれないので、ここで先に登録する
 // - リモート署名（NIP-46）は作り直しただけでは署名アプリからの返事を受け取らず、署名・復号が永遠に返らない。
-//   作り直したらすぐに返事の待ち受けを始める
+//   作り直したらすぐに返事の待ち受けを始め、裏から戻ったときのつなぎ直し（nip46.ts の track）に入れる
 import NDK, { NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
 
 import "./biometricSigner";
+import { isPrompting, whenNotPrompting } from "./keyUnlock";
+import { track } from "./nip46";
 import { signerAppName } from "@/lib/deviceWords";
 
 const restoreNip46 = {
   async fromPayload(payload: string, ndk?: NDK) {
     if (!ndk) throw new Error("NDK instance is required to deserialize NIP-46 signer");
     const signer = await NDKNip46Signer.fromPayload(payload, ndk);
-    // startListening は型の上では private だが、ログイン時（blockUntilReady）に NDK 自身が呼んでいるもの
+    track(signer);
+    // startListening は型の上では private だが、ログイン時（blockUntilReady）に NDK 自身が呼んでいるもの（nip46.ts が上限つきに替えている）
     (signer as unknown as { startListening: () => Promise<void> }).startListening().catch(() => {});
     return signer;
   },
@@ -30,17 +33,40 @@ export class SignerTimeoutError extends Error {
   }
 }
 
-/** 署名・暗号化を待つ処理に上限を付ける */
+/**
+ * 署名・暗号化を待つ処理に上限を付ける。Face ID・Touch ID・パスワードの画面が出ているあいだは数えず、
+ * 閉じてから数え直す（本人が答えるのを待っているのは、署名アプリが黙っているのとは違う）
+ */
 export function withSignerTimeout<T>(promise: Promise<T>, ms = SIGNER_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new SignerTimeoutError()), ms);
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelWait = () => {};
+    const arm = () => {
+      timer = setTimeout(() => {
+        if (settled) return;
+        if (isPrompting()) cancelWait = whenNotPrompting(arm);
+        else {
+          settled = true;
+          reject(new SignerTimeoutError());
+        }
+      }, ms);
+    };
+    arm();
+    const finish = () => {
+      settled = true;
+      if (timer) clearTimeout(timer);
+      cancelWait();
+    };
     promise.then(
       (v) => {
-        clearTimeout(timer);
+        if (settled) return;
+        finish();
         resolve(v);
       },
       (e) => {
-        clearTimeout(timer);
+        if (settled) return;
+        finish();
         reject(e);
       },
     );

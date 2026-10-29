@@ -22,6 +22,7 @@ import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 
 /** 失敗したら知らせる、送信系の操作 */
@@ -163,6 +164,8 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       });
     }
   }
+  // あとで知らせる（その時刻に「通知」に出す。署名は要らない）
+  if (me) items.push(remindItem(event));
   items.push({
     label: "反応した人を見る",
     icon: "heart",

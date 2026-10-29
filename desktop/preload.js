@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
     load: (pubkey) => call("keys:load", pubkey),
     remove: (pubkey) => call("keys:remove", pubkey),
   },
+  /** ログインの記録（NDK のセッション）を、キーチェーンで暗号化して置く。キーチェーンが使えなければ ok: false */
+  session: {
+    get: (key) => ipcRenderer.sendSync("session:op", "get", key),
+    set: (key, value) => ipcRenderer.sendSync("session:op", "set", key, value),
+    remove: (key) => ipcRenderer.sendSync("session:op", "remove", key),
+  },
   /** 外のアプリ・ブラウザで開く（lightning:・mailto:・nostrconnect:// もここから。window.open は http(s) だけ） */
   openExternal: (url) => ipcRenderer.send("open-external", url),
   /** Dock のアイコンに出す数 */

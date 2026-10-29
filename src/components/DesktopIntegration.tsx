@@ -20,6 +20,7 @@ const LABEL: Record<AlertType, string> = {
   quote: "引用されました",
   keyword: "キーワードの投稿があります",
   post: "新しい投稿があります",
+  reminder: "あとで見る投稿の時間です",
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -32,6 +33,7 @@ const PREF: Record<AlertType, NotifyType | null> = {
   quote: "mention",
   keyword: null,
   post: null,
+  reminder: null,
 };
 
 const looking = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
@@ -75,7 +77,7 @@ export function DesktopIntegration() {
     shownUntil.current = item.createdAt;
     const pref = PREF[item.type];
     if ((pref && !usePrefs.getState().notify[pref]) || inQuietHours()) return;
-    const body = item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" ? (item.text ?? "").slice(0, 80) : "";
+    const body = item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "reminder" ? (item.text ?? "").slice(0, 80) : "";
     bridge.notify(LABEL[item.type], body, "/alerts");
   }, [bridge, alerts]);
 

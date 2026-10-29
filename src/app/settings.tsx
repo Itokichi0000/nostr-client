@@ -35,12 +35,15 @@ import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyTyp
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
+import { forgetRemoteSigner } from "@/nostr/nip46";
 import { forgetDms } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
 import { forgetStories } from "@/nostr/stories";
 import { forgetBadges } from "@/nostr/badges";
 import { clearSearchHistory } from "@/lib/searchHistory";
+import { forgetHashtags } from "@/lib/hashtagHistory";
+import { forgetReminders } from "@/nostr/reminders";
 import { forgetPersonNotes } from "@/lib/personNotes";
 import { useMuteUntil } from "@/nostr/mute";
 import { untilText } from "@/components/SendTimePicker";
@@ -453,7 +456,10 @@ export default function SettingsScreen() {
           forgetBadges(pubkey);
           forgetFootprints(pubkey);
           forgetPersonNotes(pubkey);
-          if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
+          forgetReminders(pubkey);
+          // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
+          await NDKBiometricKeySigner.forget(pubkey);
+          forgetRemoteSigner(pubkey);
           logout(pubkey);
         },
       },
@@ -477,13 +483,19 @@ export default function SettingsScreen() {
             forgetBadges(me);
             forgetFootprints(me);
             forgetPersonNotes(me);
-            if (mode === "local") await NDKBiometricKeySigner.forget(me);
+            forgetReminders(me);
+            // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
+            await NDKBiometricKeySigner.forget(me);
+            forgetRemoteSigner(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
             // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）
             if (!next) await disconnectWallet();
             // 最後のアカウントなら、最近の検索も消す（次にこの端末を使う人に見せない）
-            if (!next) clearSearchHistory();
+            if (!next) {
+              clearSearchHistory();
+              forgetHashtags();
+            }
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
             switchAccount(next);
           },

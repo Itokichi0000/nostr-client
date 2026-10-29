@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../icons/Icon";
 
 import { Txt } from "../Txt";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
 /** 投稿内の画像。line の 2px 枠、chip の地。タップで全体表示 */
 export function NoteImage({ url }: { url: string }) {
@@ -30,7 +31,7 @@ export function NoteImage({ url }: { url: string }) {
             source={url}
             style={{ width: "100%", height: "100%" }}
             contentFit="cover"
-            transition={0}
+            transition={IMAGE_FADE_MS}
             recyclingKey={url}
             onError={() => setFailed(true)}
           />

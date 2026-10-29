@@ -6,3 +6,7 @@ export function twinkleStyle(_delayMs: number): (ViewStyle | undefined)[] {
 }
 
 export const pulseStyle: ViewStyle | undefined = undefined;
+
+export function floatStyle(_delayMs: number): (ViewStyle | undefined)[] {
+  return [];
+}

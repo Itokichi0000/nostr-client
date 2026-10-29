@@ -40,6 +40,7 @@ import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
 import { SignerTimeoutError, withSignerTimeout } from "../signers";
+import { UnlockDeclinedError } from "../keyUnlock";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
@@ -457,8 +458,9 @@ async function drain(owner: string) {
         }
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
-        // 署名アプリが返事をしないなら、残りも同じなので 1 件ずつ待たずにまとめて後回しにする
-        if (e instanceof SignerTimeoutError) {
+        // 署名アプリが返事をしない・Face ID などを断ったなら、残りも同じなので 1 件ずつ頼まずにまとめて後回しにする
+        // （断ったのに、たまっていた DM の数だけ Face ID が出ていた）
+        if (e instanceof SignerTimeoutError || e instanceof UnlockDeclinedError) {
           for (const rest of queue) failed.add(rest.id);
           queue = [];
         }

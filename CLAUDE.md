@@ -1478,7 +1478,76 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「この会話の通知を切る」は、会話のいちばん上の投稿への反応と、その会話への返信を止める。会話の中のほかの返信へのいいねは止まらない。それでよいか
 - おやすみ時間は、アプリを開いているあいだの音・振動と Mac の通知だけ。通知サーバー（ntfy）のプッシュは止めない（ntfy アプリ側の「おやすみ」を使う）
 
-### 10-55. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
+### 10-55. あとで知らせる・DM のスター・最近見た人・ハッシュタグの候補（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「もっと便利な機能を追加して」（3 回目）。内容は README の「もっと便利に：あとで知らせる・DM のスター・最近見た人・タグの候補」。ライブラリは足していない。
+
+- **あとで知らせる**：`nostr/reminders.ts`（`noroshi.reminders.<自分>`、100 件まで。端末の中だけ）。`sweepReminders` を Services が 1 分ごとと、通知を読み込み直したとき（`useAlertsStore` の owner が変わったとき）に呼び、時刻の来たものを `type: "reminder"`（key は `reminder:<投稿の id>`）の通知にする。知らせたものは 7 日のあいだ通知に残す（作り直しで消えても sweep が戻す）。メニューは `components/note/remindMenu.ts`。ログアウト・アカウントを外すときに `forgetReminders`
+- **DM のスター**：`convPrefs.ts` の `starred`（500 件まで）・`setStarred`。一覧は `app/dm-starred.tsx`。会話の画面は `/dm/<相手>?msg=<id>` で開くと、読み込めたあと 1 回だけそこへ移る
+- **最近見た人**：`lib/searchHistory.ts` の `people`（12 人）・`rememberProfileView`（プロフィールを開いたとき）・`forgetProfileView`。`clearSearchHistory` は言葉と人の両方を消す
+- **ハッシュタグの候補**：`lib/hashtagHistory.ts`（`hashtagQuery`・`hashtagCandidates`・`rememberHashtags`・`tagsInEvents`）。並びは「使ったタグ → フォローしているタグ（kind 10015）→ ホームで見かけるタグ（`useHomeDigest`）」。投稿を送るとき（予約も）に使ったタグを覚える。最後のアカウントのログアウトで `forgetHashtags`
+
+同じ不具合を作らないための決まり：
+
+- 通知の種類（`AlertType`）を足したら、`alerts.tsx` の `BADGE`・動詞、`DesktopIntegration` の `LABEL`・`PREF`、`constellation.ts` の重みを足す（型が足りないと教えてくれる）。端末の中で作る通知（キーワード・投稿・リマインダー）は、`stopMain` の作り直しで消さない種類に入れる
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`xvfb-run -a npm run e2e:desktop`（作業環境は画面がないので、Mac 版の確認は xvfb-run で動かす）。足した自動の確認：「最近見た人」「タグの候補」「DM のスター」「あとで知らせる」
+
+【要確認】：
+
+- あとで知らせるは、アプリを開いているあいだだけ知らせる（閉じていたら、次に開いたときに通知に出る）。iPhone のロック画面にも出してほしいか（通知サーバーに預ける形にすれば出せる）
+- 「今夜 21 時」「明日の朝 9 時」の時刻でよいか
+- DM のスターのボタンの絵（バッジの形）がわかりやすいか。星の絵はアイコンにないので、バッジを使った
+
+
+### 10-56. けむりをなめらかに・広場を一目でわかるように（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「ストーリー周りの実装・UI を改善。アプリ全体をもっとサクサクぬるぬる」「上のタイマーの動きがカクカク」「インスタなどを見て勉強して」、途中で足された「広場で、だれがどんなことを呟いて、共通の話題は何かを一目でわかるように」。内容は README の「けむり（ストーリー）をなめらかに・広場を一目でわかるように」。ライブラリは足していない。
+
+- けむりを見る画面（`app/story/[pubkey].tsx`）：上の棒は `Segment`（Reanimated の `useAnimatedStyle` で scaleX、`transformOrigin: "left"`）。時間は `progress`（shared value）を `withTiming` で 0 → 1 にし、終わったら `runOnJS` で次へ。止めるときは `cancelAnimation`、続きは残りの時間で。`setInterval` で描き直す形に戻さない
+- 写真のけむりは `StoryBody` の `onReady`（expo-image の onLoad・onError）を待ってから時間を進める。見せる長さ・先に読むのは `components/story/storyTiming.ts`（`storyDuration`・`prefetchStories`）
+- はらう動きは PanResponder ＋ Reanimated（`dragX`・`dragY`・`slide`）。Web 版では前・次の Pressable の押す知らせも届くので、はらったすぐあと（400 ミリ秒）の押すは数えない（`tapped`）。引き取りは `onMoveShouldSetPanResponderCapture`
+- 一覧の写真のふわっと出す長さは `lib/imageFade.ts` の `IMAGE_FADE_MS`（アイコン・絵文字は 0 のまま）
+- 広場：`components/plaza/PlazaDigest.tsx`（`TopicCards`・`PlazaOverview`）。カードの読み上げは「話題 N人。名前：ひとこと／…」で始める（自動の確認がこれで探す）。看板（`TopicSign`）は輪の人を 3 人まで
+
+同じ不具合を作らないための決まり：
+
+- Reanimated の shared value を、React Compiler が見る場所（effect・useMemo の中の関数）で書き換えるときは `.set()`・`.get()` を使う（`.value =` は lint の react-hooks/immutability で止まる）
+- ずっと伸び続ける・動き続けるものを `setInterval` ＋ state で描き直さない（10 回/秒でもカクついて見え、描き直しも増える）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`xvfb-run -a npm run e2e:desktop`。足した自動の確認：「けむりを見る：上の棒がなめらかに伸び、押しているあいだは止まる・上へはらうと返事の欄・紙飛行機」「広場：話題のカードと一覧」。見回り（`TOUR_PLAZA=1`）に「広場のようす」を足した
+
+【要確認】：
+
+- iPhone で、上の棒がなめらかに伸びるか。はらって閉じる・次の人へすべる動きが指に合っているか（確かめたのは Web 版だけ）
+- 文字だけのけむりの長さ（5〜12 秒）でよいか
+- 広場の話題のカードが、スマホでは広場を少し隠す。たたむボタン（⌃）でよいか、初めからたたんでおくか
+
+### 10-57. リモート署名を直した・鍵の守りの見直し・はじめの画面（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「はじめの Noroshi へようこそのページを思いっきり可愛く」「リモート署名がうまくいかないので調べて直して」「鍵管理・鍵まわりのセキュリティを調べて、安全にスムーズに署名できるように」。鍵まわりは、iPhone・Web・Mac の保存・取り出し・ログアウト・コピー・ログインの記録を読み直して直した。内容は README の「リモート署名を直した・鍵の守りを見直した・はじめの画面」。ライブラリは足していない。
+
+同じ不具合を作らないための決まり：
+
+- **リモート署名は `src/nostr/nip46.ts` を通す**。`NDKNip46Signer.bunker(ndk, "bunker://…")` を使わない（NDK は `new URL()` で読み、iPhone では署名アプリの公開鍵が空になる）。bunker:// は `parseBunkerUri` → `connectBunker`、nostrconnect:// は `createNostrConnect` → `waitNostrConnect`。name@domain（NIP-05）だけ NDK に任せる
+- nip46.ts は NDK の `NDKNostrRpc.prototype.sendRequest` と `NDKNip46Signer.prototype.startListening` を差し替えている（頼みを覚えて送り直す・返事は頼んだ相手からだけ・購読の始まりに上限）。NDK を上げたら、`sendRequest` の中身（NDK の dist の `NDKNostrRpc`）と差がないか確かめる
+- 作った・作り直した NIP-46 の署名者は `track` に入れる（裏から戻ったときのつなぎ直し）。止めるのは `untrack`（ログアウトは `forgetRemoteSigner`）。つながった署名者に `stop()` だけを呼ばない（10-5 章）
+- nostrconnect:// の返事は secret だけを受ける（"ack" を受けない。NIP-46）。bunker:// は "ack" と secret の両方
+- 本人の確かめ（Face ID・Touch ID・パスワード）を待つ処理は `keyUnlock.ts` の `trackPrompt` で包む。`withSignerTimeout` はそのあいだ数えない。断ったら `UnlockDeclinedError`（DM の `drain` は残りをまとめて後回しにする）
+- 秘密鍵を画面に出す（`exportNsec`）ときは、鍵が開いていても必ず本人を確かめる
+- ログアウトは方式によらず `NDKBiometricKeySigner.forget` と `forgetRemoteSigner` を呼ぶ
+- Mac アプリのログインの記録は `session:op`（sendSync。main が safeStorage で暗号化して `userData/session.bin`）。NDK のセッションの読み書きは同期なので、invoke にしない
+- 秘密のコピーは `copySecret` だけ（消す時刻を覚え、戻ったときに消す）
+- 自動の確認に「リモート署名（bunker://）」「黙って切れても頼み直す」「nostrconnect:// は secret だけ」「秘密鍵を控えるときは必ずパスワード」を足した。署名アプリのまねは `fakeBunker`（run.mjs）。「黙って切れても」は、直しを止めると失敗することを確かめた。投稿画面は `page.goto` で開かない（読み込み直しで接続が作り直され、切れた接続を確かめられない）
+
+【要確認】：
+
+- iPhone で、Clave・nsec.app の bunker:// を貼ってログインできるか。nostrconnect:// の「署名アプリで開く」→ 承認 → 戻るでログインできるか（Amber は Android）
+- 署名アプリに切り替えて戻ったあと、いいね・DM の復号がすぐ返るか。返事のないときは 12 秒で頼み直すので、同じ確認が署名アプリに 2 回出ることがある
+- Face ID を「キャンセル」したあと、30 秒は署名・DM の復号が「鍵のロックを解除しなかった」で止まる。それでよいか
+- Mac アプリを入れ直したあと、前のログインがそのまま残るか（ログインの記録をキーチェーンへ移す）
+- 見送ったもの：nsec を出す画面のスクリーンショット・画面の録画を止める（ネイティブの部品が要る）。Chrome が nsec の欄をパスワードとして保存を勧めることがあるか（確かめていない）
+- はじめの画面の絵（けむりの子たちの空）・色が好みに合うか
+
+### 10-58. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
 
 本人の依頼「このクライアントを Mac に繋いだ Android に入れたい」。10-46 の `scripts/iphone.sh` と同じ形で `scripts/android.sh`（`npm run android:device`）を作った。手順は README の 3-4 章。ライブラリは足していない。
 

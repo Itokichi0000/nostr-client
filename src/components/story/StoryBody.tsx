@@ -55,14 +55,33 @@ export function StoryBackdrop({ bg }: { bg?: string }) {
   );
 }
 
-/** compact：記録の小さなマス（文字を小さく、カードを出さない） */
-export function StoryBody({ story, compact = false }: { story: Story; compact?: boolean }) {
+/**
+ * compact：記録の小さなマス（文字を小さく、カードを出さない）。
+ * onReady：見せられるようになったら呼ぶ（写真は読み終わったとき・読めなかったとき、文字だけのものはすぐ）。
+ * 見る画面はこれを待ってから時間を進める（読み込み中に次へ送ってしまわないように。Instagram と同じ）
+ */
+export function StoryBody({ story, compact = false, onReady }: { story: Story; compact?: boolean; onReady?: () => void }) {
   const uri = useStoryImage(story.image);
+  const hasImage = !!story.image;
+  useEffect(() => {
+    if (!hasImage) onReady?.();
+    // 文字だけのものは、出したらすぐ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story.id, hasImage]);
   if (story.image)
     return (
       <View className="flex-1 justify-center" pointerEvents="box-none" style={{ backgroundColor: "#000" }}>
         <View pointerEvents="none" style={{ width: "100%", height: "100%" }}>
-          <Image source={uri ? { uri } : undefined} style={{ width: "100%", height: "100%" }} contentFit={compact ? "cover" : "contain"} accessibilityLabel={story.text ? `写真：${story.text}` : "写真"} />
+          <Image
+            source={uri ? { uri } : undefined}
+            style={{ width: "100%", height: "100%" }}
+            contentFit={compact ? "cover" : "contain"}
+            // 読み込みが済んだら、ふわっと出す（ぱっと切り替わらないように）
+            transition={compact ? 0 : 160}
+            onLoad={onReady}
+            onError={onReady}
+            accessibilityLabel={story.text ? `写真：${story.text}` : "写真"}
+          />
         </View>
         {story.text && !compact ? (
           <View pointerEvents="none" className="absolute bottom-[24px] left-[16px] right-[16px] rounded-[16px] px-[14px] py-[10px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>

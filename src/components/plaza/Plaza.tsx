@@ -53,7 +53,8 @@ import { faceToward, moveBody, playFx, resetPlaza, usePlaza, type Body } from ".
 import { assignSpots, GROUP_COLORS, groupTopics, onlyGrows, pruneGroups, sameGroups, topicCandidates, type PlazaGroup } from "./plazaTopics";
 import { Resident, type SelfSay } from "./Resident";
 import { TalkPanel } from "./TalkPanel";
-import { TOPIC_KIND, TopicRug, TopicSign } from "./TopicSign";
+import { PlazaOverview, TopicCards, type Circle } from "./PlazaDigest";
+import { TopicRug, TopicSign } from "./TopicSign";
 
 export type PlazaSource = {
   /** フィードの id（変わったら顔ぶれを選び直す） */
@@ -175,6 +176,9 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const [talk, setTalk] = useState<{ pubkey: string | null } | null>(null);
   const [approach, setApproach] = useState<string | null>(null);
   const [say, setSay] = useState<SelfSay | null>(null);
+  // 広場のようす（話題ごとに、だれが何を書いたかの一覧）と、上の話題のカードをたたむか
+  const [overview, setOverview] = useState(false);
+  const [cardsOpen, setCardsOpen] = useState(true);
   const talkWith = talk?.pubkey ?? approach;
 
   const world = useMemo(() => makeWorld(view.w, view.h, max), [view.w, view.h, max]);
@@ -528,14 +532,25 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     centerOn(goal, !reduced, true);
   }, [cameraTick, padBottom, padRight, centerOn, reduced]);
   useOverlayOpen(talking);
+  useOverlayOpen(overview);
   useScreenWebKeys(
     (e) => {
-      if (e.key !== "Escape" || !talking) return;
+      if (e.key !== "Escape") return;
+      if (overview) return setOverview(false), true;
+      if (!talking) return;
       closeTalk();
       return true;
     },
     { whileTyping: true },
   );
+  useEffect(() => {
+    if (!overview || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setOverview(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [overview, focused]);
   useEffect(() => {
     if (!talking || !focused) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -624,7 +639,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
 
   const empty = residents.length === 0;
   // 話の輪の場所と色（看板・敷物・上の「いまの話題」）。人数の多い輪から
-  const circles = useMemo(
+  const circles: Circle[] = useMemo(
     () =>
       groups
         .filter((g) => spotOf[g.key] !== undefined && world.spots[spotOf[g.key]])
@@ -657,6 +672,11 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       ],
     });
   };
+  // 話の輪に入っていない人（新しく話した人から）
+  const loners = useMemo(() => {
+    const inCircle = new Set(groups.flatMap((g) => g.members));
+    return residents.filter((pk) => !inCircle.has(pk) && voices.has(pk)).sort((a, b) => (voices.get(b)?.latestAt ?? 0) - (voices.get(a)?.latestAt ?? 0));
+  }, [groups, residents, voices]);
   /** 「いまの話題」の札を押した：その輪が見えるところへすべらせ、輪の人が小さく跳ねる */
   const jumpTo = (center: Point, members: string[]) => {
     feedback.tap();
@@ -707,6 +727,22 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         {!online ? <Chip icon="server" tone="hot" label="リレーにつながっていません" /> : null}
         {approach ? <Chip icon="footprints" tone="accent" label={`${peopleNames} のところへ…`} /> : null}
         <View style={{ flex: 1 }} />
+        {!empty ? (
+          <Chip icon="list" label="一覧" hint="話題ごとに、だれが何を書いたかを並べます" tone={overview ? "accent" : "fg"} onPress={() => setOverview((o) => !o)} />
+        ) : null}
+        {circles.length > 0 || loners.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cardsOpen ? "話題のカードをたたむ" : "話題のカードを出す"}
+            onPress={() => setCardsOpen((o) => !o)}
+            className="h-[32px] w-[32px] items-center justify-center rounded-full"
+            style={{ backgroundColor: withAlpha(colors.panel, 0.92), borderWidth: 1, borderColor: colors.line }}
+          >
+            <View style={{ transform: [{ rotate: cardsOpen ? "180deg" : "0deg" }] }}>
+              <Icon name="chevron-down" size={16} tone="fg" weight={2.3} />
+            </View>
+          </Pressable>
+        ) : null}
         {me ? (
           <Pressable
             accessibilityRole="button"
@@ -723,28 +759,17 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         ) : null}
       </View>
 
-      {/* いまの話題：話の輪の一覧。押すとその輪へ */}
-      {circles.length > 0 ? (
+      {/* いまの話題：話題ごとのカード（顔ぶれ・それぞれのひとこと）。押すとその輪へ、長押しで輪の人の一覧 */}
+      {cardsOpen && !overview && (circles.length > 0 || loners.length > 0) ? (
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, top: 48, zIndex: 99999 }}>
-          <ScrollView
-            scrollsToTop={false}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            accessibilityLabel="いまの話題"
-            contentContainerStyle={{ gap: 6, paddingHorizontal: 10 }}
-            style={{ flexGrow: 0, flexShrink: 0 }}
-          >
-            {circles.map(({ group, center, color }) => (
-              <Chip
-                key={group.key}
-                icon={TOPIC_KIND[group.kind].icon}
-                dot={color}
-                label={`${group.label} ${group.members.length}人`}
-                hint="押すと、その話の輪へ"
-                onPress={() => jumpTo(center, group.members)}
-              />
-            ))}
-          </ScrollView>
+          <TopicCards
+            circles={circles}
+            loners={loners}
+            voices={voices}
+            onJump={(c) => jumpTo(c.center, c.group.members)}
+            onOpenGroup={openGroup}
+            onOpenAll={() => setOverview(true)}
+          />
         </View>
       ) : null}
 
@@ -774,7 +799,25 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       ) : null}
 
       {/* 広場で話す（自分の吹き出しになり、Nostr に投稿される） */}
-      {me && !talk ? (
+      {overview ? (
+        <PlazaOverview
+          circles={circles}
+          loners={loners}
+          voices={voices}
+          bottomInset={0}
+          onPick={(pk) => {
+            setOverview(false);
+            goTalk(pk);
+          }}
+          onJump={(c) => {
+            setOverview(false);
+            jumpTo(c.center, c.group.members);
+          }}
+          onClose={() => setOverview(false)}
+        />
+      ) : null}
+
+      {me && !talk && !overview ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="広場で話す"

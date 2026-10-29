@@ -12,6 +12,7 @@ import { canShareFile, shareFile, shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
 export type Img = { url: string; meta?: ImageMeta };
 
@@ -96,7 +97,7 @@ function Tile({
           placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
           style={{ width: "100%", height: "100%" }}
           contentFit="cover"
-          transition={0}
+          transition={IMAGE_FADE_MS}
           recyclingKey={img.url}
           onLoad={(e) => {
             const { width, height } = e.source;

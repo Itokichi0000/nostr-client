@@ -313,6 +313,53 @@ ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
   await fs.promises.rm(keyFile(pubkey), { force: true });
 }));
 
+// ─── ログインの記録（NDK のセッション） ─────────────────────
+// 画面の localStorage に置くと、リモート署名（NIP-46）の「この端末の鍵」と接続の secret が、ディスクに暗号化されずに残る。
+// ここでキーチェーン（safeStorage）で暗号化して userData/session.bin に置く。NDK の読み書きは同期なので sendSync で受ける。
+// キーチェーンが使えないときは ok: false を返し、画面は前のとおり localStorage を使う
+
+const SESSION_FILE = () => path.join(app.getPath("userData"), "session.bin");
+const SESSION_KEY = /^[\w.:-]{1,64}$/;
+let sessionCache = null;
+
+function readSessions() {
+  if (sessionCache) return sessionCache;
+  try {
+    const parsed = JSON.parse(safeStorage.decryptString(fs.readFileSync(SESSION_FILE())));
+    sessionCache = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    sessionCache = {};
+  }
+  return sessionCache;
+}
+
+function writeSessions() {
+  fs.mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(SESSION_FILE(), safeStorage.encryptString(JSON.stringify(sessionCache ?? {})), { mode: 0o600 });
+}
+
+ipcMain.on("session:op", (event, op, key, value) => {
+  try {
+    if (!fromApp(event)) throw new Error("not from app");
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("no keychain");
+    if (typeof key !== "string" || !SESSION_KEY.test(key)) throw new Error("bad key");
+    const store = readSessions();
+    if (op === "get") {
+      event.returnValue = { ok: true, value: Object.hasOwn(store, key) ? store[key] : null };
+      return;
+    }
+    if (op === "set") {
+      if (typeof value !== "string" || value.length > 512 * 1024) throw new Error("bad value");
+      store[key] = value;
+    } else if (op === "remove") delete store[key];
+    else throw new Error("bad op");
+    writeSessions();
+    event.returnValue = { ok: true, value: null };
+  } catch {
+    event.returnValue = { ok: false, value: null };
+  }
+});
+
 // ─── 写真・動画のアップロード（Blossom） ─────────────────────
 // 画面から送ると、サーバーがブラウザ向けの許可（CORS）を出していないときに失敗する（app://noroshi からの PUT）。
 // ここ（アプリ本体）から送れば CORS に左右されない。送れるのは https の公開の場所の /upload への PUT だけ

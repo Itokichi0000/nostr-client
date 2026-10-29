@@ -330,6 +330,68 @@ const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - 
 let browser;
 
 /** u の鍵をブラウザ拡張（NIP-07）として渡したブラウザで、ログインまで済ませる */
+/**
+ * リモート署名（NIP-46）の署名アプリのまね。テスト用リレーで kind 24133 の頼みを受け、u の鍵で答える。
+ * reconnect() でつなぎ直す（BLACKHOLE で黙らされたあと）。asks に届いた頼みを残す
+ */
+function fakeBunker(u) {
+  const sk = generateSecretKey();
+  const pk = getPublicKey(sk);
+  const b = { pk, asks: [], ws: null, secret: null };
+  const decrypt = (from, content) => {
+    try {
+      return nip44.decrypt(content, nip44.getConversationKey(sk, from));
+    } catch {
+      return nip04.decrypt(sk, from, content);
+    }
+  };
+  b.reply = (to, body) => {
+    const event = finalizeEvent({ kind: 24133, created_at: now(), tags: [["p", to]], content: nip44.encrypt(JSON.stringify(body), nip44.getConversationKey(sk, to)) }, sk);
+    b.ws.send(JSON.stringify(["EVENT", event]));
+  };
+  const answer = (from, { id, method, params }) => {
+    b.asks.push({ method, params });
+    const ck = (other) => nip44.getConversationKey(u.sk, other);
+    let result;
+    if (method === "connect") {
+      if (b.secret && params[1] !== b.secret) return b.reply(from, { id, result: "", error: "secret が違います" });
+      result = "ack";
+    } else if (method === "get_public_key") result = u.pk;
+    else if (method === "switch_relays") result = "null";
+    else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), u.sk));
+    else if (method === "nip44_encrypt") result = nip44.encrypt(params[1], ck(params[0]));
+    else if (method === "nip44_decrypt") result = nip44.decrypt(params[1], ck(params[0]));
+    else if (method === "nip04_encrypt") result = nip04.encrypt(u.sk, params[0], params[1]);
+    else if (method === "nip04_decrypt") result = nip04.decrypt(u.sk, params[0], params[1]);
+    else return b.reply(from, { id, result: "", error: `unknown method ${method}` });
+    b.reply(from, { id, result });
+  };
+  b.reconnect = async () => {
+    b.ws?.terminate();
+    const ws = new WebSocket(RELAY);
+    await new Promise((r) => ws.on("open", r));
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[0] !== "EVENT" || msg[1] !== "bunker") return;
+      const e = msg[2];
+      try {
+        const body = JSON.parse(decrypt(e.pubkey, e.content));
+        if (body.method) answer(e.pubkey, body);
+      } catch {
+        // 読めない頼みは捨てる
+      }
+    });
+    ws.send(JSON.stringify(["REQ", "bunker", { kinds: [24133], "#p": [pk], since: now() - 5 }]));
+    b.ws = ws;
+  };
+  b.uri = (secret) => {
+    b.secret = secret ?? null;
+    return `bunker://${pk}?relay=${encodeURIComponent(RELAY)}${secret ? `&secret=${secret}` : ""}`;
+  };
+  b.close = () => b.ws?.terminate();
+  return b;
+}
+
 async function open(u, { width = 390, height = 844, prefs, clock = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
@@ -684,6 +746,104 @@ test("パソコンの幅：左のメニュー、N で投稿画面、Esc で戻�
     if ((await page.getByRole("link", { name: label, exact: true }).count()) === 0) throw new Error(`「もっと見る」に「${label}」がない`);
   for (const label of ["おすすめの人", "下書き", "予約送信", "スタンプ", "けむり", "親しい友達", "パスポート", "旅のモード", "声を上げる", "Zap ゴール", "コレクション", "フォローパック", "いいね・ブックマーク"])
     if ((await page.getByRole("link", { name: label, exact: true }).count()) > 0) throw new Error(`「もっと見る」に「${label}」が残っている`);
+  return page;
+});
+
+test("リモート署名（bunker://）：接続文字列でつなぎ、署名アプリに署名を頼んで投稿できる", async () => {
+  const me = user("e2e-bunker");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri("s3cret"));
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  // NIP-46：connect の最初の引数は署名アプリの公開鍵、2 つ目が secret
+  const connect = bunker.asks.find((a) => a.method === "connect");
+  if (connect?.params[0] !== bunker.pk || connect?.params[1] !== "s3cret") throw new Error(`connect の引数が違う：${JSON.stringify(connect?.params?.slice(0, 2))}`);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("署名アプリで署名した投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "署名アプリで署名した投稿"), "署名アプリに頼んだ投稿がリレーに届かない", 20_000);
+  // 開き直しても、署名アプリとつながったまま
+  await page.reload();
+  await until(() => visible(page, "フォロー"), "開き直すとログインが消えた", 15_000);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("開き直したあとの投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "開き直したあとの投稿"), "開き直したあと署名できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名：署名アプリとのつながりが黙って切れても、つなぎ直して頼み直す", async () => {
+  const me = user("e2e-bunker-revive");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  await sleep(1500);
+  // アプリのリレーへの接続（署名アプリとのやり取りの接続も）を、閉じないまま黙らせる。署名アプリは新しくつなぎ直す
+  await blackhole();
+  await bunker.reconnect();
+  const asked = bunker.asks.filter((a) => a.method === "sign_event").length;
+  // 開き直さずに（page.goto は読み込み直しになり、接続も作り直される）投稿の画面を開く
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("切れたあとでも届く投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "切れたあとでも届く投稿"), "黙って切れたあと、署名を頼み直さない", 40_000);
+  if (bunker.asks.filter((a) => a.method === "sign_event").length <= asked) throw new Error("署名アプリに頼みが届いていない");
+  bunker.close();
+  return page;
+});
+
+test("リモート署名（nostrconnect://）：secret を返した署名アプリだけを受け入れる（ack だけのなりすましは受けない）", async () => {
+  const me = user("e2e-nostrconnect");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByRole("button", { name: "接続を作る" }).click();
+  const uri = await page.getByText(/^nostrconnect:\/\//).filter({ visible: true }).first().textContent();
+  const m = uri.match(/^nostrconnect:\/\/([0-9a-f]{64})\?(.*)$/);
+  if (!m) throw new Error(`nostrconnect:// を読めない：${uri}`);
+  const client = m[1];
+  const params = new URLSearchParams(m[2]);
+  if (!params.getAll("relay").includes(RELAY)) throw new Error("nostrconnect:// にリレーが書かれていない");
+  const secret = params.get("secret");
+  // なりすまし：secret を知らないので "ack" だけを返す
+  const impostor = fakeBunker(user("e2e-impostor"));
+  await impostor.reconnect();
+  impostor.reply(client, { id: "x1", result: "ack" });
+  await sleep(2500);
+  if (await visible(page, "フォロー")) throw new Error("ack だけのなりすましでログインしてしまった");
+  impostor.close();
+  // 本物の署名アプリ：secret を返す
+  bunker.reply(client, { id: "x2", result: secret });
+  await until(() => visible(page, "フォロー"), "secret を返してもログインできない", 20_000);
+  await page.goto(`${BASE}/compose`);
+  await page.getByLabel("投稿の本文").fill("nostrconnect で署名した投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "nostrconnect で署名した投稿"), "nostrconnect の署名アプリで投稿できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパスワードを聞き直す", async () => {
+  const page = await openFresh();
+  await createAccount(page, "e2e-控える人", "correct horse");
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // 作ったばかりで、鍵は開いたまま。それでも画面に出す前に、パスワードで本人を確かめる（開いたままのパソコンでほかの人が写せないように）
+  await page.goto(`${BASE}/settings?section=account`);
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(() => visible(page, "鍵のロックを解除"), "パスワードを聞かずに秘密鍵を出した");
+  if (page.dialogs.some((d) => /nsec1/.test(d))) throw new Error("パスワードを聞く前に秘密鍵を出した");
+  await page.getByLabel("パスワード", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "解除" }).click();
+  await until(async () => page.dialogs.some((d) => /nsec1/.test(d)), "パスワードを入れても秘密鍵を出さない");
   return page;
 });
 
@@ -2379,6 +2539,79 @@ test("おやすみ時間：設定で時刻を選べ、開き直しても残る",
   return page;
 });
 
+test("さがす：最近見た人が並び、押すとプロフィールが開く", async () => {
+  const me = user("e2e-recentppl-me");
+  const other = user("e2e-recentppl-other");
+  await profile(other);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, other.name), "プロフィールが開かない");
+  await page.goto(`${BASE}/search`);
+  await until(() => page.getByLabel(`最近見た人：${other.name}`).isVisible(), "最近見た人が出ない", 15_000);
+  await page.getByLabel(`最近見た人：${other.name}`).click();
+  await until(() => page.url().includes(`/user/${other.pk}`), "最近見た人を押してもプロフィールが開かない");
+  return page;
+});
+
+test("投稿画面：「#」を打つと、前に使ったタグが候補に出て、押すと入る", async () => {
+  const me = user("e2e-tagsuggest-me");
+  const page = await open(me);
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("はじめて #のろしテスト を使う");
+  await page.getByText("のろしを上げる").last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes("#のろしテスト")), "投稿が上がらない", 15_000);
+  await page.goto(`${BASE}/compose`);
+  const box = page.locator("textarea").first();
+  await box.click();
+  await page.keyboard.type("つづき #のろ");
+  await until(() => page.getByLabel("#のろしテスト を入れる").isVisible(), "使ったタグが候補に出ない");
+  await page.getByLabel("#のろしテスト を入れる").click();
+  await until(async () => (await box.inputValue()) === "つづき #のろしテスト ", "候補を押してもタグが入らない");
+  return page;
+});
+
+test("DM：スターを付けたメッセージが一覧に並び、押すとその会話を開く", async () => {
+  const me = user("e2e-star-me");
+  const friend = user("e2e-star-friend");
+  await profile(friend);
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 120, content: "集合は改札の前", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 60, content: "ふつうの話", tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "集合は改札の前"), "DM が出ない", 15_000);
+  await page.getByLabel(/：集合は改札の前$/).first().click({ delay: 700 });
+  await page.getByText("スターを付ける", { exact: true }).filter({ visible: true }).first().click();
+  await page.goto(`${BASE}/dm`);
+  await page.getByLabel("スター付きのメッセージ").click();
+  await until(() => visible(page, "集合は改札の前"), "スターを付けたメッセージが一覧に出ない", 15_000);
+  if (await visible(page, "ふつうの話")) throw new Error("スターを付けていないメッセージまで並んだ");
+  await page.getByText("集合は改札の前").first().click();
+  await until(() => page.url().includes(`/dm/${friend.pk}`), "押しても会話が開かない");
+  return page;
+});
+
+test("あとで知らせる：選んだ時刻になると、その投稿が通知に出る", async () => {
+  const me = user("e2e-remind-me");
+  const author = user("e2e-remind-author");
+  await profile(author);
+  const post = await note(author, "あとで読みたい長い話", 300);
+  const page = await open(me, { clock: true });
+  await page.goto(`${BASE}/thread/${post.id}`);
+  await until(() => visible(page, "あとで読みたい長い話"), "投稿が開けない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("あとで知らせる", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("1 時間後", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /に知らせます$/), "リマインダーを付けた知らせが出ない");
+  await page.goto(`${BASE}/alerts`);
+  await until(() => page.getByLabel(/^あとで知らせる投稿 1 件/).isVisible(), "待っているリマインダーが通知の画面に出ない", 15_000);
+  if (await visible(page, "の投稿：あとで見る時間です")) throw new Error("時刻の前に知らせた");
+  await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+  await page.clock.runFor(61_000);
+  await until(() => visible(page, "の投稿：あとで見る時間です"), "時刻になっても通知に出ない", 15_000);
+  await until(async () => !(await page.getByLabel(/^あとで知らせる投稿/).isVisible()), "知らせたあとも待っている一覧に残る");
+  return page;
+});
+
 test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
   const me = user("e2e-dmfind-me");
   const friend = user("e2e-dmfind-friend");
@@ -2607,9 +2840,25 @@ test("DM：パソコンでは吹き出しにマウスを乗せるとボタンが
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
   await page.goto(`${BASE}/dm/${friend.pk}`);
   await until(() => visible(page, "スタンプちょうだい"), "届いた DM が出ない", 15_000);
+  // 写真が出るのを待ってから（あとから写真が出ると、会話が上へずれて、マウスの下が写真の吹き出しに替わる）
+  const photo = page.getByLabel(/暗号化された写真。タップで拡大/).first();
+  await until(async () => (await photo.count()) > 0, "相手の写真が出ない", 15_000);
+  await sleep(800);
   // マウスを乗せると、リアクション・スタンプのボタンが出る
-  await page.getByLabel(/：スタンプちょうだい$/).first().hover();
-  await page.getByLabel("リアクション・スタンプ・コピー").first().click();
+  const bubble = page.getByLabel(/：スタンプちょうだい$/).first();
+  await bubble.hover();
+  // 出たボタンのうち、乗せた吹き出しのそばのもの（写真の吹き出しのボタンが残っていることがある）
+  const at = await bubble.boundingBox();
+  const buttons = page.getByLabel("リアクション・スタンプ・コピー");
+  await buttons.first().waitFor();
+  let best = null;
+  for (const b of await buttons.all()) {
+    const box = await b.boundingBox();
+    if (!box) continue;
+    const d = Math.abs(box.y + box.height / 2 - (at.y + at.height / 2));
+    if (!best || d < best.d) best = { b, d };
+  }
+  await best.b.click();
   if (process.env.E2E_SHOTS) {
     await sleep(500);
     await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-stamp-menu.png") });
@@ -2624,8 +2873,6 @@ test("DM：パソコンでは吹き出しにマウスを乗せるとボタンが
     20_000,
   );
   // 相手の写真をコピーする
-  const photo = page.getByLabel(/暗号化された写真。タップで拡大/).first();
-  await until(async () => (await photo.count()) > 0, "相手の写真が出ない", 15_000);
   await photo.click({ delay: 700 });
   await page.getByText("画像をコピー", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "画像をコピーしました"), "画像をコピーしたと出ない");
@@ -3934,6 +4181,86 @@ test("広場：同じ話題の人は 1 つの輪に集まって看板が立ち�
   return page;
 });
 
+test("けむりを見る：上の棒は時間とともになめらかに伸び、押しているあいだは止まる。上へはらうと返事の欄、紙飛行機で DM に送れる", async () => {
+  const me = user("e2e-storybar-me");
+  const friend = user("e2e-storybar-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  // 文字だけのけむりは、文が長いほど長く見せる（この長さなら 12 秒）
+  const long = "棒の伸びを見るけむり。" + "ゆっくり読んでください。".repeat(10);
+  await publish(friend, { kind: 20, content: long, created_at: now() - 30, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me);
+  await page.getByLabel(/^e2e-storybar-friend のけむり/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, /^棒の伸びを見るけむり/), "けむりが出ない", 15_000);
+  // いま伸びている棒の長さ（scaleX）
+  const scale = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('[aria-label^="けむりの進み"]');
+      const fill = row?.children[0]?.firstElementChild;
+      const m = fill ? getComputedStyle(fill).transform : "";
+      const v = m.startsWith("matrix(") ? Number(m.slice(7).split(",")[0]) : 1;
+      return Number.isFinite(v) ? v : 0;
+    });
+  await sleep(700);
+  const a = await scale();
+  await sleep(700);
+  const b = await scale();
+  if (!(b > a + 0.03)) throw new Error(`上の棒が伸びていない（${a} → ${b}）`);
+  // 押しているあいだは止まる
+  await page.mouse.move(250, 420);
+  await page.mouse.down();
+  await sleep(600);
+  const c = await scale();
+  await sleep(900);
+  const d = await scale();
+  await page.mouse.up();
+  if (Math.abs(d - c) > 0.02) throw new Error(`押しているのに棒が伸びた（${c} → ${d}）`);
+  // 上へはらうと返事の欄に入る（打っているあいだは止まる）
+  await page.mouse.move(195, 560);
+  await page.mouse.down();
+  await page.mouse.move(195, 420, { steps: 10 });
+  await page.mouse.up();
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "けむりに返事"), "上へはらっても返事の欄に入らない", 5000);
+  await page.evaluate(() => document.activeElement?.blur());
+  // 紙飛行機：DM で送る画面が開く
+  await page.getByLabel("このけむりを DM で送る").click();
+  await until(() => page.url().includes("/dm-share"), "紙飛行機を押しても DM で送る画面が開かない");
+  return page;
+});
+
+test("広場：話題のカードに顔ぶれとそれぞれのひとことが出て、「一覧」で話題ごとにだれが何を書いたかを見られ、押すと話しかける", async () => {
+  const me = user("e2e-digest-me");
+  const [a, b, c, f] = ["a", "b", "c", "f"].map((x) => user(`e2e-digest-${x}`));
+  await Promise.all([me, a, b, c, f].map(profile));
+  await note(a, "朝の焚き火はあたたかい #e2edigest", 300);
+  await note(b, "コーヒーをいれました #e2edigest", 200);
+  await note(c, "薪を割っています #e2edigest", 100);
+  await note(f, "ひとりで散歩中", 30);
+  await contacts(me, [a, b, c, f]);
+  const page = await open(me, { prefs: { homeView: "plaza" } });
+  await until(() => visible(page, "フォローの広場 · 4 人"), "広場に 4 人が集まらない", 15_000);
+  // 話題のカード：話題・人数のあとに、輪の人のひとこと
+  const card = page.getByRole("button", { name: /^#e2edigest 3人。/ });
+  await card.waitFor({ timeout: 15_000 });
+  // 名前はプロフィールが届いたら出る
+  await until(async () => {
+    const label = (await card.getAttribute("aria-label")) ?? "";
+    return [a, b, c].every((u) => label.includes(`${u.name}：`));
+  }, "話題のカードに、輪の人の名前とひとことが出ない", 10_000);
+  await page.getByRole("button", { name: /^ひとりで話している人 1人/ }).waitFor();
+  // 一覧：話題ごとに、だれが何を書いたか
+  await page.getByRole("button", { name: "一覧", exact: true }).click();
+  await page.getByLabel("広場のようす", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^話題：#e2edigest、3人/ }).waitFor();
+  for (const [u, t] of [[a, "朝の焚き火はあたたかい"], [b, "コーヒーをいれました"], [c, "薪を割っています"], [f, "ひとりで散歩中"]])
+    await page.getByRole("button", { name: new RegExp(`^${u.name}：${t}.*。押すと話しかける$`) }).waitFor({ timeout: 5000 });
+  // 押すと一覧を閉じ、その人に話しかける（広場の吹き出しにも同じ名前とひとことが出るので、一覧の行を「押すと話しかける」で選ぶ）
+  await page.getByRole("button", { name: new RegExp(`^${f.name}：ひとりで散歩中.*。押すと話しかける$`) }).click();
+  await until(async () => (await page.getByLabel("広場のようす", { exact: true }).count()) === 0, "人を押しても一覧が閉じない");
+  await page.getByLabel(`${f.name} に話しかける`).waitFor({ timeout: 10_000 });
+  return page;
+});
+
 test("下のメニュー：タブを長押しして左右に動かすと並びが変わり、開き直しても残る。「メニュー」は動かさずに離すとアカウントの切り替え", async () => {
   const me = user("e2e-tabs");
   await profile(me);
@@ -4081,6 +4408,10 @@ if (process.env.TOUR) {
         await sleep(1500);
         await page.screenshot({ path: path.join(dir, `plaza-topic-${i + 1}.png`) });
       }
+      // 広場のようす（話題ごとに、だれが何を書いたか）
+      if ((await page.getByLabel("広場のようす", { exact: true }).count()) === 0) await page.getByRole("button", { name: "一覧", exact: true }).click();
+      await sleep(1200);
+      await page.screenshot({ path: path.join(dir, "plaza-overview.png") });
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

@@ -35,6 +35,9 @@ import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
+import { openSheet } from "@/components/overlay/ActionSheet";
+import { formatSendTime, untilText } from "@/components/SendTimePicker";
+import { removeReminder, usePendingReminders } from "@/nostr/reminders";
 
 type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
@@ -55,6 +58,7 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   quote: { icon: "quote", bg: "#8a5cf6" },
   keyword: { icon: "search", bg: "#ff8a3d" },
   post: { icon: "bell", bg: "#17a2b8" },
+  reminder: { icon: "clock", bg: "#e8873a" },
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -117,6 +121,8 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
               ? `が「${item.word ?? ""}」について`
             : item.type === "post"
               ? "が投稿しました"
+            : item.type === "reminder"
+              ? "の投稿：あとで見る時間です"
             : item.type === "reply"
               ? "が返信"
               : "がメンション";
@@ -184,11 +190,57 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             {item.text ? `「${item.text}」` : ""}
           </Txt>
         ) : null}
-        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" ? (
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" || item.type === "reminder" ? (
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
         ) : null}
-        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" ? <TargetQuote id={item.targetId} /> : null}
+        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" ? <TargetQuote id={item.targetId} /> : null}
       </View>
+    </Pressable>
+  );
+}
+
+/** 待っている「あとで知らせる」。押すと一覧（開く・取り消す） */
+function PendingReminders() {
+  const pending = usePendingReminders();
+  if (pending.length === 0) return null;
+  const open = () =>
+    openSheet({
+      title: "あとで知らせる",
+      items: pending.map((r) => ({
+        label: `${formatSendTime(r.at)}　${r.text || "（本文なし）"}`,
+        icon: "clock" as const,
+        hint: untilText(r.at),
+        onPress: () =>
+          openSheet({
+            title: formatSendTime(r.at),
+            items: [
+              { label: "投稿を開く", icon: "quote", onPress: () => router.push(`/thread/${r.id}`) },
+              {
+                label: "取り消す",
+                icon: "close",
+                tone: "hot",
+                onPress: () => {
+                  removeReminder(r.id);
+                  toast("リマインダーを取り消しました");
+                },
+              },
+            ],
+          }),
+      })),
+    });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`あとで知らせる投稿 ${pending.length} 件。次は ${formatSendTime(pending[0].at)}`}
+      onPress={open}
+      className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+    >
+      <Icon name="clock" size={15} tone="accent" />
+      <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+        {`あとで知らせる ${pending.length} 件・次は ${formatSendTime(pending[0].at)}`}
+      </Txt>
+      <Icon name="chevron-right" size={14} tone="sub" />
     </Pressable>
   );
 }
@@ -309,6 +361,7 @@ export default function AlertsScreen() {
             />
           </ScrollView>
         </FadeEdge>
+        <PendingReminders />
         <DashedLine />
         <ListGuard>
           <FlashList

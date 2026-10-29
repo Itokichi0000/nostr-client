@@ -26,7 +26,7 @@ import { remember } from "./eventCache";
 import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -287,7 +287,7 @@ function stopMain(keepKeyword = false) {
   seenEvents.clear();
   useAlertsStore.setState((s) => ({
     owner: null,
-    items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword" || i.type === "post")) : {},
+    items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword" || i.type === "post" || i.type === "reminder")) : {},
     lastSeen: 0,
     ready: false,
     timedOut: false,

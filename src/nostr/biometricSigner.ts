@@ -15,6 +15,7 @@ import { AppState } from "react-native";
 
 import { isAndroid } from "@/lib/deviceWords";
 import { usePrefs } from "@/lib/prefs";
+import { trackPrompt, UnlockDeclinedError } from "./keyUnlock";
 
 const TYPE = "sats-os-biometric";
 const keyName = (pubkey: string) => `nsec.${pubkey}`;
@@ -22,6 +23,11 @@ const keyName = (pubkey: string) => `nsec.${pubkey}`;
 const UNLOCK_MS = 30_000;
 /** 開いたときに 1 回だけのとき：これより長くアプリを閉じていたら、次に使うときにまた Face ID を求める */
 const LOCK_AFTER_BACKGROUND_MS = 10 * 60_000;
+/**
+ * Face ID を断ったあと、続けて届く頼み（たまっていた DM の復号・リレーの認証など）でまた出さないための間。
+ * 前は断っても 1 件ごとに Face ID が出て、DM が 40 通あれば 40 回出ていた
+ */
+const DECLINE_COOLDOWN_MS = 30_000;
 
 /** 鍵を取り出したままの署名者（アプリを長く閉じていたら手放す） */
 const unlockedSigners = new Set<NDKBiometricKeySigner>();
@@ -39,6 +45,9 @@ AppState.addEventListener("change", (state) => {
 export class NDKBiometricKeySigner implements NDKSigner {
   private unlocked?: { signer: NDKPrivateKeySigner; until: number };
   private readonly _user: NDKUser;
+  private declinedAt = 0;
+  /** lock() のたびに増やす。手放したあとに終わった Face ID の結果を持たないため */
+  private generation = 0;
 
   constructor(
     readonly pubkey: string,
@@ -104,7 +113,9 @@ export class NDKBiometricKeySigner implements NDKSigner {
 
   /** 取り出した鍵を手放す（次に使うときにまた Face ID を求める） */
   lock() {
+    this.generation += 1;
     this.unlocked = undefined;
+    this.unlocking = undefined;
     unlockedSigners.delete(this);
   }
 
@@ -115,22 +126,42 @@ export class NDKBiometricKeySigner implements NDKSigner {
       this.unlocked.until = Date.now() + UNLOCK_MS;
       return this.unlocked.signer;
     }
+    // 期限の切れた鍵は手元に残さない
+    if (this.unlocked) {
+      this.unlocked = undefined;
+      unlockedSigners.delete(this);
+    }
+    if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
     // 同時に何か所から頼まれても（DM の送信は 2 通を同時に包むなど）、Face ID は 1 回だけ出す
-    this.unlocking ??= this.readKey().finally(() => {
-      this.unlocking = undefined;
+    if (this.unlocking) return this.unlocking;
+    const job = this.readKey().finally(() => {
+      if (this.unlocking === job) this.unlocking = undefined;
     });
-    return this.unlocking;
+    this.unlocking = job;
+    return job;
   }
 
   private async readKey(): Promise<NDKPrivateKeySigner> {
-    const hex = await SecureStore.getItemAsync(keyName(this.pubkey), {
-      requireAuthentication: true,
-      authenticationPrompt: usePrefs.getState().unlockOnce
-        ? "Noroshi で署名できるようにします"
-        : isAndroid
-          ? "署名のために本人確認をします"
-          : "署名のために Face ID で確認します",
-    });
+    const generation = this.generation;
+    let hex: string | null;
+    try {
+      hex = await trackPrompt(
+        SecureStore.getItemAsync(keyName(this.pubkey), {
+          requireAuthentication: true,
+          authenticationPrompt: usePrefs.getState().unlockOnce
+            ? "Noroshi で署名できるようにします"
+            : isAndroid
+              ? "署名のために本人確認をします"
+              : "署名のために Face ID で確認します",
+        }),
+      );
+    } catch {
+      // Face ID を断った・失敗した（「User canceled the operation.」などの英語をそのまま出さない）
+      this.declinedAt = Date.now();
+      throw new UnlockDeclinedError();
+    }
+    // 待っているあいだにログアウト・手放した（その結果は持たない）
+    if (generation !== this.generation) throw new UnlockDeclinedError();
     if (!hex) {
       // Android は指紋・顔の登録を変えると、Keystore の鍵が使えなくなり、保存した秘密鍵も読めなくなる
       throw new Error(
@@ -147,6 +178,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
 
   /** 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず Face ID で確かめる */
   async exportNsec(): Promise<string> {
+    this.declinedAt = 0;
     return (await this.readKey()).nsec;
   }
 
