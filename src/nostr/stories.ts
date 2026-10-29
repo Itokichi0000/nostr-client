@@ -44,6 +44,9 @@ export const STORY_VIEW_KIND = 2772;
 const AUDIENCE_TAG = "noroshi-audience";
 const BG_TAG = "noroshi-bg";
 const SIZE_TAG = "noroshi-size";
+/** ほかの人の Kemuri を自分の Kemuri に載せたもの：元の人（公開鍵）。文字だけの元は、その文も写す（元が消えても見えるように） */
+const FROM_TAG = "noroshi-from";
+const FROM_TEXT_TAG = "noroshi-from-text";
 
 export type Story = {
   id: string;
@@ -62,6 +65,8 @@ export type Story = {
   size?: StoryTextSize;
   /** 紹介している投稿（q タグ） */
   quote?: string;
+  /** ほかの人の Kemuri を載せたもの（Instagram の「ストーリーズに追加」）。元の人と、文字だけの元の文 */
+  from?: { pubkey: string; text?: string };
   /** 自分の封をしたけむりを届けた人（端末の中だけ。rumor には入れない） */
   to?: string[];
   /** フォローの人のふつうの写真つき投稿から作ったもの（元の投稿の id）。消すのは投稿の画面から */
@@ -134,7 +139,9 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
   const text = e.content.slice(0, 500);
   const q = tagValue(e.tags, "q");
   const quote = q && HEX.test(q) ? q : undefined;
-  if (!image && !text.trim() && !quote) return null;
+  const fromPk = tagValue(e.tags, FROM_TAG);
+  const from = fromPk && HEX.test(fromPk) ? { pubkey: fromPk, text: tagValue(e.tags, FROM_TEXT_TAG)?.slice(0, 500) || undefined } : undefined;
+  if (!image && !text.trim() && !quote && !from?.text) return null;
   const bg = tagValue(e.tags, BG_TAG);
   const size = tagValue(e.tags, SIZE_TAG);
   return {
@@ -149,6 +156,7 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
     ...(bg && STORY_BGS.some((b) => b.id === bg) ? { bg } : {}),
     ...(isStoryTextSize(size) ? { size } : {}),
     ...(quote ? { quote } : {}),
+    ...(from ? { from } : {}),
   };
 }
 
@@ -349,7 +357,7 @@ export function sendStoryView(s: Story): void {
     tags: [
       ["p", s.pubkey],
       ["e", s.id],
-      ["alt", "Noroshi のけむりを見ました"],
+      ["alt", "Noroshi の Kemuri を見ました"],
     ],
   });
   const undo = () => {
@@ -611,12 +619,22 @@ export function useStoryRings(authors: Set<string> | null, withMuted = false): S
 export type StoryMedia = { url: string; mime: string; sha256?: string; width?: number; height?: number; key?: string; nonce?: string };
 
 /** けむりの見た目と紹介する投稿・消えるまでの時間 */
-export type StoryOptions = { bg?: string; size?: StoryTextSize; quote?: { id: string; author?: string }; hours?: number };
+export type StoryOptions = {
+  bg?: string;
+  size?: StoryTextSize;
+  quote?: { id: string; author?: string };
+  hours?: number;
+  /** ほかの人の Kemuri を載せるとき：元の id・人・文字だけの元の文 */
+  from?: { id: string; pubkey: string; text?: string };
+};
 
 function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions = {}): string[][] {
   const hours = Math.min(Math.max(opt.hours ?? 24, 1), 24);
-  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + hours * 3600)], ["alt", "けむり（24 時間で消えるストーリー）"]];
-  if (opt.quote && HEX.test(opt.quote.id)) tags.push(opt.quote.author && HEX.test(opt.quote.author) ? ["q", opt.quote.id, "", opt.quote.author] : ["q", opt.quote.id]);
+  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + hours * 3600)], ["alt", "Kemuri（24 時間で消えるストーリー）"]];
+  if (opt.from && HEX.test(opt.from.id) && HEX.test(opt.from.pubkey)) {
+    tags.push(["q", opt.from.id, "", opt.from.pubkey], [FROM_TAG, opt.from.pubkey]);
+    if (opt.from.text?.trim()) tags.push([FROM_TEXT_TAG, opt.from.text.slice(0, 500)]);
+  } else if (opt.quote && HEX.test(opt.quote.id)) tags.push(opt.quote.author && HEX.test(opt.quote.author) ? ["q", opt.quote.id, "", opt.quote.author] : ["q", opt.quote.id]);
   if (!media && opt.bg && STORY_BGS.some((b) => b.id === opt.bg)) tags.push([BG_TAG, opt.bg]);
   if (!media && opt.size) tags.push([SIZE_TAG, opt.size]);
   if (media) {
@@ -663,12 +681,36 @@ export function rememberOwnPrivateStory(owner: string, rumor: NDKEvent, to: stri
 
 /** 記録のけむりを、もう一度みんなに上げる（みんなに上げたものだけ。封をして届けたものを公開にしない） */
 export async function repostStory(s: Story): Promise<void> {
-  if (s.close || s.image?.key) throw new Error("親しい友達・選んだ人だけのけむりは、みんなに上げ直せません");
+  if (s.close || s.image?.key) throw new Error("親しい友達・選んだ人だけの Kemuri は、みんなに上げ直せません");
   const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
   const media: StoryMedia | undefined = s.image
     ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
     : undefined;
-  await postPublicStory(s.text, media, { bg: s.bg, size: s.size, quote: s.quote ? { id: s.quote } : undefined });
+  await postPublicStory(s.text, media, {
+    bg: s.bg,
+    size: s.size,
+    quote: s.quote && !s.from ? { id: s.quote } : undefined,
+    from: s.from && s.quote ? { id: s.quote, pubkey: s.from.pubkey, text: s.from.text } : undefined,
+  });
+}
+
+/** ほかの人の Kemuri を載せられるか（みんなに上げたものだけ。封をして届いたもの・投稿から作ったものは載せない） */
+export function canReshare(s: Story, me: string | null | undefined): boolean {
+  return !!me && s.pubkey !== me && !s.close && !s.image?.key && !s.note && !s.from;
+}
+
+/**
+ * ほかの人の Kemuri を、自分の Kemuri に載せる（Instagram の「ストーリーズに追加」）。
+ * 写真は同じ URL を使い、文字だけのものは文を写す（元が先に消えても、載せた Kemuri は 24 時間見える）。q タグで元を指す
+ */
+export async function reshareStory(s: Story, caption: string): Promise<void> {
+  const me = useStories.getState().owner;
+  if (!canReshare(s, me)) throw new Error("この Kemuri は載せられません（みんなに上げたものだけ）");
+  const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
+  const media: StoryMedia | undefined = s.image
+    ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
+    : undefined;
+  await postPublicStory(caption, media, { bg: s.bg, size: s.size, from: { id: s.id, pubkey: s.pubkey, text: s.image ? undefined : s.text } });
 }
 
 /** 自分のけむりを消す（みんなのものは削除のイベント、親しい友達のものは手元から） */

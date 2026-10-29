@@ -40,6 +40,7 @@ export function useFetchEvent(
       if (alive) setState((s) => (s.key === key && s.event !== undefined ? s : { key, event: null }));
     }, FETCH_TIMEOUT_MS);
     ndk
+      // NDK にまとめさせない（groupable: true にすると、まとめた REQ で取り寄せた返信先が返ってこず、返信できなかった。2026-10-29 の自動の確認）
       .fetchEvent(t, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, groupable: false })
       // 署名を確かめてから出す（偽の記事・プロフィールを本人のものとして出さない）
       .then(async (found) => (found && (await verified(found)) ? found : null))

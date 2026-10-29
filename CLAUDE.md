@@ -1605,6 +1605,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
 - 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
 - 下のタブは iPhone・Web はすぐ切り替える、Android だけ fade（`(tabs)/_layout.tsx`）
+- DM の吹き出しを左へはらうと返信（`components/dm/SwipeReply.tsx`、2026-10-29 本人の依頼「DM のスワイプで返信も」）。右へはらう形にしない（iPhone の左の端からの「戻る」と重なる）。吹き出しの中の Pressable（押す・長押し・ダブルタップ）が先に受け取っていても、左へはっきり動いたとき（横が縦の 1.8 倍）だけ `onMoveShouldSetPanResponderCapture` で引き取り、縦の動きは一覧のスクロールに渡す。境目は `REPLY_AT`（64）、はじく速さは 0.6。動きは React Native の Animated（吹き出しは何十と並ぶので Reanimated にしない。Animated の値は `useState(() => new Animated.Value(0))` で持つ。`useRef(…).current` は React Compiler の lint で止まる）。自動の確認「DM：吹き出しを左へはらうと返信」は、はらう動きを止めると失敗することを確かめた
 - 自動の確認は、Web 版の `window.__noroshiFeel`（配列を置いたときだけ、`feedback` が震わせる代わりに名前を足す）で手ごたえを見る。読み込み直すと消えるので、確認の中で画面を移るときは `goInApp`。足した確認「手ざわり：…」は、手ごたえをリレーの返事のあとに戻すと失敗することを確かめた
 - 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`
 
@@ -1619,7 +1620,41 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - いいね・リポストを押したあと、淡い → 濃い の変わり目が見えるか（リレーが速いと一瞬）。Zap の ⚡ が払っているあいだ淡いか
 - 引っぱって更新のけむりが、iPhone で上のすき間に出るか（くるくるを消している。すき間からずれて見えたら知らせてほしい）。iPhone の引っぱって更新で、触覚が 1 回だけ出るか（出ないなら Noroshi からも返す）
 - Android のタブのふわっとした切り替え（150ms）が遅く感じないか
+- DM の吹き出しを左へはらって返信：iPhone で、一覧のスクロール・長押し・ダブルタップの ❤️ とぶつからないか。境目（64px）・手ごたえの強さがちょうどよいか。Android の端からの「戻る」（左右どちらの端からも出る）と重ならないか
 - iPhone で、下のメニュー（Reanimated のばね）を出したまま通知が次々届いても、スクロールが重くならないか（Web 版では Reanimated だと忙しさが倍になったので CSS にした。iPhone は確かめられていない。重ければ Xcode の Instruments か、開発ビルドの Perf Monitor で JS の忙しさを見る）
+
+### 10-60. はじめてのガイド・解説サイト・Kemuri に載せる・Messenger のような DM・DM の取りこぼし・軽くした（2026-10-29、ブランチ `claude/hopeful-wozniak-2hrd6g`）
+
+本人の依頼（10-59 の続き。まとめて PR にしてマージ）：「はじめて起動したら使い方ガイド」「iPhone・Android で重くなる」「左上の Noroshi から使い方の解説サイト（nsite）へ。サイトを作ってリレーでデプロイ」「DM で写真を選んだら、いったん送信欄に置く」「新しく作ったアカウントから送った DM が届かない。DM の送受信・inbox relay をしっかり確かめて」「ストーリーは Kemuri と呼ぶ。見ている Kemuri を自分の Kemuri に載せる（Instagram を参考に）」「メニューの QR コードを Instagram のようにおしゃれに」「DM の画面を Messenger のように」「リレーとの通信を効率よく、軽く」。内容は README の「はじめてのガイド・使い方のサイト・Kemuri に載せる・Messenger のような DM・軽くした」。ライブラリは足していない。
+
+DM が届かなかったわけ：新しく作ったアカウントは、出した DM 用リレー（kind 10050）が索引リレーに届くまで、自分の DM 用リレーを「わからない」と扱い、読まず、自分宛ての控えも送らなかった。調べ直しも 1 回だけだった。
+
+同じ不具合を作らないための決まり：
+
+- 自分の DM 用リレーを出した・変えたときは `dm/store.ts` の `rememberOwnInbox(自分, urls)` を呼ぶ（端末に覚え、`inboxCache` に入れ、読んでいれば読み直す）。作るとき（`newAccount.ts`）と設定（`settings.tsx`）で呼んでいる。自分の一覧の調べ直しは、なし・時間切れのどちらでも 8 秒・30 秒・2 分あとに
+- 相手の DM 用リレーがわからず読み込みリレーで代わりにしたもの（source "fallback"）は、1 分より古ければ、送る前に 3 秒だけ調べ直す
+- DM の写真・動画は、選ぶ・貼り付ける・落とすと送る前の欄（`staged`、10 個まで）に置く。送るのは送信を押したとき（`send` が写真を先に、文をあとに。返信先は最初の 1 つだけ）。会話を替えたら空にする
+- `Window` の `lead` に部品を渡すと、真ん中の見出しの代わりに、戻るボタンの右へ左寄せで置く（DM の会話の相手）
+- ストーリーの画面の言葉は「Kemuri」（英字の前後に空白。かっこ・「・」・句読点の前後はつめる）。のろし台・引っぱって更新・ボタンの形の「けむり」は絵のことなので変えない。e2e は `の Kemuri`・`Kemuri に返事` などで探す
+- Kemuri に載せたもの：タグは `["q", 元の id, "", 元の人]`・`["noroshi-from", 元の人]`、文字だけの元は `["noroshi-from-text", 文]`（元が消えても見えるように）、写真は同じ imeta。読むのは `parseStory` の `from`、描くのは `StoryBody` の `ResharedStory`。載せられるかは `canReshare`（みんなのもの・自分以外・投稿から作ったものでない・載せたものでない）
+- はじめてのガイドは `lib/onboarding.ts`（`noroshi.onboarded`。利用規約に同意済みの人は見終わったものとする）。ログイン画面でガイドのあいだは、ログインの中身を描かない（ガイドの下に利用規約が「見える」扱いになる）。e2e の `open`・`openFresh`（terms: true）は同意済みなのでガイドは出ない。`openFresh({ terms: false })` ではガイドが出る
+- 使い方の文は `src/help/guide.json` 1 か所（はじめてのガイド・`/help`・解説サイト）。直したら `npm run site:build`（`--check` で合っているかを見る）。解説サイトの npub は `src/config/helpSite.json`（`scripts/deploy-site.sh` が書く）。空のあいだ、左上の Noroshi はアプリの中の `/help` を開く（`lib/help.ts` の `openHelp`）
+- 解説サイトを上げるのは本人の Mac（`npm run site:deploy -- npub1…`、nsyte）。署名は本人の署名アプリ（bunker://）。秘密鍵をスクリプト・ファイル・コマンドに書かない（`NOROSHI_SITE_SEC` は bunker:// か nbunksec）
+- QR コード（`QrCode` に `colors` と `hole`）は誤り訂正 H。色を足すときは、白い地の上で読める濃さにして、jsQR などで読めることを確かめる（e2e は `SHOT=フォルダ` で色ごとに撮る）
+- 反応の数の問い合わせ（`stats.ts`）は 1 本。自分の反応は、その中に届いたものを `verified()` で確かめてから数える。結果が上限（`STATS_LIMIT` の 9 割）に届いたときだけ、自分の反応を別に聞く。`useFetchEvent` は `groupable: false` のまま（まとめると、取り寄せた返信先が返ってこず返信できなかった。「返信すると、返信の数が 1 になる」の確認が失敗した）
+- 裏から戻ったときの DM の読み直し（`Services.tsx`）は 0.9 秒ずらす
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run soak:outbox`（6 分、増え続けるものなし）。足した自動の確認：「新しく作ったアカウントは、出した DM 用リレーをすぐ覚えて読み…」「開いたあとに DM 用リレーの一覧が届いても、調べ直して…」（どちらも直す前のコードで失敗した）、「Kemuri：ほかの人の Kemuri を、自分の Kemuri に載せられる」「左上の Noroshi を押すと使い方が開き、QR コードは…」、「はじめて開くと、使い方のガイドを 1 枚ずつ見てから…」に直した。「DM：画像は暗号化…」に「選んだだけでは送らない・外す・足す・ひとことと一緒に送る」を足した
+
+【要確認】：
+
+- 解説サイト：Mac で `npm run site:deploy -- npub1…` が通り、`https://<npub>.nsite.lol/` で見られるか（作業環境からは nsyte.run・公開のリレー・Blossom につながらず、上げる確認はできていない）。上げたら `src/config/helpSite.json` をコミットしてアプリを作り直す
+- はじめてのガイドの 6 枚の文・色・順番でよいか
+- 新しく作ったアカウントから送った DM が、相手（Amethyst・0xchat・ほかの Noroshi）に届くか。相手から届く DM が読めるか
+- DM の送る前の欄：iPhone で写真を選んだあと、キーボードと欄が重ならないか。動画は絵の代わりに ▶ を出している（iPhone で動画の 1 枚目を出すには expo-video-thumbnails が要る）
+- Messenger のような DM：❤️ のボタン（何も打っていないとき）を押しまちがえないか。時刻を吹き出しの下に出さなくなったが、困らないか（長押しのメニュー・読み上げには時刻がある）
+- Kemuri に載せる：ほかのクライアントでは、載せた Kemuri はふつうの写真（kind 20）・文に見える（元の人の名前は出ない）。それでよいか
+- QR コード：iPhone のカメラ・ほかの Nostr アプリで読めるか（Web 版の画面を jsQR で読めることだけ確かめた）
+- 重さ：iPhone・Android で前より軽くなったか（確かめたのは Web 版とテスト用リレーだけ。REQ の数は減った）。まだ重いときは 設定 →「重さの記録」を送ってほしい
 
 ---
 

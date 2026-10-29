@@ -397,7 +397,7 @@ function ProfileHeader({
         <View className="flex-row items-end" style={{ marginTop: -48 }}>
           <Pressable
             accessibilityRole={ring || picture ? "imagebutton" : undefined}
-            accessibilityLabel={ring ? `${name} のけむりを見る` : picture ? "アイコン画像を拡大" : undefined}
+            accessibilityLabel={ring ? `${name} の Kemuri を見る` : picture ? "アイコン画像を拡大" : undefined}
             accessibilityHint={ring && picture ? "長押しでアイコン画像を拡大" : undefined}
             disabled={!ring && !picture}
             onPress={() => (ring ? router.push(`/story/${pubkey}`) : setAvatarOpen(true))}

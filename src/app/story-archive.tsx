@@ -44,7 +44,7 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${dateLabel(story.createdAt)} のけむり${story.text ? `：${story.text}` : ""}${live ? "（いま出ている）" : ""}`}
+      accessibilityLabel={`${dateLabel(story.createdAt)} の Kemuri${story.text ? `：${story.text}` : ""}${live ? "（いま出ている）" : ""}`}
       onPress={onPress}
       className="overflow-hidden rounded-[14px] bg-black"
       // 高さは数で渡す（aspectRatio は Web の一覧の中で効かず、つぶれた）
@@ -103,7 +103,7 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
     try {
       await repostStory(story);
       feedback.sent();
-      toast("けむりをもう一度上げました");
+      toast("Kemuri をもう一度上げました");
       onClose();
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -113,7 +113,7 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
   };
   const remove = () =>
     story &&
-    Alert.alert("記録から消しますか？", "この端末の記録から消えます（上げたけむりはそのまま）", [
+    Alert.alert("記録から消しますか？", "この端末の記録から消えます（上げた Kemuri はそのまま）", [
       { text: "やめる", style: "cancel" },
       {
         text: "消す",
@@ -172,7 +172,7 @@ function MutedRow({ pubkey }: { pubkey: string }) {
       <Txt className="flex-1 text-[14px] font-bold" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-      <Button label="解除" size="sm" onPress={() => setStoryMuted(pubkey, false)} accessibilityLabel={`${displayName(profile, pubkey)} のけむりのミュートを解除`} />
+      <Button label="解除" size="sm" onPress={() => setStoryMuted(pubkey, false)} accessibilityLabel={`${displayName(profile, pubkey)} の Kemuri のミュートを解除`} />
     </View>
   );
 }
@@ -186,7 +186,7 @@ function Footer() {
     <View className="gap-[14px] px-[14px] pb-[28px] pt-[18px]">
       <Pressable
         accessibilityRole="switch"
-        accessibilityLabel="けむりを見たことを知らせる"
+        accessibilityLabel="Kemuri を見たことを知らせる"
         accessibilityState={{ checked: views }}
         onPress={() => {
           feedback.tap();
@@ -195,18 +195,18 @@ function Footer() {
         className="flex-row items-center gap-[12px] rounded-[16px] bg-chip px-[14px] py-[12px]"
       >
         <View className="flex-1 gap-[2px]">
-          <Txt className="text-[14px] font-bold">けむりを見たことを知らせる</Txt>
+          <Txt className="text-[14px] font-bold">Kemuri を見たことを知らせる</Txt>
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-            ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません
+            ほかの人の Kemuri を見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません
           </Txt>
         </View>
         <SwitchFace on={views} />
       </Pressable>
       <View className="gap-[4px]">
-        <Txt className="text-[13px] font-bold">けむりをミュートした人</Txt>
+        <Txt className="text-[13px] font-bold">Kemuri をミュートした人</Txt>
         {list.length === 0 ? (
           <Txt tone="sub" className="text-[12px] leading-[18px]">
-            いません。けむりの列で人を長押しすると、その人のけむりをミュートできます
+            いません。Kemuri の列で人を長押しすると、その人の Kemuri をミュートできます
           </Txt>
         ) : (
           list.map((pk) => <MutedRow key={pk} pubkey={pk} />)
@@ -231,11 +231,11 @@ export default function StoryArchiveScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="けむりの記録"
+        title="Kemuri の記録"
         onClose={goBack}
         right={
           canSign ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="新しいけむりを上げる" hitSlop={8} onPress={() => router.push("/story-new")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+            <Pressable accessibilityRole="button" accessibilityLabel="新しい Kemuri を上げる" hitSlop={8} onPress={() => router.push("/story-new")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
               <Icon name="plus" size={22} tone="fg" />
             </Pressable>
           ) : undefined
@@ -250,11 +250,11 @@ export default function StoryArchiveScreen() {
           contentContainerStyle={{ gap: 8, paddingTop: 12, width: "100%", maxWidth: 600, alignSelf: "center" }}
           ListHeaderComponent={
             <Txt tone="sub" className="px-[14px] pb-[4px] text-[12.5px] leading-[19px]">
-              自分のけむりは、消えたあともこの端末に残ります（{archive.length} 件）。ほかの人には見えません
+              自分の Kemuri は、消えたあともこの端末に残ります（{archive.length} 件）。ほかの人には見えません
             </Txt>
           }
           renderItem={({ item }) => <Tile story={item} width={tile} onPress={() => setOpen(item)} />}
-          ListEmptyComponent={<EmptyState title="まだけむりがありません" body="ホームのいちばん上の「あなた」の ＋ から上げられます" />}
+          ListEmptyComponent={<EmptyState title="まだ Kemuri がありません" body="ホームのいちばん上の「あなた」の ＋ から上げられます" />}
           ListFooterComponent={<Footer />}
         />
       </Window>

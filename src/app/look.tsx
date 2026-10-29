@@ -24,7 +24,7 @@ export default function LookScreen() {
           <PostLookChoices />
           <View className="mx-[16px] mb-[4px] mt-[10px] h-px bg-line" />
           <Txt round accessibilityRole="header" className="px-[16px] pb-[6px] pt-[10px] text-[15px]">
-            けむり（ストーリー）の輪
+           Kemuri（ストーリー）の輪
           </Txt>
           <StoryRingPicker />
         </ScrollView>

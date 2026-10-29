@@ -5,6 +5,7 @@ import { router, usePathname } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
+import { openHelp } from "@/lib/help";
 import { useWide } from "@/hooks/useWide";
 import { LAYOUT_LIMITS, usePrefs, type Layout } from "@/lib/prefs";
 import { feedback } from "@/lib/feedback";
@@ -93,7 +94,7 @@ function SideNav({ width }: { width: number }) {
   const showMore = openMore || more.some(isActive);
   return (
     <ScrollView style={{ width, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
-      <Pressable accessibilityRole="link" accessibilityLabel="ホームへ" onPress={() => router.navigate("/")} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
+      <Pressable accessibilityRole="link" accessibilityLabel="Noroshi の使い方を開く" onPress={openHelp} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
         <Icon name="flame" size={26} tone="accent" />
         <Txt round className="text-[24px]">
           Noroshi

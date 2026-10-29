@@ -189,6 +189,7 @@ export function Services() {
   // NDK はつなぎ直しても購読を送り直さないので、戻ったあとの通知・DM が届かなくなる）
   useEffect(() => {
     let hiddenAt = 0;
+    const RESUME_DM_DELAY_MS = 900;
     const sub = AppState.addEventListener("change", (next) => {
       if (next !== "active") {
         if (!hiddenAt) hiddenAt = Date.now();
@@ -197,7 +198,9 @@ export function Services() {
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
         markResumed();
         refreshAlerts();
-        resumeDms();
+        // DM は少しあとで（戻った直後はタイムラインの読み直しと重なる。DM の封筒の復号・署名の確かめは重く、
+        // iPhone・Android では画面が引っかかっていた）
+        setTimeout(resumeDms, RESUME_DM_DELAY_MS);
       }
       hiddenAt = 0;
     });

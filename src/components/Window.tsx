@@ -14,13 +14,15 @@ type Props = {
   onClose?: () => void;
   /** 見出しの右に置く部品 */
   right?: ReactNode;
+  /** 渡すと、真ん中の見出しの代わりに、戻るボタンのすぐ右へ左寄せで置く（DM の会話の相手のアイコンと名前など） */
+  lead?: ReactNode;
   /** 見出しを出さない（空のヘッダーなど、画面が自分で上を描くとき） */
   bare?: boolean;
   children: ReactNode;
 };
 
 /** 画面の枠：上に見出し（ステータスバーの分をあける）、下にパネルの地の本体 */
-export function Window({ title, status, onClose, right, bare, children }: Props) {
+export function Window({ title, status, onClose, right, lead, bare, children }: Props) {
   const insets = useSafeAreaInsets();
   if (bare) return <View className="flex-1 bg-panel">{children}</View>;
   return (
@@ -28,7 +30,7 @@ export function Window({ title, status, onClose, right, bare, children }: Props)
       <View className="border-b border-line bg-panel" style={{ paddingTop: insets.top }}>
         {/* 高さは下限だけ（文字を大きくする設定で、見出しと補足の 2 行が下の線にはみ出さないように） */}
         <View className="min-h-[48px] flex-row items-center px-[8px] py-[4px]">
-          <View className="w-[64px] flex-row">
+          <View className={lead ? "flex-row" : "w-[64px] flex-row"}>
             {onClose ? (
               <Pressable
                 accessibilityRole="button"
@@ -42,17 +44,21 @@ export function Window({ title, status, onClose, right, bare, children }: Props)
               </Pressable>
             ) : null}
           </View>
-          <View className="flex-1 items-center">
-            <Txt round accessibilityRole="header" className="text-center text-[16px]" numberOfLines={1}>
-              {title}
-            </Txt>
-            {status ? (
-              <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1}>
-                {status}
+          {lead ? (
+            <View className="min-w-0 flex-1 flex-row items-center pl-[2px]">{lead}</View>
+          ) : (
+            <View className="flex-1 items-center">
+              <Txt round accessibilityRole="header" className="text-center text-[16px]" numberOfLines={1}>
+                {title}
               </Txt>
-            ) : null}
-          </View>
-          <View className="w-[64px] flex-row justify-end">{right}</View>
+              {status ? (
+                <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1}>
+                  {status}
+                </Txt>
+              ) : null}
+            </View>
+          )}
+          <View className={lead ? "flex-row justify-end pl-[4px]" : "w-[64px] flex-row justify-end"}>{right}</View>
         </View>
       </View>
       <View className="flex-1">{children}</View>

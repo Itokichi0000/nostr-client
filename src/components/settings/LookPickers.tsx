@@ -66,7 +66,7 @@ export function LookLink() {
       <View className="flex-1 gap-[1px]">
         <Txt className="text-[14.5px] font-bold">投稿の見た目</Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          並べ方・枠・ボタン・スタンプ・リポスト・けむりの輪（いまは {name}）
+          並べ方・枠・ボタン・スタンプ・リポスト・Kemuri の輪（いまは {name}）
         </Txt>
       </View>
       <Icon name="chevron-right" size={18} tone="sub" />
@@ -220,7 +220,7 @@ export function StoryRingPicker() {
   ];
   return (
     <View>
-      <View className="mx-[16px] flex-row justify-around rounded-[16px] bg-panel py-[10px]" accessibilityLabel="けむりの輪の見本">
+      <View className="mx-[16px] flex-row justify-around rounded-[16px] bg-panel py-[10px]" accessibilityLabel="Kemuri の輪の見本">
         {samples.map((s) => (
           <View key={s.kind} className="items-center gap-[4px]">
             <Ringed pubkey={s.pubkey} kind={s.kind} avatar={50} ring={58} look={look} />
@@ -233,7 +233,7 @@ export function StoryRingPicker() {
       <Choice title="輪の色" list={STORY_RING_COLORS} value={look.color} onPick={(color) => set({ color })} />
       <Choice title="太さ" list={STORY_RING_WIDTHS} value={look.width} onPick={(width) => set({ width })} />
       <Choice title="見た人の輪" list={STORY_SEEN_STYLES} value={look.seen} onPick={(seen) => set({ seen })} />
-      <Choice title="親しい友達だけのけむり" list={STORY_CLOSE_STYLES} value={look.close} onPick={(close) => set({ close })} />
+      <Choice title="親しい友達だけの Kemuri" list={STORY_CLOSE_STYLES} value={look.close} onPick={(close) => set({ close })} />
     </View>
   );
 }

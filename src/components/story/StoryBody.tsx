@@ -6,9 +6,12 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
+import { useProfileValue } from "@nostr-dev-kit/react";
+
+import { Avatar } from "@/components/Avatar";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { Txt } from "@/components/Txt";
-import { readable } from "@/lib/format";
+import { displayName, readable } from "@/lib/format";
 import { useSvgId } from "@/lib/svgId";
 import { bytesToDataUri, fetchDecrypted } from "@/lib/upload";
 import type { Story } from "@/nostr/stories";
@@ -68,6 +71,7 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
     // 文字だけのものは、出したらすぐ
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story.id, hasImage]);
+  if (story.from) return <ResharedStory story={story} uri={uri} compact={compact} onReady={onReady} />;
   if (story.image)
     return (
       <View className="flex-1 justify-center" pointerEvents="box-none" style={{ backgroundColor: "#000" }}>
@@ -115,6 +119,67 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
         <View pointerEvents="none">
           <Txt className="text-[11px] font-bold" style={{ color: look.ink }}>
             投稿の紹介
+          </Txt>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * ほかの人の Kemuri を載せたもの（Instagram の「ストーリーズに追加」と同じ見せ方）：
+ * 夜の地の真ん中に、元の Kemuri を少し傾けたカードで置き、左上に元の人のアイコンと名前。載せた人のひとことは下に
+ */
+function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: string | null; compact: boolean; onReady?: () => void }) {
+  const from = story.from!;
+  const profile = useProfileValue(from.pubkey);
+  const name = displayName(profile, from.pubkey);
+  const look = storyBg(story.bg);
+  const size = STORY_TEXT_SIZES.find((s) => s.id === (story.size ?? "m")) ?? STORY_TEXT_SIZES[1];
+  const scale = compact ? 0.45 : 0.72;
+  return (
+    <View className="flex-1 items-center justify-center overflow-hidden" pointerEvents="none" accessibilityLabel={`${name} の Kemuri を載せたもの${story.text ? `：${story.text}` : ""}`}>
+      <StoryBackdrop bg="night" />
+      <View
+        style={{
+          width: `${Math.round(scale * 100)}%`,
+          aspectRatio: 9 / 16,
+          maxHeight: compact ? "92%" : "80%",
+          borderRadius: compact ? 10 : 22,
+          overflow: "hidden",
+          borderWidth: compact ? 1.5 : 3,
+          borderColor: "#fff",
+          transform: [{ rotate: "-3deg" }],
+          backgroundColor: "#000",
+        }}
+      >
+        {story.image ? (
+          <Image source={uri ? { uri } : undefined} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={compact ? 0 : 160} onLoad={onReady} onError={onReady} accessibilityLabel="載せた Kemuri の写真" />
+        ) : (
+          <View className="flex-1 items-center justify-center" style={{ paddingHorizontal: compact ? 6 : 18 }}>
+            <StoryBackdrop bg={story.bg} />
+            {from.text ? (
+              <Txt round className="text-center" numberOfLines={compact ? 4 : 10} style={{ color: look.ink, fontSize: Math.round(size.font * (compact ? 0.4 : 0.72)), lineHeight: Math.round(size.line * (compact ? 0.4 : 0.72)) }}>
+                {from.text}
+              </Txt>
+            ) : null}
+          </View>
+        )}
+        {/* 元の人：Instagram と同じく、カードの左上に小さく */}
+        <View
+          className="absolute left-[8px] top-[8px] flex-row items-center gap-[5px] rounded-full pr-[8px]"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)", padding: compact ? 2 : 3 }}
+        >
+          <Avatar pubkey={from.pubkey} size={compact ? 14 : 22} />
+          <Txt className={`${compact ? "text-[8px]" : "text-[12px]"} font-bold`} style={{ color: "#fff", maxWidth: compact ? 60 : 160 }} numberOfLines={1}>
+            {name}
+          </Txt>
+        </View>
+      </View>
+      {story.text && !compact ? (
+        <View className="absolute bottom-[24px] left-[16px] right-[16px] rounded-[16px] px-[14px] py-[10px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
+          <Txt className="text-[15px] leading-[22px]" style={{ color: "#fff" }}>
+            {story.text}
           </Txt>
         </View>
       ) : null}

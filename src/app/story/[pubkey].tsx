@@ -39,7 +39,7 @@ import { usePreloadProfiles } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useNoteStats, watchStats } from "@/nostr/stats";
 import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu";
-import { deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
+import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
 
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
@@ -102,10 +102,10 @@ function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() 
         </Pressable>
       ) : null}
       <View className="flex-1" />
-      <Pressable accessibilityRole="button" accessibilityLabel="もう 1 つけむりを上げる" onPress={() => router.push("/story-new")} className={pill} style={pillStyle}>
+      <Pressable accessibilityRole="button" accessibilityLabel="もう 1 つ Kemuri を上げる" onPress={() => router.push("/story-new")} className={pill} style={pillStyle}>
         <Icon name="plus" size={17} color="#fff" />
         <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-          けむりを足す
+         Kemuri を足す
         </Txt>
       </Pressable>
     </>
@@ -124,7 +124,7 @@ function Segment({ state, progress }: { state: "done" | "current" | "todo"; prog
 
 function Progress({ count, index, progress }: { count: number; index: number; progress: SharedValue<number> }) {
   return (
-    <View className="flex-row gap-[4px] px-[10px]" accessibilityLabel={`けむりの進み ${index + 1}/${count}`}>
+    <View className="flex-row gap-[4px] px-[10px]" accessibilityLabel={`Kemuri の進み ${index + 1}/${count}`}>
       {Array.from({ length: count }, (_, i) => (
         <Segment key={i} state={i < index ? "done" : i === index ? "current" : "todo"} progress={progress} />
       ))}
@@ -458,7 +458,7 @@ function StoryPerson({
     return (
       <View className="flex-1 items-center justify-center gap-[12px] bg-black">
         {focused ? <StatusBar style="light" /> : null}
-        <Txt style={{ color: "#fff" }}>けむりは消えました</Txt>
+        <Txt style={{ color: "#fff" }}>Kemuri は消えました</Txt>
         <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={goBack} className="rounded-full bg-accent px-[16px] py-[8px]">
           <Txt tone="panel" className="font-bold">
             閉じる
@@ -474,8 +474,8 @@ function StoryPerson({
     }
     setSending(true);
     try {
-      const quote = story.text ? `「${snippet(story.text, 24)}」` : "写真";
-      await sendDm(pubkey, `けむり${quote}へ：${text}`);
+      const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）";
+      await sendDm(pubkey, `Kemuri${quote}へ：${text}`);
       feedback.sent();
       toast([...text].length <= 2 && !/\w/.test(text) ? `${text} を DM で送りました` : "DM で返事を送りました");
       setReply("");
@@ -490,7 +490,7 @@ function StoryPerson({
   };
 
   const remove = () =>
-    Alert.alert("このけむりを消しますか？", story.close ? undefined : "対応しているリレーとクライアントから消えます", [
+    Alert.alert("この Kemuri を消しますか？", story.close ? undefined : "対応しているリレーとクライアントから消えます", [
       { text: "やめる", style: "cancel" },
       {
         text: "消す",
@@ -498,7 +498,7 @@ function StoryPerson({
         onPress: async () => {
           try {
             await deleteStory(story);
-            toast("けむりを消しました");
+            toast("Kemuri を消しました");
             if (stories.length <= 1) goBack();
           } catch (e) {
             toast(e instanceof Error ? e.message : String(e), "error");
@@ -514,12 +514,12 @@ function StoryPerson({
       items: [
         { label: `${name} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
         {
-          label: storyMuted ? `${name} のけむりのミュートを解除` : `${name} のけむりをミュート`,
+          label: storyMuted ? `${name} の Kemuri のミュートを解除` : `${name} の Kemuri をミュート`,
           icon: storyMuted ? "eye" : "eye-off",
-          hint: storyMuted ? undefined : "ホームのけむりの列に出なくなります（フォローはそのまま）",
+          hint: storyMuted ? undefined : "ホームの Kemuri の列に出なくなります（フォローはそのまま）",
           onPress: () => {
             setStoryMuted(pubkey, !storyMuted);
-            toast(storyMuted ? "けむりのミュートを解除しました" : "けむりをミュートしました");
+            toast(storyMuted ? "Kemuri のミュートを解除しました" : "Kemuri をミュートしました");
           },
         },
       ],
@@ -530,6 +530,12 @@ function StoryPerson({
   const chrome = { opacity: held ? 0 : 1 };
   // 公開のけむり・投稿から来たけむりは、DM でほかの人に送れる（Instagram の紙飛行機）
   const shareable = !story.close;
+  // みんなに上げたほかの人の Kemuri は、自分の Kemuri に載せられる（Instagram の「ストーリーズに追加」）
+  const reshareable = canReshare(story, me);
+  const reshare = () => {
+    if (!canSign) return explainReadonly();
+    router.push({ pathname: "/story-reshare", params: { id: story.id } });
+  };
   const shareToDm = () => {
     if (!canSign) return explainReadonly();
     const id = story.note ?? story.id;
@@ -541,7 +547,7 @@ function StoryPerson({
     {/* Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた） */}
     <Animated.View
       style={[{ flex: 1, backgroundColor: "#000", overflow: "hidden", paddingTop: insets.top + 6, paddingBottom: insets.bottom + keyboard }, cardStyle]}
-      accessibilityLabel="けむり"
+      accessibilityLabel="Kemuri"
       {...pan.panHandlers}
     >
       {/* 黒い地の上なので、明るいテーマでもステータスバー（時刻・電池）は白で描く（上に開いた画面では元に戻す） */}
@@ -563,7 +569,7 @@ function StoryPerson({
             </Txt>
           </View>
           {mine && !story.note ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="このけむりを消す" hitSlop={8} onPress={remove} className="p-[6px]">
+            <Pressable accessibilityRole="button" accessibilityLabel="この Kemuri を消す" hitSlop={8} onPress={remove} className="p-[6px]">
               <Icon name="trash" size={20} color="#fff" />
             </Pressable>
           ) : null}
@@ -582,7 +588,7 @@ function StoryPerson({
         <View className="absolute inset-0 flex-row">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="前のけむり"
+            accessibilityLabel="前の Kemuri"
             onPress={tapped(prev)}
             onLongPress={hold}
             onPressOut={() => setHeld(false)}
@@ -591,7 +597,7 @@ function StoryPerson({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="次のけむり"
+            accessibilityLabel="次の Kemuri"
             onPress={tapped(next)}
             onLongPress={hold}
             onPressOut={() => setHeld(false)}
@@ -644,9 +650,9 @@ function StoryPerson({
               onFocus={() => setTyping(true)}
               // 絵文字を押すと先に入力欄から外れるので、少し待ってから閉じる（すぐ閉じると、押した絵文字が消えて届かない）
               onBlur={() => setTimeout(() => setTyping((t) => (t && !replyRef.current ? false : t)), 250)}
-              placeholder="けむりに返事（DM で届きます）"
+              placeholder="Kemuri に返事（DM で届きます）"
               placeholderTextColor="rgba(255,255,255,0.6)"
-              accessibilityLabel="けむりに返事"
+              accessibilityLabel="Kemuri に返事"
               maxFontSizeMultiplier={1.4}
               onSubmitEditing={() => reply.trim() && void send(reply.trim())}
               className="h-[42px] flex-1 rounded-full px-[16px] text-[14px]"
@@ -661,8 +667,13 @@ function StoryPerson({
                 <Pressable accessibilityRole="button" accessibilityLabel="♥ を送る" disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
                   <Icon name="heart" size={24} color="#fff" />
                 </Pressable>
+                {reshareable ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="自分の Kemuri に載せる" onPress={reshare} className="h-[42px] w-[38px] items-center justify-center">
+                    <Icon name="story" size={23} color="#fff" />
+                  </Pressable>
+                ) : null}
                 {shareable ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel="このけむりを DM で送る" onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
+                  <Pressable accessibilityRole="button" accessibilityLabel="この Kemuri を DM で送る" onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
                     <Icon name="send" size={22} color="#fff" />
                   </Pressable>
                 ) : null}
