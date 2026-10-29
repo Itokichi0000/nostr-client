@@ -18,7 +18,13 @@ const styles = StyleSheet.create({
     animationIterationCount: "infinite",
     animationTimingFunction: "ease-in-out",
   },
-} as unknown as Record<"twinkle" | "pulse", ViewStyle>);
+  float: {
+    animationKeyframes: [{ "0%": { transform: "translateY(0px)" }, "50%": { transform: "translateY(-7px)" }, "100%": { transform: "translateY(0px)" } }],
+    animationDuration: "2800ms",
+    animationIterationCount: "infinite",
+    animationTimingFunction: "ease-in-out",
+  },
+} as unknown as Record<"twinkle" | "pulse" | "float", ViewStyle>);
 
 /** 星のまたたき（delayMs だけずらして始める） */
 export function twinkleStyle(delayMs: number): (ViewStyle | undefined)[] {
@@ -27,3 +33,8 @@ export function twinkleStyle(delayMs: number): (ViewStyle | undefined)[] {
 
 /** 読み込み中の影の、ゆっくりした明るさの変化 */
 export const pulseStyle = styles.pulse;
+
+/** ふわふわ上下にゆれる（delayMs だけずらして始める。はじめの画面のキャラクター） */
+export function floatStyle(delayMs: number): (ViewStyle | undefined)[] {
+  return [styles.float, { animationDelay: `${delayMs}ms` } as unknown as ViewStyle];
+}

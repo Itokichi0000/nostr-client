@@ -9,6 +9,12 @@ export type DesktopBridge = {
     load: (pubkey: string) => Promise<string>;
     remove: (pubkey: string) => Promise<void>;
   };
+  /** ログインの記録を、キーチェーンで暗号化して置く（キーチェーンが使えなければ ok: false。古い版の Mac アプリにはない） */
+  session?: {
+    get: (key: string) => { ok: boolean; value: string | null };
+    set: (key: string, value: string) => { ok: boolean };
+    remove: (key: string) => { ok: boolean };
+  };
   /** 外のアプリ・ブラウザで開く（古い版の Mac アプリにはない） */
   openExternal?: (url: string) => void;
   /** Dock のアイコンに出す数 */

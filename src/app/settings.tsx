@@ -35,6 +35,7 @@ import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyTyp
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
+import { forgetRemoteSigner } from "@/nostr/nip46";
 import { forgetDms } from "@/nostr/dm/store";
 import { forgetScheduled } from "@/nostr/schedule";
 import { forgetFootprints } from "@/nostr/footprints";
@@ -456,7 +457,9 @@ export default function SettingsScreen() {
           forgetFootprints(pubkey);
           forgetPersonNotes(pubkey);
           forgetReminders(pubkey);
-          if (accountMode === "local") await NDKBiometricKeySigner.forget(pubkey);
+          // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
+          await NDKBiometricKeySigner.forget(pubkey);
+          forgetRemoteSigner(pubkey);
           logout(pubkey);
         },
       },
@@ -481,7 +484,9 @@ export default function SettingsScreen() {
             forgetFootprints(me);
             forgetPersonNotes(me);
             forgetReminders(me);
-            if (mode === "local") await NDKBiometricKeySigner.forget(me);
+            // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
+            await NDKBiometricKeySigner.forget(me);
+            forgetRemoteSigner(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
             // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）

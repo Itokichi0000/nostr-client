@@ -212,7 +212,7 @@ export function CreateAccount({
             秘密鍵（nsec）— 誰にも見せない
           </Txt>
         </View>
-        <Txt className="text-[12px]" selectable={shown} numberOfLines={shown ? 3 : 1} accessibilityLabel={shown ? key.nsec : "秘密鍵（隠しています）"}>
+        <Txt className="text-[12px]" selectable={shown} numberOfLines={shown ? 3 : 1} accessibilityLabel={shown ? "秘密鍵（表示中。読み上げません）" : "秘密鍵（隠しています）"}>
           {shown ? key.nsec : "nsec1••••••••••••••••••••••••••••••••"}
         </Txt>
         <View className="flex-row flex-wrap gap-[6px]">

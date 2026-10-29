@@ -1521,6 +1521,32 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 文字だけのけむりの長さ（5〜12 秒）でよいか
 - 広場の話題のカードが、スマホでは広場を少し隠す。たたむボタン（⌃）でよいか、初めからたたんでおくか
 
+### 10-57. リモート署名を直した・鍵の守りの見直し・はじめの画面（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
+
+本人の依頼「はじめの Noroshi へようこそのページを思いっきり可愛く」「リモート署名がうまくいかないので調べて直して」「鍵管理・鍵まわりのセキュリティを調べて、安全にスムーズに署名できるように」。鍵まわりは、iPhone・Web・Mac の保存・取り出し・ログアウト・コピー・ログインの記録を読み直して直した。内容は README の「リモート署名を直した・鍵の守りを見直した・はじめの画面」。ライブラリは足していない。
+
+同じ不具合を作らないための決まり：
+
+- **リモート署名は `src/nostr/nip46.ts` を通す**。`NDKNip46Signer.bunker(ndk, "bunker://…")` を使わない（NDK は `new URL()` で読み、iPhone では署名アプリの公開鍵が空になる）。bunker:// は `parseBunkerUri` → `connectBunker`、nostrconnect:// は `createNostrConnect` → `waitNostrConnect`。name@domain（NIP-05）だけ NDK に任せる
+- nip46.ts は NDK の `NDKNostrRpc.prototype.sendRequest` と `NDKNip46Signer.prototype.startListening` を差し替えている（頼みを覚えて送り直す・返事は頼んだ相手からだけ・購読の始まりに上限）。NDK を上げたら、`sendRequest` の中身（NDK の dist の `NDKNostrRpc`）と差がないか確かめる
+- 作った・作り直した NIP-46 の署名者は `track` に入れる（裏から戻ったときのつなぎ直し）。止めるのは `untrack`（ログアウトは `forgetRemoteSigner`）。つながった署名者に `stop()` だけを呼ばない（10-5 章）
+- nostrconnect:// の返事は secret だけを受ける（"ack" を受けない。NIP-46）。bunker:// は "ack" と secret の両方
+- 本人の確かめ（Face ID・Touch ID・パスワード）を待つ処理は `keyUnlock.ts` の `trackPrompt` で包む。`withSignerTimeout` はそのあいだ数えない。断ったら `UnlockDeclinedError`（DM の `drain` は残りをまとめて後回しにする）
+- 秘密鍵を画面に出す（`exportNsec`）ときは、鍵が開いていても必ず本人を確かめる
+- ログアウトは方式によらず `NDKBiometricKeySigner.forget` と `forgetRemoteSigner` を呼ぶ
+- Mac アプリのログインの記録は `session:op`（sendSync。main が safeStorage で暗号化して `userData/session.bin`）。NDK のセッションの読み書きは同期なので、invoke にしない
+- 秘密のコピーは `copySecret` だけ（消す時刻を覚え、戻ったときに消す）
+- 自動の確認に「リモート署名（bunker://）」「黙って切れても頼み直す」「nostrconnect:// は secret だけ」「秘密鍵を控えるときは必ずパスワード」を足した。署名アプリのまねは `fakeBunker`（run.mjs）。「黙って切れても」は、直しを止めると失敗することを確かめた。投稿画面は `page.goto` で開かない（読み込み直しで接続が作り直され、切れた接続を確かめられない）
+
+【要確認】：
+
+- iPhone で、Clave・nsec.app の bunker:// を貼ってログインできるか。nostrconnect:// の「署名アプリで開く」→ 承認 → 戻るでログインできるか（Amber は Android）
+- 署名アプリに切り替えて戻ったあと、いいね・DM の復号がすぐ返るか。返事のないときは 12 秒で頼み直すので、同じ確認が署名アプリに 2 回出ることがある
+- Face ID を「キャンセル」したあと、30 秒は署名・DM の復号が「鍵のロックを解除しなかった」で止まる。それでよいか
+- Mac アプリを入れ直したあと、前のログインがそのまま残るか（ログインの記録をキーチェーンへ移す）
+- 見送ったもの：nsec を出す画面のスクリーンショット・画面の録画を止める（ネイティブの部品が要る）。Chrome が nsec の欄をパスワードとして保存を勧めることがあるか（確かめていない）
+- はじめの画面の絵（けむりの子たちの空）・色が好みに合うか
+
 ---
 
 ## 付録A 画面の見本（HTML）
