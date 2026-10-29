@@ -148,6 +148,7 @@ export EXPO_PUBLIC_BUILD_ID="$BUILD$DIRTY · $(date '+%Y-%m-%d %H:%M')"
 say "作って $NAME に入れます（初回は 10 分ほどかかります）"
 echo "  作り始めと入れ終わりに、iPhone のロックが外れている必要があります。"
 echo "  待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしておくと確実です（終わったら戻してください）"
+echo "  入れ終わって Noroshi が開いたあとも、ログが流れ続けて止まったように見えます。開いたら Ctrl+C で終えてかまいません"
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-ios-build.XXXXXX")"
 if npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LOG"; then
   :
