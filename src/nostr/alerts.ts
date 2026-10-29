@@ -4,9 +4,12 @@ import {
   NDKRelaySet,
   NDKSubscriptionCacheUsage,
   getReplyTag,
+  getRootTag,
   type NDKEvent,
   type NDKSubscription,
 } from "@nostr-dev-kit/ndk";
+import { useFollows } from "@nostr-dev-kit/react";
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
@@ -44,6 +47,8 @@ export type AlertItem = {
   openId?: string;
   /** キーワード通知：当たった言葉 */
   word?: string;
+  /** 返信・メンションが属する会話のいちばん上の投稿（「この会話の通知を切る」に使う） */
+  thread?: string;
 };
 
 type AlertsState = {
@@ -140,6 +145,7 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
         openId: event.id,
         text: event.content,
         tags: event.tags,
+        thread: isReply ? getRootTag(event)?.[1] : undefined,
       };
     }
     default:
@@ -211,8 +217,8 @@ function push(item: AlertItem) {
   // 1 件ずつ書くと、通知の一覧と未読の数がそのたびに数え直されるので、まとめて書く
   pendingItems.push(item);
   if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
-  // ミュートした人からの通知では、音・触覚・花火を出さない
-  if (item.createdAt >= liveSince && !item.actors.every(isMuted)) {
+  // 出さない通知（ミュートした人・通知を切った会話・フォローしていない人）では、音・触覚・花火を出さない
+  if (item.createdAt >= liveSince && !alertSilenced(item, silencer())) {
     feedback.alert();
     if (item.type === "zap") firework(item, owner);
   }
@@ -317,12 +323,47 @@ export function markAlertsSeen() {
   kv.setItem(lastSeenKey(owner), String(latest));
 }
 
-/** 新着の数（ミュートした人だけの通知は、一覧に出ないので数えない） */
-export function useNewAlertCount(): number {
+// ---- 出さない通知：ミュートした人・通知を切った会話・（選んだときは）フォローしていない人 ----
+
+export type AlertSilencer = { muted: (pubkey: string) => boolean; threads: Set<string>; follows: Set<string> | null };
+
+/** この通知を一覧・未読の数・音から外すか */
+export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
+  if (item.actors.every(s.muted)) return true;
+  for (const id of [item.thread, item.targetId, item.openId]) if (id && s.threads.has(id)) return true;
+  // 「フォローしている人だけ」：Zap（お金が届いた）・キーワード・投稿の通知（自分で選んだもの）は残す
+  if (s.follows && (item.type === "like" || item.type === "reply" || item.type === "repost" || item.type === "mention" || item.type === "quote"))
+    return !item.actors.some((a) => s.follows!.has(a));
+  return false;
+}
+
+/** フォローしている人（Services が入れる。音を鳴らすかを決めるのに使う） */
+let followSnapshot: Set<string> = new Set();
+export function setAlertFollows(follows: Set<string>) {
+  followSnapshot = follows;
+}
+
+function silencer(): AlertSilencer {
+  const p = usePrefs.getState();
+  return { muted: isMuted, threads: new Set(p.mutedThreads), follows: p.alertsFollowingOnly ? followSnapshot : null };
+}
+
+/** 画面で使う：出さない通知を決める関数（ミュート・会話・フォローが変わったら作り直す） */
+export function useAlertSilencer(): AlertSilencer {
+  const follows = useFollows();
   const muted = useMutedPubkeys();
-  return useAlertsStore(
-    (s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !i.actors.every((a) => muted.has(a))).length,
+  const threads = usePrefs((s) => s.mutedThreads);
+  const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
+  return useMemo(
+    () => ({ muted: (a: string) => muted.has(a), threads: new Set(threads), follows: followingOnly ? follows : null }),
+    [muted, threads, followingOnly, follows],
   );
+}
+
+/** 新着の数（出さない通知は、一覧に出ないので数えない） */
+export function useNewAlertCount(): number {
+  const silence = useAlertSilencer();
+  return useAlertsStore((s) => Object.values(s.items).filter((i) => i.createdAt > s.lastSeen && !alertSilenced(i, silence)).length);
 }
 
 // ---- キーワード通知：だれの投稿でも、決めた言葉を含むものを「通知」に出す ----

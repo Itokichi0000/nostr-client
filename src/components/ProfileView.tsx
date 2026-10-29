@@ -718,6 +718,7 @@ export function ProfileView({
       only={tab === "notes" ? notReply : onlyReply}
       emptyText={tab === "notes" ? "投稿はまだありません" : "返信はまだありません"}
       ignoreMute={reveal}
+      showRepostsOf={pubkey}
     />
   );
 }

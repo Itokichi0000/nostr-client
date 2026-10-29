@@ -3,7 +3,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-aud
 import * as Haptics from "expo-haptics";
 import { AccessibilityInfo, Platform } from "react-native";
 
-import { usePrefs } from "./prefs";
+import { inQuietHours, usePrefs } from "./prefs";
 
 const SOURCES = {
   click: require("../../assets/sounds/click.wav"),
@@ -60,8 +60,9 @@ export const feedback = {
     haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
     playSound("zap");
   },
-  /** 新しい通知が届いた */
+  /** 新しい通知が届いた（おやすみ時間は鳴らさない・震わせない） */
   alert() {
+    if (inQuietHours()) return;
     haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
     playSound("alert");
   },

@@ -160,7 +160,7 @@ function MediaServerField() {
   );
 }
 
-function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void }) {
+function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string; onUnmute: () => void; what?: string }) {
   const profile = useProfileValue(pubkey);
   const until = useMuteUntil(pubkey);
   return (
@@ -173,7 +173,7 @@ function MutedUser({ pubkey, onUnmute }: { pubkey: string; onUnmute: () => void 
           {untilText(until)}
         </Txt>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(profile, pubkey)} のミュートを解除`} hitSlop={10} onPress={onUnmute}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(profile, pubkey)} の${what}を解除`} hitSlop={10} onPress={onUnmute}>
         <Icon name="close" size={16} tone="sub" />
       </Pressable>
     </View>
@@ -188,6 +188,7 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
   { id: "wallet", title: "ウォレット（NWC）", icon: "zap", hint: "Zap を払うウォレット" },
   { id: "push", title: "プッシュ通知", icon: "bell", hint: "アプリを閉じているあいだの通知" },
+  { id: "alerts", title: "通知の出し方", icon: "clock", hint: "おやすみ時間・フォロー中だけ・切った会話" },
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
@@ -410,6 +411,18 @@ export default function SettingsScreen() {
       },
     ]);
 
+  /** おやすみ時間の始まり・終わりの時を選ぶ */
+  const chooseQuietHour = (end: "from" | "to") =>
+    openSheet({
+      title: end === "from" ? "おやすみ時間の始まり" : "おやすみ時間の終わり",
+      items: Array.from({ length: 24 }, (_, h) => ({
+        label: `${h} 時`,
+        icon: (prefs.quietHours[end] === h ? "check" : "clock") as IconName,
+        tone: prefs.quietHours[end] === h ? ("accent" as const) : undefined,
+        onPress: () => prefs.setQuietHours({ ...prefs.quietHours, [end]: h }),
+      })),
+    });
+
   const chooseQuickReaction = () =>
     openSheet({
       title: "＋ の長押しで送るもの",
@@ -574,6 +587,12 @@ export default function SettingsScreen() {
                 hint="ほかの人のけむりを見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると「見た人」に出ません"
                 value={prefs.storyViews}
                 onChange={prefs.setStoryViews}
+              />
+              <OnOff
+                label="投稿を 5 秒待ってから上げる"
+                hint="上げる前に「取り消す」を出します（Gmail・X の送信の取り消し）。取り消すと下書きに残ります"
+                value={prefs.undoSend}
+                onChange={prefs.setUndoSend}
               />
               <OnOff
                 label="フォローの TL に返信も出す"
@@ -755,6 +774,44 @@ export default function SettingsScreen() {
             </Group>
             ) : null}
 
+            {show("alerts") ? (
+            <Group title="通知の出し方" icon="clock">
+              <OnOff
+                label="おやすみ時間"
+                hint="この時間は、通知・DM の音と振動、Mac の通知を出しません（「通知」タブには届きます）"
+                value={prefs.quietHours.on}
+                onChange={(on) => prefs.setQuietHours({ ...prefs.quietHours, on })}
+              />
+              {prefs.quietHours.on ? (
+                <View className="flex-row items-center gap-[8px]">
+                  <Button size="sm" icon="clock" label={`${prefs.quietHours.from} 時から`} accessibilityLabel={`おやすみ時間の始まり：${prefs.quietHours.from} 時`} onPress={() => chooseQuietHour("from")} />
+                  <Txt tone="sub" className="text-[13px]">〜</Txt>
+                  <Button size="sm" icon="clock" label={`${prefs.quietHours.to} 時まで`} accessibilityLabel={`おやすみ時間の終わり：${prefs.quietHours.to} 時`} onPress={() => chooseQuietHour("to")} />
+                </View>
+              ) : null}
+              <OnOff
+                label="フォローしている人からの通知だけ"
+                hint="知らない人のいいね・返信・リポスト・メンションを出しません（Zap・キーワード・投稿の通知は出します）"
+                value={prefs.alertsFollowingOnly}
+                onChange={prefs.setAlertsFollowingOnly}
+              />
+              <View className="flex-row items-center gap-[8px]">
+                <Txt className="flex-1 text-[13.5px]">{`通知を切った会話：${prefs.mutedThreads.length} 件`}</Txt>
+                {prefs.mutedThreads.length > 0 ? (
+                  <Button
+                    size="sm"
+                    label="すべて戻す"
+                    onPress={() => {
+                      prefs.setThreadMuted([...prefs.mutedThreads], false);
+                      toast("会話の通知をすべて戻しました");
+                    }}
+                  />
+                ) : null}
+              </View>
+              <Note>会話の通知は、投稿の「⋯」・通知の長押しの「この会話の通知を切る」で切れます。この端末だけの設定です。</Note>
+            </Group>
+            ) : null}
+
             {show("keyword") ? (
             <Group title="キーワード通知" icon="bell">
               <TextField
@@ -818,6 +875,16 @@ export default function SettingsScreen() {
               {prefs.mutedPubkeys.map((p) => (
                 <MutedUser key={p} pubkey={p} onUnmute={() => prefs.toggleMutedPubkey(p)} />
               ))}
+              {prefs.hideRepostsOf.length > 0 ? (
+                <>
+                  <Txt tone="sub" className="pt-[4px] text-[12px] font-bold">
+                    リポストを非表示にした人
+                  </Txt>
+                  {prefs.hideRepostsOf.map((p) => (
+                    <MutedUser key={`rp:${p}`} pubkey={p} what="リポストの非表示" onUnmute={() => prefs.setHideReposts(p, false)} />
+                  ))}
+                </>
+              ) : null}
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Group>
             ) : null}
