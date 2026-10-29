@@ -1,7 +1,7 @@
 // Zap（フェーズ4）。NWC（NIP-47）でウォレットにつなぎ、NIP-57 の Zap を送る。
 // 接続文字列は Keychain にだけ保存し、画面・ログ・設定ファイルには出さない
-import { NDKZapper, type NDKEvent, type NDKUser } from "@nostr-dev-kit/ndk";
-import { NDKNWCWallet } from "@nostr-dev-kit/wallet";
+import { NDKEvent, NDKZapper, type NDKSigner, type NDKUser } from "@nostr-dev-kit/ndk";
+import type { NDKNWCWallet } from "@nostr-dev-kit/wallet";
 import { create } from "zustand";
 
 import { emitPlazaFx } from "@/lib/plazaFx";
@@ -11,6 +11,7 @@ import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
+import { NwcTimeoutError, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
 import { verified } from "./sigQueue";
 import { bumpZapStats } from "./stats";
 
@@ -29,7 +30,8 @@ export const useWallet = create<WalletState>()(() => ({ status: "none" }));
 let wallet: NDKNWCWallet | null = null;
 
 async function open(uri: string): Promise<NDKNWCWallet> {
-  const w = new NDKNWCWallet(ndk, { pairingCode: uri, timeout: 30_000 });
+  // 接続文字列は自分で読み、返事はウォレット本人のものだけを受ける（nwc.ts）
+  const w = openNwcWallet(uri, 30_000);
   // 2 つの問い合わせは同時に出す（順に待つと、つなぐのに 2 倍かかっていた）
   const [info, balanceOk] = await Promise.all([
     w.getInfo().catch(() => undefined),
@@ -69,6 +71,7 @@ export async function loadWallet(): Promise<void> {
 export async function connectWallet(uri: string): Promise<void> {
   const s = uri.trim();
   if (!s.startsWith(PREFIX)) throw new Error("nostr+walletconnect:// から始まる接続文字列を貼り付けてください");
+  if (!parseNwcUri(s)) throw new Error("接続文字列を読み取れませんでした。ウォレットの公開鍵・relay・secret が入っているか確かめてください");
   useWallet.setState({ status: "loading", error: undefined });
   try {
     wallet = await open(s);
@@ -171,6 +174,40 @@ async function zapFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
 }
 ndk.httpFetch = zapFetch;
 
+type Sign = (this: NDKEvent, signer?: NDKSigner, opts?: { skipContentTagging?: boolean }) => Promise<string>;
+const originalSign = NDKEvent.prototype.sign as Sign;
+/**
+ * Zap のリクエスト（kind 9734）は、ひとことの中の nostr:npub… から p タグを足さない。NDK は署名のたびに本文から p タグを足し、
+ * 「p タグはちょうど 1 つ」（NIP-57）を守らない Zap になって、相手のサーバーに断られていた
+ */
+(NDKEvent.prototype as unknown as { sign: Sign }).sign = function (this: NDKEvent, signer, opts) {
+  return originalSign.call(this, signer, this.kind === 9734 ? { ...opts, skipContentTagging: true } : opts);
+};
+
+type ZapperInternals = { getLnInvoice: (zapRequest: NDKEvent, amount: number, data: { callback?: unknown }) => Promise<string | null> };
+
+/**
+ * 請求書の取得（NDK の getLnInvoice）も zapFetch と同じ守りで取りに行く。NDK はふつうの fetch で取りに行き、
+ * 転送（家の中の機械に向けられることがある）を受け、返事の大きさにも上限がなかった
+ */
+(NDKZapper.prototype as unknown as ZapperInternals).getLnInvoice = async function (zapRequest, amount, data) {
+  const callback = data?.callback;
+  if (!isPublicHttps(callback)) throw new Error("相手の Lightning アドレスの請求書の取り先が安全ではありません");
+  const nostr = encodeURIComponent(JSON.stringify(zapRequest.rawEvent()));
+  const url = `${callback}${callback.includes("?") ? "&" : "?"}amount=${Math.round(amount)}&nostr=${nostr}`;
+  const res = await fetchNoRedirect(url, { signal: timeoutSignal(15_000) });
+  const body = await readLimited(res);
+  if (res.status !== 200) throw new Error(`相手の Lightning アドレスが請求書を出しませんでした（${res.status}）`);
+  let pr: unknown;
+  try {
+    pr = (JSON.parse(body) as { pr?: unknown }).pr;
+  } catch {
+    throw new Error("相手の Lightning アドレスの返事が読めません");
+  }
+  if (typeof pr !== "string" || pr.length > 4096) throw new Error("相手の Lightning アドレスの返事に請求書がありません");
+  return pr;
+};
+
 /** Zap の画面を開いたとき・⚡ を長押ししたとき：相手の LNURL を先に取りに行く（押してから待たないように） */
 export function prefetchZap(lud16?: string | null) {
   if (typeof lud16 !== "string" || !lud16.includes("@") || lud16.startsWith("LNURL")) return;
@@ -210,14 +247,30 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
     throw new Error("前の Zap が届いたか、まだわかりません。ウォレットの履歴を確かめて、届いていなければもう一度押してください");
   }
   sending.add(key);
-  try {
-    await zapOnce(target, sats, comment, key, onStep);
-  } finally {
+  // 「送っている最中」は、NDK の Zap が本当に終わるまで外さない（時間切れのあとも NDK は動き続けるので、
+  // すぐ押し直すと、遅れて払った分と二重になる）
+  let release: () => void = () => {
     sending.delete(key);
+  };
+  try {
+    await zapOnce(target, sats, comment, key, onStep, (settled) => {
+      release = () => {};
+      void settled.finally(() => sending.delete(key));
+    });
+  } finally {
+    release();
   }
 }
 
-async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string, key: string, onStep?: (s: ZapStep) => void): Promise<void> {
+async function zapOnce(
+  target: NDKEvent | NDKUser,
+  sats: number,
+  comment: string,
+  key: string,
+  onStep: ((s: ZapStep) => void) | undefined,
+  /** NDK の Zap を始めたら、終わるときの Promise を渡す */
+  started: (settled: Promise<unknown>) => void,
+): Promise<void> {
   if (!wallet) await loadWallet();
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
@@ -225,9 +278,12 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
   checkZapSplits(target);
   onStep?.("invoice");
   await checkRecipientProfiles(target);
+  // 時間切れで「終わりませんでした」と知らせたあとは、遅れて請求書が届いても払わない
+  let abandoned = false;
   const zapper = new NDKZapper(target, sats * 1000, "msat", {
     comment: comment.trim() || undefined,
     lnPay: (payment) => {
+      if (abandoned) throw new Error("時間切れのあとなので払いませんでした");
       // 相手のサーバーが返した請求書の金額が、頼んだ金額とぴったり同じときだけ払う
       // （21 sats の Zap に 10 万 sats の請求書を返されても払わない）
       const msat = invoiceMsat(payment.pr);
@@ -235,18 +291,21 @@ async function zapOnce(target: NDKEvent | NDKUser, sats: number, comment: string
         throw new Error("相手のサーバーが、頼んだ金額と違う請求書を返しました。支払いはしていません");
       }
       onStep?.("pay");
-      return w.lnPay(payment);
+      return payChecked(w, payment.pr, key);
     },
   });
   // 署名（リモート署名なら署名アプリ）・請求書の取得・支払いのどこかで止まっても、待ち続けない
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      abandoned = true;
       uncertain.set(key, Date.now());
       reject(new Error("Zap が終わりませんでした。署名アプリとウォレットを確かめてください"));
     }, 90_000);
   });
-  const results = await Promise.race([zapper.zap(["nip57"]), timeout]).finally(() => clearTimeout(timer));
+  const running = zapper.zap(["nip57"]);
+  started(running);
+  const results = await Promise.race([running, timeout]).finally(() => clearTimeout(timer));
   const errors = [...results.values()].filter((r): r is Error => r instanceof Error);
   const paid = [...results.values()].some((r) => r && !(r instanceof Error));
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");
@@ -302,7 +361,28 @@ export async function payInvoice(pr: string): Promise<void> {
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
   if (!invoiceMsat(pr)) throw new Error("金額が入っていない請求書は払えません");
-  const result = await w.lnPay({ pr });
-  if (!result) throw new Error("支払いを確認できませんでした");
+  await payChecked(w, pr, pr);
   refreshBalance();
+}
+
+/**
+ * 請求書を払い、ウォレットの返した preimage がその請求書の支払いの証拠になっているかを確かめる。
+ * 返事がない・証拠が合わないときは、払えたかどうかわからないので、同じ相手（key）へすぐ払い直さないよう印を付ける
+ */
+async function payChecked(w: NDKNWCWallet, pr: string, key: string): Promise<{ preimage: string }> {
+  let result: { preimage?: string } | undefined;
+  try {
+    result = await w.lnPay({ pr });
+  } catch (e) {
+    if (e instanceof NwcTimeoutError) {
+      uncertain.set(key, Date.now());
+      throw new Error("ウォレットから返事がありません。払えたかどうかわからないので、ウォレットの履歴を確かめてください");
+    }
+    throw e;
+  }
+  if (!result || !preimageMatches(pr, result.preimage)) {
+    uncertain.set(key, Date.now());
+    throw new Error("ウォレットの返事が、この請求書の支払いと合いません。払えたかどうか、ウォレットの履歴を確かめてください");
+  }
+  return { preimage: result.preimage as string };
 }

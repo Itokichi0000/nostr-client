@@ -39,7 +39,7 @@ import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
-import { SignerTimeoutError, withSignerTimeout } from "../signers";
+import { AccountChangedError, SignerTimeoutError, withSignerTimeout } from "../signers";
 import { UnlockDeclinedError } from "../keyUnlock";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
 import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
@@ -1212,6 +1212,8 @@ async function deliver(
 ): Promise<Map<string, string>> {
   const signer = ndk.signer;
   if (!signer) throw new Error("署名方式でログインすると使えます");
+  // 書き手（owner）といまの署名者が同じときだけ封をする（アカウントを切り替えたあとに、前のアカウントの DM を別の鍵で封をしない）
+  if ((await withSignerTimeout(signer.user())).pubkey !== owner || (rumor.pubkey && rumor.pubkey !== owner)) throw new AccountChangedError();
   await assertNip44(signer);
   const failures = new Map<string, string>();
   const lookups = recipients.map((r) => peerInbox(r, fresh));

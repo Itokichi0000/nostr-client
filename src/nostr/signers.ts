@@ -7,6 +7,7 @@
 import NDK, { NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
 
 import "./biometricSigner";
+import "./signCheck";
 import { isPrompting, whenNotPrompting } from "./keyUnlock";
 import { track } from "./nip46";
 import { signerAppName } from "@/lib/deviceWords";
@@ -73,9 +74,28 @@ export function withSignerTimeout<T>(promise: Promise<T>, ms = SIGNER_TIMEOUT_MS
   });
 }
 
-/** 署名する（署名アプリが返事をしないときは待ち続けずに知らせる） */
+/** 書きはじめたあとに使うアカウントが替わった（そのまま署名すると、別のアカウントで出してしまう） */
+export class AccountChangedError extends Error {
+  constructor() {
+    super("途中で使うアカウントが替わったので、送るのをやめました。もう一度お試しください");
+  }
+}
+
+/**
+ * 署名する（署名アプリが返事をしないときは待ち続けずに知らせる）。
+ * イベントに書き手（pubkey）が決めてあれば、いまの署名者がその人のときだけ署名する。
+ * フォローなどは、リレーから一覧を取り直すあいだ（数秒）にアカウントを切り替えると、切り替えた先のアカウントの一覧を
+ * 前のアカウントのもので上書きしていた
+ */
 export async function signEvent(event: NDKEvent): Promise<void> {
-  await withSignerTimeout(event.sign());
+  const signer = event.ndk?.signer;
+  if (!signer) {
+    await withSignerTimeout(event.sign());
+    return;
+  }
+  const current = (await withSignerTimeout(signer.user())).pubkey;
+  if (event.pubkey && event.pubkey !== current) throw new AccountChangedError();
+  await withSignerTimeout(event.sign(signer));
 }
 
 /**

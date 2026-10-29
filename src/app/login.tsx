@@ -239,14 +239,18 @@ export default function LoginScreen() {
       } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
         // name@example.com（NIP-05 で署名アプリを探す）は NDK に任せる
         signer = NDKNip46Signer.bunker(ndk, text);
-        track(signer);
-        signer.on("authUrl", (url: string) => openUrl(url));
+        const onAuth = (url: string) => openUrl(url);
+        signer.on("authUrl", onAuth);
         try {
           await withSignerTimeout(signer.blockUntilReady(), 120_000);
         } catch (e) {
           untrack(signer);
           throw e;
+        } finally {
+          signer.off("authUrl", onAuth);
         }
+        // NDK は NIP-05 で探したあとに、署名アプリとのやり取り（rpc）を作り直すので、つないだあとで見張る
+        track(signer);
       } else if (/^bunker:\/\//i.test(text)) {
         throw new Error("bunker:// の接続文字列を読み取れませんでした。署名アプリの公開鍵（64 文字）と relay=wss://… が入っているか確かめてください");
       } else {

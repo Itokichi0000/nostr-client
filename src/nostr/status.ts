@@ -100,7 +100,7 @@ export function fetchStatus(pubkey: string) {
 export async function setStatus(me: string, text: string, hours?: number) {
   const tags = [["d", "general"]];
   if (text && hours) tags.push(["expiration", String(nowSec() + Math.round(hours * 3600))]);
-  const event = new NDKEvent(ndk, { kind: STATUS_KIND, content: text, tags });
+  const event = new NDKEvent(ndk, { kind: STATUS_KIND, content: text, tags, pubkey: me });
   const prev = useStatusStore.getState().byPubkey[me];
   await signAndPublishReplaceable(event, (prev?.at ?? 0) + 1);
   put(event);

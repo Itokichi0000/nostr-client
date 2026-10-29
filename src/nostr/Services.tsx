@@ -6,6 +6,7 @@ import { AppState } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
 import { toast } from "@/components/overlay/Toast";
+import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
 import { startScheduler } from "./schedule";
@@ -27,6 +28,7 @@ import { keepLiveFresh } from "./live";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
+import { onSignerAuthUrl } from "./nip46";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
@@ -168,6 +170,15 @@ export function Services() {
       ),
     [],
   );
+
+  // 署名アプリ（nsec.app など）が「ブラウザで承認して」と言ってきたら、開くボタンつきで知らせる
+  // （起動時に作り直したリモート署名でも。前はログイン画面のあいだだけで、ほかは黙って時間切れになっていた）
+  useEffect(() => {
+    onSignerAuthUrl((url) =>
+      toast("署名アプリが、ブラウザでの承認を求めています", "ok", { action: { label: "承認のページを開く", onPress: () => void openUrl(url) }, ms: 20_000 }),
+    );
+    return () => onSignerAuthUrl(null);
+  }, []);
 
   // NWC のウォレットがあれば、起動したときにつないでおく（⚡ を押してからつなぐと数秒待っていた）
   useEffect(() => {

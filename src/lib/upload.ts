@@ -308,9 +308,37 @@ export async function fetchDecrypted(file: { url: string; key: string; nonce: st
   const res = await fetchNoRedirect(file.url);
   if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
   if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("大きすぎます");
-  const cipher = new Uint8Array(await res.arrayBuffer());
-  if (cipher.length > maxBytes) throw new Error("大きすぎます");
+  const cipher = await readUpTo(res, maxBytes);
   return decryptFile(cipher, file.key, file.nonce);
+}
+
+/** 上限までだけ読む（大きさを書かない返事でも、上限を超えたらそこでやめる。読みながら数えられないときは読んでから数える） */
+async function readUpTo(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const reader = res.body && typeof res.body.getReader === "function" ? res.body.getReader() : null;
+  if (!reader) {
+    const all = new Uint8Array(await res.arrayBuffer());
+    if (all.length > maxBytes) throw new Error("大きすぎます");
+    return all;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) {
+      void reader.cancel().catch(() => {});
+      throw new Error("大きすぎます");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }
 
 /** バイト列を画像として出せる形（data: の URI）にする */
