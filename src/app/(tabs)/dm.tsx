@@ -105,48 +105,44 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
       accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す"
-      className={`flex-row items-center gap-[12px] px-[16px] py-[12px] ${unread > 0 ? "bg-soft" : ""}`}
+      className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
     >
-      {/* 未読がある会話は、アイコンをオレンジの輪で囲む */}
-      <ConversationAvatar conv={peer} size={48} border={unread > 0 ? "accent" : "line"} />
-      <View className="flex-1 gap-[3px]">
-        <View className="flex-row items-center justify-between gap-[8px]">
-          <View className="shrink flex-row items-center gap-[5px]">
-            {group ? <Icon name="users" size={13} tone="sub" /> : null}
-            <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
-              {name}
-            </Txt>
-          </View>
-          <View className="flex-row items-center gap-[5px]">
-            {muted ? <Icon name="mute" size={12} tone="sub" /> : null}
-            {pinned ? <Icon name="pin" size={12} tone="accent" /> : null}
-            <Txt tone={unread > 0 && !muted ? "accent" : "sub"} className="text-[12px]">
-              {relativeTime(last.createdAt, now)}
-            </Txt>
-          </View>
+      {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
+      <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
+      <View className="min-w-0 flex-1 gap-[2px]">
+        <View className="flex-row items-center gap-[5px]">
+          {group ? <Icon name="users" size={13} tone="sub" /> : null}
+          <Txt className={`shrink text-[16px] ${unread > 0 ? "font-bold" : ""}`} numberOfLines={1}>
+            {name}
+          </Txt>
+          {muted ? <Icon name="mute" size={12} tone="sub" /> : null}
+          {pinned ? <Icon name="pin" size={12} tone="accent" /> : null}
         </View>
-        <View className="flex-row items-center gap-[6px]">
+        <View className="flex-row items-center gap-[4px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
           {last.status === "failed" ? <Icon name="flag" size={13} tone="hot" /> : null}
           <Txt
             tone={last.status === "failed" ? "hot" : unread > 0 ? "fg" : "sub"}
-            className={`flex-1 text-[14px] ${unread > 0 ? "font-bold" : ""}`}
+            className={`shrink text-[14px] ${unread > 0 ? "font-bold" : ""}`}
             numberOfLines={1}
           >
             {prefix}
             {lastText(last)}
           </Txt>
-          {unread > 0 ? (
-            <View className={`min-w-[20px] items-center rounded-full px-[6px] py-[1px] ${muted ? "bg-sub" : "bg-accent"}`}>
-              <Txt tone="panel" className="text-[11px] font-bold">
-                {unread}
-              </Txt>
-            </View>
-          ) : null}
+          <Txt tone={unread > 0 && !muted ? "fg" : "sub"} className={`text-[14px] ${unread > 0 ? "font-bold" : ""}`}>
+            {` · ${relativeTime(last.createdAt, now)}`}
+          </Txt>
         </View>
       </View>
+      {unread > 0 ? (
+        <View className={`min-w-[22px] items-center rounded-full px-[6px] py-[2px] ${muted ? "bg-sub" : "bg-accent"}`}>
+          <Txt tone="panel" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1.2}>
+            {unread}
+          </Txt>
+        </View>
+      ) : null}
     </RowPress>
   );
 }
@@ -367,12 +363,12 @@ export default function DmListScreen() {
             ) : null}
           </View>
         ) : null}
-        {!composing && Object.keys(state.byPeer).length > 3 ? (
+        {!composing && Object.keys(state.byPeer).length > 0 ? (
           <View className="px-[16px] pb-[10px]">
             <TextField
               value={search}
               onChangeText={setSearch}
-              placeholder="会話を探す（名前・メッセージ）"
+              placeholder="検索（名前・メッセージ）"
               accessibilityLabel="会話を探す"
               returnKeyType="search"
             />
@@ -409,9 +405,6 @@ export default function DmListScreen() {
               keyExtractor={(c) => c.peer}
               renderItem={({ item }) => (
                 <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
-              )}
-              ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: { unread: number }; trailingItem?: { unread: number } }) => (
-                <DashedLine inset={76} tinted={(leadingItem?.unread ?? 0) > 0 && (trailingItem?.unread ?? 0) > 0} />
               )}
               ListFooterComponent={<LoadOlderDms />}
               ListEmptyComponent={

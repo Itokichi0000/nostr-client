@@ -295,6 +295,8 @@ test("Mac 版：CORS を出さず、暗号化したファイルを 415 で断る
   await until(() => visible(page, "暗号化された会話（NIP-17）"), "会話が開かない");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を送る（暗号化）").click()]);
   await chooser.setFiles(path.join(ROOT, "assets/icon/icon-192.png"));
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "選んだ写真が送る前の欄に置かれない");
+  await page.getByLabel("送信", { exact: true }).click();
   await until(() => visible(page, "送信済み"), "写真を送っても「送信済み」にならない", 30_000);
   if (await visible(page, /送れませんでした/)) throw new Error("送れなかった");
   if (!blossomTypes.includes("application/octet-stream") || !blossomTypes.includes("image/png")) throw new Error(`415 のあと、写真の種類で送り直していない：${JSON.stringify(blossomTypes)}`);

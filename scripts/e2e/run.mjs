@@ -2993,7 +2993,7 @@ test("あとで知らせる：選んだ時刻になると、その投稿が通�
   return page;
 });
 
-test("DM：会話の中を探して移れ、写真を貼り付けるとそのまま暗号化して送る", async () => {
+test("DM：会話の中を探して移れ、写真を貼り付けると送る前の欄に置き、送信で暗号化して送る", async () => {
   const me = user("e2e-dmfind-me");
   const friend = user("e2e-dmfind-friend");
   await profile(friend);
@@ -3025,6 +3025,8 @@ test("DM：会話の中を探して移れ、写真を貼り付けるとそのま
     dt.items.add(new File([bytes], "paste.png", { type: "image/png" }));
     document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   }, png);
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "貼り付けた写真が送る前の欄に置かれない");
+  await page.getByLabel("送信", { exact: true }).click();
   await until(async () => (await rumorsFor(friend, (r) => r.kind === 15)).length > 0, "貼り付けた写真が、暗号化した画像（kind 15）として届かない", 20_000);
   // 会話の写真・動画の一覧に出る
   await page.getByLabel(/^会話のメニュー/).click();
@@ -3295,8 +3297,23 @@ test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP
   const file = path.join(ROOT, "assets/icon/icon-192.png");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を送る（暗号化）").click()]);
   await chooser.setFiles(file);
-  // 押したらすぐ、選んだ写真の吹き出しが出る（アップロードが終わるのを待たない）
-  await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "選んだ写真が吹き出しに出ない", 5000);
+  // 選んだ写真は、まず送る前の欄に置く（まだ送らない）
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "選んだ写真が送る前の欄に置かれない", 5000);
+  await sleep(1500);
+  if ((await rumorsFor(peer, (r) => r.kind === 15)).length > 0) throw new Error("選んだだけで、写真が送られた");
+  if ((await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0) throw new Error("選んだだけで、写真の吹き出しが出た");
+  // 外す・足すができる
+  const [chooser2] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を足す").click()]);
+  await chooser2.setFiles(file);
+  await until(async () => (await page.getByLabel("送る前の写真・動画 2 個").filter({ visible: true }).count()) > 0, "足した写真が送る前の欄に並ばない");
+  await page.getByLabel("2 つ目の写真を外す").click();
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "× で写真を外せない");
+  // ひとことを添えて送信を押すと、写真を送ってから文を送る
+  await page.getByLabel("メッセージ", { exact: true }).fill("写真を送ります");
+  await page.getByLabel("送信", { exact: true }).click();
+  // 押したらすぐ、写真の吹き出しが出て、送る前の欄は空になる（アップロードが終わるのを待たない）
+  await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送信を押しても写真が吹き出しに出ない", 5000);
+  if ((await page.getByLabel(/送る前の写真・動画/).filter({ visible: true }).count()) > 0) throw new Error("送ったあとも送る前の欄に写真が残っている");
   let rumor;
   await until(
     async () => {
@@ -3313,6 +3330,8 @@ test("DM：画像は暗号化してから置き、相手は鍵で開ける（NIP
   const plain = gcm(hexToBytes(tag("decryption-key")), hexToBytes(tag("decryption-nonce"))).decrypt(new Uint8Array(stored));
   if (Buffer.compare(Buffer.from(plain), fs.readFileSync(file)) !== 0) throw new Error("相手の鍵で開いた画像が、元の画像と違う");
   if (Buffer.compare(Buffer.from(stored), fs.readFileSync(file)) === 0) throw new Error("サーバーに暗号化していない画像が置かれている");
+  await until(async () => (await rumorsFor(peer, (r) => r.kind === 14 && r.content === "写真を送ります")).length > 0, "写真に添えたひとことが届かない", 15_000);
+  if ((await rumorsFor(peer, (r) => r.kind === 15)).length !== 1) throw new Error("外した写真まで送られた");
   return page;
 });
 
@@ -4696,6 +4715,20 @@ if (process.env.TOUR) {
     for (let i = 0; i < 6; i++) await note(friend, `のろしの投稿 ${i + 1}：今日は丘の上から合図を送ります #noroshi`, 60 * (i + 1));
     const first = await note(me, "はじめての投稿です。よろしくお願いします", 30);
     await publish(friend, { kind: 1, created_at: now() - 20, content: "ようこそ！これからよろしく🔥", tags: [["e", first.id, "", "root"], ["p", me.pk]] });
+    // DM の会話が見えるように（相手から 3 通・自分から 2 通）
+    const talk = [
+      [friend, "こんばんは！今日の勉強会、何時からでしたっけ？", 900],
+      [me, "19時からです！ハードウェアウォレットがあれば持ってきてください", 840],
+      [friend, "了解です", 600],
+      [friend, "じゃあ19時に四谷で 🔥", 590],
+      [me, "楽しみにしています", 300],
+    ];
+    for (const [from, text, ago] of talk) {
+      const to = from === me ? friend : me;
+      const rumor = { kind: 14, created_at: now() - ago, content: text, tags: [["p", to.pk]] };
+      await sendRaw(nip59.wrapEvent(rumor, from.sk, me.pk));
+      if (from === me) await sendRaw(nip59.wrapEvent(rumor, from.sk, friend.pk));
+    }
     // ホームの上のけむり・合図と、右の列の話題が見えるように
     const story = (text) => ({ kind: 20, content: text, created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
     await publish(friend, story("朝の焚き火"));
