@@ -247,11 +247,23 @@ TASK="assembleRelease"
 [ "$VARIANT" = debug ] && TASK="assembleDebug"
 APK="android/app/build/outputs/apk/$VARIANT/app-$VARIANT.apk"
 say "作ります（初回は 20〜40 分ほど。Android の道具と部品を 3GB ほど取ってきます。2 回目からは数分）"
+# React Native は ccache が PATH にあると C++ のコンパイルに使う。Homebrew の ccache は、ほかの部品（fmt）が
+# 上がると「Library not loaded: libfmt…」で動かなくなる。動かないときは、コンパイラをそのまま呼ぶ代わりの
+# ccache を先に置いて、それを使わせる
+if command -v ccache >/dev/null 2>&1 && ! ccache --version >/dev/null 2>&1; then
+  SHIM="$(mktemp -d "${TMPDIR:-/tmp}/noroshi-ccache.XXXXXX")"
+  printf '#!/bin/sh\nexec "$@"\n' >"$SHIM/ccache"
+  chmod +x "$SHIM/ccache"
+  export PATH="$SHIM:$PATH"
+  echo "  ！ Homebrew の ccache が壊れているので、今回は使わずに作ります（直すときは：brew reinstall ccache）"
+fi
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-android-build.XXXXXX")"
 STOREPASS="$(cat "$KEYPASS")"
 # 署名の鍵は、Android Studio の「Generate Signed APK」と同じ指定（android.injected.signing.*）で渡す。
 # android/ は prebuild --clean のたびに作り直すので、build.gradle には書かない
+# Expo のひな形のメモリ（2GB・Metaspace 512MB）では、Gradle が途中で足りなくなることがあるので広げる
 if (cd android && ./gradlew "app:$TASK" -x lint -x test --configure-on-demand --build-cache ${ARCH_ARG:+"$ARCH_ARG"} \
+  "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
   "-Pandroid.injected.signing.store.file=$KEYSTORE" \
   "-Pandroid.injected.signing.store.password=$STOREPASS" \
   "-Pandroid.injected.signing.key.alias=noroshi" \
@@ -263,7 +275,9 @@ else
     hint="Android SDK のライセンスに同意していない部品があります。Android Studio の「Settings… → Languages & Frameworks → Android SDK」を開き、「SDK Tools」で「NDK (Side by side)」と「CMake」にチェックを入れて「Apply」→ ライセンスに「Accept」してから、もう一度実行してください"
   elif grep -Eqi "No space left on device" "$LOG"; then
     hint="Mac の空き容量が足りません。10GB ほど空けてから、もう一度実行してください"
-  elif grep -Eqi "OutOfMemoryError|Java heap space|Metaspace" "$LOG"; then
+  elif grep -Eqi "Library not loaded: .*/opt/homebrew/" "$LOG"; then
+    hint="Homebrew で入れた道具が壊れています（上の「Library not loaded」の行に名前が出ています）。brew upgrade を実行してから、もう一度実行してください"
+  elif grep -Eqi "OutOfMemoryError|Java heap space" "$LOG"; then
     hint="作っている途中でメモリが足りなくなりました。ほかのアプリを閉じてから、もう一度実行してください"
   elif grep -Eqi "restricted method in java\.lang\.System|requires Java|Unsupported class file major version|Unsupported Java" "$LOG"; then
     hint="Java の版が合いません（使った Java：$(java_major "$JDK")）。Java 21 を使います。JAVA_HOME を消して（unset JAVA_HOME）から、もう一度実行してください"

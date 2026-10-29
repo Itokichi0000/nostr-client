@@ -1485,6 +1485,8 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 流れ：Mac の準備（Node.js・Android SDK・adb・ライセンス・Java）→ コードを取ってくる → `npm install` → つないでいる Android（`adb devices`）→ `expo prebuild --platform android --clean` → `./gradlew app:assembleRelease` → `adb install -r -d` → 開く。`expo run:android` は使っていない（端末を機種名でしか選べず、署名の鍵を渡せないため）
 - Java は 17〜21 だけを使う（JAVA_HOME → `/usr/libexec/java_home -v 21`・`-v 17` → Homebrew の openjdk@21・@17 → Android Studio の jbr の順で、17〜21 のものを探す）。22 からの Java（新しい Android Studio の jbr は 25）では、react-native-worklets・screens の CMake の準備が「A restricted method in java.lang.System has been called」で止まる（2026-10-29 本人の Mac で起きた）。見つからなければ、Homebrew があれば `brew install openjdk@21` を入れるかを聞く
 - 作るのは、つないだ端末の CPU（`ro.product.cpu.abi`）の分だけ（`-PreactNativeArchitectures`）
+- React Native のアプリの CMake は、PATH に ccache があると使う。Homebrew の ccache は fmt が上がると「Library not loaded: libfmt.11.dylib」で動かなくなる（2026-10-29 本人の Mac で起きた）。`ccache --version` が通らないときは、コンパイラをそのまま呼ぶ代わりの ccache を PATH の先頭に置いて作る
+- Gradle のメモリは `-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g`（Expo のひな形の 2GB・512MB では Metaspace が足りなくなった）。失敗のわけを探すとき、「Metaspace」だけで「メモリが足りない」と決めない（足りなくなったという警告は、成功しても出る）
 - 署名：はじめて実行したときに、この Mac だけの鍵（`~/.noroshi/android/release.keystore`、パスワードは同じフォルダのファイル、どちらも 600）を keytool で作り、`android.injected.signing.*`（Android Studio の「Generate Signed APK」と同じ指定）で Gradle に渡す。作ったあと apksigner で、その鍵で署名できたかを確かめる（違えば知らせて、そのまま入れる）
 - 前に別の鍵（EAS Build・ほかのパソコン）で入れたものがあると上書きできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。消すとログイン・DM の記録も消えるので、わけを出して `y` と答えたときだけ `adb uninstall` する
 

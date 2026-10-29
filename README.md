@@ -1177,6 +1177,7 @@ iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Androi
 | INSTALL_FAILED_USER_RESTRICTED | 「開発者向けオプション」の「USB 経由でインストール」をオンに（Xiaomi・Redmi・POCO は Mi アカウントでのログインが要ることがある） |
 | Play プロテクトにブロックされた | Android に出た確認で「詳細」→「このままインストール」 |
 | A restricted method in java.lang.System has been called | Java が新しすぎます（22 から）。`brew install openjdk@21` のあと、`unset JAVA_HOME` してからもう一度 |
+| Library not loaded: /opt/homebrew/opt/fmt/lib/libfmt… | Homebrew の ccache が壊れています。スクリプトは使わずに作りますが、直すときは `brew reinstall ccache` |
 | licences have not been accepted | Android Studio の「Settings… → Languages & Frameworks → Android SDK」→「SDK Tools」で「NDK (Side by side)」と「CMake」を入れ、ライセンスに「Accept」 |
 
 - スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform android --clean` → `npx expo run:android --device --variant release` の順に実行します（この方法は開発用の鍵で署名します。スクリプトで入れたものの上には上書きできません）
