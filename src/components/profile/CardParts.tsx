@@ -1,37 +1,54 @@
-// プロフィールの名刺の部品：よく話すこと・本人の確かめ・あなたとのつながり・のろしの記録・よくもらうスタンプ
+// プロフィールの名刺の部品：よく話すこと・本人の確かめ・のろしの記録（バッジは ProfileBadges.tsx）
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { useShallow } from "zustand/react/shallow";
 
 import { useNow } from "@/lib/clock";
-import { displayName, formatNumber } from "@/lib/format";
-import { useMetAt } from "@/lib/meetings";
+import { formatNumber } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
-import { useAccount } from "@/nostr/account";
-import { useConstellation } from "@/nostr/constellation";
 import { useDiary } from "@/nostr/diary";
-import { usePreloadProfiles } from "@/nostr/directory";
 import { identityLabel, useIdentities, useIdentityCheck, type Identity } from "@/nostr/identities";
-import { useInteractions } from "@/nostr/interactions";
-import { useStatsStore } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
-import { Avatar } from "../Avatar";
+import { withAlpha } from "@/theme/themes";
 import { Loading } from "../Cursor";
 import { buildGrid } from "../Diary";
 import { Icon, type IconName } from "../icons/Icon";
-import { ReactionGlyph } from "../note/ReactionChips";
 import { Txt } from "../Txt";
 
-/** 名刺の下に並べるカード（見出し・右の補足・中身） */
-export function CardBox({ title, right, onPress, label, children }: { title?: string; right?: ReactNode; onPress?: () => void; label?: string; children: ReactNode }) {
-  const body = (
-    <>
+/** 名刺の下に並べるカード（色の付いたアイコン・見出し・右の補足・中身） */
+export function CardBox({
+  title,
+  icon,
+  iconColor,
+  right,
+  label,
+  children,
+}: {
+  title?: string;
+  icon?: IconName;
+  /** アイコンの色（なければその人の名刺の色） */
+  iconColor?: string;
+  right?: ReactNode;
+  label?: string;
+  children: ReactNode;
+}) {
+  const { colors } = useTheme();
+  const tint = iconColor ?? colors.accent;
+  return (
+    <View
+      accessibilityLabel={label}
+      className="gap-[12px] rounded-[22px] border border-line bg-panel px-[14px] py-[13px]"
+      style={{ boxShadow: `0 4px 16px ${withAlpha(tint, 0.1)}` }}
+    >
       {title ? (
-        <View className="flex-row items-center gap-[8px]">
-          <Txt round className="flex-1 text-[13.5px]" accessibilityRole="header">
+        <View className="flex-row items-center gap-[9px]">
+          {icon ? (
+            <View className="h-[28px] w-[28px] items-center justify-center rounded-[10px]" style={{ backgroundColor: withAlpha(tint, 0.16) }}>
+              <Icon name={icon} size={16} color={tint} weight={2.4} />
+            </View>
+          ) : null}
+          <Txt round className="flex-1 text-[14.5px]" accessibilityRole="header">
             {title}
           </Txt>
           {typeof right === "string" ? (
@@ -44,21 +61,8 @@ export function CardBox({ title, right, onPress, label, children }: { title?: st
         </View>
       ) : null}
       {children}
-    </>
+    </View>
   );
-  if (onPress)
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label ?? title}
-        onPress={onPress}
-        className="gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]"
-        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-      >
-        {body}
-      </Pressable>
-    );
-  return <View className="gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]">{body}</View>;
 }
 
 /** 3 よく話すこと：最近の投稿のタグから 4 つ。押すと、その人のそのタグの投稿 */
@@ -149,122 +153,34 @@ export function Identities({ pubkey }: { pubkey: string }) {
   );
 }
 
-const dateText = (sec: number) => {
-  const d = new Date(sec * 1000);
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
-};
-const monthText = (sec: number) => {
-  const d = new Date(sec * 1000);
-  return `${d.getFullYear()}年${d.getMonth() + 1}月`;
-};
-
-function Line({ icon, children }: { icon: IconName | ReactNode; children: ReactNode }) {
-  return (
-    <View className="flex-row items-center gap-[9px]">
-      {typeof icon === "string" ? <Icon name={icon as IconName} size={15} tone="sub" /> : icon}
-      <Txt className="flex-1 text-[12.5px] leading-[18px]">{children}</Txt>
-    </View>
-  );
-}
-
-/** 5 あなたとのつながり：フォローの関係・会った日・はじめてのやりとり・星座での近さ・どちらもフォローしている人 */
-export function Connection({ pubkey, following }: { pubkey: string; following: string[] | null }) {
-  const me = useAccount((s) => s.pubkey);
-  const follows = useFollows();
-  const metAt = useMetAt(me, pubkey);
-  const talks = useInteractions(me ?? null, pubkey);
-  const { stars } = useConstellation(me ?? null);
-  const rank = stars.findIndex((s) => s.pubkey === pubkey);
-  const both = useMemo(() => (following ? following.filter((p) => p !== me && p !== pubkey && follows.has(p)) : []), [following, follows, me, pubkey]);
-  const shown = both.slice(0, 3);
-  usePreloadProfiles(shown);
-  // 名前を出す 2 人の分だけを見る（全員の名簿を見ると、だれかのプロフィールが届くたびに描き直していた）
-  const nameProfiles = useUserProfilesStore(useShallow((s) => both.slice(0, 2).map((p) => s.profiles.get(p))));
-  if (!me || me === pubkey) return null;
-  const iFollow = follows.has(pubkey);
-  const theyFollow = !!following?.includes(me);
-  const relation = iFollow && theyFollow ? "相互フォロー" : theyFollow ? "フォローされています" : iFollow ? "あなたがフォロー中" : "";
-  const names = both.slice(0, 2).map((p, i) => displayName(nameProfiles[i], p));
-  const total = talks ? talks.mine + talks.theirs : 0;
-  return (
-    <CardBox title="あなたとのつながり" right={relation}>
-      <View className="gap-[8px]">
-        {metAt ? (
-          <Line icon="users">
-            名刺を交換した日 <Txt className="text-[12.5px] font-bold">{dateText(metAt)}</Txt>
-          </Line>
-        ) : null}
-        {talks === null ? (
-          <Loading label="やりとりを数えています" className="text-[11px]" />
-        ) : talks.first ? (
-          <Line icon="calendar">
-            はじめてのやりとり{" "}
-            <Txt className="text-[12.5px] font-bold">
-              {talks.earlier ? `${monthText(talks.first)}より前` : monthText(talks.first)}
-            </Txt>
-            {`　やりとり ${formatNumber(total)}${talks.earlier ? "+" : ""} 回`}
-          </Line>
-        ) : (
-          <Line icon="calendar">まだやりとりはありません</Line>
-        )}
-        {rank >= 0 ? (
-          <Line icon="heart">
-            よく反応しあう仲　<Txt className="text-[12.5px] font-bold">あなたの星座で {rank + 1} 番目</Txt>
-          </Line>
-        ) : null}
-        {both.length > 0 ? (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`${names.join("、")}${both.length > 2 ? ` ほか ${both.length - 2} 人` : ""}をどちらもフォローしています`}
-            onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
-            className="flex-row items-center gap-[9px]"
-          >
-            <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
-              {shown.map((p, i) => (
-                <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
-                  <Avatar pubkey={p} size={22} />
-                </View>
-              ))}
-              <View style={{ height: 26 }} />
-            </View>
-            <Txt className="flex-1 text-[12.5px] leading-[18px]" numberOfLines={2}>
-              <Txt className="text-[12.5px] font-bold">{names.join("、")}</Txt>
-              {both.length > 2 ? ` ほか ${formatNumber(both.length - 2)} 人` : ""}をどちらもフォロー
-            </Txt>
-          </Pressable>
-        ) : null}
-      </View>
-    </CardBox>
-  );
-}
-
 /** のろしの記録で見せる週の数（名刺の幅に収まる分） */
 const RECORD_WEEKS = 20;
 const CELL_GAP = 3;
 
-/** 7 のろしの記録：この 20 週ほどの投稿をマス目で。押すと「日記」のタブ（1 年ぶん） */
-export function NoroshiRecord({ pubkey, onOpen }: { pubkey: string; onOpen: () => void }) {
+/** 7 のろしの記録：この 20 週ほどの投稿をマス目で（濃いほどたくさん投稿した日） */
+export function NoroshiRecord({ pubkey }: { pubkey: string }) {
   const { colors } = useTheme();
   const now = useNow();
   // 名刺の分は短く・少なく取る（開くたびに 1 年ぶんを取りに行かない）
   const { counts, loading } = useDiary(pubkey, RECORD_WEEKS * 7, 3);
   const weeks = useMemo(() => buildGrid(counts, now, RECORD_WEEKS), [counts, now]);
   const total = useMemo(() => weeks.flat().reduce((n, c) => n + c.count, 0), [weeks]);
+  const days = useMemo(() => weeks.flat().filter((c) => c.count > 0).length, [weeks]);
   const max = Math.max(1, ...weeks.flat().map((c) => c.count));
   const shade = (n: number) => {
     if (n === 0) return colors.chip;
     const r = n / max;
-    if (r <= 0.25) return `${colors.accent}55`;
-    if (r <= 0.5) return `${colors.accent}99`;
+    if (r <= 0.25) return withAlpha(colors.accent, 0.33);
+    if (r <= 0.5) return withAlpha(colors.accent, 0.6);
     if (r <= 0.75) return colors.accent;
     return colors.deep;
   };
   return (
     <CardBox
       title="のろしの記録"
-      right={loading ? <Loading label="数えています" className="text-[11px]" /> : `この ${RECORD_WEEKS} 週で ${formatNumber(total)} 投稿`}
-      onPress={onOpen}
-      label={`のろしの記録：この ${RECORD_WEEKS} 週で ${total} 投稿。押すと 1 年ぶんの日記`}
+      icon="flame"
+      right={loading ? <Loading label="数えています" className="text-[11px]" /> : `${RECORD_WEEKS} 週で ${formatNumber(total)} 投稿 · ${days} 日`}
+      label={`のろしの記録：この ${RECORD_WEEKS} 週で ${total} 投稿、${days} 日`}
     >
       <View className="flex-row" style={{ gap: CELL_GAP }}>
         {weeks.map((col, w) => (
@@ -272,47 +188,6 @@ export function NoroshiRecord({ pubkey, onOpen }: { pubkey: string; onOpen: () =
             {col.map((c) => (
               <View key={c.key} style={{ aspectRatio: 1, borderRadius: 3, backgroundColor: c.future ? "transparent" : shade(c.count) }} />
             ))}
-          </View>
-        ))}
-      </View>
-      <Txt tone="sub" className="text-[11px]">
-        押すと、1 年ぶんの日記が開きます
-      </Txt>
-    </CardBox>
-  );
-}
-
-/** 9 よくもらうスタンプ（読み込んだ投稿の分を数える）。数つきの札で大きく */
-export function StampShelf({ ids }: { ids: string[] }) {
-  // この人の投稿の分だけを見る（全部の投稿の数を見ると、0.2 秒ごとの数の書き込みのたびに数え直していた）
-  const stats = useStatsStore(useShallow((s) => ids.map((id) => s.byId[id])));
-  const top = useMemo(() => {
-    const count: Record<string, number> = {};
-    const urls: Record<string, string> = {};
-    for (const st of stats) {
-      if (!st) continue;
-      for (const [label, n] of Object.entries(st.emojis)) count[label] = (Object.hasOwn(count, label) ? count[label] : 0) + n;
-      Object.assign(urls, st.emojiUrls);
-    }
-    return Object.entries(count)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([label, n]) => ({ label, n, url: Object.hasOwn(urls, label) ? urls[label] : undefined }));
-  }, [stats]);
-  if (top.length === 0) return null;
-  return (
-    <CardBox title="よくもらうスタンプ">
-      <View className="flex-row flex-wrap gap-[8px]">
-        {top.map((r) => (
-          <View
-            key={r.label}
-            className="flex-row items-center gap-[6px] rounded-[14px] bg-chip px-[10px] py-[6px]"
-            accessibilityLabel={`${r.label === "+" || r.label === "♥" ? "いいね" : r.label} ${r.n} 回`}
-          >
-            <ReactionGlyph label={r.label === "♥" ? "❤️" : r.label} url={r.url} size={22} />
-            <Txt tone="sub" className="text-[12px] font-bold">
-              {formatNumber(r.n)}
-            </Txt>
           </View>
         ))}
       </View>

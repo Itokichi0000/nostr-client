@@ -36,7 +36,6 @@ export function threadMuteItem(event: NDKEvent): SheetItem {
   return {
     label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
     icon: muted ? "bell" : "mute",
-    hint: muted ? undefined : "この会話への返信・反応を通知に出しません（この端末だけ）",
     onPress: () => setThreadMute(root, !muted),
   };
 }
@@ -50,7 +49,6 @@ export function openAlertMenu(item: AlertItem, name: string) {
     items.push({
       label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
       icon: muted ? "bell" : "mute",
-      hint: muted ? undefined : "この会話への返信・この投稿への反応を出しません（この端末だけ）",
       onPress: () => setThreadMute(thread, !muted),
     });
   }
@@ -60,7 +58,6 @@ export function openAlertMenu(item: AlertItem, name: string) {
       label: `${name} をミュート`,
       icon: "mute",
       tone: "hot",
-      hint: "この人の投稿と通知を隠します（期間を選べます）",
       onPress: () => openMuteMenu(actor, name),
     });
   if (items.length) openSheet({ title: "この通知", items });

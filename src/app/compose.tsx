@@ -8,7 +8,6 @@ import {
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Keyboard,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -22,7 +21,6 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { DeliveryView } from "@/components/Delivery";
-import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
@@ -77,7 +75,6 @@ import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/co
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -117,37 +114,8 @@ function mentionQuery(text: string, cursor: number): string | null {
   return m ? m[2] : null;
 }
 
-/** 投稿作成の下の小さな四角いボタン */
-function ToolButton({
-  icon,
-  label,
-  short,
-  active,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  /** 広い画面で、絵の横に出す短い名前 */
-  short?: string;
-  active?: boolean;
-  onPress: () => void;
-}) {
-  if (short)
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ selected: !!active }}
-        onPress={onPress}
-        className={`h-[34px] flex-row items-center gap-[6px] rounded-full px-[11px] ${active ? "bg-accent" : "bg-chip"}`}
-        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-      >
-        <Icon name={icon} size={16} tone={active ? "panel" : "fg"} />
-        <Txt tone={active ? "panel" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-          {short}
-        </Txt>
-      </Pressable>
-    );
+/** 投稿作成の下の丸いボタン（写真・メンション）。長押しで名前を出す */
+function ToolButton({ icon, label, active, onPress }: { icon: IconName; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -155,11 +123,32 @@ function ToolButton({
       accessibilityState={{ selected: !!active }}
       hitSlop={6}
       onPress={onPress}
-      // 絵だけではわかりにくいので、長押しで名前を出す
       onLongPress={() => toast(label)}
       className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
-      <Icon name={icon} size={19} tone={active ? "panel" : "fg"} />
+      <Icon name={icon} size={19} tone={active ? "panel" : "accent"} />
+    </Pressable>
+  );
+}
+
+/** 投稿の設定の札（予約・消える・閲覧注意・投票・ライブ配信）。名前つきで、決めたものは中身を出して色を付ける */
+function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; label: string; text: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={active ? text : undefined}
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+    >
+      <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
+      <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
+        {text}
+      </Txt>
+      {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
     </Pressable>
   );
 }
@@ -312,7 +301,6 @@ export default function ComposeScreen() {
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [deliveryDone, setDeliveryDone] = useState(false);
   // 絵文字の一覧を開いているか、閲覧注意（NIP-36）を付けるか（付けるときは理由。空でもよい）
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const customEmojis = useMyLists((st) => st.emojis);
   // 添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で置く。本文には URL を入れない
@@ -437,18 +425,6 @@ export default function ComposeScreen() {
     setForcedSelection({ start: at, end: at });
     feedback.tap();
     input.current?.focus();
-  };
-
-  /**
-   * カーソルの位置に文字を入れる。iPhone・Android で絵文字の一覧から入れるときは入力欄に戻らない
-   * （iPhone では入力欄に戻るとキーボードが出て、絵文字の一覧と重なり本文が見えなくなる）
-   */
-  const insertText = (add: string, focus = true) => {
-    const at = cursor + add.length;
-    setText(`${text.slice(0, cursor)}${add}${text.slice(cursor)}`);
-    setCursor(at);
-    setForcedSelection({ start: at, end: at });
-    if (focus) input.current?.focus();
   };
 
   const insertAt = () => {
@@ -693,7 +669,6 @@ export default function ComposeScreen() {
       })),
     });
 
-  const [focused, setFocused] = useState(false);
   // 連投：長い文は、分けてつなげて上げられる
   const [threadOn, setThreadOn] = useState(false);
   const threadCount = useMemo(
@@ -702,12 +677,10 @@ export default function ComposeScreen() {
   );
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  // スマホの幅では、道具を「のろしを上げる」と同じ段に並べると重なって隠れるので、道具の段と送る段に分ける
+  const { width: windowWidth } = useWindowDimensions();
+  // スマホの幅では、本文を下の道具の段まで広げ、道具と送るボタンはキーボードのすぐ上に置く
   const compactTools = windowWidth < 560;
-  // 道具の段の幅（入るだけ並べ、入らない分は「そのほかの道具」にまとめる）
-  const [toolsWidth, setToolsWidth] = useState(0);
-  // スマホの幅では、投票・絵文字・閲覧注意の欄も入力欄と同じスクロールの中に置き（キーボードの下に隠れて届かなくならないように）、
+  // スマホの幅では、投票・閲覧注意の欄も入力欄と同じスクロールの中に置き（キーボードの下に隠れて届かなくならないように）、
   // 開いた欄・打ち始めた欄を見えるところまで動かす。spots は欄の上の位置（選択肢は投票の欄の中の位置）
   const scrollRef = useRef<ScrollView>(null);
   const spots = useMemo(() => {
@@ -747,71 +720,44 @@ export default function ComposeScreen() {
     (isQuote && !quoted) ||
     (isCommunity && !community) ||
     !pollReady;
-  /** 投稿の道具。main：スマホの幅でも下に並べるもの（ほかは「そのほかの道具」にまとめる） */
-  type ToolId = "attach" | "emoji" | "mention" | "poll" | "warning" | "expire" | "schedule" | "live";
-  type Tool = { id: ToolId; icon: IconName; label: string; hint?: string; active?: boolean; main?: boolean };
-  /** 広い画面で道具の絵の横に出す短い名前 */
-  const SHORT: Record<ToolId, string> = { attach: "写真", emoji: "絵文字", mention: "メンション", poll: "投票", warning: "閲覧注意", expire: "消える", schedule: "予約", live: "ライブ" };
-  const tools: Tool[] = [
-    { id: "attach", icon: "image-plus", label: "画像・動画を添付", active: uploading > 0, main: true },
-    { id: "emoji", icon: "smile", label: "カスタム絵文字", active: emojiOpen, main: true },
-    { id: "mention", icon: "at", label: "メンションを入れる", main: true },
-    ...(!isReply && !isQuote && !isCommunity && !isRewrite
-      ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", hint: "選択肢から選んでもらう", active: pollOn }]
-      : []),
-    { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", hint: "本文をたたんで、理由を出す", active: warning !== null },
-    { id: "expire", icon: "hourglass", label: "消える投稿にする", hint: "決めた時間がたつと見えなくなる", active: !!expireSec },
-    // 予約して送る・ライブ配信は、スマホの幅でも下に並べる（「そのほかの道具」の奥に入れない）
+  /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
+  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live";
+  type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean };
+  const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
+  const expireLabel = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
+  const options: Option[] = [
     ...(!isRewrite
-      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", hint: sendAt ? "押すと予約をやめる" : "決めた時刻に送る", active: !!sendAt, main: true }]
+      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", text: sendAt ? `${formatSendTime(sendAt)}（${untilText(sendAt)}）に予約` : "予約", active: !!sendAt }]
       : []),
-    ...(!isReply && !isQuote && !isCommunity && !isRewrite
-      ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", hint: "配信を Nostr で知らせる（NIP-53）", main: true }]
-      : []),
+    { id: "expire", icon: "hourglass", label: "消える投稿にする", text: expireLabel ? `${expireLabel}で消える` : "消える", active: !!expireSec },
+    { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", text: "閲覧注意", active: warning !== null },
+    ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", text: "投票", active: pollOn }] : []),
+    ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", text: "ライブ配信", active: false }] : []),
   ];
-  const runTool = (id: ToolId) => {
+  const runOption = (id: OptionId) => {
     switch (id) {
-      case "attach":
-        return attach();
-      case "emoji":
-        // 小さな画面では、キーボードと絵文字の一覧で本文が見えなくなるので、キーボードはしまう
-        if (!emojiOpen) {
-          Keyboard.dismiss();
-          reveal("emoji");
-        }
-        return setEmojiOpen((v) => !v);
-      case "mention":
-        return insertAt();
-      case "poll":
-        if (!pollOn) reveal("poll");
-        return setPollOn((v) => !v);
+      case "schedule":
+        if (!sendAt) return chooseSendTime({}, (at) => setSendAt(at));
+        // 予約してあるときは、時刻を変えるか、やめるか
+        return openSheet({
+          title: `${formatSendTime(sendAt)} に予約しています`,
+          items: [
+            { label: "時刻を変える", icon: "clock", onPress: () => chooseSendTime({ initial: sendAt }, (at) => setSendAt(at)) },
+            { label: "予約をやめる（すぐ送る）", icon: "close", tone: "hot", onPress: () => setSendAt(null) },
+          ],
+        });
+      case "expire":
+        return chooseExpire();
       case "warning":
         if (warning === null) reveal("warning");
         return setWarning((w) => (w === null ? "" : null));
-      case "expire":
-        return chooseExpire();
-      case "schedule":
-        return sendAt ? setSendAt(null) : chooseSendTime({}, (at) => setSendAt(at));
+      case "poll":
+        if (!pollOn) reveal("poll");
+        return setPollOn((v) => !v);
       case "live":
         return router.replace("/live-new");
     }
   };
-  // 並べる順：main のもの → ほか。入る数は道具の段の幅から（1 つ 38 と間 6）
-  const ordered = [...tools.filter((t) => t.main), ...tools.filter((t) => !t.main)];
-  // 広い画面は名前つき（1 つの幅は名前の長さで変わる）、スマホの幅は絵だけ（1 つ 38 と間 6）
-  const toolW = (t: Tool) => (compactTools ? 44 : 22 + 16 + 6 + [...SHORT[t.id]].length * 13 + 6);
-  const fitCount = (width: number) => {
-    // 全部入るなら全部。入らなければ「そのほか」（44）のぶんをあけて、入るだけ（fits - 1 個を並べる）
-    if (ordered.reduce((n, t) => n + toolW(t), 0) <= width + 6) return ordered.length;
-    let used = 44;
-    let n = 0;
-    while (n < ordered.length && used + toolW(ordered[n]) <= width + 6) used += toolW(ordered[n++]);
-    return n + 1;
-  };
-  const fits = toolsWidth > 0 ? Math.max(2, fitCount(toolsWidth)) : compactTools ? Math.floor((windowWidth - 18) / 44) : ordered.length;
-  const overflow = ordered.length > fits;
-  const mainTools = overflow ? ordered.slice(0, fits - 1) : ordered;
-  const moreTools = overflow ? ordered.slice(fits - 1) : [];
 
   // パソコンでは Ctrl + Enter（Mac は ⌘ + Enter）で投稿する
   useScreenWebKeys(
@@ -829,7 +775,7 @@ export default function ComposeScreen() {
     { whileTyping: true },
   );
 
-  // 下の段（候補・添付・絵文字・閲覧注意・投票・予約・連投・文字数・道具と送るボタン）。
+  // 下の段（候補・添付・閲覧注意・投票・連投・文字数・設定の札・道具と送るボタン）。
   // スマホの幅では画面の下（キーボードの上）に、広い画面では入力欄のすぐ下に置く（離れた下の端に並べると、何の道具かわかりにくい）
   const suggestionList =
     tagSuggestions.length > 0 ? (
@@ -845,7 +791,7 @@ export default function ComposeScreen() {
         </ScrollView>
       </View>
     ) : null;
-  // 添付・絵文字・閲覧注意・投票・予約・連投・文字数。スマホの幅では入力欄と同じスクロールの中に置く
+  // 添付・閲覧注意・投票・連投・文字数。スマホの幅では入力欄と同じスクロールの中に置く
   const extras = (
     <>
           <AttachmentStrip att={att} />
@@ -855,21 +801,6 @@ export default function ComposeScreen() {
               <Txt tone="accent" className="pt-[6px] text-[15px] font-bold">
                 ここに落とすと添付します
               </Txt>
-            </View>
-          ) : null}
-          {emojiOpen ? (
-            <View className="border-t border-line bg-panel pt-[8px]" onLayout={spot("emoji")}>
-              <EmojiPicker
-                // 絵文字を探す欄を打っているあいだは、キーボードの上に収まる高さにする
-                height={keyboardInset > 0 && compactTools ? 170 : Math.min(300, Math.round(windowHeight * 0.38))}
-                onPick={(c) => {
-                  usePrefs
-                    .getState()
-                    .pushRecentEmoji({ label: c.label, url: c.custom?.url });
-                  // パソコンは入力欄に戻す（キーボードが画面を覆わないので、そのまま続きを打てる）
-                  insertText(c.label === "+" ? "❤️" : c.label, Platform.OS === "web");
-                }}
-              />
             </View>
           ) : null}
           {warning !== null ? (
@@ -967,38 +898,6 @@ export default function ComposeScreen() {
               </Txt>
             </View>
           ) : null}
-          {!delivery && (sendAt || expireSec) ? (
-            <View className="flex-row flex-wrap gap-[6px] px-[12px] pb-[8px]">
-              {sendAt ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${formatSendTime(sendAt)} に予約。押すと予約をやめる`}
-                  onPress={() => setSendAt(null)}
-                  className="flex-row items-center gap-[6px] rounded-full bg-soft px-[10px] py-[5px]"
-                >
-                  <Icon name="clock" size={13} tone="accent" />
-                  <Txt tone="accent" className="text-[12px] font-bold">
-                    {formatSendTime(sendAt)}（{untilText(sendAt)}）に予約
-                  </Txt>
-                  <Icon name="close" size={12} tone="accent" />
-                </Pressable>
-              ) : null}
-              {expireSec ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="消える時間を変える"
-                  onPress={chooseExpire}
-                  className="flex-row items-center gap-[6px] rounded-full bg-chip px-[10px] py-[5px]"
-                >
-                  <Icon name="hourglass" size={13} tone="fg" />
-                  <Txt className="text-[12px] font-bold">
-                    {EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label}
-                    で消える
-                  </Txt>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
           {!delivery && threadCount > 1 && !pollOn && !isCommunity ? (
             <Pressable
               accessibilityRole="switch"
@@ -1072,38 +971,25 @@ export default function ComposeScreen() {
               />
             </View>
           ) : (
-            <View
-              className={`border-t border-line py-[10px] pl-[12px] pr-[12px] ${compactTools ? "gap-[10px]" : "flex-row items-center gap-[8px]"}`}
-            >
-              {/* 道具は入るだけ並べ、入らない分は「そのほか」のメニューにまとめる（横にはみ出して隠れないように）。スマホでは送るボタンの上の段 */}
-              <View
-                className={`flex-row items-center ${compactTools ? "" : "flex-1"}`}
-                style={{ gap: 6 }}
-                onLayout={(e) => setToolsWidth(Math.round(e.nativeEvent.layout.width))}
+            <View className="border-t border-line">
+              {/* 投稿の設定：名前つきの札を横に並べる（入らない分は横にすべらせる） */}
+              <ScrollView
+                horizontal
+                scrollsToTop={false}
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ flexGrow: 0, flexShrink: 0 }}
+                contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 9 }}
+                accessibilityLabel="投稿の設定"
               >
-                {mainTools.map((t) => (
-                  <ToolButton key={t.id} icon={t.icon} label={t.label} short={compactTools ? undefined : SHORT[t.id]} active={t.active} onPress={() => runTool(t.id)} />
+                {options.map((o) => (
+                  <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
                 ))}
-                {moreTools.length > 0 ? (
-                  <ToolButton
-                    icon="more"
-                    label="そのほかの道具"
-                    active={moreTools.some((t) => t.active)}
-                    onPress={() =>
-                      openSheet({
-                        title: "そのほかの道具",
-                        items: moreTools.map((t) => ({
-                          label: t.label,
-                          icon: t.icon,
-                          hint: t.hint,
-                          tone: t.active ? ("accent" as const) : undefined,
-                          onPress: () => runTool(t.id),
-                        })),
-                      })
-                    }
-                  />
-                ) : null}
-              </View>
+              </ScrollView>
+              <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
+                <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={() => void attach()} />
+                <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
+                <View className="flex-1" />
               <Button
                 label={
                   sendAt
@@ -1137,6 +1023,7 @@ export default function ComposeScreen() {
                   );
                 }}
               />
+              </View>
             </View>
           )}
     </>
@@ -1274,24 +1161,13 @@ export default function ComposeScreen() {
                 </View>
               ) : null}
             </Pressable>
+            {/* 本文：枠で囲まず、下の道具の段まで広げる（入力欄と送るボタンのあいだに空きを作らない。どこを押しても打てる） */}
             <View
-              className="mx-[14px] mb-[10px] mt-[12px] flex-row rounded-[22px] rounded-tl-[8px] px-[16px] py-[14px]"
-              style={{
-                minHeight: isQuote ? 110 : compactTools ? 200 : 150,
-                backgroundColor: focused ? colors.panel : colors.chip,
-                // 光らせず、打っているあいだだけ淡い縁を付ける
-                borderWidth: 1.5,
-                borderColor: focused ? withAlpha(colors.accent, 0.55) : "transparent",
-              }}
+              className="flex-row px-[16px] pb-[10px] pt-[10px]"
+              style={{ minHeight: isQuote ? 96 : compactTools ? 160 : 150, flexGrow: compactTools && !isQuote ? 1 : 0 }}
             >
               <TextInput
                 underlineColorAndroid="transparent"
-                onFocus={() => {
-                  setFocused(true);
-                  // スマホの幅で本文を打ち始めたら、絵文字の一覧はたたむ（キーボードと重なって本文が見えなくなる）
-                  if (compactTools) setEmojiOpen(false);
-                }}
-                onBlur={() => setFocused(false)}
                 ref={input}
                 value={text}
                 onChangeText={(next) => {

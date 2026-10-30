@@ -44,57 +44,66 @@ async function newestVerified(events: NDKEvent[]): Promise<NDKEvent | null> {
 
 const httpsOr = (u: string | undefined) => (u && /^https:\/\//.test(u) ? u : undefined);
 
-export function useProfileBadges(pubkey: string | undefined): Badge[] {
-  const [badges, setBadges] = useState<Badge[]>([]);
+/** プロフィールに飾っているバッジ（kind 30008 の並びの順）。証と定義を確かめたものだけ */
+async function loadProfileBadges(pubkey: string): Promise<Badge[]> {
+  const lists = (await once({ kinds: [PROFILE_BADGES], authors: [pubkey], "#d": ["profile_badges"] })).filter((e) => e.pubkey === pubkey);
+  // 確かめてから新しいものを選ぶ（先に選ぶと、偽の新しい版 1 つで本物の一覧が隠れる）
+  const list = await newestVerified(lists);
+  if (!list) return [];
+  // a（定義）と、その直後の e（証）の組
+  const pairs: { coord: string; award: string }[] = [];
+  for (let i = 0; i < list.tags.length - 1; i++) {
+    const [a, b] = [list.tags[i], list.tags[i + 1]];
+    if (a[0] === "a" && a[1]?.startsWith("30009:") && b[0] === "e" && b[1]) pairs.push({ coord: a[1], award: b[1] });
+  }
+  const chosen = pairs.slice(0, MAX_BADGES);
+  if (chosen.length === 0) return [];
+  const [awards, defs] = await Promise.all([
+    once({ kinds: [AWARD], ids: chosen.map((p) => p.award) }),
+    once(
+      chosen.map((p) => {
+        const [, issuer, ...d] = p.coord.split(":");
+        return { kinds: [DEFINITION], authors: [issuer], "#d": [d.join(":")] };
+      }),
+    ),
+  ]);
+  const out: Badge[] = [];
+  for (const p of chosen) {
+    const [, issuer, ...d] = p.coord.split(":");
+    const award = awards.find((x) => x.id === p.award);
+    if (!award || award.pubkey !== issuer || !award.tags.some((t) => t[0] === "a" && t[1] === p.coord)) continue;
+    if (!award.tags.some((t) => t[0] === "p" && t[1] === pubkey)) continue;
+    const def = await newestVerified(defs.filter((x) => x.pubkey === issuer && x.tagValue("d") === d.join(":")));
+    if (!def || !(await verified(award))) continue;
+    out.push(toBadge(def));
+  }
+  return out;
+}
+
+export type HeldBadges = { list: Badge[]; /** 本人が選んで飾っているもの（false はもらったものを新しい順に） */ chosen: boolean; loading: boolean };
+
+/**
+ * その人が持っているバッジ。プロフィールに飾っているものがあればその並びで、なければもらったバッジ（定義を作った人が出した証だけ、新しい順）
+ */
+export function useHeldBadges(pubkey: string | undefined): HeldBadges {
+  const [st, setSt] = useState<HeldBadges & { key?: string }>({ list: [], chosen: false, loading: true });
   useEffect(() => {
     if (!pubkey) return;
     let alive = true;
     void (async () => {
-      const lists = (await once({ kinds: [PROFILE_BADGES], authors: [pubkey], "#d": ["profile_badges"] })).filter((e) => e.pubkey === pubkey);
-      // 確かめてから新しいものを選ぶ（先に選ぶと、偽の新しい版 1 つで本物の一覧が隠れる）
-      const list = await newestVerified(lists);
-      if (!list) return;
-      // a（定義）と、その直後の e（証）の組
-      const pairs: { coord: string; award: string }[] = [];
-      for (let i = 0; i < list.tags.length - 1; i++) {
-        const [a, b] = [list.tags[i], list.tags[i + 1]];
-        if (a[0] === "a" && a[1]?.startsWith("30009:") && b[0] === "e" && b[1]) pairs.push({ coord: a[1], award: b[1] });
+      const shown = await loadProfileBadges(pubkey);
+      if (shown.length > 0) {
+        if (alive) setSt({ key: pubkey, list: shown, chosen: true, loading: false });
+        return;
       }
-      const chosen = pairs.slice(0, MAX_BADGES);
-      if (chosen.length === 0) return;
-      const [awards, defs] = await Promise.all([
-        once({ kinds: [AWARD], ids: chosen.map((p) => p.award) }),
-        once(
-          chosen.map((p) => {
-            const [, issuer, ...d] = p.coord.split(":");
-            return { kinds: [DEFINITION], authors: [issuer], "#d": [d.join(":")] };
-          }),
-        ),
-      ]);
-      const out: Badge[] = [];
-      for (const p of chosen) {
-        const [, issuer, ...d] = p.coord.split(":");
-        const award = awards.find((x) => x.id === p.award);
-        if (!award || award.pubkey !== issuer || !award.tags.some((t) => t[0] === "a" && t[1] === p.coord)) continue;
-        if (!award.tags.some((t) => t[0] === "p" && t[1] === pubkey)) continue;
-        const def = await newestVerified(defs.filter((x) => x.pubkey === issuer && x.tagValue("d") === d.join(":")));
-        if (!def || !(await verified(award))) continue;
-        out.push({
-          coord: p.coord,
-          name: (def.tagValue("name") || d.join(":")).slice(0, 60),
-          description: def.tagValue("description")?.slice(0, 300),
-          image: httpsOr(def.tagValue("image")),
-          thumb: httpsOr(def.tags.find((t) => t[0] === "thumb")?.[1]),
-          issuer,
-        });
-      }
-      if (alive) setBadges(out);
+      const received = await receivedBadges(pubkey, 100);
+      if (alive) setSt({ key: pubkey, list: received.slice(0, MAX_BADGES).map((r) => r.badge), chosen: false, loading: false });
     })();
     return () => {
       alive = false;
     };
   }, [pubkey]);
-  return pubkey ? badges : [];
+  return st.key === pubkey ? st : { list: [], chosen: false, loading: !!pubkey };
 }
 
 // ─── もらったバッジを飾る・自分でバッジを作って贈る ───
@@ -134,6 +143,26 @@ async function latestDefs(coords: string[]): Promise<Map<string, Badge>> {
   return out;
 }
 
+/** その人がもらったバッジ（定義を作った人が出した証だけ、新しい順。同じバッジは 1 つ） */
+async function receivedBadges(pubkey: string, limit: number): Promise<Received[]> {
+  const awards = (await once({ kinds: [AWARD], "#p": [pubkey], limit })).filter((a) => a.tags.some((t) => t[0] === "p" && t[1] === pubkey));
+  const ok: NDKEvent[] = [];
+  for (const a of awards) if (await verified(a)) ok.push(a);
+  const coords = [...new Set(ok.flatMap((a) => a.tags.filter((t) => t[0] === "a" && t[1]?.startsWith("30009:")).map((t) => t[1])))];
+  const defs = await latestDefs(coords);
+  const seen = new Set<string>();
+  const list: Received[] = [];
+  for (const a of ok.sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0))) {
+    const coord = a.tags.find((t) => t[0] === "a" && t[1]?.startsWith("30009:"))?.[1];
+    const badge = coord ? defs.get(coord) : undefined;
+    // 証を出したのが、定義を作った人のときだけ
+    if (!coord || !badge || badge.issuer !== a.pubkey || seen.has(coord)) continue;
+    seen.add(coord);
+    list.push({ award: a, badge });
+  }
+  return list;
+}
+
 export type ReceivedBadges = { list: Received[]; shown: string[]; profileList: NDKEvent | null; loading: boolean };
 
 /** 自分がもらったバッジ（定義を作った人が出した証だけ、新しい順）と、いまプロフィールに飾っているもの（並びの順の座標） */
@@ -150,24 +179,10 @@ export function useReceivedBadges(me: string | null, nonce = 0): ReceivedBadges 
     if (!me) return;
     let alive = true;
     void (async () => {
-      const [awards, lists] = await Promise.all([
-        once({ kinds: [AWARD], "#p": [me], limit: 300 }),
+      const [list, lists] = await Promise.all([
+        receivedBadges(me, 300),
         once({ kinds: [PROFILE_BADGES], authors: [me], "#d": ["profile_badges"] }),
       ]);
-      const ok: NDKEvent[] = [];
-      for (const a of awards) if (await verified(a)) ok.push(a);
-      const coords = [...new Set(ok.flatMap((a) => a.tags.filter((t) => t[0] === "a" && t[1]?.startsWith("30009:")).map((t) => t[1])))];
-      const defs = await latestDefs(coords);
-      const seen = new Set<string>();
-      const list: Received[] = [];
-      for (const a of ok.sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0))) {
-        const coord = a.tags.find((t) => t[0] === "a" && t[1]?.startsWith("30009:"))?.[1];
-        const badge = coord ? defs.get(coord) : undefined;
-        // 証を出したのが、定義を作った人のときだけ
-        if (!coord || !badge || badge.issuer !== a.pubkey || seen.has(coord)) continue;
-        seen.add(coord);
-        list.push({ award: a, badge });
-      }
       // 飾る・外すときにこの一覧を土台にして署名し直すので、確かめたものだけ
       const profileList = await newestVerified(lists.filter((e) => e.pubkey === me));
       const shown = [...new Set((profileList?.tags ?? []).filter((t) => t[0] === "a" && t[1]).map((t) => t[1]))];

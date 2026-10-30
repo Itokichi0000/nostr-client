@@ -1,11 +1,12 @@
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useShallow } from "zustand/react/shallow";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
@@ -28,11 +29,12 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
 import { AccentScope, useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
+import { useMetAt } from "@/lib/meetings";
 import { cardColorOf } from "@/lib/cardColor";
 import { CardBack, FlipCard } from "./profile/CardBack";
-import { Connection, Identities, NoroshiRecord, StampShelf, TopicTags } from "./profile/CardParts";
+import { Identities, NoroshiRecord, TopicTags } from "./profile/CardParts";
 import { Avatar } from "./Avatar";
-import { Diary } from "./Diary";
 import { Loading } from "./Cursor";
 import { FeedTabs } from "./home/FeedTabs";
 import { Ringed, ringKind } from "./home/StoriesBar";
@@ -106,7 +108,7 @@ function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: s
   );
 }
 
-/** 数の並び（フォロー中・フォロワー・今週の投稿・足あと）の 1 マス */
+/** 名刺の中の数の並び（今週の投稿・フォロー中・フォロワー・足あと）の 1 マス。Instagram のように数を大きく */
 function Stat({ value, label, onPress, a11y, badge }: { value: ReactNode; label: string; onPress?: () => void; a11y: string; badge?: number }) {
   return (
     <Pressable
@@ -114,12 +116,12 @@ function Stat({ value, label, onPress, a11y, badge }: { value: ReactNode; label:
       accessibilityLabel={a11y}
       disabled={!onPress}
       onPress={onPress}
-      className="flex-1 items-center gap-[1px] py-[9px]"
+      className="flex-1 items-center gap-[2px] py-[10px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <View className="flex-row items-center gap-[4px]">
+      <View className="h-[24px] flex-row items-center gap-[4px]">
         {typeof value === "string" ? (
-          <Txt round className="text-[17px]">
+          <Txt round className="text-[19px] leading-[24px]">
             {value}
           </Txt>
         ) : (
@@ -133,20 +135,19 @@ function Stat({ value, label, onPress, a11y, badge }: { value: ReactNode; label:
           </View>
         ) : null}
       </View>
-      <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+      <Txt tone="sub" className="text-[11px] font-bold" numberOfLines={1}>
         {label}
       </Txt>
     </Pressable>
   );
 }
 
-type Tab = "notes" | "replies" | "media" | "likes" | "diary";
+type Tab = "notes" | "replies" | "media" | "likes";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "notes", label: "投稿", icon: "pencil" },
   { id: "replies", label: "返信", icon: "reply" },
   { id: "media", label: "画像", icon: "image" },
   { id: "likes", label: "いいね", icon: "heart" },
-  { id: "diary", label: "日記", icon: "calendar" },
 ];
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
@@ -156,7 +157,7 @@ const notReply = (e: NDKEvent) => isRepost(e) || !getReplyTag(e);
 const onlyReply = (e: NDKEvent) => !isRepost(e) && !!getReplyTag(e);
 
 /** その人の丘とけむり（のろし台）。バナー画像がなければ空と丘を描き、今週の投稿が多いほどけむりが高い */
-export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekly: number; onPress: () => void }) {
+export function ProfileSky({ banner, weekly, onPress, ground }: { banner?: string; weekly: number; onPress: () => void; /** 丘の手前の地の色（なければ panel） */ ground?: string }) {
   const H = 140;
   const { colors } = useTheme();
   const now = useNow();
@@ -190,7 +191,7 @@ export function ProfileSky({ banner, weekly, onPress }: { banner?: string; weekl
           <Path d="M0 128 Q120 96 262 108 Q330 114 390 98 V150 H0Z" fill={sky.mid} />
           <Path d="M262 98 C269 106 269 113 262 117 C255 113 255 106 262 98Z" fill="#ff8a3d" />
           <Path d="M262 107 C265 110 265 113 262 116 C259 113 259 110 262 107Z" fill="#ffd166" />
-          <Path d="M0 142 Q160 130 390 144 V150 H0Z" fill={colors.panel} />
+          <Path d="M0 142 Q160 130 390 144 V150 H0Z" fill={ground ?? colors.panel} />
         </Svg>
       )}
     </Pressable>
@@ -269,9 +270,10 @@ function KnownFollowers({ pubkey }: { pubkey: string }) {
   const people = useKnownFollowers(pubkey, me, follows);
   const shown = people.slice(0, 3);
   usePreloadProfiles(shown);
-  const profiles = useUserProfilesStore((s) => s.profiles);
+  // 名前を出す 2 人の分だけを見る（全員の名簿を見ると、だれかのプロフィールが届くたびに描き直す）
+  const named = useUserProfilesStore(useShallow((s) => people.slice(0, 2).map((p) => s.profiles.get(p))));
   if (people.length === 0) return null;
-  const names = people.slice(0, 2).map((p) => displayName(profiles.get(p), p));
+  const names = people.slice(0, 2).map((p, i) => displayName(named[i], p));
   const rest = people.length - names.length;
   const text = `${names.join("、")}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ""} がフォローしています`;
   return (
@@ -279,23 +281,50 @@ function KnownFollowers({ pubkey }: { pubkey: string }) {
       accessibilityRole="link"
       accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
       onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
-      className="flex-row items-center gap-[8px]"
+      className="max-w-full flex-row items-center justify-center gap-[8px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <View className="flex-row" style={{ width: 20 + (shown.length - 1) * 14 }}>
+      <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
         {shown.map((p, i) => (
           <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
-            <Avatar pubkey={p} size={20} />
+            <Avatar pubkey={p} size={22} />
           </View>
         ))}
-        <View style={{ height: 24 }} />
+        <View style={{ height: 26 }} />
       </View>
-      <Txt tone="sub" className="flex-1 text-[12.5px] leading-[17px]" numberOfLines={2}>
+      <Txt tone="sub" className="shrink text-[12.5px] leading-[17px]" numberOfLines={2}>
         {text}
       </Txt>
     </Pressable>
   );
 }
+
+/** 名刺の上の淡い光（その人の名刺の色）。アイコンの後ろに、色のついた空気を */
+function CardGlow() {
+  const { colors } = useTheme();
+  const gid = useSvgId("cardglow");
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: 150 }}>
+      <Svg width="100%" height="100%" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid slice">
+        <Defs>
+          <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={colors.accent} stopOpacity={0.26} />
+            <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect x={0} y={0} width={390} height={150} fill={`url(#${gid})`} />
+        <Circle cx={352} cy={-6} r={64} fill={colors.deep} opacity={0.1} />
+        <Circle cx={30} cy={34} r={26} fill={colors.accent} opacity={0.1} />
+        <Circle cx={318} cy={78} r={10} fill={colors.accent} opacity={0.16} />
+      </Svg>
+    </View>
+  );
+}
+
+const ymd = (sec: number) => {
+  const d = new Date(sec * 1000);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+};
 
 function ProfileHeader({
   pubkey,
@@ -304,7 +333,6 @@ function ProfileHeader({
   tab,
   onTab,
   weekly,
-  ids,
   events,
   cardBack,
 }: {
@@ -314,7 +342,6 @@ function ProfileHeader({
   tab: Tab;
   onTab: (t: Tab) => void;
   weekly: number;
-  ids: string[];
   /** その人の読み込んだ投稿（よく話すこと） */
   events: NDKEvent[];
   /** true になったら名刺を裏返す（マイページの「自分の名刺も見せる」） */
@@ -338,6 +365,7 @@ function ProfileHeader({
   const picture = isHttpUrl(profile?.picture) ? profile.picture : undefined;
   const isMe = pubkey === me;
   const newFootprints = useNewFootprints(isMe ? me : null);
+  const metAt = useMetAt(isMe ? null : me, pubkey);
 
   // その人のフォロー一覧（kind 3）：フォロー数と、自分をフォローしているか
   const fetchedContacts = useFetchEvent({ kinds: [NDKKind.Contacts], authors: [pubkey] });
@@ -374,161 +402,161 @@ function ProfileHeader({
 
   return (
     <AccentScope accent={cardColor}>
-      {heading}
-      <ProfileSky banner={banner} weekly={weekly} onPress={() => setBannerOpen(true)} />
-      <FlipCard
-        back={back}
-        backFace={<CardBack pubkey={pubkey} mine={isMe} onClose={() => setBack(false)} />}
-        front={
-          // 名刺のおもて：アイコン（バナーに半分かかる）・名前・呼び名・つながり・紹介を真ん中にそろえる
-          <View className="items-center px-[16px]">
-            <Pressable
-              accessibilityRole={ring || picture ? "imagebutton" : undefined}
-              accessibilityLabel={ring ? `${name} の Kemuri を見る` : picture ? "アイコン画像を拡大" : undefined}
-              accessibilityHint={ring && picture ? "長押しでアイコン画像を拡大" : undefined}
-              disabled={!ring && !picture}
-              onPress={() => (ring ? router.push(`/story/${pubkey}`) : setAvatarOpen(true))}
-              onLongPress={picture ? () => setAvatarOpen(true) : undefined}
-              style={({ pressed }) => ({ marginTop: -54, transform: [{ scale: pressed ? 0.97 : 1 }] })}
-            >
-              <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? 92 : 100} ring={104} border="panel" />
-            </Pressable>
+      <CardFace>
+        {heading}
+        <ProfileSky banner={banner} weekly={weekly} onPress={() => setBannerOpen(true)} ground="transparent" />
+        {/* 名刺：バナーに少し重ねて浮かべる。名刺の色の光・アイコン・名前・数・紹介・操作 */}
+        <View className="px-[12px]" style={{ marginTop: -40 }}>
+          <FlipCard
+            back={back}
+            backFace={<CardBack pubkey={pubkey} mine={isMe} onClose={() => setBack(false)} />}
+            front={
+              <CardShell>
+                <CardGlow />
+                <Pressable
+                  accessibilityRole={ring || picture ? "imagebutton" : undefined}
+                  accessibilityLabel={ring ? `${name} の Kemuri を見る` : picture ? "アイコン画像を拡大" : undefined}
+                  accessibilityHint={ring && picture ? "長押しでアイコン画像を拡大" : undefined}
+                  disabled={!ring && !picture}
+                  onPress={() => (ring ? router.push(`/story/${pubkey}`) : setAvatarOpen(true))}
+                  onLongPress={picture ? () => setAvatarOpen(true) : undefined}
+                  style={({ pressed }) => ({ marginTop: 18, transform: [{ scale: pressed ? 0.97 : 1 }] })}
+                >
+                  <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? 88 : 96} ring={100} border="panel" />
+                </Pressable>
 
-            {/* 名前・呼び名 */}
-            <View className="mt-[8px] w-full items-center gap-[4px]">
-              <View className="max-w-full flex-row flex-wrap items-center justify-center gap-x-[8px] gap-y-[4px]">
-                <Txt round className="shrink text-center text-[23px] leading-[30px]" numberOfLines={2}>
-                  {name}
-                </Txt>
-                {bot ? (
-                  <View className="flex-row items-center gap-[3px] rounded-[8px] bg-chip px-[7px] py-[2px]" accessibilityLabel="ボットのアカウント">
-                    <Icon name="server" size={11} tone="sub" />
-                    <Txt tone="sub" className="text-[11px] font-bold">
-                      ボット
+                {/* 名前・呼び名 */}
+                <View className="mt-[8px] w-full items-center gap-[4px]">
+                  <View className="max-w-full flex-row flex-wrap items-center justify-center gap-x-[8px] gap-y-[4px]">
+                    <Txt round className="shrink text-center text-[24px] leading-[31px]" numberOfLines={2}>
+                      {name}
                     </Txt>
+                    {bot ? (
+                      <View className="flex-row items-center gap-[3px] rounded-[8px] bg-chip px-[7px] py-[2px]" accessibilityLabel="ボットのアカウント">
+                        <Icon name="server" size={11} tone="sub" />
+                        <Txt tone="sub" className="text-[11px] font-bold">
+                          ボット
+                        </Txt>
+                      </View>
+                    ) : null}
                   </View>
-                ) : null}
-              </View>
-              {nip05 || followsMe ? (
-                <View className="max-w-full flex-row flex-wrap items-center justify-center gap-[6px]">
-                  {nip05 ? (
-                    <View className="shrink flex-row items-center gap-[4px]">
-                      {verified ? <Icon name="check" size={14} tone="accent" weight={2.6} /> : null}
-                      <Txt
-                        tone={verified ? "accent" : "sub"}
-                        className="shrink text-[13px] font-bold"
-                        numberOfLines={1}
-                        style={verified === false ? { textDecorationLine: "line-through" } : undefined}
-                        accessibilityLabel={`NIP-05 ${nip05}${verified ? "、確認済み" : verified === false ? "、確認できません" : ""}`}
-                      >
-                        {nip05.replace(/^_@/, "")}
-                      </Txt>
-                    </View>
-                  ) : null}
-                  {followsMe ? (
-                    <View className="rounded-[8px] bg-chip px-[7px] py-[2px]">
-                      <Txt tone="sub" className="text-[11px] font-bold">
-                        フォローされています
-                      </Txt>
+                  {nip05 || followsMe ? (
+                    <View className="max-w-full flex-row flex-wrap items-center justify-center gap-[6px]">
+                      {nip05 ? (
+                        <View className="shrink flex-row items-center gap-[4px]">
+                          {verified ? <Icon name="check" size={14} tone="accent" weight={2.6} /> : null}
+                          <Txt
+                            tone={verified ? "accent" : "sub"}
+                            className="shrink text-[13px] font-bold"
+                            numberOfLines={1}
+                            style={verified === false ? { textDecorationLine: "line-through" } : undefined}
+                            accessibilityLabel={`NIP-05 ${nip05}${verified ? "、確認済み" : verified === false ? "、確認できません" : ""}`}
+                          >
+                            {nip05.replace(/^_@/, "")}
+                          </Txt>
+                        </View>
+                      ) : null}
+                      {followsMe ? (
+                        <View className="rounded-[8px] bg-soft px-[7px] py-[2px]">
+                          <Txt tone="accent" className="text-[11px] font-bold">
+                            フォローされています
+                          </Txt>
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
-              ) : null}
-            </View>
 
-            {/* 2 ほかのサービスのアカウント（NIP-39） */}
-            <View className="mt-[8px] w-full">
-              <Identities pubkey={pubkey} />
-            </View>
+                {/* 数の並び（Instagram のように、名前のすぐ下に） */}
+                <View className="mt-[12px] w-full flex-row rounded-[18px] bg-soft">
+                  <Stat value={formatNumber(weekly)} label="今週の投稿" a11y={`今週 ${weekly} 件の投稿`} />
+                  <Stat
+                    value={contacts ? formatNumber(following.length) : "-"}
+                    label="フォロー中"
+                    a11y={`フォロー中 ${contacts ? formatNumber(following.length) : "-"} 人を見る`}
+                    onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
+                  />
+                  <Stat
+                    value={<Icon name="users" size={20} tone="accent" />}
+                    label="フォロワー"
+                    a11y="フォロワーを見る"
+                    onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+                  />
+                  {isMe ? (
+                    <Stat
+                      value={<Icon name="footprints" size={20} tone="accent" />}
+                      label="足あと"
+                      badge={newFootprints}
+                      a11y={newFootprints > 0 ? `足あと（新しく ${newFootprints} 人）を見る` : "足あとを見る"}
+                      onPress={() => router.push("/footprints")}
+                    />
+                  ) : null}
+                </View>
 
-            {/* 空の合図は吹き出しで */}
-            {status ? (
-              <View className="mt-[10px] max-w-full flex-row items-center gap-[6px] rounded-[16px] border border-accent/30 bg-soft px-[12px] py-[7px]">
-                <Icon name="flame" size={13} tone="accent" />
-                <Txt tone="accent" className="shrink text-[13px] font-bold" numberOfLines={2}>
-                  {status.text}
-                </Txt>
-              </View>
-            ) : null}
+                {/* 空の合図は吹き出しで */}
+                {status ? (
+                  <View className="mt-[12px] max-w-full flex-row items-center gap-[6px] rounded-[16px] rounded-bl-[6px] border border-accent/30 bg-soft px-[12px] py-[7px]">
+                    <Icon name="flame" size={13} tone="accent" />
+                    <Txt tone="accent" className="shrink text-[13px] font-bold" numberOfLines={2}>
+                      {status.text}
+                    </Txt>
+                  </View>
+                ) : null}
 
-            {about ? (
-              <View className="mt-[10px] w-full">
-                <NoteContent event={aboutEvent} collapse />
-              </View>
-            ) : null}
+                {about ? (
+                  <View className="mt-[12px] w-full">
+                    <NoteContent event={aboutEvent} collapse />
+                  </View>
+                ) : null}
 
-            {/* 3 よく話すこと */}
-            <View className="mt-[10px] w-full">
-              <TopicTags pubkey={pubkey} events={events} />
-            </View>
+                {/* 3 よく話すこと・2 ほかのサービスのアカウント（NIP-39） */}
+                <View className="mt-[10px] w-full gap-[8px]">
+                  <TopicTags pubkey={pubkey} events={events} />
+                  <Identities pubkey={pubkey} />
+                </View>
 
-            {/* ウェブサイト・Lightning・誕生日・npub・名刺のうら */}
-            <View className="mt-[10px] flex-row flex-wrap justify-center gap-[6px]">
-              {website ? (
-                <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
-              ) : null}
-              {lud16 ? <Chip icon="zap" text={lud16} label={`Lightning アドレス ${lud16}`} /> : null}
-              {birthday ? (
-                <Chip
-                  icon="calendar"
-                  text={isBirthdayToday(birthday) ? `今日が誕生日 🎉` : birthdayText(birthday)}
-                  label={`誕生日 ${birthdayText(birthday)}`}
-                  accent={isBirthdayToday(birthday)}
-                />
-              ) : null}
-              <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
-              <Chip icon="qr" text="名刺のうら" label="名刺を裏返して QR コードを見る" onPress={() => setBack(true)} />
-            </View>
+                {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub・名刺のうら */}
+                <View className="mt-[10px] flex-row flex-wrap justify-center gap-[6px]">
+                  {website ? (
+                    <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
+                  ) : null}
+                  {lud16 ? <Chip icon="zap" text={lud16} label={`Lightning アドレス ${lud16}`} /> : null}
+                  {birthday ? (
+                    <Chip
+                      icon="calendar"
+                      text={isBirthdayToday(birthday) ? `今日が誕生日 🎉` : birthdayText(birthday)}
+                      label={`誕生日 ${birthdayText(birthday)}`}
+                      accent={isBirthdayToday(birthday)}
+                    />
+                  ) : null}
+                  {metAt ? <Chip icon="users" text={`名刺を交換した日 ${ymd(metAt)}`} /> : null}
+                  <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
+                  <Chip icon="qr" text="名刺のうら" label="名刺を裏返して QR コードを見る" onPress={() => setBack(true)} />
+                </View>
 
-            {/* 操作のボタン（フォロー・DM・Zap、自分なら編集・共有） */}
-            {actions ? <View className="mt-[14px] flex-row flex-wrap items-center justify-center gap-[8px]">{actions}</View> : null}
-          </View>
-        }
-      />
+                {/* フォローしている人のうち、この人をフォローしている人（Instagram の「〇〇さんがフォロー中」） */}
+                {isMe ? null : (
+                  <View className="mt-[12px] w-full items-center">
+                    <KnownFollowers pubkey={pubkey} />
+                  </View>
+                )}
 
-      <View className="gap-[12px] px-[16px] pb-[14px] pt-[14px]">
-        <ProfileBadges pubkey={pubkey} />
-
-        {/* 数の並び */}
-        <View className="flex-row rounded-[18px] border border-line bg-panel">
-          <Stat
-            value={contacts ? formatNumber(following.length) : "-"}
-            label="フォロー中"
-            a11y={`フォロー中 ${contacts ? formatNumber(following.length) : "-"} 人を見る`}
-            onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } })}
+                {/* 操作のボタン（フォロー・メッセージ・Zap・⋯、自分なら編集・共有）。幅いっぱいに並べる */}
+                {actions ? <View className="mt-[14px] w-full flex-row items-center gap-[8px]">{actions}</View> : null}
+              </CardShell>
+            }
           />
-          <View className="my-[10px] w-[1px] bg-line" />
-          <Stat
-            value={<Icon name="users" size={19} tone="accent" />}
-            label="フォロワー"
-            a11y="フォロワーを見る"
-            onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
-          />
-          <View className="my-[10px] w-[1px] bg-line" />
-          <Stat value={formatNumber(weekly)} label="今週の投稿" a11y={`今週 ${weekly} 件の投稿`} />
-          {isMe ? (
-            <>
-              <View className="my-[10px] w-[1px] bg-line" />
-              <Stat
-                value={<Icon name="footprints" size={19} tone="accent" />}
-                label="足あと"
-                badge={newFootprints}
-                a11y={newFootprints > 0 ? `足あと（新しく ${newFootprints} 人）を見る` : "足あとを見る"}
-                onPress={() => router.push("/footprints")}
-              />
-            </>
-          ) : null}
         </View>
 
-        {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
-        {isMe ? null : <Connection pubkey={pubkey} following={contacts ? following : null} />}
-        {isMe ? null : <KnownFollowers pubkey={pubkey} />}
-        <NoroshiRecord pubkey={pubkey} onOpen={() => onTab("diary")} />
-        <StampShelf ids={ids} />
-        <PinnedNotes pubkey={pubkey} />
-      </View>
+        <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
+          {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
+          <ProfileBadges pubkey={pubkey} />
+          <NoroshiRecord pubkey={pubkey} />
+          <PinnedNotes pubkey={pubkey} />
+        </View>
+      </CardFace>
 
-      {/* 投稿・返信・画像・いいね・日記の切り替え */}
+      {/* 投稿・返信・画像・いいねの切り替え */}
       <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={onTab} homeFeeds={false} />
 
       {bannerOpen && banner ? (
@@ -538,6 +566,24 @@ function ProfileHeader({
         <ImageViewer images={[{ url: picture }]} start={0} onClose={() => setAvatarOpen(false)} />
       ) : null}
     </AccentScope>
+  );
+}
+
+/** 名刺のまわりの地（ページの色。白い名刺とカードが浮いて見えるように） */
+function CardFace({ children }: { children: ReactNode }) {
+  return <View className="bg-page">{children}</View>;
+}
+
+/** 名刺のおもての入れもの（角の丸い白い板に、名刺の色の淡い影） */
+function CardShell({ children }: { children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      className="items-center overflow-hidden rounded-[28px] border border-line bg-panel px-[16px] pb-[16px]"
+      style={{ boxShadow: `0 12px 32px ${withAlpha(colors.accent, 0.16)}` }}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -667,7 +713,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   );
 }
 
-/** プロフィールと、その人の投稿（投稿・返信・画像・いいね・日記のタブ） */
+/** プロフィールと、その人の投稿（投稿・返信・画像・いいねのタブ） */
 /** ミュート中の人のプロフィールで、投稿をすべて隠す */
 const hideAll = () => false;
 
@@ -687,13 +733,12 @@ export function ProfileView({
   const [tab, setTab] = useState<Tab>("notes");
   const { muted } = useMuteState(pubkey);
   const [reveal, setReveal] = useState(false);
-  // 今週の投稿数（のろし台のけむりの高さ）と、よくもらうリアクションを数える投稿
+  // 今週の投稿数（のろし台のけむりの高さ・名刺の数）
   const now = useNow();
   const weekly = useMemo(
     () => feed.events.filter((e) => e.kind === NDKKind.Text && (e.created_at ?? 0) > now - 7 * 86400).length,
     [feed.events, now],
   );
-  const ids = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text).map((e) => e.id), [feed.events]);
   const header = (
     <ProfileHeader
       pubkey={pubkey}
@@ -702,7 +747,6 @@ export function ProfileView({
       tab={tab}
       onTab={setTab}
       weekly={weekly}
-      ids={ids}
       events={feed.events}
       cardBack={cardBack}
     />
@@ -710,13 +754,6 @@ export function ProfileView({
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "likes") return <LikedNotes pubkey={pubkey} header={header} />;
-  if (tab === "diary")
-    return (
-      <ScrollView>
-        {header}
-        <Diary pubkey={pubkey} />
-      </ScrollView>
-    );
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (

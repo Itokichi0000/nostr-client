@@ -600,7 +600,7 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   await page.goto(`${BASE}/profile`);
   await until(() => visible(page, "ログインを読み込めませんでした"), "マイページでも知らせない");
   // 署名が要るボタンも出ていて、押すとわけを出す
-  await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "プロフィールを編集", exact: true }).filter({ visible: true }).first().click();
   await until(async () => page.dialogs.some((d) => /読むだけのログイン/.test(d)), "読み取り専用で押したときに、わけを出さない");
   // 確認で「ログインし直す」を選ぶと、アカウントを追加する画面が開く
   await until(() => visible(page, "拡張機能でログイン"), "わけの確認から、ログインし直す画面が開かない");
@@ -699,7 +699,7 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに「ブックマーク」が出ていない");
   await page.goto(`${BASE}/profile`);
-  await until(async () => (await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).count()) > 0, "マイページに「編集」が出ていない");
+  await until(async () => (await page.getByRole("button", { name: "プロフィールを編集", exact: true }).filter({ visible: true }).count()) > 0, "マイページに「プロフィールを編集」が出ていない");
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
   return page;
@@ -830,6 +830,7 @@ test("共有できないブラウザでは、コピーして知らせる", async
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "共有してみる"), "投稿が出ない");
   await page.getByLabel("その他の操作").first().click();
+  await page.getByText("共有・コピー", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("共有…").click();
   await until(() => visible(page, "コピーしました"), "コピーした知らせが出ない");
   return page;
@@ -1467,10 +1468,10 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   await reset();
   await drag(40);
   await sleep(500);
-  if (!(await visible(page, "反応した人を見る"))) throw new Error("少し引いただけで、メニューが閉じた");
+  if (!(await visible(page, "共有・コピー"))) throw new Error("少し引いただけで、メニューが閉じた");
   if ((await feels()).includes("snap")) throw new Error("境目を越えていないのに「コトッ」と返した");
   await drag(160);
-  await until(async () => !(await visible(page, "反応した人を見る")), "下へはらっても、メニューが閉じない", 3000);
+  await until(async () => !(await visible(page, "共有・コピー")), "下へはらっても、メニューが閉じない", 3000);
   if (!(await feels()).includes("snap")) throw new Error("境目を越えたときに手ごたえがない");
 
   // ボタンは押しているあいだ沈み、離すとばねで元の大きさに戻る（押せる範囲は沈まない）
@@ -1600,7 +1601,7 @@ test("プロフィールの編集：写真を選んでアイコンを変え、�
   return page;
 });
 
-test("バッジ：もらったバッジを編集で飾ってプロフィールに出し、自分のバッジを作ってフォローの人に贈る", async () => {
+test("バッジ：もらったバッジは飾る前からプロフィールに出て、編集で飾ると並びが決まり、自分のバッジを作ってフォローの人に贈る", async () => {
   const me = user("e2e-badge-me");
   const issuer = user("e2e-badge-issuer");
   const friend = user("e2e-badge-friend");
@@ -1610,6 +1611,10 @@ test("バッジ：もらったバッジを編集で飾ってプロフィール�
   await publish(issuer, { kind: 30009, content: "", tags: [["d", "e2e-meetup"], ["name", "のろし会 参加"], ["description", "来てくれてありがとう"]] });
   const award = await publish(issuer, { kind: 8, content: "", tags: [["a", `30009:${issuer.pk}:e2e-meetup`], ["p", me.pk]] });
   const page = await open(me);
+  // 飾る前でも、もらったバッジはプロフィールに出る（もらった順）
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await page.getByLabel("バッジ：のろし会 参加").count()) > 0, "飾る前に、もらったバッジがプロフィールに出ない", 15_000);
+  if (!(await visible(page, "1 個（もらった順）"))) throw new Error("飾っていないバッジに「もらった順」と出ない");
   await page.goto(`${BASE}/profile-edit`);
   await until(async () => (await page.getByLabel(/^バッジ：のろし会 参加（新しい）/).count()) > 0, "もらったバッジが NEW つきで出ない", 15_000);
   await page.getByLabel("のろし会 参加 を飾る").click();
@@ -1706,7 +1711,7 @@ test("新しく作ったアカウントで、そのまま投稿・いいね・�
   await page.goto(`${BASE}/user/${friend.pk}`);
   await unlock();
   await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
-  // プロフィールの名刺（つながり・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから長押しする
+  // プロフィールの名刺（バッジ・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから長押しする
   // （長押しのあいだに位置がずれると、ふつうの押すになってピッカーが開く）
   const likeButton = page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first();
   await likeButton.scrollIntoViewIfNeeded();
@@ -1926,7 +1931,7 @@ test("星座：よく反応しあう人が、星として出る", async () => {
   return page;
 });
 
-test("のろし日記：プロフィールの「日記」に、投稿した日と数が出る", async () => {
+test("のろしの記録：プロフィールに、投稿した数と日数が出る（日記のタブはない）", async () => {
   const me = user("e2e-diary");
   await profile(me);
   await note(me, "今日の 1", 60);
@@ -1934,10 +1939,9 @@ test("のろし日記：プロフィールの「日記」に、投稿した日�
   await note(me, "おととい", 2 * 86400);
   const page = await open(me);
   await page.goto(`${BASE}/user/${me.pk}`);
-  await page.getByRole("tab", { name: "日記" }).click();
-  await until(() => visible(page, "のろし日記"), "日記が開かない");
-  await until(() => visible(page, "3 本"), "この 1 年の投稿数が出ない");
-  if (!(await page.getByText("2 日").count())) throw new Error("投稿した日の数が出ない");
+  await until(() => visible(page, "のろしの記録"), "のろしの記録が出ない", 15_000);
+  await until(() => visible(page, "20 週で 3 投稿 · 2 日"), "投稿した数と日数が出ない");
+  if ((await page.getByRole("tab", { name: "日記" }).count()) > 0) throw new Error("のろしの記録と重なる「日記」のタブが残っている");
   return page;
 });
 
@@ -2624,6 +2628,7 @@ test("DM：投稿を「DM で送る」で会話に送れ、届いた投稿・プ
   await page.goto(`${BASE}/thread/${post.id}`);
   await until(() => visible(page, "DM で共有する投稿の本文"), "投稿が出ない", 15_000);
   await page.getByLabel("その他の操作").first().click();
+  await page.getByText("共有・コピー", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("DM で送る", { exact: true }).filter({ visible: true }).first().click();
   await until(() => page.getByLabel("添えるひとこと").isVisible(), "DM で送る画面が開かない");
   await page.getByLabel("添えるひとこと").fill("これ見て！");
@@ -2842,6 +2847,7 @@ test("プロフィール：「この人の投稿をさがす」で、その人�
   await page.goto(`${BASE}/user/${author.pk}`);
   await until(() => visible(page, "あの人のりんごの話"), "プロフィールに投稿が出ない");
   await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("この人の投稿をさがす", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "の投稿の中"), "さがす画面に、人を限った印が出ない");
   await page.getByLabel("検索する言葉").fill("りんご");
@@ -2869,6 +2875,7 @@ test("プロフィール：「リポストを非表示」にすると、その�
   await until(async () => (await visible(page, "回ってきた投稿")) && (await visible(page, "本人の投稿")), "リポストと投稿がホームに出ない", 15_000);
   await page.goto(`${BASE}/user/${b.pk}`);
   await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("リポストを非表示", { exact: true }).filter({ visible: true }).first().click();
   await page.goto(BASE);
   await until(() => visible(page, "本人の投稿"), "その人の投稿まで消えた", 15_000);
@@ -3023,6 +3030,7 @@ test("あとで知らせる：選んだ時刻になると、その投稿が通�
   await page.goto(`${BASE}/thread/${post.id}`);
   await until(() => visible(page, "あとで読みたい長い話"), "投稿が開けない", 15_000);
   await page.getByLabel("その他の操作").first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("あとで知らせる", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("1 時間後", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, /に知らせます$/), "リマインダーを付けた知らせが出ない");
@@ -4966,7 +4974,7 @@ test("下のメニュー：5 つのタブ（マイページで自分のプロフ
   return page;
 });
 
-test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub、あなたとのつながり・のろしの記録・よくもらうスタンプ。名刺のうらは QR", async () => {
+test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub・のろしの記録。つながりのカード・よくもらうスタンプは出さない。名刺のうらは QR", async () => {
   const me = user("e2e-card-me");
   const friend = user("e2e-card-friend");
   const both = user("e2e-card-both");
@@ -5018,12 +5026,12 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   // 4 名刺の色：よく話すことの札などが、その人の色（ラベンダー）で塗られる
   const hasLavender = await page.evaluate(() => [...document.querySelectorAll("*")].some((n) => getComputedStyle(n).backgroundColor === "rgb(240, 234, 254)" || getComputedStyle(n).color === "rgb(138, 99, 240)"));
   if (!hasLavender) throw new Error("名刺の色（ラベンダー）がどこにも使われていない");
-  // 5 あなたとのつながり
-  await until(() => visible(page, "相互フォロー"), "つながりに相互フォローが出ない");
-  await until(() => visible(page, "はじめてのやりとり"), "はじめてのやりとりが出ない");
-  if (!(await visible(page, "をどちらもフォロー"))) throw new Error("どちらもフォローしている人が出ない");
-  // 7 のろしの記録・9 よくもらうスタンプ
+  // フォローの関係は名前の下の札だけ（あなたとのつながりのカードは出さない）
+  await until(() => visible(page, "フォローされています"), "フォローされていることが出ない");
+  if ((await visible(page, "あなたとのつながり")) || (await visible(page, "はじめてのやりとり"))) throw new Error("あなたとのつながりのカードが残っている");
+  // 7 のろしの記録（よくもらうスタンプは出さない）
   if (!(await visible(page, "のろしの記録"))) throw new Error("のろしの記録が出ない");
+  if (await visible(page, "よくもらうスタンプ")) throw new Error("よくもらうスタンプが残っている");
   // 10 名刺のうら
   await page.getByLabel("名刺を裏返して QR コードを見る").filter({ visible: true }).first().click();
   const backShown = async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0;
@@ -5058,7 +5066,7 @@ test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、�
   }, "押してもフォローしない");
   await until(() => visible(page, "に名刺を交換しています"), "会った日が残らない");
   await page.getByRole("button", { name: /のプロフィールを見る$/ }).click();
-  await until(() => visible(page, "名刺を交換した日"), "つながりに名刺を交換した日が出ない", 15_000);
+  await until(() => visible(page, /^名刺を交換した日 /), "プロフィールに名刺を交換した日が出ない", 15_000);
   // 自分の名刺も見せる → マイページの名刺がうらになり、交換の QR
   await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
   await page.getByRole("button", { name: "自分の名刺も見せる" }).click();

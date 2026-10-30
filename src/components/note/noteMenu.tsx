@@ -8,7 +8,6 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
-import { openUrl } from "@/lib/openUrl";
 import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
@@ -72,7 +71,6 @@ export function openMuteMenu(pubkey: string, name: string) {
       label: span.label,
       icon: span.seconds ? ("clock" as const) : ("mute" as const),
       tone: span.seconds ? undefined : ("hot" as const),
-      hint: span.seconds ? "過ぎたら自動で解除します" : "自分で解除するまで",
       onPress: () => {
         mute(pubkey, span.seconds ? Math.floor(Date.now() / 1000) + span.seconds : undefined);
         toast(span.seconds ? `${span.label} ミュートしました` : "ミュートしました");
@@ -127,6 +125,10 @@ export function openRepostMenu(event: NDKEvent) {
   });
 }
 
+/**
+ * 投稿の「⋯」・長押しのメニュー。よく使うものだけを上に並べ（6 つまで）、ほかは「共有・コピー」「そのほか」の奥に入れる。
+ * 返信・リポスト・リアクションは投稿の下のボタンにあるので、ここには出さない
+ */
 export function openNoteMenu(event: NDKEvent, authorName: string) {
   const me = useAccount.getState().pubkey;
   const canSign = !!ndk.signer;
@@ -135,33 +137,10 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
   const items: SheetItem[] = [];
 
   if (canSign) {
-    items.push(
-      {
-        label: "返信",
-        icon: "reply",
-        onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }),
-      },
-      { label: "リポスト・引用", icon: "repost", onPress: () => openRepostMenu(event) },
-      {
-        label: "DM で送る",
-        icon: "send",
-        hint: "この投稿を会話に送ります。相手の DM では中身ごとカードで出ます",
-        onPress: () => shareToDm(event),
-      },
-      { label: "絵文字でリアクション", icon: "smile", hint: "投稿の下の ＋ からも選べます", onPress: () => openReactionPicker(event) },
-    );
-    if (event.kind === 1)
-      items.push({
-        label: "Kemuri で紹介",
-        icon: "flame",
-        hint: "この投稿のカードを載せた Kemuri（24 時間で消える）",
-        onPress: () => router.push({ pathname: "/story-new", params: { quote: event.id } }),
-      });
     const saved = isBookmarked(event.id);
     items.push({
       label: saved ? "ブックマークを外す" : "ブックマーク",
       icon: "bookmark",
-      hint: saved ? undefined : "メニューの「ブックマーク」から見られます",
       onPress: () => {
         feedback.pop(!saved);
         runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました");
@@ -179,54 +158,55 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       });
     }
   }
-  // あとで知らせる（その時刻に「通知」に出す。署名は要らない）
-  if (me) items.push(remindItem(event));
-  items.push({
-    label: "反応した人を見る",
-    icon: "heart",
-    hint: "いいね・リポスト・引用・Zap した人",
-    onPress: () => router.push(`/reactions/${event.id}`),
-  });
-  items.push({
-    label: "会話マップで見る",
-    icon: "map",
-    hint: "返信のつながりを木の形で",
-    onPress: () => router.push(`/map/${event.id}`),
-  });
-  items.push({
-    label: "のろしの広がりを見る",
-    icon: "flame",
-    hint: "リポスト・引用で、誰から誰へ伝わったか",
-    onPress: () => router.push(`/spread/${event.id}`),
-  });
-  items.push({
-    label: "翻訳する",
-    icon: "translate",
-    hint: "ブラウザが訳せるときはその場で、できないときは Google 翻訳を開きます",
-    onPress: () => void translateNote(event.id, event.content),
-  });
-  items.push(
-    {
-      label: "本文をコピー",
-      icon: "copy",
+  items.push({ label: "共有・コピー", icon: "share", onPress: () => openShareMenu(event) });
+  if (!mine)
+    items.push({
+      label: "翻訳する",
+      icon: "translate",
+      onPress: () => void translateNote(event.id, event.content),
+    });
+  if (mine && canSign && event.kind === NDKKind.Text)
+    items.push({ label: "書き直す", icon: "edit", onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }) });
+  if (!mine) {
+    items.push({
+      label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
+      icon: "mute",
+      tone: muted ? "fg" : "hot",
       onPress: () => {
-        Clipboard.setStringAsync(event.content).then(() => toast("本文をコピーしました"));
+        if (!muted) return openMuteMenu(event.pubkey, authorName);
+        unmute(event.pubkey)
+          .then(() => toast("ミュートを解除しました"))
+          .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
       },
-    },
+    });
+    if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
+  }
+  if (mine && canSign) {
+    items.push({
+      label: "この投稿を削除",
+      icon: "trash",
+      tone: "hot",
+      onPress: () =>
+        Alert.alert("投稿を削除しますか？", "削除の依頼を送ります。リレーによっては残ることがあります。", [
+          { text: "やめる", style: "cancel" },
+          { text: "削除", style: "destructive", onPress: () => runAction(() => deleteNote(event), "削除しました") },
+        ]),
+    });
+  }
+  items.push({ label: "そのほか…", icon: "more", onPress: () => openNoteMoreMenu(event, authorName) });
+
+  openSheet({ title: authorName, items });
+}
+
+/** 「共有・コピー」：リンク・本文・DM・Kemuri */
+function openShareMenu(event: NDKEvent) {
+  const canSign = !!ndk.signer;
+  const items: SheetItem[] = [
     {
       label: "リンクをコピー",
       icon: "link",
-      hint: "njump.me のリンク（Nostr を使っていない人にも見られます）",
       onPress: () => {
         Clipboard.setStringAsync(noteLink(event)).then(() => toast("リンクをコピーしました"));
-      },
-    },
-    {
-      label: "nostr: 参照をコピー",
-      icon: "at",
-      hint: "ほかの Nostr アプリに貼り付けて引用できます",
-      onPress: () => {
-        Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast("コピーしました"));
       },
     },
     {
@@ -237,57 +217,45 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         shareText(url, url);
       },
     },
+  ];
+  if (canSign) items.push({ label: "DM で送る", icon: "send", onPress: () => shareToDm(event) });
+  if (canSign && event.kind === NDKKind.Text)
+    items.push({
+      label: "Kemuri で紹介",
+      icon: "flame",
+      onPress: () => router.push({ pathname: "/story-new", params: { quote: event.id } }),
+    });
+  items.push(
     {
-      label: "翻訳",
-      icon: "globe",
-      hint: "Google 翻訳で開きます",
-      onPress: () =>
-        openUrl(`https://translate.google.com/?sl=auto&tl=ja&op=translate&text=${encodeURIComponent(event.content.slice(0, 4000))}`),
+      label: "本文をコピー",
+      icon: "copy",
+      onPress: () => {
+        Clipboard.setStringAsync(event.content).then(() => toast("本文をコピーしました"));
+      },
+    },
+    {
+      label: "nostr: 参照をコピー",
+      icon: "at",
+      onPress: () => {
+        Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast("コピーしました"));
+      },
     },
   );
-  // 会話の通知を切る（自分の投稿がたくさん反応をもらっているときなど）。ログインしているときだけ
-  if (me) items.push(threadMuteItem(event));
-  if (!mine) {
-    items.push(
-      { label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) },
-      {
-        label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
-        icon: "mute",
-        tone: muted ? "fg" : "hot",
-        hint: muted ? "ミュート一覧（NIP-51）に入っていれば、そこからも外します" : "この人の投稿と通知を隠します（この端末だけ。期間を選べます）",
-        onPress: () => {
-          if (!muted) return openMuteMenu(event.pubkey, authorName);
-          unmute(event.pubkey)
-            .then(() => toast("ミュートを解除しました"))
-            .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
-        },
-      },
-    );
-    if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
-  }
-  if (mine && canSign && event.kind === NDKKind.Text) {
-    items.push({
-      label: "書き直す",
-      icon: "edit",
-      hint: "新しく上げ直して、この投稿を消します（Nostr の投稿は直せないため）",
-      onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }),
-    });
-  }
-  if (mine && canSign) {
-    items.push({
-      label: "この投稿を削除",
-      icon: "trash",
-      tone: "hot",
-      hint: "削除の依頼を送ります。リレーによっては残ることがあります",
-      onPress: () =>
-        Alert.alert("投稿を削除しますか？", "取り消せません。", [
-          { text: "やめる", style: "cancel" },
-          { text: "削除", style: "destructive", onPress: () => runAction(() => deleteNote(event), "削除しました") },
-        ]),
-    });
-  }
+  openSheet({ title: "共有・コピー", items });
+}
 
-  openSheet({ title: authorName, items });
+/** 「そのほか」：反応した人・会話のつながり・あとで知らせる・会話の通知 */
+function openNoteMoreMenu(event: NDKEvent, authorName: string) {
+  const me = useAccount.getState().pubkey;
+  const items: SheetItem[] = [
+    { label: "反応した人を見る", icon: "heart", onPress: () => router.push(`/reactions/${event.id}`) },
+    { label: "会話マップで見る", icon: "map", onPress: () => router.push(`/map/${event.id}`) },
+    { label: "のろしの広がりを見る", icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
+  ];
+  // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
+  if (me) items.push(remindItem(event), threadMuteItem(event));
+  if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  openSheet({ title: "そのほか", items });
 }
 
 const REPORT_REASONS: { id: ReportReason; label: string }[] = [

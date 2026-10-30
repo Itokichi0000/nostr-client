@@ -74,7 +74,7 @@ function MyProfile({ pubkey, cardBack }: { pubkey: string; cardBack: boolean }) 
           cardBack={cardBack}
           actions={
             <>
-              <Button size="sm" icon="edit" label="編集" onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+              <Button icon="edit" label="プロフィールを編集" style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
               <ProfileIconButton icon="share" label="プロフィールを共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
             </>
           }
