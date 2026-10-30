@@ -75,6 +75,7 @@ function Shell() {
             <Stack.Screen name="footprints" />
             <Stack.Screen name="article/[naddr]" />
             <Stack.Screen name="qr/[pubkey]" />
+            <Stack.Screen name="meet/[npub]" />
             <Stack.Screen name="account-add" />
             <Stack.Screen name="reactions/[id]" />
             <Stack.Screen name="spread/[id]" />

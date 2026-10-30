@@ -47,6 +47,7 @@ import { forgetBadges } from "@/nostr/badges";
 import { clearSearchHistory } from "@/lib/searchHistory";
 import { forgetHashtags } from "@/lib/hashtagHistory";
 import { forgetReminders } from "@/nostr/reminders";
+import { forgetMeetings } from "@/lib/meetings";
 import { forgetPersonNotes } from "@/lib/personNotes";
 import { useMuteUntil } from "@/nostr/mute";
 import { untilText } from "@/components/SendTimePicker";
@@ -513,6 +514,7 @@ export default function SettingsScreen() {
           forgetBadges(pubkey);
           forgetFootprints(pubkey);
           forgetPersonNotes(pubkey);
+          forgetMeetings(pubkey);
           forgetReminders(pubkey);
           // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
           await NDKBiometricKeySigner.forget(pubkey);
@@ -540,6 +542,7 @@ export default function SettingsScreen() {
             forgetBadges(me);
             forgetFootprints(me);
             forgetPersonNotes(me);
+            forgetMeetings(me);
             forgetReminders(me);
             // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
             await NDKBiometricKeySigner.forget(me);

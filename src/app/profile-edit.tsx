@@ -18,6 +18,7 @@ import { SkeletonRows } from "@/components/Placeholders";
 import { BadgeShelf } from "@/components/profileEdit/BadgeShelf";
 import { EditHeader } from "@/components/profileEdit/EditHeader";
 import { Card, Field, type FieldStatus } from "@/components/profileEdit/Field";
+import { IdentityEditor } from "@/components/profileEdit/IdentityEditor";
 import { ProfilePreview } from "@/components/profileEdit/ProfilePreview";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -26,6 +27,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
+import { CARD_COLOR_KEY, cardColorOf } from "@/lib/cardColor";
 import { feedback } from "@/lib/feedback";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { goBack } from "@/lib/nav";
@@ -40,6 +42,7 @@ import { useNip05 } from "@/nostr/nip05";
 import { verified } from "@/nostr/sigQueue";
 import { signAndPublishReplaceable } from "@/nostr/signers";
 import { zapProviderPubkey } from "@/nostr/wallet";
+import { ACCENTS, type AccentId } from "@/theme/themes";
 
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -120,6 +123,9 @@ export default function ProfileEditScreen() {
   const [initialBday, setInitialBday] = useState({ month: "", day: "", year: "" });
   const [bot, setBot] = useState(false);
   const [initialBot, setInitialBot] = useState(false);
+  // 名刺の色（Noroshi だけの項目 noroshi_color。null は設定の色のまま）
+  const [cardColor, setCardColor] = useState<AccentId | null>(null);
+  const [initialCardColor, setInitialCardColor] = useState<AccentId | null>(null);
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
   const [mode, setMode] = useState<Mode>("edit");
@@ -184,6 +190,8 @@ export default function ProfileEditScreen() {
         setInitialBday(bt);
         setBot(isBot(content.bot));
         setInitialBot(isBot(content.bot));
+        setCardColor(cardColorOf(content));
+        setInitialCardColor(cardColorOf(content));
       })
       .catch(() => {
         if (alive) {
@@ -219,7 +227,7 @@ export default function ProfileEditScreen() {
   const bdayChanged = bday.month !== initialBday.month || bday.day !== initialBday.day || bday.year !== initialBday.year;
 
   const fieldsChanged = KEYS.some((k) => val(k).trim() !== (initial[k] ?? "").trim());
-  const profileChanged = fieldsChanged || bdayChanged || bot !== initialBot;
+  const profileChanged = fieldsChanged || bdayChanged || bot !== initialBot || cardColor !== initialCardColor;
   const dirty = profileChanged || badgesChanged;
 
   const nip05Status = useNip05Status(me ?? "", val("nip05"));
@@ -307,6 +315,8 @@ export default function ProfileEditScreen() {
         else delete next.birthday;
         if (bot) next.bot = true;
         else delete next.bot;
+        if (cardColor) next[CARD_COLOR_KEY] = cardColor;
+        else delete next[CARD_COLOR_KEY];
 
         const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags, pubkey: me });
         await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
@@ -508,6 +518,45 @@ export default function ProfileEditScreen() {
                       </View>
                       <SwitchFace on={bot} />
                     </Pressable>
+                  </Card>
+
+                  <Card title="名刺の色" icon="sliders">
+                    <Txt tone="sub" className="text-[12px] leading-[18px]">
+                      プロフィールの名刺（ボタン・輪・QR コード）をこの色で塗ります。Noroshi で見た人に伝わります（ほかのアプリでは変わりません）
+                    </Txt>
+                    <View className="flex-row flex-wrap gap-[10px]">
+                      {[{ id: null, label: "なし", light: null }, ...ACCENTS].map((a) => {
+                        const on = cardColor === a.id;
+                        return (
+                          <Pressable
+                            key={a.id ?? "none"}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: on }}
+                            aria-checked={on}
+                            accessibilityLabel={`名刺の色：${a.label}`}
+                            onPress={() => {
+                              feedback.tap();
+                              setCardColor(a.id);
+                            }}
+                            className="items-center gap-[4px]"
+                          >
+                            <View
+                              className={`h-[40px] w-[40px] items-center justify-center rounded-full border-2 ${on ? "border-fg" : "border-line"}`}
+                              style={{ backgroundColor: a.light ? a.light.accent : "transparent" }}
+                            >
+                              {on ? <Icon name="check" size={18} tone={a.light ? "panel" : "fg"} weight={3} /> : null}
+                            </View>
+                            <Txt tone={on ? "fg" : "sub"} className="text-[11px] font-bold">
+                              {a.label}
+                            </Txt>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </Card>
+
+                  <Card title="GitHub とのつながり" icon="check">
+                    <IdentityEditor pubkey={me} />
                   </Card>
 
                   <Card title="バッジ" icon="award">

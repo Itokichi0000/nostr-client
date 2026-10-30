@@ -1795,6 +1795,55 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 【要確認】：ホーム画面・Android のテーマアイコン・通知の小さなアイコンで、絵が見分けられるか（小さいと細かいところがつぶれる）。アイコンが替わるのは、アプリを作り直して入れ直したあと（Mac アプリは `bash desktop/update.sh`）
 
+### 10-67. 下のメニューを 5 つに・マイページ（2026-10-30、ブランチ `claude/hopeful-tesla-pe9wa8`）
+
+本人の依頼「投稿ボタンはホームでもうちょい上に。代わりに自分のアカウントページに飛べるボタンを。細かい設定の場所は変えよう」。見本の画像を出して承認をもらった。設定の入り口はマイページの右上だけ（本人の選択）、投稿のボタンはホームとマイページ（本人の選択）。内容は README の「下のメニューを 5 つにした・マイページ」。ライブラリは足していない。
+
+- タブ：`(tabs)/_layout.tsx` に `profile`（`app/(tabs)/profile.tsx`、マイページ）を足した。`me` はメニュー（機能の一覧）。並びの初めは `DEFAULT_TAB_ORDER`（ホーム・通知・DM・メニュー・マイページ）。前の版の 4 つの並びは `prefs.ts` の merge がマイページを足して引き継ぐ
+- 投稿のボタン：`components/ComposeFab.tsx`（`FlameButton`・`ComposeFab`・`useHideOnScroll`）。画面のいちばん外の View に置く。広い画面では出さない
+- アカウントの切り替え：マイページの見出しの名前と、マイページのタブの長押し（TabBar の `finish`）
+- パソコンの左のメニューの「マイページ」は `/profile`
+
+同じ不具合を作らないための決まり：
+
+- 投稿のボタンを置く画面を足すときは、その画面に `<ComposeFab />` を置く（TabBar には置かない）。一覧があれば `useHideOnScroll` の値を `hidden` に渡す
+- 浮かせたボタンの動きは、iPhone・Android は React Native の Animated（useNativeDriver）、Web は CSS の transition（いつも見えている部品なので、Web で JavaScript の毎フレームの動きにしない）
+- タブを足す・減らすときは、`TabBar.tsx` の `TABS`・`prefs.ts` の `DEFAULT_TAB_ORDER` と前の並びの引き継ぎ・`Toast.tsx` の `TAB_ROUTES` をそろえる
+- 自動の確認「下のメニュー：5 つのタブ…」で、並び・浮かせたボタン（沈む・出る・下のメニューに重ならない）・マイページの設定・メニューに設定がないこと・前の版の並びの引き継ぎを見る
+
+【要確認】：
+
+- iPhone で、浮かせた投稿のボタンが下のメニュー・ホームのインジケーターに重ならないか。読み進めると沈む動きが気にならないか
+- 5 つのタブで、小さな iPhone（375 の幅）でも名前（マイページ）が切れずに読めるか
+
+### 10-68. プロフィールを名刺の形に（2026-10-30、ブランチ `claude/hopeful-tesla-pe9wa8`）
+
+本人の依頼「各アカウントのプロフの表示の仕方を工夫したい」。案を 3 つ（Instagram 型・名刺型・X 型）画像で出し、本人が名刺型（B）を選んだ。広げる案 12 個から本人が選んだもの（本人の確かめ・よく話すこと・名刺の色・あなたとのつながり・のろしの記録・スタンプ棚・名刺のうら・名刺を交換）を作った。ハイライト（Kemuri をカテゴリごとに残す）は本人の判断で見送り。内容は README の「プロフィールを名刺の形にした」。ライブラリは足していない。
+
+- 名刺の部品は `components/profile/`（`CardParts.tsx`：よく話すこと・つながり・のろしの記録・スタンプ棚・本人の確かめ、`CardBack.tsx`：名刺のうら・裏返す動き）。名刺のおもては `ProfileView.tsx` の `ProfileHeader`
+- 名刺の色：`lib/cardColor.ts`（kind 0 の `noroshi_color`、アクセントの色の id だけ受け付ける）。塗るのは `theme/ThemeProvider.tsx` の `AccentScope`（中の className の色も useTheme() の色も替わる）
+- 本人の確かめ：`nostr/identities.ts`（NIP-39 は kind 10011 の i タグ。古い kind 0 の i タグは読まない）。編集は `components/profileEdit/IdentityEditor.tsx`
+- やりとり：`nostr/interactions.ts`（片方向 300 件まで、10 分おぼえる）。星座の自分の反応も 10 分おぼえる（`constellation.ts` の `lastMine`）
+- 名刺の交換：`app/meet/[npub].tsx`、会った日は `lib/meetings.ts`（ログアウトで `forgetMeetings`）
+- タグの画面（`app/tag/[tag].tsx`）は `author` を渡すと、その人の投稿だけ
+
+同じ不具合を作らないための決まり：
+
+- 他人が書いた「つながり」（NIP-39）は、外から確かめられたものだけに ✓ を付ける。確かめて合わなかったものは出さない（なりすましの申告を本人のものに見せない）。通信できずに確かめられなかったものは ✓ なしの申告として出す（`verifyIdentity` の null）。確かめに行く先は GitHub の API と、その Mastodon のサーバーだけ（`fetchNoRedirect`・`timeoutSignal`・256KB まで）
+- 自分のつながりを公開する前に、証明を読んで確かめる（確かめられないものは公開しない）
+- 名刺の交換の画面は、開いただけでフォロー・記録をしない（知らない人のリンク・QR で勝手にフォローさせない）
+- プロフィールを開くたびに重い問い合わせをしない：のろしの記録は 20 週・3 回まで（`useDiary(pubkey, days, maxPages)`）、やりとりと星座は 10 分おぼえる。数えるだけの購読は `skipVerification`・`dontSaveToCache`
+- 名刺の色で塗るのは `AccentScope` の中だけ。色を直に書かない（`bg-accent`・`text-accent`・`useTheme().colors.accent`）
+- 自動の確認に「プロフィールの名刺：…」「名刺を交換：…」「プロフィールの編集：名刺の色…GitHub…」を足した。GitHub の API は `page.route` でまねる
+
+【要確認】：
+
+- iPhone のカメラで交換の QR（`satsosnostr://meet/…`）を読んで、Noroshi が開くか。Android（Google レンズ）でも開くか。Noroshi を入れていない人が読むと開けない（ふつうの QR に切り替えて見せる）
+- 名刺が裏返る動き（横に縮めて入れ替える）が iPhone でなめらかか
+- 実際の GitHub の gist で ✓ が付くか（作業環境からは GitHub の API につながらず、まねで確かめた）。GitHub の API は 1 時間に 60 回までなので、多くの人のプロフィールを続けて開くと確かめられないことがある（そのときは ✓ なしの申告として出す）
+- 「はじめてのやりとり」が実際のアカウントで納得のいく日になるか（片方向 300 件までさかのぼる）
+
+
 ---
 
 ## 付録A 画面の見本（HTML）

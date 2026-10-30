@@ -82,7 +82,7 @@ function SideNav({ width }: { width: number }) {
     { path: "/highlights", label: "ハイライト", icon: "trending" },
     { path: "/web", label: "Web", icon: "globe" },
     { path: "/saved", label: "ブックマーク", icon: "bookmark" },
-    { path: "/me", label: "マイページ", icon: "avatar" },
+    { path: "/profile", label: "マイページ", icon: "avatar" },
     { path: "/settings", label: "設定", icon: "gear" },
   ];
   // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる

@@ -1,75 +1,19 @@
-// スマホのメニュー（下の「メニュー」タブ）。上に自分のプロフィールのカード、その下に機能を分けて
-// 一覧で並べる。行ごとに色の違うアイコン・名前・ひとことの説明を出し、名前だけでわからない機能（星座など）も見分けられるようにする
-import { useProfileValue } from "@nostr-dev-kit/react";
+// スマホのメニュー（下の「メニュー」タブ）。機能を分けて一覧で並べる（自分のプロフィール・編集・QR コード・設定は「マイページ」タブ）。
+// 行ごとに色の違うアイコン・名前・ひとことの説明を出し、名前だけでわからない機能（星座など）も見分けられるようにする
 import { router } from "expo-router";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { MOTION, RowPress, Squish } from "@/components/motion";
+import { RowPress } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { displayName, shortNpub } from "@/lib/format";
-import { useAccount, useAccounts, useCanSign, useSignerMode } from "@/nostr/account";
+import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
-import { useTheme } from "@/theme/ThemeProvider";
 import { MENU_SECTIONS } from "./menuItems";
-
-function ProfileCard({ pubkey }: { pubkey: string }) {
-  const profile = useProfileValue(pubkey);
-  const mode = useSignerMode();
-  const name = displayName(profile, pubkey);
-  const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.replace(/^_@/, "") : "";
-  return (
-    <View className="mx-[14px] gap-[14px] rounded-[24px] border border-line bg-panel px-[16px] pb-[14px] pt-[16px]">
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={`${name} のプロフィールと投稿を見る`}
-        onPress={() => router.push(`/user/${pubkey}`)}
-        className="flex-row items-center gap-[14px]"
-        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-      >
-        <Avatar pubkey={pubkey} size={64} border="accent" />
-        <View className="flex-1 gap-[3px]">
-          <Txt round className="text-[20px]" numberOfLines={1}>
-            {name}
-          </Txt>
-          <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
-            {nip05 || shortNpub(pubkey)}
-          </Txt>
-          <Txt tone="accent" className="text-[13px] font-bold">
-            プロフィールと投稿を見る ›
-          </Txt>
-        </View>
-      </Pressable>
-      <View className="flex-row gap-[8px]">
-        <CardAction icon="edit" label="編集" onPress={mode === "readonly" ? explainReadonly : () => router.push("/profile-edit")} />
-        <CardAction icon="qr" label="QR コード" onPress={() => router.push(`/qr/${pubkey}`)} />
-        <CardAction icon="gear" label="設定" onPress={() => router.push("/settings")} />
-      </View>
-    </View>
-  );
-}
-
-function CardAction({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <Squish
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      to={MOTION.press}
-      style={{ flex: 1 }}
-      faceStyle={({ pressed }) => ({ height: 64, alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 16, backgroundColor: pressed ? colors.line : colors.chip })}
-    >
-      <Icon name={icon} size={21} tone="accent" />
-      <Txt className="text-[12.5px] font-bold">{label}</Txt>
-    </Squish>
-  );
-}
 
 /** 色の地に白い線のアイコン（iPhone の設定と同じ見せ方。機能ごとに色を変えて見分けやすくする） */
 function IconBadge({ icon, color }: { icon: IconName; color: string }) {
@@ -181,7 +125,6 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   return (
     <ScrollView className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 20 }}>
       <SignerBanner />
-      <ProfileCard pubkey={pubkey} />
       {MENU_SECTIONS.map((section) => (
         <Section key={section.title} title={section.title}>
           {section.items.map((item, i) => {

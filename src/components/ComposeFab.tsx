@@ -1,0 +1,121 @@
+// ホームとマイページの右下に浮かせる、炎の投稿ボタン。下のメニュー（TabBar）の少し上に置く。
+// 下へ読み進めているあいだは小さく沈めて本文を隠さず、上へ戻すとまた出す
+import { router } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Animated, Platform, View, type ViewStyle } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
+
+import { useWide } from "@/hooks/useWide";
+import { feedback } from "@/lib/feedback";
+import { useCanSign } from "@/nostr/account";
+import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
+import { Icon } from "./icons/Icon";
+import { MOTION, Squish } from "./motion";
+import { explainReadonly } from "./note/noteMenu";
+
+/** 炎の形の投稿ボタン（アクセントの色のグラデーションの丸） */
+export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
+  const { colors } = useTheme();
+  return (
+    <Squish
+      accessibilityRole="button"
+      accessibilityLabel="投稿する（のろしを上げる）"
+      to={MOTION.pressIcon}
+      onPress={() => {
+        feedback.press();
+        onPress();
+      }}
+      style={{ width: size, height: size }}
+      faceStyle={({ pressed }) => ({
+        borderRadius: size / 2,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? colors.deep : colors.accent,
+        // Misskey の投稿ボタンと同じ、アクセントの色のグラデーションの丸
+        experimental_backgroundImage: `linear-gradient(135deg, ${colors.accent}, ${colors.deep})`,
+        boxShadow: `0 ${pressed ? 3 : 6}px ${pressed ? 10 : 18}px ${withAlpha(colors.accent, 0.45)}`,
+      })}
+    >
+      <Icon name="flame" size={size * 0.5} tone="panel" />
+    </Squish>
+  );
+}
+
+/** 沈めたときの大きさ・下へずらす量 */
+const SUNK = { scale: 0.4, y: 40 };
+
+/**
+ * 右下に浮かせる投稿ボタン。画面のいちばん外の View の中に置く（position: absolute）。
+ * 広い画面（左のメニューに投稿ボタンがある）では出さない。
+ * 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる）
+ */
+export function ComposeFab({ hidden = false }: { hidden?: boolean }) {
+  const { wide } = useWide();
+  const canSign = useCanSign();
+  const reduced = useReducedMotion();
+  const [v] = useState(() => new Animated.Value(hidden ? 0 : 1));
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    Animated.timing(v, { toValue: hidden ? 0 : 1, duration: reduced ? 0 : hidden ? 160 : 260, useNativeDriver: true }).start();
+  }, [hidden, reduced, v]);
+  if (wide) return null;
+
+  const button = <FlameButton onPress={canSign ? () => router.push("/compose") : explainReadonly} />;
+  const place: ViewStyle = { position: "absolute", right: 16, bottom: 16 };
+  // Web 版（Mac アプリも）はブラウザの CSS の transition で動かす（いつも見えている部品なので、JavaScript で毎フレーム動かさない）
+  if (Platform.OS === "web")
+    return (
+      <View
+        pointerEvents={hidden ? "none" : "box-none"}
+        style={
+          {
+            ...place,
+            opacity: hidden ? 0 : 1,
+            transform: [{ translateY: hidden ? SUNK.y : 0 }, { scale: hidden ? SUNK.scale : 1 }],
+            transitionProperty: reduced ? undefined : "opacity, transform",
+            transitionDuration: hidden ? "160ms" : "260ms",
+            transitionTimingFunction: hidden ? "ease-in" : "cubic-bezier(0.34, 1.45, 0.64, 1)",
+          } as unknown as ViewStyle
+        }
+      >
+        {button}
+      </View>
+    );
+  return (
+    <Animated.View
+      pointerEvents={hidden ? "none" : "box-none"}
+      style={[
+        place,
+        {
+          opacity: v,
+          transform: [
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [SUNK.y, 0] }) },
+            { scale: v.interpolate({ inputRange: [0, 1], outputRange: [SUNK.scale, 1] }) },
+          ],
+        },
+      ]}
+    >
+      {button}
+    </Animated.View>
+  );
+}
+
+/** 一覧の位置（上からの y）を渡すと、下へ読み進めているあいだ true を返す。先頭近く・上へ戻したときは false */
+export function useHideOnScroll(): [boolean, (y: number) => void] {
+  const [hidden, setHidden] = useState(false);
+  const last = useRef(0);
+  const onScroll = useCallback((y: number) => {
+    if (y < 80) {
+      last.current = y;
+      setHidden(false);
+      return;
+    }
+    const dy = y - last.current;
+    // 少しの揺れでは変えない
+    if (Math.abs(dy) < 8) return;
+    last.current = y;
+    setHidden(dy > 0);
+  }, []);
+  return [hidden, onScroll];
+}

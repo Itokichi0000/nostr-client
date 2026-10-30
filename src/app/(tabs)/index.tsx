@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { ComposeFab, useHideOnScroll } from "@/components/ComposeFab";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
@@ -308,7 +309,17 @@ export default function FeedScreen() {
 
   // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
   const [compact, setCompact] = useState(false);
-  const onScrolled = useCallback((y: number) => setCompact((c) => (c ? y > 24 : y > 90)), []);
+  // 投稿のボタンは、下へ読み進めているあいだ沈める
+  const [fabHidden, fabScrolled] = useHideOnScroll();
+  const onScrolled = useCallback(
+    (y: number) => {
+      setCompact((c) => (c ? y > 24 : y > 90));
+      fabScrolled(y);
+    },
+    [fabScrolled],
+  );
+  // フィードを替えたら（新しい一覧は先頭から）、投稿のボタンをまた出す
+  useEffect(() => fabScrolled(0), [feed, fabScrolled]);
 
   return (
     <View className="flex-1 bg-panel">
@@ -392,6 +403,8 @@ export default function FeedScreen() {
         />
       )}
       </FeedSwipe>
+      {/* 広場では出さない（右下の「話す」・返信の欄と重なる。広場は「広場で話す」から投稿する） */}
+      {plaza ? null : <ComposeFab hidden={fabHidden} />}
     </View>
   );
 }

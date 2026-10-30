@@ -597,7 +597,7 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   });
   await page.reload();
   await until(() => visible(page, "ログインを読み込めませんでした"), "署名者を読み込めなかったことを知らせない", 15_000);
-  await page.goto(`${BASE}/me`);
+  await page.goto(`${BASE}/profile`);
   await until(() => visible(page, "ログインを読み込めませんでした"), "マイページでも知らせない");
   // 署名が要るボタンも出ていて、押すとわけを出す
   await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).first().click();
@@ -697,8 +697,9 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
   // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
-  for (const label of ["編集", "ブックマーク"])
-    await until(async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0, `マイページに「${label}」が出ていない`);
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに「ブックマーク」が出ていない");
+  await page.goto(`${BASE}/profile`);
+  await until(async () => (await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).count()) > 0, "マイページに「編集」が出ていない");
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
   return page;
@@ -711,11 +712,10 @@ test("投稿して、メニューから削除できる（確認が出る）", as
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill(text);
   await page.getByText("のろしを上げる").last().click();
-  // メニューの「プロフィールと投稿を見る」から自分の投稿を開く
-  await page.goto(`${BASE}/me`);
-  await page.getByLabel(/のプロフィールと投稿を見る$/).first().click();
+  // 下の「マイページ」から自分の投稿を開く
+  await page.getByRole("tab", { name: /^マイページ/ }).last().click();
   await until(() => visible(page, text), "投稿が自分のプロフィールに出ない");
-  await page.getByLabel("その他の操作").first().click();
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
   await page.getByText("この投稿を削除").click();
   await until(async () => !(await visible(page, text)), "削除しても消えない");
   if (!page.dialogs.some((d) => d.includes("投稿を削除しますか"))) throw new Error("削除の確認が出なかった");
@@ -1509,9 +1509,10 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   // 下のメニューの並べ替え：となりのタブの上に来るたびにカチッ、置いたらコトッ
   await goInApp(page, "/");
   const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
-  await tab("通知").waitFor();
+  // 左に 2 つ以上タブがあるもの（DM は左から 3 つ目）を、左へ 2 つ分動かす
+  await tab("DM").waitFor();
   await reset();
-  const tb = await tab("通知").boundingBox();
+  const tb = await tab("DM").boundingBox();
   const [cx, cy] = [tb.x + tb.width / 2, tb.y + tb.height / 2];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
@@ -1705,7 +1706,13 @@ test("新しく作ったアカウントで、そのまま投稿・いいね・�
   await page.goto(`${BASE}/user/${friend.pk}`);
   await unlock();
   await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
-  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  // プロフィールの名刺（つながり・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから長押しする
+  // （長押しのあいだに位置がずれると、ふつうの押すになってピッカーが開く）
+  const likeButton = page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first();
+  await likeButton.scrollIntoViewIfNeeded();
+  await sleep(1500);
+  await likeButton.scrollIntoViewIfNeeded();
+  await likeButton.click({ delay: 800 });
   await sleep(300);
   await unlock();
   await until(async () => (await query({ kinds: [7], authors: [pk], "#e": [hello.id] })).length > 0, "新しいアカウントでいいねできない");
@@ -4256,6 +4263,11 @@ test("投稿画面を開いているあいだに新着が届いても、戻っ�
     await page.mouse.move(w > 900 ? 600 : 195, 500);
     await page.mouse.wheel(0, 1400);
     await sleep(1000);
+    // スマホの幅では、下へ読み進めると投稿のボタンが沈むので、少し上へ戻して出す
+    if (w < 900) {
+      await page.mouse.wheel(0, -120);
+      await sleep(800);
+    }
     // いちばん上に見えている投稿
     const topText = async () =>
       page.evaluate(() => {
@@ -4527,7 +4539,7 @@ test("小さな iPhone の幅：メニューから機能を開け、設定はま
   for (let i = 1; i <= 4; i++) parent = await publish(i % 2 ? friend : me, { kind: 1, created_at: now() - 60 + i, content: `返信 ${i}`, tags: [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", me.pk]] });
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/me`);
-  await until(() => visible(page, "プロフィールと投稿を見る ›"), "メニューにプロフィールのカードが出ない");
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューが出ない");
   for (const label of ["グループ", "おすすめの人", "ブックマーク", "足あと", "星座"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   // ほかの場所から開けるもの・やめた機能は、メニューに並べない
@@ -4827,21 +4839,72 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   return page;
 });
 
-test("下のメニュー：タブを長押しして左右に動かすと並びが変わり、開き直しても残る。「メニュー」は動かさずに離すとアカウントの切り替え", async () => {
+test("下のメニュー：5 つのタブ（マイページで自分のプロフィール）、投稿のボタンはホームとマイページに浮かび、読み進めると沈む。長押しで並べ替え、「マイページ」は動かさずに離すとアカウントの切り替え", async () => {
   const me = user("e2e-tabs");
   await profile(me);
+  const friend = user("e2e-tabs-friend");
+  await profile(friend);
+  for (let i = 0; i < 12; i++) await note(friend, `下のメニューの確認 ${i + 1}\n\n長めの本文で一覧を下へ読み進められるように`, 60 + i);
+  await note(me, "マイページに出る自分の投稿", 30);
+  await contacts(me, [friend]);
   const page = await open(me);
   const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
-  const order = async () => {
-    const names = ["メニュー", "ホーム", "通知", "DM"];
-    const xs = await Promise.all(names.map(async (n) => (await tab(n).boundingBox()).x));
-    return names.map((n, i) => [n, xs[i]]).sort((p, q) => p[1] - q[1]).map((x) => x[0]).join(",");
+  const NAMES = ["ホーム", "通知", "DM", "メニュー", "マイページ"];
+  const order = async (p = page) => {
+    const xs = await Promise.all(NAMES.map(async (n) => (await p.getByRole("tab", { name: new RegExp(`^${n}`) }).last().boundingBox()).x));
+    return NAMES.map((n, i) => [n, xs[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]).join(",");
   };
-  if ((await order()) !== "メニュー,ホーム,通知,DM") throw new Error(`初めの並びが違う：${await order()}`);
-  // 投稿のボタンがある
-  if (!(await page.getByRole("button", { name: "投稿する（のろしを上げる）" }).isVisible())) throw new Error("下のメニューに投稿のボタンがない");
-  // 「通知」を長押しして、左へ 2 つ分動かして離す
-  const box = await tab("通知").boundingBox();
+  if ((await order()) !== "ホーム,通知,DM,メニュー,マイページ") throw new Error(`初めの並びが違う：${await order()}`);
+  const fab = () => page.getByRole("button", { name: "投稿する（のろしを上げる）" }).filter({ visible: true });
+  const fabShown = async () => {
+    const b = fab().first();
+    if ((await b.count()) === 0) return false;
+    return page.evaluate((el) => {
+      // 浮かせた入れもの（ボタンの親）の透明度で見る（沈めたときは 0）
+      let n = el;
+      while (n && n !== document.body) {
+        if (Number(getComputedStyle(n).opacity) < 0.5) return false;
+        n = n.parentElement;
+      }
+      return true;
+    }, await b.elementHandle());
+  };
+  // ホーム：投稿のボタンは下のメニューの上に浮かぶ（下のメニューの中ではない）
+  await until(fabShown, "ホームに投稿のボタンがない");
+  const fb = await fab().first().boundingBox();
+  const hb = await tab("ホーム").boundingBox();
+  if (fb.y + fb.height > hb.y - 4) throw new Error(`投稿のボタンが下のメニューに重なっている（ボタンの下 ${fb.y + fb.height}・タブの上 ${hb.y}）`);
+  // 下へ読み進めると沈み、上へ戻すと出る
+  await until(() => visible(page, "下のメニューの確認 1"), "ホームに投稿が出ない", 15_000);
+  await page.mouse.move(195, 450);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, 300);
+    await sleep(150);
+  }
+  await until(async () => !(await fabShown()), "下へ読み進めても、投稿のボタンが沈まない", 4000);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, -300);
+    await sleep(150);
+  }
+  await until(fabShown, "上へ戻しても、投稿のボタンが出ない", 4000);
+  // 通知には出さない
+  await tab("通知").click();
+  await sleep(600);
+  if (await fabShown()) throw new Error("通知の画面に投稿のボタンが出ている");
+  // マイページ：自分のプロフィール。右上に QR コードと設定、メニューには設定・編集のカードがない
+  await tab("マイページ").click();
+  await until(async () => (await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に設定がない");
+  await until(async () => (await page.getByRole("button", { name: "QR コード", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に QR コードがない");
+  await until(() => visible(page, "マイページに出る自分の投稿"), "マイページに自分の投稿が出ない");
+  await until(fabShown, "マイページに投稿のボタンがない");
+  await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.url().includes("/settings"), "マイページの設定を押しても、設定が開かない");
+  await page.goBack();
+  await tab("メニュー").click();
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに機能の一覧が出ない");
+  if ((await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("メニューにまだ設定のボタンがある（マイページへ移したはず）");
+  // 「DM」を長押しして、左へ 2 つ分動かして離す
+  const box = await tab("DM").boundingBox();
   const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
@@ -4849,20 +4912,161 @@ test("下のメニュー：タブを長押しして左右に動かすと並び�
   await until(() => visible(page, "左右に動かして並べ替え"), "長押ししても、並べ替えの案内が出ない", 3000);
   await page.mouse.move(cx - box.width * 2, cy, { steps: 12 });
   await page.mouse.up();
-  await until(async () => (await order()) === "通知,メニュー,ホーム,DM", `並びが変わらない（${await order()}）`, 4000);
+  await until(async () => (await order()) === "DM,ホーム,通知,メニュー,マイページ", `並びが変わらない（${await order()}）`, 4000);
   // 開き直しても残る。ふつうに押せばその画面へ移る
   await page.goto(BASE);
   await tab("通知").waitFor({ timeout: 15_000 });
-  if ((await order()) !== "通知,メニュー,ホーム,DM") throw new Error(`開き直すと並びが戻る：${await order()}`);
+  if ((await order()) !== "DM,ホーム,通知,メニュー,マイページ") throw new Error(`開き直すと並びが戻る：${await order()}`);
   await tab("DM").click();
   await until(() => visible(page, "メッセージ"), "並べ替えたあと、タブを押しても画面が変わらない");
-  // 「メニュー」を長押しして、動かさずに離すと、アカウントの切り替え
-  const mb = await tab("メニュー").boundingBox();
+  // 「マイページ」を長押しして、動かさずに離すと、アカウントの切り替え
+  const mb = await tab("マイページ").boundingBox();
   await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
   await page.mouse.down();
   await sleep(700);
   await page.mouse.up();
-  await until(() => visible(page, "アカウントを切り替え"), "「メニュー」を長押しして離しても、アカウントの切り替えが出ない");
+  await until(() => visible(page, "アカウントを切り替え"), "「マイページ」を長押しして離しても、アカウントの切り替えが出ない");
+  // 前の版（4 つのタブ）で並べ替えていた人は、その並びのうしろにマイページを足す
+  const old = await open(user("e2e-tabs-old"), { prefs: { tabOrder: ["dm", "me", "index", "alerts"] } });
+  await old.getByRole("tab", { name: /^通知/ }).last().waitFor({ timeout: 15_000 });
+  if ((await order(old)) !== "DM,メニュー,ホーム,通知,マイページ") throw new Error(`前の版の並びが引き継がれない：${await order(old)}`);
+  await old.close();
+  return page;
+});
+
+test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub、あなたとのつながり・のろしの記録・よくもらうスタンプ。名刺のうらは QR", async () => {
+  const me = user("e2e-card-me");
+  const friend = user("e2e-card-friend");
+  const both = user("e2e-card-both");
+  await profile(me);
+  await profile(both);
+  // 名刺の色はラベンダー
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "名刺の友だち", noroshi_color: "lavender" }) });
+  const gist = "aa11bb22cc33dd44ee55ff66";
+  const fakeGist = "ff11ee22dd33cc44bb55aa66";
+  // つながり：GitHub（gist で確かめられる）・X（申告）・別人の gist（確かめて合わない → 出さない）
+  await publish(friend, {
+    kind: 10011,
+    content: "",
+    tags: [
+      ["i", "github:friend-gh", gist],
+      ["i", "twitter:friend_x", "1234567890"],
+      ["i", "github:someone-else", fakeGist],
+    ],
+  });
+  for (let i = 0; i < 3; i++) await publish(friend, { kind: 1, created_at: now() - 600 - i, content: `ビットコインの話 ${i} #bitcoin`, tags: [["t", "bitcoin"]] });
+  await publish(friend, { kind: 1, created_at: now() - 900, content: "ラーメン #ramen", tags: [["t", "ramen"]] });
+  await publish(friend, { kind: 1, created_at: now() - 901, content: "またラーメン #ramen", tags: [["t", "Ramen"]] });
+  // やりとり：自分から相手へ、相手から自分へ
+  const mine = await note(me, "はじめまして", 86400 * 3);
+  await publish(friend, { kind: 1, created_at: now() - 86400 * 2, content: "よろしく！", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
+  await publish(friend, { kind: 7, created_at: now() - 3600, content: "🔥", tags: [["e", mine.id], ["p", me.pk]] });
+  // フォロー：おたがいに、どちらも both をフォロー
+  await contacts(me, [friend, both]);
+  await contacts(friend, [me, both]);
+
+  const page = await open(me);
+  // GitHub の gist のまね（持ち主と本文の npub を確かめる）
+  await page.route("https://api.github.com/gists/**", (route) => {
+    const id = route.request().url().split("/").pop();
+    const owner = id === gist ? "friend-gh" : "someone-else";
+    const content = id === gist ? `Verifying that I control the following Nostr public key: ${nip19.npubEncode(friend.pk)}` : "nothing here";
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ owner: { login: owner }, files: { "nostr.md": { content } } }) });
+  });
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "名刺の友だち"), "プロフィールが出ない", 15_000);
+  // 3 よく話すこと（2 回以上のタグ。大文字・小文字は同じとみる）
+  await until(() => visible(page, "#bitcoin"), "よく話すことに #bitcoin が出ない");
+  if (!(await visible(page, "#ramen"))) throw new Error("よく話すことに #ramen が出ない（大文字・小文字をまとめていない）");
+  // 2 本人の確かめ：GitHub は ✓、X は申告、合わない gist は出さない
+  await until(async () => (await page.getByLabel(/^GitHub friend-gh、本人の確認済み$/).count()) > 0, "確かめた GitHub に ✓ が付かない");
+  if ((await page.getByLabel(/^X @friend_x、本人の申告/).count()) === 0) throw new Error("X のつながりが申告として出ない");
+  await sleep(500);
+  if ((await page.getByLabel(/someone-else/).count()) > 0) throw new Error("確かめて合わなかった GitHub を出している");
+  // 4 名刺の色：よく話すことの札などが、その人の色（ラベンダー）で塗られる
+  const hasLavender = await page.evaluate(() => [...document.querySelectorAll("*")].some((n) => getComputedStyle(n).backgroundColor === "rgb(240, 234, 254)" || getComputedStyle(n).color === "rgb(138, 99, 240)"));
+  if (!hasLavender) throw new Error("名刺の色（ラベンダー）がどこにも使われていない");
+  // 5 あなたとのつながり
+  await until(() => visible(page, "相互フォロー"), "つながりに相互フォローが出ない");
+  await until(() => visible(page, "はじめてのやりとり"), "はじめてのやりとりが出ない");
+  if (!(await visible(page, "をどちらもフォロー"))) throw new Error("どちらもフォローしている人が出ない");
+  // 7 のろしの記録・9 よくもらうスタンプ
+  if (!(await visible(page, "のろしの記録"))) throw new Error("のろしの記録が出ない");
+  // 10 名刺のうら
+  await page.getByLabel("名刺を裏返して QR コードを見る").filter({ visible: true }).first().click();
+  const backShown = async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0;
+  await until(backShown, "名刺が裏返らない");
+  if ((await page.getByRole("tab", { name: "名刺を交換" }).count()) > 0) throw new Error("ほかの人の名刺のうらに、交換の QR を出している");
+  await page.getByLabel("名刺のおもてに戻す").click();
+  await until(async () => !(await backShown()), "名刺がおもてに戻らない");
+  // 3 タグを押すと、その人のそのタグの投稿
+  await page.getByLabel(/^よく話すこと #bitcoin/).first().click();
+  await until(() => visible(page, "名刺の友だち の投稿"), "タグの画面が、その人の投稿にしぼられていない");
+  await until(() => visible(page, "ビットコインの話 0"), "その人の #bitcoin の投稿が出ない");
+  return page;
+});
+
+test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、押したときだけフォローして会った日を残し、つながりに出る。自分の名刺のうらは交換の QR", async () => {
+  const me = user("e2e-meet-me");
+  const friend = user("e2e-meet-friend");
+  await profile(me);
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "会った人" }) });
+  await contacts(me, []);
+  const page = await open(me);
+  await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
+  await until(() => visible(page, "会った人"), "名刺の交換の画面が出ない", 15_000);
+  await sleep(800);
+  // 開いただけではフォローしない
+  const before = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+  if (before?.tags.some((t) => t[1] === friend.pk)) throw new Error("開いただけでフォローしている");
+  await page.getByRole("button", { name: "フォローして、会った日を残す" }).click();
+  await until(async () => {
+    const latest = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+    return !!latest?.tags.some((t) => t[1] === friend.pk);
+  }, "押してもフォローしない");
+  await until(() => visible(page, "に名刺を交換しています"), "会った日が残らない");
+  await page.getByRole("button", { name: /のプロフィールを見る$/ }).click();
+  await until(() => visible(page, "名刺を交換した日"), "つながりに名刺を交換した日が出ない", 15_000);
+  // 自分の名刺も見せる → マイページの名刺がうらになり、交換の QR
+  await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
+  await page.getByRole("button", { name: "自分の名刺も見せる" }).click();
+  await until(async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0, "自分の名刺が裏返らない");
+  if ((await page.getByRole("tab", { name: "名刺を交換", selected: true }).count()) === 0) throw new Error("自分の名刺のうらで、交換の QR を選んでいない");
+  return page;
+});
+
+test("プロフィールの編集：名刺の色を選んで保存し、GitHub の gist を確かめてからつながり（kind 10011）を公開する", async () => {
+  const me = user("e2e-card-edit");
+  await publish(me, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "card-edit", other: "残す" }) });
+  const page = await open(me);
+  const gist = "0123456789abcdef0123";
+  let gistBody = "まだ書いていない";
+  await page.route("https://api.github.com/gists/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ owner: { login: "me-gh" }, files: { "a.md": { content: gistBody } } }) }),
+  );
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("名刺の色：ラベンダー").count()) > 0, "名刺の色を選べない", 15_000);
+  await page.getByLabel("名刺の色：ラベンダー").click();
+  await page.getByRole("button", { name: "署名して保存" }).click();
+  await until(async () => {
+    const k0 = (await query({ kinds: [0], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+    const c = k0 ? JSON.parse(k0.content) : {};
+    return c.noroshi_color === "lavender" && c.other === "残す";
+  }, "名刺の色がプロフィールに書かれない（またはほかの項目が消えた）");
+  // GitHub：gist に証明がないうちは公開しない
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("GitHub のユーザー名").count()) > 0, "GitHub の欄がない", 15_000);
+  await page.getByLabel("GitHub のユーザー名").fill("me-gh");
+  await page.getByLabel("gist の URL").fill(`https://gist.github.com/me-gh/${gist}`);
+  await page.getByRole("button", { name: "確かめて公開" }).click();
+  await until(() => visible(page, "gist に証明の文が見つかりませんでした"), "証明のない gist で、断らない");
+  if ((await query({ kinds: [10011], authors: [me.pk] })).length > 0) throw new Error("確かめられないのに公開した");
+  gistBody = `Verifying that I control the following Nostr public key: ${nip19.npubEncode(me.pk)}`;
+  await page.getByRole("button", { name: "確かめて公開" }).click();
+  await until(async () => {
+    const ev = (await query({ kinds: [10011], authors: [me.pk] }))[0];
+    return !!ev?.tags.some((t) => t[0] === "i" && t[1] === "github:me-gh" && t[2] === gist);
+  }, "つながり（kind 10011）が公開されない");
   return page;
 });
 

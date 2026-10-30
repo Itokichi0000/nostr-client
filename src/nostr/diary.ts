@@ -49,17 +49,18 @@ function fetchPage(pubkey: string, since: number, until: number): Promise<{ id: 
   });
 }
 
-export function useDiary(pubkey: string): Diary {
+/** days：何日さかのぼって数えるか（プロフィールの名刺の小さなマス目は短く、日記のタブは 1 年） */
+export function useDiary(pubkey: string, days = 365, maxPages = MAX_PAGES): Diary {
   const [state, setState] = useState<Diary & { pubkey: string }>(() => ({ pubkey, counts: new Map(), total: 0, loading: true }));
   useEffect(() => {
     let alive = true;
     const seen = new Set<string>();
     const counts = new Map<string, number>();
     const now = Math.floor(Date.now() / 1000);
-    const since = now - YEAR;
+    const since = now - Math.min(days * 86400, YEAR);
     void (async () => {
       let until = now + 60;
-      for (let page = 0; page < MAX_PAGES && alive; page++) {
+      for (let page = 0; page < maxPages && alive; page++) {
         const times = await fetchPage(pubkey, since, until);
         if (!alive) return;
         let oldest = until;
@@ -82,6 +83,6 @@ export function useDiary(pubkey: string): Diary {
     return () => {
       alive = false;
     };
-  }, [pubkey]);
+  }, [pubkey, days, maxPages]);
   return state.pubkey === pubkey ? state : { counts: new Map(), total: 0, loading: true };
 }

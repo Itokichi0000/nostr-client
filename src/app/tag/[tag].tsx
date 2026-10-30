@@ -1,4 +1,5 @@
 import { NDKKind } from "@nostr-dev-kit/ndk";
+import { useProfileValue } from "@nostr-dev-kit/react";
 import { useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable } from "react-native";
@@ -12,6 +13,7 @@ import { Window } from "@/components/Window";
 import { useCanSign } from "@/nostr/account";
 import { setTagFollowed, useFollowedTags } from "@/nostr/lists";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 
 /** ハッシュタグをフォローする・やめる（NIP-51 kind 10015。ホームの「タグ」に流れる） */
@@ -48,19 +50,29 @@ function FollowTagButton({ tag }: { tag: string }) {
   );
 }
 
-/** ハッシュタグ（#t）のついた投稿の一覧。本文のハッシュタグをタップすると開く */
+/** ハッシュタグ（#t）のついた投稿の一覧。本文のハッシュタグをタップすると開く。author を渡すと、その人の投稿だけ（プロフィールの「よく話すこと」） */
 export default function TagScreen() {
-  const params = useLocalSearchParams<{ tag: string }>();
+  const params = useLocalSearchParams<{ tag: string; author?: string }>();
+  const author = params.author && /^[0-9a-f]{64}$/.test(params.author) ? params.author : undefined;
+  const authorName = displayName(useProfileValue(author), author ?? "");
   // params は expo-router が復号済み（もう一度 decodeURIComponent すると「100%」などで落ちる）
   const tag = (params.tag ?? "").replace(/^#/, "");
   // t タグは小文字で付けるのが決まりだが、そのまま付けるクライアントもあるので両方で探す
   const tags = useMemo(() => [...new Set([tag, tag.toLowerCase()])], [tag]);
-  const feed = useNoteFeed(tag ? { kinds: [NDKKind.Text], "#t": tags } : null, `tag:${tags.join(",")}`);
+  const feed = useNoteFeed(
+    tag ? { kinds: [NDKKind.Text], "#t": tags, ...(author ? { authors: [author] } : {}) } : null,
+    `tag:${tags.join(",")}${author ? `:${author}` : ""}`,
+  );
 
   return (
     <ScreenFrame>
-      <Window title={`#${tag}`} onClose={goBack} right={tag ? <FollowTagButton tag={tag} /> : undefined}>
-        <NoteList feed={feed} emptyText={`#${tag} の投稿はまだありません`} />
+      <Window
+        title={`#${tag}`}
+        status={author ? `${authorName} の投稿` : undefined}
+        onClose={goBack}
+        right={tag && !author ? <FollowTagButton tag={tag} /> : undefined}
+      >
+        <NoteList feed={feed} emptyText={author ? `${authorName} の #${tag} の投稿はまだありません` : `#${tag} の投稿はまだありません`} />
       </Window>
     </ScreenFrame>
   );
