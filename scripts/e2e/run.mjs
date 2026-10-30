@@ -3071,6 +3071,94 @@ test("DM：会話の中を探して移れ、写真を貼り付けると送る前
   return page;
 });
 
+test("DM の一覧：行を右へはらうと既読・未読、左へはらうとピン留め（少しだけでは何もしない）", async () => {
+  const me = user("e2e-dmrow-me");
+  const people = ["e2e-dmrow-a", "e2e-dmrow-b"].map(user);
+  for (const [i, p] of people.entries()) {
+    await profile(p);
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600 + i * 60, content: `${p.name} より`, tags: [["p", me.pk]] }, p.sk, me.pk));
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  for (const p of people) await until(() => visible(page, `${p.name} より`), "届いた DM が一覧に出ない", 15_000);
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  const row = (p) => page.getByLabel(new RegExp(`^${p.name}(、未読|。)`)).filter({ visible: true }).first();
+  const unread = async (p) => {
+    if ((await row(p).count()) === 0) throw new Error(`${p.name} の行が見えない（${page.url()}）`);
+    return /^[^。]*、未読/.test((await row(p).getAttribute("aria-label")) ?? "");
+  };
+  const swipe = async (p, dx) => {
+    const b = await row(p).boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(x + (dx * i) / 12, y);
+      await sleep(16);
+    }
+    await page.mouse.up();
+    await sleep(500);
+    if (page.url().includes("/dm/")) throw new Error(`${dx}px はらったら会話が開いた`);
+  };
+  const order = async () => {
+    const ys = await Promise.all(people.map(async (p) => (await row(p).boundingBox())?.y ?? Infinity));
+    return people.map((p, i) => [p.name, ys[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  };
+  // 名前（プロフィール）が届いて、行の読み上げが名前で始まるまで待つ
+  for (const p of people) await until(async () => (await row(p).count()) > 0, "行の名前が出ない", 15_000);
+  const before = await unread(people[0]);
+  await swipe(people[0], 30);
+  if ((await unread(people[0])) !== before) throw new Error("少しはらっただけで既読・未読が変わった");
+  await swipe(people[0], 140);
+  await until(async () => (await unread(people[0])) !== before, "右へはらっても既読・未読が変わらない", 3000);
+  if (!(await page.evaluate(() => window.__noroshiFeel.includes("snap")))) throw new Error("境目を越えたときに手ごたえがない");
+  await swipe(people[0], 140);
+  await until(async () => (await unread(people[0])) === before, "もう一度右へはらっても元に戻らない", 3000);
+  // 古いほう（a）を左へはらってピン留めすると、いちばん上に来る
+  if ((await order())[0] === people[0].name) throw new Error("ピン留めの前から a が上にある（確かめにならない）");
+  await swipe(people[0], -140);
+  await until(async () => (await order())[0] === people[0].name, "左へはらってピン留めしても、いちばん上に来ない", 3000);
+  // 押せば、いままでどおり会話が開く
+  await row(people[1]).click();
+  await until(() => page.url().includes(`/dm/${people[1].pk}`), "はらう動きを足したら、押しても会話が開かなくなった");
+  return page;
+});
+
+test("写真の全画面：下へはらうと閉じる・少しだけなら元に戻る・上へはらっても閉じる", async () => {
+  const me = user("e2e-viewer-swipe");
+  const author = user("e2e-viewer-photo");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png ${BASE}/e2e/icon-512.png`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const openViewer = async () => {
+    await page.getByLabel(/^画像 1\/2/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "1/2"), "全画面にならない");
+  };
+  const drag = async (dy) => {
+    const vp = page.viewportSize();
+    const [x, y] = [vp.width / 2, vp.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(x, y + (dy * i) / 12);
+      await sleep(16);
+    }
+    await page.mouse.up();
+    await sleep(700);
+  };
+  await openViewer();
+  await drag(50);
+  if (!(await visible(page, "1/2"))) throw new Error("少し下へはらっただけで閉じた");
+  await drag(220);
+  await until(async () => !(await visible(page, "1/2")), "下へはらっても全画面が閉じない", 3000);
+  if (!page.url().includes(`/thread/${target.id}`)) throw new Error("はらって閉じたら、下の画面まで戻った");
+  await openViewer();
+  await drag(-220);
+  await until(async () => !(await visible(page, "1/2")), "上へはらっても全画面が閉じない", 3000);
+  return page;
+});
+
 test("DM の一覧：ピン留めで上に固定・通知を切る・一覧から外す（新しいメッセージでまた出る）", async () => {
   const me = user("e2e-dmlist-me");
   const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d"].map(user);

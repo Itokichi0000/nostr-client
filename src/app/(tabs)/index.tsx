@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/feedChips";
+import { FeedSwipe } from "@/components/home/FeedSwipe";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { HighlightsList, useHighlightsFeed } from "@/components/home/HighlightsList";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
@@ -294,6 +295,9 @@ export default function FeedScreen() {
     useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
   }, [chipsKey]);
   const chips = arrangeChips(allChips, homeFeeds);
+  const feedIndex = chips.findIndex((c) => c.id === feed);
+  const prevFeed = feedIndex > 0 ? (chips[feedIndex - 1].id as FeedId) : undefined;
+  const nextFeed = feedIndex >= 0 && feedIndex < chips.length - 1 ? (chips[feedIndex + 1].id as FeedId) : undefined;
   const plaza = homeView === "plaza" && !(feed === "trend" && trending.error);
   // 広場には新着をそのまま流す（タイムラインのように、読み進めているあいだ溜めておくことはしない）
   const { setFrozen } = notes;
@@ -329,6 +333,8 @@ export default function FeedScreen() {
       />
       <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
+      {/* 一覧を横にはらって、となりのフィードへ（広場は横にすべらせて歩くので使わない） */}
+      <FeedSwipe enabled={!plaza} onPrev={prevFeed ? () => setFeed(prevFeed) : undefined} onNext={nextFeed ? () => setFeed(nextFeed) : undefined}>
       {feed === "trend" && trending.error ? (
         <View className="items-start gap-[10px] p-[16px]">
           <Txt tone="sub" className="text-[13px] leading-[21px]">
@@ -385,6 +391,7 @@ export default function FeedScreen() {
           }
         />
       )}
+      </FeedSwipe>
     </View>
   );
 }

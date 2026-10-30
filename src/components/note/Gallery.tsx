@@ -1,16 +1,19 @@
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useWebKeys } from "@/hooks/useWebKeys";
+import { feedback } from "@/lib/feedback";
 import { openUrl } from "@/lib/openUrl";
 import { useOverlayOpen } from "@/lib/overlay";
 import type { ImageMeta } from "@/lib/content";
 import { canShareFile, shareFile, shareText } from "@/lib/share";
 import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
+import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
@@ -184,7 +187,21 @@ export function Gallery({ images }: { images: Img[] }) {
   );
 }
 
-/** 全画面の画像ビューア。左右にめくれて、2 本指で拡大できる */
+/** 下・上へこれだけはらうと閉じる（速くはじけば短くてもよい） */
+export const DISMISS_AT = 120;
+/** 離したときに閉じるか */
+export function releasesDismiss(dy: number, vy: number): boolean {
+  return Math.abs(dy) >= DISMISS_AT || (Math.abs(dy) > 40 && Math.abs(vy) > 1 && Math.sign(vy) === Math.sign(dy));
+}
+/** ダブルタップで拡大する大きさ（iPhone） */
+const DOUBLE_TAP_ZOOM = 2.5;
+const native = Platform.OS !== "web";
+
+/**
+ * 全画面の画像ビューア。左右にめくれて、2 本指で拡大できる。
+ * 下か上へはらうと、写真が指についてきて後ろの画面が透けて見え、離すと閉じる（X・Instagram・写真アプリと同じ）。
+ * iPhone ではダブルタップで、押したところを拡大・もう一度で元に戻す。拡大しているあいだは、はらっても閉じない（拡大した写真を動かす）
+ */
 export function ImageViewer({
   images,
   start,
@@ -206,6 +223,80 @@ export function ImageViewer({
   const pageHeight = height - insets.top - insets.bottom - 84;
   // 開いているあいだ、Esc で下の画面まで戻らないように
   useOverlayOpen(true);
+  const reduced = useReducedMotion();
+
+  // はらって閉じる：写真を縦に動かす量。後ろの黒い地と上下の帯は、動かすほど薄くなる
+  const [drag] = useState(() => new Animated.Value(0));
+  const zoomed = useRef(false);
+  const closing = useRef(false);
+  const latest = useRef({ onClose, height, reduced });
+  useEffect(() => {
+    latest.current = { onClose, height, reduced };
+  });
+  const dismiss = useMemo(
+    () =>
+      // 手の動きのときだけ latest・zoomed を読む（描くときには読まない）
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        // 縦にはっきり動いたときだけ引き取る（横はめくる・拡大した写真は動かす）
+        onMoveShouldSetPanResponderCapture: (_e, g) => !zoomed.current && !closing.current && Math.abs(g.dy) > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.6,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_e, g) => drag.setValue(g.dy),
+        onPanResponderRelease: (_e, g) => {
+          const { onClose: close, height: h, reduced: r } = latest.current;
+          if (releasesDismiss(g.dy, g.vy)) {
+            closing.current = true;
+            feedback.snap();
+            if (r) return close();
+            Animated.timing(drag, { toValue: Math.sign(g.dy || 1) * h, duration: 180, useNativeDriver: native }).start(() => close());
+            return;
+          }
+          Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+        },
+      }),
+    [drag],
+  );
+  // Web 版：写真をマウスで引くと、ブラウザが画像のドラッグ（dragstart）を始め、react-native-web はそれを「指が離れた」として
+  // はらう動きを打ち切る。画像のドラッグを止め、react-native-web にも届けない
+  const stage = useRef<View>(null);
+  useEffect(() => {
+    if (native) return;
+    const el = stage.current as unknown as HTMLElement | null;
+    if (!el?.addEventListener) return;
+    const stop = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener("dragstart", stop, true);
+    return () => el.removeEventListener("dragstart", stop, true);
+  }, []);
+  const fade = drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0, 1, 0], extrapolate: "clamp" });
+  const chrome = drag.interpolate({ inputRange: [-80, 0, 80], outputRange: [0, 1, 0], extrapolate: "clamp" });
+  const shrink = drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0.85, 1, 0.85], extrapolate: "clamp" });
+
+  // iPhone：ダブルタップで拡大・元に戻す（2 本指の拡大は ScrollView がする）
+  const pages = useRef<(ScrollView | null)[]>([]);
+  const lastTap = useRef(0);
+  const onTapImage = (i: number, x: number, y: number, now: number) => {
+    if (Platform.OS !== "ios") return;
+    if (now - lastTap.current > 280) {
+      lastTap.current = now;
+      return;
+    }
+    lastTap.current = 0;
+    const sv = pages.current[i] as unknown as { scrollResponderZoomTo?: (r: { x: number; y: number; width: number; height: number; animated?: boolean }) => void } | null;
+    if (!sv?.scrollResponderZoomTo) return;
+    feedback.tap();
+    if (zoomed.current) sv.scrollResponderZoomTo({ x: 0, y: 0, width, height: pageHeight, animated: true });
+    else {
+      const w = width / DOUBLE_TAP_ZOOM;
+      const h = pageHeight / DOUBLE_TAP_ZOOM;
+      sv.scrollResponderZoomTo({ x: Math.max(0, x - w / 2), y: Math.max(0, y - h / 2), width: w, height: h, animated: true });
+    }
+  };
 
   const go = (i: number) => {
     const next = Math.max(0, Math.min(images.length - 1, i));
@@ -228,15 +319,18 @@ export function ImageViewer({
   return (
     <Modal
       visible
-      transparent={false}
+      // 透明にして、はらっているあいだ後ろの画面が透けて見えるように（黒い地は下の Animated.View）
+      transparent
       animationType="none"
       onRequestClose={onClose}
       supportedOrientations={["portrait"]}
+      statusBarTranslucent
     >
-      <ThemeScope style={{ backgroundColor: "#000000", paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "#000000", opacity: fade }} />
+      <ThemeScope style={{ backgroundColor: "transparent", paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {/* 黒い地なので、明るいテーマでもステータスバーは白で描く（閉じると元に戻る） */}
         <StatusBar style="light" />
-        <View className="h-[42px] flex-row items-center gap-[10px] border-b border-line px-[14px]">
+        <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, opacity: chrome }}>
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
             {local ? "暗号化された画像" : fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
@@ -246,7 +340,10 @@ export function ImageViewer({
               <Icon name="close" size={18} color="#fff" />
             </View>
           </Pressable>
-        </View>
+        </Animated.View>
+        <Animated.View style={{ flex: 1, transform: [{ translateY: drag }, { scale: shrink }] }}>
+        {/* 手の動きと Web 版の画像のドラッグ止めは、ふつうの View に付ける（Animated.View の ref は DOM の要素にならない） */}
+        <View ref={stage} style={{ flex: 1 }} {...dismiss.panHandlers}>
         <ScrollView
           scrollsToTop={false}
           ref={pager}
@@ -263,30 +360,52 @@ export function ImageViewer({
           // Web では onMomentumScrollEnd が来ないので、めくっている途中の位置からも何枚目かを決める
           scrollEventThrottle={64}
           onScroll={(e) => setIndex(Math.max(0, Math.min(images.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))))}
-          onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
+          onMomentumScrollEnd={(e) => {
+            setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
+            zoomed.current = false;
+          }}
         >
           {images.map((img, i) => (
             <ScrollView
               key={img.url + i}
+              ref={(r) => {
+                pages.current[i] = r;
+              }}
+              // 拡大しているあいだは、はらっても閉じない（拡大した写真を動かす）
+              scrollEventThrottle={64}
+              onScroll={(e) => {
+                if (i === index) zoomed.current = (e.nativeEvent.zoomScale ?? 1) > 1.01;
+              }}
               style={{ width, height: pageHeight }}
               contentContainerStyle={{ width, height: pageHeight, alignItems: "center", justifyContent: "center" }}
               maximumZoomScale={4}
               minimumZoomScale={1}
+              // 拡大していないときに縦へはらう動きを、この ScrollView のはね返りで取らない（はらって閉じるに渡す）
+              alwaysBounceVertical={false}
+              alwaysBounceHorizontal={false}
               centerContent
               showsHorizontalScrollIndicator={false}
               showsVerticalScrollIndicator={false}
             >
-              <Image
-                source={img.url}
-                placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
-                style={{ width, height: pageHeight }}
-                contentFit="contain"
-                transition={0}
-                accessibilityLabel={img.meta?.alt}
-              />
+              <Pressable
+                disabled={Platform.OS !== "ios"}
+                accessible={false}
+                onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent.timestamp)}
+              >
+                <Image
+                  source={img.url}
+                  placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
+                  style={{ width, height: pageHeight }}
+                  contentFit="contain"
+                  transition={0}
+                  accessibilityLabel={img.meta?.alt}
+                />
+              </Pressable>
             </ScrollView>
           ))}
         </ScrollView>
+        </View>
+        </Animated.View>
         {arrows
           ? ([-1, 1] as const).map((d) => {
               const disabled = d < 0 ? index === 0 : index === images.length - 1;
@@ -317,7 +436,7 @@ export function ImageViewer({
           : null}
         {local ? (
           // DM で届いた写真（この端末の中で復号したもの）：iPhone は共有シートから写真に保存できる。ほかでは何も出さない（場所だけあける）
-          <View className="h-[42px] flex-row items-center justify-end border-t border-line px-[14px]">
+          <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", paddingHorizontal: 14, opacity: chrome }}>
             {canShareFile ? (
               <Pressable
                 accessibilityRole="button"
@@ -332,9 +451,9 @@ export function ImageViewer({
                 </Txt>
               </Pressable>
             ) : null}
-          </View>
+          </Animated.View>
         ) : (
-        <View className="h-[42px] flex-row items-center justify-end gap-[18px] border-t border-line px-[14px]">
+        <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="ブラウザで開く"
@@ -359,7 +478,7 @@ export function ImageViewer({
               共有
             </Txt>
           </Pressable>
-        </View>
+        </Animated.View>
         )}
       </ThemeScope>
     </Modal>
