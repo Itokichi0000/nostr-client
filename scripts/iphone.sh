@@ -28,6 +28,7 @@ fail() {
 
 BRANCH=main
 FETCH=1
+[ -n "${NOROSHI_UPDATED:-}" ] && FETCH=0
 CONFIG=Release
 NOPUSH=0
 for a in "$@"; do
@@ -78,6 +79,15 @@ if [ "$FETCH" = 1 ]; then
   git fetch origin "$BRANCH"
   git checkout "$BRANCH"
   git merge --ff-only "origin/$BRANCH" || fail "手元の $BRANCH に、取ってきたものと合わない変更があります。git status で確かめてください"
+  # このスクリプト自体が新しくなっていたら、いま動いている古い写しはやめて、新しいほうで最初からやり直す
+  # （やり直すほうは取ってこない。古いまま続けると、直した不具合がそのまま出る）
+  if ! cmp -s "$0" "$NOROSHI_IPHONE_ROOT/scripts/iphone.sh"; then
+    echo "  このスクリプトが新しくなったので、新しいほうでやり直します"
+    COPY="$(mktemp "${TMPDIR:-/tmp}/noroshi-iphone.XXXXXX")"
+    cp "$NOROSHI_IPHONE_ROOT/scripts/iphone.sh" "$COPY"
+    rm -f "$0"
+    NOROSHI_UPDATED=1 NOROSHI_IPHONE_ROOT="$NOROSHI_IPHONE_ROOT" exec bash "$COPY" "$@"
+  fi
 fi
 BUILD="$(git rev-parse --short HEAD)"
 echo "  コード：$(git log -1 --format='%h %s')"

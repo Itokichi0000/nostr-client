@@ -1266,6 +1266,8 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 
 最新のコードを取ってきて作り直し、`/Applications/Noroshi.app` を入れ替えて開きます（.dmg は使いません）。`npm install` が書き換えた `package-lock.json` などで git が止まらないよう、手元の変更は `git stash` にしまいます。入ったかどうかは、設定 → アプリの情報 の **build**（作ったときのコードの番号と日時）で確かめられます。
 
+取ってきたコードでこのスクリプト自体が新しくなっていたら、「このスクリプトが新しくなったので、新しいほうでやり直します」と出て、新しいほうで続きます（`scripts/iphone.sh`・`scripts/android.sh` も同じ）。
+
 **Mac 版でできること・できないこと**
 
 | | |
