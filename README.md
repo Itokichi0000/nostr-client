@@ -1025,8 +1025,9 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
    - Release で入れるので、アプリの中にプログラムがまるごと入り、**Mac がなくても外で使えます**
    - ほかのブランチで入れるとき：`bash scripts/iphone.sh <ブランチ名>`。手元のコードのまま入れるとき：`bash scripts/iphone.sh --here`
    - `.env` に通知サーバーの URL（`EXPO_PUBLIC_NOTIFY_SERVER_URL`）があって、無料の Apple ID で入れるとき：`bash scripts/iphone.sh --no-push`（プッシュ通知の権限を外して作ります。通知は ntfy で受け取る）
-   - 入れ終わると、設定 → アプリの情報 の「build」に、作ったコードの番号（例：`db622a4`）が出ます
-   - スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform ios --clean` → `npx expo run:ios --device --configuration Release` の順に実行します
+   - 入れ終わると、設定 → アプリの情報 の「build」に、作ったコードの番号（例：`db622a4`）が出ます。スクリプトは「入れました」と出て自分で終わります（Ctrl+C は要りません）
+   - Mac の中のシミュレーター（「iPhone 18 Pro」など）は一覧に出しません。iPhone がロック中で見えないときは「iPhone が見つかりません」で止まります
+   - スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform ios --clean` → `npx expo run:ios --device --configuration Release --no-bundler` の順に実行します
 6. 初めて開くときに「信頼されていないデベロッパ」と出たら、iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」
 
 **うまくいかないとき**
@@ -1041,6 +1042,7 @@ Apple Developer Program（有料）に入らなくても、Mac から自分の i
 | Cannot launch Noroshi on … because the device is locked | 入ってはいます。ホーム画面から開く。作っている 10 分ほどのあいだに iPhone が自動でロックしたため。次からは待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」に |
 | …has not been explicitly trusted by the user / invalid code signature | 入ってはいます。iPhone の「設定 → 一般 → VPN とデバイス管理」→ 自分の Apple ID →「信頼」を押して、ホーム画面から開く |
 | iPhone が見つかりません | ケーブルでつないでロックを外す・「このコンピュータを信頼」・デベロッパモードをオン（Xcode の「Window → Devices and Simulators」で一度選ぶと、デベロッパモードの項目が出てきます） |
+| CDN: trunk URL couldn't be downloaded … Timeout was reached（ネイティブの部品を取ってこられませんでした） | CocoaPods のサーバーにつながっていません。スクリプトは 3 回まで試してから止まります。少し時間をおくか回線を替えて、もう一度 5 を実行。何度やっても同じなら `pod repo remove trunk` → `pod setup` のあとで |
 | The maximum number of apps for free development profiles has been reached | 無料の Apple ID で入れられるのは 3 つまで。Xcode で入れたほかのアプリを iPhone から消す |
 
 - アプリを消してから入れ直すと、ログインや DM の記録も消えます。入れ直しは上書きで
@@ -1283,7 +1285,7 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 
 同じコードから Android 版も作れます（2026-10-25 に足しました）。Google Play には出さず、APK（Android のアプリのファイル）を端末に直接入れます。Google の開発者登録は要りません。
 
-> まだ Android の実機・エミュレーターで動かしていません。作業環境から Android の SDK を取れないため、確かめたのは「Android のネイティブのプロジェクトを作れる（`expo prebuild`）」「Android 用の JavaScript を最後まで束ねられる（`expo export --platform android`）」「型チェック・Lint・Web 版の自動の確認が通る」までです。
+> まだ Android の実機・エミュレーターで動かしていません。作業環境から Android の SDK を取れないため、確かめたのは「Android のネイティブのプロジェクトを作れる（`expo prebuild`）」「Android 用の JavaScript を最後まで束ねられる（`expo export --platform android`）」「型チェック・Lint・Web 版の自動の確認が通る」までです。`scripts/android.sh` も、adb・Gradle を置き換えのコマンドにして流れを確かめただけです。
 
 ### いちばん簡単：更新のスクリプト（Mac で）
 
@@ -1291,7 +1293,7 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 bash scripts/android.sh
 ```
 
-main の最新を取ってきて、USB でつないだ Android 端末があればこの Mac で作って入れ（下の「Android Studio で…」と同じ）、なければ Expo のサーバーで APK を作ります（下の「EAS Build で…」と同じ）。どちらにするかは `--usb`・`--eas` で決められます。ブランチを指定するときは `bash scripts/android.sh <ブランチ>`、手元のコードのままなら `--here`。iPhone は `bash scripts/iphone.sh`、Mac アプリは `bash desktop/update.sh main` が同じ役目です。
+USB でつないだ Android に、main の最新を作って入れます（下の「Mac につないだ Android に入れる」）。ブランチを指定するときは `bash scripts/android.sh <ブランチ>`、手元のコードのままなら `--here`。端末をつながずに作るときは、下の「EAS Build で…」。iPhone は `bash scripts/iphone.sh`、Mac アプリは `bash desktop/update.sh main` が同じ役目です。
 
 ### EAS Build で APK を作る（Android Studio なし・いちばん簡単）
 
@@ -1311,19 +1313,47 @@ EAS に送るファイルは `.easignore` で絞っています（Mac 版の `de
 
 `android-apk` は普段使いの版（アプリの中にプログラムがまるごと入る）です。開発中に `npx expo start` とつないで使うときは `--profile development` で作ります。
 
-### Android Studio で自分のパソコンから入れる
+### Mac につないだ Android に入れる（`scripts/android.sh`）
 
-1. [Android Studio](https://developer.android.com/studio) を入れて一度開き、案内に従って Android SDK を入れる
-2. 端末の「設定 → デバイス情報」の「ビルド番号」を 7 回押して開発者向けオプションを出し、「USB デバッグ」をオンにして USB でつなぐ
-3. このフォルダーで実行する
+iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Android に 1 回で入れます。Expo のサーバーは使いません。
 
+**最初の 1 回だけ**
+
+1. Mac に [Android Studio](https://developer.android.com/studio) を入れて一度開き、最初の案内（Setup Wizard）を「Standard」のまま進める（Android SDK が入り、ライセンスに同意する）
+2. Java 21 を入れる：`brew install openjdk@21`（Android Studio に入っている Java は 25 で、ネイティブの部品を作るところで止まるため。入っていなければ、スクリプトが入れるかを聞きます）
+3. Android の「設定 → デバイス情報（端末情報）」の「ビルド番号」を 7 回押して「開発者向けオプション」を出し、その中の「USB デバッグ」をオンにする（Galaxy は「設定 → 端末情報 → ソフトウェア情報」に「ビルド番号」がある）
+4. Android を USB で Mac につなぎ、Android に出る「USB デバッグを許可しますか？」で「このパソコンからの USB デバッグを常に許可する」にチェックを入れて「許可」
+
+**入れる（入れ直す）**
+
+5. Android のロックを外し、ターミナルでこのフォルダーに入って実行する
    ```sh
-   npx expo prebuild --platform android --clean
-   npx expo run:android --device --variant release
+   bash scripts/android.sh
    ```
-
-   `--variant release` を付けると、パソコンがなくても使える版になります（付けないと `npx expo start` を動かしている間しか開けない開発用）
+   - main の最新を取ってきて、部品を入れ、Android のプロジェクトを作り直し（`expo prebuild --clean`）、つないでいる Android に入れて開くところまで、1 回で行います。**初回は 20〜40 分**（Android の道具と部品を 3GB ほど取ってくる）、2 回目からは数分です
+   - 先に Mac の準備（Node.js・Android SDK・adb・ライセンス・Java）と、つないでいる Android を確かめ、足りないものがあれば何をすればよいかを日本語で出して止まります。Android が何台もつながっていれば、番号で選びます
+   - アプリの中にプログラムがまるごと入るので、**Mac がなくても使えます**。iPhone のような 7 日の期限もありません
+   - ほかのブランチで入れるとき：`bash scripts/android.sh <ブランチ名>`。手元のコードのまま入れるとき：`bash scripts/android.sh --here`。開発用（`npx expo start` とつないで使う）：`--dev`
+   - 入れ終わると、設定 → アプリの情報 の「build」に、作ったコードの番号が出ます
+   - 作るのは、つないだ端末の CPU（多くは arm64-v8a）の分だけです（4 種類ぶん作るより早い）
    - パッケージ名は `.env` に `ANDROID_PACKAGE=com.自分の名前.noroshi` と書いても変えられます
+
+**署名の鍵**：初めて実行したときに、この Mac だけの署名の鍵を `~/.noroshi/android/` に作り、いつもその鍵で作ります（リポジトリには入れません）。Expo のひな形のままだと、だれでも持っている開発用の鍵で署名するので、その鍵で作った「Noroshi のふりをしたアプリ」も上書きで入ってしまうためです。この鍵を消したり、ほかの Mac・EAS Build で作ったものに替えたりすると、上書きできず、一度アプリを消してから入れることになります（スクリプトが確かめてから消します）。
+
+**うまくいかないとき**
+
+| 出たメッセージ | すること |
+| --- | --- |
+| Android が見つかりません | ケーブル（充電だけのものでは見つからない）・ロック・USB デバッグを確かめる。USB の使い方を聞かれたら「ファイル転送」 |
+| USB デバッグを許可していません | Android のロックを外し、「USB デバッグを許可しますか？」で「許可」。出ないときは「開発者向けオプション」の「USB デバッグ承認の取り消し」→ ケーブルを抜き差し |
+| 前に入れた Noroshi は…上書きできません | EAS Build・ほかのパソコンで作ったものが入っています。消して入れ直すかを聞くので、nsec を控えてから「y」。消すとログイン・設定・端末に保存した DM の記録も消えます |
+| INSTALL_FAILED_USER_RESTRICTED | 「開発者向けオプション」の「USB 経由でインストール」をオンに（Xiaomi・Redmi・POCO は Mi アカウントでのログインが要ることがある） |
+| Play プロテクトにブロックされた | Android に出た確認で「詳細」→「このままインストール」 |
+| A restricted method in java.lang.System has been called | Java が新しすぎます（22 から）。`brew install openjdk@21` のあと、`unset JAVA_HOME` してからもう一度 |
+| Library not loaded: /opt/homebrew/opt/fmt/lib/libfmt… | Homebrew の ccache が壊れています。スクリプトは使わずに作りますが、直すときは `brew reinstall ccache` |
+| licences have not been accepted | Android Studio の「Settings… → Languages & Frameworks → Android SDK」→「SDK Tools」で「NDK (Side by side)」と「CMake」を入れ、ライセンスに「Accept」 |
+
+- スクリプトを使わずに入れるときは、`npm install` → `npx expo prebuild --platform android --clean` → `npx expo run:android --device --variant release` の順に実行します（この方法は開発用の鍵で署名します。スクリプトで入れたものの上には上書きできません）
 
 ### iPhone 版とのちがい
 
@@ -1475,6 +1505,7 @@ scripts/
   make-legal-pages.mjs   src/legal/legal.json から public/terms.html・privacy.html を作る
   testflight-check.mjs   TestFlight に送る前の点検（npm run testflight:check）
   iphone.sh           無料の Apple ID で、Mac につないだ iPhone に入れる（npm run iphone）
+  android.sh          Mac につないだ Android に入れる（npm run android:device）
 ```
 
 ## 6. 鍵と秘密の扱い（CLAUDE.md 4章）

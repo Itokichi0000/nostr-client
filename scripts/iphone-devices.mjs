@@ -14,6 +14,10 @@ for (const d of devices) {
   const hw = d.hardwareProperties ?? {};
   const conn = d.connectionProperties ?? {};
   if (hw.platform !== "iOS" || (hw.deviceType && hw.deviceType !== "iPhone")) continue;
+  // Xcode 27 の devicectl はシミュレーターも並べる（reality が "virtual"）。選ぶと Mac のシミュレーターに入ってしまう
+  if (hw.reality && hw.reality !== "physical") continue;
+  // reality がない版でも、シミュレーターは「この Mac の中」（sameMachine）として並ぶ
+  if (conn.transportType === "sameMachine") continue;
   if (conn.pairingState && conn.pairingState !== "paired") continue;
   // unavailable：前につないだことはあるが、いまはケーブルにも同じ Wi-Fi にもいない
   if (conn.tunnelState === "unavailable") continue;

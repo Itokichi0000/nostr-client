@@ -1236,7 +1236,8 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 同じ不具合を作らないための決まり：
 
 - 下から出るメニュー（`openSheet` とそれを使う `openPeopleSheet`・`openBadgeInfo` など）を、Modal の中から開かない。Modal の中で一覧や選ぶものが要るときは、その Modal の中に描くか、Modal をやめて画面に重ねる
-- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean` → `expo run:ios --device <UDID> --configuration Release`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない。変数のすぐ後ろに全角の文字を続けるときは `${NAME}（` のように {} で囲む。`$NAME（` は bash 3.2 が全角の文字まで変数名に読み、`set -u` で止まる。2026-10-28 本人の報告）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
+- iPhone に入れるのは `bash scripts/iphone.sh`（`npm run iphone`）。Mac の準備（Xcode・CocoaPods・署名の証明書）とつないでいる iPhone（`xcrun devicectl list devices` → `scripts/iphone-devices.mjs`）を確かめてから、`expo prebuild --clean --no-install` → `pod install`（3 回まで試す）→ `expo run:ios --device <UDID> --configuration Release --no-bundler`。署名のチームは expo が証明書から自動で決める。失敗したら、よくある原因（Bundle ID の重なり・プッシュの権限・3 つまで・デベロッパモード・証明書）を日本語で出す。macOS の bash（3.2）で動く書き方にする（mapfile・連想配列・`mktemp -t` を使わない。変数のすぐ後ろに全角の文字を続けるときは `${NAME}（` のように {} で囲む。`$NAME（` は bash 3.2 が全角の文字まで変数名に読み、`set -u` で止まる。2026-10-28 本人の報告）。途中でブランチを切り替えるので、はじめに自分の写しを作って写しで動かす（bash は読みながら動くので、切り替えでファイルが変わると続きがおかしくなる）
+- `xcrun devicectl list devices` は Xcode 27 からシミュレーターも並べる（`hardwareProperties.reality` が `"virtual"`）。`iphone-devices.mjs` は `"physical"` だけを出す（2026-10-29、シミュレーターの「iPhone 18 Pro」を選んで Mac のシミュレーターに入れていた）
 - 作ったコードの番号は `EXPO_PUBLIC_BUILD_ID` で、設定 → アプリの情報 の「build」に出す（Mac アプリと同じ形）
 
 【要確認】：
@@ -1477,7 +1478,6 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「この会話の通知を切る」は、会話のいちばん上の投稿への反応と、その会話への返信を止める。会話の中のほかの返信へのいいねは止まらない。それでよいか
 - おやすみ時間は、アプリを開いているあいだの音・振動と Mac の通知だけ。通知サーバー（ntfy）のプッシュは止めない（ntfy アプリ側の「おやすみ」を使う）
 
-
 ### 10-55. あとで知らせる・DM のスター・最近見た人・ハッシュタグの候補（2026-10-29、ブランチ `claude/great-goodall-crkzgj`）
 
 本人の依頼「もっと便利な機能を追加して」（3 回目）。内容は README の「もっと便利に：あとで知らせる・DM のスター・最近見た人・タグの候補」。ライブラリは足していない。
@@ -1644,7 +1644,7 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - 反応の数の問い合わせ（`stats.ts`）は 1 本。自分の反応は、その中に届いたものを `verified()` で確かめてから数える。結果が上限（`STATS_LIMIT` の 9 割）に届いたときだけ、自分の反応を別に聞く。`useFetchEvent` は `groupable: false` のまま（まとめると、取り寄せた返信先が返ってこず返信できなかった。「返信すると、返信の数が 1 になる」の確認が失敗した）
 - 裏から戻ったときの DM の読み直し（`Services.tsx`）は 0.9 秒ずらす
 - `motion.tsx` の `Bump` は Reanimated の Animated.View 1 つで包むだけ（並びの指定がない）。中に 2 つ以上並べるときは `style`（`alignItems`・`gap`）を渡す。下のタブ（`TabFaceNative`）で渡していなかったので、iPhone・Android でだけアイコンが左に寄り、名前とずれていた（2026-10-30 本人の報告。Web 版は `TabFaceWeb` で Bump を使わないので、Web の確認では気づけなかった）
-- 更新のスクリプトは 3 つ：iPhone `scripts/iphone.sh`、Android `scripts/android.sh`（USB の端末があれば `expo run:android --variant release`、なければ EAS Build の `android-apk`。iphone.sh と同じく、はじめに自分の写しを作って写しで動かす。macOS の bash 3.2 で動く書き方）、Mac アプリ `desktop/update.sh`。`expo run:android --device` は端末を名前で探すので、シリアル番号を渡さない（値なしで渡す）
+- 更新のスクリプトは 3 つ：iPhone `scripts/iphone.sh`、Android `scripts/android.sh`（10-61 章。Gradle で作って adb で入れる）、Mac アプリ `desktop/update.sh`
 - 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run soak:outbox`（6 分、増え続けるものなし）。足した自動の確認：「新しく作ったアカウントは、出した DM 用リレーをすぐ覚えて読み…」「開いたあとに DM 用リレーの一覧が届いても、調べ直して…」（どちらも直す前のコードで失敗した）、「Kemuri：ほかの人の Kemuri を、自分の Kemuri に載せられる」「左上の Noroshi を押すと使い方が開き、QR コードは…」、「はじめて開くと、使い方のガイドを 1 枚ずつ見てから…」に直した。「DM：画像は暗号化…」に「選んだだけでは送らない・外す・足す・ひとことと一緒に送る」を足した
 
 【要確認】：
@@ -1657,6 +1657,50 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - Kemuri に載せる：ほかのクライアントでは、載せた Kemuri はふつうの写真（kind 20）・文に見える（元の人の名前は出ない）。それでよいか
 - QR コード：iPhone のカメラ・ほかの Nostr アプリで読めるか（Web 版の画面を jsQR で読めることだけ確かめた）
 - 重さ：iPhone・Android で前より軽くなったか（確かめたのは Web 版とテスト用リレーだけ。REQ の数は減った）。まだ重いときは 設定 →「重さの記録」を送ってほしい
+
+### 10-61. Mac につないだ Android に入れるスクリプト（2026-10-29、ブランチ `claude/epic-carson-m7yu38`）
+
+本人の依頼「このクライアントを Mac に繋いだ Android に入れたい」。10-46 の `scripts/iphone.sh` と同じ形で `scripts/android.sh`（`npm run android:device`）を作った。手順は README の 3-4 章。ライブラリは足していない。
+
+- 流れ：Mac の準備（Node.js・Android SDK・adb・ライセンス・Java）→ コードを取ってくる → `npm install` → つないでいる Android（`adb devices`）→ `expo prebuild --platform android --clean` → `./gradlew app:assembleRelease` → `adb install -r -d` → 開く。`expo run:android` は使っていない（端末を機種名でしか選べず、署名の鍵を渡せないため）
+- Java は 17〜21 だけを使う（JAVA_HOME → `/usr/libexec/java_home -v 21`・`-v 17` → Homebrew の openjdk@21・@17 → Android Studio の jbr の順で、17〜21 のものを探す）。22 からの Java（新しい Android Studio の jbr は 25）では、react-native-worklets・screens の CMake の準備が「A restricted method in java.lang.System has been called」で止まる（2026-10-29 本人の Mac で起きた）。見つからなければ、Homebrew があれば `brew install openjdk@21` を入れるかを聞く
+- 作るのは、つないだ端末の CPU（`ro.product.cpu.abi`）の分だけ（`-PreactNativeArchitectures`）
+- React Native のアプリの CMake は、PATH に ccache があると使う。Homebrew の ccache は fmt が上がると「Library not loaded: libfmt.11.dylib」で動かなくなる（2026-10-29 本人の Mac で起きた）。`ccache --version` が通らないときは、コンパイラをそのまま呼ぶ代わりの ccache を PATH の先頭に置いて作る
+- Gradle のメモリは `-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g`（Expo のひな形の 2GB・512MB では Metaspace が足りなくなった）。失敗のわけを探すとき、「Metaspace」だけで「メモリが足りない」と決めない（足りなくなったという警告は、成功しても出る）
+- 署名：はじめて実行したときに、この Mac だけの鍵（`~/.noroshi/android/release.keystore`、パスワードは同じフォルダのファイル、どちらも 600）を keytool で作り、`android.injected.signing.*`（Android Studio の「Generate Signed APK」と同じ指定）で Gradle に渡す。作ったあと apksigner で、その鍵で署名できたかを確かめる（違えば知らせて、そのまま入れる）
+- 前に別の鍵（EAS Build・ほかのパソコン）で入れたものがあると上書きできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。消すとログイン・DM の記録も消えるので、わけを出して `y` と答えたときだけ `adb uninstall` する
+
+同じ不具合を作らないための決まり：
+
+- 10-46 の決まり（macOS の bash 3.2・はじめに自分の写しを作って写しで動かす・変数のすぐ後ろの全角の文字は `${NAME}（`）は android.sh にも当てはまる
+- ループの中で `adb shell` を呼ぶときは `</dev/null` を付ける（付けないと、ループが読んでいる一覧を adb が読んでしまう）
+- `ANDROID_SDK_ROOT` は消してから Gradle を呼ぶ（`ANDROID_HOME` と違う場所を指していると Gradle が止まる）
+- 署名の鍵・パスワードをリポジトリ・`android/`（prebuild --clean で作り直す）に書かない
+- 確かめ方：作業環境（Linux）では Android SDK を取れないので、`uname`・`adb`・`java`（Gradle の代わり）・`apksigner` を置き換えのコマンドにして、ふつうの流れ・署名の違う前のアプリ（y / 答えない）・USB 経由のインストールがオフ・USB デバッグの許可待ち・端末なし・2 台から選ぶ・古い Android・空き容量・開発用・ライセンス・SDK なしを通した
+
+【要確認】：
+
+- Mac で `bash scripts/android.sh` が最後まで通り、Android に入って開けるか（作業環境では Gradle で APK を作るところを確かめられていない）
+- 「作ったアプリが、この Mac の鍵でなく開発用の鍵で署名されていました」が出ないか（出たら、Android の道具が署名の指定を読んでいない。知らせてほしい）
+- 初回の時間（20〜40 分）と、Mac の空き容量（10GB ほど）が足りるか
+- 前に EAS Build の APK を入れていた場合、消して入れ直すことになる。それでよいか（いやなら、`.env` の `ANDROID_PACKAGE` で別のアプリとして入れられる）
+
+### 10-62. 更新のスクリプトをまとめて直した（2026-10-30、ブランチ `claude/hopeful-wozniak-2hrd6g`）
+
+本人が貼ってくれた Mac のターミナルの記録（iPhone・Android・Mac アプリを何度も入れ直したもの）から、スクリプトで起きていたことを直した。
+
+- **iPhone が Mac の中のシミュレーターに入っていた**：Xcode 27 の `devicectl` はシミュレーター（「iPhone 18 Pro」・つなぎ方 sameMachine）も並べる。iPhone がロック中で見えないと、1 台だけ残ったシミュレーターを自動で選んで「入れました」になっていた。`iphone-devices.mjs` が `reality` が physical でないもの・`transportType` が sameMachine のものを除く
+- **「Installing CocoaPods...」で止まる**：`expo prebuild` の中の pod install が CocoaPods の CDN の時間切れで失敗しても先へ進み、`expo run:ios` がもう一度 pod install を始めて止まって見えていた。prebuild は `--no-install` にし、スクリプトが `pod install` を 3 回まで（15 秒・30 秒あけて）試す。だめならわけを出して止まる
+- **入れ終わったのに「入れられませんでした」**：Release でも Metro が動き、入れ終わったあとログが流れ続けるので、Ctrl+C で止めると失敗に見えていた。Release は `--no-bundler`（入れて開いたら終わる）
+- **Android**：main の `scripts/android.sh` が `SERIAL?: unbound variable`（変数のすぐ後ろの全角のかっこ、10-46 の決まり）で止まっていた。本人の Pixel 8a で最後まで通った `claude/epic-carson-m7yu38` の版（10-61 章）に入れ替えた。`npm run android:device`
+
+同じ不具合を作らないための決まり：
+
+- スクリプトで「見つかったものが 1 つなら確かめずに使う」ときは、それが本当に入れたい先か（実機か・USB か）を先に絞ってから数える
+- 外のサーバーから取ってくる手順（pod install・Gradle の部品）は、失敗したら先へ進まず、そこで止めて日本語でわけを出す
+- 確かめ方：`bash -n`、`grep -nP '\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]' scripts/*.sh desktop/*.sh`（全角の文字が変数のすぐ後ろにないか）、`iphone-devices.mjs` に本人のログと同じ形（実機 1 台・シミュレーター 1 台）の JSON を読ませる
+
+【要確認】：Mac で `bash scripts/iphone.sh` を実行し、iPhone のロックを外したまま最後まで進んで、「入れました」で終わるか（Ctrl+C を押さずに）。iPhone がつながっていないときに、シミュレーターを選ばず「iPhone が見つかりません」と出るか
 
 ---
 
