@@ -39,7 +39,7 @@ export function PopIn({ children, style, from = 16, spring = false }: { children
 }
 
 /** on が true になった瞬間に、ぽんと弾む（いいねを押したときなど）。最初に描いたときは動かさない */
-export function Bump({ on, scale: peak = 1.4, children }: { on: boolean; scale?: number; children: ReactNode }) {
+export function Bump({ on, scale: peak = 1.4, style, children }: { on: boolean; scale?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const reduced = useReducedMotion();
   const scale = useSharedValue(1);
   const first = useRef(true);
@@ -54,7 +54,7 @@ export function Bump({ on, scale: peak = 1.4, children }: { on: boolean; scale?:
   }, [on, reduced, scale, peak]);
 
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-  return <Animated.View style={anim}>{children}</Animated.View>;
+  return <Animated.View style={[style, anim]}>{children}</Animated.View>;
 }
 
 /** Misskey のリアクションの演出：まんなかがぽんと弾み、まわりに小さな粒が飛び散る。play が true になった瞬間（または fresh で現れたとき）に 1 回だけ */
