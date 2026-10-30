@@ -35,7 +35,7 @@ export function dismissToast(id?: number) {
 }
 
 /** 下のメニュー（TabBar）があるタブの画面。ここでは知らせをメニューの上に出す */
-const TAB_ROUTES = new Set(["/", "/alerts", "/dm", "/me"]);
+const TAB_ROUTES = new Set(["/", "/alerts", "/dm", "/me", "/profile"]);
 
 const SHOW_MS = 2400;
 /** エラーは読み終えられるよう長めに出す */

@@ -21,6 +21,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="dm" />
       <Tabs.Screen name="alerts" />
       <Tabs.Screen name="me" />
+      <Tabs.Screen name="profile" />
     </Tabs>
   );
 }

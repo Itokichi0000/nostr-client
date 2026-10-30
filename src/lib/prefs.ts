@@ -197,8 +197,10 @@ export function clampLayout(l: Partial<Layout> | undefined): Layout {
   };
 }
 
-/** 下のメニューのタブ（ルート名）の初めの並び */
-export const DEFAULT_TAB_ORDER = ["me", "index", "alerts", "dm"];
+/** 下のメニューのタブ（ルート名）の初めの並び。me はメニュー（機能の一覧）、profile はマイページ（自分のプロフィール） */
+export const DEFAULT_TAB_ORDER = ["index", "alerts", "dm", "me", "profile"];
+/** マイページのタブを足す前（2026-10-30 まで）の 4 つのタブ */
+const LEGACY_TAB_ORDER = ["me", "index", "alerts", "dm"];
 /** 下のメニューの並びとして使えるか（同じタブを 1 つずつ、全部そろっている） */
 export const isTabOrder = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
@@ -364,6 +366,9 @@ export const usePrefs = create<Prefs>()(
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
         if (p.homeView !== undefined && p.homeView !== "timeline" && p.homeView !== "plaza") delete p.homeView;
         if (p.haptics !== undefined && !HAPTIC_LEVELS.includes(p.haptics)) delete p.haptics;
+        // マイページのタブを足す前の並び：初めの並びのままなら新しい初めの並びに、自分で並べ替えていたらその並びのうしろに足す
+        if (Array.isArray(p.tabOrder) && p.tabOrder.length === LEGACY_TAB_ORDER.length && LEGACY_TAB_ORDER.every((t) => p.tabOrder!.includes(t)))
+          p.tabOrder = p.tabOrder.every((t, i) => t === LEGACY_TAB_ORDER[i]) ? DEFAULT_TAB_ORDER : [...p.tabOrder, "profile"];
         if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;

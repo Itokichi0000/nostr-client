@@ -1,5 +1,4 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PanResponder, Platform, Pressable, View, type ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -9,53 +8,23 @@ import { useWide } from "@/hooks/useWide";
 import { useAccountSwitcher } from "./account/switcher";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
-import { useAccount, useCanSign } from "@/nostr/account";
+import { useAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
-import { explainReadonly } from "./note/noteMenu";
 import { Icon, type IconName } from "./icons/Icon";
-import { Bump, MOTION, RELEASE, SINK, SPRING, Squish } from "./motion";
+import { Bump, MOTION, RELEASE, SINK, SPRING } from "./motion";
 import { Txt } from "./Txt";
 
 /** 下のメニューのタブ（ルート名 → 表示）。並びは prefs.tabOrder */
 const TABS: Record<string, { label: string; icon: IconName | "avatar" }> = {
-  me: { label: "メニュー", icon: "avatar" },
   index: { label: "ホーム", icon: "home" },
   alerts: { label: "通知", icon: "bell" },
   dm: { label: "DM", icon: "mail" },
+  me: { label: "メニュー", icon: "grid" },
+  profile: { label: "マイページ", icon: "avatar" },
 };
-
-/** 炎の形の投稿ボタン（左下の角だけ尖らせる） */
-export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
-  const { colors } = useTheme();
-  return (
-    <Squish
-      accessibilityRole="button"
-      accessibilityLabel="投稿する（のろしを上げる）"
-      to={MOTION.pressIcon}
-      onPress={() => {
-        feedback.press();
-        onPress();
-      }}
-      style={{ width: size, height: size }}
-      faceStyle={({ pressed }) => ({
-        borderRadius: size / 2,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: pressed ? colors.deep : colors.accent,
-        // Misskey の投稿ボタンと同じ、アクセントの色のグラデーションの丸
-        experimental_backgroundImage: `linear-gradient(135deg, ${colors.accent}, ${colors.deep})`,
-        boxShadow: `0 ${pressed ? 3 : 6}px ${pressed ? 10 : 18}px ${withAlpha(colors.accent, 0.45)}`,
-      })}
-    >
-      <Icon name="flame" size={size * 0.5} tone="panel" />
-    </Squish>
-  );
-}
-
 
 /** 選んでいるタブの淡い地。選ぶと、ばねで横に広がりながら濃くなる（ぱっと切り替わらない） */
 function SelectPillNative({ on }: { on: boolean }) {
@@ -186,9 +155,9 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
 type Lift = { from: number; name: string; startX: number | null; dx: number; moved: boolean; takenOver: boolean; target: number };
 
 /**
- * 下のメニュー（メニュー・ホーム・通知・DM）と、右の炎の投稿ボタン。
+ * 下のメニュー（ホーム・通知・DM・メニュー・マイページ）。投稿のボタンは、ホームとマイページの右下に浮かせる（ComposeFab）。
  * タブを長押しすると持ち上がり、そのまま左右に動かして離すと並びが変わる（prefs.tabOrder）。
- * 「メニュー」は動かさずに離すと、いままでどおりアカウントの切り替え
+ * 「マイページ」は動かさずに離すと、アカウントの切り替え
  */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -196,7 +165,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { wide } = useWide();
   const me = useAccount((s) => s.pubkey);
   const openAccounts = useAccountSwitcher();
-  const canSign = useCanSign();
   const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
   const order = usePrefs((s) => s.tabOrder);
   const setTabOrder = usePrefs((s) => s.setTabOrder);
@@ -216,7 +184,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
       // 置いた：コトッ
       feedback.snap();
       setTabOrder(moveItem(order, l.from, to));
-    } else if (!l.moved && l.name === "me") {
+    } else if (!l.moved && l.name === "profile") {
       openAccounts();
     }
   };
@@ -271,7 +239,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   return (
     <View
       accessibilityRole="tablist"
-      className="flex-row items-start bg-panel px-[10px]"
+      className="flex-row items-start bg-panel px-[6px]"
       style={{ paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: "0 -4px 18px rgba(60,30,90,0.07)" }}
       {...responder.panHandlers}
     >
@@ -280,7 +248,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
         <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ top: -34 }}>
           <View className="rounded-full bg-fg px-[12px] py-[6px]">
             <Txt tone="panel" className="text-[12px] font-bold">
-              {lifted.name === "me" ? "左右に動かして並べ替え・そのまま離すとアカウントの切り替え" : "左右に動かして並べ替え"}
+              {lifted.name === "profile" ? "左右に動かして並べ替え・そのまま離すとアカウントの切り替え" : "左右に動かして並べ替え"}
             </Txt>
           </View>
         </View>
@@ -325,7 +293,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             accessibilityState={{ selected: focused }}
             accessibilityLabel={`${tab.label}${badge ? `、未読 ${badge}` : ""}`}
             accessibilityHint={
-              tab.name === "me" ? "長押しして左右に動かすと並べ替え。動かさずに離すとアカウントの切り替え" : "長押しして左右に動かすと並べ替え"
+              tab.name === "profile" ? "長押しして左右に動かすと並べ替え。動かさずに離すとアカウントの切り替え" : "長押しして左右に動かすと並べ替え"
             }
             accessibilityActions={[
               { name: "moveLeft", label: "左へ動かす" },
@@ -386,10 +354,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           </Pressable>
         );
       })}
-      {/* 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる） */}
-      <View style={{ marginTop: -14, marginLeft: 4 }}>
-        <FlameButton onPress={canSign ? () => router.push("/compose") : explainReadonly} />
-      </View>
     </View>
   );
 }

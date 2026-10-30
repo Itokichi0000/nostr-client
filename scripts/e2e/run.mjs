@@ -597,7 +597,7 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   });
   await page.reload();
   await until(() => visible(page, "ログインを読み込めませんでした"), "署名者を読み込めなかったことを知らせない", 15_000);
-  await page.goto(`${BASE}/me`);
+  await page.goto(`${BASE}/profile`);
   await until(() => visible(page, "ログインを読み込めませんでした"), "マイページでも知らせない");
   // 署名が要るボタンも出ていて、押すとわけを出す
   await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).first().click();
@@ -697,8 +697,9 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
   await page.goto(`${BASE}/me`);
   // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
-  for (const label of ["編集", "ブックマーク"])
-    await until(async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0, `マイページに「${label}」が出ていない`);
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに「ブックマーク」が出ていない");
+  await page.goto(`${BASE}/profile`);
+  await until(async () => (await page.getByRole("button", { name: "編集", exact: true }).filter({ visible: true }).count()) > 0, "マイページに「編集」が出ていない");
   await page.getByRole("button", { name: "署名方式でログインし直す" }).filter({ visible: true }).first().click();
   await until(() => visible(page, "拡張機能でログイン"), "知らせの「ログインし直す」で画面が開かない");
   return page;
@@ -711,11 +712,10 @@ test("投稿して、メニューから削除できる（確認が出る）", as
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill(text);
   await page.getByText("のろしを上げる").last().click();
-  // メニューの「プロフィールと投稿を見る」から自分の投稿を開く
-  await page.goto(`${BASE}/me`);
-  await page.getByLabel(/のプロフィールと投稿を見る$/).first().click();
+  // 下の「マイページ」から自分の投稿を開く
+  await page.getByRole("tab", { name: /^マイページ/ }).last().click();
   await until(() => visible(page, text), "投稿が自分のプロフィールに出ない");
-  await page.getByLabel("その他の操作").first().click();
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
   await page.getByText("この投稿を削除").click();
   await until(async () => !(await visible(page, text)), "削除しても消えない");
   if (!page.dialogs.some((d) => d.includes("投稿を削除しますか"))) throw new Error("削除の確認が出なかった");
@@ -4527,7 +4527,7 @@ test("小さな iPhone の幅：メニューから機能を開け、設定はま
   for (let i = 1; i <= 4; i++) parent = await publish(i % 2 ? friend : me, { kind: 1, created_at: now() - 60 + i, content: `返信 ${i}`, tags: [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", me.pk]] });
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/me`);
-  await until(() => visible(page, "プロフィールと投稿を見る ›"), "メニューにプロフィールのカードが出ない");
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューが出ない");
   for (const label of ["グループ", "おすすめの人", "ブックマーク", "足あと", "星座"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   // ほかの場所から開けるもの・やめた機能は、メニューに並べない
@@ -4827,21 +4827,72 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   return page;
 });
 
-test("下のメニュー：タブを長押しして左右に動かすと並びが変わり、開き直しても残る。「メニュー」は動かさずに離すとアカウントの切り替え", async () => {
+test("下のメニュー：5 つのタブ（マイページで自分のプロフィール）、投稿のボタンはホームとマイページに浮かび、読み進めると沈む。長押しで並べ替え、「マイページ」は動かさずに離すとアカウントの切り替え", async () => {
   const me = user("e2e-tabs");
   await profile(me);
+  const friend = user("e2e-tabs-friend");
+  await profile(friend);
+  for (let i = 0; i < 12; i++) await note(friend, `下のメニューの確認 ${i + 1}\n\n長めの本文で一覧を下へ読み進められるように`, 60 + i);
+  await note(me, "マイページに出る自分の投稿", 30);
+  await contacts(me, [friend]);
   const page = await open(me);
   const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
-  const order = async () => {
-    const names = ["メニュー", "ホーム", "通知", "DM"];
-    const xs = await Promise.all(names.map(async (n) => (await tab(n).boundingBox()).x));
-    return names.map((n, i) => [n, xs[i]]).sort((p, q) => p[1] - q[1]).map((x) => x[0]).join(",");
+  const NAMES = ["ホーム", "通知", "DM", "メニュー", "マイページ"];
+  const order = async (p = page) => {
+    const xs = await Promise.all(NAMES.map(async (n) => (await p.getByRole("tab", { name: new RegExp(`^${n}`) }).last().boundingBox()).x));
+    return NAMES.map((n, i) => [n, xs[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]).join(",");
   };
-  if ((await order()) !== "メニュー,ホーム,通知,DM") throw new Error(`初めの並びが違う：${await order()}`);
-  // 投稿のボタンがある
-  if (!(await page.getByRole("button", { name: "投稿する（のろしを上げる）" }).isVisible())) throw new Error("下のメニューに投稿のボタンがない");
-  // 「通知」を長押しして、左へ 2 つ分動かして離す
-  const box = await tab("通知").boundingBox();
+  if ((await order()) !== "ホーム,通知,DM,メニュー,マイページ") throw new Error(`初めの並びが違う：${await order()}`);
+  const fab = () => page.getByRole("button", { name: "投稿する（のろしを上げる）" }).filter({ visible: true });
+  const fabShown = async () => {
+    const b = fab().first();
+    if ((await b.count()) === 0) return false;
+    return page.evaluate((el) => {
+      // 浮かせた入れもの（ボタンの親）の透明度で見る（沈めたときは 0）
+      let n = el;
+      while (n && n !== document.body) {
+        if (Number(getComputedStyle(n).opacity) < 0.5) return false;
+        n = n.parentElement;
+      }
+      return true;
+    }, await b.elementHandle());
+  };
+  // ホーム：投稿のボタンは下のメニューの上に浮かぶ（下のメニューの中ではない）
+  await until(fabShown, "ホームに投稿のボタンがない");
+  const fb = await fab().first().boundingBox();
+  const hb = await tab("ホーム").boundingBox();
+  if (fb.y + fb.height > hb.y - 4) throw new Error(`投稿のボタンが下のメニューに重なっている（ボタンの下 ${fb.y + fb.height}・タブの上 ${hb.y}）`);
+  // 下へ読み進めると沈み、上へ戻すと出る
+  await until(() => visible(page, "下のメニューの確認 1"), "ホームに投稿が出ない", 15_000);
+  await page.mouse.move(195, 450);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, 300);
+    await sleep(150);
+  }
+  await until(async () => !(await fabShown()), "下へ読み進めても、投稿のボタンが沈まない", 4000);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, -300);
+    await sleep(150);
+  }
+  await until(fabShown, "上へ戻しても、投稿のボタンが出ない", 4000);
+  // 通知には出さない
+  await tab("通知").click();
+  await sleep(600);
+  if (await fabShown()) throw new Error("通知の画面に投稿のボタンが出ている");
+  // マイページ：自分のプロフィール。右上に QR コードと設定、メニューには設定・編集のカードがない
+  await tab("マイページ").click();
+  await until(async () => (await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に設定がない");
+  await until(async () => (await page.getByRole("button", { name: "QR コード", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に QR コードがない");
+  await until(() => visible(page, "マイページに出る自分の投稿"), "マイページに自分の投稿が出ない");
+  await until(fabShown, "マイページに投稿のボタンがない");
+  await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.url().includes("/settings"), "マイページの設定を押しても、設定が開かない");
+  await page.goBack();
+  await tab("メニュー").click();
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに機能の一覧が出ない");
+  if ((await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("メニューにまだ設定のボタンがある（マイページへ移したはず）");
+  // 「DM」を長押しして、左へ 2 つ分動かして離す
+  const box = await tab("DM").boundingBox();
   const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
@@ -4849,20 +4900,25 @@ test("下のメニュー：タブを長押しして左右に動かすと並び�
   await until(() => visible(page, "左右に動かして並べ替え"), "長押ししても、並べ替えの案内が出ない", 3000);
   await page.mouse.move(cx - box.width * 2, cy, { steps: 12 });
   await page.mouse.up();
-  await until(async () => (await order()) === "通知,メニュー,ホーム,DM", `並びが変わらない（${await order()}）`, 4000);
+  await until(async () => (await order()) === "DM,ホーム,通知,メニュー,マイページ", `並びが変わらない（${await order()}）`, 4000);
   // 開き直しても残る。ふつうに押せばその画面へ移る
   await page.goto(BASE);
   await tab("通知").waitFor({ timeout: 15_000 });
-  if ((await order()) !== "通知,メニュー,ホーム,DM") throw new Error(`開き直すと並びが戻る：${await order()}`);
+  if ((await order()) !== "DM,ホーム,通知,メニュー,マイページ") throw new Error(`開き直すと並びが戻る：${await order()}`);
   await tab("DM").click();
   await until(() => visible(page, "メッセージ"), "並べ替えたあと、タブを押しても画面が変わらない");
-  // 「メニュー」を長押しして、動かさずに離すと、アカウントの切り替え
-  const mb = await tab("メニュー").boundingBox();
+  // 「マイページ」を長押しして、動かさずに離すと、アカウントの切り替え
+  const mb = await tab("マイページ").boundingBox();
   await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
   await page.mouse.down();
   await sleep(700);
   await page.mouse.up();
-  await until(() => visible(page, "アカウントを切り替え"), "「メニュー」を長押しして離しても、アカウントの切り替えが出ない");
+  await until(() => visible(page, "アカウントを切り替え"), "「マイページ」を長押しして離しても、アカウントの切り替えが出ない");
+  // 前の版（4 つのタブ）で並べ替えていた人は、その並びのうしろにマイページを足す
+  const old = await open(user("e2e-tabs-old"), { prefs: { tabOrder: ["dm", "me", "index", "alerts"] } });
+  await old.getByRole("tab", { name: /^通知/ }).last().waitFor({ timeout: 15_000 });
+  if ((await order(old)) !== "DM,メニュー,ホーム,通知,マイページ") throw new Error(`前の版の並びが引き継がれない：${await order(old)}`);
+  await old.close();
   return page;
 });
 
