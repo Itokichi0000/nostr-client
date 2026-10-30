@@ -45,7 +45,8 @@
 - Apple Developer Program（年額有料、TestFlightに必要）の登録状況
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
   → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
-- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-63 章）
+  → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
+- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-66 章）
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
 ## 3. 技術スタック
@@ -1600,7 +1601,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 押したときの地（`PressGlow`）・選んだタブの地（`SelectPill`）のような absolute の地を先に置くときは、その上に出すアイコン（`Icon` は svg）を View で包む。Web 版では、absolute の地が、包んでいない svg の上に描かれてアイコンが消えた（ホームのタブ）
 - スイッチの見た目は `SwitchFace`（つまみを `alignSelf` で切り替える形に戻さない）
 - 下から出るメニューの見出しは、下へ引くと閉じる（`ActionSheet.tsx` の `useSheetDrag`）。Web 版では文字を選びはじめると引く動きが止まるので、見出しは `userSelect: "none"`
-- **Web 版（Mac アプリも）では、いつも見えている部品・一覧に何十と並ぶ部品の押す動きを Reanimated にしない**。下のメニュー（`TabBar.tsx` の `TabFaceWeb`・`SelectPillWeb`）と、押すと沈む・行の塗り（`pressFx.web.tsx`）は、ブラウザの CSS の transition で動かす（離したときのばねは cubic-bezier(0.34, 1.45, 0.64, 1)）。下のメニューを Reanimated にしたら、`npm run soak` の忙しさが 6% → 13% に増えた（通知の数が届くたびに描き直される）。iPhone・Android は Reanimated（`pressFx.tsx`・`TabFaceNative`）。動きのある部品を足したら `npm run soak -- --minutes=3` で前と比べる
+- **Web 版（Mac アプリも）では、いつも見えている部品・一覧に何十と並ぶ部品の押す動きを Reanimated にしない**。下のメニュー（`TabBar.tsx` の `TabFaceWeb`・`SelectPillWeb`）と、押すと沈む・行の塗り（`pressFx.web.tsx`）は、ブラウザの CSS の transition で動かす（離したときのばねは cubic-bezier(0.34, 1.45, 0.64, 1)）。下のメニューを Reanimated にしたら、`npm run soak` の忙しさが 6% → 13% に増えた（通知の数が届くたびに描き直される）。iPhone・Android の下のメニューは Reanimated（`TabFaceNative`）、押すと沈む・行の塗り（`pressFx.tsx`）は React Native の Animated（10-63 章）。動きのある部品を足したら `npm run soak -- --minutes=3` で前と比べる
 - 押す大きさ・ばねは `motion.tsx` の `MOTION`（press 0.97・pressIcon 0.9）と `SPRING`（release・sheetIn・settle・slide・lift・toggle）を使う。画面ごとに数を書かない
 - 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
 - 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
@@ -1703,8 +1704,87 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 
 【要確認】：Mac で `bash scripts/iphone.sh` を実行し、iPhone のロックを外したまま最後まで進んで、「入れました」で終わるか（Ctrl+C を押さずに）。iPhone がつながっていないときに、シミュレーターを選ばず「iPhone が見つかりません」と出るか
 
+### 10-63. iPhone・Android でスクロールが重い：投稿の行の動きの部品を減らした（2026-10-30、ブランチ `claude/wonderful-wozniak-uy4zki`）
 
-### 10-63. アイコンを新しい絵に替えた（2026-10-30、ブランチ `claude/noroshi-new-icon`）
+本人の報告「最新の版を触っていたら重くなった。ほかのクライアントを参考に軽く」。10-59（触ったときの手ごたえ）で、投稿の 1 行に Reanimated の動きの部品（`useAnimatedStyle`）がたくさん置かれるようになっていた：投稿の下の操作 5 つ × 2（沈む・弾む）、行の塗り、スタンプ 1 つにつき 8（沈む・弾む・粒 6 つ）。スタンプの多い投稿 1 行で 70 ほど、画面に出ている行と FlashList が先に描く行で数百〜千を超える。Reanimated の `useAnimatedStyle` は、部品ごとに UI のスレッドへ関数を送って見張り役を置くので、行が出るたび・描き直すたびに JavaScript と UI のスレッドの両方が重くなる。
+
+ほかのクライアント（ソースを読んだもの）：Olas（NDK Mobile・React Native）は、ハート・Zap の演出の Animated.View を**演出しているあいだだけ**置き、操作のボタンは動きなし。Amethyst は反応の数を**見えている投稿だけ**、1 本の REQ に 500ms ためて聞き、行の数の更新は **200ms に 1 回**まで。Coracle（welshman）・nostrudel も、問い合わせは数百ミリ秒ためてからまとめて送る。
+
+直したもの：
+
+- **弾む（`Bump`）・粒が飛ぶ（`Burst`）は、一度も動かないあいだふつうの View**（`motion.tsx`）。動くとき（いいねを押した・自分のスタンプが付いた）にはじめて Reanimated の部品を置く。Web 版も同じ（Reanimated の Web 版も部品ごとに重い入れものを作る）
+- **押すと沈む・行の塗り（`pressFx.tsx`）は、iPhone・Android でも React Native の Animated（useNativeDriver）**。Animated の値は押すまで画面の側に何も置かず、動きは UI のスレッドで走る（DM の `SwipeReply` と同じ作り）。ばね・時間は `MOTION`・`SPRING` のまま
+- **反応の数を画面に書くのは 0.2 秒に 1 回まで**（`stats.ts` の `FLUSH_MS`。前は 60ms で、反応が届き続けると投稿の下の数の部品が 1 秒に十数回描き直されていた）。自分で押したものは `bumpStats` がすぐ書く
+- **反応の数の問い合わせは 0.3 秒ためてからまとめて送る**（`watchStats` の `BATCH_MS`。新着が 1 件ずつ届くたびに、1 件だけの REQ を送っていた）
+
+同じ不具合を作らないための決まり：
+
+- 一覧の行に何十と並ぶ部品に、Reanimated の `useAnimatedStyle`・`useSharedValue` を置かない。押したときの動きは `pressFx`（iPhone・Android は React Native の Animated、Web は CSS）、たまにしか起きない演出は `Bump`・`Burst` のように「動くときだけ置く」形にする。`npm run check:native` が `pressFx.tsx` を確かめる（直す前のコードで失敗することを確かめた）
+- React Native の Animated の値は `useState(() => new Animated.Value(…))` で持つ（`useRef(…).current` は React Compiler の lint で止まる）。transform・opacity だけを動かし、`useNativeDriver: true`
+- 反応の数の書き込み・問い合わせの間（`FLUSH_MS`・`BATCH_MS`）を短く戻さない。速く見せたいもの（自分の操作）は `bumpStats` で先に書く
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run soak:outbox -- --minutes=3 --rate=3 --follows=300 --relays=20`（Web 版。直す前と同じく増え続けるものなし、忙しさ 11〜12%、反応の数の部品の描き直しは 10 秒に 78 回 → 51〜53 回）
+
+【要確認】：
+
+- iPhone・Android で、タイムラインのスクロール・反応の多い投稿が並ぶところ・通知と DM の一覧が軽くなったか（作業環境では iPhone・Android を動かせず、Web 版の負荷テストと、React Native の Animated の作りを読んで確かめた）。まだ重いときは 設定 →「重さの記録」→「記録をコピー」を送ってほしい
+- 押すと沈む・離すとばねで戻る・行がふわっと塗られる手ざわりが、前（Reanimated）と変わっていないか
+- いいねを押したときの弾み・スタンプの粒が、前と同じように出るか（はじめて押したときだけ、部品を置く分 1 フレームほど遅れることがある）
+- 反応の数が増えるのが 0.2 秒ほど遅れて見えることがある。気にならないか
+
+### 10-64. ビルドし直さずに直しを届ける（EAS Update）（2026-10-30、ブランチ `claude/wonderful-wozniak-uy4zki`）
+
+本人の問い「TestFlight で配りたいが、更新は定期的にできるか」→ 案（main にマージしたら自動で配る／EAS Update）から EAS Update を選んだ。あわせて「Apple Developer Program は登録した」。手順は README の 3 章「ビルドし直さずに直しを届ける」。足したライブラリは expo-updates（MIT、Expo の一部）。**入れたあと 1 回は `npm run testflight` でビルドし直す**（ネイティブの部品なので、今の TestFlight の版には入っていない）。
+
+- `app.json`：`runtimeVersion` は `{ "policy": "fingerprint" }`、`updates.url` は EAS のプロジェクト。`eas.json` の production・android-apk に `"channel": "production"`
+- `fingerprint.config.js`：型に数えないもの（`extra`＝build の番号・package.json の scripts）。ビルド（EAS のサーバー）と更新（自分の Mac）で値が変わるものを数えると、型が食い違って更新が届かない
+- `npm run update`（`scripts/eas-update.mjs`）：コミット済みかを確かめ、本番の設定（`eas.json` の production.env、`EXPO_NO_DOTENV=1`）で束ねる。送る前に、いまの型と同じ型のビルドが channel production にあるか（`eas build:list --runtime-version`）を確かめ、なければ止める。`--environment production` を付ける（SDK 55 から要る）
+- アプリ：`lib/appUpdates.ts`（Web・Mac は `.web.ts` で何もしない）。`_layout.tsx` の `AppUpdates` が、取り終えたら知らせ（「いま切り替える」で `reloadAsync`）を出し、30 分以上裏にいて戻ったときに確かめる。設定 → アプリの情報 に「update」の行と「新しい版を確かめる」
+
+同じ不具合を作らないための決まり：
+
+- `app.config.js` で、ビルドと更新で変わる値を `extra` 以外に入れない（入れるなら `fingerprint.config.js` で数えないようにする）。確かめ方：`EAS_BUILD_GIT_COMMIT_HASH=… npx expo-updates fingerprint:generate --platform ios` と `EXPO_NO_DOTENV=1 EXPO_PUBLIC_BUILD_ID=… npx expo-updates fingerprint:generate --platform ios`（どちらも production.env を付けて）の hash が同じか。通知サーバーの URL を入れたときは型が変わる（プッシュの権限が変わるので正しい）
+- 更新が使えるのは channel のある EAS のビルドだけ（`Updates.channel`）。`scripts/iphone.sh`・`scripts/android.sh` のビルドでは知らせを出さない
+- ネイティブの部品・プラグイン・`app.json`・ライブラリを変えたら `npm run testflight`。`npm run update` は型が合うビルドがなければ止まる（`--force` で送っても、だれにも届かない）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run testflight:check`（`expo prebuild` で Expo.plist に EXUpdatesURL・EXUpdatesRuntimeVersion が入る）・`npm run e2e -- --only=利用規約`（Web 版で動く）。ビルドと更新の型が同じになること（上の確かめ方）
+
+【要確認】：
+
+- `npm run testflight` で作り直したあと、`npm run update` が最後まで通るか（作業環境からは EAS にログインできず、送るところは確かめていない）。TestFlight の Noroshi で「新しい版を読み込みました」が出て、切り替わるか
+- 「同じ型のビルドがありません」と止まったときは、ネイティブが本当に変わったか、型の数え方の食い違いか。後者なら、止まったときに出る型（10 桁）と、EAS の画面のビルドの runtime version を送ってほしい
+- 届いたらすぐ切り替えたいか（いまは知らせのボタンか、次に開いたとき）
+
+### 10-65. main の取り込み・スマホのはらう操作（2026-10-30、ブランチ `claude/wonderful-wozniak-uy4zki`）
+
+本人の依頼「プルリクの状況を確認して、iPhone の Noroshi を更新できるように」「特にスマホの操作性・ユーザビリティを底上げ。スワイプ・タッチ・感触」。
+
+main の取り込み：このブランチ（10-63・10-64）はまだ PR になっておらず、main にはほかのセッションの NIP-29 の部屋の作り直し（#40・#41）が先に入っていた。main を取り込み、次を直した：
+
+- `src/lib/youtube.ts`（#41）が `new URL`・`URLSearchParams` を使っていた。iPhone・Android（React Native の URL）ではパス・クエリを正しく読めず、YouTube のリンクが出ない。`parseUrl` とクエリの読み取りに直した（16 通りの URL で、ブラウザでの結果と一致を確かめた）。`npm run check:native` が止めて気づけた
+- 自動の確認「リレーのグループ（NIP-29）」が古い画面のままだった（ボタンが「この部屋に入る」→「参加を申請」、書けるのはメンバーの一覧 39002 に入ってから）。新しい形に合わせた（main のままでも失敗していた）
+
+スマホのはらう操作（ほかのアプリでできて、Noroshi でできなかったもの）：
+
+- **写真の全画面**（`Gallery.tsx` の `ImageViewer`）：下か上へはらうと、写真が指についてきて後ろの画面が透けて見え、離すと閉じる（X・Instagram・写真アプリと同じ。`DISMISS_AT` 120・はじく速さ 1）。iPhone はダブルタップで押したところを 2.5 倍に拡大・もう一度で元に戻す（`scrollResponderZoomTo`）。拡大しているあいだは、はらっても閉じない
+- **DM の一覧**（`components/SwipeRow.tsx`）：行を右へはらうと既読・未読（iPhone のメールと同じ向き。青）、左へはらうとピン留め・外す（琥珀）。境目（`ACT_AT` 72）を越えると地が濃くなり「コトッ」
+- **ホームのフィード**（`components/home/FeedSwipe.tsx`）：一覧を横にはらって、となりのフィード（フォロー・ハイライト・日本語など、並んでいる順）へ。X の「おすすめ／フォロー中」と同じ。境目（`SWITCH_AT` 72）で「コトッ」、新しいフィードははらった向きから少しすべって入る。広場では使わない（横にすべらせて歩くため）。パソコン（マウス）では文字を選ぶ動きとぶつかるので、触る画面のときだけ
+
+同じ不具合を作らないための決まり：
+
+- PanResponder の `onMoveShouldSetPanResponder(Capture)` の中で `gestureState.x0`・`y0` を使わない（引き取ったあとにしか入らず、それまでは 0）。指を置いた位置は `g.moveX - g.dx`。前は `x0` で画面の端を見ていて、行のはらう動きが一度も始まらなかった
+- 一覧の行・投稿の中に横の ScrollView（焚き火の列など）があるところでは、外側のはらう動きは bubble（`onMoveShouldSetPanResponder`）で引き取る（中の横の ScrollView が先にすべる）。行の Pressable の上ではらうもの（`SwipeRow`・`SwipeReply`）は Capture で、横が縦の 2 倍（`SwipeReply` は 1.8 倍）より大きいときだけ
+- 画面の左右の端（24px）から始めたものは引き取らない（Android の端からの「戻る」・iPhone の左の端からの「戻る」と重ねない）
+- Web 版：react-native-web の Pressable は DOM の click で押したことになるので、マウスではらって離すと行が押される。`SwipeRow` は、はらい終えた直後（400ms、イベントの timeStamp で比べる）のクリックを捨てる。画像の上をマウスで引くとブラウザが画像のドラッグ（dragstart）を始め、react-native-web はそれを「指が離れた」として動きを打ち切るので、`ImageViewer` は dragstart を止めて react-native-web に届けない。どちらも ref は**ふつうの View** に付ける（Animated.View の ref は DOM の要素にならない）
+- 押す・はらう動きの値は `MOTION`・`SPRING`、手ごたえは `feedback.snap`（境目を越えた）。一覧の行に何十と並ぶものは React Native の Animated（10-63 章）
+- 自動の確認に「DM の一覧：行を右へはらうと既読・未読、左へはらうとピン留め」「写真の全画面：下へはらうと閉じる」を足した。フィードを横にはらうのは、作業環境の Chromium が触る画面でないので自動の確認には入れていない
+
+【要確認】：
+
+- iPhone・Android で、ホームのフィードを横にはらって切り替えられるか。縦のスクロール・焚き火の列の横スクロール・投稿を押す操作とぶつからないか（作業環境では触って確かめられない）。誤って切り替わるなら、境目（72）を広げるか、やめる
+- 写真の全画面：下へはらうと閉じるか、後ろの画面が透けて見えるか。iPhone のダブルタップの拡大、2 本指の拡大のあとにはらっても閉じないか。Android は拡大がない（React Native の ScrollView の拡大は iPhone だけ）
+- DM の一覧の、はらう向き（右＝既読・未読、左＝ピン留め）と色でよいか。通知を切る・一覧から外すは長押しのまま
+- ほかに「ほかのアプリでできるのに」と感じる操作があれば知らせてほしい（例：投稿の写真をダブルタップでいいね、通知の行をはらう、プロフィールのタブを横にはらう）
+
+### 10-66. アイコンを新しい絵に替えた（2026-10-30、ブランチ `claude/noroshi-new-icon`）
 
 本人の依頼「Noroshi のアイコンをこれにしておいて」（水たばこから立ちのぼる紫のけむりが、人をつなぐ箱になって広がる絵）。原本は `assets/icon/noroshi-art.png`。
 

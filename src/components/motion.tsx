@@ -1,6 +1,6 @@
 // 動き：開くときに浮き上がる・押すと沈んでばねで戻る・押した行をふわっと塗る・弾む・粒が飛ぶ。
 // 「視差効果を減らす」がオンなら動かさない
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View, type GestureResponderEvent, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   Easing,
@@ -38,42 +38,66 @@ export function PopIn({ children, style, from = 16, spring = false }: { children
   return <Animated.View style={[style, anim]}>{children}</Animated.View>;
 }
 
-/** on が true になった瞬間に、ぽんと弾む（いいねを押したときなど）。最初に描いたときは動かさない */
+/**
+ * on が true になった瞬間に、ぽんと弾む（いいねを押したときなど）。最初に描いたときは動かさない。
+ * 投稿の下の操作ごとに並ぶので、一度も弾まないあいだはふつうの View で描き、動きの部品（Reanimated）を置かない
+ * （行ごとに useAnimatedStyle を置くと、スクロールで行が出るたびに重くなっていた。10-63 章）
+ */
 export function Bump({ on, scale: peak = 1.4, style, children }: { on: boolean; scale?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const reduced = useReducedMotion();
+  const [prev, setPrev] = useState(on);
+  const [plays, setPlays] = useState(0);
+  if (on !== prev) {
+    setPrev(on);
+    if (on && !reduced) setPlays((n) => n + 1);
+  }
+  if (plays === 0) return <View style={style}>{children}</View>;
+  return (
+    <BumpPlayer plays={plays} peak={peak} style={style}>
+      {children}
+    </BumpPlayer>
+  );
+}
+
+function BumpPlayer({ plays, peak, style, children }: { plays: number; peak: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const scale = useSharedValue(1);
-  const first = useRef(true);
-
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (!on || reduced) return;
-    scale.value = withSequence(withTiming(peak, { duration: 110 }), withSpring(1, { damping: 7, stiffness: 260 }));
-  }, [on, reduced, scale, peak]);
-
-  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+    scale.set(withSequence(withTiming(peak, { duration: 110 }), withSpring(1, { damping: 7, stiffness: 260 })));
+  }, [plays, scale, peak]);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   return <Animated.View style={[style, anim]}>{children}</Animated.View>;
 }
 
-/** Misskey のリアクションの演出：まんなかがぽんと弾み、まわりに小さな粒が飛び散る。play が true になった瞬間（または fresh で現れたとき）に 1 回だけ */
+/**
+ * Misskey のリアクションの演出：まんなかがぽんと弾み、まわりに小さな粒が飛び散る。play が true になった瞬間（または fresh で現れたとき）に 1 回だけ。
+ * スタンプごとに並ぶので、一度も動かないあいだはふつうの View で描く（粒 6 つと弾む動きを、押したスタンプにだけ置く）
+ */
 export function Burst({ play, fresh = false, color, children }: { play: boolean; fresh?: boolean; color: string; children: ReactNode }) {
   const reduced = useReducedMotion();
+  const [prev, setPrev] = useState(play);
+  const [plays, setPlays] = useState(() => (play && fresh && !reduced ? 1 : 0));
+  if (play !== prev) {
+    setPrev(play);
+    if (play && !reduced) setPlays((n) => n + 1);
+  }
+  if (plays === 0) return <View>{children}</View>;
+  return (
+    <BurstPlayer plays={plays} color={color}>
+      {children}
+    </BurstPlayer>
+  );
+}
+
+function BurstPlayer({ plays, color, children }: { plays: number; color: string; children: ReactNode }) {
   const scale = useSharedValue(1);
   const spread = useSharedValue(1);
-  const first = useRef(true);
-
   useEffect(() => {
-    const initial = first.current;
-    first.current = false;
-    if (!play || reduced || (initial && !fresh)) return;
-    scale.value = withSequence(withTiming(1.45, { duration: 120 }), withSpring(1, { damping: 6, stiffness: 240 }));
-    spread.value = 0;
-    spread.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) });
-  }, [play, fresh, reduced, scale, spread]);
+    scale.set(withSequence(withTiming(1.45, { duration: 120 }), withSpring(1, { damping: 6, stiffness: 240 })));
+    spread.set(0);
+    spread.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) }));
+  }, [plays, scale, spread]);
 
-  const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   return (
     <View>
       <Animated.View style={pop}>{children}</Animated.View>
@@ -89,10 +113,10 @@ const PARTICLES = [0, 60, 120, 180, 240, 300];
 function Particle({ angle, spread, color }: { angle: number; spread: SharedValue<number>; color: string }) {
   const rad = (angle * Math.PI) / 180;
   const style = useAnimatedStyle(() => {
-    const d = 6 + spread.value * 16;
+    const d = 6 + spread.get() * 16;
     return {
-      opacity: spread.value >= 1 ? 0 : 1 - spread.value,
-      transform: [{ translateX: Math.cos(rad) * d }, { translateY: Math.sin(rad) * d }, { scale: 1 - spread.value * 0.5 }],
+      opacity: spread.get() >= 1 ? 0 : 1 - spread.get(),
+      transform: [{ translateX: Math.cos(rad) * d }, { translateY: Math.sin(rad) * d }, { scale: 1 - spread.get() * 0.5 }],
     };
   });
   return (

@@ -904,7 +904,7 @@ Web 版・Mac アプリでは起きず、iPhone でだけ起きていたもの�
 | スイッチ | damping 16・stiffness 340 |
 | 境目 | メニューを閉じる 90px（はじく速さ 1.1）、けむりを閉じる 110px・次の人へ 60px（はじく速さ 0.8） |
 
-iPhone・Android は Reanimated（画面の側で動く）で動かす。Web 版・Mac アプリは、一覧の行・投稿の下の操作・下のメニューの動きを、ブラウザの CSS の transition で同じ手ざわりにしている（Reanimated にすると、一覧を読みながら通知が届き続けるときの忙しさが 6% から 13% に増えたため。`npm run soak` で確かめた）。
+iPhone・Android は画面の側で動かす（押すと沈む・行の塗りは React Native の Animated、メニュー・タブは Reanimated。下の「投稿の行の動きを軽くした」）。Web 版・Mac アプリは、一覧の行・投稿の下の操作・下のメニューの動きを、ブラウザの CSS の transition で同じ手ざわりにしている（Reanimated にすると、一覧を読みながら通知が届き続けるときの忙しさが 6% から 13% に増えたため。`npm run soak` で確かめた）。
 
 iPhone の「設定 → サウンドと触覚 → システムの触覚」をオフにしていると、Noroshi の触覚も出ない（iPhone の決まり）。Web 版・Mac アプリには触覚がないので、押したときの動きと音だけ。
 
@@ -949,6 +949,31 @@ iPhone の「設定 → サウンドと触覚 → システムの触覚」をオ
 4. `src/config/helpSite.json` に npub が書かれるので、コミットしてアプリを作り直す。左上の Noroshi から `https://<npub>.nsite.lol/` が開くようになる
 
 置き場所（リレー・Blossom サーバー）は `site/.nsite/config.json`。文を変えるときは `src/help/guide.json` を直して `npm run site:build`（アプリの中の「使い方」も同じ文になる）。
+
+### iPhone・Android でスクロールが重いのを直した：投稿の行の動きを軽くした（2026-10-30）
+
+「触ったときの手ごたえ」を入れたあと、投稿の 1 行に動きの部品（Reanimated）がたくさん置かれ、スクロールや新着のたびに重くなっていた（スタンプの多い投稿 1 行で 70 ほど）。ほかのクライアントの作り（Olas・Amethyst・Coracle・nostrudel のソース）を参考に、手ざわりはそのままで部品を減らした。ライブラリは足していない。
+
+| 変えたところ | 中身 |
+| --- | --- |
+| 弾む・粒が飛ぶ | いいね・リポスト・Zap のボタンが弾む動きと、スタンプの粒は、動くときにはじめて部品を置く（それまではふつうの部品）。Olas もハート・Zap の演出を出しているあいだだけ置いている |
+| 押すと沈む・行の塗り | iPhone・Android も、React Native の Animated（画面の側で動く）にした。押すまで何も置かない。DM の「はらって返信」と同じ作り |
+| 反応の数の表示 | 届いた反応を画面に書くのは 0.2 秒に 1 回まで（前は 0.06 秒）。Amethyst と同じ間。自分で押したものはすぐ出る |
+| 反応の数の問い合わせ | 0.3 秒ためてから 1 本にまとめて聞く（前は新着が 1 件届くたびに 1 本）。Amethyst・Coracle・nostrudel も、ためてからまとめて聞く |
+
+Web 版の負荷テスト（`npm run soak:outbox -- --minutes=3 --rate=3 --follows=300 --relays=20`）では、反応の数の部品の描き直しが 10 秒に 78 回 → 51〜53 回、忙しさは 11〜12% のまま（増え続けるものなし）。iPhone・Android の部品の数の減り方はコードから数えたもので、実機では測っていない。
+
+### スマホのはらう操作を足した（2026-10-30）
+
+ほかのアプリでできて、Noroshi でできなかった「はらう」操作を足した。ライブラリは足していない（React Native の PanResponder と Animated）。
+
+| ところ | 操作 |
+| --- | --- |
+| 写真の全画面 | 下か上へはらうと閉じる。写真が指についてきて、後ろの画面が透けて見える（X・Instagram・写真アプリと同じ）。少しだけなら元に戻る。iPhone はダブルタップで拡大・もう一度で元に戻す。拡大しているあいだは、はらっても閉じない |
+| DM の一覧 | 行を右へはらうと既読・未読（青）、左へはらうとピン留め・外す（琥珀）。境目を越えると地が濃くなり「コトッ」と震える。通知を切る・一覧から外すは長押しのまま |
+| ホームのフィード | 一覧を横にはらうと、となりのフィード（タブの並び順）へ切り替わる（X の「おすすめ／フォロー中」と同じ）。広場では使わない。パソコンのマウスでは使わない（文字を選ぶ動きとぶつかるため） |
+
+どれも画面の左右の端（24px）から始めた動きは取らない（iPhone・Android の端からの「戻る」と重ならないように）。縦のスクロールはそのまま一覧に渡す。
 
 ## アイコン
 
@@ -1183,6 +1208,23 @@ npm run testflight
 - `.env` は EAS に送られません（`.easignore`）。本番で使う値は `eas.json` の `production.env` に書くか、`npx eas-cli@latest env:create` で登録します。今は「公開リレーにつなぐ」「通知サーバーなし（ntfy で受け取る）」にしています
 - TestFlight のビルドは 90 日で使えなくなります。それまでに新しい版を送ります
 - 開発ビルドを実機に入れたいときは `npx eas-cli@latest build --platform ios --profile development`
+
+### ビルドし直さずに直しを届ける（`npm run update`）
+
+JavaScript だけの直し（画面・文言・動き・Nostr の処理など、ほとんどの直し）は、ビルドもベータ審査も通さずに届けられます（EAS Update）。
+
+```bash
+npm run update
+```
+
+- コミットしてから実行します。説明は最後のコミットの 1 行目（`npm run update -- "DM の直し"` で自分で書ける）
+- 本番の設定（`eas.json` の `production.env`）で束ねます。`.env`（開発用のリレーなど）は読みません
+- 受け取る側：Noroshi を開くと裏で取りに行き、取り終えると「新しい版を読み込みました」が出ます。「いま切り替える」を押すか、次に開いたときに切り替わります。30 分以上裏にあったあと戻ったときにも確かめます。設定 → アプリの情報 の「新しい版を確かめる」でもすぐ確かめられます
+- 入ったかは 設定 → アプリの情報 の「build」（`<コミット> · 更新`）と「update」（更新の日時）で見分けられます
+- **ネイティブの部品・プラグイン・`app.json` の設定（アイコン・権限など）・ライブラリを変えたときは届きません**。そのときは `npm run testflight` でビルドし直します。`npm run update` は送る前に、いまのコードの型（fingerprint）と同じ型のビルドが EAS にあるかを確かめ、なければ止めて知らせます
+- まちがえたときは、前のコミットに戻してもう一度 `npm run update`、または `npx eas-cli@latest update:rollback`
+- Android（EAS Build の APK、`--profile android-apk`）にも届けるときは `npm run update -- --android`。`scripts/iphone.sh`・`scripts/android.sh` で入れたものには届きません（Mac で作ったビルドには channel がないため）
+- Web 版（Vercel）・Mac アプリ（`desktop/update.sh`）は今までどおり
 
 ### うまくいかないとき
 
@@ -1547,6 +1589,7 @@ scripts/
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
 | [light-bolt11-decoder](https://github.com/fiatjaf/light-bolt11-decoder) | 請求書（BOLT11）の payment_hash を読み、ウォレットの支払いの証拠（preimage）を確かめる | MIT |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の写真・動画の暗号化（NIP-17 kind 15 の AES-GCM。iPhone 版。ブラウザ・Mac 版は WebCrypto） | MIT |
+| expo-updates（Expo の一部） | ビルドし直さずに TestFlight の版へ直しを届ける（EAS Update、`npm run update`） | MIT |
 | expo-file-system（Expo の一部。Expo に最初から入っている） | DM の写真・動画を選んだファイルから読む・復号したものを端末のキャッシュに置く | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |

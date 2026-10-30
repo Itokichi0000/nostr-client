@@ -85,11 +85,13 @@ export function bumpStats(id: string, fn: (s: NoteStats) => NoteStats) {
 
 /**
  * 届いた反応は、1 件ずつではなくまとめて書く（人気の投稿では数千件届き、1 件ごとに書くと全部の行が
- * そのたびに描き直されて画面が数秒止まっていた）
+ * そのたびに描き直されて画面が数秒止まっていた）。
+ * 書くのは 0.2 秒に 1 回まで（Amethyst も数の表示を 200ms に 1 回にしている）。前の 60ms では、反応が届き続けると
+ * 投稿の下の数の部品が 1 秒に十数回描き直されていた。自分で押したものは bumpStats がすぐ書く
  */
 let pending: Record<string, NoteStats> | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
-const FLUSH_MS = 60;
+const FLUSH_MS = 200;
 
 function draft(id: string): NoteStats {
   pending ??= {};
@@ -371,16 +373,37 @@ function runJobs() {
   }
 }
 
+/**
+ * 聞く前に少し待って、まとめて 1 つの問い合わせにする（新着が 1 件ずつ届くたびに REQ を 1 本ずつ送っていた。
+ * Amethyst・Coracle（welshman）・Olas も、数の問い合わせは数百ミリ秒ためてから送る）
+ */
+const BATCH_MS = 300;
+let batch: { ids: string[]; me: string | null; gen: number } | null = null;
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function sendBatch() {
+  if (batchTimer) clearTimeout(batchTimer);
+  batchTimer = null;
+  const b = batch;
+  batch = null;
+  if (!b || b.gen !== generation) return;
+  // 一覧の上（新しいもの）から先に聞く
+  for (let i = 0; i < b.ids.length; i += CHUNK) jobs.push({ chunk: b.ids.slice(i, i + CHUNK), me: b.me, gen: b.gen });
+  runJobs();
+}
+
 /** まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む */
 export function watchStats(ids: string[], me: string | null) {
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
-  const gen = generation;
-  // 一覧の上（新しいもの）から先に聞く
-  for (let i = 0; i < fresh.length; i += CHUNK) jobs.push({ chunk: fresh.slice(i, i + CHUNK), me, gen });
+  // 別のアカウント・数え直しのあとのものは、ためていた分を先に送ってから
+  if (batch && (batch.me !== me || batch.gen !== generation)) sendBatch();
+  batch ??= { ids: [], me, gen: generation };
+  batch.ids.push(...fresh);
   forgetOldest();
-  runJobs();
+  if (batch.ids.length >= CHUNK * MAX_IN_FLIGHT) sendBatch();
+  else batchTimer ??= setTimeout(sendBatch, BATCH_MS);
 }
 
 /** 引っぱって更新したときなど：この投稿の数を、次の watchStats で取り直す（数えた反応は二重に数えない） */

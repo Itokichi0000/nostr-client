@@ -37,11 +37,15 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
+import { SwipeRow } from "@/components/SwipeRow";
 import { Handle } from "@/components/Handle";
 import { readableRefs } from "@/lib/content";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
+/** 行をはらったときの地の色（既読・未読は青、ピン留めは琥珀。アクセントの色を変えても変わらない） */
+const SWIPE_READ = "#3b82f6";
+const SWIPE_PIN = "#f59e0b";
 
 /** 会話の長押し：ピン留め・通知・未読・非表示（どれもこの端末の中だけ） */
 function openConversationMenu(peer: string, name: string, last: DmMessage, unread: number) {
@@ -100,11 +104,20 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
             : "";
 
   return (
+    // 右へはらうと既読・未読（iPhone のメールと同じ向き）、左へはらうとピン留め
+    <SwipeRow
+      left={
+        unread > 0
+          ? { icon: "check", label: "既読", color: SWIPE_READ, onAction: () => markRead(peer) }
+          : { icon: "mail", label: "未読", color: SWIPE_READ, onAction: () => setMarkedUnread(peer, true) }
+      }
+      right={{ icon: "pin", label: pinned ? "外す" : "ピン留め", color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
+    >
     <RowPress
       onPress={() => router.push(`/dm/${peer}`)}
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
-      accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す"
+      accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め"
       className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
       accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
@@ -144,6 +157,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
         </View>
       ) : null}
     </RowPress>
+    </SwipeRow>
   );
 }
 

@@ -1,4 +1,8 @@
 // Original implementation. Pattern inspiration: noStrudel's opt-in, no-cookie embeds.
+// URL は parseUrl（urlParts.ts）で読む。iPhone・Android の new URL・URLSearchParams はブラウザと違い、
+// パスやクエリを正しく読めない（npm run check:native が src の new URL を止める。CLAUDE.md 10-51 章）
+import { parseUrl } from "./urlParts";
+
 export type YouTubeVideo = { id: string; startSeconds: number; url: string; embedUrl: string };
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const LONG_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"]);
@@ -11,27 +15,38 @@ function seconds(value: string | null): number {
   return Math.min(86400, Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0));
 }
 
+/** 「?a=1&b=2」「#t=30」のような並びから、名前の合う最初の値を読む（読めなければ null） */
+function param(list: string, key: string): string | null {
+  for (const pair of list.replace(/^[?#]/, "").split("&")) {
+    const eq = pair.indexOf("=");
+    const name = eq >= 0 ? pair.slice(0, eq) : pair;
+    if (name !== key) continue;
+    try {
+      return decodeURIComponent((eq >= 0 ? pair.slice(eq + 1) : "").replace(/\+/g, " "));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function parseYouTubeUrl(input: string): YouTubeVideo | null {
   if (input.length > 2048) return null;
-  try {
-    const u = new URL(input.trim());
-    if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.port) return null;
-    const host = u.hostname.toLowerCase();
-    let id: string | null = null;
-    if (host === "youtu.be") id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname)?.[1] ?? null;
-    else if (LONG_HOSTS.has(host)) {
-      if (u.pathname === "/watch") id = u.searchParams.get("v");
-      else id = /^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname)?.[1] ?? null;
-    }
-    if (!id || !VIDEO_ID.test(id)) return null;
-    const hash = new URLSearchParams(u.hash.replace(/^#/, ""));
-    const startSeconds = seconds(u.searchParams.get("t") ?? u.searchParams.get("start") ?? hash.get("t"));
-    const url = `https://www.youtube.com/watch?v=${id}${startSeconds ? `&t=${startSeconds}s` : ""}`;
-    const embedUrl = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&autoplay=0${startSeconds ? `&start=${startSeconds}` : ""}`;
-    return { id, startSeconds, url, embedUrl };
-  } catch {
-    return null;
+  const u = parseUrl(input);
+  if (!u) return null;
+  if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.port) return null;
+  const host = u.hostname;
+  let id: string | null = null;
+  if (host === "youtu.be") id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname)?.[1] ?? null;
+  else if (LONG_HOSTS.has(host)) {
+    if (u.pathname === "/watch") id = param(u.search, "v");
+    else id = /^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname)?.[1] ?? null;
   }
+  if (!id || !VIDEO_ID.test(id)) return null;
+  const startSeconds = seconds(param(u.search, "t") ?? param(u.search, "start") ?? param(u.hash, "t"));
+  const url = `https://www.youtube.com/watch?v=${id}${startSeconds ? `&t=${startSeconds}s` : ""}`;
+  const embedUrl = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&autoplay=0${startSeconds ? `&start=${startSeconds}` : ""}`;
+  return { id, startSeconds, url, embedUrl };
 }
 
 // Extract one video. Other links and the original signed event remain untouched.
