@@ -46,7 +46,7 @@
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
   → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
   → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
-- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`
+- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-66 章）
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
 ## 3. 技術スタック
@@ -226,7 +226,7 @@ Paper Walletだけは明るいテーマなので、主ボタンの上の文字�
 
 ### プッシュ通知の見た目について
 
-ロック画面に出る通知は、iPhoneの仕組み上、枠や文字の見た目を変えられない。決められるのはアプリのアイコンと文言だけ。アイコンは Noroshi のもの（夜空の丘で上げた狼煙を奥の丘が受け継ぐ絵、`assets/icon/noroshi-square.svg`）。当初の案（papier の地に encre の枠と ₿）から変えた。
+ロック画面に出る通知は、iPhoneの仕組み上、枠や文字の見た目を変えられない。決められるのはアプリのアイコンと文言だけ。アイコンは Noroshi のもの（2026-10-30 から、水たばこから立ちのぼる紫のけむりが人をつなぐ絵、`assets/icon/noroshi-art.png`。10-63 章）。当初の案（papier の地に encre の枠と ₿）から変えた。
 
 ## 8. 開発・配布フロー
 
@@ -665,7 +665,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 自動の確認：`npm run e2e:desktop`（`scripts/e2e/desktop.mjs`、Playwright の Electron）。Linux ではキーチェーンがないので、テストのときだけ `NOROSHI_TEST_BASIC_KEYS=1` で Chromium の basic の保存を使う（Mac では使わない）。保存先は毎回 `NOROSHI_USER_DATA` でまっさらにする
 - 署名：Apple の署名はしない。Apple シリコンは署名のまったくないアプリを開かないので、`mac.identity` を `"-"`（自分用の署名、ad-hoc）にしている。`null` に戻さない
 - 1 つの `.app` に Apple シリコンと Intel をまとめる（`--universal`）のは Mac の上でしかできない。Linux では `--mac dir --arm64` までは組み立てられる（確かめた：アイコンは icon.icns に変換される）
-- アイコン：`scripts/make-mac-icon.mjs` が `assets/icon/noroshi-square.svg` から `desktop/icons/icon.png`（Apple の形、1024 四方）を作る
+- アイコン：`scripts/make-app-icons.py` が `assets/icon/noroshi-art.png` から `desktop/icons/icon.png`（Apple の形、1024 四方）を作る（10-63 章）
 
 【要確認】：
 
@@ -1038,7 +1038,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 本人の依頼「Android にこのアプリ入れられる？」→「Android 用のコードを作成して」。計画（追加ライブラリなし・ビルドの設定・Android でずれるところ・文言）を出して承認をもらった。手順は README の 3-4 章。
 
 - ビルド：`eas.json` の `android-apk`（普段使い）と `development` が APK を作る。Google Play には出さない。`npm run android`（`expo run:android`）も足した
-- `app.json` の `android`：形が変わるアイコン（`assets/android/`、`scripts/make-android-icons.mjs` が SVG から作る）、`allowBackup: false`（復号した DM を Google ドライブに出さない。そのため expo-secure-store の `configureAndroidBackup` も切った）、`USE_BIOMETRIC` を足し、マイク（`RECORD_AUDIO`・`FOREGROUND_SERVICE_MICROPHONE`）を外した。カメラは expo-image-picker の `cameraPermission: false` で外れている
+- `app.json` の `android`：形が変わるアイコン（`assets/android/`、`scripts/make-app-icons.py` が作る。10-63 章）、`allowBackup: false`（復号した DM を Google ドライブに出さない。そのため expo-secure-store の `configureAndroidBackup` も切った）、`USE_BIOMETRIC` を足し、マイク（`RECORD_AUDIO`・`FOREGROUND_SERVICE_MICROPHONE`）を外した。カメラは expo-image-picker の `cameraPermission: false` で外れている
 - アプリ内保存：expo-secure-store の `requireAuthentication` は、Android では強い生体認証（BIOMETRIC_STRONG。多くの機種では指紋）が要る。指紋・顔の登録を変えると Keystore の鍵が無効になり、`getItemAsync` は null を返す（`biometricSigner.ts` がわけを出す）
 - 通知のアイコン・色は expo-notifications の設定（`assets/android/notification-icon.png`、`#ff7a2f`）。Android は通知のチャンネルがないと許可を聞けないので、`push.ts` が "default" を作る。Expo Push は Firebase（`google-services.json`）がないと失敗する（いまは ntfy だけ）
 - 確かめたこと：`expo prebuild --platform android`（権限・アイコン・`edgeToEdgeEnabled=true`・`allowBackup="false"` が入る）、`expo export --platform android`（束ねられる）、型チェック・Lint・`npm run e2e`。作業環境からは dl.google.com（Android SDK・Google の Maven）に届かず、APK を作る・動かす確認はできていない
@@ -1783,6 +1783,17 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 写真の全画面：下へはらうと閉じるか、後ろの画面が透けて見えるか。iPhone のダブルタップの拡大、2 本指の拡大のあとにはらっても閉じないか。Android は拡大がない（React Native の ScrollView の拡大は iPhone だけ）
 - DM の一覧の、はらう向き（右＝既読・未読、左＝ピン留め）と色でよいか。通知を切る・一覧から外すは長押しのまま
 - ほかに「ほかのアプリでできるのに」と感じる操作があれば知らせてほしい（例：投稿の写真をダブルタップでいいね、通知の行をはらう、プロフィールのタブを横にはらう）
+
+### 10-66. アイコンを新しい絵に替えた（2026-10-30、ブランチ `claude/noroshi-new-icon`）
+
+本人の依頼「Noroshi のアイコンをこれにしておいて」（水たばこから立ちのぼる紫のけむりが、人をつなぐ箱になって広がる絵）。原本は `assets/icon/noroshi-art.png`。
+
+- iPhone・Web・PWA・Android・Mac のアイコンは、`python3 scripts/make-app-icons.py`（Pillow）が原本から全部書き出す。前の SVG（`noroshi*.svg`）と、SVG から作っていた `make-mac-icon.mjs`・`make-android-icons.mjs` は消した（流すと前の絵に戻るため）
+- 起動画面の地を、絵の地と同じ `#010101` にした（前は `#120e09` で、絵の四角が浮いて見えた）
+- Android のテーマアイコン・通知のアイコンは、絵の明るいところ（けむり・炎・水たばこ）の形から作る
+- アプリの中の絵（ホームの空・けむりの列・ログイン画面など）は変えていない
+
+【要確認】：ホーム画面・Android のテーマアイコン・通知の小さなアイコンで、絵が見分けられるか（小さいと細かいところがつぶれる）。アイコンが替わるのは、アプリを作り直して入れ直したあと（Mac アプリは `bash desktop/update.sh`）
 
 ---
 
