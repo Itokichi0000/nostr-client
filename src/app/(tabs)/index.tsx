@@ -403,7 +403,8 @@ export default function FeedScreen() {
         />
       )}
       </FeedSwipe>
-      <ComposeFab hidden={fabHidden && !plaza} />
+      {/* 広場では出さない（右下の「話す」・返信の欄と重なる。広場は「広場で話す」から投稿する） */}
+      {plaza ? null : <ComposeFab hidden={fabHidden} />}
     </View>
   );
 }

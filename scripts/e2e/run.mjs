@@ -4257,6 +4257,11 @@ test("投稿画面を開いているあいだに新着が届いても、戻っ�
     await page.mouse.move(w > 900 ? 600 : 195, 500);
     await page.mouse.wheel(0, 1400);
     await sleep(1000);
+    // スマホの幅では、下へ読み進めると投稿のボタンが沈むので、少し上へ戻して出す
+    if (w < 900) {
+      await page.mouse.wheel(0, -120);
+      await sleep(800);
+    }
     // いちばん上に見えている投稿
     const topText = async () =>
       page.evaluate(() => {
