@@ -84,6 +84,11 @@ else {
   if (eas.build.production.autoIncrement) ok("ビルド番号を自動で増やす");
   else warn("ビルド番号を自動で増やさない設定です", "同じ番号は 2 回送れない。autoIncrement: true にする");
   if (eas.build.production.developmentClient) ng("production が開発ビルド（developmentClient）になっている");
+  // ビルドし直さずに届ける更新（npm run update）は、channel と runtimeVersion が合うビルドにだけ届く
+  if (eas.build.production.channel === "production") ok("更新（EAS Update）の channel：production");
+  else warn("production に channel がない", "このビルドには npm run update の更新が届かない。eas.json の production に \"channel\": \"production\" を足す");
+  if (config && (config.runtimeVersion?.policy !== "fingerprint" || !config.updates?.url))
+    warn("app.json の runtimeVersion（fingerprint）・updates.url がない", "npm run update の更新が届かない");
 }
 if (!eas.submit?.production) warn("eas.json に submit.production がない", "eas submit のときに毎回聞かれる");
 

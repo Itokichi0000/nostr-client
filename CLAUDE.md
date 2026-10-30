@@ -45,6 +45,7 @@
 - Apple Developer Program（年額有料、TestFlightに必要）の登録状況
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
   → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
+  → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
@@ -1729,6 +1730,28 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - 押すと沈む・離すとばねで戻る・行がふわっと塗られる手ざわりが、前（Reanimated）と変わっていないか
 - いいねを押したときの弾み・スタンプの粒が、前と同じように出るか（はじめて押したときだけ、部品を置く分 1 フレームほど遅れることがある）
 - 反応の数が増えるのが 0.2 秒ほど遅れて見えることがある。気にならないか
+
+### 10-64. ビルドし直さずに直しを届ける（EAS Update）（2026-10-30、ブランチ `claude/wonderful-wozniak-uy4zki`）
+
+本人の問い「TestFlight で配りたいが、更新は定期的にできるか」→ 案（main にマージしたら自動で配る／EAS Update）から EAS Update を選んだ。あわせて「Apple Developer Program は登録した」。手順は README の 3 章「ビルドし直さずに直しを届ける」。足したライブラリは expo-updates（MIT、Expo の一部）。**入れたあと 1 回は `npm run testflight` でビルドし直す**（ネイティブの部品なので、今の TestFlight の版には入っていない）。
+
+- `app.json`：`runtimeVersion` は `{ "policy": "fingerprint" }`、`updates.url` は EAS のプロジェクト。`eas.json` の production・android-apk に `"channel": "production"`
+- `fingerprint.config.js`：型に数えないもの（`extra`＝build の番号・package.json の scripts）。ビルド（EAS のサーバー）と更新（自分の Mac）で値が変わるものを数えると、型が食い違って更新が届かない
+- `npm run update`（`scripts/eas-update.mjs`）：コミット済みかを確かめ、本番の設定（`eas.json` の production.env、`EXPO_NO_DOTENV=1`）で束ねる。送る前に、いまの型と同じ型のビルドが channel production にあるか（`eas build:list --runtime-version`）を確かめ、なければ止める。`--environment production` を付ける（SDK 55 から要る）
+- アプリ：`lib/appUpdates.ts`（Web・Mac は `.web.ts` で何もしない）。`_layout.tsx` の `AppUpdates` が、取り終えたら知らせ（「いま切り替える」で `reloadAsync`）を出し、30 分以上裏にいて戻ったときに確かめる。設定 → アプリの情報 に「update」の行と「新しい版を確かめる」
+
+同じ不具合を作らないための決まり：
+
+- `app.config.js` で、ビルドと更新で変わる値を `extra` 以外に入れない（入れるなら `fingerprint.config.js` で数えないようにする）。確かめ方：`EAS_BUILD_GIT_COMMIT_HASH=… npx expo-updates fingerprint:generate --platform ios` と `EXPO_NO_DOTENV=1 EXPO_PUBLIC_BUILD_ID=… npx expo-updates fingerprint:generate --platform ios`（どちらも production.env を付けて）の hash が同じか。通知サーバーの URL を入れたときは型が変わる（プッシュの権限が変わるので正しい）
+- 更新が使えるのは channel のある EAS のビルドだけ（`Updates.channel`）。`scripts/iphone.sh`・`scripts/android.sh` のビルドでは知らせを出さない
+- ネイティブの部品・プラグイン・`app.json`・ライブラリを変えたら `npm run testflight`。`npm run update` は型が合うビルドがなければ止まる（`--force` で送っても、だれにも届かない）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run testflight:check`（`expo prebuild` で Expo.plist に EXUpdatesURL・EXUpdatesRuntimeVersion が入る）・`npm run e2e -- --only=利用規約`（Web 版で動く）。ビルドと更新の型が同じになること（上の確かめ方）
+
+【要確認】：
+
+- `npm run testflight` で作り直したあと、`npm run update` が最後まで通るか（作業環境からは EAS にログインできず、送るところは確かめていない）。TestFlight の Noroshi で「新しい版を読み込みました」が出て、切り替わるか
+- 「同じ型のビルドがありません」と止まったときは、ネイティブが本当に変わったか、型の数え方の食い違いか。後者なら、止まったときに出る型（10 桁）と、EAS の画面のビルドの runtime version を送ってほしい
+- 届いたらすぐ切り替えたいか（いまは知らせのボタンか、次に開いたとき）
 
 ---
 

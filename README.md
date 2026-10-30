@@ -1198,6 +1198,23 @@ npm run testflight
 - TestFlight のビルドは 90 日で使えなくなります。それまでに新しい版を送ります
 - 開発ビルドを実機に入れたいときは `npx eas-cli@latest build --platform ios --profile development`
 
+### ビルドし直さずに直しを届ける（`npm run update`）
+
+JavaScript だけの直し（画面・文言・動き・Nostr の処理など、ほとんどの直し）は、ビルドもベータ審査も通さずに届けられます（EAS Update）。
+
+```bash
+npm run update
+```
+
+- コミットしてから実行します。説明は最後のコミットの 1 行目（`npm run update -- "DM の直し"` で自分で書ける）
+- 本番の設定（`eas.json` の `production.env`）で束ねます。`.env`（開発用のリレーなど）は読みません
+- 受け取る側：Noroshi を開くと裏で取りに行き、取り終えると「新しい版を読み込みました」が出ます。「いま切り替える」を押すか、次に開いたときに切り替わります。30 分以上裏にあったあと戻ったときにも確かめます。設定 → アプリの情報 の「新しい版を確かめる」でもすぐ確かめられます
+- 入ったかは 設定 → アプリの情報 の「build」（`<コミット> · 更新`）と「update」（更新の日時）で見分けられます
+- **ネイティブの部品・プラグイン・`app.json` の設定（アイコン・権限など）・ライブラリを変えたときは届きません**。そのときは `npm run testflight` でビルドし直します。`npm run update` は送る前に、いまのコードの型（fingerprint）と同じ型のビルドが EAS にあるかを確かめ、なければ止めて知らせます
+- まちがえたときは、前のコミットに戻してもう一度 `npm run update`、または `npx eas-cli@latest update:rollback`
+- Android（EAS Build の APK、`--profile android-apk`）にも届けるときは `npm run update -- --android`。`scripts/iphone.sh`・`scripts/android.sh` で入れたものには届きません（Mac で作ったビルドには channel がないため）
+- Web 版（Vercel）・Mac アプリ（`desktop/update.sh`）は今までどおり
+
 ### うまくいかないとき
 
 | 出たメッセージ | すること |
@@ -1561,6 +1578,7 @@ scripts/
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
 | [light-bolt11-decoder](https://github.com/fiatjaf/light-bolt11-decoder) | 請求書（BOLT11）の payment_hash を読み、ウォレットの支払いの証拠（preimage）を確かめる | MIT |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の写真・動画の暗号化（NIP-17 kind 15 の AES-GCM。iPhone 版。ブラウザ・Mac 版は WebCrypto） | MIT |
+| expo-updates（Expo の一部） | ビルドし直さずに TestFlight の版へ直しを届ける（EAS Update、`npm run update`） | MIT |
 | expo-file-system（Expo の一部。Expo に最初から入っている） | DM の写真・動画を選んだファイルから読む・復号したものを端末のキャッシュに置く | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |

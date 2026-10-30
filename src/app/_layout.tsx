@@ -17,6 +17,7 @@ import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
 import { GlobalKeys } from "@/components/GlobalKeys";
 import { WideFrame } from "@/components/WideFrame";
+import { AppUpdates } from "@/lib/appUpdates";
 import { desktop } from "@/lib/desktop";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
@@ -163,6 +164,7 @@ export default function RootLayout() {
         <NostrSession />
         <Services />
         {desktop() ? <DesktopIntegration /> : null}
+        <AppUpdates />
         <Shell />
       </ThemeProvider>
     </SafeAreaProvider>

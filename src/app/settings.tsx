@@ -1,5 +1,6 @@
 import { NDKKind, NDKRelayList, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { useNDKSessionEvent, useNDKSessionLogout, useProfileValue } from "@nostr-dev-kit/react";
+import { appUpdateLabel, checkForAppUpdate } from "@/lib/appUpdates";
 import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
@@ -69,6 +70,19 @@ function runtimeLabel(): string {
   return __DEV__ ? "開発ビルド（Mac の Metro に接続中）" : "単体ビルド（Mac なしで動く）";
 }
 
+/** 新しい版（EAS Update）があるかを、いま確かめる */
+function CheckUpdate() {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    const result = await checkForAppUpdate();
+    setBusy(false);
+    if (result === "fetched") return; // 取り終えたら AppUpdates が「いま切り替える」の知らせを出す
+    toast(result === "none" ? "いまの版が最新です" : "この入れ方のアプリは、ここからは更新できません（TestFlight の版だけ）");
+  };
+  return <Button size="sm" icon="arrow-up" label={busy ? "確かめています…" : "新しい版を確かめる"} disabled={busy} onPress={() => void run()} />;
+}
+
 /** いま動いているビルドの情報（不具合の報告用） */
 function BootLog() {
   const relayMode = usePrefs((s) => s.relayMode);
@@ -78,6 +92,8 @@ function BootLog() {
     ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
     // 作ったときのコード（Mac アプリは desktop/build-web.mjs、iPhone は scripts/iphone.sh、EAS Build は app.config.js が入れる）。更新できたかをここで見分ける
     ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
+    // ビルドし直さずに届いた更新（EAS Update）。npm run update で送ったものが入っているかを見分ける
+    ["update", appUpdateLabel()],
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],
@@ -1100,6 +1116,7 @@ export default function SettingsScreen() {
             <Group title="アプリの情報" icon="gear">
               <BootLog />
               <Note>不具合を伝えるときは、この欄のスクリーンショットを添えてください。</Note>
+              {Platform.OS !== "web" ? <CheckUpdate /> : null}
               <View className="flex-row flex-wrap gap-[8px]">
                 <Button size="sm" icon="article" label="利用規約" onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
                 <Button size="sm" icon="lock" label="プライバシーポリシー" onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
