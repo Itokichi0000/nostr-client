@@ -1285,6 +1285,14 @@ bash desktop/update.sh claude/sharp-wozniak-i4cmed   # そのブランチに切�
 
 > まだ Android の実機・エミュレーターで動かしていません。作業環境から Android の SDK を取れないため、確かめたのは「Android のネイティブのプロジェクトを作れる（`expo prebuild`）」「Android 用の JavaScript を最後まで束ねられる（`expo export --platform android`）」「型チェック・Lint・Web 版の自動の確認が通る」までです。
 
+### いちばん簡単：更新のスクリプト（Mac で）
+
+```sh
+bash scripts/android.sh
+```
+
+main の最新を取ってきて、USB でつないだ Android 端末があればこの Mac で作って入れ（下の「Android Studio で…」と同じ）、なければ Expo のサーバーで APK を作ります（下の「EAS Build で…」と同じ）。どちらにするかは `--usb`・`--eas` で決められます。ブランチを指定するときは `bash scripts/android.sh <ブランチ>`、手元のコードのままなら `--here`。iPhone は `bash scripts/iphone.sh`、Mac アプリは `bash desktop/update.sh main` が同じ役目です。
+
 ### EAS Build で APK を作る（Android Studio なし・いちばん簡単）
 
 1. 3 章の「準備」の 2 と同じく、Expo にログインする（このプロジェクトはもう EAS につながっています）

@@ -93,9 +93,10 @@ function TabFaceNative({ shift, lifted, dragging, focused, pressed, children }: 
   const move = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }, { translateY: -6 * up.get() }, { scale: 1 + 0.1 * up.get() }] }));
   const squish = useAnimatedStyle(() => ({ transform: [{ scale: sink.get() }] }));
   return (
-    <Animated.View style={[{ alignItems: "center", gap: 3 }, move]}>
-      <Animated.View style={[{ alignItems: "center", gap: 3 }, squish]}>
-        <Bump on={focused} scale={1.16}>
+    <Animated.View style={[{ alignItems: "center" }, move]}>
+      <Animated.View style={[{ alignItems: "center" }, squish]}>
+        {/* アイコンと名前を並べるのはこの入れもの（ここに寄せないと、iPhone・Android でアイコンが左に寄り、名前とずれていた） */}
+        <Bump on={focused} scale={1.16} style={{ alignItems: "center", gap: 3 }}>
           {children}
         </Bump>
       </Animated.View>
@@ -377,7 +378,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                     </View>
                   ) : null}
                 </View>
-                <Txt tone={focused ? "accent" : "sub"} className={`text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
+                <Txt tone={focused ? "accent" : "sub"} className={`text-center text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
                   {tab.label}
                 </Txt>
               </TabFace>
