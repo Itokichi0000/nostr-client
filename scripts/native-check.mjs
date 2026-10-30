@@ -6,6 +6,7 @@
 //    src/lib/pressableStyleFix.native.ts を、アプリと同じ順で読む。NativeWind を上げたら通す。
 //    `--without-fix` を付けると直しを読まずに確かめる（直す前の形で失敗することを見る）
 // 2. iPhone・Android の JavaScript にない・違う動きをするもの（new URL・AbortSignal.timeout・redirect: "error"）を src で使っていないか。
+//    一覧の行の押す動き（pressFx.tsx）が、部品ごとの Reanimated になっていないか。
 //    URL を読むところ（urlParts.ts・relayUrl.ts）は、React Native の URL のまねを置いた上で、ブラウザの URL と同じ答えになるかを見る
 import assert from "assert";
 import fs from "fs";
@@ -141,6 +142,14 @@ check("iPhone・Android で違う動きをするもの（new URL・AbortSignal.t
   for (const { file, code } of sourceFiles())
     for (const f of FORBIDDEN) if (!f.except?.includes(file) && f.re.test(code)) hits.push(`${file}：${f.why}`);
   assert.deepStrictEqual(hits, []);
+});
+
+// 一覧の行に何十と並ぶ押す動き（沈む・塗る）を、iPhone・Android で Reanimated にしない（10-63 章）。
+// useAnimatedStyle は部品ごとに UI のスレッドへ見張り役を置くので、行が出るたびに重くなっていた
+check("一覧の行の押す動き（pressFx.tsx）は Reanimated の部品ごとの動きを使わない", () => {
+  const { code } = sourceFiles().find((f) => f.file === "src/components/pressFx.tsx");
+  assert.ok(!/useAnimatedStyle|useSharedValue|Animated\.View[^]*from "react-native-reanimated"/.test(code), "pressFx.tsx が Reanimated の動きを使っている");
+  assert.ok(/useNativeDriver: true/.test(code), "pressFx.tsx が画面の側で動かしていない（useNativeDriver）");
 });
 
 // src の .ts を読めるようにする（@/ は src/。React Native の URL のまねを置いてから読む）

@@ -1600,7 +1600,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 押したときの地（`PressGlow`）・選んだタブの地（`SelectPill`）のような absolute の地を先に置くときは、その上に出すアイコン（`Icon` は svg）を View で包む。Web 版では、absolute の地が、包んでいない svg の上に描かれてアイコンが消えた（ホームのタブ）
 - スイッチの見た目は `SwitchFace`（つまみを `alignSelf` で切り替える形に戻さない）
 - 下から出るメニューの見出しは、下へ引くと閉じる（`ActionSheet.tsx` の `useSheetDrag`）。Web 版では文字を選びはじめると引く動きが止まるので、見出しは `userSelect: "none"`
-- **Web 版（Mac アプリも）では、いつも見えている部品・一覧に何十と並ぶ部品の押す動きを Reanimated にしない**。下のメニュー（`TabBar.tsx` の `TabFaceWeb`・`SelectPillWeb`）と、押すと沈む・行の塗り（`pressFx.web.tsx`）は、ブラウザの CSS の transition で動かす（離したときのばねは cubic-bezier(0.34, 1.45, 0.64, 1)）。下のメニューを Reanimated にしたら、`npm run soak` の忙しさが 6% → 13% に増えた（通知の数が届くたびに描き直される）。iPhone・Android は Reanimated（`pressFx.tsx`・`TabFaceNative`）。動きのある部品を足したら `npm run soak -- --minutes=3` で前と比べる
+- **Web 版（Mac アプリも）では、いつも見えている部品・一覧に何十と並ぶ部品の押す動きを Reanimated にしない**。下のメニュー（`TabBar.tsx` の `TabFaceWeb`・`SelectPillWeb`）と、押すと沈む・行の塗り（`pressFx.web.tsx`）は、ブラウザの CSS の transition で動かす（離したときのばねは cubic-bezier(0.34, 1.45, 0.64, 1)）。下のメニューを Reanimated にしたら、`npm run soak` の忙しさが 6% → 13% に増えた（通知の数が届くたびに描き直される）。iPhone・Android の下のメニューは Reanimated（`TabFaceNative`）、押すと沈む・行の塗り（`pressFx.tsx`）は React Native の Animated（10-63 章）。動きのある部品を足したら `npm run soak -- --minutes=3` で前と比べる
 - 押す大きさ・ばねは `motion.tsx` の `MOTION`（press 0.97・pressIcon 0.9）と `SPRING`（release・sheetIn・settle・slide・lift・toggle）を使う。画面ごとに数を書かない
 - 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
 - 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
@@ -1702,6 +1702,33 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - 確かめ方：`bash -n`、`grep -nP '\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]' scripts/*.sh desktop/*.sh`（全角の文字が変数のすぐ後ろにないか）、`iphone-devices.mjs` に本人のログと同じ形（実機 1 台・シミュレーター 1 台）の JSON を読ませる
 
 【要確認】：Mac で `bash scripts/iphone.sh` を実行し、iPhone のロックを外したまま最後まで進んで、「入れました」で終わるか（Ctrl+C を押さずに）。iPhone がつながっていないときに、シミュレーターを選ばず「iPhone が見つかりません」と出るか
+
+### 10-63. iPhone・Android でスクロールが重い：投稿の行の動きの部品を減らした（2026-10-30、ブランチ `claude/wonderful-wozniak-uy4zki`）
+
+本人の報告「最新の版を触っていたら重くなった。ほかのクライアントを参考に軽く」。10-59（触ったときの手ごたえ）で、投稿の 1 行に Reanimated の動きの部品（`useAnimatedStyle`）がたくさん置かれるようになっていた：投稿の下の操作 5 つ × 2（沈む・弾む）、行の塗り、スタンプ 1 つにつき 8（沈む・弾む・粒 6 つ）。スタンプの多い投稿 1 行で 70 ほど、画面に出ている行と FlashList が先に描く行で数百〜千を超える。Reanimated の `useAnimatedStyle` は、部品ごとに UI のスレッドへ関数を送って見張り役を置くので、行が出るたび・描き直すたびに JavaScript と UI のスレッドの両方が重くなる。
+
+ほかのクライアント（ソースを読んだもの）：Olas（NDK Mobile・React Native）は、ハート・Zap の演出の Animated.View を**演出しているあいだだけ**置き、操作のボタンは動きなし。Amethyst は反応の数を**見えている投稿だけ**、1 本の REQ に 500ms ためて聞き、行の数の更新は **200ms に 1 回**まで。Coracle（welshman）・nostrudel も、問い合わせは数百ミリ秒ためてからまとめて送る。
+
+直したもの：
+
+- **弾む（`Bump`）・粒が飛ぶ（`Burst`）は、一度も動かないあいだふつうの View**（`motion.tsx`）。動くとき（いいねを押した・自分のスタンプが付いた）にはじめて Reanimated の部品を置く。Web 版も同じ（Reanimated の Web 版も部品ごとに重い入れものを作る）
+- **押すと沈む・行の塗り（`pressFx.tsx`）は、iPhone・Android でも React Native の Animated（useNativeDriver）**。Animated の値は押すまで画面の側に何も置かず、動きは UI のスレッドで走る（DM の `SwipeReply` と同じ作り）。ばね・時間は `MOTION`・`SPRING` のまま
+- **反応の数を画面に書くのは 0.2 秒に 1 回まで**（`stats.ts` の `FLUSH_MS`。前は 60ms で、反応が届き続けると投稿の下の数の部品が 1 秒に十数回描き直されていた）。自分で押したものは `bumpStats` がすぐ書く
+- **反応の数の問い合わせは 0.3 秒ためてからまとめて送る**（`watchStats` の `BATCH_MS`。新着が 1 件ずつ届くたびに、1 件だけの REQ を送っていた）
+
+同じ不具合を作らないための決まり：
+
+- 一覧の行に何十と並ぶ部品に、Reanimated の `useAnimatedStyle`・`useSharedValue` を置かない。押したときの動きは `pressFx`（iPhone・Android は React Native の Animated、Web は CSS）、たまにしか起きない演出は `Bump`・`Burst` のように「動くときだけ置く」形にする。`npm run check:native` が `pressFx.tsx` を確かめる（直す前のコードで失敗することを確かめた）
+- React Native の Animated の値は `useState(() => new Animated.Value(…))` で持つ（`useRef(…).current` は React Compiler の lint で止まる）。transform・opacity だけを動かし、`useNativeDriver: true`
+- 反応の数の書き込み・問い合わせの間（`FLUSH_MS`・`BATCH_MS`）を短く戻さない。速く見せたいもの（自分の操作）は `bumpStats` で先に書く
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`・`npm run soak:outbox -- --minutes=3 --rate=3 --follows=300 --relays=20`（Web 版。直す前と同じく増え続けるものなし、忙しさ 11〜12%、反応の数の部品の描き直しは 10 秒に 78 回 → 51〜53 回）
+
+【要確認】：
+
+- iPhone・Android で、タイムラインのスクロール・反応の多い投稿が並ぶところ・通知と DM の一覧が軽くなったか（作業環境では iPhone・Android を動かせず、Web 版の負荷テストと、React Native の Animated の作りを読んで確かめた）。まだ重いときは 設定 →「重さの記録」→「記録をコピー」を送ってほしい
+- 押すと沈む・離すとばねで戻る・行がふわっと塗られる手ざわりが、前（Reanimated）と変わっていないか
+- いいねを押したときの弾み・スタンプの粒が、前と同じように出るか（はじめて押したときだけ、部品を置く分 1 フレームほど遅れることがある）
+- 反応の数が増えるのが 0.2 秒ほど遅れて見えることがある。気にならないか
 
 ---
 
