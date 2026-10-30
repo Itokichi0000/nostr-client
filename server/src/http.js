@@ -9,6 +9,8 @@
 // - ブラウザからの登録は受けない（Origin のある要求・JSON でない要求は断る。開いたページから勝手に登録させない）
 // - 見張るリレーは wss:// の公開ホスト（名前を引いて、家の中・このパソコンのアドレスなら断る）、ポートは 443 だけ
 // - 同じ所からの要求は 1 分に 20 回まで。見張るリレーの数は全体で 50 個まで
+// - ALLOWED_PUBKEYS を書くと、その公開鍵だけが登録できる（鍵はだれでも作れるので、書かないと知らない人が登録の枠を埋められる）
+// - リバースプロキシの後ろでは TRUST_PROXY=1 にすると、回数の上限を X-Forwarded-For の右端（プロキシが足したもの）で数える
 import { createHash, timingSafeEqual } from "node:crypto";
 import { promises as dns } from "node:dns";
 import { createServer } from "node:http";
@@ -158,6 +160,24 @@ export function verifyNip98(header, { method, urls, body, nowSec, seen }) {
   return raw.pubkey;
 }
 
+/** ALLOWED_PUBKEYS（カンマ区切りの 16 進数の公開鍵）を読む。形の違うものは捨てる */
+export function parsePubkeys(value) {
+  return (value ?? "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter((v) => HEX64.test(v));
+}
+
+/** 回数を数える相手。プロキシの後ろでは、プロキシが足した X-Forwarded-For の右端（左のほうは送り手が書ける） */
+export function clientAddress(req, trustProxy) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (trustProxy && typeof forwarded === "string") {
+    const last = forwarded.split(",").at(-1)?.trim();
+    if (last && last.length <= 64) return last;
+  }
+  return req.socket.remoteAddress ?? "";
+}
+
 /**
  * @param {{
  *   store: import("./store.js").Store,
@@ -169,6 +189,8 @@ export function verifyNip98(header, { method, urls, body, nowSec, seen }) {
  *   lookup?: (host: string) => Promise<{ address: string }[]>,
  *   now?: () => number,
  *   ratePerMinute?: number,
+ *   allowedPubkeys?: string[],
+ *   trustProxy?: boolean,
  *   log?: (...a: unknown[]) => void,
  * }} opts
  */
@@ -182,8 +204,11 @@ export function createApi({
   lookup = defaultLookup,
   now = Date.now,
   ratePerMinute = RATE_PER_MINUTE,
+  allowedPubkeys = parsePubkeys(process.env.ALLOWED_PUBKEYS),
+  trustProxy = process.env.TRUST_PROXY === "1",
   log = console.error,
 }) {
+  const allowed = allowedPubkeys.length > 0 ? new Set(allowedPubkeys) : null;
   const seenAuth = new Map();
   /** IP → 要求の時刻 */
   const hits = new Map();
@@ -215,7 +240,7 @@ export function createApi({
 
     if (req.method === "GET" && url.pathname === "/health") return reply(200, { ok: true });
     if (url.pathname !== "/register" || !registration) return reply(404, { error: "not found" });
-    if (tooMany(req.socket.remoteAddress ?? "")) return reply(429, { error: "too many requests" });
+    if (tooMany(clientAddress(req, trustProxy))) return reply(429, { error: "too many requests" });
     // ブラウザのページからの要求（Origin 付き）は受けない。アプリ（iPhone）からの要求には Origin がない
     if (req.headers.origin !== undefined) return reply(403, { error: "forbidden" });
     if (!/^application\/json(\s*;|$)/i.test(req.headers["content-type"] ?? "")) return reply(415, { error: "content-type must be application/json" });
@@ -254,6 +279,7 @@ export function createApi({
         seen: seenAuth,
       });
       if (signer !== body.pubkey) return reply(401, { error: "nip-98 auth required" });
+      if (allowed && !allowed.has(body.pubkey)) return reply(403, { error: "this pubkey is not allowed" });
       const isNew = !store.registrations.has(body.token);
       if (isNew && store.registrations.size >= MAX_DEVICES) return reply(429, { error: "too many devices" });
       const sameOwner = [...store.registrations.entries()].filter(([t, r]) => r.pubkey === body.pubkey && t !== body.token).length;

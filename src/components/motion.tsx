@@ -39,6 +39,20 @@ export function PopIn({ children, style, from = 16, spring = false }: { children
 }
 
 /**
+ * plays が増えてから ms のあいだだけ true。動き終えたら、ふつうの View に戻す
+ * （スクロールで行を使い回すあいだに、動きの部品が行ごとに残り続けないように）
+ */
+function usePlaying(plays: number, ms: number): boolean {
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (plays === 0) return;
+    const t = setTimeout(() => setDone(plays), ms);
+    return () => clearTimeout(t);
+  }, [plays, ms]);
+  return plays > done;
+}
+
+/**
  * on が true になった瞬間に、ぽんと弾む（いいねを押したときなど）。最初に描いたときは動かさない。
  * 投稿の下の操作ごとに並ぶので、一度も弾まないあいだはふつうの View で描き、動きの部品（Reanimated）を置かない
  * （行ごとに useAnimatedStyle を置くと、スクロールで行が出るたびに重くなっていた。10-63 章）
@@ -51,7 +65,8 @@ export function Bump({ on, scale: peak = 1.4, style, children }: { on: boolean; 
     setPrev(on);
     if (on && !reduced) setPlays((n) => n + 1);
   }
-  if (plays === 0) return <View style={style}>{children}</View>;
+  const playing = usePlaying(plays, 700);
+  if (!playing) return <View style={style}>{children}</View>;
   return (
     <BumpPlayer plays={plays} peak={peak} style={style}>
       {children}
@@ -80,7 +95,8 @@ export function Burst({ play, fresh = false, color, children }: { play: boolean;
     setPrev(play);
     if (play && !reduced) setPlays((n) => n + 1);
   }
-  if (plays === 0) return <View>{children}</View>;
+  const playing = usePlaying(plays, 800);
+  if (!playing) return <View>{children}</View>;
   return (
     <BurstPlayer plays={plays} color={color}>
       {children}

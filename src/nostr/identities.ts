@@ -1,12 +1,18 @@
 // 本人の確かめ（NIP-39）：ほかのサービスのアカウント（GitHub・Mastodon・X など）とのつながりを kind 10011 の i タグに書く。
 // i タグは ["i", "<platform>:<identity>", "<proof>"]。確かめられるのは、証明を外から読めるものだけ：
-//   ・GitHub：proof は gist の id。gist の持ち主が identity で、本文に npub が書いてあれば ✓
-//   ・Mastodon：identity は "<host>/@<name>"、proof は投稿の id。その投稿の書き手が identity で、本文に npub があれば ✓
+//   ・GitHub：proof は gist の id。gist の持ち主が identity で、本文に NIP-39 の文（proofText）が書いてあれば ✓
+//   ・Mastodon：identity は "<host>/@<name>"、proof は投稿の id。その投稿の書き手が identity で、本文に NIP-39 の文があれば ✓
+//     （npub が書いてあるだけでは通さない。「この人をフォローして npub1…」のような投稿で、他人の ✓ を取れた）
+//     Mastodon のサーバーは他人が選ぶので、家の中のアドレスには行かず、リンクのプレビューがオンのときだけ自動で確かめる
+//     （プロフィールを開いただけで、見た人の IP が相手の決めたサーバーにわかるため）
 // X・Telegram などは外から確かめる方法がないので、本人の申告として出す（✓ を付けない）。
 // 通信できずに確かめられなかったもの（GitHub の API の回数の上限など）も申告として出す。確かめて合わなかったものだけ出さない
 import { NDKEvent, nip19, type NDKKind } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo, useState } from "react";
 
+import { cleanName } from "@/lib/format";
+import { isPublicHttpsUrl } from "@/lib/ogp";
+import { usePrefs } from "@/lib/prefs";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { fetchLatestOwn } from "./actions";
 import { useFetchEvent } from "./eventCache";
@@ -46,8 +52,13 @@ export function useIdentities(pubkey: string): Identity[] | null {
   return useMemo(() => (event === undefined ? null : event && event.pubkey === pubkey ? parseIdentities(event.tags) : []), [event, pubkey]);
 }
 
-/** 表示の名前と、開く URL */
+/** 表示の名前と、開く URL（他人が書いた文字なので、見えない文字・向きを変える記号を取る） */
 export function identityLabel(i: Identity): { name: string; service: string; url?: string } {
+  const label = rawLabel(i);
+  return { ...label, name: cleanName(label.name), service: cleanName(label.service) };
+}
+
+function rawLabel(i: Identity): { name: string; service: string; url?: string } {
   switch (i.platform) {
     case "github":
       return { name: i.identity, service: "GitHub", url: `https://github.com/${encodeURIComponent(i.identity)}` };
@@ -55,7 +66,7 @@ export function identityLabel(i: Identity): { name: string; service: string; url
     case "x":
       return { name: `@${i.identity.replace(/^@/, "")}`, service: "X", url: `https://x.com/${encodeURIComponent(i.identity.replace(/^@/, ""))}` };
     case "mastodon": {
-      const m = /^([a-z0-9.-]+\.[a-z]{2,})\/@([A-Za-z0-9_]+)$/i.exec(i.identity);
+      const m = mastodonParts(i.identity);
       return m ? { name: `@${m[2]}@${m[1]}`, service: "Mastodon", url: `https://${m[1]}/@${m[2]}` } : { name: i.identity, service: "Mastodon" };
     }
     case "telegram":
@@ -65,8 +76,21 @@ export function identityLabel(i: Identity): { name: string; service: string; url
   }
 }
 
-/** 証明の本文に、この人の npub が書いてあるか（NIP-39 の文面か、npub だけでも通す） */
-const mentionsKey = (text: string, pubkey: string) => text.includes(nip19.npubEncode(pubkey));
+/** Mastodon の identity（"<host>/@<name>"）。家の中のアドレス・IP そのものは読まない */
+function mastodonParts(identity: string): RegExpExecArray | null {
+  const m = /^([a-z0-9.-]{1,253}\.[a-z]{2,63})\/@([A-Za-z0-9_]{1,64})$/i.exec(identity);
+  return m && isPublicHttpsUrl(`https://${m[1]}/`) ? m : null;
+}
+
+/** 証明の本文に、この人の NIP-39 の文（proofText）があるか。HTML のタグと空白の違いは無視する */
+function hasProof(text: string, pubkey: string): boolean {
+  const plain = text
+    .slice(0, MAX_BYTES)
+    .replace(/<[^<>]{0,1000}>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ");
+  return plain.includes(proofText(pubkey));
+}
 
 const GIST_ID = /^[0-9a-f]{20,40}$/i;
 const STATUS_ID = /^[0-9]{1,30}$/;
@@ -75,6 +99,8 @@ const MAX_BYTES = 256 * 1024;
 async function readJson(url: string): Promise<unknown> {
   const res = await fetchNoRedirect(url, { signal: timeoutSignal(8000), headers: { Accept: "application/json" } });
   if (!res.ok) throw new Error(`${res.status}`);
+  // 大きな返事は読まない（Content-Length でわかるとき。わからないときも読み終えてから捨てる）
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_BYTES) throw new Error("too large");
   const text = await res.text();
   if (text.length > MAX_BYTES) throw new Error("too large");
   return JSON.parse(text) as unknown;
@@ -86,16 +112,16 @@ async function checkGithub(i: Identity, pubkey: string): Promise<boolean> {
   if (!GIST_ID.test(i.proof) || !/^[A-Za-z0-9-]{1,39}$/.test(i.identity)) return false;
   const gist = obj(await readJson(`https://api.github.com/gists/${i.proof}`));
   if (String(obj(gist.owner).login ?? "").toLowerCase() !== i.identity.toLowerCase()) return false;
-  return Object.values(obj(gist.files)).some((f) => typeof obj(f).content === "string" && mentionsKey(obj(f).content as string, pubkey));
+  return Object.values(obj(gist.files)).some((f) => typeof obj(f).content === "string" && hasProof(obj(f).content as string, pubkey));
 }
 
 async function checkMastodon(i: Identity, pubkey: string): Promise<boolean> {
-  const m = /^([a-z0-9.-]+\.[a-z]{2,})\/@([A-Za-z0-9_]+)$/i.exec(i.identity);
+  const m = mastodonParts(i.identity);
   if (!m || !STATUS_ID.test(i.proof)) return false;
   const status = obj(await readJson(`https://${m[1]}/api/v1/statuses/${i.proof}`));
   const acct = String(obj(status.account).acct ?? "").toLowerCase();
   if (acct !== m[2].toLowerCase() && acct !== `${m[2]}@${m[1]}`.toLowerCase()) return false;
-  return typeof status.content === "string" && mentionsKey(status.content, pubkey);
+  return typeof status.content === "string" && hasProof(status.content, pubkey);
 }
 
 /** つながりを確かめる（GitHub・Mastodon だけ）。true：本人、false：合わない、null：確かめられない（通信できない・ほかのサービス） */
@@ -109,7 +135,8 @@ const checks = new Map<string, Promise<boolean | null>>();
 
 /** つながりを確かめる。同じものは 1 回だけ取りに行く（失敗は 10 分で忘れる） */
 export function useIdentityCheck(i: Identity, pubkey: string): IdentityCheck {
-  const verifiable = i.platform === "github" || i.platform === "mastodon";
+  const linkPreviews = usePrefs((s) => s.linkPreviews);
+  const verifiable = i.platform === "github" || (i.platform === "mastodon" && linkPreviews);
   const key = `${pubkey}|${i.platform}|${i.identity}|${i.proof}`;
   const [state, setState] = useState<{ key: string; result: IdentityCheck }>({ key: "", result: "checking" });
   useEffect(() => {

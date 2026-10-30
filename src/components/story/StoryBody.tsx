@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
+import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 
 import { Avatar } from "@/components/Avatar";
@@ -14,6 +15,7 @@ import { Txt } from "@/components/Txt";
 import { displayName, readable } from "@/lib/format";
 import { useSvgId } from "@/lib/svgId";
 import { bytesToDataUri, fetchDecrypted } from "@/lib/upload";
+import { useNote } from "@/nostr/eventCache";
 import type { Story } from "@/nostr/stories";
 import { useTheme } from "@/theme/ThemeProvider";
 import { storyBg, STORY_TEXT_SIZES } from "@/theme/storyLook";
@@ -127,18 +129,40 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
 }
 
 /**
+ * 載せたものが、本当にその人の Kemuri か。元（q タグ）を取り寄せて署名を確かめ、書いた人と中身（写真の URL・文）が
+ * 合うときだけ true。noroshi-from の人と中身は載せた人が書くので、そのまま信じると、他人の名前とアイコンで
+ * 作り話を出せた。元を読み込み中は undefined、見つからない・合わないときは false
+ */
+function useReshareOrigin(story: Story): boolean | undefined {
+  const original = useNote(story.quote);
+  if (!story.quote || !story.from) return false;
+  if (original === undefined) return undefined;
+  if (!original || original.pubkey !== story.from.pubkey) return false;
+  if (story.image) return imageUrlOf(original) === story.image.url;
+  return original.content.slice(0, 500) === (story.from.text ?? "");
+}
+
+const imageUrlOf = (e: NDKEvent) => e.tags.find((t) => t[0] === "imeta")?.find((v) => v.startsWith("url "))?.slice(4);
+
+/**
  * ほかの人の Kemuri を載せたもの（Instagram の「ストーリーズに追加」と同じ見せ方）：
  * 夜の地の真ん中に、元の Kemuri を少し傾けたカードで置き、左上に元の人のアイコンと名前。載せた人のひとことは下に
  */
 function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: string | null; compact: boolean; onReady?: () => void }) {
   const from = story.from!;
-  const profile = useProfileValue(from.pubkey);
-  const name = displayName(profile, from.pubkey);
+  const origin = useReshareOrigin(story);
+  const profile = useProfileValue(origin ? from.pubkey : undefined);
+  // 元を確かめられたときだけ、元の人の名前とアイコンを出す
+  const name = origin ? displayName(profile, from.pubkey) : origin === undefined ? "確かめています…" : "元を確かめられない Kemuri";
   const look = storyBg(story.bg);
   const size = STORY_TEXT_SIZES.find((s) => s.id === (story.size ?? "m")) ?? STORY_TEXT_SIZES[1];
   const scale = compact ? 0.45 : 0.72;
   return (
-    <View className="flex-1 items-center justify-center overflow-hidden" pointerEvents="none" accessibilityLabel={`${name} の Kemuri を載せたもの${story.text ? `：${story.text}` : ""}`}>
+    <View
+      className="flex-1 items-center justify-center overflow-hidden"
+      pointerEvents="none"
+      accessibilityLabel={`${origin ? `${name} の Kemuri` : "元を確かめられない Kemuri"} を載せたもの${story.text ? `：${story.text}` : ""}`}
+    >
       <StoryBackdrop bg="night" />
       <View
         style={{
@@ -170,7 +194,7 @@ function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: st
           className="absolute left-[8px] top-[8px] flex-row items-center gap-[5px] rounded-full pr-[8px]"
           style={{ backgroundColor: "rgba(0,0,0,0.45)", padding: compact ? 2 : 3 }}
         >
-          <Avatar pubkey={from.pubkey} size={compact ? 14 : 22} />
+          {origin ? <Avatar pubkey={from.pubkey} size={compact ? 14 : 22} /> : null}
           <Txt className={`${compact ? "text-[8px]" : "text-[12px]"} font-bold`} style={{ color: "#fff", maxWidth: compact ? 60 : 160 }} numberOfLines={1}>
             {name}
           </Txt>

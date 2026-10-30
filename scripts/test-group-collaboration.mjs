@@ -1,7 +1,7 @@
-// Node >=22. Run: node --experimental-strip-types --test scripts/test-group-collaboration.mjs
+// Node >=22. Run: node --experimental-strip-types --import ./scripts/ts-extensionless.mjs --test scripts/test-group-collaboration.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { belongsToGroup, isConfirmedMember, replyParentId, threadRootId, threadMessages, uniqueGroupReactions, videoTimeLabel } from "../src/lib/groupChatModel.ts";
+import { belongsToGroup, isConfirmedMember, replyParentId, threadRootId, threadMessages, uniqueGroupReactions, groupReactionMap, videoTimeLabel } from "../src/lib/groupChatModel.ts";
 import { parseYouTubeUrl, firstYouTubeLink } from "../src/lib/youtube.ts";
 const hex = (n) => n.toString(16).padStart(64, "0");
 const e = (n, tags = [], overrides = {}) => ({ id: hex(n), pubkey: hex(500), kind: 9, content: "hello", tags: [["h", "room"], ...tags], created_at: n, ...overrides });
@@ -41,3 +41,21 @@ test("invalid IDs and playlists rejected", () => { for (const u of ["https://you
 test("timestamps are bounded", () => assert.equal(parseYouTubeUrl(`https://youtu.be/${id}?t=999999999`)?.startSeconds, 86400));
 test("text extraction keeps surrounding prose", () => { const x = firstYouTubeLink(`Watch (https://youtu.be/${id}?t=2m). thanks`); assert.equal(x?.raw, `https://youtu.be/${id}?t=2m`); assert.equal(x?.video.startSeconds, 120); });
 test("unrelated text is not an embed", () => assert.equal(firstYouTubeLink("https://example.com hello"), null));
+
+test("one-pass reaction map matches per-message counting", () => {
+  const other = e(20);
+  const events = [reaction(6), reaction(7), reaction(8, { pubkey: hex(501) }), reaction(9, { tags: [["h", "room"], ["e", root.id], ["p", hex(999)]] }),
+    e(12, [["e", other.id], ["p", other.pubkey]], { kind: 7, content: "🔥" }), reaction(13, { content: "x".repeat(65) }), reaction(14, { pubkey: hex(777) })];
+  const muted = new Set([hex(777)]);
+  const map = groupReactionMap(events, [root, other], "room", muted);
+  for (const target of [root, other]) {
+    const expected = uniqueGroupReactions(events, target, "room", muted).map((x) => x.id).sort();
+    assert.deepEqual((map.get(target.id) ?? []).map((x) => x.id).sort(), expected);
+  }
+});
+test("youtube link scan stays fast on long punctuation runs", () => {
+  const started = Date.now();
+  assert.equal(firstYouTubeLink(`https://a${".".repeat(40000)}x`), null);
+  assert.ok(Date.now() - started < 200);
+  assert.equal(firstYouTubeLink("見て https://youtu.be/dQw4w9WgXcQ。")?.raw, "https://youtu.be/dQw4w9WgXcQ");
+});

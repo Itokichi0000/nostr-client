@@ -49,10 +49,14 @@ export function parseYouTubeUrl(input: string): YouTubeVideo | null {
   return { id, startSeconds, url, embedUrl };
 }
 
+const TRAILING = ")]}>.,!?。、";
+
 // Extract one video. Other links and the original signed event remain untouched.
 export function firstYouTubeLink(text: string): { raw: string; video: YouTubeVideo } | null {
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
-    const raw = match[0].replace(/[)\]}>.,!?。、]+$/u, "");
+  // URL の長さに上限を付け、末尾の記号はループで落とす（「https://a.....x」のような長い文で、正規表現が遅くなっていた）
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]{1,2048}/g)) {
+    let raw = match[0];
+    while (raw && TRAILING.includes(raw[raw.length - 1])) raw = raw.slice(0, -1);
     const video = parseYouTubeUrl(raw);
     if (video) return { raw, video };
   }

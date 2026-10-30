@@ -14,7 +14,7 @@ import { publishFast } from "./publishFast";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
-import { fetchNoRedirect } from "@/lib/safeFetch";
+import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { imetaTag, type UploadedMedia } from "@/lib/upload";
 
 export const GROUP_META = 39000;
@@ -71,14 +71,34 @@ export function relayPubkey(url: string): Promise<string | null> {
   let p = relayKeys.get(u);
   if (!p) {
     // リレーの情報（NIP-11）。転送は受けず、大きすぎる返事は読まない
-    p = fetchNoRedirect(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" } })
+    // 返事のないリレーで、部屋の情報をずっと信じられないままにしない（8 秒で打ち切り、失敗は忘れて次に聞き直す）
+    p = fetchNoRedirect(u.replace(/^ws/, "http"), { headers: { accept: "application/nostr+json" }, signal: timeoutSignal(8000) })
       .then((r) => (r.ok ? r.text() : null))
       .then((t) => (t && t.length <= 64 * 1024 ? (JSON.parse(t) as { pubkey?: unknown }) : null))
       .then((j: { pubkey?: unknown } | null) => (typeof j?.pubkey === "string" && /^[0-9a-f]{64}$/.test(j.pubkey) ? j.pubkey : null))
       .catch(() => null);
     relayKeys.set(u, p);
+    void p.then((key) => {
+      if (!key) relayKeys.delete(u);
+    });
   }
   return p;
+}
+
+/**
+ * 開くときに確かめずにつないでよいリレー：はじめから入っているもの・自分の部屋の一覧にあるもの・アプリの中の一覧から選んだもの。
+ * それ以外（リンクで開いたもの）は、つなぐ前に聞く。つなぐと認証（NIP-42）も許すので、知らない人のリンクだけで
+ * 相手のリレーに公開鍵と IP を知らせないように
+ */
+const approvedRelays = new Set<string>();
+
+export function approveGroupRelay(url: string) {
+  approvedRelays.add(norm(url));
+}
+
+export function isKnownGroupRelay(url: string, mine: GroupRef[]): boolean {
+  const u = norm(url);
+  return isLocal(u) || approvedRelays.has(u) || GROUP_RELAYS.some((r) => norm(r) === u) || mine.some((g) => norm(g.relay) === u);
 }
 
 /** この部屋の情報を信じてよいか（リレーの公開鍵がわかればその署名だけ。開発・確認の同じパソコンのリレーは何でも） */

@@ -4,6 +4,7 @@ import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useShallow } from "zustand/react/shallow";
 
 import { useNow } from "@/lib/clock";
 import { displayName, formatNumber } from "@/lib/format";
@@ -177,12 +178,13 @@ export function Connection({ pubkey, following }: { pubkey: string; following: s
   const both = useMemo(() => (following ? following.filter((p) => p !== me && p !== pubkey && follows.has(p)) : []), [following, follows, me, pubkey]);
   const shown = both.slice(0, 3);
   usePreloadProfiles(shown);
-  const profiles = useUserProfilesStore((s) => s.profiles);
+  // 名前を出す 2 人の分だけを見る（全員の名簿を見ると、だれかのプロフィールが届くたびに描き直していた）
+  const nameProfiles = useUserProfilesStore(useShallow((s) => both.slice(0, 2).map((p) => s.profiles.get(p))));
   if (!me || me === pubkey) return null;
   const iFollow = follows.has(pubkey);
   const theyFollow = !!following?.includes(me);
   const relation = iFollow && theyFollow ? "相互フォロー" : theyFollow ? "フォローされています" : iFollow ? "あなたがフォロー中" : "";
-  const names = both.slice(0, 2).map((p) => displayName(profiles.get(p), p));
+  const names = both.slice(0, 2).map((p, i) => displayName(nameProfiles[i], p));
   const total = talks ? talks.mine + talks.theirs : 0;
   return (
     <CardBox title="あなたとのつながり" right={relation}>
@@ -282,12 +284,12 @@ export function NoroshiRecord({ pubkey, onOpen }: { pubkey: string; onOpen: () =
 
 /** 9 よくもらうスタンプ（読み込んだ投稿の分を数える）。数つきの札で大きく */
 export function StampShelf({ ids }: { ids: string[] }) {
-  const byId = useStatsStore((s) => s.byId);
+  // この人の投稿の分だけを見る（全部の投稿の数を見ると、0.2 秒ごとの数の書き込みのたびに数え直していた）
+  const stats = useStatsStore(useShallow((s) => ids.map((id) => s.byId[id])));
   const top = useMemo(() => {
     const count: Record<string, number> = {};
     const urls: Record<string, string> = {};
-    for (const id of ids) {
-      const st = byId[id];
+    for (const st of stats) {
       if (!st) continue;
       for (const [label, n] of Object.entries(st.emojis)) count[label] = (Object.hasOwn(count, label) ? count[label] : 0) + n;
       Object.assign(urls, st.emojiUrls);
@@ -296,7 +298,7 @@ export function StampShelf({ ids }: { ids: string[] }) {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 8)
       .map(([label, n]) => ({ label, n, url: Object.hasOwn(urls, label) ? urls[label] : undefined }));
-  }, [byId, ids]);
+  }, [stats]);
   if (top.length === 0) return null;
   return (
     <CardBox title="よくもらうスタンプ">

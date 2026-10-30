@@ -1,7 +1,7 @@
 // ホームとマイページの右下に浮かせる、炎の投稿ボタン。下のメニュー（TabBar）の少し上に置く。
 // 下へ読み進めているあいだは小さく沈めて本文を隠さず、上へ戻すとまた出す
 import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Platform, View, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
@@ -50,7 +50,8 @@ const SUNK = { scale: 0.4, y: 40 };
  * 広い画面（左のメニューに投稿ボタンがある）では出さない。
  * 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる）
  */
-export function ComposeFab({ hidden = false }: { hidden?: boolean }) {
+export function ComposeFab({ hidden: signal }: { hidden?: HideSignal }) {
+  const hidden = useHidden(signal);
   const { wide } = useWide();
   const canSign = useCanSign();
   const reduced = useReducedMotion();
@@ -101,21 +102,49 @@ export function ComposeFab({ hidden = false }: { hidden?: boolean }) {
   );
 }
 
-/** 一覧の位置（上からの y）を渡すと、下へ読み進めているあいだ true を返す。先頭近く・上へ戻したときは false */
-export function useHideOnScroll(): [boolean, (y: number) => void] {
-  const [hidden, setHidden] = useState(false);
+/** 沈めるかどうか。読むのは ComposeFab だけ（state にすると、向きが変わるたびにホームの画面ごと描き直していた） */
+export type HideSignal = { get: () => boolean; subscribe: (fn: () => void) => () => void };
+
+const NEVER: HideSignal = { get: () => false, subscribe: () => () => {} };
+
+function useHidden(signal: HideSignal = NEVER): boolean {
+  return useSyncExternalStore(signal.subscribe, signal.get, signal.get);
+}
+
+/** 一覧の位置（上からの y）を渡すと、下へ読み進めているあいだ沈める合図を出す。先頭近く・上へ戻したときは出す */
+export function useHideOnScroll(): [HideSignal, (y: number) => void] {
+  const [state] = useState(() => {
+    let hidden = false;
+    const listeners = new Set<() => void>();
+    const set = (next: boolean) => {
+      if (next === hidden) return;
+      hidden = next;
+      for (const fn of [...listeners]) fn();
+    };
+    const signal: HideSignal = {
+      get: () => hidden,
+      subscribe: (fn) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+    };
+    return { signal, set };
+  });
   const last = useRef(0);
-  const onScroll = useCallback((y: number) => {
-    if (y < 80) {
+  const onScroll = useCallback(
+    (y: number) => {
+      if (y < 80) {
+        last.current = y;
+        state.set(false);
+        return;
+      }
+      const dy = y - last.current;
+      // 少しの揺れでは変えない
+      if (Math.abs(dy) < 8) return;
       last.current = y;
-      setHidden(false);
-      return;
-    }
-    const dy = y - last.current;
-    // 少しの揺れでは変えない
-    if (Math.abs(dy) < 8) return;
-    last.current = y;
-    setHidden(dy > 0);
-  }, []);
-  return [hidden, onScroll];
+      state.set(dy > 0);
+    },
+    [state],
+  );
+  return [state.signal, onScroll];
 }

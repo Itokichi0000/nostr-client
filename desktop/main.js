@@ -107,8 +107,18 @@ function serveApp() {
  */
 const SAFE_EXTERNAL = /^(https?:\/\/|lightning:|mailto:|nostrconnect:\/\/)/i;
 const WEB_ONLY = /^https?:\/\//i;
+// 画面からでない開く（nsite の枠の window.open・移動）は 1 秒に 1 回まで。Electron にはポップアップを止める仕組みがなく、
+// 押していないのに既定のブラウザのタブを次々開かせることができた
+const OUTSIDE_GAP_MS = 1000;
+let lastOutside = 0;
+
 function openOutside(url, fromAppScreen = false) {
   if (typeof url !== "string" || url.length > 8192 || !(fromAppScreen ? SAFE_EXTERNAL : WEB_ONLY).test(url)) return;
+  if (!fromAppScreen) {
+    const now = Date.now();
+    if (now - lastOutside < OUTSIDE_GAP_MS) return;
+    lastOutside = now;
+  }
   // https?:// は URL として読めるものだけ（壊れた URL を Mac に渡さない）
   if (/^https?:/i.test(url)) {
     try {
@@ -118,6 +128,24 @@ function openOutside(url, fromAppScreen = false) {
     }
   }
   shell.openExternal(url).catch(() => {});
+}
+
+/** 返事の本文を先頭 max バイトまでだけ読む（残りは読まずに切る） */
+async function readCapped(stream, max) {
+  const reader = stream.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (size < max) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+      size += value.length;
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).subarray(0, max);
 }
 
 /** 画面からの頼みが、このアプリの画面（app://noroshi のいちばん上の枠）から来たものか */
@@ -282,9 +310,24 @@ function requireEncryption() {
   }
 }
 
+// 鍵を保存したときに Touch ID が使えたら印を置く。印があるのに Touch ID を出せないとき（指紋の失敗が続いてロックされた・
+// ふたを閉じて外のモニターで使っているなど）は、確かめずに鍵を渡さない（前は、Touch ID を出せないと確かめずに渡していた）
+const TOUCH_ID_MARK = () => path.join(KEYS_DIR(), "touchid-required");
+
+function touchIdAvailable() {
+  return process.platform === "darwin" && systemPreferences.canPromptTouchID();
+}
+
 /** 鍵を取り出す前に Touch ID で確かめる（Touch ID のない Mac では、キーチェーンの守りだけ） */
 async function confirmUser(reason) {
-  if (process.platform !== "darwin" || !systemPreferences.canPromptTouchID()) return;
+  if (!touchIdAvailable()) {
+    if (fs.existsSync(TOUCH_ID_MARK())) {
+      throw new Error(
+        "いま Touch ID を使えないので、鍵を開けません。指紋の確認に何度も失敗したときは、Mac をロックしてパスワードで解除してから。ふたを閉じて使っているときは、ふたを開けるか Touch ID のキーボードで",
+      );
+    }
+    return;
+  }
   await systemPreferences.promptTouchID(reason);
 }
 
@@ -294,6 +337,7 @@ ipcMain.handle("keys:save", guarded(async (_e, pubkey, nsec) => {
   const file = keyFile(pubkey);
   await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
   await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
+  if (touchIdAvailable()) await fs.promises.writeFile(TOUCH_ID_MARK(), "1", { mode: 0o600 });
 }));
 
 ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
@@ -405,7 +449,8 @@ ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
       redirect: "error",
       signal: abort.signal,
     });
-    const body = (await res.text().catch(() => "")).slice(0, 65536);
+    // 返事は先頭 64KB だけ読む（大きな返事を全部メモリに読まない）
+    const body = res.body ? (await readCapped(res.body, 65536).catch(() => Buffer.alloc(0))).toString("utf8") : "";
     return { status: res.status, reason: (res.headers.get("x-reason") ?? "").slice(0, 300), body };
   } catch (e) {
     return { status: 0, reason: abort.signal.aborted ? "timeout" : String(e?.message ?? e).slice(0, 200), body: "" };
@@ -437,17 +482,7 @@ ipcMain.handle("site:head", guarded(async (_e, raw) => {
     const type = res.headers.get("content-type") ?? "";
     if (!res.ok || !type.includes("html") || !res.body) return null;
     // 先頭だけを読む（大きなページを全部読まない）
-    const reader = res.body.getReader();
-    const chunks = [];
-    let size = 0;
-    while (size < MAX_HEAD_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      size += value.length;
-    }
-    reader.cancel().catch(() => {});
-    return Buffer.concat(chunks.map((c) => Buffer.from(c))).subarray(0, MAX_HEAD_BYTES).toString("utf8");
+    return (await readCapped(res.body, MAX_HEAD_BYTES)).toString("utf8");
   } catch {
     return null;
   } finally {

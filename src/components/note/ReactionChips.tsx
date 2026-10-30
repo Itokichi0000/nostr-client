@@ -72,11 +72,14 @@ type Props = {
 const a11yOf = (it: ReactionItem) =>
   `${it.label} ${it.n}件${it.mine ? `、自分も反応済み${it.pending ? "（リレーに届くのを待っています）" : ""}。押すと取り消し` : "。押すと同じ絵文字で反応"}`;
 
-/** 押した瞬間に弾む（自分のものだけ） */
+/**
+ * 押した瞬間に弾む（自分のものだけ）。自分の反応は署名を確かめてから遅れて数えるので、mine が変わっただけでは弾ませない
+ * （読み込んだだけで弾み、行ごとに動きの部品が残っていた）
+ */
 function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size: number }) {
   const { colors } = useTheme();
   return (
-    <Burst play={it.mine} fresh={it.mine && justReacted(eventId)} color={colors.accent}>
+    <Burst play={it.mine && justReacted(eventId)} fresh={it.mine && justReacted(eventId)} color={colors.accent}>
       <Pending on={!!it.pending}>
         <ReactionGlyph label={glyphLabel(it.label)} url={it.url} size={size} />
       </Pending>

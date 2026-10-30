@@ -78,6 +78,14 @@ function scheduleRefresh() {
 // 前の版の設定（ntfy と API_KEY の両方）では、API_KEY があれば登録も受ける
 const registration = process.env.EXPO_PUSH === "1" || fixed.length === 0 || !!process.env.API_KEY;
 const api = createApi({ store, apiKey: process.env.API_KEY || undefined, onChange: scheduleRefresh, registration });
+if (registration && !process.env.ALLOWED_PUBKEYS) console.log("[notify] だれでも登録できます。自分と仲間だけにするなら ALLOWED_PUBKEYS に公開鍵（16 進数）をカンマ区切りで書いてください");
+// 60 日登録し直していない端末は外す（アプリを消した端末・作っただけの登録で、枠が埋まったままにならないように）
+const REGISTRATION_TTL_MS = Number(process.env.REGISTRATION_TTL_DAYS || 60) * 24 * 3600_000;
+const pruneTimer = setInterval(() => {
+  if (store.pruneStale(REGISTRATION_TTL_MS)) scheduleRefresh();
+}, 6 * 3600_000);
+pruneTimer.unref?.();
+if (store.pruneStale(REGISTRATION_TTL_MS)) console.log(`[notify] しばらく登録し直していない端末を外しました（残り ${store.registrations.size} 台）`);
 // 端末の登録を受けないときは、このパソコンの中からしか開かない
 const HOST = process.env.HOST || (registration ? "0.0.0.0" : "127.0.0.1");
 api.listen(PORT, HOST, () => {

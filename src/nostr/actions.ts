@@ -266,6 +266,7 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
 export async function repost(target: NDKEvent): Promise<void> {
   requireSigner();
   await assertGenuineTarget(target, "リポスト");
+  markReacted(target.id);
   bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
   try {
     const ev = await target.repost(false);
