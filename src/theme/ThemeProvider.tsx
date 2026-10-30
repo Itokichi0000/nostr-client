@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
-import { cssVarsFor, THEMES, themeWithAccent, type Theme } from "./themes";
+import { ACCENTS, cssVarsFor, THEMES, themeWithAccent, type AccentId, type Theme } from "./themes";
 
 const ThemeContext = createContext<Theme>(THEMES.light);
 
@@ -35,4 +35,23 @@ export function ThemeScope({ children, style }: { children: ReactNode; style?: S
   const theme = useTheme();
   const vs = useMemo(() => vars(cssVarsFor(theme)), [theme]);
   return <View style={[{ flex: 1 }, vs, style]}>{children}</View>;
+}
+
+/**
+ * 中だけアクセントの色を替える（プロフィールの「名刺の色」）。className の bg-accent なども、useTheme() の色も替わる。
+ * accent が null なら何もしない（いまの設定の色のまま）
+ */
+export function AccentScope({ accent, children, style }: { accent: AccentId | null; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const theme = useTheme();
+  const scoped = useMemo(() => {
+    const a = accent ? ACCENTS.find((x) => x.id === accent) : undefined;
+    return a ? { ...theme, colors: { ...theme.colors, ...(theme.light ? a.light : a.dark) } } : null;
+  }, [theme, accent]);
+  const vs = useMemo(() => (scoped ? vars(cssVarsFor(scoped)) : undefined), [scoped]);
+  if (!scoped) return <View style={style}>{children}</View>;
+  return (
+    <ThemeContext.Provider value={scoped}>
+      <View style={[vs, style]}>{children}</View>
+    </ThemeContext.Provider>
+  );
 }

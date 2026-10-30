@@ -4928,6 +4928,142 @@ test("下のメニュー：5 つのタブ（マイページで自分のプロフ
   return page;
 });
 
+test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub、あなたとのつながり・のろしの記録・よくもらうスタンプ。名刺のうらは QR", async () => {
+  const me = user("e2e-card-me");
+  const friend = user("e2e-card-friend");
+  const both = user("e2e-card-both");
+  await profile(me);
+  await profile(both);
+  // 名刺の色はラベンダー
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "名刺の友だち", noroshi_color: "lavender" }) });
+  const gist = "aa11bb22cc33dd44ee55ff66";
+  const fakeGist = "ff11ee22dd33cc44bb55aa66";
+  // つながり：GitHub（gist で確かめられる）・X（申告）・別人の gist（確かめて合わない → 出さない）
+  await publish(friend, {
+    kind: 10011,
+    content: "",
+    tags: [
+      ["i", "github:friend-gh", gist],
+      ["i", "twitter:friend_x", "1234567890"],
+      ["i", "github:someone-else", fakeGist],
+    ],
+  });
+  for (let i = 0; i < 3; i++) await publish(friend, { kind: 1, created_at: now() - 600 - i, content: `ビットコインの話 ${i} #bitcoin`, tags: [["t", "bitcoin"]] });
+  await publish(friend, { kind: 1, created_at: now() - 900, content: "ラーメン #ramen", tags: [["t", "ramen"]] });
+  await publish(friend, { kind: 1, created_at: now() - 901, content: "またラーメン #ramen", tags: [["t", "Ramen"]] });
+  // やりとり：自分から相手へ、相手から自分へ
+  const mine = await note(me, "はじめまして", 86400 * 3);
+  await publish(friend, { kind: 1, created_at: now() - 86400 * 2, content: "よろしく！", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
+  await publish(friend, { kind: 7, created_at: now() - 3600, content: "🔥", tags: [["e", mine.id], ["p", me.pk]] });
+  // フォロー：おたがいに、どちらも both をフォロー
+  await contacts(me, [friend, both]);
+  await contacts(friend, [me, both]);
+
+  const page = await open(me);
+  // GitHub の gist のまね（持ち主と本文の npub を確かめる）
+  await page.route("https://api.github.com/gists/**", (route) => {
+    const id = route.request().url().split("/").pop();
+    const owner = id === gist ? "friend-gh" : "someone-else";
+    const content = id === gist ? `Verifying that I control the following Nostr public key: ${nip19.npubEncode(friend.pk)}` : "nothing here";
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ owner: { login: owner }, files: { "nostr.md": { content } } }) });
+  });
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "名刺の友だち"), "プロフィールが出ない", 15_000);
+  // 3 よく話すこと（2 回以上のタグ。大文字・小文字は同じとみる）
+  await until(() => visible(page, "#bitcoin"), "よく話すことに #bitcoin が出ない");
+  if (!(await visible(page, "#ramen"))) throw new Error("よく話すことに #ramen が出ない（大文字・小文字をまとめていない）");
+  // 2 本人の確かめ：GitHub は ✓、X は申告、合わない gist は出さない
+  await until(async () => (await page.getByLabel(/^GitHub friend-gh、本人の確認済み$/).count()) > 0, "確かめた GitHub に ✓ が付かない");
+  if ((await page.getByLabel(/^X @friend_x、本人の申告/).count()) === 0) throw new Error("X のつながりが申告として出ない");
+  await sleep(500);
+  if ((await page.getByLabel(/someone-else/).count()) > 0) throw new Error("確かめて合わなかった GitHub を出している");
+  // 4 名刺の色：よく話すことの札などが、その人の色（ラベンダー）で塗られる
+  const hasLavender = await page.evaluate(() => [...document.querySelectorAll("*")].some((n) => getComputedStyle(n).backgroundColor === "rgb(240, 234, 254)" || getComputedStyle(n).color === "rgb(138, 99, 240)"));
+  if (!hasLavender) throw new Error("名刺の色（ラベンダー）がどこにも使われていない");
+  // 5 あなたとのつながり
+  await until(() => visible(page, "相互フォロー"), "つながりに相互フォローが出ない");
+  await until(() => visible(page, "はじめてのやりとり"), "はじめてのやりとりが出ない");
+  if (!(await visible(page, "をどちらもフォロー"))) throw new Error("どちらもフォローしている人が出ない");
+  // 7 のろしの記録・9 よくもらうスタンプ
+  if (!(await visible(page, "のろしの記録"))) throw new Error("のろしの記録が出ない");
+  // 10 名刺のうら
+  await page.getByLabel("名刺を裏返して QR コードを見る").filter({ visible: true }).first().click();
+  const backShown = async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0;
+  await until(backShown, "名刺が裏返らない");
+  if ((await page.getByRole("tab", { name: "名刺を交換" }).count()) > 0) throw new Error("ほかの人の名刺のうらに、交換の QR を出している");
+  await page.getByLabel("名刺のおもてに戻す").click();
+  await until(async () => !(await backShown()), "名刺がおもてに戻らない");
+  // 3 タグを押すと、その人のそのタグの投稿
+  await page.getByLabel(/^よく話すこと #bitcoin/).first().click();
+  await until(() => visible(page, "名刺の友だち の投稿"), "タグの画面が、その人の投稿にしぼられていない");
+  await until(() => visible(page, "ビットコインの話 0"), "その人の #bitcoin の投稿が出ない");
+  return page;
+});
+
+test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、押したときだけフォローして会った日を残し、つながりに出る。自分の名刺のうらは交換の QR", async () => {
+  const me = user("e2e-meet-me");
+  const friend = user("e2e-meet-friend");
+  await profile(me);
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "会った人" }) });
+  await contacts(me, []);
+  const page = await open(me);
+  await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
+  await until(() => visible(page, "会った人"), "名刺の交換の画面が出ない", 15_000);
+  await sleep(800);
+  // 開いただけではフォローしない
+  const before = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+  if (before?.tags.some((t) => t[1] === friend.pk)) throw new Error("開いただけでフォローしている");
+  await page.getByRole("button", { name: "フォローして、会った日を残す" }).click();
+  await until(async () => {
+    const latest = (await query({ kinds: [3], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+    return !!latest?.tags.some((t) => t[1] === friend.pk);
+  }, "押してもフォローしない");
+  await until(() => visible(page, "に名刺を交換しています"), "会った日が残らない");
+  await page.getByRole("button", { name: /のプロフィールを見る$/ }).click();
+  await until(() => visible(page, "名刺を交換した日"), "つながりに名刺を交換した日が出ない", 15_000);
+  // 自分の名刺も見せる → マイページの名刺がうらになり、交換の QR
+  await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
+  await page.getByRole("button", { name: "自分の名刺も見せる" }).click();
+  await until(async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0, "自分の名刺が裏返らない");
+  if ((await page.getByRole("tab", { name: "名刺を交換", selected: true }).count()) === 0) throw new Error("自分の名刺のうらで、交換の QR を選んでいない");
+  return page;
+});
+
+test("プロフィールの編集：名刺の色を選んで保存し、GitHub の gist を確かめてからつながり（kind 10011）を公開する", async () => {
+  const me = user("e2e-card-edit");
+  await publish(me, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "card-edit", other: "残す" }) });
+  const page = await open(me);
+  const gist = "0123456789abcdef0123";
+  let gistBody = "まだ書いていない";
+  await page.route("https://api.github.com/gists/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ owner: { login: "me-gh" }, files: { "a.md": { content: gistBody } } }) }),
+  );
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("名刺の色：ラベンダー").count()) > 0, "名刺の色を選べない", 15_000);
+  await page.getByLabel("名刺の色：ラベンダー").click();
+  await page.getByRole("button", { name: "署名して保存" }).click();
+  await until(async () => {
+    const k0 = (await query({ kinds: [0], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+    const c = k0 ? JSON.parse(k0.content) : {};
+    return c.noroshi_color === "lavender" && c.other === "残す";
+  }, "名刺の色がプロフィールに書かれない（またはほかの項目が消えた）");
+  // GitHub：gist に証明がないうちは公開しない
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("GitHub のユーザー名").count()) > 0, "GitHub の欄がない", 15_000);
+  await page.getByLabel("GitHub のユーザー名").fill("me-gh");
+  await page.getByLabel("gist の URL").fill(`https://gist.github.com/me-gh/${gist}`);
+  await page.getByRole("button", { name: "確かめて公開" }).click();
+  await until(() => visible(page, "gist に証明の文が見つかりませんでした"), "証明のない gist で、断らない");
+  if ((await query({ kinds: [10011], authors: [me.pk] })).length > 0) throw new Error("確かめられないのに公開した");
+  gistBody = `Verifying that I control the following Nostr public key: ${nip19.npubEncode(me.pk)}`;
+  await page.getByRole("button", { name: "確かめて公開" }).click();
+  await until(async () => {
+    const ev = (await query({ kinds: [10011], authors: [me.pk] }))[0];
+    return !!ev?.tags.some((t) => t[0] === "i" && t[1] === "github:me-gh" && t[2] === gist);
+  }, "つながり（kind 10011）が公開されない");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

@@ -53,17 +53,24 @@ export function givenScores(events: NDKEvent[], me: string): Map<string, number>
   return out;
 }
 
+let lastMine: { me: string; events: NDKEvent[]; at: number } | null = null;
+const MINE_CACHE_MS = 10 * 60_000;
+const freshMine = (me: string) => !!lastMine && lastMine.me === me && Date.now() - lastMine.at < MINE_CACHE_MS;
+
 /** 自分の最近の反応を取りに行き、通知と合わせて星にする */
 export function useConstellation(me: string | null): { stars: Star[]; loading: boolean } {
   const [mine, setMine] = useState<{ me: string; events: NDKEvent[] } | null>(null);
   useEffect(() => {
     if (!me) return;
+    // プロフィールを開くたびに 600 件を取り直さないよう、10 分は前に取ったものを使う
+    if (freshMine(me)) return;
     const events: NDKEvent[] = [];
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
-      setMine({ me, events: [...events] });
+      lastMine = { me, events: [...events], at: Date.now() };
+      setMine(lastMine);
     };
     const sub = ndk.subscribe(
       { kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction], authors: [me], limit: MY_EVENTS },
@@ -91,11 +98,13 @@ export function useConstellation(me: string | null): { stars: Star[]; loading: b
 
   const alerts = useAlertsStore((s) => s.items);
   const muted = useMutedPubkeys();
-  const loaded = !!me && mine?.me === me;
+  // 前に取ったもの（10 分以内）があれば、それを使う
+  const mineNow = me && mine?.me !== me && freshMine(me) ? lastMine : mine;
+  const loaded = !!me && mineNow?.me === me;
 
   const stars = useMemo(() => {
     if (!me) return [];
-    const given = loaded ? givenScores(mine!.events, me) : new Map<string, number>();
+    const given = loaded ? givenScores(mineNow!.events, me) : new Map<string, number>();
     const received = new Map<string, number>();
     for (const item of Object.values(alerts)) {
       const w = RECEIVED_WEIGHT[item.type];
@@ -113,7 +122,7 @@ export function useConstellation(me: string | null): { stars: Star[]; loading: b
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, MAX_STARS);
-  }, [me, mine, loaded, alerts, muted]);
+  }, [me, mineNow, loaded, alerts, muted]);
 
   return { stars, loading: !!me && !loaded };
 }
