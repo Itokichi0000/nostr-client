@@ -27,7 +27,7 @@ import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const Message = memo(function Message({
-  e, mine, showName, reactions, replyPreview, onReply, onReact, canReact,
+  e, mine, showName, reactions, replyPreview, onReply, onReact, canReact, onTimecode,
 }: {
   e: NDKEvent;
   mine: boolean;
@@ -37,6 +37,7 @@ const Message = memo(function Message({
   onReply: () => void;
   onReact: () => void;
   canReact: boolean;
+  onTimecode: (time: number, url: string) => void;
 }) {
   const profile = useProfileValue(e.pubkey);
   const name = displayName(profile, e.pubkey);
@@ -60,8 +61,8 @@ const Message = memo(function Message({
       <View className={`max-w-[78%] gap-[4px] ${mine ? "items-end" : "items-start"}`}>
         {showName && !mine ? <Txt tone="sub" className="text-[11.5px] font-bold" numberOfLines={1}>{name}</Txt> : null}
         <View className={`gap-[5px] rounded-[18px] px-[12px] py-[8px] ${mine ? "rounded-br-[6px] bg-soft" : "rounded-bl-[6px] bg-chip"}`}>
-          {replyPreview ? <Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11px]" numberOfLines={2}>↪ {replyPreview}</Txt> : null}
-          <NoteContent event={e} size="sm" />
+          {replyPreview ? <Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11px]" numberOfLines={2}>↪ {e.tagValue("video-t") ? `@ ${Math.floor(Number(e.tagValue("video-t")) / 60)}:${String(Number(e.tagValue("video-t")) % 60).padStart(2, "0")} · ` : ""}{replyPreview}</Txt> : null}
+          <NoteContent event={e} size="sm" onVideoTimecode={canReact ? onTimecode : undefined} />
         </View>
         <View className="flex-row flex-wrap items-center gap-[8px]">
           {canReact ? (
@@ -102,6 +103,7 @@ export default function GroupScreen() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [replyTarget, setReplyTarget] = useState<NDKEvent | null>(null);
+  const [videoAnchor, setVideoAnchor] = useState<{ time: number; url: string } | null>(null);
   const attachments = useAttachments(usePrefs((s) => s.mediaServer));
   const name = group?.name ?? ref?.name ?? ref?.id ?? "部屋";
   const info: Group | null = ref ? (group ?? { id: ref.id, relay: ref.relay, name, about: "", isPublic: true, isOpen: true }) : null;
@@ -128,9 +130,10 @@ export default function GroupScreen() {
     }
     setBusy(true);
     try {
-      await sendGroupMessage(ref, text, messages, { replyTo: replyTarget, attachments: attachments.done });
+      await sendGroupMessage(ref, text, messages, { replyTo: replyTarget, attachments: attachments.done, videoTime: videoAnchor?.time, videoUrl: videoAnchor?.url });
       setText("");
       setReplyTarget(null);
+      setVideoAnchor(null);
       for (const item of attachments.items) attachments.remove(item.key);
       feedback.send();
     } catch (e) {
@@ -225,7 +228,7 @@ export default function GroupScreen() {
               const older = rows[index + 1];
               const showName = !older || older.pubkey !== item.pubkey || (item.created_at ?? 0) - (older.created_at ?? 0) > 600 || older.kind !== item.kind;
               const parentId = item.tags.find((t) => t[0] === "e" && t[3] === "reply")?.[1];
-              return <Message e={item} mine={item.pubkey === me} showName={showName} reactions={reactionsByTarget.get(item.id) ?? []} replyPreview={parentId ? (messageById.get(parentId)?.content || "元のメッセージ") : undefined} onReply={() => setReplyTarget(item)} onReact={() => void like(item)} canReact={isMember && canSign && item.kind === 9} />;
+              return <Message e={item} mine={item.pubkey === me} showName={showName} reactions={reactionsByTarget.get(item.id) ?? []} replyPreview={parentId ? (messageById.get(parentId)?.content || "元のメッセージ") : undefined} onReply={() => { setReplyTarget(item); setVideoAnchor(null); }} onReact={() => void like(item)} onTimecode={(time, url) => { setReplyTarget(item); setVideoAnchor({ time, url }); }} canReact={isMember && canSign && item.kind === 9} />;
             }}
             ListEmptyComponent={
               loading ? null : (
@@ -239,8 +242,8 @@ export default function GroupScreen() {
             <View className="border-t border-line">
               {replyTarget ? (
                 <View className="flex-row items-center gap-[8px] bg-soft px-[12px] py-[7px]">
-                  <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>↪ {replyTarget.content || "添付への返信"}</Txt>
-                  <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" onPress={() => setReplyTarget(null)}>
+                  <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>↪ {videoAnchor ? `@${Math.floor(videoAnchor.time / 60)}:${String(Math.floor(videoAnchor.time % 60)).padStart(2, "0")} · ` : ""}{replyTarget.content || "添付への返信"}</Txt>
+                  <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" onPress={() => { setReplyTarget(null); setVideoAnchor(null); }}>
                     <Icon name="close" size={18} tone="sub" />
                   </Pressable>
                 </View>
