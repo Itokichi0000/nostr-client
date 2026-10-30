@@ -47,6 +47,14 @@ export function SwipeReply({
   const reduced = useReducedMotion();
   // 動かす量（Animated の値は描き直しのたびに作り直さない）
   const [x] = useState(() => new Animated.Value(0));
+  // 返信の矢印：はらうほど右から現れ、境目を越えると濃い地になる（fill は越えたら 1）。描くたびに作り直さない
+  const [fx] = useState(() => ({
+    opacity: x.interpolate({ inputRange: [-REPLY_AT, -16, 0], outputRange: [1, 0.2, 0], extrapolate: "clamp" }),
+    scale: x.interpolate({ inputRange: [-REPLY_AT - 1, -REPLY_AT, 0], outputRange: [1.12, 1, 0.5], extrapolate: "clamp" }),
+    fill: x.interpolate({ inputRange: [-REPLY_AT - 1, -REPLY_AT + 1], outputRange: [1, 0], extrapolate: "clamp" }),
+  }));
+  // 矢印は、はらっているあいだだけ置く（吹き出しは何十と並ぶので、ふだんは見えない部品を持たない）
+  const [dragging, setDragging] = useState(false);
   const armed = useRef(false);
   const latest = useRef({ enabled, onReply, reduced });
   useEffect(() => {
@@ -54,8 +62,10 @@ export function SwipeReply({
   });
 
   const settle = () => {
-    if (latest.current.reduced) x.setValue(0);
-    else Animated.spring(x, { toValue: 0, damping: 17, stiffness: 280, mass: 0.8, useNativeDriver: native }).start();
+    if (latest.current.reduced) {
+      x.setValue(0);
+      setDragging(false);
+    } else Animated.spring(x, { toValue: 0, damping: 17, stiffness: 280, mass: 0.8, useNativeDriver: native }).start(() => setDragging(false));
   };
 
   const responder = useMemo(
@@ -69,6 +79,7 @@ export function SwipeReply({
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
           armed.current = false;
+          setDragging(true);
         },
         onPanResponderMove: (_e, g) => {
           x.setValue(pullOffset(g.dx));
@@ -97,29 +108,26 @@ export function SwipeReply({
     [x],
   );
 
-  // 返信の矢印：はらうほど右から現れ、境目を越えると濃い地になる（fill は越えたら 1）
-  const opacity = x.interpolate({ inputRange: [-REPLY_AT, -16, 0], outputRange: [1, 0.2, 0], extrapolate: "clamp" });
-  const scale = x.interpolate({ inputRange: [-REPLY_AT - 1, -REPLY_AT, 0], outputRange: [1.12, 1, 0.5], extrapolate: "clamp" });
-  const fill = x.interpolate({ inputRange: [-REPLY_AT - 1, -REPLY_AT + 1], outputRange: [1, 0], extrapolate: "clamp" });
-
   return (
     <View style={style} {...(enabled ? responder.panHandlers : {})}>
-      <Animated.View
-        pointerEvents="none"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={{ position: "absolute", right: 2, top: 0, bottom: 0, justifyContent: "center", opacity, transform: [{ scale }] }}
-      >
-        <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.chip }}>
-          <Icon name="corner-left" size={17} tone="fg" weight={2.2} />
-          {/* 境目を越えたら、アクセントの色の地に白い矢印 */}
-          <Animated.View
-            style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: fill }}
-          >
-            <Icon name="corner-left" size={17} color="#fff" weight={2.4} />
-          </Animated.View>
-        </View>
-      </Animated.View>
+      {dragging ? (
+        <Animated.View
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={{ position: "absolute", right: 2, top: 0, bottom: 0, justifyContent: "center", opacity: fx.opacity, transform: [{ scale: fx.scale }] }}
+        >
+          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.chip }}>
+            <Icon name="corner-left" size={17} tone="fg" weight={2.2} />
+            {/* 境目を越えたら、アクセントの色の地に白い矢印 */}
+            <Animated.View
+              style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: fx.fill }}
+            >
+              <Icon name="corner-left" size={17} color="#fff" weight={2.4} />
+            </Animated.View>
+          </View>
+        </Animated.View>
+      ) : null}
       <Animated.View style={[rowStyle, { transform: [{ translateX: x }] }]}>{children}</Animated.View>
     </View>
   );

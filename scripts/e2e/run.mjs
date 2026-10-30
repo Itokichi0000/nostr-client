@@ -3957,6 +3957,38 @@ test("Kemuri：ほかの人の Kemuri を、自分の Kemuri に載せられる�
   return page;
 });
 
+test("Kemuri：載せたものに書かれた元の人は、元の Kemuri を確かめられないときは名前もアイコンも出さない", async () => {
+  const me = user("e2e-reshare-forge-me");
+  const forger = user("e2e-reshare-forger");
+  const victim = user("e2e-reshare-victim");
+  await profile(forger);
+  await profile(victim);
+  await contacts(me, [forger]);
+  // 元の Kemuri はないのに、victim のものとして作り話を載せる
+  await publish(forger, {
+    kind: 20,
+    content: "みてこれ",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["q", "ab".repeat(32), "", victim.pk], ["noroshi-from", victim.pk], ["noroshi-from-text", "ニセのひとこと"]],
+  });
+  const page = await open(me);
+  await page.getByLabel(/^e2e-reshare-forger の Kemuri/).first().click({ timeout: 15_000 });
+  await until(async () => (await page.getByLabel(/^元を確かめられない Kemuri を載せたもの：みてこれ/).count()) > 0, "確かめられない元が、そのとわかる形で出ない", 20_000);
+  if ((await page.getByLabel(/e2e-reshare-victim の Kemuri を載せたもの/).count()) > 0) throw new Error("確かめていない元の人の名前で出ている");
+  return page;
+});
+
+test("NIP-29：知らないリレーの部屋のリンクは、つなぐ前に聞く", async () => {
+  const me = user("e2e-group-gate-me");
+  const page = await open(me);
+  await page.goto(`${BASE}/group/room1?relay=${encodeURIComponent("wss://relay.unknown-group.example")}`);
+  await until(() => visible(page, "知らないリレーの部屋"), "知らないリレーの部屋を、聞かずに開いた");
+  if (!(await visible(page, "relay.unknown-group.example"))) throw new Error("どのリレーにつなぐのかを出していない");
+  await page.getByRole("button", { name: "つないで開く" }).click();
+  await until(async () => !(await visible(page, "知らないリレーの部屋")), "「つないで開く」を押しても部屋に進まない");
+  return page;
+});
+
 test("けむりを上げる：選んだ人だけに封をして届け、地の色・文字の大きさ・消えるまでの時間・投稿の紹介が付き、記録に残る", async () => {
   const me = user("e2e-story-pick-me");
   const a = user("e2e-story-pick-a");

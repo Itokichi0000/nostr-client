@@ -330,8 +330,9 @@ function runJobs() {
           { kinds: ownKinds, authors: [job.me!], "#e": chunk },
           {
             ...base,
+            // 自分のものとして数えるので、署名を確かめてから（偽の「自分のいいね」で、押したように見せない）
             onEvent: (event: NDKEvent) => {
-              if (job.gen === generation) apply(event, job.me);
+              if (event.pubkey === job.me) applyOwn(event);
             },
             onEose: () => {
               open -= 1;

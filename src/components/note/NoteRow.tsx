@@ -8,6 +8,7 @@ import { feedback } from "@/lib/feedback";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
+import { justReacted } from "@/lib/reactionFx";
 import { countRender } from "@/nostr/diagnostics";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -373,7 +374,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon="repost"
         count={s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
-        bump={s.repostedByMe}
+        bump={s.repostedByMe && justReacted(event.id)}
         pending={s.repostedByMe && !s.myRepostId}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
@@ -383,7 +384,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         kind="react"
         icon="plus"
         glyph={reactGlyph}
-        bump={s.likedByMe}
+        bump={s.likedByMe && justReacted(event.id)}
         count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         a11y={
@@ -400,7 +401,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={s.zapSats ? compactNumber(s.zapSats) : undefined}
         active={s.zappedByMe || s.zapSats > 0}
-        bump={s.zappedByMe}
+        bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}

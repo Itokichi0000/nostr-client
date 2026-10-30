@@ -191,3 +191,36 @@ test("登録は 1 つの公開鍵に 5 台、全体で 200 台まで", () =>
     assert.equal((await post(base, { ...body, pubkey: pk, token: "ExponentPushToken[full]" }, { key: other })).status, 429);
     assert.equal((await post(base, { ...body, pubkey: pk, token: "ExponentPushToken[x5]" }, { key: other })).status, 200);
   }, { ratePerMinute: 1000 }));
+
+test("ALLOWED_PUBKEYS・TRUST_PROXY の読み方", async () => {
+  const { parsePubkeys, clientAddress } = await import("../src/http.js");
+  const a = "a".repeat(64);
+  assert.deepEqual(parsePubkeys(` ${a.toUpperCase()} , npub1xyz,, `), [a]);
+  assert.deepEqual(parsePubkeys(undefined), []);
+  const req = { headers: { "x-forwarded-for": "6.6.6.6, 203.0.113.9" }, socket: { remoteAddress: "10.0.0.1" } };
+  assert.equal(clientAddress(req, true), "203.0.113.9");
+  assert.equal(clientAddress(req, false), "10.0.0.1");
+});
+
+test("ALLOWED_PUBKEYS にない公開鍵は、正しく署名していても登録できない", () =>
+  withServer(
+    undefined,
+    async ({ base, store }) => {
+      const other = generateSecretKey();
+      const res = await post(base, { ...body, token: "ExponentPushToken[other]", pubkey: getPublicKey(other) }, { key: other });
+      assert.equal(res.status, 403);
+      assert.equal((await post(base, body)).status, 200);
+      assert.equal(store.registrations.size, 1);
+    },
+    { allowedPubkeys: [PK] },
+  ));
+
+test("しばらく登録し直していない端末は外す", () => {
+  const store = new Store(null);
+  store.upsert("ExponentPushToken[old]", { pubkey: PK, relays: [], types: {} });
+  store.upsert("ExponentPushToken[new]", { pubkey: PK, relays: [], types: {} });
+  store.registrations.get("ExponentPushToken[old]").updatedAt = Date.now() - 61 * 24 * 3600_000;
+  assert.equal(store.pruneStale(60 * 24 * 3600_000), true);
+  assert.deepEqual([...store.registrations.keys()], ["ExponentPushToken[new]"]);
+  assert.equal(store.pruneStale(60 * 24 * 3600_000), false);
+});

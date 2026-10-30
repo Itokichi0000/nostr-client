@@ -6,6 +6,7 @@ import { create } from "zustand";
 
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
+import { markReacted } from "@/lib/reactionFx";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
@@ -329,7 +330,10 @@ async function zapOnce(
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");
 
   onStep?.("done");
-  if ("kind" in target) bumpZapStats(target.id, sats);
+  if ("kind" in target) {
+    markReacted(target.id);
+    bumpZapStats(target.id, sats);
+  }
   // 支払いが済んでから、広場に稲妻を出す（失敗・取り消しでは出さない）
   emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats, at: Date.now() });
   // 残高の取り直しは待たない

@@ -75,6 +75,19 @@ export class Store {
     return changed;
   }
 
+  /** しばらく登録し直していない端末を外す（アプリは 7 日ごとに登録し直す）。外したら true */
+  pruneStale(maxAgeMs, now = Date.now()) {
+    let removed = false;
+    for (const [token, reg] of this.registrations) {
+      if (typeof reg.updatedAt !== "number" || reg.updatedAt < now - maxAgeMs) {
+        this.registrations.delete(token);
+        removed = true;
+      }
+    }
+    if (removed) this.#save();
+    return removed;
+  }
+
   remove(token) {
     const had = this.registrations.delete(token);
     if (had) this.#save();

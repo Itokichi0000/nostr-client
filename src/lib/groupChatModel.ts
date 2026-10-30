@@ -66,6 +66,37 @@ export function uniqueGroupReactions<T extends GroupEventShape>(
   return [...found.values()];
 }
 
+/**
+ * 部屋のメッセージごとのいいね（uniqueGroupReactions と同じ決まり）を、リアクションを 1 回なめるだけで作る。
+ * メッセージごとに uniqueGroupReactions を呼ぶと、メッセージの数 × リアクションの数だけ回り、にぎやかな部屋で引っかかっていた
+ */
+export function groupReactionMap<T extends GroupEventShape>(
+  events: readonly T[], targets: readonly GroupEventShape[], groupId: string, muted: ReadonlySet<string>,
+): Map<string, T[]> {
+  const byId = new Map(targets.map((t) => [t.id, t]));
+  const found = new Map<string, Map<string, T>>();
+  for (const event of events) {
+    if (event.kind !== 7 || muted.has(event.pubkey) || event.content.length > 64) continue;
+    let e: string | undefined;
+    let p: string | undefined;
+    let k: string | undefined;
+    for (const t of event.tags) {
+      if (t[0] === "e") e = t[1];
+      else if (t[0] === "p") p = t[1];
+      else if (t[0] === "k" && k === undefined) k = t[1];
+    }
+    const target = e ? byId.get(e) : undefined;
+    if (!target || p !== target.pubkey || (k && k !== "9") || !belongsToGroup(event, groupId)) continue;
+    const label = event.content || "+";
+    const key = `${event.pubkey}:${label}`;
+    let mine = found.get(target.id);
+    if (!mine) found.set(target.id, (mine = new Map()));
+    const old = mine.get(key);
+    if (!old || (event.created_at ?? 0) > (old.created_at ?? 0)) mine.set(key, event);
+  }
+  return new Map([...found].map(([id, m]) => [id, [...m.values()]]));
+}
+
 export function videoTimeLabel(value: string | undefined): string | null {
   if (value === undefined || !/^\d{1,6}$/.test(value)) return null;
   const n = Number(value);

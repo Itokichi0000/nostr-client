@@ -2,7 +2,7 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from "react-native";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -18,19 +18,21 @@ import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { clockTime, displayName } from "@/lib/format";
-import { belongsToGroup, isConfirmedMember, replyParentId, threadMessages, threadRootId, uniqueGroupReactions, videoTimeLabel } from "@/lib/groupChatModel";
+import { belongsToGroup, isConfirmedMember, replyParentId, threadMessages, threadRootId, groupReactionMap, videoTimeLabel } from "@/lib/groupChatModel";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { pickMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { GROUP_CHAT, GROUP_JOIN, GROUP_LEAVE, groupHost, groupKey, joinGroup, leaveGroup, sendGroupMessage, sendGroupReaction, useGroup, useGroupChat, useMyGroups, useWatchMyGroups, type GroupRef } from "@/nostr/groups29";
+import { approveGroupRelay, GROUP_CHAT, GROUP_JOIN, GROUP_LEAVE, groupHost, groupKey, isKnownGroupRelay, joinGroup, leaveGroup, sendGroupMessage, sendGroupReaction, useGroup, useGroupChat, useMyGroups, useWatchMyGroups, type GroupRef } from "@/nostr/groups29";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
+const NO_REACTIONS: NDKEvent[] = [];
+
 const Message = memo(function Message({ event, mine, showName, reactions, parentText, canWrite, onReply, onLike, onThread, onTimecode }: {
   event: NDKEvent; mine: boolean; showName: boolean; reactions: NDKEvent[];
-  parentText?: string; canWrite: boolean; onReply: () => void; onLike: () => void;
-  onThread: () => void; onTimecode: (time: number, url: string) => void;
+  parentText?: string; canWrite: boolean; onReply: (e: NDKEvent) => void; onLike: (e: NDKEvent) => void;
+  onThread: (e: NDKEvent) => void; onTimecode: (e: NDKEvent, time: number, url: string) => void;
 }) {
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
@@ -53,13 +55,13 @@ const Message = memo(function Message({ event, mine, showName, reactions, parent
       <View className={`max-w-[82%] gap-[4px] ${mine ? "items-end" : "items-start"}`}>
         {showName && !mine ? <Txt tone="sub" className="text-[11.5px] font-bold">{name}</Txt> : null}
         <View className={`gap-[5px] rounded-[18px] px-[12px] py-[8px] ${mine ? "rounded-br-[6px] bg-soft" : "rounded-bl-[6px] bg-chip"}`}>
-          {parentText ? <Pressable accessibilityRole="button" accessibilityLabel="返信元のスレッドを開く" onPress={onThread}><Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11px]" numberOfLines={2}>↪ {time !== null ? `@${time} · ` : ""}{parentText}</Txt></Pressable> : null}
-          <GroupMessageContent event={event} onTimecode={canWrite ? onTimecode : undefined} />
+          {parentText ? <Pressable accessibilityRole="button" accessibilityLabel="返信元のスレッドを開く" onPress={() => onThread(event)}><Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11px]" numberOfLines={2}>↪ {time !== null ? `@${time} · ` : ""}{parentText}</Txt></Pressable> : null}
+          <GroupMessageContent event={event} onTimecode={canWrite ? (time, url) => onTimecode(event, time, url) : undefined} />
         </View>
         <View className="flex-row flex-wrap items-center gap-[8px]">
-          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="返信する" hitSlop={8} onPress={onReply} className="py-[6px]"><Txt tone="sub" className="text-[11px]">返信</Txt></Pressable> : null}
-          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="いいねする" hitSlop={8} onPress={onLike} className="py-[6px]"><Txt tone="sub" className="text-[11px]">♡ いいね</Txt></Pressable> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel="スレッドを開く" hitSlop={8} onPress={onThread} className="py-[6px]"><Txt tone="sub" className="text-[11px]">スレッド</Txt></Pressable>
+          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="返信する" hitSlop={8} onPress={() => onReply(event)} className="py-[6px]"><Txt tone="sub" className="text-[11px]">返信</Txt></Pressable> : null}
+          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="いいねする" hitSlop={8} onPress={() => onLike(event)} className="py-[6px]"><Txt tone="sub" className="text-[11px]">♡ いいね</Txt></Pressable> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="スレッドを開く" hitSlop={8} onPress={() => onThread(event)} className="py-[6px]"><Txt tone="sub" className="text-[11px]">スレッド</Txt></Pressable>
           {[...tally].map(([emoji, count]) => <View key={emoji} className="rounded-full bg-chip px-[7px] py-[2px]"><Txt className="text-[11px]">{emoji} {count}</Txt></View>)}
           <Txt tone="sub" className="text-[10.5px]">{clockTime(event.created_at ?? 0)}</Txt>
         </View>
@@ -96,7 +98,7 @@ function GroupConversation({ groupRef, me }: { groupRef: GroupRef; me: string | 
   const messages = useMemo(() => chat.messages.filter((e) => belongsToGroup(e, groupRef.id)), [chat.messages, groupRef.id]);
   const byId = useMemo(() => new Map(messages.map((e) => [e.id, e])), [messages]);
   const rows = useMemo(() => (threadId ? threadMessages(messages, threadId) : messages).filter((e) => !muted.has(e.pubkey)).slice().reverse(), [messages, threadId, muted]);
-  const reactionMap = useMemo(() => new Map(messages.filter((e) => e.kind === GROUP_CHAT).map((e) => [e.id, uniqueGroupReactions(chat.reactions, e, groupRef.id, muted)])), [messages, chat.reactions, groupRef.id, muted]);
+  const reactionMap = useMemo(() => groupReactionMap(chat.reactions, messages.filter((e) => e.kind === GROUP_CHAT), groupRef.id, muted), [messages, chat.reactions, groupRef.id, muted]);
   const cannotSend = !canWrite || busy || attachments.uploading > 0 || attachments.failed > 0 || (!text.trim() && attachments.done.length === 0);
   const showError = (e: unknown) => { if (current()) toast(e instanceof Error ? e.message : "操作に失敗しました", "error"); };
 
@@ -124,6 +126,13 @@ function GroupConversation({ groupRef, me }: { groupRef: GroupRef; me: string | 
     catch (e) { pendingLikes.current.delete(event.id); showError(e); }
     // Keep successful IDs locally: a relay echo/render may arrive after the publish ACK.
   };
+  // 行に渡す操作は同じ関数のまま（Message の memo を効かせる。文字を打つたび・新着のたびに全部の行を描き直していた）
+  const latest = useRef({ like, byId });
+  useEffect(() => { latest.current = { like, byId }; });
+  const onReply = useCallback((item: NDKEvent) => { setReply(item); setAnchor(null); }, []);
+  const onLike = useCallback((item: NDKEvent) => void latest.current.like(item), []);
+  const onThread = useCallback((item: NDKEvent) => setThreadId(threadRootId(item, latest.current.byId)), []);
+  const onTimecode = useCallback((item: NDKEvent, time: number, url: string) => { setReply(item); setAnchor({ time, url }); }, []);
   const chooseMedia = () => {
     if (!canAct() || locked.current) return;
     Alert.alert("ファイルの公開について", "選んだ画像・動画は、送信ボタンを押す前に公開Blossomサーバーへアップロードされます。非公開の部屋でもファイル自体は暗号化されません。機密ファイルは添付しないでください。", [
@@ -165,9 +174,8 @@ function GroupConversation({ groupRef, me }: { groupRef: GroupRef; me: string | 
               const parentId = replyParentId(item);
               const parent = parentId ? byId.get(parentId) : undefined;
               return <Message event={item} mine={item.pubkey === me} showName={!older || older.pubkey !== item.pubkey || (item.created_at ?? 0) - (older.created_at ?? 0) > 600 || older.kind !== item.kind}
-                reactions={reactionMap.get(item.id) ?? []} parentText={parentId ? (parent && !muted.has(parent.pubkey) ? parent.content || "添付への返信" : "返信元は非表示または未取得です") : undefined}
-                canWrite={canWrite && !busy && item.kind === GROUP_CHAT} onReply={() => { setReply(item); setAnchor(null); }} onLike={() => void like(item)}
-                onThread={() => setThreadId(threadRootId(item, byId))} onTimecode={(time, url) => { setReply(item); setAnchor({ time, url }); }} />;
+                reactions={reactionMap.get(item.id) ?? NO_REACTIONS} parentText={parentId ? (parent && !muted.has(parent.pubkey) ? parent.content || "添付への返信" : "返信元は非表示または未取得です") : undefined}
+                canWrite={canWrite && !busy && item.kind === GROUP_CHAT} onReply={onReply} onLike={onLike} onThread={onThread} onTimecode={onTimecode} />;
             }}
             ListEmptyComponent={<View style={{ transform: [{ scaleY: -1 }] }}><EmptyState title={chat.loading ? "メッセージを読み込み中…" : "表示できる発言がありません"} body={threadId ? "返信元や古い履歴が未取得の可能性があります" : group?.about || "最初のひとことをどうぞ"} /></View>} />
           {canWrite ? <View className="border-t border-line">
@@ -194,7 +202,33 @@ export default function GroupScreen() {
   const me = useAccount((s) => s.pubkey);
   const ref = useMemo(() => typeof params.id === "string" && typeof params.relay === "string" && params.id && params.relay
     ? { id: params.id, relay: params.relay, name: typeof params.name === "string" ? params.name : undefined } : null, [params.id, params.relay, params.name]);
+  const mine = useMyGroups((s) => s.list);
+  const [, setApproved] = useState(0);
   if (!ref) return <ScreenFrame><Window title="部屋を開けません" onClose={goBack}><Txt>部屋IDまたはリレーが指定されていません。</Txt></Window></ScreenFrame>;
+  if (!isKnownGroupRelay(ref.relay, mine)) {
+    return (
+      <ScreenFrame>
+        <Window title="知らないリレーの部屋" onClose={goBack}>
+          <View className="gap-[12px] p-[16px]">
+            <Txt className="text-[15px] leading-[23px]">
+              この部屋は {groupHost(ref.relay)} にあります。開くと、このリレーにつなぎ、求められればあなたの公開鍵で認証します（リレーに、あなたの公開鍵と IP アドレスがわかります）。
+            </Txt>
+            <View className="flex-row gap-[8px]">
+              <Button label="やめる" onPress={goBack} />
+              <Button
+                variant="primary"
+                label="つないで開く"
+                onPress={() => {
+                  approveGroupRelay(ref.relay);
+                  setApproved((n) => n + 1);
+                }}
+              />
+            </View>
+          </View>
+        </Window>
+      </ScreenFrame>
+    );
+  }
   // Reset drafts, selected threads and embed consent on account/room changes.
   return <GroupConversation key={`${me ?? "readonly"}:${groupKey(ref)}`} groupRef={ref} me={me} />;
 }

@@ -17,9 +17,12 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { createGroup, GROUP_RELAYS, groupHost, useGroupDirectory, useMyGroups, useWatchMyGroups, type Group, type GroupRef } from "@/nostr/groups29";
+import { approveGroupRelay, createGroup, GROUP_RELAYS, groupHost, useGroupDirectory, useMyGroups, useWatchMyGroups, type Group, type GroupRef } from "@/nostr/groups29";
 
-const open = (g: GroupRef) => router.push({ pathname: "/group/[id]", params: { id: g.id, relay: g.relay, name: g.name ?? "" } });
+const open = (g: GroupRef) => {
+  approveGroupRelay(g.relay);
+  router.push({ pathname: "/group/[id]", params: { id: g.id, relay: g.relay, name: g.name ?? "" } });
+};
 
 function GroupRow({ g }: { g: Group | GroupRef }) {
   const full = "about" in g ? g : null;
