@@ -138,7 +138,30 @@ echo "  アプリの ID：${IOS_BUNDLE_ID:-$(grep -E '^IOS_BUNDLE_ID=' .env | ta
 
 # ─── 5. 作って入れる ───────────────────────────────────────
 say "iOS のプロジェクトを作り直します（expo prebuild）"
-npx expo prebuild --platform ios --clean
+# CocoaPods は自分で入れる（expo prebuild に任せると、CocoaPods の CDN が時間切れになっても先へ進み、
+# あとの expo run:ios が「Installing CocoaPods...」のまま止まって見えるため）
+npx expo prebuild --platform ios --clean --no-install
+
+say "ネイティブの部品を入れます（pod install）"
+PODS_OK=0
+for TRY in 1 2 3; do
+  if (cd ios && pod install); then
+    PODS_OK=1
+    break
+  fi
+  if [ "$TRY" -lt 3 ]; then
+    echo "  pod install に失敗しました（${TRY} 回目）。CocoaPods のサーバーが混んでいることが多いので、$((TRY * 15)) 秒待ってもう一度"
+    sleep $((TRY * 15))
+  fi
+done
+if [ "$PODS_OK" != 1 ]; then
+  fail "ネイティブの部品（CocoaPods）を取ってこられませんでした。
+  上に「CDN: trunk URL couldn't be downloaded」「Timeout was reached」と出ていれば、CocoaPods のサーバーにつながっていません。
+  少し時間をおくか、回線（Wi-Fi・テザリング）を替えて、もう一度実行してください。
+  何度やっても同じときは、次を実行してから、もう一度：
+    pod repo remove trunk
+    pod setup"
+fi
 
 # どのコードから作ったかを、アプリの 設定 → アプリの情報 の「build」に出す（更新できたかを見分けるため。Mac アプリと同じ形）
 DIRTY=""
@@ -148,8 +171,17 @@ export EXPO_PUBLIC_BUILD_ID="$BUILD$DIRTY · $(date '+%Y-%m-%d %H:%M')"
 say "作って $NAME に入れます（初回は 10 分ほどかかります）"
 echo "  作り始めと入れ終わりに、iPhone のロックが外れている必要があります。"
 echo "  待つあいだだけ「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしておくと確実です（終わったら戻してください）"
+# 普段使いの版（Release）はアプリの中にプログラムが入るので、Metro（開発用のサーバー）は動かさない。
+# 動かすと、入れ終わったあともログが流れ続けて終わらず、Ctrl+C で止めると「入れられませんでした」に見えていた
+RUN_OPTS=""
+if [ "$CONFIG" = Release ]; then
+  RUN_OPTS="--no-bundler"
+else
+  echo "  開発用なので、入れ終わったあとも Metro が動き続けます。終えるときは Ctrl+C"
+fi
 LOG="$(mktemp "${TMPDIR:-/tmp}/noroshi-ios-build.XXXXXX")"
-if npx expo run:ios --device "$UDID" --configuration "$CONFIG" 2>&1 | tee "$LOG"; then
+# shellcheck disable=SC2086
+if npx expo run:ios --device "$UDID" --configuration "$CONFIG" $RUN_OPTS 2>&1 | tee "$LOG"; then
   :
 elif grep -Eqi "Cannot launch .* because the device is locked" "$LOG"; then
   # 入れ終わったあと、開くところだけで止まった（作っているあいだに iPhone が自動でロックした）。入ってはいる
