@@ -3759,13 +3759,18 @@ test("リレーのグループ（NIP-29）：部屋をさがして入り、発�
   await until(() => visible(page, "焚き火部屋"), "部屋の一覧に部屋が出ない", 15_000);
   await page.getByLabel("部屋 焚き火部屋").click();
   await until(() => visible(page, "ようこそ焚き火部屋へ"), "部屋の発言が出ない", 15_000);
-  await page.getByLabel("この部屋に入る").click();
-  await until(async () => (await query({ kinds: [9021], authors: [me.pk], "#h": ["bonfire"] })).length > 0, "入る（kind 9021）が届かない", 15_000);
+  // 参加は申請（kind 9021）。書けるのは、リレーがメンバーの一覧（39002）に入れてから
+  if ((await page.getByLabel("部屋に書く").count()) > 0) throw new Error("参加する前から書ける");
+  await page.getByRole("button", { name: "参加を申請", exact: true }).click();
+  await until(async () => (await query({ kinds: [9021], authors: [me.pk], "#h": ["bonfire"] })).length > 0, "参加の申請（kind 9021）が届かない", 15_000);
   await until(
     async () => (await query({ kinds: [10009], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "group" && t[1] === "bonfire")),
     "自分の部屋の一覧（kind 10009）に入らない",
     15_000,
   );
+  // リレーが申請を受け入れた形（メンバーの一覧に自分が入る）
+  await publish(host, { kind: 39002, content: "", created_at: now() + 1, tags: [["d", "bonfire"], ["p", friend.pk], ["p", me.pk]] });
+  await until(async () => (await page.getByLabel("部屋に書く").count()) > 0, "メンバーになっても書く欄が出ない", 15_000);
   await page.getByLabel("部屋に書く").fill("こんばんは");
   await page.getByLabel("発言する").click();
   await until(async () => (await query({ kinds: [9], authors: [me.pk], "#h": ["bonfire"] })).some((e) => e.content === "こんばんは" && e.tags.some((t) => t[0] === "previous")), "発言（kind 9、h と previous）が届かない", 15_000);
