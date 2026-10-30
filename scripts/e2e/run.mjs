@@ -1509,9 +1509,10 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   // 下のメニューの並べ替え：となりのタブの上に来るたびにカチッ、置いたらコトッ
   await goInApp(page, "/");
   const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).last();
-  await tab("通知").waitFor();
+  // 左に 2 つ以上タブがあるもの（DM は左から 3 つ目）を、左へ 2 つ分動かす
+  await tab("DM").waitFor();
   await reset();
-  const tb = await tab("通知").boundingBox();
+  const tb = await tab("DM").boundingBox();
   const [cx, cy] = [tb.x + tb.width / 2, tb.y + tb.height / 2];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
