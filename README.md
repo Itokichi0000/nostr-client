@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon/noroshi.svg" width="128" height="128" alt="Noroshi のアイコン">
+  <img src="assets/icon/icon-512.png" width="128" height="128" alt="Noroshi のアイコン">
 </p>
 
 # Noroshi（のろし）
@@ -952,19 +952,18 @@ iPhone の「設定 → サウンドと触覚 → システムの触覚」をオ
 
 ## アイコン
 
-`assets/icon/` にあります。SVG が原本で、PNG と ICO は SVG から書き出したものです。アプリのアイコン（`assets/icon.png`、1024px・透明なし）は `noroshi-square.svg`、起動画面（`assets/splash-icon.png`）は `noroshi.svg` から書き出しています。
+原本は `assets/icon/noroshi-art.png`（正方形の絵：水たばこから立ちのぼる紫のけむりが、人をつなぐ箱になって広がる）。ほかの PNG と ICO は、`python3 scripts/make-app-icons.py`（Pillow）がこの絵から書き出します。絵を差し替えたら、このスクリプトを流し直します。
 
 | ファイル | 用途 |
 |---|---|
-| `noroshi.svg` | 原本（角丸） |
-| `noroshi-small.svg` | 48px 以下向けの簡略版。奥の丘を省き、煙と炎を大きくしている |
-| `noroshi-square.svg` | 角丸なしの全面版。iPhone のアイコンはこれ（角は OS が丸める） |
-| `noroshi-maskable.svg` | PWA の maskable アイコン用。絵柄を 80% に縮めてセーフゾーンに収めている |
-| `favicon.ico`、`favicon-16/32/48.png` | ファビコン（`noroshi-small.svg` から。Web 版は `assets/favicon.png` に 48px を使う） |
-| `apple-touch-icon.png`、`icon-192/512.png`、`icon-maskable-192/512.png` | Web・PWA 用 |
-| `assets/android/` | Android 用（`scripts/make-android-icons.mjs` が `noroshi-square.svg`・`noroshi-small.svg` から書き出す）。形が変わるアイコンの地と絵、テーマアイコン、通知のアイコン |
-
-主な色：夜空 `#2a1550` → `#5a2a9e`、手前の丘 `#1a0c33`、奥の丘 `#3b1d6e`、煙 `#f3ecff`、炎 `#ff8a3d` / `#ffd166`。
+| `assets/icon/noroshi-art.png` | 原本 |
+| `assets/icon.png` | iPhone のアイコン（1024px・透明なし。角は OS が丸める） |
+| `assets/splash-icon.png` | 起動画面（地は絵と同じ `#010101`） |
+| `favicon.ico`、`favicon-16/32/48.png` | ファビコン（Web 版は `assets/favicon.png` に 48px を使う） |
+| `apple-touch-icon.png`、`icon-192/512.png` | Web・PWA 用 |
+| `icon-maskable-192/512.png` | PWA の maskable アイコン用。絵を 80% に縮めてセーフゾーンに収めている |
+| `assets/android/` | Android 用。形が変わるアイコンの地（絵と同じ黒）と絵（見える 2/3 に収める）、テーマアイコン・通知のアイコン（絵の明るいところの形） |
+| `desktop/icons/icon.png` | Mac アプリ用（1024 四方の中に、角を丸めた 824 四方の絵とうすい影） |
 
 ## 1. はじめての準備（Mac）
 
@@ -1367,7 +1366,7 @@ iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Androi
 | 戻る | 左端からのスワイプ | 戻るボタン・戻るジェスチャー（重ねて開いたメニューや画像は、先に閉じる） |
 | バックアップ | — | Google ドライブへの自動バックアップは切っています（復号した DM を端末の外に出さないため）。機種変更のときは nsec を控えておき、ログインし直します |
 
-アイコンは `node scripts/make-android-icons.mjs` で `assets/android/` に書き出します（形が変わるアイコン、テーマアイコン、通知の小さなアイコン）。
+アイコンは `python3 scripts/make-app-icons.py` で `assets/android/` にも書き出します（形が変わるアイコン、テーマアイコン、通知の小さなアイコン）。
 
 ## 4. 通知サーバーの起動方法
 
@@ -1501,7 +1500,7 @@ scripts/
   make-sounds.mjs     効果音（assets/sounds）を作り直す
   make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
   deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
-  make-android-icons.mjs  Android のアイコン（assets/android）を作り直す
+  make-app-icons.py   アイコン（iPhone・Web・Android・Mac）を assets/icon/noroshi-art.png から作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
   make-legal-pages.mjs   src/legal/legal.json から public/terms.html・privacy.html を作る

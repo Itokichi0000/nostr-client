@@ -90,7 +90,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#120e09"
+          "backgroundColor": "#010101"
         }
       ],
       [
