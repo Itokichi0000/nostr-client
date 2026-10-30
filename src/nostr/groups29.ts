@@ -15,11 +15,13 @@ import { holdRelay, releaseRelay } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { fetchNoRedirect } from "@/lib/safeFetch";
+import { imetaTag, type UploadedMedia } from "@/lib/upload";
 
 export const GROUP_META = 39000;
 export const GROUP_ADMINS = 39001;
 export const GROUP_MEMBERS = 39002;
 export const GROUP_CHAT = 9;
+export const GROUP_REACTION = 7;
 export const GROUP_JOIN = 9021;
 export const GROUP_LEAVE = 9022;
 export const GROUP_CREATE = 9007;
@@ -200,30 +202,40 @@ export function useGroup(ref: GroupRef | null): { group: Group | null; members: 
   return st.key === key ? st : { group: null, members: [], admins: [], loading: true };
 }
 
-/** 部屋の発言（新しいものが下）。届いたものはまとめて画面に出す */
-export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; loading: boolean } {
+/** 部屋の発言とリアクション。メッセージは時系列、リアクションは別に持つ。 */
+export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reactions: NDKEvent[]; loading: boolean } {
   const key = ref ? groupKey(ref) : "";
-  const [st, setSt] = useState<{ key: string; messages: NDKEvent[]; loading: boolean }>({ key: "", messages: [], loading: true });
+  const [st, setSt] = useState<{ key: string; messages: NDKEvent[]; reactions: NDKEvent[]; loading: boolean }>({
+    key: "", messages: [], reactions: [], loading: true,
+  });
   useEffect(() => {
     if (!ref) return;
     const byId = new Map<string, NDKEvent>();
+    const byReactionId = new Map<string, NDKEvent>();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
       timer = null;
-      setSt({ key, messages: [...byId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-300), loading: false });
+      setSt({
+        key,
+        messages: [...byId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-300),
+        reactions: [...byReactionId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-1000),
+        loading: false,
+      });
     };
-    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_CHAT, GROUP_JOIN, GROUP_LEAVE], "#h": [ref.id], limit: 150 } as NDKFilter], {
+    const record = (e: NDKEvent) => {
+      const map = e.kind === GROUP_REACTION ? byReactionId : byId;
+      if (map.has(e.id)) return;
+      map.set(e.id, e);
+      timer ??= setTimeout(flush, 120);
+    };
+    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_CHAT, GROUP_REACTION, GROUP_JOIN, GROUP_LEAVE], "#h": [ref.id], limit: 300 } as NDKFilter], {
       live: true,
-      onEvent: (e) =>
-        void verified(e).then((ok) => {
-          if (!ok || byId.has(e.id)) return;
-          byId.set(e.id, e);
-          timer ??= setTimeout(flush, 120);
-        }),
+      onEvent: (e) => void verified(e).then((ok) => { if (ok) record(e); }),
       onEose: () => setTimeout(flush, 200),
     });
     localEcho.set(key, (e) => {
-      byId.set(e.id, e);
+      record(e);
+      if (timer) clearTimeout(timer);
       flush();
     });
     return () => {
@@ -232,28 +244,65 @@ export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; load
       sub.stop();
     };
   }, [ref?.id, ref?.relay, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return st.key === key ? st : { messages: [], loading: true };
+  return st.key === key ? st : { messages: [], reactions: [], loading: true };
 }
 
-/** 送った発言を、リレーから戻る前に出す */
+/** 送ったイベントを、リレーから戻る前に出す */
 const localEcho = new Map<string, (e: NDKEvent) => void>();
 
 async function sendToGroup(ref: GroupRef, kind: number, content: string, tags: string[][]): Promise<NDKEvent> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   const ev = new NDKEvent(ndk, { kind, content, tags: [["h", ref.id], ...tags] });
   await signEvent(ev);
-  const res = await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk), timeoutMs: 12_000 });
-  void res;
+  await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk), timeoutMs: 12_000 });
   return ev;
 }
 
-/** 発言する。previous に、最近の発言の id の頭 8 文字を 3 つまで入れる（NIP-29：ほかのリレーへ持ち出されたものを見分ける） */
-export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKEvent[]): Promise<void> {
-  const previous = recent
-    .filter((e) => e.kind === GROUP_CHAT)
-    .slice(-3)
-    .map((e) => e.id.slice(0, 8));
-  const ev = await sendToGroup(ref, GROUP_CHAT, text.trim(), previous.length > 0 ? [["previous", ...previous]] : []);
+function previousTags(recent: NDKEvent[]): string[][] {
+  const ids = recent.filter((e) => e.kind === GROUP_CHAT).slice(-3).map((e) => e.id.slice(0, 8));
+  return ids.length ? [["previous", ...ids]] : [];
+}
+
+export type GroupMessageOptions = {
+  replyTo?: NDKEvent | null;
+  attachments?: UploadedMedia[];
+  /** 動画の何秒に対するコメントか。noroshi固有タグ。 */
+  videoTime?: number;
+  videoUrl?: string;
+};
+
+/** kind 9 の返信・Blossomメディア添付。NIP-29のhとNIP-92のimetaを保持する。 */
+export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKEvent[], options: GroupMessageOptions = {}): Promise<void> {
+  const clean = text.trim();
+  const media = options.attachments ?? [];
+  if (!clean && media.length === 0) throw new Error("本文か画像・動画を入れてください");
+  const tags: string[][] = previousTags(recent);
+  if (options.replyTo) {
+    if (!(await verified(options.replyTo))) throw new Error("返信先の署名を確かめられませんでした");
+    if (!recent.some((e) => e.id === options.replyTo?.id && e.kind === GROUP_CHAT)) throw new Error("この部屋の発言にだけ返信できます");
+    tags.push(["e", options.replyTo.id, ref.relay, "reply", options.replyTo.pubkey], ["p", options.replyTo.pubkey]);
+  }
+  if (options.videoTime !== undefined && Number.isFinite(options.videoTime) && options.videoTime >= 0 && options.replyTo) {
+    tags.push(["video-t", String(Math.floor(options.videoTime))]);
+    if (options.videoUrl && /^https:\/\//.test(options.videoUrl)) tags.push(["video", options.videoUrl]);
+  }
+  for (const item of media) tags.push(imetaTag(item));
+  const content = [clean, ...media.map((a) => a.url)].filter(Boolean).join("\n");
+  const ev = await sendToGroup(ref, GROUP_CHAT, content, tags);
+  localEcho.get(groupKey(ref))?.(ev);
+}
+
+/** NIP-25。リアクションも所属するNIP-29リレーだけに送る。 */
+export async function sendGroupReaction(ref: GroupRef, target: NDKEvent, recent: NDKEvent[], emoji = "+"): Promise<void> {
+  if (!(await verified(target))) throw new Error("対象の署名を確かめられませんでした");
+  if (target.kind !== GROUP_CHAT || !recent.some((e) => e.id === target.id)) throw new Error("この部屋の発言にだけ反応できます");
+  const tags: string[][] = [
+    ...previousTags(recent),
+    ["e", target.id, ref.relay, target.pubkey],
+    ["p", target.pubkey, ref.relay],
+    ["k", String(target.kind)],
+  ];
+  const ev = await sendToGroup(ref, GROUP_REACTION, emoji, tags);
   localEcho.get(groupKey(ref))?.(ev);
 }
 

@@ -1,221 +1,200 @@
-// リレーのグループ（NIP-29）の部屋：発言の流れと、入る・出る
+// NIP-29 group conversation. Saved rooms are not proof of membership.
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from "react-native";
-
-import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { AttachmentStrip, useAttachments } from "@/components/compose/Attachments";
+import { GroupMessageContent } from "@/components/group/GroupMessageContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { clockTime, displayName } from "@/lib/format";
+import { belongsToGroup, isConfirmedMember, replyParentId, threadMessages, threadRootId, uniqueGroupReactions, videoTimeLabel } from "@/lib/groupChatModel";
 import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { pickMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { GROUP_JOIN, GROUP_LEAVE, groupHost, groupKey, joinGroup, leaveGroup, sendGroupMessage, useGroup, useGroupChat, useMyGroups, useWatchMyGroups, type Group } from "@/nostr/groups29";
+import { GROUP_CHAT, GROUP_JOIN, GROUP_LEAVE, groupHost, groupKey, joinGroup, leaveGroup, sendGroupMessage, sendGroupReaction, useGroup, useGroupChat, useMyGroups, useWatchMyGroups, type GroupRef } from "@/nostr/groups29";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
 
-const Message = memo(function Message({ e, mine, showName }: { e: NDKEvent; mine: boolean; showName: boolean }) {
-  const profile = useProfileValue(e.pubkey);
-  const name = displayName(profile, e.pubkey);
-  if (e.kind === GROUP_JOIN || e.kind === GROUP_LEAVE)
-    return (
-      <Txt tone="sub" className="self-center py-[4px] text-[11.5px]">
-        {name} が{e.kind === GROUP_JOIN ? "入りました" : "出ました"}
-      </Txt>
-    );
+const Message = memo(function Message({ event, mine, showName, reactions, parentText, canWrite, onReply, onLike, onThread, onTimecode }: {
+  event: NDKEvent; mine: boolean; showName: boolean; reactions: NDKEvent[];
+  parentText?: string; canWrite: boolean; onReply: () => void; onLike: () => void;
+  onThread: () => void; onTimecode: (time: number, url: string) => void;
+}) {
+  const profile = useProfileValue(event.pubkey);
+  const name = displayName(profile, event.pubkey);
+  if (event.kind === GROUP_JOIN || event.kind === GROUP_LEAVE) return (
+    <Txt tone="sub" className="self-center py-[4px] text-[11.5px]">
+      {name} が{event.kind === GROUP_JOIN ? "参加を申請しました" : "退出を申請しました"}
+    </Txt>
+  );
+  const tally = new Map<string, number>();
+  for (const r of reactions) {
+    const label = !r.content || r.content === "+" ? "♥" : r.content === "-" ? "👎" : r.content;
+    if (label.length <= 12) tally.set(label, (tally.get(label) ?? 0) + 1);
+  }
+  const time = videoTimeLabel(event.tagValue("video-t"));
   return (
     <View className={`flex-row gap-[8px] ${mine ? "flex-row-reverse" : ""}`} style={{ marginTop: showName ? 8 : 2 }}>
       <View style={{ width: 30 }}>
-        {showName && !mine ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${e.pubkey}`)}>
-            <Avatar pubkey={e.pubkey} size={30} />
-          </Pressable>
-        ) : null}
+        {showName && !mine ? <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${event.pubkey}`)}><Avatar pubkey={event.pubkey} size={30} /></Pressable> : null}
       </View>
-      <View className={`max-w-[78%] gap-[2px] ${mine ? "items-end" : "items-start"}`}>
-        {showName && !mine ? (
-          <Txt tone="sub" className="text-[11.5px] font-bold" numberOfLines={1}>
-            {name}
-          </Txt>
-        ) : null}
-        <View className={`rounded-[18px] px-[12px] py-[8px] ${mine ? "rounded-br-[6px] bg-accent" : "rounded-bl-[6px] bg-chip"}`}>
-          <Txt tone={mine ? "panel" : "fg"} className="text-[14.5px] leading-[21px]" selectable>
-            {e.content}
-          </Txt>
+      <View className={`max-w-[82%] gap-[4px] ${mine ? "items-end" : "items-start"}`}>
+        {showName && !mine ? <Txt tone="sub" className="text-[11.5px] font-bold">{name}</Txt> : null}
+        <View className={`gap-[5px] rounded-[18px] px-[12px] py-[8px] ${mine ? "rounded-br-[6px] bg-soft" : "rounded-bl-[6px] bg-chip"}`}>
+          {parentText ? <Pressable accessibilityRole="button" accessibilityLabel="返信元のスレッドを開く" onPress={onThread}><Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11px]" numberOfLines={2}>↪ {time !== null ? `@${time} · ` : ""}{parentText}</Txt></Pressable> : null}
+          <GroupMessageContent event={event} onTimecode={canWrite ? onTimecode : undefined} />
         </View>
-        <Txt tone="sub" className="text-[10.5px]">
-          {clockTime(e.created_at ?? 0)}
-        </Txt>
+        <View className="flex-row flex-wrap items-center gap-[8px]">
+          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="返信する" hitSlop={8} onPress={onReply} className="py-[6px]"><Txt tone="sub" className="text-[11px]">返信</Txt></Pressable> : null}
+          {canWrite ? <Pressable accessibilityRole="button" accessibilityLabel="いいねする" hitSlop={8} onPress={onLike} className="py-[6px]"><Txt tone="sub" className="text-[11px]">♡ いいね</Txt></Pressable> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="スレッドを開く" hitSlop={8} onPress={onThread} className="py-[6px]"><Txt tone="sub" className="text-[11px]">スレッド</Txt></Pressable>
+          {[...tally].map(([emoji, count]) => <View key={emoji} className="rounded-full bg-chip px-[7px] py-[2px]"><Txt className="text-[11px]">{emoji} {count}</Txt></View>)}
+          <Txt tone="sub" className="text-[10.5px]">{clockTime(event.created_at ?? 0)}</Txt>
+        </View>
       </View>
     </View>
   );
 });
 
-export default function GroupScreen() {
+function GroupConversation({ groupRef, me }: { groupRef: GroupRef; me: string | null }) {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ id: string; relay: string; name?: string }>();
-  const ref = useMemo(() => (params.id && params.relay ? { id: params.id, relay: params.relay, name: params.name || undefined } : null), [params.id, params.relay, params.name]);
-  const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   useWatchMyGroups(me);
-  const { group, members, admins } = useGroup(ref);
-  const { messages, loading } = useGroupChat(ref);
+  const { group, members, admins, loading: loadingGroup } = useGroup(groupRef);
+  const chat = useGroupChat(groupRef);
   const muted = useMutedPubkeys();
-  const joined = useMyGroups((s) => !!ref && s.list.some((g) => groupKey(g) === groupKey(ref)));
+  const saved = useMyGroups((s) => s.owner === me && s.list.some((g) => groupKey(g) === groupKey(groupRef)));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const name = group?.name ?? ref?.name ?? ref?.id ?? "部屋";
-  const info: Group | null = ref ? (group ?? { id: ref.id, relay: ref.relay, name, about: "", isPublic: true, isOpen: true }) : null;
-  const isMember = joined || (!!me && (members.includes(me) || admins.includes(me)));
-
-  const rows = useMemo(() => [...messages].filter((m) => !muted.has(m.pubkey)).reverse(), [messages, muted]);
+  const [reply, setReply] = useState<NDKEvent | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<{ time: number; url: string } | null>(null);
+  const locked = useRef(false);
+  const pendingLikes = useRef(new Set<string>());
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const attachments = useAttachments(usePrefs((s) => s.mediaServer));
+  const name = group?.name ?? groupRef.name ?? groupRef.id;
+  const member = isConfirmedMember(me, members, admins);
+  const canWrite = canSign && member && !!group && !loadingGroup;
+  const permission = useRef(canWrite);
+  useEffect(() => { permission.current = canWrite; }, [canWrite]);
+  const current = () => live.current && useAccount.getState().pubkey === me;
+  const canAct = () => current() && permission.current;
+  const messages = useMemo(() => chat.messages.filter((e) => belongsToGroup(e, groupRef.id)), [chat.messages, groupRef.id]);
+  const byId = useMemo(() => new Map(messages.map((e) => [e.id, e])), [messages]);
+  const rows = useMemo(() => (threadId ? threadMessages(messages, threadId) : messages).filter((e) => !muted.has(e.pubkey)).slice().reverse(), [messages, threadId, muted]);
+  const reactionMap = useMemo(() => new Map(messages.filter((e) => e.kind === GROUP_CHAT).map((e) => [e.id, uniqueGroupReactions(chat.reactions, e, groupRef.id, muted)])), [messages, chat.reactions, groupRef.id, muted]);
+  const cannotSend = !canWrite || busy || attachments.uploading > 0 || attachments.failed > 0 || (!text.trim() && attachments.done.length === 0);
+  const showError = (e: unknown) => { if (current()) toast(e instanceof Error ? e.message : "操作に失敗しました", "error"); };
 
   const send = async () => {
-    if (!ref || !text.trim()) return;
-    if (!canSign) {
-      toast("発言は署名方式でログインすると使えます", "error");
-      return;
-    }
+    if (!canAct() || cannotSend || locked.current) return;
+    locked.current = true;
     setBusy(true);
+    const submitted = text;
+    const sentItems = [...attachments.items];
     try {
-      await sendGroupMessage(ref, text, messages);
-      setText("");
-      // 部屋の発言は、DM と同じく「送った」の音
+      await sendGroupMessage(groupRef, submitted, messages, { replyTo: reply, attachments: attachments.done, videoTime: anchor?.time, videoUrl: anchor?.url });
+      if (!current()) return;
+      setText((value) => value === submitted ? "" : value);
+      setReply(null); setAnchor(null);
+      for (const item of sentItems) attachments.remove(item.key);
       feedback.send();
-    } catch (e) {
-      feedback.error();
-      toast(e instanceof Error ? `送れませんでした（${e.message}）` : "送れませんでした", "error");
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { showError(e); }
+    finally { locked.current = false; if (current()) setBusy(false); }
   };
-
-  const join = async () => {
-    if (!info) return;
-    if (!canSign) {
-      toast("署名方式でログインすると入れます", "error");
-      return;
-    }
-    setBusy(true);
-    try {
-      await joinGroup(info);
-      toast(info.isOpen ? `「${name}」に入りました` : `「${name}」に入りたいと伝えました（管理者の許可を待ちます）`);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
-    } finally {
-      setBusy(false);
-    }
+  const like = async (event: NDKEvent) => {
+    if (!canAct() || pendingLikes.current.has(event.id)) return;
+    if ((reactionMap.get(event.id) ?? []).some((r) => r.pubkey === me && (!r.content || r.content === "+"))) return;
+    pendingLikes.current.add(event.id);
+    try { await sendGroupReaction(groupRef, event, messages); if (current()) feedback.tap(); }
+    catch (e) { pendingLikes.current.delete(event.id); showError(e); }
+    // Keep successful IDs locally: a relay echo/render may arrive after the publish ACK.
   };
-
-  const leave = () =>
-    ref &&
-    Alert.alert(`「${name}」から出ますか？`, undefined, [
+  const chooseMedia = () => {
+    if (!canAct() || locked.current) return;
+    Alert.alert("ファイルの公開について", "選んだ画像・動画は、送信ボタンを押す前に公開Blossomサーバーへアップロードされます。非公開の部屋でもファイル自体は暗号化されません。機密ファイルは添付しないでください。", [
       { text: "やめる", style: "cancel" },
-      {
-        text: "出る",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await leaveGroup(ref);
-            toast("部屋から出ました");
-          } catch (e) {
-            toast(e instanceof Error ? e.message : String(e), "error");
-          }
-        },
-      },
+      { text: "確認して選ぶ", onPress: () => { void (async () => {
+        if (!canAct() || locked.current) return;
+        try { const picked = await pickMedia(); if (canAct() && !locked.current) attachments.add(picked); }
+        catch (e) { showError(e); }
+      })(); } },
     ]);
+  };
+  const join = async () => {
+    if (!group || !canSign || locked.current || !current()) return;
+    locked.current = true; setBusy(true);
+    try { await joinGroup(group); if (current()) toast("参加を申請しました。リレーからの参加確認を待っています"); }
+    catch (e) { showError(e); }
+    finally { locked.current = false; if (current()) setBusy(false); }
+  };
+  const leave = () => Alert.alert("この部屋から退出しますか？", undefined, [
+    { text: "やめる", style: "cancel" },
+    { text: "退出する", style: "destructive", onPress: () => { void (async () => {
+      if (locked.current || !current()) return;
+      locked.current = true; setBusy(true);
+      try { await leaveGroup(groupRef); if (current()) goBack(); }
+      catch (e) { showError(e); }
+      finally { locked.current = false; if (current()) setBusy(false); }
+    })(); } },
+  ]);
 
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
-        <Window
-          title={name}
-          status={`${groupHost(ref?.relay ?? "")}${members.length ? ` · ${members.length} 人` : ""}`}
-          onClose={goBack}
-          right={
-            joined ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="部屋から出る" hitSlop={8} onPress={leave} className="p-[4px]">
-                <Icon name="user-x" size={19} tone="sub" />
-              </Pressable>
-            ) : undefined
-          }
-        >
-          <FlatList
-            data={rows}
-            inverted
-            keyExtractor={(e) => e.id}
-            // 打っているあいだも、発言・リンクを 1 回で押せるように。下へはらうとキーボードをしまう
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10 }}
+        <Window title={name} status={`${groupHost(groupRef.relay)} · ${group ? (group.isPublic ? "公開" : "閲覧制限あり・E2EEではありません") : "部屋情報を確認中"}`} onClose={goBack}
+          right={saved || member ? <Pressable accessibilityRole="button" accessibilityLabel="退出する" disabled={busy} hitSlop={8} onPress={leave}><Icon name="user-x" size={19} tone="sub" /></Pressable> : undefined}>
+          {threadId ? <View className="gap-[6px] border-b border-line bg-soft p-[10px]"><Button label="部屋の全メッセージに戻る" onPress={() => { setThreadId(null); setReply(null); setAnchor(null); }} /><Txt tone="sub" className="text-[11px]">スレッド表示（読み込み済みの履歴内）</Txt></View> : null}
+          <FlatList data={rows} inverted keyExtractor={(e) => e.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10 }}
             renderItem={({ item, index }) => {
               const older = rows[index + 1];
-              const showName = !older || older.pubkey !== item.pubkey || (item.created_at ?? 0) - (older.created_at ?? 0) > 600 || older.kind !== item.kind;
-              return <Message e={item} mine={item.pubkey === me} showName={showName} />;
+              const parentId = replyParentId(item);
+              const parent = parentId ? byId.get(parentId) : undefined;
+              return <Message event={item} mine={item.pubkey === me} showName={!older || older.pubkey !== item.pubkey || (item.created_at ?? 0) - (older.created_at ?? 0) > 600 || older.kind !== item.kind}
+                reactions={reactionMap.get(item.id) ?? []} parentText={parentId ? (parent && !muted.has(parent.pubkey) ? parent.content || "添付への返信" : "返信元は非表示または未取得です") : undefined}
+                canWrite={canWrite && !busy && item.kind === GROUP_CHAT} onReply={() => { setReply(item); setAnchor(null); }} onLike={() => void like(item)}
+                onThread={() => setThreadId(threadRootId(item, byId))} onTimecode={(time, url) => { setReply(item); setAnchor({ time, url }); }} />;
             }}
-            ListEmptyComponent={
-              loading ? null : (
-                <View style={{ transform: [{ scaleY: -1 }] }}>
-                  <EmptyState title="まだ発言がありません" body={group?.about || "最初のひとことをどうぞ"} />
-                </View>
-              )
-            }
-          />
-          {isMember ? (
-            <View className="flex-row items-end gap-[8px] border-t border-line px-[10px] py-[8px]">
-              <TextInput
-                underlineColorAndroid="transparent"
-                value={text}
-                onChangeText={setText}
-                placeholder={`${name} に書く`}
-                placeholderTextColor={colors.sub}
-                accessibilityLabel="部屋に書く"
-                multiline
-                className="max-h-[120px] min-h-[42px] flex-1 rounded-[21px] bg-chip px-[14px] py-[10px] text-[15px]"
-                style={{ color: colors.fg, outlineStyle: "none" } as object}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="発言する"
-                disabled={busy || !text.trim()}
-                onPress={() => void send()}
-                className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent"
-                style={{ opacity: busy || !text.trim() ? 0.5 : 1 }}
-              >
-                <Icon name="send" size={18} tone="panel" />
-              </Pressable>
+            ListEmptyComponent={<View style={{ transform: [{ scaleY: -1 }] }}><EmptyState title={chat.loading ? "メッセージを読み込み中…" : "表示できる発言がありません"} body={threadId ? "返信元や古い履歴が未取得の可能性があります" : group?.about || "最初のひとことをどうぞ"} /></View>} />
+          {canWrite ? <View className="border-t border-line">
+            {reply ? <View className="flex-row items-center gap-[8px] bg-soft px-[12px] py-[7px]"><Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>↪ {anchor ? `@${videoTimeLabel(String(Math.floor(anchor.time))) ?? "0:00"} · ` : ""}{reply.content || "添付への返信"}</Txt><Button label="解除" size="sm" disabled={busy} onPress={() => { setReply(null); setAnchor(null); }} /></View> : null}
+            {threadId && !reply ? <Txt tone="sub" className="px-[12px] py-[4px] text-[11px]">返信したいメッセージの「返信」を押してください。未選択なら部屋への通常投稿になります。</Txt> : null}
+            <AttachmentStrip att={attachments} />
+            <View className="flex-row items-end gap-[8px] px-[10px] py-[8px]">
+              <Pressable accessibilityRole="button" accessibilityLabel="画像・動画を添付" disabled={busy} onPress={chooseMedia} className="h-[44px] w-[36px] items-center justify-center"><Icon name="image" size={21} tone="sub" /></Pressable>
+              <TextInput value={text} onChangeText={setText} editable={!busy} multiline maxLength={12000} placeholder={`${name} に書く`} placeholderTextColor={colors.sub} accessibilityLabel="部屋に書く" underlineColorAndroid="transparent" className="max-h-[120px] min-h-[44px] flex-1 rounded-[21px] bg-chip px-[14px] py-[10px] text-[15px]" style={{ color: colors.fg, outlineStyle: "none" } as object} />
+              <Pressable accessibilityRole="button" accessibilityLabel="発言する" disabled={cannotSend} onPress={() => void send()} className="h-[44px] w-[44px] items-center justify-center rounded-full bg-accent" style={{ opacity: cannotSend ? 0.5 : 1 }}><Icon name="send" size={18} tone="panel" /></Pressable>
             </View>
-          ) : (
-            <View className="gap-[6px] border-t border-line p-[12px]">
-              {group?.about ? (
-                <Txt tone="sub" className="text-[12.5px]" numberOfLines={3}>
-                  {group.about}
-                </Txt>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={info?.isOpen === false ? "入りたいと伝える" : "この部屋に入る"}
-                disabled={busy}
-                onPress={() => void join()}
-                className="h-[44px] flex-row items-center justify-center gap-[6px] rounded-full bg-accent"
-              >
-                <Icon name="user-plus" size={17} tone="panel" />
-                <Txt tone="panel" className="text-[14.5px] font-bold">
-                  {info?.isOpen === false ? "入りたいと伝える" : "この部屋に入る"}
-                </Txt>
-              </Pressable>
-            </View>
-          )}
+          </View> : <View className="gap-[8px] border-t border-line p-[12px]">
+            <Txt tone="sub" className="text-[12px]">{!canSign ? "投稿するには署名方式でログインしてください" : loadingGroup ? "参加情報を確認中です" : saved ? "参加承認・メンバー情報の確認待ちです。保存済みでも参加済みとは限りません" : group ? "この部屋に参加すると投稿できます" : "信頼できる部屋情報を取得できませんでした"}</Txt>
+            {canSign && group && !loadingGroup ? <Button label={saved ? "参加を再申請" : "参加を申請"} disabled={busy} onPress={() => void join()} /> : null}
+          </View>}
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
   );
+}
+
+export default function GroupScreen() {
+  const params = useLocalSearchParams<{ id: string; relay: string; name?: string }>();
+  const me = useAccount((s) => s.pubkey);
+  const ref = useMemo(() => typeof params.id === "string" && typeof params.relay === "string" && params.id && params.relay
+    ? { id: params.id, relay: params.relay, name: typeof params.name === "string" ? params.name : undefined } : null, [params.id, params.relay, params.name]);
+  if (!ref) return <ScreenFrame><Window title="部屋を開けません" onClose={goBack}><Txt>部屋IDまたはリレーが指定されていません。</Txt></Window></ScreenFrame>;
+  // Reset drafts, selected threads and embed consent on account/room changes.
+  return <GroupConversation key={`${me ?? "readonly"}:${groupKey(ref)}`} groupRef={ref} me={me} />;
 }

@@ -306,12 +306,14 @@ function BlockView({
   numberOfLines,
   selectable,
   size,
+  onVideoTimecode,
 }: {
   block: Block;
   depth: number;
   numberOfLines?: number;
   selectable?: boolean;
   size: TextSize;
+  onVideoTimecode?: (seconds: number, url: string) => void;
 }) {
   switch (block.type) {
     case "text":
@@ -325,7 +327,7 @@ function BlockView({
     case "images":
       return <Gallery images={block.images} />;
     case "video":
-      return <VideoPlayer url={block.url} />;
+      return <VideoPlayer url={block.url} onTimecode={onVideoTimecode ? (seconds) => onVideoTimecode(seconds, block.url) : undefined} />;
     case "note":
       return <QuoteCard id={block.id} refId={block.ref} depth={depth} />;
     case "address":
@@ -361,6 +363,8 @@ type Props = {
   size?: TextSize;
   /** 長い投稿の下をぼかす色（地の色。吹き出しの中など、地が panel でないとき） */
   fade?: string;
+  /** グループで動画の再生位置を引用してコメントする */
+  onVideoTimecode?: (seconds: number, url: string) => void;
 };
 
 /** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
@@ -372,6 +376,7 @@ export const NoteContent = memo(function NoteContent({
   selectable,
   size = depth > 0 ? "sm" : "md",
   fade,
+  onVideoTimecode,
 }: Props) {
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
@@ -424,6 +429,7 @@ export const NoteContent = memo(function NoteContent({
           numberOfLines={numberOfLines}
           selectable={selectable}
           size={size}
+          onVideoTimecode={onVideoTimecode}
         />
       ))}
       {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}

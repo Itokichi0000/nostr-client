@@ -21,7 +21,7 @@ function loadVideo(): VideoModule | null {
 }
 const Video = loadVideo();
 
-function NativeVideo({ url, mod, onError }: { url: string; mod: VideoModule; onError: () => void }) {
+function NativeVideo({ url, mod, onError, onTimecode }: { url: string; mod: VideoModule; onError: () => void; onTimecode?: (time: number) => void }) {
   const player = mod.useVideoPlayer(url, (p) => {
     p.loop = false;
     p.play();
@@ -47,13 +47,29 @@ function NativeVideo({ url, mod, onError }: { url: string; mod: VideoModule; onE
     return () => sub.remove();
   }, [player, onError]);
   return (
-    <mod.VideoView
-      player={player}
-      style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
-      contentFit="contain"
-      nativeControls
-      fullscreenOptions={{ enable: true }}
-    />
+    <View>
+      <mod.VideoView
+        player={player}
+        style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
+        contentFit="contain"
+        nativeControls
+        fullscreenOptions={{ enable: true }}
+      />
+      {onTimecode ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="現在の再生位置にコメントする"
+          onPress={() => {
+            const t = player.currentTime;
+            if (Number.isFinite(t) && t >= 0) onTimecode(t);
+          }}
+          className="flex-row items-center justify-center gap-[6px] bg-chip py-[9px]"
+        >
+          <Icon name="reply" size={15} tone="accent" />
+          <Txt className="text-[12px] font-bold">この場面にコメント</Txt>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -61,7 +77,7 @@ function NativeVideo({ url, mod, onError }: { url: string; mod: VideoModule; onE
  * 投稿の中の動画。最初は再生ボタンだけを出し、押したときに読み込む（一覧で通信と電池を使いすぎないように）。
  * local：この端末の中の動画（DM で復号したもの）。ブラウザで開く・URL の行は出さず、すぐ再生する
  */
-export function VideoPlayer({ url, local = false }: { url: string; local?: boolean }) {
+export function VideoPlayer({ url, local = false, onTimecode }: { url: string; local?: boolean; onTimecode?: (seconds: number) => void }) {
   const [playing, setPlaying] = useState(local);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
@@ -92,7 +108,7 @@ export function VideoPlayer({ url, local = false }: { url: string; local?: boole
   if (playing && Video) {
     return (
       <View className="overflow-hidden rounded-[12px]">
-        <NativeVideo url={url} mod={Video} onError={fail} />
+        <NativeVideo url={url} mod={Video} onError={fail} onTimecode={onTimecode} />
       </View>
     );
   }
