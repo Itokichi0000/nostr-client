@@ -25,7 +25,7 @@ export function remindItem(event: NDKEvent): SheetItem {
   return {
     label: current ? "リマインダーを変える・取り消す" : "あとで知らせる",
     icon: "clock",
-    hint: current ? `${formatSendTime(current.at)} に知らせます` : "選んだ時刻に、この投稿を「通知」に出します（この端末だけ）",
+    hint: current ? `${formatSendTime(current.at)} に知らせます` : undefined,
     onPress: () => openRemindMenu(event),
   };
 }

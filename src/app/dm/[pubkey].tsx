@@ -1001,13 +1001,11 @@ export default function DmChatScreen() {
               {
                 label: "転送",
                 icon: "share" as const,
-                hint: "ほかの会話に送ります",
                 onPress: () => openForward(m),
               },
               {
                 label: pinnedMsgId === m.id ? "上の固定を外す" : "会話の上に固定",
                 icon: "pin" as const,
-                hint: pinnedMsgId === m.id ? undefined : "待ち合わせの場所など、あとで見返すものを上に出しておけます（この端末だけ）",
                 onPress: () => {
                   setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
                   toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
@@ -1020,7 +1018,6 @@ export default function DmChatScreen() {
               {
                 label: starredIds.includes(m.id) ? "スターを外す" : "スターを付ける",
                 icon: "award" as const,
-                hint: starredIds.includes(m.id) ? undefined : "DM の一覧の「スター」から、あとでまとめて見返せます（この端末だけ）",
                 onPress: () => {
                   const on = !useConvPrefs.getState().starred.includes(m.id);
                   setStarred(m.id, on);
@@ -1034,7 +1031,6 @@ export default function DmChatScreen() {
               {
                 label: "保存・共有",
                 icon: "share" as const,
-                hint: "写真・「ファイル」に保存、ほかのアプリで開く",
                 onPress: () => void shareMessageMedia(m),
               },
             ]
@@ -1064,7 +1060,6 @@ export default function DmChatScreen() {
                 label: "自分の画面から消す",
                 icon: "trash" as const,
                 tone: "hot" as const,
-                hint: "相手の画面には残ります",
                 onPress: () => removeMine(m),
               },
             ]),
@@ -1123,7 +1118,6 @@ export default function DmChatScreen() {
         {
           label: muted ? "通知を入れる" : "通知を切る",
           icon: muted ? "bell" : "mute",
-          hint: muted ? undefined : "1 時間・8 時間・1 週間・ずっとから選べます。届いても音・バッジを出しません",
           onPress: () => {
             if (!muted) return openConvMuteMenu(peer);
             setMutedConv(peer, false);

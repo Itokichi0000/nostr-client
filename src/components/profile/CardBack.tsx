@@ -47,7 +47,7 @@ export function CardBack({ pubkey, mine, onClose }: { pubkey: string; mine: bool
   const [exchange, setExchange] = useState(mine);
   const value = exchange ? meetLink(npub) : `nostr:${npub}`;
   return (
-    <View className="mx-[16px] mt-[14px] items-center gap-[10px] rounded-[28px] border border-line bg-panel px-[18px] pb-[16px] pt-[18px]" style={{ boxShadow: `0 14px 36px ${colors.accent}33` }}>
+    <View className="items-center gap-[10px] rounded-[28px] border border-line bg-panel px-[18px] pb-[16px] pt-[18px]" style={{ boxShadow: `0 14px 36px ${colors.accent}33` }}>
       <View className="w-full flex-row items-center">
         <Txt tone="sub" className="flex-1 text-[12px] font-bold">
           名刺のうら

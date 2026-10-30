@@ -94,18 +94,27 @@ export default function UserScreen() {
             actions={
               isMe ? (
                 <>
-                  <Button size="sm" icon="edit" label="編集" onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+                  <Button icon="edit" label="プロフィールを編集" style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
                   <ProfileIconButton icon="share" label="プロフィールを共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
                 </>
               ) : (
                 <>
+                  <Button
+                    icon={following ? "check" : "user-plus"}
+                    label={following ? "フォロー中" : "フォロー"}
+                    variant={following ? "outline" : "primary"}
+                    disabled={busy}
+                    style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
+                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    onPress={canSign ? confirmFollow : explainReadonly}
+                  />
                   {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
-                  <ProfileIconButton
+                  <Button
                     icon="mail"
-                    label="DM"
-                    tone="soft"
-                    dim={!canSign}
-                    hint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    label="メッセージ"
+                    variant="accent"
+                    style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
+                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push(`/dm/${pubkey}`) : explainReadonly}
                   />
                   <ProfileIconButton
@@ -115,10 +124,10 @@ export default function UserScreen() {
                     hint={canSign ? undefined : "署名方式でログインすると使えます"}
                     onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
                   />
-                  {/* あまり使わない操作は「⋯」にまとめる */}
+                  {/* あまり使わない操作は「⋯」にまとめる（上は 5 つまで。奥は「共有・紹介」「そのほか」） */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（投稿の通知・さがす・メモ・リポストの非表示・ミュート・DM で紹介・共有・QR コード）"
+                    label="そのほかの操作（投稿の通知・共有・メモ・ミュート）"
                     onPress={() =>
                       openSheet({
                         title: name,
@@ -126,55 +135,52 @@ export default function UserScreen() {
                           {
                             label: postAlert ? "投稿の通知を止める" : "投稿したら知らせる",
                             icon: "bell",
-                            hint: postAlert ? undefined : "この人が投稿すると「通知」に出ます（X・Instagram のベル）",
                             onPress: () => {
                               usePrefs.getState().setPostAlert(pubkey, !postAlert);
                               toast(postAlert ? "投稿の通知を止めました" : `${name} が投稿したら知らせます`);
                             },
                           },
                           {
-                            label: "この人の投稿をさがす",
-                            icon: "search",
-                            hint: "言葉を入れて、この人の投稿の中だけをさがします",
-                            onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }),
+                            label: "共有・紹介",
+                            icon: "share",
+                            onPress: () =>
+                              openSheet({
+                                title: "共有・紹介",
+                                items: [
+                                  { label: "プロフィールを共有", icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
+                                  {
+                                    label: "DM で紹介する",
+                                    icon: "send",
+                                    onPress: canSign ? () => router.push({ pathname: "/dm-share", params: { profile: pubkey } }) : explainReadonly,
+                                  },
+                                  { label: "QR コードを表示", icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
+                                ],
+                              }),
                           },
-                          {
-                            label: "メモを書く（自分だけ）",
-                            icon: "edit",
-                            hint: "どこで知り合ったかなど。この端末の中だけに残り、相手には見えません",
-                            onPress: () => openPersonNote(pubkey),
-                          },
-                          {
-                            label: hidingReposts ? "リポストを表示する" : "リポストを非表示",
-                            icon: "repost",
-                            hint: hidingReposts ? undefined : "この人がリポストしたものをタイムラインに出しません。この人の投稿は出します",
-                            onPress: () => {
-                              usePrefs.getState().setHideReposts(pubkey, !hidingReposts);
-                              toast(hidingReposts ? "リポストを表示します" : `${name} のリポストを出さないようにしました`);
-                            },
-                          },
+                          { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
                           {
-                            label: "DM で紹介する",
-                            icon: "send",
-                            hint: "このプロフィールを会話に送ります（カードで出ます）",
-                            onPress: canSign ? () => router.push({ pathname: "/dm-share", params: { profile: pubkey } }) : explainReadonly,
+                            label: "そのほか…",
+                            icon: "more",
+                            onPress: () =>
+                              openSheet({
+                                title: "そのほか",
+                                items: [
+                                  { label: "この人の投稿をさがす", icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
+                                  {
+                                    label: hidingReposts ? "リポストを表示する" : "リポストを非表示",
+                                    icon: "repost",
+                                    onPress: () => {
+                                      usePrefs.getState().setHideReposts(pubkey, !hidingReposts);
+                                      toast(hidingReposts ? "リポストを表示します" : `${name} のリポストを出さないようにしました`);
+                                    },
+                                  },
+                                ],
+                              }),
                           },
-                          { label: "プロフィールを共有", icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
-                          { label: "QR コードを表示", icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
                         ],
                       })
                     }
-                  />
-                  <Button
-                    size="sm"
-                    icon={following ? "check" : "user-plus"}
-                    label={following ? "フォロー中" : "フォロー"}
-                    variant={following ? "outline" : "primary"}
-                    disabled={busy}
-                    style={canSign ? undefined : { opacity: 0.45 }}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
-                    onPress={canSign ? confirmFollow : explainReadonly}
                   />
                 </>
               )
