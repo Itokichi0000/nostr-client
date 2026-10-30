@@ -158,12 +158,26 @@ export default function GroupScreen() {
     }
   };
 
-  const chooseMedia = async () => {
-    try {
-      attachments.add(await pickMedia());
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "画像・動画を選べませんでした", "error");
+  const chooseMedia = () => {
+    const pick = async () => {
+      try {
+        attachments.add(await pickMedia());
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "画像・動画を選べませんでした", "error");
+      }
+    };
+    if (group?.isPublic === false) {
+      Alert.alert(
+        "非公開の部屋でもファイルは公開されます",
+        "選んだ写真や動画は暗号化されずBlossomサーバーにアップロードされます。アクセス制限が必要なファイルは添付しないでください。",
+        [
+          { text: "やめる", style: "cancel" },
+          { text: "内容を確認して選ぶ", onPress: () => void pick() },
+        ],
+      );
+      return;
     }
+    void pick();
   };
 
   const join = async () => {
