@@ -75,6 +75,23 @@ const shapeOf = (filters) =>
     .join(" | ");
 /** @type {Map<import("ws").WebSocket, Map<string, object[]>>} */
 const subs = new Map();
+/** 最近受け取った REQ（開発用。["STATS", { recent: true }] で返す。送り直しの since を確かめる） */
+const recentReqs = [];
+/**
+ * 自動の確認から、走らせたまま変えるふるまい（["CONFIG", {...}] で足し、["CONFIG", null] で戻す）。
+ * 送ってきた接続（確かめる側）には効かせない
+ * - maxLimit：1 回に返す数の上限（公開リレーの max_limit のまね。strfry は 500）
+ * - closeNext：[{ match: { "#p": [..], kinds: [..], limit: 300 }, reason, count }] 条件に合う REQ を count 回 CLOSED で断る
+ *   （配列は 1 つでも含めば、数・文字はそのまま同じなら合う）
+ * - authKinds：この kind を読む REQ は認証が要る（認証していなければ AUTH を送り、auth-required で断る）
+ */
+let config = {};
+/** CONFIG を送ってきた接続（確かめる側の接続） */
+let configFrom = null;
+const matchRule = (filters, match) =>
+  filters.some((f) =>
+    Object.entries(match).every(([k, v]) => (Array.isArray(v) ? Array.isArray(f[k]) && v.some((x) => f[k].includes(x)) : f[k] === v)),
+  );
 
 wss.on("connection", (ws) => {
   subs.set(ws, new Map());
@@ -86,6 +103,8 @@ wss.on("connection", (ws) => {
   const challenge = Math.random().toString(36).slice(2);
   /** 認証した人の公開鍵 */
   let authed = null;
+  /** CONFIG の authKinds で、この接続に AUTH を送ったか */
+  let authAsked = false;
   if (AUTH) send(["AUTH", challenge]);
   const needsAuth = (filters) => filters.some((f) => !f.kinds || f.kinds.includes(1059));
 
@@ -139,6 +158,21 @@ wss.on("connection", (ws) => {
       }
     } else if (type === "REQ") {
       const [subId, ...filters] = rest;
+      if (ws !== configFrom) {
+        if (config.authKinds && !authed && filters.some((f) => f.kinds?.some((k) => config.authKinds.includes(k)))) {
+          refusedTotal += 1;
+          // 多くのリレーと同じく、AUTH はこの接続で 1 回だけ送る（断るたびに送り直すのは AUTH_ON_REQ）
+          if (!authAsked) send(["AUTH", challenge]);
+          authAsked = true;
+          return send(["CLOSED", subId, "auth-required: please authenticate"]);
+        }
+        const rule = (config.closeNext ?? []).find((r) => r.count > 0 && matchRule(filters, r.match));
+        if (rule) {
+          rule.count -= 1;
+          refusedTotal += 1;
+          return send(["CLOSED", subId, rule.reason]);
+        }
+      }
       if (AUTH && needsAuth(filters)) {
         if (!authed) {
           refusedTotal += 1;
@@ -152,8 +186,13 @@ wss.on("connection", (ws) => {
       reqTotal += 1;
       const shape = shapeOf(filters);
       reqShapes.set(shape, (reqShapes.get(shape) ?? 0) + 1);
+      if (ws !== configFrom) {
+        recentReqs.push({ subId, filters, at: Date.now() });
+        if (recentReqs.length > 300) recentReqs.shift();
+      }
       subs.get(ws).set(subId, filters);
-      for (const e of query(filters)) send(["EVENT", subId, e]);
+      const capped = config.maxLimit && ws !== configFrom ? filters.map((f) => ({ ...f, limit: Math.min(f.limit ?? config.maxLimit, config.maxLimit) })) : filters;
+      for (const e of query(capped)) send(["EVENT", subId, e]);
       for (const e of sameIdFakes) if (matchFilters(filters, e)) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
@@ -167,7 +206,23 @@ wss.on("connection", (ws) => {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;
       for (const clientSubs of subs.values()) open += clientSubs.size;
-      send(["STATS", { connections: subs.size, subscriptions: open, events: events.size, reqs: reqTotal, shapes: Object.fromEntries(reqShapes), refused: refusedTotal }]);
+      send([
+        "STATS",
+        {
+          connections: subs.size,
+          subscriptions: open,
+          events: events.size,
+          reqs: reqTotal,
+          shapes: Object.fromEntries(reqShapes),
+          refused: refusedTotal,
+          ...(rest[0]?.recent ? { recent: recentReqs } : {}),
+        },
+      ]);
+    } else if (type === "CONFIG") {
+      // 開発用：走らせたままふるまいを変える（自動の確認で、公開リレーの断り方・上限をまねる）
+      config = rest[0] ? { ...config, ...rest[0] } : {};
+      configFrom = rest[0] ? ws : null;
+      send(["CONFIG", config]);
     } else if (type === "COUNT") {
       const [subId, ...filters] = rest;
       send(["COUNT", subId, { count: query(filters.map(({ limit: _l, ...f }) => f)).length }]);

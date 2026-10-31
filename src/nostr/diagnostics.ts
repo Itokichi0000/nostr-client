@@ -11,6 +11,8 @@ import { modeOf } from "./account";
 import { useAlertsStore } from "./alerts";
 import { dmCounters, dmQueueLength, useDmStore } from "./dm/store";
 import { ndk } from "./ndk";
+import { relayRefusals } from "./reconnect";
+import { deadRelays } from "./relayUse";
 import { verifyCounters, verifyQueueLength } from "./sigQueue";
 import { useStatsStore } from "./stats";
 
@@ -55,6 +57,14 @@ export type Sample = {
   dm: { queue: number; decrypted: number; ms: number };
   /** ログインの方式（拡張・リモート署名・アプリ内の鍵） */
   signer: string;
+  /** リレーの断り（CLOSED）のわけ（ホストとわけの頭ごと。開いてからの合計、多い順に 6 つ） */
+  closed: [string, number][];
+  /** NOTICE の数（ホストごと。開いてからの合計） */
+  notices: [string, number][];
+  /** つなぎ直したリレーに、続く購読を送り直した数（開いてからの合計） */
+  replays: number;
+  /** つながらないリレーとして、しばらく使っていないもの */
+  dead: number;
 };
 
 const samples: Sample[] = [];
@@ -136,6 +146,10 @@ function sample() {
     },
     dm: { queue: dmQueueLength(), decrypted: dmCounters.decrypted - lastDm.decrypted, ms: Math.round(dmCounters.decryptMs - lastDm.decryptMs) },
     signer: modeOf(ndk.signer),
+    ...(() => {
+      const r = relayRefusals();
+      return { closed: r.closed, notices: r.notices, replays: r.replays, dead: deadRelays().length };
+    })(),
   };
   samples.push(s);
   if (samples.length > MAX_SAMPLES) samples.shift();
@@ -246,6 +260,7 @@ function line(s: Sample): string {
     `  購読: ${pairs(s.subs)}`,
     `  新しい購読: ${pairs(s.created)}`,
     `  描き直し: ${pairs(s.renders)}`,
+    `  リレーの断り: ${pairs(s.closed)} · NOTICE: ${pairs(s.notices)} · 送り直し ${s.replays} · つながらない ${s.dead}`,
   ].join("\n");
 }
 

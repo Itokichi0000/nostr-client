@@ -267,6 +267,14 @@ async function main() {
   }
   stopped = true;
   await Promise.race([Promise.all([producer, user_]), sleep(15_000)]);
+  // リレーが受け取った REQ の合計（購読の作り直し・送り直しが増えていないかを、直す前と比べる）
+  const reqStats = await relayStats();
+  const topShapes = Object.entries(reqStats.shapes ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(", ");
+  log(`\n  リレーが受け取った REQ：${reqStats.reqs}（多い形：${topShapes}）`);
 
   // ─── 判定：最初の 2 回と最後の 2 回を比べる ───
   const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;

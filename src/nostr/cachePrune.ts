@@ -12,6 +12,12 @@ const KEEP_DAYS = 14;
 const KEEP_REACTION_DAYS = 2;
 /** これだけ読み直していない人のプロフィールは消す（起動のたびに全部を読み込むので、増え続けると起動が遅くなる） */
 const KEEP_PROFILE_DAYS = 30;
+/**
+ * ほかの人のフォロー一覧（kind 3）。1 つが 10〜50KB あり、フォロワーの画面を開くと何百も入る（Amethyst も古い版は消す）。
+ * 置き換え型なので残していたが、要るときはリレーから取り直せる。これより古いものと、多すぎる分を消す
+ */
+const KEEP_OTHERS_CONTACTS_DAYS = 7;
+const MAX_OTHERS_CONTACTS = 1000;
 /** 消すのは 1 日に 1 回まで */
 const PRUNE_EVERY_MS = 24 * 60 * 60_000;
 /** 起動してすぐは画面の表示を優先し、少し待ってから */
@@ -49,6 +55,14 @@ export async function pruneCache(me: string): Promise<number> {
       "DELETE FROM events WHERE created_at < ? AND pubkey != ? AND kind NOT IN (0, 3) AND NOT (kind BETWEEN 10000 AND 19999) AND NOT (kind BETWEEN 30000 AND 39999);",
       nowSec - KEEP_DAYS * day,
       me,
+    );
+    // ほかの人のフォロー一覧（kind 3）：古いもの、そして新しい順で上限より後ろのもの
+    await run("DELETE FROM events WHERE kind = 3 AND pubkey != ? AND created_at < ?;", me, nowSec - KEEP_OTHERS_CONTACTS_DAYS * day);
+    await run(
+      "DELETE FROM events WHERE kind = 3 AND pubkey != ? AND id NOT IN (SELECT id FROM events WHERE kind = 3 AND pubkey != ? ORDER BY created_at DESC LIMIT ?);",
+      me,
+      me,
+      MAX_OTHERS_CONTACTS,
     );
     await run("DELETE FROM event_tags WHERE event_id NOT IN (SELECT id FROM events);");
     await run("DELETE FROM profiles WHERE catched_at < ? AND pubkey != ?;", nowSec - KEEP_PROFILE_DAYS * day, me);

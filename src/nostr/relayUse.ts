@@ -1,7 +1,16 @@
 // リレーの接続を「いまつないでいる理由」ごとに数える（アプリのリレー・フィード・DM 用リレー）。
 // どこかが使わなくなっても、ほかで使っているあいだは切らない。どこも使わなくなったときだけ切る
-import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+import {
+  NDKRelaySet,
+  normalizeRelayUrl,
+  type NDKFilter,
+  type NDKRelay,
+  type NDKSubscription,
+  type NDKSubscriptionOptions,
+} from "@nostr-dev-kit/ndk";
 
+import { DEV_RELAY_URL, JAPANESE_RELAYS, METADATA_RELAYS, SEARCH_RELAYS } from "@/config/relays";
+import { usePrefs } from "@/lib/prefs";
 import { ndk } from "./ndk";
 
 const reasons = new Map<string, Set<string>>();
@@ -50,12 +59,14 @@ export function holdRelay(url: string, reason: string) {
     if (ndk.pool.relays.has(u) && !wasTemporary) set.add(PREEXISTING);
     reasons.set(u, set);
   }
+  const added = !set.has(reason);
   set.add(reason);
   if (!ndk.pool.relays.has(u)) {
     ndk.addExplicitRelay(u, undefined, true);
     // NDK は足すたびに一覧へ追記するので、同じものを重ねない
     dedupeExplicit(u);
   }
+  if (added) roleChanged(reason, u, true);
 }
 
 function dedupeExplicit(u: string) {
@@ -74,7 +85,7 @@ export function releaseRelay(url: string, reason: string) {
   const u = norm(url);
   const set = reasons.get(u);
   if (!set) return;
-  set.delete(reason);
+  if (set.delete(reason)) roleChanged(reason, u, false);
   if (set.size === 1 && set.has(PREEXISTING)) {
     reasons.delete(u);
     return;
@@ -122,4 +133,169 @@ export function quarantineRelay(url: string) {
 
 export function isQuarantined(url: string): boolean {
   return quarantined.has(norm(url));
+}
+
+// ─── 用途ごとのリレーの組（Amethyst の RelayBasedFilter と同じ考え方） ───────────────
+// 書き手（authors）のない問い合わせは、NDK が「使うと決めたリレー」（explicitRelayUrls）全部に送る。
+// そこには DM 用リレー・NIP-29 の部屋・nsite・検索・フィードのリレーも入っているので、反応の数・通知・キーワード通知が、
+// 関係のない DM 用リレー（auth.nostr1.com など）にまで REQ を送り、認証を求められたり断られたりしていた。
+// 用途ごとに送り先を決めて、NDK に渡す（relaySet）
+
+/**
+ * - general：ふだん読むリレー（アプリのリレー＋自分のリレー一覧 NIP-65）。反応の数・通知・キーワード通知
+ * - index：人のプロフィール・リレー一覧を探すリレー（索引リレー＋ general）
+ * - search：全文検索（NIP-50）のリレー
+ * - dm：自分の DM 用リレー（kind 10050）
+ * - local：ふだん読むリレーのうち、日本語圏のリレー（キーワード通知。だれの投稿でも流してもらうので、世界中の投稿が
+ *   流れる大きなリレー（nos.lol・relay.damus.io など）には送らない）。1 つもなければ general
+ */
+export type RelayRole = "general" | "index" | "search" | "dm" | "local";
+
+/** 用途に使うと決めた理由（holdRelay の reason）。general・local は「app」 */
+const ROLE_REASON: Partial<Record<RelayRole, string>> = { general: "app", dm: "dm", local: "app" };
+
+function heldFor(reason: string): string[] {
+  const out: string[] = [];
+  for (const [u, set] of reasons) if (set.has(reason) && !quarantined.has(u) && !isDeadRelay(u)) out.push(u);
+  return out;
+}
+
+/** 用途ごとのリレー（URL）。ふだんのリレーがまだ決まっていない起動直後は、設定のリレー（開発モードは開発リレー） */
+export function relaysFor(role: RelayRole): string[] {
+  const dev = usePrefs.getState().relayMode === "dev";
+  const general = () => {
+    const held = heldFor("app");
+    if (held.length > 0) return held;
+    return (dev ? [DEV_RELAY_URL] : usePrefs.getState().relays).map(norm).filter((u) => !quarantined.has(u));
+  };
+  switch (role) {
+    case "general":
+      return general();
+    case "index":
+      return dev ? general() : [...new Set([...METADATA_RELAYS.map(norm), ...general()])].filter((u) => !isDeadRelay(u));
+    case "search":
+      return dev ? general() : SEARCH_RELAYS.map(norm);
+    case "dm":
+      return heldFor("dm");
+    case "local": {
+      const all = general();
+      if (dev) return all;
+      const jp = new Set(JAPANESE_RELAYS.map(norm));
+      const local = all.filter((u) => jp.has(u));
+      return local.length > 0 ? local : all;
+    }
+  }
+}
+
+/** 用途ごとのリレーの組（NDK の購読・送信に渡す）。1 つもなければ undefined（NDK に任せる） */
+export function readRelaySet(role: RelayRole): NDKRelaySet | undefined {
+  const urls = relaysFor(role);
+  return urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+}
+
+/** 用途のリレーが増えた・減ったときに知らせる先 */
+const roleListeners = new Set<(reason: string, url: string, added: boolean) => void>();
+function roleChanged(reason: string, url: string, added: boolean) {
+  if (roleListeners.size === 0) return;
+  for (const fn of [...roleListeners]) fn(reason, url, added);
+}
+
+/**
+ * 用途のリレーにだけ購読する。続く購読（closeOnEose でないもの）は、あとからその用途にリレーが足されたら
+ * （自分のリレー一覧が届いたなど）、そのリレーにも送る（NDK の pool monitor の代わり。relaySet を渡した購読には、
+ * NDK は「使うと決めたリレー」全部へ広げてしまうので、ndk.ts で止めている）
+ */
+export function subscribeRole(filters: NDKFilter | NDKFilter[], opts: NDKSubscriptionOptions, role: RelayRole): NDKSubscription {
+  const sub = ndk.subscribe(filters, { ...opts, relaySet: readRelaySet(role) });
+  const reason = ROLE_REASON[role];
+  if (opts.closeOnEose || !reason) return sub;
+  const list = Array.isArray(filters) ? filters : [filters];
+  const follow = (r: string, url: string, added: boolean) => {
+    if (r !== reason || !added || isDeadRelay(url) || !relaysFor(role).includes(url)) return;
+    const relayFilters = (sub as unknown as { relayFilters?: Map<string, NDKFilter[]> }).relayFilters;
+    if (!relayFilters || relayFilters.has(url)) return;
+    const relay = ndk.pool.relays.get(url);
+    if (!relay) return;
+    relayFilters.set(url, list);
+    relay.subscribe(sub, sub.filters);
+  };
+  roleListeners.add(follow);
+  sub.on("close", () => roleListeners.delete(follow));
+  return sub;
+}
+
+// ─── つながらないリレー ─────────────────────────────────────
+// 何度もつながらないリレー（なくなった・断る・名前が引けない）は、しばらく人の投稿を読む先に選ばない（Amethyst の
+// RelayOfflineTracker と同じ）。NDK は人ごとに書き込みリレーを 2 つ選ぶとき、つながるかどうかを見ないので、
+// 1 つ目がなくなったリレーの人は、もう 1 つにしか聞かず、両方がなくなっていると投稿がまったく届かなかった
+
+/** 短いあいだに続けて失敗したら、つながらないリレーとする */
+const DEAD_AFTER_FAILS = 3;
+const DEAD_WINDOW_MS = 10 * 60_000;
+/** つながらないリレーとして扱う時間 */
+const DEAD_FOR_MS = 10 * 60_000;
+/** これより短くしかつながらなかったら、失敗に数える */
+const STABLE_MS = 5000;
+
+const upSince = new Map<string, number>();
+const fails = new Map<string, { n: number; first: number }>();
+const deadUntil = new Map<string, number>();
+const deadListeners = new Set<(url: string, dead: boolean) => void>();
+
+/** つながらないリレーになった・戻ったときに知らせる（ndk.ts が、人の書き込みリレーの選び直しに使う） */
+export function onRelayDeadChange(fn: (url: string, dead: boolean) => void): () => void {
+  deadListeners.add(fn);
+  return () => deadListeners.delete(fn);
+}
+
+function setDead(u: string, dead: boolean) {
+  if (dead) deadUntil.set(u, Date.now() + DEAD_FOR_MS);
+  else if (!deadUntil.delete(u)) return;
+  for (const fn of [...deadListeners]) fn(u, dead);
+}
+
+/** いま、つながらないリレーとして扱っているか */
+export function isDeadRelay(url: string): boolean {
+  const u = norm(url);
+  const until = deadUntil.get(u);
+  if (until === undefined) return false;
+  if (Date.now() < until) return true;
+  setDead(u, false);
+  return false;
+}
+
+/** 重さの記録・設定の画面：つながらないリレーとして扱っているもの */
+export function deadRelays(): string[] {
+  return [...deadUntil.keys()].filter((u) => isDeadRelay(u));
+}
+
+let tracking = false;
+
+/** つながる・切れるを数え始める（アプリを起動したら 1 回。relayHealth.ts の startRelayWatchdog から） */
+export function startDeadRelayTracking() {
+  if (tracking) return;
+  tracking = true;
+  ndk.pool.on("relay:ready", (relay: NDKRelay) => {
+    const u = norm(relay.url);
+    upSince.set(u, Date.now());
+    setDead(u, false);
+  });
+  ndk.pool.on("relay:disconnect", (relay: NDKRelay) => {
+    const u = norm(relay.url);
+    // 外したリレー（手放した・一時的なものを外した）は数えない
+    if (!ndk.pool.relays.has(relay.url)) return;
+    const since = upSince.get(u);
+    upSince.delete(u);
+    if (since !== undefined && Date.now() - since >= STABLE_MS) {
+      fails.delete(u);
+      return;
+    }
+    const f = fails.get(u);
+    const now = Date.now();
+    const next = f && now - f.first < DEAD_WINDOW_MS ? { n: f.n + 1, first: f.first } : { n: 1, first: now };
+    fails.set(u, next);
+    if (next.n >= DEAD_AFTER_FAILS) setDead(u, true);
+    if (fails.size > 500) fails.delete(fails.keys().next().value as string);
+  });
+  ndk.pool.on("flapping", (relay: NDKRelay) => setDead(norm(relay.url), true));
 }

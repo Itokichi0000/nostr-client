@@ -17,8 +17,8 @@ import { kv } from "@/lib/kv";
 import { isHttpUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
-import { DEV_RELAY_URL } from "@/config/relays";
-import { holdRelay, releaseRelay } from "./relayUse";
+import { holdRelay, releaseRelay, subscribeRole } from "./relayUse";
+import { catchUpSubs } from "./reconnect";
 import { verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { strangerRule, strangerState, useReports, useShieldPrefs, useStrangerCheck, useStrangerRule } from "./shield";
@@ -278,7 +278,8 @@ export function startAlerts(owner: string, refresh = false) {
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
   useAlertsStore.setState((s) => ({ owner, items: refresh ? s.items : {}, lastSeen, ready: false, timedOut: false }));
   liveSince = Infinity;
-  sub = ndk.subscribe(
+  // 自分宛ての反応は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く（DM 用リレー・部屋などには送らない）
+  sub = subscribeRole(
     {
       kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
       "#p": [owner],
@@ -290,6 +291,7 @@ export function startAlerts(owner: string, refresh = false) {
       onEvent: (e) => add(e, owner),
       onEose: () => markReady(owner),
     },
+    "general",
   );
   // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts。ほかの通知と同じく add で確かめてから出す）
   startExtraAlerts(owner, (e) => add(e, owner));
@@ -337,6 +339,15 @@ export function refreshAlerts() {
   startAlerts(owner, true);
   restartKeywordLive(owner);
   restartPostLive(owner);
+}
+
+/**
+ * 裏から戻ったとき：通知の購読を、リレーごとに新しい分だけ聞き直す（最後に聞こえた時刻の 5 分前から。reconnect.ts）。
+ * 前は戻るたびに作り直して、300 件を全部のリレーから読み直していた。送り直しが使えない NDK の版では作り直す
+ */
+export function catchUpAlerts() {
+  if (!useAlertsStore.getState().owner) return;
+  if (catchUpSubs([sub, keywordLive, postLive]) < 0) refreshAlerts();
 }
 
 /** 通知タブを見たら既読にする */
@@ -538,7 +549,10 @@ let keywordWords: string[] = [];
 
 function subscribeKeywordLive(owner: string, words: string[], since: number): NDKSubscription {
   const dev = usePrefs.getState().relayMode === "dev";
-  return ndk.subscribe(
+  // 送るのは、ふだん読むリレーのうちの日本語圏のリレーだけ（relayUse.ts の local）。前は「使うと決めたリレー」全部（世界中の投稿が
+  // 流れる大きなリレー・DM 用リレー・部屋・nsite まで）に「すべての投稿」を流してもらっていた（数を確かめ、条件に当てるだけでも重い）。
+  // ほかのリレーの分は、開いたときの検索（NIP-50）で拾う
+  return subscribeRole(
     { kinds: [NDKKind.Text], since, ...(dev ? { limit: 500 } : {}) },
     {
       // 届いたものはほとんどが当たらないので、当たったものだけを addKeyword で確かめる
@@ -549,7 +563,7 @@ function subscribeKeywordLive(owner: string, words: string[], since: number): ND
       closeOnEose: false,
       onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
     },
-    dev ? NDKRelaySet.fromRelayUrls([DEV_RELAY_URL], ndk) : undefined,
+    "local",
   );
 }
 

@@ -1,10 +1,11 @@
 import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import type { RelayMarker } from "@/nostr/actions";
+import { silentRelays } from "@/nostr/relayHealth";
 import { Button } from "../Button";
 import { TextField } from "../TextField";
 import { isRelayUrl, Note, RelayRow, useIsConnected } from "./parts";
@@ -50,6 +51,8 @@ export function RelayListEditor({
   const [busy, setBusy] = useState(false);
 
   const change = (next: EditableRelay[]) => setEdited(next);
+  // 端末に覚えたつながり方から
+  const silent = useMemo(() => silentRelays(initial.map((r) => r.url)), [initial]);
 
   const add = () => {
     setError(null);
@@ -90,6 +93,13 @@ export function RelayListEditor({
       {draft.length === 0 ? <Note>リレーが登録されていません。</Note> : null}
       {suggested && edited === null ? (
         <Note tone="accent">{suggestedText ?? "まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。"}</Note>
+      ) : null}
+      {silent.length > 0 && edited === null ? (
+        // 1 週間つながっていないリレー（なくなったリレーが残っていると、そこへ送られたものが届かない）
+        <Note tone="hot">
+          {silent.map((u) => u.replace(/^wss?:\/\//, "").replace(/\/$/, "")).join("、")} に 1 週間つながっていません。
+          {canSign ? "なくなったリレーなら、外して公開し直すと、相手から届きやすくなります。" : ""}
+        </Note>
       ) : null}
       {draft.map((r, i) => (
         <RelayRow
