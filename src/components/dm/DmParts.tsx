@@ -38,7 +38,21 @@ export function useConversationName(conv: string): string {
 /** グループのアイコン：参加者のアイコンを 2 つ重ねる */
 export function ConversationAvatar({ conv, size, border }: { conv: string; size: number; border?: "accent" | "line" }) {
   const members = useMembers(conv);
+  const icon = useDmStore((st) => (isGroupKey(conv) ? st.groups[conv]?.icon : undefined));
   if (!isGroupKey(conv)) return <Avatar pubkey={conv} size={size} border={border} />;
+  // グループのアイコン（絵文字）を決めてあれば、それを丸の中に（LINE のグループのアイコン）
+  if (icon)
+    return (
+      <View
+        className="items-center justify-center rounded-full bg-soft"
+        style={{ width: size, height: size }}
+        accessibilityLabel={`グループのアイコン ${icon}`}
+      >
+        <Txt style={{ fontSize: Math.round(size * 0.52), lineHeight: Math.round(size * 0.68) }} maxFontSizeMultiplier={1}>
+          {icon}
+        </Txt>
+      </View>
+    );
   const small = Math.round(size * 0.68);
   return (
     <View style={{ width: size, height: size }}>

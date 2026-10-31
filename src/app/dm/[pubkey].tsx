@@ -14,6 +14,7 @@ import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { SwipeReply } from "@/components/dm/SwipeReply";
+import { AnnouncementBar, FormattedText, MentionSuggestions, PollCard, SystemLine, useMemberName } from "@/components/dm/ChatExtras";
 import { DmMedia } from "@/components/dm/DmMedia";
 import { DmEmbeds, type DmEmbed } from "@/components/dm/DmCards";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
@@ -22,7 +23,7 @@ import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Inline } from "@/components/note/NoteContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
-import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
+import { closeSheet, openSheet, type SheetItem } from "@/components/overlay/ActionSheet";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
 import { BodyText, Txt, type Tone } from "@/components/Txt";
@@ -36,7 +37,9 @@ import { usePrefs } from "@/lib/prefs";
 import { mediaFromFiles, pickMedia, type PickedMedia } from "@/lib/upload";
 import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { discardDm, markRead, prepareDm, readMark, reactDm, renameGroup, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
+import { discardDm, markRead, prepareDm, readMark, reactDm, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
+import { announceMessage, editMessage, unsendMessage, votePoll } from "@/nostr/dm/chatActions";
+import { chatState, isQuiet, isSystem, mentionQuery, mentionsMe, resolveMentions, tallyOf, type PollTally } from "@/nostr/dm/extras";
 import type { DmMessage } from "@/nostr/dm/types";
 import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMessage, setStarred, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { isGroupKey } from "@/nostr/dm/wrap";
@@ -57,6 +60,7 @@ type Row =
   | { kind: "date"; key: string; label: string }
   | { kind: "time"; key: string; label: string }
   | { kind: "unread"; key: string }
+  | { kind: "system"; key: string; m: DmMessage }
   | { kind: "msg"; key: string; m: DmMessage; head: boolean; tail: boolean };
 
 /** 1 つのメッセージに出す投稿・記事のカードの数 */
@@ -86,6 +90,8 @@ const EMPTY: DmMessage[] = [];
 function DmSegment({ seg, tone }: { seg: Segment; tone: Tone }) {
   switch (seg.type) {
     case "text":
+      // Discord と同じ書き方：**太字**・`コード`・||ネタバレ||
+      return <FormattedText text={seg.text} tone={tone === "accent" ? "fg" : tone} />;
     case "link":
     case "mention":
     case "hashtag":
@@ -332,11 +338,12 @@ function HoverButton({ icon, label, onPress }: { icon: "smile" | "corner-left"; 
 }
 
 /** グループで、相手のまとまりの頭に出す名前 */
-function SenderName({ pubkey }: { pubkey: string }) {
-  const profile = useProfileValue(pubkey);
+function SenderName({ pubkey, nicks }: { pubkey: string; nicks?: Map<string, string> }) {
+  // グループでの呼び名があればそれ（Discord のサーバーのニックネーム）
+  const name = useMemberName(pubkey, nicks);
   return (
     <Txt tone="sub" className="px-[4px] text-[11.5px] font-bold" numberOfLines={1}>
-      {displayName(profile, pubkey)}
+      {name}
     </Txt>
   );
 }
@@ -356,6 +363,10 @@ function Bubble({
   onDoubleTap,
   onJump,
   onReply,
+  edited,
+  tally,
+  onVote,
+  nicks,
 }: {
   m: DmMessage;
   mine: boolean;
@@ -374,6 +385,13 @@ function Bubble({
   onJump: (id: string) => void;
   /** 返信する（左へはらう・パソコンでマウスを乗せたときのボタン） */
   onReply?: (m: DmMessage) => void;
+  /** 書き直した文（あれば、本文の代わりに出して「編集済み」と添える） */
+  edited?: string;
+  /** 投票のメッセージなら、その数 */
+  tally?: PollTally;
+  onVote?: (m: DmMessage, choices: number[]) => void;
+  /** グループでの呼び名 */
+  nicks?: Map<string, string>;
 }) {
   const { colors } = useTheme();
   // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）
@@ -392,14 +410,17 @@ function Bubble({
   const pending = m.status === "sending";
   const failed = m.status === "failed";
   const media = !!(m.file || m.local);
+  const content = edited ?? m.content;
+  // 自分へのメンション（@みんなを含む）は吹き出しに色を付ける（LINE・Discord と同じ）
+  const mentioned = !mine && mentionsMe(content, me);
   // のろしスタンプだけのメッセージは大きく出す（中の emoji タグ、のろしスタンプ、自分の絵文字セットの順に探す）
-  const code = media ? "" : (m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
+  const code = media ? "" : (content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
   const customs = useMyLists((s) => s.emojis);
   const stampUri = code ? (m.emojis?.[code] ?? stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
   // リンク・nostr: の参照・ハッシュタグ・カスタム絵文字を押せる・見えるようにする。画像・動画の URL は吹き出しの下に出す
   const segments = useMemo(
-    () => (media ? [] : parseContent(m.content, Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]))),
-    [m.content, m.emojis, media],
+    () => (media || m.x?.poll ? [] : parseContent(content, Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]))),
+    [content, m.emojis, media, m.x?.poll],
   );
   const images = segments.filter((x): x is Extract<Segment, { type: "image" }> => x.type === "image");
   const videos = segments.filter((x): x is Extract<Segment, { type: "video" }> => x.type === "video");
@@ -422,7 +443,7 @@ function Bubble({
   if (textSegments[0]?.type === "text") textSegments[0] = { type: "text", text: textSegments[0].text.trimStart() };
   const lastSeg = textSegments.at(-1);
   if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
-  const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? m.content : "";
+  const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? content : "";
   // リンクのプレビューは、自分とフォローしている人のメッセージだけ（知らない人のリンクを開いただけで、読んだことが相手のサイトにわからないように）
   const follows = useFollows();
   const linkPreviews = usePrefs((p) => p.linkPreviews);
@@ -477,10 +498,19 @@ function Bubble({
           </View>
         ) : null}
         <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
-          {head && group && !mine ? <SenderName pubkey={m.sender} /> : null}
+          {head && group && !mine ? <SenderName pubkey={m.sender} nicks={nicks} /> : null}
           {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
           {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
-          {media ? (
+          {m.x?.poll && tally && !media ? (
+            <PollCard
+              m={m}
+              tally={tally}
+              mine={mine}
+              canVote={!!onVote && !m.status}
+              onVote={(choices) => onVote?.(m, choices)}
+              onLongPress={pending || failed ? undefined : () => onMenu(m)}
+            />
+          ) : media ? (
             <DmMedia
               file={m.file}
               local={m.local}
@@ -506,9 +536,9 @@ function Bubble({
               delayLongPress={350}
               accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
               style={{
-                backgroundColor: failed ? colors.soft : mine ? colors.accent : colors.chip,
-                borderWidth: failed ? 1.5 : 0,
-                borderColor: colors.hot,
+                backgroundColor: failed || mentioned ? colors.soft : mine ? colors.accent : colors.chip,
+                borderWidth: failed || mentioned ? 1.5 : 0,
+                borderColor: failed ? colors.hot : colors.accent,
                 borderRadius: 18,
                 ...corners,
                 paddingVertical: 8,
@@ -523,6 +553,11 @@ function Bubble({
                   <DmSegment key={i} seg={seg} tone={mine && !failed ? "panel" : "accent"} />
                 ))}
               </BodyText>
+              {edited !== undefined ? (
+                <Txt tone={mine && !failed ? "panel" : "sub"} className="mt-[1px] text-[10.5px]" style={{ opacity: 0.8 }}>
+                  編集済み
+                </Txt>
+              ) : null}
             </Pressable>
           ) : null}
           <DmEmbeds embeds={embeds} profile={profileCard} link={previewLink} onLongPress={pending || failed ? undefined : () => onMenu(m)} />
@@ -668,10 +703,12 @@ export default function DmChatScreen() {
   const removed = useConvPrefs((s) => s.removed);
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
   const muted = useConvPrefs((s) => s.muted.includes(peer));
+  // 投票の数・アナウンス・送信取消・編集・呼び名（会話の中の知らせから組み立てる。extras.ts）
+  const chat = useMemo(() => chatState(all, me), [all, me]);
   const messages = useMemo(() => {
     const gone = new Set(removed);
-    return all.filter((m) => !m.react && !gone.has(m.id));
-  }, [all, removed]);
+    return all.filter((m) => !isQuiet(m) && !gone.has(m.id) && !chat.hidden.has(m.id));
+  }, [all, removed, chat]);
   const reactions = useMemo(() => groupReactions(all), [all]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
   // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
@@ -690,6 +727,10 @@ export default function DmChatScreen() {
     if (draftKey && draftFor === draftKey) saveDraft(peer, text);
   }, [peer, draftKey, draftFor, text]);
   const [replyTo, setReplyTo] = useState<DmMessage | null>(null);
+  // 書き直しているメッセージ（Discord の編集。送ると、そのメッセージの文が替わる）
+  const [editing, setEditing] = useState<DmMessage | null>(null);
+  // 打った「@名前」と、その人（送るときに nostr:npub… に置き換える）
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [inputFocused, setInputFocused] = useState(false);
   const [uploading, setUploading] = useState(false);
   // 送る前の欄に置いた写真・動画（送信を押すまで送らない。会話を替えたら空にする）
@@ -737,6 +778,15 @@ export default function DmChatScreen() {
   const pinnedMsgId = useConvPrefs((s) => s.pinnedMsg[peer]);
   const starredIds = useConvPrefs((s) => s.starred);
   const pinnedMsg = pinnedMsgId ? byId.get(pinnedMsgId) : undefined;
+  // 開いたときに未読だった、自分へのメンション（上に「メンションがあります」を出し、押すとそこへ）
+  const [mentionSeen, setMentionSeen] = useState<string | null>(null);
+  const firstMention = useMemo(
+    () => messages.find((m) => m.sender !== me && m.createdAt > readAt.at && mentionsMe(chat.edits.get(m.id) ?? m.content, me))?.id ?? null,
+    [messages, me, readAt, chat],
+  );
+  const mentionJump = firstMention && firstMention !== mentionSeen ? firstMention : null;
+  // 打っているところの「@…」（グループの参加者の候補を出す）
+  const mention = group ? mentionQuery(text) : null;
   // いちばん新しい自分のメッセージ（「送信済み」を出す）
   const lastMineId = useMemo(() => [...messages].reverse().find((m) => m.sender === me && !m.status)?.id, [messages, me]);
 
@@ -748,6 +798,11 @@ export default function DmChatScreen() {
     const firstUnread = messages.find((m) => m.sender !== me && m.createdAt > readAt.at && !m.status)?.id;
     messages.forEach((m, i) => {
       if (m.id === firstUnread) out.push({ kind: "unread", key: "unread" });
+      // 送信取消・アナウンス・アイコン・呼び名・退出などは、会話の真ん中に小さく
+      if (isSystem(m)) {
+        out.push({ kind: "system", key: m.id, m });
+        return;
+      }
       const day = dateLabel(m.createdAt);
       const newDay = day !== lastDay;
       const prev = messages[i - 1];
@@ -759,7 +814,7 @@ export default function DmChatScreen() {
       }
       const next = messages[i + 1];
       const joins = (a?: DmMessage, b?: DmMessage) =>
-        !!a && !!b && a.sender === b.sender && b.createdAt - a.createdAt < GROUP_GAP && dateLabel(a.createdAt) === dateLabel(b.createdAt);
+        !!a && !!b && !isSystem(a) && !isSystem(b) && a.sender === b.sender && b.createdAt - a.createdAt < GROUP_GAP && dateLabel(a.createdAt) === dateLabel(b.createdAt);
       out.push({ kind: "msg", key: m.id, m, head: newDay || !joins(prev, m), tail: !joins(m, next) });
     });
     return out.reverse();
@@ -839,11 +894,31 @@ export default function DmChatScreen() {
   // 押したらすぐ入力欄を空にして「送信中」の吹き出しを出す。届かなかったときは吹き出しに出して残す（押すと送り直せる）。
   // 送る前の欄に置いた写真・動画があれば、それを先に送り、文はそのあとに続ける
   const send = async (stamp?: EmojiChoice) => {
-    const body = stamp ? stamp.label : text.trim();
+    // 書き直しているときは、そのメッセージの文を替える（Discord の編集）
+    if (!stamp && editing) {
+      const target = editing;
+      const typed = text.trim();
+      if (!typed) return;
+      setEditing(null);
+      setText("");
+      setPicked({});
+      feedback.send();
+      try {
+        await editMessage(peer, target, resolveMentions(typed, picked));
+        announce("書き直しました");
+      } catch (e) {
+        feedback.error();
+        toast(e instanceof Error ? e.message : String(e), "error");
+      }
+      return;
+    }
+    // 「@名前」は、送るときに nostr:npub… にする（ほかのアプリでもメンションとして読める）
+    const body = stamp ? stamp.label : resolveMentions(text.trim(), picked);
     const media = stamp ? [] : stagedRef.current;
     if (!body && media.length === 0) return;
     if (!stamp) {
       setText("");
+      setPicked({});
       if (media.length > 0) setStaged([]);
     }
     const reply = replyTo?.status ? undefined : replyTo?.id;
@@ -879,7 +954,7 @@ export default function DmChatScreen() {
 
   /** 予約して送る（capsule はタイムカプセル：選んだ日に届く） */
   const schedule = (capsule: boolean) => {
-    const body = text.trim();
+    const body = resolveMentions(text.trim(), picked);
     if (!body) {
       toast("先にメッセージを書いてください", "error");
       return;
@@ -931,6 +1006,15 @@ export default function DmChatScreen() {
       items: [],
     });
 
+  /** 投票に答える（押した瞬間に手ごたえ。数は答えが届くと変わる） */
+  const vote = (poll: DmMessage, choices: number[]) => {
+    feedback.pop(choices.length > 0);
+    void votePoll(peer, poll, choices).catch((e: unknown) => {
+      feedback.error();
+      toast(e instanceof Error ? e.message : String(e), "error");
+    });
+  };
+
   /** ダブルタップ：❤️ を付ける（もう付けていたら何もしない） */
   const heart = (m: DmMessage) => {
     if (!canSign) return;
@@ -952,9 +1036,8 @@ export default function DmChatScreen() {
       },
     ]);
 
-  /** 吹き出しの長押し：すぐのリアクション・返信・転送・コピー・消す */
+  /** 吹き出しの長押し：すぐのリアクション・返信・コピー・編集・送信取消・転送 */
   const openMessageMenu = (m: DmMessage) => {
-    const media = !!(m.file || m.local);
     openSheet({
       title: `${m.sender === me ? "あなた" : "メッセージ"} · ${clockTime(m.createdAt)}`,
       header:
@@ -987,84 +1070,103 @@ export default function DmChatScreen() {
           <StampStrip onPick={(c) => closeSheet(() => react(m, c))} />
           </View>
         ) : undefined,
-      items: [
-        ...(canSign && !m.status
-          ? [
-              {
-                label: "返信",
-                icon: "corner-left" as const,
-                onPress: () => {
-                  setReplyTo(m);
-                  input.current?.focus();
-                },
-              },
-              {
-                label: "転送",
-                icon: "share" as const,
-                onPress: () => openForward(m),
-              },
-              {
-                label: pinnedMsgId === m.id ? "上の固定を外す" : "会話の上に固定",
-                icon: "pin" as const,
-                onPress: () => {
-                  setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
-                  toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
-                },
-              },
-            ]
-          : []),
-        ...(!m.status
-          ? [
-              {
-                label: starredIds.includes(m.id) ? "スターを外す" : "スターを付ける",
-                icon: "award" as const,
-                onPress: () => {
-                  const on = !useConvPrefs.getState().starred.includes(m.id);
-                  setStarred(m.id, on);
-                  toast(on ? "スターを付けました" : "スターを外しました");
-                },
-              },
-            ]
-          : []),
-        ...(media && canShareFile
-          ? [
-              {
-                label: "保存・共有",
-                icon: "share" as const,
-                onPress: () => void shareMessageMedia(m),
-              },
-            ]
-          : []),
-        ...(imageOf(m) && canCopyImage()
-          ? [
-              {
-                label: "画像をコピー",
-                icon: "image" as const,
-                onPress: () => void copyMessageImage(m),
-              },
-            ]
-          : []),
-        ...(media || stampOf(m)
-          ? []
-          : [
-              {
-                label: "文をコピー",
-                icon: "copy" as const,
-                onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました")),
-              },
-            ]),
-        ...(m.status
-          ? []
-          : [
-              {
-                label: "自分の画面から消す",
-                icon: "trash" as const,
-                tone: "hot" as const,
-                onPress: () => removeMine(m),
-              },
-            ]),
-      ],
+      items: messageMenuItems(m),
     });
+  };
+
+  /** 吹き出しの長押しのメニューの行。よく使うものを上に 6 つまで、ほかは「そのほか…」に */
+  const messageMenuItems = (m: DmMessage): SheetItem[] => {
+    const media = !!(m.file || m.local);
+    const ok = !m.status;
+    const mine = m.sender === me;
+    const sign = canSign && ok;
+    const items: SheetItem[] = [];
+    if (sign)
+      items.push({
+        label: "返信",
+        icon: "corner-left",
+        onPress: () => {
+          setEditing(null);
+          setReplyTo(m);
+          input.current?.focus();
+        },
+      });
+    if (imageOf(m) && canCopyImage()) items.push({ label: "画像をコピー", icon: "image", onPress: () => void copyMessageImage(m) });
+    else if (!media && !stampOf(m) && !m.x?.poll)
+      items.push({ label: "文をコピー", icon: "copy", onPress: () => void Clipboard.setStringAsync(chat.edits.get(m.id) ?? m.content).then(() => toast("コピーしました")) });
+    // 自分の文のメッセージは書き直せる（Discord の編集）。ほかのアプリでは、新しいメッセージに見える
+    if (sign && mine && !media && !stampOf(m) && !m.x?.poll)
+      items.push({
+        label: "編集",
+        icon: "edit",
+        onPress: () => {
+          setReplyTo(null);
+          setEditing(m);
+          setText(chat.edits.get(m.id) ?? m.content);
+          input.current?.focus();
+        },
+      });
+    // 送信取消（LINE）。Noroshi の画面からは消える。ほかのアプリには残ることがある
+    if (sign && mine)
+      items.push({
+        label: "送信を取り消す",
+        icon: "trash",
+        tone: "hot",
+        onPress: () =>
+          Alert.alert("送信を取り消しますか？", "参加者の Noroshi の画面から消えます。ほかのアプリには残ることがあります。", [
+            { text: "やめる", style: "cancel" },
+            {
+              text: "取り消す",
+              style: "destructive",
+              onPress: () => {
+                if (replyTo?.id === m.id) setReplyTo(null);
+                if (editing?.id === m.id) setEditing(null);
+                void unsendMessage(peer, m).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
+              },
+            },
+          ]),
+      });
+    if (sign && !(m.local && !m.file)) items.push({ label: "転送", icon: "share", onPress: () => openForward(m) });
+    if (ok) items.push({ label: "そのほか…", icon: "more", onPress: () => openMessageMore(m) });
+    return items;
+  };
+
+  /** 長押しのメニューの「そのほか…」：アナウンス・固定・スター・保存・自分の画面から消す */
+  const openMessageMore = (m: DmMessage) => {
+    const media = !!(m.file || m.local);
+    const items: SheetItem[] = [];
+    // アナウンス（LINE）：参加者みんなの会話の上に出る
+    if (canSign && group) {
+      const current = chat.announcement?.id === m.id;
+      items.push({
+        label: current ? "アナウンスを外す" : "アナウンスする（みんなの上に出す）",
+        icon: "megaphone",
+        onPress: () =>
+          void announceMessage(peer, current ? null : m, previewText(m)).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error")),
+      });
+    }
+    items.push(
+      {
+        label: pinnedMsgId === m.id ? "上の固定を外す" : "会話の上に固定（自分だけ）",
+        icon: "pin",
+        onPress: () => {
+          setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
+          toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
+        },
+      },
+      {
+        label: starredIds.includes(m.id) ? "スターを外す" : "スターを付ける",
+        icon: "award",
+        onPress: () => {
+          const on = !useConvPrefs.getState().starred.includes(m.id);
+          setStarred(m.id, on);
+          toast(on ? "スターを付けました" : "スターを外しました");
+        },
+      },
+    );
+    if (media && canShareFile) items.push({ label: "保存・共有", icon: "share", onPress: () => void shareMessageMedia(m) });
+    items.push({ label: "自分の画面から消す", icon: "trash", tone: "hot", onPress: () => removeMine(m) });
+    openSheet({ title: "そのほか", items });
   };
 
   /** ほかの会話に送る（写真・動画は、置いてある暗号文をそのまま使う。鍵は宛先ごとの封筒に入る） */
@@ -1126,7 +1228,7 @@ export default function DmChatScreen() {
         },
         group
           ? {
-              label: "参加者・グループの名前",
+              label: "グループの設定（名前・アイコン・参加者）",
               icon: "users",
               onPress: () => openMembers(),
             }
@@ -1245,21 +1347,8 @@ export default function DmChatScreen() {
     };
   }, [focused, canSign]);
 
-  /** グループの参加者と、名前の変更 */
-  const openMembers = () =>
-    openSheet({
-      title: `参加者（あなたと ${members.length} 人）`,
-      header: (
-        <View className="gap-[6px] px-[8px] pb-[6px]">
-          <GroupRename conv={peer} />
-        </View>
-      ),
-      items: members.map((p) => ({
-        label: displayName(profiles.get(p), p),
-        icon: "user" as const,
-        onPress: () => router.push(`/user/${p}`),
-      })),
-    });
+  /** グループの設定（名前・アイコン・呼び名・参加者・退出） */
+  const openMembers = () => router.push({ pathname: "/dm/group-settings", params: { conv: peer } });
 
   // 相手の公開鍵が読めない URL（壊れたリンクなど）では、送れる入力欄を出さない
   if (!peer || unknownGroup)
@@ -1282,7 +1371,7 @@ export default function DmChatScreen() {
           lead={
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={group ? "参加者を見る" : `${peerName} のプロフィール`}
+              accessibilityLabel={group ? "グループの設定" : `${peerName} のプロフィール`}
               onPress={group ? openMembers : () => router.push(`/user/${peer}`)}
               className="min-w-0 flex-1 flex-row items-center gap-[10px]"
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -1378,6 +1467,34 @@ export default function DmChatScreen() {
               </Pressable>
             </View>
           ) : null}
+          {chat.announcement ? (
+            <AnnouncementBar
+              m={chat.announcement}
+              text={previewText(chat.announcement)}
+              onPress={() => jumpTo(chat.announcement!.id)}
+              onRemove={canSign ? () => void announceMessage(peer, null, "").catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error")) : undefined}
+            />
+          ) : null}
+          {mentionJump ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="あなたへのメンションへ移る"
+              onPress={() => {
+                jumpTo(mentionJump);
+                setMentionSeen(mentionJump);
+              }}
+              className="flex-row items-center gap-[8px] border-b border-line bg-panel px-[12px] py-[7px]"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <View className="h-[24px] w-[24px] items-center justify-center rounded-full bg-accent">
+                <Icon name="at" size={14} tone="panel" />
+              </View>
+              <Txt tone="accent" className="flex-1 text-[12.5px] font-bold">
+                あなたへのメンションがあります
+              </Txt>
+              <Icon name="chevron-right" size={14} tone="accent" />
+            </Pressable>
+          ) : null}
           {pinnedMsg ? (
             <PinnedBar m={pinnedMsg} onPress={() => jumpTo(pinnedMsg.id)} onUnpin={() => setPinnedMessage(peer, null)} />
           ) : null}
@@ -1437,6 +1554,12 @@ export default function DmChatScreen() {
                     </View>
                     <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
                   </View>
+                ) : item.kind === "system" ? (
+                  <SystemLine
+                    m={item.m}
+                    nicks={chat.nicks}
+                    onPress={item.m.x?.announce ? () => jumpTo(item.m.x!.announce!) : undefined}
+                  />
                 ) : item.kind === "date" || item.kind === "time" ? (
                   <Txt tone="sub" className="mt-[18px] text-center text-[11.5px] font-bold">
                     {item.label}
@@ -1463,6 +1586,10 @@ export default function DmChatScreen() {
                       onReact={onReact}
                       onDoubleTap={heart}
                       onJump={(id) => jumpTo(id)}
+                      edited={chat.edits.get(item.m.id)}
+                      tally={item.m.x?.poll ? tallyOf(chat, item.m) : undefined}
+                      onVote={canSign ? vote : undefined}
+                      nicks={group ? chat.nicks : undefined}
                   onReply={
                     canSign
                       ? (target) => {
@@ -1548,6 +1675,43 @@ export default function DmChatScreen() {
               )}
             </View>
           ) : null}
+          {group && mention !== null && canSign ? (
+            <MentionSuggestions
+              members={members.filter((p) => !chat.left.has(p))}
+              query={mention}
+              nicks={chat.nicks}
+              onPick={(label, pubkey) => {
+                // 打っている「@…」を、選んだ名前に置き換える
+                setText((t) => `${t.replace(/@[^\s@]{0,20}$/, "")}${label} `);
+                if (pubkey) setPicked((p) => ({ ...p, [label]: pubkey }));
+                input.current?.focus();
+              }}
+            />
+          ) : null}
+          {editing ? (
+            <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-soft px-[12px] py-[7px]">
+              <Icon name="edit" size={14} tone="accent" />
+              <View className="flex-1">
+                <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
+                  メッセージを編集中
+                </Txt>
+                <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+                  {previewText(editing)}
+                </Txt>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="編集をやめる"
+                hitSlop={8}
+                onPress={() => {
+                  setEditing(null);
+                  setText("");
+                }}
+              >
+                <Icon name="close" size={16} tone="sub" />
+              </Pressable>
+            </View>
+          ) : null}
           {replyTo ? (
             <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]">
               <Icon name="corner-left" size={14} tone="accent" />
@@ -1568,6 +1732,12 @@ export default function DmChatScreen() {
           <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
             <ComposerIcon icon="image-plus" label="写真・動画を送る（暗号化）" dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : () => void attach()} />
             <ComposerIcon icon="clock" label="あとで送る（予約・タイムカプセル）" dim={!canSign} onPress={canSign ? openLater : explainReadonly} />
+            <ComposerIcon
+              icon="poll"
+              label="投票を作る"
+              dim={!canSign}
+              onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
+            />
             <View
               className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
               style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
@@ -1655,7 +1825,7 @@ export default function DmChatScreen() {
 }
 
 /** 入力欄の左のボタン（写真・あとで送る） */
-function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "clock"; label: string; dim?: boolean; onPress?: () => void }) {
+function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "clock" | "poll"; label: string; dim?: boolean; onPress?: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -1820,28 +1990,3 @@ function MediaGrid({ messages, onPick }: { messages: DmMessage[]; onPick: (id: s
 }
 
 /** グループの名前を変える（次に送るメッセージから参加者に伝わる） */
-function GroupRename({ conv }: { conv: string }) {
-  const current = useDmStore((s) => s.groups[conv]?.subject ?? "");
-  const [name, setName] = useState(current);
-  return (
-    <View className="flex-row items-center gap-[8px]">
-      <View className="flex-1">
-        <TextField value={name} onChangeText={setName} placeholder="グループの名前" accessibilityLabel="グループの名前" />
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="名前を保存"
-        onPress={() => {
-          renameGroup(conv, name);
-          toast("名前を変えました。次のメッセージから参加者にも伝わります");
-          closeSheet();
-        }}
-        className="rounded-full bg-accent px-[14px] py-[8px]"
-      >
-        <Txt tone="panel" className="text-[13px] font-bold">
-          保存
-        </Txt>
-      </Pressable>
-    </View>
-  );
-}

@@ -26,7 +26,8 @@ import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
-import { markRead, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import { markRead, readMark, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import { isQuiet, mentionsMe } from "@/nostr/dm/extras";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
 import type { DmMessage } from "@/nostr/dm/types";
@@ -84,7 +85,19 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
   });
 }
 
-function ConversationRow({ peer, last, unread, owner }: { peer: string; last: DmMessage; unread: number; owner: string }) {
+/** 読んでいないメッセージに、自分へのメンションがあるか */
+function hasUnreadMention(list: DmMessage[], peer: string, owner: string | null): boolean {
+  if (!owner) return false;
+  const read = readMark(peer);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (m.createdAt <= read) break;
+    if (m.sender !== owner && !isQuiet(m) && mentionsMe(m.content, owner)) return true;
+  }
+  return false;
+}
+
+function ConversationRow({ peer, last, unread, owner, mentioned }: { peer: string; last: DmMessage; unread: number; owner: string; mentioned?: boolean }) {
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
   const muted = useConvPrefs((s) => s.muted.includes(peer));
   const now = useNow();
@@ -120,7 +133,7 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
       accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め"
       className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
       <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
@@ -149,6 +162,12 @@ function ConversationRow({ peer, last, unread, owner }: { peer: string; last: Dm
           </Txt>
         </View>
       </View>
+      {mentioned ? (
+        // 通知を切った会話でも、メンションの印は目立たせる
+        <View className="h-[22px] w-[22px] items-center justify-center rounded-full bg-accent">
+          <Icon name="at" size={13} tone="panel" weight={2.6} />
+        </View>
+      ) : null}
       {unread > 0 ? (
         <View className={`min-w-[22px] items-center rounded-full px-[6px] py-[2px] ${muted ? "bg-sub" : "bg-accent"}`}>
           <Txt tone="panel" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1.2}>
@@ -215,7 +234,7 @@ export default function DmListScreen() {
   }, [state.ready, state.owner]);
   const settled = state.ready || (waitedFor !== null && waitedFor === state.owner);
   const [composing, setComposing] = useState(false);
-  const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number }>>(null);
+  const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number; mentioned: boolean }>>(null);
   useScrollToTop(listRef);
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -242,9 +261,11 @@ export default function DmListScreen() {
         // 最後の行に出すのは、リアクションでも、自分の画面から消したものでもない、いちばん新しいもの
         .map(([peer, list]) => ({
           peer,
-          last: [...list].reverse().find((m) => !m.react && !removed.has(m.id)) ?? list[list.length - 1],
+          last: [...list].reverse().find((m) => !isQuiet(m) && !removed.has(m.id)) ?? list[list.length - 1],
           latest: list[list.length - 1].createdAt,
           unread: unreadCount(state, peer),
+          // 読んでいないメッセージに、自分へのメンション（@みんなを含む）があるか（LINE・Discord の「@」の印）
+          mentioned: isGroupKey(peer) && hasUnreadMention(list, peer, state.owner),
           pinned: conv.pinned.indexOf(peer),
         }))
         // 一覧から外した会話は、そのあと新しいメッセージが来るまで出さない（探しているときは出す）
@@ -418,7 +439,7 @@ export default function DmListScreen() {
               }
               keyExtractor={(c) => c.peer}
               renderItem={({ item }) => (
-                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} />
+                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} mentioned={item.mentioned} />
               )}
               ListFooterComponent={<LoadOlderDms />}
               ListEmptyComponent={

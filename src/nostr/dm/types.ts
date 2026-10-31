@@ -1,3 +1,5 @@
+import type { DmExtras } from "./extras";
+
 export type DmProto = "nip17" | "nip04";
 
 /** 暗号化した画像・ファイル（NIP-17 の kind 15）。中身は url の先に AES-GCM で暗号化して置いてある */
@@ -38,6 +40,8 @@ export type DmMessage = {
   file?: DmFile;
   /** 本文のカスタム絵文字（NIP-30 の emoji タグ：shortcode → 画像の URL） */
   emojis?: Record<string, string>;
+  /** 投票・アナウンス・送信取消・編集・アイコン・呼び名・退出（Noroshi だけのタグ。extras.ts） */
+  x?: DmExtras;
   /** 送っている途中・送れなかった写真・動画の、この端末の中の元のファイル（保存しない） */
   local?: DmLocalMedia;
   /** 写真・動画を送っている途中の段階（暗号化・アップロード） */
@@ -58,7 +62,7 @@ export type DmMessage = {
 };
 
 /** 端末に保存するときに、決まった列のほかにまとめて持つもの */
-export type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file" | "emojis">;
+export type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file" | "emojis" | "x">;
 
 export function metaOf(m: DmMessage): DmMeta | null {
   const meta: DmMeta = {};
@@ -68,5 +72,6 @@ export function metaOf(m: DmMessage): DmMeta | null {
   if (m.react) meta.react = m.react;
   if (m.file) meta.file = m.file;
   if (m.emojis && Object.keys(m.emojis).length > 0) meta.emojis = m.emojis;
+  if (m.x) meta.x = m.x;
   return Object.keys(meta).length > 0 ? meta : null;
 }

@@ -1904,6 +1904,29 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 投稿の「⋯」の上の段で足りるか（よく使うのに「そのほか」の奥に入ったものがあれば知らせてほしい）
 - 投稿画面：キーボードを出したとき、設定の札と写真・送るボタンの 2 段がキーボードのすぐ上に出るか。カスタム絵文字（NIP-30）は投稿画面から入れられなくなった（リアクション・DM では使える）。それでよいか
 
+### 10-71. グループ DM に LINE・Discord のような機能（2026-10-31、ブランチ `claude/vigilant-maxwell-q3559k`）
+
+本人の依頼「グループでの DM に、LINE や Discord にあるような機能をできるだけたくさん追加してマージして」。内容は HISTORY.md の「グループ DM に LINE・Discord のような機能を足した」。ライブラリは足していない。
+
+- タグの読み書き・会話の状態は `src/nostr/dm/extras.ts`（`readExtras`・`chatState`・`mentionsMe`・`isQuiet`・`isSystem`）、送るのは `src/nostr/dm/chatActions.ts`、部品は `src/components/dm/ChatExtras.tsx`（投票のカード・真ん中の知らせ・アナウンスの帯・メンションの候補・書式）、画面は `app/dm/new-poll.tsx`・`app/dm/group-settings.tsx`
+- タグ（rumor の中、`noroshi-` で始まる）：`noroshi-poll`（質問・single/multi）＋`noroshi-option`、`noroshi-vote`（投票の id・選んだ番号）、`noroshi-edit`・`noroshi-unsend`・`noroshi-announce`（相手のメッセージの id。announce は空で外す）、`noroshi-icon`（絵文字）、`noroshi-nick`、`noroshi-leave`、`noroshi-system`（rename・create）
+- 保存は `DmMessage.x`（`DmMeta` に入れて端末に残す）。グループのアイコンは `DmGroup.icon`（`noteGroupIcon`）
+
+同じ不具合を作らないための決まり：
+
+- DM に機能を足すときは、本文をほかのアプリでも読める文にし、Noroshi の印はタグに入れる。読むのは `readExtras` だけ（形・長さを確かめる）
+- 送信取消・編集は、書いた本人（`sender` が同じ）のメッセージにだけ効かせる（`chatState`）。他人が書いた id を信じて消さない
+- 吹き出し・未読の数・新着の音・一覧の最後の行に数えないもの（リアクション・投票の答え・編集）は `isQuiet` 1 か所で決める
+- 通知を切った会話でも、自分へのメンションは知らせる（`store.ts` の `drain`）。メンションは `nostr:npub…`・`nostr:nprofile…`・`@みんな`
+- 吹き出しの長押しのメニューは上に 6 つまで（返信・コピー・編集・送信取消・転送・そのほか）。アナウンス・固定・スター・保存・自分の画面から消すは「そのほか…」
+- 自動の確認に「グループ DM（LINE・Discord のような機能）…」を足した（他人の送信取消・編集が効かないことも見る）。DM の「固定」「スター」「自分の画面から消す」の確認は「そのほか…」を押してから
+
+【要確認】：
+
+- 通知サーバー（ntfy）は中身を読めないので、投票の答え・編集・送信取消でも「新しい DM」のプッシュが届く（アプリの中の音・数には入れていない）。気になるか
+- iPhone で、メンションの候補・編集の帯・投票のカードがキーボードの上で使いやすいか
+- 既読の数（LINE の「既読 3」）と入力中の表示は入れていない（参加者みんなに、読むたびに暗号化した知らせを送ることになり、署名アプリの確認も増えるため）。ほしいか
+
 ---
 
 ## 付録A 画面の見本（HTML）

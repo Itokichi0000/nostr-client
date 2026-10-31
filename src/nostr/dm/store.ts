@@ -45,6 +45,7 @@ import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed,
 import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
+import { isQuiet, mentionsMe, readExtras } from "./extras";
 
 type DmState = {
   owner: string | null;
@@ -68,7 +69,7 @@ type DmState = {
 };
 
 /** グループの会話。members は自分を除いた参加者（並べたもの）。名前は NIP-17 の subject タグ（いちばん新しいもの） */
-export type DmGroup = { members: string[]; subject?: string; subjectAt?: number };
+export type DmGroup = { members: string[]; subject?: string; subjectAt?: number; /** グループのアイコン（絵文字。いちばん新しいもの） */ icon?: string; iconAt?: number };
 
 /** DM を送る先のリレー。inbox は本人が公開した kind 10050、fallback はそれがない人への代わり（NIP-65 の読み込みリレーなど） */
 export type InboxInfo = { urls: string[]; source: "inbox" | "fallback" };
@@ -104,7 +105,17 @@ function noteGroup(owner: string, key: string, members: string[], subject?: stri
   const nextSubject = subject !== undefined && at >= (cur?.subjectAt ?? -1) ? subject : cur?.subject;
   const nextAt = subject !== undefined && at >= (cur?.subjectAt ?? -1) ? at : cur?.subjectAt;
   if (cur && cur.subject === nextSubject && cur.members.length === members.length) return;
-  const next = { ...groups, [key]: { members, subject: nextSubject, subjectAt: nextAt } };
+  const next = { ...groups, [key]: { ...cur, members, subject: nextSubject, subjectAt: nextAt } };
+  useDmStore.setState({ groups: next });
+  kv.setItem(groupsKey(owner), JSON.stringify(next));
+}
+
+/** グループのアイコン（絵文字）を覚える（いちばん新しいもの） */
+export function noteGroupIcon(owner: string, key: string, icon: string, at: number) {
+  const groups = useDmStore.getState().groups;
+  const cur = groups[key];
+  if (!cur || at < (cur.iconAt ?? -1) || (cur.icon === icon && cur.iconAt === at)) return;
+  const next = { ...groups, [key]: { ...cur, icon, iconAt: at } };
   useDmStore.setState({ groups: next });
   kv.setItem(groupsKey(owner), JSON.stringify(next));
 }
@@ -271,7 +282,7 @@ export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner"
   const lastMine = list.reduce((t, m) => (m.sender === state.owner ? Math.max(t, m.createdAt) : t), 0);
   // ALL_READ：このアプリで初めて DM を読み込んだ時刻。それより前のもの（ほかのアプリで読んだはず）は未読にしない
   const read = Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, lastMine);
-  const n = list.filter((m) => m.sender !== state.owner && !m.react && m.createdAt > read).length;
+  const n = list.filter((m) => m.sender !== state.owner && !isQuiet(m) && m.createdAt > read).length;
   // 「未読にする」を押した会話は、読んでいても 1 と数える
   return n === 0 && useConvPrefs.getState().unread.includes(peer) ? 1 : n;
 }
@@ -406,6 +417,10 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     if (reply) m.replyTo = reply;
     const emojis = readEmojis(rumor.tags);
     if (emojis) m.emojis = emojis;
+    if (kind === NDKKind.PrivateDirectMessage) {
+      const x = readExtras(rumor.tags);
+      if (x) m.x = x;
+    }
     if (kind === 15) {
       // 暗号化の情報が読めないファイルは、URL を文として出す（暗号化していないファイルを送ってくるアプリもある）
       const file = fileOf(rumor.content, rumor.tags);
@@ -453,10 +468,20 @@ async function drain(owner: string) {
         processed.add(event.id);
         if (!m) continue;
         if (m.members) noteGroup(owner, m.peer, m.members, m.subject, m.createdAt);
+        if (m.x?.icon && m.members) noteGroupIcon(owner, m.peer, m.x.icon, m.createdAt);
         queueAdd(m);
         const { activePeer } = useDmStore.getState();
-        // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る
-        if (m.sender !== owner && !m.react && m.createdAt >= liveSince && activePeer !== m.peer && !isMuted(m.sender) && !isConvMuted(m.peer)) feedback.alert();
+        // ギフトラップの時刻はわざとずらしてあるので、中身（rumor）の時刻で新着かどうかを見る。
+        // 通知を切った会話でも、自分へのメンション（@みんなを含む）は知らせる（LINE・Discord と同じ）
+        if (
+          m.sender !== owner &&
+          !isQuiet(m) &&
+          m.createdAt >= liveSince &&
+          activePeer !== m.peer &&
+          !isMuted(m.sender) &&
+          (!isConvMuted(m.peer) || mentionsMe(m.content, owner))
+        )
+          feedback.alert();
       } catch (e) {
         if (e instanceof NoSignerError) {
           // 署名者ができるまで待つ（列に戻して、署名者ができたとき・次に届いたときに続ける）
@@ -718,6 +743,9 @@ export function startDmSync(owner: string) {
     const g = groups[m.peer];
     if (!g) groups[m.peer] = { members: m.members, subject: m.subject, subjectAt: m.subject ? m.createdAt : undefined };
     else if (m.subject && m.createdAt >= (g.subjectAt ?? -1)) groups[m.peer] = { ...g, subject: m.subject, subjectAt: m.createdAt };
+    const icon = m.x?.icon;
+    const cur = groups[m.peer];
+    if (icon && m.createdAt >= (cur.iconAt ?? -1)) groups[m.peer] = { ...cur, icon, iconAt: m.createdAt };
   }
   useDmStore.setState({ owner, byPeer: group(loaded), lastRead, ready: false, pending: 0, failed: 0, inbox: {}, older: "idle", groups });
   // 前回わかった DM 用リレー。接続してすぐ認証を求めるリレーにも答えられるよう、取りに行く前から使う
@@ -1399,6 +1427,8 @@ function localMessage(rumor: NDKEvent, conv: string, owner: string, text: string
   }
   const emojis = readEmojis(rumor.tags);
   if (emojis) m.emojis = emojis;
+  const x = extra.file ? undefined : readExtras(rumor.tags);
+  if (x) m.x = x;
   return m;
 }
 

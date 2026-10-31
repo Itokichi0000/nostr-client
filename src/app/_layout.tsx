@@ -87,6 +87,8 @@ function Shell() {
             <Stack.Screen name="compose" options={{ presentation: "modal" }} />
             <Stack.Screen name="dm/[pubkey]" />
             <Stack.Screen name="dm/new-group" />
+            <Stack.Screen name="dm/new-poll" />
+            <Stack.Screen name="dm/group-settings" />
             <Stack.Screen name="dm-share" />
             <Stack.Screen name="scheduled" />
             <Stack.Screen name="communities" />
