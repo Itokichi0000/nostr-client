@@ -26,7 +26,7 @@ import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
-import { NoteContent } from "./NoteContent";
+import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { ComedyStage } from "./ComedyStage";
 import { KusaPatch } from "./KusaPatch";
@@ -529,7 +529,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        <NoteContent key={event.id} event={event} selectable size="lg" />
+        {/* 件名・書き直し（kind 1010）・橋渡し・via・知らない種類のカード（NoteMain.tsx） */}
+        <NoteMain key={event.id} event={event} focus selectable size="lg" />
         <NoteExtras event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
@@ -563,7 +564,7 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
     <>
       {hideReplyContext ? null : <ReplyContext event={event} />}
       {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-      <NoteContent key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
+      <NoteMain key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
       <NoteExtras event={event} />
     </>
   );

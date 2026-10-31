@@ -79,6 +79,10 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { OogiriPanel, VersePanel, VerticalPanel } from "@/components/compose/VersePanel";
 import { VERTICAL_TAG, verseTags } from "@/lib/verse";
 import { odaiTags } from "@/nostr/oogiri";
+import { RewriteModeChoice } from "@/components/compose/RewriteMode";
+import { usePostOptions } from "@/lib/postOptions";
+import { canEditAsModification, publishEdit } from "@/nostr/edits";
+import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -255,6 +259,10 @@ export default function ComposeScreen() {
   // 書き直す（自分の投稿を消して、新しく上げ直す。Nostr には編集の仕組みがないため）
   const rewriteOf = useNote(params.rewrite);
   const isRewrite = !!params.rewrite;
+  // 書き直しの出し方：編集として出す（kind 1010。いいね・返信が残る）／消して出し直す（設定 → 投稿 の初めの値）
+  const [editMode, setEditMode] = useState(() => usePostOptions.getState().editMode);
+  // 下書きをほかの端末とそろえる（NIP-37）：画面を閉じたら、変えた下書きをまとめて送る
+  useDraftSyncWhileComposing();
   // コミュニティ（NIP-72）に投稿する
   const community = useCommunity(params.community);
   const isCommunity = !!params.community;
@@ -572,6 +580,21 @@ export default function ComposeScreen() {
         removeDraft(key);
         feedback.sent();
         toast(`${as}${formatSendTime(sendAt)} に上げます`);
+        leave();
+        return;
+      }
+
+      // 書き直しを「編集として出す」（kind 1010）：元の投稿を残したまま中身を差し替える（いいね・返信・リポストが残る）
+      if (rewriteOf && editMode === "edit" && canEditAsModification(rewriteOf)) {
+        setDelivery({ targets: [], ok: [], failed: [] });
+        setDeliveryDone(false);
+        await publishEdit(rewriteOf, content, tags, setDelivery);
+        sent.current = true;
+        removeDraft(key);
+        setDeliveryDone(true);
+        feedback.sent();
+        await new Promise((r) => setTimeout(r, 550));
+        toast("編集しました");
         leave();
         return;
       }
@@ -1127,13 +1150,8 @@ export default function ComposeScreen() {
               </View>
             ) : null}
             {isRewrite ? (
-              <View className="mx-[12px] mt-[10px] flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
-                <Icon name="edit" size={14} tone="accent" />
-                <Txt className="flex-1 text-[12px] leading-[17px]">
-                  Nostr
-                  の投稿は直せないので、新しく上げてから元の投稿を消します（元の投稿への反応は引き継がれません）
-                </Txt>
-              </View>
+              // 編集として出す（kind 1010）／消して出し直す（components/compose/RewriteMode.tsx）
+              <RewriteModeChoice mode={editMode} onChange={setEditMode} canEdit={!rewriteOf || canEditAsModification(rewriteOf)} />
             ) : null}
             {fromLink ? (
               <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">

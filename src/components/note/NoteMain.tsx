@@ -1,0 +1,117 @@
+// 投稿の本文（NoteRow の一覧の行・スレッドの主役）。NoteContent の前後に、Amethyst・通知と投稿のまとまりのものを足す：
+// - 件名（NIP-14 の subject）：本文の上に太字で
+// - 書き直し（kind 1010）：書いた本人のいちばん新しい版の中身で出し、「編集済み」の札（押すと前の版の一覧）
+// - ほかの SNS から橋渡しされた投稿（NIP-48 の proxy）：「ActivityPub から」などの札と、元の投稿へのリンク
+// - 投稿に使ったアプリ（NIP-89 の client）：スレッドの主役の下に小さく「via ○○」
+// - 本文をそのまま読む種類でないもの：KindCards.tsx のカード（コード・ファイル・Wiki・alt）
+import type { NDKEvent } from "@nostr-dev-kit/ndk";
+import { router } from "expo-router";
+import { memo, useMemo, type ComponentProps } from "react";
+import { Pressable, View } from "react-native";
+
+import { Icon } from "@/components/icons/Icon";
+import { Txt } from "@/components/Txt";
+import { cleanName } from "@/lib/format";
+import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { useEditedView } from "@/nostr/edits";
+import { isTextKind, KindCard } from "./KindCards";
+import { NoteContent } from "./NoteContent";
+
+type ContentProps = Omit<ComponentProps<typeof NoteContent>, "event">;
+
+/** 件名（NIP-14）。短い投稿（kind 1）だけ */
+export function subjectOf(tags: string[][]): string {
+  const v = tags.find((t) => t[0] === "subject" && t[1])?.[1];
+  return v ? cleanName(v).trim().slice(0, 120) : "";
+}
+
+/** NIP-48 の橋渡しの印（protocol → 札の文） */
+const PROXY_LABEL: Record<string, string> = {
+  activitypub: "ActivityPub から",
+  atproto: "Bluesky から",
+  rss: "RSS から",
+  web: "Web から",
+};
+
+/** 元の投稿の URL（http(s) のもの。Bluesky の at:// は bsky.app の URL にする） */
+export function proxyOf(tags: string[][]): { label: string; url?: string } | null {
+  const t = tags.find((x) => x[0] === "proxy" && x[1]);
+  if (!t) return null;
+  const id = t[1].slice(0, 1000);
+  const label = PROXY_LABEL[(t[2] ?? "").toLowerCase()] ?? "ほかの SNS から";
+  const at = /^at:\/\/([^/\s]{1,200})\/app\.bsky\.feed\.post\/([^/\s]{1,100})$/.exec(id);
+  const url = at ? `https://bsky.app/profile/${at[1]}/post/${at[2]}` : isHttpUrl(id) ? id : undefined;
+  return { label, url };
+}
+
+/** 投稿に使ったアプリ（NIP-89 の client。他人が書いた名前なので、見えない文字を取って短くする） */
+export function clientOf(tags: string[][]): string {
+  const v = tags.find((t) => t[0] === "client" && t[1])?.[1];
+  return v ? cleanName(v).trim().slice(0, 40) : "";
+}
+
+function Chip({ icon, label, a11y, onPress }: { icon: "edit" | "globe"; label: string; a11y: string; onPress?: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole={onPress ? "button" : "text"}
+      accessibilityLabel={a11y}
+      disabled={!onPress}
+      onPress={onPress}
+      hitSlop={6}
+      className="flex-row items-center gap-[4px] self-start rounded-full bg-chip px-[9px] py-[3px]"
+    >
+      <Icon name={icon} size={12} tone="sub" />
+      <Txt tone="sub" className="text-[11.5px] font-bold" numberOfLines={1}>
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** 本文の下の札（編集済み・橋渡し・via） */
+function Marks({ event, edited, focus }: { event: NDKEvent; edited: boolean; focus?: boolean }) {
+  const proxy = useMemo(() => proxyOf(event.tags), [event.tags]);
+  const client = focus ? clientOf(event.tags) : "";
+  if (!edited && !proxy && !client) return null;
+  return (
+    <View className="flex-row flex-wrap items-center gap-[6px]">
+      {edited ? (
+        <Chip icon="edit" label="編集済み" a11y="編集済み。押すと前の版を見る" onPress={() => router.push(`/edits/${event.id}`)} />
+      ) : null}
+      {proxy ? (
+        <Chip
+          icon="globe"
+          label={proxy.label}
+          a11y={`${proxy.label}橋渡しされた投稿${proxy.url ? "。元の投稿を開く" : ""}`}
+          onPress={proxy.url ? () => openUrl(proxy.url!) : undefined}
+        />
+      ) : null}
+      {client ? (
+        <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} accessibilityLabel={`${client} から投稿`}>
+          via {client}
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
+
+/** 投稿の本文（件名・書き直し・橋渡し・アプリの名前・知らない種類のカードを足したもの） */
+export const NoteMain = memo(function NoteMain({ event, focus, ...rest }: ContentProps & { event: NDKEvent; focus?: boolean }) {
+  const text = isTextKind(event.kind);
+  // スレッドの主役は、開くたびに書き直しを聞き直す（一覧で前に聞いたあとに書き直されたかもしれない）
+  const { view, edit } = useEditedView(text ? event : null, !!focus);
+  const shown = view ?? event;
+  const subject = event.kind === 1 ? subjectOf(shown.tags) : "";
+  if (!text) return <KindCard event={event} compact={!focus} />;
+  return (
+    <>
+      {subject ? (
+        <Txt className="text-[16px] font-bold leading-[23px]" accessibilityRole="header" numberOfLines={3}>
+          {subject}
+        </Txt>
+      ) : null}
+      <NoteContent event={shown} {...rest} />
+      <Marks event={event} edited={!!edit} focus={focus} />
+    </>
+  );
+});

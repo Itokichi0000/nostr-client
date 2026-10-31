@@ -73,3 +73,8 @@ export function saveDraft(d: Omit<Draft, "updatedAt">) {
 export function removeDraft(id: string) {
   persist(useDrafts.getState().drafts.filter((d) => d.id !== id));
 }
+
+/** ほかの端末から届いた下書きを入れる（時刻はそのまま。nostr/draftSync.ts） */
+export function putDraft(d: Draft) {
+  persist([...useDrafts.getState().drafts.filter((x) => x.id !== d.id), d]);
+}

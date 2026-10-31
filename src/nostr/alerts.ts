@@ -29,8 +29,9 @@ import { readZapReceipt } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
 import { listedThreads, useListedThreads } from "./muteSync";
 import { searchRelayUrls } from "./searchRelays";
+import { classifyExtra, startExtraAlerts, stopExtraAlerts } from "./alertsExtra";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder" | "badge" | "rsvp" | "vote";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -53,6 +54,10 @@ export type AlertItem = {
   word?: string;
   /** 返信・メンションが属する会話のいちばん上の投稿（「この会話の通知を切る」に使う） */
   thread?: string;
+  /** バッジ（kind 30009）・イベントの予定（31922・31923）の座標（alertsExtra.ts） */
+  coord?: string;
+  /** 予定への出欠の答え（accepted・tentative・declined） */
+  status?: "accepted" | "tentative" | "declined";
 };
 
 type AlertsState = {
@@ -152,6 +157,12 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
         thread: isReply ? getRootTag(event)?.[1] : undefined,
       };
     }
+    // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts）
+    case NDKKind.GenericReply:
+    case 8:
+    case 31925:
+    case 1018:
+      return classifyExtra(event, owner);
     default:
       return null;
   }
@@ -280,6 +291,8 @@ export function startAlerts(owner: string, refresh = false) {
       onEose: () => markReady(owner),
     },
   );
+  // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts。ほかの通知と同じく add で確かめてから出す）
+  startExtraAlerts(owner, (e) => add(e, owner));
   // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
@@ -294,6 +307,7 @@ export function startAlerts(owner: string, refresh = false) {
 function stopMain(keepKeyword = false) {
   sub?.stop();
   sub = null;
+  stopExtraAlerts();
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = null;
   dropPending();
@@ -351,6 +365,7 @@ export type AlertSilencer = {
 };
 
 const SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["like", "reply", "repost", "mention", "quote"]);
+const EXTRA_SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["badge", "rsvp", "vote"]);
 
 /** この通知を一覧・未読の数・音から外すか */
 export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
@@ -361,6 +376,11 @@ export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
   if (SOCIAL.has(item.type)) {
     if (s.stranger && item.actors.length > 0 && item.actors.every(s.stranger)) return true;
     if (s.spam && new Set((item.tags ?? []).filter((t) => t[0] === "p").map((t) => t[1])).size > 15) return true;
+  }
+  // バッジ・出欠・投票の答えも、知らない人・「フォローしている人だけ」のきまりに従う（知らない人のバッジのばらまきを出さない）
+  if (EXTRA_SOCIAL.has(item.type)) {
+    if (s.stranger && item.actors.length > 0 && item.actors.every(s.stranger)) return true;
+    if (s.follows && !item.actors.some((a) => s.follows!.has(a))) return true;
   }
   // 「フォローしている人だけ」：Zap（お金が届いた）・キーワード・投稿の通知（自分で選んだもの）は残す
   if (s.follows && (item.type === "like" || item.type === "reply" || item.type === "repost" || item.type === "mention" || item.type === "quote"))
