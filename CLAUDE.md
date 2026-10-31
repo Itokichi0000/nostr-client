@@ -2026,7 +2026,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 【要確認】：
 
-- 公式アカウントの npub（`src/config/taiso.json`・`server/.env`）。決まるまで、アプリには皆勤賞の案内が出ない
+- 公式アカウントの npub は `npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq` に決まった（2026-10-31、`src/config/taiso.json` に入れた）。`server/.env` の `TAISO_OFFICIAL` は本人が書く
 - 見張り番を朝のあいだ動かしておく場所（自宅の Windows・VPS）。止まっていた日の朝の投稿は数えられず、その人の続いた日がとぎれる
 - 署名アプリ（nsec.app・Amber）で、見張り番からの kind 8 を「いつも許可」にできるか
 - 10 日・朝 5〜10 時・つながり 2 人でよいか。皆勤賞は 1 人 1 回でよいか（毎月のカードにするなら、バッジを月ごとに作る形にする）
