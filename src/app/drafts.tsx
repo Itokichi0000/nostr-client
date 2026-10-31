@@ -12,6 +12,7 @@ import { useNow } from "@/lib/clock";
 import { removeDraft, useDrafts, type Draft } from "@/lib/drafts";
 import { relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { useDraftPull } from "@/nostr/draftSync";
 
 function open(d: Draft) {
   const params: Record<string, string> = { draft: d.id };
@@ -24,10 +25,17 @@ function open(d: Draft) {
 export default function DraftsScreen() {
   const drafts = useDrafts((s) => s.drafts);
   const now = useNow();
+  // ほかの端末とそろえる（設定 → 投稿 でオンのとき）：開いたときに、ほかの端末の下書きを読む（NIP-37）
+  const pull = useDraftPull();
   return (
     <ScreenFrame>
       <Window title="下書き" onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}>
+          {pull.loading || pull.added > 0 ? (
+            <Txt tone="sub" className="px-[4px] text-[12px]">
+              {pull.loading ? "ほかの端末の下書きを読んでいます…" : `ほかの端末の下書きを ${pull.added} 件足しました`}
+            </Txt>
+          ) : null}
           {drafts.length === 0 ? (
             <EmptyState title="下書きはありません" body="投稿画面を閉じると、書きかけの文はここに残ります" />
           ) : (

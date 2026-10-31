@@ -17,6 +17,8 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 import { emitPlazaFx } from "@/lib/plazaFx";
+// 投稿に使ったアプリの名前（NIP-89 の client タグ。設定 → 投稿 でオンのときだけ NDK が付ける）
+import "./clientTag";
 import { markReacted } from "@/lib/reactionFx";
 
 export class NotSignedInError extends Error {

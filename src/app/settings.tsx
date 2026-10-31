@@ -21,6 +21,7 @@ import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
 import { CharacterSettings } from "@/components/settings/CharacterSettings";
+import { PostingSettings } from "@/components/settings/PostingSettings";
 import { Group, GroupTitle, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
@@ -247,6 +248,7 @@ function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string
 const SECTIONS: { id: string; title: string; icon: IconName; hint: string; heading?: string }[] = [
   { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・Kemuri の輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
+  { id: "posting", title: "投稿", icon: "edit", hint: "書き直しの出し方・下書きをそろえる・アプリの名前" },
   { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
   { id: "character", title: "のろしくんと口調", icon: "smile", hint: "ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）" },
   { id: "plaza", title: "広場", icon: "users", hint: "広場での自分の服（法被・浴衣・着ぐるみなど）" },
@@ -721,6 +723,7 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("character") ? <CharacterSettings /> : null}
+            {show("posting") ? <PostingSettings /> : null}
             {show("plaza") ? <PlazaSettingsGroup /> : null}
 
             {show("account") ? (

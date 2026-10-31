@@ -42,6 +42,8 @@ import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
 import { Tanzaku, VerticalBody } from "./Vertical";
+import { useEditedView } from "@/nostr/edits";
+import { isTextKind, KindCard, wantsKindCard } from "./KindCards";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -91,6 +93,8 @@ export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: To
 export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth: number; refId?: string; onLongPress?: () => void }) {
   const note = useNote(id, refId);
   const now = useNow();
+  // 書き直し（kind 1010）があれば、いちばん新しい版の中身で出す（nostr/edits.ts）
+  const edited = useEditedView(note).view;
   if (depth >= 1) {
     // 引用の中の引用は、中身まで出さずに小さな入り口だけにする
     return (
@@ -120,7 +124,8 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
       {note ? (
         <>
           <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} now={now} />
-          <NoteContent event={note} depth={depth + 1} collapse />
+          {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
+          {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
         </>
       ) : (
         <View className="flex-row items-center gap-[6px]">
@@ -162,6 +167,8 @@ export function AddressCard({ naddr, onLongPress }: { naddr: string; onLongPress
   const kind = addressKind(naddr);
   if (event && kind === 30311) return <LiveCard event={event} />;
   if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
+  // Wiki・知らない種類（alt の文と、ほかのアプリで開く入り口。KindCards.tsx）
+  if (event && wantsKindCard(kind)) return <KindCard event={event} compact />;
   return <PlainAddressCard naddr={naddr} event={event} onLongPress={onLongPress} />;
 }
 
