@@ -5994,7 +5994,10 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
   await until(() => visible(page, /にもらいました/), "もらった日が出ない");
   await goInApp(page, `/user/${other.pk}`);
-  await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  // 日本時間の月はじめ（1 日の 5:30 より前）は、昨日の朝の投稿が今月のカードに入らず、カードが出ない
+  const jstMonth = (sec) => new Date(sec * 1000 + 9 * 3600_000).getUTCMonth();
+  if (jstMonth(morning) === jstMonth(now())) await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  else await until(() => visible(page, other.name), "ほかの人のプロフィールが開かない", 15_000);
   await sleep(1500);
   if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
 
