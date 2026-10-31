@@ -23,22 +23,24 @@ import { fakeBolt11 } from "../fake-bolt11.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DIST = path.join(ROOT, ".e2e-dist");
 const OUT = path.join(ROOT, ".e2e-out");
-const RELAY_PORT = 7781;
-const WEB_PORT = 8781;
+/** E2E_PORT_OFFSET=100 などで、ポートをまとめてずらす（同じパソコンで 2 つの確認を同時に動かすとき） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const RELAY_PORT = 7781 + PORT_OFFSET;
+const WEB_PORT = 8781 + PORT_OFFSET;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
 /** 認証（NIP-42）が要る DM 用リレーのまね（AUTH=1 のテスト用リレー） */
-const AUTH_RELAY_PORT = 7782;
+const AUTH_RELAY_PORT = 7782 + PORT_OFFSET;
 const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
 /** 認証が要り、返事が遅いリレー（遠い公開リレーの DM 用リレーのまね。LATENCY=400） */
-const SLOW_AUTH_RELAY_PORT = 7787;
+const SLOW_AUTH_RELAY_PORT = 7787 + PORT_OFFSET;
 const SLOW_AUTH_RELAY = `ws://localhost:${SLOW_AUTH_RELAY_PORT}`;
 /** 認証を必ず断り、断った REQ のたびに AUTH を送り直すリレー（会員だけの DM 用リレーのまね。AUTH_REJECT=1・AUTH_ON_REQ=1） */
-const MEMBERS_RELAY_PORT = 7788;
+const MEMBERS_RELAY_PORT = 7788 + PORT_OFFSET;
 const MEMBERS_RELAY = `ws://localhost:${MEMBERS_RELAY_PORT}`;
 /** だれも待っていないリレー（届かない DM 用リレーのまね） */
-const DEAD_RELAY = "ws://localhost:7799";
+const DEAD_RELAY = `ws://localhost:${7799 + PORT_OFFSET}`;
 /** つながるけれど何も返さないリレー（公開リレーによくある、返事の遅いリレーのまね） */
-const SILENT_RELAY_PORT = 7786;
+const SILENT_RELAY_PORT = 7786 + PORT_OFFSET;
 const SILENT_RELAY = `ws://localhost:${SILENT_RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
@@ -5215,8 +5217,8 @@ if (process.env.TOUR) {
     fs.mkdirSync(dir, { recursive: true });
     const me = user("見回りの人");
     const friend = user("のろし友だち");
-    await publish(me, { kind: 0, content: JSON.stringify({ name: "ましゅ〜", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com" }) });
-    await profile(friend);
+    await publish(me, { kind: 0, content: JSON.stringify({ name: "ましゅ〜", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
+    await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: friend.name, picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
     await contacts(me, [friend]);
     for (let i = 0; i < 6; i++) await note(friend, `のろしの投稿 ${i + 1}：今日は丘の上から合図を送ります #noroshi`, 60 * (i + 1));
     const first = await note(me, "はじめての投稿です。よろしくお願いします", 30);
