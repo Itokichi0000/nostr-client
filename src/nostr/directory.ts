@@ -1,10 +1,13 @@
 // 人の名前から探すための名簿。フォローしている人のプロフィール（kind 0）をまとめて読み込み、
 // NDK のプロフィール置き場（useUserProfilesStore）に入れておく。メンションの候補・検索・DM の宛先選びに使う
-import { NDKKind, NDKSubscriptionCacheUsage, profileFromEvent, type NDKUserProfile } from "@nostr-dev-kit/ndk";
+import { NDKKind, NDKRelaySet, NDKSubscriptionCacheUsage, profileFromEvent, type NDKSubscription, type NDKUserProfile } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect } from "react";
 
+import { METADATA_RELAYS } from "@/config/relays";
 import { cleanName } from "@/lib/format";
+import { onMemoryPressure } from "@/lib/memoryTrim";
+import { usePrefs } from "@/lib/prefs";
 
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
@@ -13,6 +16,39 @@ const CHUNK = 400;
 const requested = new Set<string>();
 /** 読み込んだプロフィールの作成時刻（古いものが後から届いても上書きしない） */
 const seenAt = new Map<string, number>();
+/** requested・seenAt に覚えておく人数（一日じゅう使っても増え続けないように。古いものから忘れる。忘れても置き場の名前は残る） */
+const MAX_TRACKED = 10_000;
+/** 1 回の問い合わせを、返事がそろわなくても閉じる時間 */
+const QUERY_TIMEOUT_MS = 15_000;
+
+/**
+ * 読み込めなかった人（問い合わせが終わってもプロフィールが届かなかった人）。間をあけて、索引のリレー
+ * （purplepag.es など）にも聞き直す。前は 1 回きりで、起動直後に通信が不安定だと、その人はずっと npub のままだった
+ * （Amethyst も、プロフィールが見つからなければ索引のリレーへ広げて聞き直す：UserWatcherSubAssembler.kt）
+ */
+const missing = new Map<string, { tries: number; at: number }>();
+const RETRY_MS = [15_000, 60_000, 5 * 60_000];
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function markRequested(pubkey: string) {
+  requested.delete(pubkey);
+  requested.add(pubkey);
+  if (requested.size > MAX_TRACKED) requested.delete(requested.values().next().value as string);
+}
+
+function markSeen(pubkey: string, at: number) {
+  seenAt.delete(pubkey);
+  seenAt.set(pubkey, at);
+  if (seenAt.size > MAX_TRACKED) seenAt.delete(seenAt.keys().next().value as string);
+  missing.delete(pubkey);
+}
+
+// メモリが足りないときは、覚えている人数を減らす（読み込んだ名前は NDK の置き場に残る）
+onMemoryPressure((level) => {
+  const keep = level === "hard" ? 1000 : 5000;
+  while (requested.size > keep) requested.delete(requested.values().next().value as string);
+  while (seenAt.size > keep) seenAt.delete(seenAt.keys().next().value as string);
+});
 
 /**
  * 届いたプロフィールは、まとめて置き場に入れる。置き場は 1 件入れるたびに全員分の Map を作り直すので、
@@ -39,37 +75,109 @@ function flushProfiles() {
   });
 }
 
-/** まだ読み込んでいない人のプロフィールを取りに行く（同じ人は 1 回だけ） */
+/** まだ読み込んでいない人のプロフィールを取りに行く（同じ人は 1 回だけ。見つからなかった人は、あとで聞き直す） */
 export function preloadProfiles(pubkeys: Iterable<string>) {
   const fresh = [...pubkeys].filter((p) => !requested.has(p));
   if (fresh.length === 0) return;
-  fresh.forEach((p) => requested.add(p));
-  for (let i = 0; i < fresh.length; i += CHUNK) {
-    ndk.subscribe(
-      { kinds: [NDKKind.Metadata], authors: fresh.slice(i, i + CHUNK) },
-      {
-        closeOnEose: true,
-        groupable: false,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (event) => {
-          const at = event.created_at ?? 0;
-          if (at < (seenAt.get(event.pubkey) ?? 0)) return;
-          // NDK は署名を確かめる前に渡してくるので、確かめてから名簿に入れる
-          // （偽のプロフィールで名前・アイコン・Lightning アドレスを差し替えさせない）
-          void verified(event).then((ok) => {
+  fresh.forEach(markRequested);
+  for (let i = 0; i < fresh.length; i += CHUNK) queryProfiles(fresh.slice(i, i + CHUNK));
+}
+
+/** プロフィールを聞く。relaySet：聞き直すときの索引のリレー（なければ、ふだんのリレーとアウトボックス） */
+function queryProfiles(authors: string[], relaySet?: NDKRelaySet) {
+  const checks: Promise<unknown>[] = [];
+  let done = false;
+  // 端末のキャッシュだけで全部見つかると、NDK は subscribe の中で（返す前に）EOSE を知らせることがある
+  let sub: NDKSubscription | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  sub = ndk.subscribe(
+    { kinds: [NDKKind.Metadata], authors },
+    {
+      closeOnEose: true,
+      groupable: false,
+      // 聞き直すときは端末のキャッシュを読み直さない（1 回目に読んである）
+      cacheUsage: relaySet ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL,
+      relaySet,
+      onEvent: (event) => {
+        const at = event.created_at ?? 0;
+        if (at < (seenAt.get(event.pubkey) ?? 0)) return;
+        // NDK は署名を確かめる前に渡してくるので、確かめてから名簿に入れる
+        // （偽のプロフィールで名前・アイコン・Lightning アドレスを差し替えさせない）
+        checks.push(
+          verified(event).then((ok) => {
             if (!ok || at < (seenAt.get(event.pubkey) ?? 0)) return;
-            seenAt.set(event.pubkey, at);
+            markSeen(event.pubkey, at);
             try {
               pendingProfiles.set(event.pubkey, profileFromEvent(event));
               if (!profileTimer) profileTimer = setTimeout(flushProfiles, PROFILE_FLUSH_MS);
             } catch {
               // 壊れたプロフィールは無視する
             }
-          });
-        },
+          }),
+        );
       },
-    );
+      onEose: () => finish(),
+    },
+  );
+  if (done) sub.stop();
+  else timer = setTimeout(() => finish(), QUERY_TIMEOUT_MS);
+  function finish() {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    sub?.stop();
+    // 署名を確かめ終わってから、届かなかった人を数える
+    void Promise.allSettled(checks).then(() => noteMissing(authors));
   }
+}
+
+/** 届かなかった人を、間をあけて聞き直す予定に入れる（3 回まで） */
+function noteMissing(authors: string[]) {
+  const profiles = useUserProfilesStore.getState().profiles;
+  const now = Date.now();
+  for (const pk of authors) {
+    if (seenAt.has(pk) || profiles.has(pk) || pendingProfiles.has(pk)) {
+      missing.delete(pk);
+      continue;
+    }
+    const tries = missing.get(pk)?.tries ?? 0;
+    // あきらめた人も覚えておく（また聞き直さない）。数が増えすぎたら古いものから忘れる
+    missing.delete(pk);
+    missing.set(pk, { tries: tries + 1, at: tries < RETRY_MS.length ? now + RETRY_MS[tries] : Infinity });
+    if (missing.size > MAX_TRACKED) missing.delete(missing.keys().next().value as string);
+  }
+  scheduleRetry();
+}
+
+function scheduleRetry() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  let next = Infinity;
+  for (const m of missing.values()) next = Math.min(next, m.at);
+  if (!Number.isFinite(next)) return;
+  retryTimer = setTimeout(retryMissing, Math.max(1000, next - Date.now()));
+}
+
+/** 聞き直す先：索引のリレーと、ふだんのリレー（開発用のテストリレーのときは、テストリレーだけ） */
+function retryRelaySet(): NDKRelaySet | undefined {
+  if (usePrefs.getState().relayMode === "dev") return undefined;
+  const urls = [...new Set([...METADATA_RELAYS, ...(ndk.explicitRelayUrls ?? [])])];
+  return urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+}
+
+function retryMissing() {
+  retryTimer = null;
+  const now = Date.now();
+  const due: string[] = [];
+  for (const [pk, m] of missing) {
+    if (m.at > now) continue;
+    // 聞いているあいだは、もう一度は予定に入れない（終わったら noteMissing が次を決める）
+    m.at = Infinity;
+    due.push(pk);
+  }
+  const relaySet = due.length > 0 ? retryRelaySet() : undefined;
+  for (let i = 0; i < due.length; i += CHUNK) queryProfiles(due.slice(i, i + CHUNK), relaySet);
+  scheduleRetry();
 }
 
 /**

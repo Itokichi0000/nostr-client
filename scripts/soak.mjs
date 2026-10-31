@@ -26,8 +26,10 @@ const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(
 const IDLE = process.argv.includes("--idle");
 /** --plaza：ホームを「広場」（アバターと吹き出し）にして動かす */
 const PLAZA = process.argv.includes("--plaza");
-const RELAY_PORT = 7781;
-const WEB_PORT = 8783;
+/** E2E_PORT_OFFSET=900 などで、ポートをまとめてずらす（scripts/e2e/run.mjs と同じ。その e2e で作った .e2e-dist をそのまま使う） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const RELAY_PORT = 7781 + PORT_OFFSET;
+const WEB_PORT = 8783 + PORT_OFFSET;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const MINUTES = Number(process.argv.find((a) => a.startsWith("--minutes="))?.slice(10) ?? 6);

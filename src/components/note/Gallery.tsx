@@ -17,13 +17,87 @@ import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { TapToLoad, useTapToLoad } from "@/components/media/TapToLoad";
+import { onMemoryPressure } from "@/lib/memoryTrim";
 
 export type Img = { url: string; meta?: ImageMeta };
 
-/** 一度わかった縦横比を覚えておく（一覧で行が使い回されても高さがぶれないように） */
+/** 一度わかった縦横比を覚えておく（一覧で行が使い回されても高さがぶれないように）。新しく覚えたものから MAX_RATIOS 件 */
 const ratios = new Map<string, number>();
-/** 読み込めなかった画像（行が使い回されても、大きな空の枠を出し直さないように） */
+/** 読み込めなかった画像（行が使い回されても、大きな空の枠を出し直さないように）。新しいものから MAX_FAILED 件 */
 const failedUrls = new Set<string>();
+/** 一日じゅう使っても増え続けないように（前は上限がなかった） */
+const MAX_RATIOS = 3000;
+const MAX_FAILED = 500;
+
+function setRatio(url: string, r: number) {
+  ratios.delete(url);
+  ratios.set(url, r);
+  if (ratios.size > MAX_RATIOS) ratios.delete(ratios.keys().next().value as string);
+}
+
+function markFailed(url: string) {
+  failedUrls.add(url);
+  if (failedUrls.size > MAX_FAILED) failedUrls.delete(failedUrls.values().next().value as string);
+}
+
+/** 先に読んでおく・大きさを調べている画像（同じものを何度も読まない） */
+const warmed = new Set<string>();
+const MAX_WARMED = 500;
+
+function markWarmed(url: string): boolean {
+  if (warmed.has(url) || failedUrls.has(url)) return false;
+  warmed.add(url);
+  if (warmed.size > MAX_WARMED) warmed.delete(warmed.values().next().value as string);
+  return true;
+}
+
+// メモリが足りないときは、覚えている縦横比を減らす（大きさのわかる画像は、また読めばわかる）
+onMemoryPressure((level) => {
+  const keep = level === "hard" ? 300 : 1500;
+  while (ratios.size > keep) ratios.delete(ratios.keys().next().value as string);
+  warmed.clear();
+  // 画面に出していない画像の、メモリの中の写しも捨てる（iPhone・Android。ディスクのキャッシュは残る）
+  if (level === "hard") Image.clearMemoryCache().catch(() => {});
+});
+
+/**
+ * 次に出てくる行の画像を先に読んでおく（Amethyst も、画面の少し先の画像を先に読む：PrefetchFeedMedia.kt）。
+ * measure：大きさ（縦横比）も先に調べる。大きさのタグ（imeta の dim）がない画像は、読み終わるまで 16:9 の枠で出し、
+ * 読めてから高さが変わって行が跳ねていた。先に調べておけば、はじめから正しい高さで出る
+ */
+export function warmImages(images: Img[], measure: boolean) {
+  const plain: string[] = [];
+  for (const img of images) {
+    if (!/^https?:\/\//i.test(img.url) || !markWarmed(img.url)) continue;
+    if (!measure || knownRatio(img)) {
+      plain.push(img.url);
+      continue;
+    }
+    learnRatio(img.url);
+  }
+  if (plain.length > 0) Image.prefetch(plain, "memory-disk").catch(() => {});
+}
+
+function learnRatio(url: string) {
+  if (Platform.OS === "web") {
+    // ブラウザの画像として読む（fetch で読むと、ほかのサイトの画像は CORS で読めない）。読んだものはブラウザが覚えている
+    if (typeof window === "undefined" || typeof window.Image !== "function") return;
+    const el = new window.Image();
+    el.decoding = "async";
+    el.onload = () => {
+      if (el.naturalWidth > 0 && el.naturalHeight > 0) setRatio(url, el.naturalWidth / el.naturalHeight);
+    };
+    el.src = url;
+    return;
+  }
+  // 小さく読んで大きさだけを知る（元の画像は expo-image のキャッシュに入るので、行が出るときはすぐ出る）
+  Image.loadAsync(url, { maxWidth: 64 })
+    .then((ref) => {
+      if (ref.width > 0 && ref.height > 0) setRatio(url, ref.width / ref.height);
+      ref.release?.();
+    })
+    .catch(() => {});
+}
 const DEFAULT_RATIO = 16 / 9;
 /** 縦長の画像はこれより縦に伸ばさない（一覧が画像で埋まらないように。4:5 までは全体を見せる） */
 const MIN_RATIO = 0.8;
@@ -107,12 +181,12 @@ function Tile({
             const { width, height } = e.source;
             if (width > 0 && height > 0) {
               const r = width / height;
-              ratios.set(img.url, r);
+              setRatio(img.url, r);
               onRatio?.(r);
             }
           }}
           onError={() => {
-            failedUrls.add(img.url);
+            markFailed(img.url);
             setFailed(true);
           }}
         />

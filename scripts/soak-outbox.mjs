@@ -18,21 +18,24 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip17, nip44 } f
 import WebSocket from "ws";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DIST = path.join(ROOT, ".soak-outbox-dist");
+/** SOAK_DIST：ほかの場所に作った Web 版で動かす（直す前と後を同じ条件で比べるとき） */
+const DIST = process.env.SOAK_DIST ? path.resolve(process.env.SOAK_DIST) : path.join(ROOT, ".soak-outbox-dist");
+/** E2E_PORT_OFFSET=900 などで、ポートをまとめてずらす（ほかの確認と同時に動かすとき。Web 版も同じずらし方で作る） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
 const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(10);
 const IDLE = process.argv.includes("--idle");
 const MINUTES = Number(process.argv.find((a) => a.startsWith("--minutes="))?.slice(10) ?? 6);
 const FOLLOWS = Number(process.argv.find((a) => a.startsWith("--follows="))?.slice(10) ?? 150);
 const SAMPLE_MS = 30_000;
-const WEB_PORT = 8784;
+const WEB_PORT = 8784 + PORT_OFFSET;
 const BASE = `http://localhost:${WEB_PORT}`;
-const INDEX = "ws://localhost:7790";
+const INDEX = `ws://localhost:${7790 + PORT_OFFSET}`;
 /** --relays=30：書き込みリレーの数（公開リレーでは、フォローが多いほどつなぐリレーが増える） */
 const RELAYS = Number(process.argv.find((a) => a.startsWith("--relays="))?.slice(9) ?? 10);
 /** --rate=5：届くものの量を何倍にするか（日本語圏の公開リレーは、反応がとても多い） */
 const RATE = Number(process.argv.find((a) => a.startsWith("--rate="))?.slice(7) ?? 1);
-const WRITE = Array.from({ length: RELAYS }, (_, i) => `ws://localhost:${7801 + i}`);
-const DEAD = "ws://localhost:7899";
+const WRITE = Array.from({ length: RELAYS }, (_, i) => `ws://localhost:${7801 + PORT_OFFSET + i}`);
+const DEAD = `ws://localhost:${7899 + PORT_OFFSET}`;
 
 const log = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

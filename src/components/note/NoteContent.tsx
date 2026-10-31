@@ -11,8 +11,6 @@ import {
   firstLink,
   invoiceMsat,
   invoiceSats,
-  parseContent,
-  toBlocks,
   truncateBlocks,
   type Block,
   type InlineSegment,
@@ -40,6 +38,7 @@ import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { blocksOf, truncatedOf } from "@/lib/parseCache";
 import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
@@ -413,13 +412,12 @@ const PlainNoteContent = memo(function NoteContent({
   const kind = event.kind;
   // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
   const kindMedia = isPictureKind(kind) || isVideoKind(kind);
-  const all = useMemo(
-    () => withoutKindMedia(toBlocks(parseContent(event.content, event.tags)), { kind, tags: event.tags }),
-    [event.content, event.tags, kind],
-  );
+  // 解析した本文は投稿の id ごとに覚えておく（一覧の行が使い回されるたびに解析し直さない。lib/parseCache.ts）。覚えたかたまりは書き換えない
+  const all = useMemo(() => (kindMedia ? withoutKindMedia(blocksOf(event), { kind, tags: event.tags }) : blocksOf(event)), [event, kind, kindMedia]);
   const { blocks, truncated } = useMemo(
-    () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
-    [all, collapse, expanded],
+    // 写真・動画の投稿は本文の上のカードと重ならないよう、カードに出した分を除いたものから切る（覚えたものは使わない）
+    () => (collapse && !expanded ? (kindMedia ? truncateBlocks(all) : truncatedOf(event)) : { blocks: all, truncated: false }),
+    [all, collapse, expanded, event, kindMedia],
   );
 
   // 閲覧注意（Misskey の CW と同じ形）：注意書きと「もっと見る（N 文字・画像）」。開いたあとは「隠す」
