@@ -2493,6 +2493,100 @@ test("グループ DM：作って送ると参加者全員に届き、届いた�
   return page;
 });
 
+/** グループ（me・a・b）の中身（rumor）を、送った人から me に届ける。届けた rumor（id つき）を返す */
+let groupClock = 0;
+async function groupSay(from, others, content, extra = []) {
+  const tags = [...others.filter((u) => u.pk !== from.pk).map((u) => ["p", u.pk]), ["subject", "週末の会"], ...extra];
+  // 届いた順に並ぶよう、1 秒ずつ進める（はじめて開いたときより後の時刻にして、未読にする）
+  groupClock = Math.max(groupClock + 1, now() + 2);
+  const rumor = { kind: 14, content, created_at: groupClock, tags };
+  const me = others.find((u) => u.name.endsWith("-me"));
+  const wrap = nip59.wrapEvent(rumor, from.sk, me.pk);
+  await sendRaw(wrap);
+  return nip59.unwrapEvent(wrap, me.sk);
+}
+
+test("グループ DM（LINE・Discord のような機能）：投票・メンション・編集・送信取消・アナウンス・アイコン・呼び名。他人のメッセージは取り消せない", async () => {
+  const me = user("e2e-gx-me");
+  const a = user("e2e-gx-a");
+  const b = user("e2e-gx-b");
+  for (const u of [me, a, b]) await profile(u);
+  const all = [me, a, b];
+  // はじめて読み込むときは、それまでの DM を既読として始めるので、開いてから届ける
+  const page = await open(me);
+  await page.goto(`${BASE}/dm`);
+  await sleep(1500);
+  const first = await groupSay(a, all, "みんなで決めよう");
+  const poll = await groupSay(a, all, "📊 いつにする？\n1. 土曜\n2. 日曜", [["noroshi-poll", "いつにする？", "single"], ["noroshi-option", "土曜"], ["noroshi-option", "日曜"]]);
+  await groupSay(b, all, "📊 「日曜」に投票しました", [["noroshi-vote", poll.id, "1"]]);
+  await groupSay(a, all, `nostr:${nip19.npubEncode(me.pk)} 見てね`);
+  // b が a のメッセージを取り消そう・書き換えようとしても効かない
+  await groupSay(b, all, "メッセージの送信を取り消しました", [["noroshi-unsend", first.id]]);
+  await groupSay(b, all, "のっとり", [["noroshi-edit", first.id]]);
+  await groupSay(a, all, "このグループでの呼び名を「あーちゃん」にしました", [["noroshi-nick", "あーちゃん"]]);
+  await until(() => visible(page, "週末の会"), "グループが一覧に出ない", 15_000);
+  // 一覧に、メンションの印
+  await until(async () => (await page.getByLabel(/^週末の会.*あなたへのメンションあり/).count()) > 0, "一覧にメンションの印が出ない");
+  await page.getByText("週末の会").first().click();
+  await until(() => visible(page, "あなたへのメンションがあります"), "メンションへ移る帯が出ない", 15_000);
+  // 他人の送信取消・編集は効かない
+  await until(() => visible(page, "みんなで決めよう"), "他人の送信取消で、ほかの人のメッセージが消えた");
+  if (await visible(page, "のっとり")) throw new Error("他人の編集が、ほかの人のメッセージを書き換えた（または裏の知らせが吹き出しに出た）");
+  if (await visible(page, "e2e-gx-b がメッセージの送信を取り消しました")) throw new Error("ほかの人のメッセージを指した送信取消の知らせが出ている");
+  // 呼び名
+  await until(() => visible(page, /呼び名を「あーちゃん」にしました/), "呼び名の知らせが出ない");
+  // 投票：b の答えが数に入り、押すと自分の答えを送る
+  await until(async () => (await page.getByLabel(/^日曜、1 票/).count()) > 0, "投票のカードに、ほかの人の答えが数えられていない");
+  await page.getByLabel(/^土曜、0 票/).first().click();
+  await until(
+    async () => (await rumorsFor(a, (r) => r.tags.some((t) => t[0] === "noroshi-vote" && t[1] === poll.id && t[2] === "0"))).length > 0,
+    "投票の答えが参加者に届かない",
+    20_000,
+  );
+  await until(async () => (await page.getByLabel(/^土曜、1 票、選んでいます/).count()) > 0, "自分の答えが数に入らない");
+  // メンション：「@」で参加者の候補、選ぶと nostr:npub… で送る
+  const box = page.getByLabel("メッセージ", { exact: true });
+  await box.fill("@e2e-gx");
+  await page.getByLabel("@e2e-gx-b を入れる").click();
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    async () => (await rumorsFor(a, (r) => r.content.includes(`nostr:${nip19.npubEncode(b.pk)}`))).length > 0,
+    "メンションが nostr:npub… で送られない",
+    20_000,
+  );
+  // 編集：自分のメッセージを書き直す
+  await box.fill("まちがい");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "まちがい"), "送ったメッセージが出ない");
+  await page.getByLabel(/：まちがい$/).first().click({ delay: 700 });
+  await page.getByText("編集", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "メッセージを編集中"), "編集の帯が出ない");
+  await box.fill("なおした");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(async () => (await visible(page, "なおした")) && (await visible(page, "編集済み")), "書き直した文と「編集済み」が出ない");
+  if (await visible(page, "まちがい")) throw new Error("書き直したあとも、前の文が出ている");
+  await until(async () => (await rumorsFor(a, (r) => r.content === "なおした" && r.tags.some((t) => t[0] === "noroshi-edit"))).length > 0, "編集が参加者に届かない", 20_000);
+  // 送信取消
+  await page.getByLabel(/：なおした$/).first().click({ delay: 700 });
+  await page.getByText("送信を取り消す", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /がメッセージの送信を取り消しました/), "送信取消の知らせが出ない");
+  await until(async () => !(await visible(page, "なおした")), "取り消したメッセージが消えない");
+  // アナウンス
+  await page.getByLabel(/：みんなで決めよう$/).first().click({ delay: 700 });
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("アナウンスする（みんなの上に出す）", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel(/^アナウンス：みんなで決めよう/).count()) > 0, "アナウンスの帯が出ない");
+  await until(async () => (await rumorsFor(a, (r) => r.tags.some((t) => t[0] === "noroshi-announce" && t[1] === first.id))).length > 0, "アナウンスが参加者に届かない", 20_000);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "group-chat.png") });
+  // グループの設定：アイコン
+  await page.getByLabel("グループの設定").first().click();
+  await page.getByLabel("アイコン 🔥").click();
+  await until(async () => (await rumorsFor(a, (r) => r.tags.some((t) => t[0] === "noroshi-icon" && t[1] === "🔥"))).length > 0, "アイコンが参加者に届かない", 20_000);
+  await until(async () => (await page.getByLabel("グループのアイコン 🔥").count()) > 0, "グループのアイコンが変わらない");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "group-settings.png") });
+  return page;
+});
+
 test("DM：吹き出しの長押しで返信でき、相手のリアクションが吹き出しの下に出る", async () => {
   const me = user("e2e-dmrr-me");
   const friend = user("e2e-dmrr-friend");
@@ -2597,6 +2691,7 @@ test("DM：ふつうのメッセージアプリと同じく、ダブルタップ
   await until(async () => (await rumorsFor(other, (r) => r.kind === 14 && r.content === "ダブルタップしてね")).length > 0, "転送したメッセージが、ほかの会話の相手に届かない", 15_000);
   // 長押し → 自分の画面から消す（確かめてから）。開き直しても出ない
   await page.getByLabel(/：これは消すもの$/).first().click({ delay: 700 });
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("自分の画面から消す", { exact: true }).filter({ visible: true }).first().click();
   await until(async () => page.dialogs.some((d) => d.includes("自分の画面から消しますか")), "消す前に確かめていない");
   await until(async () => !(await visible(page, "これは消すもの")), "消したメッセージが残っている");
@@ -2681,7 +2776,8 @@ test("DM：開くと「ここから未読」の線が出て、メッセージを
   await until(() => visible(page, "ここから未読"), "「ここから未読」の線が出ない");
   // 長押し →「会話の上に固定」
   await page.getByLabel(/：待ち合わせは駅の北口で$/).first().click({ delay: 700 });
-  await page.getByText("会話の上に固定", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("会話の上に固定（自分だけ）", { exact: true }).filter({ visible: true }).first().click();
   await until(() => visible(page, "固定したメッセージ"), "固定したメッセージが上に出ない");
   await page.reload();
   await until(() => visible(page, "固定したメッセージ"), "開き直すと固定が消えている", 15_000);
@@ -3011,6 +3107,7 @@ test("DM：スターを付けたメッセージが一覧に並び、押すとそ
   await page.goto(`${BASE}/dm/${friend.pk}`);
   await until(() => visible(page, "集合は改札の前"), "DM が出ない", 15_000);
   await page.getByLabel(/：集合は改札の前$/).first().click({ delay: 700 });
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("スターを付ける", { exact: true }).filter({ visible: true }).first().click();
   await page.goto(`${BASE}/dm`);
   await page.getByLabel("スター付きのメッセージ").click();
