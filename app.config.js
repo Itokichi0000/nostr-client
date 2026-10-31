@@ -86,7 +86,9 @@ function buildId() {
 }
 
 module.exports = ({ config }) => {
-  const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL;
+  // NOROSHI_NO_PUSH=1（eas.json の production.env）のときは、.env に URL があっても権限を外す。
+  // EAS Build は手元（.env を読む）とサーバー（.env がない）で中身の型（fingerprint）を比べるので、手元の .env で型が変わると止まる
+  const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL && process.env.NOROSHI_NO_PUSH !== "1";
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
   const androidPackage = process.env.ANDROID_PACKAGE || config.android?.package;
 

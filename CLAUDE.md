@@ -1941,6 +1941,8 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 同じ不具合を作らないための決まり：
 
 - `eas.json` の env に空の値（`""`）を書かない。`npm run testflight:check` が × にする
+- 手元の `.env` の値でネイティブの設定（`app.config.js` が読むもの）を変えない。EAS Build は手元（`.env` を読む）とサーバー（`.env` がない）で中身の型を比べ、違うと「Configure expo-updates」で止まる（2026-10-31、`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` でプッシュの権限が入り、ビルドが止まった）。本番では `eas.json` の `NOROSHI_NO_PUSH=1` でプッシュの権限を外す。`npm run testflight:check` が手元とサーバーの型を比べる
+- App Store Connect のアプリの番号（`ascAppId`）は 6829104064（`eas.json` の `submit.production.ios`）
 - workflow の更新の job（`update_ios` の `env`）と、ビルドの設定（`eas.json` の `production.env`）・`scripts/eas-update.mjs` の env は合わせる。ネイティブの設定に効く値（`app.config.js` が読むもの）を片方にだけ足すと、型が食い違って更新が届かない（毎回ビルドになる）か、違う設定の JavaScript が届く
 - workflow の job の if で `inputs.…` を使うときは、push のとき（inputs がない）でも正しく決まる書き方にする
 - 確かめたこと：`npx eas-cli@latest workflow:validate`（eas.json の誤りで止まったので直した。そのあとは EAS へのログインが要り、作業環境では最後まで確かめられていない）、js-yaml で読めること、fingerprint がビルド（EAS_BUILD_GIT_COMMIT_HASH）・更新（EXPO_PUBLIC_BUILD_ID）・前の eas.json で同じこと、`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run testflight:check -- --quick`

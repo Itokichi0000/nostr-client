@@ -105,6 +105,38 @@ else
     "push で動く TestFlight への送信は、聞き返せないのでこれが要る。App Store Connect → Noroshi → App 情報 の「Apple ID」（数字）を書く（README 3 章）",
   );
 
+// ─── 手元とサーバーで中身の型が同じか ─────────────────────────
+
+// EAS Build は、手元（.env を読む）で計った型と、サーバー（.env がない）で計った型を比べ、違うと
+// 「Configure expo-updates」で止まる。.env の値（通知サーバーの URL など）でネイティブの設定が変わらないかを見る
+heading("手元とサーバーで中身の型（fingerprint）が同じか");
+{
+  const dotenv = {};
+  const envFile = path.join(ROOT, ".env");
+  if (fs.existsSync(envFile))
+    for (const line of fs.readFileSync(envFile, "utf8").split("\n")) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (m) dotenv[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+    }
+  const hashWith = (extra) => {
+    const r = spawnSync("npx", ["expo-updates", "fingerprint:generate", "--platform", "ios"], {
+      cwd: ROOT,
+      env: { ...process.env, ...extra, EXPO_NO_DOTENV: "1" },
+      encoding: "utf8",
+    });
+    try {
+      return JSON.parse(r.stdout).hash;
+    } catch {
+      return null;
+    }
+  };
+  const local = hashWith({ ...dotenv, ...productionEnv });
+  const server = hashWith({ ...productionEnv });
+  if (!local || !server) warn("型を計れませんでした", "npx expo-updates fingerprint:generate --platform ios を実行して、エラーを見る");
+  else if (local === server) ok(`同じ（${server.slice(0, 10)}）`);
+  else ng("手元の .env で型が変わります（EAS Build の「Configure expo-updates」で止まる）", "ネイティブの設定に効く値を .env から外すか、eas.json の production.env で上書きする");
+}
+
 // ─── 利用規約・プライバシーポリシー ─────────────────────────
 
 heading("利用規約・プライバシーポリシー");

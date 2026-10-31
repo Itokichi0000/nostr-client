@@ -298,7 +298,7 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 
    `production` →（Apple ID でログイン）→「App Store Connect: Manage your API Key」→「Set up your project to use an API Key for EAS Submit」を選びます。`npm run testflight` のはじめに API キーを作っていれば、もう入っています
 
-3. **アプリの番号を eas.json に書く**：App Store Connect →「アプリ」→ Noroshi →「App 情報」の「Apple ID」（10 桁ほどの数字）を、`eas.json` の `submit.production` に書いてコミットします
+3. **アプリの番号を eas.json に書く**（Noroshi は書き込み済み：6829104064）：App Store Connect →「アプリ」→ Noroshi →「App 情報」の「Apple ID」（10 桁ほどの数字）を、`eas.json` の `submit.production` に書いてコミットします
 
    ```json
    "submit": {
@@ -345,6 +345,7 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 | TestFlight に「輸出コンプライアンス情報がありません」 | 「いいえ（標準の暗号化だけ）」を選ぶ |
 | 証明書・プロファイルのエラー | `npx eas-cli@latest credentials` で iOS → production を選び、作り直す |
 | 審査で「ガイドライン 1.2」と言われた | 上の表のどれが足りないと言われたかを知らせてほしい |
+| ビルドが「Configure expo-updates」で止まる（Unknown error） | 手元の `.env` の値で、手元とサーバーの中身の型が違っている。`npm run testflight:check` の「手元とサーバーで中身の型が同じか」を見る（通知サーバーの URL は `eas.json` の `NOROSHI_NO_PUSH=1` で本番から外している） |
 | `"build.production.env.…" is not allowed to be empty` | `eas.json` の `production.env` に空の値がある。その行を消す（新しい eas-cli は空の値を断る） |
 | Workflows の「TestFlight に送る」で `App Store Connect API Keys cannot be set up in --non-interactive mode` | 上の「準備」の 2（API キー）をする |
 | Workflows の「TestFlight に送る」で `ascAppId` が要ると言われる | 上の「準備」の 3（`eas.json` の `ascAppId`） |

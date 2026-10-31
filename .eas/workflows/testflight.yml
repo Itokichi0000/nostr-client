@@ -91,6 +91,7 @@ jobs:
     env:
       # eas.json の production.env と同じ（scripts/eas-update.mjs と同じく、本番の設定で束ねる）
       EXPO_PUBLIC_RELAY_MODE: public
+      NOROSHI_NO_PUSH: '1'
       # 設定 → アプリの情報 の「build」に出す（どの更新が入っているかを見分ける）
       EXPO_PUBLIC_BUILD_ID: "${{ substring(github.sha || 'manual', 0, 7) }} · 更新"
     params:
