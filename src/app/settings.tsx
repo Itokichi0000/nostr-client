@@ -61,6 +61,10 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
+// Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
+import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
+import { forgetMuteSync } from "@/nostr/muteSync";
+import { forgetPrivateTags } from "@/nostr/privateTags";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
@@ -256,10 +260,12 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "alerts", title: "通知の出し方", icon: "clock", hint: "おやすみ時間・フォロー中だけ・切った会話" },
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
+  { id: "lists", title: "ブックマークとリスト", icon: "bookmark", hint: "非公開のブックマーク・人のリスト" },
   { id: "safety", title: "安全（スパム・荒らし対策）", icon: "shield", hint: "知らない人・スパム・通報・籠城モード" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
   { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
+  { id: "searchRelays", title: "検索のリレー（kind 10007）", icon: "search", hint: "さがす・キーワード通知に使うリレー" },
   { id: "upload", title: "画像・動画のアップロード（Blossom）", icon: "image", hint: "写真・動画を置くサーバー" },
   { id: "perf", title: "重さの記録", icon: "sliders", hint: "重いと感じたときに送る記録", heading: "そのほか" },
   { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境・利用規約" },
@@ -522,6 +528,8 @@ export default function SettingsScreen() {
           forgetPersonNotes(pubkey);
           forgetMeetings(pubkey);
           forgetReminders(pubkey);
+          forgetMuteSync(pubkey);
+          forgetPrivateTags(pubkey);
           // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
           await NDKBiometricKeySigner.forget(pubkey);
           forgetRemoteSigner(pubkey);
@@ -550,6 +558,8 @@ export default function SettingsScreen() {
             forgetPersonNotes(me);
             forgetMeetings(me);
             forgetReminders(me);
+            forgetMuteSync(me);
+            forgetPrivateTags(me);
             // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
             await NDKBiometricKeySigner.forget(me);
             forgetRemoteSigner(me);
@@ -990,6 +1000,9 @@ export default function SettingsScreen() {
             </Group>
             ) : null}
 
+            {show("mute") ? <MuteSyncSettings /> : null}
+            {show("lists") ? <ListsSettings /> : null}
+
             {show("safety") ? <SafetySettings /> : null}
 
             {show("relays") ? (
@@ -1098,6 +1111,8 @@ export default function SettingsScreen() {
             </Group>
             ) : null}
 
+            {show("searchRelays") ? <SearchRelaySettings /> : null}
+
             {show("push") ? (
             <Group title="プッシュ通知" icon="bell">
               {pushConfigured() ? (
@@ -1137,6 +1152,8 @@ export default function SettingsScreen() {
               </Note>
             </Group>
             ) : null}
+
+            {show("upload") ? <BlossomListSettings /> : null}
 
             {show("perf") ? (
             <Group title="重さの記録" icon="sliders">

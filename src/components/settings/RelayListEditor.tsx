@@ -24,6 +24,7 @@ export function RelayListEditor({
   canSign,
   onPublish,
   suggestions,
+  suggestedText,
 }: {
   initial: EditableRelay[];
   withMarkers: boolean;
@@ -34,6 +35,8 @@ export function RelayListEditor({
    * 一覧があるときは、入っていないおすすめを足すボタンを出す
    */
   suggestions?: string[];
+  /** おすすめを入れた形で始めたときに出す文（初めは DM 用リレーの文） */
+  suggestedText?: string;
 }) {
   const isConnected = useIsConnected();
   // 編集していないあいだはリレーから届いた一覧をそのまま見せる
@@ -86,7 +89,7 @@ export function RelayListEditor({
     <View className="gap-[8px]">
       {draft.length === 0 ? <Note>リレーが登録されていません。</Note> : null}
       {suggested && edited === null ? (
-        <Note tone="accent">まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。</Note>
+        <Note tone="accent">{suggestedText ?? "まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。"}</Note>
       ) : null}
       {draft.map((r, i) => (
         <RelayRow

@@ -1,17 +1,32 @@
 // 自分のリスト（NIP-51）：ピン留め（kind 10001）、ブックマーク（kind 10003）、絵文字（kind 10030 と、そこから参照する絵文字セット kind 30030）、
-// 参加しているコミュニティ（kind 10004、NIP-72）、フォローしているハッシュタグ（kind 10015）。
+// 参加しているコミュニティ（kind 10004、NIP-72）、フォローしているハッシュタグ（kind 10015）、検索のリレー（kind 10007、searchRelays.ts）、
+// 画像を置く Blossom サーバー（kind 10063、BUD-03。blossomList.ts）。
 // ログイン中は購読し続け、書き換えるときは最新のものを土台にタグを足し引きする（ほかのクライアントが書いた項目や、
-// content に入っている非公開の項目は消さない）
+// content に入っている非公開の項目は消さない）。ブックマークは、非公開の項目（自分あてに暗号化した content。privateTags.ts）も読み書きする
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { useMemo } from "react";
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+import { kv } from "@/lib/kv";
 
 import { ndk } from "./ndk";
+import { knownPrivateTags, onPrivateTagsSigner, openPrivateTags, PrivateTagsLockedError, rememberPrivateTags, sealPrivateTags, signerPubkey, type Tags } from "./privateTags";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
 
-const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList, NDKKind.CommunityList, NDKKind.InterestList] as const;
-type ListKind = (typeof LIST_KINDS)[number];
+const LIST_KINDS = [
+  NDKKind.PinList,
+  NDKKind.BookmarkList,
+  NDKKind.EmojiList,
+  NDKKind.CommunityList,
+  NDKKind.InterestList,
+  NDKKind.SearchRelayList,
+  NDKKind.BlossomList,
+] as const;
+export type ListKind = (typeof LIST_KINDS)[number];
+/** 非公開の項目も読むリスト */
+const PRIVATE_KINDS: ListKind[] = [NDKKind.BookmarkList];
 
 export type CustomEmoji = { shortcode: string; url: string };
 
@@ -20,11 +35,64 @@ type ListsState = {
   /** リレーから最初のひと通りが届いたか（届くまでは書き換えない） */
   ready: boolean;
   lists: Partial<Record<ListKind, NDKEvent>>;
+  /** 非公開の項目（開けたもの）。まだ開けていないリストは入っていない */
+  privateTags: Partial<Record<ListKind, Tags>>;
+  /** 非公開の項目をまだ開けていないリスト（署名者がない・断られた） */
+  privateLocked: Partial<Record<ListKind, boolean>>;
   /** 使える絵文字（自分の絵文字リストと、そこから参照している絵文字セット） */
   emojis: CustomEmoji[];
 };
 
-export const useMyLists = create<ListsState>()(() => ({ owner: null, ready: false, lists: {}, emojis: [] }));
+export const useMyLists = create<ListsState>()(() => ({ owner: null, ready: false, lists: {}, privateTags: {}, privateLocked: {}, emojis: [] }));
+
+/** リストの設定（この端末の中だけ）：ブックマークを、はじめから非公開にする */
+export const useListPrefs = create<{ bookmarkPrivate: boolean; setBookmarkPrivate: (on: boolean) => void }>()(
+  persist((set) => ({ bookmarkPrivate: false, setBookmarkPrivate: (bookmarkPrivate) => set({ bookmarkPrivate }) }), {
+    name: "noroshi.listPrefs",
+    storage: createJSONStorage(() => kv),
+    merge: (persisted, current) => ({ ...current, bookmarkPrivate: (persisted as { bookmarkPrivate?: unknown } | null)?.bookmarkPrivate === true }),
+  }),
+);
+
+/** リストの非公開の項目を開く（版ごとに 1 回。開けなければ、署名者ができたときにもう一度） */
+async function openListPrivate(owner: string, kind: ListKind, e: NDKEvent) {
+  try {
+    const tags = await openPrivateTags(owner, e);
+    if (useMyLists.getState().owner !== owner || useMyLists.getState().lists[kind]?.id !== e.id) return;
+    useMyLists.setState((s) => ({ privateTags: { ...s.privateTags, [kind]: tags }, privateLocked: { ...s.privateLocked, [kind]: false } }));
+  } catch (err) {
+    if (useMyLists.getState().lists[kind]?.id !== e.id) return;
+    useMyLists.setState((s) => ({ privateLocked: { ...s.privateLocked, [kind]: true } }));
+    if (!(err instanceof PrivateTagsLockedError)) console.warn("リストの非公開の項目を開けませんでした", err instanceof Error ? err.message : err);
+  }
+}
+
+/** 届いたリストの非公開の項目を読む（content が空なら、非公開の項目はない） */
+function takePrivate(owner: string, kind: ListKind, e: NDKEvent) {
+  if (!PRIVATE_KINDS.includes(kind)) return;
+  // 開いたことのある版（content が空なら []）は、すぐに使う（いったん消してから出し直さない）
+  const known = knownPrivateTags(owner, e);
+  if (known) {
+    useMyLists.setState((s) => ({ privateTags: { ...s.privateTags, [kind]: known }, privateLocked: { ...s.privateLocked, [kind]: false } }));
+    return;
+  }
+  useMyLists.setState((s) => {
+    const privateTags = { ...s.privateTags };
+    delete privateTags[kind];
+    return { privateTags, privateLocked: { ...s.privateLocked, [kind]: true } };
+  });
+  void openListPrivate(owner, kind, e);
+}
+
+// 署名者ができたら、開けていなかった非公開の項目を開く
+onPrivateTagsSigner(() => {
+  const { owner, lists, privateLocked } = useMyLists.getState();
+  if (!owner || signerPubkey() !== owner) return;
+  for (const kind of PRIVATE_KINDS) {
+    const e = lists[kind];
+    if (e && privateLocked[kind]) void openListPrivate(owner, kind, e);
+  }
+});
 
 let subs: NDKSubscription[] = [];
 const emojiSets = new Map<string, NDKEvent>();
@@ -67,7 +135,7 @@ function loadEmojiSets(list: NDKEvent) {
 export function startLists(owner: string) {
   if (useMyLists.getState().owner === owner && subs.length > 0) return;
   stopLists();
-  useMyLists.setState({ owner, ready: false, lists: {}, emojis: [] });
+  useMyLists.setState({ owner, ready: false, lists: {}, privateTags: {}, privateLocked: {}, emojis: [] });
   subs = [
     ndk.subscribe(
       { kinds: [...LIST_KINDS], authors: [owner] },
@@ -83,6 +151,7 @@ export function startLists(owner: string) {
             const prev = useMyLists.getState().lists[kind];
             if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
             useMyLists.setState((s) => ({ lists: { ...s.lists, [kind]: e } }));
+            takePrivate(owner, kind, e);
             if (kind === NDKKind.EmojiList) {
               rebuildEmojis();
               loadEmojiSets(e);
@@ -98,7 +167,7 @@ export function startLists(owner: string) {
 export function stopLists() {
   subs.forEach((s) => s.stop());
   subs = [];
-  useMyLists.setState({ owner: null, ready: false, lists: {}, emojis: [] });
+  useMyLists.setState({ owner: null, ready: false, lists: {}, privateTags: {}, privateLocked: {}, emojis: [] });
 }
 
 const editQueues = new Map<ListKind, Promise<void>>();
@@ -111,6 +180,40 @@ export function editList(kind: ListKind, mutate: (tags: string[][]) => string[][
   const run = (editQueues.get(kind) ?? Promise.resolve()).catch(() => {}).then(() => applyEdit(kind, mutate));
   editQueues.set(kind, run);
   return run;
+}
+
+/**
+ * 公開の項目（タグ）と非公開の項目（自分あてに暗号化した content）の両方を書き換える。
+ * 非公開の項目を開けないときは書かない（開けないまま書くと、非公開の項目を消してしまう）
+ */
+export function editListPrivate(kind: ListKind, mutatePublic: (tags: string[][]) => string[][], mutatePrivate: (tags: string[][]) => string[][]): Promise<void> {
+  const run = (editQueues.get(kind) ?? Promise.resolve()).catch(() => {}).then(() => applyPrivateEdit(kind, mutatePublic, mutatePrivate));
+  editQueues.set(kind, run);
+  return run;
+}
+
+const sameTags = (a: string[][], b: string[][]) => a.length === b.length && a.every((t, i) => t.length === b[i].length && t.every((x, j) => x === b[i][j]));
+
+async function applyPrivateEdit(kind: ListKind, mutatePublic: (tags: string[][]) => string[][], mutatePrivate: (tags: string[][]) => string[][]) {
+  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const { ready, lists, owner } = useMyLists.getState();
+  if (!ready || !owner) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
+  const current = lists[kind];
+  const before = current ? (await openPrivateTags(owner, current)).map((t) => [...t]) : [];
+  const tags = mutatePublic((current?.tags ?? []).map((t) => [...t]));
+  const priv = mutatePrivate(before.map((t) => [...t]));
+  // 非公開の項目が変わらないなら、暗号化し直さない（署名アプリの確認を 1 つ減らす）
+  const content = sameTags(before, priv) ? (current?.content ?? "") : await sealPrivateTags(owner, priv);
+  // 書き手を決めておく（暗号化・署名を待つあいだにアカウントを切り替えたら、署名しない）
+  const next = new NDKEvent(ndk, { kind, content, tags, pubkey: owner });
+  await signAndPublishReplaceable(next, (current?.created_at ?? 0) + 1);
+  rememberPrivateTags(owner, next.id, priv);
+  if (useMyLists.getState().owner !== owner) return;
+  useMyLists.setState((s) => ({
+    lists: { ...s.lists, [kind]: next },
+    privateTags: { ...s.privateTags, [kind]: priv },
+    privateLocked: { ...s.privateLocked, [kind]: false },
+  }));
 }
 
 async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][]) {
@@ -130,25 +233,53 @@ async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][
 }
 
 const hasE = (list: NDKEvent | undefined, id: string) => !!list?.tags.some((t) => t[0] === "e" && t[1] === id);
+const hasPrivateE = (tags: Tags | undefined, id: string) => !!tags?.some((t) => t[0] === "e" && t[1] === id);
 
 export function isBookmarked(id: string) {
-  return hasE(useMyLists.getState().lists[NDKKind.BookmarkList], id);
+  const s = useMyLists.getState();
+  return hasE(s.lists[NDKKind.BookmarkList], id) || hasPrivateE(s.privateTags[NDKKind.BookmarkList], id);
+}
+/** 非公開でブックマークしているか */
+export function isPrivateBookmark(id: string) {
+  return hasPrivateE(useMyLists.getState().privateTags[NDKKind.BookmarkList], id);
 }
 export function isPinned(id: string) {
   return hasE(useMyLists.getState().lists[NDKKind.PinList], id);
 }
 
+const eIds = (tags: Tags | undefined) => tags?.filter((t) => t[0] === "e" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]) ?? [];
+
+/** ブックマークした投稿の id（公開のものと、非公開のもの） */
 export function useBookmarkIds(): string[] {
   const list = useMyLists((s) => s.lists[NDKKind.BookmarkList]);
-  return list?.tags.filter((t) => t[0] === "e" && t[1]).map((t) => t[1]) ?? [];
+  const priv = useMyLists((s) => s.privateTags[NDKKind.BookmarkList]);
+  return useMemo(() => [...new Set([...eIds(list?.tags), ...eIds(priv)])], [list, priv]);
 }
 
-/** ブックマークに入れる・外す（新しいものは末尾に足す） */
-export async function setBookmark(event: NDKEvent, on: boolean) {
-  await editList(NDKKind.BookmarkList, (tags) => {
-    const rest = tags.filter((t) => !(t[0] === "e" && t[1] === event.id));
-    return on ? [...rest, ["e", event.id]] : rest;
-  });
+/** 非公開のブックマーク（id）と、まだ開けていないか */
+export function usePrivateBookmarks(): { ids: string[]; locked: boolean } {
+  const priv = useMyLists((s) => s.privateTags[NDKKind.BookmarkList]);
+  const locked = useMyLists((s) => !!s.privateLocked[NDKKind.BookmarkList]);
+  return useMemo(() => ({ ids: eIds(priv), locked }), [priv, locked]);
+}
+
+/**
+ * ブックマークに入れる・外す（新しいものは末尾に足す）。privately：非公開で入れる（自分あてに暗号化して、ほかの人には見えない）。
+ * 省略すると、設定の「はじめから非公開」に従う。外すときは、公開・非公開の両方から外す
+ */
+export async function setBookmark(event: NDKEvent, on: boolean, privately?: boolean) {
+  const isPrivate = privately ?? useListPrefs.getState().bookmarkPrivate;
+  const without = (tags: string[][]) => tags.filter((t) => !(t[0] === "e" && t[1] === event.id));
+  // 公開の項目だけを変えるときは、非公開の項目を開かない（署名アプリの確認を出さない）
+  if (!isPrivateBookmark(event.id) && !(on && isPrivate)) {
+    await editList(NDKKind.BookmarkList, (tags) => (on ? [...without(tags), ["e", event.id]] : without(tags)));
+    return;
+  }
+  await editListPrivate(
+    NDKKind.BookmarkList,
+    (tags) => (on && !isPrivate ? [...without(tags), ["e", event.id]] : without(tags)),
+    (tags) => (on && isPrivate ? [...without(tags), ["e", event.id]] : without(tags)),
+  );
 }
 
 /** プロフィールにピン留めする・外す（自分の投稿だけ） */

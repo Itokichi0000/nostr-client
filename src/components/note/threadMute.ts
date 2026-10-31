@@ -1,10 +1,12 @@
-// 会話の通知を切る（X の「この会話をミュート」）。この端末だけのもので、リレーには出さない。
+// 会話の通知を切る（X の「この会話をミュート」）。ふだんはこの端末だけのもので、設定でミュート一覧を「そろえる」にしたときだけ、
+// ミュート一覧（NIP-51 kind 10000 の e）にも書く（muteSync.ts）。一覧で切ってある会話（ほかの端末・クライアントで切ったもの）も切ったものとして扱う。
 // 切った会話のいちばん上の投稿への返信・その投稿へのいいね・リポスト・Zap を、通知に出さない
 import { getRootTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { usePrefs } from "@/lib/prefs";
 import type { AlertItem } from "@/nostr/alerts";
 import { isMuted } from "@/nostr/mute";
+import { changeMuteList, isThreadListed } from "@/nostr/muteSync";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { openMuteMenu } from "./noteMenu";
@@ -22,10 +24,14 @@ function alertThread(item: AlertItem): string | undefined {
   return item.targetId;
 }
 
-export const isThreadMuted = (id: string) => usePrefs.getState().mutedThreads.includes(id);
+export const isThreadMuted = (id: string) => usePrefs.getState().mutedThreads.includes(id) || isThreadListed(id);
 
 export function setThreadMute(id: string, on: boolean) {
   usePrefs.getState().setThreadMuted([id], on);
+  // ミュート一覧（ほかの端末と共有）で切ってある会話は、一覧からも外す
+  if (!on && isThreadListed(id)) {
+    changeMuteList([{ item: ["e", id], op: "remove" }]).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
+  }
   toast(on ? "この会話の通知を切りました" : "この会話の通知を戻しました");
 }
 

@@ -10,6 +10,7 @@ import { fetchNoRedirect } from "@/lib/safeFetch";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
+import { myBlossomServers } from "@/nostr/blossomList";
 
 export type PickedMedia = {
   uri: string;
@@ -242,7 +243,9 @@ async function uploadBytesAnywhere(
   retryMime?: string,
 ): Promise<UploadedMedia> {
   const first = preferred.replace(/\/+$/, "");
-  const servers = [first, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first)];
+  // 設定のサーバーのあと、自分の Blossom サーバーの一覧（kind 10063。ほかのクライアントとそろえたもの）の順、そのあとよく使われるサーバー
+  const listed = myBlossomServers().filter((s) => s !== first);
+  const servers = [first, ...listed, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first && !listed.includes(s))];
   const hash = bytesToHex(sha256(bytes));
   // 認可（kind 24242）の署名は 1 回だけにして、どのサーバーにも使い回す（Touch ID・署名アプリの確認が何度も出ないように）
   const auth = await signUploadAuth(hash);

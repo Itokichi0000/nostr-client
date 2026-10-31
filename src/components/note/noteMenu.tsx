@@ -26,6 +26,8 @@ import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 import { comedyFeel } from "./comedyFeel";
 import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
+// Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
+import { bookmarkPrivacyItem } from "./bookmarkMenu";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -268,6 +270,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   ];
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
+  // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
+  if (ndk.signer) items.push(bookmarkPrivacyItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
   if (me && event.pubkey !== me) {

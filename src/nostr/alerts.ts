@@ -17,7 +17,7 @@ import { kv } from "@/lib/kv";
 import { isHttpUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
-import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { DEV_RELAY_URL } from "@/config/relays";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
@@ -26,6 +26,9 @@ import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
+// ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
+import { listedThreads, useListedThreads } from "./muteSync";
+import { searchRelayUrls } from "./searchRelays";
 
 export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder";
 
@@ -377,7 +380,7 @@ function silencer(): AlertSilencer {
   const reports = useReports.getState().pubkeys;
   return {
     muted: isMuted,
-    threads: new Set(p.mutedThreads),
+    threads: new Set([...p.mutedThreads, ...listedThreads()]),
     follows: p.alertsFollowingOnly ? followSnapshot : null,
     stranger: strangerRule(sp) === "show" ? null : (pk) => strangerState(pk) === true,
     reported: sp.reportsFrom > 0 ? (pk) => (reports[pk] ?? 0) >= sp.reportsFrom : null,
@@ -390,6 +393,7 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
   const follows = useFollows();
   const muted = useMutedPubkeys();
   const threads = usePrefs((s) => s.mutedThreads);
+  const listed = useListedThreads();
   const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
   const isStranger = useStrangerCheck();
   const rule = useStrangerRule();
@@ -401,13 +405,13 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
   return useMemo(
     () => ({
       muted: (a: string) => muted.has(a),
-      threads: new Set(threads),
+      threads: new Set([...threads, ...listed]),
       follows: followingOnly ? follows : null,
       stranger: rule === "show" || showStrangers ? null : isStranger,
       reported: reportsFrom > 0 ? (pk: string) => (reports[pk] ?? 0) >= reportsFrom : null,
       spam,
     }),
-    [muted, threads, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
+    [muted, threads, listed, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
   );
 }
 
@@ -484,8 +488,9 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   keywordWords = words;
   if (dev) return;
   // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
-  for (const url of SEARCH_RELAYS) holdRelay(url, KEYWORD_REASON);
-  const relaySet = NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk);
+  const searchRelays = (keywordSearchRelays = searchRelayUrls());
+  for (const url of searchRelays) holdRelay(url, KEYWORD_REASON);
+  const relaySet = NDKRelaySet.fromRelayUrls(searchRelays, ndk);
   let open = words.length;
   for (const word of words) {
     keywordSubs.push(
@@ -496,7 +501,7 @@ export function startKeywordAlerts(owner: string, words: string[]) {
           closeOnEose: true,
           onEose: () => {
             open -= 1;
-            if (open === 0) for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+            if (open === 0) for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
           },
         },
         relaySet,
@@ -507,6 +512,8 @@ export function startKeywordAlerts(owner: string, words: string[]) {
 
 /** キーワード通知の新着の購読（言葉に当たったものだけを通知に入れる） */
 let keywordLive: NDKSubscription | null = null;
+/** キーワード通知で聞いている検索のリレー（止めるときに、つないだものを手放す） */
+let keywordSearchRelays: string[] = [];
 let keywordWords: string[] = [];
 
 function subscribeKeywordLive(owner: string, words: string[], since: number): NDKSubscription {
@@ -538,7 +545,7 @@ export function stopKeywordAlerts() {
   keywordLive = null;
   keywordWords = [];
   for (const s of keywordSubs) s.stop();
-  for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+  for (const url of keywordSearchRelays) releaseRelay(url, KEYWORD_REASON);
   keywordSubs = [];
   keywordKey = "";
 }

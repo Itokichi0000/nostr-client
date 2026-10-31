@@ -47,6 +47,8 @@ import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
 import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
+// Amethyst・リスト：その人がフォローしているタグ（kind 10015）
+import { FollowedTagsCard } from "./profile/FollowedTagsCard";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
@@ -444,6 +446,7 @@ function ProfileHeader({
           <ZabutonCard pubkey={pubkey} />
           <ProfileWishes pubkey={pubkey} />
           <RadioTaiso pubkey={pubkey} />
+          <FollowedTagsCard pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>
