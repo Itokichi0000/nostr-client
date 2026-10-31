@@ -1,6 +1,7 @@
 // 置き換え型のイベントのカード：ライブ配信（NIP-53）・イベントの予定（NIP-52、参加の返事つき）
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -9,7 +10,6 @@ import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { openUrl } from "@/lib/openUrl";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { naddrOf } from "@/nostr/addressable";
 import { endLive, goLive } from "@/nostr/live";
@@ -76,19 +76,20 @@ function MyLiveActions({ event, status }: { event: NDKEvent; status: "live" | "p
   );
 }
 
-/** ライブ配信のカード。押すと配信を開く（HLS は zap.stream、ほかは配信の URL） */
+/** ライブ配信のカード。押すとアプリの中の配信の画面（映像とチャット。app/stream/[naddr].tsx）を開く */
 export function LiveCard({ event }: { event: NDKEvent }) {
   const me = useAccount((s) => s.pubkey);
   const live = parseLive(event);
   if (!live) return null;
   const label = live.status === "live" ? "ライブ中" : live.status === "planned" ? "予定" : "終了";
   const direct = live.streaming && !isHls(live.streaming) ? live.streaming : null;
+  const naddr = naddrOf(event);
   return (
     <View className="overflow-hidden rounded-[16px] border border-line bg-panel">
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${label}：${live.title}。押すと配信を開きます`}
-        onPress={() => openUrl(direct ?? `https://zap.stream/${naddrOf(event)}`)}
+        accessibilityLabel={`${label}：${live.title}。押すと配信の画面を開きます`}
+        onPress={() => router.push(`/stream/${naddr}`)}
         style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
       >
         {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" /> : null}
@@ -122,9 +123,9 @@ export function LiveCard({ event }: { event: NDKEvent }) {
             ))}
             <View className="flex-1" />
             <Txt tone="accent" className="text-[12px] font-bold">
-              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "配信を開く" : "zap.stream で開く"}
+              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "チャットを開く" : "見る・チャット"}
             </Txt>
-            <Icon name="external" size={13} tone="accent" />
+            <Icon name="chevron-right" size={13} tone="accent" />
           </View>
         </View>
       </Pressable>

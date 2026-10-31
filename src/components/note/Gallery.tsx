@@ -16,6 +16,7 @@ import { Icon } from "../icons/Icon";
 import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { TapToLoad, useTapToLoad } from "@/components/media/TapToLoad";
 
 export type Img = { url: string; meta?: ImageMeta };
 
@@ -133,6 +134,9 @@ export function Gallery({ images }: { images: Img[] }) {
   const [viewer, setViewer] = useState<number | null>(null);
   const [, setTick] = useState(0);
   const open = (i: number) => setViewer(i);
+  // 設定「画像を押すまで読まない」：押すまでは灰色の枠（components/media/TapToLoad.tsx）
+  const lazy = useTapToLoad(images.map((i) => i.url), "image");
+  if (lazy.blocked) return <TapToLoad kind="image" count={images.length} ratio={images.length === 1 ? knownRatio(images[0]) : undefined} onPress={lazy.reveal} />;
 
   let body;
   if (images.length === 1) {

@@ -42,6 +42,8 @@ import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
 import { Tanzaku, VerticalBody } from "./Vertical";
+import { KindMedia } from "../media/KindMedia";
+import { isPictureKind, isVideoKind, withoutKindMedia } from "@/nostr/mediaPosts";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -360,7 +362,8 @@ function cwSummary(blocks: Block[]): string {
 }
 
 type Props = {
-  event: Pick<NDKEvent, "content" | "tags">;
+  /** kind は写真・動画の投稿（NIP-68・NIP-71）を見分けるため（わからなければ本文だけ） */
+  event: Pick<NDKEvent, "content" | "tags"> & { kind?: number };
   /** タイムラインでは長い投稿を折りたたむ */
   collapse?: boolean;
   /** 通知の一覧など、文を何行かだけ見せるとき（画像などのブロックは出さない） */
@@ -393,7 +396,13 @@ export const NoteContent = memo(function NoteContent({
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
   const [revealed, setRevealed] = useState(false);
-  const all = useMemo(() => toBlocks(parseContent(event.content, event.tags)), [event.content, event.tags]);
+  const kind = event.kind;
+  // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
+  const kindMedia = isPictureKind(kind) || isVideoKind(kind);
+  const all = useMemo(
+    () => withoutKindMedia(toBlocks(parseContent(event.content, event.tags)), { kind, tags: event.tags }),
+    [event.content, event.tags, kind],
+  );
   const { blocks, truncated } = useMemo(
     () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
     [all, collapse, expanded],
@@ -440,13 +449,14 @@ export const NoteContent = memo(function NoteContent({
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）
   const previewUrl =
-    linkPreviews && numberOfLines === undefined && depth === 0 && blocks.every((b) => b.type === "text")
+    linkPreviews && !kindMedia && numberOfLines === undefined && depth === 0 && blocks.every((b) => b.type === "text")
       ? firstLink(all)
       : undefined;
 
   return (
     <View className="gap-[8px]">
       {cwHead}
+      {kindMedia && numberOfLines === undefined ? <KindMedia event={{ kind, tags: event.tags }} /> : null}
       {shown.map((block, i) => (
         <BlockView
           key={i}

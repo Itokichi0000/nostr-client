@@ -121,6 +121,8 @@ function Shell() {
             <Stack.Screen name="wishes" />
             <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
+            {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
+            <Stack.Screen name="stream/[naddr]" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

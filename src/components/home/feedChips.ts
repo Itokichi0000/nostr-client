@@ -12,6 +12,8 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },
   { id: "topic", label: "ビットコイン", about: "#bitcoin・#ビットコイン などの付いた投稿" },
+  // Amethyst・動画と写真：NIP-71 の動画の投稿（縦の短い動画も）
+  { id: "videos", label: "動画", about: "フォローの人の動画の投稿（縦の短い動画も）を新しい順に" },
 ];
 
 /** 自分のタグ・コミュニティ・人物リストのフィードの説明 */
