@@ -119,6 +119,18 @@ function serve() {
       res.end(blob ?? "");
       return;
     }
+    // Amethyst・動画と写真：動画の投稿の確認に使う小さな動画（scripts/e2e/fixtures の clip.webm）
+    if (pathname.startsWith("/e2e-media/")) {
+      const file = path.join(ROOT, "scripts/e2e/fixtures", path.basename(pathname));
+      if (!fs.existsSync(file)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "content-type": pathname.endsWith(".webm") ? "video/webm" : "application/octet-stream", "content-length": fs.statSync(file).size });
+      fs.createReadStream(file).pipe(res);
+      return;
+    }
     // 投稿に入れる画像（アプリのアイコンを使う）
     if (pathname.startsWith("/e2e/")) {
       res.writeHead(200, { "content-type": "image/png" });
@@ -7069,6 +7081,253 @@ test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「Act
   return page;
 });
 
+// ─── Amethyst・動画と写真 ───────────────────────────────
+
+test("Amethyst・動画と写真：ライブ配信のカードからアプリの中の画面を開き、チャット（kind 1311）を書くと別のアカウントで読める（偽の署名・ミュートした人のチャットは出ない）", async () => {
+  const me = user("e2e-live-me");
+  const host = user("e2e-live-host");
+  const viewer = user("e2e-live-viewer");
+  const muted = user("e2e-live-muted");
+  for (const u of [host, viewer, muted]) await profile(u);
+  await contacts(me, [host]);
+  await contacts(viewer, [host]);
+  await publish(host, {
+    kind: 30311,
+    content: "",
+    tags: [["d", "chat1"], ["title", "チャットの配信"], ["status", "live"], ["streaming", "https://example.com/live.m3u8"], ["p", host.pk, "", "host"]],
+  });
+  const coord = `30311:${host.pk}:chat1`;
+  const naddr = nip19.naddrEncode({ kind: 30311, pubkey: host.pk, identifier: "chat1" });
+  await publish(muted, { kind: 1311, created_at: now() - 30, content: "ミュートした人のチャット", tags: [["a", coord, "", "root"]] });
+  await sendRaw(forge(viewer, { kind: 1311, created_at: now() - 20, content: "偽物のチャット", tags: [["a", coord, "", "root"]] }));
+  const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
+  await page.goto(`${BASE}/live`);
+  await until(() => visible(page, "チャットの配信"), "ライブ配信が一覧に出ない", 15_000);
+  await page.getByLabel(/^ライブ中：チャットの配信。押すと配信の画面を開きます/).filter({ visible: true }).first().click();
+  await until(() => page.url().includes(`/stream/${naddr}`), "カードを押しても、アプリの中の配信の画面が開かない");
+  // Chrome は HLS を読めないので、黒い枠にせずわけと「外で開く」を出す（読めるブラウザなら <video> で再生する）
+  await until(
+    async () => (await visible(page, /HLS/)) || (await page.locator('video[src*="live.m3u8"]').count()) > 0,
+    "配信の映像も、再生できないわけも出ない",
+  );
+  await page.getByLabel("チャットに書く").fill("こんばんは、配信見てます");
+  await page.getByLabel("チャットに送る").click();
+  let mine;
+  await until(
+    async () => {
+      mine = (await query({ kinds: [1311], authors: [me.pk] }))[0];
+      return !!mine;
+    },
+    "チャット（kind 1311）が上がらない",
+    15_000,
+  );
+  if (!mine.tags.some((t) => t[0] === "a" && t[1] === coord)) throw new Error("チャットの a タグが配信を指していない");
+  await until(() => visible(page, "こんばんは、配信見てます"), "書いたチャットが画面に出ない");
+  if (await visible(page, "ミュートした人のチャット")) throw new Error("ミュートした人のチャットを出した");
+
+  // 別のアカウントで読める（ミュートしていないので、ほかの人のチャットも出る。偽の署名のものは出さない）
+  const other = await open(viewer);
+  await other.goto(`${BASE}/stream/${naddr}`);
+  await until(() => visible(other, "こんばんは、配信見てます"), "別のアカウントでチャットが読めない", 15_000);
+  await until(() => visible(other, "ミュートした人のチャット"), "ほかの人のチャットが読めない");
+  if (await visible(other, "偽物のチャット")) throw new Error("署名の偽物のチャットを出した");
+  // Zap の画面へ（配信に Zap）
+  await other.getByLabel("配信に Zap を送る").click();
+  await until(() => other.url().includes("/zap"), "配信の Zap の画面が開かない");
+  return page;
+});
+
+test("Amethyst・動画と写真：動画の投稿（NIP-71）は動画のカードで出て、押すとその場で再生する。縦の短い動画も出て、ホームに「動画」を足せる", async () => {
+  const me = user("e2e-video-me");
+  const friend = user("e2e-video-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const clip = `${BASE}/e2e-media/clip.webm`;
+  const thumb = `${BASE}/e2e/icon-192.png`;
+  const video = await publish(friend, {
+    kind: 21,
+    created_at: now() - 120,
+    content: "夕焼けの動画です",
+    tags: [["title", "夕焼けの丘"], ["imeta", `url ${clip}`, "m video/webm", "dim 160x90", `image ${thumb}`, "duration 2"], ["duration", "2"]],
+  });
+  await publish(friend, {
+    kind: 34236,
+    created_at: now() - 60,
+    content: "縦の動画です",
+    tags: [["d", "short1"], ["title", "縦のけむり"], ["imeta", `url ${clip}`, "m video/webm", "dim 90x160", `image ${thumb}`]],
+  });
+  await note(friend, "動画でないふつうの投稿", 30);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${video.id}`);
+  const card = page.getByLabel(/^動画「夕焼けの丘」、0:02。押すと再生/).filter({ visible: true });
+  await until(async () => (await card.count()) > 0, "動画の投稿が、題と長さのある動画のカードで出ない", 15_000);
+  await until(() => visible(page, "夕焼けの動画です"), "動画の説明が出ない");
+  if ((await page.locator("video").count()) > 0) throw new Error("押す前から動画を読んでいる");
+  await card.first().click();
+  await until(async () => (await page.locator('video[src*="clip.webm"]').count()) > 0, "押しても、その場で動画を再生しない");
+  await until(
+    async () => page.locator('video[src*="clip.webm"]').first().evaluate((v) => v.readyState >= 1 || v.currentTime > 0),
+    "動画が読み込まれない",
+  );
+  // ホームの「フォロー」にも、動画の投稿が並ぶ
+  await page.goto(`${BASE}/`);
+  await until(async () => (await page.getByLabel(/^動画「夕焼けの丘」/).filter({ visible: true }).count()) > 0, "フォローのタイムラインに動画の投稿が出ない", 15_000);
+  // ＋ の「ホームのフィード」から「動画」を足す
+  await page.goto(`${BASE}/home-feeds`);
+  await until(async () => (await page.getByLabel("動画 をホームに足す", { exact: true }).count()) > 0, "足せるフィードに「動画」がない");
+  await page.getByLabel("動画 をホームに足す", { exact: true }).click();
+  await page.goto(`${BASE}/`);
+  await until(async () => (await page.getByRole("tab", { name: "動画", exact: true }).count()) > 0, "ホームに「動画」が出ない", 15_000);
+  await page.getByRole("tab", { name: "動画", exact: true }).click();
+  await until(async () => (await page.getByLabel(/^動画「縦のけむり」、縦の動画。押すと再生/).filter({ visible: true }).count()) > 0, "「動画」に縦の短い動画が出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^動画「夕焼けの丘」/).filter({ visible: true }).count()) > 0, "「動画」にふつうの動画が出ない");
+  if (await visible(page, "動画でないふつうの投稿")) throw new Error("「動画」に動画でない投稿が出た");
+  return page;
+});
+
+test("Amethyst・動画と写真：写真を添付して「写真として出す」を選ぶと kind 20（imeta に写真、本文は説明）で上がり、タイムラインでも写真で出る", async () => {
+  const me = user("e2e-pic-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  // 添付がないあいだは選べない
+  await sleep(500);
+  if ((await page.getByRole("button", { name: "写真として出す", exact: true }).count()) > 0) throw new Error("添付がないのに「写真として出す」が出ている");
+  await page.locator("textarea").first().fill("丘の上の写真 #のろし");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-512.png"));
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "選んだ写真が並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない");
+  await page.getByRole("button", { name: "写真として出す", exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [20], authors: [me.pk] }))[0];
+      return !!ev;
+    },
+    "写真の投稿（kind 20）が上がらない",
+    15_000,
+  );
+  if (ev.content !== "丘の上の写真 #のろし") throw new Error(`写真の投稿の本文が説明だけになっていない（${ev.content}）`);
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
+  if (!url || !imeta.includes("m image/png")) throw new Error("写真の投稿の imeta に写真がない");
+  if (!ev.tags.some((t) => t[0] === "x") || !ev.tags.some((t) => t[0] === "m" && t[1] === "image/png")) throw new Error("写真の投稿に x・m のタグがない");
+  if ((await query({ kinds: [1], authors: [me.pk] })).length > 0) throw new Error("ふつうの投稿（kind 1）でも上げた");
+  // タイムライン（フォロー。自分の投稿も並ぶ）に、写真のカードで出る
+  await page.goto(`${BASE}/`);
+  await until(() => visible(page, "丘の上の写真"), "写真の投稿がタイムラインに出ない", 15_000);
+  const hash = url.split("/").pop().split(".")[0];
+  await until(async () => (await page.locator(`img[src*="${hash}"]`).filter({ visible: true }).count()) > 0, "写真の投稿の写真がタイムラインに出ない");
+  return page;
+});
+
+test("Amethyst・動画と写真：お絵かきで線を描いて添付すると、描いた絵（PNG）の URL が投稿に入る", async () => {
+  const me = user("e2e-draw-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描いてみた");
+  await composeTool(page, "お絵かき");
+  const paper = page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first();
+  await paper.waitFor({ timeout: 10_000 });
+  // 下から出てくる動きが終わって、紙の位置が止まるまで待つ
+  let box = null;
+  await until(async () => {
+    const prev = box;
+    box = await paper.boundingBox();
+    return !!prev && !!box && prev.y === box.y && prev.x === box.x;
+  }, "お絵かきの紙の位置が決まらない");
+  const stroke = async (from, to) => {
+    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * t), box.y + box.height * (from[1] + (to[1] - from[1]) * t + Math.sin(t * 6) * 0.05));
+    }
+    await page.mouse.up();
+  };
+  await stroke([0.15, 0.3], [0.85, 0.35]);
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await stroke([0.2, 0.7], [0.8, 0.6]);
+  await stroke([0.5, 0.1], [0.5, 0.9]);
+  // ひとつ戻す（最後の線だけ消える）
+  await page.getByLabel("ひとつ戻す").click();
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("描いてみた"));
+      return !!ev;
+    },
+    "お絵かきの投稿が上がらない",
+    15_000,
+  );
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
+  if (!url || !ev.content.includes(url)) throw new Error("描いた絵の URL が投稿に入っていない");
+  if (!imeta.includes("m image/png") || !imeta.includes("dim 1024x1024")) throw new Error(`描いた絵が 1024 四方の PNG でない（${imeta.join(" | ")}）`);
+  const stored = blobs.get(imeta.find((v) => v.startsWith("x "))?.slice(2));
+  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
+  // 紙の色でない点（線）があり、朱の線も入っている。最後の線（縦の線）は「ひとつ戻す」で消えている
+  const counts = await page.evaluate(async (src) => {
+    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let ink = 0;
+    let red = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const paper = Math.abs(d[i] - 0xfb) < 8 && Math.abs(d[i + 1] - 0xf6) < 8 && Math.abs(d[i + 2] - 0xea) < 8;
+      if (!paper) ink++;
+      if (d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 90) red++;
+    }
+    // 縦の線のあったところ（真ん中の上のほう）
+    const top = ctx.getImageData(Math.round(c.width * 0.5) - 3, Math.round(c.height * 0.15), 6, 6).data;
+    let topInk = 0;
+    for (let i = 0; i < top.length; i += 4) if (Math.abs(top[i] - 0xfb) > 8) topInk++;
+    return { ink, red, topInk };
+  }, url);
+  if (counts.ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.topInk > 0) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
+  return page;
+});
+
+test("Amethyst・動画と写真：「画像を押すまで読まない」「動画を押すまで読まない」で、投稿の画像・動画の表紙が灰色の枠になり、押すと出る", async () => {
+  const me = user("e2e-lazy-me");
+  const author = user("e2e-lazy-author");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png`, 60);
+  const clip = await publish(author, {
+    kind: 21,
+    created_at: now() - 30,
+    content: "表紙のある動画",
+    tags: [["title", "表紙の動画"], ["imeta", `url ${BASE}/e2e-media/clip.webm`, "m video/webm", `image ${BASE}/e2e/icon-512.png`]],
+  });
+  const page = await open(me, { prefs: { imagesOnTap: true, videosOnTap: true } });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(async () => (await page.getByLabel("画像を押して読む").filter({ visible: true }).count()) > 0, "画像が灰色の枠にならない", 15_000);
+  if ((await page.locator('img[src*="/e2e/icon-192"]').count()) > 0) throw new Error("押す前から画像を読んでいる");
+  await page.getByLabel("画像を押して読む").filter({ visible: true }).first().click();
+  await until(async () => (await page.locator('img[src*="/e2e/icon-192"]').count()) > 0, "押しても画像が出ない");
+  await page.goto(`${BASE}/thread/${clip.id}`);
+  await until(async () => (await page.getByLabel("動画を押して読む").filter({ visible: true }).count()) > 0, "動画の表紙が灰色の枠にならない", 15_000);
+  if ((await page.locator('img[src*="/e2e/icon-512"]').count()) > 0) throw new Error("押す前から動画の表紙を読んでいる");
+  await page.getByLabel("動画を押して読む").filter({ visible: true }).first().click();
+  await until(async () => (await page.locator('img[src*="/e2e/icon-512"]').count()) > 0, "押しても動画の表紙が出ない");
+  // 設定 → 表示 で切り替えられる
+  await page.goto(`${BASE}/settings?section=display`);
+  await until(async () => (await page.getByRole("switch", { name: "画像を押すまで読まない" }).count()) > 0, "設定に「画像を押すまで読まない」がない");
+  await until(async () => (await page.getByRole("switch", { name: "動画を押すまで読まない" }).count()) > 0, "設定に「動画を押すまで読まない」がない");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
@@ -7231,6 +7490,42 @@ if (process.env.TOUR) {
           await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}-${name}.png`) });
         }
       }
+    }
+    // Amethyst・動画と写真（TOUR_MEDIA=1 のとき）：ライブ配信の画面とチャット、動画・写真の投稿、お絵かき
+    if (process.env.TOUR_MEDIA) {
+      await publish(friend, { kind: 30311, content: "", tags: [["d", "tour"], ["title", "丘の上から雑談配信"], ["summary", "ノードを立てながら、ゆるく話します"], ["status", "live"], ["streaming", "https://example.com/live.m3u8"], ["image", "https://example.com/x.png"], ["current_participants", "12"], ["p", friend.pk, "", "host"]] });
+      const coord = `30311:${friend.pk}:tour`;
+      for (const [u, text, ago] of [[others[0], "こんばんは！", 50], [others[1], "音きこえてます 🔥", 40], [friend, "ありがとう〜 今日はノードの話をします", 30], [others[2], "楽しみ", 20]])
+        await publish(u, { kind: 1311, created_at: now() - ago, content: text, tags: [["a", coord, "", "root"]] });
+      const clip = `${BASE}/e2e-media/clip.webm`;
+      const v = await publish(friend, { kind: 21, created_at: now() - 10, content: "夕方の丘で撮りました", tags: [["title", "夕焼けの丘"], ["imeta", `url ${clip}`, "m video/webm", "dim 160x90", `image ${BASE}/e2e/noroshi-art.png`, "duration 75"]] });
+      await publish(friend, { kind: 34236, created_at: now() - 8, content: "縦の動画", tags: [["d", "s"], ["title", "けむりの縦の動画"], ["imeta", `url ${clip}`, "m video/webm", "dim 90x160", `image ${BASE}/e2e/icon-512.png`, "duration 12"]] });
+      await publish(friend, { kind: 20, created_at: now() - 5, content: "丘の上の写真です #のろし", tags: [["imeta", `url ${BASE}/e2e/noroshi-art.png`, "m image/png", "dim 1024x1024"], ["t", "のろし"]] });
+      await page.goto(`${BASE}/stream/${nip19.naddrEncode({ kind: 30311, pubkey: friend.pk, identifier: "tour" })}`);
+      await sleep(3000);
+      await page.screenshot({ path: path.join(dir, "media-stream.png") });
+      await page.goto(`${BASE}/thread/${v.id}`);
+      await sleep(2500);
+      await page.screenshot({ path: path.join(dir, "media-video-thread.png") });
+      await page.goto(BASE);
+      await sleep(3000);
+      await page.screenshot({ path: path.join(dir, "media-home.png") });
+      await page.mouse.move(195, 500);
+      await page.mouse.wheel(0, 600);
+      await sleep(800);
+      await page.screenshot({ path: path.join(dir, "media-home-2.png") });
+      await page.goto(`${BASE}/compose`);
+      await sleep(1500);
+      await composeTool(page, "お絵かき");
+      await sleep(800);
+      await sleep(700);
+      const paperBox = await page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first().boundingBox();
+      await page.mouse.move(paperBox.x + 40, paperBox.y + 60);
+      await page.mouse.down();
+      for (let i = 1; i <= 30; i++) await page.mouse.move(paperBox.x + 40 + i * (paperBox.width - 80) / 30, paperBox.y + 60 + Math.sin(i / 4) * 40);
+      await page.mouse.up();
+      await sleep(500);
+      await page.screenshot({ path: path.join(dir, "media-draw.png") });
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

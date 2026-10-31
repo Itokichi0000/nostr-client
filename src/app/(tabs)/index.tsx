@@ -35,7 +35,9 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { DvmFeedView } from "@/components/home/DvmFeedView";
 import { useDvmChips } from "@/nostr/dvmFeeds";
 
-type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}` | `dvm:${string}`;
+import { joinFilters, MEDIA_KINDS, mediaFeedFilter, needsMediaFilter, VIDEO_KINDS, withoutStories } from "@/nostr/mediaPosts";
+
+type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | "videos" | `list:${string}` | `dvm:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -245,6 +247,9 @@ export default function FeedScreen() {
       };
     if (feed === "photos")
       return { filter: { kinds: [NDKKind.Text, PHOTO_KIND], authors: followAuthors }, key: "photos", revision: hashList(followAuthors) };
+    // 動画（NIP-71）：フォローの人の動画の投稿を新しい順に
+    if (feed === "videos")
+      return { filter: { kinds: VIDEO_KINDS as NDKKind[], authors: followAuthors }, key: "videos", revision: hashList(followAuthors) };
     if (feed === "japanese") {
       return {
         filter: { kinds: [NDKKind.Text] },
@@ -275,7 +280,8 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited || knownEmptyContacts(me);
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND], authors: followAuthors },
+          // 写真の投稿（NIP-68）・動画の投稿（NIP-71）も並べる
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, ...(MEDIA_KINDS as NDKKind[])], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),
@@ -286,10 +292,12 @@ export default function FeedScreen() {
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
   });
+  // 写真の投稿（kind 20）も読むので、Kemuri（ストーリー）の写真が混ざる。焚き火・右の列・広場には渡さない
+  const shownEvents = useMemo(() => withoutStories(notes.events), [notes.events]);
   // 広い画面の右の列（話題・よく見るタグ）に、フォローのタイムラインを渡す
   useEffect(() => {
-    if (feed === "follow") useHomeDigest.setState({ events: notes.events });
-  }, [feed, notes.events]);
+    if (feed === "follow") useHomeDigest.setState({ events: shownEvents });
+  }, [feed, shownEvents]);
 
   const allChips: { id: FeedId; label: string }[] = [
     ...(BASE_FEEDS as { id: FeedId; label: string }[]),
@@ -313,7 +321,14 @@ export default function FeedScreen() {
   useEffect(() => {
     if (plaza) setFrozen(false);
   }, [plaza, setFrozen]);
-  const fires = useCampfires(feed === "follow" ? notes.events : NO_EVENTS);
+  const fires = useCampfires(feed === "follow" ? shownEvents : NO_EVENTS);
+  // Kemuri（ストーリー）の写真は出さない・置き換え型の動画は新しい版だけ（あるときだけ絞り込む）
+  const baseOnly = feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies;
+  const mediaOnly = useMemo(
+    () => ((feed === "follow" || feed === "videos") && needsMediaFilter(notes.events) ? mediaFeedFilter(notes.events) : undefined),
+    [feed, notes.events],
+  );
+  const only = useMemo(() => joinFilters(baseOnly, mediaOnly), [baseOnly, mediaOnly]);
 
   // 読み進めたら空を細い帯に縮め、先頭近くに戻ったら広げる（行き来でちらつかないよう、縮める・広げる位置をずらす）
   const [compact, setCompact] = useState(false);
@@ -365,7 +380,7 @@ export default function FeedScreen() {
         <DvmFeedView pubkey={feed.slice(4)} plaza={plaza} />
       ) : plaza ? (
         <Plaza
-          source={{ key: feed, label: chips.find((c) => c.id === feed)?.label ?? "フォロー", events: notes.events, ready: notes.eose || waited }}
+          source={{ key: feed, label: chips.find((c) => c.id === feed)?.label ?? "フォロー", events: shownEvents, ready: notes.eose || waited }}
           emptyText={
             feed === "follow"
               ? follows.size === 0
@@ -393,7 +408,7 @@ export default function FeedScreen() {
               </View>
             ) : undefined
           }
-          only={feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies}
+          only={only}
           emptyText={
             feed === "follow"
               ? follows.size === 0
@@ -401,7 +416,9 @@ export default function FeedScreen() {
                 : "フォロー中の人の投稿がまだありません"
               : feed === "relay"
                 ? `${hostOf(globalRelay)} に投稿がないか、つながりません`
-                : "投稿がありません"
+                : feed === "videos"
+                  ? "フォローの人の動画の投稿がまだありません"
+                  : "投稿がありません"
           }
           emptyAction={
             feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined

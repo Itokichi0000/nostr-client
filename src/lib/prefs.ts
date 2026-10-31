@@ -208,6 +208,13 @@ type Prefs = {
   /** 広場での自分の服（ふだん・法被・浴衣・甚平・ねこ・たぬき）。自分の画面の中だけ（components/plaza/plazaSeason.ts） */
   plazaOutfit: PlazaOutfit;
   setPlazaOutfit: (o: PlazaOutfit) => void;
+  // ─── Amethyst・動画と写真 ───
+  /** 投稿の中の画像を、押すまで読まない（通信を減らしたい人向け。灰色の枠と「押して読む」） */
+  imagesOnTap: boolean;
+  setImagesOnTap: (on: boolean) => void;
+  /** 動画の投稿の表紙（サムネイル）も、押すまで読まない（動画そのものは、いつも押してから読む） */
+  videosOnTap: boolean;
+  setVideosOnTap: (on: boolean) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -374,6 +381,11 @@ export const usePrefs = create<Prefs>()(
       setAppTone: (appTone) => set({ appTone }),
       plazaOutfit: "normal",
       setPlazaOutfit: (plazaOutfit) => set({ plazaOutfit: isPlazaOutfit(plazaOutfit) ? plazaOutfit : "normal" }),
+      // ─── Amethyst・動画と写真 ───
+      imagesOnTap: false,
+      setImagesOnTap: (imagesOnTap) => set({ imagesOnTap }),
+      videosOnTap: false,
+      setVideosOnTap: (videosOnTap) => set({ videosOnTap }),
     }),
     {
       name: "sats-os-nostr.prefs",

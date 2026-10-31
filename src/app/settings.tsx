@@ -656,6 +656,19 @@ export default function SettingsScreen() {
                 value={prefs.showReplies}
                 onChange={prefs.setShowReplies}
               />
+              {/* Amethyst・動画と写真：通信を減らしたい人向け */}
+              <OnOff
+                label="画像を押すまで読まない"
+                hint="投稿の中の画像を灰色の枠にして、押したものだけを読みます（通信を減らせます）"
+                value={prefs.imagesOnTap}
+                onChange={prefs.setImagesOnTap}
+              />
+              <OnOff
+                label="動画を押すまで読まない"
+                hint="動画の投稿の表紙（サムネイル）も読まずに灰色の枠にします。動画そのものは、いつも押してから読みます"
+                value={prefs.videosOnTap}
+                onChange={prefs.setVideosOnTap}
+              />
             </Group>
             ) : null}
 

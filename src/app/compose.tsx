@@ -83,6 +83,9 @@ import { RewriteModeChoice } from "@/components/compose/RewriteMode";
 import { usePostOptions } from "@/lib/postOptions";
 import { canEditAsModification, publishEdit } from "@/nostr/edits";
 import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
+// Amethyst・動画と写真：お絵かき・写真として出す（NIP-68）
+import { DrawPad } from "@/components/draw/DrawPad";
+import { canPostAsPicture, PICTURE_KIND, pictureTags } from "@/nostr/mediaPosts";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -326,6 +329,9 @@ export default function ComposeScreen() {
   const uploading = att.uploading;
   const media = att.done;
   const dropping = useWebFileDrop(att.add);
+  // お絵かき（components/draw）と、写真として出す（NIP-68 kind 20。添付が画像だけのとき）
+  const [drawing, setDrawing] = useState(false);
+  const [pictureOn, setPictureOn] = useState(false);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
   const mentions = useRef(
     new Map<string, string>(params.text ? [] : draft.mentions),
@@ -506,7 +512,9 @@ export default function ComposeScreen() {
       const urls = media.map((m) => m.url).join("\n");
       const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
       const textBody = body();
-      const content = withMedia(textBody);
+      // 写真として出す：本文は説明だけ（写真の URL は入れない）。写真は imeta で付ける
+      const asPicture = pictureOn && canPicture && !pollOn && !community;
+      const content = asPicture ? textBody : withMedia(textBody);
       const tags: string[][] = [];
       // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
       // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
@@ -523,7 +531,8 @@ export default function ComposeScreen() {
         emojiDone.add(e.shortcode);
       }
       for (const m of media)
-        if (content.includes(m.url)) tags.push(imetaTag(m));
+        if (asPicture || content.includes(m.url)) tags.push(imetaTag(m));
+      if (asPicture) tags.push(...pictureTags(media, textBody));
       if (warning !== null)
         tags.push(
           warning.trim()
@@ -554,11 +563,13 @@ export default function ComposeScreen() {
         ? POLL_KIND
         : community
           ? NDKKind.GenericReply
-          : NDKKind.Text;
+          : asPicture
+            ? PICTURE_KIND
+            : NDKKind.Text;
       const signer = other ? signers.get(authorPubkey!) : undefined;
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
       const parts =
-        threaded && !pollOn && !community
+        threaded && !pollOn && !community && !asPicture
           ? numberThread(splitThread(textBody)).map((p, i) => (i === 0 ? withMedia(p) : p))
           : [content];
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
@@ -759,11 +770,16 @@ export default function ComposeScreen() {
     (isCommunity && !community) ||
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
-  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "verse" | "oogiri" | "vertical";
+  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "verse" | "oogiri" | "vertical" | "picture";
   type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
+  // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
+  const canPicture = plainPost && canPostAsPicture(att.items);
+  const pictureChoosable = canPicture && !pollOn;
   const expireLabel = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
   const options: Option[] = [
+    // 写真として出す（NIP-68）：画像を添付したときだけ（いちばん前に出す）。Olas などで写真として見える
+    ...(pictureChoosable ? [{ id: "picture" as const, icon: "image" as const, label: "写真として出す", text: "写真として出す", active: pictureOn }] : []),
     ...(!isRewrite
       ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", text: sendAt ? `${formatSendTime(sendAt)}（${untilText(sendAt)}）に予約` : "予約", active: !!sendAt }]
       : []),
@@ -809,6 +825,9 @@ export default function ComposeScreen() {
         feedback.tap();
         if (!verticalOn) reveal("vertical");
         return setVerticalOn((v) => !v);
+      case "picture":
+        feedback.tap();
+        return setPictureOn((v) => !v);
     }
   };
 
@@ -1055,6 +1074,7 @@ export default function ComposeScreen() {
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
                 <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={() => void attach()} />
                 <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
+                <ToolButton icon="edit" label="お絵かき" active={drawing} onPress={() => setDrawing(true)} />
                 <View className="flex-1" />
               <Button
                 label={
@@ -1300,6 +1320,15 @@ export default function ComposeScreen() {
           ) : null}
         </Window>
       </View>
+      {/* お絵かき：描き終えたら PNG にして添付に足す（置き場所に上げるのは添付の道筋） */}
+      <DrawPad
+        visible={drawing}
+        onClose={() => setDrawing(false)}
+        onDone={(m) => {
+          setDrawing(false);
+          att.add([m]);
+        }}
+      />
       {/* iPhone ではこの画面がシートになるので、メニューと知らせの置き場は ScreenFrame がこの中にも置く（hostStack.ts） */}
     </ScreenFrame>
   );

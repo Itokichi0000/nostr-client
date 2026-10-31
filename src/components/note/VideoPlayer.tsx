@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { openUrl } from "@/lib/openUrl";
@@ -21,7 +21,7 @@ function loadVideo(): VideoModule | null {
 }
 const Video = loadVideo();
 
-function NativeVideo({ url, mod, onError, onTimecode }: { url: string; mod: VideoModule; onError: () => void; onTimecode?: (time: number) => void }) {
+function NativeVideo({ url, mod, onError, onTimecode, aspect = 16 / 9 }: { url: string; mod: VideoModule; onError: () => void; onTimecode?: (time: number) => void; aspect?: number }) {
   const player = mod.useVideoPlayer(url, (p) => {
     p.loop = false;
     p.play();
@@ -50,7 +50,7 @@ function NativeVideo({ url, mod, onError, onTimecode }: { url: string; mod: Vide
     <View>
       <mod.VideoView
         player={player}
-        style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
+        style={{ width: "100%", aspectRatio: aspect, backgroundColor: "#000" }}
         contentFit="contain"
         nativeControls
         fullscreenOptions={{ enable: true }}
@@ -77,12 +77,30 @@ function NativeVideo({ url, mod, onError, onTimecode }: { url: string; mod: Vide
  * 投稿の中の動画。最初は再生ボタンだけを出し、押したときに読み込む（一覧で通信と電池を使いすぎないように）。
  * local：この端末の中の動画（DM で復号したもの）。ブラウザで開く・URL の行は出さず、すぐ再生する
  */
-export function VideoPlayer({ url, local = false, onTimecode }: { url: string; local?: boolean; onTimecode?: (seconds: number) => void }) {
-  const [playing, setPlaying] = useState(local);
+export function VideoPlayer({
+  url,
+  local = false,
+  onTimecode,
+  aspect,
+  autoStart = false,
+  fallback,
+}: {
+  url: string;
+  local?: boolean;
+  onTimecode?: (seconds: number) => void;
+  /** 枠の縦横比（幅 / 高さ。縦の短い動画は 9/16 など。省略すると 16:9） */
+  aspect?: number;
+  /** 押して読み込む前の絵を、呼ぶ側で出したとき（動画の投稿のカード）。すぐ読み込んで再生する */
+  autoStart?: boolean;
+  /** 再生できなかったときに出すもの（ライブ配信は「外で開く」。省略すると「ブラウザで開く」） */
+  fallback?: ReactNode;
+}) {
+  const [playing, setPlaying] = useState(local || autoStart);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   const open = () => openUrl(url);
 
+  if (failed && fallback) return <>{fallback}</>;
   if (failed) {
     return (
       <View className="items-center justify-center gap-[8px] rounded-[12px] bg-chip px-[12px]" style={{ aspectRatio: 16 / 9 }}>
@@ -108,7 +126,7 @@ export function VideoPlayer({ url, local = false, onTimecode }: { url: string; l
   if (playing && Video) {
     return (
       <View className="overflow-hidden rounded-[12px]">
-        <NativeVideo url={url} mod={Video} onError={fail} onTimecode={onTimecode} />
+        <NativeVideo url={url} mod={Video} onError={fail} onTimecode={onTimecode} aspect={aspect} />
       </View>
     );
   }
