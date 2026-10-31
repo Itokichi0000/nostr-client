@@ -273,6 +273,67 @@ npm run update
 - Android（EAS Build の APK、`--profile android-apk`）にも届けるときは `npm run update -- --android`。`scripts/iphone.sh`・`scripts/android.sh` で入れたものには届きません（Mac で作ったビルドには channel がないため）
 - Web 版（Vercel）・Mac アプリ（`desktop/update.sh`）は今までどおり
 
+### main に入ったら自動で届ける（EAS Workflows）
+
+準備が済めば、**GitHub の main に入る（プルリクエストをマージする）だけで、iPhone の TestFlight に届きます**。Mac で Xcode を開いたり、iPhone をつないだりする必要はありません。動くのは Expo のサーバーです（`.eas/workflows/testflight.yml`）。
+
+```
+main に入る → 点検（型・Lint・iPhone だけの動き）
+            → 中身の型（fingerprint）を計る
+            → 同じ型の TestFlight のビルドがある？
+                 ある：ビルドし直さずに届ける（EAS Update、数分）… ほとんどの直しはこちら
+                 ない：ビルドして TestFlight に送る（30〜60 分）… ライブラリ・アイコン・権限などを変えたとき
+```
+
+> Xcode Cloud を使わないわけ：Noroshi は `ios/` フォルダを Git に入れず、ビルドのたびに `expo prebuild` で作る形（Expo の CNG）です。Xcode Cloud はリポジトリの中の Xcode のプロジェクトをそのままビルドするので、Node.js を入れて `ios/` を作るスクリプトを別に書くことになります。EAS はもう証明書を預かっていて、`npm run update` と同じ「ビルドが要らなければ更新で届ける」も選べます。
+
+#### 準備（最初の 1 回だけ）
+
+1. **1 回は手でビルドして送る**：まだなら `npm run testflight`（上の「ビルドして TestFlight に送る」）。App Store Connect にアプリができ、証明書が EAS に預けられます
+2. **App Store Connect の API キーを EAS に預ける**（自動で送るとき、Apple のログインを聞き返せないため）
+
+   ```bash
+   npx eas-cli@latest credentials --platform ios
+   ```
+
+   `production` →（Apple ID でログイン）→「App Store Connect: Manage your API Key」→「Set up your project to use an API Key for EAS Submit」を選びます。`npm run testflight` のはじめに API キーを作っていれば、もう入っています
+
+3. **アプリの番号を eas.json に書く**：App Store Connect →「アプリ」→ Noroshi →「App 情報」の「Apple ID」（10 桁ほどの数字）を、`eas.json` の `submit.production` に書いてコミットします
+
+   ```json
+   "submit": {
+     "production": {
+       "ios": { "ascAppId": "1234567890" }
+     }
+   }
+   ```
+
+4. **GitHub と EAS をつなぐ**：https://expo.dev → itokichi → sats-os-nostr →「Project settings」→「GitHub」で、Expo の GitHub アプリを入れ、`Itokichi0000/nostr-client` を選んでつなぎます（GitHub の Secrets に鍵を置く必要はありません）
+5. **届いたらすぐ入るようにする**
+   - App Store Connect →「TestFlight」→ 内部テストのグループで「自動配信（Automatic Distribution）」をオンにする（新しいビルドが審査なしで自分に届く）
+   - iPhone の TestFlight アプリ → Noroshi →「自動アップデート」をオンにする
+6. **試す**：`npm run testflight:check` で「！」が出ていないかを見てから、手で 1 回動かします
+
+   ```bash
+   npx eas-cli@latest workflow:run .eas/workflows/testflight.yml
+   ```
+
+   進み具合は表示される URL（expo.dev の「Workflows」）で見られます
+
+#### ふだん
+
+- **プルリクエストをマージするだけ**です。JavaScript だけの直しなら数分で、Noroshi を開いたときに「新しい版を読み込みました」が出ます。ネイティブが変わったときは、30〜60 分ほどで TestFlight アプリに「アップデート」が出ます（自動アップデートがオンなら勝手に入ります）
+- README・`docs/`・`server/`・`desktop/`・`.github/` だけを変えたときは動きません。ほかの変更でも動かしたくないときは、コミットのメッセージに `[eas skip]` を入れます
+- 点検（型・Lint・`check:native`）が通らないと何も届けません。expo.dev の Workflows に、どこで止まったかが出ます
+- **90 日の期限**：JavaScript だけの直しが続くと、新しいビルドが作られないまま TestFlight のビルドが 90 日で切れます。60 日ほどたったら、型が同じでもビルドし直します（TestFlight アプリの Noroshi に、残りの日数が出ます）
+
+  ```bash
+  npm run testflight:rebuild
+  ```
+
+- 手元の `npm run testflight`・`npm run update` も今までどおり使えます（同じビルド・同じ channel を使います）
+- 仲間（外部テスター）には、新しいビルドをグループに足して審査に出す手順が今までどおり要ります（EAS Update で届く直しは、審査なしで仲間にも届きます）
+
 ### うまくいかないとき
 
 | 出たメッセージ | すること |
@@ -284,6 +345,11 @@ npm run update
 | TestFlight に「輸出コンプライアンス情報がありません」 | 「いいえ（標準の暗号化だけ）」を選ぶ |
 | 証明書・プロファイルのエラー | `npx eas-cli@latest credentials` で iOS → production を選び、作り直す |
 | 審査で「ガイドライン 1.2」と言われた | 上の表のどれが足りないと言われたかを知らせてほしい |
+| `"build.production.env.…" is not allowed to be empty` | `eas.json` の `production.env` に空の値がある。その行を消す（新しい eas-cli は空の値を断る） |
+| Workflows の「TestFlight に送る」で `App Store Connect API Keys cannot be set up in --non-interactive mode` | 上の「準備」の 2（API キー）をする |
+| Workflows の「TestFlight に送る」で `ascAppId` が要ると言われる | 上の「準備」の 3（`eas.json` の `ascAppId`） |
+| main に入れても Workflows が動かない | 上の「準備」の 4（GitHub とのつなぎ）。expo.dev の Project settings → GitHub に `Itokichi0000/nostr-client` が出ているか |
+| 毎回ビルドになり、更新で届かない | 手元とサーバーで型（fingerprint）が食い違っている。Workflows の「中身の型を計る」に出る型と、expo.dev の Builds の runtime version を送ってほしい |
 
 ## 3-2. Web サイトとして公開する（Vercel）
 
@@ -610,6 +676,7 @@ src/
   config/helpSite.json 解説サイトを上げた人の npub（scripts/deploy-site.sh が書く）
 public/               Web 版の index.html のひな形と manifest、利用規約・プライバシーポリシーのページ（そのまま公開される）
 vercel.json           Web 版を Vercel で公開するときの設定
+.eas/workflows/      main に入ったら TestFlight に届ける（testflight.yml、EAS Workflows。3 章）
 server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
 site/                 使い方の解説サイト（dist/ を nsite として Nostr に上げる。.nsite/config.json は置き場所）
 scripts/
@@ -623,6 +690,7 @@ scripts/
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
   make-legal-pages.mjs   src/legal/legal.json から public/terms.html・privacy.html を作る
   testflight-check.mjs   TestFlight に送る前の点検（npm run testflight:check）
+  eas-update.mjs      ビルドし直さずに直しを届ける（npm run update）
   iphone.sh           無料の Apple ID で、Mac につないだ iPhone に入れる（npm run iphone）
   android.sh          Mac につないだ Android に入れる（npm run android:device）
 ```

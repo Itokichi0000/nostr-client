@@ -91,6 +91,19 @@ else {
     warn("app.json の runtimeVersion（fingerprint）・updates.url がない", "npm run update の更新が届かない");
 }
 if (!eas.submit?.production) warn("eas.json に submit.production がない", "eas submit のときに毎回聞かれる");
+// 新しい eas-cli は、空の値の env を eas.json の誤りとして断る（ビルドも、push で動く workflow も止まる）
+for (const [k, v] of Object.entries(productionEnv)) if (v === "") ng(`eas.json の production.env.${k} が空です`, "使わない値は書かない（EAS では .env を読まないので、書かなければ空と同じ）");
+
+// ─── push で自動で届ける（EAS Workflows） ────────────────────
+
+heading("push で自動で届ける（.eas/workflows/testflight.yml）");
+if (!fs.existsSync(path.join(ROOT, ".eas/workflows/testflight.yml"))) warn(".eas/workflows/testflight.yml がない", "main に入ったら TestFlight に届ける仕組みが動かない");
+else if (/^\d+$/.test(String(eas.submit?.production?.ios?.ascAppId ?? ""))) ok(`App Store Connect のアプリ：${eas.submit.production.ios.ascAppId}`);
+else
+  warn(
+    "eas.json の submit.production.ios.ascAppId がない",
+    "push で動く TestFlight への送信は、聞き返せないのでこれが要る。App Store Connect → Noroshi → App 情報 の「Apple ID」（数字）を書く（README 3 章）",
+  );
 
 // ─── 利用規約・プライバシーポリシー ─────────────────────────
 

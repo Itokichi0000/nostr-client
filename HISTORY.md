@@ -998,3 +998,17 @@ GitHub とのつながりは、プロフィールの編集の「GitHub とのつ
 守っていること：送信取消・編集は、書いた本人のメッセージにだけ効く（ほかの人のメッセージを消させない・書き換えさせない）。投票の答えは 1 人 1 つ（いちばん新しいもの）、選択肢の数を超える答えは数えない。アイコンは短い絵文字だけ、名前・呼び名は見えない文字を取ってから出す。
 
 NIP-17 のしくみで、できないこと：参加者を足すと別のグループになる（同じ名前の新しいグループを作る）。退出しても、ほかの人がそのグループに送るとあなたにも届く（Noroshi では一覧から外して通知を切る）。ほかのアプリでは、投票・編集・送信取消はふつうのメッセージに見える。
+
+## main に入ったら自動で TestFlight に届ける（2026-10-31）
+
+本人の依頼「GitHub に push したら、自動でビルドして iPhone の TestFlight に届くように」。Xcode Cloud の案もあったが、Noroshi は `ios/` を Git に入れない Expo の形なので、Expo のサーバーで動く EAS Workflows にした。
+
+| ところ | 変えたこと |
+| --- | --- |
+| `.eas/workflows/testflight.yml` | main に入ると、点検（型・Lint・iPhone だけの動き）→ 中身の型（fingerprint）を計る → 同じ型の TestFlight のビルドがあれば EAS Update で数分で届け、なければビルドして TestFlight に送る。README などだけの変更では動かない |
+| `npm run testflight:rebuild` | 型が同じでもビルドし直して TestFlight に送る（ビルドは 90 日で切れるため） |
+| `eas.json` | 空の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を外した（新しい eas-cli が eas.json の誤りとして断り、ビルドが止まるところだった） |
+| `npm run testflight:check` | eas.json の空の値・workflow のファイル・自動で送るのに要る `ascAppId` を確かめる |
+
+準備（API キー・`ascAppId`・GitHub とのつなぎ）は README の 3 章。
+
