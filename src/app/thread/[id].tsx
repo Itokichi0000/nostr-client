@@ -27,6 +27,7 @@ import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { ZabutonBar } from "@/components/note/Oogiri";
+import { isCardKind } from "@/components/note/RichKindCards";
 import { isOdai, useZabuton } from "@/nostr/oogiri";
 
 const MAX_INDENT = 3;
@@ -110,7 +111,8 @@ export default function ThreadScreen() {
   // 「もう一度」で取り直す（key を変えて useNote を作り直す）
   const [retry, setRetry] = useState(0);
   const focus = useNote(focusId, focusRef ?? undefined, retry);
-  const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
+  // ハイライト・記事・話題・予定（KindCards）は、それ自体がスレッドの元（e タグはもとの記事などで、返信先ではない）
+  const rootId = focus ? ((isCardKind(focus) ? undefined : getRootEventId(focus)) ?? focus.id) : null;
   // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
   const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
   const rootRef =

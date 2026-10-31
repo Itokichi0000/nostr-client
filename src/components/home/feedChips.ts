@@ -14,6 +14,8 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "topic", label: "ビットコイン", about: "#bitcoin・#ビットコイン などの付いた投稿" },
   // Amethyst・動画と写真：NIP-71 の動画の投稿（縦の短い動画も）
   { id: "videos", label: "動画", about: "フォローの人の動画の投稿（縦の短い動画も）を新しい順に" },
+  // Amethyst・記事と予定：長い記事（NIP-23）
+  { id: "articles", label: "記事", about: "フォローの人の長い記事（新しい順）" },
 ];
 
 /** 自分のタグ・コミュニティ・人物リストのフィードの説明 */

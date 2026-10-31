@@ -33,6 +33,7 @@ import { KusaPatch } from "./KusaPatch";
 import { comedyFeel } from "./comedyFeel";
 import { KUSA, undoWord } from "@/lib/comedy";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
+import { isCardKind } from "./RichKindCards";
 
 export { ReactionGlyph } from "./ReactionChips";
 
@@ -192,6 +193,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   const pTag = (tag?.[4] && tag[4] !== event.pubkey ? tag[4] : undefined) ?? others.at(-1);
   const profile = useProfileValue(pTag);
   if (!tag) return null;
+  // Amethyst・記事と予定：ハイライト・話題・記事・予定の e タグは、返信先ではない（もとの記事などを指す）
+  if (isCardKind(event)) return null;
   const parent = tag[0] === "e" && /^[0-9a-f]{64}$/.test(tag[1] ?? "") ? tag[1] : undefined;
   return (
     <View className="flex-row">

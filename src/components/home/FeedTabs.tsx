@@ -26,6 +26,7 @@ function iconOf(id: string): IconName {
   if (id === "communities") return "users";
   if (id.startsWith("dvm:")) return "compass";
   if (id === "videos") return "play";
+  if (id === "articles") return "article";
   return "list";
 }
 
