@@ -10,6 +10,7 @@ import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
 import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
+import { setTrusted, strangerState, useShieldPrefs } from "@/nostr/shield";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
 import { hideReported } from "@/nostr/hidden";
@@ -255,6 +256,20 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
+  if (me && event.pubkey !== me) {
+    const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);
+    if (trusted || strangerState(event.pubkey) === true)
+      items.push({
+        label: trusted ? `${authorName} を「大丈夫」から外す` : `${authorName} は大丈夫（たたまない）`,
+        icon: "shield",
+        hint: trusted ? undefined : "知らない人でも、この人の返信・通知・DM はたたみません（この端末だけ）",
+        onPress: () => {
+          setTrusted(event.pubkey, !trusted);
+          toast(trusted ? "「大丈夫」から外しました" : `${authorName} をたたまないようにしました`);
+        },
+      });
+  }
   openSheet({ title: "そのほか", items });
 }
 

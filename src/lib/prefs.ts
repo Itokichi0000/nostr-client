@@ -27,6 +27,7 @@ import {
   type StoryRingLook,
 } from "@/theme/postLook";
 import { kv } from "./kv";
+import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 
 /** ホームの見せ方 */
 export type HomeView = "timeline" | "plaza";
@@ -161,6 +162,9 @@ type Prefs = {
   /** 投稿の中の並べ方（名前にマーカー・吹き出し・便箋など） */
   postLayout: PostLayoutId;
   setPostLayout: (l: PostLayoutId) => void;
+  /** 人のプロフィールの形（本人の選んだ形に合わせる・いつもこの形。lib/profileLayout.ts） */
+  profileLayout: ProfileLayoutPref;
+  setProfileLayout: (l: ProfileLayoutPref) => void;
   /** 押されたスタンプ（リアクション）の並べ方 */
   reactionStyle: ReactionStyleId;
   setReactionStyle: (s: ReactionStyleId) => void;
@@ -303,6 +307,8 @@ export const usePrefs = create<Prefs>()(
       setPostFrame: (postFrame) => set({ postFrame }),
       postLayout: DEFAULT_POST_LAYOUT,
       setPostLayout: (postLayout) => set({ postLayout }),
+      profileLayout: "owner",
+      setProfileLayout: (profileLayout) => set({ profileLayout: isProfileLayoutPref(profileLayout) ? profileLayout : "owner" }),
       reactionStyle: DEFAULT_REACTION_STYLE,
       setReactionStyle: (reactionStyle) => set({ reactionStyle }),
       repostStyle: DEFAULT_REPOST_STYLE,
@@ -372,6 +378,7 @@ export const usePrefs = create<Prefs>()(
         if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
+        if (p.profileLayout !== undefined && !isProfileLayoutPref(p.profileLayout)) delete p.profileLayout;
         if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
         if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
         if (p.postAlerts !== undefined)

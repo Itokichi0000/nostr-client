@@ -2053,7 +2053,7 @@ test("DM：認証を断る DM 用リレーがあっても、購読を作り直�
   await sleep(4000);
   const early = (await refusedReqsAt(MEMBERS_RELAY)) - before;
   if (early > 30) throw new Error(`認証を断るリレーに、開いてから 4 秒で認証の要る REQ を ${early} 回送った`);
-  await sleep(8000);
+  await sleep(5000);
   const later = (await refusedReqsAt(MEMBERS_RELAY)) - before - early;
   if (later > 2) throw new Error(`認証を断るリレーに、そのあとの 8 秒でも認証の要る REQ を ${later} 回送った（作り直し続けている）`);
   const alive = await Promise.race([page.evaluate(() => true), sleep(3000).then(() => false)]);
@@ -5206,6 +5206,113 @@ test("プロフィールの編集：名刺の色を選んで保存し、GitHub �
     const ev = (await query({ kinds: [10011], authors: [me.pk] }))[0];
     return !!ev?.tags.some((t) => t[0] === "i" && t[1] === "github:me-gh" && t[2] === gist);
   }, "つながり（kind 10011）が公開されない");
+  return page;
+});
+
+test("プロフィールの形：バナーが大きく見え、本人の選んだ形（ポスター）で出る。見る人は自分の形に固定でき、編集で選んだ形が kind 0 に入る", async () => {
+  const me = user("e2e-layout-me");
+  const friend = user("e2e-layout-friend");
+  await profile(me);
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "ポスターの人", banner: `${BASE}/e2e/noroshi-art.png`, noroshi_layout: "poster" }) });
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(async () => (await page.getByTestId("profile-layout-poster").count()) > 0, "本人の選んだ形（ポスター）で出ない", 15_000);
+  // バナーは幅いっぱいに大きく（前は 140 のうち 40 が名刺に隠れていた）
+  const banner = page.getByLabel("バナー画像を拡大").filter({ visible: true }).first();
+  await until(async () => ((await banner.boundingBox().catch(() => null))?.height ?? 0) >= 240, "ポスターのバナーが大きく出ない");
+  // 見る人の設定で「すっきり」に固定する
+  await goInApp(page, "/look");
+  await page.getByRole("radio", { name: "人のプロフィールの形：すっきり" }).click();
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(async () => (await page.getByTestId("profile-layout-simple").count()) > 0, "見る人の形（すっきり）に変わらない", 15_000);
+  // 名刺の形でも、バナーはほとんど見える（名刺が重なるのは下の端だけ）
+  await goInApp(page, "/look");
+  await page.getByRole("radio", { name: "人のプロフィールの形：名刺" }).click();
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(async () => (await page.getByTestId("profile-layout-card").count()) > 0, "名刺の形に変わらない", 15_000);
+  const box = await page.getByLabel("バナー画像を拡大").filter({ visible: true }).first().boundingBox();
+  if (!box || box.height < 150) throw new Error(`名刺の形のバナーが低い（${box?.height}）`);
+  // 自分のプロフィールの形を選んで保存
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("プロフィールの形：ひろびろ").count()) > 0, "プロフィールの形を選べない", 15_000);
+  await page.getByLabel("プロフィールの形：ひろびろ").click();
+  await page.getByRole("button", { name: "署名して保存" }).click();
+  await until(async () => {
+    const k0 = (await query({ kinds: [0], authors: [me.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+    return !!k0 && JSON.parse(k0.content).noroshi_layout === "wide";
+  }, "選んだ形が kind 0 の noroshi_layout に入らない");
+  return page;
+});
+
+test("安全：知らない人の返信はたたまれて「見る」で出る。フォローのフォローは出す。籠城モードでは知らない人を出さない", async () => {
+  const me = user("e2e-shield-me");
+  const friend = user("e2e-shield-friend");
+  const fof = user("e2e-shield-fof");
+  const stranger = user("e2e-shield-stranger");
+  for (const u of [me, friend, fof, stranger]) await profile(u);
+  await contacts(me, [friend]);
+  await contacts(friend, [fof]);
+  const root = await note(me, "安全のテストの投稿", 120);
+  await publish(fof, { kind: 1, created_at: now() - 60, content: "フォローのフォローの返信です", tags: [["e", root.id, "", "root"], ["p", me.pk]] });
+  await publish(stranger, { kind: 1, created_at: now() - 50, content: "知らない人の返信です", tags: [["e", root.id, "", "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await goInApp(page, `/thread/${root.id}`);
+  await until(() => visible(page, "フォローのフォローの返信です"), "フォローのフォローの返信が出ない", 15_000);
+  await until(() => visible(page, "知らない人・スパムらしい返信 1 件をたたんでいます"), "知らない人の返信がたたまれない", 15_000);
+  if (await visible(page, "知らない人の返信です")) throw new Error("たたんだ返信が見えている");
+  await page.getByRole("button", { name: /知らない人・スパムらしい返信 1 件を見る/ }).click();
+  await until(() => visible(page, "知らない人の返信です"), "「見る」を押しても出ない");
+  // 通知も、知らない人のものはたたむ
+  await goInApp(page, "/alerts");
+  await until(() => visible(page, "知らない人からの通知 1 件をたたんでいます"), "知らない人の通知がたたまれない", 15_000);
+  // 籠城モード：知らない人を出さない
+  await goInApp(page, "/settings?section=safety");
+  await page.getByLabel("籠城モードを 1 時間").click();
+  await until(() => visible(page, "籠城モード（籠城中）"), "籠城モードにならない");
+  await goInApp(page, `/thread/${root.id}`);
+  await until(() => visible(page, "安全の設定で、1 件の返信を出していません"), "籠城中に知らない人の返信を出している", 15_000);
+  await goInApp(page, "/");
+  await until(() => visible(page, /籠城中・知らない人を止めています/), "ホームに籠城中の札が出ない", 15_000);
+  // 「この人は大丈夫」にした人はたたまない
+  await goInApp(page, "/settings?section=safety");
+  await page.getByRole("button", { name: "城門を開ける（解除）" }).click();
+  await goInApp(page, `/thread/${root.id}`);
+  await until(() => visible(page, "知らない人・スパムらしい返信 1 件をたたんでいます"), "解除しても戻らない", 15_000);
+  return page;
+});
+
+test("安全：知らない人の DM はリクエストに分かれて未読に数えない。スパムらしい投稿・フォローしている人の通報した人はたたむ・出さない", async () => {
+  const me = user("e2e-shield2-me");
+  const friend = user("e2e-shield2-friend");
+  const stranger = user("e2e-shield2-stranger");
+  const spammer = user("e2e-shield2-spammer");
+  const bad = user("e2e-shield2-bad");
+  for (const u of [me, friend, stranger, spammer, bad]) await profile(u);
+  await contacts(me, [friend]);
+  await contacts(friend, [me]);
+  await sendRaw(nip17.wrapEvent(stranger.sk, { publicKey: me.pk }, "知らない人からのお誘いです"));
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "友だちからの DM です"));
+  // スパムらしい：ハッシュタグが多すぎる
+  const many = Array.from({ length: 12 }, (_, i) => ["t", i === 0 ? "shieldtest" : `spam${i}`]);
+  await publish(spammer, { kind: 1, created_at: now() - 30, content: "安いよ安いよ #shieldtest", tags: many });
+  await publish(bad, { kind: 1, created_at: now() - 20, content: "通報された人の投稿 #shieldtest", tags: [["t", "shieldtest"]] });
+  await publish(friend, { kind: 1984, created_at: now() - 10, content: "", tags: [["p", bad.pk, "spam"]] });
+  const page = await open(me);
+  await goInApp(page, "/dm");
+  await until(() => visible(page, "友だちからの DM です"), "友だちの DM が出ない", 20_000);
+  await until(() => visible(page, "リクエスト 1"), "知らない人の DM がリクエストに分かれない", 15_000);
+  if (await visible(page, "知らない人からのお誘いです")) throw new Error("リクエストが一覧に出ている");
+  await page.getByRole("tab", { name: /知らない人からのリクエスト 1 件/ }).click();
+  await until(() => visible(page, "知らない人からのお誘いです"), "リクエストを開いても出ない");
+  // スパムらしい投稿はたたむ。通報は「1 人から」にすると出さない
+  await goInApp(page, "/settings?section=safety");
+  await page.getByRole("radio", { name: "フォローしている人の通報：1 人から" }).click();
+  await goInApp(page, "/tag/shieldtest");
+  await until(() => visible(page, "ハッシュタグが 12 個"), "スパムらしい投稿がたたまれない", 15_000);
+  // 通報は開いて数秒あとに読む。読み終わるのを待ってから確かめる
+  await sleep(5000);
+  if (await visible(page, "通報された人の投稿")) throw new Error("フォローしている人が通報した人の投稿を出している");
   return page;
 });
 

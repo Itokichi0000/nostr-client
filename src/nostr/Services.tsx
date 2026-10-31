@@ -18,6 +18,8 @@ import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
 import { setMuteList, sweepExpiredMutes } from "./mute";
+import { loadBorrowedMutes } from "./borrowedMutes";
+import { fortressLeft, setShieldSelf, stopFortress, useShieldPrefs, watchReports } from "./shield";
 import { sweepReminders } from "./reminders";
 import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
@@ -121,6 +123,40 @@ export function Services() {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);
   }, [me, follows]);
+
+  // 安全の設定：知らない人の見分け・フォローしている人の通報・借りたミュート一覧・籠城モードの期限
+  useEffect(() => setShieldSelf(me ?? null, follows), [me, follows]);
+  // 通報はフォローの数が大きく変わったときだけ読み直す（1 人ずつ読み直さない）。30 分ごとにも
+  const followBucket = Math.ceil(follows.size / 25);
+  const reportsFrom = useShieldPrefs((s) => s.reportsFrom);
+  useEffect(() => {
+    if (!me || reportsFrom === 0) return;
+    let stop = () => {};
+    const run = () => {
+      stop();
+      stop = watchReports();
+    };
+    const t = setTimeout(run, 1500);
+    const again = setInterval(run, 30 * 60_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(again);
+      stop();
+    };
+  }, [me, followBucket, reportsFrom]);
+  const borrow = useShieldPrefs((s) => s.borrow);
+  useEffect(() => {
+    void loadBorrowedMutes(borrow);
+    const t = setInterval(() => void loadBorrowedMutes(useShieldPrefs.getState().borrow), 30 * 60_000);
+    return () => clearInterval(t);
+  }, [borrow]);
+  useEffect(() => {
+    const t = setInterval(() => {
+      const { fortressUntil } = useShieldPrefs.getState();
+      if (fortressUntil > 0 && fortressLeft(fortressUntil) === 0) stopFortress();
+    }, 30_000);
+    return () => clearInterval(t);
+  }, []);
 
   // ライブ配信のお知らせ（NIP-53）：ライブ中の自分の配信を、1 時間で終わったことにならないよう出し直す
   useEffect(() => {

@@ -17,6 +17,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
+import { useShield } from "@/nostr/shield";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { feedback } from "@/lib/feedback";
@@ -135,9 +136,28 @@ export default function ThreadScreen() {
     // ミュートした人の返信は隠す（開いた投稿そのものは出す）
     return list.filter((r) => r.event.id === focusId || visible(r.event));
   }, [focus, focusId, rootEvent, replies.events, rootId, visible]);
+  // 安全の設定：知らない人・スパムらしい返信はたたむ（「出さない」のものは数だけ）。開いた投稿と根は出す
+  const shield = useShield("reply");
+  const [showFolded, setShowFolded] = useState(false);
+  const { rows: shownRows, folded, dropped } = useMemo(() => {
+    let foldedN = 0;
+    let droppedN = 0;
+    const out = rows.filter((r) => {
+      if (r.event.id === focusId || r.event.id === rootId) return true;
+      const v = shield(r.event);
+      if (!v) return true;
+      if (v.mode === "hide") {
+        droppedN++;
+        return false;
+      }
+      foldedN++;
+      return showFolded;
+    });
+    return { rows: out, folded: foldedN, dropped: droppedN };
+  }, [rows, shield, showFolded, focusId, rootId]);
 
   // 返信を開いたときは、その投稿の位置までスクロールする（1 回だけ）
-  const focusIndex = rows.findIndex((r) => r.event.id === focusId);
+  const focusIndex = shownRows.findIndex((r) => r.event.id === focusId);
   useEffect(() => {
     if (!focusId || focusIndex <= 0 || scrolledTo.current === focusId) return;
     scrolledTo.current = focusId;
@@ -163,7 +183,7 @@ export default function ThreadScreen() {
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
               ref={listRef}
-              data={rows}
+              data={shownRows}
               keyExtractor={(r) => r.event.id}
               ItemSeparatorComponent={DashedLine}
               maintainVisibleContentPosition={{ disabled: true }}
@@ -205,13 +225,40 @@ export default function ThreadScreen() {
                 )
               }
               ListFooterComponent={
-                rows.length > 0 && replies.eose && rows.length === 1 ? (
-                  <View className="p-[12px]">
-                    <Txt tone="sub" className="text-[12px]">
-                      返信はまだありません
+                <>
+                  {folded > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件を見る`}
+                      onPress={() => {
+                        feedback.tap();
+                        setShowFolded(!showFolded);
+                      }}
+                      className="m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]"
+                      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                    >
+                      <Icon name="shield" size={16} tone="sub" />
+                      <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
+                        {showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件をたたんでいます`}
+                      </Txt>
+                      <Txt tone="accent" className="text-[12.5px] font-bold">
+                        {showFolded ? "隠す" : "見る"}
+                      </Txt>
+                    </Pressable>
+                  ) : null}
+                  {dropped > 0 ? (
+                    <Txt tone="sub" className="px-[16px] pb-[12px] text-[11.5px]">
+                      安全の設定で、{dropped} 件の返信を出していません
                     </Txt>
-                  </View>
-                ) : null
+                  ) : null}
+                  {rows.length > 0 && replies.eose && rows.length === 1 ? (
+                    <View className="p-[12px]">
+                      <Txt tone="sub" className="text-[12px]">
+                        返信はまだありません
+                      </Txt>
+                    </View>
+                  ) : null}
+                </>
               }
             />
           </ListGuard>

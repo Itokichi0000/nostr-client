@@ -46,6 +46,7 @@ import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPr
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 import { isQuiet, mentionsMe, readExtras } from "./extras";
+import { isDmRequest, useDmRequestCheck } from "../shield";
 
 type DmState = {
   owner: string | null;
@@ -290,6 +291,7 @@ export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner"
 /** 未読の合計（ミュートした人は一覧に出ず開けないので数えない） */
 export function useUnreadTotal(): number {
   const muted = useMutedPubkeys();
+  const isRequest = useDmRequestCheck();
   // 通知を切った会話・非表示にした会話は数えない（「未読にする」の印が変わったときも数え直す）
   const conv = useConvPrefs();
   return useDmStore((s) =>
@@ -297,7 +299,10 @@ export function useUnreadTotal(): number {
       if (muted.has(peer) || conv.muted.includes(peer)) return n;
       const latest = s.byPeer[peer]?.at(-1)?.createdAt ?? 0;
       if ((conv.hidden[peer] ?? -1) >= latest) return n;
-      return n + unreadCount(s, peer);
+      const u = unreadCount(s, peer);
+      // 知らない人からの DM（リクエスト）は数えない
+      if (u === 0 || isRequest(peer, !!s.owner && (s.byPeer[peer] ?? []).some((m) => m.sender === s.owner))) return n;
+      return n + u;
     }, 0),
   );
 }
@@ -479,7 +484,9 @@ async function drain(owner: string) {
           m.createdAt >= liveSince &&
           activePeer !== m.peer &&
           !isMuted(m.sender) &&
-          (!isConvMuted(m.peer) || mentionsMe(m.content, owner))
+          (!isConvMuted(m.peer) || mentionsMe(m.content, owner)) &&
+          // 知らない人からの DM（リクエスト）は鳴らさない
+          !isDmRequest(m.peer, !!useDmStore.getState().byPeer[m.peer]?.some((x) => x.sender === owner))
         )
           feedback.alert();
       } catch (e) {

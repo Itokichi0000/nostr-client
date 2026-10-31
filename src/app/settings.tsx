@@ -13,6 +13,7 @@ import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { SwitchFace } from "@/components/motion";
+import { SafetySettings } from "@/components/settings/SafetySettings";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
@@ -251,6 +252,7 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "alerts", title: "通知の出し方", icon: "clock", hint: "おやすみ時間・フォロー中だけ・切った会話" },
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
+  { id: "safety", title: "安全（スパム・荒らし対策）", icon: "shield", hint: "知らない人・スパム・通報・籠城モード" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
   { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
@@ -961,6 +963,8 @@ export default function SettingsScreen() {
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Group>
             ) : null}
+
+            {show("safety") ? <SafetySettings /> : null}
 
             {show("relays") ? (
             <Group title="リレー（このアプリ）" icon="server">

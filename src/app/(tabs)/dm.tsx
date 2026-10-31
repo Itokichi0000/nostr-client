@@ -33,6 +33,7 @@ import { feedback } from "@/lib/feedback";
 import type { DmMessage } from "@/nostr/dm/types";
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
+import { useDmRequestCheck } from "@/nostr/shield";
 import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
@@ -250,6 +251,9 @@ export default function DmListScreen() {
 
   const conv = useConvPrefs();
   const [search, setSearch] = useState("");
+  // 知らない人からの DM（リクエスト）は別の箱に（安全の設定）
+  const isRequest = useDmRequestCheck();
+  const [box, setBox] = useState<"main" | "requests">("main");
   const profilesForSearch = useUserProfilesStore((st) => (search.trim() ? st.profiles : null));
   const groupsForSearch = useDmStore((st) => (search.trim() ? st.groups : null));
   const conversations = useMemo(() => {
@@ -267,6 +271,7 @@ export default function DmListScreen() {
           // 読んでいないメッセージに、自分へのメンション（@みんなを含む）があるか（LINE・Discord の「@」の印）
           mentioned: isGroupKey(peer) && hasUnreadMention(list, peer, state.owner),
           pinned: conv.pinned.indexOf(peer),
+          request: isRequest(peer, !!state.owner && list.some((m) => m.sender === state.owner)),
         }))
         // 一覧から外した会話は、そのあと新しいメッセージが来るまで出さない（探しているときは出す）
         .filter((c) => q || (conv.hidden[c.peer] ?? -1) < c.latest)
@@ -278,7 +283,13 @@ export default function DmListScreen() {
         // ピン留めした会話を上に（あとから留めたものほど上）、ほかは新しい順
         .sort((a, b) => (a.pinned >= 0 || b.pinned >= 0 ? b.pinned - a.pinned : b.last.createdAt - a.last.createdAt))
     );
-  }, [state, muted, conv, search, profilesForSearch, groupsForSearch]);
+  }, [state, muted, conv, search, profilesForSearch, groupsForSearch, isRequest]);
+  const requests = useMemo(() => conversations.filter((c) => c.request), [conversations]);
+  // 探しているときは両方から出す
+  const shown = useMemo(
+    () => (search.trim() ? conversations : conversations.filter((c) => (box === "requests" ? c.request : !c.request))),
+    [conversations, box, search],
+  );
 
   const openNew = async () => {
     setError(null);
@@ -409,13 +420,50 @@ export default function DmListScreen() {
             />
           </View>
         ) : null}
+        {requests.length > 0 || box === "requests" ? (
+          <View className="flex-row gap-[8px] px-[16px] pb-[10px]" accessibilityRole="tablist">
+            {(
+              [
+                { id: "main", label: "メッセージ" },
+                { id: "requests", label: `リクエスト ${requests.length}` },
+              ] as const
+            ).map((b) => {
+              const on = box === b.id;
+              return (
+                <Pressable
+                  key={b.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={b.id === "requests" ? `知らない人からのリクエスト ${requests.length} 件` : "メッセージ"}
+                  onPress={() => {
+                    feedback.tap();
+                    setBox(b.id);
+                  }}
+                  className={`rounded-full px-[14px] py-[6px] ${on ? "bg-accent" : "bg-chip"}`}
+                >
+                  <Txt tone={on ? "panel" : "sub"} className="text-[13px] font-bold">
+                    {b.label}
+                  </Txt>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        {box === "requests" && !search.trim() ? (
+          <View className="mx-[16px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]">
+            <Icon name="shield" size={15} tone="accent" />
+            <Txt className="flex-1 text-[12px] leading-[17px]">
+              フォローのフォローより遠い人からの DM です。開いても相手には伝わりません。返信すると、ふつうのメッセージに移ります
+            </Txt>
+          </View>
+        ) : null}
         <DashedLine />
         <View className="flex-1">
           <ListGuard>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
               ref={listRef}
-              data={conversations}
+              data={shown}
               maintainVisibleContentPosition={{ disabled: true }}
               // 会話を探しているときも、1 回で会話を開けるように。すべらせるとキーボードをしまう
               keyboardShouldPersistTaps="handled"
@@ -449,6 +497,8 @@ export default function DmListScreen() {
                       <NoRelayState />
                     ) : search.trim() ? (
                       <EmptyState title="見つかりませんでした" body="名前か、最後のメッセージの言葉で探せます" />
+                    ) : box === "requests" ? (
+                      <EmptyState title="リクエストはありません" body="知らない人からの DM は、ここに分けて置きます" />
                     ) : (
                       <EmptyState
                         title="メッセージはまだありません"

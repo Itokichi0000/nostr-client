@@ -2,6 +2,7 @@
 // 一覧を読み進めたらけむりの列をたたみ、先頭近くに戻ったら広げる。
 // Zap の花火・ブロックの流れ星（SkyShows）は、この見出しとけむりの上に重ねて上げる
 import { type ReactNode, useEffect, useState } from "react";
+import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +17,7 @@ import { openHelp } from "@/lib/help";
 import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
+import { useFortressLeft } from "../settings/SafetySettings";
 
 const TITLE_HEIGHT = 48;
 
@@ -28,6 +30,28 @@ type Props = {
   total: number;
   right?: ReactNode;
 };
+
+/** 籠城中は、ホームの上に札を出す（押すと安全の設定） */
+function FortressBanner() {
+  const rest = useFortressLeft();
+  if (rest <= 0) return null;
+  const hours = Math.floor(rest / 3600);
+  const text = hours > 0 ? `あと ${hours} 時間 ${Math.floor((rest % 3600) / 60)} 分` : `あと ${Math.max(1, Math.ceil(rest / 60))} 分`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`籠城中（${text}）。知らない人を止めています。押すと安全の設定`}
+      onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })}
+      className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-full bg-soft px-[14px] py-[7px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <Icon name="castle" size={15} tone="accent" />
+      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+        籠城中・知らない人を止めています（{text}）
+      </Txt>
+    </Pressable>
+  );
+}
 
 export function HomeHeader({ compact, lit, total, right }: Props) {
   countRender("HomeHeader");
@@ -90,6 +114,7 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
         </View>
       </View>
       <Animated.View style={[{ overflow: "hidden" }, rowStyle]}>{row.empty ? null : <StoriesBar row={row} />}</Animated.View>
+      <FortressBanner />
       <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + TITLE_HEIGHT - 4} day={light} paused={compact} />
     </View>
   );

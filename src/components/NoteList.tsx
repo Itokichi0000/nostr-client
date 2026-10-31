@@ -13,6 +13,8 @@ import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
 import { useMuteFilter } from "@/nostr/mute";
+import { useShield } from "@/nostr/shield";
+import { FoldedRow } from "./note/FoldedRow";
 import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
@@ -35,7 +37,8 @@ import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
 
-type Item = { event: NDKEvent; reposters: string[] };
+/** fold：安全の設定でたたむわけ（たたまないときは undefined） */
+type Item = { event: NDKEvent; reposters: string[]; fold?: string[] };
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 
@@ -156,15 +159,27 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const hiddenReposters = useMemo(() => new Set(hideRepostsOf.filter((p) => p !== showRepostsOf)), [hideRepostsOf, showRepostsOf]);
   // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
   const now = useNow();
+  // 安全の設定：スパムらしいもの・フォローしている人が通報したものは、たたむか出さない
+  const shield = useShield("feed");
   const keep = useCallback(
     (e: NDKEvent) => {
       const exp = expirationOf(e);
       if ((e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost) && hiddenReposters.has(e.pubkey)) return false;
+      if (!ignoreMute && shield(e)?.mode === "hide") return false;
       return !deleted[e.id] && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
     },
-    [deleted, visible, only, ignoreMute, now, hiddenReposters],
+    [deleted, visible, only, ignoreMute, now, hiddenReposters, shield],
   );
-  const items = useMemo(() => collapse(feed.events.filter(keep)), [feed.events, keep]);
+  const items = useMemo(
+    () =>
+      collapse(feed.events.filter(keep)).map((it) => {
+        const v = ignoreMute ? null : shield(it.event);
+        return v ? { ...it, fold: v.reasons } : it;
+      }),
+    [feed.events, keep, shield, ignoreMute],
+  );
+  // たたんだ投稿のうち「見る」を押したもの
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
   const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
 
   // 絞り込みで 1 件も残らないときは、空と決める前にさかのぼって探す（プロフィールの「返信」タブなど）。6 回まで
@@ -339,14 +354,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <>
               {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
               {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-              <PostFrame frame={frame} pubkey={item.event.pubkey}>
-                <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
-              </PostFrame>
+              {item.fold && !revealed.has(item.event.id) ? (
+                <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
+              ) : (
+                <PostFrame frame={frame} pubkey={item.event.pubkey}>
+                  <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+                </PostFrame>
+              )}
             </>
           )}
-          extraData={`${boundary}:${selected}:${markIndex}:${frame}`}
+          extraData={`${boundary}:${selected}:${markIndex}:${frame}:${revealed.size}`}
           onViewableItemsChanged={readMarkId ? onViewable : undefined}
-          getItemType={(i) => (isRepost(i.event) ? "repost" : "note")}
+          getItemType={(i) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note")}
           // カードの枠のときは、カードのあいだをあけるので線を引かない
           ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
           ListHeaderComponent={header}
