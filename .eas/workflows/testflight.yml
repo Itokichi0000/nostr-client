@@ -1,0 +1,98 @@
+# main に入ったら、自動で iPhone（TestFlight）に届ける（EAS Workflows。Expo のサーバーで動く）。
+#
+#   1. 点検：型・Lint・iPhone だけの動きの点検（npm run typecheck・lint・check:native）。通らなければ何も届けない
+#   2. いまのコードの「中身の型」（runtimeVersion の fingerprint）を計る
+#   3. 同じ型の TestFlight のビルドが EAS にあるか
+#        ある → ビルドし直さずに EAS Update で届ける（数分。npm run update と同じもの）
+#        ない → ネイティブの部品・設定が変わったので、ビルドして TestFlight に送る（30〜60 分。npm run testflight と同じもの）
+#
+# 手で動かす：npx eas-cli@latest workflow:run .eas/workflows/testflight.yml
+# 型が同じでもビルドし直す（TestFlight のビルドは 90 日で切れる）：npm run testflight:rebuild
+# 動かしたくないコミットは、メッセージに [eas skip] を入れる。
+# はじめの準備（GitHub とのつなぎ・App Store Connect の API キー・eas.json の ascAppId）は README の 3 章。
+name: TestFlight に届ける
+
+on:
+  push:
+    branches: ['main']
+    # アプリに入らないものだけを変えたときは動かさない（ビルドの回数・時間を使わないため）
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!server/**'
+      - '!desktop/**'
+      - '!.github/**'
+  workflow_dispatch:
+    inputs:
+      build:
+        type: boolean
+        default: false
+        description: '型が同じでもビルドし直して TestFlight に送る（90 日の期限の前に）'
+
+# 前の回が終わるのを待ってから動く（ビルドの途中で止めない。待っているあいだに次が来たら、いちばん新しいものだけ）
+concurrency:
+  group: testflight-${{ github.ref_name || 'manual' }}
+
+jobs:
+  check:
+    name: 点検（型・Lint・iPhone だけの動き）
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: 型
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: iPhone だけの動き
+        run: npm run check:native
+
+  fingerprint:
+    name: 中身の型を計る
+    needs: [check]
+    type: fingerprint
+    # ビルド（eas.json の production）と同じ environment にする（違うと型が食い違う）
+    environment: production
+
+  get_ios_build:
+    name: 同じ型のビルドを探す
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      profile: production
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      # 手元の npm run testflight で作っている途中のビルドがあれば、それを待つ
+      wait_for_in_progress: true
+
+  build_ios:
+    name: ビルドする（ネイティブが変わった）
+    needs: [get_ios_build]
+    if: ${{ inputs.build || !needs.get_ios_build.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: production
+
+  submit_ios:
+    name: TestFlight に送る
+    needs: [build_ios]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+      profile: production
+
+  update_ios:
+    name: ビルドし直さずに届ける（EAS Update）
+    needs: [get_ios_build]
+    if: ${{ !inputs.build && needs.get_ios_build.outputs.build_id }}
+    type: update
+    environment: production
+    env:
+      # eas.json の production.env と同じ（scripts/eas-update.mjs と同じく、本番の設定で束ねる）
+      EXPO_PUBLIC_RELAY_MODE: public
+      # 設定 → アプリの情報 の「build」に出す（どの更新が入っているかを見分ける）
+      EXPO_PUBLIC_BUILD_ID: "${{ substring(github.sha || 'manual', 0, 7) }} · 更新"
+    params:
+      channel: production
+      platform: ios

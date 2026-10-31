@@ -30,8 +30,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_RELAY_MODE": "public",
-        "EXPO_PUBLIC_NOTIFY_SERVER_URL": ""
+        "EXPO_PUBLIC_RELAY_MODE": "public"
       }
     }
   },

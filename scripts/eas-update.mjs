@@ -44,7 +44,8 @@ const env = {
   // 設定 → アプリの情報 の「build」に出す（どの更新が入っているかを見分ける）
   EXPO_PUBLIC_BUILD_ID: `${commit} · 更新`,
 };
-for (const k of ["IOS_BUNDLE_ID", "ANDROID_PACKAGE", "EXPO_PUBLIC_DEV_RELAY_URL", "EXPO_PUBLIC_ALLOW_LOCAL_RELAYS", "EXPO_PUBLIC_METADATA_RELAYS"]) delete env[k];
+// 通知サーバーの URL も外す（ビルドに入れていないので、更新にだけ入れるとビルドと型が食い違う）
+for (const k of ["IOS_BUNDLE_ID", "ANDROID_PACKAGE", "EXPO_PUBLIC_DEV_RELAY_URL", "EXPO_PUBLIC_ALLOW_LOCAL_RELAYS", "EXPO_PUBLIC_METADATA_RELAYS", "EXPO_PUBLIC_NOTIFY_SERVER_URL"]) delete env[k];
 
 say(`届けるもの：${commit}（${branch}）「${message ?? subject}」`);
 say(`届け先：channel ${CHANNEL} の ${platforms.map((p) => (p === "ios" ? "iPhone" : "Android")).join("・")}`);

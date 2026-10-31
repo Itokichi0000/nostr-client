@@ -46,6 +46,7 @@
   → 2026-10-20 時点：TestFlight は使わず、自分の iPhone に直接入れて使っている
   → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
   → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
+  → 2026-10-31：main に入ったら自動で TestFlight に届ける（EAS Workflows）。準備は README の 3 章（10-72 章）
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-66 章）
 - 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
 
@@ -1926,6 +1927,30 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 通知サーバー（ntfy）は中身を読めないので、投票の答え・編集・送信取消でも「新しい DM」のプッシュが届く（アプリの中の音・数には入れていない）。気になるか
 - iPhone で、メンションの候補・編集の帯・投票のカードがキーボードの上で使いやすいか
 - 既読の数（LINE の「既読 3」）と入力中の表示は入れていない（参加者みんなに、読むたびに暗号化した知らせを送ることになり、署名アプリの確認も増えるため）。ほしいか
+
+
+### 10-72. main に入ったら自動で TestFlight に届ける（2026-10-31、ブランチ `claude/testflight-iphone-setup-wmcvcj`）
+
+本人の依頼「GitHub に push したら自動でビルドして、iPhone の TestFlight に届くように（Xcode Cloud + TestFlight の案）」。Noroshi は `ios/` を Git に入れない Expo の形（CNG）で、証明書は EAS が預かっているので、Xcode Cloud ではなく EAS Workflows（Expo のサーバーで動く。GitHub の Secrets に鍵を置かない）にした。手順は README の 3 章「main に入ったら自動で届ける」。ライブラリは足していない。
+
+- `.eas/workflows/testflight.yml`：main への push（README・`docs/`・`server/`・`desktop/`・`.github/` だけの変更では動かない）で、点検（typecheck・lint・check:native）→ fingerprint → 同じ型の production のビルドを探す（get-build）→ あれば EAS Update（channel production・iOS）、なければビルドして TestFlight に送る（submit）。手で動かすのは `npx eas-cli@latest workflow:run .eas/workflows/testflight.yml`、型が同じでもビルドし直すのは `npm run testflight:rebuild`（`-F build=true`）
+- 前の回が終わるまで次は待つ（concurrency。ビルドの途中で止めない）
+- 更新の job は、`scripts/eas-update.mjs` と同じく本番の設定（`EXPO_PUBLIC_RELAY_MODE=public`）で束ね、`EXPO_PUBLIC_BUILD_ID` に「<コミット> · 更新」を入れる
+- `eas.json` の `production.env` から空の `EXPO_PUBLIC_NOTIFY_SERVER_URL` を外した。新しい eas-cli は空の値を eas.json の誤りとして断る（`npm run testflight` も止まるところだった）。EAS では `.env` を読まないので、書かなくても空と同じ。外しても型（fingerprint）は変わらないことを確かめた（前のビルドにも更新が届く）
+
+同じ不具合を作らないための決まり：
+
+- `eas.json` の env に空の値（`""`）を書かない。`npm run testflight:check` が × にする
+- workflow の更新の job（`update_ios` の `env`）と、ビルドの設定（`eas.json` の `production.env`）・`scripts/eas-update.mjs` の env は合わせる。ネイティブの設定に効く値（`app.config.js` が読むもの）を片方にだけ足すと、型が食い違って更新が届かない（毎回ビルドになる）か、違う設定の JavaScript が届く
+- workflow の job の if で `inputs.…` を使うときは、push のとき（inputs がない）でも正しく決まる書き方にする
+- 確かめたこと：`npx eas-cli@latest workflow:validate`（eas.json の誤りで止まったので直した。そのあとは EAS へのログインが要り、作業環境では最後まで確かめられていない）、js-yaml で読めること、fingerprint がビルド（EAS_BUILD_GIT_COMMIT_HASH）・更新（EXPO_PUBLIC_BUILD_ID）・前の eas.json で同じこと、`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run testflight:check -- --quick`
+
+【要確認】：
+
+- README の準備（API キー・`eas.json` の `ascAppId`・GitHub とのつなぎ・内部テストの自動配信）を済ませたあと、`npx eas-cli@latest workflow:run .eas/workflows/testflight.yml` が最後まで通るか
+- EAS の無料のプランで、点検・fingerprint の job が使う時間と、月のビルドの数で足りるか（JavaScript だけの直しはビルドを使わない）
+- 90 日の期限：60 日ほどで `npm run testflight:rebuild` を手で動かす形でよいか（決まった日に自動で動かす schedule は、EAS の有料のプランだけ）
+- 仲間（外部テスター）にも新しいビルドを自動で配るか（いまは内部テストの自動配信だけ。外部は審査があるので手で出す）
 
 ---
 

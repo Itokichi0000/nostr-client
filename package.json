@@ -75,6 +75,7 @@
     "testflight:check": "node scripts/testflight-check.mjs",
     "testflight": "node scripts/testflight-check.mjs && npx eas-cli@latest build --platform ios --profile production --auto-submit",
     "update": "node scripts/eas-update.mjs",
+    "testflight:rebuild": "npx eas-cli@latest workflow:run .eas/workflows/testflight.yml -F build=true",
     "web": "expo start --web",
     "build:web": "expo export --platform web && mkdir -p dist/icons && cp assets/icon/*.png dist/icons/",
     "lint": "expo lint",
