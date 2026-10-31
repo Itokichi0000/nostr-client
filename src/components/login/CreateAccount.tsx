@@ -14,6 +14,7 @@ import { Txt } from "@/components/Txt";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { generateKey, publishStarterEvents, showStarterProfile, type NewKey } from "@/nostr/newAccount";
+import { SeedWordsBackup } from "./SeedWords";
 
 const isWeb = Platform.OS === "web";
 /** 鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ。Mac 版はキーチェーンで守る） */
@@ -128,6 +129,7 @@ export function CreateAccount({
   // ボタンのすぐ下に出す、いまの様子とうまくいかなかった理由（画面の下の方に出しても気づかないので）
   const [status, setStatus] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
 
   // 画面を離れたら、作った鍵を手元から消す
   useEffect(() => () => setKey(null), []);
@@ -150,7 +152,12 @@ export function CreateAccount({
       return;
     }
     setProblem(null);
-    setKey(generateKey());
+    // 12 語の言葉から鍵を導くのに少し時間がかかるので、先に「作っています」を描いてから
+    setMaking(true);
+    setTimeout(() => {
+      setKey(generateKey());
+      setMaking(false);
+    }, 40);
   };
 
   const start = () => {
@@ -190,7 +197,7 @@ export function CreateAccount({
         <TextField value={name} onChangeText={setName} placeholder="名前（あとで変えられます）" accessibilityLabel="名前" maxLength={60} />
         <TextField value={about} onChangeText={setAbout} placeholder="ひとこと（なくてもよい）" accessibilityLabel="自己紹介" maxLength={200} />
         <View className="flex-row">
-          <Button label="鍵を作る" icon="key" variant="primary" disabled={busy} onPress={makeKey} />
+          <Button label={making ? "作っています…" : "鍵を作る"} icon="key" variant="primary" disabled={busy || making} onPress={makeKey} />
         </View>
         <Problem text={problem} />
       </View>
@@ -230,6 +237,7 @@ export function CreateAccount({
                 : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
         </Txt>
       </View>
+      {key.words ? <SeedWordsBackup words={key.words} /> : null}
       {withPassword ? (
         <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
       ) : null}

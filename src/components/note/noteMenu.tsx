@@ -26,6 +26,9 @@ import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 import { comedyFeel } from "./comedyFeel";
 import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
+// Amethyst・アカウントと安全：人の通報と、投稿の「リレーと中身」
+import { reportUser } from "@/nostr/reportUser";
+import { eventToolsItem } from "./eventTools";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -269,6 +272,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
+  items.push(eventToolsItem(event));
   // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
   if (me && event.pubkey !== me) {
     const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);
@@ -309,6 +314,27 @@ function openReportMenu(event: NDKEvent) {
           await report(event, r.id);
           hideReported(event.id);
         }, "通報しました。この投稿は表示しません"),
+    })),
+  });
+}
+
+/**
+ * 人を通報する（NIP-56。p タグだけ）。理由の選び方は投稿の通報と同じ。
+ * 通報した人は、この端末でミュートに入れて投稿を出さない（App Store のガイドライン 1.2。設定 → ミュートから戻せる）
+ */
+export function openUserReportMenu(pubkey: string, name: string) {
+  if (!ndk.signer) return explainReadonly();
+  openSheet({
+    title: `${name} を通報`,
+    items: REPORT_REASONS.map((r) => ({
+      label: r.label,
+      icon: "flag",
+      hint: r.id === "spam" ? "通報は公開されます（誰が通報したかも見えます）" : undefined,
+      onPress: () =>
+        runAction(async () => {
+          await reportUser(pubkey, r.id);
+          mute(pubkey);
+        }, "通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）"),
     })),
   });
 }

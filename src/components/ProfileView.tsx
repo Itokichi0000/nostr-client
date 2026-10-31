@@ -53,6 +53,8 @@ import { TextField } from "./TextField";
 import { Button } from "./Button";
 import { ListGuard } from "@/components/ListGuard";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+// Amethyst・アカウントと安全：フォロワーの数を COUNT（NIP-45）に対応したリレーに聞く
+import { useFollowerCount } from "@/nostr/relayCount";
 
 export { ProfileSky } from "./profile/ProfileSky";
 
@@ -328,6 +330,8 @@ function ProfileHeader({
   );
 
   const followCount = contacts ? formatNumber(following.length) : "-";
+  // COUNT（NIP-45）に対応したリレーが答えたときだけ数を出す（答えがなければ今までどおり絵）
+  const followerCount = useFollowerCount(pubkey);
   const stats: StatItem[] = [
     { key: "weekly", value: formatNumber(weekly), label: "今週の投稿", a11y: `今週 ${weekly} 件の投稿` },
     {
@@ -339,9 +343,9 @@ function ProfileHeader({
     },
     {
       key: "followers",
-      value: <Icon name="users" size={20} tone="accent" />,
+      value: followerCount !== null ? formatNumber(followerCount) : <Icon name="users" size={20} tone="accent" />,
       label: "フォロワー",
-      a11y: "フォロワーを見る",
+      a11y: followerCount !== null ? `フォロワー ${followerCount} 人を見る` : "フォロワーを見る",
       onPress: () => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } }),
     },
     ...(isMe

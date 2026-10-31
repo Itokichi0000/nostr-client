@@ -28,6 +28,9 @@ import { Services } from "@/nostr/Services";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
 import { THEMES } from "@/theme/themes";
+// Amethyst・アカウントと安全：プライバシーロックの覆いと、使わないリレー（NIP-51 kind 10006）をつなぐ前の判断に足す
+import { PrivacyLock } from "@/components/privacy/PrivacyLock";
+import "@/nostr/blockedRelays";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -121,6 +124,10 @@ function Shell() {
             <Stack.Screen name="wishes" />
             <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
+            {/* Amethyst・アカウントと安全 */}
+            <Stack.Screen name="vanish" />
+            <Stack.Screen name="relay-info" />
+            <Stack.Screen name="inspect/[id]" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
@@ -136,6 +143,7 @@ function Shell() {
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />
+      <PrivacyLock />
       {pubkey ? <GlobalKeys /> : null}
     </View>
   );

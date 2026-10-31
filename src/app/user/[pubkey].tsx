@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
 import { openSheet } from "@/components/overlay/ActionSheet";
-import { explainReadonly, openMuteMenu } from "@/components/note/noteMenu";
+import { explainReadonly, openMuteMenu, openUserReportMenu } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -159,6 +159,7 @@ export default function UserScreen() {
                           },
                           { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
+                          { label: "通報…", icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
                           {
                             label: "そのほか…",
                             icon: "more",
