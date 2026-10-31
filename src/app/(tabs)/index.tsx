@@ -31,8 +31,11 @@ import { useAccount } from "@/nostr/account";
 import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+// おすすめのフィード（NIP-90 DVM。Amethyst・絵文字とフィード）
+import { DvmFeedView } from "@/components/home/DvmFeedView";
+import { useDvmChips } from "@/nostr/dvmFeeds";
 
-type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}`;
+type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}` | `dvm:${string}`;
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -198,7 +201,9 @@ export default function FeedScreen() {
   const setSavedFeed = usePrefs((s) => s.setLastFeed);
   const listsLoaded = lists.length > 0;
   const homeFeeds = usePrefs((s) => s.homeFeeds);
+  const dvmChips = useDvmChips();
   const feed: FeedId =
+    (savedFeed.startsWith("dvm:") && !dvmChips.some((c) => c.id === savedFeed)) ||
     (savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed)) ||
     (savedFeed === "tags" && followedTags.length === 0) ||
     (savedFeed === "communities" && joinedCommunities.length === 0) ||
@@ -227,6 +232,8 @@ export default function FeedScreen() {
   const highlights = useHighlightsFeed(highlightsList);
   const spec = useMemo(() => {
     if (highlightsList) return { filter: null, key: "highlights" };
+    // おすすめのフィード（DVM）は自分の一覧（DvmFeedView）が読む
+    if (feed.startsWith("dvm:")) return { filter: null, key: feed };
     if (feed === "topic") return { filter: { kinds: [NDKKind.Text], "#t": TOPIC_TAGS }, key: "topic" };
     if (feed === "tags" && followedTags.length > 0)
       return { filter: { kinds: [NDKKind.Text, POLL_KIND], "#t": followedTags }, key: "tags", revision: hashList(followedTags) };
@@ -289,6 +296,7 @@ export default function FeedScreen() {
     ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "タグ" }] : []),
     ...(joinedCommunities.length > 0 ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
     ...lists.map((l) => ({ id: l.id, label: l.label })),
+    ...dvmChips,
   ];
   const chipsKey = allChips.map((c) => `${c.id}=${c.label}`).join("|");
   // 並びを変える画面に、いま出せるフィードを知らせる
@@ -353,6 +361,8 @@ export default function FeedScreen() {
           </Txt>
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
+      ) : feed.startsWith("dvm:") ? (
+        <DvmFeedView pubkey={feed.slice(4)} plaza={plaza} />
       ) : plaza ? (
         <Plaza
           source={{ key: feed, label: chips.find((c) => c.id === feed)?.label ?? "フォロー", events: notes.events, ready: notes.eose || waited }}

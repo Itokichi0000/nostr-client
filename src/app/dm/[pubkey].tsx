@@ -13,6 +13,7 @@ import { chooseSendTime, formatSendTime } from "@/components/SendTimePicker";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
+import { emojiAddItem } from "@/components/emoji/addEmojiSheet";
 import { SwipeReply } from "@/components/dm/SwipeReply";
 import { AnnouncementBar, FormattedText, MentionSuggestions, PollCard, SystemLine, useMemberName } from "@/components/dm/ChatExtras";
 import { DmMedia } from "@/components/dm/DmMedia";
@@ -1175,6 +1176,9 @@ export default function DmChatScreen() {
       },
     );
     if (media && canShareFile) items.push({ label: "保存・共有", icon: "share", onPress: () => void shareMessageMedia(m) });
+    // 吹き出しのカスタム絵文字を、自分のスタンプに足す
+    const emojiItem = emojiAddItem(Object.entries(m.emojis ?? {}).map(([shortcode, url]) => ({ shortcode, url })));
+    if (emojiItem) items.push(emojiItem);
     items.push({ label: "自分の画面から消す", icon: "trash", tone: "hot", onPress: () => removeMine(m) });
     openSheet({ title: "そのほか", items });
   };

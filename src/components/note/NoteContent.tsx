@@ -153,6 +153,8 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
 function inAppRoute(kind: number | undefined, naddr: string): string | null {
   if (kind === NDKKind.Article) return `/article/${naddr}`;
   if (kind === 34550) return `/community/${naddr}`;
+  // 絵文字パック（NIP-30 kind 30030）
+  if (kind === 30030) return `/emoji-pack/${naddr}`;
   return null;
 }
 

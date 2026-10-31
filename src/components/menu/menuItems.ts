@@ -48,6 +48,8 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { path: "/communities", label: "コミュニティ", icon: "users", desc: "テーマごとの掲示板", color: "#17b26a" },
       { path: "/groups", label: "グループ", icon: "hash", desc: "みんなで話すチャットの部屋", color: "#0f9d8a" },
+      // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
+      { path: "/channels", label: "チャンネル", icon: "megaphone", desc: "だれでも読めて書ける、公開のおしゃべり", color: "#3a7bd5" },
       { path: "/events", label: "イベント", icon: "calendar", desc: "集まり・勉強会などの予定", color: "#f2545b" },
       { path: "/live", label: "ライブ", icon: "live", desc: "いま配信している人", color: "#e5484d" },
       { path: "/oogiri", label: "大喜利", icon: "smile", desc: "お題に答えて、座布団を集める", color: "#7a4aa8" },

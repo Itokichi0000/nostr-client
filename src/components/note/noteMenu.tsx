@@ -26,6 +26,8 @@ import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 import { comedyFeel } from "./comedyFeel";
 import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
+// 見かけた絵文字を自分のスタンプに足す（Amethyst・絵文字とフィード）
+import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -269,6 +271,9 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  // 本文・リアクションのカスタム絵文字を、自分のスタンプに足す
+  const emojiItem = emojiAddItem(emojisOfNote(event));
+  if (emojiItem) items.push(emojiItem);
   // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
   if (me && event.pubkey !== me) {
     const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);

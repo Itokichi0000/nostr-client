@@ -21,6 +21,7 @@ import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
+import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
 
 type Tab = "like" | "repost" | "quote" | "zap";
 type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent };
@@ -167,7 +168,17 @@ export default function ReactionsScreen() {
                   ) : undefined
                 }
                 right={
-                  tab === "like" && item.label ? (
+                  tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
+                    // カスタム絵文字は、押すと自分のスタンプに足せる
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label} を自分のスタンプに足す`}
+                      hitSlop={8}
+                      onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
+                    >
+                      <ReactionGlyph label={item.label} url={item.url} size={20} />
+                    </Pressable>
+                  ) : tab === "like" && item.label ? (
                     <ReactionGlyph label={item.label} url={item.url} size={20} />
                   ) : tab === "zap" ? (
                     <View className="flex-row items-center gap-[4px]">
