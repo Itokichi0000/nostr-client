@@ -57,6 +57,8 @@ import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
+// ワンタップでつなぐ・最近の出入り（Amethyst・お金）
+import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
@@ -810,9 +812,11 @@ export default function SettingsScreen() {
                   <View className="flex-row">
                     <Button label="接続を解除" onPress={confirmDisconnectWallet} />
                   </View>
+                  <WalletHistory />
                 </>
               ) : (
                 <>
+                  <WalletPairButton />
                   <TextField
                     value={nwc}
                     onChangeText={setNwc}

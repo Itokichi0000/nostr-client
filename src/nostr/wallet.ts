@@ -1,18 +1,19 @@
 // Zap（フェーズ4）。NWC（NIP-47）でウォレットにつなぎ、NIP-57 の Zap を送る。
 // 接続文字列は Keychain にだけ保存し、画面・ログ・設定ファイルには出さない
-import { NDKEvent, NDKZapper, type NDKSigner, type NDKUser } from "@nostr-dev-kit/ndk";
+import { NDKEvent, NDKPrivateKeySigner, NDKZapper, type NDKSigner, type NDKUser } from "@nostr-dev-kit/ndk";
 import type { NDKNWCWallet } from "@nostr-dev-kit/wallet";
 import { create } from "zustand";
 
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
+import { cleanName } from "@/lib/format";
 import { markReacted } from "@/lib/reactionFx";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
-import { NwcTimeoutError, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
+import { NwcTimeoutError, nwcRequest, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
 import { verified } from "./sigQueue";
 import { bumpZapStats } from "./stats";
 
@@ -24,6 +25,8 @@ type WalletState = {
   balance?: number;
   alias?: string;
   error?: string;
+  /** ウォレットが使えると答えた頼み（NIP-47 の get_info の methods）。答えがなければ undefined */
+  methods?: string[];
 };
 
 export const useWallet = create<WalletState>()(() => ({ status: "none" }));
@@ -43,33 +46,52 @@ async function open(uri: string): Promise<NDKNWCWallet> {
   ]);
   // どちらにも返事がなければ、つながっていない（接続文字列の誤り・ウォレットが止まっている）
   if (!info && !balanceOk) throw new Error("ウォレットから返事がありません。接続文字列と、ウォレットが動いているかを確かめてください");
+  const methods = Array.isArray((info as { methods?: unknown } | undefined)?.methods)
+    ? ((info as { methods: unknown[] }).methods.filter((m) => typeof m === "string").slice(0, 40) as string[])
+    : undefined;
+  // 「つながった」を知らせる前に持っておく。知らせを受けて描いた画面（最近の出入りなど）が、すぐにウォレットを使う。
+  // まだ持っていないと loadWallet が保存の空を読んで「つないでいない」に戻していた
+  wallet = w;
   useWallet.setState({
     status: "ready",
     alias: info?.alias,
     balance: w.balance ? Math.floor(w.balance.amount) : undefined,
     error: undefined,
+    methods,
   });
   return w;
 }
 
+/** つなぎに行っているところ（同時に呼ばれたら、同じものを待つ） */
+let loading: Promise<void> | null = null;
+
 /** 保存済みのウォレットにつなぐ（起動後、Zap や設定を開いたときに呼ぶ） */
 export async function loadWallet(): Promise<void> {
-  if (wallet || useWallet.getState().status === "loading") return;
-  const uri = await secrets.get(KEY);
-  if (!uri) {
-    useWallet.setState({ status: "none" });
-    return;
-  }
-  useWallet.setState({ status: "loading" });
-  try {
-    wallet = await open(uri);
-  } catch (e) {
-    useWallet.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
-  }
+  if (wallet) return;
+  if (loading) return loading;
+  if (useWallet.getState().status === "loading") return;
+  loading = (async () => {
+    const uri = await secrets.get(KEY);
+    if (!uri) {
+      useWallet.setState({ status: "none" });
+      return;
+    }
+    useWallet.setState({ status: "loading" });
+    try {
+      wallet = await open(uri);
+    } catch (e) {
+      useWallet.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
+    }
+  })().finally(() => {
+    loading = null;
+  });
+  return loading;
 }
 
 /** 接続文字列を受け取ってつなぐ。つながったら Keychain に保存する */
 export async function connectWallet(uri: string): Promise<void> {
+  // 保存済みのウォレットにつなぎに行っているところなら、終わるのを待つ（あとから終わった古い接続で上書きしない）
+  if (loading) await loading.catch(() => {});
   const s = uri.trim();
   if (!s.startsWith(PREFIX)) throw new Error("nostr+walletconnect:// から始まる接続文字列を貼り付けてください");
   if (!parseNwcUri(s)) throw new Error("接続文字列を読み取れませんでした。ウォレットの公開鍵・relay・secret が入っているか確かめてください");
@@ -87,7 +109,7 @@ export async function connectWallet(uri: string): Promise<void> {
 export async function disconnectWallet(): Promise<void> {
   wallet = null;
   await secrets.remove(KEY);
-  useWallet.setState({ status: "none", balance: undefined, alias: undefined, error: undefined });
+  useWallet.setState({ status: "none", balance: undefined, alias: undefined, error: undefined, methods: undefined });
 }
 
 export async function refreshBalance(): Promise<void> {
@@ -203,7 +225,16 @@ const originalSign = NDKEvent.prototype.sign as Sign;
   return originalSign.call(this, signer, this.kind === 9734 ? { ...opts, skipContentTagging: true } : opts);
 };
 
-type ZapperInternals = { getLnInvoice: (zapRequest: NDKEvent, amount: number, data: { callback?: unknown }) => Promise<string | null> };
+type ZapperInternals = {
+  getLnInvoice: (zapRequest: NDKEvent, amount: number, data: { callback?: unknown; nostrPubkey?: unknown }) => Promise<string | null>;
+  getZapSplits: () => { pubkey: string; amount: number }[];
+};
+
+/**
+ * Zap のリクエストの id → 受領に署名する鍵（相手の LNURL の nostrPubkey）。ウォレットなしで払うとき（請求書を渡す）に、
+ * 届いた受領が本当に相手のサーバーのものかを確かめるため。少しだけ覚える
+ */
+const providerOfRequest = new Map<string, string>();
 
 /**
  * 請求書の取得（NDK の getLnInvoice）も zapFetch と同じ守りで取りに行く。NDK はふつうの fetch で取りに行き、
@@ -224,7 +255,58 @@ type ZapperInternals = { getLnInvoice: (zapRequest: NDKEvent, amount: number, da
     throw new Error("相手の Lightning アドレスの返事が読めません");
   }
   if (typeof pr !== "string" || pr.length > 4096) throw new Error("相手の Lightning アドレスの返事に請求書がありません");
+  if (typeof data.nostrPubkey === "string" && /^[0-9a-f]{64}$/.test(data.nostrPubkey) && zapRequest.id) {
+    providerOfRequest.set(zapRequest.id, data.nostrPubkey);
+    if (providerOfRequest.size > 50) providerOfRequest.delete(providerOfRequest.keys().next().value as string);
+  }
   return pr;
+};
+
+/** 受領に署名する鍵（getLnInvoice で覚えたもの） */
+export const zapProviderOfRequest = (requestId: string) => providerOfRequest.get(requestId);
+
+/** Zap を分ける先（投稿の zap タグ、NIP-57 付録 G）は、この数まで。それより多い・形のおかしい投稿には送らない */
+export const MAX_ZAP_SPLITS = 8;
+
+export type ZapSplit = { pubkey: string; weight: number };
+
+const WEIGHT = /^\d{1,6}(\.\d{1,6})?$/;
+
+/**
+ * 投稿の zap タグ（受け取りを何人かで分ける）を読む。NIP-57 付録 G の ["zap", 公開鍵, リレー, 重み] と、
+ * 前の形の ["zap", 公開鍵, 重み]（リレーの欄がない）を読む。重みが 0 のものは数えない。
+ * zap タグがない・重みのあるものがないときは空。形のおかしいもの（公開鍵でない・重みが読めない・多すぎる）があれば投げる。
+ * （NDK は重みを 3 つ目の欄から読み、付録 G どおりの投稿ではリレーの URL を重みとして読んで、正しく分けられなかった）
+ */
+export function readZapSplits(event: NDKEvent): ZapSplit[] {
+  const tags = event.tags.filter((t) => t[0] === "zap");
+  if (tags.length === 0) return [];
+  if (tags.length > MAX_ZAP_SPLITS) throw new Error(`この投稿は Zap を ${tags.length} 人に分けるようになっているので、送れません`);
+  const out: ZapSplit[] = [];
+  for (const t of tags) {
+    const legacy = t.length === 3 && WEIGHT.test(t[2] ?? "");
+    // 重みの欄がない・空のものは、分ける先に数えない（Amethyst と同じ）
+    const raw = (legacy ? t[2] : t[3]) ?? "0";
+    if (!/^[0-9a-f]{64}$/.test(t[1] ?? "") || !WEIGHT.test(raw === "" ? "0" : raw)) {
+      throw new Error("この投稿の Zap の分け方が読めないので、送れません");
+    }
+    const weight = Number(raw || "0");
+    if (weight > 0) out.push({ pubkey: t[1], weight });
+  }
+  return out;
+}
+
+/** 分けた金額（ミリサトシ。1 sats 単位に切り捨てる。払えない端数の請求書を作らない） */
+function splitAmounts(target: NDKEvent | NDKUser, msat: number): { pubkey: string; amount: number }[] {
+  const splits = "kind" in target ? readZapSplits(target) : [];
+  if (splits.length === 0) return [{ pubkey: target.pubkey, amount: msat }];
+  const total = splits.reduce((n, s) => n + s.weight, 0);
+  return splits.map((s) => ({ pubkey: s.pubkey, amount: Math.floor((s.weight / total) * (msat / 1000)) * 1000 }));
+}
+
+(NDKZapper.prototype as unknown as ZapperInternals).getZapSplits = function (this: NDKZapper) {
+  const msat = this.unit === "msat" ? this.amount : this.amount * 1000;
+  return splitAmounts(this.target, msat).filter((s) => s.amount > 0);
 };
 
 /** Zap の画面を開いたとき・⚡ を長押ししたとき：相手の LNURL を先に取りに行く（押してから待たないように） */
@@ -255,9 +337,44 @@ export async function zapProviderPubkey(lud16: string): Promise<string | null | 
 
 export type ZapStep = "invoice" | "pay" | "done";
 
+export type ZapOptions = {
+  /**
+   * 名前を出さずに送る（NIP-57 の匿名の Zap）。Zap のリクエスト（kind 9734）を、その場で作った使い捨ての鍵で署名し、
+   * ["anon"] を付ける。相手には、だれが送ったかわからない（ひとことは見える）。暗号化した「非公開の Zap」は作らない
+   */
+  anon?: boolean;
+};
+
+/** Zap のリクエストに署名する人。名前を出さないときは、1 回ごとに新しい使い捨ての鍵 */
+function zapSignerOf(opts?: ZapOptions): { signer?: NDKSigner; tags?: string[][] } {
+  if (!opts?.anon) return {};
+  return { signer: NDKPrivateKeySigner.generate(), tags: [["anon"]] };
+}
+
+function requireZapSigner(opts?: ZapOptions) {
+  if (!opts?.anon && !ndk.signer) throw new Error("署名方式でログインすると使えます（「名前を出さずに送る」なら、このままでも送れます）");
+}
+
+/**
+ * 相手のサーバーが返した請求書の金額が、頼んだ金額とぴったり同じか。違えば払わない・渡さない
+ * （21 sats の Zap に 10 万 sats の請求書を返されても払わない）
+ */
+function checkInvoiceAmount(pr: string, amount: number, sats: number) {
+  const msat = invoiceMsat(pr);
+  if (msat === undefined || msat !== amount || msat > sats * 1000) {
+    throw new Error("相手のサーバーが、頼んだ金額と違う請求書を返しました。支払いはしていません");
+  }
+}
+
 /** Zap を送る（NIP-57）。target は投稿か人。onStep で進み具合（請求書の取得 → 支払い）を知らせる */
-export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment: string, onStep?: (s: ZapStep) => void): Promise<void> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+export async function sendZap(
+  target: NDKEvent | NDKUser,
+  sats: number,
+  comment: string,
+  onStep?: (s: ZapStep) => void,
+  opts?: ZapOptions,
+): Promise<void> {
+  requireZapSigner(opts);
   const key = "kind" in target ? target.id : target.pubkey;
   if (sending.has(key)) throw new Error("この相手への Zap を送っているところです");
   const since = uncertain.get(key);
@@ -272,10 +389,18 @@ export async function sendZap(target: NDKEvent | NDKUser, sats: number, comment:
     setSending(key, false);
   };
   try {
-    await zapOnce(target, sats, comment, key, onStep, (settled) => {
-      release = () => {};
-      void settled.finally(() => setSending(key, false));
-    });
+    await zapOnce(
+      target,
+      sats,
+      comment,
+      key,
+      onStep,
+      (settled) => {
+        release = () => {};
+        void settled.finally(() => setSending(key, false));
+      },
+      opts,
+    );
   } finally {
     release();
   }
@@ -289,26 +414,23 @@ async function zapOnce(
   onStep: ((s: ZapStep) => void) | undefined,
   /** NDK の Zap を始めたら、終わるときの Promise を渡す */
   started: (settled: Promise<unknown>) => void,
+  opts?: ZapOptions,
 ): Promise<void> {
   if (!wallet) await loadWallet();
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
 
-  checkZapSplits(target);
+  checkZapSplits(target, sats);
   onStep?.("invoice");
   await checkRecipientProfiles(target);
   // 時間切れで「終わりませんでした」と知らせたあとは、遅れて請求書が届いても払わない
   let abandoned = false;
   const zapper = new NDKZapper(target, sats * 1000, "msat", {
     comment: comment.trim() || undefined,
+    ...zapSignerOf(opts),
     lnPay: (payment) => {
       if (abandoned) throw new Error("時間切れのあとなので払いませんでした");
-      // 相手のサーバーが返した請求書の金額が、頼んだ金額とぴったり同じときだけ払う
-      // （21 sats の Zap に 10 万 sats の請求書を返されても払わない）
-      const msat = invoiceMsat(payment.pr);
-      if (msat === undefined || msat !== payment.amount || msat > sats * 1000) {
-        throw new Error("相手のサーバーが、頼んだ金額と違う請求書を返しました。支払いはしていません");
-      }
+      checkInvoiceAmount(payment.pr, payment.amount, sats);
       onStep?.("pay");
       return payChecked(w, payment.pr, key);
     },
@@ -332,7 +454,9 @@ async function zapOnce(
   onStep?.("done");
   if ("kind" in target) {
     markReacted(target.id);
-    bumpZapStats(target.id, sats);
+    // 名前を出さない Zap の受領は、使い捨ての鍵が送ったことになり「自分の Zap」と照らし合わせられない。
+    // 先に足すと、あとで届く受領と二重に数えるので、受領が届くのを待つ
+    if (!opts?.anon) bumpZapStats(target.id, sats);
   }
   // 支払いが済んでから、広場に稲妻を出す（失敗・取り消しでは出さない）
   emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats, at: Date.now() });
@@ -340,22 +464,87 @@ async function zapOnce(
   void refreshBalance();
 }
 
-/** Zap を分ける先（投稿の zap タグ、NIP-57 付録 G）は、この数まで。それより多い・形のおかしい投稿には送らない */
-const MAX_ZAP_SPLITS = 8;
+/** ウォレットなしで払うときの、1 つの請求書（Zap を分けた投稿では、分けた先ごとに 1 つ） */
+export type ZapInvoice = {
+  /** 請求書（BOLT11） */
+  pr: string;
+  sats: number;
+  /** 受け取る人 */
+  recipient: string;
+  /** Zap のリクエストの id（届いた受領と照らし合わせる） */
+  requestId: string;
+  /** 受領が届くリレー（Zap のリクエストの relays） */
+  relays: string[];
+  /** 受領に署名する鍵（相手の LNURL の nostrPubkey） */
+  provider?: string;
+  /** Zap した投稿 */
+  eventId?: string;
+  /** 請求書を受け取った時刻（秒） */
+  at: number;
+};
+
+/**
+ * ウォレットをつないでいないとき：Zap の請求書（Zap のリクエストつき）を受け取るだけで、払わない。
+ * 払うのはウォレットのアプリ（lightning:）・コピー・QR コード。払えたかは、届いた受領（kind 9735）で知る（zapWatch.ts）。
+ * 金額の確かめ・時間切れのあとは使わない（abandoned）は、つないだウォレットで払うときと同じ
+ */
+export async function requestZapInvoices(
+  target: NDKEvent | NDKUser,
+  sats: number,
+  comment: string,
+  opts?: ZapOptions,
+): Promise<{ invoices: ZapInvoice[]; failed: string[] }> {
+  requireZapSigner(opts);
+  checkZapSplits(target, sats);
+  await checkRecipientProfiles(target);
+  const invoices: ZapInvoice[] = [];
+  let abandoned = false;
+  const zapper = new NDKZapper(target, sats * 1000, "msat", {
+    comment: comment.trim() || undefined,
+    ...zapSignerOf(opts),
+    lnPay: async (payment) => {
+      if (abandoned) throw new Error("時間切れのあとなので使いませんでした");
+      checkInvoiceAmount(payment.pr, payment.amount, sats);
+      const request = payment.nip57ZapRequest;
+      if (!request?.id) throw new Error("Zap のリクエストを作れませんでした");
+      const relays = (request.tags.find((t) => t[0] === "relays") ?? []).slice(1, 5).filter((u) => typeof u === "string" && u.length < 200);
+      invoices.push({
+        pr: payment.pr,
+        sats: Math.floor(payment.amount / 1000),
+        recipient: payment.recipientPubkey,
+        requestId: request.id,
+        relays,
+        provider: zapProviderOfRequest(request.id),
+        eventId: "kind" in target ? target.id : undefined,
+        at: Math.floor(Date.now() / 1000),
+      });
+      // 払ってはいない（請求書を受け取っただけ）。NDK には「この分は済んだ」と返す
+      return { preimage: "" };
+    },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      abandoned = true;
+      reject(new Error("請求書を受け取れませんでした。署名アプリと、相手の Lightning アドレスを確かめてください"));
+    }, 60_000);
+  });
+  const results = await Promise.race([zapper.zap(["nip57"]), timeout]).finally(() => clearTimeout(timer));
+  const failed = [...results.values()].filter((r): r is Error => r instanceof Error).map((e) => e.message);
+  if (invoices.length === 0) throw new Error(failed[0] ?? "請求書を受け取れませんでした");
+  return { invoices, failed };
+}
 
 /**
  * 投稿の zap タグ（受け取りを何人かで分ける）を確かめる。数が多すぎる・重みが読めないと、
  * 1 sats 未満に分かれて払えない請求書ができたり、署名をたくさん頼むことになる
  */
-function checkZapSplits(target: NDKEvent | NDKUser) {
+function checkZapSplits(target: NDKEvent | NDKUser, sats: number) {
   if (!("kind" in target)) return;
-  const tags = target.getMatchingTags("zap");
-  if (tags.length === 0) return;
-  if (tags.length > MAX_ZAP_SPLITS) throw new Error(`この投稿は Zap を ${tags.length} 人に分けるようになっているので、送れません`);
-  for (const t of tags) {
-    if (!/^[0-9a-f]{64}$/.test(t[1] ?? "") || !/^\d{1,6}$/.test(t[2] ?? "") || Number(t[2]) <= 0) {
-      throw new Error("この投稿の Zap の分け方が読めないので、送れません");
-    }
+  const splits = readZapSplits(target);
+  if (splits.length <= 1) return;
+  if (splitAmounts(target, sats * 1000).some((p) => p.amount < 1000)) {
+    throw new Error(`この投稿は Zap を ${splits.length} 人で分けます。1 人 1 sats 以上になるよう、金額を増やしてください`);
   }
 }
 
@@ -364,17 +553,23 @@ function checkZapSplits(target: NDKEvent | NDKUser) {
  * 偽のプロフィール（Lightning アドレスだけ差し替えたもの）で、Zap を別の人の財布に向けさせない
  */
 async function checkRecipientProfiles(target: NDKEvent | NDKUser) {
-  const pubkeys =
-    "kind" in target
-      ? (() => {
-          const split = target.getMatchingTags("zap").map((t) => t[1]);
-          return split.length > 0 ? split : [target.pubkey];
-        })()
-      : [target.pubkey];
+  const splits = "kind" in target ? readZapSplits(target).map((s) => s.pubkey) : [];
+  const pubkeys = splits.length > 0 ? splits : [target.pubkey];
   for (const pubkey of new Set(pubkeys)) {
     const profile = await ndk.fetchEvent({ kinds: [0], authors: [pubkey] }, { groupable: false }).catch(() => null);
     if (profile && !(await verified(profile))) throw new Error("相手のプロフィールの署名が確かめられないので、Zap を送りませんでした");
   }
+}
+
+/**
+ * つないだ（または保存してある）ウォレットがあるか。投稿の請求書の「払う」で、ウォレットのアプリに渡すかを決める。
+ * つなぎに行かずに答える（保存してあるウォレットが返事をしなくても、押してから待たせない）
+ */
+export async function hasWallet(): Promise<boolean> {
+  const status = useWallet.getState().status;
+  if (wallet || status === "loading") return true;
+  if (status === "error") return false;
+  return !!(await secrets.get(KEY).catch(() => null));
 }
 
 /** 投稿に貼られたライトニングの請求書（BOLT11）を NWC のウォレットで払う */
@@ -407,4 +602,49 @@ async function payChecked(w: NDKNWCWallet, pr: string, key: string): Promise<{ p
     throw new Error("ウォレットの返事が、この請求書の支払いと合いません。払えたかどうか、ウォレットの履歴を確かめてください");
   }
   return { preimage: result.preimage as string };
+}
+
+/** ウォレットの記録の 1 行（NIP-47 の list_transactions） */
+export type WalletTx = {
+  id: string;
+  dir: "in" | "out";
+  sats: number;
+  /** 払った手数料（sats） */
+  fee?: number;
+  /** 済んだ時刻（なければ作った時刻。秒） */
+  at: number;
+  /** 説明（請求書に書いてあったもの。他人が書いた文なので見えない文字を消す） */
+  note?: string;
+  pending: boolean;
+};
+
+/** ウォレットが記録（list_transactions）に答えると言っているか */
+export const canListTransactions = (methods?: string[]) => !!methods?.includes("list_transactions");
+
+/** 最近の出入り（新しい順）。ウォレットが答えなかったら投げる */
+export async function listWalletTransactions(limit = 20): Promise<WalletTx[]> {
+  if (!wallet) await loadWallet();
+  const w = wallet;
+  if (!w) throw new Error("ウォレットがつながっていません");
+  const res = await nwcRequest(w, "list_transactions", { limit });
+  const list = (res.result as { transactions?: unknown } | undefined)?.transactions;
+  if (!Array.isArray(list)) return [];
+  const out = new Map<string, WalletTx>();
+  for (const raw of list.slice(0, 100)) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Record<string, unknown>;
+    const dir = t.type === "incoming" ? "in" : t.type === "outgoing" ? "out" : null;
+    const msat = typeof t.amount === "number" && Number.isFinite(t.amount) && t.amount >= 0 && t.amount < 21e17 ? t.amount : null;
+    const settled = typeof t.settled_at === "number" && Number.isFinite(t.settled_at) ? t.settled_at : undefined;
+    const created = typeof t.created_at === "number" && Number.isFinite(t.created_at) ? t.created_at : undefined;
+    const at = settled ?? created;
+    // 払われなかった・期限の切れた請求書は出さない
+    if (!dir || msat === null || at === undefined || t.state === "failed" || t.state === "expired") continue;
+    const hash = typeof t.payment_hash === "string" && /^[0-9a-f]{64}$/i.test(t.payment_hash) ? t.payment_hash.toLowerCase() : undefined;
+    const id = hash ? `${dir}:${hash}` : `${dir}:${at}:${msat}`;
+    const fee = typeof t.fees_paid === "number" && Number.isFinite(t.fees_paid) && t.fees_paid > 0 ? Math.ceil(t.fees_paid / 1000) : undefined;
+    const note = typeof t.description === "string" ? cleanName(t.description.slice(0, 400)) || undefined : undefined;
+    out.set(id, { id, dir, sats: Math.floor(msat / 1000), fee, at, note, pending: t.state === "pending" });
+  }
+  return [...out.values()].sort((a, b) => b.at - a.at).slice(0, limit);
 }

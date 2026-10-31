@@ -23,7 +23,9 @@ import { feedback } from "@/lib/feedback";
 import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { hostLabel } from "@/lib/urlParts";
-import { payInvoice } from "@/nostr/wallet";
+import { hasWallet, payInvoice } from "@/nostr/wallet";
+// ウォレット（NWC）をつないでいないときは、ウォレットのアプリで払う（Amethyst・お金）
+import { openPayElsewhere } from "@/components/zap/payElsewhere";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
@@ -279,6 +281,8 @@ function InvoiceCard({ pr }: { pr: string }) {
       },
     ]);
   };
+  // つないだウォレットがなければ、ウォレットのアプリ・コピー・QR コードで払う
+  const payOrElsewhere = () => void hasWallet().then((ok) => (ok ? pay() : openPayElsewhere(pr, msat)));
   return (
     <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
       <Icon name="zap-filled" size={24} tone="accent" />
@@ -299,7 +303,7 @@ function InvoiceCard({ pr }: { pr: string }) {
         label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : "払う"}
         variant="primary"
         disabled={state !== "idle"}
-        onPress={pay}
+        onPress={payOrElsewhere}
       />
     </View>
   );

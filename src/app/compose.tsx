@@ -49,6 +49,8 @@ import {
 import { goBack } from "@/lib/nav";
 import { sendWithUndo } from "@/components/compose/undoSend";
 import { ToneChip } from "@/components/compose/ToneChip";
+// Zap を分ける（NIP-57 付録 G。Amethyst・お金）
+import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
@@ -248,6 +250,8 @@ export default function ComposeScreen() {
   const myProfile = useProfileValue(authorPubkey ?? undefined);
   const mode = author?.mode ?? "readonly";
   const other = !!authorPubkey && authorPubkey !== me;
+  // この投稿への Zap を分ける人（components/compose/ZapSplit.tsx）
+  const zapSplit = useZapSplit();
   const replyTo = useNote(params.reply);
   const quoted = useNote(params.quote);
   const isReply = !!params.reply;
@@ -542,6 +546,8 @@ export default function ComposeScreen() {
         if (oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
         if (verticalOn) tags.push([VERTICAL_TAG, "1"]);
       }
+      // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
+      tags.push(...zapSplit.tags());
       const kind = pollOn
         ? POLL_KIND
         : community
@@ -939,6 +945,7 @@ export default function ComposeScreen() {
               </Txt>
             </View>
           ) : null}
+          {!delivery ? <ZapSplitPanel split={zapSplit} author={authorPubkey} /> : null}
           {!delivery && threadCount > 1 && !pollOn && !isCommunity ? (
             <Pressable
               accessibilityRole="switch"
@@ -1028,6 +1035,7 @@ export default function ComposeScreen() {
                 ))}
                 {/* 口調を変える（関西弁・武士語・お嬢様言葉・ギャル。components/compose/ToneChip.tsx） */}
                 <ToneChip text={text} setText={setText} />
+                <ZapSplitChip split={zapSplit} author={authorPubkey} />
               </ScrollView>
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
                 <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={() => void attach()} />
