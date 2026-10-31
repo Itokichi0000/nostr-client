@@ -5,6 +5,9 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepea
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { pulseStyle } from "@/lib/cssLoop";
+import { useSay } from "@/lib/tone";
+
+import { MascotEmpty, MascotLoading, sceneOfTitle, useMascotOn, type MascotScene } from "./mascot/Mascot";
 
 import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
@@ -14,13 +17,19 @@ import { useTheme } from "@/theme/ThemeProvider";
 /** 投稿の行の形をした影。ゆっくり明るさが変わる（視差効果を減らすなら止める） */
 export function SkeletonRows({ count = 5 }: { count?: number }) {
   const reduced = useReducedMotion();
-  return Platform.OS === "web" ? (
-    // Web 版はブラウザの CSS アニメーションで（毎フレーム JavaScript を動かさない）
-    <View style={reduced ? undefined : pulseStyle} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
-      <SkeletonBody count={count} />
-    </View>
-  ) : (
-    <SkeletonNative count={count} reduced={reduced} />
+  return (
+    <>
+      {/* 影のそばに、のろしくんを小さく（設定でオフにできる） */}
+      <MascotLoading />
+      {Platform.OS === "web" ? (
+        // Web 版はブラウザの CSS アニメーションで（毎フレーム JavaScript を動かさない）
+        <View style={reduced ? undefined : pulseStyle} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
+          <SkeletonBody count={count} />
+        </View>
+      ) : (
+        <SkeletonNative count={count} reduced={reduced} />
+      )}
+    </>
   );
 }
 
@@ -76,21 +85,26 @@ export function EmptyState({
   body,
   action,
   children,
+  scene,
 }: {
   title: string;
   body?: string;
   action?: { label: string; icon?: IconName; onPress: () => void };
   children?: ReactNode;
+  /** のろしくんのひとことの場面（なければ見出しから決める） */
+  scene?: MascotScene;
 }) {
+  const mascot = useMascotOn();
+  const say = useSay();
   return (
     <View className="items-center gap-[8px] px-[24px] py-[32px]">
-      <QuietHills />
+      {mascot ? <MascotEmpty scene={scene ?? sceneOfTitle(title)} /> : <QuietHills />}
       <Txt round className="text-center text-[16px]">
-        {title}
+        {say(title)}
       </Txt>
       {body ? (
         <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-          {body}
+          {say(body)}
         </Txt>
       ) : null}
       {action ? (

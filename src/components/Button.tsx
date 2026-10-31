@@ -1,5 +1,6 @@
 import { type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
+import { useSay } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "./icons/Icon";
@@ -31,6 +32,8 @@ const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
 export function Button({ label, icon, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
   const { colors } = useTheme();
+  // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
+  const say = useSay();
   const filled = variant === "primary" || variant === "selected";
   const r = HEIGHT[size] / 2;
 
@@ -59,7 +62,7 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       {icon ? <Icon name={icon} size={size === "sm" ? 15 : 18} tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} weight={2.2} /> : null}
       {label ? (
         <Txt tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} className={`${FONT[size]} font-bold`} numberOfLines={1}>
-          {label}
+          {say(label)}
         </Txt>
       ) : null}
     </Squish>

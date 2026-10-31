@@ -27,6 +27,7 @@ import {
   type StoryRingLook,
 } from "@/theme/postLook";
 import { kv } from "./kv";
+import type { AppTone } from "./tone";
 
 /** ホームの見せ方 */
 export type HomeView = "timeline" | "plaza";
@@ -182,6 +183,13 @@ type Prefs = {
   removeMutedWord: (word: string) => void;
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
+  // ── のろしくんとアプリの口調（components/mascot・lib/tone.ts）
+  /** ゆるキャラ「のろしくん」を、空の画面・読み込み・エラーの画面に出す */
+  mascot: boolean;
+  setMascot: (on: boolean) => void;
+  /** アプリの口調（知らせ・空の画面・読み込み・エラー・よく出るボタンの文） */
+  appTone: AppTone;
+  setAppTone: (tone: AppTone) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -332,6 +340,11 @@ export const usePrefs = create<Prefs>()(
           };
         }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
+      // ── のろしくんとアプリの口調
+      mascot: true,
+      setMascot: (mascot) => set({ mascot }),
+      appTone: "normal",
+      setAppTone: (appTone) => set({ appTone }),
     }),
     {
       name: "sats-os-nostr.prefs",
@@ -385,6 +398,9 @@ export const usePrefs = create<Prefs>()(
           const q = p.quietHours as Partial<QuietHours> | null;
           p.quietHours = q && typeof q === "object" && isHour(q.from) && isHour(q.to) ? { on: q.on === true, from: q.from, to: q.to } : current.quietHours;
         }
+        // のろしくんとアプリの口調：知らない値は初期値に戻す
+        if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
+        if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")
