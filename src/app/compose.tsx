@@ -68,7 +68,6 @@ import { scheduleNotes, useSchedule } from "@/nostr/schedule";
 import { ndk } from "@/nostr/ndk";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
 import {
-  searchDirectory,
   usePreloadProfiles,
   type DirectoryEntry,
 } from "@/nostr/directory";
@@ -88,6 +87,13 @@ import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
 // Amethyst・動画と写真：お絵かき・写真として出す（NIP-68）
 import { DrawPad } from "@/components/draw/DrawPad";
 import { canPostAsPicture, PICTURE_KIND, pictureTags } from "@/nostr/mediaPosts";
+// Amethyst・細かい動き（書く）：返信の「通知が届く人」・@ の候補の並び・秘密鍵を書いたまま送らない・文字の大きさ・リンクのプレビュー
+import { ReplyAudienceRow } from "@/components/compose/ReplyAudience";
+import { rankedMentions, recentPeople } from "@/components/compose/mentionRank";
+import { ComposeLinkPreview, duplicatePollOptions } from "@/components/compose/ComposeExtras";
+import { rememberMentioned } from "@/lib/mentionHistory";
+import { stopIfSecret } from "@/lib/secretGuard";
+import { useTextScale } from "@/lib/uxPrefs";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -311,6 +317,16 @@ export default function ComposeScreen() {
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollEnds, setPollEnds] = useState<number | null>(86400);
+  // 投票の選択肢の欄（Enter・次へ で次の欄へ移る。最後の欄なら 1 つ足して移る）
+  const pollInputs = useRef<(TextInput | null)[]>([]);
+  // 選択肢を足したあと、描き終わってから移る欄
+  const focusPollAfterAdd = useRef<number | null>(null);
+  useEffect(() => {
+    const at = focusPollAfterAdd.current;
+    if (at === null) return;
+    focusPollAfterAdd.current = null;
+    pollInputs.current[at]?.focus();
+  }, [pollOptions.length]);
   // 川柳・俳句（5・7・5 を数える）、大喜利のお題、縦書き
   const [verseOn, setVerseOn] = useState(false);
   const [oogiriOn, setOogiriOn] = useState(() => params.oogiri === "1");
@@ -321,6 +337,8 @@ export default function ComposeScreen() {
     { start: number; end: number } | undefined
   >();
   const [busy, setBusy] = useState(false);
+  // 返信の「通知が届く人」で外した人（p タグを付けない。返信先の作者は外せない。components/compose/ReplyAudience.tsx）
+  const [skipP, setSkipP] = useState<Set<string>>(() => new Set());
   // 送っている間の、リレーごとの届き具合
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [deliveryDone, setDeliveryDone] = useState(false);
@@ -371,11 +389,21 @@ export default function ComposeScreen() {
     () => (tagQuery === null ? [] : hashtagCandidates(tagQuery, [usedTags, followedTags, seenTags])),
     [tagQuery, usedTags, followedTags, seenTags],
   );
+  // @ の候補は、返信しているスレッドの人 → 最近やりとりした人 → フォローしている人 の順（components/compose/mentionRank.ts）
+  const threadPeople = useMemo(() => {
+    const parent = replyTo ?? quoted;
+    if (!parent) return [];
+    const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1])];
+    return [...new Set(people)].filter((p) => p !== me).slice(0, 50);
+  }, [replyTo, quoted, me]);
+  usePreloadProfiles(threadPeople);
+  const [recent] = useState(() => recentPeople(me));
+  usePreloadProfiles(recent);
   const suggestions = useMemo(
-    () => (query === null ? [] : searchDirectory(query, follows, 6)),
+    () => (query === null ? [] : rankedMentions(query, [threadPeople, recent], follows, 6)),
     // 名簿が増えたら候補を出し直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, follows, profileCount],
+    [query, follows, profileCount, threadPeople, recent],
   );
 
   // 書きかけを保存（空になったら消す）。メンションの対応も一緒に残す
@@ -445,6 +473,8 @@ export default function ComposeScreen() {
     )
       label = `${baseLabel}_${i}`;
     mentions.current.set(label, entry.pubkey);
+    // 次からは @ の候補で先に出す（最近やりとりした人）
+    rememberMentioned(me, [entry.pubkey]);
     const next = `${before}${label} ${text.slice(cursor)}`;
     const at = before.length + label.length + 1;
     setText(next);
@@ -494,7 +524,9 @@ export default function ComposeScreen() {
   };
 
   const pollLabels = pollOptions.map((o) => o.trim()).filter(Boolean);
-  const pollReady = !pollOn || pollLabels.length >= 2;
+  // 同じ文の選択肢（大文字・小文字・空白のちがいは同じとみる）。あると送れない（どちらに入れたのかわからなくなる）
+  const pollDupes = useMemo(() => duplicatePollOptions(pollOptions), [pollOptions]);
+  const pollReady = !pollOn || (pollLabels.length >= 2 && pollDupes.size === 0);
 
   const submit = async () => {
     if (busy || (!text.trim() && !isQuote && media.length === 0)) return;
@@ -505,9 +537,13 @@ export default function ComposeScreen() {
     )
       return;
     if (!pollReady) {
-      toast("投票の選択肢を 2 つ以上入れてください", "error");
+      toast(pollDupes.size > 0 ? "同じ選択肢が 2 つあります。どちらかを変えてください" : "投票の選択肢を 2 つ以上入れてください", "error");
       return;
     }
+    // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
+    if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []))) return;
+    // 返信した相手は、次から @ の候補で先に出す
+    if (replyTo) rememberMentioned(authorPubkey, [replyTo.pubkey]);
     setBusy(true);
     // 押した瞬間に「送った」の手ごたえと音。届いたら「届いた」の手ごたえ（feedback.sent）、届かなければ「ブブッ」
     feedback.send();
@@ -589,7 +625,7 @@ export default function ComposeScreen() {
         for (const [i, part] of parts.entries()) {
           const own =
             parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-          prev = await signNote(part, prev, own, signer, sendAt + i, kind);
+          prev = await signNote(part, prev, own, signer, sendAt + i, kind, { skipP });
           events.push(prev);
         }
         scheduleNotes(authorPubkey!, events, sendAt, content);
@@ -618,7 +654,7 @@ export default function ComposeScreen() {
 
       // 送信の取り消し：1 つだけの投稿は、署名だけして画面を閉じ、数秒待ってから上げる（連投・書き直しはすぐ上げる）
       if (usePrefs.getState().undoSend && parts.length === 1 && !rewriteOf) {
-        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind);
+        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP });
         // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
         saveDraft({ id: key, text, mentions: [...mentions.current], media, ...draftMeta });
         sent.current = true;
@@ -641,7 +677,7 @@ export default function ComposeScreen() {
         // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
         const own =
           parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-        prev = await publishNote(part, prev, own, setDelivery, signer, kind);
+        prev = await publishNote(part, prev, own, setDelivery, signer, kind, { skipP });
       }
       sent.current = true;
       removeDraft(key);
@@ -732,6 +768,7 @@ export default function ComposeScreen() {
   );
   const threaded = threadOn && threadCount > 1;
   const keyboardInset = useKeyboardInset();
+  const textScale = useTextScale();
   const { width: windowWidth } = useWindowDimensions();
   // スマホの幅では、本文を下の道具の段まで広げ、道具と送るボタンはキーボードのすぐ上に置く
   const compactTools = windowWidth < 560;
@@ -873,6 +910,8 @@ export default function ComposeScreen() {
   const extras = (
     <>
           <AttachmentStrip att={att} />
+          {/* 本文の最初のリンクのプレビュー（写真・引用・投票のないとき。設定の「リンクのプレビュー」に従う） */}
+          {!delivery && !isQuote && !pollOn && att.items.length === 0 ? <ComposeLinkPreview text={text} /> : null}
           {dropping ? (
             <View className="absolute inset-0 items-center justify-center rounded-[20px] bg-soft" style={{ borderWidth: 2, borderStyle: "dashed", borderColor: colors.accent, opacity: 0.95 }} pointerEvents="none">
               <Icon name="image-plus" size={34} tone="accent" />
@@ -926,6 +965,9 @@ export default function ComposeScreen() {
                 <View key={i} className="flex-row items-center gap-[6px]" onLayout={spot(`poll${i}`)}>
                   <View className="flex-1">
                     <TextField
+                      ref={(el) => {
+                        pollInputs.current[i] = el;
+                      }}
                       onFocus={() => reveal("poll", `poll${i}`)}
                       value={o}
                       onChangeText={(v) =>
@@ -935,7 +977,21 @@ export default function ComposeScreen() {
                       }
                       placeholder={`選択肢 ${i + 1}`}
                       accessibilityLabel={`選択肢 ${i + 1}`}
+                      // Enter（キーボードの「次へ」）で次の選択肢へ。最後の欄なら、1 つ足して移る（6 つまで）
+                      returnKeyType={i < pollOptions.length - 1 || pollOptions.length < 6 ? "next" : "done"}
+                      submitBehavior="submit"
+                      onSubmitEditing={() => {
+                        if (i < pollOptions.length - 1) return pollInputs.current[i + 1]?.focus();
+                        if (pollOptions.length >= 6 || !o.trim()) return pollInputs.current[i]?.blur();
+                        focusPollAfterAdd.current = i + 1;
+                        setPollOptions((l) => [...l, ""]);
+                      }}
                     />
+                    {pollDupes.has(i) ? (
+                      <Txt tone="hot" className="px-[4px] pt-[2px] text-[11.5px]">
+                        同じ選択肢がほかにもあります
+                      </Txt>
+                    ) : null}
                   </View>
                   {pollOptions.length > 2 ? (
                     <Pressable
@@ -1111,7 +1167,9 @@ export default function ComposeScreen() {
                         : isCommunity && !community
                           ? "コミュニティを読み込み中です"
                           : !pollReady
-                            ? "投票の選択肢を 2 つ以上入れてください"
+                            ? pollDupes.size > 0
+                              ? "同じ選択肢が 2 つあります。どちらかを変えてください"
+                              : "投票の選択肢を 2 つ以上入れてください"
                             : "本文を入れてください",
                     "error",
                   );
@@ -1202,6 +1260,8 @@ export default function ComposeScreen() {
                     </Txt>
                   )}
                 </View>
+                {/* 通知が届く人（返信先の人と、返信先に書いてあった人）。押すと 1 人ずつ外せる */}
+                {replyTo && !delivery ? <ReplyAudienceRow parent={replyTo} me={authorPubkey} skipped={skipP} onChange={setSkipP} /> : null}
                 <DashedLine />
               </>
             ) : null}
@@ -1288,8 +1348,9 @@ export default function ComposeScreen() {
                 style={{
                   flex: 1,
                   color: colors.fg,
-                  fontSize: 17,
-                  lineHeight: 27,
+                  // 設定の文字の大きさ（パソコンとブラウザだけ。iPhone・Android は 1）
+                  fontSize: Math.round(17 * textScale * 10) / 10,
+                  lineHeight: Math.round(27 * textScale),
                   padding: 0,
                   outlineWidth: 0,
                   outlineStyle: "none" as never,

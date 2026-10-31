@@ -36,6 +36,8 @@ import {
 } from "@/nostr/stories";
 import { useTheme } from "@/theme/ThemeProvider";
 import { DEFAULT_STORY_BG, STORY_BGS, STORY_HOURS, STORY_TEXT_SIZES, type StoryTextSize } from "@/theme/storyLook";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 type Audience = "public" | "close" | "chosen";
 type Item = { media: PickedMedia; text: string };
@@ -165,6 +167,8 @@ export default function StoryNewScreen() {
       return;
     }
     const entries: { media?: PickedMedia; text: string }[] = items.length > 0 ? items : [{ text }];
+    // 秘密鍵（nsec1…）が入っていたら上げずに、わけを出す（Amethyst・細かい動き（書く））
+    if (stopIfSecret(...entries.map((e) => e.text))) return;
     const opt: StoryOptions = { bg, size, hours, quote: quote ? { id: quote, author: quoted?.pubkey } : undefined };
     let posted = 0;
     try {

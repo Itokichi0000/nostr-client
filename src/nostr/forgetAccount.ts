@@ -7,6 +7,7 @@ import { useDrafts } from "@/lib/drafts";
 import { forgetHashtags } from "@/lib/hashtagHistory";
 import { kv } from "@/lib/kv";
 import { forgetMeetings } from "@/lib/meetings";
+import { forgetMentioned } from "@/lib/mentionHistory";
 import { forgetPersonNotes } from "@/lib/personNotes";
 import { clearSearchHistory } from "@/lib/searchHistory";
 import { useAccount, useAccounts, useSwitchAccount } from "./account";
@@ -49,6 +50,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetChannels(pubkey);
   forgetEventReminders(pubkey);
   forgetDraftSync(pubkey);
+  // 投稿画面の @ の候補に先に出す「最近やりとりした人」（lib/mentionHistory.ts）
+  forgetMentioned(pubkey);
   try {
     kv.removeItem(articleDraftKey(pubkey));
   } catch {}

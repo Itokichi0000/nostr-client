@@ -11,6 +11,11 @@ import "./signCheck";
 import { isPrompting, whenNotPrompting } from "./keyUnlock";
 import { track } from "./nip46";
 import { signerAppName } from "@/lib/deviceWords";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま、人が書く種類のイベントに署名しない
+import { assertNoSecret } from "@/lib/secretGuard";
+
+/** 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定など）。本文に秘密鍵があれば署名しない */
+const WRITTEN_KINDS = new Set([0, 1, 9, 11, 20, 21, 22, 42, 1010, 1068, 1111, 1222, 1311, 30023, 30024, 30315, 31922, 31923]);
 
 const restoreNip46 = {
   async fromPayload(payload: string, ndk?: NDK) {
@@ -88,6 +93,7 @@ export class AccountChangedError extends Error {
  * 前のアカウントのもので上書きしていた
  */
 export async function signEvent(event: NDKEvent): Promise<void> {
+  if (WRITTEN_KINDS.has(event.kind ?? -1)) assertNoSecret(event.content);
   const signer = event.ndk?.signer;
   if (!signer) {
     await withSignerTimeout(event.sign());

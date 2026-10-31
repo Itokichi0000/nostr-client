@@ -35,6 +35,8 @@ import { onSignerAuthUrl } from "./nip46";
 import { startMuteSync } from "./muteSync";
 import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
+// Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
+import { setMyFollows } from "./myFollows";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
@@ -126,6 +128,9 @@ export function Services() {
   const follows = useFollows();
   // 通知を「フォローしている人だけ」にしたとき、音を鳴らすかを決めるのに使う
   useEffect(() => setAlertFollows(follows), [follows]);
+  // 投稿の「⋯」→「そのほか…」のフォローする・外す（フックを使えないところから読む。myFollows.ts）
+  const myContactsEvent = useNDKSessionEvent(NDKKind.Contacts);
+  useEffect(() => setMyFollows(follows, me ? myContactsEvent : undefined), [follows, myContactsEvent, me]);
   useEffect(() => {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);

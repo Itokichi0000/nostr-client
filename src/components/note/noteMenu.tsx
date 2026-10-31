@@ -33,6 +33,8 @@ import { eventToolsItem } from "./eventTools";
 import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 // Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
+// Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
+import { authorMenuItems } from "./authorMenu";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -278,6 +280,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
   if (ndk.signer) items.push(bookmarkPrivacyItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  // その投稿の人をフォローする・外す、リストに追加（プロフィールを開かなくても）
+  if (ndk.signer && me && event.pubkey !== me) items.push(...authorMenuItems(event.pubkey, authorName));
   // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
   items.push(eventToolsItem(event));
   // 本文・リアクションのカスタム絵文字を、自分のスタンプに足す
@@ -410,14 +414,14 @@ export function openReactionPicker(event: NDKEvent) {
   });
 }
 
-/** ⚡ の長押し：設定の既定の金額をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
-export async function quickZap(event: NDKEvent) {
+/** ⚡ の長押し：設定の既定の金額（amount を渡すとその金額）をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
+export async function quickZap(event: NDKEvent, amount?: number) {
   await loadWallet();
   if (useWallet.getState().status !== "ready") {
     router.push({ pathname: "/zap", params: { event: event.id } });
     return;
   }
-  const sats = usePrefs.getState().zapAmount;
+  const sats = amount ?? usePrefs.getState().zapAmount;
   feedback.press();
   toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
   runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats));
