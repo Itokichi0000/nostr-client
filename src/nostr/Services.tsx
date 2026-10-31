@@ -31,6 +31,10 @@ import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
 import { onSignerAuthUrl } from "./nip46";
+// Amethyst・リスト：ミュート一覧（kind 10000）をそろえる・一覧の非公開の項目・人のリスト（kind 30000）
+import { startMuteSync } from "./muteSync";
+import { signerReadyForPrivateTags } from "./privateTags";
+import { startPeopleLists, stopPeopleLists } from "./peopleLists";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
@@ -68,6 +72,9 @@ export function Services() {
       live = false;
     };
   }, [relayMode, appRelays, relayList, useNip65, me]);
+
+  // ミュート一覧（kind 10000）の持ち主（そろえる設定・前に見た一覧はアカウントごと。muteSync.ts）。届いた一覧を入れるより先に
+  useEffect(() => startMuteSync(me ?? null), [me]);
 
   // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする（署名を確かめてから）
   useEffect(() => {
@@ -171,6 +178,13 @@ export function Services() {
     return () => stopLists();
   }, [me]);
 
+  // 人のリスト（NIP-51 kind 30000）：作る・名前を変える・人を足す（peopleLists.ts）
+  useEffect(() => {
+    if (!me) return;
+    startPeopleLists(me);
+    return () => stopPeopleLists();
+  }, [me]);
+
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {
     if (!me) return;
@@ -189,6 +203,7 @@ export function Services() {
   useEffect(() => {
     signerReadyForDms();
     signerReadyForStories();
+    signerReadyForPrivateTags();
   }, [signers, me]);
 
   useEffect(() => listenForTaps(), []);

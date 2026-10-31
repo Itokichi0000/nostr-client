@@ -15,7 +15,7 @@ import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Handle } from "@/components/Handle";
-import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { DEV_RELAY_URL } from "@/config/relays";
 import { addressKind } from "@/lib/content";
 import { displayName, shortNpub } from "@/lib/format";
 import { goBack } from "@/lib/nav";
@@ -27,6 +27,7 @@ import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nost
 import { verified } from "@/nostr/sigQueue";
 import { ndk } from "@/nostr/ndk";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useSearchRelayUrls } from "@/nostr/searchRelays";
 
 type Direct =
   | { type: "user"; pubkey: string }
@@ -158,6 +159,8 @@ export default function SearchScreen() {
   const [submitted, setSubmitted] = useState(params.q ?? "");
   const [nip05Busy, setNip05Busy] = useState(false);
   const devMode = usePrefs((s) => s.relayMode === "dev");
+  // 検索のリレー：自分の一覧（kind 10007）があればそれ、なければ初期値
+  const searchRelays = useSearchRelayUrls();
   const follows = useFollows();
   usePreloadProfiles(follows);
   const profileCount = useUserProfilesStore((s) => s.profiles.size);
@@ -172,7 +175,7 @@ export default function SearchScreen() {
 
   const q = submitted.trim();
   const textQuery = q && !isIdentifier(interpret(q)) ? q : "";
-  const relays = devMode ? [DEV_RELAY_URL] : SEARCH_RELAYS;
+  const relays = devMode ? [DEV_RELAY_URL] : searchRelays;
   const notes = useNoteFeed(
     textQuery ? { kinds: [NDKKind.Text], search: textQuery, ...(author ? { authors: [author] } : {}) } : null,
     `search:${author}:${textQuery}`,
@@ -186,7 +189,7 @@ export default function SearchScreen() {
       { kinds: [NDKKind.Metadata], search: textQuery, limit: 20 },
       {
         closeOnEose: true,
-        relaySet: NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk),
+        relaySet: NDKRelaySet.fromRelayUrls(searchRelays, ndk),
         onEvent: (e) => {
           // 検索リレーが返したプロフィールも、署名を確かめてから名簿に入れる
           void verified(e).then((ok) => {
@@ -201,7 +204,7 @@ export default function SearchScreen() {
       },
     );
     return () => sub.stop();
-  }, [textQuery, devMode]);
+  }, [textQuery, devMode, searchRelays]);
 
   /** ホームのフィードを切り替えて戻る（フォローがまだない人の入り口） */
   const showFeed = (id: "japanese" | "trend") => {

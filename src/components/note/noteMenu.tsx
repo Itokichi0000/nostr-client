@@ -31,6 +31,8 @@ import { reportUser } from "@/nostr/reportUser";
 import { eventToolsItem } from "./eventTools";
 // 見かけた絵文字を自分のスタンプに足す（Amethyst・絵文字とフィード）
 import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
+// Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
+import { bookmarkPrivacyItem } from "./bookmarkMenu";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -273,6 +275,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   ];
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
+  // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
+  if (ndk.signer) items.push(bookmarkPrivacyItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
   items.push(eventToolsItem(event));

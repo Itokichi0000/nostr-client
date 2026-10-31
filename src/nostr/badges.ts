@@ -1,5 +1,6 @@
-// バッジ（NIP-58）。プロフィールに出すバッジは本人の kind 30008（d=profile_badges）に、
+// バッジ（NIP-58）。プロフィールに出すバッジは本人の kind 10008（新しい形）か、古い kind 30008（d=profile_badges）に、
 // バッジの定義（kind 30009 の座標）と、受け取った証（kind 8 の id）の組で並ぶ（並びの順に出す）。
+// 読むときは 10008 を先に見て、なければ 30008。書くときは両方に書く（新しいクライアントにも古いクライアントにも出るように）。
 // 証は、定義を作った人が出していて、その人宛て（p）のものだけを本物とみなす。
 // もらったバッジを飾る・並べ替えるのはプロフィールの編集、作って贈るのは /badges
 import { NDKEvent, NDKSubscriptionCacheUsage, type NDKKind } from "@nostr-dev-kit/ndk";
@@ -13,6 +14,8 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 
 const PROFILE_BADGES = 30008 as NDKKind;
+/** NIP-58 の新しい形のプロフィールのバッジ（置き換え型、d タグなし。Amethyst の ProfileBadgesEvent） */
+const PROFILE_BADGES_LIST = 10008 as NDKKind;
 const DEFINITION = 30009 as NDKKind;
 const AWARD = 8 as NDKKind;
 
@@ -44,11 +47,24 @@ async function newestVerified(events: NDKEvent[]): Promise<NDKEvent | null> {
 
 const httpsOr = (u: string | undefined) => (u && /^https:\/\//.test(u) ? u : undefined);
 
-/** プロフィールに飾っているバッジ（kind 30008 の並びの順）。証と定義を確かめたものだけ */
+/**
+ * プロフィールに飾るバッジの一覧：kind 10008 があればそれ、なければ古い kind 30008（d=profile_badges）。
+ * どちらも、確かめてから新しいものを選ぶ（先に選ぶと、偽の新しい版 1 つで本物の一覧が隠れる）
+ */
+async function profileBadgeList(pubkey: string): Promise<NDKEvent | null> {
+  const got = (
+    await once([
+      { kinds: [PROFILE_BADGES_LIST], authors: [pubkey] },
+      { kinds: [PROFILE_BADGES], authors: [pubkey], "#d": ["profile_badges"] },
+    ])
+  ).filter((e) => e.pubkey === pubkey);
+  const fresh = await newestVerified(got.filter((e) => e.kind === PROFILE_BADGES_LIST));
+  return fresh ?? (await newestVerified(got.filter((e) => e.kind === PROFILE_BADGES && e.tagValue("d") === "profile_badges")));
+}
+
+/** プロフィールに飾っているバッジ（kind 10008 か 30008 の並びの順）。証と定義を確かめたものだけ */
 async function loadProfileBadges(pubkey: string): Promise<Badge[]> {
-  const lists = (await once({ kinds: [PROFILE_BADGES], authors: [pubkey], "#d": ["profile_badges"] })).filter((e) => e.pubkey === pubkey);
-  // 確かめてから新しいものを選ぶ（先に選ぶと、偽の新しい版 1 つで本物の一覧が隠れる）
-  const list = await newestVerified(lists);
+  const list = await profileBadgeList(pubkey);
   if (!list) return [];
   // a（定義）と、その直後の e（証）の組
   const pairs: { coord: string; award: string }[] = [];
@@ -179,12 +195,8 @@ export function useReceivedBadges(me: string | null, nonce = 0): ReceivedBadges 
     if (!me) return;
     let alive = true;
     void (async () => {
-      const [list, lists] = await Promise.all([
-        receivedBadges(me, 300),
-        once({ kinds: [PROFILE_BADGES], authors: [me], "#d": ["profile_badges"] }),
-      ]);
-      // 飾る・外すときにこの一覧を土台にして署名し直すので、確かめたものだけ
-      const profileList = await newestVerified(lists.filter((e) => e.pubkey === me));
+      // 飾る・外すときにこの一覧を土台にして署名し直すので、確かめたものだけ（10008 を先に、なければ 30008）
+      const [list, profileList] = await Promise.all([receivedBadges(me, 300), profileBadgeList(me)]);
       const shown = [...new Set((profileList?.tags ?? []).filter((t) => t[0] === "a" && t[1]).map((t) => t[1]))];
       if (alive) setSt({ key, list, shown, profileList, loading: false });
     })();
@@ -196,8 +208,8 @@ export function useReceivedBadges(me: string | null, nonce = 0): ReceivedBadges 
 }
 
 /**
- * プロフィールに飾るバッジを、この並びで保存する（kind 30008 の a と e の組）。
- * 定義を読めなかったバッジ（received にないもの）は、外すと決めたものでなければ、前の組のまま後ろに残す
+ * プロフィールに飾るバッジを、この並びで保存する（a と e の組）。新しい形の kind 10008 と、古い形の kind 30008（d=profile_badges）の
+ * 両方に書く。定義を読めなかったバッジ（received にないもの）は、外すと決めたものでなければ、前の組のまま後ろに残す
  */
 export async function saveProfileBadges(current: NDKEvent | null, shown: string[], received: Received[], removed: string[] = []): Promise<NDKEvent> {
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
@@ -210,19 +222,24 @@ export async function saveProfileBadges(current: NDKEvent | null, shown: string[
     oldPairs.set(t[1], e ? [[...t], [...e]] : [[...t]]);
   }
   const byCoord = new Map(received.map((r) => [r.badge.coord, r]));
-  const tags: string[][] = [["d", "profile_badges"]];
+  const pairs: string[][] = [];
   const used = new Set<string>();
   for (const coord of shown.slice(0, MAX_BADGES)) {
     const r = byCoord.get(coord);
     const pair = r ? [["a", coord], ["e", r.award.id]] : oldPairs.get(coord);
     if (!pair || used.has(coord)) continue;
     used.add(coord);
-    tags.push(...pair);
+    pairs.push(...pair);
   }
-  for (const [coord, pair] of oldPairs) if (!used.has(coord) && !removed.includes(coord) && !byCoord.has(coord)) tags.push(...pair);
+  for (const [coord, pair] of oldPairs) if (!used.has(coord) && !removed.includes(coord) && !byCoord.has(coord)) pairs.push(...pair);
   // 土台にした一覧の書き手で署名する（読み込みのあいだにアカウントを切り替えたら、署名しない）
-  const ev = new NDKEvent(ndk, { kind: PROFILE_BADGES, content: "", tags, ...(current?.pubkey ? { pubkey: current.pubkey } : {}) });
-  await signAndPublishReplaceable(ev, (current?.created_at ?? 0) + 1);
+  const author = current?.pubkey ? { pubkey: current.pubkey } : {};
+  const after = (current?.created_at ?? 0) + 1;
+  // 新しい形（kind 10008、d タグなし）を先に、古い形（kind 30008）をあとに書く
+  const ev = new NDKEvent(ndk, { kind: PROFILE_BADGES_LIST, content: "", tags: pairs.map((t) => [...t]), ...author });
+  await signAndPublishReplaceable(ev, after);
+  const legacy = new NDKEvent(ndk, { kind: PROFILE_BADGES, content: "", tags: [["d", "profile_badges"], ...pairs.map((t) => [...t])], ...author });
+  await signAndPublishReplaceable(legacy, after);
   return ev;
 }
 

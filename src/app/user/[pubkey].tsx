@@ -22,6 +22,8 @@ import { shareText } from "@/lib/share";
 import { usePrefs } from "@/lib/prefs";
 import { openPersonNote } from "@/lib/personNotes";
 import { rememberProfileView } from "@/lib/searchHistory";
+// Amethyst・リスト：人のリスト（kind 30000）に足す
+import { openAddToListMenu } from "@/components/note/addToListMenu";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -158,6 +160,7 @@ export default function UserScreen() {
                               }),
                           },
                           { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
+                          { label: "リストに追加…", icon: "users", onPress: canSign ? () => openAddToListMenu(pubkey, name) : explainReadonly },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
                           { label: "通報…", icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
                           {
