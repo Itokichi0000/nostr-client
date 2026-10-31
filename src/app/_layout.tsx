@@ -113,6 +113,11 @@ function Shell() {
             <Stack.Screen name="home-feeds" />
             <Stack.Screen name="stamps" />
             <Stack.Screen name="group/[id]" />
+            {/* 季節と行事・神社（まとまり 3・4） */}
+            <Stack.Screen name="omikuji" />
+            <Stack.Screen name="goshuin" />
+            <Stack.Screen name="wishes" />
+            <Stack.Screen name="dm/nengajo" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

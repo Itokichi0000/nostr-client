@@ -6,7 +6,7 @@
 // 保存の直前に最新の kind 0 を取り直し、このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInput } from "react-native";
 
@@ -561,6 +561,14 @@ export default function ProfileEditScreen() {
 
                   <Card title="バッジ" icon="award">
                     <BadgeShelf received={received.list} loading={received.loading} shown={shown ?? []} onChange={setShown} seenAt={seenAt} />
+                  </Card>
+
+                  {/* 絵馬とだるま（kind 30078。保存は別の画面で、ここは入り口だけ） */}
+                  <Card title="絵馬とだるま" icon="target">
+                    <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+                      願いごとを絵馬に、目標をだるまに書いて、プロフィールに飾れます（プロフィールとは別に保存します）
+                    </Txt>
+                    <Button icon="edit" label="絵馬とだるまを書く" onPress={() => router.push("/wishes")} />
                   </Card>
 
                   <Card

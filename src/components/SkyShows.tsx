@@ -17,6 +17,7 @@ import Animated, {
 
 import { displayName, formatNumber } from "@/lib/format";
 import { takeSkyShow, useSkyShows, type SkyShow } from "@/lib/skyShows";
+import { SEASONAL_MS, SeasonalShow, seasonalLabel } from "./sky/SeasonalShows";
 import { Icon } from "./icons/Icon";
 import { Txt } from "./Txt";
 
@@ -201,7 +202,9 @@ function Caption({ show, top, duration }: { show: SkyShow; top: number; duration
   }, [o, duration]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
   const label =
-    show.kind === "firework"
+    show.kind === "seasonal"
+      ? seasonalLabel(show.event, show.count)
+      : show.kind === "firework"
       ? `${formatNumber(show.sats)} sats${show.from ? `・${displayName(profile, show.from)} から` : ""}`
       : show.height > 0
         ? `新しいブロック #${formatNumber(show.height)}`
@@ -209,14 +212,14 @@ function Caption({ show, top, duration }: { show: SkyShow; top: number; duration
   return (
     <Animated.View
       accessibilityLiveRegion="polite"
-      accessibilityLabel={show.kind === "firework" ? `Zap を受け取りました。${label}` : `ビットコインの${label}`}
+      accessibilityLabel={show.kind === "seasonal" ? label : show.kind === "firework" ? `Zap を受け取りました。${label}` : `ビットコインの${label}`}
       style={[{ position: "absolute", top, left: 0, right: 0, alignItems: "center" }, style]}
     >
       <View
         className="max-w-[80%] flex-row items-center gap-[5px] rounded-full px-[12px] py-[5px]"
         style={{ backgroundColor: "rgba(0,0,0,0.35)" }}
       >
-        <Icon name={show.kind === "firework" ? "zap-filled" : "server"} size={13} color="#ffd166" />
+        {show.kind === "seasonal" ? null : <Icon name={show.kind === "firework" ? "zap-filled" : "server"} size={13} color="#ffd166" />}
         <Txt className="shrink text-[12px] font-bold" numberOfLines={1} style={{ color: "#fff" }}>
           {label}
         </Txt>
@@ -227,6 +230,7 @@ function Caption({ show, top, duration }: { show: SkyShow; top: number; duration
 
 function showDuration(show: SkyShow, reduced: boolean): number {
   if (reduced) return 3000;
+  if (show.kind === "seasonal") return SEASONAL_MS[show.event];
   if (show.kind === "meteor") return 3600;
   return (tier(show.sats).bursts - 1) * 520 + RISE + BURST + 1200;
 }
@@ -279,7 +283,9 @@ export function SkyShowLayer({ width, height, ceiling, top, day, paused = false 
   const low = Math.max(ceiling + 16, height - 62);
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width, height, overflow: "hidden" }}>
-      {reduced ? null : current.kind === "firework" ? (
+      {reduced ? null : current.kind === "seasonal" ? (
+        <SeasonalShow key={current.id} event={current.event} area={{ width, height, ceiling }} seed={current.id} />
+      ) : current.kind === "firework" ? (
         <Firework key={current.id} show={current} width={width} top={ceiling + 16} low={low} bottom={bottom} confetti={day} />
       ) : (
         <Meteor key={current.id} width={width} top={top + 10} />

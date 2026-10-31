@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Avatar } from "@/components/Avatar";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
+import { SAISEN_PRESETS, SaisenBox, SaisenThanks, SaisenToggle } from "@/components/zap/Saisen";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -33,12 +34,18 @@ export default function ZapSheet() {
   const recipient = note?.pubkey ?? params.pubkey;
   const profile = useProfileValue(recipient);
   const wallet = useWallet();
+  // お賽銭の見た目（設定「Zap を賽銭箱にする」。払い方は同じで、絵と金額の札だけ変わる）
+  const saisen = usePrefs((p) => p.saisenZap);
+  const [thanks, setThanks] = useState(false);
   // 設定の「既定の金額」を最初から選んでおく
   const [amount, setAmount] = useState(() => {
+    // お賽銭のときは「ご縁（5）」から
+    if (usePrefs.getState().saisenZap) return SAISEN_PRESETS[0].sats;
     const d = usePrefs.getState().zapAmount;
     return PRESETS.includes(d) ? d : PRESETS[0];
   });
   const [custom, setCustom] = useState(() => {
+    if (usePrefs.getState().saisenZap) return "";
     const d = usePrefs.getState().zapAmount;
     return PRESETS.includes(d) ? "" : String(d);
   });
@@ -77,6 +84,15 @@ export default function ZapSheet() {
       await sendZap(target, sats, comment, setStep);
       // 払えたら、金額に合わせた長さでビリビリッ
       feedback.zap(sats);
+      if (saisen) {
+        // 五円玉が落ちて「チャリン」を見せてから閉じる
+        toast(`🪙 ${formatNumber(sats)} sats を納めました`);
+        setThanks(true);
+        setTimeout(() => {
+          if (alive.current) goBack();
+        }, 1700);
+        return;
+      }
       toast(`⚡ ${formatNumber(sats)} sats を送りました`);
       if (alive.current) goBack();
     } catch (e) {
@@ -99,7 +115,7 @@ export default function ZapSheet() {
         {recipient ? <Avatar pubkey={recipient} size={40} /> : null}
         <View className="flex-1">
           <Txt round accessibilityRole="header" className="text-[17px]" numberOfLines={1}>
-            {recipient ? displayName(profile, recipient) : "…"} に Zap
+            {recipient ? displayName(profile, recipient) : "…"} に{saisen ? "お賽銭" : " Zap"}
           </Txt>
           {note ? (
             <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
@@ -125,6 +141,35 @@ export default function ZapSheet() {
         ) : null}
 
         <View className="gap-[10px] px-[16px] py-[12px]">
+          {/* お賽銭：賽銭箱の絵と、ご縁の金額の札 */}
+          <View className="flex-row justify-end">
+            <SaisenToggle />
+          </View>
+          {saisen ? (
+            <View className="items-center">
+              <View>
+                <SaisenBox />
+                {thanks ? <SaisenThanks sats={sats} /> : null}
+              </View>
+            </View>
+          ) : null}
+          {saisen ? (
+            <View className="flex-row flex-wrap gap-[6px]">
+              {SAISEN_PRESETS.map(({ sats: p, label }) => (
+                <Button
+                  key={p}
+                  label={`${label} ${p}`}
+                  variant={!custom && amount === p ? "selected" : "outline"}
+                  accessibilityState={{ selected: !custom && amount === p }}
+                  onPress={() => {
+                    if (custom || amount !== p) feedback.tap();
+                    setCustom("");
+                    setAmount(p);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
           <View className="flex-row flex-wrap gap-[6px]">
             {PRESETS.map((p) => (
               <Button
@@ -188,7 +233,7 @@ export default function ZapSheet() {
           </View>
           <Button
             icon="zap"
-            label={step === "invoice" ? "請求書を取得中…" : step === "pay" ? "支払い中…" : step === "done" ? "送りました" : "Zap する"}
+            label={step === "invoice" ? "請求書を取得中…" : step === "pay" ? "支払い中…" : step === "done" ? (saisen ? "納めました" : "送りました") : saisen ? "お賽銭を入れる" : "Zap する"}
             variant="primary"
             size="lg"
             disabled={sending || !recipient}

@@ -691,6 +691,19 @@ export default function SettingsScreen() {
                 value={prefs.blockMeteors}
                 onChange={prefs.setBlockMeteors}
               />
+              {/* 季節と行事・神社（まとまり 3・4） */}
+              <OnOff
+                label="季節の行事の演出"
+                hint="お花見・七夕・十五夜・大晦日・お正月の日に、ホームの空に 1 日 1 回だけ"
+                value={prefs.seasonalShows}
+                onChange={prefs.setSeasonalShows}
+              />
+              <OnOff
+                label="Zap を賽銭箱にする"
+                hint="Zap の画面が賽銭箱になり、ご縁（5）・十分ご縁（15）などの金額を選べます。払い方は同じです"
+                value={prefs.saisenZap}
+                onChange={prefs.setSaisenZap}
+              />
               <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
             </Group>
             ) : null}

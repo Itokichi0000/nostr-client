@@ -51,4 +51,13 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/live", label: "ライブ", icon: "live", desc: "いま配信している人", color: "#e5484d" },
     ],
   },
+  // 季節と行事・神社（まとまり 3・4）
+  {
+    title: "和のたのしみ",
+    items: [
+      { path: "/omikuji", label: "おみくじ", icon: "hand", desc: "1 日 1 回、今日の運勢を占う", color: "#d9342b" },
+      { path: "/goshuin", label: "御朱印帳", icon: "pencil", desc: "名刺を交換した人の御朱印がたまる", color: "#b8452f" },
+      { path: "/wishes", label: "絵馬とだるま", icon: "target", desc: "願いごとと目標をプロフィールに飾る", color: "#c98a2e", sign: true },
+    ],
+  },
 ];
