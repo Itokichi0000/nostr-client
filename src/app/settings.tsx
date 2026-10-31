@@ -38,19 +38,8 @@ import { openUrl } from "@/lib/openUrl";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type HapticLevel, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
-import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
-import { forgetRemoteSigner } from "@/nostr/nip46";
 import { useVerified } from "@/nostr/useVerified";
-import { forgetDms, rememberOwnInbox } from "@/nostr/dm/store";
-import { forgetScheduled } from "@/nostr/schedule";
-import { forgetFootprints } from "@/nostr/footprints";
-import { forgetStories } from "@/nostr/stories";
-import { forgetBadges } from "@/nostr/badges";
-import { clearSearchHistory } from "@/lib/searchHistory";
-import { forgetHashtags } from "@/lib/hashtagHistory";
-import { forgetReminders } from "@/nostr/reminders";
-import { forgetMeetings } from "@/lib/meetings";
-import { forgetPersonNotes } from "@/lib/personNotes";
+import { rememberOwnInbox } from "@/nostr/dm/store";
 import { useMuteUntil } from "@/nostr/mute";
 import { untilText } from "@/components/SendTimePicker";
 import { reviveRelays } from "@/nostr/relayHealth";
@@ -66,8 +55,7 @@ import { PrivacySettings } from "@/components/privacy/PrivacySettings";
 import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 // Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
 import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
-import { forgetMuteSync } from "@/nostr/muteSync";
-import { forgetPrivateTags } from "@/nostr/privateTags";
+import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
@@ -525,19 +513,8 @@ export default function SettingsScreen() {
         text: "ログアウト",
         style: "destructive",
         onPress: async () => {
-          forgetDms(pubkey);
-          forgetScheduled(pubkey);
-          forgetStories(pubkey);
-          forgetBadges(pubkey);
-          forgetFootprints(pubkey);
-          forgetPersonNotes(pubkey);
-          forgetMeetings(pubkey);
-          forgetReminders(pubkey);
-          forgetMuteSync(pubkey);
-          forgetPrivateTags(pubkey);
-          // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
-          await NDKBiometricKeySigner.forget(pubkey);
-          forgetRemoteSigner(pubkey);
+          // 端末に覚えたものと鍵を消す（forgetAccount.ts の 1 か所にまとめてある）
+          await forgetAccountData(pubkey);
           logout(pubkey);
         },
       },
@@ -555,28 +532,12 @@ export default function SettingsScreen() {
           onPress: async () => {
             if (!me) return;
             await unregisterPush();
-            forgetDms(me);
-            forgetScheduled(me);
-            forgetStories(me);
-            forgetBadges(me);
-            forgetFootprints(me);
-            forgetPersonNotes(me);
-            forgetMeetings(me);
-            forgetReminders(me);
-            forgetMuteSync(me);
-            forgetPrivateTags(me);
-            // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
-            await NDKBiometricKeySigner.forget(me);
-            forgetRemoteSigner(me);
+            // 端末に覚えたものと鍵を消す（forgetAccount.ts の 1 か所にまとめてある）
+            await forgetAccountData(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
-            // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）
-            if (!next) await disconnectWallet();
-            // 最後のアカウントなら、最近の検索も消す（次にこの端末を使う人に見せない）
-            if (!next) {
-              clearSearchHistory();
-              forgetHashtags();
-            }
+            // 最後のアカウントなら、つないだウォレット（NWC）・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない）
+            if (!next) await forgetDeviceData();
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
             switchAccount(next);
           },

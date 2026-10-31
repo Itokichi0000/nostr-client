@@ -13,16 +13,52 @@ import { useAccount, useAccounts, useSwitchAccount } from "./account";
 import { forgetBadges } from "./badges";
 import { NDKBiometricKeySigner } from "./biometricSigner";
 import { forgetBlockedRelays } from "./blockedRelays";
+import { forgetChannels } from "./channels28";
 import { forgetDms } from "./dm/store";
 import { forgetFootprints } from "./footprints";
+import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
 import { unregisterPush } from "./push";
+import { forgetPrivateTags } from "./privateTags";
 import { forgetReminders } from "./reminders";
 import { forgetScheduled } from "./schedule";
 import { forgetStories } from "./stories";
 import { disconnectWallet } from "./wallet";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
+
+/**
+ * そのアカウントについて端末に覚えたものを全部消す（鍵を含む）。ログアウト・アカウントの切り離し・アカウントを消すの 3 か所はここだけを呼ぶ。
+ * 端末に何かを覚える機能を足したら、ここに 1 行足す
+ */
+export async function forgetAccountData(pubkey: string): Promise<void> {
+  forgetDms(pubkey);
+  forgetScheduled(pubkey);
+  forgetStories(pubkey);
+  forgetBadges(pubkey);
+  forgetFootprints(pubkey);
+  forgetPersonNotes(pubkey);
+  forgetMeetings(pubkey);
+  forgetReminders(pubkey);
+  forgetBlockedRelays(pubkey);
+  forgetMuteSync(pubkey);
+  forgetPrivateTags(pubkey);
+  forgetChannels(pubkey);
+  // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
+  await NDKBiometricKeySigner.forget(pubkey);
+  forgetRemoteSigner(pubkey);
+}
+
+/** 最後のアカウントがいなくなるとき：つないだウォレット・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない） */
+export async function forgetDeviceData(): Promise<void> {
+  await disconnectWallet();
+  clearSearchHistory();
+  forgetHashtags();
+  useDrafts.setState({ drafts: [] });
+  try {
+    kv.removeItem(DRAFTS_KEY);
+  } catch {}
+}
 
 /** 消してログアウトする関数を返す。返り値は、次に使うアカウント（なければ null） */
 export function useForgetAndLogout(): (pubkey: string) => Promise<string | null> {
@@ -34,30 +70,10 @@ export function useForgetAndLogout(): (pubkey: string) => Promise<string | null>
       const current = useAccount.getState().pubkey === pubkey;
       // 通知サーバーへの登録は、いま使っているアカウントのもの
       if (current) await unregisterPush().catch(() => {});
-      forgetDms(pubkey);
-      forgetScheduled(pubkey);
-      forgetStories(pubkey);
-      forgetBadges(pubkey);
-      forgetFootprints(pubkey);
-      forgetPersonNotes(pubkey);
-      forgetMeetings(pubkey);
-      forgetReminders(pubkey);
-      forgetBlockedRelays(pubkey);
-      // 保存した鍵は、ログインの方式によらず消す
-      await NDKBiometricKeySigner.forget(pubkey);
-      forgetRemoteSigner(pubkey);
+      await forgetAccountData(pubkey);
       logout(pubkey);
       const next = accounts.find((a) => a.pubkey !== pubkey)?.pubkey ?? null;
-      if (!next) {
-        // 最後のアカウント：つないだウォレット・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない）
-        await disconnectWallet();
-        clearSearchHistory();
-        forgetHashtags();
-        useDrafts.setState({ drafts: [] });
-        try {
-          kv.removeItem(DRAFTS_KEY);
-        } catch {}
-      }
+      if (!next) await forgetDeviceData();
       if (current || !next) switchAccount(next);
       return next;
     },

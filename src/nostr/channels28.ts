@@ -433,6 +433,14 @@ function readLocal(me: string): string[] {
   }
 }
 
+/** ログアウト・アカウントを消すとき：端末に覚えた、入っているチャンネルを消す */
+export function forgetChannels(me: string) {
+  try {
+    kv.removeItem(localKey(me));
+  } catch {}
+  if (useMyChannels.getState().owner === me) useMyChannels.setState({ owner: null, ids: [], event: null, ready: false });
+}
+
 /** 端末に覚えた、入っているチャンネル（画面を開いた最初の描画で使う） */
 export const localJoined = (me: string | null) => (me ? readLocal(me) : []);
 
