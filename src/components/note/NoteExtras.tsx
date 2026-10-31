@@ -15,6 +15,8 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useCommunity } from "@/nostr/community";
 import { parsePoll, usePollResult, vote, type Poll } from "@/nostr/polls";
 import { useTheme } from "@/theme/ThemeProvider";
+import { isOdai } from "@/nostr/oogiri";
+import { OogiriBadge } from "./Oogiri";
 
 /** NIP-40：消える時刻（なければ undefined） */
 export function expirationOf(e: NDKEvent): number | undefined {
@@ -189,12 +191,15 @@ export const NoteExtras = memo(function NoteExtras({ event }: { event: NDKEvent 
   const expires = expirationOf(event);
   const community = event.tags.find((t) => (t[0] === "A" || t[0] === "a") && t[1]?.startsWith("34550:"))?.[1];
   const translated = useTranslations((s) => !!s.byId[event.id]);
-  if (!poll && !expires && !community && !translated) return null;
+  // 大喜利のお題の札
+  const odai = isOdai(event);
+  if (!poll && !expires && !community && !translated && !odai) return null;
   return (
     <View className="gap-[6px]">
       {translated ? <Translation id={event.id} /> : null}
       {poll ? <PollView event={event} poll={poll} /> : null}
       <View className="flex-row flex-wrap items-center gap-[6px]">
+        {odai ? <OogiriBadge id={event.id} /> : null}
         {community ? <CommunityBadge coord={community} /> : null}
         {expires ? <ExpiryBadge expires={expires} /> : null}
       </View>

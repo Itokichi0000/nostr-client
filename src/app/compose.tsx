@@ -75,6 +75,9 @@ import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/co
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
+import { OogiriPanel, VersePanel, VerticalPanel } from "@/components/compose/VersePanel";
+import { VERTICAL_TAG, verseTags } from "@/lib/verse";
+import { odaiTags } from "@/nostr/oogiri";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -229,6 +232,7 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
+    oogiri?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -291,6 +295,10 @@ export default function ComposeScreen() {
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollEnds, setPollEnds] = useState<number | null>(86400);
+  // 川柳・俳句（5・7・5 を数える）、大喜利のお題、縦書き
+  const [verseOn, setVerseOn] = useState(false);
+  const [oogiriOn, setOogiriOn] = useState(() => params.oogiri === "1");
+  const [verticalOn, setVerticalOn] = useState(false);
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<
@@ -527,6 +535,12 @@ export default function ComposeScreen() {
           ),
         );
       if (community) tags.push(...communityTags(community));
+      // 川柳・俳句・大喜利のお題・縦書きの印（投票には付けない）
+      if (!pollOn) {
+        if (verseOn) tags.push(...verseTags(content));
+        if (oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
+        if (verticalOn) tags.push([VERTICAL_TAG, "1"]);
+      }
       const kind = pollOn
         ? POLL_KIND
         : community
@@ -721,7 +735,7 @@ export default function ComposeScreen() {
     (isCommunity && !community) ||
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
-  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live";
+  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "verse" | "oogiri" | "vertical";
   type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
   const expireLabel = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
@@ -733,6 +747,10 @@ export default function ComposeScreen() {
     { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", text: "閲覧注意", active: warning !== null },
     ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", text: "投票", active: pollOn }] : []),
     ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", text: "ライブ配信", active: false }] : []),
+    // 川柳・俳句・大喜利のお題・縦書き
+    ...(!pollOn ? [{ id: "verse" as const, icon: "pencil" as const, label: "川柳・俳句にする", text: "川柳・俳句", active: verseOn }] : []),
+    ...(plainPost && !pollOn ? [{ id: "oogiri" as const, icon: "smile" as const, label: "大喜利のお題にする", text: "大喜利のお題", active: oogiriOn }] : []),
+    ...(!pollOn ? [{ id: "vertical" as const, icon: "article" as const, label: "縦書きにする", text: "縦書き", active: verticalOn }] : []),
   ];
   const runOption = (id: OptionId) => {
     switch (id) {
@@ -756,6 +774,17 @@ export default function ComposeScreen() {
         return setPollOn((v) => !v);
       case "live":
         return router.replace("/live-new");
+      case "verse":
+        feedback.tap();
+        if (!verseOn) reveal("verse");
+        return setVerseOn((v) => !v);
+      case "oogiri":
+        feedback.tap();
+        return setOogiriOn((v) => !v);
+      case "vertical":
+        feedback.tap();
+        if (!verticalOn) reveal("vertical");
+        return setVerticalOn((v) => !v);
     }
   };
 
@@ -815,6 +844,17 @@ export default function ComposeScreen() {
                 accessibilityLabel="閲覧注意の理由"
                 onFocus={() => reveal("warning")}
               />
+            </View>
+          ) : null}
+          {verseOn && !pollOn && !delivery ? (
+            <View onLayout={spot("verse")}>
+              <VersePanel text={text} />
+            </View>
+          ) : null}
+          {oogiriOn && plainPost && !pollOn && !delivery ? <OogiriPanel /> : null}
+          {verticalOn && !verseOn && !pollOn && !delivery ? (
+            <View onLayout={spot("vertical")}>
+              <VerticalPanel text={text} />
             </View>
           ) : null}
           {pollOn && !delivery ? (
@@ -1180,7 +1220,11 @@ export default function ComposeScreen() {
                   if (forcedSelection) setForcedSelection(undefined);
                 }}
                 placeholder={
-                  isReply
+                  oogiriOn && plainPost && !pollOn
+                    ? "お題を書く（例：こんな〇〇はいやだ）"
+                    : verseOn && !pollOn
+                      ? "五・七・五で（改行か空白で区切る）"
+                      : isReply
                     ? "返信を書く"
                     : isQuote
                       ? "ひとこと添える"
