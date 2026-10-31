@@ -48,6 +48,7 @@ import {
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
 import { sendWithUndo } from "@/components/compose/undoSend";
+import { ToneChip } from "@/components/compose/ToneChip";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
@@ -985,6 +986,8 @@ export default function ComposeScreen() {
                 {options.map((o) => (
                   <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
                 ))}
+                {/* 口調を変える（関西弁・武士語・お嬢様言葉・ギャル。components/compose/ToneChip.tsx） */}
+                <ToneChip text={text} setText={setText} />
               </ScrollView>
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
                 <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={() => void attach()} />

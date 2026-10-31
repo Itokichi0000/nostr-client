@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { announce } from "@/lib/feedback";
+import { say } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { PopIn } from "../motion";
@@ -24,8 +25,11 @@ let seq = 0;
 /** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
 export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number }) {
   seq += 1;
-  useToast.setState({ toast: { id: seq, text, tone, action: opts?.action, ms: opts?.ms } });
-  announce(text);
+  // アプリの口調（設定）。表にある文だけを変える（lib/tone.ts）
+  const shown = say(text);
+  const action = opts?.action ? { ...opts.action, label: say(opts.action.label) } : undefined;
+  useToast.setState({ toast: { id: seq, text: shown, tone, action, ms: opts?.ms } });
+  announce(shown);
   return seq;
 }
 

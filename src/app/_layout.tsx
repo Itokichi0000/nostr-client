@@ -16,9 +16,11 @@ import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
 import { GlobalKeys } from "@/components/GlobalKeys";
+import { ErrorMascot } from "@/components/mascot/ErrorMascot";
 import { WideFrame } from "@/components/WideFrame";
 import { AppUpdates } from "@/lib/appUpdates";
 import { desktop } from "@/lib/desktop";
+import { say } from "@/lib/tone";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
@@ -194,8 +196,10 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.panel, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
       <Text style={{ color: colors.accent, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
+      {/* のろしくんが土下座してあやまる（設定でオフなら出さない）。文はアプリの口調に合わせる */}
+      <ErrorMascot />
       <Text style={{ color: colors.fg, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
-        アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。
+        {say("アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。")}
       </Text>
       <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
         {/* どの画面で起きたか（Web 版・Mac アプリ） */}

@@ -5608,6 +5608,100 @@ test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kin
   return page;
 });
 
+// ─── のろしくんと口調（components/mascot・lib/tone.ts・lib/dialect.ts） ───
+
+test("のろしくんと口調：関西弁にすると知らせ・空の画面の文が変わり、空の画面にのろしくんが出て、オフにすると消える", async () => {
+  const me = user("e2e-mascot-tone");
+  const page = await open(me);
+  await goInApp(page, "/drafts");
+  await until(() => visible(page, "下書きはありません"), "下書きの空の画面が出ない", 15_000);
+  if ((await page.getByLabel(/^のろしくん：/).filter({ visible: true }).count()) === 0) throw new Error("空の画面にのろしくんが出ない");
+  await goInApp(page, "/settings?section=character");
+  await page.getByRole("radio", { name: "アプリの口調：関西弁" }).click();
+  await until(() => visible(page, "保存したで！"), "関西弁にしても、知らせの文が変わらない");
+  // 空の画面の文も変わる。のろしくんのひとことも関西弁の中から
+  await goInApp(page, "/drafts");
+  await until(() => visible(page, "下書きはあらへんで"), "関西弁にしても、空の画面の文が変わらない", 15_000);
+  // 表にない文はそのまま（ふつう）
+  if (!(await visible(page, "投稿画面を閉じると、書きかけの文はここに残ります"))) throw new Error("表にない文まで変わった（または消えた）");
+  // のろしくんをオフにすると、空の画面から消える
+  await goInApp(page, "/settings?section=character");
+  await page.getByRole("switch", { name: "のろしくんを出す" }).click();
+  await goInApp(page, "/drafts");
+  await until(() => visible(page, "下書きはあらへんで"), "空の画面が出ない", 15_000);
+  if ((await page.getByLabel(/^のろしくん：/).filter({ visible: true }).count()) > 0) throw new Error("オフにしても、のろしくんが出る");
+  // ふつうに戻すと、ふつうの文
+  await goInApp(page, "/settings?section=character");
+  await page.getByRole("radio", { name: "アプリの口調：ふつう" }).click();
+  await until(() => visible(page, "保存しました"), "ふつうに戻しても、知らせの文が戻らない");
+  return page;
+});
+
+test("投稿の口調変換：関西弁・武士語・お嬢様言葉・ギャルに変えて元に戻せる。URL・nostr:・タグ・メンション・絵文字は変えず、変えた文を送る", async () => {
+  const me = user("e2e-dialect");
+  const page = await open(me);
+  await goInApp(page, "/compose");
+  const body = page.getByLabel("投稿の本文");
+  await body.waitFor({ timeout: 15_000 });
+  /** 本文を入れて、口調を選び、変わった文を返す */
+  const convert = async (text, label) => {
+    await body.fill(text);
+    await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first().click();
+    await sleep(200);
+    return body.inputValue();
+  };
+  const tail = " #のろし https://example.com/ありがとう?x=です nostr:npub1qqqqqqqq @alice 😂";
+  const cases = [
+    ["関西弁", "本当にありがとうございます！", "ほんまにおおきに！"],
+    ["関西弁", "わからないけど、行かないでください。今日は雨だ", "わからへんけど、行かんといてや。今日は雨や"],
+    ["武士語", "私はとても嬉しいです。ありがとう", "拙者は誠に嬉しいでござる。かたじけない"],
+    ["お嬢様言葉", "おはよう！今日もいい天気ですね", "ごきげんよう！今日もいい天気ですわね"],
+    ["ギャル", "このケーキ、本当にかわいいです", "このケーキ、マジでかわちいじゃん"],
+  ];
+  for (const [label, from, to] of cases) {
+    const got = await convert(from + tail, label);
+    // 最後が絵文字なので、ギャルの ✨ も足さない
+    const want = to + tail;
+    if (got !== want) throw new Error(`${label}：「${from}」→「${got}」（期待：「${want}」）`);
+  }
+  // 元に戻す
+  await body.fill("今日はとても楽しかったです");
+  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "関西弁", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await body.inputValue()) === "今日はめっちゃ楽しかったわ", "関西弁に変わらない");
+  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "元に戻す", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await body.inputValue()) === "今日はとても楽しかったです", "元に戻らない");
+  // 武士語にして送ると、変えた文がリレーに届く
+  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "武士語", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await body.inputValue()) === "今日は誠に楽しかったでござる", "武士語に変わらない");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "今日は誠に楽しかったでござる"), "変えた文が送られない", 20_000);
+  return page;
+});
+
+test("エラーの画面：のろしくんが土下座して「すみません…」と出る", async () => {
+  const me = user("e2e-mascot-error");
+  const page = await open(me);
+  // 画面を描くときに使う数の書き方（formatNumber の toLocaleString）を、わざと壊してからフォローの一覧を開く
+  await page.evaluate(() => {
+    window.__origToLocale = Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString = function () {
+      throw new Error("e2e：わざと起こしたエラー");
+    };
+  });
+  await goInApp(page, `/follows/${me.pk}`);
+  await until(() => visible(page, "アプリの中でエラーが起きました"), "エラーの画面にならない（壊し方が効いていない）", 15_000);
+  await page.evaluate(() => (Number.prototype.toLocaleString = window.__origToLocale));
+  if ((await page.getByLabel(/^のろしくん（土下座）：すみません…/).filter({ visible: true }).count()) === 0) throw new Error("エラーの画面で、のろしくんが土下座していない");
+  if (!(await visible(page, "すみません…"))) throw new Error("「すみません…」が出ない");
+  // わざと起こしたエラーなので、画面のエラーとして数えない
+  page.errors = [];
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
