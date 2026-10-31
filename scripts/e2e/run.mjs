@@ -5986,6 +5986,368 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   return page;
 });
 
+// ─── Amethyst・リレー通信（つなぎ直し・断り・送り残し・用途ごとのリレー） ───────────────
+
+/** ほかのポートのテスト用リレー（あとから立てる・止める） */
+const EXTRA_RELAY = (n) => `ws://localhost:${7790 + n + PORT_OFFSET}`;
+const portOf = (url) => Number(url.split(":").at(-1));
+/** テスト用リレーに 1 つ送る・読む・数を聞く（このテストの接続から。CONFIG を送った接続ではない） */
+async function relayCall(url, msg, pick) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${url} が返事をしない`)), 5000);
+      ws.on("message", (d) => {
+        const v = pick(JSON.parse(String(d)));
+        if (v !== undefined) {
+          clearTimeout(timer);
+          resolve(v);
+        }
+      });
+      ws.send(JSON.stringify(msg));
+    });
+  } finally {
+    ws.close();
+  }
+}
+const statsAt = (url) => relayCall(url, ["STATS", { recent: true }], (m) => (m[0] === "STATS" ? m[1] : undefined));
+const sendAt = (url, event) => relayCall(url, ["EVENT", event], (m) => (m[0] === "OK" && m[1] === event.id ? m[2] : undefined));
+const queryAt = (url, filter) => {
+  const got = [];
+  return relayCall(url, ["REQ", "q", filter], (m) => {
+    if (m[0] === "EVENT") got.push(m[2]);
+    return m[0] === "EOSE" ? got : undefined;
+  });
+};
+/** いちばん上のテスト用リレーのふるまいを変える（null で戻す）。送ったこのテストの接続には効かない */
+async function configRelay(cfg) {
+  await new Promise((resolve) => {
+    const on = (d) => {
+      if (JSON.parse(String(d))[0] === "CONFIG") {
+        socket.off("message", on);
+        resolve();
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["CONFIG", cfg]));
+  });
+}
+test("Amethyst・リレー通信：一時的につないだリレー（投票の relay タグ）がつなぎ直しても、そのリレーにだけ新しい分を聞き直し、新しい答えが届く", async () => {
+  // NDK は socket が戻っても REQ を送り直さない。前は「使うと決めたリレー」のときだけ全部の購読を作り直し、
+  // 一時的につないだリレー（フォローの人の書き込みリレー・投票の relay タグなど）は、戻っても黙って何も届かなくなっていた
+  const url = EXTRA_RELAY(6);
+  let extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-replay-me");
+    const friend = user("e2e-replay-friend");
+    const voter = user("e2e-replay-voter");
+    await profile(friend);
+    const poll = await publish(friend, {
+      kind: 1068,
+      content: "どの季節が好き？",
+      tags: [["option", "a", "春"], ["option", "b", "秋"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", url]],
+    });
+    const page = await open(me);
+    await goInApp(page, `/thread/${poll.id}`);
+    await until(() => visible(page, "秋"), "投票の選択肢が出ない", 15_000);
+    await until(async () => (await statsAt(url)).reqs >= 1, "投票のリレーに答えを聞きにいかない", 10_000);
+    await sleep(1500);
+    const mainBefore = await reqCount();
+    extra.kill();
+    await sleep(1500);
+    extra = await startRelay(portOf(url));
+    // 戻ったリレーにだけ、新しい分（since 付き）を聞き直す
+    await until(
+      async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1018) && typeof f.since === "number")),
+      "つなぎ直した一時的なリレーに、続く購読を送り直さない（since 付きで）",
+      20_000,
+    );
+    await sendAt(url, finalizeEvent({ kind: 1018, created_at: now(), content: "", tags: [["e", poll.id], ["response", "b"]] }, voter.sk));
+    await until(() => visible(page, "1 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
+    const extraMain = (await reqCount()) - mainBefore;
+    if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
+    if (extraMain > 2) throw new Error(`1 つのリレーがつなぎ直しただけで、ほかのリレーに ${extraMain} 個の REQ を送った`);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("Amethyst・リレー通信：DM 用リレーがつなぎ直しても、ほかのリレーの購読は作り直さず、そのリレーにだけ 2 日前からを聞き直す（時刻を散らした封筒も届く）", async () => {
+  const url = EXTRA_RELAY(7);
+  let extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-replay-dm-me");
+    const friend = user("e2e-replay-dm-friend");
+    await profile(friend);
+    await dmRelays(me, [url]);
+    const page = await open(me);
+    await until(async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059))), "DM 用リレーに DM を聞きにいかない", 15_000);
+    await sleep(3000);
+    const before = await reqCount();
+    extra.kill();
+    await sleep(1500);
+    extra = await startRelay(portOf(url));
+    await until(
+      async () =>
+        (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059) && typeof f.since === "number" && f.since <= now() - 2 * 86400)),
+      "つなぎ直した DM 用リレーに、2 日前からの封筒を聞き直さない",
+      30_000,
+    );
+    // 36 時間前の時刻の封筒（NIP-59 は時刻を 2 日まで散らす）
+    await sendAt(url, wrapAt(friend, me.pk, "つなぎ直したあとの、時刻を散らした DM", now(), now() - 36 * 3600));
+    await sleep(4000);
+    const extraMain = (await reqCount()) - before;
+    if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
+    // 直す前は、通知・DM・ホームの購読を全部作り直して 3 つ以上増えていた
+    if (extraMain > 1) throw new Error(`DM 用リレーがつなぎ直しただけで、ふだんのリレーに ${extraMain} 個の購読を作り直した`);
+    await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "e2e-replay-dm-friend"), "つなぎ直したあとに届いた、時刻を散らした DM が出ない", 15_000);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("Amethyst・リレー通信：裏から戻ったとき、通知・DM は新しい分だけ聞き直す（300 件・500 通を読み直さない）", async () => {
+  const me = user("e2e-resume-me");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await sleep(2500);
+  const setVis = (v) =>
+    page.evaluate((state) => {
+      window.__vis = state;
+      if (!window.__visPatched) {
+        window.__visPatched = true;
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__vis });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__vis === "hidden" });
+      }
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, v);
+  await setVis("hidden");
+  await sleep(21_000);
+  const startedAt = Date.now();
+  await setVis("visible");
+  await sleep(4000);
+  const reqs = (await statsAt(RELAY)).recent.filter((r) => r.at >= startedAt);
+  const mineReqs = reqs.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) && (f.kinds?.includes(7) || f.kinds?.includes(1059))));
+  if (process.env.E2E_TRACE) log(`      戻ったときの REQ：${JSON.stringify(reqs.map((r) => r.filters))}`);
+  const full = mineReqs.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) && f.since === undefined));
+  if (full.length > 0) throw new Error(`戻ったときに、通知・DM を since なしで読み直した（${full.length} 個）`);
+  if (!mineReqs.some((r) => r.filters.some((f) => f.kinds?.includes(7)))) throw new Error("戻ったときに、通知の新しい分を聞き直さない");
+  return page;
+});
+
+test("Amethyst・リレー通信：auth-required で断られた購読は、認証が済んだらそのリレーにだけ送り直す（NIP-29 の部屋）", async () => {
+  const me = user("e2e-closed-auth-me");
+  const host = user("e2e-closed-auth-host");
+  const friend = user("e2e-closed-auth-friend");
+  await profile(friend);
+  await publish(host, { kind: 39000, content: "", tags: [["d", "authroom"], ["name", "認証の部屋"], ["about", "認証が要る部屋"], ["public"], ["open"]] });
+  await publish(host, { kind: 39002, content: "", tags: [["d", "authroom"], ["p", friend.pk]] });
+  await publish(friend, { kind: 9, content: "認証したら読める発言", tags: [["h", "authroom"]] });
+  await configRelay({ authKinds: [9] });
+  try {
+    const page = await open(me);
+    await goInApp(page, "/groups");
+    await until(() => visible(page, "認証の部屋"), "部屋の一覧に部屋が出ない", 15_000);
+    await page.getByLabel("部屋 認証の部屋").click();
+    await until(() => visible(page, "認証したら読める発言"), "auth-required で断られたあと、認証しても部屋の発言が出ない", 20_000);
+    // 認証のあとに来た新しい発言は、続く購読でしか届かない（ほかの読み込みに混ざって届いたのではないことを確かめる）
+    await sleep(2000);
+    await publish(friend, { kind: 9, content: "認証のあとの新しい発言", tags: [["h", "authroom"]] });
+    await until(() => visible(page, "認証のあとの新しい発言"), "auth-required で断られた続く購読が、認証のあとも戻らない（新しい発言が届かない）", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：rate-limited で断られた通知の購読は、間をあけて送り直し、あとのいいねが届く", async () => {
+  const me = user("e2e-closed-rate-me");
+  const friend = user("e2e-closed-rate-friend");
+  await profile(friend);
+  // いいねの先は、どこにも出ていない投稿（ほかの読み込み（反応の数など）に混ざって届かないように）
+  const mine = { id: bytesToHex(sha256(new TextEncoder().encode(`not-shown-${Date.now()}`))) };
+  const refusedBefore = (await statsAt(RELAY)).refused;
+  // 通知の購読（自分宛ての反応を 300 件）だけを断る
+  await configRelay({ closeNext: [{ match: { "#p": [me.pk], kinds: [7], limit: 300 }, reason: "rate-limited: slow down", count: 1 }] });
+  try {
+    const page = await open(me);
+    await until(async () => (await statsAt(RELAY)).refused > refusedBefore, "通知の購読が断られない（テストの準備）", 10_000);
+    await sleep(6000);
+    await publish(friend, { kind: 7, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+    await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "e2e-closed-rate-friend"), "rate-limited で断られたあと、通知の購読が戻らない（いいねが届かない）", 15_000);
+    if (process.env.E2E_TRACE)
+      log(`      自分宛ての REQ：${JSON.stringify((await statsAt(RELAY)).recent.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) || f.kinds?.includes(7))).map((r) => [r.subId, r.at % 100000, r.filters]))}`);
+    // 重さの記録に、リレーごとの断りのわけが出る
+    await until(
+      async () => /リレーの断り: [^\n]*rate-limited=1/.test(await page.evaluate(() => globalThis.__noroshiDiagnostics?.() ?? "")),
+      "重さの記録に、リレーの断りのわけ（rate-limited）が出ない",
+      15_000,
+    );
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：送るときにつながらなかったリレーにも、つながったら送る（送り残し）", async () => {
+  const url = EXTRA_RELAY(8);
+  let extra = null;
+  try {
+    const me = user("e2e-owed-me");
+    const peer = user("e2e-owed-peer");
+    await profile(peer);
+    await dmRelays(peer, [RELAY, url]);
+    const page = await open(me);
+    await goInApp(page, `/dm/${peer.pk}`);
+    await page.getByLabel("メッセージ", { exact: true }).fill("送り残しの DM");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(
+      async () => (await query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "送り残しの DM"),
+      "1 つ目のリレーに届かない",
+      20_000,
+    );
+    // 2 つ目のリレーの返事を待ちきってから（20 秒）、リレーを立てる
+    await sleep(22_000);
+    extra = await startRelay(portOf(url));
+    await until(
+      async () => (await queryAt(url, { kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "送り残しの DM"),
+      "あとからつながったリレーに、送り残した DM を送らない",
+      45_000,
+    );
+    return page;
+  } finally {
+    extra?.kill();
+  }
+});
+
+test("Amethyst・リレー通信：通知・キーワード通知・反応の数は、DM 用リレーに問い合わせない", async () => {
+  const me = user("e2e-roles-me");
+  const friend = user("e2e-roles-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "のろしの話をしよう", 300);
+  await dmRelays(me, [AUTH_RELAY]);
+  const shapesBefore = (await statsAt(AUTH_RELAY)).shapes;
+  const page = await open(me, { prefs: { alertWords: ["のろし"] } });
+  await until(() => visible(page, "のろしの話をしよう"), "ホームに投稿が出ない", 15_000);
+  await sleep(6000);
+  const shapes = (await statsAt(AUTH_RELAY)).shapes;
+  const grew = Object.keys(shapes).filter((k) => (shapes[k] ?? 0) > (shapesBefore[k] ?? 0));
+  if (process.env.E2E_TRACE) log(`      DM 用リレーに来た REQ の形：${grew.join(" / ")}`);
+  const wrong = grew.filter((k) => k === "kinds[1]" || k.startsWith("#p+kinds[1,6,16,7,9735]") || k.startsWith("#e+kinds[1,6,16,7,9735]"));
+  if (wrong.length > 0) throw new Error(`DM 用リレーに、通知・キーワード・反応の数の REQ を送った：${wrong.join(" / ")}`);
+  return page;
+});
+
+test("Amethyst・リレー通信：つながないと決めたリレー（フィルタで断ったリレー）には、送るときも WebSocket を開かない", async () => {
+  // 投票の relay タグに、つながないリレー（開発モードでは、このパソコンでないリレー）を書いておく。
+  // NDK はフィルタで断ったリレーの部品も送り先に入れ、送るときにその場でつないでいた
+  const me = user("e2e-filter-me");
+  const friend = user("e2e-filter-friend");
+  await profile(friend);
+  const blocked = "wss://blocked.invalid";
+  const poll = await publish(friend, {
+    kind: 1068,
+    content: "フィルタの確認",
+    tags: [["option", "a", "はい"], ["option", "b", "いいえ"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", blocked]],
+  });
+  const page = await open(me);
+  // この画面から開いた WebSocket を数える（名前の引けないリレーは、ブラウザの WebSocket の知らせに出ないことがあるので、作るところで数える）
+  await page.evaluate(() => {
+    const Native = window.WebSocket;
+    window.__opened = [];
+    window.WebSocket = class extends Native {
+      constructor(url, protocols) {
+        window.__opened.push(String(url));
+        super(url, protocols);
+      }
+    };
+  });
+  await goInApp(page, `/thread/${poll.id}`);
+  await until(() => visible(page, "いいえ"), "投票の選択肢が出ない", 15_000);
+  await page.getByLabel(/^いいえ/).first().click();
+  await until(
+    async () => (await query({ kinds: [1018], authors: [me.pk] })).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === poll.id)),
+    "投票の答えがふだんのリレーに届かない",
+    15_000,
+  );
+  await sleep(3000);
+  const bad = (await page.evaluate(() => window.__opened)).filter((u) => u.includes("blocked.invalid"));
+  if (bad.length > 0) throw new Error(`つながないと決めたリレーに WebSocket を開いた（${bad.length} 回）`);
+  return page;
+});
+
+test("Amethyst・リレー通信：1 週間つながっていない DM 用リレーは、設定の画面で知らせる", async () => {
+  const me = user("e2e-silent-me");
+  await profile(me);
+  await dmRelays(me, [DEAD_RELAY]);
+  const page = await open(me);
+  // 8 日前から試していて、一度もつながっていない（端末に覚えたつながり方。中身はリレーの名前と時刻だけ）
+  await page.evaluate((url) => {
+    const t = Date.now();
+    localStorage.setItem("noroshi.relay.seen.v1", JSON.stringify({ [`${url}/`]: { first: t - 8 * 86400_000, tried: t } }));
+  }, DEAD_RELAY);
+  await page.goto(`${BASE}/settings?section=dmRelays`);
+  await until(() => visible(page, /に 1 週間つながっていません/), "1 週間つながっていない DM 用リレーを知らせない", 15_000);
+  if (process.env.E2E_SHOTS) {
+    await page.getByText(/に 1 週間つながっていません/).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-inbox-silent.png") });
+  }
+  return page;
+});
+
+test("Amethyst・リレー通信：リレーに断られた（restricted）1 回の問い合わせは、時間切れを待たずに終わる", async () => {
+  const me = user("e2e-settle-me");
+  const missing = bytesToHex(sha256(new TextEncoder().encode(`missing-${Date.now()}`)));
+  await configRelay({ closeNext: [{ match: { ids: [missing] }, reason: "restricted: not allowed", count: 10 }] });
+  try {
+    const page = await open(me);
+    const t0 = Date.now();
+    await goInApp(page, `/thread/${missing}`);
+    // 前は、リレーが断っても EOSE が来ないので、12 秒の時間切れまで「読み込み中」だった
+    await until(() => visible(page, "投稿が見つかりません"), "断られた問い合わせが、時間切れまで終わらない", 6000);
+    if (process.env.E2E_TRACE) log(`      見つからないと出るまで：${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：リレーが 1 回に返す数を切っても、反応の数を前へさかのぼって数え、自分のいいねもわかる", async () => {
+  const me = user("e2e-cap-me");
+  const author = user("e2e-cap-author");
+  await profile(author);
+  const target = await note(author, "人気の投稿", 3600);
+  // 自分のいいねがいちばん古い（リレーが新しい順に 100 件で切ると、入らない）
+  await publish(me, { kind: 7, created_at: now() - 3000, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  for (let i = 0; i < 150; i++) {
+    const fan = user(`fan-${i}`);
+    await publish(fan, { kind: 7, created_at: now() - 2000 + i, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  }
+  await configRelay({ maxLimit: 100 });
+  try {
+    const page = await open(me);
+    await goInApp(page, `/thread/${target.id}`);
+    await until(() => visible(page, "人気の投稿"), "投稿が出ない", 15_000);
+    await until(
+      async () => (await page.getByLabel(/^リアクション 151件、.*でリアクション済み/).count()) > 0,
+      "リレーが 100 件で切ると、反応の数が 151 にならない・自分のいいねが「リアクション済み」にならない",
+      20_000,
+    );
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

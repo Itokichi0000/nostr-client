@@ -5,8 +5,9 @@
 import { NDKRelayStatus, normalizeRelayUrl, type NDKRelay } from "@nostr-dev-kit/ndk";
 import { AppState, Platform } from "react-native";
 
-import { ndk } from "./ndk";
-import { isHeld } from "./relayUse";
+import { kv } from "@/lib/kv";
+import { liveSubUses, ndk } from "./ndk";
+import { isDeadRelay, isHeld, startDeadRelayTracking } from "./relayUse";
 
 /** 1 回の接続を待つ時間（電波の弱いところや遠いリレーでも間に合うように） */
 export const CONNECT_TIMEOUT_MS = 8000;
@@ -15,6 +16,9 @@ const CHECK_MS = 15_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 
 const backoff = new Map<string, { attempts: number; next: number }>();
+/** この時間より長くつながっていたリレーだけ、切れたときに待ち時間を戻す（つないですぐ切れるリレーを 15 秒ごとにつなぎ直さない） */
+const STABLE_MS = 60_000;
+const connectedAt = new Map<string, number>();
 
 const norm = (url: string) => {
   try {
@@ -53,11 +57,20 @@ const connectivityOf = (relay: NDKRelay) => (relay as unknown as { connectivity?
  * 切れているリレーにだけ効く（つないでいる途中・つながっているものはそのまま）
  */
 export function connectNow(relay: NDKRelay) {
+  // つながないと決めたリレー（家の中・使わないリレー（kind 10006）・つながらないリレーなど。ndk.ts の relayConnectionFilter）は、
+  // NDK が部品だけ返すことがある（pool.getRelay）。ここでつなぐと、その決まりを抜けてしまうので何もしない
+  if (!connectAllowed(relay.url)) return;
   const status = relay.status;
   if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
   if (status === NDKRelayStatus.FLAPPING) clearFlapping(relay);
   connectivityOf(relay)?.resetReconnectionState?.();
   relay.connect(CONNECT_TIMEOUT_MS).catch(() => {});
+}
+
+/** つないでよいリレーか（ndk.ts の relayConnectionFilter。ほかの作業で外から包まれることもある） */
+export function connectAllowed(url: string): boolean {
+  const filter = ndk.relayConnectionFilter;
+  return typeof filter !== "function" || filter(url) !== false;
 }
 
 /**
@@ -99,10 +112,15 @@ function probeConnected() {
 function revive(relay: NDKRelay, force: boolean) {
   const status = relay.status;
   if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
-  if (!wanted(relay)) return;
+  // 使うと決めたリレーのほか、開いたままの購読が使っている一時的なリレー（フォローの人の書き込みリレーなど）もつなぎ直す。
+  // NDK は、つなぎ直しの 1 回目に失敗するとあきらめるので、前はそのリレーにしか書かない人の新しい投稿が届かなくなっていた。
+  // 何度もつながらないリレー（relayUse.ts）は、しばらく試さない
+  const own = wanted(relay);
+  if (!own && (isDeadRelay(relay.url) || !liveSubUses(relay.url))) return;
   const url = norm(relay.url);
   const b = backoff.get(url) ?? { attempts: 0, next: 0 };
   if (!force && Date.now() < b.next) return;
+  if (own) noteTried(relay.url);
   b.attempts += 1;
   b.next = Date.now() + Math.min(CHECK_MS * 2 ** (b.attempts - 1), MAX_BACKOFF_MS);
   backoff.set(url, b);
@@ -115,16 +133,102 @@ export function reviveRelays(force = false) {
   for (const relay of ndk.pool.relays.values()) revive(relay, force);
 }
 
+// ─── 長くつながらないリレー（Amethyst の ClassifyRelayHealth と同じ考え方） ─────────────
+// 自分のリレー一覧・DM 用リレーに、なくなったリレーが残っていると、そこへ送られた DM・反応が届かない。
+// リレーごとに「はじめて試した時刻・最後に試した時刻・最後につながった時刻」を端末に覚え、
+// 1 週間つながっていないものを設定の画面で知らせる。リレーの名前と時刻だけを覚える（中身は覚えない）
+
+const SEEN_KEY = "noroshi.relay.seen.v1";
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** 覚えるリレーの数の上限（一時的なリレーが出入りしても増え続けないように） */
+const MAX_SEEN = 300;
+/** 端末に書くのは 1 分に 1 回まで */
+const SAVE_EVERY_MS = 60_000;
+type Seen = { first: number; tried: number; ok?: number };
+let seen: Record<string, Seen> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function seenMap(): Record<string, Seen> {
+  if (seen) return seen;
+  try {
+    const parsed = JSON.parse(kv.getItem(SEEN_KEY) ?? "{}") as unknown;
+    seen = parsed && typeof parsed === "object" ? (parsed as Record<string, Seen>) : {};
+  } catch {
+    seen = {};
+  }
+  return seen;
+}
+
+function saveSeen() {
+  saveTimer ??= setTimeout(() => {
+    saveTimer = null;
+    const map = seenMap();
+    const keys = Object.keys(map);
+    if (keys.length > MAX_SEEN) {
+      keys.sort((a, b) => (map[a].tried ?? 0) - (map[b].tried ?? 0));
+      for (const k of keys.slice(0, keys.length - MAX_SEEN)) delete map[k];
+    }
+    kv.setItem(SEEN_KEY, JSON.stringify(map));
+  }, SAVE_EVERY_MS);
+}
+
+function noteTried(url: string) {
+  const map = seenMap();
+  const u = norm(url);
+  const now = Date.now();
+  const cur = map[u];
+  if (cur && now - cur.tried < SAVE_EVERY_MS) return;
+  map[u] = { first: cur?.first ?? now, tried: now, ok: cur?.ok };
+  saveSeen();
+}
+
+function noteOk(url: string) {
+  const map = seenMap();
+  const u = norm(url);
+  const now = Date.now();
+  const cur = map[u];
+  if (cur?.ok && now - cur.ok < SAVE_EVERY_MS) return;
+  map[u] = { first: cur?.first ?? now, tried: now, ok: now };
+  saveSeen();
+}
+
+/**
+ * 1 週間つながっていないリレー（urls のうち）。はじめて試してから 1 週間たっていないもの・この 1 日に試していないもの
+ * （アプリを長く開いていなかった）は数えない
+ */
+export function silentRelays(urls: string[]): string[] {
+  const map = seenMap();
+  const now = Date.now();
+  return urls.filter((url) => {
+    const s = map[norm(url)];
+    if (!s || now - s.first < WEEK_MS || now - s.tried > DAY_MS) return false;
+    return s.ok === undefined || now - s.ok > WEEK_MS;
+  });
+}
+
 let started = false;
 
 /** アプリを起動したら 1 回だけ呼ぶ */
 export function startRelayWatchdog() {
   if (started) return;
   started = true;
-  // つながったら待ち時間を戻す
+  startDeadRelayTracking();
+  // 待ち時間を戻すのは、しばらく（1 分）つながっていたリレーが切れたときだけ（Amethyst と同じ）。
+  // 前はつながった瞬間に戻していたので、つないですぐ切れるリレーを 15 秒ごとにつなぎ直し続けていた
   ndk.pool.on("relay:connect", (relay: NDKRelay) => {
-    backoff.delete(norm(relay.url));
+    connectedAt.set(norm(relay.url), Date.now());
     restoreMonitoring(relay);
+    if (wanted(relay)) noteOk(relay.url);
+  });
+  ndk.pool.on("relay:connecting", (relay: NDKRelay) => {
+    if (wanted(relay)) noteTried(relay.url);
+  });
+  ndk.pool.on("relay:disconnect", (relay: NDKRelay) => {
+    const url = norm(relay.url);
+    const at = connectedAt.get(url);
+    connectedAt.delete(url);
+    if (at !== undefined && Date.now() - at >= STABLE_MS) backoff.delete(url);
   });
   setInterval(() => reviveRelays(), CHECK_MS);
   // iPhone・Android は、裏にいるあいだに通信が止まり、開いて見えるのに届かない接続が残る（Mac のスリープと同じ。10-25 章）。

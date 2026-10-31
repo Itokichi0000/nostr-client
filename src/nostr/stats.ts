@@ -1,9 +1,19 @@
 // 投稿ごとの反応の数（返信・リポスト・いいね・Zap）。表示中の投稿 ID をまとめて 1 回の購読で数える
-import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKSubscription, type NDKSubscriptionOptions } from "@nostr-dev-kit/ndk";
+import {
+  NDKKind,
+  NDKRelaySet,
+  NDKSubscriptionCacheUsage,
+  type NDKEvent,
+  type NDKRelay,
+  type NDKSubscription,
+  type NDKSubscriptionOptions,
+  type NostrEvent,
+} from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
 import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
+import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 import { readZapReceipt } from "./zapReceipt";
 
@@ -134,10 +144,18 @@ function forgetOldest() {
     drop.push(id);
     if (drop.length >= FORGET_AT_ONCE) break;
   }
+  forget(drop);
+}
+
+/** 投稿の数と、数えた記録を忘れる（また出てきたら数え直す） */
+function forget(drop: string[]) {
+  if (drop.length === 0) return;
   for (const id of drop) {
     watched.delete(id);
     countedBy.delete(id);
     optimisticZaps.delete(id);
+    askedAt.delete(id);
+    authorOf.delete(id);
   }
   if (pending) for (const id of drop) delete pending[id];
   useStatsStore.setState((st) => {
@@ -146,6 +164,19 @@ function forgetOldest() {
     return { byId };
   });
 }
+
+/**
+ * keep にない投稿の数・数えた記録を忘れる（端末のメモリが足りないとき。lib/memoryTrim.ts の onMemoryPressure から呼ぶ）。
+ * 忘れた投稿がまた画面に出たら、数え直す
+ */
+export function trimStats(keep: Set<string>) {
+  forget([...watched].filter((id) => !keep.has(id)));
+}
+
+/** 投稿ごとの、最後に数を聞いた時刻（秒）。聞き直すときは、ここから後の分だけを聞く */
+const askedAt = new Map<string, number>();
+/** 投稿の作者（わかるときだけ。作者の受け取りリレーにも聞く） */
+const authorOf = new Map<string, string>();
 
 /** 数え直した回数。前のアカウントのときに始めた購読から遅れて届いた反応は数えない */
 let generation = 0;
@@ -160,6 +191,8 @@ export function resetStats() {
   countedBy.clear();
   mine.clear();
   optimisticZaps.clear();
+  askedAt.clear();
+  authorOf.clear();
   stopAllStatsSubs();
   useStatsStore.setState({ byId: {} });
 }
@@ -274,9 +307,55 @@ function apply(event: NDKEvent, me: string | null) {
 const MAX_IN_FLIGHT = 4;
 /** 返事がそろわなくても、この時間で問い合わせを閉じる（断ったリレーは EOSE を返さないので、閉じないと残り続ける） */
 const STATS_TIMEOUT_MS = 12_000;
-/** 1 つの問い合わせで受け取る数の上限（これに近い数が届いたら、自分の反応だけを聞き直す） */
+/** 1 つの問い合わせで受け取る数の上限 */
 const STATS_LIMIT = 2000;
-type Job = { chunk: string[]; me: string | null; gen: number };
+/**
+ * リレーは 1 回に返す数を、こちらの limit より小さく切る（strfry は 500、ほかに 100・300 など）。
+ * 前は「全部で 1800 件以上届いたら自分の反応を聞き直す」だったが、1 つのリレーが 500 件で切るので一度も働かず、
+ * 人気の投稿で数が少なく出て、自分のいいねが「いいね済み」にならないことがあった（Amethyst も、短いページは
+ * リレーが切ったものとして扱う）。リレーごとに数え、切られたらしいリレーには、自分の反応を別に聞き、そのリレーにだけ前へさかのぼる
+ */
+const CAPPED_MIN = 100;
+/** 切られたらしい数（ちょうど 50 の倍数。リレーの上限はたいてい切りのよい数） */
+const looksCapped = (n: number) => n >= CAPPED_MIN && n % 50 === 0;
+/** 1 つのリレーにさかのぼる回数の上限（人気の投稿で読み続けないように） */
+const MAX_PAGES = 4;
+type Job = { chunk: string[]; me: string | null; gen: number; relay?: string; until?: number; page?: number; since?: number };
+
+/** ふだんのリレーのほかに足すリレーの数の上限（1 つの問い合わせごと。足しすぎると REQ が何倍にもなる） */
+const MAX_EXTRA_RELAYS = 2;
+/** 聞き直すとき、前に聞いた時刻よりこれだけ前から聞く（時計のずれ・届く順の入れ違いの分） */
+const AGAIN_MARGIN_SEC = 120;
+
+type SeenEvents = { get?: (id: string) => NDKRelay[] | undefined };
+type OutboxData = { get?: (pk: string) => { readRelays?: Set<string> } | undefined };
+
+/**
+ * 反応の数を聞くリレー：ふだん読むリレー（general）。ふだんのリレーで見かけなかった投稿（フォローの人の書き込みリレーにしかない投稿）
+ * があれば、その投稿を見かけたリレーと作者の受け取りリレー（NIP-65 の read）のうち、多く当たるものを 2 つまで足す。
+ * 反応は、押した人の書き込みリレーと作者の受け取りリレーに置かれるので、ふだんのリレーにない投稿は数が少なく出ていた。
+ * 足すのは、いまつながっているリレーだけ（数を聞くために新しくつながない）
+ */
+function statsRelays(chunk: string[]): string[] {
+  const general = relaysFor("general");
+  const generalSet = new Set(general);
+  const seen = (ndk.subManager as unknown as { seenEvents?: SeenEvents }).seenEvents;
+  const outbox = (ndk as unknown as { outboxTracker?: { data?: OutboxData } }).outboxTracker?.data;
+  const votes = new Map<string, number>();
+  const vote = (url: string) => {
+    if (generalSet.has(url) || !ndk.pool.relays.get(url)?.connected) return;
+    votes.set(url, (votes.get(url) ?? 0) + 1);
+  };
+  for (const id of chunk) {
+    const where = (seen?.get?.(id) ?? []).map((r) => r.url);
+    if (where.some((u) => generalSet.has(u))) continue;
+    for (const url of where) vote(url);
+    const author = authorOf.get(id);
+    if (author) for (const url of outbox?.get?.(author)?.readRelays ?? []) vote(url);
+  }
+  const extra = [...votes].sort((a, b) => b[1] - a[1]).slice(0, MAX_EXTRA_RELAYS).map(([u]) => u);
+  return [...general, ...extra];
+}
 const jobs: Job[] = [];
 const running = new Set<() => void>();
 
@@ -289,9 +368,22 @@ function runJobs() {
   while (running.size < MAX_IN_FLIGHT && jobs.length > 0) {
     const job = jobs.shift()!;
     if (job.gen !== generation) continue;
+    // 見えている行だけを少しずつ聞くので、待っているあいだに小さな問い合わせがたまる。続けて同じ形のものは 1 つにまとめる
+    while (!job.relay && jobs.length > 0) {
+      const next = jobs[0];
+      if (next.relay || next.me !== job.me || next.gen !== job.gen || (next.since === undefined) !== (job.since === undefined)) break;
+      if (job.chunk.length + next.chunk.length > CHUNK) break;
+      jobs.shift();
+      job.chunk = [...job.chunk, ...next.chunk];
+      if (job.since !== undefined && next.since !== undefined) job.since = Math.min(job.since, next.since);
+    }
     // 待っているあいだに忘れた投稿は聞かない
     const chunk = job.chunk.filter((id) => watched.has(id));
     if (chunk.length === 0) continue;
+    if (!job.relay) {
+      const at = Math.floor(Date.now() / 1000);
+      for (const id of chunk) askedAt.set(id, at);
+    }
     const subs: NDKSubscription[] = [];
     let open = 0;
     let done = false;
@@ -305,7 +397,15 @@ function runJobs() {
     };
     // 数えるだけの問い合わせは 1 本（リレーに送る REQ を半分にする）。自分の反応は、取り消すときに消すイベントの id になるので、
     // この中に届いたものも 1 件ずつ確かめてから数える（偽物を信じると、押したときに他人の id の削除を署名してしまう）
-    let got = 0;
+    /** リレーごとに届いた数と、いちばん古い時刻（ほかのリレーから先に届いた重なりも数える） */
+    const perRelay = new Map<string, { n: number; oldest: number }>();
+    const countRelay = (event: NDKEvent | NostrEvent, relay?: NDKRelay) => {
+      if (!relay) return;
+      const cur = perRelay.get(relay.url) ?? { n: 0, oldest: Infinity };
+      cur.n += 1;
+      cur.oldest = Math.min(cur.oldest, event.created_at ?? Infinity);
+      perRelay.set(relay.url, cur);
+    };
     let mineAsked = false;
     const ownKinds: number[] = [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction];
     const applyOwn = (event: NDKEvent) => {
@@ -321,7 +421,7 @@ function runJobs() {
       cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
       dontSaveToCache: true,
     };
-    /** 人気の投稿で上の結果が上限（STATS_LIMIT）で切れたときだけ、自分の反応を別に聞く（「いいね済み」がわかるように） */
+    /** 人気の投稿でリレーが結果を切ったときだけ、自分の反応を別に聞く（「いいね済み」がわかるように） */
     const askMine = () => {
       mineAsked = true;
       open += 1;
@@ -342,27 +442,45 @@ function runJobs() {
         ),
       );
     };
+    /** 切られたらしいリレーに、そのリレーにだけ前へさかのぼって聞く */
+    const pageCapped = () => {
+      let capped = false;
+      for (const [url, r] of perRelay) {
+        if (!looksCapped(r.n) || !Number.isFinite(r.oldest)) continue;
+        capped = true;
+        const page = (job.page ?? 0) + 1;
+        if (page <= MAX_PAGES) jobs.push({ chunk, me: job.me, gen: job.gen, relay: url, until: r.oldest, page, since: job.since });
+      }
+      return capped;
+    };
     subs.push(
       ndk.subscribe(
         {
           kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
           "#e": chunk,
           limit: STATS_LIMIT,
+          ...(job.until !== undefined ? { until: job.until } : {}),
+          ...(job.since !== undefined ? { since: job.since } : {}),
         },
         {
           ...base,
+          // 反応の数は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く。DM 用リレー・部屋・検索のリレーには送らない。
+          // さかのぼるときは、切ったリレーにだけ
+          relaySet: NDKRelaySet.fromRelayUrls(job.relay ? [job.relay] : statsRelays(chunk), ndk),
           // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
           // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
           skipVerification: true,
-          onEvent: (event: NDKEvent) => {
+          onEvent: (event: NDKEvent, relay?: NDKRelay) => {
             if (job.gen !== generation) return;
-            got += 1;
+            countRelay(event, relay);
             if (job.me && event.pubkey === job.me && ownKinds.includes(event.kind ?? -1)) applyOwn(event);
             else apply(event, job.me);
           },
+          onEventDup: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => countRelay(event, relay),
           onEose: () => {
             open -= 1;
-            if (!mineAsked && job.me && got >= STATS_LIMIT * 0.9) return askMine();
+            const capped = pageCapped();
+            if (!mineAsked && job.me && capped && !job.relay) return askMine();
             if (open <= 0) stop();
           },
         },
@@ -388,16 +506,31 @@ function sendBatch() {
   const b = batch;
   batch = null;
   if (!b || b.gen !== generation) return;
+  // 前に数えて覚えている投稿（引っぱって更新など）は、前に聞いた時刻から後の分だけを聞く（数えた反応は二重に数えない）
+  const again = b.ids.filter((id) => askedAt.has(id));
+  const fresh = b.ids.filter((id) => !askedAt.has(id));
   // 一覧の上（新しいもの）から先に聞く
-  for (let i = 0; i < b.ids.length; i += CHUNK) jobs.push({ chunk: b.ids.slice(i, i + CHUNK), me: b.me, gen: b.gen });
+  for (let i = 0; i < fresh.length; i += CHUNK) jobs.push({ chunk: fresh.slice(i, i + CHUNK), me: b.me, gen: b.gen });
+  for (let i = 0; i < again.length; i += CHUNK) {
+    const chunk = again.slice(i, i + CHUNK);
+    const since = Math.min(...chunk.map((id) => askedAt.get(id) ?? 0)) - AGAIN_MARGIN_SEC;
+    jobs.push({ chunk, me: b.me, gen: b.gen, since: since > 0 ? since : undefined });
+  }
   runJobs();
 }
 
-/** まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む */
-export function watchStats(ids: string[], me: string | null) {
+/**
+ * まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む。
+ * authors（投稿の id → 作者）を渡すと、作者の受け取りリレー（つながっているもの）にも聞く
+ */
+export function watchStats(ids: string[], me: string | null, authors?: ReadonlyMap<string, string>) {
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
+  if (authors) for (const id of fresh) {
+    const a = authors.get(id);
+    if (a) authorOf.set(id, a);
+  }
   // 別のアカウント・数え直しのあとのものは、ためていた分を先に送ってから
   if (batch && (batch.me !== me || batch.gen !== generation)) sendBatch();
   batch ??= { ids: [], me, gen: generation };

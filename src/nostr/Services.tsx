@@ -11,9 +11,9 @@ import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
 import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
-import { refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
+import { catchUpAlerts, refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
-import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
+import { catchUpDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
@@ -221,8 +221,8 @@ export function Services() {
     if (me && canSign) void loadWallet();
   }, [me, canSign]);
 
-  // 裏から戻ったら、通知と DM の購読を作り直す（iPhone は裏にいる間に接続が切れ、
-  // NDK はつなぎ直しても購読を送り直さないので、戻ったあとの通知・DM が届かなくなる）
+  // 裏から戻ったら、通知と DM を新しい分だけ聞き直す（iPhone は裏にいる間に接続が切れることがある。
+  // 切れたリレーは、つながったときに reconnect.ts がそのリレーにだけ送り直す。ここでは切れずに残った接続の分を追いつく）
   useEffect(() => {
     let hiddenAt = 0;
     const RESUME_DM_DELAY_MS = 900;
@@ -233,10 +233,10 @@ export function Services() {
       }
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
         markResumed();
-        refreshAlerts();
+        catchUpAlerts();
         // DM は少しあとで（戻った直後はタイムラインの読み直しと重なる。DM の封筒の復号・署名の確かめは重く、
         // iPhone・Android では画面が引っかかっていた）
-        setTimeout(resumeDms, RESUME_DM_DELAY_MS);
+        setTimeout(catchUpDms, RESUME_DM_DELAY_MS);
       }
       hiddenAt = 0;
     });

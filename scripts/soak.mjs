@@ -26,8 +26,10 @@ const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(
 const IDLE = process.argv.includes("--idle");
 /** --plaza：ホームを「広場」（アバターと吹き出し）にして動かす */
 const PLAZA = process.argv.includes("--plaza");
-const RELAY_PORT = 7781;
-const WEB_PORT = 8783;
+/** E2E_PORT_OFFSET=100 などで、ポートをまとめてずらす（同じパソコンで、ほかの確認と同時に動かすとき） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const RELAY_PORT = 7781 + PORT_OFFSET;
+const WEB_PORT = 8783 + PORT_OFFSET;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const MINUTES = Number(process.argv.find((a) => a.startsWith("--minutes="))?.slice(10) ?? 6);
@@ -265,6 +267,14 @@ async function main() {
   }
   stopped = true;
   await Promise.race([Promise.all([producer, user_]), sleep(15_000)]);
+  // リレーが受け取った REQ の合計（購読の作り直し・送り直しが増えていないかを、直す前と比べる）
+  const reqStats = await relayStats();
+  const topShapes = Object.entries(reqStats.shapes ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(", ");
+  log(`\n  リレーが受け取った REQ：${reqStats.reqs}（多い形：${topShapes}）`);
 
   // ─── 判定：最初の 2 回と最後の 2 回を比べる ───
   const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;

@@ -24,15 +24,17 @@ const IDLE = process.argv.includes("--idle");
 const MINUTES = Number(process.argv.find((a) => a.startsWith("--minutes="))?.slice(10) ?? 6);
 const FOLLOWS = Number(process.argv.find((a) => a.startsWith("--follows="))?.slice(10) ?? 150);
 const SAMPLE_MS = 30_000;
-const WEB_PORT = 8784;
+/** E2E_PORT_OFFSET=100 などで、ポートをまとめてずらす（同じパソコンで、ほかの確認と同時に動かすとき） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const WEB_PORT = 8784 + PORT_OFFSET;
 const BASE = `http://localhost:${WEB_PORT}`;
-const INDEX = "ws://localhost:7790";
+const INDEX = `ws://localhost:${7790 + PORT_OFFSET}`;
 /** --relays=30：書き込みリレーの数（公開リレーでは、フォローが多いほどつなぐリレーが増える） */
 const RELAYS = Number(process.argv.find((a) => a.startsWith("--relays="))?.slice(9) ?? 10);
 /** --rate=5：届くものの量を何倍にするか（日本語圏の公開リレーは、反応がとても多い） */
 const RATE = Number(process.argv.find((a) => a.startsWith("--rate="))?.slice(7) ?? 1);
-const WRITE = Array.from({ length: RELAYS }, (_, i) => `ws://localhost:${7801 + i}`);
-const DEAD = "ws://localhost:7899";
+const WRITE = Array.from({ length: RELAYS }, (_, i) => `ws://localhost:${7801 + i + PORT_OFFSET}`);
+const DEAD = `ws://localhost:${7899 + PORT_OFFSET}`;
 
 const log = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

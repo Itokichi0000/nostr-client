@@ -4,7 +4,8 @@
 import { calculateRelaySetFromEvent, NDKRelayStatus, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "./ndk";
-import { connectNow, reconnectStale } from "./relayHealth";
+import { connectAllowed, connectNow, reconnectStale } from "./relayHealth";
+import { holdRelay, releaseRelay } from "./relayUse";
 
 export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
 
@@ -44,7 +45,9 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000, onDelivery }: Options = {}): Promise<FastResult> {
   if (!event.sig) throw new Error("署名してから送ってください");
   const set = relaySet ?? (await calculateRelaySetFromEvent(ndk, event));
-  const relays = [...set.relays];
+  // つながないと決めたリレー（家の中・使わないリレー・つながらないリレーなど）には送らない。NDK はそういうリレーの部品も
+  // 送り先に入れることがあり（返信先・投票の relay タグなど）、送ると NDK がその場でつないでしまっていた
+  const relays = [...set.relays].filter((r) => connectAllowed(r.url));
   const targets = relays.map((r) => r.url);
   const ok: string[] = [];
   const failed: string[] = [];
@@ -95,7 +98,22 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
       if (settledCount === relays.length && ok.length === 0) rejectFirst(new PublishError(explain(targets, reasons), reasons, targets));
     }
   };
-  const settled = Promise.all(relays.map(one)).then(() => ({ targets, ok: [...ok], failed: [...failed] }));
+  const settled = Promise.all(relays.map(one)).then(() => {
+    // どこかに届いたのに、つながらなかった・返事がなかったリレーは覚えておき、つながったら送る（送り残し）。
+    // どこにも届かなかったときは、呼んだ側が「届かなかった」を出して送り直せるようにしているので、ここでは覚えない
+    // （両方から送ると、送り直した別のイベントと二重になる）
+    if (ok.length > 0) {
+      const owed = failed.filter((url) => retryable(reasons.get(url) ?? ""));
+      if (owed.length > 0) owe(event, owed, timeoutMs, (url) => {
+        const i = failed.indexOf(url);
+        if (i >= 0) failed.splice(i, 1);
+        reasons.delete(url);
+        ok.push(url);
+        report();
+      });
+    }
+    return { targets, ok: [...ok], failed: [...failed] };
+  });
   // 裏で送り続けている分の失敗は、ここで受け取る（届き方は onDelivery で知らせている）
   settled.catch(() => {});
   return { first: await first, settled };
@@ -112,4 +130,123 @@ export function explain(targets: string[], reasons: Map<string, string>): string
     return `リレー（${where}）に受け取りを断られました`;
   if (all.includes("timeout") || all.includes("connect")) return `リレー（${where}）に届きませんでした。通信を確かめて、もう一度お試しください`;
   return `リレー（${where}）に届きませんでした`;
+}
+
+// ─── 送り残し（Amethyst の PoolEventOutbox と同じ考え方） ───────────────────
+// 送るときにつながっていなかった・返事がなかったリレーへは、つながったら送る（期限つき・数に上限）。
+// 前は 1 回送り直してだめなら、そのリレーには二度と送らず、丘が赤いままだった（スリープ・回線の切り替えのあと）
+
+/** 断られたのではなく、届かなかった（つながらない・返事がない・途中で切れた・間をあけてと言われた） */
+const retryable = (reason: string) => {
+  const r = reason.toLowerCase();
+  if (/blocked|restricted|invalid|pow|auth|duplicate|pay|error:/.test(r)) return false;
+  return /timeout|disconnect|not connected|connect|rate-limited/.test(r);
+};
+
+type Owed = { event: NDKEvent; relays: Set<string>; until: number; tries: Map<string, number>; timeoutMs: number; onOk: (url: string) => void };
+
+/** 送り残しを覚えておく時間・数・1 つのリレーに送り直す回数 */
+const OWED_FOR_MS = 2 * 60_000;
+const MAX_OWED = 50;
+const MAX_TRIES = 3;
+/** 送り残しのあるリレーを、つなぎにいく間 */
+const OWED_TICK_MS = 10_000;
+const OWED_REASON = "outbox";
+
+const owed = new Map<string, Owed>();
+/** いま送っている送り残し（同じものを同じリレーへ同時に二度送らない） */
+const inFlight = new Set<string>();
+let owedTimer: ReturnType<typeof setInterval> | null = null;
+let watchingReady = false;
+/** 送り残しから届けた数（自動の確認・重さの記録で見る） */
+let delivered = 0;
+
+function owe(event: NDKEvent, relays: string[], timeoutMs: number, onOk: (url: string) => void) {
+  const prev = owed.get(event.id);
+  const entry: Owed = prev ?? { event, relays: new Set(), until: Date.now() + OWED_FOR_MS, tries: new Map(), timeoutMs, onOk };
+  for (const url of relays) {
+    entry.relays.add(url);
+    // 送り終わるまでつないでおく（DM の送り先のように、送ったら手放すリレーでも、見張り番がつなぎ直すように）
+    holdRelay(url, OWED_REASON);
+  }
+  owed.set(event.id, entry);
+  while (owed.size > MAX_OWED) drop(owed.keys().next().value as string);
+  if (!watchingReady) {
+    watchingReady = true;
+    ndk.pool.on("relay:ready", (relay: NDKRelay) => flush(relay.url));
+    ndk.pool.on("relay:authed", (relay: NDKRelay) => {
+      if (relay.status === NDKRelayStatus.AUTHENTICATED) flush(relay.url);
+    });
+    (globalThis as { __noroshiOwed?: () => { owed: number; delivered: number } }).__noroshiOwed = () => ({ owed: owed.size, delivered });
+  }
+  owedTimer ??= setInterval(tick, OWED_TICK_MS);
+}
+
+function drop(id: string) {
+  const entry = owed.get(id);
+  owed.delete(id);
+  if (!entry) return;
+  for (const url of entry.relays) release(url);
+}
+
+/** そのリレーがほかの送り残しにも使われていなければ手放す */
+function release(url: string) {
+  for (const e of owed.values()) if (e.relays.has(url)) return;
+  releaseRelay(url, OWED_REASON);
+}
+
+function tick() {
+  const now = Date.now();
+  for (const [id, entry] of [...owed]) {
+    if (now > entry.until || entry.relays.size === 0) {
+      drop(id);
+      continue;
+    }
+    for (const url of entry.relays) {
+      const relay = ndk.pool.relays.get(url);
+      if (!relay) continue;
+      if (relay.status >= NDKRelayStatus.CONNECTED) flush(url);
+      else connectNow(relay);
+    }
+  }
+  if (owed.size === 0 && owedTimer) {
+    clearInterval(owedTimer);
+    owedTimer = null;
+  }
+}
+
+/** つながったリレーに、送り残しを送る */
+function flush(url: string) {
+  const relay = ndk.pool.relays.get(url);
+  if (!relay || relay.status < NDKRelayStatus.CONNECTED) return;
+  for (const [id, entry] of [...owed]) {
+    if (!entry.relays.has(url) || Date.now() > entry.until) continue;
+    const n = (entry.tries.get(url) ?? 0) + 1;
+    if (n > MAX_TRIES) {
+      entry.relays.delete(url);
+      release(url);
+      continue;
+    }
+    const key = `${id} ${url}`;
+    if (inFlight.has(key)) continue;
+    inFlight.add(key);
+    entry.tries.set(url, n);
+    relay
+      .publish(entry.event, entry.timeoutMs)
+      .finally(() => inFlight.delete(key))
+      .then(() => {
+        if (!entry.relays.delete(url)) return;
+        delivered += 1;
+        ndk.subManager.seenEvent(entry.event.id, relay);
+        entry.onOk(url);
+        release(url);
+        if (entry.relays.size === 0) owed.delete(id);
+      })
+      .catch((e: unknown) => {
+        // 断られたら、もう送らない
+        if (retryable(reasonOf(e))) return;
+        entry.relays.delete(url);
+        release(url);
+      });
+  }
 }
