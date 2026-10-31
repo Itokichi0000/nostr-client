@@ -119,6 +119,7 @@ function Shell() {
             <Stack.Screen name="omikuji" />
             <Stack.Screen name="goshuin" />
             <Stack.Screen name="wishes" />
+            <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
             <Stack.Screen
               name="zap"
