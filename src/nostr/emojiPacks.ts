@@ -7,7 +7,8 @@ import { NDKEvent, NDKKind, NDKRelaySet, NDKSubscriptionCacheUsage, nip19, type 
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
-import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { DEV_RELAY_URL } from "@/config/relays";
+import { searchRelayUrls } from "./searchRelays";
 import { cleanName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { usePrefs } from "@/lib/prefs";
@@ -305,7 +306,7 @@ export function useBrowsePacks(mode: BrowseMode, query: string, follows: string[
             {
               closeOnEose: true,
               cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-              relaySet: NDKRelaySet.fromRelayUrls(devMode ? [DEV_RELAY_URL] : SEARCH_RELAYS, ndk),
+              relaySet: NDKRelaySet.fromRelayUrls(devMode ? [DEV_RELAY_URL] : searchRelayUrls(), ndk),
               onEvent: take,
               onEose: finish,
             },

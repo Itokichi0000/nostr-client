@@ -10,7 +10,8 @@ import { NDKEvent, NDKKind, NDKRelaySet, NDKSubscriptionCacheUsage, type NDKFilt
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
-import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
+import { DEV_RELAY_URL } from "@/config/relays";
+import { searchRelayUrls } from "./searchRelays";
 import { cleanName } from "@/lib/format";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
@@ -236,7 +237,7 @@ export function useChannelDirectory(mode: ChannelMode, query: string, joined: st
               {
                 closeOnEose: true,
                 cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-                relaySet: NDKRelaySet.fromRelayUrls(devMode ? [DEV_RELAY_URL] : SEARCH_RELAYS, ndk),
+                relaySet: NDKRelaySet.fromRelayUrls(devMode ? [DEV_RELAY_URL] : searchRelayUrls(), ndk),
                 onEvent: (e) => {
                   const id = e.kind === CHANNEL_CREATE ? e.id : channelOf(e);
                   if (!id) return;
