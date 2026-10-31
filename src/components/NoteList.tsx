@@ -34,7 +34,8 @@ import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { imagesOf } from "@/lib/parseCache";
-import { watchStats } from "@/nostr/stats";
+import { trimStats, watchStats } from "@/nostr/stats";
+import { onMemoryPressure } from "@/lib/memoryTrim";
 import { warmImages } from "./note/Gallery";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
@@ -56,6 +57,18 @@ const MEASURE_AHEAD = 2;
  * FlashList は途中で差し替えると受け取らないので、決まったものを渡す
  */
 const VIEWABILITY = { itemVisiblePercentThreshold: 10, minimumViewTime: 200 };
+
+/**
+ * メモリが足りないとき（lib/memoryTrim.ts）：反応の数の記録を、いま見えている行（どの一覧でも）の分だけ残して忘れる。
+ * 忘れた投稿は、見えたときにまた聞く
+ */
+const statWindows = new Set<() => string[]>();
+onMemoryPressure((level) => {
+  if (level !== "hard") return;
+  const keep = new Set<string>();
+  for (const w of [...statWindows]) for (const id of w()) keep.add(id);
+  trimStats(keep);
+});
 
 /** fold：安全の設定でたたむわけ（たたまないときは undefined） */
 type Item = { event: NDKEvent; reposters: string[]; fold?: string[] };
@@ -261,10 +274,26 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     }
     return ids;
   });
+  /** 見えている行の投稿 → 書いた人（反応の数を、ふだんのリレーにない投稿は書いた人の受け取りリレーにも聞くため。stats.ts） */
+  const [windowAuthors] = useState(() => (): Map<string, string> => {
+    const list = itemsRef.current;
+    const { first, last } = viewRef.current;
+    const end = Math.min(list.length, (last < 0 ? FIRST_ROWS : last + 1) + STATS_AHEAD);
+    const out = new Map<string, string>();
+    for (let i = Math.max(0, first); i < end; i++) {
+      const e = list[i].event;
+      if (isRepost(e)) {
+        const id = e.tagValue("e");
+        const author = e.tagValue("p");
+        if (id && author) out.set(id, author);
+      } else out.set(e.id, e.pubkey);
+    }
+    return out;
+  });
   /** 反応の数を聞き、次に出てくる行の画像を先に読む */
   const [lookAhead] = useState(() => () => {
     const ids = windowIds();
-    if (ids.length > 0) watchStats(ids, meRef.current);
+    if (ids.length > 0) watchStats(ids, meRef.current, windowAuthors());
     const { last } = viewRef.current;
     if (last < 0) return;
     const list = itemsRef.current;
@@ -282,6 +311,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // この一覧が見えている行の分だけを聞くので、フィードには全部を聞かせない
   const { statsByView } = feed;
   useEffect(() => statsByView(windowIds), [statsByView, windowIds]);
+  useEffect(() => {
+    statWindows.add(windowIds);
+    return () => {
+      statWindows.delete(windowIds);
+    };
+  }, [windowIds]);
   // 一覧が変わった（新着を上に足した・取り直した）・アカウントを切り替えたときも、見えている行の分を聞く
   useEffect(() => {
     lookAhead();
