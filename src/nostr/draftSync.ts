@@ -43,6 +43,13 @@ function saveSynced(owner: string, s: Synced) {
   kv.setItem(syncedKey(owner), JSON.stringify(s));
 }
 
+/** ログアウト・アカウントを消すとき：下書きをそろえた記録を消す */
+export function forgetDraftSync(owner: string) {
+  try {
+    kv.removeItem(syncedKey(owner));
+  } catch {}
+}
+
 /** ほかの端末と分けない下書き（書き直しは元の投稿に結びつくので送らない） */
 const syncable = (d: Draft) => !d.id.startsWith("rewrite:") && /^[\w:.-]{1,200}$/.test(d.id);
 

@@ -12,9 +12,12 @@ import { clearSearchHistory } from "@/lib/searchHistory";
 import { useAccount, useAccounts, useSwitchAccount } from "./account";
 import { forgetBadges } from "./badges";
 import { NDKBiometricKeySigner } from "./biometricSigner";
+import { articleDraftKey } from "./articles";
 import { forgetBlockedRelays } from "./blockedRelays";
+import { forgetEventReminders } from "./calendarEdit";
 import { forgetChannels } from "./channels28";
 import { forgetDms } from "./dm/store";
+import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
@@ -44,6 +47,11 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);
   forgetChannels(pubkey);
+  forgetEventReminders(pubkey);
+  forgetDraftSync(pubkey);
+  try {
+    kv.removeItem(articleDraftKey(pubkey));
+  } catch {}
   // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
   await NDKBiometricKeySigner.forget(pubkey);
   forgetRemoteSigner(pubkey);

@@ -246,6 +246,13 @@ function writeMap(owner: string, map: Record<string, string>) {
   else kv.removeItem(keyOf(owner));
 }
 
+/** ログアウト・アカウントを消すとき：予定の知らせの覚え書きを消す */
+export function forgetEventReminders(owner: string) {
+  try {
+    kv.removeItem(keyOf(owner));
+  } catch {}
+}
+
 /**
  * 出欠に合わせて、始まる前の知らせを付ける・外す。force：いま「参加」を押した（前に取り消した知らせでも付け直す）。
  * 付けたら知らせる時刻を返す

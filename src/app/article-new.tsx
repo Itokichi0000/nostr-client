@@ -24,13 +24,13 @@ import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { ARTICLE_DRAFT_KIND, ARTICLE_KIND, deleteArticle, MAX_BODY, MAX_SUMMARY, MAX_TITLE, parseArticle, saveArticle, splitHashtags } from "@/nostr/articles";
+import { ARTICLE_DRAFT_KIND, ARTICLE_KIND, articleDraftKey, deleteArticle, MAX_BODY, MAX_SUMMARY, MAX_TITLE, parseArticle, saveArticle, splitHashtags } from "@/nostr/articles";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
 
 type Form = { title: string; summary: string; image: string; body: string; tags: string };
 const EMPTY: Form = { title: "", summary: "", image: "", body: "", tags: "" };
-const localKey = (me: string) => `noroshi.articleDraft.${me}`;
+const localKey = articleDraftKey;
 
 function readLocal(me: string | null): Form | null {
   if (!me) return null;

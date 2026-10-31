@@ -163,3 +163,6 @@ export function useMyArticles(me: string | null): { published: NDKEvent[]; draft
     return { published, drafts, loading };
   }, [shown, loading]);
 }
+
+/** 書きかけの新しい記事を端末に置くところ（app/article-new.tsx。ログアウトで forgetAccount が消す） */
+export const articleDraftKey = (me: string) => `noroshi.articleDraft.${me}`;
