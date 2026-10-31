@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
 import { TermsGate } from "@/components/login/TermsGate";
+import { SeedWordsInput } from "@/components/login/SeedWords";
 import { OnboardingGuide } from "@/components/onboarding/Onboarding";
 import { useOnboarding } from "@/lib/onboarding";
 import { FeatureChips, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
@@ -485,6 +486,8 @@ export default function LoginScreen() {
                       returnKeyType="go"
                       onSubmitEditing={loginLocal}
                     />
+                    {/* 12 語の言葉（NIP-06）から鍵を作って、上の欄に入れる */}
+                    <SeedWordsInput onNsec={setNsec} />
                     {isNcryptsec ? (
                       <TextField
                         value={unlockWith}

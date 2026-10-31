@@ -1,0 +1,132 @@
+// プライバシーロック：アプリを開くとき（または DM を開くときだけ）に、Face ID・指紋・Touch ID で本人を確かめる。
+// 裏に回って決めた時間がたったら、戻ったときにもう一度確かめる。
+// 離れるとき（アプリの切り替え画面に写る前）にも画面を隠す（PrivacyLock.tsx の覆い）。
+// 設定はこの端末だけ（アカウントによらない）。秘密のものは入れない
+import { AppState } from "react-native";
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+import { isPrompting } from "@/nostr/keyUnlock";
+import { kv } from "./kv";
+import { authenticate, lockSupport, setupLock, teardownLock, unlockWhenUnsupported, type LockReason } from "./privacyAuth";
+
+export type LockMode = "off" | "app" | "dm";
+
+/** 文の中に呼び方を入れる（Face ID・Touch ID のような英字は前後に空白） */
+export const inWords = (name: string) => (/^[A-Za-z]/.test(name) ? ` ${name} ` : name);
+
+/** 裏にいてもロックしない時間の選択肢（秒） */
+export const LOCK_AFTER: { sec: number; label: string }[] = [
+  { sec: 0, label: "すぐ" },
+  { sec: 60, label: "1 分" },
+  { sec: 300, label: "5 分" },
+  { sec: 900, label: "15 分" },
+];
+
+type Prefs = { mode: LockMode; afterSec: number };
+
+const clean = (p: unknown): Prefs => {
+  const o = (p && typeof p === "object" ? p : {}) as Partial<Prefs>;
+  return {
+    mode: o.mode === "app" || o.mode === "dm" ? o.mode : "off",
+    afterSec: LOCK_AFTER.some((l) => l.sec === o.afterSec) ? (o.afterSec as number) : 60,
+  };
+};
+
+export const usePrivacyLock = create<Prefs>()(
+  persist(() => ({ mode: "off" as LockMode, afterSec: 60 }), {
+    name: "noroshi.privacyLock",
+    storage: createJSONStorage(() => kv),
+    version: 1,
+    merge: (persisted, current) => ({ ...current, ...clean(persisted) }),
+  }),
+);
+
+type Runtime = {
+  /** 本人の確かめが要る（app はアプリ全体、dm は DM の画面だけ） */
+  locked: boolean;
+  /** 離れているあいだ（アプリの切り替え画面に中身を写さないように隠す） */
+  covered: boolean;
+  /** いま確かめている */
+  authing: boolean;
+  /** うまくいかなかったわけ */
+  failed: string | null;
+};
+
+// 開いたときは、ロックを使っていれば確かめる
+export const useLockRuntime = create<Runtime>()(() => ({
+  // 端末の保存場所は読み書きがその場で終わるので、作った時点で前の設定が入っている
+  locked: usePrivacyLock.getState().mode !== "off",
+  covered: false,
+  authing: false,
+  failed: null,
+}));
+
+/** 本人を確かめてロックを外す。確かめられたら true */
+export async function unlockPrivacy(reason: LockReason): Promise<boolean> {
+  if (useLockRuntime.getState().authing) return false;
+  useLockRuntime.setState({ authing: true, failed: null });
+  const support = await lockSupport();
+  if (!support.ok) {
+    // iPhone・Android：Face ID・パスコードを切った端末（切るには端末のパスコードが要る）。開けなくならないよう外す
+    if (unlockWhenUnsupported) {
+      useLockRuntime.setState({ authing: false, locked: false, covered: false });
+      return true;
+    }
+    useLockRuntime.setState({ authing: false, failed: support.reason });
+    return false;
+  }
+  const ok = await authenticate(reason);
+  useLockRuntime.setState(
+    ok
+      ? { authing: false, locked: false, covered: false, failed: null }
+      : { authing: false, failed: `${inWords(support.name)}で確かめられませんでした。もう一度お試しください`.trim() },
+  );
+  return ok;
+}
+
+/**
+ * ロックのしかたを変える。使いはじめ・変えるとき・やめるときは本人を確かめる
+ * （DM だけのロックのとき、ほかの人が設定から切って DM を読めないように）。
+ * 確かめられなかったら、わけを返す（変えない）
+ */
+export async function changeLock(next: Partial<Prefs>): Promise<string | null> {
+  const cur = usePrivacyLock.getState();
+  const want = clean({ ...cur, ...next });
+  if (want.mode === cur.mode && want.afterSec === cur.afterSec) return null;
+  const support = await lockSupport();
+  if (cur.mode === "off") {
+    if (!support.ok) return support.reason;
+    if (!(await setupLock())) return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
+  } else if (!support.ok) {
+    // Mac で Touch ID を出せないとき（ふたを閉じているなど）は変えさせない（だれでも切れてしまう）。
+    // iPhone・Android で Face ID・パスコードを切った端末は、切るのに端末のパスコードが要ったので変えてよい
+    if (!unlockWhenUnsupported) return support.reason;
+  } else if (!(await authenticate("setup"))) {
+    return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
+  }
+  usePrivacyLock.setState(want);
+  // いま確かめたばかりなので、すぐには聞き直さない
+  useLockRuntime.setState({ locked: false, covered: false, failed: null });
+  if (want.mode === "off") await teardownLock();
+  return null;
+}
+
+// ─── 離れる・戻る ───────────────────────────────────────
+
+let leftAt: number | null = null;
+
+AppState.addEventListener("change", (state) => {
+  const { mode, afterSec } = usePrivacyLock.getState();
+  if (mode === "off") return;
+  if (state === "active") {
+    if (leftAt !== null && Date.now() - leftAt >= afterSec * 1000) useLockRuntime.setState({ locked: true, failed: null });
+    leftAt = null;
+    useLockRuntime.setState({ covered: false });
+    return;
+  }
+  // Face ID・指紋の画面が出ているあいだも iPhone は「inactive」になる。それは離れたことにしない
+  if (isPrompting() || useLockRuntime.getState().authing) return;
+  leftAt ??= Date.now();
+  useLockRuntime.setState({ covered: true });
+});

@@ -8,13 +8,29 @@ import { usePrefs } from "@/lib/prefs";
 import { rememberContacts } from "./actions";
 import { rememberOwnInbox } from "./dm/store";
 import { ndk } from "./ndk";
+import { newSeedWords, nsecFromWords } from "./seedWords";
 
-export type NewKey = { nsec: string; npub: string; pubkey: string };
+export type NewKey = {
+  nsec: string;
+  npub: string;
+  pubkey: string;
+  /** 12 語の言葉（NIP-06）。この鍵を作った言葉で、控えるためだけに画面に出す（保存しない） */
+  words?: string;
+};
 
-/** 新しい鍵を作る（まだどこにも保存しない） */
+/**
+ * 新しい鍵を作る（まだどこにも保存しない）。12 語の言葉（NIP-06）でも控えられるよう、言葉を作ってから鍵を導く
+ * （言葉の生成・鍵の導き出しは nostr-tools の nip06。できなければ、これまでどおり NDK に鍵だけ作らせる）
+ */
 export function generateKey(): NewKey {
-  const signer = NDKPrivateKeySigner.generate();
-  return { nsec: signer.nsec, npub: signer.npub, pubkey: signer.pubkey };
+  try {
+    const words = newSeedWords();
+    const signer = new NDKPrivateKeySigner(nsecFromWords(words));
+    return { nsec: signer.nsec, npub: signer.npub, pubkey: signer.pubkey, words };
+  } catch {
+    const signer = NDKPrivateKeySigner.generate();
+    return { nsec: signer.nsec, npub: signer.npub, pubkey: signer.pubkey };
+  }
 }
 
 const PUBLISH_TIMEOUT_MS = 10_000;

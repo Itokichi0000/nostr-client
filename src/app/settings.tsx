@@ -61,6 +61,9 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
+// Amethyst・アカウントと安全：プライバシーロック・使わないリレー（NIP-51 kind 10006）
+import { PrivacySettings } from "@/components/privacy/PrivacySettings";
+import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
@@ -257,9 +260,11 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
   { id: "safety", title: "安全（スパム・荒らし対策）", icon: "shield", hint: "知らない人・スパム・通報・籠城モード" },
+  { id: "privacy", title: "プライバシーロック", icon: "lock", hint: "開くとき・DM を開くときに本人を確かめる" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
   { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
+  { id: "blockedRelays", title: "使わないリレー（NIP-51）", icon: "close", hint: "これから新しくつながないリレー" },
   { id: "upload", title: "画像・動画のアップロード（Blossom）", icon: "image", hint: "写真・動画を置くサーバー" },
   { id: "perf", title: "重さの記録", icon: "sliders", hint: "重いと感じたときに送る記録", heading: "そのほか" },
   { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境・利用規約" },
@@ -795,6 +800,14 @@ export default function SettingsScreen() {
                   ))}
                 </View>
               ) : null}
+              {/* アカウントを消す（NIP-62）。読み取り専用のログインでは署名できないので出さない */}
+              {canSign ? (
+                <View className="flex-row">
+                  <Button icon="user-x" label="アカウントを消す…" accessibilityLabel="アカウントを消す" onPress={() => router.push("/vanish")} />
+                </View>
+              ) : (
+                <Note>読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。</Note>
+              )}
               <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
             </Group>
             ) : null}
@@ -991,6 +1004,7 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("safety") ? <SafetySettings /> : null}
+            {show("privacy") ? <PrivacySettings /> : null}
 
             {show("relays") ? (
             <Group title="リレー（このアプリ）" icon="server">
@@ -1097,6 +1111,8 @@ export default function SettingsScreen() {
               </Note>
             </Group>
             ) : null}
+
+            {show("blockedRelays") ? <BlockedRelaysSettings /> : null}
 
             {show("push") ? (
             <Group title="プッシュ通知" icon="bell">
