@@ -24,6 +24,7 @@ import { Inline } from "@/components/note/NoteContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { closeSheet, openSheet, type SheetItem } from "@/components/overlay/ActionSheet";
+import { NengajoCard, NengajoTool } from "@/components/dm/Nengajo";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
 import { BodyText, Txt, type Tone } from "@/components/Txt";
@@ -501,7 +502,16 @@ function Bubble({
           {head && group && !mine ? <SenderName pubkey={m.sender} nicks={nicks} /> : null}
           {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
           {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
-          {m.x?.poll && tally && !media ? (
+          {m.x?.card && !media ? (
+            // 年賀状（components/dm/Nengajo.tsx）
+            <NengajoCard
+              content={content}
+              eto={m.x.card.eto}
+              year={m.x.card.year}
+              dim={pending || failed}
+              onLongPress={pending || failed ? undefined : () => onMenu(m)}
+            />
+          ) : m.x?.poll && tally && !media ? (
             <PollCard
               m={m}
               tally={tally}
@@ -1738,6 +1748,8 @@ export default function DmChatScreen() {
               dim={!canSign}
               onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
             />
+            {/* 年賀状（12 月〜1 月 15 日だけ出る） */}
+            <NengajoTool conv={peer} canSign={canSign} onReadonly={explainReadonly} />
             <View
               className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
               style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}

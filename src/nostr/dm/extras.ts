@@ -4,6 +4,7 @@
 // 他人が書いたタグなので、形・長さを確かめてから使い、送信取消・編集は書いた本人のものにだけ効かせる
 import { nip19 } from "@nostr-dev-kit/ndk";
 
+import { isEto, type Eto } from "@/lib/eto";
 import { cleanName, npubOf } from "@/lib/format";
 
 import type { DmMessage } from "./types";
@@ -29,6 +30,8 @@ export type DmExtras = {
   leave?: true;
   /** 名前を変えた・グループを作った、の知らせ */
   system?: "rename" | "create";
+  /** 年賀状（["noroshi-card","nengajo","<干支>","<年>"]）。本文はほかのアプリでも読める文 */
+  card?: { kind: "nengajo"; eto: Eto; year?: number };
 };
 
 const TAG = {
@@ -87,6 +90,12 @@ export function readExtras(tags: string[][]): DmExtras | undefined {
   if (find(TAG.leave)) x.leave = true;
   const sys = find(TAG.system)?.[1];
   if (sys === "rename" || sys === "create") x.system = sys;
+  // 年賀状：干支は十二支の 1 字だけ、年は 4 桁だけ受け付ける
+  const card = find("noroshi-card");
+  if (card && card[1] === "nengajo" && isEto(card[2])) {
+    const year = Number(card[3]);
+    x.card = { kind: "nengajo", eto: card[2], ...(Number.isInteger(year) && year >= 2000 && year <= 2200 ? { year } : {}) };
+  }
   return Object.keys(x).length > 0 ? x : undefined;
 }
 
@@ -101,6 +110,7 @@ export const iconTags = (icon: string): string[][] => [[TAG.icon, icon]];
 export const nickTags = (nick: string): string[][] => [[TAG.nick, nick]];
 export const leaveTags = (): string[][] => [[TAG.leave]];
 export const systemTags = (kind: "rename" | "create"): string[][] => [[TAG.system, kind]];
+export const nengajoTags = (eto: Eto, year: number): string[][] => [["noroshi-card", "nengajo", eto, String(year)]];
 
 /** 投票の本文（ほかのアプリでも読めるように） */
 export function pollText(p: DmPoll): string {

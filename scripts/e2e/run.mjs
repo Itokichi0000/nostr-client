@@ -5428,6 +5428,186 @@ test("お笑い：漫画の効果音スタンプがピッカーにあり、自�
   return page2;
 });
 
+// ─── 季節と行事・神社（まとまり 3・4） ───
+
+/** おみくじの結果（src/lib/omikuji.ts と同じ決め方）：運勢と番号 */
+function omikujiOf(pk, day) {
+  const h = sha256(new TextEncoder().encode(`noroshi-omikuji:${pk}:${day}`));
+  const roll = ((h[0] << 8) | h[1]) % 100;
+  const ranks = [["大吉", 16], ["中吉", 20], ["小吉", 18], ["吉", 22], ["末吉", 16], ["凶", 8]];
+  let acc = 0;
+  const rank = (ranks.find(([, w]) => (acc += w) > roll) ?? ranks[5])[0];
+  return { rank, number: (((h[2] << 8) | h[3]) % 100) + 1 };
+}
+/** 日本時間のその日時（月は 1〜12） */
+const jst = (y, m, d, h = 12) => new Date(Date.UTC(y, m - 1, d, h - 9));
+/** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
+const wafuShot = async (page, name, wait = 0) => {
+  if (!process.env.SHOT) return;
+  if (wait) await sleep(wait);
+  await page.screenshot({ path: path.join(process.env.SHOT, `wafu-${name}.png`) });
+};
+
+test("季節の行事：行事の日だけ開いて 1 回ホームの空に出る（お花見・七夕・除夜の鐘は今日の数）。おみくじは同じ日なら同じ結果、日が変わると変わり、投稿できる", async () => {
+  const me = user("e2e-season-me");
+  await profile(me);
+  // 大晦日（日本時間）の自分の投稿 2 つ
+  const eve = Math.floor(jst(2026, 12, 31, 9).getTime() / 1000);
+  await publish(me, { kind: 1, created_at: eve, content: "大晦日のひとこと" });
+  await publish(me, { kind: 1, created_at: eve + 60, content: "今年もありがとう" });
+  const page = await open(me, { clock: true });
+  const openAt = async (date) => {
+    await page.clock.setSystemTime(date);
+    await page.goto(BASE);
+    await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  };
+  await openAt(jst(2027, 4, 1, 10));
+  await until(() => visible(page, /お花見の季節です/), "お花見の日に、空に花びらと札が出ない");
+  await wafuShot(page, "hanami", 1500);
+  // 同じ日に開き直しても、もう出さない
+  await openAt(jst(2027, 4, 1, 18));
+  await sleep(3000);
+  if (await visible(page, /お花見の季節です/)) throw new Error("同じ日に 2 回出た");
+  await openAt(jst(2027, 7, 3));
+  await until(() => visible(page, /七夕/), "七夕の日に出ない");
+  await wafuShot(page, "tanabata", 1200);
+  await openAt(jst(2026, 12, 31, 14));
+  await until(() => visible(page, "🔔 除夜の鐘 2 / 108（今日の投稿と反応の数）"), "大晦日に、今日の投稿の数の除夜の鐘が出ない");
+  await wafuShot(page, "joya", 1200);
+  // 行事のない日には出ない
+  await openAt(jst(2027, 5, 20));
+  await sleep(3000);
+  for (const w of [/お花見/, /七夕/, /十五夜/, /除夜の鐘/, /あけましておめでとう/]) if (await visible(page, w)) throw new Error("行事のない日に演出が出た");
+
+  // おみくじ：公開鍵と日本時間の日付で決まる
+  await openAt(jst(2027, 1, 1, 9));
+  await until(() => visible(page, /あけましておめでとう/), "お正月に初日の出が出ない");
+  await wafuShot(page, "shogatsu", 2000);
+  const draw = async () => {
+    await page.goto(`${BASE}/omikuji`);
+    await page.getByRole("button", { name: "おみくじを引く" }).click();
+    const paper = page.getByLabel(/^おみくじの結果：/).filter({ visible: true });
+    await until(async () => (await paper.count()) > 0, "おみくじの結果が出ない");
+    return paper.first().getAttribute("aria-label");
+  };
+  const a = await draw();
+  await wafuShot(page, "omikuji", 800);
+  const want = omikujiOf(me.pk, "2027-01-01");
+  if (!a.startsWith(`おみくじの結果：${want.rank}（第${want.number}番）`)) throw new Error(`公開鍵と日付から決まる結果と違う：${a}（${want.rank} 第${want.number}番のはず）`);
+  // 同じ日に開き直すと、引いたあとの結果が同じまま出る
+  await page.goto(`${BASE}/omikuji`);
+  await until(() => visible(page, /今日のおみくじはもう引きました/), "同じ日に開き直しても、引いたことを覚えていない");
+  const again = await page.getByLabel(/^おみくじの結果：/).filter({ visible: true }).first().getAttribute("aria-label");
+  if (again !== a) throw new Error("同じ日なのに結果が変わった");
+  // 次の日は引き直せて、結果が変わる
+  await page.clock.setSystemTime(jst(2027, 1, 2, 9));
+  const b = await draw();
+  const want2 = omikujiOf(me.pk, "2027-01-02");
+  if (!b.startsWith(`おみくじの結果：${want2.rank}（第${want2.number}番）`)) throw new Error(`次の日の結果が、日付から決まるものと違う：${b}`);
+  if (b === a) throw new Error("日が変わっても同じ結果");
+  // 結果をそのまま投稿（#おみくじ で t タグ）
+  await page.getByRole("button", { name: "結果を投稿する" }).click();
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(
+    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes(`「${want2.rank}」`) && e.tags.some((t) => t[0] === "t" && t[1] === "おみくじ")),
+    "おみくじの結果が #おみくじ の投稿にならない",
+    15_000,
+  );
+  return page;
+});
+
+test("年賀状：12 月〜1 月 15 日だけ DM の道具に出て、和のカードで送れる。届いた年賀状もカードで出て、干支の形でないものは文のまま", async () => {
+  const me = user("e2e-nenga-me");
+  const friend = user("e2e-nenga-friend");
+  await profile(me);
+  await profile(friend);
+  const page = await open(me, { clock: true });
+  await page.clock.setSystemTime(jst(2026, 11, 20));
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).waitFor({ timeout: 15_000 });
+  if ((await page.getByLabel("年賀状を送る").filter({ visible: true }).count()) > 0) throw new Error("11 月なのに年賀状の道具が出た");
+  await page.clock.setSystemTime(jst(2026, 12, 28));
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await page.getByLabel("年賀状を送る").filter({ visible: true }).first().click();
+  await until(() => visible(page, /2027年は未年/), "年賀状の画面に、次の年の干支（未）が出ない");
+  await wafuShot(page, "nengajo-new", 500);
+  await page.getByRole("radio", { name: "賀正" }).click();
+  await page.getByLabel("年賀状のひとこと").fill("また焚き火しましょう");
+  await page.getByRole("button", { name: "年賀状を送る" }).filter({ visible: true }).last().click();
+  await until(
+    async () =>
+      (await rumorsFor(friend, (r) => r.tags.some((t) => t[0] === "noroshi-card" && t[1] === "nengajo" && t[2] === "未" && t[3] === "2027"))).some(
+        (r) => r.content.startsWith("🎍 賀正 2027") && r.content.includes("また焚き火しましょう"),
+      ),
+    "年賀状が、文とタグ（noroshi-card・nengajo・未）で届かない",
+    20_000,
+  );
+  await until(async () => (await page.getByLabel(/^年賀状：賀正。/).filter({ visible: true }).count()) > 0, "送った年賀状がカードで出ない");
+  // 届いた年賀状（ほかの Noroshi から）と、干支でない形のもの
+  const card = { kind: 14, created_at: now(), content: "🎍 謹賀新年 2027\n\nことしもよろしく\n\n🐑 2027年は未年（ひつじどし）", tags: [["p", me.pk], ["noroshi-card", "nengajo", "未", "2027"]] };
+  await sendRaw(nip59.wrapEvent(card, friend.sk, me.pk));
+  const odd = { kind: 14, created_at: now() + 1, content: "ねこ年の年賀状", tags: [["p", me.pk], ["noroshi-card", "nengajo", "猫"]] };
+  await sendRaw(nip59.wrapEvent(odd, friend.sk, me.pk));
+  await until(async () => (await page.getByLabel(/^年賀状：謹賀新年。ことしもよろしく/).filter({ visible: true }).count()) > 0, "届いた年賀状がカードで出ない", 15_000);
+  await until(() => visible(page, "ねこ年の年賀状"), "干支でない形のものが文で出ない");
+  if ((await page.getByLabel(/^年賀状：.*ねこ年/).count()) > 0) throw new Error("干支でない形のものをカードにした");
+  await wafuShot(page, "nengajo-dm", 500);
+  return page;
+});
+
+test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kind 30078）をプロフィールに。偽の新しい絵馬は出さない", async () => {
+  const me = user("e2e-jinja-me");
+  const friend = user("e2e-jinja-friend");
+  await profile(me);
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "まつり", lud16: "matsuri@example.com" }) });
+  const page = await open(me, { prefs: { saisenZap: true } });
+  // お賽銭：賽銭箱とご縁の金額、切り替えるといつもの Zap
+  await goInApp(page, `/zap?pubkey=${friend.pk}`);
+  await until(async () => (await page.getByLabel("賽銭箱", { exact: true }).filter({ visible: true }).count()) > 0, "賽銭箱が出ない", 15_000);
+  for (const l of ["ご縁 5", "十分ご縁 15", "始終ご縁 45", "いいご縁 115"]) if (!(await visible(page, l))) throw new Error(`金額の札「${l}」がない`);
+  if (!(await visible(page, "お賽銭を入れる"))) throw new Error("送るボタンが「お賽銭を入れる」でない");
+  await wafuShot(page, "saisen", 500);
+  await page.getByRole("switch", { name: "賽銭箱にする" }).click();
+  await until(() => visible(page, "Zap する"), "切り替えても、いつもの Zap に戻らない");
+  if (await visible(page, "ご縁 5")) throw new Error("切り替えたあとも、ご縁の札が残っている");
+
+  // 御朱印帳：名刺を交換した人の御朱印
+  await page.evaluate(([owner, pk]) => localStorage.setItem(`noroshi.meetings.${owner}`, JSON.stringify({ [pk]: 1798675200 })), [me.pk, friend.pk]);
+  await page.goto(`${BASE}/goshuin`);
+  await until(async () => (await page.getByLabel(/^まつり の御朱印。/).filter({ visible: true }).count()) > 0, "御朱印帳に会った人の御朱印が出ない", 15_000);
+  await until(() => visible(page, "1 人の御朱印"), "御朱印の数が出ない");
+  await wafuShot(page, "goshuin", 800);
+
+  // 絵馬とだるま
+  await page.goto(`${BASE}/wishes`);
+  await page.getByLabel("絵馬の願いごと").fill("みんなが元気でいられますように");
+  await page.getByRole("button", { name: "絵馬を掛ける" }).click();
+  const latest = async (d) => (await query({ kinds: [30078], authors: [me.pk], "#d": [d] })).sort((x, y) => y.created_at - x.created_at)[0];
+  await until(async () => JSON.parse((await latest("noroshi-ema"))?.content || "{}").wish === "みんなが元気でいられますように", "絵馬が kind 30078 で出ない");
+  await page.getByLabel("だるまの目標").fill("毎日のろしを上げる");
+  await page.getByRole("button", { name: "片目を入れる" }).click();
+  await until(async () => {
+    const c = JSON.parse((await latest("noroshi-daruma"))?.content || "{}");
+    return c.goal === "毎日のろしを上げる" && c.done === false;
+  }, "だるまの目標が出ない（片目）");
+  await until(async () => (await page.getByRole("button", { name: "かなった！両目を入れる" }).count()) > 0, "片目のあと、両目を入れるボタンが出ない");
+  await wafuShot(page, "wishes", 300);
+  await page.getByRole("button", { name: "かなった！両目を入れる" }).click();
+  await until(async () => JSON.parse((await latest("noroshi-daruma"))?.content || "{}").done === true, "両目にならない");
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await page.getByLabel("絵馬：みんなが元気でいられますように").filter({ visible: true }).count()) > 0, "自分のプロフィールに絵馬が出ない", 15_000);
+  await until(async () => (await page.getByLabel("両目のだるま").filter({ visible: true }).count()) > 0, "プロフィールのだるまが両目でない");
+  await page.getByLabel("両目のだるま").filter({ visible: true }).first().scrollIntoViewIfNeeded();
+  await wafuShot(page, "wishes-profile", 500);
+  // ほかの人の絵馬：署名の正しくない新しいものは出さない
+  await publish(friend, { kind: 30078, created_at: now() - 60, content: JSON.stringify({ v: 1, wish: "おまつりが晴れますように" }), tags: [["d", "noroshi-ema"]] });
+  await sendRaw(forge(friend, { kind: 30078, created_at: now(), content: JSON.stringify({ v: 1, wish: "偽の願い" }), tags: [["d", "noroshi-ema"]] }));
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await until(async () => (await page.getByLabel("絵馬：おまつりが晴れますように").filter({ visible: true }).count()) > 0, "ほかの人の絵馬が出ない", 15_000);
+  if (await visible(page, "偽の願い")) throw new Error("署名の正しくない絵馬を出した");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

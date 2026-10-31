@@ -45,6 +45,7 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
+import { ProfileWishes } from "./profile/WishCards";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
@@ -440,6 +441,7 @@ function ProfileHeader({
           {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
           <ProfileBadges pubkey={pubkey} />
           <ZabutonCard pubkey={pubkey} />
+          <ProfileWishes pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>

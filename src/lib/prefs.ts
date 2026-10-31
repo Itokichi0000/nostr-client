@@ -189,6 +189,13 @@ type Prefs = {
   /** 自分の投稿を消すとき、ちゃぶ台をひっくり返す演出を出す（lib/comedy.ts） */
   chabudai: boolean;
   setChabudai: (on: boolean) => void;
+  // ─── 季節と行事・神社（まとまり 3・4） ───
+  /** 季節の行事の演出（お花見・七夕・十五夜・大晦日・お正月の日に、ホームの空に 1 日 1 回） */
+  seasonalShows: boolean;
+  setSeasonalShows: (on: boolean) => void;
+  /** Zap の画面を賽銭箱にする（ご縁の金額の札・チャリン） */
+  saisenZap: boolean;
+  setSaisenZap: (on: boolean) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -343,6 +350,11 @@ export const usePrefs = create<Prefs>()(
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
       chabudai: true,
       setChabudai: (chabudai) => set({ chabudai }),
+      // ─── 季節と行事・神社（まとまり 3・4） ───
+      seasonalShows: true,
+      setSeasonalShows: (seasonalShows) => set({ seasonalShows }),
+      saisenZap: false,
+      setSaisenZap: (saisenZap) => set({ saisenZap }),
     }),
     {
       name: "sats-os-nostr.prefs",
