@@ -2101,6 +2101,21 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - PARALLEL のキャッシュを使う購読で `onEose` から止めるときは `let sub` にして `sub?.stop()`（EOSE が subscribe の中で先に来ることがある）
 - `soak`・`soak:outbox` は `E2E_PORT_OFFSET` でポートをずらせる。直す前と比べるときは `SOAK_DIST=フォルダ`
 
+細かい動き（見る・書く）：
+- 知らせ（`Toast.tsx`）は積んで出す（3 つまで）。エラーとボタンのある知らせは、あとのふつうの知らせで消さない。`runAction` の失敗には「もう一度」を付ける。お金を動かすもの（Zap）は `{ retry: false }`
+- 「もっと見る」・閲覧注意の開閉は `lib/noteMemory.ts`（投稿の id ごと。行の useState だけで持たない。FlashList の使い回しで閉じる）。投稿を並べる FlashList を新しく作ったら `RevealTopContext`（`note/listScroll.ts`）を渡す
+- フィードごとの位置は NoteList の `rememberPosition`（`lib/feedPositions.ts`）。「先頭へ」は：タブの押し直し `useScrollToTop`、パソコンの左のメニュー `useScrollTopSignal`、NoteList 以外の一覧 `hooks/useListScrollTop.ts`、下まで読んだら `ScrollTopButton`（左下。右下は投稿のボタン）
+- スレッドの行は `path`（祖先の id）を持つ。線とたたむ札は `components/thread/ThreadLines.tsx`。開いた投稿とその祖先はたたませない
+- 数の動きは `note/RollingCount.tsx`（iPhone・Android は React Native の Animated、Web は CSS）。数のまわりを `RollScope.Provider`（投稿の id）で包む（行の使い回しで動かない）
+- 時刻は `note/TimeStamp.tsx`（一覧では `key={createdAt}`）。画像を新しく描くときは `lib/imageFallback.ts` の `useImageCandidates`、全画面・開く・共有は `bestImageUrl`。請求書の期限は `invoiceExpiresAt`（期限切れは払わせない）
+- 人の名前・アイコンは `HoverCardAnchor` で包む（Web だけカード）。アイコンだけのボタンは accessibilityLabel を付ければ、Web で title になる（`lib/webTitles.web.ts`）
+- 返信の p タグを選ぶのは `signNote`・`publishNote` の `{ skipP }` だけ（返信先の作者は外さない。投稿画面の「通知が届く人」の並びは `replyTags` と同じ順・同じ範囲）
+- 本文の bech32 の参照に nostr: を付けるのは `lib/bech32Refs.ts` の `normalizeRefs` だけ（量指定子に上限・チェックサムで確かめる）
+- 人が書いた文を送る画面を足したら、送る前に `lib/secretGuard.ts` の `stopIfSecret(...)`（打った文は消さない）。新しく人が文を書く kind は `signers.ts` の `WRITTEN_KINDS` にも足す
+- @ の候補は `components/compose/mentionRank.ts` の `rankedMentions`（スレッド → 最近 → フォロー）。投稿画面から `searchDirectory` を直に呼ばない
+- Zap の金額の札は `useUxPrefs().zapPresets`（数を直に並べない）。フックの外でフォローを読むときは `nostr/myFollows.ts`
+- 設定の項目を足したら `components/settings/SettingsSearch.tsx` の `SETTING_KEYWORDS` にも名前を足す。読ませる文の大きさを変えるときは `BodyText` の `BODY_PX` も（Web の文字の大きさの倍率）
+
 まとめ方（作業者を worktree で同時に動かすとき）：
 - `scripts/e2e/run.mjs` の末尾（見回りの前）で必ずぶつかる。両方を残し、つなぎ目の `return page;` と `});` を確かめる（`node --check`）
 - 同じ名前の新しいファイルを別々の作業者が作ることがある（今回 `KindCards.tsx`）。片方の名前を変えて import を直す
@@ -2117,6 +2132,8 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 記事と予定：段落の長押しのハイライト、記事の下書き（30024）は暗号化しない、日付だけの予定の知らせ（前日の 20 時）、時刻を選ぶボタンの押しやすさ、kind 11 がタイムラインに多すぎないか
 - リレー通信：数分閉じて戻ったとき・Wi-Fi と LTE を切り替えたあとに新着が続けて届くか（重さの記録の「送り直し」が増え、「新しい購読」が増えていないか）。反応の数が前より正しいか。キーワード通知が日本語圏のリレーだけになった。1 週間つながっていない注意の文
 - 重さ：スクロールの軽さ、反応の数が出るまでの少しの遅れ、下へ読むと抜けていた投稿が出るか、iPhone のメモリの警告のあと一覧が 150 件に作り直される動き、画像の先読み（4 行先）の通信量
+- 細かい動き：**⚡ の長押しは「すぐ送る」から「金額の並びから選んで送る」に変えた**（前の要確認「誤操作が怖いか」への答えとして。戻したいか）。全画面の写真が小さな画像から広がる動き・押してボタンを隠す動きがダブルタップの拡大とぶつからないか（iPhone は 0.29 秒待って見分ける）。数の入れ替わりでスクロールが重くならないか。「↑」が左下でよいか。スレッドの「返信 N 件をたたむ」がうるさくないか。返信の「通知が届く人」のシート、投票の「次へ」でキーボードが閉じないか、下書きを左へはらう動きとスクロール。秘密鍵の止めで誤って止める文がないか。文字の大きさは Web・Mac だけ（iPhone・Android は端末の設定）。フィードを切り替えて戻るとき、Web 版はリレーから取り直す（読み直しをなくすなら useNoteFeed に key ごとの写しを覚えさせる）
+- まとめた版の自動の確認：「返信すると、返信の数が 1 になる」は、重いときに落ちることがある（送り終わる前に画面を移るため。1 件だけ流すと通る）
 
 ---
 
