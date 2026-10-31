@@ -2151,10 +2151,10 @@ test("一時的につないで外したリレーがまたつながっても、�
   await sendOne("1 通目");
   // 送り終わると、送り先のリレーは外される
   await sleep(3000);
-  const before = await reqCount();
+  const before = Date.now();
   await sendOne("2 通目（外したリレーにまたつなぐ）");
   await sleep(6000);
-  const extra = (await reqCount()) - before;
+  const extra = await resubscribedSince(before, me.pk);
   if (process.env.E2E_TRACE) log(`      作り直しで増えた REQ：${extra}`);
   // 直す前は、通知と DM の購読を作り直して 3 つ増えていた（ホームを開いていればもっと）。直したあとは 0
   if (extra > 1) throw new Error(`送り先のリレーにまたつないだだけで、ふだんのリレーに ${extra} 個の購読を作り直した`);
@@ -8216,6 +8216,22 @@ async function relayCall(url, msg, pick) {
   }
 }
 const statsAt = (url) => relayCall(url, ["STATS", { recent: true }], (m) => (m[0] === "STATS" ? m[1] : undefined));
+
+/**
+ * ふだんのリレー（RELAY）が t より後に受け取った REQ のうち、「購読の作り直し」に見えるものの数。
+ * 自分の一覧（authors が自分だけ）・id での取り寄せ・プロフィール（kind 0）の取り寄せは、開いてから決まった間で読みにいく
+ * ものなので数えない（つなぎ直しの確かめで、たまたま同じ時間に重なると数がぶれていた）
+ */
+async function resubscribedSince(t, me) {
+  const oneOff = (f) =>
+    (Array.isArray(f.ids) && f.ids.length > 0) ||
+    (Array.isArray(f.authors) && f.authors.length === 1 && f.authors[0] === me && !Object.keys(f).some((k) => k.startsWith("#"))) ||
+    (Array.isArray(f.kinds) && f.kinds.length === 1 && f.kinds[0] === 0);
+  const recent = (await statsAt(RELAY)).recent ?? [];
+  const hits = recent.filter((r) => r.at > t && !r.filters.every(oneOff));
+  if (process.env.E2E_TRACE) for (const r of hits) log(`      作り直しに見えた REQ：${JSON.stringify(r.filters).slice(0, 200)}`);
+  return hits.length;
+}
 const sendAt = (url, event) => relayCall(url, ["EVENT", event], (m) => (m[0] === "OK" && m[1] === event.id ? m[2] : undefined));
 const queryAt = (url, filter) => {
   const got = [];
@@ -8257,7 +8273,7 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
     await until(() => visible(page, "秋"), "投票の選択肢が出ない", 15_000);
     await until(async () => (await statsAt(url)).reqs >= 1, "投票のリレーに答えを聞きにいかない", 10_000);
     await sleep(1500);
-    const mainBefore = await reqCount();
+    const mainBefore = Date.now();
     extra.kill();
     await sleep(1500);
     extra = await startRelay(portOf(url));
@@ -8269,7 +8285,7 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
     );
     await sendAt(url, finalizeEvent({ kind: 1018, created_at: now(), content: "", tags: [["e", poll.id], ["response", "b"]] }, voter.sk));
     await until(() => visible(page, "1 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
-    const extraMain = (await reqCount()) - mainBefore;
+    const extraMain = await resubscribedSince(mainBefore, me.pk);
     if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
     if (extraMain > 2) throw new Error(`1 つのリレーがつなぎ直しただけで、ほかのリレーに ${extraMain} 個の REQ を送った`);
     return page;
@@ -8289,7 +8305,7 @@ test("Amethyst・リレー通信：DM 用リレーがつなぎ直しても、ほ
     const page = await open(me);
     await until(async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059))), "DM 用リレーに DM を聞きにいかない", 15_000);
     await sleep(3000);
-    const before = await reqCount();
+    const before = Date.now();
     extra.kill();
     await sleep(1500);
     extra = await startRelay(portOf(url));
@@ -8302,7 +8318,7 @@ test("Amethyst・リレー通信：DM 用リレーがつなぎ直しても、ほ
     // 36 時間前の時刻の封筒（NIP-59 は時刻を 2 日まで散らす）
     await sendAt(url, wrapAt(friend, me.pk, "つなぎ直したあとの、時刻を散らした DM", now(), now() - 36 * 3600));
     await sleep(4000);
-    const extraMain = (await reqCount()) - before;
+    const extraMain = await resubscribedSince(before, me.pk);
     if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
     // 直す前は、通知・DM・ホームの購読を全部作り直して 3 つ以上増えていた
     if (extraMain > 1) throw new Error(`DM 用リレーがつなぎ直しただけで、ふだんのリレーに ${extraMain} 個の購読を作り直した`);
