@@ -20,3 +20,13 @@ export function useNow(): number {
   useClockStore((s) => s.minute);
   return nowSec();
 }
+
+/**
+ * いまの時刻（秒）を分にそろえたもの。同じ分のあいだは同じ値を返す。
+ * useMemo・useCallback の依存に使うとき（消える投稿の判断など）はこちら。useNow は描くたびに新しい秒を返すので、
+ * 依存に入れると描くたびに作り直しになる（一覧の絞り込みが、新着が届くたびに全部やり直しになっていた）
+ */
+export function useMinuteNow(): number {
+  start();
+  return useClockStore((s) => s.minute) * 60;
+}

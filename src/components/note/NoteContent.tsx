@@ -11,9 +11,6 @@ import {
   firstLink,
   invoiceMsat,
   invoiceSats,
-  parseContent,
-  toBlocks,
-  truncateBlocks,
   type Block,
   type InlineSegment,
 } from "@/lib/content";
@@ -38,6 +35,7 @@ import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { blocksOf, truncatedOf } from "@/lib/parseCache";
 import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
@@ -393,10 +391,11 @@ export const NoteContent = memo(function NoteContent({
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
   const [revealed, setRevealed] = useState(false);
-  const all = useMemo(() => toBlocks(parseContent(event.content, event.tags)), [event.content, event.tags]);
+  // 解析した本文は投稿の id ごとに覚えておく（一覧の行が使い回されるたびに解析し直さない。lib/parseCache.ts）
+  const all = useMemo(() => blocksOf(event), [event]);
   const { blocks, truncated } = useMemo(
-    () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
-    [all, collapse, expanded],
+    () => (collapse && !expanded ? truncatedOf(event) : { blocks: all, truncated: false }),
+    [all, collapse, expanded, event],
   );
 
   // 閲覧注意（Misskey の CW と同じ形）：注意書きと「もっと見る（N 文字・画像）」。開いたあとは「隠す」

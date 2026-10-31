@@ -30,12 +30,32 @@ import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
 import { expirationOf } from "./note/NoteExtras";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { imagesOf } from "@/lib/parseCache";
+import { watchStats } from "@/nostr/stats";
+import { warmImages } from "./note/Gallery";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
+
+/**
+ * 反応の数（いいね・リポスト・返信・Zap）は、見えている行と、その下のこれだけの行の分だけ聞く。
+ * 前は一覧に読み込んだ投稿（ホームは 300 件まで）を全部聞いていて、裏から戻ったときなどに、見ない投稿の反応まで
+ * 何千件も取りに行っていた（Amethyst も、画面に出ている投稿の分だけ聞く：EventFinderFilterAssemblerSubscription.kt）
+ */
+const STATS_AHEAD = 5;
+/** 見えている行がまだわからないとき（開いた直後）に、上から何行を見えているものとするか */
+const FIRST_ROWS = 6;
+/** 画像を先に読んでおく行（見えている行の下）と、そのうち大きさも先に調べる行 */
+const PREFETCH_AHEAD = 4;
+const MEASURE_AHEAD = 2;
+/**
+ * 見えた（1 割以上が 0.2 秒出ていた）行だけを数える。すばやく流しているあいだに通り過ぎた行の分は聞かない。
+ * FlashList は途中で差し替えると受け取らないので、決まったものを渡す
+ */
+const VIEWABILITY = { itemVisiblePercentThreshold: 10, minimumViewTime: 200 };
 
 /** fold：安全の設定でたたむわけ（たたまないときは undefined） */
 type Item = { event: NDKEvent; reposters: string[]; fold?: string[] };
@@ -157,8 +177,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // リポストを非表示にした人（X の「リポストを非表示」）。その人の投稿は出す
   const hideRepostsOf = usePrefs((p) => p.hideRepostsOf);
   const hiddenReposters = useMemo(() => new Set(hideRepostsOf.filter((p) => p !== showRepostsOf)), [hideRepostsOf, showRepostsOf]);
-  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
-  const now = useNow();
+  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない。「いま」は分にそろえる（描くたびに変わる秒を使うと、
+  // 新着が届くたびに一覧の絞り込み・まとめ直しを全部やり直していた）
+  const now = useMinuteNow();
   // 安全の設定：スパムらしいもの・フォローしている人が通報したものは、たたむか出さない
   const shield = useShield("feed");
   const keep = useCallback(
@@ -202,6 +223,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
   if (mark.id !== readMarkId) setMark({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 });
   const seenMaxRef = useRef(0);
+  const readMarkRef = useRef(readMarkId);
+  useEffect(() => {
+    readMarkRef.current = readMarkId;
+  }, [readMarkId]);
   const me = useAccount((s) => s.pubkey);
   const markIndex = useMemo(() => {
     if (!mark.at) return -1;
@@ -216,12 +241,69 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     markIndexRef.current = markIndex;
   }, [markIndex]);
+  // 見えている行（反応の数を聞く・画像を先に読む）。FlashList は行の番号で知らせるので、番号で覚えて、いまの一覧から引く
+  const viewRef = useRef({ first: 0, last: -1 });
+  const itemsRef = useRef(items);
+  const meRef = useRef(me);
+  useEffect(() => {
+    itemsRef.current = items;
+    meRef.current = me;
+  });
+  /** 見えている行と、その下 STATS_AHEAD 行の投稿の id（リポストは中の投稿） */
+  const [windowIds] = useState(() => (): string[] => {
+    const list = itemsRef.current;
+    const { first, last } = viewRef.current;
+    const end = Math.min(list.length, (last < 0 ? FIRST_ROWS : last + 1) + STATS_AHEAD);
+    const ids: string[] = [];
+    for (let i = Math.max(0, first); i < end; i++) {
+      const e = list[i].event;
+      ids.push(isRepost(e) ? (e.tagValue("e") ?? e.id) : e.id);
+    }
+    return ids;
+  });
+  /** 反応の数を聞き、次に出てくる行の画像を先に読む */
+  const [lookAhead] = useState(() => () => {
+    const ids = windowIds();
+    if (ids.length > 0) watchStats(ids, meRef.current);
+    const { last } = viewRef.current;
+    if (last < 0) return;
+    const list = itemsRef.current;
+    for (let i = last + 1; i <= last + PREFETCH_AHEAD && i < list.length; i++) {
+      const e = list[i].event;
+      if (isRepost(e) || (list[i].fold && list[i].fold!.length > 0)) continue;
+      const imgs = imagesOf(e);
+      if (imgs.length > 0) warmImages(imgs, i <= last + MEASURE_AHEAD);
+    }
+  });
+  // 別のフィードに切り替えたら、見えている行は先頭から数え直す（前のフィードの行の番号を使わない）
+  useEffect(() => {
+    viewRef.current = { first: 0, last: -1 };
+  }, [feed.key]);
+  // この一覧が見えている行の分だけを聞くので、フィードには全部を聞かせない
+  const { statsByView } = feed;
+  useEffect(() => statsByView(windowIds), [statsByView, windowIds]);
+  // 一覧が変わった（新着を上に足した・取り直した）・アカウントを切り替えたときも、見えている行の分を聞く
+  useEffect(() => {
+    lookAhead();
+  }, [items, me, lookAhead]);
+
   // 一覧に渡す関数は変えない（FlashList は途中で差し替えると受け取らない）
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Item; index: number | null }[] }) => {
+    let first = Infinity;
+    let last = -1;
     for (const v of viewableItems) {
+      if (v.index !== null) {
+        first = Math.min(first, v.index);
+        last = Math.max(last, v.index);
+      }
+      if (!readMarkRef.current) continue;
       const at = v.item?.event.created_at ?? 0;
       if (at > seenMaxRef.current) seenMaxRef.current = at;
       if (v.index !== null && markIndexRef.current >= 0 && v.index >= markIndexRef.current) setMarkSeen(true);
+    }
+    if (last >= 0) {
+      viewRef.current = { first, last };
+      lookAhead();
     }
   });
   const saveMark = useCallback(() => {
@@ -364,7 +446,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             </>
           )}
           extraData={`${boundary}:${selected}:${markIndex}:${frame}:${revealed.size}`}
-          onViewableItemsChanged={readMarkId ? onViewable : undefined}
+          // 反応の数を見えている行だけ聞くため、いつも渡す（「ここまで読んだ」の印も、これで覚える）
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={VIEWABILITY}
           getItemType={(i) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note")}
           // カードの枠のときは、カードのあいだをあけるので線を引かない
           ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
