@@ -177,6 +177,34 @@ TestFlight は、App Store に出す前のアプリを iPhone に入れるため
 
 > 無料の Apple ID で `com.itokichi.noroshi` を使わないでください。個人チームで一度でも使うと、Apple Developer Program のチームで「使えない」と言われることがあります。`scripts/iphone.sh` は、`.env` に `IOS_BUNDLE_ID` がなければ前からの `com.example.satsosnostr` で入れます。
 
+### いちばん簡単：全部まとめて行うスクリプト（Mac で）
+
+準備ができているかわからないときは、これを実行します。足りない準備は、ページを開きながら 1 つずつ案内します。
+
+```bash
+git checkout main && git pull origin main && bash scripts/testflight.sh
+```
+
+1. main の最新を取ってくる（古いコードでビルドすると「Configure expo-updates」で止まる）
+2. 部品を入れる（`npm ci`）
+3. Expo にログインしているか（していなければログインの画面）
+4. 点検（`npm run testflight:check`）
+5. Apple Developer Program に入っているか（最初の 1 回だけ聞く）
+6. ビルドして TestFlight に送る（初回は Apple のログインなどを聞かれるので、Enter で進める）
+7. 自分の iPhone に入れる準備（内部テストのグループ・自動配信）と、main に入ったら自動で届ける準備（GitHub とのつなぎ）を、ページを開いて案内する（最初の 1 回だけ）
+
+済んだ準備は `~/.noroshi/testflight` に覚えて、次から聞きません。
+
+| 付けるもの | すること |
+| --- | --- |
+| （なし） | 上の全部 |
+| `--check` | 確かめるだけ（ビルドしない） |
+| `--update` | ビルドし直さずに、JavaScript の直しだけを届ける（`npm run update`） |
+| `--setup` | 一度済ませた準備も、もう一度案内する |
+| `--here` | 取ってこないで、手元のコードのまま |
+
+ビルドは `.env` を読まずに行います（EAS のサーバーには `.env` がないので、読むと手元とサーバーで中身の型が食い違う）。止まったときは、わけと、記録のページの URL を出します。
+
 ### 準備（最初の 1 回だけ）
 
 1. **Apple Developer Program に登録する**（https://developer.apple.com/programs/enroll/ ）

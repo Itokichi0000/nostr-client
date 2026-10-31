@@ -1947,6 +1947,10 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - workflow の job の if で `inputs.…` を使うときは、push のとき（inputs がない）でも正しく決まる書き方にする
 - 確かめたこと：`npx eas-cli@latest workflow:validate`（eas.json の誤りで止まったので直した。そのあとは EAS へのログインが要り、作業環境では最後まで確かめられていない）、js-yaml で読めること、fingerprint がビルド（EAS_BUILD_GIT_COMMIT_HASH）・更新（EXPO_PUBLIC_BUILD_ID）・前の eas.json で同じこと、`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run testflight:check -- --quick`
 
+- **全部まとめて行うスクリプト**（2026-10-31 本人の依頼「設定ができているかもわからないので、全部できるコードを」）：`bash scripts/testflight.sh`（`npm run testflight:all`）。main の最新を取る → `npm ci` → Expo のログイン → 点検 → Apple Developer Program → ビルドと送信 → 内部テスト・GitHub とのつなぎを案内。済んだ準備は `~/.noroshi/testflight`。10-46・10-62 の決まり（bash 3.2・自分の写しで動かす・新しくなったらやり直す・`${NAME}（`）を守る
+- ビルドは `EXPO_NO_DOTENV=1` で行う（手元の `.env` で型が変わらないように）。`eas.json` に `ascAppId` がなければ、古いコードとして止める（「Configure expo-updates」で止まったのは、#49 の前の版でビルドしたため）
+- Mac で記録を取りながら EAS を動かすときは `script -q <記録> <コマンド>`。`| tee` でつなぐと、EAS が質問に答えられない画面と見なして Apple のログインを聞けない
+
 【要確認】：
 
 - README の準備（API キー・`eas.json` の `ascAppId`・GitHub とのつなぎ・内部テストの自動配信）を済ませたあと、`npx eas-cli@latest workflow:run .eas/workflows/testflight.yml` が最後まで通るか

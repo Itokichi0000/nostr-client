@@ -73,6 +73,7 @@
     "iphone": "bash scripts/iphone.sh",
     "android:device": "bash scripts/android.sh",
     "testflight:check": "node scripts/testflight-check.mjs",
+    "testflight:all": "bash scripts/testflight.sh",
     "testflight": "node scripts/testflight-check.mjs && npx eas-cli@latest build --platform ios --profile production --auto-submit",
     "update": "node scripts/eas-update.mjs",
     "testflight:rebuild": "npx eas-cli@latest workflow:run .eas/workflows/testflight.yml -F build=true",
