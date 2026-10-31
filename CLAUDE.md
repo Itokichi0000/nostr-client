@@ -1954,6 +1954,50 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 90 日の期限：60 日ほどで `npm run testflight:rebuild` を手で動かす形でよいか（決まった日に自動で動かす schedule は、EAS の有料のプランだけ）
 - 仲間（外部テスター）にも新しいビルドを自動で配るか（いまは内部テストの自動配信だけ。外部は審査があるので手で出す）
 
+### 10-73. プロフィールの形・安全の設定・日本カルチャーの機能（2026-10-31、ブランチ `claude/intelligent-wright-aqjnnn`）
+
+本人の依頼「プロフの背景画像（バナー）が見えないので見えるように。プロフの UI をいくつか作って（こだわりたい）」「Nostr は仕組み上スパムや悪質なユーザーを止められないので、ユーザー側でコントロールできる機能を」「コミカルで日本カルチャーが好きな人たちが使えるように」（出した案を「全部実装して」）。日本カルチャーの機能は作業者を 5 つに分けて同時に作り（git worktree）、まとめ役がまとめた。内容は HISTORY.md の「プロフィールの形を 4 つに」「安全の設定」「日本カルチャー・コミカルな機能」。ライブラリは足していない。
+
+プロフィールの形：
+
+- 形は `lib/profileLayout.ts`（`PROFILE_LAYOUTS`：card・wide・poster・simple）。本人の選んだ形は kind 0 の `noroshi_layout`、見る人の設定は `prefs.profileLayout`（"owner" か形）。決めるのは `resolveProfileLayout`
+- 並べ方は `components/profile/ProfileLayouts.tsx`（`ProfileLayout` に `ProfileModel` を渡す）。中身（名前・数・紹介・ボタン）は ProfileView が作る。プロフィールの編集の「見え方」（`ProfilePreview`）も同じ部品で描く。バナーは `components/profile/ProfileSky.tsx`（ProfileView からも export している）
+- バナーの高さは幅から決める（`useWidth` と `clamp`）。名刺などをバナーに大きく重ねない（2026-10-31 まで、バナーの 3 割が名刺に隠れていた）
+- 形を選ぶ札は `components/profile/LayoutThumbs.tsx` の `LayoutPicker`（見本の絵つき）。自動の確認は「プロフィールの形：<名前>」「人のプロフィールの形：<名前>」で押し、`profile-layout-<形>` の testID で見る
+
+安全の設定（`src/nostr/shield.ts`）：
+
+- 設定は `useShieldPrefs`（`noroshi.shield`、`cleanShield` で確かめる）。画面は `components/settings/SafetySettings.tsx`（設定の `safety`）
+- 「知らない人」は、自分・フォロー・フォローのフォロー・「大丈夫」にした人のどれでもない人。フォローのフォローかは、フォローの人の kind 3 を `#p` で 20 人ずつまとめて聞く（`lookup`。全員の kind 3 を読まない。フォロー 500 人で数十 MB になる）。結果は端末に覚える（`noroshi.shield.circle.v1`、知らない人は 6 時間・フォローのフォローは 7 日）。調べ終わるまでは知らない人として扱わない
+- 投稿をどう出すかは `useShield("feed" | "reply")` 1 か所（null・fold・hide）。知らない人のきまりは "reply"（スレッドの返信・自分への通知）だけに使い、タイムライン・検索では使わない。たたんだ行は `components/note/FoldedRow.tsx`
+- 通知は `alertSilenced` の `stranger`・`reported`・`spam`（`useAlertSilencer({ showStrangers })`）。DM のリクエストは `isDmRequest`／`useDmRequestCheck`（自分から送った会話・グループは分けない）。未読の数（`useUnreadTotal`）・新着の音（`drain`）にも入れない
+- フォローしている人の通報（kind 1984）は `watchReports`（Services が開いて 1.5 秒あと・30 分ごと）。数えるのは `verified()` を通したものだけ
+- 借りたミュート一覧は `nostr/borrowedMutes.ts`（`fetchLatestOwn` で署名を確かめたいちばん新しいもの、公開のタグだけ）。`mute.ts` の `isMuted`・`useMutedPubkeys`・`useMuteFilter` に合わせてある。「大丈夫」にした人は借りた一覧から除く（借りた一覧の人のミュートを解除すると「大丈夫」になる）
+- 籠城モードは `fortressUntil`（`startFortress`・`stopFortress`）。期限は Services の見張りが外す。籠城中は知らない人のきまりを「出さない」として扱う（`strangerRule`）
+- ミュート・安全の判断を足すときは、タイムライン（NoteList）・スレッド・通知・DM の 4 か所で同じものを使っているかを確かめる
+
+日本カルチャーの機能（作業者の報告から。同じ不具合を作らないための決まり）：
+
+- 遊びの印はどれもタグ（`noroshi-` で始まる）か、ほかのクライアントでも読める中身にする：「草」は kind 7 の中身が文字の「草」（`lib/comedy.ts` の `KUSA`）、座布団は `:noroshi_zabuton:`（`lib/zabuton.ts`）、ハリセンは `:noroshi_harisen:`（どちらも NIP-30）、川柳は `["noroshi-verse","5-7-5"]`、大喜利は `["noroshi-oogiri","odai"]`、縦書きは `["noroshi-vertical","1"]`、年賀状は DM の rumor の `["noroshi-card","nengajo","<干支>","<年>"]`、絵馬・だるまは kind 30078（NIP-78、d が `noroshi-ema`・`noroshi-daruma`）
+- 投稿ごとの 1 回きりの演出（ハリセンで揺れる・ちゃぶ台返し）は `lib/comedy.ts` の `smackNote`・`flipTable` と `ComedyStage`（NoteBody を包む）。iPhone・Android は React Native の Animated、Web は動くあいだだけ CSS の keyframes。Reanimated にしない。押した瞬間の手ごたえは `components/note/comedyFeel.ts`
+- 座布団の数は贈った人の数（1 人 1 枚）。「もらった座布団」（`nostr/zabutonCount.ts`）と大喜利の回答の数（`nostr/oogiri.ts`）は数えるだけの購読（`skipVerification`・`dontSaveToCache`）。人の名前と一緒に出す一覧（いまのお題）は `verified()` を通す
+- お笑い・効果音のスタンプの絵は `scripts/stamps/comic.mjs` → `render-comic.mjs` → `quantize.py`（48 色）→ `make-stamp-module.mjs`。漫画の効果音は `moji.mjs` の `manga: true`。ピッカーの「お笑い」「漫画の効果音」に出すものは、ほかの並びに重ねない
+- 縦書き・短冊は `components/note/Vertical.tsx`。文字の向き・寄せ（transform）は、文字の Text でなく、まわりの View に付ける（Web の Text は inline で transform が効かない）。ルビは `lib/ruby.ts`（量指定子に上限：親文字 20・よみ 30）
+- 日本の暦で決めるもの（行事・おみくじ・年賀状・御朱印の日付）は `lib/japanDate.ts` の `japanDay`。`new Date().getDate()` を使わない（端末のタイムゾーンになる）。季節の行事の演出は `skyShows` の `kind: "seasonal"`（1 日 1 回、`noroshi.seasonal.shown`）。行事を足すときは `seasonalEventOn`・`SEASONAL_MS`・`seasonalLabel`・`SeasonalShow` の 4 つをそろえる。十五夜の表（`TSUKIMI_DAYS`）は 2035 年まで
+- お賽銭は見た目だけ。払い方（`sendZap`・`lnPay`）を賽銭のために分けない
+- のろしくんは `components/mascot/` の部品（`MascotEmpty`・`MascotLoading`・`ErrorMascot`）で出す。一覧の行の中には置かない。ゆれは数回だけ。空の画面は `EmptyState` を使えば、のろしくんと口調が自動で付く
+- アプリの口調の文は `lib/toneTable.ts` に足す（ふつうの文 → [関西弁, 武士, ギャル]）。呼ぶ側は書き換えない（`toast`・`EmptyState`・`Loading`・`Button` の中で `say` を通している）。`prefs.ts` から `lib/tone.ts` の値を import しない（型だけ。読み込みの順番で起動時に壊れる）
+- 投稿の口調変換は `lib/dialect.ts`（長い言葉を先に、文の終わりは `END` の先読み、見まちがいは `KEEP`）。URL・nostr:・タグ・メンション・絵文字は `PROTECT` で切り分けてある
+- e2e：`E2E_PORT_OFFSET=100` などでポートをまとめてずらせる（同じパソコンで同時に動かすとき）。そのときの TMPDIR は短いパス（`/tmp/n100` など）にする（長いと Chromium が「Socket path too long」で起動しない）。作業者を worktree で同時に動かすと、`scripts/e2e/run.mjs` の末尾（見回りの前）で必ずぶつかる。両方を残し、つなぎ目の `return page;` と `});` を確かめる（`node --check`）
+
+【要確認】（実機で確かめてほしいこと）：
+
+- プロフィールの 4 つの形が iPhone で崩れないか。ポスターのうしろのぼかし（expo-image の blurRadius）が重くないか
+- 安全の設定：初期の「知らない人はたたむ」が厳しすぎないか（フォローのフォローより遠い人の返信・通知がたたまれる）。公開リレーで、フォローのフォローかの問い合わせが重くないか・答えが返るか
+- 通報は初期で「2 人から」。フォローしている人の通報だけで、その人の投稿が見えなくなる。それでよいか
+- 籠城モードの名前・時間（1 時間・6 時間・1 日・3 日）でよいか
+- 日本カルチャーの機能：作業者の報告の要確認（草・ハリセン・ちゃぶ台の動きのなめらかさ、効果音スタンプ・座布団の絵、短冊の書体、縦書きの重さ、十五夜の表、お賽銭のチャリン、のろしくんの絵と口調の訳）
+
 ---
 
 ## 付録A 画面の見本（HTML）
