@@ -30,11 +30,16 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_RELAY_MODE": "public"
+        "EXPO_PUBLIC_RELAY_MODE": "public",
+        "NOROSHI_NO_PUSH": "1"
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6829104064"
+      }
+    }
   }
 }
