@@ -26,6 +26,7 @@ import {
   type RepostStyleId,
   type StoryRingLook,
 } from "@/theme/postLook";
+import { isPlazaOutfit, type PlazaOutfit } from "@/components/plaza/plazaSeason";
 import { kv } from "./kv";
 
 /** ホームの見せ方 */
@@ -182,6 +183,9 @@ type Prefs = {
   removeMutedWord: (word: string) => void;
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
+  /** 広場での自分の服（ふだん・法被・浴衣・甚平・ねこ・たぬき）。自分の画面の中だけ（components/plaza/plazaSeason.ts） */
+  plazaOutfit: PlazaOutfit;
+  setPlazaOutfit: (o: PlazaOutfit) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -332,6 +336,8 @@ export const usePrefs = create<Prefs>()(
           };
         }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
+      plazaOutfit: "normal",
+      setPlazaOutfit: (plazaOutfit) => set({ plazaOutfit: isPlazaOutfit(plazaOutfit) ? plazaOutfit : "normal" }),
     }),
     {
       name: "sats-os-nostr.prefs",
@@ -385,6 +391,7 @@ export const usePrefs = create<Prefs>()(
           const q = p.quietHours as Partial<QuietHours> | null;
           p.quietHours = q && typeof q === "object" && isHour(q.from) && isHour(q.to) ? { on: q.on === true, from: q.from, to: q.to } : current.quietHours;
         }
+        if (p.plazaOutfit !== undefined && !isPlazaOutfit(p.plazaOutfit)) delete p.plazaOutfit;
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")

@@ -16,7 +16,20 @@ export function dayKey(sec: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export type Diary = { counts: Map<string, number>; total: number; loading: boolean };
+/** 日本時間の日付（YYYY-MM-DD） */
+export function jstDayKey(sec: number): string {
+  const d = new Date(sec * 1000 + 9 * 3600_000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** 日本時間の朝（5〜10 時）の投稿か（ラジオ体操のハンコ。components/profile/RadioTaiso.tsx） */
+const isMorning = (sec: number) => {
+  const h = Math.floor(((sec + 9 * 3600) % 86400) / 3600);
+  return h >= 5 && h < 10;
+};
+
+/** counts：端末の日付ごとの投稿の数。mornings：日本時間の朝（5〜10 時）に投稿した日（日本時間の日付） */
+export type Diary = { counts: Map<string, number>; mornings: Set<string>; total: number; loading: boolean };
 
 function fetchPage(pubkey: string, since: number, until: number, first: boolean): Promise<{ id: string; at: number }[]> {
   return new Promise((resolve) => {
@@ -55,7 +68,7 @@ function fetchPage(pubkey: string, since: number, until: number, first: boolean)
  * 長い期間で数え終えたものがあれば、短い期間はそこから切り出す（名刺の 20 週と日記のタブの 1 年）
  */
 const CACHE_MS = 10 * 60_000;
-const cache = new Map<string, { at: number; days: number; maxPages: number; counts: Map<string, number> }>();
+const cache = new Map<string, { at: number; days: number; maxPages: number; counts: Map<string, number>; mornings: Set<string> }>();
 
 function cached(pubkey: string, days: number, maxPages: number): Diary | null {
   const now = Date.now();
@@ -65,35 +78,55 @@ function cached(pubkey: string, days: number, maxPages: number): Diary | null {
       continue;
     }
     if (!key.startsWith(`${pubkey}|`) || c.days < days || c.maxPages < maxPages) continue;
-    const from = dayKey(Math.floor(now / 1000) - Math.min(days * 86400, YEAR));
+    const since = Math.floor(now / 1000) - Math.min(days * 86400, YEAR);
+    const from = dayKey(since);
     const counts = new Map([...c.counts].filter(([day]) => day >= from));
+    const jstFrom = jstDayKey(since);
+    const mornings = new Set([...c.mornings].filter((day) => day >= jstFrom));
     let total = 0;
     for (const n of counts.values()) total += n;
-    return { counts, total, loading: false };
+    return { counts, mornings, total, loading: false };
   }
   return null;
 }
 
-function remember(pubkey: string, days: number, maxPages: number, counts: Map<string, number>) {
-  cache.set(`${pubkey}|${days}|${maxPages}`, { at: Date.now(), days, maxPages, counts });
+function remember(pubkey: string, days: number, maxPages: number, counts: Map<string, number>, mornings: Set<string>) {
+  cache.set(`${pubkey}|${days}|${maxPages}`, { at: Date.now(), days, maxPages, counts, mornings });
   if (cache.size > 30) cache.delete(cache.keys().next().value as string);
 }
 
-/** days：何日さかのぼって数えるか（プロフィールの名刺の小さなマス目は短く、日記のタブは 1 年） */
-export function useDiary(pubkey: string, days = 365, maxPages = MAX_PAGES): Diary {
-  const [state, setState] = useState<Diary & { pubkey: string }>(() => ({ pubkey, ...(cached(pubkey, days, maxPages) ?? { counts: new Map(), total: 0, loading: true }) }));
-  useEffect(() => {
-    if (cached(pubkey, days, maxPages)) return;
-    let alive = true;
+type Loader = { state: Omit<Diary, "loading"> & { loading: boolean }; listeners: Set<(d: Diary) => void>; alive: boolean };
+/**
+ * 数えている途中のもの。同じ人・同じ期間を、同じ画面の 2 つの部品（名刺ののろしの記録・ラジオ体操のカード）が同時に聞いても、
+ * リレーへの問い合わせは 1 回だけにする
+ */
+const loaders = new Map<string, Loader>();
+
+function load(pubkey: string, days: number, maxPages: number, listener: (d: Diary) => void): () => void {
+  const key = `${pubkey}|${days}|${maxPages}`;
+  let loader = loaders.get(key);
+  if (!loader) {
+    const l: Loader = { state: { counts: new Map(), mornings: new Set(), total: 0, loading: true }, listeners: new Set(), alive: true };
+    loader = l;
+    loaders.set(key, l);
+    const emit = () => [...l.listeners].forEach((fn) => fn(l.state));
     const seen = new Set<string>();
     const counts = new Map<string, number>();
+    const mornings = new Set<string>();
     const now = Math.floor(Date.now() / 1000);
     const since = now - Math.min(days * 86400, YEAR);
+    const finish = () => {
+      if (loaders.get(key) === l) loaders.delete(key);
+      if (!l.alive) return;
+      remember(pubkey, days, maxPages, counts, mornings);
+      l.state = { ...l.state, loading: false };
+      emit();
+    };
     void (async () => {
       let until = now + 60;
-      for (let page = 0; page < maxPages && alive; page++) {
+      for (let page = 0; page < maxPages && l.alive; page++) {
         const times = await fetchPage(pubkey, since, until, page === 0);
-        if (!alive) return;
+        if (!l.alive) return;
         let oldest = until;
         // いくつものリレーから同じ投稿が届くので、id で 1 回だけ数える
         for (const { id, at } of times) {
@@ -102,24 +135,40 @@ export function useDiary(pubkey: string, days = 365, maxPages = MAX_PAGES): Diar
           seen.add(id);
           const day = dayKey(at);
           counts.set(day, (counts.get(day) ?? 0) + 1);
+          if (isMorning(at)) mornings.add(jstDayKey(at));
         }
         // リレーは 1 回に返す数を絞ることがあるので、半分以上返ってきたらまださかのぼる
         const more = times.length >= PAGE / 2 && oldest > since;
-        setState({ pubkey, counts: new Map(counts), total: seen.size, loading: more });
-        if (!more) {
-          remember(pubkey, days, maxPages, counts);
-          return;
-        }
+        l.state = { counts: new Map(counts), mornings: new Set(mornings), total: seen.size, loading: more };
+        if (!more) return finish();
+        emit();
         until = oldest - 1;
       }
-      if (!alive) return;
-      remember(pubkey, days, maxPages, counts);
-      setState((s) => ({ ...s, loading: false }));
+      finish();
     })();
-    return () => {
-      alive = false;
-    };
+  }
+  const l = loader;
+  l.listeners.add(listener);
+  if (l.state.total > 0) listener(l.state);
+  return () => {
+    l.listeners.delete(listener);
+    // だれも聞いていなければ、さかのぼるのをやめる
+    if (l.listeners.size === 0 && l.state.loading) {
+      l.alive = false;
+      if (loaders.get(key) === l) loaders.delete(key);
+    }
+  };
+}
+
+const EMPTY = (): Diary => ({ counts: new Map(), mornings: new Set(), total: 0, loading: true });
+
+/** days：何日さかのぼって数えるか（プロフィールの名刺の小さなマス目は短く、日記のタブは 1 年） */
+export function useDiary(pubkey: string, days = 365, maxPages = MAX_PAGES): Diary {
+  const [state, setState] = useState<Diary & { pubkey: string }>(() => ({ pubkey, ...(cached(pubkey, days, maxPages) ?? EMPTY()) }));
+  useEffect(() => {
+    if (cached(pubkey, days, maxPages)) return;
+    return load(pubkey, days, maxPages, (d) => setState({ pubkey, ...d }));
   }, [pubkey, days, maxPages]);
   if (state.pubkey === pubkey && !state.loading) return state;
-  return cached(pubkey, days, maxPages) ?? (state.pubkey === pubkey ? state : { counts: new Map(), total: 0, loading: true });
+  return cached(pubkey, days, maxPages) ?? (state.pubkey === pubkey ? state : EMPTY());
 }

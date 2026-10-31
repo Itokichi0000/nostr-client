@@ -58,6 +58,7 @@ import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
+import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
@@ -245,6 +246,7 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・Kemuri の輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
   { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
+  { id: "plaza", title: "広場", icon: "users", hint: "広場での自分の服（法被・浴衣・着ぐるみなど）" },
   { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
   { id: "wallet", title: "ウォレット（NWC）", icon: "zap", hint: "Zap を払うウォレット" },
   { id: "push", title: "プッシュ通知", icon: "bell", hint: "アプリを閉じているあいだの通知" },
@@ -694,6 +696,8 @@ export default function SettingsScreen() {
               <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
             </Group>
             ) : null}
+
+            {show("plaza") ? <PlazaSettingsGroup /> : null}
 
             {show("account") ? (
             <Group title="アカウント" icon="user">

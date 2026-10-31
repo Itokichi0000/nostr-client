@@ -17,6 +17,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { footLayers, lookOf, OUTLINE, SPRITE_H, SPRITE_W, spriteLayers, type Layer } from "./pixelArt";
 import { bubbleText, staleness, type BubbleText } from "./plazaModel";
 import { FloatUp, Hop, Steps, Walker } from "./PlazaMotion";
+import type { PlazaOutfit } from "./plazaSeason";
 import { usePlaza } from "./plazaStore";
 
 /** ドット 1 つの大きさ（px） */
@@ -44,6 +45,8 @@ type Props = {
   /** 広場がほかの画面の下にあるあいだは、足踏み・息を止める */
   paused: boolean;
   onPress: (pubkey: string) => void;
+  /** 服（自分は設定、ほかの人は公開鍵から。plazaSeason.ts） */
+  outfit?: PlazaOutfit;
 };
 
 function Pixels({ layers, width, height, flip }: { layers: Layer[]; width: number; height: number; flip?: boolean }) {
@@ -230,7 +233,7 @@ function Effects({ pubkey }: { pubkey: string }) {
   );
 }
 
-export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress }: Props) {
+export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress, outfit = "normal" }: Props) {
   countRender("PlazaResident");
   const { colors } = useTheme();
   const body = usePlaza((s) => s.bodies[pubkey]);
@@ -240,7 +243,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   const groupColor = usePlaza((s) => s.circle[pubkey]?.color);
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
-  const look = useMemo(() => lookOf(pubkey), [pubkey]);
+  const look = useMemo(() => lookOf(pubkey, outfit), [pubkey, outfit]);
   const sprite = useMemo(() => spriteLayers(look), [look]);
   const foot = useMemo(() => footLayers(look), [look]);
   const info = useMemo(
@@ -296,7 +299,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
                 paused={paused}
                 feet={[<Pixels key="l" layers={foot} width={3} height={3} />, <Pixels key="r" layers={foot} width={3} height={3} />]}
               >
-                <View style={{ width: BODY_W, height: BODY_H - DOT }}>
+                <View testID={self ? `plaza-self-outfit-${outfit}` : undefined} style={{ width: BODY_W, height: BODY_H - DOT }}>
                   <Pixels layers={sprite} width={SPRITE_W} height={SPRITE_H} flip={body.facing < 0} />
                 </View>
               </Steps>

@@ -23,22 +23,24 @@ import { fakeBolt11 } from "../fake-bolt11.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DIST = path.join(ROOT, ".e2e-dist");
 const OUT = path.join(ROOT, ".e2e-out");
-const RELAY_PORT = 7781;
-const WEB_PORT = 8781;
+/** E2E_PORT_OFFSET=100 などで、ポートをまとめてずらす（同じパソコンで 2 つの確認を同時に動かすとき） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const RELAY_PORT = 7781 + PORT_OFFSET;
+const WEB_PORT = 8781 + PORT_OFFSET;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
 /** 認証（NIP-42）が要る DM 用リレーのまね（AUTH=1 のテスト用リレー） */
-const AUTH_RELAY_PORT = 7782;
+const AUTH_RELAY_PORT = 7782 + PORT_OFFSET;
 const AUTH_RELAY = `ws://localhost:${AUTH_RELAY_PORT}`;
 /** 認証が要り、返事が遅いリレー（遠い公開リレーの DM 用リレーのまね。LATENCY=400） */
-const SLOW_AUTH_RELAY_PORT = 7787;
+const SLOW_AUTH_RELAY_PORT = 7787 + PORT_OFFSET;
 const SLOW_AUTH_RELAY = `ws://localhost:${SLOW_AUTH_RELAY_PORT}`;
 /** 認証を必ず断り、断った REQ のたびに AUTH を送り直すリレー（会員だけの DM 用リレーのまね。AUTH_REJECT=1・AUTH_ON_REQ=1） */
-const MEMBERS_RELAY_PORT = 7788;
+const MEMBERS_RELAY_PORT = 7788 + PORT_OFFSET;
 const MEMBERS_RELAY = `ws://localhost:${MEMBERS_RELAY_PORT}`;
 /** だれも待っていないリレー（届かない DM 用リレーのまね） */
-const DEAD_RELAY = "ws://localhost:7799";
+const DEAD_RELAY = `ws://localhost:${7799 + PORT_OFFSET}`;
 /** つながるけれど何も返さないリレー（公開リレーによくある、返事の遅いリレーのまね） */
-const SILENT_RELAY_PORT = 7786;
+const SILENT_RELAY_PORT = 7786 + PORT_OFFSET;
 const SILENT_RELAY = `ws://localhost:${SILENT_RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
@@ -5207,6 +5209,90 @@ test("プロフィールの編集：名刺の色を選んで保存し、GitHub �
   return page;
 });
 
+test("広場をもっと日本に：建物と季節の飾り、夏祭りの夜は縁日と花火、冬は雪と門松。自分の服は広場と設定で選べる", async () => {
+  const me = user("e2e-japan-me");
+  const friend = user("e2e-japan-friend");
+  await Promise.all([profile(me), profile(friend)]);
+  await note(friend, "夏祭りに行きたい", 60);
+  await contacts(me, [friend]);
+  const page = await open(me, { prefs: { homeView: "plaza" } });
+  await page.getByLabel("自分（押すと広場で話す）").waitFor({ timeout: 15_000 });
+  // 広場の時計（plazaSeason.ts の plazaDate）を、夏祭りの夜（端末の時刻で 8/10 の 20 時半）に
+  await page.context().addInitScript(() => {
+    window.__noroshiPlazaDate = "2026-08-10T20:30:00";
+  });
+  await page.goto(BASE);
+  await page.getByTestId("plaza-ground-summer-festival").waitFor({ timeout: 15_000 });
+  await page.getByTestId("plaza-fireworks").waitFor();
+  await page.getByRole("button", { name: "いまの広場：夏祭り", exact: true }).waitFor();
+  // 広場の服：上の札から選ぶ（自分の画面の中だけ）
+  await page.getByTestId("plaza-self-outfit-normal").waitFor();
+  // 開いた直後は広場が何度か描き直されるので、メニューが出るまで押し直す
+  await until(async () => {
+    if ((await page.getByRole("button", { name: /ねこの着ぐるみ/ }).count()) > 0) return true;
+    await page.getByRole("button", { name: "広場の服を選ぶ" }).click();
+    await sleep(800);
+    return false;
+  }, "広場の服を選ぶメニューが開かない");
+  await page.getByRole("button", { name: /ねこの着ぐるみ/ }).click();
+  await page.getByTestId("plaza-self-outfit-neko").waitFor();
+  // 設定 →「広場」でも選べる
+  await page.goto(`${BASE}/settings?section=plaza`);
+  await page.getByRole("radio", { name: "広場の服：浴衣（ゆかた）" }).click();
+  await until(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.plazaOutfit)) === "yukata", "設定で選んだ服が保存されない");
+  await page.goto(BASE);
+  await page.getByTestId("plaza-self-outfit-yukata").waitFor({ timeout: 15_000 });
+  // 冬の年末：雪と門松。花火は出ない
+  await page.context().addInitScript(() => {
+    window.__noroshiPlazaDate = "2026-12-31T10:00:00";
+  });
+  await page.goto(BASE);
+  await page.getByTestId("plaza-ground-winter-newyear").waitFor({ timeout: 15_000 });
+  await page.getByTestId("plaza-snow").waitFor();
+  if ((await page.getByTestId("plaza-fireworks").count()) > 0) throw new Error("冬の朝に花火が出ている");
+  await page.getByRole("button", { name: "いまの広場：お正月", exact: true }).waitFor();
+  return page;
+});
+
+test("ラジオたいそうのカード：日本時間の朝（5〜10 時）に投稿した日にハンコが押され、朝の投稿がない人には出ない", async () => {
+  const me = user("e2e-taiso-me");
+  const early = user("e2e-taiso-早起き");
+  const late = user("e2e-taiso-夜ふかし");
+  await Promise.all([profile(me), profile(early), profile(late)]);
+  const t = now();
+  // 日本時間の 0 時（その日）から数えた時刻
+  const jstMidnight = t - ((t + 9 * 3600) % 86400);
+  const at = (daysAgo, h, m = 0) => jstMidnight - daysAgo * 86400 + h * 3600 + m * 60;
+  const mornings = [at(0, 6, 30), at(1, 7), at(2, 9, 45)].filter((x) => x <= t - 5);
+  for (const created_at of mornings) await publish(early, { kind: 1, created_at, content: "ラジオ体操いってきた" });
+  // 朝でない投稿はハンコにならない
+  await publish(early, { kind: 1, created_at: at(1, 15), content: "おやつの時間" });
+  await publish(early, { kind: 1, created_at: at(2, 4, 50), content: "まだ暗い" });
+  await publish(late, { kind: 1, created_at: at(1, 15), content: "昼に起きた" });
+  // カードの期間（夏休みは 7/20〜8/31、ほかは今月）に入る朝の日の数
+  const jst = (sec) => new Date(sec * 1000 + 9 * 3600_000);
+  const today = jst(t);
+  const [Y, M, D] = [today.getUTCFullYear(), today.getUTCMonth() + 1, today.getUTCDate()];
+  const summer = (M === 7 && D >= 20) || M === 8;
+  const inCard = (sec) => {
+    const d = jst(sec);
+    const [y, m, dd] = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
+    return y === Y && (summer ? (m === 7 && dd >= 20) || m === 8 : m === M);
+  };
+  const expected = new Set(mornings.filter(inCard).map((s) => jst(s).toISOString().slice(0, 10))).size;
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${early.pk}`);
+  if (expected > 0) {
+    await page.getByLabel(new RegExp(`ラジオたいそうのカード：ハンコ ${expected} こ`)).waitFor({ timeout: 15_000 });
+    if ((await page.getByLabel(/日：ハンコ$/).count()) !== expected) throw new Error("ハンコの数がカードの日の数と合わない");
+  }
+  await page.goto(`${BASE}/user/${late.pk}`);
+  await until(() => visible(page, "昼に起きた"), "朝の投稿がない人のプロフィールが開かない", 15_000);
+  await sleep(2500);
+  if ((await page.getByLabel(/ラジオたいそうのカード/).count()) > 0) throw new Error("朝の投稿がない人にもラジオ体操のカードが出ている");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
@@ -5265,6 +5351,13 @@ if (process.env.TOUR) {
       const root = await say("サトシ", "週末の勉強会、場所どこにしよう", 600);
       await say("ナカモ", "四谷はどうですか", 150, [["e", root.id, "", "root"], ["p", plazaPeople.find((x) => x.name === "サトシ").pk]]);
       await say("さんぽ", "ひとりで川べりを散歩", 100);
+      // ラジオ体操のカードが写るように：友だちが日本時間の朝（6 時半）に、この 10 日のうち何日か投稿する
+      const t = now();
+      const jstMidnight = t - ((t + 9 * 3600) % 86400);
+      for (const d of [0, 1, 2, 4, 5, 8, 9]) {
+        const at = jstMidnight - d * 86400 + 6.5 * 3600;
+        if (at < t) await publish(friend, { kind: 1, created_at: at, content: "ラジオ体操、行ってきました" });
+      }
     }
     // 前のフォロー一覧と同じ秒にならないよう、1 秒あとの時刻で
     await publish(me, { kind: 3, created_at: now() + 1, tags: [friend, ...others, ...plazaPeople].map((p) => ["p", p.pk]) });
@@ -5336,6 +5429,32 @@ if (process.env.TOUR) {
       if ((await page.getByLabel("広場のようす", { exact: true }).count()) === 0) await page.getByRole("button", { name: "一覧", exact: true }).click();
       await sleep(1200);
       await page.screenshot({ path: path.join(dir, "plaza-overview.png") });
+      // 季節と縁日（TOUR_PLAZA_DATES="2026-04-05T10:00:00,2026-08-10T20:30:00,…"）：広場の時計を変えて撮る
+      for (const when of (process.env.TOUR_PLAZA_DATES ?? "").split(",").filter(Boolean)) {
+        await page.context().addInitScript((d) => {
+          window.__noroshiPlazaDate = d;
+        }, when);
+        await page.goto(BASE);
+        await page.getByRole("tab", { name: "広場", exact: true }).click();
+        await sleep(3500);
+        // 上の話題のカードをたたんで、広場そのものを見る
+        const fold = page.getByRole("button", { name: "話題のカードをたたむ" });
+        if (await fold.count()) await fold.click();
+        await sleep(600);
+        await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}.png`) });
+        // 広場の左上・上・右上・左・下（お社と鳥居・銭湯・駄菓子屋・こたつ・屋台）も。広場の縦と横の ScrollView を直に動かす
+        for (const [name, x, y] of [["shrine", 60, 0], ["sento", 630, 30], ["shop", 1180, 0], ["kotatsu", 40, 420], ["stalls", 620, 860]]) {
+          await page.evaluate(([x, y]) => {
+            const outer = document.querySelector('[aria-label$="の広場"]');
+            if (!outer) return;
+            outer.scrollTop = y;
+            const inner = [...outer.querySelectorAll("div")].find((e) => e.scrollWidth > e.clientWidth + 10 && getComputedStyle(e).overflowX !== "visible");
+            if (inner) inner.scrollLeft = x;
+          }, [x, y]);
+          await sleep(700);
+          await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}-${name}.png`) });
+        }
+      }
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {
