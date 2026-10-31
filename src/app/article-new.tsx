@@ -27,6 +27,8 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { ARTICLE_DRAFT_KIND, ARTICLE_KIND, articleDraftKey, deleteArticle, MAX_BODY, MAX_SUMMARY, MAX_TITLE, parseArticle, saveArticle, splitHashtags } from "@/nostr/articles";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 type Form = { title: string; summary: string; image: string; body: string; tags: string };
 const EMPTY: Form = { title: "", summary: "", image: "", body: "", tags: "" };
@@ -153,6 +155,8 @@ export default function ArticleNewScreen() {
   const save = async (mode: "draft" | "publish") => {
     if (!canSign) return explainReadonly();
     if (busy) return;
+    // 秘密鍵（nsec1…）が入っていたら置かずに、わけを出す（Amethyst・細かい動き（書く））
+    if (stopIfSecret(form.title, form.summary, form.body)) return;
     setBusy(mode);
     feedback.press();
     try {

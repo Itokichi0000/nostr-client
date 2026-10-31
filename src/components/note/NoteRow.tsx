@@ -33,6 +33,8 @@ import { KusaPatch } from "./KusaPatch";
 import { comedyFeel } from "./comedyFeel";
 import { KUSA, undoWord } from "@/lib/comedy";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
+// ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
+import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
 
 export { ReactionGlyph } from "./ReactionChips";
@@ -418,9 +420,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         active={s.zappedByMe || s.zapSats > 0}
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
-        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
+        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで金額を選んですぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
-        onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}
+        onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : openQuickZapMenu(event, name)) : undefined}
       />
       <Action look={look} kind="more" icon="more" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>

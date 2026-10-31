@@ -23,6 +23,8 @@ import { resolvePubkey } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { sendDm, useDmStore } from "@/nostr/dm/store";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 /** 一度に送れる会話の数（1 件ずつ封をして送るので、多すぎると署名アプリの確認が続く） */
 const MAX_TARGETS = 10;
@@ -139,6 +141,8 @@ export default function DmShareScreen() {
   const send = () => {
     if (!body || picked.length === 0) return;
     if (!canSign) return explainReadonly();
+    // 秘密鍵（nsec1…）が入っていたら送らずに、わけを出す（Amethyst・細かい動き（書く））
+    if (stopIfSecret(comment)) return;
     const content = comment.trim() ? `${comment.trim()}\n\nnostr:${body.ref}` : `nostr:${body.ref}`;
     const targets = [...picked];
     goBack();

@@ -27,8 +27,9 @@ import { ndk } from "@/nostr/ndk";
 import { loadWallet, prefetchZap, requestZapInvoices, sendZap, useWallet, type ZapInvoice, type ZapStep } from "@/nostr/wallet";
 import { watchZapReceipts } from "@/nostr/zapWatch";
 import { useTheme } from "@/theme/ThemeProvider";
+// Zap の金額の並び（設定 → ウォレット で変えられる。Amethyst・細かい動き（書く））
+import { useUxPrefs } from "@/lib/uxPrefs";
 
-const PRESETS = [21, 210, 2100, 21000];
 /** ウォレットのアプリで払う Zap の受領を、これだけ待って届かなければ「払えたかわかりません」と出す（そのあとも待ち続ける） */
 const RECEIPT_WAIT_MS = 3 * 60_000;
 
@@ -44,17 +45,20 @@ export default function ZapSheet() {
   // お賽銭の見た目（設定「Zap を賽銭箱にする」。払い方は同じで、絵と金額の札だけ変わる）
   const saisen = usePrefs((p) => p.saisenZap);
   const [thanks, setThanks] = useState(false);
+  // 金額の札の並び（設定で変えられる）
+  const presets = useUxPrefs((s) => s.zapPresets);
   // 設定の「既定の金額」を最初から選んでおく
   const [amount, setAmount] = useState(() => {
     // お賽銭のときは「ご縁（5）」から
     if (usePrefs.getState().saisenZap) return SAISEN_PRESETS[0].sats;
     const d = usePrefs.getState().zapAmount;
-    return PRESETS.includes(d) ? d : PRESETS[0];
+    const list = useUxPrefs.getState().zapPresets;
+    return list.includes(d) ? d : list[0];
   });
   const [custom, setCustom] = useState(() => {
     if (usePrefs.getState().saisenZap) return "";
     const d = usePrefs.getState().zapAmount;
-    return PRESETS.includes(d) ? "" : String(d);
+    return useUxPrefs.getState().zapPresets.includes(d) ? "" : String(d);
   });
   const [comment, setComment] = useState("");
   // 名前を出さずに送る（NIP-57 の匿名の Zap。使い捨ての鍵で署名する）
@@ -254,7 +258,7 @@ export default function ZapSheet() {
                 </View>
               ) : null}
               <View className="flex-row flex-wrap gap-[6px]">
-                {PRESETS.map((p) => (
+                {presets.map((p) => (
                   <Button
                     key={p}
                     icon="zap"

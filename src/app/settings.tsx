@@ -59,8 +59,10 @@ import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 // Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
 import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
 import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
-
-const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
+// Amethyst・細かい動き（書く）：設定の中を探す・文字の大きさ・Zap の金額の並び
+import { SettingsSearch } from "@/components/settings/SettingsSearch";
+import { TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
+import { useUxPrefs } from "@/lib/uxPrefs";
 
 const isWeb = Platform.OS === "web";
 /** ログアウトの確認で出す、秘密鍵の置き場所 */
@@ -271,7 +273,9 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
 /** 設定のはじめの画面：まとまりの一覧 */
 function SettingsMenu() {
   return (
-    <ScrollView className="bg-page" contentContainerStyle={{ paddingTop: 6, paddingBottom: 24 }}>
+    <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 6, paddingBottom: 24 }}>
+      {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
+      <SettingsSearch sections={SECTIONS}>
       {SECTIONS.map((sec, i) => {
         const first = i === 0 || !!sec.heading;
         const last = i === SECTIONS.length - 1 || !!SECTIONS[i + 1].heading;
@@ -305,6 +309,7 @@ function SettingsMenu() {
           </View>
         );
       })}
+      </SettingsSearch>
     </ScrollView>
   );
 }
@@ -314,6 +319,8 @@ export default function SettingsScreen() {
   const current = SECTIONS.find((s) => s.id === section);
   const show = (id: string) => current?.id === id;
   const prefs = usePrefs();
+  // Zap の金額の並び（「既定の金額」もここから選ぶ。lib/uxPrefs.ts）
+  const zapPresets = useUxPrefs((s) => s.zapPresets);
   const { wide } = useWide();
   const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
@@ -600,6 +607,8 @@ export default function SettingsScreen() {
                 })}
               </View>
               <LookLink />
+              {/* 文字の大きさ（パソコンとブラウザだけ。iPhone・Android は端末の設定に従う） */}
+              {isWeb ? <TextSizeChoice /> : null}
               {wide ? (
                 <View className="gap-[6px] pt-[6px]">
                   <Txt className="text-[14px] font-bold">列の幅</Txt>
@@ -850,7 +859,7 @@ export default function SettingsScreen() {
               </Note>
               <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
               <View className="flex-row flex-wrap gap-[6px]">
-                {ZAP_AMOUNTS.map((a) => (
+                {zapPresets.map((a) => (
                   <Button
                     key={a}
                     label={`${formatNumber(a)}`}
@@ -868,8 +877,9 @@ export default function SettingsScreen() {
               <Note>
                 {prefs.oneTapZap
                   ? "投稿の ⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ画面）。"
-                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。"}
+                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、下の並びから金額を選んですぐ送れます。"}
               </Note>
+              <ZapPresetEditor />
               <OnOff
                 value={prefs.oneTapZap}
                 onChange={prefs.setOneTapZap}

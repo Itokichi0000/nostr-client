@@ -56,6 +56,8 @@ import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
 type Row =
@@ -910,6 +912,8 @@ export default function DmChatScreen() {
       const target = editing;
       const typed = text.trim();
       if (!typed) return;
+      // 秘密鍵が入っていたら送らずに、わけを出す（打った文は残す）
+      if (stopIfSecret(typed)) return;
       setEditing(null);
       setText("");
       setPicked({});
@@ -927,6 +931,8 @@ export default function DmChatScreen() {
     const body = stamp ? stamp.label : resolveMentions(text.trim(), picked);
     const media = stamp ? [] : stagedRef.current;
     if (!body && media.length === 0) return;
+    // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
+    if (!stamp && stopIfSecret(body)) return;
     if (!stamp) {
       setText("");
       setPicked({});
@@ -970,6 +976,7 @@ export default function DmChatScreen() {
       toast("先にメッセージを書いてください", "error");
       return;
     }
+    if (stopIfSecret(body)) return;
     chooseSendTime({ capsule }, async (at) => {
       if (!me) return;
       try {

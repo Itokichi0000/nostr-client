@@ -40,6 +40,8 @@ import { useNote } from "@/nostr/eventCache";
 import { useNoteStats, watchStats } from "@/nostr/stats";
 import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu";
 import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
@@ -472,6 +474,8 @@ function StoryPerson({
       toast("返事は署名方式でログインすると送れます", "error");
       return;
     }
+    // 秘密鍵（nsec1…）が入っていたら送らずに、わけを出す（Amethyst・細かい動き（書く））
+    if (stopIfSecret(text)) return;
     setSending(true);
     try {
       const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）";
