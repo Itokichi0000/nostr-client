@@ -19,6 +19,7 @@ export function aboutFeed(id: string): string | undefined {
   if (id === "tags") return "フォローしているハッシュタグの付いた投稿";
   if (id === "communities") return "参加しているコミュニティの投稿";
   if (id.startsWith("list:")) return "自分の人物リスト（NIP-51）の人の投稿";
+  if (id.startsWith("dvm:")) return "おすすめのフィード（DVM、NIP-90）が選んだ投稿";
   return BASE_FEEDS.find((b) => b.id === id)?.about;
 }
 

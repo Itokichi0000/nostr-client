@@ -118,6 +118,13 @@ function Shell() {
             <Stack.Screen name="home-feeds" />
             <Stack.Screen name="stamps" />
             <Stack.Screen name="group/[id]" />
+            {/* 絵文字パック・おすすめのフィード（DVM）・公開のチャンネル（Amethyst・絵文字とフィード） */}
+            <Stack.Screen name="emoji-packs" />
+            <Stack.Screen name="emoji-pack/[naddr]" />
+            <Stack.Screen name="dvm-feeds" />
+            <Stack.Screen name="dvm-feed/[pubkey]" />
+            <Stack.Screen name="channels" />
+            <Stack.Screen name="channel/[id]" />
             {/* 季節と行事・神社（まとまり 3・4） */}
             <Stack.Screen name="omikuji" />
             <Stack.Screen name="goshuin" />

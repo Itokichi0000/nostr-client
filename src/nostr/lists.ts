@@ -13,7 +13,8 @@ import { signAndPublishReplaceable } from "./signers";
 const LIST_KINDS = [NDKKind.PinList, NDKKind.BookmarkList, NDKKind.EmojiList, NDKKind.CommunityList, NDKKind.InterestList] as const;
 type ListKind = (typeof LIST_KINDS)[number];
 
-export type CustomEmoji = { shortcode: string; url: string };
+/** set：どの絵文字パック（kind 30030 の座標）から来たか。リアクションの emoji タグの 4 つ目に入れる（NIP-30） */
+export type CustomEmoji = { shortcode: string; url: string; set?: string };
 
 type ListsState = {
   owner: string | null;
@@ -54,11 +55,15 @@ function loadEmojiSets(list: NDKEvent) {
     closeOnEose: true,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
     onEvent: (e) => {
-      const key = `${NDKKind.EmojiSet}:${e.pubkey}:${e.tagValue("d") ?? ""}`;
-      const prev = emojiSets.get(key);
-      if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
-      emojiSets.set(key, e);
-      rebuildEmojis();
+      // 絵文字パックは他人が書いたもの。署名を確かめてから使う（偽物の新しい版で、絵を差し替えられないように）
+      void verified(e).then((ok) => {
+        if (!ok) return;
+        const key = `${NDKKind.EmojiSet}:${e.pubkey}:${e.tagValue("d") ?? ""}`;
+        const prev = emojiSets.get(key);
+        if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+        emojiSets.set(key, e);
+        rebuildEmojis();
+      });
     },
   });
   subs.push(sub);

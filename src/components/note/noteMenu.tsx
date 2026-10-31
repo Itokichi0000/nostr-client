@@ -29,6 +29,8 @@ import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
 // Amethyst・アカウントと安全：人の通報と、投稿の「リレーと中身」
 import { reportUser } from "@/nostr/reportUser";
 import { eventToolsItem } from "./eventTools";
+// 見かけた絵文字を自分のスタンプに足す（Amethyst・絵文字とフィード）
+import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -274,6 +276,9 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
   items.push(eventToolsItem(event));
+  // 本文・リアクションのカスタム絵文字を、自分のスタンプに足す
+  const emojiItem = emojiAddItem(emojisOfNote(event));
+  if (emojiItem) items.push(emojiItem);
   // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
   if (me && event.pubkey !== me) {
     const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);

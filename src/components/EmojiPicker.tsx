@@ -7,6 +7,8 @@ import { COMEDY_STAMP_IDS, KUSA, MANGA_STAMP_IDS } from "@/lib/comedy";
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from "@/lib/emojiData";
 import { usePrefs } from "@/lib/prefs";
 import { useMyLists, type CustomEmoji } from "@/nostr/lists";
+import { useMyOwnEmojis, useMyPacks } from "@/nostr/emojiPacks";
+import { packIsOpen, setPackOpen, usePackFold } from "./emoji/packFold";
 import { CHARACTER_STAMPS, ensureStampUrl, MOJI_STAMPS, stampByShortcode, stampName, STAMPS, type Stamp } from "@/nostr/stamps";
 import { Icon } from "./icons/Icon";
 import { closeSheet, isSheetOpen } from "./overlay/ActionSheet";
@@ -87,9 +89,32 @@ function AddStampCell() {
   );
 }
 
-type Section = { id: string; label: string; icon: string | Stamp; list: EmojiChoice[] };
+/** 絵文字パックをさがす画面へ（ほかの人のパックを使う・自分のパックを作る） */
+function FindPacksCell() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="絵文字パックをさがす"
+      onPress={() => {
+        const go = () => router.push("/emoji-packs");
+        if (isSheetOpen()) closeSheet(go);
+        else go();
+      }}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="h-[58px] w-[20%] items-center justify-center"
+    >
+      <View className="h-[40px] w-[40px] items-center justify-center rounded-[10px] border-accent/50 bg-soft" style={{ borderWidth: 1.5, borderStyle: "dashed" }}>
+        <Icon name="search" size={17} tone="accent" />
+      </View>
+    </Pressable>
+  );
+}
 
-function SectionIcon({ icon, size }: { icon: string | Stamp; size: number }) {
+/** pack：絵文字パック（kind 30030）の座標。パックの並びは開け閉めを端末に覚え、閉じているあいだは絵を読まない */
+type Section = { id: string; label: string; icon: string | Stamp | { url: string }; list: EmojiChoice[]; pack?: string; packIndex?: number };
+
+function SectionIcon({ icon, size }: { icon: string | Stamp | { url: string }; size: number }) {
+  if (typeof icon !== "string" && "url" in icon) return <Image source={icon.url} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
   if (typeof icon !== "string") return <Image source={icon.uri} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
   return <Txt style={{ fontSize: size - 3, lineHeight: size + 2 }}>{icon}</Txt>;
 }
@@ -128,6 +153,10 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
   // 自分がもう付けているもの（いくつでも）
   const chosen = new Set(Array.isArray(selectedIn) ? selectedIn : selectedIn ? [selectedIn] : []);
   const customs = useMyLists((s) => s.emojis);
+  // 自分の一覧に 1 つずつ足した絵文字と、使っている絵文字パック（パックごとに並びを分ける）
+  const ownEmojis = useMyOwnEmojis();
+  const packs = useMyPacks();
+  const packOpen = usePackFold((s) => s.open);
   const recents = usePrefs((s) => s.recentEmojis);
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -153,10 +182,22 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     out.push({ id: "moji", label: "文字スタンプ", icon: MOJI_STAMPS[0], list: MOJI_STAMPS.filter((s) => !MANGA_STAMP_IDS.includes(s.id)).map(asChoice) });
     out.push({ id: "noroshi", label: "のろしスタンプ", icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.filter((s) => !COMEDY_STAMP_IDS.includes(s.id)).map(asChoice) });
     // 自分のスタンプ（NIP-30）。まだなくても、足す入り口を出す
-    out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
+    out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: ownEmojis.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
+    // 使っている絵文字パック（自分の一覧の a タグの順）
+    packs.forEach((p, i) => {
+      const cover = p.image ?? p.emojis[0]?.url;
+      out.push({
+        id: `pack:${p.coord}`,
+        label: p.title,
+        icon: cover ? { url: cover } : "🧩",
+        list: p.emojis.map((e) => ({ label: `:${e.shortcode}:`, custom: e })),
+        pack: p.coord,
+        packIndex: i,
+      });
+    });
     for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: c.label, icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
     return out;
-  }, [recents, customs]);
+  }, [recents, customs, ownEmojis, packs]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/^:/, "");
@@ -164,10 +205,22 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     const hits: EmojiChoice[] = [];
     if (["草", "kusa", "くさ", "w", "ｗ", "わら"].some((w) => w.startsWith(q) || q === w)) hits.push({ label: KUSA });
     for (const s of STAMPS) if (s.shortcode.includes(q) || s.label.includes(q)) hits.push({ label: `:${s.shortcode}:`, stamp: s });
-    for (const c of customs) if (c.shortcode.toLowerCase().includes(q)) hits.push({ label: `:${c.shortcode}:`, custom: c });
+    const shown = new Set<string>();
+    for (const c of customs)
+      if (c.shortcode.toLowerCase().includes(q)) {
+        shown.add(`${c.shortcode} ${c.url}`);
+        hits.push({ label: `:${c.shortcode}:`, custom: c });
+      }
+    // 絵文字パックの絵文字も（同じ名前・同じ絵のものは 1 つ）
+    for (const p of packs)
+      for (const e of p.emojis)
+        if (e.shortcode.toLowerCase().includes(q) && !shown.has(`${e.shortcode} ${e.url}`)) {
+          shown.add(`${e.shortcode} ${e.url}`);
+          hits.push({ label: `:${e.shortcode}:`, custom: e });
+        }
     for (const cat of EMOJI_CATEGORIES) for (const e of cat.list) if (e.words.toLowerCase().includes(q)) hits.push({ label: e.char });
     return hits;
-  }, [query, customs]);
+  }, [query, customs, packs]);
 
   const quick = QUICK_REACTIONS.map((l) => choiceOf(l, customs));
 
@@ -210,16 +263,18 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
           )
         ) : (
           (full ? sections : sections.filter((s) => !EMOJI_IDS.has(s.id))).map((s) => {
-            const open = !closed[s.id];
+            const open = s.pack ? packIsOpen(packOpen, s.pack, s.packIndex ?? 0) : !closed[s.id];
+            const toggle = () => (s.pack ? setPackOpen(s.pack, !open) : setClosed((c) => ({ ...c, [s.id]: open })));
             return (
               <View key={s.id} onLayout={(e: LayoutChangeEvent) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
-                <SectionHeader s={s} open={open} onToggle={() => setClosed((c) => ({ ...c, [s.id]: open }))} />
+                <SectionHeader s={s} open={open} onToggle={toggle} />
                 {open ? (
                   <View className="flex-row flex-wrap">
                     {s.list.map((c, i) => (
                       <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} />
                     ))}
                     {s.id === "custom" ? <AddStampCell /> : null}
+                    {s.id === "custom" ? <FindPacksCell /> : null}
                   </View>
                 ) : null}
               </View>
@@ -228,7 +283,16 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
         )}
       </ScrollView>
       {results ? null : (
-        <View className="flex-row justify-around border-t border-line px-[6px] py-[6px]">
+        // パックが多いと並びきらないので、横にすべらせる
+        <ScrollView
+          horizontal
+          scrollsToTop={false}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          className="border-t border-line"
+          style={{ flexGrow: 0, flexShrink: 0 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "space-around", paddingHorizontal: 6, paddingVertical: 6, gap: 2 }}
+        >
           {sections.map((s) => (
             <Pressable
               key={s.id}
@@ -236,7 +300,8 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
               accessibilityLabel={`${s.label}へ`}
               hitSlop={4}
               onPress={() => {
-                setClosed((c) => ({ ...c, [s.id]: false }));
+                if (s.pack) setPackOpen(s.pack, true);
+                else setClosed((c) => ({ ...c, [s.id]: false }));
                 scroll.current?.scrollTo({ y: offsets.current[s.id] ?? 0, animated: true });
               }}
               className="h-[30px] w-[30px] items-center justify-center rounded-[8px]"
@@ -244,7 +309,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
               <SectionIcon icon={s.icon} size={20} />
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       )}
     </View>
   );

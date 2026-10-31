@@ -176,7 +176,7 @@ const withoutKey = <T,>(table: Record<string, T>, key: string) => {
  * いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL。
  * 1 つの投稿にいくつも付けられる（同じ中身は 1 つだけ。もう付けていれば何もしない）
  */
-export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
+export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string; set?: string }): Promise<void> {
   requireSigner();
   const label = reactionLabel(content);
   const before = useStatsStore.getState().byId[target.id];
@@ -193,7 +193,8 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   }));
   try {
     const reaction = await target.react(content, false);
-    if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
+    // 絵文字パックから選んだものは、4 つ目にパックの座標を入れる（NIP-30。見た人がそのパックを開けるように）
+    if (emoji) reaction.tags.push(emoji.set ? ["emoji", emoji.shortcode, emoji.url, emoji.set] : ["emoji", emoji.shortcode, emoji.url]);
     await sign(reaction);
     await publishFast(reaction);
     markCounted(reaction.id);
