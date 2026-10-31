@@ -4,7 +4,6 @@ import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
-import { feedback } from "@/lib/feedback";
 import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
@@ -29,6 +28,10 @@ import { RepostHead } from "./RepostHeads";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteContent } from "./NoteContent";
 import { NoteExtras } from "./NoteExtras";
+import { ComedyStage } from "./ComedyStage";
+import { KusaPatch } from "./KusaPatch";
+import { comedyFeel } from "./comedyFeel";
+import { KUSA, undoWord } from "@/lib/comedy";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 
 export { ReactionGlyph } from "./ReactionChips";
@@ -311,10 +314,10 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
-    // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）
+    // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）。ハリセンはバシッ
     const had = Object.hasOwn(s.mine, label);
-    feedback.pop(!had);
-    if (had) return runAction(() => unreact(event, label), `${glyphLabel(label)} を取り消しました`);
+    comedyFeel(event, label, !had);
+    if (had) return runAction(() => unreact(event, label), undoWord(label, glyphLabel(label)));
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code ? s.emojiUrls[label] : undefined;
@@ -323,7 +326,16 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
-  return <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
+  const chips = <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
+  // 「草」が付いた投稿には、草が生える（押されるほど広がる）
+  const kusa = Object.hasOwn(s.emojis, KUSA) ? s.emojis[KUSA] : 0;
+  if (kusa <= 0) return chips;
+  return (
+    <View className="gap-[4px]">
+      <KusaPatch id={event.id} n={kusa} fresh={Object.hasOwn(s.mine, KUSA) && justReacted(event.id)} />
+      {chips}
+    </View>
+  );
 }
 
 /**
@@ -513,6 +525,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
 
   if (focus) {
     return (
+      <ComedyStage id={event.id}>
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
@@ -527,10 +540,16 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
           </View>
         ) : null}
       </View>
+      </ComedyStage>
     );
   }
 
-  return <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />;
+  // ハリセンを送ったら揺れる・ちゃぶ台返しで消える（ComedyStage。ふだんは何も動かさない）
+  return (
+    <ComedyStage id={event.id}>
+      <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />
+    </ComedyStage>
+  );
 }
 
 /** 一覧の 1 件。並べ方は設定 → 投稿の見た目（prefs.postLayout） */

@@ -693,6 +693,12 @@ export default function SettingsScreen() {
                 value={prefs.blockMeteors}
                 onChange={prefs.setBlockMeteors}
               />
+              <OnOff
+                label="ちゃぶ台返しの演出"
+                hint="自分の投稿を消すとき、ちゃぶ台がひっくり返ってから消えます"
+                value={prefs.chabudai}
+                onChange={prefs.setChabudai}
+              />
               <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
             </Group>
             ) : null}

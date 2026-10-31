@@ -186,6 +186,9 @@ type Prefs = {
   removeMutedWord: (word: string) => void;
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
+  /** 自分の投稿を消すとき、ちゃぶ台をひっくり返す演出を出す（lib/comedy.ts） */
+  chabudai: boolean;
+  setChabudai: (on: boolean) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -338,6 +341,8 @@ export const usePrefs = create<Prefs>()(
           };
         }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
+      chabudai: true,
+      setChabudai: (chabudai) => set({ chabudai }),
     }),
     {
       name: "sats-os-nostr.prefs",

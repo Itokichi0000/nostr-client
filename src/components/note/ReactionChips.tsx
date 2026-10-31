@@ -11,6 +11,7 @@ import { Pressable, View } from "react-native";
 
 import { displayName } from "@/lib/format";
 import { justReacted } from "@/lib/reactionFx";
+import { ZABUTON_CONTENT } from "@/lib/zabuton";
 import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -70,7 +71,7 @@ type Props = {
 };
 
 const a11yOf = (it: ReactionItem) =>
-  `${it.label} ${it.n}件${it.mine ? `、自分も反応済み${it.pending ? "（リレーに届くのを待っています）" : ""}。押すと取り消し` : "。押すと同じ絵文字で反応"}`;
+  `${it.label} ${it.n}件${it.mine ? `、自分も反応済み${it.pending ? "（リレーに届くのを待っています）" : ""}。押すと${it.label === ZABUTON_CONTENT ? "座布団没収" : "取り消し"}` : "。押すと同じ絵文字で反応"}`;
 
 /**
  * 押した瞬間に弾む（自分のものだけ）。自分の反応は署名を確かめてから遅れて数えるので、mine が変わっただけでは弾ませない

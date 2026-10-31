@@ -5316,6 +5316,118 @@ test("安全：知らない人の DM はリクエストに分かれて未読に�
   return page;
 });
 
+/** その投稿に、ほかの人たちの「草」（kind 7 の中身が 草）を n 件付ける */
+async function kusaFrom(n, target) {
+  for (let i = 0; i < n; i++)
+    await publish(user(`e2e-kusa-${i}`), { kind: 7, content: "草", tags: [["e", target.id], ["p", target.pubkey], ["k", "1"]] });
+}
+
+test("お笑い：「草」を押すと草が生えて数が増え、10 で草原・100 で大草原になる", async () => {
+  const me = user("e2e-kusa-me");
+  const author = user("e2e-kusa-author");
+  await profile(author);
+  const target = await note(author, "ふとんがふっとんだ", 60);
+  const big = await note(author, "みんな笑った", 120);
+  await kusaFrom(9, target);
+  await kusaFrom(100, big);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "ふとんがふっとんだ"), "投稿が出ない");
+  await until(async () => (await page.getByLabel("草が生えています（草 9件）").count()) > 0, "「草」が 9 件付いた投稿に、草が生えない", 15_000);
+  // ＋ →「お笑い」の並びの「草」を送る（中身は文字そのまま）
+  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "お笑い"), "ピッカーに「お笑い」の並びがない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "comedy-picker.png") });
+  await page.getByLabel("草", { exact: true }).first().click();
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "草"), "「草」が送られない");
+  await until(async () => (await page.getByLabel("草原が生えています（草 10件）").count()) > 0, "10 件になっても「草原」にならない");
+  await until(() => visible(page, "草原 10"), "草原の言葉と数が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kusa-field.png") });
+  // 100 件で大草原
+  await page.goto(`${BASE}/thread/${big.id}`);
+  await until(async () => (await page.getByLabel("大草原が生えています（草 100件）").count()) > 0, "100 件で「大草原」にならない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kusa-wide.png") });
+  return page;
+});
+
+test("お笑い：座布団を送るとプロフィールの「もらった座布団」に積まれ、取り消すと「座布団没収」。ハリセンは強めの手ごたえ", async () => {
+  const me = user("e2e-zabuton-me");
+  const author = user("e2e-zabuton-author");
+  await profile(author);
+  const target = await note(author, "布団が吹っ飛んだ、と言ったら座布団が飛んできた", 60);
+  const other = await note(author, "それはないやろ", 30);
+  // スタンプは、はじめて使うときに画像を自分の画像サーバーへ置く（テストの Blossom のまね）
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "座布団が飛んできた"), "投稿が出ない");
+  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
+  await page.getByLabel("お笑いスタンプ 座布団一枚", { exact: true }).first().click();
+  await until(
+    async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === ":noroshi_zabuton:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "noroshi_zabuton")),
+    "座布団（:noroshi_zabuton: と emoji タグ）が送られない",
+    15_000,
+  );
+  // プロフィールに「もらった座布団」
+  await goInApp(page, `/user/${author.pk}`);
+  await until(async () => (await page.getByLabel("もらった座布団 1 枚").count()) > 0, "プロフィールに「もらった座布団」が出ない", 15_000);
+  if (process.env.SHOT) {
+    await page.getByLabel("もらった座布団 1 枚").first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.SHOT, "zabuton-card.png") });
+  }
+  // 取り消すと「座布団没収」
+  await goInApp(page, `/thread/${target.id}`);
+  const chip = page.getByLabel(/^:noroshi_zabuton: 1件、自分も反応済み。押すと座布団没収/).filter({ visible: true }).first();
+  await until(async () => (await chip.count()) > 0, "付けた座布団に「押すと座布団没収」がない");
+  await chip.click();
+  await until(() => visible(page, "座布団没収！"), "座布団を取り消しても「座布団没収！」と出ない");
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "座布団を取り消す（kind 5）が送られない");
+  // ハリセン：押した瞬間に強めの手ごたえ（thud）
+  await goInApp(page, `/thread/${other.id}`);
+  await until(() => visible(page, "それはないやろ"), "2 つ目の投稿が出ない");
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
+  await page.getByLabel("お笑いスタンプ なんでやねん", { exact: true }).first().click();
+  const feel = await page.evaluate(() => [...window.__noroshiFeel]);
+  if (!feel.includes("thud")) throw new Error(`ハリセンを押しても強めの手ごたえ（thud）がない：${feel.join(",")}`);
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [other.id] })).some((e) => e.content === ":noroshi_harisen:"), "ハリセンが送られない", 15_000);
+  return page;
+});
+
+test("お笑い：漫画の効果音スタンプがピッカーにあり、自分の投稿を消すとちゃぶ台返し（設定でオフにできる）", async () => {
+  const me = user("e2e-chabudai");
+  await profile(me);
+  const mine = await note(me, "ちゃぶ台をひっくり返したい", 30);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${mine.id}`);
+  await until(() => visible(page, "ちゃぶ台をひっくり返したい"), "投稿が出ない");
+  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "漫画の効果音"), "ピッカーに「漫画の効果音」の並びがない");
+  if (process.env.SHOT) {
+    await page.getByText("漫画の効果音").first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.SHOT, "manga-picker.png") });
+  }
+  for (const name of ["ゴゴゴゴ", "ドーン", "シーン…", "ｷﾗｰﾝ", "ザワ…", "バーン", "ドキッ", "ガーン"])
+    if ((await page.getByLabel(`文字スタンプ ${name}`, { exact: true }).count()) === 0) throw new Error(`効果音スタンプ「${name}」がピッカーにない`);
+  await page.keyboard.press("Escape");
+  await until(async () => !(await visible(page, "漫画の効果音")), "ピッカーが閉じない");
+  // 消す：確かめたあと、ちゃぶ台がひっくり返ってから消える
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  await page.getByText("この投稿を削除").click();
+  await until(() => visible(page, "ガッシャーン！"), "消すときに、ちゃぶ台返しの演出が出ない", 3000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "chabudai.png") });
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.some((t) => t[0] === "e" && t[1] === mine.id)), "ちゃぶ台返しのあと、削除が送られない");
+  // 設定でオフにすると、演出なしですぐ消す
+  const quiet = await note(me, "静かに消したい", 20);
+  const page2 = await open(me, { prefs: { chabudai: false } });
+  await page2.goto(`${BASE}/thread/${quiet.id}`);
+  await until(() => visible(page2, "静かに消したい"), "2 つ目の投稿が出ない");
+  await page2.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  await page2.getByText("この投稿を削除").click();
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.some((t) => t[0] === "e" && t[1] === quiet.id)), "オフのとき、削除が送られない");
+  if (await visible(page2, "ガッシャーン！")) throw new Error("ちゃぶ台返しをオフにしても演出が出る");
+  return page2;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

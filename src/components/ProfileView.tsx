@@ -44,6 +44,7 @@ import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
+import { ZabutonCard } from "./profile/ZabutonCard";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
@@ -438,6 +439,7 @@ function ProfileHeader({
         <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
           {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
           <ProfileBadges pubkey={pubkey} />
+          <ZabutonCard pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>

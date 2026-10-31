@@ -202,6 +202,10 @@ export const feedback = {
   snap() {
     feel("snap");
   },
+  /** バシッ（ハリセンを送った・ちゃぶ台を返した）：付けたときより強い、ずしんとした手ごたえ */
+  smack() {
+    feel("thud");
+  },
   /**
    * 引っぱって更新が始まった。iPhone は、引っぱって更新の部品（UIRefreshControl）が自分で震えるので重ねない。
    * Android の部品は震えないので、ここで「コトッ」

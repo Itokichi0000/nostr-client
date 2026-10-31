@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
+import { COMEDY_STAMP_IDS, KUSA, MANGA_STAMP_IDS } from "@/lib/comedy";
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from "@/lib/emojiData";
 import { usePrefs } from "@/lib/prefs";
 import { useMyLists, type CustomEmoji } from "@/nostr/lists";
@@ -50,7 +51,8 @@ export function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number
 
 /** 1 マス。スタンプ（絵・文字）は大きめのマスで 5 つ、Unicode の絵文字は 7 つ並べる（Misskey と同じ見え方） */
 function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: EmojiChoice) => void; selected?: boolean }) {
-  const big = !!choice.stamp || !!choice.custom;
+  // 「草」は文字だけれど、お笑いの並びではスタンプと同じ大きなマスにする
+  const big = !!choice.stamp || !!choice.custom || choice.label === KUSA;
   return (
     <Pressable
       accessibilityRole="button"
@@ -142,8 +144,14 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     const out: Section[] = [];
     if (recents.length > 0)
       out.push({ id: "recent", label: "最近使った", icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
-    out.push({ id: "moji", label: "文字スタンプ", icon: MOJI_STAMPS[0], list: MOJI_STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
-    out.push({ id: "noroshi", label: "のろしスタンプ", icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.map((s) => ({ label: `:${s.shortcode}:`, stamp: s })) });
+    // お笑い（草・座布団一枚・ハリセン）と漫画の効果音。ほかの並びには重ねて出さない
+    const comedy = STAMPS.filter((s) => COMEDY_STAMP_IDS.includes(s.id));
+    const manga = STAMPS.filter((s) => MANGA_STAMP_IDS.includes(s.id));
+    const asChoice = (s: Stamp): EmojiChoice => ({ label: `:${s.shortcode}:`, stamp: s });
+    out.push({ id: "comedy", label: "お笑い", icon: comedy[0] ?? "🤣", list: [{ label: KUSA }, ...comedy.map(asChoice)] });
+    if (manga.length > 0) out.push({ id: "manga", label: "漫画の効果音", icon: manga[1] ?? manga[0], list: manga.map(asChoice) });
+    out.push({ id: "moji", label: "文字スタンプ", icon: MOJI_STAMPS[0], list: MOJI_STAMPS.filter((s) => !MANGA_STAMP_IDS.includes(s.id)).map(asChoice) });
+    out.push({ id: "noroshi", label: "のろしスタンプ", icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.filter((s) => !COMEDY_STAMP_IDS.includes(s.id)).map(asChoice) });
     // 自分のスタンプ（NIP-30）。まだなくても、足す入り口を出す
     out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: customs.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
     for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: c.label, icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
@@ -154,6 +162,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     const q = query.trim().toLowerCase().replace(/^:/, "");
     if (!q) return null;
     const hits: EmojiChoice[] = [];
+    if (["草", "kusa", "くさ", "w", "ｗ", "わら"].some((w) => w.startsWith(q) || q === w)) hits.push({ label: KUSA });
     for (const s of STAMPS) if (s.shortcode.includes(q) || s.label.includes(q)) hits.push({ label: `:${s.shortcode}:`, stamp: s });
     for (const c of customs) if (c.shortcode.toLowerCase().includes(q)) hits.push({ label: `:${c.shortcode}:`, custom: c });
     for (const cat of EMOJI_CATEGORIES) for (const e of cat.list) if (e.words.toLowerCase().includes(q)) hits.push({ label: e.char });
