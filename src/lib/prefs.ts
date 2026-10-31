@@ -26,7 +26,10 @@ import {
   type RepostStyleId,
   type StoryRingLook,
 } from "@/theme/postLook";
+import { isPlazaOutfit, type PlazaOutfit } from "@/components/plaza/plazaSeason";
 import { kv } from "./kv";
+import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
+import type { AppTone } from "./tone";
 
 /** ホームの見せ方 */
 export type HomeView = "timeline" | "plaza";
@@ -161,6 +164,9 @@ type Prefs = {
   /** 投稿の中の並べ方（名前にマーカー・吹き出し・便箋など） */
   postLayout: PostLayoutId;
   setPostLayout: (l: PostLayoutId) => void;
+  /** 人のプロフィールの形（本人の選んだ形に合わせる・いつもこの形。lib/profileLayout.ts） */
+  profileLayout: ProfileLayoutPref;
+  setProfileLayout: (l: ProfileLayoutPref) => void;
   /** 押されたスタンプ（リアクション）の並べ方 */
   reactionStyle: ReactionStyleId;
   setReactionStyle: (s: ReactionStyleId) => void;
@@ -182,6 +188,26 @@ type Prefs = {
   removeMutedWord: (word: string) => void;
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
+  /** 自分の投稿を消すとき、ちゃぶ台をひっくり返す演出を出す（lib/comedy.ts） */
+  chabudai: boolean;
+  setChabudai: (on: boolean) => void;
+  // ─── 季節と行事・神社（まとまり 3・4） ───
+  /** 季節の行事の演出（お花見・七夕・十五夜・大晦日・お正月の日に、ホームの空に 1 日 1 回） */
+  seasonalShows: boolean;
+  setSeasonalShows: (on: boolean) => void;
+  /** Zap の画面を賽銭箱にする（ご縁の金額の札・チャリン） */
+  saisenZap: boolean;
+  setSaisenZap: (on: boolean) => void;
+  // ── のろしくんとアプリの口調（components/mascot・lib/tone.ts）
+  /** ゆるキャラ「のろしくん」を、空の画面・読み込み・エラーの画面に出す */
+  mascot: boolean;
+  setMascot: (on: boolean) => void;
+  /** アプリの口調（知らせ・空の画面・読み込み・エラー・よく出るボタンの文） */
+  appTone: AppTone;
+  setAppTone: (tone: AppTone) => void;
+  /** 広場での自分の服（ふだん・法被・浴衣・甚平・ねこ・たぬき）。自分の画面の中だけ（components/plaza/plazaSeason.ts） */
+  plazaOutfit: PlazaOutfit;
+  setPlazaOutfit: (o: PlazaOutfit) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -303,6 +329,8 @@ export const usePrefs = create<Prefs>()(
       setPostFrame: (postFrame) => set({ postFrame }),
       postLayout: DEFAULT_POST_LAYOUT,
       setPostLayout: (postLayout) => set({ postLayout }),
+      profileLayout: "owner",
+      setProfileLayout: (profileLayout) => set({ profileLayout: isProfileLayoutPref(profileLayout) ? profileLayout : "owner" }),
       reactionStyle: DEFAULT_REACTION_STYLE,
       setReactionStyle: (reactionStyle) => set({ reactionStyle }),
       repostStyle: DEFAULT_REPOST_STYLE,
@@ -332,6 +360,20 @@ export const usePrefs = create<Prefs>()(
           };
         }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
+      chabudai: true,
+      setChabudai: (chabudai) => set({ chabudai }),
+      // ─── 季節と行事・神社（まとまり 3・4） ───
+      seasonalShows: true,
+      setSeasonalShows: (seasonalShows) => set({ seasonalShows }),
+      saisenZap: false,
+      setSaisenZap: (saisenZap) => set({ saisenZap }),
+      // ── のろしくんとアプリの口調
+      mascot: true,
+      setMascot: (mascot) => set({ mascot }),
+      appTone: "normal",
+      setAppTone: (appTone) => set({ appTone }),
+      plazaOutfit: "normal",
+      setPlazaOutfit: (plazaOutfit) => set({ plazaOutfit: isPlazaOutfit(plazaOutfit) ? plazaOutfit : "normal" }),
     }),
     {
       name: "sats-os-nostr.prefs",
@@ -372,6 +414,7 @@ export const usePrefs = create<Prefs>()(
         if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
         if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
+        if (p.profileLayout !== undefined && !isProfileLayoutPref(p.profileLayout)) delete p.profileLayout;
         if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
         if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
         if (p.postAlerts !== undefined)
@@ -385,6 +428,10 @@ export const usePrefs = create<Prefs>()(
           const q = p.quietHours as Partial<QuietHours> | null;
           p.quietHours = q && typeof q === "object" && isHour(q.from) && isHour(q.to) ? { on: q.on === true, from: q.from, to: q.to } : current.quietHours;
         }
+        // のろしくんとアプリの口調：知らない値は初期値に戻す
+        if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
+        if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
+        if (p.plazaOutfit !== undefined && !isPlazaOutfit(p.plazaOutfit)) delete p.plazaOutfit;
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")

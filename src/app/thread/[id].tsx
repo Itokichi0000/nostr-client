@@ -17,6 +17,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
+import { useShield } from "@/nostr/shield";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { feedback } from "@/lib/feedback";
@@ -24,6 +25,9 @@ import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { FeedTabs } from "@/components/home/FeedTabs";
+import { ZabutonBar } from "@/components/note/Oogiri";
+import { isOdai, useZabuton } from "@/nostr/oogiri";
 
 const MAX_INDENT = 3;
 
@@ -73,11 +77,11 @@ function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: strin
 }
 
 /** 一番下の「返信を書く」欄（押すと投稿作成へ）。読み取り専用のときは、押したら理由を知らせる */
-function ReplyBar({ targetId, canSign }: { targetId: string; canSign: boolean }) {
+function ReplyBar({ targetId, canSign, label = "返信する" }: { targetId: string; canSign: boolean; label?: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="この投稿に返信する"
+      accessibilityLabel={label === "返信する" ? "この投稿に返信する" : label}
       accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
       onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: targetId } }) : explainReadonly}
       className="border-t border-line p-[10px]"
@@ -86,7 +90,7 @@ function ReplyBar({ targetId, canSign }: { targetId: string; canSign: boolean })
       <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
         <Icon name="reply" size={18} tone="accent" />
         <Txt tone="sub" className="text-[14px]">
-          返信する
+          {label}
         </Txt>
       </View>
     </Pressable>
@@ -135,9 +139,49 @@ export default function ThreadScreen() {
     // ミュートした人の返信は隠す（開いた投稿そのものは出す）
     return list.filter((r) => r.event.id === focusId || visible(r.event));
   }, [focus, focusId, rootEvent, replies.events, rootId, visible]);
+  // 安全の設定：知らない人・スパムらしい返信はたたむ（「出さない」のものは数だけ）。開いた投稿と根は出す
+  const shield = useShield("reply");
+  const [showFolded, setShowFolded] = useState(false);
+  const { rows: shownRows, folded, dropped } = useMemo(() => {
+    let foldedN = 0;
+    let droppedN = 0;
+    const out = rows.filter((r) => {
+      if (r.event.id === focusId || r.event.id === rootId) return true;
+      const v = shield(r.event);
+      if (!v) return true;
+      if (v.mode === "hide") {
+        droppedN++;
+        return false;
+      }
+      foldedN++;
+      return showFolded;
+    });
+    return { rows: out, folded: foldedN, dropped: droppedN };
+  }, [rows, shield, showFolded, focusId, rootId]);
+
+  // 大喜利のお題：「回答」のタブでは、お題への返信（回答）を座布団の多い順に並べる
+  const odai = !!rootEvent && isOdai(rootEvent);
+  const [tab, setTab] = useState<"thread" | "answers">("thread");
+  const answers = useMemo(
+    // 大喜利は知らない人の回答も並べる（お題はみんなに出すもの）。安全の設定で「出さない」ものだけ除く
+    () =>
+      odai && rootEvent
+        ? rows.filter((r) => r.event.id !== rootEvent.id && getEventReplyId(r.event) === rootEvent.id && shield(r.event)?.mode !== "hide")
+        : [],
+    [odai, rootEvent, rows, shield],
+  );
+  const zabuton = useZabuton(useMemo(() => answers.map((r) => r.event.id), [answers]));
+  const ranked = useMemo(
+    () =>
+      [...answers].sort(
+        (a, b) => (zabuton.counts.get(b.event.id) ?? 0) - (zabuton.counts.get(a.event.id) ?? 0) || (a.event.created_at ?? 0) - (b.event.created_at ?? 0),
+      ),
+    [answers, zabuton.counts],
+  );
+  const showAnswers = odai && tab === "answers";
 
   // 返信を開いたときは、その投稿の位置までスクロールする（1 回だけ）
-  const focusIndex = rows.findIndex((r) => r.event.id === focusId);
+  const focusIndex = shownRows.findIndex((r) => r.event.id === focusId);
   useEffect(() => {
     if (!focusId || focusIndex <= 0 || scrolledTo.current === focusId) return;
     scrolledTo.current = focusId;
@@ -158,12 +202,54 @@ export default function ThreadScreen() {
           ) : undefined
         }
       >
+        {odai ? (
+          <FeedTabs
+            homeFeeds={false}
+            tabs={[
+              { id: "thread", label: "スレッド", icon: "reply" },
+              { id: "answers", label: `回答（${answers.length}）`, icon: "smile" },
+            ]}
+            current={tab}
+            onSelect={setTab}
+          />
+        ) : null}
         <View className="flex-1">
           <ListGuard>
+            {showAnswers ? (
+              <FlashList
+                key="answers"
+                maxItemsInRecyclePool={RECYCLE_POOL}
+                data={ranked}
+                keyExtractor={(r) => r.event.id}
+                ItemSeparatorComponent={DashedLine}
+                ListHeaderComponent={
+                  <View className="gap-[6px] border-b border-line px-[16px] pb-[10px] pt-[12px]">
+                    <View className="self-start rounded-[6px] bg-accent px-[8px] py-[2px]">
+                      <Txt tone="panel" className="text-[11.5px] font-bold">
+                        お題
+                      </Txt>
+                    </View>
+                    <Txt round className="text-[17px] leading-[25px]" numberOfLines={4}>
+                      {rootEvent?.content}
+                    </Txt>
+                    <Txt tone="sub" className="text-[12px] leading-[18px]">
+                      座布団の多い順。おもしろい回答に「座布団一枚！」を贈れます（1 人 1 枚）
+                    </Txt>
+                  </View>
+                }
+                renderItem={({ item, index }) => (
+                  <View>
+                    <NoteRow event={item.event} hideReplyContext />
+                    <ZabutonBar answer={item.event} count={zabuton.counts.get(item.event.id) ?? 0} mine={zabuton.mine.has(item.event.id)} rank={index + 1} />
+                  </View>
+                )}
+                ListEmptyComponent={<EmptyState title="まだ回答がありません" body="お題に返信すると、それが回答になります" />}
+              />
+            ) : (
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
               ref={listRef}
-              data={rows}
+              data={shownRows}
               keyExtractor={(r) => r.event.id}
               ItemSeparatorComponent={DashedLine}
               maintainVisibleContentPosition={{ disabled: true }}
@@ -205,19 +291,47 @@ export default function ThreadScreen() {
                 )
               }
               ListFooterComponent={
-                rows.length > 0 && replies.eose && rows.length === 1 ? (
-                  <View className="p-[12px]">
-                    <Txt tone="sub" className="text-[12px]">
-                      返信はまだありません
+                <>
+                  {folded > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件を見る`}
+                      onPress={() => {
+                        feedback.tap();
+                        setShowFolded(!showFolded);
+                      }}
+                      className="m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]"
+                      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                    >
+                      <Icon name="shield" size={16} tone="sub" />
+                      <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
+                        {showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件をたたんでいます`}
+                      </Txt>
+                      <Txt tone="accent" className="text-[12.5px] font-bold">
+                        {showFolded ? "隠す" : "見る"}
+                      </Txt>
+                    </Pressable>
+                  ) : null}
+                  {dropped > 0 ? (
+                    <Txt tone="sub" className="px-[16px] pb-[12px] text-[11.5px]">
+                      安全の設定で、{dropped} 件の返信を出していません
                     </Txt>
-                  </View>
-                ) : null
+                  ) : null}
+                  {rows.length > 0 && replies.eose && rows.length === 1 ? (
+                    <View className="p-[12px]">
+                      <Txt tone="sub" className="text-[12px]">
+                        返信はまだありません
+                      </Txt>
+                    </View>
+                  ) : null}
+                </>
               }
             />
+            )}
           </ListGuard>
           <RefreshSmoke refreshing={replies.refreshing} />
         </View>
-        {focusId ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
+        {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? "お題に回答する" : undefined} /> : null}
       </Window>
     </ScreenFrame>
   );

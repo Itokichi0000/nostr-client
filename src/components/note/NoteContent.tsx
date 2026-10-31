@@ -38,6 +38,10 @@ import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { hasRuby } from "@/lib/ruby";
+import { verticalMode } from "@/lib/verse";
+import { RubySize, RubyText } from "./Ruby";
+import { Tanzaku, VerticalBody } from "./Vertical";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -55,7 +59,8 @@ export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: To
   const underline = tone === "accent" ? "" : "underline";
   switch (seg.type) {
     case "text":
-      return seg.text;
+      // ルビ（｜漢字《かんじ》・漢字《かんじ》）があれば、親文字の上に小さなかなを載せる
+      return hasRuby(seg.text) ? <RubyText text={seg.text} tone={tone} /> : seg.text;
     case "link":
       return (
         <Txt inherit tone={tone} className={underline} accessibilityRole="link" onPress={() => openUrl(seg.url)}>
@@ -300,6 +305,9 @@ function InvoiceCard({ pr }: { pr: string }) {
   );
 }
 
+/** 本文の文字の大きさ（ルビの親文字をまわりにそろえる。Txt.tsx の BODY_SIZE と同じ値） */
+const RUBY_SIZE: Record<TextSize, number> = { sm: 14, md: 15.5, big: 16.5, lg: 18 };
+
 function BlockView({
   block,
   depth,
@@ -318,11 +326,13 @@ function BlockView({
   switch (block.type) {
     case "text":
       return (
-        <BodyText size={size} numberOfLines={numberOfLines} selectable={selectable}>
-          {block.segments.map((seg, j) => (
-            <Inline key={j} seg={seg} />
-          ))}
-        </BodyText>
+        <RubySize.Provider value={RUBY_SIZE[size]}>
+          <BodyText size={size} numberOfLines={numberOfLines} selectable={selectable}>
+            {block.segments.map((seg, j) => (
+              <Inline key={j} seg={seg} />
+            ))}
+          </BodyText>
+        </RubySize.Provider>
       );
     case "images":
       return <Gallery images={block.images} />;
@@ -410,6 +420,22 @@ export const NoteContent = memo(function NoteContent({
       </View>
     ) : null;
   if (cwHead && !revealed) return cwHead;
+
+  // 川柳・俳句（短冊）と縦書き：一覧・スレッドの本文だけ（引用の中・通知の数行は、ふつうの横書き）
+  const vertical = numberOfLines === undefined && depth === 0 ? verticalMode(event.tags) : null;
+  if (vertical) {
+    const texts = all.filter((b) => b.type === "text");
+    const rest = all.filter((b) => b.type !== "text");
+    return (
+      <View className="gap-[8px]">
+        {cwHead}
+        {vertical === "verse" ? <Tanzaku blocks={texts} text={event.content} size={size === "lg" ? "lg" : "md"} /> : <VerticalBody blocks={texts} size={size} collapse={collapse} />}
+        {rest.map((block, i) => (
+          <BlockView key={i} block={block} depth={depth} selectable={selectable} size={size} onVideoTimecode={onVideoTimecode} />
+        ))}
+      </View>
+    );
+  }
 
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）

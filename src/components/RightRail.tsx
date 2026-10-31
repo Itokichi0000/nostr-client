@@ -17,13 +17,14 @@ import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useFriendsOfFriends } from "@/nostr/discover";
 import { useMuteFilter } from "@/nostr/mute";
-import { heat, useNoteStats, useStatsStore } from "@/nostr/stats";
+import { heat, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { Avatar } from "./Avatar";
 import { useHomeDigest } from "./home/homeDigest";
 import { Icon, type IconName } from "./icons/Icon";
 import { FollowButton, PersonRow } from "./PersonRow";
 import { openRelayStatus } from "./relayStatus";
 import { Txt } from "./Txt";
+import { useRecentOdai } from "@/nostr/oogiri";
 
 const DAY = 24 * 60 * 60;
 
@@ -203,6 +204,57 @@ function Suggestions() {
   );
 }
 
+/** いまのお題（大喜利）。開いて少し待ってから、最近 7 日のお題を 1 回だけ取る */
+function OdaiRow({ event }: { event: NDKEvent }) {
+  const profile = useProfileValue(event.pubkey);
+  const stats = useNoteStats(event.id);
+  const name = displayName(profile, event.pubkey);
+  const text = snippet(event.content, 60) || "（お題）";
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${name} のお題「${text}」。回答 ${stats.replies} 件`}
+      onPress={() => router.push(`/thread/${event.id}`)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className="flex-row gap-[10px] px-[14px] py-[8px]"
+    >
+      <Avatar pubkey={event.pubkey} size={26} />
+      <View className="flex-1 gap-[2px]">
+        <Txt className="text-[12.5px] leading-[18px]" numberOfLines={2}>
+          {text}
+        </Txt>
+        <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
+          {name} · 回答 {formatNumber(stats.replies)}
+        </Txt>
+      </View>
+    </Pressable>
+  );
+}
+
+function Odai() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 6000);
+    return () => clearTimeout(t);
+  }, []);
+  const list = useRecentOdai(ready, 3);
+  const me = useAccount((s) => s.pubkey);
+  // 回答の数（返信の数）を数える
+  useEffect(() => {
+    if (list && list.length > 0) watchStats(list.map((e) => e.id), me);
+  }, [list, me]);
+  if (!list || list.length === 0) return null;
+  return (
+    <Card title="いまのお題" icon="smile" more={{ label: "大喜利", path: "/oogiri" }}>
+      <View className="pb-[6px]">
+        {list.map((e) => (
+          <OdaiRow key={e.id} event={e} />
+        ))}
+      </View>
+    </Card>
+  );
+}
+
 /** いちばん下の小さな行：リレー・ブロック高と、キーボードの操作 */
 function Footer() {
   const relays = useActiveRelayCount();
@@ -231,6 +283,7 @@ export function RightRail({ width = 320 }: { width?: number }) {
       <Trending />
       <Tags />
       <Suggestions />
+      <Odai />
       <Footer />
     </ScrollView>
   );

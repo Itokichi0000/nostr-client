@@ -13,12 +13,14 @@ import { useWide } from "@/hooks/useWide";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { SwitchFace } from "@/components/motion";
+import { SafetySettings } from "@/components/settings/SafetySettings";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
+import { CharacterSettings } from "@/components/settings/CharacterSettings";
 import { Group, GroupTitle, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
@@ -58,6 +60,7 @@ import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
+import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
 
 const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
 
@@ -245,12 +248,15 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・Kemuri の輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
   { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
+  { id: "character", title: "のろしくんと口調", icon: "smile", hint: "ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）" },
+  { id: "plaza", title: "広場", icon: "users", hint: "広場での自分の服（法被・浴衣・着ぐるみなど）" },
   { id: "account", title: "アカウント", icon: "user", hint: "ログインのしかた・ログアウト", heading: "アカウントと通知" },
   { id: "wallet", title: "ウォレット（NWC）", icon: "zap", hint: "Zap を払うウォレット" },
   { id: "push", title: "プッシュ通知", icon: "bell", hint: "アプリを閉じているあいだの通知" },
   { id: "alerts", title: "通知の出し方", icon: "clock", hint: "おやすみ時間・フォロー中だけ・切った会話" },
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
+  { id: "safety", title: "安全（スパム・荒らし対策）", icon: "shield", hint: "知らない人・スパム・通報・籠城モード" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
   { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
@@ -691,9 +697,31 @@ export default function SettingsScreen() {
                 value={prefs.blockMeteors}
                 onChange={prefs.setBlockMeteors}
               />
+              <OnOff
+                label="ちゃぶ台返しの演出"
+                hint="自分の投稿を消すとき、ちゃぶ台がひっくり返ってから消えます"
+                value={prefs.chabudai}
+                onChange={prefs.setChabudai}
+              />
+              {/* 季節と行事・神社（まとまり 3・4） */}
+              <OnOff
+                label="季節の行事の演出"
+                hint="お花見・七夕・十五夜・大晦日・お正月の日に、ホームの空に 1 日 1 回だけ"
+                value={prefs.seasonalShows}
+                onChange={prefs.setSeasonalShows}
+              />
+              <OnOff
+                label="Zap を賽銭箱にする"
+                hint="Zap の画面が賽銭箱になり、ご縁（5）・十分ご縁（15）などの金額を選べます。払い方は同じです"
+                value={prefs.saisenZap}
+                onChange={prefs.setSaisenZap}
+              />
               <Note>ホームの空を長押しすると、花火と流れ星を試しに上げられます。</Note>
             </Group>
             ) : null}
+
+            {show("character") ? <CharacterSettings /> : null}
+            {show("plaza") ? <PlazaSettingsGroup /> : null}
 
             {show("account") ? (
             <Group title="アカウント" icon="user">
@@ -961,6 +989,8 @@ export default function SettingsScreen() {
               <Note>言葉を含む投稿と、ミュートした人（投稿の長押し・ユーザー画面から）、NIP-51 のミュート一覧の人を隠します。</Note>
             </Group>
             ) : null}
+
+            {show("safety") ? <SafetySettings /> : null}
 
             {show("relays") ? (
             <Group title="リレー（このアプリ）" icon="server">

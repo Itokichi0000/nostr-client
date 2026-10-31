@@ -21,6 +21,7 @@ import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
+import { strangerRule, strangerState, useReports, useShieldPrefs, useStrangerCheck, useStrangerRule } from "./shield";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 import { isOwnZapProvider } from "./zapProvider";
@@ -334,12 +335,30 @@ export function markAlertsSeen() {
 
 // ---- 出さない通知：ミュートした人・通知を切った会話・（選んだときは）フォローしていない人 ----
 
-export type AlertSilencer = { muted: (pubkey: string) => boolean; threads: Set<string>; follows: Set<string> | null };
+export type AlertSilencer = {
+  muted: (pubkey: string) => boolean;
+  threads: Set<string>;
+  follows: Set<string> | null;
+  /** 安全の設定：知らない人か（「そのまま」のときは null） */
+  stranger?: ((pubkey: string) => boolean) | null;
+  /** 安全の設定：フォローしている人が通報した人か */
+  reported?: ((pubkey: string) => boolean) | null;
+  /** 安全の設定：スパムらしさを見る */
+  spam?: boolean;
+};
+
+const SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["like", "reply", "repost", "mention", "quote"]);
 
 /** この通知を一覧・未読の数・音から外すか */
 export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
   if (item.actors.every(s.muted)) return true;
   for (const id of [item.thread, item.targetId, item.openId]) if (id && s.threads.has(id)) return true;
+  // 安全の設定：フォローしている人が通報した人・知らない人・スパムらしいもの（たくさんの人へのメンション）
+  if (s.reported && item.actors.length > 0 && item.actors.every(s.reported)) return true;
+  if (SOCIAL.has(item.type)) {
+    if (s.stranger && item.actors.length > 0 && item.actors.every(s.stranger)) return true;
+    if (s.spam && new Set((item.tags ?? []).filter((t) => t[0] === "p").map((t) => t[1])).size > 15) return true;
+  }
   // 「フォローしている人だけ」：Zap（お金が届いた）・キーワード・投稿の通知（自分で選んだもの）は残す
   if (s.follows && (item.type === "like" || item.type === "reply" || item.type === "repost" || item.type === "mention" || item.type === "quote"))
     return !item.actors.some((a) => s.follows!.has(a));
@@ -354,18 +373,41 @@ export function setAlertFollows(follows: Set<string>) {
 
 function silencer(): AlertSilencer {
   const p = usePrefs.getState();
-  return { muted: isMuted, threads: new Set(p.mutedThreads), follows: p.alertsFollowingOnly ? followSnapshot : null };
+  const sp = useShieldPrefs.getState();
+  const reports = useReports.getState().pubkeys;
+  return {
+    muted: isMuted,
+    threads: new Set(p.mutedThreads),
+    follows: p.alertsFollowingOnly ? followSnapshot : null,
+    stranger: strangerRule(sp) === "show" ? null : (pk) => strangerState(pk) === true,
+    reported: sp.reportsFrom > 0 ? (pk) => (reports[pk] ?? 0) >= sp.reportsFrom : null,
+    spam: sp.spamGuess,
+  };
 }
 
 /** 画面で使う：出さない通知を決める関数（ミュート・会話・フォローが変わったら作り直す） */
-export function useAlertSilencer(): AlertSilencer {
+export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilencer {
   const follows = useFollows();
   const muted = useMutedPubkeys();
   const threads = usePrefs((s) => s.mutedThreads);
   const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
+  const isStranger = useStrangerCheck();
+  const rule = useStrangerRule();
+  const reportsFrom = useShieldPrefs((s) => s.reportsFrom);
+  const spam = useShieldPrefs((s) => s.spamGuess);
+  const reports = useReports((s) => s.pubkeys);
+  // 「たたむ」のときは、通知の画面で「見る」を押すと出す（出さないときは出さない）
+  const showStrangers = !!opts?.showStrangers && rule === "fold";
   return useMemo(
-    () => ({ muted: (a: string) => muted.has(a), threads: new Set(threads), follows: followingOnly ? follows : null }),
-    [muted, threads, followingOnly, follows],
+    () => ({
+      muted: (a: string) => muted.has(a),
+      threads: new Set(threads),
+      follows: followingOnly ? follows : null,
+      stranger: rule === "show" || showStrangers ? null : isStranger,
+      reported: reportsFrom > 0 ? (pk: string) => (reports[pk] ?? 0) >= reportsFrom : null,
+      spam,
+    }),
+    [muted, threads, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
   );
 }
 

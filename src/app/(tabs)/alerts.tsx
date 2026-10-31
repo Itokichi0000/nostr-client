@@ -19,6 +19,7 @@ import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
+import { useStrangerRule } from "@/nostr/shield";
 import { usePrefs } from "@/lib/prefs";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
@@ -275,7 +276,11 @@ export default function AlertsScreen() {
   const ready = useAlertsStore((s) => s.ready);
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const newCount = useNewAlertCount();
-  const silence = useAlertSilencer();
+  // 安全の設定で「たたむ」にした知らない人の通知は、下の「見る」で出す
+  const [showStrangers, setShowStrangers] = useState(false);
+  const silence = useAlertSilencer({ showStrangers });
+  const silenceWithStrangers = useAlertSilencer({ showStrangers: true });
+  const strangerRuleNow = useStrangerRule();
   const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
   const [filter, setFilter] = useState<Filter>("all");
   // 「言葉」の絞り込みは、キーワード通知を使っているときだけ出す
@@ -310,6 +315,14 @@ export default function AlertsScreen() {
         )
         .sort((a, b) => b.createdAt - a.createdAt),
     [items, filter, silence],
+  );
+  // たたんでいる知らない人の通知の数
+  const foldedStrangers = useMemo(
+    () =>
+      strangerRuleNow !== "fold" || showStrangers
+        ? 0
+        : Object.values(items).filter((i) => alertSilenced(i, silence) && !alertSilenced(i, silenceWithStrangers)).length,
+    [items, silence, silenceWithStrangers, strangerRuleNow, showStrangers],
   );
 
   // まとまりの最初の通知の上に、見出しを出す
@@ -418,6 +431,28 @@ export default function AlertsScreen() {
                     tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
                   />
                 )
+              }
+              ListFooterComponent={
+                foldedStrangers > 0 || showStrangers ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showStrangers ? "知らない人の通知をたたむ" : `知らない人からの通知 ${foldedStrangers} 件を見る`}
+                    onPress={() => {
+                      feedback.tap();
+                      setShowStrangers(!showStrangers);
+                    }}
+                    className="m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                  >
+                    <Icon name="shield" size={16} tone="sub" />
+                    <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
+                      {showStrangers ? "知らない人の通知も出しています" : `知らない人からの通知 ${foldedStrangers} 件をたたんでいます`}
+                    </Txt>
+                    <Txt tone="accent" className="text-[12.5px] font-bold">
+                      {showStrangers ? "たたむ" : "見る"}
+                    </Txt>
+                  </Pressable>
+                ) : null
               }
               ListEmptyComponent={
                 ready ? (

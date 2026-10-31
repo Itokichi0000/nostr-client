@@ -6,7 +6,7 @@
 // 保存の直前に最新の kind 0 を取り直し、このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, profileFromEvent } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInput } from "react-native";
 
@@ -28,6 +28,8 @@ import { Window } from "@/components/Window";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { CARD_COLOR_KEY, cardColorOf } from "@/lib/cardColor";
+import { DEFAULT_PROFILE_LAYOUT, PROFILE_LAYOUT_KEY, profileLayoutOf, type ProfileLayoutId } from "@/lib/profileLayout";
+import { LayoutPicker } from "@/components/profile/LayoutThumbs";
 import { feedback } from "@/lib/feedback";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { goBack } from "@/lib/nav";
@@ -126,6 +128,9 @@ export default function ProfileEditScreen() {
   // 名刺の色（Noroshi だけの項目 noroshi_color。null は設定の色のまま）
   const [cardColor, setCardColor] = useState<AccentId | null>(null);
   const [initialCardColor, setInitialCardColor] = useState<AccentId | null>(null);
+  // プロフィールの形（Noroshi だけの項目 noroshi_layout。null は選んでいない＝見る人には名刺）
+  const [layout, setLayout] = useState<ProfileLayoutId | null>(null);
+  const [initialLayout, setInitialLayout] = useState<ProfileLayoutId | null>(null);
   const [busy, setBusy] = useState(false);
   const edited = useRef(false);
   const [mode, setMode] = useState<Mode>("edit");
@@ -192,6 +197,8 @@ export default function ProfileEditScreen() {
         setInitialBot(isBot(content.bot));
         setCardColor(cardColorOf(content));
         setInitialCardColor(cardColorOf(content));
+        setLayout(profileLayoutOf(content));
+        setInitialLayout(profileLayoutOf(content));
       })
       .catch(() => {
         if (alive) {
@@ -227,7 +234,7 @@ export default function ProfileEditScreen() {
   const bdayChanged = bday.month !== initialBday.month || bday.day !== initialBday.day || bday.year !== initialBday.year;
 
   const fieldsChanged = KEYS.some((k) => val(k).trim() !== (initial[k] ?? "").trim());
-  const profileChanged = fieldsChanged || bdayChanged || bot !== initialBot || cardColor !== initialCardColor;
+  const profileChanged = fieldsChanged || bdayChanged || bot !== initialBot || cardColor !== initialCardColor || layout !== initialLayout;
   const dirty = profileChanged || badgesChanged;
 
   const nip05Status = useNip05Status(me ?? "", val("nip05"));
@@ -317,6 +324,8 @@ export default function ProfileEditScreen() {
         else delete next.bot;
         if (cardColor) next[CARD_COLOR_KEY] = cardColor;
         else delete next[CARD_COLOR_KEY];
+        if (layout) next[PROFILE_LAYOUT_KEY] = layout;
+        else delete next[PROFILE_LAYOUT_KEY];
 
         const event = new NDKEvent(ndk, { kind: NDKKind.Metadata, content: JSON.stringify(next), tags: base.tags, pubkey: me });
         await signAndPublishReplaceable(event, (latest?.exists ? (latest.createdAt ?? 0) : 0) + 1);
@@ -420,6 +429,8 @@ export default function ProfileEditScreen() {
                     birthday={birthday}
                     bot={bot}
                     badges={(shown ?? []).map((c) => received.list.find((r) => r.badge.coord === c)).filter((r) => !!r)}
+                    layout={layout ?? DEFAULT_PROFILE_LAYOUT}
+                    accent={cardColor}
                   />
                 </View>
               ) : (
@@ -555,12 +566,27 @@ export default function ProfileEditScreen() {
                     </View>
                   </Card>
 
+                  <Card title="プロフィールの形" icon="user">
+                    <Txt tone="sub" className="text-[12px] leading-[18px]">
+                      あなたのプロフィールを、Noroshi で見た人にこの形で見せます（見る人が自分の形に決めているときは、そちら）。「見え方」で確かめられます
+                    </Txt>
+                    <LayoutPicker<ProfileLayoutId> label="プロフィールの形" value={layout ?? DEFAULT_PROFILE_LAYOUT} onChange={setLayout} />
+                  </Card>
+
                   <Card title="GitHub とのつながり" icon="check">
                     <IdentityEditor pubkey={me} />
                   </Card>
 
                   <Card title="バッジ" icon="award">
                     <BadgeShelf received={received.list} loading={received.loading} shown={shown ?? []} onChange={setShown} seenAt={seenAt} />
+                  </Card>
+
+                  {/* 絵馬とだるま（kind 30078。保存は別の画面で、ここは入り口だけ） */}
+                  <Card title="絵馬とだるま" icon="target">
+                    <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+                      願いごとを絵馬に、目標をだるまに書いて、プロフィールに飾れます（プロフィールとは別に保存します）
+                    </Txt>
+                    <Button icon="edit" label="絵馬とだるまを書く" onPress={() => router.push("/wishes")} />
                   </Card>
 
                   <Card

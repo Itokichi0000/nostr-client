@@ -6,6 +6,12 @@ import { create } from "zustand";
 
 import { usePrefs } from "@/lib/prefs";
 import { removeFromMuteList } from "./actions";
+import { useBorrowedMutes } from "./borrowedMutes";
+import { setTrusted, useShieldPrefs } from "./shield";
+
+/** 借りたミュート一覧の人か（「この人は大丈夫」にした人は除く） */
+const borrowedHas = (pubkey: string) =>
+  useBorrowedMutes.getState().pubkeys.includes(pubkey) && !useShieldPrefs.getState().trusted.includes(pubkey);
 
 /** ミュート一覧（kind 10000）の人。Services が、いま使っているアカウントの一覧が届くたびに入れる */
 const useListMutes = create<{ pubkeys: string[] }>()(() => ({ pubkeys: [] }));
@@ -21,21 +27,33 @@ let listEvent: NDKEvent | null = null;
 
 /** ミュートした人か（React の外から：通知・DM の音など） */
 export function isMuted(pubkey: string): boolean {
-  return usePrefs.getState().mutedPubkeys.includes(pubkey) || useListMutes.getState().pubkeys.includes(pubkey);
+  return (
+    usePrefs.getState().mutedPubkeys.includes(pubkey) ||
+    useListMutes.getState().pubkeys.includes(pubkey) ||
+    borrowedHas(pubkey)
+  );
 }
 
-/** ミュートした人（端末内のミュート＋ミュート一覧） */
+/** ミュートした人（端末内のミュート＋ミュート一覧＋借りたミュート一覧） */
 export function useMutedPubkeys(): Set<string> {
   const local = usePrefs((s) => s.mutedPubkeys);
   const listed = useListMutes((s) => s.pubkeys);
-  return useMemo(() => new Set([...local, ...listed]), [local, listed]);
+  const borrowed = useBorrowedMutes((s) => s.pubkeys);
+  const trusted = useShieldPrefs((s) => s.trusted);
+  return useMemo(() => {
+    const ok = new Set(trusted);
+    return new Set([...local, ...listed, ...borrowed.filter((p) => !ok.has(p))]);
+  }, [local, listed, borrowed, trusted]);
 }
 
 /** その人のミュートのようす（端末内か、ミュート一覧か） */
-export function useMuteState(pubkey: string): { muted: boolean; local: boolean; listed: boolean } {
+export function useMuteState(pubkey: string): { muted: boolean; local: boolean; listed: boolean; borrowed: boolean } {
   const local = usePrefs((s) => s.mutedPubkeys.includes(pubkey));
   const listed = useListMutes((s) => s.pubkeys.includes(pubkey));
-  return { muted: local || listed, local, listed };
+  const inBorrowed = useBorrowedMutes((s) => s.pubkeys.includes(pubkey));
+  const trusted = useShieldPrefs((s) => s.trusted.includes(pubkey));
+  const borrowed = inBorrowed && !trusted;
+  return { muted: local || listed || borrowed, local, listed, borrowed };
 }
 
 /** 端末内のミュートにする。until（UNIX 秒）を渡すと、その時刻に自動で解除する（X の「24 時間」など） */
@@ -70,6 +88,8 @@ export async function unmute(pubkey: string) {
     await removeFromMuteList(listEvent, pubkey);
     useListMutes.setState((s) => ({ pubkeys: s.pubkeys.filter((p) => p !== pubkey) }));
   }
+  // 借りたミュート一覧の人は、一覧は変えられないので「この人は大丈夫」にする
+  if (borrowedHas(pubkey)) setTrusted(pubkey, true);
 }
 
 /** リポストの中身（作者と本文）。一覧を描き直すたびに JSON を読み直さないよう、イベントごとに覚えておく */
@@ -89,8 +109,9 @@ function innerOf(event: NDKEvent): { pubkey?: string; content?: string } | null 
 /** 表示してよい投稿なら true */
 export function useMuteFilter(): (event: NDKEvent) => boolean {
   const words = usePrefs((s) => s.mutedWords);
+  const borrowedWords = useBorrowedMutes((s) => s.words);
   const pubkeys = useMutedPubkeys();
-  const lowered = useMemo(() => words.map((w) => w.toLowerCase()), [words]);
+  const lowered = useMemo(() => [...words.map((w) => w.toLowerCase()), ...borrowedWords], [words, borrowedWords]);
 
   return useCallback(
     (event: NDKEvent) => {

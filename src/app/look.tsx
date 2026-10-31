@@ -8,6 +8,15 @@ import { LookPreview } from "@/components/settings/LookPreview";
 import { PostLookChoices, StoryRingPicker } from "@/components/settings/LookPickers";
 import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import type { ProfileLayoutPref as ProfileLayoutPrefId } from "@/lib/profileLayout";
+import { LayoutPicker } from "@/components/profile/LayoutThumbs";
+
+/** 人のプロフィールを、本人が選んだ形で見るか、いつも同じ形で見るか */
+function ProfileLayoutPref() {
+  const value = usePrefs((s) => s.profileLayout);
+  return <LayoutPicker<ProfileLayoutPrefId> label="人のプロフィールの形" value={value} onChange={(v) => usePrefs.getState().setProfileLayout(v)} withOwner />;
+}
 
 export default function LookScreen() {
   const { height } = useWindowDimensions();
@@ -27,6 +36,13 @@ export default function LookScreen() {
            Kemuri（ストーリー）の輪
           </Txt>
           <StoryRingPicker />
+          <View className="mx-[16px] mb-[4px] mt-[10px] h-px bg-line" />
+          <Txt round accessibilityRole="header" className="px-[16px] pb-[6px] pt-[10px] text-[15px]">
+            人のプロフィールの形
+          </Txt>
+          <View className="px-[16px]">
+            <ProfileLayoutPref />
+          </View>
         </ScrollView>
       </Window>
     </ScreenFrame>

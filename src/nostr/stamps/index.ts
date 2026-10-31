@@ -5,6 +5,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
+import { COMEDY_STAMP_IDS } from "@/lib/comedy";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { UploadServerError, uploadMedia } from "@/lib/upload";
@@ -27,8 +28,9 @@ export const CHARACTER_STAMPS = STAMPS.filter((s) => !s.group);
 /** 文字スタンプ */
 export const MOJI_STAMPS = STAMPS.filter((s) => s.group === "moji");
 
-/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」） */
-export const stampName = (s: Stamp) => `${s.group === "moji" ? "文字スタンプ" : "のろしスタンプ"} ${s.label}`;
+/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」「お笑いスタンプ 座布団一枚」） */
+export const stampName = (s: Stamp) =>
+  `${s.group === "moji" ? "文字スタンプ" : COMEDY_STAMP_IDS.includes(s.id) ? "お笑いスタンプ" : "のろしスタンプ"} ${s.label}`;
 
 export function stampByShortcode(shortcode: string): Stamp | undefined {
   return STAMPS.find((s) => s.shortcode === shortcode);
