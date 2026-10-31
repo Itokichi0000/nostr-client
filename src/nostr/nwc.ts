@@ -150,6 +150,11 @@ export function openNwcWallet(uri: string, timeout: number): NDKNWCWallet {
   return w;
 }
 
+/** つないだウォレットに、ライブラリにない頼み（list_transactions など）を送る。返事はウォレット本人のものだけ（request） */
+export function nwcRequest(w: NDKNWCWallet, method: string, params: Record<string, unknown>): Promise<{ result_type?: string; result?: unknown }> {
+  return request(w as unknown as WalletInternals, method, params);
+}
+
 /** 請求書（BOLT11）の payment_hash（読めなければ undefined） */
 export function paymentHash(pr: string): string | undefined {
   try {

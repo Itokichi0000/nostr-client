@@ -49,6 +49,7 @@ import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
 // Amethyst・リスト：その人がフォローしているタグ（kind 10015）
 import { FollowedTagsCard } from "./profile/FollowedTagsCard";
+import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
@@ -116,12 +117,14 @@ function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: s
   );
 }
 
-type Tab = "notes" | "replies" | "media" | "likes";
+type Tab = "notes" | "replies" | "media" | "likes" | "zaps";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "notes", label: "投稿", icon: "pencil" },
   { id: "replies", label: "返信", icon: "reply" },
   { id: "media", label: "画像", icon: "image" },
   { id: "likes", label: "いいね", icon: "heart" },
+  // もらった Zap（components/profile/ReceivedZaps.tsx）
+  { id: "zaps", label: "Zap", icon: "zap" },
 ];
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
@@ -636,6 +639,7 @@ export function ProfileView({
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "likes") return <LikedNotes pubkey={pubkey} header={header} />;
+  if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (

@@ -7,9 +7,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { Avatar } from "@/components/Avatar";
+import { SwitchFace } from "@/components/motion";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { SAISEN_PRESETS, SaisenBox, SaisenThanks, SaisenToggle } from "@/components/zap/Saisen";
+import { ZapInvoices } from "@/components/zap/ZapInvoices";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -17,13 +19,18 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { emitPlazaFx } from "@/lib/plazaFx";
 import { usePrefs } from "@/lib/prefs";
+import { markReacted } from "@/lib/reactionFx";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
-import { loadWallet, prefetchZap, sendZap, useWallet, type ZapStep } from "@/nostr/wallet";
+import { loadWallet, prefetchZap, requestZapInvoices, sendZap, useWallet, type ZapInvoice, type ZapStep } from "@/nostr/wallet";
+import { watchZapReceipts } from "@/nostr/zapWatch";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const PRESETS = [21, 210, 2100, 21000];
+/** ウォレットのアプリで払う Zap の受領を、これだけ待って届かなければ「払えたかわかりません」と出す（そのあとも待ち続ける） */
+const RECEIPT_WAIT_MS = 3 * 60_000;
 
 /** Zap のシート。金額のプリセット、コメント、送信 */
 export default function ZapSheet() {
@@ -50,8 +57,15 @@ export default function ZapSheet() {
     return PRESETS.includes(d) ? "" : String(d);
   });
   const [comment, setComment] = useState("");
+  // 名前を出さずに送る（NIP-57 の匿名の Zap。使い捨ての鍵で署名する）
+  const [anon, setAnon] = useState(false);
   const [step, setStep] = useState<ZapStep | null>(null);
   const sending = step !== null && step !== "done";
+  // ウォレットなしで払うとき：受け取った請求書・払われたもの・待ちすぎ・受け取れなかった分
+  const [invoices, setInvoices] = useState<ZapInvoice[] | null>(null);
+  const [paid, setPaid] = useState<Set<string>>(() => new Set());
+  const [late, setLate] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
   // この画面がまだあるか。払っているあいだに閉じたら、払い終わっても前の画面まで戻さない
   const alive = useRef(true);
   useEffect(() => {
@@ -72,29 +86,84 @@ export default function ZapSheet() {
   const lightning = typeof profile?.lud16 === "string" || typeof profile?.lud06 === "string";
   const walletReady = wallet.status === "ready";
 
-  const send = async () => {
+  /** 払えたあと：ビリビリッ、お賽銭なら五円玉が落ちるのを見せてから閉じる */
+  const finish = (total: number) => {
+    feedback.zap(total);
+    if (saisen) {
+      toast(`🪙 ${formatNumber(total)} sats を納めました`);
+      setThanks(true);
+      setTimeout(() => {
+        if (alive.current) goBack();
+      }, 1700);
+      return;
+    }
+    toast(`⚡ ${formatNumber(total)} sats を送りました`);
+    if (alive.current) goBack();
+  };
+
+  // 渡した請求書が払われたか、届いた受領で知る（ウォレットのアプリから戻ってきたときも作り直す）
+  useEffect(() => {
+    if (!invoices) return;
+    const stop = watchZapReceipts(invoices, (id) => setPaid((prev) => new Set(prev).add(id)));
+    const timer = setTimeout(() => setLate(true), RECEIPT_WAIT_MS);
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [invoices]);
+  const allPaid = !!invoices && invoices.length > 0 && invoices.every((i) => paid.has(i.requestId));
+  const finished = useRef(false);
+  useEffect(() => {
+    if (!allPaid || !invoices || finished.current) return;
+    finished.current = true;
+    const total = invoices.reduce((n, i) => n + i.sats, 0);
+    if (note) markReacted(note.id);
+    emitPlazaFx({ kind: "zap", eventId: note?.id, pubkey: recipient ?? "", sats: total, at: Date.now() });
+    // 「送りました」を少し見せてから閉じる
+    setTimeout(() => {
+      if (alive.current) finish(total);
+    }, 900);
+    // 払い終わったときに 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allPaid]);
+
+  /** ウォレットをつないでいないとき（またはウォレットのアプリで払うとき）：請求書を受け取る */
+  const makeInvoices = async () => {
     if (!recipient || sending) return;
-    // 押せない理由は、押したときに知らせる（黙って押せないままにしない）
     if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
-    if (!walletReady) return toast(wallet.status === "loading" ? "ウォレットに接続中です。少し待ってください" : "ウォレットがつながっていません。設定 → ウォレットで NWC をつないでください", "error");
     setStep("invoice");
     feedback.press();
     try {
       const target = note ?? ndk.getUser({ pubkey: recipient });
-      await sendZap(target, sats, comment, setStep);
+      const got = await requestZapInvoices(target, sats, comment, { anon });
+      if (!alive.current) return;
+      setStep(null);
+      setPaid(new Set());
+      setLate(false);
+      setFailed(got.failed);
+      finished.current = false;
+      setInvoices(got.invoices);
+    } catch (e) {
+      setStep(null);
+      feedback.error();
+      Alert.alert("請求書を受け取れませんでした", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const send = async () => {
+    if (!recipient || sending) return;
+    // 押せない理由は、押したときに知らせる（黙って押せないままにしない）
+    if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
+    if (wallet.status === "loading") return toast("ウォレットに接続中です。少し待ってください", "error");
+    // ウォレットをつないでいなければ、請求書を受け取ってウォレットのアプリで払う
+    if (!walletReady) return makeInvoices();
+    setStep("invoice");
+    feedback.press();
+    try {
+      const target = note ?? ndk.getUser({ pubkey: recipient });
+      await sendZap(target, sats, comment, setStep, { anon });
       // 払えたら、金額に合わせた長さでビリビリッ
-      feedback.zap(sats);
-      if (saisen) {
-        // 五円玉が落ちて「チャリン」を見せてから閉じる
-        toast(`🪙 ${formatNumber(sats)} sats を納めました`);
-        setThanks(true);
-        setTimeout(() => {
-          if (alive.current) goBack();
-        }, 1700);
-        return;
-      }
-      toast(`⚡ ${formatNumber(sats)} sats を送りました`);
-      if (alive.current) goBack();
+      finish(sats);
     } catch (e) {
       setStep(null);
       feedback.error();
@@ -134,119 +203,176 @@ export default function ZapSheet() {
         </Pressable>
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}>
-        {profile && !lightning ? (
-          <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
-            この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
-          </Txt>
-        ) : null}
-
-        <View className="gap-[10px] px-[16px] py-[12px]">
-          {/* お賽銭：賽銭箱の絵と、ご縁の金額の札 */}
-          <View className="flex-row justify-end">
-            <SaisenToggle />
-          </View>
-          {saisen ? (
-            <View className="items-center">
-              <View>
-                <SaisenBox />
-                {thanks ? <SaisenThanks sats={sats} /> : null}
+        {invoices ? (
+          <>
+            {saisen && thanks ? (
+              <View className="items-center pt-[8px]">
+                <View>
+                  <SaisenBox />
+                  <SaisenThanks sats={sats} />
+                </View>
               </View>
-            </View>
-          ) : null}
-          {saisen ? (
-            <View className="flex-row flex-wrap gap-[6px]">
-              {SAISEN_PRESETS.map(({ sats: p, label }) => (
-                <Button
-                  key={p}
-                  label={`${label} ${p}`}
-                  variant={!custom && amount === p ? "selected" : "outline"}
-                  accessibilityState={{ selected: !custom && amount === p }}
-                  onPress={() => {
-                    if (custom || amount !== p) feedback.tap();
-                    setCustom("");
-                    setAmount(p);
-                  }}
-                />
-              ))}
-            </View>
-          ) : null}
-          <View className="flex-row flex-wrap gap-[6px]">
-            {PRESETS.map((p) => (
-              <Button
-                key={p}
-                icon="zap"
-                label={formatNumber(p)}
-                variant={!custom && amount === p ? "selected" : "outline"}
-                accessibilityState={{ selected: !custom && amount === p }}
-                onPress={() => {
-                  // 金額を替えるたびに、カチッ
-                  if (custom || amount !== p) feedback.tap();
-                  setCustom("");
-                  setAmount(p);
-                }}
-              />
-            ))}
-          </View>
-          <TextField
-            value={custom}
-            onChangeText={(t) => setCustom(t.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, ""))}
-            placeholder="ほかの金額（sats）"
-            accessibilityLabel="金額（sats）"
-            keyboardType="number-pad"
-            maxLength={9}
-          />
-          {custom && !sats ? (
-            <Txt tone="hot" className="text-[12px]">
-              1 sats 以上を入れてください
-            </Txt>
-          ) : null}
-          <TextField value={comment} onChangeText={setComment} placeholder="ひとこと（なくても大丈夫）" accessibilityLabel="コメント" />
-        </View>
+            ) : null}
+            <ZapInvoices invoices={invoices} paid={paid} late={late} failed={failed} onRetry={() => setInvoices(null)} />
+          </>
+        ) : (
+          <>
+            {profile && !lightning ? (
+              <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
+                この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
+              </Txt>
+            ) : null}
 
-        {!walletReady ? (
-          <View className="mx-[16px] mb-[10px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] bg-chip px-[12px] py-[10px]">
-            <Icon name="zap" size={16} tone={wallet.status === "error" ? "hot" : "sub"} />
-            <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="flex-1 text-[12px] leading-[18px]">
-              {wallet.status === "loading"
-                ? "ウォレットに接続中…"
-                : wallet.status === "error"
-                  ? `ウォレットにつながりません：${wallet.error ?? ""}`
-                  : "ウォレットがつながっていません。NWC をつなぐと Zap を送れます"}
-            </Txt>
-            {wallet.status !== "loading" ? <Button size="sm" icon="gear" label="設定" onPress={() => router.push({ pathname: "/settings", params: { section: "wallet" } })} /> : null}
-          </View>
-        ) : null}
-        <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">
-          <View className="shrink flex-row items-baseline gap-[6px]">
-            <Txt
-              round
-              tone="accent"
-              className="shrink text-[48px] leading-[54px]"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {formatNumber(sats || 0)}
-            </Txt>
-            <Txt tone="sub" className="text-[13px]">
-              sats
-            </Txt>
-          </View>
-          <Button
-            icon="zap"
-            label={step === "invoice" ? "請求書を取得中…" : step === "pay" ? "支払い中…" : step === "done" ? (saisen ? "納めました" : "送りました") : saisen ? "お賽銭を入れる" : "Zap する"}
-            variant="primary"
-            size="lg"
-            disabled={sending || !recipient}
-            onPress={send}
-          />
-        </View>
-        {walletReady ? (
-          <View className="px-[16px] pt-[10px]">
-            <Txt tone="sub" className="text-[12px] leading-[18px]">
-              {`ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`}
-            </Txt>
-          </View>
-        ) : null}
+            <View className="gap-[10px] px-[16px] py-[12px]">
+              {/* お賽銭：賽銭箱の絵と、ご縁の金額の札 */}
+              <View className="flex-row justify-end">
+                <SaisenToggle />
+              </View>
+              {saisen ? (
+                <View className="items-center">
+                  <View>
+                    <SaisenBox />
+                    {thanks ? <SaisenThanks sats={sats} /> : null}
+                  </View>
+                </View>
+              ) : null}
+              {saisen ? (
+                <View className="flex-row flex-wrap gap-[6px]">
+                  {SAISEN_PRESETS.map(({ sats: p, label }) => (
+                    <Button
+                      key={p}
+                      label={`${label} ${p}`}
+                      variant={!custom && amount === p ? "selected" : "outline"}
+                      accessibilityState={{ selected: !custom && amount === p }}
+                      onPress={() => {
+                        if (custom || amount !== p) feedback.tap();
+                        setCustom("");
+                        setAmount(p);
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              <View className="flex-row flex-wrap gap-[6px]">
+                {PRESETS.map((p) => (
+                  <Button
+                    key={p}
+                    icon="zap"
+                    label={formatNumber(p)}
+                    variant={!custom && amount === p ? "selected" : "outline"}
+                    accessibilityState={{ selected: !custom && amount === p }}
+                    onPress={() => {
+                      // 金額を替えるたびに、カチッ
+                      if (custom || amount !== p) feedback.tap();
+                      setCustom("");
+                      setAmount(p);
+                    }}
+                  />
+                ))}
+              </View>
+              <TextField
+                value={custom}
+                onChangeText={(t) => setCustom(t.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, ""))}
+                placeholder="ほかの金額（sats）"
+                accessibilityLabel="金額（sats）"
+                keyboardType="number-pad"
+                maxLength={9}
+              />
+              {custom && !sats ? (
+                <Txt tone="hot" className="text-[12px]">
+                  1 sats 以上を入れてください
+                </Txt>
+              ) : null}
+              <TextField value={comment} onChangeText={setComment} placeholder="ひとこと（なくても大丈夫）" accessibilityLabel="コメント" />
+              {/* 名前を出さずに送る（NIP-57 の匿名の Zap） */}
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="名前を出さずに送る"
+                accessibilityHint="相手には、だれが送ったかわかりません。ひとことは見えます"
+                accessibilityState={{ checked: anon }}
+                aria-checked={anon}
+                onPress={() => {
+                  feedback.tap();
+                  setAnon((v) => !v);
+                }}
+                className="min-h-[36px] flex-row items-center gap-[12px]"
+              >
+                <View className="flex-1 gap-[2px]">
+                  <Txt className="text-[14px]">名前を出さずに送る</Txt>
+                  <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+                    相手には、だれが送ったかわかりません（ひとことは見えます）
+                  </Txt>
+                </View>
+                <SwitchFace on={anon} />
+              </Pressable>
+            </View>
+
+            {!walletReady ? (
+              <View className="mx-[16px] mb-[10px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] bg-chip px-[12px] py-[10px]">
+                <Icon name="zap" size={16} tone={wallet.status === "error" ? "hot" : "sub"} />
+                <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="flex-1 text-[12px] leading-[18px]">
+                  {wallet.status === "loading"
+                    ? "ウォレットに接続中…"
+                    : wallet.status === "error"
+                      ? `ウォレットにつながりません：${wallet.error ?? ""}。請求書を作って、ウォレットのアプリで払うこともできます`
+                      : "ウォレットをつないでいません。請求書を作って、ウォレットのアプリで払えます"}
+                </Txt>
+                {wallet.status !== "loading" ? (
+                  <Button size="sm" icon="gear" label="つなぐ" onPress={() => router.push({ pathname: "/settings", params: { section: "wallet" } })} />
+                ) : null}
+              </View>
+            ) : null}
+            <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">
+              <View className="shrink flex-row items-baseline gap-[6px]">
+                <Txt round tone="accent" className="shrink text-[48px] leading-[54px]" numberOfLines={1} adjustsFontSizeToFit>
+                  {formatNumber(sats || 0)}
+                </Txt>
+                <Txt tone="sub" className="text-[13px]">
+                  sats
+                </Txt>
+              </View>
+              <Button
+                icon="zap"
+                label={
+                  step === "invoice"
+                    ? "請求書を取得中…"
+                    : step === "pay"
+                      ? "支払い中…"
+                      : step === "done"
+                        ? saisen
+                          ? "納めました"
+                          : "送りました"
+                        : saisen
+                          ? "お賽銭を入れる"
+                          : "Zap する"
+                }
+                variant="primary"
+                size="lg"
+                disabled={sending || !recipient}
+                onPress={send}
+              />
+            </View>
+            {walletReady ? (
+              <View className="flex-row flex-wrap items-center justify-between gap-[8px] px-[16px] pt-[10px]">
+                <Txt tone="sub" className="shrink text-[12px] leading-[18px]">
+                  {`ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`}
+                </Txt>
+                {/* つないだウォレットのほかで払うとき（請求書を受け取って、ほかのウォレットのアプリで払う） */}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="ほかのウォレットで払う（請求書を作る）"
+                  hitSlop={8}
+                  disabled={sending}
+                  onPress={() => void makeInvoices()}
+                >
+                  <Txt tone="accent" className="text-[12px] font-bold">
+                    ほかのウォレットで払う
+                  </Txt>
+                </Pressable>
+              </View>
+            ) : null}
+          </>
+        )}
       </ScrollView>
       {/* iPhone ではこの画面がシートになるので、知らせをこの中にも置く（hostStack.ts） */}
       <ScreenOverlays />

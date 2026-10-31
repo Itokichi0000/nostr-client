@@ -12,6 +12,8 @@ export type ZapInfo = {
   eventId?: string;
   /** 中の Zap リクエストの id（同じリクエストを包み直した受領を 2 回数えないため） */
   requestId: string;
+  /** 名前を出さない Zap（リクエストに ["anon"]。sender は使い捨ての鍵で、送った人ではない） */
+  anon: boolean;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -62,5 +64,6 @@ export function readZapReceipt(event: NDKEvent): ZapInfo | null {
     comment: typeof request.content === "string" && request.content.trim() ? request.content.trim() : undefined,
     eventId: recE,
     requestId: request.id,
+    anon: request.tags.some((t) => Array.isArray(t) && t[0] === "anon"),
   };
 }
