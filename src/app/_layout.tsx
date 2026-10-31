@@ -31,6 +31,8 @@ import { THEMES } from "@/theme/themes";
 // Amethyst・アカウントと安全：プライバシーロックの覆いと、使わないリレー（NIP-51 kind 10006）をつなぐ前の判断に足す
 import { PrivacyLock } from "@/components/privacy/PrivacyLock";
 import "@/nostr/blockedRelays";
+// 細かい動き：パソコンでアイコンだけのボタンにマウスを乗せると、説明（title）を出す
+import "@/lib/webTitles";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

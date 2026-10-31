@@ -1,6 +1,7 @@
 // スマホのメニュー（下の「メニュー」タブ）。機能を分けて一覧で並べる（自分のプロフィール・編集・QR コード・設定は「マイページ」タブ）。
 // 行ごとに色の違うアイコン・名前・ひとことの説明を出し、名前だけでわからない機能（星座など）も見分けられるようにする
-import { router } from "expo-router";
+import { router, useScrollToTop } from "expo-router";
+import { useRef } from "react";
 import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -14,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
 import { MENU_SECTIONS } from "./menuItems";
+import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 
 /** 色の地に白い線のアイコン（iPhone の設定と同じ見せ方。機能ごとに色を変えて見分けやすくする） */
 function IconBadge({ icon, color }: { icon: IconName; color: string }) {
@@ -122,8 +124,12 @@ function AccountRow() {
 export function MenuHome({ pubkey }: { pubkey: string }) {
   const canSign = useCanSign();
   const footprints = useNewFootprints(pubkey);
+  // 下のメニューの「メニュー」をもう一度押したら先頭へ（パソコンの左のメニューも）
+  const scrollRef = useRef<ScrollView>(null);
+  useScrollToTop(scrollRef);
+  useScrollTopSignal(() => scrollRef.current?.scrollTo({ y: 0, animated: true }));
   return (
-    <ScrollView className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 20 }}>
+    <ScrollView ref={scrollRef} className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 20 }}>
       <SignerBanner />
       {MENU_SECTIONS.map((section) => (
         <Section key={section.title} title={section.title}>

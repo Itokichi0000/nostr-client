@@ -28,6 +28,9 @@ import { forgetReminders } from "./reminders";
 import { forgetScheduled } from "./schedule";
 import { forgetStories } from "./stories";
 import { disconnectWallet } from "./wallet";
+// 細かい動き：開いた投稿・フィードごとの読んでいた位置（このあいだだけ覚えているもの）
+import { forgetFeedPositions } from "@/lib/feedPositions";
+import { forgetNoteMemory } from "@/lib/noteMemory";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -52,6 +55,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetDraftSync(pubkey);
   // 投稿画面の @ の候補に先に出す「最近やりとりした人」（lib/mentionHistory.ts）
   forgetMentioned(pubkey);
+  forgetNoteMemory();
+  forgetFeedPositions();
   try {
     kv.removeItem(articleDraftKey(pubkey));
   } catch {}

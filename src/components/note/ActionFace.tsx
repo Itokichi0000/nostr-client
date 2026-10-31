@@ -11,6 +11,8 @@ import { withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "../icons/Icon";
 import { Bump } from "../motion";
 import { Txt } from "../Txt";
+// 細かい動き：数が変わったら、数の字がふわっと入れ替わる
+import { RollingCount } from "./RollingCount";
 
 type Props = {
   look: ActionStyleId;
@@ -137,9 +139,11 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
         <Bump on={bump}>{glyph ?? <Icon name={icon} size={18} color={c} weight={active ? 2.3 : 1.9} />}</Bump>
       </View>
       {count ? (
-        <Txt className="text-[12.5px] font-bold" style={{ color: c, marginLeft: -3 }}>
-          {count}
-        </Txt>
+        <RollingCount value={count}>
+          <Txt className="text-[12.5px] font-bold" style={{ color: c, marginLeft: -3 }}>
+            {count}
+          </Txt>
+        </RollingCount>
       ) : null}
     </View>
   );
@@ -147,9 +151,11 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
 
 function Count({ text, color }: { text: string; color: string }) {
   return (
-    <Txt className="text-[12.5px] font-bold" style={{ color }} numberOfLines={1}>
-      {text}
-    </Txt>
+    <RollingCount value={text}>
+      <Txt className="text-[12.5px] font-bold" style={{ color }} numberOfLines={1}>
+        {text}
+      </Txt>
+    </RollingCount>
   );
 }
 
@@ -184,9 +190,11 @@ function Candy({ kind, icon, glyph, count, on, lit, bump }: { kind: ActionKind; 
           className="absolute h-[18px] items-center justify-center rounded-full border border-line bg-panel px-[5px]"
           style={{ top: -6, left: 24, minWidth: 18 }}
         >
-          <Txt className="text-[11px] font-bold" style={{ color: kind === "more" ? colors.sub : c }} numberOfLines={1}>
-            {count}
-          </Txt>
+          <RollingCount value={count}>
+            <Txt className="text-[11px] font-bold" style={{ color: kind === "more" ? colors.sub : c }} numberOfLines={1}>
+              {count}
+            </Txt>
+          </RollingCount>
         </View>
       ) : null}
     </View>

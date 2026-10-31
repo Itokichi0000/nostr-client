@@ -131,6 +131,12 @@ function serve() {
       fs.createReadStream(file).pipe(res);
       return;
     }
+    // 細かい動き・見る：読めない画像（予備の URL を試す確認。いつも 404）
+    if (pathname.startsWith("/e2e-missing/")) {
+      res.writeHead(404, { "access-control-allow-origin": "*" });
+      res.end();
+      return;
+    }
     // 投稿に入れる画像（アプリのアイコンを使う）
     if (pathname.startsWith("/e2e/")) {
       res.writeHead(200, { "content-type": "image/png" });
@@ -8871,6 +8877,411 @@ test("Amethyst・細かい動き（書く）：下書きは左へはらって消
   await until(async () => (await page.getByLabel(/^下書き：はらって消す下書き ux2/).filter({ visible: true }).count()) === 0, "消したあとも一覧に残る");
   await page.getByRole("button", { name: "元に戻す" }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByLabel(/^下書き：はらって消す下書き ux2/).filter({ visible: true }).count()) > 0, "「元に戻す」で下書きが戻らない");
+  return page;
+});
+
+// ─── 細かい動き・見る（投稿・一覧・スレッド・写真・DM の見え方） ───────────────
+
+/** いちばん上に見えている、頭が pattern の文（「位置の確認 12」など）。見出しの下に隠れているものは数えない（その点にいちばん上に描かれているか） */
+async function topVisible(page, pattern) {
+  return page.evaluate((src) => {
+    const re = new RegExp(src);
+    const els = [...document.querySelectorAll("div")].filter((d) => re.test(d.textContent ?? "") && d.children.length === 0);
+    const shown = els
+      .map((d) => ({ d, t: d.textContent.match(re)[0], r: d.getBoundingClientRect() }))
+      .filter(({ d, r }) => {
+        if (r.height <= 0 || r.top < 0 || r.bottom > innerHeight) return false;
+        const hit = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + r.height / 2);
+        return !!hit && (hit === d || d.contains(hit) || hit.contains(d));
+      });
+    shown.sort((a, b) => a.r.top - b.r.top);
+    return shown[0]?.t ?? null;
+  }, pattern.source);
+}
+
+test("細かい動き・見る：失敗の知らせに「もう一度」があり、押すと同じ操作をやり直せる。あとから来た知らせでエラーを消さず、積んで出す", async () => {
+  const me = user("e2e-ux1-retry-me");
+  const author = user("e2e-ux1-retry-author");
+  await profile(author);
+  const target = await note(author, "もう一度の確認の投稿です", 60);
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "もう一度の確認の投稿です"), "投稿が出ない", 15_000);
+  // はじめの 1 回だけ、署名を失敗させる（拡張機能が断ったときのまね）
+  await page.evaluate(() => {
+    const orig = window.nostr.signEvent;
+    let n = 0;
+    window.nostr.signEvent = (e) => (n++ === 0 ? Promise.reject(new Error("テストの失敗：署名できませんでした")) : orig(e));
+  });
+  await noteMenuItem(page, "ブックマーク");
+  await until(() => visible(page, /テストの失敗/), "署名が失敗しても、知らせが出ない");
+  const retry = page.getByRole("button", { name: "もう一度", exact: true }).filter({ visible: true });
+  await until(async () => (await retry.count()) > 0, "失敗の知らせに「もう一度」がない");
+  // あとから来たふつうの知らせで、エラーの知らせを消さない（積んで出す）
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  await page.getByText("共有・コピー", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("本文をコピー", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "本文をコピーしました"), "コピーの知らせが出ない");
+  if (!(await visible(page, /テストの失敗/))) throw new Error("あとから来た知らせで、エラーの知らせが消えた");
+  await shotIf(page, "ux1-toasts");
+  await retry.first().click();
+  await until(() => visible(page, "ブックマークしました"), "「もう一度」で、ブックマークし直せない");
+  await until(
+    async () => (await query({ kinds: [10003], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === target.id)),
+    "やり直したブックマークがリレーに届かない",
+  );
+  return page;
+});
+
+test("細かい動き・見る：「もっと見る」・閲覧注意を開いたまま、下まで読んで戻っても閉じない。「閉じる」はその投稿の頭へ戻ってからたたむ", async () => {
+  const me = user("e2e-ux1-expand-me");
+  const author = user("e2e-ux1-expand-author");
+  await profile(author);
+  await contacts(me, [author]);
+  for (let i = 0; i < 16; i++) await note(author, `うめる投稿 ${i} ` + "つづきの文です。".repeat(3), 600 + i * 30);
+  const lines = Array.from({ length: 40 }, (_, i) => `${i + 1} 行目のながい文です`).join("\n");
+  await publish(author, { kind: 1, created_at: now() - 120, content: "閲覧注意の中身のひみつ", tags: [["content-warning", "ネタバレ"]] });
+  await note(author, `はじまりの行です\n${lines}\nおわりの行です`, 60);
+  // 長い投稿の上にも投稿がある（いちばん上の投稿でなくても、頭へ戻る）
+  await note(author, "いちばん新しい短い投稿", 30);
+  const page = await open(me);
+  await until(() => visible(page, "はじまりの行です"), "長い投稿が出ない", 15_000);
+  if (await visible(page, "おわりの行です")) throw new Error("長い投稿がはじめから開いている");
+  await page.getByLabel("続きを読む", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "おわりの行です"), "「もっと見る」で開かない");
+  await page.getByLabel(/^閲覧注意：ネタバレ。タップで表示/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "閲覧注意の中身のひみつ"), "閲覧注意を開けない");
+  // 下まで読んで（行が使い回される）、先頭へ戻る
+  await page.mouse.move(195, 500);
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.wheel(0, 900);
+    await sleep(250);
+  }
+  await until(() => visible(page, /うめる投稿 1[0-5]/), "下まで読めない");
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, -900);
+    await sleep(200);
+  }
+  await until(() => visible(page, "はじまりの行です"), "先頭へ戻れない");
+  await sleep(600);
+  if (!(await visible(page, "おわりの行です"))) throw new Error("下まで読んで戻ったら、「もっと見る」で開いた投稿が閉じていた");
+  if (!(await visible(page, "閲覧注意の中身のひみつ"))) throw new Error("下まで読んで戻ったら、閲覧注意が閉じていた");
+  await shotIf(page, "ux1-expanded");
+  // 長い投稿の下のほうで「閉じる」：投稿の頭まで戻ってからたたむ（下の投稿へ飛ばない）
+  const fold = page.getByLabel("たたむ", { exact: true }).filter({ visible: true }).first();
+  await fold.scrollIntoViewIfNeeded();
+  await sleep(400);
+  const headY = () =>
+    page.evaluate(() => [...document.querySelectorAll("div")].find((d) => (d.textContent ?? "").startsWith("はじまりの行です") && d.children.length === 0)?.getBoundingClientRect().top ?? null);
+  const before = await headY();
+  if (before === null || before > 0) throw new Error(`「閉じる」が見えるところで、投稿の頭が画面の中に残っている（確認のしかたを直す：${before}）`);
+  await fold.click();
+  await until(async () => {
+    const y = await headY();
+    return y !== null && y >= -2 && y < 844 * 0.6;
+  }, "「閉じる」で、投稿の頭まで戻らない");
+  if (await visible(page, "おわりの行です")) throw new Error("「閉じる」でたたまれない");
+  return page;
+});
+
+test("細かい動き・見る：読めない画像は、予備の URL（imeta の fallback）と、自分の Blossom サーバーのハッシュ（x）の順に試して出す", async () => {
+  const me = user("e2e-ux1-fallback-me");
+  const author = user("e2e-ux1-fallback-author");
+  await profile(author);
+  const missingA = `${BASE}/e2e-missing/a.png`;
+  const backup = `${BASE}/e2e/icon-192.png`;
+  const a = await publish(author, {
+    kind: 1,
+    created_at: now() - 120,
+    content: `予備の URL の写真 ${missingA}`,
+    tags: [["imeta", `url ${missingA}`, "m image/png", `fallback ${backup}`]],
+  });
+  // ハッシュ（x）だけがあり、自分の Blossom サーバー（kind 10063）に同じ中身が置いてある
+  const bytes = fs.readFileSync(path.join(ROOT, "assets/icon/icon-512.png"));
+  const hash = bytesToHex(sha256(new Uint8Array(bytes)));
+  blobs.set(hash, bytes);
+  await publish(me, { kind: 10063, tags: [["server", `${BASE}/blossom`]] });
+  const missingB = `${BASE}/e2e-missing/b.png`;
+  const b = await publish(author, {
+    kind: 1,
+    created_at: now() - 60,
+    content: `ハッシュの写真 ${missingB}`,
+    tags: [["imeta", `url ${missingB}`, "m image/png", `x ${hash}`]],
+  });
+  const page = await open(me);
+  const loaded = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].some((i) => i.complete && i.naturalWidth > 0), sel);
+  await page.goto(`${BASE}/thread/${a.id}`);
+  await until(() => loaded(`img[src="${backup}"]`), "元の URL が読めないとき、予備の URL（fallback）の画像が出ない", 15_000);
+  if (await visible(page, /画像を読み込めませんでした/)) throw new Error("予備の URL で出せたのに「読み込めませんでした」が出ている");
+  await page.goto(`${BASE}/thread/${b.id}`);
+  await until(() => loaded(`img[src^="${BASE}/blossom/${hash}"]`), "元の URL が読めないとき、自分の Blossom サーバーのハッシュの画像が出ない", 15_000);
+  return page;
+});
+
+test("細かい動き・見る：ホームのフィードを切り替えて戻ると、読んでいた位置に戻る。下まで読むと「先頭へ戻る」が出て、ホームのタブをもう一度押しても先頭へ", async () => {
+  const me = user("e2e-ux1-pos-me");
+  const friend = user("e2e-ux1-pos-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  for (let i = 0; i < 30; i++) await note(friend, `位置の確認 ${i} ` + "長めの本文です。".repeat(1 + (i % 3)), 60 * (31 - i));
+  const page = await open(me);
+  await until(() => visible(page, /^位置の確認 29/), "投稿が出ない", 15_000);
+  await page.mouse.move(195, 500);
+  await page.mouse.wheel(0, 1800);
+  await sleep(1200);
+  const before = await topVisible(page, /^位置の確認 \d+/);
+  if (!before || before === "位置の確認 29") throw new Error(`下へ読めていない（${before}）`);
+  // 下まで読むと、左下に「先頭へ戻る」
+  await until(async () => (await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).count()) > 0, "下まで読んでも「先頭へ戻る」が出ない");
+  // 日本語のフィードへ切り替えて、フォローへ戻る
+  await page.getByRole("tab", { name: "日本語", exact: true }).click();
+  await sleep(1500);
+  await page.getByRole("tab", { name: "フォロー", exact: true }).click();
+  await until(async () => {
+    const top = await topVisible(page, /^位置の確認 \d+/);
+    if (!top) return false;
+    const n = Number(top.split(" ")[1]);
+    return Math.abs(n - Number(before.split(" ")[1])) <= 2;
+  }, `フィードを切り替えて戻っても、読んでいた位置（${before}）に戻らない`, 15_000);
+  // 「先頭へ戻る」で先頭へ
+  await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29", "「先頭へ戻る」で先頭へ戻らない");
+  // ホームのタブをもう一度押しても、先頭へ（先頭へ戻る動きが終わってから読み進める）
+  await sleep(1200);
+  await page.mouse.move(195, 500);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 600);
+    await sleep(300);
+  }
+  await sleep(800);
+  if ((await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29") throw new Error("下へ読めていない");
+  await page.getByRole("tab", { name: "ホーム", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29", "ホームのタブをもう一度押しても、先頭へ戻らない");
+  // 重ねて開いた画面（その人のプロフィール）でも、下まで読むと「先頭へ戻る」
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await until(() => visible(page, /^位置の確認 29/), "プロフィールに投稿が出ない", 15_000);
+  await page.mouse.move(195, 600);
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, 900);
+    await sleep(300);
+  }
+  await until(async () => (await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).count()) > 0, "プロフィールで下まで読んでも「先頭へ戻る」が出ない");
+  await shotIf(page, "ux1-scrolltop");
+  return page;
+});
+
+test("細かい動き・見る：スレッドの返信のかたまりをたたむ・開く（＋N 件の返信）、深い返信にも線、主役の数（リポスト 1）を押すと反応した人のそのタブ", async () => {
+  const me = user("e2e-ux1-thread-me");
+  const [author, a, b, c] = ["e2e-ux1-thread-author", "e2e-ux1-thread-a", "e2e-ux1-thread-b", "e2e-ux1-thread-c"].map(user);
+  for (const p of [author, a, b, c]) await profile(p);
+  const root = await note(author, "スレッドの元の投稿です", 600);
+  const reply = (u, parent, text, ago) =>
+    publish(u, {
+      kind: 1,
+      created_at: now() - ago,
+      content: text,
+      tags: [["e", root.id, "", "root"], ...(parent.id === root.id ? [] : [["e", parent.id, "", "reply"]]), ["p", parent.pubkey]],
+    });
+  const r1 = await reply(a, root, "かたまりの頭の返信", 500);
+  const r1a = await reply(b, r1, "たたまれる返信その一", 400);
+  await reply(c, r1, "たたまれる返信その二", 350);
+  // 深い返信（4 段より下）
+  let parent = r1a;
+  for (let d = 0; d < 4; d++) parent = await reply(d % 2 ? b : c, parent, `深い返信 ${d + 3} 段目`, 300 - d * 10);
+  await reply(c, root, "べつの返信", 200);
+  await publish(b, { kind: 6, content: "", tags: [["e", root.id], ["p", author.pk]] });
+  await publish(c, { kind: 7, content: "+", tags: [["e", root.id], ["p", author.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "たたまれる返信その二"), "返信が出ない", 15_000);
+  await until(() => visible(page, "深い返信 6 段目"), "深い返信が出ない");
+  // 深い返信の左には、深さの数だけ線が並ぶ（4 段より深くても見分けられる）
+  const lines = await page.evaluate(() => {
+    const el = [...document.querySelectorAll("div")].find((d) => d.textContent === "深い返信 6 段目" && d.children.length === 0);
+    let row = el;
+    // 行の入れもの（字下げの付いたもの）まで上がる
+    while (row && !(parseFloat(getComputedStyle(row).paddingLeft) > 30)) row = row.parentElement;
+    if (!row) return 0;
+    return [...row.children].filter((ch) => getComputedStyle(ch).position === "absolute" && ch.getBoundingClientRect().width <= 3 && ch.getBoundingClientRect().height > 20).length;
+  });
+  if (lines < 5) throw new Error(`深い返信の左の線が深さの数だけない（${lines} 本）`);
+  await shotIf(page, "ux1-thread");
+  await page.getByRole("button", { name: /^返信 \d+ 件をたたむ$/ }).filter({ visible: true }).first().click();
+  await page.mouse.move(2, 420);
+  await until(async () => !(await visible(page, "たたまれる返信その二")), "たたんでも返信が隠れない");
+  if (!(await visible(page, "かたまりの頭の返信"))) throw new Error("たたんだ返信そのものまで隠れた");
+  if (!(await visible(page, "べつの返信"))) throw new Error("ほかのかたまりの返信まで隠れた");
+  const open7 = page.getByRole("button", { name: /^\d+ 件の返信を開く$/ }).filter({ visible: true }).first();
+  if (!/＋\d+ 件の返信/.test((await open7.textContent()) ?? "")) throw new Error("たたんだところに「＋N 件の返信」が出ない");
+  await open7.click();
+  await until(() => visible(page, "たたまれる返信その二"), "「＋N 件の返信」で開かない");
+  await page.getByRole("button", { name: /^返信 \d+ 件をたたむ$/ }).filter({ visible: true }).first().click();
+  // たたんで行が縮むと、マウスの下に名前が来てプロフィールのカードが出ることがある（パソコン）。マウスをよける
+  await page.mouse.move(2, 420);
+  await sleep(600);
+  await shotIf(page, "ux1-thread-folded");
+  await page.getByRole("button", { name: /^\d+ 件の返信を開く$/ }).filter({ visible: true }).first().click();
+  await page.mouse.move(195, 300);
+  await page.mouse.wheel(0, -3000);
+  await sleep(500);
+  // 主役の数の並びを押すと、反応した人の画面のそのタブ
+  await until(async () => (await page.getByRole("link", { name: /^リポスト 1。/ }).count()) > 0, "主役の数の並びに「リポスト 1」が出ない");
+  await page.getByRole("link", { name: /^リポスト 1。/ }).first().click();
+  await until(() => page.url().includes(`/reactions/${root.id}`) && page.url().includes("tab=repost"), "「リポスト 1」を押しても、反応した人のリポストのタブが開かない");
+  await until(() => visible(page, "e2e-ux1-thread-b"), "リポストのタブに、リポストした人が出ない");
+  if (await visible(page, "e2e-ux1-thread-c")) throw new Error("リポストのタブに、いいねした人が出ている（はじめのタブがいいねのまま）");
+  return page;
+});
+
+test("細かい動き・見る：数が変わると数の字が入れ替わる動き。時刻を押すと正確な日時、去年より前の投稿は年も出す", async () => {
+  const me = user("e2e-ux1-count-me");
+  const author = user("e2e-ux1-count-author");
+  const fan = user("e2e-ux1-count-fan");
+  await Promise.all([profile(author), profile(fan)]);
+  const target = await note(author, "数が変わる投稿です", 120);
+  await publish(fan, { kind: 7, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  const old = await note(author, "去年より前の投稿です", 400 * 86400);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const react = page.getByLabel(/^リアクション 1件/).filter({ visible: true }).first();
+  await until(async () => (await react.count()) > 0, "リアクションの数が出ない", 15_000);
+  await page.evaluate(() => {
+    window.__rolled = 0;
+    const hit = (n) => n.nodeType === 1 && (n.matches?.('[data-testid="rolling-count"]') || n.querySelector?.('[data-testid="rolling-count"]'));
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        if (m.type === "attributes" && hit(m.target)) window.__rolled++;
+        for (const n of m.addedNodes) if (hit(n)) window.__rolled++;
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-testid"] });
+  });
+  // ＋ の長押しで ❤️ を送る → 数が 1 → 2 に変わり、数の字が入れ替わる
+  await react.click({ delay: 800 });
+  await until(async () => (await page.getByLabel(/^リアクション 2件/).count()) > 0, "長押しで送っても、数が 2 にならない");
+  await until(() => page.evaluate(() => window.__rolled > 0), "数が変わっても、数の字が入れ替わる動きがない");
+  // 時刻：去年より前は年も出し、押すと正確な日時
+  await page.goto(`${BASE}/user/${author.pk}`);
+  await until(() => visible(page, "去年より前の投稿です"), "古い投稿が出ない", 15_000);
+  const full = await page.evaluate((at) => {
+    const d = new Date(at * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return { rel: `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`, full: `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` };
+  }, old.created_at);
+  await until(() => visible(page, full.rel), `去年より前の投稿の時刻に年が出ない（${full.rel}）`);
+  await page.getByText(full.rel, { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, full.full), `時刻を押しても、正確な日時（${full.full}）にならない`);
+  await shotIf(page, "ux1-time");
+  if (!page.url().includes(`/user/${author.pk}`)) throw new Error("時刻を押したら、投稿が開いた（時刻だけを変えるはず）");
+  return page;
+});
+
+test("細かい動き・見る：写真の全画面で、写真を押すと上下のボタンを隠す・出す、説明（ALT）を下に出す、画像をコピー", async () => {
+  const me = user("e2e-ux1-viewer-me");
+  const author = user("e2e-ux1-viewer-author");
+  await profile(author);
+  const url = `${BASE}/e2e/icon-512.png`;
+  const target = await publish(author, { kind: 1, created_at: now() - 60, content: `夕焼けの写真 ${url}`, tags: [["imeta", `url ${url}`, "m image/png", "alt 丘の上の夕焼け"]] });
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await page.getByLabel(/^画像：丘の上の夕焼け/).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("画像の説明：丘の上の夕焼け").count()) > 0, "全画面に説明（ALT）が出ない");
+  const chrome = () =>
+    page.evaluate(() => {
+      const b = [...document.querySelectorAll('[aria-label="閉じる"]')].pop();
+      let o = 1;
+      for (let el = b; el; el = el.parentElement) o *= Number(getComputedStyle(el).opacity);
+      return o;
+    });
+  await sleep(600);
+  if ((await chrome()) < 0.9) throw new Error("開いたときに上下のボタンが見えていない");
+  const vp = page.viewportSize();
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  await shotIf(page, "ux1-viewer");
+  await until(async () => (await chrome()) < 0.1, "写真を押しても、上下のボタンが隠れない", 3000);
+  await shotIf(page, "ux1-viewer-bare");
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  await until(async () => (await chrome()) > 0.9, "もう一度押しても、上下のボタンが出ない", 3000);
+  await page.getByLabel("画像をコピー（長押しで URL をコピー）").click();
+  await until(() => visible(page, "画像をコピーしました"), "画像をコピーできない");
+  const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
+  if (!types.includes("image/png")) throw new Error(`クリップボードに画像が入っていない（${types.join(",")}）`);
+  return page;
+});
+
+test("細かい動き・見る：DM の絵文字だけのメッセージは吹き出しなしで大きく出る。書きかけの下書きは DM の一覧に「下書き：…」", async () => {
+  const me = user("e2e-ux1-dm-me");
+  const friend = user("e2e-ux1-dm-friend");
+  await profile(friend);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "ふつうの文です"));
+  await sleep(1100);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "🎉"));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ふつうの文です"), "DM が出ない", 15_000);
+  const jumbo = page.getByTestId("dm-jumbo").filter({ visible: true });
+  await until(async () => (await jumbo.count()) > 0, "絵文字だけのメッセージが大きく出ない");
+  const size = await jumbo.first().evaluate((el) => parseFloat(getComputedStyle(el.querySelector("div") ?? el).fontSize));
+  if (!(size >= 40)) throw new Error(`絵文字だけのメッセージの字が大きくない（${size}px）`);
+  const bg = await jumbo.first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) throw new Error(`絵文字だけのメッセージに吹き出しの地がある（${bg}）`);
+  await shotIf(page, "ux1-dm-jumbo");
+  // 書きかけて一覧へ戻ると「下書き：…」
+  await page.getByLabel("メッセージ", { exact: true }).fill("書きかけのことばです");
+  await sleep(600);
+  await goInApp(page, "/dm");
+  await until(() => visible(page, "下書き："), "DM の一覧に「下書き：」が出ない");
+  await until(() => visible(page, /書きかけのことばです/), "DM の一覧に下書きの文が出ない");
+  await shotIf(page, "ux1-dm-draft");
+  return page;
+});
+
+test("細かい動き・見る：投稿の請求書のカードに期限（あと何分・期限切れ）、コピー・QR コード。期限切れは払えない", async () => {
+  const me = user("e2e-ux1-invoice-me");
+  const author = user("e2e-ux1-invoice-author");
+  await profile(author);
+  const fresh = fakeBolt11(500, now() - 60);
+  const stale = fakeBolt11(2100, now() - 7200);
+  const target = await note(author, `払ってください ${fresh}\n古い請求書 lightning:${stale}`, 30);
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, /^あと \d+ 分$/), "請求書に期限（あと何分）が出ない", 15_000);
+  await until(() => visible(page, "期限切れ"), "期限の過ぎた請求書に「期限切れ」が出ない");
+  await shotIf(page, "ux1-invoice");
+  if (!(await page.getByRole("button", { name: "期限切れ" }).first().isDisabled().catch(() => false))) {
+    const aria = await page.getByRole("button", { name: "期限切れ" }).first().getAttribute("aria-disabled");
+    if (aria !== "true") throw new Error("期限切れの請求書の「払う」が押せる");
+  }
+  await page.getByLabel("請求書をコピー").filter({ visible: true }).first().click();
+  await until(async () => (await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")) === fresh, "請求書をコピーできない");
+  await page.getByLabel("請求書の QR コードを出す").filter({ visible: true }).first().click();
+  await until(() => visible(page, "500 sats の請求書"), "QR コードのシートが開かない");
+  return page;
+});
+
+test("細かい動き・見る：パソコンで名前・アイコンにマウスを乗せると小さなプロフィールのカード、離れると消える。アイコンだけのボタンに説明（title）", async () => {
+  const me = user("e2e-ux1-hover-me");
+  const friend = user("e2e-ux1-hover-friend");
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "e2e-ux1-hover-friend", about: "丘の上でのろしを上げています" }) });
+  await contacts(me, [friend]);
+  await note(friend, "マウスを乗せる確認の投稿", 60);
+  const page = await open(me, { width: 1280, height: 820 });
+  await until(() => visible(page, "マウスを乗せる確認の投稿"), "投稿が出ない", 15_000);
+  const name = page.getByRole("link", { name: "e2e-ux1-hover-friend", exact: true }).filter({ visible: true }).first();
+  await name.hover();
+  const card = page.getByTestId("hover-profile-card");
+  await until(async () => (await card.filter({ visible: true }).count()) > 0, "名前にマウスを乗せても、プロフィールのカードが出ない");
+  if (!(await card.first().textContent()).includes("丘の上でのろしを上げています")) throw new Error("カードに自己紹介が出ない");
+  if ((await card.first().getByRole("button", { name: /にメッセージ$/ }).count()) === 0) throw new Error("カードにメッセージのボタンがない");
+  await shotIf(page, "ux1-hovercard");
+  await page.mouse.move(1270, 810);
+  await until(async () => (await card.filter({ visible: true }).count()) === 0, "マウスを離しても、カードが消えない");
+  // アイコンだけのボタン（投稿の「その他の操作」）に乗せると、説明が title に入る
+  const more = page.getByLabel("その他の操作").filter({ visible: true }).first();
+  await more.hover();
+  await until(async () => (await more.getAttribute("title")) === "その他の操作", "アイコンだけのボタンに説明（title）が付かない");
   return page;
 });
 

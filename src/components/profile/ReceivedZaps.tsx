@@ -1,6 +1,6 @@
 // プロフィールの「Zap」タブ：その人がもらった Zap を新しい順に（金額・送った人・ひとこと）。読むのは nostr/receivedZaps.ts
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, type ReactElement } from "react";
 import { View } from "react-native";
@@ -15,6 +15,7 @@ import { displayName, formatNumber, relativeTime } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useReceivedZaps, type ReceivedZap } from "@/nostr/receivedZaps";
+import { useListScrollTop } from "@/hooks/useListScrollTop";
 
 function ZapRow({ zap }: { zap: ReceivedZap }) {
   const profile = useProfileValue(zap.anon ? undefined : zap.sender);
@@ -74,10 +75,13 @@ export function ReceivedZaps({ pubkey, header }: { pubkey: string; header: React
   // ミュートした人からの Zap は出さない（名前を出さない Zap はだれのものかわからないので出す）
   const shown = useMemo(() => zaps.filter((z) => z.anon || !muted.has(z.sender)), [zaps, muted]);
   const total = shown.reduce((n, z) => n + z.sats, 0);
+  // タブをもう一度押したら先頭へ（細かい動き）
+  const listRef = useListScrollTop<FlashListRef<ReceivedZap>>();
   return (
     <View className="flex-1">
       <ListGuard>
         <FlashList
+          ref={listRef}
           maxItemsInRecyclePool={RECYCLE_POOL}
           data={shown}
           keyExtractor={(z) => z.id}

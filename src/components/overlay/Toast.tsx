@@ -1,4 +1,6 @@
-// 操作の結果を端末の出力のように数秒だけ出す（「> 投稿しました_」）。どこからでも toast() で出す
+// 操作の結果を端末の出力のように数秒だけ出す（「> 投稿しました_」）。どこからでも toast() で出す。
+// 知らせは積み重ねて出す（Amethyst も知らせを上書きせずに並べる：ToastManager.kt）。エラーと、ボタンのある知らせは、
+// あとから来たふつうの知らせで消さない（Zap の「送っています…」のすぐあとのエラーが、別の知らせで消えていた）
 import { usePathname } from "expo-router";
 import { useEffect } from "react";
 import { Pressable, View } from "react-native";
@@ -15,12 +17,17 @@ import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 import { useTopHost } from "./hostStack";
 
-/** 知らせの右に出すボタン（「取り消す」など） */
+/** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
 type ToastAction = { label: string; onPress: () => void };
-type ToastState = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number } | null;
+type ToastItem = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number };
 
-const useToast = create<{ toast: ToastState }>()(() => ({ toast: null }));
+/** 出している知らせ（古いものが先）。同時に出すのは MAX_SHOWN まで */
+const useToast = create<{ toasts: ToastItem[] }>()(() => ({ toasts: [] }));
 let seq = 0;
+const MAX_SHOWN = 3;
+
+/** あとから来た知らせで消さないもの（エラー・ボタンのあるもの） */
+const sticky = (t: ToastItem) => t.tone === "error" || !!t.action;
 
 /** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
 export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number }) {
@@ -28,14 +35,28 @@ export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action
   // アプリの口調（設定）。表にある文だけを変える（lib/tone.ts）
   const shown = say(text);
   const action = opts?.action ? { ...opts.action, label: say(opts.action.label) } : undefined;
-  useToast.setState({ toast: { id: seq, text: shown, tone, action, ms: opts?.ms } });
+  const item: ToastItem = { id: seq, text: shown, tone, action, ms: opts?.ms };
+  useToast.setState((s) => {
+    // 同じ文の知らせは出し直す（並べない）。ふつうの知らせは、前のふつうの知らせと入れ替える（エラー・ボタンのあるものは残す）
+    let next = s.toasts.filter((t) => !(t.text === item.text && t.tone === item.tone) && (sticky(t) || sticky(item)));
+    next = [...next, item];
+    // 多すぎるときは、古いふつうの知らせから、なければ古いものから外す
+    while (next.length > MAX_SHOWN) {
+      const plain = next.findIndex((t) => !sticky(t));
+      next.splice(plain >= 0 && plain < next.length - 1 ? plain : 0, 1);
+    }
+    return { toasts: next };
+  });
   announce(shown);
   return seq;
 }
 
-/** 出している知らせを閉じる（id を渡すと、それがまだ出ているときだけ） */
+/** 出している知らせを閉じる（id を渡すと、それだけ。渡さなければ全部） */
 export function dismissToast(id?: number) {
-  useToast.setState((s) => (id === undefined || s.toast?.id === id ? { toast: null } : s));
+  useToast.setState((s) => {
+    if (id === undefined) return s.toasts.length > 0 ? { toasts: [] } : s;
+    return s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : s;
+  });
 }
 
 /** 下のメニュー（TabBar）があるタブの画面。ここでは知らせをメニューの上に出す */
@@ -48,9 +69,8 @@ const SHOW_ERROR_MS = 5000;
 /** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ。触っても下の画面に届く */
 export function ToastHost() {
   const top = useTopHost("toast");
-  const current = useToast((s) => s.toast);
-  const t = top ? current : null;
-  const { colors } = useTheme();
+  const all = useToast((s) => s.toasts);
+  const toasts = top ? all : NONE;
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const { wide } = useWide();
@@ -60,24 +80,41 @@ export function ToastHost() {
   const keyboard = useKeyboardInset();
   const bottom = keyboard > 0 ? keyboard + Math.max(insets.bottom, 12) + 8 : Math.max(insets.bottom, 12) + lift;
 
-  useEffect(() => {
-    if (!t) return;
-    const ms = t.ms ?? (t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS);
-    const id = setTimeout(() => useToast.setState((s) => (s.toast?.id === t.id ? { toast: null } : s)), ms);
-    return () => clearTimeout(id);
-  }, [t]);
-
-  if (!t) return null;
-  const error = t.tone === "error";
-
+  if (toasts.length === 0) return null;
   return (
     <View
-      // ボタンのある知らせだけ押せるようにする（ほかは触っても下の画面に届く）
-      pointerEvents={t.action ? "box-none" : "none"}
-      style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center" }}
+      // 知らせのないところは、触っても下の画面に届く
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center", gap: 8 }}
     >
-      <PopIn key={t.id}>
-        <View
+      {toasts.map((t) => (
+        <ToastBubble key={t.id} t={t} />
+      ))}
+    </View>
+  );
+}
+
+const NONE: ToastItem[] = [];
+
+/** 1 つの知らせ。時間が来たら自分で消える。エラー・ボタンのある知らせは、押すと閉じる */
+function ToastBubble({ t }: { t: ToastItem }) {
+  const { colors } = useTheme();
+  useEffect(() => {
+    const ms = t.ms ?? (t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS);
+    const id = setTimeout(() => dismissToast(t.id), ms);
+    return () => clearTimeout(id);
+  }, [t]);
+  const error = t.tone === "error";
+  const closable = sticky(t);
+  return (
+    // ふつうの知らせは触っても下の画面に届く。エラー・ボタンのある知らせだけ押せる
+    <View pointerEvents={closable ? "box-none" : "none"} style={{ maxWidth: "100%" }}>
+      <PopIn>
+        <Pressable
+          disabled={!closable}
+          accessibilityRole={closable ? "alert" : undefined}
+          accessibilityHint={closable ? "押すと閉じます" : undefined}
+          onPress={() => dismissToast(t.id)}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -111,7 +148,7 @@ export function ToastHost() {
               </Txt>
             </Pressable>
           ) : null}
-        </View>
+        </Pressable>
       </PopIn>
     </View>
   );

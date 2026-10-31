@@ -40,7 +40,7 @@ import { authorMenuItems } from "./authorMenu";
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
  * ここで返すのは、届かなかったときの「ブブッ」と、onDone（Zap のビリビリなど、済んでから返すもの）だけ
  */
-export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void) {
+export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void, opts?: { retry?: boolean }) {
   fn()
     .then(() => {
       onDone?.();
@@ -49,9 +49,19 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
     })
     .catch((e: unknown) => {
       feedback.error();
-      toast(e instanceof Error ? e.message : String(e), "error");
+      const message = e instanceof Error ? e.message : String(e);
+      // 公開リレーでは届かないことがよくあるので、同じ操作をもう一度できるボタンを付ける（Amethyst の Retry と同じ）。
+      // お金を動かすもの（Zap）は付けない（払えたかわからないときに、続けて払わないように）
+      if (opts?.retry === false) toast(message, "error");
+      else
+        toast(message, "error", {
+          action: { label: "もう一度", onPress: () => runAction(fn, done, onDone, opts) },
+          ms: RETRY_TOAST_MS,
+        });
     });
 }
+/** 「もう一度」のついたエラーの知らせを出しておく時間 */
+const RETRY_TOAST_MS = 7000;
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
 /** 署名できないときに押されたら、わけと、ログインし直す入り口を出す（ボタンは隠さない） */
@@ -424,5 +434,5 @@ export async function quickZap(event: NDKEvent, amount?: number) {
   const sats = amount ?? usePrefs.getState().zapAmount;
   feedback.press();
   toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
-  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats));
+  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats), { retry: false });
 }

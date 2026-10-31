@@ -410,6 +410,8 @@ export default function FeedScreen() {
           feed={notes}
           onScrolled={onScrolled}
           readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
+          // フィードを切り替えて戻ったとき、読んでいた位置に戻す（このあいだだけ覚える）
+          rememberPosition={me ? `home:${me}` : undefined}
           header={
             feed === "follow" ? (
               <View>
