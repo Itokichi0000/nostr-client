@@ -129,7 +129,7 @@ export default function UserScreen() {
                   {/* あまり使わない操作は「⋯」にまとめる（上は 5 つまで。奥は「共有・紹介」「そのほか」） */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（投稿の通知・共有・メモ・ミュート）"
+                    label="そのほかの操作（投稿の通知・共有・リスト・ミュート・通報）"
                     onPress={() =>
                       openSheet({
                         title: name,
@@ -159,7 +159,6 @@ export default function UserScreen() {
                                 ],
                               }),
                           },
-                          { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
                           { label: "リストに追加…", icon: "users", onPress: canSign ? () => openAddToListMenu(pubkey, name) : explainReadonly },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
                           { label: "通報…", icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
@@ -170,6 +169,7 @@ export default function UserScreen() {
                               openSheet({
                                 title: "そのほか",
                                 items: [
+                                  { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
                                   { label: "この人の投稿をさがす", icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
                                   {
                                     label: hidingReposts ? "リポストを表示する" : "リポストを非表示",

@@ -2934,6 +2934,7 @@ test("プロフィール：自分だけのメモを残せ、開き直しても�
   await page.goto(`${BASE}/user/${other.pk}`);
   await until(() => visible(page, other.name), "プロフィールが開かない");
   await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("メモを書く（自分だけ）", { exact: true }).filter({ visible: true }).first().click();
   await page.getByLabel("自分だけのメモ", { exact: true }).fill("勉強会で会った人");
   await page.getByText("メモを残す", { exact: true }).filter({ visible: true }).first().click();
