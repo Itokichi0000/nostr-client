@@ -5702,6 +5702,161 @@ test("エラーの画面：のろしくんが土下座して「すみません�
   return page;
 });
 
+/** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
+const shotIf = (page, name) => (process.env.SHOT ? page.screenshot({ path: path.join(process.env.SHOT, `${name}.png`) }) : null);
+
+/** src/lib の小さな TypeScript のファイルを、node で読める形にして読み込む（画面を通さずに確かめるため） */
+async function importLib(names, entry) {
+  const ts = (await import("typescript")).default;
+  const dir = path.join(OUT, "lib-check");
+  fs.mkdirSync(dir, { recursive: true });
+  for (const n of names) {
+    const src = fs.readFileSync(path.join(ROOT, "src/lib", `${n}.ts`), "utf8");
+    const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+    fs.writeFileSync(path.join(dir, `${n}.mjs`), out.replace(/from "\.\/([a-zA-Z]+)"/g, 'from "./$1.mjs"'));
+  }
+  return import(`${path.join(dir, `${entry}.mjs`)}?t=${Date.now()}`);
+}
+
+test("川柳・俳句：かなの音を 5・7・5 で数え（拗音・促音・長音・ルビの読み）、季語があれば俳句として上げ、短冊で出る", async () => {
+  const verse = await importLib(["verse", "kigo", "ruby"], "verse");
+  const cases = [["ふるいけや", 5], ["かわずとびこむ", 7], ["きょう", 2], ["がっこう", 4], ["らーめん", 4], ["チョコレート", 5], ["しゃしん", 3], ["ﾗｰﾒﾝ", 4]];
+  for (const [t, n] of cases) {
+    const r = verse.countMora(t);
+    if (r.mora !== n || r.unknown) throw new Error(`「${t}」を ${n} 音と数えない（${r.mora} 音）`);
+  }
+  if (!verse.countMora("古池や").unknown) throw new Error("漢字を数えられないものとしない");
+  const ruby = verse.checkVerse("古池《ふるいけ》や　蛙《かわず》とびこむ　水《みず》のおと");
+  if (!ruby.ok || ruby.kigo?.word !== "蛙") throw new Error(`ルビの読みで数えない・季語を見つけない：${JSON.stringify(ruby)}`);
+  if (verse.checkVerse("つゆのあめ\n梅雨《つゆ》のあめふる\nまどのそと").kigo?.word !== "梅雨") throw new Error("長い季語（梅雨）を先に当てない");
+  if (verse.checkVerse("ふるいけや\nかわずとびこむ").ok) throw new Error("2 つの句でそろったとする");
+
+  const me = user("e2e-verse-me");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().waitFor();
+  await composeTool(page, "川柳・俳句にする");
+  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
+  await until(() => visible(page, "そろいました"), "5・7・5 がそろっても「そろいました」が出ない");
+  await until(() => visible(page, "季語：さくら（春）"), "季語が出ない");
+  await shotIf(page, "verse-compose");
+  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむよ\nみずのおと");
+  await until(async () => !(await visible(page, "そろいました")), "8 音の句があっても「そろいました」のまま");
+  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  let posted;
+  await until(async () => {
+    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("さくらちる"));
+    return !!posted;
+  }, "川柳の投稿が上がらない", 15_000);
+  const has = (t) => posted.tags.some((x) => x[0] === t[0] && x[1] === t[1]);
+  if (!has(["t", "haiku"]) || !has(["noroshi-verse", "5-7-5"])) throw new Error(`俳句の印がない：${JSON.stringify(posted.tags)}`);
+  await page.goto(`${BASE}/thread/${posted.id}`);
+  await until(async () => (await page.getByLabel(/^短冊：さくらちる/).count()) > 0, "短冊で出ない", 15_000);
+  await shotIf(page, "verse-thread");
+  return page;
+});
+
+test("大喜利：お題を出すと札が付き、スレッドの「回答」では座布団（1 人 1 枚）の多い順に並ぶ", async () => {
+  const me = user("e2e-oogiri-me");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().waitFor();
+  await composeTool(page, "大喜利のお題にする");
+  await page.locator("textarea").first().fill("こんな忍者はいやだ");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  let odai;
+  await until(async () => {
+    odai = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "こんな忍者はいやだ");
+    return !!odai;
+  }, "お題が上がらない", 15_000);
+  if (!odai.tags.some((t) => t[0] === "t" && t[1] === "oogiri") || !odai.tags.some((t) => t[0] === "noroshi-oogiri" && t[1] === "odai")) throw new Error(`お題の印がない：${JSON.stringify(odai.tags)}`);
+  const [a, b, c, d] = ["回答A", "回答B", "回答C", "見る人"].map((n) => user(n));
+  for (const u of [a, b, c, d]) await profile(u);
+  const answer = (u, text, ago) => publish(u, { kind: 1, created_at: now() - ago, content: text, tags: [["e", odai.id, "", "root"], ["p", me.pk]] });
+  const ansA = await answer(a, "足音がうるさい", 30);
+  const ansB = await answer(b, "巻物が電子書籍", 20);
+  const ansC = await answer(c, "分身がみんな寝ている", 10);
+  const zabuton = (u, target) => publish(u, { kind: 7, content: ":noroshi_zabuton:", tags: [["e", target.id], ["p", target.pubkey], ["emoji", "noroshi_zabuton", `${BASE}/e2e/icon-192.png`]] });
+  await zabuton(d, ansB);
+  await zabuton(a, ansB);
+  await zabuton(d, ansC);
+  // 同じ人がもう一度贈っても 1 枚
+  await zabuton(d, ansC);
+  // 座布団でないリアクションは数えない
+  await publish(d, { kind: 7, content: "+", tags: [["e", ansA.id], ["p", a.pk]] });
+  await publish(b, { kind: 7, content: "+", tags: [["e", ansA.id], ["p", a.pk]] });
+  await page.goto(`${BASE}/thread/${odai.id}`);
+  await until(() => visible(page, /^大喜利のお題/), "お題の札が出ない", 15_000);
+  await until(async () => (await page.getByRole("tab", { name: "回答（3）" }).count()) > 0, "「回答」のタブが出ない", 15_000);
+  await page.getByRole("tab", { name: "回答（3）" }).click();
+  const order = async () =>
+    // 一覧の行は位置で並ぶ（DOM の順は使い回しの順）ので、画面の上からの順に読む
+    page
+      .locator('[aria-label^="座布団 "][aria-label$=" 枚"]')
+      .evaluateAll((els) => els.filter((e) => e.offsetParent !== null).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top).map((e) => e.getAttribute("aria-label")));
+  await until(async () => (await order()).join() === "座布団 2 枚,座布団 1 枚,座布団 0 枚", "座布団の多い順に並ばない", 15_000).catch(async (e) => {
+    throw new Error(`${e.message}：${(await order()).join()}`);
+  });
+  await shotIf(page, "oogiri-answers");
+  const texts = await page
+    .getByText(/^(足音がうるさい|巻物が電子書籍|分身がみんな寝ている)$/)
+    .evaluateAll((els) => els.filter((e) => e.offsetParent !== null).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top).map((e) => e.textContent));
+  if (texts.join() !== "巻物が電子書籍,分身がみんな寝ている,足音がうるさい") throw new Error(`回答の並びがちがう：${texts.join()}`);
+  // 大喜利の一覧（メニュー）にも出る
+  await goInApp(page, "/oogiri");
+  await until(() => visible(page, "こんな忍者はいやだ"), "大喜利の一覧にお題が出ない", 15_000);
+  await shotIf(page, "oogiri-list");
+  return page;
+});
+
+test("ルビと縦書き：｜親文字《よみ》・漢字《よみ》は文字の上に小さく、縦書きの投稿は右から縦に並び、長いものは一覧で「もっと見る」", async () => {
+  const me = user("e2e-tategaki-me");
+  const friend = user("e2e-tategaki-friend");
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const rubyNote = await note(friend, "今日は｜Nostr《のすたー》と漢字《かんじ》の話", 40);
+  const long = "むかしむかし、ある山《やま》の上に「おじいさん」とおばあさんがすんでいました。ラーメンが好きでした。".repeat(6);
+  const longNote = await publish(friend, { kind: 1, created_at: now() - 30, content: long, tags: [["noroshi-vertical", "1"]] });
+  await publish(friend, { kind: 1, created_at: now() - 20, content: "ゆきやこんこ\nあられやこんこ「ふってくる」\nねこはこたつで", tags: [["t", "haiku"], ["noroshi-verse", "5-7-5"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${rubyNote.id}`);
+  await until(async () => (await page.locator("ruby rt", { hasText: "かんじ" }).count()) > 0, "漢字《かんじ》がルビにならない", 15_000);
+  if ((await page.locator("ruby rt", { hasText: "のすたー" }).count()) === 0) throw new Error("｜Nostr《のすたー》がルビにならない");
+  if (await visible(page, "《かんじ》")) throw new Error("《》の記号が残っている");
+  await shotIf(page, "ruby-thread");
+  // 一覧では長い縦書きを途中まで
+  await page.goto(BASE);
+  await until(async () => (await page.getByLabel(/^縦書き：むかしむかし/).count()) > 0, "縦書きの投稿が縦書きで出ない", 15_000);
+  await until(() => visible(page, /^もっと見る（あと \d+ 列）$/), "長い縦書きに「もっと見る」が出ない");
+  await until(async () => (await page.getByLabel(/^短冊：ゆきやこんこ/).count()) > 0, "一覧で川柳が短冊で出ない");
+  await shotIf(page, "vertical-home");
+  if (process.env.SHOT) {
+    await page.goto(`${BASE}/thread/${longNote.id}`);
+    await sleep(2500);
+    await shotIf(page, "vertical-long");
+  }
+  // 投稿画面の「縦書き」で上げると印が付く
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().waitFor();
+  await composeTool(page, "縦書きにする");
+  await page.locator("textarea").first().fill("縦に書きます。\n二行目「かぎかっこ」");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  let posted;
+  await until(async () => {
+    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("縦に書きます"));
+    return !!posted;
+  }, "縦書きの投稿が上がらない", 15_000);
+  if (!posted.tags.some((t) => t[0] === "noroshi-vertical" && t[1] === "1")) throw new Error(`縦書きの印がない：${JSON.stringify(posted.tags)}`);
+  await page.goto(`${BASE}/thread/${posted.id}`);
+  await until(async () => (await page.getByLabel(/^縦書き：縦に書きます/).count()) > 0, "縦書きで出ない", 15_000);
+  await shotIf(page, "vertical-thread");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
