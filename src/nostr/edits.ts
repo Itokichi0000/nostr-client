@@ -9,6 +9,7 @@ import { normalizeMentions, NotSignedInError } from "./actions";
 import { ndk } from "./ndk";
 import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
+import { rideStatsQuery, statsWatching } from "./stats";
 import { AccountChangedError, withSignerTimeout } from "./signers";
 
 export const EDIT_KIND = 1010 as NDKKind;
@@ -26,14 +27,24 @@ export const useEdits = create<EditsState>()(() => ({ byTarget: {} }));
 /** もう聞いた投稿（スクロールで戻るたびに聞き直さない）。古いものから忘れる */
 const asked = new Set<string>();
 const MAX_ASKED = 4000;
-/** 次にまとめて聞く投稿（id → 書いた人） */
-const queue = new Map<string, string>();
+/** 次にまとめて聞く投稿（id → 書いた人・聞き直すか） */
+const queue = new Map<string, { pubkey: string; fresh: boolean }>();
 /** 聞いている投稿の書いた人（届いた 1010 が本人のものかを見る） */
 const authorOf = new Map<string, string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
+let timerAt = 0;
+/** スレッドの主役・書き直しの履歴（すぐ聞く） */
 const BATCH_MS = 400;
+/**
+ * 一覧の行は少し長く待つ。そのあいだに反応の数の問い合わせ（見えている行を聞く）がその投稿を聞けば、
+ * 書き直しもそこに相乗りして届くので、別には聞かない（rideStatsQuery）
+ */
+const ROW_WAIT_MS = 1500;
 const CHUNK = 150;
 const WAIT_MS = 8000;
+/** 書いた人がまだわからない投稿に届いた 1010（行が描かれる前に、反応の数の問い合わせで届いたもの） */
+const orphans = new Map<string, NDKEvent[]>();
+const MAX_ORPHANS = 300;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -78,21 +89,40 @@ function consider(e: NDKEvent) {
   const target = targetOf(e);
   if (!target) return;
   const author = authorOf.get(target);
+  if (!author) {
+    // 書いた人がわかったら（watchEdits）見直す。数に上限を付け、古いものから忘れる
+    const list = orphans.get(target) ?? [];
+    if (list.length < 4 && !list.some((x) => x.id === e.id)) orphans.set(target, [...list, e]);
+    while (orphans.size > MAX_ORPHANS) orphans.delete(orphans.keys().next().value as string);
+    return;
+  }
   // 書き直せるのは、元の投稿を書いた本人だけ（ほかの人の 1010 は効かせない）
-  if (!author || e.pubkey !== author) return;
+  if (e.pubkey !== author) return;
   void verified(e).then((ok) => {
     if (ok) store(target, e);
   });
 }
 
+// 反応の数の問い合わせ（一覧の見えている行）に 1010 も入れてもらう
+rideStatsQuery(EDIT_KIND, consider);
+
+function schedule(ms: number) {
+  const at = Date.now() + ms;
+  if (timer && timerAt <= at) return;
+  if (timer) clearTimeout(timer);
+  timerAt = at;
+  timer = setTimeout(flush, ms);
+}
+
 function flush() {
   timer = null;
-  const batch = [...queue.entries()];
+  // 反応の数の問い合わせで聞いている（聞いた）投稿は、そこに 1010 も届くので別に聞かない
+  const batch = [...queue.entries()].filter(([id, q]) => q.fresh || !statsWatching(id));
   queue.clear();
   for (let i = 0; i < batch.length; i += CHUNK) {
     const part = batch.slice(i, i + CHUNK);
     const ids = part.map(([id]) => id);
-    const authors = [...new Set(part.map(([, pk]) => pk))];
+    const authors = [...new Set(part.map(([, q]) => q.pubkey))];
     const sub = ndk.subscribe(
       // 書いた本人の 1010 だけを頼む（ほかの人の 1010 をリレーに送らせない）
       { kinds: [EDIT_KIND], "#e": ids, authors, limit: 500 },
@@ -110,13 +140,18 @@ export function watchEdits(notes: { id: string; pubkey: string }[], fresh = fals
   for (const n of notes) {
     if (!/^[0-9a-f]{64}$/.test(n.pubkey)) continue;
     authorOf.set(n.id, n.pubkey);
+    const early = orphans.get(n.id);
+    if (early) {
+      orphans.delete(n.id);
+      early.forEach(consider);
+    }
     if (!fresh && asked.has(n.id)) continue;
     asked.add(n.id);
-    queue.set(n.id, n.pubkey);
+    queue.set(n.id, { pubkey: n.pubkey, fresh: fresh || !!queue.get(n.id)?.fresh });
   }
   while (asked.size > MAX_ASKED) asked.delete(asked.values().next().value as string);
   while (authorOf.size > MAX_ASKED) authorOf.delete(authorOf.keys().next().value as string);
-  if (queue.size > 0 && !timer) timer = setTimeout(flush, BATCH_MS);
+  if (queue.size > 0) schedule(fresh ? BATCH_MS : ROW_WAIT_MS);
 }
 
 /** この投稿の、確かめた書き直し（古い順。なければ空） */

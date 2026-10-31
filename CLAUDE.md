@@ -2069,7 +2069,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 通知と投稿：
 - 通知の種類を足すときは `nostr/alertsExtra.ts` の `classifyExtra`・`startExtraAlerts` と alerts.ts の classify の case（10-55 の決まりも）
 - 投稿の本文は `components/note/NoteMain.tsx` を通す（件名・書き直し・橋渡し・via・知らない種類）。本文をそのまま読む新しい kind は `KindCards.tsx` の `TEXT_KINDS` に足す（足さないと「表示できない種類」のカードになる）。記事・ハイライト・話題・予定のカードは `RichKindCards.tsx`（`NoteContent` が `isCardKind` で振り分け、返信の札とスレッドの元からは除く）
-- 書き直し（1010）は、書いた本人の、`verified()` を通したものだけ。`edits.ts` の `watchEdits` でまとめて聞き、行ごとに購読しない
+- 書き直し（1010）は、書いた本人の、`verified()` を通したものだけ。`edits.ts` の `watchEdits` でまとめて聞き、行ごとに購読しない。一覧の行の分は、反応の数の問い合わせに相乗りする（`stats.ts` の `rideStatsQuery`。反応の数が聞いている投稿は別に聞かない）。別に聞くのはスレッドの主役・引用・履歴だけ。相乗りする種類を足すときも `rideStatsQuery`
 - client タグは `nostr/clientTag.ts` が設定に合わせて `ndk.clientName` を付け外しする（初期はオフ）。イベントに直に `["client", …]` を書かない
 - 下書きの同期（`draftSync.ts`）は、投稿画面を閉じて 8 秒後（送信の取り消しの 5 秒より長く）と、下書きの一覧を開いたときだけ
 

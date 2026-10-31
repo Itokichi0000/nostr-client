@@ -6942,6 +6942,11 @@ test("Amethyst・通知と投稿：書き直し（kind 1010）は書いた本人
   if (await visible(page, "他人がのっとった文")) throw new Error("書いた本人でない人の 1010 が効いた");
   if (await visible(page, "偽の署名の文")) throw new Error("署名の正しくない 1010 が効いた");
   if (await visible(page, "まちがえた元の文")) throw new Error("書き直したのに、元の文のまま出ている");
+  // 一覧の行の書き直しは、反応の数の問い合わせに相乗りして届く（行ごとに 1010 だけの REQ を別に送らない）
+  const editOnly = ((await statsAt(RELAY)).recent ?? []).filter((r) =>
+    r.filters.some((f) => Array.isArray(f.kinds) && f.kinds.length === 1 && f.kinds[0] === 1010 && (f["#e"] ?? []).includes(orig.id)),
+  );
+  if (editOnly.length > 0) throw new Error(`タイムラインの行が、書き直し（1010）だけを別に聞いた：${editOnly.length} 回`);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-edited-timeline.png") });
   await page.getByLabel("編集済み。押すと前の版を見る").filter({ visible: true }).first().click();
   await until(() => visible(page, "まちがえた元の文"), "編集の履歴に元の文が出ない");

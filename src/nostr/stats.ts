@@ -359,6 +359,17 @@ function statsRelays(chunk: string[]): string[] {
 const jobs: Job[] = [];
 const running = new Set<() => void>();
 
+/**
+ * 反応の数の問い合わせに相乗りして受け取る種類（投稿の書き直し kind 1010）。届いたものは数えず、その受け手に渡す。
+ * 一覧の行ごとに書き直しを別に聞いていると、作者ごとの書き込みリレーに分かれて REQ が反応の数より多くなっていた
+ */
+const riders = new Map<number, (event: NDKEvent) => void>();
+export function rideStatsQuery(kind: number, onEvent: (event: NDKEvent) => void) {
+  riders.set(kind, onEvent);
+}
+/** この投稿の反応の数を聞いている（聞いた）か。相乗りする側が、同じ投稿を別に聞かないために見る */
+export const statsWatching = (id: string) => watched.has(id);
+
 function stopAllStatsSubs() {
   jobs.length = 0;
   for (const stop of [...running]) stop();
@@ -456,7 +467,7 @@ function runJobs() {
     subs.push(
       ndk.subscribe(
         {
-          kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
+          kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap, ...riders.keys()],
           "#e": chunk,
           limit: STATS_LIMIT,
           ...(job.until !== undefined ? { until: job.until } : {}),
@@ -472,11 +483,15 @@ function runJobs() {
           skipVerification: true,
           onEvent: (event: NDKEvent, relay?: NDKRelay) => {
             if (job.gen !== generation) return;
+            const rider = riders.get(event.kind ?? -1);
+            if (rider) return rider(event);
             countRelay(event, relay);
             if (job.me && event.pubkey === job.me && ownKinds.includes(event.kind ?? -1)) applyOwn(event);
             else apply(event, job.me);
           },
-          onEventDup: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => countRelay(event, relay),
+          onEventDup: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => {
+            if (!riders.has(event.kind ?? -1)) countRelay(event, relay);
+          },
           onEose: () => {
             open -= 1;
             const capped = pageCapped();
