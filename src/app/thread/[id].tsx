@@ -163,8 +163,12 @@ export default function ThreadScreen() {
   const odai = !!rootEvent && isOdai(rootEvent);
   const [tab, setTab] = useState<"thread" | "answers">("thread");
   const answers = useMemo(
-    () => (odai && rootEvent ? rows.filter((r) => r.event.id !== rootEvent.id && getEventReplyId(r.event) === rootEvent.id) : []),
-    [odai, rootEvent, rows],
+    // 大喜利は知らない人の回答も並べる（お題はみんなに出すもの）。安全の設定で「出さない」ものだけ除く
+    () =>
+      odai && rootEvent
+        ? rows.filter((r) => r.event.id !== rootEvent.id && getEventReplyId(r.event) === rootEvent.id && shield(r.event)?.mode !== "hide")
+        : [],
+    [odai, rootEvent, rows, shield],
   );
   const zabuton = useZabuton(useMemo(() => answers.map((r) => r.event.id), [answers]));
   const ranked = useMemo(
