@@ -42,6 +42,7 @@ import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
 import { Tanzaku, VerticalBody } from "./Vertical";
+import { isCardKind, KindContent, type RenderBody } from "./KindCards";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -378,7 +379,7 @@ type Props = {
 };
 
 /** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
-export const NoteContent = memo(function NoteContent({
+const PlainNoteContent = memo(function NoteContent({
   event,
   collapse,
   numberOfLines,
@@ -496,4 +497,12 @@ export const NoteContent = memo(function NoteContent({
       ) : null}
     </View>
   );
+});
+
+// Amethyst・記事と予定：長い記事・ハイライト・話題・イベントの予定（kind 30023・9802・11・31922 / 31923）は、それぞれのカードで出す（KindCards.tsx）
+const renderPlain: RenderBody = (body, opts) => <PlainNoteContent event={body} size="sm" {...opts} />;
+export const NoteContent = memo(function NoteContent(props: Props) {
+  const ev = props.event as Partial<NDKEvent>;
+  if (!isCardKind(ev)) return <PlainNoteContent {...props} />;
+  return <KindContent event={props.event as NDKEvent} numberOfLines={props.numberOfLines} depth={props.depth} renderBody={(body, opts) => (body === props.event ? <PlainNoteContent {...props} {...opts} /> : renderPlain(body, opts))} />;
 });

@@ -12,6 +12,8 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },
   { id: "topic", label: "ビットコイン", about: "#bitcoin・#ビットコイン などの付いた投稿" },
+  // Amethyst・記事と予定：長い記事（NIP-23）
+  { id: "articles", label: "記事", about: "フォローの人の長い記事（新しい順）" },
 ];
 
 /** 自分のタグ・コミュニティ・人物リストのフィードの説明 */

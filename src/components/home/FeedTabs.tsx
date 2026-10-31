@@ -24,6 +24,7 @@ function iconOf(id: string): IconName {
   if (id === "topic") return "bitcoin";
   if (id === "tags") return "hash";
   if (id === "communities") return "users";
+  if (id === "articles") return "article";
   return "list";
 }
 

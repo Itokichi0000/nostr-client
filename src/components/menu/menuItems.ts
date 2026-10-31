@@ -40,6 +40,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/discover", label: "おすすめの人", icon: "compass", desc: "つながりから、新しい人を見つける", color: "#2f8cf0", phoneOnly: true },
       { path: "/web", label: "Web（nsite）", icon: "globe", desc: "Nostr に置かれたサイトを見る", color: "#17a2b8" },
       { path: "/constellation", label: "星座", icon: "story", desc: "よく反応しあう人を、星空で見る", color: "#5b5bd6" },
+      // Amethyst・記事と予定：長い記事（NIP-23）を読む・書く
+      { path: "/articles", label: "記事", icon: "article", desc: "長い記事を読む・書く（下書きも）", color: "#c2410c" },
       { path: "/help", label: "使い方", icon: "article", desc: "Noroshi の使い方と、よくある質問", color: "#ff7a2f" },
     ],
   },

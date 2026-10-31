@@ -12,6 +12,7 @@ import { arrangeChips, BASE_FEEDS, useAvailableFeeds } from "@/components/home/f
 import { FeedSwipe } from "@/components/home/FeedSwipe";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { HighlightsList, useHighlightsFeed } from "@/components/home/HighlightsList";
+import { ArticleFeed } from "@/components/article/ArticleFeed";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
@@ -33,6 +34,10 @@ import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 
 type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | `list:${string}`;
+// Amethyst・記事と予定：長い記事（NIP-23）のフィード
+type ArticleFeedId = "articles";
+/** フォローのタイムラインにカードで出すもの：ハイライト（NIP-84 kind 9802）・話題（NIP-7D kind 11） */
+const FOLLOW_CARD_KINDS = [9802 as NDKKind, 11 as NDKKind];
 
 /** 投票（NIP-88 kind 1068）。タイムラインに投稿と並べて出す */
 const POLL_KIND = 1068 as NDKKind;
@@ -225,8 +230,11 @@ export default function FeedScreen() {
   // ハイライトのタブは、タイムラインでは自分の一覧（HighlightsList）が読む。広場ではフォローの人を住まわせる
   const highlightsList = feed === "highlights" && homeView !== "plaza";
   const highlights = useHighlightsFeed(highlightsList);
+  // 記事のフィードは、タイムラインでは自分の一覧（ArticleFeed）が読む。広場ではフォローの人を住まわせる
+  const articlesList = (feed as FeedId | ArticleFeedId) === "articles" && homeView !== "plaza";
   const spec = useMemo(() => {
     if (highlightsList) return { filter: null, key: "highlights" };
+    if (articlesList) return { filter: null, key: "articles" };
     if (feed === "topic") return { filter: { kinds: [NDKKind.Text], "#t": TOPIC_TAGS }, key: "topic" };
     if (feed === "tags" && followedTags.length > 0)
       return { filter: { kinds: [NDKKind.Text, POLL_KIND], "#t": followedTags }, key: "tags", revision: hashList(followedTags) };
@@ -268,13 +276,13 @@ export default function FeedScreen() {
     const ready = follows.size > 0 || waited || knownEmptyContacts(me);
     return ready
       ? {
-          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND], authors: followAuthors },
+          filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, ...FOLLOW_CARD_KINDS], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
           key: "follow",
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, highlightsList, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
+  }, [feed, highlightsList, articlesList, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -368,6 +376,8 @@ export default function FeedScreen() {
         />
       ) : feed === "highlights" ? (
         <HighlightsList feed={highlights} />
+      ) : articlesList ? (
+        <ArticleFeed authors={followAuthors} onScrolled={onScrolled} />
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (
