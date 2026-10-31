@@ -1,7 +1,8 @@
 // 投稿本文を表示用のかたまりに分ける（URL・画像・動画・nostr: 参照・ハッシュタグ・カスタム絵文字）
 import { nip19 } from "@nostr-dev-kit/ndk";
 
-export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string; mime?: string };
+/** x：中身の sha256（Blossom のハッシュ）。fallback：読めなかったときに試す予備の URL（NIP-92） */
+export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string; mime?: string; x?: string; fallback?: string[] };
 
 export type Segment =
   | { type: "text"; text: string }
@@ -63,9 +64,14 @@ export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
   for (const t of tags) {
     if (t[0] !== "imeta") continue;
     const fields = new Map<string, string>();
+    // fallback はいくつでも書ける（NIP-92）。多すぎるものは捨てる
+    const fallback: string[] = [];
     for (const part of t.slice(1)) {
       const i = part.indexOf(" ");
-      if (i > 0) fields.set(part.slice(0, i), part.slice(i + 1));
+      if (i <= 0) continue;
+      if (part.slice(0, i) === "fallback") {
+        if (fallback.length < 4) fallback.push(part.slice(i + 1).trim());
+      } else fields.set(part.slice(0, i), part.slice(i + 1));
     }
     const url = fields.get("url");
     if (!url) continue;
@@ -76,6 +82,8 @@ export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
       blurhash: fields.get("blurhash"),
       alt: fields.get("alt"),
       mime: fields.get("m"),
+      x: /^[0-9a-f]{64}$/i.test(fields.get("x") ?? "") ? fields.get("x")!.toLowerCase() : undefined,
+      fallback: fallback.length > 0 ? fallback : undefined,
     });
   }
   return out;

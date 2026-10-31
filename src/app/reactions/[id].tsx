@@ -29,8 +29,9 @@ type Row = { key: string; pubkey: string; at: number; label?: string; url?: stri
 /** 投稿に反応した人（いいね・リポスト・引用・Zap）の一覧。引用は X の「引用」のように、引用した投稿ごと出す */
 export default function ReactionsScreen() {
   const { colors } = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const [tab, setTab] = useState<Tab>("like");
+  const { id, tab: firstTab } = useLocalSearchParams<{ id: string; tab?: string }>();
+  // スレッドの主役の数（「リポスト 3」など）から来たときは、そのタブを開く
+  const [tab, setTab] = useState<Tab>(() => (["like", "repost", "quote", "zap"].includes(firstTab ?? "") ? (firstTab as Tab) : "like"));
   const [events, setEvents] = useState<NDKEvent[]>([]);
   const [eose, setEose] = useState(false);
 

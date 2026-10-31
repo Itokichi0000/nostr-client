@@ -19,7 +19,7 @@ export function npubOf(pubkey: string): string {
   }
 }
 
-/** いま、3分、2時間、3日、それより前は 10/16 */
+/** いま、3分、2時間、3日、それより前は 10/16。去年より前の投稿は年も出す（2025/10/16。去年と今年の同じ日を見分けられるように） */
 export function relativeTime(unixSeconds: number | undefined, now = Date.now() / 1000): string {
   if (!unixSeconds) return "";
   const d = Math.max(0, now - unixSeconds);
@@ -28,6 +28,7 @@ export function relativeTime(unixSeconds: number | undefined, now = Date.now() /
   if (d < 86400) return `${Math.floor(d / 3600)}時間`;
   if (d < 86400 * 7) return `${Math.floor(d / 86400)}日`;
   const date = new Date(unixSeconds * 1000);
+  if (date.getFullYear() !== new Date(now * 1000).getFullYear()) return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
@@ -105,6 +106,8 @@ export function clockTime(unixSeconds: number, now = new Date()): string {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (sameDay(d, yesterday)) return "昨日";
+  // 去年より前は年も出す
+  if (d.getFullYear() !== now.getFullYear()) return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 

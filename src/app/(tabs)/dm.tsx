@@ -1,7 +1,7 @@
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { router, useScrollToTop } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { router, useFocusEffect, useScrollToTop } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
@@ -24,10 +24,11 @@ import { useCanSign } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
-import { hideConversation, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
+import { hideConversation, loadDraft, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { markRead, readMark, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
 import { isQuiet, mentionsMe } from "@/nostr/dm/extras";
+import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
 import type { DmMessage } from "@/nostr/dm/types";
@@ -98,8 +99,24 @@ function hasUnreadMention(list: DmMessage[], peer: string, owner: string | null)
   return false;
 }
 
-function ConversationRow({ peer, last, unread, owner, mentioned }: { peer: string; last: DmMessage; unread: number; owner: string; mentioned?: boolean }) {
+function ConversationRow({
+  peer,
+  last,
+  unread,
+  owner,
+  mentioned,
+}: {
+  peer: string;
+  last: DmMessage;
+  unread: number;
+  owner: string;
+  mentioned?: boolean;
+  /** 一覧に戻るたびに変わる（下書きを読み直す） */
+  draftTick?: number;
+}) {
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
+  // 書きかけの下書きがあれば、最後のメッセージの代わりに「下書き：…」と出す（端末の中の下書き。一覧に戻るたびに読み直す）
+  const draft = loadDraft(peer).replace(/\s+/g, " ").trim();
   const muted = useConvPrefs((s) => s.muted.includes(peer));
   const now = useNow();
   const name = useConversationName(peer);
@@ -134,7 +151,7 @@ function ConversationRow({ peer, last, unread, owner, mentioned }: { peer: strin
       accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め"
       className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${prefix}${lastText(last).slice(0, 60)}。${relativeTime(last.createdAt, now)}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${draft ? `下書き：${draft.slice(0, 60)}` : `${prefix}${lastText(last).slice(0, 60)}`}。${relativeTime(last.createdAt, now)}`}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
       <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
@@ -149,7 +166,15 @@ function ConversationRow({ peer, last, unread, owner, mentioned }: { peer: strin
         </View>
         <View className="flex-row items-center gap-[4px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
-          {last.status === "failed" ? <Icon name="flag" size={13} tone="hot" /> : null}
+          {last.status === "failed" && !draft ? <Icon name="flag" size={13} tone="hot" /> : null}
+          {draft ? (
+            <Txt tone="sub" className="shrink text-[14px]" numberOfLines={1}>
+              <Txt tone="accent" className="text-[14px] font-bold">
+                下書き：
+              </Txt>
+              {readableRefs(draft)}
+            </Txt>
+          ) : (
           <Txt
             tone={last.status === "failed" ? "hot" : unread > 0 ? "fg" : "sub"}
             className={`shrink text-[14px] ${unread > 0 ? "font-bold" : ""}`}
@@ -158,6 +183,7 @@ function ConversationRow({ peer, last, unread, owner, mentioned }: { peer: strin
             {prefix}
             {lastText(last)}
           </Txt>
+          )}
           <Txt tone={unread > 0 && !muted ? "fg" : "sub"} className={`text-[14px] ${unread > 0 ? "font-bold" : ""}`}>
             {` · ${relativeTime(last.createdAt, now)}`}
           </Txt>
@@ -237,6 +263,11 @@ export default function DmListScreen() {
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number; mentioned: boolean }>>(null);
   useScrollToTop(listRef);
+  // 会話から戻ってきたら、書きかけの下書きを読み直す（一覧の「下書き：…」）
+  const [draftTick, setDraftTick] = useState(0);
+  useFocusEffect(useCallback(() => setDraftTick((t) => t + 1), []));
+  // パソコンの左のメニューで「DM」をもう一度押したら先頭へ
+  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
   const follows = useFollows();
@@ -487,8 +518,9 @@ export default function DmListScreen() {
               }
               keyExtractor={(c) => c.peer}
               renderItem={({ item }) => (
-                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} mentioned={item.mentioned} />
+                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} mentioned={item.mentioned} draftTick={draftTick} />
               )}
+              extraData={draftTick}
               ListFooterComponent={<LoadOlderDms />}
               ListEmptyComponent={
                 canSign ? (

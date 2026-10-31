@@ -29,7 +29,7 @@ import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow, useNow } from "@/lib/clock";
 import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
@@ -48,6 +48,14 @@ import { isTextKind, KindCard, wantsKindCard } from "./KindCards";
 import { KindMedia } from "../media/KindMedia";
 import { isPictureKind, isVideoKind, withoutKindMedia } from "@/nostr/mediaPosts";
 import { isCardKind, KindContent, type RenderBody } from "./RichKindCards";
+// 細かい動き：「もっと見る」・閲覧注意を開いた状態を投稿ごとに覚える／たたむときは投稿の頭へ戻る
+import { isExpanded, isRevealed, rememberExpanded, rememberRevealed } from "@/lib/noteMemory";
+import { useRevealTop } from "./listScroll";
+// 細かい動き：請求書の期限（あと何分・期限切れ）・コピー・QR コード
+import { expiryLabel, invoiceExpiresAt } from "@/lib/invoiceExpiry";
+import { copyInvoice } from "@/components/zap/ZapInvoices";
+import { openSheet } from "../overlay/ActionSheet";
+import { QrCode } from "../QrCode";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -294,28 +302,84 @@ function InvoiceCard({ pr }: { pr: string }) {
   };
   // つないだウォレットがなければ、ウォレットのアプリ・コピー・QR コードで払う
   const payOrElsewhere = () => void hasWallet().then((ok) => (ok ? pay() : openPayElsewhere(pr, msat)));
+  // 期限（あと何分・期限切れ）。切れた請求書は払えない
+  const now = useMinuteNow();
+  const expiresAt = invoiceExpiresAt(pr);
+  const expiry = expiresAt !== undefined ? expiryLabel(expiresAt, now) : null;
+  const expired = !!expiry?.expired && state !== "paid";
+  const showQr = () => {
+    feedback.tap();
+    openSheet({
+      title: sats !== undefined ? `${formatNumber(sats)} sats の請求書` : "ライトニングの請求書",
+      header: (
+        <View className="items-center gap-[6px] pb-[6px]">
+          <QrCode value={`lightning:${pr.toLowerCase()}`} size={196} />
+          <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
+            ほかの端末のウォレットで読み取って払えます{expiry ? `（${expiry.text}）` : ""}
+          </Txt>
+        </View>
+      ),
+      items: [{ label: "請求書をコピー", icon: "copy", onPress: () => void copyInvoice(pr) }],
+    });
+  };
   return (
-    <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
-      <Icon name="zap-filled" size={24} tone="accent" />
-      <View className="flex-1 gap-[2px]">
-        <Txt tone="sub" className="text-[11px]">
-          ライトニングの請求書
-        </Txt>
-        <Txt
-          round
-          tone="accent"
-          className="text-[26px]"
-          style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
-        >
-          {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
-        </Txt>
+    <View className="gap-[8px] rounded-[14px] bg-soft px-[12px] py-[12px]">
+      <View className="flex-row items-center gap-[10px]">
+        <Icon name="zap-filled" size={24} tone="accent" />
+        <View className="flex-1 gap-[2px]">
+          <Txt tone="sub" className="text-[11px]">
+            ライトニングの請求書
+          </Txt>
+          <Txt
+            round
+            tone="accent"
+            className="text-[26px]"
+            style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0, opacity: expired ? 0.5 : 1 }}
+          >
+            {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
+          </Txt>
+        </View>
+        <Button
+          label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : expired ? "期限切れ" : "払う"}
+          variant="primary"
+          disabled={state !== "idle" || expired}
+          onPress={payOrElsewhere}
+        />
       </View>
-      <Button
-        label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : "払う"}
-        variant="primary"
-        disabled={state !== "idle"}
-        onPress={payOrElsewhere}
-      />
+      <View className="flex-row flex-wrap items-center gap-[8px]">
+        {expiry && state !== "paid" ? (
+          <View className="flex-row items-center gap-[4px]">
+            <Icon name="clock" size={13} tone={expired ? "hot" : "sub"} />
+            <Txt tone={expired ? "hot" : "sub"} className="text-[12px] font-bold" accessibilityLabel={expired ? "この請求書は期限切れです" : `支払いの期限まで${expiry.text.replace("あと", "")}`}>
+              {expiry.text}
+            </Txt>
+          </View>
+        ) : null}
+        <View className="ml-auto flex-row gap-[6px]">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="請求書をコピー"
+            hitSlop={6}
+            onPress={() => void copyInvoice(pr)}
+            className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Icon name="copy" size={14} tone="fg" />
+            <Txt className="text-[12px] font-bold">コピー</Txt>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="請求書の QR コードを出す"
+            hitSlop={6}
+            onPress={showQr}
+            className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Icon name="qr" size={14} tone="fg" />
+            <Txt className="text-[12px] font-bold">QR</Txt>
+          </Pressable>
+        </View>
+      </View>
     </View>
   );
 }
@@ -405,10 +469,21 @@ const PlainNoteContent = memo(function NoteContent({
   onVideoTimecode,
 }: Props) {
   const { colors } = useTheme();
-  const [expanded, setExpanded] = useState(false);
+  // 開いた状態は投稿の id ごとに覚える（一覧の行が使い回されて画面の外へ出ても、戻ってきたときに閉じない）
+  const noteId = (event as { id?: string }).id;
+  const [expanded, setExpandedState] = useState(() => isExpanded(noteId));
+  const setExpanded = (on: boolean) => {
+    rememberExpanded(noteId, on);
+    setExpandedState(on);
+  };
+  const revealTop = useRevealTop();
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
-  const [revealed, setRevealed] = useState(false);
+  const [revealed, setRevealedState] = useState(() => isRevealed(noteId));
+  const setRevealed = (on: boolean) => {
+    rememberRevealed(noteId, on);
+    setRevealedState(on);
+  };
   const kind = event.kind;
   // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
   const kindMedia = isPictureKind(kind) || isVideoKind(kind);
@@ -433,7 +508,7 @@ const PlainNoteContent = memo(function NoteContent({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={revealed ? "閲覧注意の中身を隠す" : `閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
-          onPress={() => setRevealed((r) => !r)}
+          onPress={() => setRevealed(!revealed)}
           className="self-start rounded-[8px] bg-chip px-[12px] py-[5px]"
         >
           <Txt className="text-[12px] font-bold">{revealed ? "隠す" : `もっと見る（${cwSummary(all)}）`}</Txt>
@@ -510,7 +585,13 @@ const PlainNoteContent = memo(function NoteContent({
           accessibilityRole="button"
           accessibilityLabel="たたむ"
           hitSlop={4}
-          onPress={() => setExpanded(false)}
+          onPress={() => {
+            // 長い投稿の下のほうで押したときは、先に投稿の頭まで一覧を戻してから縮める（縮んだぶん下の投稿へ飛ばない）
+            if (noteId && revealTop) {
+              revealTop(noteId);
+              requestAnimationFrame(() => setExpanded(false));
+            } else setExpanded(false);
+          }}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
           <Txt className="text-[12.5px] font-bold">閉じる</Txt>

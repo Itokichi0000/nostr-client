@@ -18,6 +18,8 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
+import { useScrollTopSignal } from "@/lib/scrollTopSignal";
+import { HoverCardAnchor } from "@/components/hover/HoverCard";
 import { feedback } from "@/lib/feedback";
 import { useStrangerRule } from "@/nostr/shield";
 import { usePrefs } from "@/lib/prefs";
@@ -159,7 +161,10 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
       accessibilityLabel={a11y}
     >
       <View className="h-[44px]">
-        <Avatar pubkey={item.actors[0]} size={44} />
+        {/* パソコンではアイコンにマウスを乗せると、小さなプロフィールのカード */}
+        <HoverCardAnchor pubkey={item.actors[0]}>
+          <Avatar pubkey={item.actors[0]} size={44} />
+        </HoverCardAnchor>
         <Badge item={item} />
       </View>
       <View className="flex-1 gap-[4px]">
@@ -301,6 +306,8 @@ export default function AlertsScreen() {
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
   const [pulled, setPulled] = useState(false);
   useScrollToTop(listRef);
+  // パソコンの左のメニューで「通知」をもう一度押したら先頭へ
+  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
   // 開いた時点の既読位置で色分けし、見終わったら既読にする
   const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
 

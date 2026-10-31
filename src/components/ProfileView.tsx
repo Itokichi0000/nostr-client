@@ -3,7 +3,7 @@ import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore }
 import { useShallow } from "zustand/react/shallow";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -58,6 +58,8 @@ import { ListGuard } from "@/components/ListGuard";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 // Amethyst・アカウントと安全：フォロワーの数を COUNT（NIP-45）に対応したリレーに聞く
 import { useFollowerCount } from "@/nostr/relayCount";
+// 細かい動き：タブをもう一度押したら「画像」の一覧も先頭へ
+import { useListScrollTop } from "@/hooks/useListScrollTop";
 
 export { ProfileSky } from "./profile/ProfileSky";
 
@@ -530,6 +532,8 @@ type MediaItem = Img & { noteId: string };
 /** 「画像」タブ：その人の投稿に入っている画像を 3 列のマス目で */
 function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   const [viewer, setViewer] = useState<number | null>(null);
+  // タブをもう一度押したら先頭へ（細かい動き）
+  const listRef = useListScrollTop<FlashListRef<MediaItem>>();
   const items = useMemo(() => {
     const out: MediaItem[] = [];
     for (const e of feed.events) {
@@ -545,6 +549,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
     <View className="flex-1">
       <ListGuard>
         <FlashList
+          ref={listRef}
           maxItemsInRecyclePool={RECYCLE_POOL}
           data={items}
           numColumns={3}
