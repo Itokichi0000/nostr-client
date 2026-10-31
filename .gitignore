@@ -55,3 +55,4 @@ yarn-error.*
 # nsyte の作業ファイル（署名者の情報など）。設定（config.json）だけを入れる
 site/.nsite/*
 !site/.nsite/config.json
+.claude/worktrees/
