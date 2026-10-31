@@ -26,6 +26,7 @@ import {
   type RepostStyleId,
   type StoryRingLook,
 } from "@/theme/postLook";
+import { isPlazaOutfit, type PlazaOutfit } from "@/components/plaza/plazaSeason";
 import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
@@ -204,6 +205,9 @@ type Prefs = {
   /** アプリの口調（知らせ・空の画面・読み込み・エラー・よく出るボタンの文） */
   appTone: AppTone;
   setAppTone: (tone: AppTone) => void;
+  /** 広場での自分の服（ふだん・法被・浴衣・甚平・ねこ・たぬき）。自分の画面の中だけ（components/plaza/plazaSeason.ts） */
+  plazaOutfit: PlazaOutfit;
+  setPlazaOutfit: (o: PlazaOutfit) => void;
 };
 
 export type Layout = { nav: number; column: number; rail: number };
@@ -368,6 +372,8 @@ export const usePrefs = create<Prefs>()(
       setMascot: (mascot) => set({ mascot }),
       appTone: "normal",
       setAppTone: (appTone) => set({ appTone }),
+      plazaOutfit: "normal",
+      setPlazaOutfit: (plazaOutfit) => set({ plazaOutfit: isPlazaOutfit(plazaOutfit) ? plazaOutfit : "normal" }),
     }),
     {
       name: "sats-os-nostr.prefs",
@@ -425,6 +431,7 @@ export const usePrefs = create<Prefs>()(
         // のろしくんとアプリの口調：知らない値は初期値に戻す
         if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
+        if (p.plazaOutfit !== undefined && !isPlazaOutfit(p.plazaOutfit)) delete p.plazaOutfit;
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")
