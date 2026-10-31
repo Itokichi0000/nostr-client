@@ -32,12 +32,12 @@ export default function WishesScreen() {
   const [wish, setWish] = useState("");
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
-  // 読み込めたら、いまの文を欄に入れる（1 回だけ）
+  // 読み込めたら、いまの文を欄に入れる（1 回だけ）。読み込みの前に打ち始めていたら、打った文を消さない
   const [filled, setFilled] = useState(false);
   if (!loading && !filled) {
     setFilled(true);
-    setWish(ema?.wish ?? "");
-    setGoal(daruma?.goal ?? "");
+    if (!wish) setWish(ema?.wish ?? "");
+    if (!goal) setGoal(daruma?.goal ?? "");
   }
 
   const act = (fn: (owner: string) => Promise<unknown>, done: string) => {
