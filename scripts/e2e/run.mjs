@@ -45,6 +45,12 @@ const SILENT_RELAY = `ws://localhost:${SILENT_RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 
+/** ラジオたいそう皆勤賞の公式アカウント（自動の確認だけの決まった鍵。Web 版を作るときに渡す） */
+const TAISO_OFFICIAL = (() => {
+  const sk = hexToBytes("7a".repeat(32));
+  return { name: "公式", sk, pk: getPublicKey(sk) };
+})();
+
 const log = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Math.floor(Date.now() / 1000);
@@ -63,6 +69,8 @@ async function build() {
   await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear"], {
     EXPO_PUBLIC_RELAY_MODE: "dev",
     EXPO_PUBLIC_DEV_RELAY_URL: RELAY,
+    // ラジオたいそう皆勤賞の公式アカウント（自動の確認だけの決まった鍵）
+    EXPO_PUBLIC_TAISO_OFFICIAL: TAISO_OFFICIAL.pk,
   });
 }
 
@@ -5938,6 +5946,43 @@ test("ラジオたいそうのカード：日本時間の朝（5〜10 時）に�
   await until(() => visible(page, "昼に起きた"), "朝の投稿がない人のプロフィールが開かない", 15_000);
   await sleep(2500);
   if ((await page.getByLabel(/ラジオたいそうのカード/).count()) > 0) throw new Error("朝の投稿がない人にもラジオ体操のカードが出ている");
+  return page;
+});
+
+test("ラジオたいそう皆勤賞：自分のカードに「あと何日」と参加の案内、公式が贈った人には皆勤賞の印（ほかの人の偽の贈りものは出さない）、公式アカウントは皆勤賞の人に Zap できる", async () => {
+  const me = user("e2e-taiso-me");
+  const friend = user("e2e-taiso-friend");
+  const other = user("e2e-taiso-other");
+  const impostor = user("e2e-taiso-impostor");
+  for (const u of [me, friend, other, TAISO_OFFICIAL]) await profile(u);
+  const coord = `30009:${TAISO_OFFICIAL.pk}:noroshi-radio-taiso-10`;
+  // 朝（日本時間 5:30）の投稿。今日の 5:30 がまだ先なら昨日
+  const jst = new Date(Date.now() + 9 * 3600_000);
+  let morning = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), 5 - 9, 30) / 1000;
+  if (morning > now()) morning -= 86400;
+  for (const u of [friend, other]) await publish(u, { kind: 1, created_at: morning, content: "おはよう、ラジオたいそう" });
+  await publish(TAISO_OFFICIAL, { kind: 8, created_at: now() - 60, tags: [["a", coord], ["p", friend.pk]] });
+  // 公式でない人が出した、同じバッジの贈りもの（偽物）
+  await publish(impostor, { kind: 8, created_at: now() - 60, tags: [["a", coord], ["p", other.pk]] });
+
+  const page = await open(me);
+  await goInApp(page, `/user/${me.pk}`);
+  await until(() => visible(page, /皆勤賞のバッジ/), "自分のカードに皆勤賞の案内が出ない", 15_000);
+  await until(() => visible(page, "参加するには、Noroshi の公式アカウントをフォローします"), "公式をフォローしていないのに参加の案内が出ない");
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
+  await until(() => visible(page, /にもらいました/), "もらった日が出ない");
+  await goInApp(page, `/user/${other.pk}`);
+  await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  await sleep(1500);
+  if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
+
+  // 公式アカウント：皆勤賞の人の一覧と Zap
+  const official = await open(TAISO_OFFICIAL);
+  await goInApp(official, `/user/${TAISO_OFFICIAL.pk}`);
+  await until(() => visible(official, "皆勤賞の人（おめでとう Zap）"), "公式アカウントのカードに皆勤賞の人への入り口がない", 15_000);
+  await goInApp(official, "/taiso-awards");
+  await until(async () => (await official.getByLabel("おめでとうの Zap を送る").count()) === 1, "皆勤賞の人が 1 人並ばない", 15_000);
   return page;
 });
 

@@ -11,7 +11,9 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "test": "node --test \"test/*.test.js\"",
     "audit": "npm audit --omit=dev",
-    "test-ntfy": "node --env-file-if-exists=.env src/test-ntfy.js"
+    "test-ntfy": "node --env-file-if-exists=.env src/test-ntfy.js",
+    "taiso": "node --env-file-if-exists=.env src/taiso-main.js",
+    "taiso:setup": "node --env-file-if-exists=.env src/taiso-setup.js"
   },
   "dependencies": {
     "@nostr-dev-kit/ndk": "3.0.3"

@@ -1,10 +1,17 @@
 // ラジオ体操のハンコカード：日本時間の朝（5〜10 時）に投稿した日に、ハンコが押される。
 // 夏休み（7/20〜8/31）は「なつやすみ」のカード、それ以外は「今月」のカード。その期間に朝の投稿が 1 日もなければ出さない。
 // 数えるのは、名刺の「のろしの記録」と同じ問い合わせ（useDiary の同じ期間）なので、リレーへの問い合わせは増えない
+import { useFollows } from "@nostr-dev-kit/react";
+import { Image } from "expo-image";
+import { router } from "expo-router";
 import { useMemo } from "react";
 import { View } from "react-native";
 
+import badgeArt from "../../../assets/badges/radio-taiso.png";
+import { Button } from "@/components/Button";
 import { Txt } from "@/components/Txt";
+import { useAccount } from "@/nostr/account";
+import { streakOf, TAISO_DAYS, TAISO_OFFICIAL, useTaisoAward } from "@/nostr/taiso";
 import { useNow } from "@/lib/clock";
 import { jstDayKey, useDiary } from "@/nostr/diary";
 import { withAlpha } from "@/theme/themes";
@@ -65,14 +72,82 @@ function Hanko() {
   );
 }
 
+const ymd = (sec: number) => {
+  const d = new Date(sec * 1000 + 9 * 3600_000);
+  return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+};
+
+/**
+ * 皆勤賞（公式アカウントの見張り番が贈る NIP-58 のバッジ）。もらった人には印、まだの人には「あと何日」。
+ * sats のことはアプリの中では書かない（App Store のガイドライン 3.1.5）
+ */
+function TaisoStatus({ pubkey, mornings, today }: { pubkey: string; mornings: Set<string>; today: string }) {
+  const { colors } = useTheme();
+  const me = useAccount((s) => s.pubkey);
+  const follows = useFollows();
+  const award = useTaisoAward(pubkey);
+  if (!TAISO_OFFICIAL) return null;
+  const isMe = pubkey === me;
+  if (award) {
+    return (
+      <View className="mt-[6px] flex-row items-center gap-[10px] rounded-[14px] px-[10px] py-[8px]" style={{ backgroundColor: withAlpha(SHU, 0.08) }} accessibilityLabel={`ラジオたいそう皆勤賞。${ymd(award)} にもらいました`}>
+        <Image source={badgeArt} style={{ width: 44, height: 44 }} contentFit="contain" />
+        <View className="flex-1 gap-[1px]">
+          <Txt round style={{ color: SHU }} className="text-[14px]">
+            ラジオたいそう皆勤賞
+          </Txt>
+          <Txt tone="sub" className="text-[11.5px]">
+            {ymd(award)} にもらいました
+          </Txt>
+        </View>
+      </View>
+    );
+  }
+  const streak = streakOf(mornings, today);
+  const left = Math.max(0, TAISO_DAYS - streak);
+  const joined = isMe ? follows.has(TAISO_OFFICIAL) || me === TAISO_OFFICIAL : true;
+  return (
+    <View className="mt-[6px] gap-[6px]" accessibilityLabel={`皆勤賞まで あと ${left} 日（いま ${streak} 日つづいています）`}>
+      <View className="flex-row items-center gap-[8px]">
+        <Image source={badgeArt} style={{ width: 26, height: 26, opacity: 0.85 }} contentFit="contain" />
+        <Txt className="flex-1 text-[12.5px] font-bold">
+          {streak > 0 ? `いま ${streak} 日つづいています。あと ${left} 日で皆勤賞のバッジ` : `朝に ${TAISO_DAYS} 日つづけて投稿すると、皆勤賞のバッジ`}
+        </Txt>
+      </View>
+      <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.chip, overflow: "hidden" }}>
+        <View style={{ width: `${Math.min(100, (streak / TAISO_DAYS) * 100)}%`, height: "100%", borderRadius: 4, backgroundColor: SHU }} />
+      </View>
+      {isMe && !joined ? (
+        <View className="flex-row items-center gap-[8px]">
+          <Txt tone="sub" className="flex-1 text-[11.5px] leading-[16px]">
+            参加するには、Noroshi の公式アカウントをフォローします
+          </Txt>
+          <Button size="sm" icon="user-plus" label="公式アカウント" onPress={() => router.push(`/user/${TAISO_OFFICIAL}`)} />
+        </View>
+      ) : null}
+      {isMe ? (
+        <Txt tone="sub" className="text-[10.5px] leading-[15px]">
+          皆勤賞は、公式アカウントが朝の投稿の届いた時刻で数えて贈ります（投稿の時刻を変えたものは数えません）
+        </Txt>
+      ) : null}
+      {isMe && me === TAISO_OFFICIAL ? (
+        <Button size="sm" icon="award" label="皆勤賞の人（おめでとう Zap）" onPress={() => router.push("/taiso-awards")} />
+      ) : null}
+    </View>
+  );
+}
+
 export function RadioTaiso({ pubkey }: { pubkey: string }) {
   const { colors } = useTheme();
   const now = useNow();
+  const me = useAccount((s) => s.pubkey);
   const { mornings, loading } = useDiary(pubkey, DAYS, PAGES);
   const minute = Math.floor(now / 60);
   const card = useMemo(() => cardDays(minute * 60), [minute]);
+  const today = jstDayKey(minute * 60);
   const stamped = card.cells.filter((c) => c && mornings.has(c.key)).length;
-  if (loading || stamped === 0) return null;
+  // 自分のカードは、まだハンコがなくても、皆勤賞のしくみがあるときは出す（はじめの一歩の案内）
+  if (loading || (stamped === 0 && !(pubkey === me && TAISO_OFFICIAL))) return null;
   const rows: Cell[][] = [];
   for (let i = 0; i < card.cells.length; i += 7) rows.push(card.cells.slice(i, i + 7));
   return (
@@ -118,6 +193,7 @@ export function RadioTaiso({ pubkey }: { pubkey: string }) {
         <Txt tone="sub" className="pt-[2px] text-[11px] leading-[16px]">
           朝 5〜10 時（日本時間）に投稿した日に、ハンコが押されます{card.summer ? "。夏休みのあいだ（7/20〜8/31）のカードです" : ""}
         </Txt>
+        <TaisoStatus pubkey={pubkey} mornings={mornings} today={today} />
       </View>
     </CardBox>
   );

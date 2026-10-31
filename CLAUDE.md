@@ -2007,6 +2007,31 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 広場：建物の分だけ大きくなった地面の SVG で、iPhone のメモリ・引っかかりが増えないか。花火・雪がなめらかか。スマホでは銭湯・お社・駄菓子屋が初めの画面の外（すべらせて見る）
 - 日本カルチャーの機能：作業者の報告の要確認（草・ハリセン・ちゃぶ台の動きのなめらかさ、効果音スタンプ・座布団の絵、短冊の書体、縦書きの重さ、十五夜の表、お賽銭のチャリン、のろしくんの絵と口調の訳）
 
+### 10-74. ラジオたいそう皆勤賞（2026-10-31、ブランチ `claude/intelligent-wright-aqjnnn`）
+
+本人の思いつき「ラジオ体操で 10 日連続ポストで sats をもらえるようにしたら、ユーザーが最初に入ってくるインセンティブになる」。App Store のガイドライン 3.1.5（暗号資産のアプリは、SNS への投稿などの見返りに通貨を渡してはいけない）とずる（投稿の時刻は本人が決められる・アカウントはいくらでも作れる）を伝え、本人が「アプリの中はバッジ、sats は公式アカウントから手で Zap」の形を選んだ。内容は HISTORY.md の「ラジオたいそう皆勤賞」、動かし方は README 4 章「ラジオたいそう皆勤賞の見張り番」。ライブラリは足していない。
+
+- アプリ：公式アカウントは `src/config/taiso.json` の `official`（npub。空のあいだは皆勤賞のしくみを出さない。自動の確認は `EXPO_PUBLIC_TAISO_OFFICIAL`）、`badge`（d タグ）、`days`。読むのは `src/nostr/taiso.ts`（`TAISO_OFFICIAL`・`TAISO_COORD`・`streakOf`・`useTaisoAward`・`useTaisoAwardees`）。カードは `components/profile/RadioTaiso.tsx` の `TaisoStatus`、公式の一覧は `app/taiso-awards.tsx`
+- サーバー：`server/src/taiso.js`（数え方と記録 `data/taiso.json`。NDK を使わない）、`taiso-main.js`（`npm run taiso`）、`taiso-setup.js`（`npm run taiso:setup`）、`bunker.js`（bunker:// につなぐ。署名アプリとやりとりするだけの鍵は `data/taiso-client.key`）
+
+同じ不具合を作らないための決まり：
+
+- アプリの中で「投稿・続けることで sats がもらえる」と書かない（App Store のガイドライン 3.1.5）。アプリの中のごほうびはバッジ・スタンプ・見た目にする。sats の Zap は公式アカウントの画面（`/taiso-awards`）からだけ
+- 朝の投稿は、サーバーに**届いた時刻**で数える（`morningDay`）。投稿の時刻（created_at）と届いた時刻が 10 分（`MAX_SKEW_SEC`）より離れたものは数えない。アプリのカード（`useDiary` の mornings）は created_at で数える表示だけで、判定には使わない
+- 皆勤賞を贈るのは公式アカウントの名前で、署名は bunker://（`TAISO_BUNKER`）。サーバーに公式アカウントの nsec を置かない（5-2 章）。署名アプリが別の鍵で署名したら止める
+- 贈るのは、プロフィールがあり、公式アカウントがフォローしているか、公式のフォローの人が `TAISO_MIN_TRUST` 人以上フォローしている人だけ。1 人 1 回（サーバーの記録が消えても、リレーにある kind 8 から戻す）
+- アプリで皆勤賞の印を出すのは、公式アカウントが署名した kind 8（`verified()` を通したもの）だけ
+- 何日で皆勤賞かは、サーバーの `TAISO_DAYS` とアプリの `days` をそろえる
+- 確かめ：`cd server && npm test`（`test/taiso.test.js`・`test/taiso-e2e.test.js`。e2e は開発用リレーと署名アプリのまねで、時計を朝にずらして最後まで動かす。時刻をずらした投稿を数えない・プロフィールもつながりもない人に贈らない・2 回贈らない）、`npm run e2e -- --only=ラジオたいそう皆勤賞`
+
+【要確認】：
+
+- 公式アカウントの npub（`src/config/taiso.json`・`server/.env`）。決まるまで、アプリには皆勤賞の案内が出ない
+- 見張り番を朝のあいだ動かしておく場所（自宅の Windows・VPS）。止まっていた日の朝の投稿は数えられず、その人の続いた日がとぎれる
+- 署名アプリ（nsec.app・Amber）で、見張り番からの kind 8 を「いつも許可」にできるか
+- 10 日・朝 5〜10 時・つながり 2 人でよいか。皆勤賞は 1 人 1 回でよいか（毎月のカードにするなら、バッジを月ごとに作る形にする）
+- 皆勤賞の人への Zap の額・告知のしかた（Nostr の投稿で行う。アプリの中では告知しない）
+
 ---
 
 ## 付録A 画面の見本（HTML）
