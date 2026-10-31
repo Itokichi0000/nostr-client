@@ -52,6 +52,8 @@ export function useDvmFeed(pubkey: string | null): { feed: NoteFeed; run: DvmRun
       },
       showPending: NOOP,
       setFrozen: NOOP,
+      // 反応の数は NoteList が見えている行だけ聞く（この一覧は全部を聞かない）
+      statsByView: () => NOOP,
     }),
     [key, run, busy, notes.events, notes.loading, pubkey],
   );
