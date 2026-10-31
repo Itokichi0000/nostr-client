@@ -167,6 +167,8 @@ function GroupConversation({ groupRef, me }: { groupRef: GroupRef; me: string | 
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window title={name} status={`${groupHost(groupRef.relay)} · ${group ? (group.isPublic ? "公開" : "閲覧制限あり・E2EEではありません") : "部屋情報を確認中"}`} onClose={goBack}
           right={saved || member ? <Pressable accessibilityRole="button" accessibilityLabel="退出する" disabled={busy} hitSlop={8} onPress={leave}><Icon name="user-x" size={19} tone="sub" /></Pressable> : undefined}>
+          {/* Amethyst・記事と予定：題のついた話（NIP-7D の話題。Flotilla・Chachi と同じもの） */}
+          {threadId ? null : <Pressable accessibilityRole="button" accessibilityLabel="この部屋の話題（スレッド）を見る" onPress={() => router.push({ pathname: "/group-topics", params: { id: groupRef.id, relay: groupRef.relay, name } })} className="flex-row items-center gap-[8px] border-b border-line px-[12px] py-[8px]"><Icon name="list" size={15} tone="accent" /><Txt tone="accent" className="flex-1 text-[13px] font-bold">話題（スレッド）</Txt><Icon name="chevron-right" size={15} tone="sub" /></Pressable>}
           {threadId ? <View className="gap-[6px] border-b border-line bg-soft p-[10px]"><Button label="部屋の全メッセージに戻る" onPress={() => { setThreadId(null); setReply(null); setAnchor(null); }} /><Txt tone="sub" className="text-[11px]">スレッド表示（読み込み済みの履歴内）</Txt></View> : null}
           <FlatList data={rows} inverted keyExtractor={(e) => e.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10 }}
             renderItem={({ item, index }) => {

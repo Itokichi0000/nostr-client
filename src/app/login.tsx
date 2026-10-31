@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
 import { TermsGate } from "@/components/login/TermsGate";
+import { SeedWordsInput } from "@/components/login/SeedWords";
 import { OnboardingGuide } from "@/components/onboarding/Onboarding";
 import { useOnboarding } from "@/lib/onboarding";
 import { FeatureChips, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
@@ -52,6 +53,12 @@ const PERMS = [
   "sign_event:10003",
   "sign_event:10030",
   "sign_event:10050",
+  // NIP-51 の一覧（検索のリレー・Blossom サーバー・人のリスト）と、プロフィールのバッジ（NIP-58 の新しい形と古い形）
+  "sign_event:10007",
+  "sign_event:10008",
+  "sign_event:10063",
+  "sign_event:30000",
+  "sign_event:30008",
   // リレーへの認証（DM 用リレー）と、画像・のろしスタンプの置き場所（Blossom）への認証
   "sign_event:22242",
   "sign_event:24242",
@@ -485,6 +492,8 @@ export default function LoginScreen() {
                       returnKeyType="go"
                       onSubmitEditing={loginLocal}
                     />
+                    {/* 12 語の言葉（NIP-06）から鍵を作って、上の欄に入れる */}
+                    <SeedWordsInput onNsec={setNsec} />
                     {isNcryptsec ? (
                       <TextField
                         value={unlockWith}

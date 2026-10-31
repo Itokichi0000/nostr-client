@@ -18,6 +18,8 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useNow } from "@/lib/clock";
+import { useScrollTopSignal } from "@/lib/scrollTopSignal";
+import { HoverCardAnchor } from "@/components/hover/HoverCard";
 import { feedback } from "@/lib/feedback";
 import { useStrangerRule } from "@/nostr/shield";
 import { usePrefs } from "@/lib/prefs";
@@ -42,6 +44,7 @@ import { RowPress } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
 import { removeReminder, usePendingReminders } from "@/nostr/reminders";
+import { EXTRA_BADGES, ExtraAlertBody, extraAlertRoute, extraVerb } from "@/components/alerts/AlertExtras";
 
 type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
@@ -63,6 +66,8 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   keyword: { icon: "search", bg: "#ff8a3d" },
   post: { icon: "bell", bg: "#17a2b8" },
   reminder: { icon: "clock", bg: "#e8873a" },
+  // バッジ・出欠・投票の答え（components/alerts/AlertExtras.tsx）
+  ...EXTRA_BADGES,
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -111,7 +116,8 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   const profile = useProfileValue(item.actors[0]);
   const many = item.actors.length > 1;
   const verb =
-    item.type === "like"
+    extraVerb(item) ??
+    (item.type === "like"
       ? item.reactions
         ? "がリアクション"
         : "がいいね"
@@ -129,7 +135,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
               ? "の投稿：あとで見る時間です"
             : item.type === "reply"
               ? "が返信"
-              : "がメンション";
+              : "がメンション");
 
   // スクリーンリーダー向けに、行の中身を 1 つの文にまとめる（未読・名前・ほか N 人・何をしたか・金額・本文の冒頭）。
   // 「通知」で始めない（下のメニューの「通知」タブと取り違えないように）
@@ -146,7 +152,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   return (
     <RowPress
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
-      onPress={() => router.push(item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`)}
+      onPress={() => router.push(extraAlertRoute(item) ?? (item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`))}
       onLongPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
       delayLongPress={400}
       accessibilityHint="長押しで、この会話の通知を切る・ミュート"
@@ -155,7 +161,10 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
       accessibilityLabel={a11y}
     >
       <View className="h-[44px]">
-        <Avatar pubkey={item.actors[0]} size={44} />
+        {/* パソコンではアイコンにマウスを乗せると、小さなプロフィールのカード */}
+        <HoverCardAnchor pubkey={item.actors[0]}>
+          <Avatar pubkey={item.actors[0]} size={44} />
+        </HoverCardAnchor>
         <Badge item={item} />
       </View>
       <View className="flex-1 gap-[4px]">
@@ -197,6 +206,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
         ) : null}
         {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" ? <TargetQuote id={item.targetId} /> : null}
+        <ExtraAlertBody item={item} />
       </View>
     </RowPress>
   );
@@ -296,6 +306,8 @@ export default function AlertsScreen() {
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
   const [pulled, setPulled] = useState(false);
   useScrollToTop(listRef);
+  // パソコンの左のメニューで「通知」をもう一度押したら先頭へ
+  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
   // 開いた時点の既読位置で色分けし、見終わったら既読にする
   const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
 

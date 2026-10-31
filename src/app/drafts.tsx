@@ -9,9 +9,22 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { useNow } from "@/lib/clock";
-import { removeDraft, useDrafts, type Draft } from "@/lib/drafts";
+import { putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
 import { relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { useDraftPull } from "@/nostr/draftSync";
+// Amethyst・細かい動き（書く）：左へはらって消す・消したら「元に戻す」
+import { SwipeRow } from "@/components/SwipeRow";
+import { toast } from "@/components/overlay/Toast";
+import { feedback } from "@/lib/feedback";
+import { useTheme } from "@/theme/ThemeProvider";
+
+/** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
+function removeWithUndo(d: Draft) {
+  removeDraft(d.id);
+  feedback.pop(false);
+  toast("下書きを消しました", "ok", { action: { label: "元に戻す", onPress: () => putDraft(d) }, ms: 6000 });
+}
 
 function open(d: Draft) {
   const params: Record<string, string> = { draft: d.id };
@@ -24,24 +37,33 @@ function open(d: Draft) {
 export default function DraftsScreen() {
   const drafts = useDrafts((s) => s.drafts);
   const now = useNow();
+  // ほかの端末とそろえる（設定 → 投稿 でオンのとき）：開いたときに、ほかの端末の下書きを読む（NIP-37）
+  const pull = useDraftPull();
+  const { colors } = useTheme();
   return (
     <ScreenFrame>
       <Window title="下書き" onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}>
+          {pull.loading || pull.added > 0 ? (
+            <Txt tone="sub" className="px-[4px] text-[12px]">
+              {pull.loading ? "ほかの端末の下書きを読んでいます…" : `ほかの端末の下書きを ${pull.added} 件足しました`}
+            </Txt>
+          ) : null}
           {drafts.length === 0 ? (
             <EmptyState title="下書きはありません" body="投稿画面を閉じると、書きかけの文はここに残ります" />
           ) : (
             drafts.map((d) => (
+              // 左へはらうと消す（消したあとに「元に戻す」）
+              <SwipeRow key={d.id} right={{ icon: "trash", label: "消す", color: colors.hot, onAction: () => removeWithUndo(d) }}>
               <Pressable
-                key={d.id}
                 accessibilityRole="button"
                 accessibilityLabel={`下書き：${d.text.slice(0, 60)}`}
-                accessibilityHint="押すと続きを書けます。長押しで消す"
+                accessibilityHint="押すと続きを書けます。左へはらうか長押しで消す"
                 onPress={() => open(d)}
                 onLongPress={() =>
                   Alert.alert("この下書きを消しますか？", undefined, [
                     { text: "やめる", style: "cancel" },
-                    { text: "消す", style: "destructive", onPress: () => removeDraft(d.id) },
+                    { text: "消す", style: "destructive", onPress: () => removeWithUndo(d) },
                   ])
                 }
                 className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
@@ -60,12 +82,13 @@ export default function DraftsScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="この下書きを消す"
                   hitSlop={8}
-                  onPress={() => removeDraft(d.id)}
+                  onPress={() => removeWithUndo(d)}
                   className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip"
                 >
                   <Icon name="trash" size={14} tone="sub" />
                 </Pressable>
               </Pressable>
+              </SwipeRow>
             ))
           )}
         </ScrollView>

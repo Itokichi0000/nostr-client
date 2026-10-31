@@ -3,7 +3,7 @@ import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore }
 import { useShallow } from "zustand/react/shallow";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -47,12 +47,19 @@ import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
 import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
+// Amethyst・リスト：その人がフォローしているタグ（kind 10015）
+import { FollowedTagsCard } from "./profile/FollowedTagsCard";
+import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
 import { TextField } from "./TextField";
 import { Button } from "./Button";
 import { ListGuard } from "@/components/ListGuard";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+// Amethyst・アカウントと安全：フォロワーの数を COUNT（NIP-45）に対応したリレーに聞く
+import { useFollowerCount } from "@/nostr/relayCount";
+// 細かい動き：タブをもう一度押したら「画像」の一覧も先頭へ
+import { useListScrollTop } from "@/hooks/useListScrollTop";
 
 export { ProfileSky } from "./profile/ProfileSky";
 
@@ -112,12 +119,14 @@ function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: s
   );
 }
 
-type Tab = "notes" | "replies" | "media" | "likes";
+type Tab = "notes" | "replies" | "media" | "likes" | "zaps";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "notes", label: "投稿", icon: "pencil" },
   { id: "replies", label: "返信", icon: "reply" },
   { id: "media", label: "画像", icon: "image" },
   { id: "likes", label: "いいね", icon: "heart" },
+  // もらった Zap（components/profile/ReceivedZaps.tsx）
+  { id: "zaps", label: "Zap", icon: "zap" },
 ];
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
@@ -328,6 +337,8 @@ function ProfileHeader({
   );
 
   const followCount = contacts ? formatNumber(following.length) : "-";
+  // COUNT（NIP-45）に対応したリレーが答えたときだけ数を出す（答えがなければ今までどおり絵）
+  const followerCount = useFollowerCount(pubkey);
   const stats: StatItem[] = [
     { key: "weekly", value: formatNumber(weekly), label: "今週の投稿", a11y: `今週 ${weekly} 件の投稿` },
     {
@@ -339,9 +350,9 @@ function ProfileHeader({
     },
     {
       key: "followers",
-      value: <Icon name="users" size={20} tone="accent" />,
+      value: followerCount !== null ? formatNumber(followerCount) : <Icon name="users" size={20} tone="accent" />,
       label: "フォロワー",
-      a11y: "フォロワーを見る",
+      a11y: followerCount !== null ? `フォロワー ${followerCount} 人を見る` : "フォロワーを見る",
       onPress: () => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } }),
     },
     ...(isMe
@@ -444,6 +455,7 @@ function ProfileHeader({
           <ZabutonCard pubkey={pubkey} />
           <ProfileWishes pubkey={pubkey} />
           <RadioTaiso pubkey={pubkey} />
+          <FollowedTagsCard pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>
@@ -520,6 +532,8 @@ type MediaItem = Img & { noteId: string };
 /** 「画像」タブ：その人の投稿に入っている画像を 3 列のマス目で */
 function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   const [viewer, setViewer] = useState<number | null>(null);
+  // タブをもう一度押したら先頭へ（細かい動き）
+  const listRef = useListScrollTop<FlashListRef<MediaItem>>();
   const items = useMemo(() => {
     const out: MediaItem[] = [];
     for (const e of feed.events) {
@@ -535,6 +549,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
     <View className="flex-1">
       <ListGuard>
         <FlashList
+          ref={listRef}
           maxItemsInRecyclePool={RECYCLE_POOL}
           data={items}
           numColumns={3}
@@ -629,6 +644,7 @@ export function ProfileView({
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "likes") return <LikedNotes pubkey={pubkey} header={header} />;
+  if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (

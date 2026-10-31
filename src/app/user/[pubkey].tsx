@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
 import { openSheet } from "@/components/overlay/ActionSheet";
-import { explainReadonly, openMuteMenu } from "@/components/note/noteMenu";
+import { explainReadonly, openMuteMenu, openUserReportMenu } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -22,6 +22,8 @@ import { shareText } from "@/lib/share";
 import { usePrefs } from "@/lib/prefs";
 import { openPersonNote } from "@/lib/personNotes";
 import { rememberProfileView } from "@/lib/searchHistory";
+// Amethyst・リスト：人のリスト（kind 30000）に足す
+import { openAddToListMenu } from "@/components/note/addToListMenu";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -127,7 +129,7 @@ export default function UserScreen() {
                   {/* あまり使わない操作は「⋯」にまとめる（上は 5 つまで。奥は「共有・紹介」「そのほか」） */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（投稿の通知・共有・メモ・ミュート）"
+                    label="そのほかの操作（投稿の通知・共有・リスト・ミュート・通報）"
                     onPress={() =>
                       openSheet({
                         title: name,
@@ -157,8 +159,9 @@ export default function UserScreen() {
                                 ],
                               }),
                           },
-                          { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
+                          { label: "リストに追加…", icon: "users", onPress: canSign ? () => openAddToListMenu(pubkey, name) : explainReadonly },
                           { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
+                          { label: "通報…", icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
                           {
                             label: "そのほか…",
                             icon: "more",
@@ -166,6 +169,7 @@ export default function UserScreen() {
                               openSheet({
                                 title: "そのほか",
                                 items: [
+                                  { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
                                   { label: "この人の投稿をさがす", icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
                                   {
                                     label: hidingReposts ? "リポストを表示する" : "リポストを非表示",

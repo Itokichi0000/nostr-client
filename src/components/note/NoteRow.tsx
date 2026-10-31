@@ -26,13 +26,21 @@ import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
-import { NoteContent } from "./NoteContent";
+import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { ComedyStage } from "./ComedyStage";
 import { KusaPatch } from "./KusaPatch";
 import { comedyFeel } from "./comedyFeel";
 import { KUSA, undoWord } from "@/lib/comedy";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
+// ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
+import { openQuickZapMenu } from "./quickZapMenu";
+import { isCardKind } from "./RichKindCards";
+// 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
+import { RollScope } from "./RollingCount";
+import { TimeStamp } from "./TimeStamp";
+// パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
+import { HoverCardAnchor } from "../hover/HoverCard";
 
 export { ReactionGlyph } from "./ReactionChips";
 
@@ -54,18 +62,19 @@ function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; cr
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
-  const now = useNow();
   const { light } = useTheme();
   const compact = look === "compact";
   const name = (
-    <Txt
-      className={`shrink font-bold ${compact ? "text-[14px]" : "text-[15px]"}`}
-      numberOfLines={1}
-      onPress={() => router.push(`/user/${pubkey}`)}
-      accessibilityRole="link"
-    >
-      {displayName(profile, pubkey)}
-    </Txt>
+    <HoverCardAnchor pubkey={pubkey} style={{ flexShrink: 1, minWidth: 0 }}>
+      <Txt
+        className={`shrink font-bold ${compact ? "text-[14px]" : "text-[15px]"}`}
+        numberOfLines={1}
+        onPress={() => router.push(`/user/${pubkey}`)}
+        accessibilityRole="link"
+      >
+        {displayName(profile, pubkey)}
+      </Txt>
+    </HoverCardAnchor>
   );
   return (
     <View className="flex-row items-center gap-[5px]">
@@ -91,14 +100,11 @@ function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; cr
       ) : null}
       {look === "marker" ? (
         <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
-          <Txt tone="sub" className="text-[11.5px] font-bold" accessibilityLabel={fullTime(createdAt)}>
-            {relativeTime(createdAt, now)}
-          </Txt>
+          <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
         </View>
       ) : (
-        <Txt tone="sub" className={`ml-auto shrink-0 pl-[6px] ${compact ? "text-[11.5px]" : "text-[12px]"}`} accessibilityLabel={fullTime(createdAt)}>
-          {relativeTime(createdAt, now)}
-        </Txt>
+        // 押すと正確な日時（年月日 時分）に変わる
+        <TimeStamp key={createdAt} at={createdAt} className={`ml-auto shrink-0 pl-[6px] ${compact ? "text-[11.5px]" : "text-[12px]"}`} />
       )}
     </View>
   );
@@ -145,14 +151,16 @@ function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number 
 function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
   const profile = useProfileValue(pubkey);
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
-      onPress={() => router.push(`/user/${pubkey}`)}
-      hitSlop={4}
-    >
-      <Avatar pubkey={pubkey} size={size} />
-    </Pressable>
+    <HoverCardAnchor pubkey={pubkey}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+        onPress={() => router.push(`/user/${pubkey}`)}
+        hitSlop={4}
+      >
+        <Avatar pubkey={pubkey} size={size} />
+      </Pressable>
+    </HoverCardAnchor>
   );
 }
 
@@ -192,6 +200,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   const pTag = (tag?.[4] && tag[4] !== event.pubkey ? tag[4] : undefined) ?? others.at(-1);
   const profile = useProfileValue(pTag);
   if (!tag) return null;
+  // Amethyst・記事と予定：ハイライト・話題・記事・予定の e タグは、返信先ではない（もとの記事などを指す）
+  if (isCardKind(event)) return null;
   const parent = tag[0] === "e" && /^[0-9a-f]{64}$/.test(tag[1] ?? "") ? tag[1] : undefined;
   return (
     <View className="flex-row">
@@ -368,6 +378,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
 
   // すっきりは横に均等に広げ、「⋯」は右端に。ほかの形は詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
   return (
+    <RollScope.Provider value={event.id}>
     <View
       className="flex-row items-center"
       style={look === "simple" ? { maxWidth: 520 } : { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingTop: look === "candy" || look === "puff" ? 6 : 0 }}
@@ -415,12 +426,13 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         active={s.zappedByMe || s.zapSats > 0}
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
-        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで既定の金額をすぐ送る`}
+        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで金額を選んですぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
-        onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : quickZap(event)) : undefined}
+        onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : openQuickZapMenu(event, name)) : undefined}
       />
       <Action look={look} kind="more" icon="more" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
     </View>
+    </RollScope.Provider>
   );
 }
 
@@ -487,23 +499,38 @@ function FocusMeta({ event }: { event: NDKEvent }) {
   );
 }
 
-/** スレッドの主役の数の行（返信・リポスト・リアクション・sats）。ないものは出さない */
+/** スレッドの主役の数の行（返信・リポスト・リアクション・sats）。ないものは出さない。押すと、反応した人の画面のそのタブを開く */
 function FocusStats({ event }: { event: NDKEvent }) {
   const s = useNoteStats(event.id);
-  const items = [
+  const items: { n: number; label: string; tab?: "like" | "repost" | "zap" }[] = [
     { n: s.replies, label: "返信" },
-    { n: s.reposts, label: "リポスト" },
-    { n: s.likes, label: "リアクション" },
-    { n: s.zapSats, label: "sats" },
+    { n: s.reposts, label: "リポスト", tab: "repost" as const },
+    { n: s.likes, label: "リアクション", tab: "like" as const },
+    { n: s.zapSats, label: "sats", tab: "zap" as const },
   ].filter((x) => x.n > 0);
   if (items.length === 0) return null;
   return (
     <View className="flex-row flex-wrap gap-x-[14px] gap-y-[4px] border-t border-line pt-[10px]">
-      {items.map((x) => (
-        <Txt key={x.label} tone="sub" className="text-[13px]">
-          <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.label}
-        </Txt>
-      ))}
+      {items.map((x) =>
+        x.tab ? (
+          <Pressable
+            key={x.label}
+            accessibilityRole="link"
+            accessibilityLabel={`${x.label} ${formatNumber(x.n)}。押すとだれが反応したかを見る`}
+            hitSlop={6}
+            onPress={() => router.push({ pathname: "/reactions/[id]", params: { id: event.id, tab: x.tab } })}
+            style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+          >
+            <Txt tone="sub" className="text-[13px]">
+              <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.label}
+            </Txt>
+          </Pressable>
+        ) : (
+          <Txt key={x.label} tone="sub" className="text-[13px]">
+            <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.label}
+          </Txt>
+        ),
+      )}
     </View>
   );
 }
@@ -529,7 +556,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
-        <NoteContent key={event.id} event={event} selectable size="lg" />
+        {/* 件名・書き直し（kind 1010）・橋渡し・via・知らない種類のカード（NoteMain.tsx） */}
+        <NoteMain key={event.id} event={event} focus selectable size="lg" />
         <NoteExtras event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
@@ -563,7 +591,7 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
     <>
       {hideReplyContext ? null : <ReplyContext event={event} />}
       {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-      <NoteContent key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
+      <NoteMain key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
       <NoteExtras event={event} />
     </>
   );

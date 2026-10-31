@@ -17,7 +17,12 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 import { emitPlazaFx } from "@/lib/plazaFx";
+// 投稿に使ったアプリの名前（NIP-89 の client タグ。設定 → 投稿 でオンのときだけ NDK が付ける）
+import "./clientTag";
 import { markReacted } from "@/lib/reactionFx";
+// Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
+import { normalizeRefs } from "@/lib/bech32Refs";
+import { assertNoSecret } from "@/lib/secretGuard";
 
 export class NotSignedInError extends Error {
   constructor() {
@@ -36,7 +41,7 @@ const sign = signEvent;
  * そのまま写すため、返信への返信がひとつ上の投稿への返信として扱われてしまう。そこで自分で組み立てる：
  * スレッドの最初の投稿に root、返信先に reply。p タグは返信先の人を先頭に、返信先の p タグを重複なしで続ける
  */
-function replyTags(parent: NDKEvent, me: string | undefined): NDKTag[] {
+function replyTags(parent: NDKEvent, me: string | undefined, skipP?: ReadonlySet<string>): NDKTag[] {
   const hint = (e: NDKEvent) => e.relay?.url ?? "";
   const eTags = parent.tags.filter((t) => t[0] === "e" && t[1]);
   // root の印。印のない古い形式なら最初の e タグが root
@@ -49,7 +54,8 @@ function replyTags(parent: NDKEvent, me: string | undefined): NDKTag[] {
     tags.push(["e", parent.id, hint(parent), "root", parent.pubkey]);
   }
   const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
-  for (const p of new Set(people)) if (p !== me) tags.push(["p", p]);
+  // skipP：投稿画面の「通知が届く人」で外した人には付けない（返信先の作者は外せない）
+  for (const p of new Set(people)) if (p !== me && (p === parent.pubkey || !skipP?.has(p))) tags.push(["p", p]);
   return tags;
 }
 
@@ -90,9 +96,8 @@ function hashtagTags(content: string): NDKTag[] {
  * p タグは NDK が nostr: 参照から自動で付ける。
  */
 export function normalizeMentions(content: string): string {
-  return content.replace(/(^|[\s(])@?((?:npub1|nprofile1|note1|nevent1)[02-9ac-hj-np-z]+)/g, (_m, pre, ref) => {
-    return `${pre}nostr:${ref}`;
-  });
+  // 日本語の文のすぐあと・かっこの中・naddr も直す。読めない（チェックサムの合わない）ものは触らない（lib/bech32Refs.ts）
+  return normalizeRefs(content);
 }
 
 /**
@@ -116,14 +121,18 @@ export async function signNote(
   as?: NDKSigner,
   at?: number,
   kind: number = NDKKind.Text,
+  /** skipP：返信で、通知を届けない人（返信先の p タグから外す。返信先の作者は外せない） */
+  { skipP }: { skipP?: ReadonlySet<string> } = {},
 ): Promise<NDKEvent> {
   if (!as) requireSigner();
+  // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら、署名する前に止める（画面の確かめをすり抜けたときの最後の止め）
+  assertNoSecret(content, ...extraTags.flatMap((t) => (t[0] === "option" ? [t[2]] : t[0] === "content-warning" || t[0] === "subject" ? [t[1]] : [])));
   if (replyTo) await assertGenuineTarget(replyTo, "返信");
   const comment = !!replyTo && kind === NDKKind.Text && isCommentTarget(replyTo);
   const event = new NDKEvent(ndk, { kind: comment ? NDKKind.GenericReply : kind });
   event.content = normalizeMentions(content.trim());
   if (at) event.created_at = at;
-  if (replyTo) event.tags.push(...(comment ? commentTags(replyTo) : replyTags(replyTo, (as ?? ndk.signer)?.pubkey)));
+  if (replyTo) event.tags.push(...(comment ? commentTags(replyTo) : replyTags(replyTo, (as ?? ndk.signer)?.pubkey, skipP)));
   event.tags.push(...hashtagTags(event.content));
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
@@ -141,8 +150,10 @@ export async function publishNote(
   /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
   as?: NDKSigner,
   kind: number = NDKKind.Text,
+  /** skipP：返信で、通知を届けない人（signNote） */
+  options: { skipP?: ReadonlySet<string> } = {},
 ): Promise<NDKEvent> {
-  const event = await signNote(content, replyTo, extraTags, as, undefined, kind);
+  const event = await signNote(content, replyTo, extraTags, as, undefined, kind, options);
   await publishSigned(event, replyTo, onDelivery);
   return event;
 }
@@ -176,7 +187,7 @@ const withoutKey = <T,>(table: Record<string, T>, key: string) => {
  * いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL。
  * 1 つの投稿にいくつも付けられる（同じ中身は 1 つだけ。もう付けていれば何もしない）
  */
-export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string }): Promise<void> {
+export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string; set?: string }): Promise<void> {
   requireSigner();
   const label = reactionLabel(content);
   const before = useStatsStore.getState().byId[target.id];
@@ -193,7 +204,8 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   }));
   try {
     const reaction = await target.react(content, false);
-    if (emoji) reaction.tags.push(["emoji", emoji.shortcode, emoji.url]);
+    // 絵文字パックから選んだものは、4 つ目にパックの座標を入れる（NIP-30。見た人がそのパックを開けるように）
+    if (emoji) reaction.tags.push(emoji.set ? ["emoji", emoji.shortcode, emoji.url, emoji.set] : ["emoji", emoji.shortcode, emoji.url]);
     await sign(reaction);
     await publishFast(reaction);
     markCounted(reaction.id);

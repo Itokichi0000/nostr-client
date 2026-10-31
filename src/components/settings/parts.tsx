@@ -1,5 +1,6 @@
 import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 
 import { useConnectedRelays } from "@/hooks/useRelayCount";
@@ -97,9 +98,19 @@ export function RelayRow({
           {connected ? "接続中" : "未接続"}
         </Txt>
       </View>
-      <Txt className="flex-1 text-[14px]" numberOfLines={1}>
-        {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
-      </Txt>
+      {/* 押すとリレーの情報（NIP-11）を開く */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${url.replace(/^wss?:\/\//, "").replace(/\/$/, "")} の情報`}
+        onPress={() => router.push({ pathname: "/relay-info", params: { url } })}
+        hitSlop={6}
+        className="flex-1 flex-row items-center gap-[4px]"
+      >
+        <Txt className="shrink text-[14px]" numberOfLines={1}>
+          {url.replace(/^wss?:\/\//, "").replace(/\/$/, "")}
+        </Txt>
+        <Icon name="chevron-right" size={13} tone="sub" />
+      </Pressable>
       {label ? (
         // 押せる札は、まわりも押せるようにする（小さな札だけでは指で押しにくかった）
         <Pressable

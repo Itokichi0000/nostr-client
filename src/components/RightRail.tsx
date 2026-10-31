@@ -101,6 +101,11 @@ function Trending() {
   const now = useNow();
   const visible = useMuteFilter();
   const candidates = useMemo(() => events.filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e)), [events, now, visible]);
+  // 反応の数で並べるので、この 24 時間の投稿は全部の数を聞く（ホームの一覧は、見えている行の分しか聞かない）
+  const me = useAccount((s) => s.pubkey);
+  useEffect(() => {
+    if (candidates.length > 0) watchStats(candidates.map((e) => e.id), me);
+  }, [candidates, me]);
   // 反応が届くたびに並びを作り直すと重いので、上位 5 件の id がかわったときだけ描き直す
   const key = useStatsStore((s) =>
     candidates

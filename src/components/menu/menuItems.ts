@@ -28,6 +28,8 @@ export const MENU_SECTIONS: MenuSection[] = [
     title: "自分のもの",
     items: [
       { path: "/saved", label: "ブックマーク", icon: "bookmark", desc: "あとで読むために取っておいた投稿", color: "#ff9f0a", sign: true },
+      // Amethyst・リスト：人のリスト（NIP-51 kind 30000）
+      { path: "/lists", label: "人のリスト", icon: "users", desc: "好きな人を集めて、ホームのフィードにする", color: "#3d8bfd", sign: true },
       { path: "/footprints", label: "足あと", icon: "footprints", desc: "プロフィールを見に来た人", color: "#ff6b8a", sign: true, badge: "footprints" },
       { path: "/story-archive", label: "Kemuri の記録", icon: "clock", desc: "上げた Kemuri（ストーリー）と、見た人", color: "#9b6cf0" },
       { path: "/badges", label: "バッジを贈る", icon: "award", desc: "バッジを作って、だれかに贈る", color: "#e6a800", sign: true },
@@ -40,6 +42,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/discover", label: "おすすめの人", icon: "compass", desc: "つながりから、新しい人を見つける", color: "#2f8cf0", phoneOnly: true },
       { path: "/web", label: "Web（nsite）", icon: "globe", desc: "Nostr に置かれたサイトを見る", color: "#17a2b8" },
       { path: "/constellation", label: "星座", icon: "story", desc: "よく反応しあう人を、星空で見る", color: "#5b5bd6" },
+      // Amethyst・記事と予定：長い記事（NIP-23）を読む・書く
+      { path: "/articles", label: "記事", icon: "article", desc: "長い記事を読む・書く（下書きも）", color: "#c2410c" },
       { path: "/help", label: "使い方", icon: "article", desc: "Noroshi の使い方と、よくある質問", color: "#ff7a2f" },
     ],
   },
@@ -48,6 +52,8 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { path: "/communities", label: "コミュニティ", icon: "users", desc: "テーマごとの掲示板", color: "#17b26a" },
       { path: "/groups", label: "グループ", icon: "hash", desc: "みんなで話すチャットの部屋", color: "#0f9d8a" },
+      // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
+      { path: "/channels", label: "チャンネル", icon: "megaphone", desc: "だれでも読めて書ける、公開のおしゃべり", color: "#3a7bd5" },
       { path: "/events", label: "イベント", icon: "calendar", desc: "集まり・勉強会などの予定", color: "#f2545b" },
       { path: "/live", label: "ライブ", icon: "live", desc: "いま配信している人", color: "#e5484d" },
       { path: "/oogiri", label: "大喜利", icon: "smile", desc: "お題に答えて、座布団を集める", color: "#7a4aa8" },

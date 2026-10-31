@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,13 +16,96 @@ import { Icon } from "../icons/Icon";
 import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { TapToLoad, useTapToLoad } from "@/components/media/TapToLoad";
+import { onMemoryPressure } from "@/lib/memoryTrim";
+// 細かい動き：画像の予備の URL・全画面で上下のボタンを隠す・説明（ALT）・画像をコピー・小さな画像からそのまま広げる
+import { bestImageUrl, useImageCandidates } from "@/lib/imageFallback";
+import { canCopyImage, copyImage } from "@/lib/clipboardImage";
+import * as Clipboard from "expo-clipboard";
+import { toast } from "../overlay/Toast";
+
+/** 小さな画像の、画面の中の位置（全画面をそこから広げる） */
+export type FromRect = { x: number; y: number; width: number; height: number };
 
 export type Img = { url: string; meta?: ImageMeta };
 
-/** 一度わかった縦横比を覚えておく（一覧で行が使い回されても高さがぶれないように） */
+/** 一度わかった縦横比を覚えておく（一覧で行が使い回されても高さがぶれないように）。新しく覚えたものから MAX_RATIOS 件 */
 const ratios = new Map<string, number>();
-/** 読み込めなかった画像（行が使い回されても、大きな空の枠を出し直さないように） */
+/** 読み込めなかった画像（行が使い回されても、大きな空の枠を出し直さないように）。新しいものから MAX_FAILED 件 */
 const failedUrls = new Set<string>();
+/** 一日じゅう使っても増え続けないように（前は上限がなかった） */
+const MAX_RATIOS = 3000;
+const MAX_FAILED = 500;
+
+function setRatio(url: string, r: number) {
+  ratios.delete(url);
+  ratios.set(url, r);
+  if (ratios.size > MAX_RATIOS) ratios.delete(ratios.keys().next().value as string);
+}
+
+function markFailed(url: string) {
+  failedUrls.add(url);
+  if (failedUrls.size > MAX_FAILED) failedUrls.delete(failedUrls.values().next().value as string);
+}
+
+/** 先に読んでおく・大きさを調べている画像（同じものを何度も読まない） */
+const warmed = new Set<string>();
+const MAX_WARMED = 500;
+
+function markWarmed(url: string): boolean {
+  if (warmed.has(url) || failedUrls.has(url)) return false;
+  warmed.add(url);
+  if (warmed.size > MAX_WARMED) warmed.delete(warmed.values().next().value as string);
+  return true;
+}
+
+// メモリが足りないときは、覚えている縦横比を減らす（大きさのわかる画像は、また読めばわかる）
+onMemoryPressure((level) => {
+  const keep = level === "hard" ? 300 : 1500;
+  while (ratios.size > keep) ratios.delete(ratios.keys().next().value as string);
+  warmed.clear();
+  // 画面に出していない画像の、メモリの中の写しも捨てる（iPhone・Android。ディスクのキャッシュは残る）
+  if (level === "hard") Image.clearMemoryCache().catch(() => {});
+});
+
+/**
+ * 次に出てくる行の画像を先に読んでおく（Amethyst も、画面の少し先の画像を先に読む：PrefetchFeedMedia.kt）。
+ * measure：大きさ（縦横比）も先に調べる。大きさのタグ（imeta の dim）がない画像は、読み終わるまで 16:9 の枠で出し、
+ * 読めてから高さが変わって行が跳ねていた。先に調べておけば、はじめから正しい高さで出る
+ */
+export function warmImages(images: Img[], measure: boolean) {
+  const plain: string[] = [];
+  for (const img of images) {
+    if (!/^https?:\/\//i.test(img.url) || !markWarmed(img.url)) continue;
+    if (!measure || knownRatio(img)) {
+      plain.push(img.url);
+      continue;
+    }
+    learnRatio(img.url);
+  }
+  if (plain.length > 0) Image.prefetch(plain, "memory-disk").catch(() => {});
+}
+
+function learnRatio(url: string) {
+  if (Platform.OS === "web") {
+    // ブラウザの画像として読む（fetch で読むと、ほかのサイトの画像は CORS で読めない）。読んだものはブラウザが覚えている
+    if (typeof window === "undefined" || typeof window.Image !== "function") return;
+    const el = new window.Image();
+    el.decoding = "async";
+    el.onload = () => {
+      if (el.naturalWidth > 0 && el.naturalHeight > 0) setRatio(url, el.naturalWidth / el.naturalHeight);
+    };
+    el.src = url;
+    return;
+  }
+  // 小さく読んで大きさだけを知る（元の画像は expo-image のキャッシュに入るので、行が出るときはすぐ出る）
+  Image.loadAsync(url, { maxWidth: 64 })
+    .then((ref) => {
+      if (ref.width > 0 && ref.height > 0) setRatio(url, ref.width / ref.height);
+      ref.release?.();
+    })
+    .catch(() => {});
+}
 const DEFAULT_RATIO = 16 / 9;
 /** 縦長の画像はこれより縦に伸ばさない（一覧が画像で埋まらないように。4:5 までは全体を見せる） */
 const MIN_RATIO = 0.8;
@@ -56,14 +139,27 @@ function Tile({
 }: {
   img: Img;
   ratio: number;
-  onPress: () => void;
+  /** 押したときの、この画像の画面の中の位置（全画面をそこから広げる） */
+  onPress: (from?: FromRect) => void;
   onRatio?: (r: number) => void;
   overlay?: string;
   label: string;
   /** 読み込めなかったら小さな行にする（1 枚だけのとき） */
   compact?: boolean;
 }) {
-  const [failed, setFailed] = useState(() => failedUrls.has(img.url));
+  // 読めなかったら、予備の URL（imeta の fallback・自分の Blossom サーバー）を順に試す
+  const src = useImageCandidates(img.url, img.meta);
+  const [failedBefore] = useState(() => failedUrls.has(img.url) && src.uri === img.url);
+  const failed = failedBefore || src.uri === null;
+  useEffect(() => {
+    if (src.uri === null) markFailed(img.url);
+  }, [src.uri, img.url]);
+  const box = useRef<View>(null);
+  const press = () => {
+    const el = box.current;
+    if (!el?.measureInWindow) return onPress();
+    el.measureInWindow((x, y, width, height) => onPress(width > 0 && height > 0 ? { x, y, width, height } : undefined));
+  };
   if (failed && compact) {
     // 1 枚だけの画像が読めないときは、小さな行にしてブラウザで開けるようにする
     return (
@@ -83,9 +179,10 @@ function Tile({
   }
   return (
     <Pressable
+      ref={box}
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
-      onPress={() => (failed ? openUrl(img.url) : onPress())}
+      onPress={() => (failed ? openUrl(img.url) : press())}
       className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"
       style={{ aspectRatio: ratio, flex: 1 }}
     >
@@ -96,24 +193,22 @@ function Tile({
         </Txt>
       ) : (
         <Image
-          source={img.url}
+          source={src.uri}
           placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
           style={{ width: "100%", height: "100%" }}
           contentFit="cover"
           transition={IMAGE_FADE_MS}
-          recyclingKey={img.url}
+          recyclingKey={src.uri}
           onLoad={(e) => {
+            src.onLoad();
             const { width, height } = e.source;
             if (width > 0 && height > 0) {
               const r = width / height;
-              ratios.set(img.url, r);
+              setRatio(img.url, r);
               onRatio?.(r);
             }
           }}
-          onError={() => {
-            failedUrls.add(img.url);
-            setFailed(true);
-          }}
+          onError={src.onError}
         />
       )}
       {overlay ? (
@@ -130,9 +225,12 @@ function Tile({
 
 /** 投稿内の画像。1 枚なら縦横比どおり、2 枚以上は 2 列のマス目。タップで全体表示 */
 export function Gallery({ images }: { images: Img[] }) {
-  const [viewer, setViewer] = useState<number | null>(null);
+  const [viewer, setViewer] = useState<{ index: number; from?: FromRect } | null>(null);
   const [, setTick] = useState(0);
-  const open = (i: number) => setViewer(i);
+  const open = (index: number, from?: FromRect) => setViewer({ index, from });
+  // 設定「画像を押すまで読まない」：押すまでは灰色の枠（components/media/TapToLoad.tsx）
+  const lazy = useTapToLoad(images.map((i) => i.url), "image");
+  if (lazy.blocked) return <TapToLoad kind="image" count={images.length} ratio={images.length === 1 ? knownRatio(images[0]) : undefined} onPress={lazy.reveal} />;
 
   let body;
   if (images.length === 1) {
@@ -143,7 +241,7 @@ export function Gallery({ images }: { images: Img[] }) {
           key={images[0].url}
           img={images[0]}
           ratio={Math.min(MAX_RATIO, Math.max(MIN_RATIO, r))}
-          onPress={() => open(0)}
+          onPress={(from) => open(0, from)}
           onRatio={() => setTick((t) => t + 1)}
           label="画像。タップで拡大"
           compact
@@ -166,7 +264,7 @@ export function Gallery({ images }: { images: Img[] }) {
                   key={img.url + index}
                   img={img}
                   ratio={rows.length === 1 ? 1 : 4 / 3}
-                  onPress={() => open(index)}
+                  onPress={(from) => open(index, from)}
                   overlay={index === shown.length - 1 && rest > 0 ? `+${rest}` : undefined}
                   label={`画像 ${index + 1}/${images.length}。タップで拡大`}
                 />
@@ -182,7 +280,7 @@ export function Gallery({ images }: { images: Img[] }) {
   return (
     <>
       {body}
-      {viewer !== null ? <ImageViewer images={images} start={viewer} onClose={() => setViewer(null)} /> : null}
+      {viewer !== null ? <ImageViewer images={images} start={viewer.index} from={viewer.from} onClose={() => setViewer(null)} /> : null}
     </>
   );
 }
@@ -200,19 +298,24 @@ const native = Platform.OS !== "web";
 /**
  * 全画面の画像ビューア。左右にめくれて、2 本指で拡大できる。
  * 下か上へはらうと、写真が指についてきて後ろの画面が透けて見え、離すと閉じる（X・Instagram・写真アプリと同じ）。
- * iPhone ではダブルタップで、押したところを拡大・もう一度で元に戻す。拡大しているあいだは、はらっても閉じない（拡大した写真を動かす）
+ * iPhone ではダブルタップで、押したところを拡大・もう一度で元に戻す。拡大しているあいだは、はらっても閉じない（拡大した写真を動かす）。
+ * 写真を押すと上下のボタンを隠す・出す（写真だけを見られる）。説明（ALT）があれば下に出す。
+ * from（一覧の小さな画像の位置）を渡すと、その位置からふくらんで開き、閉じるときはそこへ縮む
  */
 export function ImageViewer({
   images,
   start,
   onClose,
   local = false,
+  from,
 }: {
   images: Img[];
   start: number;
   onClose: () => void;
   /** この端末の中の画像（DM で復号したもの）。ファイル名・ブラウザで開く・共有を出さない */
   local?: boolean;
+  /** 一覧の小さな画像の、画面の中の位置（そこから広げて開く） */
+  from?: FromRect;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -225,10 +328,36 @@ export function ImageViewer({
   useOverlayOpen(true);
   const reduced = useReducedMotion();
 
+  // 小さな画像から広げて開く：0（小さな画像の位置・大きさ）→ 1（全画面）。閉じるときは逆に縮める
+  const [enter] = useState(() => new Animated.Value(from && !reduced ? 0 : 1));
+  const zoomFrom = useMemo(() => {
+    if (!from) return null;
+    const img = images[start];
+    const r = (img && knownRatio(img)) || from.width / from.height || 1;
+    const fitW = Math.min(width, pageHeight * r);
+    const fitH = fitW / r;
+    const cx = width / 2;
+    const cy = insets.top + 42 + pageHeight / 2;
+    return {
+      dx: from.x + from.width / 2 - cx,
+      dy: from.y + from.height / 2 - cy,
+      // 小さな画像の枠に、写真全体が収まる大きさから
+      scale: Math.max(0.05, Math.min(1, from.width / fitW, from.height / fitH)),
+    };
+    // 開いたときの位置だけを使う（回転などで大きさが変わっても、作り直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!zoomFrom || reduced) return;
+    Animated.timing(enter, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: native }).start();
+  }, [enter, zoomFrom, reduced]);
+
   // はらって閉じる：写真を縦に動かす量。後ろの黒い地と上下の帯は、動かすほど薄くなる
   const [drag] = useState(() => new Animated.Value(0));
   const zoomed = useRef(false);
   const closing = useRef(false);
+  // はらい終えた直後の「押す」は数えない（Web 版では、マウスを離したところで押したことになる）
+  const dragged = useRef(false);
   const latest = useRef({ onClose, height, reduced });
   useEffect(() => {
     latest.current = { onClose, height, reduced };
@@ -243,6 +372,8 @@ export function ImageViewer({
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_e, g) => drag.setValue(g.dy),
         onPanResponderRelease: (_e, g) => {
+          dragged.current = true;
+          setTimeout(() => (dragged.current = false), 400);
           const { onClose: close, height: h, reduced: r } = latest.current;
           if (releasesDismiss(g.dy, g.vy)) {
             closing.current = true;
@@ -254,6 +385,8 @@ export function ImageViewer({
           Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
         },
         onPanResponderTerminate: () => {
+          dragged.current = true;
+          setTimeout(() => (dragged.current = false), 400);
           Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
         },
       }),
@@ -273,20 +406,51 @@ export function ImageViewer({
     el.addEventListener("dragstart", stop, true);
     return () => el.removeEventListener("dragstart", stop, true);
   }, []);
-  const fade = drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0, 1, 0], extrapolate: "clamp" });
-  const chrome = drag.interpolate({ inputRange: [-80, 0, 80], outputRange: [0, 1, 0], extrapolate: "clamp" });
-  const shrink = drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0.85, 1, 0.85], extrapolate: "clamp" });
 
-  // iPhone：ダブルタップで拡大・元に戻す（2 本指の拡大は ScrollView がする）
+  // 上下のボタン（と説明）を出しているか。写真を押すと隠す・出す
+  const [chromeOn, setChromeOn] = useState(true);
+  const [chromeAnim] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    Animated.timing(chromeAnim, { toValue: chromeOn ? 1 : 0, duration: reduced ? 0 : 160, useNativeDriver: native }).start();
+  }, [chromeAnim, chromeOn, reduced]);
+  const toggleChrome = () => {
+    if (dragged.current) return;
+    setChromeOn((on) => !on);
+  };
+
+  const fade = Animated.multiply(drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0, 1, 0], extrapolate: "clamp" }), enter);
+  const chrome = Animated.multiply(
+    Animated.multiply(drag.interpolate({ inputRange: [-80, 0, 80], outputRange: [0, 1, 0], extrapolate: "clamp" }), chromeAnim),
+    enter.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 0, 1] }),
+  );
+  const shrink = drag.interpolate({ inputRange: [-400, 0, 400], outputRange: [0.85, 1, 0.85], extrapolate: "clamp" });
+  const enterX = enter.interpolate({ inputRange: [0, 1], outputRange: [zoomFrom?.dx ?? 0, 0] });
+  const enterY = enter.interpolate({ inputRange: [0, 1], outputRange: [zoomFrom?.dy ?? 0, 0] });
+  const enterScale = enter.interpolate({ inputRange: [0, 1], outputRange: [zoomFrom?.scale ?? 1, 1] });
+
+  /** 閉じる（✕・Esc・戻るボタン）。開いた画像のままなら、小さな画像の位置へ縮めてから閉じる */
+  const close = () => {
+    if (closing.current) return;
+    if (!zoomFrom || reduced || index !== start) return onClose();
+    closing.current = true;
+    Animated.timing(enter, { toValue: 0, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: native }).start(() => onClose());
+  };
+
+  // iPhone：ダブルタップで拡大・元に戻す（2 本指の拡大は ScrollView がする）。1 回だけなら、少し待ってから上下のボタンを隠す・出す
   const pages = useRef<(ScrollView | null)[]>([]);
   const lastTap = useRef(0);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (tapTimer.current && clearTimeout(tapTimer.current)), []);
   const onTapImage = (i: number, x: number, y: number, now: number) => {
-    if (Platform.OS !== "ios") return;
+    if (Platform.OS !== "ios") return toggleChrome();
     if (now - lastTap.current > 280) {
       lastTap.current = now;
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+      tapTimer.current = setTimeout(toggleChrome, 290);
       return;
     }
     lastTap.current = 0;
+    if (tapTimer.current) clearTimeout(tapTimer.current);
     const sv = pages.current[i] as unknown as { scrollResponderZoomTo?: (r: { x: number; y: number; width: number; height: number; animated?: boolean }) => void } | null;
     if (!sv?.scrollResponderZoomTo) return;
     feedback.tap();
@@ -306,7 +470,7 @@ export function ImageViewer({
   // パソコンでは Esc で閉じ、← → でめくる
   useWebKeys((e) => {
     if (e.key === "Escape") {
-      onClose();
+      close();
       return true;
     }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -315,6 +479,27 @@ export function ImageViewer({
     }
   });
   const arrows = Platform.OS === "web" && images.length > 1;
+  // 説明（ALT）：3 行まで。押すと全部
+  const alt = current.meta?.alt?.trim();
+  const [altOpen, setAltOpen] = useState(false);
+  const [altFor, setAltFor] = useState(index);
+  if (altFor !== index) {
+    setAltFor(index);
+    setAltOpen(false);
+  }
+  const copyable = canCopyImage();
+  const copy = () => {
+    feedback.tap();
+    copyImage(local ? current.url : bestImageUrl(current.url))
+      .then(() => toast("画像をコピーしました"))
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : "画像をコピーできませんでした", "error"));
+  };
+  const copyUrl = () => {
+    feedback.tap();
+    Clipboard.setStringAsync(bestImageUrl(current.url))
+      .then(() => toast("画像の URL をコピーしました"))
+      .catch(() => toast("コピーできませんでした", "error"));
+  };
 
   return (
     <Modal
@@ -322,26 +507,34 @@ export function ImageViewer({
       // 透明にして、はらっているあいだ後ろの画面が透けて見えるように（黒い地は下の Animated.View）
       transparent
       animationType="none"
-      onRequestClose={onClose}
+      onRequestClose={close}
       supportedOrientations={["portrait"]}
       statusBarTranslucent
     >
       <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "#000000", opacity: fade }} />
       <ThemeScope style={{ backgroundColor: "transparent", paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {/* 黒い地なので、明るいテーマでもステータスバーは白で描く（閉じると元に戻る） */}
-        <StatusBar style="light" />
-        <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, opacity: chrome }}>
+        <StatusBar style="light" hidden={!chromeOn} />
+        <Animated.View
+          pointerEvents={chromeOn ? "auto" : "none"}
+          style={{ height: 42, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, opacity: chrome }}
+        >
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
             {local ? "暗号化された画像" : fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
           </Txt>
-          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={onClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={close}>
             <View className="h-[32px] w-[32px] items-center justify-center rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.16)" }}>
               <Icon name="close" size={18} color="#fff" />
             </View>
           </Pressable>
         </Animated.View>
-        <Animated.View style={{ flex: 1, transform: [{ translateY: drag }, { scale: shrink }] }}>
+        <Animated.View
+          style={{
+            flex: 1,
+            transform: [{ translateX: enterX }, { translateY: Animated.add(drag, enterY) }, { scale: Animated.multiply(shrink, enterScale) }],
+          }}
+        >
         {/* 手の動きと Web 版の画像のドラッグ止めは、ふつうの View に付ける（Animated.View の ref は DOM の要素にならない） */}
         <View ref={stage} style={{ flex: 1 }} {...dismiss.panHandlers}>
         <ScrollView
@@ -388,18 +581,12 @@ export function ImageViewer({
               showsVerticalScrollIndicator={false}
             >
               <Pressable
-                disabled={Platform.OS !== "ios"}
-                accessible={false}
-                onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent.timestamp)}
+                accessibilityRole="button"
+                accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}` : "画像"}
+                accessibilityHint={chromeOn ? "押すと上下のボタンを隠します" : "押すと上下のボタンを出します"}
+                onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent.timestamp || Date.now())}
               >
-                <Image
-                  source={img.url}
-                  placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
-                  style={{ width, height: pageHeight }}
-                  contentFit="contain"
-                  transition={0}
-                  accessibilityLabel={img.meta?.alt}
-                />
+                <ViewerImage img={img} local={local} width={width} height={pageHeight} />
               </Pressable>
             </ScrollView>
           ))}
@@ -410,77 +597,107 @@ export function ImageViewer({
           ? ([-1, 1] as const).map((d) => {
               const disabled = d < 0 ? index === 0 : index === images.length - 1;
               return (
-                <Pressable
+                <Animated.View
                   key={d}
-                  accessibilityRole="button"
-                  accessibilityLabel={d < 0 ? "前の画像" : "次の画像"}
-                  disabled={disabled}
-                  onPress={() => go(index + d)}
-                  style={{
-                    position: "absolute",
-                    top: insets.top + 42 + pageHeight / 2 - 22,
-                    [d < 0 ? "left" : "right"]: 14,
-                    width: 44,
-                    height: 44,
-                    borderRadius: 22,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: "rgba(255,255,255,0.16)",
-                    opacity: disabled ? 0.3 : 1,
-                  }}
+                  pointerEvents={chromeOn ? "box-none" : "none"}
+                  style={{ position: "absolute", top: insets.top + 42 + pageHeight / 2 - 22, [d < 0 ? "left" : "right"]: 14, opacity: chrome }}
                 >
-                  <Icon name={d < 0 ? "chevron-left" : "chevron-right"} size={24} color="#fff" />
-                </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={d < 0 ? "前の画像" : "次の画像"}
+                    disabled={disabled}
+                    onPress={() => go(index + d)}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 22,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: "rgba(255,255,255,0.16)",
+                      opacity: disabled ? 0.3 : 1,
+                    }}
+                  >
+                    <Icon name={d < 0 ? "chevron-left" : "chevron-right"} size={24} color="#fff" />
+                  </Pressable>
+                </Animated.View>
               );
             })
           : null}
+        {alt ? (
+          // 説明（ALT）。写真の下に字幕のように出す（暗い帯なので、どのテーマでも白い文字）
+          <Animated.View
+            pointerEvents={chromeOn ? "box-none" : "none"}
+            style={{ position: "absolute", left: 14, right: 14, bottom: insets.bottom + 52, alignItems: "center", opacity: chrome }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`画像の説明：${alt}`}
+              accessibilityHint={altOpen ? "押すと短くします" : "押すと全部を出します"}
+              onPress={() => setAltOpen((o) => !o)}
+              style={{ maxWidth: 560, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "rgba(0,0,0,0.62)" }}
+            >
+              <View className="flex-row items-center gap-[6px] pb-[2px]">
+                <View className="rounded-[4px] px-[5px]" style={{ backgroundColor: "rgba(255,255,255,0.22)" }}>
+                  <Txt className="text-[10px] font-bold" style={{ color: "#ffffff" }}>
+                    ALT
+                  </Txt>
+                </View>
+              </View>
+              <Txt className="text-[13px] leading-[19px]" style={{ color: "#ffffff" }} numberOfLines={altOpen ? undefined : 3}>
+                {alt}
+              </Txt>
+            </Pressable>
+          </Animated.View>
+        ) : null}
         {local ? (
           // DM で届いた写真（この端末の中で復号したもの）：iPhone は共有シートから写真に保存できる。ほかでは何も出さない（場所だけあける）
-          <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", paddingHorizontal: 14, opacity: chrome }}>
-            {canShareFile ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="写真を保存・共有"
-                hitSlop={10}
-                onPress={() => shareFile(current.url)}
-                className="flex-row items-center gap-[6px]"
-              >
-                <Icon name="share" size={16} tone="sub" />
-                <Txt tone="sub" className="text-[12px]">
-                  保存・共有
-                </Txt>
-              </Pressable>
-            ) : null}
+          <Animated.View
+            pointerEvents={chromeOn ? "auto" : "none"}
+            style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}
+          >
+            {copyable ? <BarButton icon="copy" label="コピー" a11y="画像をコピー" onPress={copy} /> : null}
+            {canShareFile ? <BarButton icon="share" label="保存・共有" a11y="写真を保存・共有" onPress={() => shareFile(current.url)} /> : null}
           </Animated.View>
         ) : (
-        <Animated.View style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="ブラウザで開く"
-            hitSlop={10}
-            onPress={() => openUrl(current.url)}
-            className="flex-row items-center gap-[6px]"
-          >
-            <Icon name="external" size={16} tone="sub" />
-            <Txt tone="sub" className="text-[12px]">
-              ブラウザで開く
-            </Txt>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="共有"
-            hitSlop={10}
-            onPress={() => shareText(current.url, current.url)}
-            className="flex-row items-center gap-[6px]"
-          >
-            <Icon name="share" size={16} tone="sub" />
-            <Txt tone="sub" className="text-[12px]">
-              共有
-            </Txt>
-          </Pressable>
+        <Animated.View
+          pointerEvents={chromeOn ? "auto" : "none"}
+          style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}
+        >
+          {copyable ? <BarButton icon="copy" label="コピー" a11y="画像をコピー（長押しで URL をコピー）" onPress={copy} onLongPress={copyUrl} /> : null}
+          <BarButton icon="external" label="ブラウザで開く" a11y="ブラウザで開く" onPress={() => openUrl(bestImageUrl(current.url))} />
+          <BarButton icon="share" label="共有" a11y="共有" onPress={() => shareText(bestImageUrl(current.url), bestImageUrl(current.url))} />
         </Animated.View>
         )}
       </ThemeScope>
     </Modal>
+  );
+}
+
+/** 全画面の下の帯のボタン（アイコンと短い名前） */
+function BarButton({ icon, label, a11y, onPress, onLongPress }: { icon: "copy" | "share" | "external"; label: string; a11y: string; onPress: () => void; onLongPress?: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={a11y} hitSlop={10} onPress={onPress} onLongPress={onLongPress} className="flex-row items-center gap-[6px]">
+      <Icon name={icon} size={16} tone="sub" />
+      <Txt tone="sub" className="text-[12px]">
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** 全画面の 1 枚。読めなかったら、予備の URL（imeta の fallback・自分の Blossom サーバー）を順に試す */
+function ViewerImage({ img, local, width, height }: { img: Img; local: boolean; width: number; height: number }) {
+  const src = useImageCandidates(img.url, local ? undefined : img.meta);
+  return (
+    <Image
+      source={src.uri ?? img.url}
+      placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
+      style={{ width, height }}
+      contentFit="contain"
+      transition={0}
+      accessibilityLabel={img.meta?.alt}
+      onLoad={src.onLoad}
+      onError={src.onError}
+    />
   );
 }

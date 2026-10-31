@@ -12,6 +12,10 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },
   { id: "topic", label: "ビットコイン", about: "#bitcoin・#ビットコイン などの付いた投稿" },
+  // Amethyst・動画と写真：NIP-71 の動画の投稿（縦の短い動画も）
+  { id: "videos", label: "動画", about: "フォローの人の動画の投稿（縦の短い動画も）を新しい順に" },
+  // Amethyst・記事と予定：長い記事（NIP-23）
+  { id: "articles", label: "記事", about: "フォローの人の長い記事（新しい順）" },
 ];
 
 /** 自分のタグ・コミュニティ・人物リストのフィードの説明 */
@@ -19,6 +23,7 @@ export function aboutFeed(id: string): string | undefined {
   if (id === "tags") return "フォローしているハッシュタグの付いた投稿";
   if (id === "communities") return "参加しているコミュニティの投稿";
   if (id.startsWith("list:")) return "自分の人物リスト（NIP-51）の人の投稿";
+  if (id.startsWith("dvm:")) return "おすすめのフィード（DVM、NIP-90）が選んだ投稿";
   return BASE_FEEDS.find((b) => b.id === id)?.about;
 }
 

@@ -102,7 +102,7 @@ Nostr部分はNDK Mobileに任せ、プロトコルを自前実装しない。ND
 
 - nsecやNWC接続文字列を、ログ出力・AsyncStorage・ソースコード・Gitに入れない
 - 署名と暗号処理はNDKに任せ、自前で実装しない
-- 新しい鍵の生成は NDK（`NDKPrivateKeySigner.generate()`）に任せる。作った nsec は画面に出して控えてもらうだけで、保存は 3 と同じ扱い（2026-10-21 本人の依頼「新しいアカウントを作れるように」で、「作らない」から変えた）
+- 新しい鍵は、12 語の言葉（NIP-06）から nostr-tools の `nip06` で導き、できなければ NDK（`NDKPrivateKeySigner.generate()`）で作る（`src/nostr/seedWords.ts`。自分で作らない）。作った nsec と 12 語は画面に出して控えてもらうだけで、12 語そのものは保存しない。nsec の保存は 3 と同じ扱い（2026-10-21 本人の依頼「新しいアカウントを作れるように」で「作らない」から変え、2026-10-31 に 12 語を足した。10-75 章）
 - Web 版で nsec を残すときは、パスワードで暗号化した形（NIP-49 ncryptsec、NDK の `encryptToNcryptsec`）だけを保存する。暗号化していない nsec は保存しない
 
 ## 5. 機能要件（フェーズ別）
@@ -2031,6 +2031,109 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 署名アプリ（nsec.app・Amber）で、見張り番からの kind 8 を「いつも許可」にできるか
 - 10 日・朝 5〜10 時・つながり 2 人でよいか。皆勤賞は 1 人 1 回でよいか（毎月のカードにするなら、バッジを月ごとに作る形にする）
 - 皆勤賞の人への Zap の額・告知のしかた（Nostr の投稿で行う。アプリの中では告知しない）
+
+### 10-75. Amethyst の機能と作りをそろえた（2026-10-31、ブランチ `claude/intelligent-wright-aqjnnn`）
+
+本人の依頼「Amethyst のソースを確かめて、彼らが持っている機能はこちらにも入れる。動作の最適化やリレー通信など学べることも。長時間かけてよいので徹底的に、最強の使いやすい多機能クライアントに」「ちょっとした UI の動き、細かい使えそうなところも」。Amethyst（vitorpamplona/amethyst、v1.21）と quartz（vitorpamplona/quartz）のソースを、機能・リレー通信・重さ・細かい動きの 4 つに分けて Noroshi と比べ、作業を 9 つ（と細かい動きの 2 つ）に分けて同時に作り（git worktree）、まとめ役がまとめた。内容は HISTORY.md の「Amethyst の機能と作りをそろえた」。ライブラリは足していない。入れなかったもの：本人が前に消した機能（Zap ゴール・zapraiser・声・フォローパック・コレクション・旅のモード・投稿画面のカスタム絵文字の道具）、App Store の決まりに触れるもの（Cashu・ナッツ Zap・P2P の売り買い・アプリの一覧・トレント・医療のデータ・匿名の投稿・Zap の投票・懸賞金）、ネイティブの部品が要るもの（iPhone の翻訳・QR の読み取り・画像として共有・Android の FLAG_SECURE）、独自の暗号が要る非公開の Zap。
+
+同じ不具合を作らないための決まり：
+
+アカウントと安全：
+- アカウントを消すのは `nostr/vanish.ts` の `requestVanish`（kind 62・`["relay","ALL_RELAYS"]` → 空の kind 0）のあと `useForgetAndLogout`。依頼がどのリレーにも届かなければログアウトしない
+- **ログアウト・アカウントの切り離し・アカウントを消すとき、端末から消すものは `nostr/forgetAccount.ts` の `forgetAccountData`（アカウントごと）・`forgetDeviceData`（最後のアカウント）だけ**。端末に何かを覚える機能を足したら、ここに 1 行足す（前は設定の 2 か所と 3 か所目に同じ並びがあり、足し忘れが出た）
+- 人の通報は `openUserReportMenu`（kind 1984 の p だけ）→ `mute()` で隠す
+- プライバシーロックの本人の確かめは `lib/privacyAuth(.web).ts` だけ、状態は `lib/privacyLock.ts`。Face ID の画面が出ているあいだの「inactive」は離れたことにしない（`isPrompting()`）。Mac で Touch ID が出せないときはロックを外さない。Mac の窓口は `auth:available`・`auth:prompt`（出す文はアプリの本体が決める）
+- 12 語は `nostr/seedWords.ts`（nostr-tools nip06）だけ。保存しない
+- リレーの情報は `nostr/relayInfo.ts` の `fetchRelayInfo`（家の中は読まない・転送を受けない・8 秒・64KB・形を確かめる）、対応している NIP は `relaySupports(url, n)`。COUNT（NIP-45）は 45 と書いたリレーだけ、答えなしは `relayResults.size` で見分ける
+- 使わないリレーは `nostr/blockedRelays.ts`。`ndk.relayConnectionFilter` を外から包んでいる。**リレーにつなぐのは `relayHealth.ts` の `connectNow` だけ**（`connectAllowed` でフィルタを見る。NDK の `pool.getRelay` は断ったリレーの部品も返すので、`relay.connect()` を直に呼ぶと抜け道になる）。`publishFast` もフィルタで断ったリレーには送らない
+- 他人のイベントを送り直すときは `verified()` を通す（`eventTools.ts` の `rebroadcast`）
+
+リスト：
+- NIP-51 の一覧の非公開の項目は `nostr/privateTags.ts`（`openPrivateTags` は版ごとに 1 回・端末に覚える・順に 1 つずつ、`sealPrivateTags` は NIP-44、書いたら `rememberPrivateTags`）。**開けないときは書かない**（非公開の項目を消してしまうため）
+- ミュートの一覧（kind 10000）を書くのは `nostr/muteSync.ts` だけ（`changeMuteList`）。判断は今までどおり `mute.ts`。一覧の変化をこの端末に写す（`removeLocally`）ときは `suppress` の中で（書き戻さない）
+- ブックマークは `setBookmark(event, on, privately?)`。人のリストは `nostr/peopleLists.ts`（d は `noroshi-list-…`、`noroshi-close-friends` は扱わない）
+- 検索のリレーは `searchRelayUrls()`・`useSearchRelayUrls()`（`SEARCH_RELAYS` を直に使わない）。Blossom の試す順は `myBlossomServers()`。プロフィールのバッジは 10008 を先に読み、書くときは 10008 と 30008 の両方
+
+絵文字・フィード・チャンネル：
+- 絵文字パック（kind 30030）は `nostr/emojiPacks.ts` の `rememberPack`（`verified()`）でだけ置き場に入れる。名前は `SHORTCODE`、画像は `isMediaUrl`。自分のパックの書き換えは `latestOwnPack`、使う・外すは `setPackInUse`（10030 の a タグ）。パックから選んだリアクションの emoji タグは 4 つ目にパックの座標（`CustomEmoji.set`）。ピッカーのパックの並びは、閉じているあいだ絵を描かない（`components/emoji/packFold.ts`）
+- おすすめのフィード（DVM）は `nostr/dvmFeeds.ts`。お金の要る DVM（31990 の amount・subscription、7000 の payment-required・amount）には頼まず、払わない。返事の投稿は `verified()` を通し DVM の順で。頼むのは署名者の用意ができてから（`useCanSign`）、返事は 10 分使い回す（`runKey`）。待つあいだ DVM のリレーを `holdRelay(url, "dvm:<id>")` で 45 秒まで
+- 公開のチャンネル（NIP-28）は `nostr/channels28.ts`。kind 41 は作った人のものだけ。チャンネルが書いているリレーに自動でつながない。自分で隠すのは kind 43
+
+お金：
+- ウォレットなしの Zap は `requestZapInvoices`、払えたかは `zapWatch.ts` の `watchZapReceipts`・`receiptPays` だけで決める（受領の請求書・リクエストの id・LNURL の鍵・preimage を全部見る）。画面のボタンや時間で「払った」としない
+- 投稿の zap タグは `wallet.ts` の `readZapSplits`。NDK の `NDKZapper.prototype.getZapSplits` を差し替えている（NDK は重みを 3 つ目の欄から読み、付録 G の形に Zap できなかった）。NDK を上げたら、まだ prototype にあるかを確かめる
+- `wallet.ts` の `open()` はウォレットを持ってから ready を知らせる（この順を崩さない）
+- NWC-07 の戻り先は `/nwc-connect?state=<合言葉>&value=…`（dynamic な経路にしない。最初に開く URL にすると expo-router が落ちた）。合言葉のない返事を聞かずにつながない。外のウォレットに請求書を渡すのは `openLightningInvoice`、つなぎ方は `openWalletConnectUri`
+- 名前を出さない Zap では `bumpZapStats` をしない（二重に数える）
+
+通知と投稿：
+- 通知の種類を足すときは `nostr/alertsExtra.ts` の `classifyExtra`・`startExtraAlerts` と alerts.ts の classify の case（10-55 の決まりも）
+- 投稿の本文は `components/note/NoteMain.tsx` を通す（件名・書き直し・橋渡し・via・知らない種類）。本文をそのまま読む新しい kind は `KindCards.tsx` の `TEXT_KINDS` に足す（足さないと「表示できない種類」のカードになる）。記事・ハイライト・話題・予定のカードは `RichKindCards.tsx`（`NoteContent` が `isCardKind` で振り分け、返信の札とスレッドの元からは除く）
+- 書き直し（1010）は、書いた本人の、`verified()` を通したものだけ。`edits.ts` の `watchEdits` でまとめて聞き、行ごとに購読しない。一覧の行の分は、反応の数の問い合わせに相乗りする（`stats.ts` の `rideStatsQuery`。反応の数が聞いている投稿は別に聞かない）。別に聞くのはスレッドの主役・引用・履歴だけ。相乗りする種類を足すときも `rideStatsQuery`
+- client タグは `nostr/clientTag.ts` が設定に合わせて `ndk.clientName` を付け外しする（初期はオフ）。イベントに直に `["client", …]` を書かない
+- 下書きの同期（`draftSync.ts`）は、投稿画面を閉じて 8 秒後（送信の取り消しの 5 秒より長く）と、下書きの一覧を開いたときだけ
+
+動画と写真・記事と予定：
+- 写真（NIP-68 kind 20）・動画（NIP-71 kind 21・22・34235・34236）は `nostr/mediaPosts.ts` の `pictureImages`・`parseVideo` で読む。タイムラインに並べるときは `mediaFeedFilter`（Kemuri の写真を出さない・置き換え型の動画は新しい版だけ）、焚き火・右の列・広場には `withoutStories`
+- 投稿の中の画像・動画の表紙を描く部品は `useTapToLoad`・`TapToLoad`（設定「押すまで読まない」）
+- Pressable の関数の style に `aspectRatio` を書かない（Web で効かない）
+- ライブのチャットは `nostr/liveChat.ts`（配信の relays タグのリレーに自動でつながない・`verified()` と a タグの確かめ・ミュートと `useShield("feed")`）
+- お絵かきは `components/draw/`（点は `LiveInk` に貯め 1 フレームに 1 回描く。Modal の中なので `openSheet` を使わない。書き出しは iPhone・Android が `toDataURL`、Web が `exportDrawing.web.ts`）
+- 予定の時刻は日本時間で選ぶ（`calendarEdit.ts` の `fromJst`・`toJst`）。「参加」の予定の知らせは `syncEventReminder` だけ（force は「参加」を押したときだけ）。置き換え型の一覧は `useAddressables` ＋ `useWithoutCancelled`、自分の置き換え型を取り消すのは `cancelAddressable`
+- 記事の Markdown は `lib/markdown.ts`、描くのは `ArticleBody` 1 つ。部屋の話題は `topics.ts`（部屋のリレーだけ）、リンクで開く部屋は `RoomGate` で包む
+
+リレー通信：
+- **切れて戻ったリレーへの購読の送り直しは `reconnect.ts` だけ**。そのリレーにだけ、since（最後に聞こえた時刻の 5 分前、kind 1059 は 2 日 5 分前）を付けて送り直す（NDK は REQ のあとに socket が切れると送り直さない）。全部を作り直す `onReconnect` は、NDK の中の形が合わないときの予備。裏から戻ったときは `catchUpSubs`（`catchUpAlerts`・`catchUpDms`）
+- 書き手のない問い合わせ（通知・キーワード通知・反応の数）は、用途のリレー（`relayUse.ts` の `relaysFor`・`readRelaySet`・`subscribeRole`：general・local・index・search・dm）に送る。relaySet を渡した購読は NDK の pool monitor で広げない（ndk.ts で止めている）
+- CLOSED の扱いは `reconnect.ts` の 1 か所（auth-required は AUTHENTICATED になってから・送り直す前に subId を確かめる、rate-limited は間をあける、それ以外は待たずに終える）
+- 送り残し（`publishFast.ts`）：どこかに届いたのに届かなかったリレーは、つながったら送る（2 分・3 回・50 件まで）
+- 反応の数（`stats.ts`）の件数はリレーごとに数える（全体の数で「切れた」を決めない）。足すリレーは 2 つまでで、つながっているものだけ
+- テスト用リレーの `CONFIG`（maxLimit・closeNext・authKinds）を使った確認は、終わりに `configRelay(null)` で戻す
+
+重さ：
+- 反応の数は、一覧では `NoteList` が見えている行と下 5 行だけ聞く（`statsByView`）。NoteList を使わない画面は `useNoteFeed` が全部、数で並べる画面（ハイライト・右の列）は自分で全部 `watchStats`。NoteFeed の形を自分で作るとき（DVM など）は `statsByView` も渡す
+- 1 件のイベントの取り寄せは `useFetchEvent`・`useNote`・`loadEvent`（`nostr/eventLoader.ts`、100ms ためる・`verified()`）。画面から `ndk.fetchEvent` を 1 件ずつ呼ばない
+- さかのぼる一覧の下限は `pageFloor`（いっぱいに返したリレーの、いちばん新しい下限）。全部のリレーのいちばん古い時刻を下限にしない
+- `useNoteFeed` の購読は裏に回って 30 秒で止まる。止めてはいけない購読（通知・DM）は Services に置く
+- 「いま」を useMemo・useCallback の依存にするときは `lib/clock.ts` の `useMinuteNow`
+- 本文の解析は `lib/parseCache.ts`（`blocksOf`・`truncatedOf`）。返ってきたかたまりは書き換えない（写真・動画の投稿は、本文の上のカードに出した分を除いてから切る）
+- 覚えておく Map・Set を足すときは上限を付け、`lib/memoryTrim.ts` の `onMemoryPressure` に登録する。反応の数の記録は、見えている行の分だけ残す（`trimStats`）
+- PARALLEL のキャッシュを使う購読で `onEose` から止めるときは `let sub` にして `sub?.stop()`（EOSE が subscribe の中で先に来ることがある）
+- `soak`・`soak:outbox` は `E2E_PORT_OFFSET` でポートをずらせる。直す前と比べるときは `SOAK_DIST=フォルダ`
+
+細かい動き（見る・書く）：
+- 知らせ（`Toast.tsx`）は積んで出す（3 つまで）。エラーとボタンのある知らせは、あとのふつうの知らせで消さない。`runAction` の失敗には「もう一度」を付ける。お金を動かすもの（Zap）は `{ retry: false }`
+- 「もっと見る」・閲覧注意の開閉は `lib/noteMemory.ts`（投稿の id ごと。行の useState だけで持たない。FlashList の使い回しで閉じる）。投稿を並べる FlashList を新しく作ったら `RevealTopContext`（`note/listScroll.ts`）を渡す
+- フィードごとの位置は NoteList の `rememberPosition`（`lib/feedPositions.ts`）。「先頭へ」は：タブの押し直し `useScrollToTop`、パソコンの左のメニュー `useScrollTopSignal`、NoteList 以外の一覧 `hooks/useListScrollTop.ts`、下まで読んだら `ScrollTopButton`（左下。右下は投稿のボタン）
+- スレッドの行は `path`（祖先の id）を持つ。線とたたむ札は `components/thread/ThreadLines.tsx`。開いた投稿とその祖先はたたませない
+- 数の動きは `note/RollingCount.tsx`（iPhone・Android は React Native の Animated、Web は CSS）。数のまわりを `RollScope.Provider`（投稿の id）で包む（行の使い回しで動かない）
+- 時刻は `note/TimeStamp.tsx`（一覧では `key={createdAt}`）。画像を新しく描くときは `lib/imageFallback.ts` の `useImageCandidates`、全画面・開く・共有は `bestImageUrl`。請求書の期限は `invoiceExpiresAt`（期限切れは払わせない）
+- 人の名前・アイコンは `HoverCardAnchor` で包む（Web だけカード）。アイコンだけのボタンは accessibilityLabel を付ければ、Web で title になる（`lib/webTitles.web.ts`）
+- 返信の p タグを選ぶのは `signNote`・`publishNote` の `{ skipP }` だけ（返信先の作者は外さない。投稿画面の「通知が届く人」の並びは `replyTags` と同じ順・同じ範囲）
+- 本文の bech32 の参照に nostr: を付けるのは `lib/bech32Refs.ts` の `normalizeRefs` だけ（量指定子に上限・チェックサムで確かめる）
+- 人が書いた文を送る画面を足したら、送る前に `lib/secretGuard.ts` の `stopIfSecret(...)`（打った文は消さない）。新しく人が文を書く kind は `signers.ts` の `WRITTEN_KINDS` にも足す
+- @ の候補は `components/compose/mentionRank.ts` の `rankedMentions`（スレッド → 最近 → フォロー）。投稿画面から `searchDirectory` を直に呼ばない
+- Zap の金額の札は `useUxPrefs().zapPresets`（数を直に並べない）。フックの外でフォローを読むときは `nostr/myFollows.ts`
+- 設定の項目を足したら `components/settings/SettingsSearch.tsx` の `SETTING_KEYWORDS` にも名前を足す。読ませる文の大きさを変えるときは `BodyText` の `BODY_PX` も（Web の文字の大きさの倍率）
+
+まとめ方（作業者を worktree で同時に動かすとき）：
+- `scripts/e2e/run.mjs` の末尾（見回りの前）で必ずぶつかる。両方を残し、つなぎ目の `return page;` と `});` を確かめる（`node --check`）
+- 同じ名前の新しいファイルを別々の作業者が作ることがある（今回 `KindCards.tsx`）。片方の名前を変えて import を直す
+- 「⋯」の上の段のように数に上限のあるものは、別々に「あと 1 つ」足されて上限を超える。まとめたあとに数える
+
+【要確認】（実機で確かめてほしいこと。作業者の報告から）：
+
+- アカウントと安全：Face ID・指紋のロックが開いたとき・裏から戻ったときに 1 回だけ出るか、アプリの切り替え画面で中身が隠れているか、Mac の Touch ID。アカウントを消したあと、ほかのクライアントでプロフィールが空になるか。12 語から鍵を導く時間。COUNT の数。使わないリレーにつながっていないか
+- リスト：Clave・ブラウザ拡張で、はじめに非公開の一覧の復号の確認が 1 回ずつ出る。非公開で足すたびに確認が出る。ミュートの e（会話）は Amethyst ではタイムラインからも隠れる
+- 絵文字とフィード：公開リレーで日本語の絵文字パックが見つかるか、ほかのクライアントで 4 つ目の要素で困らないか。実際の DVM が答えるか（Clave だと 10 分に 1 回確認）。チャンネルのリレーに自動でつながないので、ふだんのリレーにないチャンネルは読めない
+- お金：Alby Go・Primal で「ウォレットのアプリでつなぐ」から戻ってつながるか。外のウォレットで払って「送りました」が出るか（受領を出さないサーバーは 3 分で「払えたかわかりません」）。請求書の QR。名前を出さない Zap・分けた Zap がほかのクライアントでどう見えるか
+- 通知と投稿：client タグ（"noroshi"）が初期で付かなくなった。Amethyst との書き直しの相互。Clave で下書きをそろえると確認の回数が多い。通知サーバー（ntfy）にコメント（kind 1111）はまだ届かない
+- 動画と写真：iPhone・Android で HLS の配信が再生されるか・画面を離れたら止まるか、zap.stream のチャット、divine.video、縦の動画の枠（幅 230）、フォローの TL の写真・動画が多すぎないか、iPhone のお絵かきの書き出しと線の気持ちよさ、Olas で写真として見えるか。ブラウザで HLS を見たいなら hls.js（MIT）を足す案
+- 記事と予定：段落の長押しのハイライト、記事の下書き（30024）は暗号化しない、日付だけの予定の知らせ（前日の 20 時）、時刻を選ぶボタンの押しやすさ、kind 11 がタイムラインに多すぎないか
+- リレー通信：数分閉じて戻ったとき・Wi-Fi と LTE を切り替えたあとに新着が続けて届くか（重さの記録の「送り直し」が増え、「新しい購読」が増えていないか）。反応の数が前より正しいか。キーワード通知が日本語圏のリレーだけになった。1 週間つながっていない注意の文
+- 重さ：スクロールの軽さ、反応の数が出るまでの少しの遅れ、下へ読むと抜けていた投稿が出るか、iPhone のメモリの警告のあと一覧が 150 件に作り直される動き、画像の先読み（4 行先）の通信量
+- 細かい動き：**⚡ の長押しは「すぐ送る」から「金額の並びから選んで送る」に変えた**（前の要確認「誤操作が怖いか」への答えとして。戻したいか）。全画面の写真が小さな画像から広がる動き・押してボタンを隠す動きがダブルタップの拡大とぶつからないか（iPhone は 0.29 秒待って見分ける）。数の入れ替わりでスクロールが重くならないか。「↑」が左下でよいか。スレッドの「返信 N 件をたたむ」がうるさくないか。返信の「通知が届く人」のシート、投票の「次へ」でキーボードが閉じないか、下書きを左へはらう動きとスクロール。秘密鍵の止めで誤って止める文がないか。文字の大きさは Web・Mac だけ（iPhone・Android は端末の設定）。フィードを切り替えて戻るとき、Web 版はリレーから取り直す（読み直しをなくすなら useNoteFeed に key ごとの写しを覚えさせる）
+- まとめた版の自動の確認：「返信すると、返信の数が 1 になる」は、重いときに落ちることがある（送り終わる前に画面を移るため。1 件だけ流すと通る）
 
 ---
 

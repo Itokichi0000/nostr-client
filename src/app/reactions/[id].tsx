@@ -21,6 +21,7 @@ import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
+import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
 
 type Tab = "like" | "repost" | "quote" | "zap";
 type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent };
@@ -28,8 +29,9 @@ type Row = { key: string; pubkey: string; at: number; label?: string; url?: stri
 /** 投稿に反応した人（いいね・リポスト・引用・Zap）の一覧。引用は X の「引用」のように、引用した投稿ごと出す */
 export default function ReactionsScreen() {
   const { colors } = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const [tab, setTab] = useState<Tab>("like");
+  const { id, tab: firstTab } = useLocalSearchParams<{ id: string; tab?: string }>();
+  // スレッドの主役の数（「リポスト 3」など）から来たときは、そのタブを開く
+  const [tab, setTab] = useState<Tab>(() => (["like", "repost", "quote", "zap"].includes(firstTab ?? "") ? (firstTab as Tab) : "like"));
   const [events, setEvents] = useState<NDKEvent[]>([]);
   const [eose, setEose] = useState(false);
 
@@ -167,7 +169,17 @@ export default function ReactionsScreen() {
                   ) : undefined
                 }
                 right={
-                  tab === "like" && item.label ? (
+                  tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
+                    // カスタム絵文字は、押すと自分のスタンプに足せる
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label} を自分のスタンプに足す`}
+                      hitSlop={8}
+                      onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
+                    >
+                      <ReactionGlyph label={item.label} url={item.url} size={20} />
+                    </Pressable>
+                  ) : tab === "like" && item.label ? (
                     <ReactionGlyph label={item.label} url={item.url} size={20} />
                   ) : tab === "zap" ? (
                     <View className="flex-row items-center gap-[4px]">

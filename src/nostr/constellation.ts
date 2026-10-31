@@ -31,6 +31,9 @@ const RECEIVED_WEIGHT: Record<AlertType, number> = {
   keyword: 0,
   post: 0,
   reminder: 0,
+  badge: 1,
+  rsvp: 1,
+  vote: 1,
 };
 
 /** 自分が送った反応を、相手ごとの点にする */

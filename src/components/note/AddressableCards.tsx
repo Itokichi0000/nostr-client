@@ -1,7 +1,8 @@
 // 置き換え型のイベントのカード：ライブ配信（NIP-53）・イベントの予定（NIP-52、参加の返事つき）
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -9,11 +10,12 @@ import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { openUrl } from "@/lib/openUrl";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { naddrOf } from "@/nostr/addressable";
 import { endLive, goLive } from "@/nostr/live";
 import { parseCalendar, parseLive, sendRsvp, useMyRsvp, type Rsvp } from "@/nostr/calendar";
+import { syncEventReminder } from "@/nostr/calendarEdit";
+import { formatSendTime } from "@/components/SendTimePicker";
 
 const WEEK = "日月火水木金土";
 
@@ -76,19 +78,20 @@ function MyLiveActions({ event, status }: { event: NDKEvent; status: "live" | "p
   );
 }
 
-/** ライブ配信のカード。押すと配信を開く（HLS は zap.stream、ほかは配信の URL） */
+/** ライブ配信のカード。押すとアプリの中の配信の画面（映像とチャット。app/stream/[naddr].tsx）を開く */
 export function LiveCard({ event }: { event: NDKEvent }) {
   const me = useAccount((s) => s.pubkey);
   const live = parseLive(event);
   if (!live) return null;
   const label = live.status === "live" ? "ライブ中" : live.status === "planned" ? "予定" : "終了";
   const direct = live.streaming && !isHls(live.streaming) ? live.streaming : null;
+  const naddr = naddrOf(event);
   return (
     <View className="overflow-hidden rounded-[16px] border border-line bg-panel">
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${label}：${live.title}。押すと配信を開きます`}
-        onPress={() => openUrl(direct ?? `https://zap.stream/${naddrOf(event)}`)}
+        accessibilityLabel={`${label}：${live.title}。押すと配信の画面を開きます`}
+        onPress={() => router.push(`/stream/${naddr}`)}
         style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
       >
         {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" /> : null}
@@ -122,9 +125,9 @@ export function LiveCard({ event }: { event: NDKEvent }) {
             ))}
             <View className="flex-1" />
             <Txt tone="accent" className="text-[12px] font-bold">
-              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "配信を開く" : "zap.stream で開く"}
+              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "チャットを開く" : "見る・チャット"}
             </Txt>
-            <Icon name="external" size={13} tone="accent" />
+            <Icon name="chevron-right" size={13} tone="accent" />
           </View>
         </View>
       </Pressable>
@@ -139,14 +142,18 @@ const RSVPS: { s: Rsvp; label: string }[] = [
   { s: "declined", label: "不参加" },
 ];
 
-/** イベントの予定のカード。参加・未定・不参加を返せる */
-export function CalendarCard({ event }: { event: NDKEvent }) {
+/** イベントの予定のカード。参加・未定・不参加を返せる。going：参加の人数（一覧でまとめて数えたもの） */
+export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; going?: number; inDetail?: boolean }) {
   const info = parseCalendar(event);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const mine = useMyRsvp(info ? event : null, me);
   const [sent, setSent] = useState<Rsvp | null>(null);
   const [busy, setBusy] = useState(false);
+  // Amethyst・記事と予定：ほかの端末で「参加」にした予定・書き直された予定も、始まる前に知らせる
+  useEffect(() => {
+    if (mine) syncEventReminder(event, mine);
+  }, [event, mine]);
   if (!info) return null;
   const current = sent ?? mine;
   const reply = async (s: Rsvp) => {
@@ -159,6 +166,9 @@ export function CalendarCard({ event }: { event: NDKEvent }) {
       await sendRsvp(event, s);
       setSent(s);
       feedback.sent();
+      // 参加にしたら、始まる前に「通知」で知らせる（ほかの返事にしたら外す）
+      const at = syncEventReminder(event, s, true);
+      if (at) toast(`${formatSendTime(at)}に知らせます`);
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -205,6 +215,19 @@ export function CalendarCard({ event }: { event: NDKEvent }) {
               </Txt>
             </Pressable>
           ))}
+          <View className="flex-1" />
+          {inDetail ? null : <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${info.title} のくわしいこと・参加する人を見る`}
+            hitSlop={6}
+            onPress={() => router.push(`/event/${naddrOf(event)}`)}
+            className="flex-row items-center gap-[2px] py-[5px]"
+          >
+            <Txt tone="sub" className="text-[12px]">
+              {going ? `${going} 人が参加` : "くわしく"}
+            </Txt>
+            <Icon name="chevron-right" size={14} tone="sub" />
+          </Pressable>}
         </View>
       </View>
     </View>

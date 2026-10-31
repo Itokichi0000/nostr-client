@@ -357,6 +357,17 @@ ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
   await fs.promises.rm(keyFile(pubkey), { force: true });
 }));
 
+// ─── プライバシーロック（アプリ・DM を開くときに Touch ID で確かめる） ─────
+// 画面に出す文は、こちらで決めたものだけ（画面から好きな文を出させない）
+const AUTH_REASONS = { app: "Noroshi を開く", dm: "DM を開く", setup: "プライバシーロックを使う" };
+
+ipcMain.handle("auth:available", guarded(() => touchIdAvailable()));
+
+ipcMain.handle("auth:prompt", guarded(async (_e, reason) => {
+  if (!touchIdAvailable()) throw new Error("この Mac では、いま Touch ID を使えません");
+  await systemPreferences.promptTouchID(Object.hasOwn(AUTH_REASONS, reason) ? AUTH_REASONS[reason] : AUTH_REASONS.app);
+}));
+
 // ─── ログインの記録（NDK のセッション） ─────────────────────
 // 画面の localStorage に置くと、リモート署名（NIP-46）の「この端末の鍵」と接続の secret が、ディスクに暗号化されずに残る。
 // ここでキーチェーン（safeStorage）で暗号化して userData/session.bin に置く。NDK の読み書きは同期なので sendSync で受ける。

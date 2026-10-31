@@ -26,12 +26,21 @@ import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 import { comedyFeel } from "./comedyFeel";
 import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
+// Amethyst・アカウントと安全：人の通報と、投稿の「リレーと中身」
+import { reportUser } from "@/nostr/reportUser";
+import { eventToolsItem } from "./eventTools";
+// 見かけた絵文字を自分のスタンプに足す（Amethyst・絵文字とフィード）
+import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
+// Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
+import { bookmarkPrivacyItem } from "./bookmarkMenu";
+// Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
+import { authorMenuItems } from "./authorMenu";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
  * ここで返すのは、届かなかったときの「ブブッ」と、onDone（Zap のビリビリなど、済んでから返すもの）だけ
  */
-export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void) {
+export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void, opts?: { retry?: boolean }) {
   fn()
     .then(() => {
       onDone?.();
@@ -40,9 +49,19 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
     })
     .catch((e: unknown) => {
       feedback.error();
-      toast(e instanceof Error ? e.message : String(e), "error");
+      const message = e instanceof Error ? e.message : String(e);
+      // 公開リレーでは届かないことがよくあるので、同じ操作をもう一度できるボタンを付ける（Amethyst の Retry と同じ）。
+      // お金を動かすもの（Zap）は付けない（払えたかわからないときに、続けて払わないように）
+      if (opts?.retry === false) toast(message, "error");
+      else
+        toast(message, "error", {
+          action: { label: "もう一度", onPress: () => runAction(fn, done, onDone, opts) },
+          ms: RETRY_TOAST_MS,
+        });
     });
 }
+/** 「もう一度」のついたエラーの知らせを出しておく時間 */
+const RETRY_TOAST_MS = 7000;
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
 /** 署名できないときに押されたら、わけと、ログインし直す入り口を出す（ボタンは隠さない） */
@@ -268,7 +287,16 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   ];
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
+  // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
+  if (ndk.signer) items.push(bookmarkPrivacyItem(event));
   if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  // その投稿の人をフォローする・外す、リストに追加（プロフィールを開かなくても）
+  if (ndk.signer && me && event.pubkey !== me) items.push(...authorMenuItems(event.pubkey, authorName));
+  // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
+  items.push(eventToolsItem(event));
+  // 本文・リアクションのカスタム絵文字を、自分のスタンプに足す
+  const emojiItem = emojiAddItem(emojisOfNote(event));
+  if (emojiItem) items.push(emojiItem);
   // 安全の設定：知らない人としてたたまれる人を「大丈夫」にする・戻す（この端末だけ）
   if (me && event.pubkey !== me) {
     const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);
@@ -309,6 +337,27 @@ function openReportMenu(event: NDKEvent) {
           await report(event, r.id);
           hideReported(event.id);
         }, "通報しました。この投稿は表示しません"),
+    })),
+  });
+}
+
+/**
+ * 人を通報する（NIP-56。p タグだけ）。理由の選び方は投稿の通報と同じ。
+ * 通報した人は、この端末でミュートに入れて投稿を出さない（App Store のガイドライン 1.2。設定 → ミュートから戻せる）
+ */
+export function openUserReportMenu(pubkey: string, name: string) {
+  if (!ndk.signer) return explainReadonly();
+  openSheet({
+    title: `${name} を通報`,
+    items: REPORT_REASONS.map((r) => ({
+      label: r.label,
+      icon: "flag",
+      hint: r.id === "spam" ? "通報は公開されます（誰が通報したかも見えます）" : undefined,
+      onPress: () =>
+        runAction(async () => {
+          await reportUser(pubkey, r.id);
+          mute(pubkey);
+        }, "通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）"),
     })),
   });
 }
@@ -375,15 +424,15 @@ export function openReactionPicker(event: NDKEvent) {
   });
 }
 
-/** ⚡ の長押し：設定の既定の金額をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
-export async function quickZap(event: NDKEvent) {
+/** ⚡ の長押し：設定の既定の金額（amount を渡すとその金額）をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
+export async function quickZap(event: NDKEvent, amount?: number) {
   await loadWallet();
   if (useWallet.getState().status !== "ready") {
     router.push({ pathname: "/zap", params: { event: event.id } });
     return;
   }
-  const sats = usePrefs.getState().zapAmount;
+  const sats = amount ?? usePrefs.getState().zapAmount;
   feedback.press();
   toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
-  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats));
+  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats), { retry: false });
 }

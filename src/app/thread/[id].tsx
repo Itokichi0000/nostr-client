@@ -2,7 +2,7 @@ import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Loading } from "@/components/Cursor";
 import { DashedLine } from "@/components/DashedLine";
@@ -27,9 +27,12 @@ import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { ZabutonBar } from "@/components/note/Oogiri";
+import { isCardKind } from "@/components/note/RichKindCards";
 import { isOdai, useZabuton } from "@/nostr/oogiri";
-
-const MAX_INDENT = 3;
+// 細かい動き：返信のかたまりをたたむ・深い返信でも線を通す・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
+import { FoldChip, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
+import { SCROLL_TOP_AFTER, ScrollTopButton } from "@/components/ScrollTopButton";
+import { RevealTopContext } from "@/components/note/listScroll";
 
 function idFromParam(param: string): string | null {
   const s = param.replace(/^nostr:/, "");
@@ -44,7 +47,8 @@ function idFromParam(param: string): string | null {
   return null;
 }
 
-type Row = { event: NDKEvent; depth: number };
+/** path：深さ 1 から親までの祖先の id（線の色と、たたんだかたまりの中かどうかに使う） */
+type Row = { event: NDKEvent; depth: number; path: string[] };
 
 /** 返信ツリーを、深さ付きの 1 列に並べる（古い順） */
 function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: string): Row[] {
@@ -64,15 +68,15 @@ function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: strin
   }
 
   const rows: Row[] = [];
-  const walk = (id: string, depth: number) => {
+  const walk = (id: string, depth: number, path: string[]) => {
     const kids = (children.get(id) ?? []).sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
     for (const k of kids) {
-      rows.push({ event: k, depth });
-      walk(k.id, depth + 1);
+      rows.push({ event: k, depth, path });
+      walk(k.id, depth + 1, depth > 0 ? [...path, k.id] : path);
     }
   };
-  if (root) rows.push({ event: root, depth: 0 });
-  walk(rootId, root ? 1 : 0);
+  if (root) rows.push({ event: root, depth: 0, path: [] });
+  walk(rootId, root ? 1 : 0, []);
   return rows;
 }
 
@@ -110,7 +114,8 @@ export default function ThreadScreen() {
   // 「もう一度」で取り直す（key を変えて useNote を作り直す）
   const [retry, setRetry] = useState(0);
   const focus = useNote(focusId, focusRef ?? undefined, retry);
-  const rootId = focus ? (getRootEventId(focus) ?? focus.id) : null;
+  // ハイライト・記事・話題・予定（KindCards）は、それ自体がスレッドの元（e タグはもとの記事などで、返信先ではない）
+  const rootId = focus ? ((isCardKind(focus) ? undefined : getRootEventId(focus)) ?? focus.id) : null;
   // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
   const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
   const rootRef =
@@ -132,10 +137,10 @@ export default function ThreadScreen() {
     limit: 500,
   });
   const rows = useMemo(() => {
-    if (!rootId) return focus ? [{ event: focus, depth: 0 }] : [];
+    if (!rootId) return focus ? [{ event: focus, depth: 0, path: [] }] : [];
     const list = flattenThread(rootEvent, replies.events, rootId);
     // 根がまだ届いていなくても、開いた投稿は必ず出す
-    if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0 });
+    if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0, path: [] });
     // ミュートした人の返信は隠す（開いた投稿そのものは出す）
     return list.filter((r) => r.event.id === focusId || visible(r.event));
   }, [focus, focusId, rootEvent, replies.events, rootId, visible]);
@@ -159,6 +164,46 @@ export default function ThreadScreen() {
     return { rows: out, folded: foldedN, dropped: droppedN };
   }, [rows, shield, showFolded, focusId, rootId]);
 
+  // 返信のかたまりをたたむ（「＋N 件の返信」で開く）。開いた投稿とその祖先は、たたまない
+  const [foldedIds, setFoldedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const onPath = useMemo(() => {
+    const row = shownRows.find((r) => r.event.id === focusId);
+    return new Set<string>(row ? [...row.path, row.event.id] : focusId ? [focusId] : []);
+  }, [shownRows, focusId]);
+  const { visibleRows, below } = useMemo(() => {
+    // その返信の下にある返信の数（たたむ札に出す）
+    const counts = new Map<string, number>();
+    for (const r of shownRows) for (const a of r.path) counts.set(a, (counts.get(a) ?? 0) + 1);
+    const visible = foldedIds.size === 0 ? shownRows : shownRows.filter((r) => !r.path.some((a) => foldedIds.has(a)));
+    return { visibleRows: visible, below: counts };
+  }, [shownRows, foldedIds]);
+  const toggleFold = (id: string) =>
+    setFoldedIds((f) => {
+      const next = new Set(f);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  // 先頭へ戻るボタン（ある程度下まで読んだら出す）と、長い返信を「閉じる」でたたむときに頭まで戻す
+  const [showTop, setShowTop] = useState(false);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = e.nativeEvent.contentOffset.y;
+    if (e.nativeEvent.layoutMeasurement.height <= 0) return;
+    setShowTop(y > e.nativeEvent.layoutMeasurement.height * SCROLL_TOP_AFTER);
+  };
+  const rowsRef = useRef(visibleRows);
+  useEffect(() => {
+    rowsRef.current = visibleRows;
+  });
+  const [revealTop] = useState(() => (id: string) => {
+    const list = listRef.current;
+    const index = rowsRef.current.findIndex((r) => r.event.id === id);
+    if (!list || index < 0) return;
+    const layout = list.getLayout(index);
+    if (layout && layout.y + list.getFirstItemOffset() >= list.getAbsoluteLastScrollOffset() - 1) return;
+    void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
+  });
+
   // 大喜利のお題：「回答」のタブでは、お題への返信（回答）を座布団の多い順に並べる
   const odai = !!rootEvent && isOdai(rootEvent);
   const [tab, setTab] = useState<"thread" | "answers">("thread");
@@ -181,7 +226,7 @@ export default function ThreadScreen() {
   const showAnswers = odai && tab === "answers";
 
   // 返信を開いたときは、その投稿の位置までスクロールする（1 回だけ）
-  const focusIndex = shownRows.findIndex((r) => r.event.id === focusId);
+  const focusIndex = visibleRows.findIndex((r) => r.event.id === focusId);
   useEffect(() => {
     if (!focusId || focusIndex <= 0 || scrolledTo.current === focusId) return;
     scrolledTo.current = focusId;
@@ -246,12 +291,18 @@ export default function ThreadScreen() {
                 ListEmptyComponent={<EmptyState title="まだ回答がありません" body="お題に返信すると、それが回答になります" />}
               />
             ) : (
+            <RevealTopContext.Provider value={revealTop}>
+            <ThreadPathContext.Provider value={onPath}>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
               ref={listRef}
-              data={shownRows}
+              data={visibleRows}
               keyExtractor={(r) => r.event.id}
-              ItemSeparatorComponent={DashedLine}
+              // 区切りでも線を切らない（深さの線を通し、横の線は下の行の字下げから）
+              ItemSeparatorComponent={ThreadSeparator}
+              extraData={`${foldedIds.size}:${onPath.size}`}
+              onScroll={onScroll}
+              scrollEventThrottle={100}
               maintainVisibleContentPosition={{ disabled: true }}
               onEndReached={replies.loadMore}
               refreshControl={
@@ -265,13 +316,15 @@ export default function ThreadScreen() {
                 />
               }
               renderItem={({ item }) => {
-                const indent = Math.min(item.depth, MAX_INDENT) * 10;
                 const isFocus = item.event.id === focusId;
+                const n = below.get(item.event.id) ?? 0;
+                // 子のある返信だけ、たたむ・開くの札（根・開いた投稿とその祖先は、たたまない）
+                const foldable = item.depth > 0 && n > 0 && !onPath.has(item.event.id);
                 return (
-                  <View style={{ paddingLeft: indent }}>
-                    <View className={item.depth > 0 ? "border-l-2 border-line" : ""}>
-                      <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
-                    </View>
+                  <View style={{ paddingLeft: threadIndent(item.depth) }}>
+                    <ThreadLines depth={item.depth} path={item.path} self={item.event.id} onPath={onPath} />
+                    <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+                    {foldable ? <FoldChip count={n} folded={foldedIds.has(item.event.id)} onToggle={() => toggleFold(item.event.id)} /> : null}
                   </View>
                 );
               }}
@@ -327,9 +380,12 @@ export default function ThreadScreen() {
                 </>
               }
             />
+            </ThreadPathContext.Provider>
+            </RevealTopContext.Provider>
             )}
           </ListGuard>
           <RefreshSmoke refreshing={replies.refreshing} />
+          {showTop && !showAnswers ? <ScrollTopButton onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} /> : null}
         </View>
         {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? "お題に回答する" : undefined} /> : null}
       </Window>

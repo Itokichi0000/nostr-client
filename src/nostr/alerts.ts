@@ -17,8 +17,8 @@ import { kv } from "@/lib/kv";
 import { isHttpUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
-import { DEV_RELAY_URL, SEARCH_RELAYS } from "@/config/relays";
-import { holdRelay, releaseRelay } from "./relayUse";
+import { holdRelay, releaseRelay, subscribeRole } from "./relayUse";
+import { catchUpSubs } from "./reconnect";
 import { verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { strangerRule, strangerState, useReports, useShieldPrefs, useStrangerCheck, useStrangerRule } from "./shield";
@@ -26,8 +26,12 @@ import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
+// ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
+import { listedThreads, useListedThreads } from "./muteSync";
+import { searchRelayUrls } from "./searchRelays";
+import { classifyExtra, startExtraAlerts, stopExtraAlerts } from "./alertsExtra";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder" | "badge" | "rsvp" | "vote";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -50,6 +54,10 @@ export type AlertItem = {
   word?: string;
   /** 返信・メンションが属する会話のいちばん上の投稿（「この会話の通知を切る」に使う） */
   thread?: string;
+  /** バッジ（kind 30009）・イベントの予定（31922・31923）の座標（alertsExtra.ts） */
+  coord?: string;
+  /** 予定への出欠の答え（accepted・tentative・declined） */
+  status?: "accepted" | "tentative" | "declined";
 };
 
 type AlertsState = {
@@ -149,6 +157,12 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
         thread: isReply ? getRootTag(event)?.[1] : undefined,
       };
     }
+    // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts）
+    case NDKKind.GenericReply:
+    case 8:
+    case 31925:
+    case 1018:
+      return classifyExtra(event, owner);
     default:
       return null;
   }
@@ -264,7 +278,8 @@ export function startAlerts(owner: string, refresh = false) {
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
   useAlertsStore.setState((s) => ({ owner, items: refresh ? s.items : {}, lastSeen, ready: false, timedOut: false }));
   liveSince = Infinity;
-  sub = ndk.subscribe(
+  // 自分宛ての反応は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く（DM 用リレー・部屋などには送らない）
+  sub = subscribeRole(
     {
       kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
       "#p": [owner],
@@ -276,7 +291,10 @@ export function startAlerts(owner: string, refresh = false) {
       onEvent: (e) => add(e, owner),
       onEose: () => markReady(owner),
     },
+    "general",
   );
+  // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts。ほかの通知と同じく add で確かめてから出す）
+  startExtraAlerts(owner, (e) => add(e, owner));
   // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
@@ -291,6 +309,7 @@ export function startAlerts(owner: string, refresh = false) {
 function stopMain(keepKeyword = false) {
   sub?.stop();
   sub = null;
+  stopExtraAlerts();
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = null;
   dropPending();
@@ -322,6 +341,15 @@ export function refreshAlerts() {
   restartPostLive(owner);
 }
 
+/**
+ * 裏から戻ったとき：通知の購読を、リレーごとに新しい分だけ聞き直す（最後に聞こえた時刻の 5 分前から。reconnect.ts）。
+ * 前は戻るたびに作り直して、300 件を全部のリレーから読み直していた。送り直しが使えない NDK の版では作り直す
+ */
+export function catchUpAlerts() {
+  if (!useAlertsStore.getState().owner) return;
+  if (catchUpSubs([sub, keywordLive, postLive]) < 0) refreshAlerts();
+}
+
 /** 通知タブを見たら既読にする */
 export function markAlertsSeen() {
   const { owner, items, lastSeen } = useAlertsStore.getState();
@@ -348,6 +376,7 @@ export type AlertSilencer = {
 };
 
 const SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["like", "reply", "repost", "mention", "quote"]);
+const EXTRA_SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["badge", "rsvp", "vote"]);
 
 /** この通知を一覧・未読の数・音から外すか */
 export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
@@ -358,6 +387,11 @@ export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
   if (SOCIAL.has(item.type)) {
     if (s.stranger && item.actors.length > 0 && item.actors.every(s.stranger)) return true;
     if (s.spam && new Set((item.tags ?? []).filter((t) => t[0] === "p").map((t) => t[1])).size > 15) return true;
+  }
+  // バッジ・出欠・投票の答えも、知らない人・「フォローしている人だけ」のきまりに従う（知らない人のバッジのばらまきを出さない）
+  if (EXTRA_SOCIAL.has(item.type)) {
+    if (s.stranger && item.actors.length > 0 && item.actors.every(s.stranger)) return true;
+    if (s.follows && !item.actors.some((a) => s.follows!.has(a))) return true;
   }
   // 「フォローしている人だけ」：Zap（お金が届いた）・キーワード・投稿の通知（自分で選んだもの）は残す
   if (s.follows && (item.type === "like" || item.type === "reply" || item.type === "repost" || item.type === "mention" || item.type === "quote"))
@@ -377,7 +411,7 @@ function silencer(): AlertSilencer {
   const reports = useReports.getState().pubkeys;
   return {
     muted: isMuted,
-    threads: new Set(p.mutedThreads),
+    threads: new Set([...p.mutedThreads, ...listedThreads()]),
     follows: p.alertsFollowingOnly ? followSnapshot : null,
     stranger: strangerRule(sp) === "show" ? null : (pk) => strangerState(pk) === true,
     reported: sp.reportsFrom > 0 ? (pk) => (reports[pk] ?? 0) >= sp.reportsFrom : null,
@@ -390,6 +424,7 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
   const follows = useFollows();
   const muted = useMutedPubkeys();
   const threads = usePrefs((s) => s.mutedThreads);
+  const listed = useListedThreads();
   const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
   const isStranger = useStrangerCheck();
   const rule = useStrangerRule();
@@ -401,13 +436,13 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
   return useMemo(
     () => ({
       muted: (a: string) => muted.has(a),
-      threads: new Set(threads),
+      threads: new Set([...threads, ...listed]),
       follows: followingOnly ? follows : null,
       stranger: rule === "show" || showStrangers ? null : isStranger,
       reported: reportsFrom > 0 ? (pk: string) => (reports[pk] ?? 0) >= reportsFrom : null,
       spam,
     }),
-    [muted, threads, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
+    [muted, threads, listed, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
   );
 }
 
@@ -484,8 +519,9 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   keywordWords = words;
   if (dev) return;
   // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
-  for (const url of SEARCH_RELAYS) holdRelay(url, KEYWORD_REASON);
-  const relaySet = NDKRelaySet.fromRelayUrls(SEARCH_RELAYS, ndk);
+  const searchRelays = (keywordSearchRelays = searchRelayUrls());
+  for (const url of searchRelays) holdRelay(url, KEYWORD_REASON);
+  const relaySet = NDKRelaySet.fromRelayUrls(searchRelays, ndk);
   let open = words.length;
   for (const word of words) {
     keywordSubs.push(
@@ -496,7 +532,7 @@ export function startKeywordAlerts(owner: string, words: string[]) {
           closeOnEose: true,
           onEose: () => {
             open -= 1;
-            if (open === 0) for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+            if (open === 0) for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
           },
         },
         relaySet,
@@ -507,11 +543,16 @@ export function startKeywordAlerts(owner: string, words: string[]) {
 
 /** キーワード通知の新着の購読（言葉に当たったものだけを通知に入れる） */
 let keywordLive: NDKSubscription | null = null;
+/** キーワード通知で聞いている検索のリレー（止めるときに、つないだものを手放す） */
+let keywordSearchRelays: string[] = [];
 let keywordWords: string[] = [];
 
 function subscribeKeywordLive(owner: string, words: string[], since: number): NDKSubscription {
   const dev = usePrefs.getState().relayMode === "dev";
-  return ndk.subscribe(
+  // 送るのは、ふだん読むリレーのうちの日本語圏のリレーだけ（relayUse.ts の local）。前は「使うと決めたリレー」全部（世界中の投稿が
+  // 流れる大きなリレー・DM 用リレー・部屋・nsite まで）に「すべての投稿」を流してもらっていた（数を確かめ、条件に当てるだけでも重い）。
+  // ほかのリレーの分は、開いたときの検索（NIP-50）で拾う
+  return subscribeRole(
     { kinds: [NDKKind.Text], since, ...(dev ? { limit: 500 } : {}) },
     {
       // 届いたものはほとんどが当たらないので、当たったものだけを addKeyword で確かめる
@@ -522,7 +563,7 @@ function subscribeKeywordLive(owner: string, words: string[], since: number): ND
       closeOnEose: false,
       onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
     },
-    dev ? NDKRelaySet.fromRelayUrls([DEV_RELAY_URL], ndk) : undefined,
+    "local",
   );
 }
 
@@ -538,7 +579,7 @@ export function stopKeywordAlerts() {
   keywordLive = null;
   keywordWords = [];
   for (const s of keywordSubs) s.stop();
-  for (const url of SEARCH_RELAYS) releaseRelay(url, KEYWORD_REASON);
+  for (const url of keywordSearchRelays) releaseRelay(url, KEYWORD_REASON);
   keywordSubs = [];
   keywordKey = "";
 }

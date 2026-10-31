@@ -107,10 +107,34 @@ function serve() {
       });
       return;
     }
+    // 受け取らない Blossom サーバーのまね（Amethyst・リスト：アップロードを kind 10063 の一覧の順に試す確認）
+    if (pathname === "/blossom-down/upload") {
+      res.writeHead(503, { "content-type": "text/plain", "access-control-allow-origin": "*" });
+      res.end("down");
+      return;
+    }
     if (pathname.startsWith("/blossom/") && req.method === "GET") {
       const blob = blobs.get(pathname.slice("/blossom/".length).replace(/\..*$/, ""));
       res.writeHead(blob ? 200 : 404, { "content-type": "application/octet-stream" });
       res.end(blob ?? "");
+      return;
+    }
+    // Amethyst・動画と写真：動画の投稿の確認に使う小さな動画（scripts/e2e/fixtures の clip.webm）
+    if (pathname.startsWith("/e2e-media/")) {
+      const file = path.join(ROOT, "scripts/e2e/fixtures", path.basename(pathname));
+      if (!fs.existsSync(file)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "content-type": pathname.endsWith(".webm") ? "video/webm" : "application/octet-stream", "content-length": fs.statSync(file).size });
+      fs.createReadStream(file).pipe(res);
+      return;
+    }
+    // 細かい動き・見る：読めない画像（予備の URL を試す確認。いつも 404）
+    if (pathname.startsWith("/e2e-missing/")) {
+      res.writeHead(404, { "access-control-allow-origin": "*" });
+      res.end();
       return;
     }
     // 投稿に入れる画像（アプリのアイコンを使う）
@@ -2127,10 +2151,10 @@ test("一時的につないで外したリレーがまたつながっても、�
   await sendOne("1 通目");
   // 送り終わると、送り先のリレーは外される
   await sleep(3000);
-  const before = await reqCount();
+  const before = Date.now();
   await sendOne("2 通目（外したリレーにまたつなぐ）");
   await sleep(6000);
-  const extra = (await reqCount()) - before;
+  const extra = await resubscribedSince(before, me.pk);
   if (process.env.E2E_TRACE) log(`      作り直しで増えた REQ：${extra}`);
   // 直す前は、通知と DM の購読を作り直して 3 つ増えていた（ホームを開いていればもっと）。直したあとは 0
   if (extra > 1) throw new Error(`送り先のリレーにまたつないだだけで、ふだんのリレーに ${extra} 個の購読を作り直した`);
@@ -2928,6 +2952,7 @@ test("プロフィール：自分だけのメモを残せ、開き直しても�
   await page.goto(`${BASE}/user/${other.pk}`);
   await until(() => visible(page, other.name), "プロフィールが開かない");
   await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("メモを書く（自分だけ）", { exact: true }).filter({ visible: true }).first().click();
   await page.getByLabel("自分だけのメモ", { exact: true }).fill("勉強会で会った人");
   await page.getByText("メモを残す", { exact: true }).filter({ visible: true }).first().click();
@@ -3827,6 +3852,8 @@ test("下書き：閉じた投稿は下書きに残り、開くと続きを書�
   await page.getByText("書き直す", { exact: true }).click();
   await until(async () => (await page.locator("textarea").first().inputValue()) === "まちがえた投稿", "書き直すときに元の文が入らない", 10_000);
   await page.locator("textarea").first().fill("なおした投稿");
+  // 初めは「編集として出す」（kind 1010）なので、元の投稿を消す出し方を選ぶ
+  await page.getByRole("radio", { name: "書き直しの出し方：消して出し直す" }).click();
   await page.getByText("書き直す", { exact: true }).filter({ visible: true }).last().click();
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "なおした投稿"), "書き直した投稿が上がらない", 15_000);
   await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === old.id)), "書き直したのに、元の投稿の削除（kind 5）が出ない", 15_000);
@@ -5973,7 +6000,10 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
   await until(() => visible(page, /にもらいました/), "もらった日が出ない");
   await goInApp(page, `/user/${other.pk}`);
-  await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  // 日本時間の月はじめ（1 日の 5:30 より前）は、昨日の朝の投稿が今月のカードに入らず、カードが出ない
+  const jstMonth = (sec) => new Date(sec * 1000 + 9 * 3600_000).getUTCMonth();
+  if (jstMonth(morning) === jstMonth(now())) await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  else await until(() => visible(page, other.name), "ほかの人のプロフィールが開かない", 15_000);
   await sleep(1500);
   if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
 
@@ -5983,6 +6013,3296 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   await until(() => visible(official, "皆勤賞の人（おめでとう Zap）"), "公式アカウントのカードに皆勤賞の人への入り口がない", 15_000);
   await goInApp(official, "/taiso-awards");
   await until(async () => (await official.getByLabel("おめでとうの Zap を送る").count()) === 1, "皆勤賞の人が 1 人並ばない", 15_000);
+  return page;
+});
+
+// ─── Amethyst・アカウントと安全（アカウントを消す・人の通報・プライバシーロック・12 語・リレーの道具） ───
+
+test("Amethyst・アカウントと安全：アカウントを消すと、全部のリレー宛ての kind 62 と空のプロフィールがリレーに届き、ログアウトする。読み取り専用では出さない", async () => {
+  const me = user("e2e-vanish-me");
+  await profile(me);
+  const page = await open(me);
+  await goInApp(page, "/settings?section=account");
+  await page.getByRole("button", { name: "アカウントを消す", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "消すと、こうなります"), "「アカウントを消す」の画面が開かない");
+  await until(() => visible(page, /依頼を読まないリレー・ほかのクライアント/), "消えないことがあると伝えない");
+  // 1 段目：取り消せないことに印を付けずに押すと、わけを出して消さない
+  const removeButton = () => page.getByRole("button", { name: "アカウントを消す", exact: true }).filter({ visible: true }).last();
+  await removeButton().click();
+  await until(() => visible(page, /印を付けてください/), "印を付けずに押しても、わけを出さない");
+  if (page.dialogs.length > 0) throw new Error("印を付ける前に、最後の確認を出した");
+  await sleep(500);
+  if ((await query({ kinds: [62], authors: [me.pk] })).length > 0) throw new Error("印を付ける前に消す依頼を送った");
+  // 2 段目：最後の確認（ブラウザの確認を受ける）で消す
+  await page.getByLabel("やめるわけ").fill("e2e のテストでやめます");
+  await page.getByRole("checkbox", { name: /取り消せないこと/ }).click();
+  await removeButton().click();
+  await until(async () => (await query({ kinds: [62], authors: [me.pk] })).length > 0, "消す依頼（kind 62）がリレーに届かない", 20_000);
+  if (!page.dialogs.some((d) => /本当にアカウントを消しますか/.test(d))) throw new Error("最後の確認を出さずに消した");
+  const [request] = await query({ kinds: [62], authors: [me.pk] });
+  if (!request.tags.some((t) => t[0] === "relay" && t[1] === "ALL_RELAYS")) throw new Error(`全部のリレー宛て（ALL_RELAYS）になっていない：${JSON.stringify(request.tags)}`);
+  if (request.content !== "e2e のテストでやめます") throw new Error("やめるわけが入っていない");
+  await until(
+    async () => {
+      const [meta] = await query({ kinds: [0], authors: [me.pk] });
+      const p = meta ? JSON.parse(meta.content) : null;
+      return !!p && p.name === "" && p.picture === "" && meta.created_at > request.created_at - 1;
+    },
+    "名前・画像を空にしたプロフィール（kind 0）が届かない",
+  );
+  await until(() => visible(page, "拡張機能でログイン"), "消したあと、ログアウトしない", 15_000);
+
+  // 読み取り専用のログインでは「アカウントを消す」を出さず、わけを出す
+  const ro = await openFresh();
+  await ro.getByText("読み取り専用", { exact: true }).first().click();
+  await ro.getByLabel("npub または NIP-05").fill(nip19.npubEncode(user("e2e-vanish-ro").pk));
+  await ro.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(ro, "読み取り専用でログインしています"), "読み取り専用でログインできない", 15_000);
+  await goInApp(ro, "/settings?section=account");
+  await until(() => visible(ro, /アカウントを消す依頼に署名できないため/), "読み取り専用で、出さないわけを書かない");
+  if ((await ro.getByRole("button", { name: "アカウントを消す", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("読み取り専用なのに「アカウントを消す」を出した");
+  return page;
+});
+
+test("Amethyst・アカウントと安全：プロフィールの「⋯」から人を通報すると、p タグだけの kind 1984 が届き、その人の投稿を出さない", async () => {
+  const me = user("e2e-ureport-me");
+  const bad = user("e2e-ureport-bad");
+  await profile(bad);
+  await note(bad, "荒らしの投稿です e2e-ureport", 60);
+  const page = await open(me);
+  await goInApp(page, `/user/${bad.pk}`);
+  await until(() => visible(page, "荒らしの投稿です e2e-ureport"), "投稿が出ない", 15_000);
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("通報…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("なりすまし", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [1984], authors: [me.pk] })).length > 0, "人の通報（kind 1984）がリレーに届かない");
+  const [r] = await query({ kinds: [1984], authors: [me.pk] });
+  if (r.tags.some((t) => t[0] === "e")) throw new Error("人の通報に投稿（e タグ）が入っている");
+  if (!r.tags.some((t) => t[0] === "p" && t[1] === bad.pk && t[2] === "impersonation")) throw new Error(`p タグと理由がない：${JSON.stringify(r.tags)}`);
+  // 通報した人は、この端末でミュートに入れて投稿を出さない
+  await until(() => visible(page, "ミュート中なので投稿を隠しています"), "通報した人の投稿が見えたまま");
+  await goInApp(page, "/settings?section=mute");
+  await until(() => visible(page, "e2e-ureport-bad"), "通報した人がミュートの一覧にない（戻せない）");
+  return page;
+});
+
+test("Amethyst・アカウントと安全：プライバシーロックは、ブラウザの Web 版では使えないわけだけを出す。Touch ID の窓口があれば、離れて戻るとロックし、確かめると開く", async () => {
+  const me = user("e2e-privacy-me");
+  const page = await open(me);
+  await goInApp(page, "/settings");
+  await page.getByRole("button", { name: "プライバシーロックの設定" }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /ブラウザの Web 版には、指紋・顔で本人を確かめるしくみがないため使えません/), "Web 版で使えないわけを出さない");
+  if ((await page.getByRole("radio", { name: /^プライバシーロック：/ }).count()) > 0) throw new Error("Web 版なのに、ロックの選び方を出した");
+
+  // Mac アプリのまね：Touch ID の窓口（auth）を置く。answer を false にすると断ったことにする
+  await page.evaluate(() => {
+    window.__e2eTouch = { answer: true, asked: 0 };
+    window.noroshiDesktop = {
+      platform: "darwin",
+      keys: { save: async () => {}, load: async () => "", remove: async () => {} },
+      setBadge: () => {},
+      notify: () => {},
+      onNavigate: () => () => {},
+      auth: {
+        available: async () => true,
+        prompt: async () => {
+          window.__e2eTouch.asked += 1;
+          if (!window.__e2eTouch.answer) throw new Error("断った");
+        },
+      },
+    };
+  });
+  await goInApp(page, "/settings");
+  await goInApp(page, "/settings?section=privacy");
+  const appLock = page.getByRole("radio", { name: "プライバシーロック：アプリを開くときに Touch ID で確かめる" });
+  await appLock.click();
+  await until(async () => (await appLock.getAttribute("aria-checked")) === "true", "ロックを選べない");
+  await page.getByRole("radio", { name: "確かめ直すまで：すぐ" }).click();
+  await until(async () => (await page.evaluate(() => window.__e2eTouch.asked)) >= 2, "変えるときに本人を確かめない");
+  // 離れて戻る（ブラウザの「隠れた・見えた」）。はじめは断る
+  await page.evaluate(() => (window.__e2eTouch.answer = false));
+  const setHidden = (hidden) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, "visibilityState", { value: h ? "hidden" : "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  await until(async () => (await page.getByTestId("privacy-lock").count()) > 0, "離れたときに画面を隠さない");
+  await setHidden(false);
+  await until(() => visible(page, "Noroshi はロック中です"), "戻ったときにロックしない");
+  await until(() => visible(page, /確かめられませんでした/), "断ったのに、わけを出さない");
+  // 確かめると開く
+  await page.evaluate(() => (window.__e2eTouch.answer = true));
+  await page.getByRole("button", { name: "Touch ID で開く" }).click();
+  await until(async () => (await page.getByTestId("privacy-lock").count()) === 0, "確かめても開かない");
+  return page;
+});
+
+test("Amethyst・アカウントと安全：新しく作ると 12 語の言葉（NIP-06）でも控えられ、その言葉でログインすると同じ公開鍵になる。NIP-06 の見本の言葉も決まった鍵になる", async () => {
+  const page = await openFresh();
+  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  await page.getByLabel("名前", { exact: true }).fill("e2e-seed");
+  await page.getByText("鍵を作る").click();
+  const npub = (await page.getByText(/^npub1/).filter({ visible: true }).first().textContent()).trim();
+  await page.getByRole("button", { name: "言葉を表示" }).click();
+  const words = (await page.getByTestId("seed-words").innerText()).split(/\s+/).filter((w) => /^[a-z]+$/.test(w));
+  if (words.length !== 12) throw new Error(`12 語にならない（${words.length} 語）`);
+  await page.context().close();
+
+  const login = await openFresh();
+  await login.getByText("秘密鍵を入れる", { exact: true }).first().click();
+  await login.getByText("12 語の言葉（シード）で入れる").click();
+  const field = login.getByLabel("12 語の言葉");
+  const make = () => login.getByRole("button", { name: "言葉から鍵を作る" }).click();
+  // NIP-06 の見本の言葉は、決まった公開鍵（17162c92…）になる
+  await field.fill("leader monkey parrot ring guide accident before fence cannon height naive bean");
+  await make();
+  await until(() => visible(login, /npub1zutzeysacnf…d2x7nu/), "NIP-06 の見本の言葉が、決まった公開鍵にならない");
+  // 一覧にない言葉は断る
+  await field.fill("leader monkey parrot ring guide accident before fence cannon height naive abcd");
+  await make();
+  await until(() => visible(login, /言葉が正しくありません/), "正しくない言葉を断らない");
+  // 作ったときの言葉で入れると、作ったときと同じ公開鍵
+  await field.fill(words.join(" "));
+  await make();
+  await until(() => visible(login, new RegExp(npub.slice(0, 16))), "言葉から作った公開鍵が、作ったときと違う");
+  await login.getByRole("button", { name: "保存せずにログイン" }).click();
+  await login.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await goInApp(login, "/settings?section=account");
+  await until(() => visible(login, npub), "言葉でログインしたアカウントが、作ったアカウントと違う");
+  return login;
+});
+
+test("Amethyst・アカウントと安全：投稿の「リレーと中身」で中身（JSON）とどのリレーにあるかを見て、ほかのリレーにも送れる。リレーの情報（NIP-11）を開ける", async () => {
+  const me = user("e2e-inspect-me");
+  const friend = user("e2e-inspect-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const target = await note(friend, "リレーを調べる投稿 e2e-inspect", 60);
+  const page = await open(me);
+  await until(() => visible(page, "リレーを調べる投稿 e2e-inspect"), "投稿が出ない", 15_000);
+  await page.getByLabel("その他の操作", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("リレーと中身…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("中身を見る（JSON）", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "署名を確かめました（書いた本人のものです）"), "中身の画面で署名を確かめない");
+  const json = JSON.parse(await page.getByLabel("イベントの中身（JSON）").filter({ visible: true }).first().textContent());
+  if (json.id !== target.id || json.sig !== target.sig || json.content !== target.content) throw new Error("中身（JSON）が投稿と違う");
+  await page.getByRole("tab", { name: "リレー" }).filter({ visible: true }).first().click();
+  const relayName = RELAY.replace(/^ws:\/\//, "");
+  await until(async () => (await page.getByLabel(`受け取ったリレー：${relayName}`).count()) > 0, "受け取ったリレーが出ない");
+  await until(async () => (await page.getByLabel(`${relayName}：ある`).count()) > 0, "いまのリレーにあるかを聞かない");
+  await page.getByRole("button", { name: "ほかのリレーにも送る" }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /1 \/ 1 のリレーに届きました/), "ほかのリレーにも送れない");
+
+  // リレーの情報（NIP-11）：https のリレーは、情報を読んで出す
+  await page.route(
+    (url) => url.hostname === "info.e2e.example",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "content-type": "application/nostr+json", "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          name: "e2e のリレー",
+          description: "自動の確認のリレーです",
+          pubkey: friend.pk,
+          software: "e2e-relay",
+          supported_nips: [1, 11, 45, 62],
+          limitation: { auth_required: true, max_content_length: 5000 },
+          fees: { admission: [{ amount: 21000, unit: "msats" }] },
+        }),
+      }),
+  );
+  await goInApp(page, `/relay-info?url=${encodeURIComponent("wss://info.e2e.example")}`);
+  await until(() => visible(page, "e2e のリレー"), "リレーの情報（NIP-11）の名前が出ない", 15_000);
+  for (const t of ["自動の確認のリレーです", "45 数を聞く（COUNT）", "読み書きの前に認証（ログインの確かめ）が要ります", "入会：21 sats"]) {
+    await until(() => visible(page, t), `リレーの情報に「${t}」が出ない`);
+  }
+  // 家の中・このパソコンのリレーは情報を読まない（設定のリレーの行を押すと開く）
+  await goInApp(page, "/settings?section=relays");
+  await page.getByRole("button", { name: `${relayName} の情報` }).filter({ visible: true }).first().click();
+  await until(() => visible(page, /家の中・このパソコンのリレー/), "このパソコンのリレーの情報を読もうとした");
+  return page;
+});
+
+test("Amethyst・アカウントと安全：使わないリレー（NIP-51 kind 10006）に入れると一覧を公開し、そのリレーにはつながない", async () => {
+  const me = user("e2e-blocked-me");
+  const page = await open(me);
+  await goInApp(page, "/settings?section=blockedRelays");
+  await page.getByLabel("使わないリレーの URL").fill(SILENT_RELAY);
+  await page.getByRole("button", { name: "使わないリレーに入れる" }).click();
+  await until(
+    async () => {
+      const [e] = await query({ kinds: [10006], authors: [me.pk] });
+      return !!e && e.tags.some((t) => t[0] === "relay" && t[1].startsWith(SILENT_RELAY));
+    },
+    "使わないリレーの一覧（kind 10006）が届かない",
+  );
+  // DM 用リレーに、使わないリレーと、使ってよいリレー（比べるため。認証の要るテスト用リレー）を入れる。
+  // 開き直すと、使ってよい方にはつなぎ、使わない方にはつながない（使わないにしなければ、つなぐことを確かめてある）
+  await dmRelays(me, [RELAY, SILENT_RELAY, AUTH_RELAY]);
+  const sockets = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+  await page.reload();
+  await until(() => sockets.some((u) => u.startsWith(AUTH_RELAY)), "比べるためのリレーにもつながない（DM 用リレーを読んでいない）", 25_000).catch((e) => {
+    throw new Error(`${e.message} ${JSON.stringify(sockets)}`);
+  });
+  await sleep(2000);
+  if (sockets.some((u) => u.startsWith(SILENT_RELAY))) throw new Error("使わないリレーにつないだ");
+  // 外すと一覧からも消える
+  await goInApp(page, "/settings?section=blockedRelays");
+  await page.getByRole("button", { name: `${SILENT_RELAY}/ を外す` }).filter({ visible: true }).first().click();
+  await until(
+    async () => {
+      const [e] = await query({ kinds: [10006], authors: [me.pk] });
+      return !!e && !e.tags.some((t) => t[0] === "relay");
+    },
+    "外しても一覧（kind 10006）から消えない",
+  );
+  return page;
+});
+
+test("Amethyst・アカウントと安全：フォロワーの数は、COUNT（NIP-45）に答えるリレーがあれば数で出す", async () => {
+  const me = user("e2e-count-me");
+  const star = user("e2e-count-star");
+  await profile(star);
+  for (const fan of [user("e2e-count-a"), user("e2e-count-b"), user("e2e-count-c")]) await contacts(fan, [star]);
+  const page = await open(me);
+  await goInApp(page, `/user/${star.pk}`);
+  await until(async () => (await page.getByLabel("フォロワー 3 人を見る").count()) > 0, "COUNT で聞いたフォロワーの数が出ない", 15_000);
+  return page;
+});
+
+// ─── Amethyst・絵文字とフィード（絵文字パック・おすすめのフィード・公開のチャンネル） ───────────
+
+test("Amethyst・絵文字とフィード：ほかの人の絵文字パックを見つけて「使う」と自分の一覧（kind 10030）に a タグで入り、ピッカーにパックの並びが出る。選ぶと emoji タグの 4 つ目にパック", async () => {
+  const me = user("e2e-pack-me");
+  const artist = user("e2e-pack-artist");
+  const fan = user("e2e-pack-fan");
+  await profile(artist);
+  await contacts(me, [artist, fan]);
+  const img = `${BASE}/e2e/icon-192.png`;
+  const coord = `30030:${artist.pk}:neko`;
+  await publish(artist, { kind: 30030, tags: [["d", "neko"], ["title", "ねこの絵文字"], ["description", "ねこがいっぱい"], ["emoji", "neko_wave", img], ["emoji", "neko_love", img], ["emoji", "bad name!", img]] });
+  // 偽物の新しい版（署名が壊れている）は使わない
+  await sendRaw(forge(artist, { kind: 30030, created_at: now() + 5, tags: [["d", "neko"], ["title", "にせもののパック"], ["emoji", "neko_fake", img]] }));
+  // フォローの人が使っている
+  await publish(fan, { kind: 10030, tags: [["a", coord]] });
+  const target = await publish(artist, { kind: 1, content: "パックをつくったよ" });
+  const page = await open(me);
+  await page.goto(`${BASE}/emoji-packs`);
+  await until(() => visible(page, "ねこの絵文字"), "新しいパックの一覧に、ほかの人のパックが出ない", 15_000);
+  if (await visible(page, "にせもののパック")) throw new Error("署名の壊れた新しい版を出している");
+  await shotIf(page, "amethyst-packs-new");
+  // フォローの人のタブ：使っている人の数
+  await page.getByRole("tab", { name: "フォローの人" }).click();
+  await until(() => visible(page, /フォローの 1 人が使っています/), "フォローの人が使っている数が出ない", 15_000);
+  // さがす
+  await page.getByRole("tab", { name: "さがす" }).click();
+  await page.getByLabel("絵文字パックを検索").fill("neko_love");
+  await until(() => visible(page, "ねこの絵文字"), "絵文字の名前でパックが見つからない", 15_000);
+  await page.getByLabel("「ねこの絵文字」を使う").first().click();
+  await until(
+    async () => (await query({ kinds: [10030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)),
+    "「使う」を押しても、自分の一覧（kind 10030）に a タグが入らない",
+    15_000,
+  );
+  // パックを開くと中の絵文字が並ぶ（形の正しくない名前は出さない）
+  await page.getByLabel(/^絵文字パック「ねこの絵文字」/).first().click();
+  await until(async () => (await page.getByLabel(":neko_wave:").count()) > 0, "パックを開いても絵文字が並ばない", 15_000);
+  if ((await page.getByLabel(":bad name!:").count()) > 0) throw new Error("NIP-30 の形でない名前の絵文字を出している");
+  await shotIf(page, "amethyst-pack-detail");
+  // リアクションのピッカーに、パックの並びが出る
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "パックをつくったよ"), "投稿が出ない", 15_000);
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
+  await until(async () => (await page.getByLabel("ねこの絵文字（たたむ）").count()) > 0, "ピッカーに、使っているパックの並びが出ない", 15_000);
+  if ((await page.getByLabel(":neko_fake:").count()) > 0) throw new Error("偽物の版の絵文字がピッカーに出た");
+  await shotIf(page, "amethyst-picker-packs");
+  await page.getByLabel(":neko_love:").first().click();
+  await until(
+    async () =>
+      (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some(
+        (e) => e.content === ":neko_love:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "neko_love" && t[2] === img && t[3] === coord),
+      ),
+    "パックの絵文字でリアクションしても、emoji タグの 4 つ目にパックが入らない",
+    15_000,
+  );
+  return page;
+});
+
+test("Amethyst・絵文字とフィード：投稿・リアクションで見かけたカスタム絵文字を、自分のスタンプ（kind 10030）に足せる", async () => {
+  const me = user("e2e-emoji-get-me");
+  const friend = user("e2e-emoji-get-friend");
+  const other = user("e2e-emoji-get-other");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const img = `${BASE}/e2e/icon-192.png`;
+  const post = await publish(friend, { kind: 1, content: "きょうの気分 :party_parrot:", tags: [["emoji", "party_parrot", img]] });
+  await publish(other, { kind: 7, content: ":blob_ok:", tags: [["e", post.id], ["p", friend.pk], ["emoji", "blob_ok", img]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${post.id}`);
+  await until(() => visible(page, "きょうの気分"), "投稿が出ない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText(/^絵文字を自分のスタンプに足す/).filter({ visible: true }).first().click();
+  await sleep(500);
+  await shotIf(page, "amethyst-emoji-add-sheet");
+  await page.getByLabel(":party_parrot: を自分のスタンプに足す").first().click();
+  await until(
+    async () => (await query({ kinds: [10030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "emoji" && t[1] === "party_parrot" && t[2] === img)),
+    "投稿の絵文字を足しても、自分の一覧（kind 10030）に入らない",
+    15_000,
+  );
+  // 反応した人の画面：リアクションの絵文字を押して足す（前に足したものも残す）
+  await page.goto(`${BASE}/reactions/${post.id}`);
+  await until(async () => (await page.getByLabel(":blob_ok: を自分のスタンプに足す").count()) > 0, "反応した人の画面で、カスタム絵文字を押せない", 15_000);
+  await page.getByLabel(":blob_ok: を自分のスタンプに足す").first().click();
+  await page.getByLabel(":blob_ok: を自分のスタンプに足す").last().click();
+  await until(
+    async () => (await query({ kinds: [10030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "emoji" && t[1] === "blob_ok") && e.tags.some((t) => t[0] === "emoji" && t[1] === "party_parrot")),
+    "リアクションの絵文字を足しても、自分の一覧に入らない（前に足したものも残す）",
+    15_000,
+  );
+  return page;
+});
+
+test("Amethyst・絵文字とフィード：自分の絵文字パックを作り、絵文字を足して名前を変えられる。作ったパックは自分の一覧でも使う", async () => {
+  const me = user("e2e-pack-make");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/emoji-packs`);
+  await page.getByLabel("新しいパックを作る").click();
+  await page.getByLabel("パックの名前", { exact: true }).fill("のろしの仲間");
+  await page.getByLabel("パックの説明", { exact: true }).fill("e2e のパック");
+  await page.getByRole("button", { name: "作る", exact: true }).last().click();
+  let pack;
+  await until(async () => {
+    pack = (await query({ kinds: [30030], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "のろしの仲間"));
+    return !!pack;
+  }, "パック（kind 30030）が作られない", 15_000);
+  const coord = `30030:${me.pk}:${pack.tags.find((t) => t[0] === "d")[1]}`;
+  await until(
+    async () => (await query({ kinds: [10030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)),
+    "作ったパックが、自分の一覧（kind 10030）に入らない",
+    15_000,
+  );
+  // 開いた画面で絵文字を足す
+  await until(() => visible(page, "絵文字を足す"), "作ったパックの画面が開かない", 15_000);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("絵文字の画像を選ぶ").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-192.png"));
+  await page.getByLabel("絵文字の名前").fill("my_flame");
+  await page.getByText("パックに足す", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [30030], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "emoji" && t[1] === "my_flame" && t[2].startsWith(`${BASE}/blossom/`))),
+    "パックに絵文字が入らない",
+    15_000,
+  );
+  await until(async () => (await page.getByLabel(":my_flame:").count()) > 0, "足した絵文字が画面に並ばない");
+  await shotIf(page, "amethyst-pack-mine");
+  // 名前を変える（足した絵文字は残す）
+  await page.getByText("名前と説明を変える", { exact: true }).click();
+  await page.getByLabel("パックの新しい名前").fill("のろしの仲間たち");
+  await page.getByText("保存", { exact: true }).click();
+  await until(
+    async () => {
+      const list = await query({ kinds: [30030], authors: [me.pk] });
+      const newest = list.sort((a, b) => b.created_at - a.created_at)[0];
+      return newest?.tags.some((t) => t[0] === "title" && t[1] === "のろしの仲間たち") && newest.tags.some((t) => t[0] === "emoji" && t[1] === "my_flame");
+    },
+    "名前を変えても届かない、または絵文字が消えた",
+    15_000,
+  );
+  return page;
+});
+
+/** おすすめのフィードを出す DVM（NIP-90）のまね。kind 5300 の頼みを受けて、7000（途中・お金の要求）と 6300 で答える */
+function fakeDvm(name, { paid = false, askMoney = false, answer = () => [] } = {}) {
+  const sk = generateSecretKey();
+  const d = { name, sk, pk: getPublicKey(sk), asks: [], ws: null };
+  d.announce = () => publish(d, { kind: 31990, tags: [["k", "5300"], ["d", `feed-${d.pk.slice(0, 6)}`]], content: JSON.stringify({ name, about: `${name}が選びます`, ...(paid ? { amount: "1000" } : {}) }) });
+  d.start = async () => {
+    const ws = new WebSocket(RELAY);
+    await new Promise((r) => ws.on("open", r));
+    const reply = (template) => ws.send(JSON.stringify(["EVENT", finalizeEvent({ created_at: now(), content: "", ...template }, sk)]));
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg[0] !== "EVENT" || msg[1] !== "dvm") return;
+      const req = msg[2];
+      if (req.kind !== 5300 || !req.tags.some((t) => t[0] === "p" && t[1] === d.pk)) return;
+      d.asks.push(req);
+      const ref = [["e", req.id], ["p", req.pubkey]];
+      if (askMoney) return reply({ kind: 7000, tags: [["status", "payment-required", "1000 sats ください"], ["amount", "1000000"], ...ref] });
+      reply({ kind: 7000, tags: [["status", "processing", "えらんでいます"], ...ref] });
+      setTimeout(() => reply({ kind: 6300, content: JSON.stringify(answer().map((id) => ["e", id, RELAY])), tags: [...ref, ["request", JSON.stringify(req)]] }), 300);
+    });
+    ws.send(JSON.stringify(["REQ", "dvm", { kinds: [5300], "#p": [d.pk], since: now() - 5 }]));
+    d.ws = ws;
+  };
+  d.close = () => d.ws?.terminate();
+  return d;
+}
+
+test("Amethyst・絵文字とフィード：おすすめのフィード（DVM）をホームに足すと、自分の鍵で頼み（kind 5300）、返事（6300）の投稿を DVM の順に並べる。偽物は出さず、お金の要る DVM は使わない", async () => {
+  const me = user("e2e-dvm-me");
+  const poster = user("e2e-dvm-poster");
+  await profile(poster);
+  const older = await note(poster, "おすすめのいちばん古い投稿", 300);
+  const newer = await note(poster, "おすすめの新しい投稿", 30);
+  const fake = forge(poster, { kind: 1, content: "にせもののおすすめ" });
+  await sendRaw(fake);
+  const free = fakeDvm("e2e みんなのおすすめ", { answer: () => [older.id, fake.id, newer.id] });
+  const paid = fakeDvm("e2e 有料のおすすめ", { paid: true, answer: () => [newer.id] });
+  const greedy = fakeDvm("e2e あとから有料", { askMoney: true });
+  for (const d of [free, paid, greedy]) {
+    await d.announce();
+    await d.start();
+  }
+  try {
+    const page = await open(me);
+    await page.goto(`${BASE}/home-feeds`);
+    await page.getByText("おすすめのフィードをさがす（DVM）", { exact: true }).click();
+    await until(() => visible(page, "e2e みんなのおすすめ"), "DVM の一覧（kind 31990）が出ない", 15_000);
+    await until(() => visible(page, "e2e 有料のおすすめ"), "お金の要る DVM が一覧に出ない", 15_000);
+    if (!(await visible(page, "お金が要ります"))) throw new Error("お金の要る DVM に「お金が要ります」と出ない");
+    await shotIf(page, "amethyst-dvm-list");
+    await page.getByLabel("e2e 有料のおすすめ はお金が要るので使えません").click();
+    await until(async () => page.dialogs.some((m) => m.includes("お金が要ります")), "お金の要る DVM を押しても、使えないわけを出さない");
+    await page.getByLabel("e2e みんなのおすすめ をホームに足す").click();
+    await page.goto(BASE);
+    await until(async () => (await page.getByRole("tab", { name: "e2e みんなのおすすめ" }).count()) > 0, "ホームの上に、足した DVM のタブが出ない", 15_000);
+    await until(async () => (await visible(page, "おすすめのいちばん古い投稿")) && (await visible(page, "おすすめの新しい投稿")), "DVM の返事の投稿が並ばない", 25_000);
+    // 頼みは自分の鍵で署名した kind 5300（p に DVM、param user に自分）
+    const asks = await query({ kinds: [5300], authors: [me.pk] });
+    if (!asks.some((e) => e.tags.some((t) => t[0] === "p" && t[1] === free.pk) && e.tags.some((t) => t[0] === "param" && t[1] === "user" && t[2] === me.pk)))
+      throw new Error("DVM への頼み（kind 5300）の形が違う");
+    if (asks.some((e) => e.tags.some((t) => t[0] === "p" && t[1] === paid.pk))) throw new Error("お金の要る DVM に頼んだ");
+    if (await visible(page, "にせもののおすすめ")) throw new Error("署名の壊れた投稿を、おすすめに並べた");
+    // DVM の順（時刻の順ではない）：古い投稿が上
+    const y = async (t) => (await page.getByText(t).filter({ visible: true }).first().boundingBox())?.y ?? -1;
+    if (!((await y("おすすめのいちばん古い投稿")) < (await y("おすすめの新しい投稿")))) throw new Error("DVM の並び順のまま出していない");
+    await shotIf(page, "amethyst-dvm-home");
+    // あとからお金を求める DVM（kind 7000 の payment-required）は、払わずにやめる
+    await page.goto(`${BASE}/dvm-feed/${greedy.pk}`);
+    await until(() => visible(page, "この DVM はお金が要ります"), "お金を求められても、使わないと知らせない", 20_000);
+    await shotIf(page, "amethyst-dvm-paid");
+    if ((await page.getByText("ホームに足す", { exact: true }).filter({ visible: true }).count()) > 0) throw new Error("お金を求めてきた DVM を、まだホームに足せる");
+    return page;
+  } finally {
+    for (const d of [free, paid, greedy]) d.close();
+  }
+});
+
+test("Amethyst・絵文字とフィード：公開のチャンネル（NIP-28）を作って書くと、別のアカウントで見つけて読み、返信できる。自分の画面で隠した発言は出さない", async () => {
+  const me = user("e2e-channel-me");
+  const friend = user("e2e-channel-friend");
+  await profile(me);
+  await profile(friend);
+  const page = await open(me);
+  await page.goto(`${BASE}/channels`);
+  await page.getByLabel("チャンネルを作る").click();
+  await page.getByLabel("チャンネルの名前", { exact: true }).fill("e2e 雑談チャンネル");
+  await page.getByLabel("チャンネルの説明", { exact: true }).fill("なんでも話そう");
+  await page.getByRole("button", { name: "作る", exact: true }).last().click();
+  let channel;
+  await until(async () => {
+    channel = (await query({ kinds: [40], authors: [me.pk] }))[0];
+    return !!channel;
+  }, "チャンネル（kind 40）が作られない", 15_000);
+  if (JSON.parse(channel.content).name !== "e2e 雑談チャンネル") throw new Error("チャンネルの名前が content に入らない");
+  await until(
+    async () => (await query({ kinds: [10005], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === channel.id)),
+    "作ったチャンネルが、入っている一覧（kind 10005）に入らない",
+    15_000,
+  );
+  await page.getByLabel("チャンネルに書く").fill("はじめまして");
+  await page.getByLabel("発言する").click();
+  let first;
+  await until(async () => {
+    first = (await query({ kinds: [42], authors: [me.pk] })).find((e) => e.content === "はじめまして");
+    return !!first;
+  }, "発言（kind 42）が届かない", 15_000);
+  if (!first.tags.some((t) => t[0] === "e" && t[1] === channel.id && t[3] === "root")) throw new Error("発言に、チャンネルを指す root の e タグがない");
+  // 別のアカウントで見つけて読む
+  const other = await open(friend);
+  await other.goto(`${BASE}/channels`);
+  await other.getByRole("tab", { name: "新しい" }).click();
+  await until(() => visible(other, "e2e 雑談チャンネル"), "別のアカウントの「新しい」にチャンネルが出ない", 15_000);
+  await shotIf(other, "amethyst-channels-list");
+  await other.getByLabel(/^チャンネル e2e 雑談チャンネル/).first().click();
+  await until(() => visible(other, "はじめまして"), "別のアカウントで、チャンネルの発言が読めない", 15_000);
+  await other.getByLabel("返信する").first().click();
+  await other.getByLabel("チャンネルに書く").fill("よろしくね");
+  await other.getByLabel("発言する").click();
+  let answer;
+  await until(async () => {
+    answer = (await query({ kinds: [42], authors: [friend.pk] })).find((e) => e.content === "よろしくね");
+    return !!answer;
+  }, "返信が届かない", 15_000);
+  if (
+    !answer.tags.some((t) => t[0] === "e" && t[1] === channel.id && t[3] === "root") ||
+    !answer.tags.some((t) => t[0] === "e" && t[1] === first.id && t[3] === "reply") ||
+    !answer.tags.some((t) => t[0] === "p" && t[1] === me.pk)
+  )
+    throw new Error("返信の e（root・reply）・p タグの形が違う");
+  // 作った人の画面にも新しい発言が届き、返信元が出る
+  await until(() => visible(page, "よろしくね"), "作った人の画面に、返信が届かない", 15_000);
+  await until(() => visible(page, /↪ はじめまして/), "返信元が出ない", 10_000);
+  await shotIf(page, "amethyst-channel-chat");
+  // 自分の画面で隠す（kind 43）
+  await page.getByLabel("発言のメニュー").first().click();
+  await page.getByText("この発言を隠す（自分の画面）", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "よろしくね")), "隠した発言が消えない");
+  await until(async () => (await query({ kinds: [43], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === answer.id)), "隠したこと（kind 43）が届かない", 15_000);
+  return page;
+});
+
+// ─── Amethyst・リスト（NIP-51 のミュート・ブックマーク・人のリスト、NIP-58 の kind 10008、Blossom の kind 10063、検索のリレー kind 10007） ───
+
+/** 自分のいちばん新しい置き換え型のイベント（テスト用リレーから） */
+async function latestOwn(u, kind) {
+  return (await query({ kinds: [kind], authors: [u.pk] })).sort((a, b) => b.created_at - a.created_at)[0];
+}
+/** 自分あてに暗号化した、NIP-51 の非公開の項目を開く */
+function privateItems(u, event) {
+  if (!event?.content) return [];
+  return JSON.parse(nip44.decrypt(event.content, nip44.getConversationKey(u.sk, u.pk)));
+}
+const sealFor = (u, tags) => nip44.encrypt(JSON.stringify(tags), nip44.getConversationKey(u.sk, u.pk));
+/** SHOT=フォルダ で、Amethyst・リストの画面を撮って残す（見た目を確かめるとき） */
+const amShot = async (page, name) => {
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, `am-${name}.png`) });
+};
+/** 投稿の「⋯」→（必要なら「そのほか…」）→ 項目 */
+async function noteMenuItem(page, label, more = false) {
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  if (more) await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText(label, { exact: true }).filter({ visible: true }).first().click();
+}
+
+test("Amethyst・リスト：ミュート一覧（kind 10000）の非公開の人・言葉と公開のタグを読み、「そろえる」でミュートした言葉を非公開に書く。別の端末（設定が空）でも効き、一覧だけの人を外せる", async () => {
+  const me = user("e2e-am-mute-me");
+  const friend = user("e2e-am-mute-friend");
+  const spammer = user("e2e-am-mute-spam");
+  await Promise.all([profile(friend), profile(spammer)]);
+  await contacts(me, [friend, spammer]);
+  // ほかのクライアント（Amethyst など）が書いたミュート一覧：公開のタグ（t）と、非公開の人（p）・言葉（word）
+  await publish(me, { kind: 10000, created_at: now() - 600, tags: [["t", "e2eamtag"]], content: sealFor(me, [["p", spammer.pk], ["word", "ひみつのことば"]]) });
+  await note(friend, "ふつうの投稿 e2eam", 60);
+  await note(spammer, "スパムの投稿 e2eam", 50);
+  await publish(friend, { kind: 1, created_at: now() - 40, content: "タグの投稿 #e2eamtag", tags: [["t", "e2eamtag"]] });
+  await note(friend, "これは ひみつのことば を含む e2eam", 30);
+  await note(friend, "あとで隠すe2eam語 の投稿", 20);
+
+  const page = await open(me);
+  await until(() => visible(page, "ふつうの投稿 e2eam"), "ホームに投稿が出ない", 15_000);
+  await until(() => visible(page, "あとで隠すe2eam語 の投稿"), "まだミュートしていない言葉の投稿が出ない");
+  await sleep(1500);
+  for (const t of ["スパムの投稿 e2eam", "タグの投稿", "ひみつのことば を含む"]) if (await visible(page, t)) throw new Error(`ミュート一覧（非公開・タグ）が効かない：${t}`);
+
+  // そろえるをオンにして、言葉をミュートする（初期は非公開で書く）
+  await goInApp(page, "/settings?section=mute");
+  await page.getByRole("switch", { name: "ほかの端末・クライアントとそろえる" }).click();
+  await until(() => visible(page, "非公開で書く"), "そろえるをオンにしても、書き方の選び方が出ない");
+  await page.getByLabel("ミュートする言葉").fill("あとで隠すe2eam語");
+  await page.getByLabel("ミュートする言葉").press("Enter");
+  let list;
+  await until(
+    async () => {
+      list = await latestOwn(me, 10000);
+      return privateItems(me, list).some((t) => t[0] === "word" && t[1] === "あとで隠すe2eam語");
+    },
+    "ミュートした言葉が、ミュート一覧（kind 10000）の非公開の項目に書かれない",
+    20_000,
+  );
+  if (list.tags.some((t) => t[0] === "word")) throw new Error("非公開で書くはずの言葉を、公開のタグに書いた");
+  if (!list.tags.some((t) => t[0] === "t" && t[1] === "e2eamtag")) throw new Error("ほかのクライアントが書いた公開のタグを消した");
+  const priv = privateItems(me, list);
+  if (!priv.some((t) => t[0] === "p" && t[1] === spammer.pk) || !priv.some((t) => t[0] === "word" && t[1] === "ひみつのことば")) throw new Error("ほかのクライアントが書いた非公開の項目を消した");
+
+  // 別の端末（設定が空）：一覧から読んで、同じミュートが効く
+  const page2 = await open(me);
+  await until(() => visible(page2, "ふつうの投稿 e2eam"), "別の端末でホームに投稿が出ない", 15_000);
+  await until(async () => !(await visible(page2, "あとで隠すe2eam語 の投稿")), "別の端末で、そろえたミュートの言葉が効かない", 8000);
+  await sleep(1000);
+  for (const t of ["スパムの投稿 e2eam", "あとで隠すe2eam語 の投稿"]) if (await visible(page2, t)) throw new Error(`別の端末でミュートが効かない：${t}`);
+  // 別の端末の設定には「一覧だけにあるミュート」として出て、一覧から外せる
+  await goInApp(page2, "/settings?section=mute");
+  await until(() => visible(page2, "あとで隠すe2eam語 ×"), "一覧だけにある言葉が設定に出ない", 10_000);
+  await amShot(page2, "mute-sync");
+  await page2.getByLabel(`${spammer.name} を一覧から外す`).click();
+  await until(
+    async () => !privateItems(me, await latestOwn(me, 10000)).some((t) => t[0] === "p" && t[1] === spammer.pk),
+    "非公開でミュートした人を、一覧から外せない",
+    20_000,
+  );
+  const after = await latestOwn(me, 10000);
+  if (!privateItems(me, after).some((t) => t[0] === "word" && t[1] === "あとで隠すe2eam語")) throw new Error("人を外したら、ほかの非公開の項目まで消えた");
+  return page2;
+});
+
+test("Amethyst・リスト：非公開でブックマークすると kind 10003 の暗号化した中身に入り、ブックマークの画面に出る（ほかのアプリの非公開のものも読む。設定で、はじめから非公開にできる）", async () => {
+  const me = user("e2e-am-bm-me");
+  const friend = user("e2e-am-bm-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const pub = await note(friend, "公開でしおり e2eambm", 80);
+  const sec = await note(friend, "非公開でしおり e2eambm", 70);
+  const other = await note(friend, "ほかのアプリで非公開 e2eambm", 60);
+  const later = await note(friend, "はじめから非公開 e2eambm", 50);
+  // ほかのクライアントが書いた、非公開のブックマーク
+  await publish(me, { kind: 10003, created_at: now() - 600, tags: [], content: sealFor(me, [["e", other.id]]) });
+
+  const page = await open(me);
+  await goInApp(page, "/saved");
+  await until(() => visible(page, "ほかのアプリで非公開 e2eambm"), "ほかのアプリの非公開のブックマークが出ない", 15_000);
+  await until(() => visible(page, /非公開 1 件/), "非公開のブックマークの数が出ない");
+
+  // 投稿の「⋯」→「そのほか」→「非公開でブックマーク」
+  await goInApp(page, `/thread/${sec.id}`);
+  await until(() => visible(page, "非公開でしおり e2eambm"), "投稿が開かない", 15_000);
+  await noteMenuItem(page, "非公開でブックマーク", true);
+  await until(async () => privateItems(me, await latestOwn(me, 10003)).some((t) => t[0] === "e" && t[1] === sec.id), "非公開のブックマークが、kind 10003 の暗号化した中身に入らない", 20_000);
+  let list = await latestOwn(me, 10003);
+  if (list.tags.some((t) => t[0] === "e" && t[1] === sec.id)) throw new Error("非公開のブックマークを、公開のタグに書いた");
+  if (!privateItems(me, list).some((t) => t[0] === "e" && t[1] === other.id)) throw new Error("ほかのアプリの非公開のブックマークを消した");
+
+  // ふつうの「ブックマーク」は公開のまま（非公開の中身はそのまま残す）
+  await goInApp(page, `/thread/${pub.id}`);
+  await until(() => visible(page, "公開でしおり e2eambm"), "投稿が開かない", 15_000);
+  await noteMenuItem(page, "ブックマーク");
+  await until(async () => (await latestOwn(me, 10003))?.tags.some((t) => t[0] === "e" && t[1] === pub.id), "ブックマークが公開のタグに入らない", 20_000);
+  list = await latestOwn(me, 10003);
+  if (privateItems(me, list).length !== 2) throw new Error("公開のブックマークを足したら、非公開の項目が変わった");
+
+  // 設定で「はじめから非公開」にすると、ふつうの「ブックマーク」も非公開で入る
+  await goInApp(page, "/settings?section=lists");
+  await page.getByRole("switch", { name: "ブックマークを、はじめから非公開にする" }).click();
+  await goInApp(page, `/thread/${later.id}`);
+  await until(() => visible(page, "はじめから非公開 e2eambm"), "投稿が開かない", 15_000);
+  await noteMenuItem(page, "ブックマーク");
+  await until(async () => privateItems(me, await latestOwn(me, 10003)).some((t) => t[0] === "e" && t[1] === later.id), "はじめから非公開にしても、ブックマークが非公開に入らない", 20_000);
+  if ((await latestOwn(me, 10003)).tags.some((t) => t[0] === "e" && t[1] === later.id)) throw new Error("はじめから非公開なのに、公開のタグに書いた");
+
+  await goInApp(page, "/saved");
+  for (const t of ["公開でしおり e2eambm", "非公開でしおり e2eambm", "ほかのアプリで非公開 e2eambm", "はじめから非公開 e2eambm"]) await until(() => visible(page, t), `ブックマークの画面に出ない：${t}`, 15_000);
+  await until(() => visible(page, /非公開 3 件/), "非公開のブックマークの数が 3 にならない");
+  await amShot(page, "saved");
+  return page;
+});
+
+test("Amethyst・リスト：人のリスト（kind 30000）を作って人を足し、名前を変え、ホームのフィードに足して読める。プロフィールの「⋯」→「リストに追加…」でも足せ、消せる（親しい友達の一覧は出さない）", async () => {
+  const me = user("e2e-am-list-me");
+  const artist = user("e2e-am-list-artist");
+  const other = user("e2e-am-list-other");
+  await Promise.all([profile(artist), profile(other)]);
+  await contacts(me, [artist, other]);
+  await note(artist, "絵を描きました e2eamlist", 60);
+  await note(other, "ほかの人の投稿 e2eamlist", 50);
+  // 親しい友達の一覧（同じ kind 30000）は、人のリストに出さない
+  await publish(me, { kind: 30000, created_at: now() - 600, tags: [["d", "noroshi-close-friends"], ["title", "親しい友達"]], content: sealFor(me, [["p", other.pk]]) });
+
+  const page = await open(me);
+  await goInApp(page, "/lists");
+  await until(() => visible(page, "人のリストはまだありません"), "人のリストの画面が開かない", 15_000);
+  if (await visible(page, "親しい友達")) throw new Error("親しい友達の一覧が、人のリストに出た");
+  await page.getByLabel("新しいリストの名前").fill("e2e 絵描きさん");
+  await page.getByText("作る", { exact: true }).click();
+  let d;
+  await until(
+    async () => {
+      const got = (await query({ kinds: [30000], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "e2e 絵描きさん"));
+      d = got?.tags.find((t) => t[0] === "d")?.[1];
+      return !!d;
+    },
+    "人のリスト（kind 30000）が作られない",
+    20_000,
+  );
+  if (d === "noroshi-close-friends") throw new Error("親しい友達と同じ d タグで作った");
+  // 作ったリストを開いた画面で、人を足す・名前を変える
+  await until(() => visible(page, "まだだれも入っていません"), "作ったリストの画面が開かない", 10_000);
+  await page.getByLabel("リストに足す人（npub・NIP-05）").fill(nip19.npubEncode(artist.pk));
+  await page.getByText("足す", { exact: true }).click();
+  const listOf = async () => (await query({ kinds: [30000], authors: [me.pk], "#d": [d] })).sort((a, b) => b.created_at - a.created_at)[0];
+  await until(async () => (await listOf())?.tags.some((t) => t[0] === "p" && t[1] === artist.pk), "リストに人を足せない", 20_000);
+  await page.getByLabel("リストの名前").fill("e2e 絵描き");
+  await page.getByText("名前を変える", { exact: true }).click();
+  await until(async () => (await listOf())?.tags.some((t) => t[0] === "title" && t[1] === "e2e 絵描き"), "リストの名前を変えられない", 20_000);
+  if ((await listOf()).tags.filter((t) => t[0] === "title").length !== 1) throw new Error("名前を変えたら、名前のタグが 2 つになった");
+  await amShot(page, "list");
+
+  // ホームのフィードに足して読む
+  await page.getByText("ホームのフィードに足す", { exact: true }).click();
+  await goInApp(page, "/");
+  await until(async () => (await page.getByRole("tab", { name: "e2e 絵描き" }).count()) > 0, "作ったリストがホームのフィードに出ない", 15_000);
+  await page.getByRole("tab", { name: "e2e 絵描き" }).first().click();
+  await until(() => visible(page, "絵を描きました e2eamlist"), "リストのフィードに、入れた人の投稿が出ない", 15_000);
+  await sleep(1500);
+  if (await visible(page, "ほかの人の投稿 e2eamlist")) throw new Error("リストのフィードに、入れていない人の投稿が出た");
+
+  // プロフィールの「⋯」→「リストに追加…」
+  await goInApp(page, `/user/${other.pk}`);
+  await until(() => visible(page, "ほかの人の投稿 e2eamlist"), "プロフィールが開かない", 15_000);
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("リストに追加…", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e 絵描き（1 人）"), "「リストに追加…」に自分のリストが出ない");
+  await sleep(600);
+  await amShot(page, "add-to-list");
+  await page.getByText("e2e 絵描き（1 人）", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await listOf())?.tags.some((t) => t[0] === "p" && t[1] === other.pk), "プロフィールの「リストに追加…」で足せない", 20_000);
+  if (!(await listOf()).tags.some((t) => t[0] === "p" && t[1] === artist.pk)) throw new Error("足したら、前に入れた人が消えた");
+
+  // リストを消す（削除の依頼と、中身を空にした版）
+  await goInApp(page, `/list/${d}`);
+  await until(() => visible(page, "このリストを消す"), "リストの画面が開かない", 10_000);
+  await page.getByText("このリストを消す", { exact: true }).click();
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30000:${me.pk}:${d}`)), "リストを消しても、削除の依頼（kind 5）が出ない", 20_000);
+  // 消したら前の画面に戻り、ホームのフィードからも外れる
+  await until(async () => (await page.getByRole("tab", { name: "e2e 絵描き" }).count()) === 0, "消したリストが、ホームのフィードに残る", 10_000);
+  await goInApp(page, "/lists");
+  await until(() => visible(page, "人のリストはまだありません"), "消したリストが一覧に残る", 10_000);
+  return page;
+});
+
+test("Amethyst・リスト：プロフィールのバッジは kind 10008（新しい形）を先に読み、飾り直すと 10008 と 30008 の両方に書く", async () => {
+  const me = user("e2e-am-badge-me");
+  const issuer = user("e2e-am-badge-issuer");
+  await Promise.all([profile(me), profile(issuer)]);
+  await publish(issuer, { kind: 30009, content: "", tags: [["d", "e2e-am-new"], ["name", "新しい形のバッジ"]] });
+  await publish(issuer, { kind: 30009, content: "", tags: [["d", "e2e-am-old"], ["name", "古い形のバッジ"]] });
+  const newCoord = `30009:${issuer.pk}:e2e-am-new`;
+  const oldCoord = `30009:${issuer.pk}:e2e-am-old`;
+  const awardNew = await publish(issuer, { kind: 8, content: "", tags: [["a", newCoord], ["p", me.pk]] });
+  const awardOld = await publish(issuer, { kind: 8, content: "", tags: [["a", oldCoord], ["p", me.pk]] });
+  // ほかのクライアントで飾ったもの：新しい形（10008）には新しいバッジ、古い形（30008）には古いバッジ
+  await publish(me, { kind: 10008, created_at: now() - 300, content: "", tags: [["a", newCoord], ["e", awardNew.id]] });
+  await publish(me, { kind: 30008, created_at: now() - 200, content: "", tags: [["d", "profile_badges"], ["a", oldCoord], ["e", awardOld.id]] });
+
+  const page = await open(me);
+  await goInApp(page, `/user/${me.pk}`);
+  await until(async () => (await page.getByLabel("バッジ：新しい形のバッジ").count()) > 0, "kind 10008 で飾ったバッジがプロフィールに出ない", 15_000);
+  if ((await page.getByLabel("バッジ：古い形のバッジ").count()) > 0) throw new Error("kind 10008 があるのに、古い kind 30008 のバッジまで出た");
+
+  // 飾り直すと、新しい形と古い形の両方に書く
+  await goInApp(page, "/profile-edit");
+  await until(async () => (await page.getByLabel("古い形のバッジ を飾る").count()) > 0, "もらったバッジが編集に出ない", 15_000);
+  await page.getByLabel("古い形のバッジ を飾る").click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  const hasBoth = (e) => !!e && [newCoord, oldCoord].every((c) => e.tags.some((t) => t[0] === "a" && t[1] === c));
+  await until(async () => hasBoth(await latestOwn(me, 10008)), "飾ったバッジが kind 10008 に書かれない", 20_000);
+  await until(async () => hasBoth(await latestOwn(me, 30008)), "飾ったバッジが古い kind 30008 に書かれない", 20_000);
+  const fresh = await latestOwn(me, 10008);
+  if (fresh.tags.some((t) => t[0] === "d")) throw new Error("kind 10008 に d タグを付けた");
+  const at = fresh.tags.findIndex((t) => t[0] === "a" && t[1] === oldCoord);
+  if (fresh.tags[at + 1]?.[0] !== "e" || fresh.tags[at + 1][1] !== awardOld.id) throw new Error("kind 10008 の a と e の組が崩れた");
+  if ((await latestOwn(me, 30008)).tags.find((t) => t[0] === "d")?.[1] !== "profile_badges") throw new Error("古い形に d=profile_badges が付いていない");
+  return page;
+});
+
+test("Amethyst・リスト：Blossom サーバーの一覧（kind 10063）を読み書きし、アップロードはその順に試す", async () => {
+  const me = user("e2e-am-blossom-me");
+  const peer = user("e2e-am-blossom-peer");
+  await profile(peer);
+  // ほかのクライアントで決めた一覧（テスト用の Blossom のまね）
+  await publish(me, { kind: 10063, created_at: now() - 300, content: "", tags: [["server", `${BASE}/blossom`]] });
+  // この端末のアップロード先は受け取らないサーバー。一覧の順に試して、まねのサーバーに置けば送れる
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom-down` } });
+  await goInApp(page, "/settings?section=upload");
+  await until(() => visible(page, `localhost:${WEB_PORT}/blossom`), "kind 10063 の一覧が設定に出ない", 15_000);
+  await until(() => visible(page, "これをアップロード先にする"), "一覧のいちばん上を、アップロード先にする入り口が出ない");
+  await amShot(page, "blossom");
+
+  await goInApp(page, `/dm/${peer.pk}`);
+  await sleep(1000);
+  const file = path.join(ROOT, "assets/icon/icon-192.png");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を送る（暗号化）").click()]);
+  await chooser.setFiles(file);
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "選んだ写真が送る前の欄に置かれない", 5000);
+  await page.getByLabel("送信", { exact: true }).click();
+  let rumor;
+  await until(
+    async () => {
+      rumor = (await rumorsFor(peer, (r) => r.kind === 15))[0];
+      return !!rumor;
+    },
+    "アップロード先が受け取らないとき、kind 10063 のサーバーに置いて送れない",
+    20_000,
+  );
+  if (!rumor.content.startsWith(`${BASE}/blossom/`)) throw new Error(`kind 10063 のサーバーに置いていない：${rumor.content}`);
+
+  // 一覧に足して公開する（server タグの順のまま）
+  await goInApp(page, "/settings?section=upload");
+  await until(() => visible(page, "署名して公開"), "一覧の編集が出ない", 10_000);
+  await page.getByLabel("足す Blossom サーバーの URL").fill("https://blossom.e2e-am.example");
+  await page.getByText("＋ 追加", { exact: true }).filter({ visible: true }).last().click();
+  await page.getByText("署名して公開", { exact: true }).filter({ visible: true }).last().click();
+  await until(
+    async () => {
+      const servers = ((await latestOwn(me, 10063))?.tags ?? []).filter((t) => t[0] === "server").map((t) => t[1]);
+      return servers.length === 2 && servers[0] === `${BASE}/blossom` && servers[1] === "https://blossom.e2e-am.example";
+    },
+    "Blossom サーバーの一覧（kind 10063）を公開できない",
+    20_000,
+  );
+  return page;
+});
+
+test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読み書きし、プロフィールにフォローしているタグ（kind 10015）が出る", async () => {
+  const me = user("e2e-am-search-me");
+  const friend = user("e2e-am-search-friend");
+  await profile(friend);
+  await publish(me, { kind: 10007, created_at: now() - 300, content: "", tags: [["relay", "wss://search.e2e-am.example"]] });
+  await publish(friend, { kind: 10015, content: "", tags: [["t", "e2eamfollowtag"], ["t", "ビットコイン"]] });
+  await note(friend, "タグを見てね e2eamsearch", 30);
+
+  const page = await open(me);
+  await goInApp(page, "/settings?section=searchRelays");
+  await until(() => visible(page, /search\.e2e-am\.example/), "kind 10007 の検索のリレーが設定に出ない", 15_000);
+  await page.getByLabel("追加するリレーの URL").fill("wss://search2.e2e-am.example");
+  await page.getByText("＋ 追加", { exact: true }).click();
+  await page.getByText("署名して公開", { exact: true }).click();
+  await until(
+    async () => {
+      const relays = ((await latestOwn(me, 10007))?.tags ?? []).filter((t) => t[0] === "relay").map((t) => t[1]);
+      return relays.includes("wss://search.e2e-am.example/") && relays.includes("wss://search2.e2e-am.example/");
+    },
+    "検索のリレーの一覧（kind 10007）を公開できない",
+    20_000,
+  );
+
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "フォローしているタグ"), "プロフィールに、フォローしているタグのカードが出ない", 15_000);
+  await until(() => visible(page, "#e2eamfollowtag"), "フォローしているタグが出ない");
+  await page.getByText("フォローしているタグ", { exact: true }).scrollIntoViewIfNeeded();
+  await amShot(page, "followed-tags");
+  await page.getByLabel("#e2eamfollowtag の投稿を見る").click();
+  await until(() => visible(page, "#e2eamfollowtag"), "タグの画面が開かない");
+  return page;
+});
+
+// ─── Amethyst・通知と投稿（コメントの通知・書き直し・下書きをそろえる・知らない種類・橋渡し・アプリの名前・件名） ───
+
+test("Amethyst・通知と投稿：NIP-22 のコメント（kind 1111）が返信として通知に出て、バッジ・予定への出欠・投票の答えも通知に出る（作った人でない人のバッジは出さない）", async () => {
+  const me = user("e2e-am-alert-me");
+  const friend = user("e2e-am-alert-friend");
+  const other = user("e2e-am-alert-other");
+  const impostor = user("e2e-am-alert-impostor");
+  for (const u of [me, friend, other, impostor]) await profile(u);
+  await contacts(me, [friend, impostor]);
+  // 自分の写真（kind 20）へのコメント（e・p が自分）と、自分のスレッドの中でほかの人へのコメント（P だけが自分）
+  const pic = await publish(me, { kind: 20, content: "e2e 広場の写真", tags: [["imeta", "url https://example.com/a.jpg", "m image/jpeg"]] });
+  const otherComment = await publish(other, { kind: 1111, content: "ほかの人のコメント", tags: [["E", pic.id, "", me.pk], ["K", "20"], ["P", me.pk], ["e", pic.id, "", me.pk], ["k", "20"], ["p", me.pk]] });
+  await publish(friend, { kind: 1111, content: "写真へのコメントです", tags: [["E", pic.id, "", me.pk], ["K", "20"], ["P", me.pk], ["e", pic.id, "", me.pk], ["k", "20"], ["p", me.pk]] });
+  await publish(friend, { kind: 1111, content: "スレッドのなかのコメント", tags: [["E", pic.id, "", me.pk], ["K", "20"], ["P", me.pk], ["e", otherComment.id, "", other.pk], ["k", "1111"], ["p", other.pk]] });
+  // バッジ（作った人が贈ったもの）と、作った人でない人が贈った偽物
+  await publish(friend, { kind: 30009, content: "", tags: [["d", "e2e-am-badge"], ["name", "コメント名人"]] });
+  await publish(friend, { kind: 8, content: "", tags: [["a", `30009:${friend.pk}:e2e-am-badge`], ["p", me.pk]] });
+  await publish(impostor, { kind: 8, content: "", tags: [["a", `30009:${friend.pk}:e2e-am-badge`], ["p", me.pk]] });
+  // 自分のイベントの予定への出欠
+  await publish(me, { kind: 31923, content: "", tags: [["d", "e2e-am-meet"], ["title", "のろし勉強会"], ["start", String(now() + 86400)]] });
+  await publish(friend, { kind: 31925, content: "", tags: [["a", `31923:${me.pk}:e2e-am-meet`], ["d", "rsvp-e2e"], ["status", "accepted"], ["p", me.pk]] });
+  // 自分の投票への答え（答えには p タグがない）
+  const poll = await publish(me, { kind: 1068, content: "好きな季節は？", tags: [["option", "o1", "春"], ["option", "o2", "秋"]] });
+  await publish(friend, { kind: 1018, content: "", tags: [["e", poll.id], ["response", "o1"]] });
+
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "写真へのコメントです"), "自分の写真へのコメント（kind 1111）が通知に出ない", 15_000);
+  await until(() => visible(page, "スレッドのなかのコメント"), "自分のスレッドの中のコメント（P だけが自分）が通知に出ない", 15_000);
+  await until(() => visible(page, "がバッジを贈りました"), "バッジ（kind 8）が通知に出ない", 15_000);
+  await until(() => visible(page, "コメント名人"), "バッジの名前が出ない", 15_000);
+  await until(() => visible(page, "が参加します"), "予定への出欠（kind 31925）が通知に出ない", 15_000);
+  await until(() => visible(page, "のろし勉強会"), "予定の題名が出ない", 15_000);
+  await until(() => visible(page, "が投票しました"), "投票の答え（kind 1018）が通知に出ない", 15_000);
+  await until(() => visible(page, "好きな季節は？"), "答えた投票の文が出ない", 15_000);
+  await sleep(1000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-alerts.png") });
+  if ((await page.getByText("がバッジを贈りました").filter({ visible: true }).count()) !== 1) throw new Error("バッジを作った人でない人の贈りもの（偽物）まで通知に出た");
+  // 「返信・メンション」の絞り込みにコメントも入る
+  await page.getByText("返信・メンション", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "写真へのコメントです"), "「返信・メンション」にコメントが出ない");
+  if (await visible(page, "がバッジを贈りました")) throw new Error("「返信・メンション」にバッジが出た");
+  return page;
+});
+
+test("Amethyst・通知と投稿：書き直し（kind 1010）は書いた本人のものだけ効いて「編集済み」と前の版が出る。自分の投稿は「編集として出す」で、消さずに直せる", async () => {
+  const me = user("e2e-am-edit-me");
+  const friend = user("e2e-am-edit-friend");
+  const stranger = user("e2e-am-edit-stranger");
+  for (const u of [me, friend, stranger]) await profile(u);
+  await contacts(me, [friend]);
+  const orig = await note(friend, "まちがえた元の文", 120);
+  await publish(friend, { kind: 1010, created_at: now() - 60, content: "なおした新しい文", tags: [["e", orig.id]] });
+  // ほかの人の 1010（正しい署名）と、本人になりすました偽の署名の 1010（どちらもあとの時刻）は効かない
+  await publish(stranger, { kind: 1010, created_at: now() - 30, content: "他人がのっとった文", tags: [["e", orig.id]] });
+  await sendRaw(forge(friend, { kind: 1010, created_at: now() - 10, content: "偽の署名の文", tags: [["e", orig.id]] }));
+  const page = await open(me);
+  await until(() => visible(page, "なおした新しい文"), "書いた本人の書き直し（kind 1010）がタイムラインに効かない", 15_000);
+  await until(() => visible(page, "編集済み"), "「編集済み」の札が出ない");
+  await sleep(1500);
+  if (await visible(page, "他人がのっとった文")) throw new Error("書いた本人でない人の 1010 が効いた");
+  if (await visible(page, "偽の署名の文")) throw new Error("署名の正しくない 1010 が効いた");
+  if (await visible(page, "まちがえた元の文")) throw new Error("書き直したのに、元の文のまま出ている");
+  // 一覧の行の書き直しは、反応の数の問い合わせに相乗りして届く（行ごとに 1010 だけの REQ を別に送らない）
+  const editOnly = ((await statsAt(RELAY)).recent ?? []).filter((r) =>
+    r.filters.some((f) => Array.isArray(f.kinds) && f.kinds.length === 1 && f.kinds[0] === 1010 && (f["#e"] ?? []).includes(orig.id)),
+  );
+  if (editOnly.length > 0) throw new Error(`タイムラインの行が、書き直し（1010）だけを別に聞いた：${editOnly.length} 回`);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-edited-timeline.png") });
+  await page.getByLabel("編集済み。押すと前の版を見る").filter({ visible: true }).first().click();
+  await until(() => visible(page, "まちがえた元の文"), "編集の履歴に元の文が出ない");
+  await until(() => visible(page, "いまの版"), "編集の履歴に「いまの版」が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-edit-history.png") });
+
+  // 自分の投稿を、編集として出す（いいねが付いたまま、消さない）
+  const mine = await note(me, "自分のまちがい", 10);
+  await publish(friend, { kind: 7, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+  await page.goto(`${BASE}/thread/${mine.id}`);
+  await until(() => visible(page, "自分のまちがい"), "自分の投稿が開けない", 15_000);
+  await page.getByLabel("その他の操作").first().click();
+  await page.getByText("書き直す", { exact: true }).click();
+  await until(async () => (await page.locator("textarea").first().inputValue()) === "自分のまちがい", "書き直すときに元の文が入らない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-rewrite-compose.png") });
+  if ((await page.getByRole("radio", { name: "書き直しの出し方：編集として出す" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの出し方が「編集として出す」になっていない");
+  await page.locator("textarea").first().fill("自分のなおした文");
+  await page.getByText("書き直す", { exact: true }).filter({ visible: true }).last().click();
+  await until(
+    async () => (await query({ kinds: [1010], authors: [me.pk] })).some((e) => e.content === "自分のなおした文" && e.tags.some((t) => t[0] === "e" && t[1] === mine.id)),
+    "編集（kind 1010）がリレーに届かない",
+    15_000,
+  );
+  await until(() => visible(page, "自分のなおした文"), "編集したあと、スレッドが新しい文にならない", 15_000);
+  await sleep(1500);
+  if ((await query({ kinds: [5], authors: [me.pk] })).length > 0) throw new Error("編集として出したのに、元の投稿を消した（kind 5）");
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "自分のなおした文")) throw new Error("編集として出したのに、新しい投稿（kind 1）を上げた");
+  const edit = (await query({ kinds: [1010], authors: [me.pk] }))[0];
+  if (edit.tags.some((t) => t[0] === "p")) throw new Error("自分の投稿の編集に p タグ（だれかへの知らせ）が付いた");
+  return page;
+});
+
+test("Amethyst・通知と投稿：下書きをほかの端末とそろえる（NIP-37）。オンにすると自分あてに暗号化した kind 31234 に置き、別のブラウザの下書きの一覧に出て、消すと空の 31234 で消える", async () => {
+  const me = user("e2e-am-draft-me");
+  const page = await open(me);
+  await page.goto(`${BASE}/settings?section=posting`);
+  await page.getByRole("switch", { name: "下書きをほかの端末とそろえる" }).click();
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("ほかの端末で続きを書く下書き");
+  await sleep(700);
+  await page.getByLabel("戻る").first().click();
+  await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "下書き（kind 31234）がリレーに置かれない", 25_000);
+  const wrap = (await query({ kinds: [31234], authors: [me.pk] })).find((e) => e.content);
+  const inner = JSON.parse(nip44.decrypt(wrap.content, nip44.getConversationKey(me.sk, me.pk)));
+  if (inner.kind !== 1 || inner.content !== "ほかの端末で続きを書く下書き") throw new Error(`下書きの中身が違う：${JSON.stringify(inner)}`);
+  if (!wrap.tags.some((t) => t[0] === "k" && t[1] === "1")) throw new Error("下書きに k タグがない");
+  if (!(Number(wrap.tags.find((t) => t[0] === "expiration")?.[1]) > now() + 80 * 86400)) throw new Error("下書きに 90 日の expiration が付いていない");
+  const d = wrap.tags.find((t) => t[0] === "d")[1];
+
+  // 別のブラウザ（設定も下書きも空）：オンにするまでは読まない
+  const page2 = await open(me);
+  await page2.goto(`${BASE}/drafts`);
+  await sleep(2000);
+  if (await visible(page2, "ほかの端末で続きを書く下書き")) throw new Error("設定がオフなのに、ほかの端末の下書きを読んだ");
+  await page2.goto(`${BASE}/settings?section=posting`);
+  await page2.getByRole("switch", { name: "下書きをほかの端末とそろえる" }).click();
+  await page2.goto(`${BASE}/drafts`);
+  await until(() => visible(page2, "ほかの端末で続きを書く下書き"), "別のブラウザの下書きの一覧に出ない", 15_000);
+  if (process.env.SHOT) await page2.screenshot({ path: path.join(process.env.SHOT, "am-drafts-synced.png") });
+  await page2.getByText("ほかの端末で続きを書く下書き").click();
+  await until(async () => (await page2.locator("textarea").first().inputValue()) === "ほかの端末で続きを書く下書き", "ほかの端末の下書きを開いても文が戻らない");
+  await page2.goto(`${BASE}/drafts`);
+  await until(() => visible(page2, "ほかの端末で続きを書く下書き"), "下書きの一覧に戻れない");
+  await page2.getByLabel("この下書きを消す").first().click();
+  await until(
+    async () => {
+      const list = (await query({ kinds: [31234], authors: [me.pk], "#d": [d] })).sort((a, b) => b.created_at - a.created_at);
+      return list[0]?.content === "";
+    },
+    "消した下書きが、空の 31234 で上げ直されない",
+    25_000,
+  );
+  return page2;
+});
+
+test("Amethyst・通知と投稿：知らない種類は alt の文と「ほかのアプリで開く」（NIP-89・なければ njump.me）、コード・ファイル・Wiki はカードで出る", async () => {
+  const me = user("e2e-am-kind-me");
+  const friend = user("e2e-am-kind-friend");
+  for (const u of [me, friend]) await profile(u);
+  await contacts(me, [friend]);
+  const nev = (e) => nip19.neventEncode({ id: e.id, kind: e.kind, author: e.pubkey, relays: [RELAY] });
+  const odd = await publish(friend, { kind: 4242, content: '{"secret":"生の中身"}', tags: [["alt", "テスト用のふしぎな記録"]] });
+  const bare = await publish(friend, { kind: 4243, content: '{"y":2}' });
+  const code = await publish(friend, { kind: 1337, content: 'console.log("のろし");\nconst a = 1;', tags: [["l", "javascript"], ["name", "hello.js"]] });
+  const file = await publish(friend, { kind: 1063, content: "設計図です", tags: [["url", "https://files.example/plan.pdf"], ["m", "application/pdf"], ["size", "20480"], ["x", "00"]] });
+  await publish(friend, { kind: 30818, content: "= のろし\n\nのろしは、煙で遠くへ知らせる方法です。", tags: [["d", "noroshi"], ["title", "のろし"]] });
+  await publish(friend, { kind: 31990, content: JSON.stringify({ name: "ふしぎアプリ" }), tags: [["d", "fushigi"], ["k", "4242"], ["web", "https://fushigi.example/e/<bech32>", "nevent"]] });
+  await note(friend, `ふしぎな引用 nostr:${nev(odd)}`, 50);
+  await note(friend, `alt のない引用 nostr:${nev(bare)}`, 40);
+  await note(friend, `コードの引用 nostr:${nev(code)}`, 30);
+  await note(friend, `ファイルの引用 nostr:${nev(file)}`, 20);
+  await note(friend, `Wiki の引用 nostr:${nip19.naddrEncode({ kind: 30818, pubkey: friend.pk, identifier: "noroshi", relays: [RELAY] })}`, 10);
+  const page = await open(me);
+  await until(() => visible(page, "テスト用のふしぎな記録"), "知らない種類の引用に alt の文が出ない", 15_000);
+  await until(async () => (await page.getByLabel("ふしぎアプリ で開く").count()) > 0, "その種類を扱えるアプリ（kind 31990）で開く入り口が出ない", 15_000);
+  if (await visible(page, "生の中身")) throw new Error("知らない種類の生の中身（JSON）をそのまま出した");
+  await until(() => visible(page, "このアプリでは表示できない種類の投稿（kind 4243）"), "alt のない知らない種類に説明が出ない", 15_000);
+  await until(async () => (await page.getByLabel("njump.me で開く").count()) > 0, "扱えるアプリがないとき njump.me の入り口が出ない", 15_000);
+  await until(() => visible(page, "hello.js"), "コードの断片（kind 1337）のカードに名前が出ない", 15_000);
+  await until(() => visible(page, "javascript"), "コードの断片の言語が出ない");
+  await until(async () => (await page.getByLabel("コードをコピー").count()) > 0, "コードのコピーのボタンがない");
+  await until(() => visible(page, "plan.pdf"), "ファイルの説明（kind 1063）のカードに名前が出ない", 15_000);
+  await until(() => visible(page, "application/pdf · 20 KB"), "ファイルの種類と大きさが出ない");
+  await until(() => visible(page, "のろしは、煙で遠くへ知らせる方法です。"), "Wiki（kind 30818）の頭の数行が出ない", 15_000);
+  if (process.env.SHOT) {
+    await page.screenshot({ path: path.join(process.env.SHOT, "am-kinds-1.png") });
+    await page.getByText("hello.js").first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.SHOT, "am-kinds-2.png") });
+  }
+  // 知らない種類のスレッド
+  await page.goto(`${BASE}/thread/${odd.id}`);
+  await until(() => visible(page, "テスト用のふしぎな記録"), "知らない種類のスレッドに alt の文が出ない", 15_000);
+  if (await visible(page, "生の中身")) throw new Error("知らない種類のスレッドで生の中身を出した");
+  return page;
+});
+
+test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「ActivityPub から」、件名（NIP-14）は太字で、スレッドの主役に「via ○○」。アプリの名前（client タグ）は設定でオンにしたときだけ付ける", async () => {
+  const me = user("e2e-am-meta-me");
+  const friend = user("e2e-am-meta-friend");
+  for (const u of [me, friend]) await profile(u);
+  await contacts(me, [friend]);
+  await publish(friend, { kind: 1, created_at: now() - 30, content: "Misskey から来た投稿", tags: [["proxy", "https://misskey.example/notes/abc", "activitypub"]] });
+  const subj = await publish(friend, { kind: 1, created_at: now() - 20, content: "件名つきの本文", tags: [["subject", "今日のお知らせ"], ["client", "Amethyst"]] });
+  const page = await open(me);
+  await until(async () => (await page.getByLabel("ActivityPub から橋渡しされた投稿。元の投稿を開く").count()) > 0, "橋渡しされた投稿に「ActivityPub から」の札が出ない", 15_000);
+  await until(() => visible(page, "今日のお知らせ"), "件名（subject）が出ない", 15_000);
+  if (await visible(page, "via Amethyst")) throw new Error("一覧の行にまで「via ○○」を出した（スレッドの主役だけ）");
+  await page.goto(`${BASE}/thread/${subj.id}`);
+  await until(() => visible(page, "via Amethyst"), "スレッドの主役に「via Amethyst」が出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-meta-thread.png") });
+
+  // 自分の投稿：初めはアプリの名前を付けない。設定でオンにすると ["client","Noroshi"]
+  const post = async (text) => {
+    await page.goto(`${BASE}/compose`);
+    await page.locator("textarea").first().fill(text);
+    await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+    await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === text), `「${text}」が上がらない`, 15_000);
+    return (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === text);
+  };
+  const plain = await post("アプリの名前なしの投稿");
+  if (plain.tags.some((t) => t[0] === "client")) throw new Error("設定がオフなのに client タグを付けた");
+  await page.goto(`${BASE}/settings?section=posting`);
+  await page.getByRole("switch", { name: "投稿にアプリの名前（Noroshi）を付ける" }).click();
+  const named = await post("アプリの名前つきの投稿");
+  if (!named.tags.some((t) => t[0] === "client" && t[1] === "Noroshi")) throw new Error("設定をオンにしても client タグが付かない");
+  return page;
+});
+
+// ─── Amethyst・動画と写真 ───────────────────────────────
+
+test("Amethyst・動画と写真：ライブ配信のカードからアプリの中の画面を開き、チャット（kind 1311）を書くと別のアカウントで読める（偽の署名・ミュートした人のチャットは出ない）", async () => {
+  const me = user("e2e-live-me");
+  const host = user("e2e-live-host");
+  const viewer = user("e2e-live-viewer");
+  const muted = user("e2e-live-muted");
+  for (const u of [host, viewer, muted]) await profile(u);
+  await contacts(me, [host]);
+  await contacts(viewer, [host]);
+  await publish(host, {
+    kind: 30311,
+    content: "",
+    tags: [["d", "chat1"], ["title", "チャットの配信"], ["status", "live"], ["streaming", "https://example.com/live.m3u8"], ["p", host.pk, "", "host"]],
+  });
+  const coord = `30311:${host.pk}:chat1`;
+  const naddr = nip19.naddrEncode({ kind: 30311, pubkey: host.pk, identifier: "chat1" });
+  await publish(muted, { kind: 1311, created_at: now() - 30, content: "ミュートした人のチャット", tags: [["a", coord, "", "root"]] });
+  await sendRaw(forge(viewer, { kind: 1311, created_at: now() - 20, content: "偽物のチャット", tags: [["a", coord, "", "root"]] }));
+  const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
+  await page.goto(`${BASE}/live`);
+  await until(() => visible(page, "チャットの配信"), "ライブ配信が一覧に出ない", 15_000);
+  await page.getByLabel(/^ライブ中：チャットの配信。押すと配信の画面を開きます/).filter({ visible: true }).first().click();
+  await until(() => page.url().includes(`/stream/${naddr}`), "カードを押しても、アプリの中の配信の画面が開かない");
+  // Chrome は HLS を読めないので、黒い枠にせずわけと「外で開く」を出す（読めるブラウザなら <video> で再生する）
+  await until(
+    async () => (await visible(page, /HLS/)) || (await page.locator('video[src*="live.m3u8"]').count()) > 0,
+    "配信の映像も、再生できないわけも出ない",
+  );
+  await page.getByLabel("チャットに書く").fill("こんばんは、配信見てます");
+  await page.getByLabel("チャットに送る").click();
+  let mine;
+  await until(
+    async () => {
+      mine = (await query({ kinds: [1311], authors: [me.pk] }))[0];
+      return !!mine;
+    },
+    "チャット（kind 1311）が上がらない",
+    15_000,
+  );
+  if (!mine.tags.some((t) => t[0] === "a" && t[1] === coord)) throw new Error("チャットの a タグが配信を指していない");
+  await until(() => visible(page, "こんばんは、配信見てます"), "書いたチャットが画面に出ない");
+  if (await visible(page, "ミュートした人のチャット")) throw new Error("ミュートした人のチャットを出した");
+
+  // 別のアカウントで読める（ミュートしていないので、ほかの人のチャットも出る。偽の署名のものは出さない）
+  const other = await open(viewer);
+  await other.goto(`${BASE}/stream/${naddr}`);
+  await until(() => visible(other, "こんばんは、配信見てます"), "別のアカウントでチャットが読めない", 15_000);
+  await until(() => visible(other, "ミュートした人のチャット"), "ほかの人のチャットが読めない");
+  if (await visible(other, "偽物のチャット")) throw new Error("署名の偽物のチャットを出した");
+  // Zap の画面へ（配信に Zap）
+  await other.getByLabel("配信に Zap を送る").click();
+  await until(() => other.url().includes("/zap"), "配信の Zap の画面が開かない");
+  return page;
+});
+
+test("Amethyst・動画と写真：動画の投稿（NIP-71）は動画のカードで出て、押すとその場で再生する。縦の短い動画も出て、ホームに「動画」を足せる", async () => {
+  const me = user("e2e-video-me");
+  const friend = user("e2e-video-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const clip = `${BASE}/e2e-media/clip.webm`;
+  const thumb = `${BASE}/e2e/icon-192.png`;
+  const video = await publish(friend, {
+    kind: 21,
+    created_at: now() - 120,
+    content: "夕焼けの動画です",
+    tags: [["title", "夕焼けの丘"], ["imeta", `url ${clip}`, "m video/webm", "dim 160x90", `image ${thumb}`, "duration 2"], ["duration", "2"]],
+  });
+  await publish(friend, {
+    kind: 34236,
+    created_at: now() - 60,
+    content: "縦の動画です",
+    tags: [["d", "short1"], ["title", "縦のけむり"], ["imeta", `url ${clip}`, "m video/webm", "dim 90x160", `image ${thumb}`]],
+  });
+  await note(friend, "動画でないふつうの投稿", 30);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${video.id}`);
+  const card = page.getByLabel(/^動画「夕焼けの丘」、0:02。押すと再生/).filter({ visible: true });
+  await until(async () => (await card.count()) > 0, "動画の投稿が、題と長さのある動画のカードで出ない", 15_000);
+  await until(() => visible(page, "夕焼けの動画です"), "動画の説明が出ない");
+  if ((await page.locator("video").count()) > 0) throw new Error("押す前から動画を読んでいる");
+  await card.first().click();
+  await until(async () => (await page.locator('video[src*="clip.webm"]').count()) > 0, "押しても、その場で動画を再生しない");
+  await until(
+    async () => page.locator('video[src*="clip.webm"]').first().evaluate((v) => v.readyState >= 1 || v.currentTime > 0),
+    "動画が読み込まれない",
+  );
+  // ホームの「フォロー」にも、動画の投稿が並ぶ
+  await page.goto(`${BASE}/`);
+  await until(async () => (await page.getByLabel(/^動画「夕焼けの丘」/).filter({ visible: true }).count()) > 0, "フォローのタイムラインに動画の投稿が出ない", 15_000);
+  // ＋ の「ホームのフィード」から「動画」を足す
+  await page.goto(`${BASE}/home-feeds`);
+  await until(async () => (await page.getByLabel("動画 をホームに足す", { exact: true }).count()) > 0, "足せるフィードに「動画」がない");
+  await page.getByLabel("動画 をホームに足す", { exact: true }).click();
+  await page.goto(`${BASE}/`);
+  await until(async () => (await page.getByRole("tab", { name: "動画", exact: true }).count()) > 0, "ホームに「動画」が出ない", 15_000);
+  await page.getByRole("tab", { name: "動画", exact: true }).click();
+  await until(async () => (await page.getByLabel(/^動画「縦のけむり」、縦の動画。押すと再生/).filter({ visible: true }).count()) > 0, "「動画」に縦の短い動画が出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^動画「夕焼けの丘」/).filter({ visible: true }).count()) > 0, "「動画」にふつうの動画が出ない");
+  if (await visible(page, "動画でないふつうの投稿")) throw new Error("「動画」に動画でない投稿が出た");
+  return page;
+});
+
+test("Amethyst・動画と写真：写真を添付して「写真として出す」を選ぶと kind 20（imeta に写真、本文は説明）で上がり、タイムラインでも写真で出る", async () => {
+  const me = user("e2e-pic-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  // 添付がないあいだは選べない
+  await sleep(500);
+  if ((await page.getByRole("button", { name: "写真として出す", exact: true }).count()) > 0) throw new Error("添付がないのに「写真として出す」が出ている");
+  await page.locator("textarea").first().fill("丘の上の写真 #のろし");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-512.png"));
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "選んだ写真が並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない");
+  await page.getByRole("button", { name: "写真として出す", exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [20], authors: [me.pk] }))[0];
+      return !!ev;
+    },
+    "写真の投稿（kind 20）が上がらない",
+    15_000,
+  );
+  if (ev.content !== "丘の上の写真 #のろし") throw new Error(`写真の投稿の本文が説明だけになっていない（${ev.content}）`);
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
+  if (!url || !imeta.includes("m image/png")) throw new Error("写真の投稿の imeta に写真がない");
+  if (!ev.tags.some((t) => t[0] === "x") || !ev.tags.some((t) => t[0] === "m" && t[1] === "image/png")) throw new Error("写真の投稿に x・m のタグがない");
+  if ((await query({ kinds: [1], authors: [me.pk] })).length > 0) throw new Error("ふつうの投稿（kind 1）でも上げた");
+  // タイムライン（フォロー。自分の投稿も並ぶ）に、写真のカードで出る
+  await page.goto(`${BASE}/`);
+  await until(() => visible(page, "丘の上の写真"), "写真の投稿がタイムラインに出ない", 15_000);
+  const hash = url.split("/").pop().split(".")[0];
+  await until(async () => (await page.locator(`img[src*="${hash}"]`).filter({ visible: true }).count()) > 0, "写真の投稿の写真がタイムラインに出ない");
+  return page;
+});
+
+test("Amethyst・動画と写真：お絵かきで線を描いて添付すると、描いた絵（PNG）の URL が投稿に入る", async () => {
+  const me = user("e2e-draw-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描いてみた");
+  await composeTool(page, "お絵かき");
+  const paper = page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first();
+  await paper.waitFor({ timeout: 10_000 });
+  // 下から出てくる動きが終わって、紙の位置が止まるまで待つ
+  let box = null;
+  await until(async () => {
+    const prev = box;
+    box = await paper.boundingBox();
+    return !!prev && !!box && prev.y === box.y && prev.x === box.x;
+  }, "お絵かきの紙の位置が決まらない");
+  const stroke = async (from, to) => {
+    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * t), box.y + box.height * (from[1] + (to[1] - from[1]) * t + Math.sin(t * 6) * 0.05));
+    }
+    await page.mouse.up();
+  };
+  await stroke([0.15, 0.3], [0.85, 0.35]);
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await stroke([0.2, 0.7], [0.8, 0.6]);
+  await stroke([0.5, 0.1], [0.5, 0.9]);
+  // ひとつ戻す（最後の線だけ消える）
+  await page.getByLabel("ひとつ戻す").click();
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("描いてみた"));
+      return !!ev;
+    },
+    "お絵かきの投稿が上がらない",
+    15_000,
+  );
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
+  if (!url || !ev.content.includes(url)) throw new Error("描いた絵の URL が投稿に入っていない");
+  if (!imeta.includes("m image/png") || !imeta.includes("dim 1024x1024")) throw new Error(`描いた絵が 1024 四方の PNG でない（${imeta.join(" | ")}）`);
+  const stored = blobs.get(imeta.find((v) => v.startsWith("x "))?.slice(2));
+  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
+  // 紙の色でない点（線）があり、朱の線も入っている。最後の線（縦の線）は「ひとつ戻す」で消えている
+  const counts = await page.evaluate(async (src) => {
+    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let ink = 0;
+    let red = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const paper = Math.abs(d[i] - 0xfb) < 8 && Math.abs(d[i + 1] - 0xf6) < 8 && Math.abs(d[i + 2] - 0xea) < 8;
+      if (!paper) ink++;
+      if (d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 90) red++;
+    }
+    // 縦の線のあったところ（真ん中の上のほう）
+    const top = ctx.getImageData(Math.round(c.width * 0.5) - 3, Math.round(c.height * 0.15), 6, 6).data;
+    let topInk = 0;
+    for (let i = 0; i < top.length; i += 4) if (Math.abs(top[i] - 0xfb) > 8) topInk++;
+    return { ink, red, topInk };
+  }, url);
+  if (counts.ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.topInk > 0) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
+  return page;
+});
+
+test("Amethyst・動画と写真：「画像を押すまで読まない」「動画を押すまで読まない」で、投稿の画像・動画の表紙が灰色の枠になり、押すと出る", async () => {
+  const me = user("e2e-lazy-me");
+  const author = user("e2e-lazy-author");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png`, 60);
+  const clip = await publish(author, {
+    kind: 21,
+    created_at: now() - 30,
+    content: "表紙のある動画",
+    tags: [["title", "表紙の動画"], ["imeta", `url ${BASE}/e2e-media/clip.webm`, "m video/webm", `image ${BASE}/e2e/icon-512.png`]],
+  });
+  const page = await open(me, { prefs: { imagesOnTap: true, videosOnTap: true } });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(async () => (await page.getByLabel("画像を押して読む").filter({ visible: true }).count()) > 0, "画像が灰色の枠にならない", 15_000);
+  if ((await page.locator('img[src*="/e2e/icon-192"]').count()) > 0) throw new Error("押す前から画像を読んでいる");
+  await page.getByLabel("画像を押して読む").filter({ visible: true }).first().click();
+  await until(async () => (await page.locator('img[src*="/e2e/icon-192"]').count()) > 0, "押しても画像が出ない");
+  await page.goto(`${BASE}/thread/${clip.id}`);
+  await until(async () => (await page.getByLabel("動画を押して読む").filter({ visible: true }).count()) > 0, "動画の表紙が灰色の枠にならない", 15_000);
+  if ((await page.locator('img[src*="/e2e/icon-512"]').count()) > 0) throw new Error("押す前から動画の表紙を読んでいる");
+  await page.getByLabel("動画を押して読む").filter({ visible: true }).first().click();
+  await until(async () => (await page.locator('img[src*="/e2e/icon-512"]').count()) > 0, "押しても動画の表紙が出ない");
+  // 設定 → 表示 で切り替えられる
+  await page.goto(`${BASE}/settings?section=display`);
+  await until(async () => (await page.getByRole("switch", { name: "画像を押すまで読まない" }).count()) > 0, "設定に「画像を押すまで読まない」がない");
+  await until(async () => (await page.getByRole("switch", { name: "動画を押すまで読まない" }).count()) > 0, "設定に「動画を押すまで読まない」がない");
+  return page;
+});
+
+// ─── Amethyst・記事と予定（NIP-52 の予定を作る・NIP-23 の記事を書く・NIP-84 のハイライト・NIP-7D の話題） ───
+
+test("Amethyst・記事と予定：予定を作ると kind 31923（日本時間・D）が届いて一覧に出て、参加にすると 1 時間前に「通知」で知らせる", async () => {
+  const me = user("e2e-cal-make-me");
+  await profile(me);
+  const page = await open(me, { clock: true });
+  await page.goto(`${BASE}/events`);
+  await page.getByRole("button", { name: "予定を作る" }).first().click();
+  await page.getByLabel("予定の名前").fill("e2e 勉強会");
+  await page.getByLabel("予定の場所").fill("四谷");
+  await page.getByLabel("予定の説明").fill("持ち物はノートです");
+  await page.getByLabel("予定のハッシュタグ").fill("#勉強会");
+  // はじめは明日の 19 時（日本時間）。1 時間後にして 20 時に（終わりも同じだけ動く）
+  await page.getByLabel("始まりの時を後にする").click();
+  await until(() => visible(page, "20 時"), "始まりの時が動かない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "event-new.png"), fullPage: true });
+  await page.getByRole("button", { name: "予定を出す" }).click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [31923], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "e2e 勉強会"));
+      return !!ev;
+    },
+    "予定（kind 31923）が届かない",
+    15_000,
+  );
+  const tag = (n) => ev.tags.find((t) => t[0] === n)?.[1];
+  const jst = new Date(Date.now() + 9 * 3600_000);
+  const want = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate() + 1, 20 - 9, 0) / 1000;
+  if (Number(tag("start")) !== want) throw new Error(`始まりが明日の 20 時（日本時間）でない：${tag("start")} / ${want}`);
+  if (Number(tag("end")) !== want + 2 * 3600) throw new Error(`終わりが 2 時間後でない：${tag("end")}`);
+  if (tag("start_tzid") !== "Asia/Tokyo") throw new Error("start_tzid が Asia/Tokyo でない");
+  if (tag("D") !== String(Math.floor(want / 86400))) throw new Error(`日の番号（D）が合わない：${tag("D")}`);
+  if (tag("location") !== "四谷" || tag("t") !== "勉強会" || ev.content !== "持ち物はノートです") throw new Error("場所・タグ・説明が入っていない");
+  // タイムラインへのお知らせ（予定のカードが付く naddr）
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes("予定を作りました") && e.content.includes("nostr:naddr1")), "タイムラインへのお知らせが届かない", 15_000);
+  // くわしい画面が開き、参加にすると 1 時間前に知らせる
+  await until(() => visible(page, "まだ参加の返事はありません"), "予定のくわしい画面が開かない", 15_000);
+  await page.getByLabel("参加と返事する").filter({ visible: true }).first().click();
+  await until(
+    async () => (await query({ kinds: [31925], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "status" && t[1] === "accepted")),
+    "参加の返事（kind 31925）が上がらない",
+    15_000,
+  );
+  await until(() => visible(page, /に知らせます$/), "参加にしても、知らせる時刻を出さない");
+  await until(() => visible(page, "参加（1 人）"), "参加する人の一覧に自分が出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "event-detail.png") });
+  // 一覧に出て、参加の人数も出る
+  await page.goto(`${BASE}/events`);
+  await until(() => visible(page, "e2e 勉強会"), "作った予定が「イベント」に出ない", 15_000);
+  await until(() => visible(page, "1 人が参加"), "一覧に参加の人数が出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "events.png") });
+  // 1 時間前になると「通知」に出る
+  await page.goto(`${BASE}/alerts`);
+  await until(() => page.getByLabel(/^あとで知らせる投稿 1 件/).isVisible(), "始まる前の知らせが待っている一覧に入らない", 15_000);
+  if (await visible(page, "もうすぐ始まります")) throw new Error("時刻の前に知らせた");
+  await page.clock.setSystemTime((want - 3600 + 30) * 1000);
+  await page.clock.runFor(61_000);
+  await until(() => visible(page, /もうすぐ始まります：e2e 勉強会/), "1 時間前になっても「通知」に出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "event-reminder.png") });
+  return page;
+});
+
+test("Amethyst・記事と予定：自分の予定を書き直すと同じ d の新しい版（招いた人は残る）、取り消すと kind 5 が届いて一覧から消える", async () => {
+  const me = user("e2e-cal-edit-me");
+  const friend = user("e2e-cal-edit-friend");
+  await profile(me);
+  await profile(friend);
+  // 分の単位の時刻（書き直す画面は分まで選ぶ）
+  const start = Math.floor((now() + 3 * 86400) / 60) * 60;
+  await publish(me, {
+    kind: 31923,
+    created_at: now() - 60,
+    content: "はじめの説明",
+    tags: [["d", "e2e-edit"], ["title", "書き直す前の予定"], ["start", String(start)], ["start_tzid", "Asia/Tokyo"], ["p", friend.pk]],
+  });
+  const naddr = nip19.naddrEncode({ kind: 31923, pubkey: me.pk, identifier: "e2e-edit" });
+  const page = await open(me);
+  await page.goto(`${BASE}/event/${naddr}`);
+  await until(() => visible(page, "書き直す前の予定"), "予定のくわしい画面が開かない", 15_000);
+  await page.getByRole("button", { name: "書き直す" }).click();
+  await until(async () => (await page.getByLabel("予定の名前").inputValue().catch(() => "")) === "書き直す前の予定", "書き直す画面に、前の中身が入らない", 15_000);
+  await page.getByLabel("予定の名前").fill("書き直した予定");
+  await page.getByRole("button", { name: "書き直して出す" }).click();
+  let latest;
+  await until(
+    async () => {
+      const list = (await query({ kinds: [31923], authors: [me.pk], "#d": ["e2e-edit"] })).sort((a, b) => b.created_at - a.created_at);
+      latest = list[0];
+      return list.length >= 2 && latest.tags.some((t) => t[0] === "title" && t[1] === "書き直した予定");
+    },
+    "書き直した版（同じ d）が届かない",
+    15_000,
+  );
+  if (!latest.tags.some((t) => t[0] === "p" && t[1] === friend.pk)) throw new Error("書き直したら、招いた人（p）が消えた");
+  if (Number(latest.tags.find((t) => t[0] === "start")?.[1]) !== start) throw new Error("書き直しで始まりの時刻が変わった");
+  await until(() => visible(page, "書き直した予定"), "書き直したあと、新しい名前で出ない", 15_000);
+  await page.getByRole("button", { name: "取り消す" }).click();
+  await until(
+    async () => (await query({ kinds: [5], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `31923:${me.pk}:e2e-edit`)),
+    "取り消し（kind 5 の a タグ）が届かない",
+    15_000,
+  );
+  await page.goto(`${BASE}/events`);
+  await sleep(2500);
+  if (await visible(page, "書き直した予定")) throw new Error("取り消した予定が一覧に出ている");
+  return page;
+});
+
+test("Amethyst・記事と予定：記事を下書き（30024）で置いて公開（30023）し、書き直しても同じ d。ホームのフィードに「記事」を足せる", async () => {
+  const me = user("e2e-article-me");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/articles`);
+  await page.getByRole("button", { name: "記事を書く" }).first().click();
+  await page.getByLabel("記事の題").fill("e2e の記事");
+  await page.getByLabel("記事の本文").fill("## はじめに\n\nこれは **e2e** の記事です。~~古い~~ と *斜体* も使えます。\n\n- いち\n  - 入れ子\n- [x] 済んだこと\n\n| 名前 | 数 |\n| --- | ---: |\n| りんご | 3 |");
+  await page.getByLabel("記事のハッシュタグ").fill("#Nostr #日記");
+  // 本文の下に、記事の画面と同じ部品で見え方が出る（見出し・箇条書き・表）
+  const preview = page.getByLabel("記事の見え方の見本");
+  await until(async () => (await preview.getByText("はじめに").count()) > 0 && (await preview.getByText("りんご").count()) > 0 && (await preview.getByText("入れ子").count()) > 0, "見え方の見本が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "article-new.png") });
+  if (process.env.SHOT) {
+    await preview.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.SHOT, "article-new-preview.png") });
+  }
+  await page.getByRole("button", { name: "下書きとして置く" }).click();
+  let draft;
+  await until(
+    async () => {
+      draft = (await query({ kinds: [30024], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "e2e の記事"));
+      return !!draft;
+    },
+    "下書き（kind 30024）が届かない",
+    15_000,
+  );
+  const d = draft.tags.find((t) => t[0] === "d")[1];
+  await page.getByRole("button", { name: "公開する" }).click();
+  let pub;
+  await until(
+    async () => {
+      pub = (await query({ kinds: [30023], authors: [me.pk], "#d": [d] }))[0];
+      return !!pub;
+    },
+    "公開した記事（kind 30023・下書きと同じ d）が届かない",
+    15_000,
+  );
+  const ptag = (e, n) => e.tags.filter((t) => t[0] === n).map((t) => t[1]);
+  if (!ptag(pub, "published_at")[0]) throw new Error("published_at がない");
+  if (ptag(pub, "t").join(",") !== "nostr,日記") throw new Error(`ハッシュタグが小文字の t タグで入らない：${ptag(pub, "t")}`);
+  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30024:${me.pk}:${d}`)), "公開したあと、下書きを取り消さない", 15_000);
+  await until(() => visible(page, "の記事です"), "公開したあと、記事の画面が開かない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "article-read.png"), fullPage: true });
+  // 書き直す（同じ d・はじめて公開した時刻はそのまま）
+  await page.getByLabel("この記事を書き直す").click();
+  await until(async () => (await page.getByLabel("記事の題").inputValue().catch(() => "")) === "e2e の記事", "書き直す画面に、前の中身が入らない", 15_000);
+  await page.getByLabel("記事の題").fill("e2e の記事（改）");
+  await page.getByRole("button", { name: "書き直して公開" }).click();
+  await until(
+    async () => {
+      const list = (await query({ kinds: [30023], authors: [me.pk], "#d": [d] })).sort((a, b) => b.created_at - a.created_at);
+      return list.length >= 2 && ptag(list[0], "title")[0] === "e2e の記事（改）" && ptag(list[0], "published_at")[0] === ptag(pub, "published_at")[0];
+    },
+    "書き直した記事（同じ d・同じ published_at）が届かない",
+    15_000,
+  );
+  // 自分の記事：公開したものだけで、下書きは残らない
+  await page.goto(`${BASE}/articles`);
+  await page.getByRole("tab", { name: "自分の記事" }).click();
+  await until(() => visible(page, "e2e の記事（改）"), "自分の記事に出ない", 15_000);
+  if (await visible(page, /^下書き · /)) throw new Error("公開したあとも下書きが残っている");
+  // ホームのフィードに「記事」を足す
+  await page.goto(`${BASE}/home-feeds`);
+  await page.getByLabel("記事 をホームに足す").click();
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "記事", exact: true }).click();
+  await until(() => visible(page, "e2e の記事（改）"), "ホームの「記事」に記事が出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "home-articles.png") });
+  if (await visible(page, /^e2e の記事$/)) throw new Error("書き直す前の版も並んでいる");
+  return page;
+});
+
+test("Amethyst・記事と予定：記事の文を選ぶとハイライト（kind 9802）が出て、記事の画面に印、タイムラインでは引用のカードになる", async () => {
+  const me = user("e2e-hl-me");
+  const author = user("e2e-hl-author");
+  const other = user("e2e-hl-other");
+  for (const u of [me, author, other]) await profile(u);
+  await contacts(me, [author, other]);
+  const article = await publish(author, {
+    kind: 30023,
+    created_at: now() - 600,
+    content: "## 見出し\n\n最初の段落です。とても大事なことが書いてあります。\n\n二つ目の段落です。",
+    tags: [["d", "e2e-hl"], ["title", "e2e ハイライトの記事"], ["published_at", String(now() - 600)]],
+  });
+  const coord = `30023:${author.pk}:e2e-hl`;
+  await publish(other, { kind: 9802, created_at: now() - 300, content: "二つ目の段落", tags: [["a", coord], ["p", author.pk, "", "author"]] });
+  const naddr = nip19.naddrEncode({ kind: 30023, pubkey: author.pk, identifier: "e2e-hl" });
+  const page = await open(me);
+  await page.goto(`${BASE}/article/${naddr}`);
+  await until(() => visible(page, "とても大事なこと"), "記事が開かない", 15_000);
+  await until(() => visible(page, "ハイライト 1 件"), "ほかの人のハイライトの数が出ない", 15_000);
+  // マウスで文を選ぶ（Web 版）
+  await page.evaluate((needle) => {
+    const body = document.getElementById("article-body");
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.nodeValue.indexOf(needle);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + needle.length);
+      const sel = document.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return;
+    }
+    throw new Error("文が見つからない");
+  }, "とても大事なこと");
+  await page.getByRole("button", { name: "選んだ文をハイライト" }).click();
+  await page.getByLabel("ハイライトに添えるひとこと").fill("ここが好き");
+  await page.getByRole("button", { name: "ハイライトを出す" }).click();
+  let hl;
+  await until(
+    async () => {
+      hl = (await query({ kinds: [9802], authors: [me.pk] }))[0];
+      return !!hl;
+    },
+    "ハイライト（kind 9802）が届かない",
+    15_000,
+  );
+  const htag = (n) => hl.tags.find((t) => t[0] === n);
+  if (hl.content !== "とても大事なこと") throw new Error(`ハイライトの文が違う：${hl.content}`);
+  if (htag("a")?.[1] !== coord) throw new Error("a タグで記事を指していない");
+  if (htag("e")?.[1] !== article.id) throw new Error("e タグで記事の版を指していない");
+  if (htag("p")?.[1] !== author.pk || htag("p")?.[3] !== "author") throw new Error("p タグに書いた人（author）が入っていない");
+  if (!htag("context")?.[1]?.includes("最初の段落です")) throw new Error("context にまわりの段落が入っていない");
+  if (htag("comment")?.[1] !== "ここが好き") throw new Error("comment にひとことが入っていない");
+  // 記事の画面：数が増え、段落に印
+  await until(() => visible(page, "ハイライト 2 件"), "自分のハイライトで数が増えない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "article-highlights.png") });
+  await until(async () => (await page.getByLabel("この段落のハイライト 1 件を見る").count()) >= 2, "ハイライトされた段落に印が付かない", 15_000);
+  // タイムライン：引用のカード（ひとこと・文・記事の題）
+  await page.goto(BASE);
+  await until(async () => (await page.getByLabel("ハイライト：とても大事なこと").count()) > 0, "タイムラインにハイライトのカードが出ない", 15_000);
+  await until(() => visible(page, "ここが好き"), "ハイライトのひとことが出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "home-highlight.png") });
+  if (await visible(page, "への返信")) throw new Error("ハイライトを、もとの記事への返信として出している");
+  // ハイライトへの返信（kind 1111）は、ハイライトのスレッドに出る（もとの記事のスレッドにしない）
+  await publish(other, { kind: 1111, content: "わかる", tags: [["E", hl.id, "", me.pk], ["K", "9802"], ["P", me.pk], ["e", hl.id, "", me.pk], ["k", "9802"], ["p", me.pk]] });
+  await page.goto(`${BASE}/thread/${hl.id}`);
+  await until(() => visible(page, "わかる"), "ハイライトへの返信が、ハイライトのスレッドに出ない", 15_000);
+  await until(async () => (await page.getByLabel("ハイライトのもとの記事「e2e ハイライトの記事」を開く").count()) > 0, "ハイライトのもとの記事の題が出ない", 15_000);
+  await page.getByLabel("ハイライトのもとの記事「e2e ハイライトの記事」を開く").first().click();
+  await until(() => visible(page, "二つ目の段落です"), "ハイライトから記事が開かない", 15_000);
+  await until(() => visible(page, "ハイライト 2 件"), "開き直した記事に、ハイライトの数が出ない", 15_000);
+  return page;
+});
+
+test("Amethyst・記事と予定：部屋（NIP-29）で話題（kind 11）を立てて返信（kind 1111）でき、フォローの人の話題はタイムラインで題つきのカードになる", async () => {
+  const me = user("e2e-topic-me");
+  const host = user("e2e-topic-relay");
+  const friend = user("e2e-topic-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await publish(host, { kind: 39000, content: "", tags: [["d", "topicroom"], ["name", "話題の部屋"], ["public"], ["open"]] });
+  await publish(host, { kind: 39002, content: "", tags: [["d", "topicroom"], ["p", friend.pk], ["p", me.pk]] });
+  const topic = await publish(friend, { kind: 11, created_at: now() - 120, content: "薪の組み方について話しましょう", tags: [["h", "topicroom"], ["title", "焚き火の作り方"]] });
+  // 部屋の外のふつうの話題（ほかのクライアントで書いたもの）
+  await publish(friend, { kind: 11, created_at: now() - 60, content: "なんでも話そう", tags: [["title", "雑談スレ"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/group/topicroom?relay=${encodeURIComponent(RELAY)}`);
+  await page.getByLabel("この部屋の話題（スレッド）を見る").click({ timeout: 15_000 });
+  await until(() => visible(page, "焚き火の作り方"), "部屋の話題が一覧に出ない", 15_000);
+  await page.getByRole("button", { name: "話題を立てる" }).click();
+  await page.getByLabel("話題の題").fill("e2e の話題");
+  await page.getByLabel("話題の本文").fill("みんなでどう？");
+  await page.getByRole("button", { name: "話題を立てる" }).click();
+  await until(
+    async () => (await query({ kinds: [11], authors: [me.pk], "#h": ["topicroom"] })).some((e) => e.content === "みんなでどう？" && e.tags.some((t) => t[0] === "title" && t[1] === "e2e の話題")),
+    "話題（kind 11、h と title）が届かない",
+    15_000,
+  );
+  await until(() => visible(page, "e2e の話題"), "立てた話題が一覧に出ない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "group-topics.png") });
+  await page.getByLabel(/^話題：焚き火の作り方/).click();
+  await until(() => visible(page, "薪の組み方について話しましょう"), "話題を開いても本文が出ない", 15_000);
+  await page.getByLabel("話題に返信する").fill("いいですね");
+  await page.getByLabel("返信を送る").click();
+  let reply;
+  await until(
+    async () => {
+      reply = (await query({ kinds: [1111], authors: [me.pk] }))[0];
+      return !!reply;
+    },
+    "話題への返信（kind 1111）が届かない",
+    15_000,
+  );
+  const rt = (n) => reply.tags.find((t) => t[0] === n)?.[1];
+  if (rt("h") !== "topicroom" || rt("E") !== topic.id || rt("e") !== topic.id || rt("K") !== "11" || rt("k") !== "11") throw new Error(`返信のタグが NIP-22・NIP-29 の形でない：${JSON.stringify(reply.tags)}`);
+  await until(() => visible(page, "いいですね"), "返信が話題に出ない");
+  await until(() => visible(page, "返信 1 件"), "返信の数が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "group-topic.png") });
+  // タイムライン：フォローの人の話題は、題と本文のカード
+  await page.goto(BASE);
+  await until(() => visible(page, "雑談スレ"), "タイムラインに話題の題が出ない", 15_000);
+  await until(() => visible(page, "なんでも話そう"), "タイムラインに話題の本文が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "home-topics.png") });
+  return page;
+});
+
+// ─── Amethyst・お金（ウォレットなしの Zap・ワンタップでつなぐ・名前を出さない Zap・Zap を分ける・もらった Zap・ウォレットの記録） ───
+
+/**
+ * Lightning アドレス（LNURL）のサーバーのまね。https://<domain>/.well-known/lnurlp/<名前> と請求書の取り先を page.route で答える。
+ * provider：受領に署名する鍵（nostrPubkey）。invoices に、出した請求書・preimage・受け取った Zap のリクエストを残す
+ */
+async function lnurlMock(page, { domain, provider }) {
+  const m = { invoices: [] };
+  await page.route(`https://${domain}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { "content-type": "application/json", "access-control-allow-origin": "*" };
+    if (url.pathname.startsWith("/.well-known/lnurlp/")) {
+      const name = url.pathname.split("/").pop();
+      return route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({ tag: "payRequest", callback: `https://${domain}/cb/${name}`, minSendable: 1000, maxSendable: 100_000_000_000, metadata: "[]", allowsNostr: true, nostrPubkey: provider.pk }),
+      });
+    }
+    if (url.pathname.startsWith("/cb/")) {
+      const msat = Number(url.searchParams.get("amount"));
+      const request = JSON.parse(url.searchParams.get("nostr") ?? "null");
+      const [pr, preimage] = payableInvoice(msat / 1000);
+      m.invoices.push({ pr, preimage, request, msat });
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ pr, routes: [] }) });
+    }
+    return route.fulfill({ status: 404, headers, body: "{}" });
+  });
+  /** 受領（kind 9735）を出す。from を変えると、ほかの人が書いた偽物 */
+  m.receipt = (inv, from = provider) => {
+    const tagOf = (name) => inv.request.tags.find((t) => t[0] === name)?.[1];
+    const e = tagOf("e");
+    return publish(from, { kind: 9735, tags: [["p", tagOf("p")], ...(e ? [["e", e]] : []), ["bolt11", inv.pr], ["description", JSON.stringify(inv.request)]] });
+  };
+  return m;
+}
+
+/** SHOT=フォルダ のとき、この画面を撮って残す（見た目を確かめるため） */
+const moneyShot = async (page, name, wait = 600) => {
+  if (!process.env.SHOT) return;
+  await sleep(wait);
+  await page.screenshot({ path: path.join(process.env.SHOT, `money-${name}.png`) });
+};
+
+/** lud16 を書いたプロフィール */
+const lnProfile = (u, lud16) => publish(u, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: u.name, lud16 }) });
+
+test("Amethyst・お金：ウォレットをつないでいなくても Zap できる（請求書の QR・ウォレットのアプリで払う・コピー。偽の受領では「送りました」にならず、本物の受領で「送りました」）", async () => {
+  const me = user("e2e-zapnw-me");
+  const friend = user("e2e-zapnw-friend");
+  const provider = user("e2e-zapnw-ln");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "ウォレットなしで Zap してね", 60);
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  const ln = await lnurlMock(page, { domain: "ln.example.com", provider });
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "ウォレットがないときの案内が出ない", 15_000);
+  await page.getByLabel("金額（sats）").fill("21");
+  await page.getByLabel("コメント").fill("いつもありがとう");
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "21 sats の請求書"), "請求書が出ない", 25_000);
+  if (!(await visible(page, "ウォレットのアプリで払う"))) throw new Error("「ウォレットのアプリで払う」がない");
+  if ((await page.getByLabel(/^請求書の QR コード/).count()) === 0) throw new Error("請求書の QR コードがない");
+  await moneyShot(page, "invoice");
+  // 頼んだ金額・宛先の Zap のリクエストを、自分の鍵で署名している
+  const inv = ln.invoices[0];
+  if (!inv || inv.msat !== 21_000) throw new Error(`頼んだ金額が違う：${inv?.msat}`);
+  const tag = (name) => inv.request.tags.find((t) => t[0] === name)?.[1];
+  if (inv.request.kind !== 9734 || inv.request.pubkey !== me.pk || tag("e") !== post.id || tag("p") !== friend.pk || inv.request.content !== "いつもありがとう")
+    throw new Error(`Zap のリクエストがおかしい：${JSON.stringify(inv.request)}`);
+  if (inv.request.tags.some((t) => t[0] === "anon")) throw new Error("名前を出さないにしていないのに anon が付いた");
+  await page.getByRole("button", { name: "請求書をコピー" }).click();
+  await until(() => visible(page, "請求書をコピーしました"), "請求書をコピーできない");
+  const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+  if (copied !== inv.pr) throw new Error("コピーした請求書が違う");
+  // ほかの人が書いた受領（中のリクエストは本物）では「送りました」にしない
+  await ln.receipt(inv, user("e2e-zapnw-impostor"));
+  await sleep(2500);
+  if (await visible(page, /送りました/)) throw new Error("ほかの人が書いた受領で「送りました」にした");
+  // 相手のサーバーが書いた受領が届くと「送りました」
+  await ln.receipt(inv);
+  await until(() => visible(page, /送りました/), "本物の受領が届いても「送りました」にならない", 20_000);
+  return page;
+});
+
+test("Amethyst・お金：投稿の請求書の「払う」は、ウォレットをつないでいなければウォレットのアプリ・コピー・QR コードで払う", async () => {
+  const me = user("e2e-invnw-me");
+  const friend = user("e2e-invnw-friend");
+  await profile(friend);
+  const [pr] = payableInvoice(42);
+  const post = await note(friend, `この請求書をお願いします ${pr}`, 30);
+  const page = await open(me);
+  await goInApp(page, `/thread/${post.id}`);
+  await until(() => visible(page, "この請求書をお願いします"), "投稿の画面に移れない", 15_000);
+  await page.getByRole("button", { name: "払う", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "42 sats の請求書"), "ウォレットがないのに、払い方のメニューが出ない", 10_000);
+  if (!(await visible(page, "ウォレットのアプリで払う")) || !(await visible(page, "請求書をコピー"))) throw new Error("払い方の選びが足りない");
+  await moneyShot(page, "pay-elsewhere");
+  if (page.dialogs.some((d) => /払いますか/.test(d))) throw new Error("ウォレットがないのに NWC で払う確認を出した");
+  return page;
+});
+
+test("Amethyst・お金：名前を出さない Zap は、使い捨ての鍵で署名して anon を付ける（つないだウォレットで払う）", async () => {
+  const me = user("e2e-zapanon-me");
+  const friend = user("e2e-zapanon-friend");
+  const provider = user("e2e-zapanon-ln");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "名前を出さずに Zap してね", 60);
+  const wallet = fakeWallet();
+  await wallet.start();
+  const page = await open(me);
+  const ln = await lnurlMock(page, { domain: "ln.example.com", provider });
+  // ウォレットは、LNURL のまねが出した請求書なら払う（preimage を知っている）
+  wallet.onAsk = (method, params) => {
+    if (method !== "pay_invoice") return;
+    const inv = ln.invoices.find((i) => i.pr === params.invoice);
+    if (inv) wallet.preimages.set(params.invoice, inv.preimage);
+  };
+  await page.goto(`${BASE}/settings?section=wallet`);
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "ウォレットにつながらない", 20_000);
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, "名前を出さずに送る"), "「名前を出さずに送る」がない", 15_000);
+  await moneyShot(page, "zap-wallet");
+  await page.getByLabel("金額（sats）").fill("21");
+  await page.getByLabel("コメント").fill("だれでしょう");
+  await page.getByRole("switch", { name: "名前を出さずに送る" }).click();
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "⚡ 21 sats を送りました"), "名前を出さない Zap を払えない", 30_000);
+  const inv = ln.invoices[0];
+  const { verifyEvent } = await import("nostr-tools/pure");
+  if (!inv) throw new Error("請求書を取りに来ていない");
+  if (inv.request.pubkey === me.pk) throw new Error("名前を出さない Zap なのに、自分の鍵で署名した");
+  if (!inv.request.tags.some((t) => t[0] === "anon" && t.length === 1)) throw new Error(`anon タグがない：${JSON.stringify(inv.request.tags)}`);
+  if (!verifyEvent(inv.request)) throw new Error("使い捨ての鍵の署名が正しくない");
+  if (inv.request.content !== "だれでしょう" || inv.request.tags.find((t) => t[0] === "e")?.[1] !== post.id) throw new Error("ひとこと・投稿がリクエストに入っていない");
+  if (!wallet.asks.some((a) => a.method === "pay_invoice" && a.params.invoice === inv.pr)) throw new Error("ウォレットに払いを頼んでいない");
+  wallet.close();
+  return page;
+});
+
+test("Amethyst・お金：ウォレットのアプリから戻ってきたら（satsosnostr://nwc-connect）つながる。頼んでいない返事は、つなぐ前に聞く", async () => {
+  const me = user("e2e-nwcdl-me");
+  const wallet = fakeWallet();
+  await wallet.start();
+  const page = await open(me);
+  // 読めない返事
+  await page.goto(`${BASE}/nwc-connect?value=${encodeURIComponent("nostr+walletconnect://だめ")}`);
+  await until(() => visible(page, "受け取った接続を読み取れませんでした"), "読めない返事を知らせない", 15_000);
+  // このアプリから頼んでいない返事（だれかのリンク）：つなぐ前に聞く
+  await page.goto(`${BASE}/nwc-connect?value=${encodeURIComponent(wallet.uri)}`);
+  await until(() => visible(page, "ウォレットから接続が届きました"), "頼んでいない返事なのに、つなぐ前に聞かない", 15_000);
+  await moneyShot(page, "nwc-ask");
+  await sleep(1500);
+  if (wallet.asks.length > 0) throw new Error("押す前にウォレットにつないだ");
+  const secretHex = wallet.uri.match(/secret=([0-9a-f]+)/)[1];
+  if (page.url().includes(secretHex)) throw new Error(`接続文字列が URL に残っている：${page.url()}`);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "「つなぐ」を押してもつながらない", 20_000);
+  // 記録（list_transactions）に答えないウォレットでは、最近の出入りを出さない
+  if (await visible(page, "最近の出入り")) throw new Error("記録に答えないウォレットなのに、最近の出入りを出した");
+
+  // このアプリから頼んだ返事（合言葉が合う）：聞かずにつなぐ
+  const wallet2 = fakeWallet();
+  await wallet2.start();
+  const page2 = await open(me);
+  const state = "ab".repeat(12);
+  await page2.evaluate((s) => localStorage.setItem("noroshi.nwc.pairing", JSON.stringify({ state: s, at: Date.now() })), state);
+  // ウォレットによっては、callback（?state=…）のうしろにさらに「?value=」を付ける。それでも読む
+  await page2.goto(`${BASE}/nwc-connect?state=${state}?value=${encodeURIComponent(wallet2.uri)}`);
+  await until(() => visible(page2, "e2e wallet"), "頼んだ返事なのに、つながらない", 20_000);
+  if (await visible(page2, "ウォレットから接続が届きました")) throw new Error("頼んだ返事なのに、つなぐ前に聞いた");
+  if (await page2.evaluate(() => localStorage.getItem("noroshi.nwc.pairing"))) throw new Error("使った合言葉が残っている（2 回使える）");
+  wallet.close();
+  wallet2.close();
+  return page2;
+});
+
+test("Amethyst・お金：投稿の「Zap を分ける」で人と割合を決めると、zap タグ（NIP-57 付録 G）が付く", async () => {
+  const me = user("e2e-split-me");
+  const friend = user("e2e-split-friend");
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("みんなで分ける投稿");
+  await page.getByRole("button", { name: "Zap を分ける" }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "Zap を分ける人を選ぶ"), "分ける人を選ぶ画面が出ない");
+  await page.getByRole("checkbox", { name: friend.name }).click();
+  await page.getByText("1 人と分ける").click();
+  await until(() => visible(page, "この投稿への Zap を分けます"), "分ける人と割合が出ない");
+  await until(() => visible(page, "50%"), "はじめは同じ割合（50%）で分けない");
+  await page.getByRole("button", { name: `${friend.name} の割合を増やす` }).click();
+  await until(() => visible(page, "67%"), "割合を増やせない");
+  await moneyShot(page, "compose-split");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "みんなで分ける投稿"), "投稿がリレーに届かない", 20_000);
+  const sent = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "みんなで分ける投稿");
+  const zaps = sent.tags.filter((t) => t[0] === "zap");
+  const of = (pk) => zaps.find((t) => t[1] === pk);
+  if (zaps.length !== 2 || of(me.pk)?.[3] !== "1" || of(friend.pk)?.[3] !== "2" || zaps.some((t) => t.length !== 4))
+    throw new Error(`zap タグがおかしい：${JSON.stringify(zaps)}`);
+  return page;
+});
+
+test("Amethyst・お金：Zap を分けた投稿（[\"zap\", 公開鍵, リレー, 重み]）にウォレットなしで Zap すると、重みどおり人ごとに請求書が出る", async () => {
+  const me = user("e2e-splitzap-me");
+  const a = user("e2e-splitzap-a");
+  const b = user("e2e-splitzap-b");
+  const provider = user("e2e-splitzap-ln");
+  await profile(me);
+  await lnProfile(a, "a@ln.example.com");
+  await lnProfile(b, "b@ln.example.com");
+  const post = await publish(a, { kind: 1, created_at: now() - 60, content: "分けて受け取る投稿", tags: [["zap", a.pk, RELAY, "1"], ["zap", b.pk, RELAY, "3"]] });
+  const page = await open(me);
+  const ln = await lnurlMock(page, { domain: "ln.example.com", provider });
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面が出ない", 15_000);
+  await page.getByLabel("金額（sats）").fill("100");
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, /2 人に分けて払います/), "分けた人ごとの請求書が出ない", 25_000);
+  await moneyShot(page, "invoice-split");
+  const forPk = (pk) => ln.invoices.find((i) => i.request.tags.find((t) => t[0] === "p")?.[1] === pk);
+  if (forPk(a.pk)?.msat !== 25_000 || forPk(b.pk)?.msat !== 75_000) throw new Error(`重みどおりに分けていない：${ln.invoices.map((i) => i.msat).join(",")}`);
+  await ln.receipt(forPk(a.pk));
+  await ln.receipt(forPk(b.pk));
+  await until(() => visible(page, /100 sats を送りました/), "2 人とも払われても「送りました」にならない", 20_000);
+  return page;
+});
+
+test("Amethyst・お金：プロフィールの「Zap」タブに、もらった Zap（金額・送った人・ひとこと）。名前を出さない Zap はそう出し、ほかの人が書いた受領は出さない", async () => {
+  const me = user("e2e-rzap-me");
+  const friend = user("e2e-rzap-friend");
+  const sender = user("e2e-rzap-sender");
+  const provider = user("e2e-rzap-ln");
+  await profile(sender);
+  await lnProfile(friend, "friend@ln.example.com");
+  const request = (from, sats, content, extra = []) =>
+    finalizeEvent({ kind: 9734, created_at: now() - 120, content, tags: [["p", friend.pk], ["amount", String(sats * 1000)], ["relays", RELAY], ...extra] }, from.sk);
+  const receipt = (from, req, sats, ago) =>
+    publish(from, { kind: 9735, created_at: now() - ago, tags: [["p", friend.pk], ["bolt11", fakeBolt11(sats)], ["description", JSON.stringify(req)]] });
+  await receipt(provider, request(sender, 21, "おめでとう！"), 21, 300);
+  await receipt(provider, request(user("e2e-rzap-throwaway"), 210, "ないしょの応援", [["anon"]]), 210, 200);
+  // ほかの人が書いた受領（中のリクエストは本物の署名）：100 万 sats もらったように見せる
+  await receipt(user("e2e-rzap-impostor"), request(sender, 1_000_000, "水増し"), 1_000_000, 100);
+  const page = await open(me);
+  await lnurlMock(page, { domain: "ln.example.com", provider });
+  await goInApp(page, `/user/${friend.pk}`);
+  await page.getByRole("tab", { name: "Zap", exact: true }).click();
+  await until(() => visible(page, "おめでとう！"), "もらった Zap のひとことが出ない", 15_000);
+  await until(() => visible(page, sender.name), "送った人の名前が出ない");
+  await until(() => visible(page, "名前を出さない Zap"), "名前を出さない Zap がそう出ない");
+  await until(() => visible(page, "ないしょの応援"), "名前を出さない Zap のひとことが出ない");
+  await until(() => visible(page, /もらった Zap 2 件 · 231 sats/), "件数と合計が出ない（ほかの人が書いた受領を数えた？）", 10_000);
+  if (await visible(page, "水増し")) throw new Error("ほかの人が書いた受領を出した");
+  await page.mouse.move(195, 500);
+  await page.mouse.wheel(0, 900);
+  await moneyShot(page, "received-zaps");
+  return page;
+});
+
+test("Amethyst・お金：ウォレットが記録（list_transactions）に答えるなら、設定に最近の出入りを出す", async () => {
+  const me = user("e2e-walletlog-me");
+  const wallet = fakeWallet();
+  await wallet.start();
+  // ふだんの答え（記録のない get_info）は遅らせ、下の答え（記録つき）を先に届ける
+  wallet.delayMs = 1200;
+  wallet.onAsk = (method, _params, req) => {
+    if (method === "get_info")
+      wallet.reply(req, { result_type: "get_info", result: { alias: "e2e 記録つき", methods: ["pay_invoice", "get_balance", "get_info", "list_transactions"] } });
+    if (method === "list_transactions")
+      wallet.reply(req, {
+        result_type: "list_transactions",
+        result: {
+          transactions: [
+            { type: "incoming", amount: 2_100_000, created_at: now() - 60, settled_at: now() - 60, description: "Zap のお礼", payment_hash: "aa".repeat(32) },
+            { type: "outgoing", amount: 21_000, fees_paid: 1000, created_at: now() - 3600, settled_at: now() - 3600, payment_hash: "bb".repeat(32) },
+            { type: "incoming", amount: 5_000, state: "expired", created_at: now() - 7200, description: "払われなかった請求書" },
+          ],
+        },
+      });
+  };
+  const page = await open(me);
+  await page.goto(`${BASE}/settings?section=wallet`);
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e 記録つき"), "ウォレットにつながらない", 20_000);
+  await until(() => visible(page, "最近の出入り"), "記録に答えるウォレットなのに、最近の出入りが出ない", 15_000);
+  await until(() => visible(page, "受け取り +2,100 sats"), "受け取りの行が出ない", 15_000);
+  await until(() => visible(page, "支払い −21 sats"), "支払いの行が出ない");
+  await until(() => visible(page, /手数料 1 sats/), "手数料が出ない");
+  await until(() => visible(page, /Zap のお礼/), "説明が出ない");
+  if (await visible(page, /払われなかった請求書/)) throw new Error("期限の切れた請求書を出した");
+  await moneyShot(page, "wallet-history");
+  wallet.close();
+  return page;
+});
+
+// ─── Amethyst・重さ（見えている行だけ聞く・まとめて取り寄せる・さかのぼりの抜け・裏で止める・プロフィールの聞き直し・先読み） ───
+
+/** ページが送った・受け取った WebSocket のメッセージ（読み込み直す前に呼ぶ。読めないものは捨てる） */
+function wsLog(page) {
+  const out = { sent: [], received: [] };
+  const parse = (f) => {
+    try {
+      return JSON.parse(typeof f.payload === "string" ? f.payload : f.payload.toString());
+    } catch {
+      return null;
+    }
+  };
+  page.on("websocket", (ws) => {
+    ws.on("framesent", (f) => {
+      const m = parse(f);
+      if (m) out.sent.push(m);
+    });
+    ws.on("framereceived", (f) => {
+      const m = parse(f);
+      if (m) out.received.push(m);
+    });
+  });
+  return out;
+}
+/** 送った REQ の条件（1 つの REQ に条件がいくつもあれば、それぞれ） */
+const sentFilters = (f) => f.sent.filter((m) => m[0] === "REQ").map((m) => ({ id: m[1], filters: m.slice(2) }));
+
+test("Amethyst・重さ：反応の数は、見えている行と少し下の行の分だけを聞き、下へ読むとその分を聞く（メモリを減らしても一覧は壊れない）", async () => {
+  const me = user("e2e-perf-stats-me");
+  const author = user("e2e-perf-stats-author");
+  await profile(author);
+  await contacts(me, [author]);
+  const notes = [];
+  for (let i = 0; i < 40; i++) notes.push(await note(author, `見える数の確認 ${i} 番`, 60 + i * 60));
+  const page = await open(me);
+  // 開き直して、はじめから REQ を見る（ログインは残っている）
+  const frames = wsLog(page);
+  await page.goto(BASE);
+  await until(() => visible(page, "見える数の確認 0 番"), "ホームに投稿が出ない", 15_000);
+  await sleep(2500);
+  const asked = () => new Set(sentFilters(frames).flatMap((r) => r.filters.filter((f) => f["#e"] && f.kinds?.includes(7)).flatMap((f) => f["#e"])));
+  if (!asked().has(notes[0].id)) throw new Error("見えている投稿の反応の数を聞いていない");
+  const far = notes.slice(20).filter((n) => asked().has(n.id)).length;
+  // 直す前は、読み込んだ 40 件を全部聞いていた
+  if (far > 0) throw new Error(`見えていない下の投稿 ${far} 件の反応の数まで聞いた`);
+  // 下へ読み進めると、その分を聞く
+  for (let i = 0; i < 40 && !(await visible(page, "見える数の確認 30 番")); i++) {
+    await page.mouse.move(195, 600);
+    await page.mouse.wheel(0, 700);
+    await sleep(250);
+  }
+  await until(() => asked().has(notes[30].id), "下へ読んだ投稿の反応の数を聞かない", 8000);
+  // メモリが足りないときに覚えているもの（解析した本文・画像の大きさ・取り寄せた投稿）を減らしても、一覧はそのまま読める
+  await page.evaluate(() => window.__noroshiTrimMemory?.("hard"));
+  await page.mouse.wheel(0, -20_000);
+  await until(() => visible(page, "見える数の確認 0 番"), "メモリを減らしたあと、先頭に戻っても投稿が出ない", 8000);
+  return page;
+});
+
+test("Amethyst・重さ：引用された投稿は、1 件ずつではなく、まとめて 1 つの問い合わせで取り寄せる", async () => {
+  const me = user("e2e-perf-quote-me");
+  const author = user("e2e-perf-quote-author");
+  const stranger = user("e2e-perf-quote-stranger");
+  await Promise.all([profile(author), profile(stranger)]);
+  await contacts(me, [author]);
+  // 引用されるのは、フォローしていない人の投稿（ホームには入っていないので、取り寄せる）
+  const targets = [];
+  for (let i = 0; i < 6; i++) targets.push(await note(stranger, `引用されたのろし ${i} 番`, 7200 + i));
+  for (let i = 0; i < 6; i++) await note(author, `引用します ${i} nostr:${nip19.noteEncode(targets[i].id)}`, 60 + i * 30);
+  const page = await open(me);
+  const frames = wsLog(page);
+  await page.goto(BASE);
+  await until(async () => {
+    for (let i = 0; i < 3; i++) if (!(await visible(page, `引用されたのろし ${i} 番`))) return false;
+    return true;
+  }, "引用された投稿が出ない", 15_000);
+  const wanted = new Set(targets.map((t) => t.id));
+  const reqs = sentFilters(frames).filter((r) => r.filters.some((f) => f.ids?.some((id) => wanted.has(id))));
+  if (process.env.E2E_TRACE) log(`      引用を取り寄せた REQ：${reqs.length}`);
+  // 直す前は、引用 1 つにつき 1 つの REQ を送っていた
+  if (reqs.length > 2) throw new Error(`引用された投稿を ${reqs.length} 回に分けて取り寄せた`);
+  if (!reqs.some((r) => r.filters.some((f) => (f.ids ?? []).filter((id) => wanted.has(id)).length >= 3))) throw new Error("いくつもの引用を 1 つの条件にまとめていない");
+  return page;
+});
+
+test("Amethyst・重さ：さかのぼって読むとき、新着の多いリレーと少ないリレーが混ざっていても、間の投稿を飛ばさない", async () => {
+  // 2 つ目のテスト用リレー（新着の少ないリレー）。この確認のあいだだけ立てる
+  const port2 = 7795 + PORT_OFFSET;
+  const relay2 = `ws://localhost:${port2}`;
+  const proc = await startRelay(port2);
+  const ws2 = new WebSocket(relay2);
+  await new Promise((r) => ws2.on("open", r));
+  const send2 = (event) =>
+    new Promise((resolve) => {
+      const on = (d) => {
+        const m = JSON.parse(String(d));
+        if (m[0] === "OK" && m[1] === event.id) {
+          ws2.off("message", on);
+          resolve();
+        }
+      };
+      ws2.on("message", on);
+      ws2.send(JSON.stringify(["EVENT", event]));
+    });
+  try {
+    const me = user("e2e-perf-gap-me");
+    const owner = user("e2e-perf-gap-owner");
+    await profile(owner);
+    // 2 つ目のリレーを、はじめからつないでおく（自分の DM 用リレーにする）
+    await dmRelays(me, [relay2]);
+    await publish(owner, { kind: 34550, content: "", tags: [["d", "gap"], ["name", "すきまの丘"], ["description", "x"], ["p", owner.pk, "", "moderator"], ["relay", RELAY], ["relay", relay2]] });
+    const coord = `34550:${owner.pk}:gap`;
+    const post = (content, ago) =>
+      finalizeEvent({ kind: 1111, created_at: now() - ago, content, tags: [["A", coord, ""], ["a", coord, ""], ["K", "34550"], ["k", "34550"], ["P", owner.pk], ["p", owner.pk]] }, owner.sk);
+    // 新着の多いリレー：1 分おきに 70 件（1 回に返す 50 件では 50 分前までしか届かない）。少ないリレー：3 日前の 5 件
+    for (let i = 0; i < 70; i++) await sendRaw(post(`にぎやかなリレー ${i} 番`, 60 + i * 60));
+    for (let i = 0; i < 5; i++) await send2(post(`しずかなリレー ${i} 番`, 3 * 86400 + i * 3600));
+    const page = await open(me);
+    await sleep(2500);
+    await goInApp(page, `/community/${nip19.naddrEncode({ kind: 34550, pubkey: owner.pk, identifier: "gap" })}`);
+    await until(() => visible(page, "にぎやかなリレー 0 番"), "コミュニティの投稿が出ない", 15_000);
+    // 下まで読み進めながら、出てきた投稿を数える（一覧は画面のまわりの行しか描かない）
+    const seen = new Set();
+    const collect = async () => {
+      const text = await page.evaluate(() => document.body.innerText);
+      for (const m of text.matchAll(/(にぎやかなリレー|しずかなリレー) (\d+) 番/g)) seen.add(`${m[1]} ${m[2]}`);
+    };
+    for (let i = 0; i < 120; i++) {
+      await collect();
+      if (await visible(page, "これより前の投稿はありません")) break;
+      await page.mouse.move(195, 600);
+      await page.mouse.wheel(0, 900);
+      await sleep(350);
+    }
+    await collect();
+    const missingBusy = Array.from({ length: 70 }, (_, i) => i).filter((i) => !seen.has(`にぎやかなリレー ${i}`));
+    const missingQuiet = Array.from({ length: 5 }, (_, i) => i).filter((i) => !seen.has(`しずかなリレー ${i}`));
+    // 直す前は、少ないリレーの 3 日前を下限にして、にぎやかなリレーの 50〜69 番を取りに行かなかった
+    if (missingBusy.length > 0) throw new Error(`にぎやかなリレーの投稿が抜けた（${missingBusy.slice(0, 8).join("・")} 番など ${missingBusy.length} 件）`);
+    if (missingQuiet.length > 0) throw new Error(`しずかなリレーの投稿が出ない（${missingQuiet.join("・")} 番）`);
+    return page;
+  } finally {
+    ws2.close();
+    proc.kill();
+  }
+});
+
+test("Amethyst・重さ：裏に回って 30 秒たつとタイムラインの購読を止め、戻ると離れていたあいだの投稿が出る", async () => {
+  const me = user("e2e-perf-bg-me");
+  const friend = user("e2e-perf-bg-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "裏に回る前ののろし", 120);
+  const page = await open(me, { clock: true });
+  const frames = wsLog(page);
+  await page.goto(BASE);
+  await until(() => visible(page, "裏に回る前ののろし"), "ホームに投稿が出ない", 15_000);
+  await sleep(1500);
+  // ホームのタイムラインの購読（フォローの人の投稿、さかのぼる読み込みでないもの）
+  const feedSubs = sentFilters(frames)
+    .filter((r) => r.filters.some((f) => f.authors?.includes(friend.pk) && f.kinds?.includes(1) && f.kinds?.includes(6) && f.until === undefined))
+    .map((r) => r.id);
+  if (feedSubs.length === 0) throw new Error("ホームのタイムラインの購読が見つからない");
+  const setVisible = (shown) =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (v ? "visible" : "hidden") });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => !v });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, shown);
+  await setVisible(false);
+  await page.clock.runFor(31_000);
+  const closed = () => feedSubs.every((id) => frames.sent.some((m) => m[0] === "CLOSE" && m[1] === id));
+  // 直す前は、隠れているあいだもずっと購読し続けていた
+  await until(closed, "裏に回って 30 秒たっても、タイムラインの購読を閉じない", 6000);
+  const hidden = await note(friend, "裏にいるあいだののろし");
+  await sleep(1500);
+  if (frames.received.some((m) => m[0] === "EVENT" && feedSubs.includes(m[1]) && m[2]?.id === hidden.id)) throw new Error("止めたはずのタイムラインの購読に新着が届いた");
+  await setVisible(true);
+  await until(() => visible(page, "裏にいるあいだののろし"), "戻っても、離れていたあいだの投稿が出ない", 15_000);
+  return page;
+});
+
+test("Amethyst・重さ：はじめに読み込めなかったプロフィールも、間をあけて聞き直し、あとで名前になる", async () => {
+  const me = user("e2e-perf-prof-me");
+  const late = user("e2e-perf-prof-late");
+  await contacts(me, [late]);
+  await note(late, "名前はあとから付けます", 120);
+  const page = await open(me);
+  await until(() => visible(page, "名前はあとから付けます"), "ホームに投稿が出ない", 15_000);
+  // はじめの問い合わせ（プロフィールなし）が終わってから、プロフィールを出す
+  await sleep(3000);
+  await publish(late, { kind: 0, content: JSON.stringify({ name: "あとから来た名前" }) });
+  // 直す前は 1 回きりで、開き直すまで名前にならなかった
+  await until(() => visible(page, "あとから来た名前"), "あとから出したプロフィールを聞き直さない（名前にならない）", 40_000);
+  return page;
+});
+
+test("Amethyst・重さ：次に出てくる行の画像を、その行が出る前に読んでおく", async () => {
+  const me = user("e2e-perf-img-me");
+  const author = user("e2e-perf-img-author");
+  await profile(author);
+  await contacts(me, [author]);
+  // 大きさのタグ（imeta）のない画像の投稿を 30 件（行ごとに別の URL）
+  for (let i = 0; i < 30; i++) await note(author, `写真ののろし ${i} 番\n${BASE}/e2e/noroshi-art.png?row=${i}`, 60 + i * 60);
+  const page = await open(me);
+  const requested = new Set();
+  page.on("request", (r) => {
+    const m = r.url().match(/noroshi-art\.png\?row=(\d+)/);
+    if (m) requested.add(Number(m[1]));
+  });
+  // 一度でも画面に置いた行（一覧は、はじめに多めに描いてから減らすことがある）
+  await page.context().addInitScript(() => {
+    window.__drawnRows = new Set();
+    const scan = () => {
+      for (const m of (document.body?.textContent ?? "").matchAll(/写真ののろし (\d+) 番/g)) window.__drawnRows.add(Number(m[1]));
+    };
+    new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await page.goto(BASE);
+  await until(() => visible(page, "写真ののろし 0 番"), "ホームに投稿が出ない", 15_000);
+  await sleep(2000);
+  // 少し読み進める（開いた直後は、一覧が多めに描くので）
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(195, 600);
+    await page.mouse.wheel(0, 500);
+    await sleep(500);
+  }
+  await sleep(2000);
+  const lastDrawn = await page.evaluate(() => Math.max(...window.__drawnRows));
+  // 描いていない行の画像も、先に読んでいる（直す前は、行が出てから読んでいた）
+  // （いちばん古い行の画像は、Kemuri の列が先に読む。それは数えない）
+  const ahead = [...requested].filter((i) => i > lastDrawn && i < 20);
+  if (process.env.E2E_TRACE) log(`      描いた行：${lastDrawn} 番まで、読んだ画像：${[...requested].sort((a, b) => a - b).join("・")}`);
+  if (ahead.length === 0) throw new Error(`まだ出ていない行の画像を先に読まない（描いた行は ${lastDrawn} 番まで、読んだ画像は ${[...requested].sort((a, b) => a - b).join("・")}）`);
+  return page;
+});
+
+// ─── Amethyst・リレー通信（つなぎ直し・断り・送り残し・用途ごとのリレー） ───────────────
+
+/** ほかのポートのテスト用リレー（あとから立てる・止める） */
+const EXTRA_RELAY = (n) => `ws://localhost:${7790 + n + PORT_OFFSET}`;
+const portOf = (url) => Number(url.split(":").at(-1));
+/** テスト用リレーに 1 つ送る・読む・数を聞く（このテストの接続から。CONFIG を送った接続ではない） */
+async function relayCall(url, msg, pick) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${url} が返事をしない`)), 5000);
+      ws.on("message", (d) => {
+        const v = pick(JSON.parse(String(d)));
+        if (v !== undefined) {
+          clearTimeout(timer);
+          resolve(v);
+        }
+      });
+      ws.send(JSON.stringify(msg));
+    });
+  } finally {
+    ws.close();
+  }
+}
+const statsAt = (url) => relayCall(url, ["STATS", { recent: true }], (m) => (m[0] === "STATS" ? m[1] : undefined));
+
+/**
+ * ふだんのリレー（RELAY）が t より後に受け取った REQ のうち、「購読の作り直し」に見えるものの数。
+ * 自分の一覧（authors が自分だけ）・id での取り寄せ・プロフィール（kind 0）の取り寄せは、開いてから決まった間で読みにいく
+ * ものなので数えない（つなぎ直しの確かめで、たまたま同じ時間に重なると数がぶれていた）
+ */
+async function resubscribedSince(t, me) {
+  const oneOff = (f) =>
+    (Array.isArray(f.ids) && f.ids.length > 0) ||
+    (Array.isArray(f.authors) && f.authors.length === 1 && f.authors[0] === me && !Object.keys(f).some((k) => k.startsWith("#"))) ||
+    (Array.isArray(f.kinds) && f.kinds.length === 1 && f.kinds[0] === 0);
+  const recent = (await statsAt(RELAY)).recent ?? [];
+  const hits = recent.filter((r) => r.at > t && !r.filters.every(oneOff));
+  if (process.env.E2E_TRACE) for (const r of hits) log(`      作り直しに見えた REQ：${JSON.stringify(r.filters).slice(0, 200)}`);
+  return hits.length;
+}
+const sendAt = (url, event) => relayCall(url, ["EVENT", event], (m) => (m[0] === "OK" && m[1] === event.id ? m[2] : undefined));
+const queryAt = (url, filter) => {
+  const got = [];
+  return relayCall(url, ["REQ", "q", filter], (m) => {
+    if (m[0] === "EVENT") got.push(m[2]);
+    return m[0] === "EOSE" ? got : undefined;
+  });
+};
+/** いちばん上のテスト用リレーのふるまいを変える（null で戻す）。送ったこのテストの接続には効かない */
+async function configRelay(cfg) {
+  await new Promise((resolve) => {
+    const on = (d) => {
+      if (JSON.parse(String(d))[0] === "CONFIG") {
+        socket.off("message", on);
+        resolve();
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["CONFIG", cfg]));
+  });
+}
+test("Amethyst・リレー通信：一時的につないだリレー（投票の relay タグ）がつなぎ直しても、そのリレーにだけ新しい分を聞き直し、新しい答えが届く", async () => {
+  // NDK は socket が戻っても REQ を送り直さない。前は「使うと決めたリレー」のときだけ全部の購読を作り直し、
+  // 一時的につないだリレー（フォローの人の書き込みリレー・投票の relay タグなど）は、戻っても黙って何も届かなくなっていた
+  const url = EXTRA_RELAY(6);
+  let extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-replay-me");
+    const friend = user("e2e-replay-friend");
+    const voter = user("e2e-replay-voter");
+    await profile(friend);
+    const poll = await publish(friend, {
+      kind: 1068,
+      content: "どの季節が好き？",
+      tags: [["option", "a", "春"], ["option", "b", "秋"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", url]],
+    });
+    const page = await open(me);
+    await goInApp(page, `/thread/${poll.id}`);
+    await until(() => visible(page, "秋"), "投票の選択肢が出ない", 15_000);
+    await until(async () => (await statsAt(url)).reqs >= 1, "投票のリレーに答えを聞きにいかない", 10_000);
+    await sleep(1500);
+    const mainBefore = Date.now();
+    extra.kill();
+    await sleep(1500);
+    extra = await startRelay(portOf(url));
+    // 戻ったリレーにだけ、新しい分（since 付き）を聞き直す
+    await until(
+      async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1018) && typeof f.since === "number")),
+      "つなぎ直した一時的なリレーに、続く購読を送り直さない（since 付きで）",
+      20_000,
+    );
+    await sendAt(url, finalizeEvent({ kind: 1018, created_at: now(), content: "", tags: [["e", poll.id], ["response", "b"]] }, voter.sk));
+    await until(() => visible(page, "1 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
+    const extraMain = await resubscribedSince(mainBefore, me.pk);
+    if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
+    if (extraMain > 2) throw new Error(`1 つのリレーがつなぎ直しただけで、ほかのリレーに ${extraMain} 個の REQ を送った`);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("Amethyst・リレー通信：DM 用リレーがつなぎ直しても、ほかのリレーの購読は作り直さず、そのリレーにだけ 2 日前からを聞き直す（時刻を散らした封筒も届く）", async () => {
+  const url = EXTRA_RELAY(7);
+  let extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-replay-dm-me");
+    const friend = user("e2e-replay-dm-friend");
+    await profile(friend);
+    await dmRelays(me, [url]);
+    const page = await open(me);
+    await until(async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059))), "DM 用リレーに DM を聞きにいかない", 15_000);
+    await sleep(3000);
+    const before = Date.now();
+    extra.kill();
+    await sleep(1500);
+    extra = await startRelay(portOf(url));
+    await until(
+      async () =>
+        (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059) && typeof f.since === "number" && f.since <= now() - 2 * 86400)),
+      "つなぎ直した DM 用リレーに、2 日前からの封筒を聞き直さない",
+      30_000,
+    );
+    // 36 時間前の時刻の封筒（NIP-59 は時刻を 2 日まで散らす）
+    await sendAt(url, wrapAt(friend, me.pk, "つなぎ直したあとの、時刻を散らした DM", now(), now() - 36 * 3600));
+    await sleep(4000);
+    const extraMain = await resubscribedSince(before, me.pk);
+    if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
+    // 直す前は、通知・DM・ホームの購読を全部作り直して 3 つ以上増えていた
+    if (extraMain > 1) throw new Error(`DM 用リレーがつなぎ直しただけで、ふだんのリレーに ${extraMain} 個の購読を作り直した`);
+    await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "e2e-replay-dm-friend"), "つなぎ直したあとに届いた、時刻を散らした DM が出ない", 15_000);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("Amethyst・リレー通信：裏から戻ったとき、通知・DM は新しい分だけ聞き直す（300 件・500 通を読み直さない）", async () => {
+  const me = user("e2e-resume-me");
+  const page = await open(me);
+  await until(() => visible(page, "1/1 リレー"), "リレーにつながらない");
+  await sleep(2500);
+  const setVis = (v) =>
+    page.evaluate((state) => {
+      window.__vis = state;
+      if (!window.__visPatched) {
+        window.__visPatched = true;
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__vis });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__vis === "hidden" });
+      }
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, v);
+  await setVis("hidden");
+  await sleep(21_000);
+  const startedAt = Date.now();
+  await setVis("visible");
+  await sleep(4000);
+  const reqs = (await statsAt(RELAY)).recent.filter((r) => r.at >= startedAt);
+  const mineReqs = reqs.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) && (f.kinds?.includes(7) || f.kinds?.includes(1059))));
+  if (process.env.E2E_TRACE) log(`      戻ったときの REQ：${JSON.stringify(reqs.map((r) => r.filters))}`);
+  const full = mineReqs.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) && f.since === undefined));
+  if (full.length > 0) throw new Error(`戻ったときに、通知・DM を since なしで読み直した（${full.length} 個）`);
+  if (!mineReqs.some((r) => r.filters.some((f) => f.kinds?.includes(7)))) throw new Error("戻ったときに、通知の新しい分を聞き直さない");
+  return page;
+});
+
+test("Amethyst・リレー通信：auth-required で断られた購読は、認証が済んだらそのリレーにだけ送り直す（NIP-29 の部屋）", async () => {
+  const me = user("e2e-closed-auth-me");
+  const host = user("e2e-closed-auth-host");
+  const friend = user("e2e-closed-auth-friend");
+  await profile(friend);
+  await publish(host, { kind: 39000, content: "", tags: [["d", "authroom"], ["name", "認証の部屋"], ["about", "認証が要る部屋"], ["public"], ["open"]] });
+  await publish(host, { kind: 39002, content: "", tags: [["d", "authroom"], ["p", friend.pk]] });
+  await publish(friend, { kind: 9, content: "認証したら読める発言", tags: [["h", "authroom"]] });
+  await configRelay({ authKinds: [9] });
+  try {
+    const page = await open(me);
+    await goInApp(page, "/groups");
+    await until(() => visible(page, "認証の部屋"), "部屋の一覧に部屋が出ない", 15_000);
+    await page.getByLabel("部屋 認証の部屋").click();
+    await until(() => visible(page, "認証したら読める発言"), "auth-required で断られたあと、認証しても部屋の発言が出ない", 20_000);
+    // 認証のあとに来た新しい発言は、続く購読でしか届かない（ほかの読み込みに混ざって届いたのではないことを確かめる）
+    await sleep(2000);
+    await publish(friend, { kind: 9, content: "認証のあとの新しい発言", tags: [["h", "authroom"]] });
+    await until(() => visible(page, "認証のあとの新しい発言"), "auth-required で断られた続く購読が、認証のあとも戻らない（新しい発言が届かない）", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：rate-limited で断られた通知の購読は、間をあけて送り直し、あとのいいねが届く", async () => {
+  const me = user("e2e-closed-rate-me");
+  const friend = user("e2e-closed-rate-friend");
+  await profile(friend);
+  // いいねの先は、どこにも出ていない投稿（ほかの読み込み（反応の数など）に混ざって届かないように）
+  const mine = { id: bytesToHex(sha256(new TextEncoder().encode(`not-shown-${Date.now()}`))) };
+  const refusedBefore = (await statsAt(RELAY)).refused;
+  // 通知の購読（自分宛ての反応を 300 件）だけを断る
+  await configRelay({ closeNext: [{ match: { "#p": [me.pk], kinds: [7], limit: 300 }, reason: "rate-limited: slow down", count: 1 }] });
+  try {
+    const page = await open(me);
+    await until(async () => (await statsAt(RELAY)).refused > refusedBefore, "通知の購読が断られない（テストの準備）", 10_000);
+    await sleep(6000);
+    await publish(friend, { kind: 7, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+    await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "e2e-closed-rate-friend"), "rate-limited で断られたあと、通知の購読が戻らない（いいねが届かない）", 15_000);
+    if (process.env.E2E_TRACE)
+      log(`      自分宛ての REQ：${JSON.stringify((await statsAt(RELAY)).recent.filter((r) => r.filters.some((f) => f["#p"]?.includes(me.pk) || f.kinds?.includes(7))).map((r) => [r.subId, r.at % 100000, r.filters]))}`);
+    // 重さの記録に、リレーごとの断りのわけが出る
+    await until(
+      async () => /リレーの断り: [^\n]*rate-limited=1/.test(await page.evaluate(() => globalThis.__noroshiDiagnostics?.() ?? "")),
+      "重さの記録に、リレーの断りのわけ（rate-limited）が出ない",
+      15_000,
+    );
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：送るときにつながらなかったリレーにも、つながったら送る（送り残し）", async () => {
+  const url = EXTRA_RELAY(8);
+  let extra = null;
+  try {
+    const me = user("e2e-owed-me");
+    const peer = user("e2e-owed-peer");
+    await profile(peer);
+    await dmRelays(peer, [RELAY, url]);
+    const page = await open(me);
+    await goInApp(page, `/dm/${peer.pk}`);
+    await page.getByLabel("メッセージ", { exact: true }).fill("送り残しの DM");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(
+      async () => (await query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "送り残しの DM"),
+      "1 つ目のリレーに届かない",
+      20_000,
+    );
+    // 2 つ目のリレーの返事を待ちきってから（20 秒）、リレーを立てる
+    await sleep(22_000);
+    extra = await startRelay(portOf(url));
+    await until(
+      async () => (await queryAt(url, { kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "送り残しの DM"),
+      "あとからつながったリレーに、送り残した DM を送らない",
+      45_000,
+    );
+    return page;
+  } finally {
+    extra?.kill();
+  }
+});
+
+test("Amethyst・リレー通信：通知・キーワード通知・反応の数は、DM 用リレーに問い合わせない", async () => {
+  const me = user("e2e-roles-me");
+  const friend = user("e2e-roles-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "のろしの話をしよう", 300);
+  await dmRelays(me, [AUTH_RELAY]);
+  const shapesBefore = (await statsAt(AUTH_RELAY)).shapes;
+  const page = await open(me, { prefs: { alertWords: ["のろし"] } });
+  await until(() => visible(page, "のろしの話をしよう"), "ホームに投稿が出ない", 15_000);
+  await sleep(6000);
+  const shapes = (await statsAt(AUTH_RELAY)).shapes;
+  const grew = Object.keys(shapes).filter((k) => (shapes[k] ?? 0) > (shapesBefore[k] ?? 0));
+  if (process.env.E2E_TRACE) log(`      DM 用リレーに来た REQ の形：${grew.join(" / ")}`);
+  const wrong = grew.filter((k) => k === "kinds[1]" || k.startsWith("#p+kinds[1,6,16,7,9735]") || k.startsWith("#e+kinds[1,6,16,7,9735]"));
+  if (wrong.length > 0) throw new Error(`DM 用リレーに、通知・キーワード・反応の数の REQ を送った：${wrong.join(" / ")}`);
+  return page;
+});
+
+test("Amethyst・リレー通信：つながないと決めたリレー（フィルタで断ったリレー）には、送るときも WebSocket を開かない", async () => {
+  // 投票の relay タグに、つながないリレー（開発モードでは、このパソコンでないリレー）を書いておく。
+  // NDK はフィルタで断ったリレーの部品も送り先に入れ、送るときにその場でつないでいた
+  const me = user("e2e-filter-me");
+  const friend = user("e2e-filter-friend");
+  await profile(friend);
+  const blocked = "wss://blocked.invalid";
+  const poll = await publish(friend, {
+    kind: 1068,
+    content: "フィルタの確認",
+    tags: [["option", "a", "はい"], ["option", "b", "いいえ"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", blocked]],
+  });
+  const page = await open(me);
+  // この画面から開いた WebSocket を数える（名前の引けないリレーは、ブラウザの WebSocket の知らせに出ないことがあるので、作るところで数える）
+  await page.evaluate(() => {
+    const Native = window.WebSocket;
+    window.__opened = [];
+    window.WebSocket = class extends Native {
+      constructor(url, protocols) {
+        window.__opened.push(String(url));
+        super(url, protocols);
+      }
+    };
+  });
+  await goInApp(page, `/thread/${poll.id}`);
+  await until(() => visible(page, "いいえ"), "投票の選択肢が出ない", 15_000);
+  await page.getByLabel(/^いいえ/).first().click();
+  await until(
+    async () => (await query({ kinds: [1018], authors: [me.pk] })).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === poll.id)),
+    "投票の答えがふだんのリレーに届かない",
+    15_000,
+  );
+  await sleep(3000);
+  const bad = (await page.evaluate(() => window.__opened)).filter((u) => u.includes("blocked.invalid"));
+  if (bad.length > 0) throw new Error(`つながないと決めたリレーに WebSocket を開いた（${bad.length} 回）`);
+  return page;
+});
+
+test("Amethyst・リレー通信：1 週間つながっていない DM 用リレーは、設定の画面で知らせる", async () => {
+  const me = user("e2e-silent-me");
+  await profile(me);
+  await dmRelays(me, [DEAD_RELAY]);
+  const page = await open(me);
+  // 8 日前から試していて、一度もつながっていない（端末に覚えたつながり方。中身はリレーの名前と時刻だけ）
+  await page.evaluate((url) => {
+    const t = Date.now();
+    localStorage.setItem("noroshi.relay.seen.v1", JSON.stringify({ [`${url}/`]: { first: t - 8 * 86400_000, tried: t } }));
+  }, DEAD_RELAY);
+  await page.goto(`${BASE}/settings?section=dmRelays`);
+  await until(() => visible(page, /に 1 週間つながっていません/), "1 週間つながっていない DM 用リレーを知らせない", 15_000);
+  if (process.env.E2E_SHOTS) {
+    await page.getByText(/に 1 週間つながっていません/).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "dm-inbox-silent.png") });
+  }
+  return page;
+});
+
+test("Amethyst・リレー通信：リレーに断られた（restricted）1 回の問い合わせは、時間切れを待たずに終わる", async () => {
+  const me = user("e2e-settle-me");
+  const missing = bytesToHex(sha256(new TextEncoder().encode(`missing-${Date.now()}`)));
+  await configRelay({ closeNext: [{ match: { ids: [missing] }, reason: "restricted: not allowed", count: 10 }] });
+  try {
+    const page = await open(me);
+    const t0 = Date.now();
+    await goInApp(page, `/thread/${missing}`);
+    // 前は、リレーが断っても EOSE が来ないので、12 秒の時間切れまで「読み込み中」だった
+    await until(() => visible(page, "投稿が見つかりません"), "断られた問い合わせが、時間切れまで終わらない", 6000);
+    if (process.env.E2E_TRACE) log(`      見つからないと出るまで：${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("Amethyst・リレー通信：リレーが 1 回に返す数を切っても、反応の数を前へさかのぼって数え、自分のいいねもわかる", async () => {
+  const me = user("e2e-cap-me");
+  const author = user("e2e-cap-author");
+  await profile(author);
+  const target = await note(author, "人気の投稿", 3600);
+  // 自分のいいねがいちばん古い（リレーが新しい順に 100 件で切ると、入らない）
+  await publish(me, { kind: 7, created_at: now() - 3000, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  for (let i = 0; i < 150; i++) {
+    const fan = user(`fan-${i}`);
+    await publish(fan, { kind: 7, created_at: now() - 2000 + i, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  }
+  await configRelay({ maxLimit: 100 });
+  try {
+    const page = await open(me);
+    await goInApp(page, `/thread/${target.id}`);
+    await until(() => visible(page, "人気の投稿"), "投稿が出ない", 15_000);
+    await until(
+      async () => (await page.getByLabel(/^リアクション 151件、.*でリアクション済み/).count()) > 0,
+      "リレーが 100 件で切ると、反応の数が 151 にならない・自分のいいねが「リアクション済み」にならない",
+      20_000,
+    );
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+// ─── Amethyst・細かい動き（書く）（返信の通知先・nostr: の形・秘密鍵を止める・@ の候補の並び・Zap の金額・メニューからフォロー・設定の検索・文字の大きさ） ───
+
+/** 投稿画面の本文の欄（返信・新しい投稿とも、いちばん上の textarea） */
+const composeBox = (page) => page.getByLabel(/^(返信|投稿)の本文$/).filter({ visible: true }).first();
+/** SHOT=フォルダ のとき、この画面を撮って残す（見た目を確かめるため） */
+const uxShot = async (page, name) => {
+  if (!process.env.SHOT) return;
+  await sleep(600);
+  await page.screenshot({ path: path.join(process.env.SHOT, `ux2-${name}.png`) });
+};
+
+test("Amethyst・細かい動き（書く）：返信の「通知が届く人」で 1 人外すと、その人の p タグを付けない（返信先の作者は外せない）", async () => {
+  const me = user("e2e-ux2-aud-me");
+  const author = user("e2e-ux2-aud-author");
+  const b = user("e2e-ux2-aud-b");
+  const c = user("e2e-ux2-aud-c");
+  await Promise.all([profile(author), profile(b), profile(c)]);
+  const target = await publish(author, { kind: 1, created_at: now() - 60, content: "みんなで話そう ux2", tags: [["p", b.pk], ["p", c.pk]] });
+  const page = await open(me);
+  await goInApp(page, `/compose?reply=${target.id}`);
+  await until(() => visible(page, "みんなで話そう ux2"), "返信先が出ない", 15_000);
+  const row = page.getByLabel(/^通知が届く人：3 人/).filter({ visible: true });
+  await until(async () => (await row.count()) > 0, "返信の「通知が届く人」が出ない（3 人）");
+  await row.first().click();
+  const authorSwitch = page.getByRole("switch", { name: "e2e-ux2-aud-author に知らせる" });
+  await until(async () => (await authorSwitch.count()) > 0, "通知が届く人のシートに、返信先の人が出ない");
+  if (!(await authorSwitch.first().isDisabled())) throw new Error("返信先の作者を外せてしまう");
+  await uxShot(page, "audience-sheet");
+  const bSwitch = page.getByRole("switch", { name: "e2e-ux2-aud-b に知らせる" });
+  await bSwitch.click();
+  await until(async () => (await bSwitch.getAttribute("aria-checked")) === "false", "外した人のスイッチが切れない");
+  await page.getByRole("button", { name: "閉じる", exact: true }).last().click();
+  await until(async () => (await page.getByLabel(/^通知が届く人：2 人（1 人を外しています）/).count()) > 0, "外したことが投稿画面に出ない");
+  await uxShot(page, "audience-row");
+  await composeBox(page).fill("返信です（b さんには知らせない）");
+  await page.getByText("返信する").last().click();
+  let reply;
+  await until(async () => {
+    [reply] = await query({ kinds: [1], authors: [me.pk] });
+    return !!reply;
+  }, "返信がリレーに届かない", 15_000);
+  const ps = reply.tags.filter((t) => t[0] === "p").map((t) => t[1]);
+  if (!ps.includes(author.pk)) throw new Error("返信先の作者の p タグがない");
+  if (!ps.includes(c.pk)) throw new Error("外していない人の p タグがない");
+  if (ps.includes(b.pk)) throw new Error("外した人の p タグが付いている");
+  if (!reply.tags.some((t) => t[0] === "e" && t[1] === target.id)) throw new Error("返信先の e タグがない");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：本文に貼った npub・nevent・naddr（nostr: なし）は nostr: の形になり、人には p タグ、投稿には q タグが付く（URL の中・壊れたものは触らない）", async () => {
+  const me = user("e2e-ux2-ref-me");
+  const friend = user("e2e-ux2-ref-friend");
+  await profile(friend);
+  const post = await note(friend, "引用される投稿 ux2", 60);
+  const npub = nip19.npubEncode(friend.pk);
+  const nevent = nip19.neventEncode({ id: post.id, author: friend.pk });
+  const naddr = nip19.naddrEncode({ kind: 30023, pubkey: friend.pk, identifier: "ux2-kiji" });
+  // チェックサムの合わない npub（最後の 1 文字を変える）
+  const bad = `${npub.slice(0, -1)}${npub.endsWith("q") ? "p" : "q"}`;
+  const page = await open(me);
+  await goInApp(page, "/compose");
+  await composeBox(page).fill(`こんにちは${npub} さん\n（${nevent}）\n記事 @${naddr}\nURL https://njump.me/${npub}\n壊れた ${bad}`);
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(async () => {
+    [ev] = await query({ kinds: [1], authors: [me.pk] });
+    return !!ev;
+  }, "投稿がリレーに届かない", 15_000);
+  const c = ev.content;
+  if (!c.includes(`こんにちはnostr:${npub} さん`)) throw new Error(`日本語のすぐあとの npub に nostr: が付かない：${c}`);
+  if (!c.includes(`（nostr:${nevent}）`)) throw new Error(`かっこの中の nevent に nostr: が付かない：${c}`);
+  if (!c.includes(`記事 nostr:${naddr}`)) throw new Error(`@naddr が nostr: の形にならない：${c}`);
+  if (!c.includes(`https://njump.me/${npub}`) || c.includes("njump.me/nostr:")) throw new Error(`URL の中の npub を書き換えた：${c}`);
+  if (!c.includes(`壊れた ${bad}`) || c.includes(`nostr:${bad}`)) throw new Error(`壊れた npub に nostr: を付けた：${c}`);
+  if (!ev.tags.some((t) => t[0] === "p" && t[1] === friend.pk)) throw new Error("貼った npub の人に p タグが付かない（通知が届かない）");
+  if (!ev.tags.some((t) => t[0] === "q" && t[1] === post.id)) throw new Error("貼った nevent に q タグが付かない");
+  if (!ev.tags.some((t) => t[0] === "q" && t[1] === `30023:${friend.pk}:ux2-kiji`)) throw new Error("貼った naddr に q タグが付かない");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：秘密鍵（nsec）を投稿・DM に書いて送ろうとすると止めて、わけを出す（送らない・打った文は残る）", async () => {
+  const me = user("e2e-ux2-nsec-me");
+  const friend = user("e2e-ux2-nsec-friend");
+  await profile(friend);
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const page = await open(me);
+  await goInApp(page, "/compose");
+  await composeBox(page).fill(`鍵のメモ ${nsec}`);
+  await page.getByText("のろしを上げる").last().click();
+  await until(() => page.dialogs.some((d) => d.includes("秘密鍵が入っています")), "nsec を書いて投稿しようとしても止めない");
+  await sleep(1500);
+  if ((await query({ kinds: [1], authors: [me.pk] })).length > 0) throw new Error("秘密鍵の入った投稿がリレーに届いた");
+  if (!(await composeBox(page).inputValue()).includes(nsec)) throw new Error("止めたあと、打った文が消えた");
+  // DM でも止める
+  const before = page.dialogs.length;
+  await goInApp(page, `/dm/${friend.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill(`これ ${nsec.toUpperCase()}`);
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => page.dialogs.slice(before).some((d) => d.includes("秘密鍵が入っています")), "DM に nsec を書いて送ろうとしても止めない");
+  await sleep(1500);
+  if ((await query({ kinds: [1059], "#p": [friend.pk] })).length > 0) throw new Error("秘密鍵の入った DM が送られた");
+  if (!(await page.getByLabel("メッセージ", { exact: true }).inputValue()).includes(nsec.toUpperCase())) throw new Error("DM で止めたあと、打った文が消えた");
+  // npub はふつうに送れる（止めすぎない）
+  await page.getByLabel("メッセージ", { exact: true }).fill(`公開鍵は ${nip19.npubEncode(me.pk)} です`);
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(async () => (await query({ kinds: [1059], "#p": [friend.pk] })).length > 0, "npub を書いた DM まで止めた", 15_000);
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：返信の @ の候補は、そのスレッドの人が先頭（フォローしている人より先）", async () => {
+  const me = user("e2e-ux2-men-me");
+  const author = user("e2e-ux2-men-b-author");
+  const inThread = user("e2e-ux2-men-c-thread");
+  const followed = user("e2e-ux2-men-a-follow");
+  await Promise.all([profile(author), profile(inThread), profile(followed)]);
+  await contacts(me, [followed]);
+  const target = await publish(author, { kind: 1, created_at: now() - 60, content: "スレッドです ux2men", tags: [["p", inThread.pk]] });
+  const page = await open(me);
+  await goInApp(page, `/compose?reply=${target.id}`);
+  await until(() => visible(page, "スレッドです ux2men"), "返信先が出ない", 15_000);
+  await sleep(1500);
+  await composeBox(page).fill("@e2e-ux2-men");
+  const picks = page.getByLabel(/^e2e-ux2-men-.* をメンション$/).filter({ visible: true });
+  await until(async () => (await picks.count()) >= 3, "@ の候補が 3 人出ない", 15_000);
+  const labels = await picks.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  if (!labels[0]?.startsWith("e2e-ux2-men-b-author")) throw new Error(`候補の先頭が返信先の人でない：${labels.join(" / ")}`);
+  if (!labels[1]?.startsWith("e2e-ux2-men-c-thread")) throw new Error(`2 番目がスレッドの人でない：${labels.join(" / ")}`);
+  if (labels.findIndex((l) => l?.startsWith("e2e-ux2-men-a-follow")) < 2) throw new Error(`フォローしている人がスレッドの人より先：${labels.join(" / ")}`);
+  await uxShot(page, "mentions");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：Zap の金額の並びを設定で変えると、Zap の画面の札と ⚡ の長押しのメニューに出る", async () => {
+  const me = user("e2e-ux2-zap-me");
+  const friend = user("e2e-ux2-zap-friend");
+  await profile(friend);
+  const post = await note(friend, "Zap の金額の並び ux2", 60);
+  const page = await open(me);
+  await goInApp(page, "/settings?section=wallet");
+  const sixth = page.getByLabel("Zap の金額 6");
+  await until(async () => (await sixth.count()) > 0, "設定に Zap の金額の並びがない");
+  if ((await sixth.inputValue()) !== "21000") throw new Error(`初めの並びの 6 つ目が 21000 でない：${await sixth.inputValue()}`);
+  await sixth.fill("5000");
+  await sixth.press("Enter");
+  await until(() => visible(page, "いまの並び：21・100・210・1,000・2,100・5,000 sats"), "金額の並びが変わらない");
+  // 「既定の金額」の札も同じ並び
+  if ((await page.getByRole("button", { name: "5,000", exact: true }).filter({ visible: true }).count()) === 0) throw new Error("既定の金額の札に、変えた金額が出ない");
+  await uxShot(page, "zap-settings");
+  // Zap の画面の札
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(async () => (await page.getByRole("button", { name: "5,000", exact: true }).filter({ visible: true }).count()) > 0, "Zap の画面に、変えた金額の札が出ない", 15_000);
+  if ((await page.getByRole("button", { name: "21,000", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("外した金額（21,000）が Zap の画面に残っている");
+  await uxShot(page, "zap-screen");
+  // ⚡ の長押しのメニュー（いつもの金額が先頭、並びの金額が続く。長押しだけでは送らない）
+  await goInApp(page, `/thread/${post.id}`);
+  await until(() => visible(page, "Zap の金額の並び ux2"), "投稿の画面に移れない", 15_000);
+  await page.getByLabel(/^Zap 0 sats。長押しで金額を選んで/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(() => visible(page, "5,000 sats"), "⚡ の長押しで金額の並びが出ない");
+  if (!(await visible(page, "いつもの金額"))) throw new Error("⚡ の長押しのメニューに、いつもの金額の印がない");
+  await uxShot(page, "zap-longpress");
+  if (await visible(page, "21,000 sats")) throw new Error("外した金額が ⚡ の長押しのメニューに残っている");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：投稿の「⋯」→「そのほか…」から、その人をフォローでき（kind 3 に入る）、リストに追加も開ける", async () => {
+  const me = user("e2e-ux2-fol-me");
+  const friend = user("e2e-ux2-fol-friend");
+  const other = user("e2e-ux2-fol-other");
+  await Promise.all([profile(friend), profile(other)]);
+  await contacts(me, [other]);
+  const post = await note(friend, "フォローしてね ux2fol", 30);
+  const page = await open(me);
+  await goInApp(page, `/thread/${post.id}`);
+  await until(() => visible(page, "フォローしてね ux2fol"), "投稿の画面に移れない", 15_000);
+  await sleep(1000);
+  await noteMenuItem(page, "e2e-ux2-fol-friend をフォロー", true);
+  await until(async () => {
+    const list = await query({ kinds: [3], authors: [me.pk] });
+    const newest = list.sort((a, b) => b.created_at - a.created_at)[0];
+    return !!newest?.tags.some((t) => t[0] === "p" && t[1] === friend.pk) && newest.tags.some((t) => t[0] === "p" && t[1] === other.pk);
+  }, "メニューからフォローしても、フォロー一覧（kind 3）に入らない（前からフォローしている人が消えた）", 15_000);
+  await until(() => visible(page, "e2e-ux2-fol-friend をフォローしました"), "フォローしたと知らせない");
+  // もう一度開くと「フォローを外す」と「リストに追加…」
+  await sleep(800);
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-ux2-fol-friend のフォローを外す"), "フォローしたあと、メニューが「フォローを外す」にならない");
+  await uxShot(page, "note-more-menu");
+  await page.getByText("リストに追加…", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "e2e-ux2-fol-friend をリストに追加"), "「リストに追加…」でリストのメニューが開かない");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：設定の中を探すと、当たったまとまりが出て、押すとそのまとまりが開く（見つからないときは知らせる）", async () => {
+  const me = user("e2e-ux2-set-me");
+  const page = await open(me);
+  await goInApp(page, "/settings");
+  const box = page.getByLabel("設定をさがす");
+  await until(async () => (await box.count()) > 0, "設定の一覧に検索の欄がない", 15_000);
+  await box.fill("おやすみ");
+  await until(async () => (await page.getByRole("button", { name: "通知の出し方の設定" }).filter({ visible: true }).count()) > 0, "「おやすみ」で「通知の出し方」が出ない");
+  if ((await page.getByRole("button", { name: "見た目の設定" }).filter({ visible: true }).count()) > 0) throw new Error("当たらないまとまりまで出ている");
+  await uxShot(page, "settings-search");
+  // カタカナ・ひらがなのちがいは同じとみる（「ウォレット」を「うぉれっと」で）
+  await box.fill("うぉれっと");
+  await until(async () => (await page.getByRole("button", { name: "ウォレット（NWC）の設定" }).filter({ visible: true }).count()) > 0, "ひらがなで打つとカタカナの設定が見つからない");
+  await box.fill("ぜんぜんあたらないことば");
+  await until(() => visible(page, /に当たる設定は見つかりませんでした/), "見つからないときに知らせない");
+  await box.fill("おやすみ");
+  await page.getByRole("button", { name: "通知の出し方の設定" }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "押してもそのまとまりが開かない");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：文字の大きさ（パソコン・ブラウザ）を「特大」にすると、投稿の本文と投稿画面の文字が大きくなる", async () => {
+  const me = user("e2e-ux2-size-me");
+  const friend = user("e2e-ux2-size-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "文字の大きさの見本ux2", 30);
+  const page = await open(me);
+  await until(() => visible(page, "文字の大きさの見本ux2"), "ホームに投稿が出ない", 15_000);
+  const sizeOf = () =>
+    page.evaluate((t) => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.textContent?.includes(t)) continue;
+        const el = n.parentElement;
+        if (el && el.offsetParent !== null) return parseFloat(getComputedStyle(el).fontSize);
+      }
+      return 0;
+    }, "文字の大きさの見本ux2");
+  const before = await sizeOf();
+  if (!before) throw new Error("本文の文字の大きさを測れない");
+  await goInApp(page, "/settings?section=look");
+  const xl = page.getByRole("radio", { name: "文字の大きさ：特大" });
+  await until(async () => (await xl.count()) > 0, "見た目の設定に文字の大きさがない", 15_000);
+  if ((await page.getByRole("radio", { name: "文字の大きさ：ふつう" }).getAttribute("aria-checked")) !== "true") throw new Error("初めが「ふつう」でない");
+  await xl.click();
+  await until(async () => (await xl.getAttribute("aria-checked")) === "true", "特大を選べない");
+  await uxShot(page, "text-size");
+  await goInApp(page, "/");
+  let after = 0;
+  await until(async () => {
+    after = await sizeOf();
+    return after / before > 1.2 && after / before < 1.3;
+  }, `特大にしても本文が大きくならない（${before}px → ${after}px）`);
+  // 投稿画面の本文の欄も
+  await goInApp(page, "/compose");
+  const field = composeBox(page);
+  await until(async () => (await field.count()) > 0, "投稿画面が開かない");
+  const fieldSize = await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  if (fieldSize < 20) throw new Error(`特大にしても投稿画面の文字が大きくならない（${fieldSize}px）`);
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：投票の選択肢は Enter で次の欄へ（最後なら 1 つ足す）、同じ選択肢があると送れない", async () => {
+  const me = user("e2e-ux2-poll-me");
+  const page = await open(me);
+  await goInApp(page, "/compose");
+  await composeBox(page).fill("どれが好き？ ux2poll");
+  await page.getByRole("button", { name: "投票を作る", exact: true }).filter({ visible: true }).first().click();
+  const opt = (n) => page.getByLabel(`選択肢 ${n}`, { exact: true });
+  await until(async () => (await opt(1).count()) > 0, "投票の欄が開かない");
+  await opt(1).fill("りんご");
+  await opt(1).press("Enter");
+  await until(async () => (await opt(2).evaluate((el) => el === document.activeElement)), "Enter で次の選択肢に移らない");
+  await page.keyboard.type("みかん");
+  await page.keyboard.press("Enter");
+  await until(async () => (await opt(3).count()) > 0, "最後の選択肢で Enter を押しても、選択肢が足されない");
+  await until(async () => (await opt(3).evaluate((el) => el === document.activeElement)), "足した選択肢に移らない");
+  await page.keyboard.type("りんご");
+  await until(() => visible(page, "同じ選択肢がほかにもあります"), "同じ選択肢に印が出ない");
+  await uxShot(page, "poll-dupes");
+  await page.getByText("のろしを上げる").last().click();
+  await until(() => visible(page, "同じ選択肢が 2 つあります。どちらかを変えてください"), "同じ選択肢があっても送ろうとする");
+  await sleep(800);
+  if ((await query({ kinds: [1068], authors: [me.pk] })).length > 0) throw new Error("同じ選択肢のある投票を上げた");
+  await opt(3).fill("ぶどう");
+  await page.getByText("のろしを上げる").last().click();
+  await until(async () => (await query({ kinds: [1068], authors: [me.pk] })).length > 0, "直したあと投票が上がらない", 15_000);
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：投稿画面に本文のリンクのプレビューが出る（設定でオフなら出さない）", async () => {
+  const me = user("e2e-ux2-link-me");
+  const page = await open(me);
+  await page.route("https://ux2-ogp.example.com/**", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "access-control-allow-origin": "*" },
+      body: '<html><head><meta property="og:title" content="のろしの丘の記事 ux2"><meta property="og:site_name" content="丘の新聞"></head><body>x</body></html>',
+    }),
+  );
+  await goInApp(page, "/compose");
+  await composeBox(page).fill("これ読んで https://ux2-ogp.example.com/kiji。");
+  await until(() => visible(page, "のろしの丘の記事 ux2"), "投稿画面にリンクのプレビューが出ない", 15_000);
+  if (!(await visible(page, "丘の新聞"))) throw new Error("プレビューにサイトの名前が出ない");
+  await uxShot(page, "compose-link");
+  // 設定の「リンクのプレビュー」をオフにすると、投稿画面にも出さない
+  await goInApp(page, "/settings?section=display");
+  await page.getByRole("switch", { name: "リンクのプレビュー" }).click();
+  await goInApp(page, "/compose");
+  await composeBox(page).fill("もう一度 https://ux2-ogp.example.com/kiji");
+  await sleep(2500);
+  if (await visible(page, "のろしの丘の記事 ux2")) throw new Error("リンクのプレビューをオフにしても、投稿画面に出る");
+  return page;
+});
+
+test("Amethyst・細かい動き（書く）：下書きは左へはらって消せ、「元に戻す」で戻る", async () => {
+  const me = user("e2e-ux2-draft-me");
+  const page = await open(me);
+  await goInApp(page, "/compose");
+  await composeBox(page).fill("はらって消す下書き ux2");
+  await sleep(800);
+  await goInApp(page, "/drafts");
+  const row = page.getByLabel(/^下書き：はらって消す下書き ux2/).filter({ visible: true }).first();
+  await until(async () => (await row.count()) > 0, "下書きの一覧に出ない", 10_000);
+  const box = await row.boundingBox();
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + box.width - 40 - i * 12, box.y + box.height / 2 + 1);
+  await page.mouse.up();
+  await until(() => visible(page, "下書きを消しました"), "左へはらっても下書きが消えない");
+  await uxShot(page, "draft-undo");
+  await until(async () => (await page.getByLabel(/^下書き：はらって消す下書き ux2/).filter({ visible: true }).count()) === 0, "消したあとも一覧に残る");
+  await page.getByRole("button", { name: "元に戻す" }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel(/^下書き：はらって消す下書き ux2/).filter({ visible: true }).count()) > 0, "「元に戻す」で下書きが戻らない");
+  return page;
+});
+
+// ─── 細かい動き・見る（投稿・一覧・スレッド・写真・DM の見え方） ───────────────
+
+/** いちばん上に見えている、頭が pattern の文（「位置の確認 12」など）。見出しの下に隠れているものは数えない（その点にいちばん上に描かれているか） */
+async function topVisible(page, pattern) {
+  return page.evaluate((src) => {
+    const re = new RegExp(src);
+    const els = [...document.querySelectorAll("div")].filter((d) => re.test(d.textContent ?? "") && d.children.length === 0);
+    const shown = els
+      .map((d) => ({ d, t: d.textContent.match(re)[0], r: d.getBoundingClientRect() }))
+      .filter(({ d, r }) => {
+        if (r.height <= 0 || r.top < 0 || r.bottom > innerHeight) return false;
+        const hit = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + r.height / 2);
+        return !!hit && (hit === d || d.contains(hit) || hit.contains(d));
+      });
+    shown.sort((a, b) => a.r.top - b.r.top);
+    return shown[0]?.t ?? null;
+  }, pattern.source);
+}
+
+test("細かい動き・見る：失敗の知らせに「もう一度」があり、押すと同じ操作をやり直せる。あとから来た知らせでエラーを消さず、積んで出す", async () => {
+  const me = user("e2e-ux1-retry-me");
+  const author = user("e2e-ux1-retry-author");
+  await profile(author);
+  const target = await note(author, "もう一度の確認の投稿です", 60);
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "もう一度の確認の投稿です"), "投稿が出ない", 15_000);
+  // はじめの 1 回だけ、署名を失敗させる（拡張機能が断ったときのまね）
+  await page.evaluate(() => {
+    const orig = window.nostr.signEvent;
+    let n = 0;
+    window.nostr.signEvent = (e) => (n++ === 0 ? Promise.reject(new Error("テストの失敗：署名できませんでした")) : orig(e));
+  });
+  await noteMenuItem(page, "ブックマーク");
+  await until(() => visible(page, /テストの失敗/), "署名が失敗しても、知らせが出ない");
+  const retry = page.getByRole("button", { name: "もう一度", exact: true }).filter({ visible: true });
+  await until(async () => (await retry.count()) > 0, "失敗の知らせに「もう一度」がない");
+  // あとから来たふつうの知らせで、エラーの知らせを消さない（積んで出す）
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  await page.getByText("共有・コピー", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("本文をコピー", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "本文をコピーしました"), "コピーの知らせが出ない");
+  if (!(await visible(page, /テストの失敗/))) throw new Error("あとから来た知らせで、エラーの知らせが消えた");
+  await shotIf(page, "ux1-toasts");
+  await retry.first().click();
+  await until(() => visible(page, "ブックマークしました"), "「もう一度」で、ブックマークし直せない");
+  await until(
+    async () => (await query({ kinds: [10003], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === target.id)),
+    "やり直したブックマークがリレーに届かない",
+  );
+  return page;
+});
+
+test("細かい動き・見る：「もっと見る」・閲覧注意を開いたまま、下まで読んで戻っても閉じない。「閉じる」はその投稿の頭へ戻ってからたたむ", async () => {
+  const me = user("e2e-ux1-expand-me");
+  const author = user("e2e-ux1-expand-author");
+  await profile(author);
+  await contacts(me, [author]);
+  for (let i = 0; i < 16; i++) await note(author, `うめる投稿 ${i} ` + "つづきの文です。".repeat(3), 600 + i * 30);
+  const lines = Array.from({ length: 40 }, (_, i) => `${i + 1} 行目のながい文です`).join("\n");
+  await publish(author, { kind: 1, created_at: now() - 120, content: "閲覧注意の中身のひみつ", tags: [["content-warning", "ネタバレ"]] });
+  await note(author, `はじまりの行です\n${lines}\nおわりの行です`, 60);
+  // 長い投稿の上にも投稿がある（いちばん上の投稿でなくても、頭へ戻る）
+  await note(author, "いちばん新しい短い投稿", 30);
+  const page = await open(me);
+  await until(() => visible(page, "はじまりの行です"), "長い投稿が出ない", 15_000);
+  if (await visible(page, "おわりの行です")) throw new Error("長い投稿がはじめから開いている");
+  await page.getByLabel("続きを読む", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "おわりの行です"), "「もっと見る」で開かない");
+  await page.getByLabel(/^閲覧注意：ネタバレ。タップで表示/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "閲覧注意の中身のひみつ"), "閲覧注意を開けない");
+  // 下まで読んで（行が使い回される）、先頭へ戻る
+  await page.mouse.move(195, 500);
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.wheel(0, 900);
+    await sleep(250);
+  }
+  await until(() => visible(page, /うめる投稿 1[0-5]/), "下まで読めない");
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, -900);
+    await sleep(200);
+  }
+  await until(() => visible(page, "はじまりの行です"), "先頭へ戻れない");
+  await sleep(600);
+  if (!(await visible(page, "おわりの行です"))) throw new Error("下まで読んで戻ったら、「もっと見る」で開いた投稿が閉じていた");
+  if (!(await visible(page, "閲覧注意の中身のひみつ"))) throw new Error("下まで読んで戻ったら、閲覧注意が閉じていた");
+  await shotIf(page, "ux1-expanded");
+  // 長い投稿の下のほうで「閉じる」：投稿の頭まで戻ってからたたむ（下の投稿へ飛ばない）
+  const fold = page.getByLabel("たたむ", { exact: true }).filter({ visible: true }).first();
+  await fold.scrollIntoViewIfNeeded();
+  await sleep(400);
+  const headY = () =>
+    page.evaluate(() => [...document.querySelectorAll("div")].find((d) => (d.textContent ?? "").startsWith("はじまりの行です") && d.children.length === 0)?.getBoundingClientRect().top ?? null);
+  const before = await headY();
+  if (before === null || before > 0) throw new Error(`「閉じる」が見えるところで、投稿の頭が画面の中に残っている（確認のしかたを直す：${before}）`);
+  await fold.click();
+  await until(async () => {
+    const y = await headY();
+    return y !== null && y >= -2 && y < 844 * 0.6;
+  }, "「閉じる」で、投稿の頭まで戻らない");
+  if (await visible(page, "おわりの行です")) throw new Error("「閉じる」でたたまれない");
+  return page;
+});
+
+test("細かい動き・見る：読めない画像は、予備の URL（imeta の fallback）と、自分の Blossom サーバーのハッシュ（x）の順に試して出す", async () => {
+  const me = user("e2e-ux1-fallback-me");
+  const author = user("e2e-ux1-fallback-author");
+  await profile(author);
+  const missingA = `${BASE}/e2e-missing/a.png`;
+  const backup = `${BASE}/e2e/icon-192.png`;
+  const a = await publish(author, {
+    kind: 1,
+    created_at: now() - 120,
+    content: `予備の URL の写真 ${missingA}`,
+    tags: [["imeta", `url ${missingA}`, "m image/png", `fallback ${backup}`]],
+  });
+  // ハッシュ（x）だけがあり、自分の Blossom サーバー（kind 10063）に同じ中身が置いてある
+  const bytes = fs.readFileSync(path.join(ROOT, "assets/icon/icon-512.png"));
+  const hash = bytesToHex(sha256(new Uint8Array(bytes)));
+  blobs.set(hash, bytes);
+  await publish(me, { kind: 10063, tags: [["server", `${BASE}/blossom`]] });
+  const missingB = `${BASE}/e2e-missing/b.png`;
+  const b = await publish(author, {
+    kind: 1,
+    created_at: now() - 60,
+    content: `ハッシュの写真 ${missingB}`,
+    tags: [["imeta", `url ${missingB}`, "m image/png", `x ${hash}`]],
+  });
+  const page = await open(me);
+  const loaded = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].some((i) => i.complete && i.naturalWidth > 0), sel);
+  await page.goto(`${BASE}/thread/${a.id}`);
+  await until(() => loaded(`img[src="${backup}"]`), "元の URL が読めないとき、予備の URL（fallback）の画像が出ない", 15_000);
+  if (await visible(page, /画像を読み込めませんでした/)) throw new Error("予備の URL で出せたのに「読み込めませんでした」が出ている");
+  await page.goto(`${BASE}/thread/${b.id}`);
+  await until(() => loaded(`img[src^="${BASE}/blossom/${hash}"]`), "元の URL が読めないとき、自分の Blossom サーバーのハッシュの画像が出ない", 15_000);
+  return page;
+});
+
+test("細かい動き・見る：ホームのフィードを切り替えて戻ると、読んでいた位置に戻る。下まで読むと「先頭へ戻る」が出て、ホームのタブをもう一度押しても先頭へ", async () => {
+  const me = user("e2e-ux1-pos-me");
+  const friend = user("e2e-ux1-pos-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  for (let i = 0; i < 30; i++) await note(friend, `位置の確認 ${i} ` + "長めの本文です。".repeat(1 + (i % 3)), 60 * (31 - i));
+  const page = await open(me);
+  await until(() => visible(page, /^位置の確認 29/), "投稿が出ない", 15_000);
+  await page.mouse.move(195, 500);
+  await page.mouse.wheel(0, 1800);
+  await sleep(1200);
+  const before = await topVisible(page, /^位置の確認 \d+/);
+  if (!before || before === "位置の確認 29") throw new Error(`下へ読めていない（${before}）`);
+  // 下まで読むと、左下に「先頭へ戻る」
+  await until(async () => (await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).count()) > 0, "下まで読んでも「先頭へ戻る」が出ない");
+  // 日本語のフィードへ切り替えて、フォローへ戻る
+  await page.getByRole("tab", { name: "日本語", exact: true }).click();
+  await sleep(1500);
+  await page.getByRole("tab", { name: "フォロー", exact: true }).click();
+  await until(async () => {
+    const top = await topVisible(page, /^位置の確認 \d+/);
+    if (!top) return false;
+    const n = Number(top.split(" ")[1]);
+    return Math.abs(n - Number(before.split(" ")[1])) <= 2;
+  }, `フィードを切り替えて戻っても、読んでいた位置（${before}）に戻らない`, 15_000);
+  // 「先頭へ戻る」で先頭へ
+  await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29", "「先頭へ戻る」で先頭へ戻らない");
+  // ホームのタブをもう一度押しても、先頭へ（先頭へ戻る動きが終わってから読み進める）
+  await sleep(1200);
+  await page.mouse.move(195, 500);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 600);
+    await sleep(300);
+  }
+  await sleep(800);
+  if ((await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29") throw new Error("下へ読めていない");
+  await page.getByRole("tab", { name: "ホーム", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await topVisible(page, /^位置の確認 \d+/)) === "位置の確認 29", "ホームのタブをもう一度押しても、先頭へ戻らない");
+  // 重ねて開いた画面（その人のプロフィール）でも、下まで読むと「先頭へ戻る」
+  await page.goto(`${BASE}/user/${friend.pk}`);
+  await until(() => visible(page, /^位置の確認 29/), "プロフィールに投稿が出ない", 15_000);
+  await page.mouse.move(195, 600);
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, 900);
+    await sleep(300);
+  }
+  await until(async () => (await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).count()) > 0, "プロフィールで下まで読んでも「先頭へ戻る」が出ない");
+  await shotIf(page, "ux1-scrolltop");
+  return page;
+});
+
+test("細かい動き・見る：スレッドの返信のかたまりをたたむ・開く（＋N 件の返信）、深い返信にも線、主役の数（リポスト 1）を押すと反応した人のそのタブ", async () => {
+  const me = user("e2e-ux1-thread-me");
+  const [author, a, b, c] = ["e2e-ux1-thread-author", "e2e-ux1-thread-a", "e2e-ux1-thread-b", "e2e-ux1-thread-c"].map(user);
+  for (const p of [author, a, b, c]) await profile(p);
+  const root = await note(author, "スレッドの元の投稿です", 600);
+  const reply = (u, parent, text, ago) =>
+    publish(u, {
+      kind: 1,
+      created_at: now() - ago,
+      content: text,
+      tags: [["e", root.id, "", "root"], ...(parent.id === root.id ? [] : [["e", parent.id, "", "reply"]]), ["p", parent.pubkey]],
+    });
+  const r1 = await reply(a, root, "かたまりの頭の返信", 500);
+  const r1a = await reply(b, r1, "たたまれる返信その一", 400);
+  await reply(c, r1, "たたまれる返信その二", 350);
+  // 深い返信（4 段より下）
+  let parent = r1a;
+  for (let d = 0; d < 4; d++) parent = await reply(d % 2 ? b : c, parent, `深い返信 ${d + 3} 段目`, 300 - d * 10);
+  await reply(c, root, "べつの返信", 200);
+  await publish(b, { kind: 6, content: "", tags: [["e", root.id], ["p", author.pk]] });
+  await publish(c, { kind: 7, content: "+", tags: [["e", root.id], ["p", author.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "たたまれる返信その二"), "返信が出ない", 15_000);
+  await until(() => visible(page, "深い返信 6 段目"), "深い返信が出ない");
+  // 深い返信の左には、深さの数だけ線が並ぶ（4 段より深くても見分けられる）
+  const lines = await page.evaluate(() => {
+    const el = [...document.querySelectorAll("div")].find((d) => d.textContent === "深い返信 6 段目" && d.children.length === 0);
+    let row = el;
+    // 行の入れもの（字下げの付いたもの）まで上がる
+    while (row && !(parseFloat(getComputedStyle(row).paddingLeft) > 30)) row = row.parentElement;
+    if (!row) return 0;
+    return [...row.children].filter((ch) => getComputedStyle(ch).position === "absolute" && ch.getBoundingClientRect().width <= 3 && ch.getBoundingClientRect().height > 20).length;
+  });
+  if (lines < 5) throw new Error(`深い返信の左の線が深さの数だけない（${lines} 本）`);
+  await shotIf(page, "ux1-thread");
+  await page.getByRole("button", { name: /^返信 \d+ 件をたたむ$/ }).filter({ visible: true }).first().click();
+  await page.mouse.move(2, 420);
+  await until(async () => !(await visible(page, "たたまれる返信その二")), "たたんでも返信が隠れない");
+  if (!(await visible(page, "かたまりの頭の返信"))) throw new Error("たたんだ返信そのものまで隠れた");
+  if (!(await visible(page, "べつの返信"))) throw new Error("ほかのかたまりの返信まで隠れた");
+  const open7 = page.getByRole("button", { name: /^\d+ 件の返信を開く$/ }).filter({ visible: true }).first();
+  if (!/＋\d+ 件の返信/.test((await open7.textContent()) ?? "")) throw new Error("たたんだところに「＋N 件の返信」が出ない");
+  await open7.click();
+  await until(() => visible(page, "たたまれる返信その二"), "「＋N 件の返信」で開かない");
+  await page.getByRole("button", { name: /^返信 \d+ 件をたたむ$/ }).filter({ visible: true }).first().click();
+  // たたんで行が縮むと、マウスの下に名前が来てプロフィールのカードが出ることがある（パソコン）。マウスをよける
+  await page.mouse.move(2, 420);
+  await sleep(600);
+  await shotIf(page, "ux1-thread-folded");
+  await page.getByRole("button", { name: /^\d+ 件の返信を開く$/ }).filter({ visible: true }).first().click();
+  await page.mouse.move(195, 300);
+  await page.mouse.wheel(0, -3000);
+  await sleep(500);
+  // 主役の数の並びを押すと、反応した人の画面のそのタブ
+  await until(async () => (await page.getByRole("link", { name: /^リポスト 1。/ }).count()) > 0, "主役の数の並びに「リポスト 1」が出ない");
+  await page.getByRole("link", { name: /^リポスト 1。/ }).first().click();
+  await until(() => page.url().includes(`/reactions/${root.id}`) && page.url().includes("tab=repost"), "「リポスト 1」を押しても、反応した人のリポストのタブが開かない");
+  await until(() => visible(page, "e2e-ux1-thread-b"), "リポストのタブに、リポストした人が出ない");
+  if (await visible(page, "e2e-ux1-thread-c")) throw new Error("リポストのタブに、いいねした人が出ている（はじめのタブがいいねのまま）");
+  return page;
+});
+
+test("細かい動き・見る：数が変わると数の字が入れ替わる動き。時刻を押すと正確な日時、去年より前の投稿は年も出す", async () => {
+  const me = user("e2e-ux1-count-me");
+  const author = user("e2e-ux1-count-author");
+  const fan = user("e2e-ux1-count-fan");
+  await Promise.all([profile(author), profile(fan)]);
+  const target = await note(author, "数が変わる投稿です", 120);
+  await publish(fan, { kind: 7, content: "+", tags: [["e", target.id], ["p", author.pk]] });
+  const old = await note(author, "去年より前の投稿です", 400 * 86400);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const react = page.getByLabel(/^リアクション 1件/).filter({ visible: true }).first();
+  await until(async () => (await react.count()) > 0, "リアクションの数が出ない", 15_000);
+  await page.evaluate(() => {
+    window.__rolled = 0;
+    const hit = (n) => n.nodeType === 1 && (n.matches?.('[data-testid="rolling-count"]') || n.querySelector?.('[data-testid="rolling-count"]'));
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        if (m.type === "attributes" && hit(m.target)) window.__rolled++;
+        for (const n of m.addedNodes) if (hit(n)) window.__rolled++;
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-testid"] });
+  });
+  // ＋ の長押しで ❤️ を送る → 数が 1 → 2 に変わり、数の字が入れ替わる
+  await react.click({ delay: 800 });
+  await until(async () => (await page.getByLabel(/^リアクション 2件/).count()) > 0, "長押しで送っても、数が 2 にならない");
+  await until(() => page.evaluate(() => window.__rolled > 0), "数が変わっても、数の字が入れ替わる動きがない");
+  // 時刻：去年より前は年も出し、押すと正確な日時
+  await page.goto(`${BASE}/user/${author.pk}`);
+  await until(() => visible(page, "去年より前の投稿です"), "古い投稿が出ない", 15_000);
+  const full = await page.evaluate((at) => {
+    const d = new Date(at * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return { rel: `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`, full: `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` };
+  }, old.created_at);
+  await until(() => visible(page, full.rel), `去年より前の投稿の時刻に年が出ない（${full.rel}）`);
+  await page.getByText(full.rel, { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, full.full), `時刻を押しても、正確な日時（${full.full}）にならない`);
+  await shotIf(page, "ux1-time");
+  if (!page.url().includes(`/user/${author.pk}`)) throw new Error("時刻を押したら、投稿が開いた（時刻だけを変えるはず）");
+  return page;
+});
+
+test("細かい動き・見る：写真の全画面で、写真を押すと上下のボタンを隠す・出す、説明（ALT）を下に出す、画像をコピー", async () => {
+  const me = user("e2e-ux1-viewer-me");
+  const author = user("e2e-ux1-viewer-author");
+  await profile(author);
+  const url = `${BASE}/e2e/icon-512.png`;
+  const target = await publish(author, { kind: 1, created_at: now() - 60, content: `夕焼けの写真 ${url}`, tags: [["imeta", `url ${url}`, "m image/png", "alt 丘の上の夕焼け"]] });
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await page.getByLabel(/^画像：丘の上の夕焼け/).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("画像の説明：丘の上の夕焼け").count()) > 0, "全画面に説明（ALT）が出ない");
+  const chrome = () =>
+    page.evaluate(() => {
+      const b = [...document.querySelectorAll('[aria-label="閉じる"]')].pop();
+      let o = 1;
+      for (let el = b; el; el = el.parentElement) o *= Number(getComputedStyle(el).opacity);
+      return o;
+    });
+  await sleep(600);
+  if ((await chrome()) < 0.9) throw new Error("開いたときに上下のボタンが見えていない");
+  const vp = page.viewportSize();
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  await shotIf(page, "ux1-viewer");
+  await until(async () => (await chrome()) < 0.1, "写真を押しても、上下のボタンが隠れない", 3000);
+  await shotIf(page, "ux1-viewer-bare");
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  await until(async () => (await chrome()) > 0.9, "もう一度押しても、上下のボタンが出ない", 3000);
+  await page.getByLabel("画像をコピー（長押しで URL をコピー）").click();
+  await until(() => visible(page, "画像をコピーしました"), "画像をコピーできない");
+  const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
+  if (!types.includes("image/png")) throw new Error(`クリップボードに画像が入っていない（${types.join(",")}）`);
+  return page;
+});
+
+test("細かい動き・見る：DM の絵文字だけのメッセージは吹き出しなしで大きく出る。書きかけの下書きは DM の一覧に「下書き：…」", async () => {
+  const me = user("e2e-ux1-dm-me");
+  const friend = user("e2e-ux1-dm-friend");
+  await profile(friend);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "ふつうの文です"));
+  await sleep(1100);
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "🎉"));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "ふつうの文です"), "DM が出ない", 15_000);
+  const jumbo = page.getByTestId("dm-jumbo").filter({ visible: true });
+  await until(async () => (await jumbo.count()) > 0, "絵文字だけのメッセージが大きく出ない");
+  const size = await jumbo.first().evaluate((el) => parseFloat(getComputedStyle(el.querySelector("div") ?? el).fontSize));
+  if (!(size >= 40)) throw new Error(`絵文字だけのメッセージの字が大きくない（${size}px）`);
+  const bg = await jumbo.first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) throw new Error(`絵文字だけのメッセージに吹き出しの地がある（${bg}）`);
+  await shotIf(page, "ux1-dm-jumbo");
+  // 書きかけて一覧へ戻ると「下書き：…」
+  await page.getByLabel("メッセージ", { exact: true }).fill("書きかけのことばです");
+  await sleep(600);
+  await goInApp(page, "/dm");
+  await until(() => visible(page, "下書き："), "DM の一覧に「下書き：」が出ない");
+  await until(() => visible(page, /書きかけのことばです/), "DM の一覧に下書きの文が出ない");
+  await shotIf(page, "ux1-dm-draft");
+  return page;
+});
+
+test("細かい動き・見る：投稿の請求書のカードに期限（あと何分・期限切れ）、コピー・QR コード。期限切れは払えない", async () => {
+  const me = user("e2e-ux1-invoice-me");
+  const author = user("e2e-ux1-invoice-author");
+  await profile(author);
+  const fresh = fakeBolt11(500, now() - 60);
+  const stale = fakeBolt11(2100, now() - 7200);
+  const target = await note(author, `払ってください ${fresh}\n古い請求書 lightning:${stale}`, 30);
+  const page = await open(me);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, /^あと \d+ 分$/), "請求書に期限（あと何分）が出ない", 15_000);
+  await until(() => visible(page, "期限切れ"), "期限の過ぎた請求書に「期限切れ」が出ない");
+  await shotIf(page, "ux1-invoice");
+  if (!(await page.getByRole("button", { name: "期限切れ" }).first().isDisabled().catch(() => false))) {
+    const aria = await page.getByRole("button", { name: "期限切れ" }).first().getAttribute("aria-disabled");
+    if (aria !== "true") throw new Error("期限切れの請求書の「払う」が押せる");
+  }
+  await page.getByLabel("請求書をコピー").filter({ visible: true }).first().click();
+  await until(async () => (await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")) === fresh, "請求書をコピーできない");
+  await page.getByLabel("請求書の QR コードを出す").filter({ visible: true }).first().click();
+  await until(() => visible(page, "500 sats の請求書"), "QR コードのシートが開かない");
+  return page;
+});
+
+test("細かい動き・見る：パソコンで名前・アイコンにマウスを乗せると小さなプロフィールのカード、離れると消える。アイコンだけのボタンに説明（title）", async () => {
+  const me = user("e2e-ux1-hover-me");
+  const friend = user("e2e-ux1-hover-friend");
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "e2e-ux1-hover-friend", about: "丘の上でのろしを上げています" }) });
+  await contacts(me, [friend]);
+  await note(friend, "マウスを乗せる確認の投稿", 60);
+  const page = await open(me, { width: 1280, height: 820 });
+  await until(() => visible(page, "マウスを乗せる確認の投稿"), "投稿が出ない", 15_000);
+  const name = page.getByRole("link", { name: "e2e-ux1-hover-friend", exact: true }).filter({ visible: true }).first();
+  await name.hover();
+  const card = page.getByTestId("hover-profile-card");
+  await until(async () => (await card.filter({ visible: true }).count()) > 0, "名前にマウスを乗せても、プロフィールのカードが出ない");
+  if (!(await card.first().textContent()).includes("丘の上でのろしを上げています")) throw new Error("カードに自己紹介が出ない");
+  if ((await card.first().getByRole("button", { name: /にメッセージ$/ }).count()) === 0) throw new Error("カードにメッセージのボタンがない");
+  await shotIf(page, "ux1-hovercard");
+  await page.mouse.move(1270, 810);
+  await until(async () => (await card.filter({ visible: true }).count()) === 0, "マウスを離しても、カードが消えない");
+  // アイコンだけのボタン（投稿の「その他の操作」）に乗せると、説明が title に入る
+  const more = page.getByLabel("その他の操作").filter({ visible: true }).first();
+  await more.hover();
+  await until(async () => (await more.getAttribute("title")) === "その他の操作", "アイコンだけのボタンに説明（title）が付かない");
   return page;
 });
 
@@ -6148,6 +9468,42 @@ if (process.env.TOUR) {
           await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}-${name}.png`) });
         }
       }
+    }
+    // Amethyst・動画と写真（TOUR_MEDIA=1 のとき）：ライブ配信の画面とチャット、動画・写真の投稿、お絵かき
+    if (process.env.TOUR_MEDIA) {
+      await publish(friend, { kind: 30311, content: "", tags: [["d", "tour"], ["title", "丘の上から雑談配信"], ["summary", "ノードを立てながら、ゆるく話します"], ["status", "live"], ["streaming", "https://example.com/live.m3u8"], ["image", "https://example.com/x.png"], ["current_participants", "12"], ["p", friend.pk, "", "host"]] });
+      const coord = `30311:${friend.pk}:tour`;
+      for (const [u, text, ago] of [[others[0], "こんばんは！", 50], [others[1], "音きこえてます 🔥", 40], [friend, "ありがとう〜 今日はノードの話をします", 30], [others[2], "楽しみ", 20]])
+        await publish(u, { kind: 1311, created_at: now() - ago, content: text, tags: [["a", coord, "", "root"]] });
+      const clip = `${BASE}/e2e-media/clip.webm`;
+      const v = await publish(friend, { kind: 21, created_at: now() - 10, content: "夕方の丘で撮りました", tags: [["title", "夕焼けの丘"], ["imeta", `url ${clip}`, "m video/webm", "dim 160x90", `image ${BASE}/e2e/noroshi-art.png`, "duration 75"]] });
+      await publish(friend, { kind: 34236, created_at: now() - 8, content: "縦の動画", tags: [["d", "s"], ["title", "けむりの縦の動画"], ["imeta", `url ${clip}`, "m video/webm", "dim 90x160", `image ${BASE}/e2e/icon-512.png`, "duration 12"]] });
+      await publish(friend, { kind: 20, created_at: now() - 5, content: "丘の上の写真です #のろし", tags: [["imeta", `url ${BASE}/e2e/noroshi-art.png`, "m image/png", "dim 1024x1024"], ["t", "のろし"]] });
+      await page.goto(`${BASE}/stream/${nip19.naddrEncode({ kind: 30311, pubkey: friend.pk, identifier: "tour" })}`);
+      await sleep(3000);
+      await page.screenshot({ path: path.join(dir, "media-stream.png") });
+      await page.goto(`${BASE}/thread/${v.id}`);
+      await sleep(2500);
+      await page.screenshot({ path: path.join(dir, "media-video-thread.png") });
+      await page.goto(BASE);
+      await sleep(3000);
+      await page.screenshot({ path: path.join(dir, "media-home.png") });
+      await page.mouse.move(195, 500);
+      await page.mouse.wheel(0, 600);
+      await sleep(800);
+      await page.screenshot({ path: path.join(dir, "media-home-2.png") });
+      await page.goto(`${BASE}/compose`);
+      await sleep(1500);
+      await composeTool(page, "お絵かき");
+      await sleep(800);
+      await sleep(700);
+      const paperBox = await page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first().boundingBox();
+      await page.mouse.move(paperBox.x + 40, paperBox.y + 60);
+      await page.mouse.down();
+      for (let i = 1; i <= 30; i++) await page.mouse.move(paperBox.x + 40 + i * (paperBox.width - 80) / 30, paperBox.y + 60 + Math.sin(i / 4) * 40);
+      await page.mouse.up();
+      await sleep(500);
+      await page.screenshot({ path: path.join(dir, "media-draw.png") });
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

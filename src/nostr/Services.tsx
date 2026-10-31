@@ -11,9 +11,9 @@ import { usePrefs } from "@/lib/prefs";
 import { startDiagnostics } from "./diagnostics";
 import { startScheduler } from "./schedule";
 import { useAccount, useAccounts, useCanSign } from "./account";
-import { refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
+import { catchUpAlerts, refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
-import { resumeDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
+import { catchUpDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
@@ -31,6 +31,12 @@ import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
 import { onSignerAuthUrl } from "./nip46";
+// Amethyst・リスト：ミュート一覧（kind 10000）をそろえる・一覧の非公開の項目・人のリスト（kind 30000）
+import { startMuteSync } from "./muteSync";
+import { signerReadyForPrivateTags } from "./privateTags";
+import { startPeopleLists, stopPeopleLists } from "./peopleLists";
+// Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
+import { setMyFollows } from "./myFollows";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
@@ -68,6 +74,9 @@ export function Services() {
       live = false;
     };
   }, [relayMode, appRelays, relayList, useNip65, me]);
+
+  // ミュート一覧（kind 10000）の持ち主（そろえる設定・前に見た一覧はアカウントごと。muteSync.ts）。届いた一覧を入れるより先に
+  useEffect(() => startMuteSync(me ?? null), [me]);
 
   // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする（署名を確かめてから）
   useEffect(() => {
@@ -119,6 +128,9 @@ export function Services() {
   const follows = useFollows();
   // 通知を「フォローしている人だけ」にしたとき、音を鳴らすかを決めるのに使う
   useEffect(() => setAlertFollows(follows), [follows]);
+  // 投稿の「⋯」→「そのほか…」のフォローする・外す（フックを使えないところから読む。myFollows.ts）
+  const myContactsEvent = useNDKSessionEvent(NDKKind.Contacts);
+  useEffect(() => setMyFollows(follows, me ? myContactsEvent : undefined), [follows, myContactsEvent, me]);
   useEffect(() => {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);
@@ -171,6 +183,13 @@ export function Services() {
     return () => stopLists();
   }, [me]);
 
+  // 人のリスト（NIP-51 kind 30000）：作る・名前を変える・人を足す（peopleLists.ts）
+  useEffect(() => {
+    if (!me) return;
+    startPeopleLists(me);
+    return () => stopPeopleLists();
+  }, [me]);
+
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {
     if (!me) return;
@@ -189,6 +208,7 @@ export function Services() {
   useEffect(() => {
     signerReadyForDms();
     signerReadyForStories();
+    signerReadyForPrivateTags();
   }, [signers, me]);
 
   useEffect(() => listenForTaps(), []);
@@ -221,8 +241,8 @@ export function Services() {
     if (me && canSign) void loadWallet();
   }, [me, canSign]);
 
-  // 裏から戻ったら、通知と DM の購読を作り直す（iPhone は裏にいる間に接続が切れ、
-  // NDK はつなぎ直しても購読を送り直さないので、戻ったあとの通知・DM が届かなくなる）
+  // 裏から戻ったら、通知と DM を新しい分だけ聞き直す（iPhone は裏にいる間に接続が切れることがある。
+  // 切れたリレーは、つながったときに reconnect.ts がそのリレーにだけ送り直す。ここでは切れずに残った接続の分を追いつく）
   useEffect(() => {
     let hiddenAt = 0;
     const RESUME_DM_DELAY_MS = 900;
@@ -233,10 +253,10 @@ export function Services() {
       }
       if (hiddenAt && Date.now() - hiddenAt > 20_000) {
         markResumed();
-        refreshAlerts();
+        catchUpAlerts();
         // DM は少しあとで（戻った直後はタイムラインの読み直しと重なる。DM の封筒の復号・署名の確かめは重く、
         // iPhone・Android では画面が引っかかっていた）
-        setTimeout(resumeDms, RESUME_DM_DELAY_MS);
+        setTimeout(catchUpDms, RESUME_DM_DELAY_MS);
       }
       hiddenAt = 0;
     });

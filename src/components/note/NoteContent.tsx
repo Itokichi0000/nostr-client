@@ -11,8 +11,6 @@ import {
   firstLink,
   invoiceMsat,
   invoiceSats,
-  parseContent,
-  toBlocks,
   truncateBlocks,
   type Block,
   type InlineSegment,
@@ -23,13 +21,15 @@ import { feedback } from "@/lib/feedback";
 import { watchPreview, type LinkPreview } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { hostLabel } from "@/lib/urlParts";
-import { payInvoice } from "@/nostr/wallet";
+import { hasWallet, payInvoice } from "@/nostr/wallet";
+// ウォレット（NWC）をつないでいないときは、ウォレットのアプリで払う（Amethyst・お金）
+import { openPayElsewhere } from "@/components/zap/payElsewhere";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow, useNow } from "@/lib/clock";
 import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
@@ -38,10 +38,24 @@ import { Gallery } from "./Gallery";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { blocksOf, truncatedOf } from "@/lib/parseCache";
 import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
 import { Tanzaku, VerticalBody } from "./Vertical";
+import { useEditedView } from "@/nostr/edits";
+import { isTextKind, KindCard, wantsKindCard } from "./KindCards";
+import { KindMedia } from "../media/KindMedia";
+import { isPictureKind, isVideoKind, withoutKindMedia } from "@/nostr/mediaPosts";
+import { isCardKind, KindContent, type RenderBody } from "./RichKindCards";
+// 細かい動き：「もっと見る」・閲覧注意を開いた状態を投稿ごとに覚える／たたむときは投稿の頭へ戻る
+import { isExpanded, isRevealed, rememberExpanded, rememberRevealed } from "@/lib/noteMemory";
+import { useRevealTop } from "./listScroll";
+// 細かい動き：請求書の期限（あと何分・期限切れ）・コピー・QR コード
+import { expiryLabel, invoiceExpiresAt } from "@/lib/invoiceExpiry";
+import { copyInvoice } from "@/components/zap/ZapInvoices";
+import { openSheet } from "../overlay/ActionSheet";
+import { QrCode } from "../QrCode";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -91,6 +105,8 @@ export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: To
 export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth: number; refId?: string; onLongPress?: () => void }) {
   const note = useNote(id, refId);
   const now = useNow();
+  // 書き直し（kind 1010）があれば、いちばん新しい版の中身で出す（nostr/edits.ts）
+  const edited = useEditedView(note).view;
   if (depth >= 1) {
     // 引用の中の引用は、中身まで出さずに小さな入り口だけにする
     return (
@@ -120,7 +136,8 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
       {note ? (
         <>
           <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} now={now} />
-          <NoteContent event={note} depth={depth + 1} collapse />
+          {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
+          {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
         </>
       ) : (
         <View className="flex-row items-center gap-[6px]">
@@ -153,6 +170,8 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
 function inAppRoute(kind: number | undefined, naddr: string): string | null {
   if (kind === NDKKind.Article) return `/article/${naddr}`;
   if (kind === 34550) return `/community/${naddr}`;
+  // 絵文字パック（NIP-30 kind 30030）
+  if (kind === 30030) return `/emoji-pack/${naddr}`;
   return null;
 }
 
@@ -162,6 +181,8 @@ export function AddressCard({ naddr, onLongPress }: { naddr: string; onLongPress
   const kind = addressKind(naddr);
   if (event && kind === 30311) return <LiveCard event={event} />;
   if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
+  // Wiki・知らない種類（alt の文と、ほかのアプリで開く入り口。KindCards.tsx）
+  if (event && wantsKindCard(kind)) return <KindCard event={event} compact />;
   return <PlainAddressCard naddr={naddr} event={event} onLongPress={onLongPress} />;
 }
 
@@ -279,28 +300,86 @@ function InvoiceCard({ pr }: { pr: string }) {
       },
     ]);
   };
+  // つないだウォレットがなければ、ウォレットのアプリ・コピー・QR コードで払う
+  const payOrElsewhere = () => void hasWallet().then((ok) => (ok ? pay() : openPayElsewhere(pr, msat)));
+  // 期限（あと何分・期限切れ）。切れた請求書は払えない
+  const now = useMinuteNow();
+  const expiresAt = invoiceExpiresAt(pr);
+  const expiry = expiresAt !== undefined ? expiryLabel(expiresAt, now) : null;
+  const expired = !!expiry?.expired && state !== "paid";
+  const showQr = () => {
+    feedback.tap();
+    openSheet({
+      title: sats !== undefined ? `${formatNumber(sats)} sats の請求書` : "ライトニングの請求書",
+      header: (
+        <View className="items-center gap-[6px] pb-[6px]">
+          <QrCode value={`lightning:${pr.toLowerCase()}`} size={196} />
+          <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
+            ほかの端末のウォレットで読み取って払えます{expiry ? `（${expiry.text}）` : ""}
+          </Txt>
+        </View>
+      ),
+      items: [{ label: "請求書をコピー", icon: "copy", onPress: () => void copyInvoice(pr) }],
+    });
+  };
   return (
-    <View className="flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[12px]">
-      <Icon name="zap-filled" size={24} tone="accent" />
-      <View className="flex-1 gap-[2px]">
-        <Txt tone="sub" className="text-[11px]">
-          ライトニングの請求書
-        </Txt>
-        <Txt
-          round
-          tone="accent"
-          className="text-[26px]"
-          style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 }}
-        >
-          {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
-        </Txt>
+    <View className="gap-[8px] rounded-[14px] bg-soft px-[12px] py-[12px]">
+      <View className="flex-row items-center gap-[10px]">
+        <Icon name="zap-filled" size={24} tone="accent" />
+        <View className="flex-1 gap-[2px]">
+          <Txt tone="sub" className="text-[11px]">
+            ライトニングの請求書
+          </Txt>
+          <Txt
+            round
+            tone="accent"
+            className="text-[26px]"
+            style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0, opacity: expired ? 0.5 : 1 }}
+          >
+            {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
+          </Txt>
+        </View>
+        <Button
+          label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : expired ? "期限切れ" : "払う"}
+          variant="primary"
+          disabled={state !== "idle" || expired}
+          onPress={payOrElsewhere}
+        />
       </View>
-      <Button
-        label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : "払う"}
-        variant="primary"
-        disabled={state !== "idle"}
-        onPress={pay}
-      />
+      <View className="flex-row flex-wrap items-center gap-[8px]">
+        {expiry && state !== "paid" ? (
+          <View className="flex-row items-center gap-[4px]">
+            <Icon name="clock" size={13} tone={expired ? "hot" : "sub"} />
+            <Txt tone={expired ? "hot" : "sub"} className="text-[12px] font-bold" accessibilityLabel={expired ? "この請求書は期限切れです" : `支払いの期限まで${expiry.text.replace("あと", "")}`}>
+              {expiry.text}
+            </Txt>
+          </View>
+        ) : null}
+        <View className="ml-auto flex-row gap-[6px]">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="請求書をコピー"
+            hitSlop={6}
+            onPress={() => void copyInvoice(pr)}
+            className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Icon name="copy" size={14} tone="fg" />
+            <Txt className="text-[12px] font-bold">コピー</Txt>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="請求書の QR コードを出す"
+            hitSlop={6}
+            onPress={showQr}
+            className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Icon name="qr" size={14} tone="fg" />
+            <Txt className="text-[12px] font-bold">QR</Txt>
+          </Pressable>
+        </View>
+      </View>
     </View>
   );
 }
@@ -360,7 +439,8 @@ function cwSummary(blocks: Block[]): string {
 }
 
 type Props = {
-  event: Pick<NDKEvent, "content" | "tags">;
+  /** kind は写真・動画の投稿（NIP-68・NIP-71）を見分けるため（わからなければ本文だけ） */
+  event: Pick<NDKEvent, "content" | "tags"> & { kind?: number };
   /** タイムラインでは長い投稿を折りたたむ */
   collapse?: boolean;
   /** 通知の一覧など、文を何行かだけ見せるとき（画像などのブロックは出さない） */
@@ -378,7 +458,7 @@ type Props = {
 };
 
 /** 投稿本文。文のかたまり・画像・動画・引用を順に並べる */
-export const NoteContent = memo(function NoteContent({
+const PlainNoteContent = memo(function NoteContent({
   event,
   collapse,
   numberOfLines,
@@ -389,14 +469,30 @@ export const NoteContent = memo(function NoteContent({
   onVideoTimecode,
 }: Props) {
   const { colors } = useTheme();
-  const [expanded, setExpanded] = useState(false);
+  // 開いた状態は投稿の id ごとに覚える（一覧の行が使い回されて画面の外へ出ても、戻ってきたときに閉じない）
+  const noteId = (event as { id?: string }).id;
+  const [expanded, setExpandedState] = useState(() => isExpanded(noteId));
+  const setExpanded = (on: boolean) => {
+    rememberExpanded(noteId, on);
+    setExpandedState(on);
+  };
+  const revealTop = useRevealTop();
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
-  const [revealed, setRevealed] = useState(false);
-  const all = useMemo(() => toBlocks(parseContent(event.content, event.tags)), [event.content, event.tags]);
+  const [revealed, setRevealedState] = useState(() => isRevealed(noteId));
+  const setRevealed = (on: boolean) => {
+    rememberRevealed(noteId, on);
+    setRevealedState(on);
+  };
+  const kind = event.kind;
+  // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
+  const kindMedia = isPictureKind(kind) || isVideoKind(kind);
+  // 解析した本文は投稿の id ごとに覚えておく（一覧の行が使い回されるたびに解析し直さない。lib/parseCache.ts）。覚えたかたまりは書き換えない
+  const all = useMemo(() => (kindMedia ? withoutKindMedia(blocksOf(event), { kind, tags: event.tags }) : blocksOf(event)), [event, kind, kindMedia]);
   const { blocks, truncated } = useMemo(
-    () => (collapse && !expanded ? truncateBlocks(all) : { blocks: all, truncated: false }),
-    [all, collapse, expanded],
+    // 写真・動画の投稿は本文の上のカードと重ならないよう、カードに出した分を除いたものから切る（覚えたものは使わない）
+    () => (collapse && !expanded ? (kindMedia ? truncateBlocks(all) : truncatedOf(event)) : { blocks: all, truncated: false }),
+    [all, collapse, expanded, event, kindMedia],
   );
 
   // 閲覧注意（Misskey の CW と同じ形）：注意書きと「もっと見る（N 文字・画像）」。開いたあとは「隠す」
@@ -412,7 +508,7 @@ export const NoteContent = memo(function NoteContent({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={revealed ? "閲覧注意の中身を隠す" : `閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
-          onPress={() => setRevealed((r) => !r)}
+          onPress={() => setRevealed(!revealed)}
           className="self-start rounded-[8px] bg-chip px-[12px] py-[5px]"
         >
           <Txt className="text-[12px] font-bold">{revealed ? "隠す" : `もっと見る（${cwSummary(all)}）`}</Txt>
@@ -440,13 +536,14 @@ export const NoteContent = memo(function NoteContent({
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）
   const previewUrl =
-    linkPreviews && numberOfLines === undefined && depth === 0 && blocks.every((b) => b.type === "text")
+    linkPreviews && !kindMedia && numberOfLines === undefined && depth === 0 && blocks.every((b) => b.type === "text")
       ? firstLink(all)
       : undefined;
 
   return (
     <View className="gap-[8px]">
       {cwHead}
+      {kindMedia && numberOfLines === undefined ? <KindMedia event={{ kind, tags: event.tags }} /> : null}
       {shown.map((block, i) => (
         <BlockView
           key={i}
@@ -488,7 +585,13 @@ export const NoteContent = memo(function NoteContent({
           accessibilityRole="button"
           accessibilityLabel="たたむ"
           hitSlop={4}
-          onPress={() => setExpanded(false)}
+          onPress={() => {
+            // 長い投稿の下のほうで押したときは、先に投稿の頭まで一覧を戻してから縮める（縮んだぶん下の投稿へ飛ばない）
+            if (noteId && revealTop) {
+              revealTop(noteId);
+              requestAnimationFrame(() => setExpanded(false));
+            } else setExpanded(false);
+          }}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
           <Txt className="text-[12.5px] font-bold">閉じる</Txt>
@@ -496,4 +599,12 @@ export const NoteContent = memo(function NoteContent({
       ) : null}
     </View>
   );
+});
+
+// Amethyst・記事と予定：長い記事・ハイライト・話題・イベントの予定（kind 30023・9802・11・31922 / 31923）は、それぞれのカードで出す（KindCards.tsx）
+const renderPlain: RenderBody = (body, opts) => <PlainNoteContent event={body} size="sm" {...opts} />;
+export const NoteContent = memo(function NoteContent(props: Props) {
+  const ev = props.event as Partial<NDKEvent>;
+  if (!isCardKind(ev)) return <PlainNoteContent {...props} />;
+  return <KindContent event={props.event as NDKEvent} numberOfLines={props.numberOfLines} depth={props.depth} renderBody={(body, opts) => (body === props.event ? <PlainNoteContent {...props} {...opts} /> : renderPlain(body, opts))} />;
 });

@@ -21,6 +21,9 @@ const LABEL: Record<AlertType, string> = {
   keyword: "キーワードの投稿があります",
   post: "新しい投稿があります",
   reminder: "あとで見る投稿の時間です",
+  badge: "バッジが届きました",
+  rsvp: "予定に出欠の返事が届きました",
+  vote: "投票に答えが届きました",
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -34,6 +37,9 @@ const PREF: Record<AlertType, NotifyType | null> = {
   keyword: null,
   post: null,
   reminder: null,
+  badge: "reaction",
+  rsvp: "reaction",
+  vote: "reaction",
 };
 
 const looking = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();

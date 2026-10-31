@@ -146,8 +146,10 @@ export function RadioTaiso({ pubkey }: { pubkey: string }) {
   const card = useMemo(() => cardDays(minute * 60), [minute]);
   const today = jstDayKey(minute * 60);
   const stamped = card.cells.filter((c) => c && mornings.has(c.key)).length;
+  // 皆勤賞をもらった人は、月が替わってハンコがまだなくてもカード（メダル）を出す
+  const award = useTaisoAward(pubkey);
   // 自分のカードは、まだハンコがなくても、皆勤賞のしくみがあるときは出す（はじめの一歩の案内）
-  if (loading || (stamped === 0 && !(pubkey === me && TAISO_OFFICIAL))) return null;
+  if (loading || (stamped === 0 && !(pubkey === me && TAISO_OFFICIAL) && !award)) return null;
   const rows: Cell[][] = [];
   for (let i = 0; i < card.cells.length; i += 7) rows.push(card.cells.slice(i, i + 7));
   return (

@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
   /** Blossom サーバーへの PUT /upload を、アプリ本体から送る（サーバーの CORS に左右されない） */
   blossomUpload: (req) => call("blossom:upload", req),
   siteHead: (url) => call("site:head", url),
+  /** プライバシーロック：Touch ID を出せるか・Touch ID で確かめる（断られたら投げる） */
+  auth: {
+    available: () => call("auth:available"),
+    prompt: (reason) => call("auth:prompt", reason),
+  },
   /** 通知を押したときなど、開く画面を知らせてもらう */
   onNavigate: (fn) => {
     const listener = (_e, route) => fn(route);

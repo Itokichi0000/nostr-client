@@ -1,6 +1,7 @@
 // 自分のスタンプ：好きな画像をスタンプにして、リアクション・投稿・DM で使う（NIP-30 のカスタム絵文字。
 // 自分の絵文字リスト kind 10030 に入るので、ほかの対応クライアントでも使える）
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
@@ -122,6 +123,8 @@ export default function StampsScreen() {
                 好きな画像をスタンプにして、リアクション・投稿・DM で使えます。のろしスタンプ（20 種類）といっしょに、絵文字の一覧の「自分のスタンプ」に並びます
               </Txt>
               {canSign ? <AddForm /> : null}
+              {/* ほかの人の絵文字パックをさがして使う・自分のパックを作る（NIP-30 kind 30030） */}
+              <Button icon="layers" label="絵文字パックをさがす・作る" onPress={() => router.push("/emoji-packs")} />
               <Txt className="text-[13px] font-bold">いまのスタンプ（{emojis.length}）</Txt>
             </View>
           }

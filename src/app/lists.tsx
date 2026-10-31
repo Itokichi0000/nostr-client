@@ -1,0 +1,123 @@
+// 人のリスト（NIP-51 kind 30000）の一覧：作る・開く。作ったリストは、ホームのフィードに足せる（リストを開いた画面で）。
+// プロフィールの「⋯」→「リストに追加…」の「新しいリストを作る」からは、?add=<公開鍵> で来て、その人を入れて作る
+import { useProfileValue } from "@nostr-dev-kit/react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
+import { FlatList, View } from "react-native";
+
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { RowPress } from "@/components/motion";
+import { toast } from "@/components/overlay/Toast";
+import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { TextField } from "@/components/TextField";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { feedback } from "@/lib/feedback";
+import { displayName, pubkeyFromInput } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { useCanSign } from "@/nostr/account";
+import { explainReadonly } from "@/components/note/noteMenu";
+import { createPeopleList, MAX_LIST_TITLE, useMyPeopleLists, type PeopleList } from "@/nostr/peopleLists";
+
+function ListRow({ list }: { list: PeopleList }) {
+  const onHome = usePrefs((s) => s.homeFeeds.includes(`list:${list.d}`));
+  return (
+    <RowPress
+      accessibilityRole="button"
+      accessibilityLabel={`${list.title}（${list.pubkeys.length} 人）を開く`}
+      onPress={() => router.push({ pathname: "/list/[d]", params: { d: list.d } })}
+      className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[12px]"
+    >
+      <View className="h-[36px] w-[36px] items-center justify-center rounded-full bg-soft">
+        <Icon name="users" size={18} tone="accent" />
+      </View>
+      <View className="flex-1 gap-[1px]">
+        <Txt className="text-[15px] font-bold" numberOfLines={1}>
+          {list.title}
+        </Txt>
+        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+          {`${list.pubkeys.length} 人${onHome ? "・ホームに出しています" : ""}`}
+        </Txt>
+      </View>
+      <View>
+        <Icon name="chevron-right" size={18} tone="sub" />
+      </View>
+    </RowPress>
+  );
+}
+
+export default function PeopleListsScreen() {
+  const params = useLocalSearchParams<{ add?: string }>();
+  const adding = pubkeyFromInput(params.add ?? "") ?? undefined;
+  const addingProfile = useProfileValue(adding);
+  const canSign = useCanSign();
+  const { lists, ready } = useMyPeopleLists();
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const create = async () => {
+    if (!canSign) return explainReadonly();
+    if (!title.trim()) {
+      feedback.error();
+      toast("リストの名前を入れてください", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      const d = await createPeopleList(title, adding);
+      feedback.sent();
+      setTitle("");
+      toast(adding ? `${displayName(addingProfile, adding)} を入れてリストを作りました` : "リストを作りました");
+      router.replace({ pathname: "/list/[d]", params: { d } });
+    } catch (e) {
+      feedback.error();
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ScreenFrame>
+      <Window title="人のリスト" onClose={goBack}>
+        <FlatList
+          data={lists}
+          keyExtractor={(l) => l.d}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          ListHeaderComponent={
+            <View className="gap-[10px] border-b border-line px-[14px] pb-[14px] pt-[14px]">
+              <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+                好きな人を集めたリストを作ると、その人たちの投稿だけをホームのフィードで読めます。リスト（NIP-51）は、ほかのクライアントとそろいます。
+              </Txt>
+              {adding ? (
+                <Txt tone="accent" className="text-[12.5px] font-bold">
+                  {`${displayName(addingProfile, adding)} を入れて作ります`}
+                </Txt>
+              ) : null}
+              <View className="flex-row items-center gap-[8px]">
+                <View className="flex-1">
+                  <TextField
+                    value={title}
+                    onChangeText={setTitle}
+                    placeholder="新しいリストの名前（例：絵描きさん）"
+                    accessibilityLabel="新しいリストの名前"
+                    maxLength={MAX_LIST_TITLE}
+                    returnKeyType="done"
+                    onSubmitEditing={() => void create()}
+                  />
+                </View>
+                <Button icon="plus" label={busy ? "作っています…" : "作る"} variant="accent" disabled={busy} onPress={() => void create()} />
+              </View>
+            </View>
+          }
+          renderItem={({ item }) => <ListRow list={item} />}
+          ListEmptyComponent={!ready ? <SkeletonRows count={3} /> : <EmptyState title="人のリストはまだありません" body="上で名前を入れて作るか、人のプロフィールの「⋯」→「リストに追加…」から作れます" />}
+        />
+      </Window>
+    </ScreenFrame>
+  );
+}

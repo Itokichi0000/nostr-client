@@ -1,6 +1,8 @@
 import { Platform, Text, type TextProps } from "react-native";
 
 import { BODY_MAX_SCALE, ROUND_MAX_SCALE } from "@/theme/fonts";
+// 文字の大きさの設定（Web・Mac アプリ。Amethyst・細かい動き（書く））
+import { useTextScale } from "@/lib/uxPrefs";
 
 export type Tone = "fg" | "accent" | "sub" | "hot" | "panel";
 
@@ -40,6 +42,9 @@ const BODY_SIZE = {
   lg: "text-[18px] leading-[28px]",
 };
 
+/** BODY_SIZE と同じ大きさ（文字・行の高さ）。設定の文字の大きさを掛けるときに使う */
+const BODY_PX: Record<keyof typeof BODY_SIZE, [number, number]> = { sm: [14, 21], md: [15.5, 25], big: [16.5, 26], lg: [18, 28] };
+
 /** 読ませる文（投稿の本文・自己紹介・DM） */
 export function BodyText({
   size = "md",
@@ -47,7 +52,10 @@ export function BodyText({
   style,
   ...rest
 }: Omit<Props, "round" | "inherit"> & { size?: keyof typeof BODY_SIZE }) {
-  return <Txt inherit className={`${BODY_SIZE[size]} ${className}`} maxFontSizeMultiplier={BODY_MAX_SCALE} {...rest} style={[WRAP_ANYWHERE, style]} />;
+  // Web・Mac アプリでは、設定の文字の大きさ（小・ふつう・大・特大）を掛ける（iPhone・Android は端末の設定に従うので 1）
+  const scale = useTextScale();
+  const scaled = scale === 1 ? null : { fontSize: Math.round(BODY_PX[size][0] * scale * 10) / 10, lineHeight: Math.round(BODY_PX[size][1] * scale) };
+  return <Txt inherit className={`${BODY_SIZE[size]} ${className}`} maxFontSizeMultiplier={BODY_MAX_SCALE} {...rest} style={[WRAP_ANYWHERE, scaled, style]} />;
 }
 
 /**

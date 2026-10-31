@@ -2,7 +2,7 @@
 import "./lruFix";
 import "./eventIdFix";
 
-import NDK, { type NDKEvent, type NDKRelay } from "@nostr-dev-kit/ndk";
+import NDK, { NDKSubscription, normalizeRelayUrl, type NDKEvent, type NDKFilter, type NDKRelay } from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
@@ -10,7 +10,7 @@ import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { parseUrl } from "@/lib/urlParts";
 import { createCacheAdapter } from "./cache";
 import { hideForged, unhideForged } from "./hidden";
-import { quarantineRelay } from "./relayUse";
+import { isDeadRelay, isHeld, onRelayDeadChange, quarantineRelay } from "./relayUse";
 import { hasGenuine, markForged, setOnGenuine, verifyInSlices } from "./sigQueue";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
@@ -37,8 +37,24 @@ const ALLOW_LOCAL_FOR_TEST = process.env.EXPO_PUBLIC_ALLOW_LOCAL_RELAYS === "1";
  * 人のリレー一覧やタグに ws://192.168.… を書かれても、そこにはつながない。自分で設定したリレーはそのままつなぐ
  */
 function isAllowedPublicRelay(url: string): boolean {
-  if (ALLOW_LOCAL_FOR_TEST && /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(url)) return true;
-  return isSafeRelayUrl(url, usePrefs.getState().relays);
+  if (ALLOW_LOCAL_FOR_TEST && /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(url)) return notDeadOutbox(url);
+  return isSafeRelayUrl(url, usePrefs.getState().relays) && notDeadOutbox(url);
+}
+
+/**
+ * 何度もつながらないリレー（relayUse.ts の isDeadRelay）は、しばらく一時的にはつながない（人の書き込みリレーとして選ばない）。
+ * 自分で設定したリレー・用途があってつないでいるリレー（DM 用・送り先など）は、そのままつなぐ
+ */
+function notDeadOutbox(url: string): boolean {
+  if (!isDeadRelay(url)) return true;
+  const u = (() => {
+    try {
+      return normalizeRelayUrl(url);
+    } catch {
+      return url;
+    }
+  })();
+  return isHeld(u) || usePrefs.getState().relays.some((r) => r === url || r === u);
 }
 
 /**
@@ -94,7 +110,113 @@ function createNdk(): NDK {
   });
   keepLiveTemporaryRelays(ndk);
   batchOutboxRefresh(ndk);
+  skipDeadOutboxRelays(ndk);
+  pruneFirstSeen(ndk);
   return ndk;
+}
+
+/**
+ * NDK は購読を始めるときに「新しくつながったリレーで、この購読を足すべきか」の見張りを付け、relaySet を渡した購読でも、
+ * 書き手のない条件なら「使うと決めたリレー」全部（DM 用リレー・NIP-29・nsite など）へ広げていた。
+ * relaySet を渡した購読には付けない（用途のリレーが増えたときは relayUse.ts の subscribeRole が足す）
+ */
+type PoolMonitorProto = { startPoolMonitor?: (this: NDKSubscription) => void };
+{
+  const proto = NDKSubscription.prototype as unknown as PoolMonitorProto;
+  const original = proto.startPoolMonitor;
+  if (typeof original === "function") {
+    proto.startPoolMonitor = function (this: NDKSubscription) {
+      if (this.relaySet && this.relaySet.relays.size > 0) return;
+      original.call(this);
+    };
+  }
+}
+
+/** 続く購読が「見たイベント」を覚えておく時間・数（それより古いものは忘れる） */
+const FIRST_SEEN_KEEP_MS = 15 * 60_000;
+const FIRST_SEEN_MAX = 3000;
+const FIRST_SEEN_SWEEP_MS = 2 * 60_000;
+
+/**
+ * NDK は購読ごとに、見たイベントの id を消さずに覚え続ける（eventFirstSeen）。ホーム・通知・DM・キーワード通知のように
+ * ずっと続く購読では、開いているあいだ増え続けていた（使うほど重くなる原因の 1 つ）。
+ * 2 分ごとに、続く購読の古いものを忘れる。同じイベントがまた届いても、一覧・通知・DM はそれぞれ id で 1 回だけにしている。
+ * ids で聞く購読は、NDK が覚えた数で「全部そろったか」を見るので触らない
+ */
+function pruneFirstSeen(ndk: NDK) {
+  setInterval(() => {
+    const cutoff = Date.now() - FIRST_SEEN_KEEP_MS;
+    for (const sub of ndk.subManager.subscriptions.values()) {
+      if (sub.opts?.closeOnEose || sub.filters.some((f) => f.ids)) continue;
+      const seen = sub.eventFirstSeen;
+      if (!(seen instanceof Map) || seen.size <= FIRST_SEEN_MAX) continue;
+      for (const [id, at] of seen) if (at < cutoff) seen.delete(id);
+    }
+  }, FIRST_SEEN_SWEEP_MS);
+}
+
+type OutboxEntry = { writeRelays?: Set<string> };
+type OutboxData = { entries?: () => Iterable<[string, OutboxEntry]>; get?: (k: string) => OutboxEntry | undefined };
+
+/**
+ * つながらないリレー（relayUse.ts）を、人の書き込みリレーの候補からしばらく外し、その人の投稿をほかの書き込みリレーから読む。
+ * NDK は人ごとに 2 つ選ぶとき、つながるかを見ないので、1 つ目がなくなったリレーの人はもう 1 つにしか聞かず、
+ * 両方なくなっていると投稿がまったく届かなかった。戻ったら（つながった・時間がたった）候補に戻す
+ */
+function skipDeadOutboxRelays(ndk: NDK) {
+  const tracker = (ndk as unknown as { outboxTracker?: OutboxTracker & { data?: OutboxData; emit?: (e: string, k: string) => void } }).outboxTracker;
+  const data = tracker?.data;
+  if (!tracker || typeof data?.entries !== "function" || typeof data.get !== "function" || typeof tracker.emit !== "function") return;
+  /** 外したリレー → その人たち（戻すため） */
+  const removed = new Map<string, Set<string>>();
+  onRelayDeadChange((url, dead) => {
+    if (!dead) {
+      const people = removed.get(url);
+      removed.delete(url);
+      for (const pk of people ?? []) data.get!(pk)?.writeRelays?.add(url);
+      return;
+    }
+    const people = new Set<string>();
+    for (const [pk, item] of data.entries!()) if (item.writeRelays?.delete(url)) people.add(pk);
+    if (people.size === 0) return;
+    removed.set(url, people);
+    // 送り先を計算し直してもらう（batchOutboxRefresh がまとめる）。すでに使っているほかのリレーにその人が入っていなければ、そこにも足す
+    for (const pk of people) tracker.emit!("user:relay-list-updated", pk);
+    setTimeout(() => coverAuthors(ndk, people, data), OUTBOX_REFRESH_MS + 500);
+  });
+}
+
+/**
+ * people の投稿を、つながるほかの書き込みリレーからも聞く。NDK の計算し直し（refreshRelayConnections）は、
+ * まだ使っていないリレーしか足さないので、ほかの人のためにもう使っているリレーには、この人が入らないままだった
+ */
+function coverAuthors(ndk: NDK, people: Set<string>, data: OutboxData) {
+  for (const sub of ndk.subManager.subscriptions.values()) {
+    if (sub.opts?.closeOnEose || (sub.relaySet && sub.relaySet.relays.size > 0)) continue;
+    const relayFilters = sub.relayFilters;
+    if (!relayFilters) continue;
+    const authors = new Set(sub.filters.flatMap((f) => f.authors ?? []).filter((a) => people.has(a)));
+    if (authors.size === 0) continue;
+    const covered = new Set<string>();
+    for (const [url, filters] of relayFilters) {
+      if (isDeadRelay(url)) continue;
+      for (const f of filters) for (const a of f.authors ?? []) if (authors.has(a)) covered.add(a);
+    }
+    const byRelay = new Map<string, string[]>();
+    for (const a of authors) {
+      if (covered.has(a)) continue;
+      const pick = [...(data.get!(a)?.writeRelays ?? [])].find((u) => !isDeadRelay(u) && ndk.pool.relays.get(u)?.connected);
+      if (pick) byRelay.set(pick, [...(byRelay.get(pick) ?? []), a]);
+    }
+    for (const [url, list] of byRelay) {
+      const relay = ndk.pool.relays.get(url);
+      if (!relay) continue;
+      const filters: NDKFilter[] = sub.filters.filter((f) => f.authors).map((f) => ({ ...f, authors: f.authors!.filter((a) => list.includes(a)) }));
+      const prev = relayFilters.get(url) ?? [];
+      relayFilters.set(url, [...prev, ...filters]);
+      relay.subscribe(sub, filters);
+    }
+  }
 }
 
 /** フォローの人のリレー一覧を覚えておく時間（NDK の既定は 2 分で、そのたびに全員分を取り直していた） */
@@ -151,12 +273,7 @@ function keepLiveTemporaryRelays(ndk: NDK) {
   const pool = ndk.pool as unknown as TemporaryPool;
   const timers = pool.temporaryRelayTimers;
   if (!timers || typeof pool.useTemporaryRelay !== "function") return;
-  const usedByLiveSub = (url: string) => {
-    for (const sub of ndk.subManager.subscriptions.values()) {
-      if (!sub.opts?.closeOnEose && sub.relayFilters?.has(url)) return true;
-    }
-    return false;
-  };
+  const usedByLiveSub = (url: string) => liveSubUses(url);
   const original = pool.useTemporaryRelay.bind(pool);
   pool.useTemporaryRelay = (relay, removeIfUnusedAfter = 30_000, filters) => {
     original(relay, removeIfUnusedAfter, filters);
@@ -179,6 +296,14 @@ function keepLiveTemporaryRelays(ndk: NDK) {
     let timer = setTimeout(check, removeIfUnusedAfter);
     timers.set(url, timer);
   };
+}
+
+/** 開いたままの購読（closeOnEose でないもの）が、このリレーを使っているか（一時的なリレーでも、切れたらつなぎ直す対象） */
+export function liveSubUses(url: string): boolean {
+  for (const sub of ndk.subManager.subscriptions.values()) {
+    if (!sub.opts?.closeOnEose && sub.relayFilters?.has(url)) return true;
+  }
+  return false;
 }
 
 export const ndk = createNdk();

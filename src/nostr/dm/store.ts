@@ -34,7 +34,7 @@ import { uploadEncrypted } from "@/lib/upload";
 import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
-import { markResumed, onReconnect } from "../reconnect";
+import { catchUpSubs, markResumed, onReconnect, setAuthQuery } from "../reconnect";
 import { holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
@@ -619,6 +619,14 @@ ndk.relayAuthDefaultPolicy = async (relay) => {
 /** DM のほかに認証してよいリレー（NIP-29 のグループのリレーなど。開いているあいだだけ） */
 const otherAuth = new Map<string, number>();
 
+// リレーが購読を「auth-required」で断ったとき、認証が済むのを待って送り直すか（reconnect.ts）。
+// 上の決まりと同じものを、記録を残さずに読む（認証しないリレーの断りは、待たずに終わったことにする）
+setAuthQuery((url) => {
+  const u = normalizeRelayUrl(url);
+  if (authBlocked(u)) return false;
+  return authRelays.has(u) || (sendingTo.get(u) ?? 0) > 0 || (warmAuth.get(u) ?? 0) > 0 || (otherAuth.get(u) ?? 0) > 0;
+});
+
 /** url のリレーに認証（NIP-42）してよいことにする。返す関数でやめる。認証を断っていたら、つなぎ直して認証し直す */
 export function allowRelayAuth(url: string): () => void {
   const u = normalizeRelayUrl(url);
@@ -693,6 +701,8 @@ let cleanups: (() => void)[] = [];
 
 /** 認証できたリレーで購読を作り直す間の下限 */
 const AGAIN_MIN_MS = 5000;
+/** 自分の DM 用リレーごとの購読（裏から戻ったときの追いつきに使う） */
+const inboxSubs = new Set<NDKSubscription>();
 
 /**
  * 自分の DM 用リレーから読む。リレーごとに購読し、認証が終わったら作り直す
@@ -701,7 +711,11 @@ const AGAIN_MIN_MS = 5000;
 function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscriptionOptions) {
   for (const url of urls) {
     const relaySet = NDKRelaySet.fromRelayUrls([url], ndk);
-    const make = () => ndk.subscribe(filter, { ...opts, groupable: false, relaySet });
+    const make = () => {
+      const s = ndk.subscribe(filter, { ...opts, groupable: false, relaySet });
+      inboxSubs.add(s);
+      return s;
+    };
     let sub = make();
     const relay = ndk.pool.relays.get(url);
     let lastAgain = 0;
@@ -711,12 +725,14 @@ function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscription
       if (relay?.status !== NDKRelayStatus.AUTHENTICATED || Date.now() - lastAgain < AGAIN_MIN_MS) return;
       lastAgain = Date.now();
       sub.stop();
+      inboxSubs.delete(sub);
       sub = make();
     };
     relay?.on("authed", again);
     cleanups.push(() => {
       relay?.off("authed", again);
       sub.stop();
+      inboxSubs.delete(sub);
     });
   }
 }
@@ -894,6 +910,16 @@ export function resumeDms() {
   markResumed();
   stopSubs();
   subscribeDms(owner);
+}
+
+/**
+ * 裏から戻ったとき：DM の購読を、リレーごとに新しい分だけ聞き直す（最後に聞こえた時刻の 2 日 5 分前から。
+ * 封筒の時刻は 2 日まで散らしてあるので。reconnect.ts）。前は戻るたびに作り直して、封筒 500 通を全部のリレーから読み直していた。
+ * 送り直しが使えない NDK の版では作り直す
+ */
+export function catchUpDms() {
+  if (!useDmStore.getState().owner) return;
+  if (catchUpSubs([...subs, ...inboxSubs]) < 0) resumeDms();
 }
 
 function stopSubs() {

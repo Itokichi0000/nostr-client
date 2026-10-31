@@ -21,6 +21,7 @@ import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
 import { CharacterSettings } from "@/components/settings/CharacterSettings";
+import { PostingSettings } from "@/components/settings/PostingSettings";
 import { Group, GroupTitle, isRelayUrl, Note, RelayRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { TextField } from "@/components/TextField";
@@ -38,31 +39,30 @@ import { openUrl } from "@/lib/openUrl";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type HapticLevel, type NotifyType } from "@/lib/prefs";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
-import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
-import { forgetRemoteSigner } from "@/nostr/nip46";
 import { useVerified } from "@/nostr/useVerified";
-import { forgetDms, rememberOwnInbox } from "@/nostr/dm/store";
-import { forgetScheduled } from "@/nostr/schedule";
-import { forgetFootprints } from "@/nostr/footprints";
-import { forgetStories } from "@/nostr/stories";
-import { forgetBadges } from "@/nostr/badges";
-import { clearSearchHistory } from "@/lib/searchHistory";
-import { forgetHashtags } from "@/lib/hashtagHistory";
-import { forgetReminders } from "@/nostr/reminders";
-import { forgetMeetings } from "@/lib/meetings";
-import { forgetPersonNotes } from "@/lib/personNotes";
+import { rememberOwnInbox } from "@/nostr/dm/store";
 import { useMuteUntil } from "@/nostr/mute";
 import { untilText } from "@/components/SendTimePicker";
 import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
+// ワンタップでつなぐ・最近の出入り（Amethyst・お金）
+import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
-
-const ZAP_AMOUNTS = [21, 100, 210, 1000, 2100];
+// Amethyst・アカウントと安全：プライバシーロック・使わないリレー（NIP-51 kind 10006）
+import { PrivacySettings } from "@/components/privacy/PrivacySettings";
+import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
+// Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
+import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
+import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
+// Amethyst・細かい動き（書く）：設定の中を探す・文字の大きさ・Zap の金額の並び
+import { SettingsSearch } from "@/components/settings/SettingsSearch";
+import { TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
+import { useUxPrefs } from "@/lib/uxPrefs";
 
 const isWeb = Platform.OS === "web";
 /** ログアウトの確認で出す、秘密鍵の置き場所 */
@@ -247,6 +247,7 @@ function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string
 const SECTIONS: { id: string; title: string; icon: IconName; hint: string; heading?: string }[] = [
   { id: "look", title: "見た目", icon: "eye", hint: "テーマ・色・投稿とスタンプの見た目・Kemuri の輪", heading: "見た目と操作" },
   { id: "display", title: "表示", icon: "list", hint: "＋ の長押し・リンクのプレビュー・足あと・返信" },
+  { id: "posting", title: "投稿", icon: "edit", hint: "書き直しの出し方・下書きをそろえる・アプリの名前" },
   { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星" },
   { id: "character", title: "のろしくんと口調", icon: "smile", hint: "ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）" },
   { id: "plaza", title: "広場", icon: "users", hint: "広場での自分の服（法被・浴衣・着ぐるみなど）" },
@@ -256,10 +257,14 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
   { id: "alerts", title: "通知の出し方", icon: "clock", hint: "おやすみ時間・フォロー中だけ・切った会話" },
   { id: "keyword", title: "キーワード通知", icon: "search", hint: "言葉を含む投稿を通知に出す" },
   { id: "mute", title: "ミュート", icon: "mute", hint: "見たくない人・言葉" },
+  { id: "lists", title: "ブックマークとリスト", icon: "bookmark", hint: "非公開のブックマーク・人のリスト" },
   { id: "safety", title: "安全（スパム・荒らし対策）", icon: "shield", hint: "知らない人・スパム・通報・籠城モード" },
+  { id: "privacy", title: "プライバシーロック", icon: "lock", hint: "開くとき・DM を開くときに本人を確かめる" },
   { id: "relays", title: "リレー（このアプリ）", icon: "server", hint: "つなぐリレー", heading: "リレー" },
   { id: "nip65", title: "自分のリレー一覧（NIP-65）", icon: "globe", hint: "ほかのクライアントにも伝わる一覧" },
   { id: "dmRelays", title: "DM を受け取るリレー（kind 10050）", icon: "mail", hint: "相手が DM を送る先" },
+  { id: "blockedRelays", title: "使わないリレー（NIP-51）", icon: "close", hint: "これから新しくつながないリレー" },
+  { id: "searchRelays", title: "検索のリレー（kind 10007）", icon: "search", hint: "さがす・キーワード通知に使うリレー" },
   { id: "upload", title: "画像・動画のアップロード（Blossom）", icon: "image", hint: "写真・動画を置くサーバー" },
   { id: "perf", title: "重さの記録", icon: "sliders", hint: "重いと感じたときに送る記録", heading: "そのほか" },
   { id: "about", title: "アプリの情報", icon: "gear", hint: "版・動いている環境・利用規約" },
@@ -268,7 +273,9 @@ const SECTIONS: { id: string; title: string; icon: IconName; hint: string; headi
 /** 設定のはじめの画面：まとまりの一覧 */
 function SettingsMenu() {
   return (
-    <ScrollView className="bg-page" contentContainerStyle={{ paddingTop: 6, paddingBottom: 24 }}>
+    <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 6, paddingBottom: 24 }}>
+      {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
+      <SettingsSearch sections={SECTIONS}>
       {SECTIONS.map((sec, i) => {
         const first = i === 0 || !!sec.heading;
         const last = i === SECTIONS.length - 1 || !!SECTIONS[i + 1].heading;
@@ -302,6 +309,7 @@ function SettingsMenu() {
           </View>
         );
       })}
+      </SettingsSearch>
     </ScrollView>
   );
 }
@@ -311,6 +319,8 @@ export default function SettingsScreen() {
   const current = SECTIONS.find((s) => s.id === section);
   const show = (id: string) => current?.id === id;
   const prefs = usePrefs();
+  // Zap の金額の並び（「既定の金額」もここから選ぶ。lib/uxPrefs.ts）
+  const zapPresets = useUxPrefs((s) => s.zapPresets);
   const { wide } = useWide();
   const theme = useTheme();
   const me = useAccount((s) => s.pubkey);
@@ -514,17 +524,8 @@ export default function SettingsScreen() {
         text: "ログアウト",
         style: "destructive",
         onPress: async () => {
-          forgetDms(pubkey);
-          forgetScheduled(pubkey);
-          forgetStories(pubkey);
-          forgetBadges(pubkey);
-          forgetFootprints(pubkey);
-          forgetPersonNotes(pubkey);
-          forgetMeetings(pubkey);
-          forgetReminders(pubkey);
-          // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
-          await NDKBiometricKeySigner.forget(pubkey);
-          forgetRemoteSigner(pubkey);
+          // 端末に覚えたものと鍵を消す（forgetAccount.ts の 1 か所にまとめてある）
+          await forgetAccountData(pubkey);
           logout(pubkey);
         },
       },
@@ -542,26 +543,12 @@ export default function SettingsScreen() {
           onPress: async () => {
             if (!me) return;
             await unregisterPush();
-            forgetDms(me);
-            forgetScheduled(me);
-            forgetStories(me);
-            forgetBadges(me);
-            forgetFootprints(me);
-            forgetPersonNotes(me);
-            forgetMeetings(me);
-            forgetReminders(me);
-            // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
-            await NDKBiometricKeySigner.forget(me);
-            forgetRemoteSigner(me);
+            // 端末に覚えたものと鍵を消す（forgetAccount.ts の 1 か所にまとめてある）
+            await forgetAccountData(me);
             logout(me);
             const next = accounts.find((a) => a.pubkey !== me)?.pubkey ?? null;
-            // 最後のアカウントなら、つないだウォレット（NWC）も外す（次にこの端末でログインした人が払えないように）
-            if (!next) await disconnectWallet();
-            // 最後のアカウントなら、最近の検索も消す（次にこの端末を使う人に見せない）
-            if (!next) {
-              clearSearchHistory();
-              forgetHashtags();
-            }
+            // 最後のアカウントなら、つないだウォレット（NWC）・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない）
+            if (!next) await forgetDeviceData();
             // ほかのアカウントがあればそちらへ。なければログイン画面（Stack.Protected が切り替える）
             switchAccount(next);
           },
@@ -620,6 +607,8 @@ export default function SettingsScreen() {
                 })}
               </View>
               <LookLink />
+              {/* 文字の大きさ（パソコンとブラウザだけ。iPhone・Android は端末の設定に従う） */}
+              {isWeb ? <TextSizeChoice /> : null}
               {wide ? (
                 <View className="gap-[6px] pt-[6px]">
                   <Txt className="text-[14px] font-bold">列の幅</Txt>
@@ -678,6 +667,19 @@ export default function SettingsScreen() {
                 value={prefs.showReplies}
                 onChange={prefs.setShowReplies}
               />
+              {/* Amethyst・動画と写真：通信を減らしたい人向け */}
+              <OnOff
+                label="画像を押すまで読まない"
+                hint="投稿の中の画像を灰色の枠にして、押したものだけを読みます（通信を減らせます）"
+                value={prefs.imagesOnTap}
+                onChange={prefs.setImagesOnTap}
+              />
+              <OnOff
+                label="動画を押すまで読まない"
+                hint="動画の投稿の表紙（サムネイル）も読まずに灰色の枠にします。動画そのものは、いつも押してから読みます"
+                value={prefs.videosOnTap}
+                onChange={prefs.setVideosOnTap}
+              />
             </Group>
             ) : null}
 
@@ -721,6 +723,7 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("character") ? <CharacterSettings /> : null}
+            {show("posting") ? <PostingSettings /> : null}
             {show("plaza") ? <PlazaSettingsGroup /> : null}
 
             {show("account") ? (
@@ -795,6 +798,14 @@ export default function SettingsScreen() {
                   ))}
                 </View>
               ) : null}
+              {/* アカウントを消す（NIP-62）。読み取り専用のログインでは署名できないので出さない */}
+              {canSign ? (
+                <View className="flex-row">
+                  <Button icon="user-x" label="アカウントを消す…" accessibilityLabel="アカウントを消す" onPress={() => router.push("/vanish")} />
+                </View>
+              ) : (
+                <Note>読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。</Note>
+              )}
               <Note>アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。</Note>
             </Group>
             ) : null}
@@ -810,9 +821,11 @@ export default function SettingsScreen() {
                   <View className="flex-row">
                     <Button label="接続を解除" onPress={confirmDisconnectWallet} />
                   </View>
+                  <WalletHistory />
                 </>
               ) : (
                 <>
+                  <WalletPairButton />
                   <TextField
                     value={nwc}
                     onChangeText={setNwc}
@@ -846,7 +859,7 @@ export default function SettingsScreen() {
               </Note>
               <Txt className="pt-[4px] text-[13px]">既定の金額</Txt>
               <View className="flex-row flex-wrap gap-[6px]">
-                {ZAP_AMOUNTS.map((a) => (
+                {zapPresets.map((a) => (
                   <Button
                     key={a}
                     label={`${formatNumber(a)}`}
@@ -864,8 +877,9 @@ export default function SettingsScreen() {
               <Note>
                 {prefs.oneTapZap
                   ? "投稿の ⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ画面）。"
-                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、この金額をすぐ送ります。"}
+                  : "Zap の画面で最初に選ばれる金額です。投稿の ⚡ を長押しすると、下の並びから金額を選んですぐ送れます。"}
               </Note>
+              <ZapPresetEditor />
               <OnOff
                 value={prefs.oneTapZap}
                 onChange={prefs.setOneTapZap}
@@ -990,7 +1004,11 @@ export default function SettingsScreen() {
             </Group>
             ) : null}
 
+            {show("mute") ? <MuteSyncSettings /> : null}
+            {show("lists") ? <ListsSettings /> : null}
+
             {show("safety") ? <SafetySettings /> : null}
+            {show("privacy") ? <PrivacySettings /> : null}
 
             {show("relays") ? (
             <Group title="リレー（このアプリ）" icon="server">
@@ -1098,6 +1116,9 @@ export default function SettingsScreen() {
             </Group>
             ) : null}
 
+            {show("blockedRelays") ? <BlockedRelaysSettings /> : null}
+            {show("searchRelays") ? <SearchRelaySettings /> : null}
+
             {show("push") ? (
             <Group title="プッシュ通知" icon="bell">
               {pushConfigured() ? (
@@ -1137,6 +1158,8 @@ export default function SettingsScreen() {
               </Note>
             </Group>
             ) : null}
+
+            {show("upload") ? <BlossomListSettings /> : null}
 
             {show("perf") ? (
             <Group title="重さの記録" icon="sliders">

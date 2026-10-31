@@ -47,3 +47,35 @@ export async function openConnectUri(uri: string): Promise<boolean> {
 export function isHttpUrl(url: unknown): url is string {
   return typeof url === "string" && /^https?:\/\/[^\s]+$/i.test(url);
 }
+
+/**
+ * 請求書（BOLT11）をウォレットのアプリに渡す（lightning:）。開けなかったら false
+ * （iPhone は、受け取るアプリが入っていないと何も出さずに失敗する。そのときはコピー・QR コードで払ってもらう）
+ */
+export async function openLightningInvoice(pr: string): Promise<boolean> {
+  const invoice = pr.trim().replace(/^lightning:/i, "");
+  if (!/^ln[a-z0-9]{10,4000}$/i.test(invoice)) return false;
+  const u = `lightning:${invoice}`;
+  const d = desktop();
+  if (d?.openExternal) {
+    d.openExternal(u);
+    return true;
+  }
+  return Linking.openURL(u).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * ウォレットのアプリに「つなぐ」を頼む（NWC のつなぎ方 NWC-07 の nostrnwc://connect）。このアプリが作った URI だけを開く。
+ * 開けなかったら false（つなぎ方に対応したウォレットのアプリが入っていない）
+ */
+export async function openWalletConnectUri(uri: string): Promise<boolean> {
+  const u = uri.trim();
+  if (!/^nostrnwc(\+[a-z0-9]{1,30})?:\/\/connect\?[^\s]{1,2000}$/i.test(u)) return false;
+  return Linking.openURL(u).then(
+    () => true,
+    () => false,
+  );
+}

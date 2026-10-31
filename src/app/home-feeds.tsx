@@ -11,6 +11,8 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { DEFAULT_HOME_FEEDS, usePrefs } from "@/lib/prefs";
 import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
+import { useDvmChips } from "@/nostr/dvmFeeds";
+import { router } from "expo-router";
 
 function Row({ chip, children }: { chip: FeedChip; children: React.ReactNode }) {
   const about = aboutFeed(chip.id);
@@ -40,7 +42,9 @@ export default function HomeFeedsScreen() {
     ...(tags ? [{ id: "tags", label: "タグ" }] : []),
     ...(communities ? [{ id: "communities", label: "コミュニティ" }] : []),
   ];
-  const available = [...BASE_FEEDS, ...own, ...seen].filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
+  // ホームに足したおすすめのフィード（DVM）
+  const dvmChips = useDvmChips();
+  const available = [...BASE_FEEDS, ...own, ...dvmChips, ...seen].filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
   const shownIds = usePrefs((s) => s.homeFeeds);
   const setHomeFeeds = usePrefs((s) => s.setHomeFeeds);
   const shown = arrangeChips(available, shownIds);
@@ -132,6 +136,8 @@ export default function HomeFeedsScreen() {
           <Txt tone="sub" className="pt-[6px] text-[12px] leading-[18px]">
             ハッシュタグをフォローする・コミュニティに入る・人物リストを作ると、ここに足せるフィードが増えます
           </Txt>
+          {/* おすすめのフィード（NIP-90 の DVM）をさがして足す */}
+          <Button label="おすすめのフィードをさがす（DVM）" icon="compass" onPress={() => router.push("/dvm-feeds")} />
           <Button label="はじめの形に戻す" icon="repost" onPress={() => setHomeFeeds(DEFAULT_HOME_FEEDS)} />
         </ScrollView>
       </Window>

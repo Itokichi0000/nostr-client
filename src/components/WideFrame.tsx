@@ -22,6 +22,7 @@ import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
 import { RightRail } from "./RightRail";
 import { Txt } from "./Txt";
+import { requestScrollTop } from "@/lib/scrollTopSignal";
 
 type NavItem = { path: string; label: string; icon: IconName | "avatar"; badge?: number };
 
@@ -36,7 +37,8 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       onPress={() => {
-        if (active) return;
+        // いま開いている画面をもう一度押したら、一覧を先頭へ戻す（スマホの下のメニューと同じ）
+        if (active) return requestScrollTop();
         feedback.tap();
         router.navigate(item.path as never);
       }}

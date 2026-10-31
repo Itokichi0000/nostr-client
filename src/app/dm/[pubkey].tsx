@@ -13,6 +13,7 @@ import { chooseSendTime, formatSendTime } from "@/components/SendTimePicker";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
+import { emojiAddItem } from "@/components/emoji/addEmojiSheet";
 import { SwipeReply } from "@/components/dm/SwipeReply";
 import { AnnouncementBar, FormattedText, MentionSuggestions, PollCard, SystemLine, useMemberName } from "@/components/dm/ChatExtras";
 import { DmMedia } from "@/components/dm/DmMedia";
@@ -47,6 +48,8 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
 import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
+// 細かい動き：絵文字だけのメッセージは吹き出しなしで大きく（3 つまで）
+import { jumboEmojiCount, jumboSize } from "@/lib/emojiOnly";
 import { canCopyImage, copyImage } from "@/lib/clipboardImage";
 import { canShareFile, shareFile } from "@/lib/share";
 import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
@@ -55,6 +58,8 @@ import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
+// Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
+import { stopIfSecret } from "@/lib/secretGuard";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
 type Row =
@@ -445,6 +450,11 @@ function Bubble({
   const lastSeg = textSegments.at(-1);
   if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
   const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? content : "";
+  // 絵文字だけ（3 つまで）のメッセージは、吹き出しの地なしで大きく出す（送れなかったものは、わかるよう吹き出しのまま）
+  const jumbo =
+    !failed && !stampUri && !m.x?.poll && !m.x?.card && embeds.length === 0 && !profileCard && textSegments.every((x) => x.type === "text")
+      ? jumboEmojiCount(body)
+      : 0;
   // リンクのプレビューは、自分とフォローしている人のメッセージだけ（知らない人のリンクを開いただけで、読んだことが相手のサイトにわからないように）
   const follows = useFollows();
   const linkPreviews = usePrefs((p) => p.linkPreviews);
@@ -536,6 +546,21 @@ function Bubble({
                 contentFit="contain"
                 accessibilityLabel={`スタンプ ${code}`}
               />
+            </Pressable>
+          ) : jumbo > 0 ? (
+            <Pressable
+              testID="dm-jumbo"
+              accessibilityRole="button"
+              accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body.trim()}`}
+              onPress={tap}
+              onLongPress={() => onMenu(m)}
+              delayLongPress={350}
+              accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
+              style={{ opacity: pending ? 0.6 : 1, paddingHorizontal: 2 }}
+            >
+              <Txt style={{ fontSize: jumboSize(jumbo), lineHeight: Math.round(jumboSize(jumbo) * 1.22) }} maxFontSizeMultiplier={1.3}>
+                {body.trim()}
+              </Txt>
             </Pressable>
           ) : body ? (
             <Pressable
@@ -909,6 +934,8 @@ export default function DmChatScreen() {
       const target = editing;
       const typed = text.trim();
       if (!typed) return;
+      // 秘密鍵が入っていたら送らずに、わけを出す（打った文は残す）
+      if (stopIfSecret(typed)) return;
       setEditing(null);
       setText("");
       setPicked({});
@@ -926,6 +953,8 @@ export default function DmChatScreen() {
     const body = stamp ? stamp.label : resolveMentions(text.trim(), picked);
     const media = stamp ? [] : stagedRef.current;
     if (!body && media.length === 0) return;
+    // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
+    if (!stamp && stopIfSecret(body)) return;
     if (!stamp) {
       setText("");
       setPicked({});
@@ -969,6 +998,7 @@ export default function DmChatScreen() {
       toast("先にメッセージを書いてください", "error");
       return;
     }
+    if (stopIfSecret(body)) return;
     chooseSendTime({ capsule }, async (at) => {
       if (!me) return;
       try {
@@ -1175,6 +1205,9 @@ export default function DmChatScreen() {
       },
     );
     if (media && canShareFile) items.push({ label: "保存・共有", icon: "share", onPress: () => void shareMessageMedia(m) });
+    // 吹き出しのカスタム絵文字を、自分のスタンプに足す
+    const emojiItem = emojiAddItem(Object.entries(m.emojis ?? {}).map(([shortcode, url]) => ({ shortcode, url })));
+    if (emojiItem) items.push(emojiItem);
     items.push({ label: "自分の画面から消す", icon: "trash", tone: "hot", onPress: () => removeMine(m) });
     openSheet({ title: "そのほか", items });
   };

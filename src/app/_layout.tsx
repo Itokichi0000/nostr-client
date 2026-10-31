@@ -28,6 +28,11 @@ import { Services } from "@/nostr/Services";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
 import { THEMES } from "@/theme/themes";
+// Amethyst・アカウントと安全：プライバシーロックの覆いと、使わないリレー（NIP-51 kind 10006）をつなぐ前の判断に足す
+import { PrivacyLock } from "@/components/privacy/PrivacyLock";
+import "@/nostr/blockedRelays";
+// 細かい動き：パソコンでアイコンだけのボタンにマウスを乗せると、説明（title）を出す
+import "@/lib/webTitles";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -115,12 +120,25 @@ function Shell() {
             <Stack.Screen name="home-feeds" />
             <Stack.Screen name="stamps" />
             <Stack.Screen name="group/[id]" />
+            {/* 絵文字パック・おすすめのフィード（DVM）・公開のチャンネル（Amethyst・絵文字とフィード） */}
+            <Stack.Screen name="emoji-packs" />
+            <Stack.Screen name="emoji-pack/[naddr]" />
+            <Stack.Screen name="dvm-feeds" />
+            <Stack.Screen name="dvm-feed/[pubkey]" />
+            <Stack.Screen name="channels" />
+            <Stack.Screen name="channel/[id]" />
             {/* 季節と行事・神社（まとまり 3・4） */}
             <Stack.Screen name="omikuji" />
             <Stack.Screen name="goshuin" />
             <Stack.Screen name="wishes" />
             <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
+            {/* Amethyst・アカウントと安全 */}
+            <Stack.Screen name="vanish" />
+            <Stack.Screen name="relay-info" />
+            <Stack.Screen name="inspect/[id]" />
+            {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
+            <Stack.Screen name="stream/[naddr]" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
@@ -136,6 +154,7 @@ function Shell() {
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />
+      <PrivacyLock />
       {pubkey ? <GlobalKeys /> : null}
     </View>
   );

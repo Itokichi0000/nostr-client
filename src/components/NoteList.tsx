@@ -30,12 +30,53 @@ import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
 import { expirationOf } from "./note/NoteExtras";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { imagesOf } from "@/lib/parseCache";
+import { trimStats, watchStats } from "@/nostr/stats";
+import { onMemoryPressure } from "@/lib/memoryTrim";
+import { warmImages } from "./note/Gallery";
+// 細かい動き：フィードごとの読んでいた位置・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
+import { loadFeedPosition, saveFeedPosition, type FeedPosition } from "@/lib/feedPositions";
+import { useScrollTopSignal } from "@/lib/scrollTopSignal";
+import { RevealTopContext } from "./note/listScroll";
+import { SCROLL_TOP_AFTER, ScrollTopButton } from "./ScrollTopButton";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
+
+/**
+ * 反応の数（いいね・リポスト・返信・Zap）は、見えている行と、その下のこれだけの行の分だけ聞く。
+ * 前は一覧に読み込んだ投稿（ホームは 300 件まで）を全部聞いていて、裏から戻ったときなどに、見ない投稿の反応まで
+ * 何千件も取りに行っていた（Amethyst も、画面に出ている投稿の分だけ聞く：EventFinderFilterAssemblerSubscription.kt）
+ */
+const STATS_AHEAD = 5;
+/** 見えている行がまだわからないとき（開いた直後）に、上から何行を見えているものとするか */
+const FIRST_ROWS = 6;
+/** 画像を先に読んでおく行（見えている行の下）と、そのうち大きさも先に調べる行 */
+const PREFETCH_AHEAD = 4;
+const MEASURE_AHEAD = 2;
+/**
+ * 見えた（1 割以上が 0.2 秒出ていた）行だけを数える。すばやく流しているあいだに通り過ぎた行の分は聞かない。
+ * FlashList は途中で差し替えると受け取らないので、決まったものを渡す
+ */
+const VIEWABILITY = { itemVisiblePercentThreshold: 10, minimumViewTime: 200 };
+
+/**
+ * メモリが足りないとき（lib/memoryTrim.ts）：反応の数の記録を、いま見えている行（どの一覧でも）の分だけ残して忘れる。
+ * 忘れた投稿は、見えたときにまた聞く
+ */
+const statWindows = new Set<() => string[]>();
+onMemoryPressure((level) => {
+  if (level !== "hard") return;
+  const keep = new Set<string>();
+  for (const w of [...statWindows]) for (const id of w()) keep.add(id);
+  trimStats(keep);
+});
+
+/** フィードを切り替えて戻ったとき、読んでいた投稿が届くのを待つ長さ（それを過ぎたら先頭から読む） */
+const RESTORE_GIVE_UP_MS = 12_000;
 
 /** fold：安全の設定でたたむわけ（たたまないときは undefined） */
 type Item = { event: NDKEvent; reposters: string[]; fold?: string[] };
@@ -139,13 +180,15 @@ type Props = {
   readMarkId?: string;
   /** リポストを非表示にした人でも、この人のリポストは出す（その人のプロフィール） */
   showRepostsOf?: string;
+  /** フィードを切り替えても、それぞれの読んでいた位置を覚えて戻す（ホーム。覚える名前の頭） */
+  rememberPosition?: string;
 };
 
 /**
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePrefs((p) => p.postFrame);
@@ -157,8 +200,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // リポストを非表示にした人（X の「リポストを非表示」）。その人の投稿は出す
   const hideRepostsOf = usePrefs((p) => p.hideRepostsOf);
   const hiddenReposters = useMemo(() => new Set(hideRepostsOf.filter((p) => p !== showRepostsOf)), [hideRepostsOf, showRepostsOf]);
-  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない
-  const now = useNow();
+  // 消える投稿（NIP-40）は、時刻を過ぎたら出さない。「いま」は分にそろえる（描くたびに変わる秒を使うと、
+  // 新着が届くたびに一覧の絞り込み・まとめ直しを全部やり直していた）
+  const now = useMinuteNow();
   // 安全の設定：スパムらしいもの・フォローしている人が通報したものは、たたむか出さない
   const shield = useShield("feed");
   const keep = useCallback(
@@ -197,11 +241,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   }, [digging, loadingMore, loadMore, feed.key]);
 
   const listRef = useRef<FlashListRef<Item>>(null);
+  // フィードごとの読んでいた位置：いまの一覧の名前と、戻している途中の位置
+  const posKeyRef = useRef<string | null>(null);
+  const restoreRef = useRef<{ key: string; pos: FeedPosition; tries: number; started: number } | null>(null);
 
   // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
   if (mark.id !== readMarkId) setMark({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 });
   const seenMaxRef = useRef(0);
+  const readMarkRef = useRef(readMarkId);
+  useEffect(() => {
+    readMarkRef.current = readMarkId;
+  }, [readMarkId]);
   const me = useAccount((s) => s.pubkey);
   const markIndex = useMemo(() => {
     if (!mark.at) return -1;
@@ -216,12 +267,98 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     markIndexRef.current = markIndex;
   }, [markIndex]);
+  // 見えている行（反応の数を聞く・画像を先に読む）。FlashList は行の番号で知らせるので、番号で覚えて、いまの一覧から引く
+  const viewRef = useRef({ first: 0, last: -1 });
+  const itemsRef = useRef(items);
+  const meRef = useRef(me);
+  useEffect(() => {
+    itemsRef.current = items;
+    meRef.current = me;
+  });
+  /** 見えている行と、その下 STATS_AHEAD 行の投稿の id（リポストは中の投稿） */
+  const [windowIds] = useState(() => (): string[] => {
+    const list = itemsRef.current;
+    const { first, last } = viewRef.current;
+    const end = Math.min(list.length, (last < 0 ? FIRST_ROWS : last + 1) + STATS_AHEAD);
+    const ids: string[] = [];
+    for (let i = Math.max(0, first); i < end; i++) {
+      const e = list[i].event;
+      ids.push(isRepost(e) ? (e.tagValue("e") ?? e.id) : e.id);
+    }
+    return ids;
+  });
+  /** 見えている行の投稿 → 書いた人（反応の数を、ふだんのリレーにない投稿は書いた人の受け取りリレーにも聞くため。stats.ts） */
+  const [windowAuthors] = useState(() => (): Map<string, string> => {
+    const list = itemsRef.current;
+    const { first, last } = viewRef.current;
+    const end = Math.min(list.length, (last < 0 ? FIRST_ROWS : last + 1) + STATS_AHEAD);
+    const out = new Map<string, string>();
+    for (let i = Math.max(0, first); i < end; i++) {
+      const e = list[i].event;
+      if (isRepost(e)) {
+        const id = e.tagValue("e");
+        const author = e.tagValue("p");
+        if (id && author) out.set(id, author);
+      } else out.set(e.id, e.pubkey);
+    }
+    return out;
+  });
+  /** 反応の数を聞き、次に出てくる行の画像を先に読む */
+  const [lookAhead] = useState(() => () => {
+    const ids = windowIds();
+    if (ids.length > 0) watchStats(ids, meRef.current, windowAuthors());
+    const { last } = viewRef.current;
+    if (last < 0) return;
+    const list = itemsRef.current;
+    for (let i = last + 1; i <= last + PREFETCH_AHEAD && i < list.length; i++) {
+      const e = list[i].event;
+      if (isRepost(e) || (list[i].fold && list[i].fold!.length > 0)) continue;
+      const imgs = imagesOf(e);
+      if (imgs.length > 0) warmImages(imgs, i <= last + MEASURE_AHEAD);
+    }
+  });
+  // 別のフィードに切り替えたら、見えている行は先頭から数え直す（前のフィードの行の番号を使わない）
+  useEffect(() => {
+    viewRef.current = { first: 0, last: -1 };
+  }, [feed.key]);
+  // この一覧が見えている行の分だけを聞くので、フィードには全部を聞かせない
+  const { statsByView } = feed;
+  useEffect(() => statsByView(windowIds), [statsByView, windowIds]);
+  useEffect(() => {
+    statWindows.add(windowIds);
+    return () => {
+      statWindows.delete(windowIds);
+    };
+  }, [windowIds]);
+  // 一覧が変わった（新着を上に足した・取り直した）・アカウントを切り替えたときも、見えている行の分を聞く
+  useEffect(() => {
+    lookAhead();
+  }, [items, me, lookAhead]);
+
   // 一覧に渡す関数は変えない（FlashList は途中で差し替えると受け取らない）
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Item; index: number | null }[] }) => {
+    let first = Infinity;
+    let last = -1;
     for (const v of viewableItems) {
+      if (v.index !== null) {
+        first = Math.min(first, v.index);
+        last = Math.max(last, v.index);
+      }
+      if (!readMarkRef.current) continue;
       const at = v.item?.event.created_at ?? 0;
       if (at > seenMaxRef.current) seenMaxRef.current = at;
       if (v.index !== null && markIndexRef.current >= 0 && v.index >= markIndexRef.current) setMarkSeen(true);
+    }
+    if (last >= 0) {
+      viewRef.current = { first, last };
+      lookAhead();
+    }
+    // フィードごとに、いちばん上に見えている投稿を覚える（戻しているあいだは覚え直さない）。先頭を見ていたら忘れる
+    const posKey = posKeyRef.current;
+    if (posKey && !restoreRef.current && last >= 0) {
+      const top = viewableItems.find((v) => v.index === first)?.item;
+      const atTop = (listRef.current?.getAbsoluteLastScrollOffset() ?? 0) <= FREEZE_OFFSET;
+      if (top) saveFeedPosition(posKey, atTop ? null : { anchor: top.event.id, at: top.event.created_at ?? 0 });
     }
   });
   const saveMark = useCallback(() => {
@@ -255,10 +392,47 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [feed.key]);
+  // 前にこのフィードを読んでいたなら、その位置を戻す（覚えていた投稿が届いたら、そこまで一覧を送る）
+  const posKey = rememberPosition ? `${rememberPosition}|${feed.key}` : null;
+  useEffect(() => {
+    posKeyRef.current = posKey;
+    const pos = posKey ? loadFeedPosition(posKey) : null;
+    restoreRef.current = posKey && pos ? { key: posKey, pos, tries: 0, started: Date.now() } : null;
+  }, [posKey]);
+  const { eose: feedEose, exhausted: feedExhausted } = feed;
+  useEffect(() => {
+    const r = restoreRef.current;
+    if (!r || r.key !== posKey) return;
+    // 見つからないまま時間がたったら、あきらめて先頭から読む
+    if (Date.now() - r.started > RESTORE_GIVE_UP_MS) {
+      restoreRef.current = null;
+      return;
+    }
+    if (items.some((it) => it.event.id === r.pos.anchor)) {
+      restoreRef.current = null;
+      // 行の高さが決まるまで位置がずれるので、少しあけてもう一度送る
+      const jump = () => {
+        if (posKeyRef.current !== r.key) return;
+        const index = itemsRef.current.findIndex((it) => it.event.id === r.pos.anchor);
+        if (index >= 0) void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+      };
+      for (const ms of [60, 320]) setTimeout(jump, ms);
+      return;
+    }
+    if (!feedEose || items.length === 0 || loadingMore) return;
+    // 届いた投稿より古い位置を読んでいたなら、さかのぼって探す（4 回まで）。消された・ミュートした投稿なら、あきらめる
+    const oldest = items[items.length - 1].event.created_at ?? 0;
+    if (oldest > r.pos.at && !feedExhausted && r.tries < 4) {
+      r.tries += 1;
+      loadMore();
+    } else restoreRef.current = null;
+  }, [items, posKey, feedEose, feedExhausted, loadingMore, loadMore]);
   // Web では、ほかの画面を開いているあいだ一覧が隠れ、ブラウザが読んでいた位置を忘れる。
   // 離れるときの位置を覚えておき、戻ってきたら元の位置へ戻す
   const offsetRef = useRef(0);
   const savedRef = useRef(0);
+  // 先頭へ戻るボタン（ある程度下まで読んだら出す）
+  const [showTop, setShowTop] = useState(false);
   // 戻している途中の位置（実際にその位置に着いたら null）
   const restoringRef = useRef<number | null>(null);
   /** 戻している途中なら、覚えておいた位置へ戻す（一覧が見えるようになったときにも呼ぶ） */
@@ -301,10 +475,22 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       offsetRef.current = y;
       if (restoringRef.current !== null && Math.abs(y - restoringRef.current) < 4) restoringRef.current = null;
       setFrozen(y > FREEZE_OFFSET);
+      setShowTop(y > e.nativeEvent.layoutMeasurement.height * SCROLL_TOP_AFTER);
       onScrolled?.(y);
     },
     [setFrozen, onScrolled],
   );
+  // パソコンの左のメニューで、いま開いている画面をもう一度押したら先頭へ（スマホは下のメニューの useScrollToTop）
+  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+  /** 長い投稿を「閉じる」でたたむとき、頭が画面より上に隠れていたら、頭まで一覧を戻す */
+  const [revealTop] = useState(() => (id: string) => {
+    const list = listRef.current;
+    const index = itemsRef.current.findIndex((it) => it.event.id === id || (isRepost(it.event) && it.event.tagValue("e") === id));
+    if (!list || index < 0) return;
+    const layout = list.getLayout(index);
+    if (layout && layout.y + list.getFirstItemOffset() >= list.getAbsoluteLastScrollOffset() - 1) return;
+    void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
+  });
 
   // パソコンでは J / K で次・前の投稿へ、O か Enter で開く（ボタン・リンクの上の Enter はそちらを押す）
   const onControl = (e: KeyboardEvent) => {
@@ -340,6 +526,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   return (
     <View className="flex-1" style={frame === "line" ? undefined : { backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <ListGuard>
+        <RevealTopContext.Provider value={revealTop}>
         <FlashList
           maxItemsInRecyclePool={RECYCLE_POOL}
           // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
@@ -364,7 +551,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             </>
           )}
           extraData={`${boundary}:${selected}:${markIndex}:${frame}:${revealed.size}`}
-          onViewableItemsChanged={readMarkId ? onViewable : undefined}
+          // 反応の数を見えている行だけ聞くため、いつも渡す（「ここまで読んだ」の印も、これで覚える）
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={VIEWABILITY}
           getItemType={(i) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note")}
           // カードの枠のときは、カードのあいだをあけるので線を引かない
           ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
@@ -414,8 +603,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             </View>
           }
         />
+        </RevealTopContext.Provider>
       </ListGuard>
       <RefreshSmoke refreshing={feed.refreshing} />
+      {showTop && newCount === 0 ? (
+        <ScrollTopButton bottom={16 + bottomInset} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
+      ) : null}
       {markIndex >= 3 && !jumped && !markSeen ? (
         // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
         <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>

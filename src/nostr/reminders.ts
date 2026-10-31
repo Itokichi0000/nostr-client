@@ -61,11 +61,11 @@ function save(items: Reminder[]) {
   else kv.removeItem(keyOf(owner));
 }
 
-/** 投稿を at（UNIX 秒）に知らせる。同じ投稿は時刻を置き換える */
-export function addReminder(event: NDKEvent, at: number) {
+/** 投稿を at（UNIX 秒）に知らせる。同じ投稿は時刻を置き換える。text：通知に出す文（なければ投稿の冒頭。予定の知らせなど） */
+export function addReminder(event: NDKEvent, at: number, text?: string) {
   if (!ensure()) return;
   const rest = useReminders.getState().items.filter((r) => r.id !== event.id);
-  save([...rest, { id: event.id, author: event.pubkey, at, text: snippet(event.content, 120) }].slice(-MAX_REMINDERS));
+  save([...rest, { id: event.id, author: event.pubkey, at, text: text?.slice(0, 200) ?? snippet(event.content, 120) }].slice(-MAX_REMINDERS));
 }
 
 export function removeReminder(id: string) {
