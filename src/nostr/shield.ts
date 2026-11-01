@@ -248,6 +248,10 @@ async function lookup(batch: string[]) {
           {
             closeOnEose: true,
             cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+            // 使うのは、まだ見つけていない人の入った一覧だけで、それは下で verified() を通してから数える。
+            // NDK に全部（数百人の p タグの大きな一覧）を確かめさせない。確かめていないものは端末のキャッシュに入れない
+            skipVerification: true,
+            dontSaveToCache: true,
             onEvent: (e) => {
               got++;
               if (got >= 40) full = true;

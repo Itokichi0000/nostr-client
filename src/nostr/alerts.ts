@@ -625,6 +625,10 @@ function subscribePosts(owner: string, people: string[], since: number): NDKSubs
     {
       closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      // 返信は通知にしないので、届いたものを全部は確かめない。通知にするものは addPost が確かめてから出す。
+      // 確かめていないものは端末のキャッシュに入れない
+      skipVerification: true,
+      dontSaveToCache: true,
       onEvent: (e: NDKEvent) => addPost(e, owner, set),
     },
   );

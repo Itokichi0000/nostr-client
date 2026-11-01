@@ -25,3 +25,19 @@ if (typeof proto.processDataUpdate === "function") {
     }
   };
 }
+
+// 行の大きさの知らせ（onLayout）が、一覧が減ったあとに届くと、もうない行の番号で getLayout を呼び、
+// 「index out of bounds, not enough layouts」を投げていた（描いている途中ではなく知らせの中なので画面は戻るが、
+// Web ではページのエラー、iPhone の開発ビルドでは赤い画面になる）。出してすぐ消す行（タイムラインの偽の署名の投稿を、
+// 見えたときに確かめて隠す：nostr/verifyShown.ts）で起きやすい。もうない行には空の大きさを返す
+// （FlashList は大きさが合わないとして、一覧を測り直すだけ）。描くときの行の番号は processDataUpdate がそろえる
+type Manager = { layoutManager?: { getLayoutCount?: () => number }; getLayout: (index: number) => unknown };
+const manager = RecyclerViewManager.prototype as unknown as Manager;
+if (typeof manager.getLayout === "function") {
+  const getLayout = manager.getLayout;
+  manager.getLayout = function (this: Manager, index: number) {
+    const count = this.layoutManager?.getLayoutCount?.();
+    if (typeof count === "number" && index >= count) return { x: 0, y: 0, width: 0, height: 0 };
+    return getLayout.call(this, index);
+  };
+}

@@ -5,8 +5,9 @@ import { router } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -19,11 +20,17 @@ const MIN_PEOPLE = 2;
 const MAX_FIRES = 6;
 
 export function useCampfires(events: NDKEvent[]): Fire[] {
-  const now = useNow();
+  const now = useMinuteNow();
+  // 焚き火には集まった人のアイコンを出すので、署名を確かめた投稿だけで数える。ホームの投稿は出すときに確かめる
+  // （verifyShown.ts）ので、この 24 時間のタグの付いた投稿だけを確かめに回す（全部の投稿は確かめない）
+  const tagged = useMemo(
+    () => events.filter((e) => (e.created_at ?? 0) >= now - DAY && e.tags.some((t) => t[0] === "t" && !!t[1])),
+    [events, now],
+  );
+  const checked = useVerifiedOnly(tagged);
   return useMemo(() => {
     const byTag = new Map<string, { label: string; people: Set<string> }>();
-    for (const e of events) {
-      if ((e.created_at ?? 0) < now - DAY) continue;
+    for (const e of checked) {
       for (const t of e.tags) {
         if (t[0] !== "t" || !t[1]) continue;
         const key = t[1].toLowerCase();
@@ -37,7 +44,7 @@ export function useCampfires(events: NDKEvent[]): Fire[] {
       .sort((a, b) => b.people.size - a.people.size)
       .slice(0, MAX_FIRES)
       .map((f) => ({ tag: f.label, people: [...f.people] }));
-  }, [events, now]);
+  }, [checked]);
 }
 
 export function Campfires({ fires }: { fires: Fire[] }) {

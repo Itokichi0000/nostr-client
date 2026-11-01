@@ -180,6 +180,8 @@ export default function SearchScreen() {
     textQuery ? { kinds: [NDKKind.Text], search: textQuery, ...(author ? { authors: [author] } : {}) } : null,
     `search:${author}:${textQuery}`,
     relays,
+    // 一覧（NoteList）に出すときに確かめる
+    { verifyOnShow: true },
   );
 
   // ネットワーク上の人も探す（NIP-50 のプロフィール検索）。見つかった人は名簿に入れる

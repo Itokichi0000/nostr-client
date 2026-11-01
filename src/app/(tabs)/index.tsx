@@ -292,6 +292,9 @@ export default function FeedScreen() {
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
+    // 届いた投稿を全部は確かめず、出すときに確かめる（verifyShown.ts）。一覧は NoteList、広場・写真・焚き火・右の列は
+    // それぞれ出す分だけを useVerifiedOnly で確かめる。けむりは使う前に verified() を通している
+    verifyOnShow: true,
   });
   // 写真の投稿（kind 20）も読むので、Kemuri（ストーリー）の写真が混ざる。焚き火・右の列・広場には渡さない
   const shownEvents = useMemo(() => withoutStories(notes.events), [notes.events]);

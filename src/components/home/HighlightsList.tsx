@@ -10,17 +10,20 @@ import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Txt } from "@/components/Txt";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { useMuteFilter } from "@/nostr/mute";
 import { heat, useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const DAY = 24 * 60 * 60;
 const TOP = 10;
+/** 上位を出す前に確かめる数（偽物で減っても TOP 件出せるように少し多めに） */
+const TOP_CHECK = 14;
 /** さかのぼって読む数（この中から反応の多いものを選ぶ） */
 export const HIGHLIGHTS_LIMIT = 500;
 
@@ -55,25 +58,30 @@ export function useHighlightsFeed(enabled = true): NoteFeed {
     // 使わないあいだは別の key（同じ key のまま null から条件に替わっても、読み始めない）
     enabled ? `highlights:${me ?? ""}` : "highlights:off",
     undefined,
-    { paged: false, limit: HIGHLIGHTS_LIMIT, revision: hashList(authors) },
+    // 500 件を読んでも、出すのは上位の 10 件だけ。届いたものを全部は確かめず、出す分だけを確かめる（verifyShown.ts）
+    { paged: false, limit: HIGHLIGHTS_LIMIT, revision: hashList(authors), verifyOnShow: true },
   );
 }
 
 export function HighlightsList({ feed }: { feed: NoteFeed }) {
   const { colors } = useTheme();
   const byId = useStatsStore((s) => s.byId);
-  const now = useNow();
+  const now = useMinuteNow();
   const visible = useMuteFilter();
-  const top = useMemo(
+  const ranked = useMemo(
     () =>
       feed.events
         .filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e))
         .map((e) => ({ event: e, score: heat(byId[e.id]) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, TOP),
+        .slice(0, TOP_CHECK)
+        .map((x) => x.event),
     [feed.events, byId, now, visible],
   );
+  // 届いた投稿は出すときに確かめる一覧なので、上位のものだけを確かめてから出す
+  const checked = useVerifiedOnly(ranked);
+  const top = useMemo(() => checked.slice(0, TOP).map((event) => ({ event })), [checked]);
 
   return (
     <ScrollView
