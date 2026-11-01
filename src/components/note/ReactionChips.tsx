@@ -4,6 +4,7 @@
 //   faces     … スタンプの横に、押した人のアイコンを重ねる
 //   summary   … 多い 3 つを重ねて合計だけ。押すと全部が開く
 //   bigStamps … のろしスタンプ・文字スタンプは大きなタイル、ふつうの絵文字は小さな札
+//   mochi     … 下に厚みのある、ぷっくりした札に、スタンプと数
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import { ZABUTON_CONTENT } from "@/lib/zabuton";
 import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
 import { Avatar } from "../Avatar";
 import { Burst, MOTION, Pending, Squish } from "../motion";
 import { Txt } from "../Txt";
@@ -91,6 +93,8 @@ function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size:
 export function ReactionChips(props: Props) {
   if (props.items.length === 0) return null;
   switch (props.look) {
+    case "mochi":
+      return <Mochis {...props} />;
     case "bubble":
       return <Bubbles {...props} />;
     case "faces":
@@ -102,6 +106,39 @@ export function ReactionChips(props: Props) {
     default:
       return <Squares {...props} />;
   }
+}
+
+/** おもち札：下に厚み（濃いふち）のある、ぷっくりした札。色は不透明に混ぜる（半透明を重ねない） */
+function Mochis({ items, eventId, onPress }: Props) {
+  const { colors, light } = useTheme();
+  const face = colors.chip;
+  const ledge = mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16);
+  const mineLedge = mixColor(colors.soft, colors.accent, 0.55);
+  return (
+    <View className="flex-row flex-wrap" style={{ gap: 7 }}>
+      {items.map((it) => (
+        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+          <View
+            className="flex-row items-center rounded-full"
+            style={{
+              height: 40,
+              gap: 6,
+              paddingLeft: 9,
+              paddingRight: 12,
+              backgroundColor: it.mine ? colors.soft : face,
+              borderBottomWidth: 3.5,
+              borderBottomColor: it.mine ? mineLedge : ledge,
+            }}
+          >
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 26 : 21} />
+            <Txt tone={it.mine ? "accent" : "fg"} className="text-[13.5px] font-bold" maxFontSizeMultiplier={1.2}>
+              {it.n}
+            </Txt>
+          </View>
+        </Squish>
+      ))}
+    </View>
+  );
 }
 
 /** 前の形：絵文字と数の四角いボタン。自分が押したものはアクセントの色の枠 */

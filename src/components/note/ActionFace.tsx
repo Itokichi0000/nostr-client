@@ -7,7 +7,7 @@ import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-na
 import { useSvgId } from "@/lib/svgId";
 import { ACTION_COLORS, ACTION_PASTELS, type ActionKind, type ActionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "../icons/Icon";
 import { Bump } from "../motion";
 import { Txt } from "../Txt";
@@ -30,7 +30,7 @@ type Props = {
 };
 
 /** 済んだとき地を濃い色で塗る形か（その上に出す印は白で描く） */
-export const fillsWhenActive = (look: ActionStyleId) => look === "pastel" || look === "puff" || look === "candy";
+export const fillsWhenActive = (look: ActionStyleId) => look === "pastel" || look === "puff" || look === "candy" || look === "mochi";
 
 /** ステッカーの傾き（ボタンごとに少しずつ違う向きに貼る） */
 const TILT: Record<ActionKind, number> = { reply: -3, repost: 2.5, react: -2, zap: 3, more: -2 };
@@ -48,6 +48,26 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
   const { colors, light } = useTheme();
   const color = kind === "more" ? colors.sub : ACTION_COLORS[kind];
   const strong = active && kind !== "more";
+
+  if (look === "mochi") {
+    // もちもち：下に厚み（濃いふち）のある、ぷっくりしたボタン。色は不透明に混ぜる（半透明を重ねない）
+    const fg = strong ? "#fff" : color;
+    const face = strong ? color : kind === "more" ? colors.chip : mixColor(colors.panel, color, (light ? 0.13 : 0.2) + (lit ? 0.08 : 0));
+    const ledge = strong
+      ? mixColor(color, "#000000", 0.22)
+      : kind === "more"
+        ? mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16)
+        : mixColor(colors.panel, color, light ? 0.36 : 0.42);
+    return (
+      <View
+        className="h-[35px] flex-row items-center justify-center gap-[4px] rounded-full"
+        style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 11 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
+      >
+        <Bump on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.4} />}</Bump>
+        {count ? <Count text={count} color={fg} size={13} /> : null}
+      </View>
+    );
+  }
 
   if (look === "pastel") {
     const fg = strong ? "#fff" : color;
@@ -149,10 +169,10 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
   );
 }
 
-function Count({ text, color }: { text: string; color: string }) {
+function Count({ text, color, size }: { text: string; color: string; size?: number }) {
   return (
     <RollingCount value={text}>
-      <Txt className="text-[12.5px] font-bold" style={{ color }} numberOfLines={1}>
+      <Txt className="text-[12.5px] font-bold" style={size ? { color, fontSize: size } : { color }} numberOfLines={1}>
         {text}
       </Txt>
     </RollingCount>

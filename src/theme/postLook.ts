@@ -2,8 +2,9 @@
 // 設定 → 見た目 で選ぶ（prefs.actionStyle・prefs.postFrame）。絵や部品は components/note/ActionFace.tsx と PostFrame.tsx
 
 /** 投稿の下のボタンの形 */
-export type ActionStyleId = "simple" | "pastel" | "smiley" | "sticker" | "puff" | "candy";
+export type ActionStyleId = "simple" | "pastel" | "smiley" | "sticker" | "puff" | "candy" | "mochi";
 export const ACTION_STYLES: { id: ActionStyleId; label: string; hint: string }[] = [
+  { id: "mochi", label: "もちもち", hint: "下に厚みのある、ぷっくりしたボタン。押すとむにっと沈む" },
   { id: "pastel", label: "ぷっくりパステル", hint: "淡いカプセル。押すと色がぎゅっと濃くなる" },
   { id: "smiley", label: "にっこり", hint: "アイコンに小さな顔。押すと染まって頬が赤くなる" },
   { id: "sticker", label: "ステッカー", hint: "太い線のシールを、少し傾けてぺたっと" },
@@ -11,40 +12,43 @@ export const ACTION_STYLES: { id: ActionStyleId; label: string; hint: string }[]
   { id: "candy", label: "キャンディ", hint: "つやのあるあめ玉。数は右上のバッジに" },
   { id: "simple", label: "すっきり", hint: "線のアイコンだけ（前の形）" },
 ];
-export const DEFAULT_ACTION_STYLE: ActionStyleId = "pastel";
+export const DEFAULT_ACTION_STYLE: ActionStyleId = "mochi";
 
 /** 投稿の枠 */
-export type PostFrameId = "line" | "card" | "color" | "tint" | "tape";
+export type PostFrameId = "line" | "card" | "color" | "tint" | "tape" | "mochi";
 export const POST_FRAMES: { id: PostFrameId; label: string; hint: string }[] = [
+  { id: "mochi", label: "おもち", hint: "その人の色の、厚みのあるぷっくりカード。押すとカードごと沈む" },
   { id: "color", label: "その人の色", hint: "カードの左に、人ごとに決まる色の帯" },
   { id: "tint", label: "ふんわり色", hint: "カードを、その人の色でうすく塗る" },
   { id: "tape", label: "マスキングテープ", hint: "その人の色のテープでカードを留める" },
   { id: "card", label: "白いカード", hint: "角の丸いカードを並べる" },
   { id: "line", label: "線で区切る", hint: "カードにしない（前の形）" },
 ];
-export const DEFAULT_POST_FRAME: PostFrameId = "color";
+export const DEFAULT_POST_FRAME: PostFrameId = "mochi";
 
 /** 投稿の中の並べ方 */
-export type PostLayoutId = "standard" | "marker" | "bubble" | "letter" | "compact";
+export type PostLayoutId = "standard" | "marker" | "bubble" | "letter" | "compact" | "mochi";
 export const POST_LAYOUTS: { id: PostLayoutId; label: string; hint: string }[] = [
+  { id: "mochi", label: "まるまる", hint: "アイコンにその人の色の輪、名前は丸い太字。本文は大きめ" },
   { id: "marker", label: "名前にマーカー", hint: "名前にその人の色の蛍光ペン。時刻は小さな札、本文は少し大きく" },
   { id: "bubble", label: "吹き出し", hint: "本文をアイコンから出る吹き出しに入れる" },
   { id: "letter", label: "便箋", hint: "上にその人の色の見出し、本文は罫線の上。時刻は消印" },
   { id: "compact", label: "ぎゅっと詰める", hint: "アイコンと余白を小さく。たくさん読みたいとき" },
   { id: "standard", label: "ふつう", hint: "アイコンの右に名前と本文（前の形）" },
 ];
-export const DEFAULT_POST_LAYOUT: PostLayoutId = "marker";
+export const DEFAULT_POST_LAYOUT: PostLayoutId = "mochi";
 
 /** 押されたスタンプ（リアクション）の並べ方 */
-export type ReactionStyleId = "square" | "bubble" | "faces" | "summary" | "bigStamps";
+export type ReactionStyleId = "square" | "bubble" | "faces" | "summary" | "bigStamps" | "mochi";
 export const REACTION_STYLES: { id: ReactionStyleId; label: string; hint: string }[] = [
+  { id: "mochi", label: "おもち札", hint: "厚みのあるぷっくりした札に、スタンプと数" },
   { id: "bubble", label: "ぷっくり泡", hint: "丸いあめ玉にスタンプ、数は右上のバッジ" },
   { id: "faces", label: "押した人の顔", hint: "スタンプの横に、押した人のアイコンを重ねる" },
   { id: "summary", label: "まとめて 1 行", hint: "多い 3 つと合計だけ。押すと全部が開く" },
   { id: "bigStamps", label: "スタンプは大きく", hint: "のろしスタンプ・文字スタンプを大きなタイルで" },
   { id: "square", label: "四角いボタン", hint: "絵文字と数の四角いボタン（前の形、Misskey 風）" },
 ];
-export const DEFAULT_REACTION_STYLE: ReactionStyleId = "bubble";
+export const DEFAULT_REACTION_STYLE: ReactionStyleId = "mochi";
 
 /** リポスト（のろしを継ぐ）の見せ方 */
 export type RepostStyleId = "text" | "faces" | "nested" | "smoke" | "belt";
@@ -63,6 +67,9 @@ export const isPostLayout = (v: unknown): v is PostLayoutId => POST_LAYOUTS.some
 export const isReactionStyle = (v: unknown): v is ReactionStyleId => REACTION_STYLES.some((s) => s.id === v);
 export const isRepostStyle = (v: unknown): v is RepostStyleId => REPOST_STYLES.some((s) => s.id === v);
 
+/** 前のおすすめ（ぽかぽか）。この組のままの人は、新しいおすすめ（もちもち）に移す（prefs の版 3） */
+export const LEGACY_DEFAULT_LOOK = { postLayout: "marker", postFrame: "color", actionStyle: "pastel", reactionStyle: "bubble", repostStyle: "smoke" } as const;
+
 /** 投稿の見た目の組（設定 → 投稿の見た目） */
 export type PostLook = { layout: PostLayoutId; frame: PostFrameId; action: ActionStyleId; reaction: ReactionStyleId; repost: RepostStyleId };
 
@@ -71,9 +78,15 @@ export type PostLook = { layout: PostLayoutId; frame: PostFrameId; action: Actio
  */
 export const LOOK_PRESETS: { id: string; label: string; hint: string; look: PostLook }[] = [
   {
+    id: "mochi",
+    label: "もちもち",
+    hint: "おすすめ。厚みのあるぷっくりカードとボタン",
+    look: { layout: "mochi", frame: "mochi", action: "mochi", reaction: "mochi", repost: "smoke" },
+  },
+  {
     id: "warm",
     label: "ぽかぽか",
-    hint: "おすすめ。その人の色とけむり",
+    hint: "その人の色とけむり（前のおすすめ）",
     look: { layout: "marker", frame: "color", action: "pastel", reaction: "bubble", repost: "smoke" },
   },
   {

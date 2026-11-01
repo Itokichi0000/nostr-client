@@ -12,6 +12,7 @@ import {
   DEFAULT_POST_LAYOUT,
   DEFAULT_REACTION_STYLE,
   DEFAULT_REPOST_STYLE,
+  LEGACY_DEFAULT_LOOK,
   DEFAULT_STORY_RING_LOOK,
   isActionStyle,
   isPostFrame,
@@ -391,12 +392,17 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 2,
+      version: 3,
       // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
+      // 版 3：投稿の見た目のおすすめを「もちもち」にした（2026-11-01）。前のおすすめ（ぽかぽか）のままの人だけ移す（自分で選んだ人はそのまま）
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Partial<Prefs>;
         if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
           p.homeFeeds = ["highlights", ...p.homeFeeds];
+        }
+        if (version < 3) {
+          const keys = Object.keys(LEGACY_DEFAULT_LOOK) as (keyof typeof LEGACY_DEFAULT_LOOK)[];
+          if (keys.every((k) => p[k] === undefined || p[k] === LEGACY_DEFAULT_LOOK[k])) for (const k of keys) delete p[k];
         }
         return p as Prefs;
       },
