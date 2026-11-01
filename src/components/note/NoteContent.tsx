@@ -56,6 +56,7 @@ import { expiryLabel, invoiceExpiresAt } from "@/lib/invoiceExpiry";
 import { copyInvoice } from "@/components/zap/ZapInvoices";
 import { openSheet } from "../overlay/ActionSheet";
 import { QrCode } from "../QrCode";
+import { BadgeAddressCard } from "../badges/BadgeCards";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -172,13 +173,21 @@ function inAppRoute(kind: number | undefined, naddr: string): string | null {
   if (kind === 34550) return `/community/${naddr}`;
   // 絵文字パック（NIP-30 kind 30030）
   if (kind === 30030) return `/emoji-pack/${naddr}`;
+  // バッジ（NIP-58 kind 30009）
+  if (kind === 30009) return `/badge/${naddr}`;
   return null;
 }
 
 /** 長文記事など（naddr）。記事・コミュニティはアプリの中で開き、ライブ配信・イベントの予定はカードで出す。それ以外は njump.me で開く */
 export function AddressCard({ naddr, onLongPress }: { naddr: string; onLongPress?: () => void }) {
-  const event = useFetchEvent(naddr);
   const kind = addressKind(naddr);
+  // バッジ（NIP-58 kind 30009）は絵・名前・作った人のカード。押すとバッジの画面
+  if (kind === 30009) return <BadgeAddressCard naddr={naddr} onLongPress={onLongPress} />;
+  return <FetchedAddressCard naddr={naddr} kind={kind} onLongPress={onLongPress} />;
+}
+
+function FetchedAddressCard({ naddr, kind, onLongPress }: { naddr: string; kind: number | undefined; onLongPress?: () => void }) {
+  const event = useFetchEvent(naddr);
   if (event && kind === 30311) return <LiveCard event={event} />;
   if (event && (kind === 31922 || kind === 31923)) return <CalendarCard event={event} />;
   // Wiki・知らない種類（alt の文と、ほかのアプリで開く入り口。KindCards.tsx）

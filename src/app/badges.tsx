@@ -1,232 +1,551 @@
-// バッジを作って贈る（NIP-58）：自分のバッジ（kind 30009）を作り、フォローの人や npub の人に贈る（kind 8）。
-// もらったバッジを飾る・並べるのはプロフィールの編集
-import { router } from "expo-router";
-import { useState } from "react";
+// バッジ（NIP-58）のまとめ：もらった（飾る・外す・並べ替え・一覧から隠す）／作った（作る・直す・贈る）／
+// 贈った（贈った相手・取り消す）／さがす（フォローの人が作った・もらったバッジ）。?tab=received|made|given|discover で開ける。
+// 1 つのバッジの中身は /badge/[naddr]
+import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
+import { Avatar } from "@/components/Avatar";
+import { BadgeArt, BADGE_GOLD } from "@/components/badges/BadgeArt";
+import { BadgeForm } from "@/components/badges/BadgeForm";
+import { agoText, BadgeTile, IssuerName, whenText } from "@/components/badges/BadgeTile";
+import { GivePanel } from "@/components/badges/GivePanel";
 import { Button } from "@/components/Button";
-import { Icon } from "@/components/icons/Icon";
+import { FeedTabs, type FeedTab } from "@/components/home/FeedTabs";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { RowPress } from "@/components/motion";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
-import { BadgeArt } from "@/components/ProfileBadges";
 import { ScreenFrame } from "@/components/ScreenFrame";
-import { PeoplePicker } from "@/components/story/PeoplePicker";
-import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
-import { pubkeyFromInput } from "@/lib/format";
+import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
-import { usePrefs } from "@/lib/prefs";
-import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { awardBadge, createBadge, useAwardedTo, useMyBadgeDefs, type Badge } from "@/nostr/badges";
+import { forgetBadgeAwards, useAwardedTo, useBadgeDiscovery, useGivenAwards, type GivenAward } from "@/nostr/badgeAwards";
+import {
+  badgeRoute,
+  badgesSeenAt,
+  markBadgesSeen,
+  MAX_SHOWN_BADGES,
+  moveShownBadge,
+  revokeAward,
+  setBadgeHidden,
+  setBadgeShown,
+  useHiddenBadges,
+  useMyBadgeDefs,
+  useReceivedBadges,
+  type Badge,
+  type Received,
+} from "@/nostr/badges";
 
-/** 一度に贈れる人数（1 つの kind 8 の p タグ） */
-const MAX_AWARD = 50;
+type Tab = "received" | "made" | "given" | "discover";
+const TABS: (FeedTab & { id: Tab })[] = [
+  { id: "received", label: "もらった", icon: "award" },
+  { id: "made", label: "作った", icon: "edit" },
+  { id: "given", label: "贈った", icon: "send" },
+  { id: "discover", label: "さがす", icon: "compass" },
+];
+const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
-function MakeForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const server = usePrefs((s) => s.mediaServer);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [image, setImage] = useState<string | undefined>();
-  const [busy, setBusy] = useState<string | null>(null);
+/** 一覧に一度に出す数 */
+const PAGE = 40;
+
+const errorToast = (e: unknown) => {
+  feedback.error();
+  toast(e instanceof Error ? e.message : String(e), "error");
+};
+
+function SmallButton({ icon, label, onPress, disabled, flip }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; flip?: boolean }) {
   return (
-    <View className="gap-[10px] rounded-[18px] border border-line bg-panel p-[14px]">
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={() => {
+        feedback.tap();
+        onPress();
+      }}
+      className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
+      style={{ opacity: disabled ? 0.35 : 1, transform: flip ? [{ rotate: "180deg" }] : undefined }}
+    >
+      <Icon name={icon} size={14} tone="sub" weight={2.6} />
+    </Pressable>
+  );
+}
+
+/** 見出しと補足 */
+function Section({ title, note }: { title: string; note?: string }) {
+  return (
+    <View className="gap-[1px] px-[2px] pt-[4px]">
       <Txt round className="text-[15px]">
-        新しいバッジ
+        {title}
       </Txt>
-      <View className="flex-row items-center gap-[12px]">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="バッジの絵を選ぶ"
-          onPress={async () => {
-            try {
-              const img = (await pickMedia({ crop: [1, 1] })).find((m) => m.mime.startsWith("image/"));
-              if (!img) return;
-              setBusy("絵を置いています…");
-              setImage((await uploadMedia(img, server, { aspect: 1, maxWidth: 1024 })).url);
-            } catch (e) {
-              toast(e instanceof Error ? e.message : String(e), "error");
-            } finally {
-              setBusy(null);
-            }
-          }}
-          className="items-center justify-center"
-        >
-          <BadgeArt badge={{ image }} size={72} />
-          <View className="absolute bottom-[-4px] right-[-4px] h-[26px] w-[26px] items-center justify-center rounded-full bg-accent">
-            <Icon name="image-plus" size={13} tone="panel" />
-          </View>
-        </Pressable>
-        <View className="flex-1 gap-[6px]">
-          <TextField value={name} onChangeText={setName} placeholder="名前（例：のろし会 参加）" accessibilityLabel="バッジの名前" maxLength={60} />
-          <Txt tone="sub" className="text-[11.5px]">
-            絵は正方形に切り取ります（なくてもかまいません）
-          </Txt>
-        </View>
-      </View>
-      <TextField value={description} onChangeText={setDescription} placeholder="説明（なくてもよい）" accessibilityLabel="バッジの説明" maxLength={300} multiline className="min-h-[64px]" />
-      <View className="flex-row justify-end gap-[8px]">
-        <Button label="やめる" onPress={onCancel} />
-        <Button
-          variant="primary"
-          icon="award"
-          label={busy ?? "作る"}
-          disabled={!!busy}
-          onPress={async () => {
-            setBusy("作っています…");
-            try {
-              await createBadge(name, description, image);
-              feedback.sent();
-              toast("バッジを作りました");
-              onDone();
-            } catch (e) {
-              toast(e instanceof Error ? e.message : String(e), "error");
-            } finally {
-              setBusy(null);
-            }
-          }}
-        />
-      </View>
+      {note ? (
+        <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+          {note}
+        </Txt>
+      ) : null}
     </View>
   );
 }
 
-function MyBadge({ badge, given, onGive }: { badge: Badge; given: number; onGive: (people: string[]) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const [input, setInput] = useState("");
+/** 人の名前を「A、B ほか N 人」で */
+function PeopleLine({ people, suffix }: { people: string[]; suffix: string }) {
+  const a = useProfileValue(people[0]);
+  const b = useProfileValue(people[1]);
+  const names = [people[0] ? displayName(a, people[0]) : "", people[1] ? displayName(b, people[1]) : ""].filter(Boolean).join("、");
+  const more = people.length - Math.min(2, people.length);
+  return (
+    <Txt tone="sub" className="text-[11.5px]" numberOfLines={2}>
+      {names}
+      {more > 0 ? ` ほか ${more} 人` : ""}
+      {suffix}
+    </Txt>
+  );
+}
+
+// ─── もらった ───
+
+function ReceivedRow({
+  r,
+  index,
+  count,
+  shown,
+  isNew,
+  hidden,
+  busy,
+  canSign,
+  onToggle,
+  onMove,
+  onHide,
+}: {
+  r: Received;
+  /** 飾っているものの並びの何番目か（飾っていなければ -1） */
+  index: number;
+  count: number;
+  shown: boolean;
+  isNew: boolean;
+  hidden: boolean;
+  busy: boolean;
+  canSign: boolean;
+  onToggle: () => void;
+  onMove: (d: -1 | 1) => void;
+  onHide: () => void;
+}) {
+  const b = r.badge;
+  return (
+    <View className="flex-row items-center gap-[8px] px-[10px] py-[9px]" style={{ opacity: hidden ? 0.55 : 1 }}>
+      <RowPress
+        accessibilityRole="button"
+        accessibilityLabel={`バッジ：${b.name}${isNew ? "（新しい）" : ""}`}
+        onPress={() => router.push(badgeRoute(b.coord))}
+        radius={14}
+        className="flex-1 flex-row items-center gap-[10px] py-[2px]"
+      >
+        <View>
+          <BadgeArt badge={b} size={48} />
+          {isNew ? (
+            <View className="absolute right-[-6px] top-[-6px] rounded-full bg-hot px-[5px] py-[1px]">
+              <Txt tone="panel" className="text-[9.5px] font-bold">
+                NEW
+              </Txt>
+            </View>
+          ) : null}
+        </View>
+        <View className="flex-1 gap-[1px]">
+          <Txt className="text-[14px] font-bold" numberOfLines={1}>
+            {b.name}
+          </Txt>
+          <IssuerName pubkey={b.issuer} prefix="" className="text-[11.5px]" />
+          <Txt tone="sub" className="text-[11px]">
+            {whenText(r.award.created_at, "もらいました")}
+          </Txt>
+        </View>
+      </RowPress>
+      {canSign ? (
+        <>
+          {shown ? (
+            <>
+              <SmallButton icon="arrow-up" label={`${b.name} を上へ`} disabled={busy || index <= 0} onPress={() => onMove(-1)} />
+              <SmallButton icon="arrow-up" flip label={`${b.name} を下へ`} disabled={busy || index >= count - 1} onPress={() => onMove(1)} />
+            </>
+          ) : (
+            <SmallButton icon={hidden ? "eye" : "eye-off"} label={hidden ? `${b.name} を一覧に戻す` : `${b.name} を一覧から隠す`} disabled={busy} onPress={onHide} />
+          )}
+          <Button size="sm" variant={shown ? "selected" : "accent"} label={shown ? "外す" : "飾る"} accessibilityLabel={shown ? `${b.name} を外す` : `${b.name} を飾る`} disabled={busy} onPress={onToggle} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function ReceivedTab({ me, canSign }: { me: string; canSign: boolean }) {
+  const received = useReceivedBadges(me);
+  const hidden = useHiddenBadges(me);
+  const [showHidden, setShowHidden] = useState(false);
+  const [shownNow, setShownNow] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const give = async (people: string[]) => {
-    if (people.length === 0) return;
+  const [limit, setLimit] = useState(PAGE);
+  const [seenAt] = useState(() => badgesSeenAt(me));
+  // 開いたら、もらったバッジは「見た」にする（次に開いたときは NEW を外す）
+  useEffect(() => {
+    if (received.loading || received.list.length === 0) return;
+    markBadgesSeen(me, Math.max(...received.list.map((r) => r.award.created_at ?? 0)));
+  }, [me, received.loading, received.list]);
+
+  const shown = shownNow ?? received.shown;
+  const byCoord = useMemo(() => new Map(received.list.map((r) => [r.badge.coord, r])), [received.list]);
+  const showing = shown.map((c) => byCoord.get(c)).filter((r): r is Received => !!r);
+  const rest = received.list.filter((r) => !shown.includes(r.badge.coord));
+  const visibleRest = rest.filter((r) => showHidden || !hidden.includes(r.badge.coord));
+  const hiddenCount = rest.length - rest.filter((r) => !hidden.includes(r.badge.coord)).length;
+
+  const run = async (fn: () => Promise<string[]>, done?: string) => {
+    if (busy) return;
     setBusy(true);
     try {
-      await onGive(people);
-      setInput("");
-      setOpen(false);
+      setShownNow(await fn());
+      if (done) toast(done);
+    } catch (e) {
+      errorToast(e);
     } finally {
       setBusy(false);
     }
   };
+  const toggle = (r: Received, on: boolean) => {
+    if (on && shown.length >= MAX_SHOWN_BADGES) return toast(`プロフィールに飾れるのは ${MAX_SHOWN_BADGES} 個までです`, "error");
+    feedback.pop(on);
+    void run(() => setBadgeShown(r.badge.coord, r.award.id, on), on ? `「${r.badge.name}」をプロフィールに飾りました` : `「${r.badge.name}」を外しました`);
+  };
+
+  if (received.loading) return <SkeletonRows count={3} />;
+  if (received.list.length === 0)
+    return <EmptyState title="まだバッジをもらっていません" body="イベントやお店、友だちからバッジ（NIP-58）を贈られると、ここに届きます。プロフィールに飾るかは自分で決められます" />;
+
+  const row = (r: Received, index: number, isShown: boolean) => (
+    <ReceivedRow
+      r={r}
+      index={index}
+      count={showing.length}
+      shown={isShown}
+      isNew={(r.award.created_at ?? 0) > seenAt}
+      hidden={hidden.includes(r.badge.coord)}
+      busy={busy}
+      canSign={canSign}
+      onToggle={() => toggle(r, !isShown)}
+      onMove={(d) => void run(() => moveShownBadge(r.badge.coord, d))}
+      onHide={() => {
+        const h = !hidden.includes(r.badge.coord);
+        setBadgeHidden(me, r.badge.coord, h);
+        toast(h ? `「${r.badge.name}」を一覧から隠しました（この端末だけ）` : `「${r.badge.name}」を一覧に戻しました`);
+      }}
+    />
+  );
+
+  return (
+    <>
+      <Section title={`飾っている（${showing.length}）`} note="プロフィールにこの順で並びます。飾るかどうかは、もらった人が決めます（NIP-58）" />
+      {showing.length === 0 ? (
+        <View className="items-center rounded-[16px] border-line py-[14px]" style={{ borderWidth: 1.5, borderStyle: "dashed" }}>
+          <Txt tone="sub" className="text-[12.5px]">
+            下の「飾る」で選べます
+          </Txt>
+        </View>
+      ) : (
+        <View className="overflow-hidden rounded-[18px] border border-line bg-panel">
+          {showing.map((r, i) => (
+            <View key={r.badge.coord} className={i > 0 ? "border-t border-line" : ""}>
+              {row(r, i, true)}
+            </View>
+          ))}
+        </View>
+      )}
+      <Section title={`もらったバッジ（${rest.length - hiddenCount}）`} note="新しい順。押すとバッジの中身" />
+      {visibleRest.length > 0 ? (
+        <View className="overflow-hidden rounded-[18px] border border-line bg-panel">
+          {visibleRest.slice(0, limit).map((r, i) => (
+            <View key={r.badge.coord} className={i > 0 ? "border-t border-line" : ""}>
+              {row(r, -1, false)}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Txt tone="sub" className="py-[6px] text-center text-[12.5px]">
+          ほかのバッジはありません
+        </Txt>
+      )}
+      {visibleRest.length > limit ? <Button label={`もっと見る（あと ${visibleRest.length - limit} 個）`} onPress={() => setLimit((n) => n + PAGE)} /> : null}
+      {hiddenCount > 0 ? (
+        <Pressable accessibilityRole="button" onPress={() => setShowHidden(!showHidden)} className="self-center py-[6px]">
+          <Txt tone="accent" className="text-[12.5px] font-bold">
+            {showHidden ? "隠したバッジをしまう" : `隠したバッジ（${hiddenCount}）を見る`}
+          </Txt>
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
+// ─── 作った ───
+
+function MyBadge({ badge, given, onChanged }: { badge: Badge; given: number; onChanged: () => void }) {
+  const [mode, setMode] = useState<"give" | "edit" | null>(null);
   return (
     <View className="gap-[10px] rounded-[18px] border border-line bg-panel p-[12px]">
       <View className="flex-row items-center gap-[12px]">
-        <BadgeArt badge={badge} size={52} />
-        <View className="flex-1 gap-[2px]">
-          <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
-            {badge.name}
-          </Txt>
-          {badge.description ? (
-            <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-              {badge.description}
+        <RowPress
+          accessibilityRole="button"
+          accessibilityLabel={`バッジ：${badge.name}`}
+          onPress={() => router.push(badgeRoute(badge.coord))}
+          radius={14}
+          className="flex-1 flex-row items-center gap-[12px]"
+        >
+          <BadgeArt badge={badge} size={52} />
+          <View className="flex-1 gap-[2px]">
+            <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
+              {badge.name}
             </Txt>
-          ) : null}
-          <Txt tone="sub" className="text-[11.5px]">
-            {given > 0 ? `${given} 人に贈りました` : "まだだれにも贈っていません"}
-          </Txt>
-        </View>
-        <Button size="sm" icon="award" label="贈る" accessibilityLabel={`「${badge.name}」を贈る`} onPress={() => setOpen(!open)} />
-      </View>
-      {open ? (
-        <View className="gap-[8px] rounded-[14px] bg-soft p-[10px]">
-          <Button variant="primary" icon="users" label={busy ? "贈っています…" : "フォローの人から選ぶ"} disabled={busy} onPress={() => setPicking(true)} />
-          <View className="flex-row items-center gap-[8px]">
-            <View className="flex-1">
-              <TextField value={input} onChangeText={setInput} placeholder="npub（いくつかは空白で区切る）" accessibilityLabel="贈る人の npub" />
-            </View>
-            <Button
-              label="贈る"
-              disabled={busy}
-              accessibilityLabel="npub の人に贈る"
-              onPress={() => {
-                const pks = [...new Set(input.split(/[\s,、]+/).map((x) => pubkeyFromInput(x)).filter((x): x is string => !!x))];
-                if (pks.length === 0) return toast("npub の形で入れてください", "error");
-                void give(pks.slice(0, MAX_AWARD));
-              }}
-            />
+            {badge.description ? (
+              <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+                {badge.description}
+              </Txt>
+            ) : null}
+            <Txt tone="sub" className="text-[11.5px]">
+              {given > 0 ? `${given} 人に贈りました` : "まだだれにも贈っていません"}
+            </Txt>
           </View>
-        </View>
+        </RowPress>
+      </View>
+      <View className="flex-row gap-[8px]">
+        <Button
+          style={{ flex: 1 }}
+          size="sm"
+          icon="award"
+          variant={mode === "give" ? "selected" : "accent"}
+          label="贈る"
+          accessibilityLabel={`「${badge.name}」を贈る`}
+          onPress={() => setMode(mode === "give" ? null : "give")}
+        />
+        <Button
+          style={{ flex: 1 }}
+          size="sm"
+          icon="edit"
+          variant={mode === "edit" ? "selected" : "outline"}
+          label="直す"
+          accessibilityLabel={`「${badge.name}」を直す`}
+          onPress={() => setMode(mode === "edit" ? null : "edit")}
+        />
+      </View>
+      {mode === "give" ? (
+        <GivePanel
+          badge={badge}
+          onGiven={() => {
+            setMode(null);
+            onChanged();
+          }}
+        />
       ) : null}
-      <PeoplePicker
-        visible={picking}
-        initial={[]}
-        title="バッジを贈る人を選ぶ"
-        searchLabel="贈る人を名前でさがす"
-        max={MAX_AWARD}
-        doneLabel={(n) => `${n} 人に贈る`}
-        onClose={() => setPicking(false)}
-        onDone={(people) => {
-          setPicking(false);
-          void give(people);
-        }}
-      />
+      {mode === "edit" ? (
+        <BadgeForm
+          initial={badge}
+          onCancel={() => setMode(null)}
+          onDone={() => {
+            setMode(null);
+            onChanged();
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 
-export default function BadgesScreen() {
-  const me = useAccount((s) => s.pubkey);
-  const canSign = useCanSign();
+function MadeTab({ me, canSign }: { me: string; canSign: boolean }) {
   const [nonce, setNonce] = useState(0);
   const mine = useMyBadgeDefs(me, nonce);
   const awarded = useAwardedTo(me, nonce);
   const [making, setMaking] = useState(false);
+  if (!canSign) return <EmptyState title="署名方式でログインすると使えます" body="バッジを作る・贈るには署名が要ります" />;
+  return (
+    <>
+      <View className="flex-row items-start gap-[10px] rounded-[18px] bg-soft px-[14px] py-[12px]">
+        <Icon name="award" size={18} color={BADGE_GOLD} />
+        <Txt className="flex-1 text-[12.5px] leading-[19px]">
+          自分のバッジ（NIP-58）を作って、イベントに来てくれた人・お世話になった人に贈れます。もらった人はプロフィールに飾れます（ほかの Nostr のアプリでも見えます）
+        </Txt>
+      </View>
+      {mine.loading && mine.list.length === 0 ? (
+        <SkeletonRows count={2} />
+      ) : mine.list.length === 0 && !making ? (
+        <EmptyState title="まだバッジを作っていません" body="下の「バッジを作る」から作れます" />
+      ) : (
+        mine.list.map((b) => <MyBadge key={b.coord} badge={b} given={awarded.get(b.coord)?.size ?? 0} onChanged={() => setNonce((n) => n + 1)} />)
+      )}
+      {making ? (
+        <BadgeForm
+          onCancel={() => setMaking(false)}
+          onDone={() => {
+            setMaking(false);
+            setNonce((n) => n + 1);
+          }}
+        />
+      ) : (
+        <Button variant="accent" icon="plus" label="バッジを作る" onPress={() => setMaking(true)} />
+      )}
+    </>
+  );
+}
+
+// ─── 贈った ───
+
+function GivenRow({ g, badge, onRevoke }: { g: GivenAward; badge: Badge | undefined; onRevoke: () => void }) {
+  const name = badge?.name ?? "（読み込めないバッジ）";
+  return (
+    <View className="flex-row items-center gap-[8px] px-[10px] py-[10px]">
+      <RowPress
+        accessibilityRole="button"
+        accessibilityLabel={`バッジ：${name}（${g.recipients.length} 人に贈った）`}
+        onPress={() => router.push(badgeRoute(g.coord))}
+        radius={14}
+        className="flex-1 flex-row items-center gap-[10px]"
+      >
+        <BadgeArt badge={badge ?? {}} size={44} />
+        <View className="flex-1 gap-[3px]">
+          <Txt className="text-[14px] font-bold" numberOfLines={1}>
+            {name}
+          </Txt>
+          <View className="flex-row items-center">
+            {g.recipients.slice(0, 5).map((p, i) => (
+              <View key={p} style={{ marginLeft: i === 0 ? 0 : -6 }}>
+                <Avatar pubkey={p} size={20} border="panel" />
+              </View>
+            ))}
+          </View>
+          <PeopleLine people={g.recipients} suffix={`に贈りました · ${agoText(g.at)}`} />
+        </View>
+      </RowPress>
+      <Button size="sm" label="取り消す" accessibilityLabel={`「${name}」の贈りもの（${g.recipients.length} 人）を取り消す`} onPress={onRevoke} />
+    </View>
+  );
+}
+
+function GivenTab({ me, canSign }: { me: string; canSign: boolean }) {
+  const [nonce, setNonce] = useState(0);
+  const given = useGivenAwards(me, nonce);
+  const defs = useMyBadgeDefs(me);
+  const byCoord = useMemo(() => new Map(defs.list.map((b) => [b.coord, b])), [defs.list]);
+  const [limit, setLimit] = useState(PAGE);
+  const revoke = (g: GivenAward) => {
+    const name = byCoord.get(g.coord)?.name ?? "バッジ";
+    Alert.alert(
+      `「${name}」の贈りものを取り消しますか？`,
+      `${g.recipients.length > 1 ? `一緒に贈った ${g.recipients.length} 人の分が、まとめて取り消されます。` : ""}取り消しの依頼（NIP-09）を送ります。リレーやほかのアプリによっては残ることがあります`,
+      [
+        { text: "やめる", style: "cancel" },
+        {
+          text: "取り消す",
+          style: "destructive",
+          onPress: () =>
+            void revokeAward(g.award)
+              .then(() => {
+                feedback.sent();
+                toast("贈りものを取り消しました");
+                forgetBadgeAwards(g.coord, me);
+                setNonce((n) => n + 1);
+              })
+              .catch(errorToast),
+        },
+      ],
+    );
+  };
+  if (!canSign) return <EmptyState title="署名方式でログインすると使えます" body="バッジを贈るには署名が要ります" />;
+  if (given.loading && given.list.length === 0) return <SkeletonRows count={3} />;
+  if (given.list.length === 0) return <EmptyState title="まだバッジを贈っていません" body="「作った」から、自分のバッジを贈れます" />;
+  return (
+    <>
+      <Section title={`贈ったもの（${given.list.length}）`} note="新しい順。取り消すと、その贈りもので贈った人全員のバッジが消えます" />
+      <View className="overflow-hidden rounded-[18px] border border-line bg-panel">
+        {given.list.slice(0, limit).map((g, i) => (
+          <View key={g.award.id} className={i > 0 ? "border-t border-line" : ""}>
+            <GivenRow g={g} badge={byCoord.get(g.coord)} onRevoke={() => revoke(g)} />
+          </View>
+        ))}
+      </View>
+      {given.list.length > limit ? <Button label={`もっと見る（あと ${given.list.length - limit} 件）`} onPress={() => setLimit((n) => n + PAGE)} /> : null}
+    </>
+  );
+}
+
+// ─── さがす ───
+
+function DiscoverTab({ me }: { me: string }) {
+  const follows = useFollows();
+  const list = useMemo(() => [...follows], [follows]);
+  const d = useBadgeDiscovery(me, list, list.length > 0);
+  if (list.length === 0) return <EmptyState title="まだだれもフォローしていません" body="フォローしている人が作ったバッジ・もらったバッジがここに並びます" />;
+  if (d.loading) return <SkeletonRows count={3} />;
+  if (d.made.length === 0 && d.received.length === 0)
+    return <EmptyState title="バッジが見つかりません" body="フォローしている人が作ったバッジ・もらったバッジは、まだありません" />;
+  return (
+    <>
+      {d.received.length > 0 ? (
+        <>
+          <Section title="フォローの人がもらったバッジ" note="新しい順。作った人が贈ったものだけ" />
+          <View className="flex-row flex-wrap" style={{ gap: 12 }}>
+            {d.received.map((x) => (
+              <BadgeTile
+                key={x.badge.coord}
+                badge={x.badge}
+                size={64}
+                width={96}
+                extra={<PeopleLine people={x.people} suffix="" />}
+                label={`バッジ：${x.badge.name}（フォローの人 ${x.people.length} 人がもらった）`}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+      {d.made.length > 0 ? (
+        <>
+          <Section title="フォローの人が作ったバッジ" note="新しい順" />
+          <View className="flex-row flex-wrap" style={{ gap: 12 }}>
+            {d.made.map((b) => (
+              <BadgeTile key={b.coord} badge={b} size={64} width={96} showIssuer />
+            ))}
+          </View>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+export default function BadgesScreen() {
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const [tab, setTab] = useState<Tab>(() => (isTab(params.tab) ? params.tab : "received"));
   return (
     <ScreenFrame>
-      <Window title="バッジを贈る" onClose={goBack}>
-        <ScrollView contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-          <View className="flex-row items-start gap-[10px] rounded-[18px] bg-soft px-[14px] py-[12px]">
-            <Icon name="award" size={18} tone="accent" />
-            <Txt className="flex-1 text-[12.5px] leading-[19px]">
-              自分のバッジ（NIP-58）を作って、イベントに来てくれた人・お世話になった人に贈れます。もらった人はプロフィールに飾れます（ほかの Nostr のアプリでも見えます）
-            </Txt>
-          </View>
-          <Pressable accessibilityRole="link" accessibilityLabel="もらったバッジを飾る" onPress={() => router.push("/profile-edit")} className="flex-row items-center gap-[6px] self-start">
-            <Txt tone="accent" className="text-[12.5px] font-bold">
-              もらったバッジを飾る（プロフィールの編集）→
-            </Txt>
-          </Pressable>
-          {!canSign ? (
-            <EmptyState title="署名方式でログインすると使えます" body="バッジを作る・贈るには署名が要ります" />
+      <Window title="バッジ" onClose={goBack}>
+        <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={setTab} homeFeeds={false} />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+        >
+          {!me ? null : tab === "received" ? (
+            <ReceivedTab me={me} canSign={canSign} />
+          ) : tab === "made" ? (
+            <MadeTab me={me} canSign={canSign} />
+          ) : tab === "given" ? (
+            <GivenTab me={me} canSign={canSign} />
           ) : (
-            <>
-              {mine.loading ? (
-                <SkeletonRows count={2} />
-              ) : mine.list.length === 0 && !making ? (
-                <EmptyState title="まだバッジを作っていません" body="下の「バッジを作る」から作れます" />
-              ) : (
-                mine.list.map((b) => (
-                  <MyBadge
-                    key={b.coord}
-                    badge={b}
-                    given={awarded.get(b.coord)?.size ?? 0}
-                    onGive={async (people) => {
-                      try {
-                        await awardBadge(b, people);
-                        feedback.sent();
-                        toast(`${people.length} 人に「${b.name}」を贈りました`);
-                        setNonce((n) => n + 1);
-                      } catch (e) {
-                        feedback.error();
-                        toast(e instanceof Error ? e.message : String(e), "error");
-                      }
-                    }}
-                  />
-                ))
-              )}
-              {making ? (
-                <MakeForm
-                  onCancel={() => setMaking(false)}
-                  onDone={() => {
-                    setMaking(false);
-                    setNonce((n) => n + 1);
-                  }}
-                />
-              ) : (
-                <Button variant="accent" icon="plus" label="バッジを作る" onPress={() => setMaking(true)} />
-              )}
-            </>
+            <DiscoverTab me={me} />
           )}
         </ScrollView>
       </Window>

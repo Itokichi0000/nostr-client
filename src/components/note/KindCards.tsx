@@ -19,6 +19,7 @@ import { cleanName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { handlerLink, njumpLink, useKindHandlers } from "@/nostr/kindHandlers";
+import { BadgeAwardCard, BadgeDefCard } from "../badges/BadgeCards";
 import { Gallery } from "./Gallery";
 
 export const CODE_KIND = 1337;
@@ -280,6 +281,9 @@ export const KindCard = memo(function KindCard({ event, compact }: { event: NDKE
   if (event.kind === CODE_KIND) return <CodeCard event={event} compact={compact} />;
   if (event.kind === FILE_KIND) return <FileCard event={event} />;
   if (event.kind === WIKI_KIND) return <WikiCard event={event} compact={compact} />;
+  // バッジ（NIP-58）：定義（kind 30009）と、証（kind 8）
+  if (event.kind === 30009) return <BadgeDefCard event={event} />;
+  if (event.kind === 8) return <BadgeAwardCard event={event} />;
   return <UnknownCard event={event} />;
 });
 
