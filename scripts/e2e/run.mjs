@@ -3399,21 +3399,22 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   await note(o, "見た目の確認の投稿", 30);
   const page = await open(me);
   await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
-  // 初めはぷっくりパステル（返信のボタンに淡い地）とその人の色の枠
+  // 初めはもちもち（返信のボタンに淡い地と下の厚み）とおもちの枠（下のふちが厚いカード）
   const look = () =>
     page.evaluate(() => {
       const btn = document.querySelector('[aria-label^="返信 "]');
       // ボタンの中は、ばねで沈む包み → 届くまで淡くする包み（Pending）→ 見た目（ActionFace）
       const face = btn?.firstElementChild?.firstElementChild?.firstElementChild;
       const bg = face ? getComputedStyle(face).backgroundColor : "";
+      const ledge = face ? parseFloat(getComputedStyle(face).borderBottomWidth) : 0;
       let card = btn;
-      while (card && !(getComputedStyle(card).borderLeftWidth === "5px")) card = card.parentElement;
-      return { bg, colorEdge: !!card };
+      while (card && !(getComputedStyle(card).borderBottomWidth === "5px" && getComputedStyle(card).borderTopWidth === "2px")) card = card.parentElement;
+      return { bg, ledge, mochiCard: !!card };
     });
   await until(async () => {
     const l = await look();
-    return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.colorEdge;
-  }, "初めの見た目（パステルのボタン・その人の色の枠）になっていない");
+    return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.ledge >= 3 && l.mochiCard;
+  }, "初めの見た目（もちもちのボタン・おもちの枠）になっていない");
   await page.goto(`${BASE}/look`);
   await page.getByRole("radio", { name: "ボタン：すっきり" }).click();
   await page.getByRole("radio", { name: "枠：線で区切る" }).click();
@@ -3421,7 +3422,7 @@ test("見た目：投稿のボタンの形と投稿の枠を、設定で選べ�
   await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
   await until(async () => {
     const l = await look();
-    return l.bg === "rgba(0, 0, 0, 0)" && !l.colorEdge;
+    return l.bg === "rgba(0, 0, 0, 0)" && !l.mochiCard;
   }, "設定で選んだボタンの形・枠にならない");
   return page;
 });
@@ -3438,7 +3439,7 @@ test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポ�
   await publish(b, { kind: 6, content: JSON.stringify(old), tags: [["e", old.id, RELAY], ["p", c.pk]] });
   const page = await open(me);
   await until(() => visible(page, "見た目を選ぶ投稿"), "投稿が出ない", 15_000);
-  // 初めは「ぽかぽか」：リポストはけむりのリレー、スタンプはぷっくり泡（押した人の数はバッジ）
+  // 初めは「もちもち」：リポストはけむりのリレー、スタンプはおもち札
   await until(() => visible(page, /つの丘を渡ってきた/), "初めのリポストがけむりのリレーになっていない", 15_000);
   await until(async () => (await page.getByLabel(/^♥ 1件/).count()) > 0, "押されたスタンプが出ない");
 
@@ -3448,7 +3449,7 @@ test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポ�
   await page.getByLabel(/^投稿の見た目/).click();
   await until(() => page.getByLabel("投稿の見た目の見本").isVisible(), "見本が出ない");
   await until(() => visible(page, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
-  if ((await page.getByRole("radio", { name: "組み合わせ：ぽかぽか" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「ぽかぽか」になっていない");
+  if ((await page.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「もちもち」になっていない");
   // 組み合わせ「お手紙」：リポストは入れ子のカード、スタンプは押した人の顔
   await page.getByRole("radio", { name: "組み合わせ：お手紙" }).click();
   await until(() => visible(page, /が継ぎました/), "見本のリポストが入れ子の形にならない");
@@ -9423,6 +9424,43 @@ test("軽さ・リレー通信：認証の要る DM 用リレーがつなぎ直�
 });
 
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
+// ─── もちもち・メニュー（2026-11-01） ───────────────
+
+test("もちもち：前のおすすめ（ぽかぽか）のままの人は新しいおすすめ（もちもち）に移り、自分で選んだ人はそのまま。メニューはマス目で、いちばん下の札から安全の設定が開く", async () => {
+  const me = user("e2e-mochi-me");
+  const o = user("e2e-mochi-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await note(o, "もちもちの確認の投稿", 30);
+  const legacy = { postLayout: "marker", postFrame: "color", actionStyle: "pastel", reactionStyle: "bubble", repostStyle: "smoke" };
+  const mochiCard = (page) =>
+    page.evaluate(() => {
+      let el = document.querySelector('[aria-label^="返信 "]');
+      while (el && !(getComputedStyle(el).borderBottomWidth === "5px" && getComputedStyle(el).borderTopWidth === "2px")) el = el.parentElement;
+      return !!el;
+    });
+  // 前のおすすめのまま → もちもち
+  const page = await open(me, { prefs: legacy });
+  await until(() => visible(page, "もちもちの確認の投稿"), "投稿が出ない", 15_000);
+  await until(() => mochiCard(page), "前のおすすめのままの人が、もちもちのカードにならない");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}"));
+  if (saved.state?.postFrame === "color" || saved.state?.actionStyle === "pastel") throw new Error("前のおすすめが保存に残っている");
+  // 自分で選んだ人（キャンディのボタン）はそのまま
+  const custom = await open(user("e2e-mochi-custom"), { prefs: { ...legacy, actionStyle: "candy" } });
+  await custom.goto(`${BASE}/look`);
+  await until(async () => (await custom.getByRole("radio", { name: "ボタン：キャンディ" }).getAttribute("aria-checked")) === "true", "自分で選んだボタンの形が変わった", 15_000);
+  await custom.close();
+  // メニュー：マス目の名前と、いちばん下の札
+  await goInApp(page, "/me");
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューのマス目が出ない", 15_000);
+  for (const label of ["コミュニティ", "グループ", "チャンネル", "バッジ", "おみくじ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
+    if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
+  for (const text of ["チャットの部屋", "テーマの掲示板", "公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューのマス目に「${text}」のひとことがない`);
+  await page.getByRole("button", { name: "安全（スパム対策）", exact: true }).click();
+  await until(() => visible(page, /籠城/), "いちばん下の札から安全の設定が開かない");
+  return page;
+});
+
 if (process.env.TOUR) {
   tests.length = 0;
   test("見回り", async () => {

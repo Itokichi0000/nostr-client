@@ -841,7 +841,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じことを起こさないための決まり：
 
-- 機能の一覧は `components/menu/menuItems.ts` の `MENU_SECTIONS` 1 か所。スマホのメニュー（`MenuHome`）とパソコンの左のメニュー（`WideFrame` の「もっと見る」）はここから作る。新しい画面を足したら、ここに 1 行足す（プロフィールの下にボタンを足さない）。スマホのメニューは一覧の形（色の地のアイコン・名前・ひとことの説明）なので、足すときは `desc`（1 行で収まる説明）と `color`（ほかの行と見分けられる色）も書く（2026-10-29、本人の依頼「わかりやすく見やすく」でマス目から一覧に変えた）
+- 機能の一覧は `components/menu/menuItems.ts` の `MENU_SECTIONS` 1 か所。スマホのメニュー（`MenuHome`）とパソコンの左のメニュー（`WideFrame` の「もっと見る」）はここから作る。新しい画面を足したら、ここに 1 行足す（プロフィールの下にボタンを足さない）。スマホのメニューはぷっくりしたアイコンのマス目（4 列。短い名前 `short` と、その下のほんのひとこと `tag`）なので、足すときは `tag`（8 文字くらい）・`desc`（読み上げのヒント）・`color`（ほかと見分けられる色）も書く（2026-10-29 にマス目から一覧に、2026-11-01 本人の依頼「もっとわかりやすく。多すぎ？」で数を絞ってマス目に戻した。10-77 章）
 - 下の「メニュー」タブ（`(tabs)/me.tsx`）は、スマホでは `MenuHome`、パソコンの広い画面（`useWide`）では自分のプロフィール。自分の投稿は `/user/<自分>` で見る
 - 投稿画面の道具は `compose.tsx` の `tools`（`main` のものだけをスマホの幅で並べ、ほかは「そのほかの道具」のシート）。道具を足すときはここに足す。e2e では `composeTool(page, ラベル)` で押す
 - 1 行に並べるボタンは、375 の幅（iPhone SE・mini）で収まるかを確かめる。見回り：`TOUR=フォルダ npm run e2e -- --no-build`（`TOUR_W`・`TOUR_H`・`TOUR_ROUTES` で幅・高さ・画面。`ME`・`FRIEND`・`NOTE` は自分・友だち・投稿に置き換わる）で、主な画面を撮って残す
@@ -1821,7 +1821,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 本人の依頼「各アカウントのプロフの表示の仕方を工夫したい」。案を 3 つ（Instagram 型・名刺型・X 型）画像で出し、本人が名刺型（B）を選んだ。広げる案 12 個から本人が選んだもの（本人の確かめ・よく話すこと・名刺の色・あなたとのつながり・のろしの記録・スタンプ棚・名刺のうら・名刺を交換）を作った。ハイライト（Kemuri をカテゴリごとに残す）は本人の判断で見送り。内容は HISTORY.md の「プロフィールを名刺の形にした」。ライブラリは足していない。
 
-- 名刺の部品は `components/profile/`（`CardParts.tsx`：よく話すこと・つながり・のろしの記録・スタンプ棚・本人の確かめ、`CardBack.tsx`：名刺のうら・裏返す動き）。名刺のおもては `ProfileView.tsx` の `ProfileHeader`
+- 名刺の部品は `components/profile/`（`CardParts.tsx`：よく話すこと・つながり・のろしの記録・スタンプ棚・本人の確かめ）。名刺は `ProfileView.tsx` の `ProfileHeader`。名刺のうら（`CardBack.tsx`）は 2026-11-01 本人の依頼でやめ、「名刺を交換」の QR は自分の QR の画面（`/qr/<自分>?mode=meet`）に移した（10-77 章）
 - 名刺の色：`lib/cardColor.ts`（kind 0 の `noroshi_color`、アクセントの色の id だけ受け付ける）。塗るのは `theme/ThemeProvider.tsx` の `AccentScope`（中の className の色も useTheme() の色も替わる）
 - 本人の確かめ：`nostr/identities.ts`（NIP-39 は kind 10011 の i タグ。古い kind 0 の i タグは読まない）。編集は `components/profileEdit/IdentityEditor.tsx`
 - やりとり：`nostr/interactions.ts`（片方向 300 件まで、10 分おぼえる）。星座の自分の反応も 10 分おぼえる（`constellation.ts` の `lastMine`）

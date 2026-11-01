@@ -184,12 +184,14 @@ const RING_GAP = 2;
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
+  const mochi = usePrefs((p) => p.postLayout) === "mochi";
   return (
     <View className="flex-row items-center gap-[10px]">
-      <AvatarLink pubkey={pubkey} size={48} />
+      <AvatarLink pubkey={pubkey} size={mochi ? 54 : 48} ring={mochi} />
       <View className="flex-1 gap-[2px]">
         <Txt
-          className="text-[17px] font-bold"
+          round={mochi}
+          className={mochi ? "text-[17.5px]" : "text-[17px] font-bold"}
           numberOfLines={1}
           onPress={() => router.push(`/user/${pubkey}`)}
           accessibilityRole="link"
