@@ -78,6 +78,10 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" 
           contentFit="cover"
           transition={0}
           recyclingKey={picture}
+          // iPhone：アイコンの大きさで読み（数千画素のアイコンを元の大きさで展開しない）、
+          // 小さくしたものをメモリに置いて、スクロールで行が出るたびにディスクから読み直さない
+          enforceEarlyResizing
+          cachePolicy="memory-disk"
           onError={() => setFailed(picture)}
         />
       ) : (

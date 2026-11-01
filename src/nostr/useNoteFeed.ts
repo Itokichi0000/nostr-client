@@ -184,7 +184,10 @@ export function useNoteFeed(
   const squeezeRef = useRef(false);
   useEffect(
     () =>
-      onMemoryPressure(() => {
+      onMemoryPressure((level) => {
+        // 一覧を作り直すのは、メモリが本当に足りないときだけ（長く裏にいて戻っただけで作り直すと、
+        // 見えている画像をディスクから読んで展開し直す）
+        if (level !== "hard") return;
         squeezeRef.current = true;
         flushRef.current?.();
       }),

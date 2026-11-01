@@ -56,6 +56,8 @@ const STATS_AHEAD = 5;
 const FIRST_ROWS = 6;
 /** 画像を先に読んでおく行（見えている行の下）と、そのうち大きさも先に調べる行 */
 const PREFETCH_AHEAD = 4;
+/** 1 つの投稿で先に読む画像の数（Gallery が一覧に出すのは 4 枚まで） */
+const PREFETCH_PER_NOTE = 4;
 const MEASURE_AHEAD = 2;
 /**
  * 見えた（1 割以上が 0.2 秒出ていた）行だけを数える。すばやく流しているあいだに通り過ぎた行の分は聞かない。
@@ -310,10 +312,15 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     const { last } = viewRef.current;
     if (last < 0) return;
     const list = itemsRef.current;
+    // 「画像を押すまで読まない」なら先に読まない（通信を減らす設定）
+    if (usePrefs.getState().imagesOnTap) return;
     for (let i = last + 1; i <= last + PREFETCH_AHEAD && i < list.length; i++) {
       const e = list[i].event;
       if (isRepost(e) || (list[i].fold && list[i].fold!.length > 0)) continue;
-      const imgs = imagesOf(e);
+      // 閲覧注意で隠している投稿の画像は読まない（開くまで出さないもの）
+      if (e.tags.some((t) => t[0] === "content-warning")) continue;
+      // 一覧に出るのは先頭の数枚だけ（「+N」の先・折りたたんだ先の画像まで読んでいた）
+      const imgs = imagesOf(e).slice(0, PREFETCH_PER_NOTE);
       if (imgs.length > 0) warmImages(imgs, i <= last + MEASURE_AHEAD);
     }
   });

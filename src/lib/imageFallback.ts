@@ -3,7 +3,7 @@
 // （Amethyst も同じ順に試す：FallbackUrlState.kt・BlossomUriOpener.kt）
 import { useMemo, useState } from "react";
 
-import { useBlossomList } from "@/nostr/blossomList";
+import { useMyBlossomServers } from "@/nostr/blossomList";
 import type { ImageMeta } from "./content";
 import { isMediaUrl } from "./mediaUrl";
 import { onMemoryPressure } from "./memoryTrim";
@@ -66,7 +66,7 @@ export function bestImageUrl(url: string): string {
  */
 export function useImageCandidates(url: string, meta?: ImageMeta) {
   // 自分の Blossom サーバーの一覧は、あとから届くことがある（届いたら候補に足す。どれも読めなかったあとでも、足したものを試す）
-  const { servers } = useBlossomList();
+  const servers = useMyBlossomServers();
   const candidates = useMemo(() => imageCandidates(url, meta, servers), [url, meta, servers]);
   const [index, setIndex] = useState(() => {
     const known = working.get(url);

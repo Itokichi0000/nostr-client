@@ -15,6 +15,9 @@ export default function TabsLayout() {
         // （Web 版は、隠れたタブの一覧を止める作り（ListGuard）と重ならないよう、すぐ）
         animation: Platform.OS === "android" ? "fade" : "none",
         sceneStyle: { backgroundColor: colors.panel },
+        // iPhone・Android：見ていないタブは描き直さない（一度開いた通知・DM・マイページが、反応の数・DM・名前が
+        // 届くたびに裏で描き直していた）。開いたときに 1 回だけ追いつく
+        freezeOnBlur: Platform.OS !== "web",
       }}
     >
       <Tabs.Screen name="index" />

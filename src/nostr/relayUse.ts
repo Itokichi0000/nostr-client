@@ -27,6 +27,22 @@ const norm = (url: string) => {
   }
 };
 
+/**
+ * 聞き手（NDK の pool.on・ほかのファイルが登録した知らせ）を呼ぶ・包む。ここで投げると、NDK の emit（WebSocket の受け口）や
+ * 呼んだ側まで例外が出て、iPhone の Release ではアプリごと落ちる。1 つの聞き手が投げても、ほかの聞き手は呼ぶ
+ */
+export function callSafely<A extends unknown[]>(fn: (...args: A) => void, ...args: A) {
+  try {
+    fn(...args);
+  } catch (e) {
+    if (__DEV__) console.warn("リレーの知らせの聞き手が失敗しました", e);
+  }
+}
+const safely =
+  <A extends unknown[]>(fn: (...args: A) => void) =>
+  (...args: A) =>
+    callSafely(fn, ...args);
+
 /** NDK が一時的につないだリレーを 30 秒で外すための予約（NDK の中の値。公開されていない） */
 function temporaryTimers(): Map<string, ReturnType<typeof setTimeout>> | undefined {
   return (ndk.pool as unknown as { temporaryRelayTimers?: Map<string, ReturnType<typeof setTimeout>> }).temporaryRelayTimers;
@@ -46,8 +62,13 @@ function adoptTemporary(u: string): boolean {
   return true;
 }
 
-/** reason のためにリレーをつないでおく（まだつないでいなければつなぐ） */
-export function holdRelay(url: string, reason: string) {
+/**
+ * reason のためにリレーをつないでおく（まだつないでいなければつなぐ）。
+ * explicit: false なら、NDK の「使うと決めたリレー」（explicitRelayUrls）には入れない（つないでおくだけ）。
+ * 入れると、書き手のない続く購読（NDK が送り先を決めるもの）が、そのリレーにも広がる（送り残しの再送のように、
+ * 読むためではなくつないでおくだけのもの）
+ */
+export function holdRelay(url: string, reason: string, { explicit = true }: { explicit?: boolean } = {}) {
   const u = norm(url);
   if (quarantined.has(u)) return;
   const wasTemporary = adoptTemporary(u);
@@ -62,9 +83,14 @@ export function holdRelay(url: string, reason: string) {
   const added = !set.has(reason);
   set.add(reason);
   if (!ndk.pool.relays.has(u)) {
-    ndk.addExplicitRelay(u, undefined, true);
-    // NDK は足すたびに一覧へ追記するので、同じものを重ねない
-    dedupeExplicit(u);
+    if (explicit) {
+      ndk.addExplicitRelay(u, undefined, true);
+      // NDK は足すたびに一覧へ追記するので、同じものを重ねない
+      dedupeExplicit(u);
+    } else {
+      // プールにだけ足してつなぐ（一時的なものではないので、NDK は 30 秒で外さない。手放したら forget で外す）
+      ndk.pool.getRelay(u, true, false);
+    }
   }
   if (added) roleChanged(reason, u, true);
 }
@@ -128,7 +154,7 @@ export function quarantineRelay(url: string) {
   quarantined.add(u);
   reasons.delete(u);
   forget(u);
-  for (const fn of quarantineListeners) fn(u);
+  for (const fn of [...quarantineListeners]) callSafely(fn, u);
 }
 
 export function isQuarantined(url: string): boolean {
@@ -197,7 +223,7 @@ export function readRelaySet(role: RelayRole): NDKRelaySet | undefined {
 const roleListeners = new Set<(reason: string, url: string, added: boolean) => void>();
 function roleChanged(reason: string, url: string, added: boolean) {
   if (roleListeners.size === 0) return;
-  for (const fn of [...roleListeners]) fn(reason, url, added);
+  for (const fn of [...roleListeners]) callSafely(fn, reason, url, added);
 }
 
 /**
@@ -251,11 +277,14 @@ export function onRelayDeadChange(fn: (url: string, dead: boolean) => void): () 
 function setDead(u: string, dead: boolean) {
   if (dead) deadUntil.set(u, Date.now() + DEAD_FOR_MS);
   else if (!deadUntil.delete(u)) return;
-  for (const fn of [...deadListeners]) fn(u, dead);
+  // 聞き手（ndk.ts の書き込みリレーの選び直しなど）が投げても、ほかの聞き手と、呼んだ NDK の知らせ（relay:disconnect など）に出さない
+  for (const fn of [...deadListeners]) callSafely(fn, u, dead);
 }
 
 /** いま、つながらないリレーとして扱っているか */
 export function isDeadRelay(url: string): boolean {
+  // ふだんは 1 つもない。リレーを選ぶたびに何百回も呼ばれるので、URL をそろえる前に返す
+  if (deadUntil.size === 0) return false;
   const u = norm(url);
   const until = deadUntil.get(u);
   if (until === undefined) return false;
@@ -275,27 +304,33 @@ let tracking = false;
 export function startDeadRelayTracking() {
   if (tracking) return;
   tracking = true;
-  ndk.pool.on("relay:ready", (relay: NDKRelay) => {
-    const u = norm(relay.url);
-    upSince.set(u, Date.now());
-    setDead(u, false);
-  });
-  ndk.pool.on("relay:disconnect", (relay: NDKRelay) => {
-    const u = norm(relay.url);
-    // 外したリレー（手放した・一時的なものを外した）は数えない
-    if (!ndk.pool.relays.has(relay.url)) return;
-    const since = upSince.get(u);
-    upSince.delete(u);
-    if (since !== undefined && Date.now() - since >= STABLE_MS) {
-      fails.delete(u);
-      return;
-    }
-    const f = fails.get(u);
-    const now = Date.now();
-    const next = f && now - f.first < DEAD_WINDOW_MS ? { n: f.n + 1, first: f.first } : { n: 1, first: now };
-    fails.set(u, next);
-    if (next.n >= DEAD_AFTER_FAILS) setDead(u, true);
-    if (fails.size > 500) fails.delete(fails.keys().next().value as string);
-  });
-  ndk.pool.on("flapping", (relay: NDKRelay) => setDead(norm(relay.url), true));
+  ndk.pool.on(
+    "relay:ready",
+    safely((relay: NDKRelay) => {
+      const u = norm(relay.url);
+      upSince.set(u, Date.now());
+      setDead(u, false);
+    }),
+  );
+  ndk.pool.on(
+    "relay:disconnect",
+    safely((relay: NDKRelay) => {
+      const u = norm(relay.url);
+      // 外したリレー（手放した・一時的なものを外した）は数えない
+      if (!ndk.pool.relays.has(relay.url)) return;
+      const since = upSince.get(u);
+      upSince.delete(u);
+      if (since !== undefined && Date.now() - since >= STABLE_MS) {
+        fails.delete(u);
+        return;
+      }
+      const f = fails.get(u);
+      const now = Date.now();
+      const next = f && now - f.first < DEAD_WINDOW_MS ? { n: f.n + 1, first: f.first } : { n: 1, first: now };
+      fails.set(u, next);
+      if (next.n >= DEAD_AFTER_FAILS) setDead(u, true);
+      if (fails.size > 500) fails.delete(fails.keys().next().value as string);
+    }),
+  );
+  ndk.pool.on("flapping", safely((relay: NDKRelay) => setDead(norm(relay.url), true)));
 }

@@ -176,7 +176,13 @@ function onReady(relay: NDKRelay) {
   if (set && set.size > 0) {
     const sec = heard.get(url) ?? nowSec();
     let n = 0;
-    for (const rs of set) if (reexecute(relay, rs, sec, false)) n += 1;
+    for (const rs of set) {
+      if (!reexecute(relay, rs, sec, false)) continue;
+      n += 1;
+      // 送り直した REQ は、すぐあとの裏から戻ったときの追いつき（catchUpSubs）でもう一度送り直さない。
+      // reexecute は rs.eosed を戻さないので、記録しておかないと CLOSE → REQ がもう 1 本出ていた
+      caughtUp.set(rs, Date.now());
+    }
     if (n > 0) replayLog.push({ relay: hostOf(url), reqs: n, at: Date.now() });
     if (replayLog.length > 50) replayLog.shift();
   }
@@ -229,6 +235,20 @@ export function catchUpSubs(subs: Iterable<NDKSubscription | null | undefined>):
 }
 
 // ─── リレーの断り（CLOSED） ───────────────────────────────────
+
+/**
+ * 後回しの仕事（タイマー・queueMicrotask）を包む。ここで投げると捕まえる人がいない（iPhone の Release ではアプリごと落ちる）。
+ * settle が呼ぶ購読の onEose・送り直しの execute などが投げても、ここで止める
+ */
+const guarded =
+  <A extends unknown[]>(fn: (...args: A) => void) =>
+  (...args: A): void => {
+    try {
+      fn(...args);
+    } catch {
+      // 断りの扱い・送り直しで失敗しても、アプリは止めない
+    }
+  };
 
 type ClosedKind = "auth" | "rate" | "refused";
 
@@ -312,7 +332,7 @@ function replayAfterAuth(relay: NDKRelay, rs: RelaySub) {
   // もう認証できている（ほかの用途で認証した直後に届いた断り）：少し待って送り直す
   if (relay.status === NDKRelayStatus.AUTHENTICATED) {
     st.auth += 1;
-    setTimeout(() => retryClosed(relay, rs, closedSubId), 1000);
+    setTimeout(guarded(() => retryClosed(relay, rs, closedSubId)), 1000);
     return;
   }
   let w = waitingAuth.get(relay);
@@ -324,19 +344,25 @@ function replayAfterAuth(relay: NDKRelay, rs: RelaySub) {
       if (!cur) return;
       cur.off();
       // ほかの聞き手（DM の作り直しなど）が先に止めた REQ は送り直さない
-      setTimeout(() => {
-        for (const [sub, id] of cur.subs) {
-          retryState(sub).auth += 1;
-          retryClosed(relay, sub, id);
-        }
-      }, 0);
+      setTimeout(
+        guarded(() => {
+          for (const [sub, id] of cur.subs) {
+            retryState(sub).auth += 1;
+            retryClosed(relay, sub, id);
+          }
+        }),
+        0,
+      );
     };
-    const timer = setTimeout(() => {
-      const cur = waitingAuth.get(relay);
-      if (!cur) return;
-      cur.off();
-      for (const [sub, id] of cur.subs) if (sub.subId === id) settle(relay, sub);
-    }, AUTH_WAIT_MS);
+    const timer = setTimeout(
+      guarded(() => {
+        const cur = waitingAuth.get(relay);
+        if (!cur) return;
+        cur.off();
+        for (const [sub, id] of cur.subs) if (sub.subId === id) settle(relay, sub);
+      }),
+      AUTH_WAIT_MS,
+    );
     relay.on("authed", onAuthed);
     w = {
       subs: new Map(),
@@ -366,9 +392,12 @@ function handleClosed(relay: NDKRelay, rs: RelaySub, reason: string) {
     if (wait === undefined) return settle(relay, rs);
     st.rate += 1;
     const closedSubId = rs.subId;
-    setTimeout(() => {
-      if (relay.connected) retryClosed(relay, rs, closedSubId);
-    }, wait);
+    setTimeout(
+      guarded(() => {
+        if (relay.connected) retryClosed(relay, rs, closedSubId);
+      }),
+      wait,
+    );
     return;
   }
   settle(relay, rs);
@@ -382,11 +411,13 @@ function onClosedReceived(subscription: NDKSubscription, relay: NDKRelay, reason
   const rs = relaySubsOf(relay).find((r) => r.items.has(subscription.internalId));
   if (!rs || closedQueue.has(rs)) return;
   closedQueue.set(rs, { relay, reason });
-  queueMicrotask(() => {
-    const job = closedQueue.get(rs);
-    closedQueue.delete(rs);
-    if (job) handleClosed(job.relay, rs, job.reason);
-  });
+  queueMicrotask(
+    guarded(() => {
+      const job = closedQueue.get(rs);
+      closedQueue.delete(rs);
+      if (job) handleClosed(job.relay, rs, job.reason);
+    }),
+  );
 }
 
 // ─── 前のやり方（NDK の形が違うときだけ）：使うと決めたリレーが戻ったら、全部の購読を作り直す ──────
@@ -446,9 +477,10 @@ function watch() {
       }
     };
   }
-  ndk.pool.on("relay:disconnect", onDisconnect);
-  ndk.pool.on("relay:ready", onReady);
-  ndk.pool.on("notice", (relay: NDKRelay) => bump(noticeCounts, hostOf(relay.url)));
+  // つながる・切れるの知らせは、NDK の WebSocket の受け口から呼ばれる。ここで投げても NDK の動きを止めない
+  ndk.pool.on("relay:disconnect", guarded(onDisconnect));
+  ndk.pool.on("relay:ready", guarded(onReady));
+  ndk.pool.on("notice", guarded((relay: NDKRelay) => bump(noticeCounts, hostOf(relay.url))));
   AppState.addEventListener("change", (state) => {
     if (state !== "active") hiddenAt ||= Date.now();
     else setTimeout(() => (hiddenAt = 0), 5000);

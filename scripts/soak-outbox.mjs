@@ -216,10 +216,12 @@ async function main() {
   );
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("pageerror", (e) => errors.push(process.env.SOAK_STACK ? String(e.stack ?? e) : String(e)));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Performance.enable");
   await cdp.send("HeapProfiler.enable");
+  // SOAK_CPU=4：CPU を 4 分の 1 の速さにする（iPhone の Hermes に近い重さで比べるとき）
+  if (Number(process.env.SOAK_CPU) > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SOAK_CPU) });
   // つないでいる WebSocket の数（テスト用リレー以外の公開リレーへのものも含む）
   const sockets_ = new Map();
   cdp.on("Network.webSocketCreated", (e) => sockets_.set(e.requestId, e.url));
@@ -291,6 +293,10 @@ async function main() {
         } else if (step % 4 === 3) {
           await tab(/^DM/);
           await sleep(3000);
+        } else if (process.env.SOAK_NO_THREAD) {
+          // SOAK_NO_THREAD=1：投稿を開かない（前の版と比べるとき。前の版は本文を押しても投稿が開かず、同じ動きにならない）
+          await tab(/^ホーム/);
+          await sleep(3800);
         } else {
           await tab(/^ホーム/);
           await sleep(800);

@@ -18,6 +18,18 @@ const COUNT_TIMEOUT_MS = 6000;
 const MAX_RELAYS = 6;
 
 const cache = new Map<string, { at: number; value: Promise<number | null> }>();
+/**
+ * リレーが COUNT に対応しているか（10 分おぼえる。情報（NIP-11）を読めなかったリレーも「対応していない」としておぼえる）。
+ * relayInfo.ts は読めなかった結果をおぼえないので、そのままだとプロフィールを開くたびに、読めないリレーへ 8 秒待つ問い合わせを出し直していた
+ */
+const supportCache = new Map<string, { at: number; value: Promise<boolean> }>();
+function supportsCount(url: string): Promise<boolean> {
+  const hit = supportCache.get(url);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.value;
+  const value = relaySupports(url, 45).catch(() => false);
+  supportCache.set(url, { at: Date.now(), value });
+  return value;
+}
 
 const norm = (u: string) => {
   try {
@@ -41,7 +53,7 @@ async function countRelays(): Promise<NDKRelay[]> {
   const candidates = [...new Set(useActiveRelays.getState().urls.map(norm))]
     .map(connected)
     .filter((r): r is NDKRelay => !!r);
-  const checked = await Promise.all(candidates.map(async (r) => ((await relaySupports(r.url, 45)) ? r : null)));
+  const checked = await Promise.all(candidates.map(async (r) => ((await supportsCount(norm(r.url))) ? r : null)));
   return checked.filter((r): r is NDKRelay => !!r).slice(0, MAX_RELAYS);
 }
 

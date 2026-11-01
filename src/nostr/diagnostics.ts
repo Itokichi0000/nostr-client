@@ -7,6 +7,8 @@ import type { NDKRelay, NDKSubscription, NostrEvent } from "@nostr-dev-kit/ndk";
 import { NDKSubscription as SubscriptionClass } from "@nostr-dev-kit/ndk";
 import { AppState, Platform } from "react-native";
 
+import { recentErrors } from "@/lib/crashGuard";
+
 import { modeOf } from "./account";
 import { useAlertsStore } from "./alerts";
 import { dmCounters, dmQueueLength, useDmStore } from "./dm/store";
@@ -268,7 +270,13 @@ function line(s: Sample): string {
 export function diagnosticsReport(): string {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : Platform.OS;
   const picked = samples.filter((s, i) => i < 6 || i >= samples.length - 6 || s.t % 60 < 10);
-  return [`Noroshi 重さの記録（${new Date().toLocaleString("ja-JP")}）`, ua, ...picked.map(line)].join("\n");
+  const errs = recentErrors().map((e) => `  ${new Date(e.at).toLocaleString("ja-JP")} ${e.message}${e.where ? `（${e.where}）` : ""}`);
+  return [
+    `Noroshi 重さの記録（${new Date().toLocaleString("ja-JP")}）`,
+    ua,
+    ...picked.map(line),
+    ...(errs.length > 0 ? ["捕まえた例外（新しいものが下）:", ...errs] : []),
+  ].join("\n");
 }
 
 export function latestLine(): string | null {

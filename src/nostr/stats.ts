@@ -1,9 +1,9 @@
 // 投稿ごとの反応の数（返信・リポスト・いいね・Zap）。表示中の投稿 ID をまとめて 1 回の購読で数える
 import {
+  NDKEvent,
   NDKKind,
   NDKRelaySet,
   NDKSubscriptionCacheUsage,
-  type NDKEvent,
   type NDKRelay,
   type NDKSubscription,
   type NDKSubscriptionOptions,
@@ -12,6 +12,7 @@ import {
 import { create } from "zustand";
 
 import { isHttpUrl } from "@/lib/openUrl";
+import { idMatchesContent } from "./eventIdFix";
 import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
@@ -70,6 +71,16 @@ export function reactionLabel(content: string): string {
   // 他人が書いた中身なので、長すぎるものは切る（:shortcode: と絵文字が入る長さ）
   const chars = [...c];
   return chars.length > 32 ? chars.slice(0, 32).join("") : c;
+}
+
+/**
+ * 数えるのに使う形がそろっているか（NDK の形の確かめ（isValid）を飛ばした購読に届いたもの。他人が送った形の壊れたもので、
+ * 数えるところ・相乗りの受け手が投げないように）
+ */
+function wellFormed(e: NDKEvent): boolean {
+  if (typeof e.kind !== "number" || typeof e.content !== "string" || typeof e.pubkey !== "string" || !Array.isArray(e.tags)) return false;
+  for (const t of e.tags) if (!Array.isArray(t)) return false;
+  return true;
 }
 
 /** 数の表に足す（「constructor」などの名前のリアクションで、Object の持ち物を数に混ぜない） */
@@ -152,6 +163,7 @@ function forget(drop: string[]) {
   if (drop.length === 0) return;
   for (const id of drop) {
     watched.delete(id);
+    shallow.delete(id);
     countedBy.delete(id);
     optimisticZaps.delete(id);
     askedAt.delete(id);
@@ -188,6 +200,7 @@ export function resetStats() {
   flushTimer = null;
   pending = null;
   watched.clear();
+  shallow.clear();
   countedBy.clear();
   mine.clear();
   optimisticZaps.clear();
@@ -318,8 +331,15 @@ const STATS_LIMIT = 2000;
 const CAPPED_MIN = 100;
 /** 切られたらしい数（ちょうど 50 の倍数。リレーの上限はたいてい切りのよい数） */
 const looksCapped = (n: number) => n >= CAPPED_MIN && n % 50 === 0;
-/** 1 つのリレーにさかのぼる回数の上限（人気の投稿で読み続けないように） */
-const MAX_PAGES = 4;
+/**
+ * 1 つのリレーにさかのぼる回数の上限（人気の投稿で読み続けないように）。
+ * 一覧（NoteList の見えている行。statsByView）から聞いたものはさかのぼらない（切られていても、そのリレーの 500 件ほどまで）。
+ * 前は 4 回までさかのぼり、人気の投稿 1 つで 1 リレーにつき 2,500 件を読み、1 件ごとに id の計算などが走って、
+ * iPhone ではスクロールのたびに重くなっていた。自分の反応（いいね済み）は、切られたときも askMine で別に聞く
+ */
+const MAX_PAGES = 1;
+/** 一覧から聞いた投稿（さかのぼらない）。それ以外（スレッド・記事・右の列など）から聞いたものは MAX_PAGES まで */
+const shallow = new Set<string>();
 type Job = { chunk: string[]; me: string | null; gen: number; relay?: string; until?: number; page?: number; since?: number };
 
 /** ふだんのリレーのほかに足すリレーの数の上限（1 つの問い合わせごと。足しすぎると REQ が何倍にもなる） */
@@ -419,9 +439,15 @@ function runJobs() {
     };
     let mineAsked = false;
     const ownKinds: number[] = [NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction];
+    /**
+     * 先に届いた写しが確かめに通らなかった id（署名・id だけ壊した写し）。あとでほかのリレーから届いた写しを確かめ直す
+     * （NDK は同じ id の 2 つ目を「重なり」として onEventDup にしか渡さないので、偽物 1 つで本物が数えられなくならないように）
+     */
+    const recheck = new Set<string>();
     const applyOwn = (event: NDKEvent) => {
       void verified(event).then((ok) => {
         if (ok && job.gen === generation) apply(event, job.me);
+        else if (!ok && event.id && recheck.size < 200) recheck.add(event.id);
       });
     };
     const base: NDKSubscriptionOptions = {
@@ -453,14 +479,15 @@ function runJobs() {
         ),
       );
     };
-    /** 切られたらしいリレーに、そのリレーにだけ前へさかのぼって聞く */
+    /** 切られたらしいリレーに、そのリレーにだけ前へさかのぼって聞く（一覧から聞いたものだけなら、さかのぼらない） */
+    const maxPages = chunk.every((id) => shallow.has(id)) ? 0 : MAX_PAGES;
     const pageCapped = () => {
       let capped = false;
       for (const [url, r] of perRelay) {
         if (!looksCapped(r.n) || !Number.isFinite(r.oldest)) continue;
         capped = true;
         const page = (job.page ?? 0) + 1;
-        if (page <= MAX_PAGES) jobs.push({ chunk, me: job.me, gen: job.gen, relay: url, until: r.oldest, page, since: job.since });
+        if (page <= maxPages) jobs.push({ chunk, me: job.me, gen: job.gen, relay: url, until: r.oldest, page, since: job.since });
       }
       return capped;
     };
@@ -481,16 +508,37 @@ function runJobs() {
           // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
           // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
           skipVerification: true,
+          // id を中身から計算し直す確かめ（NDK の isValid と eventIdFix.ts のハッシュ）も、1 件ごとには行わない
+          // （署名を確かめないので、id の確かめだけ行っても数の確からしさは変わらない）。自分の反応（applyOwn）と
+          // 相乗りの書き直し（edits.ts）は、使う前に verified() で id と署名を確かめる。形だけは wellFormed で見る
+          skipValidation: true,
           onEvent: (event: NDKEvent, relay?: NDKRelay) => {
-            if (job.gen !== generation) return;
+            if (job.gen !== generation || !wellFormed(event)) return;
             const rider = riders.get(event.kind ?? -1);
-            if (rider) return rider(event);
+            if (rider) {
+              // 相乗りの種類は少ないので、ここで id を中身から確かめる（合わない写しは渡さず、あとの写しを待つ）
+              if (!idMatchesContent(event)) {
+                if (event.id && recheck.size < 200) recheck.add(event.id);
+                return;
+              }
+              return rider(event);
+            }
             countRelay(event, relay);
             if (job.me && event.pubkey === job.me && ownKinds.includes(event.kind ?? -1)) applyOwn(event);
             else apply(event, job.me);
           },
           onEventDup: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => {
-            if (!riders.has(event.kind ?? -1)) countRelay(event, relay);
+            const rider = riders.get(event.kind ?? -1);
+            if (!rider) countRelay(event, relay);
+            // 先の写しが確かめに通らなかったものだけ、この写しで確かめ直す（自分の反応・相乗りの種類）
+            if (!event.id || !recheck.delete(event.id) || job.gen !== generation) return;
+            const copy = event instanceof NDKEvent ? event : new NDKEvent(ndk, event);
+            if (relay) copy.relay = relay;
+            if (!wellFormed(copy)) return;
+            if (rider) {
+              if (idMatchesContent(copy)) rider(copy);
+              else recheck.add(copy.id);
+            } else if (job.me && copy.pubkey === job.me && ownKinds.includes(copy.kind ?? -1)) applyOwn(copy);
           },
           onEose: () => {
             open -= 1;
@@ -542,6 +590,8 @@ export function watchStats(ids: string[], me: string | null, authors?: ReadonlyM
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
+  // 作者を渡すのは一覧（NoteList の見えている行）だけ。一覧から聞いたものは、切られていてもさかのぼらない
+  if (authors) for (const id of fresh) shallow.add(id);
   if (authors) for (const id of fresh) {
     const a = authors.get(id);
     if (a) authorOf.set(id, a);

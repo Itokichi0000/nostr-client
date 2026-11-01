@@ -63,7 +63,8 @@ function markWarmed(url: string): boolean {
 onMemoryPressure((level) => {
   const keep = level === "hard" ? 300 : 1500;
   while (ratios.size > keep) ratios.delete(ratios.keys().next().value as string);
-  warmed.clear();
+  // 先に読んだ印は、メモリが本当に足りないときだけ消す（消すと、スクロールでまた同じ画像を読み直す）
+  if (level === "hard") warmed.clear();
   // 画面に出していない画像の、メモリの中の写しも捨てる（iPhone・Android。ディスクのキャッシュは残る）
   if (level === "hard") Image.clearMemoryCache().catch(() => {});
 });
@@ -83,7 +84,10 @@ export function warmImages(images: Img[], measure: boolean) {
     }
     learnRatio(img.url);
   }
-  if (plain.length > 0) Image.prefetch(plain, "memory-disk").catch(() => {});
+  // 端末のディスクにだけ読んでおく。"memory-disk" にすると、iPhone は元の大きさのまま展開した写真をメモリに置き
+  // （1200 万画素なら 1 枚 48MB）、画面の <Image>（cachePolicy は disk）はその写しを使わないので、
+  // スクロールするほどメモリが増えて iOS にアプリを落とされていた
+  if (plain.length > 0) Image.prefetch(plain, "disk").catch(() => {});
 }
 
 function learnRatio(url: string) {
@@ -155,6 +159,8 @@ function Tile({
     if (src.uri === null) markFailed(img.url);
   }, [src.uri, img.url]);
   const box = useRef<View>(null);
+  const real = knownRatio(img);
+  const earlyResize = !!compact && real !== undefined && Math.abs(real - ratio) / ratio < 0.08;
   const press = () => {
     const el = box.current;
     if (!el?.measureInWindow) return onPress();
@@ -199,6 +205,9 @@ function Tile({
           contentFit="cover"
           transition={IMAGE_FADE_MS}
           recyclingKey={src.uri}
+          // iPhone：枠の大きさで読む（元の大きさで展開してから縮めると、大きな写真 1 枚で数十 MB をいったん使う）。
+          // 枠と写真の縦横比がほぼ同じ 1 枚のときだけ（違うと cover で引き伸ばしてぼやける）
+          enforceEarlyResizing={earlyResize}
           onLoad={(e) => {
             src.onLoad();
             const { width, height } = e.source;
@@ -558,7 +567,12 @@ export function ImageViewer({
             zoomed.current = false;
           }}
         >
-          {images.map((img, i) => (
+          {images.map((img, i) =>
+            // 画像を置くのは、いま見ているページと前後 1 枚だけ（ほかは同じ大きさの空き。めくる動き・位置は変わらない）。
+            // 前は全部のページの画像を画面の大きさで読み込んでいて、写真の多い投稿（20 枚まで）を開くとメモリを大きく使っていた
+            Math.abs(i - index) > 1 ? (
+              <View key={img.url + i} style={{ width, height: pageHeight }} />
+            ) : (
             <ScrollView
               key={img.url + i}
               ref={(r) => {
@@ -589,7 +603,8 @@ export function ImageViewer({
                 <ViewerImage img={img} local={local} width={width} height={pageHeight} />
               </Pressable>
             </ScrollView>
-          ))}
+            ),
+          )}
         </ScrollView>
         </View>
         </Animated.View>

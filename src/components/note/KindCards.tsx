@@ -14,6 +14,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
+import { cleanBlurhash } from "@/lib/content";
 import { cleanName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
@@ -137,7 +138,7 @@ function FileCard({ event }: { event: NDKEvent }) {
   const [w, h] = (tag(event, "dim") ?? "").split("x").map(Number);
   const isImage = mime.startsWith("image/") && isMediaUrl(url);
   const images = useMemo(
-    () => (isImage && url ? [{ url, meta: { width: w > 0 ? w : undefined, height: h > 0 ? h : undefined, alt: alt || undefined, mime, blurhash: tag(event, "blurhash") } }] : []),
+    () => (isImage && url ? [{ url, meta: { width: w > 0 ? w : undefined, height: h > 0 ? h : undefined, alt: alt || undefined, mime, blurhash: cleanBlurhash(tag(event, "blurhash")) } }] : []),
     [isImage, url, w, h, alt, mime, event],
   );
   const fileName = url ? decodeName(url) : "";

@@ -120,28 +120,74 @@ type SyncSaved = {
 };
 
 const syncKey = (owner: string) => `noroshi.muteSync.${owner}`;
+/** 前に見た一覧の項目（大きいので別に置き、変わったときだけ書く） */
+const lastKey = (owner: string) => `noroshi.muteSync.last.${owner}`;
+const MAX_LAST = 8000;
 
-function loadSync(owner: string): SyncSaved {
+/**
+ * 読んだ設定（アカウントごと）。前はミュートの設定・署名者が変わるたびに端末から全部を読み直し（前に見た一覧は最大 8,000 項目）、
+ * 版を見るたびに全部を書き直していた（iPhone の端末の保存は同期の SQLite なので、そのあいだ画面が止まる）。
+ * 読むのはアカウントごとに 1 回。書くのは、小さな設定（そろえる・非公開・書けていない変更）と、
+ * 変わったときだけの前に見た一覧に分ける
+ */
+const syncCache = new Map<string, SyncSaved>();
+/** 端末に書いてある「前に見た一覧」（同じなら書き直さない） */
+const lastStored = new Map<string, string[] | null>();
+
+const readLast = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string").slice(0, MAX_LAST) : null);
+
+function readSync(owner: string): SyncSaved {
   const base: SyncSaved = { on: false, private: true, last: null, pending: {} };
+  let last: string[] | null = null;
+  let lastFromOwnKey = false;
+  try {
+    const saved = kv.getItem(lastKey(owner));
+    if (saved !== null) {
+      last = readLast(JSON.parse(saved));
+      lastFromOwnKey = true;
+    }
+  } catch {
+    last = null;
+  }
+  if (lastFromOwnKey) lastStored.set(owner, last);
   try {
     const raw = JSON.parse(kv.getItem(syncKey(owner)) ?? "null") as Partial<SyncSaved> | null;
-    if (!raw || typeof raw !== "object") return base;
+    if (!raw || typeof raw !== "object") return { ...base, last };
     const pending: Record<string, Op> = {};
     if (raw.pending && typeof raw.pending === "object")
       for (const [k, v] of Object.entries(raw.pending)) if ((v === "add" || v === "remove") && readItem(itemOfKey(k))) pending[k] = v;
     return {
       on: raw.on === true,
       private: raw.private !== false,
-      last: Array.isArray(raw.last) ? raw.last.filter((k): k is string => typeof k === "string").slice(0, 8000) : null,
+      // 以前の版は、前に見た一覧も同じところに書いていた（次に書くときに別のところへ移す）
+      last: lastFromOwnKey ? last : readLast(raw.last),
       pending,
     };
   } catch {
-    return base;
+    return { ...base, last };
   }
 }
 
+/** そろえる設定。返したものを書き換えたら saveSync で書く */
+function loadSync(owner: string): SyncSaved {
+  const hit = syncCache.get(owner);
+  if (hit) return hit;
+  const s = readSync(owner);
+  syncCache.set(owner, s);
+  return s;
+}
+
+const sameList = (a: string[] | null | undefined, b: string[] | null) =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((k, i) => k === b[i]));
+
 function saveSync(owner: string, s: SyncSaved) {
-  kv.setItem(syncKey(owner), JSON.stringify(s));
+  syncCache.set(owner, s);
+  kv.setItem(syncKey(owner), JSON.stringify({ on: s.on, private: s.private, pending: s.pending }));
+  const stored = lastStored.get(owner);
+  if (lastStored.has(owner) && sameList(stored, s.last)) return;
+  if (s.last) kv.setItem(lastKey(owner), JSON.stringify(s.last));
+  else kv.removeItem(lastKey(owner));
+  lastStored.set(owner, s.last);
 }
 
 /** 設定の画面が読む：そろえるか・非公開で書くか・まだ書けていない変更の数 */
@@ -470,5 +516,8 @@ export function flushMuteSyncNow(): Promise<void> {
 
 /** ログアウト・アカウントを外すとき */
 export function forgetMuteSync(owner: string) {
+  syncCache.delete(owner);
+  lastStored.delete(owner);
   kv.removeItem(syncKey(owner));
+  kv.removeItem(lastKey(owner));
 }

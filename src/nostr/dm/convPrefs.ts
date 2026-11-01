@@ -148,21 +148,49 @@ export const setStarred = (id: string, on: boolean) =>
 /** 通知・未読の数に入れない会話か（store がふだんの状態から読む） */
 export const isConvMuted = (conv: string) => useConvPrefs.getState().muted.includes(conv);
 
+/**
+ * 下書きの写し（端末の保存の鍵 → 下書き。ない会話は ""）。DM の一覧は行を描くたびに下書きを見るので、そのたびに
+ * 端末の保存（iPhone は SQLite を同期で読む）を読まない。書くのは saveDraft だけなので、写しと保存は食い違わない
+ */
+const MAX_DRAFT_COPIES = 2000;
+const drafts = new Map<string, string>();
+function keepDraft(key: string, text: string) {
+  drafts.delete(key);
+  drafts.set(key, text);
+  if (drafts.size > MAX_DRAFT_COPIES) drafts.delete(drafts.keys().next().value as string);
+}
+
 /** 会話ごとの下書き（開き直しても、書きかけが残る） */
 export function loadDraft(conv: string): string {
   const owner = useConvPrefs.getState().owner;
-  return owner ? (kv.getItem(draftKey(owner, conv)) ?? "") : "";
+  if (!owner) return "";
+  const key = draftKey(owner, conv);
+  const hit = drafts.get(key);
+  if (hit !== undefined) return hit;
+  const text = kv.getItem(key) ?? "";
+  keepDraft(key, text);
+  return text;
 }
 export function saveDraft(conv: string, text: string) {
   const owner = useConvPrefs.getState().owner;
   if (!owner) return;
-  if (text.trim()) kv.setItem(draftKey(owner, conv), text.slice(0, 10_000));
-  else kv.removeItem(draftKey(owner, conv));
+  const key = draftKey(owner, conv);
+  if (text.trim()) {
+    const kept = text.slice(0, 10_000);
+    kv.setItem(key, kept);
+    keepDraft(key, kept);
+  } else {
+    kv.removeItem(key);
+    keepDraft(key, "");
+  }
 }
 
 /** ログアウトのとき：その人の会話の設定を消す（下書きは会話ごとの鍵なので、わかっている会話の分だけ消す） */
 export function forgetConvPrefs(owner: string, convs: string[]) {
   kv.removeItem(keyOf(owner));
   for (const c of convs) kv.removeItem(draftKey(owner, c));
+  // 写しは、その人の分を全部捨てる（会話の一覧にない下書きも）
+  const prefix = draftKey(owner, "");
+  for (const k of [...drafts.keys()]) if (k.startsWith(prefix)) drafts.delete(k);
   if (useConvPrefs.getState().owner === owner) useConvPrefs.setState(EMPTY);
 }

@@ -5,7 +5,7 @@ import { calculateRelaySetFromEvent, NDKRelayStatus, type NDKEvent, type NDKRela
 
 import { ndk } from "./ndk";
 import { connectAllowed, connectNow, reconnectStale } from "./relayHealth";
-import { holdRelay, releaseRelay } from "./relayUse";
+import { callSafely, holdRelay, releaseRelay } from "./relayUse";
 
 export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
 
@@ -166,20 +166,22 @@ function owe(event: NDKEvent, relays: string[], timeoutMs: number, onOk: (url: s
   const entry: Owed = prev ?? { event, relays: new Set(), until: Date.now() + OWED_FOR_MS, tries: new Map(), timeoutMs, onOk };
   for (const url of relays) {
     entry.relays.add(url);
-    // 送り終わるまでつないでおく（DM の送り先のように、送ったら手放すリレーでも、見張り番がつなぎ直すように）
-    holdRelay(url, OWED_REASON);
+    // 送り終わるまでつないでおく（DM の送り先のように、送ったら手放すリレーでも、見張り番がつなぎ直すように）。
+    // 読むためのリレーではないので、NDK の「使うと決めたリレー」には入れない（書き手のない続く購読が、最大 2 分ここにも広がっていた）
+    holdRelay(url, OWED_REASON, { explicit: false });
   }
   owed.set(event.id, entry);
   while (owed.size > MAX_OWED) drop(owed.keys().next().value as string);
   if (!watchingReady) {
     watchingReady = true;
-    ndk.pool.on("relay:ready", (relay: NDKRelay) => flush(relay.url));
+    // NDK の知らせの聞き手・タイマーの中で投げると、iPhone ではアプリごと落ちるので外に出さない
+    ndk.pool.on("relay:ready", (relay: NDKRelay) => callSafely(flush, relay.url));
     ndk.pool.on("relay:authed", (relay: NDKRelay) => {
-      if (relay.status === NDKRelayStatus.AUTHENTICATED) flush(relay.url);
+      if (relay.status === NDKRelayStatus.AUTHENTICATED) callSafely(flush, relay.url);
     });
     (globalThis as { __noroshiOwed?: () => { owed: number; delivered: number } }).__noroshiOwed = () => ({ owed: owed.size, delivered });
   }
-  owedTimer ??= setInterval(tick, OWED_TICK_MS);
+  owedTimer ??= setInterval(() => callSafely(tick), OWED_TICK_MS);
 }
 
 function drop(id: string) {
