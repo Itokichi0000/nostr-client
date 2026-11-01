@@ -8078,9 +8078,11 @@ test("Amethyst・重さ：さかのぼって読むとき、新着の多いリレ
       const text = await page.evaluate(() => document.body.innerText);
       for (const m of text.matchAll(/(にぎやかなリレー|しずかなリレー) (\d+) 番/g)) seen.add(`${m[1]} ${m[2]}`);
     };
-    for (let i = 0; i < 120; i++) {
+    // 終わりの印が出てからも、いちばん下まで読み進めて数える（カードの背が高いと、印が先に描かれ、下の行はまだ描かれていない）
+    let tail = 0;
+    for (let i = 0; i < 120 && tail < 5; i++) {
       await collect();
-      if (await visible(page, "これより前の投稿はありません")) break;
+      if (await visible(page, "これより前の投稿はありません")) tail += 1;
       await page.mouse.move(195, 600);
       await page.mouse.wheel(0, 900);
       await sleep(350);
