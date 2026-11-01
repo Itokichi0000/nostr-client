@@ -192,6 +192,9 @@ type Props = {
  * 投稿の一覧。行の間は line の破線。下までスクロールすると古い投稿を読み込む。
  * 先頭にいるときは新着をそのまま上に足し、読み進めているあいだは「↑ N new」で知らせる
  */
+/** ほかの画面から戻ったとき、溜めていた新着を出すまで待つ時間（戻る動きが終わってから描く） */
+const RETURN_SETTLE_MS = 320;
+
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
@@ -462,8 +465,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useFocusEffect(
     useCallback(() => {
       const timers: ReturnType<typeof setTimeout>[] = [];
-      // 戻ってきたとき先頭にいたなら、溜めていた新着を出す
-      if (offsetRef.current <= FREEZE_OFFSET) setFrozen(false);
+      // 溜めていた新着を出す（描く）のは、戻る動き（投稿の画面が閉じる）が終わってから。戻った瞬間にまとめて描くと、
+      // そのあいだ投稿の画面が閉じきらず、押してから数秒「投稿できない」ように見えていた（新着の多いときほど長い）
+      // （下のほうを読んでいた一覧は、読んでいた位置のまま。自分の投稿も「新しいのろし」に入る。10-27 章）
+      timers.push(
+        setTimeout(() => {
+          if (offsetRef.current <= FREEZE_OFFSET) setFrozen(false);
+        }, RETURN_SETTLE_MS),
+      );
       if (Platform.OS === "web" && savedRef.current > 0) {
         // 戻ってきた直後は一覧がまだ隠れていて、位置を変えても効かない。見えるようになるまで何度か戻し直す
         const y = savedRef.current;

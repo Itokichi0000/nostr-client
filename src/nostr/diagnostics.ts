@@ -16,6 +16,7 @@ import { ndk } from "./ndk";
 import { relayRefusals } from "./reconnect";
 import { deadRelays } from "./relayUse";
 import { verifyCounters, verifyQueueLength } from "./sigQueue";
+import { composeTimeLine, publishTimeLine, recentComposeTimes, recentPublishTimes } from "./publishTimes";
 import { useStatsStore } from "./stats";
 
 const SAMPLE_MS = 10_000;
@@ -271,10 +272,12 @@ export function diagnosticsReport(): string {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : Platform.OS;
   const picked = samples.filter((s, i) => i < 6 || i >= samples.length - 6 || s.t % 60 < 10);
   const errs = recentErrors().map((e) => `  ${new Date(e.at).toLocaleString("ja-JP")} ${e.message}${e.where ? `（${e.where}）` : ""}`);
+  const pubs = [...recentComposeTimes().map(composeTimeLine), ...recentPublishTimes().map(publishTimeLine)];
   return [
     `Noroshi 重さの記録（${new Date().toLocaleString("ja-JP")}）`,
     ua,
     ...picked.map(line),
+    ...(pubs.length > 0 ? ["投稿・リアクションを送ったときの時間（新しいものが下）:", ...pubs] : []),
     ...(errs.length > 0 ? ["捕まえた例外（新しいものが下）:", ...errs] : []),
   ].join("\n");
 }

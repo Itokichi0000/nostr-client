@@ -4,6 +4,7 @@
 import { calculateRelaySetFromEvent, NDKRelayStatus, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "./ndk";
+import { startPublishTime, takeSignTime } from "./publishTimes";
 import { connectAllowed, connectNow, reconnectStale } from "./relayHealth";
 import { callSafely, holdRelay, releaseRelay } from "./relayUse";
 
@@ -44,7 +45,13 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  */
 export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000, onDelivery }: Options = {}): Promise<FastResult> {
   if (!event.sig) throw new Error("署名してから送ってください");
+  // 段階ごとにかかった時間を残す（重さの記録の「投稿」。publishTimes.ts）
+  const timing = startPublishTime(event.kind ?? -1);
+  timing.signMs = takeSignTime(event.id);
+  const t0 = Date.now();
   const set = relaySet ?? (await calculateRelaySetFromEvent(ndk, event));
+  timing.setMs = Date.now() - t0;
+  const t1 = Date.now();
   // つながないと決めたリレー（家の中・使わないリレー・つながらないリレーなど）には送らない。NDK はそういうリレーの部品も
   // 送り先に入れることがあり（返信先・投票の relay タグなど）、送ると NDK がその場でつないでしまっていた
   const relays = [...set.relays].filter((r) => connectAllowed(r.url));
@@ -52,7 +59,12 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
   const ok: string[] = [];
   const failed: string[] = [];
   const reasons = new Map<string, string>();
-  const report = () => onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
+  const report = () => {
+    timing.targets = targets.length;
+    timing.ok = ok.length;
+    timing.failed = failed.length;
+    onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
+  };
   if (relays.length === 0) throw new PublishError("送り先のリレーがありません。設定でリレーを確かめてください", reasons, targets);
 
   // 自分の画面には、リレーの返事を待たずに出す（NDK の publish と同じ）
@@ -88,6 +100,10 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
       }
       ok.push(relay.url);
       ndk.subManager.seenEvent(event.id, relay);
+      if (timing.firstMs === undefined) {
+        timing.firstMs = Date.now() - t1;
+        timing.first = relay.url;
+      }
       resolveFirst(relay.url);
     } catch (e) {
       failed.push(relay.url);
@@ -95,7 +111,11 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
     } finally {
       settledCount += 1;
       report();
-      if (settledCount === relays.length && ok.length === 0) rejectFirst(new PublishError(explain(targets, reasons), reasons, targets));
+      if (settledCount === relays.length) timing.allMs = Date.now() - t1;
+      if (settledCount === relays.length && ok.length === 0) {
+        timing.error = [...reasons.values()][0];
+        rejectFirst(new PublishError(explain(targets, reasons), reasons, targets));
+      }
     }
   };
   const settled = Promise.all(relays.map(one)).then(() => {

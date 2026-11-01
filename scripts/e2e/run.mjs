@@ -9698,6 +9698,53 @@ test("動き：あとから届いた新しい投稿はふわっと浮かび上�
   return page;
 });
 
+test("投稿の速さ：押すとすぐ投稿の画面が閉じ、自分の投稿がホームのいちばん上に出る（送信の取り消しのあいだも）", async () => {
+  const me = user("e2e-postspeed-me");
+  const friend = user("e2e-postspeed-friend");
+  await profile(me);
+  await profile(friend);
+  for (let i = 0; i < 5; i++) await note(friend, `友だちの投稿 ${i}`, 60 + i * 60);
+  await contacts(me, [friend]);
+  const page = await open(me, { prefs: { undoSend: true } });
+  await until(() => visible(page, "友だちの投稿 0"), "ホームに投稿が出ない", 15_000);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("速さを計る自分の投稿");
+  const pressed = Date.now();
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await page.getByLabel("投稿の本文").count()) === 0, "押しても投稿の画面が閉じない", 10_000);
+  const closed = Date.now() - pressed;
+  await until(() => visible(page, "速さを計る自分の投稿"), "自分の投稿がホームに出ない", 15_000);
+  const shown = Date.now() - pressed;
+  if (process.env.E2E_TRACE) log(`      画面が閉じる ${closed}ms・ホームに出る ${shown}ms`);
+  if (closed > 1500) throw new Error(`押してから投稿の画面が閉じるまでが長い（${closed}ms）`);
+  // 送信の取り消しのあいだも、自分の投稿はすぐホームに出る（リレーに上げるのは待ってから）
+  if (shown > 2500) throw new Error(`自分の投稿がホームに出るまでが長い（${shown}ms）`);
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "速さを計る自分の投稿"), "リレーに届かない", 15_000);
+  // 取り消すと、先に出しておいた投稿はホームから消え、リレーにも上がらない
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("取り消す自分の投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "取り消す自分の投稿"), "取り消す前の投稿がホームに出ない", 5000);
+  await page.getByRole("button", { name: "取り消す" }).click();
+  await until(async () => !(await visible(page, "取り消す自分の投稿")), "取り消した投稿がホームに残っている", 5000);
+  // 待っているあいだにアプリが裏に回ったら（画面を消す・ほかのアプリへ）、待たずにすぐ上げる
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("裏に回してもすぐ上がる投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "裏に回してもすぐ上がる投稿"), "投稿がホームに出ない", 5000);
+  const hidden = Date.now();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "裏に回してもすぐ上がる投稿"), "裏に回しても上がらない", 4000);
+  if (Date.now() - hidden > 3000) throw new Error("裏に回してから上がるまでが長い");
+  await sleep(6000);
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "取り消す自分の投稿")) throw new Error("取り消した投稿が上がった");
+  return page;
+});
+
 if (process.env.TOUR) {
   tests.length = 0;
   test("見回り", async () => {
