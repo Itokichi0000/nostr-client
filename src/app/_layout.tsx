@@ -113,6 +113,9 @@ function Shell() {
             <Stack.Screen name="story-reshare" />
             <Stack.Screen name="story-archive" />
             <Stack.Screen name="badges" />
+            {/* バッジ（NIP-58）：1 つのバッジの画面と、その人のバッジの一覧 */}
+            <Stack.Screen name="badge/[naddr]" />
+            <Stack.Screen name="user-badges/[pubkey]" />
             <Stack.Screen name="close-friends" />
             <Stack.Screen name="map/[id]" />
             <Stack.Screen name="discover" />

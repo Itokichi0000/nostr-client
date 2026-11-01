@@ -1,60 +1,53 @@
-// プロフィールのバッジ（NIP-58）。飾っている順（飾っていなければ、もらった順）に並べ、押すと絵・名前・説明・贈った人を出す
-import { useProfileValue } from "@nostr-dev-kit/react";
-import { Image } from "expo-image";
+// プロフィールのバッジ（NIP-58）。飾っている順（飾っていなければ、もらった順）に横に並べ、押すとバッジの画面。
+// 多いときは「すべて見る」でその人のバッジの一覧（/user-badges/[pubkey]）。読み込みは badges.ts が 10 分おぼえる
 import { router } from "expo-router";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { displayName } from "@/lib/format";
-import { useHeldBadges, type Badge } from "@/nostr/badges";
+import { badgeRoute, useHeldBadges, type Badge } from "@/nostr/badges";
+import { BadgeArt, BADGE_GOLD } from "./badges/BadgeArt";
+import { BadgeTile } from "./badges/BadgeTile";
 import { Icon } from "./icons/Icon";
-import { closeSheet, openSheet } from "./overlay/ActionSheet";
 import { CardBox } from "./profile/CardParts";
 import { Txt } from "./Txt";
 
-function BadgeInfo({ badge }: { badge: Badge }) {
-  const issuer = useProfileValue(badge.issuer);
-  return (
-    <View className="items-center gap-[8px] px-[12px] pb-[8px]">
-      <BadgeArt badge={badge} size={120} />
-      {badge.description ? <Txt className="text-center text-[13.5px] leading-[20px]">{badge.description}</Txt> : null}
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={`${displayName(issuer, badge.issuer)} のプロフィール`}
-        onPress={() => closeSheet(() => router.push(`/user/${badge.issuer}`))}
-        className="flex-row items-center gap-[4px] rounded-full bg-chip px-[10px] py-[4px]"
-      >
-        <Icon name="award" size={12} tone="sub" />
-        <Txt tone="sub" className="text-[12px] font-bold">
-          {displayName(issuer, badge.issuer)} が贈ったバッジ
-        </Txt>
-      </Pressable>
-    </View>
-  );
+export { BadgeArt, BADGE_GOLD };
+
+/** バッジの画面を開く（前は下から出るシートだった） */
+export function openBadgeInfo(badge: Pick<Badge, "coord">) {
+  router.push(badgeRoute(badge.coord));
 }
 
-/** バッジの絵（なければ勲章のアイコン） */
-export function BadgeArt({ badge, size = 40 }: { badge: Pick<Badge, "image" | "thumb">; size?: number }) {
-  const uri = size <= 64 ? (badge.thumb ?? badge.image) : (badge.image ?? badge.thumb);
-  return (
-    <View className="items-center justify-center overflow-hidden rounded-[14px] bg-soft" style={{ width: size, height: size, borderRadius: size * 0.3 }}>
-      {uri ? <Image source={{ uri }} style={{ width: size, height: size }} contentFit="cover" /> : <Icon name="award" size={size * 0.5} tone="accent" />}
-    </View>
-  );
-}
+/** カードの中に並べる数（それより多ければ「すべて見る」） */
+const PREVIEW = 12;
+/** これより多ければ「すべて見る」を出す（スマホの幅に入りきらない） */
+const SEE_ALL_FROM = 5;
 
-export function openBadgeInfo(badge: Badge) {
-  openSheet({ title: badge.name, header: <BadgeInfo badge={badge} />, items: [] });
-}
-
-/** バッジの札の色（アクセントの色を変えても変えない。金のメダル） */
-export const BADGE_GOLD = "#e0a100";
-
-/** その人が持っているバッジ（飾っているもの、なければもらったもの）。横に並べ、押すと絵・説明・贈った人 */
+/** その人が持っているバッジ（飾っているもの、なければもらったもの）。横に並べ、押すとバッジの画面 */
 export function ProfileBadges({ pubkey }: { pubkey: string }) {
   const { list, chosen, loading } = useHeldBadges(pubkey);
   if (loading || list.length === 0) return null;
+  const seeAll = () => router.push(`/user-badges/${pubkey}`);
   return (
-    <CardBox title="バッジ" icon="award" iconColor={BADGE_GOLD} right={`${list.length} 個${chosen ? "" : "（もらった順）"}`}>
+    <CardBox
+      title="バッジ"
+      icon="award"
+      iconColor={BADGE_GOLD}
+      right={
+        <View className="flex-row items-center gap-[8px]">
+          <Txt tone="sub" className="text-[11.5px]">
+            {`${list.length} 個${chosen ? "" : "（もらった順）"}`}
+          </Txt>
+          {list.length >= SEE_ALL_FROM ? (
+            <Pressable accessibilityRole="link" accessibilityLabel="バッジをすべて見る" hitSlop={10} onPress={seeAll} className="flex-row items-center gap-[2px]">
+              <Txt tone="accent" className="text-[12px] font-bold">
+                すべて見る
+              </Txt>
+              <Icon name="chevron-right" size={13} tone="accent" />
+            </Pressable>
+          ) : null}
+        </View>
+      }
+    >
       <ScrollView
         scrollsToTop={false}
         horizontal
@@ -63,21 +56,21 @@ export function ProfileBadges({ pubkey }: { pubkey: string }) {
         contentContainerStyle={{ gap: 10 }}
         accessibilityLabel={`バッジ ${list.length} 個`}
       >
-        {list.map((b) => (
-          <Pressable
-            key={b.coord}
-            accessibilityRole="button"
-            accessibilityLabel={`バッジ：${b.name}`}
-            onPress={() => openBadgeInfo(b)}
-            className="items-center gap-[5px]"
-            style={({ pressed }) => ({ width: 66, opacity: pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.95 : 1 }] })}
-          >
-            <BadgeArt badge={b} size={58} />
-            <Txt className="text-center text-[11px] font-bold" numberOfLines={1} style={{ width: 66 }}>
-              {b.name}
+        {list.slice(0, PREVIEW).map((b) => (
+          <BadgeTile key={b.coord} badge={b} />
+        ))}
+        {list.length > PREVIEW ? (
+          <Pressable accessibilityRole="link" accessibilityLabel={`ほかのバッジ ${list.length - PREVIEW} 個を見る`} onPress={seeAll} className="items-center gap-[5px]" style={{ width: 66 }}>
+            <View className="h-[58px] w-[58px] items-center justify-center rounded-[17px] bg-chip">
+              <Txt tone="sub" className="text-[13px] font-bold">
+                +{list.length - PREVIEW}
+              </Txt>
+            </View>
+            <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1} style={{ width: 66 }}>
+              すべて見る
             </Txt>
           </Pressable>
-        ))}
+        ) : null}
       </ScrollView>
     </CardBox>
   );

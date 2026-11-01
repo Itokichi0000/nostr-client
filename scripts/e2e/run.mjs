@@ -1669,8 +1669,9 @@ test("バッジ：もらったバッジは飾る前からプロフィールに�
   if ((await query({ kinds: [0], authors: [me.pk] })).length > 1) throw new Error("バッジだけ変えたのに、プロフィール（kind 0）まで上げ直した");
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(async () => (await page.getByLabel("バッジ：のろし会 参加").count()) > 0, "プロフィールにバッジが出ない", 15_000);
-  // 自分のバッジを作って贈る
+  // 自分のバッジを作って贈る（まとめの画面の「作った」）
   await page.goto(`${BASE}/badges`);
+  await page.getByRole("tab", { name: "作った" }).click();
   await page.getByText("バッジを作る", { exact: true }).click();
   await page.getByLabel("バッジの名前").fill("e2e 手作り");
   await page.getByText("作る", { exact: true }).click();
@@ -9423,6 +9424,166 @@ test("軽さ・リレー通信：認証の要る DM 用リレーがつなぎ直�
   }
 });
 
+test("バッジ：バッジの画面に絵・名前・説明・作った人・もらった人（作った人の贈りものだけ）・飾っている人の数が出て、もらった人はその場で飾れる。プロフィール・投稿の naddr・通知から開ける", async () => {
+  const me = user("e2e-bdg2-me");
+  const issuer = user("e2e-bdg2-issuer");
+  const friend = user("e2e-bdg2-friend");
+  const faker = user("e2e-bdg2-faker");
+  const stranger = user("e2e-bdg2-stranger");
+  for (const u of [me, issuer, friend, faker, stranger]) await profile(u);
+  const coord = `30009:${issuer.pk}:e2e-bdg2`;
+  await publish(issuer, { kind: 30009, content: "", tags: [["d", "e2e-bdg2"], ["name", "丘の上の見張り番"], ["description", "最初にのろしを上げた人"]] });
+  const award = await publish(issuer, { kind: 8, content: "", tags: [["a", coord], ["p", me.pk], ["p", friend.pk]] });
+  // 作った人でない人が「贈った」ことにしたもの（偽物）。それを飾っている人も数えない
+  const fake = await publish(faker, { kind: 8, content: "", tags: [["a", coord], ["p", stranger.pk]] });
+  await publish(friend, { kind: 10008, content: "", tags: [["a", coord], ["e", award.id]] });
+  await publish(stranger, { kind: 10008, content: "", tags: [["a", coord], ["e", fake.id]] });
+  const naddr = nip19.naddrEncode({ kind: 30009, pubkey: issuer.pk, identifier: "e2e-bdg2" });
+  const post = await note(friend, `バッジをもらいました nostr:${naddr}`, 30);
+
+  const page = await open(me);
+  await goInApp(page, `/badge/${naddr}`);
+  await until(() => visible(page, "最初にのろしを上げた人"), "バッジの画面に説明が出ない", 15_000);
+  await until(() => visible(page, `${issuer.name} が作ったバッジ`), "バッジの画面に作った人が出ない", 15_000);
+  await until(async () => (await page.getByLabel("もらった人 2 人").count()) > 0, "もらった人が 2 人と出ない（偽の贈りものを数えた？）", 15_000);
+  await until(async () => (await page.getByLabel("飾っている人 1 人").count()) > 0, "飾っている人の数が 1 と出ない（偽の贈りものを飾った人を数えた？）", 15_000);
+  if (await visible(page, stranger.name)) throw new Error("作った人でない人の贈りものをもらった人が、一覧に出た");
+  await until(() => visible(page, friend.name), "もらった人の一覧に名前が出ない", 15_000);
+
+  // その場で飾る（10008 と 30008 の両方に、a と e の組で）
+  const hasPair = (e) => {
+    if (!e) return false;
+    const i = e.tags.findIndex((t) => t[0] === "a" && t[1] === coord);
+    return i >= 0 && e.tags[i + 1]?.[0] === "e" && e.tags[i + 1][1] === award.id;
+  };
+  await until(async () => (await page.getByLabel("プロフィールに飾る").filter({ visible: true }).count()) > 0, "もらったバッジに「プロフィールに飾る」が出ない", 15_000);
+  await page.getByLabel("プロフィールに飾る").filter({ visible: true }).first().click();
+  await until(async () => hasPair(await latestOwn(me, 10008)), "飾ったバッジが kind 10008 に書かれない", 20_000);
+  await until(async () => {
+    const legacy = await latestOwn(me, 30008);
+    return hasPair(legacy) && legacy.tags.find((t) => t[0] === "d")?.[1] === "profile_badges";
+  }, "飾ったバッジが古い kind 30008 に書かれない", 20_000);
+  await until(async () => (await page.getByLabel("プロフィールから外す").filter({ visible: true }).count()) > 0, "飾ったあと「外す」にならない", 15_000);
+
+  // プロフィールのバッジを押すと、バッジの画面
+  await goInApp(page, `/user/${me.pk}`);
+  await until(async () => (await page.getByLabel("バッジ：丘の上の見張り番").filter({ visible: true }).count()) > 0, "プロフィールにバッジが出ない", 15_000);
+  await page.getByLabel("バッジ：丘の上の見張り番").filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("もらった人 2 人").filter({ visible: true }).count()) > 0, "プロフィールのバッジから、バッジの画面が開かない", 15_000);
+
+  // その人のバッジの一覧
+  await goInApp(page, `/user-badges/${me.pk}`);
+  await until(() => visible(page, "プロフィールに飾っている 1 個"), "その人のバッジの一覧が出ない", 15_000);
+
+  // 投稿の中の naddr は、バッジのカード（押すとバッジの画面）
+  await goInApp(page, `/thread/${post.id}`);
+  await until(async () => (await page.getByLabel("バッジ「丘の上の見張り番」を開く").filter({ visible: true }).count()) > 0, "投稿の中の naddr がバッジのカードにならない", 15_000);
+  await page.getByLabel("バッジ「丘の上の見張り番」を開く").filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("飾っている人 1 人").filter({ visible: true }).count()) > 0, "カードからバッジの画面が開かない", 15_000);
+
+  // 通知（もらった）から、バッジの画面
+  await goInApp(page, "/alerts");
+  await until(() => visible(page, "がバッジを贈りました"), "バッジ（kind 8）が通知に出ない", 15_000);
+  await page.getByText("がバッジを贈りました").filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("もらった人 2 人").filter({ visible: true }).count()) > 0, "通知からバッジの画面が開かない", 15_000);
+  return page;
+});
+
+test("バッジ：まとめの画面で、もらったものをその場で飾る・並べ替える・外す・隠す、作ったものを直す（同じ d・ほかのタグは残す）、贈ったものを取り消す（kind 5）、フォローの人のバッジをさがす", async () => {
+  const me = user("e2e-bdg3-me");
+  const issuer = user("e2e-bdg3-issuer");
+  const friend = user("e2e-bdg3-friend");
+  for (const u of [me, issuer, friend]) await profile(u);
+  await contacts(me, [friend]);
+  const coords = {};
+  const awards = {};
+  for (const [d, name, ago] of [
+    ["b1", "一番星", 300],
+    ["b2", "二番星", 200],
+    ["b3", "いたずら", 100],
+  ]) {
+    coords[d] = `30009:${issuer.pk}:${d}`;
+    await publish(issuer, { kind: 30009, created_at: now() - 600, content: "", tags: [["d", d], ["name", name]] });
+    awards[d] = await publish(issuer, { kind: 8, created_at: now() - ago, content: "", tags: [["a", coords[d]], ["p", me.pk]] });
+  }
+  // さがす：フォローの人が作ったもの・もらったもの
+  await publish(friend, { kind: 30009, content: "", tags: [["d", "fr-made"], ["name", "友だちの手作り"]] });
+  await publish(issuer, { kind: 30009, content: "", tags: [["d", "fr-got"], ["name", "友だちの勲章"]] });
+  await publish(issuer, { kind: 8, content: "", tags: [["a", `30009:${issuer.pk}:fr-got`], ["p", friend.pk]] });
+  // ほかのクライアントで作った自分のバッジ（Noroshi の知らないタグつき）
+  await publish(me, {
+    kind: 30009,
+    created_at: now() - 3600,
+    content: "",
+    tags: [["d", "mine-1"], ["name", "古い名前"], ["description", "古い説明"], ["image", `${BASE}/e2e/icon-192.png`, "192x192"], ["t", "noroshi"]],
+  });
+
+  const page = await open(me);
+  await goInApp(page, "/badges");
+  const order = (e) => (e?.tags ?? []).filter((t) => t[0] === "a").map((t) => t[1]);
+  await until(async () => (await page.getByLabel("一番星 を飾る").count()) > 0, "もらったバッジに「飾る」が出ない", 15_000);
+  if ((await page.getByLabel(/^バッジ：いたずら（新しい）/).count()) === 0) throw new Error("新しくもらったバッジに NEW が付かない");
+  await page.getByLabel("一番星 を飾る").click();
+  await until(async () => order(await latestOwn(me, 10008)).join(",") === coords.b1, "飾ったバッジが kind 10008 に書かれない", 20_000);
+  await until(async () => (await page.getByLabel("二番星 を飾る").count()) > 0 && (await page.getByLabel("一番星 を外す").count()) > 0, "飾ったあと「外す」にならない", 15_000);
+  await page.getByLabel("二番星 を飾る").click();
+  await until(async () => order(await latestOwn(me, 10008)).join(",") === `${coords.b1},${coords.b2}`, "2 つ目が後ろに足されない", 20_000);
+  await until(async () => (await page.getByLabel("二番星 を上へ").count()) > 0 && (await page.getByLabel("二番星 を上へ").isEnabled()), "並べ替えのボタンが出ない", 15_000);
+  await page.getByLabel("二番星 を上へ").click();
+  await until(async () => order(await latestOwn(me, 10008)).join(",") === `${coords.b2},${coords.b1}`, "上へで並びが変わらない（10008）", 20_000);
+  await until(async () => order(await latestOwn(me, 30008)).join(",") === `${coords.b2},${coords.b1}`, "上へで並びが変わらない（古い 30008）", 20_000);
+  await until(async () => (await page.getByLabel("一番星 を外す").count()) > 0 && (await page.getByLabel("一番星 を外す").isEnabled()), "「外す」が押せない", 15_000);
+  await page.getByLabel("一番星 を外す").click();
+  await until(async () => order(await latestOwn(me, 10008)).join(",") === coords.b2, "外したバッジが残る", 20_000);
+  // 隠す（端末の中だけ）
+  await until(async () => (await page.getByLabel("いたずら を一覧から隠す").count()) > 0 && (await page.getByLabel("いたずら を一覧から隠す").isEnabled()), "「隠す」が出ない", 15_000);
+  await page.getByLabel("いたずら を一覧から隠す").click();
+  await until(async () => (await page.getByLabel(/^バッジ：いたずら/).count()) === 0, "隠したバッジが一覧に残る", 10_000);
+  await page.getByText("隠したバッジ（1）を見る").click();
+  await until(async () => (await page.getByLabel("いたずら を一覧に戻す").count()) > 0, "隠したバッジを見られない", 10_000);
+
+  // 作った：直す（同じ d で出し直し、知らないタグ・絵は残す）
+  await page.getByRole("tab", { name: "作った" }).click();
+  await until(async () => (await page.getByLabel("「古い名前」を直す").count()) > 0, "作ったバッジが一覧に出ない", 15_000);
+  await page.getByLabel("「古い名前」を直す").click();
+  await page.getByLabel("バッジの名前").fill("新しい名前");
+  await page.getByText("この内容で直す", { exact: true }).click();
+  await until(
+    async () => {
+      const defs = (await query({ kinds: [30009], authors: [me.pk], "#d": ["mine-1"] })).sort((a, b) => b.created_at - a.created_at);
+      const e = defs[0];
+      const v = (k) => e?.tags.find((t) => t[0] === k)?.[1];
+      return v("name") === "新しい名前" && v("description") === "古い説明" && v("image") === `${BASE}/e2e/icon-192.png` && v("t") === "noroshi";
+    },
+    "直したバッジ（kind 30009）が、同じ d で、ほかのタグを残して出し直されない",
+    20_000,
+  );
+  // 贈る → 贈った → 取り消す
+  await until(async () => (await page.getByLabel("「新しい名前」を贈る").count()) > 0, "直した名前が一覧に出ない", 15_000);
+  await page.getByLabel("「新しい名前」を贈る").click();
+  await page.getByLabel("贈る人の npub").fill(nip19.npubEncode(friend.pk));
+  await page.getByLabel("npub の人に贈る").click();
+  await until(async () => (await query({ kinds: [8], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === friend.pk)), "バッジを贈れない（kind 8）", 15_000);
+  const given = (await query({ kinds: [8], authors: [me.pk] }))[0];
+  await page.getByRole("tab", { name: "贈った" }).click();
+  const revoke = () => page.getByLabel("「新しい名前」の贈りもの（1 人）を取り消す");
+  await until(async () => (await revoke().count()) > 0, "贈ったものが「贈った」に出ない", 15_000);
+  await revoke().click();
+  await until(
+    async () => (await query({ kinds: [5], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === given.id) && e.tags.some((t) => t[0] === "k" && t[1] === "8")),
+    "取り消し（kind 5 の e と k=8）が出ない",
+    15_000,
+  );
+  await until(async () => (await revoke().count()) === 0, "取り消したものが「贈った」に残る", 10_000);
+
+  // さがす：フォローの人が作ったもの・もらったもの
+  await page.getByRole("tab", { name: "さがす" }).click();
+  await until(() => visible(page, "友だちの手作り"), "フォローの人が作ったバッジが出ない", 15_000);
+  await until(() => visible(page, "友だちの勲章"), "フォローの人がもらったバッジが出ない", 15_000);
+  if (await visible(page, "新しい名前")) throw new Error("取り消した贈りものが「さがす」に出た");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 // ─── もちもち・メニュー（2026-11-01） ───────────────
 
@@ -9471,6 +9632,18 @@ if (process.env.TOUR) {
     await publish(me, { kind: 0, content: JSON.stringify({ name: "ましゅ〜", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
     await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: friend.name, picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
     await contacts(me, [friend]);
+    // バッジ（NIP-58）が写るように：見回りの人が作ったバッジを友だちに贈り、友だちは飾っている。友だちからも 1 つもらっている
+    const tourBadges = ["のろし会 参加", "丘の上の見張り番", "はじめての Zap", "朝の焚き火", "星座づくり", "連投の達人"];
+    const shownPairs = [];
+    for (const [i, name] of tourBadges.entries()) {
+      const d = `tour-${i}`;
+      await publish(me, { kind: 30009, content: "", tags: [["d", d], ["name", name], ["description", `${name}のバッジです`], ["image", `${BASE}/e2e/icon-192.png`, "192x192"]] });
+      const a = await publish(me, { kind: 8, content: "", tags: [["a", `30009:${me.pk}:${d}`], ["p", friend.pk]] });
+      shownPairs.push(["a", `30009:${me.pk}:${d}`], ["e", a.id]);
+    }
+    await publish(friend, { kind: 10008, content: "", tags: shownPairs });
+    await publish(friend, { kind: 30009, content: "", tags: [["d", "tour-thanks"], ["name", "いつもありがとう"], ["image", `${BASE}/e2e/noroshi-art.png`]] });
+    await publish(friend, { kind: 8, content: "", tags: [["a", `30009:${friend.pk}:tour-thanks`], ["p", me.pk]] });
     for (let i = 0; i < 6; i++) await note(friend, `のろしの投稿 ${i + 1}：今日は丘の上から合図を送ります #noroshi`, 60 * (i + 1));
     const first = await note(me, "はじめての投稿です。よろしくお願いします", 30);
     await publish(friend, { kind: 1, created_at: now() - 20, content: "ようこそ！これからよろしく🔥", tags: [["e", first.id, "", "root"], ["p", me.pk]] });
