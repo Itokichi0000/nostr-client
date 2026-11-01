@@ -6,7 +6,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Animated, Easing, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { rollDirection, ROLL_MS } from "./rollingDirection";
+import { justReacted } from "@/lib/reactionFx";
+
+import { rollDirection, ROLL_MS, settledFor } from "./rollingDirection";
 
 /** どの投稿の数か（一覧の行が別の投稿に使い回されたときは、動かさずに入れ替える） */
 export const RollScope = createContext<string | undefined>(undefined);
@@ -14,11 +16,16 @@ export const RollScope = createContext<string | undefined>(undefined);
 export function RollingCount({ value, children }: { value: string; children: ReactNode }) {
   const scope = useContext(RollScope);
   const reduced = useReducedMotion();
+  // はじめて描いた時刻を覚える（出てからの時間で、動かすかを決める）
+  // 自分が押した直後は、出てすぐでも動かす
+  const settled = settledFor(scope) || (!!scope && justReacted(scope));
   const [prev, setPrev] = useState({ scope, value });
   const [play, setPlay] = useState<{ n: number; dir: 1 | -1 }>({ n: 0, dir: 1 });
   if (prev.scope !== scope || prev.value !== value) {
     setPrev({ scope, value });
-    if (prev.scope === scope && !reduced) setPlay((p) => ({ n: p.n + 1, dir: rollDirection(prev.value, value) }));
+    // 動かすのは、行が出てしばらくたってから変わったときだけ（出た直後に数が読み込まれて埋まるのは動かさない。
+    // スクロールのたびに、出てきた行の数が 2〜4 回に分けて届き、そのたびに動きの部品を作って壊していた）
+    if (prev.scope === scope && !reduced && settled) setPlay((p) => ({ n: p.n + 1, dir: rollDirection(prev.value, value) }));
   }
   const [done, setDone] = useState(0);
   useEffect(() => {

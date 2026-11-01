@@ -5,4 +5,6 @@ import "@bacons/text-decoder/install";
 import "@/lib/pressableStyleFix";
 // iPhone・Android の Release で、描画の外の例外でアプリごと落ちないようにする（記録だけして続ける）
 import "@/lib/crashGuard";
+// 画像のメモリのキャッシュに上限を付ける（iPhone・Android）
+import "@/lib/imageCache";
 import "expo-router/entry";

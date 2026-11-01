@@ -15,3 +15,20 @@ export function rollDirection(before: string, after: string): 1 | -1 {
   const b = amount(after);
   return Number.isFinite(a) && Number.isFinite(b) && b < a ? -1 : 1;
 }
+
+/** 行が出てから、これより前の数の変化は動かさない（読み込みで数が埋まるところ） */
+const SETTLE_MS = 2000;
+const firstSeen = new Map<string, number>();
+
+/** この投稿の数を、出てから SETTLE_MS より長く見せているか（はじめて聞かれた時刻を覚える） */
+export function settledFor(scope: string | undefined): boolean {
+  if (!scope) return false;
+  const now = Date.now();
+  const at = firstSeen.get(scope);
+  if (at === undefined) {
+    firstSeen.set(scope, now);
+    if (firstSeen.size > 600) firstSeen.delete(firstSeen.keys().next().value as string);
+    return false;
+  }
+  return now - at > SETTLE_MS;
+}

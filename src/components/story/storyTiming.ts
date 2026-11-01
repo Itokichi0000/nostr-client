@@ -32,5 +32,5 @@ export function prefetchStories(stories: (Story | undefined)[]) {
     }
   }
   if (prefetched.size > 500) prefetched.clear();
-  if (urls.length) Image.prefetch(urls, "memory-disk").catch(() => {});
+  if (urls.length) Image.prefetch(urls, "disk").catch(() => {});
 }
