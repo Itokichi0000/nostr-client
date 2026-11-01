@@ -3,4 +3,6 @@ import "react-native-get-random-values";
 import "@bacons/text-decoder/install";
 // iPhone・Android で Pressable の関数の style が消えるのを、画面を描く前に直す（NativeWind の不具合）
 import "@/lib/pressableStyleFix";
+// iPhone・Android の Release で、描画の外の例外でアプリごと落ちないようにする（記録だけして続ける）
+import "@/lib/crashGuard";
 import "expo-router/entry";

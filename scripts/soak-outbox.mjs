@@ -220,6 +220,8 @@ async function main() {
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Performance.enable");
   await cdp.send("HeapProfiler.enable");
+  // SOAK_CPU=4：CPU を 4 分の 1 の速さにする（iPhone の Hermes に近い重さで比べるとき）
+  if (Number(process.env.SOAK_CPU) > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SOAK_CPU) });
   // つないでいる WebSocket の数（テスト用リレー以外の公開リレーへのものも含む）
   const sockets_ = new Map();
   cdp.on("Network.webSocketCreated", (e) => sockets_.set(e.requestId, e.url));
