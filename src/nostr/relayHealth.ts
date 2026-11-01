@@ -7,7 +7,7 @@ import { AppState, Platform } from "react-native";
 
 import { kv } from "@/lib/kv";
 import { liveSubUses, ndk } from "./ndk";
-import { isDeadRelay, isHeld, startDeadRelayTracking } from "./relayUse";
+import { callSafely, isDeadRelay, isHeld, startDeadRelayTracking } from "./relayUse";
 
 /** 1 回の接続を待つ時間（電波の弱いところや遠いリレーでも間に合うように） */
 export const CONNECT_TIMEOUT_MS = 8000;
@@ -28,10 +28,19 @@ const norm = (url: string) => {
   }
 };
 
-/** 使うと決めたリレーか（NDK が一時的に使っているだけのリレーはつなぎ直さない） */
-function wanted(relay: NDKRelay): boolean {
+/** NDK の「使うと決めたリレー」（explicitRelayUrls）を、比べられる形にしたもの */
+function explicitSet(): Set<string> {
+  return new Set((ndk.explicitRelayUrls ?? []).map(norm));
+}
+
+/**
+ * 使うと決めたリレーか（NDK が一時的に使っているだけのリレーはつなぎ直さない）。
+ * たくさんのリレーを続けて見るときは、explicit を 1 回だけ作って渡す（リレーごとに一覧を全部そろえ直さない）
+ */
+function wanted(relay: NDKRelay, explicit?: Set<string>): boolean {
   if (isHeld(relay.url)) return true;
-  return ndk.explicitRelayUrls?.some((u) => norm(u) === norm(relay.url)) ?? false;
+  // relay.url は NDK がそろえた形
+  return (explicit ?? explicitSet()).has(relay.url);
 }
 
 /** 「不安定」で止まったリレーを、もう一度つなげる状態に戻す（NDK の中の値。公開されていない） */
@@ -105,21 +114,23 @@ const PROBE_AFTER_HIDDEN_MS = 60_000;
  */
 function probeConnected() {
   for (const relay of ndk.pool.relays.values()) {
-    if (relay.status >= NDKRelayStatus.CONNECTED) connectivityOf(relay)?.handlePossibleWake?.();
+    if (relay.status >= NDKRelayStatus.CONNECTED) callSafely(() => connectivityOf(relay)?.handlePossibleWake?.());
   }
 }
 
-function revive(relay: NDKRelay, force: boolean) {
+function revive(relay: NDKRelay, force: boolean, explicit: Set<string>) {
   const status = relay.status;
   if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
   // 使うと決めたリレーのほか、開いたままの購読が使っている一時的なリレー（フォローの人の書き込みリレーなど）もつなぎ直す。
   // NDK は、つなぎ直しの 1 回目に失敗するとあきらめるので、前はそのリレーにしか書かない人の新しい投稿が届かなくなっていた。
   // 何度もつながらないリレー（relayUse.ts）は、しばらく試さない
-  const own = wanted(relay);
+  const own = wanted(relay, explicit);
   if (!own && (isDeadRelay(relay.url) || !liveSubUses(relay.url))) return;
   const url = norm(relay.url);
   const b = backoff.get(url) ?? { attempts: 0, next: 0 };
-  if (!force && Date.now() < b.next) return;
+  // 待ち時間を気にせず今すぐつなぐのは、使うと決めたリレーだけ。一時的なリレーは、アプリに戻ったときも待ち時間のとおり
+  // （前は戻るたびに、つながらない一時的なリレーまで全部を今すぐつなぎにいき、そのたびに購読の送り先の計算が走っていた）
+  if (!(force && own) && Date.now() < b.next) return;
   if (own) noteTried(relay.url);
   b.attempts += 1;
   b.next = Date.now() + Math.min(CHECK_MS * 2 ** (b.attempts - 1), MAX_BACKOFF_MS);
@@ -128,9 +139,13 @@ function revive(relay: NDKRelay, force: boolean) {
   connectNow(relay);
 }
 
-/** 切れているリレーをつなぎ直す。force なら待ち時間を気にせず今すぐ（「つなぎ直す」ボタン・アプリに戻ったとき） */
+/**
+ * 切れているリレーをつなぎ直す。force なら、使うと決めたリレーは待ち時間を気にせず今すぐ（「つなぎ直す」ボタン・アプリに戻ったとき）
+ */
 export function reviveRelays(force = false) {
-  for (const relay of ndk.pool.relays.values()) revive(relay, force);
+  const explicit = explicitSet();
+  // タイマー・アプリに戻った知らせの中から呼ばれる。1 つのリレーで投げても、ほかのリレーは続け、外に出さない
+  for (const relay of ndk.pool.relays.values()) callSafely(revive, relay, force, explicit);
 }
 
 // ─── 長くつながらないリレー（Amethyst の ClassifyRelayHealth と同じ考え方） ─────────────
@@ -216,32 +231,44 @@ export function startRelayWatchdog() {
   startDeadRelayTracking();
   // 待ち時間を戻すのは、しばらく（1 分）つながっていたリレーが切れたときだけ（Amethyst と同じ）。
   // 前はつながった瞬間に戻していたので、つないですぐ切れるリレーを 15 秒ごとにつなぎ直し続けていた
-  ndk.pool.on("relay:connect", (relay: NDKRelay) => {
-    connectedAt.set(norm(relay.url), Date.now());
-    restoreMonitoring(relay);
-    if (wanted(relay)) noteOk(relay.url);
-  });
-  ndk.pool.on("relay:connecting", (relay: NDKRelay) => {
-    if (wanted(relay)) noteTried(relay.url);
-  });
-  ndk.pool.on("relay:disconnect", (relay: NDKRelay) => {
-    const url = norm(relay.url);
-    const at = connectedAt.get(url);
-    connectedAt.delete(url);
-    if (at !== undefined && Date.now() - at >= STABLE_MS) backoff.delete(url);
-  });
+  // NDK の知らせの聞き手は、NDK の WebSocket の受け口から呼ばれる。投げると NDK の動きが止まり、iPhone ではアプリごと落ちるので外に出さない
+  ndk.pool.on("relay:connect", (relay: NDKRelay) =>
+    callSafely(() => {
+      connectedAt.set(norm(relay.url), Date.now());
+      restoreMonitoring(relay);
+      if (wanted(relay)) noteOk(relay.url);
+    }),
+  );
+  ndk.pool.on("relay:connecting", (relay: NDKRelay) =>
+    callSafely(() => {
+      if (wanted(relay)) noteTried(relay.url);
+    }),
+  );
+  ndk.pool.on("relay:disconnect", (relay: NDKRelay) =>
+    callSafely(() => {
+      const url = norm(relay.url);
+      const at = connectedAt.get(url);
+      connectedAt.delete(url);
+      if (at !== undefined && Date.now() - at >= STABLE_MS) backoff.delete(url);
+    }),
+  );
   setInterval(() => reviveRelays(), CHECK_MS);
   // iPhone・Android は、裏にいるあいだに通信が止まり、開いて見えるのに届かない接続が残る（Mac のスリープと同じ。10-25 章）。
-  // 1 分以上裏にいたら、戻ったときにつながっているリレーにも返事を確かめる（Web 版は下の visibilitychange で同じことをする）
+  // 1 分以上裏にいたら、戻ったときにつながっているリレーにも返事を確かめる（Web 版は下の visibilitychange で同じことをする）。
+  // 裏に回らずに戻ったとき（inactive → active：Face ID の確認・通知センター・コントロールセンター）は、接続は切れていないので
+  // 今すぐのつなぎ直しはしない（待ち時間のとおり。前は Face ID のたびに全部のリレーをつなぎにいっていた）
   let backgroundAt = 0;
   AppState.addEventListener("change", (state) => {
-    if (state !== "active") {
+    if (state === "background") {
       if (!backgroundAt) backgroundAt = Date.now();
       return;
     }
-    reviveRelays(true);
-    if (Platform.OS !== "web" && backgroundAt && Date.now() - backgroundAt > PROBE_AFTER_HIDDEN_MS) probeConnected();
+    if (state !== "active") return;
+    const wasBackground = backgroundAt > 0;
+    const hiddenFor = wasBackground ? Date.now() - backgroundAt : 0;
     backgroundAt = 0;
+    reviveRelays(wasBackground);
+    if (Platform.OS !== "web" && hiddenFor > PROBE_AFTER_HIDDEN_MS) probeConnected();
   });
   if (Platform.OS === "web" && typeof window !== "undefined") {
     // 通信が戻ったとき・タブに戻ったとき

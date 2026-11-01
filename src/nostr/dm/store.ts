@@ -34,8 +34,8 @@ import { uploadEncrypted } from "@/lib/upload";
 import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
-import { catchUpSubs, markResumed, onReconnect, setAuthQuery } from "../reconnect";
-import { holdRelay, releaseRelay } from "../relayUse";
+import { catchUpSubs, markResumed, onReconnect, replayAvailable, setAuthQuery } from "../reconnect";
+import { callSafely, holdRelay, releaseRelay } from "../relayUse";
 import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
@@ -601,7 +601,7 @@ function noteAuthAsk(relay: NDKRelay, url: string) {
   authAsks.set(url, recent);
   if (watchedRelays.has(relay)) return;
   watchedRelays.add(relay);
-  relay.on("auth:failed", () => authRejected.set(normalizeRelayUrl(relay.url), Date.now()));
+  relay.on("auth:failed", () => callSafely(() => authRejected.set(normalizeRelayUrl(relay.url), Date.now())));
 }
 
 // true を返すと、NDK がそのときの署名者で認証のイベント（kind 22242）に署名して送る（署名者がまだなければ、できるまで待つ）
@@ -701,12 +701,22 @@ let cleanups: (() => void)[] = [];
 
 /** 認証できたリレーで購読を作り直す間の下限 */
 const AGAIN_MIN_MS = 5000;
+/**
+ * 認証できてから、NDK の送り直し（reExecuteAfterAuth）で読み終わる（EOSE）のを待つ時間。
+ * これだけ待っても一度も読み終わっていなければ、作り直す（NDK の送り直しが届かなかったときの備え）
+ */
+const AUTH_EOSE_WAIT_MS = 15_000;
 /** 自分の DM 用リレーごとの購読（裏から戻ったときの追いつきに使う） */
 const inboxSubs = new Set<NDKSubscription>();
 
 /**
- * 自分の DM 用リレーから読む。リレーごとに購読し、認証が終わったら作り直す
- * （認証の前に送った購読は「auth-required」で閉じられ、NDK は送り直さないため）
+ * 自分の DM 用リレーから読む。リレーごとに購読する。
+ * 認証の前に送った購読は「auth-required」で閉じられる。NDK（3.0.3）は REQ を送るときにリレーが認証済みでなければ
+ * 「認証できたら送り直す」（reExecuteAfterAuth）を付け、つなぎ直したときは reconnect.ts がそのリレーにだけ
+ * since を付けて送り直すので、ここでは作り直さない。
+ * 前は認証できるたびに作り直していて（limit 500・since なし）、iPhone で裏から戻るたびに（全部のリレーがつなぎ直しになる）、
+ * 認証の要る DM 用リレーごとに封筒 500 通を読み直していた。
+ * 作り直すのは、送り直しが使えない NDK の版のときと、認証できたのに一度も読み終わらないとき（備え）だけ
  */
 function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscriptionOptions) {
   for (const url of urls) {
@@ -719,18 +729,32 @@ function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscription
     let sub = make();
     const relay = ndk.pool.relays.get(url);
     let lastAgain = 0;
-    const again = () => {
-      // NDK は AUTH を受け取った時点（まだ認証の途中）でも「認証できた」を知らせる。本当に認証できたときだけ作り直す。
-      // 何度も認証し直すリレーでも、作り直しは 5 秒に 1 回まで
-      if (relay?.status !== NDKRelayStatus.AUTHENTICATED || Date.now() - lastAgain < AGAIN_MIN_MS) return;
+    let check: ReturnType<typeof setTimeout> | null = null;
+    const remake = () => {
       lastAgain = Date.now();
       sub.stop();
       inboxSubs.delete(sub);
       sub = make();
     };
-    relay?.on("authed", again);
+    const again = () => {
+      // NDK は AUTH を受け取った時点（まだ認証の途中）でも「認証できた」を知らせる。本当に認証できたときだけ。
+      // 何度も認証し直すリレーでも、作り直しは 5 秒に 1 回まで（10-24 章）
+      if (!relay || relay.status !== NDKRelayStatus.AUTHENTICATED || Date.now() - lastAgain < AGAIN_MIN_MS) return;
+      if (!replayAvailable()) return remake();
+      // 一度でも読み終わっていれば、つなぎ直し・認証のあとの送り直しは NDK と reconnect.ts に任せる（since つき）
+      if (sub.eosesSeen.has(relay) || check) return;
+      check = setTimeout(() => {
+        check = null;
+        if (relay.status === NDKRelayStatus.AUTHENTICATED && !sub.eosesSeen.has(relay) && Date.now() - lastAgain >= AGAIN_MIN_MS) callSafely(remake);
+      }, AUTH_EOSE_WAIT_MS);
+    };
+    // NDK の知らせ（WebSocket の受け口から呼ばれる）の中で投げても、外に出さない（iPhone ではアプリごと落ちる）
+    const onAuthed = () => callSafely(again);
+    relay?.on("authed", onAuthed);
     cleanups.push(() => {
-      relay?.off("authed", again);
+      relay?.off("authed", onAuthed);
+      if (check) clearTimeout(check);
+      check = null;
       sub.stop();
       inboxSubs.delete(sub);
     });

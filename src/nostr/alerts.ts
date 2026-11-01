@@ -29,7 +29,7 @@ import { readZapReceipt } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
 import { listedThreads, useListedThreads } from "./muteSync";
 import { searchRelayUrls } from "./searchRelays";
-import { classifyExtra, startExtraAlerts, stopExtraAlerts } from "./alertsExtra";
+import { classifyExtra, extraAlertSubs, startExtraAlerts, stopExtraAlerts } from "./alertsExtra";
 
 export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder" | "badge" | "rsvp" | "vote";
 
@@ -347,7 +347,7 @@ export function refreshAlerts() {
  */
 export function catchUpAlerts() {
   if (!useAlertsStore.getState().owner) return;
-  if (catchUpSubs([sub, keywordLive, postLive]) < 0) refreshAlerts();
+  if (catchUpSubs([sub, keywordLive, postLive, ...extraAlertSubs()]) < 0) refreshAlerts();
 }
 
 /** 通知タブを見たら既読にする */
