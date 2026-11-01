@@ -273,6 +273,8 @@ async function main() {
 
   const tab = (label) => page.getByLabel(label).filter({ visible: true }).first().click({ timeout: 5000 }).catch(() => {});
   let step = 0;
+  /** SOAK_POST：投稿にかかった時間 */
+  const posts = [];
   const actor = (async () => {
     while (!stopped && !IDLE) {
       step += 1;
@@ -293,6 +295,27 @@ async function main() {
         } else if (step % 4 === 3) {
           await tab(/^DM/);
           await sleep(3000);
+        } else if (process.env.SOAK_POST) {
+          // SOAK_POST=1：投稿画面から投稿して、押してからリレーに届くまでの時間を計る（終わりに一覧を出す）
+          await tab(/^ホーム/);
+          await sleep(500);
+          const text = `計る投稿 ${step}`;
+          await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click({ timeout: 5000 });
+          await page.getByLabel("投稿の本文").fill(text, { timeout: 5000 });
+          const before = await page.evaluate(() => (globalThis.__noroshiPublishes?.() ?? []).length);
+          const pressed = Date.now();
+          await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click({ timeout: 5000 });
+          // 押してから、自分の投稿がタイムラインに出るまで・投稿画面が閉じるまで
+          let shown = null;
+          let closed = null;
+          for (let i = 0; i < 300 && (shown === null || closed === null); i++) {
+            if (shown === null && (await page.getByText(text, { exact: true }).filter({ visible: true }).count()) > 0) shown = Date.now() - pressed;
+            if (closed === null && (await page.getByLabel("投稿の本文").count()) === 0) closed = Date.now() - pressed;
+            await sleep(100);
+          }
+          const pubs = await page.evaluate(() => globalThis.__noroshiPublishes?.() ?? []);
+          const comp = await page.evaluate(() => (globalThis.__noroshiComposeTimes?.() ?? []).at(-1) ?? null);
+          posts.push({ shown, closed, timing: pubs.length > before ? pubs.at(-1) : null, comp });
         } else if (process.env.SOAK_NO_THREAD) {
           // SOAK_NO_THREAD=1：投稿を開かない（前の版と比べるとき。前の版は本文を押しても投稿が開かず、同じ動きにならない）
           await tab(/^ホーム/);
@@ -431,6 +454,14 @@ async function main() {
   }
   stopped = true;
   await Promise.race([Promise.all([producer, actor]), sleep(15_000)]);
+  if (posts.length > 0) {
+    log("\n  投稿（押してから）：タイムラインに出る · 画面が閉じる ｜ アプリの中：署名まで · 閉じはじめるまで");
+    for (const p of posts) log(`    ${p.shown ?? "-"}ms · ${p.closed ?? "-"}ms ｜ ${p.comp?.signedMs ?? "-"}ms · ${p.comp?.leaveMs ?? "-"}ms`);
+    // 上げた投稿（送信の取り消しを待ったあと）：署名・送り先を決める・最初に届く・全部の返事
+    const sent = await page.evaluate(() => globalThis.__noroshiPublishes?.() ?? []).catch(() => []);
+    log("  上げたとき：署名 · 送り先を決める · 最初に届く · 全部の返事");
+    for (const t of sent.filter((x) => x.kind === 1)) log(`    ${t.signMs ?? "-"}ms · ${t.setMs}ms · ${t.firstMs ?? "-"}ms · ${t.allMs ?? "-"}ms（${t.ok}/${t.targets}${t.error ? ` ${t.error}` : ""}）`);
+  }
 
   const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;
   const head = rows.slice(0, 2);

@@ -12,6 +12,7 @@ import {
 import { pubkeyFromInput } from "@/lib/format";
 import { useDeleted } from "./hidden";
 import { ndk } from "./ndk";
+import { noteSignTime } from "./publishTimes";
 import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
@@ -137,7 +138,9 @@ export async function signNote(
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
   // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  const t0 = Date.now();
   await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  noteSignTime(event.id, Date.now() - t0);
   return event;
 }
 

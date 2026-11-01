@@ -48,6 +48,7 @@ import {
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
 import { sendWithUndo } from "@/components/compose/undoSend";
+import { noteComposeTime } from "@/nostr/publishTimes";
 import { ToneChip } from "@/components/compose/ToneChip";
 // Zap を分ける（NIP-57 付録 G。Amethyst・お金）
 import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
@@ -260,6 +261,10 @@ function useProfileTick(on: boolean, ms = 300): number {
   return tick;
 }
 
+/** 「@」「#」を打っていないときに渡す、いつも同じ空のもの（描き直しを呼ばない） */
+const NO_FOLLOWS: string[] = [];
+const NO_EVENTS: never[] = [];
+
 export default function ComposeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{
@@ -395,8 +400,10 @@ export default function ComposeScreen() {
   };
 
   const follows = useFollows();
-  usePreloadProfiles(follows);
   const query = mentionQuery(text, cursor);
+  // フォローの人のプロフィールは「@」を打ちはじめてから読む（候補に名前を出すため）。前は開いただけで全員（数百人）を読み、
+  // 1 人ずつ署名を確かめていたので、iPhone では投稿画面を開いてから数秒、押しても反応が遅れていた
+  usePreloadProfiles(query !== null ? follows : NO_FOLLOWS);
   // 名簿に名前が届いたら @ の候補を出し直す。@ を打っているあいだだけ、0.3 秒に 1 回まで
   // （前は名前が届くたび（0.15 秒ごと）に、@ を打っていなくても投稿画面ごと描き直していた）
   const profileTick = useProfileTick(query !== null);
@@ -404,8 +411,9 @@ export default function ComposeScreen() {
   const tagQuery = query === null ? hashtagQuery(text, cursor) : null;
   const usedTags = useUsedHashtags((s) => s.tags);
   const followedTags = useFollowedTags();
-  const digest = useHomeDigest((s) => s.events);
   const tagging = tagQuery !== null;
+  // ホームで見かけるタグは「#」を打っているあいだだけ見る（前はホームに新着が届くたびに、投稿画面ごと描き直していた）
+  const digest = useHomeDigest((s) => (tagging ? s.events : NO_EVENTS));
   const seenTags = useMemo(() => (tagging ? tagsInEvents(digest) : []), [tagging, digest]);
   const tagSuggestions = useMemo(
     () => (tagQuery === null ? [] : hashtagCandidates(tagQuery, [usedTags, followedTags, seenTags])),
@@ -551,6 +559,7 @@ export default function ComposeScreen() {
   const pollReady = !pollOn || (pollLabels.length >= 2 && pollDupes.size === 0);
 
   const submit = async () => {
+    const pressedAt = Date.now();
     if (busy || (!text.trim() && !isQuote && media.length === 0)) return;
     if (
       (isReply && !replyTo) ||
@@ -677,6 +686,7 @@ export default function ComposeScreen() {
       // 送信の取り消し：1 つだけの投稿は、署名だけして画面を閉じ、数秒待ってから上げる（連投・書き直しはすぐ上げる）
       if (usePrefs.getState().undoSend && parts.length === 1 && !rewriteOf) {
         const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP });
+        const signedMs = Date.now() - pressedAt;
         // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
         saveDraft({ id: key, text, mentions: [...mentions.current], media, ...draftMeta });
         sent.current = true;
@@ -688,6 +698,7 @@ export default function ComposeScreen() {
           draftKey: key,
           reopen: { draft: key, ...draftMeta },
         });
+        noteComposeTime({ at: pressedAt, signedMs, leaveMs: Date.now() - pressedAt });
         leave();
         return;
       }
