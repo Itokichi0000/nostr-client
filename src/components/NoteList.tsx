@@ -551,7 +551,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               {item.fold && !revealed.has(item.event.id) ? (
                 <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
               ) : (
-                <PostFrame frame={frame} pubkey={item.event.pubkey}>
+                <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at}>
                   <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
                 </PostFrame>
               )}

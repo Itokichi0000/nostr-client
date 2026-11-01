@@ -9622,6 +9622,44 @@ test("もちもち：前のおすすめ（ぽかぽか）のままの人は新�
   return page;
 });
 
+test("動き：あとから届いた新しい投稿はふわっと浮かび上がって入り、開いたときの投稿は動かさない。プロフィールのアイコンはぽんっと出て、メニューのマス目は順に出る", async () => {
+  const me = user("e2e-enter-me");
+  const o = user("e2e-enter-other");
+  await profile(o);
+  await contacts(me, [o]);
+  await note(o, "はじめからある投稿", 60);
+  const page = await open(me);
+  await until(() => visible(page, "はじめからある投稿"), "投稿が出ない", 15_000);
+  // 文のまわりの、CSS のアニメーションが付いた入れもの（Enter.web.tsx）
+  const animated = (text) =>
+    page.evaluate((t) => {
+      const node = [...document.querySelectorAll("div")].find((d) => d.childElementCount === 0 && d.textContent === t) ?? [...document.querySelectorAll("*")].find((d) => d.textContent === t && d.childElementCount === 0);
+      let el = node;
+      while (el && el !== document.body) {
+        if (getComputedStyle(el).animationName && getComputedStyle(el).animationName !== "none") return true;
+        el = el.parentElement;
+      }
+      return false;
+    }, text);
+  if (await animated("はじめからある投稿")) throw new Error("開いたときから出ている投稿まで動いている");
+  // 開いて 4 秒たってから届いた新しい投稿は、ふわっと入る
+  await sleep(4500);
+  await note(o, "あとから届いた新しい投稿", 0);
+  await until(() => visible(page, "あとから届いた新しい投稿"), "新しい投稿が出ない", 15_000);
+  if (!(await animated("あとから届いた新しい投稿"))) throw new Error("新しく届いた投稿が、ふわっと入らない");
+  // プロフィール：アイコンがぽんっと出る（アニメーションの付いた入れもの）
+  await goInApp(page, `/user/${o.pk}`);
+  await until(() => visible(page, o.name), "プロフィールが出ない", 15_000);
+  const popped = await page.evaluate(() => [...document.querySelectorAll("*")].some((el) => /pop|scale\(0\.6/.test(getComputedStyle(el).animationName + "") || (getComputedStyle(el).animationName !== "none" && getComputedStyle(el).animationDuration === "0.48s")));
+  if (!popped) throw new Error("プロフィールのアイコンが、ぽんっと出ない");
+  // メニュー：マス目が順に出る（遅れの違うアニメーションがいくつもある）
+  await goInApp(page, "/me");
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューが出ない", 15_000);
+  const delays = await page.evaluate(() => new Set([...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").map((el) => getComputedStyle(el).animationDelay)).size);
+  if (delays < 5) throw new Error(`メニューのマス目が順に出ていない（遅れの種類 ${delays}）`);
+  return page;
+});
+
 if (process.env.TOUR) {
   tests.length = 0;
   test("見回り", async () => {

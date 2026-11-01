@@ -9,6 +9,7 @@ import { ScrollView, View } from "react-native";
 
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
+import { Enter } from "@/components/Enter";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { MOTION, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -22,8 +23,16 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { MENU_SECTIONS, type MenuItem } from "./menuItems";
 
-/** マス目の 1 つ：下に厚みのある色のアイコン、短い名前、ひとこと */
-function Tile({ item, locked, count }: { item: MenuItem; locked: boolean; count: number }) {
+/** マス目の 1 つ：下に厚みのある色のアイコン、短い名前、ひとこと。はじめて開いたとき、順にぽんっと出る（order） */
+function Tile({ item, locked, count, order }: { item: MenuItem; locked: boolean; count: number; order: number }) {
+  return (
+    <Enter playKey="menu" kind="pop" delay={Math.min(order, 18) * 24} style={{ width: "25%" }}>
+      <TileButton item={item} locked={locked} count={count} />
+    </Enter>
+  );
+}
+
+function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; count: number }) {
   const { colors } = useTheme();
   return (
     <Squish
@@ -36,7 +45,6 @@ function Tile({ item, locked, count }: { item: MenuItem; locked: boolean; count:
         router.push(item.path as never);
       }}
       to={MOTION.pressIcon}
-      style={{ width: "25%" }}
       faceStyle={{ alignItems: "center", gap: 6, paddingTop: 4, paddingBottom: 8, paddingHorizontal: 2 }}
     >
       <View
@@ -137,13 +145,16 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   return (
     <ScrollView ref={scrollRef} className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
-      {MENU_SECTIONS.map((section) => (
-        <Section key={section.title} title={section.title}>
-          {section.items.map((item) => (
-            <Tile key={item.path} item={item} locked={!!item.sign && !canSign} count={item.badge === "footprints" ? footprints : 0} />
-          ))}
-        </Section>
-      ))}
+      {MENU_SECTIONS.map((section, si) => {
+        const before = MENU_SECTIONS.slice(0, si).reduce((n, sec) => n + sec.items.length, 0);
+        return (
+          <Section key={section.title} title={section.title}>
+            {section.items.map((item, i) => (
+              <Tile key={item.path} item={item} order={before + i} locked={!!item.sign && !canSign} count={item.badge === "footprints" ? footprints : 0} />
+            ))}
+          </Section>
+        );
+      })}
       <View className="mx-[16px] flex-row flex-wrap justify-center gap-[8px]">
         <Pill icon="article" label="使い方" onPress={openHelp} hint="Noroshi の使い方と、よくある質問" />
         <Pill icon="shield" label="安全（スパム対策）" onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })} hint="知らない人・スパムを止める、籠城モード" />

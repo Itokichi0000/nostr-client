@@ -11,6 +11,7 @@ import type { ProfileLayoutId } from "@/lib/profileLayout";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
+import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { ProfileSky } from "./ProfileSky";
@@ -144,12 +145,19 @@ function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
   );
 }
 
-function StatRow({ stats, variant }: { stats: StatItem[]; variant: "soft" | "plain" }) {
+function StatRow({ stats, variant, playKey }: { stats: StatItem[]; variant: "soft" | "plain"; playKey?: string }) {
   return (
     <View className="w-full flex-row" style={variant === "soft" ? { gap: 7 } : undefined}>
-      {stats.map((s) => (
-        <StatCell key={s.key} s={s} variant={variant} />
-      ))}
+      {stats.map((s, i) =>
+        playKey ? (
+          // 開いたとき、数のタイルが左から順にぽんっと出る
+          <Enter key={s.key} playKey={playKey} kind="pop" delay={180 + i * 60} style={{ flex: 1 }}>
+            <StatCell s={s} variant={variant} />
+          </Enter>
+        ) : (
+          <StatCell key={s.key} s={s} variant={variant} />
+        ),
+      )}
     </View>
   );
 }
@@ -226,7 +234,8 @@ function CardLayout({ m }: { m: ProfileModel }) {
   return (
     <View onLayout={onLayout}>
       <ProfileSky banner={m.banner} weekly={m.weekly} onPress={m.onBanner ?? (() => {})} ground="transparent" height={h} />
-      <View className="px-[12px]" style={{ marginTop: -24 }}>
+      {/* 開いたとき、名刺がすっと上がってくる */}
+      <Enter playKey={m.pubkey} style={{ marginTop: -24, paddingHorizontal: 12 }}>
         <View
           className="items-center overflow-hidden px-[16px] pb-[16px]"
           style={{
@@ -244,7 +253,7 @@ function CardLayout({ m }: { m: ProfileModel }) {
             <NameBlock m={m} align="center" size={25} />
           </View>
           <View className="mt-[14px] w-full">
-            <StatRow stats={m.stats} variant="soft" />
+            <StatRow stats={m.stats} variant="soft" playKey={m.pubkey} />
           </View>
           {m.body("center")}
           {m.actions ? <View className="mt-[16px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
@@ -255,7 +264,7 @@ function CardLayout({ m }: { m: ProfileModel }) {
             {m.avatar(CARD_AVATAR)}
           </View>
         </View>
-      </View>
+      </Enter>
     </View>
   );
 }

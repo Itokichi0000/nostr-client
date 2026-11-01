@@ -35,6 +35,7 @@ import { usePrefs } from "@/lib/prefs";
 import { profileLayoutOf, resolveProfileLayout, type ProfileLayoutId } from "@/lib/profileLayout";
 import { Identities, NoroshiRecord, TopicTags } from "./profile/CardParts";
 import { Avatar } from "./Avatar";
+import { Enter } from "./Enter";
 import { Loading } from "./Cursor";
 import { FeedTabs } from "./home/FeedTabs";
 import { Ringed, ringKind } from "./home/StoriesBar";
@@ -327,7 +328,10 @@ function ProfileHeader({
       onLongPress={picture ? () => setAvatarOpen(true) : undefined}
       style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}
     >
-      <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+      {/* プロフィールを開いたとき、アイコンがぽんっと弾んで出る */}
+      <Enter playKey={pubkey} kind="pop" delay={80}>
+        <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+      </Enter>
     </Pressable>
   );
 

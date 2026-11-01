@@ -7,7 +7,7 @@
 //   mochi     … 下に厚みのある、ぷっくりした札に、スタンプと数
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { displayName } from "@/lib/format";
@@ -18,6 +18,8 @@ import type { ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { Avatar } from "../Avatar";
+import { Enter } from "../Enter";
+import { settledFor } from "./rollingDirection";
 import { Burst, MOTION, Pending, Squish } from "../motion";
 import { Txt } from "../Txt";
 
@@ -108,6 +110,15 @@ export function ReactionChips(props: Props) {
   }
 }
 
+/**
+ * 新しく付いたスタンプは、ぽんっと弾んで出る。行が出てしばらくたってから現れた札だけ
+ * （読み込みで並んだ札・使い回した行では動かさない。決めるのは札が出たときの 1 回だけ）
+ */
+function PopIn({ eventId, label, children }: { eventId: string; label: string; children: ReactNode }) {
+  const [key] = useState(() => (settledFor(eventId) ? `${eventId}:${label}` : null));
+  return <Enter playKey={key} kind="pop">{children}</Enter>;
+}
+
 /** おもち札：下に厚み（濃いふち）のある、ぷっくりした札。色は不透明に混ぜる（半透明を重ねない） */
 function Mochis({ items, eventId, onPress }: Props) {
   const { colors, light } = useTheme();
@@ -117,7 +128,8 @@ function Mochis({ items, eventId, onPress }: Props) {
   return (
     <View className="flex-row flex-wrap" style={{ gap: 7 }}>
       {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+        <PopIn key={it.label} eventId={eventId} label={it.label}>
+        <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View
             className="flex-row items-center rounded-full"
             style={{
@@ -136,6 +148,7 @@ function Mochis({ items, eventId, onPress }: Props) {
             </Txt>
           </View>
         </Squish>
+        </PopIn>
       ))}
     </View>
   );
