@@ -567,7 +567,12 @@ export function ImageViewer({
             zoomed.current = false;
           }}
         >
-          {images.map((img, i) => (
+          {images.map((img, i) =>
+            // 画像を置くのは、いま見ているページと前後 1 枚だけ（ほかは同じ大きさの空き。めくる動き・位置は変わらない）。
+            // 前は全部のページの画像を画面の大きさで読み込んでいて、写真の多い投稿（20 枚まで）を開くとメモリを大きく使っていた
+            Math.abs(i - index) > 1 ? (
+              <View key={img.url + i} style={{ width, height: pageHeight }} />
+            ) : (
             <ScrollView
               key={img.url + i}
               ref={(r) => {
@@ -598,7 +603,8 @@ export function ImageViewer({
                 <ViewerImage img={img} local={local} width={width} height={pageHeight} />
               </Pressable>
             </ScrollView>
-          ))}
+            ),
+          )}
         </ScrollView>
         </View>
         </Animated.View>

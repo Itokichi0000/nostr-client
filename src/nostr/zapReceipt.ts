@@ -1,7 +1,9 @@
 // Zap の受領（kind 9735）を読む。だれでも「X から 100 万 sats」と書いた受領を作れるので、
 // 中の Zap リクエスト（kind 9734）の署名と、宛先・金額が受領と合っているかを確かめてから信じる
 import { zapInvoiceFromEvent, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { verifyEvent, type Event as NostrEvent } from "nostr-tools/pure";
+import { getEventHash, verifyEvent, type Event as NostrEvent } from "nostr-tools/pure";
+
+import { onMemoryPressure } from "@/lib/memoryTrim";
 
 export type ZapInfo = {
   /** 送った人（Zap リクエストの署名者） */
@@ -21,6 +23,46 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const MAX_SATS = 21e14;
 
 /**
+ * 確かめた Zap リクエストの署名（id と署名の組 → 正しいか）。同じ受領は、いくつものリレー・購読・画面から何度も読まれる
+ * （反応した人の一覧は、反応が届くたびに全部を読み直す）。署名の確かめ（schnorr）は iPhone の Hermes では重いので、
+ * 同じ id と署名の組は 2 回確かめない。id は毎回中身から計算し直して比べる（中身を変えて、前に確かめた id と署名を付けたものを通さない。
+ * sigQueue.ts の known と同じ考え）
+ */
+const MAX_CHECKED = 4000;
+const checkedSigs = new Map<string, boolean>();
+
+onMemoryPressure((level) => {
+  if (level === "hard") checkedSigs.clear();
+});
+
+/** description を読み、署名の正しい kind 9734 ならそれを返す */
+function parseRequest(description: string): NostrEvent | null {
+  let request: NostrEvent;
+  try {
+    request = JSON.parse(description) as NostrEvent;
+  } catch {
+    return null;
+  }
+  if (!request || typeof request !== "object" || request.kind !== 9734) return null;
+  if (typeof request.pubkey !== "string" || !HEX64.test(request.pubkey) || !Array.isArray(request.tags)) return null;
+  if (typeof request.id !== "string" || typeof request.sig !== "string") return null;
+  try {
+    // 中身から計算した id と合わなければ、署名を見るまでもなく偽物（計算は署名の確かめよりずっと軽い）
+    if (getEventHash(request) !== request.id) return null;
+    const key = `${request.id}:${request.sig}`;
+    let ok = checkedSigs.get(key);
+    if (ok === undefined) {
+      ok = verifyEvent(request);
+      checkedSigs.set(key, ok);
+      if (checkedSigs.size > MAX_CHECKED) checkedSigs.delete(checkedSigs.keys().next().value as string);
+    }
+    return ok ? request : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 受領を確かめて、送った人と額を返す。おかしければ null：
  * - description が署名の正しい kind 9734 でない
  * - リクエストの宛先（p・e）が受領のものと違う
@@ -29,19 +71,8 @@ const MAX_SATS = 21e14;
  * 受領を書いた人（LNURL の提供者）の鍵は、ここでは確かめない（自分宛ての通知は zapProvider.ts で確かめる）
  */
 export function readZapReceipt(event: NDKEvent): ZapInfo | null {
-  let request: NostrEvent;
-  try {
-    request = JSON.parse(event.tagValue("description") ?? "") as NostrEvent;
-  } catch {
-    return null;
-  }
-  if (!request || typeof request !== "object" || request.kind !== 9734) return null;
-  if (typeof request.pubkey !== "string" || !HEX64.test(request.pubkey) || !Array.isArray(request.tags)) return null;
-  try {
-    if (!verifyEvent(request)) return null;
-  } catch {
-    return null;
-  }
+  const request = parseRequest(event.tagValue("description") ?? "");
+  if (!request) return null;
   const tagOf = (tags: string[][], name: string) => tags.find((t) => t[0] === name && typeof t[1] === "string")?.[1];
   const reqP = tagOf(request.tags, "p");
   const recP = event.tagValue("p");

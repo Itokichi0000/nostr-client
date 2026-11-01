@@ -9306,6 +9306,62 @@ test("細かい動き・見る：パソコンで名前・アイコンにマウ�
   return page;
 });
 
+test("画面の操作の重さ：12 段続く返信でもたたむ数が合い、深いところをたたむと下が全部隠れる。写真の全画面は、見ているページと前後 1 枚だけ画像を置く", async () => {
+  const me = user("e2e-heavy-ui-me");
+  const author = user("e2e-heavy-ui-author");
+  const [a, b] = ["e2e-heavy-ui-a", "e2e-heavy-ui-b"].map(user);
+  for (const p of [author, a, b]) await profile(p);
+  // 返信への返信への…（12 段）。数える・たたむは、祖先の並びをたどらず 1 回なめるだけにした（thread/[id].tsx）
+  const root = await note(author, "長く続く会話の元", 900);
+  let parent = root;
+  for (let d = 1; d <= 12; d++) {
+    parent = await publish(d % 2 ? a : b, {
+      kind: 1,
+      created_at: now() - 800 + d * 10,
+      content: `続く返信 ${d} 段目`,
+      tags: [["e", root.id, "", "root"], ...(parent.id === root.id ? [] : [["e", parent.id, "", "reply"]]), ["p", parent.pubkey]],
+    });
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "続く返信 12 段目"), "12 段目の返信が出ない", 15_000);
+  // 1 段目の下には 11 件、2 段目の下には 10 件
+  for (const n of [11, 10, 1])
+    await until(async () => (await page.getByRole("button", { name: `返信 ${n} 件をたたむ`, exact: true }).count()) > 0, `「返信 ${n} 件をたたむ」が出ない（数え方が合わない）`);
+  // いちばん深い返信の左の線は、線の上限（6 本）まで
+  const lines = await page.evaluate(() => {
+    const el = [...document.querySelectorAll("div")].find((d) => d.textContent === "続く返信 12 段目" && d.children.length === 0);
+    let row = el;
+    while (row && !(parseFloat(getComputedStyle(row).paddingLeft) > 30)) row = row.parentElement;
+    if (!row) return 0;
+    return [...row.children].filter((ch) => getComputedStyle(ch).position === "absolute" && ch.getBoundingClientRect().width <= 3 && ch.getBoundingClientRect().height > 20).length;
+  });
+  if (lines !== 6) throw new Error(`12 段目の左の線が 6 本でない（${lines} 本）`);
+  await page.getByRole("button", { name: "返信 10 件をたたむ", exact: true }).first().click();
+  await page.mouse.move(2, 420);
+  await until(async () => !(await visible(page, "続く返信 12 段目")), "2 段目をたたんでも、いちばん深い返信が隠れない");
+  if (await visible(page, "続く返信 3 段目")) throw new Error("2 段目をたたんでも、すぐ下の返信が隠れない");
+  if (!(await visible(page, "続く返信 2 段目"))) throw new Error("たたんだ返信そのものまで隠れた");
+  await page.getByRole("button", { name: "10 件の返信を開く", exact: true }).first().click();
+  await until(() => visible(page, "続く返信 12 段目"), "「＋10 件の返信」で開かない");
+
+  // 写真 6 枚の投稿：全画面では、見ているページと前後 1 枚にだけ画像を置く（ほかは空き。めくると置き換わる）
+  const files = ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon-48.png"];
+  const photos = await note(author, `写真 6 枚 ${files.map((f) => `${BASE}/e2e/${f}`).join(" ")}`, 60);
+  await page.goto(`${BASE}/thread/${photos.id}`);
+  await page.getByLabel(/^画像 1\/6/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "1/6"), "全画面にならない");
+  const placed = () => page.getByRole("button", { name: "画像", exact: true }).count();
+  await until(async () => (await placed()) === 2, "1 枚目を開いたのに、前後 1 枚より多く（または少なく）画像を置いている");
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("ArrowRight");
+    await sleep(350);
+  }
+  await until(() => visible(page, "4/6"), "← → でめくれない");
+  await until(async () => (await placed()) === 3, "4 枚目で、前後 1 枚（3・4・5 枚目）だけに画像を置いていない");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

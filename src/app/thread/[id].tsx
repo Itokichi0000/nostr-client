@@ -30,7 +30,7 @@ import { ZabutonBar } from "@/components/note/Oogiri";
 import { isCardKind } from "@/components/note/RichKindCards";
 import { isOdai, useZabuton } from "@/nostr/oogiri";
 // 細かい動き：返信のかたまりをたたむ・深い返信でも線を通す・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
-import { FoldChip, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
+import { FoldChip, MAX_LINES, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
 import { SCROLL_TOP_AFTER, ScrollTopButton } from "@/components/ScrollTopButton";
 import { RevealTopContext } from "@/components/note/listScroll";
 
@@ -47,10 +47,16 @@ function idFromParam(param: string): string | null {
   return null;
 }
 
-/** path：深さ 1 から親までの祖先の id（線の色と、たたんだかたまりの中かどうかに使う） */
-type Row = { event: NDKEvent; depth: number; path: string[] };
+/**
+ * path：深さ 1 から親までの祖先の id（線の色に使う。線は MAX_LINES 本までなので、それより先の祖先は持たない）。
+ * parent：木の中の親（根・開いた投稿を足したものは null）
+ */
+type Row = { event: NDKEvent; depth: number; path: string[]; parent: string | null };
 
-/** 返信ツリーを、深さ付きの 1 列に並べる（古い順） */
+/**
+ * 返信ツリーを、深さ付きの 1 列に並べる（古い順。親のすぐ下に子を並べる）。
+ * 前は返信ごとに祖先の並びを全部写していて、長く続く返信（返信への返信への…）では 返信の数 × 深さ の手間とメモリを使っていた
+ */
 function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: string): Row[] {
   const byId = new Map<string, NDKEvent>();
   if (root) byId.set(root.id, root);
@@ -71,13 +77,42 @@ function flattenThread(root: NDKEvent | null, replies: NDKEvent[], rootId: strin
   const walk = (id: string, depth: number, path: string[]) => {
     const kids = (children.get(id) ?? []).sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
     for (const k of kids) {
-      rows.push({ event: k, depth, path });
-      walk(k.id, depth + 1, depth > 0 ? [...path, k.id] : path);
+      rows.push({ event: k, depth, path, parent: id });
+      // 深さ 1 からの祖先を足していく（線を引く MAX_LINES 本を超えた先は、同じ並びをそのまま渡す）
+      walk(k.id, depth + 1, depth > 0 && path.length < MAX_LINES ? [...path, k.id] : path);
     }
   };
-  if (root) rows.push({ event: root, depth: 0, path: [] });
+  if (root) rows.push({ event: root, depth: 0, path: [], parent: null });
   walk(rootId, root ? 1 : 0, []);
   return rows;
+}
+
+/**
+ * それぞれの返信の下にある、出している返信の数（たたむ札に出す）。行は親のすぐ下に子を並べた順なので、
+ * うしろから 1 回なめて子の数を親へ足していけば数えられる（祖先の並びをたどらない）。数えるのは深さ 1 からの返信の下だけ（前と同じ）
+ */
+function countBelow(tree: Row[], shown: ReadonlySet<string>): Map<string, number> {
+  const below = new Map<string, number>();
+  for (let i = tree.length - 1; i >= 0; i--) {
+    const r = tree[i];
+    if (!r.parent) continue;
+    const own = (below.get(r.event.id) ?? 0) + (shown.has(r.event.id) ? 1 : 0);
+    if (own > 0) below.set(r.parent, (below.get(r.parent) ?? 0) + own);
+  }
+  return below;
+}
+
+/** たたんだ返信の下にある行（深さ 1 からの祖先のどれかがたたんであれば、隠す）。前から 1 回なめる */
+function underFolded(tree: Row[], folded: ReadonlySet<string>): Set<string> {
+  const hidden = new Set<string>();
+  const depthOf = new Map<string, number>();
+  for (const r of tree) {
+    depthOf.set(r.event.id, r.depth);
+    const p = r.parent;
+    if (!p) continue;
+    if (hidden.has(p) || ((depthOf.get(p) ?? 0) > 0 && folded.has(p))) hidden.add(r.event.id);
+  }
+  return hidden;
 }
 
 /** 一番下の「返信を書く」欄（押すと投稿作成へ）。読み取り専用のときは、押したら理由を知らせる */
@@ -136,14 +171,16 @@ export default function ThreadScreen() {
     paged: false,
     limit: 500,
   });
-  const rows = useMemo(() => {
-    if (!rootId) return focus ? [{ event: focus, depth: 0, path: [] }] : [];
+  // 木の全部（ミュート・安全の設定で隠すものも。たたむ・数えるときに、隠した返信の下の返信もたどるため）
+  const tree = useMemo((): Row[] => {
+    if (!rootId) return focus ? [{ event: focus, depth: 0, path: [], parent: null }] : [];
     const list = flattenThread(rootEvent, replies.events, rootId);
     // 根がまだ届いていなくても、開いた投稿は必ず出す
-    if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0, path: [] });
-    // ミュートした人の返信は隠す（開いた投稿そのものは出す）
-    return list.filter((r) => r.event.id === focusId || visible(r.event));
-  }, [focus, focusId, rootEvent, replies.events, rootId, visible]);
+    if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0, path: [], parent: null });
+    return list;
+  }, [focus, rootEvent, replies.events, rootId]);
+  // ミュートした人の返信は隠す（開いた投稿そのものは出す）
+  const rows = useMemo(() => tree.filter((r) => r.event.id === focusId || visible(r.event)), [tree, focusId, visible]);
   // 安全の設定：知らない人・スパムらしい返信はたたむ（「出さない」のものは数だけ）。開いた投稿と根は出す
   const shield = useShield("reply");
   const [showFolded, setShowFolded] = useState(false);
@@ -166,17 +203,24 @@ export default function ThreadScreen() {
 
   // 返信のかたまりをたたむ（「＋N 件の返信」で開く）。開いた投稿とその祖先は、たたまない
   const [foldedIds, setFoldedIds] = useState<ReadonlySet<string>>(() => new Set());
+  // 開いた投稿と、深さ 1 からのその祖先（親をたどる。線は MAX_LINES 本までしか持たないので、path では足りない）
   const onPath = useMemo(() => {
-    const row = shownRows.find((r) => r.event.id === focusId);
-    return new Set<string>(row ? [...row.path, row.event.id] : focusId ? [focusId] : []);
-  }, [shownRows, focusId]);
-  const { visibleRows, below } = useMemo(() => {
-    // その返信の下にある返信の数（たたむ札に出す）
-    const counts = new Map<string, number>();
-    for (const r of shownRows) for (const a of r.path) counts.set(a, (counts.get(a) ?? 0) + 1);
-    const visible = foldedIds.size === 0 ? shownRows : shownRows.filter((r) => !r.path.some((a) => foldedIds.has(a)));
-    return { visibleRows: visible, below: counts };
-  }, [shownRows, foldedIds]);
+    if (!focusId) return new Set<string>();
+    const byId = new Map(tree.map((r) => [r.event.id, r]));
+    const out = new Set<string>([focusId]);
+    const focusRow = byId.get(focusId);
+    if (!focusRow || !shownRows.some((r) => r.event.id === focusId)) return out;
+    for (let r = focusRow.parent ? byId.get(focusRow.parent) : undefined; r; r = r.parent ? byId.get(r.parent) : undefined) {
+      if (r.depth > 0) out.add(r.event.id);
+    }
+    return out;
+  }, [tree, shownRows, focusId]);
+  const below = useMemo(() => countBelow(tree, new Set(shownRows.map((r) => r.event.id))), [tree, shownRows]);
+  const visibleRows = useMemo(() => {
+    if (foldedIds.size === 0) return shownRows;
+    const hidden = underFolded(tree, foldedIds);
+    return shownRows.filter((r) => !hidden.has(r.event.id));
+  }, [tree, shownRows, foldedIds]);
   const toggleFold = (id: string) =>
     setFoldedIds((f) => {
       const next = new Set(f);

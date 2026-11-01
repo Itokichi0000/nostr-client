@@ -2,7 +2,7 @@
 // ["zap", 公開鍵, リレー, 重み] を付ける。分ける割合は重み（1〜10）で決め、％で見せる。
 // 分けたあとの Zap は、付けた人全員の財布に直接届く（Noroshi はお金をあずからない）
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -35,7 +35,7 @@ export type ZapSplitState = ReturnType<typeof useZapSplit>;
 export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: string | null | undefined }) {
   const [picking, setPicking] = useState(false);
   const active = split.people.length > 0;
-  const others = split.people.filter((p) => p.pubkey !== author).map((p) => p.pubkey);
+  const others = useMemo(() => split.people.filter((p) => p.pubkey !== author).map((p) => p.pubkey), [split.people, author]);
   const onPress = () => {
     if (!active) return setPicking(true);
     openSheet({
@@ -75,16 +75,19 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
         </Txt>
         {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
       </Pressable>
-      <PeoplePicker
-        visible={picking}
-        initial={others}
-        onDone={done}
-        onClose={() => setPicking(false)}
-        title="Zap を分ける人を選ぶ"
-        searchLabel="分ける人を名前でさがす"
-        max={MAX_ZAP_SPLITS - 1}
-        doneLabel={(n) => (n === 0 ? "分けない" : `${n} 人と分ける`)}
-      />
+      {/* 選ぶ画面は開いているときだけ置く（置いたままだと、投稿画面で 1 文字打つたびに、フォローの全員の並びを作り直していた） */}
+      {picking ? (
+        <PeoplePicker
+          visible
+          initial={others}
+          onDone={done}
+          onClose={() => setPicking(false)}
+          title="Zap を分ける人を選ぶ"
+          searchLabel="分ける人を名前でさがす"
+          max={MAX_ZAP_SPLITS - 1}
+          doneLabel={(n) => (n === 0 ? "分けない" : `${n} 人と分ける`)}
+        />
+      ) : null}
     </>
   );
 }

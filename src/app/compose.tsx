@@ -239,6 +239,27 @@ function tagBelongs(tag: string[], part: string): boolean {
   return true;
 }
 
+/** 名簿（NDK のプロフィールの置き場）が変わった回数。on のあいだだけ数え、ms に 1 回までしか描き直さない */
+function useProfileTick(on: boolean, ms = 300): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = useUserProfilesStore.subscribe((state, prev) => {
+      if (state.profiles === prev.profiles || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        setTick((t) => t + 1);
+      }, ms);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, [on, ms]);
+  return tick;
+}
+
 export default function ComposeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{
@@ -254,7 +275,6 @@ export default function ComposeScreen() {
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
   const signingAccounts = useAccounts().filter((a) => a.mode !== "readonly");
   const signers = useNDKSessionSigners();
-  const profiles = useUserProfilesStore((s) => s.profiles);
   const [asPubkey, setAsPubkey] = useState(me);
   const author =
     signingAccounts.find((a) => a.pubkey === asPubkey) ??
@@ -376,8 +396,10 @@ export default function ComposeScreen() {
 
   const follows = useFollows();
   usePreloadProfiles(follows);
-  const profileCount = useUserProfilesStore((s) => s.profiles.size);
   const query = mentionQuery(text, cursor);
+  // 名簿に名前が届いたら @ の候補を出し直す。@ を打っているあいだだけ、0.3 秒に 1 回まで
+  // （前は名前が届くたび（0.15 秒ごと）に、@ を打っていなくても投稿画面ごと描き直していた）
+  const profileTick = useProfileTick(query !== null);
   // 「#」に続けて打つと、使ったタグ・フォローしているタグ・ホームで見かけるタグを候補に出す
   const tagQuery = query === null ? hashtagQuery(text, cursor) : null;
   const usedTags = useUsedHashtags((s) => s.tags);
@@ -403,7 +425,7 @@ export default function ComposeScreen() {
     () => (query === null ? [] : rankedMentions(query, [threadPeople, recent], follows, 6)),
     // 名簿が増えたら候補を出し直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, follows, profileCount, threadPeople, recent],
+    [query, follows, profileTick, threadPeople, recent],
   );
 
   // 書きかけを保存（空になったら消す）。メンションの対応も一緒に残す
@@ -751,7 +773,7 @@ export default function ComposeScreen() {
     openSheet({
       title: "投稿するアカウント",
       items: signingAccounts.map((a) => ({
-        label: displayName(profiles.get(a.pubkey), a.pubkey),
+        label: displayName(useUserProfilesStore.getState().profiles.get(a.pubkey), a.pubkey),
         icon:
           a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
         tone: a.pubkey === authorPubkey ? ("accent" as const) : undefined,

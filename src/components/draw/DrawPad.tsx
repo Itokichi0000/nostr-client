@@ -18,12 +18,21 @@ import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { exportDrawing } from "./exportDrawing";
 import { INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPER, PAPERS, WIDTHS, type PaperId, type Stroke } from "./ink";
 
+/** ink.ts の inkPath と同じ丸め（小数 1 けた）。path の形を変えるときは inkPath と一緒に直す */
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
 /** いま描いている線（点を貯め、1 フレームに 1 回だけ知らせる） */
 class LiveInk {
   pts: number[] = [];
   color: string | null = null;
   width: number = WIDTHS[1].width;
   private version = 0;
+  /**
+   * 作りかけの path（inkPath と同じ形の「M…」と、点 1 から点 builtTo までの「Q…」）。点が増えたら、うしろに足すだけにする。
+   * 前は 1 フレームごとに、それまでの点（4000 点まで）から path を全部作り直していた
+   */
+  private body = "";
+  private builtTo = 0;
   private frame: ReturnType<typeof requestAnimationFrame> | null = null;
   private listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
@@ -33,9 +42,28 @@ class LiveInk {
     };
   };
   snapshot = () => this.version;
-  /** いまの線の path（v は知らせの番号。番号が変わるたびに作り直す） */
+  /** いまの線の path（v は知らせの番号。番号が変わるたびに呼ぶ）。inkPath(this.pts) と同じ文字列を、足した点の分だけ作って返す */
   path(v: number): string {
-    return v >= 0 ? inkPath(this.pts) : "";
+    if (v < 0) return "";
+    const pts = this.pts;
+    const n = pts.length / 2;
+    // 3 点より少ないときは、inkPath の形（点・直線）をそのまま使う
+    if (n < 3) return inkPath(pts);
+    if (!this.body) this.body = `M${r1(pts[0])} ${r1(pts[1])}`;
+    // 点 i（1 から n - 2 まで）ごとに、次の点との中点まで 2 次曲線を足す（inkPath のループと同じ）
+    for (let i = this.builtTo + 1; i < n - 1; i++) {
+      const x = pts[i * 2];
+      const y = pts[i * 2 + 1];
+      const mx = (x + pts[i * 2 + 2]) / 2;
+      const my = (y + pts[i * 2 + 3]) / 2;
+      this.body += `Q${r1(x)} ${r1(y)} ${r1(mx)} ${r1(my)}`;
+      this.builtTo = i;
+    }
+    return `${this.body}L${r1(pts[(n - 1) * 2])} ${r1(pts[(n - 1) * 2 + 1])}`;
+  }
+  private resetPath() {
+    this.body = "";
+    this.builtTo = 0;
   }
   private notify() {
     this.version += 1;
@@ -50,6 +78,7 @@ class LiveInk {
   }
   start(x: number, y: number, color: string | null, width: number) {
     this.pts = [x, y];
+    this.resetPath();
     this.color = color;
     this.width = width;
     this.notify();
@@ -70,17 +99,24 @@ class LiveInk {
     this.frame = null;
     const stroke = this.pts.length > 0 ? { pts: this.pts, color: this.color, width: this.width } : null;
     this.pts = [];
+    this.resetPath();
     this.notify();
     return stroke;
   }
 }
+
+/** 描き終えた 1 本の線。線は描き終えたら変わらないので、path は 1 回だけ作る（線が増えるたびに全部の線の path を作り直さない） */
+const InkStroke = memo(function InkStroke({ stroke, paper }: { stroke: Stroke; paper: string }) {
+  const d = useMemo(() => inkPath(stroke.pts), [stroke.pts]);
+  return <Path d={d} stroke={stroke.color ?? paper} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />;
+});
 
 /** 描き終えた線（線が増えたとき・紙の色を変えたときだけ描き直す） */
 const InkLayer = memo(function InkLayer({ strokes, paper }: { strokes: Stroke[]; paper: string }) {
   return (
     <>
       {strokes.map((s, i) => (
-        <Path key={i} d={inkPath(s.pts)} stroke={s.color ?? paper} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <InkStroke key={i} stroke={s} paper={paper} />
       ))}
     </>
   );

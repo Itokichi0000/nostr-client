@@ -115,7 +115,8 @@ function ConversationRow({
   draftTick?: number;
 }) {
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
-  // 書きかけの下書きがあれば、最後のメッセージの代わりに「下書き：…」と出す（端末の中の下書き。一覧に戻るたびに読み直す）
+  // 書きかけの下書きがあれば、最後のメッセージの代わりに「下書き：…」と出す（端末の中の下書き。一覧に戻るたびに読み直す。
+  // 読むのはメモリの写し：convPrefs.ts）
   const draft = loadDraft(peer).replace(/\s+/g, " ").trim();
   const muted = useConvPrefs((s) => s.muted.includes(peer));
   const now = useNow();
@@ -272,7 +273,8 @@ export default function DmListScreen() {
   const [error, setError] = useState<string | null>(null);
   const follows = useFollows();
   usePreloadProfiles(composing ? follows : []);
-  const profileCount = useUserProfilesStore((st) => st.profiles.size);
+  // 宛先を探しているときだけ、名簿の人数を見る（ふだんは名前が届くたびに一覧ごと描き直さない）
+  const profileCount = useUserProfilesStore((st) => (composing && target.trim() ? st.profiles.size : 0));
   const candidates = useMemo(
     () => (composing && target.trim() ? searchDirectory(target, follows, 6) : []),
     // 名簿が増えたら探し直す

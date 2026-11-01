@@ -97,6 +97,24 @@ onPrivateTagsSigner(() => {
 
 let subs: NDKSubscription[] = [];
 const emojiSets = new Map<string, NDKEvent>();
+/**
+ * 取りに行っている（届いた）絵文字パックの座標。絵文字パック（emojiPacks.ts）は、ここで取りに行くパックを取りに行き直さず、
+ * 届いたものを onEmojiSet で受け取る（前は同じパックを、ここと絵文字のピッカーの 2 か所で取りに行き、それぞれ署名を確かめていた）
+ */
+const emojiSetsAsked = new Set<string>();
+const emojiSetListeners = new Set<(e: NDKEvent) => void>();
+
+/** 署名を確かめた絵文字パック（kind 30030）を受け取る。登録したときに、もう届いているものも渡す */
+export function onEmojiSet(fn: (e: NDKEvent) => void): () => void {
+  emojiSetListeners.add(fn);
+  for (const e of emojiSets.values()) fn(e);
+  return () => {
+    emojiSetListeners.delete(fn);
+  };
+}
+
+/** この座標の絵文字パックを、ここ（自分の絵文字の一覧の読み込み）で取りに行っている・届いたか */
+export const emojiSetAsked = (coord: string) => emojiSetsAsked.has(coord) || emojiSets.has(coord);
 
 function rebuildEmojis() {
   const list = useMyLists.getState().lists[NDKKind.EmojiList];
@@ -115,24 +133,29 @@ function loadEmojiSets(list: NDKEvent) {
   const refs = list.tags.filter((t) => t[0] === "a" && t[1]?.startsWith(`${NDKKind.EmojiSet}:`)).map((t) => t[1]);
   const fresh = refs.filter((r) => !emojiSets.has(r));
   if (fresh.length === 0) return;
+  fresh.forEach((r) => emojiSetsAsked.add(r));
   const filters = fresh.map((r) => {
     const [, author, ...d] = r.split(":");
     return { kinds: [NDKKind.EmojiSet], authors: [author], "#d": [d.join(":")] };
   });
+  const checks: Promise<unknown>[] = [];
   const sub = ndk.subscribe(filters, {
     closeOnEose: true,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
     onEvent: (e) => {
       // 絵文字パックは他人が書いたもの。署名を確かめてから使う（偽物の新しい版で、絵を差し替えられないように）
-      void verified(e).then((ok) => {
+      checks.push(verified(e).then((ok) => {
         if (!ok) return;
         const key = `${NDKKind.EmojiSet}:${e.pubkey}:${e.tagValue("d") ?? ""}`;
         const prev = emojiSets.get(key);
         if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
         emojiSets.set(key, e);
         rebuildEmojis();
-      });
+        for (const fn of [...emojiSetListeners]) fn(e);
+      }));
     },
+    // 届かなかったパックは（確かめ終わってから数える）、絵文字のピッカーが開いたときに取りに行けるようにする
+    onEose: () => void Promise.allSettled(checks).then(() => fresh.forEach((r) => !emojiSets.has(r) && emojiSetsAsked.delete(r))),
   });
   subs.push(sub);
 }
@@ -172,6 +195,8 @@ export function startLists(owner: string) {
 export function stopLists() {
   subs.forEach((s) => s.stop());
   subs = [];
+  // 終わりを待たずに止めた問い合わせのパックも、ピッカーが取りに行けるように（届いたものは emojiSets に残る）
+  emojiSetsAsked.clear();
   useMyLists.setState({ owner: null, ready: false, lists: {}, privateTags: {}, privateLocked: {}, emojis: [] });
 }
 
