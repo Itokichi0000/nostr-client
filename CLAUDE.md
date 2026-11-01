@@ -2188,8 +2188,17 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - バッジ（NIP-58）：`app/badge/[naddr].tsx`（バッジの画面）、`app/badges.tsx`（もらった・作った・贈った・さがす）、`app/user-badges/[pubkey].tsx`、部品は `components/badges/`、データは `nostr/badges.ts`・`nostr/badgeAwards.ts`
 - 動き：`components/Enter.tsx`（iPhone・Android は Animated の native driver）・`Enter.web.tsx`（CSS）。`playKey` が変わったときに 1 回だけ動く（null なら動かない）。新しく届いた投稿（`PostFrame` の `freshPost`：開いて 4 秒たってから、はじめて出す、3 分以内に書かれた投稿）・メニューのマス目（順に）・プロフィールのアイコン（ぽんっ）と名刺（すっと上がる）・数のタイル（順に）・あとから付いたスタンプの札（`ReactionChips` の `PopIn`）。読み込み中の影は、おもちの枠のときはカードの形
 
+- 軽さ（署名の確かめを、使うものだけに）：iPhone の Hermes では署名の確かめが 1 件 10ms ほどかかり、開いた直後に何百件も確かめて JS のスレッドが埋まっていた（フォロー 300 人・リレー 20 個のまねで、3 分の確かめが 2,289 件 → 1,295 件）
+  - タイムライン・プロフィール・タグ・検索・ハイライト・見つける・大喜利・ブックマークの一覧は `useNoteFeed` の `verifyOnShow`（購読は `skipVerification`・`dontSaveToCache`）。`NoteList` が見えている行と下 5 行を `verifyShown`（`nostr/verifyShown.ts`）で確かめ、本物は端末のキャッシュに入れ、偽物は `ndk.reportInvalidSignature`（隠す・リレーを数える）
+  - 行（NoteRow）を通らずに名前・アイコンと一緒に出すところ（広場・焚き火・右の列・写真のタイル・ハイライト・プロフィールの画像のマス目）は `useVerifiedOnly` で確かめたものだけを出す
+  - `sigQueue.ts` は先に回す列を持つ（`verified()` から来たもの・画面に出すもの）
+  - けむりの写真の投稿の読み込み（`stories.ts` の readPhotos）・安全のフォローのフォロー調べ・投稿の通知は、使う前に確かめているので `skipVerification`
+  - DM の封筒（kind 1059・NIP-04）の購読は `skipVerification`・`dontSaveToCache`。封筒は `decryptOne` で開く前に `verified()`（差出人は中の封の署名で giftUnwrap が確かめる）。偽の封筒は処理済みにしない
+
 同じ不具合を作らないための決まり：
 
+- 新しい一覧で `verifyOnShow` を使うときは、NoteList 以外の出す道を必ず `useVerifiedOnly` か `verifyShown` に通す。skipVerification の購読で、確かめた分を端末のキャッシュに入れるのは `verifyShown` だけ
+- 確かめずに受け取った投稿は、言葉・数を数えるだけに使う（名前の下に出さない・土台にしない・返信先にしない。返信先は `assertGenuineTarget`）
 - 動きを足すときは `Enter` を使う（1 回きり・native driver・CSS・視差効果を減らすなら動かさない）。一覧の行に、ずっと動き続けるもの・Reanimated の部品を置かない（10-63 章）。行で動かすかどうかは、はじめて出したときの 1 回だけ決める（使い回した行・読み込みで並んだものを動かさない）
 - 一覧の行で 1 分ごとの時計（`useNow`）を使わない（見えている行が 1 分ごとに全部描き直される）。時刻の文字は `TimeStamp` に任せる
 - Pressable の関数の style に地の色を書かない（10-14 章。数のタイルで同じことが起きた。地は中の View に）
