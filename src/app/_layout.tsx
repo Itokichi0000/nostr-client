@@ -69,6 +69,8 @@ function Shell() {
             animation: "default",
             gestureEnabled: true,
             contentStyle: { backgroundColor: theme.colors.panel },
+            // iPhone・Android：上に別の画面を開いているあいだ、下に残った画面は描き直さない（戻ったときに追いつく）
+            freezeOnBlur: Platform.OS !== "web",
           }}
         >
           <Stack.Protected guard={!!pubkey}>

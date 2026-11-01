@@ -67,9 +67,14 @@ export const useUxPrefs = create<UxPrefs>()(
   ),
 );
 
-/** いまの文字の大きさの倍率（iPhone・Android はいつも 1。端末の設定の文字の大きさに任せる） */
-export function useTextScale(): number {
+function useWebTextScale(): number {
   const id = useUxPrefs((s) => s.textScale);
-  if (Platform.OS !== "web") return 1;
   return TEXT_SCALES.find((s) => s.id === id)?.factor ?? 1;
 }
+const nativeTextScale = () => 1;
+
+/**
+ * いまの文字の大きさの倍率（iPhone・Android はいつも 1。端末の設定の文字の大きさに任せる）。
+ * 投稿の本文（BodyText）ごとに呼ぶので、iPhone・Android では置き場を見ない（本文の数だけ購読が増えていた）
+ */
+export const useTextScale: () => number = Platform.OS === "web" ? useWebTextScale : nativeTextScale;

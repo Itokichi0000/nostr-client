@@ -27,6 +27,8 @@ export const useEdits = create<EditsState>()(() => ({ byTarget: {} }));
 /** もう聞いた投稿（スクロールで戻るたびに聞き直さない）。古いものから忘れる */
 const asked = new Set<string>();
 const MAX_ASKED = 4000;
+/** 書き直しを覚えておく投稿の数 */
+const MAX_TARGETS = 800;
 /** 次にまとめて聞く投稿（id → 書いた人・聞き直すか） */
 const queue = new Map<string, { pubkey: string; fresh: boolean }>();
 /** 聞いている投稿の書いた人（届いた 1010 が本人のものかを見る） */
@@ -72,6 +74,12 @@ function store(target: string, edit: NDKEvent) {
     pending = [];
     useEdits.setState((s) => {
       const byTarget = { ...s.byTarget };
+      // 覚えておく投稿の数に上限（古く覚えたものから忘れる。忘れた投稿は、また出たときに聞き直す）
+      const keys = Object.keys(byTarget);
+      if (keys.length > MAX_TARGETS) for (const k of keys.slice(0, keys.length - MAX_TARGETS)) {
+        delete byTarget[k];
+        asked.delete(k);
+      }
       for (const { target: t, edit: e } of batch) {
         const list = byTarget[t] ?? [];
         if (list.some((x) => x.id === e.id)) continue;
@@ -167,7 +175,8 @@ export function useEditsOf(event: NDKEvent | null | undefined, fresh = false): N
 
 /** 書き直しで差し替える種類のタグ（書き直しに 1 つでもあれば、元の投稿のその種類を使わない） */
 const CONTENT_TAGS = new Set(["emoji", "imeta", "content-warning", "subject"]);
-const isContentTag = (name: string) => CONTENT_TAGS.has(name) || name.startsWith("noroshi-");
+// 他人が書いたタグ（空の [] など）でも投げない
+const isContentTag = (name: unknown) => typeof name === "string" && (CONTENT_TAGS.has(name) || name.startsWith("noroshi-"));
 
 /** 書き直しを当てた本文とタグ（書き直しがなければ元のまま） */
 export function editedView(event: { content: string; tags: NDKTag[] }, edit: NDKEvent | undefined): { content: string; tags: NDKTag[] } {

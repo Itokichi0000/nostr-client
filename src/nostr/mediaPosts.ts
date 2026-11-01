@@ -3,7 +3,7 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
-import type { Block, ImageMeta } from "@/lib/content";
+import { cleanBlurhash, type Block, type ImageMeta } from "@/lib/content";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import type { UploadedMedia } from "@/lib/upload";
 
@@ -72,7 +72,7 @@ export function pictureImages(e: { kind?: number; tags: string[][] }): PictureIm
     if (!m.url || !isMediaUrl(m.url) || seen.has(m.url)) continue;
     if (m.m && !m.m.startsWith("image/")) continue;
     seen.add(m.url);
-    out.push({ url: m.url, meta: { ...dims(m.dim), blurhash: m.blurhash, alt: m.alt?.slice(0, 500), mime: m.m } });
+    out.push({ url: m.url, meta: { ...dims(m.dim), blurhash: cleanBlurhash(m.blurhash), alt: m.alt?.slice(0, 500), mime: m.m } });
     if (out.length >= 20) break;
   }
   return out;
@@ -141,7 +141,7 @@ export function parseVideo(e: { kind?: number; tags: string[][] }): VideoInfo | 
     duration: Number.isFinite(rawDuration) && rawDuration > 0 && rawDuration < 86400 * 2 ? rawDuration : undefined,
     aspect,
     short: SHORT.has(e.kind ?? 0) || (aspect !== undefined && aspect < 0.9),
-    blurhash: pick?.blurhash,
+    blurhash: cleanBlurhash(pick?.blurhash),
   };
 }
 

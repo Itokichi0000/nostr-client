@@ -46,6 +46,13 @@ export function parseArticle(e: NDKEvent): ArticleInfo | null {
   if (e.kind !== ARTICLE_KIND && e.kind !== ARTICLE_DRAFT_KIND) return null;
   const d = e.tagValue("d");
   if (d === undefined) return null;
+  // 他人が書いた d は長さが決まっていない。長すぎると naddr にできず投げる（描いている途中だとエラーの画面になる）
+  let naddr: string;
+  try {
+    naddr = nip19.naddrEncode({ kind: e.kind ?? ARTICLE_KIND, pubkey: e.pubkey, identifier: d });
+  } catch {
+    return null;
+  }
   const image = e.tagValue("image");
   const published = Number(e.tagValue("published_at"));
   return {
@@ -57,7 +64,7 @@ export function parseArticle(e: NDKEvent): ArticleInfo | null {
     hashtags: [...new Set(e.tags.filter((t) => t[0] === "t" && t[1]).map((t) => t[1].slice(0, 60)))].slice(0, MAX_TAGS),
     draft: e.kind === ARTICLE_DRAFT_KIND,
     coord: coordOf(e),
-    naddr: nip19.naddrEncode({ kind: e.kind ?? ARTICLE_KIND, pubkey: e.pubkey, identifier: d }),
+    naddr,
   };
 }
 

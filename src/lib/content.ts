@@ -58,6 +58,15 @@ function decodeRef(raw: string): Segment | null {
 
 type Tags = string[][];
 
+/**
+ * blurhash（画像を読むまでのぼかしの絵）として使ってよい文字列か。他人が書いたものなので形を確かめる。
+ * iPhone の expo-image は "/" で始まる値などで、ネイティブの側が配列の範囲の外を読んでアプリごと落ちる（JS では捕まえられない）。
+ * blurhash は base83 の文字だけで、6 文字から（大きくても 100 文字ほど）
+ */
+export function cleanBlurhash(value: unknown): string | undefined {
+  return typeof value === "string" && /^[0-9A-Za-z#$%*+,\-.:;=?@[\]^_{|}~]{6,100}$/.test(value) ? value : undefined;
+}
+
 /** NIP-92 の imeta タグ（url ごとの大きさ・blurhash・代替テキスト） */
 export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
   const out = new Map<string, ImageMeta>();
@@ -79,7 +88,7 @@ export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
     out.set(url, {
       width: w > 0 ? w : undefined,
       height: h > 0 ? h : undefined,
-      blurhash: fields.get("blurhash"),
+      blurhash: cleanBlurhash(fields.get("blurhash")),
       alt: fields.get("alt"),
       mime: fields.get("m"),
       x: /^[0-9a-f]{64}$/i.test(fields.get("x") ?? "") ? fields.get("x")!.toLowerCase() : undefined,
