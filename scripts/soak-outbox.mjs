@@ -293,6 +293,10 @@ async function main() {
         } else if (step % 4 === 3) {
           await tab(/^DM/);
           await sleep(3000);
+        } else if (process.env.SOAK_NO_THREAD) {
+          // SOAK_NO_THREAD=1：投稿を開かない（前の版と比べるとき。前の版は本文を押しても投稿が開かず、同じ動きにならない）
+          await tab(/^ホーム/);
+          await sleep(3800);
         } else {
           await tab(/^ホーム/);
           await sleep(800);
