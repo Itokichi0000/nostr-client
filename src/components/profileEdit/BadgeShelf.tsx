@@ -7,9 +7,7 @@ import { Icon } from "@/components/icons/Icon";
 import { BadgeArt, openBadgeInfo } from "@/components/ProfileBadges";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import type { Received } from "@/nostr/badges";
-
-const MAX_SHOWN = 24;
+import { MAX_SHOWN_BADGES as MAX_SHOWN, type Received } from "@/nostr/badges";
 
 function Small({ icon, label, onPress, disabled, flip }: { icon: "arrow-up" | "close"; label: string; onPress: () => void; disabled?: boolean; flip?: boolean }) {
   return (

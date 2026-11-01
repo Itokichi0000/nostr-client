@@ -544,7 +544,12 @@ export function watchPublicStories(authors: string[]): () => void {
     poll?.stop();
     const from = since;
     since = nowSec() - 60;
-    poll = ndk.subscribe({ kinds: [NDKKind.Text], authors: who, since: from }, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent });
+    // フォロー全員の 24 時間ぶんの投稿が届くが、使うのは写真のありそうなものだけで、それは onEvent が verified() で確かめてから使う。
+    // NDK に全部を確かめさせない・確かめていないものを端末のキャッシュに入れない（写真のない投稿まで確かめて、キャッシュに書いていた）
+    poll = ndk.subscribe(
+      { kinds: [NDKKind.Text], authors: who, since: from },
+      { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, skipVerification: true, dontSaveToCache: true, onEvent },
+    );
   };
   start();
   readPhotos();

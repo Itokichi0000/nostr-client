@@ -1,183 +1,166 @@
-// スマホのメニュー（下の「メニュー」タブ）。機能を分けて一覧で並べる（自分のプロフィール・編集・QR コード・設定は「マイページ」タブ）。
-// 行ごとに色の違うアイコン・名前・ひとことの説明を出し、名前だけでわからない機能（星座など）も見分けられるようにする
+// スマホのメニュー（下の「メニュー」タブ）。機能をまとまりごとに、ぷっくりしたアイコンのマス目（4 列）で並べる
+// （自分のプロフィール・編集・QR コード・設定は「マイページ」タブ）。
+// 2026-11-01 本人の依頼「メニューをもっとわかりやすく。そもそも多すぎ？」：説明つきの長い一覧（22 行）をやめ、
+// ほかの場所から開けるもの（使い方・安全・ホームの並び・アカウント）はいちばん下の小さな札にまとめた。
+// マス目の名前は短く、その下にほんのひとこと（「チャットの部屋」など）で、名前だけではわからないちがいを見分けられるようにする
 import { router, useScrollToTop } from "expo-router";
 import { useRef } from "react";
 import { ScrollView, View } from "react-native";
 
-import { Avatar } from "@/components/Avatar";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
+import { Enter } from "@/components/Enter";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { RowPress } from "@/components/motion";
+import { MOTION, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
-import { useNewFootprints } from "@/nostr/footprints";
-import { MENU_SECTIONS } from "./menuItems";
+import { openHelp } from "@/lib/help";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
+import { useCanSign } from "@/nostr/account";
+import { useNewFootprints } from "@/nostr/footprints";
+import { useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
+import { MENU_SECTIONS, type MenuItem } from "./menuItems";
 
-/** 色の地に白い線のアイコン（iPhone の設定と同じ見せ方。機能ごとに色を変えて見分けやすくする） */
-function IconBadge({ icon, color }: { icon: IconName; color: string }) {
+/** マス目の 1 つ：下に厚みのある色のアイコン、短い名前、ひとこと。はじめて開いたとき、順にぽんっと出る（order） */
+function Tile({ item, locked, count, order }: { item: MenuItem; locked: boolean; count: number; order: number }) {
   return (
-    <View className="h-[36px] w-[36px] items-center justify-center rounded-[11px]" style={{ backgroundColor: color }}>
-      <Icon name={icon} size={20} color="#ffffff" weight={2.1} />
-    </View>
+    <Enter playKey="menu" kind="pop" delay={Math.min(order, 18) * 24} style={{ width: "25%" }}>
+      <TileButton item={item} locked={locked} count={count} />
+    </Enter>
   );
 }
 
-/** 一覧の 1 行。左に色のアイコン、名前と説明、右に数・鍵・＞ */
-function Row({
-  icon,
-  color,
-  label,
-  desc,
-  onPress,
-  accessibilityLabel,
-  accessibilityHint,
-  right,
-  left,
-  last,
-}: {
-  icon?: IconName;
-  color?: string;
-  label: string;
-  desc?: string;
-  onPress: () => void;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-  right?: React.ReactNode;
-  left?: React.ReactNode;
-  last?: boolean;
-}) {
+function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; count: number }) {
+  const { colors } = useTheme();
   return (
-    <RowPress
+    <Squish
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint ?? desc}
-      onPress={onPress}
-      className="flex-row items-center gap-[12px] pl-[14px]"
+      accessibilityLabel={count > 0 ? `${item.label}（新しく ${count} 人）` : item.label}
+      accessibilityHint={locked ? "署名方式でログインすると使えます" : item.desc}
+      onPress={() => {
+        if (locked) return explainReadonly();
+        feedback.tap();
+        router.push(item.path as never);
+      }}
+      to={MOTION.pressIcon}
+      faceStyle={{ alignItems: "center", gap: 6, paddingTop: 4, paddingBottom: 8, paddingHorizontal: 2 }}
     >
-      {left ?? (icon && color ? <IconBadge icon={icon} color={color} /> : null)}
-      <View className={`min-h-[60px] flex-1 flex-row items-center gap-[8px] py-[10px] pr-[14px] ${last ? "" : "border-b border-line"}`}>
-        <View className="flex-1 gap-[2px]">
-          <Txt className="text-[15px] font-bold" numberOfLines={1}>
-            {label}
-          </Txt>
-          {desc ? (
-            <Txt tone="sub" className="text-[12px] leading-[16px]" numberOfLines={2}>
-              {desc}
+      <View
+        className="items-center justify-center"
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: 20,
+          backgroundColor: item.color,
+          borderBottomWidth: 4,
+          borderBottomColor: mixColor(item.color, "#000000", 0.24),
+          opacity: locked ? 0.5 : 1,
+        }}
+      >
+        <Icon name={item.icon} size={26} color="#ffffff" weight={2.2} />
+        {count > 0 ? (
+          <View
+            className="absolute items-center justify-center rounded-full bg-hot px-[5px]"
+            style={{ top: -6, right: -8, minWidth: 22, height: 22, borderWidth: 2, borderColor: colors.panel }}
+          >
+            <Txt tone="panel" className="text-[11px] font-bold" maxFontSizeMultiplier={1}>
+              {count > 99 ? "99+" : `${count}`}
             </Txt>
-          ) : null}
-        </View>
-        {right}
-        <Icon name="chevron-right" size={16} tone="sub" />
+          </View>
+        ) : locked ? (
+          <View className="absolute items-center justify-center rounded-full bg-panel" style={{ bottom: -6, right: -6, width: 22, height: 22 }}>
+            <Icon name="lock" size={12} tone="sub" />
+          </View>
+        ) : null}
       </View>
-    </RowPress>
+      <View className="w-full items-center">
+        <Txt className="text-center text-[12.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.25}>
+          {item.short ?? item.label}
+        </Txt>
+        <Txt tone="sub" className="text-center text-[10px] leading-[13px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+          {item.tag}
+        </Txt>
+      </View>
+    </Squish>
   );
 }
 
+/** まとまり：見出しと、厚みのあるカードの中のマス目 */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const { colors, light } = useTheme();
   return (
-    <View className="mx-[14px] gap-[6px]">
-      <Txt tone="sub" className="px-[6px] text-[13px] font-bold" accessibilityRole="header">
+    <View className="mx-[12px] gap-[8px]">
+      <Txt round tone="sub" className="px-[8px] text-[14px]" accessibilityRole="header">
         {title}
       </Txt>
-      <View className="overflow-hidden rounded-[20px] border border-line bg-panel">{children}</View>
+      <View
+        className="flex-row flex-wrap px-[6px] pb-[4px] pt-[12px]"
+        style={{
+          borderRadius: 24,
+          backgroundColor: colors.panel,
+          borderWidth: 1.5,
+          borderColor: colors.line,
+          borderBottomWidth: 4,
+          borderBottomColor: mixColor(colors.line, colors.fg, light ? 0.08 : 0.12),
+          rowGap: 4,
+        }}
+      >
+        {children}
+      </View>
     </View>
   );
 }
 
-/** ログインしているアカウント。押すと一覧（切り替え・追加）を開く */
-function AccountRow() {
-  const me = useAccount((s) => s.pubkey);
-  const accounts = useAccounts();
-  const openAccounts = useAccountSwitcher();
-  const others = accounts.filter((a) => a.pubkey !== me).slice(0, 3);
+/** いちばん下の小さな札（ほかの場所からも開けるもの） */
+function Pill({ icon, label, onPress, hint }: { icon: IconName; label: string; onPress: () => void; hint?: string }) {
   return (
-    <Row
-      label="アカウントの切り替え・追加"
-      desc={accounts.length > 1 ? `${accounts.length} 個のアカウントでログインしています` : "別のアカウントを足して、切り替えて使えます"}
+    <Squish
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
       onPress={() => {
         feedback.tap();
-        openAccounts();
+        onPress();
       }}
-      accessibilityLabel="アカウントを切り替え・追加"
-      left={
-        others.length ? (
-          <View className="h-[36px] w-[36px] items-center justify-center">
-            {others.slice(0, 2).map((a, i) => (
-              <View key={a.pubkey} className="absolute" style={{ left: i * 10, top: i * 8 }}>
-                <Avatar pubkey={a.pubkey} size={26} border="line" />
-              </View>
-            ))}
-          </View>
-        ) : (
-          <IconBadge icon="switch" color="#8e8e93" />
-        )
-      }
-      last
-    />
+      to={MOTION.pressIcon}
+      faceStyle={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+      className="rounded-full border border-line bg-panel px-[13px] py-[8px]"
+    >
+      <Icon name={icon} size={15} tone="sub" />
+      <Txt className="text-[12.5px] font-bold">{label}</Txt>
+    </Squish>
   );
 }
 
 export function MenuHome({ pubkey }: { pubkey: string }) {
   const canSign = useCanSign();
   const footprints = useNewFootprints(pubkey);
+  const openAccounts = useAccountSwitcher();
   // 下のメニューの「メニュー」をもう一度押したら先頭へ（パソコンの左のメニューも）
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
   useScrollTopSignal(() => scrollRef.current?.scrollTo({ y: 0, animated: true }));
   return (
-    <ScrollView ref={scrollRef} className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 20 }}>
+    <ScrollView ref={scrollRef} className="flex-1 bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
-      {MENU_SECTIONS.map((section) => (
-        <Section key={section.title} title={section.title}>
-          {section.items.map((item, i) => {
-            const locked = item.sign && !canSign;
-            const badge = item.badge === "footprints" ? footprints : 0;
-            return (
-              <Row
-                key={item.path}
-                icon={item.icon}
-                color={item.color}
-                label={item.label}
-                desc={item.desc}
-                last={i === section.items.length - 1}
-                accessibilityLabel={badge > 0 ? `${item.label}（新しく ${badge} 人）` : item.label}
-                accessibilityHint={locked ? "署名方式でログインすると使えます" : item.desc}
-                onPress={() => {
-                  if (locked) return explainReadonly();
-                  feedback.tap();
-                  router.push(item.path as never);
-                }}
-                right={
-                  locked ? (
-                    <Icon name="lock" size={14} tone="sub" />
-                  ) : badge > 0 ? (
-                    <View className="h-[22px] min-w-[22px] items-center justify-center rounded-full bg-hot px-[7px]">
-                      <Txt tone="panel" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1}>
-                        {badge > 99 ? "99+" : `${badge}`}
-                      </Txt>
-                    </View>
-                  ) : null
-                }
-              />
-            );
-          })}
-        </Section>
-      ))}
-      <Section title="アカウントと表示">
-        <Row
-          icon="sliders"
-          color="#8e8e93"
-          label="ホームの並びを変える"
-          desc="ホームの上に出すフィードを選ぶ"
-          accessibilityLabel="ホームに並べるフィードを変える"
-          onPress={() => router.push("/home-feeds")}
-        />
-        <AccountRow />
-      </Section>
+      {MENU_SECTIONS.map((section, si) => {
+        const before = MENU_SECTIONS.slice(0, si).reduce((n, sec) => n + sec.items.length, 0);
+        return (
+          <Section key={section.title} title={section.title}>
+            {section.items.map((item, i) => (
+              <Tile key={item.path} item={item} order={before + i} locked={!!item.sign && !canSign} count={item.badge === "footprints" ? footprints : 0} />
+            ))}
+          </Section>
+        );
+      })}
+      <View className="mx-[16px] flex-row flex-wrap justify-center gap-[8px]">
+        <Pill icon="article" label="使い方" onPress={openHelp} hint="Noroshi の使い方と、よくある質問" />
+        <Pill icon="shield" label="安全（スパム対策）" onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })} hint="知らない人・スパムを止める、籠城モード" />
+        <Pill icon="sliders" label="ホームの並び" onPress={() => router.push("/home-feeds")} hint="ホームの上に出すフィードを選ぶ" />
+        <Pill icon="switch" label="アカウントの切り替え" onPress={openAccounts} hint="別のアカウントを足して、切り替えて使えます" />
+      </View>
       <Txt tone="sub" className="px-[20px] text-center text-[11px] leading-[17px]">
         Noroshi — 丘から丘へ合図を運ぶ狼煙のように、リレーが投稿を運ぶ Nostr クライアント
       </Txt>

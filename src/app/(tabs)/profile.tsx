@@ -1,7 +1,6 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect } from "react";
+import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -24,16 +23,11 @@ import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
  */
 export default function ProfileTab() {
   const me = useAccount((s) => s.pubkey);
-  // 「自分の名刺も見せる」（名刺の交換の画面）から来たら、名刺を裏返して出す。読んだら消す（もう一度来たときにまた裏返せるように）
-  const { card } = useLocalSearchParams<{ card?: string }>();
-  useEffect(() => {
-    if (card) router.setParams({ card: undefined });
-  }, [card]);
   if (!me) return null;
-  return <MyProfile pubkey={me} cardBack={card === "back"} />;
+  return <MyProfile pubkey={me} />;
 }
 
-function MyProfile({ pubkey, cardBack }: { pubkey: string; cardBack: boolean }) {
+function MyProfile({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const accounts = useAccounts();
@@ -71,7 +65,6 @@ function MyProfile({ pubkey, cardBack }: { pubkey: string; cardBack: boolean }) 
         <SignerBanner />
         <ProfileView
           pubkey={pubkey}
-          cardBack={cardBack}
           actions={
             <>
               <Button icon="edit" label="プロフィールを編集" style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />

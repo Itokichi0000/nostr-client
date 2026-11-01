@@ -25,16 +25,18 @@ import { useStoryRings } from "@/nostr/stories";
 import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useMuteState } from "@/nostr/mute";
-import { AccentScope } from "@/theme/ThemeProvider";
+import { AccentScope, useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
 import { useMetAt } from "@/lib/meetings";
 import { cardColorOf } from "@/lib/cardColor";
-import { CardBack, FlipCard } from "./profile/CardBack";
 import { ProfileLayout, type ProfileModel, type StatItem } from "./profile/ProfileLayouts";
 import { usePrefs } from "@/lib/prefs";
 import { profileLayoutOf, resolveProfileLayout, type ProfileLayoutId } from "@/lib/profileLayout";
 import { Identities, NoroshiRecord, TopicTags } from "./profile/CardParts";
 import { Avatar } from "./Avatar";
+import { Enter } from "./Enter";
 import { Loading } from "./Cursor";
 import { FeedTabs } from "./home/FeedTabs";
 import { Ringed, ringKind } from "./home/StoriesBar";
@@ -47,8 +49,6 @@ import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
 import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
-// Amethyst・リスト：その人がフォローしているタグ（kind 10015）
-import { FollowedTagsCard } from "./profile/FollowedTagsCard";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
@@ -82,6 +82,7 @@ export function ProfileIconButton({
   dim?: boolean;
   hint?: string;
 }) {
+  const { colors, light } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -89,8 +90,14 @@ export function ProfileIconButton({
       accessibilityHint={hint}
       onPress={onPress}
       hitSlop={4}
-      className={`h-[36px] w-[36px] items-center justify-center rounded-full border border-line ${tone === "soft" ? "bg-soft" : "bg-panel"}`}
-      style={({ pressed }) => ({ opacity: dim ? 0.45 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] })}
+      className={`h-[36px] w-[36px] items-center justify-center rounded-full ${tone === "soft" ? "bg-soft" : "bg-chip"}`}
+      // ぷっくり：下に厚み（Button と同じ形）
+      style={({ pressed }) => ({
+        borderBottomWidth: 3.5,
+        borderBottomColor: tone === "soft" ? mixColor(colors.soft, colors.accent, 0.4) : mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16),
+        opacity: dim ? 0.45 : pressed ? 0.6 : 1,
+        transform: [{ scale: pressed ? 0.94 : 1 }],
+      })}
     >
       <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
     </Pressable>
@@ -255,7 +262,6 @@ function ProfileHeader({
   onTab,
   weekly,
   events,
-  cardBack,
 }: {
   pubkey: string;
   actions?: ReactNode;
@@ -265,8 +271,6 @@ function ProfileHeader({
   weekly: number;
   /** その人の読み込んだ投稿（よく話すこと） */
   events: NDKEvent[];
-  /** true になったら名刺を裏返す（マイページの「自分の名刺も見せる」） */
-  cardBack?: boolean;
 }) {
   const me = useAccount((s) => s.pubkey);
   const profile = useProfileValue(pubkey);
@@ -314,13 +318,6 @@ function ProfileHeader({
 
   // 4 名刺の色（本人がプロフィールに書いたもの）
   const cardColor = cardColorOf(profile);
-  // 10 名刺のうら。外から「裏返して」と言われたら（マイページの「自分の名刺も見せる」）裏返す
-  const [back, setBack] = useState(!!cardBack);
-  const [askedBack, setAskedBack] = useState(cardBack);
-  if (cardBack !== askedBack) {
-    setAskedBack(cardBack);
-    if (cardBack) setBack(true);
-  }
 
   const avatar = (size: number) => (
     <Pressable
@@ -332,7 +329,10 @@ function ProfileHeader({
       onLongPress={picture ? () => setAvatarOpen(true) : undefined}
       style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}
     >
-      <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+      {/* プロフィールを開いたとき、アイコンがぽんっと弾んで出る */}
+      <Enter playKey={pubkey} kind="pop" delay={80}>
+        <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+      </Enter>
     </Pressable>
   );
 
@@ -397,7 +397,7 @@ function ProfileHeader({
           <Identities pubkey={pubkey} />
         </View>
 
-        {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub・名刺のうら */}
+        {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub */}
         <View className={`mt-[10px] flex-row flex-wrap gap-[6px] ${center ? "justify-center" : ""}`}>
           {website ? (
             <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
@@ -413,7 +413,6 @@ function ProfileHeader({
           ) : null}
           {metAt ? <Chip icon="users" text={`名刺を交換した日 ${ymd(metAt)}`} /> : null}
           <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
-          <Chip icon="qr" text="名刺のうら" label="名刺を裏返して QR コードを見る" onPress={() => setBack(true)} />
         </View>
 
         {/* フォローしている人のうち、この人をフォローしている人（Instagram の「〇〇さんがフォロー中」） */}
@@ -440,7 +439,6 @@ function ProfileHeader({
     stats,
     body,
     actions,
-    flip: (front) => <FlipCard back={back} backFace={<CardBack pubkey={pubkey} mine={isMe} onClose={() => setBack(false)} />} front={front} />,
   };
 
   return (
@@ -455,7 +453,6 @@ function ProfileHeader({
           <ZabutonCard pubkey={pubkey} />
           <ProfileWishes pubkey={pubkey} />
           <RadioTaiso pubkey={pubkey} />
-          <FollowedTagsCard pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>
@@ -534,16 +531,18 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   const [viewer, setViewer] = useState<number | null>(null);
   // タブをもう一度押したら先頭へ（細かい動き）
   const listRef = useListScrollTop<FlashListRef<MediaItem>>();
+  // 写真のある投稿だけを、確かめてから並べる（行を通らずに出すので。前に確かめていないものは出さない）
+  const withImages = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text && parseContent(e.content, e.tags).some((seg) => seg.type === "image")), [feed.events]);
+  const shown = useVerifiedOnly(withImages);
   const items = useMemo(() => {
     const out: MediaItem[] = [];
-    for (const e of feed.events) {
-      if (e.kind !== NDKKind.Text) continue;
+    for (const e of shown) {
       for (const seg of parseContent(e.content, e.tags)) {
         if (seg.type === "image") out.push({ url: seg.url, meta: seg.meta, noteId: e.id });
       }
     }
     return out;
-  }, [feed.events]);
+  }, [shown]);
 
   return (
     <View className="flex-1">
@@ -611,15 +610,13 @@ export function ProfileView({
   pubkey,
   actions,
   heading,
-  cardBack,
 }: {
   pubkey: string;
   actions?: ReactNode;
   heading?: ReactNode;
-  /** true で名刺を裏返して出す */
-  cardBack?: boolean;
 }) {
-  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
+  // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
+  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });
   const [tab, setTab] = useState<Tab>("notes");
   const { muted } = useMuteState(pubkey);
   const [reveal, setReveal] = useState(false);
@@ -638,7 +635,6 @@ export function ProfileView({
       onTab={setTab}
       weekly={weekly}
       events={feed.events}
-      cardBack={cardBack}
     />
   );
 

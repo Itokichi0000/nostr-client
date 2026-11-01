@@ -45,6 +45,8 @@ export default function BookmarksScreen() {
     paged: false,
     limit: Math.max(sorted.length, 50),
     revision: hashList(sorted),
+    // 一覧（NoteList）に出すときに確かめる
+    verifyOnShow: true,
   });
   return (
     <ScreenFrame>

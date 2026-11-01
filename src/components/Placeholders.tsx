@@ -13,6 +13,8 @@ import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
 import { Txt } from "./Txt";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePrefs } from "@/lib/prefs";
+import { mixColor } from "@/theme/themes";
 
 /** 投稿の行の形をした影。ゆっくり明るさが変わる（視差効果を減らすなら止める） */
 export function SkeletonRows({ count = 5 }: { count?: number }) {
@@ -48,6 +50,35 @@ function SkeletonNative({ count, reduced }: { count: number; reduced: boolean })
 
 function SkeletonBody({ count }: { count: number }) {
   const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
+  const mochi = usePrefs((p) => p.postFrame) === "mochi";
+  const { colors, light } = useTheme();
+  if (mochi) {
+    // おもちの枠のときは、読み込み中の影も同じぷっくりしたカードの形に
+    const ledge = mixColor(colors.panel, colors.line, light ? 0.9 : 0.8);
+    return (
+      <View style={{ paddingHorizontal: 10, paddingTop: 6, gap: 12 }}>
+        {Array.from({ length: count }, (_, i) => (
+          <View
+            key={i}
+            className="flex-row gap-[11px] bg-panel px-[16px] py-[14px]"
+            style={{ borderRadius: 24, borderWidth: 2, borderColor: colors.line, borderBottomWidth: 5, borderBottomColor: ledge }}
+          >
+            <View className="h-[50px] w-[50px] rounded-full bg-chip" />
+            <View className="flex-1 gap-[9px] pt-[6px]">
+              <View className="h-[13px] w-[40%] rounded-full bg-chip" />
+              <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
+              {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
+              <View className="flex-row gap-[8px] pt-[4px]">
+                {[0, 1, 2, 3].map((k) => (
+                  <View key={k} className="h-[30px] w-[42px] rounded-full bg-chip" />
+                ))}
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
   return (
     <>
       {Array.from({ length: count }, (_, i) => (

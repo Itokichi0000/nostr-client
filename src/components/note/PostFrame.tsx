@@ -1,19 +1,121 @@
 // 一覧の投稿の枠（設定 → 見た目 の「投稿の枠」）。線で区切るほかは、角の丸いカードに入れ、
-// 人ごとに決まる色（personColor）で縁・地・マスキングテープを付ける
-import type { ReactNode } from "react";
+// 人ごとに決まる色（personColor）で縁・地・マスキングテープを付ける。
+// おもち（mochi）は、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { personColor, type PostFrameId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
+import { Enter } from "../Enter";
+import { SquishView, useSquish } from "../pressFx";
 
 /** カードのあいだ・左右の余白 */
 const GAP = 6;
 const SIDE = 10;
 
-export function PostFrame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
+/** おもちのカードの角の丸み（行の押した色・のろし中の地も同じ丸みにする） */
+export const MOCHI_RADIUS = 24;
+
+/** 枠の中の行に、押した・離したを伝える（おもちのカードごと沈ませる） */
+type FramePressValue = { onPressIn: () => void; onPressOut: () => void };
+const FramePress = createContext<FramePressValue | null>(null);
+export const useFramePress = () => useContext(FramePress);
+
+/**
+ * おもちのカードの色（その人の色を、カードの地に混ぜた不透明な色。半透明にすると重ねて塗る手間が増える）。
+ * ふちは淡く、下の厚みは少し濃く
+ */
+export function mochiColors(pubkey: string, panel: string, light: boolean) {
+  const color = personColor(pubkey);
+  return {
+    rim: mixColor(panel, color, light ? 0.3 : 0.34),
+    ledge: mixColor(panel, color, light ? 0.62 : 0.55),
+  };
+}
+
+/** おもち：厚みのあるぷっくりカード。影（ぼかし）は付けない（一覧の行ごとに影を描くと重い）。下のふちを太くして厚みに見せる */
+function MochiCard({ pubkey, children }: { pubkey: string; children: ReactNode }) {
+  const { colors, light } = useTheme();
+  const squish = useSquish(0.975);
+  const { rim, ledge } = mochiColors(pubkey, colors.panel, light);
+  const press = useMemo(() => ({ onPressIn: squish.onPressIn, onPressOut: squish.onPressOut }), [squish.onPressIn, squish.onPressOut]);
+  return (
+    <View style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
+      <SquishView style={squish.style}>
+        <View
+          style={{
+            borderRadius: MOCHI_RADIUS,
+            backgroundColor: colors.panel,
+            borderWidth: 2,
+            borderColor: rim,
+            borderBottomWidth: 5,
+            borderBottomColor: ledge,
+          }}
+        >
+          <FramePress.Provider value={press}>{children}</FramePress.Provider>
+        </View>
+      </SquishView>
+    </View>
+  );
+}
+
+/** アプリを開いてすぐ（はじめの読み込み）の投稿は、ふわっと出さない（一度にたくさん動かさない） */
+const APP_START = Date.now();
+const SETTLE_MS = 4000;
+/** 新しいとみなす投稿（書かれてから） */
+const FRESH_SEC = 180;
+/** はじめて画面に出した投稿（id → そのときの判断）。同じ投稿が使い回しで出し直されても、2 回目は動かさない */
+const firstShown = new Map<string, { at: number; fresh: boolean }>();
+const MAX_SHOWN = 3000;
+
+/**
+ * この投稿を、ふわっと浮かび上がらせて出すか：開いてしばらくたってから、はじめて画面に出す、書かれたばかりの投稿だけ
+ * （新着が届いた・↑ N 件で入れた・フィードを替えた）。さかのぼって読んだ古い投稿は動かさない
+ */
+function freshPost(id: string, createdAt: number | undefined): boolean {
+  const now = Date.now();
+  const hit = firstShown.get(id);
+  // 同じ描き直しの中で 2 回聞かれても同じ答え（1.2 秒のあいだ）。それより後に出し直したときは動かさない
+  if (hit) return hit.fresh && now - hit.at < 1200;
+  const fresh = now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC;
+  firstShown.set(id, { at: now, fresh });
+  if (firstShown.size > MAX_SHOWN) firstShown.delete(firstShown.keys().next().value!);
+  return fresh;
+}
+
+export function PostFrame({
+  frame,
+  pubkey,
+  enterKey,
+  enterAt,
+  children,
+}: {
+  frame: PostFrameId;
+  pubkey: string;
+  /** 一覧の投稿の id。新しく届いた投稿なら、ふわっと浮かび上がって出る（見本では渡さない） */
+  enterKey?: string;
+  /** その投稿の時刻（created_at） */
+  enterAt?: number;
+  children: ReactNode;
+}) {
+  // 一覧の行は使い回されるので、投稿が替わったときに決め直す
+  const [seen, setSeen] = useState(() => ({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt) : false }));
+  if (seen.key !== enterKey) setSeen({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt) : false });
+  const playKey = seen.fresh && enterKey ? enterKey : null;
+  return (
+    <Enter playKey={playKey}>
+      <Frame frame={frame} pubkey={pubkey}>
+        {children}
+      </Frame>
+    </Enter>
+  );
+}
+
+function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
   const { colors, light } = useTheme();
   if (frame === "line") return <>{children}</>;
+  if (frame === "mochi") return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
   const color = personColor(pubkey);
   const card = {
     borderRadius: 18,

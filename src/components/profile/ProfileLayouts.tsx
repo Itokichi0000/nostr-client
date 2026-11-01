@@ -10,7 +10,8 @@ import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import type { ProfileLayoutId } from "@/lib/profileLayout";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
+import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { ProfileSky } from "./ProfileSky";
@@ -34,8 +35,6 @@ export type ProfileModel = {
   /** 合図・紹介・つながり・札など。形ごとに真ん中寄せか左寄せ */
   body: (align: "center" | "left") => ReactNode;
   actions?: ReactNode;
-  /** 名刺のうら（裏返す）：おもての部分を包む */
-  flip?: (front: ReactNode) => ReactNode;
 };
 
 /** 幅を測る（バナーの高さを幅から決めるため）。最初は iPhone の幅として描く */
@@ -99,17 +98,29 @@ function NameBlock({ m, align, onImage, size = 24 }: { m: ProfileModel; align: "
   );
 }
 
-/** 数の 1 マス */
+/** 数の 1 マス。soft は、名刺の色をうすく混ぜた、下に厚みのあるぷっくりしたタイル */
 function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
+  const { colors, light } = useTheme();
+  const tile =
+    variant === "soft"
+      ? {
+          borderRadius: 18,
+          backgroundColor: mixColor(colors.panel, colors.accent, light ? 0.09 : 0.14),
+          borderBottomWidth: 3.5,
+          borderBottomColor: mixColor(colors.panel, colors.accent, light ? 0.3 : 0.36),
+        }
+      : null;
   return (
     <Pressable
       accessibilityRole={s.onPress ? "link" : undefined}
       accessibilityLabel={s.a11y}
       disabled={!s.onPress}
       onPress={s.onPress}
-      className={`flex-1 items-center gap-[2px] ${variant === "soft" ? "py-[10px]" : "py-[4px]"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      className="flex-1"
+      // 関数の style には地の色を書かない（NativeWind が落とすことがある。10-14 章）。地は中の View に
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed && variant === "soft" ? 0.96 : 1 }] })}
     >
+      <View className={`items-center gap-[2px] ${variant === "soft" ? "py-[9px]" : "py-[4px]"}`} style={tile}>
       <View className="h-[24px] flex-row items-center gap-[4px]">
         {typeof s.value === "string" ? (
           <Txt round className="text-[19px] leading-[24px]">
@@ -129,16 +140,24 @@ function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
       <Txt tone="sub" className="text-[11px] font-bold" numberOfLines={1}>
         {s.label}
       </Txt>
+      </View>
     </Pressable>
   );
 }
 
-function StatRow({ stats, variant }: { stats: StatItem[]; variant: "soft" | "plain" }) {
+function StatRow({ stats, variant, playKey }: { stats: StatItem[]; variant: "soft" | "plain"; playKey?: string }) {
   return (
-    <View className={`w-full flex-row ${variant === "soft" ? "rounded-[18px] bg-soft" : ""}`}>
-      {stats.map((s) => (
-        <StatCell key={s.key} s={s} variant={variant} />
-      ))}
+    <View className="w-full flex-row" style={variant === "soft" ? { gap: 7 } : undefined}>
+      {stats.map((s, i) =>
+        playKey ? (
+          // 開いたとき、数のタイルが左から順にぽんっと出る
+          <Enter key={s.key} playKey={playKey} kind="pop" delay={180 + i * 60} style={{ flex: 1 }}>
+            <StatCell s={s} variant={variant} />
+          </Enter>
+        ) : (
+          <StatCell key={s.key} s={s} variant={variant} />
+        ),
+      )}
     </View>
   );
 }
@@ -198,36 +217,54 @@ function CardGlow() {
   );
 }
 
-const identity = (n: ReactNode) => n;
+/** 名刺のアイコンの大きさ（半分をバナーに重ねる） */
+const CARD_AVATAR = 104;
+/** アイコンの外の大きさ（けむりの輪の 4 と、まわりの白いふち 5 × 2） */
+const CARD_AVATAR_OUTER = CARD_AVATAR + 4 + 10;
 
-/** 名刺：幅いっぱいのバナーの下の端に、名刺を少しだけ重ねる */
+/**
+ * 名刺：幅いっぱいのバナー（ほとんど隠さない）の下に、その人の色のふちと厚みのある、ぷっくりした名刺。
+ * アイコンは名刺の上の真ん中に、半分だけバナーに重ねる（2026-11-01 本人の依頼「プロフの UI をもっといい感じに」）
+ */
 function CardLayout({ m }: { m: ProfileModel }) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const [w, onLayout] = useWidth();
-  const h = clamp(w / 2.4, 150, 250);
-  const flip = m.flip ?? identity;
+  const h = clamp(w / 2.2, 160, 280);
+  const half = Math.round(CARD_AVATAR_OUTER / 2);
   return (
     <View onLayout={onLayout}>
       <ProfileSky banner={m.banner} weekly={m.weekly} onPress={m.onBanner ?? (() => {})} ground="transparent" height={h} />
-      <View className="px-[12px]" style={{ marginTop: -26 }}>
-        {flip(
-          <View
-            className="items-center overflow-hidden rounded-[28px] border border-line bg-panel px-[16px] pb-[16px]"
-            style={{ boxShadow: `0 12px 32px ${withAlpha(colors.accent, 0.16)}` }}
-          >
-            <CardGlow />
-            <View style={{ marginTop: 18 }}>{m.avatar(96)}</View>
-            <View className="mt-[8px] w-full">
-              <NameBlock m={m} align="center" />
-            </View>
-            <View className="mt-[12px] w-full">
-              <StatRow stats={m.stats} variant="soft" />
-            </View>
-            {m.body("center")}
-            {m.actions ? <View className="mt-[14px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
-          </View>,
-        )}
-      </View>
+      {/* 開いたとき、名刺がすっと上がってくる */}
+      <Enter playKey={m.pubkey} style={{ marginTop: -24, paddingHorizontal: 12 }}>
+        <View
+          className="items-center overflow-hidden px-[16px] pb-[16px]"
+          style={{
+            borderRadius: 30,
+            backgroundColor: colors.panel,
+            borderWidth: 2,
+            borderColor: mixColor(colors.panel, colors.accent, light ? 0.28 : 0.34),
+            borderBottomWidth: 6,
+            borderBottomColor: mixColor(colors.panel, colors.accent, light ? 0.55 : 0.5),
+            paddingTop: half + 10,
+          }}
+        >
+          <CardGlow />
+          <View className="mt-[4px] w-full">
+            <NameBlock m={m} align="center" size={25} />
+          </View>
+          <View className="mt-[14px] w-full">
+            <StatRow stats={m.stats} variant="soft" playKey={m.pubkey} />
+          </View>
+          {m.body("center")}
+          {m.actions ? <View className="mt-[16px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
+        </View>
+        {/* アイコン：名刺の上の真ん中に、半分をバナーに重ねる（名刺の中に入れると角の丸みで切れるので、上に重ねる） */}
+        <View pointerEvents="box-none" className="absolute left-0 right-0 items-center" style={{ top: -half }}>
+          <View className="rounded-full" style={{ padding: 5, backgroundColor: colors.panel }}>
+            {m.avatar(CARD_AVATAR)}
+          </View>
+        </View>
+      </Enter>
     </View>
   );
 }
@@ -236,12 +273,11 @@ function CardLayout({ m }: { m: ProfileModel }) {
 function WideLayout({ m }: { m: ProfileModel }) {
   const [w, onLayout] = useWidth();
   const h = clamp(w / 3, 120, 230);
-  const flip = m.flip ?? identity;
   return (
     <View onLayout={onLayout}>
       <ProfileSky banner={m.banner} weekly={m.weekly} onPress={m.onBanner ?? (() => {})} ground="transparent" height={h} />
       <View className="px-[16px]">
-        {flip(
+        {(
           <View>
             <View className="flex-row items-end" style={{ marginTop: -44 }}>
               <View className="rounded-full bg-page p-[4px]">{m.avatar(84)}</View>
@@ -254,7 +290,7 @@ function WideLayout({ m }: { m: ProfileModel }) {
               <StatInline stats={m.stats} />
             </View>
             {m.actions ? <View className="mt-[14px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
-          </View>,
+          </View>
         )}
       </View>
     </View>
@@ -268,7 +304,6 @@ function PosterLayout({ m }: { m: ProfileModel }) {
   const h = clamp(w / 1.45, 250, 380);
   const shade = useSvgId("postershade");
   const wash = useSvgId("posterwash");
-  const flip = m.flip ?? identity;
   return (
     <View onLayout={onLayout}>
       {/* うしろの地：バナーをぼかして、下へ画面の地の色に溶かす */}
@@ -311,12 +346,12 @@ function PosterLayout({ m }: { m: ProfileModel }) {
         </View>
       </View>
       <View className="px-[16px] pt-[12px]">
-        {flip(
+        {(
           <View>
             <StatRow stats={m.stats} variant="soft" />
             {m.body("left")}
             {m.actions ? <View className="mt-[14px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
-          </View>,
+          </View>
         )}
       </View>
     </View>
@@ -327,14 +362,13 @@ function PosterLayout({ m }: { m: ProfileModel }) {
 function SimpleLayout({ m }: { m: ProfileModel }) {
   const [w, onLayout] = useWidth();
   const h = clamp((w - 24) / 2.6, 120, 220);
-  const flip = m.flip ?? identity;
   return (
     <View onLayout={onLayout} className="px-[12px] pt-[10px]">
       <View className="overflow-hidden rounded-[22px] border border-line" style={{ height: h }}>
         <ProfileSky banner={m.banner} weekly={m.weekly} onPress={m.onBanner ?? (() => {})} ground="transparent" height={h} />
       </View>
       <View className="px-[4px]">
-        {flip(
+        {(
           <View>
             <View className="mt-[12px] flex-row items-center gap-[10px]">
               {m.avatar(84)}
@@ -347,7 +381,7 @@ function SimpleLayout({ m }: { m: ProfileModel }) {
             </View>
             {m.body("left")}
             {m.actions ? <View className="mt-[14px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}
-          </View>,
+          </View>
         )}
       </View>
     </View>

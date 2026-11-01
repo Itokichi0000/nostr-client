@@ -27,6 +27,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useMuteFilter } from "@/nostr/mute";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
@@ -43,6 +44,7 @@ import {
   pickResidents,
   ringAround,
   SELF_SPEED,
+  spokenCandidates,
   talkSpot,
   voicesOf,
   walkMs,
@@ -186,7 +188,10 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   }, []);
   const active = focused && appActive;
 
-  const events = useMemo(() => source.events.filter(visible), [source.events, visible]);
+  // 人の名前・アイコンと一緒に吹き出しにするので、署名を確かめた投稿だけを出す。ホームの投稿は出すときに確かめる
+  // （verifyShown.ts）ので、吹き出しにするかもしれないもの（人ごとに新しい 5 つ）だけを確かめに回す
+  const candidates = useMemo(() => spokenCandidates(source.events.filter(visible)), [source.events, visible]);
+  const events = useVerifiedOnly(candidates);
   const voices = useMemo(() => voicesOf(events, me), [events, me]);
   const myLatest = useMemo(() => events.find((e) => e.pubkey === me && isSpoken(e)), [events, me]);
 

@@ -182,6 +182,23 @@ export function voicesOf(events: NDKEvent[], exclude: string | null): Map<string
   return out;
 }
 
+/**
+ * 吹き出しにするかもしれない投稿：人ごとに、先に出てくる（新しい）5 つまで（voicesOf が使うのと同じもの。自分の分も）。
+ * 広場はこれだけを確かめてから出す（ホームの投稿は、出すときに確かめる：verifyShown.ts）
+ */
+export function spokenCandidates(events: NDKEvent[]): NDKEvent[] {
+  const count = new Map<string, number>();
+  const out: NDKEvent[] = [];
+  for (const e of events) {
+    if (!isSpoken(e)) continue;
+    const n = count.get(e.pubkey) ?? 0;
+    if (n >= 5) continue;
+    count.set(e.pubkey, n + 1);
+    out.push(e);
+  }
+  return out;
+}
+
 /** 入れ替えは、この間をあけて 1 人ずつ（新着のたびに顔ぶれが変わらないように） */
 export const SWAP_MS = 25_000;
 

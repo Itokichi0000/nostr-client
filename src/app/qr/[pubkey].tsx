@@ -16,9 +16,11 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { displayName, npubOf } from "@/lib/format";
+import { meetLink } from "@/lib/meetings";
 import { goBack } from "@/lib/nav";
 import { shareText } from "@/lib/share";
 import { useSvgId } from "@/lib/svgId";
+import { useAccount } from "@/nostr/account";
 
 /** 地の色の組（Instagram の QR と同じく、地を押すと次の色へ）。QR の点もこの色なので、白い地の上で読めるよう明るすぎる色は使わない */
 const PALETTES: { id: string; label: string; colors: string[] }[] = [
@@ -61,10 +63,16 @@ function RoundAction({ icon, label, onPress }: { icon: IconName; label: string; 
 
 /**
  * プロフィールの QR コード（nostr:npub…）。Instagram の QR のように、色の地に白いカード、丸い点の QR を地と同じ色で描き、真ん中にアイコン。
- * 地を押すと色が変わる。ほかのクライアントのカメラで読み取ってフォローしてもらう
+ * 地を押すと色が変わる。ほかのクライアントのカメラで読み取ってフォローしてもらう。
+ * 自分の QR では「名刺を交換」（satsosnostr://meet/…。スマホのカメラで読むと Noroshi が開き、フォローと会った日を残せる）に切り替えられる。
+ * ?mode=meet で開くと、はじめから名刺の交換（名刺の交換・御朱印帳の「自分の名刺を見せる」から）
  */
 export default function QrScreen() {
-  const { pubkey = "" } = useLocalSearchParams<{ pubkey: string }>();
+  const { pubkey = "", mode } = useLocalSearchParams<{ pubkey: string; mode?: string }>();
+  const me = useAccount((s) => s.pubkey);
+  const mine = !!me && me === pubkey;
+  const [exchange, setExchange] = useState(mode === "meet");
+  const meet = mine && exchange;
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
   const npub = npubOf(pubkey);
@@ -101,7 +109,7 @@ export default function QrScreen() {
         <View pointerEvents="box-none" style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 22, padding: 24, paddingBottom: insets.bottom + 24 }}>
           <View className="items-center rounded-[28px] bg-white px-[22px] pb-[20px] pt-[22px]" style={{ width: QR + 44 }}>
             <View>
-              <QrCode value={`nostr:${npub}`} size={QR} colors={palette.colors} hole />
+              <QrCode value={meet ? meetLink(npub) : `nostr:${npub}`} size={QR} colors={palette.colors} hole />
               {/* 真ん中のアイコン（QR は誤り訂正を強くしてあるので、隠れても読める） */}
               <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
                 <View className="rounded-full bg-white p-[4px]">
@@ -121,12 +129,43 @@ export default function QrScreen() {
               {npub}
             </Txt>
           </View>
+          {mine ? (
+            <View className="flex-row rounded-full p-[3px]" style={{ backgroundColor: "rgba(255,255,255,0.25)", width: QR + 44 }} accessibilityRole="tablist">
+              {[
+                { on: true, label: "名刺を交換" },
+                { on: false, label: "ふつうの QR" },
+              ].map((m) => {
+                const selected = exchange === m.on;
+                return (
+                  <Pressable
+                    key={m.label}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    aria-selected={selected}
+                    accessibilityLabel={m.label}
+                    onPress={() => {
+                      feedback.tap();
+                      setExchange(m.on);
+                    }}
+                    className="flex-1 items-center rounded-full py-[8px]"
+                    style={{ backgroundColor: selected ? "#ffffff" : "transparent" }}
+                  >
+                    <Txt className="text-[13px] font-bold" style={{ color: selected ? palette.colors[1] : "#ffffff" }}>
+                      {m.label}
+                    </Txt>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           <View className="flex-row gap-[10px] self-stretch" style={{ maxWidth: QR + 44, alignSelf: "center", width: "100%" }}>
             <RoundAction icon="share" label="共有…" onPress={() => shareText(`nostr:${npub}`)} />
             <RoundAction icon="copy" label="npub をコピー" onPress={() => Clipboard.setStringAsync(npub).then(() => toast("npub をコピーしました"))} />
           </View>
           <Txt className="text-center text-[12px] leading-[18px]" style={{ color: "rgba(255,255,255,0.9)" }}>
-            ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります
+            {meet
+              ? "会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます。地を押すと色が変わります"
+              : "ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります"}
           </Txt>
         </View>
       </View>

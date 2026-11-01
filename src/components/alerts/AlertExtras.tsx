@@ -5,6 +5,7 @@ import type { IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { cleanName } from "@/lib/format";
 import type { AlertItem, AlertType } from "@/nostr/alerts";
+import { badgeRoute, parseBadgeCoord } from "@/nostr/badges";
 import { useFetchEvent } from "@/nostr/eventCache";
 
 /** アバターの右下の印（alerts.tsx の BADGE に足す） */
@@ -32,7 +33,8 @@ export function extraVerb(item: AlertItem): string | undefined {
 
 /** 押したときに開く先（ほかの種類は undefined で、いつもの開き方） */
 export function extraAlertRoute(item: AlertItem): string | undefined {
-  if (item.type === "badge") return "/badges";
+  // バッジはそのバッジの画面（座標が読めなければ、もらったバッジの一覧）
+  if (item.type === "badge") return parseBadgeCoord(item.coord) ? badgeRoute(item.coord!) : "/badges";
   if (item.type === "rsvp") return "/events";
   return undefined;
 }

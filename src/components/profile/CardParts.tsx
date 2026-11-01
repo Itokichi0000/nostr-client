@@ -10,7 +10,7 @@ import { openUrl } from "@/lib/openUrl";
 import { useDiary } from "@/nostr/diary";
 import { identityLabel, useIdentities, useIdentityCheck, type Identity } from "@/nostr/identities";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
 import { Loading } from "../Cursor";
 import { buildGrid } from "../Diary";
 import { Icon, type IconName } from "../icons/Icon";
@@ -33,13 +33,14 @@ export function CardBox({
   label?: string;
   children: ReactNode;
 }) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const tint = iconColor ?? colors.accent;
   return (
     <View
       accessibilityLabel={label}
-      className="gap-[12px] rounded-[22px] border border-line bg-panel px-[14px] py-[13px]"
-      style={{ boxShadow: `0 4px 16px ${withAlpha(tint, 0.1)}` }}
+      className="gap-[12px] rounded-[22px] bg-panel px-[14px] py-[13px]"
+      // ぷっくり：淡いふちと、下の厚み（ぼかした影はやめた。投稿の「もちもち」と同じ形）
+      style={{ borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, tint, light ? 0.35 : 0.4) }}
     >
       {title ? (
         <View className="flex-row items-center gap-[9px]">

@@ -99,7 +99,7 @@ export default function GoshuinScreen() {
               <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
                 まだ御朱印がありません。{"\n"}会った人と名刺を交換すると、その人の御朱印が入ります
               </Txt>
-              <Button icon="qr" label="自分の名刺を見せる" onPress={() => router.push({ pathname: "/profile", params: { card: "back" } })} />
+              <Button icon="qr" label="自分の名刺を見せる" onPress={() => me && router.push({ pathname: "/qr/[pubkey]", params: { pubkey: me, mode: "meet" } })} />
             </View>
           }
           renderItem={({ item }) => <GoshuinPage pubkey={item.pubkey} at={item.at} width={page} />}

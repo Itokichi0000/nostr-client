@@ -29,6 +29,7 @@ import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./R
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { ComedyStage } from "./ComedyStage";
+import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
 import { KusaPatch } from "./KusaPatch";
 import { comedyFeel } from "./comedyFeel";
 import { KUSA, undoWord } from "@/lib/comedy";
@@ -43,6 +44,9 @@ import { TimeStamp } from "./TimeStamp";
 import { HoverCardAnchor } from "../hover/HoverCard";
 
 export { ReactionGlyph } from "./ReactionChips";
+
+/** いまの時刻（秒）。描き直しを呼ばない（useNow は 1 分ごとに描き直す） */
+const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
  * 名前の下に出す呼び名：確かめられた NIP-05 があればそれ（_@ は省く）、なければ短い npub。
@@ -64,10 +68,12 @@ function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; cr
   const ok = useNip05(pubkey, nip05 || undefined);
   const { light } = useTheme();
   const compact = look === "compact";
+  const mochi = look === "mochi";
   const name = (
     <HoverCardAnchor pubkey={pubkey} style={{ flexShrink: 1, minWidth: 0 }}>
       <Txt
-        className={`shrink font-bold ${compact ? "text-[14px]" : "text-[15px]"}`}
+        round={mochi}
+        className={`shrink ${mochi ? "text-[15.5px]" : "font-bold"} ${compact ? "text-[14px]" : mochi ? "" : "text-[15px]"}`}
         numberOfLines={1}
         onPress={() => router.push(`/user/${pubkey}`)}
         accessibilityRole="link"
@@ -98,7 +104,7 @@ function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; cr
           </Txt>
         </View>
       ) : null}
-      {look === "marker" ? (
+      {look === "marker" || mochi ? (
         <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
           <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
         </View>
@@ -147,8 +153,8 @@ function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number 
   );
 }
 
-/** アイコン（押すとプロフィール） */
-function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
+/** アイコン（押すとプロフィール）。ring でまわりにその人の色の輪（もちもち） */
+function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring?: boolean }) {
   const profile = useProfileValue(pubkey);
   return (
     <HoverCardAnchor pubkey={pubkey}>
@@ -158,22 +164,34 @@ function AvatarLink({ pubkey, size }: { pubkey: string; size: number }) {
         onPress={() => router.push(`/user/${pubkey}`)}
         hitSlop={4}
       >
-        <Avatar pubkey={pubkey} size={size} />
+        {ring ? (
+          <View style={{ borderRadius: 999, borderWidth: RING_W, borderColor: personColor(pubkey), padding: RING_GAP }}>
+            <Avatar pubkey={pubkey} size={size - 2 * (RING_W + RING_GAP)} />
+          </View>
+        ) : (
+          <Avatar pubkey={pubkey} size={size} />
+        )}
       </Pressable>
     </HoverCardAnchor>
   );
 }
 
+/** もちもちのアイコンの輪の太さとすき間 */
+const RING_W = 2.5;
+const RING_GAP = 2;
+
 /** スレッドの主役の投稿の見出し：大きめのアイコンと、名前・呼び名を 2 段で */
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
+  const mochi = usePrefs((p) => p.postLayout) === "mochi";
   return (
     <View className="flex-row items-center gap-[10px]">
-      <AvatarLink pubkey={pubkey} size={48} />
+      <AvatarLink pubkey={pubkey} size={mochi ? 54 : 48} ring={mochi} />
       <View className="flex-1 gap-[2px]">
         <Txt
-          className="text-[17px] font-bold"
+          round={mochi}
+          className={mochi ? "text-[17.5px]" : "text-[17px] font-bold"}
           numberOfLines={1}
           onPress={() => router.push(`/user/${pubkey}`)}
           accessibilityRole="link"
@@ -191,6 +209,8 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
 /** 左の列の幅（アイコン 44 ＋ すき間 10）。リポストの見出しなどをそろえるのに使う */
 const AVATAR = 44;
 const GUTTER = 10;
+/** もちもちのアイコン（輪を含む大きさ） */
+const MOCHI_AVATAR = 50;
 
 /** 「〇〇 への返信」の札。押すと返信先の投稿を開く */
 function ReplyContext({ event }: { event: NDKEvent }) {
@@ -444,8 +464,8 @@ const HOT_MIN = 10;
  * （反応の多い日本語圏のリレーでは、見えている行が 1 秒に何度も描き直されていた）
  */
 export function useHot(event: NDKEvent): boolean {
-  const now = useNow();
-  const young = now - (event.created_at ?? 0) <= HOT_WINDOW;
+  // 1 分ごとの時計を見ない（見えている行が 1 分ごとに全部描き直されていた）。古くなったのは、次に描き直したときにわかればよい
+  const young = nowSec() - (event.created_at ?? 0) <= HOT_WINDOW;
   return useStatsStore((st) => {
     const s = st.byId[event.id];
     return young && !!s && s.likes + s.reposts + s.replies >= HOT_MIN;
@@ -591,12 +611,12 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
     <>
       {hideReplyContext ? null : <ReplyContext event={event} />}
       {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-      <NoteMain key={event.id} event={event} collapse size={look === "marker" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
+      <NoteMain key={event.id} event={event} collapse size={look === "marker" || look === "mochi" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
       <NoteExtras event={event} />
     </>
   );
   const stats = showStats ? (
-    <View className="gap-[6px] pt-[2px]">
+    <View className={look === "mochi" ? "gap-[8px] pt-[4px]" : "gap-[6px] pt-[2px]"}>
       <Reactions event={event} />
       <NoteActions event={event} name={name} />
     </View>
@@ -620,9 +640,10 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
 
   // 左にアイコン、右に名前・本文・操作の 2 列
   const compact = look === "compact";
+  const mochi = look === "mochi";
   return (
-    <View className="flex-row" style={{ gap: compact ? 8 : GUTTER }}>
-      <AvatarLink pubkey={event.pubkey} size={compact ? 34 : AVATAR} />
+    <View className="flex-row" style={{ gap: compact ? 8 : mochi ? 11 : GUTTER }}>
+      <AvatarLink pubkey={event.pubkey} size={compact ? 34 : mochi ? MOCHI_AVATAR : AVATAR} ring={mochi} />
       <View className="flex-1" style={{ minWidth: 0, gap: compact ? 2 : 4 }}>
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />
         {look === "bubble" ? (
@@ -762,10 +783,12 @@ export const NoteRow = memo(
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
-    const now = useNow();
     const hot = useHot(event);
     const layout = usePrefs((p) => p.postLayout);
     const compact = layout === "compact";
+    // おもちのカードの中なら、押すとカードごと沈む
+    const framePress = useFramePress();
+    const radius = framePress ? MOCHI_RADIUS - 2 : 0;
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
     const showHot = hot && !repost && !focus;
@@ -781,29 +804,44 @@ export const NoteRow = memo(
         onHoverOut={hoverable ? () => setHovered(false) : undefined}
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
         onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
-        onPressIn={glows ? glow.onPressIn : undefined}
-        onPressOut={glows ? glow.onPressOut : undefined}
+        onPressIn={
+          glows
+            ? () => {
+                glow.onPressIn();
+                framePress?.onPressIn();
+              }
+            : undefined
+        }
+        onPressOut={
+          glows
+            ? () => {
+                glow.onPressOut();
+                framePress?.onPressOut();
+              }
+            : undefined
+        }
         // スクロールしはじめただけの指で、行を塗らない
         unstable_pressDelay={60}
         delayLongPress={350}
         className={`px-[16px] ${compact ? "pb-[5px] pt-[9px]" : "pb-[8px] pt-[13px]"} ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
         style={[
+          radius ? { borderRadius: radius } : null,
           showHot
             ? {
-                borderLeftWidth: 3,
-                borderLeftColor: colors.accent,
+                // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
+                ...(framePress ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
                 experimental_backgroundImage: `linear-gradient(90deg, ${colors.soft}, transparent 65%)`,
               }
             : null,
           hoverable && hovered ? { backgroundColor: colors.chip } : null,
         ]}
         accessibilityRole={pressable ? "button" : undefined}
-        accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, now)}` : undefined}
+        accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, nowSec())}` : undefined}
         accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
       >
-        {glows ? <PressGlow glow={glow.glow} /> : null}
+        {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : AVATAR + GUTTER }}>
+          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : layout === "mochi" ? MOCHI_AVATAR + 11 : AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
                 のろし中 · <HotCount id={event.id} /> 件の反応

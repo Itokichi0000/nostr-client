@@ -58,6 +58,12 @@ let feedCount = 0;
 
 type FeedFilter = Omit<NDKFilter, "limit" | "until" | "since">;
 
+/**
+ * 画面に出すときに確かめる一覧（verifyOnShow）の購読：NDK に署名を確かめさせない・確かめていないものを端末のキャッシュに入れない
+ * （NDK はキャッシュから読んだものを確かめないので、キャッシュには確かめたものだけを入れる。verifyShown.ts が確かめてから入れる）
+ */
+const lazyOpts = (lazy: boolean) => (lazy ? { skipVerification: true, dontSaveToCache: true } : {});
+
 type FeedState = {
   key: string;
   events: NDKEvent[];
@@ -129,9 +135,17 @@ export function useNoteFeed(
   relayUrls?: string[],
   /**
    * paged：時刻でさかのぼる一覧か（スレッドの返信・ブックマークのように、全部を一度に出すものは false）。limit：1 回に取る数。
-   * revision：条件の中身の目印（変わったら一覧を残したまま取り直す）
+   * revision：条件の中身の目印（変わったら一覧を残したまま取り直す）。
+   * verifyOnShow：届いた投稿の署名を NDK に全部確かめさせず、画面に出すときに確かめる（verifyShown.ts）。
+   * 使う側が、出すものを確かめる約束（NoteList は見えている行を確かめる。行を通らずに人の名前・アイコンと一緒に出すところは
+   * useVerifiedOnly を通す）。届いた投稿は端末のキャッシュにも入れない（確かめたときに入れる）
    */
-  { paged = true, limit: pageSize = PAGE, revision }: { paged?: boolean; limit?: number; revision?: string } = {},
+  {
+    paged = true,
+    limit: pageSize = PAGE,
+    revision,
+    verifyOnShow = false,
+  }: { paged?: boolean; limit?: number; revision?: string; verifyOnShow?: boolean } = {},
 ) {
   const me = useAccount((s) => s.pubkey);
   const [stored, setState] = useState<FeedState>(() => initial(key));
@@ -157,6 +171,7 @@ export function useNoteFeed(
   const meRef = useRef(me);
   const pagedRef = useRef(paged);
   const pageSizeRef = useRef(pageSize);
+  const lazyRef = useRef(verifyOnShow);
   // loadMore・setFrozen から、いまの購読の関数を使うため
   const addRef = useRef<((e: NDKEvent, older?: boolean) => void) | null>(null);
   const updateRef = useRef<((patch: Partial<FeedState>) => void) | null>(null);
@@ -236,6 +251,7 @@ export function useNoteFeed(
     meRef.current = me;
     pagedRef.current = paged;
     pageSizeRef.current = pageSize;
+    lazyRef.current = verifyOnShow;
   });
 
   // アカウントを切り替えると反応の数は数え直しになるので、表示中の投稿の分を取り直す
@@ -409,6 +425,8 @@ export function useNoteFeed(
       {
         relaySet,
         closeOnEose: false,
+        // 画面に出すときに確かめる一覧（verifyShown.ts）。確かめていないものは端末のキャッシュに入れない
+        ...lazyOpts(lazyRef.current),
         // 作り直し（引っぱって更新・つなぎ直し）では、もう出ているので端末のキャッシュを読み直さない
         // （iPhone 版のキャッシュは件数の上限なしに全部を読むので、作り直すたびに重い）
         cacheUsage: resuming ? NDKSubscriptionCacheUsage.ONLY_RELAY : cacheUsage,
@@ -513,6 +531,7 @@ export function useNoteFeed(
       {
         relaySet: relaySetRef.current,
         closeOnEose: true,
+        ...lazyOpts(lazyRef.current),
         // さかのぼるときは端末のキャッシュを読まない。iPhone 版のキャッシュは until を使わずに全部を読んでから
         // 捨てるので、下へ読むほど 1 ページが重くなっていた
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,

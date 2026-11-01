@@ -62,6 +62,9 @@ export default function TagScreen() {
   const feed = useNoteFeed(
     tag ? { kinds: [NDKKind.Text], "#t": tags, ...(author ? { authors: [author] } : {}) } : null,
     `tag:${tags.join(",")}${author ? `:${author}` : ""}`,
+    undefined,
+    // 一覧（NoteList）に出すときに確かめる
+    { verifyOnShow: true },
   );
 
   return (

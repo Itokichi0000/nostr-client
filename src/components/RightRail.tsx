@@ -11,13 +11,14 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { useBlockTip } from "@/lib/blocks";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow, useNow } from "@/lib/clock";
 import { displayName, formatNumber, snippet } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useFriendsOfFriends } from "@/nostr/discover";
 import { useMuteFilter } from "@/nostr/mute";
 import { heat, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { Avatar } from "./Avatar";
 import { useHomeDigest } from "./home/homeDigest";
 import { Icon, type IconName } from "./icons/Icon";
@@ -27,6 +28,9 @@ import { Txt } from "./Txt";
 import { useRecentOdai } from "@/nostr/oogiri";
 
 const DAY = 24 * 60 * 60;
+/** いまの話題に出す数と、そのために確かめる上位の数（偽物で減っても 5 件出せるように少し多めに） */
+const TRENDING = 5;
+const TRENDING_CHECK = 8;
 
 function Card({ title, icon, more, children }: { title: string; icon: IconName; more?: { label: string; path: string }; children: ReactNode }) {
   return (
@@ -98,7 +102,8 @@ function Stat({ icon, n }: { icon: IconName; n: number }) {
 /** いまの話題（ホームのタイムラインから） */
 function Trending() {
   const events = useHomeDigest((s) => s.events);
-  const now = useNow();
+  // 分にそろえた「いま」（描くたびに候補を作り直して、確かめ・反応の数の問い合わせをやり直さないように）
+  const now = useMinuteNow();
   const visible = useMuteFilter();
   const candidates = useMemo(() => events.filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e)), [events, now, visible]);
   // 反応の数で並べるので、この 24 時間の投稿は全部の数を聞く（ホームの一覧は、見えている行の分しか聞かない）
@@ -106,17 +111,20 @@ function Trending() {
   useEffect(() => {
     if (candidates.length > 0) watchStats(candidates.map((e) => e.id), me);
   }, [candidates, me]);
-  // 反応が届くたびに並びを作り直すと重いので、上位 5 件の id がかわったときだけ描き直す
+  // 反応が届くたびに並びを作り直すと重いので、上位の id がかわったときだけ描き直す
   const key = useStatsStore((s) =>
     candidates
       .map((e) => ({ id: e.id, score: heat(s.byId[e.id]) }))
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
+      .slice(0, TRENDING_CHECK)
       .map((x) => x.id)
       .join(","),
   );
-  const top = useMemo(() => (key ? key.split(",").map((id) => candidates.find((e) => e.id === id)).filter((e): e is NDKEvent => !!e) : []), [key, candidates]);
+  const ranked = useMemo(() => (key ? key.split(",").map((id) => candidates.find((e) => e.id === id)).filter((e): e is NDKEvent => !!e) : []), [key, candidates]);
+  // ホームの投稿は、出すときに確かめる（verifyShown.ts）。名前と一緒に出すので、上位のものだけを確かめてから出す
+  const checked = useVerifiedOnly(ranked);
+  const top = useMemo(() => checked.slice(0, TRENDING), [checked]);
   return (
     <Card title="いまの話題" icon="trending" more={{ label: "もっと見る", path: "/highlights" }}>
       {top.length === 0 ? (

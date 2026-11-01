@@ -42,9 +42,11 @@ export function ComedyStage({ id, children }: { id: string; children: ReactNode 
     Animated.timing(out, { toValue: 1, duration: CHABUDAI_MS, easing: Easing.in(Easing.quad), useNativeDriver: true }).start();
   }, [fx.flip, startFlip, reduced, out]);
 
+  // 動きの値（補間）は、ハリセン・ちゃぶ台返しが届いたあとだけ付ける（行ごとに補間の部品を作らない。部品の種類は変えないので、中身は作り直さない）
+  const live = fx.shake > startShake || fx.flip > startFlip;
   return (
     <>
-      <Animated.View style={style as Animated.WithAnimatedValue<StyleProp<ViewStyle>>}>{children}</Animated.View>
+      <Animated.View style={live ? (style as Animated.WithAnimatedValue<StyleProp<ViewStyle>>) : undefined}>{children}</Animated.View>
       {flipping ? <ChabudaiFlip /> : null}
     </>
   );
