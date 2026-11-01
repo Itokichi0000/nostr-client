@@ -29,7 +29,6 @@ import { useMuteState } from "@/nostr/mute";
 import { AccentScope } from "@/theme/ThemeProvider";
 import { useMetAt } from "@/lib/meetings";
 import { cardColorOf } from "@/lib/cardColor";
-import { CardBack, FlipCard } from "./profile/CardBack";
 import { ProfileLayout, type ProfileModel, type StatItem } from "./profile/ProfileLayouts";
 import { usePrefs } from "@/lib/prefs";
 import { profileLayoutOf, resolveProfileLayout, type ProfileLayoutId } from "@/lib/profileLayout";
@@ -47,8 +46,6 @@ import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
 import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
-// Amethyst・リスト：その人がフォローしているタグ（kind 10015）
-import { FollowedTagsCard } from "./profile/FollowedTagsCard";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
@@ -255,7 +252,6 @@ function ProfileHeader({
   onTab,
   weekly,
   events,
-  cardBack,
 }: {
   pubkey: string;
   actions?: ReactNode;
@@ -265,8 +261,6 @@ function ProfileHeader({
   weekly: number;
   /** その人の読み込んだ投稿（よく話すこと） */
   events: NDKEvent[];
-  /** true になったら名刺を裏返す（マイページの「自分の名刺も見せる」） */
-  cardBack?: boolean;
 }) {
   const me = useAccount((s) => s.pubkey);
   const profile = useProfileValue(pubkey);
@@ -314,13 +308,6 @@ function ProfileHeader({
 
   // 4 名刺の色（本人がプロフィールに書いたもの）
   const cardColor = cardColorOf(profile);
-  // 10 名刺のうら。外から「裏返して」と言われたら（マイページの「自分の名刺も見せる」）裏返す
-  const [back, setBack] = useState(!!cardBack);
-  const [askedBack, setAskedBack] = useState(cardBack);
-  if (cardBack !== askedBack) {
-    setAskedBack(cardBack);
-    if (cardBack) setBack(true);
-  }
 
   const avatar = (size: number) => (
     <Pressable
@@ -397,7 +384,7 @@ function ProfileHeader({
           <Identities pubkey={pubkey} />
         </View>
 
-        {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub・名刺のうら */}
+        {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub */}
         <View className={`mt-[10px] flex-row flex-wrap gap-[6px] ${center ? "justify-center" : ""}`}>
           {website ? (
             <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
@@ -413,7 +400,6 @@ function ProfileHeader({
           ) : null}
           {metAt ? <Chip icon="users" text={`名刺を交換した日 ${ymd(metAt)}`} /> : null}
           <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
-          <Chip icon="qr" text="名刺のうら" label="名刺を裏返して QR コードを見る" onPress={() => setBack(true)} />
         </View>
 
         {/* フォローしている人のうち、この人をフォローしている人（Instagram の「〇〇さんがフォロー中」） */}
@@ -440,7 +426,6 @@ function ProfileHeader({
     stats,
     body,
     actions,
-    flip: (front) => <FlipCard back={back} backFace={<CardBack pubkey={pubkey} mine={isMe} onClose={() => setBack(false)} />} front={front} />,
   };
 
   return (
@@ -455,7 +440,6 @@ function ProfileHeader({
           <ZabutonCard pubkey={pubkey} />
           <ProfileWishes pubkey={pubkey} />
           <RadioTaiso pubkey={pubkey} />
-          <FollowedTagsCard pubkey={pubkey} />
           <NoroshiRecord pubkey={pubkey} />
           <PinnedNotes pubkey={pubkey} />
         </View>
@@ -611,13 +595,10 @@ export function ProfileView({
   pubkey,
   actions,
   heading,
-  cardBack,
 }: {
   pubkey: string;
   actions?: ReactNode;
   heading?: ReactNode;
-  /** true で名刺を裏返して出す */
-  cardBack?: boolean;
 }) {
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
   const [tab, setTab] = useState<Tab>("notes");
@@ -638,7 +619,6 @@ export function ProfileView({
       onTab={setTab}
       weekly={weekly}
       events={feed.events}
-      cardBack={cardBack}
     />
   );
 

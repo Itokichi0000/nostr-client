@@ -22,7 +22,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { AccentScope } from "@/theme/ThemeProvider";
 
 /**
- * 名刺の交換（satsosnostr://meet/<npub>）。相手の名刺のうらの QR をスマホのカメラで読むと開く。
+ * 名刺の交換（satsosnostr://meet/<npub>）。相手の「名刺を交換」の QR（マイページの QR コード）をスマホのカメラで読むと開く。
  * 開いただけではフォローも記録もしない（知らない人のリンクで勝手にフォローしない）。押したときだけ
  */
 export default function MeetScreen() {
@@ -106,7 +106,7 @@ export default function MeetScreen() {
           {/* 会った人の御朱印がたまる（app/goshuin.tsx） */}
           {metAt ? <Button icon="pencil" label="御朱印帳を見る" onPress={() => router.push("/goshuin")} /> : null}
           <Button icon="user" label={`${name} のプロフィールを見る`} onPress={() => router.replace(`/user/${pubkey}`)} />
-          <Button icon="qr" label="自分の名刺も見せる" onPress={() => router.push({ pathname: "/profile", params: { card: "back" } })} />
+          <Button icon="qr" label="自分の名刺も見せる" onPress={() => me && router.push({ pathname: "/qr/[pubkey]", params: { pubkey: me, mode: "meet" } })} />
         </ScrollView>
       </Window>
     </ScreenFrame>

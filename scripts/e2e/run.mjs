@@ -5113,7 +5113,7 @@ test("下のメニュー：5 つのタブ（マイページで自分のプロフ
   return page;
 });
 
-test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub・のろしの記録。つながりのカード・よくもらうスタンプは出さない。名刺のうらは QR", async () => {
+test("プロフィールの名刺：真ん中の名刺に名刺の色・よく話すこと・確かめた GitHub・のろしの記録。つながりのカード・よくもらうスタンプ・名刺のうら・フォローしているタグは出さない", async () => {
   const me = user("e2e-card-me");
   const friend = user("e2e-card-friend");
   const both = user("e2e-card-both");
@@ -5143,6 +5143,8 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   // フォロー：おたがいに、どちらも both をフォロー
   await contacts(me, [friend, both]);
   await contacts(friend, [me, both]);
+  // フォローしているタグ（kind 10015）はプロフィールに出さない（2026-11-01 本人の依頼）
+  await publish(friend, { kind: 10015, content: "", tags: [["t", "followedtagx"]] });
 
   const page = await open(me);
   // GitHub の gist のまね（持ち主と本文の npub を確かめる）
@@ -5171,13 +5173,9 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   // 7 のろしの記録（よくもらうスタンプは出さない）
   if (!(await visible(page, "のろしの記録"))) throw new Error("のろしの記録が出ない");
   if (await visible(page, "よくもらうスタンプ")) throw new Error("よくもらうスタンプが残っている");
-  // 10 名刺のうら
-  await page.getByLabel("名刺を裏返して QR コードを見る").filter({ visible: true }).first().click();
-  const backShown = async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0;
-  await until(backShown, "名刺が裏返らない");
-  if ((await page.getByRole("tab", { name: "名刺を交換" }).count()) > 0) throw new Error("ほかの人の名刺のうらに、交換の QR を出している");
-  await page.getByLabel("名刺のおもてに戻す").click();
-  await until(async () => !(await backShown()), "名刺がおもてに戻らない");
+  // 名刺のうら・フォローしているタグは出さない（2026-11-01 本人の依頼）
+  if ((await page.getByLabel("名刺を裏返して QR コードを見る").count()) > 0 || (await visible(page, "名刺のうら"))) throw new Error("名刺のうらが残っている");
+  if ((await visible(page, "フォローしているタグ")) || (await visible(page, "#followedtagx"))) throw new Error("フォローしているタグが残っている");
   // 3 タグを押すと、その人のそのタグの投稿
   await page.getByLabel(/^よく話すこと #bitcoin/).first().click();
   await until(() => visible(page, "名刺の友だち の投稿"), "タグの画面が、その人の投稿にしぼられていない");
@@ -5185,7 +5183,7 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   return page;
 });
 
-test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、押したときだけフォローして会った日を残し、つながりに出る。自分の名刺のうらは交換の QR", async () => {
+test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、押したときだけフォローして会った日を残し、つながりに出る。「自分の名刺も見せる」は自分の QR の「名刺を交換」", async () => {
   const me = user("e2e-meet-me");
   const friend = user("e2e-meet-friend");
   await profile(me);
@@ -5206,11 +5204,14 @@ test("名刺を交換：交換の QR（satsosnostr://meet/…）を開くと、�
   await until(() => visible(page, "に名刺を交換しています"), "会った日が残らない");
   await page.getByRole("button", { name: /のプロフィールを見る$/ }).click();
   await until(() => visible(page, /^名刺を交換した日 /), "プロフィールに名刺を交換した日が出ない", 15_000);
-  // 自分の名刺も見せる → マイページの名刺がうらになり、交換の QR
+  // 自分の名刺も見せる → 自分の QR の画面が「名刺を交換」で開く
   await goInApp(page, `/meet/${nip19.npubEncode(friend.pk)}`);
   await page.getByRole("button", { name: "自分の名刺も見せる" }).click();
-  await until(async () => (await page.getByLabel("名刺のおもてに戻す").filter({ visible: true }).count()) > 0, "自分の名刺が裏返らない");
-  if ((await page.getByRole("tab", { name: "名刺を交換", selected: true }).count()) === 0) throw new Error("自分の名刺のうらで、交換の QR を選んでいない");
+  await until(async () => (await page.getByRole("tab", { name: "名刺を交換", selected: true }).count()) > 0, "自分の QR の画面で、名刺を交換を選んでいない");
+  // ほかの人の QR には「名刺を交換」を出さない
+  await goInApp(page, `/qr/${friend.pk}`);
+  await until(() => visible(page, "会った人"), "ほかの人の QR の画面が出ない", 15_000);
+  if ((await page.getByRole("tab", { name: "名刺を交換" }).count()) > 0) throw new Error("ほかの人の QR に、名刺を交換を出している");
   return page;
 });
 
@@ -6851,13 +6852,8 @@ test("Amethyst・リスト：Blossom サーバーの一覧（kind 10063）を読
   return page;
 });
 
-test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読み書きし、プロフィールにフォローしているタグ（kind 10015）が出る", async () => {
+test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読み書きする", async () => {
   const me = user("e2e-am-search-me");
-  const friend = user("e2e-am-search-friend");
-  await profile(friend);
-  await publish(me, { kind: 10007, created_at: now() - 300, content: "", tags: [["relay", "wss://search.e2e-am.example"]] });
-  await publish(friend, { kind: 10015, content: "", tags: [["t", "e2eamfollowtag"], ["t", "ビットコイン"]] });
-  await note(friend, "タグを見てね e2eamsearch", 30);
 
   const page = await open(me);
   await goInApp(page, "/settings?section=searchRelays");
@@ -6873,14 +6869,6 @@ test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読�
     "検索のリレーの一覧（kind 10007）を公開できない",
     20_000,
   );
-
-  await goInApp(page, `/user/${friend.pk}`);
-  await until(() => visible(page, "フォローしているタグ"), "プロフィールに、フォローしているタグのカードが出ない", 15_000);
-  await until(() => visible(page, "#e2eamfollowtag"), "フォローしているタグが出ない");
-  await page.getByText("フォローしているタグ", { exact: true }).scrollIntoViewIfNeeded();
-  await amShot(page, "followed-tags");
-  await page.getByLabel("#e2eamfollowtag の投稿を見る").click();
-  await until(() => visible(page, "#e2eamfollowtag"), "タグの画面が開かない");
   return page;
 });
 
