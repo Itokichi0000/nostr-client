@@ -765,9 +765,12 @@ test("返信すると、返信の数が 1 になる（2 にならない）", asy
   const target = await note(author, "返信してください", 60);
   const page = await open(me);
   await page.goto(`${BASE}/compose?reply=${target.id}`);
+  // 返信先の投稿が読み込めるまで待つ（読み込む前に押すと「返信先の投稿がまだ読み込めていません」で送らない）
+  await until(() => visible(page, "返信してください"), "返信先の投稿が出ない", 15_000);
   await page.locator("textarea").first().fill("返信です");
   await page.getByText("返信する").last().click();
-  await sleep(1500);
+  // 送り終わる前に画面を移ると届かないので、リレーに届くのを待つ
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "返信です"), "返信がリレーに届かない", 15_000);
   await page.goto(`${BASE}/thread/${target.id}`);
   await until(() => visible(page, "返信です"), "返信がスレッドに出ない");
   await sleep(2500);

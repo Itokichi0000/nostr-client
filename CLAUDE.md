@@ -2160,6 +2160,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - iPhone・Android で決まった値を返す hooks は、読み込むときに分ける（`useTextScale`。本文ごとに置き場を購読していた）
 - 画像 1 枚ごとに置き場を読むものは、置き場を 1 つだけ見て、同じ配列を返す（`useMyBlossomServers`）
 - 他人が書いた文字列で投げる道をふさぐ：記事の d が長すぎる（`parseArticle` は naddr にできなければ null）、書き直しの空のタグ（`isContentTag`）
+- 自動の確認「返信すると、返信の数が 1 になる」は、返信先の投稿が読み込めるのを待ってから押し、リレーに届くのを待ってから画面を移る形にした（読み込む前に押すと送らず、ときどき落ちていた）。全体の確認が途中で止まったら、残ったテスト用リレー（`ps aux | grep dev-relay`）を止めてから流し直す（残ったリレーが前の回のイベントを持ち、一覧に同じものが 2 つ 3 つ並んで落ちる）。続きだけを流すときは `npm run e2e -- --from=<名前の一部>`
 - 重さを比べるとき：前の版の Web 版を `git worktree` で作って `SOAK_DIST`、`SOAK_CPU=4` で CPU を遅くして同じ条件で比べる。前の版は本文を押しても投稿が開かないので、`SOAK_NO_THREAD=1` で投稿を開く動きを外す（外さないと、いまの版だけ返信の多いスレッドを開いて重く見える）。画面のエラーの場所は `SOAK_STACK=1` と `--maps` で、ソースマップから読む
 - **NDK のライブラリの中の入れもの（LRUCache など）を回すときは、返す形をライブラリのソースで確かめる**（`entries()` は `{ key, value }`）。NDK・リレーの聞き手（pool.on・relay の on・emit の先）の中の処理は try で包み、例外を外に出さない（`relayUse.ts` の `callSafely`、`reconnect.ts` の `guarded`）
 - 画面の操作：@ の候補は段（スレッド・最近）の人だけを照らし、名簿を探すのは最後の 1 回（`directory.ts` の `searchDirectory` は上から limit 人だけ持つ・localeCompare を使わない）。Zap のタブは受領を集めてから `verified()` と 8ms ずつの読み（`receivedZaps.ts`）。Zap リクエストの署名の結果は `zapReceipt.ts` が「id:署名」で覚える。隠れている人を選ぶ画面（`PeoplePicker`）は開いているときだけ置く。スレッドの `path` は線の上限（6）まで、たたむ数は 1 回なめて数える。DM の一覧の下書きはメモリの写しから読む（`convPrefs.ts`）。写真の全画面は、見ているページと前後 1 枚だけ画像を置く
