@@ -1,13 +1,14 @@
 // 投稿の書き直し（kind 1010、NIP の下書き「Edit short notes」。Amethyst の TextNoteModificationEvent と同じ形）。
 // 1010 は ["e", 元の投稿] と、新しい本文を持つ。書いた本人（元の投稿と同じ公開鍵）の、署名を確かめたものだけを効かせる。
 // 一覧に出た投稿の id を少しためてから、まとめて 1 つの REQ で聞く（行ごとに購読しない）
-import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKTag } from "@nostr-dev-kit/ndk";
+import { NDKEvent, NDKKind, NDKRelaySet, NDKSubscriptionCacheUsage, type NDKTag } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 
 import { normalizeMentions, NotSignedInError } from "./actions";
 import { ndk } from "./ndk";
 import { publishFast, type Delivery } from "./publishFast";
+import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 import { rideStatsQuery, statsWatching } from "./stats";
 import { AccountChangedError, withSignerTimeout } from "./signers";
@@ -127,6 +128,16 @@ function flush() {
   // 反応の数の問い合わせで聞いている（聞いた）投稿は、そこに 1010 も届くので別に聞かない
   const batch = [...queue.entries()].filter(([id, q]) => q.fresh || !statsWatching(id));
   queue.clear();
+  // スレッドの主役・履歴（fresh）は、書いた人の書き込みリレー（outbox）にも聞く。
+  // そのほか（引用・反応の数がまだ聞いていない行）は、ふだん読むリレーにだけ聞く（作者ごとの書き込みリレーに分かれて、
+  // 反応の数より多い REQ を送っていた）
+  const general = relaysFor("general");
+  const rowsRelays = general.length > 0 ? NDKRelaySet.fromRelayUrls(general, ndk) : undefined;
+  send(batch.filter(([, q]) => q.fresh), undefined);
+  send(batch.filter(([, q]) => !q.fresh), rowsRelays);
+}
+
+function send(batch: [string, { pubkey: string; fresh: boolean }][], relaySet: NDKRelaySet | undefined) {
   for (let i = 0; i < batch.length; i += CHUNK) {
     const part = batch.slice(i, i + CHUNK);
     const ids = part.map(([id]) => id);
@@ -134,7 +145,7 @@ function flush() {
     const sub = ndk.subscribe(
       // 書いた本人の 1010 だけを頼む（ほかの人の 1010 をリレーに送らせない）
       { kinds: [EDIT_KIND], "#e": ids, authors, limit: 500 },
-      { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: consider },
+      { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, relaySet, onEvent: consider },
     );
     setTimeout(() => sub.stop(), WAIT_MS);
   }
