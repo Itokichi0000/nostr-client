@@ -365,10 +365,19 @@ function fileOf(content: string, tags: string[][]): DmFile | undefined {
   };
 }
 
+/** 封筒（ギフトラップ）の署名が正しくない */
+class ForgedEnvelopeError extends Error {}
+
 async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | null> {
   const signer = ndk.signer;
   if (!signer) throw new NoSignerError("署名者がまだありません");
   if (event.kind === NDKKind.GiftWrap) {
+    // 封筒の署名は、開く前に確かめる（購読では NDK に確かめさせない。処理済みの封筒まで開くたびに全部確かめていたため。
+    // 差出人の確かめは中の封（seal）の署名で、giftUnwrap が行う）。偽物は「処理済み」にしない（同じ id の本物を読み飛ばさない）
+    if (!(await verified(event))) {
+      ndk.reportInvalidSignature(event, event.relay);
+      throw new ForgedEnvelopeError();
+    }
     // NDK のキャッシュに平文を残さないよう、キャッシュを持たない写しで開く（復号した本文はこのアプリの DM の保存先にだけ置く）
     const rumor = await giftUnwrap(new NDKEvent(undefined, event.rawEvent()), undefined, signer);
     const kind = rumor.kind ?? -1;
@@ -501,6 +510,8 @@ async function drain(owner: string) {
           processed.add(event.id);
           continue;
         }
+        // 署名の正しくない封筒：何も残さずに飛ばす（同じ id の本物が届いたら、それは読む）
+        if (e instanceof ForgedEnvelopeError) continue;
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
         // 署名アプリが返事をしない・Face ID などを断ったなら、残りも同じなので 1 件ずつ頼まずにまとめて後回しにする
@@ -806,6 +817,10 @@ function subscribeDms(owner: string) {
   const opts = {
     closeOnEose: false,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+    // 署名は開く前に確かめる（decryptOne。NIP-04 も同じ）。処理済みの封筒（開くたびに 500 通 × リレーの数が届く）は確かめない。
+    // 確かめていないものを端末のキャッシュに入れない（NDK はキャッシュから読んだものを確かめない。10-58 章）
+    skipVerification: true,
+    dontSaveToCache: true,
     onEvent: (e: NDKEvent) => enqueue(owner, e),
   };
   const giftWraps = { kinds: [NDKKind.GiftWrap], "#p": [owner], limit: 500 };
@@ -911,6 +926,9 @@ export async function loadOlderDms(): Promise<void> {
       closeOnEose: true,
       groupable: false,
       cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      // 開く前に確かめる（decryptOne）。処理済みのものは確かめない
+      skipVerification: true,
+      dontSaveToCache: true,
       onEvent: (e: NDKEvent) => {
         if (useDmStore.getState().owner !== owner) return;
         if (!processed.has(e.id) && !failed.has(e.id) && !queue.some((q) => q.id === e.id)) fresh += 1;

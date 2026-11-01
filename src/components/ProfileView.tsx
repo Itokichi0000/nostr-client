@@ -25,6 +25,7 @@ import { useStoryRings } from "@/nostr/stories";
 import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useMuteState } from "@/nostr/mute";
 import { AccentScope, useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
@@ -530,16 +531,18 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   const [viewer, setViewer] = useState<number | null>(null);
   // タブをもう一度押したら先頭へ（細かい動き）
   const listRef = useListScrollTop<FlashListRef<MediaItem>>();
+  // 写真のある投稿だけを、確かめてから並べる（行を通らずに出すので。前に確かめていないものは出さない）
+  const withImages = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text && parseContent(e.content, e.tags).some((seg) => seg.type === "image")), [feed.events]);
+  const shown = useVerifiedOnly(withImages);
   const items = useMemo(() => {
     const out: MediaItem[] = [];
-    for (const e of feed.events) {
-      if (e.kind !== NDKKind.Text) continue;
+    for (const e of shown) {
       for (const seg of parseContent(e.content, e.tags)) {
         if (seg.type === "image") out.push({ url: seg.url, meta: seg.meta, noteId: e.id });
       }
     }
     return out;
-  }, [feed.events]);
+  }, [shown]);
 
   return (
     <View className="flex-1">
@@ -612,7 +615,8 @@ export function ProfileView({
   actions?: ReactNode;
   heading?: ReactNode;
 }) {
-  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey);
+  // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
+  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });
   const [tab, setTab] = useState<Tab>("notes");
   const { muted } = useMuteState(pubkey);
   const [reveal, setReveal] = useState(false);
