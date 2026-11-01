@@ -37,6 +37,24 @@ export function myBlossomServers(): string[] {
   return blossomServersOf(useMyLists.getState().lists[NDKKind.BlossomList]);
 }
 
+const serversCache = new WeakMap<NDKEvent, string[]>();
+const NO_SERVERS: string[] = [];
+
+/**
+ * 自分の Blossom サーバーの一覧（URL だけ）。画像 1 枚ごとに呼ぶので、置き場は 1 つだけ見て、
+ * 読み取った一覧は一覧のイベントごとに 1 回だけ作る（同じ配列を返す）
+ */
+export function useMyBlossomServers(): string[] {
+  const event = useMyLists((s) => s.lists[NDKKind.BlossomList]);
+  if (!event) return NO_SERVERS;
+  let servers = serversCache.get(event);
+  if (!servers) {
+    servers = blossomServersOf(event);
+    serversCache.set(event, servers);
+  }
+  return servers;
+}
+
 /** 一覧のサーバーと、一覧があるか（設定の画面） */
 export function useBlossomList(): { servers: string[]; event: NDKEvent | undefined; ready: boolean } {
   const event = useMyLists((s) => s.lists[NDKKind.BlossomList]);

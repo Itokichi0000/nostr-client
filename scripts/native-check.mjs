@@ -234,6 +234,78 @@ check("公開のリレーかどうかを、iPhone の URL でも正しく決め�
 });
 globalThis.URL = BrowserURL;
 
+// iPhone・Android の端末のキャッシュ（NDK Mobile の SQLite）は、読み込みが JS のスレッドで同期に走る。
+// NDK の query はタグ（#e・#p）があると kind も上限も見ずにそのタグの行を全部読んでいたので、src/nostr/cache.ts が
+// 上限を付けて読む形に差し替えている。NDK Mobile を上げたら、差し替えがまだ効くか（query を書き換えられるか）を見る
+check("端末のキャッシュ（SQLite）の読み込みに上限があり、kind・書いた人・時刻で絞る", () => {
+  let sqlite;
+  try {
+    sqlite = require("node:sqlite");
+  } catch {
+    console.log("  （この Node には node:sqlite がないので飛ばします）");
+    return;
+  }
+  const db = new sqlite.DatabaseSync(":memory:");
+  db.exec("CREATE TABLE events (id TEXT PRIMARY KEY, created_at INTEGER, pubkey TEXT, event TEXT, kind INTEGER, relay TEXT); CREATE TABLE event_tags (event_id TEXT, tag TEXT, value TEXT);");
+  const hex = (n) => n.toString(16).padStart(64, "0");
+  let n = 0;
+  const add = (kind, pubkey, created_at, tags) => {
+    const id = hex(++n);
+    db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?)").run(id, created_at, pubkey, JSON.stringify({ id, kind, pubkey, created_at, tags, content: "", sig: "" }), kind, "wss://r");
+    for (const t of tags) db.prepare("INSERT INTO event_tags VALUES (?,?,?)").run(id, t[0], t[1]);
+  };
+  const A = hex(1000);
+  const target = hex(5000);
+  for (let i = 0; i < 2000; i++) add(7, A, 1000 + i, [["e", target]]);
+  for (let i = 0; i < 30; i++) add(1010, A, 5000 + i, [["e", target]]);
+  let rowsRead = 0;
+  const fakeDb = {
+    getAllSync: (sql, params) => {
+      const rows = db.prepare(sql).all(...params);
+      rowsRead += rows.length;
+      return rows;
+    },
+    execAsync: async (sql) => db.exec(sql),
+  };
+  const { matchFilter } = require(nm + "nostr-tools");
+  const stub = {
+    NDKCacheAdapterSqlite: class {
+      constructor() {
+        this.db = fakeDb;
+      }
+      initialize() {}
+      // NDK Mobile のもとの読み方（タグがあると、kind も上限も見ずにそのタグの行を全部読む）
+      query(sub) {
+        const out = [];
+        for (const f of sub.filters) {
+          const k = Object.keys(f).find((x) => x.startsWith("#"));
+          if (!k) continue;
+          const rows = this.db.getAllSync(`SELECT * FROM events INNER JOIN event_tags ON events.id = event_tags.event_id WHERE event_tags.tag = ? AND event_tags.value IN (${f[k].map(() => "?").join(",")})`, [k[1], ...f[k]]);
+          out.push(...rows.map((r) => JSON.parse(r.event)).filter((e) => matchFilter(f, e)));
+        }
+        return out;
+      }
+    },
+    foundEvents: (_sub, rows, filter) => rows.map((r) => JSON.parse(r.event)).filter((e) => !filter || matchFilter(filter, e)),
+  };
+  const key = path.join(repo, ".native-check-mobile-stub.js");
+  require.cache[key] = { id: key, filename: key, loaded: true, exports: stub };
+  const base = Module._resolveFilename;
+  Module._resolveFilename = function (request, parent, ...rest) {
+    if (request === "@nostr-dev-kit/mobile") return key;
+    return base.call(this, request, parent, ...rest);
+  };
+  const { createCacheAdapter } = require(path.join(repo, "src/nostr/cache.ts"));
+  const cache = createCacheAdapter({});
+  rowsRead = 0;
+  const edits = cache.query({ filters: [{ kinds: [1010], "#e": [target] }] });
+  assert.strictEqual(edits.length, 30, "書き直し（1010）を全部読めない");
+  assert.ok(rowsRead <= 30, `kind を SQL で絞っていない（${rowsRead} 行を読んだ）`);
+  rowsRead = 0;
+  const reactions = cache.query({ filters: [{ kinds: [7], "#e": [target] }] });
+  assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
+});
+
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);
   process.exit(1);
