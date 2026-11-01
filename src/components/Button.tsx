@@ -2,7 +2,7 @@ import { type PressableProps, type StyleProp, type ViewStyle } from "react-nativ
 
 import { useSay } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "./icons/Icon";
 import { MOTION, Squish } from "./motion";
 import { Txt } from "./Txt";
@@ -31,7 +31,7 @@ const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
 export function Button({ label, icon, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
   const say = useSay();
   const filled = variant === "primary" || variant === "selected";
@@ -55,7 +55,13 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
         borderRadius: r,
         borderBottomLeftRadius: variant === "primary" ? 8 : r,
         backgroundColor: filled ? (pressed ? colors.deep : colors.accent) : variant === "accent" ? (pressed ? withAlpha(colors.accent, 0.22) : colors.soft) : pressed ? colors.line : colors.chip,
-        boxShadow: variant === "primary" ? `0 ${pressed ? 3 : 6}px ${pressed ? 10 : 16}px ${withAlpha(colors.accent, pressed ? 0.22 : 0.3)}` : undefined,
+        // ぷっくり：下に厚み（濃いふち）を付ける（2026-11-01。ぼかした影はやめた。投稿の「もちもち」と同じ形）
+        borderBottomWidth: size === "sm" ? 2.5 : 3.5,
+        borderBottomColor: filled
+          ? mixColor(colors.accent, "#000000", 0.22)
+          : variant === "accent"
+            ? mixColor(colors.soft, colors.accent, 0.4)
+            : mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16),
       })}
       {...rest}
     >

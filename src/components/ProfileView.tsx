@@ -26,7 +26,8 @@ import { fetchStatus, useStatus } from "@/nostr/status";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useMuteState } from "@/nostr/mute";
-import { AccentScope } from "@/theme/ThemeProvider";
+import { AccentScope, useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
 import { useMetAt } from "@/lib/meetings";
 import { cardColorOf } from "@/lib/cardColor";
 import { ProfileLayout, type ProfileModel, type StatItem } from "./profile/ProfileLayouts";
@@ -79,6 +80,7 @@ export function ProfileIconButton({
   dim?: boolean;
   hint?: string;
 }) {
+  const { colors, light } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -86,8 +88,14 @@ export function ProfileIconButton({
       accessibilityHint={hint}
       onPress={onPress}
       hitSlop={4}
-      className={`h-[36px] w-[36px] items-center justify-center rounded-full border border-line ${tone === "soft" ? "bg-soft" : "bg-panel"}`}
-      style={({ pressed }) => ({ opacity: dim ? 0.45 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] })}
+      className={`h-[36px] w-[36px] items-center justify-center rounded-full ${tone === "soft" ? "bg-soft" : "bg-chip"}`}
+      // ぷっくり：下に厚み（Button と同じ形）
+      style={({ pressed }) => ({
+        borderBottomWidth: 3.5,
+        borderBottomColor: tone === "soft" ? mixColor(colors.soft, colors.accent, 0.4) : mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16),
+        opacity: dim ? 0.45 : pressed ? 0.6 : 1,
+        transform: [{ scale: pressed ? 0.94 : 1 }],
+      })}
     >
       <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
     </Pressable>
