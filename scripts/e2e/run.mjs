@@ -1860,7 +1860,8 @@ test("焚き火：フォローの 2 人が同じハッシュタグで話すと�
   await contacts(me, [a, b]);
   const page = await open(me);
   await until(() => visible(page, "#e2efire"), "焚き火が出ない", 15_000);
-  if (!(await visible(page, "2 人"))) throw new Error("焚き火の人数が出ない");
+  // 焚き火は、タグの付いた投稿の署名を確かめてから数える（verifyShown.ts。一覧の行より少しあとに付く）
+  await until(() => visible(page, "2 人"), "焚き火の人数が出ない", 10_000);
   await page.getByLabel("#e2efire、2人").click();
   await until(() => visible(page, "わたしも #e2efire"), "焚き火を押しても話題の投稿が開かない");
   return page;
@@ -9581,6 +9582,41 @@ test("バッジ：まとめの画面で、もらったものをその場で飾�
   await until(() => visible(page, "友だちの手作り"), "フォローの人が作ったバッジが出ない", 15_000);
   await until(() => visible(page, "友だちの勲章"), "フォローの人がもらったバッジが出ない", 15_000);
   if (await visible(page, "新しい名前")) throw new Error("取り消した贈りものが「さがす」に出た");
+  return page;
+});
+
+test("軽さ・署名：ホームの投稿は見えている行の分だけ署名を確かめ、さかのぼって出した偽物もそこで隠す", async () => {
+  // 前は、ホームの購読に届いた投稿（リレーごとに 50 件）を NDK が全部確かめていた（iPhone の Hermes では 1 件 10ms ほど）。
+  // いまは出すときに、見えている行とその下 5 行だけを確かめる（verifyShown.ts）
+  const me = user("e2e-lazysig-me");
+  const friend = user("e2e-lazysig-friend");
+  await profile(friend);
+  // 1 ページ（50 件）ぶん：本物 48 件と、いちばん上・下のほうに偽物を 1 つずつ（リレーを切るのは 3 つからなので、2 つにしておく）
+  for (let i = 0; i < 48; i++) await note(friend, `確かめの投稿 ${String(i).padStart(2, "0")}`, 600 + i * 60);
+  await sendRaw(forge(friend, { kind: 1, created_at: now() - 300, content: "上の偽物の投稿" }));
+  await sendRaw(forge(friend, { kind: 1, created_at: now() - 600 - 44 * 60 - 30, content: "下の偽物の投稿" }));
+  await contacts(me, [friend]);
+  const page = await open(me);
+  await until(() => visible(page, "確かめの投稿 00"), "ホームに投稿が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "上の偽物の投稿")) throw new Error("見えている偽の署名の投稿が隠れない");
+  // 重さの記録（10 秒ごと）で、確かめた数を数える。前はホームの 50 件を全部確かめていた
+  await until(async () => (await page.evaluate(() => globalThis.__noroshiSamples?.() ?? [])).length > 0, "重さの記録がとれない", 15_000);
+  const verifiedCount = async () =>
+    (await page.evaluate(() => globalThis.__noroshiSamples?.() ?? [])).reduce((n, l) => n + Number(l.match(/署名 (\d+) 件/)?.[1] ?? 0), 0);
+  const first = await verifiedCount();
+  if (process.env.E2E_TRACE) log(`      開いて 10 秒ほどで確かめた署名：${first} 件`);
+  if (first >= 35) throw new Error(`ホームに届いた投稿を全部確かめている（開いて 10 秒ほどで ${first} 件）`);
+  // 下まで読み進めると、そこで確かめて、偽物は隠す（本物は出る）
+  await page.mouse.move(195, 600);
+  for (let i = 0; i < 40 && !(await visible(page, "確かめの投稿 47")); i++) {
+    await page.mouse.wheel(0, 700);
+    await sleep(300);
+  }
+  await until(() => visible(page, "確かめの投稿 47"), "下まで読み進められない", 15_000);
+  await sleep(2500);
+  if (!(await visible(page, "確かめの投稿 44"))) throw new Error("下のほうの本物の投稿が出ない");
+  if (await visible(page, "下の偽物の投稿")) throw new Error("さかのぼって出した偽の署名の投稿が隠れない");
   return page;
 });
 

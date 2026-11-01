@@ -5,20 +5,32 @@
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { getEventHash, verifyEvent, type NostrEvent } from "nostr-tools/pure";
 
-type Job = { raw: NostrEvent; resolve: (ok: boolean) => void };
+/** done：確かめ終わった（先に回す列に移したとき、同じものが 2 つの列に入るので、あとの方は飛ばす） */
+type Job = { raw: NostrEvent; resolve: (ok: boolean) => void; done: boolean };
 
 const SLICE_MS = 8;
+/**
+ * 先に回す列：画面に出す投稿（verifyShown.ts）と、使う前に確かめるもの（verified()）。
+ * NDK が届いたものを後回しで確かめる列（queue）より先に回す。iPhone（Hermes）では 1 件 10ms ほどかかり、
+ * 後回しの列が何百とたまると、見えている投稿・押したものの確かめが、その後ろで何秒も待っていた
+ */
+const urgent: Job[] = [];
 const queue: Job[] = [];
 let scheduled = false;
+/** 待っている数（2 つの列に入ったものも 1 つに数える） */
+let waiting = 0;
 
 /** 重さの記録（diagnostics.ts）が読む数：確かめた数・かかった時間・覚えていた結果を使った数 */
 export const verifyCounters = { verified: 0, ms: 0, reused: 0 };
-export const verifyQueueLength = () => queue.length;
+export const verifyQueueLength = () => waiting;
 
 function pump() {
   const start = Date.now();
-  while (queue.length > 0 && Date.now() - start < SLICE_MS) {
-    const job = queue.shift()!;
+  while ((urgent.length > 0 || queue.length > 0) && Date.now() - start < SLICE_MS) {
+    const job = (urgent.length > 0 ? urgent : queue).shift()!;
+    if (job.done) continue;
+    job.done = true;
+    waiting -= 1;
     let ok = false;
     const t0 = performance.now();
     try {
@@ -30,8 +42,14 @@ function pump() {
     verifyCounters.ms += performance.now() - t0;
     job.resolve(ok);
   }
-  if (queue.length > 0) setTimeout(pump, 0);
+  if (urgent.length > 0 || queue.length > 0) setTimeout(pump, 0);
   else scheduled = false;
+}
+
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  setTimeout(pump, 0);
 }
 
 /**
@@ -43,6 +61,8 @@ const MAX_KNOWN = 20_000;
 const known = new Map<string, { sig: string; ok: boolean }>();
 /** 確かめている途中のもの（id と署名ごと） */
 const inflight = new Map<string, Promise<boolean>>();
+/** 確かめを待っているもの（id と署名ごと。先に回す列へ移すため） */
+const jobs = new Map<string, Job>();
 
 function remember(id: string, sig: string, ok: boolean) {
   // 本物の署名を確かめた記録は、同じ id の偽物（署名だけ壊したもの）で上書きしない
@@ -70,8 +90,11 @@ const sameContent = (raw: NostrEvent) => {
   }
 };
 
-/** NDK の signatureVerificationFunction に渡す */
-export function verifyInSlices(event: NDKEvent): Promise<boolean> {
+/**
+ * NDK の signatureVerificationFunction に渡す（NDK は event だけを渡すので、後回しの列に入る）。
+ * soon：先に回す列に入れる（画面に出す・使う前に確かめるとき）。後回しの列で待っているものも、先に回す列へ移す
+ */
+export function verifyInSlices(event: NDKEvent, soon = false): Promise<boolean> {
   const raw = event.rawEvent() as NostrEvent;
   const hit = raw.id ? known.get(raw.id) : undefined;
   if (hit && hit.sig === raw.sig) {
@@ -82,16 +105,22 @@ export function verifyInSlices(event: NDKEvent): Promise<boolean> {
   const pending = inflight.get(key);
   if (pending) {
     verifyCounters.reused += 1;
+    const waitingJob = jobs.get(key);
+    if (soon && waitingJob && !waitingJob.done) {
+      urgent.push(waitingJob);
+      schedule();
+    }
     return pending.then((ok) => ok && sameContent(raw));
   }
   const job = new Promise<boolean>((resolve) => {
-    queue.push({ raw, resolve });
-    if (!scheduled) {
-      scheduled = true;
-      setTimeout(pump, 0);
-    }
+    const j: Job = { raw, resolve, done: false };
+    jobs.set(key, j);
+    waiting += 1;
+    (soon ? urgent : queue).push(j);
+    schedule();
   }).then((ok) => {
     inflight.delete(key);
+    jobs.delete(key);
     if (raw.id && raw.sig) remember(raw.id, raw.sig, ok);
     return ok;
   });
@@ -128,7 +157,8 @@ export async function verified(event: NDKEvent): Promise<boolean> {
   // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる
   if (!sameContent(raw)) return false;
   if (event.signatureVerified === true) return true;
-  const ok = await verifyInSlices(event);
+  // 使う前の確かめは、NDK が後回しで確かめている列より先に回す
+  const ok = await verifyInSlices(event, true);
   if (!ok) markForged(event.id, event.sig);
   return ok;
 }

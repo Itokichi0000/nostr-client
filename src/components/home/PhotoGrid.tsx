@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/Placeholders";
 import { parseContent } from "@/lib/content";
 import { isHttpUrl } from "@/lib/openUrl";
 import { useMuteFilter } from "@/nostr/mute";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { STORY_TAG } from "@/nostr/stories";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
@@ -57,7 +58,7 @@ export function PhotoGrid({ feed, header }: { feed: NoteFeed; header?: React.Rea
   const cols = width >= 900 ? 4 : 3;
   // 広い画面では真ん中の列の幅（600）に収める
   const size = Math.floor((Math.min(width, 600) - (cols - 1) * 2) / cols);
-  const tiles = useMemo(() => {
+  const all = useMemo(() => {
     const out: Tile[] = [];
     for (const e of feed.events) {
       if (!visible(e)) continue;
@@ -66,6 +67,15 @@ export function PhotoGrid({ feed, header }: { feed: NoteFeed; header?: React.Rea
     }
     return out;
   }, [feed.events, visible]);
+  // ホームの投稿は、出すときに確かめる（verifyShown.ts）。写真のある投稿だけを確かめ、確かめたものだけを並べる
+  // （署名の偽物で、フォローの人の写真に知らない画像を混ぜさせない）
+  const photoPosts = useMemo(() => all.map((t) => t.event), [all]);
+  const checked = useVerifiedOnly(photoPosts);
+  const tiles = useMemo(() => {
+    if (checked.length === all.length) return all;
+    const ok = new Set(checked);
+    return all.filter((t) => ok.has(t.event));
+  }, [all, checked]);
   return (
     <FlatList
       data={tiles}

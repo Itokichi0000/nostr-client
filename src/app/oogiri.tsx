@@ -19,7 +19,8 @@ const FILTER = { kinds: [NDKKind.Text], "#t": [OOGIRI_T] };
 
 export default function OogiriScreen() {
   const canSign = useCanSign();
-  const feed = useNoteFeed(FILTER, "oogiri");
+  // 一覧（NoteList）に出すときに確かめる
+  const feed = useNoteFeed(FILTER, "oogiri", undefined, { verifyOnShow: true });
   const ask = () => (canSign ? router.push({ pathname: "/compose", params: { oogiri: "1" } }) : explainReadonly());
   return (
     <ScreenFrame>

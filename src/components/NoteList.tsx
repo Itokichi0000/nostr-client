@@ -35,6 +35,7 @@ import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { imagesOf } from "@/lib/parseCache";
 import { trimStats, watchStats } from "@/nostr/stats";
+import { verifyShown } from "@/nostr/verifyShown";
 import { onMemoryPressure } from "@/lib/memoryTrim";
 import { warmImages } from "./note/Gallery";
 // 細かい動き：フィードごとの読んでいた位置・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
@@ -80,8 +81,8 @@ onMemoryPressure((level) => {
 /** フィードを切り替えて戻ったとき、読んでいた投稿が届くのを待つ長さ（それを過ぎたら先頭から読む） */
 const RESTORE_GIVE_UP_MS = 12_000;
 
-/** fold：安全の設定でたたむわけ（たたまないときは undefined） */
-type Item = { event: NDKEvent; reposters: string[]; fold?: string[] };
+/** fold：安全の設定でたたむわけ（たたまないときは undefined）。reposts：1 行にまとめたほかのリポスト（reposters の名前の元。確かめるため） */
+type Item = { event: NDKEvent; reposters: string[]; fold?: string[]; reposts?: NDKEvent[] };
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 
@@ -104,6 +105,7 @@ function collapse(events: NDKEvent[]): Item[] {
     if (existing) {
       if (repost && isRepost(existing.event) && !existing.reposters.includes(event.pubkey)) {
         existing.reposters.push(event.pubkey);
+        (existing.reposts ??= []).push(event);
       }
       continue;
     }
@@ -309,9 +311,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const [lookAhead] = useState(() => () => {
     const ids = windowIds();
     if (ids.length > 0) watchStats(ids, meRef.current, windowAuthors());
+    const list = itemsRef.current;
+    // 署名を確かめるのは、見えている行とその下 STATS_AHEAD 行だけ（verifyShown.ts。届いた投稿を全部は確かめない一覧のため。
+    // 確かめ済みのものは何もしない）。リポストは、まとめた人の分も（名前を出すので）
+    {
+      const { first, last } = viewRef.current;
+      const end = Math.min(list.length, (last < 0 ? FIRST_ROWS : last + 1) + STATS_AHEAD);
+      const shown: NDKEvent[] = [];
+      for (let i = Math.max(0, first); i < end; i++) shown.push(list[i].event, ...(list[i].reposts ?? []));
+      verifyShown(shown);
+    }
     const { last } = viewRef.current;
     if (last < 0) return;
-    const list = itemsRef.current;
     // 「画像を押すまで読まない」なら先に読まない（通信を減らす設定）
     if (usePrefs.getState().imagesOnTap) return;
     for (let i = last + 1; i <= last + PREFETCH_AHEAD && i < list.length; i++) {

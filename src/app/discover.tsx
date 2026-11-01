@@ -68,7 +68,11 @@ export default function DiscoverScreen() {
   const [tab, setTab] = useState<Tab>("people");
   usePreloadProfiles(useMemo(() => [...list.map((s) => s.pubkey), ...list.flatMap((s) => s.via)].slice(0, 300), [list]));
   const authors = useMemo(() => list.slice(0, 100).map((s) => s.pubkey), [list]);
-  const feed = useNoteFeed(tab === "notes" && authors.length > 0 ? { kinds: [NDKKind.Text], authors } : null, `discover:${tab}`, undefined, { revision: hashList(authors) });
+  const feed = useNoteFeed(tab === "notes" && authors.length > 0 ? { kinds: [NDKKind.Text], authors } : null, `discover:${tab}`, undefined, {
+    revision: hashList(authors),
+    // 一覧（NoteList）に出すときに確かめる
+    verifyOnShow: true,
+  });
   const header = <Tabs tab={tab} setTab={setTab} count={from} />;
   return (
     <ScreenFrame>
