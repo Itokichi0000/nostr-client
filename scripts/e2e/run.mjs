@@ -9362,6 +9362,31 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
   return page;
 });
 
+test("iPhone で落ちていた道：つながらないリレーになっても、書き込みリレーの付け替えで投げない（リレーの切れた知らせの中で投げると、iPhone ではアプリごと落ちる）", async () => {
+  const me = user("e2e-deadrelay-me");
+  const friend = user("e2e-deadrelay-friend");
+  await Promise.all([profile(me), profile(friend)]);
+  // 友だちのリレー一覧（書き込みリレー）を、NDK の outbox の記録に入れる
+  await publish(friend, { kind: 10002, tags: [["r", RELAY], ["r", DEAD_RELAY, "write"]] });
+  await note(friend, "書き込みリレーの片方がつながらない人の投稿", 30);
+  await contacts(me, [friend]);
+  // 自分のリレー一覧にも、つながらないリレーを入れる（見張り番がつなぎ直し続け、3 回失敗で「つながらない」になる）
+  await publish(me, { kind: 10002, tags: [["r", RELAY], ["r", DEAD_RELAY]] });
+  const page = await open(me);
+  await until(() => visible(page, "書き込みリレーの片方がつながらない人の投稿"), "フォローの投稿が出ない", 20_000);
+  await until(
+    async () => {
+      const line = await page.evaluate(() => globalThis.__noroshiSamples?.().at(-1) ?? "");
+      return Number(/つながらない (\d+)/.exec(line)?.[1] ?? 0) >= 1;
+    },
+    "つながらないリレーにならない（3 回失敗しない）",
+    120_000,
+  );
+  await sleep(2000);
+  // 画面のエラー（page.errors）があれば、テストの終わりで失敗する（直す前は「is not iterable」が出ていた）
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;

@@ -156,7 +156,14 @@ function pruneFirstSeen(ndk: NDK) {
 }
 
 type OutboxEntry = { writeRelays?: Set<string> };
-type OutboxData = { entries?: () => Iterable<[string, OutboxEntry]>; get?: (k: string) => OutboxEntry | undefined };
+/**
+ * NDK の outboxTracker.data（typescript-lru-cache の LRUCache）。entries() が返すのは { key, value }（[key, value] ではない）。
+ * [pk, item] で分けると「is not iterable」で投げ、リレーが切れた知らせ（onDisconnect）の中なので、
+ * iPhone ではアプリごと落ちていた（10-75 で足したときの誤り。2026-11-01 に見つけた）
+ */
+type OutboxEntryPair = { key: string; value: OutboxEntry } | [string, OutboxEntry];
+type OutboxData = { entries?: () => Iterable<OutboxEntryPair>; get?: (k: string) => OutboxEntry | undefined };
+const pairOf = (e: OutboxEntryPair): [string, OutboxEntry] => (Array.isArray(e) ? e : [e.key, e.value]);
 
 /**
  * つながらないリレー（relayUse.ts）を、人の書き込みリレーの候補からしばらく外し、その人の投稿をほかの書き込みリレーから読む。
@@ -170,20 +177,37 @@ function skipDeadOutboxRelays(ndk: NDK) {
   /** 外したリレー → その人たち（戻すため） */
   const removed = new Map<string, Set<string>>();
   onRelayDeadChange((url, dead) => {
+    // リレーの接続の知らせの中から呼ばれる。ここで投げると iPhone ではアプリごと落ちるので、外に出さない
+    try {
+      onDeadChange(url, dead);
+    } catch (e) {
+      console.warn("[noroshi] つながらないリレーの付け替えに失敗", e);
+    }
+  });
+  function onDeadChange(url: string, dead: boolean) {
     if (!dead) {
       const people = removed.get(url);
       removed.delete(url);
-      for (const pk of people ?? []) data.get!(pk)?.writeRelays?.add(url);
+      for (const pk of people ?? []) data!.get!(pk)?.writeRelays?.add(url);
       return;
     }
     const people = new Set<string>();
-    for (const [pk, item] of data.entries!()) if (item.writeRelays?.delete(url)) people.add(pk);
+    for (const entry of data!.entries!()) {
+      const [pk, item] = pairOf(entry);
+      if (item?.writeRelays?.delete(url)) people.add(pk);
+    }
     if (people.size === 0) return;
     removed.set(url, people);
     // 送り先を計算し直してもらう（batchOutboxRefresh がまとめる）。すでに使っているほかのリレーにその人が入っていなければ、そこにも足す
-    for (const pk of people) tracker.emit!("user:relay-list-updated", pk);
-    setTimeout(() => coverAuthors(ndk, people, data), OUTBOX_REFRESH_MS + 500);
-  });
+    for (const pk of people) tracker!.emit!("user:relay-list-updated", pk);
+    setTimeout(() => {
+      try {
+        coverAuthors(ndk, people, data!);
+      } catch (e) {
+        console.warn("[noroshi] 書き込みリレーの付け足しに失敗", e);
+      }
+    }, OUTBOX_REFRESH_MS + 500);
+  }
 }
 
 /**
