@@ -37,7 +37,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/footprints", label: "足あと", tag: "見に来た人", icon: "footprints", desc: "プロフィールを見に来た人", color: "#ff6b8a", sign: true, badge: "footprints" },
       // Amethyst・リスト：人のリスト（NIP-51 kind 30000）
       { path: "/lists", label: "人のリスト", short: "リスト", tag: "好きな人を集める", icon: "users", desc: "好きな人を集めて、ホームのフィードにする", color: "#3d8bfd", sign: true },
-      { path: "/badges", label: "バッジ", tag: "もらう・贈る", icon: "award", desc: "もらったバッジを飾る・バッジを作って贈る", color: "#e6a800" },
+      { path: "/badges", label: "バッジ", tag: "もらう・贈る", icon: "award", desc: "もらった・作った・贈ったバッジ、さがす", color: "#e6a800" },
       { path: "/story-archive", label: "Kemuri の記録", short: "Kemuri記録", tag: "上げた・見た人", icon: "clock", desc: "上げた Kemuri（ストーリー）と、見た人", color: "#9b6cf0" },
     ],
   },
