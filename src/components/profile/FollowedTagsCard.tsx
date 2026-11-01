@@ -42,8 +42,14 @@ function useFollowedTagsOf(pubkey: string): string[] | null {
   useEffect(() => {
     if (cached(pubkey)) return;
     let alive = true;
+    // 終わりの知らせ（EOSE）と 8 秒の時計の両方から呼ばれるので、2 回目は何もしない（同じ一覧を確かめ直さない）
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const got: NDKEvent[] = [];
     const finish = async () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       let best: NDKEvent | null = null;
       for (const e of got.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)))
         if (e.pubkey === pubkey && (await verified(e))) {
@@ -64,10 +70,12 @@ function useFollowedTagsOf(pubkey: string): string[] | null {
         onEose: () => void finish(),
       },
     );
-    const timer = setTimeout(() => {
-      sub.stop();
-      void finish();
-    }, 8000);
+    // 端末のキャッシュだけで終わりの知らせが subscribe の中で先に来たときは、時計を置かない
+    if (!done)
+      timer = setTimeout(() => {
+        sub.stop();
+        void finish();
+      }, 8000);
     return () => {
       alive = false;
       clearTimeout(timer);

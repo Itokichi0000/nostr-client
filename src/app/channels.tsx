@@ -105,11 +105,14 @@ function CreateForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** 入っているチャンネルがまだないとき（毎回新しい [] を返すと、置き場から読むたびに違う値になり、描き直しが止まらない） */
+const NO_CHANNELS: string[] = [];
+
 export default function ChannelsScreen() {
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   useWatchMyChannels(me);
-  const joined = useMyChannels((s) => (s.owner === me ? s.ids : []));
+  const joined = useMyChannels((s) => (s.owner === me ? s.ids : NO_CHANNELS));
   const [tab, setTab] = useState<ChannelMode>(() => (localJoined(me).length > 0 ? "joined" : "active"));
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);

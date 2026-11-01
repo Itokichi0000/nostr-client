@@ -23,7 +23,7 @@ export function threadIndent(depth: number): number {
 }
 
 /**
- * 行の左の線。path：この返信の祖先（深さ 1 から親まで）、self：この返信。
+ * 行の左の線。path：この返信の祖先（深さ 1 から親まで。線は MAX_LINES 本までなので、その数まででよい）、self：この返信。
  * onPath：開いた投稿とその祖先（その列の線をアクセントの色にする）
  */
 export function ThreadLines({ depth, path, self, onPath }: { depth: number; path: string[]; self: string; onPath: ReadonlySet<string> }) {

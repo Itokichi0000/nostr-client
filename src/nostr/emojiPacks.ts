@@ -13,7 +13,7 @@ import { cleanName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "./account";
-import { editList, useMyLists, type CustomEmoji } from "./lists";
+import { editList, emojiSetAsked, onEmojiSet, useMyLists, type CustomEmoji } from "./lists";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
@@ -116,11 +116,16 @@ export async function rememberPack(e: NDKEvent): Promise<EmojiPack | null> {
 
 const requested = new Set<string>();
 
+// 自分の絵文字の一覧（kind 10030）が使っているパックは lists.ts が取りに行って確かめる。届いたものをここの置き場にも入れる
+// （同じパックを 2 か所で取りに行かない）
+onEmojiSet((e) => void rememberPack(e));
+
 /** パックを取りに行く（まだ取りに行っていないものだけ）。作った人ごとにまとめて 1 つの REQ にする */
 export function loadPacks(coords: string[], force = false) {
   const byAuthor = new Map<string, string[]>();
   for (const c of coords) {
-    if (!force && requested.has(c)) continue;
+    // lists.ts が取りに行っている（届いた）パックも、取りに行き直さない
+    if (!force && (requested.has(c) || emojiSetAsked(c))) continue;
     const p = parseCoord(c);
     if (!p) continue;
     requested.add(c);

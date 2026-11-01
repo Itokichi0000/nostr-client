@@ -229,28 +229,90 @@ function fold(s: string): string {
 }
 
 /**
+ * 名前で探すための形（プロフィールごとに 1 回だけ作る）。置き場は届いたプロフィールのものをそのまま持つので、
+ * 同じプロフィールなら作り直さない。前は「@」を打つたびに、置き場の全員（iPhone は起動時に端末のキャッシュの数千人）の
+ * 名前を整え直して（cleanName・fold を 3 回）いて、投稿画面が固まっていた
+ */
+type Indexed = { name: string; nip05?: string; hay: string[]; key: string };
+const indexed = new WeakMap<NDKUserProfile, Indexed | null>();
+
+function indexOf(p: NDKUserProfile): Indexed | null {
+  const hit = indexed.get(p);
+  if (hit !== undefined) return hit;
+  const name = profileName(p);
+  let ix: Indexed | null = null;
+  if (name || p.nip05) {
+    const nip05 = text(p.nip05) || undefined;
+    ix = { name, nip05, hay: [name, text(p.name), nip05 ?? ""].map(fold), key: fold(name || nip05 || "") };
+  }
+  indexed.set(p, ix);
+  return ix;
+}
+
+const foldQuery = (query: string) => fold(query.trim().replace(/^@/, ""));
+
+/** 当たり方：前方一致 3・部分一致 2・何も打っていなければ 1・当たらなければ -1 */
+function scoreOf(ix: Indexed, q: string): number {
+  if (!q) return 1;
+  if (ix.hay.some((h) => h.startsWith(q))) return 3;
+  if (ix.hay.some((h) => h.includes(q))) return 2;
+  return -1;
+}
+
+const entryOf = (pubkey: string, ix: Indexed): DirectoryEntry => ({ pubkey, name: ix.name || ix.nip05 || pubkey.slice(0, 8), nip05: ix.nip05 });
+
+type Candidate = { pubkey: string; ix: Indexed; score: number };
+const sortKey = (c: Candidate) => c.ix.key || c.pubkey.slice(0, 8);
+/** a が b より上に並ぶか（点の高い順、同じ点なら名前の順。名前は整えたものをそのまま比べる：localeCompare は Hermes で遅い） */
+function above(a: Candidate, b: Candidate): boolean {
+  if (a.score !== b.score) return a.score > b.score;
+  return sortKey(a) < sortKey(b);
+}
+/** 上から limit 人だけを、並べたまま持つ（当たった全員を並べ替えない） */
+function insertTop(top: Candidate[], c: Candidate, limit: number) {
+  let i = top.length;
+  while (i > 0 && above(c, top[i - 1])) i--;
+  if (i >= limit) return;
+  top.splice(i, 0, c);
+  if (top.length > limit) top.pop();
+}
+
+/**
  * 名簿から名前・NIP-05 で探す。先に見せたい人（フォロー中など）を priority に入れると上に並ぶ
  * 前方一致 → 部分一致の順
  */
 export function searchDirectory(query: string, priority: Set<string>, limit = 8): DirectoryEntry[] {
-  const q = fold(query.trim().replace(/^@/, ""));
+  const q = foldQuery(query);
   const profiles = useUserProfilesStore.getState().profiles;
-  const scored: { e: DirectoryEntry; score: number }[] = [];
-  for (const [pubkey, p] of profiles) {
-    const name = profileName(p);
-    if (!name && !p.nip05) continue;
-    const nip05 = text(p.nip05) || undefined;
-    const hay = [name, text(p.name), nip05 ?? ""].map(fold);
-    let score = -1;
-    if (!q) score = 1;
-    else if (hay.some((h) => h.startsWith(q))) score = 3;
-    else if (hay.some((h) => h.includes(q))) score = 2;
-    if (score < 0) continue;
-    if (priority.has(pubkey)) score += 10;
-    scored.push({ e: { pubkey, name: name || nip05 || pubkey.slice(0, 8), nip05 }, score });
+  const top: Candidate[] = [];
+  // 先に見せたい人は、当たればほかの人より必ず上（点が 10 多い）。先にその人たちだけを見て、limit 人そろえば名簿の全員は見ない
+  for (const pubkey of priority) {
+    const p = profiles.get(pubkey);
+    const ix = p ? indexOf(p) : null;
+    if (!ix) continue;
+    const score = scoreOf(ix, q);
+    if (score >= 0) insertTop(top, { pubkey, ix, score: score + 10 }, limit);
   }
-  return scored
-    .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name))
-    .slice(0, limit)
-    .map((s) => s.e);
+  if (top.length >= limit) return top.map((c) => entryOf(c.pubkey, c.ix));
+  for (const [pubkey, p] of profiles) {
+    if (priority.has(pubkey)) continue;
+    const ix = indexOf(p);
+    if (!ix) continue;
+    const score = scoreOf(ix, q);
+    if (score >= 0) insertTop(top, { pubkey, ix, score }, limit);
+  }
+  return top.map((c) => entryOf(c.pubkey, c.ix));
+}
+
+/** 決まった人たちの中から、名前・NIP-05 が当たる人だけを、渡した順に（置き場の全員は見ない。@ の候補の段に使う） */
+export function matchPeople(query: string, pubkeys: readonly string[]): DirectoryEntry[] {
+  const q = foldQuery(query);
+  const profiles = useUserProfilesStore.getState().profiles;
+  const out: DirectoryEntry[] = [];
+  for (const pubkey of pubkeys) {
+    const p = profiles.get(pubkey);
+    const ix = p ? indexOf(p) : null;
+    if (ix && scoreOf(ix, q) >= 0) out.push(entryOf(pubkey, ix));
+  }
+  return out;
 }

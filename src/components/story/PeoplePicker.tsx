@@ -1,5 +1,6 @@
 // フォローの人から何人かを選ぶ画面（上に重ねる）。けむりを「選んだ人だけ」に見せるとき（MAX_CHOSEN 人まで）、バッジを贈るときに使う。
 // 選んだ人は上にまとめて並べる
+import type { NDKUserProfile } from "@nostr-dev-kit/ndk";
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, View } from "react-native";
@@ -41,6 +42,9 @@ function Row({ pubkey, on, onPress }: { pubkey: string; on: boolean; onPress: ()
   );
 }
 
+const NO_PEOPLE: string[] = [];
+const NO_PROFILES = new Map<string, NDKUserProfile>();
+
 export function PeoplePicker({
   visible,
   initial,
@@ -77,11 +81,14 @@ export function PeoplePicker({
       setOpenedAt((n) => n + 1);
     }
   }
-  const people = useMemo(() => [...new Set([...initial, ...follows])], [initial, follows]);
-  usePreloadProfiles(visible ? people.slice(0, 300) : []);
-  const profiles = useUserProfilesStore((s) => s.profiles);
+  // 閉じているあいだは何も作らない（呼ぶ側は置いたままにすることがあり、そのたびにフォローの全員を並べ直していた）
+  const people = useMemo(() => (visible ? [...new Set([...initial, ...follows])] : NO_PEOPLE), [visible, initial, follows]);
+  usePreloadProfiles(visible ? people.slice(0, 300) : NO_PEOPLE);
+  // 名簿は開いているあいだだけ見る（閉じているあいだに名前が届いても描き直さない）
+  const profiles = useUserProfilesStore((s) => (visible ? s.profiles : NO_PROFILES));
   const set = useMemo(() => new Set(picked), [picked]);
   const shown = useMemo(() => {
+    if (!visible) return NO_PEOPLE;
     const needle = q.trim().toLowerCase();
     return people
       .filter((p) => !needle || displayName(profiles.get(p), p).toLowerCase().includes(needle) || p.startsWith(needle))
@@ -89,7 +96,7 @@ export function PeoplePicker({
       .slice(0, 300);
     // 選ぶたびに並びが動かないよう、並べ替えは開いたとき・さがしたときの選び方で決める
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, q, profiles, openedAt]);
+  }, [visible, people, q, profiles, openedAt]);
   const toggle = (pk: string) => {
     if (set.has(pk)) return setPicked(picked.filter((p) => p !== pk));
     if (picked.length >= max) return toast(`選べるのは ${max} 人までです`, "error");
