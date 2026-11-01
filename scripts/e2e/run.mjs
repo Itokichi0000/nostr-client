@@ -44,6 +44,8 @@ const SILENT_RELAY_PORT = 7786 + PORT_OFFSET;
 const SILENT_RELAY = `ws://localhost:${SILENT_RELAY_PORT}`;
 const BASE = `http://localhost:${WEB_PORT}`;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
+/** --from=名前の一部：その確認から後だけを流す（途中で止まった全体の確認の続きを流すとき） */
+const from = process.argv.find((a) => a.startsWith("--from="))?.slice(7);
 
 /** ラジオたいそう皆勤賞の公式アカウント（自動の確認だけの決まった鍵。Web 版を作るときに渡す） */
 const TAISO_OFFICIAL = (() => {
@@ -9660,7 +9662,10 @@ async function main() {
     executablePath: process.env.CHROMIUM_PATH || undefined,
   });
   let failed = 0;
+  let reached = !from;
   for (const t of tests) {
+    if (!reached && from && t.name.includes(from)) reached = true;
+    if (!reached) continue;
     if (only && !only.split("|").some((o) => t.name.includes(o))) continue;
     const started = Date.now();
     let page;
