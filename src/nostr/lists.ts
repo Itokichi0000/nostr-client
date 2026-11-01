@@ -55,13 +55,38 @@ export const useListPrefs = create<{ bookmarkPrivate: boolean; setBookmarkPrivat
   }),
 );
 
-/** リストの非公開の項目を開く（版ごとに 1 回。開けなければ、署名者ができたときにもう一度） */
+/**
+ * 署名者ごとの、開くのを断られた・時間切れになった版（イベントの id）。同じ署名者には、同じ版を自動では頼み直さない。
+ * 前は断っても privateLocked のまま、署名者の知らせ（Services の signers が変わるたび）のたびに、署名アプリ・Face ID に
+ * また頼んでいた。書き換えるとき（editListPrivate）は、押した人の操作なので今までどおり頼む。
+ * 署名者を作り直した（ログインし直した）ときは、新しい署名者なので頼み直す
+ */
+const declined = new WeakMap<object, Set<string>>();
+const MAX_DECLINED = 50;
+
+function wasDeclined(e: NDKEvent): boolean {
+  const signer = ndk.signer;
+  return !!signer && !!declined.get(signer)?.has(e.id);
+}
+
+function markDeclined(signer: object | undefined, e: NDKEvent) {
+  if (!signer || !e.id) return;
+  const set = declined.get(signer) ?? new Set<string>();
+  set.add(e.id);
+  while (set.size > MAX_DECLINED) set.delete(set.values().next().value as string);
+  declined.set(signer, set);
+}
+
+/** リストの非公開の項目を開く（版ごとに 1 回。開けなければ、署名者ができたときにもう一度。断られた版は頼み直さない） */
 async function openListPrivate(owner: string, kind: ListKind, e: NDKEvent) {
+  const signer = ndk.signer;
   try {
     const tags = await openPrivateTags(owner, e);
     if (useMyLists.getState().owner !== owner || useMyLists.getState().lists[kind]?.id !== e.id) return;
     useMyLists.setState((s) => ({ privateTags: { ...s.privateTags, [kind]: tags }, privateLocked: { ...s.privateLocked, [kind]: false } }));
   } catch (err) {
+    // 署名者がない・別の人のとき（PrivateTagsLockedError）は、署名者ができたら開く。それ以外（断られた・時間切れ・形が違う）は覚えておく
+    if (!(err instanceof PrivateTagsLockedError)) markDeclined(signer, e);
     if (useMyLists.getState().lists[kind]?.id !== e.id) return;
     useMyLists.setState((s) => ({ privateLocked: { ...s.privateLocked, [kind]: true } }));
     if (!(err instanceof PrivateTagsLockedError)) console.warn("リストの非公開の項目を開けませんでした", err instanceof Error ? err.message : err);
@@ -82,16 +107,16 @@ function takePrivate(owner: string, kind: ListKind, e: NDKEvent) {
     delete privateTags[kind];
     return { privateTags, privateLocked: { ...s.privateLocked, [kind]: true } };
   });
-  void openListPrivate(owner, kind, e);
+  if (!wasDeclined(e)) void openListPrivate(owner, kind, e);
 }
 
-// 署名者ができたら、開けていなかった非公開の項目を開く
+// 署名者ができたら、開けていなかった非公開の項目を開く（同じ署名者に断られた版は、もう頼まない）
 onPrivateTagsSigner(() => {
   const { owner, lists, privateLocked } = useMyLists.getState();
   if (!owner || signerPubkey() !== owner) return;
   for (const kind of PRIVATE_KINDS) {
     const e = lists[kind];
-    if (e && privateLocked[kind]) void openListPrivate(owner, kind, e);
+    if (e && privateLocked[kind] && !wasDeclined(e)) void openListPrivate(owner, kind, e);
   }
 });
 

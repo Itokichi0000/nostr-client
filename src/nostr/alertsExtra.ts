@@ -8,6 +8,7 @@ import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKSubscription
 
 import type { AlertItem } from "./alerts";
 import { ndk } from "./ndk";
+import { subscribeRole } from "./relayUse";
 
 const COMMENT = NDKKind.GenericReply; // 1111
 const BADGE_AWARD = 8 as NDKKind;
@@ -111,29 +112,39 @@ function loadMyPolls(owner: string): Promise<Set<string>> {
 
 /**
  * 足した種類の購読を始める。onEvent は alerts.ts の add（署名を確かめてから通知に入れる）。
- * コメントは P（スレッドの元の人）だけに自分が入ることもあるので、#p と #P の 2 つで聞く
+ * コメントは P（スレッドの元の人）だけに自分が入ることもあるので、#p と #P の 2 つで聞く。
+ * 通知の本体と同じく、ふだん読むリレー（general）にだけ聞く。書き手のない条件を NDK に任せると、「使うと決めたリレー」全部
+ * （DM 用リレー・部屋・検索など）に送り、新しくつながったリレーのたびにも広げていた（pool monitor）。
+ * 端末のキャッシュは読まない（通知の一覧は届いたものから作り直す。起動のたびに SQLite を #p で探さない）
  */
 export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) {
   stopExtraAlerts();
   const gen = generation;
   subs.push(
-    ndk.subscribe(
+    subscribeRole(
       [
         { kinds: [COMMENT, BADGE_AWARD, RSVP], "#p": [owner], limit: 150 },
         { kinds: [COMMENT], "#P": [owner], limit: 100 },
       ],
-      { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent },
+      { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, onEvent },
+      "general",
     ),
   );
   void loadMyPolls(owner).then((ids) => {
     if (gen !== generation || ids.size === 0) return;
     subs.push(
-      ndk.subscribe(
+      subscribeRole(
         { kinds: [POLL_RESPONSE], "#e": [...ids], limit: 200 },
-        { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent },
+        { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, onEvent },
+        "general",
       ),
     );
   });
+}
+
+/** 続いている購読（裏から戻ったときの追いつき：alerts.ts の catchUpAlerts） */
+export function extraAlertSubs(): readonly NDKSubscription[] {
+  return subs;
 }
 
 export function stopExtraAlerts() {

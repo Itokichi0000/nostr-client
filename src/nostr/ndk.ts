@@ -118,18 +118,67 @@ function createNdk(): NDK {
 /**
  * NDK は購読を始めるときに「新しくつながったリレーで、この購読を足すべきか」の見張りを付け、relaySet を渡した購読でも、
  * 書き手のない条件なら「使うと決めたリレー」全部（DM 用リレー・NIP-29・nsite など）へ広げていた。
- * relaySet を渡した購読には付けない（用途のリレーが増えたときは relayUse.ts の subscribeRole が足す）
+ * relaySet を渡した購読には付けない（用途のリレーが増えたときは relayUse.ts の subscribeRole が足す）。
+ *
+ * 見張りそのものも、つながったリレー 1 つごとに、続く購読（ホームのフォロー 500 人など）の送り先を全部計算し直していた
+ * （NDK の calculateRelaySetsFromFilters）。起動したとき・iPhone で裏から戻ったときは何十ものリレーが続けてつながるので、
+ * その数だけ計算をくり返して画面が引っかかっていた。つながったリレーを少しためて、購読ごとに 1 回だけ計算する
+ * （NDK の refreshRelayConnections を、新しくつながったリレーだけに効かせる。送り先ごとの条件（書き手を分けたもの）で送る）
  */
 type PoolMonitorProto = { startPoolMonitor?: (this: NDKSubscription) => void };
+/** つながったリレーをためる間 */
+const POOL_MONITOR_BATCH_MS = 800;
 {
   const proto = NDKSubscription.prototype as unknown as PoolMonitorProto;
   const original = proto.startPoolMonitor;
   if (typeof original === "function") {
     proto.startPoolMonitor = function (this: NDKSubscription) {
       if (this.relaySet && this.relaySet.relays.size > 0) return;
-      original.call(this);
+      if (typeof this.refreshRelayConnections !== "function" || typeof this.pool?.on !== "function") return original.call(this);
+      startBatchedPoolMonitor(this);
     };
   }
+}
+
+function startBatchedPoolMonitor(sub: NDKSubscription) {
+  const pending = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    timer = null;
+    const urls = [...pending];
+    pending.clear();
+    // 止めた購読（NDK の一覧から外れたもの）には何もしない
+    if (!sub.ndk.subManager.subscriptions.has(sub.internalId)) return;
+    const real = sub.relayFilters;
+    if (!real) return;
+    const fresh = new Set(urls.filter((u) => !real.has(u)));
+    if (fresh.size === 0) return;
+    // 計算し直しの結果のうち、新しくつながったリレーだけを足す（ほかのリレーへ新しくつなぎにいかない。NDK の見張りと同じ範囲）
+    const view = {
+      has: (u: string) => !fresh.has(u) || real.has(u),
+      set: (u: string, f: NDKFilter[]) => {
+        real.set(u, f);
+        return view;
+      },
+    };
+    sub.relayFilters = view as unknown as Map<string, NDKFilter[]>;
+    try {
+      sub.refreshRelayConnections();
+    } catch {
+      // 送り先の計算で失敗しても、ほかの購読・アプリは止めない（タイマーの中なので、投げると iPhone ではアプリごと落ちる）
+    } finally {
+      sub.relayFilters = real;
+    }
+  };
+  // NDK の知らせ（relay:connect）の聞き手。覚えるだけで、計算はあとでまとめて（flush は中で例外を止める）
+  const monitor = (relay: NDKRelay) => {
+    if (sub.relayFilters?.has(relay.url)) return;
+    pending.add(relay.url);
+    timer ??= setTimeout(flush, POOL_MONITOR_BATCH_MS);
+  };
+  // NDK の stop() は poolMonitor（公開されていない値）を外す
+  (sub as unknown as { poolMonitor?: (relay: NDKRelay) => void }).poolMonitor = monitor;
+  sub.pool.on("relay:connect", monitor);
 }
 
 /** 続く購読が「見たイベント」を覚えておく時間・数（それより古いものは忘れる） */
@@ -145,12 +194,17 @@ const FIRST_SEEN_SWEEP_MS = 2 * 60_000;
  */
 function pruneFirstSeen(ndk: NDK) {
   setInterval(() => {
-    const cutoff = Date.now() - FIRST_SEEN_KEEP_MS;
-    for (const sub of ndk.subManager.subscriptions.values()) {
-      if (sub.opts?.closeOnEose || sub.filters.some((f) => f.ids)) continue;
-      const seen = sub.eventFirstSeen;
-      if (!(seen instanceof Map) || seen.size <= FIRST_SEEN_MAX) continue;
-      for (const [id, at] of seen) if (at < cutoff) seen.delete(id);
+    // タイマーの中で投げると、iPhone ではアプリごと落ちる（NDK の中の形が変わっていても止めない）
+    try {
+      const cutoff = Date.now() - FIRST_SEEN_KEEP_MS;
+      for (const sub of ndk.subManager.subscriptions.values()) {
+        if (sub.opts?.closeOnEose || sub.filters.some((f) => f.ids)) continue;
+        const seen = sub.eventFirstSeen;
+        if (!(seen instanceof Map) || seen.size <= FIRST_SEEN_MAX) continue;
+        for (const [id, at] of seen) if (at < cutoff) seen.delete(id);
+      }
+    } catch {
+      // 忘れられなくても、次の回にまた試す
     }
   }, FIRST_SEEN_SWEEP_MS);
 }

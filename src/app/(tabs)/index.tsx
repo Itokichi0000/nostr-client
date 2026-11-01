@@ -1,5 +1,5 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useFollows, useSubscribe } from "@nostr-dev-kit/react";
+import { useFollows } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -30,6 +30,7 @@ import { usePrefs } from "@/lib/prefs";
 import { knownEmptyContacts } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { useFollowedTags, useJoinedCommunities } from "@/nostr/lists";
+import { useMyPeopleLists } from "@/nostr/peopleLists";
 import { TRENDING_RELAYS, useTrendingIds } from "@/nostr/trending";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 // おすすめのフィード（NIP-90 DVM。Amethyst・絵文字とフィード）
@@ -127,29 +128,21 @@ function RelayPicker() {
   );
 }
 
-/** 自分の NIP-51 人物リスト（kind 30000）。タイトルがなければ d タグを名前にする */
-function usePeopleLists(me: string | null) {
-  const { events } = useSubscribe(
-    me ? [{ kinds: [NDKKind.FollowSet], authors: [me] }] : false,
-    { closeOnEose: false },
-    [me],
+/**
+ * 自分の NIP-51 人物リスト（kind 30000）。タイトルがなければ d タグを名前にする。
+ * 読むのは Services が始めている人のリストの置き場（peopleLists.ts。署名を確かめ、消したリスト・親しい友達は除く）。
+ * 前はホームでも同じ条件（kind 30000・自分）の続く購読をもう 1 本開いていた
+ */
+function usePeopleLists() {
+  const { lists } = useMyPeopleLists();
+  return useMemo(
+    () =>
+      lists
+        .map((l) => ({ id: `list:${l.d}` as const, label: l.title, pubkeys: l.pubkeys }))
+        .filter((l) => l.pubkeys.length > 0 && l.label)
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [lists],
   );
-  return useMemo(() => {
-    const latest = new Map<string, NDKEvent>();
-    for (const e of events) {
-      const d = e.tagValue("d") ?? "";
-      const prev = latest.get(d);
-      if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) latest.set(d, e);
-    }
-    return [...latest.entries()]
-      .map(([d, e]) => ({
-        id: `list:${d}` as const,
-        label: e.tagValue("title") || e.tagValue("name") || d,
-        pubkeys: e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1]),
-      }))
-      .filter((l) => l.pubkeys.length > 0 && l.label)
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [events]);
 }
 
 const NO_EVENTS: NDKEvent[] = [];
@@ -200,7 +193,7 @@ export default function FeedScreen() {
   const showReplies = usePrefs((s) => s.showReplies);
   const homeView = usePrefs((s) => s.homeView);
   const globalRelay = usePrefs((s) => s.globalRelay);
-  const lists = usePeopleLists(me);
+  const lists = usePeopleLists();
   const followedTags = useFollowedTags();
   const joinedCommunities = useJoinedCommunities();
   // 前回見ていたフィードを覚えておく（人物リストが消えていたらフォローに戻す）

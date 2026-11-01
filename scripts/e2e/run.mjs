@@ -9362,6 +9362,73 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
   return page;
 });
 
+test("軽さ・リレー通信：認証の要る DM 用リレーがつなぎ直しても封筒を since なしで読み直さず（新しい DM は届く）、通知に足した種類（コメント・バッジ・出欠）は DM 用リレーに聞かない", async () => {
+  // 前は認証できるたびに DM 用リレーの購読を作り直し（limit 500・since なし）、iPhone で裏から戻るたびに封筒 500 通を読み直していた。
+  // 通知に足した種類（kind 1111・8・31925）は、送り先を NDK に任せて DM 用リレーにまで聞いていた
+  const url = EXTRA_RELAY(3);
+  let extra = await startRelay(portOf(url), { AUTH: "1" });
+  /** u として認証してから、認証の要るリレーに送る */
+  const sendAuthed = async (u, event) => {
+    const ws = new WebSocket(url);
+    const inbox = [];
+    ws.on("message", (d) => inbox.push(JSON.parse(String(d))));
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    const wait = async (pred) => {
+      for (let i = 0; i < 200; i++) {
+        const k = inbox.findIndex(pred);
+        if (k >= 0) return inbox.splice(k, 1)[0];
+        await sleep(25);
+      }
+      throw new Error("認証の要るリレーが返事をしない");
+    };
+    try {
+      const [, challenge] = await wait((m) => m[0] === "AUTH");
+      const auth = finalizeEvent({ kind: 22242, created_at: now(), content: "", tags: [["relay", url], ["challenge", challenge]] }, u.sk);
+      ws.send(JSON.stringify(["AUTH", auth]));
+      await wait((m) => m[0] === "OK" && m[1] === auth.id);
+      ws.send(JSON.stringify(["EVENT", event]));
+      const ok = await wait((m) => m[0] === "OK" && m[1] === event.id);
+      if (!ok[2]) throw new Error(`認証の要るリレーが受け取らない：${ok[3]}`);
+    } finally {
+      ws.close();
+    }
+  };
+  try {
+    const me = user("e2e-light-authdm-me");
+    const friend = user("e2e-light-authdm-friend");
+    await profile(friend);
+    await dmRelays(me, [url]);
+    const page = await open(me);
+    const dmReqs = async () => ((await statsAt(url)).recent ?? []).filter((r) => r.filters.some((f) => f.kinds?.includes(1059)));
+    await until(async () => (await dmReqs()).length > 0, "認証の要る DM 用リレーで、認証のあとに DM を聞かない", 20_000);
+    // 認証のあとの作り直し（5 秒に 1 回まで）が起きるなら、起きるまで待つ
+    await sleep(6000);
+    const shapes = (await statsAt(url)).shapes ?? {};
+    const extraAsked = Object.keys(shapes).filter((k) => /kinds\[1111/.test(k));
+    if (extraAsked.length > 0) throw new Error(`DM 用リレーに、通知に足した種類の REQ を送った：${extraAsked.join(" / ")}`);
+    extra.kill();
+    await sleep(1500);
+    extra = await startRelay(portOf(url), { AUTH: "1" });
+    await until(async () => (await dmReqs()).length > 0, "つなぎ直した認証の要る DM 用リレーに、認証のあと DM を聞き直さない", 30_000);
+    await sleep(8000);
+    const after = await dmReqs();
+    if (process.env.E2E_TRACE) log(`      つなぎ直したあとの DM の REQ：${JSON.stringify(after.map((r) => r.filters))}`);
+    const full = after.filter((r) => r.filters.some((f) => f.kinds?.includes(1059) && f.since === undefined));
+    if (full.length > 0) throw new Error(`つなぎ直した認証の要る DM 用リレーで、封筒を since なしで読み直した（${full.length} 個）`);
+    if (after.length > 4) throw new Error(`つなぎ直した認証の要る DM 用リレーに、DM の REQ を ${after.length} 個送った`);
+    // つなぎ直したあとに届いた DM（時刻を散らした封筒）も読める
+    await sendAuthed(friend, wrapAt(friend, me.pk, "つなぎ直した認証の要るリレーに届いた DM", now(), now() - 36 * 3600));
+    await page.getByLabel(/^DM/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "e2e-light-authdm-friend"), "つなぎ直したあとに認証の要る DM 用リレーへ届いた DM が出ない", 20_000);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 if (process.env.TOUR) {
   tests.length = 0;
