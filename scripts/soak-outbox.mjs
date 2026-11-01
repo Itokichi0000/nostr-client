@@ -216,7 +216,7 @@ async function main() {
   );
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("pageerror", (e) => errors.push(process.env.SOAK_STACK ? String(e.stack ?? e) : String(e)));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Performance.enable");
   await cdp.send("HeapProfiler.enable");
