@@ -63,10 +63,12 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
-// 自動の確認（scripts/e2e/desktop.mjs）が、Dock の数と通知を読めるようにする
+// 自動の確認（scripts/e2e/desktop.mjs）が、Dock の数と通知を読めるようにする。
+// 通知の文を覚えるのは自動の確認のときだけ（作ったアプリでは、通知の文をメモリに溜め続けない）
+const TESTING = !!testEnv("NOROSHI_USER_DATA");
 global.__noroshi = { badge: 0, notifications: [] };
 // 自動の確認では、毎回まっさらな保存先を使う
-if (testEnv("NOROSHI_USER_DATA")) app.setPath("userData", path.resolve(testEnv("NOROSHI_USER_DATA")));
+if (TESTING) app.setPath("userData", path.resolve(testEnv("NOROSHI_USER_DATA")));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -310,15 +312,27 @@ function requireEncryption() {
   }
 }
 
-// 鍵を保存したときに Touch ID が使えたら印を置く。印があるのに Touch ID を出せないとき（指紋の失敗が続いてロックされた・
-// ふたを閉じて外のモニターで使っているなど）は、確かめずに鍵を渡さない（前は、Touch ID を出せないと確かめずに渡していた）
+// 一度でも Touch ID が使えたら印を置く。印があるのに Touch ID を出せないとき（指紋の失敗が続いてロックされた・
+// ふたを閉じて外のモニターで使っているなど）は、確かめずに鍵を渡さない（前は、Touch ID を出せないと確かめずに渡していた）。
+// 前は鍵を保存したときだけ印を置いていて、ふたを閉じたまま保存すると、そのあとずっと確かめずに渡していた
 const TOUCH_ID_MARK = () => path.join(KEYS_DIR(), "touchid-required");
+let markWritten = false;
 
 function touchIdAvailable() {
-  return process.platform === "darwin" && systemPreferences.canPromptTouchID();
+  const ok = process.platform === "darwin" && systemPreferences.canPromptTouchID();
+  if (ok && !markWritten) {
+    try {
+      fs.mkdirSync(KEYS_DIR(), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(TOUCH_ID_MARK(), "1", { mode: 0o600 });
+      markWritten = true;
+    } catch {
+      // 書けなくても、次に Touch ID が使えたときにまた書く
+    }
+  }
+  return ok;
 }
 
-/** 鍵を取り出す前に Touch ID で確かめる（Touch ID のない Mac では、キーチェーンの守りだけ） */
+/** 鍵を取り出す前に Touch ID で確かめる（Touch ID を一度も使えていない Mac では、キーチェーンの守りだけ） */
 async function confirmUser(reason) {
   if (!touchIdAvailable()) {
     if (fs.existsSync(TOUCH_ID_MARK())) {
@@ -337,10 +351,11 @@ ipcMain.handle("keys:save", guarded(async (_e, pubkey, nsec) => {
   const file = keyFile(pubkey);
   await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
   await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
-  if (touchIdAvailable()) await fs.promises.writeFile(TOUCH_ID_MARK(), "1", { mode: 0o600 });
+  // Touch ID が使えるなら印を置く（touchIdAvailable の中で書く）
+  touchIdAvailable();
 }));
 
-ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
+ipcMain.handle("keys:load", guarded(async (_e, pubkey, purpose) => {
   const file = keyFile(pubkey);
   requireEncryption();
   let data;
@@ -349,7 +364,7 @@ ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
   } catch {
     throw new Error("この Mac に保存した鍵が見つかりません。もう一度ログインしてください");
   }
-  await confirmUser("Noroshi で署名する");
+  await confirmUser(purpose === "export" ? "秘密鍵を表示する" : "Noroshi で署名する");
   return safeStorage.decryptString(data);
 }));
 
@@ -543,7 +558,10 @@ ipcMain.on("notify", (e, payload) => {
   // 開く画面はアプリの中の道だけ（"/" で始まる）
   const route = typeof payload?.route === "string" && /^\/[A-Za-z0-9/_-]*$/.test(payload.route) ? payload.route : "/";
   if (!title) return;
-  global.__noroshi.notifications.push({ title, body, route });
+  if (TESTING) {
+    global.__noroshi.notifications.push({ title, body, route });
+    if (global.__noroshi.notifications.length > 100) global.__noroshi.notifications.shift();
+  }
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, silent: false });
   n.on("click", () => {
@@ -575,6 +593,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     serveApp();
+    // Touch ID が使える Mac なら、いま印を置く（鍵を保存したあとに Touch ID を使えるようになった Mac も）
+    touchIdAvailable();
     // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）。
     // このアプリの画面（app://noroshi）からの求めだけ
     const allowed = (permission, origin) =>

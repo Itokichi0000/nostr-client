@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
+import { isAndroid } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
 import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import { nsecFromWords, wordsLookValid } from "@/nostr/seedWords";
@@ -113,9 +114,12 @@ export function SeedWordsInput({ onNsec }: { onNsec: (nsec: string) => void }) {
         multiline
         autoCapitalize="none"
         autoCorrect={false}
+        spellCheck={false}
         textContentType="none"
         autoComplete="off"
         importantForAutofill="no"
+        // Android のキーボード（Gboard など）に言葉を覚えさせない（パスワードの欄と同じ扱い。iPhone は複数行のまま）
+        keyboardType={isAndroid ? "visible-password" : "default"}
       />
       <View className="flex-row flex-wrap gap-[6px]">
         <Button size="sm" icon="key" variant="accent" label={busy ? "作っています…" : "言葉から鍵を作る"} disabled={busy || !words.trim()} onPress={make} />

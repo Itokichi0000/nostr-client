@@ -373,7 +373,8 @@ let browser;
 function fakeBunker(u, { signWith } = {}) {
   const sk = generateSecretKey();
   const pk = getPublicKey(sk);
-  const b = { pk, asks: [], ws: null, secret: null };
+  // silent：受け取っても答えない頼み（署名アプリが黙っているまね）。authUrl：connect の前に承認のページ（auth_url）を求める
+  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null };
   const decrypt = (from, content) => {
     try {
       return nip44.decrypt(content, nip44.getConversationKey(sk, from));
@@ -387,10 +388,15 @@ function fakeBunker(u, { signWith } = {}) {
   };
   const answer = (from, { id, method, params }) => {
     b.asks.push({ method, params });
+    if (b.silent.has(method)) return;
     const ck = (other) => nip44.getConversationKey(u.sk, other);
     let result;
     if (method === "connect") {
       if (b.secret && params[1] !== b.secret) return b.reply(from, { id, result: "", error: "secret が違います" });
+      if (b.authUrl) {
+        b.reply(from, { id, result: "auth_url", error: b.authUrl });
+        return setTimeout(() => b.reply(from, { id, result: "ack" }), 800);
+      }
       result = "ack";
     } else if (method === "get_public_key") result = u.pk;
     else if (method === "switch_relays") result = "null";
@@ -991,6 +997,27 @@ test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパス�
   return page;
 });
 
+test("保存しない鍵（このタブだけ）の秘密鍵を控えるときは、本人を確かめられないことを伝えて、もう一度聞く", async () => {
+  const page = await openFresh();
+  await createAccount(page, "e2e-控える人（保存しない）", null);
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // 保存しない鍵は読み込み直すと消えるので、開き直さずに設定へ
+  await goInApp(page, "/settings?section=account");
+  // 「本人を確かめられません」は断る（ほかの確認には答える）
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => (page.dialogs.push(d.message()), d.message().includes("本人を確かめられません") ? d.dismiss() : d.accept()));
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(() => page.dialogs.some((d) => d.includes("本人を確かめられません")), "確かめる方法のない鍵なのに、そのことを伝えて聞き直さない");
+  await sleep(800);
+  if (page.dialogs.some((d) => /nsec1/.test(d))) throw new Error("「やめる」と答えたのに秘密鍵を出した");
+  // 「それでも表示する」と答えれば出す
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(async () => page.dialogs.some((d) => /nsec1/.test(d)), "答えても秘密鍵を出さない");
+  return page;
+});
+
 test("ウォレット（NWC）：ウォレット本人の返事だけを受け、支払いは preimage で確かめる（なりすましの「失敗」で払い直させない）", async () => {
   const me = user("e2e-nwc-me");
   const friend = user("e2e-nwc-friend");
@@ -1028,6 +1055,65 @@ test("ウォレット（NWC）：ウォレット本人の返事だけを受け�
   await page.getByRole("button", { name: "払う", exact: true }).filter({ visible: true }).last().click();
   await until(() => visible(page, /この請求書の支払いと合いません/), "請求書と合わない preimage を、払った証拠として受けた", 20_000);
   wallet.close();
+  return page;
+});
+
+test("リモート署名：ログアウトしたあと、返事を待っていた頼みを署名アプリへ送り直さない（12 秒の見張りがつなぎ直していた）", async () => {
+  const me = user("e2e-bunker-logout");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  // 署名アプリが返事をしないあいだに、投稿の署名を頼む
+  bunker.silent.add("sign_event");
+  const asked = () => bunker.asks.filter((a) => a.method === "sign_event" && String(a.params?.[0]).includes("ログアウト前の投稿")).length;
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("ログアウト前の投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => asked() === 1, "署名アプリに頼みが届かない", 10_000);
+  // 返事を待っているあいだにログアウトする（開き直さずに設定へ）
+  await goInApp(page, "/settings?section=account");
+  await page.getByRole("button", { name: "ログアウト", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "はじめての方：アカウントを作る"), "ログアウトしない", 15_000);
+  // 返事のない頼みを送り直す見張りは 12 秒。それを過ぎても、署名アプリに頼み直さない
+  await sleep(16_000);
+  if (asked() !== 1) throw new Error(`ログアウトしたあとに、署名の頼みを署名アプリへ送り直した（${asked()} 回届いた）`);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名（NIP-05）：nostr.json に書かれたリレーを確かめてつなぎ、承認のページは https のものだけ開く", async () => {
+  const me = user("e2e-nip05-bunker");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  // https でない承認のページ（開いてはいけない）
+  bunker.authUrl = "http://e2e-approve.example/approve";
+  const page = await openFresh();
+  const opened = [];
+  page.context().on("page", (p) => opened.push(p.url()));
+  const sockets = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+  await page.route("https://nip05.e2e.example/.well-known/nostr.json**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ names: { alice: bunker.pk }, nip46: { [bunker.pk]: ["ws://e2e-plain.example:7777", "javascript:alert(1)", RELAY] } }),
+    }),
+  );
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill("alice@nip05.e2e.example");
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "NIP-05（name@domain）で署名アプリにつなげない", 25_000);
+  await sleep(500);
+  if (opened.length > 0) throw new Error(`https でない承認のページを開いた：${opened.join("、")}`);
+  if (sockets.some((u) => u.includes("e2e-plain.example"))) throw new Error("nostr.json に書かれた ws:// の知らないリレーにつないだ");
+  if (!bunker.asks.some((a) => a.method === "connect")) throw new Error("署名アプリに connect を頼んでいない");
+  if (page.errors.length > 0) throw new Error(page.errors[0]);
+  bunker.close();
   return page;
 });
 
@@ -2320,6 +2406,33 @@ test("DM：相手の DM 用リレーに届かないものがあっても、1 つ
   return page;
 });
 
+test("DM：送っている途中でログアウトしても、送り終わったあとに本文を端末に書き戻さない", async () => {
+  const me = user("e2e-dmlogout-me");
+  const peer = user("e2e-dmlogout-peer");
+  await profile(peer);
+  // 相手の DM 用リレーは、返事に 5 秒かかる（そのあいだにログアウトする）
+  const slowUrl = EXTRA_RELAY(4);
+  const slow = await startRelay(portOf(slowUrl), { LATENCY: "5000" });
+  try {
+    await dmRelays(peer, [slowUrl]);
+    const page = await open(me);
+    await page.goto(`${BASE}/dm/${peer.pk}`);
+    await page.getByLabel("メッセージ", { exact: true }).fill("ログアウトの直前に送った DM");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(() => visible(page, "送信中"), "送っているあいだ「送信中」と出ない", 5000);
+    await goInApp(page, "/settings?section=account");
+    await page.getByRole("button", { name: "ログアウト", exact: true }).filter({ visible: true }).first().click();
+    await until(() => visible(page, "拡張機能でログイン"), "ログアウトしない", 15_000);
+    // 相手のリレーが受け取ったあと（5 秒）も、消した DM を端末に書き戻さない
+    await sleep(8000);
+    const leaked = await page.evaluate(() => Object.keys(localStorage).filter((k) => (localStorage.getItem(k) ?? "").includes("ログアウトの直前に送った DM")));
+    if (leaked.length > 0) throw new Error(`ログアウトしたあとに、DM の本文を端末に書き戻した（${leaked.join("、")}）`);
+    return page;
+  } finally {
+    slow.kill();
+  }
+});
+
 test("偽の署名のフォロー一覧を信じず、本物を土台にフォローする", async () => {
   const me = user("e2e-forge-me");
   const friend = user("e2e-forge-friend");
@@ -3064,6 +3177,30 @@ test("さがす：最近の検索が残り、押すともう一度さがせ、�
   await page.goto(`${BASE}/search`);
   await page.getByLabel("「のろしの言葉」を最近の検索から消す").click();
   await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
+test("さがす：秘密鍵（nsec1…）を貼っても検索リレーに聞かず、最近の検索にも残さず、欄を空にする", async () => {
+  const me = user("e2e-search-nsec");
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  const t0 = Date.now();
+  await page.getByLabel("検索する言葉").fill(nsec);
+  await until(() => visible(page, /秘密鍵（nsec1…・ncryptsec1…）が入っています/), "秘密鍵を貼っても、検索に使わないことを知らせない");
+  if (await visible(page, /の投稿$/)) throw new Error("秘密鍵をハッシュタグの候補にした");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => page.dialogs.some((d) => d.includes("秘密鍵が入っています")), "Enter を押しても止めない");
+  if (await page.getByLabel("検索する言葉").inputValue()) throw new Error("止めたあと、欄に秘密鍵が残っている");
+  await sleep(1500);
+  const sent = ((await statsAt(RELAY)).recent ?? []).filter((r) => r.at >= t0 && JSON.stringify(r.filters).includes(nsec.slice(0, 24)));
+  if (sent.length > 0) throw new Error(`秘密鍵をリレーに送った：${JSON.stringify(sent[0].filters).slice(0, 120)}`);
+  const saved = await page.evaluate(() => localStorage.getItem("noroshi.search.history") ?? "");
+  if (saved.includes("nsec1")) throw new Error("秘密鍵を最近の検索に保存した");
+  // ふつうの言葉は、いままでどおりさがせる
+  await page.getByLabel("検索する言葉").fill("のろしの言葉");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "ふつうの言葉でさがせない");
   return page;
 });
 

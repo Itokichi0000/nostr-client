@@ -3,6 +3,7 @@
 import { useNDKSessionLogout } from "@nostr-dev-kit/react";
 import { useCallback } from "react";
 
+import { clearRecordedErrors } from "@/lib/crashGuard";
 import { useDrafts } from "@/lib/drafts";
 import { forgetHashtags } from "@/lib/hashtagHistory";
 import { kv } from "@/lib/kv";
@@ -69,6 +70,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
 export async function forgetDeviceData(): Promise<void> {
   await disconnectWallet();
   clearSearchHistory();
+  // 捕まえた例外の記録（重さの記録に出すもの）
+  clearRecordedErrors();
   forgetHashtags();
   useDrafts.setState({ drafts: [] });
   try {

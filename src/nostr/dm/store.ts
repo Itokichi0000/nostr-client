@@ -1004,8 +1004,16 @@ export function stopDmSync() {
   useDmStore.setState({ owner: null, byPeer: {}, lastRead: {}, pending: 0, failed: 0, ready: false, inbox: {}, older: "idle", groups: {} });
 }
 
+/**
+ * ログアウトした回数（アカウントごと）。送っている途中にログアウトしたとき、送り終わってから端末に書き戻さないため
+ * （前は、送り終わった DM を消したあとの保存先に書き直し、ログアウトしても本文が残っていた）
+ */
+const forgetCount = new Map<string, number>();
+const forgetMark = (owner: string) => forgetCount.get(owner) ?? 0;
+
 /** ログアウト時：端末内の DM も消す */
 export function forgetDms(owner: string) {
+  forgetCount.set(owner, forgetMark(owner) + 1);
   // 会話ごとの設定（ピン留め・下書きなど）も消す
   forgetConvPrefs(owner, useDmStore.getState().owner === owner ? Object.keys(useDmStore.getState().byPeer) : []);
   // 使っていないアカウントを消すときは、いまのアカウントの受信は止めない
@@ -1556,6 +1564,9 @@ function localMessage(rumor: NDKEvent, conv: string, owner: string, text: string
 export async function sendDm(conv: string, text: string, extraTags: string[][] = [], fresh = false, extra: DmExtra = {}): Promise<void> {
   const owner = useDmStore.getState().owner;
   if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  const mark = forgetMark(owner);
+  /** 端末に保存してよいか（送っているあいだにログアウトしていない） */
+  const keep = () => forgetMark(owner) === mark;
   const members = membersOf(conv);
   if (members.length === 0) throw new Error("宛先がわかりません");
   const rumor = buildRumor(owner, conv, text, extraTags, extra, Math.floor(Date.now() / 1000));
@@ -1574,7 +1585,8 @@ export async function sendDm(conv: string, text: string, extraTags: string[][] =
     failures = new Map(recipients.map((r) => [r, reasonText(e)]));
   }
   if (useDmStore.getState().owner !== owner) {
-    if (failures.size < recipients.length) saveMessage(owner, local);
+    // アカウントを切り替えただけなら、そのアカウントの DM として残す（ログアウトしたなら残さない）
+    if (failures.size < recipients.length && keep()) saveMessage(owner, local);
     if (failures.size > 0) throw new Error([...failures.values()][0]);
     return;
   }
@@ -1584,7 +1596,7 @@ export async function sendDm(conv: string, text: string, extraTags: string[][] =
     throw new Error(message);
   }
   // 1 人にでも届いたら端末に保存する（届かなかった人には、吹き出しから送り直せる）
-  saveMessage(owner, local);
+  if (keep()) saveMessage(owner, local);
   if (failures.size > 0) {
     const names = failures.size;
     patchMessage(conv, id, {
@@ -1668,12 +1680,13 @@ export async function reactDm(conv: string, target: DmMessage, emoji: string, em
   };
   if (isGroupKey(conv)) local.members = membersOf(conv);
   addMessage(local);
+  const mark = forgetMark(owner);
   const failures = await deliver(rumor, owner, membersOf(conv), false).catch((e) => new Map([[conv, reasonText(e)]]));
   if (failures.size >= membersOf(conv).length) {
     removeMessage(conv, local.id);
     throw new Error([...failures.values()][0] ?? "送れませんでした");
   }
-  if (useDmStore.getState().owner === owner) saveMessage(owner, local);
+  if (useDmStore.getState().owner === owner && forgetMark(owner) === mark) saveMessage(owner, local);
 }
 
 // ─── あとで送る DM（予約送信・タイムカプセル） ─────────────────
@@ -1700,6 +1713,7 @@ export async function prepareScheduledDm(conv: string, text: string, at: number,
 /** 予約した DM を送る。宛先の誰かに届いたら、自分の会話に入れる。だれにも届かなければ投げる */
 export async function sendPreparedDm(owner: string, prepared: PreparedDm): Promise<void> {
   const { message, wraps } = prepared;
+  const mark = forgetMark(owner);
   const failures: string[] = [];
   let reached = 0;
   const myRelays = myInboxRelays(owner, false);
@@ -1721,6 +1735,8 @@ export async function sendPreparedDm(owner: string, prepared: PreparedDm): Promi
     }),
   );
   if (reached === 0) throw new Error(failures[0] ?? "送れませんでした");
+  // 送っているあいだにログアウトしたら、端末に書き戻さない（ログアウトで消した本文が残ってしまう）
+  if (forgetMark(owner) !== mark) return;
   saveMessage(owner, message);
   if (message.members) noteGroup(owner, message.peer, message.members, message.subject, message.createdAt);
   if (useDmStore.getState().owner === owner) addMessage(message);

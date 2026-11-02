@@ -20,6 +20,8 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { AppState, Platform } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
+import { isPrivateHost } from "@/lib/relayUrl";
+import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { connectNow, reconnectStale } from "./relayHealth";
 
 /** 署名アプリとつなぐ（承認する）のを待つ上限 */
@@ -103,6 +105,11 @@ const schemeOfContent = (content: string): "nip04" | "nip44" => (content.include
 /** rpc → その署名者（購読を作り直すため） */
 const signerOf = new WeakMap<NDKNostrRpc, NDKNip46Signer>();
 const live = new Set<NDKNip46Signer>();
+/**
+ * 使い終わった（ログアウトした・承認待ちのまま閉じた）やり取り。このあとは、つなぎ直さず・頼み直さず・新しく頼まない
+ * （前は、ログアウトのあとに 12 秒の見張りがつなぎ直して、署名・復号の頼みを署名アプリへ送り直していた）
+ */
+const dead = new WeakSet<NDKNostrRpc>();
 
 /**
  * NDK の sendRequest と同じことをして、送ったイベントを覚えておく（返事が来たら忘れる）。
@@ -116,6 +123,7 @@ async function sendRequestTracked(
   kind = 24133,
   cb?: (res: NDKRpcResponse) => void,
 ): Promise<NDKRpcResponse> {
+  if (dead.has(this)) throw new Nip46Error("ログアウトした署名アプリには頼めません");
   const rpc = rpcInner(this);
   const id = Math.random().toString(36).substring(7);
   const localUser = await rpc.signer.user();
@@ -165,7 +173,7 @@ async function sendRequestTracked(
   }
   setTimeout(() => {
     const p = map.get(id);
-    if (p && !p.resent) void revive(this, "stale");
+    if (p && !p.resent && !dead.has(this)) void revive(this, "stale");
   }, STALE_MS);
   return promise;
 }
@@ -192,7 +200,7 @@ const generation = new WeakMap<NDKNip46Signer, number>();
  */
 function listen(signer: NDKNip46Signer): Promise<void> {
   const s = inner(signer);
-  if (s.subscription) return Promise.resolve();
+  if (s.subscription || dead.has(s.rpc)) return Promise.resolve();
   const running = listening.get(signer);
   if (running) return running;
   const gen = (generation.get(signer) ?? 0) + 1;
@@ -200,9 +208,10 @@ function listen(signer: NDKNip46Signer): Promise<void> {
   const job = (async () => {
     const localUser = await signer.localSigner.user();
     const started = s.rpc.subscribe({ kinds: [24133], "#p": [localUser.pubkey] });
-    // EOSE が来たら、作った購読を覚える（作り直したあとに来た古いものは止める）
+    // EOSE が来たら、作った購読を覚える（作り直したあとに来た古いもの・使い終わったあとに来たものは止める）
     void started.then((sub) => {
-      if (generation.get(signer) === gen && !s.subscription) s.subscription = sub;
+      if (dead.has(s.rpc)) sub.stop();
+      else if (generation.get(signer) === gen && !s.subscription) s.subscription = sub;
       else if (s.subscription !== sub) sub.stop();
     });
     await Promise.race([started, new Promise((r) => setTimeout(r, LISTEN_WAIT_MS))]);
@@ -235,10 +244,12 @@ const reviving = new WeakMap<NDKNostrRpc, Promise<void>>();
  * why：stale（返事が来ない）・resume（アプリに戻った・回線が戻った）
  */
 function revive(rpc: NDKNostrRpc, why: "stale" | "resume"): Promise<void> {
+  if (dead.has(rpc)) return Promise.resolve();
   const running = reviving.get(rpc);
   if (running) return running;
   const job = (async () => {
     const signer = signerOf.get(rpc);
+    if (signer && !live.has(signer)) return;
     const pool = rpcInner(rpc).pool;
     for (const relay of pool?.relays.values() ?? []) {
       // つながっているはずなのに返事がない接続は捨てる。切れているものはすぐつなぐ
@@ -246,6 +257,8 @@ function revive(rpc: NDKNostrRpc, why: "stale" | "resume"): Promise<void> {
       else connectNow(relay);
     }
     if (signer) await relisten(signer).catch(() => {});
+    // つなぎ直しているあいだにログアウトした
+    if (dead.has(rpc)) return;
     const map = pendingOf.get(rpc);
     if (!map) return;
     const now = Date.now();
@@ -299,6 +312,7 @@ const isAuthUrl = (url: unknown): url is string => typeof url === "string" && ur
 
 /** この署名者を見張る（ログイン・起動時の作り直しのたびに呼ぶ）。onAuthUrl はログイン画面のもの */
 export function track(signer: NDKNip46Signer, onAuthUrl?: (url: string) => void) {
+  dead.delete(signer.rpc);
   signerOf.set(signer.rpc, signer);
   live.add(signer);
   if (onAuthUrl) authHandlerOf.set(signer, onAuthUrl);
@@ -315,9 +329,18 @@ export function track(signer: NDKNip46Signer, onAuthUrl?: (url: string) => void)
 
 /** 使い終わった署名者（ログアウト・承認待ちのまま閉じた） */
 export function untrack(signer: NDKNip46Signer) {
+  const rpc = signer.rpc;
   live.delete(signer);
+  dead.add(rpc);
+  // 待っている頼みごとを忘れる（あとで送り直さない）
+  for (const id of [...(pendingOf.get(rpc)?.keys() ?? [])]) forgetRequest(rpc, id);
+  pendingOf.delete(rpc);
+  signerOf.delete(rpc);
+  listening.delete(signer);
+  generation.set(signer, (generation.get(signer) ?? 0) + 1);
   signer.stop();
-  for (const relay of rpcInner(signer.rpc).pool?.relays.values() ?? []) relay.disconnect();
+  inner(signer).subscription = undefined;
+  for (const relay of rpcInner(rpc).pool?.relays.values() ?? []) relay.disconnect();
 }
 
 // ─── つなぐ ───────────────────────────────────────────────
@@ -410,6 +433,40 @@ export async function connectBunker(ndk: NDK, info: BunkerInfo, perms: string, o
     untrack(signer);
     throw e;
   }
+}
+
+/** NIP-05 の返事（nostr.json）を読む大きさの上限 */
+const NIP05_MAX_BYTES = 64 * 1024;
+
+/**
+ * name@example.com（NIP-05 で署名アプリを探す）でつなぐ。NDK に任せると、nostr.json に書かれたリレーを確かめずに使い、
+ * 承認のページ（auth_url）も確かめずに開いていたので、ここで読んで bunker:// と同じ道（connectBunker）でつなぐ。
+ * nostr.json は自分で取りに行く（https の公開の場所だけ・転送なし・大きさと時間の上限つき）
+ */
+export async function connectNip05(ndk: NDK, address: string, perms: string, onAuthUrl: (url: string) => void): Promise<NDKNip46Signer> {
+  const m = address.trim().match(/^([a-z0-9._+-]{1,64})@([a-z0-9.-]{1,253})$/i);
+  if (!m || !m[2].includes(".") || isPrivateHost(m[2])) throw new Nip46Error("name@example.com の形で入れてください");
+  const name = m[1].toLowerCase();
+  const host = m[2].toLowerCase();
+  let json: { names?: Record<string, unknown>; nip46?: Record<string, unknown> } | null = null;
+  try {
+    const res = await fetchNoRedirect(`https://${host}/.well-known/nostr.json?name=${encodeURIComponent(name)}`, { signal: timeoutSignal(10_000) });
+    const text = res.ok && Number(res.headers.get("content-length") ?? 0) <= NIP05_MAX_BYTES ? await res.text() : "";
+    if (text && text.length <= NIP05_MAX_BYTES) json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  const names = json && typeof json.names === "object" && json.names ? json.names : {};
+  const found = Object.hasOwn(names, name) ? names[name] : undefined;
+  const pubkey = typeof found === "string" ? found.toLowerCase() : "";
+  if (!HEX64.test(pubkey)) throw new Nip46Error(`${host} で ${name} の持ち主を確かめられませんでした`);
+  const table = json && typeof json.nip46 === "object" && json.nip46 ? json.nip46 : {};
+  // 書き方は 2 通り：{ "<公開鍵>": [リレー…] }（NDK・nsec.app）と { "relays": [リレー…] }（NIP-46 の署名アプリの見つけ方）
+  const urls = Object.hasOwn(table, pubkey) ? table[pubkey] : Object.hasOwn(table, "relays") ? table.relays : undefined;
+  // 書かれたリレーは、bunker:// と同じく使ってよい形のものだけ（6 つまで）
+  const relays = [...new Set((Array.isArray(urls) ? urls : []).filter((u): u is string => typeof u === "string" && isNip46Relay(u)))].slice(0, 6);
+  if (relays.length === 0) throw new Nip46Error("この NIP-05 には、署名アプリのリレー（wss://…）が書かれていません。署名アプリの bunker:// を貼り付けてください");
+  return connectBunker(ndk, { pubkey, relays }, perms, onAuthUrl);
 }
 
 /** nostrconnect:// の接続を作る（まだつながっていない）。リレーはいくつでも URI に書く */

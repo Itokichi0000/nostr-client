@@ -59,6 +59,7 @@ import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 // Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
 import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
 import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
+import { UnlockDeclinedError } from "@/nostr/keyUnlock";
 // Amethyst・細かい動き（書く）：設定の中を探す・文字の大きさ・Zap の金額の並び
 import { SettingsSearch } from "@/components/settings/SettingsSearch";
 import { TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
@@ -463,6 +464,23 @@ export default function SettingsScreen() {
 
   const keySigner = useKeySigner(me);
 
+  /**
+   * 本人を確かめる方法がない鍵（Touch ID のない Mac・保存しない鍵）を画面に出す前に、確かめられないことを伝えて聞く。
+   * 開いたままの画面をほかの人が使っていても、黙って秘密鍵が出ないように
+   */
+  const confirmUnverifiedExport = () =>
+    new Promise<boolean>((resolve) =>
+      Alert.alert(
+        "本人を確かめられません",
+        "この鍵は Touch ID・パスワードで守っていないので、表示する前に本人かどうかを確かめられません。あなた自身が操作していて、周りに人がいないときだけ表示してください。",
+        [
+          { text: "やめる", style: "cancel", onPress: () => resolve(false) },
+          { text: "それでも表示する", style: "destructive", onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      ),
+    );
+
   /** 秘密鍵（nsec）を画面に出して控えてもらう。新しく作ったアカウントの控え直しに */
   const exportKey = () =>
     Alert.alert("秘密鍵（nsec）を表示しますか？", "周りに人がいないか、画面を共有していないか確かめてください。", [
@@ -471,7 +489,7 @@ export default function SettingsScreen() {
         text: "表示する",
         onPress: async () => {
           try {
-            const nsec = await keySigner!.exportNsec();
+            const nsec = await keySigner!.exportNsec(confirmUnverifiedExport);
             Alert.alert("秘密鍵（nsec）", `${nsec}\n\n誰にも見せないでください。`, [
               { text: "閉じる", style: "cancel" },
               {
@@ -483,6 +501,8 @@ export default function SettingsScreen() {
               },
             ]);
           } catch (e) {
+            // 自分で「やめる」と答えたときは、知らせない
+            if (e instanceof UnlockDeclinedError) return;
             Alert.alert("取り出せませんでした", e instanceof Error ? e.message : String(e));
           }
         },

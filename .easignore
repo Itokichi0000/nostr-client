@@ -29,3 +29,6 @@ yarn-error.*
 .soak-outbox-dist/
 desktop/
 server/
+# nsyte の作業ファイル（署名者の情報など）と、作業用の写し
+site/.nsite/
+.claude/worktrees/

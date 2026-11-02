@@ -332,6 +332,8 @@ check("端末のキャッシュ（SQLite）の読み込みに上限があり、k
   assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
 });
 
+// ─── 鍵・本人の確かめ・記録（iPhone・Android のもの） ─────────────────
+// expo-secure-store（Keychain・Keystore）と端末の小さな保存場所をまねて、iPhone・Android の作りのファイルを読む
 async function checkAsync(name, fn) {
   try {
     await fn();
@@ -494,6 +496,114 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
   assert.strictEqual(startupLud16(), "real@example.com", "キャッシュから読んで確かめた本物の行に、印を付けていない");
   assert.deepStrictEqual(reported, [legacy.id], "本物を偽物として扱った");
 });
+{
+  /** Keychain のまね。fail：読むと投げる（Face ID の失敗が続いて止まっている・断った）。waits：読むのを待たせる（Face ID の画面が出ているあいだ） */
+  const keychain = { canUse: true, items: new Map(), fail: null, waits: new Map() };
+  const kvMap = new Map();
+  const stubs = {
+    "expo-secure-store": {
+      __esModule: true,
+      WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+      canUseBiometricAuthentication: () => keychain.canUse,
+      getItemAsync: async (key) => {
+        if (keychain.fail) throw keychain.fail;
+        const wait = keychain.waits.get(key);
+        if (wait) await wait;
+        return keychain.items.get(key) ?? null;
+      },
+      setItemAsync: async (key, value) => void keychain.items.set(key, value),
+      deleteItemAsync: async (key) => void keychain.items.delete(key),
+    },
+    "expo-sqlite/kv-store": {
+      __esModule: true,
+      default: { getItemSync: (k) => kvMap.get(k) ?? null, setItemSync: (k, v) => void kvMap.set(k, String(v)), removeItemSync: (k) => void kvMap.delete(k) },
+    },
+  };
+  for (const [name, exports] of Object.entries(stubs)) {
+    const key = path.join(repo, `.native-check-${name.replace(/\W/g, "-")}.js`);
+    require.cache[key] = { id: key, filename: key, loaded: true, exports };
+    stubs[name] = key;
+  }
+  // 設定（prefs）は、署名者が見る「開いたときに 1 回だけ」だけをまねる
+  const prefsFile = path.join(repo, "src/lib/prefs.ts");
+  require.cache[prefsFile] = { id: prefsFile, filename: prefsFile, loaded: true, exports: { usePrefs: { getState: () => ({ unlockOnce: true }) } } };
+  const base = Module._resolveFilename;
+  Module._resolveFilename = function (request, parent, ...rest) {
+    if (Object.hasOwn(stubs, request)) return stubs[request];
+    return base.call(this, request, parent, ...rest);
+  };
+  const { generateSecretKey, getPublicKey, nip19 } = require(nm + "nostr-tools");
+  const { bytesToHex } = require(nm + "@noble/hashes/utils.js");
+
+  await checkAsync("プライバシーロック：Face ID の失敗が続いて止まっているあいだは、確かめずに開かない・切れない", async () => {
+    const lock = require(path.join(repo, "src/lib/privacyLock.ts"));
+    const PROBE = "noroshi.privacyLock.probe";
+    keychain.items.set(PROBE, "1");
+    lock.usePrivacyLock.setState({ mode: "app", afterSec: 60 });
+    lock.useLockRuntime.setState({ locked: true, covered: false, authing: false, failed: null });
+    // 5 回まちがえると、端末は「Face ID は使えない」と答え、守った項目も読めなくなる
+    keychain.canUse = false;
+    keychain.fail = new Error("Biometry is locked out");
+    assert.strictEqual(await lock.unlockPrivacy("app"), false, "止まっているあいだに、確かめずに開いた");
+    assert.strictEqual(lock.useLockRuntime.getState().locked, true, "止まっているあいだに、ロックが外れた");
+    assert.ok(await lock.changeLock({ mode: "off" }), "止まっているあいだに、確かめずにロックを切れた");
+    assert.strictEqual(lock.usePrivacyLock.getState().mode, "app", "止まっているあいだに、ロックの設定が変わった");
+    // Face ID を本当に切った（項目が消えた。切るには端末のパスコードが要る）ときは、開けなくならないよう外す
+    keychain.fail = null;
+    keychain.items.delete(PROBE);
+    assert.strictEqual(await lock.unlockPrivacy("app"), true, "Face ID を切った端末で開けなくなった");
+    keychain.canUse = true;
+  });
+
+  await checkAsync("アプリ内保存の鍵：Face ID の画面が出ているあいだにログアウトしたら、そのあと鍵を持たない", async () => {
+    keychain.canUse = true;
+    keychain.fail = null;
+    const { NDKBiometricKeySigner } = require(path.join(repo, "src/nostr/biometricSigner.ts"));
+    const sk = generateSecretKey();
+    const pubkey = getPublicKey(sk);
+    keychain.items.set(`nsec.${pubkey}`, bytesToHex(sk));
+    const signer = await NDKBiometricKeySigner.fromPayload(JSON.stringify({ type: "sats-os-biometric", payload: pubkey }));
+    let answer;
+    keychain.waits.set(`nsec.${pubkey}`, new Promise((r) => (answer = r)));
+    const signing = signer.sign({ kind: 1, content: "x", tags: [], created_at: 1, pubkey }).then(
+      () => "signed",
+      () => "refused",
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    await NDKBiometricKeySigner.forget(pubkey);
+    // ログアウトのあとに Face ID が通った
+    keychain.items.set(`nsec.${pubkey}`, bytesToHex(sk));
+    answer();
+    assert.strictEqual(await signing, "refused", "ログアウトのあとに終わった Face ID の結果で署名した");
+    assert.strictEqual(signer.ready, false, "ログアウトのあとも鍵を持っている");
+    keychain.waits.clear();
+  });
+
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const hex = bytesToHex(generateSecretKey());
+
+  check("最近の検索に、秘密鍵（nsec1…）を残さない", () => {
+    const history = require(path.join(repo, "src/lib/searchHistory.ts"));
+    history.rememberSearch(nsec);
+    history.rememberSearch(`nostr:${nsec}`);
+    history.rememberSearch("ふつうの言葉");
+    const items = history.useSearchHistory.getState().items;
+    assert.ok(!items.some((x) => x.includes("nsec1")), "秘密鍵を最近の検索に残した");
+    assert.ok(items.includes("ふつうの言葉"), "ふつうの言葉を残さない");
+    assert.ok(![...kvMap.values()].some((v) => v.includes(nsec)), "秘密鍵を端末に保存した");
+  });
+
+  check("捕まえた例外の記録（重さの記録に出すもの）に、秘密鍵・接続文字列の合言葉を残さない", () => {
+    const crash = require(path.join(repo, "src/lib/crashGuard.native.ts"));
+    crash.clearRecordedErrors();
+    crash.recordError(new Error(`bad ${nsec} bunker://${hex}?relay=wss%3A%2F%2Fr.example&secret=hunter2hunter2 nostr+walletconnect://${hex}?relay=wss://w.example&secret=${hex} key ${hex}`));
+    const text = JSON.stringify(crash.recentErrors());
+    for (const leak of [nsec.slice(5, 20), "hunter2", hex.slice(0, 16)]) assert.ok(!text.includes(leak), `記録に秘密が残っている（${leak}）：${text}`);
+    assert.ok(text.includes("nsec1…"), "伏せたことがわからない");
+    crash.clearRecordedErrors();
+    assert.strictEqual(crash.recentErrors().length, 0);
+  });
+}
 
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);

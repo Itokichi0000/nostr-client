@@ -8,7 +8,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { isPrompting } from "@/nostr/keyUnlock";
 import { kv } from "./kv";
-import { authenticate, lockSupport, setupLock, teardownLock, unlockWhenUnsupported, type LockReason } from "./privacyAuth";
+import { authenticate, lockSupport, probeWhenUnsupported, setupLock, teardownLock, unavailableNow, type LockReason } from "./privacyAuth";
 
 export type LockMode = "off" | "app" | "dm";
 
@@ -68,12 +68,14 @@ export async function unlockPrivacy(reason: LockReason): Promise<boolean> {
   useLockRuntime.setState({ authing: true, failed: null });
   const support = await lockSupport();
   if (!support.ok) {
-    // iPhone・Android：Face ID・パスコードを切った端末（切るには端末のパスコードが要る）。開けなくならないよう外す
-    if (unlockWhenUnsupported) {
-      useLockRuntime.setState({ authing: false, locked: false, covered: false });
+    // 「使えない」でも、すぐには外さない。Face ID の失敗が続いて止まっているあいだも「使えない」になる。
+    // 置いた項目が消えていたとき（Face ID・パスコードを切った。端末のパスコードが要る）だけ、開けなくならないよう外す
+    const probe = await probeWhenUnsupported(reason);
+    if (probe !== "failed") {
+      useLockRuntime.setState({ authing: false, locked: false, covered: false, failed: null });
       return true;
     }
-    useLockRuntime.setState({ authing: false, failed: support.reason });
+    useLockRuntime.setState({ authing: false, failed: unavailableNow ?? support.reason });
     return false;
   }
   const ok = await authenticate(reason);
@@ -99,9 +101,9 @@ export async function changeLock(next: Partial<Prefs>): Promise<string | null> {
     if (!support.ok) return support.reason;
     if (!(await setupLock())) return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
   } else if (!support.ok) {
-    // Mac で Touch ID を出せないとき（ふたを閉じているなど）は変えさせない（だれでも切れてしまう）。
-    // iPhone・Android で Face ID・パスコードを切った端末は、切るのに端末のパスコードが要ったので変えてよい
-    if (!unlockWhenUnsupported) return support.reason;
+    // 確かめずには変えない（Face ID の失敗が続いて止まっているときに、ほかの人が切れないように。Mac のふたを閉じているときも）。
+    // iPhone・Android で Face ID・パスコードを切った端末（置いた項目が消える）は、切るのに端末のパスコードが要ったので変えてよい
+    if ((await probeWhenUnsupported("setup")) === "failed") return unavailableNow ?? support.reason;
   } else if (!(await authenticate("setup"))) {
     return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
   }
