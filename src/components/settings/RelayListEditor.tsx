@@ -8,7 +8,7 @@ import type { RelayMarker } from "@/nostr/actions";
 import { silentRelays } from "@/nostr/relayHealth";
 import { Button } from "../Button";
 import { TextField } from "../TextField";
-import { isRelayUrl, Note, RelayRow, useIsConnected } from "./parts";
+import { Block, ButtonRow, Footnote, isRelayUrl, RelayRow, Row, useIsConnected } from "./parts";
 
 export type EditableRelay = { url: string; marker: RelayMarker };
 
@@ -16,8 +16,8 @@ const NEXT: Record<RelayMarker, RelayMarker> = { both: "read", read: "write", wr
 const LABEL: Record<RelayMarker, string> = { both: "read+write", read: "read", write: "write" };
 
 /**
- * 公開イベントになっているリレー一覧（NIP-65 / kind 10050）の編集。
- * 手元で直してから「公開」を押すと、署名して送る
+ * 公開イベントになっているリレー一覧（NIP-65 / kind 10050 / kind 10007）の編集。
+ * 手元で直してから「公開」を押すと、署名して送る。設定のカード（Card）の中に置く（行を並べるだけで、外の枠は持たない）
  */
 export function RelayListEditor({
   initial,
@@ -89,18 +89,22 @@ export function RelayListEditor({
       : send();
 
   return (
-    <View className="gap-[8px]">
-      {draft.length === 0 ? <Note>リレーが登録されていません。</Note> : null}
+    <>
       {suggested && edited === null ? (
-        <Note tone="accent">{suggestedText ?? "まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。"}</Note>
+        <Block className="bg-soft">
+          <Footnote tone="accent">{suggestedText ?? "まだ公開していません。おすすめのリレーを入れてあります。「署名して公開」を押すと、相手がここへ DM を送れるようになります。"}</Footnote>
+        </Block>
       ) : null}
       {silent.length > 0 && edited === null ? (
         // 1 週間つながっていないリレー（なくなったリレーが残っていると、そこへ送られたものが届かない）
-        <Note tone="hot">
-          {silent.map((u) => u.replace(/^wss?:\/\//, "").replace(/\/$/, "")).join("、")} に 1 週間つながっていません。
-          {canSign ? "なくなったリレーなら、外して公開し直すと、相手から届きやすくなります。" : ""}
-        </Note>
+        <Block>
+          <Footnote tone="hot">
+            {silent.map((u) => u.replace(/^wss?:\/\//, "").replace(/\/$/, "")).join("、")} に 1 週間つながっていません。
+            {canSign ? "なくなったリレーなら、外して公開し直すと、相手から届きやすくなります。" : ""}
+          </Footnote>
+        </Block>
       ) : null}
+      {draft.length === 0 ? <Row label="リレーが登録されていません" tone="sub" /> : null}
       {draft.map((r, i) => (
         <RelayRow
           key={r.url}
@@ -112,32 +116,33 @@ export function RelayListEditor({
         />
       ))}
       {canSign ? (
-        <>
-          <TextField
-            value={input}
-            onChangeText={setInput}
-            placeholder="wss://relay.example"
-            accessibilityLabel="追加するリレーの URL"
-            keyboardType="url"
-            returnKeyType="done"
-            onSubmitEditing={add}
-          />
-          {error ? <Note tone="hot">{error}</Note> : null}
-          <View className="flex-row flex-wrap gap-[6px]">
-            <Button label="＋ 追加" onPress={add} />
-            {missing.length > 0 ? (
-              <Button
-                label="おすすめを入れる"
-                onPress={() => change([...draft, ...missing.map((url) => ({ url, marker: "both" as const }))])}
+        <Block>
+          <View className="flex-row items-center gap-[8px]">
+            <View className="min-w-0 flex-1">
+              <TextField
+                value={input}
+                onChangeText={setInput}
+                placeholder="wss://relay.example"
+                accessibilityLabel="追加するリレーの URL"
+                keyboardType="url"
+                returnKeyType="done"
+                onSubmitEditing={add}
               />
-            ) : null}
-            <Button label={busy ? "公開中…" : "署名して公開"} variant="accent" disabled={!dirty || busy} onPress={publish} />
-            {edited !== null ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
+            </View>
+            <Button label="＋ 追加" variant="accent" onPress={add} />
           </View>
-        </>
+          {error ? <Footnote tone="hot">{error}</Footnote> : null}
+          <ButtonRow>
+            <Button label={busy ? "公開中…" : "署名して公開"} variant="primary" disabled={!dirty || busy} onPress={publish} />
+            {missing.length > 0 ? <Button label="おすすめを入れる" onPress={() => change([...draft, ...missing.map((url) => ({ url, marker: "both" as const }))])} /> : null}
+            {edited !== null ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
+          </ButtonRow>
+        </Block>
       ) : (
-        <Note>編集には署名方式でのログインが必要です。</Note>
+        <Block>
+          <Footnote>編集には署名方式でのログインが必要です。</Footnote>
+        </Block>
       )}
-    </View>
+    </>
   );
 }

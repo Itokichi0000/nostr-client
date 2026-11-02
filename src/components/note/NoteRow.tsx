@@ -14,22 +14,24 @@ import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
-import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
+import { ACTION_COLORS, isDesignId, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { mixColor, withAlpha } from "@/theme/themes";
-import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
+import { myLabels, useNoteStats, watchStats } from "@/nostr/stats";
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
 import { FxOnce } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
-import { Txt } from "../Txt";
-import { ActionFace, fillsWhenActive } from "./ActionFace";
+import { BodyFont, Txt } from "../Txt";
+import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { ComedyStage } from "./ComedyStage";
-import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
+import { FrameKindReset, MOCHI_RADIUS, useFramePress } from "./PostFrame";
+import { DesignBody, designBodyFont, designNameFont, DESIGN_HOT_INDENT, OWN_HOT } from "./DesignLayouts";
+import { HotCount, useHot } from "./hot";
 import { KusaPatch } from "./KusaPatch";
 import { comedyFeel } from "./comedyFeel";
 import { KUSA, undoWord } from "@/lib/comedy";
@@ -182,14 +184,16 @@ const RING_GAP = 2;
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
-  const mochi = usePrefs((p) => p.postLayout) === "mochi";
+  const layout = usePrefs((p) => p.postLayout);
+  const mochi = layout === "mochi";
   return (
     <View className="flex-row items-center gap-[10px]">
       <AvatarLink pubkey={pubkey} size={mochi ? 54 : 48} ring={mochi} />
       <View className="flex-1 gap-[2px]">
         <Txt
-          round={mochi}
+          round={mochi || layout === "neon"}
           className={mochi ? "text-[17.5px]" : "text-[17px] font-bold"}
+          style={designNameFont(layout)}
           numberOfLines={1}
           onPress={() => router.push(`/user/${pubkey}`)}
           accessibilityRole="link"
@@ -288,10 +292,12 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。ほかの形は詰めて並べる（行の側で間をあける）
-  const grow = look === "simple" && kind !== "more";
+  // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。新聞は表のように同じ幅で並べる。ほかの形は詰めて並べる（行の側で間をあける）
+  const grow = (look === "simple" || look === "news") && kind !== "more";
   return (
-    <View style={[grow ? { flex: 1, alignItems: "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}>
+    <View
+      style={[grow ? { flex: 1, alignItems: look === "news" ? "stretch" : "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -412,6 +418,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
   const look = usePrefs((p) => p.actionStyle);
+  const theme = useTheme();
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
   // 払えた直後なら、⚡ から「+21」を浮かべる
@@ -427,7 +434,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
             <ReactionGlyph label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
           </Pending>
         ))}
-        <Icon name="plus" size={13} color={fillsWhenActive(look) ? "#fff" : ACTION_COLORS.react} weight={2.6} />
+        <Icon name="plus" size={13} color={plusInk(look, theme)} weight={2.6} />
       </View>
     ) : undefined;
 
@@ -436,7 +443,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
     <RollScope.Provider value={event.id}>
     <View
       className="flex-row items-center"
-      style={look === "simple" ? { maxWidth: 520 } : { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingTop: look === "candy" || look === "puff" ? 6 : 0 }}
+      style={actionRowStyle(look)}
     >
       <Action
         look={look}
@@ -492,27 +499,6 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   );
 }
 
-/** 盛り上がっている投稿（のろし中）：3 時間以内に 10 以上の反応（リアクション・リポスト・返信） */
-const HOT_WINDOW = 3 * 3600;
-const HOT_MIN = 10;
-/**
- * のろし中かどうか（true / false だけ）。反応が届くたびに行全体を描き直さないよう、数ではなく結果だけを見る
- * （反応の多い日本語圏のリレーでは、見えている行が 1 秒に何度も描き直されていた）
- */
-export function useHot(event: NDKEvent): boolean {
-  // 1 分ごとの時計を見ない（見えている行が 1 分ごとに全部描き直されていた）。古くなったのは、次に描き直したときにわかればよい
-  const young = nowSec() - (event.created_at ?? 0) <= HOT_WINDOW;
-  return useStatsStore((st) => {
-    const s = st.byId[event.id];
-    return young && !!s && s.likes + s.reposts + s.replies >= HOT_MIN;
-  });
-}
-
-/** 「のろし中 · N 件の反応」の数（ここだけが反応のたびに描き直される） */
-function HotCount({ id }: { id: string }) {
-  const s = useNoteStats(id);
-  return <>{s.likes + s.reposts + s.replies}</>;
-}
 
 /** のろし中の印（炎と、右上へ立ちのぼるけむり） */
 function Smoke() {
@@ -603,11 +589,14 @@ type BodyProps = {
 /** 1 件の投稿（kind 1）の中身 */
 export function NoteBody({ event, showStats = true, hideReplyContext, focus }: BodyProps) {
   remember(event);
+  // スレッドの主役も、デザインの書体（ターミナルは等幅、新聞・和紙は明朝）で読む
+  const layoutFont = usePrefs((p) => (focus ? p.postLayout : null));
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
 
   if (focus) {
     return (
+      <BodyFont.Provider value={designBodyFont(layoutFont)}>
       <ComedyStage id={event.id}>
       <LikeTarget.Provider value={showStats ? event : null}>
       <View className="gap-[10px]">
@@ -627,6 +616,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       </View>
       </LikeTarget.Provider>
       </ComedyStage>
+      </BodyFont.Provider>
     );
   }
 
@@ -662,6 +652,9 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
       <NoteActions event={event} name={name} />
     </View>
   ) : null;
+
+  // くせのあるデザイン（Sats-OS・ターミナル・新聞・和紙・ネオン・RPG・コミック）は DesignLayouts.tsx
+  if (isDesignId(look)) return <DesignBody look={look} event={event} content={content} stats={stats} />;
 
   if (look === "letter") {
     return (
@@ -806,7 +799,10 @@ export function RepostLayout({
   return (
     <View className={look === "nested" ? "gap-[8px]" : "gap-[6px]"}>
       <RepostHead look={look} reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
-      {look === "nested" ? <View className="rounded-[14px] border-[1.5px] border-line bg-panel px-[10px] pb-[4px] pt-[10px]">{children}</View> : children}
+      {/* 中身は枠の外の投稿と同じ並べ方にする（Sats-OS の題の帯・RPG の名前の札を、枠に合わせない） */}
+      <FrameKindReset>
+        {look === "nested" ? <View className="rounded-[14px] border-[1.5px] border-line bg-panel px-[10px] pb-[4px] pt-[10px]">{children}</View> : children}
+      </FrameKindReset>
     </View>
   );
 }
@@ -836,10 +832,11 @@ export const NoteRow = memo(
     const compact = layout === "compact";
     // 枠（PostFrame）の中なら、押すとカードごと沈み、長押しのあいだはゆっくり沈み続ける
     const framePress = useFramePress();
-    const radius = framePress?.round ? MOCHI_RADIUS - 2 : 0;
+    const radius = framePress?.round ? MOCHI_RADIUS - 2 : (framePress?.radius ?? 0);
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
-    const showHot = hot && !repost && !focus;
+    // 新聞（号外）・RPG（！）は、のろし中の印を並べ方の中に自分で描く
+    const showHot = hot && !repost && !focus && !(isDesignId(layout) && OWN_HOT.includes(layout));
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
     const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
@@ -885,7 +882,7 @@ export const NoteRow = memo(
           showHot
             ? {
                 // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
-                ...(framePress?.round ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
+                ...(framePress?.round || radius > 0 ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
                 experimental_backgroundImage: `linear-gradient(90deg, ${colors.soft}, transparent 65%)`,
               }
             : null,
@@ -897,7 +894,7 @@ export const NoteRow = memo(
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : layout === "mochi" ? MOCHI_AVATAR + 11 : AVATAR + GUTTER }}>
+          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : layout === "mochi" ? MOCHI_AVATAR + 11 : isDesignId(layout) ? DESIGN_HOT_INDENT[layout] : AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
                 のろし中 · <HotCount id={event.id} /> 件の反応

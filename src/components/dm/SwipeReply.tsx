@@ -123,7 +123,7 @@ export function SwipeReply({
             <Animated.View
               style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: fx.fill }}
             >
-              <Icon name="corner-left" size={17} color="#fff" weight={2.4} />
+              <Icon name="corner-left" size={17} color={colors.panel} weight={2.4} />
             </Animated.View>
           </View>
         </Animated.View>

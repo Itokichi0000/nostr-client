@@ -357,8 +357,8 @@ function QuickReact({
             onPress={() => onTalk(pubkey)}
             style={{ height: 38, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 13, borderRadius: 19, backgroundColor: colors.accent }}
           >
-            <Icon name="reply" size={14} color="#ffffff" weight={2.4} />
-            <Txt className="text-[13px] font-bold" maxFontSizeMultiplier={1.1} style={{ color: "#ffffff" }}>
+            <Icon name="reply" size={14} color={colors.panel} weight={2.4} />
+            <Txt className="text-[13px] font-bold" maxFontSizeMultiplier={1.1} style={{ color: colors.panel }}>
               話す
             </Txt>
           </Pressable>
@@ -465,13 +465,13 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
         >
           {fresh && !self ? (
             <View testID="plaza-fresh" style={{ paddingHorizontal: 3, borderRadius: 3, backgroundColor: colors.accent }}>
-              <Txt className="text-[8px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 11, color: "#ffffff" }}>
+              <Txt className="text-[8px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 11, color: colors.panel }}>
                 NEW
               </Txt>
             </View>
           ) : null}
           <Avatar pubkey={pubkey} size={13} />
-          <Txt className="shrink text-[10px] font-bold" numberOfLines={1} style={{ lineHeight: 13, color: self ? "#ffffff" : INK }}>
+          <Txt className="shrink text-[10px] font-bold" numberOfLines={1} style={{ lineHeight: 13, color: self ? colors.panel : INK }}>
             {self ? "あなた" : name}
           </Txt>
         </View>

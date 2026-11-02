@@ -28,6 +28,8 @@ const IDLE = process.argv.includes("--idle");
 const PLAZA = process.argv.includes("--plaza");
 /** SOAK_RENDERS=1：主な部品の描き直しの回数（countRender）を数えて、最後に出す（直す前の版と比べるとき） */
 const RENDERS = !!process.env.SOAK_RENDERS;
+/** SOAK_PREFS='{"postFrame":"terminal",…}'：設定を入れて動かす（投稿のデザイン・色のテーマごとの重さを比べるとき） */
+const PREFS = process.env.SOAK_PREFS ? JSON.parse(process.env.SOAK_PREFS) : null;
 /** E2E_PORT_OFFSET=900 などで、ポートをまとめてずらす（scripts/e2e/run.mjs と同じ。その e2e で作った .e2e-dist をそのまま使う） */
 const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
 const RELAY_PORT = 7781 + PORT_OFFSET;
@@ -128,9 +130,10 @@ async function main() {
     const ck = nip44.getConversationKey(me.sk, a[0]);
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
-  await ctx.addInitScript(([plaza, renders]) => {
+  await ctx.addInitScript(([plaza, renders, prefs]) => {
     if (renders) window.__noroshiRenderTally = {};
-    if (plaza && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { lastFeed: "plaza" }, version: 1 }));
+    if ((plaza || prefs) && !localStorage.getItem("sats-os-nostr.prefs"))
+      localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { ...(plaza ? { lastFeed: "plaza" } : {}), ...(prefs ?? {}) }, version: 1 }));
     if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
     const c = (m) => (...a) => window.__nip07(m, a);
     window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
@@ -141,7 +144,7 @@ async function main() {
         for (const e of list.getEntries()) window.__long += e.duration;
       }).observe({ type: "longtask", buffered: true });
     } catch {}
-  }, [PLAZA, RENDERS]);
+  }, [PLAZA, RENDERS, PREFS]);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));

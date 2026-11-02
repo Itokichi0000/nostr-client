@@ -207,7 +207,7 @@ function SourceSwitch({ kind }: { kind: PlazaSource["kind"] }) {
         }}
         className={`h-[26px] items-center justify-center rounded-full px-[10px] ${on ? "bg-accent" : ""}`}
       >
-        <Txt tone={on ? undefined : "sub"} className="text-[12px] font-bold" maxFontSizeMultiplier={1.15} style={on ? { color: "#ffffff" } : undefined}>
+        <Txt tone={on ? undefined : "sub"} className="text-[12px] font-bold" maxFontSizeMultiplier={1.15} style={on ? { color: colors.panel } : undefined}>
           {label}
         </Txt>
       </Pressable>
@@ -251,13 +251,13 @@ function RoundButton({
       className="h-[32px] w-[32px] items-center justify-center rounded-full"
       style={{ backgroundColor: on ? colors.accent : withAlpha(colors.panel, 0.92), borderWidth: hot ? 2 : 1, borderColor: on ? colors.accent : hot ? colors.hot : colors.line }}
     >
-      <Icon name={icon} size={16} tone={on ? undefined : hot ? "hot" : "fg"} color={on ? "#ffffff" : undefined} weight={2.3} />
+      <Icon name={icon} size={16} tone={on ? undefined : hot ? "hot" : "fg"} color={on ? colors.panel : undefined} weight={2.3} />
       {badge ? (
         <View
           pointerEvents="none"
           style={{ position: "absolute", right: -4, top: -4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", backgroundColor: on ? colors.panel : colors.accent }}
         >
-          <Txt className="text-[9.5px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 12, color: on ? colors.accent : "#ffffff" }}>
+          <Txt className="text-[9.5px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 12, color: on ? colors.accent : colors.panel }}>
             {badge}
           </Txt>
         </View>
@@ -1270,8 +1270,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
             </Txt>
             {source.ready && emptyAction ? (
               <Pressable accessibilityRole="button" onPress={emptyAction.onPress} className="h-[36px] flex-row items-center gap-[6px] rounded-full bg-accent px-[14px]">
-                <Icon name={emptyAction.icon} size={15} color="#ffffff" />
-                <Txt className="text-[13px] font-bold" style={{ color: "#ffffff" }}>
+                <Icon name={emptyAction.icon} size={15} color={colors.panel} />
+                <Txt className="text-[13px] font-bold" style={{ color: colors.panel }}>
                   {emptyAction.label}
                 </Txt>
               </Pressable>
@@ -1324,8 +1324,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
               className="items-center justify-center rounded-full bg-accent"
               style={{ width: 54, height: STRIP_HEIGHT - 4 }}
             >
-              <Icon name="edit" size={19} color="#ffffff" weight={2.3} />
-              <Txt className="text-[10.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: "#ffffff", lineHeight: 13 }}>
+              <Icon name="edit" size={19} color={colors.panel} weight={2.3} />
+              <Txt className="text-[10.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel, lineHeight: 13 }}>
                 話す
               </Txt>
             </Pressable>

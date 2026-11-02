@@ -29,10 +29,14 @@ export type MenuSection = { title: string; items: MenuItem[] };
 //   さがす・ハイライト … ホームの上（パソコンは左のメニュー）／下書き・予約送信 … 投稿画面／スタンプ … 絵文字の一覧／
 //   けむり・親しい友達 … ホームのけむりの列／いいね … プロフィールの「いいね」タブ／
 //   使い方 … 左上の Noroshi と、メニューのいちばん下の札／安全（スパム対策）・ホームの並び・アカウントの切り替え … いちばん下の札（設定・マイページからも）
+// 設定は、マス目のいちばん初め（2026-11-02 にメニューへ戻した。マイページの右上からも開ける）
 export const MENU_SECTIONS: MenuSection[] = [
   {
     title: "自分のもの",
     items: [
+      // 2026-11-02 本人の依頼「設定の項目はメニューに入れるべき」。マイページの右上の歯車からも開ける。
+      // パソコンの左のメニューは上の並びに「設定」があるので、「もっと見る」には重ねて出さない（WideFrame が除く）
+      { path: "/settings", label: "設定", tag: "見た目・通知など", icon: "gear", desc: "見た目・通知・アカウント・リレーなどを変える", color: "#64748b" },
       { path: "/saved", label: "ブックマーク", tag: "取っておいた", icon: "bookmark", desc: "あとで読むために取っておいた投稿", color: "#ff9f0a", sign: true },
       { path: "/footprints", label: "足あと", tag: "見に来た人", icon: "footprints", desc: "プロフィールを見に来た人", color: "#ff6b8a", sign: true, badge: "footprints" },
       // Amethyst・リスト：人のリスト（NIP-51 kind 30000）
