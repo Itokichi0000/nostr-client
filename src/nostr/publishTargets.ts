@@ -48,6 +48,23 @@ function trackLater(pubkey: string) {
     .finally(() => tracking.delete(pubkey));
 }
 
+/**
+ * コミュニティ（NIP-72）の座標 → その定義に書かれたリレー（community.ts が、署名を確かめた定義から入れる）。
+ * コミュニティへの投稿は、a タグの手がかり（1 つ目のリレー）だけでなく、そのリレー全部に送る
+ * （前は、コミュニティの画面が開いていてリレーにつないでいたときだけ、たまたま全部に届いていた）
+ */
+const communityRelays = new Map<string, string[]>();
+const MAX_COMMUNITIES = 300;
+const RELAYS_PER_COMMUNITY = 4;
+export function rememberCommunityRelays(coord: string, relays: string[]) {
+  // つないでよいリレーか（公開の設定では wss:// の公開のリレーだけ）は、送るときに connectAllowed で決める
+  const list = relays.filter((u) => typeof u === "string" && u.length <= 256).slice(0, RELAYS_PER_COMMUNITY);
+  communityRelays.delete(coord);
+  if (list.length === 0) return;
+  communityRelays.set(coord, list);
+  if (communityRelays.size > MAX_COMMUNITIES) communityRelays.delete(communityRelays.keys().next().value as string);
+}
+
 /** 宛先の人の読み込みリレーを足すのは、宛先がこれより少ないときだけ（NDK と同じ） */
 const MAX_P_TAGS = 5;
 /** 宛先 1 人あたりの読み込みリレー（NDK と同じ） */
@@ -93,6 +110,11 @@ export function publicTargetUrls(event: NDKEvent): string[] {
     if (hints.size >= MAX_HINTS) break;
   }
   for (const u of hints) add(u);
+  // コミュニティへの投稿：そのコミュニティのリレー全部（A・a タグの座標）
+  for (const t of event.tags) {
+    if ((t[0] !== "a" && t[0] !== "A") || !t[1]?.startsWith("34550:")) continue;
+    for (const u of communityRelays.get(t[1]) ?? []) add(u);
+  }
   return [...urls];
 }
 

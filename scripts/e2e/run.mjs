@@ -8977,6 +8977,32 @@ test("リレー通信：いいねは、自分の DM 用リレーのように読�
   }
 });
 
+test("リレー通信：コミュニティ（NIP-72）への投稿は、定義に書かれたリレー全部に送る（a タグの 1 つ目だけにしない）", async () => {
+  const url = EXTRA_RELAY(13);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-comm-relays-me");
+    const owner = user("e2e-comm-relays-owner");
+    await profile(owner);
+    await publish(owner, { kind: 34550, content: "", tags: [["d", "hill"], ["name", "リレーの丘"], ["description", "x"], ["p", owner.pk, "", "moderator"], ["relay", RELAY], ["relay", url]] });
+    const page = await open(me);
+    await goInApp(page, `/community/${nip19.naddrEncode({ kind: 34550, pubkey: owner.pk, identifier: "hill" })}`);
+    await until(() => visible(page, "リレーの丘"), "コミュニティが開けない", 15_000);
+    await page.getByText("ここに投稿", { exact: true }).click();
+    await page.locator("textarea").first().fill("丘のリレー全部へ");
+    await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+    await until(async () => (await query({ kinds: [1111], authors: [me.pk] })).some((e) => e.content === "丘のリレー全部へ"), "コミュニティへの投稿が上がらない", 15_000);
+    await until(
+      async () => (await queryAt(url, { kinds: [1111], authors: [me.pk] })).some((e) => e.content === "丘のリレー全部へ"),
+      "コミュニティの 2 つ目のリレーに投稿が届かない",
+      15_000,
+    );
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
 test("リレー通信：自分の DM 用リレーには、封筒（kind 1059）を読む REQ を 1 つだけ送る（ふだんの購読と二重にしない）", async () => {
   const url = EXTRA_RELAY(11);
   const extra = await startRelay(portOf(url));
