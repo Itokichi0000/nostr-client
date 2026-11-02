@@ -7883,6 +7883,101 @@ test("Amethyst・お金：Zap を分けた投稿（[\"zap\", 公開鍵, リレ�
   return page;
 });
 
+test("Zap：受け取る人の Lightning アドレスは、署名を確かめたいちばん新しいプロフィールから読む（押したあとの問い合わせに偽のプロフィールを返すリレーがあっても、偽のアドレスに請求書を頼まない）", async () => {
+  const me = user("e2e-zapaddr-me");
+  const friend = user("e2e-zapaddr-friend");
+  const provider = user("e2e-zapaddr-ln");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "本物の Lightning アドレスに Zap してね", 60);
+  // 偽物：Lightning アドレスだけ差し替えた、より新しいプロフィール（悪いリレーだけが返す）
+  const fake = forge(friend, { kind: 0, created_at: now() - 30, content: JSON.stringify({ name: friend.name, lud16: "friend@evil.example.com" }) });
+  const page = await open(me);
+  const ln = await lnurlMock(page, { domain: "ln.example.com", provider });
+  const evil = await lnurlMock(page, { domain: "evil.example.com", provider: user("e2e-zapaddr-thief") });
+  const evilAsked = [];
+  page.on("request", (r) => {
+    if (r.url().includes("evil.example.com")) evilAsked.push(r.url());
+  });
+  // 悪いリレーのまね：armed のあいだ、この人の kind 0 の問い合わせのうち skip 回目より後のものに、偽物を本物より先に返す
+  const bad = { armed: false, skip: 0, asked: 0 };
+  await page.routeWebSocket(new RegExp(`^ws://localhost:${RELAY_PORT}/?$`), (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      try {
+        const msg = JSON.parse(String(m));
+        if (bad.armed && msg[0] === "REQ" && msg.slice(2).some((f) => f?.kinds?.includes(0) && f?.authors?.includes(friend.pk))) {
+          bad.asked += 1;
+          if (bad.asked > bad.skip) ws.send(JSON.stringify(["EVENT", msg[1], fake]));
+        }
+      } catch {
+        // 読めないものはそのまま渡す
+      }
+      server.send(m);
+    });
+  });
+  // 読み込み直して、リレーへの接続を悪いリレーのまねに通す
+  await page.goto(`${BASE}/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面が出ない", 20_000);
+  await page.getByLabel("金額（sats）").fill("21");
+  // 1 回目：押したあとの 2 つ目からの問い合わせにだけ偽物を返す（確かめたプロフィールとは別に、宛先を読み直していないか）
+  Object.assign(bad, { armed: true, skip: 1, asked: 0 });
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "21 sats の請求書"), "請求書が出ない", 25_000);
+  await sleep(500);
+  if (evil.invoices.length > 0 || evilAsked.length > 0) throw new Error(`偽のプロフィールの Lightning アドレスに請求書を頼んだ：${evilAsked[0] ?? ""}`);
+  if (ln.invoices.length !== 1 || ln.invoices[0].msat !== 21_000) throw new Error(`本物の Lightning アドレスに頼んでいない：${ln.invoices.length}`);
+  // 2 回目：押したあとの問い合わせ全部に偽物を返す（偽物の署名を確かめて捨て、本物のアドレスに頼む）
+  Object.assign(bad, { armed: false, skip: 0, asked: 0 });
+  await goInApp(page, "/");
+  await until(() => visible(page, "フォロー"), "ホームに戻れない", 10_000);
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面をもう一度開けない", 15_000);
+  await page.getByLabel("金額（sats）").fill("42");
+  bad.armed = true;
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "42 sats の請求書"), "偽のプロフィールが届くと、本物にも請求書を頼まない", 25_000);
+  await sleep(500);
+  if (bad.asked === 0) throw new Error("押したあとに、プロフィールを問い合わせていない（偽物を返せていない）");
+  if (evil.invoices.length > 0 || evilAsked.length > 0) throw new Error("偽のプロフィールの Lightning アドレスに請求書を頼んだ（2 回目）");
+  if (ln.invoices.length !== 2 || ln.invoices[1].msat !== 42_000) throw new Error(`本物の Lightning アドレスに 2 回目を頼んでいない：${ln.invoices.length}`);
+  return page;
+});
+
+test("Zap を分ける投稿は、払う前に Zap の画面で受け取る人と割合を出す（⚡ の長押しの金額からも、すぐには払わずにこの画面を開く）", async () => {
+  const me = user("e2e-splitshow-me");
+  const a = user("e2e-splitshow-a");
+  const b = user("e2e-splitshow-b");
+  const provider = user("e2e-splitshow-ln");
+  await profile(me);
+  await lnProfile(a, "a@ln.example.com");
+  await lnProfile(b, "b@ln.example.com");
+  await contacts(me, [a]);
+  await publish(a, { kind: 1, created_at: now() - 60, content: "分けて受け取る投稿（受け取る人を見せる）", tags: [["zap", a.pk, RELAY, "1"], ["zap", b.pk, RELAY, "3"]] });
+  const wallet = fakeWallet();
+  await wallet.start();
+  const page = await open(me);
+  await lnurlMock(page, { domain: "ln.example.com", provider });
+  await page.goto(`${BASE}/settings?section=wallet`);
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "ウォレットにつながらない", 20_000);
+  // タイムラインの ⚡ を長押しして金額を選ぶ：分ける投稿なので、払わずに Zap の画面を開く
+  await goInApp(page, "/");
+  await until(() => visible(page, "分けて受け取る投稿（受け取る人を見せる）"), "投稿がタイムラインに出ない", 15_000);
+  await page.getByLabel(/長押しで金額を選んですぐ送る/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(() => visible(page, "すぐ Zap"), "⚡ の長押しで金額の並びが出ない", 10_000);
+  await page.getByText(/^\d[\d,]* sats$/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "この投稿への Zap は 2 人で分けます"), "分ける投稿なのに、受け取る人を見せずに送った", 15_000);
+  await until(() => visible(page, b.name), "受け取る人の名前が出ない");
+  if (!(await visible(page, "75%")) || !(await visible(page, "25%"))) throw new Error("受け取る人ごとの割合が出ない");
+  await sleep(1500);
+  if (wallet.asks.some((x) => x.method === "pay_invoice")) throw new Error("⚡ の長押しの金額で、分ける投稿にすぐ払った");
+  await moneyShot(page, "zap-split-recipients");
+  wallet.close();
+  return page;
+});
+
 test("Amethyst・お金：プロフィールの「Zap」タブに、もらった Zap（金額・送った人・ひとこと）。名前を出さない Zap はそう出し、ほかの人が書いた受領は出さない", async () => {
   const me = user("e2e-rzap-me");
   const friend = user("e2e-rzap-friend");

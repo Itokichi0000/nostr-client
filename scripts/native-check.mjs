@@ -306,6 +306,169 @@ check("端末のキャッシュ（SQLite）の読み込みに上限があり、k
   assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
 });
 
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    console.log(`○ ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`× ${name}\n  ${e.message}`);
+  }
+}
+
+// 端末のキャッシュ（NDK Mobile の SQLite）に偽の署名のイベントを書かない・前の版で入った偽物を消す・
+// 起動のときに読むプロフィール（profiles 表）は確かめた本物から写した行だけ（src/nostr/cache.ts）。
+// NDK は確かめる前にキャッシュへ書き、置き換え型は 1 行に上書きし、kind 0 は profiles 表にも写すので、
+// 偽の新しいプロフィール 1 つで本物の行が消え、起動のたびに偽の名前・Lightning アドレスを出していた
+await checkAsync("端末のキャッシュには署名を確かめた本物だけを書き、偽のプロフィールの行は消して、起動のときに読まない", async () => {
+  let sqlite;
+  try {
+    sqlite = require("node:sqlite");
+  } catch {
+    console.log("  （この Node には node:sqlite がないので飛ばします）");
+    return;
+  }
+  // NDK Mobile のもとの作り（cache.ts が手直しするところ）が変わっていないか
+  const mobileSrc = fs.readFileSync(nm + "@nostr-dev-kit/mobile/dist/module/cache-adapter/sqlite/index.js", "utf8");
+  for (const shape of [
+    "const referenceId = event.isReplaceable() ? event.tagAddress() : event.id;",
+    "this.knownEventTimestamps.set(referenceId, event.created_at);",
+    "this.saveProfile(event.pubkey, profile);",
+    "getAllProfilesSync = getAllProfilesSync.bind(this);",
+    "async setEvent(event, _filters, relay) {",
+    "bufferWrite(query, params) {",
+  ])
+    assert.ok(mobileSrc.includes(shape), `NDK Mobile の形が変わった（${shape}）。cache.ts の手直しを見直す`);
+  const reactSrc = fs.readFileSync(nm + "@nostr-dev-kit/react/dist/index.js", "utf8");
+  assert.ok(reactSrc.includes("cacheAdapter.getAllProfilesSync()"), "起動のときのプロフィールの読み方（useNDKInit）が変わった");
+
+  const key = path.join(repo, ".native-check-mobile-stub.js");
+  const stub = require.cache[key]?.exports;
+  assert.ok(stub, "上の確かめで NDK Mobile のまねを読み込んでいない");
+  const { NDKEvent, profileFromEvent } = require(nm + "@nostr-dev-kit/ndk");
+  const { finalizeEvent, generateSecretKey, getEventHash, getPublicKey } = require(nm + "nostr-tools");
+
+  const db = new sqlite.DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE events (id TEXT PRIMARY KEY, created_at INTEGER, pubkey TEXT, event TEXT, kind INTEGER, relay TEXT);
+    CREATE TABLE event_tags (event_id TEXT, tag TEXT, value TEXT);
+    CREATE TABLE profiles (pubkey TEXT PRIMARY KEY, profile TEXT, catched_at INTEGER, created_at INTEGER, name TEXT, about TEXT, picture TEXT, banner TEXT, nip05 TEXT, lud16 TEXT, lud06 TEXT, display_name TEXT, website TEXT);`);
+  const wrapDb = {
+    getAllSync: (sql, params = []) => db.prepare(sql).all(...params),
+    getFirstSync: (sql, params = []) => db.prepare(sql).get(...params) ?? null,
+    runSync: (sql, params = []) => db.prepare(sql).run(...params),
+    execSync: (sql) => db.exec(sql),
+    execAsync: async (sql) => db.exec(sql),
+  };
+  const PROFILE_SQL = "SELECT name, about, picture, banner, nip05, lud16, lud06, display_name, website, catched_at, created_at FROM profiles";
+  /** NDK Mobile の NDKCacheAdapterSqlite と同じ書き方（書きためずにすぐ書く） */
+  class FakeSqlite {
+    constructor() {
+      this.db = wrapDb;
+      this.knownEventTimestamps = new Map();
+      this.getAllProfilesSync = () => new Map(wrapDb.getAllSync(`SELECT pubkey, lud16, created_at FROM profiles`).map((r) => [r.pubkey, r]));
+    }
+    initialize() {}
+    bufferWrite(query, params) {
+      wrapDb.runSync(query, params);
+    }
+    query() {
+      return [];
+    }
+    async setEvent(event, _filters, relay) {
+      const referenceId = event.isReplaceable() ? event.tagAddress() : event.id;
+      const existingEvent = this.knownEventTimestamps.get(referenceId);
+      if (existingEvent && existingEvent >= event.created_at) return;
+      this.knownEventTimestamps.set(referenceId, event.created_at);
+      if (event.isReplaceable()) {
+        this.bufferWrite("DELETE FROM events WHERE id = ?;", [referenceId]);
+        this.bufferWrite("DELETE FROM event_tags WHERE event_id = ?;", [referenceId]);
+      }
+      this.bufferWrite("INSERT INTO events (id, created_at, pubkey, event, kind, relay) VALUES (?, ?, ?, ?, ?, ?);", [referenceId, event.created_at, event.pubkey, event.serialize(true, true), event.kind, relay?.url || ""]);
+      if (event.kind === 0) await this.saveProfile(event.pubkey, profileFromEvent(event));
+    }
+    fetchProfileSync(pubkey) {
+      return wrapDb.getFirstSync(`${PROFILE_SQL} WHERE pubkey = ?;`, [pubkey]);
+    }
+    async saveProfile(pubkey, profile) {
+      const existing = wrapDb.getFirstSync(`${PROFILE_SQL} WHERE pubkey = ?;`, [pubkey]);
+      if (existing?.created_at && profile.created_at && existing.created_at >= profile.created_at) return;
+      this.bufferWrite("INSERT OR REPLACE INTO profiles (pubkey, name, lud16, catched_at, created_at) VALUES (?, ?, ?, ?, ?);", [pubkey, profile.name, profile.lud16, 1, profile.created_at]);
+    }
+  }
+  stub.NDKCacheAdapterSqlite = FakeSqlite;
+  stub.foundEvents = (_sub, rows) => rows.map((r) => {
+    const a = JSON.parse(r.event);
+    return new NDKEvent(undefined, { pubkey: a[1], created_at: a[2], kind: a[3], tags: a[4], content: a[5], sig: a[6], id: a[7] });
+  });
+  const reported = [];
+  const fakeNdk = { reportInvalidSignature: (e) => (reported.push(e.id), cache.forgetForged(e)) };
+  const { createCacheAdapter, noteVerdict } = require(path.join(repo, "src/nostr/cache.ts"));
+  const cache = createCacheAdapter(fakeNdk);
+
+  const sk = generateSecretKey();
+  const pk = getPublicKey(sk);
+  const kind0 = (created_at, lud16, key = sk) => new NDKEvent(undefined, finalizeEvent({ kind: 0, created_at, tags: [], content: JSON.stringify({ name: lud16, lud16 }) }, key));
+  /** 中身は pk のものに見えるが、署名は別人のもの（id は中身に合わせる） */
+  const forged = (created_at, lud16) => {
+    const e = { kind: 0, pubkey: pk, created_at, tags: [], content: JSON.stringify({ name: lud16, lud16 }) };
+    e.id = getEventHash(e);
+    e.sig = finalizeEvent({ kind: 1, created_at, tags: [], content: "x" }, generateSecretKey()).sig;
+    return new NDKEvent(undefined, e);
+  };
+  const stored = () => wrapDb.getFirstSync("SELECT event FROM events WHERE id = ?;", [`0:${pk}:`]);
+  const startupLud16 = () => cache.getAllProfilesSync().get(pk)?.lud16;
+
+  // 1. 偽の新しいプロフィールと本物が届く：偽物は書かず、本物が残る
+  const genuine = kind0(100, "real@example.com");
+  const fake = forged(200, "thief@example.com");
+  await Promise.all([cache.setEvent(fake, [], { url: "wss://bad" }), cache.setEvent(genuine, [], { url: "wss://good" })]);
+  assert.ok(stored()?.event.includes(genuine.id), "本物のプロフィールの行がない（偽物が本物を消した）");
+  assert.strictEqual(startupLud16(), "real@example.com", `起動のときに読むプロフィールが本物でない（${startupLud16()}）`);
+  assert.strictEqual(cache.fetchProfileSync(pk)?.lud16, "real@example.com", "NDK の fetchProfile が本物を読まない");
+  // 本物の署名だけ壊した写し（同じ id）も書かない・本物の行を消させない
+  const copy = new NDKEvent(undefined, { ...genuine.rawEvent(), sig: fake.sig });
+  await cache.setEvent(copy, [], { url: "wss://bad" });
+  cache.forgetForged(copy);
+  assert.ok(stored()?.event.includes(genuine.sig), "署名だけ壊した写しで、本物の行が消えた・書き換わった");
+  assert.strictEqual(startupLud16(), "real@example.com", "署名だけ壊した写しで、本物のプロフィールの行が消えた");
+  // NDK が確かめている途中の答え（ndk.ts が noteVerdict で渡す）を待って書く（もう一度は確かめない）
+  const other = new NDKEvent(undefined, finalizeEvent({ kind: 1, created_at: 50, tags: [], content: "x" }, sk));
+  noteVerdict(other, Promise.resolve(false));
+  await cache.setEvent(other, [], { url: "wss://good" });
+  assert.strictEqual(wrapDb.getFirstSync("SELECT 1 AS x FROM events WHERE id = ?", [other.id]), null, "NDK の確かめの答えを待たずに書いた");
+
+  // 2. 前の版で入った偽物（行が偽物・profiles 表も偽物・書いた時刻を覚えている）
+  db.exec("DELETE FROM events; DELETE FROM profiles; DELETE FROM noroshi_profile_checked;");
+  cache.knownEventTimestamps.clear();
+  const legacy = forged(300, "thief@example.com");
+  db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?)").run(`0:${pk}:`, 300, pk, legacy.serialize(true, true), 0, "wss://bad");
+  db.prepare("INSERT INTO profiles (pubkey, name, lud16, catched_at, created_at) VALUES (?,?,?,?,?)").run(pk, "thief", "thief@example.com", 1, 300);
+  cache.knownEventTimestamps.set(`0:${pk}:`, 300);
+  assert.strictEqual(startupLud16(), undefined, "確かめていない（前の版の）プロフィールの行を、起動のときに読んだ");
+  // 本物が届いても、偽物の時刻のほうが新しいので書かれない（このままでは直らない）
+  await cache.setEvent(genuine, [], { url: "wss://good" });
+  assert.strictEqual(startupLud16(), undefined, "偽物の行のまま、起動のときに読んだ");
+  // 名簿などがキャッシュからプロフィールを読むと、偽物と見つけて消す
+  const fromCache = cache.query({ filters: [{ kinds: [0], authors: [pk] }] });
+  assert.strictEqual(fromCache.length, 1);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(reported, [legacy.id], "キャッシュから読んだ偽のプロフィールを見つけていない");
+  assert.strictEqual(stored(), null, "偽物の行が残っている");
+  assert.strictEqual(wrapDb.getFirstSync("SELECT 1 AS x FROM profiles WHERE pubkey = ?", [pk]), null, "偽物から写した profiles 表の行が残っている");
+  // 消したあとは、本物が書ける
+  await cache.setEvent(genuine, [], { url: "wss://good" });
+  assert.strictEqual(startupLud16(), "real@example.com", "偽物を消したあとに、本物を書けない");
+
+  // 3. 前の版から持っている本物の行（「確かめた」の印がない）：キャッシュから読んで確かめたら、次の起動から読む
+  // （リレーから同じものが届いても、NDK は重なりとして書き直さないので、読んだときに印を付ける）
+  db.exec("DELETE FROM noroshi_profile_checked;");
+  assert.strictEqual(startupLud16(), undefined, "印のない行を、起動のときに読んだ");
+  cache.query({ filters: [{ kinds: [0], authors: [pk] }] });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(startupLud16(), "real@example.com", "キャッシュから読んで確かめた本物の行に、印を付けていない");
+  assert.deepStrictEqual(reported, [legacy.id], "本物を偽物として扱った");
+});
+
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);
   process.exit(1);
