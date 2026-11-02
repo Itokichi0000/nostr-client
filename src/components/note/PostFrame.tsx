@@ -256,18 +256,6 @@ function TerminalBar() {
   );
 }
 
-/** 和紙のすじ（うすい斜めの線）。紙の地の上に重ねる（テーマごとに 1 回だけ作る） */
-const fibers = new WeakMap<Theme, string>();
-function washiFibers(t: Theme): string {
-  let f = fibers.get(t);
-  if (!f) {
-    const c = withAlpha(t.colors.line, t.light ? 0.6 : 0.45);
-    f = `repeating-linear-gradient(104deg, transparent 0px, transparent 21px, ${c} 21px, ${c} 22px)`;
-    fibers.set(t, f);
-  }
-  return f;
-}
-
 function DesignFrame({ frame, pubkey, theme, children }: { frame: DesignId; pubkey: string; theme: Theme; children: ReactNode }) {
   const { colors, light } = theme;
   const scoped = scopedTheme(frame, theme);
@@ -327,14 +315,11 @@ function DesignFrame({ frame, pubkey, theme, children }: { frame: DesignId; pubk
     );
   }
   if (frame === "washi") {
-    // 和紙と墨：うすいすじの入った紙と、左の墨の線
+    // 和紙と墨：和紙の地と、左の墨の線（紙のすじの模様は、行ごとに描くと重いので付けない。2 分の負荷で忙しさが 1 ポイント増えた）
     return (
       <Peek round={false} radius={6}>
         <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-          <PaletteScope
-            theme={scoped}
-            style={{ borderRadius: 6, backgroundColor: c.panel, borderWidth: 1, borderColor: c.line, overflow: "hidden", experimental_backgroundImage: washiFibers(scoped) }}
-          >
+          <PaletteScope theme={scoped} style={{ borderRadius: 6, backgroundColor: c.panel, borderWidth: 1, borderColor: c.line, overflow: "hidden" }}>
             <View
               pointerEvents="none"
               style={{ position: "absolute", left: 0, top: 12, bottom: 12, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: withAlpha(c.fg, 0.8) }}

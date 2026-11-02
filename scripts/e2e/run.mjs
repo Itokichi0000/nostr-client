@@ -10481,6 +10481,47 @@ test("投稿のデザイン：Sats-OS・ターミナル・新聞・和紙・ネ�
   return page;
 });
 
+test("投稿のデザイン：小さな iPhone の幅（375）でも、スレッドのいちばん深い返信・ホームの投稿の「⋯」とスタンプがはみ出さない", async () => {
+  const me = user("e2e-design-small");
+  const friend = user("e2e-design-small-friend");
+  const fans = [user("e2e-design-fan-1"), user("e2e-design-fan-2"), user("e2e-design-fan-3")];
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const root = await note(friend, "デザインの小さな画面の確認", 120);
+  let parent = root;
+  for (let i = 1; i <= 4; i++) parent = await publish(i % 2 ? me : friend, { kind: 1, created_at: now() - 100 + i, content: `深い返信 ${i}`, tags: [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", friend.pk]] });
+  // いちばん深い返信に、いくつものスタンプと返信の数
+  for (const [i, f] of fans.entries()) for (const c of ["🔥", "👏", "❤️", "😂"].slice(0, 2 + i)) await publish(f, { kind: 7, content: c, tags: [["e", parent.id], ["p", parent.pubkey]] });
+  for (const [L, R] of [["window", "log"], ["terminal", "log"], ["news", "nested"], ["washi", "stamp"], ["neon", "faces"], ["rpg", "text"], ["comic", "faces"]]) {
+    const page = await open(me, { width: 375, height: 667, prefs: { postLayout: L, postFrame: L, actionStyle: L, reactionStyle: L, repostStyle: R } });
+    await goInApp(page, `/thread/${root.id}`);
+    await until(() => visible(page, "深い返信 4"), `「${L}」：深い返信が出ない`, 15_000);
+    await until(async () => (await page.getByLabel(/^🔥 3件/).count()) > 0, `「${L}」：深い返信のスタンプが出ない`, 15_000);
+    const right = await page.evaluate(() => {
+      const els = [...document.querySelectorAll('[aria-label="その他の操作"], [aria-label^="🔥 "], [aria-label^="😂 "]')];
+      return Math.max(...els.map((e) => e.getBoundingClientRect().right));
+    });
+    if (right > 375) throw new Error(`「${L}」：スレッドの「⋯」かスタンプが画面の外にはみ出している（右端 ${Math.round(right)}）`);
+    if (process.env.E2E_SHOTS) {
+      await page.getByText("深い返信 4").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `design-thread-${L}.png`) });
+    }
+    await goInApp(page, "/");
+    await until(() => visible(page, "デザインの小さな画面の確認"), `「${L}」：ホームに投稿が出ない`, 15_000);
+    const home = await page.evaluate((frame) => {
+      const cards = [...document.querySelectorAll(`[data-testid="post-frame-${frame}"]`)];
+      const more = [...document.querySelectorAll('[aria-label="その他の操作"]')];
+      return { cards: cards.length, right: Math.max(0, ...cards.map((e) => e.getBoundingClientRect().right), ...more.map((e) => e.getBoundingClientRect().right)) };
+    }, L);
+    if (home.cards === 0) throw new Error(`「${L}」：ホームの投稿がその枠にならない`);
+    if (home.right > 375) throw new Error(`「${L}」：ホームの投稿の枠か「⋯」が画面の外にはみ出している（右端 ${Math.round(home.right)}）`);
+    if (page.errors.length > 0) throw new Error(`「${L}」：画面でエラー：${page.errors[0]}`);
+    await page.context().close();
+  }
+  return null;
+});
+
 test("色のテーマ：選ぶとアプリ全体の色が変わり、夜だけのテーマは明るさの設定によらない。知らない値は初期値に戻る", async () => {
   const me = user("e2e-palette-me");
   const o = user("e2e-palette-other");

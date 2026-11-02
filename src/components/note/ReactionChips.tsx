@@ -411,7 +411,7 @@ function designChip(look: DesignId, mine: boolean, theme: Theme): { box: ViewSty
       const n = mine ? neonOf("react", light) : neonOf("reply", light);
       return {
         gap: 7,
-        box: { height: 32, paddingHorizontal: 10, gap: 5, borderRadius: 16, borderWidth: 1.5, borderColor: n, backgroundColor: withAlpha(n, mine ? 0.2 : 0.06) },
+        box: { height: 32, paddingHorizontal: 9, gap: 4, borderRadius: 16, borderWidth: 1.5, borderColor: n, backgroundColor: withAlpha(n, mine ? 0.2 : 0.06) },
         text: { fontSize: 12.5, fontWeight: "700", color: mine ? n : colors.fg },
       };
     }

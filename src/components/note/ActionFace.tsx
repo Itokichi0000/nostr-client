@@ -123,8 +123,8 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           height: 28,
           flexDirection: "row",
           alignItems: "center",
-          gap: 3,
-          paddingHorizontal: 3,
+          gap: 2,
+          paddingHorizontal: 2,
           borderRadius: 3,
           backgroundColor: strong ? color : lit ? withAlpha(color, 0.16) : "transparent",
         }}
