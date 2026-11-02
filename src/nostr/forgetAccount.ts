@@ -32,6 +32,7 @@ import { disconnectWallet } from "./wallet";
 // 細かい動き：開いた投稿・フィードごとの読んでいた位置（このあいだだけ覚えているもの）
 import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
+import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -48,6 +49,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetPersonNotes(pubkey);
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
+  forgetPlazaRead(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

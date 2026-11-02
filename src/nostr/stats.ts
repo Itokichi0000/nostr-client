@@ -606,6 +606,23 @@ export function watchStats(ids: string[], me: string | null, authors?: ReadonlyM
   else batchTimer ??= setTimeout(sendBatch, BATCH_MS);
 }
 
+/**
+ * 開いている画面が自分で聞いている、いま届いた反応（kind 1・6・16・7・9735）を数に足す（広場の吹き出しの投稿など）。
+ * 同じイベントは 1 回だけ数える（問い合わせで先に数えたものも）。自分の反応は、取り消すときに消すイベントの id になるので、
+ * 署名を確かめてから数える（watchStats の問い合わせと同じ）
+ */
+export function countLive(event: NDKEvent, me: string | null) {
+  if (!wellFormed(event) || mine.has(event.id)) return;
+  if (me && event.pubkey === me) {
+    const gen = generation;
+    void verified(event).then((ok) => {
+      if (ok && gen === generation) apply(event, me);
+    });
+    return;
+  }
+  apply(event, me);
+}
+
 /** 引っぱって更新したときなど：この投稿の数を、次の watchStats で取り直す（数えた反応は二重に数えない） */
 export function forgetWatched(ids: string[]) {
   for (const id of ids) watched.delete(id);

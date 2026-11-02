@@ -5101,7 +5101,7 @@ test("小さな iPhone の幅：メニューから機能を開け、設定はま
   return page;
 });
 
-test("広場：フォローの人がアバターになって投稿を吹き出しにし、押すと近づいて話しかけ、その返信が Nostr のスレッドに上がる", async () => {
+test("広場：ホームの「日本語」のとなりのタブ。フォローの人がアバターになって投稿を吹き出しにし、押すと札から近づいて話しかけ、その返信が Nostr のスレッドに上がる", async () => {
   const me = user("e2e-plaza-me");
   const a = user("e2e-plaza-a");
   const b = user("e2e-plaza-b");
@@ -5121,35 +5121,39 @@ test("広場：フォローの人がアバターになって投稿を吹き出�
   // c のコミュニティに参加している（ホームの「コミュニティ」のフィード）
   await publish(me, { kind: 10004, tags: [["a", coord]] });
   const page = await open(me, { prefs: { homeFeeds: ["japanese", "communities"] } });
-  // 初めはいつものタイムライン
+  // 初めはいつものタイムライン。前の版の人にも、広場のタブが「日本語」のすぐあとに足される（prefs の版 4）
   await until(() => visible(page, "ベンチでひとやすみ"), "タイムラインに投稿が出ない", 15_000);
+  const tabX = async (name) => (await page.getByRole("tab", { name, exact: true }).boundingBox()).x;
+  const [xJa, xPlaza, xCom] = [await tabX("日本語"), await tabX("広場"), await tabX("コミュニティ")];
+  if (!(xJa < xPlaza && xPlaza < xCom)) throw new Error(`広場のタブが日本語のとなりにない（${xJa}・${xPlaza}・${xCom}）`);
   await page.getByRole("tab", { name: "広場", exact: true }).click();
-  await until(() => visible(page, "フォローの広場 · 2 人"), "広場にフォローの 2 人が集まらない", 15_000);
+  await page.getByLabel("フォローの広場にいる人：2人").waitFor({ timeout: 15_000 });
   // 1 人 1 人が、その人の投稿の吹き出しになっている（公開鍵とアバターと吹き出しが対応している）
   await page.getByLabel("e2e-plaza-a：広場のみなさん、こんにちは。今日は焚き火日和").waitFor({ timeout: 10_000 });
   await page.getByLabel("e2e-plaza-b：ベンチでひとやすみ").waitFor({ timeout: 10_000 });
-  if ((await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").count()) !== 1) throw new Error("同じ人のアバターが 1 つではない");
+  if ((await page.getByLabel("e2e-plaza-a（押すとリアクション・話しかける）").count()) !== 1) throw new Error("同じ人のアバターが 1 つではない");
   await page.getByLabel("自分（押すと広場で話す）").waitFor();
   // ほかの人の動きは演出だと書いてある
-  await page.getByRole("button", { name: /フォローの広場/ }).click();
+  await page.getByRole("button", { name: /^フォローの広場にいる人/ }).click();
   await until(() => visible(page, /動きは演出/), "演出だという説明が出ない");
 
-  // a を押すと、自分が a のそばまで歩いていき、着いたら会話が開く
-  await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").click();
+  // a を押すと札（リアクションと「話す」）。「話す」で、自分が a のそばまで歩いていき、着いたら会話が開く
+  await page.getByLabel("e2e-plaza-a（押すとリアクション・話しかける）").click();
+  await page.getByRole("button", { name: "e2e-plaza-aと話す", exact: true }).click();
   await until(() => visible(page, "近づいて話しかけています"), "近づいても会話が開かない", 10_000);
   await sleep(400);
   const center = async (label) => {
     const box = await page.getByLabel(label).boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height };
   };
-  const [pSelf, pA] = [await center("自分（押すと広場で話す）"), await center("e2e-plaza-a（押すと近づいて話しかける）")];
+  const [pSelf, pA] = [await center("自分（押すと広場で話す）"), await center("e2e-plaza-a（押すとリアクション・話しかける）")];
   const gap = Math.hypot(pSelf.x - pA.x, pSelf.y - pA.y);
   if (gap > 90) throw new Error(`自分が相手のそばまで歩いていない（${Math.round(gap)}px）`);
   // 2 人が会話のパネルに隠れず、広場の見えているところにいる（広場の端の人に話しかけても）
   await until(async () => {
     const panel = await page.getByLabel("e2e-plaza-a との会話").boundingBox();
     const area = await page.getByLabel("フォローの広場", { exact: true }).boundingBox();
-    const a1 = await page.getByLabel("e2e-plaza-a（押すと近づいて話しかける）").boundingBox();
+    const a1 = await page.getByLabel("e2e-plaza-a（押すとリアクション・話しかける）").boundingBox();
     const s1 = await page.getByLabel("自分（押すと広場で話す）").boundingBox();
     return [a1, s1].every((b) => b.y >= area.y - 4 && b.y + b.height <= panel.y + 4);
   }, "話している 2 人が会話のパネルの下に隠れている", 4000);
@@ -5170,15 +5174,13 @@ test("広場：フォローの人がアバターになって投稿を吹き出�
   await until(() => visible(page, "広場から話しかけています"), "送った言葉が広場に出ない");
   await until(async () => (await page.getByLabel(/^e2e-plaza-me：広場から話しかけています/).count()) > 0, "自分の吹き出しに出ない");
 
-  // 広場の投稿の取り先を「コミュニティ」に替えると、コミュニティの人が集まる。
-  // コミュニティの投稿（kind 1111）の人に話しかける → NIP-22 のコメント（kind 1111）。スレッドの元（コミュニティ）を保つ
+  // コミュニティの投稿（kind 1111）への返信 → NIP-22 のコメント（kind 1111）。スレッドの元（コミュニティ）を保つ
+  // （広場はフォロー・日本語だけになったので、返信の画面から）
   await page.getByRole("button", { name: "会話を閉じる" }).click();
-  await page.getByRole("tab", { name: "コミュニティ", exact: true }).click();
-  await until(() => visible(page, "コミュニティの広場 · 1 人"), "コミュニティの広場に人が集まらない", 15_000);
-  await page.getByLabel("e2e-plaza-c（押すと近づいて話しかける）").click();
-  await until(() => visible(page, "近づいて話しかけています"), "c との会話が開かない", 10_000);
-  await page.getByLabel("e2e-plaza-c に話しかける").fill("コミュニティにも返信");
-  await page.getByRole("button", { name: "返信を送る" }).click();
+  await page.goto(`${BASE}/compose?reply=${postC.id}`);
+  await until(() => visible(page, "広場のコミュニティからです"), "返信先のコミュニティの投稿が出ない", 15_000);
+  await page.locator("textarea").first().fill("コミュニティにも返信");
+  await page.getByText("返信する").last().click();
   let comment;
   await until(async () => {
     comment = (await query({ kinds: [1111], authors: [me.pk] })).find((e) => e.content === "コミュニティにも返信");
@@ -5192,9 +5194,8 @@ test("広場：フォローの人がアバターになって投稿を吹き出�
   // 通常のスレッドの画面でも読める
   await page.goto(`${BASE}/thread/${postA.id}`);
   await until(() => visible(page, "広場から話しかけています"), "スレッドに広場からの返信が出ない", 15_000);
-  // タイムラインに戻せる
+  // フォローのタブに戻すと、いつものタイムライン
   await page.goto(BASE);
-  await page.getByRole("tab", { name: "タイムライン", exact: true }).click();
   await page.getByRole("tab", { name: "フォロー", exact: true }).click();
   await until(() => visible(page, "ベンチでひとやすみ"), "タイムラインに戻らない");
   if ((await page.getByLabel("自分（押すと広場で話す）").count()) > 0) throw new Error("タイムラインに戻しても広場が残っている");
@@ -5204,6 +5205,7 @@ test("広場：フォローの人がアバターになって投稿を吹き出�
 test("広場：だれもフォローしていなくても開け、案内が出る。リアクションが届くと、その人のまわりに ♥ が出る", async () => {
   const lonely = user("e2e-plaza-lonely");
   await profile(lonely);
+  // 前の版の「広場で見ていた」設定（homeView）は、広場のタブを開いたままに移る
   const page = await open(lonely, { prefs: { homeView: "plaza" } });
   await until(() => visible(page, /まだ誰もフォローしていません/), "フォローがないときの案内が出ない", 15_000);
   await page.getByLabel("自分（押すと広場で話す）").waitFor();
@@ -5232,8 +5234,9 @@ test("広場：だれもフォローしていなくても開け、案内が出�
   await Promise.all([profile(me), profile(friend)]);
   await note(friend, "ハートをください", 30);
   await contacts(me, [friend]);
-  const page2 = await open(me, { prefs: { homeView: "plaza" } });
-  await page2.getByLabel("e2e-plaza-friend（押すと近づいて話しかける）").click();
+  const page2 = await open(me, { prefs: { lastFeed: "plaza" } });
+  await page2.getByLabel("e2e-plaza-friend（押すとリアクション・話しかける）").click();
+  await page2.getByRole("button", { name: "e2e-plaza-friendと話す", exact: true }).click();
   await until(() => visible(page2, "近づいて話しかけています"), "会話が開かない", 10_000);
   // 会話のパネルの ＋ を長押しすると、すぐ ❤️（いつもの投稿の操作と同じ）
   await page2.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
@@ -5256,18 +5259,20 @@ test("広場：同じ話題の人は 1 つの輪に集まって看板が立ち�
   // 話題のない人は輪に入らない
   await note(f, "ひとりで散歩", 30);
   await contacts(me, [a, b, c, d, e, f]);
-  const page = await open(me, { prefs: { homeView: "plaza" } });
-  await until(() => visible(page, "フォローの広場 · 6 人"), "広場に 6 人が集まらない", 15_000);
-  // 話の輪の看板と、上の「いまの話題」
+  const page = await open(me, { prefs: { lastFeed: "plaza" } });
+  await page.getByLabel("フォローの広場にいる人：6人").waitFor({ timeout: 15_000 });
+  // 話の輪の看板と、上の「いまの話題」（スマホでは広場を広く見せるため、たたんである。💬 で出す）
   await page.getByLabel(/^話の輪：#e2ecamp、3人/).waitFor({ timeout: 15_000 });
   await page.getByLabel(/^話の輪：「ラーメンの話」、2人/).waitFor({ timeout: 10_000 });
+  if ((await page.getByLabel("いまの話題", { exact: true }).count()) > 0) throw new Error("スマホで、話題のカードが初めから出ている");
+  await page.getByRole("button", { name: "話題のカードを出す" }).click();
   await page.getByRole("button", { name: /^#e2ecamp 3人/ }).waitFor();
   if ((await page.getByLabel(/^話の輪：.*ひとりで散歩/).count()) > 0) throw new Error("話題のない人に看板が立っている");
   // 輪の人は看板のそばに集まっている
   const sign = await page.getByLabel(/^話の輪：#e2ecamp/).boundingBox();
   for (const u of [a, b, c]) {
     await until(async () => {
-      const box = await page.getByLabel(`${u.name}（押すと近づいて話しかける）`).boundingBox();
+      const box = await page.getByLabel(`${u.name}（押すとリアクション・話しかける）`).boundingBox();
       return Math.hypot(box.x + box.width / 2 - (sign.x + sign.width / 2), box.y + box.height - sign.y) < 230;
     }, `${u.name} が #e2ecamp の輪に集まっていない`, 8000);
   }
@@ -5356,8 +5361,9 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   await note(c, "薪を割っています #e2edigest", 100);
   await note(f, "ひとりで散歩中", 30);
   await contacts(me, [a, b, c, f]);
-  const page = await open(me, { prefs: { homeView: "plaza" } });
-  await until(() => visible(page, "フォローの広場 · 4 人"), "広場に 4 人が集まらない", 15_000);
+  const page = await open(me, { prefs: { lastFeed: "plaza" } });
+  await page.getByLabel("フォローの広場にいる人：4人").waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "話題のカードを出す" }).click();
   // 話題のカード：話題・人数のあとに、輪の人のひとこと
   const card = page.getByRole("button", { name: /^#e2edigest 3人。/ });
   await card.waitFor({ timeout: 15_000 });
@@ -5367,8 +5373,9 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
     return [a, b, c].every((u) => label.includes(`${u.name}：`));
   }, "話題のカードに、輪の人の名前とひとことが出ない", 10_000);
   await page.getByRole("button", { name: /^ひとりで話している人 1人/ }).waitFor();
-  // 一覧：話題ごとに、だれが何を書いたか
-  await page.getByRole("button", { name: "一覧", exact: true }).click();
+  // 一覧（右上の「⋯」から）：話題ごとに、だれが何を書いたか
+  await page.getByRole("button", { name: "広場のメニュー" }).click();
+  await page.getByRole("button", { name: /^広場のようす/ }).click();
   await page.getByLabel("広場のようす", { exact: true }).waitFor();
   await page.getByRole("button", { name: /^話題：#e2edigest、3人/ }).waitFor();
   for (const [u, t] of [[a, "朝の焚き火はあたたかい"], [b, "コーヒーをいれました"], [c, "薪を割っています"], [f, "ひとりで散歩中"]])
@@ -5377,6 +5384,80 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   await page.getByRole("button", { name: new RegExp(`^${f.name}：ひとりで散歩中.*。押すと話しかける$`) }).click();
   await until(async () => (await page.getByLabel("広場のようす", { exact: true }).count()) === 0, "人を押しても一覧が閉じない");
   await page.getByLabel(`${f.name} に話しかける`).waitFor({ timeout: 10_000 });
+  return page;
+});
+
+test("広場：下の「いまの声」に新しい順に並び、新着を押すとその人へ。届いた反応は数と演出に、返信した人は歩いてくる。人を押すと札からすぐ草を付けられる", async () => {
+  const me = user("e2e-voice-me");
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => user(`e2e-voice-${x}`));
+  await Promise.all([me, a, b, c, d].map(profile));
+  // a は 2 時間前（はじめて開いたときは、30 分前までを読んだことにする）、b は 5 分前（新着）
+  await note(a, "昔の焚き火のはなし", 7200);
+  const postB = await note(b, "いま丘の上にいます", 300);
+  await contacts(me, [a, b, c]);
+  const page = await open(me, { prefs: { lastFeed: "plaza" } });
+  await page.getByLabel("フォローの広場にいる人：2人").waitFor({ timeout: 15_000 });
+  // いまの声：新しい順。b は新着、a は読んだもの
+  const voice = (u, text, unread) => page.getByRole("button", { name: `いまの声：${u.name}「${text}」${unread ? "（新着）" : ""}`, exact: true });
+  await voice(b, "いま丘の上にいます", true).waitFor({ timeout: 10_000 });
+  await voice(a, "昔の焚き火のはなし", false).waitFor();
+  if ((await voice(b, "いま丘の上にいます", true).boundingBox()).x > (await voice(a, "昔の焚き火のはなし", false).boundingBox()).x)
+    throw new Error("いまの声が新しい順に並んでいない");
+  // 新着を押すと、その人のところへすべり、新着の印が消える
+  await page.getByRole("button", { name: "次の新しい声へ（新着 1）" }).click();
+  await voice(b, "いま丘の上にいます", false).waitFor({ timeout: 5000 });
+  if ((await page.getByRole("button", { name: /^次の新しい声へ/ }).count()) > 0) throw new Error("新着を押しても、新着の数が残っている");
+
+  // 新しく話した人は、広場の端から入ってきて「NEW」が付き、いまの声に新着として出る
+  const postC = await note(c, "いま着きました", 0);
+  await page.getByLabel("フォローの広場にいる人：3人").waitFor({ timeout: 15_000 });
+  await page.getByTestId("plaza-fresh").first().waitFor({ timeout: 5000 });
+  await voice(c, "いま着きました", true).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "次の新しい声へ（新着 1）" }).waitFor();
+
+  // 本当に届いた反応：フォローしていない d が b の投稿に 🎉 とリポスト → b のまわりに演出が出て、吹き出しに数
+  await sleep(1500);
+  await publish(d, { kind: 7, content: "🎉", tags: [["e", postB.id], ["p", b.pk]] });
+  await until(async () => (await page.getByTestId("plaza-fx-heart").count()) > 0, "届いたリアクションの演出が出ない", 10_000);
+  await until(() => visible(page, /🎉1/), "吹き出しに、届いたリアクションの数が出ない", 10_000);
+  await sleep(900);
+  await publish(d, { kind: 6, content: "", tags: [["e", postB.id, ""], ["p", b.pk]] });
+  await until(async () => (await page.getByTestId("plaza-fx-repost").count()) > 0, "届いたリポストの演出が出ない", 10_000);
+  // 返信した人（広場にいる a）は、返信した相手（b）のところへ歩いてくる
+  await publish(a, { kind: 1, created_at: now(), content: "いいね、そっちへ行きます", tags: [["e", postB.id, "", "root"], ["p", b.pk]] });
+  await until(async () => {
+    const ba = await page.getByLabel("e2e-voice-a（押すとリアクション・話しかける）").boundingBox();
+    const bb = await page.getByLabel("e2e-voice-b（押すとリアクション・話しかける）").boundingBox();
+    return !!ba && !!bb && Math.hypot(ba.x - bb.x, ba.y - bb.y) < 150;
+  }, "返信した人が、返信した相手のところへ歩いてこない", 12_000);
+
+  // 人を押すと札：草を押すと、その人の吹き出しの投稿にリアクション（kind 7「草」）が上がり、札は閉じる
+  await page.getByLabel("e2e-voice-c（押すとリアクション・話しかける）").click();
+  await page.getByTestId("plaza-quick-react").waitFor();
+  await page.getByRole("button", { name: "e2e-voice-cの投稿に草" }).click();
+  await until(
+    async () => (await query({ kinds: [7], authors: [me.pk] })).some((e) => e.content === "草" && e.tags.some((t) => t[0] === "e" && t[1] === postC.id)),
+    "札の草がリレーに届かない",
+  );
+  if ((await page.getByTestId("plaza-quick-react").count()) > 0) throw new Error("リアクションしても札が閉じない");
+  await until(async () => (await page.getByTestId("plaza-fx-heart").count()) > 0, "自分の草の演出が出ない", 8000);
+  // 札は、地面を押すと閉じる（歩かない）
+  await page.getByLabel("e2e-voice-a（押すとリアクション・話しかける）").click();
+  await page.getByTestId("plaza-quick-react").waitFor();
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.getByTestId("plaza-quick-react").count()) === 0, "Esc で札が閉じない");
+
+  // 読んだ印は、開き直しても残る（b は押した、c は草を付けた）
+  await page.reload();
+  await page.getByLabel(/^フォローの広場にいる人：/).waitFor({ timeout: 15_000 });
+  await voice(b, "いま丘の上にいます", false).waitFor({ timeout: 10_000 });
+  await voice(c, "いま着きました", false).waitFor({ timeout: 10_000 });
+
+  // フォロー・日本語の切り替え
+  await page.getByRole("button", { name: "広場：日本語" }).click();
+  await page.getByLabel(/^日本語の広場にいる人：/).waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "広場：フォロー" }).click();
+  await page.getByLabel(/^フォローの広場にいる人：/).waitFor({ timeout: 15_000 });
   return page;
 });
 
@@ -6266,7 +6347,7 @@ test("広場をもっと日本に：建物と季節の飾り、夏祭りの夜�
   await Promise.all([profile(me), profile(friend)]);
   await note(friend, "夏祭りに行きたい", 60);
   await contacts(me, [friend]);
-  const page = await open(me, { prefs: { homeView: "plaza" } });
+  const page = await open(me, { prefs: { lastFeed: "plaza" } });
   await page.getByLabel("自分（押すと広場で話す）").waitFor({ timeout: 15_000 });
   // 広場の時計（plazaSeason.ts の plazaDate）を、夏祭りの夜（端末の時刻で 8/10 の 20 時半）に
   await page.context().addInitScript(() => {
@@ -6275,13 +6356,21 @@ test("広場をもっと日本に：建物と季節の飾り、夏祭りの夜�
   await page.goto(BASE);
   await page.getByTestId("plaza-ground-summer-festival").waitFor({ timeout: 15_000 });
   await page.getByTestId("plaza-fireworks").waitFor();
-  await page.getByRole("button", { name: "いまの広場：夏祭り", exact: true }).waitFor();
-  // 広場の服：上の札から選ぶ（自分の画面の中だけ）
+  // いまの季節と服は、右上の「⋯」の中
+  const menuHas = async (name) => {
+    await page.getByRole("button", { name: "広場のメニュー" }).click();
+    await page.getByRole("button", { name }).waitFor({ timeout: 5000 });
+  };
+  await menuHas(/^いまの広場：🏮 夏祭り/);
+  await page.keyboard.press("Escape");
+  await sleep(500);
+  // 広場の服：「⋯」から選ぶ（自分の画面の中だけ）
   await page.getByTestId("plaza-self-outfit-normal").waitFor();
   // 開いた直後は広場が何度か描き直されるので、メニューが出るまで押し直す
   await until(async () => {
     if ((await page.getByRole("button", { name: /ねこの着ぐるみ/ }).count()) > 0) return true;
-    await page.getByRole("button", { name: "広場の服を選ぶ" }).click();
+    if ((await page.getByRole("button", { name: /^広場の服を選ぶ/ }).count()) === 0) await page.getByRole("button", { name: "広場のメニュー" }).click();
+    await page.getByRole("button", { name: /^広場の服を選ぶ/ }).click({ timeout: 3000 }).catch(() => {});
     await sleep(800);
     return false;
   }, "広場の服を選ぶメニューが開かない");
@@ -6301,7 +6390,7 @@ test("広場をもっと日本に：建物と季節の飾り、夏祭りの夜�
   await page.getByTestId("plaza-ground-winter-newyear").waitFor({ timeout: 15_000 });
   await page.getByTestId("plaza-snow").waitFor();
   if ((await page.getByTestId("plaza-fireworks").count()) > 0) throw new Error("冬の朝に花火が出ている");
-  await page.getByRole("button", { name: "いまの広場：お正月", exact: true }).waitFor();
+  await menuHas(/^いまの広場：🎍 お正月/);
   return page;
 });
 
@@ -10533,6 +10622,18 @@ if (process.env.TOUR) {
       await page.getByRole("tab", { name: "広場", exact: true }).click();
       await sleep(4500);
       await page.screenshot({ path: path.join(dir, "plaza.png") });
+      // 人を押したときの札（リアクションと「話す」）
+      const someone = page.getByLabel(/（押すとリアクション・話しかける）$/).first();
+      if (await someone.count()) {
+        await someone.click();
+        await sleep(700);
+        await page.screenshot({ path: path.join(dir, "plaza-peek.png") });
+        await page.keyboard.press("Escape");
+      }
+      const unfold = page.getByRole("button", { name: "話題のカードを出す" });
+      if (await unfold.count()) await unfold.click();
+      await sleep(600);
+      await page.screenshot({ path: path.join(dir, "plaza-cards.png") });
       const chips = page.getByLabel("いまの話題").getByRole("button");
       const n = await chips.count();
       for (let i = 0; i < n; i++) {
@@ -10541,7 +10642,10 @@ if (process.env.TOUR) {
         await page.screenshot({ path: path.join(dir, `plaza-topic-${i + 1}.png`) });
       }
       // 広場のようす（話題ごとに、だれが何を書いたか）
-      if ((await page.getByLabel("広場のようす", { exact: true }).count()) === 0) await page.getByRole("button", { name: "一覧", exact: true }).click();
+      if ((await page.getByLabel("広場のようす", { exact: true }).count()) === 0) {
+        await page.getByRole("button", { name: "広場のメニュー" }).click();
+        await page.getByRole("button", { name: /^広場のようす/ }).click();
+      }
       await sleep(1200);
       await page.screenshot({ path: path.join(dir, "plaza-overview.png") });
       // 季節と縁日（TOUR_PLAZA_DATES="2026-04-05T10:00:00,2026-08-10T20:30:00,…"）：広場の時計を変えて撮る

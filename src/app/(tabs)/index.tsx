@@ -24,7 +24,6 @@ import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, JAPANESE_RELAYS } from "@/config/relays";
 import { useActiveRelayCount } from "@/hooks/useRelayCount";
-import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { knownEmptyContacts } from "@/nostr/actions";
@@ -39,7 +38,7 @@ import { useDvmChips } from "@/nostr/dvmFeeds";
 
 import { joinFilters, MEDIA_KINDS, mediaFeedFilter, needsMediaFilter, VIDEO_KINDS, withoutStories } from "@/nostr/mediaPosts";
 
-type FeedId = "follow" | "highlights" | "topic" | "japanese" | "relay" | "trend" | "tags" | "communities" | "photos" | "videos" | `list:${string}` | `dvm:${string}`;
+type FeedId = "follow" | "highlights" | "topic" | "japanese" | "plaza" | "relay" | "trend" | "tags" | "communities" | "photos" | "videos" | `list:${string}` | `dvm:${string}`;
 // Amethyst・記事と予定：長い記事（NIP-23）のフィード
 type ArticleFeedId = "articles";
 /** フォローのタイムラインにカードで出すもの：ハイライト（NIP-84 kind 9802）・話題（NIP-7D kind 11） */
@@ -154,44 +153,13 @@ const noReplies = (e: NDKEvent) => {
   return to.length === 0 || to.every((p) => p === e.pubkey);
 };
 
-/** ホームの見せ方の切り替え：いつものタイムラインと、投稿をアバターの吹き出しにして並べる広場 */
-function ViewToggle() {
-  const view = usePrefs((s) => s.homeView);
-  const setView = usePrefs((s) => s.setHomeView);
-  const item = (id: "timeline" | "plaza", icon: "list" | "users", label: string) => {
-    const on = view === id;
-    return (
-      <Pressable
-        accessibilityRole="tab"
-        accessibilityState={{ selected: on }}
-        accessibilityLabel={label}
-        hitSlop={4}
-        onPress={() => {
-          if (on) return;
-          feedback.tap();
-          setView(id);
-        }}
-        className={`h-[26px] w-[30px] items-center justify-center rounded-full ${on ? "bg-accent" : ""}`}
-      >
-        <Icon name={icon} size={15} color={on ? "#ffffff" : undefined} tone="sub" weight={2.4} />
-      </Pressable>
-    );
-  };
-  return (
-    <View accessibilityRole="tablist" className="h-[32px] flex-row items-center gap-[2px] rounded-full bg-chip px-[3px]">
-      {item("timeline", "list", "タイムライン")}
-      {item("plaza", "users", "広場")}
-    </View>
-  );
-}
-
 export default function FeedScreen() {
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const relays = useActiveRelayCount();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
-  const homeView = usePrefs((s) => s.homeView);
+  const plazaSource = usePrefs((s) => s.plazaSource);
   const globalRelay = usePrefs((s) => s.globalRelay);
   const lists = usePeopleLists();
   const followedTags = useFollowedTags();
@@ -227,11 +195,14 @@ export default function FeedScreen() {
 
   const list = lists.find((l) => l.id === feed);
   const trending = useTrendingIds(feed === "trend");
-  // ハイライトのタブは、タイムラインでは自分の一覧（HighlightsList）が読む。広場ではフォローの人を住まわせる
-  const highlightsList = feed === "highlights" && homeView !== "plaza";
+  // ハイライトのタブは自分の一覧（HighlightsList）が読む
+  const highlightsList = feed === "highlights";
   const highlights = useHighlightsFeed(highlightsList);
-  // 記事のフィードは、タイムラインでは自分の一覧（ArticleFeed）が読む。広場ではフォローの人を住まわせる
-  const articlesList = (feed as FeedId | ArticleFeedId) === "articles" && homeView !== "plaza";
+  // 記事のフィードは自分の一覧（ArticleFeed）が読む
+  const articlesList = (feed as FeedId | ArticleFeedId) === "articles";
+  // 広場のタブ：フォローの人か、日本語のリレーの人を住まわせる（広場の上の切り替えで変える）
+  const plaza = feed === "plaza";
+  const plazaJapanese = plaza && plazaSource === "japanese";
   const spec = useMemo(() => {
     if (highlightsList) return { filter: null, key: "highlights" };
     // おすすめのフィード（DVM）は自分の一覧（DvmFeedView）が読む
@@ -251,10 +222,10 @@ export default function FeedScreen() {
     // 動画（NIP-71）：フォローの人の動画の投稿を新しい順に
     if (feed === "videos")
       return { filter: { kinds: VIDEO_KINDS as NDKKind[], authors: followAuthors }, key: "videos", revision: hashList(followAuthors) };
-    if (feed === "japanese") {
+    if (feed === "japanese" || plazaJapanese) {
       return {
         filter: { kinds: [NDKKind.Text] },
-        key: "japanese",
+        key: plazaJapanese ? "plaza:japanese" : "japanese",
         relays: devMode ? [DEV_RELAY_URL] : JAPANESE_RELAYS,
       };
     }
@@ -284,11 +255,11 @@ export default function FeedScreen() {
           // 写真の投稿（NIP-68）・動画の投稿（NIP-71）・ハイライトと話題のカードも並べる
           filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, ...(MEDIA_KINDS as NDKKind[]), ...FOLLOW_CARD_KINDS], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
-          key: "follow",
+          key: plaza ? "plaza:follow" : "follow",
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, highlightsList, articlesList, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
+  }, [feed, highlightsList, articlesList, plaza, plazaJapanese, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -298,6 +269,8 @@ export default function FeedScreen() {
   });
   // 写真の投稿（kind 20）も読むので、Kemuri（ストーリー）の写真が混ざる。焚き火・右の列・広場には渡さない
   const shownEvents = useMemo(() => withoutStories(notes.events), [notes.events]);
+  // 日本語の広場には、日本語の投稿だけを住まわせる（日本語のタイムラインと同じ）
+  const plazaEvents = useMemo(() => (plazaJapanese ? shownEvents.filter(onlyJapanese) : shownEvents), [plazaJapanese, shownEvents]);
   // 広い画面の右の列（話題・よく見るタグ）に、フォローのタイムラインを渡す
   useEffect(() => {
     if (feed === "follow") useHomeDigest.setState({ events: shownEvents });
@@ -325,7 +298,6 @@ export default function FeedScreen() {
   const feedIndex = chips.findIndex((c) => c.id === feed);
   const prevFeed = feedIndex > 0 ? (chips[feedIndex - 1].id as FeedId) : undefined;
   const nextFeed = feedIndex >= 0 && feedIndex < chips.length - 1 ? (chips[feedIndex + 1].id as FeedId) : undefined;
-  const plaza = homeView === "plaza" && !(feed === "trend" && trending.error);
   // 広場には新着をそのまま流す（タイムラインのように、読み進めているあいだ溜めておくことはしない）
   const { setFrozen } = notes;
   useEffect(() => {
@@ -359,7 +331,6 @@ export default function FeedScreen() {
   const headerRight = useMemo(
     () => (
       <>
-        <ViewToggle />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="さがす"
@@ -415,19 +386,27 @@ export default function FeedScreen() {
           <Button icon="repost" label="もう一度" onPress={trending.reload} />
         </View>
       ) : feed.startsWith("dvm:") ? (
-        <DvmFeedView pubkey={feed.slice(4)} plaza={plaza} />
+        <DvmFeedView pubkey={feed.slice(4)} />
       ) : plaza ? (
+        // フォロー・日本語を切り替えたら、広場を作り直す（顔ぶれ・既読の印・カメラは広場ごと）
         <Plaza
-          source={{ key: feed, label: chips.find((c) => c.id === feed)?.label ?? "フォロー", events: shownEvents, ready: notes.eose || waited }}
+          key={plazaJapanese ? "japanese" : "follow"}
+          source={{
+            key: spec.key,
+            kind: plazaJapanese ? "japanese" : "follow",
+            label: plazaJapanese ? "日本語" : "フォロー",
+            events: plazaEvents,
+            ready: notes.eose || waited,
+          }}
           emptyText={
-            feed === "follow"
-              ? follows.size === 0
+            plazaJapanese
+              ? "日本語のリレーに、まだ投稿が届いていません"
+              : follows.size === 0
                 ? "まだ誰もフォローしていません。人をフォローすると、その人たちがここに集まります"
                 : "フォロー中の人の投稿がまだありません"
-              : "この広場にはまだ投稿がありません"
           }
-          emptyAction={feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined}
-          emptySecondary={feed === "follow" ? { label: "日本語の広場を見る", icon: "globe", onPress: () => setFeed("japanese") } : undefined}
+          emptyAction={plazaJapanese ? undefined : { label: "人を探す", icon: "search", onPress: () => router.push("/search") }}
+          emptySecondary={plazaJapanese ? undefined : { label: "日本語の広場を見る", icon: "globe", onPress: () => usePrefs.getState().setPlazaSource("japanese") }}
         />
       ) : feed === "highlights" ? (
         <HighlightsList feed={highlights} />

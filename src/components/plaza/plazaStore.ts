@@ -23,7 +23,7 @@ export type Body = Point & {
   mode: "wander" | "group" | "held" | "gather";
 };
 
-export type Fx = { id: number; kind: "heart" | "zap" | "talk" | "hop" | "nod"; label?: string };
+export type Fx = { id: number; kind: "heart" | "zap" | "repost" | "reply" | "talk" | "hop" | "nod"; label?: string };
 
 type PlazaState = {
   /** 広場に住んでいる人（並びは変えない） */
@@ -43,9 +43,26 @@ type PlazaState = {
   speaking: Record<string, string>;
   /** 人ごとの、いま出している演出 */
   fx: Record<string, Fx | undefined>;
+  /** 押してリアクションの札を開いている人（1 人だけ） */
+  peek: string | null;
+  /** 新しく来た・新しく話した人と、その印を消す時刻（Date.now()）。名札に「NEW」、吹き出しを先に出す */
+  fresh: Record<string, number>;
 };
 
-const EMPTY: PlazaState = { residents: [], homes: {}, world: null, bodies: {}, shown: {}, groups: [], spotOf: {}, circle: {}, speaking: {}, fx: {} };
+const EMPTY: PlazaState = {
+  residents: [],
+  homes: {},
+  world: null,
+  bodies: {},
+  shown: {},
+  groups: [],
+  spotOf: {},
+  circle: {},
+  speaking: {},
+  fx: {},
+  peek: null,
+  fresh: {},
+};
 export const usePlaza = create<PlazaState>()(() => EMPTY);
 
 /** 広場を離れたら片づける */
@@ -60,7 +77,7 @@ export function playFx(pubkey: string, kind: Fx["kind"], label?: string) {
   usePlaza.setState((s) => ({ fx: { ...s.fx, [pubkey]: fx } }));
   setTimeout(() => {
     usePlaza.setState((s) => (s.fx[pubkey]?.id === fx.id ? { fx: { ...s.fx, [pubkey]: undefined } } : s));
-  }, kind === "zap" ? 1600 : kind === "nod" ? 700 : 1400);
+  }, kind === "zap" ? 1600 : kind === "nod" ? 700 : kind === "reply" || kind === "repost" ? 1500 : 1400);
 }
 
 /** 1 人を動かす（行き先・かける時間）。向きは歩く方向 */

@@ -9,7 +9,6 @@ import { Icon } from "@/components/icons/Icon";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { NoteList } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
-import { Plaza } from "@/components/plaza/Plaza";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
 import { relativeTime } from "@/lib/format";
@@ -81,7 +80,7 @@ function StatusBar({ name, run, count }: { name: string; run: DvmRun | undefined
   );
 }
 
-export function DvmFeedView({ pubkey, plaza = false }: { pubkey: string; plaza?: boolean }) {
+export function DvmFeedView({ pubkey }: { pubkey: string }) {
   const { feed, run, name, canSign } = useDvmFeed(pubkey);
   const status = run?.status;
   const retry = () => void requestDvmFeed(pubkey, true);
@@ -113,10 +112,6 @@ export function DvmFeedView({ pubkey, plaza = false }: { pubkey: string; plaza?:
         <StatusBar name={name} run={run} count={0} />
         <SkeletonRows count={4} />
       </View>
-    );
-  if (plaza)
-    return (
-      <Plaza source={{ key: `dvm:${pubkey}`, label: name, events: feed.events, ready: feed.eose }} emptyText="この広場にはまだ投稿がありません" />
     );
   return (
     <NoteList
