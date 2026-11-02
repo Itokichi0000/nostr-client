@@ -9,6 +9,8 @@ import { NDKEvent, NDKRelaySet, NDKSubscriptionCacheUsage, nip19, normalizeRelay
 import { onMemoryPressure } from "@/lib/memoryTrim";
 
 import { ndk } from "./ndk";
+import { relaySetNow } from "./relayHealth";
+import { readRelaySet, relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 
 /** ためる時間（この間に頼まれたものを 1 つの問い合わせにする） */
@@ -158,12 +160,22 @@ function sendQueue() {
   }
 }
 
-/** 手がかりのリレー。NDK の fetchEvent と同じく、手がかりのどれにもつながっていなければ、つながっているリレーも足す */
-function relaySetFor(hints: string[]): NDKRelaySet | undefined {
-  if (hints.length === 0) return undefined;
-  const set = NDKRelaySet.fromRelayUrls(hints, ndk);
+/**
+ * 聞く先。手がかりのリレーがあればそこへ（切れていればつなぐ）。NDK の fetchEvent と同じく、手がかりのどれにもつながっていなければ、
+ * つながっているリレーも足す。作者のわからない id（authorless）は、手がかりがなくても、つながっているリレー全部ではなく、
+ * ふだん読むリレーに聞く（NDK に任せると「使うと決めたリレー」全部＝DM 用リレー・NIP-29 の部屋・検索・フィードのリレーにまで送っていた）
+ */
+function relaySetFor(hints: string[], authorless: boolean): NDKRelaySet | undefined {
+  if (hints.length === 0) return authorless ? readRelaySet("general") : undefined;
+  const set = relaySetNow(hints);
   const connected = ndk.pool.connectedRelays();
-  if (!connected.some((r) => hints.includes(r.url))) for (const r of connected) set.addRelay(r);
+  if (!connected.some((r) => hints.includes(r.url))) {
+    if (!authorless) for (const r of connected) set.addRelay(r);
+    else {
+      const general = new Set(relaysFor("general"));
+      for (const r of connected) if (general.has(r.url)) set.addRelay(r);
+    }
+  }
   return set;
 }
 
@@ -196,6 +208,7 @@ function answers(t: Target, e: NDKEvent): boolean {
 
 function query(reqs: Request[], hints: string[]) {
   const filters = filtersFor(reqs);
+  const authorless = filters.every((f) => !f.authors);
   if (filters.length === 0) return;
   const byId = new Map<string, Request[]>();
   const byCoord = new Map<string, Request[]>();
@@ -274,7 +287,7 @@ function query(reqs: Request[], hints: string[]) {
     closeOnEose: true,
     groupable: false,
     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-    relaySet: relaySetFor(hints),
+    relaySet: relaySetFor(hints, authorless),
     onEvent: (e: NDKEvent) => consider(e),
     // 先に届いた写しの署名が合わなかったときだけ、ほかのリレーの写しを確かめ直す（偽物 1 つで本物が見つからなくならないように）
     onEventDup: (raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined) => {

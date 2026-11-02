@@ -15,7 +15,7 @@ import { Window } from "@/components/Window";
 import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { genuineGate } from "@/nostr/genuineCopies";
-import { ndk } from "@/nostr/ndk";
+import { subscribeRole } from "@/nostr/relayUse";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
@@ -47,8 +47,10 @@ export default function ReactionsScreen() {
       map.set(e.id, e);
       if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
     });
-    const sub = ndk.subscribe(
-      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id] },
+    // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（反応の数と同じ。NDK に任せると DM 用リレー・部屋・検索のリレーにも送っていた）。
+    // 反応のとても多い投稿でも受け取りすぎないよう、1 つのリレーから 1000 件まで
+    const sub = subscribeRole(
+      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id], limit: 1000 },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
@@ -56,6 +58,7 @@ export default function ReactionsScreen() {
         onEventDup: (e, relay) => gate.dup(e, relay),
         onEose: () => setEose(true),
       },
+      "general",
     );
     return () => {
       stopped = true;
@@ -76,7 +79,7 @@ export default function ReactionsScreen() {
       map.set(e.id, e);
       if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
     });
-    const sub = ndk.subscribe(
+    const sub = subscribeRole(
       { kinds: [NDKKind.Text], "#q": [id], limit: 200 },
       {
         closeOnEose: true,
@@ -86,6 +89,7 @@ export default function ReactionsScreen() {
         },
         onEventDup: (e, relay) => gate.dup(e, relay),
       },
+      "general",
     );
     return () => {
       stopped = true;

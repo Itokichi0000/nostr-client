@@ -37,7 +37,7 @@ export async function rebroadcast(event: NDKEvent): Promise<Delivery> {
   if (!(await verified(event))) throw new Error("署名を確かめられないので送りませんでした（偽の投稿かもしれません）");
   const urls = rebroadcastTargets();
   if (urls.length === 0) throw new Error("送り先のリレーがありません。設定でリレーを確かめてください");
-  const { settled } = await publishFast(event, { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk) });
+  const { settled } = await publishFast(event, { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk, false) });
   return settled;
 }
 

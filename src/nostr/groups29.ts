@@ -274,7 +274,7 @@ async function sendToGroup(ref: GroupRef, kind: number, content: string, tags: s
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   const ev = new NDKEvent(ndk, { kind, content, tags: [["h", ref.id], ...tags] });
   await signEvent(ev);
-  await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk), timeoutMs: 12_000 });
+  await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk, false), timeoutMs: 12_000 });
   return ev;
 }
 

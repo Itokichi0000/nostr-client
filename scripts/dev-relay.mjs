@@ -65,6 +65,8 @@ const wss = new WebSocketServer({ port: PORT });
 const blackholed = new WeakSet();
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
+/** ブラウザ（Origin の付いた接続）がつながった数の合計（開発用。アプリが切ってつなぎ直していないかを見る。確かめる側の接続は数えない） */
+let browserConnections = 0;
 /** 認証がないので断った REQ の数（AUTH=1 のとき） */
 let refusedTotal = 0;
 /** REQ の形（条件の名前と kind）ごとの数（開発用。どの読み込みが REQ を増やしているかを見る。scripts/soak-outbox.mjs） */
@@ -95,7 +97,8 @@ const matchRule = (filters, match) =>
     Object.entries(match).every(([k, v]) => (Array.isArray(v) ? Array.isArray(f[k]) && v.some((x) => f[k].includes(x)) : f[k] === v)),
   );
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  if (req?.headers?.origin) browserConnections += 1;
   subs.set(ws, new Map());
   // LATENCY：返事を遅らせる（遠い公開リレーのまね）
   const send = (msg) =>
@@ -215,6 +218,7 @@ wss.on("connection", (ws) => {
         "STATS",
         {
           connections: subs.size,
+          browserConnections,
           subscriptions: open,
           events: events.size,
           reqs: reqTotal,

@@ -503,8 +503,9 @@ function runJobs() {
         {
           ...base,
           // 反応の数は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く。DM 用リレー・部屋・検索のリレーには送らない。
-          // さかのぼるときは、切ったリレーにだけ
-          relaySet: NDKRelaySet.fromRelayUrls(job.relay ? [job.relay] : statsRelays(chunk), ndk),
+          // さかのぼるときは、切ったリレーにだけ。問い合わせのたびにつなぎにいかない（切れているリレーは見張り番がつなぐ。
+          // 足すほかのリレーは、つながっているものだけ）
+          relaySet: NDKRelaySet.fromRelayUrls(job.relay ? [job.relay] : statsRelays(chunk), ndk, false),
           // 数を数えるだけなので、1 件ずつ署名を確かめない（数千件の確かめで画面が止まっていた。
           // 偽の反応が混ざっても数が多く見えるだけで、投稿・DM などの本体は今までどおり確かめる）
           skipVerification: true,

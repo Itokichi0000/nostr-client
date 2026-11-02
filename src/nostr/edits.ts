@@ -132,7 +132,8 @@ function flush() {
   // そのほか（引用・反応の数がまだ聞いていない行）は、ふだん読むリレーにだけ聞く（作者ごとの書き込みリレーに分かれて、
   // 反応の数より多い REQ を送っていた）
   const general = relaysFor("general");
-  const rowsRelays = general.length > 0 ? NDKRelaySet.fromRelayUrls(general, ndk) : undefined;
+  // ふだん読むリレーは見張り番がつないでおくので、ここではつなぎにいかない
+  const rowsRelays = general.length > 0 ? NDKRelaySet.fromRelayUrls(general, ndk, false) : undefined;
   send(batch.filter(([, q]) => q.fresh), undefined);
   send(batch.filter(([, q]) => !q.fresh), rowsRelays);
 }

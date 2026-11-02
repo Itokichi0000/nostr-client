@@ -2,7 +2,7 @@
 // NDK は、あとから足したリレーの最初の接続や、つなぎ直しの 1 回目に失敗すると、そのままあきらめることがある
 // （接続の上限時間がないと次を予約しない。何度も切れると「不安定（flapping）」として止める）。
 // そこで、使うと決めたリレー（アプリのリレー・NIP-65・DM 用など）が切れていたら、間をあけながらつなぎ直す
-import { NDKRelayStatus, normalizeRelayUrl, type NDKRelay } from "@nostr-dev-kit/ndk";
+import { NDKRelaySet, NDKRelayStatus, normalizeRelayUrl, type NDKRelay } from "@nostr-dev-kit/ndk";
 import { AppState, Platform } from "react-native";
 
 import { kv } from "@/lib/kv";
@@ -74,6 +74,29 @@ export function connectNow(relay: NDKRelay) {
   if (status === NDKRelayStatus.FLAPPING) clearFlapping(relay);
   connectivityOf(relay)?.resetReconnectionState?.();
   relay.connect(CONNECT_TIMEOUT_MS).catch(() => {});
+}
+
+/** relaySetNow がつなぎにいった時刻（同じリレーへ、問い合わせのたびにつなぎにいかない） */
+const askedAt = new Map<string, number>();
+/** relaySetNow が同じリレーへつなぎにいく間 */
+const ASK_AGAIN_MS = 15_000;
+
+/**
+ * いますぐ読む問い合わせ（相手の DM 用リレーを調べる・プロフィール・タグの手がかり）のリレーの組。切れているものは connectNow でつなぐ。
+ * NDK の fromRelayUrls（connect: true）は、切れているリレーを relay.connect でつなぎ、つながないと決めたリレー（使わないリレーなど）も、
+ * つなぎ直しの間も気にしなかった。同じリレーへつなぎにいくのは 15 秒に 1 回まで（つながらないリレーを問い合わせのたびに叩かない）
+ */
+export function relaySetNow(urls: string[]): NDKRelaySet {
+  const set = NDKRelaySet.fromRelayUrls(urls, ndk, false);
+  const now = Date.now();
+  for (const relay of set.relays) {
+    if (ndk.pool.relays.get(relay.url) !== relay || relay.status >= NDKRelayStatus.CONNECTING) continue;
+    if (now - (askedAt.get(relay.url) ?? 0) < ASK_AGAIN_MS) continue;
+    askedAt.set(relay.url, now);
+    if (askedAt.size > 300) askedAt.delete(askedAt.keys().next().value as string);
+    connectNow(relay);
+  }
+  return set;
 }
 
 /** つないでよいリレーか（ndk.ts の relayConnectionFilter。ほかの作業で外から包まれることもある） */

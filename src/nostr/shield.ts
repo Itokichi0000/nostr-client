@@ -202,6 +202,8 @@ let running = 0;
 const BATCH = 20;
 const CHUNK = 200;
 const LOOKUP_TIMEOUT_MS = 8000;
+/** 1 つのリレーから受け取る一覧の数 */
+const LOOKUP_LIMIT = 40;
 
 function enqueue(pk: string) {
   if (queued.has(pk) || !me || follows.size === 0) return;
@@ -241,20 +243,26 @@ async function lookup(batch: string[]) {
     }
     for (let i = 0; i < authors.length; i += CHUNK) {
       open++;
-      let got = 0;
+      // リレーごとに返ってきた数。上限（limit）はリレーごとに効くので、上限まで返したリレーがあったときだけ「入りきらなかった」とする
+      // （前は全部のリレーの分を合わせて数えていて、リレーが多いとほとんどいつも上限に届き、1 人ずつ調べ直していた）
+      const got = new Map<string, number>();
       subs.push(
         ndk.subscribe(
-          { kinds: [NDKKind.Contacts], authors: authors.slice(i, i + CHUNK), "#p": batch, limit: 40 },
+          { kinds: [NDKKind.Contacts], authors: authors.slice(i, i + CHUNK), "#p": batch, limit: LOOKUP_LIMIT },
           {
             closeOnEose: true,
             cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-            // 使うのは、まだ見つけていない人の入った一覧だけで、それは下で verified() を通してから数える。
-            // NDK に全部（数百人の p タグの大きな一覧）を確かめさせない。確かめていないものは端末のキャッシュに入れない
+            // 使うのは、まだ見つけていない人の入った一覧だけで、それは下で verified() を通してから数える（id も中身から計算し直す）。
+            // NDK に全部（数百人の p タグの大きな一覧）を確かめさせない・id を計算させない。確かめていないものは端末のキャッシュに入れない
             skipVerification: true,
+            skipValidation: true,
             dontSaveToCache: true,
-            onEvent: (e) => {
-              got++;
-              if (got >= 40) full = true;
+            onEvent: (e, relay) => {
+              if (relay) {
+                const n = (got.get(relay.url) ?? 0) + 1;
+                got.set(relay.url, n);
+                if (n >= LOOKUP_LIMIT) full = true;
+              }
               const hits = e.tags.filter((t) => t[0] === "p" && want.has(t[1]) && !found.has(t[1])).map((t) => t[1]);
               if (hits.length === 0) return;
               void verified(e).then((ok) => {
@@ -395,8 +403,11 @@ function echo(e: NDKEvent): { authors: number; selfRepeats: number } {
   return { authors: rec.authors.size, selfRepeats: mine.size };
 }
 
-/** スパムらしいわけ（なければ空）。フォロー・自分には呼ばない */
-export function spamReasons(e: NDKEvent, stranger: boolean): string[] {
+/**
+ * スパムらしいわけ（なければ空）。フォロー・自分には呼ばない。
+ * stranger は関数でも渡せる（リンクだけの投稿のときだけ聞く。知らない人かを調べると、フォローの人の kind 3 を問い合わせるため）
+ */
+export function spamReasons(e: NDKEvent, stranger: boolean | (() => boolean)): string[] {
   const out: string[] = [];
   if (e.kind !== NDKKind.Text && e.kind !== NDKKind.GenericReply) return out;
   const mentions = new Set(e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])).size;
@@ -406,9 +417,9 @@ export function spamReasons(e: NDKEvent, stranger: boolean): string[] {
   const { authors, selfRepeats } = echo(e);
   if (authors >= 3) out.push(`同じ文が ${authors} 人から`);
   else if (selfRepeats >= 3) out.push("同じ文の連投");
-  if (stranger) {
+  if (/https?:\/\//.test(e.content)) {
     const text = e.content.replace(/https?:\/\/\S+/g, "").replace(/nostr:\S+/g, "").trim();
-    if (/https?:\/\//.test(e.content) && text.length < 12) out.push("知らない人のリンクだけの投稿");
+    if (text.length < 12 && (typeof stranger === "function" ? stranger() : stranger)) out.push("知らない人のリンクだけの投稿");
   }
   return out;
 }
@@ -491,14 +502,17 @@ export function useShield(where: "feed" | "reply"): (e: NDKEvent) => ShieldVerdi
   return useMemo(() => {
     return (e: NDKEvent): ShieldVerdict => {
       if (e.pubkey === me || follows.has(e.pubkey)) return null;
-      const stranger = isStranger(e.pubkey);
+      // タイムライン（feed）では、知らない人かはリンクだけの投稿のスパムらしさにしか使わない。そのときだけ聞く。
+      // 前はフォローしていない人の投稿が並ぶたびに聞き、日本語・リレーのフィードでは、知らない人を調べる問い合わせ（フォローの人の
+      // kind 3）と、調べ終わるたびの一覧の描き直しが続いていた
+      const stranger = where === "reply" ? isStranger(e.pubkey) : () => isStranger(e.pubkey);
       const reasons: string[] = [];
       if (reportsFrom > 0) {
         const n = Math.max(reports.events[e.id] ?? 0, reports.pubkeys[e.pubkey] ?? 0);
         if (n >= reportsFrom) return { mode: "hide", reasons: [`フォローしている ${n} 人が通報`] };
       }
       if (spamGuess) reasons.push(...spamReasons(e, stranger));
-      if (where === "reply" && stranger && rule !== "show" && !(minPow > 0 && eventPow(e) >= minPow)) {
+      if (where === "reply" && stranger === true && rule !== "show" && !(minPow > 0 && eventPow(e) >= minPow)) {
         if (rule === "hide") return { mode: "hide", reasons: ["知らない人", ...reasons] };
         reasons.unshift("知らない人");
       }

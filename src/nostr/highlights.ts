@@ -10,6 +10,7 @@ import { isHttpUrl } from "@/lib/openUrl";
 import { coordOf } from "./addressable";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
+import { subscribeRole } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 
@@ -116,16 +117,21 @@ export function useArticleHighlights(article: NDKEvent | null | undefined): { hi
       setSt({ key, list: [...box.map.values()].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)) });
     };
     flushRef.current = flush;
-    const sub = ndk.subscribe(coord ? { kinds: [HIGHLIGHT_KIND], "#a": [coord], limit: 300 } : { kinds: [HIGHLIGHT_KIND], "#e": [id!], limit: 300 }, {
-      closeOnEose: false,
-      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-      onEvent: (e) =>
-        void verified(e).then((ok) => {
-          if (!ok || box.map.has(e.id)) return;
-          box.map.set(e.id, e);
-          timer ??= setTimeout(flush, 150);
-        }),
-    });
+    // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（NDK に任せると、DM 用リレー・部屋・検索のリレーにも送っていた）
+    const sub = subscribeRole(
+      coord ? { kinds: [HIGHLIGHT_KIND], "#a": [coord], limit: 300 } : { kinds: [HIGHLIGHT_KIND], "#e": [id!], limit: 300 },
+      {
+        closeOnEose: false,
+        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+        onEvent: (e) =>
+          void verified(e).then((ok) => {
+            if (!ok || box.map.has(e.id)) return;
+            box.map.set(e.id, e);
+            timer ??= setTimeout(flush, 150);
+          }),
+      },
+      "general",
+    );
     return () => {
       if (timer) clearTimeout(timer);
       sub.stop();

@@ -13,7 +13,12 @@ import { DEV_RELAY_URL, JAPANESE_RELAYS, METADATA_RELAYS, SEARCH_RELAYS } from "
 import { usePrefs } from "@/lib/prefs";
 import { ndk } from "./ndk";
 
-const reasons = new Map<string, Set<string>>();
+/**
+ * リレー → 理由 → その理由でつないでいる数。同じ理由でも、つないだところがそれぞれ手放すまで切らない
+ * （部屋の画面を重ねて開いたとき・同時に送っている DM のように、同じ理由で何か所からもつなぐことがある。
+ * 前は理由を 1 つずつしか覚えず、先に手放したところが、まだ使っているほかの画面のリレーまで切っていた）
+ */
+const reasons = new Map<string, Map<string, number>>();
 /** holdRelay より前からつながっていた印 */
 const PREEXISTING = "preexisting";
 /** 偽の署名を送ってきたリレー。このセッションのあいだはつながない */
@@ -72,27 +77,31 @@ export function holdRelay(url: string, reason: string, { explicit = true }: { ex
   const u = norm(url);
   if (quarantined.has(u)) return;
   const wasTemporary = adoptTemporary(u);
-  let set = reasons.get(u);
-  if (!set) {
-    set = new Set<string>();
+  let held = reasons.get(u);
+  if (!held) {
+    held = new Map<string, number>();
     // 理由を数える前から NDK がつないでいたリレー（アプリのリレーなど）は、ここで手放しても切らない。
     // NDK が一時的につないでいただけのもの（アウトボックス）は、予約を取り消したのでこちらの持ち物にする
-    if (ndk.pool.relays.has(u) && !wasTemporary) set.add(PREEXISTING);
-    reasons.set(u, set);
+    if (ndk.pool.relays.has(u) && !wasTemporary) held.set(PREEXISTING, 1);
+    reasons.set(u, held);
   }
-  const added = !set.has(reason);
-  set.add(reason);
-  if (!ndk.pool.relays.has(u)) {
-    if (explicit) {
-      ndk.addExplicitRelay(u, undefined, true);
-      // NDK は足すたびに一覧へ追記するので、同じものを重ねない
-      dedupeExplicit(u);
-    } else {
-      // プールにだけ足してつなぐ（一時的なものではないので、NDK は 30 秒で外さない。手放したら forget で外す）
-      ndk.pool.getRelay(u, true, false);
-    }
-  }
+  const n = held.get(reason) ?? 0;
+  const added = n === 0;
+  held.set(reason, n + 1);
+  ensureInPool(u, explicit);
   if (added) roleChanged(reason, u, true);
+}
+
+function ensureInPool(u: string, explicit: boolean) {
+  if (ndk.pool.relays.has(u)) return;
+  if (explicit) {
+    ndk.addExplicitRelay(u, undefined, true);
+    // NDK は足すたびに一覧へ追記するので、同じものを重ねない
+    dedupeExplicit(u);
+  } else {
+    // プールにだけ足してつなぐ（一時的なものではないので、NDK は 30 秒で外さない。手放したら forget で外す）
+    ndk.pool.getRelay(u, true, false);
+  }
 }
 
 function dedupeExplicit(u: string) {
@@ -106,17 +115,34 @@ function dedupeExplicit(u: string) {
   }
 }
 
-/** reason ではもう使わない。ほかに使っている理由がなければ切る */
+/**
+ * 同じ理由ですでにつないでいれば何もしない（状態として持つもの：アプリのリレー・DM 用リレー）。
+ * 手放すのは 1 回の releaseRelay。何度も呼ばれるところで holdRelay を使うと、数が増えたまま手放せなくなる
+ */
+export function holdRelayOnce(url: string, reason: string, opts?: { explicit?: boolean }) {
+  const u = norm(url);
+  if (!reasons.get(u)?.has(reason)) return holdRelay(url, reason, opts);
+  // つないでいる理由はそのまま。プールから外れていたら戻す（前の holdRelay と同じ）
+  if (!quarantined.has(u)) ensureInPool(u, opts?.explicit ?? true);
+}
+
+/** reason で 1 つ手放す。同じ理由でまだつないでいるところがあれば切らない。どの理由も残らなければ切る */
 export function releaseRelay(url: string, reason: string) {
   const u = norm(url);
-  const set = reasons.get(u);
-  if (!set) return;
-  if (set.delete(reason)) roleChanged(reason, u, false);
-  if (set.size === 1 && set.has(PREEXISTING)) {
+  const held = reasons.get(u);
+  const n = held?.get(reason);
+  if (!held || !n) return;
+  if (n > 1) {
+    held.set(reason, n - 1);
+    return;
+  }
+  held.delete(reason);
+  roleChanged(reason, u, false);
+  if (held.size === 1 && held.has(PREEXISTING)) {
     reasons.delete(u);
     return;
   }
-  if (set.size > 0) return;
+  if (held.size > 0) return;
   reasons.delete(u);
   forget(u);
 }
@@ -136,8 +162,10 @@ function forget(u: string) {
 
 /** どこかの用途でつないでおくと決めたリレーか（切れたらつなぎ直す対象） */
 export function isHeld(url: string): boolean {
-  const set = reasons.get(norm(url));
-  return !!set && [...set].some((r) => r !== PREEXISTING);
+  const held = reasons.get(norm(url));
+  if (!held) return false;
+  for (const r of held.keys()) if (r !== PREEXISTING) return true;
+  return false;
 }
 
 /** リレーを切ったときに知らせる先（画面のお知らせなど） */
@@ -182,7 +210,7 @@ const ROLE_REASON: Partial<Record<RelayRole, string>> = { general: "app", dm: "d
 
 function heldFor(reason: string): string[] {
   const out: string[] = [];
-  for (const [u, set] of reasons) if (set.has(reason) && !quarantined.has(u) && !isDeadRelay(u)) out.push(u);
+  for (const [u, held] of reasons) if (held.has(reason) && !quarantined.has(u) && !isDeadRelay(u)) out.push(u);
   return out;
 }
 
@@ -213,10 +241,14 @@ export function relaysFor(role: RelayRole): string[] {
   }
 }
 
-/** 用途ごとのリレーの組（NDK の購読・送信に渡す）。1 つもなければ undefined（NDK に任せる） */
-export function readRelaySet(role: RelayRole): NDKRelaySet | undefined {
-  const urls = relaysFor(role);
-  return urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+/**
+ * 用途ごとのリレーの組（NDK の購読・送信に渡す）。1 つもなければ undefined（NDK に任せる）。
+ * ここではつながない（NDK の relay.connect は、つながないと決めたリレー・つなぎ直しの間を気にせずつなぐ）。
+ * 購読はつながるのを待つので、つなぐのは見張り番（relayHealth.ts）と NDK のつなぎ直しに任せる
+ */
+export function readRelaySet(role: RelayRole, exclude?: (url: string) => boolean): NDKRelaySet | undefined {
+  const urls = exclude ? relaysFor(role).filter((u) => !exclude(u)) : relaysFor(role);
+  return urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk, false) : undefined;
 }
 
 /** 用途のリレーが増えた・減ったときに知らせる先 */
@@ -231,13 +263,19 @@ function roleChanged(reason: string, url: string, added: boolean) {
  * （自分のリレー一覧が届いたなど）、そのリレーにも送る（NDK の pool monitor の代わり。relaySet を渡した購読には、
  * NDK は「使うと決めたリレー」全部へ広げてしまうので、ndk.ts で止めている）
  */
-export function subscribeRole(filters: NDKFilter | NDKFilter[], opts: NDKSubscriptionOptions, role: RelayRole): NDKSubscription {
-  const sub = ndk.subscribe(filters, { ...opts, relaySet: readRelaySet(role) });
+export function subscribeRole(
+  filters: NDKFilter | NDKFilter[],
+  opts: NDKSubscriptionOptions,
+  role: RelayRole,
+  /** exclude：送らないリレー（ほかの購読がリレーごとに同じものを読んでいるときなど。あとから足されたリレーにも効く） */
+  { exclude }: { exclude?: (url: string) => boolean } = {},
+): NDKSubscription {
+  const sub = ndk.subscribe(filters, { ...opts, relaySet: readRelaySet(role, exclude) });
   const reason = ROLE_REASON[role];
   if (opts.closeOnEose || !reason) return sub;
   const list = Array.isArray(filters) ? filters : [filters];
   const follow = (r: string, url: string, added: boolean) => {
-    if (r !== reason || !added || isDeadRelay(url) || !relaysFor(role).includes(url)) return;
+    if (r !== reason || !added || isDeadRelay(url) || exclude?.(url) || !relaysFor(role).includes(url)) return;
     const relayFilters = (sub as unknown as { relayFilters?: Map<string, NDKFilter[]> }).relayFilters;
     if (!relayFilters || relayFilters.has(url)) return;
     const relay = ndk.pool.relays.get(url);

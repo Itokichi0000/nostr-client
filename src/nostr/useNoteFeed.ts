@@ -264,6 +264,26 @@ export function useNoteFeed(
   // 決まったリレーから読むフィードで、リレーが後からわかった（コミュニティの定義が届いた）・変わったときも取り直す
   const relaysKey = relayUrls?.join(" ") ?? "";
   const relaysKeyRef = useRef(relaysKey);
+  const reading = !!filter;
+
+  // ふだんつないでいないリレーは、このフィードを見ている間つないでおく（一時的なリレーとして使うと NDK が 30 秒で切り、新着が止まる）。
+  // ほかで使っているリレーはそのまま（relayUse が数えていて、ここで手放しても切れない）。
+  // 購読の作り直し（引っぱって更新・裏から戻った・条件が変わった）では手放さない。前は作り直すたびに手放して切り、すぐつなぎ直していた
+  useEffect(() => {
+    if (!reading || !relaysKey) return;
+    const urls = relaysKey.split(" ").map((u) => {
+      try {
+        return normalizeRelayUrl(u);
+      } catch {
+        return u;
+      }
+    });
+    const reason = `feed:${instance}`;
+    for (const url of urls) holdRelay(url, reason);
+    return () => {
+      for (const url of urls) releaseRelay(url, reason);
+    };
+  }, [reading, relaysKey, instance]);
 
   useEffect(() => {
     // 同じフィードのまま条件だけが変わった（フォローの追加・解除など）
@@ -408,11 +428,7 @@ export function useNoteFeed(
         return u;
       }
     });
-    // ふだんつないでいないリレーは、このフィードを見ている間つないでおく
-    // （一時的なリレーとして使うと NDK が 30 秒で切り、新着が止まる）
-    // ほかで使っているリレーはそのまま（relayUse が数えていて、ここで手放しても切れない）
-    const reason = `feed:${instance}`;
-    for (const url of urls ?? []) holdRelay(url, reason);
+    // リレーは上の effect がつないでおく（作り直しのたびに手放さない）
     const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
     const fromChosenRelay = (relay?: NDKRelay) => !relay || !urls || urls.length === 0 || urls.includes(relay.url);
     relaySetRef.current = relaySet;
@@ -493,7 +509,6 @@ export function useNoteFeed(
     return () => {
       alive = false;
       sub.stop();
-      for (const url of urls ?? []) releaseRelay(url, reason);
       moreSubRef.current?.stop();
       moreSubRef.current = null;
       clearTimeout(refreshTimer);
