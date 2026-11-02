@@ -31,6 +31,11 @@ const DECLINE_COOLDOWN_MS = 30_000;
 
 /** 鍵を取り出したままの署名者（アプリを長く閉じていたら手放す） */
 const unlockedSigners = new Set<NDKBiometricKeySigner>();
+/**
+ * 作った署名者（ログアウトで、Face ID を待っている最中のものも手放すため）。
+ * 前は取り出し終わったものだけを手放していて、Face ID の画面が出ているあいだにログアウトすると、そのあとに鍵を持った
+ */
+const allSigners = new Set<NDKBiometricKeySigner>();
 let backgroundAt: number | null = null;
 AppState.addEventListener("change", (state) => {
   if (state === "background") backgroundAt = Date.now();
@@ -55,6 +60,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
   ) {
     this._user = new NDKUser({ pubkey });
     if (ndk) this._user.ndk = ndk;
+    allSigners.add(this);
   }
 
   /** nsec を Keychain に保存して署名者を作る。保存時にも Face ID を求める（password は Web 版だけで使う） */
@@ -105,7 +111,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
 
   /** ログアウト時に Keychain から消す */
   static async forget(pubkey: string) {
-    for (const s of unlockedSigners) if (s.pubkey === pubkey) s.lock();
+    for (const s of [...allSigners])
+      if (s.pubkey === pubkey) {
+        s.lock();
+        allSigners.delete(s);
+      }
     await SecureStore.deleteItemAsync(keyName(pubkey)).catch(() => {});
   }
 
@@ -178,8 +188,11 @@ export class NDKBiometricKeySigner implements NDKSigner {
     return signer;
   }
 
-  /** 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず Face ID で確かめる */
-  async exportNsec(): Promise<string> {
+  /**
+   * 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず Face ID で確かめる
+   * （confirmUnverified は Web 版・Mac 版で、本人を確かめる方法がないときに使う。iPhone・Android はいつも Face ID・指紋）
+   */
+  async exportNsec(_confirmUnverified: () => Promise<boolean>): Promise<string> {
     this.declinedAt = 0;
     return (await this.readKey()).nsec;
   }

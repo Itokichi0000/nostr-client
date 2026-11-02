@@ -573,6 +573,9 @@ export default function ComposeScreen() {
     }
     // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
     if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []))) return;
+    // 書き手と署名者は押したときに決める（連投・予約の途中でアカウントを切り替えても、残りを別のアカウントで出さない）
+    const signer = other ? signers.get(authorPubkey!) : ndk.signer;
+    const author = authorPubkey ?? undefined;
     // 返信した相手は、次から @ の候補で先に出す
     if (replyTo) rememberMentioned(authorPubkey, [replyTo.pubkey]);
     setBusy(true);
@@ -639,7 +642,6 @@ export default function ComposeScreen() {
           : asPicture
             ? PICTURE_KIND
             : NDKKind.Text;
-      const signer = other ? signers.get(authorPubkey!) : undefined;
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
       const parts =
         threaded && !pollOn && !community && !asPicture
@@ -656,7 +658,7 @@ export default function ComposeScreen() {
         for (const [i, part] of parts.entries()) {
           const own =
             parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-          prev = await signNote(part, prev, own, signer, sendAt + i, kind, { skipP });
+          prev = await signNote(part, prev, own, signer, sendAt + i, kind, { skipP, author });
           events.push(prev);
         }
         scheduleNotes(authorPubkey!, events, sendAt, content);
@@ -685,7 +687,7 @@ export default function ComposeScreen() {
 
       // 送信の取り消し：1 つだけの投稿は、署名だけして画面を閉じ、数秒待ってから上げる（連投・書き直しはすぐ上げる）
       if (usePrefs.getState().undoSend && parts.length === 1 && !rewriteOf) {
-        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP });
+        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP, author });
         const signedMs = Date.now() - pressedAt;
         // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
         saveDraft({ id: key, text, mentions: [...mentions.current], media, ...draftMeta });
@@ -710,7 +712,7 @@ export default function ComposeScreen() {
         // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
         const own =
           parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-        prev = await publishNote(part, prev, own, setDelivery, signer, kind, { skipP });
+        prev = await publishNote(part, prev, own, setDelivery, signer, kind, { skipP, author });
       }
       sent.current = true;
       removeDraft(key);

@@ -31,7 +31,7 @@ import { useAccount, useSwitchAccount } from "@/nostr/account";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { sessionStorage } from "@/nostr/sessionStorage";
-import { connectBunker, createNostrConnect, parseBunkerUri, track, untrack, waitNostrConnect } from "@/nostr/nip46";
+import { connectBunker, connectNip05, createNostrConnect, parseBunkerUri, untrack, waitNostrConnect } from "@/nostr/nip46";
 import { withSignerTimeout } from "@/nostr/signers";
 import { withAlpha } from "@/theme/themes";
 
@@ -247,20 +247,9 @@ export default function LoginScreen() {
       if (info) {
         signer = await connectBunker(ndk, info, PERMS, (url) => openUrl(url));
       } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
-        // name@example.com（NIP-05 で署名アプリを探す）は NDK に任せる
-        signer = NDKNip46Signer.bunker(ndk, text);
-        const onAuth = (url: string) => openUrl(url);
-        signer.on("authUrl", onAuth);
-        try {
-          await withSignerTimeout(signer.blockUntilReady(), 120_000);
-        } catch (e) {
-          untrack(signer);
-          throw e;
-        } finally {
-          signer.off("authUrl", onAuth);
-        }
-        // NDK は NIP-05 で探したあとに、署名アプリとのやり取り（rpc）を作り直すので、つないだあとで見張る
-        track(signer);
+        // name@example.com（NIP-05 で署名アプリを探す）：書かれたリレーを確かめてから、bunker:// と同じ道でつなぐ
+        // （承認のページは https のものだけ開く。nip46.ts の track が確かめる）
+        signer = await connectNip05(ndk, text, PERMS, (url) => openUrl(url));
       } else if (/^bunker:\/\//i.test(text)) {
         throw new Error("bunker:// の接続文字列を読み取れませんでした。署名アプリの公開鍵（64 文字）と relay=wss://… が入っているか確かめてください");
       } else {
@@ -454,6 +443,11 @@ export default function LoginScreen() {
                       onChangeText={setBunker}
                       placeholder="bunker://…"
                       accessibilityLabel="bunker 接続文字列"
+                      // 接続文字列には合言葉（secret）が入る。キーボードに覚えさせず、自動入力の対象にもしない
+                      textContentType="none"
+                      autoComplete="off"
+                      importantForAutofill="no"
+                      keyboardType={isAndroid ? "visible-password" : "url"}
                       returnKeyType="go"
                       onSubmitEditing={loginBunker}
                     />

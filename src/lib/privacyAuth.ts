@@ -71,5 +71,26 @@ export async function teardownLock(): Promise<void> {
   await SecureStore.deleteItemAsync(PROBE).catch(() => {});
 }
 
-/** 使えなくなった（Face ID・パスコードを切った）ときは、ロックを外してよいか（端末の設定を変えるには端末のパスコードが要る） */
-export const unlockWhenUnsupported = true;
+export type ProbeResult = "ok" | "gone" | "failed";
+
+/**
+ * 端末が「Face ID・指紋は使えない」と答えたときに、置いた項目を読んでみる。
+ * 失敗が続いて一時的に止まっているあいだも「使えない」になる（iPhone は Face ID を 5 回まちがえると止まる）。
+ * そのあいだは読めない（投げる）ので、外さない（前は、わざと失敗させると確かめずに開いた）。
+ * 項目が消えていたら（Face ID を切った・登録し直した。どちらも端末のパスコードが要る）"gone"
+ */
+export async function probeWhenUnsupported(reason: LockReason): Promise<ProbeResult> {
+  let value: string | null;
+  try {
+    value = await trackPrompt(SecureStore.getItemAsync(PROBE, opts(reason)));
+  } catch {
+    return "failed";
+  }
+  if (value === "1") return "ok";
+  return value === null ? "gone" : "failed";
+}
+
+/** 一時的に使えないときに出す文 */
+export const unavailableNow: string | null = isAndroid
+  ? "いま指紋・顔の認証が使えません。しばらく待つか、端末を一度ロックして解除してから、もう一度お試しください"
+  : "いま Face ID が使えません。続けて失敗したときは、iPhone を一度ロックしてパスコードで解除すると、また使えます（設定 → Noroshi で Face ID を切ったときは、オンに戻してください）";

@@ -16,10 +16,12 @@ const sha = git("rev-parse", "--short", "HEAD") || "?";
 const dirty = git("status", "--porcelain", "--", "src", "app.json") ? "+手元の変更" : "";
 const buildId = `${sha}${dirty} · ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
 console.log(`build ${buildId}（${git("rev-parse", "--abbrev-ref", "HEAD")}）`);
+// .env（開発用のリレー・家の中のリレーにつなぐ設定など）は読まない。読むと、開発の設定のまま Mac アプリに入ってしまう。
+// 自動の確認（scripts/e2e/desktop.mjs）は、要る設定を環境変数で渡す
 const r = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", OUT, "--clear"], {
   cwd: ROOT,
   stdio: "inherit",
-  env: { ...process.env, EXPO_PUBLIC_BUILD_ID: buildId },
+  env: { ...process.env, EXPO_NO_DOTENV: "1", EXPO_PUBLIC_BUILD_ID: buildId },
 });
 if (r.status !== 0) process.exit(r.status ?? 1);
 fs.mkdirSync(path.join(OUT, "icons"), { recursive: true });

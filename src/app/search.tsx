@@ -22,6 +22,7 @@ import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { clearSearchHistory, forgetProfileView, forgetSearch, rememberSearch, useSearchHistory } from "@/lib/searchHistory";
+import { findSecret, stopIfSecret } from "@/lib/secretGuard";
 import { resolvePubkey } from "@/nostr/actions";
 import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
 import { verified } from "@/nostr/sigQueue";
@@ -39,7 +40,8 @@ type Direct =
 /** 入力が npub・投稿 ID・NIP-05・ハッシュタグなら、そのまま開ける候補にする */
 function interpret(input: string): Direct[] {
   const s = input.trim().replace(/^nostr:/i, "");
-  if (!s) return [];
+  // 秘密鍵（nsec1…）は何の候補にもしない（ハッシュタグとしてリレーに聞きに行っていた）
+  if (!s || findSecret(s)) return [];
   if (/^[0-9a-f]{64}$/i.test(s)) {
     return [
       { type: "note", id: s.toLowerCase() },
@@ -155,8 +157,11 @@ export default function SearchScreen() {
   const [author, setAuthor] = useState(() => (params.author && /^[0-9a-f]{64}$/.test(params.author) ? params.author : ""));
   const authorProfile = useProfileValue(author || undefined);
   const authorName = author ? displayName(authorProfile, author) : "";
-  const [input, setInput] = useState(params.q ?? "");
-  const [submitted, setSubmitted] = useState(params.q ?? "");
+  const initial = params.q && !findSecret(params.q) ? params.q : "";
+  const [input, setInput] = useState(initial);
+  const [submitted, setSubmitted] = useState(initial);
+  // 秘密鍵を貼ったとき：検索の候補を出さず、わけだけを出す
+  const secret = !!findSecret(input);
   const [nip05Busy, setNip05Busy] = useState(false);
   const devMode = usePrefs((s) => s.relayMode === "dev");
   // 検索のリレー：自分の一覧（kind 10007）があればそれ、なければ初期値
@@ -167,14 +172,15 @@ export default function SearchScreen() {
 
   const direct = useMemo(() => interpret(input), [input]);
   const people = useMemo(
-    () => (input.trim() && !isIdentifier(direct) ? searchDirectory(input, follows, 6) : []),
+    () => (input.trim() && !secret && !isIdentifier(direct) ? searchDirectory(input, follows, 6) : []),
     // 名簿が増えたら探し直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input, direct, follows, profileCount],
+    [input, secret, direct, follows, profileCount],
   );
 
   const q = submitted.trim();
-  const textQuery = q && !isIdentifier(interpret(q)) ? q : "";
+  // 秘密鍵は NIP-50 の検索リレーに送らない
+  const textQuery = q && !findSecret(q) && !isIdentifier(interpret(q)) ? q : "";
   const relays = devMode ? [DEV_RELAY_URL] : searchRelays;
   const notes = useNoteFeed(
     textQuery ? { kinds: [NDKKind.Text], search: textQuery, ...(author ? { authors: [author] } : {}) } : null,
@@ -196,6 +202,9 @@ export default function SearchScreen() {
           // 検索リレーが返したプロフィールも、署名を確かめてから名簿に入れる
           void verified(e).then((ok) => {
             if (!ok) return;
+            // 名簿にあるものより新しいときだけ入れ替える（検索リレーが古い本物のプロフィールを返すことがある）
+            const have = useUserProfilesStore.getState().profiles.get(e.pubkey)?.created_at ?? 0;
+            if ((e.created_at ?? 0) <= have) return;
             try {
               useUserProfilesStore.getState().setProfile(e.pubkey, profileFromEvent(e));
             } catch {
@@ -222,8 +231,17 @@ export default function SearchScreen() {
     else toast(`${address} の持ち主を確かめられませんでした`, "error");
   };
 
+  /** 秘密鍵が入っていたら、わけを出して欄を空にする（検索リレーにも、最近の検索にも残さない） */
+  const refuseSecret = (text: string) => {
+    if (!stopIfSecret(text)) return false;
+    setInput("");
+    setSubmitted("");
+    return true;
+  };
+
   /** 言葉で投稿をさがす（最近の検索に残す） */
   const searchText = (text: string) => {
+    if (refuseSecret(text)) return;
     rememberSearch(text);
     setSubmitted(text);
   };
@@ -231,6 +249,7 @@ export default function SearchScreen() {
   const recentPeople = useSearchHistory((s) => s.people);
   /** 最近の検索から選んだとき：入れ直して、そのままさがす */
   const reuse = (text: string) => {
+    if (refuseSecret(text)) return;
     setInput(text);
     const d = interpret(text);
     const only = d.length === 1 && isIdentifier(d) ? d[0] : null;
@@ -294,7 +313,14 @@ export default function SearchScreen() {
           <DashedLine />
         </>
       ) : null}
-      {input.trim() && !isIdentifier(direct) && input.trim() !== q ? (
+      {secret ? (
+        <View className="px-[12px] py-[10px]">
+          <Txt tone="hot" className="text-[12.5px] leading-[19px]" accessibilityLiveRegion="polite">
+            秘密鍵（nsec1…・ncryptsec1…）が入っています。検索には使いません。消してください（さがせるのは npub1… のほうです）
+          </Txt>
+        </View>
+      ) : null}
+      {input.trim() && !secret && !isIdentifier(direct) && input.trim() !== q ? (
         <>
           <ActionRow
             icon="search"
@@ -405,6 +431,7 @@ export default function SearchScreen() {
             maxFontSizeMultiplier={1.3}
             returnKeyType="search"
             onSubmitEditing={() => {
+              if (refuseSecret(input)) return;
               const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;
               if (only) {
                 rememberSearch(input);

@@ -15,7 +15,7 @@ import { ndk } from "./ndk";
 import { noteSignTime } from "./publishTimes";
 import { publishFast, type Delivery } from "./publishFast";
 import { verified } from "./sigQueue";
-import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
+import { AccountChangedError, signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
 import { emitPlazaFx } from "@/lib/plazaFx";
 // 投稿に使ったアプリの名前（NIP-89 の client タグ。設定 → 投稿 でオンのときだけ NDK が付ける）
@@ -122,24 +122,34 @@ export async function signNote(
   as?: NDKSigner,
   at?: number,
   kind: number = NDKKind.Text,
-  /** skipP：返信で、通知を届けない人（返信先の p タグから外す。返信先の作者は外せない） */
-  { skipP }: { skipP?: ReadonlySet<string> } = {},
+  /**
+   * skipP：返信で、通知を届けない人（返信先の p タグから外す。返信先の作者は外せない）。
+   * author：書き手（押したときのアカウント）。いまの署名者がその人でなければ署名しない
+   */
+  { skipP, author }: { skipP?: ReadonlySet<string>; author?: string } = {},
 ): Promise<NDKEvent> {
-  if (!as) requireSigner();
+  // 署名者は呼ばれたときに決める（署名するときの ndk.signer を使うと、待っているあいだにアカウントを切り替えたとき、
+  // 切り替えた先のアカウントで出してしまう）
+  const signer = as ?? ndk.signer;
+  if (!signer) throw new NotSignedInError();
   // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら、署名する前に止める（画面の確かめをすり抜けたときの最後の止め）
   assertNoSecret(content, ...extraTags.flatMap((t) => (t[0] === "option" ? [t[2]] : t[0] === "content-warning" || t[0] === "subject" ? [t[1]] : [])));
+  const me = (await withSignerTimeout(signer.user())).pubkey;
+  if (author && me !== author) throw new AccountChangedError();
   if (replyTo) await assertGenuineTarget(replyTo, "返信");
   const comment = !!replyTo && kind === NDKKind.Text && isCommentTarget(replyTo);
   const event = new NDKEvent(ndk, { kind: comment ? NDKKind.GenericReply : kind });
   event.content = normalizeMentions(content.trim());
   if (at) event.created_at = at;
-  if (replyTo) event.tags.push(...(comment ? commentTags(replyTo) : replyTags(replyTo, (as ?? ndk.signer)?.pubkey, skipP)));
+  if (replyTo) event.tags.push(...(comment ? commentTags(replyTo) : replyTags(replyTo, me, skipP)));
   event.tags.push(...hashtagTags(event.content));
   // カスタム絵文字（NIP-30）や閲覧注意（NIP-36）のタグ
   event.tags.push(...extraTags);
   // メンション（nostr:npub…）の p タグ・引用の q タグは NDK が本文から付ける。ハッシュタグは上で小文字にして付けた
+  // 書き手を決めてから署名する（署名アプリが別の鍵で署名したら、signCheck.ts が止める）
+  event.pubkey = me;
   const t0 = Date.now();
-  await withSignerTimeout(event.sign(as, { filters: { excludeTypes: ["hashtag"] } }));
+  await withSignerTimeout(event.sign(signer, { filters: { excludeTypes: ["hashtag"] } }));
   noteSignTime(event.id, Date.now() - t0);
   return event;
 }
@@ -153,8 +163,8 @@ export async function publishNote(
   /** いま使っていないアカウントで投稿するときの署名者（省略するといまのアカウント） */
   as?: NDKSigner,
   kind: number = NDKKind.Text,
-  /** skipP：返信で、通知を届けない人（signNote） */
-  options: { skipP?: ReadonlySet<string> } = {},
+  /** skipP・author：signNote */
+  options: { skipP?: ReadonlySet<string>; author?: string } = {},
 ): Promise<NDKEvent> {
   const event = await signNote(content, replyTo, extraTags, as, undefined, kind, options);
   await publishSigned(event, replyTo, onDelivery);
