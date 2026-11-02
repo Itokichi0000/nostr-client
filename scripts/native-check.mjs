@@ -231,6 +231,32 @@ check("公開のリレーかどうかを、iPhone の URL でも正しく決め�
   for (const ok of ["wss://relay.damus.io", "wss://nos.lol/", "wss://auth.nostr1.com", "wss://inbox.nostr.wine", "wss://relay-jp.nostr.wirednet.jp"]) assert.ok(isSafeRelayUrl(ok), `${ok} につながない`);
   for (const ng of ["ws://relay.damus.io", "wss://localhost:7777", "wss://192.168.1.10", "wss://10.0.0.1", "wss://[::1]", "wss://router", "wss://user@relay.damus.io", "https://relay.damus.io", "wss://2130706433"]) assert.ok(!isSafeRelayUrl(ng), `${ng} につないでしまう`);
   assert.ok(isSafeRelayUrl("ws://192.168.1.10:7777", ["ws://192.168.1.10:7777"]), "自分で入れたリレーにつながない");
+  // IPv6 は書き方がいろいろあるので、8 つの組に直してから決める（前は [0:0:0:0:0:0:0:1] などが公開のリレーとして通っていた）
+  for (const ok of ["wss://[2001:4860:4860::8888]", "wss://[2606:4700:4700::1111]/", "wss://[::ffff:8.8.8.8]"]) assert.ok(isSafeRelayUrl(ok), `${ok} につながない`);
+  for (const ng of [
+    "wss://[::]",
+    "wss://[0:0:0:0:0:0:0:1]",
+    "wss://[0::1]",
+    "wss://[0:0::1]",
+    "wss://[::0:1]",
+    "wss://[::127.0.0.1]",
+    "wss://[::ffff:127.0.0.1]",
+    "wss://[::ffff:7f00:1]",
+    "wss://[0:0:0:0:0:ffff:7f00:1]",
+    "wss://[0:0:0:0:0:ffff:192.168.1.1]",
+    "wss://[64:ff9b::7f00:1]",
+    "wss://[64:ff9b::10.0.0.1]",
+    "wss://[64:ff9b:1::1]",
+    "wss://[2002:c0a8:101::1]",
+    "wss://[fd00::1]",
+    "wss://[FC00::1]",
+    "wss://[fe80::1]",
+    "wss://[ff02::1]",
+    "wss://[2001:db8::1]",
+    "wss://[1:2:3:4:5:6:7:8:9]",
+    "wss://[1::2::3]",
+  ])
+    assert.ok(!isSafeRelayUrl(ng), `${ng} につないでしまう`);
 });
 globalThis.URL = BrowserURL;
 

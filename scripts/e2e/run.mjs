@@ -2392,6 +2392,161 @@ test("本物の投稿の署名だけ壊した写しが届いても、本物は�
   return page;
 });
 
+test("自分の一覧：偽の署名の新しいフォロー一覧・ミュート一覧が届いても、本物の一覧でホームを出す", async () => {
+  // NDK のセッション（@nostr-dev-kit/react）は、自分の一覧のいちばん新しいものを署名を見ずに使っていた。
+  // 偽のフォロー一覧で知らない人が「フォローしている人」になり、偽のミュート一覧で本物のミュートが外れていた
+  const me = user("e2e-sesslist-me");
+  const friend = user("e2e-sesslist-friend");
+  const noisy = user("e2e-sesslist-noisy");
+  const attacker = user("e2e-sesslist-attacker");
+  await Promise.all([profile(friend), profile(noisy), profile(attacker)]);
+  await note(friend, "本物のフォローの人の投稿", 300);
+  await note(noisy, "ミュートした人の投稿", 290);
+  await note(attacker, "偽の一覧の人の投稿", 280);
+  await publish(me, { kind: 3, created_at: now() - 100, tags: [["p", friend.pk], ["p", noisy.pk]] });
+  await publish(me, { kind: 10000, created_at: now() - 100, tags: [["p", noisy.pk]] });
+  await sendRaw(forge(me, { kind: 3, created_at: now() - 10, tags: [["p", attacker.pk]] }));
+  await sendRaw(forge(me, { kind: 10000, created_at: now() - 10, tags: [] }));
+  const page = await open(me);
+  await until(() => visible(page, "本物のフォローの人の投稿"), "本物のフォロー一覧の人の投稿がホームに出ない（偽の一覧を使った）", 15_000);
+  await sleep(2500);
+  if (await visible(page, "偽の一覧の人の投稿")) throw new Error("偽の署名のフォロー一覧の人の投稿をホームに出した");
+  if (await visible(page, "ミュートした人の投稿")) throw new Error("偽の署名のミュート一覧で、本物のミュートが外れた");
+  return page;
+});
+
+/** スレッドの確かめ：自分の投稿・本物の返信・なりすましの返信（署名の偽物） */
+async function forgedThread(tag) {
+  const me = user(`e2e-${tag}-me`);
+  const friend = user(`e2e-${tag}-friend`);
+  await profile(friend);
+  const root = await note(me, `スレッドの元（${tag}）`, 300);
+  await publish(friend, { kind: 1, created_at: now() - 200, content: `本物の返信（${tag}）`, tags: [["e", root.id, "", "root"], ["p", me.pk]] });
+  await sendRaw(forge(friend, { kind: 1, created_at: now() - 100, content: `なりすましの返信（${tag}）`, tags: [["e", root.id, "", "root"], ["p", me.pk]] }));
+  return { me, friend, root };
+}
+
+test("スレッド：署名の正しくない返信（なりすまし）は出さない", async () => {
+  const { me, root } = await forgedThread("tforge");
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "本物の返信（tforge）"), "スレッドに本物の返信が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "なりすましの返信（tforge）")) throw new Error("署名の正しくない返信を、スレッドに出した");
+  return page;
+});
+
+test("会話マップ：署名の正しくない返信（なりすまし）は木に入れない", async () => {
+  const { me, root } = await forgedThread("mforge");
+  const page = await open(me);
+  await page.goto(`${BASE}/map/${root.id}`);
+  await until(async () => (await page.getByLabel(/本物の返信（mforge）/).count()) > 0, "会話マップに本物の返信が出ない", 15_000);
+  await sleep(2500);
+  if ((await page.getByLabel(/なりすましの返信（mforge）/).count()) > 0) throw new Error("署名の正しくない返信を、会話マップに出した");
+  return page;
+});
+
+test("反応した人：署名の正しくないいいね・リポスト（なりすまし）は一覧に出さない", async () => {
+  const me = user("e2e-rforge-me");
+  const fan = user("e2e-rforge-fan");
+  const fake = user("e2e-rforge-fake");
+  await Promise.all([profile(fan), profile(fake)]);
+  const mine = await note(me, "反応した人の確かめ", 300);
+  await publish(fan, { kind: 7, created_at: now() - 200, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 100, content: "+", tags: [["e", mine.id], ["p", me.pk]] }));
+  await sendRaw(forge(fake, { kind: 6, created_at: now() - 90, content: "", tags: [["e", mine.id], ["p", me.pk]] }));
+  const page = await open(me);
+  await page.goto(`${BASE}/reactions/${mine.id}`);
+  await until(() => visible(page, "e2e-rforge-fan"), "本物のいいねの人が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "e2e-rforge-fake")) throw new Error("署名の正しくないいいねの人を、反応した人に出した");
+  await page.getByText(/^リポスト/).filter({ visible: true }).first().click();
+  await sleep(2000);
+  if (await visible(page, "e2e-rforge-fake")) throw new Error("署名の正しくないリポストの人を、反応した人に出した");
+  return page;
+});
+
+test("引用：一度画面に出た偽の署名の投稿を、ほかの人の引用の中に本人の投稿として出さない", async () => {
+  const me = user("e2e-qforge-me");
+  const friend = user("e2e-qforge-friend");
+  const quoter = user("e2e-qforge-quoter");
+  await Promise.all([profile(friend), profile(quoter)]);
+  await note(friend, "友だちの本物の投稿（引用の確かめ）", 200);
+  const fake = forge(friend, { kind: 1, created_at: now() - 60, content: "なりすましの引用元の本文" });
+  await sendRaw(fake);
+  await contacts(me, [friend, quoter]);
+  const page = await open(me);
+  await until(() => visible(page, "友だちの本物の投稿（引用の確かめ）"), "本物の投稿が出ない", 15_000);
+  // 偽物は一覧に一度描かれてから、確かめて隠れる（そのときメモリに覚えたものを、引用に使わない）
+  await sleep(2500);
+  await publish(quoter, { kind: 1, content: `これ見て nostr:${nip19.noteEncode(fake.id)}`, tags: [["q", fake.id]] });
+  await until(() => visible(page, "これ見て"), "引用した投稿が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "なりすましの引用元の本文")) throw new Error("偽の署名の投稿を、引用の中に本人の投稿として出した");
+  return page;
+});
+
+test("DM：相手の偽の署名の新しい DM 用リレー一覧を使わず、本物の一覧のリレーへ送る", async () => {
+  const me = user("e2e-dmforge-me");
+  const peer = user("e2e-dmforge-peer");
+  await profile(peer);
+  await publish(peer, { kind: 10050, created_at: now() - 100, tags: [["relay", AUTH_RELAY]] });
+  // あとの時刻の偽物（だれも待っていないリレー）。前は偽物を見て「一覧がない人」にし、代わりのリレーへ送っていた
+  await sendRaw(forge(peer, { kind: 10050, created_at: now() - 10, tags: [["relay", DEAD_RELAY]] }));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("本物の一覧のリレーへ");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    () =>
+      withAuth(peer, async (r) =>
+        (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "本物の一覧のリレーへ"),
+      ),
+    "相手の本物の DM 用リレーに DM が届かない（偽の一覧を信じた）",
+    20_000,
+  );
+  return page;
+});
+
+/** 署名だけ壊した写し（同じ id・同じ中身） */
+const brokenCopy = (event) => ({ ...event, sig: finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig });
+
+test("署名だけ壊した写しが本物より先に届いても、本物の投稿はホームに出る", async () => {
+  const me = user("e2e-copyfirst-me");
+  const friend = user("e2e-copyfirst-friend");
+  await profile(friend);
+  const real = await note(friend, "先に偽の写しが届く投稿", 120);
+  await contacts(me, [friend]);
+  await sendRaw(brokenCopy(real));
+  // テスト用リレーは、同じ id の写しを本物より先に配る（ほかのリレーが先に偽の写しを届けたのと同じ形）
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await until(() => visible(page, "先に偽の写しが届く投稿"), "偽の写しが先に届いた本物の投稿が、ホームに出ない", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("署名だけ壊した写しが本物より先に届いても、本物の返信は通知に出る", async () => {
+  const me = user("e2e-copyfirst2-me");
+  const friend = user("e2e-copyfirst2-friend");
+  await profile(friend);
+  const mine = await note(me, "写しの確かめの元", 300);
+  const reply = await publish(friend, { kind: 1, created_at: now() - 100, content: "先に偽の写しが届く返信", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
+  await sendRaw(brokenCopy(reply));
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await page.goto(`${BASE}/alerts`);
+    await until(() => visible(page, "先に偽の写しが届く返信"), "偽の写しが先に届いた本物の返信が、通知に出ない", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
 test("偽の署名を 3 つ送ってきたリレーは切る（同じ偽物を何度数えても 1 つ）", async () => {
   const me = user("e2e-forger-me");
   const friend = user("e2e-forger-friend");

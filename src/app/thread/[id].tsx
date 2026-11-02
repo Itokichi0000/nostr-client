@@ -19,6 +19,8 @@ import { watchStats } from "@/nostr/stats";
 import { useMuteFilter } from "@/nostr/mute";
 import { useShield } from "@/nostr/shield";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useDeleted } from "@/nostr/hidden";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
@@ -171,16 +173,24 @@ export default function ThreadScreen() {
     paged: false,
     limit: 500,
   });
+  // 返信は、署名を確かめたものだけを人の名前の下に出す（NDK は確かめる前に渡してくる。偽物は確かめたあとも一覧に残っていた）。
+  // 開いた投稿と根は useNote が確かめたもの
+  const verifiedReplies = useVerifiedOnly(replies.events);
+  // 自分で消したもの・偽物とわかったもの・通報したもの（タイムラインと同じ）
+  const deleted = useDeleted((s) => s.ids);
   // 木の全部（ミュート・安全の設定で隠すものも。たたむ・数えるときに、隠した返信の下の返信もたどるため）
   const tree = useMemo((): Row[] => {
     if (!rootId) return focus ? [{ event: focus, depth: 0, path: [], parent: null }] : [];
-    const list = flattenThread(rootEvent, replies.events, rootId);
+    const list = flattenThread(rootEvent, verifiedReplies, rootId);
     // 根がまだ届いていなくても、開いた投稿は必ず出す
     if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0, path: [], parent: null });
     return list;
-  }, [focus, rootEvent, replies.events, rootId]);
-  // ミュートした人の返信は隠す（開いた投稿そのものは出す）
-  const rows = useMemo(() => tree.filter((r) => r.event.id === focusId || visible(r.event)), [tree, focusId, visible]);
+  }, [focus, rootEvent, verifiedReplies, rootId]);
+  // ミュートした人の返信・隠した投稿は出さない（開いた投稿そのものは出す）
+  const rows = useMemo(
+    () => tree.filter((r) => r.event.id === focusId || (visible(r.event) && !deleted[r.event.id])),
+    [tree, focusId, visible, deleted],
+  );
   // 安全の設定：知らない人・スパムらしい返信はたたむ（「出さない」のものは数だけ）。開いた投稿と根は出す
   const shield = useShield("reply");
   const [showFolded, setShowFolded] = useState(false);

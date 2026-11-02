@@ -1076,15 +1076,32 @@ function usableInboxRelays(urls: string[]): string[] {
 const LIST_GRACE_MS = 1200;
 
 /**
- * DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。見つからなければ null、調べられなければ InboxLookupError。
- * - 一覧が届いたら、少しだけ新しい版を待ってから使う（NDK の「終わり」は半分以上のリレーの返事を待つので、公開リレーでは遅い）
+ * DM を受け取るリレーの一覧（kind 10050）に書かれたリレー。見つからなければ null、調べられなければ InboxLookupError
+ */
+function dmRelayList(pubkey: string): Promise<string[] | null> {
+  return newestList(pubkey, NDKKind.DirectMessageReceiveRelayList).then((found) =>
+    found ? usableInboxRelays(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => t[1])) : null,
+  );
+}
+
+/**
+ * その人の置き換え型の一覧（kind 10050・10002）のうち、署名を確かめた本物でいちばん新しいもの。見つからなければ null、
+ * 調べられなければ InboxLookupError。
+ * - 届いたものは 1 つずつ確かめる（いちばん新しいものが偽物でも、本物のうちいちばん新しいものを使う。前は偽物を見て
+ *   「一覧がない人」にし、確かめていない NIP-65 の一覧のリレー＝偽物を書いた人の決めたリレーへ送っていた）
+ * - 本物が 1 つ届いたら、少しだけ新しい版を待ってから使う（NDK の「終わり」は半分以上のリレーの返事を待つので、公開リレーでは遅い）
  * - 時間切れでも、届いていればそれを使う
  * - 何も届かないときは、2 つ以上（または半分以上）のリレーが「ない」と答えていれば null（一覧がない人）。
  *   それより少ないときは InboxLookupError（時間切れを「ない」と取りちがえると、相手の DM 用リレーとは別のところへ送ってしまう）
  */
-function dmRelayList(pubkey: string): Promise<string[] | null> {
+function newestList(pubkey: string, kind: number): Promise<NDKEvent | null> {
   return new Promise((resolve, reject) => {
+    /** 署名を確かめた中で、いちばん新しいもの */
     let best: NDKEvent | null = null;
+    /** 確かめている途中のもの（終わるまで決めない） */
+    const checking = new Set<Promise<void>>();
+    /** 確かめに回した写し（id と署名。同じ写しはいくつものリレーから届く） */
+    const tried = new Set<string>();
     let finished = false;
     let grace: ReturnType<typeof setTimeout> | null = null;
     const subs: NDKSubscription[] = [];
@@ -1097,23 +1114,34 @@ function dmRelayList(pubkey: string): Promise<string[] | null> {
       for (const sub of subs) sub.stop();
       fn();
     };
-    const settle = () =>
-      finish(() => {
-        const found = best;
-        // 偽の署名の一覧は土台にしない（いちばん新しいものが偽物なら、一覧がないものとして扱う）
-        (found ? verified(found) : Promise.resolve(false)).then((ok) => {
-          if (!ok || !found) return resolve(null);
-          resolve(usableInboxRelays(found.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => t[1])));
-        });
+    /** 確かめている途中のものが終わってから */
+    const afterChecks = (fn: () => void) => void Promise.all([...checking]).then(fn);
+    const settle = () => finish(() => afterChecks(() => resolve(best)));
+    const consider = (e: NDKEvent) => {
+      if (finished || e.pubkey !== pubkey || e.kind !== kind) return;
+      const key = `${e.id}:${e.sig ?? ""}`;
+      if (tried.has(key) || tried.size >= 50) return;
+      tried.add(key);
+      const p = verified(e).then((ok) => {
+        checking.delete(p);
+        if (!ok) return;
+        if (!best || (best.created_at ?? 0) < (e.created_at ?? 0)) best = e;
+        if (!grace && !finished) grace = setTimeout(settle, LIST_GRACE_MS);
       });
-    const filter: NDKFilter = { kinds: [NDKKind.DirectMessageReceiveRelayList], authors: [pubkey] };
+      checking.add(p);
+    };
+    const filter: NDKFilter = { kinds: [kind], authors: [pubkey] };
     const opts: NDKSubscriptionOptions = {
       closeOnEose: true,
       groupable: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-      onEvent: (e: NDKEvent) => {
-        if (!best || (best.created_at ?? 0) < (e.created_at ?? 0)) best = e;
-        if (!grace) grace = setTimeout(settle, LIST_GRACE_MS);
+      onEvent: (e: NDKEvent) => consider(e),
+      // 署名だけ壊した写しが先に届いても、本物の写しを確かめる（NDK は同じ id の 2 つ目からをここにしか渡さない）
+      onEventDup: (raw, relay) => {
+        if (!raw.sig || tried.has(`${raw.id}:${raw.sig}`)) return;
+        const copy = raw instanceof NDKEvent ? raw : new NDKEvent(ndk, raw);
+        if (relay && !copy.relay) copy.relay = relay;
+        consider(copy);
       },
       onEose: () => {
         eosed += 1;
@@ -1128,21 +1156,35 @@ function dmRelayList(pubkey: string): Promise<string[] | null> {
       const extra = [...new Set([...METADATA_RELAYS, ...relays].map(norm))];
       subs.push(ndk.subscribe(filter, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(extra, ndk) }));
     }
-    const timer = setTimeout(() => {
-      if (best) return settle();
-      const answered = subs.reduce((n, sub) => n + sub.eosesSeen.size, 0);
-      const asked = subs.reduce((n, sub) => n + (sub.relayFilters?.size ?? 0), 0);
-      if (answered >= 2 || (asked > 0 && answered * 2 >= asked)) return settle();
-      finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした")));
-    }, LOOKUP_MS);
+    const timer = setTimeout(
+      () =>
+        afterChecks(() => {
+          if (finished) return;
+          if (best) return settle();
+          const answered = subs.reduce((n, sub) => n + sub.eosesSeen.size, 0);
+          const asked = subs.reduce((n, sub) => n + (sub.relayFilters?.size ?? 0), 0);
+          if (answered >= 2 || (asked > 0 && answered * 2 >= asked)) return settle();
+          finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした")));
+        }),
+      LOOKUP_MS,
+    );
   });
 }
 
-/** 一覧を公開していない人への代わり：NIP-65 の読み込みリレー、それもなければ普段のリレー */
+/**
+ * 一覧を公開していない人への代わり：NIP-65 の読み込みリレー、それもなければ普段のリレー。
+ * NIP-65 の一覧も、署名を確かめた本物だけを使う（NDK の getRelayListForUser は確かめずに、いちばん新しいものを返す）
+ */
 async function fallbackInbox(pubkey: string): Promise<string[]> {
   if (usePrefs.getState().relayMode === "dev") return [norm(DEV_RELAY_URL)];
-  const nip65 = await within(getRelayListForUser(pubkey, ndk), LOOKUP_MS, undefined);
-  if (nip65 && nip65.readRelayUrls.length > 0) return [...new Set(nip65.readRelayUrls.map(norm))];
+  const fromNdk = await within(getRelayListForUser(pubkey, ndk), LOOKUP_MS, undefined);
+  let readUrls = fromNdk && fromNdk.pubkey === pubkey && (await verified(fromNdk)) ? fromNdk.readRelayUrls : null;
+  if (!readUrls) {
+    // NDK のものが偽物（またはない）なら、本物のうちいちばん新しいものを探す
+    const list = await newestList(pubkey, NDKKind.RelayList).catch(() => null);
+    readUrls = list ? list.tags.filter((t) => t[0] === "r" && t[1] && (!t[2] || t[2] === "read")).map((t) => t[1]) : [];
+  }
+  if (readUrls.length > 0) return [...new Set(readUrls.map(norm))];
   return usePrefs.getState().relays.map(norm);
 }
 

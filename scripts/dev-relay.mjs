@@ -84,6 +84,8 @@ const recentReqs = [];
  * - closeNext：[{ match: { "#p": [..], kinds: [..], limit: 300 }, reason, count }] 条件に合う REQ を count 回 CLOSED で断る
  *   （配列は 1 つでも含めば、数・文字はそのまま同じなら合う）
  * - authKinds：この kind を読む REQ は認証が要る（認証していなければ AUTH を送り、auth-required で断る）
+ * - fakesFirst：本物と同じ id の偽物（ALLOW_BAD_SIG）を、本物より先に配る（ほかのリレーが先に偽の写しを届けたのと同じ形。
+ *   NDK は購読ごとに id で重なりを除くので、あとから届く本物の写しを取りこぼさないかを見る）
  */
 let config = {};
 /** CONFIG を送ってきた接続（確かめる側の接続） */
@@ -192,8 +194,11 @@ wss.on("connection", (ws) => {
       }
       subs.get(ws).set(subId, filters);
       const capped = config.maxLimit && ws !== configFrom ? filters.map((f) => ({ ...f, limit: Math.min(f.limit ?? config.maxLimit, config.maxLimit) })) : filters;
+      const fakes = sameIdFakes.filter((e) => matchFilters(filters, e));
+      const fakesFirst = !!config.fakesFirst && ws !== configFrom;
+      if (fakesFirst) for (const e of fakes) send(["EVENT", subId, e]);
       for (const e of query(capped)) send(["EVENT", subId, e]);
-      for (const e of sameIdFakes) if (matchFilters(filters, e)) send(["EVENT", subId, e]);
+      if (!fakesFirst) for (const e of fakes) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);
