@@ -8,38 +8,21 @@ import { BodyText, Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { formatNumber } from "@/lib/format";
 import { cleanZapPresets, DEFAULT_ZAP_PRESETS, MAX_ZAP_PRESETS, MAX_ZAP_SATS, TEXT_SCALES, useUxPrefs } from "@/lib/uxPrefs";
-import { Note } from "./parts";
+import { Block, Card, ChoiceRow } from "./parts";
 
 /** 文字の大きさ（小・ふつう・大・特大）。選ぶと、下の見本がその大きさになる。投稿・DM・自己紹介の文に効く */
 export function TextSizeChoice() {
   const id = useUxPrefs((s) => s.textScale);
   const setId = useUxPrefs((s) => s.setTextScale);
   return (
-    <View className="gap-[6px] pt-[6px]">
-      <Txt className="text-[14px] font-bold">文字の大きさ</Txt>
-      <View className="flex-row flex-wrap gap-[6px]">
-        {TEXT_SCALES.map((s) => (
-          <Button
-            key={s.id}
-            size="sm"
-            label={s.label}
-            variant={id === s.id ? "selected" : "outline"}
-            accessibilityRole="radio"
-            accessibilityLabel={`文字の大きさ：${s.label}`}
-            accessibilityState={{ checked: id === s.id }}
-            aria-checked={id === s.id}
-            onPress={() => {
-              if (id !== s.id) feedback.tap();
-              setId(s.id);
-            }}
-          />
-        ))}
-      </View>
-      <View className="rounded-[14px] bg-chip px-[12px] py-[10px]">
-        <BodyText accessibilityLabel="文字の大きさの見本">見本：のろしが丘から丘へ、リレーに運ばれて届きます。</BodyText>
-      </View>
-      <Note>投稿・返信・DM・自己紹介の文の大きさです（パソコンとブラウザだけ。iPhone・Android は端末の文字の大きさの設定に従います）</Note>
-    </View>
+    <Card title="文字の大きさ" footer="投稿・返信・DM・自己紹介の文の大きさです（パソコンとブラウザだけ。iPhone・Android は端末の設定に従います）。">
+      <ChoiceRow label="読む文の大きさ" title="文字の大きさ" options={TEXT_SCALES.map((s) => ({ id: s.id, label: s.label }))} value={id} onChange={setId} />
+      <Block>
+        <View className="rounded-[12px] bg-chip px-[12px] py-[10px]">
+          <BodyText accessibilityLabel="文字の大きさの見本">見本：のろしが丘から丘へ、リレーに運ばれて届きます。</BodyText>
+        </View>
+      </Block>
+    </Card>
   );
 }
 
@@ -62,41 +45,41 @@ export function ZapPresetEditor() {
   };
   const changed = presets.join() !== DEFAULT_ZAP_PRESETS.join();
   return (
-    <View className="gap-[6px] pt-[6px]">
-      <Txt className="text-[14px] font-bold">Zap の金額の並び</Txt>
-      <View className="flex-row flex-wrap gap-[6px]">
-        {texts.map((t, i) => (
-          <View key={i} style={{ width: "31%", minWidth: 90 }}>
-            <TextField
-              value={t}
-              onChangeText={(v) => setTexts((list) => list.map((x, j) => (j === i ? v.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "").slice(0, 9) : x)))}
-              onBlur={() => commit()}
-              onSubmitEditing={() => commit()}
-              placeholder="—"
-              keyboardType="number-pad"
-              returnKeyType="done"
-              accessibilityLabel={`Zap の金額 ${i + 1}`}
+    <Card title="Zap の金額の並び" footer={`Zap の画面の金額の札と、⚡ の長押しで選ぶ金額です（${MAX_ZAP_PRESETS} つまで。空の欄は使いません）。`}>
+      <Block>
+        <View className="flex-row flex-wrap gap-[6px]">
+          {texts.map((t, i) => (
+            <View key={i} style={{ width: "31%", minWidth: 90, flexGrow: 1 }}>
+              <TextField
+                value={t}
+                onChangeText={(v) => setTexts((list) => list.map((x, j) => (j === i ? v.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "").slice(0, 9) : x)))}
+                onBlur={() => commit()}
+                onSubmitEditing={() => commit()}
+                placeholder="—"
+                keyboardType="number-pad"
+                returnKeyType="done"
+                accessibilityLabel={`Zap の金額 ${i + 1}`}
+              />
+            </View>
+          ))}
+        </View>
+        <View className="flex-row flex-wrap items-center gap-[8px]">
+          <Txt tone="sub" className="shrink text-[12.5px]" numberOfLines={2}>
+            {`いまの並び：${presets.map((n) => formatNumber(n)).join("・")} sats`}
+          </Txt>
+          {changed ? (
+            <Button
+              size="sm"
+              label="初めに戻す"
+              onPress={() => {
+                setPresets(DEFAULT_ZAP_PRESETS);
+                setTexts(fill(DEFAULT_ZAP_PRESETS));
+                feedback.tap();
+              }}
             />
-          </View>
-        ))}
-      </View>
-      <View className="flex-row flex-wrap items-center gap-[6px]">
-        <Txt tone="sub" className="shrink text-[12px]" numberOfLines={2}>
-          {`いまの並び：${presets.map((n) => formatNumber(n)).join("・")} sats`}
-        </Txt>
-        {changed ? (
-          <Button
-            size="sm"
-            label="初めに戻す"
-            onPress={() => {
-              setPresets(DEFAULT_ZAP_PRESETS);
-              setTexts(fill(DEFAULT_ZAP_PRESETS));
-              feedback.tap();
-            }}
-          />
-        ) : null}
-      </View>
-      <Note>{`Zap の画面の金額の札と、⚡ の長押しで選ぶ金額です（${MAX_ZAP_PRESETS} つまで。空の欄は使いません）`}</Note>
-    </View>
+          ) : null}
+        </View>
+      </Block>
+    </Card>
   );
 }
