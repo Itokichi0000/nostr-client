@@ -29,6 +29,8 @@ export const MAX_PER_PUBKEY = 5;
 /** 1 台が足せる見張るリレーの数と、全体で見張る（端末から足された）リレーの数 */
 const RELAYS_PER_DEVICE = 20;
 export const MAX_EXTRA_RELAYS = 50;
+/** 1 つの公開鍵（その人の端末を合わせて）が足せる見張るリレーの数（1 人で全体の枠を埋めさせない） */
+export const MAX_RELAYS_PER_PUBKEY = 20;
 const RELAY_MAX_LEN = 256;
 const HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 const IPV4 = /^\d+(\.\d+){3}$/;
@@ -128,7 +130,7 @@ function sameSecret(given, expected) {
 
 /**
  * NIP-98（HTTP の要求に付ける kind 27235 の署名）を確かめて、署名した公開鍵を返す。おかしければ null。
- * - u は urls のどれか（PUBLIC_URL、なければ Host から作った http / https の URL）、method は要求と同じ
+ * - u は urls のどれか（PUBLIC_URL、なければ このパソコン・家の中の IP の Host から作った URL）、method は要求と同じ
  * - payload は本文の sha256（本文を差し替えて使い回せない）
  * - 時刻は前後 60 秒、同じ署名は 1 回だけ
  */
@@ -166,6 +168,24 @@ export function parsePubkeys(value) {
     .split(",")
     .map((v) => v.trim().toLowerCase())
     .filter((v) => HEX64.test(v));
+}
+
+/**
+ * PUBLIC_URL がないときに、Host から作ってよい /register の URL。このパソコン（localhost・127.0.0.1・::1）か、
+ * 家の中の IP（192.168.x.x など）を直に書いた Host だけ。ふつうのホスト名は、送り手が書いた Host を信じることになるので作らない
+ */
+export function localRegisterUrls(hostHeader) {
+  if (typeof hostHeader !== "string" || hostHeader.length === 0 || hostHeader.length > 300) return [];
+  let host;
+  try {
+    host = new URL(`http://${hostHeader}`).hostname.toLowerCase();
+  } catch {
+    return [];
+  }
+  const bare = host.replace(/^\[|\]$/g, "");
+  const local = host === "localhost" || (isIP(bare) !== 0 && isPrivateAddress(bare));
+  if (!local) return [];
+  return [`https://${hostHeader}/register`, `http://${hostHeader}/register`];
 }
 
 /** 回数を数える相手。プロキシの後ろでは、プロキシが足した X-Forwarded-For の右端（左のほうは送り手が書ける） */
@@ -210,6 +230,12 @@ export function createApi({
 }) {
   const allowed = allowedPubkeys.length > 0 ? new Set(allowedPubkeys) : null;
   const seenAuth = new Map();
+  let warnedPublicUrl = false;
+  function warnPublicUrl() {
+    if (warnedPublicUrl) return;
+    warnedPublicUrl = true;
+    log("[notify] 外からの端末の登録を断りました。.env の PUBLIC_URL に、アプリの EXPO_PUBLIC_NOTIFY_SERVER_URL と同じ URL を書いてください");
+  }
   /** IP → 要求の時刻 */
   const hits = new Map();
 
@@ -222,14 +248,20 @@ export function createApi({
     return list.length > ratePerMinute;
   }
 
-  /** ほかの端末がすでに見張らせているリレーと合わせて、全体の上限におさまる分だけ */
-  function capRelays(token, relays) {
+  /** ほかの端末がすでに見張らせているリレーと合わせて、全体の上限と、その公開鍵の上限におさまる分だけ */
+  function capRelays(token, relays, pubkey) {
     const others = new Set();
-    for (const [t, r] of store.registrations) if (t !== token) r.relays.forEach((u) => others.add(u));
+    const mine = new Set();
+    for (const [t, r] of store.registrations) {
+      if (t === token) continue;
+      r.relays.forEach((u) => others.add(u));
+      if (r.pubkey === pubkey) r.relays.forEach((u) => mine.add(u));
+    }
     const out = [];
     for (const url of relays) {
       if (out.includes(url)) continue;
       if (!others.has(url) && others.size + out.filter((u) => !others.has(u)).length >= MAX_EXTRA_RELAYS) continue;
+      if (!mine.has(url) && mine.size + out.filter((u) => !mine.has(u)).length >= MAX_RELAYS_PER_PUBKEY) continue;
       out.push(url);
     }
     return out;
@@ -268,9 +300,13 @@ export function createApi({
     }
     if (req.method === "POST") {
       if (typeof body.pubkey !== "string" || !HEX64.test(body.pubkey)) return reply(400, { error: "invalid pubkey" });
-      // https の手前に別のサーバー（リバースプロキシ）を置くときは、PUBLIC_URL に外から見える URL を書く
-      const host = req.headers.host ?? "localhost";
-      const urls = publicUrl ? [`${publicUrl.replace(/\/+$/, "")}/register`] : [`https://${host}/register`, `http://${host}/register`];
+      // u は PUBLIC_URL（外から見える URL）に向けた署名だけ。PUBLIC_URL がないときは、Host が このパソコン・家の中の IP のときだけ
+      // Host から作る（Host は送り手が書けるので、ほかのサイト（evil.example）に向けて書かせた署名を Host: evil.example で通させない）
+      const urls = publicUrl ? [`${publicUrl.replace(/\/+$/, "")}/register`] : localRegisterUrls(req.headers.host);
+      if (urls.length === 0) {
+        warnPublicUrl();
+        return reply(401, { error: "nip-98 auth required (PUBLIC_URL is not set)" });
+      }
       const signer = verifyNip98(req.headers.authorization, {
         method: "POST",
         urls,
@@ -286,7 +322,7 @@ export function createApi({
       if (sameOwner >= MAX_PER_PUBKEY) return reply(429, { error: "too many devices for this pubkey" });
       const shaped = Array.isArray(body.relays) ? body.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, RELAYS_PER_DEVICE) : [];
       const checked = await Promise.all(shaped.map(async (r) => (r.startsWith("ws://") || (await resolvesPublic(r, lookup)) ? r : null)));
-      const relays = capRelays(body.token, checked.filter(Boolean));
+      const relays = capRelays(body.token, checked.filter(Boolean), body.pubkey);
       const types = body.types && typeof body.types === "object" && !Array.isArray(body.types) ? body.types : {};
       if (store.upsert(body.token, { pubkey: body.pubkey, relays, types })) onChange();
       return reply(200, { ok: true });

@@ -2,7 +2,11 @@
 // NIP-57 では、レシートは受け取る人の LNURL サーバー（lud16 / lud06 の先）が署名する。
 // その nostrPubkey（/.well-known/lnurlp/<name> の応答）を取っておき、レシートの pubkey と比べる。
 // 確かめられなかったとき（kind 0 や LNURL が取れない）は null を返し、通知は金額と名前を出さない形にする
+import { promises as dns } from "node:dns";
+
 import { HEX64 } from "./format.js";
+import { isPrivateAddress } from "./http.js";
+import { fetchLatestVerified } from "./verify.js";
 
 const TTL = 3600 * 1000; // 取れた nostrPubkey は 1 時間おぼえる
 const RETRY = 10 * 60 * 1000; // 取れなかったときは 10 分たったら取り直す
@@ -83,7 +87,21 @@ export function lnurlEndpoint({ lud16, lud06 } = {}) {
     return null;
   }
   if (u.protocol !== "https:" || !publicHost(u.hostname) || u.username || u.password) return null;
+  // ポートは 443 だけ（家の中の機械のほかのサービスに向けさせない）
+  if (u.port && u.port !== "443") return null;
   return u.toString();
+}
+
+const defaultLookup = (host) => dns.lookup(host, { all: true, verbatim: true });
+
+/** 名前を引いて、行き先がすべて公開のアドレスなら true（引けなければ false） */
+async function resolvesPublic(host, lookup) {
+  try {
+    const addrs = await lookup(host);
+    return addrs.length > 0 && addrs.every((a) => !isPrivateAddress(a.address));
+  } catch {
+    return false;
+  }
 }
 
 /** 本文を上限まで読む。超えたら読むのをやめてエラー（大きな返事を全部読み込まない） */
@@ -111,9 +129,9 @@ export async function readCapped(res, max) {
 }
 
 /**
- * @param {{ fetchImpl?: typeof fetch, now?: () => number, log?: (...a: unknown[]) => void }} opts
+ * @param {{ fetchImpl?: typeof fetch, now?: () => number, log?: (...a: unknown[]) => void, fetchLatest?: (ndk: unknown, filter: object) => Promise<object | null> }} opts
  */
-export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () => {} } = {}) {
+export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () => {}, fetchLatest = fetchLatestVerified, lookup = defaultLookup } = {}) {
   /** @type {Map<string, { pubkey: string | null, at: number }>} */
   const cache = new Map();
 
@@ -123,9 +141,11 @@ export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () 
     if (hit && hit.at > now() - (hit.pubkey ? TTL : RETRY)) return hit.pubkey;
     let pubkey = null;
     try {
-      const ev = await ndk.fetchEvent({ kinds: [0], authors: [owner] }, { groupable: false });
-      const profile = JSON.parse(ev?.content ?? "{}");
+      const ev = await fetchLatest(ndk, { kinds: [0], authors: [owner] });
+      const profile = JSON.parse(ev?.pubkey === owner ? ev.content : "{}");
       const endpoint = lnurlEndpoint(profile ?? {});
+      // 名前の行き先が家の中・このパソコンのアドレスなら取りに行かない（127.0.0.1.nip.io のような名前で向けさせない）
+      if (endpoint && !(await resolvesPublic(new URL(endpoint).hostname, lookup))) throw new Error("家の中のアドレスに向いています");
       if (endpoint) {
         // 転送（redirect）は受けない（公開の URL から、家の中の機械やこのパソコンに向けられないように）
         const res = await fetchImpl(endpoint, { headers: { Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });

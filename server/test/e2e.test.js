@@ -185,3 +185,85 @@ test("署名の壊れたイベントは、リレーが流してきても通知�
     relay.close();
   }
 });
+
+// 届いた EVENT を確かめずにためて、REQ にはためた順に返す偽のリレー（同じ id の写しも、署名が違えば別にためる）
+async function storingRelay(port) {
+  const { WebSocketServer } = await import(new URL("../../node_modules/ws/wrapper.mjs", import.meta.url).href);
+  const wss = new WebSocketServer({ port });
+  const stored = [];
+  const clients = new Set();
+  const match = (f, e) =>
+    (!f.kinds || f.kinds.includes(e.kind)) &&
+    (!f.authors || f.authors.includes(e.pubkey)) &&
+    (!f.ids || f.ids.includes(e.id)) &&
+    (!f["#p"] || e.tags.some((t) => t[0] === "p" && f["#p"].includes(t[1]))) &&
+    (!f.since || e.created_at >= f.since);
+  wss.on("connection", (ws) => {
+    const subs = new Map();
+    const client = { ws, subs };
+    clients.add(client);
+    ws.on("message", (raw) => {
+      const [type, a, ...rest] = JSON.parse(String(raw));
+      if (type === "REQ") {
+        subs.set(a, rest);
+        for (const e of stored) if (rest.some((f) => match(f, e))) ws.send(JSON.stringify(["EVENT", a, e]));
+        ws.send(JSON.stringify(["EOSE", a]));
+      } else if (type === "EVENT") {
+        stored.push(a);
+        ws.send(JSON.stringify(["OK", a.id, true, ""]));
+        for (const c of clients) for (const [sub, filters] of c.subs) if (filters.some((f) => match(f, a))) c.ws.send(JSON.stringify(["EVENT", sub, a]));
+      } else if (type === "CLOSE") subs.delete(a);
+    });
+    ws.on("close", () => clients.delete(client));
+  });
+  await new Promise((r) => wss.on("listening", r));
+  return wss;
+}
+
+/** 署名の最後の 1 バイトだけを変える（id と中身は本物と同じ） */
+const breakSig = (e) => ({ ...e, sig: e.sig.slice(0, -2) + (e.sig.endsWith("00") ? "11" : "00") });
+
+test("署名だけを壊した写しが先に届いても、あとから届いた本物は通知になる（名前の読み込みも同じ）", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const port = 20000 + Math.floor(Math.random() * 1000);
+  const relay = await storingRelay(port);
+  const url = `ws://localhost:${port}`;
+  const me = generateSecretKey();
+  const fan = generateSecretKey();
+  const sent = [];
+  const watcher = new Watcher({
+    store: new Store(null),
+    defaultRelays: [url],
+    send: async () => {},
+    fixed: [{ name: "ntfy", pubkey: getPublicKey(me), relays: [], types: ["mention", "reply"], deliver: async (m) => sent.push(m) }],
+    log: () => {},
+  });
+  const publish = (event) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(url);
+      ws.onopen = () => ws.send(JSON.stringify(["EVENT", event]));
+      ws.onmessage = () => {
+        ws.close();
+        resolve();
+      };
+    });
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    // 名前（kind 0）は、署名だけ壊した写しが先にたまっている
+    const profile = finalizeEvent({ kind: 0, created_at: now - 10, tags: [], content: JSON.stringify({ name: "ふぁん" }) }, fan);
+    await publish(breakSig(profile));
+    await publish(profile);
+    await watcher.refresh();
+    await new Promise((r) => setTimeout(r, 500));
+    const real = finalizeEvent({ kind: 1, created_at: now, tags: [["p", getPublicKey(me)]], content: "ほんもの" }, fan);
+    await publish(breakSig(real));
+    await publish(real);
+    for (let i = 0; i < 80 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body, "ほんもの");
+    assert.match(sent[0].title, /ふぁん/);
+  } finally {
+    watcher.stop();
+    relay.close();
+  }
+});

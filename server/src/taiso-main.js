@@ -15,6 +15,7 @@ import path from "node:path";
 import NDK, { NDKEvent, NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
 
 import { connectBunker } from "./bunker.js";
+import { copyFilter, fetchVerified, rawOf } from "./verify.js";
 import { toHexPubkey } from "./ntfy.js";
 import { awardTags, badgeCoord, jstDay, morningDay, TaisoStore } from "./taiso.js";
 import { VERIFY_ALL } from "./watcher.js";
@@ -47,20 +48,9 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const store = new TaisoStore(DATA_DIR);
 // 署名をすべて確かめる（参加者の一覧・信頼の数えに偽物を入れない）
 const ndk = new NDK({ explicitRelayUrls: relays, enableOutboxModel: false, ...VERIFY_ALL });
-const ONCE = { closeOnEose: true, groupable: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY };
 
-/** 決まった時間で打ち切る fetchEvents */
-async function fetchAll(filter, ms = 15000) {
-  const got = new Map();
-  await new Promise((resolve) => {
-    const sub = ndk.subscribe(filter, { ...ONCE, onEvent: (e) => got.set(e.id, e), onEose: () => resolve() });
-    setTimeout(() => {
-      sub.stop();
-      resolve();
-    }, ms);
-  });
-  return [...got.values()];
-}
+/** 決まった時間で打ち切る読み込み。署名は自分で確かめる（NDK は偽の写しが先に届くと、本物を受け取らない。verify.js） */
+const fetchAll = (filter, ms = 15000) => fetchVerified(ndk, filter, { ms });
 
 /** いちばん新しい kind 3（置き換え型）を 1 人 1 つに */
 function latestByAuthor(events) {
@@ -81,9 +71,13 @@ async function refreshPeople() {
   const [mine] = [...latestByAuthor(await fetchAll({ kinds: [3], authors: [official] })).values()];
   if (mine) officialFollows = new Set(pTags(mine));
   // 公式アカウントをフォローしている人：その人のいちばん新しい kind 3 に、まだ公式アカウントがいるか
+  // 数が上限を超えたときは、前から数えている人・公式がフォローしている人を先に残す
+  // （使い捨てのアカウントにたくさんフォローさせて、続けている人を見張りから押し出させない）
+  const known = (pk) => (officialFollows.has(pk) ? 0 : store.streak(pk, jstDay(clock())) > 0 ? 1 : 2);
   const followers = [...latestByAuthor(await fetchAll({ kinds: [3], "#p": [official], limit: MAX_PARTICIPANTS }, 20000)).values()]
     .filter((e) => pTags(e).includes(official))
     .map((e) => e.pubkey)
+    .sort((a, b) => known(a) - known(b))
     .slice(0, MAX_PARTICIPANTS);
   const changed = followers.length !== participants.length || followers.some((p) => !participants.includes(p));
   participants = followers;
@@ -96,6 +90,13 @@ function watchPosts() {
   for (const s of subs) s.stop();
   subs = [];
   const since = Math.floor(Math.min(Date.now(), clock()) / 1000) - 60;
+  const pass = copyFilter();
+  const count = (e) => {
+    const raw = pass(rawOf(e));
+    if (!raw) return;
+    const day = morningDay(raw, clock());
+    if (day && store.mark(raw.pubkey, day)) log(`[taiso] ${raw.pubkey.slice(0, 8)}… の朝のハンコ（${day}・${store.streak(raw.pubkey, day)} 日目）`);
+  };
   for (let i = 0; i < participants.length; i += CHUNK) {
     subs.push(
       ndk.subscribe(
@@ -104,10 +105,9 @@ function watchPosts() {
           closeOnEose: false,
           groupable: false,
           cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-          onEvent: (e) => {
-            const day = morningDay(e, clock());
-            if (day && store.mark(e.pubkey, day)) log(`[taiso] ${e.pubkey.slice(0, 8)}… の朝のハンコ（${day}・${store.streak(e.pubkey, day)} 日目）`);
-          },
+          skipVerification: true,
+          onEvent: count,
+          onEventDup: count,
         },
       ),
     );
@@ -147,7 +147,7 @@ async function award() {
   if (ok.length === 0) return;
   if (!signer) {
     const file = path.join(DATA_DIR, "taiso-pending.json");
-    fs.writeFileSync(file, JSON.stringify({ coord, pubkeys: ok, at: new Date().toISOString() }, null, 2));
+    fs.writeFileSync(file, JSON.stringify({ coord, pubkeys: ok, at: new Date().toISOString() }, null, 2), { mode: 0o600 });
     log(`[taiso] 皆勤賞の人 ${ok.length} 人を ${file} に書き出しました（TAISO_BUNKER を書くと自動で贈ります）`);
     return;
   }

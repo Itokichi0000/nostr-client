@@ -1,9 +1,10 @@
 // リレーなしで Watcher の判断（しぼる・まとめる・Zap の確かめ・名前）を確かめる。NDK の代わりに fetchEvent だけ持つ偽物を差す
+// （読み込みは fetchLatest で差し替える。署名の確かめそのものは e2e.test.js で、本物のリレーのまねを使って確かめる）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Store } from "../src/store.js";
-import { cleanName, LIMIT, Watcher } from "../src/watcher.js";
+import { cleanName, DM_DIGEST_MS, LIMIT, Watcher } from "../src/watcher.js";
 
 const ME = "a".repeat(64);
 const PROVIDER = "e".repeat(64);
@@ -18,9 +19,9 @@ function fakeNdk({ profiles = {}, notes = {}, follows = null } = {}) {
     calls,
     async fetchEvent(filter) {
       calls.push(filter);
-      if (filter.ids) return notes[filter.ids[0]] ? { content: notes[filter.ids[0]] } : null;
-      if (filter.kinds?.[0] === 0) return profiles[filter.authors[0]] ? { content: JSON.stringify(profiles[filter.authors[0]]) } : null;
-      if (filter.kinds?.[0] === 3) return follows ? { tags: follows.map((p) => ["p", p]) } : null;
+      if (filter.ids) return notes[filter.ids[0]] ? { id: filter.ids[0], content: notes[filter.ids[0]] } : null;
+      if (filter.kinds?.[0] === 0) return profiles[filter.authors[0]] ? { pubkey: filter.authors[0], content: JSON.stringify(profiles[filter.authors[0]]) } : null;
+      if (filter.kinds?.[0] === 3) return follows ? { pubkey: filter.authors[0], tags: follows.map((p) => ["p", p]) } : null;
       return null;
     },
   };
@@ -30,7 +31,16 @@ function setup({ ndk = fakeNdk(), clock = { t: 1_700_000_000_000 }, ...opts } = 
   const store = new Store(null);
   store.upsert(TOKEN, { pubkey: ME, relays: [], types: {} });
   const sent = [];
-  const watcher = new Watcher({ store, defaultRelays: [], send: async (tokens, m) => sent.push(m), log: () => {}, now: () => clock.t, zapProvider: async () => PROVIDER, ...opts });
+  const watcher = new Watcher({
+    store,
+    defaultRelays: [],
+    send: async (tokens, m) => sent.push(m),
+    log: () => {},
+    now: () => clock.t,
+    zapProvider: async () => PROVIDER,
+    fetchLatest: (n, filter) => n.fetchEvent(filter),
+    ...opts,
+  });
   watcher.ndk = ndk;
   return { watcher, sent, clock, ndk };
 }
@@ -129,6 +139,31 @@ test("送り主ごとに 1 分 3 件・1 時間 20 件、全体で 1 時間 60 �
   g.clock.t += 3601 * 1000;
   await g.watcher.handle(mention(hex(200)));
   assert.equal(g.sent.length, LIMIT.global + 1);
+});
+
+test("DM が上限を超えたら捨てずに数え、あとで「N 件届きました」を 1 件だけ送る", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { watcher, sent } = setup();
+  for (let i = 0; i < LIMIT.dm + 5; i++) await watcher.handle(ev(1059, hex(500 + i), { content: "暗号文" }));
+  assert.equal(sent.length, LIMIT.dm);
+  t.mock.timers.tick(DM_DIGEST_MS + 10);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent.length, LIMIT.dm + 1);
+  assert.equal(sent.at(-1).title, "新しいDMが 5 件届きました");
+  assert.equal(sent.at(-1).url, "/dm");
+  watcher.stop();
+});
+
+test("上限を超えた送り主の名前・投稿は読みに行かない", async () => {
+  const ndk = fakeNdk({ notes: { [NOTE]: "元の投稿" } });
+  const { watcher, sent } = setup({ ndk });
+  const spammer = hex(77);
+  for (let i = 0; i < 10; i++) await watcher.handle(mention(spammer));
+  assert.equal(sent.length, LIMIT.minute);
+  // 名前は 1 回だけ（おぼえる）。上限のあとは読み込みの問い合わせが増えない
+  const before = ndk.calls.length;
+  for (let i = 0; i < 10; i++) await watcher.handle(like(spammer, hex(900 + i)));
+  assert.equal(ndk.calls.length, before);
 });
 
 test("同じ投稿への いいね は、最初の 1 件だけすぐ送り、続きは 1 件にまとめる", async () => {
