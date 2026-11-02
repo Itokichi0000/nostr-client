@@ -1,4 +1,4 @@
-// 設定 → 投稿の見た目と色。上に見本（本物の部品で描いた投稿とリポスト）、下に選び方
+// 設定 → 見た目 → 色と投稿の見た目。上に見本（本物の部品で描いた投稿とリポスト）、下に選び方
 // （デザインを絵で選ぶ → 色のテーマ・明るさ・アクセントの色 → 細かく選ぶ → Kemuri の輪 → 人のプロフィールの形）。
 // 選ぶと見本がその場で変わるので、見比べながら選べる
 import { ScrollView, useWindowDimensions, View } from "react-native";
@@ -26,7 +26,7 @@ export default function LookScreen() {
   const { height } = useWindowDimensions();
   return (
     <ScreenFrame>
-      <Window title="投稿の見た目と色" onClose={goBack}>
+      <Window title="色と投稿の見た目" onClose={goBack}>
         {/* 見本は上に置いたまま（選び方だけを動かす）。高すぎると選び方が見えないので、画面の 4 割ほどまで */}
         <View className="border-b border-line bg-page" style={{ maxHeight: Math.max(240, height * 0.4) }}>
           <ScrollView>

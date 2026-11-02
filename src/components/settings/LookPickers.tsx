@@ -1,7 +1,6 @@
 // 投稿の見た目（デザイン・色・並べ方・枠・ボタン・スタンプ・リポスト）と、けむりの輪を選ぶ部品。
 // 選ぶものが多いので、まず「デザイン」（組み合わせ）を絵で選び、色を選び、気になるところだけ「細かく選ぶ」で 1 つずつ変える形にする。
 // 1 つの選び方には名前の札だけを並べ、説明は選んでいるものの 1 行だけを出す（全部の説明を並べると長すぎて選べなかった）
-import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View, type DimensionValue } from "react-native";
 
@@ -52,31 +51,6 @@ export function useLookName(): string {
   const preset = LOOK_PRESETS.find((p) => sameLook(p.look, look));
   if (preset) return preset.label;
   return `${POST_LAYOUTS.find((l) => l.id === look.layout)?.label}・${REACTION_STYLES.find((r) => r.id === look.reaction)?.label} など`;
-}
-
-/** 設定 → 見た目 から、投稿の見た目の画面へ */
-export function LookLink() {
-  const name = useLookName();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`投稿の見た目（いまは ${name}）`}
-      onPress={() => router.push("/look")}
-      className="flex-row items-center gap-[12px] rounded-[14px] bg-chip px-[12px] py-[11px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-    >
-      <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-soft">
-        <Icon name="smile" size={18} tone="accent" />
-      </View>
-      <View className="flex-1 gap-[1px]">
-        <Txt className="text-[14.5px] font-bold">投稿の見た目と色</Txt>
-        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          デザイン・色のテーマ・アクセントの色・Kemuri の輪（いまは {name}）
-        </Txt>
-      </View>
-      <Icon name="chevron-right" size={18} tone="sub" />
-    </Pressable>
-  );
 }
 
 /** 名前の札（選ぶもの 1 つ） */
