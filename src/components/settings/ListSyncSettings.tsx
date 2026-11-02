@@ -9,9 +9,9 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
-import { SwitchFace } from "@/components/motion";
 import { toast } from "@/components/overlay/Toast";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -27,49 +27,25 @@ import { useListPrefs, useMyLists, usePrivateBookmarks } from "@/nostr/lists";
 import { changeMuteList, flushMuteSyncNow, retryMuteList, setMuteSyncOn, setMuteSyncPrivate, useMuteList, useMuteSync, type MuteItem } from "@/nostr/muteSync";
 import { useMyPeopleLists } from "@/nostr/peopleLists";
 import { publishSearchRelays, searchRelaysOf } from "@/nostr/searchRelays";
-import { Group, Note } from "./parts";
+import { Block, ButtonRow, Card, ChoiceRow, Footnote, Row, RowLine, SwitchRow } from "./parts";
 import { RelayListEditor, type EditableRelay } from "./RelayListEditor";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function Switch({ value, onChange, label, hint }: { value: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityState={{ checked: value }}
-      onPress={() => {
-        feedback.tap();
-        onChange(!value);
-      }}
-      className="min-h-[36px] flex-row items-center justify-between gap-[12px]"
-    >
-      <View className="flex-1 gap-[2px]">
-        <Txt className="text-[15px]">{label}</Txt>
-        {hint ? (
-          <Txt tone="sub" className="text-[12px] leading-[17px]">
-            {hint}
-          </Txt>
-        ) : null}
-      </View>
-      <SwitchFace on={value} />
-    </Pressable>
-  );
-}
-
-/** 一覧の人の行（名前と ×） */
+/** 一覧の人の行（カードの中。アイコン・名前・×） */
 function ListedPerson({ pubkey, secret, onRemove }: { pubkey: string; secret: boolean; onRemove: () => void }) {
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   return (
-    <View className="flex-row items-center gap-[8px]">
-      {secret ? <Icon name="lock" size={13} tone="sub" /> : null}
-      <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+    <View className="min-h-[52px] flex-row items-center gap-[12px] px-[16px] py-[9px]">
+      <RowLine inset={58} />
+      <Avatar pubkey={pubkey} size={30} />
+      <Txt className="min-w-0 flex-1 text-[15px]" numberOfLines={1}>
         {name}
       </Txt>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${name} を一覧から外す`} hitSlop={10} onPress={onRemove}>
-        <Icon name="close" size={16} tone="sub" />
+      {secret ? <Icon name="lock" size={14} tone="sub" /> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${name} を一覧から外す`} hitSlop={10} onPress={onRemove} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+        <Icon name="close" size={14} tone="sub" weight={2.4} />
       </Pressable>
     </View>
   );
@@ -136,94 +112,85 @@ export function MuteSyncSettings() {
   const total = list.pubkeys.length + list.words.length + list.hashtags.length + list.threads.length;
 
   return (
-    <Group title="ほかの端末・クライアントとそろえる" icon="globe">
-      <Txt round className="text-[15px]">
-        ミュート一覧（NIP-51）
-      </Txt>
-      <Switch
-        value={sync.on}
-        onChange={toggle}
-        label="ほかの端末・クライアントとそろえる"
-        hint="ミュートした人・言葉・通知を切った会話を、ミュート一覧（kind 10000）にも書きます。ほかの端末の Noroshi や Amethyst などでも同じミュートになります。期間つきのミュートはこの端末だけです"
-      />
+    <Card
+      title="ミュート一覧（NIP-51）"
+      footer={
+        list.event
+          ? `いまのミュート一覧（NIP-51）：人 ${list.pubkeys.length}・言葉 ${list.words.length}・タグ ${list.hashtags.length}・会話 ${list.threads.length}（うち非公開 ${privateCount}）`
+          : "まだミュート一覧（NIP-51）はありません。"
+      }
+      more="ミュートした人・言葉・通知を切った会話を、ミュート一覧（kind 10000）にも書きます。ほかの端末の Noroshi や Amethyst などでも同じミュートになります。期間つきのミュートはこの端末だけです。"
+    >
+      <SwitchRow value={sync.on} onChange={toggle} label="ほかの端末・クライアントとそろえる" hint="ミュートを、ミュート一覧にも書きます" />
       {sync.on ? (
-        <View className="gap-[6px]">
-          <Txt className="text-[13.5px]">一覧に書くとき</Txt>
-          <View className="flex-row flex-wrap gap-[6px]">
-            <Button
-              size="sm"
-              icon="lock"
-              label="非公開で書く"
-              variant={sync.private ? "selected" : "outline"}
-              accessibilityState={{ selected: sync.private }}
-              onPress={() => setMuteSyncPrivate(true)}
-            />
-            <Button
-              size="sm"
-              icon="eye"
-              label="公開で書く"
-              variant={!sync.private ? "selected" : "outline"}
-              accessibilityState={{ selected: !sync.private }}
-              onPress={() => setMuteSyncPrivate(false)}
-            />
-          </View>
-          <Note>
-            {sync.private
-              ? "非公開：自分あてに暗号化して書くので、だれをミュートしたかはほかの人に見えません（署名アプリの確認が出ることがあります）"
-              : "公開：だれでも見られます。ほかの人が「ミュート一覧を借りる」で使えます"}
-          </Note>
-        </View>
+        <ChoiceRow
+          label="一覧に書くとき"
+          options={[
+            { id: "private" as const, label: "非公開で書く", desc: "自分あてに暗号化するので、だれをミュートしたかはほかの人に見えません（署名アプリの確認が出ることがあります）" },
+            { id: "public" as const, label: "公開で書く", desc: "だれでも見られます。ほかの人が「ミュート一覧を借りる」で使えます" },
+          ]}
+          value={sync.private ? "private" : "public"}
+          onChange={(v) => setMuteSyncPrivate(v === "private")}
+        />
       ) : null}
-      <Note>
-        {list.event
-          ? `いまの一覧：人 ${list.pubkeys.length}・言葉 ${list.words.length}・タグ ${list.hashtags.length}・会話 ${list.threads.length}（うち非公開 ${privateCount}）`
-          : "まだミュート一覧はありません"}
-      </Note>
       {list.locked ? (
-        <View className="flex-row flex-wrap items-center gap-[8px]">
-          <Note tone="hot">{list.error ? `非公開の項目を読めませんでした（${list.error}）` : "非公開の項目をまだ読んでいません"}</Note>
-          {canSign ? <Button size="sm" icon="lock" label="非公開の項目を読む" onPress={retryMuteList} /> : null}
-        </View>
+        <Row
+          icon="lock"
+          tone="hot"
+          label={list.error ? "非公開の項目を読めませんでした" : "非公開の項目をまだ読んでいません"}
+          hint={list.error ?? undefined}
+          right={canSign ? <Button size="sm" icon="lock" label="非公開の項目を読む" onPress={retryMuteList} /> : undefined}
+        />
       ) : null}
       {sync.pending > 0 ? (
-        <View className="flex-row flex-wrap items-center gap-[8px]">
-          <Note tone={sync.error ? "hot" : "sub"}>{sync.error ? `まだ一覧に書けていない変更 ${sync.pending} 件（${sync.error}）` : `一覧に書いています… ${sync.pending} 件`}</Note>
-          <Button size="sm" label={sync.busy ? "書いています…" : "いま書く"} disabled={sync.busy || busy} onPress={() => run(flushMuteSyncNow)} />
-        </View>
+        <Row
+          label={sync.error ? `まだ一覧に書けていない変更 ${sync.pending} 件` : `一覧に書いています… ${sync.pending} 件`}
+          hint={sync.error ?? undefined}
+          tone={sync.error ? "hot" : "fg"}
+          right={<Button size="sm" label={sync.busy ? "書いています…" : "いま書く"} disabled={sync.busy || busy} onPress={() => run(flushMuteSyncNow)} />}
+        />
       ) : null}
       {total > 0 && (words.length > 0 || people.length > 0 || threads.length > 0 || list.hashtags.length > 0) ? (
-        <View className="gap-[8px]">
-          <Txt tone="sub" className="pt-[2px] text-[12px] font-bold">
-            一覧だけにあるミュート（ほかの端末・クライアントで足したもの）
-          </Txt>
-          {words.length > 0 || list.hashtags.length > 0 ? (
-            <View className="flex-row flex-wrap gap-[6px]">
-              {words.map((w) => (
-                <Button key={`w:${w}`} size="sm" icon={list.privateKeys.has(`word:${w}`) ? "lock" : undefined} label={`${w} ×`} accessibilityHint="押すと一覧から外します" disabled={!canSign} onPress={() => remove(["word", w], `「${w}」`)} />
-              ))}
-              {list.hashtags.map((t) => (
-                <Button key={`t:${t}`} size="sm" icon="hash" label={`${t} ×`} accessibilityHint="押すと一覧から外します" disabled={!canSign} onPress={() => remove(["t", t], `#${t} `)} />
-              ))}
-            </View>
-          ) : null}
+        <>
+          <Block>
+            <Txt tone="sub" className="text-[12.5px] font-bold">
+              一覧だけにあるミュート（ほかの端末・クライアントで足したもの）
+            </Txt>
+            {words.length > 0 || list.hashtags.length > 0 ? (
+              <ButtonRow>
+                {words.map((w) => (
+                  <Button key={`w:${w}`} size="sm" icon={list.privateKeys.has(`word:${w}`) ? "lock" : undefined} label={`${w} ×`} accessibilityHint="押すと一覧から外します" disabled={!canSign} onPress={() => remove(["word", w], `「${w}」`)} />
+                ))}
+                {list.hashtags.map((t) => (
+                  <Button key={`t:${t}`} size="sm" icon="hash" label={`${t} ×`} accessibilityHint="押すと一覧から外します" disabled={!canSign} onPress={() => remove(["t", t], `#${t} `)} />
+                ))}
+              </ButtonRow>
+            ) : null}
+          </Block>
           {people.map((p) => (
             <ListedPerson key={p} pubkey={p} secret={list.privateKeys.has(`p:${p}`)} onRemove={() => remove(["p", p], "この人")} />
           ))}
           {threads.length > 0 ? (
-            <View className="flex-row items-center gap-[8px]">
-              <Txt className="flex-1 text-[13.5px]">{`通知を切った会話（一覧）：${threads.length} 件`}</Txt>
-              <Button
-                size="sm"
-                label="すべて外す"
-                disabled={!canSign || busy}
-                onPress={() => run(() => changeMuteList(threads.map((id) => ({ item: ["e", id] as MuteItem, op: "remove" as const }))), "会話の通知をすべて戻しました")}
-              />
-            </View>
+            <Row
+              label={`通知を切った会話（一覧）：${threads.length} 件`}
+              right={
+                <Button
+                  size="sm"
+                  label="すべて外す"
+                  disabled={!canSign || busy}
+                  onPress={() => run(() => changeMuteList(threads.map((id) => ({ item: ["e", id] as MuteItem, op: "remove" as const }))), "会話の通知をすべて戻しました")}
+                />
+              }
+            />
           ) : null}
-        </View>
+        </>
       ) : null}
-      {!canSign ? <Note>一覧を書き換えるには、署名方式でのログインが必要です（読むことはできます）。</Note> : null}
-    </Group>
+      {!canSign ? (
+        <Block>
+          <Footnote>一覧を書き換えるには、署名方式でのログインが必要です（読むことはできます）。</Footnote>
+        </Block>
+      ) : null}
+    </Card>
   );
 }
 
@@ -234,20 +201,20 @@ export function ListsSettings() {
   const priv = usePrivateBookmarks();
   const { lists } = useMyPeopleLists();
   return (
-    <Group title="ブックマークとリスト" icon="bookmark">
-      <Switch
-        value={bookmarkPrivate}
-        onChange={setBookmarkPrivate}
-        label="ブックマークを、はじめから非公開にする"
-        hint="「ブックマーク」を押したとき、自分あてに暗号化して入れます（ほかの人には、何をブックマークしたか見えません）。投稿の「⋯」→「そのほか」で、そのつど選ぶこともできます"
-      />
-      <Note>{priv.locked ? "非公開のブックマークをまだ読んでいません（署名方式でログインすると読めます）" : `非公開のブックマーク：${priv.ids.length} 件`}</Note>
-      <View className="flex-row items-center gap-[8px]">
-        <Txt className="flex-1 text-[13.5px]">{`人のリスト：${lists.length} 個`}</Txt>
-        <Button size="sm" icon="users" label="人のリストを開く" onPress={() => router.push("/lists")} />
-      </View>
-      <Note>人のリスト（NIP-51）は、ほかのクライアントとそろいます。作ったリストは、ホームのフィードに足せます。</Note>
-    </Group>
+    <>
+      <Card title="ブックマーク" footer="非公開のものは自分あてに暗号化して入れます。投稿の「⋯」→「そのほか」で、そのつど選ぶこともできます。">
+        <SwitchRow value={bookmarkPrivate} onChange={setBookmarkPrivate} label="ブックマークを、はじめから非公開にする" hint="何をブックマークしたか、ほかの人に見えません" />
+        <Row
+          icon="lock"
+          label="非公開のブックマーク"
+          value={priv.locked ? undefined : `${priv.ids.length} 件`}
+          hint={priv.locked ? "まだ読んでいません（署名方式でログインすると読めます）" : undefined}
+        />
+      </Card>
+      <Card title="リスト" footer="人のリスト（NIP-51）は、ほかのクライアントとそろいます。作ったリストは、ホームのフィードに足せます。">
+        <Row icon="users" label="人のリスト" value={`${lists.length} 個`} accessibilityLabel="人のリストを開く" onPress={() => router.push("/lists")} />
+      </Card>
+    </>
   );
 }
 
@@ -258,7 +225,11 @@ export function SearchRelaySettings() {
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const initial: EditableRelay[] = searchRelaysOf(list).map((url) => ({ url, marker: "both" }));
   return (
-    <Group title="検索のリレー（kind 10007）" icon="search">
+    <Card
+      title="検索のリレー（kind 10007）"
+      footer="「さがす」と「キーワード通知」で、言葉で探す（NIP-50）ときに使うリレーです。"
+      more={`一覧がないときは search.nos.today と nostr.wine を使います。${devMode ? "（いまは開発リレーで探しています）" : ""}`}
+    >
       <RelayListEditor
         initial={initial}
         withMarkers={false}
@@ -270,11 +241,7 @@ export function SearchRelaySettings() {
           toast("検索のリレーの一覧を公開しました");
         }}
       />
-      <Note>
-        「さがす」と「キーワード通知」で、言葉で探す（NIP-50）ときに使うリレーです。一覧がないときは search.nos.today と nostr.wine を使います。
-        {devMode ? "（いまは開発リレーで探しています）" : ""}
-      </Note>
-    </Group>
+    </Card>
   );
 }
 
@@ -320,55 +287,69 @@ export function BlossomListSettings() {
   };
 
   return (
-    <Group title="Blossom サーバーの一覧（kind 10063）" icon="server">
-      {!event && ready ? <Note tone="accent">まだ公開していません。いまのアップロード先を入れてあります。</Note> : null}
+    <Card
+      title="Blossom サーバーの一覧（kind 10063）"
+      footer="アップロードは、上のアップロード先のあと、この一覧の順に試します。"
+      more="ほかのクライアント（Amethyst など）も、この一覧を使います。"
+    >
+      {!event && ready ? (
+        <Block className="bg-soft">
+          <Footnote tone="accent">まだ公開していません。いまのアップロード先を入れてあります。</Footnote>
+        </Block>
+      ) : null}
       {draft.map((url, i) => (
-        <View key={url} className="flex-row items-center gap-[8px]">
-          <Txt tone={i === 0 ? "accent" : "fg"} className="w-[18px] text-[12px] font-bold">
+        <View key={url} className="min-h-[50px] flex-row items-center gap-[10px] px-[16px] py-[8px]">
+          <RowLine />
+          <Txt tone={i === 0 ? "accent" : "sub"} className="w-[18px] text-[13px] font-bold">
             {i + 1}
           </Txt>
-          <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+          <Txt className="min-w-0 flex-1 text-[14.5px]" numberOfLines={1}>
             {url.replace(/^https?:\/\//, "")}
           </Txt>
           {canSign && i > 0 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${url} をいちばん上にする`} hitSlop={8} onPress={() => setEdited([url, ...draft.filter((u) => u !== url)])}>
-              <Icon name="arrow-up" size={15} tone="sub" />
+            <Pressable accessibilityRole="button" accessibilityLabel={`${url} をいちばん上にする`} hitSlop={8} onPress={() => setEdited([url, ...draft.filter((u) => u !== url)])} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+              <Icon name="arrow-up" size={14} tone="sub" weight={2.4} />
             </Pressable>
           ) : null}
           {canSign ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${url} を一覧から外す`} hitSlop={8} onPress={() => setEdited(draft.filter((u) => u !== url))}>
-              <Icon name="close" size={16} tone="sub" />
+            <Pressable accessibilityRole="button" accessibilityLabel={`${url} を一覧から外す`} hitSlop={8} onPress={() => setEdited(draft.filter((u) => u !== url))} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+              <Icon name="close" size={14} tone="sub" weight={2.4} />
             </Pressable>
           ) : null}
         </View>
       ))}
       {event && servers[0] && servers[0] !== mediaServer && edited === null ? (
-        <View className="flex-row flex-wrap items-center gap-[8px]">
-          <Note>{`一覧のいちばん上は ${servers[0].replace(/^https?:\/\//, "")} です。`}</Note>
-          <Button size="sm" label="これをアップロード先にする" onPress={() => setMediaServer(servers[0])} />
-        </View>
+        <Row
+          label={`一覧のいちばん上は ${servers[0].replace(/^https?:\/\//, "")} です`}
+          right={<Button size="sm" label="これをアップロード先にする" onPress={() => setMediaServer(servers[0])} />}
+        />
       ) : null}
       {canSign ? (
-        <>
-          <TextField
-            value={input}
-            onChangeText={setInput}
-            placeholder="https://blossom.example"
-            accessibilityLabel="足す Blossom サーバーの URL"
-            keyboardType="url"
-            returnKeyType="done"
-            onSubmitEditing={add}
-          />
-          <View className="flex-row flex-wrap gap-[6px]">
-            <Button label="＋ 追加" onPress={add} />
-            <Button label={busy ? "公開中…" : "署名して公開"} variant="accent" disabled={!dirty || busy || draft.length === 0} onPress={() => void publish()} />
-            {edited !== null ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
+        <Block>
+          <View className="flex-row items-center gap-[8px]">
+            <View className="min-w-0 flex-1">
+              <TextField
+                value={input}
+                onChangeText={setInput}
+                placeholder="https://blossom.example"
+                accessibilityLabel="足す Blossom サーバーの URL"
+                keyboardType="url"
+                returnKeyType="done"
+                onSubmitEditing={add}
+              />
+            </View>
+            <Button label="＋ 追加" variant="accent" onPress={add} />
           </View>
-        </>
+          <ButtonRow>
+            <Button label={busy ? "公開中…" : "署名して公開"} variant="primary" disabled={!dirty || busy || draft.length === 0} onPress={() => void publish()} />
+            {edited !== null ? <Button label="元に戻す" disabled={busy} onPress={() => setEdited(null)} /> : null}
+          </ButtonRow>
+        </Block>
       ) : (
-        <Note>編集には署名方式でのログインが必要です。</Note>
+        <Block>
+          <Footnote>編集には署名方式でのログインが必要です。</Footnote>
+        </Block>
       )}
-      <Note>アップロードは、上のアップロード先のあと、この一覧の順に試します。ほかのクライアント（Amethyst など）も、この一覧を使います。</Note>
-    </Group>
+    </Card>
   );
 }

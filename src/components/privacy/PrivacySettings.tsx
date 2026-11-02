@@ -1,10 +1,7 @@
 // 設定 → プライバシーロック。アプリを開くとき（または DM を開くときだけ）に、Face ID・指紋・Touch ID で本人を確かめる
 import { useEffect, useState } from "react";
-import { View } from "react-native";
-
-import { Button } from "@/components/Button";
 import { toast } from "@/components/overlay/Toast";
-import { Group, Note } from "@/components/settings/parts";
+import { Block, Card, ChoiceRow, Footnote, RadioRow } from "@/components/settings/parts";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { lockSupport, type LockSupport } from "@/lib/privacyAuth";
@@ -29,9 +26,13 @@ export function PrivacySettings() {
   // 使えない端末（ブラウザの Web 版など）は、わけを 1 文だけ出す
   if (!support.ok && mode === "off") {
     return (
-      <Group title="プライバシーロック" icon="lock">
-        <Note>{support.reason}</Note>
-      </Group>
+      <Card>
+        <Block>
+          <Txt tone="sub" className="text-[13.5px] leading-[20px]">
+            {support.reason}
+          </Txt>
+        </Block>
+      </Card>
     );
   }
   const name = support.ok ? support.name : "本人の確かめ";
@@ -57,57 +58,42 @@ export function PrivacySettings() {
   };
 
   return (
-    <Group title="プライバシーロック" icon="lock">
-      <View className="gap-[6px]">
-        {modes.map((m) => {
-          const on = m.id === mode;
-          return (
-            <Button
-              key={m.id}
-              size="sm"
-              label={m.label}
-              variant={on ? "selected" : "outline"}
-              accessibilityRole="radio"
-              accessibilityLabel={`プライバシーロック：${m.label}`}
-              accessibilityState={{ checked: on }}
-              aria-checked={on}
-              disabled={busy}
-              style={{ alignSelf: "flex-start" }}
-              onPress={() => void change({ mode: m.id })}
-            />
-          );
-        })}
-      </View>
-      <Note>{modes.find((m) => m.id === mode)?.desc}</Note>
+    <>
+      <Card
+        title="ロックのしかた"
+        footer={
+          <>
+            {problem ? <Footnote tone="hot">{problem}</Footnote> : null}
+            {!support.ok ? <Footnote tone="hot">{support.reason}</Footnote> : null}
+            <Footnote>変えるときにも本人を確かめます（ほかの人が切れないように）。</Footnote>
+          </>
+        }
+        more="離れるときは画面を隠して、アプリの切り替え画面に中身が写らないようにします（Android は、アプリの一覧に写ることがあります）。"
+      >
+        {modes.map((m) => (
+          <RadioRow
+            key={m.id}
+            label={m.label}
+            desc={m.desc}
+            on={m.id === mode}
+            accessibilityLabel={`プライバシーロック：${m.label}`}
+            disabled={busy}
+            onPress={() => void change({ mode: m.id })}
+          />
+        ))}
+      </Card>
       {mode !== "off" ? (
-        <View className="gap-[6px] pt-[4px]">
-          <Txt className="text-[14px]">離れていても確かめ直さない時間</Txt>
-          <View className="flex-row flex-wrap gap-[6px]">
-            {LOCK_AFTER.map((l) => {
-              const on = l.sec === afterSec;
-              return (
-                <Button
-                  key={l.sec}
-                  size="sm"
-                  label={l.label}
-                  variant={on ? "selected" : "outline"}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`確かめ直すまで：${l.label}`}
-                  accessibilityState={{ checked: on }}
-                  aria-checked={on}
-                  disabled={busy}
-                  onPress={() => void change({ afterSec: l.sec })}
-                />
-              );
-            })}
-          </View>
-        </View>
+        <Card title="確かめ直すまで" footer="この時間より短く離れて戻ったときは、確かめ直しません。">
+          <ChoiceRow
+            label="離れていても確かめ直さない時間"
+            title="確かめ直すまで"
+            options={LOCK_AFTER.map((l) => ({ id: l.sec, label: l.label }))}
+            value={afterSec}
+            disabled={busy}
+            onChange={(sec) => void change({ afterSec: sec })}
+          />
+        </Card>
       ) : null}
-      {problem ? <Note tone="hot">{problem}</Note> : null}
-      {!support.ok ? <Note tone="hot">{support.reason}</Note> : null}
-      <Note>
-        変えるときにも本人を確かめます（ほかの人が切れないように）。離れるときは画面を隠して、アプリの切り替え画面に中身が写らないようにします（Android は、アプリの一覧に写ることがあります）。
-      </Note>
-    </Group>
+    </>
   );
 }
