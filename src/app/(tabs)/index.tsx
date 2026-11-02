@@ -210,7 +210,7 @@ export default function FeedScreen() {
     (savedFeed !== "follow" && !homeFeeds.includes(savedFeed))
       ? "follow"
       : savedFeed;
-  const setFeed = (id: FeedId) => setSavedFeed(id);
+  const setFeed = useCallback((id: FeedId) => setSavedFeed(id), [setSavedFeed]);
 
   // フォロー一覧が届くのを少し待つ。誰もフォローしていなければ自分の投稿だけを出す
   const [waited, setWaited] = useState(false);
@@ -303,19 +303,25 @@ export default function FeedScreen() {
     if (feed === "follow") useHomeDigest.setState({ events: shownEvents });
   }, [feed, shownEvents]);
 
-  const allChips: { id: FeedId; label: string }[] = [
-    ...(BASE_FEEDS as { id: FeedId; label: string }[]),
-    ...(followedTags.length > 0 ? [{ id: "tags" as const, label: "タグ" }] : []),
-    ...(joinedCommunities.length > 0 ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
-    ...lists.map((l) => ({ id: l.id, label: l.label })),
-    ...dvmChips,
-  ];
+  // タブの並びは、中身が変わったときだけ作り直す（一覧の新着が届くたびに、上のタブまで描き直さないように）
+  const hasTags = followedTags.length > 0;
+  const hasCommunities = joinedCommunities.length > 0;
+  const allChips = useMemo<{ id: FeedId; label: string }[]>(
+    () => [
+      ...(BASE_FEEDS as { id: FeedId; label: string }[]),
+      ...(hasTags ? [{ id: "tags" as const, label: "タグ" }] : []),
+      ...(hasCommunities ? [{ id: "communities" as const, label: "コミュニティ" }] : []),
+      ...lists.map((l) => ({ id: l.id, label: l.label })),
+      ...dvmChips,
+    ],
+    [hasTags, hasCommunities, lists, dvmChips],
+  );
   const chipsKey = allChips.map((c) => `${c.id}=${c.label}`).join("|");
   // 並びを変える画面に、いま出せるフィードを知らせる
   useEffect(() => {
     useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
   }, [chipsKey]);
-  const chips = arrangeChips(allChips, homeFeeds);
+  const chips = useMemo(() => arrangeChips(allChips, homeFeeds), [allChips, homeFeeds]);
   const feedIndex = chips.findIndex((c) => c.id === feed);
   const prevFeed = feedIndex > 0 ? (chips[feedIndex - 1].id as FeedId) : undefined;
   const nextFeed = feedIndex >= 0 && feedIndex < chips.length - 1 ? (chips[feedIndex + 1].id as FeedId) : undefined;
@@ -348,26 +354,54 @@ export default function FeedScreen() {
   // フィードを替えたら（新しい一覧は先頭から）、投稿のボタンをまた出す
   useEffect(() => fabScrolled(0), [feed, fabScrolled]);
 
+  // 一覧に渡すものは、中身が変わったときだけ作り直す（新着を溜めているあいだ、ホームは 1 秒ごとに描き直される。
+  // そのたびに新しいものを渡すと、上の見出し・けむりの列・焚き火まで描き直していた）
+  const headerRight = useMemo(
+    () => (
+      <>
+        <ViewToggle />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="さがす"
+          hitSlop={8}
+          onPress={() => router.push("/search")}
+          className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
+        >
+          <Icon name="search" size={17} tone="fg" weight={2.3} />
+        </Pressable>
+      </>
+    ),
+    [],
+  );
+  const listHeader = useMemo(
+    () =>
+      feed === "follow" ? (
+        <View>
+          <SignerBanner />
+          <Campfires fires={fires} />
+        </View>
+      ) : undefined,
+    [feed, fires],
+  );
+  const noFollows = follows.size === 0;
+  const emptyAction = useMemo(
+    () => (feed === "follow" ? { label: "人を探す", icon: "search" as const, onPress: () => router.push("/search") } : undefined),
+    [feed],
+  );
+  const emptySecondary = useMemo(
+    () =>
+      // はじめての人は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように
+      feed === "follow" && noFollows ? { label: "日本語のタイムラインを見る", icon: "globe" as const, onPress: () => setFeed("japanese") } : undefined,
+    [feed, noFollows, setFeed],
+  );
+
   return (
     <View className="flex-1 bg-panel">
       <HomeHeader
         compact={compact}
         lit={relays.lit}
         total={Math.max(relays.total, 1)}
-        right={
-          <>
-            <ViewToggle />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="さがす"
-              hitSlop={8}
-              onPress={() => router.push("/search")}
-              className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
-            >
-              <Icon name="search" size={17} tone="fg" weight={2.3} />
-            </Pressable>
-          </>
-        }
+        right={headerRight}
       />
       <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
@@ -408,14 +442,7 @@ export default function FeedScreen() {
           readMarkId={feed === "follow" && me ? `follow:${me}` : undefined}
           // フィードを切り替えて戻ったとき、読んでいた位置に戻す（このあいだだけ覚える）
           rememberPosition={me ? `home:${me}` : undefined}
-          header={
-            feed === "follow" ? (
-              <View>
-                <SignerBanner />
-                <Campfires fires={fires} />
-              </View>
-            ) : undefined
-          }
+          header={listHeader}
           only={only}
           emptyText={
             feed === "follow"
@@ -428,13 +455,8 @@ export default function FeedScreen() {
                   ? "フォローの人の動画の投稿がまだありません"
                   : "投稿がありません"
           }
-          emptyAction={
-            feed === "follow" ? { label: "人を探す", icon: "search", onPress: () => router.push("/search") } : undefined
-          }
-          emptySecondary={
-            // はじめての人は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように
-            feed === "follow" && follows.size === 0 ? { label: "日本語のタイムラインを見る", icon: "globe", onPress: () => setFeed("japanese") } : undefined
-          }
+          emptyAction={emptyAction}
+          emptySecondary={emptySecondary}
         />
       )}
       </FeedSwipe>

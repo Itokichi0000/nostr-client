@@ -91,7 +91,8 @@ const HOST = process.env.HOST || (registration ? "0.0.0.0" : "127.0.0.1");
 api.listen(PORT, HOST, () => {
   console.log(`[notify] http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT} で待ち受け中（登録 ${store.registrations.size} 台）`);
   if (registration) console.log("[notify] 端末の登録は、その公開鍵で署名した要求（NIP-98）だけ受け付けます");
-  if (registration && !process.env.PUBLIC_URL) console.log("[notify] https の手前にリバースプロキシを置くときは、PUBLIC_URL に外から見える URL を書いてください");
+  if (registration && !process.env.PUBLIC_URL)
+    console.log("[notify] PUBLIC_URL がないので、このパソコン・家の中の IP（http://192.168.x.x など）あての登録だけ受け付けます。外から使うときは、.env の PUBLIC_URL に外から見える URL を書いてください");
   if (process.env.DEV_RELAY === "1") console.log("[notify] DEV_RELAY=1：ws://localhost のリレーも登録できます（公開するサーバーではオフにしてください）");
   scheduleRefresh();
   // 見張る人が反応・DM を受け取っているリレーも足す（見つかったら購読し直す）

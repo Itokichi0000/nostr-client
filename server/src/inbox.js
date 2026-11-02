@@ -1,7 +1,8 @@
 // 見張る人が、反応や DM を受け取っているリレーを探す。
 // 反応・返信は NIP-65（kind 10002）の read リレーに、DM（NIP-17）は kind 10050 のリレーに届くので、そこも見張る
-import NDK, { NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
+import NDK from "@nostr-dev-kit/ndk";
 
+import { fetchLatestVerified } from "./verify.js";
 import { VERIFY_ALL } from "./watcher.js";
 
 const DIRECTORY = ["wss://purplepag.es", "wss://directory.yabu.me"];
@@ -25,12 +26,12 @@ export async function lookupInbox(relays, pubkey) {
   const ndk = new NDK({ explicitRelayUrls: [...new Set([...relays, ...DIRECTORY])], enableOutboxModel: false, ...VERIFY_ALL });
   try {
     await ndk.connect(4000).catch(() => {});
-    const opts = { groupable: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY };
+    // 署名は自分で確かめる（NDK は偽の写しが先に届くと、本物を受け取らない。verify.js）
     const [relayList, dmRelays] = await Promise.all([
-      ndk.fetchEvent({ kinds: [10002], authors: [pubkey] }, opts).catch(() => null),
-      ndk.fetchEvent({ kinds: [10050], authors: [pubkey] }, opts).catch(() => null),
+      fetchLatestVerified(ndk, { kinds: [10002], authors: [pubkey] }).catch(() => null),
+      fetchLatestVerified(ndk, { kinds: [10050], authors: [pubkey] }).catch(() => null),
     ]);
-    return inboxFromEvents(relayList, dmRelays);
+    return inboxFromEvents(relayList?.pubkey === pubkey ? relayList : null, dmRelays?.pubkey === pubkey ? dmRelays : null);
   } finally {
     ndk.pool?.relays?.forEach((r) => r.disconnect());
   }

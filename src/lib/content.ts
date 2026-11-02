@@ -105,6 +105,14 @@ export function emojiFromTags(tags: Tags): Map<string, string> {
   return out;
 }
 
+/** URL の末尾の句読点・閉じかっこを取る（文の終わりの「。」や「)」を URL に含めない） */
+const URL_TAIL = new Set([")", "]", "}", ">", ".", ",", "!", "?", "、", "。"]);
+function trimUrlTail(url: string): string {
+  let end = url.length;
+  while (end > 0 && URL_TAIL.has(url[end - 1]!)) end--;
+  return end === url.length ? url : url.slice(0, end);
+}
+
 export function parseContent(content: string, tags: Tags = []): Segment[] {
   const out: Segment[] = [];
   const meta = imageMetaFromTags(tags);
@@ -123,8 +131,8 @@ export function parseContent(content: string, tags: Tags = []): Segment[] {
     last = index + m[0].length;
 
     if (m[1]) {
-      // 文末の句読点や閉じかっこは URL に含めない
-      const url = m[1].replace(/[)\]}>.,!?、。]+$/, "");
+      // 文末の句読点や閉じかっこは URL に含めない（後ろから数える。/[…]+$/ は、途中に句読点の長く続く URL で時間が 2 乗で増える）
+      const url = trimUrlTail(m[1]);
       last = index + url.length;
       const im = meta.get(url);
       // imeta は動画にも付くので、拡張子と種類（m）で動画を先に見分ける
@@ -191,8 +199,9 @@ export function toBlocks(segments: Segment[]): Block[] {
       const segments = b.segments.map((s) => ({ ...s }));
       const first = segments[0];
       const tail = segments[segments.length - 1];
-      if (i > 0 && first?.type === "text") first.text = first.text.replace(/^\s+/, "");
-      if (i < blocks.length - 1 && tail?.type === "text") tail.text = tail.text.replace(/\s+$/, "");
+      // trimStart / trimEnd を使う（/\s+$/ は、途中に長い空白のある文で時間が 2 乗で増える。4 万個の空白で 1 秒を超えた）
+      if (i > 0 && first?.type === "text") first.text = first.text.trimStart();
+      if (i < blocks.length - 1 && tail?.type === "text") tail.text = tail.text.trimEnd();
       return { type: "text" as const, segments: segments.filter((s) => s.type !== "text" || s.text.length > 0) };
     })
     .filter((b) => b.type !== "text" || b.segments.length > 0);
@@ -270,7 +279,7 @@ function cutBlock(b: Extract<Block, { type: "text" }>, maxLines: number): Inline
     if (over()) break;
   }
   const last = out[out.length - 1];
-  if (last?.type === "text") last.text = last.text.replace(/\s+$/, "");
+  if (last?.type === "text") last.text = last.text.trimEnd();
   out.push({ type: "text", text: "…" });
   return out;
 }

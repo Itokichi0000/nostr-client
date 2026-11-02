@@ -11,7 +11,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { useBlockTip } from "@/lib/blocks";
-import { useMinuteNow, useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { displayName, formatNumber, snippet } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
@@ -145,7 +145,8 @@ function Trending() {
 /** よく見るタグ（ホームのタイムラインのこの 24 時間の投稿に付いているもの） */
 function Tags() {
   const events = useHomeDigest((s) => s.events);
-  const now = useNow();
+  // 分にそろえた「いま」（描くたびに数え直さない）
+  const now = useMinuteNow();
   const tags = useMemo(() => {
     const count = new Map<string, { label: string; n: number }>();
     for (const e of events) {

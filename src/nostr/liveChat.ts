@@ -12,6 +12,7 @@ import { LIVE_KIND } from "./calendar";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
+import { subscribeRole } from "./relayUse";
 import { verified } from "./sigQueue";
 
 /** ライブ配信のチャット（NIP-53） */
@@ -70,25 +71,30 @@ export function useLiveChat(coord: string | null): { messages: NDKEvent[]; loadi
     let sub: ReturnType<typeof ndk.subscribe> | null = null;
     const start = () => {
       sub?.stop();
-      sub = ndk.subscribe([{ kinds: [LIVE_CHAT_KIND as NDKKind], "#a": [coord], limit: 200 }], {
-        closeOnEose: false,
-        cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e) => {
-          if (found.map.has(e.id) || e.kind !== LIVE_CHAT_KIND) return;
-          // 書いた人の名前の下に出すので、署名を確かめてから
-          void verified(e).then((ok) => {
-            if (!ok || !alive || found.coord !== coord) return;
-            // a タグが本当にこの配信を指しているか（リレーの絞り込みを信じきらない）
-            if (!e.tags.some((t) => t[0] === "a" && t[1] === coord)) return;
-            if (e.content.length > MAX_CHAT_LENGTH * 4) return;
-            found.map.set(e.id, e);
-            timer ??= setTimeout(flush, 120);
-          });
+      // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（配信の relays タグのリレーには自動でつながない。10-75 章）
+      sub = subscribeRole(
+        [{ kinds: [LIVE_CHAT_KIND as NDKKind], "#a": [coord], limit: 200 }],
+        {
+          closeOnEose: false,
+          cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+          onEvent: (e) => {
+            if (found.map.has(e.id) || e.kind !== LIVE_CHAT_KIND) return;
+            // 書いた人の名前の下に出すので、署名を確かめてから
+            void verified(e).then((ok) => {
+              if (!ok || !alive || found.coord !== coord) return;
+              // a タグが本当にこの配信を指しているか（リレーの絞り込みを信じきらない）
+              if (!e.tags.some((t) => t[0] === "a" && t[1] === coord)) return;
+              if (e.content.length > MAX_CHAT_LENGTH * 4) return;
+              found.map.set(e.id, e);
+              timer ??= setTimeout(flush, 120);
+            });
+          },
+          onEose: () => {
+            timer ??= setTimeout(flush, 60);
+          },
         },
-        onEose: () => {
-          timer ??= setTimeout(flush, 60);
-        },
-      });
+        "general",
+      );
     };
     start();
     // 何も届かなくても、しばらくしたら「読み込み中」をやめる

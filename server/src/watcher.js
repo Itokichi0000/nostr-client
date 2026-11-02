@@ -5,6 +5,7 @@ import NDK, { NDKRelayStatus, NDKSubscriptionCacheUsage, normalizeRelayUrl } fro
 
 import { buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
 import { createZapVerifier } from "./lnurl.js";
+import { copyFilter, fetchLatestVerified, rawOf } from "./verify.js";
 
 const KINDS = [1, 6, 7, 16, 1059, 9735];
 /** NDK に渡す「署名をすべて確かめる」設定（inbox.js でも使う） */
@@ -28,6 +29,10 @@ export const LIMIT = { minute: 3, hour: 20, global: 60, dm: 20 };
 const NOTE_KEEP = 200;
 const REACTION_WINDOW_MS = 5 * 60 * 1000;
 const NAME_LEN = 24;
+/** まとめ中の いいね の数の上限（でたらめな投稿 id への いいね で、タイマーと覚え書きをふくらませない） */
+const GROUPS_MAX = 2000;
+/** DM が上限を超えたあと、まとめて 1 件の知らせにするまでの間 */
+export const DM_DIGEST_MS = 10 * 60 * 1000;
 
 const short = (pubkey) => `${pubkey.slice(0, 8)}…`;
 
@@ -53,9 +58,10 @@ export class Watcher {
    *   reactionWindowMs?: number,
    *   zapProvider?: (owner: string) => Promise<string | null>,
    *   fetchImpl?: typeof fetch,
+   *   fetchLatest?: (ndk: unknown, filter: object) => Promise<object | null>,
    * }} opts
    */
-  constructor({ store, send, defaultRelays, fixed = [], log = console.log, now = Date.now, followsOnly = false, reactionWindowMs = REACTION_WINDOW_MS, zapProvider, fetchImpl }) {
+  constructor({ store, send, defaultRelays, fixed = [], log = console.log, now = Date.now, followsOnly = false, reactionWindowMs = REACTION_WINDOW_MS, zapProvider, fetchImpl, fetchLatest = fetchLatestVerified }) {
     this.store = store;
     this.send = send;
     this.fixed = fixed;
@@ -65,6 +71,8 @@ export class Watcher {
     this.followsOnly = followsOnly;
     this.reactionWindowMs = reactionWindowMs;
     this.ndk = null;
+    /** 名前・引用・フォロー一覧の読み込み（署名を自分で確かめた、いちばん新しいもの。verify.js） */
+    this.fetchLatest = fetchLatest;
     this.sub = null;
     this.pubkeys = [];
     this.subscribedAt = 0;
@@ -78,6 +86,8 @@ export class Watcher {
     this.ownerHits = new Map();
     /** @type {Map<string, { owner: string, target: string, actors: Set<string>, timer: NodeJS.Timeout }>} まとめ中の いいね */
     this.groups = new Map();
+    /** @type {Map<string, { count: number, timer: NodeJS.Timeout }>} 上限を超えて見送った DM（受け取る人ごと。あとで 1 件にまとめて知らせる） */
+    this.dmDigest = new Map();
     this.queue = [];
     this.running = 0;
     this.dropped = 0;
@@ -85,7 +95,7 @@ export class Watcher {
     this.watchdog = null;
     this.onRelayConnect = null;
     this.startedAt = Math.floor(now() / 1000);
-    const verifier = createZapVerifier({ fetchImpl, now, log });
+    const verifier = createZapVerifier({ fetchImpl, now, log, fetchLatest });
     this.zapProvider = zapProvider ?? ((owner) => verifier.providerPubkey(this.ndk, owner));
   }
 
@@ -132,12 +142,21 @@ export class Watcher {
     if (!this.ndk || this.pubkeys.length === 0) return;
     // 起動前のイベントは通知しない（再起動のたびに過去の通知が届かないように）
     const since = Math.max(this.startedAt, this.lastSeen - RESUB_BACK_SEC);
+    // 署名は NDK に確かめさせず、届いた写しを 1 つずつ確かめる（verify.js）。偽の写しが先に届いても、
+    // あとから届いた本物（NDK は onEventDup にしか渡さない）を通知にする
+    const pass = copyFilter();
+    const take = (event) => {
+      const raw = pass(rawOf(event));
+      if (raw) this.enqueue(raw);
+    };
     this.sub = this.ndk.subscribe(
       { kinds: KINDS, "#p": this.pubkeys, since },
       {
         closeOnEose: false,
+        skipVerification: true,
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-        onEvent: (event) => this.enqueue(event.rawEvent()),
+        onEvent: take,
+        onEventDup: take,
       },
     );
     this.subscribedAt = this.now();
@@ -184,8 +203,8 @@ export class Watcher {
     }
     let name = short(pubkey);
     try {
-      const ev = await this.ndk.fetchEvent({ kinds: [0], authors: [pubkey] }, { groupable: false });
-      const p = JSON.parse(ev?.content ?? "{}");
+      const ev = await this.fetchLatest(this.ndk, { kinds: [0], authors: [pubkey] });
+      const p = JSON.parse(ev?.pubkey === pubkey && typeof ev.content === "string" ? ev.content : "{}");
       name = cleanName(p?.display_name) ?? cleanName(p?.displayName) ?? cleanName(p?.name) ?? name;
     } catch {
       // 名前が取れなくても通知は送る
@@ -198,8 +217,8 @@ export class Watcher {
   async note(id) {
     if (!HEX64.test(id)) return undefined;
     if (this.notes.has(id)) return this.notes.get(id);
-    const ev = await this.ndk.fetchEvent({ ids: [id] }, { groupable: false }).catch(() => null);
-    const text = typeof ev?.content === "string" ? ev.content.slice(0, NOTE_KEEP) : undefined;
+    const ev = await this.fetchLatest(this.ndk, { ids: [id] }).catch(() => null);
+    const text = ev?.id === id && typeof ev.content === "string" ? ev.content.slice(0, NOTE_KEEP) : undefined;
     this.notes.set(id, text);
     if (this.notes.size > NOTE_MAX) this.notes.delete(this.notes.keys().next().value);
     return text;
@@ -211,8 +230,8 @@ export class Watcher {
     if (hit && hit.at > this.now() - (hit.set ? FOLLOWS_TTL : FOLLOWS_RETRY)) return hit.set;
     let set = hit?.set ?? null;
     try {
-      const ev = await this.ndk.fetchEvent({ kinds: [3], authors: [owner] }, { groupable: false });
-      if (ev) set = new Set(ev.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]));
+      const ev = await this.fetchLatest(this.ndk, { kinds: [3], authors: [owner] });
+      if (ev?.pubkey === owner) set = new Set(ev.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]));
     } catch {
       // 前のものを使う
     }
@@ -292,6 +311,9 @@ export class Watcher {
     // DM の差出人は暗号化されていてわからない（ギフトラップの鍵は使い捨て）
     if (type === "dm") actor = null;
 
+    // 名前・引用を読みに行く前に、送り主の上限を見る（使い捨ての鍵で、読み込みの順番待ちを埋めさせない）
+    if (actor && !this.actorAllowed(actor)) return null;
+
     if (this.followsOnly && type !== "dm") {
       const follows = await this.followsOf(owner);
       if (!actor || !follows?.has(actor)) {
@@ -312,6 +334,7 @@ export class Watcher {
         if (group.actors.size < 100) group.actors.add(actor);
         return null;
       }
+      if (this.groups.size >= GROUPS_MAX) return null;
       const timer = setTimeout(() => this.summarize(key).catch((e) => this.log("[watch] error", e)), this.reactionWindowMs);
       timer.unref?.();
       this.groups.set(key, { owner, target: targetId, actors: new Set(), timer });
@@ -334,6 +357,34 @@ export class Watcher {
     const [first] = group.actors;
     const message = buildReactionSummary(await this.name(first), group.actors.size, group.target, { note: () => this.notes.get(group.target) });
     await this.deliver(group.owner, message, null);
+  }
+
+  /** 送り主の上限におさまっているか（記録はしない。読み込みの前に見る） */
+  actorAllowed(actor) {
+    const t = this.now();
+    const hits = (this.rate.get(actor) ?? []).filter((h) => h > t - 3600 * 1000);
+    return hits.length < LIMIT.hour && hits.filter((h) => h > t - 60 * 1000).length < LIMIT.minute;
+  }
+
+  /**
+   * DM が受け取る人の上限を超えたとき：捨てずに数えておき、DM_DIGEST_MS ごとに「N 件届きました」を 1 件だけ送る
+   * （使い捨ての鍵から 20 通送るだけで、その 1 時間の本物の DM の知らせを全部止められないように）
+   */
+  deferDm(owner) {
+    const hit = this.dmDigest.get(owner);
+    if (hit) {
+      hit.count += 1;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const d = this.dmDigest.get(owner);
+      this.dmDigest.delete(owner);
+      if (!d) return;
+      const message = { type: "dm", title: `新しいDMが ${d.count} 件届きました`, body: "本文はアプリを開くと表示されます", url: "/dm" };
+      this.sendTo(owner, message).catch((e) => this.log("[watch] error", e));
+    }, DM_DIGEST_MS);
+    timer.unref?.();
+    this.dmDigest.set(owner, { count: 1, timer });
   }
 
   /** 送り主ごと・受け取る人ごとの上限におさまっていれば true（送った時刻を記録する） */
@@ -363,13 +414,20 @@ export class Watcher {
 
   /** @param {string | null} actor 送り主（null なら全体の上限だけ） */
   async deliver(owner, message, actor) {
-    const tokens = this.store.tokensFor(owner, message.type);
-    const fixed = this.fixed.filter((f) => f.pubkey === owner && f.types.includes(message.type));
-    if (tokens.length === 0 && fixed.length === 0) return;
+    const hasTarget = this.store.tokensFor(owner, message.type).length > 0 || this.fixed.some((f) => f.pubkey === owner && f.types.includes(message.type));
+    if (!hasTarget) return;
     if (!this.allow(owner, actor, message.type)) {
       this.log(`[watch] ${message.type} が多すぎるので見送りました（${actor ? short(actor) : "全体"}）`);
+      if (message.type === "dm") this.deferDm(owner);
       return;
     }
+    await this.sendTo(owner, message);
+  }
+
+  /** 上限を見ずに届ける（deliver が上限を見たあと・まとめた DM の知らせ） */
+  async sendTo(owner, message) {
+    const tokens = this.store.tokensFor(owner, message.type);
+    const fixed = this.fixed.filter((f) => f.pubkey === owner && f.types.includes(message.type));
     if (tokens.length > 0) {
       await this.send(tokens, message);
       this.log(`[push] ${message.type} → ${tokens.length} 台`);
@@ -385,6 +443,8 @@ export class Watcher {
     clearInterval(this.watchdog);
     for (const g of this.groups.values()) clearTimeout(g.timer);
     this.groups.clear();
+    for (const d of this.dmDigest.values()) clearTimeout(d.timer);
+    this.dmDigest.clear();
     this.sub?.stop();
     this.sub = null;
     if (this.ndk && this.onRelayConnect) this.ndk.pool.off("relay:connect", this.onRelayConnect);

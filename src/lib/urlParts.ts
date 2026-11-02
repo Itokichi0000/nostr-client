@@ -95,3 +95,13 @@ export function resolveUrl(ref: string, base: string): string | null {
   const merged = path.startsWith("/") ? path : `${b.pathname.replace(/[^/]*$/, "")}${path}`;
   return `${origin}${removeDots(merged)}${rest}`;
 }
+
+/**
+ * 末尾の「/」を取る。正規表現の /\/+$/ は、途中に「/」の長く続く文字列で時間が 2 乗で増える
+ * （ほかの人のリレー一覧に「/」を 2 万個並べた URL を書かれると、読むたびに 0.6 秒止まった）ので、後ろから数える
+ */
+export function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return end === s.length ? s : s.slice(0, end);
+}

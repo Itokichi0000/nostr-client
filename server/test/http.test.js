@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { request } from "node:http";
 import { test } from "node:test";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 
-import { createApi, isPrivateAddress, MAX_DEVICES, MAX_EXTRA_RELAYS, MAX_PER_PUBKEY, RATE_PER_MINUTE, relayAllowed } from "../src/http.js";
+import { createApi, isPrivateAddress, MAX_DEVICES, MAX_EXTRA_RELAYS, MAX_PER_PUBKEY, MAX_RELAYS_PER_PUBKEY, RATE_PER_MINUTE, relayAllowed } from "../src/http.js";
 import { Store } from "../src/store.js";
 
 /** 名前を引く代わり。evil で終わる名前は家の中のアドレスに向いている */
@@ -82,6 +83,46 @@ test("NIP-98 の署名がない・別人・本文や URL が違う・古い・�
     assert.equal((await send(auth)).status, 401);
     assert.equal(store.registrations.size, 1);
   }));
+
+/** Host を書き換えて送る（fetch は Host を変えられない） */
+function postWithHost(base, hostHeader, text, auth) {
+  const { port } = new URL(base);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, path: "/register", method: "POST", headers: { Host: hostHeader, "Content-Type": "application/json", Authorization: auth, "Content-Length": Buffer.byteLength(text) } },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      },
+    );
+    req.on("error", reject);
+    req.end(text);
+  });
+}
+
+test("PUBLIC_URL がないとき、Host を書き換えて、ほかのサイトに向けた署名を通させない", () =>
+  withServer(undefined, async ({ base, store }) => {
+    const text = JSON.stringify(body);
+    // 悪いサイトが自分の URL に向けて署名させたもの（本文は自分の端末のトークン）を、Host: evil.example で送る
+    assert.equal(await postWithHost(base, "evil.example", text, nip98("https://evil.example/register", text)), 401);
+    assert.equal(await postWithHost(base, "notify.example.com", text, nip98("https://notify.example.com/register", text)), 401);
+    assert.equal(store.registrations.size, 0);
+    // このパソコン・家の中の IP の Host なら、PUBLIC_URL がなくても登録できる
+    assert.equal(await postWithHost(base, "192.168.1.20:8787", text, nip98("http://192.168.1.20:8787/register", text)), 200);
+    assert.equal(store.registrations.size, 1);
+  }));
+
+test("PUBLIC_URL があるときは、その URL に向けた署名だけ", () =>
+  withServer(
+    undefined,
+    async ({ base, store }) => {
+      const text = JSON.stringify(body);
+      assert.equal(await postWithHost(base, "localhost", text, nip98("http://localhost/register", text)), 401);
+      assert.equal(await postWithHost(base, "notify.example.com", text, nip98("https://notify.example.com/register", text)), 200);
+      assert.equal(store.registrations.size, 1);
+    },
+    { publicUrl: "https://notify.example.com/" },
+  ));
 
 test("ブラウザのページからの要求（Origin つき・JSON でない）は受けない", () =>
   withServer(undefined, async ({ base, store }) => {
@@ -170,6 +211,15 @@ test("家の中のアドレスを指す名前のリレーは捨てる・全体�
     const fresh = Array.from({ length: 5 }, (_, i) => `wss://new${i}.example`);
     assert.equal((await post(base, { ...body, relays: [...fresh] })).status, 200);
     assert.equal(store.registrations.get(body.token).relays.length, 2);
+  }));
+
+test("1 つの公開鍵が見張らせるリレーは、端末を合わせて MAX_RELAYS_PER_PUBKEY 個まで", () =>
+  withServer(undefined, async ({ base, store }) => {
+    // 同じ公開鍵のほかの端末が、もう 15 個見張らせている
+    store.registrations.set("ExponentPushToken[other]", { pubkey: PK, relays: Array.from({ length: 15 }, (_, i) => `wss://mine${i}.example`), types: {} });
+    const fresh = Array.from({ length: 10 }, (_, i) => `wss://new${i}.example`);
+    assert.equal((await post(base, { ...body, relays: fresh })).status, 200);
+    assert.equal(store.registrations.get(body.token).relays.length, MAX_RELAYS_PER_PUBKEY - 15);
   }));
 
 test("同じ所からの要求は 1 分に決まった数まで", () =>

@@ -8,7 +8,7 @@ import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { parseUrl } from "@/lib/urlParts";
-import { createCacheAdapter } from "./cache";
+import { createCacheAdapter, noteVerdict, type ForgetForged } from "./cache";
 import { hideForged, unhideForged } from "./hidden";
 import { isDeadRelay, isHeld, onRelayDeadChange, quarantineRelay } from "./relayUse";
 import { hasGenuine, markForged, setOnGenuine, verifyInSlices } from "./sigQueue";
@@ -79,8 +79,13 @@ function createNdk(): NDK {
     // 15 分より先の時刻のイベントは受け取らない（2100 年の時刻の通知 1 つで、既読の位置がずっと先に進み、
     // 新着の数がもう増えなくなるのを防ぐ。DM の封筒の時刻はいつも過去にずらすので影響しない）
     futureTimestampGrace: 900,
-    // 署名の確かめを少しずつに分ける（たくさん届いても画面が固まらないように）
-    signatureVerificationFunction: verifyInSlices,
+    // 署名の確かめを少しずつに分ける（たくさん届いても画面が固まらないように）。
+    // 答えは端末のキャッシュにも渡す（NDK は確かめ終わる前に書きに来るので、書くのはこの答えが本物のときだけ。cache.ts）
+    signatureVerificationFunction: (event: NDKEvent) => {
+      const verdict = verifyInSlices(event);
+      noteVerdict(event, verdict);
+      return verdict;
+    },
     // NDK は既定で、リレーを信用するほど確かめる割合を 1 割まで減らす。全部確かめる（後回しなので重くない）
     initialValidationRatio: 1,
     lowestValidationRatio: 1,
@@ -98,10 +103,10 @@ function createNdk(): NDK {
   setOnGenuine(unhideForged);
   ndk.on("event:invalid-sig", (event: NDKEvent, relay?: NDKRelay) => {
     markForged(event.id, event.sig);
-    if (!hasGenuine(event.id)) {
-      hideForged(event.id);
-      ndk.cacheAdapter?.deleteEventIds?.([event.id]);
-    }
+    if (!hasGenuine(event.id)) hideForged(event.id);
+    // 端末のキャッシュからは、保存してある行がこの偽物（同じ id と署名）のときだけ消す。置き換え型は「kind:pubkey:d」の行、
+    // kind 0 は profiles 表の行も（cache.ts）。前は id の行だけを消していて、置き換え型の偽物の行は残っていた
+    (ndk.cacheAdapter as ForgetForged | undefined)?.forgetForged?.(event);
     if (!relay) return;
     const seen = forgedFrom.get(relay.url) ?? new Set<string>();
     seen.add(`${event.id}:${event.sig ?? ""}`);

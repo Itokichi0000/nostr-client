@@ -8,7 +8,7 @@ import { FlatList, Pressable, useWindowDimensions, View } from "react-native";
 import { Loading } from "@/components/Cursor";
 import { Icon } from "@/components/icons/Icon";
 import { EmptyState } from "@/components/Placeholders";
-import { parseContent } from "@/lib/content";
+import { imagesOf as parsedImages } from "@/lib/parseCache";
 import { isHttpUrl } from "@/lib/openUrl";
 import { useMuteFilter } from "@/nostr/mute";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
@@ -22,7 +22,8 @@ type Tile = { key: string; url: string; event: NDKEvent; more: number };
 export function imagesOf(e: NDKEvent): string[] {
   if (e.tags.some((t) => t[0] === "content-warning") || e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return [];
   const out = new Set<string>();
-  for (const s of parseContent(e.content, e.tags)) if (s.type === "image" && isHttpUrl(s.url)) out.add(s.url);
+  // 本文の解析は投稿の id ごとに覚えたものを使う（lib/parseCache.ts）
+  for (const s of parsedImages(e)) if (isHttpUrl(s.url)) out.add(s.url);
   if (e.kind === 20)
     for (const t of e.tags) {
       if (t[0] !== "imeta") continue;

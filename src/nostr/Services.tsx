@@ -1,7 +1,9 @@
 // ログイン中に裏で動かすもの：通知の購読、DM の受信、プッシュ通知の登録、通知タップの受け取り
-import { NDKKind, NDKRelayList } from "@nostr-dev-kit/ndk";
+// セッション（自分のフォロー一覧・ミュート一覧など）には、署名を確かめたものだけを入れる。セッションが始まる前に読み込む
+import "./sessionGuard";
+import { NDKKind, NDKRelayList, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useNDKSessionSigners } from "@nostr-dev-kit/react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
@@ -25,7 +27,7 @@ import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
-import { holdRelay, onRelayQuarantined } from "./relayUse";
+import { holdRelayOnce, onRelayQuarantined } from "./relayUse";
 import { keepLiveFresh } from "./live";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
@@ -52,6 +54,8 @@ export function Services() {
   const appRelays = usePrefs((s) => s.relays);
   const notify = usePrefs((s) => s.notify);
   const useNip65 = usePrefs((s) => s.useNip65Relays);
+  /** 前に確かめた自分のリレー一覧（あとから偽の新しい一覧が届いても、こちらを使う） */
+  const goodRelayList = useRef<{ owner: string; list: NDKEvent } | null>(null);
   // 切り替えメニュー・投稿するアカウントの選択で名前とアイコンを出せるよう、ほかのアカウントのプロフィールも読んでおく
   const accounts = useAccounts();
   usePreloadProfiles(useMemo(() => accounts.map((a) => a.pubkey), [accounts]));
@@ -61,14 +65,18 @@ export function Services() {
   useEffect(() => {
     if (relayMode === "dev") {
       // テスト用リレーもアプリのリレーとして数える（フィードを切り替えたときに切れないように）
-      holdRelay(DEV_RELAY_URL, "app");
+      holdRelayOnce(DEV_RELAY_URL, "app");
       return;
     }
-    // NDK は署名を確かめる前に一覧を渡してくるので、確かめてから使う（偽の一覧で知らないリレーにつながせない）
+    // NDK は署名を確かめる前に一覧を渡してくるので、確かめてから使う（偽の一覧で知らないリレーにつながせない）。
+    // 偽物なら、前に確かめた本物を使う（一覧を外して、アプリのリレーだけに戻さない）
     let live = true;
     const list = me ? relayList : null;
     void (list ? verified(list) : Promise.resolve(true)).then((ok) => {
-      if (live) applyRelays(appRelays, ok ? list : null, useNip65);
+      if (!live) return;
+      if (ok && list && me) goodRelayList.current = { owner: me, list };
+      const good = goodRelayList.current;
+      applyRelays(appRelays, ok ? list : good && good.owner === me ? good.list : null, useNip65);
     });
     return () => {
       live = false;
@@ -78,12 +86,13 @@ export function Services() {
   // ミュート一覧（kind 10000）の持ち主（そろえる設定・前に見た一覧はアカウントごと。muteSync.ts）。届いた一覧を入れるより先に
   useEffect(() => startMuteSync(me ?? null), [me]);
 
-  // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする（署名を確かめてから）
+  // ミュート一覧（kind 10000）を、通知・DM の判断にも使えるようにする（署名を確かめてから）。
+  // 偽物なら何もしない（前に入れた本物のまま。偽の一覧のせいでミュートを外さない）
   useEffect(() => {
     let live = true;
     const list = me ? muteList : null;
     void (list ? verified(list) : Promise.resolve(true)).then((ok) => {
-      if (live) setMuteList(ok ? list : null);
+      if (live && ok) setMuteList(list);
     });
     return () => {
       live = false;

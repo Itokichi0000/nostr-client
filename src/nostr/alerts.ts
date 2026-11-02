@@ -6,7 +6,9 @@ import {
   getReplyTag,
   getRootTag,
   type NDKEvent,
+  type NDKRelay,
   type NDKSubscription,
+  type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { useMemo } from "react";
@@ -19,11 +21,12 @@ import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { holdRelay, releaseRelay, subscribeRole } from "./relayUse";
 import { catchUpSubs } from "./reconnect";
-import { verified, verifyInSlices } from "./sigQueue";
+import { isForged, verified, verifyInSlices } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { strangerRule, strangerState, useReports, useShieldPrefs, useStrangerCheck, useStrangerRule } from "./shield";
 import { ndk } from "./ndk";
 import { remember } from "./eventCache";
+import { copyOf } from "./genuineCopies";
 import { isOwnZapProvider } from "./zapProvider";
 import { readZapReceipt } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
@@ -207,19 +210,38 @@ function dropPending() {
   pendingItems = [];
 }
 
+/**
+ * 確かめている途中の id と、その写しの署名。NDK は購読ごとに id で重なりを除くので、署名だけ壊した写しが先に届くと、
+ * 本物の写しは onEventDup にしか来ない（前はそこで捨てていた）。確かめているあいだに届いた署名の違う写しは取っておき、
+ * 先の写しが偽物だったら、それを確かめる
+ */
+const checking = new Map<string, { sig: string | undefined; others: NDKEvent[] }>();
+/** 1 つの id について取っておく写しの数 */
+const MAX_OTHER_COPIES = 3;
+/** 先に届いた写しが偽物で、まだ本物を見ていない id（あとから届く署名の違う写しを確かめる） */
+const failedIds = new Set<string>();
+const MAX_FAILED = 500;
+
 function add(event: NDKEvent, owner: string) {
   if (seenEvents.has(event.id) || event.pubkey === owner) return;
   const item = classify(event, owner);
   if (!item) return;
   seenEvents.add(event.id);
+  const wait = { sig: event.sig, others: [] as NDKEvent[] };
+  checking.set(event.id, wait);
   // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
   // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう
   void verified(event).then((ok) => {
+    if (checking.get(event.id) === wait) checking.delete(event.id);
     if (!ok) {
       // 署名だけ壊した写しが先に届いても、あとから届く本物を通す
       seenEvents.delete(event.id);
+      failedIds.add(event.id);
+      if (failedIds.size > MAX_FAILED) failedIds.delete(failedIds.values().next().value as string);
+      for (const other of wait.others) add(other, owner);
       return;
     }
+    failedIds.delete(event.id);
     if (useAlertsStore.getState().owner !== owner) return;
     if (event.kind === NDKKind.Text) remember(event);
     if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
@@ -231,6 +253,19 @@ function add(event: NDKEvent, owner: string) {
     }
     push(item);
   });
+}
+
+/** 2 つ目からの写し（onEventDup）。署名の違う写しだけ：確かめている途中なら取っておき、先の写しが偽物だったなら確かめる */
+function addCopy(raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined, owner: string) {
+  if (!raw.id || !raw.sig) return;
+  const wait = checking.get(raw.id);
+  if (wait) {
+    if (raw.sig !== wait.sig && wait.others.length < MAX_OTHER_COPIES && !wait.others.some((o) => o.sig === raw.sig))
+      wait.others.push(copyOf(raw, relay));
+    return;
+  }
+  // 先の写しが偽物で、まだ本物を見ていないときだけ
+  if (failedIds.has(raw.id) && !seenEvents.has(raw.id) && !isForged(raw.id, raw.sig)) add(copyOf(raw, relay), owner);
 }
 
 function push(item: AlertItem) {
@@ -289,6 +324,7 @@ export function startAlerts(owner: string, refresh = false) {
       closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
       onEvent: (e) => add(e, owner),
+      onEventDup: (e, relay) => addCopy(e, relay, owner),
       onEose: () => markReady(owner),
     },
     "general",
@@ -314,6 +350,8 @@ function stopMain(keepKeyword = false) {
   readyTimer = null;
   dropPending();
   seenEvents.clear();
+  checking.clear();
+  failedIds.clear();
   useAlertsStore.setState((s) => ({
     owner: null,
     items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword" || i.type === "post" || i.type === "reminder")) : {},
@@ -521,6 +559,12 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
   const searchRelays = (keywordSearchRelays = searchRelayUrls());
   for (const url of searchRelays) holdRelay(url, KEYWORD_REASON);
+  // 手放すのは 1 回だけ（読み終わったとき・止めたときのどちらか先。relayUse は数えているので、2 回手放すとほかの分まで減る）
+  const releaseSearch = () => {
+    if (keywordSearchRelays !== searchRelays) return;
+    keywordSearchRelays = [];
+    for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
+  };
   const relaySet = NDKRelaySet.fromRelayUrls(searchRelays, ndk);
   let open = words.length;
   for (const word of words) {
@@ -532,7 +576,7 @@ export function startKeywordAlerts(owner: string, words: string[]) {
           closeOnEose: true,
           onEose: () => {
             open -= 1;
-            if (open === 0) for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
+            if (open === 0) releaseSearch();
           },
         },
         relaySet,
@@ -580,6 +624,7 @@ export function stopKeywordAlerts() {
   keywordWords = [];
   for (const s of keywordSubs) s.stop();
   for (const url of keywordSearchRelays) releaseRelay(url, KEYWORD_REASON);
+  keywordSearchRelays = [];
   keywordSubs = [];
   keywordKey = "";
 }

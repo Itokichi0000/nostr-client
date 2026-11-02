@@ -18,7 +18,7 @@ import { isMuted, mute, unmute } from "@/nostr/mute";
 import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
 import { reactionLabel, useStatsStore } from "@/nostr/stats";
-import { loadWallet, sendZap, useWallet } from "@/nostr/wallet";
+import { loadWallet, sendZap, splitsToOthers, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
@@ -427,7 +427,8 @@ export function openReactionPicker(event: NDKEvent) {
 /** ⚡ の長押し：設定の既定の金額（amount を渡すとその金額）をすぐ送る。ウォレットがつながっていなければ Zap の画面を開く */
 export async function quickZap(event: NDKEvent, amount?: number) {
   await loadWallet();
-  if (useWallet.getState().status !== "ready") {
+  // Zap を作者のほかの人にも分ける投稿（zap タグ）は、すぐ送らずに Zap の画面で受け取る人と割合を見せてから
+  if (useWallet.getState().status !== "ready" || splitsToOthers(event)) {
     router.push({ pathname: "/zap", params: { event: event.id } });
     return;
   }

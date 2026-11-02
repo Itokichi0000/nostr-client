@@ -14,11 +14,12 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
-import { ndk } from "@/nostr/ndk";
-import { verified } from "@/nostr/sigQueue";
+import { genuineGate } from "@/nostr/genuineCopies";
+import { subscribeRole } from "@/nostr/relayUse";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
@@ -38,21 +39,29 @@ export default function ReactionsScreen() {
   useEffect(() => {
     if (!id) return;
     const map = new Map<string, NDKEvent>();
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = ndk.subscribe(
-      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id] },
+    // 人の名前で並べるので、署名を確かめてから（NDK は確かめる前に渡してくる。偽の写しが先に届いても、本物の写しを通す）
+    const gate = genuineGate((e) => {
+      if (stopped || map.has(e.id)) return;
+      map.set(e.id, e);
+      if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
+    });
+    // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（反応の数と同じ。NDK に任せると DM 用リレー・部屋・検索のリレーにも送っていた）。
+    // 反応のとても多い投稿でも受け取りすぎないよう、1 つのリレーから 1000 件まで
+    const sub = subscribeRole(
+      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id], limit: 1000 },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e) => {
-          if (map.has(e.id)) return;
-          map.set(e.id, e);
-          if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
-        },
+        onEvent: gate.event,
+        onEventDup: (e, relay) => gate.dup(e, relay),
         onEose: () => setEose(true),
       },
+      "general",
     );
     return () => {
+      stopped = true;
       sub.stop();
       if (timer) clearTimeout(timer);
     };
@@ -65,20 +74,22 @@ export default function ReactionsScreen() {
     const map = new Map<string, NDKEvent>();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = ndk.subscribe(
+    const gate = genuineGate((e) => {
+      if (stopped || map.has(e.id)) return;
+      map.set(e.id, e);
+      if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
+    });
+    const sub = subscribeRole(
       { kinds: [NDKKind.Text], "#q": [id], limit: 200 },
       {
         closeOnEose: true,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
         onEvent: (e) => {
-          if (map.has(e.id) || !e.tags.some((t) => t[0] === "q" && t[1] === id)) return;
-          void verified(e).then((ok) => {
-            if (!ok || stopped || map.has(e.id)) return;
-            map.set(e.id, e);
-            if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
-          });
+          if (e.tags.some((t) => t[0] === "q" && t[1] === id)) gate.event(e);
         },
+        onEventDup: (e, relay) => gate.dup(e, relay),
       },
+      "general",
     );
     return () => {
       stopped = true;
@@ -149,73 +160,75 @@ export default function ReactionsScreen() {
             );
           })}
         </View>
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          data={rows[tab]}
-          keyExtractor={(r) => r.key}
-          ItemSeparatorComponent={DashedLine}
-          getItemType={() => tab}
-          renderItem={({ item }) =>
-            item.event ? (
-              <NoteRow event={item.event} />
-            ) : (
-              <PersonRow
-                pubkey={item.pubkey}
-                sub={
-                  item.comment ? (
-                    <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-                      「{item.comment}」
-                    </Txt>
-                  ) : undefined
-                }
-                right={
-                  tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
-                    // カスタム絵文字は、押すと自分のスタンプに足せる
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.label} を自分のスタンプに足す`}
-                      hitSlop={8}
-                      onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
-                    >
-                      <ReactionGlyph label={item.label} url={item.url} size={20} />
-                    </Pressable>
-                  ) : tab === "like" && item.label ? (
-                    <ReactionGlyph label={item.label} url={item.url} size={20} />
-                  ) : tab === "zap" ? (
-                    <View className="flex-row items-center gap-[4px]">
-                      <Icon name="zap-filled" size={16} tone="accent" />
-                      <Txt
-                        round
-                        tone="accent"
-                        className="text-[24px]"
-                        style={{
-                          textShadowColor: colors.deep,
-                          textShadowOffset: { width: 2, height: 2 },
-                          textShadowRadius: 0,
-                        }}
-                      >
-                        {formatNumber(item.sats ?? 0)}
-                      </Txt>
-                    </View>
-                  ) : (
-                    <Icon name="repost" size={16} tone="sub" />
-                  )
-                }
-              />
-            )
-          }
-          ListEmptyComponent={
-            <View className="p-[12px]">
-              {eose ? (
-                <Txt tone="sub" className="text-[12px]">
-                  まだありません
-                </Txt>
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            data={rows[tab]}
+            keyExtractor={(r) => r.key}
+            ItemSeparatorComponent={DashedLine}
+            getItemType={() => tab}
+            renderItem={({ item }) =>
+              item.event ? (
+                <NoteRow event={item.event} />
               ) : (
-                <Loading />
-              )}
-            </View>
-          }
-        />
+                <PersonRow
+                  pubkey={item.pubkey}
+                  sub={
+                    item.comment ? (
+                      <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+                        「{item.comment}」
+                      </Txt>
+                    ) : undefined
+                  }
+                  right={
+                    tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
+                      // カスタム絵文字は、押すと自分のスタンプに足せる
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.label} を自分のスタンプに足す`}
+                        hitSlop={8}
+                        onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
+                      >
+                        <ReactionGlyph label={item.label} url={item.url} size={20} />
+                      </Pressable>
+                    ) : tab === "like" && item.label ? (
+                      <ReactionGlyph label={item.label} url={item.url} size={20} />
+                    ) : tab === "zap" ? (
+                      <View className="flex-row items-center gap-[4px]">
+                        <Icon name="zap-filled" size={16} tone="accent" />
+                        <Txt
+                          round
+                          tone="accent"
+                          className="text-[24px]"
+                          style={{
+                            textShadowColor: colors.deep,
+                            textShadowOffset: { width: 2, height: 2 },
+                            textShadowRadius: 0,
+                          }}
+                        >
+                          {formatNumber(item.sats ?? 0)}
+                        </Txt>
+                      </View>
+                    ) : (
+                      <Icon name="repost" size={16} tone="sub" />
+                    )
+                  }
+                />
+              )
+            }
+            ListEmptyComponent={
+              <View className="p-[12px]">
+                {eose ? (
+                  <Txt tone="sub" className="text-[12px]">
+                    まだありません
+                  </Txt>
+                ) : (
+                  <Loading />
+                )}
+              </View>
+            }
+          />
+        </ListGuard>
       </Window>
     </ScreenFrame>
   );

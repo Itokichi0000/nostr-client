@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
+import { rememberCommunityRelays } from "./publishTargets";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 
@@ -68,6 +69,7 @@ function keep(e: NDKEvent): Community | null {
   const prev = known.get(c.coord);
   if (prev && (prev.event.created_at ?? 0) >= (e.created_at ?? 0)) return prev;
   known.set(c.coord, c);
+  rememberCommunityRelays(c.coord, c.relays);
   return c;
 }
 

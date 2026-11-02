@@ -231,6 +231,32 @@ check("公開のリレーかどうかを、iPhone の URL でも正しく決め�
   for (const ok of ["wss://relay.damus.io", "wss://nos.lol/", "wss://auth.nostr1.com", "wss://inbox.nostr.wine", "wss://relay-jp.nostr.wirednet.jp"]) assert.ok(isSafeRelayUrl(ok), `${ok} につながない`);
   for (const ng of ["ws://relay.damus.io", "wss://localhost:7777", "wss://192.168.1.10", "wss://10.0.0.1", "wss://[::1]", "wss://router", "wss://user@relay.damus.io", "https://relay.damus.io", "wss://2130706433"]) assert.ok(!isSafeRelayUrl(ng), `${ng} につないでしまう`);
   assert.ok(isSafeRelayUrl("ws://192.168.1.10:7777", ["ws://192.168.1.10:7777"]), "自分で入れたリレーにつながない");
+  // IPv6 は書き方がいろいろあるので、8 つの組に直してから決める（前は [0:0:0:0:0:0:0:1] などが公開のリレーとして通っていた）
+  for (const ok of ["wss://[2001:4860:4860::8888]", "wss://[2606:4700:4700::1111]/", "wss://[::ffff:8.8.8.8]"]) assert.ok(isSafeRelayUrl(ok), `${ok} につながない`);
+  for (const ng of [
+    "wss://[::]",
+    "wss://[0:0:0:0:0:0:0:1]",
+    "wss://[0::1]",
+    "wss://[0:0::1]",
+    "wss://[::0:1]",
+    "wss://[::127.0.0.1]",
+    "wss://[::ffff:127.0.0.1]",
+    "wss://[::ffff:7f00:1]",
+    "wss://[0:0:0:0:0:ffff:7f00:1]",
+    "wss://[0:0:0:0:0:ffff:192.168.1.1]",
+    "wss://[64:ff9b::7f00:1]",
+    "wss://[64:ff9b::10.0.0.1]",
+    "wss://[64:ff9b:1::1]",
+    "wss://[2002:c0a8:101::1]",
+    "wss://[fd00::1]",
+    "wss://[FC00::1]",
+    "wss://[fe80::1]",
+    "wss://[ff02::1]",
+    "wss://[2001:db8::1]",
+    "wss://[1:2:3:4:5:6:7:8:9]",
+    "wss://[1::2::3]",
+  ])
+    assert.ok(!isSafeRelayUrl(ng), `${ng} につないでしまう`);
 });
 globalThis.URL = BrowserURL;
 
@@ -305,6 +331,279 @@ check("端末のキャッシュ（SQLite）の読み込みに上限があり、k
   const reactions = cache.query({ filters: [{ kinds: [7], "#e": [target] }] });
   assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
 });
+
+// ─── 鍵・本人の確かめ・記録（iPhone・Android のもの） ─────────────────
+// expo-secure-store（Keychain・Keystore）と端末の小さな保存場所をまねて、iPhone・Android の作りのファイルを読む
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    console.log(`○ ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`× ${name}\n  ${e.message}`);
+  }
+}
+
+// 端末のキャッシュ（NDK Mobile の SQLite）に偽の署名のイベントを書かない・前の版で入った偽物を消す・
+// 起動のときに読むプロフィール（profiles 表）は確かめた本物から写した行だけ（src/nostr/cache.ts）。
+// NDK は確かめる前にキャッシュへ書き、置き換え型は 1 行に上書きし、kind 0 は profiles 表にも写すので、
+// 偽の新しいプロフィール 1 つで本物の行が消え、起動のたびに偽の名前・Lightning アドレスを出していた
+await checkAsync("端末のキャッシュには署名を確かめた本物だけを書き、偽のプロフィールの行は消して、起動のときに読まない", async () => {
+  let sqlite;
+  try {
+    sqlite = require("node:sqlite");
+  } catch {
+    console.log("  （この Node には node:sqlite がないので飛ばします）");
+    return;
+  }
+  // NDK Mobile のもとの作り（cache.ts が手直しするところ）が変わっていないか
+  const mobileSrc = fs.readFileSync(nm + "@nostr-dev-kit/mobile/dist/module/cache-adapter/sqlite/index.js", "utf8");
+  for (const shape of [
+    "const referenceId = event.isReplaceable() ? event.tagAddress() : event.id;",
+    "this.knownEventTimestamps.set(referenceId, event.created_at);",
+    "this.saveProfile(event.pubkey, profile);",
+    "getAllProfilesSync = getAllProfilesSync.bind(this);",
+    "async setEvent(event, _filters, relay) {",
+    "bufferWrite(query, params) {",
+  ])
+    assert.ok(mobileSrc.includes(shape), `NDK Mobile の形が変わった（${shape}）。cache.ts の手直しを見直す`);
+  const reactSrc = fs.readFileSync(nm + "@nostr-dev-kit/react/dist/index.js", "utf8");
+  assert.ok(reactSrc.includes("cacheAdapter.getAllProfilesSync()"), "起動のときのプロフィールの読み方（useNDKInit）が変わった");
+
+  const key = path.join(repo, ".native-check-mobile-stub.js");
+  const stub = require.cache[key]?.exports;
+  assert.ok(stub, "上の確かめで NDK Mobile のまねを読み込んでいない");
+  const { NDKEvent, profileFromEvent } = require(nm + "@nostr-dev-kit/ndk");
+  const { finalizeEvent, generateSecretKey, getEventHash, getPublicKey } = require(nm + "nostr-tools");
+
+  const db = new sqlite.DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE events (id TEXT PRIMARY KEY, created_at INTEGER, pubkey TEXT, event TEXT, kind INTEGER, relay TEXT);
+    CREATE TABLE event_tags (event_id TEXT, tag TEXT, value TEXT);
+    CREATE TABLE profiles (pubkey TEXT PRIMARY KEY, profile TEXT, catched_at INTEGER, created_at INTEGER, name TEXT, about TEXT, picture TEXT, banner TEXT, nip05 TEXT, lud16 TEXT, lud06 TEXT, display_name TEXT, website TEXT);`);
+  const wrapDb = {
+    getAllSync: (sql, params = []) => db.prepare(sql).all(...params),
+    getFirstSync: (sql, params = []) => db.prepare(sql).get(...params) ?? null,
+    runSync: (sql, params = []) => db.prepare(sql).run(...params),
+    execSync: (sql) => db.exec(sql),
+    execAsync: async (sql) => db.exec(sql),
+  };
+  const PROFILE_SQL = "SELECT name, about, picture, banner, nip05, lud16, lud06, display_name, website, catched_at, created_at FROM profiles";
+  /** NDK Mobile の NDKCacheAdapterSqlite と同じ書き方（書きためずにすぐ書く） */
+  class FakeSqlite {
+    constructor() {
+      this.db = wrapDb;
+      this.knownEventTimestamps = new Map();
+      this.getAllProfilesSync = () => new Map(wrapDb.getAllSync(`SELECT pubkey, lud16, created_at FROM profiles`).map((r) => [r.pubkey, r]));
+    }
+    initialize() {}
+    bufferWrite(query, params) {
+      wrapDb.runSync(query, params);
+    }
+    query() {
+      return [];
+    }
+    async setEvent(event, _filters, relay) {
+      const referenceId = event.isReplaceable() ? event.tagAddress() : event.id;
+      const existingEvent = this.knownEventTimestamps.get(referenceId);
+      if (existingEvent && existingEvent >= event.created_at) return;
+      this.knownEventTimestamps.set(referenceId, event.created_at);
+      if (event.isReplaceable()) {
+        this.bufferWrite("DELETE FROM events WHERE id = ?;", [referenceId]);
+        this.bufferWrite("DELETE FROM event_tags WHERE event_id = ?;", [referenceId]);
+      }
+      this.bufferWrite("INSERT INTO events (id, created_at, pubkey, event, kind, relay) VALUES (?, ?, ?, ?, ?, ?);", [referenceId, event.created_at, event.pubkey, event.serialize(true, true), event.kind, relay?.url || ""]);
+      if (event.kind === 0) await this.saveProfile(event.pubkey, profileFromEvent(event));
+    }
+    fetchProfileSync(pubkey) {
+      return wrapDb.getFirstSync(`${PROFILE_SQL} WHERE pubkey = ?;`, [pubkey]);
+    }
+    async saveProfile(pubkey, profile) {
+      const existing = wrapDb.getFirstSync(`${PROFILE_SQL} WHERE pubkey = ?;`, [pubkey]);
+      if (existing?.created_at && profile.created_at && existing.created_at >= profile.created_at) return;
+      this.bufferWrite("INSERT OR REPLACE INTO profiles (pubkey, name, lud16, catched_at, created_at) VALUES (?, ?, ?, ?, ?);", [pubkey, profile.name, profile.lud16, 1, profile.created_at]);
+    }
+  }
+  stub.NDKCacheAdapterSqlite = FakeSqlite;
+  stub.foundEvents = (_sub, rows) => rows.map((r) => {
+    const a = JSON.parse(r.event);
+    return new NDKEvent(undefined, { pubkey: a[1], created_at: a[2], kind: a[3], tags: a[4], content: a[5], sig: a[6], id: a[7] });
+  });
+  const reported = [];
+  const fakeNdk = { reportInvalidSignature: (e) => (reported.push(e.id), cache.forgetForged(e)) };
+  const { createCacheAdapter, noteVerdict } = require(path.join(repo, "src/nostr/cache.ts"));
+  const cache = createCacheAdapter(fakeNdk);
+
+  const sk = generateSecretKey();
+  const pk = getPublicKey(sk);
+  const kind0 = (created_at, lud16, key = sk) => new NDKEvent(undefined, finalizeEvent({ kind: 0, created_at, tags: [], content: JSON.stringify({ name: lud16, lud16 }) }, key));
+  /** 中身は pk のものに見えるが、署名は別人のもの（id は中身に合わせる） */
+  const forged = (created_at, lud16) => {
+    const e = { kind: 0, pubkey: pk, created_at, tags: [], content: JSON.stringify({ name: lud16, lud16 }) };
+    e.id = getEventHash(e);
+    e.sig = finalizeEvent({ kind: 1, created_at, tags: [], content: "x" }, generateSecretKey()).sig;
+    return new NDKEvent(undefined, e);
+  };
+  const stored = () => wrapDb.getFirstSync("SELECT event FROM events WHERE id = ?;", [`0:${pk}:`]);
+  const startupLud16 = () => cache.getAllProfilesSync().get(pk)?.lud16;
+
+  // 1. 偽の新しいプロフィールと本物が届く：偽物は書かず、本物が残る
+  const genuine = kind0(100, "real@example.com");
+  const fake = forged(200, "thief@example.com");
+  await Promise.all([cache.setEvent(fake, [], { url: "wss://bad" }), cache.setEvent(genuine, [], { url: "wss://good" })]);
+  assert.ok(stored()?.event.includes(genuine.id), "本物のプロフィールの行がない（偽物が本物を消した）");
+  assert.strictEqual(startupLud16(), "real@example.com", `起動のときに読むプロフィールが本物でない（${startupLud16()}）`);
+  assert.strictEqual(cache.fetchProfileSync(pk)?.lud16, "real@example.com", "NDK の fetchProfile が本物を読まない");
+  // 本物の署名だけ壊した写し（同じ id）も書かない・本物の行を消させない
+  const copy = new NDKEvent(undefined, { ...genuine.rawEvent(), sig: fake.sig });
+  await cache.setEvent(copy, [], { url: "wss://bad" });
+  cache.forgetForged(copy);
+  assert.ok(stored()?.event.includes(genuine.sig), "署名だけ壊した写しで、本物の行が消えた・書き換わった");
+  assert.strictEqual(startupLud16(), "real@example.com", "署名だけ壊した写しで、本物のプロフィールの行が消えた");
+  // NDK が確かめている途中の答え（ndk.ts が noteVerdict で渡す）を待って書く（もう一度は確かめない）
+  const other = new NDKEvent(undefined, finalizeEvent({ kind: 1, created_at: 50, tags: [], content: "x" }, sk));
+  noteVerdict(other, Promise.resolve(false));
+  await cache.setEvent(other, [], { url: "wss://good" });
+  assert.strictEqual(wrapDb.getFirstSync("SELECT 1 AS x FROM events WHERE id = ?", [other.id]), null, "NDK の確かめの答えを待たずに書いた");
+
+  // 2. 前の版で入った偽物（行が偽物・profiles 表も偽物・書いた時刻を覚えている）
+  db.exec("DELETE FROM events; DELETE FROM profiles; DELETE FROM noroshi_profile_checked;");
+  cache.knownEventTimestamps.clear();
+  const legacy = forged(300, "thief@example.com");
+  db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?)").run(`0:${pk}:`, 300, pk, legacy.serialize(true, true), 0, "wss://bad");
+  db.prepare("INSERT INTO profiles (pubkey, name, lud16, catched_at, created_at) VALUES (?,?,?,?,?)").run(pk, "thief", "thief@example.com", 1, 300);
+  cache.knownEventTimestamps.set(`0:${pk}:`, 300);
+  assert.strictEqual(startupLud16(), undefined, "確かめていない（前の版の）プロフィールの行を、起動のときに読んだ");
+  // 本物が届いても、偽物の時刻のほうが新しいので書かれない（このままでは直らない）
+  await cache.setEvent(genuine, [], { url: "wss://good" });
+  assert.strictEqual(startupLud16(), undefined, "偽物の行のまま、起動のときに読んだ");
+  // 名簿などがキャッシュからプロフィールを読むと、偽物と見つけて消す
+  const fromCache = cache.query({ filters: [{ kinds: [0], authors: [pk] }] });
+  assert.strictEqual(fromCache.length, 1);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(reported, [legacy.id], "キャッシュから読んだ偽のプロフィールを見つけていない");
+  assert.strictEqual(stored(), null, "偽物の行が残っている");
+  assert.strictEqual(wrapDb.getFirstSync("SELECT 1 AS x FROM profiles WHERE pubkey = ?", [pk]), null, "偽物から写した profiles 表の行が残っている");
+  // 消したあとは、本物が書ける
+  await cache.setEvent(genuine, [], { url: "wss://good" });
+  assert.strictEqual(startupLud16(), "real@example.com", "偽物を消したあとに、本物を書けない");
+
+  // 3. 前の版から持っている本物の行（「確かめた」の印がない）：キャッシュから読んで確かめたら、次の起動から読む
+  // （リレーから同じものが届いても、NDK は重なりとして書き直さないので、読んだときに印を付ける）
+  db.exec("DELETE FROM noroshi_profile_checked;");
+  assert.strictEqual(startupLud16(), undefined, "印のない行を、起動のときに読んだ");
+  cache.query({ filters: [{ kinds: [0], authors: [pk] }] });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(startupLud16(), "real@example.com", "キャッシュから読んで確かめた本物の行に、印を付けていない");
+  assert.deepStrictEqual(reported, [legacy.id], "本物を偽物として扱った");
+});
+{
+  /** Keychain のまね。fail：読むと投げる（Face ID の失敗が続いて止まっている・断った）。waits：読むのを待たせる（Face ID の画面が出ているあいだ） */
+  const keychain = { canUse: true, items: new Map(), fail: null, waits: new Map() };
+  const kvMap = new Map();
+  const stubs = {
+    "expo-secure-store": {
+      __esModule: true,
+      WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+      canUseBiometricAuthentication: () => keychain.canUse,
+      getItemAsync: async (key) => {
+        if (keychain.fail) throw keychain.fail;
+        const wait = keychain.waits.get(key);
+        if (wait) await wait;
+        return keychain.items.get(key) ?? null;
+      },
+      setItemAsync: async (key, value) => void keychain.items.set(key, value),
+      deleteItemAsync: async (key) => void keychain.items.delete(key),
+    },
+    "expo-sqlite/kv-store": {
+      __esModule: true,
+      default: { getItemSync: (k) => kvMap.get(k) ?? null, setItemSync: (k, v) => void kvMap.set(k, String(v)), removeItemSync: (k) => void kvMap.delete(k) },
+    },
+  };
+  for (const [name, exports] of Object.entries(stubs)) {
+    const key = path.join(repo, `.native-check-${name.replace(/\W/g, "-")}.js`);
+    require.cache[key] = { id: key, filename: key, loaded: true, exports };
+    stubs[name] = key;
+  }
+  // 設定（prefs）は、署名者が見る「開いたときに 1 回だけ」だけをまねる
+  const prefsFile = path.join(repo, "src/lib/prefs.ts");
+  require.cache[prefsFile] = { id: prefsFile, filename: prefsFile, loaded: true, exports: { usePrefs: { getState: () => ({ unlockOnce: true }) } } };
+  const base = Module._resolveFilename;
+  Module._resolveFilename = function (request, parent, ...rest) {
+    if (Object.hasOwn(stubs, request)) return stubs[request];
+    return base.call(this, request, parent, ...rest);
+  };
+  const { generateSecretKey, getPublicKey, nip19 } = require(nm + "nostr-tools");
+  const { bytesToHex } = require(nm + "@noble/hashes/utils.js");
+
+  await checkAsync("プライバシーロック：Face ID の失敗が続いて止まっているあいだは、確かめずに開かない・切れない", async () => {
+    const lock = require(path.join(repo, "src/lib/privacyLock.ts"));
+    const PROBE = "noroshi.privacyLock.probe";
+    keychain.items.set(PROBE, "1");
+    lock.usePrivacyLock.setState({ mode: "app", afterSec: 60 });
+    lock.useLockRuntime.setState({ locked: true, covered: false, authing: false, failed: null });
+    // 5 回まちがえると、端末は「Face ID は使えない」と答え、守った項目も読めなくなる
+    keychain.canUse = false;
+    keychain.fail = new Error("Biometry is locked out");
+    assert.strictEqual(await lock.unlockPrivacy("app"), false, "止まっているあいだに、確かめずに開いた");
+    assert.strictEqual(lock.useLockRuntime.getState().locked, true, "止まっているあいだに、ロックが外れた");
+    assert.ok(await lock.changeLock({ mode: "off" }), "止まっているあいだに、確かめずにロックを切れた");
+    assert.strictEqual(lock.usePrivacyLock.getState().mode, "app", "止まっているあいだに、ロックの設定が変わった");
+    // Face ID を本当に切った（項目が消えた。切るには端末のパスコードが要る）ときは、開けなくならないよう外す
+    keychain.fail = null;
+    keychain.items.delete(PROBE);
+    assert.strictEqual(await lock.unlockPrivacy("app"), true, "Face ID を切った端末で開けなくなった");
+    keychain.canUse = true;
+  });
+
+  await checkAsync("アプリ内保存の鍵：Face ID の画面が出ているあいだにログアウトしたら、そのあと鍵を持たない", async () => {
+    keychain.canUse = true;
+    keychain.fail = null;
+    const { NDKBiometricKeySigner } = require(path.join(repo, "src/nostr/biometricSigner.ts"));
+    const sk = generateSecretKey();
+    const pubkey = getPublicKey(sk);
+    keychain.items.set(`nsec.${pubkey}`, bytesToHex(sk));
+    const signer = await NDKBiometricKeySigner.fromPayload(JSON.stringify({ type: "sats-os-biometric", payload: pubkey }));
+    let answer;
+    keychain.waits.set(`nsec.${pubkey}`, new Promise((r) => (answer = r)));
+    const signing = signer.sign({ kind: 1, content: "x", tags: [], created_at: 1, pubkey }).then(
+      () => "signed",
+      () => "refused",
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    await NDKBiometricKeySigner.forget(pubkey);
+    // ログアウトのあとに Face ID が通った
+    keychain.items.set(`nsec.${pubkey}`, bytesToHex(sk));
+    answer();
+    assert.strictEqual(await signing, "refused", "ログアウトのあとに終わった Face ID の結果で署名した");
+    assert.strictEqual(signer.ready, false, "ログアウトのあとも鍵を持っている");
+    keychain.waits.clear();
+  });
+
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const hex = bytesToHex(generateSecretKey());
+
+  check("最近の検索に、秘密鍵（nsec1…）を残さない", () => {
+    const history = require(path.join(repo, "src/lib/searchHistory.ts"));
+    history.rememberSearch(nsec);
+    history.rememberSearch(`nostr:${nsec}`);
+    history.rememberSearch("ふつうの言葉");
+    const items = history.useSearchHistory.getState().items;
+    assert.ok(!items.some((x) => x.includes("nsec1")), "秘密鍵を最近の検索に残した");
+    assert.ok(items.includes("ふつうの言葉"), "ふつうの言葉を残さない");
+    assert.ok(![...kvMap.values()].some((v) => v.includes(nsec)), "秘密鍵を端末に保存した");
+  });
+
+  check("捕まえた例外の記録（重さの記録に出すもの）に、秘密鍵・接続文字列の合言葉を残さない", () => {
+    const crash = require(path.join(repo, "src/lib/crashGuard.native.ts"));
+    crash.clearRecordedErrors();
+    crash.recordError(new Error(`bad ${nsec} bunker://${hex}?relay=wss%3A%2F%2Fr.example&secret=hunter2hunter2 nostr+walletconnect://${hex}?relay=wss://w.example&secret=${hex} key ${hex}`));
+    const text = JSON.stringify(crash.recentErrors());
+    for (const leak of [nsec.slice(5, 20), "hunter2", hex.slice(0, 16)]) assert.ok(!text.includes(leak), `記録に秘密が残っている（${leak}）：${text}`);
+    assert.ok(text.includes("nsec1…"), "伏せたことがわからない");
+    crash.clearRecordedErrors();
+    assert.strictEqual(crash.recentErrors().length, 0);
+  });
+}
 
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);

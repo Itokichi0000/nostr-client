@@ -32,5 +32,12 @@ export function setupLock(): Promise<boolean> {
 
 export async function teardownLock(): Promise<void> {}
 
+export type ProbeResult = "ok" | "gone" | "failed";
+
 /** Mac は、Touch ID を出せない（ふたを閉じている・失敗が続いた）ときにロックを外さない（だれでも開けてしまう） */
-export const unlockWhenUnsupported = false;
+export async function probeWhenUnsupported(_reason: LockReason): Promise<ProbeResult> {
+  return "failed";
+}
+
+/** 一時的に使えないときに出す文（Mac は lockSupport のわけをそのまま出す） */
+export const unavailableNow: string | null = null;

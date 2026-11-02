@@ -3,6 +3,7 @@
 // 描画の外の例外は落とさずに記録だけする（描画の中の例外は、アプリのエラーの画面・ListGuard が受ける）。
 // 記録は「重さの記録」に出し、端末にも少しだけ残す（落ちて開き直したあとでも、何が起きたかを送ってもらえるように）
 import { kv } from "./kv";
+import { redactSecrets } from "./secretText";
 
 type Handler = (error: unknown, isFatal?: boolean) => void;
 type ErrorUtilsLike = { getGlobalHandler(): Handler; setGlobalHandler(handler: Handler): void };
@@ -14,7 +15,12 @@ const MAX = 12;
 let errors: RecordedError[] = [];
 try {
   const saved = JSON.parse(kv.getItem(KEY) ?? "[]");
-  if (Array.isArray(saved)) errors = saved.filter((e) => e && typeof e.message === "string").slice(-MAX);
+  // 前の版で伏せずに残したものも、読むときに伏せる
+  if (Array.isArray(saved))
+    errors = saved
+      .filter((e) => e && typeof e.message === "string")
+      .slice(-MAX)
+      .map((e) => ({ at: Number(e.at) || 0, message: redactSecrets(e.message), where: typeof e.where === "string" ? redactSecrets(e.where) : "" }));
 } catch {
   errors = [];
 }
@@ -43,14 +49,15 @@ function whereOf(error: unknown): string {
 }
 
 export function recordError(error: unknown) {
-  const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 240);
+  // 秘密鍵・接続文字列の合言葉は伏せてから残す（記録は「重さの記録」で人に送ってもらうもの）。切る前に伏せる
+  const message = redactSecrets((error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 4000)).slice(0, 240);
   const last = errors.at(-1);
   // 同じ例外が続けて出るときは 1 つにまとめる（数だけ足す）
   if (last && last.message === message && Date.now() - last.at < 60_000) {
     last.at = Date.now();
     return;
   }
-  errors.push({ at: Date.now(), message, where: whereOf(error) });
+  errors.push({ at: Date.now(), message, where: redactSecrets(whereOf(error)) });
   if (errors.length > MAX) errors = errors.slice(-MAX);
   save();
 }
@@ -61,6 +68,8 @@ export function recentErrors(): RecordedError[] {
 
 export function clearRecordedErrors() {
   errors = [];
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
   try {
     kv.removeItem(KEY);
   } catch {

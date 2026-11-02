@@ -9,10 +9,18 @@ import { NDKNip46Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 /** 署名アプリとやりとりする鍵（初めて使うときに作り、data に置く。人に渡さない） */
 export function clientSigner(dataDir) {
   const file = path.join(dataDir, "taiso-client.key");
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   try {
     const hex = fs.readFileSync(file, "utf8").trim();
-    if (/^[0-9a-f]{64}$/.test(hex)) return new NDKPrivateKeySigner(hex);
+    if (/^[0-9a-f]{64}$/.test(hex)) {
+      // 前の版で作った鍵・手で置いた鍵も、持ち主だけが読めるようにする（この鍵で署名アプリに頼みごとができる）
+      try {
+        fs.chmodSync(file, 0o600);
+      } catch {
+        // 変えられない場所（Windows など）でも動かす
+      }
+      return new NDKPrivateKeySigner(hex);
+    }
   } catch {
     // ないときは作る
   }

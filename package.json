@@ -81,7 +81,7 @@
     "build:web": "expo export --platform web && mkdir -p dist/icons && cp assets/icon/*.png dist/icons/",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "check:native": "node scripts/native-check.mjs",
+    "check:native": "node scripts/native-check.mjs && node scripts/regex-check.mjs",
     "e2e": "node scripts/e2e/run.mjs",
     "soak": "node scripts/soak.mjs",
     "soak:outbox": "node scripts/soak-outbox.mjs",

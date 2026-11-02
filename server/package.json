@@ -16,9 +16,7 @@
     "taiso:setup": "node --env-file-if-exists=.env src/taiso-setup.js"
   },
   "dependencies": {
-    "@nostr-dev-kit/ndk": "3.0.3"
-  },
-  "devDependencies": {
+    "@nostr-dev-kit/ndk": "3.0.3",
     "nostr-tools": "^2.25.2"
   }
 }

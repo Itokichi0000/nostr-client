@@ -4,12 +4,13 @@ import { NDKKind, NDKRelaySet, NDKSubscriptionCacheUsage, profileFromEvent, type
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect } from "react";
 
-import { METADATA_RELAYS } from "@/config/relays";
 import { cleanName } from "@/lib/format";
 import { onMemoryPressure } from "@/lib/memoryTrim";
 import { usePrefs } from "@/lib/prefs";
 
 import { ndk } from "./ndk";
+import { relaySetNow } from "./relayHealth";
+import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 
 const CHUNK = 400;
@@ -158,11 +159,14 @@ function scheduleRetry() {
   retryTimer = setTimeout(retryMissing, Math.max(1000, next - Date.now()));
 }
 
-/** 聞き直す先：索引のリレーと、ふだんのリレー（開発用のテストリレーのときは、テストリレーだけ） */
+/**
+ * 聞き直す先：索引のリレーと、ふだんのリレー（開発用のテストリレーのときは、テストリレーだけ）。
+ * 「使うと決めたリレー」全部（DM 用リレー・NIP-29 の部屋・検索・フィードのリレーまで）には聞かない。切れていれば今つなぐ
+ */
 function retryRelaySet(): NDKRelaySet | undefined {
   if (usePrefs.getState().relayMode === "dev") return undefined;
-  const urls = [...new Set([...METADATA_RELAYS, ...(ndk.explicitRelayUrls ?? [])])];
-  return urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+  const urls = relaysFor("index");
+  return urls.length > 0 ? relaySetNow(urls) : undefined;
 }
 
 function retryMissing() {

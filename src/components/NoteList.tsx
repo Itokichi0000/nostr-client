@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
@@ -116,8 +116,26 @@ function collapse(events: NDKEvent[]): Item[] {
   return out;
 }
 
+/**
+ * 前に作った行（投稿ごと）。まとめ方が同じなら前と同じものを渡す。
+ * FlashList は行が同じものなら描き直さないので、新着が届くたびに見えている行を全部描き直さずに済む
+ */
+const itemCache = new WeakMap<NDKEvent, Item>();
+const sameList = <T,>(a?: readonly T[], b?: readonly T[]) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+function reuseItem(fresh: Item): Item {
+  const old = itemCache.get(fresh.event);
+  if (old && sameList(old.reposters, fresh.reposters) && sameList(old.reposts, fresh.reposts) && sameList(old.fold, fresh.fold)) return old;
+  itemCache.set(fresh.event, fresh);
+  return fresh;
+}
+const itemKey = (i: Item) => i.event.id;
+
+/** 「ここまで読んだ」の上の件数（印の行だけが読む。数が変わっても、ほかの行は描き直さない） */
+const MarkCount = createContext(0);
+
 /** 前に開いたときに、ここまで読んでいた（ここから上が、そのあとに上がったのろし） */
-function ReadMarkDivider({ count }: { count: number }) {
+function ReadMarkDivider() {
+  const count = useContext(MarkCount);
   return (
     <View className="flex-row items-center gap-[8px] px-[16px] py-[10px]">
       <View className="h-[1.5px] flex-1 rounded-full bg-accent" style={{ opacity: 0.5 }} />
@@ -225,7 +243,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     () =>
       collapse(feed.events.filter(keep)).map((it) => {
         const v = ignoreMute ? null : shield(it.event);
-        return v ? { ...it, fold: v.reasons } : it;
+        return reuseItem(v ? { ...it, fold: v.reasons } : it);
       }),
     [feed.events, keep, shield, ignoreMute],
   );
@@ -543,6 +561,28 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     return true;
   });
 
+  // 行を描く関数は、印の位置・選んだ行などが変わったときだけ作り直す（作り直すと、見えている行を全部描き直す）。
+  // 印は行の番号でなく投稿の id で見る（新着が上に足されると番号がずれ、そのたびに作り直しになる）
+  const markId = markIndex > 0 ? (items[markIndex]?.event.id ?? null) : null;
+  const boundaryId = boundary && items[0]?.event.id !== boundary ? boundary : null;
+  const renderItem = useCallback(
+    ({ item }: { item: Item }) => (
+      <>
+        {item.event.id === boundaryId ? <NewDivider /> : null}
+        {item.event.id === markId ? <ReadMarkDivider /> : null}
+        {item.fold && !revealed.has(item.event.id) ? (
+          <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
+        ) : (
+          <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at}>
+            <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+          </PostFrame>
+        )}
+      </>
+    ),
+    [boundaryId, markId, revealed, frame, selected],
+  );
+  const getItemType = useCallback((i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note"), [revealed]);
+
   const jumpToTop = () => {
     feedback.tap();
     if (items[0]) setSeenTop({ key: feed.key, id: items[0].event.id });
@@ -554,34 +594,23 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     <View className="flex-1" style={frame === "line" ? undefined : { backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <ListGuard>
         <RevealTopContext.Provider value={revealTop}>
+        <MarkCount.Provider value={markIndex}>
         <FlashList
           maxItemsInRecyclePool={RECYCLE_POOL}
           // 古い方をまとめて落としたときは作り直す（FlashList は一度に大きく減ると、描いている途中で落ちる）
           key={feed.trims}
           ref={listRef}
           data={items}
-          keyExtractor={(i) => i.event.id}
+          keyExtractor={itemKey}
           // 上の欄（さがすの入力など）を打っているときも、人・投稿を 1 回で押せるように。すべらせるとキーボードをしまう
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          renderItem={({ item, index }) => (
-            <>
-              {index > 0 && item.event.id === boundary ? <NewDivider /> : null}
-              {index === markIndex ? <ReadMarkDivider count={markIndex} /> : null}
-              {item.fold && !revealed.has(item.event.id) ? (
-                <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
-              ) : (
-                <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at}>
-                  <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
-                </PostFrame>
-              )}
-            </>
-          )}
-          extraData={`${boundary}:${selected}:${markIndex}:${frame}:${revealed.size}`}
+          renderItem={renderItem}
+          extraData={`${boundaryId}:${selected}:${markId}:${frame}:${revealed.size}`}
           // 反応の数を見えている行だけ聞くため、いつも渡す（「ここまで読んだ」の印も、これで覚える）
           onViewableItemsChanged={onViewable}
           viewabilityConfig={VIEWABILITY}
-          getItemType={(i) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note")}
+          getItemType={getItemType}
           // カードの枠のときは、カードのあいだをあけるので線を引かない
           ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
           ListHeaderComponent={header}
@@ -630,6 +659,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             </View>
           }
         />
+        </MarkCount.Provider>
         </RevealTopContext.Provider>
       </ListGuard>
       <RefreshSmoke refreshing={feed.refreshing} />

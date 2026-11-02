@@ -32,3 +32,33 @@ export function TimeStamp({ at, className, style, tone = "sub" }: { at?: number;
     </Txt>
   );
 }
+
+/**
+ * 押せない相対時刻（「3分」「2時間」）。1 分ごとに描き直すのはこの文字だけ
+ * （一覧の行で useNow を使うと、見えている行が 1 分ごとに全部描き直される）
+ */
+export function RelativeTime({
+  at,
+  className,
+  style,
+  tone = "sub",
+  prefix = "",
+  accessibilityLabel,
+}: {
+  at?: number;
+  className?: string;
+  style?: StyleProp<TextStyle>;
+  tone?: Tone;
+  /** 前に付ける文字（「 · 」など） */
+  prefix?: string;
+  accessibilityLabel?: string;
+}) {
+  const now = useNow();
+  if (!at) return null;
+  return (
+    <Txt tone={tone} className={className} style={style} accessibilityLabel={accessibilityLabel}>
+      {prefix}
+      {relativeTime(at, now)}
+    </Txt>
+  );
+}

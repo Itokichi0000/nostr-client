@@ -3,26 +3,9 @@
 // 送る前に止めて、わけを出す。打った文はそのまま残す（消してから送り直せるように）
 import { Alert } from "./alert";
 import { feedback } from "./feedback";
+import { findSecret, type SecretKind } from "./secretText";
 
-export type SecretKind = "nsec" | "ncryptsec";
-
-/**
- * nsec は 32 バイトを bech32 にしたもの（nsec1 のあとに 58 文字）。ひと文字まちがえたものも、ほとんど元に戻せるので止める
- * （チェックサムで確かめない）。前後に bech32 の文字が続くもの（もっと長い文字列の一部）は数えない。
- * ncryptsec（NIP-49。パスワードで暗号化した秘密鍵）はもっと長い。量指定子には上限を付ける
- */
-const NSEC = /(?<![02-9ac-hj-np-z])nsec1[02-9ac-hj-np-z]{58}(?![02-9ac-hj-np-z])/i;
-const NCRYPTSEC = /ncryptsec1[02-9ac-hj-np-z]{80,600}/i;
-
-/** 文の中に秘密鍵があれば、その種類 */
-export function findSecret(text: string | null | undefined): SecretKind | null {
-  if (!text) return null;
-  // 全角の英数字（コピーのときに変わることがある）も半角にしてから見る
-  const s = text.normalize("NFKC");
-  if (NSEC.test(s)) return "nsec";
-  if (NCRYPTSEC.test(s)) return "ncryptsec";
-  return null;
-}
+export { findSecret, type SecretKind };
 
 const MESSAGE: Record<SecretKind, string> = {
   nsec: "秘密鍵（nsec1…）が入っています。秘密鍵を知られると、だれでもあなたになりすませます。送るのをやめました。秘密鍵を消してから送ってください（公開してよいのは npub1… のほうです）。",

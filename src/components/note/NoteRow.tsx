@@ -4,7 +4,6 @@ import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
-import { useNow } from "@/lib/clock";
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
 import { justReacted } from "@/lib/reactionFx";
@@ -39,7 +38,7 @@ import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
 import { RollScope } from "./RollingCount";
-import { TimeStamp } from "./TimeStamp";
+import { RelativeTime, TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
 import { HoverCardAnchor } from "../hover/HoverCard";
 
@@ -121,7 +120,6 @@ function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number 
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
-  const now = useNow();
   const { light } = useTheme();
   const color = personColor(pubkey);
   return (
@@ -145,9 +143,7 @@ function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number 
         className="shrink-0 items-center justify-center rounded-full px-[8px]"
         style={{ minWidth: 40, height: 26, borderWidth: 2, borderColor: color, transform: [{ rotate: "-10deg" }] }}
       >
-        <Txt className="text-[11px] font-bold" style={{ color }} accessibilityLabel={fullTime(createdAt)}>
-          {relativeTime(createdAt, now)}
-        </Txt>
+        <RelativeTime at={createdAt} className="text-[11px] font-bold" style={{ color }} accessibilityLabel={fullTime(createdAt)} />
       </View>
     </View>
   );

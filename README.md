@@ -645,7 +645,7 @@ npm start
 
 - `http://<サーバー>:8787/health` が `{"ok":true}` を返せば動いています
 - ntfy と一緒に使うときは、サーバーの `.env` に `EXPO_PUSH=1` を書きます（書かないと、端末の登録を受け付けません）
-- https の手前にリバースプロキシを置くときは、`.env` の `PUBLIC_URL` に外から見える URL（例 `https://notify.example.com`）を書きます
+- 家の外から登録するとき（https の手前にリバースプロキシを置くときなど）は、`.env` の `PUBLIC_URL` に外から見える URL（例 `https://notify.example.com`。アプリの `EXPO_PUBLIC_NOTIFY_SERVER_URL` と同じもの）を書きます。書かないと、このパソコン・家の中の IP（`http://192.168.x.x:8787` など）あての登録だけを受け付けます
 - アプリ側の `.env` に `EXPO_PUBLIC_NOTIFY_SERVER_URL`（例 `https://notify.example.com`）と、サーバーと同じ `EXPO_PUBLIC_NOTIFY_API_KEY` を書いてビルドし直すと、ログイン時に端末が登録されます。登録には、その公開鍵で署名した NIP-98（kind 27235）を付けるので、**署名方式でログインしたアカウントだけ**が登録できます（読み取り専用では登録できません）
 - 通知の種類ごとのオン・オフは、アプリの「設定 → プッシュ通知」で変えるとサーバーにも反映されます
 - iPhone から届くよう、インターネットに公開する場合は HTTPS（Caddy・Cloudflare Tunnel・Tailscale Funnel など）を前に置いてください

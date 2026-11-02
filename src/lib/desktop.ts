@@ -5,8 +5,8 @@ export type DesktopBridge = {
   keys: {
     /** 秘密鍵をキーチェーンで守って保存する */
     save: (pubkey: string, nsec: string) => Promise<void>;
-    /** 取り出す（Touch ID で確かめる） */
-    load: (pubkey: string) => Promise<string>;
+    /** 取り出す（Touch ID で確かめる）。export は画面に出すため（Touch ID の文が変わる） */
+    load: (pubkey: string, purpose?: "export") => Promise<string>;
     remove: (pubkey: string) => Promise<void>;
   };
   /** ログインの記録を、キーチェーンで暗号化して置く（キーチェーンが使えなければ ok: false。古い版の Mac アプリにはない） */

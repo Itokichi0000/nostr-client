@@ -25,11 +25,21 @@ export function nengajoText(headline: string, message: string, eto: Eto, year: n
     .join("\n");
 }
 
+/**
+ * 「🎍 見出し 2027」の見出し。正規表現の /\s*\d{4}\s*$/ は、途中に長い空白のある行で時間が 2 乗で増える
+ * （届いた DM の 1 行目に 4 万個の空白で 1.5 秒）ので、trim と末尾の 4 桁の確かめで切る
+ */
+function headlineOf(first: string): string {
+  let h = first.slice("🎍".length).trim();
+  if (/\d{4}$/.test(h)) h = h.slice(0, -4).trimEnd();
+  return h;
+}
+
 /** 本文から、見出しと文を取り出す（ほかの形で書かれていても、文はそのまま出す） */
 function readNengajo(content: string, eto: Eto): { headline: string; body: string } {
   const lines = content.split("\n");
   const first = lines[0] ?? "";
-  const head = first.startsWith("🎍") ? first.replace(/^🎍\s*/, "").replace(/\s*\d{4}\s*$/, "").trim() : "";
+  const head = first.startsWith("🎍") ? headlineOf(first) : "";
   const rest = (head ? lines.slice(1) : lines).filter((l) => !l.startsWith(ETO_INFO[eto].emoji));
   return { headline: head || "謹賀新年", body: rest.join("\n").trim() };
 }

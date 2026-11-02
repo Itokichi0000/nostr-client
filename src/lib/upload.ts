@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 
 import { desktop } from "@/lib/desktop";
 import { fetchNoRedirect } from "@/lib/safeFetch";
+import { stripTrailingSlashes } from "@/lib/urlParts";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
@@ -242,7 +243,7 @@ async function uploadBytesAnywhere(
   /** 415（その種類は受け付けない）と言われたときに、同じサーバーへもう 1 回送るときの種類（暗号化した写真なら元の写真の種類） */
   retryMime?: string,
 ): Promise<UploadedMedia> {
-  const first = preferred.replace(/\/+$/, "");
+  const first = stripTrailingSlashes(preferred);
   // 設定のサーバーのあと、自分の Blossom サーバーの一覧（kind 10063。ほかのクライアントとそろえたもの）の順、そのあとよく使われるサーバー
   const listed = myBlossomServers().filter((s) => s !== first);
   const servers = [first, ...listed, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first && !listed.includes(s))];
@@ -408,7 +409,7 @@ async function uploadBytes(
   if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
   const hash = signed?.hash ?? bytesToHex(sha256(bytes));
   const auth = signed?.auth ?? (await signUploadAuth(hash));
-  const base = server.replace(/\/+$/, "");
+  const base = stripTrailingSlashes(server);
   const host = base.replace(/^https?:\/\//, "");
   const res = await putBlob(base, auth, mime, hash, bytes);
   if (res.status === 0) {

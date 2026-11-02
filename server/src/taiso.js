@@ -138,7 +138,7 @@ export class TaisoStore {
     this.timer = null;
     const people = Object.fromEntries([...this.people].map(([pk, v]) => [pk, v.awardedAt ? { days: v.days, awardedAt: v.awardedAt } : { days: v.days }]));
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ people }));
+    fs.writeFileSync(tmp, JSON.stringify({ people }), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }
 }

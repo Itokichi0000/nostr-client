@@ -9,6 +9,7 @@ import { COMEDY_STAMP_IDS } from "@/lib/comedy";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { UploadServerError, uploadMedia } from "@/lib/upload";
+import { stripTrailingSlashes } from "@/lib/urlParts";
 import { STAMP_DATA } from "./data";
 
 /** group が moji のものは文字スタンプ（Misskey の文字絵文字の形）。ほかは、けむりのキャラクターののろしスタンプ */
@@ -88,7 +89,7 @@ function firstFound(servers: string[], hash: string): Promise<string | undefined
 
 /** スタンプの画像の URL。まだどこにもなければ上げる（初めて使うときだけ、署名が 1 回要る） */
 export async function ensureStampUrl(stamp: Stamp): Promise<string> {
-  const server = usePrefs.getState().mediaServer.replace(/\/+$/, "");
+  const server = stripTrailingSlashes(usePrefs.getState().mediaServer);
   const cache = readCache(server);
   if (cache[stamp.shortcode]) return cache[stamp.shortcode];
 

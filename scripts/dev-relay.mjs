@@ -65,6 +65,8 @@ const wss = new WebSocketServer({ port: PORT });
 const blackholed = new WeakSet();
 /** 受け取った REQ の合計（開発用。購読を作り直しすぎていないかを見る） */
 let reqTotal = 0;
+/** ブラウザ（Origin の付いた接続）がつながった数の合計（開発用。アプリが切ってつなぎ直していないかを見る。確かめる側の接続は数えない） */
+let browserConnections = 0;
 /** 認証がないので断った REQ の数（AUTH=1 のとき） */
 let refusedTotal = 0;
 /** REQ の形（条件の名前と kind）ごとの数（開発用。どの読み込みが REQ を増やしているかを見る。scripts/soak-outbox.mjs） */
@@ -84,6 +86,8 @@ const recentReqs = [];
  * - closeNext：[{ match: { "#p": [..], kinds: [..], limit: 300 }, reason, count }] 条件に合う REQ を count 回 CLOSED で断る
  *   （配列は 1 つでも含めば、数・文字はそのまま同じなら合う）
  * - authKinds：この kind を読む REQ は認証が要る（認証していなければ AUTH を送り、auth-required で断る）
+ * - fakesFirst：本物と同じ id の偽物（ALLOW_BAD_SIG）を、本物より先に配る（ほかのリレーが先に偽の写しを届けたのと同じ形。
+ *   NDK は購読ごとに id で重なりを除くので、あとから届く本物の写しを取りこぼさないかを見る）
  */
 let config = {};
 /** CONFIG を送ってきた接続（確かめる側の接続） */
@@ -93,7 +97,8 @@ const matchRule = (filters, match) =>
     Object.entries(match).every(([k, v]) => (Array.isArray(v) ? Array.isArray(f[k]) && v.some((x) => f[k].includes(x)) : f[k] === v)),
   );
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  if (req?.headers?.origin) browserConnections += 1;
   subs.set(ws, new Map());
   // LATENCY：返事を遅らせる（遠い公開リレーのまね）
   const send = (msg) =>
@@ -192,8 +197,11 @@ wss.on("connection", (ws) => {
       }
       subs.get(ws).set(subId, filters);
       const capped = config.maxLimit && ws !== configFrom ? filters.map((f) => ({ ...f, limit: Math.min(f.limit ?? config.maxLimit, config.maxLimit) })) : filters;
+      const fakes = sameIdFakes.filter((e) => matchFilters(filters, e));
+      const fakesFirst = !!config.fakesFirst && ws !== configFrom;
+      if (fakesFirst) for (const e of fakes) send(["EVENT", subId, e]);
       for (const e of query(capped)) send(["EVENT", subId, e]);
-      for (const e of sameIdFakes) if (matchFilters(filters, e)) send(["EVENT", subId, e]);
+      if (!fakesFirst) for (const e of fakes) send(["EVENT", subId, e]);
       send(["EOSE", subId]);
     } else if (type === "CLOSE") {
       subs.get(ws).delete(rest[0]);
@@ -210,6 +218,7 @@ wss.on("connection", (ws) => {
         "STATS",
         {
           connections: subs.size,
+          browserConnections,
           subscriptions: open,
           events: events.size,
           reqs: reqTotal,

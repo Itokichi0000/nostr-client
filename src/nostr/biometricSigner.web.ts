@@ -137,12 +137,12 @@ export class NDKBiometricKeySigner implements NDKSigner {
   }
 
   /** Mac 版：キーチェーンから読む（Touch ID）。断ったときの英語の文はそのまま出さない */
-  private async readKeychain(): Promise<NDKPrivateKeySigner> {
+  private async readKeychain(purpose?: "export"): Promise<NDKPrivateKeySigner> {
     const d = desktop();
     if (!d) throw new Error("Mac 版のキーチェーンが使えません");
     let nsec: string;
     try {
-      nsec = await trackPrompt(d.keys.load(this.pubkey));
+      nsec = await trackPrompt(d.keys.load(this.pubkey, purpose));
     } catch (e) {
       this.declinedAt = Date.now();
       // こちらで書いた文（鍵が見つからない・キーチェーンが使えない）はそのまま、Touch ID を断ったなどは言い換える
@@ -182,11 +182,18 @@ export class NDKBiometricKeySigner implements NDKSigner {
 
   /**
    * 控えるために nsec を取り出す。手元に鍵があっても、画面に出すときは必ず本人を確かめる
-   * （Mac 版は Touch ID、暗号化して保存した鍵はパスワード）。開いたままのパソコンで、ほかの人が写せないように
+   * （Mac 版は Touch ID、暗号化して保存した鍵はパスワード）。開いたままのパソコンで、ほかの人が写せないように。
+   * 確かめる方法がないとき（Touch ID のない Mac・保存しない鍵）は、confirmUnverified で、確かめられないことを伝えて聞く
    */
-  async exportNsec(): Promise<string> {
+  async exportNsec(confirmUnverified: () => Promise<boolean>): Promise<string> {
     this.declinedAt = 0;
-    if (this.inKeychain) return (await this.readKeychain()).nsec;
+    if (this.inKeychain) {
+      // Touch ID を出せないとき：Touch ID を使ったことのある Mac ではアプリ本体が鍵を渡さない。
+      // Touch ID のない Mac では、キーチェーンの守りだけで開くので、はっきり聞いてから出す
+      const touchId = (await desktop()?.auth?.available().catch(() => false)) ?? false;
+      if (!touchId && !(await confirmUnverified())) throw new UnlockDeclinedError();
+      return (await this.readKeychain("export")).nsec;
+    }
     if (this.ncryptsec) {
       const ncryptsec = this.ncryptsec;
       let error: string | undefined;
@@ -202,6 +209,8 @@ export class NDKBiometricKeySigner implements NDKSigner {
         }
       }
     }
+    // 保存しない鍵（このタブの中だけ）：確かめるパスワードがない
+    if (!(await confirmUnverified())) throw new UnlockDeclinedError();
     return (await this.unlock()).nsec;
   }
 

@@ -1,10 +1,11 @@
 // 速い公開。NDK の publish は送り先の全部のリレーの返事（または時間切れ）を待つので、
 // 1 つ遅いリレーがあるだけで投稿・DM が数秒〜数十秒待たされていた。
 // ここではリレーごとに送り、1 つ目が受け取った時点で返す。残りは裏で送り続け、届き方は onDelivery で知らせる
-import { calculateRelaySetFromEvent, NDKRelayStatus, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
+import { NDKRelayStatus, type NDKEvent, type NDKRelay, type NDKRelaySet } from "@nostr-dev-kit/ndk";
 
 import { ndk } from "./ndk";
 import { startPublishTime, takeSignTime } from "./publishTimes";
+import { publicRelaySet } from "./publishTargets";
 import { connectAllowed, connectNow, reconnectStale } from "./relayHealth";
 import { callSafely, holdRelay, releaseRelay } from "./relayUse";
 
@@ -22,7 +23,10 @@ export class PublishError extends Error {
 }
 
 type Options = {
-  /** 送り先。省略すると NDK が決める（自分の書き込みリレー・返信先の人の読み込みリレーなど） */
+  /**
+   * 送り先。省略すると公開のイベントの送り先（publishTargets.ts：自分の書き込みリレー・ふだんのリレー・返信先の人の読み込みリレーなど）。
+   * 自分のリレー一覧を取り直すのを待たず、DM 用リレー・部屋・検索などのリレーには送らない
+   */
   relaySet?: NDKRelaySet;
   /** 1 つのリレーの返事を待つ上限 */
   timeoutMs?: number;
@@ -49,7 +53,7 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
   const timing = startPublishTime(event.kind ?? -1);
   timing.signMs = takeSignTime(event.id);
   const t0 = Date.now();
-  const set = relaySet ?? (await calculateRelaySetFromEvent(ndk, event));
+  const set = relaySet ?? publicRelaySet(event);
   timing.setMs = Date.now() - t0;
   const t1 = Date.now();
   // つながないと決めたリレー（家の中・使わないリレー・つながらないリレーなど）には送らない。NDK はそういうリレーの部品も
@@ -79,8 +83,9 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
   });
   let settledCount = 0;
   const attempt = (relay: NDKRelay) => {
-    // 切れているリレーは、NDK のつなぎ直しの順番を待たずに今つなぐ（NDK の publish はつながるのを待つ）
-    connectNow(relay);
+    // 切れているリレーは、NDK のつなぎ直しの順番を待たずに今つなぐ（NDK の publish はつながるのを待つ）。
+    // プールから外れた部品はつながない（だれも使わない接続が残り、NDK がつなぎ直し続ける）
+    if (ndk.pool.relays.get(relay.url) === relay) connectNow(relay);
     return relay.publish(event, timeoutMs);
   };
   const one = async (relay: NDKRelay) => {
@@ -95,8 +100,13 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
         const stale = /timeout/i.test(reasonOf(e)) && (status === NDKRelayStatus.CONNECTED || status === NDKRelayStatus.AUTHENTICATED);
         const dropped = /disconnected/i.test(reasonOf(e));
         if (!stale && !dropped) throw e;
-        if (stale) reconnectStale(relay);
-        await attempt(relay);
+        // 送り直すのは、いまプールにあるリレーの部品だけ。送っているあいだにプールから外れた部品（手放した DM 用リレーなど）を
+        // つなぎ直すと、だれも使わない接続を NDK がつなぎ直し続けていた。外れていたら送り直さない
+        const live = ndk.pool.relays.get(relay.url);
+        if (!live) throw e;
+        if (stale && live === relay) reconnectStale(live);
+        await attempt(live);
+        relay = live;
       }
       ok.push(relay.url);
       ndk.subManager.seenEvent(event.id, relay);
@@ -185,10 +195,12 @@ function owe(event: NDKEvent, relays: string[], timeoutMs: number, onOk: (url: s
   const prev = owed.get(event.id);
   const entry: Owed = prev ?? { event, relays: new Set(), until: Date.now() + OWED_FOR_MS, tries: new Map(), timeoutMs, onOk };
   for (const url of relays) {
-    entry.relays.add(url);
+    if (entry.relays.has(url)) continue;
     // 送り終わるまでつないでおく（DM の送り先のように、送ったら手放すリレーでも、見張り番がつなぎ直すように）。
-    // 読むためのリレーではないので、NDK の「使うと決めたリレー」には入れない（書き手のない続く購読が、最大 2 分ここにも広がっていた）
-    holdRelay(url, OWED_REASON, { explicit: false });
+    // 読むためのリレーではないので、NDK の「使うと決めたリレー」には入れない（書き手のない続く購読が、最大 2 分ここにも広がっていた）。
+    // つなぐのは、そのリレーへの送り残しが 1 つもなかったときだけ（手放すのは release で、送り残しがなくなったときの 1 回）
+    if (!owesTo(url)) holdRelay(url, OWED_REASON, { explicit: false });
+    entry.relays.add(url);
   }
   owed.set(event.id, entry);
   while (owed.size > MAX_OWED) drop(owed.keys().next().value as string);
@@ -211,10 +223,15 @@ function drop(id: string) {
   for (const url of entry.relays) release(url);
 }
 
+/** そのリレーへの送り残しがあるか */
+function owesTo(url: string): boolean {
+  for (const e of owed.values()) if (e.relays.has(url)) return true;
+  return false;
+}
+
 /** そのリレーがほかの送り残しにも使われていなければ手放す */
 function release(url: string) {
-  for (const e of owed.values()) if (e.relays.has(url)) return;
-  releaseRelay(url, OWED_REASON);
+  if (!owesTo(url)) releaseRelay(url, OWED_REASON);
 }
 
 function tick() {

@@ -1,7 +1,7 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -17,7 +17,8 @@ import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
+import { RelativeTime } from "@/components/note/TimeStamp";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { HoverCardAnchor } from "@/components/hover/HoverCard";
 import { feedback } from "@/lib/feedback";
@@ -111,9 +112,18 @@ function Badge({ item }: { item: AlertItem }) {
   );
 }
 
-function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
-  const now = useNow();
+const NO_TAGS: string[][] = [];
+const alertKey = (i: AlertItem) => i.key;
+
+/** 通知の 1 行。行が使い回されても、中身が同じなら描き直さない（時刻の文字だけが 1 分ごとに変わる） */
+const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   const profile = useProfileValue(item.actors[0]);
+  // 本文には投稿の id を付ける（解析した本文・「もっと見る」を投稿ごとに覚えるため。lib/parseCache.ts・lib/noteMemory.ts）。
+  // あとで知らせるの文は短く切ったものなので、投稿の id は使わない
+  const body = useMemo(
+    () => ({ id: item.type === "reminder" ? item.key : (item.openId ?? item.key), content: item.text ?? "", tags: item.tags ?? NO_TAGS }),
+    [item],
+  );
   const many = item.actors.length > 1;
   const verb =
     extraVerb(item) ??
@@ -146,7 +156,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
     ` ${verb}`,
     item.type === "zap" ? `、${formatNumber(item.sats ?? 0)} sats` : "",
     item.text ? `。${snippet(item.text, 40)}` : "",
-    `。${relativeTime(item.createdAt, now)}`,
+    `。${relativeTime(item.createdAt)}`,
   ].join("");
 
   return (
@@ -173,9 +183,7 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
             <Name pubkey={item.actors[0]} />
             {many ? ` ほか ${item.actors.length - 1} 人` : ""} {verb}
           </Txt>
-          <Txt tone="sub" className="pt-[2px] text-[12px]">
-            {relativeTime(item.createdAt, now)}
-          </Txt>
+          <RelativeTime at={item.createdAt} className="pt-[2px] text-[12px]" />
         </View>
         {many ? (
           <View className="flex-row gap-[4px]">
@@ -203,14 +211,14 @@ function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
           </Txt>
         ) : null}
         {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" || item.type === "reminder" ? (
-          <NoteContent event={{ content: item.text ?? "", tags: item.tags ?? [] }} numberOfLines={3} size="sm" />
+          <NoteContent event={body} numberOfLines={3} size="sm" />
         ) : null}
         {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" ? <TargetQuote id={item.targetId} /> : null}
         <ExtraAlertBody item={item} />
       </View>
     </RowPress>
   );
-}
+});
 
 /** 待っている「あとで知らせる」。押すと一覧（開く・取り消す） */
 function PendingReminders() {
@@ -269,6 +277,31 @@ function bucketOf(at: number, now: number): string {
   return "それより前";
 }
 
+/** その日の 0 時（端末の時刻）。見出しを分けるのは日が変わったときだけでよい */
+function dayStart(now: number): number {
+  const d = new Date(now * 1000);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() / 1000;
+}
+
+/** 区切り線が見る、見出しの位置と、開いた時点の既読の位置 */
+const SeparatorInfo = createContext<{ sections: Map<string, string>; seenAtOpen: number }>({ sections: new Map(), seenAtOpen: 0 });
+
+/** 行の間の線（見出しの前には引かない）。一覧に渡す部品は変えない（その場で作ると、描くたびに線が全部作り直しになる） */
+function AlertSeparator({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) {
+  const { sections, seenAtOpen } = useContext(SeparatorInfo);
+  if (trailingItem && sections.has(trailingItem.key)) return null;
+  return <DashedLine inset={72} tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen} />;
+}
+
+/** 中身が同じなら前の配列のまま（安全の設定の見直しなどで作り直しても、一覧に新しいものとして渡さない） */
+function useSameList<T>(next: T[]): T[] {
+  const [kept, setKept] = useState(next);
+  const same = kept === next || (kept.length === next.length && kept.every((x, i) => x === next[i]));
+  if (!same) setKept(next);
+  return same ? kept : next;
+}
+
 function SectionLabel({ label }: { label: string }) {
   return (
     <View className="flex-row items-center gap-[8px] px-[16px] pb-[4px] pt-[12px]">
@@ -318,7 +351,7 @@ export default function AlertsScreen() {
     }, []),
   );
 
-  const list = useMemo(
+  const filtered = useMemo(
     () =>
       Object.values(items)
         .filter((i) => !alertSilenced(i, silence))
@@ -328,6 +361,7 @@ export default function AlertsScreen() {
         .sort((a, b) => b.createdAt - a.createdAt),
     [items, filter, silence],
   );
+  const list = useSameList(filtered);
   // たたんでいる知らない人の通知の数
   const foldedStrangers = useMemo(
     () =>
@@ -337,18 +371,30 @@ export default function AlertsScreen() {
     [items, silence, silenceWithStrangers, strangerRuleNow, showStrangers],
   );
 
-  // まとまりの最初の通知の上に、見出しを出す
-  const now = useNow();
-  const sections = useMemo(() => {
-    const heads = new Map<string, string>();
+  // まとまりの最初の通知の上に、見出しを出す。見出しの位置が変わったときだけ作り直す
+  // （作り直すと全部の行を描き直す。前は描くたびに作り直していた）
+  const today = dayStart(useMinuteNow());
+  const headsKey = useMemo(() => {
+    const out: string[] = [];
     let last = "";
     for (const i of list) {
-      const b = bucketOf(i.createdAt, now);
-      if (b !== last) heads.set(i.key, b);
+      const b = bucketOf(i.createdAt, today);
+      if (b !== last) out.push(`${i.key}\t${b}`);
       last = b;
     }
-    return heads;
-  }, [list, now]);
+    return out.join("\n");
+  }, [list, today]);
+  const sections = useMemo(() => new Map(headsKey ? headsKey.split("\n").map((x) => x.split("\t") as [string, string]) : []), [headsKey]);
+  const separatorInfo = useMemo(() => ({ sections, seenAtOpen }), [sections, seenAtOpen]);
+  const renderItem = useCallback(
+    ({ item }: { item: AlertItem }) => (
+      <>
+        {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
+        <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
+      </>
+    ),
+    [sections, seenAtOpen],
+  );
 
   return (
     <View className="flex-1">
@@ -392,6 +438,7 @@ export default function AlertsScreen() {
         <DashedLine />
         <View className="flex-1">
           <ListGuard>
+            <SeparatorInfo.Provider value={separatorInfo}>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
               ref={listRef}
@@ -427,23 +474,10 @@ export default function AlertsScreen() {
                   tintColor={refreshTint(colors.accent)}
                 />
               }
-              keyExtractor={(i) => i.key}
+              keyExtractor={alertKey}
               extraData={sections}
-              renderItem={({ item }) => (
-                <>
-                  {sections.has(item.key) ? <SectionLabel label={sections.get(item.key)!} /> : null}
-                  <AlertRow item={item} unread={item.createdAt > seenAtOpen} />
-                </>
-              )}
-              ItemSeparatorComponent={({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) =>
-                // 見出しの前には線を引かない
-                trailingItem && sections.has(trailingItem.key) ? null : (
-                  <DashedLine
-                    inset={72}
-                    tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen}
-                  />
-                )
-              }
+              renderItem={renderItem}
+              ItemSeparatorComponent={AlertSeparator}
               ListFooterComponent={
                 foldedStrangers > 0 || showStrangers ? (
                   <Pressable
@@ -488,6 +522,7 @@ export default function AlertsScreen() {
                 )
               }
             />
+            </SeparatorInfo.Provider>
           </ListGuard>
           <RefreshSmoke refreshing={pulled && !ready} />
         </View>

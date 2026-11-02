@@ -1,7 +1,7 @@
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
@@ -15,7 +15,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
-import { useNow } from "@/lib/clock";
+import { RelativeTime } from "@/components/note/TimeStamp";
 import { displayName, relativeTime } from "@/lib/format";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { signerAppName } from "@/lib/deviceWords";
@@ -26,7 +26,7 @@ import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, loadDraft, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
-import { markRead, readMark, retryDms, unreadCount, useDmStore } from "@/nostr/dm/store";
+import { markRead, peerUnread, readMark, retryDms, useDmStore } from "@/nostr/dm/store";
 import { isQuiet, mentionsMe } from "@/nostr/dm/extras";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { openSheet } from "@/components/overlay/ActionSheet";
@@ -99,7 +99,36 @@ function hasUnreadMention(list: DmMessage[], peer: string, owner: string | null)
   return false;
 }
 
-function ConversationRow({
+/** 一覧の 1 行分の会話 */
+type ConvItem = { peer: string; last: DmMessage; latest: number; unread: number; mentioned: boolean; pinned: number; request: boolean };
+
+/** 前に作った行（会話の配列ごと）。中身が同じなら同じものを渡す（一覧が、変わっていない行まで描き直さない） */
+const convItems = new WeakMap<DmMessage[], ConvItem>();
+function convItem(list: DmMessage[], fresh: ConvItem): ConvItem {
+  const old = convItems.get(list);
+  if (
+    old &&
+    old.peer === fresh.peer &&
+    old.last === fresh.last &&
+    old.unread === fresh.unread &&
+    old.mentioned === fresh.mentioned &&
+    old.pinned === fresh.pinned &&
+    old.request === fresh.request
+  )
+    return old;
+  convItems.set(list, fresh);
+  return fresh;
+}
+const convKey = (c: ConvItem) => c.peer;
+
+/** いちばん新しい、一覧に出すメッセージ（リアクション・自分の画面から消したものは飛ばす。新しい方から探す） */
+function lastShown(list: DmMessage[], removed: Set<string>): DmMessage {
+  for (let i = list.length - 1; i >= 0; i--) if (!isQuiet(list[i]) && !removed.has(list[i].id)) return list[i];
+  return list[list.length - 1];
+}
+
+/** 会話の 1 行（中身が同じなら描き直さない。時刻の文字だけが 1 分ごとに変わる） */
+const ConversationRow = memo(function ConversationRow({
   peer,
   last,
   unread,
@@ -119,7 +148,6 @@ function ConversationRow({
   // 読むのはメモリの写し：convPrefs.ts）
   const draft = loadDraft(peer).replace(/\s+/g, " ").trim();
   const muted = useConvPrefs((s) => s.muted.includes(peer));
-  const now = useNow();
   const name = useConversationName(peer);
   const group = isGroupKey(peer);
   const sender = useProfileValue(group && last.sender !== owner ? last.sender : undefined);
@@ -152,7 +180,7 @@ function ConversationRow({
       accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め"
       className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${draft ? `下書き：${draft.slice(0, 60)}` : `${prefix}${lastText(last).slice(0, 60)}`}。${relativeTime(last.createdAt, now)}`}
+      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${draft ? `下書き：${draft.slice(0, 60)}` : `${prefix}${lastText(last).slice(0, 60)}`}。${relativeTime(last.createdAt)}`}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
       <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
@@ -185,9 +213,7 @@ function ConversationRow({
             {lastText(last)}
           </Txt>
           )}
-          <Txt tone={unread > 0 && !muted ? "fg" : "sub"} className={`text-[14px] ${unread > 0 ? "font-bold" : ""}`}>
-            {` · ${relativeTime(last.createdAt, now)}`}
-          </Txt>
+          <RelativeTime at={last.createdAt} prefix=" · " tone={unread > 0 && !muted ? "fg" : "sub"} className={`text-[14px] ${unread > 0 ? "font-bold" : ""}`} />
         </View>
       </View>
       {mentioned ? (
@@ -206,7 +232,7 @@ function ConversationRow({
     </RowPress>
     </SwipeRow>
   );
-}
+});
 
 /** 一覧に出す 1 行分。スタンプだけのメッセージは「スタンプ」と出す */
 /** 一覧に出す最後のメッセージ。写真・動画は種類を出す */
@@ -262,7 +288,7 @@ export default function DmListScreen() {
   }, [state.ready, state.owner]);
   const settled = state.ready || (waitedFor !== null && waitedFor === state.owner);
   const [composing, setComposing] = useState(false);
-  const listRef = useRef<FlashListRef<{ peer: string; last: DmMessage; unread: number; mentioned: boolean }>>(null);
+  const listRef = useRef<FlashListRef<ConvItem>>(null);
   useScrollToTop(listRef);
   // 会話から戻ってきたら、書きかけの下書きを読み直す（一覧の「下書き：…」）
   const [draftTick, setDraftTick] = useState(0);
@@ -289,23 +315,29 @@ export default function DmListScreen() {
   const [box, setBox] = useState<"main" | "requests">("main");
   const profilesForSearch = useUserProfilesStore((st) => (search.trim() ? st.profiles : null));
   const groupsForSearch = useDmStore((st) => (search.trim() ? st.groups : null));
+  // 一覧は、会話・既読の位置・持ち主が変わったときだけ作り直す（読み込み中の数が変わるたびに作り直さない）
+  const { byPeer, lastRead, owner } = state;
   const conversations = useMemo(() => {
     const removed = new Set(conv.removed);
     const q = search.trim().toLowerCase();
+    const counted = { byPeer, lastRead, owner };
     return (
-      Object.entries(state.byPeer)
+      Object.entries(byPeer)
         .filter(([peer, list]) => list.length > 0 && !muted.has(peer))
-        // 最後の行に出すのは、リアクションでも、自分の画面から消したものでもない、いちばん新しいもの
-        .map(([peer, list]) => ({
-          peer,
-          last: [...list].reverse().find((m) => !isQuiet(m) && !removed.has(m.id)) ?? list[list.length - 1],
-          latest: list[list.length - 1].createdAt,
-          unread: unreadCount(state, peer),
-          // 読んでいないメッセージに、自分へのメンション（@みんなを含む）があるか（LINE・Discord の「@」の印）
-          mentioned: isGroupKey(peer) && hasUnreadMention(list, peer, state.owner),
-          pinned: conv.pinned.indexOf(peer),
-          request: isRequest(peer, !!state.owner && list.some((m) => m.sender === state.owner)),
-        }))
+        .map(([peer, list]) => {
+          const u = peerUnread(counted, peer);
+          return convItem(list, {
+            peer,
+            // 最後の行に出すのは、リアクションでも、自分の画面から消したものでもない、いちばん新しいもの
+            last: lastShown(list, removed),
+            latest: list[list.length - 1].createdAt,
+            unread: u.n,
+            // 読んでいないメッセージに、自分へのメンション（@みんなを含む）があるか（LINE・Discord の「@」の印）
+            mentioned: isGroupKey(peer) && hasUnreadMention(list, peer, owner),
+            pinned: conv.pinned.indexOf(peer),
+            request: isRequest(peer, !!owner && u.mine),
+          });
+        })
         // 一覧から外した会話は、そのあと新しいメッセージが来るまで出さない（探しているときは出す）
         .filter((c) => q || (conv.hidden[c.peer] ?? -1) < c.latest)
         .filter((c) => {
@@ -316,8 +348,14 @@ export default function DmListScreen() {
         // ピン留めした会話を上に（あとから留めたものほど上）、ほかは新しい順
         .sort((a, b) => (a.pinned >= 0 || b.pinned >= 0 ? b.pinned - a.pinned : b.last.createdAt - a.last.createdAt))
     );
-  }, [state, muted, conv, search, profilesForSearch, groupsForSearch, isRequest]);
+  }, [byPeer, lastRead, owner, muted, conv, search, profilesForSearch, groupsForSearch, isRequest]);
   const requests = useMemo(() => conversations.filter((c) => c.request), [conversations]);
+  const renderItem = useCallback(
+    ({ item }: { item: ConvItem }) => (
+      <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={owner ?? ""} mentioned={item.mentioned} draftTick={draftTick} />
+    ),
+    [owner, draftTick],
+  );
   // 探しているときは両方から出す
   const shown = useMemo(
     () => (search.trim() ? conversations : conversations.filter((c) => (box === "requests" ? c.request : !c.request))),
@@ -518,10 +556,8 @@ export default function DmListScreen() {
                   />
                 ) : undefined
               }
-              keyExtractor={(c) => c.peer}
-              renderItem={({ item }) => (
-                <ConversationRow peer={item.peer} last={item.last} unread={item.unread} owner={state.owner ?? ""} mentioned={item.mentioned} draftTick={draftTick} />
-              )}
+              keyExtractor={convKey}
+              renderItem={renderItem}
               extraData={draftTick}
               ListFooterComponent={<LoadOlderDms />}
               ListEmptyComponent={

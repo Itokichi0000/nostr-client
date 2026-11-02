@@ -2235,6 +2235,64 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - iPhone で、のろしを上げる → すぐ画面が閉じ、すぐ自分の投稿がホームに出るか。まだ遅ければ、設定 →「重さの記録」→「記録をコピー」を送ってほしい（いちばん下に、押してから閉じるまで・署名・最初に届くまでの時間が出る）
 - 送信の取り消し（5 秒）は残している。いらなければ 設定でオフにできる（オフにすると、押した瞬間にリレーへ上げる）
 
+### 10-79. 通信・セキュリティ・鍵と署名の徹底点検（2026-11-02、ブランチ `claude/great-feynman-2i8dzp`）
+
+本人の依頼「現在のコードを見て、アプリや通信の操作の最適化・セキュリティ・鍵署名などの部分を、徹底的に時間をかけて検査、修正して」。点検を 5 つ（鍵と署名／他人のデータと暗号・Zap・DM／リレーの通信／画面の重さ／通知サーバー・Mac 版・公開の設定）に分けて同時に行い、見つかったものを確かめてから、作業を 5 つ（鍵と署名・通信・画面・お金とキャッシュ・一覧とスレッド）に分けて直した。通知サーバーと正規表現はまとめ役が直した。内容は HISTORY.md の「通信・セキュリティ・鍵と署名の徹底点検」。足したライブラリはない（通知サーバーの nostr-tools を、テストだけの依存から本番の依存に移した）。
+
+いちばん大きかったもの：
+
+- **NDK は署名の確かめの結果を id だけで 1 分覚え、購読ごとに id で重なりを除く**。署名だけを壊した写し（id と中身は本物と同じ）が先に届くと、「この id は偽物」と覚え、あとから届いた本物は確かめずに捨てるか、onEventDup にしか渡さなかった。リレー 1 つでほかの人の投稿・通知・自分の一覧の本物を見えなくできた（通知サーバーでも同じ）
+- **自分のフォロー一覧・ミュート一覧（NDK のセッション）は署名を確かめずに入っていた**。偽の新しいフォロー一覧で知らない人が「フォローしている人」になり、偽のミュート一覧が先に届くとミュートが外れた
+- **Zap の宛先は、確かめたプロフィールとは別の読み方（端末の profiles 表・確かめていない fetchEvent）で決まっていた**。偽の新しいプロフィールを 1 度受け取るだけで、Zap が偽の Lightning アドレスに払われた。端末のキャッシュ（iPhone・Android）には、確かめる前の偽の置き換え型が書かれ、本物の行を消していた
+- **Face ID の失敗を 5 回続けて止めると、プライバシーロックが確かめずに開いた**
+- 他人の文に当てる正規表現（/\s+$/・/\/+$/ など）で、細工した投稿・リレーの URL を開くと画面が 1 秒以上止まった
+- リレーを持っておく印（holdRelay）が理由ごとに数えられておらず、画面を 1 つ閉じると、まだ使っている部屋・DM のリレーまで切れていた
+- name@domain（NIP-05）で人を探す・ログインするのが、いつも失敗していた（ndk.httpFetch を Zap のための fetch にしていたため）
+
+同じ不具合を作らないための決まり：
+
+- **同じ id の写しは、署名ごとに別のものとして扱う**。人の名前の下に出す購読・一覧は、onEventDup の写し（署名の違うもの）も見て、本物を確かめたら差し替える（`genuineCopies.ts` の `genuineGate`・`checkOtherCopy`、`useNoteFeed` の `replaceCopy`）。自分の置き換え型を取り直す `fetchLatestOwn` も、写しを id と署名ごとに持つ。通知サーバーは NDK に確かめさせず（`skipVerification`）、`server/src/verify.js` の `copyFilter`・`fetchVerified` で写しを 1 つずつ確かめる。サーバーで `ndk.fetchEvent` を使わない
+- 自分のフォロー一覧・ミュート一覧などは、NDK のセッションに確かめたものだけが入る（`sessionGuard.ts`。@nostr-dev-kit/react を上げたら「自分の一覧：偽の署名…」の確認を通す）。偽のミュート一覧・リレー一覧が届いても、前に確かめた本物を使い、外さない
+- `useNote`（`eventCache.ts`）は確かめた本物だけを返す。スレッド・会話マップ・広場の会話・反応した人は `useVerifiedOnly` を通し、`useDeleted` で隠したものを出さない
+- 相手の DM 用リレーは、確かめた写しのうちいちばん新しい一覧（`dm/store.ts` の `newestList`）。NDK の `getRelayListForUser` の結果も確かめてから
+- **Zap の宛先（lud06・lud16）は `verifiedProfile.ts` の `newestVerifiedProfile` からだけ読み、`wallet.ts` の `checkedZapper` でそのアドレスにだけ払う**。NDK の `fetchProfile`・`getZapInfo`・`zapSplit` の読み方を宛先に使わない。投稿への Zap は送る前に投稿の署名を確かめ、作者のほかに分ける投稿は Zap の画面で受け取る人と割合を見せてから払う
+- 端末のキャッシュ（`cache.ts`）には、NDK の確かめの答え（`noteVerdict`）を待って本物だけを書く。偽物は `forgetForged` で消す（置き換え型は kind:pubkey:d の行、kind 0 は profiles 表も。保存してあるのがその偽物のときだけ）。起動のときに読むプロフィールは、確かめた kind 0 と同じ時刻の行（`noroshi_profile_checked`）だけ。NDK Mobile を上げたら `npm run check:native` を通す
+- Face ID・指紋が「使えない」と答えても、すぐにロックを外さない。`privacyAuth.ts` の `probeWhenUnsupported` で守った項目を読み、消えていた（null）ときだけ外す（失敗が続いて止まっているあいだも「使えない」になる）
+- 秘密鍵を画面に出す `exportNsec` は、確かめる方法がない鍵（Touch ID のない Mac・保存しない鍵）では `confirmUnverified` で聞いてから出す。Mac 版は Touch ID を一度でも見たら `touchid-required` の印を置く
+- 人が打った文を検索・保存・リレーに出す前に `findSecret`（`lib/secretText.ts`）で止める。最近の検索（`rememberSearch`）は秘密鍵を残さない。記録（例外・重さの記録）に残す文は `redactSecrets` を通してから。端末に覚えた記録は `forgetDeviceData` で消す
+- 送り終わってから端末に保存する処理（DM の `saveMessage` など）は、送る前にログアウトの印（`forgetDms` の数）を控え、変わっていたら保存しない
+- `untrack` した NIP-46 の署名者は、つなぎ直さず・頼み直さず・新しく頼まない（`nip46.ts` の `dead`）。待っていた頼みも忘れる。アプリ内保存の署名者は、作ったものを全部 `allSigners` で覚え、ログアウトで全部手放す（取り出し中のものも）
+- 投稿の署名者と書き手は押したときに決め、`signNote` に `as`・`author` で渡す（署名するときの `ndk.signer` を使わない）
+- **NIP-05（name@domain）を読むのは `nip05.ts` の `lookupNip05` だけ**（https の公開の場所・転送なし・10 秒・64KB）。`ndk.getUserFromNip05`・`NDKUser.fromNip05`・`NDKNip46Signer.bunker(ndk, "name@domain")` を使わない（`ndk.httpFetch` は Zap の LNURL のための `zapFetch` で、nostr.json の返事を捨てる）。署名アプリにつなぐのは `connectNip05`（リレーは `isNip46Relay`、承認のページは https だけ）
+- 秘密の入る入力欄（12 語・bunker://）は autoCorrect・spellCheck・autoComplete を切り、Android は `keyboardType="visible-password"`
+- **他人の文に当てる正規表現に、同じ文字を取り合う繰り返しと末尾（/\s+$/・/\/+$/・/[…]+$/）を書かない**。`trimEnd`・`trimStart`・`lib/urlParts.ts` の `stripTrailingSlashes`・後ろから数えるループを使う。`npm run check:native` の続きで `scripts/regex-check.mjs` が src の正規表現を全部、2 万文字の意地悪な入力で測る（直す前のコードで失敗した）
+- IPv6 のアドレスは 8 つの組に広げてから家の中かを決める（`relayUrl.ts`。`[0:0:0:0:0:0:0:1]` などの書き方で通さない）
+- 通知サーバー：NIP-98 の u は `PUBLIC_URL` に向けたものだけ（ないときは、このパソコン・家の中の IP の Host だけ。Host は送り手が書ける）。DM が上限を超えたら捨てずに数え、10 分ごとに 1 件の知らせにする。名前・投稿を読む前に送り主の上限を見る。1 つの公開鍵が見張らせるリレーは 20 個まで。LNURL の取り先は 443 だけ・家の中のアドレスに向いた名前は取りに行かない。署名アプリとやりとりする鍵（`data/taiso-client.key`）・データは持ち主だけが読める
+- Mac アプリの Web 版は .env を読まずに作る（`EXPO_NO_DOTENV=1`）。`.easignore` は `.gitignore` の秘密の入るもの（`site/.nsite/` など）をそろえる
+- **`holdRelay` は数える**（1 回つないだら 1 回 `releaseRelay`）。何度も呼ばれる「状態」のもの（アプリのリレー・DM 用リレー）は `holdRelayOnce`。送り直しで、プールから外れたリレーの部品をつながない（`ndk.pool.relays.get(url)` で引き直す）
+- **公開のイベントの送り先は `publishTargets.ts`**（`publishFast` に relaySet を渡さないとき。書いた人の書き込みリレー・ふだん読むリレー・宛先の人の読み込みリレー・タグの手がかり・コミュニティのリレー）。`calculateRelaySetFromEvent` を使わない（リレー一覧を取りに行って 1〜4 秒待ち、読むためにつないだリレー全部に送っていた）。コミュニティの定義を読んだら `rememberCommunityRelays`
+- DM の封筒の購読は、ふだんのリレー（`subscribeRole` の `exclude`）と自分の DM 用リレーだけ、1 つのリレーに 1 つ
+- いますぐ読む問い合わせのリレーの組は `relaySetNow`、それ以外は `NDKRelaySet.fromRelayUrls(urls, ndk, false)`（NDK に勝手につながせない）。書き手のない問い合わせは `subscribeRole(…, "general")` か `readRelaySet("general")`
+- リレーを決めて読む一覧（`useNoteFeed`）のリレーは、購読とは別の effect でつなぐ（作り直しで手放さない）。けむりの写真つき投稿は上限つき、聞き直すときは `readUntil` から後だけ（フォローを足したときは足した人だけ）
+- **React Compiler はビルドで動いていない（lint だけ）**。一覧に渡す `renderItem`・`ItemSeparatorComponent`・行のデータ・行に渡す関数は、描くたびに作らず同じものを渡す（行は memo、操作は ref から読む同じ関数、行のデータは中身が同じなら前のもの）。入力欄の文は入力欄の部品だけが持つ（DM の会話は `Composer`。1 文字ごとに吹き出しを描き直していた）。自動の確認は `window.__noroshiRenderTally`（`countRender` が数える）で描き直しの回数を見る
+- 下書きは 1 文字ごとに書かない（端末の保存は同期で重い）。0.4 秒止まったら、会話を替える・閉じる・裏に回る・ページを離れるときにすぐ
+- まとめ方：作業者を worktree で同時に動かすときは、`node_modules` を `cp -al`（ハードリンク）で写すと速い。テスト用リレーを止めるのに `pkill -f dev-relay.mjs` を使わない（ほかの作業者のリレーと、そのコマンド自身まで止める）
+
+確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`（正規表現の確かめを含む）・`cd server && npm test`（67 件）・`npm run e2e`（284 件のうち 281 件。残りの 3 件は直す前から落ちていたもの：2 件は確認のほうの誤り（kind 10007 の準備の行が消えていた・12 段の返信がカードの大きさで 1 画面に収まらない）で、直して単独で通した。翻訳の 1 件は作業環境のブラウザのため（10-50 章））・`xvfb-run -a npm run e2e:desktop`（6 件）。足した確認は、どれも直す前のコードで失敗した
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone：Face ID を 5 回失敗させても、プライバシーロックが開かないか。iPhone をロックしてパスコードで開いたあとは開くか。Face ID を登録し直した・Noroshi だけ Face ID を切ったときに、案内が出て、戻すと開けるか（登録し直したときに開けなくなったら、すぐ知らせてほしい）
+- iPhone・Android：更新して初めて開いたとき、名前とアイコンが出るまでに少しかかる（前の版の端末のキャッシュのプロフィールを、確かめ直すまで使わない）。2 回目からはいつもどおりか
+- Zap：ふだんの相手（Wallet of Satoshi・Alby など）に送れるか。分ける投稿（zap タグ）では Zap の画面に受け取る人と割合が出るか。失敗したときの文が「All zap attempts failed」でなく、わけになったか
+- 公開リレーで、投稿・いいねの「N/M に届いた」が前より小さく、「届かなかった」が減ったか。30 分以上開いたままのあとの最初の投稿・ほかのアカウントでの投稿で、待たされないか
+- NIP-29 の部屋：話題を開いて戻っても、部屋のメッセージが続けて届くか
+- DM：DM 用リレーがふだんのリレーと同じ（nos.lol など）・認証の要る（auth.nostr1.com など）ときも届くか。会話で打っているときの引っかかりが減ったか。下書きが残るか
+- スレッド・広場の会話：返信は署名を確かめてから出す（iPhone では 1 件 10ms ほど）。長いスレッドで、返信がゆっくり出てくるように見えないか。引用のカードが一瞬「読み込み中」になるのが気にならないか
+- name@domain で人を探す・読み取り専用でログインする・署名アプリ（nsec.app）につなぐ、ができるか
+- 通知サーバー（家の外から登録するとき）：`.env` の `PUBLIC_URL` に、アプリの `EXPO_PUBLIC_NOTIFY_SERVER_URL` と同じ URL を書く（書かないと、家の中の IP あての登録だけを受け付ける）
+- 見送ったもの：EAS Update の署名（`codeSigningCertificate`。Expo のアカウントか main を触れる人が、全員のアプリに JavaScript を届けられる。鍵を本人が持つ必要がある）・Electron を 45.2 に上げる（出てから 2 週間たっていない）・ライブラリの既知の脆弱性（node-forge・zod など。どれもビルドの道具の中で、アプリには入らない）・NWC のウォレットの接続がアカウントで分かれていない・署名アプリにつなぐ置き換え型の一覧（`signAndPublishReplaceable`）はまだ NDK の送り方
+
 ---
 
 ## 付録A 画面の見本（HTML）

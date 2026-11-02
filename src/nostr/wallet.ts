@@ -16,6 +16,7 @@ import { ndk } from "./ndk";
 import { NwcTimeoutError, nwcRequest, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
 import { verified } from "./sigQueue";
 import { bumpZapStats } from "./stats";
+import { lightningAddressOf, newestVerifiedProfile, ProfileLookupError, type LightningAddress } from "./verifiedProfile";
 
 const KEY = "nwc.connection";
 const PREFIX = "nostr+walletconnect://";
@@ -420,12 +421,13 @@ async function zapOnce(
   const w = wallet;
   if (!w) throw new Error("ウォレットがつながっていません。設定から NWC でつないでください");
 
+  await assertGenuineZapTarget(target);
   checkZapSplits(target, sats);
   onStep?.("invoice");
-  await checkRecipientProfiles(target);
+  const addresses = await zapAddresses(target);
   // 時間切れで「終わりませんでした」と知らせたあとは、遅れて請求書が届いても払わない
   let abandoned = false;
-  const zapper = new NDKZapper(target, sats * 1000, "msat", {
+  const zapper = checkedZapper(target, sats, addresses, {
     comment: comment.trim() || undefined,
     ...zapSignerOf(opts),
     lnPay: (payment) => {
@@ -495,11 +497,12 @@ export async function requestZapInvoices(
   opts?: ZapOptions,
 ): Promise<{ invoices: ZapInvoice[]; failed: string[] }> {
   requireZapSigner(opts);
+  await assertGenuineZapTarget(target);
   checkZapSplits(target, sats);
-  await checkRecipientProfiles(target);
+  const addresses = await zapAddresses(target);
   const invoices: ZapInvoice[] = [];
   let abandoned = false;
-  const zapper = new NDKZapper(target, sats * 1000, "msat", {
+  const zapper = checkedZapper(target, sats, addresses, {
     comment: comment.trim() || undefined,
     ...zapSignerOf(opts),
     lnPay: async (payment) => {
@@ -549,16 +552,92 @@ function checkZapSplits(target: NDKEvent | NDKUser, sats: number) {
 }
 
 /**
- * 受け取る人のプロフィール（Lightning アドレスの書いてある kind 0）の署名を確かめる。
- * 偽のプロフィール（Lightning アドレスだけ差し替えたもの）で、Zap を別の人の財布に向けさせない
+ * Zap する投稿の署名を確かめる。受け取る人（作者・zap タグの分ける先）は投稿の中身から決まるので、
+ * 偽の投稿（だれかの名前で、zap タグを自分 100% にしたもの）に送ると、そのまま偽物を作った人に払ってしまう
  */
-async function checkRecipientProfiles(target: NDKEvent | NDKUser) {
-  const splits = "kind" in target ? readZapSplits(target).map((s) => s.pubkey) : [];
-  const pubkeys = splits.length > 0 ? splits : [target.pubkey];
-  for (const pubkey of new Set(pubkeys)) {
-    const profile = await ndk.fetchEvent({ kinds: [0], authors: [pubkey] }, { groupable: false }).catch(() => null);
-    if (profile && !(await verified(profile))) throw new Error("相手のプロフィールの署名が確かめられないので、Zap を送りませんでした");
+async function assertGenuineZapTarget(target: NDKEvent | NDKUser) {
+  if (!("kind" in target)) return;
+  if (!(await verified(target))) throw new Error("この投稿の署名が確かめられないので、Zap を送りませんでした（偽の投稿かもしれません）");
+}
+
+/** 投稿の zap タグで、作者のほかの人にも分ける（または作者のほかの人だけに送る）か。読めない形も「分ける」とする */
+export function splitsToOthers(event: NDKEvent): boolean {
+  try {
+    return readZapSplits(event).some((s) => s.pubkey !== event.pubkey);
+  } catch {
+    return true;
   }
+}
+
+/** 宛先の Lightning アドレスを読めなかったわけ（分ける先ごとに覚えて、その分だけ失敗にする） */
+type AddressResult = LightningAddress | Error;
+
+/**
+ * 受け取る人ごとの Lightning アドレス。署名を確かめたいちばん新しい kind 0 から読み（verifiedProfile.ts）、
+ * Zap はこのアドレスにだけ払う（checkedZapper）。前は確かめた kind 0 とは別に、NDK が宛先を読み直していて
+ * （端末のキャッシュの profiles 表・確かめていない fetchEvent）、偽の新しいプロフィールの lud16 に払うことがあった。
+ * だれのアドレスも読めなければ投げる
+ */
+async function zapAddresses(target: NDKEvent | NDKUser): Promise<Map<string, AddressResult>> {
+  const splits = "kind" in target ? readZapSplits(target).map((s) => s.pubkey) : [];
+  const pubkeys = [...new Set(splits.length > 0 ? splits : [target.pubkey])];
+  const entries = await Promise.all(
+    pubkeys.map(async (pubkey): Promise<[string, AddressResult]> => {
+      try {
+        const address = lightningAddressOf((await newestVerifiedProfile(pubkey))?.profile);
+        return [pubkey, address ?? new Error("相手のプロフィール（署名を確かめたもの）に Lightning アドレスがないので、Zap を送れません")];
+      } catch (e) {
+        return [
+          pubkey,
+          e instanceof ProfileLookupError
+            ? new Error("相手のプロフィールを読み込めないので、Zap を送りませんでした。通信を確かめて、もう一度押してください")
+            : new Error("相手のプロフィールを読み込めないので、Zap を送りませんでした"),
+        ];
+      }
+    }),
+  );
+  const addresses = new Map(entries);
+  const usable = [...addresses.values()].filter((a): a is LightningAddress => !(a instanceof Error));
+  if (usable.length === 0) throw [...addresses.values()].find((a): a is Error => a instanceof Error) ?? new Error("Zap を送れません");
+  return addresses;
+}
+
+type ZapperOptions = ConstructorParameters<typeof NDKZapper>[3];
+type SplitInternals = {
+  zapSplit: (split: { pubkey: string; amount: number }) => Promise<unknown>;
+  zapNip57: (split: { pubkey: string; amount: number }, data: LightningAddress) => Promise<unknown>;
+};
+
+/**
+ * 宛先を zapAddresses で読んだアドレスに決めた NDKZapper。NDK の zapSplit は宛先のプロフィールを読み直し
+ * （確かめていない）、失敗したわけも捨てて「All zap attempts failed」にしていた。ここでは読んだアドレスにだけ、
+ * Lightning アドレスの Zap（NIP-57）で払い、失敗したわけをそのまま返す
+ */
+function checkedZapper(target: NDKEvent | NDKUser, sats: number, addresses: Map<string, AddressResult>, opts: ZapperOptions): NDKZapper {
+  const zapper = new NDKZapper(target, sats * 1000, "msat", opts);
+  const inner = zapper as unknown as SplitInternals;
+  inner.zapSplit = async (split) => {
+    const address = addresses.get(split.pubkey);
+    if (!address) throw new Error("Zap の宛先を確かめられませんでした");
+    if (address instanceof Error) throw address;
+    try {
+      return await inner.zapNip57(split, address);
+    } catch (e) {
+      throw new Error(zapErrorText(e));
+    }
+  };
+  return zapper;
+}
+
+/**
+ * NDK が LNURL の問い合わせで投げる英語の文（「Unable to fetch zap endpoint …」）を、日本語のわけにする。
+ * zapFetch が断ったときは、返事の reason（日本語）をそのまま使う
+ */
+function zapErrorText(e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (!message.startsWith("Unable to fetch zap endpoint")) return message;
+  const reason = message.match(/"reason"\s*:\s*"([^"]{1,200})"/)?.[1];
+  return reason ?? "相手の Lightning アドレスに問い合わせられませんでした";
 }
 
 /**

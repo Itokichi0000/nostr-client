@@ -373,7 +373,8 @@ let browser;
 function fakeBunker(u, { signWith } = {}) {
   const sk = generateSecretKey();
   const pk = getPublicKey(sk);
-  const b = { pk, asks: [], ws: null, secret: null };
+  // silent：受け取っても答えない頼み（署名アプリが黙っているまね）。authUrl：connect の前に承認のページ（auth_url）を求める
+  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null };
   const decrypt = (from, content) => {
     try {
       return nip44.decrypt(content, nip44.getConversationKey(sk, from));
@@ -387,10 +388,15 @@ function fakeBunker(u, { signWith } = {}) {
   };
   const answer = (from, { id, method, params }) => {
     b.asks.push({ method, params });
+    if (b.silent.has(method)) return;
     const ck = (other) => nip44.getConversationKey(u.sk, other);
     let result;
     if (method === "connect") {
       if (b.secret && params[1] !== b.secret) return b.reply(from, { id, result: "", error: "secret が違います" });
+      if (b.authUrl) {
+        b.reply(from, { id, result: "auth_url", error: b.authUrl });
+        return setTimeout(() => b.reply(from, { id, result: "ack" }), 800);
+      }
       result = "ack";
     } else if (method === "get_public_key") result = u.pk;
     else if (method === "switch_relays") result = "null";
@@ -724,6 +730,20 @@ test("通報すると、その投稿はすぐに隠れ、通報（kind 1984）�
   return page;
 });
 
+test("読み取り専用は NIP-05（name@domain）でもログインできる（nostr.json を自分で読む）", async () => {
+  const me = user("e2e-readonly-nip05");
+  await profile(me);
+  const page = await openFresh();
+  await page.route("https://nip05ro.e2e.example/.well-known/nostr.json**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ names: { bob: me.pk } }) }),
+  );
+  await page.getByText("読み取り専用", { exact: true }).first().click();
+  await page.getByLabel("npub または NIP-05").fill("bob@nip05ro.e2e.example");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(page, "読み取り専用でログインしています"), "NIP-05 で読み取り専用のログインができない（NDK の getUserFromNip05 は Zap の fetch で nostr.json を捨てる）", 15_000);
+  return page;
+});
+
 test("npub だけでログインしたら、読み取り専用だと知らせる", async () => {
   const me = user("e2e-readonly");
   const page = await openFresh();
@@ -991,6 +1011,27 @@ test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパス�
   return page;
 });
 
+test("保存しない鍵（このタブだけ）の秘密鍵を控えるときは、本人を確かめられないことを伝えて、もう一度聞く", async () => {
+  const page = await openFresh();
+  await createAccount(page, "e2e-控える人（保存しない）", null);
+  await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // 保存しない鍵は読み込み直すと消えるので、開き直さずに設定へ
+  await goInApp(page, "/settings?section=account");
+  // 「本人を確かめられません」は断る（ほかの確認には答える）
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => (page.dialogs.push(d.message()), d.message().includes("本人を確かめられません") ? d.dismiss() : d.accept()));
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(() => page.dialogs.some((d) => d.includes("本人を確かめられません")), "確かめる方法のない鍵なのに、そのことを伝えて聞き直さない");
+  await sleep(800);
+  if (page.dialogs.some((d) => /nsec1/.test(d))) throw new Error("「やめる」と答えたのに秘密鍵を出した");
+  // 「それでも表示する」と答えれば出す
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  await page.getByRole("button", { name: "秘密鍵を控える" }).click();
+  await until(async () => page.dialogs.some((d) => /nsec1/.test(d)), "答えても秘密鍵を出さない");
+  return page;
+});
+
 test("ウォレット（NWC）：ウォレット本人の返事だけを受け、支払いは preimage で確かめる（なりすましの「失敗」で払い直させない）", async () => {
   const me = user("e2e-nwc-me");
   const friend = user("e2e-nwc-friend");
@@ -1028,6 +1069,65 @@ test("ウォレット（NWC）：ウォレット本人の返事だけを受け�
   await page.getByRole("button", { name: "払う", exact: true }).filter({ visible: true }).last().click();
   await until(() => visible(page, /この請求書の支払いと合いません/), "請求書と合わない preimage を、払った証拠として受けた", 20_000);
   wallet.close();
+  return page;
+});
+
+test("リモート署名：ログアウトしたあと、返事を待っていた頼みを署名アプリへ送り直さない（12 秒の見張りがつなぎ直していた）", async () => {
+  const me = user("e2e-bunker-logout");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  // 署名アプリが返事をしないあいだに、投稿の署名を頼む
+  bunker.silent.add("sign_event");
+  const asked = () => bunker.asks.filter((a) => a.method === "sign_event" && String(a.params?.[0]).includes("ログアウト前の投稿")).length;
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("ログアウト前の投稿");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => asked() === 1, "署名アプリに頼みが届かない", 10_000);
+  // 返事を待っているあいだにログアウトする（開き直さずに設定へ）
+  await goInApp(page, "/settings?section=account");
+  await page.getByRole("button", { name: "ログアウト", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "はじめての方：アカウントを作る"), "ログアウトしない", 15_000);
+  // 返事のない頼みを送り直す見張りは 12 秒。それを過ぎても、署名アプリに頼み直さない
+  await sleep(16_000);
+  if (asked() !== 1) throw new Error(`ログアウトしたあとに、署名の頼みを署名アプリへ送り直した（${asked()} 回届いた）`);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名（NIP-05）：nostr.json に書かれたリレーを確かめてつなぎ、承認のページは https のものだけ開く", async () => {
+  const me = user("e2e-nip05-bunker");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  // https でない承認のページ（開いてはいけない）
+  bunker.authUrl = "http://e2e-approve.example/approve";
+  const page = await openFresh();
+  const opened = [];
+  page.context().on("page", (p) => opened.push(p.url()));
+  const sockets = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+  await page.route("https://nip05.e2e.example/.well-known/nostr.json**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ names: { alice: bunker.pk }, nip46: { [bunker.pk]: ["ws://e2e-plain.example:7777", "javascript:alert(1)", RELAY] } }),
+    }),
+  );
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill("alice@nip05.e2e.example");
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "NIP-05（name@domain）で署名アプリにつなげない", 25_000);
+  await sleep(500);
+  if (opened.length > 0) throw new Error(`https でない承認のページを開いた：${opened.join("、")}`);
+  if (sockets.some((u) => u.includes("e2e-plain.example"))) throw new Error("nostr.json に書かれた ws:// の知らないリレーにつないだ");
+  if (!bunker.asks.some((a) => a.method === "connect")) throw new Error("署名アプリに connect を頼んでいない");
+  if (page.errors.length > 0) throw new Error(page.errors[0]);
+  bunker.close();
   return page;
 });
 
@@ -1086,6 +1186,33 @@ test("プロフィールの編集：偽の新しいプロフィール（署名�
   const saved = (await query({ kinds: [0], authors: [me.pk] })).find((e) => e.content.includes("本物から編集"));
   if (JSON.parse(saved.content).lud16 !== "real@example.com") throw new Error("偽のプロフィールの Lightning アドレスで保存した");
   return page;
+});
+
+test("プロフィールの編集：いちばん新しい本物の、署名だけ壊した写しが先に届いても、古い版でなくそれを土台にする", async () => {
+  const me = user("e2e-pedit-copyfirst");
+  await publish(me, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "古い版", display_name: "古い版" }) });
+  // いちばん新しい本物（ほかのアプリで書いた、Noroshi の知らない項目つき）
+  const latest = await publish(me, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: "新しい版", display_name: "新しい版", other_app_field: "残す" }) });
+  await sendRaw({ ...latest, sig: finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig });
+  // テスト用リレーは、同じ id の写しを本物より先に配る
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await page.goto(`${BASE}/profile-edit`);
+    await until(async () => (await page.getByLabel("表示名", { exact: true }).inputValue().catch(() => "")) !== "", "プロフィールが読み込まれない", 15_000);
+    await page.getByLabel("自己紹介", { exact: true }).fill("写しの確かめから編集");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await until(
+      async () => (await query({ kinds: [0], authors: [me.pk] })).some((e) => e.content.includes("写しの確かめから編集")),
+      "保存したプロフィールがリレーに届かない",
+      15_000,
+    );
+    const saved = JSON.parse((await query({ kinds: [0], authors: [me.pk] })).find((e) => e.content.includes("写しの確かめから編集")).content);
+    if (saved.other_app_field !== "残す") throw new Error(`古い版を土台にして、新しい版の項目を消した（${JSON.stringify(saved)}）`);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
 });
 
 test("DM（Web）：写真・動画・音声でないファイル（text/html など）は、このサイトのページとして開かず保存する", async () => {
@@ -2293,6 +2420,33 @@ test("DM：相手の DM 用リレーに届かないものがあっても、1 つ
   return page;
 });
 
+test("DM：送っている途中でログアウトしても、送り終わったあとに本文を端末に書き戻さない", async () => {
+  const me = user("e2e-dmlogout-me");
+  const peer = user("e2e-dmlogout-peer");
+  await profile(peer);
+  // 相手の DM 用リレーは、返事に 5 秒かかる（そのあいだにログアウトする）
+  const slowUrl = EXTRA_RELAY(4);
+  const slow = await startRelay(portOf(slowUrl), { LATENCY: "5000" });
+  try {
+    await dmRelays(peer, [slowUrl]);
+    const page = await open(me);
+    await page.goto(`${BASE}/dm/${peer.pk}`);
+    await page.getByLabel("メッセージ", { exact: true }).fill("ログアウトの直前に送った DM");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(() => visible(page, "送信中"), "送っているあいだ「送信中」と出ない", 5000);
+    await goInApp(page, "/settings?section=account");
+    await page.getByRole("button", { name: "ログアウト", exact: true }).filter({ visible: true }).first().click();
+    await until(() => visible(page, "拡張機能でログイン"), "ログアウトしない", 15_000);
+    // 相手のリレーが受け取ったあと（5 秒）も、消した DM を端末に書き戻さない
+    await sleep(8000);
+    const leaked = await page.evaluate(() => Object.keys(localStorage).filter((k) => (localStorage.getItem(k) ?? "").includes("ログアウトの直前に送った DM")));
+    if (leaked.length > 0) throw new Error(`ログアウトしたあとに、DM の本文を端末に書き戻した（${leaked.join("、")}）`);
+    return page;
+  } finally {
+    slow.kill();
+  }
+});
+
 test("偽の署名のフォロー一覧を信じず、本物を土台にフォローする", async () => {
   const me = user("e2e-forge-me");
   const friend = user("e2e-forge-friend");
@@ -2390,6 +2544,161 @@ test("本物の投稿の署名だけ壊した写しが届いても、本物は�
   await sleep(3000);
   if (!(await visible(page, "消されたくない投稿"))) throw new Error("署名だけ壊した写しで、本物の投稿が消えた");
   return page;
+});
+
+test("自分の一覧：偽の署名の新しいフォロー一覧・ミュート一覧が届いても、本物の一覧でホームを出す", async () => {
+  // NDK のセッション（@nostr-dev-kit/react）は、自分の一覧のいちばん新しいものを署名を見ずに使っていた。
+  // 偽のフォロー一覧で知らない人が「フォローしている人」になり、偽のミュート一覧で本物のミュートが外れていた
+  const me = user("e2e-sesslist-me");
+  const friend = user("e2e-sesslist-friend");
+  const noisy = user("e2e-sesslist-noisy");
+  const attacker = user("e2e-sesslist-attacker");
+  await Promise.all([profile(friend), profile(noisy), profile(attacker)]);
+  await note(friend, "本物のフォローの人の投稿", 300);
+  await note(noisy, "ミュートした人の投稿", 290);
+  await note(attacker, "偽の一覧の人の投稿", 280);
+  await publish(me, { kind: 3, created_at: now() - 100, tags: [["p", friend.pk], ["p", noisy.pk]] });
+  await publish(me, { kind: 10000, created_at: now() - 100, tags: [["p", noisy.pk]] });
+  await sendRaw(forge(me, { kind: 3, created_at: now() - 10, tags: [["p", attacker.pk]] }));
+  await sendRaw(forge(me, { kind: 10000, created_at: now() - 10, tags: [] }));
+  const page = await open(me);
+  await until(() => visible(page, "本物のフォローの人の投稿"), "本物のフォロー一覧の人の投稿がホームに出ない（偽の一覧を使った）", 15_000);
+  await sleep(2500);
+  if (await visible(page, "偽の一覧の人の投稿")) throw new Error("偽の署名のフォロー一覧の人の投稿をホームに出した");
+  if (await visible(page, "ミュートした人の投稿")) throw new Error("偽の署名のミュート一覧で、本物のミュートが外れた");
+  return page;
+});
+
+/** スレッドの確かめ：自分の投稿・本物の返信・なりすましの返信（署名の偽物） */
+async function forgedThread(tag) {
+  const me = user(`e2e-${tag}-me`);
+  const friend = user(`e2e-${tag}-friend`);
+  await profile(friend);
+  const root = await note(me, `スレッドの元（${tag}）`, 300);
+  await publish(friend, { kind: 1, created_at: now() - 200, content: `本物の返信（${tag}）`, tags: [["e", root.id, "", "root"], ["p", me.pk]] });
+  await sendRaw(forge(friend, { kind: 1, created_at: now() - 100, content: `なりすましの返信（${tag}）`, tags: [["e", root.id, "", "root"], ["p", me.pk]] }));
+  return { me, friend, root };
+}
+
+test("スレッド：署名の正しくない返信（なりすまし）は出さない", async () => {
+  const { me, root } = await forgedThread("tforge");
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${root.id}`);
+  await until(() => visible(page, "本物の返信（tforge）"), "スレッドに本物の返信が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "なりすましの返信（tforge）")) throw new Error("署名の正しくない返信を、スレッドに出した");
+  return page;
+});
+
+test("会話マップ：署名の正しくない返信（なりすまし）は木に入れない", async () => {
+  const { me, root } = await forgedThread("mforge");
+  const page = await open(me);
+  await page.goto(`${BASE}/map/${root.id}`);
+  await until(async () => (await page.getByLabel(/本物の返信（mforge）/).count()) > 0, "会話マップに本物の返信が出ない", 15_000);
+  await sleep(2500);
+  if ((await page.getByLabel(/なりすましの返信（mforge）/).count()) > 0) throw new Error("署名の正しくない返信を、会話マップに出した");
+  return page;
+});
+
+test("反応した人：署名の正しくないいいね・リポスト（なりすまし）は一覧に出さない", async () => {
+  const me = user("e2e-rforge-me");
+  const fan = user("e2e-rforge-fan");
+  const fake = user("e2e-rforge-fake");
+  await Promise.all([profile(fan), profile(fake)]);
+  const mine = await note(me, "反応した人の確かめ", 300);
+  await publish(fan, { kind: 7, created_at: now() - 200, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 100, content: "+", tags: [["e", mine.id], ["p", me.pk]] }));
+  await sendRaw(forge(fake, { kind: 6, created_at: now() - 90, content: "", tags: [["e", mine.id], ["p", me.pk]] }));
+  const page = await open(me);
+  await page.goto(`${BASE}/reactions/${mine.id}`);
+  await until(() => visible(page, "e2e-rforge-fan"), "本物のいいねの人が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "e2e-rforge-fake")) throw new Error("署名の正しくないいいねの人を、反応した人に出した");
+  await page.getByText(/^リポスト/).filter({ visible: true }).first().click();
+  await sleep(2000);
+  if (await visible(page, "e2e-rforge-fake")) throw new Error("署名の正しくないリポストの人を、反応した人に出した");
+  return page;
+});
+
+test("引用：一度画面に出た偽の署名の投稿を、ほかの人の引用の中に本人の投稿として出さない", async () => {
+  const me = user("e2e-qforge-me");
+  const friend = user("e2e-qforge-friend");
+  const quoter = user("e2e-qforge-quoter");
+  await Promise.all([profile(friend), profile(quoter)]);
+  await note(friend, "友だちの本物の投稿（引用の確かめ）", 200);
+  const fake = forge(friend, { kind: 1, created_at: now() - 60, content: "なりすましの引用元の本文" });
+  await sendRaw(fake);
+  await contacts(me, [friend, quoter]);
+  const page = await open(me);
+  await until(() => visible(page, "友だちの本物の投稿（引用の確かめ）"), "本物の投稿が出ない", 15_000);
+  // 偽物は一覧に一度描かれてから、確かめて隠れる（そのときメモリに覚えたものを、引用に使わない）
+  await sleep(2500);
+  await publish(quoter, { kind: 1, content: `これ見て nostr:${nip19.noteEncode(fake.id)}`, tags: [["q", fake.id]] });
+  await until(() => visible(page, "これ見て"), "引用した投稿が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, "なりすましの引用元の本文")) throw new Error("偽の署名の投稿を、引用の中に本人の投稿として出した");
+  return page;
+});
+
+test("DM：相手の偽の署名の新しい DM 用リレー一覧を使わず、本物の一覧のリレーへ送る", async () => {
+  const me = user("e2e-dmforge-me");
+  const peer = user("e2e-dmforge-peer");
+  await profile(peer);
+  await publish(peer, { kind: 10050, created_at: now() - 100, tags: [["relay", AUTH_RELAY]] });
+  // あとの時刻の偽物（だれも待っていないリレー）。前は偽物を見て「一覧がない人」にし、代わりのリレーへ送っていた
+  await sendRaw(forge(peer, { kind: 10050, created_at: now() - 10, tags: [["relay", DEAD_RELAY]] }));
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await page.getByLabel("メッセージ", { exact: true }).fill("本物の一覧のリレーへ");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(
+    () =>
+      withAuth(peer, async (r) =>
+        (await r.query({ kinds: [1059], "#p": [peer.pk] })).some((w) => nip17.unwrapEvent(w, peer.sk).content === "本物の一覧のリレーへ"),
+      ),
+    "相手の本物の DM 用リレーに DM が届かない（偽の一覧を信じた）",
+    20_000,
+  );
+  return page;
+});
+
+/** 署名だけ壊した写し（同じ id・同じ中身） */
+const brokenCopy = (event) => ({ ...event, sig: finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig });
+
+test("署名だけ壊した写しが本物より先に届いても、本物の投稿はホームに出る", async () => {
+  const me = user("e2e-copyfirst-me");
+  const friend = user("e2e-copyfirst-friend");
+  await profile(friend);
+  const real = await note(friend, "先に偽の写しが届く投稿", 120);
+  await contacts(me, [friend]);
+  await sendRaw(brokenCopy(real));
+  // テスト用リレーは、同じ id の写しを本物より先に配る（ほかのリレーが先に偽の写しを届けたのと同じ形）
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await until(() => visible(page, "先に偽の写しが届く投稿"), "偽の写しが先に届いた本物の投稿が、ホームに出ない", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
+test("署名だけ壊した写しが本物より先に届いても、本物の返信は通知に出る", async () => {
+  const me = user("e2e-copyfirst2-me");
+  const friend = user("e2e-copyfirst2-friend");
+  await profile(friend);
+  const mine = await note(me, "写しの確かめの元", 300);
+  const reply = await publish(friend, { kind: 1, created_at: now() - 100, content: "先に偽の写しが届く返信", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
+  await sendRaw(brokenCopy(reply));
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await page.goto(`${BASE}/alerts`);
+    await until(() => visible(page, "先に偽の写しが届く返信"), "偽の写しが先に届いた本物の返信が、通知に出ない", 15_000);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
 });
 
 test("偽の署名を 3 つ送ってきたリレーは切る（同じ偽物を何度数えても 1 つ）", async () => {
@@ -2748,6 +3057,32 @@ test("DM：ふつうのメッセージアプリと同じく、ダブルタップ
   return page;
 });
 
+test("DM：入力欄に打っているあいだ、吹き出しを描き直さない（前は 1 文字ごとに会話の吹き出しを全部描き直していた）", async () => {
+  const me = user("e2e-dmtype-me");
+  const friend = user("e2e-dmtype-friend");
+  await profile(friend);
+  for (let i = 0; i < 12; i++) {
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 120 + i, content: `打つあいだのメッセージ ${i}`, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "打つあいだのメッセージ 11"), "届いた DM が出ない", 15_000);
+  // 読み込み・既読の印が落ち着いてから数える
+  await sleep(1500);
+  await page.evaluate(() => (window.__noroshiRenderTally = {}));
+  const typed = "こんにちは、元気ですか";
+  await page.getByLabel("メッセージ", { exact: true }).pressSequentially(typed, { delay: 40 });
+  const n = await page.evaluate(() => window.__noroshiRenderTally?.DmBubble ?? 0);
+  // 1 文字ごとに 12 個の吹き出しを描き直すと 100 回を超える。届いたものなどで 1 回描き直すくらいは許す
+  if (n > 12) throw new Error(`打っているあいだに吹き出しを ${n} 回描き直した（${typed.length} 文字）`);
+  if ((await page.getByLabel("メッセージ", { exact: true }).inputValue()) !== typed) throw new Error("打った文が入力欄に残っていない");
+  // 打った文は、そのまま送れる（入力欄も空になる）
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(async () => (await rumorsFor(friend, (r) => r.kind === 14 && r.content === typed)).length > 0, "打った文が相手に届かない", 15_000);
+  await until(async () => (await page.getByLabel("メッセージ", { exact: true }).inputValue()) === "", "送ったあと入力欄が空にならない");
+  return page;
+});
+
 test("DM：投稿を「DM で送る」で会話に送れ、届いた投稿・プロフィールは中身ごとカードで出る（X の DM 共有）", async () => {
   const me = user("e2e-dmshare-me");
   const friend = user("e2e-dmshare-friend");
@@ -2882,6 +3217,30 @@ test("さがす：最近の検索が残り、押すともう一度さがせ、�
   await page.goto(`${BASE}/search`);
   await page.getByLabel("「のろしの言葉」を最近の検索から消す").click();
   await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
+test("さがす：秘密鍵（nsec1…）を貼っても検索リレーに聞かず、最近の検索にも残さず、欄を空にする", async () => {
+  const me = user("e2e-search-nsec");
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  const t0 = Date.now();
+  await page.getByLabel("検索する言葉").fill(nsec);
+  await until(() => visible(page, /秘密鍵（nsec1…・ncryptsec1…）が入っています/), "秘密鍵を貼っても、検索に使わないことを知らせない");
+  if (await visible(page, /の投稿$/)) throw new Error("秘密鍵をハッシュタグの候補にした");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => page.dialogs.some((d) => d.includes("秘密鍵が入っています")), "Enter を押しても止めない");
+  if (await page.getByLabel("検索する言葉").inputValue()) throw new Error("止めたあと、欄に秘密鍵が残っている");
+  await sleep(1500);
+  const sent = ((await statsAt(RELAY)).recent ?? []).filter((r) => r.at >= t0 && JSON.stringify(r.filters).includes(nsec.slice(0, 24)));
+  if (sent.length > 0) throw new Error(`秘密鍵をリレーに送った：${JSON.stringify(sent[0].filters).slice(0, 120)}`);
+  const saved = await page.evaluate(() => localStorage.getItem("noroshi.search.history") ?? "");
+  if (saved.includes("nsec1")) throw new Error("秘密鍵を最近の検索に保存した");
+  // ふつうの言葉は、いままでどおりさがせる
+  await page.getByLabel("検索する言葉").fill("のろしの言葉");
+  await page.getByLabel("検索する言葉").press("Enter");
+  await until(() => visible(page, "「のろしの言葉」を含む投稿"), "ふつうの言葉でさがせない");
   return page;
 });
 
@@ -6857,6 +7216,8 @@ test("Amethyst・リスト：Blossom サーバーの一覧（kind 10063）を読
 
 test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読み書きする", async () => {
   const me = user("e2e-am-search-me");
+  // 2026-11-01 にフォローしているタグの確かめを外したとき、この準備の行まで一緒に消えていた（いつも失敗していた）
+  await publish(me, { kind: 10007, created_at: now() - 300, content: "", tags: [["relay", "wss://search.e2e-am.example"]] });
 
   const page = await open(me);
   await goInApp(page, "/settings?section=searchRelays");
@@ -7883,6 +8244,101 @@ test("Amethyst・お金：Zap を分けた投稿（[\"zap\", 公開鍵, リレ�
   return page;
 });
 
+test("Zap：受け取る人の Lightning アドレスは、署名を確かめたいちばん新しいプロフィールから読む（押したあとの問い合わせに偽のプロフィールを返すリレーがあっても、偽のアドレスに請求書を頼まない）", async () => {
+  const me = user("e2e-zapaddr-me");
+  const friend = user("e2e-zapaddr-friend");
+  const provider = user("e2e-zapaddr-ln");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "本物の Lightning アドレスに Zap してね", 60);
+  // 偽物：Lightning アドレスだけ差し替えた、より新しいプロフィール（悪いリレーだけが返す）
+  const fake = forge(friend, { kind: 0, created_at: now() - 30, content: JSON.stringify({ name: friend.name, lud16: "friend@evil.example.com" }) });
+  const page = await open(me);
+  const ln = await lnurlMock(page, { domain: "ln.example.com", provider });
+  const evil = await lnurlMock(page, { domain: "evil.example.com", provider: user("e2e-zapaddr-thief") });
+  const evilAsked = [];
+  page.on("request", (r) => {
+    if (r.url().includes("evil.example.com")) evilAsked.push(r.url());
+  });
+  // 悪いリレーのまね：armed のあいだ、この人の kind 0 の問い合わせのうち skip 回目より後のものに、偽物を本物より先に返す
+  const bad = { armed: false, skip: 0, asked: 0 };
+  await page.routeWebSocket(new RegExp(`^ws://localhost:${RELAY_PORT}/?$`), (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      try {
+        const msg = JSON.parse(String(m));
+        if (bad.armed && msg[0] === "REQ" && msg.slice(2).some((f) => f?.kinds?.includes(0) && f?.authors?.includes(friend.pk))) {
+          bad.asked += 1;
+          if (bad.asked > bad.skip) ws.send(JSON.stringify(["EVENT", msg[1], fake]));
+        }
+      } catch {
+        // 読めないものはそのまま渡す
+      }
+      server.send(m);
+    });
+  });
+  // 読み込み直して、リレーへの接続を悪いリレーのまねに通す
+  await page.goto(`${BASE}/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面が出ない", 20_000);
+  await page.getByLabel("金額（sats）").fill("21");
+  // 1 回目：押したあとの 2 つ目からの問い合わせにだけ偽物を返す（確かめたプロフィールとは別に、宛先を読み直していないか）
+  Object.assign(bad, { armed: true, skip: 1, asked: 0 });
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "21 sats の請求書"), "請求書が出ない", 25_000);
+  await sleep(500);
+  if (evil.invoices.length > 0 || evilAsked.length > 0) throw new Error(`偽のプロフィールの Lightning アドレスに請求書を頼んだ：${evilAsked[0] ?? ""}`);
+  if (ln.invoices.length !== 1 || ln.invoices[0].msat !== 21_000) throw new Error(`本物の Lightning アドレスに頼んでいない：${ln.invoices.length}`);
+  // 2 回目：押したあとの問い合わせ全部に偽物を返す（偽物の署名を確かめて捨て、本物のアドレスに頼む）
+  Object.assign(bad, { armed: false, skip: 0, asked: 0 });
+  await goInApp(page, "/");
+  await until(() => visible(page, "フォロー"), "ホームに戻れない", 10_000);
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面をもう一度開けない", 15_000);
+  await page.getByLabel("金額（sats）").fill("42");
+  bad.armed = true;
+  await page.getByRole("button", { name: "Zap する" }).click();
+  await until(() => visible(page, "42 sats の請求書"), "偽のプロフィールが届くと、本物にも請求書を頼まない", 25_000);
+  await sleep(500);
+  if (bad.asked === 0) throw new Error("押したあとに、プロフィールを問い合わせていない（偽物を返せていない）");
+  if (evil.invoices.length > 0 || evilAsked.length > 0) throw new Error("偽のプロフィールの Lightning アドレスに請求書を頼んだ（2 回目）");
+  if (ln.invoices.length !== 2 || ln.invoices[1].msat !== 42_000) throw new Error(`本物の Lightning アドレスに 2 回目を頼んでいない：${ln.invoices.length}`);
+  return page;
+});
+
+test("Zap を分ける投稿は、払う前に Zap の画面で受け取る人と割合を出す（⚡ の長押しの金額からも、すぐには払わずにこの画面を開く）", async () => {
+  const me = user("e2e-splitshow-me");
+  const a = user("e2e-splitshow-a");
+  const b = user("e2e-splitshow-b");
+  const provider = user("e2e-splitshow-ln");
+  await profile(me);
+  await lnProfile(a, "a@ln.example.com");
+  await lnProfile(b, "b@ln.example.com");
+  await contacts(me, [a]);
+  await publish(a, { kind: 1, created_at: now() - 60, content: "分けて受け取る投稿（受け取る人を見せる）", tags: [["zap", a.pk, RELAY, "1"], ["zap", b.pk, RELAY, "3"]] });
+  const wallet = fakeWallet();
+  await wallet.start();
+  const page = await open(me);
+  await lnurlMock(page, { domain: "ln.example.com", provider });
+  await page.goto(`${BASE}/settings?section=wallet`);
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "ウォレットにつながらない", 20_000);
+  // タイムラインの ⚡ を長押しして金額を選ぶ：分ける投稿なので、払わずに Zap の画面を開く
+  await goInApp(page, "/");
+  await until(() => visible(page, "分けて受け取る投稿（受け取る人を見せる）"), "投稿がタイムラインに出ない", 15_000);
+  await page.getByLabel(/長押しで金額を選んですぐ送る/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(() => visible(page, "すぐ Zap"), "⚡ の長押しで金額の並びが出ない", 10_000);
+  await page.getByText(/^\d[\d,]* sats$/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "この投稿への Zap は 2 人で分けます"), "分ける投稿なのに、受け取る人を見せずに送った", 15_000);
+  await until(() => visible(page, b.name), "受け取る人の名前が出ない");
+  if (!(await visible(page, "75%")) || !(await visible(page, "25%"))) throw new Error("受け取る人ごとの割合が出ない");
+  await sleep(1500);
+  if (wallet.asks.some((x) => x.method === "pay_invoice")) throw new Error("⚡ の長押しの金額で、分ける投稿にすぐ払った");
+  await moneyShot(page, "zap-split-recipients");
+  wallet.close();
+  return page;
+});
+
 test("Amethyst・お金：プロフィールの「Zap」タブに、もらった Zap（金額・送った人・ひとこと）。名前を出さない Zap はそう出し、ほかの人が書いた受領は出さない", async () => {
   const me = user("e2e-rzap-me");
   const friend = user("e2e-rzap-friend");
@@ -8446,6 +8902,194 @@ test("Amethyst・リレー通信：送るときにつながらなかったリレ
   } finally {
     extra?.kill();
   }
+});
+
+// ─── リレー通信の効率（同じ理由でつないだリレーを数える・投稿の送り先・DM の購読・フィードのリレー） ───
+
+/** 裏に回した・戻したことにする（react-native-web の AppState は visibilitychange を見る） */
+const setPageVisibility = (page, v) =>
+  page.evaluate((state) => {
+    window.__vis = state;
+    if (!window.__visPatched) {
+      window.__visPatched = true;
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__vis });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__vis === "hidden" });
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, v);
+
+test("リレー通信：部屋（NIP-29）の話題を開いて戻っても、部屋のリレーを切らず、部屋の新しい発言が届く", async () => {
+  // 同じ理由（nip29）でリレーをつないだ画面が重なっていても、先に閉じた画面（話題）が、まだ開いている部屋の画面のリレーを切っていた
+  const url = EXTRA_RELAY(9);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-nest-room-me");
+    const host = user("e2e-nest-room-host");
+    const friend = user("e2e-nest-room-friend");
+    await profile(friend);
+    const at = (u, t) => sendAt(url, finalizeEvent({ created_at: now(), content: "", tags: [], ...t }, u.sk));
+    await at(host, { kind: 39000, tags: [["d", "nestroom"], ["name", "重ねる部屋"], ["public"], ["open"]] });
+    await at(host, { kind: 39002, tags: [["d", "nestroom"], ["p", friend.pk], ["p", me.pk]] });
+    await at(friend, { kind: 9, created_at: now() - 120, content: "はじめの発言", tags: [["h", "nestroom"]] });
+    await at(friend, { kind: 11, created_at: now() - 60, content: "重ねる話題の本文", tags: [["h", "nestroom"], ["title", "重ねる話題"]] });
+    const page = await open(me);
+    await goInApp(page, `/group/nestroom?relay=${encodeURIComponent(url)}`);
+    await until(() => visible(page, "はじめの発言"), "部屋の発言が出ない", 15_000);
+    await page.getByLabel("この部屋の話題（スレッド）を見る").filter({ visible: true }).first().click();
+    await until(() => visible(page, "重ねる話題"), "部屋の話題が出ない", 15_000);
+    await page.getByLabel(/^話題：重ねる話題/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "重ねる話題の本文"), "話題を開いても本文が出ない", 15_000);
+    const before = (await statsAt(url)).browserConnections;
+    // 話題 → 話題の一覧 → 部屋へ戻る
+    await page.getByLabel("戻る").filter({ visible: true }).first().click();
+    await sleep(1000);
+    await page.getByLabel("戻る").filter({ visible: true }).first().click();
+    await sleep(1500);
+    await at(friend, { kind: 9, content: "戻ったあとの発言", tags: [["h", "nestroom"]] });
+    await until(() => visible(page, "戻ったあとの発言"), "話題を開いて戻ったら、部屋の新しい発言が届かない（まだ開いている部屋のリレーを切った）", 15_000);
+    const after = (await statsAt(url)).browserConnections;
+    if (after !== before) throw new Error(`話題を開いて戻ったら、部屋のリレーにつなぎ直した（${after - before} 回）`);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("リレー通信：いいねは、自分の DM 用リレーのように読むためにつないでいるだけのリレーには送らない", async () => {
+  // NDK の送り先は、つながっている「使うと決めたリレー」全部（DM 用リレー・部屋・検索・フィードのリレー）を足していた
+  const url = EXTRA_RELAY(10);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-like-targets-me");
+    const author = user("e2e-like-targets-author");
+    await profile(author);
+    const target = await note(author, "送り先を確かめる投稿", 60);
+    await dmRelays(me, [url]);
+    const page = await open(me);
+    await until(async () => (await statsAt(url)).recent.some((r) => r.filters.some((f) => f.kinds?.includes(1059))), "DM 用リレーにつながらない（テストの準備）", 15_000);
+    await goInApp(page, `/thread/${target.id}`);
+    await until(() => visible(page, "送り先を確かめる投稿"), "投稿が出ない", 15_000);
+    await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+    await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0, "いいねがふだんのリレーに届かない", 15_000);
+    await sleep(2000);
+    if ((await queryAt(url, { kinds: [7], authors: [me.pk] })).length > 0) throw new Error("いいねを、読むためにつないでいるだけの DM 用リレーにも送った");
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("リレー通信：コミュニティ（NIP-72）への投稿は、定義に書かれたリレー全部に送る（a タグの 1 つ目だけにしない）", async () => {
+  const url = EXTRA_RELAY(13);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-comm-relays-me");
+    const owner = user("e2e-comm-relays-owner");
+    await profile(owner);
+    await publish(owner, { kind: 34550, content: "", tags: [["d", "hill"], ["name", "リレーの丘"], ["description", "x"], ["p", owner.pk, "", "moderator"], ["relay", RELAY], ["relay", url]] });
+    const page = await open(me);
+    await goInApp(page, `/community/${nip19.naddrEncode({ kind: 34550, pubkey: owner.pk, identifier: "hill" })}`);
+    await until(() => visible(page, "リレーの丘"), "コミュニティが開けない", 15_000);
+    await page.getByText("ここに投稿", { exact: true }).click();
+    await page.locator("textarea").first().fill("丘のリレー全部へ");
+    await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+    await until(async () => (await query({ kinds: [1111], authors: [me.pk] })).some((e) => e.content === "丘のリレー全部へ"), "コミュニティへの投稿が上がらない", 15_000);
+    await until(
+      async () => (await queryAt(url, { kinds: [1111], authors: [me.pk] })).some((e) => e.content === "丘のリレー全部へ"),
+      "コミュニティの 2 つ目のリレーに投稿が届かない",
+      15_000,
+    );
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("リレー通信：自分の DM 用リレーには、封筒（kind 1059）を読む REQ を 1 つだけ送る（ふだんの購読と二重にしない）", async () => {
+  const url = EXTRA_RELAY(11);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-inbox-once-me");
+    await dmRelays(me, [url]);
+    const page = await open(me);
+    const wraps = async () =>
+      (await statsAt(url)).recent.filter((r) => r.filters.some((f) => f.kinds?.includes(1059) && f["#p"]?.includes(me.pk) && f.since === undefined));
+    await until(async () => (await wraps()).length > 0, "DM 用リレーに封筒を聞きにいかない", 15_000);
+    await sleep(5000);
+    const got = await wraps();
+    if (process.env.E2E_TRACE) log(`      DM 用リレーへの封筒の REQ：${JSON.stringify(got.map((r) => r.filters))}`);
+    if (got.length !== 1) throw new Error(`自分の DM 用リレーに、封筒を読む REQ を ${got.length} 個送った`);
+    // ふだんのリレーにも、封筒を聞いている（DM 用リレーを出していない人の DM・前の DM のため）
+    const main = (await statsAt(RELAY)).recent.filter((r) => r.filters.some((f) => f.kinds?.includes(1059) && f["#p"]?.includes(me.pk)));
+    if (main.length === 0) throw new Error("ふだんのリレーに封筒を聞きにいかない");
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("リレー通信：リレーを決めて読むフィードは、裏から戻って読み直しても、そのリレーを切ってつなぎ直さない", async () => {
+  const url = EXTRA_RELAY(12);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-feed-hold-me");
+    const friend = user("e2e-feed-hold-friend");
+    await profile(friend);
+    await sendAt(url, finalizeEvent({ kind: 1, created_at: now() - 60, content: "決めたリレーの投稿", tags: [] }, friend.sk));
+    const page = await open(me, { prefs: { globalRelay: url, homeFeeds: ["relay"] } });
+    await page.getByText("リレー", { exact: true }).filter({ visible: true }).first().click();
+    await until(() => visible(page, "決めたリレーの投稿"), "リレーのフィードに投稿が出ない", 15_000);
+    await sleep(1500);
+    const before = await statsAt(url);
+    // 20 秒より長く裏にいてから戻ると、フィードを読み直す
+    await setPageVisibility(page, "hidden");
+    await sleep(21_000);
+    await setPageVisibility(page, "visible");
+    await until(
+      async () => (await statsAt(url)).recent.some((r) => r.at > Date.now() - 8000 && r.filters.some((f) => f.kinds?.includes(1) && typeof f.since === "number")),
+      "戻ってもフィードを読み直さない（テストの準備）",
+      10_000,
+    );
+    await sleep(1500);
+    const after = await statsAt(url);
+    if (after.browserConnections !== before.browserConnections)
+      throw new Error(`読み直すたびに、フィードのリレーを切ってつなぎ直した（${after.browserConnections - before.browserConnections} 回）`);
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
+test("Kemuri：フォローを足しても、写真つき投稿の 24 時間ぶんをフォロー全員から読み直さず、足した人のぶんだけ読む（上限つき）", async () => {
+  const me = user("e2e-kemuri-follow-me");
+  const a = user("e2e-kemuri-follow-a");
+  const c = user("e2e-kemuri-follow-c");
+  await profile(a);
+  await profile(c);
+  await contacts(me, [a]);
+  await note(c, "あとからフォローする人の投稿", 300);
+  // 画面の中のリンクで行き来する（ページの URL を書き換えると、アプリごと作り直しになる）
+  await note(a, `この人をフォローしよう nostr:${nip19.npubEncode(c.pk)}`, 200);
+  const page = await open(me);
+  // けむりの写真つき投稿の読み込み（kind 1 だけ・ちょうど 24 時間前から。プロフィールののろしの記録などは、もっと前から読む）
+  const isPhotoRead = (f) => f.kinds?.length === 1 && f.kinds[0] === 1 && typeof f.since === "number" && Math.abs(f.since - (now() - 24 * 3600)) < 600 && Array.isArray(f.authors);
+  const photoReqs = async (after) => (await statsAt(RELAY)).recent.filter((r) => r.at >= after && r.filters.some(isPhotoRead));
+  const started = Date.now() - 60_000;
+  await until(async () => (await photoReqs(started)).some((r) => r.filters.some((f) => isPhotoRead(f) && f.authors.includes(a.pk))), "けむりの写真つき投稿を読みにいかない（テストの準備）", 15_000);
+  const unlimited = (await photoReqs(started)).filter((r) => r.filters.some((f) => isPhotoRead(f) && f.limit === undefined));
+  if (unlimited.length > 0) throw new Error("フォロー全員の 24 時間ぶんの投稿を、上限なしに読んだ");
+  const t = Date.now();
+  await page.getByText("@e2e-kemuri-follow-c").filter({ visible: true }).first().click({ timeout: 15_000 });
+  await until(() => visible(page, "あとからフォローする人の投稿"), "プロフィールが開かない", 15_000);
+  await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+  await sleep(1500);
+  // ホームに戻ると、けむりの列がフォローの変わったのを受け取る
+  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await until(async () => (await photoReqs(t)).some((r) => r.filters.some((f) => isPhotoRead(f) && f.authors.includes(c.pk))), "足した人の写真つき投稿を読まない", 15_000);
+  await sleep(1500);
+  const again = (await photoReqs(t)).filter((r) => r.filters.some((f) => isPhotoRead(f) && f.authors.includes(a.pk)));
+  if (again.length > 0) throw new Error("フォローを足しただけで、前からフォローしている人の 24 時間ぶんを読み直した");
+  return page;
 });
 
 test("Amethyst・リレー通信：通知・キーワード通知・反応の数は、DM 用リレーに問い合わせない", async () => {
@@ -9322,7 +9966,14 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
   }
   const page = await open(me);
   await page.goto(`${BASE}/thread/${root.id}`);
-  await until(() => visible(page, "続く返信 12 段目"), "12 段目の返信が出ない", 15_000);
+  // 投稿のカードが大きくなったので（もちもち、10-77）、12 段は 1 画面に収まらない。下へ読み進めながら待つ
+  const scrollThread = async (dy) => {
+    await page.mouse.move(195, 500);
+    await page.mouse.wheel(0, dy);
+    await sleep(150);
+  };
+  await until(() => visible(page, "続く返信 1 段目"), "スレッドが出ない", 15_000);
+  await until(async () => (await visible(page, "続く返信 12 段目")) || (await scrollThread(600), false), "12 段目の返信が出ない", 15_000);
   // 1 段目の下には 11 件、2 段目の下には 10 件
   for (const n of [11, 10, 1])
     await until(async () => (await page.getByRole("button", { name: `返信 ${n} 件をたたむ`, exact: true }).count()) > 0, `「返信 ${n} 件をたたむ」が出ない（数え方が合わない）`);
@@ -9335,13 +9986,14 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
     return [...row.children].filter((ch) => getComputedStyle(ch).position === "absolute" && ch.getBoundingClientRect().width <= 3 && ch.getBoundingClientRect().height > 20).length;
   });
   if (lines !== 6) throw new Error(`12 段目の左の線が 6 本でない（${lines} 本）`);
+  await scrollThread(-20_000);
   await page.getByRole("button", { name: "返信 10 件をたたむ", exact: true }).first().click();
   await page.mouse.move(2, 420);
   await until(async () => !(await visible(page, "続く返信 12 段目")), "2 段目をたたんでも、いちばん深い返信が隠れない");
   if (await visible(page, "続く返信 3 段目")) throw new Error("2 段目をたたんでも、すぐ下の返信が隠れない");
   if (!(await visible(page, "続く返信 2 段目"))) throw new Error("たたんだ返信そのものまで隠れた");
   await page.getByRole("button", { name: "10 件の返信を開く", exact: true }).first().click();
-  await until(() => visible(page, "続く返信 12 段目"), "「＋10 件の返信」で開かない");
+  await until(async () => (await visible(page, "続く返信 12 段目")) || (await scrollThread(600), false), "「＋10 件の返信」で開かない");
 
   // 写真 6 枚の投稿：全画面では、見ているページと前後 1 枚にだけ画像を置く（ほかは空き。めくると置き換わる）
   const files = ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon-48.png"];
