@@ -1642,7 +1642,7 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
 
   // ボタンは押しているあいだ沈み、離すとばねで元の大きさに戻る（押せる範囲は沈まない）
   await goInApp(page, "/settings?section=look");
-  const button = page.getByRole("button", { name: "ライト", exact: true }).filter({ visible: true }).first();
+  const button = page.getByRole("radio", { name: "テーマ：ライト", exact: true }).filter({ visible: true }).first();
   await button.waitFor();
   const scaleOf = () => button.evaluate((el) => new DOMMatrix(getComputedStyle(el.firstElementChild).transform).a);
   const box = await button.boundingBox();
@@ -3739,9 +3739,9 @@ test("見た目：けむりの輪がオレンジで描かれ、設定で色・�
   const first = await ring();
   if (!(first.r > 20) || !first.stops.includes("#ff7a2f")) throw new Error(`けむりの輪がオレンジで描かれていない：${JSON.stringify(first)}`);
   if (!(first.avatar > 30 && first.avatar <= 60)) throw new Error(`けむりのアイコンの大きさがおかしい：${JSON.stringify(first)}`);
-  // 設定 → 見た目 → 投稿の見た目 で、アクセントの色・太い輪に
+  // 設定 → 見た目 → 色と投稿の見た目 で、アクセントの色・太い輪に
   await page.goto(`${BASE}/settings?section=look`);
-  await page.getByLabel(/^投稿の見た目/).click();
+  await page.getByLabel(/^色と投稿の見た目/).click();
   await page.getByRole("radio", { name: "輪の色：アクセントの色", exact: true }).click();
   await page.getByRole("radio", { name: "太さ：太い", exact: true }).click();
   await page.goto(BASE);
@@ -3806,10 +3806,10 @@ test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポ�
   await until(() => visible(page, /つの丘を渡ってきた/), "初めのリポストがけむりのリレーになっていない", 15_000);
   await until(async () => (await page.getByLabel(/^♥ 1件/).count()) > 0, "押されたスタンプが出ない");
 
-  // 設定は一覧から：見た目 → 投稿の見た目。上に見本が出る
+  // 設定は一覧から：見た目 → 色と投稿の見た目。上に見本が出る
   await page.goto(`${BASE}/settings`);
   await page.getByLabel("見た目の設定").click();
-  await page.getByLabel(/^投稿の見た目/).click();
+  await page.getByLabel(/^色と投稿の見た目/).click();
   await until(() => page.getByLabel("投稿の見た目の見本").isVisible(), "見本が出ない");
   await until(() => visible(page, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
   if ((await page.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「もちもち」になっていない");
@@ -5528,7 +5528,8 @@ test("下のメニュー：5 つのタブ（マイページで自分のプロフ
   await page.goBack();
   await tab("メニュー").click();
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに機能の一覧が出ない");
-  if ((await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("メニューにまだ設定のボタンがある（マイページへ移したはず）");
+  // 設定はメニューのマス目にもある（2026-11-02 本人の依頼「設定の項目はメニューに入れるべき」。マイページの右上からも開ける）
+  if ((await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) === 0) throw new Error("メニューのマス目に設定がない");
   // 「DM」を長押しして、左へ 2 つ分動かして離す
   const box = await tab("DM").boundingBox();
   const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -9516,6 +9517,71 @@ test("Amethyst・細かい動き（書く）：設定の中を探すと、当た
   await box.fill("おやすみ");
   await page.getByRole("button", { name: "通知の出し方の設定" }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "押してもそのまとまりが開かない");
+  return page;
+});
+
+test("設定：メニューのマス目から開け、一覧はまとまりごとのカード（色の四角・いまの値・よく使うもの）。まとまりの画面は 1 行ずつの形で、スイッチを切り替えると残り、小さな iPhone の幅からはみ出さない", async () => {
+  const me = user("e2e-settings-ui-me");
+  await profile(me);
+  const page = await open(me, { width: 375, height: 667 });
+  // メニューのマス目の「設定」から開く
+  await goInApp(page, "/me");
+  const tile = page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).first();
+  await until(async () => (await tile.count()) > 0, "メニューのマス目に設定がない", 15_000);
+  await tile.click();
+  await until(() => page.getByLabel("設定をさがす").isVisible(), "メニューの設定を押しても、設定の一覧が開かない", 15_000);
+  // まとまりごとのカード（見出しつき）・いちばん上のアカウント・よく使うもの
+  for (const id of ["look", "notify", "safety", "money", "relay", "other"])
+    if ((await page.getByTestId(`settings-group-${id}`).count()) === 0) throw new Error(`設定の一覧に、まとまり「${id}」のカードがない`);
+  for (const title of ["見た目と操作", "通知", "安全とプライバシー", "リレーとサーバー"]) if (!(await visible(page, title))) throw new Error(`まとまりの見出し「${title}」がない`);
+  await until(async () => (await page.getByRole("button", { name: /^アカウント：e2e-settings-ui-me/ }).filter({ visible: true }).count()) > 0, "いちばん上にいまのアカウントのカードがない");
+  for (const label of ["見た目", "通知", "ミュート", "リレー"])
+    if ((await page.getByRole("button", { name: `${label}（よく使う設定）`, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`よく使う設定に「${label}」がない`);
+  // 行の右にいまの値（見た目はテーマ、プライバシーロックはオフ）。一覧には説明を並べない
+  const lookRow = page.getByRole("button", { name: "見た目の設定", exact: true });
+  if (!/端末に合わせる|ライト|ダーク/.test(await lookRow.innerText())) throw new Error(`見た目の行に、いまのテーマが出ない（${await lookRow.innerText()}）`);
+  if (await visible(page, "テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ")) throw new Error("一覧に長い説明を並べている");
+  // どの行も画面の幅に収まる
+  const over = await page.evaluate(() => [...document.querySelectorAll('[role="button"][aria-label$="の設定"], [role="button"][aria-label$="（よく使う設定）"]')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect().right).filter((r) => r > 375.5));
+  if (over.length > 0) throw new Error(`設定の一覧に、画面の幅からはみ出すものがある（右端 ${Math.round(Math.max(...over))}）`);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "settings-home.png") });
+
+  // まとまりの画面：小さな見出しのカードに 1 行ずつ。スイッチを切り替えると残る
+  await page.getByRole("button", { name: "タイムラインと表示の設定", exact: true }).click();
+  const sw = page.getByRole("switch", { name: "画像を押すまで読まない" });
+  await sw.waitFor({ timeout: 10_000 });
+  for (const title of ["タイムライン", "通信を減らす", "相手に知らせること"]) if (!(await visible(page, title))) throw new Error(`まとまりの画面に、小さな見出し「${title}」がない`);
+  if ((await sw.getAttribute("aria-checked")) !== "false") throw new Error("初めは「画像を押すまで読まない」がオフでない");
+  await sw.click();
+  await until(async () => (await sw.getAttribute("aria-checked")) === "true", "スイッチを押しても切り替わらない");
+  await until(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.imagesOnTap)) === true, "切り替えた設定が保存されない");
+  const box = await sw.boundingBox();
+  if (box.x + box.width > 375 - 12) throw new Error(`スイッチの行が画面の端に寄りすぎている・はみ出している（右端 ${Math.round(box.x + box.width)}）`);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "settings-display.png") });
+
+  // 少ない選びものは横いっぱいの切り替え（テーマ）。選ぶと残る
+  await goInApp(page, "/settings?section=look");
+  const dark = page.getByRole("radio", { name: "テーマ：ダーク", exact: true });
+  await dark.waitFor({ timeout: 10_000 });
+  await dark.click();
+  await until(async () => (await dark.getAttribute("aria-checked")) === "true", "テーマの切り替えを押しても選ばれない");
+  await until(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.themeMode)) === "dark", "選んだテーマが保存されない");
+  // 色と投稿の見た目は、別の画面へ
+  if ((await page.getByLabel(/^色と投稿の見た目（いまは /).count()) === 0) throw new Error("見た目の設定に「色と投稿の見た目」の行がない");
+  if ((await page.getByRole("radio", { name: /^アクセントの色：/ }).filter({ visible: true }).count()) > 0) throw new Error("見た目の設定に、アクセントの色がまだ並んでいる（色と投稿の見た目の画面へ移した）");
+
+  // よく使う設定の「通知」から、通知の出し方へ
+  await goInApp(page, "/settings");
+  await page.getByRole("button", { name: "通知（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "よく使う設定の「通知」で、通知の出し方が開かない");
+
+  // パソコンの左のメニュー：上の並びに設定があるので、「もっと見る」に重ねて出さない
+  const wide = await open(me, { width: 1280, height: 860 });
+  await wide.getByRole("button", { name: "もっと見る" }).click();
+  await until(async () => (await wide.getByRole("link", { name: "記事", exact: true }).count()) > 0, "「もっと見る」が開かない");
+  const settingsLinks = await wide.getByRole("link", { name: "設定", exact: true }).count();
+  if (settingsLinks !== 1) throw new Error(`パソコンの左のメニューに「設定」が ${settingsLinks} つある`);
+  await wide.close();
   return page;
 });
 

@@ -1,8 +1,7 @@
 // 設定 → ウォレット（NWC）に足すもの：ワンタップでつなぐ（NWC-07）・最近の出入り（list_transactions）
 import { useEffect, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, View } from "react-native";
 
-import { Button } from "@/components/Button";
 import { Loading } from "@/components/Cursor";
 import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
@@ -11,6 +10,7 @@ import { feedback } from "@/lib/feedback";
 import { formatNumber, relativeTime } from "@/lib/format";
 import { startNwcPairing } from "@/nostr/nwcPairing";
 import { canListTransactions, listWalletTransactions, useWallet, type WalletTx } from "@/nostr/wallet";
+import { Block, Card, Row, RowLine } from "./parts";
 
 /**
  * ウォレットのアプリを開いてつなぐ（Alby Go・Primal など、NWC のつなぎ方に対応したもの）。
@@ -31,14 +31,15 @@ export function WalletPairButton() {
       );
   };
   return (
-    <View className="gap-[6px]">
-      <View className="flex-row">
-        <Button icon="zap" variant="primary" label={busy ? "開いています…" : "ウォレットのアプリでつなぐ"} disabled={busy} onPress={() => void pair()} />
-      </View>
-      <Txt tone="sub" className="text-[12px] leading-[18px]">
-        ウォレットのアプリが開きます。つなぐと Noroshi に戻ってきます。または、接続文字列を下に貼り付けます
-      </Txt>
-    </View>
+    <Row
+      icon="zap"
+      iconColor="#f7931a"
+      bold
+      label={busy ? "開いています…" : "ウォレットのアプリでつなぐ"}
+      hint="Alby Go・Primal などが開き、つなぐと戻ってきます。または下に接続文字列を貼り付けます"
+      disabled={busy}
+      onPress={() => void pair()}
+    />
   );
 }
 
@@ -49,17 +50,18 @@ function TxRow({ tx }: { tx: WalletTx }) {
     <View
       accessible
       accessibilityLabel={`${label}${tx.pending ? "（処理中）" : ""}${tx.note ? `。${tx.note}` : ""}`}
-      className="flex-row items-center gap-[10px] border-t border-line py-[8px]"
+      className="min-h-[52px] flex-row items-center gap-[12px] px-[16px] py-[9px]"
     >
+      <RowLine inset={58} />
       <View className={`h-[30px] w-[30px] items-center justify-center rounded-full ${incoming ? "bg-soft" : "bg-chip"}`}>
         <Icon name={incoming ? "zap-filled" : "send"} size={15} tone={incoming ? "accent" : "sub"} />
       </View>
-      <View className="flex-1 gap-[1px]">
-        <Txt className="text-[13.5px] font-bold" numberOfLines={1}>
+      <View className="min-w-0 flex-1 gap-[1px]">
+        <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
           {label}
           {tx.pending ? <Txt tone="sub" className="text-[12px]">（処理中）</Txt> : null}
         </Txt>
-        <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
           {[relativeTime(tx.at), tx.fee ? `手数料 ${formatNumber(tx.fee)} sats` : "", tx.note ?? ""].filter(Boolean).join(" · ")}
         </Txt>
       </View>
@@ -67,7 +69,7 @@ function TxRow({ tx }: { tx: WalletTx }) {
   );
 }
 
-/** 最近の出入り。ウォレットが list_transactions に答えると言っているときだけ出す */
+/** 最近の出入り（設定のカード）。ウォレットが list_transactions に答えると言っているときだけ出す */
 export function WalletHistory() {
   const wallet = useWallet();
   const can = wallet.status === "ready" && canListTransactions(wallet.methods);
@@ -98,40 +100,34 @@ export function WalletHistory() {
   }, [can, round]);
   if (!can) return null;
   return (
-    <View className="gap-[2px] pt-[6px]">
-      <View className="flex-row items-center justify-between pb-[4px]">
-        <Txt className="text-[13px] font-bold">最近の出入り</Txt>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="最近の出入りを読み込み直す"
-          hitSlop={10}
-          disabled={loading}
-          onPress={() => {
-            feedback.tap();
-            setLoading(true);
-            setRound((n) => n + 1);
-          }}
-          className="h-[28px] flex-row items-center gap-[4px] rounded-full bg-chip px-[10px]"
-        >
-          <Icon name="repost" size={13} tone="sub" />
-          <Txt tone="sub" className="text-[11.5px]">
-            読み込み直す
-          </Txt>
-        </Pressable>
-      </View>
+    <Card title="最近の出入り">
+      <Row
+        icon="repost"
+        label="読み込み直す"
+        chevron={false}
+        accessibilityLabel="最近の出入りを読み込み直す"
+        disabled={loading}
+        onPress={() => {
+          feedback.tap();
+          setLoading(true);
+          setRound((n) => n + 1);
+        }}
+      />
       {error ? (
-        <Txt tone="hot" className="text-[12px] leading-[18px]">
-          {`読み込めませんでした：${error}`}
-        </Txt>
+        <Block>
+          <Txt tone="hot" className="text-[12.5px] leading-[18px]">
+            {`読み込めませんでした：${error}`}
+          </Txt>
+        </Block>
       ) : txs === null ? (
-        <Loading />
+        <Block>
+          <Loading />
+        </Block>
       ) : txs.length === 0 ? (
-        <Txt tone="sub" className="text-[12px]">
-          まだ出入りはありません
-        </Txt>
+        <Row label="まだ出入りはありません" tone="sub" />
       ) : (
         txs.map((tx) => <TxRow key={tx.id} tx={tx} />)
       )}
-    </View>
+    </Card>
   );
 }
