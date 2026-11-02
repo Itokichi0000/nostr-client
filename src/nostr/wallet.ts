@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
 import { cleanName } from "@/lib/format";
-import { markReacted } from "@/lib/reactionFx";
+import { markReacted, markZapped } from "@/lib/reactionFx";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
@@ -456,6 +456,8 @@ async function zapOnce(
   onStep?.("done");
   if ("kind" in target) {
     markReacted(target.id);
+    // 払えたので、⚡ のボタンから「+21」を浮かべる
+    markZapped(target.id, sats);
     // 名前を出さない Zap の受領は、使い捨ての鍵が送ったことになり「自分の Zap」と照らし合わせられない。
     // 先に足すと、あとで届く受領と二重に数えるので、受領が届くのを待つ
     if (!opts?.anon) bumpZapStats(target.id, sats);

@@ -32,6 +32,34 @@ export function useSquish(to: number = MOTION.press) {
   return { style: style as unknown as StyleProp<ViewStyle>, onPressIn, onPressOut };
 }
 
+/**
+ * 長押しの「のぞき見」：押しているあいだ、ゆっくり沈み続け（長押しが決まるころに沈みきる）、メニューが開くとぽんと戻る
+ * （iPhone の長押しメニューと同じ手ざわり）。すぐ離したとき（ふつうに押した）は、少しだけ沈んでばねで戻る。
+ * 返す onPressIn・onPressOut・onLongPress を Pressable から呼び、style を SquishView に付ける
+ */
+export function usePeek(to: number = MOTION.peek) {
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+  const [style] = useState(() => ({ transform: [{ scale }] }));
+  const onPressIn = useCallback(() => {
+    if (reduced) return;
+    scale.stopAnimation();
+    Animated.timing(scale, { toValue: to, duration: MOTION.peekMs, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [reduced, scale, to]);
+  const onPressOut = useCallback(() => {
+    if (reduced) return;
+    scale.stopAnimation();
+    Animated.spring(scale, { toValue: 1, ...SPRING.release, useNativeDriver: true }).start();
+  }, [reduced, scale]);
+  // 長押しが決まった：持ち上げるように、少し弾んで戻る
+  const onLongPress = useCallback(() => {
+    if (reduced) return;
+    scale.stopAnimation();
+    Animated.spring(scale, { toValue: 1, ...SPRING.lift, useNativeDriver: true }).start();
+  }, [reduced, scale]);
+  return { style: style as unknown as StyleProp<ViewStyle>, onPressIn, onPressOut, onLongPress };
+}
+
 /** useSquish の style を付けて沈ませる入れもの */
 export function SquishView({ style, children }: { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
   return <Animated.View style={style as Animated.WithAnimatedValue<StyleProp<ViewStyle>>}>{children}</Animated.View>;

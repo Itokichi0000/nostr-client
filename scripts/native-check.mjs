@@ -6,7 +6,7 @@
 //    src/lib/pressableStyleFix.native.ts を、アプリと同じ順で読む。NativeWind を上げたら通す。
 //    `--without-fix` を付けると直しを読まずに確かめる（直す前の形で失敗することを見る）
 // 2. iPhone・Android の JavaScript にない・違う動きをするもの（new URL・AbortSignal.timeout・redirect: "error"）を src で使っていないか。
-//    一覧の行の押す動き（pressFx.tsx）が、部品ごとの Reanimated になっていないか。
+//    一覧の行の押す動き（pressFx.tsx）・1 回きりの演出（Flair.tsx・Enter.tsx）が、部品ごとの Reanimated になっていないか。
 //    URL を読むところ（urlParts.ts・relayUrl.ts）は、React Native の URL のまねを置いた上で、ブラウザの URL と同じ答えになるかを見る
 import assert from "assert";
 import fs from "fs";
@@ -150,6 +150,17 @@ check("一覧の行の押す動き（pressFx.tsx）は Reanimated の部品ご�
   const { code } = sourceFiles().find((f) => f.file === "src/components/pressFx.tsx");
   assert.ok(!/useAnimatedStyle|useSharedValue|Animated\.View[^]*from "react-native-reanimated"/.test(code), "pressFx.tsx が Reanimated の動きを使っている");
   assert.ok(/useNativeDriver: true/.test(code), "pressFx.tsx が画面の側で動かしていない（useNativeDriver）");
+});
+
+// 一覧の行・いつも見えている部品に置く 1 回きりの演出（Flair・Enter）も、iPhone・Android は React Native の Animated で動かす。
+// useNativeDriver の interpolate は easing を受け付けない（iPhone で「native animated module では使えない」と落ちる）
+check("1 回きりの演出（Flair.tsx・Enter.tsx）は Reanimated を使わず、画面の側で動かす（interpolate に easing を渡さない）", () => {
+  for (const name of ["src/components/Flair.tsx", "src/components/Enter.tsx"]) {
+    const { code } = sourceFiles().find((f) => f.file === name);
+    assert.ok(!/useAnimatedStyle|useSharedValue|withSpring|withTiming/.test(code), `${name} が Reanimated の動きを使っている`);
+    assert.ok(/useNativeDriver: true/.test(code), `${name} が画面の側で動かしていない（useNativeDriver）`);
+    assert.ok(!/interpolate\(\{[^}]*easing/.test(code), `${name} が interpolate に easing を渡している`);
+  }
 });
 
 // src の .ts を読めるようにする（@/ は src/。React Native の URL のまねを置いてから読む）

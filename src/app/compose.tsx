@@ -57,6 +57,7 @@ import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUse
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
+import { CharRing } from "@/components/compose/CharRing";
 import {
   deleteNote,
   publishNote,
@@ -1175,6 +1176,8 @@ export default function ComposeScreen() {
                 <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
                 <ToolButton icon="edit" label="お絵かき" active={drawing} onPress={() => setDrawing(true)} />
                 <View className="flex-1" />
+                {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
+                {chars > 0 ? <CharRing chars={chars} parts={threadCount} /> : null}
               <Button
                 label={
                   sendAt

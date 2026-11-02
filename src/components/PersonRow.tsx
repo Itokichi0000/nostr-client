@@ -10,6 +10,7 @@ import { displayName } from "@/lib/format";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { Avatar } from "./Avatar";
 import { Button } from "./Button";
+import { useRiseCount } from "./Flair";
 import { changeFollow } from "./followAction";
 import { useHandle } from "./note/NoteRow";
 import { RowPress } from "./motion";
@@ -24,13 +25,17 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
   const contacts = useNDKSessionEvent(NDKKind.Contacts);
   const profile = useProfileValue(pubkey);
   const [busy, setBusy] = useState(false);
-  if (!canSign || pubkey === me) return null;
   const following = follows.has(pubkey);
+  // 自分で押して、本当に「フォロー中」になったら（フォロー一覧がリレーに届いたら）、ボタンがぷにっと弾む
+  const [asked, setAsked] = useState(false);
+  const pops = useRiseCount(following && asked);
+  if (!canSign || pubkey === me) return null;
   const apply = async () => {
     setBusy(true);
     try {
       // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら「ブブッ」）
       feedback.pop(!following);
+      if (!following) setAsked(true);
       if (!(await changeFollow(contacts, pubkey, !following))) return;
       toast(following ? "フォローを外しました" : "フォローしました");
     } catch (e) {
@@ -54,6 +59,7 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
       icon={following ? "check" : "user-plus"}
       label={following ? "フォロー中" : "フォロー"}
       variant={following ? "selected" : "outline"}
+      celebrate={pops}
       disabled={busy}
       onPress={toggle}
     />

@@ -9,6 +9,7 @@ import { ACTION_COLORS, ACTION_PASTELS, type ActionKind, type ActionStyleId } fr
 import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Icon, type IconName } from "../icons/Icon";
+import { Kick, useRiseCount } from "../Flair";
 import { Bump } from "../motion";
 import { Txt } from "../Txt";
 // 細かい動き：数が変わったら、数の字がふわっと入れ替わる
@@ -63,7 +64,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
         className="h-[35px] flex-row items-center justify-center gap-[4px] rounded-full"
         style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 11 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
       >
-        <Bump on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.4} />}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.4} />}</Pop>
         {count ? <Count text={count} color={fg} size={13} /> : null}
       </View>
     );
@@ -80,7 +81,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           backgroundColor: strong ? color : kind === "more" ? colors.chip : withAlpha(color, (light ? 0.12 : 0.2) + (lit ? 0.1 : 0)),
         }}
       >
-        <Bump on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.2} />}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.2} />}</Pop>
         {count ? <Count text={count} color={fg} /> : null}
       </View>
     );
@@ -93,7 +94,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
         className="h-[32px] flex-row items-center gap-[3px] rounded-full px-[4px]"
         style={{ backgroundColor: lit ? withAlpha(color, 0.12) : "transparent" }}
       >
-        <Bump on={bump}>{glyph ?? (kind === "more" ? <Icon name="more" size={20} color={c} /> : <SmileyIcon kind={kind} color={c} active={strong} />)}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? (kind === "more" ? <Icon name="more" size={20} color={c} /> : <SmileyIcon kind={kind} color={c} active={strong} />)}</Pop>
         {count ? <Count text={count} color={c} /> : null}
       </View>
     );
@@ -114,7 +115,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           transform: [{ rotate: `${TILT[kind]}deg` }],
         }}
       >
-        <Bump on={bump}>{glyph ?? <Icon name={icon} size={15} color={colors.fg} weight={2.3} />}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={colors.fg} weight={2.3} />}</Pop>
         {count ? <Count text={count} color={colors.fg} /> : null}
       </View>
     );
@@ -133,7 +134,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
             fill={strong ? color : kind === "more" ? colors.chip : withAlpha(color, (light ? 0.13 : 0.22) + (lit ? 0.1 : 0))}
           />
         </Svg>
-        <Bump on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.2} />}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.2} />}</Pop>
         {count ? <Count text={count} color={fg} /> : null}
         {strong ? (
           <Svg width={16} height={14} viewBox="0 0 16 14" style={{ position: "absolute", top: -9, right: 0 }} pointerEvents="none">
@@ -156,7 +157,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
         className="h-[32px] min-w-[32px] items-center justify-center rounded-full px-[6px]"
         style={{ marginLeft: -7, backgroundColor: lit ? withAlpha(color, 0.13) : "transparent" }}
       >
-        <Bump on={bump}>{glyph ?? <Icon name={icon} size={18} color={c} weight={active ? 2.3 : 1.9} />}</Bump>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={18} color={c} weight={active ? 2.3 : 1.9} />}</Pop>
       </View>
       {count ? (
         <RollingCount value={count}>
@@ -167,6 +168,21 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
       ) : null}
     </View>
   );
+}
+
+/**
+ * 済んだ瞬間の動き：リポストはくるっと 1 回まわる（X のリポストと同じ）。ほかはぽんと弾む。
+ * どちらも動くあいだだけ動きの部品を置く（10-63 章）
+ */
+function Pop({ kind, on, children }: { kind: ActionKind; on: boolean; children: ReactNode }) {
+  const spins = useRiseCount(on && kind === "repost");
+  if (kind === "repost")
+    return (
+      <Kick fire={spins} kind="spin" swap>
+        {children}
+      </Kick>
+    );
+  return <Bump on={on}>{children}</Bump>;
 }
 
 function Count({ text, color, size }: { text: string; color: string; size?: number }) {
@@ -202,7 +218,7 @@ function Candy({ kind, icon, glyph, count, on, lit, bump }: { kind: ActionKind; 
           <Ellipse cx={12} cy={9} rx={5} ry={2.8} fill="#fff" opacity={0.75} transform="rotate(-28 12 9)" />
         </Svg>
         <View className="flex-1 items-center justify-center">
-          <Bump on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.3} />}</Bump>
+          <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.3} />}</Pop>
         </View>
       </View>
       {count ? (
