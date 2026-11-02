@@ -19,6 +19,7 @@ import { ndk } from "@/nostr/ndk";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
@@ -155,73 +156,75 @@ export default function ReactionsScreen() {
             );
           })}
         </View>
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          data={rows[tab]}
-          keyExtractor={(r) => r.key}
-          ItemSeparatorComponent={DashedLine}
-          getItemType={() => tab}
-          renderItem={({ item }) =>
-            item.event ? (
-              <NoteRow event={item.event} />
-            ) : (
-              <PersonRow
-                pubkey={item.pubkey}
-                sub={
-                  item.comment ? (
-                    <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-                      「{item.comment}」
-                    </Txt>
-                  ) : undefined
-                }
-                right={
-                  tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
-                    // カスタム絵文字は、押すと自分のスタンプに足せる
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.label} を自分のスタンプに足す`}
-                      hitSlop={8}
-                      onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
-                    >
-                      <ReactionGlyph label={item.label} url={item.url} size={20} />
-                    </Pressable>
-                  ) : tab === "like" && item.label ? (
-                    <ReactionGlyph label={item.label} url={item.url} size={20} />
-                  ) : tab === "zap" ? (
-                    <View className="flex-row items-center gap-[4px]">
-                      <Icon name="zap-filled" size={16} tone="accent" />
-                      <Txt
-                        round
-                        tone="accent"
-                        className="text-[24px]"
-                        style={{
-                          textShadowColor: colors.deep,
-                          textShadowOffset: { width: 2, height: 2 },
-                          textShadowRadius: 0,
-                        }}
-                      >
-                        {formatNumber(item.sats ?? 0)}
-                      </Txt>
-                    </View>
-                  ) : (
-                    <Icon name="repost" size={16} tone="sub" />
-                  )
-                }
-              />
-            )
-          }
-          ListEmptyComponent={
-            <View className="p-[12px]">
-              {eose ? (
-                <Txt tone="sub" className="text-[12px]">
-                  まだありません
-                </Txt>
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            data={rows[tab]}
+            keyExtractor={(r) => r.key}
+            ItemSeparatorComponent={DashedLine}
+            getItemType={() => tab}
+            renderItem={({ item }) =>
+              item.event ? (
+                <NoteRow event={item.event} />
               ) : (
-                <Loading />
-              )}
-            </View>
-          }
-        />
+                <PersonRow
+                  pubkey={item.pubkey}
+                  sub={
+                    item.comment ? (
+                      <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
+                        「{item.comment}」
+                      </Txt>
+                    ) : undefined
+                  }
+                  right={
+                    tab === "like" && item.label && item.url && /^:[A-Za-z0-9_-]{1,64}:$/.test(item.label) ? (
+                      // カスタム絵文字は、押すと自分のスタンプに足せる
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.label} を自分のスタンプに足す`}
+                        hitSlop={8}
+                        onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
+                      >
+                        <ReactionGlyph label={item.label} url={item.url} size={20} />
+                      </Pressable>
+                    ) : tab === "like" && item.label ? (
+                      <ReactionGlyph label={item.label} url={item.url} size={20} />
+                    ) : tab === "zap" ? (
+                      <View className="flex-row items-center gap-[4px]">
+                        <Icon name="zap-filled" size={16} tone="accent" />
+                        <Txt
+                          round
+                          tone="accent"
+                          className="text-[24px]"
+                          style={{
+                            textShadowColor: colors.deep,
+                            textShadowOffset: { width: 2, height: 2 },
+                            textShadowRadius: 0,
+                          }}
+                        >
+                          {formatNumber(item.sats ?? 0)}
+                        </Txt>
+                      </View>
+                    ) : (
+                      <Icon name="repost" size={16} tone="sub" />
+                    )
+                  }
+                />
+              )
+            }
+            ListEmptyComponent={
+              <View className="p-[12px]">
+                {eose ? (
+                  <Txt tone="sub" className="text-[12px]">
+                    まだありません
+                  </Txt>
+                ) : (
+                  <Loading />
+                )}
+              </View>
+            }
+          />
+        </ListGuard>
       </Window>
     </ScreenFrame>
   );

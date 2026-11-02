@@ -288,23 +288,60 @@ export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner"
   return n === 0 && useConvPrefs.getState().unread.includes(peer) ? 1 : n;
 }
 
+/** 会話ごとに数えたもの（会話の配列ごとに覚える。配列は書き換えずに作り直すので、同じ配列なら中身も同じ） */
+type PeerFacts = { owner: string | null; lastMine: number; mine: boolean; read: number; n: number };
+const peerFacts = new WeakMap<DmMessage[], PeerFacts>();
+const NO_MESSAGES: DmMessage[] = [];
+
+/**
+ * 未読数（unreadCount と同じ数え方）と、自分が送ったことがあるか。DM の置き場が変わるたびに（復号している
+ * あいだは 150 ミリ秒ごと）全部の会話のメッセージを数え直さないよう、変わった会話の分だけ数える
+ */
+export function peerUnread(state: Pick<DmState, "byPeer" | "lastRead" | "owner">, peer: string): { n: number; mine: boolean } {
+  const list = state.byPeer[peer] ?? NO_MESSAGES;
+  let f = peerFacts.get(list);
+  if (!f || f.owner !== state.owner) {
+    let lastMine = 0;
+    let mine = false;
+    for (const m of list) {
+      if (m.sender !== state.owner) continue;
+      mine = true;
+      if (m.createdAt > lastMine) lastMine = m.createdAt;
+    }
+    f = { owner: state.owner, lastMine, mine, read: -1, n: 0 };
+    peerFacts.set(list, f);
+  }
+  const read = Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, f.lastMine);
+  if (f.read !== read) {
+    // 古い順に並んでいるので、新しい方から、読んだところまで数える
+    let n = 0;
+    for (let i = list.length - 1; i >= 0 && list[i].createdAt > read; i--) if (list[i].sender !== state.owner && !isQuiet(list[i])) n++;
+    f.read = read;
+    f.n = n;
+  }
+  // 「未読にする」を押した会話は、読んでいても 1 と数える
+  return { n: f.n === 0 && useConvPrefs.getState().unread.includes(peer) ? 1 : f.n, mine: f.mine };
+}
+
 /** 未読の合計（ミュートした人は一覧に出ず開けないので数えない） */
 export function useUnreadTotal(): number {
   const muted = useMutedPubkeys();
   const isRequest = useDmRequestCheck();
   // 通知を切った会話・非表示にした会話は数えない（「未読にする」の印が変わったときも数え直す）
   const conv = useConvPrefs();
-  return useDmStore((s) =>
-    Object.keys(s.byPeer).reduce((n, peer) => {
-      if (muted.has(peer) || conv.muted.includes(peer)) return n;
+  return useDmStore((s) => {
+    let total = 0;
+    for (const peer in s.byPeer) {
+      if (muted.has(peer) || conv.muted.includes(peer)) continue;
       const latest = s.byPeer[peer]?.at(-1)?.createdAt ?? 0;
-      if ((conv.hidden[peer] ?? -1) >= latest) return n;
-      const u = unreadCount(s, peer);
+      if ((conv.hidden[peer] ?? -1) >= latest) continue;
+      const u = peerUnread(s, peer);
       // 知らない人からの DM（リクエスト）は数えない
-      if (u === 0 || isRequest(peer, !!s.owner && (s.byPeer[peer] ?? []).some((m) => m.sender === s.owner))) return n;
-      return n + u;
-    }, 0),
-  );
+      if (u.n === 0 || isRequest(peer, !!s.owner && u.mine)) continue;
+      total += u.n;
+    }
+    return total;
+  });
 }
 
 // ─── 受信 ─────────────────────────────────────────────

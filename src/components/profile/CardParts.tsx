@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
-import { useNow } from "@/lib/clock";
+import { useMinuteNow } from "@/lib/clock";
 import { formatNumber } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
 import { useDiary } from "@/nostr/diary";
@@ -161,7 +161,8 @@ const CELL_GAP = 3;
 /** 7 のろしの記録：この 20 週ほどの投稿をマス目で（濃いほどたくさん投稿した日） */
 export function NoroshiRecord({ pubkey }: { pubkey: string }) {
   const { colors } = useTheme();
-  const now = useNow();
+  // 分にそろえた「いま」（描くたびにマス目を作り直さない）
+  const now = useMinuteNow();
   // 名刺の分は短く・少なく取る（開くたびに 1 年ぶんを取りに行かない）
   const { counts, loading } = useDiary(pubkey, RECORD_WEEKS * 7, 3);
   const weeks = useMemo(() => buildGrid(counts, now, RECORD_WEEKS), [counts, now]);

@@ -18,10 +18,14 @@ export const MANGA_STAMP_IDS = ["moji_gogogo", "moji_doon", "moji_shiin", "moji_
 
 /** 草の生え方：1〜9 はちょろっと、10 から草原、100 から大草原 */
 export type KusaStage = { size: "sprout" | "field" | "wide"; word: string };
+// 段階ごとに同じものを返す（描くたびに新しいものを返すと、草の絵を毎回描き直していた）
+const WIDE: KusaStage = { size: "wide", word: "大草原" };
+const FIELD: KusaStage = { size: "field", word: "草原" };
+const SPROUT: KusaStage = { size: "sprout", word: "草" };
 export function kusaStage(n: number): KusaStage {
-  if (n >= 100) return { size: "wide", word: "大草原" };
-  if (n >= 10) return { size: "field", word: "草原" };
-  return { size: "sprout", word: "草" };
+  if (n >= 100) return WIDE;
+  if (n >= 10) return FIELD;
+  return SPROUT;
 }
 
 /** 取り消したときの知らせ（座布団は「座布団没収」） */

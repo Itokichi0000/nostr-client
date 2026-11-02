@@ -3057,6 +3057,32 @@ test("DM：ふつうのメッセージアプリと同じく、ダブルタップ
   return page;
 });
 
+test("DM：入力欄に打っているあいだ、吹き出しを描き直さない（前は 1 文字ごとに会話の吹き出しを全部描き直していた）", async () => {
+  const me = user("e2e-dmtype-me");
+  const friend = user("e2e-dmtype-friend");
+  await profile(friend);
+  for (let i = 0; i < 12; i++) {
+    await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 120 + i, content: `打つあいだのメッセージ ${i}`, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  }
+  const page = await open(me);
+  await page.goto(`${BASE}/dm/${friend.pk}`);
+  await until(() => visible(page, "打つあいだのメッセージ 11"), "届いた DM が出ない", 15_000);
+  // 読み込み・既読の印が落ち着いてから数える
+  await sleep(1500);
+  await page.evaluate(() => (window.__noroshiRenderTally = {}));
+  const typed = "こんにちは、元気ですか";
+  await page.getByLabel("メッセージ", { exact: true }).pressSequentially(typed, { delay: 40 });
+  const n = await page.evaluate(() => window.__noroshiRenderTally?.DmBubble ?? 0);
+  // 1 文字ごとに 12 個の吹き出しを描き直すと 100 回を超える。届いたものなどで 1 回描き直すくらいは許す
+  if (n > 12) throw new Error(`打っているあいだに吹き出しを ${n} 回描き直した（${typed.length} 文字）`);
+  if ((await page.getByLabel("メッセージ", { exact: true }).inputValue()) !== typed) throw new Error("打った文が入力欄に残っていない");
+  // 打った文は、そのまま送れる（入力欄も空になる）
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(async () => (await rumorsFor(friend, (r) => r.kind === 14 && r.content === typed)).length > 0, "打った文が相手に届かない", 15_000);
+  await until(async () => (await page.getByLabel("メッセージ", { exact: true }).inputValue()) === "", "送ったあと入力欄が空にならない");
+  return page;
+});
+
 test("DM：投稿を「DM で送る」で会話に送れ、届いた投稿・プロフィールは中身ごとカードで出る（X の DM 共有）", async () => {
   const me = user("e2e-dmshare-me");
   const friend = user("e2e-dmshare-friend");

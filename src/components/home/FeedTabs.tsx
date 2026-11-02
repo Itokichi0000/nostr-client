@@ -1,7 +1,7 @@
 // ホームのフィードの切り替え（Misskey のタブと同じ形）：アイコンと名前を横に並べ、選んでいるものの下に線。
 // 線は選んだタブへすべって動く。右端の ＋ でフィードを足す・並べ替える
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 
@@ -31,7 +31,7 @@ function iconOf(id: string): IconName {
 }
 
 /** タブの並び。homeFeeds が false のときは、ホームのフィードを足す ＋・長押しを出さない（ほかの画面で使うとき） */
-export function FeedTabs<T extends string>({
+function FeedTabsView<T extends string>({
   tabs,
   current,
   onSelect,
@@ -104,3 +104,6 @@ export function FeedTabs<T extends string>({
     </View>
   );
 }
+
+/** 渡すものが同じなら描き直さない（ホームの一覧の新着が届くたびに、上のタブまで描き直していた） */
+export const FeedTabs = memo(FeedTabsView) as typeof FeedTabsView;
