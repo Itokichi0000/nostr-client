@@ -12,6 +12,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { SAISEN_PRESETS, SaisenBox, SaisenThanks, SaisenToggle } from "@/components/zap/Saisen";
 import { ZapInvoices } from "@/components/zap/ZapInvoices";
+import { ZapSplitList } from "@/components/zap/ZapSplitList";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -24,6 +25,7 @@ import { usePrefs } from "@/lib/prefs";
 import { markReacted } from "@/lib/reactionFx";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
+import { verified } from "@/nostr/sigQueue";
 import { loadWallet, prefetchZap, requestZapInvoices, sendZap, useWallet, type ZapInvoice, type ZapStep } from "@/nostr/wallet";
 import { watchZapReceipts } from "@/nostr/zapWatch";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -82,6 +84,20 @@ export default function ZapSheet() {
   useEffect(() => {
     loadWallet();
   }, []);
+  // 投稿の署名を確かめる（受け取る人は投稿の中身で決まる。偽の投稿なら、受け取る人も偽物が決めたもの）。送るときにも確かめる
+  const [genuine, setGenuine] = useState<{ id: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    let alive = true;
+    void verified(note).then((ok) => {
+      if (alive) setGenuine({ id: note.id, ok });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [note]);
+  const checked = !!note && genuine?.id === note.id;
+  const forged = checked && !genuine?.ok;
   // 相手の LNURL を先に取りに行っておく（押してから待たないように）
   const lud16 = typeof profile?.lud16 === "string" ? profile.lud16 : null;
   useEffect(() => prefetchZap(lud16), [lud16]);
@@ -226,6 +242,13 @@ export default function ZapSheet() {
                 この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
               </Txt>
             ) : null}
+            {forged ? (
+              <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
+                この投稿の署名が確かめられません（偽の投稿かもしれません）。Zap は送れません
+              </Txt>
+            ) : null}
+            {/* Zap を分ける投稿は、だれにいくら払うかを先に見せる（署名を確かめてから） */}
+            {note && checked && !forged ? <ZapSplitList note={note} sats={sats || 0} /> : null}
 
             <View className="gap-[10px] px-[16px] py-[12px]">
               {/* お賽銭：賽銭箱の絵と、ご縁の金額の札 */}
