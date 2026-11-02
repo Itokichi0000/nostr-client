@@ -8,15 +8,17 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, type TextStyle, type ViewStyle } from "react-native";
 
 import { displayName } from "@/lib/format";
 import { justReacted } from "@/lib/reactionFx";
 import { ZABUTON_CONTENT } from "@/lib/zabuton";
 import { stampByShortcode } from "@/nostr/stamps";
-import type { ReactionStyleId } from "@/theme/postLook";
+import { COMIC_DARK, COMIC_YELLOW, comicInk, neonOf, SHU } from "@/theme/designThemes";
+import { FONT_MINCHO_BOLD, FONT_MONO } from "@/theme/fonts";
+import { isDesignId, type DesignId, type ReactionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
-import { mixColor } from "@/theme/themes";
+import { mixColor, withAlpha, type Theme } from "@/theme/themes";
 import { Avatar } from "../Avatar";
 import { Enter } from "../Enter";
 import { settledFor } from "./rollingDirection";
@@ -94,6 +96,7 @@ function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size:
 
 export function ReactionChips(props: Props) {
   if (props.items.length === 0) return null;
+  if (isDesignId(props.look)) return <DesignChips {...props} look={props.look} />;
   switch (props.look) {
     case "mochi":
       return <Mochis {...props} />;
@@ -364,6 +367,102 @@ function BigStamps({ items, eventId, onPress }: Props) {
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+// ─── くせのあるデザインの札（2026-11-02）。形は札の見た目だけが違い、押す動き・弾む動きはおもち札と同じ ───
+
+const MONO_BOLD: TextStyle = { fontFamily: FONT_MONO, fontWeight: "700" };
+const MINCHO_BOLD: TextStyle = { fontFamily: FONT_MINCHO_BOLD, fontWeight: "700" };
+
+/** デザインごとの札の形と数の字（自分が押したものかで変わる） */
+function designChip(look: DesignId, mine: boolean, theme: Theme): { box: ViewStyle; text: TextStyle; gap: number; times?: boolean } {
+  const { colors, light } = theme;
+  switch (look) {
+    case "window":
+      return {
+        gap: 6,
+        box: { height: 34, paddingHorizontal: 8, gap: 5, borderWidth: 2, borderColor: mine ? colors.accent : colors.line, backgroundColor: mine ? colors.soft : "transparent" },
+        text: { ...MONO_BOLD, fontSize: 12.5, color: mine ? colors.accent : colors.fg },
+      };
+    case "terminal":
+      return {
+        gap: 6,
+        times: true,
+        box: { height: 30, paddingHorizontal: 7, gap: 4, borderRadius: 3, backgroundColor: mine ? colors.accent : colors.chip },
+        text: { ...MONO_BOLD, fontSize: 12.5, color: mine ? colors.panel : colors.fg },
+      };
+    case "news":
+      return {
+        gap: 5,
+        box: { height: 30, paddingHorizontal: 7, gap: 4, borderWidth: mine ? 2 : 1, borderColor: mine ? colors.hot : colors.fg },
+        text: { ...MINCHO_BOLD, fontSize: 12.5, color: mine ? colors.hot : colors.fg },
+      };
+    case "washi": {
+      const shu = light ? SHU.light : SHU.dark;
+      return {
+        gap: 6,
+        box: { height: 32, paddingHorizontal: 8, gap: 5, borderRadius: 4, borderWidth: 1.5, borderColor: mine ? shu : withAlpha(colors.fg, 0.45), backgroundColor: mine ? withAlpha(shu, 0.1) : "transparent" },
+        text: { ...MINCHO_BOLD, fontSize: 12.5, color: mine ? shu : colors.fg },
+      };
+    }
+    case "neon": {
+      const n = mine ? neonOf("react", light) : neonOf("reply", light);
+      return {
+        gap: 7,
+        box: { height: 32, paddingHorizontal: 10, gap: 5, borderRadius: 16, borderWidth: 1.5, borderColor: n, backgroundColor: withAlpha(n, mine ? 0.2 : 0.06) },
+        text: { fontSize: 12.5, fontWeight: "700", color: mine ? n : colors.fg },
+      };
+    }
+    case "rpg":
+      return {
+        gap: 6,
+        box: { height: 32, paddingHorizontal: 8, gap: 5, borderRadius: 4, borderWidth: 2, borderColor: mine ? colors.accent : colors.fg, backgroundColor: colors.chip },
+        text: { ...MONO_BOLD, fontSize: 12.5, color: mine ? colors.accent : colors.fg },
+      };
+    default: {
+      const ink = comicInk(light);
+      return {
+        gap: 7,
+        box: {
+          height: 36,
+          paddingLeft: 8,
+          paddingRight: 11,
+          gap: 5,
+          borderRadius: 18,
+          borderWidth: 2,
+          borderRightWidth: 3,
+          borderBottomWidth: 3.5,
+          borderColor: ink,
+          backgroundColor: mine ? COMIC_YELLOW : colors.panel,
+        },
+        text: { fontSize: 13.5, fontWeight: "900", color: mine ? COMIC_DARK : colors.fg },
+      };
+    }
+  }
+}
+
+function DesignChips({ items, eventId, onPress, look }: Props & { look: DesignId }) {
+  const theme = useTheme();
+  const gap = designChip(look, false, theme).gap;
+  return (
+    <View className="flex-row flex-wrap" style={{ gap }}>
+      {items.map((it) => {
+        const chip = designChip(look, it.mine, theme);
+        return (
+          <PopIn key={it.label} eventId={eventId} label={it.label}>
+            <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+              <View className="flex-row items-center" style={chip.box}>
+                <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
+                <Txt maxFontSizeMultiplier={1.2} style={chip.text}>
+                  {chip.times ? `×${it.n}` : it.n}
+                </Txt>
+              </View>
+            </Squish>
+          </PopIn>
+        );
+      })}
     </View>
   );
 }

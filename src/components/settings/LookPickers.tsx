@@ -1,8 +1,9 @@
-// 投稿の見た目（並べ方・枠・ボタン・スタンプ・リポスト）と、けむりの輪を選ぶ部品。
-// 選ぶものが多いので、まず「組み合わせ」から選び、気になるところだけ 1 つずつ変える形にする。
+// 投稿の見た目（デザイン・色・並べ方・枠・ボタン・スタンプ・リポスト）と、けむりの輪を選ぶ部品。
+// 選ぶものが多いので、まず「デザイン」（組み合わせ）を絵で選び、色を選び、気になるところだけ「細かく選ぶ」で 1 つずつ変える形にする。
 // 1 つの選び方には名前の札だけを並べ、説明は選んでいるものの 1 行だけを出す（全部の説明を並べると長すぎて選べなかった）
 import { router } from "expo-router";
-import { Pressable, ScrollView, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View, type DimensionValue } from "react-native";
 
 import { Ringed, type RingKind } from "@/components/home/StoriesBar";
 import { Icon } from "@/components/icons/Icon";
@@ -12,6 +13,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import {
   ACTION_STYLES,
+  isDesignId,
   LOOK_PRESETS,
   POST_FRAMES,
   POST_LAYOUTS,
@@ -24,6 +26,9 @@ import {
   type PostLook,
   type StoryRingLook,
 } from "@/theme/postLook";
+import { useTheme } from "@/theme/ThemeProvider";
+import { ACCENTS, PALETTES, paletteModes, THEME_MODES, type AccentPref } from "@/theme/themes";
+import { LookThumb, PaletteThumb } from "./LookThumbs";
 
 /** 見本に使う人（色が分かれるように、決まった公開鍵を使う） */
 const SAMPLE_PEOPLE = ["0a".repeat(32), "13".repeat(32), "26".repeat(32)];
@@ -64,9 +69,9 @@ export function LookLink() {
         <Icon name="smile" size={18} tone="accent" />
       </View>
       <View className="flex-1 gap-[1px]">
-        <Txt className="text-[14.5px] font-bold">投稿の見た目</Txt>
+        <Txt className="text-[14.5px] font-bold">投稿の見た目と色</Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          並べ方・枠・ボタン・スタンプ・リポスト・Kemuri の輪（いまは {name}）
+          デザイン・色のテーマ・アクセントの色・Kemuri の輪（いまは {name}）
         </Txt>
       </View>
       <Icon name="chevron-right" size={18} tone="sub" />
@@ -138,72 +143,294 @@ function Choice<T extends string>({
   );
 }
 
-/** まとめて選ぶ組み合わせ（カードを横に並べる） */
-function Presets() {
-  const look = useCurrentLook();
-  const setLook = usePrefs((p) => p.setPostLook);
-  const custom = !LOOK_PRESETS.some((p) => sameLook(p.look, look));
+/** 画面の幅から、札を何列に並べるか（スマホは 2 列、広い画面は 3・4 列） */
+function useColumns(narrow: number, wide: number): DimensionValue {
+  const { width } = useWindowDimensions();
+  const n = width >= 900 ? wide : width >= 600 ? Math.max(narrow, wide - 1) : narrow;
+  return `${Math.floor(1000 / n - 15) / 10}%` as DimensionValue;
+}
+
+/** まとまりの見出し（デザイン・色・細かく選ぶ） */
+export function SectionHead({ title, hint, icon }: { title: string; hint?: string; icon?: "smile" | "sliders" | "eye" | "layers" | "flame" | "user" }) {
   return (
-    <View className="gap-[7px] py-[8px]">
-      <View className="flex-row items-baseline gap-[8px] px-[16px]">
-        <Txt className="text-[14px] font-bold">組み合わせ</Txt>
-        <Txt tone="sub" className="flex-1 text-[11.5px]" numberOfLines={1}>
-          {custom ? "いまは自分で組み合わせた形です" : "まずここから選び、気になるところだけ下で変えられます"}
+    <View className="gap-[2px] px-[16px] pb-[8px] pt-[14px]">
+      <View className="flex-row items-center gap-[7px]">
+        {icon ? <Icon name={icon} size={17} tone="accent" weight={2.2} /> : null}
+        <Txt round accessibilityRole="header" className="text-[16px]">
+          {title}
         </Txt>
       </View>
-      <ScrollView
-        scrollsToTop={false}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0, flexShrink: 0 }}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
-        accessibilityRole="radiogroup"
-        accessibilityLabel="組み合わせ"
-      >
-        {LOOK_PRESETS.map((p) => {
-          const on = sameLook(p.look, look);
-          return (
-            <Pressable
-              key={p.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-      aria-checked={on}
-              accessibilityLabel={`組み合わせ：${p.label}`}
-              onPress={() => {
-                if (!on) feedback.tap();
-                setLook(p.look);
-              }}
-              className={`w-[122px] gap-[2px] rounded-[14px] border-2 px-[11px] py-[9px] ${on ? "border-accent bg-soft" : "border-line bg-panel"}`}
-            >
-              <View className="flex-row items-center gap-[4px]">
-                <Txt tone={on ? "accent" : "fg"} className="text-[14px] font-bold" numberOfLines={1}>
-                  {p.label}
-                </Txt>
-                {on ? <Icon name="check" size={13} tone="accent" weight={3} /> : null}
-              </View>
-              <Txt tone="sub" className="text-[11px] leading-[15px]" numberOfLines={2}>
-                {p.hint}
-              </Txt>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {hint ? (
+        <Txt tone="sub" className="text-[12px] leading-[17px]">
+          {hint}
+        </Txt>
+      ) : null}
     </View>
   );
 }
 
-/** 投稿の見た目の選び方（組み合わせと、5 つの選び方） */
-export function PostLookChoices() {
-  const p = usePrefs();
+/** 絵の札（デザイン・色のテーマ）。選んでいるものはアクセントの色の枠と ✓ */
+function PictureCard({
+  on,
+  a11y,
+  width,
+  picture,
+  label,
+  hint,
+  badge,
+  onPress,
+}: {
+  on: boolean;
+  a11y: string;
+  width: DimensionValue;
+  picture: ReactNode;
+  label: string;
+  hint?: string;
+  badge?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      aria-checked={on}
+      accessibilityLabel={a11y}
+      onPress={() => {
+        if (!on) feedback.tap();
+        onPress();
+      }}
+      style={({ pressed }) => ({ width, opacity: pressed ? 0.8 : 1 })}
+    >
+      <View className={`gap-[6px] rounded-[16px] border-2 p-[5px] ${on ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+        {picture}
+        <View className="gap-[1px] px-[4px] pb-[3px]">
+          <View className="flex-row items-center gap-[4px]">
+            <Txt tone={on ? "accent" : "fg"} className="shrink text-[13.5px] font-bold" numberOfLines={1}>
+              {label}
+            </Txt>
+            {on ? <Icon name="check" size={13} tone="accent" weight={3} /> : null}
+            {badge ? (
+              <View className="ml-auto rounded-full bg-chip px-[6px]">
+                <Txt tone="sub" className="text-[10px] font-bold" maxFontSizeMultiplier={1.2}>
+                  {badge}
+                </Txt>
+              </View>
+            ) : null}
+          </View>
+          {hint ? (
+            <Txt tone="sub" className="text-[11px] leading-[15px]" numberOfLines={2}>
+              {hint}
+            </Txt>
+          ) : null}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+/** デザイン（組み合わせ）を絵で選ぶ。選ぶとそのデザインに合う色のテーマを、押せば合わせられる形で出す */
+export function LookGallery() {
+  const look = useCurrentLook();
+  const setLook = usePrefs((p) => p.setPostLook);
+  const palette = usePrefs((p) => p.palette);
+  const setPalette = usePrefs((p) => p.setPalette);
+  const width = useColumns(2, 4);
+  const current = LOOK_PRESETS.find((p) => sameLook(p.look, look));
+  const custom = !current;
+  const suggest = current?.palette && current.palette !== palette ? PALETTES.find((p) => p.id === current.palette) : undefined;
   return (
     <View>
-      <Presets />
-      <View className="mx-[16px] my-[4px] h-px bg-line" />
-      <Choice title="並べ方" list={POST_LAYOUTS} value={p.postLayout} onPick={p.setPostLayout} />
-      <Choice title="枠" list={POST_FRAMES} value={p.postFrame} onPick={p.setPostFrame} />
-      <Choice title="ボタン" list={ACTION_STYLES} value={p.actionStyle} onPick={p.setActionStyle} />
-      <Choice title="スタンプ" list={REACTION_STYLES} value={p.reactionStyle} onPick={p.setReactionStyle} />
-      <Choice title="リポスト" list={REPOST_STYLES} value={p.repostStyle} onPick={p.setRepostStyle} />
+      <SectionHead
+        title="デザイン"
+        icon="smile"
+        hint={custom ? "いまは自分で組み合わせた形です" : "まずここから選び、気になるところだけ下で変えられます"}
+      />
+      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="組み合わせ">
+        {LOOK_PRESETS.map((p) => (
+          <PictureCard
+            key={p.id}
+            on={sameLook(p.look, look)}
+            a11y={`組み合わせ：${p.label}`}
+            width={width}
+            picture={<LookThumb look={p.look} />}
+            label={p.label}
+            hint={p.hint}
+            badge={isDesignId(p.look.frame) ? "新" : undefined}
+            onPress={() => setLook(p.look)}
+          />
+        ))}
+      </View>
+      {suggest ? (
+        <View className="mx-[16px] mt-[10px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[9px]">
+          <Icon name="sliders" size={16} tone="accent" weight={2.2} />
+          <Txt className="flex-1 text-[12.5px] leading-[17px]">
+            このデザインには、色のテーマ「{suggest.label}」もよく合います
+          </Txt>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`色のテーマを「${suggest.label}」にする`}
+            onPress={() => {
+              feedback.tap();
+              setPalette(suggest.id);
+            }}
+            hitSlop={6}
+            className="rounded-full bg-accent px-[12px] py-[6px]"
+          >
+            <Txt tone="panel" className="text-[12.5px] font-bold">
+              合わせる
+            </Txt>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** 色：色のテーマ・明るさ・アクセントの色 */
+export function ColorChoices() {
+  const theme = useTheme();
+  const palette = usePrefs((p) => p.palette);
+  const mode = usePrefs((p) => p.themeMode);
+  const accent = usePrefs((p) => p.accent);
+  const setPalette = usePrefs((p) => p.setPalette);
+  const setMode = usePrefs((p) => p.setThemeMode);
+  const setAccent = usePrefs((p) => p.setAccent);
+  const width = useColumns(2, 4);
+  const current = PALETTES.find((p) => p.id === palette) ?? PALETTES[0];
+  const fixed = paletteModes(current);
+  const themeAccent = (theme.light ? current.light : current.dark)?.accent ?? theme.colors.accent;
+  const swatches: { id: AccentPref; label: string; color: string }[] = [
+    { id: "theme", label: "テーマの色", color: themeAccent },
+    ...ACCENTS.map((a) => ({ id: a.id as AccentPref, label: a.label, color: theme.light ? a.light.accent : a.dark.accent })),
+  ];
+  return (
+    <View>
+      <SectionHead title="色" icon="eye" hint="アプリ全体の色です。投稿の枠の中だけ決まった色のデザイン（ターミナルなど）もあります" />
+      <Txt className="px-[16px] pb-[7px] text-[14px] font-bold">色のテーマ</Txt>
+      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="色のテーマ">
+        {PALETTES.map((p) => {
+          const modes = paletteModes(p);
+          return (
+            <PictureCard
+              key={p.id}
+              on={p.id === palette}
+              a11y={`テーマ：${p.label}`}
+              width={width}
+              picture={<PaletteThumb palette={p} dark={!theme.light} />}
+              label={p.label}
+              hint={p.hint}
+              badge={modes === "both" ? "昼と夜" : modes === "dark" ? "夜だけ" : "昼だけ"}
+              onPress={() => setPalette(p.id)}
+            />
+          );
+        })}
+      </View>
+
+      <View className="gap-[7px] pt-[14px]">
+        <Txt className="px-[16px] text-[14px] font-bold">明るさ</Txt>
+        <View className="flex-row flex-wrap gap-[6px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="明るさ">
+          {THEME_MODES.map((m) => (
+            <Chip key={m.id} on={mode === m.id} label={m.label} a11y={`明るさ：${m.label}`} onPress={() => setMode(m.id)} />
+          ))}
+        </View>
+        <Txt tone="sub" className="px-[16px] text-[11.5px] leading-[16px]">
+          {fixed === "both"
+            ? "昼と夜があるテーマは、ここで明るさを選べます"
+            : `「${current.label}」はいつも${fixed === "dark" ? "暗い" : "明るい"}色です（明るさは、昼と夜があるテーマで使います）`}
+        </Txt>
+      </View>
+
+      <View className="gap-[8px] pt-[14px]">
+        <Txt className="px-[16px] text-[14px] font-bold">アクセントの色</Txt>
+        <View className="flex-row flex-wrap gap-x-[6px] gap-y-[10px] px-[12px]" accessibilityRole="radiogroup" accessibilityLabel="アクセントの色">
+          {swatches.map((a) => {
+            const on = accent === a.id;
+            return (
+              <Pressable
+                key={a.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                aria-checked={on}
+                accessibilityLabel={`アクセントの色：${a.label}`}
+                onPress={() => {
+                  if (!on) feedback.tap();
+                  setAccent(a.id);
+                }}
+                hitSlop={2}
+                className="w-[58px] items-center gap-[4px]"
+              >
+                <View
+                  className="h-[40px] w-[40px] items-center justify-center rounded-full"
+                  style={{ borderWidth: 3, borderColor: on ? theme.colors.fg : a.id === "theme" ? theme.colors.line : "transparent", borderStyle: a.id === "theme" && !on ? "dashed" : "solid" }}
+                >
+                  <View className="h-[30px] w-[30px] items-center justify-center rounded-full" style={{ backgroundColor: a.color }}>
+                    {on ? <Icon name="check" size={15} tone="panel" weight={3} /> : null}
+                  </View>
+                </View>
+                <Txt tone={on ? "fg" : "sub"} className="text-[11px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                  {a.label}
+                </Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Txt tone="sub" className="px-[16px] text-[11.5px] leading-[16px]">
+          ボタン・選んでいるもの・自分のリアクションの色。「テーマの色」は、色のテーマにもとからある色です
+        </Txt>
+      </View>
+    </View>
+  );
+}
+
+/** 細かく選ぶ：並べ方・枠・ボタン・スタンプ・リポストを 1 つずつ。初めはたたむ（自分で組み合わせているときは開く） */
+export function FineChoices() {
+  const p = usePrefs();
+  const look = useCurrentLook();
+  const custom = !LOOK_PRESETS.some((x) => sameLook(x.look, look));
+  const [open, setOpen] = useState(custom);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        accessibilityLabel="細かく選ぶ（並べ方・枠・ボタン・スタンプ・リポスト）"
+        onPress={() => {
+          feedback.tap();
+          setOpen((o) => !o);
+        }}
+        className="mx-[16px] mt-[14px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[11px]"
+        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+      >
+        <Icon name="sliders" size={17} tone="accent" weight={2.2} />
+        <View className="flex-1 gap-[1px]">
+          <Txt className="text-[14px] font-bold">細かく選ぶ</Txt>
+          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+            並べ方・枠・ボタン・スタンプ・リポストを 1 つずつ
+          </Txt>
+        </View>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={18} tone="sub" />
+      </Pressable>
+      {open ? (
+        <View className="pt-[4px]">
+          <Choice title="並べ方" list={POST_LAYOUTS} value={p.postLayout} onPick={p.setPostLayout} />
+          <Choice title="枠" list={POST_FRAMES} value={p.postFrame} onPick={p.setPostFrame} />
+          <Choice title="ボタン" list={ACTION_STYLES} value={p.actionStyle} onPick={p.setActionStyle} />
+          <Choice title="スタンプ" list={REACTION_STYLES} value={p.reactionStyle} onPick={p.setReactionStyle} />
+          <Choice title="リポスト" list={REPOST_STYLES} value={p.repostStyle} onPick={p.setRepostStyle} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** 投稿の見た目の選び方（デザイン・色・細かく選ぶ） */
+export function PostLookChoices() {
+  return (
+    <View>
+      <LookGallery />
+      <ColorChoices />
+      <FineChoices />
     </View>
   );
 }

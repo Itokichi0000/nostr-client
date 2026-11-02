@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
-import type { AccentId, ThemeMode } from "@/theme/themes";
+import { isAccentPref, isPaletteId, isThemeMode, type AccentPref, type PaletteId, type ThemeMode } from "@/theme/themes";
 import {
   cleanStoryRingLook,
   DEFAULT_ACTION_STYLE,
@@ -57,9 +57,13 @@ export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repo
 type Prefs = {
   /** 見た目：端末に合わせる・ライト・ダーク */
   themeMode: ThemeMode;
-  /** アクセントの色（炎のオレンジ・Misskey の黄緑など） */
-  accent: AccentId;
-  setAccent: (accent: AccentId) => void;
+  /** アクセントの色（炎のオレンジ・Misskey の黄緑など）。"theme" は色のテーマにもとからある色 */
+  accent: AccentPref;
+  setAccent: (accent: AccentPref) => void;
+  /** 色のテーマ（アプリ全体の色。いつもの・Genesis・和紙と墨など。theme/themes.ts の PALETTES） */
+  palette: PaletteId;
+  /** 色のテーマを選ぶ。アクセントの色は、そのテーマのもとの色に戻す（選んだテーマの色で見えるように） */
+  setPalette: (palette: PaletteId) => void;
   sound: boolean;
   /** 触覚の強さ（オフ・ひかえめ・ふつう・しっかり） */
   haptics: HapticLevel;
@@ -247,7 +251,9 @@ export const usePrefs = create<Prefs>()(
     (set) => ({
       themeMode: "system",
       accent: "flame",
-      setAccent: (accent) => set({ accent }),
+      setAccent: (accent) => set({ accent: isAccentPref(accent) ? accent : "flame" }),
+      palette: "noroshi",
+      setPalette: (palette) => set({ palette: isPaletteId(palette) ? palette : "noroshi", accent: "theme" }),
       sound: true,
       haptics: "normal",
       setHaptics: (haptics) => set({ haptics }),
@@ -437,6 +443,10 @@ export const usePrefs = create<Prefs>()(
         if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
+        // 色：知らない明るさ・アクセントの色・色のテーマは初期値に戻す
+        if (p.themeMode !== undefined && !isThemeMode(p.themeMode)) delete p.themeMode;
+        if (p.accent !== undefined && !isAccentPref(p.accent)) delete p.accent;
+        if (p.palette !== undefined && !isPaletteId(p.palette)) delete p.palette;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
         delete (p as Record<string, unknown>).homeView;
         if (p.plazaSource !== undefined && p.plazaSource !== "follow" && p.plazaSource !== "japanese") delete p.plazaSource;

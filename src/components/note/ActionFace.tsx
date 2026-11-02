@@ -1,13 +1,15 @@
 // 投稿の下のボタン（返信・リポスト・リアクション・Zap・⋯）の見た目。形は設定で選ぶ（theme/postLook.ts の ACTION_STYLES）。
 // 押す・長押しの動きは NoteRow.tsx の Action が受け持ち、ここは見た目だけを描く（設定画面の見本にもそのまま使う）
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { View, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
 
 import { useSvgId } from "@/lib/svgId";
+import { comicInk, NEON_INK, neonOf, SHU } from "@/theme/designThemes";
+import { FONT_MINCHO_BOLD, FONT_MONO } from "@/theme/fonts";
 import { ACTION_COLORS, ACTION_PASTELS, type ActionKind, type ActionStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
-import { mixColor, withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha, type Theme } from "@/theme/themes";
 import { Icon, type IconName } from "../icons/Icon";
 import { Kick, useRiseCount } from "../Flair";
 import { Bump } from "../motion";
@@ -33,6 +35,42 @@ type Props = {
 /** 済んだとき地を濃い色で塗る形か（その上に出す印は白で描く） */
 export const fillsWhenActive = (look: ActionStyleId) => look === "pastel" || look === "puff" || look === "candy" || look === "mochi";
 
+/** リアクション済みのボタンに出す「＋」の色（済んだときの地の上で見える色） */
+export function plusInk(look: ActionStyleId, theme: Theme): string {
+  const { colors, light } = theme;
+  switch (look) {
+    case "window":
+    case "terminal":
+      return colors.panel;
+    case "news":
+      return colors.hot;
+    case "neon":
+      return NEON_INK;
+    case "rpg":
+      return colors.accent;
+    case "washi":
+    case "comic":
+      return "#ffffff";
+    default:
+      return fillsWhenActive(look) ? "#fff" : light ? ACTION_COLORS.react : withAlpha(ACTION_COLORS.react, 0.95);
+  }
+}
+
+/** ボタンの並びの入れもの（すっきりは横に広げ、新聞は表のように同じ幅で。ほかは詰めて間を均等に） */
+const ROW_SIMPLE: ViewStyle = { maxWidth: 520 };
+const ROW_NEWS: ViewStyle = { maxWidth: 440 };
+const ROW_TALL: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingTop: 6 };
+const ROW_DEFAULT: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4 };
+const ROW_SHADOW: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingRight: 3 };
+export function actionRowStyle(look: ActionStyleId): ViewStyle {
+  if (look === "simple") return ROW_SIMPLE;
+  if (look === "news") return ROW_NEWS;
+  if (look === "candy" || look === "puff") return ROW_TALL;
+  // ずらした影の分だけ、右をあける
+  if (look === "window" || look === "comic") return ROW_SHADOW;
+  return ROW_DEFAULT;
+}
+
 /** ステッカーの傾き（ボタンごとに少しずつ違う向きに貼る） */
 const TILT: Record<ActionKind, number> = { reply: -3, repost: 2.5, react: -2, zap: 3, more: -2 };
 
@@ -49,6 +87,180 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
   const { colors, light } = useTheme();
   const color = kind === "more" ? colors.sub : ACTION_COLORS[kind];
   const strong = active && kind !== "more";
+
+  // ─── くせのあるデザイン（2026-11-02）。どれも Pop（リポストはくるっと回る）を通す ───
+  if (look === "window") {
+    // Sats-OS：角ばった枠。押す・乗せると橙の枠、済んだら橙に塗ってずらした影
+    const fg = strong ? colors.panel : lit ? colors.accent : colors.fg;
+    return (
+      <View
+        style={{
+          height: 30,
+          minWidth: 34,
+          paddingHorizontal: count || glyph ? 7 : 6,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          borderWidth: 2,
+          borderColor: strong || lit ? colors.accent : colors.line,
+          backgroundColor: strong ? colors.accent : "transparent",
+          boxShadow: strong ? `2.5px 2.5px 0 ${colors.deep}` : undefined,
+        }}
+      >
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={fg} weight={2.4} />}</Pop>
+        {count ? <Count text={count} color={fg} size={12} font={MONO_BOLD} /> : null}
+      </View>
+    );
+  }
+
+  if (look === "terminal") {
+    // ターミナル：[↩ 3] のかっこの文字。押す・乗せると操作の色、済んだら色を反転
+    const c = strong ? colors.panel : lit ? color : kind === "more" ? colors.sub : colors.fg;
+    return (
+      <View
+        style={{
+          height: 28,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 3,
+          paddingHorizontal: 3,
+          borderRadius: 3,
+          backgroundColor: strong ? color : lit ? withAlpha(color, 0.16) : "transparent",
+        }}
+      >
+        <Txt maxFontSizeMultiplier={1.2} style={[MONO_BOLD, { fontSize: 13.5, color: c }]}>
+          [
+        </Txt>
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={14} color={c} weight={2.3} />}</Pop>
+        {count ? <Count text={count} color={c} size={12.5} font={MONO_BOLD} /> : null}
+        <Txt maxFontSizeMultiplier={1.2} style={[MONO_BOLD, { fontSize: 13.5, color: c }]}>
+          ]
+        </Txt>
+      </View>
+    );
+  }
+
+  if (look === "news") {
+    // 新聞：細い縦の線で区切った表。済んだら赤いインクと下線
+    const c = strong ? colors.hot : lit ? colors.fg : kind === "more" ? colors.sub : colors.fg;
+    return (
+      <View
+        style={{
+          height: 30,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          borderLeftWidth: kind === "reply" ? 0 : 1,
+          borderLeftColor: colors.line,
+          backgroundColor: lit ? colors.chip : "transparent",
+        }}
+      >
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={c} weight={strong ? 2.5 : 2} />}</Pop>
+        {count ? <Count text={count} color={c} size={12.5} font={MINCHO_BOLD} /> : null}
+        {strong ? <View pointerEvents="none" style={{ position: "absolute", left: 10, right: 10, bottom: 2, height: 2, backgroundColor: colors.hot }} /> : null}
+      </View>
+    );
+  }
+
+  if (look === "washi") {
+    // 和紙：墨の丸。済んだら朱の判子のように塗る
+    const shu = light ? SHU.light : SHU.dark;
+    const ink = strong ? "#ffffff" : colors.fg;
+    return (
+      <View className="flex-row items-center" style={{ gap: 4 }}>
+        <View
+          style={{
+            height: 32,
+            minWidth: 32,
+            paddingHorizontal: glyph ? 7 : 0,
+            borderRadius: 16,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1.5,
+            borderColor: strong ? shu : lit ? colors.fg : withAlpha(colors.fg, 0.5),
+            backgroundColor: strong ? shu : lit ? colors.chip : "transparent",
+          }}
+        >
+          <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={ink} weight={2} />}</Pop>
+        </View>
+        {count ? <Count text={count} color={strong ? shu : colors.fg} size={12.5} font={MINCHO_BOLD} /> : null}
+      </View>
+    );
+  }
+
+  if (look === "neon") {
+    // ネオン：光る線のカプセル（操作ごとの色）。済んだら塗りつぶして暗い字
+    const n = kind === "more" ? colors.sub : neonOf(kind, light);
+    const fg = strong ? NEON_INK : n;
+    return (
+      <View
+        style={{
+          height: 30,
+          minWidth: 34,
+          paddingHorizontal: count || glyph ? 10 : 8,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          borderRadius: 15,
+          borderWidth: 1.5,
+          borderColor: n,
+          backgroundColor: strong ? n : lit ? withAlpha(n, 0.18) : "transparent",
+        }}
+      >
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={fg} weight={2.3} />}</Pop>
+        {count ? <Count text={count} color={fg} size={12.5} /> : null}
+      </View>
+    );
+  }
+
+  if (look === "rpg") {
+    // RPG：コマンドの並び。押す・乗せる・済んだものには ▶ が付き、黄色（アクセント）になる
+    const on = strong || lit;
+    const c = on ? colors.accent : kind === "more" ? colors.sub : colors.fg;
+    return (
+      <View style={{ height: 30, flexDirection: "row", alignItems: "center", gap: 3, paddingLeft: 11, paddingRight: 3 }}>
+        {on ? (
+          <Txt maxFontSizeMultiplier={1} accessible={false} style={[MONO_BOLD, { position: "absolute", left: 0, fontSize: 11, color: colors.accent }]}>
+            ▶
+          </Txt>
+        ) : null}
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={15} color={c} weight={2.4} />}</Pop>
+        {count ? <Count text={count} color={c} size={12.5} font={MONO_BOLD} /> : null}
+      </View>
+    );
+  }
+
+  if (look === "comic") {
+    // コミック：太い線と、右下を厚くしたずれた影。済んだら操作の色で塗る
+    const ink = comicInk(light);
+    const fg = strong ? "#ffffff" : colors.fg;
+    return (
+      <View
+        style={{
+          height: 33,
+          minWidth: 38,
+          paddingHorizontal: count || glyph ? 10 : 8,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          borderRadius: 17,
+          borderWidth: 2,
+          borderRightWidth: 3.5,
+          borderBottomWidth: 4,
+          borderColor: ink,
+          backgroundColor: strong ? color : lit ? (light ? ACTION_PASTELS[kind] : withAlpha(ACTION_PASTELS[kind], 0.3)) : colors.panel,
+        }}
+      >
+        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.6} />}</Pop>
+        {count ? <Count text={count} color={fg} size={13} font={HEAVY} /> : null}
+      </View>
+    );
+  }
 
   if (look === "mochi") {
     // もちもち：下に厚み（濃いふち）のある、ぷっくりしたボタン。色は不透明に混ぜる（半透明を重ねない）
@@ -185,10 +397,15 @@ function Pop({ kind, on, children }: { kind: ActionKind; on: boolean; children: 
   return <Bump on={on}>{children}</Bump>;
 }
 
-function Count({ text, color, size }: { text: string; color: string; size?: number }) {
+/** 数の書体（デザインのボタン）。一覧の行ごとに作らないよう、ここで 1 回だけ作る */
+const MONO_BOLD: TextStyle = { fontFamily: FONT_MONO, fontWeight: "700" };
+const MINCHO_BOLD: TextStyle = { fontFamily: FONT_MINCHO_BOLD, fontWeight: "700" };
+const HEAVY: TextStyle = { fontWeight: "900" };
+
+function Count({ text, color, size, font }: { text: string; color: string; size?: number; font?: TextStyle }) {
   return (
     <RollingCount value={text}>
-      <Txt className="text-[12.5px] font-bold" style={size ? { color, fontSize: size } : { color }} numberOfLines={1}>
+      <Txt className="text-[12.5px] font-bold" style={[font, size ? { color, fontSize: size } : { color }]} numberOfLines={1}>
         {text}
       </Txt>
     </RollingCount>

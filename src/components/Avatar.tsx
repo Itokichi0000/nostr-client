@@ -28,12 +28,12 @@ function identicon(pubkey: string): { d: string; tone: Token } {
   return { d, tone };
 }
 
-export function Identicon({ pubkey, size }: { pubkey: string; size: number }) {
+export function Identicon({ pubkey, size, radius }: { pubkey: string; size: number; radius?: number }) {
   const { colors } = useTheme();
   const { d, tone } = useMemo(() => identicon(pubkey), [pubkey]);
   const pad = Math.round(size * 0.22);
   return (
-    <View style={{ width: size, height: size, padding: pad, borderRadius: size / 2, backgroundColor: colors.chip }}>
+    <View style={{ width: size, height: size, padding: pad, borderRadius: radius ?? size / 2, backgroundColor: colors.chip }}>
       <Svg width={size - pad * 2} height={size - pad * 2} viewBox="0 0 5 5">
         <Path d={d} fill={colors[tone]} />
       </Svg>
@@ -46,10 +46,12 @@ type Props = {
   size?: number;
   /** 枠の色（既定 line） */
   border?: Token;
+  /** 角の丸み（既定は丸。投稿のデザインの四角いアイコンに使う） */
+  radius?: number;
 };
 
 /** 丸いアバター。画像がなければ公開鍵から作る模様 */
-export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" }: Props) {
+export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line", radius }: Props) {
   const { colors } = useTheme();
   const profile = useProfileValue(pubkey);
   const picture =
@@ -64,7 +66,7 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" 
       style={{
         width: size,
         height: size,
-        borderRadius: size / 2,
+        borderRadius: radius ?? size / 2,
         overflow: "hidden",
         borderWidth,
         borderColor: colors[border],
@@ -74,7 +76,7 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" 
       {picture && failed !== picture ? (
         <Image
           source={picture}
-          style={{ width: inner, height: inner, borderRadius: inner / 2 }}
+          style={{ width: inner, height: inner, borderRadius: radius !== undefined ? Math.max(0, radius - borderWidth) : inner / 2 }}
           contentFit="cover"
           transition={0}
           recyclingKey={picture}
@@ -85,7 +87,7 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line" 
           onError={() => setFailed(picture)}
         />
       ) : (
-        <Identicon pubkey={pubkey} size={inner} />
+        <Identicon pubkey={pubkey} size={inner} radius={radius !== undefined ? Math.max(0, radius - borderWidth) : undefined} />
       )}
     </View>
   );

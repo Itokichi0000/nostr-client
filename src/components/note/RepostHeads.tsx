@@ -4,6 +4,8 @@
 //   nested … 「〇〇 が継ぎました」（元の投稿は RepostedNote が小さなカードに入れる）
 //   smoke  … 元の人 → 継いだ人を、アイコンとけむりでつなぐ
 //   belt   … 緑の帯
+//   log    … [RT] の札と、等幅の A → B（ターミナル・Sats-OS）
+//   stamp  … 赤い「転載」の判子（和紙・新聞）
 // 押すと、のろしの広がり（/spread）を開く
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
@@ -13,6 +15,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 import { useNow } from "@/lib/clock";
 import { displayName, relativeTime } from "@/lib/format";
+import { FONT_MINCHO_BOLD, FONT_MONO } from "@/theme/fonts";
 import { ACTION_COLORS, type RepostStyleId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -43,6 +46,10 @@ export function RepostHead(props: Props) {
       return <SmokeHead {...props} />;
     case "belt":
       return <BeltHead {...props} />;
+    case "log":
+      return <LogHead {...props} />;
+    case "stamp":
+      return <StampHead {...props} />;
     default:
       return <TextHead {...props} />;
   }
@@ -269,5 +276,63 @@ function BeltTime({ at, color }: { at?: number; color: string }) {
     <Txt className="ml-auto shrink-0 pl-[4px] text-[12px]" style={{ color, opacity: 0.8 }}>
       {relativeTime(at, now)}
     </Txt>
+  );
+}
+
+/** ログ：[RT] の札・等幅の「A → B」・時刻（ターミナル・Sats-OS のデザイン） */
+function LogHead({ reposters, createdAt, targetId }: Props) {
+  const { colors } = useTheme();
+  const chain = [...reposters].reverse();
+  const shown = chain.slice(-2);
+  const rest = chain.length - shown.length;
+  const mono = { fontFamily: FONT_MONO, fontSize: 12, fontWeight: "700" } as const;
+  return (
+    <View className="flex-row items-center gap-[6px]">
+      <SpreadLink targetId={targetId} label={`${chain.length} 人が継ぎました`} className="shrink gap-[6px]">
+        <View className="rounded-[3px] px-[5px]" style={{ backgroundColor: colors.accent }}>
+          <Txt tone="panel" maxFontSizeMultiplier={1.2} style={mono}>
+            RT
+          </Txt>
+        </View>
+        <Txt tone="sub" className="shrink" numberOfLines={1} style={mono}>
+          {rest > 0 ? `+${rest} → ` : ""}
+          {shown.map((p, i) => (
+            <Txt key={p} inherit tone="fg">
+              {i > 0 ? <Txt inherit tone="accent">{" → "}</Txt> : null}
+              <Name pubkey={p} />
+            </Txt>
+          ))}
+        </Txt>
+      </SpreadLink>
+      <Time at={createdAt} />
+    </View>
+  );
+}
+
+/** 転載の判子：赤い「転載」の判子と「〇〇 さん ほか N 人が継ぎました」（和紙・新聞のデザイン） */
+function StampHead({ reposters, createdAt, targetId }: Props) {
+  const { colors } = useTheme();
+  const first = reposters[0];
+  const rest = reposters.length - 1;
+  return (
+    <View className="flex-row items-center gap-[8px]">
+      <SpreadLink targetId={targetId} label={`${reposters.length} 人が継ぎました`} className="shrink gap-[8px]">
+        <View style={{ borderWidth: 2, borderColor: colors.hot, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 0, transform: [{ rotate: "-5deg" }] }}>
+          <Txt maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MINCHO_BOLD, fontWeight: "700", fontSize: 13, color: colors.hot, letterSpacing: 1 }}>
+            転載
+          </Txt>
+        </View>
+        {first ? <Avatar pubkey={first} size={20} /> : null}
+        <Txt tone="sub" className="shrink text-[12.5px] font-bold" numberOfLines={1}>
+          {first ? (
+            <Txt tone="fg" inherit>
+              <Name pubkey={first} />
+            </Txt>
+          ) : null}{" "}
+          さん{rest > 0 ? ` ほか ${rest} 人` : ""}が継ぎました
+        </Txt>
+      </SpreadLink>
+      <Time at={createdAt} />
+    </View>
   );
 }

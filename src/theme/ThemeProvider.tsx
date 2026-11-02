@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
-import { ACCENTS, cssVarsFor, THEMES, themeWithAccent, type AccentId, type Theme } from "./themes";
+import { ACCENTS, cssVarsFor, paletteTheme, THEMES, themeWithAccent, type AccentId, type Theme } from "./themes";
 
 const ThemeContext = createContext<Theme>(THEMES.light);
 
@@ -15,8 +15,10 @@ export function useTheme(): Theme {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const mode = usePrefs((s) => s.themeMode);
   const accent = usePrefs((s) => s.accent);
+  const palette = usePrefs((s) => s.palette);
   const scheme = useColorScheme();
-  const base = THEMES[mode === "system" ? (scheme === "dark" ? "dark" : "light") : mode] ?? THEMES.light;
+  // 色のテーマ（いつもの・Genesis・和紙と墨など）と明るさから、土台のテーマを選ぶ（同じ組には同じものが返る）
+  const base = paletteTheme(palette, mode, scheme);
   const theme = useMemo(() => themeWithAccent(base, accent), [base, accent]);
   const style = useMemo(() => vars(cssVarsFor(theme)), [theme]);
 
@@ -35,6 +37,29 @@ export function ThemeScope({ children, style }: { children: ReactNode; style?: S
   const theme = useTheme();
   const vs = useMemo(() => vars(cssVarsFor(theme)), [theme]);
   return <View style={[{ flex: 1 }, vs, style]}>{children}</View>;
+}
+
+/** テーマごとの CSS 変数（同じテーマには同じものを返す。一覧の行ごとに作らない） */
+const scopeVars = new WeakMap<Theme, ReturnType<typeof vars>>();
+function varsOf(theme: Theme) {
+  let v = scopeVars.get(theme);
+  if (!v) {
+    v = vars(cssVarsFor(theme));
+    scopeVars.set(theme, v);
+  }
+  return v;
+}
+
+/**
+ * 中だけテーマを丸ごと替える（投稿のデザインの枠：ターミナル・ネオン・RPG・和紙・新聞）。className の色も useTheme() の色も替わる。
+ * theme は同じものを使い回すこと（theme/designThemes.ts の scopedTheme が返すもの）。一覧の行ごとに置くので、軽い作りにしてある
+ */
+export function PaletteScope({ theme, children, style }: { theme: Theme; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return (
+    <ThemeContext.Provider value={theme}>
+      <View style={[varsOf(theme), style]}>{children}</View>
+    </ThemeContext.Provider>
+  );
 }
 
 /**
