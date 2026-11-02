@@ -88,7 +88,7 @@ export function PollCard({
                 className="h-[18px] w-[18px] items-center justify-center"
                 style={{ borderRadius: poll.multi ? 5 : 9, borderWidth: 1.5, borderColor: chosen ? colors.accent : colors.sub, backgroundColor: chosen ? colors.accent : "transparent" }}
               >
-                {chosen ? <Icon name="check" size={11} color="#fff" weight={3} /> : null}
+                {chosen ? <Icon name="check" size={11} color={colors.panel} weight={3} /> : null}
               </View>
               <Txt className="flex-1 text-[13.5px]">{o}</Txt>
               <Txt tone={chosen ? "accent" : "sub"} className="text-[12px] font-bold">

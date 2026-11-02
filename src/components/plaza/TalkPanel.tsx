@@ -245,7 +245,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
                 onPress={() => setIndex(i)}
                 className={`min-h-[28px] justify-center rounded-full px-[10px] ${i === index ? "bg-accent" : "bg-chip"}`}
               >
-                <Txt className="text-[11.5px] font-bold" numberOfLines={1} style={{ color: i === index ? "#ffffff" : colors.fg, maxWidth: 130 }}>
+                <Txt className="text-[11.5px] font-bold" numberOfLines={1} style={{ color: i === index ? colors.panel : colors.fg, maxWidth: 130 }}>
                   {i === 0 ? "最新" : snippet(p.content, 10) || `${i} つ前`}
                 </Txt>
               </Pressable>
@@ -313,7 +313,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
               onPress={() => send(text)}
               className={`h-[40px] w-[40px] items-center justify-center rounded-full ${text.trim() ? "bg-accent" : "bg-chip"}`}
             >
-              <Icon name="send" size={18} color={text.trim() ? "#ffffff" : colors.sub} weight={2.3} />
+              <Icon name="send" size={18} color={text.trim() ? colors.panel : colors.sub} weight={2.3} />
             </Pressable>
           </>
         ) : (

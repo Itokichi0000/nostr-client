@@ -101,11 +101,11 @@ export function VoiceStrip({
             className="h-[46px] min-w-[46px] items-center justify-center rounded-[15px] bg-accent px-[8px]"
           >
             <Enter playKey={String(unread)} kind="pop">
-              <Txt className="text-center text-[16px] font-extrabold" maxFontSizeMultiplier={1.1} style={{ color: "#ffffff", lineHeight: 19 }}>
+              <Txt className="text-center text-[16px] font-extrabold" maxFontSizeMultiplier={1.1} style={{ color: colors.panel, lineHeight: 19 }}>
                 {unread > 99 ? "99+" : unread}
               </Txt>
             </Enter>
-            <Txt className="text-[9.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: "#ffffff", lineHeight: 12 }}>
+            <Txt className="text-[9.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel, lineHeight: 12 }}>
               新着
             </Txt>
           </Pressable>
