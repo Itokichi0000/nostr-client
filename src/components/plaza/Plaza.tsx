@@ -115,6 +115,8 @@ const TICK_MS = 700;
 const RING = 4;
 /** 新しく来た・新しく話した人に「NEW」を付けておく時間 */
 const FRESH_MS = 25_000;
+/** 広場を開いた時刻より、これだけ前に書かれた投稿までは「新しく話した」とみなす（時計のずれ） */
+const FRESH_SKEW_SEC = 60;
 /** 「いまの声」から選んだ投稿を、吹き出しに出しておく時間 */
 const FOCUS_MS = 9000;
 /** 返信しに歩いてきた人が、そこにいる時間 */
@@ -223,7 +225,22 @@ function SourceSwitch({ kind }: { kind: PlazaSource["kind"] }) {
 }
 
 /** 上の丸いボタン（アイコンだけ） */
-function RoundButton({ icon, label, onPress, on = false, badge }: { icon: IconName; label: string; onPress: () => void; on?: boolean; badge?: number }) {
+function RoundButton({
+  icon,
+  label,
+  onPress,
+  on = false,
+  hot = false,
+  badge,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  on?: boolean;
+  /** 困っていること（つながっていない）を知らせる赤い縁 */
+  hot?: boolean;
+  badge?: number;
+}) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -232,9 +249,9 @@ function RoundButton({ icon, label, onPress, on = false, badge }: { icon: IconNa
       onPress={onPress}
       hitSlop={4}
       className="h-[32px] w-[32px] items-center justify-center rounded-full"
-      style={{ backgroundColor: on ? colors.accent : withAlpha(colors.panel, 0.92), borderWidth: 1, borderColor: on ? colors.accent : colors.line }}
+      style={{ backgroundColor: on ? colors.accent : withAlpha(colors.panel, 0.92), borderWidth: hot ? 2 : 1, borderColor: on ? colors.accent : hot ? colors.hot : colors.line }}
     >
-      <Icon name={icon} size={16} tone={on ? undefined : "fg"} color={on ? "#ffffff" : undefined} weight={2.3} />
+      <Icon name={icon} size={16} tone={on ? undefined : hot ? "hot" : "fg"} color={on ? "#ffffff" : undefined} weight={2.3} />
       {badge ? (
         <View
           pointerEvents="none"
@@ -303,6 +320,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   // 下の「いまの声」から選んだ投稿（その人の吹き出しにしばらく出す）
   const [focus, setFocus] = useState<{ pubkey: string; post: NDKEvent } | null>(null);
   const peek = usePlaza((s) => s.peek);
+  // 広場を開いた時刻（秒）。これより後に書いた人だけを「新しく来た」とする（開いた直後に読み込みが続いて届く人には付けない）
+  const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const talkWith = talk?.pubkey ?? approach;
 
   const world = useMemo(() => makeWorld(view.w, view.h, max), [view.w, view.h, max]);
@@ -402,7 +421,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         }
       }
       if (me) bodies[me] = s.bodies[me] && !resized ? s.bodies[me] : newBody(world.start, { nextMoveAt: Infinity });
-      const fresh = arrivals.length > 0 ? { ...s.fresh, ...Object.fromEntries(arrivals.map((pk) => [pk, t + FRESH_MS])) } : s.fresh;
+      const newcomers = arrivals.filter((pk) => (latest.get(pk) ?? 0) >= openedAt - FRESH_SKEW_SEC);
+      const fresh = newcomers.length > 0 ? { ...s.fresh, ...Object.fromEntries(newcomers.map((pk) => [pk, t + FRESH_MS])) } : s.fresh;
       return { residents: list, homes, world, bodies, groups: groupList, spotOf: Object.fromEntries(spots), circle, fresh };
     });
     // 入ってきた人は、端に描かれてから持ち場まで歩く（話の輪の人は、ぶらぶら歩くタイマーが輪へ歩かせる）。
@@ -421,7 +441,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [voices, max, talkWith, source.key, world, wideView, me, view.w, regroupAt, reduced]);
+  }, [voices, max, talkWith, source.key, world, wideView, me, view.w, regroupAt, reduced, openedAt]);
 
   // 広場を離れたら、体と演出を片づける
   useEffect(() => resetPlaza, []);
@@ -433,19 +453,20 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     const firstRound = seen.size === 0;
     const spoke: string[] = [];
     for (const pk of residents) {
-      const id = voices.get(pk)?.posts[0]?.id;
-      if (!id) continue;
-      if (!firstRound && seen.has(pk) && seen.get(pk) !== id && active) {
+      const post = voices.get(pk)?.posts[0];
+      if (!post?.id) continue;
+      // 読み込みが続いて前の投稿が届いただけのときは跳ねない（開いたあとに書かれたものだけ）
+      if (!firstRound && seen.has(pk) && seen.get(pk) !== post.id && active && (post.created_at ?? 0) >= openedAt - FRESH_SKEW_SEC) {
         playFx(pk, "hop");
         spoke.push(pk);
       }
-      seen.set(pk, id);
+      seen.set(pk, post.id);
     }
     if (spoke.length > 0) {
       const until = Date.now() + FRESH_MS;
       usePlaza.setState((s) => ({ fresh: { ...s.fresh, ...Object.fromEntries(spoke.map((pk) => [pk, until])) } }));
     }
-  }, [residents, voices, active]);
+  }, [residents, voices, active, openedAt]);
 
   // ぶらぶら歩く・着いたら止まる・吹き出しの重なりを直す（1 つのタイマーで、全員の分をまとめて）
   const talkRef = useRef<string | null>(null);
@@ -969,7 +990,6 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   );
 
   // いまの声：広場にいる人（自分のほか）の投稿を新しい順に。開いたあとに書かれたものは、出てくるときに動かす
-  const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const readIds = useMemo(() => new Set(readMark?.ids ?? []), [readMark]);
   const stripItems = useMemo(() => {
     const out: StripItem[] = [];
@@ -1197,7 +1217,9 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           hint="押すと、広場のしくみの説明"
           onPress={explain}
         />
-        {!online ? <Chip icon="server" tone="hot" label="つながっていません" a11yLabel="リレーにつながっていません" /> : null}
+        {!online ? (
+          <RoundButton icon="server" label="リレーにつながっていません" hot onPress={() => toast("リレーにつながっていません。つながると、広場に人が集まってきます", "error")} />
+        ) : null}
         {approach ? <Chip icon="footprints" tone="accent" label={`${peopleNames} のところへ…`} /> : null}
         <View style={{ flex: 1 }} />
         {circles.length > 0 || loners.length > 0 ? (
