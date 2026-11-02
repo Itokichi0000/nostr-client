@@ -10,7 +10,7 @@ import { Pressable, View } from "react-native";
 
 
 import { useNow } from "@/lib/clock";
-import { parseContent } from "@/lib/content";
+import { imagesOf as parsedImages } from "@/lib/parseCache";
 import { displayName, formatNumber, hashList, npubOf, shortLink, shortNpub } from "@/lib/format";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { birthdayText, isBirthdayToday, isBot, parseBirthday } from "@/lib/profileExtras";
@@ -532,14 +532,13 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   // タブをもう一度押したら先頭へ（細かい動き）
   const listRef = useListScrollTop<FlashListRef<MediaItem>>();
   // 写真のある投稿だけを、確かめてから並べる（行を通らずに出すので。前に確かめていないものは出さない）
-  const withImages = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text && parseContent(e.content, e.tags).some((seg) => seg.type === "image")), [feed.events]);
+  // 本文の解析は投稿の id ごとに覚えたものを使う（lib/parseCache.ts。新しい投稿が届くたびに全部を解析し直さない）
+  const withImages = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text && parsedImages(e).length > 0), [feed.events]);
   const shown = useVerifiedOnly(withImages);
   const items = useMemo(() => {
     const out: MediaItem[] = [];
     for (const e of shown) {
-      for (const seg of parseContent(e.content, e.tags)) {
-        if (seg.type === "image") out.push({ url: seg.url, meta: seg.meta, noteId: e.id });
-      }
+      for (const img of parsedImages(e)) out.push({ url: img.url, meta: img.meta, noteId: e.id });
     }
     return out;
   }, [shown]);

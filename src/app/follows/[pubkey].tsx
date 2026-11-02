@@ -14,6 +14,7 @@ import { Window } from "@/components/Window";
 import { displayName, formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ListGuard } from "@/components/ListGuard";
 import { useAccount } from "@/nostr/account";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { preloadProfiles } from "@/nostr/directory";
@@ -129,24 +130,26 @@ export default function FollowsScreen() {
             つながっているリレーで見つかった人だけを数えています
           </Txt>
         ) : null}
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          data={data}
-          keyExtractor={(p) => p}
-          ItemSeparatorComponent={DashedLine}
-          renderItem={({ item }) => <PersonRow pubkey={item} right={<FollowButton pubkey={item} />} />}
-          ListEmptyComponent={
-            <View className="p-[12px]">
-              {loaded ? (
-                <Txt tone="sub" className="text-[12px]">
-                  まだいません
-                </Txt>
-              ) : (
-                <Loading />
-              )}
-            </View>
-          }
-        />
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            data={data}
+            keyExtractor={(p) => p}
+            ItemSeparatorComponent={DashedLine}
+            renderItem={({ item }) => <PersonRow pubkey={item} right={<FollowButton pubkey={item} />} />}
+            ListEmptyComponent={
+              <View className="p-[12px]">
+                {loaded ? (
+                  <Txt tone="sub" className="text-[12px]">
+                    まだいません
+                  </Txt>
+                ) : (
+                  <Loading />
+                )}
+              </View>
+            }
+          />
+        </ListGuard>
       </Window>
     </ScreenFrame>
   );

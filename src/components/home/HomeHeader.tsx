@@ -1,7 +1,7 @@
 // ホームのいちばん上。Instagram と同じ形で、見出し（Noroshi）の行と、その下のけむり（ストーリー）の列。
 // 一覧を読み進めたらけむりの列をたたみ、先頭近くに戻ったら広げる。
 // Zap の花火・ブロックの流れ星（SkyShows）は、この見出しとけむりの上に重ねて上げる
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
@@ -54,7 +54,8 @@ function FortressBanner() {
   );
 }
 
-export function HomeHeader({ compact, lit, total, right }: Props) {
+/** ホームの上。ホームの一覧の新着が届くたびに描き直さない（渡すものが同じなら） */
+export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right }: Props) {
   countRender("HomeHeader");
   const insets = useSafeAreaInsets();
   const { light } = useTheme();
@@ -121,4 +122,4 @@ export function HomeHeader({ compact, lit, total, right }: Props) {
       <SkyShowLayer width={width} height={height} ceiling={insets.top} top={insets.top + TITLE_HEIGHT - 4} day={light} paused={compact} />
     </View>
   );
-}
+});

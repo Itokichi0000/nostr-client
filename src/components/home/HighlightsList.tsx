@@ -65,20 +65,24 @@ export function useHighlightsFeed(enabled = true): NoteFeed {
 
 export function HighlightsList({ feed }: { feed: NoteFeed }) {
   const { colors } = useTheme();
-  const byId = useStatsStore((s) => s.byId);
   const now = useMinuteNow();
   const visible = useMuteFilter();
-  const ranked = useMemo(
-    () =>
-      feed.events
-        .filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e))
-        .map((e) => ({ event: e, score: heat(byId[e.id]) }))
-        .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, TOP_CHECK)
-        .map((x) => x.event),
-    [feed.events, byId, now, visible],
+  const candidates = useMemo(() => feed.events.filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e)), [feed.events, now, visible]);
+  // 反応が届くたびに（1 秒に何度も）並びを作り直して描き直すと重いので、上位の id が変わったときだけ描き直す（右の列と同じ形）
+  const key = useStatsStore((s) =>
+    candidates
+      .map((e) => ({ id: e.id, score: heat(s.byId[e.id]) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, TOP_CHECK)
+      .map((x) => x.id)
+      .join(","),
   );
+  const ranked = useMemo(() => {
+    if (!key) return [];
+    const byId = new Map(candidates.map((e) => [e.id, e]));
+    return key.split(",").map((id) => byId.get(id)).filter((e): e is NDKEvent => !!e);
+  }, [key, candidates]);
   // 届いた投稿は出すときに確かめる一覧なので、上位のものだけを確かめてから出す
   const checked = useVerifiedOnly(ranked);
   const top = useMemo(() => checked.slice(0, TOP).map((event) => ({ event })), [checked]);

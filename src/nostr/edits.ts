@@ -189,16 +189,19 @@ const CONTENT_TAGS = new Set(["emoji", "imeta", "content-warning", "subject"]);
 // 他人が書いたタグ（空の [] など）でも投げない
 const isContentTag = (name: unknown) => typeof name === "string" && (CONTENT_TAGS.has(name) || name.startsWith("noroshi-"));
 
+/** 書き直しを当てたもの。元の投稿の id と kind はそのまま（「もっと見る」・解析した本文を投稿ごとに覚えるため） */
+export type EditedView = { id?: string; kind?: number; content: string; tags: NDKTag[] };
+
 /** 書き直しを当てた本文とタグ（書き直しがなければ元のまま） */
-export function editedView(event: { content: string; tags: NDKTag[] }, edit: NDKEvent | undefined): { content: string; tags: NDKTag[] } {
+export function editedView(event: EditedView, edit: NDKEvent | undefined): EditedView {
   if (!edit) return event;
   const fromEdit = edit.tags.filter((t) => isContentTag(t[0]));
   const replaced = new Set(fromEdit.map((t) => t[0]));
-  return { content: edit.content, tags: [...event.tags.filter((t) => !replaced.has(t[0])), ...fromEdit] };
+  return { id: event.id, kind: event.kind, content: edit.content, tags: [...event.tags.filter((t) => !replaced.has(t[0])), ...fromEdit] };
 }
 
 /** いちばん新しい書き直しを当てた本文（書き直しがなければ元のまま）と、その書き直し */
-export function useEditedView(event: NDKEvent | null | undefined, fresh = false): { view: { content: string; tags: NDKTag[] } | null; edit: NDKEvent | undefined; count: number } {
+export function useEditedView(event: NDKEvent | null | undefined, fresh = false): { view: EditedView | null; edit: NDKEvent | undefined; count: number } {
   const edits = useEditsOf(event, fresh);
   const edit = edits.at(-1);
   const view = useMemo(() => (event ? editedView(event, edit) : null), [event, edit]);

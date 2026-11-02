@@ -134,11 +134,19 @@ export function isSystem(m: DmMessage): boolean {
 export const MENTION_ALL = "@みんな";
 const ALL_RE = /(^|\s)@(みんな|all|everyone)(?=\s|$)/i;
 
+/** 自分の npub（吹き出しごとに bech32 に直さないよう、最後のものを覚える） */
+let myNpub: { pubkey: string; npub: string } | null = null;
+function npubOfMe(me: string): string {
+  if (myNpub?.pubkey !== me) myNpub = { pubkey: me, npub: npubOf(me) };
+  return myNpub.npub;
+}
+
 /** 自分へのメンションがあるか（nostr:npub…・nostr:nprofile…・@みんな） */
 export function mentionsMe(content: string, me: string | null | undefined): boolean {
   if (!me || !content) return false;
   if (ALL_RE.test(content)) return true;
-  if (content.includes(`nostr:${npubOf(me)}`)) return true;
+  if (!content.includes("nostr:")) return false;
+  if (content.includes(`nostr:${npubOfMe(me)}`)) return true;
   if (!content.includes("nostr:nprofile1")) return false;
   for (const match of content.matchAll(/nostr:(nprofile1[02-9ac-hj-np-z]{20,300})/g)) {
     try {

@@ -19,6 +19,7 @@ import { useNow } from "@/lib/clock";
 import { displayName, formatNumber, relativeTime, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ListGuard } from "@/components/ListGuard";
 import { useNote } from "@/nostr/eventCache";
 import { useSpread, type SpreadNode } from "@/nostr/spread";
 
@@ -76,83 +77,85 @@ export default function SpreadScreen() {
   return (
     <ScreenFrame>
       <Window title="のろしの広がり" onClose={goBack}>
-        <FlashList
-          maxItemsInRecyclePool={RECYCLE_POOL}
-          data={carriers}
-          keyExtractor={(n) => n.pubkey}
-          ItemSeparatorComponent={DashedLine}
-          ListHeaderComponent={
-            <View>
-              {note ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="元の投稿を開く"
-                  onPress={() => router.push(`/thread/${note.id}`)}
-                  className="flex-row items-center gap-[8px] px-[14px] py-[10px]"
-                >
-                  <Icon name="flame" size={16} tone="accent" />
-                  <Txt className="flex-1 text-[13px]" numberOfLines={2}>
-                    {snippet(note.content, 60) || "（本文なし）"}
-                  </Txt>
-                  <Icon name="chevron-right" size={16} tone="sub" />
-                </Pressable>
-              ) : null}
-              {nodes.length > 0 ? <SpreadSky nodes={nodes} minWidth={width} replay={replay} /> : null}
-              <View className="gap-[10px] px-[14px] py-[12px]">
-                <View className="flex-row gap-[8px]">
-                  <Stat value={formatNumber(stats.people)} label="人が継いだ" />
-                  <Stat value={`${stats.depth}`} label="段先まで届いた" />
-                  <Stat value={formatNumber(stats.firstHour)} label="人が 1 時間以内に" />
-                </View>
-                <View className="flex-row items-center gap-[8px]">
-                  <Txt tone="sub" className="flex-1 text-[11px] leading-[17px]">
-                    Nostr のリポストには「どこで見たか」が書かれていないので、フォローのつながりから推しはかっています。点線は、作者も前に継いだ人もフォローしていない人です。
-                    {carriers.length + 1 > MAX_DRAWN ? `絵には先に継いだ ${MAX_DRAWN - 1} 人まで描いています。` : ""}
-                  </Txt>
-                  {carriers.length > 0 ? <Button icon="flame" label="もう一度" size="sm" onPress={() => setReplay((r) => r + 1)} /> : null}
-                </View>
-              </View>
-              <DashedLine />
-            </View>
-          }
-          renderItem={({ item }) => (
-            <PersonRow
-              pubkey={item.pubkey}
-              sub={<FromLine node={item} nodes={nodes} />}
-              right={
-                item.kind === "quote" && item.eventId ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel="引用した投稿を開く" hitSlop={8} onPress={() => router.push(`/thread/${item.eventId}`)}>
-                    <Tag kind="quote" label="引用" />
+        <ListGuard>
+          <FlashList
+            maxItemsInRecyclePool={RECYCLE_POOL}
+            data={carriers}
+            keyExtractor={(n) => n.pubkey}
+            ItemSeparatorComponent={DashedLine}
+            ListHeaderComponent={
+              <View>
+                {note ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="元の投稿を開く"
+                    onPress={() => router.push(`/thread/${note.id}`)}
+                    className="flex-row items-center gap-[8px] px-[14px] py-[10px]"
+                  >
+                    <Icon name="flame" size={16} tone="accent" />
+                    <Txt className="flex-1 text-[13px]" numberOfLines={2}>
+                      {snippet(note.content, 60) || "（本文なし）"}
+                    </Txt>
+                    <Icon name="chevron-right" size={16} tone="sub" />
                   </Pressable>
-                ) : (
-                  <Icon name="repost" size={16} tone="sub" />
-                )
-              }
-            />
-          )}
-          ListEmptyComponent={
-            note === null ? (
-              <EmptyState title="投稿が見つかりません" body="つないでいるリレーにこの投稿がないのかもしれません" />
-            ) : loading || note === undefined ? (
-              <View className="p-[14px]">
-                <Loading />
+                ) : null}
+                {nodes.length > 0 ? <SpreadSky nodes={nodes} minWidth={width} replay={replay} /> : null}
+                <View className="gap-[10px] px-[14px] py-[12px]">
+                  <View className="flex-row gap-[8px]">
+                    <Stat value={formatNumber(stats.people)} label="人が継いだ" />
+                    <Stat value={`${stats.depth}`} label="段先まで届いた" />
+                    <Stat value={formatNumber(stats.firstHour)} label="人が 1 時間以内に" />
+                  </View>
+                  <View className="flex-row items-center gap-[8px]">
+                    <Txt tone="sub" className="flex-1 text-[11px] leading-[17px]">
+                      Nostr のリポストには「どこで見たか」が書かれていないので、フォローのつながりから推しはかっています。点線は、作者も前に継いだ人もフォローしていない人です。
+                      {carriers.length + 1 > MAX_DRAWN ? `絵には先に継いだ ${MAX_DRAWN - 1} 人まで描いています。` : ""}
+                    </Txt>
+                    {carriers.length > 0 ? <Button icon="flame" label="もう一度" size="sm" onPress={() => setReplay((r) => r + 1)} /> : null}
+                  </View>
+                </View>
+                <DashedLine />
               </View>
-            ) : (
-              <View className="p-[14px]">
-                <Txt tone="sub" className="text-[12px]">
-                  まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります
-                </Txt>
-              </View>
-            )
-          }
-          ListFooterComponent={
-            carriers.length > 0 && loading ? (
-              <View className="p-[14px]">
-                <Loading label="つながりを調べています" />
-              </View>
-            ) : null
-          }
-        />
+            }
+            renderItem={({ item }) => (
+              <PersonRow
+                pubkey={item.pubkey}
+                sub={<FromLine node={item} nodes={nodes} />}
+                right={
+                  item.kind === "quote" && item.eventId ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="引用した投稿を開く" hitSlop={8} onPress={() => router.push(`/thread/${item.eventId}`)}>
+                      <Tag kind="quote" label="引用" />
+                    </Pressable>
+                  ) : (
+                    <Icon name="repost" size={16} tone="sub" />
+                  )
+                }
+              />
+            )}
+            ListEmptyComponent={
+              note === null ? (
+                <EmptyState title="投稿が見つかりません" body="つないでいるリレーにこの投稿がないのかもしれません" />
+              ) : loading || note === undefined ? (
+                <View className="p-[14px]">
+                  <Loading />
+                </View>
+              ) : (
+                <View className="p-[14px]">
+                  <Txt tone="sub" className="text-[12px]">
+                    まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります
+                  </Txt>
+                </View>
+              )
+            }
+            ListFooterComponent={
+              carriers.length > 0 && loading ? (
+                <View className="p-[14px]">
+                  <Loading label="つながりを調べています" />
+                </View>
+              ) : null
+            }
+          />
+        </ListGuard>
       </Window>
     </ScreenFrame>
   );

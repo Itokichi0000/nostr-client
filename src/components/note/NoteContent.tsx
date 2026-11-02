@@ -28,8 +28,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
-import { displayName, formatNumber, relativeTime, shortLink } from "@/lib/format";
-import { useMinuteNow, useNow } from "@/lib/clock";
+import { displayName, formatNumber, shortLink } from "@/lib/format";
+import { useMinuteNow } from "@/lib/clock";
 import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
@@ -51,6 +51,7 @@ import { isCardKind, KindContent, type RenderBody } from "./RichKindCards";
 // 細かい動き：「もっと見る」・閲覧注意を開いた状態を投稿ごとに覚える／たたむときは投稿の頭へ戻る
 import { isExpanded, isRevealed, rememberExpanded, rememberRevealed } from "@/lib/noteMemory";
 import { useRevealTop } from "./listScroll";
+import { RelativeTime } from "./TimeStamp";
 // 細かい動き：請求書の期限（あと何分・期限切れ）・コピー・QR コード
 import { expiryLabel, invoiceExpiresAt } from "@/lib/invoiceExpiry";
 import { copyInvoice } from "@/components/zap/ZapInvoices";
@@ -105,7 +106,6 @@ export function Inline({ seg, tone = "accent" }: { seg: InlineSegment; tone?: To
 /** 埋め込まれた投稿（nostr:nevent / note）。中の引用はさらに埋め込まず、リンクにする */
 export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth: number; refId?: string; onLongPress?: () => void }) {
   const note = useNote(id, refId);
-  const now = useNow();
   // 書き直し（kind 1010）があれば、いちばん新しい版の中身で出す（nostr/edits.ts）
   const edited = useEditedView(note).view;
   if (depth >= 1) {
@@ -136,7 +136,7 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
     >
       {note ? (
         <>
-          <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} now={now} />
+          <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} />
           {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
           {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
         </>
@@ -152,7 +152,7 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
   );
 }
 
-function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: number; now: number }) {
+function QuoteAuthor({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
   const profile = useProfileValue(pubkey);
   return (
     <View className="flex-row items-center gap-[6px]">
@@ -160,9 +160,8 @@ function QuoteAuthor({ pubkey, createdAt, now }: { pubkey: string; createdAt?: n
       <Txt tone="accent" className="shrink text-[13px]" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-      <Txt tone="sub" className="text-[11px]">
-        · {relativeTime(createdAt, now)}
-      </Txt>
+      {/* 1 分ごとに描き直すのは時刻の文字だけ（引用のカードごと描き直さない） */}
+      <RelativeTime at={createdAt} prefix="· " className="text-[11px]" />
     </View>
   );
 }

@@ -213,8 +213,10 @@ function Tile({
             const { width, height } = e.source;
             if (width > 0 && height > 0) {
               const r = width / height;
+              const before = knownRatio(img);
               setRatio(img.url, r);
-              onRatio?.(r);
+              // 前から同じ縦横比とわかっていたら、描き直さない（行が使い回されて読み直すたびに、投稿ごと描き直していた）
+              if (before === undefined || Math.abs(before - r) > 0.001) onRatio?.(r);
             }
           }}
           onError={src.onError}

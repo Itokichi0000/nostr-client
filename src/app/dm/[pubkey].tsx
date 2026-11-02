@@ -1,9 +1,9 @@
-import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { ConversationAvatar, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
@@ -328,6 +328,30 @@ function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boole
   );
 }
 
+/** 吹き出しに出すものを分ける：写真・動画・投稿と記事のカード・プロフィールのカード・文 */
+function splitSegments(segments: Segment[], content: string) {
+  const images = segments.filter((x): x is Extract<Segment, { type: "image" }> => x.type === "image");
+  const videos = segments.filter((x): x is Extract<Segment, { type: "video" }> => x.type === "video");
+  // 送られてきた投稿・記事は、文の中の参照を抜いて、吹き出しの下にカードで出す（X の「DM で送る」と同じ見せ方）
+  const embeds: DmEmbed[] = [];
+  for (const x of segments) {
+    if (embeds.length >= MAX_EMBEDS) break;
+    if (x.type === "note" && !embeds.some((e) => e.type === "note" && e.id === x.id)) embeds.push({ type: "note", id: x.id, ref: x.ref });
+    else if (x.type === "address" && !embeds.some((e) => e.type === "address" && e.naddr === x.naddr)) embeds.push({ type: "address", naddr: x.naddr });
+  }
+  let textSegments = segments.filter((x) => x.type !== "image" && x.type !== "video" && x.type !== "note" && x.type !== "address");
+  // プロフィール（npub・nprofile）だけを送ってきたメッセージは、プロフィールのカードにする
+  const filled = textSegments.filter((x) => x.type !== "text" || x.text.trim().length > 0);
+  const profileCard = filled.length === 1 && filled[0].type === "mention" ? filled[0].pubkey : null;
+  if (profileCard) textSegments = [];
+  // 文のはじめと終わりの空白・改行は詰める（画像の URL・投稿の参照を抜いたあとに残る）
+  if (textSegments[0]?.type === "text") textSegments[0] = { type: "text", text: textSegments[0].text.trimStart() };
+  const lastSeg = textSegments.at(-1);
+  if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
+  const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? content : "";
+  return { images, videos, embeds, textSegments, profileCard, body };
+}
+
 /** 吹き出しの横の小さな丸いボタン（パソコンでマウスを乗せたとき） */
 function HoverButton({ icon, label, onPress }: { icon: "smile" | "corner-left"; label: string; onPress: () => void }) {
   return (
@@ -354,7 +378,8 @@ function SenderName({ pubkey, nicks }: { pubkey: string; nicks?: Map<string, str
   );
 }
 
-function Bubble({
+/** 吹き出し。会話の画面が描き直されても、中身が同じ吹き出しは描き直さない（渡す関数は同じものにしてある） */
+const Bubble = memo(function Bubble({
   m,
   mine,
   last,
@@ -428,28 +453,7 @@ function Bubble({
     () => (media || m.x?.poll ? [] : parseContent(content, Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]))),
     [content, m.emojis, media, m.x?.poll],
   );
-  const images = segments.filter((x): x is Extract<Segment, { type: "image" }> => x.type === "image");
-  const videos = segments.filter((x): x is Extract<Segment, { type: "video" }> => x.type === "video");
-  // 送られてきた投稿・記事は、文の中の参照を抜いて、吹き出しの下にカードで出す（X の「DM で送る」と同じ見せ方）
-  const embeds = useMemo(() => {
-    const out: DmEmbed[] = [];
-    for (const x of segments) {
-      if (out.length >= MAX_EMBEDS) break;
-      if (x.type === "note" && !out.some((e) => e.type === "note" && e.id === x.id)) out.push({ type: "note", id: x.id, ref: x.ref });
-      else if (x.type === "address" && !out.some((e) => e.type === "address" && e.naddr === x.naddr)) out.push({ type: "address", naddr: x.naddr });
-    }
-    return out;
-  }, [segments]);
-  let textSegments = segments.filter((x) => x.type !== "image" && x.type !== "video" && x.type !== "note" && x.type !== "address");
-  // プロフィール（npub・nprofile）だけを送ってきたメッセージは、プロフィールのカードにする
-  const filled = textSegments.filter((x) => x.type !== "text" || x.text.trim().length > 0);
-  const profileCard = filled.length === 1 && filled[0].type === "mention" ? filled[0].pubkey : null;
-  if (profileCard) textSegments = [];
-  // 文のはじめと終わりの空白・改行は詰める（画像の URL・投稿の参照を抜いたあとに残る）
-  if (textSegments[0]?.type === "text") textSegments[0] = { type: "text", text: textSegments[0].text.trimStart() };
-  const lastSeg = textSegments.at(-1);
-  if (lastSeg?.type === "text") textSegments[textSegments.length - 1] = { type: "text", text: lastSeg.text.trimEnd() };
-  const body = textSegments.some((x) => x.type !== "text" || x.text.length > 0) ? content : "";
+  const { images, videos, embeds, textSegments, profileCard, body } = useMemo(() => splitSegments(segments, content), [segments, content]);
   // 絵文字だけ（3 つまで）のメッセージは、吹き出しの地なしで大きく出す（送れなかったものは、わかるよう吹き出しのまま）
   const jumbo =
     !failed && !stampUri && !m.x?.poll && !m.x?.card && embeds.length === 0 && !profileCard && textSegments.every((x) => x.type === "text")
@@ -613,7 +617,75 @@ function Bubble({
       </SwipeReply>
     </View>
   );
+});
+
+/** 吹き出しの操作（会話の画面が 1 つだけ作り、同じものを渡し続ける） */
+type BubbleActions = {
+  menu: (m: DmMessage) => void;
+  react: (m: DmMessage, g: ReactionGroup) => void;
+  doubleTap: (m: DmMessage) => void;
+  jump: (id: string) => void;
+  vote: (m: DmMessage, choices: number[]) => void;
+  reply: (m: DmMessage) => void;
+  members: () => void;
+};
+
+/** 一覧の 1 行の吹き出し（探したもの・返信先へ移ったものは、少しのあいだ色を付ける） */
+const MessageRow = memo(function MessageRow({
+  highlighted,
+  actions,
+  canSign,
+  ...bubble
+}: {
+  m: DmMessage;
+  highlighted: boolean;
+  mine: boolean;
+  last: boolean;
+  head: boolean;
+  tail: boolean;
+  group: boolean;
+  replyTarget?: DmMessage;
+  reactions?: ReactionGroup[];
+  me: string | null;
+  actions: BubbleActions;
+  canSign: boolean;
+  edited?: string;
+  tally?: PollTally;
+  nicks?: Map<string, string>;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ marginHorizontal: -12, paddingHorizontal: 12, backgroundColor: highlighted ? withAlpha(colors.accent, 0.13) : undefined }}>
+      <Bubble
+        {...bubble}
+        onMenu={actions.menu}
+        onReact={actions.react}
+        onDoubleTap={actions.doubleTap}
+        onJump={actions.jump}
+        onVote={canSign ? actions.vote : undefined}
+        onReply={canSign ? actions.reply : undefined}
+      />
+    </View>
+  );
+});
+
+/** 「ここから未読」の線 */
+function UnreadLine() {
+  return (
+    <View accessibilityRole="text" accessibilityLabel="ここから未読" className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
+      <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
+      <View className="rounded-full bg-soft px-[10px] py-[3px]">
+        <Txt tone="accent" className="text-[11px] font-bold">
+          ここから未読
+        </Txt>
+      </View>
+      <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
+    </View>
+  );
 }
+
+const rowKey = (r: Row) => r.key;
+const LIST_PADDING = { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14 };
 
 /** 会話の上に固定したメッセージ。押すとその場所へ、✕ で外す */
 function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void; onUnpin: () => void }) {
@@ -731,7 +803,6 @@ export default function DmChatScreen() {
   const canSign = useCanSign();
   const profile = useProfileValue(!group && peer ? peer : undefined);
   const peerName = useConversationName(peer);
-  const profiles = useUserProfilesStore((s) => s.profiles);
   const all = useDmStore((s) => s.byPeer[peer] ?? EMPTY);
   // リアクションは吹き出しにせず、対象の吹き出しの下にまとめる
   // 自分の画面から消したものは出さない（相手の画面・ほかの端末には残る）
@@ -746,27 +817,11 @@ export default function DmChatScreen() {
   }, [all, removed, chat]);
   const reactions = useMemo(() => groupReactions(all), [all]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
-  // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
-  // （開き直した直後は、会話の設定を読み終わってから下書きを読む）
-  const prefsOwner = useConvPrefs((s) => s.owner);
-  const draftKey = prefsOwner ? `${prefsOwner}:${peer}` : "";
-  const [text, setText] = useState(() => loadDraft(peer));
-  const [draftFor, setDraftFor] = useState(draftKey);
-  if (draftFor !== draftKey) {
-    setDraftFor(draftKey);
-    // 別の会話へ移ったら、その会話の下書きに替える（設定を読み込む前に打ち始めていたら、それを残す）
-    if (draftFor) setText(draftKey ? loadDraft(peer) : "");
-    else if (draftKey) setText((t) => t || loadDraft(peer));
-  }
-  useEffect(() => {
-    if (draftKey && draftFor === draftKey) saveDraft(peer, text);
-  }, [peer, draftKey, draftFor, text]);
+  // 打っている文・下書き・「@名前」は入力欄（Composer）が持つ。ここで持つと、1 文字打つたびに吹き出しを全部描き直していた
+  const composer = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<DmMessage | null>(null);
   // 書き直しているメッセージ（Discord の編集。送ると、そのメッセージの文が替わる）
   const [editing, setEditing] = useState<DmMessage | null>(null);
-  // 打った「@名前」と、その人（送るときに nostr:npub… に置き換える）
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  const [inputFocused, setInputFocused] = useState(false);
   const [uploading, setUploading] = useState(false);
   // 送る前の欄に置いた写真・動画（送信を押すまで送らない。会話を替えたら空にする）
   const [staged, setStaged] = useState<PickedMedia[]>([]);
@@ -779,9 +834,7 @@ export default function DmChatScreen() {
   useEffect(() => {
     stagedRef.current = staged;
   }, [staged]);
-  const { wide } = useWide();
   const listRef = useRef<FlatList<Row>>(null);
-  const input = useRef<TextInput>(null);
   const unknownGroup = group && members.length === 0;
 
   // 見えている間だけ（上にプロフィールなどを重ねていないとき）新着の触覚を鳴らさず、既読にする
@@ -820,10 +873,11 @@ export default function DmChatScreen() {
     [messages, me, readAt, chat],
   );
   const mentionJump = firstMention && firstMention !== mentionSeen ? firstMention : null;
-  // 打っているところの「@…」（グループの参加者の候補を出す）
-  const mention = group ? mentionQuery(text) : null;
-  // いちばん新しい自分のメッセージ（「送信済み」を出す）
-  const lastMineId = useMemo(() => [...messages].reverse().find((m) => m.sender === me && !m.status)?.id, [messages, me]);
+  // いちばん新しい自分のメッセージ（「送信済み」を出す。新しい方から探す）
+  const lastMineId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].sender === me && !messages[i].status) return messages[i].id;
+    return undefined;
+  }, [messages, me]);
 
   // 新しい順に並べ、inverted の一覧で下から積む
   const rows = useMemo(() => {
@@ -929,19 +983,20 @@ export default function DmChatScreen() {
   // 押したらすぐ入力欄を空にして「送信中」の吹き出しを出す。届かなかったときは吹き出しに出して残す（押すと送り直せる）。
   // 送る前の欄に置いた写真・動画があれば、それを先に送り、文はそのあとに続ける
   const send = async (stamp?: EmojiChoice) => {
+    // 打っている文は、押したときに入力欄から読む
+    const draft = composer.current?.read() ?? { text: "", picked: {} };
     // 書き直しているときは、そのメッセージの文を替える（Discord の編集）
     if (!stamp && editing) {
       const target = editing;
-      const typed = text.trim();
+      const typed = draft.text.trim();
       if (!typed) return;
       // 秘密鍵が入っていたら送らずに、わけを出す（打った文は残す）
       if (stopIfSecret(typed)) return;
       setEditing(null);
-      setText("");
-      setPicked({});
+      composer.current?.clear();
       feedback.send();
       try {
-        await editMessage(peer, target, resolveMentions(typed, picked));
+        await editMessage(peer, target, resolveMentions(typed, draft.picked));
         announce("書き直しました");
       } catch (e) {
         feedback.error();
@@ -950,14 +1005,13 @@ export default function DmChatScreen() {
       return;
     }
     // 「@名前」は、送るときに nostr:npub… にする（ほかのアプリでもメンションとして読める）
-    const body = stamp ? stamp.label : resolveMentions(text.trim(), picked);
+    const body = stamp ? stamp.label : resolveMentions(draft.text.trim(), draft.picked);
     const media = stamp ? [] : stagedRef.current;
     if (!body && media.length === 0) return;
     // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
     if (!stamp && stopIfSecret(body)) return;
     if (!stamp) {
-      setText("");
-      setPicked({});
+      composer.current?.clear();
       if (media.length > 0) setStaged([]);
     }
     const reply = replyTo?.status ? undefined : replyTo?.id;
@@ -993,7 +1047,8 @@ export default function DmChatScreen() {
 
   /** 予約して送る（capsule はタイムカプセル：選んだ日に届く） */
   const schedule = (capsule: boolean) => {
-    const body = resolveMentions(text.trim(), picked);
+    const draft = composer.current?.read() ?? { text: "", picked: {} };
+    const body = resolveMentions(draft.text.trim(), draft.picked);
     if (!body) {
       toast("先にメッセージを書いてください", "error");
       return;
@@ -1003,7 +1058,7 @@ export default function DmChatScreen() {
       if (!me) return;
       try {
         await scheduleDm(me, peer, body, at, [], { replyTo: replyTo?.id }, capsule);
-        setText("");
+        composer.current?.clear();
         setReplyTo(null);
         feedback.sent();
         toast(capsule ? `${formatSendTime(at)} に届くように封をしました` : `${formatSendTime(at)} に送ります`);
@@ -1128,7 +1183,7 @@ export default function DmChatScreen() {
         onPress: () => {
           setEditing(null);
           setReplyTo(m);
-          input.current?.focus();
+          composer.current?.focus();
         },
       });
     if (imageOf(m) && canCopyImage()) items.push({ label: "画像をコピー", icon: "image", onPress: () => void copyMessageImage(m) });
@@ -1142,8 +1197,8 @@ export default function DmChatScreen() {
         onPress: () => {
           setReplyTo(null);
           setEditing(m);
-          setText(chat.edits.get(m.id) ?? m.content);
-          input.current?.focus();
+          composer.current?.setText(chat.edits.get(m.id) ?? m.content);
+          composer.current?.focus();
         },
       });
     // 送信取消（LINE）。Noroshi の画面からは消える。ほかのアプリには残ることがある
@@ -1299,7 +1354,7 @@ export default function DmChatScreen() {
         <EmojiPicker
           onPick={(c) => {
             if (c.stamp || c.custom) closeSheet(() => void send(c));
-            else setText((t) => t + (c.label === "+" ? "❤️" : c.label));
+            else composer.current?.setText((t) => t + (c.label === "+" ? "❤️" : c.label));
           }}
         />
       ),
@@ -1337,7 +1392,7 @@ export default function DmChatScreen() {
     stagedRef.current = next;
     setStaged(next);
     feedback.tap();
-    input.current?.focus();
+    composer.current?.focus();
   };
   const unstage = (index: number) => {
     const next = stagedRef.current.filter((_, i) => i !== index);
@@ -1392,6 +1447,75 @@ export default function DmChatScreen() {
 
   /** グループの設定（名前・アイコン・呼び名・参加者・退出） */
   const openMembers = () => router.push({ pathname: "/dm/group-settings", params: { conv: peer } });
+
+  // 吹き出しに渡す操作は、同じ関数のまま渡す（吹き出しの memo を効かせる）。中身はいちばん新しいものを ref から読む
+  const latest = useRef({ openMessageMenu, onReact, heart, jumpTo, vote, openMembers });
+  useEffect(() => {
+    latest.current = { openMessageMenu, onReact, heart, jumpTo, vote, openMembers };
+  });
+  const [actions] = useState<BubbleActions>(() => ({
+    menu: (m) => latest.current.openMessageMenu(m),
+    react: (m, g) => latest.current.onReact(m, g),
+    doubleTap: (m) => latest.current.heart(m),
+    jump: (id) => latest.current.jumpTo(id),
+    vote: (m, choices) => latest.current.vote(m, choices),
+    reply: (target) => {
+      setReplyTo(target);
+      composer.current?.focus();
+    },
+    members: () => latest.current.openMembers(),
+  }));
+  const renderRow = useCallback(
+    ({ item }: { item: Row }) =>
+      item.kind === "unread" ? (
+        <UnreadLine />
+      ) : item.kind === "system" ? (
+        <SystemLine m={item.m} nicks={chat.nicks} onPress={item.m.x?.announce ? () => actions.jump(item.m.x!.announce!) : undefined} />
+      ) : item.kind === "date" || item.kind === "time" ? (
+        <Txt tone="sub" className="mt-[18px] text-center text-[11.5px] font-bold">
+          {item.label}
+        </Txt>
+      ) : (
+        <MessageRow
+          m={item.m}
+          highlighted={highlight === item.m.id}
+          mine={item.m.sender === me}
+          last={item.m.id === lastMineId}
+          head={item.head}
+          tail={item.tail}
+          group={group}
+          replyTarget={item.m.replyTo ? byId.get(item.m.replyTo) : undefined}
+          reactions={reactions.get(item.m.id)}
+          me={me}
+          actions={actions}
+          canSign={canSign}
+          edited={chat.edits.get(item.m.id)}
+          tally={item.m.x?.poll ? tallyOf(chat, item.m) : undefined}
+          nicks={group ? chat.nicks : undefined}
+        />
+      ),
+    [chat, highlight, me, lastMineId, group, byId, reactions, canSign, actions],
+  );
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // inverted なので、いちばん新しいところが 0
+    const a = e.nativeEvent.contentOffset.y > 360;
+    if (a === awayRef.current) return;
+    awayRef.current = a;
+    setAway(a);
+    if (!a) setUnseen(0);
+  }, []);
+  const onScrollToIndexFailed = useCallback((info: { index: number; averageItemLength: number }) => {
+    // まだ描いていない行：だいたいの位置まで動いてから、もう一度
+    listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.5 }), 150);
+  }, []);
+  const peerNip05 = !group && typeof profile?.nip05 === "string" ? profile.nip05 : undefined;
+  const footer = useMemo(
+    () => <ChatIntro peer={peer} name={peerName} nip05={peerNip05} onMembers={actions.members} />,
+    [peer, peerName, peerNip05, actions],
+  );
+  // グループで「@」の候補に出す人（抜けた人は出さない）
+  const mentionable = useMemo(() => members.filter((p) => !chat.left.has(p)), [members, chat]);
 
   // 相手の公開鍵が読めない URL（壊れたリンクなど）では、送れる入力欄を出さない
   if (!peer || unknownGroup)
@@ -1546,114 +1670,23 @@ export default function DmChatScreen() {
               ref={listRef}
               data={rows}
               inverted
-              keyExtractor={(r) => r.key}
+              keyExtractor={rowKey}
               extraData={highlight}
               // 打っているあいだも、吹き出しの長押し・リンク・リアクションを 1 回で押せるように（既定ではキーボードを閉じるだけになる）。
               // 下へはらうとキーボードをしまう
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
-            // 長い会話でも、見えているあたりだけを描く（前は既定の大きさで、さかのぼるほど描く量が増えた）
-            initialNumToRender={14}
-            maxToRenderPerBatch={10}
-            windowSize={9}
-              onScroll={(e) => {
-                // inverted なので、いちばん新しいところが 0
-                const a = e.nativeEvent.contentOffset.y > 360;
-                if (a === awayRef.current) return;
-                awayRef.current = a;
-                setAway(a);
-                if (!a) setUnseen(0);
-              }}
+              // 長い会話でも、見えているあたりだけを描く（前は既定の大きさで、さかのぼるほど描く量が増えた）
+              initialNumToRender={14}
+              maxToRenderPerBatch={10}
+              windowSize={9}
+              onScroll={onScroll}
               scrollEventThrottle={100}
-              onScrollToIndexFailed={(info) => {
-                // まだ描いていない行：だいたいの位置まで動いてから、もう一度
-                listRef.current?.scrollToOffset({
-                  offset: info.averageItemLength * info.index,
-                  animated: false,
-                });
-                setTimeout(
-                  () =>
-                    listRef.current?.scrollToIndex({
-                      index: info.index,
-                      animated: true,
-                      viewPosition: 0.5,
-                    }),
-                  150,
-                );
-              }}
-              contentContainerStyle={{
-                paddingHorizontal: 12,
-                paddingTop: 8,
-                paddingBottom: 14,
-              }}
-              renderItem={({ item }) =>
-                item.kind === "unread" ? (
-                  <View accessibilityRole="text" accessibilityLabel="ここから未読" className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
-                    <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
-                    <View className="rounded-full bg-soft px-[10px] py-[3px]">
-                      <Txt tone="accent" className="text-[11px] font-bold">
-                        ここから未読
-                      </Txt>
-                    </View>
-                    <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
-                  </View>
-                ) : item.kind === "system" ? (
-                  <SystemLine
-                    m={item.m}
-                    nicks={chat.nicks}
-                    onPress={item.m.x?.announce ? () => jumpTo(item.m.x!.announce!) : undefined}
-                  />
-                ) : item.kind === "date" || item.kind === "time" ? (
-                  <Txt tone="sub" className="mt-[18px] text-center text-[11.5px] font-bold">
-                    {item.label}
-                  </Txt>
-                ) : (
-                  <View
-                    style={{
-                      marginHorizontal: -12,
-                      paddingHorizontal: 12,
-                      backgroundColor: highlight === item.m.id ? withAlpha(colors.accent, 0.13) : undefined,
-                    }}
-                  >
-                    <Bubble
-                      m={item.m}
-                      mine={item.m.sender === me}
-                      last={item.m.id === lastMineId}
-                      head={item.head}
-                      tail={item.tail}
-                      group={group}
-                      replyTarget={item.m.replyTo ? byId.get(item.m.replyTo) : undefined}
-                      reactions={reactions.get(item.m.id)}
-                      me={me}
-                      onMenu={openMessageMenu}
-                      onReact={onReact}
-                      onDoubleTap={heart}
-                      onJump={(id) => jumpTo(id)}
-                      edited={chat.edits.get(item.m.id)}
-                      tally={item.m.x?.poll ? tallyOf(chat, item.m) : undefined}
-                      onVote={canSign ? vote : undefined}
-                      nicks={group ? chat.nicks : undefined}
-                  onReply={
-                    canSign
-                      ? (target) => {
-                          setReplyTo(target);
-                          input.current?.focus();
-                        }
-                      : undefined
-                  }
-                    />
-                  </View>
-                )
-              }
+              onScrollToIndexFailed={onScrollToIndexFailed}
+              contentContainerStyle={LIST_PADDING}
+              renderItem={renderRow}
               // 一覧はさかさまに積むので、いちばん上に出すものはフッターに置く
-              ListFooterComponent={
-                <ChatIntro
-                  peer={peer}
-                  name={peerName}
-                  nip05={!group && typeof profile?.nip05 === "string" ? profile.nip05 : undefined}
-                  onMembers={openMembers}
-                />
-              }
+              ListFooterComponent={footer}
             />
             {away ? (
               <Pressable
@@ -1702,7 +1735,7 @@ export default function DmChatScreen() {
                     key={t}
                     accessibilityRole="button"
                     accessibilityLabel={`「${t}」を入れる`}
-                    onPress={() => setText(t)}
+                    onPress={() => composer.current?.setText(t)}
                     className="rounded-[16px] rounded-bl-[6px] bg-soft px-[12px] py-[7px]"
                     style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
                   >
@@ -1718,154 +1751,313 @@ export default function DmChatScreen() {
               )}
             </View>
           ) : null}
-          {group && mention !== null && canSign ? (
-            <MentionSuggestions
-              members={members.filter((p) => !chat.left.has(p))}
-              query={mention}
-              nicks={chat.nicks}
-              onPick={(label, pubkey) => {
-                // 打っている「@…」を、選んだ名前に置き換える
-                setText((t) => `${t.replace(/@[^\s@]{0,20}$/, "")}${label} `);
-                if (pubkey) setPicked((p) => ({ ...p, [label]: pubkey }));
-                input.current?.focus();
-              }}
-            />
-          ) : null}
-          {editing ? (
-            <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-soft px-[12px] py-[7px]">
-              <Icon name="edit" size={14} tone="accent" />
-              <View className="flex-1">
-                <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-                  メッセージを編集中
-                </Txt>
-                <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-                  {previewText(editing)}
-                </Txt>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="編集をやめる"
-                hitSlop={8}
-                onPress={() => {
-                  setEditing(null);
-                  setText("");
-                }}
-              >
-                <Icon name="close" size={16} tone="sub" />
-              </Pressable>
-            </View>
-          ) : null}
-          {replyTo ? (
-            <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]">
-              <Icon name="corner-left" size={14} tone="accent" />
-              <View className="flex-1">
-                <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-                  {displayName(profiles.get(replyTo.sender), replyTo.sender)} に返信
-                </Txt>
-                <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-                  {previewText(replyTo)}
-                </Txt>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" hitSlop={8} onPress={() => setReplyTo(null)}>
-                <Icon name="close" size={16} tone="sub" />
-              </Pressable>
-            </View>
-          ) : null}
-          {staged.length > 0 ? <StagedTray items={staged} onRemove={unstage} onAdd={canSign && !uploading ? () => void attach() : undefined} /> : null}
-          <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
-            <ComposerIcon icon="image-plus" label="写真・動画を送る（暗号化）" dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : () => void attach()} />
-            <ComposerIcon icon="clock" label="あとで送る（予約・タイムカプセル）" dim={!canSign} onPress={canSign ? openLater : explainReadonly} />
-            <ComposerIcon
-              icon="poll"
-              label="投票を作る"
-              dim={!canSign}
-              onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
-            />
-            {/* 年賀状（12 月〜1 月 15 日だけ出る） */}
-            <NengajoTool conv={peer} canSign={canSign} onReadonly={explainReadonly} />
-            <View
-              className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
-              style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
-            >
-              <TextInput
-                ref={input}
-                underlineColorAndroid="transparent"
-                onFocus={() => setInputFocused(true)}
-                onBlur={() => setInputFocused(false)}
-                value={text}
-                onChangeText={setText}
-                placeholder={wide ? "メッセージ（Enter で送信・Shift + Enter で改行）" : "Aa"}
-                placeholderTextColor={colors.sub}
-                selectionColor={colors.accent}
-                accessibilityLabel="メッセージ"
-                editable={canSign}
-                multiline
-                // パソコンでは Enter で送る（Shift + Enter で改行。日本語の変換中の Enter は送らない）
-                onKeyPress={
-                  wide
-                    ? (e) => {
-                        const ev = e as unknown as { key: string; shiftKey?: boolean; nativeEvent: { isComposing?: boolean; keyCode?: number }; preventDefault: () => void };
-                        if (ev.key !== "Enter" || ev.shiftKey || ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
-                        ev.preventDefault();
-                        void send();
-                      }
-                    : undefined
-                }
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  maxHeight: 120,
-                  color: colors.fg,
-                  fontSize: 16,
-                  lineHeight: 22,
-                  paddingVertical: 9,
-                  paddingHorizontal: 0,
-                  outlineWidth: 0,
-                  outlineStyle: "none" as never,
-                }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="スタンプ・絵文字"
-                onPress={canSign ? openStamps : explainReadonly}
-                hitSlop={6}
-                className="h-[36px] w-[32px] items-center justify-center"
-                style={{ opacity: canSign ? 1 : 0.45 }}
-              >
-                <Icon name="smile" size={21} tone="accent" />
-              </Pressable>
-            </View>
-            {text.trim() || staged.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="送信"
-                onPress={canSign ? () => void send() : explainReadonly}
-                onLongPress={canSign && text.trim() && staged.length === 0 ? openLater : undefined}
-                hitSlop={4}
-                className="h-[38px] w-[40px] items-center justify-center"
-                style={({ pressed }) => ({ opacity: !canSign ? 0.4 : pressed ? 0.6 : 1 })}
-              >
-                <Icon name="send" size={23} tone="accent" />
-              </Pressable>
-            ) : (
-              // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="❤️ を送る"
-                onPress={canSign ? () => void send({ label: QUICK_HEART }) : explainReadonly}
-                hitSlop={4}
-                className="h-[38px] w-[40px] items-center justify-center"
-                style={({ pressed }) => ({ opacity: !canSign ? 0.4 : 1, transform: [{ scale: pressed ? 0.86 : 1 }] })}
-              >
-                <Txt className="text-[25px] leading-[30px]" maxFontSizeMultiplier={1}>
-                  {QUICK_HEART}
-                </Txt>
-              </Pressable>
-            )}
-          </View>
+          <Composer
+            ref={composer}
+            peer={peer}
+            group={group}
+            canSign={canSign}
+            members={mentionable}
+            nicks={chat.nicks}
+            editing={editing}
+            onCancelEdit={() => setEditing(null)}
+            replyTo={replyTo}
+            onCancelReply={() => setReplyTo(null)}
+            staged={staged}
+            onUnstage={unstage}
+            uploading={uploading}
+            onAttach={() => void attach()}
+            onSend={() => void send()}
+            onHeart={() => void send({ label: QUICK_HEART })}
+            onOpenLater={openLater}
+            onOpenStamps={openStamps}
+          />
         </Window>
       </KeyboardAvoidingView>
     </ScreenFrame>
+  );
+}
+
+/** 下書きを端末に書くまでの間（打つたびに書かない。iPhone は SQLite へ同期で書く。投稿画面と同じ長さ） */
+const DRAFT_SAVE_MS = 400;
+
+/**
+ * 下書きを、打ち終わって少ししてから書く。会話を替える・閉じる・裏に回る・入力欄を離れるときは、すぐ書く
+ * （書くのを待つあいだにアカウントを替えたら、前のアカウントの下書きは書かない）
+ */
+function draftSaver() {
+  let pending: { owner: string | null; peer: string; text: string } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const p = pending;
+    pending = null;
+    if (p && p.owner === useConvPrefs.getState().owner) saveDraft(p.peer, p.text);
+  };
+  const schedule = (peer: string, text: string) => {
+    if (pending && pending.peer !== peer) flush();
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // 端末にあるものと同じなら書かない（開いたとき・打ち直して元に戻ったとき）
+    if (loadDraft(peer) === text) {
+      pending = null;
+      return;
+    }
+    pending = { owner: useConvPrefs.getState().owner, peer, text };
+    timer = setTimeout(flush, DRAFT_SAVE_MS);
+  };
+  return { schedule, flush };
+}
+
+/** 会話の画面から入力欄を動かすもの（送るときに文を読む・空にする・編集の文を入れる） */
+type ComposerHandle = {
+  read: () => { text: string; picked: Record<string, string> };
+  setText: (t: string | ((prev: string) => string)) => void;
+  clear: () => void;
+  focus: () => void;
+};
+
+/**
+ * 入力欄と、そのまわり（「@」の候補・編集中・返信先・送る前の写真）。打っている文はここだけが持つ
+ * （会話の画面が持つと、1 文字打つたびに吹き出しを全部描き直していた）
+ */
+function Composer({
+  ref,
+  peer,
+  group,
+  canSign,
+  members,
+  nicks,
+  editing,
+  onCancelEdit,
+  replyTo,
+  onCancelReply,
+  staged,
+  onUnstage,
+  uploading,
+  onAttach,
+  onSend,
+  onHeart,
+  onOpenLater,
+  onOpenStamps,
+}: {
+  ref: Ref<ComposerHandle>;
+  peer: string;
+  group: boolean;
+  canSign: boolean;
+  members: string[];
+  nicks: Map<string, string>;
+  editing: DmMessage | null;
+  onCancelEdit: () => void;
+  replyTo: DmMessage | null;
+  onCancelReply: () => void;
+  staged: PickedMedia[];
+  onUnstage: (index: number) => void;
+  uploading: boolean;
+  onAttach: () => void;
+  onSend: () => void;
+  onHeart: () => void;
+  onOpenLater: () => void;
+  onOpenStamps: () => void;
+}) {
+  const { colors } = useTheme();
+  const { wide } = useWide();
+  const input = useRef<TextInput>(null);
+  // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
+  // （開き直した直後は、会話の設定を読み終わってから下書きを読む）
+  const prefsOwner = useConvPrefs((s) => s.owner);
+  const draftKey = prefsOwner ? `${prefsOwner}:${peer}` : "";
+  const [text, setText] = useState(() => loadDraft(peer));
+  const [draftFor, setDraftFor] = useState(draftKey);
+  if (draftFor !== draftKey) {
+    setDraftFor(draftKey);
+    // 別の会話へ移ったら、その会話の下書きに替える（設定を読み込む前に打ち始めていたら、それを残す）
+    if (draftFor) setText(draftKey ? loadDraft(peer) : "");
+    else if (draftKey) setText((t) => t || loadDraft(peer));
+  }
+  const [saver] = useState(draftSaver);
+  useEffect(() => {
+    if (draftKey && draftFor === draftKey) saver.schedule(peer, text);
+  }, [peer, draftKey, draftFor, text, saver]);
+  // 閉じる・裏に回るときは、待たずに書く
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (st) => st !== "active" && saver.flush());
+    return () => {
+      sub.remove();
+      saver.flush();
+    };
+  }, [saver]);
+  // 打った「@名前」と、その人（送るときに nostr:npub… に置き換える）
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [inputFocused, setInputFocused] = useState(false);
+  useImperativeHandle(
+    ref,
+    () => ({
+      read: () => ({ text, picked }),
+      setText,
+      clear: () => {
+        setText("");
+        setPicked({});
+      },
+      focus: () => input.current?.focus(),
+    }),
+    [text, picked],
+  );
+  // 打っているところの「@…」（グループの参加者の候補を出す）
+  const mention = group ? mentionQuery(text) : null;
+  const replyName = useProfileValue(replyTo?.sender);
+  const typed = text.trim().length > 0;
+  return (
+    <>
+      {group && mention !== null && canSign ? (
+        <MentionSuggestions
+          members={members}
+          query={mention}
+          nicks={nicks}
+          onPick={(label, pubkey) => {
+            // 打っている「@…」を、選んだ名前に置き換える
+            setText((t) => `${t.replace(/@[^\s@]{0,20}$/, "")}${label} `);
+            if (pubkey) setPicked((p) => ({ ...p, [label]: pubkey }));
+            input.current?.focus();
+          }}
+        />
+      ) : null}
+      {editing ? (
+        <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-soft px-[12px] py-[7px]">
+          <Icon name="edit" size={14} tone="accent" />
+          <View className="flex-1">
+            <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
+              メッセージを編集中
+            </Txt>
+            <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+              {previewText(editing)}
+            </Txt>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="編集をやめる"
+            hitSlop={8}
+            onPress={() => {
+              onCancelEdit();
+              setText("");
+            }}
+          >
+            <Icon name="close" size={16} tone="sub" />
+          </Pressable>
+        </View>
+      ) : null}
+      {replyTo ? (
+        <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]">
+          <Icon name="corner-left" size={14} tone="accent" />
+          <View className="flex-1">
+            <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
+              {displayName(replyName, replyTo.sender)} に返信
+            </Txt>
+            <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+              {previewText(replyTo)}
+            </Txt>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" hitSlop={8} onPress={onCancelReply}>
+            <Icon name="close" size={16} tone="sub" />
+          </Pressable>
+        </View>
+      ) : null}
+      {staged.length > 0 ? <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} /> : null}
+      <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
+        <ComposerIcon icon="image-plus" label="写真・動画を送る（暗号化）" dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
+        <ComposerIcon icon="clock" label="あとで送る（予約・タイムカプセル）" dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
+        <ComposerIcon
+          icon="poll"
+          label="投票を作る"
+          dim={!canSign}
+          onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
+        />
+        {/* 年賀状（12 月〜1 月 15 日だけ出る） */}
+        <NengajoTool conv={peer} canSign={canSign} onReadonly={explainReadonly} />
+        <View
+          className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
+          style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
+        >
+          <TextInput
+            ref={input}
+            underlineColorAndroid="transparent"
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => {
+              setInputFocused(false);
+              saver.flush();
+            }}
+            value={text}
+            onChangeText={setText}
+            placeholder={wide ? "メッセージ（Enter で送信・Shift + Enter で改行）" : "Aa"}
+            placeholderTextColor={colors.sub}
+            selectionColor={colors.accent}
+            accessibilityLabel="メッセージ"
+            editable={canSign}
+            multiline
+            // パソコンでは Enter で送る（Shift + Enter で改行。日本語の変換中の Enter は送らない）
+            onKeyPress={
+              wide
+                ? (e) => {
+                    const ev = e as unknown as { key: string; shiftKey?: boolean; nativeEvent: { isComposing?: boolean; keyCode?: number }; preventDefault: () => void };
+                    if (ev.key !== "Enter" || ev.shiftKey || ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
+                    ev.preventDefault();
+                    onSend();
+                  }
+                : undefined
+            }
+            style={{
+              flex: 1,
+              minWidth: 0,
+              maxHeight: 120,
+              color: colors.fg,
+              fontSize: 16,
+              lineHeight: 22,
+              paddingVertical: 9,
+              paddingHorizontal: 0,
+              outlineWidth: 0,
+              outlineStyle: "none" as never,
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="スタンプ・絵文字"
+            onPress={canSign ? onOpenStamps : explainReadonly}
+            hitSlop={6}
+            className="h-[36px] w-[32px] items-center justify-center"
+            style={{ opacity: canSign ? 1 : 0.45 }}
+          >
+            <Icon name="smile" size={21} tone="accent" />
+          </Pressable>
+        </View>
+        {typed || staged.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="送信"
+            onPress={canSign ? onSend : explainReadonly}
+            onLongPress={canSign && typed && staged.length === 0 ? onOpenLater : undefined}
+            hitSlop={4}
+            className="h-[38px] w-[40px] items-center justify-center"
+            style={({ pressed }) => ({ opacity: !canSign ? 0.4 : pressed ? 0.6 : 1 })}
+          >
+            <Icon name="send" size={23} tone="accent" />
+          </Pressable>
+        ) : (
+          // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="❤️ を送る"
+            onPress={canSign ? onHeart : explainReadonly}
+            hitSlop={4}
+            className="h-[38px] w-[40px] items-center justify-center"
+            style={({ pressed }) => ({ opacity: !canSign ? 0.4 : 1, transform: [{ scale: pressed ? 0.86 : 1 }] })}
+          >
+            <Txt className="text-[25px] leading-[30px]" maxFontSizeMultiplier={1}>
+              {QUICK_HEART}
+            </Txt>
+          </Pressable>
+        )}
+      </View>
+    </>
   );
 }
 
