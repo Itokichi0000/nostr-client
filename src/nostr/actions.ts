@@ -5,8 +5,10 @@ import {
   NDKRelayList,
   NDKSubscriptionCacheUsage,
   normalizeRelayUrl,
+  type NDKRelay,
   type NDKSigner,
   type NDKTag,
+  type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 
 import { pubkeyFromInput } from "@/lib/format";
@@ -14,6 +16,7 @@ import { useDeleted } from "./hidden";
 import { ndk } from "./ndk";
 import { noteSignTime } from "./publishTimes";
 import { publishFast, type Delivery } from "./publishFast";
+import { copyOf } from "./genuineCopies";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
@@ -366,14 +369,22 @@ async function genuine(events: (NDKEvent | null | undefined)[], me: string): Pro
  */
 export async function fetchLatestOwn(kind: number, me: string, ms = 6000): Promise<{ event?: NDKEvent; answered: boolean }> {
   const fetch = new Promise<NDKEvent[]>((resolve) => {
+    // 写しは id と署名ごとに持つ。署名だけ壊した写しが先に届くと、NDK は本物の写しを onEventDup にしか渡さないので、
+    // そちらも受け取る（受け取らないと、いちばん新しい本物を見落として、古い版を土台に書き直してしまう）
     const got = new Map<string, NDKEvent>();
+    const take = (e: NDKEvent | NostrEvent, relay?: NDKRelay) => {
+      if (!e.id || got.size >= 20) return;
+      const key = `${e.id}:${e.sig ?? ""}`;
+      if (!got.has(key)) got.set(key, copyOf(e, relay));
+    };
     ndk.subscribe(
       { kinds: [kind], authors: [me], limit: 5 },
       {
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
         groupable: false,
         closeOnEose: true,
-        onEvent: (e) => got.set(e.id, e),
+        onEvent: (e, relay) => take(e, relay),
+        onEventDup: (e, relay) => take(e, relay),
         onEose: () => resolve([...got.values()]),
       },
     );

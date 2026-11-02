@@ -1088,6 +1088,33 @@ test("プロフィールの編集：偽の新しいプロフィール（署名�
   return page;
 });
 
+test("プロフィールの編集：いちばん新しい本物の、署名だけ壊した写しが先に届いても、古い版でなくそれを土台にする", async () => {
+  const me = user("e2e-pedit-copyfirst");
+  await publish(me, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "古い版", display_name: "古い版" }) });
+  // いちばん新しい本物（ほかのアプリで書いた、Noroshi の知らない項目つき）
+  const latest = await publish(me, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: "新しい版", display_name: "新しい版", other_app_field: "残す" }) });
+  await sendRaw({ ...latest, sig: finalizeEvent({ kind: 1, created_at: now(), content: "x", tags: [] }, generateSecretKey()).sig });
+  // テスト用リレーは、同じ id の写しを本物より先に配る
+  await configRelay({ fakesFirst: true });
+  try {
+    const page = await open(me);
+    await page.goto(`${BASE}/profile-edit`);
+    await until(async () => (await page.getByLabel("表示名", { exact: true }).inputValue().catch(() => "")) !== "", "プロフィールが読み込まれない", 15_000);
+    await page.getByLabel("自己紹介", { exact: true }).fill("写しの確かめから編集");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await until(
+      async () => (await query({ kinds: [0], authors: [me.pk] })).some((e) => e.content.includes("写しの確かめから編集")),
+      "保存したプロフィールがリレーに届かない",
+      15_000,
+    );
+    const saved = JSON.parse((await query({ kinds: [0], authors: [me.pk] })).find((e) => e.content.includes("写しの確かめから編集")).content);
+    if (saved.other_app_field !== "残す") throw new Error(`古い版を土台にして、新しい版の項目を消した（${JSON.stringify(saved)}）`);
+    return page;
+  } finally {
+    await configRelay(null);
+  }
+});
+
 test("DM（Web）：写真・動画・音声でないファイル（text/html など）は、このサイトのページとして開かず保存する", async () => {
   const me = user("e2e-dmhtml-me");
   const friend = user("e2e-dmhtml-friend");
