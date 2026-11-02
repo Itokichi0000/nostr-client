@@ -63,6 +63,7 @@ import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
 import { SettingsSearch } from "@/components/settings/SettingsSearch";
 import { TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
 import { useUxPrefs } from "@/lib/uxPrefs";
+import { stripTrailingSlashes } from "@/lib/urlParts";
 
 const isWeb = Platform.OS === "web";
 /** ログアウトの確認で出す、秘密鍵の置き場所 */
@@ -201,7 +202,7 @@ function MediaServerField() {
   const setServer = usePrefs((s) => s.setMediaServer);
   const [text, setText] = useState(server);
   const save = () => {
-    const url = text.trim().replace(/\/+$/, "");
+    const url = stripTrailingSlashes(text.trim());
     // 画像の置き場所は https だけ（http だと、アップロードの署名と画像が途中で読まれる）
     const full = /^https:\/\//.test(url) ? url : `https://${url.replace(/^http:\/\//, "")}`;
     if (!/^https:\/\/[^\s/]+/.test(full)) return setText(server);

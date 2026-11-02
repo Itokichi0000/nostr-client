@@ -6,7 +6,7 @@
 //   （呼ぶと落ちる）。時間で打ち切るのは timeoutSignal を使う
 import { Platform } from "react-native";
 
-import { parseUrl } from "./urlParts";
+import { parseUrl, stripTrailingSlashes } from "./urlParts";
 
 /** ms たったら止まる signal（AbortSignal.timeout の代わり） */
 export function timeoutSignal(ms: number): AbortSignal {
@@ -28,7 +28,7 @@ function sameTarget(a: string, b: string): boolean {
   const x = parseUrl(a);
   const y = parseUrl(b);
   if (!x || !y) return false;
-  const path = (p: string) => safeDecode(p).replace(/\/+$/, "");
+  const path = (p: string) => stripTrailingSlashes(safeDecode(p));
   // 日本語などのドメインは、返事の URL では punycode（xn--）になることがあるので、そのときはホスト名を比べない
   const ascii = (h: string) => !/[^\x00-\x7f]/.test(h);
   const sameHost = !ascii(x.hostname) || !ascii(y.hostname) || (x.hostname === y.hostname && x.port === y.port);

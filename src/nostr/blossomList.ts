@@ -5,6 +5,7 @@ import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useMemo } from "react";
 
 import { isMediaUrl } from "@/lib/mediaUrl";
+import { stripTrailingSlashes } from "@/lib/urlParts";
 
 import { editList, useMyLists } from "./lists";
 
@@ -13,7 +14,8 @@ const MAX_SERVERS = 10;
 
 /** サーバーの URL の形をそろえる（末尾の / を取る）。使えない形なら null（https だけ。開発のテスト用リレーのときだけ localhost の http も） */
 export function cleanBlossomServer(url: string): string | null {
-  const u = url.trim().replace(/\/+$/, "");
+  if (url.length > 600) return null;
+  const u = stripTrailingSlashes(url.trim());
   if (!u || u.length > 300 || !isMediaUrl(u)) return null;
   // クエリの付いた URL は使わない（アップロード先は「サーバーの場所」だけ。/upload などを後ろに足して使う）
   if (/[?#]/.test(u)) return null;

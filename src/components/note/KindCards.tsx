@@ -196,7 +196,7 @@ function wikiLead(text: string, title: string): string {
   return text
     .slice(0, 1200)
     .split("\n")
-    .map((l) => l.replace(/^[=#]{1,6}\s*/, "").replace(/\[\[([^\]|]{0,80})\|?([^\]]{0,80})\]\]/g, (_m, a: string, b: string) => b || a).replace(/[*_`]{1,3}/g, ""))
+    .map((l) => l.replace(/^[=#]{1,6}\s*/, "").replace(/\[\[([^[\]|]{0,80})(?:\|([^[\]]{0,80}))?\]\]/g, (_m, a: string, b?: string) => b || a).replace(/[*_`]{1,3}/g, ""))
     .filter((l) => l.trim() && l.trim() !== title)
     .slice(0, 4)
     .join("\n");

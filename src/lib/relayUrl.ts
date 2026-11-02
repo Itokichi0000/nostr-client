@@ -3,7 +3,7 @@
 // 書かれると、アプリがその機械に勝手につないで中身を送ってしまう（つないだ先の機械を調べる・操作する足がかりになる）。
 // 公開のリレーとしては wss:// で、家の中・このパソコンを指さないものだけを使う。
 // 自分で設定画面に入れたリレー（allowed）だけは、ws:// や家の中のリレーでもつなぐ
-import { parseUrl } from "./urlParts";
+import { parseUrl, stripTrailingSlashes } from "./urlParts";
 
 /** 家の中・このパソコン・特別な用途のアドレスか（IPv4 / IPv6 / 名前） */
 export function isPrivateHost(hostname: string): boolean {
@@ -46,7 +46,7 @@ function isPrivateV4([a, b]: number[]): boolean {
   );
 }
 
-const normalize = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+const normalize = (url: string) => stripTrailingSlashes(url.trim()).toLowerCase();
 
 /**
  * 公開のリレーとしてつないでよいか。allowed は自分で設定したリレー（それは ws:// や家の中でもよい）

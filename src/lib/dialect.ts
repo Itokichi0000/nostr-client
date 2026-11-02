@@ -230,7 +230,7 @@ export function convertDialect(text: string, d: Dialect): string {
   const out = parts.map((p, i) => (i % 2 === 1 || !p ? p : convertPlain(p, d)));
   let result = out.join("");
   if (d === "gyaru") {
-    const trimmed = result.replace(/\s+$/, "");
+    const trimmed = result.trimEnd();
     const lastPart = out[out.length - 1] ?? "";
     // 最後が URL などで終わるときは足さない
     if (lastPart.trim() && ENDS_WITH_TEXT.test(trimmed)) result = `${trimmed}✨${result.slice(trimmed.length)}`;
