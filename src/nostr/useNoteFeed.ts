@@ -14,6 +14,7 @@ import { AppState } from "react-native";
 import { onMemoryPressure } from "@/lib/memoryTrim";
 
 import { useAccount } from "./account";
+import { checkOtherCopy } from "./genuineCopies";
 import { ndk } from "./ndk";
 import { onReconnect } from "./reconnect";
 import { holdRelay, releaseRelay } from "./relayUse";
@@ -372,8 +373,23 @@ export function useNoteFeed(
       }
       return newestShownRef.current;
     };
+    /**
+     * 同じ id の、署名の違う写し：先に入れた写しがまだ本物とわかっていなければ確かめ、本物なら差し替える。
+     * NDK は購読ごとに id で重なりを除くので、署名だけ壊した写しが先に届くと、本物の写しは onEventDup にしか来ず、
+     * 一覧は偽の写しを持ったまま（確かめたあとは隠したまま）だった
+     */
+    const replaceCopy = (raw: NDKEvent | NostrEvent, relay?: NDKRelay) => {
+      const held = raw.id ? map.get(raw.id) : undefined;
+      void checkOtherCopy(raw, held, relay)?.then((copy) => {
+        if (!copy || !alive || map.get(copy.id) !== held || held?.signatureVerified === true) return;
+        map.set(copy.id, copy);
+        if (!timerRef.current) timerRef.current = setTimeout(flush, flushDelay());
+      });
+    };
     const add = (event: NDKEvent, older = false) => {
-      if (!alive || map.has(event.id)) return;
+      if (!alive) return;
+      // ほかの購読（さかのぼる読み込み・作り直し）が先に届けた写しと、署名が違うとき
+      if (map.has(event.id)) return replaceCopy(event, event.relay);
       // 読んでいるあいだに届いた本当の新着だけを溜める。遅れてつながったリレーから届いた古い投稿は、そのまま差し込む
       const at = event.created_at ?? 0;
       // 一覧に出す下限より古いもの（遅れて届いた古い投稿）は持たない。出さないのに、溜まっていく一方になる
@@ -439,9 +455,11 @@ export function useNoteFeed(
           countPage(relayPages, relay, e.created_at);
           add(e);
         },
-        // ほかのリレーが先に届けた投稿も、そのリレーが返した数に数える（いっぱいに返したかを見るため）
+        // ほかのリレーが先に届けた投稿も、そのリレーが返した数に数える（いっぱいに返したかを見るため）。
+        // 署名の違う写しは、確かめて本物なら差し替える（偽の写しが先に届いても、本物を出す）
         onEventDup: (e: NDKEvent | NostrEvent, relay: NDKRelay | undefined, _t: number, _s: NDKSubscription, fromCache: boolean) => {
           if (!fromCache && relay && fromChosenRelay(relay)) countPage(relayPages, relay, e.created_at);
+          if (fromChosenRelay(relay)) replaceCopy(e, relay);
         },
         onEose: () => {
           clearTimeout(refreshTimer);

@@ -14,8 +14,10 @@ import { Window } from "@/components/Window";
 import { displayName, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useNote } from "@/nostr/eventCache";
+import { useDeleted } from "@/nostr/hidden";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
 
 const COL = 64;
@@ -81,7 +83,13 @@ export default function ConversationMap() {
   const root = useNote(rootId && rootId !== focus?.id ? rootId : null);
   const rootEvent = rootId === focus?.id ? focus : root;
   const replies = useNoteFeed(rootId ? { kinds: [NDKKind.Text], "#e": [rootId] } : null, `map:${rootId ?? "none"}`, undefined, { paged: false, limit: 500 });
-  const tree = useMemo(() => (rootEvent ? layout(rootEvent, replies.events.filter(visible)) : null), [rootEvent, replies.events, visible]);
+  // 人のアイコンと発言を並べるので、署名を確かめた返信だけ（隠した投稿も入れない）
+  const verifiedReplies = useVerifiedOnly(replies.events);
+  const deleted = useDeleted((s) => s.ids);
+  const tree = useMemo(
+    () => (rootEvent ? layout(rootEvent, verifiedReplies.filter((e) => visible(e) && !deleted[e.id])) : null),
+    [rootEvent, verifiedReplies, visible, deleted],
+  );
   const people = useMemo(() => new Set(tree?.nodes.map((n) => n.event.pubkey)).size, [tree]);
 
   return (

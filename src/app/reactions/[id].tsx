@@ -14,8 +14,8 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { genuineGate } from "@/nostr/genuineCopies";
 import { ndk } from "@/nostr/ndk";
-import { verified } from "@/nostr/sigQueue";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
@@ -38,21 +38,26 @@ export default function ReactionsScreen() {
   useEffect(() => {
     if (!id) return;
     const map = new Map<string, NDKEvent>();
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // 人の名前で並べるので、署名を確かめてから（NDK は確かめる前に渡してくる。偽の写しが先に届いても、本物の写しを通す）
+    const gate = genuineGate((e) => {
+      if (stopped || map.has(e.id)) return;
+      map.set(e.id, e);
+      if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
+    });
     const sub = ndk.subscribe(
       { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id] },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        onEvent: (e) => {
-          if (map.has(e.id)) return;
-          map.set(e.id, e);
-          if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
-        },
+        onEvent: gate.event,
+        onEventDup: (e, relay) => gate.dup(e, relay),
         onEose: () => setEose(true),
       },
     );
     return () => {
+      stopped = true;
       sub.stop();
       if (timer) clearTimeout(timer);
     };
@@ -65,19 +70,20 @@ export default function ReactionsScreen() {
     const map = new Map<string, NDKEvent>();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const gate = genuineGate((e) => {
+      if (stopped || map.has(e.id)) return;
+      map.set(e.id, e);
+      if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
+    });
     const sub = ndk.subscribe(
       { kinds: [NDKKind.Text], "#q": [id], limit: 200 },
       {
         closeOnEose: true,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
         onEvent: (e) => {
-          if (map.has(e.id) || !e.tags.some((t) => t[0] === "q" && t[1] === id)) return;
-          void verified(e).then((ok) => {
-            if (!ok || stopped || map.has(e.id)) return;
-            map.set(e.id, e);
-            if (!timer) timer = setTimeout(() => ((timer = null), setQuotes([...map.values()])), 100);
-          });
+          if (e.tags.some((t) => t[0] === "q" && t[1] === id)) gate.event(e);
         },
+        onEventDup: (e, relay) => gate.dup(e, relay),
       },
     );
     return () => {

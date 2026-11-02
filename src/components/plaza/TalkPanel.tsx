@@ -20,9 +20,11 @@ import { displayName, relativeTime, snippet } from "@/lib/format";
 import { publishNote } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { remember } from "@/nostr/eventCache";
+import { useDeleted } from "@/nostr/hidden";
 import { useMuteFilter } from "@/nostr/mute";
 import { watchStats } from "@/nostr/stats";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
 import type { SelfSay } from "./Resident";
 
@@ -142,12 +144,15 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
   // この投稿への返信（会話）。全部をまとめて取って、古い順に並べる
   const filter = useMemo(() => (post ? { kinds: [NDKKind.Text, NDKKind.GenericReply], "#e": [post.id] } : null), [post]);
   const replies = useNoteFeed(filter, `plaza-talk:${post?.id ?? "none"}`, undefined, { paged: false, limit: 200 });
+  // 人の名前の下に出すので、署名を確かめた返信だけ（隠した投稿も出さない）
+  const verifiedReplies = useVerifiedOnly(replies.events);
+  const deleted = useDeleted((s) => s.ids);
   const thread = useMemo(() => {
     const byId = new Map<string, NDKEvent>();
-    for (const e of replies.events) if (visible(e)) byId.set(e.id, e);
+    for (const e of verifiedReplies) if (visible(e) && !deleted[e.id]) byId.set(e.id, e);
     for (const o of outbox) if (o.event) byId.set(o.event.id, o.event);
     return [...byId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-60);
-  }, [replies.events, outbox, visible]);
+  }, [verifiedReplies, outbox, visible, deleted]);
   const nameOf = useMemo(() => {
     const authors = new Map<string, string>();
     if (post) authors.set(post.id, post.pubkey);
