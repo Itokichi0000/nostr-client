@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
+import { relaySetNow } from "./relayHealth";
 import { signEvent } from "./signers";
 
 export const POLL_KIND = 1068 as NDKKind;
@@ -54,7 +55,7 @@ export function usePollResult(event: NDKEvent, poll: Poll | null, me: string | n
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-        relaySet: relays.length > 0 ? NDKRelaySet.fromRelayUrls(relays, ndk) : undefined,
+        relaySet: relays.length > 0 ? relaySetNow(relays) : undefined,
         onEvent: (r) => {
           const at = r.created_at ?? 0;
           if (poll.endsAt && at > poll.endsAt) return;
@@ -96,6 +97,7 @@ export async function vote(event: NDKEvent, poll: Poll, optionIds: string[]): Pr
     tags: [["e", event.id], ...(poll.multiple ? optionIds : optionIds.slice(0, 1)).map((id) => ["response", id])],
   });
   await signEvent(r);
-  const relays = poll.relays.length > 0 ? NDKRelaySet.fromRelayUrls([...new Set([...poll.relays, ...(ndk.explicitRelayUrls ?? [])])], ndk) : undefined;
+  // つなぐのは publishFast（リレーごとに connectNow）
+  const relays = poll.relays.length > 0 ? NDKRelaySet.fromRelayUrls([...new Set([...poll.relays, ...(ndk.explicitRelayUrls ?? [])])], ndk, false) : undefined;
   await publishFast(r, { relaySet: relays });
 }

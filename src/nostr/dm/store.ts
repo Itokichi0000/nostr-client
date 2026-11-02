@@ -35,7 +35,8 @@ import { isMuted, useMutedPubkeys } from "../mute";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
 import { catchUpSubs, markResumed, onReconnect, replayAvailable, setAuthQuery } from "../reconnect";
-import { callSafely, holdRelay, releaseRelay } from "../relayUse";
+import { relaySetNow } from "../relayHealth";
+import { callSafely, holdRelay, relaysFor, releaseRelay, subscribeRole } from "../relayUse";
 import { verified } from "../sigQueue";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
@@ -313,6 +314,8 @@ let subs: NDKSubscription[] = [];
 let processed = new Set<string>();
 const failed = new Set<string>();
 let queue: NDKEvent[] = [];
+/** 列に入っている封筒の id（届くたびに列を全部なめて同じものを探さない。数百通が届くと 1 通ごとに列の長さだけかかっていた） */
+const queued = new Set<string>();
 /** 新しく届いて、並べ直しが要るか */
 let queueDirty = false;
 let draining = false;
@@ -469,6 +472,7 @@ async function drain(owner: string) {
         queueDirty = false;
       }
       const event = queue.shift()!;
+      queued.delete(event.id);
       const t0 = Date.now();
       try {
         const m = await withSignerTimeout(decryptOne(owner, event), DECRYPT_TIMEOUT_MS);
@@ -502,6 +506,7 @@ async function drain(owner: string) {
         if (e instanceof NoSignerError) {
           // 署名者ができるまで待つ（列に戻して、署名者ができたとき・次に届いたときに続ける）
           queue.unshift(event);
+          queued.add(event.id);
           waitingForSigner = true;
           break;
         }
@@ -519,6 +524,7 @@ async function drain(owner: string) {
         if (e instanceof SignerTimeoutError || e instanceof UnlockDeclinedError) {
           for (const rest of queue) failed.add(rest.id);
           queue = [];
+          queued.clear();
         }
         useDmStore.setState({ failed: failed.size });
       }
@@ -549,8 +555,9 @@ function noteOldest(event: NDKEvent) {
 
 function enqueue(owner: string, event: NDKEvent) {
   noteOldest(event);
-  if (processed.has(event.id) || failed.has(event.id) || queue.some((e) => e.id === event.id)) return;
+  if (processed.has(event.id) || failed.has(event.id) || queued.has(event.id)) return;
   queue.push(event);
+  queued.add(event.id);
   queueDirty = true;
   // 待っている数は、まとめて出す（封筒が数百届くとき、1 通ごとに画面を描き直さない）
   pendingTimer ??= setTimeout(() => {
@@ -700,9 +707,10 @@ let heldRelays: string[] = [];
  */
 function keepDmRelays(urls: string[]) {
   for (const url of urls) {
+    // 作り直すたびに足さない（裏から戻るたびに伸びていた）。手放すのは stopDmSync の 1 回なので、つなぐのも 1 回
+    if (heldRelays.includes(url)) continue;
     holdRelay(url, "dm");
-    // 作り直すたびに足さない（裏から戻るたびに伸びていた）
-    if (!heldRelays.includes(url)) heldRelays.push(url);
+    heldRelays.push(url);
   }
   void reauthIfDeclined(urls);
 }
@@ -820,12 +828,19 @@ function subscribeDms(owner: string) {
     // 署名は開く前に確かめる（decryptOne。NIP-04 も同じ）。処理済みの封筒（開くたびに 500 通 × リレーの数が届く）は確かめない。
     // 確かめていないものを端末のキャッシュに入れない（NDK はキャッシュから読んだものを確かめない。10-58 章）
     skipVerification: true,
+    // id が中身と合うかも、開く前に確かめる（verified が中身から計算し直す）。処理済みの封筒の id を計算し直さない
+    skipValidation: true,
     dontSaveToCache: true,
     onEvent: (e: NDKEvent) => enqueue(owner, e),
   };
   const giftWraps = { kinds: [NDKKind.GiftWrap], "#p": [owner], limit: 500 };
+  // 自分の DM 用リレーのうち、リレーごとの購読（subscribeInbox）で読んでいるもの。ふだんのリレーの購読はそこへ送らない
+  const inboxRead = new Set<string>();
   subs = [
-    ndk.subscribe(giftWraps, opts),
+    // 封筒はふだん読むリレー（アプリのリレー＋自分のリレー一覧）と自分の DM 用リレーから読む。前は送り先を NDK に任せていて、
+    // 「使うと決めたリレー」全部（NIP-29 の部屋・検索・フィード・相手の DM 用リレーまで）に送り、自分の DM 用リレーには
+    // 同じ REQ が 2 つ（こちらとリレーごとの購読）届き、つなぎ直したときの聞き直しも 2 回ずつになっていた
+    subscribeRole(giftWraps, opts, "general", { exclude: (u) => inboxRead.has(u) }),
     ndk.subscribe(
       [
         { kinds: [NDKKind.EncryptedDirectMessage], "#p": [owner], limit: 200 },
@@ -854,7 +869,11 @@ function subscribeDms(owner: string) {
       authRelays.add(u);
     }
     keepDmRelays(fresh);
-    subscribeInbox(fresh, giftWraps, opts);
+    // ふだん読むリレーでもあるものは、上の購読がもう読んでいる（同じ REQ をもう 1 つ送らない）
+    const general = new Set(relaysFor("general"));
+    const own = fresh.filter((u) => !general.has(u));
+    for (const u of own) inboxRead.add(u);
+    subscribeInbox(own, giftWraps, opts);
   };
   readInbox(rememberedInbox(owner));
   // 「見つからない」（一覧がない・出したばかりでまだ届いていない）ときも、「調べられない」ときも、少しあとに調べ直す。
@@ -926,12 +945,13 @@ export async function loadOlderDms(): Promise<void> {
       closeOnEose: true,
       groupable: false,
       cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-      // 開く前に確かめる（decryptOne）。処理済みのものは確かめない
+      // 開く前に確かめる（decryptOne）。処理済みのものは確かめない（id の計算し直しも）
       skipVerification: true,
+      skipValidation: true,
       dontSaveToCache: true,
       onEvent: (e: NDKEvent) => {
         if (useDmStore.getState().owner !== owner) return;
-        if (!processed.has(e.id) && !failed.has(e.id) && !queue.some((q) => q.id === e.id)) fresh += 1;
+        if (!processed.has(e.id) && !failed.has(e.id) && !queued.has(e.id)) fresh += 1;
         enqueue(owner, e);
       },
       onEose: finish,
@@ -995,6 +1015,7 @@ export function retryDms() {
 export function stopDmSync() {
   stopSubs();
   queue = [];
+  queued.clear();
   addBuffer = [];
   if (addTimer) clearTimeout(addTimer);
   addTimer = null;
@@ -1126,7 +1147,8 @@ function dmRelayList(pubkey: string): Promise<string[] | null> {
     const { relayMode, relays } = usePrefs.getState();
     if (relayMode !== "dev") {
       const extra = [...new Set([...METADATA_RELAYS, ...relays].map(norm))];
-      subs.push(ndk.subscribe(filter, { ...opts, relaySet: NDKRelaySet.fromRelayUrls(extra, ndk) }));
+      // 切れている索引リレーは今つなぐ（connectNow。つながないと決めたリレーはつながない・同じリレーへは 15 秒に 1 回まで）
+      subs.push(ndk.subscribe(filter, { ...opts, relaySet: relaySetNow(extra) }));
     }
     const timer = setTimeout(() => {
       if (best) return settle();
@@ -1292,7 +1314,8 @@ async function publishToInbox(wrap: NDKEvent, urls: string[], onDelivered?: (rel
   const release = await holdSendRelays(urls);
   try {
     const { first, settled } = await publishFast(wrap, {
-      relaySet: NDKRelaySet.fromRelayUrls(urls, ndk),
+      // つなぐのは publishFast（リレーごとに connectNow）
+      relaySet: NDKRelaySet.fromRelayUrls(urls, ndk, false),
       timeoutMs: SEND_TIMEOUT_MS,
       onDelivery: (d) => onDelivered?.(d.ok),
     });
@@ -1317,7 +1340,7 @@ function sendSelfCopy(wrap: NDKEvent, owner: string, myRelays: Promise<string[]>
   void myRelays
     .then(async (urls) => {
       const release = await holdSendRelays(urls);
-      return publishFast(wrap, { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk), timeoutMs: SEND_TIMEOUT_MS })
+      return publishFast(wrap, { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk, false), timeoutMs: SEND_TIMEOUT_MS })
         .then((r) => r.settled)
         .finally(release);
     })

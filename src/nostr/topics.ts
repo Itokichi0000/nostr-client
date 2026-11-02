@@ -139,7 +139,7 @@ async function sendToRoom(ref: GroupRef, kind: NDKKind, content: string, tags: s
   if (!me) throw new Error("署名方式でログインすると使えます");
   const ev = new NDKEvent(ndk, { kind, content, tags: [["h", ref.id], ...tags], pubkey: me });
   await signEvent(ev);
-  await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk), timeoutMs: 12_000 });
+  await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk, false), timeoutMs: 12_000 });
   return ev;
 }
 

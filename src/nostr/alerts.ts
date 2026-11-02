@@ -521,6 +521,12 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   // 閉じていたあいだの分：検索リレー（NIP-50）に、言葉ごとにこの 1 日を聞く
   const searchRelays = (keywordSearchRelays = searchRelayUrls());
   for (const url of searchRelays) holdRelay(url, KEYWORD_REASON);
+  // 手放すのは 1 回だけ（読み終わったとき・止めたときのどちらか先。relayUse は数えているので、2 回手放すとほかの分まで減る）
+  const releaseSearch = () => {
+    if (keywordSearchRelays !== searchRelays) return;
+    keywordSearchRelays = [];
+    for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
+  };
   const relaySet = NDKRelaySet.fromRelayUrls(searchRelays, ndk);
   let open = words.length;
   for (const word of words) {
@@ -532,7 +538,7 @@ export function startKeywordAlerts(owner: string, words: string[]) {
           closeOnEose: true,
           onEose: () => {
             open -= 1;
-            if (open === 0) for (const url of searchRelays) releaseRelay(url, KEYWORD_REASON);
+            if (open === 0) releaseSearch();
           },
         },
         relaySet,
@@ -580,6 +586,7 @@ export function stopKeywordAlerts() {
   keywordWords = [];
   for (const s of keywordSubs) s.stop();
   for (const url of keywordSearchRelays) releaseRelay(url, KEYWORD_REASON);
+  keywordSearchRelays = [];
   keywordSubs = [];
   keywordKey = "";
 }

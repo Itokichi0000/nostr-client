@@ -480,6 +480,8 @@ export function stopStories() {
   closeSub = null;
   waitingClose = null;
   useStories.setState({ owner: null, ...EMPTY });
+  // 置き場を空にしたので、次はまた 24 時間ぶんを読む
+  readUntil.clear();
 }
 
 /** ログアウトで、端末に覚えたけむり（親しい友達だけのもの・記録・見た人・ミュート・選んだ人）と「見た」の記録を消す */
@@ -503,15 +505,86 @@ export function markStorySeen(id: string) {
 /** フォローの人のけむりを購読する（ホームが見えているあいだ） */
 /** 写真つきのふつうの投稿（kind 1）を読み直す間隔。けむりは急がないので、ずっと聞かずにときどき読む */
 const PHOTO_POLL_MS = 3 * 60 * 1000;
+/** 写真つきの投稿を読むとき、1 つのリレーから受け取る数の上限（フォロー 500 人の 24 時間ぶんを、上限なしに全部受け取っていた） */
+const PHOTO_LIMIT = 200;
 
+type PublicStoriesWatch = { refs: number; update: (authors: string[]) => void; stop: () => void; stopTimer: ReturnType<typeof setTimeout> | null };
+
+/**
+ * 人ごとに、けむり・写真つき投稿をどの時刻まで読んだか（読んだものはけむりの置き場に残っている）。
+ * 聞き直すとき（ほかの画面から戻った・フォローが変わった）は、ここから後だけを読む。前は聞き直すたびに、フォロー全員の 24 時間ぶんを読んでいた
+ * （Web 版では、ほかの画面を開くとホームの部品が止まり、戻るたびに聞き直していた）
+ */
+const readUntil = new Map<string, number>();
+const MAX_READ_UNTIL = 3000;
+
+function noteRead(authors: string[], at: number) {
+  for (const pk of authors) {
+    readUntil.delete(pk);
+    readUntil.set(pk, at);
+  }
+  while (readUntil.size > MAX_READ_UNTIL) readUntil.delete(readUntil.keys().next().value as string);
+}
+
+/** 読んだことのない人（24 時間ぶんを読む）と、読んだことのある人・その人たちをどこから読めばよいか */
+function splitByRead(authors: string[]): { fresh: string[]; known: string[]; from: number } {
+  const floor = nowSec() - STORY_SEC;
+  const fresh: string[] = [];
+  const known: string[] = [];
+  let from = Infinity;
+  for (const pk of authors) {
+    const at = readUntil.get(pk);
+    if (at === undefined || at < floor) fresh.push(pk);
+    else {
+      known.push(pk);
+      from = Math.min(from, at);
+    }
+  }
+  return { fresh, known, from: Number.isFinite(from) ? from : floor };
+}
+/** いま聞いているもの（ホームの列は 1 つ。フォローが変わっても作り直さずに、聞く人を変える） */
+let publicWatch: PublicStoriesWatch | null = null;
+
+/**
+ * フォローの人のけむりを聞く。返す関数で止める。
+ * フォローが変わって呼び直されたとき（画面の effect の作り直し）は止めずに聞く人を変え、足した人のぶんだけ読む。
+ * 止めたあとに聞き直すとき（ほかの画面から戻った）は、人ごとに前に読んだところから読む（readUntil）。
+ * 前はフォロー・フォロー解除・ほかの画面から戻るたびに、全員の 24 時間ぶんの投稿を読み直していた
+ */
 export function watchPublicStories(authors: string[]): () => void {
   if (authors.length === 0) return () => {};
-  const who = authors.slice(0, 500);
+  if (publicWatch) {
+    if (publicWatch.stopTimer) clearTimeout(publicWatch.stopTimer);
+    publicWatch.stopTimer = null;
+    publicWatch.update(authors);
+  } else {
+    publicWatch = startPublicStories(authors);
+  }
+  const watch = publicWatch;
+  watch.refs += 1;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    watch.refs -= 1;
+    if (watch.refs > 0) return;
+    // 同じ画面がすぐ呼び直すとき（フォローが変わった）は止めない。呼び直されなければ止める
+    watch.stopTimer = setTimeout(() => {
+      if (watch.refs > 0 || publicWatch !== watch) return;
+      publicWatch = null;
+      watch.stop();
+    }, 0);
+  };
+}
+
+function startPublicStories(authors: string[]): PublicStoriesWatch {
+  let who = authors.slice(0, 500);
+  let whoSet = new Set(who);
   let live: NDKSubscription | null = null;
   let poll: NDKSubscription | null = null;
+  const reads: NDKSubscription[] = [];
   let pending: Story[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let since = nowSec() - STORY_SEC;
   const flush = () => {
     timer = null;
     put(pending);
@@ -520,6 +593,7 @@ export function watchPublicStories(authors: string[]): () => void {
   const onEvent = (e: NDKEvent) => {
     // 写真のない投稿がほとんどなので、署名を確かめる前に落とす
     if (!maybePhotoPost(e)) return;
+    // id が中身と合うか・署名が正しいかを確かめてから使う（verified が id を中身から計算し直す）
     void verified(e).then((ok) => {
       if (!ok) return;
       const story = parseStory(e.rawEvent() as Parameters<typeof parseStory>[0]);
@@ -531,31 +605,58 @@ export function watchPublicStories(authors: string[]): () => void {
       timer ??= setTimeout(flush, 150);
     });
   };
-  // けむり（kind 20）はずっと聞く。ふつうの写真つき投稿（kind 1）は、タイムラインと同じものを二重に聞き続けると重いので、
+  // ふつうの写真つき投稿の読み方。フォロー全員の投稿が届くが、使うのは写真のありそうなものだけで、それは onEvent が verified() で
+  // 確かめてから使う。NDK に全部を確かめさせない（id の計算し直しも）・確かめていないものを端末のキャッシュに入れない
+  const photoOpts = {
+    closeOnEose: true,
+    cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+    skipVerification: true,
+    skipValidation: true,
+    dontSaveToCache: true,
+    onEvent,
+  };
+  /** 写真つき投稿を読む。読み終わったら（途中で止めたら覚えない）、その人たちをそこまで読んだと覚える */
+  const readPhotosOf = (people: string[], since: number) => {
+    const at = nowSec() - 60;
+    return ndk.subscribe(
+      { kinds: [NDKKind.Text], authors: people, since, limit: PHOTO_LIMIT },
+      { ...photoOpts, onEose: () => noteRead(people, at) },
+    );
+  };
+  /** 1 回だけ読む（けむりと写真つき投稿）。読んだことのない人は 24 時間ぶん、ある人は前に読んだところから */
+  const readOnce = (list: string[]) => {
+    const { fresh, known, from } = splitByRead(list);
+    const floor = nowSec() - STORY_SEC;
+    for (const [people, since] of [
+      [fresh, floor],
+      [known, from],
+    ] as const) {
+      if (people.length === 0) continue;
+      reads.push(ndk.subscribe({ kinds: [STORY_KIND], authors: [...people], since }, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent }));
+      reads.push(readPhotosOf([...people], since));
+    }
+    while (reads.length > 20) reads.shift()?.stop();
+  };
+  // けむり（kind 20）は、いまからの分をずっと聞く。ふつうの写真つき投稿（kind 1）は、タイムラインと同じものを二重に聞き続けると重いので、
   // 3 分ごとに前回より新しいものだけを読みに行く（前は kind 1 もずっと聞いていて、届く投稿を全部 2 回ずつ受け取っていた）
-  const start = () => {
+  const listen = () => {
     live?.stop();
     live = ndk.subscribe(
-      { kinds: [STORY_KIND], authors: who, since: nowSec() - STORY_SEC },
+      { kinds: [STORY_KIND], authors: who, since: nowSec() - 60 },
       { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent },
     );
   };
+  let since = nowSec() - 60;
   const readPhotos = () => {
     poll?.stop();
     const from = since;
     since = nowSec() - 60;
-    // フォロー全員の 24 時間ぶんの投稿が届くが、使うのは写真のありそうなものだけで、それは onEvent が verified() で確かめてから使う。
-    // NDK に全部を確かめさせない・確かめていないものを端末のキャッシュに入れない（写真のない投稿まで確かめて、キャッシュに書いていた）
-    poll = ndk.subscribe(
-      { kinds: [NDKKind.Text], authors: who, since: from },
-      { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, skipVerification: true, dontSaveToCache: true, onEvent },
-    );
+    poll = readPhotosOf(who, from);
   };
-  start();
-  readPhotos();
+  readOnce(who);
+  listen();
   const every = setInterval(readPhotos, PHOTO_POLL_MS);
   // あいだに届いた写真つきの投稿は、ホームのタイムライン（もう聞いている）から拾う
-  const whoSet = new Set(who);
   const handled = new Set<string>();
   const offDigest = useHomeDigest.subscribe((st) => {
     for (const e of st.events) {
@@ -566,17 +667,31 @@ export function watchPublicStories(authors: string[]): () => void {
     if (handled.size > 3000) handled.clear();
   });
   const off = onReconnect(() => {
-    start();
-    readPhotos();
+    // つなぎ直したリレーで聞き逃したかもしれない分（前に読んだところから）
+    readOnce(who);
+    listen();
   });
-  return () => {
+  const update = (next: string[]) => {
+    const nextWho = next.slice(0, 500);
+    const added = nextWho.filter((pk) => !whoSet.has(pk));
+    who = nextWho;
+    whoSet = new Set(nextWho);
+    // 外した人だけなら何もしない（並べるときにフォローの人だけに絞っている。次に読むときから外れる）
+    if (added.length === 0) return;
+    // 足した人の分だけ読み、ずっと聞くけむりの購読は、足した人も入れて今から聞き直す
+    readOnce(added);
+    listen();
+  };
+  const stop = () => {
     off();
     offDigest();
     clearInterval(every);
     if (timer) clearTimeout(timer);
     live?.stop();
     poll?.stop();
+    for (const sub of reads) sub.stop();
   };
+  return { refs: 0, update, stop, stopTimer: null };
 }
 
 export type StoryRing = { pubkey: string; stories: Story[]; unseen: boolean; close: boolean };

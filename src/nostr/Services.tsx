@@ -25,7 +25,7 @@ import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
-import { holdRelay, onRelayQuarantined } from "./relayUse";
+import { holdRelayOnce, onRelayQuarantined } from "./relayUse";
 import { keepLiveFresh } from "./live";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
@@ -61,7 +61,7 @@ export function Services() {
   useEffect(() => {
     if (relayMode === "dev") {
       // テスト用リレーもアプリのリレーとして数える（フィードを切り替えたときに切れないように）
-      holdRelay(DEV_RELAY_URL, "app");
+      holdRelayOnce(DEV_RELAY_URL, "app");
       return;
     }
     // NDK は署名を確かめる前に一覧を渡してくるので、確かめてから使う（偽の一覧で知らないリレーにつながせない）

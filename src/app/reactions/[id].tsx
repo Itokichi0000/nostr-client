@@ -14,7 +14,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
-import { ndk } from "@/nostr/ndk";
+import { subscribeRole } from "@/nostr/relayUse";
 import { verified } from "@/nostr/sigQueue";
 import { reactionLabel } from "@/nostr/stats";
 import { isHttpUrl } from "@/lib/openUrl";
@@ -39,8 +39,10 @@ export default function ReactionsScreen() {
     if (!id) return;
     const map = new Map<string, NDKEvent>();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = ndk.subscribe(
-      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id] },
+    // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（反応の数と同じ。NDK に任せると DM 用リレー・部屋・検索のリレーにも送っていた）。
+    // 反応のとても多い投稿でも受け取りすぎないよう、1 つのリレーから 1000 件まで
+    const sub = subscribeRole(
+      { kinds: [NDKKind.Reaction, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Zap], "#e": [id], limit: 1000 },
       {
         closeOnEose: false,
         cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
@@ -51,6 +53,7 @@ export default function ReactionsScreen() {
         },
         onEose: () => setEose(true),
       },
+      "general",
     );
     return () => {
       sub.stop();
@@ -65,7 +68,7 @@ export default function ReactionsScreen() {
     const map = new Map<string, NDKEvent>();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = ndk.subscribe(
+    const sub = subscribeRole(
       { kinds: [NDKKind.Text], "#q": [id], limit: 200 },
       {
         closeOnEose: true,
@@ -79,6 +82,7 @@ export default function ReactionsScreen() {
           });
         },
       },
+      "general",
     );
     return () => {
       stopped = true;
