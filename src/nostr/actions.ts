@@ -17,6 +17,7 @@ import { ndk } from "./ndk";
 import { noteSignTime } from "./publishTimes";
 import { publishFast, type Delivery } from "./publishFast";
 import { copyOf } from "./genuineCopies";
+import { lookupNip05 } from "./nip05";
 import { verified } from "./sigQueue";
 import { AccountChangedError, signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
@@ -524,8 +525,8 @@ export async function resolvePubkey(input: string): Promise<string | null> {
   if (direct) return direct;
   const s = input.trim();
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || /^[^@\s]+\.[^@\s]+$/.test(s)) {
-    const user = await ndk.getUserFromNip05(s).catch(() => undefined);
-    return user?.pubkey ?? null;
+    // NDK の getUserFromNip05 は、Zap のための fetch（ndk.httpFetch）で nostr.json を捨ててしまうので、自分で読む（nip05.ts）
+    return (await lookupNip05(s).catch(() => null))?.pubkey ?? null;
   }
   return null;
 }

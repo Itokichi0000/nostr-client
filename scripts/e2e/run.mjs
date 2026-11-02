@@ -730,6 +730,20 @@ test("通報すると、その投稿はすぐに隠れ、通報（kind 1984）�
   return page;
 });
 
+test("読み取り専用は NIP-05（name@domain）でもログインできる（nostr.json を自分で読む）", async () => {
+  const me = user("e2e-readonly-nip05");
+  await profile(me);
+  const page = await openFresh();
+  await page.route("https://nip05ro.e2e.example/.well-known/nostr.json**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ names: { bob: me.pk } }) }),
+  );
+  await page.getByText("読み取り専用", { exact: true }).first().click();
+  await page.getByLabel("npub または NIP-05").fill("bob@nip05ro.e2e.example");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(page, "読み取り専用でログインしています"), "NIP-05 で読み取り専用のログインができない（NDK の getUserFromNip05 は Zap の fetch で nostr.json を捨てる）", 15_000);
+  return page;
+});
+
 test("npub だけでログインしたら、読み取り専用だと知らせる", async () => {
   const me = user("e2e-readonly");
   const page = await openFresh();

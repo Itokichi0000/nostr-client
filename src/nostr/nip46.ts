@@ -21,7 +21,7 @@ import { AppState, Platform } from "react-native";
 
 import { DEV_RELAY_URL } from "@/config/relays";
 import { isPrivateHost } from "@/lib/relayUrl";
-import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { lookupNip05 } from "./nip05";
 import { connectNow, reconnectStale } from "./relayHealth";
 
 /** 署名アプリとつなぐ（承認する）のを待つ上限 */
@@ -435,9 +435,6 @@ export async function connectBunker(ndk: NDK, info: BunkerInfo, perms: string, o
   }
 }
 
-/** NIP-05 の返事（nostr.json）を読む大きさの上限 */
-const NIP05_MAX_BYTES = 64 * 1024;
-
 /**
  * name@example.com（NIP-05 で署名アプリを探す）でつなぐ。NDK に任せると、nostr.json に書かれたリレーを確かめずに使い、
  * 承認のページ（auth_url）も確かめずに開いていたので、ここで読んで bunker:// と同じ道（connectBunker）でつなぐ。
@@ -446,21 +443,10 @@ const NIP05_MAX_BYTES = 64 * 1024;
 export async function connectNip05(ndk: NDK, address: string, perms: string, onAuthUrl: (url: string) => void): Promise<NDKNip46Signer> {
   const m = address.trim().match(/^([a-z0-9._+-]{1,64})@([a-z0-9.-]{1,253})$/i);
   if (!m || !m[2].includes(".") || isPrivateHost(m[2])) throw new Nip46Error("name@example.com の形で入れてください");
-  const name = m[1].toLowerCase();
-  const host = m[2].toLowerCase();
-  let json: { names?: Record<string, unknown>; nip46?: Record<string, unknown> } | null = null;
-  try {
-    const res = await fetchNoRedirect(`https://${host}/.well-known/nostr.json?name=${encodeURIComponent(name)}`, { signal: timeoutSignal(10_000) });
-    const text = res.ok && Number(res.headers.get("content-length") ?? 0) <= NIP05_MAX_BYTES ? await res.text() : "";
-    if (text && text.length <= NIP05_MAX_BYTES) json = JSON.parse(text);
-  } catch {
-    json = null;
-  }
-  const names = json && typeof json.names === "object" && json.names ? json.names : {};
-  const found = Object.hasOwn(names, name) ? names[name] : undefined;
-  const pubkey = typeof found === "string" ? found.toLowerCase() : "";
-  if (!HEX64.test(pubkey)) throw new Nip46Error(`${host} で ${name} の持ち主を確かめられませんでした`);
-  const table = json && typeof json.nip46 === "object" && json.nip46 ? json.nip46 : {};
+  const answer = await lookupNip05(address);
+  if (!answer) throw new Nip46Error(`${m[2].toLowerCase()} で ${m[1].toLowerCase()} の持ち主を確かめられませんでした`);
+  const { pubkey, json } = answer;
+  const table = json.nip46 && typeof json.nip46 === "object" ? (json.nip46 as Record<string, unknown>) : {};
   // 書き方は 2 通り：{ "<公開鍵>": [リレー…] }（NDK・nsec.app）と { "relays": [リレー…] }（NIP-46 の署名アプリの見つけ方）
   const urls = Object.hasOwn(table, pubkey) ? table[pubkey] : Object.hasOwn(table, "relays") ? table.relays : undefined;
   // 書かれたリレーは、bunker:// と同じく使ってよい形のものだけ（6 つまで）

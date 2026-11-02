@@ -4,7 +4,43 @@
 import { useEffect, useState } from "react";
 
 import { isPrivateHost } from "@/lib/relayUrl";
+import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { ndk } from "./ndk";
+
+/** NIP-05 の返事（nostr.json）を読む大きさの上限 */
+const NIP05_MAX_BYTES = 64 * 1024;
+
+export type Nip05Answer = { name: string; host: string; pubkey: string; json: Record<string, unknown> };
+
+/**
+ * name@example.com（name のない example.com は _@example.com）の持ち主の公開鍵を、nostr.json を自分で読んで調べる。
+ * https の公開の場所だけ・転送なし・10 秒・64KB まで。見つからなければ null。
+ * NDK の getUserFromNip05 は使わない（ndk.httpFetch を Zap の LNURL のための fetch にしているので、nostr.json の返事を
+ * 「Zap に使えない」として捨て、いつも見つからなかった。wallet.ts の zapFetch）
+ */
+export async function lookupNip05(address: string): Promise<Nip05Answer | null> {
+  const s = address.trim();
+  const m = (s.includes("@") ? s : `_@${s}`).match(/^([a-z0-9._+-]{1,64})@([a-z0-9.-]{1,253})$/i);
+  if (!m || !m[2].includes(".") || isPrivateHost(m[2])) return null;
+  const name = m[1].toLowerCase();
+  const host = m[2].toLowerCase();
+  let json: Record<string, unknown> | null = null;
+  try {
+    const res = await fetchNoRedirect(`https://${host}/.well-known/nostr.json?name=${encodeURIComponent(name)}`, { signal: timeoutSignal(10_000) });
+    const text = res.ok && Number(res.headers.get("content-length") ?? 0) <= NIP05_MAX_BYTES ? await res.text() : "";
+    if (text && text.length <= NIP05_MAX_BYTES) {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json = parsed as Record<string, unknown>;
+    }
+  } catch {
+    json = null;
+  }
+  if (!json) return null;
+  const names = json.names && typeof json.names === "object" ? (json.names as Record<string, unknown>) : {};
+  const found = Object.hasOwn(names, name) ? names[name] : undefined;
+  const pubkey = typeof found === "string" ? found.toLowerCase() : "";
+  return /^[0-9a-f]{64}$/.test(pubkey) ? { name, host, pubkey, json } : null;
+}
 
 /** 確かめた結果（true：本人・false：違う・null：確かめられない） */
 const results = new Map<string, boolean | null>();
