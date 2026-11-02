@@ -60,6 +60,7 @@ import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { countRender } from "@/nostr/diagnostics";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
 type Row =
@@ -424,6 +425,7 @@ const Bubble = memo(function Bubble({
   /** グループでの呼び名 */
   nicks?: Map<string, string>;
 }) {
+  countRender("DmBubble");
   const { colors } = useTheme();
   // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）
   const lastTap = useRef(0);
@@ -1879,11 +1881,14 @@ function Composer({
   useEffect(() => {
     if (draftKey && draftFor === draftKey) saver.schedule(peer, text);
   }, [peer, draftKey, draftFor, text, saver]);
-  // 閉じる・裏に回るときは、待たずに書く
+  // 閉じる・裏に回る・Web 版でページを離れるときは、待たずに書く
   useEffect(() => {
     const sub = AppState.addEventListener("change", (st) => st !== "active" && saver.flush());
+    const web = Platform.OS === "web" && typeof window !== "undefined";
+    if (web) window.addEventListener("pagehide", saver.flush);
     return () => {
       sub.remove();
+      if (web) window.removeEventListener("pagehide", saver.flush);
       saver.flush();
     };
   }, [saver]);

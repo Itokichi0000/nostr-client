@@ -106,6 +106,9 @@ function shapeOf(sub: NDKSubscription): string {
 
 /** 主な部品の描き直しを数える（NoteRow など。描くたびに呼ぶ） */
 export function countRender(name: string) {
+  // 自動の確認（scripts/e2e）：window.__noroshiRenderTally に入れ物を置いたときだけ、描き直しを名前ごとに足す
+  const tally = (globalThis as { __noroshiRenderTally?: Record<string, number> }).__noroshiRenderTally;
+  if (tally) tally[name] = (tally[name] ?? 0) + 1;
   if (!started) return;
   renderCounts.set(name, (renderCounts.get(name) ?? 0) + 1);
 }
