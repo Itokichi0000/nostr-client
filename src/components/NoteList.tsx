@@ -20,7 +20,11 @@ import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
+import { Avatar } from "./Avatar";
 import { Button } from "./Button";
+import { Enter } from "./Enter";
+import { Kick, useIncreases } from "./Flair";
+import { Squish } from "./motion";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
@@ -164,6 +168,54 @@ function NewDivider() {
   );
 }
 
+/**
+ * 「↑ 新しいのろし N 件」の札（X・Bluesky・Threads のように）。上からすとんと落ちて少し弾み、書いた人の顔を 3 人まで重ねて並べる。
+ * 読んでいるあいだに新しい投稿が増えると、ぽんと弾む（続けて届くときは 3 秒に 1 回）。押すと沈んで、先頭へ
+ */
+function NewPostsPill({ count, faces, onPress }: { count: number; faces: string[]; onPress: () => void }) {
+  const { colors } = useTheme();
+  // 次々に届くときは 3 秒に 1 回まで（弾み続けないように）。出てきた直後も弾ませない（すとんと落ちる動きと重ねない）
+  const ups = useIncreases(count, 3000, true);
+  return (
+    <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
+      <Enter playKey="new" kind="drop">
+        <Kick fire={ups} kind="bump">
+          <Squish
+            accessibilityRole="button"
+            accessibilityLabel={`新しい投稿 ${count}件。押すと先頭へ`}
+            onPress={onPress}
+            faceStyle={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              height: 36,
+              paddingLeft: faces.length > 0 ? 5 : 14,
+              paddingRight: 14,
+              borderRadius: 18,
+              backgroundColor: pressed ? colors.deep : colors.accent,
+              boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
+            })}
+          >
+            {faces.length > 0 ? (
+              <View testID="new-posts-faces" className="flex-row">
+                {faces.map((pk, i) => (
+                  <View key={pk} style={{ marginLeft: i === 0 ? 0 : -9, borderRadius: 14, borderWidth: 2, borderColor: colors.accent, zIndex: faces.length - i }}>
+                    <Avatar pubkey={pk} size={24} />
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
+            <Txt tone="panel" className="text-[13px] font-bold">
+              新しいのろし {count} 件
+            </Txt>
+          </Squish>
+        </Kick>
+      </Enter>
+    </View>
+  );
+}
+
 /** リレーに 1 つもつながっていないときの表示。「つなぎ直す」で切れているリレーをすぐにつなぎ直す */
 export function NoRelayState() {
   return (
@@ -249,7 +301,16 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   );
   // たたんだ投稿のうち「見る」を押したもの
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
-  const newCount = useMemo(() => feed.pending.filter(keep).length, [feed.pending, keep]);
+  // 新しい投稿の数と、書いた人（新しい順に 3 人まで。「↑ 新しいのろし」の札に顔を並べる）
+  const { newCount, newFaces } = useMemo(() => {
+    const fresh = feed.pending.filter(keep);
+    const faces: string[] = [];
+    for (const e of fresh) {
+      if (!faces.includes(e.pubkey)) faces.push(e.pubkey);
+      if (faces.length >= 3) break;
+    }
+    return { newCount: fresh.length, newFaces: faces };
+  }, [feed.pending, keep]);
 
   // 絞り込みで 1 件も残らないときは、空と決める前にさかのぼって探す（プロフィールの「返信」タブなど）。6 回まで
   const [dig, setDig] = useState({ key: feed.key, n: 0 });
@@ -684,30 +745,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           </Pressable>
         </View>
       ) : null}
-      {newCount > 0 ? (
-        <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`新しい投稿 ${newCount}件。押すと先頭へ`}
-            onPress={jumpToTop}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              height: 34,
-              paddingHorizontal: 14,
-              borderRadius: 17,
-              backgroundColor: pressed ? colors.deep : colors.accent,
-              boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
-            })}
-          >
-            <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
-            <Txt tone="panel" className="text-[13px] font-bold">
-              新しいのろし {newCount} 件
-            </Txt>
-          </Pressable>
-        </View>
-      ) : null}
+      {newCount > 0 ? <NewPostsPill count={newCount} faces={newFaces} onPress={jumpToTop} /> : null}
     </View>
   );
 }

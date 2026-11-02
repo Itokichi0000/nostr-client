@@ -35,6 +35,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { BodyText, Txt, type Tone } from "../Txt";
 import { Gallery } from "./Gallery";
+import { LikeTarget } from "./likeTarget";
 import { VideoPlayer } from "./VideoPlayer";
 import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
@@ -138,7 +139,10 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
         <>
           <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} />
           {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
-          {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
+          {/* 引用の中の写真をダブルタップしても、外の投稿にいいねしない */}
+          <LikeTarget.Provider value={null}>
+            {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
+          </LikeTarget.Provider>
         </>
       ) : (
         <View className="flex-row items-center gap-[6px]">

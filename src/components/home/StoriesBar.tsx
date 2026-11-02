@@ -5,11 +5,13 @@
 //   - 長押し：ほかの人は「プロフィール・けむりをミュート」、自分は「新しいけむり・記録・親しい友達」
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
 
 import { Avatar } from "@/components/Avatar";
+import { Enter } from "@/components/Enter";
+import { MOTION, SquishView, useSquish } from "@/components/motion";
 import { Icon } from "@/components/icons/Icon";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
@@ -136,11 +138,20 @@ function Name({ text, strong }: { text: string; strong: boolean }) {
   );
 }
 
+/** いまの時刻（ミリ秒）。列ができた時刻と、人が並んだ時刻を比べる */
+const nowMs = () => Date.now();
+/** 列ができてからこれより後に並んだ人（見ているあいだに Kemuri・合図が届いた人）は、ぽんっと出す */
+const SETTLE_MS = 3000;
+
 /** フォローの人（けむり・合図のどちらか、または両方がある人） */
-const Person = memo(function Person({ pubkey, ring, status }: { pubkey: string; ring?: StoryRing; status?: Status }) {
+const Person = memo(function Person({ pubkey, ring, status, since }: { pubkey: string; ring?: StoryRing; status?: Status; since: number }) {
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const kind = ringKind(ring);
+  // 押すとアイコンがきゅっと縮み、離すとばねで戻る（Instagram のストーリーの丸のように）
+  const squish = useSquish(MOTION.pressIcon);
+  // 見ているあいだに新しく並んだ人は、ぽんっと出す（決めるのは並んだときの 1 回だけ）
+  const [enter] = useState(() => (nowMs() - since > SETTLE_MS ? pubkey : null));
   const label = ring
     ? `${name} の Kemuri ${ring.stories.length} 件${ring.unseen ? "（まだ見ていない）" : ""}${ring.close ? "（親しい友達だけ）" : ""}`
     : `${name} の合図：${status?.text ?? ""}`;
@@ -170,10 +181,18 @@ const Person = memo(function Person({ pubkey, ring, status }: { pubkey: string; 
         })
       }
       delayLongPress={450}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      // 横にすべらせはじめただけの指では縮めない
+      unstable_pressDelay={60}
       className="items-center gap-[6px] pt-[16px]"
       style={{ width: ITEM_W }}
     >
-      <Ringed pubkey={pubkey} kind={kind} />
+      <Enter playKey={enter} kind="pop">
+        <SquishView style={squish.style}>
+          <Ringed pubkey={pubkey} kind={kind} />
+        </SquishView>
+      </Enter>
       {status ? <Bubble text={status.text} /> : null}
       <Name text={name} strong={kind === "unseen" || kind === "close"} />
     </Pressable>
@@ -185,6 +204,7 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
   const { colors } = useTheme();
   const status = useStatus(me);
   const kind = ringKind(ring);
+  const squish = useSquish(MOTION.pressIcon);
   const newStory = () => {
     feedback.tap();
     router.push("/story-new");
@@ -210,8 +230,13 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
           })
         }
         delayLongPress={450}
+        onPressIn={squish.onPressIn}
+        onPressOut={squish.onPressOut}
+        unstable_pressDelay={60}
       >
-        <Ringed pubkey={me} kind={kind} />
+        <SquishView style={squish.style}>
+          <Ringed pubkey={me} kind={kind} />
+        </SquishView>
       </Pressable>
       {canSign ? (
         <Pressable
@@ -291,6 +316,8 @@ export function useStoryRow(): { me: string | null; canSign: boolean; mine?: Sto
 export function StoriesBar({ row }: { row: ReturnType<typeof useStoryRow> }) {
   countRender("StoriesBar");
   const { me, canSign, mine, items } = row;
+  // 列ができた時刻（これより後に並んだ人だけ、ぽんっと出す）
+  const [since] = useState(nowMs);
   return (
     <ScrollView
       scrollsToTop={false}
@@ -301,7 +328,7 @@ export function StoriesBar({ row }: { row: ReturnType<typeof useStoryRow> }) {
     >
       {me && (canSign || mine) ? <Me me={me} ring={mine} canSign={canSign} /> : null}
       {items.map((it) => (
-        <Person key={it.pubkey} pubkey={it.pubkey} ring={it.ring} status={it.status} />
+        <Person key={it.pubkey} pubkey={it.pubkey} ring={it.ring} status={it.status} since={since} />
       ))}
     </ScrollView>
   );

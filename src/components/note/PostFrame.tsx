@@ -1,6 +1,7 @@
 // 一覧の投稿の枠（設定 → 見た目 の「投稿の枠」）。線で区切るほかは、角の丸いカードに入れ、
 // 人ごとに決まる色（personColor）で縁・地・マスキングテープを付ける。
-// おもち（mochi）は、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）
+// おもち（mochi）は、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）。
+// 長押しのあいだは、どの枠もゆっくり沈み続け、メニューが開くとぽんと戻る（iPhone の長押しメニューの「のぞき見」。usePeek）
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -8,7 +9,7 @@ import { personColor, type PostFrameId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Enter } from "../Enter";
-import { SquishView, useSquish } from "../pressFx";
+import { SquishView, usePeek } from "../pressFx";
 
 /** カードのあいだ・左右の余白 */
 const GAP = 6;
@@ -17,8 +18,8 @@ const SIDE = 10;
 /** おもちのカードの角の丸み（行の押した色・のろし中の地も同じ丸みにする） */
 export const MOCHI_RADIUS = 24;
 
-/** 枠の中の行に、押した・離したを伝える（おもちのカードごと沈ませる） */
-type FramePressValue = { onPressIn: () => void; onPressOut: () => void };
+/** 枠の中の行に、押した・離した・長押しが決まったを伝える（カードごと沈ませる）。round はおもちのカード（角が丸い） */
+type FramePressValue = { onPressIn: () => void; onPressOut: () => void; onLongPress: () => void; round: boolean };
 const FramePress = createContext<FramePressValue | null>(null);
 export const useFramePress = () => useContext(FramePress);
 
@@ -37,12 +38,10 @@ export function mochiColors(pubkey: string, panel: string, light: boolean) {
 /** おもち：厚みのあるぷっくりカード。影（ぼかし）は付けない（一覧の行ごとに影を描くと重い）。下のふちを太くして厚みに見せる */
 function MochiCard({ pubkey, children }: { pubkey: string; children: ReactNode }) {
   const { colors, light } = useTheme();
-  const squish = useSquish(0.975);
   const { rim, ledge } = mochiColors(pubkey, colors.panel, light);
-  const press = useMemo(() => ({ onPressIn: squish.onPressIn, onPressOut: squish.onPressOut }), [squish.onPressIn, squish.onPressOut]);
   return (
     <View style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-      <SquishView style={squish.style}>
+      <Peek round>
         <View
           style={{
             borderRadius: MOCHI_RADIUS,
@@ -53,10 +52,27 @@ function MochiCard({ pubkey, children }: { pubkey: string; children: ReactNode }
             borderBottomColor: ledge,
           }}
         >
-          <FramePress.Provider value={press}>{children}</FramePress.Provider>
+          {children}
         </View>
-      </SquishView>
+      </Peek>
     </View>
+  );
+}
+
+/**
+ * 押すと沈み、長押しのあいだはゆっくり沈み続け、メニューが開くとぽんと戻る入れもの。中の行（NoteRow）が FramePress で動かす。
+ * 動きは React Native の Animated（Web は CSS）なので、押すまで何もしない（一覧の行ごとに置いてよい。10-63 章）
+ */
+function Peek({ round, children }: { round: boolean; children: ReactNode }) {
+  const peek = usePeek();
+  const press = useMemo(
+    () => ({ onPressIn: peek.onPressIn, onPressOut: peek.onPressOut, onLongPress: peek.onLongPress, round }),
+    [peek.onPressIn, peek.onPressOut, peek.onLongPress, round],
+  );
+  return (
+    <SquishView style={peek.style}>
+      <FramePress.Provider value={press}>{children}</FramePress.Provider>
+    </SquishView>
   );
 }
 
@@ -114,7 +130,7 @@ export function PostFrame({
 
 function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
   const { colors, light } = useTheme();
-  if (frame === "line") return <>{children}</>;
+  if (frame === "line") return <Peek round={false}>{children}</Peek>;
   if (frame === "mochi") return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
   const color = personColor(pubkey);
   const card = {
@@ -125,6 +141,7 @@ function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string
     borderColor: light ? "#e6e0ee" : colors.line,
   } as const;
   return (
+    <Peek round={false}>
     <View style={{ marginHorizontal: SIDE, marginVertical: GAP, paddingTop: frame === "tape" ? 4 : 0 }}>
       <View
         style={[
@@ -157,5 +174,6 @@ function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string
         />
       ) : null}
     </View>
+    </Peek>
   );
 }

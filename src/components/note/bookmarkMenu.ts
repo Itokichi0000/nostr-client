@@ -6,6 +6,7 @@ import { feedback } from "@/lib/feedback";
 import { isBookmarked, isPrivateBookmark, setBookmark, useListPrefs } from "@/nostr/lists";
 import { toast } from "../overlay/Toast";
 import type { SheetItem } from "../overlay/ActionSheet";
+import { bookmarkedToast } from "./noteMenu";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -21,7 +22,7 @@ export function bookmarkPrivacyItem(event: NDKEvent): SheetItem {
     onPress: () => {
       feedback.pop(true);
       setBookmark(event, true, toPrivate)
-        .then(() => toast(toPrivate ? "非公開でブックマークしました" : "公開でブックマークしました"))
+        .then(() => bookmarkedToast(toPrivate ? "非公開でブックマークしました" : "公開でブックマークしました"))
         .catch((e: unknown) => {
           feedback.error();
           toast(errText(e), "error");

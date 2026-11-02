@@ -26,6 +26,8 @@ const PROFILE_OUT = process.argv.find((a) => a.startsWith("--profile="))?.slice(
 const IDLE = process.argv.includes("--idle");
 /** --plaza：ホームを「広場」（アバターと吹き出し）にして動かす */
 const PLAZA = process.argv.includes("--plaza");
+/** SOAK_RENDERS=1：主な部品の描き直しの回数（countRender）を数えて、最後に出す（直す前の版と比べるとき） */
+const RENDERS = !!process.env.SOAK_RENDERS;
 /** E2E_PORT_OFFSET=900 などで、ポートをまとめてずらす（scripts/e2e/run.mjs と同じ。その e2e で作った .e2e-dist をそのまま使う） */
 const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
 const RELAY_PORT = 7781 + PORT_OFFSET;
@@ -126,7 +128,8 @@ async function main() {
     const ck = nip44.getConversationKey(me.sk, a[0]);
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
-  await ctx.addInitScript((plaza) => {
+  await ctx.addInitScript(([plaza, renders]) => {
+    if (renders) window.__noroshiRenderTally = {};
     if (plaza && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { lastFeed: "plaza" }, version: 1 }));
     if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
     const c = (m) => (...a) => window.__nip07(m, a);
@@ -138,7 +141,7 @@ async function main() {
         for (const e of list.getEntries()) window.__long += e.duration;
       }).observe({ type: "longtask", buffered: true });
     } catch {}
-  }, PLAZA);
+  }, [PLAZA, RENDERS]);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -275,6 +278,15 @@ async function main() {
     .map(([k, v]) => `${k}=${v}`)
     .join(", ");
   log(`\n  リレーが受け取った REQ：${reqStats.reqs}（多い形：${topShapes}）`);
+  if (RENDERS) {
+    const tally = await page.evaluate(() => window.__noroshiRenderTally ?? {}).catch(() => ({}));
+    const top = Object.entries(tally)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    log(`  描き直しの回数（全体）：${top}`);
+  }
 
   // ─── 判定：最初の 2 回と最後の 2 回を比べる ───
   const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;

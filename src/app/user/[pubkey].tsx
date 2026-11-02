@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
+import { useRiseCount } from "@/components/Flair";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { explainReadonly, openMuteMenu, openUserReportMenu } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
@@ -39,6 +40,9 @@ export default function UserScreen() {
   const [busy, setBusy] = useState(false);
   const name = pubkey ? displayName(profile, pubkey) : "unknown";
   const following = follows.has(pubkey);
+  // 自分で「フォロー」を押して、本当に「フォロー中」になったら（フォロー一覧がリレーに届いたら）、ボタンがぷにっと弾む
+  const [asked, setAsked] = useState(false);
+  const followPops = useRiseCount(following && asked);
   // さがすの画面の「最近見た人」に残す（この端末だけ）
   useEffect(() => {
     if (pubkey && pubkey !== me) rememberProfileView(pubkey);
@@ -70,6 +74,7 @@ export default function UserScreen() {
     try {
       // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら「ブブッ」）
       feedback.pop(!following);
+      if (!following) setAsked(true);
       if (!(await changeFollow(contacts, pubkey, !following))) return;
     } catch (e) {
       feedback.error();
@@ -105,6 +110,7 @@ export default function UserScreen() {
                     icon={following ? "check" : "user-plus"}
                     label={following ? "フォロー中" : "フォロー"}
                     variant={following ? "outline" : "primary"}
+                    celebrate={followPops}
                     disabled={busy}
                     style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
                     accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}

@@ -14,6 +14,7 @@ import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
+import { Kick, useIncreases } from "./Flair";
 import { Bump, MOTION, RELEASE, SINK, SPRING } from "./motion";
 import { Txt } from "./Txt";
 
@@ -131,6 +132,33 @@ function SelectPillWeb({ on }: { on: boolean }) {
         } as unknown as ViewStyle
       }
     />
+  );
+}
+
+/**
+ * タブのアイコンと未読の数。数が増えたら、赤い丸がぽんと弾み、アイコン（ベル・封筒）がぷるぷる揺れる（Instagram・LINE のように）。
+ * 続けて届いたときは 4 秒に 1 回だけ。iPhone・Android は Animated、Web は CSS
+ */
+function TabGlyph({ badge, children }: { badge: number; children: ReactNode }) {
+  // 次々に届くときは 4 秒に 1 回まで（ベルが揺れ続けないように）
+  const ups = useIncreases(badge, 4000);
+  return (
+    <>
+      <Kick fire={ups} kind="wiggle">
+        {children}
+      </Kick>
+      {/* 数がないときも入れものは置いておく（0 から増えたときにも弾ませる） */}
+      <Kick fire={ups} kind="bump" style={{ position: "absolute", left: 30, top: -3 }}>
+        {badge ? (
+          <View testID="tab-badge" className="h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
+            {/* 小さな赤い丸に収める（文字を大きくする設定で、数が丸からはみ出していた） */}
+            <Txt tone="panel" className="text-[10.5px] font-bold" maxFontSizeMultiplier={1}>
+              {badge > 99 ? "99+" : badge}
+            </Txt>
+          </View>
+        ) : null}
+      </Kick>
+    </>
   );
 }
 
@@ -326,7 +354,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                 >
                   <SelectPill on={focused || isLifted} />
                   {/* Web 版では、absolute の地が、包んでいない絵（svg）の上に描かれるので、View で包んで地の上に出す */}
-                  <View>
+                  <TabGlyph badge={badge ?? 0}>
                     {tab.icon === "avatar" ? (
                       me ? (
                         <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
@@ -336,15 +364,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                     ) : (
                       <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
                     )}
-                  </View>
-                  {badge ? (
-                    <View className="absolute left-[30px] top-[-3px] h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-panel bg-hot px-[4px]">
-                      {/* 小さな赤い丸に収める（文字を大きくする設定で、数が丸からはみ出していた） */}
-                      <Txt tone="panel" className="text-[10.5px] font-bold" maxFontSizeMultiplier={1}>
-                        {badge > 99 ? "99+" : badge}
-                      </Txt>
-                    </View>
-                  ) : null}
+                  </TabGlyph>
                 </View>
                 <Txt tone={focused ? "accent" : "sub"} className={`text-center text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
                   {tab.label}

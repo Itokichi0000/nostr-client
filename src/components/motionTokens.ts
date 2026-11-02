@@ -10,6 +10,10 @@ export const MOTION = {
   pressIcon: 0.9,
   /** 沈むまでの時間（押した瞬間から） */
   sinkMs: 90,
+  /** 長押しのあいだ、投稿がゆっくり沈む大きさ（iPhone の長押しメニューのように。メニューが開くとぽんと戻る） */
+  peek: 0.955,
+  /** 沈みきるまでの時間（長押しが決まるころに沈みきる） */
+  peekMs: 420,
 } as const;
 
 /** ばね（Reanimated の withSpring に渡す値）。用途ごとに 1 つずつ */

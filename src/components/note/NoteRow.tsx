@@ -6,7 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
-import { justReacted } from "@/lib/reactionFx";
+import { justReacted, recentZap, useZapFx } from "@/lib/reactionFx";
 import { countRender } from "@/nostr/diagnostics";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -20,6 +20,7 @@ import { myLabels, useNoteStats, useStatsStore, watchStats } from "@/nostr/stats
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
+import { FxOnce } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
 import { ActionFace, fillsWhenActive } from "./ActionFace";
@@ -36,6 +37,7 @@ import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quic
 // ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
 import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
+import { LikeTarget } from "./likeTarget";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
 import { RollScope } from "./RollingCount";
 import { RelativeTime, TimeStamp } from "./TimeStamp";
@@ -261,6 +263,7 @@ function Action({
   onLongPress,
   a11y,
   look,
+  overlay,
 }: {
   kind: ActionKind;
   icon: IconName;
@@ -278,6 +281,8 @@ function Action({
   a11y: string;
   /** ボタンの形（設定 → 見た目） */
   look: ActionStyleId;
+  /** ボタンの上に重ねる演出（Zap が払えたときの「+21」など） */
+  overlay?: ReactNode;
 }) {
   // パソコンではマウスを乗せたときにも色を付ける
   const [hover, setHover] = useState(false);
@@ -286,7 +291,7 @@ function Action({
   // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。ほかの形は詰めて並べる（行の側で間をあける）
   const grow = look === "simple" && kind !== "more";
   return (
-    <View style={grow ? { flex: 1, alignItems: "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }}>
+    <View style={[grow ? { flex: 1, alignItems: "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -308,6 +313,37 @@ function Action({
           </SquishView>
         )}
       </Pressable>
+      {overlay}
+    </View>
+  );
+}
+
+/**
+ * Zap が払えた直後：⚡ のまわりに光の輪が広がり、「⚡ +21」が上へ浮かんで消える（Primal・Damus のように）。
+ * 出すのは、本当に払えたあと（lib/reactionFx.ts の markZapped）だけ。動き終えたら部品ごと外す
+ */
+function ZapPop({ sats }: { sats: number }) {
+  const [flash, setFlash] = useState(true);
+  const [float, setFloat] = useState(true);
+  if (!flash && !float) return null;
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 40, alignItems: "center", justifyContent: "center" }}>
+      {flash ? (
+        <FxOnce
+          kind="flash"
+          onDone={() => setFlash(false)}
+          style={{ position: "absolute", width: 30, height: 30, borderRadius: 15, borderWidth: 3, borderColor: ACTION_COLORS.zap }}
+        />
+      ) : null}
+      {float ? (
+        <FxOnce kind="float" onDone={() => setFloat(false)} style={{ position: "absolute", bottom: "100%" }}>
+          <View testID="zap-float" className="flex-row items-center rounded-full px-[8px] py-[2px]" style={{ backgroundColor: ACTION_COLORS.zap }}>
+            <Txt className="text-[13px] font-bold" style={{ color: "#ffffff" }} numberOfLines={1} maxFontSizeMultiplier={1}>
+              ⚡+{compactNumber(sats)}
+            </Txt>
+          </View>
+        </FxOnce>
+      ) : null}
     </View>
   );
 }
@@ -378,6 +414,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const look = usePrefs((p) => p.actionStyle);
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
+  // 払えた直後なら、⚡ から「+21」を浮かべる
+  const zapped = useZapFx((st) => st.byId[event.id]);
+  const zapFx = zapped && recentZap(zapped) ? <ZapPop key={zapped.at} sats={zapped.sats} /> : null;
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const reactGlyph =
@@ -442,6 +481,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         active={s.zappedByMe || s.zapSats > 0}
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
+        overlay={zapFx}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで金額を選んですぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : openQuickZapMenu(event, name)) : undefined}
@@ -569,6 +609,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   if (focus) {
     return (
       <ComedyStage id={event.id}>
+      <LikeTarget.Provider value={showStats ? event : null}>
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
@@ -584,14 +625,18 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
           </View>
         ) : null}
       </View>
+      </LikeTarget.Provider>
       </ComedyStage>
     );
   }
 
-  // ハリセンを送ったら揺れる・ちゃぶ台返しで消える（ComedyStage。ふだんは何も動かさない）
+  // ハリセンを送ったら揺れる・ちゃぶ台返しで消える（ComedyStage。ふだんは何も動かさない）。
+  // 写真をダブルタップすると、この投稿にいいね（LikeTarget。操作のボタンを出す投稿だけ）
   return (
     <ComedyStage id={event.id}>
-      <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />
+      <LikeTarget.Provider value={showStats ? event : null}>
+        <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />
+      </LikeTarget.Provider>
     </ComedyStage>
   );
 }
@@ -658,13 +703,20 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
   );
 }
 
-/** リポストの中の投稿。タップでスレッド、長押しでその投稿のメニュー */
+/** リポストの中の投稿。タップでスレッド、長押しでその投稿のメニュー（長押しのあいだは、ふつうの投稿と同じく枠ごと沈む） */
 function InnerNote({ event }: { event: NDKEvent }) {
   const profile = useProfileValue(event.pubkey);
+  const framePress = useFramePress();
   return (
     <Pressable
       onPress={() => router.push(`/thread/${event.id}`)}
-      onLongPress={() => openNoteMenu(event, displayName(profile, event.pubkey))}
+      onLongPress={() => {
+        framePress?.onLongPress();
+        openNoteMenu(event, displayName(profile, event.pubkey));
+      }}
+      onPressIn={framePress?.onPressIn}
+      onPressOut={framePress?.onPressOut}
+      unstable_pressDelay={60}
       delayLongPress={350}
     >
       <NoteBody event={event} />
@@ -782,9 +834,9 @@ export const NoteRow = memo(
     const hot = useHot(event);
     const layout = usePrefs((p) => p.postLayout);
     const compact = layout === "compact";
-    // おもちのカードの中なら、押すとカードごと沈む
+    // 枠（PostFrame）の中なら、押すとカードごと沈み、長押しのあいだはゆっくり沈み続ける
     const framePress = useFramePress();
-    const radius = framePress ? MOCHI_RADIUS - 2 : 0;
+    const radius = framePress?.round ? MOCHI_RADIUS - 2 : 0;
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
     const showHot = hot && !repost && !focus;
@@ -799,7 +851,15 @@ export const NoteRow = memo(
         onHoverIn={hoverable ? () => setHovered(true) : undefined}
         onHoverOut={hoverable ? () => setHovered(false) : undefined}
         onPress={repost || focus ? undefined : () => router.push(`/thread/${event.id}`)}
-        onLongPress={repost ? undefined : () => openNoteMenu(event, displayName(profile, event.pubkey))}
+        onLongPress={
+          repost
+            ? undefined
+            : () => {
+                // 長押しのあいだ沈んでいた投稿が、メニューが開くのに合わせてぽんと戻る（iPhone の長押しメニューのように）
+                if (glows) framePress?.onLongPress();
+                openNoteMenu(event, displayName(profile, event.pubkey));
+              }
+        }
         onPressIn={
           glows
             ? () => {
@@ -825,7 +885,7 @@ export const NoteRow = memo(
           showHot
             ? {
                 // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
-                ...(framePress ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
+                ...(framePress?.round ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
                 experimental_backgroundImage: `linear-gradient(90deg, ${colors.soft}, transparent 65%)`,
               }
             : null,
