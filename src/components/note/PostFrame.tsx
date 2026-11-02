@@ -315,7 +315,7 @@ function DesignFrame({ frame, pubkey, theme, children }: { frame: DesignId; pubk
     );
   }
   if (frame === "washi") {
-    // 和紙と墨：和紙の地と、左の墨の線（紙のすじの模様は、行ごとに描くと重いので付けない。2 分の負荷で忙しさが 1 ポイント増えた）
+    // 和紙と墨：和紙の地と、左の墨の線（紙のすじの模様は付けない：行ごとにグラデーションの模様を描くと重くなりやすく、iPhone では repeating-linear-gradient を描けないこともある）
     return (
       <Peek round={false} radius={6}>
         <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
