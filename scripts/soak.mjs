@@ -127,7 +127,7 @@ async function main() {
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
   await ctx.addInitScript((plaza) => {
-    if (plaza && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { homeView: "plaza" }, version: 1 }));
+    if (plaza && !localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { lastFeed: "plaza" }, version: 1 }));
     if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
     const c = (m) => (...a) => window.__nip07(m, a);
     window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };

@@ -8,6 +8,7 @@ export const BASE_FEEDS: FeedChip[] = [
   { id: "follow", label: "フォロー", about: "フォローしている人の投稿" },
   { id: "highlights", label: "ハイライト", about: "フォローの人のこの 24 時間の投稿を、反応の多い順に 10 件" },
   { id: "japanese", label: "日本語", about: "日本語のリレーに流れる、日本語の投稿" },
+  { id: "plaza", label: "広場", about: "フォロー（または日本語のリレー）の人が集まって、投稿を吹き出しにして話す広場" },
   { id: "photos", label: "写真", about: "フォローの人の写真を、タイルで並べる" },
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" },
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" },

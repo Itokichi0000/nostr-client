@@ -8,11 +8,17 @@ import { Pressable, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { Avatar } from "@/components/Avatar";
+import { Enter } from "@/components/Enter";
+import { Icon } from "@/components/icons/Icon";
+import { KUSA_TEXT } from "@/components/note/KusaPatch";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
-import { displayName } from "@/lib/format";
+import { KUSA } from "@/lib/comedy";
+import { compactNumber, displayName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { countRender } from "@/nostr/diagnostics";
+import { heat, reactionLabel, useStatsStore, type NoteStats } from "@/nostr/stats";
+import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { footLayers, lookOf, OUTLINE, SPRITE_H, SPRITE_W, spriteLayers, type Layer } from "./pixelArt";
 import { bubbleText, staleness, type BubbleText } from "./plazaModel";
@@ -44,7 +50,14 @@ type Props = {
   say?: SelfSay | null;
   /** 広場がほかの画面の下にあるあいだは、足踏み・息を止める */
   paused: boolean;
+  /** 体を押した（ほかの人はリアクションの札を開く・自分は広場で話す） */
   onPress: (pubkey: string) => void;
+  /** 吹き出しを押した・札の「話す」（近づいて話しかける） */
+  onTalk?: (pubkey: string) => void;
+  /** 札のリアクション（吹き出しの投稿に付ける・付けたものは取り消す） */
+  onReact?: (pubkey: string, content: string) => void;
+  /** 下の「いまの声」から選んだ（話の輪の中でも、吹き出しを大きく出す） */
+  focused?: boolean;
   /** 服（自分は設定、ほかの人は公開鍵から。plazaSeason.ts） */
   outfit?: PlazaOutfit;
 };
@@ -89,9 +102,27 @@ function EmojiBadge({ glyph, size = 40 }: { glyph: string; size?: number }) {
 }
 
 /** 頭の上の吹き出し。押すと会話を開く（重なるときは小さな「…」） */
+/** 吹き出しの下の小さな数（本当に届いた反応だけ。いちばん多いリアクション・リポスト・返信・Zap） */
+function countsOf(s: NoteStats | undefined): string[] {
+  if (!s) return [];
+  const out: string[] = [];
+  if (s.likes > 0) {
+    let top = "♥";
+    let n = 0;
+    for (const [k, v] of Object.entries(s.emojis)) if (v > n) [top, n] = [k, v];
+    const glyph = top === "♥" || top.startsWith(":") || [...top].length > 3 ? "❤️" : top;
+    out.push(`${glyph}${compactNumber(s.likes)}`);
+  }
+  if (s.reposts > 0) out.push(`🔁${compactNumber(s.reposts)}`);
+  if (s.replies > 0) out.push(`💬${compactNumber(s.replies)}`);
+  if (s.zapSats > 0) out.push(`⚡${compactNumber(s.zapSats)}`);
+  return out;
+}
+
 function Bubble({
   info,
   createdAt,
+  postId,
   say,
   shown,
   onPress,
@@ -102,6 +133,8 @@ function Bubble({
 }: {
   info: BubbleText | null;
   createdAt?: number;
+  /** 吹き出しの投稿（反応の数を出す） */
+  postId?: string;
   say?: SelfSay | null;
   shown: boolean;
   onPress: () => void;
@@ -115,6 +148,7 @@ function Bubble({
 }) {
   const { colors } = useTheme();
   const now = useNow();
+  const stats = useStatsStore((s) => (postId ? s.byId[postId] : undefined));
   const text = say ? say.text : info?.text;
   if (!text) return null;
   const age = say ? "fresh" : staleness(createdAt, now);
@@ -169,7 +203,10 @@ function Bubble({
       </Pressable>
     );
   }
-  const border = failed ? colors.hot : (color ?? INK);
+  const counts = say ? [] : countsOf(stats);
+  // 反応の多い投稿は、炎の色の縁と小さな炎
+  const hot = !say && heat(stats) >= 10;
+  const border = failed ? colors.hot : hot ? colors.accent : (color ?? INK);
   return (
     <Pressable
       accessibilityRole="button"
@@ -205,6 +242,12 @@ function Bubble({
               {failed ? "送れませんでした" : "送っています…"}
             </Txt>
           ) : null}
+          {counts.length > 0 ? (
+            <Txt className="text-[10px] font-bold" maxFontSizeMultiplier={1.1} numberOfLines={1} style={{ lineHeight: 13, color: "#6b6577" }}>
+              {hot ? "🔥 " : ""}
+              {counts.join("  ")}
+            </Txt>
+          ) : null}
         </View>
       </View>
       {/* ドットのしっぽ（2 段の四角） */}
@@ -219,7 +262,18 @@ function Effects({ pubkey }: { pubkey: string }) {
   const fx = usePlaza((s) => s.fx[pubkey]);
   // 跳ねる・うなずくは体の動きだけ（札は出さない）
   if (!fx || fx.kind === "hop" || fx.kind === "nod") return null;
-  const glyph = fx.kind === "heart" ? (fx.label && fx.label !== "+" && [...fx.label].length <= 3 ? fx.label : "❤️") : fx.kind === "zap" ? "⚡" : "❗";
+  const glyph =
+    fx.kind === "heart"
+      ? fx.label && fx.label !== "+" && fx.label !== "♥" && !fx.label.startsWith(":") && [...fx.label].length <= 3
+        ? fx.label
+        : "❤️"
+      : fx.kind === "zap"
+        ? "⚡"
+        : fx.kind === "repost"
+          ? "🔁"
+          : fx.kind === "reply"
+            ? "💬"
+            : "❗";
   return (
     <View testID={`plaza-fx-${fx.kind}`} pointerEvents="none" style={{ position: "absolute", bottom: FOOT_Y + 18, alignSelf: "center" }}>
       {fx.kind === "zap" ? (
@@ -233,7 +287,88 @@ function Effects({ pubkey }: { pubkey: string }) {
   );
 }
 
-export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress, outfit = "normal" }: Props) {
+/** 押したときに出す札：吹き出しの投稿にすぐ付けるリアクションと、近づいて話す */
+const QUICK = [
+  { content: "+", glyph: "❤️", label: "いいね" },
+  { content: KUSA, glyph: KUSA, label: "草" },
+  { content: "👏", glyph: "👏", label: "拍手" },
+] as const;
+
+function QuickReact({
+  pubkey,
+  name,
+  postId,
+  onReact,
+  onTalk,
+}: {
+  pubkey: string;
+  name: string;
+  postId?: string;
+  onReact?: (pubkey: string, content: string) => void;
+  onTalk?: (pubkey: string) => void;
+}) {
+  const { colors } = useTheme();
+  const mine = useStatsStore((s) => (postId ? s.byId[postId]?.mine : undefined));
+  return (
+    <Enter playKey={`peek-${pubkey}`} kind="pop" style={{ marginTop: 6 }}>
+      <View
+        testID="plaza-quick-react"
+        style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4, borderRadius: 24, backgroundColor: PAPER, borderWidth: 2, borderColor: INK }}
+      >
+        {postId && onReact
+          ? QUICK.map((q) => {
+              const on = !!mine && Object.hasOwn(mine, reactionLabel(q.content));
+              return (
+                <Pressable
+                  key={q.content}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${name}の投稿に${q.label}${on ? "（付けたのを取り消す）" : ""}`}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => onReact(pubkey, q.content)}
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: on ? withAlpha(colors.accent, 0.18) : "#f4f1f8",
+                    borderWidth: on ? 2 : 0,
+                    borderColor: colors.accent,
+                  }}
+                >
+                  <Txt
+                    maxFontSizeMultiplier={1}
+                    style={
+                      q.content === KUSA
+                        ? { fontSize: 17, lineHeight: 22, fontWeight: "900", color: KUSA_TEXT }
+                        : { fontSize: 19, lineHeight: 24 }
+                    }
+                  >
+                    {q.glyph}
+                  </Txt>
+                </Pressable>
+              );
+            })
+          : null}
+        {onTalk ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${name}と話す`}
+            onPress={() => onTalk(pubkey)}
+            style={{ height: 38, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 13, borderRadius: 19, backgroundColor: colors.accent }}
+          >
+            <Icon name="reply" size={14} color="#ffffff" weight={2.4} />
+            <Txt className="text-[13px] font-bold" maxFontSizeMultiplier={1.1} style={{ color: "#ffffff" }}>
+              話す
+            </Txt>
+          </Pressable>
+        ) : null}
+      </View>
+    </Enter>
+  );
+}
+
+export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress, onTalk, onReact, focused = false, outfit = "normal" }: Props) {
   countRender("PlazaResident");
   const { colors } = useTheme();
   const body = usePlaza((s) => s.bodies[pubkey]);
@@ -241,6 +376,8 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   const hop = usePlaza((s) => (s.fx[pubkey]?.kind === "hop" || s.fx[pubkey]?.kind === "talk" || s.fx[pubkey]?.kind === "nod" ? s.fx[pubkey]!.id : 0));
   const nod = usePlaza((s) => s.fx[pubkey]?.kind === "nod");
   const groupColor = usePlaza((s) => s.circle[pubkey]?.color);
+  const peek = usePlaza((s) => s.peek === pubkey);
+  const fresh = usePlaza((s) => (s.fresh[pubkey] ?? 0) > 0);
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const look = useMemo(() => lookOf(pubkey, outfit), [pubkey, outfit]);
@@ -252,23 +389,25 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   );
   if (!body) return null;
   const press = () => onPress(pubkey);
+  const talkTo = () => (onTalk ? onTalk(pubkey) : onPress(pubkey));
   // 話しているあいだ（話の輪・自分との会話）は、相手のほうへ少し体を傾ける
   const talking = body.mode !== "wander";
 
   return (
-    <Walker x={body.x - BOX_W / 2} y={body.y - FOOT_Y} dur={body.dur} zIndex={Math.round(body.y) + (self ? 1 : 0)}>
+    <Walker x={body.x - BOX_W / 2} y={body.y - FOOT_Y} dur={body.dur} zIndex={peek ? 900_000 : Math.round(body.y) + (self ? 1 : 0) + (focused ? 5000 : 0)}>
       <View style={{ width: BOX_W, alignItems: "center" }}>
         <Bubble
           info={info}
           createdAt={post?.created_at}
+          postId={post?.id}
           say={say}
-          shown={shown || self}
-          onPress={press}
+          shown={shown || self || focused}
+          onPress={self ? press : talkTo}
           name={name}
           // 自分と話している 2 人の吹き出しは、相手と反対の側へずらす
           shift={body.mode === "held" || body.mode === "gather" ? -body.facing * 44 : 0}
           color={groupColor}
-          listening={!!groupColor && body.mode === "group"}
+          listening={!!groupColor && body.mode === "group" && !focused}
         />
         <Effects pubkey={pubkey} />
         {/* 足もとの影（自分は輪を重ねる） */}
@@ -287,7 +426,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={self ? "自分（押すと広場で話す）" : `${name}（押すと近づいて話しかける）`}
+          accessibilityLabel={self ? "自分（押すと広場で話す）" : `${name}（押すとリアクション・話しかける）`}
           onPress={press}
           hitSlop={8}
           style={{ height: FOOT_Y + 2, width: BODY_W, justifyContent: "flex-end", alignItems: "center" }}
@@ -319,16 +458,24 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
             paddingRight: 5,
             paddingVertical: 1,
             borderRadius: 4,
-            borderWidth: groupColor ? 2 : 1.5,
-            borderColor: groupColor ?? INK,
+            borderWidth: groupColor || fresh ? 2 : 1.5,
+            borderColor: fresh ? colors.accent : (groupColor ?? INK),
             backgroundColor: self ? colors.accent : PAPER,
           }}
         >
+          {fresh && !self ? (
+            <View testID="plaza-fresh" style={{ paddingHorizontal: 3, borderRadius: 3, backgroundColor: colors.accent }}>
+              <Txt className="text-[8px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 11, color: "#ffffff" }}>
+                NEW
+              </Txt>
+            </View>
+          ) : null}
           <Avatar pubkey={pubkey} size={13} />
           <Txt className="shrink text-[10px] font-bold" numberOfLines={1} style={{ lineHeight: 13, color: self ? "#ffffff" : INK }}>
             {self ? "あなた" : name}
           </Txt>
         </View>
+        {peek && !self ? <QuickReact pubkey={pubkey} name={name} postId={post?.id} onReact={onReact} onTalk={onTalk} /> : null}
       </View>
     </Walker>
   );

@@ -17,6 +17,7 @@ export type FeedTab = { id: string; label: string; icon?: IconName };
 function iconOf(id: string): IconName {
   if (id === "follow") return "home";
   if (id === "japanese") return "globe";
+  if (id === "plaza") return "footprints";
   if (id === "photos") return "image";
   if (id === "trend") return "trending";
   if (id === "highlights") return "flame";

@@ -32,8 +32,8 @@ import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
 
-/** ホームの見せ方 */
-export type HomeView = "timeline" | "plaza";
+/** 広場（ホームのタブ）に集まる人：フォローの人・日本語のリレーの人 */
+export type PlazaSource = "follow" | "japanese";
 
 /** 触覚の強さ（lib/feedback.ts） */
 export type HapticLevel = "off" | "gentle" | "normal" | "strong";
@@ -138,9 +138,9 @@ type Prefs = {
   /** 下のメニューのタブの並び（ルート名。長押しして左右に動かすと変わる。components/TabBar.tsx） */
   tabOrder: string[];
   setTabOrder: (order: string[]) => void;
-  /** ホームの見せ方：いつものタイムライン・広場（投稿をアバターの吹き出しにして並べる、components/plaza） */
-  homeView: HomeView;
-  setHomeView: (v: HomeView) => void;
+  /** 広場（ホームのタブ、components/plaza）に集まる人。広場の上の切り替えで変える */
+  plazaSource: PlazaSource;
+  setPlazaSource: (v: PlazaSource) => void;
   /** アプリ内保存の鍵：Face ID はアプリを開いたときに 1 回だけ（オフなら署名のたびに確かめる） */
   unlockOnce: boolean;
   setUnlockOnce: (on: boolean) => void;
@@ -240,7 +240,7 @@ export const isTabOrder = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
-export const DEFAULT_HOME_FEEDS = ["highlights", "japanese"];
+export const DEFAULT_HOME_FEEDS = ["highlights", "japanese", "plaza"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -319,8 +319,8 @@ export const usePrefs = create<Prefs>()(
       setHomeFeeds: (ids) => set({ homeFeeds: [...new Set(ids.filter((id) => id !== "follow"))] }),
       tabOrder: DEFAULT_TAB_ORDER,
       setTabOrder: (order) => set({ tabOrder: isTabOrder(order) ? [...order] : DEFAULT_TAB_ORDER }),
-      homeView: "timeline",
-      setHomeView: (homeView) => set({ homeView }),
+      plazaSource: "follow",
+      setPlazaSource: (plazaSource) => set({ plazaSource: plazaSource === "japanese" ? "japanese" : "follow" }),
       unlockOnce: true,
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       layout: DEFAULT_LAYOUT,
@@ -392,9 +392,11 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 3,
+      version: 4,
       // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
       // 版 3：投稿の見た目のおすすめを「もちもち」にした（2026-11-01）。前のおすすめ（ぽかぽか）のままの人だけ移す（自分で選んだ人はそのまま）
+      // 版 4：広場を、見出しの切り替え（タイムライン／広場）からホームのタブ（日本語のとなり）に移した（2026-11-02）。
+      // 前の版の人にも 1 回だけ足す。広場で見ていた人は、広場のタブを開いたまま（日本語の広場を見ていたら、日本語の広場）
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Partial<Prefs>;
         if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
@@ -403,6 +405,18 @@ export const usePrefs = create<Prefs>()(
         if (version < 3) {
           const keys = Object.keys(LEGACY_DEFAULT_LOOK) as (keyof typeof LEGACY_DEFAULT_LOOK)[];
           if (keys.every((k) => p[k] === undefined || p[k] === LEGACY_DEFAULT_LOOK[k])) for (const k of keys) delete p[k];
+        }
+        if (version < 4) {
+          if (Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("plaza")) {
+            const at = p.homeFeeds.indexOf("japanese");
+            p.homeFeeds = at >= 0 ? [...p.homeFeeds.slice(0, at + 1), "plaza", ...p.homeFeeds.slice(at + 1)] : [...p.homeFeeds, "plaza"];
+          }
+          const old = p as Partial<Prefs> & { homeView?: unknown };
+          if (old.homeView === "plaza") {
+            p.plazaSource = p.lastFeed === "japanese" ? "japanese" : "follow";
+            p.lastFeed = "plaza";
+          }
+          delete old.homeView;
         }
         return p as Prefs;
       },
@@ -424,7 +438,8 @@ export const usePrefs = create<Prefs>()(
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
         if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
-        if (p.homeView !== undefined && p.homeView !== "timeline" && p.homeView !== "plaza") delete p.homeView;
+        delete (p as Record<string, unknown>).homeView;
+        if (p.plazaSource !== undefined && p.plazaSource !== "follow" && p.plazaSource !== "japanese") delete p.plazaSource;
         if (p.haptics !== undefined && !HAPTIC_LEVELS.includes(p.haptics)) delete p.haptics;
         // マイページのタブを足す前の並び：初めの並びのままなら新しい初めの並びに、自分で並べ替えていたらその並びのうしろに足す
         if (Array.isArray(p.tabOrder) && p.tabOrder.length === LEGACY_TAB_ORDER.length && LEGACY_TAB_ORDER.every((t) => p.tabOrder!.includes(t)))
