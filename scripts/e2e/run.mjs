@@ -7216,6 +7216,8 @@ test("Amethyst・リスト：Blossom サーバーの一覧（kind 10063）を読
 
 test("Amethyst・リスト：検索のリレーの一覧（kind 10007）を読み書きする", async () => {
   const me = user("e2e-am-search-me");
+  // 2026-11-01 にフォローしているタグの確かめを外したとき、この準備の行まで一緒に消えていた（いつも失敗していた）
+  await publish(me, { kind: 10007, created_at: now() - 300, content: "", tags: [["relay", "wss://search.e2e-am.example"]] });
 
   const page = await open(me);
   await goInApp(page, "/settings?section=searchRelays");
@@ -9964,7 +9966,14 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
   }
   const page = await open(me);
   await page.goto(`${BASE}/thread/${root.id}`);
-  await until(() => visible(page, "続く返信 12 段目"), "12 段目の返信が出ない", 15_000);
+  // 投稿のカードが大きくなったので（もちもち、10-77）、12 段は 1 画面に収まらない。下へ読み進めながら待つ
+  const scrollThread = async (dy) => {
+    await page.mouse.move(195, 500);
+    await page.mouse.wheel(0, dy);
+    await sleep(150);
+  };
+  await until(() => visible(page, "続く返信 1 段目"), "スレッドが出ない", 15_000);
+  await until(async () => (await visible(page, "続く返信 12 段目")) || (await scrollThread(600), false), "12 段目の返信が出ない", 15_000);
   // 1 段目の下には 11 件、2 段目の下には 10 件
   for (const n of [11, 10, 1])
     await until(async () => (await page.getByRole("button", { name: `返信 ${n} 件をたたむ`, exact: true }).count()) > 0, `「返信 ${n} 件をたたむ」が出ない（数え方が合わない）`);
@@ -9977,13 +9986,14 @@ test("画面の操作の重さ：12 段続く返信でもたたむ数が合い�
     return [...row.children].filter((ch) => getComputedStyle(ch).position === "absolute" && ch.getBoundingClientRect().width <= 3 && ch.getBoundingClientRect().height > 20).length;
   });
   if (lines !== 6) throw new Error(`12 段目の左の線が 6 本でない（${lines} 本）`);
+  await scrollThread(-20_000);
   await page.getByRole("button", { name: "返信 10 件をたたむ", exact: true }).first().click();
   await page.mouse.move(2, 420);
   await until(async () => !(await visible(page, "続く返信 12 段目")), "2 段目をたたんでも、いちばん深い返信が隠れない");
   if (await visible(page, "続く返信 3 段目")) throw new Error("2 段目をたたんでも、すぐ下の返信が隠れない");
   if (!(await visible(page, "続く返信 2 段目"))) throw new Error("たたんだ返信そのものまで隠れた");
   await page.getByRole("button", { name: "10 件の返信を開く", exact: true }).first().click();
-  await until(() => visible(page, "続く返信 12 段目"), "「＋10 件の返信」で開かない");
+  await until(async () => (await visible(page, "続く返信 12 段目")) || (await scrollThread(600), false), "「＋10 件の返信」で開かない");
 
   // 写真 6 枚の投稿：全画面では、見ているページと前後 1 枚にだけ画像を置く（ほかは空き。めくると置き換わる）
   const files = ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon-48.png"];
