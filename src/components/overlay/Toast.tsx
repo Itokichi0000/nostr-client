@@ -12,14 +12,15 @@ import { useWide } from "@/hooks/useWide";
 import { announce } from "@/lib/feedback";
 import { say } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
-import { Icon } from "../icons/Icon";
+import { Enter } from "../Enter";
+import { Icon, type IconName } from "../icons/Icon";
 import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 import { useTopHost } from "./hostStack";
 
 /** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
 type ToastAction = { label: string; onPress: () => void };
-type ToastItem = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number };
+type ToastItem = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number; icon?: IconName };
 
 /** 出している知らせ（古いものが先）。同時に出すのは MAX_SHOWN まで */
 const useToast = create<{ toasts: ToastItem[] }>()(() => ({ toasts: [] }));
@@ -30,12 +31,13 @@ const MAX_SHOWN = 3;
 const sticky = (t: ToastItem) => t.tone === "error" || !!t.action;
 
 /** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
-export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number }) {
+/** icon：左の絵（ブックマークなど）。渡すと、知らせが出たあとにぽんと弾んで出る（Instagram の「保存しました」のように） */
+export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number; icon?: IconName }) {
   seq += 1;
   // アプリの口調（設定）。表にある文だけを変える（lib/tone.ts）
   const shown = say(text);
   const action = opts?.action ? { ...opts.action, label: say(opts.action.label) } : undefined;
-  const item: ToastItem = { id: seq, text: shown, tone, action, ms: opts?.ms };
+  const item: ToastItem = { id: seq, text: shown, tone, action, ms: opts?.ms, icon: opts?.icon };
   useToast.setState((s) => {
     // 同じ文の知らせは出し直す（並べない）。ふつうの知らせは、前のふつうの知らせと入れ替える（エラー・ボタンのあるものは残す）
     let next = s.toasts.filter((t) => !(t.text === item.text && t.tone === item.tone) && (sticky(t) || sticky(item)));
@@ -126,7 +128,13 @@ function ToastBubble({ t }: { t: ToastItem }) {
             boxShadow: "0 8px 24px rgba(20,10,40,0.25)",
           }}
         >
-          <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
+          {t.icon ? (
+            <Enter playKey={String(t.id)} kind="pop" delay={90}>
+              <Icon name={t.icon} size={17} tone="panel" weight={2.4} />
+            </Enter>
+          ) : (
+            <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
+          )}
           <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
             {t.text}
           </Txt>

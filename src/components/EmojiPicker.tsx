@@ -10,7 +10,9 @@ import { useMyLists, type CustomEmoji } from "@/nostr/lists";
 import { useMyOwnEmojis, useMyPacks } from "@/nostr/emojiPacks";
 import { packIsOpen, setPackOpen, usePackFold } from "./emoji/packFold";
 import { CHARACTER_STAMPS, ensureStampUrl, MOJI_STAMPS, stampByShortcode, stampName, STAMPS, type Stamp } from "@/nostr/stamps";
+import { Enter } from "./Enter";
 import { Icon } from "./icons/Icon";
+import { MOTION, Squish } from "./motion";
 import { closeSheet, isSheetOpen } from "./overlay/ActionSheet";
 import { TextField } from "./TextField";
 import { Txt } from "./Txt";
@@ -56,17 +58,28 @@ function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: E
   // 「草」は文字だけれど、お笑いの並びではスタンプと同じ大きなマスにする
   const big = !!choice.stamp || !!choice.custom || choice.label === KUSA;
   return (
-    <Pressable
+    // 押すとぎゅっと縮み、離すとばねで弾んで戻る（Misskey・Discord のピッカーのように。押せる範囲は縮まない）
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={choice.stamp ? stampName(choice.stamp) : choice.label === "+" ? "❤️ いいね" : choice.label}
       onPress={() => onPick(choice)}
-      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: hovered ? 1.12 : 1 }] })}
-      className={`items-center justify-center rounded-[10px] ${big ? "h-[58px] w-[20%]" : "h-[44px] w-[14.28%]"} ${selected ? "bg-soft" : ""}`}
+      to={MOTION.pressIcon}
+      className={`${big ? "h-[58px] w-[20%]" : "h-[44px] w-[14.28%]"}`}
+      faceStyle={CELL_FACE}
     >
-      <EmojiGlyph choice={choice} size={big ? 38 : 24} />
-    </Pressable>
+      {(state) => (
+        <View className={`flex-1 items-center justify-center rounded-[10px] ${selected ? "bg-soft" : ""}`} style={(state as { hovered?: boolean }).hovered ? HOVER : null}>
+          <EmojiGlyph choice={choice} size={big ? 38 : 24} />
+        </View>
+      )}
+    </Squish>
   );
 }
+
+const CELL_FACE = { flex: 1 } as const;
+const QUICK_CELL = { flex: 1 } as const;
+/** パソコン：マウスを乗せたマスは少し大きく */
+const HOVER = { transform: [{ scale: 1.12 }] };
 
 /** 自分のスタンプを足す画面へ（メニューのシートの中なら、閉じてから開く） */
 function AddStampCell() {
@@ -233,17 +246,22 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
           よく使う
         </Txt>
         <View className="flex-row">
-          {quick.map((c) => (
-            <Pressable
-              key={c.label}
-              accessibilityRole="button"
-              accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? "❤️ いいね" : c.label}
-              onPress={() => onPick(c)}
-              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-              className={`h-[44px] flex-1 items-center justify-center rounded-[10px] ${chosen.has(c.label) ? "bg-soft" : ""}`}
-            >
-              <EmojiGlyph choice={c} size={c.stamp ? 30 : 24} />
-            </Pressable>
+          {/* 開いたとき、よく使うものが左から順にぽんっと出る（Slack・Discord の反応の並びのように） */}
+          {quick.map((c, i) => (
+            <Enter key={c.label} playKey="quick" kind="pop" delay={40 + i * 35} style={QUICK_CELL}>
+              <Squish
+                accessibilityRole="button"
+                accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? "❤️ いいね" : c.label}
+                onPress={() => onPick(c)}
+                to={MOTION.pressIcon}
+                className="h-[44px]"
+                faceStyle={CELL_FACE}
+              >
+                <View className={`flex-1 items-center justify-center rounded-[10px] ${chosen.has(c.label) ? "bg-soft" : ""}`}>
+                  <EmojiGlyph choice={c} size={c.stamp ? 30 : 24} />
+                </View>
+              </Squish>
+            </Enter>
           ))}
         </View>
       </View>

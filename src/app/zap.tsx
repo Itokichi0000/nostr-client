@@ -22,7 +22,7 @@ import { displayName, formatNumber, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { usePrefs } from "@/lib/prefs";
-import { markReacted } from "@/lib/reactionFx";
+import { markReacted, markZapped } from "@/lib/reactionFx";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { verified } from "@/nostr/sigQueue";
@@ -137,7 +137,11 @@ export default function ZapSheet() {
     if (!allPaid || !invoices || finished.current) return;
     finished.current = true;
     const total = invoices.reduce((n, i) => n + i.sats, 0);
-    if (note) markReacted(note.id);
+    if (note) {
+      markReacted(note.id);
+      // 受領が届いた（払えた）ので、⚡ のボタンから「+21」を浮かべる
+      markZapped(note.id, total);
+    }
     emitPlazaFx({ kind: "zap", eventId: note?.id, pubkey: recipient ?? "", sats: total, at: Date.now() });
     // 「送りました」を少し見せてから閉じる
     setTimeout(() => {

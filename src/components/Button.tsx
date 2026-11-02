@@ -3,6 +3,7 @@ import { type PressableProps, type StyleProp, type ViewStyle } from "react-nativ
 import { useSay } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
+import { Kick } from "./Flair";
 import { Icon, type IconName } from "./icons/Icon";
 import { MOTION, Squish } from "./motion";
 import { Txt } from "./Txt";
@@ -24,26 +25,33 @@ type Props = Omit<PressableProps, "children" | "style"> & {
   variant?: Variant;
   size?: "sm" | "md" | "lg";
   style?: StyleProp<ViewStyle>;
+  /**
+   * 増えるたびに、ボタンがぷにっと弾み、アイコンがぽんと跳ねる（フォローが本当に「フォロー中」になったときなど）。
+   * 渡さないボタンには、動きの入れものを置かない
+   */
+  celebrate?: number;
 };
 
 const HEIGHT = { sm: 30, md: 36, lg: 46 };
 const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
-export function Button({ label, icon, variant = "outline", size = "md", disabled, style, ...rest }: Props) {
+export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, ...rest }: Props) {
   const { colors, light } = useTheme();
   // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
   const say = useSay();
   const filled = variant === "primary" || variant === "selected";
   const r = HEIGHT[size] / 2;
 
-  return (
+  const glyph = icon ? <Icon name={icon} size={size === "sm" ? 15 : 18} tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} weight={2.2} /> : null;
+  const button = (
     <Squish
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       to={disabled ? 1 : MOTION.press}
-      style={[{ opacity: disabled ? 0.45 : 1 }, style]}
+      // 弾む入れもので包むときは、位置・大きさ（style）は入れものに付け、ボタンはその中いっぱいに広げる
+      style={[{ opacity: disabled ? 0.45 : 1 }, celebrate === undefined ? style : { flexGrow: 1 }]}
       faceStyle={({ pressed }) => ({
         // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
         minHeight: HEIGHT[size],
@@ -65,7 +73,13 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       })}
       {...rest}
     >
-      {icon ? <Icon name={icon} size={size === "sm" ? 15 : 18} tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} weight={2.2} /> : null}
+      {glyph && celebrate !== undefined ? (
+        <Kick fire={celebrate} kind="bump">
+          {glyph}
+        </Kick>
+      ) : (
+        glyph
+      )}
       {label ? (
         <Txt tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} className={`${FONT[size]} font-bold`} numberOfLines={1}>
           {say(label)}
@@ -73,4 +87,12 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       ) : null}
     </Squish>
   );
+  if (celebrate === undefined) return button;
+  return (
+    <Kick fire={celebrate} kind="nudge" style={[style, ROW]}>
+      {button}
+    </Kick>
+  );
 }
+
+const ROW: ViewStyle = { flexDirection: "row" };

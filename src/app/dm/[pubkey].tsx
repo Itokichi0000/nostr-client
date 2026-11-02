@@ -6,6 +6,8 @@ import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, use
 import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
+import { Enter } from "@/components/Enter";
+import { FxOnce } from "@/components/Flair";
 import { ConversationAvatar, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { TextField } from "@/components/TextField";
@@ -399,6 +401,7 @@ const Bubble = memo(function Bubble({
   tally,
   onVote,
   nicks,
+  canHeart,
 }: {
   m: DmMessage;
   mine: boolean;
@@ -424,11 +427,14 @@ const Bubble = memo(function Bubble({
   onVote?: (m: DmMessage, choices: number[]) => void;
   /** グループでの呼び名 */
   nicks?: Map<string, string>;
+  /** ダブルタップで ❤️ を付けられる（署名できる）。付けられるときだけ、吹き出しの上にハートを出す */
+  canHeart?: boolean;
 }) {
   countRender("DmBubble");
   const { colors } = useTheme();
-  // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）
+  // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）。吹き出しの上に大きなハートがぽんっと出る
   const lastTap = useRef(0);
+  const [hearts, setHearts] = useState<number[]>([]);
   const tap = () => {
     if (m.status) {
       if (m.status === "failed") openFailedMenu(m);
@@ -438,8 +444,13 @@ const Bubble = memo(function Bubble({
     if (now - lastTap.current < 320) {
       lastTap.current = 0;
       onDoubleTap(m);
+      if (canHeart) setHearts((h) => [...h.slice(-1), now]);
     } else lastTap.current = now;
   };
+  // 自分が送ったばかりの吹き出しは、入力欄のほうから、すっと上がって入る（iMessage・Messenger のように）。
+  // 決めるのは吹き出しが出たときの 1 回だけ（一覧の行が別のメッセージに使い回されたら決め直す）
+  const [sent, setSent] = useState(() => ({ id: m.id, play: mine && justSent(m) }));
+  if (sent.id !== m.id) setSent({ id: m.id, play: mine && justSent(m) });
   const pending = m.status === "sending";
   const failed = m.status === "failed";
   const media = !!(m.file || m.local);
@@ -487,12 +498,8 @@ const Bubble = memo(function Bubble({
     leaveTimer.current = setTimeout(() => setHover(false), 250);
   };
   useEffect(() => () => void (leaveTimer.current && clearTimeout(leaveTimer.current)), []);
-  return (
-    <View
-      onPointerEnter={hoverable ? enter : undefined}
-      onPointerLeave={hoverable ? leave : undefined}
-      style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%", marginTop: head ? 10 : 2 }}
-    >
+  const bubbleBody = (
+    <>
     {/* 左へはらうと返信（送っている途中・送れなかったものは返信できない） */}
       <SwipeReply enabled={!!onReply && !m.status} onReply={() => onReply?.(m)} rowStyle={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         {hover ? (
@@ -615,8 +622,34 @@ const Bubble = memo(function Bubble({
           {reactions && reactions.length > 0 ? <ReactionChips groups={reactions} me={me} onPress={(g) => onReact(m, g)} /> : null}
           {/* 時刻は会話の真ん中に出す（間があいたとき）。自分のものは、届いたかどうかだけ（いちばん新しいもの・送っている途中・送れなかったもの） */}
           {mine && (m.status || last) ? <DeliveryMark m={m} last={last} /> : null}
+          {hearts.length > 0 ? (
+            <View pointerEvents="none" style={HEART_LAYER}>
+              {hearts.map((at) => (
+                <FxOnce key={at} kind="heart" onDone={() => setHearts((h) => h.filter((x) => x !== at))} style={HEART_BOX}>
+                  <Txt testID="dm-heart" maxFontSizeMultiplier={1} style={{ fontSize: 44, lineHeight: 52 }}>
+                    ❤️
+                  </Txt>
+                </FxOnce>
+              ))}
+            </View>
+          ) : null}
         </View>
       </SwipeReply>
+    </>
+  );
+  return (
+    <View
+      onPointerEnter={hoverable ? enter : undefined}
+      onPointerLeave={hoverable ? leave : undefined}
+      style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%", marginTop: head ? 10 : 2 }}
+    >
+      {sent.play ? (
+        <Enter playKey={sent.id} kind="send">
+          {bubbleBody}
+        </Enter>
+      ) : (
+        bubbleBody
+      )}
     </View>
   );
 });
@@ -631,6 +664,15 @@ type BubbleActions = {
   reply: (m: DmMessage) => void;
   members: () => void;
 };
+
+/** 送ったばかり（送っている途中で、押してから少ししかたっていない）の吹き出しか */
+function justSent(m: DmMessage): boolean {
+  return m.status === "sending" && Date.now() / 1000 - m.createdAt < 5;
+}
+
+/** ダブルタップのハートを、吹き出しのまんなかに重ねる */
+const HEART_LAYER = { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" } as const;
+const HEART_BOX = { position: "absolute", width: 64, height: 64, alignItems: "center", justifyContent: "center" } as const;
 
 /** 一覧の 1 行の吹き出し（探したもの・返信先へ移ったものは、少しのあいだ色を付ける） */
 const MessageRow = memo(function MessageRow({
@@ -666,6 +708,7 @@ const MessageRow = memo(function MessageRow({
         onJump={actions.jump}
         onVote={canSign ? actions.vote : undefined}
         onReply={canSign ? actions.reply : undefined}
+        canHeart={canSign}
       />
     </View>
   );

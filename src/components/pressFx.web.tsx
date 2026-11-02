@@ -30,6 +30,28 @@ export function useSquish(to: number = MOTION.press) {
   return { style: style as StyleProp<ViewStyle>, onPressIn, onPressOut };
 }
 
+/**
+ * 長押しの「のぞき見」：押しているあいだ、ゆっくり沈み続け（長押しが決まるころに沈みきる）、メニューが開くとぽんと戻る。
+ * すぐ離したとき（ふつうに押した）は、少しだけ沈んでばねで戻る
+ */
+export function usePeek(to: number = MOTION.peek) {
+  const reduced = useReducedMotion();
+  const [state, setState] = useState<"up" | "down" | "lifted">("up");
+  const onPressIn = useCallback(() => setState("down"), []);
+  const onPressOut = useCallback(() => setState("up"), []);
+  const onLongPress = useCallback(() => setState("lifted"), []);
+  const down = state === "down";
+  const style = reduced
+    ? undefined
+    : ({
+        transform: [{ scale: down ? to : 1 }],
+        transitionProperty: "transform",
+        transitionDuration: down ? `${MOTION.peekMs}ms` : state === "lifted" ? "320ms" : "420ms",
+        transitionTimingFunction: down ? "cubic-bezier(0.25, 0.46, 0.45, 0.94)" : state === "lifted" ? "cubic-bezier(0.34, 1.7, 0.64, 1)" : RELEASE_EASE,
+      } as unknown as ViewStyle);
+  return { style: style as StyleProp<ViewStyle>, onPressIn, onPressOut, onLongPress };
+}
+
 /** useSquish の style を付けて沈ませる入れもの */
 export function SquishView({ style, children }: { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
   return <View style={style}>{children}</View>;

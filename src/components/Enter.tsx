@@ -6,7 +6,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Animated, type StyleProp, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-export type EnterKind = "rise" | "pop";
+/** rise：下からふわっと、pop：小さくからぽんっと、drop：上からすとんと落ちて少し弾む（新しい投稿の知らせ）、send：下からすっと上がる（送ったメッセージ） */
+export type EnterKind = "rise" | "pop" | "drop" | "send";
 
 type Props = {
   /** これが変わるたびに 1 回動く。null なら動かさない */
@@ -25,7 +26,11 @@ export function Enter({ playKey, kind = "rise", delay = 0, style, children }: Pr
   const [anim] = useState(() =>
     kind === "pop"
       ? { opacity: v.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }
-      : { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }] },
+      : kind === "drop"
+        ? { opacity: v.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }), transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-24, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }
+        : kind === "send"
+          ? { opacity: v.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1] }), transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [30, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) }] }
+        : { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }] },
   );
   // 一覧の行は使い回されるので、別のものになったら最初の形に戻してから動かす（描く前に 0 にして、一瞬見えるのを防ぐ）
   const [prev, setPrev] = useState(playKey);
@@ -36,7 +41,7 @@ export function Enter({ playKey, kind = "rise", delay = 0, style, children }: Pr
   useEffect(() => {
     if (!live) return;
     const a =
-      kind === "pop"
+      kind === "pop" || kind === "drop" || kind === "send"
         ? Animated.spring(v, { toValue: 1, damping: 11, stiffness: 260, mass: 0.7, delay, useNativeDriver: true })
         : Animated.spring(v, { toValue: 1, damping: 17, stiffness: 200, mass: 0.8, delay, useNativeDriver: true });
     a.start();

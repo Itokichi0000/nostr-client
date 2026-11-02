@@ -19,7 +19,7 @@ import { MOTION, SPRING } from "./motionTokens";
 import { PressGlow, SquishView, useSquish, usePressGlow } from "./pressFx";
 
 export { MOTION, SPRING } from "./motionTokens";
-export { PressGlow, SquishView, useSquish, usePressGlow, type PressGlowValue } from "./pressFx";
+export { PressGlow, SquishView, useSquish, usePeek, usePressGlow, type PressGlowValue } from "./pressFx";
 
 export function PopIn({ children, style, from = 16, spring = false }: { children: ReactNode; style?: StyleProp<ViewStyle>; from?: number; spring?: boolean }) {
   const reduced = useReducedMotion();

@@ -63,6 +63,11 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
 /** 「もう一度」のついたエラーの知らせを出しておく時間 */
 const RETRY_TOAST_MS = 7000;
 
+/** ブックマークに入れたときの知らせ（しおりの絵と「見る」） */
+export function bookmarkedToast(text = "ブックマークしました") {
+  toast(text, "ok", { icon: "bookmark", action: { label: "見る", onPress: () => router.push("/saved") } });
+}
+
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
 /** 署名できないときに押されたら、わけと、ログインし直す入り口を出す（ボタンは隠さない） */
 export function explainReadonly() {
@@ -165,7 +170,8 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
       icon: "bookmark",
       onPress: () => {
         feedback.pop(!saved);
-        runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : "ブックマークしました");
+        // 入れたときは、しおりの絵がぽんと出る知らせに「見る」（ブックマークの一覧へ。Instagram の「保存しました」のように）
+        runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : null, saved ? undefined : bookmarkedToast);
       },
     });
     if (mine) {

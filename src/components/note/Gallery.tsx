@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,6 +23,10 @@ import { bestImageUrl, useImageCandidates } from "@/lib/imageFallback";
 import { canCopyImage, copyImage } from "@/lib/clipboardImage";
 import * as Clipboard from "expo-clipboard";
 import { toast } from "../overlay/Toast";
+import { useCanSign } from "@/nostr/account";
+// 写真をダブルタップでいいね（Instagram・Threads と同じ）
+import { HeartLayer, useDoubleTapLike } from "./doubleTapLike";
+import { LikeTarget } from "./likeTarget";
 
 /** 小さな画像の、画面の中の位置（全画面をそこから広げる） */
 export type FromRect = { x: number; y: number; width: number; height: number };
@@ -132,6 +136,9 @@ const fileName = (url: string) => {
   }
 };
 
+/** Web 版：写真をダブルクリックしても、まわりの文字を選ばない */
+const NO_SELECT = (Platform.OS === "web" ? { userSelect: "none" } : {}) as ViewStyle;
+
 function Tile({
   img,
   ratio,
@@ -159,6 +166,10 @@ function Tile({
     if (src.uri === null) markFailed(img.url);
   }, [src.uri, img.url]);
   const box = useRef<View>(null);
+  // 投稿の写真なら、ダブルタップでいいね（1 回の押しは、2 回目を待ってから大きく開く）。署名できないときは待たずに開く
+  const target = useContext(LikeTarget);
+  const canSign = useCanSign();
+  const size = useRef({ width: 0, height: 0 });
   const real = knownRatio(img);
   const earlyResize = !!compact && real !== undefined && Math.abs(real - ratio) / ratio < 0.08;
   const press = () => {
@@ -166,6 +177,7 @@ function Tile({
     if (!el?.measureInWindow) return onPress();
     el.measureInWindow((x, y, width, height) => onPress(width > 0 && height > 0 ? { x, y, width, height } : undefined));
   };
+  const double = useDoubleTapLike(canSign && !failed ? target : null, press);
   if (failed && compact) {
     // 1 枚だけの画像が読めないときは、小さな行にしてブラウザで開けるようにする
     return (
@@ -188,9 +200,11 @@ function Tile({
       ref={box}
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
-      onPress={() => (failed ? openUrl(img.url) : press())}
+      onPress={(e) => (failed ? openUrl(img.url) : double.onPress(e, box.current, size.current))}
+      onLayout={target ? (e) => (size.current = e.nativeEvent.layout) : undefined}
       className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"
-      style={{ aspectRatio: ratio, flex: 1 }}
+      // Web 版：ダブルクリックで、まわりの文字が選ばれないように
+      style={{ aspectRatio: ratio, flex: 1, ...NO_SELECT }}
     >
       {failed ? (
         <Txt tone="sub" className="px-[8px] text-center text-[12px]" numberOfLines={2}>
@@ -230,6 +244,7 @@ function Tile({
           </Txt>
         </View>
       ) : null}
+      <HeartLayer hearts={double.hearts} onDone={double.remove} />
     </Pressable>
   );
 }
