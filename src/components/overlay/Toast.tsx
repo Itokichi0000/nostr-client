@@ -2,7 +2,7 @@
 // 知らせは積み重ねて出す（Amethyst も知らせを上書きせずに並べる：ToastManager.kt）。エラーと、ボタンのある知らせは、
 // あとから来たふつうの知らせで消さない（Zap の「送っています…」のすぐあとのエラーが、別の知らせで消えていた）
 import { usePathname } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
@@ -16,6 +16,7 @@ import { Enter } from "../Enter";
 import { Icon, type IconName } from "../icons/Icon";
 import { PopIn } from "../motion";
 import { Txt } from "../Txt";
+import { Vanish } from "../Vanish";
 import { useTopHost } from "./hostStack";
 
 /** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
@@ -87,11 +88,34 @@ const SHOW_MS = 2400;
 /** エラーは読み終えられるよう長めに出す */
 const SHOW_ERROR_MS = 5000;
 
+/**
+ * 閉じた知らせも、すっと薄くなって消えきるまで描く（時間が来た・押して閉じた）。ぱっと消さない。
+ * ただし同じ描き直しで新しい知らせが入ったとき（入れ替え・出し直し）は、古いものをすぐ外す
+ * （古いものが消えるあいだ新しいものの上に残ると、下から足された分だけ押し上げられて跳ねて見える）
+ */
+function useLeavingToasts(toasts: ToastItem[]) {
+  const [prev, setPrev] = useState(toasts);
+  const [leaving, setLeaving] = useState<ToastItem[]>(NONE);
+  if (prev !== toasts) {
+    setPrev(toasts);
+    const now = new Set(toasts.map((t) => t.id));
+    const added = toasts.some((t) => !prev.some((p) => p.id === t.id));
+    const gone = added ? NONE : prev.filter((t) => !now.has(t.id) && !leaving.some((l) => l.id === t.id));
+    // 消えている途中のものが出し直されたら（同じ id がまた来ることはないが、念のため）消える列から外す
+    const still = leaving.filter((l) => !now.has(l.id));
+    if (gone.length > 0 || still.length !== leaving.length) setLeaving([...still, ...gone]);
+  }
+  const shown = leaving.length === 0 ? toasts : [...toasts, ...leaving].sort((a, b) => a.id - b.id);
+  const drop = (id: number) => setLeaving((l) => l.filter((t) => t.id !== id));
+  return { shown, leaving, drop };
+}
+
 /** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ。触っても下の画面に届く */
 export function ToastHost() {
   const top = useTopHost("toast");
   const all = useToast((s) => s.toasts);
   const toasts = top ? all : NONE;
+  const { shown, leaving, drop } = useLeavingToasts(toasts);
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const { wide } = useWide();
@@ -101,15 +125,15 @@ export function ToastHost() {
   const keyboard = useKeyboardInset();
   const bottom = keyboard > 0 ? keyboard + Math.max(insets.bottom, 12) + 8 : Math.max(insets.bottom, 12) + lift;
 
-  if (toasts.length === 0) return null;
+  if (shown.length === 0) return null;
   return (
     <View
       // 知らせのないところは、触っても下の画面に届く
       pointerEvents="box-none"
       style={{ position: "absolute", left: 16, right: 16, bottom, zIndex: 40, alignItems: "center", gap: 8 }}
     >
-      {toasts.map((t) => (
-        <ToastBubble key={t.id} t={t} />
+      {shown.map((t) => (
+        <ToastBubble key={t.id} t={t} gone={leaving.includes(t)} onGone={() => drop(t.id)} />
       ))}
     </View>
   );
@@ -117,8 +141,8 @@ export function ToastHost() {
 
 const NONE: ToastItem[] = [];
 
-/** 1 つの知らせ。時間が来たら自分で消える。エラー・ボタンのある知らせは、押すと閉じる */
-function ToastBubble({ t }: { t: ToastItem }) {
+/** 1 つの知らせ。時間が来たら自分で消える。エラー・ボタンのある知らせは、押すと閉じる。gone：閉じた（薄くなって消えていく） */
+function ToastBubble({ t, gone, onGone }: { t: ToastItem; gone: boolean; onGone: () => void }) {
   const { colors } = useTheme();
   useEffect(() => {
     const ms = t.ms ?? (t.tone === "error" ? SHOW_ERROR_MS : SHOW_MS);
@@ -128,55 +152,57 @@ function ToastBubble({ t }: { t: ToastItem }) {
   const error = t.tone === "error";
   const closable = sticky(t);
   return (
-    // ふつうの知らせは触っても下の画面に届く。エラー・ボタンのある知らせだけ押せる
-    <View pointerEvents={closable ? "box-none" : "none"} style={{ maxWidth: "100%" }}>
-      <PopIn>
-        <Pressable
-          disabled={!closable}
-          accessibilityRole={closable ? "alert" : undefined}
-          accessibilityHint={closable ? "押すと閉じます" : undefined}
-          onPress={() => dismissToast(t.id)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 11,
-            borderRadius: 22,
-            backgroundColor: error ? colors.hot : colors.fg,
-            boxShadow: "0 8px 24px rgba(20,10,40,0.25)",
-          }}
-        >
-          {t.icon ? (
-            <Enter playKey={String(t.id)} kind="pop" delay={90}>
-              <Icon name={t.icon} size={17} tone="panel" weight={2.4} />
-            </Enter>
-          ) : (
-            <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
-          )}
-          <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
-            {t.text}
-          </Txt>
-          {t.action ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t.action.label}
-              hitSlop={10}
-              onPress={() => {
-                const action = t.action;
-                dismissToast(t.id);
-                action?.onPress();
-              }}
-              className="ml-[4px] rounded-full bg-accent px-[12px] py-[5px]"
-              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-            >
-              <Txt tone="panel" className="text-[13.5px] font-bold">
-                {t.action.label}
-              </Txt>
-            </Pressable>
-          ) : null}
-        </Pressable>
-      </PopIn>
+    // ふつうの知らせは触っても下の画面に届く。エラー・ボタンのある知らせだけ押せる（消えていくあいだは押せない）
+    <View pointerEvents={closable && !gone ? "box-none" : "none"} style={{ maxWidth: "100%" }}>
+      <Vanish gone={gone} onGone={onGone}>
+        <PopIn>
+          <Pressable
+            disabled={!closable}
+            accessibilityRole={closable ? "alert" : undefined}
+            accessibilityHint={closable ? "押すと閉じます" : undefined}
+            onPress={() => dismissToast(t.id)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: 16,
+              paddingVertical: 11,
+              borderRadius: 22,
+              backgroundColor: error ? colors.hot : colors.fg,
+              boxShadow: "0 8px 24px rgba(20,10,40,0.25)",
+            }}
+          >
+            {t.icon ? (
+              <Enter playKey={String(t.id)} kind="pop" delay={90}>
+                <Icon name={t.icon} size={17} tone="panel" weight={2.4} />
+              </Enter>
+            ) : (
+              <Icon name={error ? "close" : "flame"} size={16} tone="panel" />
+            )}
+            <Txt tone="panel" className="shrink text-[14px] font-bold" numberOfLines={3}>
+              {t.text}
+            </Txt>
+            {t.action ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.action.label}
+                hitSlop={10}
+                onPress={() => {
+                  const action = t.action;
+                  dismissToast(t.id);
+                  action?.onPress();
+                }}
+                className="ml-[4px] rounded-full bg-accent px-[12px] py-[5px]"
+                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+              >
+                <Txt tone="panel" className="text-[13.5px] font-bold">
+                  {t.action.label}
+                </Txt>
+              </Pressable>
+            ) : null}
+          </Pressable>
+        </PopIn>
+      </Vanish>
     </View>
   );
 }

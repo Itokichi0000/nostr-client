@@ -8,6 +8,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { Enter, MOTION, RowPress, Squish } from "@/components/motion";
 import { NoteList } from "@/components/NoteList";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -77,12 +78,7 @@ function ActionRow({
   onPress: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-      className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
-    >
+    <RowPress accessibilityRole="button" onPress={onPress} className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
       <Icon name={icon} size={16} tone="accent" />
       <View className="flex-1">
         <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
@@ -95,17 +91,16 @@ function ActionRow({
         ) : null}
       </View>
       <Icon name="chevron-right" size={16} tone="sub" />
-    </Pressable>
+    </RowPress>
   );
 }
 
 function PersonRow({ entry }: { entry: DirectoryEntry }) {
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={`${entry.name} のプロフィール`}
       onPress={() => router.push(`/user/${entry.pubkey}`)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       className="flex-row items-center gap-[10px] px-[12px] py-[8px]"
     >
       <Avatar pubkey={entry.pubkey} size={32} />
@@ -115,7 +110,7 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
         </Txt>
         <Handle pubkey={entry.pubkey} nip05={entry.nip05} className="text-[11px]" />
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -128,26 +123,29 @@ function SectionLabel({ children }: { children: string }) {
 }
 
 /** 検索：人（名前・NIP-05）、npub・投稿 ID を直接開く、ハッシュタグ、投稿の全文検索（NIP-50） */
-/** 最近見た人の 1 人（押すとプロフィール、長押しで一覧から外す） */
+/** 最近見た人の 1 人（押すとプロフィール、長押しで一覧から外す）。押すと沈み、離すとばねで戻る */
 function RecentPerson({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={`最近見た人：${name}`}
       accessibilityHint="長押しで一覧から外す"
       onPress={() => router.push(`/user/${pubkey}`)}
       onLongPress={() => forgetProfileView(pubkey)}
       delayLongPress={500}
-      className="w-[68px] items-center gap-[4px] py-[2px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      // 横にすべらせる列の中なので、すべらせはじめた指では沈ませない
+      unstable_pressDelay={60}
+      to={MOTION.press}
+      style={{ width: 68 }}
+      faceStyle={{ alignItems: "center", gap: 4, paddingVertical: 2 }}
     >
       <Avatar pubkey={pubkey} size={52} />
       <Txt className="w-full text-center text-[11.5px]" numberOfLines={1}>
         {name}
       </Txt>
-    </Pressable>
+    </Squish>
   );
 }
 
@@ -305,13 +303,14 @@ export default function SearchScreen() {
         );
       })}
       {people.length > 0 ? (
-        <>
+        // 見つかった人の並びが出てきたときに 1 回だけ、ふわっと（打つたびには動かさない）
+        <Enter playKey="people" kind="fade">
           <SectionLabel>{"人"}</SectionLabel>
           {people.map((p) => (
             <PersonRow key={p.pubkey} entry={p} />
           ))}
           <DashedLine />
-        </>
+        </Enter>
       ) : null}
       {secret ? (
         <View className="px-[12px] py-[10px]">
@@ -359,18 +358,17 @@ export default function SearchScreen() {
           </View>
           {history.map((h) => (
             <View key={h} className="flex-row items-center">
-              <Pressable
+              <RowPress
                 accessibilityRole="button"
                 accessibilityLabel={`「${h}」をもう一度さがす`}
                 onPress={() => reuse(h)}
                 className="flex-1 flex-row items-center gap-[10px] px-[12px] py-[9px]"
-                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
               >
                 <Icon name="clock" size={16} tone="sub" />
                 <Txt className="flex-1 text-[14px]" numberOfLines={1}>
                   {h}
                 </Txt>
-              </Pressable>
+              </RowPress>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`「${h}」を最近の検索から消す`}

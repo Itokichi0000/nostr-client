@@ -3,7 +3,7 @@
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, usePathname } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View, type ViewStyle } from "react-native";
 
 import { openHelp } from "@/lib/help";
 import { useWide } from "@/hooks/useWide";
@@ -16,6 +16,7 @@ import { useUnreadTotal } from "@/nostr/dm/store";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
+import { MOTION, Squish } from "./motion";
 import { useNewFootprints } from "@/nostr/footprints";
 import { MENU_SECTIONS } from "./menu/menuItems";
 import { Icon, type IconName } from "./icons/Icon";
@@ -43,6 +44,8 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
         router.navigate(item.path as never);
       }}
       className={`h-[48px] flex-row items-center gap-[14px] rounded-full px-[16px] ${active ? "bg-soft" : hover ? "bg-chip" : ""}`}
+      // マウスを乗せた・選んだときの地は、ふわっと替わる（パソコンだけの画面なので CSS の transition）
+      style={NAV_FADE}
     >
       <View>
         {item.icon === "avatar" ? (
@@ -68,6 +71,8 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
     </Pressable>
   );
 }
+
+const NAV_FADE = { transitionProperty: "background-color", transitionDuration: "160ms", transitionTimingFunction: "ease-out" } as unknown as ViewStyle;
 
 function SideNav({ width }: { width: number }) {
   const path = usePathname();
@@ -124,17 +129,18 @@ function SideNav({ width }: { width: number }) {
   );
 }
 
-/** Misskey の左のメニューの「ノート」と同じ、幅いっぱいのグラデーションの投稿ボタン */
+/** Misskey の左のメニューの「ノート」と同じ、幅いっぱいのグラデーションの投稿ボタン。押すと沈み、離すとばねで戻る */
 function PostButton({ onPress }: { onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel="投稿する（のろしを上げる）"
       onPress={onPress}
-      // className と関数の style を一緒に使うと、NativeWind が地の色を落とす（10-14 章）ので、style だけで書く
-      style={({ pressed }) => ({
-        marginTop: 14,
+      to={MOTION.press}
+      style={{ marginTop: 14 }}
+      // 地は沈む中身に付ける（className を使わず style だけで書く。10-14 章）
+      faceStyle={{
         height: 50,
         flexDirection: "row",
         alignItems: "center",
@@ -144,14 +150,13 @@ function PostButton({ onPress }: { onPress: () => void }) {
         backgroundColor: colors.accent,
         experimental_backgroundImage: `linear-gradient(90deg, ${colors.accent}, ${colors.deep})`,
         boxShadow: `0 6px 16px ${withAlpha(colors.accent, 0.35)}`,
-        transform: [{ scale: pressed ? 0.97 : 1 }],
-      })}
+      }}
     >
       <Icon name="flame" size={20} tone="panel" />
       <Txt round tone="panel" className="text-[16px]">
         のろしを上げる
       </Txt>
-    </Pressable>
+    </Squish>
   );
 }
 

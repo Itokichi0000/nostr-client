@@ -1,8 +1,8 @@
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { router, useFocusEffect, useScrollToTop } from "expo-router";
+import { router, useFocusEffect, useIsFocused, useScrollToTop } from "expo-router";
 import { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -41,7 +41,7 @@ import { openAlertMenu } from "@/components/note/threadMute";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
-import { RowPress } from "@/components/motion";
+import { Enter, RowPress, staggerDelay } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
 import { removeReminder, usePendingReminders } from "@/nostr/reminders";
@@ -115,9 +115,50 @@ function Badge({ item }: { item: AlertItem }) {
 const NO_TAGS: string[][] = [];
 const alertKey = (i: AlertItem) => i.key;
 
+/**
+ * この時刻より新しい通知は「見ているあいだに届いた」もの（画面を開いた・戻ったとき・読み込み終わったときの、いちばん新しい通知の時刻）。
+ * 開く前・読み込み中は Infinity（何も動かさない）
+ */
+const ArrivalSince = createContext(Infinity);
+/** はじめて画面に出した通知（key → そのときの判断）。使い回しで出し直した行・さかのぼった行は動かさない */
+const firstShownAlert = new Map<string, { at: number; fresh: boolean; delay: number }>();
+let lastFreshAt = 0;
+let freshRun = 0;
+
+/**
+ * 見はじめた時刻（秒）。いまの時刻と、そのときいちばん新しい通知の時刻の新しいほう。
+ * 読み込みのあとに遅れて届いた古い通知（確かめ終わるのが遅れた・遅いリレー）は、これより前に書かれているので動かさない
+ */
+const watchingSince = (latest: number) => Math.max(latest, Math.floor(Date.now() / 1000) - 1);
+
+/**
+ * この通知を、下からふわっと浮かび上がらせて出すか：見ているあいだに届き、はじめて画面に出すときだけ。
+ * いくつかまとめて届いたときは、上から順に少しずつ遅らせる（先頭の数件だけ。それより後ろは同時に）
+ */
+function freshAlert(key: string, createdAt: number, since: number): { fresh: boolean; delay: number } {
+  const now = Date.now();
+  const hit = firstShownAlert.get(key);
+  // 同じ描き直しの中で 2 回聞かれても同じ答え（1.2 秒のあいだ）。それより後に出し直したときは動かさない
+  if (hit) return hit.fresh && now - hit.at < 1200 ? hit : { fresh: false, delay: 0 };
+  const fresh = createdAt > since;
+  let delay = 0;
+  if (fresh) {
+    freshRun = now - lastFreshAt < 400 ? freshRun + 1 : 0;
+    lastFreshAt = now;
+    delay = staggerDelay(freshRun);
+  }
+  firstShownAlert.set(key, { at: now, fresh, delay });
+  if (firstShownAlert.size > 2000) firstShownAlert.delete(firstShownAlert.keys().next().value!);
+  return { fresh, delay };
+}
+
 /** 通知の 1 行。行が使い回されても、中身が同じなら描き直さない（時刻の文字だけが 1 分ごとに変わる） */
 const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   const profile = useProfileValue(item.actors[0]);
+  // 見ているあいだに届いた通知は、はじめて出すときに 1 回だけふわっと浮かび上がる（行は使い回されるので、通知が替わったら決め直す）
+  const since = useContext(ArrivalSince);
+  const [arrival, setArrival] = useState(() => ({ key: item.key, ...freshAlert(item.key, item.createdAt, since) }));
+  if (arrival.key !== item.key) setArrival({ key: item.key, ...freshAlert(item.key, item.createdAt, since) });
   // 本文には投稿の id を付ける（解析した本文・「もっと見る」を投稿ごとに覚えるため。lib/parseCache.ts・lib/noteMemory.ts）。
   // あとで知らせるの文は短く切ったものなので、投稿の id は使わない
   const body = useMemo(
@@ -160,6 +201,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
   ].join("");
 
   return (
+    <Enter playKey={arrival.fresh ? arrival.key : null} delay={arrival.delay}>
     <RowPress
       // 投稿へのものはスレッドへ、プロフィールへの Zap など投稿がないものは相手のプロフィールへ
       onPress={() => router.push(extraAlertRoute(item) ?? (item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`))}
@@ -217,6 +259,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
         <ExtraAlertBody item={item} />
       </View>
     </RowPress>
+    </Enter>
   );
 });
 
@@ -250,19 +293,19 @@ function PendingReminders() {
       })),
     });
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={`あとで知らせる投稿 ${pending.length} 件。次は ${formatSendTime(pending[0].at)}`}
       onPress={open}
+      radius={14}
       className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
       <Icon name="clock" size={15} tone="accent" />
       <Txt className="flex-1 text-[13px]" numberOfLines={1}>
         {`あとで知らせる ${pending.length} 件・次は ${formatSendTime(pending[0].at)}`}
       </Txt>
       <Icon name="chevron-right" size={14} tone="sub" />
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -362,6 +405,14 @@ export default function AlertsScreen() {
     [items, filter, silence],
   );
   const list = useSameList(filtered);
+  // 見ているあいだに届いた通知だけを動かす：画面が見えていて読み込み終わったときより新しいもの
+  // （ほかのタブにいたあいだに届いたものは、戻ったときに動かさない。淡い地で新着とわかる）
+  const focused = useIsFocused();
+  const latest = useMemo(() => Object.values(items).reduce((m, i) => Math.max(m, i.createdAt), 0), [items]);
+  const watching = focused && ready;
+  const [gate, setGate] = useState(() => ({ watching, since: watchingSince(latest) }));
+  if (gate.watching !== watching) setGate({ watching, since: watchingSince(latest) });
+  const arrivalSince = gate.watching ? gate.since : Infinity;
   // たたんでいる知らない人の通知の数
   const foldedStrangers = useMemo(
     () =>
@@ -438,6 +489,7 @@ export default function AlertsScreen() {
         <DashedLine />
         <View className="flex-1">
           <ListGuard>
+            <ArrivalSince.Provider value={arrivalSince}>
             <SeparatorInfo.Provider value={separatorInfo}>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
@@ -480,15 +532,15 @@ export default function AlertsScreen() {
               ItemSeparatorComponent={AlertSeparator}
               ListFooterComponent={
                 foldedStrangers > 0 || showStrangers ? (
-                  <Pressable
+                  <RowPress
                     accessibilityRole="button"
                     accessibilityLabel={showStrangers ? "知らない人の通知をたたむ" : `知らない人からの通知 ${foldedStrangers} 件を見る`}
                     onPress={() => {
                       feedback.tap();
                       setShowStrangers(!showStrangers);
                     }}
+                    radius={14}
                     className="m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
                   >
                     <Icon name="shield" size={16} tone="sub" />
                     <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
@@ -497,7 +549,7 @@ export default function AlertsScreen() {
                     <Txt tone="accent" className="text-[12.5px] font-bold">
                       {showStrangers ? "たたむ" : "見る"}
                     </Txt>
-                  </Pressable>
+                  </RowPress>
                 ) : null
               }
               ListEmptyComponent={
@@ -523,6 +575,7 @@ export default function AlertsScreen() {
               }
             />
             </SeparatorInfo.Provider>
+            </ArrivalSince.Provider>
           </ListGuard>
           <RefreshSmoke refreshing={pulled && !ready} />
         </View>

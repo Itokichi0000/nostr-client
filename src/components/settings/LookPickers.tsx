@@ -6,6 +6,7 @@ import { Pressable, ScrollView, useWindowDimensions, View, type DimensionValue }
 
 import { Ringed, type RingKind } from "@/components/home/StoriesBar";
 import { Icon } from "@/components/icons/Icon";
+import { MOTION, SquishView, useSquish } from "@/components/motion";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
@@ -53,8 +54,9 @@ export function useLookName(): string {
   return `${POST_LAYOUTS.find((l) => l.id === look.layout)?.label}・${REACTION_STYLES.find((r) => r.id === look.reaction)?.label} など`;
 }
 
-/** 名前の札（選ぶもの 1 つ） */
+/** 名前の札（選ぶもの 1 つ）。押すと沈み、離すとばねで戻る */
 function Chip({ on, label, a11y, onPress }: { on: boolean; label: string; a11y: string; onPress: () => void }) {
+  const squish = useSquish(MOTION.press);
   return (
     <Pressable
       accessibilityRole="radio"
@@ -65,14 +67,19 @@ function Chip({ on, label, a11y, onPress }: { on: boolean; label: string; a11y: 
         if (!on) feedback.tap();
         onPress();
       }}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       hitSlop={3}
-      className={`h-[34px] flex-row items-center gap-[4px] rounded-full px-[13px] ${on ? "bg-accent" : "bg-chip"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
     >
-      {on ? <Icon name="check" size={13} tone="panel" weight={3} /> : null}
-      <Txt tone={on ? "panel" : "fg"} className="text-[13px] font-bold" numberOfLines={1}>
-        {label}
-      </Txt>
+      {/* 地は沈む中身に（押せる範囲は沈まない） */}
+      <SquishView style={squish.style}>
+        <View className={`h-[34px] flex-row items-center gap-[4px] rounded-full px-[13px] ${on ? "bg-accent" : "bg-chip"}`}>
+          {on ? <Icon name="check" size={13} tone="panel" weight={3} /> : null}
+          <Txt tone={on ? "panel" : "fg"} className="text-[13px] font-bold" numberOfLines={1}>
+            {label}
+          </Txt>
+        </View>
+      </SquishView>
     </Pressable>
   );
 }
@@ -163,6 +170,7 @@ function PictureCard({
   badge?: string;
   onPress: () => void;
 }) {
+  const squish = useSquish(MOTION.press);
   return (
     <Pressable
       accessibilityRole="radio"
@@ -173,31 +181,37 @@ function PictureCard({
         if (!on) feedback.tap();
         onPress();
       }}
-      style={({ pressed }) => ({ width, opacity: pressed ? 0.8 : 1 })}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      // 横にすべらせる列の中なので、すべらせはじめた指では沈ませない
+      unstable_pressDelay={60}
+      style={{ width }}
     >
-      <View className={`gap-[6px] rounded-[16px] border-2 p-[5px] ${on ? "border-accent bg-soft" : "border-line bg-panel"}`}>
-        {picture}
-        <View className="gap-[1px] px-[4px] pb-[3px]">
-          <View className="flex-row items-center gap-[4px]">
-            <Txt tone={on ? "accent" : "fg"} className="shrink text-[13.5px] font-bold" numberOfLines={1}>
-              {label}
-            </Txt>
-            {on ? <Icon name="check" size={13} tone="accent" weight={3} /> : null}
-            {badge ? (
-              <View className="ml-auto rounded-full bg-chip px-[6px]">
-                <Txt tone="sub" className="text-[10px] font-bold" maxFontSizeMultiplier={1.2}>
-                  {badge}
-                </Txt>
-              </View>
+      <SquishView style={squish.style}>
+        <View className={`gap-[6px] rounded-[16px] border-2 p-[5px] ${on ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+          {picture}
+          <View className="gap-[1px] px-[4px] pb-[3px]">
+            <View className="flex-row items-center gap-[4px]">
+              <Txt tone={on ? "accent" : "fg"} className="shrink text-[13.5px] font-bold" numberOfLines={1}>
+                {label}
+              </Txt>
+              {on ? <Icon name="check" size={13} tone="accent" weight={3} /> : null}
+              {badge ? (
+                <View className="ml-auto rounded-full bg-chip px-[6px]">
+                  <Txt tone="sub" className="text-[10px] font-bold" maxFontSizeMultiplier={1.2}>
+                    {badge}
+                  </Txt>
+                </View>
+              ) : null}
+            </View>
+            {hint ? (
+              <Txt tone="sub" className="text-[11px] leading-[15px]" numberOfLines={2}>
+                {hint}
+              </Txt>
             ) : null}
           </View>
-          {hint ? (
-            <Txt tone="sub" className="text-[11px] leading-[15px]" numberOfLines={2}>
-              {hint}
-            </Txt>
-          ) : null}
         </View>
-      </View>
+      </SquishView>
     </Pressable>
   );
 }

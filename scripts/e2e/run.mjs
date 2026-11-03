@@ -3343,6 +3343,35 @@ test("さがす：最近の検索が残り、押すともう一度さがせ、�
   return page;
 });
 
+test("やわらかい動き：入力欄は、打っているあいだの地と縁がふわっと替わり、打った文字はその下に隠れない", async () => {
+  const me = user("e2e-soft-field");
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  const field = page.getByLabel("検索する言葉");
+  await field.fill("ふわっと");
+  await field.focus();
+  await sleep(500);
+  const look = await field.evaluate((input) => {
+    // 入力欄の外の箱（角丸）の中にある、打っているあいだの板（absolute）
+    const box = input.parentElement;
+    const layer = [...box.children].find((c) => c !== input && getComputedStyle(c).position === "absolute");
+    if (!layer) return { layer: false };
+    const cs = getComputedStyle(layer);
+    // 板より前に描かれないか：入力は配置されていて（static でない）、板よりあとに並ぶ
+    const after = [...box.children].indexOf(input) > [...box.children].indexOf(layer);
+    return { layer: true, opacity: Number(cs.opacity), transition: cs.transitionProperty, inputOnTop: getComputedStyle(input).position !== "static" && after };
+  });
+  if (!look.layer) throw new Error("打っているあいだの地と縁の板がない");
+  if (look.opacity < 0.99) throw new Error(`打っているのに、地と縁が出ていない（${look.opacity}）`);
+  if (!/opacity/.test(look.transition)) throw new Error("地と縁が、ふわっとでなく、ぱっと替わる");
+  if (!look.inputOnTop) throw new Error("打っているあいだの板が、打った文字の上に描かれる（文字が隠れる）");
+  await field.blur();
+  await sleep(500);
+  const off = await field.evaluate((input) => Number(getComputedStyle([...input.parentElement.children].find((c) => c !== input && getComputedStyle(c).position === "absolute")).opacity));
+  if (off > 0.01) throw new Error(`打ち終わっても、地と縁が残る（${off}）`);
+  return page;
+});
+
 test("さがす：秘密鍵（nsec1…）を貼っても検索リレーに聞かず、最近の検索にも残さず、欄を空にする", async () => {
   const me = user("e2e-search-nsec");
   const nsec = nip19.nsecEncode(generateSecretKey());
@@ -5751,6 +5780,35 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   await page.getByLabel(/^よく話すこと #bitcoin/).first().click();
   await until(() => visible(page, "名刺の友だち の投稿"), "タグの画面が、その人の投稿にしぼられていない");
   await until(() => visible(page, "ビットコインの話 0"), "その人の #bitcoin の投稿が出ない");
+  return page;
+});
+
+test("やわらかい動き：プロフィールのタブを替えても、名刺がもう一度浮かび上がらない。投稿・返信・いいねのあいだは名刺を作り直さない", async () => {
+  const me = user("e2e-soft-tab-me");
+  const friend = user("e2e-soft-tab-friend");
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "タブの友だち" }) });
+  await note(friend, "タブの友だちの投稿", 120);
+  const page = await open(me);
+  await watchAnims(page);
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "タブの友だちの投稿"), "プロフィールの投稿が出ない", 15_000);
+  // 開いたときは、名刺の数のタイルがぽんっと出る（Enter.web.tsx の pop）
+  const pop = (a) => /scale\(0\.6/.test(a.frames);
+  await until(async () => (await anims(page)).some(pop), "開いたときに、名刺の数のタイルが出てこない", 3000);
+  await sleep(900);
+  // 投稿 → いいね：同じ一覧のまま（名刺の名前の部品が、画面に残ったまま）
+  await page.evaluate(() => {
+    window.__nameEl = document.querySelector('[data-testid="profile-layout-card"]');
+    window.__anims.length = 0;
+  });
+  await page.getByRole("tab", { name: "いいね" }).click();
+  await until(() => visible(page, "いいねした投稿はまだありません"), "いいねのタブが開かない", 15_000);
+  if (!(await page.evaluate(() => !!window.__nameEl && window.__nameEl.isConnected))) throw new Error("いいねのタブに替えたら、名刺を作り直した");
+  // 画像のタブ（別の一覧）に替えても、名刺・タイルはもう動かない
+  await page.getByRole("tab", { name: "画像" }).click();
+  await until(() => visible(page, "画像の投稿はまだありません"), "画像のタブが開かない", 15_000);
+  await sleep(700);
+  if ((await anims(page)).some(pop)) throw new Error("タブを替えたら、名刺の数のタイルがもう一度ぽんっと出た");
   return page;
 });
 
@@ -9917,6 +9975,43 @@ test("細かい動き・見る：失敗の知らせに「もう一度」があ�
   return page;
 });
 
+test("やわらかい動き：下から出るメニュー・知らせは、ぱっと消えずに薄くなってから消える（消えていくあいだは押せない）", async () => {
+  const me = user("e2e-soft-exit-me");
+  const author = user("e2e-soft-exit-author");
+  await profile(author);
+  const target = await note(author, "やわらかく消える確認の投稿です", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "やわらかく消える確認の投稿です"), "投稿が出ない", 15_000);
+  // メニュー：後ろの暗い地を押して閉じると、下へ下がりながら消える（その場でぱっと消えない）
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  const item = () => page.getByText("共有・コピー", { exact: true }).count();
+  await until(async () => (await item()) > 0, "メニューが開かない");
+  await sleep(600);
+  await page.getByRole("button", { name: "メニューを閉じる" }).click({ position: { x: 20, y: 20 } });
+  if ((await item()) === 0) throw new Error("メニューが、閉じる動きなしにぱっと消えた");
+  await until(async () => (await item()) === 0, "閉じたメニューが消えきらない", 3000);
+  // 知らせ：エラーの知らせを押して閉じると、薄くなってから消える
+  await page.evaluate(() => {
+    const orig = window.nostr.signEvent;
+    let n = 0;
+    window.nostr.signEvent = (e) => (n++ === 0 ? Promise.reject(new Error("テストの失敗：やわらかく消える")) : orig(e));
+  });
+  await noteMenuItem(page, "ブックマーク");
+  await until(() => visible(page, /やわらかく消える$/), "署名が失敗しても、知らせが出ない");
+  await sleep(500);
+  await page.getByText(/テストの失敗：やわらかく消える/).first().click();
+  if ((await page.getByText(/テストの失敗：やわらかく消える/).count()) === 0) throw new Error("知らせが、消える動きなしにぱっと消えた");
+  // 消えていくあいだは押せない（もう一度は押せない）
+  const pe = await page.getByRole("button", { name: "もう一度", exact: true }).first().evaluate((el) => {
+    for (let n = el; n; n = n.parentElement) if (getComputedStyle(n).pointerEvents === "none") return "none";
+    return "auto";
+  });
+  if (pe !== "none") throw new Error("消えていく知らせのボタンが、まだ押せる");
+  await until(async () => (await page.getByText(/テストの失敗：やわらかく消える/).count()) === 0, "閉じた知らせが消えきらない", 3000);
+  return page;
+});
+
 test("細かい動き・見る：「もっと見る」・閲覧注意を開いたまま、下まで読んで戻っても閉じない。「閉じる」はその投稿の頭へ戻ってからたたむ", async () => {
   const me = user("e2e-ux1-expand-me");
   const author = user("e2e-ux1-expand-author");
@@ -11122,6 +11217,28 @@ test("癖になる動き：新しい投稿の札が上からすとんと出て�
   await until(async () => (await anims(page)).some((a) => a.frames.includes("scale(1.38)") && a.testid === "tab-badge"), "通知の数が、ぽんと弾まない", 3000);
   await until(async () => (await anims(page)).some((a) => a.frames.includes("rotate(-16deg)")), "通知のベルが揺れない", 3000);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "fx-tab-badge.png") });
+  return page;
+});
+
+test("やわらかい動き：通知は、見ているあいだに届いたものだけが下からふわっと浮かぶ（開いたときにあったもの・使い回した行は動かさない）", async () => {
+  const me = user("e2e-soft-alert-me");
+  const friend = user("e2e-soft-alert-friend");
+  await profile(friend);
+  const mine = await note(me, "見ているあいだの投稿", 600);
+  await publish(friend, { kind: 1, created_at: now() - 120, content: "前からある返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await watchAnims(page);
+  await until(() => visible(page, "前からある返信"), "返信の通知が出ない", 15_000);
+  await sleep(800);
+  // Enter.web.tsx の rise（下から 12px）
+  const rise = (a) => /translateY\(1(2|1\.5)px\)/.test(a.frames);
+  if ((await anims(page)).some((a) => rise(a) && a.text.includes("前からある返信"))) throw new Error("開いたときにあった通知まで浮かび上がった");
+  await publish(friend, { kind: 1, content: "見ているあいだの返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  await until(() => visible(page, "見ているあいだの返信"), "あとから届いた返信が通知に出ない", 15_000);
+  await until(async () => (await anims(page)).some((a) => rise(a) && a.text.includes("見ているあいだの返信")), "見ているあいだに届いた通知が、浮かび上がらない", 3000);
+  // 届いた通知は 1 回だけ（前からある行は、そのあとも動かない）
+  if ((await anims(page)).some((a) => rise(a) && a.text.includes("前からある返信") && !a.text.includes("見ているあいだの返信"))) throw new Error("前からある通知が、あとから動いた");
   return page;
 });
 
