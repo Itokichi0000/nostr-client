@@ -2411,6 +2411,71 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 7 つのデザインで、iPhone のタイムラインが重くならないか（Web の負荷テストでは、部品の数が 5〜10% 増えた）
 - 夜だけ・昼だけの色のテーマのとき、設定の「明るさ」が効かないことがわかるか（/look には書いてある）
 
+### 10-84. 外の人に配る前の最後の点検・とにかく軽く（2026-11-03、ブランチ `claude/release-hardening`）
+
+本人の依頼「TestFlight で出しているが、一般の外部の人にも配る前に、セキュリティ・鍵と署名の管理・動作の最適化を、最後にもう一度徹底的に」「外部の人にセキュリティを見てもらうための写しのリポジトリを、招待して見てもらえる状態に」「通信関係が重すぎて固まるので、徹底的に、とにかく軽く」。点検を 4 つ（鍵と署名／他人のデータ・DM・お金／リレーの通信と重さ／通知サーバー・Mac 版・配布の設定とコミット履歴）に分けて同時に行い、確かめてから、作業を 4 つ（まとめ役・鍵と署名・通知サーバー・他人のデータ）に分けて直した。重さは `soak:outbox`（フォロー 300 人・書き込みリレー 20 個・CPU を 4 分の 1）で、直す前と後を同じ条件で測った。内容は HISTORY.md の「外の人に配る前の最後の点検・とにかく軽く」。足したライブラリはない。コミット履歴（全 390 コミット・約 6,000 のファイルの版）に秘密鍵・接続文字列・API キーは入っていなかった。
+
+重さで見つけたもの（どれも直した）：
+
+- **NDK がフォローの人のリレー一覧を探すとき、kind 3（フォロー一覧、1 つ 20〜50KB）も取っていた**。フォロー 300 人で数 MB を受け取り、iPhone（Hermes）では id の計算と署名の確かめだけで 1 つ 30ms ほど。しかも NDK は 1 秒（つないでいる途中なら 4 秒）で待つのをやめて、それまでに届いた一覧も捨てるので、遅い回線・遅い端末では**フォローの人の書き込みリレーが 30 分わからず、タイムラインに出るはずの投稿が届かなかった**（直す前の版を測ると、つなぐリレーが 22 → 3）
+- ほかの画面から**ホームに戻る瞬間に、一覧の全部の行（300 行ほど）を一度に描いていた**（隠れているあいだに一覧も行も高さ 0 と測り、FlashList が全部の行が 0 の位置に重なっているとした）。Web 版・Mac アプリで投稿を開いて戻るたびに数秒止まっていた
+- Kemuri の写真のために、3 分ごとにフォロー全員の投稿をまとめて読み直していた（1 回 2,000 件を超える）
+- 一覧の行ごとの NIP-05 の確かめが、時間・大きさの上限のない NDK の読み方だった（巨大な返事・返事をしないサーバーで固まる・落ちる）
+- 広場（10-80）：ほかのタブ・画面を開いても止めず、新着が届くたびにフィードの全部の反応の数を聞いていた。反応の購読を数秒ごとに作り直し、そのたびに広場を開いてからの反応を全部受け取り直していた。フィードの全員（150〜300 件）の署名を確かめていた。話題の取り出しが長い投稿で 2 乗の時間（64KB で数百ミリ秒）
+- iPhone：端末のキャッシュを開くとき（最初の画面より前）に、保存してある全部のイベントの id と時刻を同期で読んでいた。読んだ通知（数百件）まで「急ぎ」で署名を確かめて、画面に出す投稿の確かめを待たせていた。後回しの確かめが休まずに続き、JS のスレッドがほとんど埋まっていた
+
+同じ不具合を作らないための決まり：
+
+- **NDK のリレー一覧の取り寄せ**（subId `ndk-relay-list-fetch`）は `ndk.ts` の `lightRelayListFetch` が直す：kind 3 を取らない・署名を確かめない（NDK は確かめ終わる前に一覧を使うので、確かめても後から気づくだけだった）・キャッシュに入れない・`addSinceFromCache` を使わない・遅れて届いた一覧も、まだ書き込みリレーがわからない人に入れる（`fillLateRelayLists`）。NDK を上げたら、`getRelayListForUsers` の subId と onEvent・onEose の渡し方が変わっていないかを見る
+- **購読の条件**は `ndk.ts` の `guardFilters`：NDK が受け付けない値（64 桁の 16 進数でない ids・authors・#e・#p、0〜65535 でない kind）で投げたときだけ、`cleanFilters` で落として作り直す（値が全部落ちた条件は、何にも当たらない条件にする。NDK の "fix" のように条件ごと消すと何でも読む）。NDK の `filterValidationMode` は "validate" のまま
+- **他人のタグから nevent・naddr・note を作るときは `lib/nip19Safe.ts`**（`safeNevent`・`safeNaddr`・`safeNote`・`isHex64`）。`nip19.*Encode` を描いている途中で直に呼ばない（16 進数でない id・5000 文字を超えると投げ、アプリ全体がエラーの画面になっていた）
+- **NIP-05 の確かめは `nip05.ts` の `lookupNip05` だけ**（`useNip05` の問い合わせも）。NDK の `validateNip05`・`getNip05For` を使わない。結果は端末に覚える（`noroshi.nip05.v1`。本人なら 3 日、違う・確かめられないなら 6 時間。最後のログアウトで `forgetNip05Results`）
+- **一覧（FlashList）**：`lib/flashListFix.ts` が、一覧の大きさが 0 と測られたときは前の大きさのまま・行の大きさも覚え直さない（見えるようになると onLayout で自分で測り直す）。FlashList を上げたら `npm run check:native` の「一覧（FlashList）が隠れているあいだに高さ 0 と測っても…」が通るかを見る
+- **書き手を決めない一覧**（スレッドの返信・タグ・ids など）は、`useNoteFeed` がふだん読むリレー（`readRelaySet("general")`）にだけ聞く（10-75 の決まり。DM 用リレーなどに送らない）
+- **広場**：広場のタブを離れたら止める（`(tabs)/index.tsx` の useFocusEffect で `setFrozen`）。反応の数は広場に出ている投稿の分だけ（`PlazaSource.statsByView`）。`usePlazaLive` は前の購読が聞き終えた時刻（`heardUntil`）から後だけを聞く。署名を確かめるのは、いま広場にいる人と、新しく話した 36 人の投稿だけ（`spokenCandidates` の keep・maxAuthors）。話題のことばは 2000 文字・50 語まで（`wordsOf` は元の書き方も返す）。広場とタイムラインは同じフィード（key `follow`・`japanese`）。吹き出しの小さな写真は `enforceEarlyResizing`
+- **署名の確かめの列**：`verified(event, soon)`。急がないもの（読んだ通知）は `soon = false` で後回しの列に。後回しの列だけが残っているときは 1 回ごとに `BREATHE_MS`（12ms）休む。画面に出すもの・使う前の確かめは今までどおり急ぐ
+- **端末のキャッシュを開くとき**は `cache.ts` の `lightInitialize`（置き換え型の時刻だけを読み、ふつうのイベントは書くときに `INSERT OR IGNORE`）。NDK Mobile を上げたら check:native
+- **Kemuri の写真の読み直し**（`stories.ts` の `readPhotos`）は、ホームの「フォロー」に新しい投稿が届いているあいだは省く（そのあいだは `useHomeDigest` から拾う）
+
+鍵と署名・秘密（作業者の報告から）：
+
+- 読み取り専用のログインは 64 桁の 16 進数を受け付けない（`format.ts` の `isHexKey`。秘密鍵を貼られると、作者としてリレーに送り、その「npub」を見せていた）。npub・nprofile・name@domain だけ
+- ほかのアカウントで投稿するときの写真のアップロード（Blossom の認可 kind 24242）は、選んだアカウントの署名者で署名する（`uploadMedia`・`signUploadAuth`・`ensureStampUrl` に署名者を渡す）。添付があるあいだは投稿するアカウントを変えられない（2 つのアカウントが同じ人だとわかるのを防ぐ）
+- 下書きは持ち主（`owner`）つき（`getDraft`・`saveDraft`・`removeDraft` に owner。アカウントを外すと `forgetDrafts(owner)`）。NIP-37 の同期は署名するアカウントの下書きだけ。持ち主のない前の版の下書きは同期しない。秘密鍵（nsec・ncryptsec など）の入った文は下書きに保存しない（DM の下書きも）
+- プライバシーロック：Face ID の画面が出ているあいだでも、裏に回ったら（background）時刻を覚えて画面を覆う（無視するのは inactive だけ）
+- 人が書いた文を送る画面には `stopIfSecret`：Zap のひとこと・絵馬・だるま・アカウントを消すわけ・ライブ配信・チャンネル・人のリスト・DM の投票・年賀状・グループの名前とニックネーム。`maxLength` で切ると秘密鍵を見つけられないので、長さで切る前（`onChangeText`）に見る。`signers.ts` の `WRITTEN_KINDS` に 40・41・62・30000・30030・30078・30311 を足し、`signEvent` はタグの値も見る
+- リモート署名（NIP-46）のログインの記録は、Keychain の `noroshi.session` に `WHEN_UNLOCKED_THIS_DEVICE_ONLY` で置く（バックアップで移らない。前の場所から移して消す）
+- `prepareScheduledDm(owner, …)` は、DM の置き場と署名者がその人のときだけ封をする（`AccountChangedError`）
+- ブラウザ拡張（NIP-07）のログインの記録に公開鍵を入れ、開き直したときに拡張で選んでいるアカウントと違えば読み込まない（`ExtensionAccountError`）
+- nostrconnect:// の URI（接続の合言葉入り）のコピーは `copySecret`。`crashGuard.native.ts` の記録は秘密を伏せた短い文だけ
+
+通知サーバー（`server/`）：
+
+- 読み込み（`verify.js` の `copyFilter`・`fetchVerified`・`fetchLatestVerified`）は、頼んだ条件に合うもの（nostr-tools の `matchFilters`）・頼んだ書き手のものだけ。ラジオたいそうは `taiso.js` の `followsOf`・`followersOf`・`hasProfile`・`vouchersOf`・`awardedIn` で書き手・kind・バッジの a タグを確かめる（悪いリレー 1 つで、偽のアカウントを「公式がフォローしている」にできた）
+- ラジオたいそうの見張り番も、つなぎ直したら購読を作り直す（`src/reconnect.js`、5 分ごとの見張りも）。参加者の一覧はリレーごとに `until` でさかのぼる（`fetchPagedVerified`、500 件 × 10 回まで）。皆勤賞は `bunker.js` の `signChecked`（署名・id・公開鍵を確かめてから送る）
+- 見張り（`watcher.js`）はリレーごとの購読。登録で足されたリレーには、そのリレーを登録した人の宛先だけを聞く（ほかの登録者の公開鍵を、登録した人が選んだリレーに知らせない）。10 分より先の時刻のイベントは知らせない
+- DM（kind 1059）は、別の条件で 2 日と 10 分前から聞き、EOSE より後に届いたものだけ知らせる（NIP-59 の封筒は時刻を 2 日前までずらすので、前は DM のプッシュがほとんど鳴っていなかった）。自分が送った DM の自分宛ての控えも「新しい DM」と知らせる（中身を読めないので見分けられない）
+
+配布・設定：
+
+- `npm run update` は origin/main と同じコードのときだけ送る（`--force` で送れる）。外の人に届くので、ためしのブランチを送らない
+- `.github/workflows/ai-factory.yml` の PR を作る手順は、git の hooks・fsmonitor を使わない（`safe_git`）。main は GitHub のルールで守る（README 3 章「外の人に配る前に」）
+- expo-audio の `enableBackgroundPlayback: false`（使っていない「裏で音を鳴らす」の許可を外した。App Store の審査 2.5.4）。ネイティブの設定が変わるので、main に入るとビルドし直しになる
+- プライバシーポリシー（`src/legal/legal.json`、2026-11-03）に、アプリの更新（Expo）・NIP-05・GitHub と Mastodon の本人の確かめ・YouTube・Google Fonts への通信を書いた。`decode-uri-component` の代わり（`lib/shims/`）は、16KB を超える壊れた %XX を読み直さない
+- 点検用の写し（`noroshi-review`）を写し直した（10-69 の手順）。**いまは公開**になっている
+
+長く動かす確認の道具：`soak:outbox` に `--profile-start=ファイル`（開いてから `SOAK_PROFILE_SECS` 秒の CPU の記録）・`SOAK_STEPS=1`（操作ごとに、行を何回・いくつの違う行を描いたか。`countRender(名前, key)` と `window.__noroshiRenderKeys`）・フォローの人もフォロー一覧（kind 3、250 人）を持つ（`SOAK_NO_CONTACTS=1` で出さない）。重さに関わる変更をしたら `SOAK_CPU=4 SOAK_STEPS=1 npm run soak:outbox -- --rate=3 --follows=300 --relays=20` で、「行の描き直し」が出ないかを見る
+
+【要確認】：
+
+- iPhone で、開いてすぐ・ホームに戻ったとき・広場で、前より軽くなったか（確かめたのは Web 版の負荷テストと、Node で iPhone の部品を動かす点検だけ）。まだ重いときは 設定 →「重さの記録」→「記録をコピー」を送ってほしい
+- フォローの人の投稿が、前より多くタイムラインに出るようになったか（リレー一覧の取り寄せの直し）
+- 外の人に配る前に、本人がすること（README 3 章「外の人に配る前に」）：main を守るルール・Expo の 2 段階認証・EAS Update の署名・連絡先（`legal.json` の `contact`）・Android のパッケージ名・暗号の輸出の申告・App のプライバシーの答え・点検用の写しを非公開にするか
+- 通報を受けたときに、開発者として何をするか（公式のミュート一覧を初期値で借りる、など）。利用規約に「24 時間以内に確かめて対応」と書いている
+- 自分が送った DM でも ntfy の「新しい DM」が鳴る。気になるか
+- Mac アプリの Electron を 45.2.1 に上げるか（45.0.0 より新しい Chromium の直しが入っている。出てからまだ数日）
+- 見送ったもの：Web 版・Mac アプリでほかのタブを開いているあいだも、ほかの画面の部品は止めていない（freezeOnBlur は iPhone・Android だけ）。NWC の接続文字列は satsosnostr:// で戻ってくる（同じ名前を名乗るほかのアプリに横取りされうる。ウォレットの側で上限を小さく、と画面に書いた）。名前を出す一覧での NIP-89（「〜で開く」）のなりすまし対策は、作業者の報告を見て決める
+
 ---
 
 ## 付録A 画面の見本（HTML）
