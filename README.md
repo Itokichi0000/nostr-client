@@ -263,7 +263,7 @@ npm run testflight
 2. **プライバシーポリシーを公開する**：コミットして Vercel（3-2 章）に出すと、`https://<Vercel の URL>/privacy.html` と `/terms.html` で見られます
 3. App Store Connect →「アプリ」→ Noroshi で：
    - 「App 情報」：プライバシーポリシー の URL に上の `privacy.html` を入れる。年齢制限の質問に答える（人が書いたものを制限なく見られるので、高めの年齢になります）
-   - 「App のプライバシー」：開発者は情報を集めていない（`privacy.html` の 1〜3）ので、「データを収集していない」を選ぶ【要確認】
+   - 「App のプライバシー」：開発者は情報を集めていない（`privacy.html` の 1〜3）ので、「データを収集していない」を選ぶ【要確認：アプリの更新が Expo に端末ごとの番号を送る。下の「外の人に配る前に」の 8】
    - 「TestFlight」→「テスト情報」：ベータ版の説明、フィードバックを受けるメールアドレス、審査担当への連絡先。「サインインが必要」は**オフ**にし、メモに「最初の画面の『同意して始める』→『はじめての方：アカウントを作る』で、その場でアカウントを作って試せます」と書く
 4. 「外部テスト」の ＋ でグループを作り、ビルドを足して「審査に提出」
 5. 通ったら、グループの「公開リンク」を作って仲間に送る（TestFlight アプリから入れられます）
@@ -364,6 +364,28 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 
 - 手元の `npm run testflight`・`npm run update` も今までどおり使えます（同じビルド・同じ channel を使います）
 - 仲間（外部テスター）には、新しいビルドをグループに足して審査に出す手順が今までどおり要ります（EAS Update で届く直しは、審査なしで仲間にも届きます）
+
+### 外の人に配る前に、本人がすること（リポジトリの外の守り）
+
+外部テスター・一般の人に配ると、**main に入ったコード・EAS Update で送った JavaScript が、全員のアプリで動きます**（秘密鍵を Face ID で開いたあとの署名・DM・ウォレットにも触れられます）。リポジトリの中では守れないので、次を本人が設定します（2026-11-03 の点検）。
+
+1. **GitHub の main を守る**：リポジトリの Settings → Rules → Rulesets →「New branch ruleset」。対象は `main`。「Require a pull request before merging」「Require status checks to pass」「Block force pushes」「Restrict deletions」をオンにし、Bypass list は空にする（GitHub Actions・アプリも入れない）。Settings → Collaborators で、書ける人が自分だけかも確かめる
+2. **Expo のアカウントを守る**：expo.dev → Account settings で 2 段階認証をオン。プロジェクトのメンバーが自分だけか、使っていないアクセストークン（Access tokens / Robot users）がないかを確かめて消す。GitHub の Expo のアプリ（Settings → Integrations → Applications）は、このリポジトリだけに絞る
+3. **EAS Update に署名する（強くすすめる）**：署名した更新だけをアプリが受け付けるようにする。Expo のアカウントが乗っ取られても、偽の JavaScript を全員に送れなくなる。一度ビルドし直す（`npm run testflight`）必要があります
+
+   ```bash
+   npx expo-updates codesigning:generate --key-output-directory ~/noroshi-keys --certificate-output-directory certs --certificate-validity-duration-years 10 --certificate-common-name "Noroshi"
+   npx expo-updates codesigning:configure --certificate-input-directory certs --key-input-directory ~/noroshi-keys
+   ```
+
+   - `certs/`（公開の証明書）はコミットしてよい。`~/noroshi-keys`（秘密の鍵）は**コミットしない・EAS の環境変数にも入れない**（入れると、Expo のアカウントの乗っ取りを防げなくなる）
+   - 署名したあとは、更新は自分の Mac から `npx eas-cli@latest update --channel production --private-key-path ~/noroshi-keys/private-key.pem` で送る。`.eas/workflows/testflight.yml` の自動の更新（`update_ios`）は鍵を持たないので、ビルドだけにする（更新の job を消すか、手で動かすときだけにする）
+4. **`npm run update` は main だけ**：origin/main と同じコードのときだけ送ります（ためしのブランチを全員に届けないため。どうしても送るときは `--force`）
+5. **連絡先**：`src/legal/legal.json` の `contact`（上の「仲間に配る」の 1）。利用規約に「24 時間以内に確かめて対応します」と書いているので、通報を受けたときの対応（開発者のミュート一覧を初期値で借りる、など）も決めておく【要確認】
+6. **Android のパッケージ名**：`app.json` の `android.package` がまだ `com.example.satsosnostr`。外の人に APK を配る前に自分のもの（例：`com.itokichi.noroshi`）にする（変えると、前のものとは別のアプリとして入ります）【要確認】
+7. **暗号の輸出の申告**：`app.json` の `ios.config.usesNonExemptEncryption` は `false`。DM の暗号化（NIP-44・AES-GCM）は、ふつうのメッセージアプリと同じ「申告が要らない暗号」に当たる考えで `false` にしています。フランスなど一部の国に配るときは、App Store Connect の「輸出コンプライアンス」の案内を確かめる【要確認】
+8. **App のプライバシー**：開発者は集めていませんが、アプリの更新（expo-updates）は起動のたびに Expo に IP アドレスと端末ごとの番号を送ります（プライバシーポリシーの 3 に書いた）。Expo の案内（「App Store のプライバシーの質問」）を見て、「データを収集していない」でよいかを確かめる【要確認】
+9. **点検用の写し（`noroshi-review`）**：いまは**公開**になっています。点検の人だけに見せるなら、GitHub の Settings → General → Danger Zone →「Change visibility」で Private にしてから招待する（公開のままだと、見つかった弱いところを issue に書くと誰でも読めます）
 
 ### うまくいかないとき
 
