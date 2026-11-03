@@ -351,11 +351,23 @@ async function main() {
           await tab(/^ホーム/);
           await sleep(3800);
         } else {
+          const part = async (label, a) => {
+            const b = await snap();
+            if (a && b && b.rows - a.rows > 50) log(`      ${label}：行の描き直し ${b.rows - a.rows}・部品 ${a.dom} → ${b.dom}（${b.url}）`);
+            return b;
+          };
+          let at = before;
           await tab(/^ホーム/);
           await sleep(800);
+          if (before) at = await part("ホームに戻る", at);
           await page.getByText(/^投稿 \d+/).filter({ visible: true }).first().click({ timeout: 3000 }).catch(() => {});
           await sleep(3000);
+          if (before) at = await part("投稿を開く", at);
           await page.keyboard.press("Escape").catch(() => {});
+          if (before) {
+            await sleep(1500);
+            await part("投稿から戻る", at);
+          }
         }
       } catch {
         // 押せなかったら次へ
