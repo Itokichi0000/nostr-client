@@ -343,6 +343,64 @@ check("端末のキャッシュ（SQLite）の読み込みに上限があり、k
   assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
 });
 
+// 端末のキャッシュを開くとき（最初の画面が出る前・同期）に、保存してある全部のイベントの id と時刻を読まない（置き換え型だけ）。
+// 読まなかったものは、書くときに重なりを無視する（INSERT OR IGNORE）
+check("端末のキャッシュを開くとき、全部のイベントを読まない（置き換え型の時刻だけ。重なりは書くときに無視）", () => {
+  let sqlite;
+  try {
+    sqlite = require("node:sqlite");
+  } catch {
+    console.log("  （この Node には node:sqlite がないので飛ばします）");
+    return;
+  }
+  const db = new sqlite.DatabaseSync(":memory:");
+  db.exec("CREATE TABLE events (id TEXT PRIMARY KEY, created_at INTEGER, pubkey TEXT, event TEXT, kind INTEGER, relay TEXT); CREATE TABLE event_tags (event_id TEXT, tag TEXT, value TEXT, PRIMARY KEY (event_id, tag, value));");
+  const hex = (n) => n.toString(16).padStart(64, "0");
+  for (let i = 0; i < 500; i++) db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?)").run(hex(i), 1000 + i, hex(9), "{}", 1, "");
+  for (let i = 0; i < 5; i++) db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?)").run(`10002:${hex(i)}:`, 2000 + i, hex(i), "{}", 10002, "");
+  let warmRows = 0;
+  const writes = [];
+  const key = path.join(repo, ".native-check-mobile-stub.js");
+  const stub = require.cache[key]?.exports;
+  assert.ok(stub, "上の確かめで NDK Mobile のまねを読み込んでいない");
+  const before = stub.NDKCacheAdapterSqlite;
+  stub.NDKCacheAdapterSqlite = class {
+    constructor() {
+      this.knownEventTimestamps = new Map();
+      this.db = {
+        getAllSync: (sql, ...params) => db.prepare(sql).all(...params.flat()),
+        execAsync: async (sql) => db.exec(sql),
+        execSync: (sql) => db.exec(sql),
+      };
+    }
+    // NDK Mobile と同じ読み方（全部の id と時刻）
+    initialize() {
+      const rows = this.db.getAllSync("SELECT id, created_at FROM events");
+      warmRows = rows.length;
+      for (const r of rows) this.knownEventTimestamps.set(r.id, r.created_at);
+    }
+    bufferWrite(query, params) {
+      writes.push(query);
+      db.prepare(query).run(...params);
+    }
+    query() {
+      return [];
+    }
+  };
+  try {
+    const { createCacheAdapter } = require(path.join(repo, "src/nostr/cache.ts"));
+    const cache = createCacheAdapter({});
+    assert.strictEqual(warmRows, 5, `起動のときに置き換え型のほかも読んだ（${warmRows} 行）`);
+    // もうある投稿を書き直しても投げない（重なりを無視）
+    cache.bufferWrite("INSERT INTO events (id, created_at, pubkey, event, kind, relay) VALUES (?, ?, ?, ?, ?, ?);", [hex(1), 1001, hex(9), "{}", 1, ""]);
+    cache.bufferWrite("INSERT INTO event_tags (event_id, tag, value) VALUES (?, ?, ?);", [hex(1), "p", hex(9)]);
+    cache.bufferWrite("INSERT INTO event_tags (event_id, tag, value) VALUES (?, ?, ?);", [hex(1), "p", hex(9)]);
+    assert.ok(writes.every((q) => q.startsWith("INSERT OR IGNORE")), "書くときに重なりを無視していない");
+  } finally {
+    stub.NDKCacheAdapterSqlite = before;
+  }
+});
+
 // ─── 鍵・本人の確かめ・記録（iPhone・Android のもの） ─────────────────
 // expo-secure-store（Keychain・Keystore）と端末の小さな保存場所をまねて、iPhone・Android の作りのファイルを読む
 async function checkAsync(name, fn) {
@@ -376,6 +434,10 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
     "getAllProfilesSync = getAllProfilesSync.bind(this);",
     "async setEvent(event, _filters, relay) {",
     "bufferWrite(query, params) {",
+    // 起動のときに読むもの・書き方（cache.ts の lightInitialize が置き換える）
+    'this.db.getAllSync("SELECT id, created_at FROM events")',
+    'this.bufferWrite("INSERT INTO events (id, created_at, pubkey, event, kind, relay)',
+    'this.bufferWrite("INSERT INTO event_tags (event_id, tag, value)',
   ])
     assert.ok(mobileSrc.includes(shape), `NDK Mobile の形が変わった（${shape}）。cache.ts の手直しを見直す`);
   const reactSrc = fs.readFileSync(nm + "@nostr-dev-kit/react/dist/index.js", "utf8");
