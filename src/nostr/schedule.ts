@@ -95,7 +95,7 @@ export async function scheduleDm(
   capsule = false,
 ): Promise<ScheduledItem> {
   check(at);
-  const prepared = await prepareScheduledDm(conv, text, at, extraTags, extra);
+  const prepared = await prepareScheduledDm(owner, conv, text, at, extraTags, extra);
   const item: ScheduledItem = {
     id: newId(),
     owner,
@@ -130,7 +130,7 @@ export async function rescheduleItem(id: string, at: number) {
     return;
   }
   const m = item.prepared.message;
-  const prepared = await prepareScheduledDm(m.peer, m.file ? "" : m.content, at, item.tags ?? [], { replyTo: m.replyTo, file: m.file });
+  const prepared = await prepareScheduledDm(item.owner, m.peer, m.file ? "" : m.content, at, item.tags ?? [], { replyTo: m.replyTo, file: m.file });
   patch(id, { at, prepared, status: "waiting", attempts: 0, error: undefined } as Partial<ScheduledItem>);
 }
 

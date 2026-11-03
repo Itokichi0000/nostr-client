@@ -26,6 +26,7 @@ import { feedback } from "@/lib/feedback";
 import { clockTime, displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { pickMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { reactTo, unreact } from "@/nostr/actions";
@@ -161,7 +162,15 @@ function EditForm({ channel, onDone }: { channel: Channel; onDone: () => void })
   const [busy, setBusy] = useState(false);
   return (
     <View className="gap-[8px] border-b border-line bg-soft p-[12px]">
-      <TextField value={name} onChangeText={setName} placeholder="チャンネルの名前" accessibilityLabel="チャンネルの新しい名前" maxLength={60} />
+      <TextField
+        value={name}
+        // 字数で切る前に秘密鍵を見る（入力欄の maxLength で切られると、秘密鍵の形でなくなり見つけられない）
+        onChangeText={(t) => {
+          if (!stopIfSecret(t)) setName([...t].slice(0, 60).join(""));
+        }}
+        placeholder="チャンネルの名前"
+        accessibilityLabel="チャンネルの新しい名前"
+      />
       <TextField value={about} onChangeText={setAbout} placeholder="どんな話をするところか" accessibilityLabel="チャンネルの新しい説明" maxLength={400} />
       <View className="flex-row gap-[8px]">
         <Button size="sm" label="やめる" onPress={onDone} disabled={busy} />
@@ -172,6 +181,8 @@ function EditForm({ channel, onDone }: { channel: Channel; onDone: () => void })
           label={busy ? "保存しています…" : "保存"}
           disabled={busy}
           onPress={async () => {
+            // 名前・説明は公開される。秘密鍵が入っていたら書き換えない
+            if (stopIfSecret(name, about)) return;
             setBusy(true);
             try {
               await editChannel(channel, name, about);

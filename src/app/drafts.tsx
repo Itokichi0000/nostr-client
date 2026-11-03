@@ -1,5 +1,6 @@
 // 下書きの一覧。押すと投稿画面で続きを書ける
 import { router } from "expo-router";
+import { useMemo } from "react";
 import { ScrollView, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
@@ -9,9 +10,10 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { useNow } from "@/lib/clock";
-import { putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
+import { draftVisibleTo, putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
 import { relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { useAccount } from "@/nostr/account";
 import { useDraftPull } from "@/nostr/draftSync";
 // Amethyst・細かい動き（書く）：左へはらって消す・消したら「元に戻す」
 import { SwipeRow } from "@/components/SwipeRow";
@@ -21,7 +23,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 
 /** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
 function removeWithUndo(d: Draft) {
-  removeDraft(d.id);
+  removeDraft(d.id, d.owner);
   feedback.pop(false);
   toast("下書きを消しました", "ok", { action: { label: "元に戻す", onPress: () => putDraft(d) }, ms: 6000 });
 }
@@ -35,7 +37,10 @@ function open(d: Draft) {
 }
 
 export default function DraftsScreen() {
-  const drafts = useDrafts((s) => s.drafts);
+  // このアカウントの下書き（と、前の版のアカウントのわからない下書き）だけ
+  const me = useAccount((s) => s.pubkey);
+  const all = useDrafts((s) => s.drafts);
+  const drafts = useMemo(() => all.filter((d) => draftVisibleTo(d, me)), [all, me]);
   const now = useNow();
   // ほかの端末とそろえる（設定 → 投稿 でオンのとき）：開いたときに、ほかの端末の下書きを読む（NIP-37）
   const pull = useDraftPull();

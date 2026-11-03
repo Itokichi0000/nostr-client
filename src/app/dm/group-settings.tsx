@@ -20,6 +20,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { leaveGroup, renameAndTell, setGroupIcon, setNickname } from "@/nostr/dm/chatActions";
@@ -139,7 +140,10 @@ export default function GroupSettingsScreen() {
                 variant="primary"
                 label="変える"
                 disabled={busy || !rename.trim() || rename.trim() === subject}
-                onPress={() => void run(() => renameAndTell(conv, rename), "名前を変えて、参加者に知らせました")}
+                onPress={() => {
+                  // 秘密鍵（nsec1…）が入っていたら送らない（名前は参加者みんなに届く）
+                  if (!stopIfSecret(rename)) void run(() => renameAndTell(conv, rename), "名前を変えて、参加者に知らせました");
+                }}
               />
             </View>
           </Section>
@@ -172,14 +176,24 @@ export default function GroupSettingsScreen() {
           <Section icon="user" title="このグループでのあなたの呼び名">
             <View className="flex-row items-center gap-[8px]">
               <View className="flex-1">
-                <TextField value={nick} onChangeText={(t) => setNick(t.slice(0, MAX_NICK))} placeholder="プロフィールの名前のまま" accessibilityLabel="このグループでの呼び名" />
+                <TextField
+                  value={nick}
+                  // 字数で切る前に秘密鍵を見る（切ると秘密鍵の形でなくなり、見つけられない）
+                  onChangeText={(t) => {
+                    if (!stopIfSecret(t)) setNick(t.slice(0, MAX_NICK));
+                  }}
+                  placeholder="プロフィールの名前のまま"
+                  accessibilityLabel="このグループでの呼び名"
+                />
               </View>
               <Button
                 size="sm"
                 variant="primary"
                 label="決める"
                 disabled={busy || nick.trim() === myNick}
-                onPress={() => void run(() => setNickname(conv, nick), nick.trim() ? "呼び名を決めました" : "呼び名を元に戻しました")}
+                onPress={() => {
+                  if (!stopIfSecret(nick)) void run(() => setNickname(conv, nick), nick.trim() ? "呼び名を決めました" : "呼び名を元に戻しました");
+                }}
               />
             </View>
             <Txt tone="sub" className="text-[11.5px]">

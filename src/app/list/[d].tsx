@@ -17,6 +17,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { resolvePubkey } from "@/nostr/actions";
 import { usePreloadProfiles } from "@/nostr/directory";
@@ -81,6 +82,8 @@ export default function PeopleListScreen() {
   const rename = () => {
     const next = (title ?? "").trim();
     if (!list || !next || next === list.title) return setTitle(null);
+    // リストの名前は公開される（秘密鍵が入っていたら変えない）
+    if (stopIfSecret(next)) return;
     guard(async () => {
       await renamePeopleList(d, next);
       setTitle(null);
@@ -148,9 +151,11 @@ export default function PeopleListScreen() {
                 <View className="flex-1">
                   <TextField
                     value={title ?? list.title}
-                    onChangeText={setTitle}
+                    // 字数で切る前に秘密鍵を見る（入力欄の maxLength で切られると、秘密鍵の形でなくなり見つけられない）
+                    onChangeText={(t) => {
+                      if (!stopIfSecret(t)) setTitle([...t].slice(0, MAX_LIST_TITLE).join(""));
+                    }}
                     accessibilityLabel="リストの名前"
-                    maxLength={MAX_LIST_TITLE}
                     returnKeyType="done"
                     onSubmitEditing={rename}
                   />

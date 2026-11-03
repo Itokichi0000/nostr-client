@@ -11,6 +11,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { MAX_WISH, publishDaruma, publishEma, useWishes } from "@/nostr/wishes";
 
@@ -43,6 +44,8 @@ export default function WishesScreen() {
   const act = (fn: (owner: string) => Promise<unknown>, done: string) => {
     if (!me) return;
     if (!canSign) return explainReadonly();
+    // 秘密鍵（nsec1…）が入っていたら公開しない（lib/secretGuard.ts）
+    if (stopIfSecret(wish, goal)) return;
     setBusy(true);
     feedback.send();
     runAction(async () => {
@@ -68,7 +71,10 @@ export default function WishesScreen() {
             </View>
             <TextField
               value={wish}
-              onChangeText={(t) => setWish([...t].slice(0, MAX_WISH).join(""))}
+              // 字数で切る前に見る（切ると秘密鍵の形でなくなり、見つけられない）
+              onChangeText={(t) => {
+                if (!stopIfSecret(t)) setWish([...t].slice(0, MAX_WISH).join(""));
+              }}
               placeholder="例：今年こそ富士山に登れますように"
               accessibilityLabel="絵馬の願いごと"
             />
@@ -96,7 +102,9 @@ export default function WishesScreen() {
             </View>
             <TextField
               value={goal}
-              onChangeText={(t) => setGoal([...t].slice(0, MAX_WISH).join(""))}
+              onChangeText={(t) => {
+                if (!stopIfSecret(t)) setGoal([...t].slice(0, MAX_WISH).join(""));
+              }}
               placeholder="例：毎日 1 回はのろしを上げる"
               accessibilityLabel="だるまの目標"
             />

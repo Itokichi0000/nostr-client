@@ -127,8 +127,9 @@ AppState.addEventListener("change", (state) => {
     useLockRuntime.setState({ covered: false });
     return;
   }
-  // Face ID・指紋の画面が出ているあいだも iPhone は「inactive」になる。それは離れたことにしない
-  if (isPrompting() || useLockRuntime.getState().authing) return;
+  // Face ID・指紋の画面が出ているあいだも iPhone は「inactive」になる。それは離れたことにしない。
+  // 画面が出ているあいだに裏へ回った（background）ときは、ほかと同じく離れたことにする（数えはじめて、中身を隠す）
+  if (state === "inactive" && (isPrompting() || useLockRuntime.getState().authing)) return;
   leftAt ??= Date.now();
   useLockRuntime.setState({ covered: true });
 });

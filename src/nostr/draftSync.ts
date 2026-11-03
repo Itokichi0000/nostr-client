@@ -8,7 +8,7 @@ import { NDKEvent, NDKSubscriptionCacheUsage, type NDKKind, type NDKTag } from "
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { getDraft, putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
+import { draftHasSecret, draftVisibleTo, getDraft, putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { usePostOptions } from "@/lib/postOptions";
@@ -147,7 +147,9 @@ export function pushDrafts(): Promise<void> {
     const owner = await signingOwner();
     if (!owner) return;
     const synced = loadSynced(owner);
-    const local = useDrafts.getState().drafts.filter(syncable);
+    // 送るのは、このアカウントの下書きだけ（前の版の owner のない下書き・秘密鍵の入った下書きは送らない）
+    const all = useDrafts.getState().drafts;
+    const local = all.filter((d) => d.owner === owner && syncable(d) && !draftHasSecret(d));
     let budget = MAX_PER_ROUND;
     for (const d of local) {
       if (budget <= 0) break;
@@ -167,8 +169,9 @@ export function pushDrafts(): Promise<void> {
       synced[d.id] = { hash, at: ev.created_at ?? at };
       saveSynced(owner, synced);
     }
-    // 消した下書き：中身を空にした 31234（NIP-37 の消し方。1 分で消える）
-    const ids = new Set(local.map((d) => d.id));
+    // 消した下書き：中身を空にした 31234（NIP-37 の消し方。1 分で消える）。
+    // 前の版で送った下書き（いまは owner のないもの）は、端末に残っていれば消したことにしない
+    const ids = new Set(all.filter((d) => draftVisibleTo(d, owner)).map((d) => d.id));
     for (const id of Object.keys(synced)) {
       if (budget <= 0) break;
       if (ids.has(id)) continue;
@@ -229,12 +232,12 @@ export function pullDrafts(): Promise<number> {
       const at = e.created_at ?? 0;
       if (!syncable({ id } as Draft)) continue;
       const exp = Number(e.tagValue("expiration"));
-      const local = getDraft(id);
+      const local = getDraft(id, owner);
       // もう知っている版（自分で送った・前に開いた）は開かない
       if ((synced[id]?.at ?? 0) >= at) continue;
       if (!e.content) {
-        // ほかの端末で消した下書き。そのあとこの端末で書き足していなければ、こちらでも消す
-        if (local && local.updatedAt <= at * 1000) removeDraft(id);
+        // ほかの端末で消した下書き。そのあとこの端末で書き足していなければ、こちらでも消す（このアカウントのものだけ）
+        if (local && local.owner === owner && local.updatedAt <= at * 1000) removeDraft(id, owner);
         delete synced[id];
         saveSynced(owner, synced);
         continue;
@@ -246,7 +249,7 @@ export function pullDrafts(): Promise<number> {
         const plain = await withSignerTimeout(ndk.signer!.decrypt(ndk.getUser({ pubkey: owner }), e.content, "nip44"));
         const draft = draftFrom(id, JSON.parse(plain), at);
         if (!draft || useAccount.getState().pubkey !== owner) continue;
-        putDraft(draft);
+        putDraft({ ...draft, owner });
         synced[id] = { hash: hashOf(draft), at };
         saveSynced(owner, synced);
         added += 1;

@@ -1,6 +1,5 @@
 import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
-import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
@@ -24,6 +23,8 @@ import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { openConnectUri, openUrl } from "@/lib/openUrl";
 import { useTerms } from "@/lib/terms";
 import { feedback } from "@/lib/feedback";
+import { isHexKey } from "@/lib/format";
+import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import { resolvePubkey } from "@/nostr/actions";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
@@ -234,6 +235,10 @@ export default function LoginScreen() {
 
   const loginReadonly = () =>
     run(async () => {
+      // 64 桁の 16 進数は受け付けない（秘密鍵の 16 進数かもしれない。公開鍵として使うと、秘密鍵をリレーに知らせてしまう）
+      if (isHexKey(npub)) {
+        throw new Error("64 文字の英数字（16 進数）は受け付けていません。秘密鍵の 16 進数かもしれないためです。npub1… か name@domain（NIP-05）で入力してください");
+      }
       const pubkey = await resolvePubkey(npub);
       if (!pubkey) throw new Error("npub を読み取れませんでした。npub1… の形で入力してください");
       await finish(pubkey);
@@ -425,7 +430,8 @@ export default function LoginScreen() {
                               })
                             }
                           />
-                          <Button label="コピー" onPress={() => Clipboard.setStringAsync(connectUri).then(() => toast("コピーしました"))} />
+                          {/* 接続の合言葉（secret）が入っているので、しばらくしたらクリップボードから消す */}
+                          <Button label="コピー" onPress={() => copySecret(connectUri).then(() => toast(`コピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`))} />
                           <Button label="やめる" onPress={cancelNostrConnect} />
                         </View>
                         <Txt tone="sub" className="text-[11px] leading-[17px]">

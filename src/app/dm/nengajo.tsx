@@ -13,6 +13,7 @@ import { Window } from "@/components/Window";
 import { etoOf, ETO_INFO, nengajoYear } from "@/lib/eto";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { nengajoTags } from "@/nostr/dm/extras";
 import { sendDm } from "@/nostr/dm/store";
 
@@ -50,6 +51,8 @@ export default function NengajoScreen() {
 
   const send = async () => {
     if (!conv || busy) return;
+    // 秘密鍵（nsec1…）が入っていたら送らない（DM のメッセージと同じ）
+    if (stopIfSecret(extra)) return;
     setBusy(true);
     feedback.send();
     try {
@@ -97,7 +100,15 @@ export default function NengajoScreen() {
             <Txt tone="sub" className="text-[12px] font-bold">
               ひとこと（なくても大丈夫・{MAX_EXTRA} 文字まで）
             </Txt>
-            <TextField value={extra} onChangeText={(t) => setExtra(t.slice(0, MAX_EXTRA))} placeholder="例：今年もお茶しましょう" accessibilityLabel="年賀状のひとこと" />
+            <TextField
+              value={extra}
+              // 字数で切る前に秘密鍵を見る（切ると秘密鍵の形でなくなり、見つけられない）
+              onChangeText={(t) => {
+                if (!stopIfSecret(t)) setExtra(t.slice(0, MAX_EXTRA));
+              }}
+              placeholder="例：今年もお茶しましょう"
+              accessibilityLabel="年賀状のひとこと"
+            />
           </View>
           <Button variant="primary" size="lg" icon="send" label="年賀状を送る" disabled={busy} onPress={() => void send()} />
         </ScrollView>

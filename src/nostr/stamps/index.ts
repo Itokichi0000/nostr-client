@@ -4,6 +4,7 @@
 // 同じ絵がすでにサーバーにあれば（ほかの Noroshi の人が上げていれば）上げ直さずにそのまま使う
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import type { NDKSigner } from "@nostr-dev-kit/ndk";
 
 import { COMEDY_STAMP_IDS } from "@/lib/comedy";
 import { kv } from "@/lib/kv";
@@ -87,8 +88,11 @@ function firstFound(servers: string[], hash: string): Promise<string | undefined
   });
 }
 
-/** スタンプの画像の URL。まだどこにもなければ上げる（初めて使うときだけ、署名が 1 回要る） */
-export async function ensureStampUrl(stamp: Stamp): Promise<string> {
+/**
+ * スタンプの画像の URL。まだどこにもなければ上げる（初めて使うときだけ、署名が 1 回要る）。
+ * signer：上げるときの認可に署名するアカウント（ほかのアカウントで投稿するときは、そのアカウント。既定は使用中のアカウント）
+ */
+export async function ensureStampUrl(stamp: Stamp, signer?: NDKSigner): Promise<string> {
   const server = stripTrailingSlashes(usePrefs.getState().mediaServer);
   const cache = readCache(server);
   if (cache[stamp.shortcode]) return cache[stamp.shortcode];
@@ -107,7 +111,7 @@ export async function ensureStampUrl(stamp: Stamp): Promise<string> {
   let lastError: unknown;
   for (const s of servers) {
     try {
-      return remember((await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, s)).url);
+      return remember((await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, s, undefined, signer)).url);
     } catch (e) {
       lastError = e;
       // 署名できなかった（やめた・署名アプリが返事をしない）ときは、ほかのサーバーでも同じなのでやめる
