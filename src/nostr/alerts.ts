@@ -230,8 +230,11 @@ function add(event: NDKEvent, owner: string) {
   const wait = { sig: event.sig, others: [] as NDKEvent[] };
   checking.set(event.id, wait);
   // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
-  // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう
-  void verified(event).then((ok) => {
+  // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう。
+  // 急ぐのはまだ読んでいない通知だけ。読んだもの（開いたときに届く昔の通知、数百件）は後回しの列で確かめる
+  // （iPhone では 1 件 10ms ほどかかり、急ぐ列に入れると、画面に出す投稿の確かめが何秒も待たされていた。2026-11-03）
+  const unread = (event.created_at ?? 0) > useAlertsStore.getState().lastSeen;
+  void verified(event, unread).then((ok) => {
     if (checking.get(event.id) === wait) checking.delete(event.id);
     if (!ok) {
       // 署名だけ壊した写しが先に届いても、あとから届く本物を通す

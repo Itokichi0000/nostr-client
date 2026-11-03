@@ -168,14 +168,14 @@ export function setOnGenuine(fn: (id: string) => void) {
  * このイベントを信じてよいか（署名が本物か）。NDK は確かめを後回しにして先に画面へ渡すので、
  * フォロー一覧・ミュート一覧の土台にする前や、DM を復号する前には、これで確かめてから使う
  */
-export async function verified(event: NDKEvent): Promise<boolean> {
+export async function verified(event: NDKEvent, soon = true): Promise<boolean> {
   if (!event.id || !event.sig || isForged(event.id, event.sig)) return false;
   const raw = event.rawEvent() as NostrEvent;
   // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる
   if (!sameContent(raw)) return false;
   if (event.signatureVerified === true) return true;
-  // 使う前の確かめは、NDK が後回しで確かめている列より先に回す
-  const ok = await verifyInSlices(event, true);
+  // 使う前の確かめは、NDK が後回しで確かめている列より先に回す（soon が false：急がないもの。後回しの列で確かめる）
+  const ok = await verifyInSlices(event, soon);
   if (!ok) markForged(event.id, event.sig);
   return ok;
 }
