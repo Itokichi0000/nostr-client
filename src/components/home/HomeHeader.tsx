@@ -1,18 +1,24 @@
 // ホームのいちばん上。Instagram と同じ形で、見出し（Noroshi）の行と、その下のけむり（ストーリー）の列。
 // 一覧を読み進めたらけむりの列をたたみ、先頭近くに戻ったら広げる。
-// Zap の花火・ブロックの流れ星（SkyShows）は、この見出しとけむりの上に重ねて上げる
+// Zap の花火・ブロックの流れ星（SkyShows）は、この見出しとけむりの上に重ねて上げる。
+// リレーの札の点：つながっていないあいだ（開いた直後のつないでいる途中も）は、ゆっくり明るさが変わる（待っていることがわかるように）。
+// つながった・切れたに替わったときは、点がぽんっと替わる（ぱっと色だけ替えない）
 import { memo, type ReactNode, useEffect, useState } from "react";
 import { router } from "expo-router";
-import { Pressable, View } from "react-native";
+import { Animated as RNAnimated, Easing as RNEasing, Platform, Pressable, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Enter } from "@/components/Enter";
+import { CURVE, DURATION } from "@/components/motionTokens";
 import { Icon } from "@/components/icons/Icon";
 import { openRelayStatus } from "@/components/relayStatus";
 import { SkyShowLayer } from "@/components/SkyShows";
+import { SoftPresence, useHeld } from "@/components/SoftPresence";
 import { Txt } from "@/components/Txt";
 import { useWide } from "@/hooks/useWide";
 import { useBlockWatcher } from "@/lib/blocks";
+import { pulseStyle } from "@/lib/cssLoop";
 import { openHelp } from "@/lib/help";
 import { useSeasonalShow } from "@/lib/seasonal";
 import { countRender } from "@/nostr/diagnostics";
@@ -32,10 +38,58 @@ type Props = {
   right?: ReactNode;
 };
 
-/** 籠城中は、ホームの上に札を出す（押すと安全の設定） */
+/** 明るさがゆっくり変わる時間（半分。読み込み中の影と同じくらい） */
+const BREATHE_MS = 900;
+
+/**
+ * つながっていないあいだ、点の明るさがゆっくり変わる（iPhone・Android は React Native の Animated で画面の側だけ、
+ * Web は CSS のくり返し。JavaScript を毎フレーム動かさない。10-23 章）。つながったら止める
+ */
+function Breathe({ children }: { children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const [o] = useState(() => new RNAnimated.Value(1));
+  useEffect(() => {
+    if (reduced || Platform.OS === "web") return;
+    const step = (to: number) => RNAnimated.timing(o, { toValue: to, duration: BREATHE_MS, easing: RNEasing.inOut(RNEasing.quad), useNativeDriver: true });
+    const loop = RNAnimated.loop(RNAnimated.sequence([step(0.35), step(1)]));
+    loop.start();
+    return () => {
+      loop.stop();
+      o.setValue(1);
+    };
+  }, [o, reduced]);
+  if (reduced) return <>{children}</>;
+  if (Platform.OS === "web") return <View style={pulseStyle}>{children}</View>;
+  return <RNAnimated.View style={{ opacity: o }}>{children}</RNAnimated.View>;
+}
+
+/** リレーの札の点。つながっている（アクセントの色）・つながっていない（注意の色で、ゆっくり明るさが変わる） */
+function RelayDot({ on }: { on: boolean }) {
+  // 替わったときだけ、ぽんっと出す（はじめに描いたときは動かさない）
+  const [state, setState] = useState({ on, n: 0 });
+  if (state.on !== on) setState({ on, n: state.n + 1 });
+  const dot = <View className={`h-[7px] w-[7px] rounded-full ${on ? "bg-accent" : "bg-hot"}`} />;
+  return (
+    <Enter playKey={state.n > 0 ? `relay${state.n}` : null} kind="pop">
+      {on ? dot : <Breathe>{dot}</Breathe>}
+    </Enter>
+  );
+}
+
+/** 籠城中は、ホームの上に札を出す（押すと安全の設定）。始めたらふわっと出て、終わったら少し縮みながら薄くなって消える */
 function FortressBanner() {
-  const rest = useFortressLeft();
-  if (rest <= 0) return null;
+  const left = useFortressLeft();
+  const on = left > 0;
+  // 消えていくあいだは、前の残り時間のまま（「あと 0 分」に替えない）
+  const rest = useHeld(on, left);
+  return (
+    <SoftPresence visible={on}>
+      <FortressPill rest={rest} />
+    </SoftPresence>
+  );
+}
+
+function FortressPill({ rest }: { rest: number }) {
   const hours = Math.floor(rest / 3600);
   const text = hours > 0 ? `あと ${hours} 時間 ${Math.floor((rest % 3600) / 60)} 分` : `あと ${Math.max(1, Math.ceil(rest / 60))} 分`;
   return (
@@ -72,7 +126,7 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
   const rowHeight = useSharedValue(open ? STORIES_ROW_HEIGHT : 0);
   useEffect(() => {
     const target = open ? STORIES_ROW_HEIGHT : 0;
-    rowHeight.value = reduced ? target : withTiming(target, { duration: 220, easing: Easing.out(Easing.cubic) });
+    rowHeight.value = reduced ? target : withTiming(target, { duration: DURATION.slide, easing: Easing.bezier(CURVE.out[0], CURVE.out[1], CURVE.out[2], CURVE.out[3]) });
   }, [open, reduced, rowHeight]);
   const rowStyle = useAnimatedStyle(() => ({ height: rowHeight.value }));
   const height = insets.top + TITLE_HEIGHT + (open ? STORIES_ROW_HEIGHT : 0);
@@ -109,7 +163,7 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
             onPress={openRelayStatus}
             className="h-[30px] flex-row items-center gap-[5px] rounded-full bg-chip px-[10px]"
           >
-            <View className={`h-[7px] w-[7px] rounded-full ${lit > 0 ? "bg-accent" : "bg-hot"}`} />
+            <RelayDot on={lit > 0} />
             <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {lit}/{total} リレー
             </Txt>

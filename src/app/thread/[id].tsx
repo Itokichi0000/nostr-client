@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Loading } from "@/components/Cursor";
+import { Enter } from "@/components/Enter";
+import { Vanish } from "@/components/Vanish";
 import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
@@ -36,6 +38,8 @@ import { isOdai, useZabuton } from "@/nostr/oogiri";
 import { FoldChip, MAX_LINES, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
 import { SCROLL_TOP_AFTER, ScrollTopButton } from "@/components/ScrollTopButton";
 import { RevealTopContext } from "@/components/note/listScroll";
+// 動き：あとから届いた返信は下からふわっと浮かび、消した返信は少し縮みながら薄くなってから外れる
+import { createThreadEntrance, planEnter } from "@/components/thread/threadEnter";
 
 function idFromParam(param: string): string | null {
   const s = param.replace(/^nostr:/, "");
@@ -181,6 +185,9 @@ export default function ThreadScreen() {
   const verifiedReplies = useVerifiedOnly(replies.events);
   // 自分で消したもの・偽物とわかったもの・通報したもの（タイムラインと同じ）
   const deleted = useDeleted((s) => s.ids);
+  // 消えた返信は、少し縮みながら薄くなってから外す（Vanish。消し終わったあと。ぱっと消えない）。開いた投稿は今までどおり出したまま
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const [seenDeleted, setSeenDeleted] = useState(deleted);
   // 木の全部（ミュート・安全の設定で隠すものも。たたむ・数えるときに、隠した返信の下の返信もたどるため）
   const tree = useMemo((): Row[] => {
     if (!rootId) return focus ? [{ event: focus, depth: 0, path: [], parent: null }] : [];
@@ -189,10 +196,22 @@ export default function ThreadScreen() {
     if (focus && !list.some((r) => r.event.id === focus.id)) list.unshift({ event: focus, depth: 0, path: [], parent: null });
     return list;
   }, [focus, rootEvent, verifiedReplies, rootId]);
+  if (seenDeleted !== deleted) {
+    setSeenDeleted(deleted);
+    const gone = Object.keys(deleted).filter((id) => !seenDeleted[id] && id !== focusId && tree.some((r) => r.event.id === id));
+    if (gone.length > 0) setLeaving(new Set([...leaving, ...gone]));
+  }
+  const [dropLeaving] = useState(() => (id: string) =>
+    setLeaving((l) => {
+      const next = new Set(l);
+      next.delete(id);
+      return next;
+    }),
+  );
   // ミュートした人の返信・隠した投稿は出さない（開いた投稿そのものは出す）
   const rows = useMemo(
-    () => tree.filter((r) => r.event.id === focusId || (visible(r.event) && !deleted[r.event.id])),
-    [tree, focusId, visible, deleted],
+    () => tree.filter((r) => r.event.id === focusId || (visible(r.event) && (!deleted[r.event.id] || leaving.has(r.event.id)))),
+    [tree, focusId, visible, deleted, leaving],
   );
   // 安全の設定：知らない人・スパムらしい返信はたたむ（「出さない」のものは数だけ）。開いた投稿と根は出す
   const shield = useShield("reply");
@@ -234,6 +253,9 @@ export default function ThreadScreen() {
     const hidden = underFolded(tree, foldedIds);
     return shownRows.filter((r) => !hidden.has(r.event.id));
   }, [tree, shownRows, foldedIds]);
+  // 行の出し方（開いたときに見えていたものは動かさない・あとから届いたものは浮かぶ）。開いたときに何も出ていなかったか
+  const [entrance] = useState(createThreadEntrance);
+  const [waited] = useState(() => visibleRows.length === 0);
   const toggleFold = (id: string) =>
     setFoldedIds((f) => {
       const next = new Set(f);
@@ -357,7 +379,7 @@ export default function ThreadScreen() {
               keyExtractor={(r) => r.event.id}
               // 区切りでも線を切らない（深さの線を通し、横の線は下の行の字下げから）
               ItemSeparatorComponent={ThreadSeparator}
-              extraData={`${foldedIds.size}:${onPath.size}`}
+              extraData={`${foldedIds.size}:${onPath.size}:${leaving.size}`}
               onScroll={onScroll}
               scrollEventThrottle={100}
               maintainVisibleContentPosition={{ disabled: true }}
@@ -377,28 +399,36 @@ export default function ThreadScreen() {
                 const n = below.get(item.event.id) ?? 0;
                 // 子のある返信だけ、たたむ・開くの札（根・開いた投稿とその祖先は、たたまない）
                 const foldable = item.depth > 0 && n > 0 && !onPath.has(item.event.id);
+                const plan = planEnter(entrance, visibleRows, item.event.id, item.depth === 0, waited);
                 return (
-                  <View style={{ paddingLeft: threadIndent(item.depth) }}>
-                    <ThreadLines depth={item.depth} path={item.path} self={item.event.id} onPath={onPath} />
-                    <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
-                    {foldable ? <FoldChip count={n} folded={foldedIds.has(item.event.id)} onToggle={() => toggleFold(item.event.id)} /> : null}
-                  </View>
+                  <Vanish gone={leaving.has(item.event.id)} onGone={() => dropLeaving(item.event.id)}>
+                    <Enter playKey={plan?.key ?? null} delay={plan?.delay ?? 0}>
+                      <View style={{ paddingLeft: threadIndent(item.depth) }}>
+                        <ThreadLines depth={item.depth} path={item.path} self={item.event.id} onPath={onPath} />
+                        <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+                        {foldable ? <FoldChip count={n} folded={foldedIds.has(item.event.id)} onToggle={() => toggleFold(item.event.id)} /> : null}
+                      </View>
+                    </Enter>
+                  </Vanish>
                 );
               }}
               ListEmptyComponent={
-                focusId === null ? (
-                  <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
-                ) : focus === null ? (
-                  <EmptyState
-                    title="投稿が見つかりません"
-                    body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
-                    action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
-                  />
-                ) : (
-                  <View className="p-[12px]">
-                    <Loading />
-                  </View>
-                )
+                // 読み込み中の印から「見つかりません」に替わるときは、ふわっと入れ替える（読み込み中の印は待たせずに出す）
+                <Enter playKey={focusId === null ? "bad" : focus === null ? `missing${retry}` : null} kind="fade">
+                  {focusId === null ? (
+                    <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
+                  ) : focus === null ? (
+                    <EmptyState
+                      title="投稿が見つかりません"
+                      body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
+                      action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
+                    />
+                  ) : (
+                    <View className="p-[12px]">
+                      <Loading />
+                    </View>
+                  )}
+                </Enter>
               }
               ListFooterComponent={
                 <>
@@ -442,7 +472,7 @@ export default function ThreadScreen() {
             )}
           </ListGuard>
           <RefreshSmoke refreshing={replies.refreshing} />
-          {showTop && !showAnswers ? <ScrollTopButton onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} /> : null}
+          <ScrollTopButton visible={showTop && !showAnswers} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
         </View>
         {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? "お題に回答する" : undefined} /> : null}
       </Window>

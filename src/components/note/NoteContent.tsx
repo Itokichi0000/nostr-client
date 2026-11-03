@@ -2,7 +2,7 @@ import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Pressable, View } from "react-native";
 
 import {
@@ -27,6 +27,7 @@ import { openPayElsewhere } from "@/components/zap/payElsewhere";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Button } from "../Button";
+import { Enter } from "../Enter";
 import { toast } from "../overlay/Toast";
 import { displayName, formatNumber, shortLink } from "@/lib/format";
 import { useMinuteNow } from "@/lib/clock";
@@ -44,7 +45,7 @@ import { hasRuby } from "@/lib/ruby";
 import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
 import { Tanzaku, VerticalBody } from "./Vertical";
-import { useEditedView } from "@/nostr/edits";
+import { useEditedView, type EditedView } from "@/nostr/edits";
 import { isTextKind, KindCard, wantsKindCard } from "./KindCards";
 import { KindMedia } from "../media/KindMedia";
 import { isPictureKind, isVideoKind, withoutKindMedia } from "@/nostr/mediaPosts";
@@ -109,6 +110,8 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
   const note = useNote(id, refId);
   // 書き直し（kind 1010）があれば、いちばん新しい版の中身で出す（nostr/edits.ts）
   const edited = useEditedView(note).view;
+  // 「引用を読み込み中…」のあとに届いた中身は、ふわっと入れ替える。はじめから手元にあったもの（スクロールで戻ってきた行など）は動かさない
+  const [waited] = useState(() => note === undefined);
   if (depth >= 1) {
     // 引用の中の引用は、中身まで出さずに小さな入り口だけにする
     return (
@@ -136,14 +139,13 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, boxShadow: "0 2px 10px rgba(60,30,90,0.06)" })}
     >
       {note ? (
-        <>
-          <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} />
-          {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
-          {/* 引用の中の写真をダブルタップしても、外の投稿にいいねしない */}
-          <LikeTarget.Provider value={null}>
-            {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
-          </LikeTarget.Provider>
-        </>
+        waited ? (
+          <Enter playKey={note.id} kind="fade" style={QUOTE_BODY}>
+            <QuoteBody note={note} edited={edited} depth={depth} />
+          </Enter>
+        ) : (
+          <QuoteBody note={note} edited={edited} depth={depth} />
+        )
       ) : (
         <View className="flex-row items-center gap-[6px]">
           <Icon name="quote" size={16} tone="sub" />
@@ -153,6 +155,22 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
         </View>
       )}
     </Pressable>
+  );
+}
+
+/** 引用のカードの中身の並び（カードの gap-[6px] と同じ） */
+const QUOTE_BODY = { gap: 6 } as const;
+
+function QuoteBody({ note, edited, depth }: { note: NDKEvent; edited: EditedView | null; depth: number }) {
+  return (
+    <>
+      <QuoteAuthor pubkey={note.pubkey} createdAt={note.created_at} />
+      {/* 本文をそのまま読む種類でないもの（コード・ファイル・Wiki・知らない種類）はカードで（KindCards.tsx） */}
+      {/* 引用の中の写真をダブルタップしても、外の投稿にいいねしない */}
+      <LikeTarget.Provider value={null}>
+        {isTextKind(note.kind) ? <NoteContent event={edited ?? note} depth={depth + 1} collapse /> : <KindCard event={note} compact />}
+      </LikeTarget.Provider>
+    </>
   );
 }
 
@@ -215,7 +233,8 @@ function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event:
       className="overflow-hidden rounded-[14px] border border-line bg-panel"
     >
       {isHttpUrl(image) ? (
-        <Image source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} resizeMode="cover" />
+        // 読み終わったら、ほかの投稿の写真と同じ長さでふわっと出す（expo-image の transition）
+        <ExpoImage source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" transition={IMAGE_FADE_MS} />
       ) : null}
       <View className="flex-row items-center gap-[8px] px-[10px] py-[8px]">
         <Icon name="article" size={16} tone="accent" />
@@ -240,12 +259,17 @@ function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event:
 
 /** 本文の最初のリンクのプレビュー（ページのタイトル・説明・画像） */
 export function LinkPreviewCard({ url }: { url: string }) {
-  const [preview, setPreview] = useState<LinkPreview | null | undefined>(undefined);
-  // 画面に出てから少し待って取りに行き、同時に取る数も抑える（速いスクロールで何十ページも読みに行かないように）
-  useEffect(() => watchPreview(url, setPreview), [url]);
+  const [state, setState] = useState<{ preview: LinkPreview | null | undefined; late: boolean }>({ preview: undefined, late: false });
+  // 画面に出てから少し待って取りに行き、同時に取る数も抑える（速いスクロールで何十ページも読みに行かないように）。
+  // 取りに行って待ったもの（手元に覚えていなかったもの）だけ、あとから本文の下にふわっと出す（覚えていたものはすぐ出して動かさない）
+  useEffect(() => {
+    const asked = Date.now();
+    return watchPreview(url, (preview) => setState({ preview, late: Date.now() - asked > PREVIEW_LATE_MS }));
+  }, [url]);
+  const { preview, late } = state;
   if (!preview) return null;
   const host = hostLabel(url) || url;
-  return (
+  const card = (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`${preview.title ?? host} を開く`}
@@ -270,7 +294,17 @@ export function LinkPreviewCard({ url }: { url: string }) {
       </View>
     </Pressable>
   );
+  return late ? (
+    <Enter playKey={url} kind="fade">
+      {card}
+    </Enter>
+  ) : (
+    card
+  );
 }
+
+/** これより待ってから届いたリンクのプレビューは、取りに行ったもの（覚えていたものは、すぐ届く） */
+const PREVIEW_LATE_MS = 60;
 
 /** 払っている・払った請求書。一覧の行が使い回されたり、スクロールで作り直されたりしても「払う」に戻さない */
 const invoiceStates = new Map<string, "paying" | "paid">();
@@ -492,9 +526,13 @@ const PlainNoteContent = memo(function NoteContent({
   const linkPreviews = usePrefs((st) => st.linkPreviews);
   const warning = useMemo(() => contentWarning(event.tags), [event.tags]);
   const [revealed, setRevealedState] = useState(() => isRevealed(noteId));
+  // 閲覧注意を押して開いた・「もっと見る」で続きを開いたときだけ、出てきた中身をふわっと出す（Enter の fade）。
+  // 開いたままスクロールで戻ってきた行（覚えていた開いた状態）は動かさない。from：続きを開いたときの、それまで出ていたかたまりの数
+  const [opened, setOpened] = useState({ n: 0, active: false, cw: false, from: 0 });
   const setRevealed = (on: boolean) => {
     rememberRevealed(noteId, on);
     setRevealedState(on);
+    setOpened((o) => (on ? { n: o.n + 1, active: true, cw: true, from: 0 } : { ...o, active: false }));
   };
   const kind = event.kind;
   // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
@@ -552,30 +590,28 @@ const PlainNoteContent = memo(function NoteContent({
       ? firstLink(all)
       : undefined;
 
-  return (
-    <View className="gap-[8px]">
-      {cwHead}
-      {kindMedia && numberOfLines === undefined ? <KindMedia event={{ kind, tags: event.tags }} /> : null}
-      {shown.map((block, i) => (
-        <BlockView
-          key={i}
-          block={block}
-          depth={depth}
-          numberOfLines={numberOfLines}
-          selectable={selectable}
-          size={size}
-          onVideoTimecode={onVideoTimecode}
-        />
-      ))}
-      {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
-      {truncated && depth > 0 ? (
+  const pieces: ReactNode[] = [
+    kindMedia && numberOfLines === undefined ? <KindMedia key="media" event={{ kind, tags: event.tags }} /> : null,
+    ...shown.map((block, i) => (
+      <BlockView
+        key={`b${i}`}
+        block={block}
+        depth={depth}
+        numberOfLines={numberOfLines}
+        selectable={selectable}
+        size={size}
+        onVideoTimecode={onVideoTimecode}
+      />
+    )),
+    previewUrl ? <LinkPreviewCard key="preview" url={previewUrl} /> : null,
+    truncated && depth > 0 ? (
         // 引用の中では、カードを押すとスレッドが開くので、続きはそちらで読む
-        <Txt tone="accent" className="text-[12px]">
+        <Txt key="more" tone="accent" className="text-[12px]">
           … 続きはタップして読む
         </Txt>
       ) : truncated ? (
         // Misskey と同じ：文の下の方をうすくぼかし、幅いっぱいの「もっと見る」
-        <View>
+        <View key="more">
           <View
             pointerEvents="none"
             className="absolute left-0 right-0"
@@ -585,7 +621,10 @@ const PlainNoteContent = memo(function NoteContent({
             accessibilityRole="button"
             accessibilityLabel="続きを読む"
             hitSlop={4}
-            onPress={() => setExpanded(true)}
+            onPress={() => {
+              setOpened((o) => ({ n: o.n + 1, active: true, cw: false, from: blocks.length }));
+              setExpanded(true);
+            }}
             style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
             className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
           >
@@ -594,10 +633,12 @@ const PlainNoteContent = memo(function NoteContent({
         </View>
       ) : collapse && expanded && depth === 0 ? (
         <Pressable
+          key="more"
           accessibilityRole="button"
           accessibilityLabel="たたむ"
           hitSlop={4}
           onPress={() => {
+            setOpened((o) => ({ ...o, active: false }));
             // 長い投稿の下のほうで押したときは、先に投稿の頭まで一覧を戻してから縮める（縮んだぶん下の投稿へ飛ばない）
             if (noteId && revealTop) {
               revealTop(noteId);
@@ -608,10 +649,25 @@ const PlainNoteContent = memo(function NoteContent({
         >
           <Txt className="text-[12.5px] font-bold">閉じる</Txt>
         </Pressable>
+      ) : null,
+  ];
+  // 開いて出てきたところ（閲覧注意は中身の全部、「もっと見る」はそれまでの続き）から下を、ふわっと出す
+  const split = opened.active && (opened.cw ? !!cwHead : expanded) ? (opened.cw ? 0 : 1 + opened.from) : pieces.length;
+  return (
+    <View className="gap-[8px]">
+      {cwHead}
+      {pieces.slice(0, split)}
+      {split < pieces.length ? (
+        <Enter playKey={`open${opened.n}`} kind="fade" style={OPENED_BODY}>
+          {pieces.slice(split)}
+        </Enter>
       ) : null}
     </View>
   );
 });
+
+/** 開いて出てきた中身の並び（本文の gap-[8px] と同じ） */
+const OPENED_BODY = { gap: 8 } as const;
 
 // Amethyst・記事と予定：長い記事・ハイライト・話題・イベントの予定（kind 30023・9802・11・31922 / 31923）は、それぞれのカードで出す（KindCards.tsx）
 const renderPlain: RenderBody = (body, opts) => <PlainNoteContent event={body} size="sm" {...opts} />;

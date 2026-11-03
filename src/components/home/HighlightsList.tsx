@@ -2,10 +2,12 @@
 // ホームのタブ（フィードの「ハイライト」）と、パソコンの左のメニューから開く画面（app/highlights.tsx）で使う
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 
 import { DashedLine } from "@/components/DashedLine";
+import { Enter } from "@/components/Enter";
+import { staggerDelay } from "@/components/motionTokens";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -86,6 +88,12 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
   // 届いた投稿は出すときに確かめる一覧なので、上位のものだけを確かめてから出す
   const checked = useVerifiedOnly(ranked);
   const top = useMemo(() => checked.slice(0, TOP).map((event) => ({ event })), [checked]);
+  // 開いたときは読み込み中だった（影を出していた）なら、並んだ投稿を上から順にふわっと浮かべる（影から中身へ）。
+  // はじめから並べられたときは動かさない。あとから上位に入った投稿は、入ったときに 1 回だけ浮かぶ
+  const [waited] = useState(() => top.length === 0);
+  // 順に出す遅れは、はじめて並んだときの順で決めて変えない（反応が届いて並びが替わっても、動きの途中でずらさない）
+  const [firstTop, setFirstTop] = useState<string[] | null>(null);
+  if (waited && firstTop === null && top.length > 0) setFirstTop(top.map((t) => t.event.id));
 
   return (
     <ScrollView
@@ -112,10 +120,12 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
       {!feed.eose && top.length === 0 ? (
         <SkeletonRows />
       ) : top.length === 0 ? (
-        <EmptyState title="今日はまだ静かです" body="フォローの人の投稿に反応が集まると、ここに並びます" />
+        <Enter playKey={waited ? "empty" : null} kind="fade">
+          <EmptyState title="今日はまだ静かです" body="フォローの人の投稿に反応が集まると、ここに並びます" />
+        </Enter>
       ) : (
         top.map(({ event }, i) => (
-          <View key={event.id}>
+          <Enter key={event.id} playKey={waited ? event.id : null} delay={firstTop ? staggerDelay(Math.max(0, firstTop.indexOf(event.id))) : 0}>
             {i > 0 ? <DashedLine /> : null}
             <View className="flex-row items-center gap-[8px] px-[14px] pt-[10px]">
               <RankBadge rank={i + 1} />
@@ -126,7 +136,7 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
               ) : null}
             </View>
             <NoteRow event={event} />
-          </View>
+          </Enter>
         ))
       )}
     </ScrollView>

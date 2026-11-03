@@ -8,6 +8,7 @@ import { FlatList, Pressable, useWindowDimensions, View } from "react-native";
 import { Loading } from "@/components/Cursor";
 import { Icon } from "@/components/icons/Icon";
 import { EmptyState } from "@/components/Placeholders";
+import { Enter } from "@/components/Enter";
 import { imagesOf as parsedImages } from "@/lib/parseCache";
 import { isHttpUrl } from "@/lib/openUrl";
 import { useMuteFilter } from "@/nostr/mute";
@@ -89,7 +90,12 @@ export function PhotoGrid({ feed, header }: { feed: NoteFeed; header?: React.Rea
       renderItem={({ item }) => <TileView tile={item} size={size} />}
       onEndReached={feed.loadMore}
       onEndReachedThreshold={1.5}
-      ListEmptyComponent={feed.eose ? <EmptyState title="写真がまだありません" body="フォローの人が写真を上げると、ここに並びます" /> : <View className="p-[16px]"><Loading /></View>}
+      // 読み込み中の印から「写真がまだありません」に替わるときは、ふわっと入れ替える
+      ListEmptyComponent={
+        <Enter playKey={feed.eose ? "empty" : null} kind="fade">
+          {feed.eose ? <EmptyState title="写真がまだありません" body="フォローの人が写真を上げると、ここに並びます" /> : <View className="p-[16px]"><Loading /></View>}
+        </Enter>
+      }
     />
   );
 }
