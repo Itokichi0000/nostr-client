@@ -61,14 +61,25 @@ function hashtagsOf(e: NDKEvent): string[] {
   return out;
 }
 
-/** 書かれていることば（同じ投稿の中の重なりは 1 つ） */
-export function wordsOf(text: string): Set<string> {
-  const out = new Set<string>();
+/** 話題を探すときに読む長さ・1 つの投稿から取ることばの数（他人が書いた長い投稿で、広場が固まらないように） */
+const WORD_SCAN_CHARS = 2000;
+const MAX_WORDS = 50;
+
+/**
+ * 書かれていることば（同じ投稿の中の重なりは 1 つ）。ことば → 元の書き方（英字は小文字にそろえて数えるので、看板に出す書き方）。
+ * 前は、ことばごとに本文を正規表現で探し直して元の書き方を取っていて、長い投稿（64KB）1 つで数百ミリ秒止まっていた（2026-11-03 の点検）
+ */
+export function wordsOf(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const head = text.length > WORD_SCAN_CHARS ? text.slice(0, WORD_SCAN_CHARS) : text;
+  const put = (key: string, spelled: string) => {
+    if (out.size >= MAX_WORDS || out.has(key) || STOP_WORDS.has(key) || /^ー+$/.test(key)) return;
+    out.set(key, spelled);
+  };
   // カタカナ 3 文字から（ー を含む）・漢字 2〜6 文字・英字 4 文字から
-  for (const m of text.matchAll(/[ァ-ヺー]{3,}/g)) out.add(m[0]);
-  for (const m of text.matchAll(/[一-鿿々]{2,}/g)) if (m[0].length <= 6) out.add(m[0]);
-  for (const m of text.matchAll(/[A-Za-z][A-Za-z0-9]{3,}/g)) out.add(m[0].toLowerCase());
-  for (const w of [...out]) if (STOP_WORDS.has(w) || /^ー+$/.test(w)) out.delete(w);
+  for (const m of head.matchAll(/[ァ-ヺー]{3,}/g)) put(m[0], m[0]);
+  for (const m of head.matchAll(/[一-鿿々]{2,}/g)) if (m[0].length <= 6) put(m[0], m[0]);
+  for (const m of head.matchAll(/[A-Za-z][A-Za-z0-9]{3,}/g)) put(m[0].toLowerCase(), m[0]);
   return out;
 }
 
@@ -131,8 +142,8 @@ export function topicCandidates(voices: Map<string, Voice>, residents: string[])
       const text = plainText(e);
       const greet = greetingOf(text);
       if (greet) add(`greeting:${greet.key}`, "greeting", greet.label, pk, e);
-      for (const w of wordsOf(text)) {
-        if (!spelled.has(`word:${w}`)) spelled.set(`word:${w}`, text.match(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"))?.[0] ?? w);
+      for (const [w, written] of wordsOf(text)) {
+        if (!spelled.has(`word:${w}`)) spelled.set(`word:${w}`, written);
         add(`word:${w}`, "word", "", pk, e);
       }
     }

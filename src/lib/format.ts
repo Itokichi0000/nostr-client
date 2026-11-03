@@ -74,6 +74,14 @@ export function displayName(profile: Record<string, unknown> | undefined | null,
 }
 
 /**
+ * 64 桁の 16 進数だけの入力か。公開鍵の 16 進数と秘密鍵の 16 進数は見分けられないので、読み取り専用のログインでは受け付けない
+ * （秘密鍵を貼ると、それを公開鍵としてリレーに問い合わせ、npub として画面に出してしまう）
+ */
+export function isHexKey(input: string): boolean {
+  return /^[0-9a-f]{64}$/i.test(input.trim().replace(/^nostr:/, ""));
+}
+
+/**
  * npub / nprofile / 64桁の hex を公開鍵（hex）にする。読めなければ null。
  * NIP-05（name@domain）は非同期なので src/nostr/actions.ts の resolvePubkey で扱う。
  */

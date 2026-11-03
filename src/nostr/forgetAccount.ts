@@ -4,7 +4,7 @@ import { useNDKSessionLogout } from "@nostr-dev-kit/react";
 import { useCallback } from "react";
 
 import { clearRecordedErrors } from "@/lib/crashGuard";
-import { useDrafts } from "@/lib/drafts";
+import { forgetDrafts, useDrafts } from "@/lib/drafts";
 import { forgetHashtags } from "@/lib/hashtagHistory";
 import { kv } from "@/lib/kv";
 import { forgetMeetings } from "@/lib/meetings";
@@ -23,6 +23,7 @@ import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
+import { forgetNip05Results } from "./nip05";
 import { unregisterPush } from "./push";
 import { forgetPrivateTags } from "./privateTags";
 import { forgetReminders } from "./reminders";
@@ -56,6 +57,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetChannels(pubkey);
   forgetEventReminders(pubkey);
   forgetDraftSync(pubkey);
+  // そのアカウントの投稿の下書き（前の版の owner のない下書きは、最後のアカウントのときに forgetDeviceData が消す）
+  forgetDrafts(pubkey);
   // 投稿画面の @ の候補に先に出す「最近やりとりした人」（lib/mentionHistory.ts）
   forgetMentioned(pubkey);
   forgetNoteMemory();
@@ -75,6 +78,8 @@ export async function forgetDeviceData(): Promise<void> {
   // 捕まえた例外の記録（重さの記録に出すもの）
   clearRecordedErrors();
   forgetHashtags();
+  // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
+  forgetNip05Results();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

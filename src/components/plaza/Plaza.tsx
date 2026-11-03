@@ -32,7 +32,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { reactTo, unreact } from "@/nostr/actions";
 import { countRender } from "@/nostr/diagnostics";
 import { useMuteFilter } from "@/nostr/mute";
-import { reactionLabel, useStatsStore } from "@/nostr/stats";
+import { reactionLabel, useStatsStore, watchStats } from "@/nostr/stats";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -80,6 +80,10 @@ export type PlazaSource = {
   events: NDKEvent[];
   /** 最初の読み込みが終わったか */
   ready: boolean;
+  /**
+   * 反応の数を、広場に出ている投稿の分だけ聞く（useNoteFeed の statsByView）。渡すと、フィードの全部（150〜300 件）の数は聞かない
+   */
+  statsByView?: (getWindow: () => string[]) => () => void;
 };
 
 type EmptyAction = { label: string; icon: IconName; onPress: () => void };
@@ -94,6 +98,8 @@ type Props = {
 /** 広場に住む人の数（スマホ・広い画面） */
 const PEOPLE = 16;
 const PEOPLE_WIDE = 20;
+/** 吹き出しにするかもしれない人（いまいる人のほか、新しく話した順にこれだけ。署名を確かめるのはこの人たちの投稿だけ） */
+const CANDIDATE_AUTHORS = 36;
 /** 話の輪に入っていない人の吹き出しを、一度に出す数（輪で話している人の分は別） */
 const BUBBLES = 4;
 const BUBBLES_WIDE = 7;
@@ -304,7 +310,11 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
 
   // 人の名前・アイコンと一緒に吹き出しにするので、署名を確かめた投稿だけを出す。ホームの投稿は出すときに確かめる
   // （verifyShown.ts）ので、吹き出しにするかもしれないもの（人ごとに新しい 5 つ）だけを確かめに回す
-  const candidates = useMemo(() => spokenCandidates(source.events.filter(visible)), [source.events, visible]);
+  const residentsNow = usePlaza((s) => s.residents);
+  const candidates = useMemo(
+    () => spokenCandidates(source.events.filter(visible), new Set([...residentsNow, ...(me ? [me] : [])]), CANDIDATE_AUTHORS),
+    [source.events, visible, residentsNow, me],
+  );
   const events = useVerifiedOnly(candidates);
   const voices = useMemo(() => voicesOf(events, me), [events, me]);
   const myLatest = useMemo(() => events.find((e) => e.pubkey === me && isSpoken(e)), [events, me]);
@@ -1018,6 +1028,15 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     return out;
   }, [residents, postOf, stripItems]);
   usePlazaLive(livePosts, active, me ?? null, onHit);
+  // 反応の数は、広場に出ている投稿（吹き出し・いまの声）の分だけ聞く。いま届く分は usePlazaLive が足す
+  const livePostsRef = useRef(livePosts);
+  useEffect(() => {
+    livePostsRef.current = livePosts;
+    watchStats([...livePosts.keys()], me ?? null, livePosts);
+  }, [livePosts, me]);
+  const { statsByView } = source;
+  const [liveWindow] = useState(() => () => [...livePostsRef.current.keys()]);
+  useEffect(() => statsByView?.(liveWindow), [statsByView, liveWindow]);
 
   // 人の部品に渡す「その人の吹き出しの投稿」（札のリアクションが読む）
   useEffect(() => {

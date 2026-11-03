@@ -15,6 +15,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { startLive } from "@/nostr/live";
 
@@ -40,6 +41,8 @@ export default function NewLiveScreen() {
 
   const start = async () => {
     if (!canSign) return explainReadonly();
+    // 題・説明は公開される（お知らせの投稿にも入る）。秘密鍵が入っていたら出さない
+    if (stopIfSecret(title, summary, streaming)) return;
     setBusy(true);
     try {
       await startLive({ title, streaming, summary, starts: starts ?? undefined }, announce);

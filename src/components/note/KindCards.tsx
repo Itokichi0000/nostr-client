@@ -18,6 +18,7 @@ import { cleanBlurhash } from "@/lib/content";
 import { cleanName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { hostLabel } from "@/lib/urlParts";
 import { handlerLink, njumpLink, useKindHandlers } from "@/nostr/kindHandlers";
 import { BadgeAwardCard, BadgeDefCard } from "../badges/BadgeCards";
 import { Gallery } from "./Gallery";
@@ -213,21 +214,31 @@ function OpenElsewhere({ event }: { event: NDKEvent }) {
   const items = links.length > 0 ? links : fallback ? [{ name: "njump.me", url: fallback }] : [];
   return (
     <View className="flex-row flex-wrap gap-[6px]">
-      {items.map((l) => (
-        <Pressable
-          key={l.url}
-          accessibilityRole="link"
-          accessibilityLabel={`${l.name} で開く`}
-          onPress={() => openUrl(l.url)}
-          hitSlop={4}
-          className="flex-row items-center gap-[4px] rounded-full bg-soft px-[10px] py-[5px]"
-        >
-          <Icon name="external" size={13} tone="accent" />
-          <Txt tone="accent" className="text-[12px] font-bold" numberOfLines={1}>
-            {l.name} で開く
-          </Txt>
-        </Pressable>
-      ))}
+      {items.map((l) => {
+        // アプリの名前は他人が書いたもの（有名なアプリの名前で別のサイトへ誘える）。開く先のホスト名も出す
+        const host = hostLabel(l.url);
+        const where = host && host !== l.name ? `（${host}）` : "";
+        return (
+          <Pressable
+            key={l.url}
+            accessibilityRole="link"
+            accessibilityLabel={`${l.name} で開く${where}`}
+            onPress={() => openUrl(l.url)}
+            hitSlop={4}
+            className="max-w-full flex-row items-center gap-[4px] rounded-full bg-soft px-[10px] py-[5px]"
+          >
+            <Icon name="external" size={13} tone="accent" />
+            <Txt tone="accent" className="shrink text-[12px] font-bold" numberOfLines={1}>
+              {l.name} で開く
+              {where ? (
+                <Txt tone="sub" inherit className="font-normal">
+                  {where}
+                </Txt>
+              ) : null}
+            </Txt>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

@@ -14,10 +14,11 @@ import path from "node:path";
 
 import NDK, { NDKEvent, NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
 
-import { connectBunker } from "./bunker.js";
-import { copyFilter, fetchVerified, rawOf } from "./verify.js";
+import { connectBunker, signChecked } from "./bunker.js";
+import { reviveRelays } from "./reconnect.js";
+import { copyFilter, fetchPagedVerified, fetchVerified, matches, rawOf } from "./verify.js";
 import { toHexPubkey } from "./ntfy.js";
-import { awardTags, badgeCoord, jstDay, morningDay, TaisoStore } from "./taiso.js";
+import { awardedIn, awardTags, badgeCoord, followersOf, followsOf, hasProfile, jstDay, MAX_SKEW_SEC, morningDay, TaisoStore, vouchersOf } from "./taiso.js";
 import { VERIFY_ALL } from "./watcher.js";
 
 const DATA_DIR = process.env.DATA_DIR ?? "./data";
@@ -38,10 +39,18 @@ const relays = (process.env.TAISO_RELAYS || process.env.DEFAULT_RELAYS || "wss:/
 const HOUR = 3600_000;
 const CHUNK = 200;
 const MAX_PARTICIPANTS = 5000;
+// 公式アカウントをフォローしている人の kind 3 は、リレーが 1 回に返す数に上限がある（strfry は 500）ので、
+// 500 件ずつ until でさかのぼって読む（リレーごとに 10 回まで＝5,000 件）
+const PAGE = 500;
+const MAX_PAGES = 10;
+// リレーにつなぎ直したら、2 秒まとめてから購読し直す（NDK は購読を送り直さない）。5 分ごとの見回りでも、
+// 切れたリレーをつなぎ、購読し直す（watcher.js と同じ）
+const RESUB_DEBOUNCE_MS = 2000;
 // 自動の確認（server/test/taiso-e2e.test.js）だけ、時計をずらして朝にし、見直しの間を短くする
 const TEST = process.env.TAISO_TEST === "1";
 const SHIFT_MS = TEST ? Number(process.env.TAISO_TEST_SHIFT_MS || 0) : 0;
 const CHECK_MS = TEST ? Number(process.env.TAISO_TEST_CHECK_MS || 1500) : 10 * 60_000;
+const WATCHDOG_MS = TEST ? Number(process.env.TAISO_TEST_WATCHDOG_MS || 5 * 60_000) : 5 * 60_000;
 const clock = () => Date.now() + SHIFT_MS;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -49,17 +58,11 @@ const store = new TaisoStore(DATA_DIR);
 // 署名をすべて確かめる（参加者の一覧・信頼の数えに偽物を入れない）
 const ndk = new NDK({ explicitRelayUrls: relays, enableOutboxModel: false, ...VERIFY_ALL });
 
-/** 決まった時間で打ち切る読み込み。署名は自分で確かめる（NDK は偽の写しが先に届くと、本物を受け取らない。verify.js） */
+/**
+ * 決まった時間で打ち切る読み込み。頼んだ条件に合い、署名を自分で確かめたものだけ
+ * （NDK は偽の写しが先に届くと、本物を受け取らない。verify.js）。使う前に、書いた人・タグも確かめる（taiso.js）
+ */
 const fetchAll = (filter, ms = 15000) => fetchVerified(ndk, filter, { ms });
-
-/** いちばん新しい kind 3（置き換え型）を 1 人 1 つに */
-function latestByAuthor(events) {
-  const out = new Map();
-  for (const e of events) if (!out.has(e.pubkey) || (out.get(e.pubkey).created_at ?? 0) < (e.created_at ?? 0)) out.set(e.pubkey, e);
-  return out;
-}
-
-const pTags = (e) => e.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]);
 
 /** 公式アカウントのフォロー（信頼の土台） */
 let officialFollows = new Set();
@@ -68,15 +71,15 @@ let participants = [];
 let subs = [];
 
 async function refreshPeople() {
-  const [mine] = [...latestByAuthor(await fetchAll({ kinds: [3], authors: [official] })).values()];
-  if (mine) officialFollows = new Set(pTags(mine));
+  // 公式アカウントが書いた kind 3 だけ（リレーがほかの人の kind 3 を返しても、公式のフォローにしない）
+  const mine = followsOf(await fetchAll({ kinds: [3], authors: [official] }), official);
+  if (mine) officialFollows = mine;
   // 公式アカウントをフォローしている人：その人のいちばん新しい kind 3 に、まだ公式アカウントがいるか
   // 数が上限を超えたときは、前から数えている人・公式がフォローしている人を先に残す
   // （使い捨てのアカウントにたくさんフォローさせて、続けている人を見張りから押し出させない）
   const known = (pk) => (officialFollows.has(pk) ? 0 : store.streak(pk, jstDay(clock())) > 0 ? 1 : 2);
-  const followers = [...latestByAuthor(await fetchAll({ kinds: [3], "#p": [official], limit: MAX_PARTICIPANTS }, 20000)).values()]
-    .filter((e) => pTags(e).includes(official))
-    .map((e) => e.pubkey)
+  const events = await fetchPagedVerified(ndk, { kinds: [3], "#p": [official], limit: PAGE }, { pages: MAX_PAGES, ms: 15000 });
+  const followers = followersOf(events, official)
     .sort((a, b) => known(a) - known(b))
     .slice(0, MAX_PARTICIPANTS);
   const changed = followers.length !== participants.length || followers.some((p) => !participants.includes(p));
@@ -85,54 +88,88 @@ async function refreshPeople() {
   if (changed) watchPosts();
 }
 
-/** 参加している人の投稿を、届いたときに数える */
-function watchPosts() {
+// 届いた写しの確かめは、購読を作り直しても使い続ける（同じ投稿は、はじめて届いたときだけ数える。
+// つなぎ直したあとに流し直された投稿を、そのときの時刻で数え直さない）
+const pass = copyFilter({ max: 50_000 });
+/** 購読した時刻（秒。つなぎ直したときに、そこから読む） */
+let subscribedSec = 0;
+/** 購読した時刻（ミリ秒。つないだ直後の知らせで、作り直したばかりの購読を作り直さない） */
+let subscribedAt = 0;
+
+/**
+ * 参加している人の投稿を、届いたときに数える。
+ * resume：つなぎ直したとき・見回りのとき。前に購読した時刻から読む（切れていたあいだの投稿も読む。
+ * 数えるのは投稿の時刻と届いた時刻の差が 10 分までのものなので、10 分より前は読まない）
+ */
+function watchPosts(resume = false) {
   for (const s of subs) s.stop();
   subs = [];
-  const since = Math.floor(Math.min(Date.now(), clock()) / 1000) - 60;
-  const pass = copyFilter();
-  const count = (e) => {
-    const raw = pass(rawOf(e));
-    if (!raw) return;
-    const day = morningDay(raw, clock());
-    if (day && store.mark(raw.pubkey, day)) log(`[taiso] ${raw.pubkey.slice(0, 8)}… の朝のハンコ（${day}・${store.streak(raw.pubkey, day)} 日目）`);
-  };
+  const nowSec = Math.floor(Math.min(Date.now(), clock()) / 1000);
+  const since = resume && subscribedSec > 0 ? Math.max(nowSec - MAX_SKEW_SEC, subscribedSec - 60) : nowSec - 60;
   for (let i = 0; i < participants.length; i += CHUNK) {
+    const filter = { kinds: [1], authors: participants.slice(i, i + CHUNK), since };
+    const count = (e) => {
+      const raw = rawOf(e);
+      // 頼んだ条件（書いた人・since）に合うものだけ（NDK も確かめているが、それに頼らない。verify.js）
+      if (!matches(filter, raw) || !pass(raw)) return;
+      const day = morningDay(raw, clock());
+      if (day && store.mark(raw.pubkey, day)) log(`[taiso] ${raw.pubkey.slice(0, 8)}… の朝のハンコ（${day}・${store.streak(raw.pubkey, day)} 日目）`);
+    };
     subs.push(
-      ndk.subscribe(
-        { kinds: [1], authors: participants.slice(i, i + CHUNK), since },
-        {
-          closeOnEose: false,
-          groupable: false,
-          cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-          skipVerification: true,
-          onEvent: count,
-          onEventDup: count,
-        },
-      ),
+      ndk.subscribe(filter, {
+        closeOnEose: false,
+        groupable: false,
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+        skipVerification: true,
+        onEvent: count,
+        onEventDup: count,
+      }),
     );
   }
+  subscribedSec = nowSec;
+  subscribedAt = Date.now();
+}
+
+let resubTimer = null;
+/** リレーがつなぎ直したとき。NDK は購読を送り直さないので、こちらで作り直す（2 秒まとめてから） */
+function relayConnected(relay) {
+  if (subs.length === 0 || Date.now() - subscribedAt < RESUB_DEBOUNCE_MS) return;
+  clearTimeout(resubTimer);
+  resubTimer = setTimeout(() => {
+    log(`[taiso] ${relay.url} につなぎ直したので購読し直します`);
+    watchPosts(true);
+  }, RESUB_DEBOUNCE_MS);
+  resubTimer.unref?.();
+}
+
+/** 5 分ごとの見回り：切れたままのリレーをつなぎ、購読を作り直す（つなぎ直しの知らせを取りこぼしても止まらない） */
+function check() {
+  const revived = reviveRelays(ndk);
+  if (revived > 0) log(`[taiso] 切れていた ${revived} 個のリレーにつなぎ直します`);
+  if (subs.length > 0) watchPosts(true);
 }
 
 /** 信頼できる人か：プロフィールがあり、公式がフォローしているか、公式のフォローの人が MIN_TRUST 人以上フォローしている */
 async function trusted(pk) {
-  const [profile] = await fetchAll({ kinds: [0], authors: [pk], limit: 1 }, 8000);
-  if (!profile) return false;
+  // その人が書いた kind 0 だけ（ほかの人のプロフィールで「プロフィールがある」にしない）
+  if (!hasProfile(await fetchAll({ kinds: [0], authors: [pk], limit: 1 }, 8000), pk)) return false;
   if (officialFollows.has(pk)) return true;
   const authors = [...officialFollows].slice(0, 1000);
   const by = new Set();
   for (let i = 0; i < authors.length && by.size < MIN_TRUST; i += CHUNK) {
-    for (const e of await fetchAll({ kinds: [3], authors: authors.slice(i, i + CHUNK), "#p": [pk], limit: 20 }, 8000)) if (pTags(e).includes(pk)) by.add(e.pubkey);
+    // 数えるのは、公式のフォローの人が書いた kind 3 だけ
+    const found = vouchersOf(await fetchAll({ kinds: [3], authors: authors.slice(i, i + CHUNK), "#p": [pk], limit: 20 }, 8000), pk, officialFollows);
+    for (const v of found) by.add(v);
   }
   return by.size >= MIN_TRUST;
 }
 
 /** もう贈った人（サーバーの記録が消えても、リレーにある贈りものから戻す） */
 async function loadAwarded() {
-  const awards = await fetchAll({ kinds: [8], authors: [official], "#a": [coord], limit: 500 }, 15000);
-  const done = awards.filter((e) => e.pubkey === official).flatMap(pTags);
+  // 公式アカウントが書いた、このバッジの贈りものだけ（ほかのバッジの贈りもので「もう贈った」にしない）
+  const done = awardedIn(await fetchAll({ kinds: [8], authors: [official], "#a": [coord], limit: 500 }, 15000), official, coord);
   if (done.length > 0) store.markAwarded(done);
-  log(`[taiso] 前に贈った人 ${new Set(done).size} 人`);
+  log(`[taiso] 前に贈った人 ${done.length} 人`);
 }
 
 let signer = null;
@@ -154,8 +191,9 @@ async function award() {
   for (let i = 0; i < ok.length; i += 100) {
     const batch = ok.slice(i, i + 100);
     const ev = new NDKEvent(ndk, { kind: 8, content: "", tags: awardTags(coord, batch) });
-    await ev.sign(signer);
-    if (ev.pubkey !== official) throw new Error("署名アプリが公式アカウントとは別の鍵で署名しました。TAISO_BUNKER を確かめてください");
+    // 公式アカウントの鍵で署名されたかを、署名そのもので確かめる（ev.pubkey は NDK が書くので確かめにならない。bunker.js）。
+    // 違えば贈らず、贈ったことにもしない（あとでもう一度）
+    await signChecked(ev, signer, official);
     await ev.publish();
     store.markAwarded(batch);
     log(`[taiso] 皆勤賞を ${batch.length} 人に贈りました`);
@@ -163,6 +201,7 @@ async function award() {
 }
 
 async function main() {
+  ndk.pool.on("relay:connect", relayConnected);
   await ndk.connect(5000).catch(() => {});
   log(`[taiso] 公式アカウント ${official.slice(0, 8)}…・バッジ ${BADGE_D}・${NEED} 日続いたら贈る`);
   if (process.env.TAISO_BUNKER) {
@@ -181,6 +220,7 @@ async function main() {
   await loadAwarded();
   await refreshPeople();
   setInterval(() => refreshPeople().catch((e) => log("[taiso]", e)), HOUR).unref?.();
+  setInterval(check, WATCHDOG_MS).unref?.();
   setInterval(() => award().catch((e) => log("[taiso]", e)), CHECK_MS);
   await award().catch((e) => log("[taiso]", e));
 }

@@ -5,6 +5,8 @@
 "use strict";
 
 const RUN = /(%[a-f0-9]{2})+/gi;
+/** 壊れた %XX を読み直す長さの上限 */
+const MAX_REPAIR = 16 * 1024;
 
 function decodeRun(run) {
   try {
@@ -42,6 +44,9 @@ module.exports = function decodeUriComponent(encodedURI) {
   try {
     return decodeURIComponent(input);
   } catch {
+    // 壊れた %XX は 1 つずつ例外を出して読むので、とても長いもの（他人が作ったリンク）は読まずにそのまま返す
+    // （300KB の %ff で 1 秒を超えていた。2026-11-03 の点検）
+    if (input.length > MAX_REPAIR) return input;
     return input.replace(RUN, decodeRun);
   }
 };

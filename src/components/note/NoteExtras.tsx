@@ -1,6 +1,5 @@
 // 投稿の本文の下に出す、追加の中身：投票（NIP-88）・消える時刻（NIP-40）・コミュニティ（NIP-72）
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
-import { nip19 } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 import { memo, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -9,6 +8,7 @@ import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
+import { safeNaddr } from "@/lib/nip19Safe";
 import { feedback } from "@/lib/feedback";
 import { clearTranslation, languageName, useTranslations } from "@/lib/translate";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -35,7 +35,9 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const now = useNow();
-  const result = usePollResult(event, poll, me);
+  // 投票の relay タグのリレーは、この画面で投票したあとだけ読む（出ただけではつながない）
+  const [votedHere, setVotedHere] = useState(false);
+  const result = usePollResult(event, poll, me, votedHere);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const closed = !!poll.endsAt && poll.endsAt <= now;
@@ -51,6 +53,7 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
     setBusy(true);
     try {
       await vote(event, poll, ids);
+      setVotedHere(true);
       feedback.sent();
       setPicked([]);
     } catch (e) {
@@ -131,7 +134,10 @@ function CommunityBadge({ coord }: { coord: string }) {
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`コミュニティ ${c?.name ?? ""} を開く`}
-      onPress={() => router.push(`/community/${nip19.naddrEncode({ kind: 34550, pubkey: author, identifier: d.join(":") })}`)}
+      onPress={() => {
+        const naddr = safeNaddr(34550, author, d.join(":"));
+        if (naddr) router.push(`/community/${naddr}`);
+      }}
       hitSlop={4}
       className="flex-row items-center gap-[4px] self-start rounded-full bg-soft px-[9px] py-[3px]"
     >

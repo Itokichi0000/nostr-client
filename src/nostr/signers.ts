@@ -4,18 +4,29 @@
 //   Release ビルドでは画面のファイル（login.tsx）は開くまで読み込まれないので、ここで先に登録する
 // - リモート署名（NIP-46）は作り直しただけでは署名アプリからの返事を受け取らず、署名・復号が永遠に返らない。
 //   作り直したらすぐに返事の待ち受けを始め、裏から戻ったときのつなぎ直し（nip46.ts の track）に入れる
-import NDK, { NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
+// - ブラウザ拡張（NIP-07）は、NDK の記録に公開鍵がなく、作り直すと拡張がいま選んでいるアカウントをそのまま使ってしまう
+//   （拡張で別のアカウントに切り替えていると、画面は前のアカウントのまま、別の人として署名していた）。
+//   記録に公開鍵を入れ、作り直すときに拡張の公開鍵と比べて、違えば作り直さない（ログインを読み込めなかったわけを出す）
+import NDK, { NDKNip07Signer, NDKNip46Signer, registerSigner, type NDKEvent, type NDKSigner, type NDKSignerStatic } from "@nostr-dev-kit/ndk";
+import { loadSessionsFromStorage, saveSessionsToStorage } from "@nostr-dev-kit/react";
+import { Platform } from "react-native";
 
 import "./biometricSigner";
 import "./signCheck";
 import { isPrompting, whenNotPrompting } from "./keyUnlock";
 import { track } from "./nip46";
+import { sessionStorage } from "./sessionStorage";
 import { signerAppName } from "@/lib/deviceWords";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま、人が書く種類のイベントに署名しない
 import { assertNoSecret } from "@/lib/secretGuard";
 
-/** 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定など）。本文に秘密鍵があれば署名しない */
-const WRITTEN_KINDS = new Set([0, 1, 9, 11, 20, 21, 22, 42, 1010, 1068, 1111, 1222, 1311, 30023, 30024, 30315, 31922, 31923]);
+/**
+ * 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定・アカウントを消すわけ・絵馬とだるま・ライブ配信・
+ * チャンネル・人のリスト・絵文字パックなど）。本文かタグ（題・説明）に秘密鍵があれば署名しない
+ */
+const WRITTEN_KINDS = new Set([
+  0, 1, 9, 11, 20, 21, 22, 40, 41, 42, 62, 1010, 1068, 1111, 1222, 1311, 30000, 30023, 30024, 30030, 30078, 30311, 30315, 31922, 31923,
+]);
 
 const restoreNip46 = {
   async fromPayload(payload: string, ndk?: NDK) {
@@ -29,6 +40,63 @@ const restoreNip46 = {
 };
 
 registerSigner("nip46", restoreNip46 as unknown as NDKSignerStatic<NDKSigner>);
+
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/** ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違う */
+export class ExtensionAccountError extends Error {
+  constructor() {
+    super("ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違います。拡張のアカウントを戻すか、ログインし直してください");
+  }
+}
+
+// 記録に公開鍵を入れる（NDK の記録は { type: "nip07", payload: "" } だけ）
+NDKNip07Signer.prototype.toPayload = function (this: NDKNip07Signer) {
+  const pubkey = (this as unknown as { _pubkey?: string })._pubkey;
+  return JSON.stringify({ type: "nip07", payload: pubkey && HEX64.test(pubkey) ? pubkey : "" });
+};
+
+const restoreNip07 = {
+  async fromPayload(payload: string, ndk?: NDK) {
+    const parsed = readPayload(payload);
+    if (parsed?.type !== "nip07") throw new Error(`Invalid payload type: expected 'nip07', got ${String(parsed?.type)}`);
+    const signer = new NDKNip07Signer(undefined, ndk);
+    const want = typeof parsed.payload === "string" && HEX64.test(parsed.payload) ? parsed.payload : null;
+    // NDK もこのあとすぐ拡張に公開鍵を聞く（signer.user()。聞いた答えは覚えるので、2 回は聞かない）
+    if (want && (await signer.user()).pubkey !== want) throw new ExtensionAccountError();
+    return signer;
+  },
+};
+
+registerSigner("nip07", restoreNip07 as unknown as NDKSignerStatic<NDKSigner>);
+
+function readPayload(payload: string): { type?: string; payload?: unknown } | null {
+  try {
+    return JSON.parse(payload) as { type?: string; payload?: unknown };
+  } catch {
+    return null;
+  }
+}
+
+/** 前の版の記録（公開鍵のない NIP-07）に、その記録のアカウントの公開鍵を入れる（NDK が作り直す前に、1 回だけ） */
+function upgradeNip07Records() {
+  if (Platform.OS !== "web") return;
+  try {
+    const sessions = loadSessionsFromStorage(sessionStorage);
+    let changed = false;
+    for (const s of sessions) {
+      if (!s.signerPayload || !HEX64.test(s.pubkey)) continue;
+      const p = readPayload(s.signerPayload);
+      if (p?.type !== "nip07" || p.payload) continue;
+      s.signerPayload = JSON.stringify({ type: "nip07", payload: s.pubkey });
+      changed = true;
+    }
+    if (changed) saveSessionsToStorage(sessionStorage, sessions);
+  } catch {
+    // 読めなくても起動は続ける
+  }
+}
+upgradeNip07Records();
 
 /** 署名アプリが返事をしないとき（アプリが閉じている・通信が切れたなど）に、待ち続けないための上限 */
 export const SIGNER_TIMEOUT_MS = 45_000;
@@ -93,7 +161,8 @@ export class AccountChangedError extends Error {
  * 前のアカウントのもので上書きしていた
  */
 export async function signEvent(event: NDKEvent): Promise<void> {
-  if (WRITTEN_KINDS.has(event.kind ?? -1)) assertNoSecret(event.content);
+  // 題・説明などをタグに書く種類（ライブ配信・人のリスト・絵文字パック）もあるので、タグの値も見る
+  if (WRITTEN_KINDS.has(event.kind ?? -1)) assertNoSecret(event.content, ...event.tags.flatMap((t) => t.slice(1)));
   const signer = event.ndk?.signer;
   if (!signer) {
     await withSignerTimeout(event.sign());

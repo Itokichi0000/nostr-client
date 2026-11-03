@@ -9,7 +9,7 @@ import { invoiceMsat } from "@/lib/content";
 import { cleanName } from "@/lib/format";
 import { markReacted, markZapped } from "@/lib/reactionFx";
 import { isPrivateHost } from "@/lib/relayUrl";
-import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
@@ -188,8 +188,9 @@ const jsonResponse = (body: string, status: number) => new Response(body, { stat
 async function readLimited(res: Response): Promise<string> {
   const length = Number(res.headers.get("content-length") ?? 0);
   if (length > LNURL_MAX_BYTES) throw new Error("相手の Lightning アドレスの返事が大きすぎます");
-  const text = await res.text();
-  if (text.length > LNURL_MAX_BYTES) throw new Error("相手の Lightning アドレスの返事が大きすぎます");
+  // 大きさを書かない返事も、上限を超えたところで読むのをやめる（ブラウザ・Mac アプリ。iPhone は時間切れまで）
+  const { text, cut } = await readTextUpTo(res, LNURL_MAX_BYTES);
+  if (cut) throw new Error("相手の Lightning アドレスの返事が大きすぎます");
   return text;
 }
 
@@ -427,14 +428,18 @@ async function zapOnce(
   const addresses = await zapAddresses(target);
   // 時間切れで「終わりませんでした」と知らせたあとは、遅れて請求書が届いても払わない
   let abandoned = false;
+  // 本当に払えた額（ミリ sats）。分けた Zap で一部の相手だけに払えたとき、頼んだ額全部を払ったことにしない
+  let paidMsat = 0;
   const zapper = checkedZapper(target, sats, addresses, {
     comment: comment.trim() || undefined,
     ...zapSignerOf(opts),
-    lnPay: (payment) => {
+    lnPay: async (payment) => {
       if (abandoned) throw new Error("時間切れのあとなので払いませんでした");
       checkInvoiceAmount(payment.pr, payment.amount, sats);
       onStep?.("pay");
-      return payChecked(w, payment.pr, key);
+      const done = await payChecked(w, payment.pr, key);
+      paidMsat += payment.amount;
+      return done;
     },
   });
   // 署名（リモート署名なら署名アプリ）・請求書の取得・支払いのどこかで止まっても、待ち続けない
@@ -452,18 +457,20 @@ async function zapOnce(
   const errors = [...results.values()].filter((r): r is Error => r instanceof Error);
   const paid = [...results.values()].some((r) => r && !(r instanceof Error));
   if (!paid) throw errors[0] ?? new Error("支払いを確認できませんでした");
+  // 数・演出に出すのは、本当に払えた分の合計
+  const sent = Math.floor(paidMsat / 1000) || sats;
 
   onStep?.("done");
   if ("kind" in target) {
     markReacted(target.id);
     // 払えたので、⚡ のボタンから「+21」を浮かべる
-    markZapped(target.id, sats);
+    markZapped(target.id, sent);
     // 名前を出さない Zap の受領は、使い捨ての鍵が送ったことになり「自分の Zap」と照らし合わせられない。
     // 先に足すと、あとで届く受領と二重に数えるので、受領が届くのを待つ
-    if (!opts?.anon) bumpZapStats(target.id, sats);
+    if (!opts?.anon) bumpZapStats(target.id, sent);
   }
   // 支払いが済んでから、広場に稲妻を出す（失敗・取り消しでは出さない）
-  emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats, at: Date.now() });
+  emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats: sent, at: Date.now() });
   // 残高の取り直しは待たない
   void refreshBalance();
 }

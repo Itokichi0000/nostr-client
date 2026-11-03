@@ -12,7 +12,8 @@ import { Pressable, View } from "react-native";
 import { useNow } from "@/lib/clock";
 import { imagesOf as parsedImages } from "@/lib/parseCache";
 import { displayName, formatNumber, hashList, npubOf, shortLink, shortNpub } from "@/lib/format";
-import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { openUrl } from "@/lib/openUrl";
 import { birthdayText, isBirthdayToday, isBot, parseBirthday } from "@/lib/profileExtras";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount } from "@/nostr/account";
@@ -276,7 +277,8 @@ function ProfileHeader({
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const npub = npubOf(pubkey);
-  const banner = isHttpUrl(profile?.banner) ? profile.banner : undefined;
+  // 他人が書いた画像の URL は https だけ（isMediaUrl）
+  const banner = isMediaUrl(profile?.banner) ? profile.banner : undefined;
   const website = str(profile?.website);
   const lud16 = str(profile?.lud16);
   const nip05 = str(profile?.nip05);
@@ -287,7 +289,7 @@ function ProfileHeader({
   const aboutEvent = useMemo(() => ({ content: about ?? "", tags: [] }), [about]);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
-  const picture = isHttpUrl(profile?.picture) ? profile.picture : undefined;
+  const picture = isMediaUrl(profile?.picture) ? profile.picture : undefined;
   const isMe = pubkey === me;
   const newFootprints = useNewFootprints(isMe ? me : null);
   const metAt = useMetAt(isMe ? null : me, pubkey);

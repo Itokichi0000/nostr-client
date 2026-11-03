@@ -90,6 +90,8 @@ const VERCEL_HEADERS = Object.fromEntries(
 
 /** Blossom のまねに置いたもの（sha256 → 中身） */
 const blobs = new Map();
+/** Blossom のまねに届いた認可（kind 24242）を書いた人（置いた順） */
+const blobUploaders = [];
 
 /** dist を配る（vercel.json と同じく、ファイルがない URL は index.html。ヘッダーも同じものを付ける） */
 function serve() {
@@ -104,6 +106,11 @@ function serve() {
         const body = Buffer.concat(chunks);
         const hash = bytesToHex(sha256(new Uint8Array(body)));
         blobs.set(hash, body);
+        try {
+          blobUploaders.push(JSON.parse(Buffer.from(String(req.headers.authorization ?? "").replace(/^Nostr /, ""), "base64").toString("utf8")).pubkey);
+        } catch {
+          blobUploaders.push(null);
+        }
         res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
         res.end(JSON.stringify({ sha256: hash, size: body.length, type: req.headers["content-type"] }));
       });
@@ -1548,6 +1555,37 @@ test("隠れた通知の一覧が減っても、エラーの画面にならな�
   return page;
 });
 
+test("形の崩れたタグ（16 進数でない id・p）のリポスト・返信が届いても、エラーの画面にならない（ホーム・スレッド・通知）", async () => {
+  const me = user("e2e-badtag-me");
+  const friend = user("e2e-badtag-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "ふつうの投稿（壊れたタグの確認）", 30);
+  // 16 進数でない e タグのリポスト・書いた人の欄が壊れたリポスト（nevent にできない）
+  await publish(friend, { kind: 6, created_at: now() - 20, content: "", tags: [["e", "zz", "wss://x.example"], ["p", friend.pk]] });
+  await publish(friend, { kind: 6, created_at: now() - 15, content: "", tags: [["e", "a".repeat(64), "", "", "notHex"], ["p", friend.pk]] });
+  // root の e タグが壊れた返信（スレッドの購読の条件にすると NDK が投げる）・壊れた p タグ（プロフィールのまとめ読み）
+  const reply = await publish(friend, {
+    kind: 1,
+    created_at: now() - 10,
+    content: "壊れた root への返信",
+    tags: [["e", "zz", "", "root"], ["p", me.pk], ["p", "zz"]],
+  });
+  const page = await open(me);
+  await until(() => visible(page, "ふつうの投稿（壊れたタグの確認）"), "ホームに投稿が出ない", 15_000);
+  await sleep(1500);
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("壊れたタグのリポストで、ホームがエラーの画面になった");
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "壊れた root への返信"), "壊れたタグの返信が通知に出ない");
+  await goInApp(page, `/thread/${reply.id}`);
+  await until(() => visible(page, "壊れた root への返信"), "壊れたタグの返信のスレッドが開かない");
+  await sleep(1500);
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("壊れたタグの返信のスレッドで、エラーの画面になった");
+  const bad = page.errors.filter((e) => /Invalid filter|hex string expected/.test(e));
+  if (bad.length > 0) throw new Error(`壊れたタグで例外が出た：${bad[0].slice(0, 160)}`);
+  return page;
+});
+
 test("DM の本文のリンクを押せる", async () => {
   const me = user("e2e-dm-me");
   const peer = user("e2e-dm-peer");
@@ -2617,6 +2655,63 @@ test("反応した人：署名の正しくないいいね・リポスト（な�
   await page.getByText(/^リポスト/).filter({ visible: true }).first().click();
   await sleep(2000);
   if (await visible(page, "e2e-rforge-fake")) throw new Error("署名の正しくないリポストの人を、反応した人に出した");
+  return page;
+});
+
+test("押した人の顔：署名の正しくないリアクション（なりすまし）の人は、投稿の下の顔・名前に出さず、カスタム絵文字の絵も使わない", async () => {
+  // 反応の数は署名を確かめずに数える（stats.ts）。前は押した人の顔・名前とカスタム絵文字の画像まで、そのまま出していた
+  const me = user("e2e-faceforge-me");
+  const author = user("e2e-faceforge-author");
+  const fan = user("e2e-faceforge-fan");
+  const fake = user("e2e-faceforge-fake");
+  await Promise.all([profile(author), profile(fan), profile(fake)]);
+  await contacts(me, [author]);
+  const post = await note(author, "押した人の顔の確かめ", 300);
+  await publish(fan, { kind: 7, created_at: now() - 200, content: "🔥", tags: [["e", post.id], ["p", author.pk]] });
+  await publish(fan, { kind: 7, created_at: now() - 190, content: ":okok:", tags: [["e", post.id], ["p", author.pk], ["emoji", "okok", `${BASE}/e2e/icon-192.png`]] });
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 100, content: "🔥", tags: [["e", post.id], ["p", author.pk]] }));
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 90, content: ":evil:", tags: [["e", post.id], ["p", author.pk], ["emoji", "evil", `${BASE}/e2e/icon-512.png`]] }));
+  const page = await open(me, { prefs: { reactionStyle: "summary" } });
+  await until(() => visible(page, "押した人の顔の確かめ"), "投稿がホームに出ない", 15_000);
+  await until(() => visible(page, /e2e-faceforge-fan/), "本物のリアクションの人の名前が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, /e2e-faceforge-fake/)) throw new Error("署名の正しくないリアクションの人を、押した人に出した");
+  // 顔を並べる形でも
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("sats-os-nostr.prefs"));
+    raw.state.reactionStyle = "faces";
+    localStorage.setItem("sats-os-nostr.prefs", JSON.stringify(raw));
+  });
+  await page.reload();
+  await until(() => visible(page, "押した人の顔の確かめ"), "読み込み直したあと、投稿がホームに出ない", 15_000);
+  // 本物のカスタム絵文字は、確かめたあとに絵で出る。偽物のカスタム絵文字の絵は使わない
+  await until(async () => (await page.locator('img[src*="/e2e/icon-192"]').count()) > 0, "本物のカスタム絵文字の絵が出ない", 15_000);
+  await sleep(2000);
+  if ((await page.locator('img[src*="/e2e/icon-512"]').count()) > 0) throw new Error("署名の正しくないリアクションの、カスタム絵文字の絵を使った");
+  return page;
+});
+
+test("請求書の QR：とても長い請求書の文字を含む投稿でもエラーの画面にならず、ふつうの長さなら QR が出る", async () => {
+  // QR にできる長さには上限がある（2,300 文字ほど）。前は長い請求書の QR を出そうとして、アプリ全体がエラーの画面になっていた
+  const me = user("e2e-longpr-me");
+  const author = user("e2e-longpr-author");
+  await profile(author);
+  const long = await note(author, `長い請求書の文字 lnbc210n1${"q".repeat(2600)}`, 120);
+  const fine = await note(author, `ふつうの請求書の文字 lnbc210n1${"q".repeat(1900)}`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${long.id}`);
+  await until(() => visible(page, /長い請求書の文字/), "長い請求書の文字の投稿が出ない", 15_000);
+  const qr = () => page.getByLabel("請求書の QR コードを出す").filter({ visible: true });
+  if ((await qr().count()) > 0) {
+    await qr().first().click();
+    await sleep(1500);
+  }
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("長い請求書の文字で、エラーの画面になった");
+  await page.goto(`${BASE}/thread/${fine.id}`);
+  await until(async () => (await qr().count()) > 0, "ふつうの長さの請求書に QR のボタンが出ない", 15_000);
+  await qr().first().click();
+  await until(() => visible(page, /ほかの端末のウォレットで読み取って払えます/), "請求書の QR が出ない");
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("請求書の QR を出したら、エラーの画面になった");
   return page;
 });
 
@@ -7493,6 +7588,8 @@ test("Amethyst・通知と投稿：知らない種類は alt の文と「ほか�
   const page = await open(me);
   await until(() => visible(page, "テスト用のふしぎな記録"), "知らない種類の引用に alt の文が出ない", 15_000);
   await until(async () => (await page.getByLabel("ふしぎアプリ で開く").count()) > 0, "その種類を扱えるアプリ（kind 31990）で開く入り口が出ない", 15_000);
+  // アプリの名前はだれでも書けるので、開く先のホスト名も出す
+  if ((await page.getByLabel("ふしぎアプリ で開く（fushigi.example）").count()) === 0) throw new Error("ほかのアプリで開く入り口に、開く先のホスト名が出ない");
   if (await visible(page, "生の中身")) throw new Error("知らない種類の生の中身（JSON）をそのまま出した");
   await until(() => visible(page, "このアプリでは表示できない種類の投稿（kind 4243）"), "alt のない知らない種類に説明が出ない", 15_000);
   await until(async () => (await page.getByLabel("njump.me で開く").count()) > 0, "扱えるアプリがないとき njump.me の入り口が出ない", 15_000);
@@ -8806,6 +8903,39 @@ async function configRelay(cfg) {
     socket.send(JSON.stringify(["CONFIG", cfg]));
   });
 }
+test("投票：relay タグのリレーには、投票が画面に出ただけではつながず、投票したときに答えを送る", async () => {
+  // 投票の relay タグは投票を作った人が決めたもの。前は投票が出ただけでつなぎ、開いた人の IP がそのリレーにわかっていた
+  const url = EXTRA_RELAY(14);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-pollrelay-me");
+    const friend = user("e2e-pollrelay-friend");
+    await profile(friend);
+    await contacts(me, [friend]);
+    const poll = await publish(friend, {
+      kind: 1068,
+      content: "どの色が好き？",
+      tags: [["option", "a", "あか"], ["option", "b", "あお"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", url]],
+    });
+    const page = await open(me);
+    await until(() => visible(page, "どの色が好き？"), "投票がホームに出ない", 15_000);
+    await goInApp(page, `/thread/${poll.id}`);
+    await until(() => visible(page, "あお"), "投票の選択肢が出ない", 15_000);
+    await sleep(3000);
+    if ((await statsAt(url)).browserConnections > 0) throw new Error("投票が出ただけで、投票の relay タグのリレーにつないだ");
+    await page.getByLabel(/^あお/).first().click();
+    await until(
+      async () => (await queryAt(url, { kinds: [1018], authors: [me.pk] })).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === poll.id)),
+      "投票したとき、投票の relay タグのリレーに答えを送らない",
+      15_000,
+    );
+    await until(() => visible(page, "1 人が投票"), "投票したあと、数が出ない");
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
 test("Amethyst・リレー通信：一時的につないだリレー（投票の relay タグ）がつなぎ直しても、そのリレーにだけ新しい分を聞き直し、新しい答えが届く", async () => {
   // NDK は socket が戻っても REQ を送り直さない。前は「使うと決めたリレー」のときだけ全部の購読を作り直し、
   // 一時的につないだリレー（フォローの人の書き込みリレー・投票の relay タグなど）は、戻っても黙って何も届かなくなっていた
@@ -8824,7 +8954,10 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
     const page = await open(me);
     await goInApp(page, `/thread/${poll.id}`);
     await until(() => visible(page, "秋"), "投票の選択肢が出ない", 15_000);
-    await until(async () => (await statsAt(url)).reqs >= 1, "投票のリレーに答えを聞きにいかない", 10_000);
+    // 投票の relay タグのリレーは、出ただけではつながず、投票したあとに読む（polls.ts）
+    await page.getByLabel(/^春/).first().click();
+    await until(() => visible(page, "1 人が投票"), "投票したあと、数が出ない", 15_000);
+    await until(async () => (await statsAt(url)).reqs >= 1, "投票したあと、投票のリレーに答えを聞きにいかない", 10_000);
     await sleep(1500);
     const mainBefore = Date.now();
     extra.kill();
@@ -8837,7 +8970,7 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
       20_000,
     );
     await sendAt(url, finalizeEvent({ kind: 1018, created_at: now(), content: "", tags: [["e", poll.id], ["response", "b"]] }, voter.sk));
-    await until(() => visible(page, "1 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
+    await until(() => visible(page, "2 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
     const extraMain = await resubscribedSince(mainBefore, me.pk);
     if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
     if (extraMain > 2) throw new Error(`1 つのリレーがつなぎ直しただけで、ほかのリレーに ${extraMain} 個の REQ を送った`);
@@ -10977,6 +11110,212 @@ test("癖になる動き：DM の吹き出しをダブルタップすると大�
   await page.getByRole("button", { name: "フォロー", exact: true }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByRole("button", { name: "フォロー中", exact: true }).filter({ visible: true }).count()) > 0, "フォロー中にならない", 15_000);
   await until(async () => (await anims(page)).some((a) => a.frames.includes("scale(1.07)") && a.text.includes("フォロー中")), "フォロー中になっても、ボタンが弾まない", 3000);
+  return page;
+});
+
+// ─── 公開に向けた見直し（鍵・秘密・アカウントのつながり） ───
+
+test("読み取り専用のログインは、64 文字の 16 進数を受け付けない（秘密鍵の 16 進数かもしれない）。npub ならログインできる", async () => {
+  const sk = generateSecretKey();
+  const secretHex = bytesToHex(sk);
+  const page = await openFresh();
+  await page.getByText("読み取り専用", { exact: true }).first().click();
+  await page.getByLabel("npub または NIP-05").fill(secretHex);
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(page, /64 文字の英数字（16 進数）は受け付けていません/), "16 進数を入れても、受け付けないわけを出さない");
+  await sleep(1000);
+  if (await visible(page, "読み取り専用でログインしています")) throw new Error("16 進数（秘密鍵かもしれない）でログインした");
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  if (stored.includes(secretHex)) throw new Error("16 進数（秘密鍵かもしれない）を、ログインの記録に残した");
+  // npub ならいままでどおり
+  await page.getByLabel("npub または NIP-05").fill(nip19.npubEncode(getPublicKey(sk)));
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await until(() => visible(page, "読み取り専用でログインしています"), "npub でログインできない", 15_000);
+  return page;
+});
+
+test("下書き：秘密鍵（nsec1…）の入った文は、投稿の下書きにも DM の下書きにも端末に残さない（前に残した版はそのまま）", async () => {
+  const me = user("e2e-draft-secret-me");
+  const friend = user("e2e-draft-secret-friend");
+  await profile(friend);
+  const nsec = nip19.nsecEncode(generateSecretKey());
+  const page = await open(me);
+  const saved = () => page.evaluate(() => JSON.stringify(localStorage));
+  await goInApp(page, "/compose");
+  await page.locator("textarea").first().fill("ふつうの書きかけ");
+  await until(async () => (await saved()).includes("ふつうの書きかけ"), "ふつうの書きかけが下書きに残らない");
+  const drafts = JSON.parse(await page.evaluate(() => localStorage.getItem("noroshi.drafts.v1") ?? "[]"));
+  if (!drafts.some((d) => d.text === "ふつうの書きかけ" && d.owner === me.pk)) throw new Error("下書きに、投稿するアカウント（owner）が入っていない");
+  await page.locator("textarea").first().fill(`ふつうの書きかけ ${nsec}`);
+  await sleep(900);
+  if ((await saved()).includes(nsec)) throw new Error("秘密鍵の入った文を、投稿の下書きとして端末に残した");
+  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await sleep(600);
+  if ((await saved()).includes(nsec)) throw new Error("閉じたときに、秘密鍵の入った文を下書きに残した");
+  if (!(await saved()).includes("ふつうの書きかけ")) throw new Error("前に残した下書きまで消えた");
+  // DM の下書き
+  await goInApp(page, `/dm/${friend.pk}`);
+  const box = page.getByLabel("メッセージ", { exact: true });
+  await box.fill("DM の書きかけ");
+  await until(async () => (await saved()).includes("DM の書きかけ"), "DM の書きかけが下書きに残らない");
+  await box.fill(`DM の書きかけ ${nsec}`);
+  await sleep(900);
+  await goInApp(page, "/dm");
+  await sleep(600);
+  if ((await saved()).includes(nsec)) throw new Error("秘密鍵の入った文を、DM の下書きとして端末に残した");
+  return page;
+});
+
+test("下書きはアカウントごと：ほかのアカウントの下書きは一覧に出さず、ほかの端末へそろえる（NIP-37）のは自分の下書きだけ（前の版のアカウントのわからない下書きは送らない）", async () => {
+  const me = user("e2e-draft-owner-me");
+  const other = user("e2e-draft-owner-other");
+  const page = await open(me);
+  await page.evaluate(
+    ([otherPk]) => {
+      const at = Date.now() - 60_000;
+      localStorage.setItem(
+        "noroshi.drafts.v1",
+        JSON.stringify([
+          { id: "dother1", owner: otherPk, text: "ほかのアカウントの下書き", mentions: [], updatedAt: at },
+          { id: "dlegacy1", text: "前の版の下書き", mentions: [], updatedAt: at - 1000 },
+        ]),
+      );
+    },
+    [other.pk],
+  );
+  await page.reload();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await goInApp(page, "/drafts");
+  await until(() => visible(page, "前の版の下書き"), "前の版の下書きが一覧に出ない");
+  if (await visible(page, "ほかのアカウントの下書き")) throw new Error("ほかのアカウントの下書きが一覧に出た");
+  await goInApp(page, "/settings?section=posting");
+  await page.getByRole("switch", { name: "下書きをほかの端末とそろえる" }).click();
+  await goInApp(page, "/compose");
+  await page.locator("textarea").first().fill("自分の下書き");
+  await sleep(700);
+  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "自分の下書き（kind 31234）がリレーに置かれない", 25_000);
+  await sleep(1500);
+  const texts = (await query({ kinds: [31234], authors: [me.pk] }))
+    .filter((e) => e.content)
+    .map((e) => JSON.parse(nip44.decrypt(e.content, nip44.getConversationKey(me.sk, me.pk))).content);
+  if (!texts.includes("自分の下書き")) throw new Error("自分の下書きがそろえられていない");
+  if (texts.includes("ほかのアカウントの下書き")) throw new Error("ほかのアカウントの下書きを、このアカウントの下書きとしてリレーに置いた");
+  if (texts.includes("前の版の下書き")) throw new Error("アカウントのわからない前の版の下書きを、リレーに置いた");
+  return page;
+});
+
+test("ほかのアカウントで投稿するとき、写真は選んだアカウントの署名でサーバーに置き、写真を付けたあとはアカウントを変えられない", async () => {
+  const me = user("e2e-as-media-main");
+  await profile(me);
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/account-add`);
+  const second = await createAccount(page, "e2e-as-media-sub", "sub password");
+  await until(async () => !(await visible(page, "アカウントを追加")), "作ったあと画面が閉じない", 15_000);
+  await page.goto(`${BASE}/compose`);
+  await until(() => visible(page, "e2e-as-media-sub"), "新しいアカウントに切り替わっていない");
+  await page.getByLabel("投稿するアカウントを選ぶ").click();
+  await page.getByText("e2e-as-media-main", { exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "ほかのアカウントで投稿"), "選んだアカウントにならない");
+  const before = blobUploaders.length;
+  const b64 = fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png")).toString("base64");
+  await page.evaluate((data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+  }, b64);
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "貼り付けた写真が並ばない");
+  await until(() => blobUploaders.length > before, "写真がサーバーに置かれない（使用中のアカウントの鍵で置こうとしてパスワードを待っている）", 15_000);
+  const uploaders = blobUploaders.slice(before);
+  if (uploaders.some((pk) => pk !== me.pk)) throw new Error(`写真を、投稿するアカウントでない鍵で置いた（${uploaders.join(", ")}、使用中は ${second}）`);
+  if (await visible(page, "鍵のロックを解除")) throw new Error("使っていない鍵のパスワードを聞かれた");
+  // 写真を付けたあとは、投稿するアカウントを変えられない（置いたサーバーに、2 つのアカウントのつながりが残るため）
+  await page.getByLabel("投稿するアカウントを選ぶ").click();
+  await until(() => visible(page, /写真・動画を付けているあいだは、投稿するアカウントを変えられません/), "写真を付けたままアカウントを変えようとしても、わけを出さない");
+  if (!(await visible(page, "ほかのアカウントで投稿"))) throw new Error("写真を付けたまま、投稿するアカウントが変わった");
+  await page.getByLabel("投稿の本文").fill("選んだアカウントの写真");
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.startsWith("選んだアカウントの写真")), "選んだアカウントで投稿されない", 15_000);
+  if ((await query({ kinds: [1], authors: [second] })).length > 0) throw new Error("使用中のアカウントで投稿された");
+  return page;
+});
+
+test("プライバシーロック：Touch ID の画面が出ているあいだに裏へ回っても、画面を隠し、戻ったときにロックする", async () => {
+  const me = user("e2e-privacy-prompt-me");
+  const page = await open(me);
+  // Mac アプリのまね：Touch ID の窓口。hang にすると、答えずに待つ（Touch ID の画面が出たまま）
+  await page.evaluate(() => {
+    window.__e2eTouch = { asked: 0, hang: false, cancel: null };
+    window.noroshiDesktop = {
+      platform: "darwin",
+      keys: { save: async () => {}, load: async () => "", remove: async () => {} },
+      setBadge: () => {},
+      notify: () => {},
+      onNavigate: () => () => {},
+      auth: {
+        available: async () => true,
+        prompt: () => {
+          window.__e2eTouch.asked += 1;
+          if (!window.__e2eTouch.hang) return Promise.resolve();
+          return new Promise((_, reject) => (window.__e2eTouch.cancel = () => reject(new Error("キャンセル"))));
+        },
+      },
+    };
+  });
+  await goInApp(page, "/settings");
+  await goInApp(page, "/settings?section=privacy");
+  const appLock = page.getByRole("radio", { name: "プライバシーロック：アプリを開くときに Touch ID で確かめる" });
+  await appLock.click();
+  await until(async () => (await appLock.getAttribute("aria-checked")) === "true", "ロックを選べない");
+  await page.getByRole("radio", { name: "確かめ直すまで：すぐ" }).click();
+  await until(async () => (await page.evaluate(() => window.__e2eTouch.asked)) >= 2, "変えるときに本人を確かめない");
+  // 設定を変える確かめの Touch ID を出したまま、裏へ回る
+  await page.evaluate(() => (window.__e2eTouch.hang = true));
+  await page.getByRole("radio", { name: "確かめ直すまで：1 分" }).click();
+  await until(async () => (await page.evaluate(() => window.__e2eTouch.asked)) >= 3, "Touch ID を出さない");
+  const setHidden = (hidden) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, "visibilityState", { value: h ? "hidden" : "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  await until(async () => (await page.getByTestId("privacy-lock").count()) > 0, "Touch ID の画面が出ているあいだに裏へ回ると、画面を隠さない");
+  // 裏へ回ると Touch ID の画面は閉じる（iPhone と同じ）
+  await page.evaluate(() => window.__e2eTouch.cancel?.());
+  await setHidden(false);
+  await until(() => visible(page, "Noroshi はロック中です"), "Touch ID の画面が出ているあいだに裏へ回ったあと、戻ってもロックしない");
+  return page;
+});
+
+test("ブラウザ拡張のログイン：開き直したとき、拡張で別のアカウントを選んでいたら、そのアカウントとして使わずにわけを出す（前の版の記録も）", async () => {
+  const me = user("e2e-nip07-restore-me");
+  const other = user("e2e-nip07-restore-other");
+  const page = await open(me);
+  const sessions = () => page.evaluate(() => JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]"));
+  const payloadOf = (list) => JSON.parse(list.find((s) => s.pubkey === me.pk)?.signerPayload ?? "{}");
+  await until(async () => payloadOf(await sessions()).payload === me.pk, "ブラウザ拡張のログインの記録に、公開鍵が入っていない");
+  // 前の版の記録（公開鍵なし）にして、拡張で別のアカウントを選んだことにする
+  await page.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
+    for (const s of list) s.signerPayload = JSON.stringify({ type: "nip07", payload: "" });
+    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
+    localStorage.setItem("e2e-nip07-switched", "1");
+  });
+  await page.context().addInitScript((pk) => {
+    if (localStorage.getItem("e2e-nip07-switched")) window.nostr.getPublicKey = async () => pk;
+  }, other.pk);
+  await page.reload();
+  await until(() => visible(page, /ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違います/), "拡張で別のアカウントを選んでいても、わけを出さない", 20_000);
+  const after = await sessions();
+  if (after.some((s) => s.pubkey === other.pk)) throw new Error("拡張で選んでいた別のアカウントを、ログインの記録に足した");
+  if (payloadOf(after).payload !== me.pk) throw new Error("前の版の記録に、ログインしたアカウントの公開鍵を入れていない");
+  // 拡張のアカウントを戻せば、いままでどおり使える
+  await page.evaluate(() => localStorage.removeItem("e2e-nip07-switched"));
+  await page.reload();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await sleep(5000);
+  if (await visible(page, "ログインを読み込めませんでした")) throw new Error("拡張のアカウントを戻しても、ログインを読み込めない");
   return page;
 });
 

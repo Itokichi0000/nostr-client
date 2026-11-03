@@ -26,7 +26,6 @@ import { clearDmMedia, seedDmMedia } from "@/lib/dmMedia";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
-import { isHttpUrl } from "@/lib/openUrl";
 import { cleanName } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
@@ -37,7 +36,8 @@ import { publishFast, PublishError } from "../publishFast";
 import { catchUpSubs, markResumed, onReconnect, replayAvailable, setAuthQuery } from "../reconnect";
 import { relaySetNow } from "../relayHealth";
 import { callSafely, holdRelay, relaysFor, releaseRelay, subscribeRole } from "../relayUse";
-import { verified } from "../sigQueue";
+import { isForged, verified } from "../sigQueue";
+import { copyOf } from "../genuineCopies";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
 import { AccountChangedError, SignerTimeoutError, withSignerTimeout } from "../signers";
@@ -350,6 +350,8 @@ export function useUnreadTotal(): number {
 let subs: NDKSubscription[] = [];
 let processed = new Set<string>();
 const failed = new Set<string>();
+/** 先に届いた写しの署名が正しくなかった id（あとから届く署名の違う写しを読む） */
+const forgedIds = new Set<string>();
 let queue: NDKEvent[] = [];
 /** 列に入っている封筒の id（届くたびに列を全部なめて同じものを探さない。数百通が届くと 1 通ごとに列の長さだけかかっていた） */
 const queued = new Set<string>();
@@ -378,7 +380,7 @@ function readEmojis(tags: string[][]): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   let n = 0;
   for (const t of tags) {
-    if (t[0] !== "emoji" || !/^[a-zA-Z0-9_+-]{1,64}$/.test(t[1] ?? "") || !isHttpUrl(t[2]) || Object.hasOwn(out, t[1])) continue;
+    if (t[0] !== "emoji" || !/^[a-zA-Z0-9_+-]{1,64}$/.test(t[1] ?? "") || !isMediaUrl(t[2]) || Object.hasOwn(out, t[1])) continue;
     out[t[1]] = t[2];
     if (++n >= 30) break;
   }
@@ -465,7 +467,7 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       const emojiTag = rumor.tags.find((t) => t[0] === "emoji");
       const emoji = rumor.content.trim() || "+";
       const url = emojiTag && `:${emojiTag[1]}:` === emoji ? emojiTag[2] : undefined;
-      m.react = { target: reply, emoji, url: isHttpUrl(url) ? url : undefined };
+      m.react = { target: reply, emoji, url: isMediaUrl(url) ? url : undefined };
       return m;
     }
     if (reply) m.replyTo = reply;
@@ -482,8 +484,12 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     }
     return m;
   }
-  // NIP-04（旧形式）は受信だけ。署名を確かめてから復号する（偽の「自分が送った DM」を出さないように）
-  if (!(await verified(event))) return null;
+  // NIP-04（旧形式）は受信だけ。署名を確かめてから復号する（偽の「自分が送った DM」を出さないように）。
+  // 偽物は「処理済み」にしない（null を返すと処理済みと記録し、署名だけ壊した写しが先に届くと本物をずっと読まなかった）
+  if (!(await verified(event))) {
+    ndk.reportInvalidSignature(event, event.relay);
+    throw new ForgedEnvelopeError();
+  }
   const peer = event.pubkey === owner ? event.tagValue("p") : event.pubkey;
   if (!peer) return null;
   const content = await signer.decrypt(ndk.getUser({ pubkey: peer }), event.content, "nip04");
@@ -552,8 +558,12 @@ async function drain(owner: string) {
           processed.add(event.id);
           continue;
         }
-        // 署名の正しくない封筒：何も残さずに飛ばす（同じ id の本物が届いたら、それは読む）
-        if (e instanceof ForgedEnvelopeError) continue;
+        // 署名の正しくない封筒：何も残さずに飛ばす（同じ id の本物が届いたら、それは読む。onEventDup の写しも）
+        if (e instanceof ForgedEnvelopeError) {
+          forgedIds.add(event.id);
+          if (forgedIds.size > 500) forgedIds.delete(forgedIds.values().next().value as string);
+          continue;
+        }
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
         failed.add(event.id);
         // 署名アプリが返事をしない・Face ID などを断ったなら、残りも同じなので 1 件ずつ頼まずにまとめて後回しにする
@@ -869,6 +879,12 @@ function subscribeDms(owner: string) {
     skipValidation: true,
     dontSaveToCache: true,
     onEvent: (e: NDKEvent) => enqueue(owner, e),
+    // 先に届いた写しが偽物だった id だけ、署名の違う写しを読む（NDK は同じ id の 2 つ目からをここにしか渡さない）
+    onEventDup: (raw: NDKEvent | NostrEvent, relay?: NDKRelay) => {
+      if (!raw.id || !raw.sig || !forgedIds.has(raw.id) || isForged(raw.id, raw.sig)) return;
+      forgedIds.delete(raw.id);
+      enqueue(owner, copyOf(raw, relay));
+    },
   };
   const giftWraps = { kinds: [NDKKind.GiftWrap], "#p": [owner], limit: 500 };
   // 自分の DM 用リレーのうち、リレーごとの購読（subscribeInbox）で読んでいるもの。ふだんのリレーの購読はそこへ送らない
@@ -1754,11 +1770,13 @@ export async function reactDm(conv: string, target: DmMessage, emoji: string, em
 /** 予約しておく DM。封筒は作って署名まで済ませてある（送るときに署名アプリ・Touch ID を待たない） */
 export type PreparedDm = { message: DmMessage; wraps: { to: string; event: NostrEvent }[] };
 
-/** at（unix 秒）に送る DM を、いま包んでおく。中身の時刻は at になる */
-export async function prepareScheduledDm(conv: string, text: string, at: number, extraTags: string[][] = [], extra: DmExtra = {}): Promise<PreparedDm> {
-  const owner = useDmStore.getState().owner;
+/** at（unix 秒）に送る DM を、いま包んでおく。中身の時刻は at になる。owner は予約するアカウント */
+export async function prepareScheduledDm(owner: string, conv: string, text: string, at: number, extraTags: string[][] = [], extra: DmExtra = {}): Promise<PreparedDm> {
   const signer = ndk.signer;
-  if (!owner || !signer) throw new Error("署名方式でログインすると使えます");
+  if (!useDmStore.getState().owner || !signer) throw new Error("署名方式でログインすると使えます");
+  // 予約するアカウントと、いまの署名者・読み込んでいる DM のアカウントが同じときだけ封をする（deliver と同じ。
+  // 切り替えの途中に、前のアカウントの会話を別の鍵で封をして、予約の一覧には前のアカウントのものとして置かないように）
+  if (useDmStore.getState().owner !== owner || (await withSignerTimeout(signer.user())).pubkey !== owner) throw new AccountChangedError();
   await assertNip44(signer);
   const members = membersOf(conv);
   if (members.length === 0) throw new Error("宛先がわかりません");

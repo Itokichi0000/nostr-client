@@ -271,9 +271,47 @@ function recheckCachedProfiles(cache: Internals, ndk: NDK) {
 export type ForgetForged = { forgetForged?: (event: NDKEvent) => void };
 
 /** NDK Mobile の SQLite キャッシュ。起動直後から前回のタイムラインやプロフィールを表示できる */
+/** NDK Mobile が起動のときに読む、保存してある全部のイベントの id と時刻 */
+const WARM_SQL = "SELECT id, created_at FROM events";
+/**
+ * 代わりに読むもの：置き換え型だけ（kind 0・3、10000〜19999、30000〜39999。同じ座標の古い版で新しい版を上書きしないように、
+ * 時刻を比べる要るもの）。ふつうの投稿・反応は、同じものを書き直さないだけなので、書くときに重なりを無視する（INSERT OR IGNORE）
+ */
+const WARM_REPLACEABLE_SQL =
+  "SELECT id, created_at FROM events WHERE kind IN (0, 3) OR (kind BETWEEN 10000 AND 19999) OR (kind BETWEEN 30000 AND 39999)";
+
+/**
+ * 起動のときの読み込みを軽くする（2026-11-03、iPhone で開いてすぐ固まる）。NDK Mobile は端末のキャッシュを開くとき、
+ * 保存してある全部のイベント（何万行）の id と時刻を、JS のスレッドで同期に読んで覚えていた（最初の画面が出る前）。
+ * 置き換え型の分だけを読み、ほかは書くときに重なりを無視する
+ */
+function lightInitialize(cache: Internals & { initialize: () => void }) {
+  const db = cache.db;
+  if (typeof db?.getAllSync !== "function") return cache.initialize();
+  const getAll = db.getAllSync;
+  db.getAllSync = ((sql: string, ...rest: unknown[]) =>
+    (getAll as (s: string, ...r: unknown[]) => unknown[]).call(db, sql === WARM_SQL ? WARM_REPLACEABLE_SQL : sql, ...rest)) as CacheDb["getAllSync"];
+  try {
+    cache.initialize();
+  } finally {
+    db.getAllSync = getAll;
+  }
+  if (typeof cache.bufferWrite !== "function") return;
+  const bufferWrite = cache.bufferWrite.bind(cache);
+  cache.bufferWrite = (query, params) =>
+    bufferWrite(
+      query.startsWith("INSERT INTO events ")
+        ? `INSERT OR IGNORE INTO events ${query.slice("INSERT INTO events ".length)}`
+        : query.startsWith("INSERT INTO event_tags ")
+          ? `INSERT OR IGNORE INTO event_tags ${query.slice("INSERT INTO event_tags ".length)}`
+          : query,
+      params,
+    );
+}
+
 export function createCacheAdapter(ndk: NDK) {
   const cache = new NDKCacheAdapterSqlite("sats-os-nostr", ndk);
-  cache.initialize();
+  lightInitialize(cache as unknown as Internals & { initialize: () => void });
   cache.query = boundedQuery(cache);
   // タグで読むための索引。NDK Mobile の移行で event_tags を作り直したときに (tag, value) の索引が消え、
   // タグで読むたびに表を全部なめていた。作るのは裏で（大きなキャッシュでは少しかかる）

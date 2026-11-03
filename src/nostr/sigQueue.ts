@@ -10,6 +10,12 @@ type Job = { raw: NostrEvent; resolve: (ok: boolean) => void; done: boolean };
 
 const SLICE_MS = 8;
 /**
+ * 後回しの列だけが残っているときは、1 回ごとにこれだけ休んでから続ける（画面の描き直し・指の操作に JS のスレッドを渡す）。
+ * iPhone（Hermes）では 1 件 10ms ほどかかり、休まずに続けると、たまった数百件を確かめ終わるまで JS のスレッドが
+ * ほとんど埋まって、スクロール・押した反応が引っかかっていた（2026-11-03）。先に回す列（画面に出すもの）は休まない
+ */
+const BREATHE_MS = 12;
+/**
  * 先に回す列：画面に出す投稿（verifyShown.ts）と、使う前に確かめるもの（verified()）。
  * NDK が届いたものを後回しで確かめる列（queue）より先に回す。iPhone（Hermes）では 1 件 10ms ほどかかり、
  * 後回しの列が何百とたまると、見えている投稿・押したものの確かめが、その後ろで何秒も待っていた
@@ -25,6 +31,7 @@ export const verifyCounters = { verified: 0, ms: 0, reused: 0 };
 export const verifyQueueLength = () => waiting;
 
 function pump() {
+  scheduled = false;
   const start = Date.now();
   while ((urgent.length > 0 || queue.length > 0) && Date.now() - start < SLICE_MS) {
     const job = (urgent.length > 0 ? urgent : queue).shift()!;
@@ -42,14 +49,23 @@ function pump() {
     verifyCounters.ms += performance.now() - t0;
     job.resolve(ok);
   }
-  if (urgent.length > 0 || queue.length > 0) setTimeout(pump, 0);
-  else scheduled = false;
+  if (urgent.length > 0) schedule();
+  else if (queue.length > 0) schedule(BREATHE_MS);
 }
 
-function schedule() {
-  if (scheduled) return;
+/** 次に回す時刻。休んでいるあいだに先に回すものが来たら、休みを切り上げる */
+let timer: ReturnType<typeof setTimeout> | null = null;
+let timerAt = 0;
+function schedule(delay = 0) {
+  const at = Date.now() + delay;
+  if (scheduled && timerAt <= at) return;
+  if (timer) clearTimeout(timer);
   scheduled = true;
-  setTimeout(pump, 0);
+  timerAt = at;
+  timer = setTimeout(() => {
+    timer = null;
+    pump();
+  }, delay);
 }
 
 /**
@@ -117,7 +133,8 @@ export function verifyInSlices(event: NDKEvent, soon = false): Promise<boolean> 
     jobs.set(key, j);
     waiting += 1;
     (soon ? urgent : queue).push(j);
-    schedule();
+    // 後回しのものは、ほかに回す予定がなければ少し休んでから（届いたその場で確かめ始めない）
+    schedule(soon ? 0 : BREATHE_MS);
   }).then((ok) => {
     inflight.delete(key);
     jobs.delete(key);
@@ -151,14 +168,14 @@ export function setOnGenuine(fn: (id: string) => void) {
  * このイベントを信じてよいか（署名が本物か）。NDK は確かめを後回しにして先に画面へ渡すので、
  * フォロー一覧・ミュート一覧の土台にする前や、DM を復号する前には、これで確かめてから使う
  */
-export async function verified(event: NDKEvent): Promise<boolean> {
+export async function verified(event: NDKEvent, soon = true): Promise<boolean> {
   if (!event.id || !event.sig || isForged(event.id, event.sig)) return false;
   const raw = event.rawEvent() as NostrEvent;
   // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる
   if (!sameContent(raw)) return false;
   if (event.signatureVerified === true) return true;
-  // 使う前の確かめは、NDK が後回しで確かめている列より先に回す
-  const ok = await verifyInSlices(event, true);
+  // 使う前の確かめは、NDK が後回しで確かめている列より先に回す（soon が false：急がないもの。後回しの列で確かめる）
+  const ok = await verifyInSlices(event, soon);
   if (!ok) markForged(event.id, event.sig);
   return ok;
 }

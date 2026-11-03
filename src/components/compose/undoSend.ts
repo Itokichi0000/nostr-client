@@ -40,7 +40,7 @@ export type Reopen = { draft: string; reply?: string; quote?: string; community?
 
 export function sendWithUndo(
   event: NDKEvent,
-  opts: { replyTo?: NDKEvent; waiting: string; done: string; draftKey: string; reopen: Reopen },
+  opts: { replyTo?: NDKEvent; waiting: string; done: string; draftKey: string; draftOwner?: string; reopen: Reopen },
 ) {
   const fire = () => {
     if (!pending.has(event.id)) return;
@@ -48,7 +48,7 @@ export function sendWithUndo(
     dismissToast(entry.toastId);
     publishSigned(event, opts.replyTo)
       .then(() => {
-        removeDraft(opts.draftKey);
+        removeDraft(opts.draftKey, opts.draftOwner);
         feedback.sent();
         toast(opts.done);
       })

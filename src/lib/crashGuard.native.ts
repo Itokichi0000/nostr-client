@@ -83,7 +83,8 @@ if (utils && !__DEV__) {
     // 落とさない。記録だけして続ける（開発のビルドでは、いままでどおり赤い画面で知らせる）
     try {
       recordError(error);
-      console.warn("[noroshi] 捕まえていない例外", error);
+      // 端末のログ（Xcode・adb logcat で読める）にも、秘密を伏せた文だけを出す
+      console.warn("[noroshi] 捕まえていない例外", redactSecrets(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 400));
     } catch {
       // 記録で失敗しても落とさない
     }

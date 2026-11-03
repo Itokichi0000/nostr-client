@@ -152,6 +152,12 @@ async function main() {
       sign(p, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: p.name, about: "アウトボックスの確認" }) }),
       sign(p, { kind: 10002, created_at: now() - 3600, tags: p.write.map((r) => ["r", r]) }),
     ];
+    // 公開リレーと同じく、フォローの人もそれぞれフォロー一覧（kind 3）を持つ（1 つ 20〜30KB。250 人をフォロー）。
+    // NDK はリレー一覧を探すとき kind 3 も一緒に取りに行くので、これがないと公開リレーでの重さが見えない（SOAK_NO_CONTACTS=1 で出さない）
+    if (p !== me && !process.env.SOAK_NO_CONTACTS) {
+      const tags = Array.from({ length: 250 }, (_, k) => ["p", people[(k * 7 + p.name.length) % FOLLOWS]?.pk ?? me.pk, "wss://relay.example.com", ""]);
+      meta.push(sign(p, { kind: 3, created_at: now() - 7200, tags, content: "" }));
+    }
     for (const e of meta) sendTo([INDEX, ...live(p.write)], e);
   }
   sendTo([INDEX], sign(me, { kind: 3, created_at: now() - 3600, tags: people.map((p) => ["p", p.pk]) }));
@@ -206,6 +212,9 @@ async function main() {
         if (c) window.__causes.push(String(c?.stack ?? c).slice(0, 1500));
       });
       window.__long = 0;
+      // SOAK_STEPS=1：操作ごとの描き直しの数（countRender）を見る
+      window.__noroshiRenderTally = {};
+      window.__noroshiRenderKeys = {};
       try {
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) window.__long += e.duration;
@@ -230,9 +239,25 @@ async function main() {
   cdp.on("Network.webSocketCreated", () => (opened += 1));
   await cdp.send("Network.enable");
 
+  // --profile-start=ファイル：開いてから 45 秒（SOAK_PROFILE_SECS で変えられる）の CPU の使い方を書き出す
+  // （起動直後に固まる重さを見る。--profile は最後の 1 分。2 つは一緒に使わない）
+  const PROFILE_START = process.argv.find((a) => a.startsWith("--profile-start="))?.slice(16);
+  if (PROFILE_START) {
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
+    await cdp.send("Profiler.start");
+  }
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 30_000 });
+  if (PROFILE_START) {
+    const secs = Number(process.env.SOAK_PROFILE_SECS) || 45;
+    void sleep(secs * 1000).then(async () => {
+      const { profile } = await cdp.send("Profiler.stop");
+      fs.writeFileSync(PROFILE_START, JSON.stringify(profile));
+      log(`  開いてから ${secs} 秒の CPU の使い方を ${PROFILE_START} に書き出しました`);
+    });
+  }
 
   // ─── 届き続けるもの ───
   let tick = 0;
@@ -275,9 +300,22 @@ async function main() {
   let step = 0;
   /** SOAK_POST：投稿にかかった時間 */
   const posts = [];
+  const actorStart = Date.now();
   const actor = (async () => {
     while (!stopped && !IDLE) {
       step += 1;
+      // SOAK_STEPS=1：どの操作で行がまとめて描き直されたか（行の描き直しが 150 を超えた操作を書き出す）
+      const snap = async () =>
+        page
+          .evaluate(() => {
+            const ids = window.__noroshiRenderKeys?.NoteRow;
+            const distinct = ids?.size ?? 0;
+            if (ids) ids.clear();
+            return { rows: window.__noroshiRenderTally?.NoteRow ?? 0, distinct, dom: document.getElementsByTagName("*").length, url: location.pathname };
+          })
+          .catch(() => null);
+      const before = process.env.SOAK_STEPS ? await snap() : null;
+      const stepAt = Date.now();
       try {
         if (step % 4 === 1) {
           await tab(/^ホーム/);
@@ -321,14 +359,32 @@ async function main() {
           await tab(/^ホーム/);
           await sleep(3800);
         } else {
+          const part = async (label, a) => {
+            const b = await snap();
+            if (a && b && b.rows - a.rows > 50) log(`      ${label}：行の描き直し ${b.rows - a.rows}（違う行 ${b.distinct}）・部品 ${a.dom} → ${b.dom}（${b.url}）`);
+            return b;
+          };
+          let at = before;
           await tab(/^ホーム/);
           await sleep(800);
+          if (before) at = await part("ホームに戻る", at);
           await page.getByText(/^投稿 \d+/).filter({ visible: true }).first().click({ timeout: 3000 }).catch(() => {});
           await sleep(3000);
+          if (before) at = await part("投稿を開く", at);
           await page.keyboard.press("Escape").catch(() => {});
+          if (before) {
+            await sleep(1500);
+            await part("投稿から戻る", at);
+          }
         }
       } catch {
         // 押せなかったら次へ
+      }
+      if (before) {
+        const after = await snap();
+        const kind = ["", "ホームをスクロール", "通知", "DM", process.env.SOAK_POST ? "投稿" : process.env.SOAK_NO_THREAD ? "ホーム" : "投稿を開いて戻る"][((step - 1) % 4) + 1];
+        if (after && after.rows - before.rows > 150)
+          log(`  [${Math.round((stepAt - actorStart) / 1000)}s] ${kind}：行の描き直し ${after.rows - before.rows}・部品 ${before.dom} → ${after.dom}（${before.url} → ${after.url}）・${Date.now() - stepAt}ms`);
       }
       await sleep(1500);
     }

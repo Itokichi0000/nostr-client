@@ -3,6 +3,7 @@
 import { create } from "zustand";
 
 import { kv } from "@/lib/kv";
+import { findSecret } from "@/lib/secretText";
 
 type ConvPrefs = {
   owner: string | null;
@@ -177,7 +178,8 @@ export function saveDraft(conv: string, text: string) {
   const key = draftKey(owner, conv);
   if (text.trim()) {
     const kept = text.slice(0, 10_000);
-    kv.setItem(key, kept);
+    // 秘密鍵（nsec1…）が入った文は端末に書かない（前に書いた版を残す）。開いているあいだの写しだけ替える
+    if (!findSecret(kept)) kv.setItem(key, kept);
     keepDraft(key, kept);
   } else {
     kv.removeItem(key);

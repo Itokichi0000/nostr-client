@@ -2,7 +2,15 @@
 import "./lruFix";
 import "./eventIdFix";
 
-import NDK, { NDKSubscription, normalizeRelayUrl, type NDKEvent, type NDKFilter, type NDKRelay } from "@nostr-dev-kit/ndk";
+import NDK, {
+  NDKSubscription,
+  NDKSubscriptionCacheUsage,
+  normalizeRelayUrl,
+  type NDKEvent,
+  type NDKFilter,
+  type NDKRelay,
+  type NDKSubscriptionOptions,
+} from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
@@ -114,6 +122,8 @@ function createNdk(): NDK {
     if (seen.size >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
   keepLiveTemporaryRelays(ndk);
+  guardFilters(ndk);
+  lightRelayListFetch(ndk);
   batchOutboxRefresh(ndk);
   skipDeadOutboxRelays(ndk);
   pruneFirstSeen(ndk);
@@ -250,6 +260,145 @@ function coverAuthors(ndk: NDK, people: Set<string>, data: OutboxData) {
       relayFilters.set(url, [...prev, ...filters]);
       relay.subscribe(sub, filters);
     }
+  }
+}
+
+const isHexId = (v: unknown) => typeof v === "string" && /^[0-9a-f]{64}$/i.test(v);
+/** どのイベントにも当たらない条件（リレーはすぐ EOSE を返す） */
+const NO_MATCH: NDKFilter = { ids: ["0".repeat(64)], limit: 1 };
+
+/**
+ * 購読の条件から、NDK が受け付けない値を落とす（ids・authors・#e・#p の 64 桁の 16 進数でないもの、0〜65535 でない kind、文字でないタグの値）。
+ * 値があったのに全部落ちた条件は、何にも当たらない条件にする（NDK の "fix" のように条件ごと消すと、何でも読む条件になる）
+ */
+export function cleanFilters(filters: NDKFilter[]): NDKFilter[] {
+  const out: NDKFilter[] = [];
+  for (const f of filters) {
+    const next: Record<string, unknown> = { ...f };
+    let empty = false;
+    for (const [key, value] of Object.entries(f)) {
+      if (!Array.isArray(value)) continue;
+      let kept: unknown[];
+      const list = value as unknown[];
+      if (key === "ids" || key === "authors" || key === "#e" || key === "#p") kept = list.filter(isHexId);
+      else if (key === "kinds") kept = list.filter((k) => typeof k === "number" && Number.isInteger(k) && k >= 0 && k <= 65535);
+      else if (key.startsWith("#") && key.length === 2) kept = list.filter((v) => typeof v === "string");
+      else continue;
+      if (value.length > 0 && kept.length === 0) empty = true;
+      next[key] = kept;
+    }
+    if (!empty) out.push(next as NDKFilter);
+  }
+  return out.length > 0 ? out : [NO_MATCH];
+}
+
+/**
+ * NDK は購読の条件に受け付けない値があると、購読を作るところで投げる（filterValidationMode "validate"）。
+ * 他人が書いたタグ（返信の root の e タグ・リポストの e タグ・p タグなど）がそのまま条件に入ると、描いている途中・effect の中で
+ * 投げてアプリ全体がエラーの画面になり、タイマーの中ではまとめて読んでいたプロフィールなどが、そのあいだずっと読めなくなっていた
+ * （2026-11-03 の点検）。投げたときだけ、受け付けない値を落として作り直す（ふだんは何もしない）
+ */
+function guardFilters(ndk: NDK) {
+  const original = ndk.subscribe.bind(ndk);
+  ndk.subscribe = ((filters: NDKFilter | NDKFilter[], ...rest: unknown[]) => {
+    try {
+      return original(filters, ...(rest as [never]));
+    } catch (e) {
+      if (!String((e as Error)?.message ?? e).startsWith("Invalid filter")) throw e;
+      return original(cleanFilters(Array.isArray(filters) ? filters : [filters]), ...(rest as [never]));
+    }
+  }) as typeof ndk.subscribe;
+}
+
+/** NDK がフォローの人のリレー一覧を探すときの購読の名前（getRelayListForUsers） */
+const RELAY_LIST_SUB_ID = "ndk-relay-list-fetch";
+
+/**
+ * NDK がフォローの人・見かけた人のリレー一覧を探す購読（{ kinds: [3, 10002], authors }）を軽くする（2026-11-03、iPhone で固まる）。
+ * - kind 3（フォロー一覧）は取らない。kind 10002 のない人のための古い形の代わりにしか使わないのに、1 つ 20〜50KB あり、
+ *   フォロー 300 人で数 MB を受け取って、iPhone（Hermes）では id の計算と署名の確かめだけで 1 つ 30ms ほど、合わせて 10 秒近く
+ *   JS のスレッドが埋まっていた（起動のたび・30 分ごと・知らない人のプロフィールを読むたび）
+ * - 署名を確かめない。NDK は確かめ終わる前に一覧を使う（asyncSigVerification）ので、確かめても後から気づくだけだった。
+ *   使うのは読みに行くリレーを選ぶことだけ（そこから届く投稿は、出すときに確かめる）。確かめていないので端末のキャッシュにも入れない
+ * - 端末のキャッシュの「いちばん新しい一覧の時刻より後だけ」をリレーに聞く（addSinceFromCache）のをやめる。
+ *   1 人でも新しい一覧を持っていると、キャッシュにない人の一覧はリレーに聞かれず、その人の書き込みリレーがわからなかった。
+ *   キャッシュとリレーの両方から読む（NDK はいちばん新しいものを使う）
+ */
+function lightRelayListFetch(ndk: NDK) {
+  const original = ndk.subscribe.bind(ndk);
+  ndk.subscribe = ((filters: NDKFilter | NDKFilter[], opts?: NDKSubscriptionOptions, ...rest: unknown[]) => {
+    if (opts?.subId !== RELAY_LIST_SUB_ID) return original(filters, opts, ...(rest as [never]));
+    const list = (Array.isArray(filters) ? filters : [filters]).map((f) =>
+      f.kinds?.includes(10002) ? { ...f, kinds: f.kinds.filter((k) => k !== 3) } : f,
+    );
+    const light: NDKSubscriptionOptions = {
+      ...opts,
+      addSinceFromCache: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      skipVerification: true,
+      dontSaveToCache: true,
+    };
+    const handlers = rest[0] as { onEvent?: (e: NDKEvent) => void; onEose?: (s: NDKSubscription) => void } | undefined;
+    if (!handlers || typeof handlers !== "object" || typeof handlers.onEose !== "function") return original(list, light, ...(rest as [never]));
+    // NDK は 1 秒（つないでいる途中なら 4 秒）で返事を待つのをやめ、それまでに届いた一覧も捨てる（EOSE のときにしか使わない）。
+    // 公開リレー・携帯の回線では間に合わないことが多く、そのまま 30 分、その人たちの書き込みリレーがわからなかった。
+    // 遅れて届いた一覧は、まだ書き込みリレーがわからない人にだけ、ここで入れる
+    const newest = new Map<string, NDKEvent>();
+    const wrapped = {
+      ...handlers,
+      onEvent: (e: NDKEvent) => {
+        if (e.kind === 10002) {
+          const prev = newest.get(e.pubkey);
+          if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) newest.set(e.pubkey, e);
+        }
+        handlers.onEvent?.(e);
+      },
+      onEose: (sub: NDKSubscription) => {
+        handlers.onEose?.(sub);
+        try {
+          fillLateRelayLists(ndk, newest);
+        } catch (err) {
+          console.warn("[noroshi] 遅れて届いたリレー一覧を入れられませんでした", err);
+        }
+      },
+    };
+    return original(list, light, wrapped as never, ...(rest.slice(1) as [never]));
+  }) as typeof ndk.subscribe;
+}
+
+type TrackedItem = { readRelays?: Set<string>; writeRelays?: Set<string> };
+/** 書き込みリレーも読み込みリレーもわかっていない人に、届いた一覧を入れて、購読の送り先を計算し直してもらう */
+function fillLateRelayLists(ndk: NDK, lists: Map<string, NDKEvent>) {
+  const tracker = (ndk as unknown as { outboxTracker?: { data?: { get?: (k: string) => TrackedItem | undefined }; emit?: (e: string, k: string, item: unknown) => void } })
+    .outboxTracker;
+  const data = tracker?.data;
+  if (!tracker || typeof data?.get !== "function" || typeof tracker.emit !== "function") return;
+  const allowed = (u: string) => !ndk.relayConnectionFilter || ndk.relayConnectionFilter(u);
+  const norm = (urls: string[]) => {
+    const out = new Set<string>();
+    for (const u of urls) {
+      try {
+        const n = normalizeRelayUrl(u);
+        if (allowed(n)) out.add(n);
+      } catch {
+        // 読めない URL は使わない
+      }
+    }
+    return out;
+  };
+  for (const [pk, event] of lists) {
+    const item = data.get(pk);
+    if (!item || (item.writeRelays?.size ?? 0) > 0 || (item.readRelays?.size ?? 0) > 0) continue;
+    const read: string[] = [];
+    const write: string[] = [];
+    for (const t of event.tags) {
+      if (t[0] !== "r" || typeof t[1] !== "string") continue;
+      if (t[2] !== "write") read.push(t[1]);
+      if (t[2] !== "read") write.push(t[1]);
+    }
+    item.readRelays = norm(read.slice(0, 20));
+    item.writeRelays = norm(write.slice(0, 20));
+    if (item.writeRelays.size > 0 || item.readRelays.size > 0) tracker.emit("user:relay-list-updated", pk, item);
   }
 }
 

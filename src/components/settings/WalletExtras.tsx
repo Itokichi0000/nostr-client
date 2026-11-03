@@ -36,7 +36,8 @@ export function WalletPairButton() {
       iconColor="#f7931a"
       bold
       label={busy ? "開いています…" : "ウォレットのアプリでつなぐ"}
-      hint="Alby Go・Primal などが開き、つなぐと戻ってきます。または下に接続文字列を貼り付けます"
+      // 接続文字列は satsosnostr:// で戻ってくる。同じ名前を名乗るほかのアプリに横取りされることがあるので、上限を小さく（2026-11-03 の点検）
+      hint="Alby Go・Primal などが開きます。ウォレットの側で、使える金額の上限（予算）を小さめに決めてください"
       disabled={busy}
       onPress={() => void pair()}
     />

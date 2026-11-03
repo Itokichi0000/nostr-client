@@ -18,6 +18,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, pubkeyFromInput } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { createPeopleList, MAX_LIST_TITLE, useMyPeopleLists, type PeopleList } from "@/nostr/peopleLists";
@@ -60,6 +61,8 @@ export default function PeopleListsScreen() {
 
   const create = async () => {
     if (!canSign) return explainReadonly();
+    // リストの名前は公開される（秘密鍵が入っていたら作らない）
+    if (stopIfSecret(title)) return;
     if (!title.trim()) {
       feedback.error();
       toast("リストの名前を入れてください", "error");
@@ -102,10 +105,12 @@ export default function PeopleListsScreen() {
                 <View className="flex-1">
                   <TextField
                     value={title}
-                    onChangeText={setTitle}
+                    // 字数で切る前に秘密鍵を見る（入力欄の maxLength で切られると、秘密鍵の形でなくなり見つけられない）
+                    onChangeText={(t) => {
+                      if (!stopIfSecret(t)) setTitle([...t].slice(0, MAX_LIST_TITLE).join(""));
+                    }}
                     placeholder="新しいリストの名前（例：絵描きさん）"
                     accessibilityLabel="新しいリストの名前"
-                    maxLength={MAX_LIST_TITLE}
                     returnKeyType="done"
                     onSubmitEditing={() => void create()}
                   />

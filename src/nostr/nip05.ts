@@ -3,9 +3,9 @@
 // 同じ組み合わせは 1 回だけ、同時に 3 つまで確かめる。家の中・このパソコンを指す名前には問い合わせない
 import { useEffect, useState } from "react";
 
+import { kv } from "@/lib/kv";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
-import { ndk } from "./ndk";
 
 /** NIP-05 の返事（nostr.json）を読む大きさの上限 */
 const NIP05_MAX_BYTES = 64 * 1024;
@@ -44,6 +44,69 @@ export async function lookupNip05(address: string): Promise<Nip05Answer | null> 
 
 /** 確かめた結果（true：本人・false：違う・null：確かめられない） */
 const results = new Map<string, boolean | null>();
+
+/**
+ * 確かめた結果を端末に覚える（起動のたびに、見えた人全員の nostr.json を問い合わせ直さない）。
+ * 前は NDK の確かめ（validateNip05）が端末のキャッシュに覚えていたが、時間・大きさの上限がなく、転送も受けていたので、
+ * 相手のサーバーが巨大な返事・返事をしないことで画面を止められた（2026-11-03）。いまは lookupNip05 だけを使う
+ */
+const STORE_KEY = "noroshi.nip05.v1";
+/** 本人と確かめたものは 3 日、違う・確かめられないものは 6 時間で問い合わせ直す */
+const KEEP_OK_SEC = 3 * 86400;
+const KEEP_NG_SEC = 6 * 3600;
+const MAX_STORED = 1500;
+type Stored = Record<string, [ok: 0 | 1 | 2, at: number]>;
+let stored: Stored | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function load(): Stored {
+  if (stored) return stored;
+  stored = {};
+  try {
+    const parsed: unknown = JSON.parse(kv.getItem(STORE_KEY) ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const now = nowSec();
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!Array.isArray(v) || v.length !== 2 || ![0, 1, 2].includes(v[0] as number) || typeof v[1] !== "number") continue;
+        if (now - v[1] > (v[0] === 1 ? KEEP_OK_SEC : KEEP_NG_SEC)) continue;
+        stored[k] = [v[0] as 0 | 1 | 2, v[1]];
+        results.set(k, v[0] === 1 ? true : v[0] === 0 ? false : null);
+      }
+    }
+  } catch {
+    // 読めなければ覚えていないものとして、また確かめる
+  }
+  return stored;
+}
+
+function remember(key: string, ok: boolean | null) {
+  const map = load();
+  delete map[key];
+  map[key] = [ok === true ? 1 : ok === false ? 0 : 2, nowSec()];
+  const keys = Object.keys(map);
+  for (let i = 0; i < keys.length - MAX_STORED; i++) delete map[keys[i]];
+  // 続けて確かめ終わるので、まとめて書く（端末の保存は同期で重い）
+  saveTimer ??= setTimeout(() => {
+    saveTimer = null;
+    try {
+      kv.setItem(STORE_KEY, JSON.stringify(stored ?? {}));
+    } catch {
+      // 書けなくても、このあいだは覚えている
+    }
+  }, 5_000);
+}
+
+/** ログアウトなどで、覚えた結果を消す */
+export function forgetNip05Results() {
+  stored = {};
+  results.clear();
+  try {
+    kv.removeItem(STORE_KEY);
+  } catch {
+    // 消せなくても、期限が来れば使わない
+  }
+}
 const listeners = new Map<string, Set<() => void>>();
 const waiting: string[] = [];
 let running = 0;
@@ -65,12 +128,13 @@ function pump() {
     const pubkey = key.slice(0, at);
     const nip05 = key.slice(at + 1);
     running += 1;
-    ndk
-      .getUser({ pubkey })
-      .validateNip05(nip05)
+    // 自分で読む（https の公開の場所・転送なし・10 秒・64KB まで）。NDK の validateNip05 は上限のない fetch で読む
+    lookupNip05(nip05)
+      .then((answer) => (answer ? answer.pubkey === pubkey.toLowerCase() : null))
       .catch(() => null)
       .then((ok) => {
         results.set(key, ok);
+        remember(key, ok);
         if (results.size > MAX_RESULTS) results.delete(results.keys().next().value!);
         for (const fn of [...(listeners.get(key) ?? [])]) fn();
       })
@@ -86,6 +150,7 @@ export function useNip05(pubkey: string, nip05: string | undefined): boolean | n
   const trimmed = nip05?.trim() || undefined;
   const key = trimmed ? keyOf(pubkey, trimmed) : "";
   const [, setTick] = useState(0);
+  load();
   useEffect(() => {
     if (!trimmed || results.has(key) || !checkable(trimmed)) return;
     const fn = () => setTick((t) => t + 1);

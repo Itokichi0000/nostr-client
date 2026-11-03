@@ -11,7 +11,8 @@ import {
 } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
-import { isHttpUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { isHex64 } from "@/lib/nip19Safe";
 import { idMatchesContent } from "./eventIdFix";
 import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
@@ -35,9 +36,9 @@ export type NoteStats = {
   mine: Record<string, { id?: string; content: string }>;
   /** リアクションの中身ごとの数（+ は ♥ として数える） */
   emojis: Record<string, number>;
-  /** カスタム絵文字のリアクション（:shortcode:）の画像 */
+  /** カスタム絵文字のリアクション（:shortcode:）の画像（署名を確かめたリアクション・自分のものから。読むときは Object.hasOwn で） */
   emojiUrls: Record<string, string>;
-  /** リアクションの中身ごとの、押した人（自分のほか、先に届いた 4 人まで）。「押した人の顔」の表示に使う */
+  /** リアクションの中身ごとの、押した人（自分のほか、署名を確かめた 4 人まで）。「押した人の顔」の表示に使う */
   emojiBy: Record<string, string[]>;
 };
 
@@ -78,7 +79,7 @@ export function reactionLabel(content: string): string {
  * 数えるところ・相乗りの受け手が投げないように）
  */
 function wellFormed(e: NDKEvent): boolean {
-  if (typeof e.kind !== "number" || typeof e.content !== "string" || typeof e.pubkey !== "string" || !Array.isArray(e.tags)) return false;
+  if (typeof e.kind !== "number" || typeof e.content !== "string" || !isHex64(e.pubkey) || !Array.isArray(e.tags)) return false;
   for (const t of e.tags) if (!Array.isArray(t)) return false;
   return true;
 }
@@ -168,6 +169,9 @@ function forget(drop: string[]) {
     optimisticZaps.delete(id);
     askedAt.delete(id);
     authorOf.delete(id);
+    dropCandidates(id);
+    checks.delete(id);
+    wanted.delete(id);
   }
   if (pending) for (const id of drop) delete pending[id];
   useStatsStore.setState((st) => {
@@ -206,6 +210,11 @@ export function resetStats() {
   optimisticZaps.clear();
   askedAt.clear();
   authorOf.clear();
+  candidates.clear();
+  candidateCount = 0;
+  checks.clear();
+  wanted.clear();
+  pumping.clear();
   stopAllStatsSubs();
   useStatsStore.setState({ byId: {} });
 }
@@ -250,6 +259,113 @@ function targetIds(event: NDKEvent): string[] {
   return target && watched.has(target[1]) ? [target[1]] : [];
 }
 
+/**
+ * 押した人の顔・カスタム絵文字の画像は、署名を確かめたリアクションからだけ出す（2026-11-03 の点検）。
+ * 数える購読は署名を確かめないので、そのまま使うと、リレーひとつで押していない人の顔・名前（「〇〇 ほか」）を出せ、
+ * :x: の画像をほかの絵に差し替えられた。顔・画像のもとになりそうなリアクションを投稿ごとに少しだけ取っておき、
+ * 画面に出ている投稿（Reactions が wantReactionDetail で知らせる）の分だけ、要る数まで 1 つずつ確かめる
+ * （iPhone では 1 件 10ms ほどかかるので、数えた全部は確かめない）
+ */
+type Candidate = { event: NDKEvent; label: string; url?: string };
+const candidates = new Map<string, Candidate[]>();
+let candidateCount = 0;
+/** 1 つの投稿に取っておく数・全部で取っておく数・1 つの投稿で確かめる回数の上限（偽物をたくさん送られても確かめ続けない） */
+const MAX_CANDIDATES = 16;
+const MAX_ALL_CANDIDATES = 3000;
+const MAX_CHECKS = 24;
+const checks = new Map<string, number>();
+/** 顔・画像がほしい投稿（true なら顔も） */
+const wanted = new Map<string, boolean>();
+/** いま確かめている投稿 */
+const pumping = new Set<string>();
+
+/** このリアクションを確かめると何が足りるか：check（いま確かめる）・keep（顔が要るようになったら）・drop（もう要らない） */
+function needOf(c: Candidate, s: NoteStats, faces: boolean): "check" | "keep" | "drop" {
+  const by = Object.hasOwn(s.emojiBy, c.label) ? s.emojiBy[c.label] : [];
+  const face = by.length < FACES && !by.includes(c.event.pubkey);
+  const image = !!c.url && !Object.hasOwn(s.emojiUrls, c.label);
+  if (image || (face && faces)) return "check";
+  return face ? "keep" : "drop";
+}
+
+/** いまの数（まとめて書く前のものも） */
+const peek = (id: string): NoteStats => pending?.[id] ?? useStatsStore.getState().byId[id] ?? EMPTY;
+
+function keepCandidate(id: string, c: Candidate, cur: NoteStats) {
+  if (needOf(c, cur, true) === "drop" || candidateCount >= MAX_ALL_CANDIDATES || (checks.get(id) ?? 0) >= MAX_CHECKS) return;
+  const list = candidates.get(id) ?? [];
+  if (list.length >= MAX_CANDIDATES || list.some((o) => o.label === c.label && o.event.pubkey === c.event.pubkey)) return;
+  list.push(c);
+  candidates.set(id, list);
+  candidateCount += 1;
+  if (wanted.has(id)) pump(id);
+}
+
+function dropCandidates(id: string) {
+  candidateCount -= candidates.get(id)?.length ?? 0;
+  candidates.delete(id);
+}
+
+/** 取っておいたリアクションを、要るものだけ 1 つずつ確かめて、顔・画像に足す */
+function pump(id: string) {
+  if (pumping.has(id)) return;
+  const gen = generation;
+  pumping.add(id);
+  const next = () => {
+    // 数え直したあとは何もしない（resetStats が pumping を空にした。あとから始めた同じ投稿の確かめを止めない）
+    if (gen !== generation) return;
+    const list = candidates.get(id);
+    if (!watched.has(id) || !list || (checks.get(id) ?? 0) >= MAX_CHECKS) {
+      pumping.delete(id);
+      return;
+    }
+    const s = peek(id);
+    const faces = wanted.get(id) === true;
+    let pick: Candidate | undefined;
+    for (let i = 0; i < list.length; ) {
+      const need = needOf(list[i], s, faces);
+      if (need === "keep") i += 1;
+      else {
+        const [c] = list.splice(i, 1);
+        candidateCount -= 1;
+        if (need === "check") {
+          pick = c;
+          break;
+        }
+      }
+    }
+    if (list.length === 0) candidates.delete(id);
+    if (!pick) {
+      pumping.delete(id);
+      return;
+    }
+    const c = pick;
+    checks.set(id, (checks.get(id) ?? 0) + 1);
+    // 顔・絵文字の画像は少し遅れて出てもよいので、後回しの列で確かめる（画面に出す投稿の確かめを待たせない）
+    void verified(c.event, false).then((ok) => {
+      if (ok && gen === generation && watched.has(id)) {
+        const cur = draft(id);
+        const by = Object.hasOwn(cur.emojiBy, c.label) ? cur.emojiBy[c.label] : [];
+        if (by.length < FACES && !by.includes(c.event.pubkey)) cur.emojiBy[c.label] = [...by, c.event.pubkey];
+        if (c.url && !Object.hasOwn(cur.emojiUrls, c.label)) cur.emojiUrls[c.label] = c.url;
+        scheduleFlush();
+      }
+      next();
+    });
+  };
+  next();
+}
+
+/**
+ * 画面に出ている投稿の、押した人の顔（faces）・カスタム絵文字の画像を確かめて出す（NoteRow の Reactions が呼ぶ）。
+ * 顔を出さない並べ方では、画像の要るものだけを確かめる
+ */
+export function wantReactionDetail(id: string, faces: boolean) {
+  if (!watched.has(id)) return;
+  wanted.set(id, faces || wanted.get(id) === true);
+  pump(id);
+}
+
 function apply(event: NDKEvent, me: string | null) {
   const targets = targetIds(event);
   if (targets.length === 0 || mine.has(event.id)) return;
@@ -278,15 +394,17 @@ function apply(event: NDKEvent, me: string | null) {
           cur.likes += 1;
           const label = reactionLabel(event.content);
           cur.emojis[label] = countOf(cur.emojis, label) + 1;
+          if (label === "__proto__") break;
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
-          if (custom && isHttpUrl(custom[2])) cur.emojiUrls[label] = custom[2];
-          if (event.pubkey !== me && label !== "__proto__") {
-            const by = Object.hasOwn(cur.emojiBy, label) ? cur.emojiBy[label] : [];
-            if (by.length < FACES && !by.includes(event.pubkey)) cur.emojiBy[label] = [...by, event.pubkey];
-          }
-          if (event.pubkey === me && label !== "__proto__") {
+          const url = custom && isMediaUrl(custom[2]) ? custom[2] : undefined;
+          if (event.pubkey === me) {
+            // 自分のものは確かめてから来る（applyOwn・countLive）
+            if (url) cur.emojiUrls[label] = url;
             cur.likedByMe = true;
             cur.mine = { ...cur.mine, [label]: { id: event.id, content: event.content } };
+          } else {
+            // ほかの人のものは、確かめてから顔・画像に使う（keepCandidate → pump）
+            keepCandidate(id, { event, label, url }, cur);
           }
           break;
         }

@@ -21,7 +21,7 @@ import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { holdRelay, releaseRelay, subscribeRole } from "./relayUse";
 import { catchUpSubs } from "./reconnect";
-import { isForged, verified, verifyInSlices } from "./sigQueue";
+import { isForged, verified } from "./sigQueue";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { strangerRule, strangerState, useReports, useShieldPrefs, useStrangerCheck, useStrangerRule } from "./shield";
 import { ndk } from "./ndk";
@@ -230,8 +230,11 @@ function add(event: NDKEvent, owner: string) {
   const wait = { sig: event.sig, others: [] as NDKEvent[] };
   checking.set(event.id, wait);
   // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
-  // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう
-  void verified(event).then((ok) => {
+  // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう。
+  // 急ぐのはまだ読んでいない通知だけ。読んだもの（開いたときに届く昔の通知、数百件）は後回しの列で確かめる
+  // （iPhone では 1 件 10ms ほどかかり、急ぐ列に入れると、画面に出す投稿の確かめが何秒も待たされていた。2026-11-03）
+  const unread = (event.created_at ?? 0) > useAlertsStore.getState().lastSeen;
+  void verified(event, unread).then((ok) => {
     if (checking.get(event.id) === wait) checking.delete(event.id);
     if (!ok) {
       // 署名だけ壊した写しが先に届いても、あとから届く本物を通す
@@ -503,16 +506,35 @@ export function matchWord(content: string, words: string[]): string | undefined 
   return words.find((w) => text.includes(w.toLowerCase()));
 }
 
+/**
+ * 確かめている途中の写し（id と署名の組）。キーワード通知・投稿の通知は、確かめて本物だったときだけ「見た」にする
+ * （先に「見た」にすると、署名だけ壊した写しが先に届いたとき、あとから届く本物が通知に出なかった。10-79 章）
+ */
+const checkingCopies = new Set<string>();
+
+/** 写しを確かめて、本物なら once を 1 回だけ呼ぶ（同じ id の本物が別の署名でもう 1 つ届いても 2 回出さない） */
+function checkOnce(event: NDKEvent, seen: Set<string>, once: () => void) {
+  if (!event.id || !event.sig || seen.has(event.id) || isForged(event.id, event.sig)) return;
+  const key = `${event.id}:${event.sig}`;
+  if (checkingCopies.has(key)) return;
+  checkingCopies.add(key);
+  void verified(event).then((ok) => {
+    checkingCopies.delete(key);
+    if (!ok || seen.has(event.id)) return;
+    seen.add(event.id);
+    once();
+  });
+}
+
 function addKeyword(event: NDKEvent, owner: string, words: string[]) {
   if (event.kind !== NDKKind.Text || event.pubkey === owner || seenEvents.has(event.id)) return;
   // 自分宛て（返信・メンション）は、ふつうの通知の方に出す
   if (event.tags.some((t) => t[0] === "p" && t[1] === owner)) return;
   const word = matchWord(event.content, words);
   if (!word) return;
-  seenEvents.add(event.id);
   // 言葉の購読は数が多いので、当たったものだけを確かめる
-  void verifyInSlices(event).then((ok) => {
-    if (!ok || useAlertsStore.getState().owner !== owner) return;
+  checkOnce(event, seenEvents, () => {
+    if (useAlertsStore.getState().owner !== owner) return;
     remember(event);
     pendingItems.push({
       key: `kw:${event.id}`,
@@ -527,6 +549,9 @@ function addKeyword(event: NDKEvent, owner: string, words: string[]) {
     if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
   });
 }
+
+/** 2 つ目からの写し（NDK は同じ id の 2 つ目を onEventDup にしか渡さない）。先の写しが偽物だったときに、こちらを確かめる */
+const keywordCopy = (owner: string, words: string[]) => (e: NDKEvent | NostrEvent, relay?: NDKRelay) => addKeyword(copyOf(e, relay), owner, words);
 
 /** 言葉が変わったら購読し直す。言葉がなければ止める */
 export function startKeywordAlerts(owner: string, words: string[]) {
@@ -551,6 +576,7 @@ export function startKeywordAlerts(owner: string, words: string[]) {
     // 当たらなかった投稿まで端末に残さない（当たったものは addKeyword で remember する）
     dontSaveToCache: true,
     onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
+    onEventDup: keywordCopy(owner, words),
   };
   // アプリを開いているあいだの新着（開発リレーでは、この 1 日の分もここで拾う）
   keywordLive = subscribeKeywordLive(owner, words, dev ? now - KEYWORD_DAY : now);
@@ -606,6 +632,7 @@ function subscribeKeywordLive(owner: string, words: string[], since: number): ND
       dontSaveToCache: true,
       closeOnEose: false,
       onEvent: (e: NDKEvent) => addKeyword(e, owner, words),
+      onEventDup: keywordCopy(owner, words),
     },
     "local",
   );
@@ -645,10 +672,9 @@ function isReply(event: NDKEvent): boolean {
 
 function addPost(event: NDKEvent, owner: string, people: Set<string>) {
   if (event.kind !== NDKKind.Text || !people.has(event.pubkey) || seenPosts.has(event.id) || isReply(event)) return;
-  seenPosts.add(event.id);
-  // 名前の下に出すので、署名を確かめてから
-  void verifyInSlices(event).then((ok) => {
-    if (!ok || useAlertsStore.getState().owner !== owner) return;
+  // 名前の下に出すので、署名を確かめてから（本物だったときだけ「見た」にする）
+  checkOnce(event, seenPosts, () => {
+    if (useAlertsStore.getState().owner !== owner) return;
     remember(event);
     pendingItems.push({
       key: `post:${event.id}`,
@@ -675,6 +701,7 @@ function subscribePosts(owner: string, people: string[], since: number): NDKSubs
       skipVerification: true,
       dontSaveToCache: true,
       onEvent: (e: NDKEvent) => addPost(e, owner, set),
+      onEventDup: (e: NDKEvent | NostrEvent, relay?: NDKRelay) => addPost(copyOf(e, relay), owner, set),
     },
   );
 }

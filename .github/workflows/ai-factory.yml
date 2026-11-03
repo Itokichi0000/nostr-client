@@ -85,12 +85,16 @@ jobs:
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AIはコード変更を作成しませんでした。Actionsのログをご確認ください。"
             exit 0
           fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
-          git commit -m "AI implementation for issue #$ISSUE_NUMBER"
+          # 前の手順で動いたコード（依存の install スクリプト・eslint の設定など）が置いた git の hooks・設定で、
+          # GH_TOKEN を持つこの手順に入り込ませない（hooks を使わない・fsmonitor を動かさない）。
+          # これだけでは防ぎきれないので、main は GitHub のルール（PR とチェックが必須）で守ること（README 3 章）
+          safe_git() { git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.sshCommand= "$@"; }
+          safe_git config user.name 'github-actions[bot]'
+          safe_git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          safe_git add -A
+          safe_git commit --no-verify -m "AI implementation for issue #$ISSUE_NUMBER"
           gh auth setup-git
-          git push -u origin "$AI_BRANCH"
+          safe_git push --no-verify -u origin "$AI_BRANCH"
           draft="$(python3 -c 'import json,os;print(str(json.load(open(os.environ["REPORT_PATH"]))["draft"]).lower())')"
           pr_args=()
           if [[ "$draft" == "true" ]]; then pr_args+=(--draft); fi

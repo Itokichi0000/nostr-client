@@ -1,6 +1,6 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -225,7 +225,8 @@ export default function FeedScreen() {
     if (feed === "japanese" || plazaJapanese) {
       return {
         filter: { kinds: [NDKKind.Text] },
-        key: plazaJapanese ? "plaza:japanese" : "japanese",
+        // 広場と同じ読み方なので、同じフィードにする（タブを切り替えるたびに、同じ投稿を取り直さない）
+        key: "japanese",
         relays: devMode ? [DEV_RELAY_URL] : JAPANESE_RELAYS,
       };
     }
@@ -255,11 +256,12 @@ export default function FeedScreen() {
           // 写真の投稿（NIP-68）・動画の投稿（NIP-71）・ハイライトと話題のカードも並べる
           filter: { kinds: [NDKKind.Text, NDKKind.Repost, POLL_KIND, ...(MEDIA_KINDS as NDKKind[]), ...FOLLOW_CARD_KINDS], authors: followAuthors },
           // フォローが変わっても同じフィードのまま（読んでいる位置を残して取り直す）
-          key: plaza ? "plaza:follow" : "follow",
+          // 広場（フォロー）とも同じフィード（タブを切り替えるたびに、全員の書き込みリレーへ聞き直さない）
+          key: "follow",
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, highlightsList, articlesList, plaza, plazaJapanese, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
+  }, [feed, highlightsList, articlesList, plazaJapanese, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -299,10 +301,16 @@ export default function FeedScreen() {
   const prevFeed = feedIndex > 0 ? (chips[feedIndex - 1].id as FeedId) : undefined;
   const nextFeed = feedIndex >= 0 && feedIndex < chips.length - 1 ? (chips[feedIndex + 1].id as FeedId) : undefined;
   // 広場には新着をそのまま流す（タイムラインのように、読み進めているあいだ溜めておくことはしない）
+  // 広場のあいだは、ほかの画面・タブを開いたら止める（タイムラインは NoteList が止める）。止めないと、見ていないあいだも
+  // 新着を描き直し、届くたびに反応の数を聞きに行っていた（2026-11-03）
   const { setFrozen } = notes;
-  useEffect(() => {
-    if (plaza) setFrozen(false);
-  }, [plaza, setFrozen]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!plaza) return;
+      setFrozen(false);
+      return () => setFrozen(true);
+    }, [plaza, setFrozen]),
+  );
   const fires = useCampfires(feed === "follow" ? shownEvents : NO_EVENTS);
   // Kemuri（ストーリー）の写真は出さない・置き換え型の動画は新しい版だけ（あるときだけ絞り込む）
   const baseOnly = feed === "japanese" ? onlyJapanese : showReplies || feed === "topic" ? undefined : noReplies;
@@ -397,6 +405,7 @@ export default function FeedScreen() {
             label: plazaJapanese ? "日本語" : "フォロー",
             events: plazaEvents,
             ready: notes.eose || waited,
+            statsByView: notes.statsByView,
           }}
           emptyText={
             plazaJapanese

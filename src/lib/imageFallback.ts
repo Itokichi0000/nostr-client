@@ -28,7 +28,8 @@ function extOf(url: string): string {
 
 /** 試す順の URL（元の URL → fallback → 自分の Blossom サーバー（servers）） */
 export function imageCandidates(url: string, meta: ImageMeta | undefined, servers: string[]): string[] {
-  const out = [url];
+  // 元の URL も他人が書いたもの。https でない（家の中の機械を指す http:// など）ものは読まない
+  const out = isMediaUrl(url) ? [url] : [];
   const add = (u: string) => {
     if (out.length < MAX_CANDIDATES && isMediaUrl(u) && !out.includes(u)) out.push(u);
   };

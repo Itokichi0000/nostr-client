@@ -17,7 +17,7 @@ import { useAccount } from "./account";
 import { checkOtherCopy } from "./genuineCopies";
 import { ndk } from "./ndk";
 import { onReconnect } from "./reconnect";
-import { holdRelay, releaseRelay } from "./relayUse";
+import { holdRelay, readRelaySet, releaseRelay } from "./relayUse";
 import { forgetWatched, watchStats } from "./stats";
 
 const PAGE = 50;
@@ -429,13 +429,17 @@ export function useNoteFeed(
       }
     });
     // リレーは上の effect がつないでおく（作り直しのたびに手放さない）
-    const relaySet = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+    const chosen = urls && urls.length > 0 ? NDKRelaySet.fromRelayUrls(urls, ndk) : undefined;
+    // 書き手を決めない読み（スレッドの返信・タグ・ids など）は、ふだん読むリレーにだけ聞く（10-75 章の決まり）。
+    // relaySet を渡さないと、NDK は「使うと決めたリレー」全部（DM 用リレー・NIP-29・検索リレーなど）に送り、
+    // 読むのに認証が要る DM 用リレーには、投稿を開くたびに断られて送り直していた（2026-11-03）
+    const relaySet = chosen ?? (!f.authors && !f.search ? readRelaySet("general") : undefined);
     const fromChosenRelay = (relay?: NDKRelay) => !relay || !urls || urls.length === 0 || urls.includes(relay.url);
     relaySetRef.current = relaySet;
 
     // 全文検索（NIP-50）は端末のキャッシュでは絞り込めない（search を無視して全部返す）ので、リレーだけに聞く。
     // リレーを決めて読む全体のフィードも、端末のキャッシュ（ほかのリレーで見た投稿）を混ぜない
-    const relayScoped = relaySet && !f.authors && !f.ids;
+    const relayScoped = chosen && !f.authors && !f.ids;
     const cacheUsage =
       f.search || relayScoped ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
     // つながらないリレー・断られたリレーがあると EOSE が来ないので、時間が来たら読み込み中の表示をやめる

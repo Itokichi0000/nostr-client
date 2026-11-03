@@ -1,8 +1,9 @@
 // リンクのプレビュー（OGP）。ページの <meta property="og:…"> を読む。
 // 同じ URL は 1 回だけ取りに行き、結果（取れなかったことも）を覚えておく
 import { desktop } from "./desktop";
+import { onMemoryPressure } from "./memoryTrim";
 import { isPrivateHost } from "./relayUrl";
-import { fetchNoRedirect } from "./safeFetch";
+import { fetchNoRedirect, readTextUpTo } from "./safeFetch";
 import { parseUrl, resolveUrl } from "./urlParts";
 import { NSITE_GATEWAY } from "@/nostr/nsite";
 
@@ -10,6 +11,12 @@ export type LinkPreview = { title?: string; description?: string; image?: string
 
 const cache = new Map<string, Promise<LinkPreview | null>>();
 const MAX_BYTES = 300_000;
+/** 覚えておくページの数（古いものから忘れる。長く使っても増え続けないように） */
+const MAX_CACHED = 500;
+
+onMemoryPressure((level) => {
+  if (level === "hard") cache.clear();
+});
 
 function decodeEntities(s: string): string {
   return s
@@ -109,7 +116,8 @@ async function readHtml(url: string, signal: AbortSignal): Promise<string | null
   const type = res.headers.get("content-type") ?? "";
   if (!res.ok || !type.includes("html")) return null;
   if (Number(res.headers.get("content-length") ?? 0) > MAX_CONTENT_LENGTH) return null;
-  return (await res.text()).slice(0, MAX_BYTES);
+  // 大きさを書かない返事も、先頭の MAX_BYTES だけ読んでやめる（ブラウザ・Mac アプリ。iPhone は 6 秒の時間切れまで）
+  return (await readTextUpTo(res, MAX_BYTES)).text;
 }
 
 async function load(url: string): Promise<LinkPreview | null> {
@@ -143,6 +151,7 @@ export function fetchPreview(url: string): Promise<LinkPreview | null> {
   if (!p) {
     p = load(url);
     cache.set(url, p);
+    if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
   }
   return p;
 }
