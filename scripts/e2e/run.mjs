@@ -10775,14 +10775,14 @@ test("もちもち：前のおすすめ（ぽかぽか）のままの人は新�
   return page;
 });
 
-test("動き：あとから届いた新しい投稿はふわっと浮かび上がって入り、開いたときの投稿は動かさない。プロフィールのアイコンはぽんっと出て、メニューのマス目は順に出る", async () => {
+test("動き：あとから届いた新しい投稿はふわっと浮かび上がって入り、開いたときの投稿は先頭の数件だけ動かす。プロフィールのアイコンはぽんっと出て、メニューのマス目は順に出る", async () => {
   const me = user("e2e-enter-me");
   const o = user("e2e-enter-other");
   await profile(o);
   await contacts(me, [o]);
-  await note(o, "はじめからある投稿", 60);
+  for (let i = 0; i < 6; i++) await note(o, `はじめからある投稿 ${i}`, 60 + i * 60);
   const page = await open(me);
-  await until(() => visible(page, "はじめからある投稿"), "投稿が出ない", 15_000);
+  await until(() => visible(page, "はじめからある投稿 5"), "投稿が出ない", 15_000);
   // 文のまわりの、CSS のアニメーションが付いた入れもの（Enter.web.tsx）
   const animated = (text) =>
     page.evaluate((t) => {
@@ -10794,7 +10794,9 @@ test("動き：あとから届いた新しい投稿はふわっと浮かび上�
       }
       return false;
     }, text);
-  if (await animated("はじめからある投稿")) throw new Error("開いたときから出ている投稿まで動いている");
+  // 初回の読み込みでは、先頭の数件（ENTRANCE.initialRows = 4）だけがふわっと出る。それより下の投稿は動かさない
+  if (!(await animated("はじめからある投稿 0"))) throw new Error("初回の読み込みで、先頭の投稿がふわっと出ない");
+  if (await animated("はじめからある投稿 5")) throw new Error("開いたときから出ている投稿が、先頭の数件より下まで動いている");
   // 開いて 4 秒たってから届いた新しい投稿は、ふわっと入る
   await sleep(4500);
   await note(o, "あとから届いた新しい投稿", 0);
