@@ -343,6 +343,32 @@ check("端末のキャッシュ（SQLite）の読み込みに上限があり、k
   assert.ok(reactions.length > 0 && rowsRead <= 300, `タグで読む行に上限がない（${rowsRead} 行を読んだ）`);
 });
 
+// 一覧（FlashList）が隠れているあいだに測ると、一覧も行も高さ 0 になる。そのまま覚えると、全部の行が 0 の位置に重なっているとして、
+// 全部の行を一度に描いていた（投稿を開いて戻るたびに数秒止まる。2026-11-03）。src/lib/flashListFix.ts が 0 の大きさを覚え直さない
+check("一覧（FlashList）が隠れているあいだに高さ 0 と測っても、全部の行を描く対象にしない", () => {
+  const { RecyclerViewManager } = require(nm + "@shopify/flash-list/dist/recyclerview/RecyclerViewManager");
+  require(path.join(repo, "src/lib/flashListFix.ts"));
+  const data = Array.from({ length: 120 }, (_, i) => ({ id: String(i) }));
+  const m = new RecyclerViewManager({ data, renderItem: () => null, keyExtractor: (x) => x.id });
+  m.updateLayoutParams({ width: 390, height: 800 }, 0);
+  const measure = (h) => m.modifyChildrenLayout(data.map((_, i) => ({ index: i, dimensions: { width: 390, height: h } })), data.length);
+  for (let i = 0; i < 10; i++) measure(100);
+  const before = m.getEngagedIndices().toArray().length;
+  assert.ok(before > 0 && before < 40, `見えている行を数えられない（${before}）`);
+  // 隠れているあいだの測り直し（一覧の大きさも行の大きさも 0）
+  m.updateLayoutParams({ width: 0, height: 0 }, 0);
+  measure(0);
+  m.recomputeEngagedIndices();
+  const after = m.getEngagedIndices().toArray().length;
+  assert.ok(after < 40, `高さ 0 を覚えて、${after} 行を描く対象にした（全部で 120 行）`);
+  // 見えるようになって測り直したら、いつもどおり
+  m.updateLayoutParams({ width: 390, height: 800 }, 0);
+  measure(100);
+  m.recomputeEngagedIndices();
+  const shown = m.getEngagedIndices().toArray().length;
+  assert.ok(shown > 0 && shown < 40, `見えるようになったあと、描く行がおかしい（${shown}）`);
+});
+
 // 端末のキャッシュを開くとき（最初の画面が出る前・同期）に、保存してある全部のイベントの id と時刻を読まない（置き換え型だけ）。
 // 読まなかったものは、書くときに重なりを無視する（INSERT OR IGNORE）
 check("端末のキャッシュを開くとき、全部のイベントを読まない（置き換え型の時刻だけ。重なりは書くときに無視）", () => {
