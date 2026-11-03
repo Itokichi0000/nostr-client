@@ -230,9 +230,23 @@ async function main() {
   cdp.on("Network.webSocketCreated", () => (opened += 1));
   await cdp.send("Network.enable");
 
+  // --profile-start=ファイル：開いてから 45 秒の CPU の使い方を書き出す（起動直後に固まる重さを見る。--profile は最後の 1 分）
+  const PROFILE_START = process.argv.find((a) => a.startsWith("--profile-start="))?.slice(16);
+  if (PROFILE_START) {
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
+    await cdp.send("Profiler.start");
+  }
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 30_000 });
+  if (PROFILE_START) {
+    void sleep(45_000).then(async () => {
+      const { profile } = await cdp.send("Profiler.stop");
+      fs.writeFileSync(PROFILE_START, JSON.stringify(profile));
+      log(`  開いてから 45 秒の CPU の使い方を ${PROFILE_START} に書き出しました`);
+    });
+  }
 
   // ─── 届き続けるもの ───
   let tick = 0;
