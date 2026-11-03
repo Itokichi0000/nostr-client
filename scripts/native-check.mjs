@@ -508,12 +508,18 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
   assert.deepStrictEqual(reported, [legacy.id], "本物を偽物として扱った");
 });
 {
-  /** Keychain のまね。fail：読むと投げる（Face ID の失敗が続いて止まっている・断った）。waits：読むのを待たせる（Face ID の画面が出ているあいだ） */
-  const keychain = { canUse: true, items: new Map(), fail: null, waits: new Map() };
+  /**
+   * Keychain のまね。fail：読むと投げる（Face ID の失敗が続いて止まっている・断った）。waits：読むのを待たせる（Face ID の画面が出ているあいだ）。
+   * access：項目ごとの守り方（keychainAccessible）。expo-secure-store と同じく、すでにある項目に書き直しても守り方は変わらない。
+   * keychainService を渡したものは、別の置き場（`置き場|鍵`）
+   */
+  const keychain = { canUse: true, items: new Map(), fail: null, waits: new Map(), access: new Map() };
+  const kc = (key, o) => (o?.keychainService ? `${o.keychainService}|${key}` : key);
   const kvMap = new Map();
   const stubs = {
     "expo-secure-store": {
       __esModule: true,
+      WHEN_UNLOCKED: 0,
       WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
       canUseBiometricAuthentication: () => keychain.canUse,
       getItemAsync: async (key) => {
@@ -523,7 +529,16 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
         return keychain.items.get(key) ?? null;
       },
       setItemAsync: async (key, value) => void keychain.items.set(key, value),
-      deleteItemAsync: async (key) => void keychain.items.delete(key),
+      deleteItemAsync: async (key, o) => {
+        keychain.items.delete(kc(key, o));
+        keychain.access.delete(kc(key, o));
+      },
+      getItem: (key, o) => keychain.items.get(kc(key, o)) ?? null,
+      setItem: (key, value, o) => {
+        const k = kc(key, o);
+        if (!keychain.items.has(k)) keychain.access.set(k, o?.keychainAccessible ?? 0);
+        keychain.items.set(k, value);
+      },
     },
     "expo-sqlite/kv-store": {
       __esModule: true,
@@ -546,6 +561,16 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
   const { generateSecretKey, getPublicKey, nip19 } = require(nm + "nostr-tools");
   const { bytesToHex } = require(nm + "@noble/hashes/utils.js");
 
+  // AppState の知らせ（react-native-web は DOM のない Node では何も知らせない）を、ここで受け取って流せるようにする
+  const appStateHandlers = [];
+  RN.AppState.addEventListener = (type, handler) => {
+    if (type === "change") appStateHandlers.push(handler);
+    return { remove() {} };
+  };
+  const appState = (state) => {
+    for (const h of appStateHandlers) h(state);
+  };
+
   await checkAsync("プライバシーロック：Face ID の失敗が続いて止まっているあいだは、確かめずに開かない・切れない", async () => {
     const lock = require(path.join(repo, "src/lib/privacyLock.ts"));
     const PROBE = "noroshi.privacyLock.probe";
@@ -564,6 +589,48 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
     keychain.items.delete(PROBE);
     assert.strictEqual(await lock.unlockPrivacy("app"), true, "Face ID を切った端末で開けなくなった");
     keychain.canUse = true;
+  });
+
+  await checkAsync("プライバシーロック：Face ID の画面が出ているあいだの inactive は離れたことにしないが、裏へ回った（background）ら画面を隠し、戻るとロックする", async () => {
+    const lock = require(path.join(repo, "src/lib/privacyLock.ts"));
+    const { trackPrompt } = require(path.join(repo, "src/nostr/keyUnlock.ts"));
+    lock.usePrivacyLock.setState({ mode: "app", afterSec: 0 });
+    lock.useLockRuntime.setState({ locked: false, covered: false, authing: false, failed: null });
+    let finish;
+    const prompt = trackPrompt(new Promise((r) => (finish = r)));
+    appState("inactive");
+    assert.strictEqual(lock.useLockRuntime.getState().covered, false, "Face ID の画面が出ただけ（inactive）で、離れたことにした");
+    appState("background");
+    assert.strictEqual(lock.useLockRuntime.getState().covered, true, "Face ID の画面が出ているあいだに裏へ回っても、画面を隠さない");
+    finish();
+    await prompt;
+    appState("active");
+    assert.strictEqual(lock.useLockRuntime.getState().locked, true, "Face ID の画面が出ているあいだに裏へ回ったあと、戻ってもロックしない");
+    lock.usePrivacyLock.setState({ mode: "off", afterSec: 60 });
+    lock.useLockRuntime.setState({ locked: false, covered: false, authing: false, failed: null });
+  });
+
+  await checkAsync("ログインの記録（リモート署名の鍵・接続の secret が入る）は、この端末だけ・ロックを外しているあいだだけ読める置き場に移し、前の置き場から消す", async () => {
+    const { WHEN_UNLOCKED_THIS_DEVICE_ONLY } = require("expo-secure-store");
+    const KEY = "ndk-saved-sessions";
+    const record = JSON.stringify([{ pubkey: "a".repeat(64), signerPayload: '{"type":"nip46","payload":"secret"}' }]);
+    // 前の版（NDK の NDKSessionExpoSecureStore）が既定の守り方で置いたもの
+    keychain.items.set(KEY, record);
+    keychain.access.set(KEY, 0);
+    const { sessionStorage } = require(path.join(repo, "src/nostr/sessionStorage.ts"));
+    assert.strictEqual(sessionStorage.getItem(KEY), record, "前の版の記録を読めない");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(!keychain.items.has(KEY), "前の置き場（バックアップでほかの端末に移る守り方）に、記録が残っている");
+    const moved = [...keychain.items.keys()].find((k) => k.endsWith(`|${KEY}`));
+    assert.ok(moved, "新しい置き場に移していない");
+    assert.strictEqual(keychain.access.get(moved), WHEN_UNLOCKED_THIS_DEVICE_ONLY, "移した記録が「この端末だけ」の守り方でない");
+    assert.strictEqual(sessionStorage.getItem(KEY), record, "移した記録を読めない");
+    sessionStorage.setItem("ndk-active-pubkey", "a".repeat(64));
+    const active = [...keychain.items.keys()].find((k) => k.endsWith("|ndk-active-pubkey"));
+    assert.strictEqual(keychain.access.get(active), WHEN_UNLOCKED_THIS_DEVICE_ONLY, "新しく書いた記録が「この端末だけ」の守り方でない");
+    sessionStorage.deleteItem(KEY);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(![...keychain.items.keys()].some((k) => k.endsWith(KEY)), "消したのに記録が残っている");
   });
 
   await checkAsync("アプリ内保存の鍵：Face ID の画面が出ているあいだにログアウトしたら、そのあと鍵を持たない", async () => {
@@ -592,6 +659,17 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
 
   const nsec = nip19.nsecEncode(generateSecretKey());
   const hex = bytesToHex(generateSecretKey());
+
+  check("投稿の下書きに、秘密鍵（nsec1…）の入った文を残さない（前に残した版はそのまま）", () => {
+    const drafts = require(path.join(repo, "src/lib/drafts.ts"));
+    const owner = "b".repeat(64);
+    drafts.saveDraft({ id: "dsecret", owner, text: "ふつうの書きかけ", mentions: [] });
+    drafts.saveDraft({ id: "dsecret", owner, text: `ふつうの書きかけ ${nsec}`, mentions: [] });
+    assert.strictEqual(drafts.getDraft("dsecret", owner)?.text, "ふつうの書きかけ", "前に残した下書きが替わった・消えた");
+    assert.ok(![...kvMap.values()].some((v) => v.includes(nsec)), "秘密鍵の入った下書きを端末に保存した");
+    drafts.forgetDrafts(owner);
+    assert.strictEqual(drafts.getDraft("dsecret", owner), undefined, "ログアウトしても、そのアカウントの下書きが残る");
+  });
 
   check("最近の検索に、秘密鍵（nsec1…）を残さない", () => {
     const history = require(path.join(repo, "src/lib/searchHistory.ts"));
