@@ -1,7 +1,9 @@
-// 長押しメニューなどに使う、下から出るメニュー。どの画面からでも openSheet() で開く
-import { useEffect, useMemo, useRef } from "react";
+// 長押しメニューなどに使う、下から出るメニュー。どの画面からでも openSheet() で開く。
+// 出るときは下からばねで上がり、閉じるだけのとき（後ろの暗い地・✕・戻る）は下へすっと下がりながら後ろの暗い地が薄くなって消える（ぱっと消さない）。
+// 項目を選んだときは、すぐ消して操作する（closeSheet）
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
@@ -11,7 +13,7 @@ import { feedback } from "@/lib/feedback";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { useTopHost } from "./hostStack";
-import { PopIn, PressGlow, SPRING, usePressGlow } from "../motion";
+import { CURVE, DURATION, PopIn, PressGlow, SPRING, usePressGlow } from "../motion";
 import { Txt, type Tone } from "../Txt";
 
 export type SheetItem = {
@@ -31,7 +33,8 @@ type Sheet = {
   items: SheetItem[];
 };
 
-const useSheet = create<{ sheet: Sheet | null }>()(() => ({ sheet: null }));
+/** id：開くたびに増える（続けて別のメニューを開いたとき、出てくる動きをやり直す）。instant：閉じる動きをせずにすぐ消す */
+const useSheet = create<{ sheet: Sheet | null; id: number; instant: boolean }>()(() => ({ sheet: null, id: 0, instant: false }));
 
 /** メニューを開いているか（Esc で戻る操作と重ならないように） */
 export function isSheetOpen(): boolean {
@@ -46,7 +49,7 @@ export function openSheet(sheet: Sheet) {
   // iPhone・Android では、Modal を出してもキーボードは下の画面の入力欄に残り、メニューがキーボードの分だけ持ち上がって
   // 上がはみ出していた（DM・投稿画面を打っているあいだに開いたとき）。メニューの中の入力欄は、出たあとに押せば出る
   if (Platform.OS !== "web") Keyboard.dismiss();
-  useSheet.setState({ sheet });
+  useSheet.setState((s) => ({ sheet, id: s.id + 1, instant: false }));
 }
 
 /**
@@ -61,9 +64,15 @@ function runAfterClose() {
   fn?.();
 }
 
-export function closeSheet(then?: () => void) {
+/**
+ * メニューを閉じる。閉じるだけのとき（後ろの暗い地・✕・戻る・Esc）は、下へすっと下がって消える（DURATION.dismiss）。
+ * 項目を選んだとき（then があるとき）は、すぐ消して操作する。iPhone は閉じ終わりを待ってから操作するので、待たせないため。
+ * Web 版（Mac アプリも）は、消えていくあいだも Modal がフォーカスを中に閉じこめ、消えたあと開いた元へフォーカスを戻すので、
+ * 選んだ項目で開いた画面の入力欄（さがすなど）からフォーカスを奪っていた。instant：引いて閉じたときなど、もう画面の外へ動かしたもの
+ */
+export function closeSheet(then?: () => void, opts?: { instant?: boolean }) {
   afterClose = then ?? null;
-  useSheet.setState({ sheet: null });
+  useSheet.setState({ sheet: null, instant: !!opts?.instant || !!then });
   if (then) setTimeout(runAfterClose, Platform.OS === "ios" ? 600 : 0);
 }
 
@@ -101,11 +110,8 @@ function useSheetDrag(open: boolean) {
           if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
             if (!felt) feedback.snap();
             y.set(withTiming(600, { duration: 170 }));
-            // 閉じたら元の位置に戻しておく（次に開いたとき、1 コマだけ下にずれて見えないように）
-            setTimeout(() => {
-              closeSheet();
-              y.set(0);
-            }, 150);
+            // もう画面の外へ動かしたので、閉じる動きはしない。元の位置へは、次に開いたときに戻す（いま戻すと 1 コマだけ見える）
+            setTimeout(() => closeSheet(undefined, { instant: true }), 150);
           } else {
             y.set(withSpring(0, SPRING.settle));
           }
@@ -164,11 +170,54 @@ function SheetRow({ item }: { item: SheetItem }) {
   );
 }
 
+/**
+ * 閉じたメニューも、下がりきるまで描く。返す sheet は出しているメニュー（閉じていくあいだも前のもの）、leaving は閉じていくあいだ。
+ * 閉じていくあいだに別のメニューが開いたら、すぐそちらに替える（出てくる動きからやり直す）
+ */
+function useShownSheet(live: Sheet | null, id: number, instant: boolean) {
+  const reduced = useReducedMotion();
+  const [shown, setShown] = useState<{ sheet: Sheet; id: number } | null>(live ? { sheet: live, id } : null);
+  const [leaving, setLeaving] = useState(false);
+  if (live && shown?.sheet !== live) {
+    setShown({ sheet: live, id });
+    if (leaving) setLeaving(false);
+  } else if (!live && shown && !leaving) {
+    if (instant || reduced) setShown(null);
+    else setLeaving(true);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => {
+      setShown(null);
+      setLeaving(false);
+    }, DURATION.dismiss);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  return { shown, leaving };
+}
+
+/** 閉じていく動き：0 → 1。下へ下がる（スマホ）・少し縮みながら薄くなる（パソコンの真ん中の小さな窓）、後ろの暗い地は薄くなる */
+function useSheetExit(leaving: boolean) {
+  const exit = useSharedValue(0);
+  const height = useSharedValue(360);
+  useEffect(() => {
+    exit.set(leaving ? withTiming(1, { duration: DURATION.dismiss, easing: Easing.bezier(CURVE.in[0], CURVE.in[1], CURVE.in[2], CURVE.in[3]) }) : 0);
+  }, [leaving, exit]);
+  const backdrop = useAnimatedStyle(() => ({ opacity: 1 - exit.get() }));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateY: exit.get() * height.get() }] }));
+  const shrink = useAnimatedStyle(() => ({ opacity: 1 - exit.get(), transform: [{ scale: 1 - 0.04 * exit.get() }] }));
+  return { backdrop, slide, shrink, height };
+}
+
 /** ルートと、画面ごと重ねるシートの画面（ScreenOverlays）に置く。描くのはいちばん上のものだけ */
 export function ActionSheetHost() {
   const top = useTopHost("sheet");
   const current = useSheet((s) => s.sheet);
-  const sheet = top ? current : null;
+  const id = useSheet((s) => s.id);
+  const instant = useSheet((s) => s.instant);
+  const { shown, leaving } = useShownSheet(top ? current : null, id, instant);
+  const sheet = shown?.sheet ?? null;
+  const exit = useSheetExit(leaving);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { wide } = useWide();
@@ -176,7 +225,7 @@ export function ActionSheetHost() {
   const keyboard = useKeyboardInset();
   // 画面より高くしない（小さな iPhone で絵文字を探す欄を打つと、見出しと閉じるボタンが画面の上にはみ出していた）
   const { height: windowHeight } = useWindowDimensions();
-  const drag = useSheetDrag(!!sheet);
+  const drag = useSheetDrag(!!sheet && !leaving);
 
   return (
     <Modal
@@ -188,27 +237,33 @@ export function ActionSheetHost() {
       statusBarTranslucent
     >
       <ThemeScope>
-        {/* 後ろの暗い地は、ふわっと暗くなる */}
-        <PopIn from={0} style={{ flex: 1 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="メニューを閉じる"
-            onPress={() => closeSheet()}
-            style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)" }}
-          />
-        </PopIn>
+        {/* 後ろの暗い地は、ふわっと暗くなり、閉じるときは薄くなって消える */}
+        <Animated.View style={[{ flex: 1 }, exit.backdrop]}>
+          <PopIn from={0} style={{ flex: 1 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="メニューを閉じる"
+              disabled={leaving}
+              onPress={() => closeSheet()}
+              style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)" }}
+            />
+          </PopIn>
+        </Animated.View>
         {sheet ? (
-          // 広い画面（パソコン）では、下から出すかわりに真ん中に小さく出す
-          <View
-            pointerEvents="box-none"
-            style={
+          // 広い画面（パソコン）では、下から出すかわりに真ん中に小さく出す。閉じていくあいだは押せない
+          <Animated.View
+            pointerEvents={leaving ? "none" : "box-none"}
+            style={[
               wide
                 ? { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }
-                : { position: "absolute", left: 0, right: 0, bottom: 0 }
-            }
+                : { position: "absolute", left: 0, right: 0, bottom: 0 },
+              wide ? exit.shrink : exit.slide,
+            ]}
           >
-            <PopIn from={wide ? 12 : 60} spring={!wide} style={wide ? { width: 440 } : undefined}>
+            {/* 開くたびに出てくる動きをやり直す（続けて別のメニューを開いたとき） */}
+            <PopIn key={shown?.id} from={wide ? 12 : 60} spring={!wide} style={wide ? { width: 440 } : undefined}>
               <Animated.View
+                onLayout={(e) => exit.height.set(e.nativeEvent.layout.height + 40)}
                 accessibilityViewIsModal
                 style={[
                   {
@@ -258,7 +313,7 @@ export function ActionSheetHost() {
                 </ScrollView>
               </Animated.View>
             </PopIn>
-          </View>
+          </Animated.View>
         ) : null}
       </ThemeScope>
     </Modal>

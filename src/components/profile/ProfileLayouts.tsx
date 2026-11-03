@@ -13,6 +13,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
+import { MOTION, staggerDelay } from "../motionTokens";
+import { SquishView, useSquish } from "../pressFx";
 import { Txt } from "../Txt";
 import { ProfileSky } from "./ProfileSky";
 
@@ -35,6 +37,11 @@ export type ProfileModel = {
   /** 合図・紹介・つながり・札など。形ごとに真ん中寄せか左寄せ */
   body: (align: "center" | "left") => ReactNode;
   actions?: ReactNode;
+  /**
+   * 開いたときの動き（名刺がすっと上がり、数のタイルが順に出る）の合図。null なら動かさない
+   * （タブを替えて見出しを描き直したとき、もう一度動かさない）。渡さなければ pubkey（開くたびに 1 回）
+   */
+  intro?: string | null;
 };
 
 /** 幅を測る（バナーの高さを幅から決めるため）。最初は iPhone の幅として描く */
@@ -98,9 +105,10 @@ function NameBlock({ m, align, onImage, size = 24 }: { m: ProfileModel; align: "
   );
 }
 
-/** 数の 1 マス。soft は、名刺の色をうすく混ぜた、下に厚みのあるぷっくりしたタイル */
+/** 数の 1 マス。soft は、名刺の色をうすく混ぜた、下に厚みのあるぷっくりしたタイル。押すと沈み、離すとばねで戻る */
 function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
   const { colors, light } = useTheme();
+  const squish = useSquish(variant === "soft" ? MOTION.press : 1);
   const tile =
     variant === "soft"
       ? {
@@ -116,42 +124,48 @@ function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
       accessibilityLabel={s.a11y}
       disabled={!s.onPress}
       onPress={s.onPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       className="flex-1"
-      // 関数の style には地の色を書かない（NativeWind が落とすことがある。10-14 章）。地は中の View に
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed && variant === "soft" ? 0.96 : 1 }] })}
+      // 関数の style には地の色を書かない（NativeWind が落とすことがある。10-14 章）。地は中の View に。
+      // 沈むのはタイル（soft）。文の中の数（plain）は薄くするだけ
+      style={({ pressed }) => ({ opacity: pressed && variant === "plain" ? 0.6 : 1 })}
     >
-      <View className={`items-center gap-[2px] ${variant === "soft" ? "py-[9px]" : "py-[4px]"}`} style={tile}>
-      <View className="h-[24px] flex-row items-center gap-[4px]">
-        {typeof s.value === "string" ? (
-          <Txt round className="text-[19px] leading-[24px]">
-            {s.value}
-          </Txt>
-        ) : (
-          s.value
-        )}
-        {s.badge ? (
-          <View className="min-w-[17px] items-center rounded-full bg-hot px-[5px] py-[1px]">
-            <Txt tone="panel" className="text-[10px] font-bold">
-              {s.badge > 99 ? "99+" : s.badge}
+      <SquishView style={squish.style}>
+        <View className={`items-center gap-[2px] ${variant === "soft" ? "py-[9px]" : "py-[4px]"}`} style={tile}>
+        <View className="h-[24px] flex-row items-center gap-[4px]">
+          {typeof s.value === "string" ? (
+            <Txt round className="text-[19px] leading-[24px]">
+              {s.value}
             </Txt>
-          </View>
-        ) : null}
-      </View>
-      <Txt tone="sub" className="text-[11px] font-bold" numberOfLines={1}>
-        {s.label}
-      </Txt>
-      </View>
+          ) : (
+            s.value
+          )}
+          {s.badge ? (
+            <View className="min-w-[17px] items-center rounded-full bg-hot px-[5px] py-[1px]">
+              <Txt tone="panel" className="text-[10px] font-bold">
+                {s.badge > 99 ? "99+" : s.badge}
+              </Txt>
+            </View>
+          ) : null}
+        </View>
+        <Txt tone="sub" className="text-[11px] font-bold" numberOfLines={1}>
+          {s.label}
+        </Txt>
+        </View>
+      </SquishView>
     </Pressable>
   );
 }
 
-function StatRow({ stats, variant, playKey }: { stats: StatItem[]; variant: "soft" | "plain"; playKey?: string }) {
+/** playKey を渡すと（null でも）タイルを Enter で包む（null のあいだは動かさない。合図が null に変わっても、タイルを作り直さない） */
+function StatRow({ stats, variant, playKey }: { stats: StatItem[]; variant: "soft" | "plain"; playKey?: string | null }) {
   return (
     <View className="w-full flex-row" style={variant === "soft" ? { gap: 7 } : undefined}>
       {stats.map((s, i) =>
-        playKey ? (
+        playKey !== undefined ? (
           // 開いたとき、数のタイルが左から順にぽんっと出る
-          <Enter key={s.key} playKey={playKey} kind="pop" delay={180 + i * 60} style={{ flex: 1 }}>
+          <Enter key={s.key} playKey={playKey} kind="pop" delay={180 + staggerDelay(i)} style={{ flex: 1 }}>
             <StatCell s={s} variant={variant} />
           </Enter>
         ) : (
@@ -228,6 +242,7 @@ const CARD_AVATAR_OUTER = CARD_AVATAR + 4 + 10;
  */
 function CardLayout({ m }: { m: ProfileModel }) {
   const { colors, light } = useTheme();
+  const intro = m.intro === undefined ? m.pubkey : m.intro;
   const [w, onLayout] = useWidth();
   const h = clamp(w / 2.2, 160, 280);
   const half = Math.round(CARD_AVATAR_OUTER / 2);
@@ -235,7 +250,7 @@ function CardLayout({ m }: { m: ProfileModel }) {
     <View onLayout={onLayout}>
       <ProfileSky banner={m.banner} weekly={m.weekly} onPress={m.onBanner ?? (() => {})} ground="transparent" height={h} />
       {/* 開いたとき、名刺がすっと上がってくる */}
-      <Enter playKey={m.pubkey} style={{ marginTop: -24, paddingHorizontal: 12 }}>
+      <Enter playKey={intro} style={{ marginTop: -24, paddingHorizontal: 12 }}>
         <View
           className="items-center overflow-hidden px-[16px] pb-[16px]"
           style={{
@@ -253,7 +268,7 @@ function CardLayout({ m }: { m: ProfileModel }) {
             <NameBlock m={m} align="center" size={25} />
           </View>
           <View className="mt-[14px] w-full">
-            <StatRow stats={m.stats} variant="soft" playKey={m.pubkey} />
+            <StatRow stats={m.stats} variant="soft" playKey={intro} />
           </View>
           {m.body("center")}
           {m.actions ? <View className="mt-[16px] w-full flex-row items-center gap-[8px]">{m.actions}</View> : null}

@@ -11,6 +11,7 @@ import { MascotEmpty, MascotLoading, sceneOfTitle, useMascotOn, type MascotScene
 
 import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
+import { Enter } from "./Enter";
 import { Txt } from "./Txt";
 import { useTheme } from "@/theme/ThemeProvider";
 import { usePrefs } from "@/lib/prefs";
@@ -110,7 +111,7 @@ function QuietHills() {
   );
 }
 
-/** 何もないときの表示（絵・ひとこと・必要ならボタン） */
+/** 何もないときの表示（絵・ひとこと・必要ならボタン）。出てきたとき（読み込み中の影から替わったとき）に 1 回だけ、下からふわっと浮かぶ */
 export function EmptyState({
   title,
   body,
@@ -128,6 +129,7 @@ export function EmptyState({
   const mascot = useMascotOn();
   const say = useSay();
   return (
+    <Enter playKey="empty">
     <View className="items-center gap-[8px] px-[24px] py-[32px]">
       {mascot ? <MascotEmpty scene={scene ?? sceneOfTitle(title)} /> : <QuietHills />}
       <Txt round className="text-center text-[16px]">
@@ -145,5 +147,6 @@ export function EmptyState({
       ) : null}
       {children}
     </View>
+    </Enter>
   );
 }
