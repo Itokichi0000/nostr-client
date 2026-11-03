@@ -1,6 +1,8 @@
 // 投稿本文を表示用のかたまりに分ける（URL・画像・動画・nostr: 参照・ハッシュタグ・カスタム絵文字）
 import { nip19 } from "@nostr-dev-kit/ndk";
 
+import { isMediaUrl } from "./mediaUrl";
+
 /** x：中身の sha256（Blossom のハッシュ）。fallback：読めなかったときに試す予備の URL（NIP-92） */
 export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string; mime?: string; x?: string; fallback?: string[] };
 
@@ -31,7 +33,7 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|heic)(\?.*)?$/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v|m3u8)(\?.*)?$/i;
 
 const TOKEN =
-  /(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)|((?:lightning:)?ln(?:bc|tb|bcrt)[0-9]*[munp]?1[02-9ac-hj-np-z]{50,})/gi;
+  /(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)|((?:nostr:)?(?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)|(#[^\s#.,!?、。！？「」()（）:]+)|(:[a-zA-Z0-9_+-]+:)|((?:lightning:)?ln(?:bc|tb|bcrt)[0-9]{0,20}[munp]?1[02-9ac-hj-np-z]{50,2000}(?![02-9ac-hj-np-z]))/gi;
 
 function decodeRef(raw: string): Segment | null {
   try {
@@ -135,8 +137,10 @@ export function parseContent(content: string, tags: Tags = []): Segment[] {
       const url = trimUrlTail(m[1]);
       last = index + url.length;
       const im = meta.get(url);
-      // imeta は動画にも付くので、拡張子と種類（m）で動画を先に見分ける
-      if (VIDEO_EXT.test(url) || im?.mime?.startsWith("video/")) out.push({ type: "video", url });
+      // imeta は動画にも付くので、拡張子と種類（m）で動画を先に見分ける。
+      // 開いただけで読みにいく画像・動画は https だけ（isMediaUrl。http:// で家の中の機械を指す URL を書かれても読まない）。ほかはリンク
+      if (!isMediaUrl(url)) out.push({ type: "link", url });
+      else if (VIDEO_EXT.test(url) || im?.mime?.startsWith("video/")) out.push({ type: "video", url });
       else if (IMAGE_EXT.test(url) || (im && (!im.mime || im.mime.startsWith("image/")))) {
         out.push({ type: "image", url, meta: im });
       } else out.push({ type: "link", url });

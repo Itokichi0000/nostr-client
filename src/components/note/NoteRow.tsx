@@ -17,7 +17,7 @@ import { useNip05 } from "@/nostr/nip05";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ACTION_COLORS, isDesignId, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { mixColor, withAlpha } from "@/theme/themes";
-import { myLabels, useNoteStats, watchStats } from "@/nostr/stats";
+import { myLabels, useNoteStats, wantReactionDetail, watchStats } from "@/nostr/stats";
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
@@ -375,10 +375,18 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
           const others = Object.hasOwn(s.emojiBy, label) ? s.emojiBy[label].filter((p) => p !== me) : [];
           const isMine = Object.hasOwn(s.mine, label);
           // 自分のリアクションは、リレーが受け取ると id が付く（それまでは押した瞬間に足しただけ）
-          return { label, n, url: s.emojiUrls[label], mine: isMine, pending: isMine && !s.mine[label].id, by: isMine && me ? [me, ...others] : others };
+          // 他人が書いた中身を名前にしているので、Object の持ち物（constructor など）を読まない
+          const url = Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
+          return { label, n, url, mine: isMine, pending: isMine && !s.mine[label].id, by: isMine && me ? [me, ...others] : others };
         }),
     [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
   );
+  // 押した人の顔・カスタム絵文字の画像は、署名を確かめたものだけ（stats.ts）。顔を出す並べ方のときは顔も確かめる
+  const shown = items.length > 0;
+  const faces = look === "faces" || look === "summary";
+  useEffect(() => {
+    if (shown) wantReactionDetail(event.id, faces);
+  }, [event.id, shown, faces]);
   if (items.length === 0) return null;
 
   const press = (label: string) => {
@@ -389,7 +397,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
     if (had) return runAction(() => unreact(event, label), undoWord(label, glyphLabel(label)));
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
-    const url = code ? s.emojiUrls[label] : undefined;
+    const url = code && Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
     const emoji = code && url ? { shortcode: code, url } : undefined;
     runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`);
   };
@@ -432,7 +440,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       <View className="flex-row items-center gap-[2px]">
         {mine.slice(-2).map((l) => (
           <Pending key={l} on={!s.mine[l]?.id}>
-            <ReactionGlyph label={glyphLabel(l)} url={s.emojiUrls[l]} size={15} />
+            <ReactionGlyph label={glyphLabel(l)} url={Object.hasOwn(s.emojiUrls, l) ? s.emojiUrls[l] : undefined} size={15} />
           </Pending>
         ))}
         <Icon name="plus" size={13} color={plusInk(look, theme)} weight={2.6} />

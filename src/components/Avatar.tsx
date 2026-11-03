@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { isMediaUrl } from "@/lib/mediaUrl";
 import type { Token } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -54,8 +55,8 @@ type Props = {
 export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line", radius }: Props) {
   const { colors } = useTheme();
   const profile = useProfileValue(pubkey);
-  const picture =
-    typeof profile?.picture === "string" && /^https?:\/\//.test(profile.picture) ? profile.picture : undefined;
+  // 他人が書いた URL。https だけ読む（isMediaUrl。http:// で家の中の機械を指す URL を、開いた人の端末に読ませない）
+  const picture = isMediaUrl(profile?.picture) ? profile.picture : undefined;
   const [failed, setFailed] = useState<string | null>(null);
   const borderWidth = border === "line" ? 0 : size >= 40 ? 3 : 2;
   const inner = size - borderWidth * 2;
