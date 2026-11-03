@@ -11222,7 +11222,7 @@ test("癖になる動き：DM の吹き出しをダブルタップすると大�
   await page.getByLabel("メッセージ", { exact: true }).fill("すっと上がるメッセージ");
   await page.getByLabel("送信", { exact: true }).click();
   await until(() => visible(page, "すっと上がるメッセージ"), "送ったメッセージが出ない", 10_000);
-  await until(async () => (await anims(page)).some((a) => a.frames.includes("translateY(30px)") && a.text.includes("すっと上がるメッセージ")), "送ったメッセージが、すっと上がって入らない", 3000);
+  await until(async () => (await anims(page)).some((a) => /translateY\([1-3]\d(\.\d+)?px\)/.test(a.frames) && a.text.includes("すっと上がるメッセージ")), "送ったメッセージが、すっと上がって入らない", 3000);
   // フォロー：フォロー一覧がリレーに届いて「フォロー中」になったら、ボタンがぷにっと弾み、チェックがぽんと跳ねる
   await goInApp(page, `/user/${friend.pk}`);
   await until(() => visible(page, friend.name), "プロフィールが出ない", 15_000);

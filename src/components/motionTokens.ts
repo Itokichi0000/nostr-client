@@ -30,7 +30,69 @@ export const SPRING = {
   lift: { damping: 12, stiffness: 320, mass: 0.6 },
   /** スイッチのつまみ */
   toggle: { damping: 16, stiffness: 340, mass: 0.6 },
+  /** ふわっと浮かび上がる（Gentle Rise。新しい投稿・メニューのマス目・プロフィール）。行きすぎない */
+  appear: { damping: 17, stiffness: 200, mass: 0.8 },
+  /** ぽんっと出る・すとんと落ちる・すっと上がる（小さな札・知らせ・送ったメッセージ）。少しだけ弾む */
+  pop: { damping: 11, stiffness: 260, mass: 0.7 },
 } as const;
+
+/**
+ * 動く長さ（ミリ秒）。ばねで動かせないもの（Web の CSS・透明になるだけの動き）に使う。
+ * 短めにそろえる（操作を待たせない。けむりのように、すっと出て、すっと消える）
+ */
+export const DURATION = {
+  /** Soft Appear：透明からふわっと現れる */
+  appear: 260,
+  /** Gentle Rise：下から浮かび上がる（Web。iPhone・Android は SPRING.appear） */
+  rise: 340,
+  /** Soft Press：押して沈むまで */
+  press: MOTION.sinkMs,
+  /** Smooth Slide：横に移る */
+  slide: 260,
+  /** Crossfade：中身が入れ替わる */
+  crossfade: 200,
+  /** Micro Bounce：済んだときに小さく弾む */
+  bounce: 280,
+  /** Soft Dismiss：少し縮みながら薄くなって消える */
+  dismiss: 190,
+} as const;
+
+/**
+ * 動きの曲線（cubic-bezier の 4 つの数）。iPhone・Android は Easing.bezier(...CURVE.out)、Web は cssCurve(CURVE.out) で、同じ曲線にする
+ */
+export const CURVE = {
+  /** すっと出て、ゆっくり止まる（現れる・移る） */
+  out: [0.22, 1, 0.36, 1],
+  /** ゆっくり始まって、すっと消える（消える） */
+  in: [0.4, 0, 1, 1],
+  /** 入れ替わる */
+  inOut: [0.45, 0, 0.25, 1],
+  /** 少しだけ行きすぎて、ぷにっと落ち着く（Web でばねの代わり） */
+  springy: [0.34, 1.4, 0.64, 1],
+} as const;
+
+/** CSS の cubic-bezier(...) の文字列にする */
+export const cssCurve = (c: readonly number[]) => `cubic-bezier(${c.join(", ")})`;
+
+/** 動く距離・大きさ */
+export const DISTANCE = {
+  /** Gentle Rise：下から浮かぶ距離（px） */
+  rise: 12,
+  /** 現れはじめの大きさ */
+  appearScale: 0.98,
+  /** 送ったメッセージが下から上がる距離（px） */
+  send: 26,
+  /** 新しい投稿の知らせが上から落ちる距離（px） */
+  drop: 22,
+  /** Soft Dismiss：消えるときの大きさ */
+  dismissScale: 0.94,
+} as const;
+
+/** 順に出すときの間（ミリ秒）と、間をあける数の上限（それより後ろは同時に出す。待たせない） */
+export const STAGGER = { stepMs: 45, maxSteps: 6 } as const;
+
+/** i 番目を順に出すときの遅れ */
+export const staggerDelay = (i: number) => Math.min(Math.max(0, i), STAGGER.maxSteps) * STAGGER.stepMs;
 
 /**
  * 一覧の到着とタブ切替の小さな演出。
