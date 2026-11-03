@@ -22,7 +22,7 @@ import { AppState, Platform } from "react-native";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { lookupNip05 } from "./nip05";
-import { connectNow, reconnectStale } from "./relayHealth";
+import { checkRelayNow, connectNow, reconnectStale } from "./relayHealth";
 
 /** 署名アプリとつなぐ（承認する）のを待つ上限 */
 export const CONNECT_WAIT_MS = 120_000;
@@ -32,6 +32,8 @@ const QUICK_MS = 20_000;
 const STALE_MS = 12_000;
 /** 署名・暗号化の頼みを覚えておく時間（呼んだ側が待つのは 45 秒まで。signers.ts の SIGNER_TIMEOUT_MS） */
 const KEEP_REQUEST_MS = 50_000;
+/** これより長く裏にいて戻ったら、署名アプリとの接続を作り直す */
+const IDLE_MS = 30_000;
 /** 購読の始まり（EOSE）を待つ上限。リレーが EOSE を返さなくても、購読は動いているので先へ進む */
 const LISTEN_WAIT_MS = 6000;
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -165,12 +167,16 @@ async function sendRequestTracked(
   map.set(id, { event, at, until: at + keep, resent: false });
   // 呼んだ側がもう待っていない頼みは忘れる（あとで送り直して、署名アプリに古い確認を出さない）
   setTimeout(() => forgetRequest(this, id), keep);
+  let reached: Set<NDKRelay> | undefined;
   try {
-    await event.publish(rpc.relaySet as never);
+    reached = (await event.publish(rpc.relaySet as never)) as Set<NDKRelay>;
   } catch (e) {
     forgetRequest(this, id);
     throw e;
   }
+  // どのリレーも受け取らなかった（つながっていない・黙って切れている）：12 秒待たずに、つなぎ直してすぐ送り直す。
+  // 頼みは署名アプリに届いていないので、待っても返事は来ない（投稿・いいねのたびに 12 秒以上待つことがあった）
+  if (reached && reached.size === 0 && map.has(id) && !dead.has(this)) void revive(this, "unsent");
   setTimeout(() => {
     const p = map.get(id);
     if (p && !p.resent && !dead.has(this)) void revive(this, "stale");
@@ -241,9 +247,10 @@ const reviving = new WeakMap<NDKNostrRpc, Promise<void>>();
 
 /**
  * つなぎ直して購読を作り直し、返事の来ていない頼みごとを送り直す。
- * why：stale（返事が来ない）・resume（アプリに戻った・回線が戻った）
+ * why：stale（返事が来ない）・resume（アプリに戻った・回線が戻った）・unsent（頼みをどのリレーも受け取らなかった）・
+ * idle（しばらく裏にいて戻った。つながって見えても、iPhone は裏にいるあいだに接続が切れている）
  */
-function revive(rpc: NDKNostrRpc, why: "stale" | "resume"): Promise<void> {
+function revive(rpc: NDKNostrRpc, why: "stale" | "resume" | "unsent" | "idle"): Promise<void> {
   if (dead.has(rpc)) return Promise.resolve();
   const running = reviving.get(rpc);
   if (running) return running;
@@ -252,8 +259,8 @@ function revive(rpc: NDKNostrRpc, why: "stale" | "resume"): Promise<void> {
     if (signer && !live.has(signer)) return;
     const pool = rpcInner(rpc).pool;
     for (const relay of pool?.relays.values() ?? []) {
-      // つながっているはずなのに返事がない接続は捨てる。切れているものはすぐつなぐ
-      if (why === "stale" && relay.status >= NDKRelayStatus.CONNECTED) reconnectStale(relay);
+      // つながっているはずなのに返事がない（受け取らない）接続は捨てる。切れているものはすぐつなぐ
+      if (why !== "resume" && relay.status >= NDKRelayStatus.CONNECTED) reconnectStale(relay);
       else connectNow(relay);
     }
     if (signer) await relisten(signer).catch(() => {});
@@ -269,7 +276,8 @@ function revive(rpc: NDKNostrRpc, why: "stale" | "resume"): Promise<void> {
         continue;
       }
       if (p.resent && why === "stale") continue;
-      p.resent = true;
+      // unsent の送り直しは数えない（そのあと返事が来なければ、12 秒の見張りがもう一度つなぎ直して送る）
+      if (why !== "unsent") p.resent = true;
       p.event.publish(rpcInner(rpc).relaySet as never).catch(() => {});
     }
   })().finally(() => reviving.delete(rpc));
@@ -290,8 +298,9 @@ function watchResume() {
     }
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
-    // 署名アプリへ切り替えて承認して戻ってきた、などの短いあいだでもつなぎ直す
-    if (away > 1500) for (const s of live) void revive(s.rpc, "resume");
+    // 署名アプリへ切り替えて承認して戻ってきた、などの短いあいだでもつなぎ直す。30 秒より長く裏にいたら、
+    // つながって見える接続も作り直す（iPhone は裏にいるあいだに接続が切れ、気づくまで投稿・いいねの頼みが届かない）
+    if (away > 1500) for (const s of live) void revive(s.rpc, away > IDLE_MS ? "idle" : "resume");
   });
   if (Platform.OS === "web" && typeof window !== "undefined")
     window.addEventListener("online", () => {
@@ -301,6 +310,23 @@ function watchResume() {
 
 /** 署名アプリが「ブラウザで承認して」（auth_url）と言ってきたときに呼ぶもの（ログイン画面のほかは Services が置く） */
 let authUrlHandler: ((url: string) => void) | null = null;
+/** 署名アプリとのやり取りを確かめた時刻 */
+let warmedAt = 0;
+
+/**
+ * 投稿画面を開いたとき：署名アプリとのやり取りのリレーが本当に返事をするかを、押す前に確かめておく
+ * （iPhone は、しばらく使っていないあいだに接続が切れていることがある）。30 秒に 1 回まで
+ */
+export function warmRemoteSigners() {
+  const now = Date.now();
+  if (now - warmedAt < 30_000) return;
+  warmedAt = now;
+  for (const s of live) {
+    if (dead.has(s.rpc)) continue;
+    for (const relay of rpcInner(s.rpc).pool?.relays.values() ?? []) checkRelayNow(relay);
+  }
+}
+
 export function onSignerAuthUrl(fn: ((url: string) => void) | null) {
   authUrlHandler = fn;
 }

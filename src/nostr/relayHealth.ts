@@ -58,6 +58,10 @@ type Connectivity = {
   keepalive?: { stop: () => void; start: () => void };
   sleepDetector?: unknown;
   handlePossibleWake?: () => void;
+  /** いまの接続（WebSocket） */
+  ws?: { onopen: unknown; onclose: unknown; onerror: unknown; onmessage: unknown };
+  /** 返事（OK）を待っている送信を、失敗として終わらせる（NDK が接続の「閉じた」で呼ぶもの） */
+  clearPendingPublishes?: (error: Error) => void;
 };
 const connectivityOf = (relay: NDKRelay) => (relay as unknown as { connectivity?: Connectivity }).connectivity;
 
@@ -112,8 +116,43 @@ export function connectAllowed(url: string): boolean {
 export function reconnectStale(relay: NDKRelay) {
   const c = connectivityOf(relay);
   if (!c?.handleStaleConnection) return;
+  patchStaleClose(relay);
   c.handleStaleConnection();
   connectNow(relay);
+}
+
+type StaleProto = { handleStaleConnection?: (this: Connectivity) => void; __noroshiStaleClose?: boolean };
+
+/**
+ * NDK が黙った接続を捨てるとき（handleStaleConnection。こちらの reconnectStale と、NDK の起きたときの確かめ）、捨てる接続の
+ * 知らせを外してから閉じる。外さないと、古い接続の「閉じた」があとから届き、すぐあとにつないだ新しい接続を切れたことにして、
+ * 新しい接続で送った頼み・購読まで止めていた（署名アプリへの頼みを送り直しても返事が届かず、12 秒の見張りを待っていた。
+ * 10-21 章の「古い接続が閉じきってからつなぐ」と同じこと）。NDK の接続の部品は外から使えないので、リレーから型をたどって直す
+ */
+function patchStaleClose(relay: NDKRelay) {
+  const c = connectivityOf(relay);
+  if (!c) return;
+  const proto = Object.getPrototypeOf(c) as StaleProto | null;
+  const original = proto?.handleStaleConnection;
+  if (!proto || !original || proto.__noroshiStaleClose) return;
+  proto.__noroshiStaleClose = true;
+  proto.handleStaleConnection = function (this: Connectivity) {
+    const old = this.ws;
+    if (old) {
+      old.onopen = null;
+      old.onclose = null;
+      old.onerror = null;
+      old.onmessage = null;
+      // 「閉じた」で NDK がしていたことのうち、要るものだけはここでする：返事を待っていた送信を「切れた」で終わらせる
+      // （publishFast が、つなぎ直した接続ですぐ送り直す。しないと、返事の来ない古い接続の 8 秒を待っていた）
+      try {
+        this.clearPendingPublishes?.(new Error("Relay disconnected (stale connection)"));
+      } catch {
+        // 終わらせられなくても、送信はそれぞれの時間で終わる
+      }
+    }
+    return original.call(this);
+  };
 }
 
 /**
@@ -139,6 +178,37 @@ function probeConnected() {
   for (const relay of ndk.pool.relays.values()) {
     if (relay.status >= NDKRelayStatus.CONNECTED) callSafely(() => connectivityOf(relay)?.handlePossibleWake?.());
   }
+}
+
+/** 送る前の確かめをした時刻（投稿画面を開くたびに確かめない） */
+let checkedForSendAt = 0;
+const CHECK_FOR_SEND_MS = 30_000;
+
+/**
+ * 投稿画面を開いたとき：使うと決めたリレーのうち、つながって見えるものが本当に返事をするかを、押す前に確かめておく
+ * （返事がなければ NDK が捨ててつなぎ直す）。打っているあいだにつなぎ直しが済み、押してから「返事のない接続に 8 秒待つ」
+ * ことが減る。切れているものは今つなぐ。30 秒に 1 回まで
+ */
+export function checkRelaysBeforeSending() {
+  const now = Date.now();
+  if (now - checkedForSendAt < CHECK_FOR_SEND_MS) return;
+  checkedForSendAt = now;
+  const explicit = explicitSet();
+  for (const relay of ndk.pool.relays.values()) {
+    if (!wanted(relay, explicit)) continue;
+    if (relay.status >= NDKRelayStatus.CONNECTED) {
+      patchStaleClose(relay);
+      callSafely(() => connectivityOf(relay)?.handlePossibleWake?.());
+    } else connectNow(relay);
+  }
+}
+
+/** 署名アプリとのやり取りのリレー（nip46.ts）を、送る前に確かめる（checkRelaysBeforeSending と同じこと） */
+export function checkRelayNow(relay: NDKRelay) {
+  if (relay.status >= NDKRelayStatus.CONNECTED) {
+    patchStaleClose(relay);
+    callSafely(() => connectivityOf(relay)?.handlePossibleWake?.());
+  } else connectNow(relay);
 }
 
 function revive(relay: NDKRelay, force: boolean, explicit: Set<string>) {
@@ -257,6 +327,7 @@ export function startRelayWatchdog() {
   // NDK の知らせの聞き手は、NDK の WebSocket の受け口から呼ばれる。投げると NDK の動きが止まり、iPhone ではアプリごと落ちるので外に出さない
   ndk.pool.on("relay:connect", (relay: NDKRelay) =>
     callSafely(() => {
+      patchStaleClose(relay);
       connectedAt.set(norm(relay.url), Date.now());
       restoreMonitoring(relay);
       if (wanted(relay)) noteOk(relay.url);

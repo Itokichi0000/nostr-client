@@ -92,6 +92,10 @@ const VERCEL_HEADERS = Object.fromEntries(
 const blobs = new Map();
 /** Blossom のまねに届いた認可（kind 24242）を書いた人（置いた順） */
 const blobUploaders = [];
+/** Blossom のまねに届いた認可（kind 24242）の id（置いた順。何枚かを 1 回の署名で置いたかを見る） */
+const blobAuthIds = [];
+/** Blossom のまねが返事を遅らせる時間（置いている途中に投稿する確かめ） */
+let blossomDelayMs = 0;
 
 /** dist を配る（vercel.json と同じく、ファイルがない URL は index.html。ヘッダーも同じものを付ける） */
 function serve() {
@@ -99,20 +103,34 @@ function serve() {
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, BASE).pathname);
     // Blossom サーバーのまね（DM の暗号化した画像を置く。PUT /blossom/upload、GET /blossom/<sha256>）
-    if (pathname === "/blossom/upload" && req.method === "PUT") {
+    // /blossom-onex/upload：認可の x タグを 1 つしか受け付けない、古い作りのサーバーのまね（まとめた認可は 401）
+    if ((pathname === "/blossom/upload" || pathname === "/blossom-onex/upload") && req.method === "PUT") {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
         const body = Buffer.concat(chunks);
         const hash = bytesToHex(sha256(new Uint8Array(body)));
-        blobs.set(hash, body);
+        let auth = null;
         try {
-          blobUploaders.push(JSON.parse(Buffer.from(String(req.headers.authorization ?? "").replace(/^Nostr /, ""), "base64").toString("utf8")).pubkey);
+          auth = JSON.parse(Buffer.from(String(req.headers.authorization ?? "").replace(/^Nostr /, ""), "base64").toString("utf8"));
         } catch {
-          blobUploaders.push(null);
+          auth = null;
         }
-        res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
-        res.end(JSON.stringify({ sha256: hash, size: body.length, type: req.headers["content-type"] }));
+        // 認可の x タグに、このファイルのハッシュがなければ受け取らない（BUD-11）
+        const xs = (auth?.tags ?? []).filter((t) => t[0] === "x").map((t) => t[1]);
+        const refuse = (xs.length > 0 && !xs.includes(hash)) || (pathname === "/blossom-onex/upload" && xs.length > 1);
+        setTimeout(() => {
+          if (refuse) {
+            res.writeHead(401, { "content-type": "text/plain", "access-control-allow-origin": "*", "x-reason": "x tag" });
+            res.end("unauthorized");
+            return;
+          }
+          blobs.set(hash, body);
+          blobUploaders.push(auth?.pubkey ?? null);
+          blobAuthIds.push(auth?.id ?? null);
+          res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+          res.end(JSON.stringify({ sha256: hash, size: body.length, type: req.headers["content-type"] }));
+        }, blossomDelayMs);
       });
       return;
     }
@@ -381,7 +399,8 @@ function fakeBunker(u, { signWith } = {}) {
   const sk = generateSecretKey();
   const pk = getPublicKey(sk);
   // silent：受け取っても答えない頼み（署名アプリが黙っているまね）。authUrl：connect の前に承認のページ（auth_url）を求める
-  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null };
+  // delay：その種類の頼みに返事をするまでの時間（署名アプリが遅いまね。Clave は通知で起きて署名するので数秒かかる）
+  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null, delay: new Map() };
   const decrypt = (from, content) => {
     try {
       return nip44.decrypt(content, nip44.getConversationKey(sk, from));
@@ -414,7 +433,9 @@ function fakeBunker(u, { signWith } = {}) {
     else if (method === "nip04_encrypt") result = nip04.encrypt(u.sk, params[0], params[1]);
     else if (method === "nip04_decrypt") result = nip04.decrypt(u.sk, params[0], params[1]);
     else return b.reply(from, { id, result: "", error: `unknown method ${method}` });
-    b.reply(from, { id, result });
+    const wait = b.delay.get(method);
+    if (wait) setTimeout(() => b.reply(from, { id, result }), wait);
+    else b.reply(from, { id, result });
   };
   b.reconnect = async () => {
     b.ws?.terminate();
@@ -554,6 +575,7 @@ async function openFresh({ width = 390, height = 844, terms = true } = {}) {
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  if (process.env.E2E_CONSOLE) page.on("console", (m) => m.text().includes(process.env.E2E_CONSOLE) && log(`      [console] ${m.text()}`));
   await page.goto(BASE);
   return page;
 }
@@ -964,8 +986,14 @@ test("リモート署名：署名アプリとのつながりが黙って切れ�
   // 開き直さずに（page.goto は読み込み直しになり、接続も作り直される）投稿の画面を開く
   await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
   await page.getByLabel("投稿の本文").fill("切れたあとでも届く投稿");
+  const pressed = Date.now();
   await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "切れたあとでも届く投稿"), "黙って切れたあと、署名を頼み直さない", 40_000);
+  // 頼みをリレーが受け取らなかったら、12 秒の見張りを待たずにつなぎ直して頼み直す（前は 12 秒以上待っていた）。
+  // 送信の取り消し（5 秒）は押したときから数えるので、上がるのは押してから 5 秒ほど
+  const took = Date.now() - pressed;
+  if (process.env.E2E_TRACE) log(`      押してから上がるまで ${took}ms`);
+  if (took > 10_000) throw new Error(`黙って切れたあと、頼み直すまで待ちすぎる（${took}ms）`);
   if (bunker.asks.filter((a) => a.method === "sign_event").length <= asked) throw new Error("署名アプリに頼みが届いていない");
   bunker.close();
   return page;
@@ -10829,6 +10857,98 @@ test("投稿の速さ：押すとすぐ投稿の画面が閉じ、自分の投�
   if (Date.now() - hidden > 3000) throw new Error("裏に回してから上がるまでが長い");
   await sleep(6000);
   if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "取り消す自分の投稿")) throw new Error("取り消した投稿が上がった");
+  return page;
+});
+
+test("投稿の速さ（リモート署名）：署名アプリの返事が遅くても、押したらすぐ投稿の画面が閉じ、返事が来たら上がる", async () => {
+  const me = user("e2e-fast-bunker");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  // 署名アプリが返事をするまで 3 秒かかる（Clave は通知で起きて署名する）
+  bunker.delay.set("sign_event", 3000);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("署名アプリが遅くても待たない投稿");
+  const pressed = Date.now();
+  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await page.getByLabel("投稿の本文").count()) === 0, "押しても投稿の画面が閉じない", 10_000);
+  const closed = Date.now() - pressed;
+  if (closed > 1500) throw new Error(`署名アプリの返事を待って、投稿の画面が閉じない（${closed}ms）`);
+  // 送っているあいだは知らせを出し、取り消せる
+  await until(() => page.getByRole("button", { name: "取り消す" }).isVisible(), "送っているあいだの「取り消す」が出ない", 3000);
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "署名アプリが遅くても待たない投稿"), "署名アプリの返事のあとに上がらない", 20_000);
+  // 署名を待つあいだも、取り消しの時間に数える（押してから 5 秒と、署名の 3 秒を足して待たない）
+  const up = Date.now() - pressed;
+  if (process.env.E2E_TRACE) log(`      画面が閉じる ${closed}ms・リレーに上がる ${up}ms`);
+  if (up > 7500) throw new Error(`署名を待ったあとに、さらに 5 秒待って上げている（${up}ms）`);
+  bunker.close();
+  return page;
+});
+
+test("写真：置いている途中でも投稿でき、置き終わったら写真つきで上がる。何枚か選ぶと、置くための署名は 1 回にまとめる", async () => {
+  const me = user("e2e-fast-photo");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("置いている途中の写真");
+  // 写真の置き場所の返事が遅い（大きな写真・遅い回線のまね）
+  blossomDelayMs = 3000;
+  const before = blobAuthIds.length;
+  try {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+    await chooser.setFiles([path.join(ROOT, "assets/icon/icon-512.png"), path.join(ROOT, "scripts/e2e/fixtures/gps.jpg")]);
+    await until(async () => (await page.getByLabel("添付 2 に説明を付ける").count()) > 0, "選んだ 2 枚が並ばない");
+    if ((await page.getByLabel(/^添付 1（置いています）/).count()) === 0) throw new Error("確かめる前に置き終わってしまった（遅らせ方が足りない）");
+    const pressed = Date.now();
+    await page.getByText("のろしを上げる").last().click();
+    await until(async () => (await page.locator("textarea").count()) === 0, "置いている途中だと、押しても投稿の画面が閉じない", 10_000);
+    const closed = Date.now() - pressed;
+    if (closed > 1500) throw new Error(`写真が置き終わるまで、投稿の画面が閉じない（${closed}ms）`);
+    let ev;
+    await until(
+      async () => {
+        ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("置いている途中の写真"));
+        return !!ev;
+      },
+      "置き終わったあとに、写真つきの投稿が上がらない",
+      20_000,
+    );
+    const imetas = ev.tags.filter((t) => t[0] === "imeta");
+    if (imetas.length !== 2) throw new Error(`写真が 2 枚とも付いていない（${imetas.length} 枚）`);
+    for (const im of imetas) {
+      const url = im.find((v) => v.startsWith("url "))?.slice(4);
+      if (!url || !ev.content.includes(url)) throw new Error("本文の最後に写真の URL がない");
+    }
+  } finally {
+    blossomDelayMs = 0;
+  }
+  const ids = blobAuthIds.slice(before);
+  if (ids.length !== 2) throw new Error(`置いた写真の数が違う（${ids.length}）`);
+  if (ids[0] !== ids[1]) throw new Error("2 枚の写真に別々の認可を使った（署名を 2 回頼んでいる）");
+  // 置いているあいだに押したので、下書きは上がったら消える
+  await page.goto(`${BASE}/drafts`);
+  await sleep(800);
+  if (await visible(page, "置いている途中の写真")) throw new Error("上がった投稿が下書きに残っている");
+  return page;
+});
+
+test("写真：まとめた認可（x タグがいくつも）を受け取らないサーバーには、その写真だけの認可で置き直す", async () => {
+  const me = user("e2e-onex-photo");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom-onex` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("古いサーバーに置く写真");
+  const before = blobAuthIds.length;
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser.setFiles([path.join(ROOT, "assets/icon/icon-512.png"), path.join(ROOT, "scripts/e2e/fixtures/gps.jpg")]);
+  await until(async () => (await page.getByLabel("添付 2 に説明を付ける").count()) > 0, "選んだ 2 枚が並ばない");
+  await until(async () => (await page.getByLabel(/（置いています）|（置けませんでした）/).count()) === 0, "写真を置き終わらない（まとめた認可を断られたまま）", 15_000);
+  const ids = blobAuthIds.slice(before);
+  if (ids.length !== 2 || ids[0] === ids[1]) throw new Error("断られたあと、写真ごとの認可で置き直していない");
+  await page.getByText("のろしを上げる").last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.startsWith("古いサーバーに置く写真") && e.tags.filter((t) => t[0] === "imeta").length === 2), "写真つきの投稿が上がらない", 15_000);
   return page;
 });
 

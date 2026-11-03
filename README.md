@@ -785,7 +785,7 @@ scripts/
 - **Web 版**：ブラウザ拡張（NIP-07）では秘密鍵はサイトに来ません。nsec は、「このブラウザに保存する」を選んだときだけ、パスワードで暗号化した形（NIP-49 ncryptsec、暗号化は NDK＝nostr-tools）で localStorage に置きます。選ばなければメモリにだけ置きます。NWC の接続文字列はメモリにだけ置き、保存しません（再読み込みで消えます）。ログインの記録（どのアカウントか・リモート署名の接続情報）と、復号した DM の本文（iPhone 版の SQLite と同じ扱い）はブラウザの localStorage に置き、ログアウトで DM を消します
 - 署名・暗号化（NIP-44 / NIP-04 / NIP-59）はすべて NDK に任せ、自前で実装していません
 - 復号した DM は端末内の SQLite にだけ保存し、ログアウトで消します
-- 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します。ファイルの SHA-256 は @noble/hashes で計算します。投稿・プロフィールに添えた画像・動画は誰でも見られます。DM の写真・動画は端末の中で暗号化してから置きます（鍵は暗号化された DM の中にだけ書きます）
+- 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します（何枚か選んだときは、x タグを並べて 1 回の署名にまとめます。BUD-11）。写真は送る前に長い辺 2048 まで縮め、写真の中の情報（撮った場所など）を落とします。ファイルの SHA-256 は @noble/hashes で計算します。投稿・プロフィールに添えた画像・動画は誰でも見られます。DM の写真・動画は端末の中で暗号化してから置きます（鍵は暗号化された DM の中にだけ書きます）
 
 ## 7. 技術メモ
 
@@ -810,7 +810,7 @@ scripts/
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
 | [react-native-svg](https://github.com/software-mansion/react-native-svg) | 空と狼煙、アイコン、QR コード | MIT |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | プロフィールの QR コード（JavaScript だけで作り、react-native-svg で描く） | MIT |
-| expo-image-picker、expo-video（Expo の一部） | 写真・動画の選択、動画の再生 | MIT |
+| expo-image-picker、expo-video、expo-image-manipulator（Expo の一部） | 写真・動画の選択、動画の再生、送る前に写真を縮める（iPhone・Android） | MIT |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
 | [light-bolt11-decoder](https://github.com/fiatjaf/light-bolt11-decoder) | 請求書（BOLT11）の payment_hash を読み、ウォレットの支払いの証拠（preimage）を確かめる | MIT |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の写真・動画の暗号化（NIP-17 kind 15 の AES-GCM。iPhone 版。ブラウザ・Mac 版は WebCrypto） | MIT |

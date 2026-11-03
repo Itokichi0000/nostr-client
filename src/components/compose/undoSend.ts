@@ -1,94 +1,202 @@
-// 送信の取り消し（Gmail・X と同じ）。投稿画面を閉じてから数秒待って上げ、そのあいだは「取り消す」を出す。
-// 署名は先に済ませておき、取り消したら上げずに捨てる（下書きは上がるまで残しておくので、取り消したらそこから開き直せる）
+// 投稿を裏で送る（X・Instagram と同じ）。押したら投稿画面はすぐ閉じ、写真が置き終わるのを待つ・署名する・リレーに上げるのは
+// 裏で行う。そのあいだは知らせ（「のろしを上げます…」）を出し、送信の取り消しがオンなら「取り消す」を出す。
+// 前は、署名が返るまで（リモート署名では署名アプリの返事を待つので数秒）・写真が置き終わるまで、投稿画面が閉じなかった。
+// 送信の取り消し（Gmail・X と同じ）：押してから UNDO_MS たつまで上げない。待つあいだに署名と写真の置き場所への送信を済ませる。
+// 下書きは上がるまで残しておくので、取り消したら・失敗したらそこから開き直せる
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 import { AppState } from "react-native";
 
 import { feedback } from "@/lib/feedback";
 import { removeDraft } from "@/lib/drafts";
+import type { UploadedMedia } from "@/lib/upload";
 import { publishSigned } from "@/nostr/actions";
 import { hideEvent } from "@/nostr/hidden";
 import { ndk } from "@/nostr/ndk";
-import { dismissToast, toast } from "../overlay/Toast";
+import { dismissToast, toast, updateToast } from "../overlay/Toast";
+import type { MediaSlot } from "./Attachments";
 
-/** 上げるまで待つ時間 */
+/** 押してから上げるまで待つ時間（送信の取り消しがオンのとき） */
 export const UNDO_MS = 5000;
 
-type Pending = { timer: ReturnType<typeof setTimeout>; toastId: number; fire: () => void };
-const pending = new Map<string, Pending>();
+/** 送る途中の知らせを出しておく上限（写真を置くのに時間がかかっても消えないように。終わったら閉じる） */
+const WORKING_TOAST_MS = 10 * 60_000;
+
+type Job = {
+  id: number;
+  cancelled: boolean;
+  /** アプリが裏に回った：待たずに上げる（iPhone は裏に回るとタイマーが止まる） */
+  rush: boolean;
+  /** 上げはじめた（もう取り消せない） */
+  publishing: boolean;
+  toastId: number;
+  event?: NDKEvent;
+  /** 取り消しの待ちを終わらせる */
+  wake?: () => void;
+};
+const jobs = new Map<number, Job>();
+let seq = 0;
 
 /**
  * アプリが裏に回る（画面を消す・ほかのアプリへ）ときは、待たずにすぐ上げる。iPhone は裏に回るとタイマーが止まるので、
- * 前は「上げます…」のまま開き直すまで上がらなかった（ほかの人から見ると、投稿できていない）
+ * 前は「上げます…」のまま開き直すまで上がらなかった（ほかの人から見ると、投稿できていない）。
+ * 見るのは background だけ（inactive は、Face ID の確認・コントロールセンターでも来る。そこで取り消しの時間をなくさない）
  */
 let watching = false;
 function watchBackground() {
   if (watching) return;
   watching = true;
   AppState.addEventListener("change", (state) => {
-    if (state === "active") return;
-    for (const p of [...pending.values()]) {
-      clearTimeout(p.timer);
-      p.fire();
+    if (state !== "background") return;
+    for (const job of [...jobs.values()]) {
+      job.rush = true;
+      job.wake?.();
     }
   });
 }
 
-
-/** 取り消したときに開き直す投稿画面 */
+/** 取り消したとき・失敗したときに開き直す投稿画面 */
 export type Reopen = { draft: string; reply?: string; quote?: string; community?: string };
 
-export function sendWithUndo(
-  event: NDKEvent,
-  opts: { replyTo?: NDKEvent; waiting: string; done: string; draftKey: string; draftOwner?: string; reopen: Reopen },
-) {
-  const fire = () => {
-    if (!pending.has(event.id)) return;
-    pending.delete(event.id);
-    dismissToast(entry.toastId);
-    publishSigned(event, opts.replyTo)
-      .then(() => {
-        removeDraft(opts.draftKey, opts.draftOwner);
-        feedback.sent();
-        toast(opts.done);
-      })
-      .catch((e: unknown) => {
-        feedback.error();
-        toast(`${e instanceof Error ? e.message : String(e)}（下書きに残しています）`, "error", {
-          action: { label: "開く", onPress: () => router.push({ pathname: "/compose", params: opts.reopen }) },
-          ms: 8000,
-        });
-      });
+export type BackgroundPost = {
+  /** 添付（並んでいる順）。置いている途中のものは、終わるのを待ってから署名する */
+  media: MediaSlot[];
+  /** 写真がそろったら、投稿を組み立てて署名する（投稿画面で押したときのアカウント・中身で） */
+  sign: (media: UploadedMedia[]) => Promise<NDKEvent>;
+  /** 送信の取り消し（押してから UNDO_MS は上げない） */
+  undo: boolean;
+  /** 押した時刻（取り消しの時間はここから数える。署名を待つあいだも数える） */
+  pressedAt: number;
+  replyTo?: NDKEvent;
+  /** 送っているあいだの知らせ（「のろしを上げます…」） */
+  waiting: string;
+  /** 上がったときの知らせ */
+  done: string;
+  /** 下書き。置き終わった写真がそろったら、写真ごと残し直す（失敗・取り消しのあとに開くと、写真も戻る） */
+  draft: { key: string; owner?: string; save: (media: UploadedMedia[]) => void };
+  reopen: Reopen;
+  /** 署名できたとき（重さの記録に、押してから署名までの時間を残す） */
+  onSigned?: (event: NDKEvent) => void;
+};
+
+const openDraft = (reopen: Reopen) => router.push({ pathname: "/compose", params: reopen });
+
+/** 写真が置き終わるのを待つ。途中は知らせに「写真を置いています（1/3）…」と出す */
+async function gather(job: Job, post: BackgroundPost): Promise<UploadedMedia[]> {
+  const total = post.media.length;
+  let ready = post.media.filter((s) => s.ready).length;
+  const progress = () => {
+    if (!job.cancelled && ready < total) updateToast(job.toastId, `写真を置いています（${ready}/${total}）…`);
   };
-  const entry: Pending = {
-    fire,
-    timer: setTimeout(fire, UNDO_MS),
-    toastId: toast(opts.waiting, "ok", {
-      ms: UNDO_MS,
-      action: {
-        label: "取り消す",
-        onPress: () => {
-          const p = pending.get(event.id);
-          if (!p) return;
-          clearTimeout(p.timer);
-          pending.delete(event.id);
-          // 先に出しておいた自分の投稿を、一覧から消す（リレーには上げていない）
-          hideEvent(event.id);
-          toast("取り消しました。下書きに残しています", "ok", {
-            action: { label: "開く", onPress: () => router.push({ pathname: "/compose", params: opts.reopen }) },
-            ms: 6000,
-          });
-        },
-      },
+  progress();
+  const media = await Promise.all(
+    post.media.map(async (s) => {
+      if (s.ready) return s.ready;
+      const up = await s.wait!;
+      ready += 1;
+      progress();
+      return { ...up, alt: s.alt ?? up.alt };
     }),
-  };
-  pending.set(event.id, entry);
+  );
+  if (!job.cancelled) updateToast(job.toastId, post.waiting);
+  return media;
+}
+
+/** 取り消しの時間が終わるまで待つ（裏に回ったら、すぐ終わる） */
+function waitUntil(job: Job, at: number): Promise<void> {
+  return new Promise((resolve) => {
+    const ms = at - Date.now();
+    if (ms <= 0 || job.rush || job.cancelled) return resolve();
+    const timer = setTimeout(() => {
+      job.wake = undefined;
+      resolve();
+    }, ms);
+    job.wake = () => {
+      clearTimeout(timer);
+      job.wake = undefined;
+      resolve();
+    };
+  });
+}
+
+function cancel(job: Job, post: BackgroundPost) {
+  if (job.cancelled || job.publishing) return;
+  job.cancelled = true;
+  jobs.delete(job.id);
+  job.wake?.();
+  // 先に出しておいた自分の投稿を、一覧から消す（リレーには上げていない）
+  if (job.event) hideEvent(job.event.id);
+  toast("取り消しました。下書きに残しています", "ok", { action: { label: "開く", onPress: () => openDraft(post.reopen) }, ms: 6000 });
+}
+
+/** 失敗したあと「もう一度」で送り直すときの添付：置けたものはそのまま、置けなかったものは置き直す */
+function retrySlots(slots: MediaSlot[], placed: (UploadedMedia | undefined)[]): MediaSlot[] {
+  return slots.flatMap((s, i): MediaSlot[] => {
+    if (s.ready) return [s];
+    const up = placed[i];
+    if (up) return [{ ready: up, alt: s.alt }];
+    if (s.again) {
+      const again = s.again;
+      return [{ wait: again(), again, alt: s.alt }];
+    }
+    return [];
+  });
+}
+
+/**
+ * 投稿を裏で送る。呼んだらすぐ戻る（投稿画面はすぐ閉じてよい）。
+ * 順番：写真が置き終わるのを待つ → 署名する → 自分の一覧に先に出す → 取り消しの時間が終わるのを待つ → リレーに上げる
+ */
+export function sendInBackground(post: BackgroundPost): void {
+  const job: Job = { id: ++seq, cancelled: false, rush: false, publishing: false, toastId: 0 };
+  jobs.set(job.id, job);
   watchBackground();
-  // 自分の一覧（ホーム・プロフィール・スレッド）には、上げるのを待たずにすぐ出す（取り消したら消す）。
-  // 前は 5 秒待って上げるまで、自分の投稿がどこにも出ず「投稿できない」ように見えていた
-  try {
-    ndk.subManager.dispatchEvent(event.rawEvent(), undefined, true);
-  } catch {
-    // 出せなくても、上げるのはこのあと
-  }
+  job.toastId = toast(post.waiting, "ok", {
+    ms: WORKING_TOAST_MS,
+    action: post.undo ? { label: "取り消す", onPress: () => cancel(job, post) } : undefined,
+  });
+  // 置けた写真（失敗したときに、置けたものは置き直さない）
+  const placed: (UploadedMedia | undefined)[] = post.media.map((s) => s.ready);
+  for (const [i, s] of post.media.entries()) void s.wait?.then((up) => (placed[i] = { ...up, alt: s.alt ?? up.alt })).catch(() => {});
+
+  void (async () => {
+    try {
+      const media = await gather(job, post);
+      // 置いている途中だった写真も、下書きに残し直す（取り消し・失敗のあとに開くと、写真も戻る）
+      if (post.media.some((s) => !s.ready)) post.draft.save(media);
+      if (job.cancelled) return;
+      const event = await post.sign(media);
+      if (job.cancelled) return;
+      job.event = event;
+      post.onSigned?.(event);
+      // 自分の一覧（ホーム・プロフィール・スレッド）には、上げるのを待たずにすぐ出す（取り消したら消す）
+      try {
+        ndk.subManager.dispatchEvent(event.rawEvent(), undefined, true);
+      } catch {
+        // 出せなくても、上げるのはこのあと
+      }
+      if (post.undo) await waitUntil(job, post.pressedAt + UNDO_MS);
+      if (job.cancelled) return;
+      job.publishing = true;
+      jobs.delete(job.id);
+      updateToast(job.toastId, post.waiting);
+      await publishSigned(event, post.replyTo);
+      dismissToast(job.toastId);
+      removeDraft(post.draft.key, post.draft.owner);
+      feedback.sent();
+      toast(post.done);
+    } catch (e) {
+      jobs.delete(job.id);
+      if (job.cancelled) return;
+      dismissToast(job.toastId);
+      // 上がらなかった投稿は、自分の一覧からも消す（ほかの人には見えていない）
+      if (job.event) hideEvent(job.event.id);
+      feedback.error();
+      const why = e instanceof Error ? e.message : String(e);
+      toast(`${why}（下書きにも残しています）`, "error", {
+        action: { label: "もう一度", onPress: () => sendInBackground({ ...post, media: retrySlots(post.media, placed), pressedAt: Date.now(), undo: false }) },
+        ms: 12_000,
+      });
+    }
+  })();
 }
