@@ -13,10 +13,15 @@ import type { DmMessage } from "@/nostr/dm/types";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 
-/** グループでの呼び名があればそれ、なければプロフィールの名前 */
+/**
+ * グループでの呼び名があれば「呼び名（プロフィールの名前）」、なければプロフィールの名前。
+ * 呼び名は本人がいくらでも決められるので（ほかの参加者と同じ名前にして、なりすませる）、プロフィールの名前も並べる
+ */
 export function useMemberName(pubkey: string, nicks?: Map<string, string>): string {
   const profile = useProfileValue(pubkey);
-  return nicks?.get(pubkey) ?? displayName(profile, pubkey);
+  const name = displayName(profile, pubkey);
+  const nick = nicks?.get(pubkey);
+  return nick && nick !== name ? `${nick}（${name}）` : name;
 }
 
 // ─── 投票 ───
@@ -196,8 +201,13 @@ export function MentionSuggestions({
   const list = useMemo(() => {
     const q = query.toLowerCase();
     const people = members
-      .map((p, i) => ({ pubkey: p, name: nicks.get(p) ?? displayName(profiles[i], p) }))
-      .filter((x) => !q || x.name.toLowerCase().includes(q));
+      .map((p, i) => {
+        const real = displayName(profiles[i], p);
+        const nick = nicks.get(p);
+        // 呼び名のときは、下にプロフィールの名前も出す（なりすましに気づけるように）
+        return { pubkey: p, name: nick ?? real, real: nick && nick !== real ? real : undefined };
+      })
+      .filter((x) => !q || x.name.toLowerCase().includes(q) || !!x.real?.toLowerCase().includes(q));
     return people.slice(0, 8);
   }, [members, profiles, nicks, query]);
   const all = !query || "みんなall".includes(query.toLowerCase());
@@ -209,7 +219,7 @@ export function MentionSuggestions({
           <Suggest label={MENTION_ALL} sub="参加者みんなに知らせる" onPress={() => onPick(MENTION_ALL, null)} icon={<Icon name="users" size={18} tone="accent" />} />
         ) : null}
         {list.map((x) => (
-          <Suggest key={x.pubkey} label={`@${x.name}`} onPress={() => onPick(`@${x.name}`, x.pubkey)} icon={<Avatar pubkey={x.pubkey} size={28} />} />
+          <Suggest key={x.pubkey} label={`@${x.name}`} sub={x.real} onPress={() => onPick(`@${x.name}`, x.pubkey)} icon={<Avatar pubkey={x.pubkey} size={28} />} />
         ))}
       </ScrollView>
     </View>

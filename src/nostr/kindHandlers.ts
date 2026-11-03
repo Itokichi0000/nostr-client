@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { cleanName } from "@/lib/format";
 import { isHttpUrl } from "@/lib/openUrl";
+import { isFollowing } from "./myFollows";
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 
@@ -46,7 +47,11 @@ function parseHandler(e: NDKEvent): KindHandler | null {
   return { name, web, anyWeb };
 }
 
-/** その種類を扱えるアプリ（署名を確かめたもの。同じアプリはいちばん新しい版だけ） */
+/**
+ * その種類を扱えるアプリ（署名を確かめたもの。同じアプリはいちばん新しい版だけ）。
+ * アプリの名前と入り口の URL はだれでも書けるので（有名なアプリの名前で別のサイトへ誘える）、
+ * 自分がフォローしている人が出したものを先に並べ、画面では入り口のホスト名も出す（KindCards.tsx）
+ */
 export function findKindHandlers(kind: number): Promise<KindHandler[]> {
   const known = cache.get(kind);
   if (known) return known;
@@ -65,7 +70,8 @@ export function findKindHandlers(kind: number): Promise<KindHandler[]> {
           if (!prev || (e.created_at ?? 0) > (prev.created_at ?? 0)) latest.set(key, e);
         }
         const out: KindHandler[] = [];
-        for (const e of [...latest.values()].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))) {
+        const rank = (e: NDKEvent) => (isFollowing(e.pubkey) ? 1 : 0);
+        for (const e of [...latest.values()].sort((a, b) => rank(b) - rank(a) || (b.created_at ?? 0) - (a.created_at ?? 0))) {
           if (out.length >= MAX_HANDLERS) break;
           if (!(await verified(e))) continue;
           const h = parseHandler(e);

@@ -35,7 +35,9 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const now = useNow();
-  const result = usePollResult(event, poll, me);
+  // 投票の relay タグのリレーは、この画面で投票したあとだけ読む（出ただけではつながない）
+  const [votedHere, setVotedHere] = useState(false);
+  const result = usePollResult(event, poll, me, votedHere);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const closed = !!poll.endsAt && poll.endsAt <= now;
@@ -51,6 +53,7 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
     setBusy(true);
     try {
       await vote(event, poll, ids);
+      setVotedHere(true);
       feedback.sent();
       setPicked([]);
     } catch (e) {

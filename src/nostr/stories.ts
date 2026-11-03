@@ -24,6 +24,7 @@ import { remember } from "./eventCache";
 import { signsWithoutAsking } from "./footprints";
 import { useDeleted } from "./hidden";
 import { isMuted, useMutedPubkeys } from "./mute";
+import { isFollowing, myContacts } from "./myFollows";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
@@ -383,12 +384,44 @@ function savePrivate(owner: string) {
   kv.setItem(closeKey(owner), JSON.stringify(list));
 }
 
+/**
+ * 届いたけむりを端末に書くのは、少しあとにまとめて（届くたびに全部を書き直すと、封筒をたくさん送られたときに
+ * 届いた数の 2 乗で重くなる）。やめるとき（stopStories）は待たずに書く
+ */
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const SAVE_DELAY_MS = 1500;
+function savePrivateSoon(owner: string) {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    if (useStories.getState().owner === owner) savePrivate(owner);
+  }, SAVE_DELAY_MS);
+}
+function flushPrivateSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const { owner } = useStories.getState();
+  if (owner) savePrivate(owner);
+}
+
+/** 1 人から置いておく、親しい友達だけのけむりの数 */
+const MAX_PRIVATE_PER_PERSON = 20;
+
 /** DM の受信から：ギフトラップで届いた kind 20 の rumor */
 export function receivePrivateStory(owner: string, rumor: { id?: string; pubkey: string; created_at?: number; content: string; tags: string[][]; kind?: number }) {
+  const st = useStories.getState();
+  if (st.owner !== owner) return;
+  // フォローしていない人のものは置かない（出すのもフォローの人のものだけ。知らない人にたくさん送り込まれても端末に溜めない）。
+  // フォロー一覧をまだ読めていないあいだは置いておく（出すときに選ぶ）
+  if (rumor.pubkey !== owner && myContacts() && !isFollowing(rumor.pubkey)) return;
   const s = parseStory(rumor, true);
-  if (!s || useStories.getState().owner !== owner) return;
+  if (!s) return;
+  let n = 0;
+  for (const o of Object.values(st.byId)) if (o.close && o.pubkey === s.pubkey) n += 1;
+  if (n >= MAX_PRIVATE_PER_PERSON) return;
   put([s]);
-  savePrivate(owner);
+  savePrivateSoon(owner);
 }
 
 // ─── 始める・やめる ───────────────────────────────────
@@ -476,6 +509,7 @@ export function startStories(owner: string) {
 }
 
 export function stopStories() {
+  flushPrivateSave();
   closeSub?.stop();
   closeSub = null;
   waitingClose = null;
@@ -486,6 +520,11 @@ export function stopStories() {
 
 /** ログアウトで、端末に覚えたけむり（親しい友達だけのもの・記録・見た人・ミュート・選んだ人）と「見た」の記録を消す */
 export function forgetStories(owner: string) {
+  // まだ書いていない分は書かない（消したあとに書き戻さない）
+  if (saveTimer && (useStories.getState().owner ?? owner) === owner) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   for (const key of [closeKey, seenKey, mutedKey, viewsKey, archiveKey, chosenKey, viewedKey]) kv.removeItem(key(owner));
 }
 

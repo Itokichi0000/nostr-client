@@ -2658,6 +2658,63 @@ test("反応した人：署名の正しくないいいね・リポスト（な�
   return page;
 });
 
+test("押した人の顔：署名の正しくないリアクション（なりすまし）の人は、投稿の下の顔・名前に出さず、カスタム絵文字の絵も使わない", async () => {
+  // 反応の数は署名を確かめずに数える（stats.ts）。前は押した人の顔・名前とカスタム絵文字の画像まで、そのまま出していた
+  const me = user("e2e-faceforge-me");
+  const author = user("e2e-faceforge-author");
+  const fan = user("e2e-faceforge-fan");
+  const fake = user("e2e-faceforge-fake");
+  await Promise.all([profile(author), profile(fan), profile(fake)]);
+  await contacts(me, [author]);
+  const post = await note(author, "押した人の顔の確かめ", 300);
+  await publish(fan, { kind: 7, created_at: now() - 200, content: "🔥", tags: [["e", post.id], ["p", author.pk]] });
+  await publish(fan, { kind: 7, created_at: now() - 190, content: ":okok:", tags: [["e", post.id], ["p", author.pk], ["emoji", "okok", `${BASE}/e2e/icon-192.png`]] });
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 100, content: "🔥", tags: [["e", post.id], ["p", author.pk]] }));
+  await sendRaw(forge(fake, { kind: 7, created_at: now() - 90, content: ":evil:", tags: [["e", post.id], ["p", author.pk], ["emoji", "evil", `${BASE}/e2e/icon-512.png`]] }));
+  const page = await open(me, { prefs: { reactionStyle: "summary" } });
+  await until(() => visible(page, "押した人の顔の確かめ"), "投稿がホームに出ない", 15_000);
+  await until(() => visible(page, /e2e-faceforge-fan/), "本物のリアクションの人の名前が出ない", 15_000);
+  await sleep(2500);
+  if (await visible(page, /e2e-faceforge-fake/)) throw new Error("署名の正しくないリアクションの人を、押した人に出した");
+  // 顔を並べる形でも
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("sats-os-nostr.prefs"));
+    raw.state.reactionStyle = "faces";
+    localStorage.setItem("sats-os-nostr.prefs", JSON.stringify(raw));
+  });
+  await page.reload();
+  await until(() => visible(page, "押した人の顔の確かめ"), "読み込み直したあと、投稿がホームに出ない", 15_000);
+  // 本物のカスタム絵文字は、確かめたあとに絵で出る。偽物のカスタム絵文字の絵は使わない
+  await until(async () => (await page.locator('img[src*="/e2e/icon-192"]').count()) > 0, "本物のカスタム絵文字の絵が出ない", 15_000);
+  await sleep(2000);
+  if ((await page.locator('img[src*="/e2e/icon-512"]').count()) > 0) throw new Error("署名の正しくないリアクションの、カスタム絵文字の絵を使った");
+  return page;
+});
+
+test("請求書の QR：とても長い請求書の文字を含む投稿でもエラーの画面にならず、ふつうの長さなら QR が出る", async () => {
+  // QR にできる長さには上限がある（2,300 文字ほど）。前は長い請求書の QR を出そうとして、アプリ全体がエラーの画面になっていた
+  const me = user("e2e-longpr-me");
+  const author = user("e2e-longpr-author");
+  await profile(author);
+  const long = await note(author, `長い請求書の文字 lnbc210n1${"q".repeat(2600)}`, 120);
+  const fine = await note(author, `ふつうの請求書の文字 lnbc210n1${"q".repeat(1900)}`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${long.id}`);
+  await until(() => visible(page, /長い請求書の文字/), "長い請求書の文字の投稿が出ない", 15_000);
+  const qr = () => page.getByLabel("請求書の QR コードを出す").filter({ visible: true });
+  if ((await qr().count()) > 0) {
+    await qr().first().click();
+    await sleep(1500);
+  }
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("長い請求書の文字で、エラーの画面になった");
+  await page.goto(`${BASE}/thread/${fine.id}`);
+  await until(async () => (await qr().count()) > 0, "ふつうの長さの請求書に QR のボタンが出ない", 15_000);
+  await qr().first().click();
+  await until(() => visible(page, /ほかの端末のウォレットで読み取って払えます/), "請求書の QR が出ない");
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("請求書の QR を出したら、エラーの画面になった");
+  return page;
+});
+
 test("引用：一度画面に出た偽の署名の投稿を、ほかの人の引用の中に本人の投稿として出さない", async () => {
   const me = user("e2e-qforge-me");
   const friend = user("e2e-qforge-friend");
@@ -7531,6 +7588,8 @@ test("Amethyst・通知と投稿：知らない種類は alt の文と「ほか�
   const page = await open(me);
   await until(() => visible(page, "テスト用のふしぎな記録"), "知らない種類の引用に alt の文が出ない", 15_000);
   await until(async () => (await page.getByLabel("ふしぎアプリ で開く").count()) > 0, "その種類を扱えるアプリ（kind 31990）で開く入り口が出ない", 15_000);
+  // アプリの名前はだれでも書けるので、開く先のホスト名も出す
+  if ((await page.getByLabel("ふしぎアプリ で開く（fushigi.example）").count()) === 0) throw new Error("ほかのアプリで開く入り口に、開く先のホスト名が出ない");
   if (await visible(page, "生の中身")) throw new Error("知らない種類の生の中身（JSON）をそのまま出した");
   await until(() => visible(page, "このアプリでは表示できない種類の投稿（kind 4243）"), "alt のない知らない種類に説明が出ない", 15_000);
   await until(async () => (await page.getByLabel("njump.me で開く").count()) > 0, "扱えるアプリがないとき njump.me の入り口が出ない", 15_000);
@@ -8844,6 +8903,39 @@ async function configRelay(cfg) {
     socket.send(JSON.stringify(["CONFIG", cfg]));
   });
 }
+test("投票：relay タグのリレーには、投票が画面に出ただけではつながず、投票したときに答えを送る", async () => {
+  // 投票の relay タグは投票を作った人が決めたもの。前は投票が出ただけでつなぎ、開いた人の IP がそのリレーにわかっていた
+  const url = EXTRA_RELAY(14);
+  const extra = await startRelay(portOf(url));
+  try {
+    const me = user("e2e-pollrelay-me");
+    const friend = user("e2e-pollrelay-friend");
+    await profile(friend);
+    await contacts(me, [friend]);
+    const poll = await publish(friend, {
+      kind: 1068,
+      content: "どの色が好き？",
+      tags: [["option", "a", "あか"], ["option", "b", "あお"], ["polltype", "singlechoice"], ["endsAt", String(now() + 3600)], ["relay", url]],
+    });
+    const page = await open(me);
+    await until(() => visible(page, "どの色が好き？"), "投票がホームに出ない", 15_000);
+    await goInApp(page, `/thread/${poll.id}`);
+    await until(() => visible(page, "あお"), "投票の選択肢が出ない", 15_000);
+    await sleep(3000);
+    if ((await statsAt(url)).browserConnections > 0) throw new Error("投票が出ただけで、投票の relay タグのリレーにつないだ");
+    await page.getByLabel(/^あお/).first().click();
+    await until(
+      async () => (await queryAt(url, { kinds: [1018], authors: [me.pk] })).some((r) => r.tags.some((t) => t[0] === "e" && t[1] === poll.id)),
+      "投票したとき、投票の relay タグのリレーに答えを送らない",
+      15_000,
+    );
+    await until(() => visible(page, "1 人が投票"), "投票したあと、数が出ない");
+    return page;
+  } finally {
+    extra.kill();
+  }
+});
+
 test("Amethyst・リレー通信：一時的につないだリレー（投票の relay タグ）がつなぎ直しても、そのリレーにだけ新しい分を聞き直し、新しい答えが届く", async () => {
   // NDK は socket が戻っても REQ を送り直さない。前は「使うと決めたリレー」のときだけ全部の購読を作り直し、
   // 一時的につないだリレー（フォローの人の書き込みリレー・投票の relay タグなど）は、戻っても黙って何も届かなくなっていた
@@ -8862,7 +8954,10 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
     const page = await open(me);
     await goInApp(page, `/thread/${poll.id}`);
     await until(() => visible(page, "秋"), "投票の選択肢が出ない", 15_000);
-    await until(async () => (await statsAt(url)).reqs >= 1, "投票のリレーに答えを聞きにいかない", 10_000);
+    // 投票の relay タグのリレーは、出ただけではつながず、投票したあとに読む（polls.ts）
+    await page.getByLabel(/^春/).first().click();
+    await until(() => visible(page, "1 人が投票"), "投票したあと、数が出ない", 15_000);
+    await until(async () => (await statsAt(url)).reqs >= 1, "投票したあと、投票のリレーに答えを聞きにいかない", 10_000);
     await sleep(1500);
     const mainBefore = Date.now();
     extra.kill();
@@ -8875,7 +8970,7 @@ test("Amethyst・リレー通信：一時的につないだリレー（投票の
       20_000,
     );
     await sendAt(url, finalizeEvent({ kind: 1018, created_at: now(), content: "", tags: [["e", poll.id], ["response", "b"]] }, voter.sk));
-    await until(() => visible(page, "1 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
+    await until(() => visible(page, "2 人が投票"), "つなぎ直したあとの新しい答えが届かない", 15_000);
     const extraMain = await resubscribedSince(mainBefore, me.pk);
     if (process.env.E2E_TRACE) log(`      ほかのリレーに増えた REQ：${extraMain}`);
     if (extraMain > 2) throw new Error(`1 つのリレーがつなぎ直しただけで、ほかのリレーに ${extraMain} 個の REQ を送った`);

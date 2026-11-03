@@ -1,9 +1,11 @@
 import qrcodeGenerator from "qrcode-generator";
 import { useMemo } from "react";
+import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
+import { Txt } from "./Txt";
 
 /** 角の 3 つの目（7×7）か */
 function inFinder(r: number, c: number, count: number) {
@@ -22,10 +24,16 @@ export function QrCode({ value, size, colors, hole = false }: { value: string; s
   const light = colors ? "#ffffff" : theme.light ? theme.colors.panel : theme.colors.fg;
   const dark = theme.light ? theme.colors.fg : theme.colors.panel;
   const pretty = !!colors;
-  const { d, n, count } = useMemo(() => {
+  const made = useMemo(() => {
     const qr = qrcodeGenerator(0, pretty ? "H" : "M");
-    qr.addData(value);
-    qr.make();
+    // 長すぎる文字列（2,300 文字ほどから。他人の投稿・サーバーが返した請求書など）は QR にできず、make が投げる。
+    // 描いている途中で投げるとアプリ全体がエラーの画面になるので、受け止めて文で知らせる
+    try {
+      qr.addData(value);
+      qr.make();
+    } catch {
+      return null;
+    }
     const count = qr.getModuleCount();
     // 真ん中にアイコンを置くときは、点を描かない四角（全体の 2 割ほど）
     const span = hole ? Math.floor(count * 0.22) | 1 : 0;
@@ -48,6 +56,18 @@ export function QrCode({ value, size, colors, hole = false }: { value: string; s
     // 周りに 4 マスの余白（クワイエットゾーン）をとる
     return { d: path, n: count + 8, count };
   }, [value, pretty, hole]);
+  if (!made)
+    return (
+      <View
+        accessibilityLabel="QR にできない長さです"
+        style={{ width: size, height: size, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: light }}
+      >
+        <Txt className="text-center text-[13px] font-bold" style={{ color: dark }}>
+          QR にできない長さです
+        </Txt>
+      </View>
+    );
+  const { d, n, count } = made;
   if (!pretty)
     return (
       <Svg width={size} height={size} viewBox={`0 0 ${n} ${n}`}>
