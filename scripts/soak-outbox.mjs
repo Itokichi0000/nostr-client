@@ -214,6 +214,7 @@ async function main() {
       window.__long = 0;
       // SOAK_STEPS=1：操作ごとの描き直しの数（countRender）を見る
       window.__noroshiRenderTally = {};
+      window.__noroshiRenderKeys = {};
       try {
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) window.__long += e.duration;
@@ -305,7 +306,14 @@ async function main() {
       step += 1;
       // SOAK_STEPS=1：どの操作で行がまとめて描き直されたか（行の描き直しが 150 を超えた操作を書き出す）
       const snap = async () =>
-        page.evaluate(() => ({ rows: window.__noroshiRenderTally?.NoteRow ?? 0, dom: document.getElementsByTagName("*").length, url: location.pathname })).catch(() => null);
+        page
+          .evaluate(() => {
+            const ids = window.__noroshiRenderKeys?.NoteRow;
+            const distinct = ids?.size ?? 0;
+            if (ids) ids.clear();
+            return { rows: window.__noroshiRenderTally?.NoteRow ?? 0, distinct, dom: document.getElementsByTagName("*").length, url: location.pathname };
+          })
+          .catch(() => null);
       const before = process.env.SOAK_STEPS ? await snap() : null;
       const stepAt = Date.now();
       try {
@@ -353,7 +361,7 @@ async function main() {
         } else {
           const part = async (label, a) => {
             const b = await snap();
-            if (a && b && b.rows - a.rows > 50) log(`      ${label}：行の描き直し ${b.rows - a.rows}・部品 ${a.dom} → ${b.dom}（${b.url}）`);
+            if (a && b && b.rows - a.rows > 50) log(`      ${label}：行の描き直し ${b.rows - a.rows}（違う行 ${b.distinct}）・部品 ${a.dom} → ${b.dom}（${b.url}）`);
             return b;
           };
           let at = before;

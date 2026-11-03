@@ -826,7 +826,7 @@ const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKin
 /** タイムラインの 1 行（投稿またはリポスト）。タップでスレッド、長押しでメニュー */
 export const NoteRow = memo(
   function NoteRow({ event, highlight, reposters, hideReplyContext, focus, selected }: RowProps) {
-    countRender("NoteRow");
+    countRender("NoteRow", event.id);
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
