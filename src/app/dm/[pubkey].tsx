@@ -2,15 +2,19 @@ import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Enter } from "@/components/Enter";
-import { FxOnce } from "@/components/Flair";
+import { FxOnce, Kick, useRiseCount } from "@/components/Flair";
+import { useLeaving } from "@/components/leaving";
+import { MOTION, Squish, staggerDelay } from "@/components/motion";
+import { DURATION } from "@/components/motionTokens";
+import { Vanish } from "@/components/Vanish";
 import { ConversationAvatar, groupReactions, ReactionChips, useConversationName, useMembers, type ReactionGroup } from "@/components/dm/DmParts";
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
-import { TextField } from "@/components/TextField";
+import { FocusRing, TextField } from "@/components/TextField";
 import { chooseSendTime, formatSendTime } from "@/components/SendTimePicker";
 import { Loading } from "@/components/Cursor";
 import { EmptyState } from "@/components/Placeholders";
@@ -288,16 +292,18 @@ function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
   return (
     <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
       {list.map((c) => (
-        <Pressable
+        // 押すと少しふくらみ、離すとばねで戻る（付けるものを選んでいる手ごたえ）
+        <Squish
           key={c.label}
           accessibilityRole="button"
           accessibilityLabel={c.stamp ? `${stampName(c.stamp)} を付ける` : `${c.label} を付ける`}
           onPress={() => onPick(c)}
-          className="h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-chip"
-          style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.1 : 1 }] })}
+          to={TAPBACK_GROW}
         >
-          <Image source={c.stamp?.uri ?? c.custom?.url} style={{ width: 42, height: 42 }} contentFit="contain" transition={0} />
-        </Pressable>
+          <View className="h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-chip">
+            <Image source={c.stamp?.uri ?? c.custom?.url} style={{ width: 42, height: 42 }} contentFit="contain" transition={0} />
+          </View>
+        </Squish>
       ))}
     </ScrollView>
   );
@@ -305,6 +311,9 @@ function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
 
 /** メッセージを押したまま選ぶ、すぐのリアクション（ふつうのメッセージアプリと同じ並び） */
 const QUICK_REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
+
+/** すぐのリアクション・スタンプを押したときにふくらむ大きさ（iMessage のタップバックのように、選ぶものは沈まずにふくらむ） */
+const TAPBACK_GROW = 1.12;
 
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
@@ -448,9 +457,19 @@ const Bubble = memo(function Bubble({
     } else lastTap.current = now;
   };
   // 自分が送ったばかりの吹き出しは、入力欄のほうから、すっと上がって入る（iMessage・Messenger のように）。
+  // 開いているあいだに届いた相手の吹き出しは、下からふわっと浮かぶ（さかのぼって出た過去の吹き出しは動かさない）。
   // 決めるのは吹き出しが出たときの 1 回だけ（一覧の行が別のメッセージに使い回されたら決め直す）
-  const [sent, setSent] = useState(() => ({ id: m.id, play: mine && justSent(m) }));
-  if (sent.id !== m.id) setSent({ id: m.id, play: mine && justSent(m) });
+  const [sent, setSent] = useState(() => ({ id: m.id, play: entryOf(m, mine) }));
+  if (sent.id !== m.id) setSent({ id: m.id, play: entryOf(m, mine) });
+  // 同じ吹き出しを、さかのぼって戻ってきたときに浮かべ直さない
+  useEffect(() => {
+    if (sent.play === "rise") rememberArrival(sent.id);
+  }, [sent]);
+  // 吹き出しが出た時刻（このあとに付いたリアクションの札だけ、ぽんっと出す）
+  const [born] = useState(nowMs);
+  // 一度でもリアクションの札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す）
+  const [hadReactions, setHadReactions] = useState(!!reactions?.length);
+  if (reactions?.length && !hadReactions) setHadReactions(true);
   const pending = m.status === "sending";
   const failed = m.status === "failed";
   const media = !!(m.file || m.local);
@@ -592,8 +611,9 @@ const Bubble = memo(function Bubble({
                 paddingVertical: 8,
                 paddingHorizontal: 13,
                 maxWidth: "100%",
-                // 届くまでは少し淡く
+                // 届くまでは少し淡く（Web 版は届いたらすっと濃くなる）
                 opacity: pending ? 0.7 : 1,
+                ...BUBBLE_FADE,
               }}
             >
               <BodyText tone={mine && !failed ? "panel" : "fg"}>
@@ -619,9 +639,13 @@ const Bubble = memo(function Bubble({
               <VideoPlayer url={v.url} />
             </View>
           ))}
-          {reactions && reactions.length > 0 ? <ReactionChips groups={reactions} me={me} onPress={(g) => onReact(m, g)} /> : null}
+          {hadReactions ? <ReactionChips groups={reactions ?? NO_GROUPS} me={me} onPress={(g) => onReact(m, g)} since={born} /> : null}
           {/* 時刻は会話の真ん中に出す（間があいたとき）。自分のものは、届いたかどうかだけ（いちばん新しいもの・送っている途中・送れなかったもの） */}
-          {mine && (m.status || last) ? <DeliveryMark m={m} last={last} /> : null}
+          {mine && (m.status || last) ? (
+            <StatusSwap status={m.status ?? "sent"}>
+              <DeliveryMark m={m} last={last} />
+            </StatusSwap>
+          ) : null}
           {hearts.length > 0 ? (
             <View pointerEvents="none" style={HEART_LAYER}>
               {hearts.map((at) => (
@@ -644,7 +668,7 @@ const Bubble = memo(function Bubble({
       style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%", marginTop: head ? 10 : 2 }}
     >
       {sent.play ? (
-        <Enter playKey={sent.id} kind="send">
+        <Enter playKey={sent.id} kind={sent.play}>
           {bubbleBody}
         </Enter>
       ) : (
@@ -653,6 +677,47 @@ const Bubble = memo(function Bubble({
     </View>
   );
 });
+
+const NO_GROUPS: ReactionGroup[] = [];
+
+/** Web 版：届くまで淡くしていた吹き出しが、届いたらすっと濃くなる（iPhone・Android は style の transition を読まない） */
+const BUBBLE_FADE = (Platform.OS === "web" ? { transitionProperty: "opacity", transitionDuration: `${DURATION.crossfade}ms` } : {}) as object;
+
+/** いまの時刻。描くあいだに呼ぶので、関数で包む */
+const nowMs = () => Date.now();
+
+/** 開いているあいだに届いた（書かれて少ししかたっていない）とみなす長さ（秒）。相手の端末の時計のずれも見込む */
+const ARRIVAL_SEC = 30;
+/** 浮かべた吹き出し（さかのぼって戻ってきたとき・開き直したときに、もう一度浮かべない） */
+const arrived = new Set<string>();
+function rememberArrival(id: string) {
+  arrived.add(id);
+  if (arrived.size > 300) arrived.delete(arrived.values().next().value as string);
+}
+
+/** 吹き出しの出方：自分が送ったばかりなら send（入力欄から上がる）、届いたばかりの相手のものなら rise（下からふわっと）、ほかは動かさない */
+function entryOf(m: DmMessage, mine: boolean): "send" | "rise" | null {
+  if (mine) return justSent(m) ? "send" : null;
+  if (m.status || arrived.has(m.id)) return null;
+  return Math.abs(nowMs() / 1000 - m.createdAt) < ARRIVAL_SEC ? "rise" : null;
+}
+
+/**
+ * 送信中 → 送信済み・送れませんでした の入れ替わり。新しい表示がふわっと出る（ぱっと替わらない）。
+ * 送れなかったときは、小さく横に首を振る。最初に出たときは動かさない
+ */
+function StatusSwap({ status, children }: { status: string; children: ReactNode }) {
+  const [seen, setSeen] = useState({ status, n: 0 });
+  if (seen.status !== status) setSeen({ status, n: seen.n + 1 });
+  const fails = useRiseCount(status === "failed");
+  return (
+    <Enter playKey={seen.n > 0 ? `s${seen.n}` : null} kind="fade">
+      <Kick fire={fails} kind="shake" swap>
+        {children}
+      </Kick>
+    </Enter>
+  );
+}
 
 /** 吹き出しの操作（会話の画面が 1 つだけ作り、同じものを渡し続ける） */
 type BubbleActions = {
@@ -1184,28 +1249,23 @@ export default function DmChatScreen() {
         canSign && !m.status ? (
           <View className="gap-[6px]">
           <View className="flex-row items-center justify-between px-[6px] py-[4px]">
-            {QUICK_REACTIONS.map((e) => (
-              <Pressable
-                key={e}
-                accessibilityRole="button"
-                accessibilityLabel={`${e} を付ける`}
-                onPress={() => closeSheet(() => react(m, { label: e }))}
-                className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip"
-                style={({ pressed }) => ({
-                  transform: [{ scale: pressed ? 1.15 : 1 }],
-                })}
-              >
-                <Txt className="text-[24px]">{e}</Txt>
-              </Pressable>
+            {/* メニューが開くと、すぐのリアクションが左から順にぽんっと出る（iMessage のタップバックのように） */}
+            {QUICK_REACTIONS.map((e, i) => (
+              <Enter key={e} playKey={m.id} kind="pop" delay={staggerDelay(i)}>
+                <Squish accessibilityRole="button" accessibilityLabel={`${e} を付ける`} onPress={() => closeSheet(() => react(m, { label: e }))} to={TAPBACK_GROW}>
+                  <View className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip">
+                    <Txt className="text-[24px]">{e}</Txt>
+                  </View>
+                </Squish>
+              </Enter>
             ))}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="ほかの絵文字・スタンプ"
-              onPress={() => closeSheet(() => openReactionPicker(m))}
-              className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip"
-            >
-              <Icon name="plus" size={20} tone="sub" />
-            </Pressable>
+            <Enter playKey={m.id} kind="pop" delay={staggerDelay(QUICK_REACTIONS.length)}>
+              <Squish accessibilityRole="button" accessibilityLabel="ほかの絵文字・スタンプ" onPress={() => closeSheet(() => openReactionPicker(m))} to={MOTION.pressIcon}>
+                <View className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip">
+                  <Icon name="plus" size={20} tone="sub" />
+                </View>
+              </Squish>
+            </Enter>
           </View>
           <StampStrip onPick={(c) => closeSheet(() => react(m, c))} />
           </View>
@@ -1955,6 +2015,10 @@ function Composer({
   const mention = group ? mentionQuery(text) : null;
   const replyName = useProfileValue(replyTo?.sender);
   const typed = text.trim().length > 0;
+  // 送るボタンと ❤️ の入れ替わり（入れ替わった回数。0 のあいだは動かさない）
+  const sendMode = typed || staged.length > 0;
+  const [sendSwap, setSendSwap] = useState({ mode: sendMode, n: 0 });
+  if (sendSwap.mode !== sendMode) setSendSwap({ mode: sendMode, n: sendSwap.n + 1 });
   return (
     <>
       {group && mention !== null && canSign ? (
@@ -1971,6 +2035,8 @@ function Composer({
         />
       ) : null}
       {editing ? (
+        // 編集・返信の帯は、入力欄のうしろから、すっと出る
+        <Enter playKey={editing.id} kind="rise">
         <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-soft px-[12px] py-[7px]">
           <Icon name="edit" size={14} tone="accent" />
           <View className="flex-1">
@@ -1993,8 +2059,10 @@ function Composer({
             <Icon name="close" size={16} tone="sub" />
           </Pressable>
         </View>
+        </Enter>
       ) : null}
       {replyTo ? (
+        <Enter playKey={replyTo.id} kind="rise">
         <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]">
           <Icon name="corner-left" size={14} tone="accent" />
           <View className="flex-1">
@@ -2009,8 +2077,10 @@ function Composer({
             <Icon name="close" size={16} tone="sub" />
           </Pressable>
         </View>
+        </Enter>
       ) : null}
-      {staged.length > 0 ? <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} /> : null}
+      {/* 置いたものがなくなっても、消える動きのあいだは並びを残す（StagedTray が自分で消える） */}
+      <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} />
       <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
         <ComposerIcon icon="image-plus" label="写真・動画を送る（暗号化）" dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
         <ComposerIcon icon="clock" label="あとで送る（予約・タイムカプセル）" dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
@@ -2024,8 +2094,10 @@ function Composer({
         <NengajoTool conv={peer} canSign={canSign} onReadonly={explainReadonly} />
         <View
           className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
-          style={{ backgroundColor: inputFocused ? colors.panel : colors.chip, borderWidth: 1.5, borderColor: inputFocused ? colors.accent : "transparent" }}
+          style={{ backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
         >
+          {/* 打っているあいだの縁と明るい地は、すっと浮かび上がる（TextField と同じ） */}
+          <FocusRing on={inputFocused} radius={20} />
           <TextInput
             ref={input}
             underlineColorAndroid="transparent"
@@ -2054,6 +2126,8 @@ function Composer({
                 : undefined
             }
             style={{
+              // Web 版で、打っているあいだの板（FocusRing）より上に描く
+              position: "relative",
               flex: 1,
               minWidth: 0,
               maxHeight: 120,
@@ -2066,44 +2140,54 @@ function Composer({
               outlineStyle: "none" as never,
             }}
           />
-          <Pressable
+          <Squish
             accessibilityRole="button"
             accessibilityLabel="スタンプ・絵文字"
             onPress={canSign ? onOpenStamps : explainReadonly}
             hitSlop={6}
-            className="h-[36px] w-[32px] items-center justify-center"
+            to={MOTION.pressIcon}
             style={{ opacity: canSign ? 1 : 0.45 }}
           >
-            <Icon name="smile" size={21} tone="accent" />
-          </Pressable>
+            <View className="h-[36px] w-[32px] items-center justify-center">
+              <Icon name="smile" size={21} tone="accent" />
+            </View>
+          </Squish>
         </View>
-        {typed || staged.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="送信"
-            onPress={canSign ? onSend : explainReadonly}
-            onLongPress={canSign && typed && staged.length === 0 ? onOpenLater : undefined}
-            hitSlop={4}
-            className="h-[38px] w-[40px] items-center justify-center"
-            style={({ pressed }) => ({ opacity: !canSign ? 0.4 : pressed ? 0.6 : 1 })}
-          >
-            <Icon name="send" size={23} tone="accent" />
-          </Pressable>
-        ) : (
-          // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="❤️ を送る"
-            onPress={canSign ? onHeart : explainReadonly}
-            hitSlop={4}
-            className="h-[38px] w-[40px] items-center justify-center"
-            style={({ pressed }) => ({ opacity: !canSign ? 0.4 : 1, transform: [{ scale: pressed ? 0.86 : 1 }] })}
-          >
-            <Txt className="text-[25px] leading-[30px]" maxFontSizeMultiplier={1}>
-              {QUICK_HEART}
-            </Txt>
-          </Pressable>
-        )}
+        {/* 打ちはじめると ❤️ が送るボタンに、消すと ❤️ に、ふわっと入れ替わる（開いたときは動かさない）。
+            大きさは変えない（打ってすぐ押しても、押す場所が動かない） */}
+        <Enter playKey={sendSwap.n > 0 ? `b${sendSwap.n}` : null} kind="fade">
+          {sendMode ? (
+            <Squish
+              accessibilityRole="button"
+              accessibilityLabel="送信"
+              onPress={canSign ? onSend : explainReadonly}
+              onLongPress={canSign && typed && staged.length === 0 ? onOpenLater : undefined}
+              hitSlop={4}
+              to={MOTION.pressIcon}
+              style={{ opacity: canSign ? 1 : 0.4 }}
+            >
+              <View className="h-[38px] w-[40px] items-center justify-center">
+                <Icon name="send" size={23} tone="accent" />
+              </View>
+            </Squish>
+          ) : (
+            // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
+            <Squish
+              accessibilityRole="button"
+              accessibilityLabel="❤️ を送る"
+              onPress={canSign ? onHeart : explainReadonly}
+              hitSlop={4}
+              to={MOTION.pressIcon}
+              style={{ opacity: canSign ? 1 : 0.4 }}
+            >
+              <View className="h-[38px] w-[40px] items-center justify-center">
+                <Txt className="text-[25px] leading-[30px]" maxFontSizeMultiplier={1}>
+                  {QUICK_HEART}
+                </Txt>
+              </View>
+            </Squish>
+          )}
+        </Enter>
       </View>
     </>
   );
@@ -2112,69 +2196,103 @@ function Composer({
 /** 入力欄の左のボタン（写真・あとで送る） */
 function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "clock" | "poll"; label: string; dim?: boolean; onPress?: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      hitSlop={4}
-      className="h-[38px] w-[36px] items-center justify-center"
-      style={({ pressed }) => ({ opacity: dim ? 0.45 : pressed ? 0.55 : 1 })}
-    >
-      <Icon name={icon} size={23} tone="accent" />
-    </Pressable>
+    <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} to={MOTION.pressIcon} style={{ opacity: dim ? 0.45 : 1 }}>
+      <View className="h-[38px] w-[36px] items-center justify-center">
+        <Icon name={icon} size={23} tone="accent" />
+      </View>
+    </Squish>
   );
 }
 
-/** 送る前の欄：置いた写真・動画を並べる（× で外す・＋ で足す）。送信を押すまで送らない */
+/** 置いた写真・動画の見分け（同じものは同じ文字。外す・足すで変わらない） */
+const stagedIds = new WeakMap<PickedMedia, string>();
+let stagedSeq = 0;
+function stagedKey(m: PickedMedia): string {
+  let k = stagedIds.get(m);
+  if (!k) {
+    k = `st${++stagedSeq}`;
+    stagedIds.set(m, k);
+  }
+  return k;
+}
+
+/**
+ * 送る前の欄：置いた写真・動画を並べる（× で外す・＋ で足す）。送信を押すまで送らない。
+ * 欄は入力欄のうしろからすっと出て、あとから足したものはぽんっと出る。× で外したものは縮みながら薄くなって消え、
+ * 全部なくなったら（送った・最後の 1 つを外した）欄ごと消える。データはすぐ外すので、消えている途中のものは送らない
+ */
 function StagedTray({ items, onRemove, onAdd }: { items: PickedMedia[]; onRemove: (index: number) => void; onAdd?: () => void }) {
   const { colors } = useTheme();
+  const { shown, drop, clear } = useLeaving(items, stagedKey);
+  const open = shown.length > 0;
+  // 欄が出たときにあったもの（欄ごと上がってくるので、1 つずつは弾ませない）
+  const [base, setBase] = useState(() => new Set(items.map(stagedKey)));
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setBase(new Set(items.map(stagedKey)));
+  }
+  if (!open) return null;
+  const emptied = items.length === 0;
   return (
-    <View accessibilityLabel={`送る前の写真・動画 ${items.length} 個`} className="mx-[10px] mb-[6px] rounded-[16px] bg-chip px-[8px] py-[8px]">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingRight: 4 }}>
-        {items.map((m, i) => {
-          const video = m.mime.startsWith("video/");
-          return (
-            <View key={`${m.uri}:${i}`} className="h-[72px] w-[72px] overflow-hidden rounded-[12px]" style={{ backgroundColor: colors.panel }}>
-              {video ? (
-                <View className="flex-1 items-center justify-center">
-                  <Icon name="play" size={24} tone="sub" />
+    <Vanish gone={emptied} onGone={clear}>
+      <Enter playKey="tray" kind="rise">
+        <View
+          accessibilityLabel={emptied ? undefined : `送る前の写真・動画 ${items.length} 個`}
+          className="mx-[10px] mb-[6px] rounded-[16px] bg-chip px-[8px] py-[8px]"
+        >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingRight: 4 }}>
+            {shown.map((sh) => {
+              const m = sh.item;
+              const i = sh.gone ? -1 : items.indexOf(m);
+              const video = m.mime.startsWith("video/");
+              return (
+                // 入れもの（Vanish・Enter）は、出ているものも消えている途中のものも同じにする（替えると写真を読み直して一瞬白くなる）
+                <Vanish key={sh.key} gone={sh.gone && !emptied} onGone={() => drop(sh.key)}>
+                  <Enter playKey={base.has(sh.key) ? null : sh.key} kind="pop">
+                    <View className="h-[72px] w-[72px] overflow-hidden rounded-[12px]" style={{ backgroundColor: colors.panel }}>
+                      {video ? (
+                        <View className="flex-1 items-center justify-center">
+                          <Icon name="play" size={24} tone="sub" />
+                        </View>
+                      ) : (
+                        <Image source={{ uri: m.uri }} style={{ width: 72, height: 72 }} contentFit="cover" accessibilityLabel={i < 0 ? undefined : "置いた写真"} />
+                      )}
+                      {video ? (
+                        <View pointerEvents="none" className="absolute bottom-[4px] left-[4px] rounded-[6px] px-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
+                          <Txt className="text-[10px] font-bold" style={{ color: "#fff" }} maxFontSizeMultiplier={1}>
+                            動画
+                          </Txt>
+                        </View>
+                      ) : null}
+                      {i < 0 ? null : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${i + 1} つ目の${video ? "動画" : "写真"}を外す`}
+                          onPress={() => onRemove(i)}
+                          hitSlop={8}
+                          className="absolute right-[4px] top-[4px] h-[22px] w-[22px] items-center justify-center rounded-full"
+                          style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+                        >
+                          <Icon name="close" size={13} color="#fff" weight={2.6} />
+                        </Pressable>
+                      )}
+                    </View>
+                  </Enter>
+                </Vanish>
+              );
+            })}
+            {onAdd && !emptied && items.length < MAX_STAGED ? (
+              <Squish accessibilityRole="button" accessibilityLabel="写真・動画を足す" onPress={onAdd} to={MOTION.pressIcon}>
+                <View className="h-[72px] w-[72px] items-center justify-center rounded-[12px] border border-dashed" style={{ borderColor: colors.sub }}>
+                  <Icon name="plus" size={22} tone="sub" />
                 </View>
-              ) : (
-                <Image source={{ uri: m.uri }} style={{ width: 72, height: 72 }} contentFit="cover" accessibilityLabel="置いた写真" />
-              )}
-              {video ? (
-                <View pointerEvents="none" className="absolute bottom-[4px] left-[4px] rounded-[6px] px-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
-                  <Txt className="text-[10px] font-bold" style={{ color: "#fff" }} maxFontSizeMultiplier={1}>
-                    動画
-                  </Txt>
-                </View>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${i + 1} つ目の${video ? "動画" : "写真"}を外す`}
-                onPress={() => onRemove(i)}
-                hitSlop={8}
-                className="absolute right-[4px] top-[4px] h-[22px] w-[22px] items-center justify-center rounded-full"
-                style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
-              >
-                <Icon name="close" size={13} color="#fff" weight={2.6} />
-              </Pressable>
-            </View>
-          );
-        })}
-        {onAdd && items.length < MAX_STAGED ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="写真・動画を足す"
-            onPress={onAdd}
-            className="h-[72px] w-[72px] items-center justify-center rounded-[12px] border border-dashed"
-            style={({ pressed }) => ({ borderColor: colors.sub, opacity: pressed ? 0.6 : 1 })}
-          >
-            <Icon name="plus" size={22} tone="sub" />
-          </Pressable>
-        ) : null}
-      </ScrollView>
-    </View>
+              </Squish>
+            ) : null}
+          </ScrollView>
+        </View>
+      </Enter>
+    </Vanish>
   );
 }
 

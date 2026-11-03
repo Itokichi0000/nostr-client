@@ -6,6 +6,7 @@ import { View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { Enter } from "@/components/Enter";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { QrCode } from "@/components/QrCode";
@@ -49,12 +50,15 @@ function InvoiceCard({ invoice, paid, late, many }: { invoice: ZapInvoice; paid:
     <View className="gap-[10px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]">
       {many ? <Recipient pubkey={invoice.recipient} sats={invoice.sats} /> : null}
       {paid ? (
-        <View className="flex-row items-center gap-[8px]">
-          <Icon name="check" size={18} tone="accent" weight={3} />
-          <Txt tone="accent" className="text-[14px] font-bold">
-            送りました
-          </Txt>
-        </View>
+        // 受領が届いた（本当に払えた）ときだけ、ぽんっと出る（届くまでは QR コードのまま）
+        <Enter playKey={invoice.requestId} kind="pop" style={{ alignSelf: "flex-start" }}>
+          <View className="flex-row items-center gap-[8px]">
+            <Icon name="check" size={18} tone="accent" weight={3} />
+            <Txt tone="accent" className="text-[14px] font-bold">
+              送りました
+            </Txt>
+          </View>
+        </Enter>
       ) : (
         <>
           <View className="items-center" accessible accessibilityLabel={`請求書の QR コード（${formatNumber(invoice.sats)} sats）`}>

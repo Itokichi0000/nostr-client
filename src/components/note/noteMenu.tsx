@@ -8,6 +8,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { formatNumber } from "@/lib/format";
+import { markFailed } from "@/lib/reactionFx";
 import { shareText } from "@/lib/share";
 import { deleteNote, reactTo, report, repost, unreact, unrepost, type ReportReason } from "@/nostr/actions";
 import { setTrusted, strangerState, useShieldPrefs } from "@/nostr/shield";
@@ -40,7 +41,7 @@ import { authorMenuItems } from "./authorMenu";
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
  * ここで返すのは、届かなかったときの「ブブッ」と、onDone（Zap のビリビリなど、済んでから返すもの）だけ
  */
-export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void, opts?: { retry?: boolean }) {
+export function runAction(fn: () => Promise<void>, done: string | null, onDone?: () => void, opts?: { retry?: boolean; onFail?: () => void }) {
   fn()
     .then(() => {
       onDone?.();
@@ -49,6 +50,8 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
     })
     .catch((e: unknown) => {
       feedback.error();
+      // 押した瞬間に足した数は、actions.ts がもう戻している。ボタンを小さく揺らして「元に戻った」を見せる（opts.onFail）
+      opts?.onFail?.();
       const message = e instanceof Error ? e.message : String(e);
       // 公開リレーでは届かないことがよくあるので、同じ操作をもう一度できるボタンを付ける（Amethyst の Retry と同じ）。
       // お金を動かすもの（Zap）は付けない（払えたかわからないときに、続けて払わないように）
@@ -130,7 +133,7 @@ export function openRepostMenu(event: NDKEvent) {
             hint: "削除の依頼を送ります",
             onPress: () => {
               feedback.pop(false);
-              runAction(() => unrepost(event), "リポストを取り消しました");
+              runAction(() => unrepost(event), "リポストを取り消しました", undefined, { onFail: () => markFailed(event.id, "repost") });
             },
           }
         : {
@@ -139,7 +142,7 @@ export function openRepostMenu(event: NDKEvent) {
             hint: "そのまま自分のタイムラインに流します",
             onPress: () => {
               feedback.pop();
-              runAction(() => repost(event), "リポストしました");
+              runAction(() => repost(event), "リポストしました", undefined, { onFail: () => markFailed(event.id, "repost") });
             },
           },
       {
@@ -383,7 +386,7 @@ export function toggleQuickReaction(event: NDKEvent) {
     const mine = useStatsStore.getState().byId[event.id]?.mine ?? {};
     if (Object.hasOwn(mine, label)) await unreact(event, label);
     else await reactTo(event, content, emoji);
-  }, null);
+  }, null, undefined, { onFail: () => markFailed(event.id, "react") });
 }
 
 /** 絵文字・スタンプを選んでリアクション（投稿の下の ＋） */
@@ -405,7 +408,7 @@ export function openReactionPicker(event: NDKEvent) {
       if (Object.hasOwn(mine, label)) await unreact(event, label);
       else await reactTo(event, content, emoji);
     };
-    runAction(go, already ? undoWord(reactionLabel(choice.label), shown) : `${shown} を送りました`);
+    runAction(go, already ? undoWord(reactionLabel(choice.label), shown) : `${shown} を送りました`, undefined, { onFail: () => markFailed(event.id, "react") });
   };
   const count = Object.keys(stats?.mine ?? {}).length;
 
@@ -422,7 +425,7 @@ export function openReactionPicker(event: NDKEvent) {
               hint: "絵文字・スタンプはいくつでも付けられます。付けたものをもう一度選ぶと、それだけを取り消します",
               onPress: () => {
                 feedback.pop(false);
-                runAction(() => unreact(event), "取り消しました");
+                runAction(() => unreact(event), "取り消しました", undefined, { onFail: () => markFailed(event.id, "react") });
               },
             },
           ]
@@ -441,5 +444,9 @@ export async function quickZap(event: NDKEvent, amount?: number) {
   const sats = amount ?? usePrefs.getState().zapAmount;
   feedback.press();
   toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
-  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats), { retry: false });
+  // 払えなかったら、⚡ を小さく揺らして元に戻す（払えたときの「+21」・ビリビリは出さない）
+  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats), {
+    retry: false,
+    onFail: () => markFailed(event.id, "zap"),
+  });
 }

@@ -38,3 +38,22 @@ export const ZAP_FX_MS = 2500;
 export function recentZap(z: { at: number }): boolean {
   return Date.now() - z.at < ZAP_FX_MS;
 }
+
+/** 送れなかった操作の種類（投稿の下のどのボタンを揺らすか） */
+export type FailKind = "react" | "repost" | "zap";
+
+/**
+ * 送れなかった操作（投稿の id → 何が・いつ）。押した瞬間に足した数を戻したあと、そのボタンを小さく横に揺らして
+ * 「届かなかったので元に戻った」を見せる（知らせの文と「ブブッ」はそのまま）。入れるのは、本当に失敗したとき（runAction の onFail）だけ
+ */
+export const useFailFx = create<{ byId: Record<string, { kind: FailKind; at: number }> }>(() => ({ byId: {} }));
+
+export function markFailed(id: string, kind: FailKind) {
+  useFailFx.setState((s) => {
+    const byId = { ...s.byId, [id]: { kind, at: Date.now() } };
+    // 古いものから忘れる（揺らすのは失敗した直後だけ）
+    const keys = Object.keys(byId);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete byId[k];
+    return { byId };
+  });
+}

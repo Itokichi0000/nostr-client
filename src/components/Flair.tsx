@@ -34,8 +34,8 @@ function usePlays(fire: number, ms: number, reduced: boolean): number {
 }
 
 /**
- * fire が増えるたびに 1 回だけ動く（bump：ぽんと弾む、wiggle：ぷるぷる揺れる、spin：くるっと回る、nudge：ぷにっと弾む）。
- * 最初に描いたときは動かさない。
+ * fire が増えるたびに 1 回だけ動く（bump：ぽんと弾む、wiggle：ぷるぷる揺れる、spin：くるっと回る、nudge：ぷにっと弾む、
+ * shake：小さく横に首を振る＝送れなかった）。最初に描いたときは動かさない。
  * ふだんは同じ Animated.View のまま、動くあいだだけ動きの値を付ける（中身を作り直さない。アイコンの画像がちらつかない）。
  * swap：一覧の行に何十と並ぶもの（投稿の下のボタン）は、動いていないあいだふつうの View で描き、動くあいだだけ
  * Animated の部品にする（そのとき中身は作り直す。中身は小さなアイコンだけにする）
@@ -103,6 +103,8 @@ function kickStyle(v: Animated.Value, kind: KickKind) {
       ],
     };
   if (kind === "nudge") return { transform: [{ scale: v.interpolate({ inputRange: [0, 0.3, 0.62, 0.84, 1], outputRange: [1, 1.07, 0.97, 1.015, 1] }) }] };
+  // shake：小さく横に首を振って、だんだん落ち着く（送れなかった。大きく揺らさない）
+  if (kind === "shake") return { transform: [{ translateX: v.interpolate({ inputRange: [0, 0.14, 0.32, 0.5, 0.68, 0.84, 1], outputRange: [0, -5, 4, -3, 2, -1, 0] }) }] };
   // bump：一度大きくなって、少し縮んでから落ち着く
   return { transform: [{ scale: v.interpolate({ inputRange: [0, 0.3, 0.6, 0.82, 1], outputRange: [1, 1.38, 0.9, 1.05, 1] }) }] };
 }

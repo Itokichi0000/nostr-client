@@ -1,10 +1,16 @@
 // DM の画面の小さな部品：グループのアイコン・会話の名前・リアクションの並び（暗号化した写真・動画は DmMedia.tsx）
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
-import { Pressable, View } from "react-native";
+import { useState } from "react";
+import { View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
+import { Enter } from "@/components/Enter";
+import { Kick, useIncreases } from "@/components/Flair";
+import { Ghost } from "@/components/Ghost";
+import { useLeaving } from "@/components/leaving";
+import { MOTION, Squish } from "@/components/motion";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
@@ -90,39 +96,70 @@ export function groupReactions(messages: DmMessage[]): Map<string, ReactionGroup
   return out;
 }
 
-/** 吹き出しの下のリアクションの並び。押すと同じ絵文字を付ける */
-export function ReactionChips({ groups, me, onPress }: { groups: ReactionGroup[]; me: string | null; onPress: (g: ReactionGroup) => void }) {
+/** いまの時刻（ミリ秒）。描くあいだに呼ぶので、関数で包む */
+const nowMs = () => Date.now();
+
+/** 吹き出しが出てから、これより前のリアクションの変化は動かさない（読み込みで並ぶところ・さかのぼって出た吹き出し） */
+const CHIP_SETTLE_MS = 800;
+
+const groupKey = (g: ReactionGroup) => g.emoji;
+
+/**
+ * 吹き出しの下のリアクションの並び。押すと同じ絵文字を付ける。
+ * since（吹き出しが出た時刻）から少したって付いた札だけ、ぽんっと出る。同じ絵文字が増えたら札がぷにっと弾み、
+ * なくなった札（取り消し・届かなかったので戻した）は、ふわっと消える。過去の会話をさかのぼって出た吹き出しでは動かさない
+ */
+export function ReactionChips({ groups, me, onPress, since }: { groups: ReactionGroup[]; me: string | null; onPress: (g: ReactionGroup) => void; since?: number }) {
+  const settled = since !== undefined && nowMs() - since > CHIP_SETTLE_MS;
+  const { shown, drop } = useLeaving(groups, groupKey, settled);
+  if (shown.length === 0) return null;
   return (
     <View className="flex-row flex-wrap gap-[4px]">
-      {groups.map((g) => {
-        const mine = !!me && g.by.includes(me);
-        // スタンプ・カスタム絵文字は絵で（のろしスタンプはアプリに同梱の絵）
-        const code = g.emoji.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
-        const custom = code ? (stampByShortcode(code)?.uri ?? g.url) : undefined;
-        return (
-          <Pressable
-            key={g.emoji}
-            accessibilityRole="button"
-            accessibilityLabel={`${g.emoji} ${g.by.length}`}
-            onPress={() => onPress(g)}
-            hitSlop={6}
-            className={`min-h-[30px] flex-row items-center gap-[3px] rounded-full border px-[7px] py-[2px] ${mine ? "border-accent/50 bg-soft" : "border-transparent bg-chip"}`}
-          >
-            {custom ? (
-              <Image source={custom} style={{ width: 24, height: 24 }} contentFit="contain" transition={0} />
-            ) : (
-              <Txt className="text-[13px]" maxFontSizeMultiplier={1.2}>
-                {g.emoji}
-              </Txt>
-            )}
-            {g.by.length > 1 ? (
-              <Txt tone="sub" className="text-[11px] font-bold">
-                {g.by.length}
-              </Txt>
-            ) : null}
-          </Pressable>
-        );
-      })}
+      {shown.map((sh) =>
+        sh.gone ? (
+          <Ghost key={sh.key} onGone={() => drop(sh.key)}>
+            <DmReactionChip g={sh.item} mine={!!me && sh.item.by.includes(me)} fresh={false} />
+          </Ghost>
+        ) : (
+          <DmReactionChip key={sh.key} g={sh.item} mine={!!me && sh.item.by.includes(me)} fresh={settled} onPress={onPress} />
+        ),
+      )}
     </View>
+  );
+}
+
+function DmReactionChip({ g, mine, fresh, onPress }: { g: ReactionGroup; mine: boolean; fresh: boolean; onPress?: (g: ReactionGroup) => void }) {
+  // 出たときに決める（あとから付いた札だけ、ぽんっと出る。動かさない札には入れものを置かない）
+  const [pop] = useState(() => (fresh ? g.emoji : null));
+  // 同じ絵文字を付けた人が増えたら、1 回だけぷにっと弾む
+  const ups = useIncreases(g.by.length);
+  // スタンプ・カスタム絵文字は絵で（のろしスタンプはアプリに同梱の絵）
+  const code = g.emoji.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
+  const custom = code ? (stampByShortcode(code)?.uri ?? g.url) : undefined;
+  const chip = (
+    <Squish accessibilityRole="button" accessibilityLabel={`${g.emoji} ${g.by.length}`} disabled={!onPress} onPress={() => onPress?.(g)} hitSlop={6} to={MOTION.pressIcon}>
+      <Kick fire={ups} kind="nudge" swap>
+        <View className={`min-h-[30px] flex-row items-center gap-[3px] rounded-full border px-[7px] py-[2px] ${mine ? "border-accent/50 bg-soft" : "border-transparent bg-chip"}`}>
+          {custom ? (
+            <Image source={custom} style={{ width: 24, height: 24 }} contentFit="contain" transition={0} />
+          ) : (
+            <Txt className="text-[13px]" maxFontSizeMultiplier={1.2}>
+              {g.emoji}
+            </Txt>
+          )}
+          {g.by.length > 1 ? (
+            <Txt tone="sub" className="text-[11px] font-bold">
+              {g.by.length}
+            </Txt>
+          ) : null}
+        </View>
+      </Kick>
+    </Squish>
+  );
+  if (!pop) return chip;
+  return (
+    <Enter playKey={pop} kind="pop">
+      {chip}
+    </Enter>
   );
 }

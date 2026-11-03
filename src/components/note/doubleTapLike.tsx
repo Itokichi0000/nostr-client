@@ -8,6 +8,7 @@ import { Platform, View, type GestureResponderEvent, type ViewStyle } from "reac
 
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
+import { markFailed } from "@/lib/reactionFx";
 import { reactTo } from "@/nostr/actions";
 import { reactionLabel, useStatsStore } from "@/nostr/stats";
 import { resolveChoice, savedChoice } from "../EmojiPicker";
@@ -30,10 +31,16 @@ export function doubleTapLike(event: NDKEvent) {
   }
   // 押した瞬間に「ぽんっ」（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）
   comedyFeel(event, label, true);
-  runAction(async () => {
-    const { content, emoji } = await resolveChoice(choice);
-    await reactTo(event, content, emoji);
-  }, null);
+  runAction(
+    async () => {
+      const { content, emoji } = await resolveChoice(choice);
+      await reactTo(event, content, emoji);
+    },
+    null,
+    undefined,
+    // 届かなかったら、＋ のボタンを小さく揺らして元に戻ったことを見せる
+    { onFail: () => markFailed(event.id, "react") },
+  );
 }
 
 type Heart = { id: number; x: number; y: number; tilt: number };

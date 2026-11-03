@@ -1808,6 +1808,56 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   return page;
 });
 
+test("手ざわり：リレーに断られたリアクションは、押した瞬間に足した札がふわっと消えて数が戻り、＋ のボタンが小さく首を振る", async () => {
+  const me = user("e2e-feel-fail");
+  const author = user("e2e-feel-fail-author");
+  await profile(author);
+  const target = await note(author, "とどかないかも", 60);
+  const page = await open(me);
+  await watchAnims(page);
+  // 消える動き（Vanish）は CSS の transition なので、始まった transition も控える
+  await page.evaluate(() => {
+    window.__noroshiFeel = [];
+    window.__fades = [];
+    document.addEventListener("transitionrun", (e) => window.__fades.push({ prop: e.propertyName, text: (e.target.textContent || "").slice(0, 40) }), true);
+  });
+  await goInApp(page, `/thread/${target.id}`);
+  await until(() => visible(page, "とどかないかも"), "投稿が出ない");
+  // 札の出入りを動かすのは、投稿が出てしばらくたってから（読み込みで並んだ札は動かさない）
+  await sleep(2500);
+  await configRelay({ rejectKinds: [7] });
+  try {
+    await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+    // 押した瞬間に付けた札（楽観的に足したもの）は、断られたら少し縮みながら薄くなって消える（ぱっと消えない）。
+    // テスト用リレーはすぐ断るので、札が出ていたのは一瞬。消える動き（transition）が始まったかで確かめる
+    await until(
+      async () => (await page.evaluate(() => window.__fades)).some((f) => f.prop === "opacity" && f.text.includes("❤️")),
+      "断られた札が、ふわっと消えない（ぱっと消えた・札が出なかった）",
+      15_000,
+    );
+    // 消えたあとは札がなく、＋ の数も戻る
+    await until(async () => (await page.getByLabel(/^♥ \d+件/).count()) === 0, "リレーに断られても、付けた札が消えない", 5000);
+    if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0) throw new Error("断ったはずのリアクションがリレーにある（確かめになっていない）");
+    if ((await page.getByLabel(/^リアクション 0件。押すと絵文字/).filter({ visible: true }).count()) === 0) throw new Error("断られたのに、＋ の数が戻らない");
+    const shook = (await anims(page)).some((a) => a.frames.includes("translateX(-5px)"));
+    if (!shook) throw new Error("断られても、＋ のボタンが首を振らない（元に戻ったことが見えない）");
+    const feels = await page.evaluate(() => [...window.__noroshiFeel]);
+    if (!feels.includes("error")) throw new Error(`断られたのに「ブブッ」がない（${feels.join(",")}）`);
+    // 知らせには「もう一度」が付く
+    await until(async () => (await page.getByRole("button", { name: "もう一度", exact: true }).count()) > 0, "断られた知らせに「もう一度」がない", 5000);
+  } finally {
+    await configRelay(null);
+  }
+  // 受け取るリレーに戻ったら、同じ操作で付けられ、首は振らない
+  await page.evaluate(() => (window.__anims.length = 0));
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0, "受け取るリレーに戻っても、リアクションが届かない", 15_000);
+  await sleep(600);
+  if ((await anims(page)).some((a) => a.frames.includes("translateX(-5px)"))) throw new Error("届いたのに、＋ のボタンが首を振った");
+  if ((await page.getByLabel(/^♥ 1件、自分も反応済み/).filter({ visible: true }).count()) === 0) throw new Error("届いたのに、札が出ていない");
+  return page;
+});
+
 test("プロフィールの編集：写真を選んでアイコンを変え、誕生日・ボット・Web サイトを入れ、見え方を確かめて保存する（知らない項目は残す）", async () => {
   const me = user("e2e-pedit");
   await publish(me, {
@@ -3118,6 +3168,39 @@ test("DM：吹き出しの長押しで返信でき、相手のリアクション
   // 相手が付けたリアクション（kind 7 を封筒に入れて送る）
   await sendRaw(nip59.wrapEvent({ kind: 7, content: "🔥", created_at: now(), tags: [["p", me.pk], ["e", target.id]] }, friend.sk, me.pk));
   await until(() => visible(page, "🔥"), "相手のリアクションが吹き出しの下に出ない", 15_000);
+  return page;
+});
+
+test("DM：開いているあいだに届いた吹き出しだけが下からふわっと浮かび（前からあるものは動かない）、送れなかったときは「送れませんでした」がふわっと出て小さく首を振る", async () => {
+  const me = user("e2e-dmmotion-me");
+  const friend = user("e2e-dmmotion-friend");
+  await profile(friend);
+  // 1 時間前に届いていた DM（開いたときに並んでいるもの。動かさない）
+  await sendRaw(nip59.wrapEvent({ kind: 14, content: "前からあるメッセージ", created_at: now() - 3600, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await watchAnims(page);
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "前からあるメッセージ"), "前に届いた DM が出ない", 15_000);
+  await sleep(1200);
+  const rose = async (text) => (await anims(page)).some((a) => a.frames.includes("translateY(12px)") && a.text.includes(text));
+  if (await rose("前からあるメッセージ")) throw new Error("開いたときに並んでいた吹き出しまで浮かび上がった");
+  // 開いているあいだに届いた DM は、下からふわっと浮かぶ
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "いま届いたよ"));
+  await until(() => visible(page, "いま届いたよ"), "開いているあいだに届いた DM が出ない", 15_000);
+  await until(() => rose("いま届いたよ"), "届いた吹き出しが浮かび上がらない", 3000);
+  // 送れなかったとき：「送信中」から「送れませんでした」へ、ぱっと替わらずふわっと出て、小さく首を振る
+  await configRelay({ rejectKinds: [1059] });
+  try {
+    await page.getByLabel("メッセージ", { exact: true }).fill("とどかないメッセージ");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(() => visible(page, "送れませんでした · 押して送り直す"), "断られても「送れませんでした」が出ない", 30_000);
+    await sleep(600);
+    const list = await anims(page);
+    if (!list.some((a) => a.frames.includes("translateX(-5px)") && a.text.includes("送れませんでした"))) throw new Error("送れなかったのに、小さく首を振らない");
+    if (!list.some((a) => /0% \{ opacity: 0(\.01)?; \}/.test(a.frames) && a.text.includes("送れませんでした"))) throw new Error("「送れませんでした」がぱっと出た（ふわっと出ない）");
+  } finally {
+    await configRelay(null);
+  }
   return page;
 });
 
