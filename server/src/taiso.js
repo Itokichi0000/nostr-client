@@ -143,6 +143,60 @@ export class TaisoStore {
   }
 }
 
+// ─── リレーから読んだものの読み方 ─────────────────────────
+// リレーは頼んだのと違うもの（ほかの人の kind 3・ほかのバッジの贈りもの）を返すことがある。
+// 読み込み（verify.js）でも条件に合うものだけにしているが、ここでも書いた人・kind・タグを確かめてから使う
+
+const isHex64 = (v) => typeof v === "string" && HEX64.test(v);
+
+/** p タグの公開鍵 */
+export const pTags = (e) => (Array.isArray(e?.tags) ? e.tags.filter((t) => Array.isArray(t) && t[0] === "p" && isHex64(t[1])).map((t) => t[1]) : []);
+
+/** 置き換え型を 1 人 1 つ（いちばん新しいもの。同じ時刻なら id の小さいもの。NIP-01） */
+export function latestByAuthor(events, kind) {
+  const out = new Map();
+  for (const e of events) {
+    if (e?.kind !== kind || !isHex64(e.pubkey) || typeof e.created_at !== "number") continue;
+    const prev = out.get(e.pubkey);
+    if (!prev || e.created_at > prev.created_at || (e.created_at === prev.created_at && e.id < prev.id)) out.set(e.pubkey, e);
+  }
+  return out;
+}
+
+/** その人のフォロー（その人が書いた、いちばん新しい kind 3）。なければ null */
+export function followsOf(events, pubkey) {
+  const mine = latestByAuthor(events, 3).get(pubkey);
+  return mine ? new Set(pTags(mine)) : null;
+}
+
+/** official をフォローしている人（その人のいちばん新しい kind 3 に official がいる人） */
+export function followersOf(events, official) {
+  return [...latestByAuthor(events, 3).values()].filter((e) => e.pubkey !== official && pTags(e).includes(official)).map((e) => e.pubkey);
+}
+
+/** その人のプロフィール（その人が書いた kind 0）があるか */
+export function hasProfile(events, pubkey) {
+  return events.some((e) => e?.kind === 0 && e.pubkey === pubkey);
+}
+
+/** pubkey をフォローしている、信頼の土台（公式アカウントのフォロー）の人 */
+export function vouchersOf(events, pubkey, base) {
+  const by = new Set();
+  for (const e of latestByAuthor(events, 3).values()) if (base.has(e.pubkey) && pTags(e).includes(pubkey)) by.add(e.pubkey);
+  return by;
+}
+
+/** もう贈った人（公式アカウントが書いた、このバッジ（a タグ）の kind 8 の p） */
+export function awardedIn(events, official, coord) {
+  const out = new Set();
+  for (const e of events) {
+    if (e?.kind !== 8 || e.pubkey !== official) continue;
+    if (!e.tags?.some((t) => Array.isArray(t) && t[0] === "a" && t[1] === coord)) continue;
+    for (const p of pTags(e)) out.add(p);
+  }
+  return [...out];
+}
+
 /** バッジの座標（kind 30009 の定義） */
 export function badgeCoord(official, d) {
   return `30009:${official}:${d}`;

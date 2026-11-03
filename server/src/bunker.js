@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { NDKNip46Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 
+import { genuine } from "./verify.js";
+
 /** 署名アプリとやりとりする鍵（初めて使うときに作り、data に置く。人に渡さない） */
 export function clientSigner(dataDir) {
   const file = path.join(dataDir, "taiso-client.key");
@@ -27,6 +29,19 @@ export function clientSigner(dataDir) {
   const signer = NDKPrivateKeySigner.generate();
   fs.writeFileSync(file, signer.privateKey, { mode: 0o600 });
   return signer;
+}
+
+/**
+ * 署名アプリに署名してもらい、その署名が本当に pubkey（公式アカウント）のものかを確かめる。
+ * NDK は署名者の公開鍵をイベントに書き、署名アプリが返した sig をそのまま付けるので、別の鍵で署名されても
+ * ev.pubkey は公式アカウントのまま（ev.pubkey を見ても確かめにならない）。id と sig を中身から確かめ直す
+ * @returns {Promise<object>} 署名済みの生のイベント
+ */
+export async function signChecked(ev, signer, pubkey) {
+  await ev.sign(signer);
+  const raw = ev.rawEvent();
+  if (raw.pubkey !== pubkey || !genuine(raw)) throw new Error("署名アプリが公式アカウントの鍵で署名しませんでした。TAISO_BUNKER を確かめてください");
+  return raw;
 }
 
 /**
