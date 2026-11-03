@@ -21,6 +21,8 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha, type Theme } from "@/theme/themes";
 import { Avatar } from "../Avatar";
 import { Enter } from "../Enter";
+import { Ghost } from "../Ghost";
+import { useLeaving, type Shown } from "../leaving";
 import { settledFor } from "./rollingDirection";
 import { Burst, MOTION, Pending, Squish } from "../motion";
 import { Txt } from "../Txt";
@@ -95,43 +97,73 @@ function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size:
 }
 
 export function ReactionChips(props: Props) {
-  if (props.items.length === 0) return null;
-  if (isDesignId(props.look)) return <DesignChips {...props} look={props.look} />;
+  // なくなった札（取り消した・届かなかったので戻した）は、ふわっと消えてから外す。行が出てしばらくたってからの変化だけ
+  // （読み込みで数が埋まるところ・使い回した行では動かさない）
+  // （まとめて 1 行は合計の数だけが変わるので、外したものを残さない）
+  const { shown, drop } = useLeaving(props.items, chipKey, props.look !== "summary" && settledFor(props.eventId));
+  if (shown.length === 0) return null;
+  const p: LayoutProps = { ...props, shown, drop };
+  if (isDesignId(props.look)) return <DesignChips {...p} look={props.look} />;
   switch (props.look) {
     case "mochi":
-      return <Mochis {...props} />;
+      return <Mochis {...p} />;
     case "bubble":
-      return <Bubbles {...props} />;
+      return <Bubbles {...p} />;
     case "faces":
-      return <Faces {...props} />;
+      return <Faces {...p} />;
     case "summary":
-      return <Summary {...props} />;
+      return <Summary {...p} />;
     case "bigStamps":
-      return <BigStamps {...props} />;
+      return <BigStamps {...p} />;
     default:
-      return <Squares {...props} />;
+      return <Squares {...p} />;
   }
 }
 
+const chipKey = (it: ReactionItem) => it.label;
+
+/** 並べ方ごとの部品に渡すもの：いまの札と、消えている途中の札（gone） */
+type LayoutProps = Props & { shown: Shown<ReactionItem>[]; drop: (key: string) => void };
+
 /**
  * 新しく付いたスタンプは、ぽんっと弾んで出る。行が出てしばらくたってから現れた札だけ
- * （読み込みで並んだ札・使い回した行では動かさない。決めるのは札が出たときの 1 回だけ）
+ * （読み込みで並んだ札・使い回した行では動かさない。決めるのは札が出たときの 1 回だけ。動かさない札には入れものを置かない）
  */
 function PopIn({ eventId, label, children }: { eventId: string; label: string; children: ReactNode }) {
   const [key] = useState(() => (settledFor(eventId) ? `${eventId}:${label}` : null));
-  return <Enter playKey={key} kind="pop">{children}</Enter>;
+  if (!key) return <>{children}</>;
+  return (
+    <Enter playKey={key} kind="pop">
+      {children}
+    </Enter>
+  );
+}
+
+/**
+ * 札 1 つの出入り：新しく付いた札はぽんっと出て（PopIn）、なくなった札は少し縮みながら薄くなって消える（Ghost → Vanish）。
+ * 消えるときだけ入れものを置く（並んでいるあいだの札には置かない）
+ */
+function ChipSlot({ sh, eventId, drop, children }: { sh: Shown<ReactionItem>; eventId: string; drop: (key: string) => void; children: ReactNode }) {
+  if (sh.gone) return <Ghost onGone={() => drop(sh.key)}>{children}</Ghost>;
+  return (
+    <PopIn eventId={eventId} label={sh.key}>
+      {children}
+    </PopIn>
+  );
 }
 
 /** おもち札：下に厚み（濃いふち）のある、ぷっくりした札。色は不透明に混ぜる（半透明を重ねない） */
-function Mochis({ items, eventId, onPress }: Props) {
+function Mochis({ shown, eventId, onPress, drop }: LayoutProps) {
   const { colors, light } = useTheme();
   const face = colors.chip;
   const ledge = mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16);
   const mineLedge = mixColor(colors.soft, colors.accent, 0.55);
   return (
     <View className="flex-row flex-wrap" style={{ gap: 7 }}>
-      {items.map((it) => (
-        <PopIn key={it.label} eventId={eventId} label={it.label}>
+      {shown.map((sh) => {
+        const it = sh.item;
+        return (
+        <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
         <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View
             className="flex-row items-center rounded-full"
@@ -151,37 +183,46 @@ function Mochis({ items, eventId, onPress }: Props) {
             </Txt>
           </View>
         </Squish>
-        </PopIn>
-      ))}
+        </ChipSlot>
+        );
+      })}
     </View>
   );
 }
 
 /** 前の形：絵文字と数の四角いボタン。自分が押したものはアクセントの色の枠 */
-function Squares({ items, eventId, onPress }: Props) {
+function Squares({ shown, eventId, onPress, drop }: LayoutProps) {
   return (
     <View className="flex-row flex-wrap gap-[5px]">
-      {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
-          <View className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}>
-            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
-            <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
-              {it.n}
-            </Txt>
-          </View>
-        </Squish>
-      ))}
+      {shown.map((sh) => {
+        const it = sh.item;
+        return (
+          <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+            <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+              <View className={`min-h-[40px] flex-row items-center gap-[5px] rounded-[8px] border-[1.5px] px-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+                <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 30 : 22} />
+                <Txt tone={it.mine ? "accent" : "sub"} className="text-[13px] font-bold">
+                  {it.n}
+                </Txt>
+              </View>
+            </Squish>
+          </ChipSlot>
+        );
+      })}
     </View>
   );
 }
 
 /** ぷっくり泡：丸いあめ玉の上にスタンプ、数は右上のバッジ */
-function Bubbles({ items, eventId, onPress }: Props) {
+function Bubbles({ shown, eventId, onPress, drop }: LayoutProps) {
   const { colors, light } = useTheme();
   return (
     <View className="flex-row flex-wrap" style={{ gap: 9, paddingTop: 5, paddingRight: 4 }}>
-      {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+      {shown.map((sh) => {
+        const it = sh.item;
+        return (
+        <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+        <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View
             className="items-center justify-center rounded-full"
             style={{
@@ -206,7 +247,9 @@ function Bubbles({ items, eventId, onPress }: Props) {
             </Txt>
           </View>
         </Squish>
-      ))}
+        </ChipSlot>
+        );
+      })}
     </View>
   );
 }
@@ -225,11 +268,14 @@ export function FaceStack({ pubkeys, size }: { pubkeys: string[]; size: number }
 }
 
 /** 押した人の顔：スタンプ・押した人のアイコン（3 人まで）・数 */
-function Faces({ items, eventId, onPress }: Props) {
+function Faces({ shown, eventId, onPress, drop }: LayoutProps) {
   return (
     <View className="flex-row flex-wrap gap-[6px]">
-      {items.map((it) => (
-        <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+      {shown.map((sh) => {
+        const it = sh.item;
+        return (
+        <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+        <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
           <View className={`h-[36px] flex-row items-center gap-[6px] rounded-full pl-[6px] pr-[10px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}>
             <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
             {it.by.length > 0 ? <FaceStack pubkeys={it.by.slice(0, 3)} size={22} /> : null}
@@ -238,7 +284,9 @@ function Faces({ items, eventId, onPress }: Props) {
             </Txt>
           </View>
         </Squish>
-      ))}
+        </ChipSlot>
+        );
+      })}
     </View>
   );
 }
@@ -249,26 +297,21 @@ function PersonName({ pubkey }: { pubkey: string }) {
 }
 
 /** まとめて 1 行：多い 3 つを重ねて合計の数と、押した人の名前。押すと全部が開く */
-function Summary({ items, eventId, total, me, onPress }: Props) {
+function Summary({ items, eventId, total, me, onPress }: LayoutProps) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   if (open) {
     return (
       <View className="flex-row flex-wrap items-center gap-x-[12px] gap-y-[6px] rounded-[14px] border-[1.5px] border-dashed border-line px-[10px] py-[6px]">
         {items.map((it) => (
-          <Pressable
-            key={it.label}
-            accessibilityRole="button"
-            accessibilityLabel={a11yOf(it)}
-            onPress={() => onPress(it.label)}
-            hitSlop={4}
-            className="flex-row items-center gap-[3px]"
-          >
-            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 17} />
-            <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
-              {it.n}
-            </Txt>
-          </Pressable>
+          <Squish key={it.label} accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={4} to={MOTION.pressIcon}>
+            <View className="flex-row items-center gap-[3px]">
+              <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 17} />
+              <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+                {it.n}
+              </Txt>
+            </View>
+          </Squish>
         ))}
         <Pressable accessibilityRole="button" accessibilityLabel="リアクションをたたむ" onPress={() => setOpen(false)} hitSlop={6} className="ml-auto">
           <Txt tone="sub" className="text-[12px] font-bold">
@@ -284,14 +327,8 @@ function Summary({ items, eventId, total, me, onPress }: Props) {
   for (const it of items) for (const p of it.by) if (names.length < 2 && !names.includes(p) && p !== me) names.push(p);
   const mine = items.some((it) => it.mine);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`リアクション ${total}件。押すと全部を見る`}
-      onPress={() => setOpen(true)}
-      hitSlop={3}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-      className={`max-w-full flex-row items-center gap-[8px] self-start rounded-full py-[4px] pl-[5px] pr-[12px] ${mine ? "bg-soft" : "bg-chip"}`}
-    >
+    <Squish accessibilityRole="button" accessibilityLabel={`リアクション ${total}件。押すと全部を見る`} onPress={() => setOpen(true)} hitSlop={3} className="max-w-full self-start">
+      <View className={`max-w-full flex-row items-center gap-[8px] rounded-full py-[4px] pl-[5px] pr-[12px] ${mine ? "bg-soft" : "bg-chip"}`}>
       <View className="flex-row">
         {top.map((it, i) => (
           <View
@@ -317,54 +354,53 @@ function Summary({ items, eventId, total, me, onPress }: Props) {
           {total > names.length ? " ほか" : ""}
         </Txt>
       ) : null}
-    </Pressable>
+      </View>
+    </Squish>
   );
 }
 
 /** スタンプは大きく：画像のスタンプは大きなタイル、ふつうの絵文字は小さな札 */
-function BigStamps({ items, eventId, onPress }: Props) {
-  const big = items.filter((it) => isImageLabel(it.label));
-  const small = items.filter((it) => !isImageLabel(it.label));
+function BigStamps({ shown, eventId, onPress, drop }: LayoutProps) {
+  const big = shown.filter((sh) => isImageLabel(sh.key));
+  const small = shown.filter((sh) => !isImageLabel(sh.key));
   return (
     <View className="gap-[6px]">
       {big.length > 0 ? (
         <View className="flex-row flex-wrap gap-[8px]">
-          {big.map((it) => (
-            <Pressable
-              key={it.label}
-              accessibilityRole="button"
-              accessibilityLabel={a11yOf(it)}
-              onPress={() => onPress(it.label)}
-              hitSlop={3}
-              style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.94 : 1 }] })}
-              className={`w-[70px] items-center rounded-[16px] border-[1.5px] pb-[3px] pt-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-chip"}`}
-            >
-              <Glyph it={it} eventId={eventId} size={44} />
-              <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
-                {it.n}
-              </Txt>
-            </Pressable>
-          ))}
+          {big.map((sh) => {
+            const it = sh.item;
+            return (
+              <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+                <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+                  <View className={`w-[70px] items-center rounded-[16px] border-[1.5px] pb-[3px] pt-[6px] ${it.mine ? "border-accent bg-soft" : "border-line bg-chip"}`}>
+                    <Glyph it={it} eventId={eventId} size={44} />
+                    <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+                      {it.n}
+                    </Txt>
+                  </View>
+                </Squish>
+              </ChipSlot>
+            );
+          })}
         </View>
       ) : null}
       {small.length > 0 ? (
         <View className="flex-row flex-wrap gap-[6px]">
-          {small.map((it) => (
-            <Pressable
-              key={it.label}
-              accessibilityRole="button"
-              accessibilityLabel={a11yOf(it)}
-              onPress={() => onPress(it.label)}
-              hitSlop={3}
-              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-              className={`h-[30px] flex-row items-center gap-[4px] rounded-full px-[9px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}
-            >
-              <Glyph it={it} eventId={eventId} size={15} />
-              <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
-                {it.n}
-              </Txt>
-            </Pressable>
-          ))}
+          {small.map((sh) => {
+            const it = sh.item;
+            return (
+              <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+                <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
+                  <View className={`h-[30px] flex-row items-center gap-[4px] rounded-full px-[9px] ${it.mine ? "border-[1.5px] border-accent bg-soft" : "bg-chip"}`}>
+                    <Glyph it={it} eventId={eventId} size={15} />
+                    <Txt tone={it.mine ? "accent" : "sub"} className="text-[12px] font-bold">
+                      {it.n}
+                    </Txt>
+                  </View>
+                </Squish>
+              </ChipSlot>
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -443,15 +479,16 @@ function designChip(look: DesignId, mine: boolean, theme: Theme): { box: ViewSty
   }
 }
 
-function DesignChips({ items, eventId, onPress, look }: Props & { look: DesignId }) {
+function DesignChips({ shown, eventId, onPress, look, drop }: LayoutProps & { look: DesignId }) {
   const theme = useTheme();
   const gap = designChip(look, false, theme).gap;
   return (
     <View className="flex-row flex-wrap" style={{ gap }}>
-      {items.map((it) => {
+      {shown.map((sh) => {
+        const it = sh.item;
         const chip = designChip(look, it.mine, theme);
         return (
-          <PopIn key={it.label} eventId={eventId} label={it.label}>
+          <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
             <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
               <View className="flex-row items-center" style={chip.box}>
                 <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 24 : 19} />
@@ -460,7 +497,7 @@ function DesignChips({ items, eventId, onPress, look }: Props & { look: DesignId
                 </Txt>
               </View>
             </Squish>
-          </PopIn>
+          </ChipSlot>
         );
       })}
     </View>

@@ -1,9 +1,10 @@
 // 投稿画面の設定の札「口調を変える」：本文を関西弁・武士語・お嬢様言葉・ギャルに変えて見せ、元に戻せる（送るのは変えたあとの文）。
 // AI は使わず、手元の置き換えの表（lib/dialect.ts）。URL・nostr:・ハッシュタグ・メンション・絵文字は変えない
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
+import { Squish } from "@/components/motion";
 import { openSheet, type SheetItem } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
@@ -47,20 +48,21 @@ export function ToneChip({ text, setText }: { text: string; setText: (t: string)
   };
 
   return (
-    <Pressable
+    // ほかの設定の札と同じ押し心地（押すと沈み、ばねで戻る）
+    <Squish
       accessibilityRole="button"
       accessibilityLabel="口調を変える"
       accessibilityHint={active ? `${label}にしています` : undefined}
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
-      <Icon name="smile" size={14} tone={active ? "accent" : "sub"} />
-      <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-        {active ? label : "口調"}
-      </Txt>
-      {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
-    </Pressable>
+      <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+        <Icon name="smile" size={14} tone={active ? "accent" : "sub"} />
+        <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
+          {active ? label : "口調"}
+        </Txt>
+        {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
+      </View>
+    </Squish>
   );
 }

@@ -7,7 +7,7 @@ import { Platform, Pressable, View } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
-import { justReacted, recentZap, useZapFx } from "@/lib/reactionFx";
+import { justReacted, markFailed, recentZap, useFailFx, useZapFx, type FailKind } from "@/lib/reactionFx";
 import { countRender } from "@/nostr/diagnostics";
 import { unreact, reactTo } from "@/nostr/actions";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -21,7 +21,7 @@ import { myLabels, useNoteStats, wantReactionDetail, watchStats } from "@/nostr/
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
-import { FxOnce } from "../Flair";
+import { FxOnce, Kick, useRiseCount, type KickKind } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { BodyFont, Txt } from "../Txt";
 import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
@@ -43,6 +43,7 @@ import { isCardKind } from "./RichKindCards";
 import { LikeTarget } from "./likeTarget";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
 import { RollScope } from "./RollingCount";
+import { settledFor } from "./rollingDirection";
 import { RelativeTime, TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
 import { HoverCardAnchor } from "../hover/HoverCard";
@@ -269,6 +270,7 @@ function Action({
   a11y,
   look,
   overlay,
+  kick,
 }: {
   kind: ActionKind;
   icon: IconName;
@@ -288,6 +290,11 @@ function Action({
   look: ActionStyleId;
   /** ボタンの上に重ねる演出（Zap が払えたときの「+21」など） */
   overlay?: ReactNode;
+  /**
+   * 1 回きりの小さな動き（送れなかった：首を振る・Zap を払いはじめた：ぷるぷる）。fire が増えたときだけ動く。
+   * 渡すボタン（リアクション・リポスト・Zap）だけに入れものを置く。動いていないあいだは、ふつうの View
+   */
+  kick?: { fire: number; kind: KickKind };
 }) {
   // パソコンではマウスを乗せたときにも色を付ける
   const [hover, setHover] = useState(false);
@@ -312,17 +319,46 @@ function Action({
         onHoverOut={Platform.OS === "web" ? () => setHover(false) : undefined}
         delayLongPress={300}
       >
-        {({ pressed }) => (
-          <SquishView style={squish.style}>
+        {({ pressed }) => {
+          const face = (
             <Pending on={pending}>
               <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />
             </Pending>
-          </SquishView>
-        )}
+          );
+          return (
+            <SquishView style={squish.style}>
+              {kick ? (
+                <Kick fire={kick.fire} kind={kick.kind} swap>
+                  {face}
+                </Kick>
+              ) : (
+                face
+              )}
+            </SquishView>
+          );
+        }}
       </Pressable>
       {overlay}
     </View>
   );
+}
+
+/** 送れなかった操作のボタンを揺らす（lib/reactionFx.ts の markFailed）。ほかの操作が失敗したとき・行が別の投稿になったときは 0 */
+const failFire = (failed: { kind: FailKind; at: number } | undefined, kind: FailKind) => (failed?.kind === kind ? failed.at : 0);
+
+/**
+ * ⚡ の小さな動き：払いはじめた瞬間にぷるぷるっ（電気がたまる）、払えなかったら小さく首を振って元に戻る。どちらも 1 回だけ。
+ * 払っているあいだは淡いまま（Pending）。払えたときは ZapPop（光の輪と「+21」）と弾む動き
+ */
+function useZapKick(zapping: boolean, failAt: number): { fire: number; kind: KickKind } {
+  const charges = useRiseCount(zapping);
+  const [st, setSt] = useState({ charges, failAt, fire: 0, kind: "wiggle" as KickKind });
+  if (st.charges !== charges || st.failAt !== failAt) {
+    const failed = failAt > st.failAt;
+    const charged = charges > st.charges;
+    setSt({ charges, failAt, fire: failed || charged ? st.fire + 1 : st.fire, kind: failed ? "shake" : charged ? "wiggle" : st.kind });
+  }
+  return st;
 }
 
 /**
@@ -381,25 +417,34 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
         }),
     [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
   );
+  // この投稿を出しはじめた時刻を覚える（札の出入り・数の入れ替わりを動かすのは、出てしばらくたってからの変化だけ。
+  // まだ札のない投稿でも覚えておく：はじめて付けた札をぽんっと出し、届かなかったらふわっと消すため）
+  settledFor(event.id);
   // 押した人の顔・カスタム絵文字の画像は、署名を確かめたものだけ（stats.ts）。顔を出す並べ方のときは顔も確かめる
   const shown = items.length > 0;
   const faces = look === "faces" || look === "summary";
   useEffect(() => {
     if (shown) wantReactionDetail(event.id, faces);
   }, [event.id, shown, faces]);
-  if (items.length === 0) return null;
+  // この投稿に一度でも札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す。ReactionChips の useLeaving）。
+  // 一度もなかった投稿（たいていの行）には、何も置かない
+  const [had, setHad] = useState<string | null>(shown ? event.id : null);
+  if (shown && had !== event.id) setHad(event.id);
+  if (!shown && had !== event.id) return null;
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
     // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）。ハリセンはバシッ
     const had = Object.hasOwn(s.mine, label);
     comedyFeel(event, label, !had);
-    if (had) return runAction(() => unreact(event, label), undoWord(label, glyphLabel(label)));
+    // 届かなかったら、札は数を戻してふわっと消え（ReactionChips）、＋ のボタンが小さく揺れる
+    const onFail = () => markFailed(event.id, "react");
+    if (had) return runAction(() => unreact(event, label), undoWord(label, glyphLabel(label)), undefined, { onFail });
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code && Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
     const emoji = code && url ? { shortcode: code, url } : undefined;
-    runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`);
+    runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`, undefined, { onFail });
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
@@ -433,6 +478,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   // 払えた直後なら、⚡ から「+21」を浮かべる
   const zapped = useZapFx((st) => st.byId[event.id]);
   const zapFx = zapped && recentZap(zapped) ? <ZapPop key={zapped.at} sats={zapped.sats} /> : null;
+  // 送れなかった操作は、押した瞬間に足した数を戻したうえで、そのボタンを小さく揺らす
+  const failed = useFailFx((st) => st.byId[event.id]);
+  const zapKick = useZapKick(zapping, failFire(failed, "zap"));
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const reactGlyph =
@@ -470,6 +518,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         active={s.repostedByMe}
         bump={s.repostedByMe && justReacted(event.id)}
         pending={s.repostedByMe && !s.myRepostId}
+        kick={{ fire: failFire(failed, "repost"), kind: "shake" }}
         a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
@@ -481,6 +530,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         bump={s.likedByMe && justReacted(event.id)}
         count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
+        kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
           mine.length > 0
             ? `リアクション ${s.likes}件、${mine.map(glyphLabel).join("・")} でリアクション済み。押すと絵文字・スタンプを足す・取り消す`
@@ -498,6 +548,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
         overlay={zapFx}
+        kick={zapKick}
         a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで金額を選んですぐ送る`}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : openQuickZapMenu(event, name)) : undefined}

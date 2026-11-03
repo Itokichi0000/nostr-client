@@ -19,6 +19,8 @@ import {
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { Kick, useRiseCount } from "@/components/Flair";
+import { Enter, MOTION, RowPress, Squish } from "@/components/motion";
 import { DashedLine } from "@/components/DashedLine";
 import { DeliveryView } from "@/components/Delivery";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -140,40 +142,46 @@ function mentionQuery(text: string, cursor: number): string | null {
 
 /** 投稿作成の下の丸いボタン（写真・メンション）。長押しで名前を出す */
 function ToolButton({ icon, label, active, onPress }: { icon: IconName; label: string; active?: boolean; onPress: () => void }) {
+  // 押すとぎゅっと沈み、離すとばねで戻る（motion.tsx の Squish。押せる範囲は沈まない）
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
       hitSlop={6}
       onPress={onPress}
       onLongPress={() => toast(label)}
-      className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      to={MOTION.pressIcon}
     >
-      <Icon name={icon} size={19} tone={active ? "panel" : "accent"} />
-    </Pressable>
+      <View className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}>
+        <Icon name={icon} size={19} tone={active ? "panel" : "accent"} />
+      </View>
+    </Squish>
   );
 }
 
 /** 投稿の設定の札（予約・消える・閲覧注意・投票・ライブ配信）。名前つきで、決めたものは中身を出して色を付ける */
 function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; label: string; text: string; active: boolean; onPress: () => void }) {
+  // 決めた（予約の時刻を選んだ・閲覧注意にした）瞬間に、札がぷにっと弾む
+  const turnedOn = useRiseCount(active);
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={active ? text : undefined}
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
-      <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
-      <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-        {text}
-      </Txt>
-      {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
-    </Pressable>
+      <Kick fire={turnedOn} kind="nudge">
+        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+          <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
+          <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
+            {text}
+          </Txt>
+          {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
+        </View>
+      </Kick>
+    </Squish>
   );
 }
 
@@ -184,12 +192,12 @@ function Suggestion({
   entry: DirectoryEntry;
   onPick: (e: DirectoryEntry) => void;
 }) {
+  // 一覧の行の押し心地（押すとふわっと塗られる。motion.tsx の RowPress）
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={`${entry.name} をメンション`}
       onPress={() => onPick(entry)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       className="flex-row items-center gap-[8px] px-[12px] py-[8px]"
     >
       <Avatar pubkey={entry.pubkey} size={24} />
@@ -197,7 +205,7 @@ function Suggestion({
         {entry.name}
       </Txt>
       {entry.nip05 ? <Handle pubkey={entry.pubkey} nip05={entry.nip05} /> : null}
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -213,18 +221,13 @@ function TagSuggestions({ tags, onPick }: { tags: string[]; onPick: (tag: string
       contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }}
     >
       {tags.map((t) => (
-        <Pressable
-          key={t}
-          accessibilityRole="button"
-          accessibilityLabel={`#${t} を入れる`}
-          onPress={() => onPick(t)}
-          className="rounded-full bg-chip px-[12px] py-[6px]"
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-        >
-          <Txt tone="accent" className="text-[14px] font-bold">
-            #{t}
-          </Txt>
-        </Pressable>
+        <Squish key={t} accessibilityRole="button" accessibilityLabel={`#${t} を入れる`} onPress={() => onPick(t)}>
+          <View className="rounded-full bg-chip px-[12px] py-[6px]">
+            <Txt tone="accent" className="text-[14px] font-bold">
+              #{t}
+            </Txt>
+          </View>
+        </Squish>
       ))}
     </ScrollView>
   );
@@ -300,6 +303,8 @@ export default function ComposeScreen() {
   // この投稿への Zap を分ける人（components/compose/ZapSplit.tsx）
   const zapSplit = useZapSplit();
   const replyTo = useNote(params.reply);
+  // 開いたときにもう読めていた返信先か（あとから届いたものだけ、ふわっと出す）
+  const [replyAtOpen] = useState(() => !!replyTo);
   const quoted = useNote(params.quote);
   const isReply = !!params.reply;
   const isQuote = !!params.quote;
@@ -1291,34 +1296,26 @@ export default function ComposeScreen() {
             {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
               <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
                 {draftCount > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`下書き ${draftCount} 件を開く`}
-                    onPress={() => router.push("/drafts")}
-                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <Icon name="draft" size={15} tone="accent" />
-                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                      下書き {draftCount} 件
-                    </Txt>
-                    <Icon name="chevron-right" size={14} tone="accent" />
-                  </Pressable>
+                  <Squish accessibilityRole="button" accessibilityLabel={`下書き ${draftCount} 件を開く`} onPress={() => router.push("/drafts")} className="flex-1">
+                    <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+                      <Icon name="draft" size={15} tone="accent" />
+                      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                        下書き {draftCount} 件
+                      </Txt>
+                      <Icon name="chevron-right" size={14} tone="accent" />
+                    </View>
+                  </Squish>
                 ) : null}
                 {scheduledCount > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`予約 ${scheduledCount} 件を開く`}
-                    onPress={() => router.push("/scheduled")}
-                    className="flex-1 flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <Icon name="clock" size={15} tone="accent" />
-                    <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                      予約 {scheduledCount} 件
-                    </Txt>
-                    <Icon name="chevron-right" size={14} tone="accent" />
-                  </Pressable>
+                  <Squish accessibilityRole="button" accessibilityLabel={`予約 ${scheduledCount} 件を開く`} onPress={() => router.push("/scheduled")} className="flex-1">
+                    <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+                      <Icon name="clock" size={15} tone="accent" />
+                      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+                        予約 {scheduledCount} 件
+                      </Txt>
+                      <Icon name="chevron-right" size={14} tone="accent" />
+                    </View>
+                  </Squish>
                 ) : null}
               </View>
             ) : null}
@@ -1338,7 +1335,10 @@ export default function ComposeScreen() {
               <>
                 <View className="bg-chip p-[12px]">
                   {replyTo ? (
-                    <NoteBody event={replyTo} showStats={false} />
+                    // 開いたあとに読み込めた返信先は、ふわっと出る（「読み込み中…」からぱっと替わらない）
+                    <Enter playKey={replyAtOpen ? null : replyTo.id} kind="fade">
+                      <NoteBody event={replyTo} showStats={false} />
+                    </Enter>
                   ) : (
                     <Txt tone="sub" className="text-[12px]">
                       {replyTo === null

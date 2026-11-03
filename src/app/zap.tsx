@@ -7,7 +7,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { Avatar } from "@/components/Avatar";
-import { SwitchFace } from "@/components/motion";
+import { Kick } from "@/components/Flair";
+import { Enter, SwitchFace } from "@/components/motion";
+import { ZapCharge } from "@/components/zap/ZapCharge";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { SAISEN_PRESETS, SaisenBox, SaisenThanks, SaisenToggle } from "@/components/zap/Saisen";
@@ -68,6 +70,8 @@ export default function ZapSheet() {
   const [anon, setAnon] = useState(false);
   const [step, setStep] = useState<ZapStep | null>(null);
   const sending = step !== null && step !== "done";
+  // 払えなかった回数（金額の札を小さく横に揺らして、元に戻ったことを見せる。わけはダイアログで出す）
+  const [fails, setFails] = useState(0);
   // ウォレットなしで払うとき：受け取った請求書・払われたもの・待ちすぎ・受け取れなかった分
   const [invoices, setInvoices] = useState<ZapInvoice[] | null>(null);
   const [paid, setPaid] = useState<Set<string>>(() => new Set());
@@ -172,6 +176,7 @@ export default function ZapSheet() {
       setInvoices(got.invoices);
     } catch (e) {
       setStep(null);
+      setFails((n) => n + 1);
       feedback.error();
       Alert.alert("請求書を受け取れませんでした", e instanceof Error ? e.message : String(e));
     }
@@ -194,6 +199,7 @@ export default function ZapSheet() {
       finish(sats);
     } catch (e) {
       setStep(null);
+      setFails((n) => n + 1);
       feedback.error();
       Alert.alert("Zap を送れませんでした", e instanceof Error ? e.message : String(e));
     }
@@ -357,14 +363,24 @@ export default function ZapSheet() {
                 ) : null}
               </View>
             ) : null}
+            {/* 払えなかったら、この札が小さく横に首を振って元に戻る（払えたときの演出は出さない） */}
+            <Kick fire={fails} kind="shake">
             <View className="mx-[16px] flex-row items-center justify-between gap-[8px] rounded-[18px] bg-soft px-[16px] py-[12px]">
-              <View className="shrink flex-row items-baseline gap-[6px]">
-                <Txt round tone="accent" className="shrink text-[48px] leading-[54px]" numberOfLines={1} adjustsFontSizeToFit>
-                  {formatNumber(sats || 0)}
-                </Txt>
-                <Txt tone="sub" className="text-[13px]">
-                  sats
-                </Txt>
+              <View className="shrink flex-row items-center gap-[6px]">
+                {/* 払っているあいだだけ、稲妻がためるように明るくなる（ZapCharge） */}
+                {sending ? (
+                  <Enter playKey="charge" kind="pop">
+                    <ZapCharge size={24} />
+                  </Enter>
+                ) : null}
+                <View className="shrink flex-row items-baseline gap-[6px]">
+                  <Txt round tone="accent" className="shrink text-[48px] leading-[54px]" numberOfLines={1} adjustsFontSizeToFit>
+                    {formatNumber(sats || 0)}
+                  </Txt>
+                  <Txt tone="sub" className="text-[13px]">
+                    sats
+                  </Txt>
+                </View>
               </View>
               <Button
                 icon="zap"
@@ -387,6 +403,7 @@ export default function ZapSheet() {
                 onPress={send}
               />
             </View>
+            </Kick>
             {walletReady ? (
               <View className="flex-row flex-wrap items-center justify-between gap-[8px] px-[16px] pt-[10px]">
                 <Txt tone="sub" className="shrink text-[12px] leading-[18px]">

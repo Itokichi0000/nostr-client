@@ -88,6 +88,7 @@ const recentReqs = [];
  * - authKinds：この kind を読む REQ は認証が要る（認証していなければ AUTH を送り、auth-required で断る）
  * - fakesFirst：本物と同じ id の偽物（ALLOW_BAD_SIG）を、本物より先に配る（ほかのリレーが先に偽の写しを届けたのと同じ形。
  *   NDK は購読ごとに id で重なりを除くので、あとから届く本物の写しを取りこぼさないかを見る）
+ * - rejectKinds：この kind の EVENT を「blocked」で断る（送れなかったときに、押した瞬間に足した数が戻るか・演出を確かめる）
  */
 let config = {};
 /** CONFIG を送ってきた接続（確かめる側の接続） */
@@ -142,6 +143,7 @@ wss.on("connection", (ws, req) => {
       const genuine = verifyEvent(event);
       if (!genuine && !(ALLOW_BAD_SIG && typeof event?.id === "string")) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
       if (AUTH && event.kind === 1059 && !authed) return send(["OK", event.id, false, "auth-required: please authenticate"]);
+      if (ws !== configFrom && config.rejectKinds?.includes(event?.kind)) return send(["OK", event.id, false, "blocked: not accepted here"]);
       // 偽物（署名の合わないもの）は、本物の置き換え型を消さずに横に置く（悪いリレーは本物も偽物も配る）。
       // 本物と同じ id の偽物（中身を差し替えたもの・署名だけ壊したもの）も、いま購読している人には配る
       let fresh;
