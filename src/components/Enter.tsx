@@ -2,7 +2,7 @@
 // React Native の Animated（useNativeDriver）で、画面の側（UI のスレッド）で動かす。動かないあいだは、動きの値を付けない
 // （行ごとに Animated の部品を置かない。10-63 章）。部品の種類（Animated.View）は変えないので、中身は作り直さない。
 // 「視差効果を減らす」の人には動かさない。Web 版は Enter.web.tsx（CSS のアニメーション）。値は motionTokens.ts
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, Easing, type StyleProp, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
@@ -47,7 +47,8 @@ export function Enter({ playKey, kind = "rise", delay = 0, style, children }: Pr
   const reduced = useReducedMotion();
   const live = !!playKey && !reduced;
   const [v] = useState(() => new Animated.Value(live ? 0 : 1));
-  const [anim] = useState(() => styleOf(kind, v));
+  // 種類は使い回した行で替わることがあるので、種類が替わったら作り直す（同じ種類なら同じものを使う）
+  const anim = useMemo(() => styleOf(kind, v), [kind, v]);
   // 一覧の行は使い回されるので、別のものになったら最初の形に戻してから動かす（描く前に 0 にして、一瞬見えるのを防ぐ）
   const [prev, setPrev] = useState(playKey);
   if (prev !== playKey) {

@@ -10,6 +10,7 @@ import { ImageViewer } from "@/components/note/Gallery";
 import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Txt } from "@/components/Txt";
 import { AUTO_DM_MEDIA_BYTES, cachedDmMedia, inlineMime, loadDmMedia } from "@/lib/dmMedia";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { shareFile } from "@/lib/share";
 import type { DmFile, DmLocalMedia } from "@/nostr/dm/types";
 
@@ -116,7 +117,8 @@ export const DmMedia = memo(function DmMedia({
           style={{ width, aspectRatio: ratio, opacity: dim ? 0.6 : 1 }}
         >
           {uri ? (
-            <Image source={uri} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={120} />
+            // 復号できたら、ふわっと出る（一覧の写真と同じ長さ。lib/imageFade.ts）
+            <Image source={uri} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={IMAGE_FADE_MS} />
           ) : (
             <View className="flex-1 items-center justify-center">
               {loading && !size ? <Loading label="復号しています" /> : <Icon name="image" size={26} tone="sub" />}

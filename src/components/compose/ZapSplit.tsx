@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
+import { Squish } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { PeoplePicker } from "@/components/story/PeoplePicker";
 import { Txt } from "@/components/Txt";
@@ -60,21 +61,22 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
   };
   return (
     <>
-      <Pressable
+      {/* ほかの設定の札と同じ押し心地（押すと沈み、ばねで戻る） */}
+      <Squish
         accessibilityRole="button"
         accessibilityLabel="Zap を分ける"
         accessibilityHint={active ? `${split.people.length} 人で分けます` : "この投稿への Zap を、何人かで分けて受け取ります"}
         accessibilityState={{ selected: active }}
         onPress={onPress}
-        className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}
-        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       >
-        <Icon name="zap" size={14} tone={active ? "accent" : "sub"} />
-        <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-          {active ? `Zap を ${split.people.length} 人で分ける` : "Zap を分ける"}
-        </Txt>
-        {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
-      </Pressable>
+        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+          <Icon name="zap" size={14} tone={active ? "accent" : "sub"} />
+          <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
+            {active ? `Zap を ${split.people.length} 人で分ける` : "Zap を分ける"}
+          </Txt>
+          {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
+        </View>
+      </Squish>
       {/* 選ぶ画面は開いているときだけ置く（置いたままだと、投稿画面で 1 文字打つたびに、フォローの全員の並びを作り直していた） */}
       {picking ? (
         <PeoplePicker

@@ -25,6 +25,16 @@ const WIGGLE = {
   "100%": { transform: "rotate(0deg) scale(1)" },
 };
 const NUDGE = { "0%": { transform: "scale(1)" }, "30%": { transform: "scale(1.07)" }, "62%": { transform: "scale(0.97)" }, "84%": { transform: "scale(1.015)" }, "100%": { transform: "scale(1)" } };
+// shake：小さく横に首を振って、だんだん落ち着く（送れなかった。iPhone 版と同じ幅）
+const SHAKE = {
+  "0%": { transform: "translateX(0px)" },
+  "14%": { transform: "translateX(-5px)" },
+  "32%": { transform: "translateX(4px)" },
+  "50%": { transform: "translateX(-3px)" },
+  "68%": { transform: "translateX(2px)" },
+  "84%": { transform: "translateX(-1px)" },
+  "100%": { transform: "translateX(0px)" },
+};
 const SPIN = { "0%": { transform: "rotate(0deg) scale(1)" }, "45%": { transform: "rotate(220deg) scale(1.22)" }, "100%": { transform: "rotate(360deg) scale(1)" } };
 // B は中身を少しだけ変える（同じ中身だと同じ名前になり、動き直さない）
 const tweak = (frames: Record<string, { transform: string }>) => ({ ...frames, "99%": frames["100%"] });
@@ -36,6 +46,8 @@ const kicks = StyleSheet.create({
   nudgeB: { ...once(KICK_MS.nudge), animationKeyframes: [tweak(NUDGE)] },
   wiggleA: { ...once(KICK_MS.wiggle), animationKeyframes: [WIGGLE] },
   wiggleB: { ...once(KICK_MS.wiggle), animationKeyframes: [tweak(WIGGLE)] },
+  shakeA: { ...once(KICK_MS.shake, "ease-out"), animationKeyframes: [SHAKE] },
+  shakeB: { ...once(KICK_MS.shake, "ease-out"), animationKeyframes: [tweak(SHAKE)] },
   // 回るのは、最後に少しだけ行きすぎて戻る（iPhone の Easing.back とだいたい同じ）
   spinA: { ...once(KICK_MS.spin, "cubic-bezier(0.34, 1.4, 0.64, 1)"), animationKeyframes: [SPIN] },
   spinB: { ...once(KICK_MS.spin, "cubic-bezier(0.34, 1.4, 0.64, 1)"), animationKeyframes: [tweak(SPIN)] },
@@ -77,7 +89,7 @@ const fx = StyleSheet.create({
 } as unknown as Record<FxKind, ViewStyle>);
 
 /**
- * fire が増えるたびに 1 回だけ動く（bump：ぽんと弾む、wiggle：ぷるぷる揺れる、spin：くるっと回る）。
+ * fire が増えるたびに 1 回だけ動く（bump：ぽんと弾む、wiggle：ぷるぷる揺れる、spin：くるっと回る、shake：小さく横に首を振る）。
  * 最初に描いたときは動かさない
  */
 export function Kick({ fire, kind = "bump", style, children }: { fire: number; kind?: KickKind; /** iPhone・Android だけのもの（Web はいつも同じ部品のまま） */ swap?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {

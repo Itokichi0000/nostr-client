@@ -5,15 +5,16 @@
 //  - まとまりはカードに分け、カードの上に小さな見出し（title）
 // 新しい設定を足すときも、ここの部品（Card・Row・SwitchRow・ChoiceRow・RadioRow・Block）で組む（画面ごとに自前の形を作らない）
 import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { router } from "expo-router";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Animated as RNAnimated, Easing as RNEasing, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
-import { MOTION, RowPress, Squish, SwitchFace } from "../motion";
+import { CURVE, DURATION, Enter, MOTION, RowPress, SPRING, Squish, SwitchFace, Vanish, cssCurve } from "../motion";
 import { Txt, type Tone } from "../Txt";
 
 /** 行の左右の余白 */
@@ -49,9 +50,45 @@ export function Footnote({ children, tone = "sub" }: { children: ReactNode; tone
   );
 }
 
-/** 「くわしく」を押すと開く長い説明（はじめは閉じておく。読みたい人だけが開く） */
+/** 開いているかで 90 度まわる ＞（ぱっと向きを替えない）。iPhone・Android は Animated（画面の側で動く）、Web は CSS の transition */
+function TurnChevron({ open }: { open: boolean }) {
+  const reduced = useReducedMotion();
+  const [v] = useState(() => new RNAnimated.Value(open ? 1 : 0));
+  const [rotate] = useState(() => v.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "90deg"] }));
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    v.stopAnimation();
+    if (reduced) v.setValue(open ? 1 : 0);
+    else RNAnimated.timing(v, { toValue: open ? 1 : 0, duration: DURATION.crossfade, easing: RNEasing.bezier(CURVE.out[0], CURVE.out[1], CURVE.out[2], CURVE.out[3]), useNativeDriver: true }).start();
+  }, [open, reduced, v]);
+  const icon = <Icon name="chevron-right" size={13} tone="accent" weight={2.4} />;
+  if (Platform.OS === "web")
+    return (
+      <View
+        style={
+          {
+            transform: [{ rotate: open ? "90deg" : "0deg" }],
+            transitionProperty: reduced ? undefined : "transform",
+            transitionDuration: `${DURATION.crossfade}ms`,
+            transitionTimingFunction: cssCurve(CURVE.out),
+          } as unknown as ViewStyle
+        }
+      >
+        {icon}
+      </View>
+    );
+  return <RNAnimated.View style={{ transform: [{ rotate }] }}>{icon}</RNAnimated.View>;
+}
+
+/**
+ * 「くわしく」を押すと開く長い説明（はじめは閉じておく。読みたい人だけが開く）。
+ * 開くと下からふわっと浮かび、閉じると少し縮みながら薄くなってから消える（ぱっと出し入れしない）
+ */
 export function More({ children, label = "くわしく" }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
+  // 閉じたあとも、消えきるまでは描く
+  const [shown, setShown] = useState(false);
+  if (open && !shown) setShown(true);
   return (
     <View className="gap-[2px]">
       <Pressable
@@ -68,9 +105,15 @@ export function More({ children, label = "くわしく" }: { children: ReactNode
         <Txt tone="accent" className="text-[12px] font-bold">
           {open ? "閉じる" : label}
         </Txt>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={13} tone="accent" weight={2.4} />
+        <TurnChevron open={open} />
       </Pressable>
-      {open ? <Footnote>{children}</Footnote> : null}
+      {shown ? (
+        <Vanish gone={!open} onGone={() => setShown(false)}>
+          <Enter playKey="more">
+            <Footnote>{children}</Footnote>
+          </Enter>
+        </Vanish>
+      ) : null}
     </View>
   );
 }
@@ -283,6 +326,9 @@ export function ChoiceRow<T extends string | number>({
   const current = options.find((o) => o.id === value);
   const segment = layout === "segment" || (layout === "auto" && fitsSegment(options));
   const name = title ?? label;
+  // 選び直したときだけ、下の説明がふわっと入れ替わる（開いたときは動かさない）
+  const [changes, setChanges] = useState({ value, n: 0 });
+  if (changes.value !== value) setChanges({ value, n: changes.n + 1 });
   return (
     <View className="gap-[10px] px-[16px] py-[12px]">
       <RowLine />
@@ -297,15 +343,50 @@ export function ChoiceRow<T extends string | number>({
         </View>
       )}
       {current?.desc ? (
-        <Txt tone="sub" className="text-[12.5px] leading-[17px]">
-          {current.desc}
-        </Txt>
+        <Enter playKey={changes.n > 0 ? String(changes.n) : null} kind="fade">
+          <Txt tone="sub" className="text-[12.5px] leading-[17px]">
+            {current.desc}
+          </Txt>
+        </Enter>
       ) : null}
     </View>
   );
 }
 
-/** 横いっぱいの切り替え（iOS のセグメント）。押すと沈み、選んだものは炎の色で塗る */
+/**
+ * セグメントの選んでいるところの地。選び直すと、ばねで横にすべって移る（ぱっと塗り替えない）。
+ * 札の位置を測るまでは返す placed が false（そのあいだは選んだ札そのものを塗る）
+ */
+function useSegmentPill(value: string) {
+  const reduced = useReducedMotion();
+  // 札ごとの位置（onLayout）。描くときには読まない
+  const layouts = useRef(new Map<string, { x: number; width: number }>());
+  const [measured, setMeasured] = useState(0);
+  const [placed, setPlaced] = useState(false);
+  const left = useSharedValue(0);
+  const width = useSharedValue(0);
+  // 選び直した・札の幅が変わった：ばねですべって移る
+  useEffect(() => {
+    const at = layouts.current.get(value);
+    if (!at || !placed) return;
+    left.set(reduced ? at.x : withSpring(at.x, SPRING.slide));
+    width.set(reduced ? at.width : withSpring(at.width, SPRING.slide));
+  }, [value, measured, placed, reduced, left, width]);
+  const style = useAnimatedStyle(() => ({ left: left.get(), width: width.get() }));
+  const measure = (id: string) => (e: LayoutChangeEvent) => {
+    const at = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width };
+    layouts.current.set(id, at);
+    if (id === value && !placed) {
+      // はじめて置くときは動かさない（開いたときにすべってこない）。置いてから、札の塗りを地に任せる
+      left.set(at.x);
+      width.set(at.width);
+      setPlaced(true);
+    } else setMeasured((n) => n + 1);
+  };
+  return { style, placed, measure };
+}
+
+/** 横いっぱいの切り替え（iOS のセグメント）。押すと沈み、選んだものは炎の色で塗る（塗りは、選び直すとすべって移る） */
 export function Segmented<T extends string | number>({
   name,
   options,
@@ -320,13 +401,16 @@ export function Segmented<T extends string | number>({
   disabled?: boolean;
 }) {
   const { colors } = useTheme();
+  const pill = useSegmentPill(String(value));
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={name} className="flex-row rounded-[13px] bg-chip p-[3px]" style={{ gap: 3, opacity: disabled ? 0.45 : 1 }}>
+      <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 3, bottom: 3, borderRadius: 10, backgroundColor: colors.accent, opacity: pill.placed ? 1 : 0 }, pill.style]} />
       {options.map((o) => {
         const on = o.id === value;
         return (
           <Squish
             key={String(o.id)}
+            onLayout={pill.measure(String(o.id))}
             accessibilityRole="radio"
             accessibilityLabel={`${name}：${o.label}`}
             accessibilityState={{ checked: on, disabled: !!disabled }}
@@ -345,7 +429,8 @@ export function Segmented<T extends string | number>({
               alignItems: "center",
               justifyContent: "center",
               borderRadius: 10,
-              backgroundColor: on ? colors.accent : "transparent",
+              // 塗りは、すべる地（pill）に任せる。位置を測るまでは、選んだ札そのものを塗る
+              backgroundColor: on && !pill.placed ? colors.accent : "transparent",
             }}
           >
             <Txt tone={on ? "panel" : "fg"} className="text-center text-[13.5px] font-bold" numberOfLines={2} maxFontSizeMultiplier={1.4}>

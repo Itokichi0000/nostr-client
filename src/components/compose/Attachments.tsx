@@ -4,9 +4,15 @@
 import type { NDKSigner } from "@nostr-dev-kit/ndk";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
+import { Enter } from "@/components/Enter";
+import { Kick, useRiseCount } from "@/components/Flair";
 import { Icon } from "@/components/icons/Icon";
+import { useLeaving } from "@/components/leaving";
+import { CURVE, DURATION } from "@/components/motionTokens";
+import { Vanish } from "@/components/Vanish";
 import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { TextField } from "@/components/TextField";
@@ -243,78 +249,153 @@ function AltEditor({ initial, onSave }: { initial: string; onSave: (alt: string)
   );
 }
 
+/**
+ * 添付の並び。足したものはぽんっと出て（開いたときからあったもの＝下書きから戻したものは動かさない）、
+ * × で外したものは、少し縮みながら薄くなって消える（データはすぐ外すので、消えている途中のものは送らない）
+ */
 export function AttachmentStrip({ att }: { att: Attachments }) {
-  if (att.items.length === 0) return null;
+  const [initial] = useState(() => new Set(att.items.map((a) => a.key)));
+  const { shown, drop, clear } = useLeaving(att.items, attachmentKey);
+  if (shown.length === 0) return null;
+  // 最後の 1 つを外したら、並び全体（上の線ごと）を一緒に消す
+  const emptied = att.items.length === 0;
+  // 入れもの（Vanish・Enter）は、出ているものも消えている途中のものも同じにする（替えると写真を読み直して一瞬白くなる）
   return (
-    // keyboardShouldPersistTaps：投稿画面はキーボードが出たまま開くので、既定のままだと × や ALT の 1 回目がキーボードを閉じるだけだった
-    <ScrollView scrollsToTop={false} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
-      {att.items.map((a, i) => {
-        const video = a.mime.startsWith("video/");
-        return (
-          <View key={a.key} className="gap-[4px]" style={{ width: 96 }}>
-            <View className="h-[96px] w-[96px] overflow-hidden rounded-[16px] bg-chip" accessibilityLabel={`添付 ${i + 1}${a.status === "uploading" ? "（置いています）" : a.status === "failed" ? "（置けませんでした）" : ""}`}>
-              {video ? (
-                <View className="flex-1 items-center justify-center">
-                  <Icon name="play" size={26} tone="accent" />
-                </View>
-              ) : (
-                <Image source={{ uri: a.preview }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
-              )}
-              {a.status !== "done" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={a.status === "failed" ? "もう一度置く" : "置いています"}
-                  disabled={a.status !== "failed"}
-                  onPress={() => att.retry(a.key)}
-                  className="absolute inset-0 items-center justify-center gap-[2px]"
-                  style={{ backgroundColor: a.status === "failed" ? "rgba(255,82,104,0.55)" : "rgba(0,0,0,0.35)" }}
-                >
-                  {a.status === "uploading" ? <ActivityIndicator color="#fff" /> : <Icon name="repost" size={20} color="#fff" />}
-                  <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
-                    {a.status === "uploading" ? "置いています" : "もう一度"}
-                  </Txt>
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`添付 ${i + 1} を外す`}
-                onPress={() => att.remove(a.key)}
-                hitSlop={6}
-                className="absolute right-[4px] top-[4px] h-[24px] w-[24px] items-center justify-center rounded-full"
-                style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
-              >
-                <Icon name="close" size={13} color="#fff" />
-              </Pressable>
+    <Vanish gone={emptied} onGone={clear}>
+      {/* keyboardShouldPersistTaps：投稿画面はキーボードが出たまま開くので、既定のままだと × や ALT の 1 回目がキーボードを閉じるだけだった */}
+      <ScrollView scrollsToTop={false} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
+        {shown.map((sh) => (
+          <Vanish key={sh.key} gone={sh.gone && !emptied} onGone={() => drop(sh.key)}>
+            <Enter playKey={initial.has(sh.key) ? null : sh.key} kind="pop">
+              <AttachmentThumb a={sh.item} i={sh.gone ? -1 : att.items.indexOf(sh.item)} att={att} />
+            </Enter>
+          </Vanish>
+        ))}
+      </ScrollView>
+    </Vanish>
+  );
+}
+
+const attachmentKey = (a: Attachment) => a.key;
+
+/** 添付 1 つ。i が -1 のものは消えている途中（押せるものを出さない） */
+function AttachmentThumb({ a, i, att }: { a: Attachment; i: number; att: Attachments }) {
+  const video = a.mime.startsWith("video/");
+  const ghost = i < 0;
+  // 置けなかったら、小さく横に首を振る（幕が赤くなり「もう一度」）
+  const fails = useRiseCount(a.status === "failed");
+  return (
+    <View className="gap-[4px]" style={{ width: 96 }}>
+      <Kick fire={fails} kind="shake">
+        <View
+          className="h-[96px] w-[96px] overflow-hidden rounded-[16px] bg-chip"
+          accessibilityLabel={ghost ? undefined : `添付 ${i + 1}${a.status === "uploading" ? "（置いています）" : a.status === "failed" ? "（置けませんでした）" : ""}`}
+        >
+          {video ? (
+            <View className="flex-1 items-center justify-center">
+              <Icon name="play" size={26} tone="accent" />
             </View>
-            <View className="flex-row items-center gap-[4px]">
-              {!video ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={a.alt ? `画像の説明：${a.alt}` : `添付 ${i + 1} に説明を付ける`}
-                  onPress={() => openSheet({ title: "画像の説明（ALT）", header: <AltEditor initial={a.alt ?? ""} onSave={(t) => att.setAlt(a.key, t)} />, items: [] })}
-                  hitSlop={8}
-                  className={`rounded-full px-[7px] py-[2px] ${a.alt ? "bg-accent" : "bg-chip"}`}
-                >
-                  <Txt tone={a.alt ? "panel" : "sub"} className="text-[10.5px] font-bold">
-                    ALT
-                  </Txt>
-                </Pressable>
-              ) : null}
-              <View className="flex-1" />
-              {att.items.length > 1 ? (
-                <>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === 0 ? 0.25 : 1 }}>
-                    <Icon name="chevron-left" size={15} tone="sub" />
-                  </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
-                    <Icon name="chevron-right" size={15} tone="sub" />
-                  </Pressable>
-                </>
-              ) : null}
-            </View>
-          </View>
-        );
-      })}
-    </ScrollView>
+          ) : (
+            <Image source={{ uri: a.preview }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
+          )}
+          {ghost ? null : <UploadVeil status={a.status} onRetry={() => att.retry(a.key)} />}
+          {ghost ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`添付 ${i + 1} を外す`}
+              onPress={() => {
+                feedback.pop(false);
+                att.remove(a.key);
+              }}
+              hitSlop={6}
+              className="absolute right-[4px] top-[4px] h-[24px] w-[24px] items-center justify-center rounded-full"
+              style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+            >
+              <Icon name="close" size={13} color="#fff" />
+            </Pressable>
+          )}
+        </View>
+      </Kick>
+      {/* 消えている途中のものは、下の段（ALT・並べ替え）を出さない（高さだけそろえる） */}
+      {ghost ? (
+        <View style={{ height: 26 }} />
+      ) : (
+      <View className="flex-row items-center gap-[4px]">
+        {!video ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={a.alt ? `画像の説明：${a.alt}` : `添付 ${i + 1} に説明を付ける`}
+            onPress={() => openSheet({ title: "画像の説明（ALT）", header: <AltEditor initial={a.alt ?? ""} onSave={(t) => att.setAlt(a.key, t)} />, items: [] })}
+            hitSlop={8}
+            className={`rounded-full px-[7px] py-[2px] ${a.alt ? "bg-accent" : "bg-chip"}`}
+          >
+            <Txt tone={a.alt ? "panel" : "sub"} className="text-[10.5px] font-bold">
+              ALT
+            </Txt>
+          </Pressable>
+        ) : null}
+        <View className="flex-1" />
+        {att.items.length > 1 ? (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === 0 ? 0.25 : 1 }}>
+              <Icon name="chevron-left" size={15} tone="sub" />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
+              <Icon name="chevron-right" size={15} tone="sub" />
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * 置いているあいだの暗い幕（置けなかったら赤い幕と「もう一度」）。置き終わったら、すっと薄くなってから外す（ぱっと消えない）。
+ * iPhone・Android は画面の側で動かす（useNativeDriver）。Web 版は短いので JavaScript のままでよい（投稿画面に数枚だけ）
+ */
+function UploadVeil({ status, onRetry }: { status: Attachment["status"]; onRetry: () => void }) {
+  const reduced = useReducedMotion();
+  const done = status === "done";
+  const [shown, setShown] = useState(!done);
+  if (!done && !shown) setShown(true);
+  const [fade] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!done) {
+      fade.setValue(1);
+      return;
+    }
+    // 「視差効果を減らす」の人には、すぐ外す（下の if）
+    if (reduced) return;
+    const a = Animated.timing(fade, {
+      toValue: 0,
+      duration: DURATION.crossfade,
+      easing: Easing.bezier(CURVE.out[0], CURVE.out[1], CURVE.out[2], CURVE.out[3]),
+      useNativeDriver: Platform.OS !== "web",
+    });
+    a.start(({ finished }) => {
+      if (finished) setShown(false);
+    });
+    return () => a.stop();
+  }, [done, reduced, fade]);
+  if (!shown || (done && reduced)) return null;
+  const failed = status === "failed";
+  return (
+    <Animated.View pointerEvents={done ? "none" : "box-none"} style={[StyleSheet.absoluteFill, { opacity: fade }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={failed ? "もう一度置く" : done ? "置きました" : "置いています"}
+        disabled={!failed}
+        onPress={onRetry}
+        className="flex-1 items-center justify-center gap-[2px]"
+        style={{ backgroundColor: failed ? "rgba(255,82,104,0.55)" : "rgba(0,0,0,0.35)" }}
+      >
+        {failed ? <Icon name="repost" size={20} color="#fff" /> : done ? <Icon name="check" size={20} color="#fff" weight={3} /> : <ActivityIndicator color="#fff" />}
+        <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+          {failed ? "もう一度" : done ? "置きました" : "置いています"}
+        </Txt>
+      </Pressable>
+    </Animated.View>
   );
 }

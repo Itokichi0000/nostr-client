@@ -8,6 +8,7 @@ import { ComposeFab } from "@/components/ComposeFab";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { MOTION, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { ProfileIconButton, ProfileView } from "@/components/ProfileView";
 import { Txt } from "@/components/Txt";
@@ -78,17 +79,18 @@ function MyProfile({ pubkey }: { pubkey: string }) {
   );
 }
 
+/** 見出しの右のアイコンのボタン。押すと沈み、離すとばねで戻る */
 function HeadButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable
+    <Squish
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
       onPress={onPress}
-      className="h-[38px] w-[38px] items-center justify-center rounded-full"
-      style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+      to={MOTION.pressIcon}
+      faceStyle={({ pressed }) => ({ height: 38, width: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, opacity: pressed ? 0.7 : 1 })}
     >
       <Icon name={icon} size={21} tone="fg" />
-    </Pressable>
+    </Squish>
   );
 }

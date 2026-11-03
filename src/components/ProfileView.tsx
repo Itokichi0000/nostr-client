@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 
@@ -35,10 +35,12 @@ import { cardColorOf } from "@/lib/cardColor";
 import { ProfileLayout, type ProfileModel, type StatItem } from "./profile/ProfileLayouts";
 import { usePrefs } from "@/lib/prefs";
 import { profileLayoutOf, resolveProfileLayout, type ProfileLayoutId } from "@/lib/profileLayout";
-import { Identities, NoroshiRecord, TopicTags } from "./profile/CardParts";
+import { Identities, NoroshiRecord, ProfileIntro, TopicTags } from "./profile/CardParts";
 import { Avatar } from "./Avatar";
 import { Enter } from "./Enter";
 import { Loading } from "./Cursor";
+import { MOTION } from "./motionTokens";
+import { SquishView, useSquish } from "./pressFx";
 import { FeedTabs } from "./home/FeedTabs";
 import { Ringed, ringKind } from "./home/StoriesBar";
 import { Icon, type IconName } from "./icons/Icon";
@@ -84,23 +86,38 @@ export function ProfileIconButton({
   hint?: string;
 }) {
   const { colors, light } = useTheme();
+  // 押すと沈み、離すとばねで弾んで戻る（Button と同じ手ざわり。ばねのない縮み方にしない）
+  const squish = useSquish(MOTION.pressIcon);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
       onPress={onPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       hitSlop={4}
-      className={`h-[36px] w-[36px] items-center justify-center rounded-full ${tone === "soft" ? "bg-soft" : "bg-chip"}`}
-      // ぷっくり：下に厚み（Button と同じ形）
-      style={({ pressed }) => ({
-        borderBottomWidth: 3.5,
-        borderBottomColor: tone === "soft" ? mixColor(colors.soft, colors.accent, 0.4) : mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16),
-        opacity: dim ? 0.45 : pressed ? 0.6 : 1,
-        transform: [{ scale: pressed ? 0.94 : 1 }],
-      })}
+      style={{ opacity: dim ? 0.45 : 1 }}
     >
-      <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
+      {/* 地・厚みは沈む中身に付ける（押せる範囲は沈まない） */}
+      <SquishView
+        style={[
+          {
+            height: 36,
+            width: 36,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 18,
+            backgroundColor: tone === "soft" ? colors.soft : colors.chip,
+            // ぷっくり：下に厚み（Button と同じ形）
+            borderBottomWidth: 3.5,
+            borderBottomColor: tone === "soft" ? mixColor(colors.soft, colors.accent, 0.4) : mixColor(colors.chip, colors.fg, light ? 0.1 : 0.16),
+          },
+          squish.style,
+        ]}
+      >
+        <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
+      </SquishView>
     </Pressable>
   );
 }
@@ -210,6 +227,7 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
 
 /** 「〇〇、〇〇 ほか N 人がフォローしています」（自分のフォローの人のうち、この人をフォローしている人）。押すとフォロワーの一覧 */
 function KnownFollowers({ pubkey }: { pubkey: string }) {
+  const intro = useContext(ProfileIntro);
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const people = useKnownFollowers(pubkey, me, follows);
@@ -222,25 +240,28 @@ function KnownFollowers({ pubkey }: { pubkey: string }) {
   const rest = people.length - names.length;
   const text = `${names.join("、")}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ""} がフォローしています`;
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
-      onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
-      className="max-w-full flex-row items-center justify-center gap-[8px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-    >
-      <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
-        {shown.map((p, i) => (
-          <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
-            <Avatar pubkey={p} size={22} />
-          </View>
-        ))}
-        <View style={{ height: 26 }} />
-      </View>
-      <Txt tone="sub" className="shrink text-[12.5px] leading-[17px]" numberOfLines={2}>
-        {text}
-      </Txt>
-    </Pressable>
+    // 調べ終わって出てきたときに、ふわっと（あとから届いて、ぱっと割り込まない）
+    <Enter playKey={intro ? "known" : null} kind="fade">
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
+        onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+        className="max-w-full flex-row items-center justify-center gap-[8px]"
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
+          {shown.map((p, i) => (
+            <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
+              <Avatar pubkey={p} size={22} />
+            </View>
+          ))}
+          <View style={{ height: 26 }} />
+        </View>
+        <Txt tone="sub" className="shrink text-[12.5px] leading-[17px]" numberOfLines={2}>
+          {text}
+        </Txt>
+      </Pressable>
+    </Enter>
   );
 }
 
@@ -263,6 +284,7 @@ function ProfileHeader({
   onTab,
   weekly,
   events,
+  intro,
 }: {
   pubkey: string;
   actions?: ReactNode;
@@ -272,6 +294,8 @@ function ProfileHeader({
   weekly: number;
   /** その人の読み込んだ投稿（よく話すこと） */
   events: NDKEvent[];
+  /** 開いたときの動きの合図（null なら動かさない。タブを替えて描き直したとき） */
+  intro: string | null;
 }) {
   const me = useAccount((s) => s.pubkey);
   const profile = useProfileValue(pubkey);
@@ -320,6 +344,8 @@ function ProfileHeader({
 
   // 4 名刺の色（本人がプロフィールに書いたもの）
   const cardColor = cardColorOf(profile);
+  // アイコンを押すと沈み、離すとばねで戻る
+  const avatarSquish = useSquish(MOTION.press);
 
   const avatar = (size: number) => (
     <Pressable
@@ -329,11 +355,14 @@ function ProfileHeader({
       disabled={!ring && !picture}
       onPress={() => (ring ? router.push(`/story/${pubkey}`) : setAvatarOpen(true))}
       onLongPress={picture ? () => setAvatarOpen(true) : undefined}
-      style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}
+      onPressIn={avatarSquish.onPressIn}
+      onPressOut={avatarSquish.onPressOut}
     >
-      {/* プロフィールを開いたとき、アイコンがぽんっと弾んで出る */}
-      <Enter playKey={pubkey} kind="pop" delay={80}>
-        <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+      {/* プロフィールを開いたとき、アイコンがぽんっと弾んで出る（タブを替えたときは動かさない） */}
+      <Enter playKey={intro} kind="pop" delay={80}>
+        <SquishView style={avatarSquish.style}>
+          <Ringed pubkey={pubkey} kind={ringKind(ring)} avatar={ring ? size - 8 : size} ring={size + 4} border="panel" />
+        </SquishView>
       </Enter>
     </Pressable>
   );
@@ -441,43 +470,49 @@ function ProfileHeader({
     stats,
     body,
     actions,
+    intro,
   };
 
   return (
     <AccentScope accent={cardColor}>
-      <View className="bg-page">
-        {heading}
-        <ProfileLayout layout={layout} model={model} />
+      <ProfileIntro.Provider value={intro !== null}>
+        <View className="bg-page">
+          {heading}
+          <ProfileLayout layout={layout} model={model} />
 
-        <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
-          {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
-          <ProfileBadges pubkey={pubkey} />
-          <ZabutonCard pubkey={pubkey} />
-          <ProfileWishes pubkey={pubkey} />
-          <RadioTaiso pubkey={pubkey} />
-          <NoroshiRecord pubkey={pubkey} />
-          <PinnedNotes pubkey={pubkey} />
+          <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
+            {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
+            <ProfileBadges pubkey={pubkey} />
+            <ZabutonCard pubkey={pubkey} />
+            <ProfileWishes pubkey={pubkey} />
+            <RadioTaiso pubkey={pubkey} />
+            <NoroshiRecord pubkey={pubkey} />
+            <PinnedNotes pubkey={pubkey} />
+          </View>
         </View>
-      </View>
 
-      {/* 投稿・返信・画像・いいねの切り替え */}
-      <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={onTab} homeFeeds={false} />
+        {/* 投稿・返信・画像・いいねの切り替え */}
+        <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={onTab} homeFeeds={false} />
 
-      {bannerOpen && banner ? (
-        <ImageViewer images={[{ url: banner }]} start={0} onClose={() => setBannerOpen(false)} />
-      ) : null}
-      {avatarOpen && picture ? (
-        <ImageViewer images={[{ url: picture }]} start={0} onClose={() => setAvatarOpen(false)} />
-      ) : null}
+        {bannerOpen && banner ? (
+          <ImageViewer images={[{ url: banner }]} start={0} onClose={() => setBannerOpen(false)} />
+        ) : null}
+        {avatarOpen && picture ? (
+          <ImageViewer images={[{ url: picture }]} start={0} onClose={() => setAvatarOpen(false)} />
+        ) : null}
+      </ProfileIntro.Provider>
     </AccentScope>
   );
 }
 
-/** 「いいね」タブ：その人がいいねした投稿（新しいいいねの順） */
-function LikedNotes({ pubkey, header }: { pubkey: string; header: ReactElement }) {
+/**
+ * 「いいね」タブの一覧：その人がいいねした投稿（新しいいいねの順）。pubkey が null のあいだ（ほかのタブ）は読まない。
+ * 投稿・返信と同じ NoteList に渡す（一覧を作り直さないので、上の名刺・タブはそのまま、タブの下の線がすべって動く）
+ */
+function useLikedFeed(pubkey: string | null, owner: string): NoteFeed {
   const liked = useLikedNoteIds(pubkey);
   const sorted = useMemo(() => [...(liked ?? [])].sort(), [liked]);
-  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, `likes:${pubkey}${sorted.length > 0 ? "" : ":empty"}`, undefined, {
+  const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, `likes:${owner}${sorted.length > 0 ? "" : ":empty"}`, undefined, {
     paged: false,
     limit: Math.max(sorted.length, 50),
     revision: hashList(sorted),
@@ -488,14 +523,9 @@ function LikedNotes({ pubkey, header }: { pubkey: string; header: ReactElement }
     () => ({ ...feed, events: [...feed.events].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)) }),
     [feed, order],
   );
+  const empty = liked !== null && sorted.length === 0;
   const loading = liked === null || (sorted.length > 0 && !feed.eose);
-  return (
-    <NoteList
-      feed={liked !== null && sorted.length === 0 ? { ...feed, eose: true } : loading ? { ...ordered, eose: false } : ordered}
-      header={header}
-      emptyText="いいねした投稿はまだありません"
-    />
-  );
+  return useMemo(() => (empty ? { ...feed, eose: true } : loading ? { ...ordered, eose: false } : ordered), [empty, loading, feed, ordered]);
 }
 
 /** ピン留めした投稿（NIP-51 kind 10001）。新しく留めたものから 3 件まで */
@@ -619,6 +649,15 @@ export function ProfileView({
   // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });
   const [tab, setTab] = useState<Tab>("notes");
+  // 開いたときの動き（名刺・アイコン・数のタイル）は 1 回だけ。タブを替えたら（画像・Zap のタブで見出しを描き直しても）もう動かさない。
+  // 別の人に替わったら（マイページでアカウントを切り替えた）また 1 回
+  const [settled, setSettled] = useState<string | null>(null);
+  const intro = settled === pubkey ? null : pubkey;
+  const onTab = (t: Tab) => {
+    if (t !== tab) setSettled(pubkey);
+    setTab(t);
+  };
+  const liked = useLikedFeed(tab === "likes" ? pubkey : null, pubkey);
   const { muted } = useMuteState(pubkey);
   const [reveal, setReveal] = useState(false);
   // 今週の投稿数（のろし台のけむりの高さ・名刺の数）
@@ -633,15 +672,17 @@ export function ProfileView({
       actions={actions}
       heading={heading}
       tab={tab}
-      onTab={setTab}
+      onTab={onTab}
       weekly={weekly}
       events={feed.events}
+      intro={intro}
     />
   );
 
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
-  if (tab === "likes") return <LikedNotes pubkey={pubkey} header={header} />;
   if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
+  // 投稿・返信・いいねは同じ一覧（NoteList）のまま中身だけを替える（上の名刺を作り直さない）
+  if (tab === "likes") return <NoteList feed={liked} header={header} emptyText="いいねした投稿はまだありません" />;
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (

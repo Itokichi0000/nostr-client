@@ -807,6 +807,41 @@ test("投稿して、メニューから削除できる（確認が出る）", as
   return page;
 });
 
+test("動き：自分の投稿を消すと、ぱっと消えずに少し縮みながら薄くなってから一覧から外れる（タイムライン・スレッド）", async () => {
+  const me = user("e2e-vanish-me");
+  const o = user("e2e-vanish-other");
+  await profile(me);
+  await profile(o);
+  await contacts(me, [o]);
+  await note(me, "そっと消える投稿", 30);
+  const root = await note(o, "消える返信のある話", 300);
+  await publish(me, { kind: 1, created_at: now() - 200, content: "スレッドでそっと消える返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  const page = await open(me, { prefs: { chabudai: false } });
+  // 消える動き（Vanish.web.tsx の CSS の transition）が、その文の入れもので始まったかを覚えておく
+  await page.evaluate(() => {
+    window.__fades = [];
+    document.addEventListener("transitionrun", (e) => {
+      if (e.propertyName === "opacity") window.__fades.push((e.target.textContent || "").slice(0, 200));
+    });
+  });
+  const faded = (text) => page.evaluate((t) => window.__fades.some((x) => x.includes(t)), text);
+  await until(() => visible(page, "そっと消える投稿"), "自分の投稿が出ない", 15_000);
+  await page.getByText("そっと消える投稿", { exact: true }).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("この投稿を削除").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "そっと消える投稿")), "消しても一覧から外れない");
+  if (!(await faded("そっと消える投稿"))) throw new Error("自分の投稿を消したとき、薄くならずにぱっと消えた");
+  // スレッドの返信も
+  await goInApp(page, `/thread/${root.id}`);
+  await until(() => visible(page, "スレッドでそっと消える返信"), "スレッドに自分の返信が出ない", 15_000);
+  await sleep(800);
+  await page.getByText("スレッドでそっと消える返信", { exact: true }).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("この投稿を削除").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "スレッドでそっと消える返信")), "消してもスレッドから外れない");
+  if (!(await faded("スレッドでそっと消える返信"))) throw new Error("スレッドの返信を消したとき、薄くならずにぱっと消えた");
+  if (!(await visible(page, "消える返信のある話"))) throw new Error("返信を消したら、開いた投稿まで消えた");
+  return page;
+});
+
 test("返信すると、返信の数が 1 になる（2 にならない）", async () => {
   const me = user("e2e-reply");
   const author = user("e2e-author");
@@ -1770,6 +1805,56 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   await sleep(300);
   const off = await quiet.evaluate(() => [...window.__noroshiFeel]);
   if (off.length > 0) throw new Error(`触覚をオフにしても手ごたえを返した（${off.join(",")}）`);
+  return page;
+});
+
+test("手ざわり：リレーに断られたリアクションは、押した瞬間に足した札がふわっと消えて数が戻り、＋ のボタンが小さく首を振る", async () => {
+  const me = user("e2e-feel-fail");
+  const author = user("e2e-feel-fail-author");
+  await profile(author);
+  const target = await note(author, "とどかないかも", 60);
+  const page = await open(me);
+  await watchAnims(page);
+  // 消える動き（Vanish）は CSS の transition なので、始まった transition も控える
+  await page.evaluate(() => {
+    window.__noroshiFeel = [];
+    window.__fades = [];
+    document.addEventListener("transitionrun", (e) => window.__fades.push({ prop: e.propertyName, text: (e.target.textContent || "").slice(0, 40) }), true);
+  });
+  await goInApp(page, `/thread/${target.id}`);
+  await until(() => visible(page, "とどかないかも"), "投稿が出ない");
+  // 札の出入りを動かすのは、投稿が出てしばらくたってから（読み込みで並んだ札は動かさない）
+  await sleep(2500);
+  await configRelay({ rejectKinds: [7] });
+  try {
+    await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+    // 押した瞬間に付けた札（楽観的に足したもの）は、断られたら少し縮みながら薄くなって消える（ぱっと消えない）。
+    // テスト用リレーはすぐ断るので、札が出ていたのは一瞬。消える動き（transition）が始まったかで確かめる
+    await until(
+      async () => (await page.evaluate(() => window.__fades)).some((f) => f.prop === "opacity" && f.text.includes("❤️")),
+      "断られた札が、ふわっと消えない（ぱっと消えた・札が出なかった）",
+      15_000,
+    );
+    // 消えたあとは札がなく、＋ の数も戻る
+    await until(async () => (await page.getByLabel(/^♥ \d+件/).count()) === 0, "リレーに断られても、付けた札が消えない", 5000);
+    if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0) throw new Error("断ったはずのリアクションがリレーにある（確かめになっていない）");
+    if ((await page.getByLabel(/^リアクション 0件。押すと絵文字/).filter({ visible: true }).count()) === 0) throw new Error("断られたのに、＋ の数が戻らない");
+    const shook = (await anims(page)).some((a) => a.frames.includes("translateX(-5px)"));
+    if (!shook) throw new Error("断られても、＋ のボタンが首を振らない（元に戻ったことが見えない）");
+    const feels = await page.evaluate(() => [...window.__noroshiFeel]);
+    if (!feels.includes("error")) throw new Error(`断られたのに「ブブッ」がない（${feels.join(",")}）`);
+    // 知らせには「もう一度」が付く
+    await until(async () => (await page.getByRole("button", { name: "もう一度", exact: true }).count()) > 0, "断られた知らせに「もう一度」がない", 5000);
+  } finally {
+    await configRelay(null);
+  }
+  // 受け取るリレーに戻ったら、同じ操作で付けられ、首は振らない
+  await page.evaluate(() => (window.__anims.length = 0));
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length > 0, "受け取るリレーに戻っても、リアクションが届かない", 15_000);
+  await sleep(600);
+  if ((await anims(page)).some((a) => a.frames.includes("translateX(-5px)"))) throw new Error("届いたのに、＋ のボタンが首を振った");
+  if ((await page.getByLabel(/^♥ 1件、自分も反応済み/).filter({ visible: true }).count()) === 0) throw new Error("届いたのに、札が出ていない");
   return page;
 });
 
@@ -3086,6 +3171,39 @@ test("DM：吹き出しの長押しで返信でき、相手のリアクション
   return page;
 });
 
+test("DM：開いているあいだに届いた吹き出しだけが下からふわっと浮かび（前からあるものは動かない）、送れなかったときは「送れませんでした」がふわっと出て小さく首を振る", async () => {
+  const me = user("e2e-dmmotion-me");
+  const friend = user("e2e-dmmotion-friend");
+  await profile(friend);
+  // 1 時間前に届いていた DM（開いたときに並んでいるもの。動かさない）
+  await sendRaw(nip59.wrapEvent({ kind: 14, content: "前からあるメッセージ", created_at: now() - 3600, tags: [["p", me.pk]] }, friend.sk, me.pk));
+  const page = await open(me);
+  await watchAnims(page);
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "前からあるメッセージ"), "前に届いた DM が出ない", 15_000);
+  await sleep(1200);
+  const rose = async (text) => (await anims(page)).some((a) => a.frames.includes("translateY(12px)") && a.text.includes(text));
+  if (await rose("前からあるメッセージ")) throw new Error("開いたときに並んでいた吹き出しまで浮かび上がった");
+  // 開いているあいだに届いた DM は、下からふわっと浮かぶ
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "いま届いたよ"));
+  await until(() => visible(page, "いま届いたよ"), "開いているあいだに届いた DM が出ない", 15_000);
+  await until(() => rose("いま届いたよ"), "届いた吹き出しが浮かび上がらない", 3000);
+  // 送れなかったとき：「送信中」から「送れませんでした」へ、ぱっと替わらずふわっと出て、小さく首を振る
+  await configRelay({ rejectKinds: [1059] });
+  try {
+    await page.getByLabel("メッセージ", { exact: true }).fill("とどかないメッセージ");
+    await page.getByLabel("送信", { exact: true }).click();
+    await until(() => visible(page, "送れませんでした · 押して送り直す"), "断られても「送れませんでした」が出ない", 30_000);
+    await sleep(600);
+    const list = await anims(page);
+    if (!list.some((a) => a.frames.includes("translateX(-5px)") && a.text.includes("送れませんでした"))) throw new Error("送れなかったのに、小さく首を振らない");
+    if (!list.some((a) => /0% \{ opacity: 0(\.01)?; \}/.test(a.frames) && a.text.includes("送れませんでした"))) throw new Error("「送れませんでした」がぱっと出た（ふわっと出ない）");
+  } finally {
+    await configRelay(null);
+  }
+  return page;
+});
+
 test("DM：吹き出しを左へはらうと返信（少しだけでは返信にならない・境目を越えると「コトッ」・右へは動かない）", async () => {
   const me = user("e2e-dmswipe-me");
   const friend = user("e2e-dmswipe-friend");
@@ -3340,6 +3458,35 @@ test("さがす：最近の検索が残り、押すともう一度さがせ、�
   await page.goto(`${BASE}/search`);
   await page.getByLabel("「のろしの言葉」を最近の検索から消す").click();
   await until(async () => !(await visible(page, "最近の検索")), "最近の検索を消せない");
+  return page;
+});
+
+test("やわらかい動き：入力欄は、打っているあいだの地と縁がふわっと替わり、打った文字はその下に隠れない", async () => {
+  const me = user("e2e-soft-field");
+  const page = await open(me);
+  await page.goto(`${BASE}/search`);
+  const field = page.getByLabel("検索する言葉");
+  await field.fill("ふわっと");
+  await field.focus();
+  await sleep(500);
+  const look = await field.evaluate((input) => {
+    // 入力欄の外の箱（角丸）の中にある、打っているあいだの板（absolute）
+    const box = input.parentElement;
+    const layer = [...box.children].find((c) => c !== input && getComputedStyle(c).position === "absolute");
+    if (!layer) return { layer: false };
+    const cs = getComputedStyle(layer);
+    // 板より前に描かれないか：入力は配置されていて（static でない）、板よりあとに並ぶ
+    const after = [...box.children].indexOf(input) > [...box.children].indexOf(layer);
+    return { layer: true, opacity: Number(cs.opacity), transition: cs.transitionProperty, inputOnTop: getComputedStyle(input).position !== "static" && after };
+  });
+  if (!look.layer) throw new Error("打っているあいだの地と縁の板がない");
+  if (look.opacity < 0.99) throw new Error(`打っているのに、地と縁が出ていない（${look.opacity}）`);
+  if (!/opacity/.test(look.transition)) throw new Error("地と縁が、ふわっとでなく、ぱっと替わる");
+  if (!look.inputOnTop) throw new Error("打っているあいだの板が、打った文字の上に描かれる（文字が隠れる）");
+  await field.blur();
+  await sleep(500);
+  const off = await field.evaluate((input) => Number(getComputedStyle([...input.parentElement.children].find((c) => c !== input && getComputedStyle(c).position === "absolute")).opacity));
+  if (off > 0.01) throw new Error(`打ち終わっても、地と縁が残る（${off}）`);
   return page;
 });
 
@@ -5751,6 +5898,35 @@ test("プロフィールの名刺：真ん中の名刺に名刺の色・よく�
   await page.getByLabel(/^よく話すこと #bitcoin/).first().click();
   await until(() => visible(page, "名刺の友だち の投稿"), "タグの画面が、その人の投稿にしぼられていない");
   await until(() => visible(page, "ビットコインの話 0"), "その人の #bitcoin の投稿が出ない");
+  return page;
+});
+
+test("やわらかい動き：プロフィールのタブを替えても、名刺がもう一度浮かび上がらない。投稿・返信・いいねのあいだは名刺を作り直さない", async () => {
+  const me = user("e2e-soft-tab-me");
+  const friend = user("e2e-soft-tab-friend");
+  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "タブの友だち" }) });
+  await note(friend, "タブの友だちの投稿", 120);
+  const page = await open(me);
+  await watchAnims(page);
+  await goInApp(page, `/user/${friend.pk}`);
+  await until(() => visible(page, "タブの友だちの投稿"), "プロフィールの投稿が出ない", 15_000);
+  // 開いたときは、名刺の数のタイルがぽんっと出る（Enter.web.tsx の pop）
+  const pop = (a) => /scale\(0\.6/.test(a.frames);
+  await until(async () => (await anims(page)).some(pop), "開いたときに、名刺の数のタイルが出てこない", 3000);
+  await sleep(900);
+  // 投稿 → いいね：同じ一覧のまま（名刺の名前の部品が、画面に残ったまま）
+  await page.evaluate(() => {
+    window.__nameEl = document.querySelector('[data-testid="profile-layout-card"]');
+    window.__anims.length = 0;
+  });
+  await page.getByRole("tab", { name: "いいね" }).click();
+  await until(() => visible(page, "いいねした投稿はまだありません"), "いいねのタブが開かない", 15_000);
+  if (!(await page.evaluate(() => !!window.__nameEl && window.__nameEl.isConnected))) throw new Error("いいねのタブに替えたら、名刺を作り直した");
+  // 画像のタブ（別の一覧）に替えても、名刺・タイルはもう動かない
+  await page.getByRole("tab", { name: "画像" }).click();
+  await until(() => visible(page, "画像の投稿はまだありません"), "画像のタブが開かない", 15_000);
+  await sleep(700);
+  if ((await anims(page)).some(pop)) throw new Error("タブを替えたら、名刺の数のタイルがもう一度ぽんっと出た");
   return page;
 });
 
@@ -9917,6 +10093,43 @@ test("細かい動き・見る：失敗の知らせに「もう一度」があ�
   return page;
 });
 
+test("やわらかい動き：下から出るメニュー・知らせは、ぱっと消えずに薄くなってから消える（消えていくあいだは押せない）", async () => {
+  const me = user("e2e-soft-exit-me");
+  const author = user("e2e-soft-exit-author");
+  await profile(author);
+  const target = await note(author, "やわらかく消える確認の投稿です", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "やわらかく消える確認の投稿です"), "投稿が出ない", 15_000);
+  // メニュー：後ろの暗い地を押して閉じると、下へ下がりながら消える（その場でぱっと消えない）
+  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
+  const item = () => page.getByText("共有・コピー", { exact: true }).count();
+  await until(async () => (await item()) > 0, "メニューが開かない");
+  await sleep(600);
+  await page.getByRole("button", { name: "メニューを閉じる" }).click({ position: { x: 20, y: 20 } });
+  if ((await item()) === 0) throw new Error("メニューが、閉じる動きなしにぱっと消えた");
+  await until(async () => (await item()) === 0, "閉じたメニューが消えきらない", 3000);
+  // 知らせ：エラーの知らせを押して閉じると、薄くなってから消える
+  await page.evaluate(() => {
+    const orig = window.nostr.signEvent;
+    let n = 0;
+    window.nostr.signEvent = (e) => (n++ === 0 ? Promise.reject(new Error("テストの失敗：やわらかく消える")) : orig(e));
+  });
+  await noteMenuItem(page, "ブックマーク");
+  await until(() => visible(page, /やわらかく消える$/), "署名が失敗しても、知らせが出ない");
+  await sleep(500);
+  await page.getByText(/テストの失敗：やわらかく消える/).first().click();
+  if ((await page.getByText(/テストの失敗：やわらかく消える/).count()) === 0) throw new Error("知らせが、消える動きなしにぱっと消えた");
+  // 消えていくあいだは押せない（もう一度は押せない）
+  const pe = await page.getByRole("button", { name: "もう一度", exact: true }).first().evaluate((el) => {
+    for (let n = el; n; n = n.parentElement) if (getComputedStyle(n).pointerEvents === "none") return "none";
+    return "auto";
+  });
+  if (pe !== "none") throw new Error("消えていく知らせのボタンが、まだ押せる");
+  await until(async () => (await page.getByText(/テストの失敗：やわらかく消える/).count()) === 0, "閉じた知らせが消えきらない", 3000);
+  return page;
+});
+
 test("細かい動き・見る：「もっと見る」・閲覧注意を開いたまま、下まで読んで戻っても閉じない。「閉じる」はその投稿の頭へ戻ってからたたむ", async () => {
   const me = user("e2e-ux1-expand-me");
   const author = user("e2e-ux1-expand-author");
@@ -10815,6 +11028,49 @@ test("動き：あとから届いた新しい投稿はふわっと浮かび上�
   return page;
 });
 
+test("動き：スレッドは開いたときに見えていた投稿を動かさず、あとから届いた返信だけを下からふわっと浮かべる。閲覧注意は押して開いたときだけ中身がふわっと出る", async () => {
+  const me = user("e2e-thread-enter-me");
+  const o = user("e2e-thread-enter-other");
+  await profile(o);
+  await contacts(me, [o]);
+  const root = await publish(o, { kind: 1, created_at: now() - 400, content: "スレッドのはじまり" });
+  await publish(o, { kind: 1, created_at: now() - 380, content: "はじめからある返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  await publish(o, { kind: 1, created_at: now() - 300, content: "閲覧注意のふわっとした中身", tags: [["content-warning", "ネタバレ"]] });
+  // 開いたときに先頭の数件はふわっと出るので、閲覧注意の投稿はそれより下に置く
+  for (let i = 0; i < 4; i++) await note(o, `うえの投稿 ${i}`, 30 + i * 10);
+  const page = await open(me);
+  // 見えている（画面の外・隠れた画面のものは数えない）文の、まわりの入れものに CSS のアニメーションが付いているか（Enter.web.tsx）
+  const animated = (text) =>
+    page.evaluate((t) => {
+      const nodes = [...document.querySelectorAll("*")].filter((d) => d.childElementCount === 0 && d.textContent === t && d.getClientRects().length > 0);
+      return nodes.some((node) => {
+        for (let el = node; el && el !== document.body; el = el.parentElement) {
+          const name = getComputedStyle(el).animationName;
+          if (name && name !== "none") return true;
+        }
+        return false;
+      });
+    }, text);
+  await until(() => visible(page, "スレッドのはじまり"), "投稿が出ない", 15_000);
+  // 閲覧注意：押して開いたときだけ、中身がふわっと出る
+  await page.getByLabel(/^閲覧注意：ネタバレ。タップで表示/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "閲覧注意のふわっとした中身"), "閲覧注意を開けない");
+  if (!(await animated("閲覧注意のふわっとした中身"))) throw new Error("閲覧注意を開いても、中身がふわっと出ない");
+  // スレッド：一覧から開いた投稿（もう見えていたもの）は動かさない
+  await page.getByText("スレッドのはじまり", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("この投稿に返信する").filter({ visible: true }).count()) > 0, "スレッドが開かない", 10_000);
+  if (await animated("スレッドのはじまり")) throw new Error("一覧から開いたスレッドの投稿まで動いている");
+  // あとから届いた返信は、下から浮かび上がる
+  await until(() => visible(page, "はじめからある返信"), "返信が出ない", 15_000);
+  await until(() => animated("はじめからある返信"), "あとから届いた返信が、ふわっと入らない", 3000);
+  await sleep(1800);
+  await publish(o, { kind: 1, created_at: now(), content: "見ているあいだに届いた返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  await until(() => visible(page, "見ているあいだに届いた返信"), "見ているあいだの返信が出ない", 15_000);
+  await until(() => animated("見ているあいだに届いた返信"), "見ているあいだに届いた返信が、ふわっと入らない", 3000);
+  if (await animated("スレッドのはじまり")) throw new Error("返信が届いたら、開いた投稿まで動いた");
+  return page;
+});
+
 test("投稿の速さ：押すとすぐ投稿の画面が閉じ、自分の投稿がホームのいちばん上に出る（送信の取り消しのあいだも）", async () => {
   const me = user("e2e-postspeed-me");
   const friend = user("e2e-postspeed-friend");
@@ -11124,6 +11380,28 @@ test("癖になる動き：新しい投稿の札が上からすとんと出て�
   await until(async () => (await anims(page)).some((a) => a.frames.includes("scale(1.38)") && a.testid === "tab-badge"), "通知の数が、ぽんと弾まない", 3000);
   await until(async () => (await anims(page)).some((a) => a.frames.includes("rotate(-16deg)")), "通知のベルが揺れない", 3000);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "fx-tab-badge.png") });
+  return page;
+});
+
+test("やわらかい動き：通知は、見ているあいだに届いたものだけが下からふわっと浮かぶ（開いたときにあったもの・使い回した行は動かさない）", async () => {
+  const me = user("e2e-soft-alert-me");
+  const friend = user("e2e-soft-alert-friend");
+  await profile(friend);
+  const mine = await note(me, "見ているあいだの投稿", 600);
+  await publish(friend, { kind: 1, created_at: now() - 120, content: "前からある返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/alerts`);
+  await watchAnims(page);
+  await until(() => visible(page, "前からある返信"), "返信の通知が出ない", 15_000);
+  await sleep(800);
+  // Enter.web.tsx の rise（下から 12px）
+  const rise = (a) => /translateY\(1(2|1\.5)px\)/.test(a.frames);
+  if ((await anims(page)).some((a) => rise(a) && a.text.includes("前からある返信"))) throw new Error("開いたときにあった通知まで浮かび上がった");
+  await publish(friend, { kind: 1, content: "見ているあいだの返信", tags: [["e", mine.id, RELAY, "root"], ["p", me.pk]] });
+  await until(() => visible(page, "見ているあいだの返信"), "あとから届いた返信が通知に出ない", 15_000);
+  await until(async () => (await anims(page)).some((a) => rise(a) && a.text.includes("見ているあいだの返信")), "見ているあいだに届いた通知が、浮かび上がらない", 3000);
+  // 届いた通知は 1 回だけ（前からある行は、そのあとも動かない）
+  if ((await anims(page)).some((a) => rise(a) && a.text.includes("前からある返信") && !a.text.includes("見ているあいだの返信"))) throw new Error("前からある通知が、あとから動いた");
   return page;
 });
 
