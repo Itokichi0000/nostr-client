@@ -341,7 +341,8 @@ function pump(id: string) {
     }
     const c = pick;
     checks.set(id, (checks.get(id) ?? 0) + 1);
-    void verified(c.event).then((ok) => {
+    // 顔・絵文字の画像は少し遅れて出てもよいので、後回しの列で確かめる（画面に出す投稿の確かめを待たせない）
+    void verified(c.event, false).then((ok) => {
       if (ok && gen === generation && watched.has(id)) {
         const cur = draft(id);
         const by = Object.hasOwn(cur.emojiBy, c.label) ? cur.emojiBy[c.label] : [];
