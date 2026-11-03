@@ -788,6 +788,163 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
     crash.clearRecordedErrors();
     assert.strictEqual(crash.recentErrors().length, 0);
   });
+
+  // 投稿の写真（src/lib/upload.ts）：iPhone・Android は写真を選ぶ部品が元の大きさ（3〜8MB）で返すので、送る前に縮める。
+  // 縮める部品（expo-image-manipulator）・ファイル（expo-file-system）・Blossom のサーバーのまねを置き、iPhone として動かす
+  await checkAsync("写真は iPhone・Android でも長い辺 2048 に縮めてから置き（1 枚ずつ）、何枚かを 1 回の署名で置く", async () => {
+    const files = new Map();
+    const sizes = new Map();
+    const calls = { manipulate: [], resize: [], save: [], deleted: [], live: 0, maxLive: 0 };
+    const manipulator = {
+      __esModule: true,
+      SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
+      ImageManipulator: {
+        manipulate(uri) {
+          calls.manipulate.push(uri);
+          calls.live += 1;
+          calls.maxLive = Math.max(calls.maxLive, calls.live);
+          let [w, h] = sizes.get(uri);
+          const ctx = {
+            resize(size) {
+              calls.resize.push(size);
+              const r = size.width ? size.width / w : size.height / h;
+              w = Math.round(w * r);
+              h = Math.round(h * r);
+              return ctx;
+            },
+            async renderAsync() {
+              await new Promise((r) => setTimeout(r, 5));
+              return {
+                width: w,
+                height: h,
+                release() {},
+                async saveAsync(o) {
+                  calls.save.push(o);
+                  const out = `file:///tmp/shrunk-${calls.save.length}.jpg`;
+                  files.set(out, new Uint8Array(1000 + calls.save.length).fill(calls.save.length));
+                  return { uri: out, width: w, height: h };
+                },
+              };
+            },
+            release() {
+              calls.live -= 1;
+            },
+          };
+          return ctx;
+        },
+      },
+    };
+    const fileSystem = {
+      __esModule: true,
+      File: class {
+        constructor(uri) {
+          this.uri = uri;
+        }
+        async bytes() {
+          return files.get(this.uri);
+        }
+        delete() {
+          calls.deleted.push(this.uri);
+        }
+      },
+    };
+    const fakes = { "expo-image-manipulator": manipulator, "expo-file-system": fileSystem };
+    for (const [name, exports] of Object.entries(fakes)) {
+      const key = path.join(repo, `.native-check-${name}.js`);
+      require.cache[key] = { id: key, filename: key, loaded: true, exports };
+      fakes[name] = key;
+    }
+    const before = Module._resolveFilename;
+    Module._resolveFilename = function (request, parent, ...rest) {
+      if (Object.hasOwn(fakes, request)) return fakes[request];
+      return before.call(this, request, parent, ...rest);
+    };
+    // upload.ts が使うアプリの部品のうち、重いもの（NDK のアカウント・署名者・Blossom の一覧）は、使うところだけのまねにする
+    const NDKModule = require(nm + "@nostr-dev-kit/ndk");
+    const neighbours = {
+      "src/nostr/ndk.ts": { ndk: {} },
+      "src/nostr/signers.ts": { withSignerTimeout: (p) => p },
+      "src/nostr/blossomList.ts": { myBlossomServers: () => [] },
+      "src/lib/desktop.ts": { desktop: () => undefined },
+    };
+    const saved = {};
+    for (const [file, exports] of Object.entries(neighbours)) {
+      const key = path.join(repo, file);
+      saved[key] = require.cache[key];
+      require.cache[key] = { id: key, filename: key, loaded: true, exports };
+    }
+    const uploadFile = path.join(repo, "src/lib/upload.ts");
+    delete require.cache[uploadFile];
+    // 読み込みは Web のまま（読み込むときに Platform を見る部品がある）。呼ぶあいだだけ iPhone にする
+    const upload = require(uploadFile);
+    for (const [key, mod] of Object.entries(saved)) {
+      if (mod) require.cache[key] = mod;
+      else delete require.cache[key];
+    }
+    const { NDKPrivateKeySigner } = NDKModule;
+    const signer = NDKPrivateKeySigner.generate();
+    let signs = 0;
+    const sign = signer.sign.bind(signer);
+    signer.sign = (e) => ((signs += 1), sign(e));
+    const puts = [];
+    const fetchBefore = globalThis.fetch;
+    globalThis.fetch = async (url, o) => {
+      const hash = o.headers["X-SHA-256"];
+      const auth = JSON.parse(Buffer.from(String(o.headers.Authorization).replace(/^Nostr /, ""), "base64").toString("utf8"));
+      puts.push({ url, size: o.body.byteLength, hash, x: auth.tags.filter((t) => t[0] === "x").map((t) => t[1]), id: auth.id });
+      return { status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ sha256: hash, size: o.body.byteLength }) };
+    };
+    const OS = RN.Platform.OS;
+    RN.Platform.OS = "ios";
+    const photo = (name, w, h, size, mime = "image/jpeg") => {
+      const uri = `file:///picked/${name}`;
+      files.set(uri, new Uint8Array(size).fill(7));
+      sizes.set(uri, [w, h]);
+      return { uri, mime, width: w, height: h, size };
+    };
+    try {
+      // 横長の大きな写真：横を 2048 にして、JPEG（0.82）で書き出し、書き出したファイルを置いて消す
+      const wide = await upload.uploadMedia(photo("wide.jpg", 4032, 3024, 5_000_000), "https://b.example", undefined, signer);
+      assert.deepStrictEqual(calls.resize.at(-1), { width: 2048 }, "横長の写真を、横 2048 に縮めていない");
+      assert.deepStrictEqual(calls.save.at(-1), { compress: 0.82, format: "jpeg" }, "JPEG（0.82）で書き出していない");
+      assert.strictEqual(puts.at(-1).size, files.get("file:///tmp/shrunk-1.jpg").length, "縮めた写真でなく、元の写真を置いた");
+      assert.strictEqual(wide.width, 2048, "imeta に、縮めたあとの大きさを入れていない");
+      assert.strictEqual(wide.height, 1536);
+      assert.ok(calls.deleted.includes("file:///tmp/shrunk-1.jpg"), "書き出したファイルを消していない");
+      // 縦長は縦を 2048 に
+      await upload.uploadMedia(photo("tall.jpg", 3024, 4032, 5_000_000), "https://b.example", undefined, signer);
+      assert.deepStrictEqual(calls.resize.at(-1), { height: 2048 }, "縦長の写真を、縦 2048 に縮めていない");
+      // 小さくて軽い写真・GIF は描き直さない（画質を落とさない・動きを消さない）
+      const saved = calls.save.length;
+      const opened = calls.manipulate.length;
+      await upload.uploadMedia(photo("small.jpg", 1000, 750, 200_000), "https://b.example", undefined, signer);
+      assert.strictEqual(calls.save.length, saved, "小さくて軽い写真まで描き直した");
+      assert.strictEqual(calls.manipulate.length, opened, "小さくて軽いとわかっている写真まで開いた");
+      assert.strictEqual(puts.at(-1).size, 200_000, "小さな写真を、そのまま置いていない");
+      const manipulated = calls.manipulate.length;
+      await upload.uploadMedia(photo("anim.gif", 4000, 3000, 3_000_000, "image/gif"), "https://b.example", undefined, signer);
+      assert.strictEqual(calls.manipulate.length, manipulated, "GIF を描き直そうとした（動きが消える）");
+      // 3 枚を一度に：署名は 1 回、認可には 3 枚のハッシュ。縮めるのは 1 枚ずつ（大きな写真を同時に開くとメモリが足りない）
+      const signsBefore = signs;
+      const putsBefore = puts.length;
+      calls.maxLive = 0;
+      const many = upload.uploadMediaMany(
+        [photo("a.jpg", 4032, 3024, 4_000_000), photo("b.jpg", 4032, 3024, 4_000_001), photo("c.jpg", 3024, 4032, 4_000_002)],
+        "https://b.example",
+        signer,
+      );
+      await Promise.all(many);
+      const batch = puts.slice(putsBefore);
+      assert.strictEqual(signs - signsBefore, 1, `3 枚を置くのに、署名を ${signs - signsBefore} 回頼んだ`);
+      assert.strictEqual(new Set(batch.map((p) => p.id)).size, 1, "3 枚に別々の認可を使った");
+      for (const p of batch) assert.ok(p.x.length === 3 && p.x.includes(p.hash), "認可の x タグに、置く写真のハッシュが入っていない");
+      assert.strictEqual(calls.maxLive, 1, "大きな写真を、同時にいくつも開いた");
+    } finally {
+      RN.Platform.OS = OS;
+      globalThis.fetch = fetchBefore;
+      Module._resolveFilename = before;
+    }
+  });
 }
 
 if (failed) {

@@ -53,6 +53,25 @@ export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action
   return seq;
 }
 
+/**
+ * 出している知らせの文を変える（送っている途中の「写真を置いています（1/3）…」など）。
+ * 閉じた（押して閉じた・時間が来た）知らせは出し直さない。出ていれば true
+ */
+export function updateToast(id: number, text: string): boolean {
+  const shown = say(text);
+  let found = false;
+  useToast.setState((s) => {
+    const i = s.toasts.findIndex((t) => t.id === id);
+    if (i < 0) return s;
+    found = true;
+    if (s.toasts[i].text === shown) return s;
+    const next = [...s.toasts];
+    next[i] = { ...next[i], text: shown };
+    return { toasts: next };
+  });
+  return found;
+}
+
 /** 出している知らせを閉じる（id を渡すと、それだけ。渡さなければ全部） */
 export function dismissToast(id?: number) {
   useToast.setState((s) => {

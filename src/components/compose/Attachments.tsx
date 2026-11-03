@@ -12,7 +12,7 @@ import { toast } from "@/components/overlay/Toast";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
-import { uploadMedia, type PickedMedia, type UploadedMedia } from "@/lib/upload";
+import { uploadMedia, uploadMediaMany, type PickedMedia, type UploadedMedia } from "@/lib/upload";
 import { Button } from "../Button";
 
 export type Attachment = {
@@ -47,18 +47,23 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
     signerRef.current = signer;
   }, [server, signer]);
   const patch = (key: string, p: Partial<Attachment>) => setItems((list) => list.map((a) => (a.key === key ? { ...a, ...p } : a)));
+  // 置いている途中のもの（投稿画面を閉じたあとも、送る仕事が終わるのを待てるように）
+  const flights = useRef(new Map<string, Promise<UploadedMedia>>());
 
-  const upload = useCallback((key: string, picked: PickedMedia) => {
-    // 選んだアカウントの署名者がない（ログアウトした）ときは、使用中のアカウントで代わりに置かない
+  /** 置くときに署名するアカウント。選んだアカウントの署名者がない（ログアウトした）ときは false（使用中のアカウントで代わりに置かない） */
+  const chooseSigner = (): NDKSigner | undefined | false => {
     const choose = signerRef.current;
     const chosen = choose?.();
-    if (choose && !chosen) {
-      feedback.error();
-      patch(key, { status: "failed", error: "このアカウントでは署名できません。投稿するアカウントを選び直してください" });
-      return;
-    }
+    return choose && !chosen ? false : chosen;
+  };
+  const cannotSign = (key: string) => {
+    feedback.error();
+    patch(key, { status: "failed", error: "このアカウントでは署名できません。投稿するアカウントを選び直してください" });
+  };
+  const track = useCallback((key: string, flight: Promise<UploadedMedia>) => {
+    flights.current.set(key, flight);
     patch(key, { status: "uploading", error: undefined });
-    uploadMedia(picked, serverRef.current, undefined, chosen)
+    flight
       .then((up) => {
         patch(key, { status: "done", up });
         feedback.tap();
@@ -66,8 +71,21 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
       .catch((e: unknown) => {
         feedback.error();
         patch(key, { status: "failed", error: e instanceof Error ? e.message : String(e) });
+      })
+      .finally(() => {
+        if (flights.current.get(key) === flight) flights.current.delete(key);
       });
   }, []);
+
+  const upload = useCallback(
+    (key: string, picked: PickedMedia) => {
+      const chosen = chooseSigner();
+      if (chosen === false) return cannotSign(key);
+      track(key, uploadMedia(picked, serverRef.current, undefined, chosen));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [track],
+  );
 
   const itemsRef = useRef(items);
   useEffect(() => {
@@ -83,9 +101,21 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
       if (next.length === 0) return;
       itemsRef.current = [...itemsRef.current, ...next];
       setItems((list) => [...list, ...next]);
-      for (const a of next) upload(a.key, a.picked!);
+      const chosen = chooseSigner();
+      if (chosen === false) {
+        for (const a of next) cannotSign(a.key);
+        return;
+      }
+      // 何枚か選んだときは、置くための署名を 1 回にまとめる（リモート署名では、写真の数だけ署名アプリを待っていた）
+      const flightsNow = uploadMediaMany(
+        next.map((a) => a.picked!),
+        serverRef.current,
+        chosen,
+      );
+      next.forEach((a, i) => track(a.key, flightsNow[i]));
     },
-    [upload],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [track],
   );
 
   const retry = (key: string) => {
@@ -105,6 +135,27 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
     });
 
   const done = items.filter((a) => a.status === "done" && a.up).map((a) => ({ ...a.up!, alt: a.alt }));
+  /**
+   * 送るときの添付（並んでいる順）。置いている途中のものは、終わるのを待つ約束で渡す（投稿画面を閉じたあとも待てる）。
+   * 置けなかったもの（もう一度を押していないもの）は入れない
+   */
+  const slots = (): MediaSlot[] => {
+    const server = serverRef.current;
+    const chosen = chooseSigner();
+    return items.flatMap((a): MediaSlot[] => {
+      if (a.status === "done" && a.up) return [{ ready: { ...a.up, alt: a.alt }, alt: a.alt }];
+      const wait = flights.current.get(a.key);
+      if (a.status !== "uploading" || !wait) return [];
+      const picked = a.picked;
+      const again = picked && chosen !== false ? () => uploadMedia(picked, server, undefined, chosen) : undefined;
+      return [{ wait, again, alt: a.alt }];
+    });
+  };
+  /** 置いている途中のものが終わるまで待ち、置けたものを返す（連投・予約・書き直しは、そろってから署名する） */
+  const settle = async (): Promise<UploadedMedia[]> => {
+    const out = await Promise.allSettled(slots().map((s) => (s.ready ? Promise.resolve(s.ready) : s.wait!.then((up) => ({ ...up, alt: s.alt })))));
+    return out.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  };
   return {
     items,
     add,
@@ -113,12 +164,20 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
     setAlt,
     move,
     done,
+    slots,
+    settle,
     uploading: items.filter((a) => a.status === "uploading").length,
     failed: items.filter((a) => a.status === "failed").length,
   };
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;
+
+/**
+ * 送るときの添付 1 つ。ready：置き終わったもの。wait：置いている途中（投稿画面を閉じたあとも、終わるのを待てる）。
+ * again：置けなかったときに、もう一度置く
+ */
+export type MediaSlot = { ready?: UploadedMedia; wait?: Promise<UploadedMedia>; again?: () => Promise<UploadedMedia>; alt?: string };
 
 /** Web 版：貼り付け（⌘V）と、ファイルを落とす（ドラッグ）で添付する */
 export function useWebFileDrop(add: (p: PickedMedia[]) => void) {

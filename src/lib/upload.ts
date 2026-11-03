@@ -147,8 +147,100 @@ export class UploadServerError extends Error {
   }
 }
 
-/** 長い辺をこれより大きくしない（Web 版。写真をそのまま送ると数 MB になり、見る人も重い） */
+/** 長い辺をこれより大きくしない（写真をそのまま送ると数 MB になり、置くのに何秒もかかる。見る人も重い） */
 const MAX_EDGE = 2048;
+
+type ManipulatorModule = typeof import("expo-image-manipulator");
+
+/** 写真を描き直す部品（iPhone・Android）。入っていない古いビルドでは null（縮めずに送る） */
+function loadManipulator(): ManipulatorModule | null {
+  if (Platform.OS === "web") return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require("expo-image-manipulator") as ManipulatorModule;
+  } catch {
+    return null;
+  }
+}
+
+/** 縮める写真の種類（GIF は動くので、そのまま） */
+const SHRINKABLE = /^image\/(jpeg|jpg|png|heic|heif|webp)$/;
+/** これより軽くて、長い辺が MAX_EDGE までの写真は描き直さない（画質だけが落ちる） */
+const LIGHT_ENOUGH = 1_200_000;
+
+/** 写真を 1 枚ずつ描き直す（大きな写真をいくつも同時に開くと、iPhone のメモリが足りなくなる） */
+let shrinkChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * iPhone・Android の写真を、送る前に描き直す。長い辺を maxEdge まで縮め（iPhone の写真は 1,200 万〜4,800 万画素で 3〜8MB）、
+ * JPEG にする（HEIC はほかのアプリで見られないことがある）。描き直すと写真の中の情報（EXIF の撮った場所など）も落ちる。
+ * 部品のないビルド・読めない形のときは null（そのまま送る）
+ */
+function shrinkOnDevice(media: PickedMedia, maxEdge = MAX_EDGE): Promise<PickedMedia | null> {
+  const m = loadManipulator();
+  if (!m || !SHRINKABLE.test(media.mime) || !media.uri) return Promise.resolve(null);
+  // 写真を選ぶ部品が大きさを教えてくれていて、小さくて軽いものは開かずにそのまま（開くだけでも時間がかかる）
+  const heif = /heic|heif/.test(media.mime);
+  if (!heif && media.width && media.height && Math.max(media.width, media.height) <= maxEdge && (media.size ?? Infinity) <= LIGHT_ENOUGH) return Promise.resolve(null);
+  const job = shrinkChain.then(async () => {
+    const png = media.mime === "image/png";
+    const ctx = m.ImageManipulator.manipulate(media.uri);
+    try {
+      let img = await ctx.renderAsync();
+      const { width, height } = img;
+      const long = Math.max(width, height);
+      if (long <= maxEdge && (media.size ?? Infinity) <= LIGHT_ENOUGH && !/heic|heif/.test(media.mime)) {
+        img.release();
+        return null;
+      }
+      if (long > maxEdge) {
+        img.release();
+        ctx.resize(width >= height ? { width: maxEdge } : { height: maxEdge });
+        img = await ctx.renderAsync();
+      }
+      const out = await img.saveAsync({ compress: png ? 1 : 0.82, format: png ? m.SaveFormat.PNG : m.SaveFormat.JPEG });
+      img.release();
+      return { uri: out.uri, mime: png ? "image/png" : "image/jpeg", width: out.width, height: out.height } satisfies PickedMedia;
+    } finally {
+      ctx.release();
+    }
+  });
+  shrinkChain = job.catch(() => {});
+  return job;
+}
+
+/** 描き直したファイルを消す（端末のキャッシュに残さない） */
+function dropTemp(uri: string) {
+  const fs = loadFileSystem();
+  if (!fs || !uri.startsWith("file:")) return;
+  try {
+    new fs.File(uri).delete();
+  } catch {
+    // 消せなくても、端末がいずれキャッシュを片づける
+  }
+}
+
+/** 送る準備ができた写真（縮めて、ハッシュを取ったもの） */
+type Prepared = { bytes: Uint8Array; mime: string; dims: { width?: number; height?: number }; hash: string };
+
+/** 送る前の準備：Web 版は切り取り・縮める、iPhone・Android は縮める。そのあと中身を読んでハッシュを取る */
+async function prepareMedia(media: PickedMedia, crop?: { aspect: number; maxWidth: number }): Promise<Prepared> {
+  const done = (bytes: Uint8Array, mime: string, dims: { width?: number; height?: number }): Prepared => ({ bytes, mime, dims, hash: bytesToHex(sha256(bytes)) });
+  const cut = crop ? await cropOnWeb(media, crop.aspect, crop.maxWidth).catch(() => null) : null;
+  if (cut) return done(cut.bytes, cut.mime, cut);
+  const small = await shrinkOnWeb(media).catch(() => null);
+  if (small) return done(small.bytes, small.mime, small);
+  // iPhone・Android：プロフィールのアイコンなど（crop）は、その大きさまで縮める（切り取りは写真を選ぶ画面で済んでいる）
+  const device = await shrinkOnDevice(media, crop ? Math.min(MAX_EDGE, crop.maxWidth) : MAX_EDGE).catch(() => null);
+  if (device) {
+    try {
+      return done(await readBytes(device), device.mime, device);
+    } finally {
+      dropTemp(device.uri);
+    }
+  }
+  return done(await readBytes(media), media.mime, media);
+}
 
 /**
  * Web 版（ブラウザ・Mac アプリ）の写真を、送る前に描き直す。大きすぎる写真を縮め、撮った場所（GPS）などの
@@ -218,11 +310,41 @@ export async function uploadMedia(
   crop?: { aspect: number; maxWidth: number },
   signer?: NDKSigner,
 ): Promise<UploadedMedia> {
-  const cut = crop ? await cropOnWeb(media, crop.aspect, crop.maxWidth).catch(() => null) : null;
-  if (cut) return uploadBytes(cut.bytes, cut.mime, server, cut, undefined, signer);
-  const small = await shrinkOnWeb(media).catch(() => null);
-  if (small) return uploadBytes(small.bytes, small.mime, server, small, undefined, signer);
-  return uploadBytes(await readBytes(media), media.mime, server, media, undefined, signer);
+  const p = await prepareMedia(media, crop);
+  return uploadBytes(p.bytes, p.mime, server, p.dims, undefined, signer);
+}
+
+/**
+ * いくつかの写真・動画をまとめて置く（投稿画面で何枚か選んだとき）。返すのは 1 つずつの約束（終わった順に使える）。
+ * 写真は、置くための認可（kind 24242）を 1 回の署名にまとめる（x タグを並べる。BUD-11）。リモート署名・ブラウザ拡張では、
+ * 写真の数だけ署名アプリに頼んで待っていた。まとめた認可を受け取らないサーバー（x タグを 1 つしか見ないもの）には、
+ * その写真だけの認可で送り直す。動画は中身が大きく、ハッシュを取るのに時間がかかるので、まとめずに 1 つずつ
+ */
+export function uploadMediaMany(list: PickedMedia[], server: string, signer?: NDKSigner): Promise<UploadedMedia>[] {
+  const photos = list.filter((m) => m.mime.startsWith("image/"));
+  if (photos.length <= 1) return list.map((m) => uploadMedia(m, server, undefined, signer));
+  const prepared = new Map(photos.map((m) => [m, prepareMedia(m)] as const));
+  const auth = Promise.allSettled([...prepared.values()]).then((rs) => {
+    const hashes = [...new Set(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value.hash] : [])))];
+    if (hashes.length === 0) throw new Error("写真を読み込めませんでした");
+    return signUploadAuth(hashes, signer);
+  });
+  // 署名を断られたときも、写真ごとの約束がそれぞれ受け取る（受け取られない失敗を残さない）
+  auth.catch(() => {});
+  return list.map((m) => {
+    const ready = prepared.get(m);
+    if (!ready) return uploadMedia(m, server, undefined, signer);
+    return (async () => {
+      const p = await ready;
+      const signed = { auth: await auth, hash: p.hash };
+      try {
+        return await uploadBytes(p.bytes, p.mime, server, p.dims, signed);
+      } catch (e) {
+        if (!(e instanceof UploadServerError) || (e.status !== 401 && e.status !== 403)) throw e;
+        return uploadBytes(p.bytes, p.mime, server, p.dims, { auth: await signUploadAuth([p.hash], signer), hash: p.hash });
+      }
+    })();
+  });
 }
 
 /**
@@ -290,8 +412,16 @@ export const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1
 export async function uploadEncrypted(media: PickedMedia, server: string, onStage?: (stage: "upload") => void) {
   const small = await shrinkOnWeb(media).catch(() => null);
   if (small) media = { ...media, mime: small.mime, width: small.width, height: small.height };
-  if (!small && media.size && media.size > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(media.size)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
-  const plain = small?.bytes ?? (await readBytes(media));
+  // iPhone・Android の写真も縮めてから暗号化する（そのままだと数 MB を暗号化して置くので、送るまでに何秒もかかる）
+  const device = small ? null : await shrinkOnDevice(media).catch(() => null);
+  if (device) media = { ...device };
+  if (!small && !device && media.size && media.size > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(media.size)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
+  let plain: Uint8Array;
+  try {
+    plain = small?.bytes ?? (await readBytes(media));
+  } finally {
+    if (device) dropTemp(device.uri);
+  }
   if (plain.length > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(plain.length)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
   const enc = await encryptFile(plain);
   onStage?.("upload");
@@ -362,15 +492,18 @@ export function bytesToDataUri(bytes: Uint8Array, mime: string): string {
 /** 1 つのサーバーへの送信を待つ上限 */
 const UPLOAD_TIMEOUT_MS = 120_000;
 
-/** Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す。signer の既定は使用中のアカウント */
-async function signUploadAuth(hash: string, signer: NDKSigner | undefined = ndk.signer): Promise<string> {
+/**
+ * Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す。signer の既定は使用中のアカウント。
+ * hashes：置いてよいファイル（x タグ）。いくつか並べると、1 回の署名でまとめて置ける（BUD-11）
+ */
+async function signUploadAuth(hashes: string | string[], signer: NDKSigner | undefined = ndk.signer): Promise<string> {
   if (!signer) throw new Error("署名方式でログインすると使えます");
   const auth = new NDKEvent(ndk, {
     kind: 24242,
     content: "Upload media",
     tags: [
       ["t", "upload"],
-      ["x", hash],
+      ...(typeof hashes === "string" ? [hashes] : hashes).map((h) => ["x", h]),
       // いくつかのサーバーで試すあいだ使い回すので、少し長めに
       ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
     ],

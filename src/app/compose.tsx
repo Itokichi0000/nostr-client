@@ -48,15 +48,17 @@ import {
   useDrafts,
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
-import { sendWithUndo } from "@/components/compose/undoSend";
+import { sendInBackground } from "@/components/compose/undoSend";
 import { noteComposeTime } from "@/nostr/publishTimes";
+import { warmRemoteSigners } from "@/nostr/nip46";
+import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
 import { ToneChip } from "@/components/compose/ToneChip";
 // Zap を分ける（NIP-57 付録 G。Amethyst・お金）
 import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
-import { imetaTag, pickMedia } from "@/lib/upload";
+import { imetaTag, pickMedia, type UploadedMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
 import { CharRing } from "@/components/compose/CharRing";
 import {
@@ -399,6 +401,9 @@ export default function ComposeScreen() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    // 押す前に、リレーと署名アプリとのつながりを確かめておく（黙って切れていたら、打っているあいだにつなぎ直す）
+    checkRelaysBeforeSending();
+    warmRemoteSigners();
     return () => {
       alive.current = false;
     };
@@ -574,7 +579,7 @@ export default function ComposeScreen() {
 
   const submit = async () => {
     const pressedAt = Date.now();
-    if (busy || (!text.trim() && !isQuote && media.length === 0)) return;
+    if (busy || (!text.trim() && !isQuote && media.length + uploading === 0)) return;
     if (
       (isReply && !replyTo) ||
       (isQuote && !quoted) ||
@@ -602,59 +607,9 @@ export default function ComposeScreen() {
     // 押した瞬間に「送った」の手ごたえと音。届いたら「届いた」の手ごたえ（feedback.sent）、届かなければ「ブブッ」
     feedback.send();
     try {
-      // 添付の URL は本文の最後に足す（連投では 1 つ目に）
-      const urls = media.map((m) => m.url).join("\n");
-      const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
       const textBody = body();
       // 写真として出す：本文は説明だけ（写真の URL は入れない）。写真は imeta で付ける
       const asPicture = pictureOn && canPicture && !pollOn && !community;
-      const content = asPicture ? textBody : withMedia(textBody);
-      const tags: string[][] = [];
-      // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
-      // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
-      const emojiDone = new Set<string>();
-      for (const st of STAMPS) {
-        if (!content.includes(`:${st.shortcode}:`)) continue;
-        tags.push(["emoji", st.shortcode, await ensureStampUrl(st, signer)]);
-        emojiDone.add(st.shortcode);
-      }
-      for (const e of customEmojis) {
-        if (!content.includes(`:${e.shortcode}:`) || emojiDone.has(e.shortcode))
-          continue;
-        tags.push(["emoji", e.shortcode, e.url]);
-        emojiDone.add(e.shortcode);
-      }
-      for (const m of media)
-        if (asPicture || content.includes(m.url)) tags.push(imetaTag(m));
-      if (asPicture) tags.push(...pictureTags(media, textBody));
-      if (warning !== null)
-        tags.push(
-          warning.trim()
-            ? ["content-warning", warning.trim()]
-            : ["content-warning"],
-        );
-      // 消える投稿（NIP-40）：送る時刻から数える
-      const base = sendAt ?? Math.floor(Date.now() / 1000);
-      if (expireSec) tags.push(["expiration", String(base + expireSec)]);
-      // 投票（NIP-88）：答えを集めるリレーも書いておく
-      if (pollOn)
-        tags.push(
-          ...pollTags(
-            pollLabels,
-            pollMultiple,
-            pollEnds ? base + pollEnds : undefined,
-            (ndk.explicitRelayUrls ?? []).slice(0, 3),
-          ),
-        );
-      if (community) tags.push(...communityTags(community));
-      // 川柳・俳句・大喜利のお題・縦書きの印（投票には付けない）
-      if (!pollOn) {
-        if (verseOn) tags.push(...verseTags(content));
-        if (oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
-        if (verticalOn) tags.push([VERTICAL_TAG, "1"]);
-      }
-      // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
-      tags.push(...zapSplit.tags());
       const kind = pollOn
         ? POLL_KIND
         : community
@@ -663,14 +618,98 @@ export default function ComposeScreen() {
             ? PICTURE_KIND
             : NDKKind.Text;
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
-      const parts =
-        threaded && !pollOn && !community && !asPicture
-          ? numberThread(splitThread(textBody)).map((p, i) => (i === 0 ? withMedia(p) : p))
-          : [content];
+      const threadParts = threaded && !pollOn && !community && !asPicture ? numberThread(splitThread(textBody)) : null;
       const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
+      // 本文とタグを組み立てる。写真の URL・imeta が要るので、写真が置き終わってから呼ぶ（投稿画面を閉じたあとのこともある）
+      const build = async (media: UploadedMedia[]) => {
+        // 添付の URL は本文の最後に足す（連投では 1 つ目に）
+        const urls = media.map((m) => m.url).join("\n");
+        const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
+        const content = asPicture ? textBody : withMedia(textBody);
+        const tags: string[][] = [];
+        // 本文に入っているカスタム絵文字（:shortcode:）の画像を NIP-30 のタグで添える
+        // のろしスタンプは、本文に入っていれば画像の置き場所を用意して添える
+        const emojiDone = new Set<string>();
+        for (const st of STAMPS) {
+          if (!content.includes(`:${st.shortcode}:`)) continue;
+          tags.push(["emoji", st.shortcode, await ensureStampUrl(st, signer)]);
+          emojiDone.add(st.shortcode);
+        }
+        for (const e of customEmojis) {
+          if (!content.includes(`:${e.shortcode}:`) || emojiDone.has(e.shortcode))
+            continue;
+          tags.push(["emoji", e.shortcode, e.url]);
+          emojiDone.add(e.shortcode);
+        }
+        for (const m of media)
+          if (asPicture || content.includes(m.url)) tags.push(imetaTag(m));
+        if (asPicture) tags.push(...pictureTags(media, textBody));
+        if (warning !== null)
+          tags.push(
+            warning.trim()
+              ? ["content-warning", warning.trim()]
+              : ["content-warning"],
+          );
+        // 消える投稿（NIP-40）：送る時刻から数える
+        const base = sendAt ?? Math.floor(Date.now() / 1000);
+        if (expireSec) tags.push(["expiration", String(base + expireSec)]);
+        // 投票（NIP-88）：答えを集めるリレーも書いておく
+        if (pollOn)
+          tags.push(
+            ...pollTags(
+              pollLabels,
+              pollMultiple,
+              pollEnds ? base + pollEnds : undefined,
+              (ndk.explicitRelayUrls ?? []).slice(0, 3),
+            ),
+          );
+        if (community) tags.push(...communityTags(community));
+        // 川柳・俳句・大喜利のお題・縦書きの印（投票には付けない）
+        if (!pollOn) {
+          if (verseOn) tags.push(...verseTags(content));
+          if (oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
+          if (verticalOn) tags.push([VERTICAL_TAG, "1"]);
+        }
+        // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
+        tags.push(...zapSplit.tags());
+        const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
+        return { content, tags, parts };
+      };
 
       // 使ったタグは、次から「#」の候補に出す
-      rememberHashtags(content);
+      rememberHashtags(textBody);
+
+      // 1 つだけの投稿は、押したらすぐ投稿画面を閉じて、裏で送る（写真が置き終わるのを待つ・署名する・上げる）。
+      // リモート署名では署名アプリの返事を、写真では置き終わるのを待つあいだ、前は投稿画面が閉じなかった
+      if (!sendAt && !rewriteOf && (!threadParts || threadParts.length === 1)) {
+        const draftBase = { id: key, owner: author, text, mentions: [...mentions.current], ...draftMeta };
+        // 上がるまでは下書きを残す（取り消したら・失敗したら、そこから開き直せる）
+        saveDraft({ ...draftBase, media });
+        sent.current = true;
+        const what = pollOn ? "投票" : isReply ? "返信" : "のろし";
+        let leaveMs = 0;
+        sendInBackground({
+          media: att.slots(),
+          sign: async (list) => {
+            const b = await build(list);
+            return signNote(b.content, replyTo ?? undefined, b.tags, signer, undefined, kind, { skipP, author });
+          },
+          undo: usePrefs.getState().undoSend,
+          pressedAt,
+          replyTo: replyTo ?? undefined,
+          waiting: `${as}${what}を上げます…`,
+          done: pollOn ? `${as}投票を上げました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`,
+          draft: { key, owner: author, save: (list) => saveDraft({ ...draftBase, media: list }) },
+          reopen: { draft: key, ...draftMeta },
+          onSigned: () => noteComposeTime({ at: pressedAt, signedMs: Date.now() - pressedAt, leaveMs }),
+        });
+        leaveMs = Date.now() - pressedAt;
+        leave();
+        return;
+      }
+
+      // 予約・連投・書き直しは、置いている途中の写真が終わるのを待ってから組み立てる
+      const { content, tags, parts } = await build(uploading > 0 ? await att.settle() : media);
       if (sendAt) {
         // 予約送信：いま署名だけして、この端末に置いておく（時刻は送る時刻。連投は 1 秒ずつずらして順番を保つ）
         const events: NDKEvent[] = [];
@@ -705,26 +744,6 @@ export default function ComposeScreen() {
         return;
       }
 
-      // 送信の取り消し：1 つだけの投稿は、署名だけして画面を閉じ、数秒待ってから上げる（連投・書き直しはすぐ上げる）
-      if (usePrefs.getState().undoSend && parts.length === 1 && !rewriteOf) {
-        const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP, author });
-        const signedMs = Date.now() - pressedAt;
-        // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
-        saveDraft({ id: key, owner: author, text, mentions: [...mentions.current], media, ...draftMeta });
-        sent.current = true;
-        const what = pollOn ? "投票" : isReply ? "返信" : "のろし";
-        sendWithUndo(event, {
-          replyTo: replyTo ?? undefined,
-          waiting: `${as}${what}を上げます…`,
-          done: pollOn ? `${as}投票を上げました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`,
-          draftKey: key,
-          draftOwner: author,
-          reopen: { draft: key, ...draftMeta },
-        });
-        noteComposeTime({ at: pressedAt, signedMs, leaveMs: Date.now() - pressedAt });
-        leave();
-        return;
-      }
 
       setDelivery({ targets: [], ok: [], failed: [] });
       setDeliveryDone(false);
@@ -875,8 +894,7 @@ export default function ComposeScreen() {
   const chars = [...text].length;
   const cannotPost =
     busy ||
-    uploading > 0 ||
-    (!text.trim() && !isQuote && media.length === 0) ||
+    (!text.trim() && !isQuote && media.length + uploading === 0) ||
     (isReply && !replyTo) ||
     (isQuote && !quoted) ||
     (isCommunity && !community) ||
@@ -1165,7 +1183,7 @@ export default function ComposeScreen() {
               numberOfLines={1}
             >
               {uploading > 0
-                ? `写真を置いています（${uploading}）…`
+                ? `写真を置いています（${uploading}）… 先に押しても、置き終わったら一緒に上がります`
                 : att.failed > 0
                   ? `置けなかった写真が ${att.failed} つ（押すと置き直します）`
                   : `${chars} 文字${media.length ? ` · 写真 ${media.length}` : ""} · 下書き保存済み`}
@@ -1231,9 +1249,7 @@ export default function ComposeScreen() {
                   if (!cannotPost) return void submit();
                   // 押せない理由は、押したときに知らせる
                   toast(
-                    uploading > 0
-                      ? "写真を置き終わるまで待ってください"
-                      : (isReply && !replyTo) || (isQuote && !quoted)
+                    (isReply && !replyTo) || (isQuote && !quoted)
                         ? "返信先の投稿がまだ読み込めていません"
                         : isCommunity && !community
                           ? "コミュニティを読み込み中です"
