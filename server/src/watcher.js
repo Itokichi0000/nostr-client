@@ -1,11 +1,12 @@
 // リレーを常時購読し、登録された公開鍵宛て（p タグ）のイベントを通知にする
 // id を差し替えた偽物を NDK が通さないよう、NDK より先に直しを読み込む
 import "./eventId.js";
-import NDK, { NDKRelayStatus, NDKSubscriptionCacheUsage, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+import NDK, { NDKRelaySet, NDKSubscriptionCacheUsage, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 
 import { buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
 import { createZapVerifier } from "./lnurl.js";
-import { copyFilter, fetchLatestVerified, rawOf } from "./verify.js";
+import { reviveRelays } from "./reconnect.js";
+import { copyFilter, fetchLatestVerified, matches, rawOf } from "./verify.js";
 
 const KINDS = [1, 6, 7, 16, 1059, 9735];
 /** NDK に渡す「署名をすべて確かめる」設定（inbox.js でも使う） */
@@ -19,6 +20,10 @@ const FOLLOWS_RETRY = 10 * 60 * 1000;
 const RESUB_DEBOUNCE_MS = 2000;
 const WATCHDOG_MS = 5 * 60 * 1000;
 const RESUB_BACK_SEC = 60;
+// 今より 10 分以上先の時刻のイベントは通知しない（先の時刻に作った本物は since をいつまでも越えるので、
+// 送ったイベントの覚え書き（5,000 件）があふれたあとに流し直されると、また通知になってしまう）。
+// DM のギフトラップ（kind 1059）は時刻を過去にだけずらす（NIP-59）ので、これで落ちることはない
+const FUTURE_SEC = 600;
 // 届いたイベントは順番待ちに入れ、同時に 2 件まで処理する
 const QUEUE_MAX = 500;
 const CONCURRENCY = 2;
@@ -73,7 +78,14 @@ export class Watcher {
     this.ndk = null;
     /** 名前・引用・フォロー一覧の読み込み（署名を自分で確かめた、いちばん新しいもの。verify.js） */
     this.fetchLatest = fetchLatest;
-    this.sub = null;
+    /** @type {Map<string, import("@nostr-dev-kit/ndk").NDKSubscription>} リレーごとの購読 */
+    this.subs = new Map();
+    /** @type {Map<string, Set<string>>} リレーごとに見張る公開鍵 */
+    this.relayPubkeys = new Map();
+    /** つなぎ直して、購読を作り直すのを待っているリレー */
+    this.reconnected = new Set();
+    /** 届いた写しの確かめ（購読を作り直しても使い続ける） */
+    this.pass = null;
     this.pubkeys = [];
     this.subscribedAt = 0;
     this.lastSeen = 0;
@@ -103,16 +115,25 @@ export class Watcher {
   async refresh() {
     const watch = this.watchList();
     this.pubkeys = [...watch.keys()];
-    const wanted = new Set();
-    const add = (url) => {
+    // リレーごとに、そのリレーで見張る公開鍵：サーバーの決めたリレー（DEFAULT_RELAYS）には全員、
+    // 登録で足されたリレーには、そのリレーを登録した人だけ（足した人のリレーに、ほかの登録者の公開鍵を知らせない）
+    const relayPubkeys = new Map();
+    const add = (url, pubkeys) => {
+      let key;
       try {
-        wanted.add(normalizeRelayUrl(url));
+        key = normalizeRelayUrl(url);
       } catch {
         // 読めない URL は見張らない
+        return;
       }
+      const set = relayPubkeys.get(key) ?? new Set();
+      for (const pk of pubkeys) set.add(pk);
+      relayPubkeys.set(key, set);
     };
-    this.defaultRelays.forEach(add);
-    for (const set of watch.values()) set.forEach(add);
+    for (const url of this.defaultRelays) add(url, this.pubkeys);
+    for (const [pubkey, relays] of watch) for (const url of relays) add(url, [pubkey]);
+    this.relayPubkeys = relayPubkeys;
+    const wanted = new Set(relayPubkeys.keys());
 
     if (!this.ndk) {
       // 署名はすべて確かめる。NDK は既定だと 10 件確かめたあと 1 割しか確かめず、あとから足したリレーでは
@@ -135,40 +156,70 @@ export class Watcher {
     this.log(`[watch] ${this.pubkeys.length} 人 / ${wanted.size} リレーを見張っています`);
   }
 
-  /** 購読を作り直す。2 回目からは最後に見たイベントの 60 秒前から（同じものは markSeen で 1 回だけ） */
-  subscribe() {
-    this.sub?.stop();
-    this.sub = null;
+  /**
+   * 購読を作り直す（only を渡したときは、そのリレーの分だけ）。リレーごとに 1 つの購読で、そのリレーで見張る公開鍵だけを聞く。
+   * 2 回目からは最後に見たイベントの 60 秒前から（同じものは markSeen で 1 回だけ）
+   * @param {Set<string> | null} only つなぎ直したリレー（normalizeRelayUrl したもの）
+   */
+  subscribe(only = null) {
+    if (!only) {
+      for (const sub of this.subs.values()) sub.stop();
+      this.subs.clear();
+    }
     if (!this.ndk || this.pubkeys.length === 0) return;
     // 起動前のイベントは通知しない（再起動のたびに過去の通知が届かないように）
     const since = Math.max(this.startedAt, this.lastSeen - RESUB_BACK_SEC);
     // 署名は NDK に確かめさせず、届いた写しを 1 つずつ確かめる（verify.js）。偽の写しが先に届いても、
-    // あとから届いた本物（NDK は onEventDup にしか渡さない）を通知にする
-    const pass = copyFilter();
-    const take = (event) => {
-      const raw = pass(rawOf(event));
-      if (raw) this.enqueue(raw);
-    };
-    this.sub = this.ndk.subscribe(
-      { kinds: KINDS, "#p": this.pubkeys, since },
-      {
-        closeOnEose: false,
-        skipVerification: true,
-        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
-        onEvent: take,
-        onEventDup: take,
-      },
-    );
-    this.subscribedAt = this.now();
+    // あとから届いた本物（NDK は onEventDup にしか渡さない）を通知にする。
+    // 確かめた id は購読を作り直しても覚えておく（つなぎ直しのたびに同じイベントを確かめ直さない）
+    this.pass ??= copyFilter({ futureSec: FUTURE_SEC, now: this.now });
+    for (const [url, pubkeys] of this.relayPubkeys) {
+      if (only && !only.has(url)) continue;
+      this.subs.get(url)?.stop();
+      this.subs.delete(url);
+      const relay = this.ndk.pool.relays.get(url);
+      if (!relay || pubkeys.size === 0) continue;
+      const filter = { kinds: KINDS, "#p": [...pubkeys], since };
+      // 頼んだ条件（宛先・since）に合うものだけ（NDK も確かめているが、それに頼らない。verify.js）
+      const take = (event) => {
+        const raw = rawOf(event);
+        if (!matches(filter, raw)) return;
+        const ok = this.pass(raw);
+        if (ok) this.enqueue(ok);
+      };
+      this.subs.set(
+        url,
+        this.ndk.subscribe(filter, {
+          closeOnEose: false,
+          groupable: false,
+          relaySet: new NDKRelaySet(new Set([relay]), this.ndk),
+          exclusiveRelay: true,
+          skipVerification: true,
+          cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+          onEvent: take,
+          onEventDup: take,
+        }),
+      );
+    }
+    if (!only) this.subscribedAt = this.now();
   }
 
-  /** リレーがつなぎ直したとき。NDK は購読を送り直さないので、こちらで作り直す */
+  /** リレーがつなぎ直したとき。NDK は購読を送り直さないので、そのリレーの購読を作り直す（2 秒まとめてから） */
   relayConnected(relay) {
-    if (!this.sub || this.now() - this.subscribedAt < RESUB_DEBOUNCE_MS) return;
+    if (this.subs.size === 0 || this.now() - this.subscribedAt < RESUB_DEBOUNCE_MS) return;
+    let url;
+    try {
+      url = normalizeRelayUrl(relay.url);
+    } catch {
+      return;
+    }
+    this.reconnected.add(url);
     clearTimeout(this.resubTimer);
     this.resubTimer = setTimeout(() => {
-      this.log(`[watch] ${relay.url} につなぎ直したので購読し直します`);
-      this.subscribe();
+      const urls = new Set(this.reconnected);
+      this.reconnected.clear();
+      this.log(`[watch] ${[...urls].join(", ")} につなぎ直したので購読し直します`);
+      this.subscribe(urls);
     }, RESUB_DEBOUNCE_MS);
     this.resubTimer.unref?.();
   }
@@ -176,22 +227,9 @@ export class Watcher {
   /** 5 分ごとの見回り：切れたままのリレーをつなぎ、購読を作り直す */
   check() {
     if (!this.ndk) return;
-    let revived = 0;
-    for (const relay of this.ndk.pool.relays.values()) {
-      const status = relay.status;
-      if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) continue;
-      const c = relay.connectivity;
-      if (status === NDKRelayStatus.FLAPPING && c) {
-        if (c._connectionStats) c._connectionStats.durations = [];
-        c._status = NDKRelayStatus.DISCONNECTED;
-      }
-      // NDK のつなぎ直しの予約があると connect は何もしないので取り消す
-      c?.resetReconnectionState?.();
-      relay.connect(3000).catch(() => {});
-      revived += 1;
-    }
+    const revived = reviveRelays(this.ndk);
     if (revived > 0) this.log(`[watch] 切れていた ${revived} 個のリレーにつなぎ直します`);
-    if (this.sub) this.subscribe();
+    if (this.subs.size > 0) this.subscribe();
   }
 
   async name(pubkey) {
@@ -445,8 +483,8 @@ export class Watcher {
     this.groups.clear();
     for (const d of this.dmDigest.values()) clearTimeout(d.timer);
     this.dmDigest.clear();
-    this.sub?.stop();
-    this.sub = null;
+    for (const sub of this.subs.values()) sub.stop();
+    this.subs.clear();
     if (this.ndk && this.onRelayConnect) this.ndk.pool.off("relay:connect", this.onRelayConnect);
     this.ndk?.pool?.relays?.forEach((r) => r.disconnect());
   }
