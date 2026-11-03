@@ -1,0 +1,73 @@
+# Noroshi：動きと手ざわり（Motion & Haptics）
+
+## 目指すもの
+
+「けむりのように、ふわっと現れ、指に自然についてきて、静かに落ち着く」。アニメーションがすごいと気づかれるより、
+「なんだか触っていて気持ちいい」と感じてもらうことを大事にする。動きは**中身の理解・操作の確信・画面のつながり**のためだけに使い、
+ずっと動き続けるもの・スクロールのたびに動くもの・操作を待たせるものは作らない。
+
+1. **Fluidity**：いつもなめらかで、引っかからない
+2. **Responsiveness**：押した瞬間に返す（リレーの返事を待ってから動かさない）
+3. **Physicality**：押すと沈み、離すとばねで戻る。はらうと指についてくる
+4. **Delight**：控えめに、済んだ瞬間だけ気持ちよく
+
+## 動きの決まり（`src/components/motionTokens.ts`）
+
+画面ごとに数を書かない。ここの値を変えれば、全部がそろって変わる。
+
+| 動き | 使うもの | 値 |
+| --- | --- | --- |
+| Soft Appear（透明からふわっと） | `Enter kind="fade"` | `DURATION.appear` 260ms・`CURVE.out` |
+| Gentle Rise（下から浮かぶ） | `Enter kind="rise"` | `DISTANCE.rise` 12px・`SPRING.appear`（Web は `DURATION.rise` 340ms） |
+| Soft Press（押すと沈む） | `Squish`・`useSquish`・`RowPress` | `MOTION.press` 0.97・`MOTION.pressIcon` 0.9・`DURATION.press` 90ms |
+| Spring Release（離すと戻る） | 同上 | `SPRING.release` |
+| Smooth Slide（横に移る） | タブの下線・フィードをはらう | `SPRING.slide`・`DURATION.slide` 260ms |
+| Sheet Entrance（下から出る） | `ActionSheet` | `SPRING.sheetIn` |
+| Crossfade（入れ替わる） | `Enter kind="fade"`（playKey を替える） | `DURATION.crossfade` 200ms |
+| Micro Bounce（済んだら弾む） | `Kick`・`Bump`・`Enter kind="pop"` | `SPRING.pop`・`DURATION.bounce` 280ms |
+| Soft Dismiss（縮みながら消える） | `Vanish` | `DURATION.dismiss` 190ms・`DISTANCE.dismissScale` 0.94・`CURVE.in` |
+| 順に出す | `staggerDelay(i)` | 45ms ずつ、6 つまで |
+
+部品（`src/components/motion.tsx` からまとめて読める）：
+
+- `Enter`：1 回きりの「出てくる」動き。`playKey` が変わるたびに 1 回動く（null なら動かない）。rise・pop・drop・send・fade
+- `Vanish`：1 回きりの「消える」動き。`gone` が true になったら縮みながら薄くなり、終わったら `onGone`（そこで外す）
+- `Squish`・`useSquish`・`RowPress`・`usePressGlow`：押す動き
+- `Kick`・`FxOnce`（`Flair.tsx`）：数が増えたときに 1 回弾む・揺れる・回る、ハート・光の輪を動くあいだだけ置く
+- `Bump`・`Burst`・`Pending`・`SwitchFace`
+
+動かし方：iPhone・Android は React Native の Animated（`useNativeDriver: true`。画面の側のスレッドで動く）、Web は CSS（keyframes・transition）。
+Reanimated はジェスチャーに合わせて動かすもの（はらう・引く）と、いつも 1 つしかないもの（下のメニューなど）だけ。
+
+## 手ざわり（`src/lib/feedback.ts`）
+
+| 操作 | 呼ぶもの | 手ごたえ |
+| --- | --- | --- |
+| タブ・札・スイッチを選ぶ | `feedback.tap()` | Selection |
+| いいね・リポスト・ブックマーク・スタンプを付けた／外した | `feedback.pop(on)` | 軽い Impact |
+| 長押しが決まった | （自動。`pressableStyleFix.native.ts`） | Medium Impact |
+| はらう・引くの境目を越えた | `feedback.snap()` | Selection |
+| 投稿・DM を送った（押した瞬間） | `feedback.send()` | 軽い Impact と音 |
+| 届いた・済んだ | `feedback.sent()` | Success |
+| Zap が払えた | `feedback.zap(sats)` | だんだん強くなって Success |
+| できなかった | `feedback.error()` | Error |
+
+同じ瞬間（90ms）に重なったら強いほうだけ。強さは設定（切る・ひかえめ・ふつう・しっかり）。expo-haptics を画面から直に呼ばない。
+
+## 守ること
+
+- 一覧（FlashList）の行に、Reanimated の `useAnimatedStyle`・`useSharedValue`、ずっと続く動き・粒・ぼかし・ぼかした影を置かない。
+  行に置けるのは、動かないあいだは何もしない 1 回きりの動き（`Enter`・`Kick`・`FxOnce`・`Vanish`）だけ
+- 動かすかどうかは、その行をはじめて出したときに 1 回だけ決める（使い回した行・さかのぼって読んだ行・スクロールで戻った行は動かさない）。
+  初回の読み込みで動かすのは先頭の数件（`ENTRANCE.initialRows`）だけ
+- 動かすのは `opacity` と `transform`（移る・大きさ）だけ。影・ぼかし・大きさ（幅・高さ）を続けて変えない
+- 「視差効果を減らす」の人には動かさない（`useReducedMotion()`。Web は `global.css` でも CSS の動きを止める）。動きがなくても全部わかること
+- 動きは見た目だけ。署名・鍵・DM の暗号化・Zap の支払い・送り直しの決まりを変えない。本当に済む前に「済んだ」の動き・手ごたえを出さない
+- 画面の切り替え（Expo Router のスタック）は OS の動き・はらって戻る操作のまま。独自の画面遷移を重ねない
+
+## 確かめ方
+
+- `npm run typecheck`・`npm run lint`・`npm run check:native`（Enter・Vanish・押す動きが Reanimated の部品になっていないか、
+  useNativeDriver で動くかも見る）・`npm run e2e`（Web の動きは `watchAnims` で CSS のアニメーションを数える。手ごたえは `window.__noroshiFeel`）
+- 重さ：`SOAK_CPU=4 SOAK_STEPS=1 npm run soak:outbox -- --rate=3 --follows=300 --relays=20` で、前の版と比べる
+- 実機（iPhone・Android）：高速スクロール・タブの連打・すばやい画面の切り替え・遅い回線・視差効果を減らすのオン／オフ

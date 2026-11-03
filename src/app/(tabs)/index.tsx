@@ -385,7 +385,7 @@ export default function FeedScreen() {
       <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
       {/* 一覧を横にはらって、となりのフィードへ（広場は横にすべらせて歩くので使わない） */}
-      <FeedSwipe enabled={!plaza} onPrev={prevFeed ? () => setFeed(prevFeed) : undefined} onNext={nextFeed ? () => setFeed(nextFeed) : undefined}>
+      <FeedSwipe motionKey={feed} enabled={!plaza} onPrev={prevFeed ? () => setFeed(prevFeed) : undefined} onNext={nextFeed ? () => setFeed(nextFeed) : undefined}>
       {feed === "trend" && trending.error ? (
         <View className="items-start gap-[10px] p-[16px]">
           <Txt tone="sub" className="text-[13px] leading-[21px]">

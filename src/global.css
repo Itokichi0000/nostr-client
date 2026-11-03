@@ -18,3 +18,20 @@ a:focus-visible {
   outline-offset: 2px;
   border-radius: 14px;
 }
+
+/*
+ * 「視差効果を減らす」（OS の設定）の人には、CSS の動き（現れる・消える・押す・ずっと続くもの）を止める。
+ * 部品ごとにも見ているが（useReducedMotion）、見落としがあっても、ここで止まる。状態の変化（色・位置）はそのまま伝わる
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

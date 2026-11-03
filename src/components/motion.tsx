@@ -18,7 +18,9 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { MOTION, SPRING } from "./motionTokens";
 import { PressGlow, SquishView, useSquish, usePressGlow } from "./pressFx";
 
-export { MOTION, SPRING } from "./motionTokens";
+export { CURVE, DISTANCE, DURATION, MOTION, SPRING, STAGGER, cssCurve, staggerDelay } from "./motionTokens";
+export { Enter, type EnterKind } from "./Enter";
+export { Vanish } from "./Vanish";
 export { PressGlow, SquishView, useSquish, usePeek, usePressGlow, type PressGlowValue } from "./pressFx";
 
 export function PopIn({ children, style, from = 16, spring = false }: { children: ReactNode; style?: StyleProp<ViewStyle>; from?: number; spring?: boolean }) {

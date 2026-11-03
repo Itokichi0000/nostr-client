@@ -9,6 +9,7 @@ import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
+import { ENTRANCE } from "./motionTokens";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
@@ -264,6 +265,24 @@ type Props = {
  */
 /** ほかの画面から戻ったとき、溜めていた新着を出すまで待つ時間（戻る動きが終わってから描く） */
 const RETURN_SETTLE_MS = 320;
+
+/** フィードごとに、はじめて投稿を描いた時刻（初回の読み込みで、先頭の数件だけふわっと出す） */
+const firstArrival = new Map<string, number>();
+
+/**
+ * このフィードの初回の読み込みのあいだか（はじめて投稿を描いてから ENTRANCE.initialWindowMs）。リレーの返事が遅くても、
+ * 投稿が届いてから数える。同じフィードは、アプリを開いているあいだ 1 回だけ（戻ってきたときにまた動かさない）
+ */
+function inFirstArrival(key: string): boolean {
+  const now = Date.now();
+  let at = firstArrival.get(key);
+  if (at === undefined) {
+    at = now;
+    firstArrival.set(key, at);
+    if (firstArrival.size > 200) firstArrival.delete(firstArrival.keys().next().value!);
+  }
+  return now - at < ENTRANCE.initialWindowMs;
+}
 
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition }: Props) {
   countRender("NoteList");
@@ -627,20 +646,20 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const markId = markIndex > 0 ? (items[markIndex]?.event.id ?? null) : null;
   const boundaryId = boundary && items[0]?.event.id !== boundary ? boundary : null;
   const renderItem = useCallback(
-    ({ item }: { item: Item }) => (
+    ({ item, index }: { item: Item; index: number }) => (
       <>
         {item.event.id === boundaryId ? <NewDivider /> : null}
         {item.event.id === markId ? <ReadMarkDivider /> : null}
         {item.fold && !revealed.has(item.event.id) ? (
           <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
         ) : (
-          <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at}>
+          <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at} enterInitial={index < ENTRANCE.initialRows && inFirstArrival(feed.key)}>
             <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
           </PostFrame>
         )}
       </>
     ),
-    [boundaryId, markId, revealed, frame, selected],
+    [boundaryId, markId, revealed, frame, selected, feed.key],
   );
   const getItemType = useCallback((i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note"), [revealed]);
 

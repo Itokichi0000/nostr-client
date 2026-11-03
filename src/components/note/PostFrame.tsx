@@ -106,12 +106,12 @@ const MAX_SHOWN = 3000;
  * この投稿を、ふわっと浮かび上がらせて出すか：開いてしばらくたってから、はじめて画面に出す、書かれたばかりの投稿だけ
  * （新着が届いた・↑ N 件で入れた・フィードを替えた）。さかのぼって読んだ古い投稿は動かさない
  */
-function freshPost(id: string, createdAt: number | undefined): boolean {
+function freshPost(id: string, createdAt: number | undefined, firstArrival = false): boolean {
   const now = Date.now();
   const hit = firstShown.get(id);
   // 同じ描き直しの中で 2 回聞かれても同じ答え（1.2 秒のあいだ）。それより後に出し直したときは動かさない
   if (hit) return hit.fresh && now - hit.at < 1200;
-  const fresh = now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC;
+  const fresh = firstArrival || (now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC);
   firstShown.set(id, { at: now, fresh });
   if (firstShown.size > MAX_SHOWN) firstShown.delete(firstShown.keys().next().value!);
   return fresh;
@@ -122,6 +122,7 @@ export function PostFrame({
   pubkey,
   enterKey,
   enterAt,
+  enterInitial = false,
   children,
 }: {
   frame: PostFrameId;
@@ -130,11 +131,13 @@ export function PostFrame({
   enterKey?: string;
   /** その投稿の時刻（created_at） */
   enterAt?: number;
+  /** 初回ロード時の先頭数件だけ演出（スクロールで現れた行には付けない） */
+  enterInitial?: boolean;
   children: ReactNode;
 }) {
   // 一覧の行は使い回されるので、投稿が替わったときに決め直す
-  const [seen, setSeen] = useState(() => ({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt) : false }));
-  if (seen.key !== enterKey) setSeen({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt) : false });
+  const [seen, setSeen] = useState(() => ({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt, enterInitial) : false }));
+  if (seen.key !== enterKey) setSeen({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt, enterInitial) : false });
   const playKey = seen.fresh && enterKey ? enterKey : null;
   return (
     <Enter playKey={playKey}>
