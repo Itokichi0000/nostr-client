@@ -188,16 +188,42 @@ else
   if grep -q "Build failed\|build failed" "$LOG" 2>/dev/null; then STATUS=1; fi
   if [ "$STATUS" != 0 ]; then
     URL="$(grep -Eo 'https://expo\.dev/accounts/[^ ]+/builds/[0-9a-f-]+' "$LOG" | tail -1 || true)"
+    SUB_URL="$(grep -Eo 'https://expo\.dev/accounts/[^ ]+/submissions/[0-9a-f-]+' "$LOG" | tail -1 || true)"
+    BUILD_ID="${URL##*/}"
+    # わけを探すのは、最後にうまくいった行（✔）より後ろだけ。前には「credentials」「Provisioning Profile」など、
+    # うまくいったときにも出る言葉が並ぶ。Node の警告（localStorage is not available など）も除く
+    TAIL="$(awk '/✔/ { buf = ""; next } { buf = buf $0 "\n" } END { printf "%s", buf }' "$LOG" | grep -v 'ExperimentalWarning\|trace-warnings' || true)"
+    if grep -q "Build finished" "$LOG" && ! grep -q "Build failed\|build failed" "$LOG"; then
+      # ビルドはできた。止まったのは App Store Connect に送るところ（Ctrl+C で抜けたときもここ）
+      printf '\n！ ビルドはできました。止まったのは App Store Connect に送るところです。\n' >&2
+      echo "  Ctrl+C で抜けたときは、送る作業は Expo のサーバーで続いています。下の送信の記録が「Submitted」になっていれば届いています" >&2
+      echo "  （そのあと Apple の処理に 5〜15 分。終わると TestFlight にビルドが並び、メールが届きます）" >&2
+      [ -n "$SUB_URL" ] && echo "  送信の記録：$SUB_URL" >&2
+      if [ -n "$BUILD_ID" ]; then
+        echo "  送れていなければ、ビルドし直さずに送り直せます：npx eas-cli@latest submit --platform ios --profile production --id ${BUILD_ID}" >&2
+      fi
+      rm -f "$LOG"
+      exit 1
+    fi
+    if [ -n "$URL" ] && ! grep -q "Build failed\|build failed\|Configure expo-updates" "$LOG" \
+      && ! printf '%s' "$TAIL" | grep -qiE 'error|✖|failed|not available'; then
+      # 送り出したあと、ビルドの終わりを待つところで抜けた（Ctrl+C など）。ビルドはサーバーで続いている
+      printf '\n！ ビルドの終わりを待つところで止まりました。\n' >&2
+      echo "  Ctrl+C で抜けたときは、ビルドと TestFlight への送信は Expo のサーバーで続いています。下の記録のページで終わったかを見てください" >&2
+      echo "  記録：$URL" >&2
+      rm -f "$LOG"
+      exit 1
+    fi
     printf '\n✗ ビルドできませんでした。\n' >&2
     if grep -q "Configure expo-updates" "$LOG"; then
       echo "  「Configure expo-updates」で止まりました。手元とサーバーで中身の型（fingerprint）が違います。" >&2
       echo "  次を実行して「手元とサーバーで中身の型が同じか」の行を見てください：npm run testflight:check" >&2
       echo "  それでも同じなら、下の記録のページの「Configure expo-updates」の段の赤い行を知らせてください" >&2
-    elif grep -qi "Apple Developer Program\|no team\|not a member" "$LOG"; then
+    elif printf '%s' "$TAIL" | grep -qi "Apple Developer Program\|no team\|not a member"; then
       echo "  Apple Developer Program の登録が、まだ使えるようになっていないかもしれません" >&2
-    elif grep -qi "bundle identifier.*not available\|is not available" "$LOG"; then
+    elif printf '%s' "$TAIL" | grep -qiE "identifier.{0,120}not available"; then
       echo "  アプリの ID（${BUNDLE}）がほかで使われています。README の 3 章「うまくいかないとき」を見てください" >&2
-    elif grep -qi "credentials\|certificate\|provisioning" "$LOG"; then
+    elif printf '%s' "$TAIL" | grep -qi "credentials\|certificate\|provisioning"; then
       echo "  証明書・プロファイルの問題です。次で作り直せます：npx eas-cli@latest credentials --platform ios" >&2
     fi
     [ -n "$URL" ] && echo "  記録：$URL" >&2
