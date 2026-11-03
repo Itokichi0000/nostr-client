@@ -41,7 +41,8 @@ export function Vanish({ gone, onGone, style, children }: Props) {
   return (
     <View
       pointerEvents={gone ? "none" : "auto"}
-      style={[style, reduced ? null : TRANSITION, gone && !reduced ? GONE : null]}
+      // transition は消えるときだけ付ける（いつも付けると、使い回した行が元に戻るときに、ふわっと出直してしまう）
+      style={[style, gone && !reduced ? TRANSITION : null, gone && !reduced ? GONE : null]}
     >
       {children}
     </View>

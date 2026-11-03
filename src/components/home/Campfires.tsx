@@ -9,6 +9,7 @@ import { useMinuteNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { Avatar } from "../Avatar";
+import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
@@ -51,8 +52,9 @@ export function Campfires({ fires }: { fires: Fire[] }) {
   const most = fires[0]?.people.length ?? 1;
   // 焚き火がまだないときは何も出さない（今日のハイライトは、ホームのタブ「ハイライト」）
   if (fires.length === 0) return null;
+  // 焚き火の列が出てくるときは、ふわっと（読み込んだ投稿から数えるので、少しあとから一覧の上に入ってくる。ぱっと出さない）
   return (
-    <View className="gap-[6px] pb-[10px] pt-[4px]">
+    <Enter playKey="fires" kind="fade" style={FIRES_ROW}>
       <View className="flex-row items-center gap-[6px] px-[14px]">
         <Icon name="flame" size={14} tone="accent" />
         <Txt round className="text-[13px]">
@@ -102,6 +104,9 @@ export function Campfires({ fires }: { fires: Fire[] }) {
           );
         })}
       </ScrollView>
-    </View>
+    </Enter>
   );
 }
+
+/** 焚き火の列の並び（見出しと焚き火のあいだ・上下の余白） */
+const FIRES_ROW = { gap: 6, paddingBottom: 10, paddingTop: 4 } as const;

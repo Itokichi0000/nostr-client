@@ -2,11 +2,12 @@
 // 前は字下げ（3 段まで）の左に線を 1 本引くだけで、4 段より深い返信は見分けられず、行と行のあいだで線が切れていた。
 // いまは深さの数だけ線を引く（3 段までは字下げ、それより深いものは細い間で線だけ増やす。6 本まで）。
 // 開いた投稿とその祖先の列の線はアクセントの色にする（Amethyst の drawReplyLevel と同じ考え：ThreadModifiers.kt）
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
+import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
@@ -71,12 +72,25 @@ export function ThreadSeparator({ trailingItem }: { trailingItem?: { depth: numb
   );
 }
 
-/** 返信のかたまりをたたむ・開く札（子のある返信の下に出す） */
+/**
+ * 返信のかたまりをたたむ・開く札（子のある返信の下に出す）。押して替わったときだけ、札をふわっと入れ替える（ぱっと替えない。
+ * 開いた返信は、スレッドの画面がそれぞれ下からふわっと出す）
+ */
 export function FoldChip({ count, folded, onToggle }: { count: number; folded: boolean; onToggle: () => void }) {
+  const [plays, setPlays] = useState(0);
   const press = () => {
     feedback.tap();
+    setPlays((n) => n + 1);
     onToggle();
   };
+  return (
+    <Enter playKey={plays > 0 ? `fold${plays}` : null} kind="fade">
+      <FoldChipFace count={count} folded={folded} onPress={press} />
+    </Enter>
+  );
+}
+
+function FoldChipFace({ count, folded, onPress: press }: { count: number; folded: boolean; onPress: () => void }) {
   if (folded) {
     return (
       <Pressable

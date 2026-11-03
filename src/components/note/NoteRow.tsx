@@ -26,6 +26,7 @@ import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from 
 import { BodyFont, Txt } from "../Txt";
 import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
+import { Enter } from "../Enter";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
@@ -773,8 +774,19 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
     if (inner) watchStats([inner.id], me);
   }, [inner, me]);
 
+  // 「読み込み中…」のあとに届いた元の投稿は、ふわっと入れ替える（Enter の fade）。はじめから手元にあったもの（行の使い回し・
+  // スクロールで戻ってきた行）は動かさない。行は使い回されるので、リポストが替わったら決め直す
+  const [load, setLoad] = useState({ id: repost.id, waited: !inner });
+  if (load.id !== repost.id) setLoad({ id: repost.id, waited: !inner });
+  const waited = load.id === repost.id ? load.waited : !inner;
   const body = inner ? (
-    <InnerNote event={inner} />
+    waited ? (
+      <Enter playKey={inner.id} kind="fade">
+        <InnerNote event={inner} />
+      </Enter>
+    ) : (
+      <InnerNote event={inner} />
+    )
   ) : (
     <Txt tone="sub" className="text-[12px]">
       {inner === null ? "元の投稿が見つかりません" : "読み込み中…"}

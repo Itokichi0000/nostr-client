@@ -807,6 +807,41 @@ test("投稿して、メニューから削除できる（確認が出る）", as
   return page;
 });
 
+test("動き：自分の投稿を消すと、ぱっと消えずに少し縮みながら薄くなってから一覧から外れる（タイムライン・スレッド）", async () => {
+  const me = user("e2e-vanish-me");
+  const o = user("e2e-vanish-other");
+  await profile(me);
+  await profile(o);
+  await contacts(me, [o]);
+  await note(me, "そっと消える投稿", 30);
+  const root = await note(o, "消える返信のある話", 300);
+  await publish(me, { kind: 1, created_at: now() - 200, content: "スレッドでそっと消える返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  const page = await open(me, { prefs: { chabudai: false } });
+  // 消える動き（Vanish.web.tsx の CSS の transition）が、その文の入れもので始まったかを覚えておく
+  await page.evaluate(() => {
+    window.__fades = [];
+    document.addEventListener("transitionrun", (e) => {
+      if (e.propertyName === "opacity") window.__fades.push((e.target.textContent || "").slice(0, 200));
+    });
+  });
+  const faded = (text) => page.evaluate((t) => window.__fades.some((x) => x.includes(t)), text);
+  await until(() => visible(page, "そっと消える投稿"), "自分の投稿が出ない", 15_000);
+  await page.getByText("そっと消える投稿", { exact: true }).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("この投稿を削除").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "そっと消える投稿")), "消しても一覧から外れない");
+  if (!(await faded("そっと消える投稿"))) throw new Error("自分の投稿を消したとき、薄くならずにぱっと消えた");
+  // スレッドの返信も
+  await goInApp(page, `/thread/${root.id}`);
+  await until(() => visible(page, "スレッドでそっと消える返信"), "スレッドに自分の返信が出ない", 15_000);
+  await sleep(800);
+  await page.getByText("スレッドでそっと消える返信", { exact: true }).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("この投稿を削除").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "スレッドでそっと消える返信")), "消してもスレッドから外れない");
+  if (!(await faded("スレッドでそっと消える返信"))) throw new Error("スレッドの返信を消したとき、薄くならずにぱっと消えた");
+  if (!(await visible(page, "消える返信のある話"))) throw new Error("返信を消したら、開いた投稿まで消えた");
+  return page;
+});
+
 test("返信すると、返信の数が 1 になる（2 にならない）", async () => {
   const me = user("e2e-reply");
   const author = user("e2e-author");
@@ -10812,6 +10847,49 @@ test("動き：あとから届いた新しい投稿はふわっと浮かび上�
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューが出ない", 15_000);
   const delays = await page.evaluate(() => new Set([...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").map((el) => getComputedStyle(el).animationDelay)).size);
   if (delays < 5) throw new Error(`メニューのマス目が順に出ていない（遅れの種類 ${delays}）`);
+  return page;
+});
+
+test("動き：スレッドは開いたときに見えていた投稿を動かさず、あとから届いた返信だけを下からふわっと浮かべる。閲覧注意は押して開いたときだけ中身がふわっと出る", async () => {
+  const me = user("e2e-thread-enter-me");
+  const o = user("e2e-thread-enter-other");
+  await profile(o);
+  await contacts(me, [o]);
+  const root = await publish(o, { kind: 1, created_at: now() - 400, content: "スレッドのはじまり" });
+  await publish(o, { kind: 1, created_at: now() - 380, content: "はじめからある返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  await publish(o, { kind: 1, created_at: now() - 300, content: "閲覧注意のふわっとした中身", tags: [["content-warning", "ネタバレ"]] });
+  // 開いたときに先頭の数件はふわっと出るので、閲覧注意の投稿はそれより下に置く
+  for (let i = 0; i < 4; i++) await note(o, `うえの投稿 ${i}`, 30 + i * 10);
+  const page = await open(me);
+  // 見えている（画面の外・隠れた画面のものは数えない）文の、まわりの入れものに CSS のアニメーションが付いているか（Enter.web.tsx）
+  const animated = (text) =>
+    page.evaluate((t) => {
+      const nodes = [...document.querySelectorAll("*")].filter((d) => d.childElementCount === 0 && d.textContent === t && d.getClientRects().length > 0);
+      return nodes.some((node) => {
+        for (let el = node; el && el !== document.body; el = el.parentElement) {
+          const name = getComputedStyle(el).animationName;
+          if (name && name !== "none") return true;
+        }
+        return false;
+      });
+    }, text);
+  await until(() => visible(page, "スレッドのはじまり"), "投稿が出ない", 15_000);
+  // 閲覧注意：押して開いたときだけ、中身がふわっと出る
+  await page.getByLabel(/^閲覧注意：ネタバレ。タップで表示/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "閲覧注意のふわっとした中身"), "閲覧注意を開けない");
+  if (!(await animated("閲覧注意のふわっとした中身"))) throw new Error("閲覧注意を開いても、中身がふわっと出ない");
+  // スレッド：一覧から開いた投稿（もう見えていたもの）は動かさない
+  await page.getByText("スレッドのはじまり", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("この投稿に返信する").filter({ visible: true }).count()) > 0, "スレッドが開かない", 10_000);
+  if (await animated("スレッドのはじまり")) throw new Error("一覧から開いたスレッドの投稿まで動いている");
+  // あとから届いた返信は、下から浮かび上がる
+  await until(() => visible(page, "はじめからある返信"), "返信が出ない", 15_000);
+  await until(() => animated("はじめからある返信"), "あとから届いた返信が、ふわっと入らない", 3000);
+  await sleep(1800);
+  await publish(o, { kind: 1, created_at: now(), content: "見ているあいだに届いた返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
+  await until(() => visible(page, "見ているあいだに届いた返信"), "見ているあいだの返信が出ない", 15_000);
+  await until(() => animated("見ているあいだに届いた返信"), "見ているあいだに届いた返信が、ふわっと入らない", 3000);
+  if (await animated("スレッドのはじまり")) throw new Error("返信が届いたら、開いた投稿まで動いた");
   return page;
 });
 

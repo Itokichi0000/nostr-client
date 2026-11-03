@@ -98,23 +98,26 @@ const APP_START = Date.now();
 const SETTLE_MS = 4000;
 /** 新しいとみなす投稿（書かれてから） */
 const FRESH_SEC = 180;
-/** はじめて画面に出した投稿（id → そのときの判断）。同じ投稿が使い回しで出し直されても、2 回目は動かさない */
-const firstShown = new Map<string, { at: number; fresh: boolean }>();
+/** はじめて画面に出した投稿（id → そのときの判断と、動きはじめるまでの遅れ）。同じ投稿が使い回しで出し直されても、2 回目は動かさない */
+const firstShown = new Map<string, { at: number; fresh: boolean; delay: number }>();
 const MAX_SHOWN = 3000;
+/** 同じ描き直しの中・動いている途中で聞かれても同じ答えを返す長さ（浮かぶ動きと順に出す遅れが収まる長さ） */
+const HOLD_MS = 1500;
 
 /**
  * この投稿を、ふわっと浮かび上がらせて出すか：開いてしばらくたってから、はじめて画面に出す、書かれたばかりの投稿だけ
- * （新着が届いた・↑ N 件で入れた・フィードを替えた）。さかのぼって読んだ古い投稿は動かさない
+ * （新着が届いた・↑ N 件で入れた・フィードを替えた）。さかのぼって読んだ古い投稿は動かさない。
+ * delay（順に出す遅れ）も、はじめて決めたときのものを使い続ける（新着が上に足されて行の番号が変わっても、動きの途中でずらさない）
  */
-function freshPost(id: string, createdAt: number | undefined, firstArrival = false): boolean {
+function freshPost(id: string, createdAt: number | undefined, firstArrival = false, delay = 0): { fresh: boolean; delay: number } {
   const now = Date.now();
   const hit = firstShown.get(id);
-  // 同じ描き直しの中で 2 回聞かれても同じ答え（1.2 秒のあいだ）。それより後に出し直したときは動かさない
-  if (hit) return hit.fresh && now - hit.at < 1200;
+  // 同じ描き直しの中で 2 回聞かれても同じ答え（HOLD_MS のあいだ）。それより後に出し直したときは動かさない
+  if (hit) return { fresh: hit.fresh && now - hit.at < HOLD_MS, delay: hit.delay };
   const fresh = firstArrival || (now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC);
-  firstShown.set(id, { at: now, fresh });
+  firstShown.set(id, { at: now, fresh, delay: fresh ? delay : 0 });
   if (firstShown.size > MAX_SHOWN) firstShown.delete(firstShown.keys().next().value!);
-  return fresh;
+  return { fresh, delay: fresh ? delay : 0 };
 }
 
 export function PostFrame({
@@ -123,6 +126,7 @@ export function PostFrame({
   enterKey,
   enterAt,
   enterInitial = false,
+  enterDelay = 0,
   children,
 }: {
   frame: PostFrameId;
@@ -133,14 +137,17 @@ export function PostFrame({
   enterAt?: number;
   /** 初回ロード時の先頭数件だけ演出（スクロールで現れた行には付けない） */
   enterInitial?: boolean;
+  /** いくつか一緒に出るとき（はじめの読み込み・↑ N 件）、上から順に少しずつ遅らせる（motionTokens の staggerDelay） */
+  enterDelay?: number;
   children: ReactNode;
 }) {
   // 一覧の行は使い回されるので、投稿が替わったときに決め直す
-  const [seen, setSeen] = useState(() => ({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt, enterInitial) : false }));
-  if (seen.key !== enterKey) setSeen({ key: enterKey, fresh: enterKey ? freshPost(enterKey, enterAt, enterInitial) : false });
+  const decide = () => ({ key: enterKey, ...(enterKey ? freshPost(enterKey, enterAt, enterInitial, enterDelay) : { fresh: false, delay: 0 }) });
+  const [seen, setSeen] = useState(decide);
+  if (seen.key !== enterKey) setSeen(decide());
   const playKey = seen.fresh && enterKey ? enterKey : null;
   return (
-    <Enter playKey={playKey}>
+    <Enter playKey={playKey} delay={playKey ? seen.delay : 0}>
       <Frame frame={frame} pubkey={pubkey}>
         {children}
       </Frame>

@@ -16,6 +16,7 @@ import { endLive, goLive } from "@/nostr/live";
 import { parseCalendar, parseLive, sendRsvp, useMyRsvp, type Rsvp } from "@/nostr/calendar";
 import { syncEventReminder } from "@/nostr/calendarEdit";
 import { formatSendTime } from "@/components/SendTimePicker";
+import { IMAGE_FADE_MS } from "@/lib/imageFade";
 
 const WEEK = "日月火水木金土";
 
@@ -94,7 +95,7 @@ export function LiveCard({ event }: { event: NDKEvent }) {
         onPress={() => router.push(`/stream/${naddr}`)}
         style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
       >
-        {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" /> : null}
+        {live.image ? <Image source={{ uri: live.image }} style={{ width: "100%", aspectRatio: 16 / 9 }} contentFit="cover" transition={IMAGE_FADE_MS} /> : null}
         <View className="gap-[4px] px-[12px] py-[10px]">
           <View className="flex-row items-center gap-[6px]">
             <View
@@ -178,7 +179,7 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
   };
   return (
     <View className="overflow-hidden rounded-[16px] border border-line bg-panel" accessibilityLabel={`イベント：${info.title}`}>
-      {info.image ? <Image source={{ uri: info.image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" /> : null}
+      {info.image ? <Image source={{ uri: info.image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" transition={IMAGE_FADE_MS} /> : null}
       <View className="gap-[6px] px-[12px] py-[10px]">
         <View className="flex-row items-center gap-[6px]">
           <Icon name="calendar" size={14} tone="accent" />

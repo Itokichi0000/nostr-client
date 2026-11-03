@@ -1,14 +1,27 @@
-// ログインの状態の知らせ。読み取り専用・署名者を読み込めなかったときに、わけとログインし直す入り口を出す
+// ログインの状態の知らせ。読み取り専用・署名者を読み込めなかったときに、わけとログインし直す入り口を出す。
+// 出るときは下からふわっと浮かび、ログインし直して直ったら、少し縮みながら薄くなって消える（SoftPresence。消えるあいだは前の文のまま）
 import { router } from "expo-router";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
+import { SoftPresence } from "@/components/SoftPresence";
 import { Txt } from "@/components/Txt";
-import { retrySignerRestore, SIGNING_LOGINS, useSignerHealth } from "@/nostr/signerHealth";
+import { retrySignerRestore, SIGNING_LOGINS, useSignerHealth, type SignerHealth } from "@/nostr/signerHealth";
+
+/** 知らせの中身が替わったか（useSignerHealth は描くたびに新しいものを返すので、中身で比べる） */
+const signature = (h: SignerHealth) => (h.state === "lost" ? `lost|${h.kind}|${h.error ?? ""}|${h.retrying}` : h.state);
 
 export function SignerBanner() {
   const h = useSignerHealth();
-  if (h.state === "ok") return null;
+  const show = h.state !== "ok";
+  const [held, setHeld] = useState({ sig: signature(h), h });
+  if (show && held.sig !== signature(h)) setHeld({ sig: signature(h), h });
+  const view = show ? h : held.h;
+  return <SoftPresence visible={show}>{view.state === "ok" ? null : <BannerBody h={view} />}</SoftPresence>;
+}
+
+function BannerBody({ h }: { h: Exclude<SignerHealth, { state: "ok" }> }) {
   const lost = h.state === "lost";
   return (
     <View className="mx-[12px] mb-[10px] gap-[8px] rounded-[18px] bg-soft px-[14px] py-[12px]" accessibilityRole="alert">

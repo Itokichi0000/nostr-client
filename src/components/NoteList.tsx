@@ -9,7 +9,7 @@ import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
-import { ENTRANCE } from "./motionTokens";
+import { ENTRANCE, STAGGER, staggerDelay } from "./motionTokens";
 import { useAccount } from "@/nostr/account";
 import { countRender } from "@/nostr/diagnostics";
 import { useDeleted } from "@/nostr/actions";
@@ -25,6 +25,8 @@ import { Avatar } from "./Avatar";
 import { Button } from "./Button";
 import { Enter } from "./Enter";
 import { Kick, useIncreases } from "./Flair";
+import { SoftPresence, useHeld } from "./SoftPresence";
+import { Vanish } from "./Vanish";
 import { Squish } from "./motion";
 import { Loading } from "./Cursor";
 import { DashedLine } from "./DashedLine";
@@ -134,6 +136,8 @@ function reuseItem(fresh: Item): Item {
   return fresh;
 }
 const itemKey = (i: Item) => i.event.id;
+/** 自分の投稿の行（消せる行。リポストの行は除く） */
+const ownRow = (i: Item, me: string | null | undefined) => !!me && i.event.pubkey === me && !isRepost(i.event);
 
 /** 「ここまで読んだ」の上の件数（印の行だけが読む。数が変わっても、ほかの行は描き直さない） */
 const MarkCount = createContext(0);
@@ -171,49 +175,60 @@ function NewDivider() {
 
 /**
  * 「↑ 新しいのろし N 件」の札（X・Bluesky・Threads のように）。上からすとんと落ちて少し弾み、書いた人の顔を 3 人まで重ねて並べる。
- * 読んでいるあいだに新しい投稿が増えると、ぽんと弾む（続けて届くときは 3 秒に 1 回）。押すと沈んで、先頭へ
+ * 読んでいるあいだに新しい投稿が増えると、ぽんと弾む（続けて届くときは 3 秒に 1 回）。押すと沈んで、先頭へ。
+ * 押して新着を入れたら（数が 0 になったら）、少し縮みながら薄くなって消える（消えるあいだは前の数・顔のまま）
  */
-function NewPostsPill({ count, faces, onPress }: { count: number; faces: string[]; onPress: () => void }) {
+function NewPostsPill({ count: liveCount, faces: liveFaces, onPress }: { count: number; faces: string[]; onPress: () => void }) {
+  const shown = liveCount > 0;
+  const count = useHeld(shown, liveCount);
+  const faces = useHeld(shown, liveFaces);
+  return (
+    <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
+      <SoftPresence visible={shown} kind="drop">
+        <PillFace count={count} faces={faces} onPress={onPress} />
+      </SoftPresence>
+    </View>
+  );
+}
+
+/** 札の中身（出てきたときに置く。出てきた直後は弾ませないので、置いたときから数える） */
+function PillFace({ count, faces, onPress }: { count: number; faces: string[]; onPress: () => void }) {
   const { colors } = useTheme();
   // 次々に届くときは 3 秒に 1 回まで（弾み続けないように）。出てきた直後も弾ませない（すとんと落ちる動きと重ねない）
   const ups = useIncreases(count, 3000, true);
   return (
-    <View pointerEvents="box-none" className="absolute left-0 right-0 top-[10px] items-center">
-      <Enter playKey="new" kind="drop">
-        <Kick fire={ups} kind="bump">
-          <Squish
-            accessibilityRole="button"
-            accessibilityLabel={`新しい投稿 ${count}件。押すと先頭へ`}
-            onPress={onPress}
-            faceStyle={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              height: 36,
-              paddingLeft: faces.length > 0 ? 5 : 14,
-              paddingRight: 14,
-              borderRadius: 18,
-              backgroundColor: pressed ? colors.deep : colors.accent,
-              boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
-            })}
-          >
-            {faces.length > 0 ? (
-              <View testID="new-posts-faces" className="flex-row">
-                {faces.map((pk, i) => (
-                  <View key={pk} style={{ marginLeft: i === 0 ? 0 : -9, borderRadius: 14, borderWidth: 2, borderColor: colors.accent, zIndex: faces.length - i }}>
-                    <Avatar pubkey={pk} size={24} />
-                  </View>
-                ))}
+    <Kick fire={ups} kind="bump">
+      <Squish
+        accessibilityRole="button"
+        accessibilityLabel={`新しい投稿 ${count}件。押すと先頭へ`}
+        onPress={onPress}
+        faceStyle={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          height: 36,
+          paddingLeft: faces.length > 0 ? 5 : 14,
+          paddingRight: 14,
+          borderRadius: 18,
+          backgroundColor: pressed ? colors.deep : colors.accent,
+          boxShadow: `0 4px 14px ${withAlpha(colors.accent, 0.35)}`,
+        })}
+      >
+        {faces.length > 0 ? (
+          <View testID="new-posts-faces" className="flex-row">
+            {faces.map((pk, i) => (
+              <View key={pk} style={{ marginLeft: i === 0 ? 0 : -9, borderRadius: 14, borderWidth: 2, borderColor: colors.accent, zIndex: faces.length - i }}>
+                <Avatar pubkey={pk} size={24} />
               </View>
-            ) : null}
-            <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
-            <Txt tone="panel" className="text-[13px] font-bold">
-              新しいのろし {count} 件
-            </Txt>
-          </Squish>
-        </Kick>
-      </Enter>
-    </View>
+            ))}
+          </View>
+        ) : null}
+        <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
+        <Txt tone="panel" className="text-[13px] font-bold">
+          新しいのろし {count} 件
+        </Txt>
+      </Squish>
+    </Kick>
   );
 }
 
@@ -293,6 +308,23 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
+  const me = useAccount((s) => s.pubkey);
+  // 自分で消した投稿は、少し縮みながら薄くなってから一覧から外す（Soft Dismiss。Vanish）。消し終わる（リレーが受け取る）まで
+  // 一覧はそのまま。動かすのは自分の投稿の行だけ（自分の投稿の行だけを Vanish で包み、行の種類も分ける。ほかの人の行には何も足さない）
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const [seenDeleted, setSeenDeleted] = useState(deleted);
+  if (seenDeleted !== deleted) {
+    setSeenDeleted(deleted);
+    const gone = Object.keys(deleted).filter((id) => !seenDeleted[id] && feed.events.some((e) => e.id === id && e.pubkey === me && !isRepost(e)));
+    if (gone.length > 0) setLeaving(new Set([...leaving, ...gone]));
+  }
+  const [dropLeaving] = useState(() => (id: string) =>
+    setLeaving((l) => {
+      const next = new Set(l);
+      next.delete(id);
+      return next;
+    }),
+  );
   // リポストを非表示にした人（X の「リポストを非表示」）。その人の投稿は出す
   const hideRepostsOf = usePrefs((p) => p.hideRepostsOf);
   const hiddenReposters = useMemo(() => new Set(hideRepostsOf.filter((p) => p !== showRepostsOf)), [hideRepostsOf, showRepostsOf]);
@@ -306,9 +338,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       const exp = expirationOf(e);
       if ((e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost) && hiddenReposters.has(e.pubkey)) return false;
       if (!ignoreMute && shield(e)?.mode === "hide") return false;
-      return !deleted[e.id] && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
+      return (!deleted[e.id] || leaving.has(e.id)) && (exp === undefined || exp > now) && (ignoreMute || visible(e)) && (!only || only(e));
     },
-    [deleted, visible, only, ignoreMute, now, hiddenReposters, shield],
+    [deleted, leaving, visible, only, ignoreMute, now, hiddenReposters, shield],
   );
   const items = useMemo(
     () =>
@@ -349,6 +381,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // フィードごとの読んでいた位置：いまの一覧の名前と、戻している途中の位置
   const posKeyRef = useRef<string | null>(null);
   const restoreRef = useRef<{ key: string; pos: FeedPosition; tries: number; started: number } | null>(null);
+  /** 読んでいた位置へ送り直す予定（行の高さが決まるまで、少しあけてもう一度送る） */
+  const restoreTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /**
+   * 先頭へ戻る（「先頭へ戻る」・「↑ 新しいのろし」・パソコンの左のメニュー）。読んでいた位置へ戻している途中なら、その送り直しを
+   * 取りやめる（取りやめないと、先頭へすべっている途中で、あとの送り直しが読んでいた位置へ引き戻していた）
+   */
+  const [scrollToTop] = useState(() => () => {
+    restoreTimers.current.forEach(clearTimeout);
+    restoreTimers.current = [];
+    restoreRef.current = null;
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  });
 
   // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
@@ -358,7 +402,6 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   useEffect(() => {
     readMarkRef.current = readMarkId;
   }, [readMarkId]);
-  const me = useAccount((s) => s.pubkey);
   const markIndex = useMemo(() => {
     if (!mark.at) return -1;
     const i = items.findIndex((it) => (it.event.created_at ?? 0) <= mark.at);
@@ -535,7 +578,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         const index = itemsRef.current.findIndex((it) => it.event.id === r.pos.anchor);
         if (index >= 0) void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
       };
-      for (const ms of [60, 320]) setTimeout(jump, ms);
+      restoreTimers.current.forEach(clearTimeout);
+      restoreTimers.current = [60, 320].map((ms) => setTimeout(jump, ms));
       return;
     }
     if (!feedEose || items.length === 0 || loadingMore) return;
@@ -606,7 +650,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     [setFrozen, onScrolled],
   );
   // パソコンの左のメニューで、いま開いている画面をもう一度押したら先頭へ（スマホは下のメニューの useScrollToTop）
-  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+  useScrollTopSignal(scrollToTop);
   /** 長い投稿を「閉じる」でたたむとき、頭が画面より上に隠れていたら、頭まで一覧を戻す */
   const [revealTop] = useState(() => (id: string) => {
     const list = listRef.current;
@@ -646,28 +690,55 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   const markId = markIndex > 0 ? (items[markIndex]?.event.id ?? null) : null;
   const boundaryId = boundary && items[0]?.event.id !== boundary ? boundary : null;
   const renderItem = useCallback(
-    ({ item, index }: { item: Item; index: number }) => (
-      <>
-        {item.event.id === boundaryId ? <NewDivider /> : null}
-        {item.event.id === markId ? <ReadMarkDivider /> : null}
-        {item.fold && !revealed.has(item.event.id) ? (
-          <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
-        ) : (
-          <PostFrame frame={frame} pubkey={item.event.pubkey} enterKey={item.event.id} enterAt={item.event.created_at} enterInitial={index < ENTRANCE.initialRows && inFirstArrival(feed.key)}>
-            <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
-          </PostFrame>
-        )}
-      </>
-    ),
-    [boundaryId, markId, revealed, frame, selected, feed.key],
+    ({ item, index }: { item: Item; index: number }) => {
+      // 新しく入った投稿（はじめの読み込み・↑ N 件で入れた分）は、上から順に少しずつ遅らせて浮かべる（下の行は待たせない）
+      const frameRow = (
+        <PostFrame
+          frame={frame}
+          pubkey={item.event.pubkey}
+          enterKey={item.event.id}
+          enterAt={item.event.created_at}
+          enterInitial={index < ENTRANCE.initialRows && inFirstArrival(feed.key)}
+          enterDelay={index < STAGGER.maxSteps ? staggerDelay(index) : 0}
+        >
+          <NoteRow event={item.event} reposters={item.reposters} selected={item.event.id === selected} />
+        </PostFrame>
+      );
+      return (
+        <>
+          {item.event.id === boundaryId ? <NewDivider /> : null}
+          {item.event.id === markId ? <ReadMarkDivider /> : null}
+          {item.fold && !revealed.has(item.event.id) ? (
+            <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
+          ) : ownRow(item, me) ? (
+            // 自分の投稿の行だけ、消すときに縮みながら薄くなる入れものに入れる（行の種類 "mine" で、ほかの行と使い回さない）
+            <Vanish gone={leaving.has(item.event.id)} onGone={() => dropLeaving(item.event.id)}>
+              {frameRow}
+            </Vanish>
+          ) : (
+            frameRow
+          )}
+        </>
+      );
+    },
+    [boundaryId, markId, revealed, frame, selected, feed.key, me, leaving, dropLeaving],
   );
-  const getItemType = useCallback((i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : "note"), [revealed]);
+  const getItemType = useCallback(
+    (i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : ownRow(i, me) ? "mine" : "note"),
+    [revealed, me],
+  );
+
+  // 「前回の続きへ」（消えていくあいだは、前の件数のまま）
+  const markShown = markIndex >= 3 && !jumped && !markSeen;
+  const markCount = useHeld(markShown, markIndex);
+  // 何もないときに出すもの（読み込み中の影・つながっていない・投稿がない）
+  const emptyKind = feed.eose && !digging && !(only && loadingMore) ? (relayCount === 0 ? "offline" : "empty") : "loading";
 
   const jumpToTop = () => {
     feedback.tap();
     if (items[0]) setSeenTop({ key: feed.key, id: items[0].event.id });
     showPending();
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    scrollToTop();
   };
 
   return (
@@ -686,7 +757,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           renderItem={renderItem}
-          extraData={`${boundaryId}:${selected}:${markId}:${frame}:${revealed.size}`}
+          extraData={`${boundaryId}:${selected}:${markId}:${frame}:${revealed.size}:${leaving.size}`}
           // 反応の数を見えている行だけ聞くため、いつも渡す（「ここまで読んだ」の印も、これで覚える）
           onViewableItemsChanged={onViewable}
           viewabilityConfig={VIEWABILITY}
@@ -713,17 +784,19 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             />
           }
           ListEmptyComponent={
-            feed.eose && !digging && !(only && loadingMore) ? (
-              relayCount === 0 ? (
+            // 読み込み中の影から「投稿がありません」「つながっていません」に替わるときは、ふわっと入れ替える（ぱっと替えない）。
+            // 影はそのまま出す（開いたときに待たせない）
+            <Enter playKey={emptyKind === "loading" ? null : emptyKind} kind="fade">
+              {emptyKind === "offline" ? (
                 <NoRelayState />
-              ) : (
+              ) : emptyKind === "empty" ? (
                 <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction}>
                   {emptySecondary ? <Button label={emptySecondary.label} icon={emptySecondary.icon} onPress={emptySecondary.onPress} /> : null}
                 </EmptyState>
-              )
-            ) : (
-              <SkeletonRows />
-            )
+              ) : (
+                <SkeletonRows />
+              )}
+            </Enter>
           }
           ListFooterComponent={
             <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
@@ -743,15 +816,13 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         </RevealTopContext.Provider>
       </ListGuard>
       <RefreshSmoke refreshing={feed.refreshing} />
-      {showTop && newCount === 0 ? (
-        <ScrollTopButton bottom={16 + bottomInset} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
-      ) : null}
-      {markIndex >= 3 && !jumped && !markSeen ? (
-        // 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す
-        <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>
+      <ScrollTopButton visible={showTop && newCount === 0} bottom={16 + bottomInset} onPress={scrollToTop} />
+      {/* 前回の続きが下のほうにあるときは、そこへ飛べるボタンを下に出す（押した・そこまで読んだら、すっと消える） */}
+      <View pointerEvents="box-none" className="absolute bottom-[16px] left-0 right-0 items-center" style={{ marginBottom: bottomInset }}>
+        <SoftPresence visible={markShown}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`前回の続きへ。この上に新しい投稿 ${markIndex}件`}
+            accessibilityLabel={`前回の続きへ。この上に新しい投稿 ${markCount}件`}
             onPress={jumpToMark}
             className="h-[34px] flex-row items-center gap-[6px] rounded-full border border-line bg-panel px-[14px]"
             style={{ boxShadow: "0 4px 14px rgba(60,30,90,0.14)" }}
@@ -759,12 +830,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <Icon name="bookmark" size={14} tone="accent" />
             <Txt className="text-[13px] font-bold">前回の続きへ</Txt>
             <Txt tone="sub" className="text-[12px]">
-              ↓ {markIndex} 件あと
+              ↓ {markCount} 件あと
             </Txt>
           </Pressable>
-        </View>
-      ) : null}
-      {newCount > 0 ? <NewPostsPill count={newCount} faces={newFaces} onPress={jumpToTop} /> : null}
+        </SoftPresence>
+      </View>
+      <NewPostsPill count={newCount} faces={newFaces} onPress={jumpToTop} />
     </View>
   );
 }
