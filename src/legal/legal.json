@@ -1,5 +1,5 @@
 {
-  "updated": "2026-10-27",
+  "updated": "2026-11-03",
   "contact": "",
   "terms": {
     "title": "利用規約",
@@ -73,7 +73,8 @@
           "写真・動画のアップロード：設定で選んだ Blossom のサーバー（初期は blossom.band など）。投稿に添えた写真は公開され、DM の写真は暗号化してから置きます。",
           "Zap：相手の Lightning アドレスのサーバーと、あなたがつないだウォレット（NWC）。",
           "リンクのプレビュー：投稿の中のリンク先のサイト（設定 → 表示 でオフにできます）。",
-          "そのほか：ブロックの高さ（mempool.space）、トレンド（nostr.band）、Web サイト（nsite.lol）、画像を表示するときのそれぞれの置き場所。"
+          "そのほか：ブロックの高さ（mempool.space）、トレンド（nostr.band）、Web サイト（nsite.lol）、画像を表示するときのそれぞれの置き場所、名前の確かめ（NIP-05：その人が書いたドメイン）、本人の確かめ（GitHub の API・その人の Mastodon のサーバー）、YouTube の埋め込み（youtube-nocookie.com、押したときだけ）、Web 版の文字（Google Fonts）。",
+          "アプリの更新（iPhone・Android）：起動したときに、新しい版があるかを Expo の配信サーバー（u.expo.dev）に確かめます。そのとき、IP アドレスと、アプリを入れた端末ごとの番号（Expo が付けるもの）・アプリの版が Expo に届きます。開発者はこれを個人の特定に使いません。"
         ]
       },
       {

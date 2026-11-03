@@ -1548,6 +1548,37 @@ test("隠れた通知の一覧が減っても、エラーの画面にならな�
   return page;
 });
 
+test("形の崩れたタグ（16 進数でない id・p）のリポスト・返信が届いても、エラーの画面にならない（ホーム・スレッド・通知）", async () => {
+  const me = user("e2e-badtag-me");
+  const friend = user("e2e-badtag-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await note(friend, "ふつうの投稿（壊れたタグの確認）", 30);
+  // 16 進数でない e タグのリポスト・書いた人の欄が壊れたリポスト（nevent にできない）
+  await publish(friend, { kind: 6, created_at: now() - 20, content: "", tags: [["e", "zz", "wss://x.example"], ["p", friend.pk]] });
+  await publish(friend, { kind: 6, created_at: now() - 15, content: "", tags: [["e", "a".repeat(64), "", "", "notHex"], ["p", friend.pk]] });
+  // root の e タグが壊れた返信（スレッドの購読の条件にすると NDK が投げる）・壊れた p タグ（プロフィールのまとめ読み）
+  const reply = await publish(friend, {
+    kind: 1,
+    created_at: now() - 10,
+    content: "壊れた root への返信",
+    tags: [["e", "zz", "", "root"], ["p", me.pk], ["p", "zz"]],
+  });
+  const page = await open(me);
+  await until(() => visible(page, "ふつうの投稿（壊れたタグの確認）"), "ホームに投稿が出ない", 15_000);
+  await sleep(1500);
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("壊れたタグのリポストで、ホームがエラーの画面になった");
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "壊れた root への返信"), "壊れたタグの返信が通知に出ない");
+  await goInApp(page, `/thread/${reply.id}`);
+  await until(() => visible(page, "壊れた root への返信"), "壊れたタグの返信のスレッドが開かない");
+  await sleep(1500);
+  if (await visible(page, "アプリの中でエラーが起きました")) throw new Error("壊れたタグの返信のスレッドで、エラーの画面になった");
+  const bad = page.errors.filter((e) => /Invalid filter|hex string expected/.test(e));
+  if (bad.length > 0) throw new Error(`壊れたタグで例外が出た：${bad[0].slice(0, 160)}`);
+  return page;
+});
+
 test("DM の本文のリンクを押せる", async () => {
   const me = user("e2e-dm-me");
   const peer = user("e2e-dm-peer");

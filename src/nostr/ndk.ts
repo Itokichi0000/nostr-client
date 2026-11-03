@@ -338,8 +338,68 @@ function lightRelayListFetch(ndk: NDK) {
       skipVerification: true,
       dontSaveToCache: true,
     };
-    return original(list, light, ...(rest as [never]));
+    const handlers = rest[0] as { onEvent?: (e: NDKEvent) => void; onEose?: (s: NDKSubscription) => void } | undefined;
+    if (!handlers || typeof handlers !== "object" || typeof handlers.onEose !== "function") return original(list, light, ...(rest as [never]));
+    // NDK は 1 秒（つないでいる途中なら 4 秒）で返事を待つのをやめ、それまでに届いた一覧も捨てる（EOSE のときにしか使わない）。
+    // 公開リレー・携帯の回線では間に合わないことが多く、そのまま 30 分、その人たちの書き込みリレーがわからなかった。
+    // 遅れて届いた一覧は、まだ書き込みリレーがわからない人にだけ、ここで入れる
+    const newest = new Map<string, NDKEvent>();
+    const wrapped = {
+      ...handlers,
+      onEvent: (e: NDKEvent) => {
+        if (e.kind === 10002) {
+          const prev = newest.get(e.pubkey);
+          if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) newest.set(e.pubkey, e);
+        }
+        handlers.onEvent?.(e);
+      },
+      onEose: (sub: NDKSubscription) => {
+        handlers.onEose?.(sub);
+        try {
+          fillLateRelayLists(ndk, newest);
+        } catch (err) {
+          console.warn("[noroshi] 遅れて届いたリレー一覧を入れられませんでした", err);
+        }
+      },
+    };
+    return original(list, light, wrapped as never, ...(rest.slice(1) as [never]));
   }) as typeof ndk.subscribe;
+}
+
+type TrackedItem = { readRelays?: Set<string>; writeRelays?: Set<string> };
+/** 書き込みリレーも読み込みリレーもわかっていない人に、届いた一覧を入れて、購読の送り先を計算し直してもらう */
+function fillLateRelayLists(ndk: NDK, lists: Map<string, NDKEvent>) {
+  const tracker = (ndk as unknown as { outboxTracker?: { data?: { get?: (k: string) => TrackedItem | undefined }; emit?: (e: string, k: string, item: unknown) => void } })
+    .outboxTracker;
+  const data = tracker?.data;
+  if (!tracker || typeof data?.get !== "function" || typeof tracker.emit !== "function") return;
+  const allowed = (u: string) => !ndk.relayConnectionFilter || ndk.relayConnectionFilter(u);
+  const norm = (urls: string[]) => {
+    const out = new Set<string>();
+    for (const u of urls) {
+      try {
+        const n = normalizeRelayUrl(u);
+        if (allowed(n)) out.add(n);
+      } catch {
+        // 読めない URL は使わない
+      }
+    }
+    return out;
+  };
+  for (const [pk, event] of lists) {
+    const item = data.get(pk);
+    if (!item || (item.writeRelays?.size ?? 0) > 0 || (item.readRelays?.size ?? 0) > 0) continue;
+    const read: string[] = [];
+    const write: string[] = [];
+    for (const t of event.tags) {
+      if (t[0] !== "r" || typeof t[1] !== "string") continue;
+      if (t[2] !== "write") read.push(t[1]);
+      if (t[2] !== "read") write.push(t[1]);
+    }
+    item.readRelays = norm(read.slice(0, 20));
+    item.writeRelays = norm(write.slice(0, 20));
+    if (item.writeRelays.size > 0 || item.readRelays.size > 0) tracker.emit("user:relay-list-updated", pk, item);
+  }
 }
 
 /** フォローの人のリレー一覧を覚えておく時間（NDK の既定は 2 分で、そのたびに全員分を取り直していた） */

@@ -3,7 +3,7 @@
 //   npm run update                       … iPhone（TestFlight）に届ける。説明はいまのコミットの 1 行目
 //   npm run update -- "DM の直し"          … 説明を自分で書く
 //   npm run update -- --android          … Android（EAS の APK）にも届ける
-//   npm run update -- --force            … 同じ型のビルドが見つからなくても送る
+//   npm run update -- --force            … 同じ型のビルドが見つからなくても・main でなくても送る
 //
 // 届くのは、ネイティブの部品が同じビルド（runtimeVersion の fingerprint が同じもの）だけ。
 // ネイティブの部品・プラグイン・app.json の設定を変えたときは、npm run testflight でビルドし直す。
@@ -34,6 +34,17 @@ if (git("status", "--porcelain")) stop("コミットしていない変更があ�
 const commit = git("rev-parse", "--short", "HEAD");
 const subject = git("log", "-1", "--format=%s");
 const branch = git("rev-parse", "--abbrev-ref", "HEAD");
+// 外の人にも届くので、main に入ったものだけを送る（ためしのブランチ・手元だけのコミットを、全員のアプリに届けない）。
+// どうしても送るときは --force
+if (!flag("--force")) {
+  try {
+    execFileSync("git", ["fetch", "--quiet", "origin", "main"], { cwd: ROOT, stdio: "ignore" });
+  } catch {
+    stop("origin の main を取ってこられませんでした（ネットワークを確かめてください）");
+  }
+  if (git("rev-parse", "HEAD") !== git("rev-parse", "origin/main"))
+    stop("いまのコードが origin/main と同じではありません。main に入れて（PR をマージして）から、main で送ってください（--force で送れます）");
+}
 
 const eas = JSON.parse(fs.readFileSync(path.join(ROOT, "eas.json"), "utf8"));
 const env = {
