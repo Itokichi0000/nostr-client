@@ -32,7 +32,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { reactTo, unreact } from "@/nostr/actions";
 import { countRender } from "@/nostr/diagnostics";
 import { useMuteFilter } from "@/nostr/mute";
-import { reactionLabel, useStatsStore } from "@/nostr/stats";
+import { reactionLabel, useStatsStore, watchStats } from "@/nostr/stats";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -80,6 +80,10 @@ export type PlazaSource = {
   events: NDKEvent[];
   /** 最初の読み込みが終わったか */
   ready: boolean;
+  /**
+   * 反応の数を、広場に出ている投稿の分だけ聞く（useNoteFeed の statsByView）。渡すと、フィードの全部（150〜300 件）の数は聞かない
+   */
+  statsByView?: (getWindow: () => string[]) => () => void;
 };
 
 type EmptyAction = { label: string; icon: IconName; onPress: () => void };
@@ -1024,6 +1028,15 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     return out;
   }, [residents, postOf, stripItems]);
   usePlazaLive(livePosts, active, me ?? null, onHit);
+  // 反応の数は、広場に出ている投稿（吹き出し・いまの声）の分だけ聞く。いま届く分は usePlazaLive が足す
+  const livePostsRef = useRef(livePosts);
+  useEffect(() => {
+    livePostsRef.current = livePosts;
+    watchStats([...livePosts.keys()], me ?? null, livePosts);
+  }, [livePosts, me]);
+  const { statsByView } = source;
+  const [liveWindow] = useState(() => () => [...livePostsRef.current.keys()]);
+  useEffect(() => statsByView?.(liveWindow), [statsByView, liveWindow]);
 
   // 人の部品に渡す「その人の吹き出しの投稿」（札のリアクションが読む）
   useEffect(() => {

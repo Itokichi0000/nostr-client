@@ -1,4 +1,5 @@
 import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { isHex64, safeNevent } from "@/lib/nip19Safe";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -152,12 +153,14 @@ export default function ThreadScreen() {
   const [retry, setRetry] = useState(0);
   const focus = useNote(focusId, focusRef ?? undefined, retry);
   // ハイライト・記事・話題・予定（KindCards）は、それ自体がスレッドの元（e タグはもとの記事などで、返信先ではない）
-  const rootId = focus ? ((isCardKind(focus) ? undefined : getRootEventId(focus)) ?? focus.id) : null;
+  // root の e タグは他人が書いたもの。16 進数の id でなければ使わない（返信の購読の条件にすると NDK が投げる）
+  const tagRoot = focus && !isCardKind(focus) ? getRootEventId(focus) : undefined;
+  const rootId = focus ? (isHex64(tagRoot) ? tagRoot.toLowerCase() : focus.id) : null;
   // 根の投稿は、root の e タグにあるリレーの手がかりと作者も使って取る
   const rootTag = focus?.tags.find((t) => t[0] === "e" && t[1] === rootId);
   const rootRef =
     rootId && rootTag && (rootTag[2] || rootTag[4])
-      ? nip19.neventEncode({ id: rootId, relays: rootTag[2] ? [rootTag[2]] : [], author: rootTag[4] || undefined })
+      ? (safeNevent(rootId, [rootTag[2]], rootTag[4]) ?? rootId)
       : rootId;
   const root = useNote(rootId && rootId !== focus?.id ? rootId : null, rootRef ?? undefined);
   const rootEvent = rootId === focus?.id ? (focus ?? null) : (root ?? null);

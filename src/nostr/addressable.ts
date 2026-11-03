@@ -3,13 +3,16 @@
 import { NDKSubscriptionCacheUsage, nip19, type NDKEvent, type NDKFilter } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo, useState } from "react";
 
+import { safeNaddr } from "@/lib/nip19Safe";
+
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 
 export const coordOf = (e: NDKEvent) => `${e.kind}:${e.pubkey}:${e.tagValue("d") ?? ""}`;
 
+/** naddr（他人が書いた d が長すぎるなどで作れなければ ""。描いている途中で投げないように） */
 export function naddrOf(e: NDKEvent): string {
-  return nip19.naddrEncode({ kind: e.kind ?? 0, pubkey: e.pubkey, identifier: e.tagValue("d") ?? "" });
+  return safeNaddr(e.kind ?? 0, e.pubkey, e.tagValue("d") ?? "") ?? "";
 }
 
 /** naddr を座標の条件にする（kind を限るときは kinds に） */

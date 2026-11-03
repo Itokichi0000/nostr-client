@@ -1,4 +1,5 @@
-import { NDKEvent, NDKKind, getReplyTag, nip19 } from "@nostr-dev-kit/ndk";
+import { NDKEvent, NDKKind, getReplyTag } from "@nostr-dev-kit/ndk";
+import { isHex64, safeNevent } from "@/lib/nip19Safe";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -749,11 +750,13 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
   }, [repost]);
   // 中身が入っていなければ e タグから取りに行く（リレーの手がかりと作者があれば使う）
   const eTag = repost.tags.find((t) => t[0] === "e" && t[1]);
-  const targetRef = eTag
-    ? eTag[2] || eTag[4]
-      ? nip19.neventEncode({ id: eTag[1], relays: eTag[2] ? [eTag[2]] : [], author: eTag[4] || repost.tagValue("p") })
-      : eTag[1]
-    : undefined;
+  // 他人が書いたタグなので、16 進数でない id・長すぎる手がかりでも投げないように作る（lib/nip19Safe.ts）
+  const targetRef =
+    eTag && isHex64(eTag[1])
+      ? eTag[2] || eTag[4]
+        ? (safeNevent(eTag[1], [eTag[2]], eTag[4] || repost.tagValue("p")) ?? eTag[1])
+        : eTag[1]
+      : undefined;
   const fetched = useFetchEvent(embedded || !targetRef ? false : targetRef);
   const inner = embedded ?? fetched;
   const me = useAccount((s) => s.pubkey);

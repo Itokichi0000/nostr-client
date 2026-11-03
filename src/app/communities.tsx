@@ -1,5 +1,4 @@
 // コミュニティ（NIP-72）の一覧：参加しているもの・フォローの人が作った／参加しているもの・最近のもの
-import { nip19 } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -13,12 +12,12 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
+import { safeNaddr } from "@/lib/nip19Safe";
 import { useCanSign } from "@/nostr/account";
 import { useCommunityDirectory, type Community } from "@/nostr/community";
 import { useJoinedCommunities } from "@/nostr/lists";
 
-export const communityPath = (c: { author: string; d: string }) =>
-  `/community/${nip19.naddrEncode({ kind: 34550, pubkey: c.author, identifier: c.d })}`;
+export const communityPath = (c: { author: string; d: string }) => `/community/${safeNaddr(34550, c.author, c.d) ?? ""}`;
 
 function CommunityRow({ c, joined }: { c: Community; joined: boolean }) {
   return (

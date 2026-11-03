@@ -230,7 +230,8 @@ function Bubble({
         }}
       >
         {info?.image && !say && isMediaUrl(info.image) ? (
-          <Image source={info.image} style={{ width: 30, height: 30, borderRadius: 3 }} contentFit="cover" transition={0} accessible={false} />
+          // 30 四方なので、元の大きさで読み込まない（iPhone は大きな写真をそのまま展開してメモリに置く。10-76 章）
+          <Image source={info.image} style={{ width: 30, height: 30, borderRadius: 3 }} contentFit="cover" transition={0} enforceEarlyResizing accessible={false} />
         ) : null}
         <View style={{ flexShrink: 1 }}>
           <Txt className={age === "old" ? "text-[11px]" : "text-[11.5px]"} numberOfLines={2} style={{ lineHeight: 15, color: INK }}>

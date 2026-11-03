@@ -70,10 +70,18 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
   // 広場を開いた時刻。これより前の反応では演出しない（数だけ足す）。購読を作り直すあいだに届いた反応を
   // 取りこぼさないよう、購読ごとの EOSE ではなく、開いた時刻で分ける
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
+  /**
+   * 前の購読が聞き終えた時刻（作り直し・ほかの画面から戻ったとき、そこから後だけを聞く）。
+   * 前は作り直すたびに、広場を開いてからの反応を全部受け取り直していた（いまの声に新しい投稿が来るたび、数秒おきに。
+   * 開いている時間が長いほど重くなった。2026-11-03）。新しく加わった投稿のそれまでの反応は、反応の数の問い合わせ
+   * （watchStats。広場が聞く投稿を渡している）が数える
+   */
+  const heardUntil = useRef(0);
 
   useEffect(() => {
     if (!active || !key) return;
     const ids = key.split(",");
+    const since = Math.max(openedAt, heardUntil.current) - 120;
     let sub: NDKSubscription | null = null;
     const onEvent = (event: NDKEvent) => {
       const map = postsRef.current;
@@ -113,7 +121,7 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
       }
     };
     sub = subscribeRole(
-      { kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap], "#e": ids, since: openedAt - 120 },
+      { kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap], "#e": ids, since },
       {
         closeOnEose: false,
         groupable: false,
@@ -125,6 +133,9 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
       },
       "general",
     );
-    return () => sub?.stop();
+    return () => {
+      sub?.stop();
+      heardUntil.current = Math.floor(Date.now() / 1000);
+    };
   }, [active, key, me, openedAt]);
 }

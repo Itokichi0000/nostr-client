@@ -122,6 +122,7 @@ function createNdk(): NDK {
     if (seen.size >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
   keepLiveTemporaryRelays(ndk);
+  guardFilters(ndk);
   lightRelayListFetch(ndk);
   batchOutboxRefresh(ndk);
   skipDeadOutboxRelays(ndk);
@@ -260,6 +261,53 @@ function coverAuthors(ndk: NDK, people: Set<string>, data: OutboxData) {
       relay.subscribe(sub, filters);
     }
   }
+}
+
+const isHexId = (v: unknown) => typeof v === "string" && /^[0-9a-f]{64}$/i.test(v);
+/** どのイベントにも当たらない条件（リレーはすぐ EOSE を返す） */
+const NO_MATCH: NDKFilter = { ids: ["0".repeat(64)], limit: 1 };
+
+/**
+ * 購読の条件から、NDK が受け付けない値を落とす（ids・authors・#e・#p の 64 桁の 16 進数でないもの、0〜65535 でない kind、文字でないタグの値）。
+ * 値があったのに全部落ちた条件は、何にも当たらない条件にする（NDK の "fix" のように条件ごと消すと、何でも読む条件になる）
+ */
+export function cleanFilters(filters: NDKFilter[]): NDKFilter[] {
+  const out: NDKFilter[] = [];
+  for (const f of filters) {
+    const next: Record<string, unknown> = { ...f };
+    let empty = false;
+    for (const [key, value] of Object.entries(f)) {
+      if (!Array.isArray(value)) continue;
+      let kept: unknown[];
+      const list = value as unknown[];
+      if (key === "ids" || key === "authors" || key === "#e" || key === "#p") kept = list.filter(isHexId);
+      else if (key === "kinds") kept = list.filter((k) => typeof k === "number" && Number.isInteger(k) && k >= 0 && k <= 65535);
+      else if (key.startsWith("#") && key.length === 2) kept = list.filter((v) => typeof v === "string");
+      else continue;
+      if (value.length > 0 && kept.length === 0) empty = true;
+      next[key] = kept;
+    }
+    if (!empty) out.push(next as NDKFilter);
+  }
+  return out.length > 0 ? out : [NO_MATCH];
+}
+
+/**
+ * NDK は購読の条件に受け付けない値があると、購読を作るところで投げる（filterValidationMode "validate"）。
+ * 他人が書いたタグ（返信の root の e タグ・リポストの e タグ・p タグなど）がそのまま条件に入ると、描いている途中・effect の中で
+ * 投げてアプリ全体がエラーの画面になり、タイマーの中ではまとめて読んでいたプロフィールなどが、そのあいだずっと読めなくなっていた
+ * （2026-11-03 の点検）。投げたときだけ、受け付けない値を落として作り直す（ふだんは何もしない）
+ */
+function guardFilters(ndk: NDK) {
+  const original = ndk.subscribe.bind(ndk);
+  ndk.subscribe = ((filters: NDKFilter | NDKFilter[], ...rest: unknown[]) => {
+    try {
+      return original(filters, ...(rest as [never]));
+    } catch (e) {
+      if (!String((e as Error)?.message ?? e).startsWith("Invalid filter")) throw e;
+      return original(cleanFilters(Array.isArray(filters) ? filters : [filters]), ...(rest as [never]));
+    }
+  }) as typeof ndk.subscribe;
 }
 
 /** NDK がフォローの人のリレー一覧を探すときの購読の名前（getRelayListForUsers） */
