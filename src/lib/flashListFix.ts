@@ -64,7 +64,9 @@ if (typeof sized.updateLayoutParams === "function" && typeof sized.modifyChildre
   };
   const modifyChildrenLayout = sized.modifyChildrenLayout;
   sized.modifyChildrenLayout = function (this: Sized, layoutInfo, dataLength) {
-    if (this.__zeroWindow) return false;
+    // 行の数（一覧が減った・増えた）は覚え直す。0 と測った行の大きさだけを捨てる
+    // （行の数まで覚え直さないと、隠れているあいだに一覧が減ったとき、もうない行の keyExtractor を呼んで落ちる。10-42 章）
+    if (this.__zeroWindow) return modifyChildrenLayout.call(this, [], dataLength);
     return modifyChildrenLayout.call(this, layoutInfo, dataLength);
   };
 }

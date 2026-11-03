@@ -361,6 +361,14 @@ check("一覧（FlashList）が隠れているあいだに高さ 0 と測って�
   m.recomputeEngagedIndices();
   const after = m.getEngagedIndices().toArray().length;
   assert.ok(after < 40, `高さ 0 を覚えて、${after} 行を描く対象にした（全部で 120 行）`);
+  // 隠れているあいだに一覧が減っても（ミュート・通知の入れ替え）、もうない行を描く対象にしない（10-42 章の reading 'key'）
+  const fewer = data.slice(0, 3);
+  m.updateProps({ data: fewer, renderItem: () => null, keyExtractor: (x) => x.id });
+  m.processDataUpdate();
+  const stale = m.getEngagedIndices().toArray().filter((i) => i >= fewer.length);
+  assert.strictEqual(stale.length, 0, `隠れているあいだに減った一覧で、もうない行（${stale.slice(0, 5).join("・")}）を描く対象にした`);
+  m.updateProps({ data, renderItem: () => null, keyExtractor: (x) => x.id });
+  m.processDataUpdate();
   // 見えるようになって測り直したら、いつもどおり
   m.updateLayoutParams({ width: 390, height: 800 }, 0);
   measure(100);
