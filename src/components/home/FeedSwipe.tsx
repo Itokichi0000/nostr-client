@@ -4,11 +4,11 @@
 // （引き取るのは bubble のときだけ。中の横の ScrollView が先にすべる）。画面の左右の端から始めたものは引き取らない
 // （Android の端からの「戻る」と重ねない）。パソコン（マウス）では文字を選ぶ動きとぶつかるので、触る画面のときだけ
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, PanResponder, Platform, useWindowDimensions } from "react-native";
+import { Animated, Easing, PanResponder, Platform, useWindowDimensions } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { feedback } from "@/lib/feedback";
-import { SPRING } from "../motionTokens";
+import { ENTRANCE, SPRING } from "../motionTokens";
 
 /** となりのフィードへ移る距離 */
 export const SWITCH_AT = 72;
@@ -26,11 +26,14 @@ export function switchesFeed(dx: number, vx: number): boolean {
 
 export function FeedSwipe({
   enabled,
+  motionKey,
   onPrev,
   onNext,
   children,
 }: {
   enabled: boolean;
+  /** 選択中のフィード。タップ切替のときだけ、少し浮かびながら現れる */
+  motionKey?: string;
   /** 右へはらった（左のフィードへ）。なければ動かない */
   onPrev?: () => void;
   /** 左へはらった（右のフィードへ） */
@@ -41,6 +44,30 @@ export function FeedSwipe({
   const { width } = useWindowDimensions();
   // Animated の値は描き直しのたびに作り直さない
   const [x] = useState(() => new Animated.Value(0));
+  // タブをタップして切り替えたときは内容をふわっと出す。スワイプでは既存の横移動だけにして重ねない。
+  // 画面全体の Animated.Value 一つだけなので、FlashList の各行に仕事を増やさない。
+  const [arrival] = useState(() => new Animated.Value(1));
+  const prevMotionKey = useRef(motionKey);
+  const skipArrival = useRef(false);
+  useEffect(() => {
+    if (prevMotionKey.current === motionKey) return;
+    prevMotionKey.current = motionKey;
+    arrival.stopAnimation();
+    if (!motionKey || reduced || skipArrival.current) {
+      skipArrival.current = false;
+      arrival.setValue(1);
+      return;
+    }
+    arrival.setValue(0);
+    const animation = Animated.timing(arrival, {
+      toValue: 1,
+      duration: ENTRANCE.feedDurationMs,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: native,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [motionKey, reduced, arrival]);
   const armed = useRef(false);
   const latest = useRef({ onPrev, onNext, reduced, width });
   useEffect(() => {
@@ -81,6 +108,7 @@ export function FeedSwipe({
           const go = g.dx > 0 ? p : n;
           if (go && switchesFeed(g.dx, g.vx)) {
             if (!felt) feedback.snap();
+            skipArrival.current = true;
             go();
             // 新しいフィードは、はらった向きの反対側から少しすべって入る
             if (r) x.setValue(0);
@@ -102,9 +130,15 @@ export function FeedSwipe({
   );
 
   const on = enabled && touchScreen && (!!onPrev || !!onNext);
-  const opacity = x.interpolate({ inputRange: [-MAX_PULL, 0, MAX_PULL], outputRange: [0.6, 1, 0.6], extrapolate: "clamp" });
+  // フィードの更新で何度も再描画されても Animated の合成ノードを作り直さない。
+  const enterStyle = useMemo(() => {
+    const swipeOpacity = x.interpolate({ inputRange: [-MAX_PULL, 0, MAX_PULL], outputRange: [0.6, 1, 0.6], extrapolate: "clamp" });
+    const arrivalOpacity = arrival.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] });
+    const arrivalY = arrival.interpolate({ inputRange: [0, 1], outputRange: [ENTRANCE.feedOffsetY, 0] });
+    return { opacity: Animated.multiply(swipeOpacity, arrivalOpacity), transform: [{ translateX: x }, { translateY: arrivalY }] };
+  }, [x, arrival]);
   return (
-    <Animated.View style={{ flex: 1, opacity, transform: [{ translateX: x }] }} {...(on ? responder.panHandlers : {})}>
+    <Animated.View style={[{ flex: 1 }, enterStyle]} {...(on ? responder.panHandlers : {})}>
       {children}
     </Animated.View>
   );

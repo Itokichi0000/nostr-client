@@ -3,9 +3,11 @@
 import { router } from "expo-router";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { FadeEdge } from "@/components/FadeEdge";
+import { SPRING } from "@/components/motionTokens";
+import { SquishView, useSquish } from "@/components/pressFx";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
@@ -31,6 +33,43 @@ function iconOf(id: string): IconName {
   return "list";
 }
 
+/** タブの文字も指に合わせて少し沈む。押していない間は既存の軽量 Animated を使う */
+function FeedTabButton({
+  tab,
+  active,
+  onMeasure,
+  onSelect,
+  onLongPress,
+}: {
+  tab: FeedTab;
+  active: boolean;
+  onMeasure: (layout: { x: number; width: number }) => void;
+  onSelect: () => void;
+  onLongPress?: () => void;
+}) {
+  const squish = useSquish();
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      accessibilityLabel={tab.label}
+      onLayout={(e) => onMeasure({ x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width })}
+      onPress={onSelect}
+      onLongPress={onLongPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      className="h-[44px] justify-center px-[12px]"
+    >
+      <SquishView style={[{ flexDirection: "row", alignItems: "center", gap: 6 }, squish.style]}>
+        <Icon name={tab.icon ?? iconOf(tab.id)} size={16} tone={active ? "accent" : "sub"} weight={active ? 2.4 : 2} />
+        <Txt tone={active ? "accent" : "sub"} className="text-[13.5px] font-bold" numberOfLines={1}>
+          {tab.label}
+        </Txt>
+      </SquishView>
+    </Pressable>
+  );
+}
+
 /** タブの並び。homeFeeds が false のときは、ホームのフィードを足す ＋・長押しを出さない（ほかの画面で使うとき） */
 function FeedTabsView<T extends string>({
   tabs,
@@ -53,7 +92,7 @@ function FeedTabsView<T extends string>({
   useEffect(() => {
     const at = layouts.current.get(current);
     if (!at) return;
-    const go = (v: number) => (reduced || width.value === 0 ? v : withTiming(v, { duration: 200, easing: Easing.out(Easing.cubic) }));
+    const go = (v: number) => (reduced || width.value === 0 ? v : withSpring(v, SPRING.slide));
     left.value = go(at.x + 10);
     width.value = go(Math.max(12, at.width - 20));
   }, [current, measured, reduced, left, width]);
@@ -63,32 +102,22 @@ function FeedTabsView<T extends string>({
     <View className="border-b border-line">
       <FadeEdge>
         <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
-          {tabs.map((t) => {
-            const on = t.id === current;
-            return (
-              <Pressable
-                key={t.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={t.label}
-                onLayout={(e) => {
-                  layouts.current.set(t.id, { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width });
-                  setMeasured((n) => n + 1);
-                }}
-                onPress={() => {
-                  if (!on) feedback.tap();
-                  onSelect(t.id as T);
-                }}
-                onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
-                className="h-[44px] flex-row items-center gap-[6px] px-[12px]"
-              >
-                <Icon name={t.icon ?? iconOf(t.id)} size={16} tone={on ? "accent" : "sub"} weight={on ? 2.4 : 2} />
-                <Txt tone={on ? "accent" : "sub"} className="text-[13.5px] font-bold" numberOfLines={1}>
-                  {t.label}
-                </Txt>
-              </Pressable>
-            );
-          })}
+          {tabs.map((t) => (
+            <FeedTabButton
+              key={t.id}
+              tab={t}
+              active={t.id === current}
+              onMeasure={(layout) => {
+                layouts.current.set(t.id, layout);
+                setMeasured((n) => n + 1);
+              }}
+              onSelect={() => {
+                if (t.id !== current) feedback.tap();
+                onSelect(t.id as T);
+              }}
+              onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
+            />
+          ))}
           {homeFeeds ? (
             <Pressable
               accessibilityRole="button"

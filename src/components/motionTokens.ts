@@ -31,3 +31,14 @@ export const SPRING = {
   /** スイッチのつまみ */
   toggle: { damping: 16, stiffness: 340, mass: 0.6 },
 } as const;
+
+/**
+ * 一覧の到着とタブ切替の小さな演出。
+ * 初回に動かすのは先頭の少数行だけ。高速スクロール中の再生・無限スクロールの全行アニメーションは避ける。
+ */
+export const ENTRANCE = {
+  feedDurationMs: 240,
+  feedOffsetY: 10,
+  initialRows: 4,
+  initialWindowMs: 1000,
+} as const;
