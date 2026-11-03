@@ -50,6 +50,26 @@ function query(url, filter) {
   });
 }
 
+/** 開発用リレーに、開発用のメッセージ（CONFIG・STATS）を 1 つ送って返事を待つ */
+function devMessage(url, msg) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(url);
+    ws.onopen = () => ws.send(JSON.stringify(msg));
+    ws.onmessage = (m) => {
+      ws.close();
+      resolve(JSON.parse(String(m.data))[1]);
+    };
+  });
+}
+
+/** 開発用リレーを動かし、待ち受けを始めるまで待つ */
+async function startRelay(port) {
+  const relay = spawn(process.execPath, [relayScript], { cwd: root, env: { ...process.env, PORT: String(port) } });
+  procs.push(relay);
+  await new Promise((resolve) => relay.stdout.once("data", resolve));
+  return relay;
+}
+
 /** 署名アプリ（NIP-46）のまね。公式アカウントの鍵で sign_event に答える */
 function fakeBunker(url, officialSk) {
   const sk = generateSecretKey();
@@ -166,6 +186,73 @@ test("ラジオたいそう：公式をフォローして 2 日続けて朝に�
     assert.equal((await query(url, { kinds: [8], authors: [pk(official)] })).length, 1);
   } finally {
     bunker.close();
+    bot.kill();
+    relay.kill();
+  }
+});
+
+test("ラジオたいそう：リレーが 1 回に返す数に上限があっても参加者を全員読み、リレーが落ちて戻ったら購読し直して数え続ける", { skip: !canRun && "ルートで npm install が必要", timeout: 60000 }, async () => {
+  const port = 24000 + Math.floor(Math.random() * 1000);
+  let relay = await startRelay(port);
+  const url = `ws://localhost:${port}`;
+
+  const jstNow = new Date(Date.now() + 9 * 3600_000);
+  const morning = Date.UTC(jstNow.getUTCFullYear(), jstNow.getUTCMonth(), jstNow.getUTCDate(), 7 - 9);
+  const shift = morning - Date.now();
+  const nowSec = () => Math.floor((Date.now() + shift) / 1000);
+
+  const official = generateSecretKey();
+  const people = Array.from({ length: 12 }, () => generateSecretKey());
+  const real = Math.floor(Date.now() / 1000);
+  for (const [i, sk] of people.entries()) await publish(url, finalizeEvent({ kind: 3, created_at: real - 100 - i, tags: [["p", getPublicKey(official)]], content: "" }, sk));
+  // 公開リレーの上限（strfry は 500）のまね：1 回に 5 件まで
+  await devMessage(url, ["CONFIG", { maxLimit: 5 }]);
+
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), "taiso-e2e-"));
+  const logs = [];
+  const bot = spawn(process.execPath, [mainScript], {
+    env: {
+      ...process.env,
+      DATA_DIR: dataDir,
+      TAISO_OFFICIAL: getPublicKey(official),
+      TAISO_RELAYS: url,
+      TAISO_BUNKER: "",
+      TAISO_TEST: "1",
+      TAISO_TEST_SHIFT_MS: String(shift),
+      TAISO_TEST_CHECK_MS: "60000",
+      TAISO_TEST_WATCHDOG_MS: "1000",
+    },
+  });
+  procs.push(bot);
+  bot.stdout.on("data", (d) => logs.push(String(d)));
+  bot.stderr.on("data", (d) => logs.push(String(d)));
+  const waitLog = async (re, ms = 20000) => {
+    for (let t = 0; t < ms; t += 200) {
+      if (re.test(logs.join(""))) return;
+      await sleep(200);
+    }
+    throw new Error(`見張り番の記録に ${re} が出ない：\n${logs.join("")}`);
+  };
+
+  try {
+    // 5 件ずつ until でさかのぼって、12 人とも参加者になる（前は 1 回だけ読んで 5 人になっていた）
+    await waitLog(/参加 12 人/);
+
+    // リレーが落ちて戻る（中身は空になる）。NDK は購読を送り直さないので、見張り番が作り直す
+    const exited = new Promise((resolve) => relay.once("exit", resolve));
+    relay.kill();
+    await exited;
+    relay = await startRelay(port);
+    let open = 0;
+    for (let t = 0; t < 15000 && open === 0; t += 300) {
+      open = (await devMessage(url, ["STATS"])).subscriptions;
+      if (open === 0) await sleep(300);
+    }
+    assert.ok(open > 0, `戻ったリレーに購読を送り直していない：\n${logs.join("")}`);
+
+    await publish(url, finalizeEvent({ kind: 1, created_at: nowSec(), tags: [], content: "おはよう" }, people[3]));
+    await waitLog(new RegExp(`${getPublicKey(people[3]).slice(0, 8)}… の朝のハンコ`));
+  } finally {
     bot.kill();
     relay.kill();
   }

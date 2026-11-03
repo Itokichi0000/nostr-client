@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { awardTags, jstDay, morningDay, prevDay, streakOf, TaisoStore } from "../src/taiso.js";
+import { awardedIn, awardTags, followersOf, followsOf, hasProfile, jstDay, morningDay, prevDay, streakOf, TaisoStore, vouchersOf } from "../src/taiso.js";
 
 const PK = "a".repeat(64);
 const PK2 = "b".repeat(64);
@@ -59,4 +59,52 @@ test("贈りもの（kind 8）のタグ：a にバッジ、p に人（100 人ま
   const tags = awardTags(coord, many);
   assert.deepEqual(tags[0], ["a", coord]);
   assert.equal(tags.filter((t) => t[0] === "p").length, 100);
+});
+
+test("リレーが別の人のイベントを混ぜて返しても、公式のフォロー・参加者・プロフィール・信頼・贈った人を取り違えない", () => {
+  const OFFICIAL = "0".repeat(63) + "1";
+  const FRIEND = "f".repeat(64);
+  const SYBIL = "5".repeat(64);
+  const ATTACKER = "9".repeat(64);
+  const coord = `30009:${OFFICIAL}:noroshi-radio-taiso-10`;
+  let n = 0;
+  const ev = (kind, pubkey, tags, created_at = 1_700_000_000) => ({ id: (++n).toString(16).padStart(64, "0"), kind, pubkey, created_at, tags, content: "" });
+
+  // 公式のフォロー：公式が書いた kind 3 だけ。別の人の新しい kind 3 は使わない
+  const official3 = ev(3, OFFICIAL, [["p", FRIEND]]);
+  const fake3 = ev(3, ATTACKER, [["p", SYBIL]], 1_800_000_000);
+  assert.deepEqual([...followsOf([fake3, official3], OFFICIAL)], [FRIEND]);
+  assert.equal(followsOf([fake3], OFFICIAL), null);
+  // 同じ人の kind 3 は、いちばん新しいもの（同じ時刻なら id の小さいもの）
+  assert.deepEqual([...followsOf([official3, ev(3, OFFICIAL, [["p", SYBIL]], 1_700_000_100)], OFFICIAL)], [SYBIL]);
+
+  // 参加者：その人のいちばん新しい kind 3 に公式がいる人だけ（公式本人と、ほかの kind は入れない）
+  const followers = followersOf(
+    [ev(3, FRIEND, [["p", OFFICIAL]]), ev(3, SYBIL, [["p", ATTACKER]]), ev(1, ATTACKER, [["p", OFFICIAL]]), ev(3, OFFICIAL, [["p", OFFICIAL]])],
+    OFFICIAL,
+  );
+  assert.deepEqual(followers, [FRIEND]);
+
+  // プロフィール：その人が書いた kind 0 だけ
+  assert.equal(hasProfile([ev(0, ATTACKER, [])], FRIEND), false);
+  assert.equal(hasProfile([ev(1, FRIEND, [])], FRIEND), false);
+  assert.equal(hasProfile([ev(0, FRIEND, [])], FRIEND), true);
+
+  // 信頼：公式のフォローの人が書いた kind 3 だけ数える
+  const base = new Set([FRIEND]);
+  assert.deepEqual([...vouchersOf([ev(3, ATTACKER, [["p", SYBIL]]), ev(3, FRIEND, [["p", "a".repeat(64)]])], SYBIL, base)], []);
+  assert.deepEqual([...vouchersOf([ev(3, FRIEND, [["p", SYBIL]])], SYBIL, base)], [FRIEND]);
+
+  // 贈った人：公式が書いた、このバッジ（a タグ）の kind 8 だけ
+  const awarded = awardedIn(
+    [
+      ev(8, OFFICIAL, [["a", `30009:${OFFICIAL}:other-badge`], ["p", SYBIL]]),
+      ev(8, ATTACKER, [["a", coord], ["p", SYBIL]]),
+      ev(8, OFFICIAL, [["p", SYBIL]]),
+      ev(8, OFFICIAL, [["a", coord], ["p", FRIEND], ["p", "not-a-key"]]),
+    ],
+    OFFICIAL,
+    coord,
+  );
+  assert.deepEqual(awarded, [FRIEND]);
 });

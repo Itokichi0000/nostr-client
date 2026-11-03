@@ -191,6 +191,8 @@ async function storingRelay(port) {
   const { WebSocketServer } = await import(new URL("../../node_modules/ws/wrapper.mjs", import.meta.url).href);
   const wss = new WebSocketServer({ port });
   const stored = [];
+  /** 受け取った REQ の条件（どの公開鍵を聞かれたかを見る） */
+  wss.reqs = [];
   const clients = new Set();
   const match = (f, e) =>
     (!f.kinds || f.kinds.includes(e.kind)) &&
@@ -206,6 +208,7 @@ async function storingRelay(port) {
       const [type, a, ...rest] = JSON.parse(String(raw));
       if (type === "REQ") {
         subs.set(a, rest);
+        wss.reqs.push(rest);
         for (const e of stored) if (rest.some((f) => match(f, e))) ws.send(JSON.stringify(["EVENT", a, e]));
         ws.send(JSON.stringify(["EOSE", a]));
       } else if (type === "EVENT") {
@@ -262,6 +265,99 @@ test("署名だけを壊した写しが先に届いても、あとから届い�
     assert.equal(sent.length, 1);
     assert.equal(sent[0].body, "ほんもの");
     assert.match(sent[0].title, /ふぁん/);
+  } finally {
+    watcher.stop();
+    relay.close();
+  }
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** リレーに 1 つ送って、返事（OK）を待つ */
+const publishTo = (url, event) =>
+  new Promise((resolve) => {
+    const ws = new WebSocket(url);
+    ws.onopen = () => ws.send(JSON.stringify(["EVENT", event]));
+    ws.onmessage = () => {
+      ws.close();
+      resolve();
+    };
+  });
+
+test("登録で足されたリレーには、そのリレーを登録した人の公開鍵だけを聞く（ほかの登録者の公開鍵を知らせない）", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const r = Math.floor(Math.random() * 500);
+  const shared = await storingRelay(21000 + r);
+  const theirs = await storingRelay(21500 + r);
+  const sharedUrl = `ws://localhost:${21000 + r}`;
+  const theirsUrl = `ws://localhost:${21500 + r}`;
+  const x = getPublicKey(generateSecretKey());
+  const y = getPublicKey(generateSecretKey());
+  const fan = generateSecretKey();
+  const store = new Store(null);
+  store.upsert("ExponentPushToken[x]", { pubkey: x, relays: [], types: {} });
+  // y は自分のリレーを足して登録した（そのリレーの持ち主に、x が登録していることを知らせてはいけない）
+  store.upsert("ExponentPushToken[y]", { pubkey: y, relays: [theirsUrl], types: {} });
+  const sent = [];
+  const watcher = new Watcher({ store, defaultRelays: [sharedUrl], send: async (tokens, m) => sent.push({ tokens, m }), log: () => {} });
+  const asked = (relay) => [...new Set(relay.reqs.flat().flatMap((f) => f["#p"] ?? []))].sort();
+  try {
+    await watcher.refresh();
+    for (let i = 0; i < 50 && (shared.reqs.length === 0 || theirs.reqs.length === 0); i++) await sleep(100);
+    assert.deepEqual(asked(theirs), [y], "足されたリレーに、ほかの登録者の公開鍵まで聞いた");
+    assert.deepEqual(asked(shared), [x, y].sort(), "サーバーの決めたリレーには全員を聞く");
+
+    // y 宛ては y が足したリレーから届く。x 宛てのものは、そのリレーでは聞いていないので届かない
+    const now = Math.floor(Date.now() / 1000);
+    await publishTo(theirsUrl, finalizeEvent({ kind: 1, created_at: now, tags: [["p", x]], content: "x さんへ" }, fan));
+    await publishTo(theirsUrl, finalizeEvent({ kind: 1, created_at: now + 1, tags: [["p", y]], content: "y さんへ" }, fan));
+    for (let i = 0; i < 50 && sent.length === 0; i++) await sleep(100);
+    await sleep(300);
+    assert.deepEqual(
+      sent.map((s) => [s.tokens, s.m.body]),
+      [[["ExponentPushToken[y]"], "y さんへ"]],
+    );
+
+    // つなぎ直したリレーだけ、購読を作り直す（ほかのリレーの購読はそのまま）
+    const before = { shared: shared.reqs.length, theirs: theirs.reqs.length };
+    const key = [...watcher.relayPubkeys.keys()].find((u) => u.includes(`:${21500 + r}`));
+    watcher.subscribe(new Set([key]));
+    for (let i = 0; i < 30 && theirs.reqs.length === before.theirs; i++) await sleep(100);
+    assert.equal(theirs.reqs.length, before.theirs + 1);
+    assert.deepEqual(theirs.reqs.at(-1)[0]["#p"], [y]);
+    assert.equal(shared.reqs.length, before.shared);
+  } finally {
+    watcher.stop();
+    shared.close();
+    theirs.close();
+  }
+});
+
+test("今より 10 分以上先の時刻のイベントは通知しない（送ったものの覚え書きがあふれたあとに流し直されても、また通知にならないように）", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const port = 22000 + Math.floor(Math.random() * 1000);
+  const relay = await storingRelay(port);
+  const url = `ws://localhost:${port}`;
+  const me = getPublicKey(generateSecretKey());
+  const fan = generateSecretKey();
+  const sent = [];
+  const watcher = new Watcher({
+    store: new Store(null),
+    defaultRelays: [url],
+    send: async () => {},
+    fixed: [{ name: "ntfy", pubkey: me, relays: [], types: ["mention"], deliver: async (m) => sent.push(m) }],
+    log: () => {},
+  });
+  try {
+    await watcher.refresh();
+    await sleep(500);
+    const now = Math.floor(Date.now() / 1000);
+    await publishTo(url, finalizeEvent({ kind: 1, created_at: now + 3600, tags: [["p", me]], content: "1 時間先" }, fan));
+    await publishTo(url, finalizeEvent({ kind: 1, created_at: now + 120, tags: [["p", me]], content: "時計が少し進んだ人" }, fan));
+    for (let i = 0; i < 50 && sent.length === 0; i++) await sleep(100);
+    await sleep(500);
+    assert.deepEqual(
+      sent.map((m) => m.body),
+      ["時計が少し進んだ人"],
+    );
   } finally {
     watcher.stop();
     relay.close();

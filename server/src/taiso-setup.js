@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import NDK, { NDKEvent } from "@nostr-dev-kit/ndk";
 
-import { connectBunker } from "./bunker.js";
+import { connectBunker, signChecked } from "./bunker.js";
 import { toHexPubkey } from "./ntfy.js";
 import { badgeCoord } from "./taiso.js";
 import { VERIFY_ALL } from "./watcher.js";
@@ -48,7 +48,7 @@ async function upload(signer, ndk) {
       ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
     ],
   });
-  await auth.sign(signer);
+  await signChecked(auth, signer, official);
   const res = await fetch(`${BLOSSOM}/upload`, {
     method: "PUT",
     headers: { Authorization: `Nostr ${Buffer.from(JSON.stringify(auth.rawEvent())).toString("base64")}`, "Content-Type": "image/png" },
@@ -81,7 +81,8 @@ async function main() {
       ["thumb", image, "512x512"],
     ],
   });
-  await def.sign(signer);
+  // 公式アカウントの鍵で署名されたかを確かめてから出す（bunker.js）
+  await signChecked(def, signer, official);
   await def.publish();
   console.log(`[taiso:setup] 皆勤賞のバッジを作りました：${badgeCoord(official, BADGE_D)}`);
   console.log(`[taiso:setup] 絵：${image}`);
