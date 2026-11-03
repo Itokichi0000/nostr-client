@@ -1754,11 +1754,13 @@ export async function reactDm(conv: string, target: DmMessage, emoji: string, em
 /** 予約しておく DM。封筒は作って署名まで済ませてある（送るときに署名アプリ・Touch ID を待たない） */
 export type PreparedDm = { message: DmMessage; wraps: { to: string; event: NostrEvent }[] };
 
-/** at（unix 秒）に送る DM を、いま包んでおく。中身の時刻は at になる */
-export async function prepareScheduledDm(conv: string, text: string, at: number, extraTags: string[][] = [], extra: DmExtra = {}): Promise<PreparedDm> {
-  const owner = useDmStore.getState().owner;
+/** at（unix 秒）に送る DM を、いま包んでおく。中身の時刻は at になる。owner は予約するアカウント */
+export async function prepareScheduledDm(owner: string, conv: string, text: string, at: number, extraTags: string[][] = [], extra: DmExtra = {}): Promise<PreparedDm> {
   const signer = ndk.signer;
-  if (!owner || !signer) throw new Error("署名方式でログインすると使えます");
+  if (!useDmStore.getState().owner || !signer) throw new Error("署名方式でログインすると使えます");
+  // 予約するアカウントと、いまの署名者・読み込んでいる DM のアカウントが同じときだけ封をする（deliver と同じ。
+  // 切り替えの途中に、前のアカウントの会話を別の鍵で封をして、予約の一覧には前のアカウントのものとして置かないように）
+  if (useDmStore.getState().owner !== owner || (await withSignerTimeout(signer.user())).pubkey !== owner) throw new AccountChangedError();
   await assertNip44(signer);
   const members = membersOf(conv);
   if (members.length === 0) throw new Error("宛先がわかりません");

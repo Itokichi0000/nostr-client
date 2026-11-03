@@ -2,7 +2,7 @@
 // 落ちないよう、使うときに読み込む。認可のイベント（kind 24242）の署名は NDK に任せ、ハッシュは @noble/hashes を使う
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKEvent, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
 import { desktop } from "@/lib/desktop";
@@ -208,14 +208,21 @@ async function cropOnWeb(media: PickedMedia, aspect: number, maxWidth: number): 
 
 /**
  * Blossom サーバーへ 1 つ送る。返ってきた URL と、imeta タグに使う情報を返す。
- * crop：Web 版で、真ん中を縦横の比（幅 / 高さ）で切り取ってから送る（maxWidth まで縮める）
+ * crop：Web 版で、真ん中を縦横の比（幅 / 高さ）で切り取ってから送る（maxWidth まで縮める）。
+ * signer：認可（kind 24242）に署名するアカウント（ほかのアカウントで投稿するときは、そのアカウント。既定は使用中のアカウント。
+ * サーバーには、だれが置いたかが残り、一覧（/list）で見られることもあるので、投稿するアカウントとそろえる）
  */
-export async function uploadMedia(media: PickedMedia, server: string, crop?: { aspect: number; maxWidth: number }): Promise<UploadedMedia> {
+export async function uploadMedia(
+  media: PickedMedia,
+  server: string,
+  crop?: { aspect: number; maxWidth: number },
+  signer?: NDKSigner,
+): Promise<UploadedMedia> {
   const cut = crop ? await cropOnWeb(media, crop.aspect, crop.maxWidth).catch(() => null) : null;
-  if (cut) return uploadBytes(cut.bytes, cut.mime, server, cut);
+  if (cut) return uploadBytes(cut.bytes, cut.mime, server, cut, undefined, signer);
   const small = await shrinkOnWeb(media).catch(() => null);
-  if (small) return uploadBytes(small.bytes, small.mime, server, small);
-  return uploadBytes(await readBytes(media), media.mime, server, media);
+  if (small) return uploadBytes(small.bytes, small.mime, server, small, undefined, signer);
+  return uploadBytes(await readBytes(media), media.mime, server, media, undefined, signer);
 }
 
 /**
@@ -355,9 +362,9 @@ export function bytesToDataUri(bytes: Uint8Array, mime: string): string {
 /** 1 つのサーバーへの送信を待つ上限 */
 const UPLOAD_TIMEOUT_MS = 120_000;
 
-/** Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す */
-async function signUploadAuth(hash: string): Promise<string> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+/** Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す。signer の既定は使用中のアカウント */
+async function signUploadAuth(hash: string, signer: NDKSigner | undefined = ndk.signer): Promise<string> {
+  if (!signer) throw new Error("署名方式でログインすると使えます");
   const auth = new NDKEvent(ndk, {
     kind: 24242,
     content: "Upload media",
@@ -368,7 +375,7 @@ async function signUploadAuth(hash: string): Promise<string> {
       ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
     ],
   });
-  await withSignerTimeout(auth.sign());
+  await withSignerTimeout(auth.sign(signer));
   return utf8ToBase64(JSON.stringify(auth.rawEvent()));
 }
 
@@ -405,10 +412,11 @@ async function uploadBytes(
   server: string,
   dims: { width?: number; height?: number },
   signed?: { auth: string; hash: string },
+  signer?: NDKSigner,
 ): Promise<UploadedMedia> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!signed && !(signer ?? ndk.signer)) throw new Error("署名方式でログインすると使えます");
   const hash = signed?.hash ?? bytesToHex(sha256(bytes));
-  const auth = signed?.auth ?? (await signUploadAuth(hash));
+  const auth = signed?.auth ?? (await signUploadAuth(hash, signer ?? ndk.signer));
   const base = stripTrailingSlashes(server);
   const host = base.replace(/^https?:\/\//, "");
   const res = await putBlob(base, auth, mime, hash, bytes);

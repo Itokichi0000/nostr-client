@@ -1,6 +1,7 @@
 // 投稿画面の添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で Blossom に置く。
 // 本文には URL を入れず（長い URL が文に混ざらないように）、送るときに本文の最後へ足す。
 // 外す・置けなかったものを置き直す・画像の説明（alt、NIP-92）を付ける
+import type { NDKSigner } from "@nostr-dev-kit/ndk";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, View } from "react-native";
@@ -31,19 +32,33 @@ export const MAX_ATTACHMENTS = 8;
 
 let seq = 0;
 
-export function useAttachments(server: string, initial: UploadedMedia[] = []) {
+/**
+ * signer：置くときに認可（kind 24242）へ署名するアカウント（投稿画面で選んだアカウント）。
+ * サーバーには、だれが置いたかが残るので、ほかのアカウントで投稿するときに使用中のアカウントで置かない
+ */
+export function useAttachments(server: string, initial: UploadedMedia[] = [], signer?: () => NDKSigner | undefined) {
   const [items, setItems] = useState<Attachment[]>(() =>
     initial.map((up) => ({ key: `a${++seq}`, preview: up.url, mime: up.mime, status: "done" as const, up, alt: up.alt })),
   );
   const serverRef = useRef(server);
+  const signerRef = useRef(signer);
   useEffect(() => {
     serverRef.current = server;
-  }, [server]);
+    signerRef.current = signer;
+  }, [server, signer]);
   const patch = (key: string, p: Partial<Attachment>) => setItems((list) => list.map((a) => (a.key === key ? { ...a, ...p } : a)));
 
   const upload = useCallback((key: string, picked: PickedMedia) => {
+    // 選んだアカウントの署名者がない（ログアウトした）ときは、使用中のアカウントで代わりに置かない
+    const choose = signerRef.current;
+    const chosen = choose?.();
+    if (choose && !chosen) {
+      feedback.error();
+      patch(key, { status: "failed", error: "このアカウントでは署名できません。投稿するアカウントを選び直してください" });
+      return;
+    }
     patch(key, { status: "uploading", error: undefined });
-    uploadMedia(picked, serverRef.current)
+    uploadMedia(picked, serverRef.current, undefined, chosen)
       .then((up) => {
         patch(key, { status: "done", up });
         feedback.tap();

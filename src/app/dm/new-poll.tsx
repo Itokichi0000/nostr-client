@@ -12,6 +12,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { sendPoll } from "@/nostr/dm/chatActions";
 import { MAX_POLL_OPTIONS } from "@/nostr/dm/extras";
 import { isGroupKey } from "@/nostr/dm/wrap";
@@ -30,6 +31,8 @@ export default function NewPollScreen() {
       toast(question.trim() ? "選択肢を 2 つ以上入れてください" : "質問を入れてください", "error");
       return;
     }
+    // 秘密鍵（nsec1…）が入っていたら送らない（DM のメッセージと同じ）
+    if (stopIfSecret(question, ...filled)) return;
     setBusy(true);
     feedback.send();
     try {

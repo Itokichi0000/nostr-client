@@ -17,6 +17,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { npubOf } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useSignerMode } from "@/nostr/account";
 import { useForgetAndLogout } from "@/nostr/forgetAccount";
 import { MAX_REASON, requestVanish } from "@/nostr/vanish";
@@ -92,6 +93,8 @@ export default function VanishScreen() {
   // 2 段目の確認：最後にもう一度だけ
   const confirm = () => {
     if (readonly) return explainReadonly();
+    // やめるわけは公開される（秘密鍵が入っていたら送らない）
+    if (stopIfSecret(reason)) return;
     if (!understood) {
       feedback.error();
       setProblem("上の「取り消せないことがわかりました」に印を付けてください");

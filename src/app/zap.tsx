@@ -23,6 +23,7 @@ import { goBack } from "@/lib/nav";
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { usePrefs } from "@/lib/prefs";
 import { markReacted, markZapped } from "@/lib/reactionFx";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { verified } from "@/nostr/sigQueue";
@@ -155,6 +156,8 @@ export default function ZapSheet() {
   const makeInvoices = async () => {
     if (!recipient || sending) return;
     if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
+    // ひとことは Zap のリクエスト（kind 9734）に入り、相手のサーバーと受領（kind 9735）で公開される
+    if (stopIfSecret(comment)) return;
     setStep("invoice");
     feedback.press();
     try {
@@ -181,6 +184,7 @@ export default function ZapSheet() {
     if (wallet.status === "loading") return toast("ウォレットに接続中です。少し待ってください", "error");
     // ウォレットをつないでいなければ、請求書を受け取ってウォレットのアプリで払う
     if (!walletReady) return makeInvoices();
+    if (stopIfSecret(comment)) return;
     setStep("invoice");
     feedback.press();
     try {

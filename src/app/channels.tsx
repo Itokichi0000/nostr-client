@@ -15,6 +15,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { createChannel, localJoined, useChannelDirectory, useMyChannels, useWatchMyChannels, type Channel, type ChannelMode } from "@/nostr/channels28";
 
@@ -73,7 +74,15 @@ function CreateForm({ onDone }: { onDone: () => void }) {
   return (
     <View className="gap-[8px] rounded-[18px] bg-soft p-[12px]">
       <Txt className="text-[13px] font-bold">新しいチャンネル</Txt>
-      <TextField value={name} onChangeText={setName} placeholder="チャンネルの名前" accessibilityLabel="チャンネルの名前" maxLength={60} />
+      <TextField
+        value={name}
+        // 字数で切る前に秘密鍵を見る（入力欄の maxLength で切られると、秘密鍵の形でなくなり見つけられない）
+        onChangeText={(t) => {
+          if (!stopIfSecret(t)) setName([...t].slice(0, 60).join(""));
+        }}
+        placeholder="チャンネルの名前"
+        accessibilityLabel="チャンネルの名前"
+      />
       <TextField value={about} onChangeText={setAbout} placeholder="どんな話をするところか（なくてもよい）" accessibilityLabel="チャンネルの説明" maxLength={400} />
       <Txt tone="sub" className="text-[11.5px] leading-[17px]">
         チャンネルは公開です。だれでも読めて、書けます
@@ -86,6 +95,8 @@ function CreateForm({ onDone }: { onDone: () => void }) {
           label={busy ? "作っています…" : "作る"}
           disabled={busy}
           onPress={async () => {
+            // 名前・説明は公開される。秘密鍵が入っていたら作らない
+            if (stopIfSecret(name, about)) return;
             setBusy(true);
             try {
               const ch = await createChannel(name, about);

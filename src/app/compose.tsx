@@ -40,6 +40,7 @@ import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import {
+  draftVisibleTo,
   getDraft,
   newDraftId,
   removeDraft,
@@ -281,7 +282,12 @@ export default function ComposeScreen() {
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
   const signingAccounts = useAccounts().filter((a) => a.mode !== "readonly");
   const signers = useNDKSessionSigners();
-  const [asPubkey, setAsPubkey] = useState(me);
+  // 下書きから開いたときは、その下書きを書いたアカウントで続ける（ほかのアカウントで書いていた下書き。下書きはアカウントごと）
+  const [asPubkey, setAsPubkey] = useState(() => {
+    if (!params.draft || getDraft(params.draft, me)) return me;
+    const owner = useDrafts.getState().drafts.find((d) => d.id === params.draft && !!d.owner && signingAccounts.some((a) => a.pubkey === d.owner))?.owner;
+    return owner ?? me;
+  });
   const author =
     signingAccounts.find((a) => a.pubkey === asPubkey) ??
     signingAccounts.find((a) => a.pubkey === me);
@@ -318,10 +324,10 @@ export default function ComposeScreen() {
             : newDraftId(),
   );
   const [draft] = useState(
-    () => getDraft(key) ?? { text: "", mentions: [] as [string, string][], media: undefined },
+    () => getDraft(key, authorPubkey) ?? { text: "", mentions: [] as [string, string][], media: undefined },
   );
   const draftCount = useDrafts(
-    (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key).length,
+    (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key && draftVisibleTo(d, authorPubkey)).length,
   );
   // 予約した投稿・DM の数（一覧はここから開く。メニューには置いていない）
   const scheduledCount = useSchedule((s) => s.items.filter((i) => i.owner === me).length);
@@ -373,7 +379,8 @@ export default function ComposeScreen() {
   const customEmojis = useMyLists((st) => st.emojis);
   // 添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で置く。本文には URL を入れない
   const mediaServer = usePrefs((st) => st.mediaServer);
-  const att = useAttachments(mediaServer, draft.media ?? []);
+  // 置くときの認可（Blossom の kind 24242）には、投稿するアカウントで署名する（サーバーに、だれが置いたかが残るため）
+  const att = useAttachments(mediaServer, draft.media ?? [], () => (other ? signers.get(authorPubkey!) : ndk.signer));
   const uploading = att.uploading;
   const media = att.done;
   const dropping = useWebFileDrop(att.add);
@@ -447,8 +454,12 @@ export default function ComposeScreen() {
     [params.reply, params.quote, params.community],
   );
   const latestMedia = useRef(media);
+  // 下書きは投稿するアカウントのもの（アカウントを変えたら、変えた先のアカウントの下書きにする）
+  const draftOwner = authorPubkey ?? undefined;
+  const latestOwner = useRef(draftOwner);
   useEffect(() => {
     latestMedia.current = media;
+    latestOwner.current = draftOwner;
   });
   useEffect(() => {
     latest.current = text;
@@ -456,6 +467,7 @@ export default function ComposeScreen() {
       if (!sent.current)
         saveDraft({
           id: key,
+          owner: draftOwner,
           text,
           mentions: [...mentions.current],
           media: latestMedia.current,
@@ -463,7 +475,7 @@ export default function ComposeScreen() {
         });
     }, 400);
     return () => clearTimeout(id);
-  }, [text, key, draftMeta, media.length]);
+  }, [text, key, draftMeta, media.length, draftOwner]);
   // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
   useEffect(() => {
     const draftMentions = mentions.current;
@@ -471,6 +483,7 @@ export default function ComposeScreen() {
       if (!sent.current)
         saveDraft({
           id: key,
+          owner: latestOwner.current,
           text: latest.current,
           mentions: [...draftMentions],
           media: latestMedia.current,
@@ -577,6 +590,12 @@ export default function ComposeScreen() {
     // 書き手と署名者は押したときに決める（連投・予約の途中でアカウントを切り替えても、残りを別のアカウントで出さない）
     const signer = other ? signers.get(authorPubkey!) : ndk.signer;
     const author = authorPubkey ?? undefined;
+    // 選んだアカウントの署名者がない（ログアウトした）ときは、使用中のアカウントで代わりに署名・アップロードしない
+    if (other && !signer) {
+      feedback.error();
+      toast("このアカウントでは署名できません。投稿するアカウントを選び直してください", "error");
+      return;
+    }
     // 返信した相手は、次から @ の候補で先に出す
     if (replyTo) rememberMentioned(authorPubkey, [replyTo.pubkey]);
     setBusy(true);
@@ -596,7 +615,7 @@ export default function ComposeScreen() {
       const emojiDone = new Set<string>();
       for (const st of STAMPS) {
         if (!content.includes(`:${st.shortcode}:`)) continue;
-        tags.push(["emoji", st.shortcode, await ensureStampUrl(st)]);
+        tags.push(["emoji", st.shortcode, await ensureStampUrl(st, signer)]);
         emojiDone.add(st.shortcode);
       }
       for (const e of customEmojis) {
@@ -664,7 +683,7 @@ export default function ComposeScreen() {
         }
         scheduleNotes(authorPubkey!, events, sendAt, content);
         sent.current = true;
-        removeDraft(key);
+        removeDraft(key, author);
         feedback.sent();
         toast(`${as}${formatSendTime(sendAt)} に上げます`);
         leave();
@@ -677,7 +696,7 @@ export default function ComposeScreen() {
         setDeliveryDone(false);
         await publishEdit(rewriteOf, content, tags, setDelivery);
         sent.current = true;
-        removeDraft(key);
+        removeDraft(key, author);
         setDeliveryDone(true);
         feedback.sent();
         await new Promise((r) => setTimeout(r, 550));
@@ -691,7 +710,7 @@ export default function ComposeScreen() {
         const event = await signNote(content, replyTo ?? undefined, tags, signer, undefined, kind, { skipP, author });
         const signedMs = Date.now() - pressedAt;
         // 上がるまでは下書きを残す（取り消したら、そこから開き直せる）
-        saveDraft({ id: key, text, mentions: [...mentions.current], media, ...draftMeta });
+        saveDraft({ id: key, owner: author, text, mentions: [...mentions.current], media, ...draftMeta });
         sent.current = true;
         const what = pollOn ? "投票" : isReply ? "返信" : "のろし";
         sendWithUndo(event, {
@@ -699,6 +718,7 @@ export default function ComposeScreen() {
           waiting: `${as}${what}を上げます…`,
           done: pollOn ? `${as}投票を上げました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`,
           draftKey: key,
+          draftOwner: author,
           reopen: { draft: key, ...draftMeta },
         });
         noteComposeTime({ at: pressedAt, signedMs, leaveMs: Date.now() - pressedAt });
@@ -716,7 +736,7 @@ export default function ComposeScreen() {
         prev = await publishNote(part, prev, own, setDelivery, signer, kind, { skipP, author });
       }
       sent.current = true;
-      removeDraft(key);
+      removeDraft(key, author);
       setDeliveryDone(true);
       feedback.sent();
       // 書き直し：新しい投稿が上がったら、元の投稿を消す
@@ -783,7 +803,14 @@ export default function ComposeScreen() {
       ],
     });
 
-  const chooseAuthor = () =>
+  const chooseAuthor = () => {
+    // 写真・動画は、選んだときのアカウントでサーバーに置いてある（サーバーに、だれが置いたかが残る）。
+    // 付けたままアカウントを変えると、2 つのアカウントのつながりが知られるので、外してから変えてもらう
+    if (att.items.length > 0) {
+      feedback.error();
+      toast("写真・動画を付けているあいだは、投稿するアカウントを変えられません。外してから変えてください", "error");
+      return;
+    }
     openSheet({
       title: "投稿するアカウント",
       items: signingAccounts.map((a) => ({
@@ -792,9 +819,15 @@ export default function ComposeScreen() {
           a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
         tone: a.pubkey === authorPubkey ? ("accent" as const) : undefined,
         hint: `${SIGNER_LABEL[a.mode]}${a.pubkey === me ? "・使用中" : ""}`,
-        onPress: () => setAsPubkey(a.pubkey),
+        onPress: () => {
+          if (a.pubkey === authorPubkey) return;
+          // 下書きは変えた先のアカウントのものにする（前のアカウントの分は消し、保存し直す）
+          removeDraft(key, authorPubkey);
+          setAsPubkey(a.pubkey);
+        },
       })),
     });
+  };
 
   // 連投：長い文は、分けてつなげて上げられる
   const [threadOn, setThreadOn] = useState(false);

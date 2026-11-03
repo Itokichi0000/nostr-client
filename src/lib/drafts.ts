@@ -1,11 +1,17 @@
 // 下書き（いくつでも残せる）。新しい投稿は書くたびにその下書きに保存し、「下書き」の一覧から開き直せる。
-// 返信・引用の下書きは、同じ投稿への返信を開き直したときにも戻るよう、相手の投稿ごとに 1 つ
+// 返信・引用の下書きは、同じ投稿への返信を開き直したときにも戻るよう、相手の投稿ごとに 1 つ。
+// 下書きはアカウントごと（owner。投稿するアカウント）。同じ id（返信先ごとの id）でも、アカウントが違えば別の下書き。
+// 前の版の下書き（owner なし）は、どのアカウントの一覧にも出すが、ほかの端末へは送らない（だれのものかわからない）。
+// 秘密鍵（nsec1…）が入った文は端末に書かない（前に書いた版を残す。lib/secretText.ts）
 import { create } from "zustand";
 
 import { kv } from "./kv";
+import { findSecret } from "./secretText";
 
 export type Draft = {
   id: string;
+  /** 投稿するアカウント（前の版の下書きにはない） */
+  owner?: string;
   text: string;
   mentions: [string, string][];
   updatedAt: number;
@@ -56,13 +62,25 @@ function persist(drafts: Draft[]) {
 
 export const newDraftId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export function getDraft(id: string): Draft | undefined {
-  return useDrafts.getState().drafts.find((d) => d.id === id);
+/** そのアカウントの一覧に出す下書きか（そのアカウントのものと、前の版の owner のないもの） */
+export const draftVisibleTo = (d: Draft, owner: string | null | undefined) => !d.owner || d.owner === owner;
+
+/** 同じ下書きか（同じ id で、同じアカウントのもの。前の版の owner のないものは、どのアカウントのものとしても扱う） */
+const sameDraft = (d: Draft, id: string, owner: string | null | undefined) => d.id === id && draftVisibleTo(d, owner);
+
+/** その id の下書き（そのアカウントのものを先に） */
+export function getDraft(id: string, owner: string | null | undefined): Draft | undefined {
+  const all = useDrafts.getState().drafts;
+  return all.find((d) => d.id === id && !!owner && d.owner === owner) ?? all.find((d) => d.id === id && !d.owner);
 }
 
-/** 書き途中を保存する（空なら消す） */
+/** 秘密鍵（nsec1…・ncryptsec1…）が入っている下書きか（本文・画像の説明） */
+export const draftHasSecret = (d: Pick<Draft, "text" | "media">) => !!findSecret(d.text) || (d.media ?? []).some((m) => !!findSecret(m.alt));
+
+/** 書き途中を保存する（空なら消す）。秘密鍵が入っていたら書かない（前に書いた版を残す） */
 export function saveDraft(d: Omit<Draft, "updatedAt">) {
-  const rest = useDrafts.getState().drafts.filter((x) => x.id !== d.id);
+  if (draftHasSecret(d)) return;
+  const rest = useDrafts.getState().drafts.filter((x) => !sameDraft(x, d.id, d.owner));
   if (!d.text.trim()) {
     if (rest.length !== useDrafts.getState().drafts.length) persist(rest);
     return;
@@ -70,11 +88,19 @@ export function saveDraft(d: Omit<Draft, "updatedAt">) {
   persist([...rest, { ...d, updatedAt: Date.now() }]);
 }
 
-export function removeDraft(id: string) {
-  persist(useDrafts.getState().drafts.filter((d) => d.id !== id));
+export function removeDraft(id: string, owner: string | null | undefined) {
+  persist(useDrafts.getState().drafts.filter((d) => !sameDraft(d, id, owner)));
 }
 
-/** ほかの端末から届いた下書きを入れる（時刻はそのまま。nostr/draftSync.ts） */
+/** ほかの端末から届いた下書き・消して戻した下書きを入れる（時刻はそのまま。nostr/draftSync.ts） */
 export function putDraft(d: Draft) {
-  persist([...useDrafts.getState().drafts.filter((x) => x.id !== d.id), d]);
+  if (draftHasSecret(d)) return;
+  persist([...useDrafts.getState().drafts.filter((x) => !sameDraft(x, d.id, d.owner)), d]);
+}
+
+/** ログアウト・アカウントを消すとき：そのアカウントの下書きを消す */
+export function forgetDrafts(owner: string) {
+  const all = useDrafts.getState().drafts;
+  const rest = all.filter((d) => d.owner !== owner);
+  if (rest.length !== all.length) persist(rest);
 }
