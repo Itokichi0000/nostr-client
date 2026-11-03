@@ -184,14 +184,24 @@ export function voicesOf(events: NDKEvent[], exclude: string | null): Map<string
 
 /**
  * 吹き出しにするかもしれない投稿：人ごとに、先に出てくる（新しい）5 つまで（voicesOf が使うのと同じもの。自分の分も）。
- * 広場はこれだけを確かめてから出す（ホームの投稿は、出すときに確かめる：verifyShown.ts）
+ * 広場はこれだけを確かめてから出す（ホームの投稿は、出すときに確かめる：verifyShown.ts）。
+ * 人は、いま広場にいる人（keep）と、新しく話した順に maxAuthors 人まで。フィードの全員（150〜300 件）を確かめると、
+ * iPhone では開くたびに 3 秒ほど JS のスレッドが埋まっていた（広場に出るのは 16〜20 人。2026-11-03）
  */
-export function spokenCandidates(events: NDKEvent[]): NDKEvent[] {
+export function spokenCandidates(events: NDKEvent[], keep?: ReadonlySet<string>, maxAuthors = Infinity): NDKEvent[] {
   const count = new Map<string, number>();
   const out: NDKEvent[] = [];
+  let others = 0;
   for (const e of events) {
     if (!isSpoken(e)) continue;
-    const n = count.get(e.pubkey) ?? 0;
+    let n = count.get(e.pubkey);
+    if (n === undefined) {
+      if (!keep?.has(e.pubkey)) {
+        if (others >= maxAuthors) continue;
+        others += 1;
+      }
+      n = 0;
+    }
     if (n >= 5) continue;
     count.set(e.pubkey, n + 1);
     out.push(e);

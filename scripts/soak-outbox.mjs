@@ -152,6 +152,12 @@ async function main() {
       sign(p, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: p.name, about: "アウトボックスの確認" }) }),
       sign(p, { kind: 10002, created_at: now() - 3600, tags: p.write.map((r) => ["r", r]) }),
     ];
+    // 公開リレーと同じく、フォローの人もそれぞれフォロー一覧（kind 3）を持つ（1 つ 20〜30KB。250 人をフォロー）。
+    // NDK はリレー一覧を探すとき kind 3 も一緒に取りに行くので、これがないと公開リレーでの重さが見えない（SOAK_NO_CONTACTS=1 で出さない）
+    if (p !== me && !process.env.SOAK_NO_CONTACTS) {
+      const tags = Array.from({ length: 250 }, (_, k) => ["p", people[(k * 7 + p.name.length) % FOLLOWS]?.pk ?? me.pk, "wss://relay.example.com", ""]);
+      meta.push(sign(p, { kind: 3, created_at: now() - 7200, tags, content: "" }));
+    }
     for (const e of meta) sendTo([INDEX, ...live(p.write)], e);
   }
   sendTo([INDEX], sign(me, { kind: 3, created_at: now() - 3600, tags: people.map((p) => ["p", p.pk]) }));
@@ -230,7 +236,8 @@ async function main() {
   cdp.on("Network.webSocketCreated", () => (opened += 1));
   await cdp.send("Network.enable");
 
-  // --profile-start=ファイル：開いてから 45 秒の CPU の使い方を書き出す（起動直後に固まる重さを見る。--profile は最後の 1 分）
+  // --profile-start=ファイル：開いてから 45 秒（SOAK_PROFILE_SECS で変えられる）の CPU の使い方を書き出す
+  // （起動直後に固まる重さを見る。--profile は最後の 1 分。2 つは一緒に使わない）
   const PROFILE_START = process.argv.find((a) => a.startsWith("--profile-start="))?.slice(16);
   if (PROFILE_START) {
     await cdp.send("Profiler.enable");
@@ -241,10 +248,11 @@ async function main() {
   await page.getByText("拡張機能でログイン").click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 30_000 });
   if (PROFILE_START) {
-    void sleep(45_000).then(async () => {
+    const secs = Number(process.env.SOAK_PROFILE_SECS) || 45;
+    void sleep(secs * 1000).then(async () => {
       const { profile } = await cdp.send("Profiler.stop");
       fs.writeFileSync(PROFILE_START, JSON.stringify(profile));
-      log(`  開いてから 45 秒の CPU の使い方を ${PROFILE_START} に書き出しました`);
+      log(`  開いてから ${secs} 秒の CPU の使い方を ${PROFILE_START} に書き出しました`);
     });
   }
 

@@ -2,7 +2,15 @@
 import "./lruFix";
 import "./eventIdFix";
 
-import NDK, { NDKSubscription, normalizeRelayUrl, type NDKEvent, type NDKFilter, type NDKRelay } from "@nostr-dev-kit/ndk";
+import NDK, {
+  NDKSubscription,
+  NDKSubscriptionCacheUsage,
+  normalizeRelayUrl,
+  type NDKEvent,
+  type NDKFilter,
+  type NDKRelay,
+  type NDKSubscriptionOptions,
+} from "@nostr-dev-kit/ndk";
 
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { usePrefs } from "@/lib/prefs";
@@ -114,6 +122,7 @@ function createNdk(): NDK {
     if (seen.size >= FORGED_LIMIT) quarantineRelay(relay.url);
   });
   keepLiveTemporaryRelays(ndk);
+  lightRelayListFetch(ndk);
   batchOutboxRefresh(ndk);
   skipDeadOutboxRelays(ndk);
   pruneFirstSeen(ndk);
@@ -251,6 +260,38 @@ function coverAuthors(ndk: NDK, people: Set<string>, data: OutboxData) {
       relay.subscribe(sub, filters);
     }
   }
+}
+
+/** NDK がフォローの人のリレー一覧を探すときの購読の名前（getRelayListForUsers） */
+const RELAY_LIST_SUB_ID = "ndk-relay-list-fetch";
+
+/**
+ * NDK がフォローの人・見かけた人のリレー一覧を探す購読（{ kinds: [3, 10002], authors }）を軽くする（2026-11-03、iPhone で固まる）。
+ * - kind 3（フォロー一覧）は取らない。kind 10002 のない人のための古い形の代わりにしか使わないのに、1 つ 20〜50KB あり、
+ *   フォロー 300 人で数 MB を受け取って、iPhone（Hermes）では id の計算と署名の確かめだけで 1 つ 30ms ほど、合わせて 10 秒近く
+ *   JS のスレッドが埋まっていた（起動のたび・30 分ごと・知らない人のプロフィールを読むたび）
+ * - 署名を確かめない。NDK は確かめ終わる前に一覧を使う（asyncSigVerification）ので、確かめても後から気づくだけだった。
+ *   使うのは読みに行くリレーを選ぶことだけ（そこから届く投稿は、出すときに確かめる）。確かめていないので端末のキャッシュにも入れない
+ * - 端末のキャッシュの「いちばん新しい一覧の時刻より後だけ」をリレーに聞く（addSinceFromCache）のをやめる。
+ *   1 人でも新しい一覧を持っていると、キャッシュにない人の一覧はリレーに聞かれず、その人の書き込みリレーがわからなかった。
+ *   キャッシュとリレーの両方から読む（NDK はいちばん新しいものを使う）
+ */
+function lightRelayListFetch(ndk: NDK) {
+  const original = ndk.subscribe.bind(ndk);
+  ndk.subscribe = ((filters: NDKFilter | NDKFilter[], opts?: NDKSubscriptionOptions, ...rest: unknown[]) => {
+    if (opts?.subId !== RELAY_LIST_SUB_ID) return original(filters, opts, ...(rest as [never]));
+    const list = (Array.isArray(filters) ? filters : [filters]).map((f) =>
+      f.kinds?.includes(10002) ? { ...f, kinds: f.kinds.filter((k) => k !== 3) } : f,
+    );
+    const light: NDKSubscriptionOptions = {
+      ...opts,
+      addSinceFromCache: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      skipVerification: true,
+      dontSaveToCache: true,
+    };
+    return original(list, light, ...(rest as [never]));
+  }) as typeof ndk.subscribe;
 }
 
 /** フォローの人のリレー一覧を覚えておく時間（NDK の既定は 2 分で、そのたびに全員分を取り直していた） */

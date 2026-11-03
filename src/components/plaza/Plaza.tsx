@@ -94,6 +94,8 @@ type Props = {
 /** 広場に住む人の数（スマホ・広い画面） */
 const PEOPLE = 16;
 const PEOPLE_WIDE = 20;
+/** 吹き出しにするかもしれない人（いまいる人のほか、新しく話した順にこれだけ。署名を確かめるのはこの人たちの投稿だけ） */
+const CANDIDATE_AUTHORS = 36;
 /** 話の輪に入っていない人の吹き出しを、一度に出す数（輪で話している人の分は別） */
 const BUBBLES = 4;
 const BUBBLES_WIDE = 7;
@@ -304,7 +306,11 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
 
   // 人の名前・アイコンと一緒に吹き出しにするので、署名を確かめた投稿だけを出す。ホームの投稿は出すときに確かめる
   // （verifyShown.ts）ので、吹き出しにするかもしれないもの（人ごとに新しい 5 つ）だけを確かめに回す
-  const candidates = useMemo(() => spokenCandidates(source.events.filter(visible)), [source.events, visible]);
+  const residentsNow = usePlaza((s) => s.residents);
+  const candidates = useMemo(
+    () => spokenCandidates(source.events.filter(visible), new Set([...residentsNow, ...(me ? [me] : [])]), CANDIDATE_AUTHORS),
+    [source.events, visible, residentsNow, me],
+  );
   const events = useVerifiedOnly(candidates);
   const voices = useMemo(() => voicesOf(events, me), [events, me]);
   const myLatest = useMemo(() => events.find((e) => e.pubkey === me && isSpoken(e)), [events, me]);

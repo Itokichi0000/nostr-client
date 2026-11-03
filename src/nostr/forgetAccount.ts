@@ -23,6 +23,7 @@ import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
+import { forgetNip05Results } from "./nip05";
 import { unregisterPush } from "./push";
 import { forgetPrivateTags } from "./privateTags";
 import { forgetReminders } from "./reminders";
@@ -75,6 +76,8 @@ export async function forgetDeviceData(): Promise<void> {
   // 捕まえた例外の記録（重さの記録に出すもの）
   clearRecordedErrors();
   forgetHashtags();
+  // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
+  forgetNip05Results();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

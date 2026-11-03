@@ -647,7 +647,13 @@ function startPublicStories(authors: string[]): PublicStoriesWatch {
     );
   };
   let since = nowSec() - 60;
+  /** ホームの「フォロー」に新しい投稿が届いた時刻（届いているあいだは、写真つきの投稿もそこから拾える） */
+  let digestAt = 0;
   const readPhotos = () => {
+    // フォローのタイムラインが動いているあいだは読みに行かない。同じ投稿を 3 分ごとにフォロー全員ぶんまとめて受け取り直し、
+    // 公開リレーでは 1 回に 2,000 件を超えて、そのたびに画面が止まっていた（2026-11-03）。止まっているとき（ほかのフィード・
+    // 下を読んでいて新着を溜めている）だけ、前に読んだところから読む
+    if (Date.now() - digestAt < PHOTO_POLL_MS) return;
     poll?.stop();
     const from = since;
     since = nowSec() - 60;
@@ -658,7 +664,11 @@ function startPublicStories(authors: string[]): PublicStoriesWatch {
   const every = setInterval(readPhotos, PHOTO_POLL_MS);
   // あいだに届いた写真つきの投稿は、ホームのタイムライン（もう聞いている）から拾う
   const handled = new Set<string>();
-  const offDigest = useHomeDigest.subscribe((st) => {
+  const offDigest = useHomeDigest.subscribe((st, prev) => {
+    if (st.events !== prev.events && st.events.length > 0) {
+      digestAt = Date.now();
+      since = nowSec() - 60;
+    }
     for (const e of st.events) {
       if (e.kind !== NDKKind.Text || !whoSet.has(e.pubkey) || handled.has(e.id)) continue;
       handled.add(e.id);
