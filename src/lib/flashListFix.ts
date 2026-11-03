@@ -41,3 +41,30 @@ if (typeof manager.getLayout === "function") {
     return getLayout.call(this, index);
   };
 }
+
+// 隠れている一覧（Web 版でほかの画面を開いているあいだ・戻る途中で、まだ display: none のとき）を測ると、一覧の高さも行の高さも 0 になる。
+// FlashList はそれをそのまま覚え、全部の行が同じ位置（0）に重なっているとして、全部の行（300 行ほど）を一度に描いていた
+// （投稿を開いて戻るたびに、ホームが数秒止まっていた。2026-11-03 の測定で、戻る瞬間に 410 の違う行を描いていた）。
+// 一覧の大きさが 0 と測られたときは、前の大きさのまま・行の大きさも覚え直さない。見えるようになって測り直したら、いつもどおり
+type Sized = {
+  layoutManager?: unknown;
+  propsRef?: { horizontal?: boolean | null };
+  updateLayoutParams: (windowSize: { width: number; height: number }, firstItemOffset: number) => void;
+  modifyChildrenLayout: (layoutInfo: unknown[], dataLength: number) => boolean;
+  __zeroWindow?: boolean;
+};
+const sized = RecyclerViewManager.prototype as unknown as Sized;
+if (typeof sized.updateLayoutParams === "function" && typeof sized.modifyChildrenLayout === "function") {
+  const updateLayoutParams = sized.updateLayoutParams;
+  sized.updateLayoutParams = function (this: Sized, windowSize, firstItemOffset) {
+    const main = this.propsRef?.horizontal ? windowSize?.width : windowSize?.height;
+    this.__zeroWindow = !(typeof main === "number" && main > 0);
+    if (this.__zeroWindow && this.layoutManager) return;
+    return updateLayoutParams.call(this, windowSize, firstItemOffset);
+  };
+  const modifyChildrenLayout = sized.modifyChildrenLayout;
+  sized.modifyChildrenLayout = function (this: Sized, layoutInfo, dataLength) {
+    if (this.__zeroWindow) return false;
+    return modifyChildrenLayout.call(this, layoutInfo, dataLength);
+  };
+}
