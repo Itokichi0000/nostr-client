@@ -321,9 +321,10 @@ test("登録で足されたリレーには、そのリレーを登録した人�
     const before = { shared: shared.reqs.length, theirs: theirs.reqs.length };
     const key = [...watcher.relayPubkeys.keys()].find((u) => u.includes(`:${21500 + r}`));
     watcher.subscribe(new Set([key]));
-    for (let i = 0; i < 30 && theirs.reqs.length === before.theirs; i++) await sleep(100);
-    assert.equal(theirs.reqs.length, before.theirs + 1);
-    assert.deepEqual(theirs.reqs.at(-1)[0]["#p"], [y]);
+    for (let i = 0; i < 30 && theirs.reqs.length < before.theirs + 2; i++) await sleep(100);
+    // 反応などの購読と DM の購読の 2 つ
+    assert.equal(theirs.reqs.length, before.theirs + 2);
+    for (const req of theirs.reqs.slice(before.theirs)) assert.deepEqual(req[0]["#p"], [y]);
     assert.equal(shared.reqs.length, before.shared);
   } finally {
     watcher.stop();
@@ -358,6 +359,61 @@ test("今より 10 分以上先の時刻のイベントは通知しない（送�
       sent.map((m) => m.body),
       ["時計が少し進んだ人"],
     );
+  } finally {
+    watcher.stop();
+    relay.close();
+  }
+});
+
+test("DM：時刻を 1 日前にずらしたギフトラップも、いま届けば知らせる。起動の前からリレーにあったものは知らせない（つなぎ直したあとも）", { skip: !canRun && "ルートで npm install が必要", timeout: 30000 }, async () => {
+  const port = 23000 + Math.floor(Math.random() * 1000);
+  const relay = await storingRelay(port);
+  const url = `ws://localhost:${port}`;
+  const me = getPublicKey(generateSecretKey());
+  /** ギフトラップのまね（使い捨ての鍵で署名し、時刻を過去にずらす。中身はサーバーには読めない） */
+  const wrap = (agoSec, content) => finalizeEvent({ kind: 1059, created_at: Math.floor(Date.now() / 1000) - agoSec, tags: [["p", me]], content }, generateSecretKey());
+  const sent = [];
+  const watcher = new Watcher({
+    store: new Store(null),
+    defaultRelays: [url],
+    send: async () => {},
+    fixed: [{ name: "ntfy", pubkey: me, relays: [], types: ["dm"], deliver: async (m) => sent.push(m) }],
+    log: () => {},
+  });
+  const dmReqs = () => relay.reqs.filter((req) => req[0].kinds?.includes(1059));
+  try {
+    // 起動の前に届いていた DM（リレーがためている）
+    await publishTo(url, wrap(86400 + 600, "前からあった DM"));
+    await watcher.refresh();
+    for (let i = 0; i < 50 && dmReqs().length === 0; i++) await sleep(100);
+    // DM は別の購読で、2 日前から（ギフトラップの時刻は 2 日以内の過去にずらしてある）。ためていた分は多く受け取らない
+    const [dm] = dmReqs()[0];
+    assert.ok(dm.since <= Math.floor(Date.now() / 1000) - 2 * 86400, `DM の since が新しすぎる：${dm.since}`);
+    assert.ok(dm.limit > 0 && dm.limit <= 100);
+    assert.ok(!relay.reqs.some((req) => req[0].kinds?.includes(1059) && req[0].kinds.length > 1), "DM を反応などと同じ since で聞いた");
+    await sleep(500);
+    assert.equal(sent.length, 0, "起動の前からあった DM を知らせた");
+
+    // いま届いた DM（時刻は 1 日前にずらしてある）は知らせる
+    await publishTo(url, wrap(86400, "いま届いた DM"));
+    for (let i = 0; i < 50 && sent.length === 0; i++) await sleep(100);
+    await sleep(300);
+    assert.deepEqual(
+      sent.map((m) => m.type),
+      ["dm"],
+    );
+    assert.equal(sent[0].title, "新しいDMが届きました");
+
+    // つなぎ直したあと：リレーがためていた分（前からあったもの・もう知らせたもの）は、また知らせない
+    const before = dmReqs().length;
+    watcher.subscribe(new Set([...watcher.relayPubkeys.keys()]));
+    for (let i = 0; i < 30 && dmReqs().length === before; i++) await sleep(100);
+    await sleep(500);
+    assert.equal(sent.length, 1, "つなぎ直したときに、ためていた DM を知らせた");
+    // そのあと届いた DM は知らせる
+    await publishTo(url, wrap(3600, "つなぎ直したあとの DM"));
+    for (let i = 0; i < 50 && sent.length === 1; i++) await sleep(100);
+    assert.equal(sent.length, 2);
   } finally {
     watcher.stop();
     relay.close();
