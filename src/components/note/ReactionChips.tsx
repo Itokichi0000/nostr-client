@@ -7,7 +7,7 @@
 //   mochi     … 下に厚みのある、ぷっくりした札に、スタンプと数
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View, type TextStyle, type ViewStyle } from "react-native";
 
 import { displayName } from "@/lib/format";
@@ -96,7 +96,20 @@ function Glyph({ it, eventId, size }: { it: ReactionItem; eventId: string; size:
   );
 }
 
+/**
+ * 札が一度でも並んだ投稿（ここに来たあとで増えた札だけを、ぽんっと出す）。数の読み込みが遅いと、はじめの札が行が出て
+ * 2 秒より後に並ぶ。それも「新しく付いた」として出すと、タイムラインを開くたびに札がいっせいに弾んでいた（読み込みで動かさない）
+ */
+const hadChips = new Set<string>();
+
 export function ReactionChips(props: Props) {
+  // 札が並んだことを、描き終わってから覚える（はじめに並んだ札は動かさず、そのあと増えた札から動かす）
+  const has = props.items.length > 0;
+  useEffect(() => {
+    if (!has || hadChips.has(props.eventId)) return;
+    hadChips.add(props.eventId);
+    if (hadChips.size > 600) hadChips.delete(hadChips.values().next().value as string);
+  }, [has, props.eventId]);
   // なくなった札（取り消した・届かなかったので戻した）は、ふわっと消えてから外す。行が出てしばらくたってからの変化だけ
   // （読み込みで数が埋まるところ・使い回した行では動かさない）
   // （まとめて 1 行は合計の数だけが変わるので、外したものを残さない）
@@ -126,11 +139,11 @@ const chipKey = (it: ReactionItem) => it.label;
 type LayoutProps = Props & { shown: Shown<ReactionItem>[]; drop: (key: string) => void };
 
 /**
- * 新しく付いたスタンプは、ぽんっと弾んで出る。行が出てしばらくたってから現れた札だけ
- * （読み込みで並んだ札・使い回した行では動かさない。決めるのは札が出たときの 1 回だけ。動かさない札には入れものを置かない）
+ * 新しく付いたスタンプは、ぽんっと弾んで出る。札がもう並んでいた投稿に、行が出てしばらくたってから増えた札だけ
+ * （読み込みで並んだ札・はじめての札・使い回した行では動かさない。決めるのは札が出たときの 1 回だけ。動かさない札には入れものを置かない）
  */
 function PopIn({ eventId, label, children }: { eventId: string; label: string; children: ReactNode }) {
-  const [key] = useState(() => (settledFor(eventId) ? `${eventId}:${label}` : null));
+  const [key] = useState(() => (hadChips.has(eventId) && settledFor(eventId) ? `${eventId}:${label}` : null));
   if (!key) return <>{children}</>;
   return (
     <Enter playKey={key} kind="pop">

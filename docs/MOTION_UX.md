@@ -35,6 +35,13 @@
 - `Squish`・`useSquish`・`RowPress`・`usePressGlow`：押す動き
 - `Kick`・`FxOnce`（`Flair.tsx`）：数が増えたときに 1 回弾む・揺れる・回る、ハート・光の輪を動くあいだだけ置く
 - `Bump`・`Burst`・`Pending`・`SwitchFace`
+- `SoftPresence`・`useHeld`（`SoftPresence.tsx`）：出るときは `Enter`、消えるときは `Vanish`。消えるあいだ前の中身（数・文）を持っておく（「先頭へ」ボタン・新しいのろしの札・署名の注意の帯）
+- `useLeaving`（`leaving.ts`）・`Ghost`：外したものは、データからはすぐ外し（送らない・数えない）、画面には消え終わるまで残す（添付・スタンプの札・DM の送る前の欄）。
+  `Ghost` は 2 フレーム待ってから `Vanish`（Web は、はじめから「消える」形で置くと CSS の transition が動かない）
+- `FocusRing`（`TextField.tsx`）：打っているあいだの縁と地を、ふわっと出し入れする。あとに置く入力欄は `position: "relative"`（Web で板が文字を隠さない）
+- `Kick kind="shake"`・`markFailed`・`useFailFx`（`reactionFx.ts`）：届かなかった・払えなかったので元に戻ったとき、小さく首を振る（`runAction` の `onFail`）
+- `ZapCharge`：Zap を払っているあいだだけ、Zap の画面で ⚡ が脈打つ（一覧の行には置かない）
+- `threadEnter.ts`：スレッドの行を動かすかを 1 回だけ決める（開いたときに見えていた行は動かさない・あとから届いた返信だけ順に）
 
 動かし方：iPhone・Android は React Native の Animated（`useNativeDriver: true`。画面の側のスレッドで動く）、Web は CSS（keyframes・transition）。
 Reanimated はジェスチャーに合わせて動かすもの（はらう・引く）と、いつも 1 つしかないもの（下のメニューなど）だけ。
@@ -64,6 +71,10 @@ Reanimated はジェスチャーに合わせて動かすもの（はらう・引
 - 「視差効果を減らす」の人には動かさない（`useReducedMotion()`。Web は `global.css` でも CSS の動きを止める）。動きがなくても全部わかること
 - 動きは見た目だけ。署名・鍵・DM の暗号化・Zap の支払い・送り直しの決まりを変えない。本当に済む前に「済んだ」の動き・手ごたえを出さない
 - 画面の切り替え（Expo Router のスタック）は OS の動き・はらって戻る操作のまま。独自の画面遷移を重ねない
+- 「新しく届いた」で動かすのは、開いているあいだ（見ているあいだ）に届いたものだけ。通知・DM・スレッドは、開いたときにあったもの・さかのぼって読んだものを動かさない
+- 下から出るメニューは、項目を選んで閉じるときはすぐ閉じる（iPhone は閉じ終わるのを待ってから次の操作をするので、動かすと遅れる。Web はフォーカスを取り返す）。背景・✕・戻るで閉じるときだけ、すっと下がる
+- 押した操作が動いているあいだ、Playwright（e2e）は止まるのを待ってから押す。送るボタンなど、すぐ押し直すものは大きさを変える動き（pop）にせず、fade で入れ替える
+- プロフィールのタブを替えても、名刺の登場の動きを出し直さない（`ProfileIntro`）
 
 ## 確かめ方
 
