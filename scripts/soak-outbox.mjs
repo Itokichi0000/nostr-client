@@ -212,6 +212,8 @@ async function main() {
         if (c) window.__causes.push(String(c?.stack ?? c).slice(0, 1500));
       });
       window.__long = 0;
+      // SOAK_STEPS=1：操作ごとの描き直しの数（countRender）を見る
+      window.__noroshiRenderTally = {};
       try {
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) window.__long += e.duration;
@@ -297,9 +299,15 @@ async function main() {
   let step = 0;
   /** SOAK_POST：投稿にかかった時間 */
   const posts = [];
+  const actorStart = Date.now();
   const actor = (async () => {
     while (!stopped && !IDLE) {
       step += 1;
+      // SOAK_STEPS=1：どの操作で行がまとめて描き直されたか（行の描き直しが 150 を超えた操作を書き出す）
+      const snap = async () =>
+        page.evaluate(() => ({ rows: window.__noroshiRenderTally?.NoteRow ?? 0, dom: document.getElementsByTagName("*").length, url: location.pathname })).catch(() => null);
+      const before = process.env.SOAK_STEPS ? await snap() : null;
+      const stepAt = Date.now();
       try {
         if (step % 4 === 1) {
           await tab(/^ホーム/);
@@ -351,6 +359,12 @@ async function main() {
         }
       } catch {
         // 押せなかったら次へ
+      }
+      if (before) {
+        const after = await snap();
+        const kind = ["", "ホームをスクロール", "通知", "DM", process.env.SOAK_POST ? "投稿" : process.env.SOAK_NO_THREAD ? "ホーム" : "投稿を開いて戻る"][((step - 1) % 4) + 1];
+        if (after && after.rows - before.rows > 150)
+          log(`  [${Math.round((stepAt - actorStart) / 1000)}s] ${kind}：行の描き直し ${after.rows - before.rows}・部品 ${before.dom} → ${after.dom}（${before.url} → ${after.url}）・${Date.now() - stepAt}ms`);
       }
       await sleep(1500);
     }
