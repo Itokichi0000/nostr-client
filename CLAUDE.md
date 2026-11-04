@@ -1,6 +1,6 @@
 # Nostr iPhoneクライアント 指示書（Claude Code向け）
 
-更新日：2026-10-19 / 作成者：ましゅ〜（Matthew）
+更新日：2026-10-19
 
 このファイル1つに、企画・仕様・デザイン・作業ルール・画面の見本（付録A）をすべてまとめています。リポジトリ直下に `CLAUDE.md` として置くか、このまま読み込んで作業を始めてください。
 
@@ -48,7 +48,7 @@
   → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
   → 2026-10-31：main に入ったら自動で TestFlight に届ける（EAS Workflows）。準備は README の 3 章（10-72 章）
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-66 章）
-- 通知サーバーの置き場所（自宅のWindowsデスクトップで常時起動、または小さなVPSなど）
+- 通知サーバーの置き場所（いつも動かしておけるパソコン、または小さなVPSなど）
 
 ## 3. 技術スタック
 
@@ -339,7 +339,7 @@ Noroshi らしさ（ここを崩さない）：
 - ホームの空：ステータスバーの文字（白）が空の上で読めるか、セーフエリアの高さが合っているか
 - 画面の切り替えは iOS 標準の横にすべる動き（スワイプで戻れる）に戻した
 - プッシュ通知は、まず **ntfy（Apple Developer Program なし）** で作った（2026-10-20 本人の決定）。`server/.env` の `WATCH_PUBKEY` を書くと、アプリからの登録なしでその人宛ての通知を ntfy に送る（`server/src/ntfy.js`）。Expo Push の仕組みも残してあり、有料プログラムに入ったら切り替え・併用できる
-- ntfy：iPhone の ntfy アプリで購読して届くか、タップで Noroshi が開くか（URL スキーム `satsosnostr://`）。自宅の Windows で常時起動できるか
+- ntfy：iPhone の ntfy アプリで購読して届くか、タップで Noroshi が開くか（URL スキーム `satsosnostr://`）。いつも動かしておけるパソコンで動き続けるか
 - サイファーパンク／プログラム風の案（ターミナル・エディタ・ネオン）を画像で出したが、いまは見送り（「とりあえず前回のデザインで」）
 
 ### 10-4. 実機で見つかった不具合（2026-10-20、ブランチ `claude/determined-cori-abes75`）
@@ -627,7 +627,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 【要確認】：
 
 - iPhone で、しばらく使っても重くならないか（確かめたのは Web 版とテスト用リレーだけ。公開リレーの一時的なリレーの出入りは、テスト用リレーで同じ形を作って確かめた）
-- DM：kohei さんに送れるか。相手が DM 用リレー（kind 10050）を出していないときは、会話の上に「公開していません」が出て、相手の読み込みリレーへ送る。相手のアプリがそこを読んでいないと届かない
+- DM：ほかの人に送れるか。相手が DM 用リレー（kind 10050）を出していないときは、会話の上に「公開していません」が出て、相手の読み込みリレーへ送る。相手のアプリがそこを読んでいないと届かない
 - タイムラインを先頭で長く見ていると、古い投稿は 150 件より下が消えて、下へスクロールしたときに取り直す。取り直しの待ちが気にならないか
 
 ### 10-19. 前の DM が出てこない・DM をもっと早く送る（2026-10-23）
@@ -647,7 +647,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 【要確認】：
 
 - 前の DM が出てこないときは、DM の一覧のいちばん下の「前の DM が見つからないとき：最初から読み直す」を押して出るか（ブラウザ拡張・Clave で、確認がたくさん出ることがある）
-- kohei さんへの DM が送れるか。送れないときは、吹き出しの下に出る文（「〜に届きませんでした」「認証を求めましたが」「調べられませんでした」など）を知らせてほしい
+- ほかの人への DM が送れるか。送れないときは、吹き出しの下に出る文（「〜に届きませんでした」「認証を求めましたが」「調べられませんでした」など）を知らせてほしい
 - 2 通目からは、押してから「送信済み」までが速くなったか
 
 ### 10-20. Mac アプリ（2026-10-23）
@@ -791,7 +791,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 【要確認】：
 
-- 予約送信：iPhone は閉じていると送れない（開いたときに送る）。それでよいか。自宅の通知サーバーに預けて閉じていても送る形にもできる（通知サーバーを外から届く場所に置く必要がある）
+- 予約送信：iPhone は閉じていると送れない（開いたときに送る）。それでよいか。通知サーバーに預けて閉じていても送る形にもできる（通知サーバーを外から届く場所に置く必要がある）
 - Mac アプリ：予約があるときに赤いボタンでウインドウを閉じると、Dock から開き直すまで隠れたまま裏で動く。⌘Q で終了すると、次に開いたときに送る
 - グループ DM：ほかのクライアント（0xchat・Amethyst など）でグループとして見えるか。nostr-tools の wrapManyEvents を使うクライアントからの「グループ」は、1 対 1 に見える
 - コミュニティ：公開リレーで、日本語のコミュニティが見つかるか。Satellite など古いクライアントの投稿（kind 1）も読めるか
@@ -1694,7 +1694,7 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 - **iPhone が Mac の中のシミュレーターに入っていた**：Xcode 27 の `devicectl` はシミュレーター（「iPhone 18 Pro」・つなぎ方 sameMachine）も並べる。iPhone がロック中で見えないと、1 台だけ残ったシミュレーターを自動で選んで「入れました」になっていた。`iphone-devices.mjs` が `reality` が physical でないもの・`transportType` が sameMachine のものを除く
 - **「Installing CocoaPods...」で止まる**：`expo prebuild` の中の pod install が CocoaPods の CDN の時間切れで失敗しても先へ進み、`expo run:ios` がもう一度 pod install を始めて止まって見えていた。prebuild は `--no-install` にし、スクリプトが `pod install` を 3 回まで（15 秒・30 秒あけて）試す。だめならわけを出して止まる
 - **入れ終わったのに「入れられませんでした」**：Release でも Metro が動き、入れ終わったあとログが流れ続けるので、Ctrl+C で止めると失敗に見えていた。Release は `--no-bundler`（入れて開いたら終わる）
-- **Android**：main の `scripts/android.sh` が `SERIAL?: unbound variable`（変数のすぐ後ろの全角のかっこ、10-46 の決まり）で止まっていた。本人の Pixel 8a で最後まで通った `claude/epic-carson-m7yu38` の版（10-61 章）に入れ替えた。`npm run android:device`
+- **Android**：main の `scripts/android.sh` が `SERIAL?: unbound variable`（変数のすぐ後ろの全角のかっこ、10-46 の決まり）で止まっていた。本人の Android で最後まで通った `claude/epic-carson-m7yu38` の版（10-61 章）に入れ替えた。`npm run android:device`
 
 同じ不具合を作らないための決まり：
 
@@ -2027,7 +2027,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 【要確認】：
 
 - 公式アカウントの npub は `npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq` に決まった（2026-10-31、`src/config/taiso.json` に入れた）。`server/.env` の `TAISO_OFFICIAL` は本人が書く
-- 見張り番を朝のあいだ動かしておく場所（自宅の Windows・VPS）。止まっていた日の朝の投稿は数えられず、その人の続いた日がとぎれる
+- 見張り番を朝のあいだ動かしておく場所（いつも動かしておけるパソコン・VPS）。止まっていた日の朝の投稿は数えられず、その人の続いた日がとぎれる
 - 署名アプリ（nsec.app・Amber）で、見張り番からの kind 8 を「いつも許可」にできるか
 - 10 日・朝 5〜10 時・つながり 2 人でよいか。皆勤賞は 1 人 1 回でよいか（毎月のカードにするなら、バッジを月ごとに作る形にする）
 - 皆勤賞の人への Zap の額・告知のしかた（Nostr の投稿で行う。アプリの中では告知しない）
@@ -2612,7 +2612,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <button style="height: 32px; padding: 0 10px; border: 2px solid #f7931a; background: #f7931a; color: #120e09; font-family: inherit; font-size: 13px">フォロー</button>
 <button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">₿トピック</button>
 <button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">日本語</button>
-<button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">TBB</button>
+<button style="height: 32px; padding: 0 10px; border: 2px solid #5a4020; background: transparent; color: #f3e3c3; font-family: inherit; font-size: 13px">勉強会</button>
 </nav>
 
 <div style="flex: 1; overflow: hidden">
@@ -2770,7 +2770,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <span style="color: #9a7a52">昨日</span>
 </div>
 <p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">hodler_mika</span> がリポスト</p>
-<p style="margin: 0; font-size: 12px; color: #9a7a52">「TBBカフェ、来週オープンです」</p>
+<p style="margin: 0; font-size: 12px; color: #9a7a52">「新しいカフェ、来週オープンです」</p>
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px">
@@ -2778,7 +2778,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <span style="border: 1px solid #9a7a52; color: #9a7a52; padding: 0 5px">MENTION</span>
 <span style="color: #9a7a52">昨日</span>
 </div>
-<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">サトコ</span>：@ましゅ〜 次のTERAKOYA++いつですか？</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">サトコ</span>：@のろし 次の勉強会いつですか？</p>
 </div>
 
 </div>
