@@ -443,13 +443,13 @@ export default function ProfileEditScreen() {
                   </View>
 
                   <Card title="基本" icon="user">
-                    <Field label="表示名" value={val("display_name")} onChange={(t) => set("display_name", t)} initial={initial.display_name} count={48} placeholder="ましゅ〜" autoCapitalize="none" />
+                    <Field label="表示名" value={val("display_name")} onChange={(t) => set("display_name", t)} initial={initial.display_name} count={48} placeholder="のろし" autoCapitalize="none" />
                     <Field
                       label="ユーザー名"
                       value={val("name")}
                       onChange={(t) => set("name", t)}
                       initial={initial.name}
-                      placeholder="mashu"
+                      placeholder="noroshi"
                       status={/\s/.test(val("name").trim()) ? { tone: "hot", text: "空白を入れないことをおすすめします（@ のうしろに出すクライアントがあります）" } : null}
                       hint="英数字の短い名前。表示名がないときに使われます"
                     />
