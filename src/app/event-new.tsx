@@ -263,7 +263,7 @@ export default function EventNewScreen() {
                 {form.hasEnd ? <JstPicker name="終わり" value={form.end} onChange={(end) => update({ end })} withTime={!form.allDay} /> : null}
               </Field>
               <Field label="場所（なくてもよい）">
-                <TextField value={form.location} onChangeText={(location) => update({ location })} placeholder="例：四谷のカフェ・オンライン（URL）" accessibilityLabel="予定の場所" maxLength={160} />
+                <TextField value={form.location} onChangeText={(location) => update({ location })} placeholder="例：駅前のカフェ・オンライン（URL）" accessibilityLabel="予定の場所" maxLength={160} />
               </Field>
               <Field label="説明（なくてもよい）">
                 <TextField

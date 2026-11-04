@@ -40,7 +40,7 @@ test("リレーのリアクションが通知になる", { skip: !canRun && "ル
           resolve();
         };
       });
-    const note = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: "TBBカフェ、来週オープンです" }, me);
+    const note = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: "新しいカフェ、来週オープンです" }, me);
     await publish(note);
     const like = finalizeEvent(
       { kind: 7, created_at: Math.floor(Date.now() / 1000) + 1, tags: [["e", note.id], ["p", getPublicKey(me)]], content: "+" },
@@ -54,7 +54,7 @@ test("リレーのリアクションが通知になる", { skip: !canRun && "ル
     assert.equal(sent.length, 1);
     assert.deepEqual(sent[0].tokens, ["ExponentPushToken[e2e]"]);
     assert.match(sent[0].m.title, /さんがいいねしました$/);
-    assert.equal(sent[0].m.body, "「TBBカフェ、来週オープンです」");
+    assert.equal(sent[0].m.body, "「新しいカフェ、来週オープンです」");
     assert.equal(sent[0].m.url, `/thread/${note.id}`);
   } finally {
     watcher.stop();

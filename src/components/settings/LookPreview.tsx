@@ -91,7 +91,7 @@ export function LookPreview() {
   useSampleData();
   const frame = usePrefs((p) => p.postFrame);
   const { colors } = useTheme();
-  const post = useMemo(() => sampleEvent(ID.post, P.mika, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin", 4 * 3600), []);
+  const post = useMemo(() => sampleEvent(ID.post, P.mika, "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin", 4 * 3600), []);
   const inner = useMemo(() => sampleEvent(ID.inner, P.sato, "丘の上から夕焼け。今日はのろしがよく見える", 5 * 3600), []);
   const repostAt = (post.created_at ?? 0) + 4 * 3600 - 600;
   return (

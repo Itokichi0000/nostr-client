@@ -8,7 +8,7 @@ const MIKA = "b".repeat(64);
 const NOTE = "c".repeat(64);
 const lookup = {
   name: (pk) => ({ [MIKA]: "hodler_mika" })[pk] ?? "someone",
-  note: (id) => (id === NOTE ? "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。" : undefined),
+  note: (id) => (id === NOTE ? "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。" : undefined),
 };
 const ev = (kind, extra = {}) => ({ id: "d".repeat(64), kind, pubkey: MIKA, content: "", tags: [["p", ME]], ...extra });
 
@@ -23,7 +23,7 @@ test("いいね", () => {
   const m = buildMessage(ev(7, { content: "+", tags: [["e", NOTE], ["p", ME]] }), ME, lookup);
   assert.equal(m.type, "reaction");
   assert.equal(m.title, "hodler_mikaさんがいいねしました");
-  assert.equal(m.body, "「今夜は四谷でハードウェアウォレットの勉強会…」");
+  assert.equal(m.body, "「今夜は駅前でハードウェアウォレットの勉強会…」");
   assert.equal(m.url, `/thread/${NOTE}`);
 });
 

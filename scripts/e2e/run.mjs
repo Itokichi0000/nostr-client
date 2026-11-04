@@ -4081,7 +4081,7 @@ test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポ�
   await page.getByLabel("見た目の設定").click();
   await page.getByLabel(/^色と投稿の見た目/).click();
   await until(() => page.getByLabel("投稿の見た目の見本").isVisible(), "見本が出ない");
-  await until(() => visible(page, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
+  await until(() => visible(page, "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
   if ((await page.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「もちもち」になっていない");
   // 組み合わせ「お手紙」：リポストは入れ子のカード、スタンプは押した人の顔
   await page.getByRole("radio", { name: "組み合わせ：お手紙" }).click();
@@ -8103,7 +8103,7 @@ test("Amethyst・記事と予定：予定を作ると kind 31923（日本時間�
   await page.goto(`${BASE}/events`);
   await page.getByRole("button", { name: "予定を作る" }).first().click();
   await page.getByLabel("予定の名前").fill("e2e 勉強会");
-  await page.getByLabel("予定の場所").fill("四谷");
+  await page.getByLabel("予定の場所").fill("駅前のカフェ");
   await page.getByLabel("予定の説明").fill("持ち物はノートです");
   await page.getByLabel("予定のハッシュタグ").fill("#勉強会");
   // はじめは明日の 19 時（日本時間）。1 時間後にして 20 時に（終わりも同じだけ動く）
@@ -8127,7 +8127,7 @@ test("Amethyst・記事と予定：予定を作ると kind 31923（日本時間�
   if (Number(tag("end")) !== want + 2 * 3600) throw new Error(`終わりが 2 時間後でない：${tag("end")}`);
   if (tag("start_tzid") !== "Asia/Tokyo") throw new Error("start_tzid が Asia/Tokyo でない");
   if (tag("D") !== String(Math.floor(want / 86400))) throw new Error(`日の番号（D）が合わない：${tag("D")}`);
-  if (tag("location") !== "四谷" || tag("t") !== "勉強会" || ev.content !== "持ち物はノートです") throw new Error("場所・タグ・説明が入っていない");
+  if (tag("location") !== "駅前のカフェ" || tag("t") !== "勉強会" || ev.content !== "持ち物はノートです") throw new Error("場所・タグ・説明が入っていない");
   // タイムラインへのお知らせ（予定のカードが付く naddr）
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes("予定を作りました") && e.content.includes("nostr:naddr1")), "タイムラインへのお知らせが届かない", 15_000);
   // くわしい画面が開き、参加にすると 1 時間前に知らせる
@@ -11726,7 +11726,7 @@ if (process.env.TOUR) {
     fs.mkdirSync(dir, { recursive: true });
     const me = user("見回りの人");
     const friend = user("のろし友だち");
-    await publish(me, { kind: 0, content: JSON.stringify({ name: "ましゅ〜", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
+    await publish(me, { kind: 0, content: JSON.stringify({ name: "のろし", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
     await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: friend.name, picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
     await contacts(me, [friend]);
     // バッジ（NIP-58）が写るように：見回りの人が作ったバッジを友だちに贈り、友だちは飾っている。友だちからも 1 つもらっている
@@ -11749,7 +11749,7 @@ if (process.env.TOUR) {
       [friend, "こんばんは！今日の勉強会、何時からでしたっけ？", 900],
       [me, "19時からです！ハードウェアウォレットがあれば持ってきてください", 840],
       [friend, "了解です", 600],
-      [friend, "じゃあ19時に四谷で 🔥", 590],
+      [friend, "じゃあ19時に駅前で 🔥", 590],
       [me, "楽しみにしています", 300],
     ];
     for (const [from, text, ago] of talk) {
@@ -11786,7 +11786,7 @@ if (process.env.TOUR) {
       await say("あさひ", "おはようございます☀️", 240);
       await say("こむぎ", "おはよう〜 今日も寒い", 200);
       const root = await say("サトシ", "週末の勉強会、場所どこにしよう", 600);
-      await say("ナカモ", "四谷はどうですか", 150, [["e", root.id, "", "root"], ["p", plazaPeople.find((x) => x.name === "サトシ").pk]]);
+      await say("ナカモ", "駅前のカフェはどうですか", 150, [["e", root.id, "", "root"], ["p", plazaPeople.find((x) => x.name === "サトシ").pk]]);
       await say("さんぽ", "ひとりで川べりを散歩", 100);
       // ラジオ体操のカードが写るように：友だちが日本時間の朝（6 時半）に、この 10 日のうち何日か投稿する
       const t = now();

@@ -2622,7 +2622,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <span style="color: #f7931a; font-size: 15px">hodler_mika</span>
 <span style="font-size: 11px; color: #9a7a52">npub1x8…k2q · 3m</span>
 </div>
-<p style="margin: 0; font-size: 14px; line-height: 1.65">今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.65">今夜は駅前でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。</p>
 <div style="display: flex; gap: 18px; font-size: 12px; color: #9a7a52">
 <span>↩ 4</span><span>⟲ 2</span><span style="color: #f3e3c3">♥ 18</span><span style="color: #f7931a">⚡ 2,100</span>
 </div>
@@ -2753,7 +2753,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <span style="color: #9a7a52">18:54</span>
 </div>
 <p style="margin: 0; font-size: 14px; line-height: 1.6"><span style="color: #f7931a">hodler_mika</span>、<span style="color: #f7931a">ノード太郎</span> ほか1人がいいね</p>
-<p style="margin: 0; font-size: 12px; color: #9a7a52">「今夜は四谷でハードウェアウォレットの勉強会…」</p>
+<p style="margin: 0; font-size: 12px; color: #9a7a52">「今夜は駅前でハードウェアウォレットの勉強会…」</p>
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px dashed #5a4020">
@@ -2868,7 +2868,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <span style="color: #f7931a; font-size: 15px">▶ hodler_mika</span>
 <span style="font-size: 11px; color: #d9481c">2m · <span style="background: #d9481c; color: #f3e3c3; padding: 0 5px">1</span></span>
 </div>
-<span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">了解です！じゃあ19時に四谷で</span>
+<span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">了解です！じゃあ19時に駅前で</span>
 </a>
 
 <a href="DMChat.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-bottom: 1px dashed #5a4020; color: #f3e3c3; text-decoration: none; background: #2a1d10">
@@ -2987,7 +2987,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 
 <div style="align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; gap: 3px">
 <span style="font-size: 11px; color: #9a7a52">mika · 18:07</span>
-<div style="border: 2px solid #5a4020; background: #2a1d10; padding: 8px 10px; font-size: 14px; line-height: 1.6">了解です！じゃあ19時に四谷で</div>
+<div style="border: 2px solid #5a4020; background: #2a1d10; padding: 8px 10px; font-size: 14px; line-height: 1.6">了解です！じゃあ19時に駅前で</div>
 </div>
 </div>
 
@@ -3054,7 +3054,7 @@ a{color:#f7931a}a:hover{color:#f3e3c3}
 <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
 <div style="display: flex; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">[アプリ名]</span><span style="font-size: 12px; color: #d8cdb8">18分前</span></div>
 <span style="font-size: 14px">hodler_mikaさんほか2人がいいねしました</span>
-<span style="font-size: 13px; color: #d8cdb8">「今夜は四谷でハードウェアウォレットの勉強会…」</span>
+<span style="font-size: 13px; color: #d8cdb8">「今夜は駅前でハードウェアウォレットの勉強会…」</span>
 </div>
 </div>
 

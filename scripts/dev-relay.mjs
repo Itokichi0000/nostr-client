@@ -250,11 +250,11 @@ function seed() {
   // 名前から決まる鍵（毎回同じ npub になる）。開発専用なので公開リレーには出さないこと
   const key = (name) => sha256(new TextEncoder().encode(`sats-os-nostr-dev:${name}`));
   const users = {
-    me: { name: "ましゅ〜", about: "Sats-OS の中の人。TBB・TERAKOYA++" },
+    me: { name: "のろし", about: "Bitcoin と Nostr の勉強会をしています" },
     mika: { name: "hodler_mika", about: "セルフカストディ勉強中" },
     tom: { name: "lnとむ", about: "ライトニングノード運用" },
     taro: { name: "ノード太郎", about: "リレーとノードの話が好き" },
-    satoko: { name: "サトコ", about: "TERAKOYA++ 参加者" },
+    satoko: { name: "サトコ", about: "勉強会の参加者" },
   };
   for (const u of Object.values(users)) u.sk = key(u.name);
   for (const u of Object.values(users)) u.pk = getPublicKey(u.sk);
@@ -329,15 +329,15 @@ function seed() {
       ["p", parent.pubkey],
     ]);
 
-  const n1 = note(users.mika, 3, "今夜は四谷でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。");
+  const n1 = note(users.mika, 3, "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディ始めたい人ぜひ。");
   const n2 = note(
     users.tom,
     12,
     "ノードのチャネル整理完了。手数料の設定ちょっと見直した。\nhttps://placehold.co/600x300/2a1d10/9a7a52.png",
   );
   const n3 = note(users.taro, 40, "リレーを日本向けに絞ったらタイムラインがだいぶ快適になった。");
-  const n4 = note(users.me, 90, "TBBカフェ、来週オープンです");
-  note(users.satoko, 60 * 26, `nostr:${nip19.npubEncode(users.me.pk)} 次のTERAKOYA++いつですか？`, [["p", users.me.pk]]);
+  const n4 = note(users.me, 90, "新しいカフェ、来週オープンです");
+  note(users.satoko, 60 * 26, `nostr:${nip19.npubEncode(users.me.pk)} 次の勉強会いつですか？`, [["p", users.me.pk]]);
   sign(users.mika, {
     kind: 6,
     created_at: now - 60 * 25,
@@ -386,7 +386,7 @@ function seed() {
   };
   dm(users.mika, users.me, 17, "今日の勉強会、何時からでしたっけ？");
   dm(users.me, users.mika, 14, "19時からです！ハードウェアウォレットあれば持ってきてください");
-  dm(users.mika, users.me, 2, "了解です！じゃあ19時に四谷で");
+  dm(users.mika, users.me, 2, "了解です！じゃあ19時に駅前で");
   dm(users.satoko, users.me, 25, "資料のリンク送ってもらえますか？");
   dm(users.tom, users.me, 60 * 26, "チャネル開けましたか？");
   dm(users.me, users.tom, 60 * 25, "チャネル開けました、ありがとう");
