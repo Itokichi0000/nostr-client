@@ -252,21 +252,109 @@ npm run testflight
 
 ### 仲間に配る（外部テスター）
 
-外部テスターに配るには、Apple の**ベータ版 App 審査**（初回は 1 日ほど。2 回目からは短いか、なしのことが多い）を通します。
+外部テスターに配るには、Apple の**ベータ版 App 審査**を通します（初回は 1 日ほど。同じ版の 2 つ目のビルドからは短いか、なしのことが多い）。1 つのアプリで 10,000 人まで配れます。
+ここからの作業は、ほとんど App Store Connect（ブラウザ）の画面です。Mac でビルドし直す必要はありません（もう TestFlight に届いているビルドをそのまま審査に出します）。
 
-1. **連絡先を書く**：`src/legal/legal.json` の `contact` に、審査や利用者からの連絡を受ける先（メールアドレスなど）を書いて、ページを作り直す
+**0. 先に守りを固める**：下の「外の人に配る前に、本人がすること」の 1〜3（main を守る・Expo の 2 段階認証・EAS Update の署名）。外の人に配ったあとは、main に入ったコードと EAS Update が、全員のアプリで動きます。
 
-   ```sh
-   node scripts/make-legal-pages.mjs
-   ```
+**1. 連絡先を書く**：`src/legal/legal.json` の `contact` に、利用者からの連絡を受ける先（メールアドレスなど）を書いて、ページを作り直す。**だれでも見られるページに出る**ので、Noroshi 用のアドレスを作るのがおすすめです
 
-2. **プライバシーポリシーを公開する**：コミットして Vercel（3-2 章）に出すと、`https://<Vercel の URL>/privacy.html` と `/terms.html` で見られます
-3. App Store Connect →「アプリ」→ Noroshi で：
-   - 「App 情報」：プライバシーポリシー の URL に上の `privacy.html` を入れる。年齢制限の質問に答える（人が書いたものを制限なく見られるので、高めの年齢になります）
-   - 「App のプライバシー」：開発者は情報を集めていない（`privacy.html` の 1〜3）ので、「データを収集していない」を選ぶ【要確認：アプリの更新が Expo に端末ごとの番号を送る。下の「外の人に配る前に」の 8】
-   - 「TestFlight」→「テスト情報」：ベータ版の説明、フィードバックを受けるメールアドレス、審査担当への連絡先。「サインインが必要」は**オフ**にし、メモに「最初の画面の『同意して始める』→『はじめての方：アカウントを作る』で、その場でアカウントを作って試せます」と書く
-4. 「外部テスト」の ＋ でグループを作り、ビルドを足して「審査に提出」
-5. 通ったら、グループの「公開リンク」を作って仲間に送る（TestFlight アプリから入れられます）
+```sh
+node scripts/make-legal-pages.mjs
+```
+
+**2. プライバシーポリシーを公開する**：コミットして main に入れると、Vercel（3-2 章）が `https://<Vercel の URL>/privacy.html` と `/terms.html` を出し、アプリにも EAS Update で届きます。ブラウザで開いて、いちばん下に「連絡先：…」が出ているかを見ます
+
+**3. テスト情報を入れる**：App Store Connect →「アプリ」→ Noroshi →「TestFlight」→ 左のいちばん下の「テスト情報」
+
+| 欄 | 入れるもの |
+| --- | --- |
+| ベータ版 App の説明 | 下の「審査に出すときに貼る文」の 1（テスターに見える） |
+| フィードバックメール | テスターからの連絡を受けるメール（招待メールの返信先にもなり、テスターに見える） |
+| プライバシーポリシー URL（欄があれば） | 2 の `privacy.html` |
+| ベータ版 App 審査情報 → 連絡先情報 | 名前・電話番号・メール（Apple の審査の人だけが見る） |
+| ベータ版 App 審査情報 → サインインが必要です | **オフ**（アカウントはアプリの中で作れる） |
+| ベータ版 App 審査情報 → メモ | 下の「貼る文」の 3（英語。`<…>` のところを書き換える） |
+
+**4. 外部のグループを作って、審査に出す**
+
+1. 左の「外部テスト」の ＋ → グループの名前（例：なかま）→「作成」
+2. グループの「ビルド」の ＋ → いちばん新しいビルドを選ぶ →「追加」
+3. 「テストする内容」に、下の「貼る文」の 2 を入れる →「審査へ提出」
+4. 輸出コンプライアンスを聞かれたら「いいえ（標準の暗号化だけ）」
+
+状況は「TestFlight」のビルドの一覧に出ます（審査待ち → 審査中 → テスト中）。結果はメールでも届きます。
+
+**5. 通ったら、招待する**
+
+- 広く配る：グループの「テスター」→「パブリックリンクを作成」→「誰でも参加可能」。**テスターの上限を小さく始める**（50〜100 人ほど。あとで増やせる）。できたリンクを送ると、相手は iPhone に TestFlight アプリを入れてリンクを開くだけで入れられます
+- 知っている人だけ：「テスター」の ＋ →「メール」で、相手の Apple ID のメールアドレスを足す
+
+リンクはだれでも人に渡せます。止めたいときは「パブリックリンク」の「管理」から無効にできます。
+
+**6. 次のビルドから**
+
+- JavaScript だけの直しは今までどおりです（EAS Update。審査なしで、外部テスターにも届きます）
+- **新しいビルドは、外部のグループには自動で入りません**（自動配信は内部テストだけ）。グループの「ビルド」の ＋ で足して出します。同じ版（`app.json` の `version`、いまは 0.1.0）のあいだは、審査が短いか、ありません。`version` を上げると、また最初の審査になります
+- 90 日の期限は外部テスターも同じです。60 日ほどで `npm run testflight:rebuild` → 外部のグループに足す
+- App Store に出すときに要る「App のプライバシー」「年齢制限」は、TestFlight だけなら求められません。聞かれたら：プライバシーは下の「外の人に配る前に」の 8、年齢制限は、人が書いたものを制限なく見られるので高めの年齢になります
+- Expo の無料のプランは、EAS Update を受け取る人の数（月ごと）に上限があります。人数を増やす前に、expo.dev の Billing で使った量を見ます
+
+#### 審査に出すときに貼る文
+
+**1. ベータ版 App の説明**（日本語。英語の欄があれば、その下の文）
+
+```text
+Noroshi（のろし）は、分散型の SNS「Nostr」を読み書きするためのアプリです。
+タイムライン、投稿・返信・リアクション（スタンプ）、暗号化した DM、通知、Zap（Lightning の投げ銭）が使えます。
+アカウントはアプリの中ですぐに作れます（メールアドレス・電話番号は要りません）。Nostr のアカウントをお持ちの方は、秘密鍵やリモート署名でログインできます。
+テスト版のため、不具合や予告のない変更があります。気づいたことは、TestFlight の「フィードバックを送信」から教えてください。
+```
+
+```text
+Noroshi is a client for Nostr, an open and decentralized social network.
+You can read your timeline, post, reply, react with stickers, send encrypted direct messages, get notifications, and send Zaps (optional Lightning tips).
+You can create an account inside the app in a few seconds (no email or phone number needed), or log in with an existing Nostr key or a remote signer.
+This is a beta: expect bugs and changes. Please send feedback from the TestFlight app. The interface is in Japanese.
+```
+
+**2. テストする内容**
+
+```text
+はじめての外部テスト版です。次のあたりを触って、気づいたことを教えてください。
+・アカウントを作る／ログインする
+・タイムラインを読む、投稿・返信・リアクションをする
+・DM を送る・受け取る
+・重い、固まる、落ちるところがあれば、そのとき何をしていたか
+```
+
+**3. 審査情報のメモ**（英語。審査の人が迷わず入れて、ガイドライン 1.2 の機能を見つけられるように）
+
+```text
+Noroshi is a client app for Nostr, an open, decentralized social protocol. The interface is in Japanese. No demo account is needed: an account is created on the device in a few seconds.
+
+HOW TO GET IN
+1. First launch shows a short tutorial. Tap "スキップ" (Skip) at the top.
+2. On the card "はじめる前に" (Before you start), tap "同意して始める" (Agree and start). Every user must accept the Terms of Use before using the app. The Terms state that there is no tolerance for objectionable content or abusive users. Links to the Terms and the Privacy Policy are on this card.
+3. Tap "はじめての方：アカウントを作る" (Create an account) -> "鍵を作る" (Generate key) -> tick "nsec を安全な場所に控えました" (I saved my key) -> "このアカウントで始める" (Start with this account).
+4. On the Home tab, tap the "日本語" tab at the top to see public posts.
+
+USER-GENERATED CONTENT (Guideline 1.2)
+- Terms (EULA): accepted before first use (step 2). Also in メニュー (Menu tab) -> 設定 (Settings) -> アプリの情報 -> 利用規約.
+- Report: tap "⋯" on any post -> "通報…" (Report) and choose a reason. The reported post is hidden immediately. On a profile: "⋯" -> "通報…".
+- Block: tap "⋯" on a post -> "(name) をミュート" (Mute = block), or "⋯" on a profile -> "ミュート". That user's posts and notifications are hidden immediately.
+- Filtering: posts marked as sensitive stay hidden behind a warning until tapped. Keyword filters: 設定 -> ミュート. Replies from strangers and accounts reported by people the user follows are collapsed or hidden by default: 設定 -> 安全（スパム対策）.
+- Developer contact: shown at the bottom of the Terms and the Privacy Policy, in the app and at <https://…/privacy.html>. Reports sent there are reviewed within 24 hours.
+
+ACCOUNT DELETION (Guideline 5.1.1)
+メニュー -> 設定 -> アカウント -> "アカウントを消す…" (Delete account). This clears the public profile, sends a deletion request to the relays, and removes all data from the device.
+
+PAYMENTS
+The app has no purchases, subscriptions, ads or paid content. A "Zap" is an optional person-to-person tip in Bitcoin (Lightning) that a user can send to another user. It is paid from the user's own external Lightning wallet (connected in 設定 -> ウォレット, or by opening the invoice in the user's wallet app). 100% goes to the recipient. The developer never holds or receives funds, and a Zap does not unlock any content or feature.
+
+DATA
+The developer collects no data, and the app does not send data to any server run by the developer. Posts are sent to public Nostr relays chosen by the user. Private keys stay on the device in the iOS Keychain, protected by Face ID. The app checks for updates of its JavaScript through Expo (EAS Update); updates do not change the purpose of the app.
+```
 
 審査では、人が書いたものを見せるアプリの決まり（ガイドライン 1.2）を見られます。Noroshi では次のように対応しています。
 
@@ -398,6 +486,8 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 | TestFlight に「輸出コンプライアンス情報がありません」 | 「いいえ（標準の暗号化だけ）」を選ぶ |
 | 証明書・プロファイルのエラー | `npx eas-cli@latest credentials` で iOS → production を選び、作り直す |
 | 審査で「ガイドライン 1.2」と言われた | 上の表のどれが足りないと言われたかを知らせてほしい |
+| 審査で「ガイドライン 3.1.1」（Zap がアプリ内課金に当たる）と言われた | Zap は人から人への任意の投げ銭で、何も買えず、開発者は受け取らない（ガイドライン 3.2.1 (vii) の「個人間の贈り物」）と返信する。それでもだめなら、投稿の下の ⚡ を外してプロフィールの Zap だけにする案がある（ほかの Nostr アプリが通した形）。メールの文を知らせてほしい |
+| 審査で「ガイドライン 1.4.3」（たばこ）と言われた | アイコンの水たばこの絵のこと。アイコンを替える（`assets/icon/noroshi-art.png` → `python3 scripts/make-app-icons.py` → ビルドし直し） |
 | ビルドが「Configure expo-updates」で止まる（Unknown error） | 手元の `.env` の値で、手元とサーバーの中身の型が違っている。`npm run testflight:check` の「手元とサーバーで中身の型が同じか」を見る（通知サーバーの URL は `eas.json` の `NOROSHI_NO_PUSH=1` で本番から外している） |
 | `"build.production.env.…" is not allowed to be empty` | `eas.json` の `production.env` に空の値がある。その行を消す（新しい eas-cli は空の値を断る） |
 | Workflows の「TestFlight に送る」で `App Store Connect API Keys cannot be set up in --non-interactive mode` | 上の「準備」の 2（API キー）をする |
