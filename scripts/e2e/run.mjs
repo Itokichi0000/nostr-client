@@ -3644,6 +3644,8 @@ test("プロフィール：「リポストを非表示」にすると、その�
   await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
   await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("リポストを非表示", { exact: true }).filter({ visible: true }).first().click();
+  // 押してから設定が保存されるまで少し間がある（メニューを閉じてから動く）。保存されたのを見てから読み込み直す
+  await until(() => visible(page, /リポストを出さないようにしました/), "リポストを非表示にした知らせが出ない");
   await page.goto(BASE);
   await until(() => visible(page, "本人の投稿"), "その人の投稿まで消えた", 15_000);
   await sleep(1500);
@@ -3780,6 +3782,8 @@ test("DM：スターを付けたメッセージが一覧に並び、押すとそ
   await page.getByLabel(/：集合は改札の前$/).first().click({ delay: 700 });
   await page.getByText("そのほか…", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("スターを付ける", { exact: true }).filter({ visible: true }).first().click();
+  // 押してから保存されるまで少し間がある。保存されたのを見てから読み込み直す
+  await until(() => visible(page, "スターを付けました"), "スターを付けた知らせが出ない");
   await page.goto(`${BASE}/dm`);
   await page.getByLabel("スター付きのメッセージ").click();
   await until(() => visible(page, "集合は改札の前"), "スターを付けたメッセージが一覧に出ない", 15_000);
