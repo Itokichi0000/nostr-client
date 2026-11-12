@@ -267,6 +267,17 @@ export function readDvmStatus(e: NDKEvent): { code: string; text: string; wantsM
 const inflight = new Map<string, Promise<void>>();
 
 /** DVM に頼む（同じ DVM には同時に 1 つだけ）。force でないときは、新しい返事があればそれを使う */
+/**
+ * 「ためしに見る」で頼んでよいフィード（アプリの中の一覧から自分で選んだもの。このあいだだけ覚える）。
+ * 頼む（kind 5300）と、自分の鍵で署名した依頼が公開のリレーに出る。ためしに見る画面はリンク（satsosnostr://dvm-feed/…）でも
+ * 開くので、開いただけで頼むと、リンクを押しただけで「だれが押したか」が相手にわかり、相手の決めたリレーにもつないでいた
+ */
+const previewOk = new Set<string>();
+export function allowDvmPreview(pubkey: string): void {
+  previewOk.add(pubkey);
+}
+export const dvmPreviewAllowed = (pubkey: string) => previewOk.has(pubkey);
+
 export function requestDvmFeed(pubkey: string, force = false): Promise<void> {
   const me = useAccount.getState().pubkey;
   const key = runKey(me, pubkey);

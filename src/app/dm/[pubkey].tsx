@@ -45,7 +45,7 @@ import { usePrefs } from "@/lib/prefs";
 import { mediaFromFiles, pickMedia, type PickedMedia } from "@/lib/upload";
 import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { discardDm, markRead, prepareDm, readMark, reactDm, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
+import { discardDm, markRead, peerUnread, prepareDm, readMark, reactDm, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
 import { announceMessage, editMessage, unsendMessage, votePoll } from "@/nostr/dm/chatActions";
 import { chatState, isQuiet, isSystem, mentionQuery, mentionsMe, resolveMentions, tallyOf, type PollTally } from "@/nostr/dm/extras";
 import type { DmMessage } from "@/nostr/dm/types";
@@ -53,6 +53,8 @@ import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMe
 import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
+import { useMutedPubkeys } from "@/nostr/mute";
+import { strangerState, useStrangerCheck } from "@/nostr/shield";
 import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
 // 細かい動き：絵文字だけのメッセージは吹き出しなしで大きく（3 つまで）
 import { jumboEmojiCount, jumboSize } from "@/lib/emojiOnly";
@@ -226,12 +228,22 @@ function searchMessages(messages: DmMessage[], query: string): DmMessage[] {
   return messages.filter((m) => !m.file && !m.local && m.content.toLowerCase().includes(q)).reverse();
 }
 
+/**
+ * メッセージの emoji タグから、その名前の画像の URL。名前は送った人が書いたものなので、自分の持ちものだけを引く
+ * （「:constructor:」のような名前で引くと、URL の代わりに関数が返り、画像の部品に渡って会話を開くたびに落ちていた）
+ */
+function ownEmojiUrl(emojis: Record<string, string> | undefined, code: string): string | undefined {
+  if (!emojis || !Object.hasOwn(emojis, code)) return undefined;
+  const url = emojis[code];
+  return typeof url === "string" ? url : undefined;
+}
+
 /** スタンプだけのメッセージなら、その画像（同梱ののろしスタンプか、中の emoji タグ） */
 function stampOf(m: DmMessage): string | undefined {
   if (m.file || m.local) return undefined;
   const code = m.content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   if (!code) return undefined;
-  return stampByShortcode(code)?.uri ?? m.emojis?.[code];
+  return stampByShortcode(code)?.uri ?? ownEmojiUrl(m.emojis, code);
 }
 
 /** コピーできる画像（暗号化した写真・送っている途中の写真・スタンプ）があるか */
@@ -479,7 +491,7 @@ const Bubble = memo(function Bubble({
   // のろしスタンプだけのメッセージは大きく出す（中の emoji タグ、のろしスタンプ、自分の絵文字セットの順に探す）
   const code = media ? "" : (content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1] ?? "");
   const customs = useMyLists((s) => s.emojis);
-  const stampUri = code ? (m.emojis?.[code] ?? stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
+  const stampUri = code ? (ownEmojiUrl(m.emojis, code) ?? stampByShortcode(code)?.uri ?? customs.find((c) => c.shortcode === code)?.url) : undefined;
   // リンク・nostr: の参照・ハッシュタグ・カスタム絵文字を押せる・見えるようにする。画像・動画の URL は吹き出しの下に出す
   const segments = useMemo(
     () => (media || m.x?.poll ? [] : parseContent(content, Object.entries(m.emojis ?? {}).map(([k, url]) => ["emoji", k, url]))),
@@ -921,10 +933,12 @@ export default function DmChatScreen() {
   const muted = useConvPrefs((s) => s.muted.includes(peer));
   // 投票の数・アナウンス・送信取消・編集・呼び名（会話の中の知らせから組み立てる。extras.ts）
   const chat = useMemo(() => chatState(all, me), [all, me]);
+  // グループの中の、ミュートした人のメッセージは出さない（1 対 1 は、会話ごと一覧に出していない）
+  const mutedPeople = useMutedPubkeys();
   const messages = useMemo(() => {
     const gone = new Set(removed);
-    return all.filter((m) => !isQuiet(m) && !gone.has(m.id) && !chat.hidden.has(m.id));
-  }, [all, removed, chat]);
+    return all.filter((m) => !isQuiet(m) && !gone.has(m.id) && !chat.hidden.has(m.id) && !(group && m.sender !== me && mutedPeople.has(m.sender)));
+  }, [all, removed, chat, group, me, mutedPeople]);
   const reactions = useMemo(() => groupReactions(all), [all]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
   // 打っている文・下書き・「@名前」は入力欄（Composer）が持つ。ここで持つと、1 文字打つたびに吹き出しを全部描き直していた
@@ -962,10 +976,19 @@ export default function DmChatScreen() {
   useEffect(() => {
     if (focused) markRead(peer);
   }, [peer, all.length, focused]);
-  // 相手の DM 用リレーを先に調べておく（押してから待たないように）
+  // 相手の DM 用リレーを先に調べておく（押してから待たないように）。
+  // つなぐ・認証するのは、自分から送ったことのある会話か、知っている人（フォロー・フォローのフォロー・「大丈夫」にした人）だけ。
+  // DM 用リレーは相手が好きに書けるので、知らない人からのリクエストを開いただけでつなぐと、その人のリレーに
+  // 自分の IP と（鍵がアプリの中にあるときは）認証の署名が届き、「読んだ」ことが伝わっていた。送るときには今までどおりつなぐ
+  const sentBefore = useDmStore((s) => peerUnread(s, peer).mine);
+  const isStranger = useStrangerCheck();
+  const memberKey = group ? members.join(",") : peer;
   useEffect(() => {
-    if (peer && canSign && !unknownGroup) return prepareDm(peer);
-  }, [peer, canSign, unknownGroup]);
+    if (!peer || !canSign || unknownGroup) return undefined;
+    const known = memberKey.split(",").every((p) => strangerState(p) === false);
+    return sentBefore || known ? prepareDm(peer) : undefined;
+    // isStranger：知らない人かどうかを調べ終わったら、もう一度見る
+  }, [peer, canSign, unknownGroup, sentBefore, memberKey, isStranger]);
   // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
   // （DM を読み込み終わるまで＝持ち主が決まるまでは、どこまで読んだかもわからないので線を出さない）
   const dmOwner = useDmStore((s) => s.owner);

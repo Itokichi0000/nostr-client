@@ -21,7 +21,16 @@ import { useTopHost } from "./hostStack";
 
 /** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
 type ToastAction = { label: string; onPress: () => void };
-type ToastItem = { id: number; text: string; tone: "ok" | "error"; action?: ToastAction; ms?: number; icon?: IconName };
+type ToastItem = {
+  id: number;
+  text: string;
+  tone: "ok" | "error";
+  action?: ToastAction;
+  ms?: number;
+  icon?: IconName;
+  /** 同じ文の知らせがあとから来ても、入れ替えない（裏で送っている投稿ごとの知らせ。「取り消す」は投稿ごとに別のもの） */
+  own?: boolean;
+};
 
 /** 出している知らせ（古いものが先）。同時に出すのは MAX_SHOWN まで */
 const useToast = create<{ toasts: ToastItem[] }>()(() => ({ toasts: [] }));
@@ -33,15 +42,16 @@ const sticky = (t: ToastItem) => t.tone === "error" || !!t.action;
 
 /** 結果を短く知らせる。スクリーンリーダーにも読み上げる */
 /** icon：左の絵（ブックマークなど）。渡すと、知らせが出たあとにぽんと弾んで出る（Instagram の「保存しました」のように） */
-export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number; icon?: IconName }) {
+/** own：同じ文の知らせがあとから来ても入れ替えない（続けて 2 つ投稿したとき、1 つ目の「取り消す」を消さない） */
+export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action?: ToastAction; ms?: number; icon?: IconName; own?: boolean }) {
   seq += 1;
   // アプリの口調（設定）。表にある文だけを変える（lib/tone.ts）
   const shown = say(text);
   const action = opts?.action ? { ...opts.action, label: say(opts.action.label) } : undefined;
-  const item: ToastItem = { id: seq, text: shown, tone, action, ms: opts?.ms, icon: opts?.icon };
+  const item: ToastItem = { id: seq, text: shown, tone, action, ms: opts?.ms, icon: opts?.icon, own: opts?.own };
   useToast.setState((s) => {
     // 同じ文の知らせは出し直す（並べない）。ふつうの知らせは、前のふつうの知らせと入れ替える（エラー・ボタンのあるものは残す）
-    let next = s.toasts.filter((t) => !(t.text === item.text && t.tone === item.tone) && (sticky(t) || sticky(item)));
+    let next = s.toasts.filter((t) => !(t.text === item.text && t.tone === item.tone && !t.own) && (sticky(t) || sticky(item)));
     next = [...next, item];
     // 多すぎるときは、古いふつうの知らせから、なければ古いものから外す
     while (next.length > MAX_SHOWN) {
@@ -56,18 +66,20 @@ export function toast(text: string, tone: "ok" | "error" = "ok", opts?: { action
 
 /**
  * 出している知らせの文を変える（送っている途中の「写真を置いています（1/3）…」など）。
- * 閉じた（押して閉じた・時間が来た）知らせは出し直さない。出ていれば true
+ * 閉じた（押して閉じた・時間が来た）知らせは出し直さない。出ていれば true。
+ * action に null を渡すと、ボタンを外す（もう取り消せなくなったとき。押せるのに何も起きないボタンを残さない）
  */
-export function updateToast(id: number, text: string): boolean {
+export function updateToast(id: number, text: string, opts?: { action?: null }): boolean {
   const shown = say(text);
   let found = false;
   useToast.setState((s) => {
     const i = s.toasts.findIndex((t) => t.id === id);
     if (i < 0) return s;
     found = true;
-    if (s.toasts[i].text === shown) return s;
+    const drop = opts?.action === null && !!s.toasts[i].action;
+    if (s.toasts[i].text === shown && !drop) return s;
     const next = [...s.toasts];
-    next[i] = { ...next[i], text: shown };
+    next[i] = { ...next[i], text: shown, ...(drop ? { action: undefined } : null) };
     return { toasts: next };
   });
   return found;

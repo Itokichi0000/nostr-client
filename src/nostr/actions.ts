@@ -137,7 +137,8 @@ export async function signNote(
   const signer = as ?? ndk.signer;
   if (!signer) throw new NotSignedInError();
   // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら、署名する前に止める（画面の確かめをすり抜けたときの最後の止め）
-  assertNoSecret(content, ...extraTags.flatMap((t) => (t[0] === "option" ? [t[2]] : t[0] === "content-warning" || t[0] === "subject" ? [t[1]] : [])));
+  // タグの値も全部見る（画像の説明（imeta の alt）・投票の選択肢・閲覧注意のわけ・件名。signEvent と同じ）
+  assertNoSecret(content, ...extraTags.flatMap((t) => t.slice(1)));
   const me = (await withSignerTimeout(signer.user())).pubkey;
   if (author && me !== author) throw new AccountChangedError();
   if (replyTo) await assertGenuineTarget(replyTo, "返信");

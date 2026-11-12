@@ -6,7 +6,7 @@ import { NDKEvent, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { Platform } from "react-native";
 
 import { desktop } from "@/lib/desktop";
-import { fetchNoRedirect } from "@/lib/safeFetch";
+import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
@@ -445,8 +445,11 @@ const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
  * x（ハッシュ）は、ちがうものを書くアプリもあるので、合わなくても復号を試す
  */
 export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }, maxBytes = MAX_ENCRYPTED_BYTES): Promise<Uint8Array> {
-  // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）
-  const res = await fetchNoRedirect(file.url);
+  // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）。
+  // 時間にも上限を付ける（大きさに合わせて 45 秒〜3 分）。少しずつ返し続けるサーバーを書かれると、読み込みの順番待ち（同時に 2 つ）が
+  // ふさがったままになり、ほかの人の DM の写真まで出なくなっていた。iPhone・Android は読みながら大きさを数えられないので、ここが上限になる
+  const mb = maxBytes / (1024 * 1024);
+  const res = await fetchNoRedirect(file.url, { signal: timeoutSignal(Math.min(180_000, 30_000 + mb * 1500)) });
   if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
   if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("大きすぎます");
   const cipher = await readUpTo(res, maxBytes);
@@ -571,12 +574,15 @@ async function uploadBytes(
   }
   // サーバーの返事の URL は、https で、このファイルのハッシュが入っているものだけ信じる
   // （差し替えられた URL を、署名した投稿に入れてしまわないように）。そうでなければ Blossom の決まりの形で組み立てる
-  const returned = typeof json.url === "string" && /^https:\/\//.test(json.url) && json.url.includes(hash) ? json.url : null;
+  // 空白・改行の入ったものは URL として受け取らない（投稿の本文に足すので、改行のあとに好きな文を書かれると、
+  // それごと署名して公開してしまう）
+  const returned = typeof json.url === "string" && /^https:\/\/[^\s"'<>\\]{1,500}$/.test(json.url) && json.url.includes(hash) ? json.url : null;
   const ext = mime === "application/octet-stream" ? "" : mime.split("/")[1]?.replace("jpeg", "jpg");
   return {
     url: returned ?? `${base}/${hash}${ext ? `.${ext}` : ""}`,
     sha256: hash,
-    mime: typeof json.type === "string" ? json.type : mime,
+    // 種類は imeta タグに書くので、形の合うものだけ受け取る
+    mime: typeof json.type === "string" && /^[a-z0-9.+-]{1,60}\/[a-z0-9.+-]{1,60}$/i.test(json.type) ? json.type : mime,
     size: typeof json.size === "number" ? json.size : bytes.length,
     width: dims.width,
     height: dims.height,

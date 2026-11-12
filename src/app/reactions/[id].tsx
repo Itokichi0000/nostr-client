@@ -17,7 +17,7 @@ import { goBack } from "@/lib/nav";
 import { genuineGate } from "@/nostr/genuineCopies";
 import { subscribeRole } from "@/nostr/relayUse";
 import { reactionLabel } from "@/nostr/stats";
-import { isHttpUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
@@ -112,7 +112,7 @@ export default function ReactionsScreen() {
         seen.add(`l:${e.pubkey}`);
         const label = reactionLabel(e.content);
         const emojiUrl = e.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label)?.[2];
-        const url = isHttpUrl(emojiUrl) ? emojiUrl : undefined;
+        const url = isMediaUrl(emojiUrl) ? emojiUrl : undefined;
         out.like.push({ key: e.id, pubkey: e.pubkey, at, label, url });
       } else if (e.kind === NDKKind.Zap) {
         const zap = readZapReceipt(e);

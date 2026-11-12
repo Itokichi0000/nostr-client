@@ -15,7 +15,7 @@ import { NoteActions, useHandle } from "@/components/note/NoteRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { isHttpUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { displayName, fullTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
@@ -77,7 +77,7 @@ export default function ArticleScreen() {
 
   const title = event?.tagValue("title") || "untitled";
   const imageTag = event?.tagValue("image");
-  const image = isHttpUrl(imageTag) ? imageTag : undefined;
+  const image = isMediaUrl(imageTag) ? imageTag : undefined;
   const summary = event?.tagValue("summary");
   const published = Number(event?.tagValue("published_at")) || event?.created_at;
   const tags = event?.tags ?? [];

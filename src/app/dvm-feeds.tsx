@@ -15,7 +15,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
-import { addDvmFeed, dvmFeedId, removeDvmFeed, useDvmChoices, useDvmDirectory, type DvmInfo } from "@/nostr/dvmFeeds";
+import { addDvmFeed, allowDvmPreview, dvmFeedId, removeDvmFeed, useDvmChoices, useDvmDirectory, type DvmInfo } from "@/nostr/dvmFeeds";
 
 function Tag({ text, tone = "sub" }: { text: string; tone?: "sub" | "hot" | "accent" }) {
   return (
@@ -44,13 +44,18 @@ function DvmRow({ info, added }: { info: DvmInfo; added: boolean }) {
       toast(`「${info.name}」をホームに足しました`);
     }
   };
+  // 自分で選んだフィードだけ、ためしに見る画面が開いてすぐ頼む（dvmFeeds.ts の allowDvmPreview）
+  const preview = () => {
+    allowDvmPreview(info.pubkey);
+    router.push(`/dvm-feed/${info.pubkey}`);
+  };
   return (
     <View className="gap-[8px] rounded-[18px] border border-line bg-panel px-[12px] py-[11px]" style={{ opacity: info.paid ? 0.7 : 1 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${info.name} をためしに見る`}
         disabled={info.paid}
-        onPress={() => router.push(`/dvm-feed/${info.pubkey}`)}
+        onPress={preview}
         className="flex-row items-center gap-[10px]"
       >
         <View className="h-[44px] w-[44px] items-center justify-center overflow-hidden rounded-[14px] bg-soft">
@@ -72,7 +77,7 @@ function DvmRow({ info, added }: { info: DvmInfo; added: boolean }) {
         </Txt>
       ) : null}
       <View className="flex-row gap-[8px]">
-        {info.paid ? null : <Button size="sm" icon="eye" label="ためしに見る" onPress={() => router.push(`/dvm-feed/${info.pubkey}`)} />}
+        {info.paid ? null : <Button size="sm" icon="eye" label="ためしに見る" onPress={preview} />}
         <Button
           size="sm"
           icon={added ? "check" : "plus"}

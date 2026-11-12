@@ -10,7 +10,7 @@ import { cleanName } from "@/lib/format";
 import { markReacted, markZapped } from "@/lib/reactionFx";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "@/lib/safeFetch";
-import { parseUrl } from "@/lib/urlParts";
+import { parseUrl, safeEncode } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { ndk } from "./ndk";
 import { NwcTimeoutError, nwcRequest, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
@@ -316,7 +316,10 @@ export function prefetchZap(lud16?: string | null) {
   if (typeof lud16 !== "string" || !lud16.includes("@") || lud16.startsWith("LNURL")) return;
   const [name, domain] = lud16.split("@");
   if (!name || !domain || /[/?#\s]/.test(domain)) return;
-  void zapFetch(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`).catch(() => {});
+  // 他人が書いたアドレスなので、壊れた文字で投げない（Zap の画面を開いたときに呼ばれる）
+  const who = safeEncode(name);
+  if (!who) return;
+  void zapFetch(`https://${domain}/.well-known/lnurlp/${who}`).catch(() => {});
 }
 
 /**

@@ -122,8 +122,9 @@ function convItem(list: DmMessage[], fresh: ConvItem): ConvItem {
 const convKey = (c: ConvItem) => c.peer;
 
 /** いちばん新しい、一覧に出すメッセージ（リアクション・自分の画面から消したものは飛ばす。新しい方から探す） */
-function lastShown(list: DmMessage[], removed: Set<string>): DmMessage {
-  for (let i = list.length - 1; i >= 0; i--) if (!isQuiet(list[i]) && !removed.has(list[i].id)) return list[i];
+function lastShown(list: DmMessage[], removed: Set<string>, muted: ReadonlySet<string>): DmMessage {
+  // ミュートした人のメッセージ（グループの中）は、最後の行にも出さない
+  for (let i = list.length - 1; i >= 0; i--) if (!isQuiet(list[i]) && !removed.has(list[i].id) && !muted.has(list[i].sender)) return list[i];
   return list[list.length - 1];
 }
 
@@ -323,19 +324,21 @@ export default function DmListScreen() {
     const counted = { byPeer, lastRead, owner };
     return (
       Object.entries(byPeer)
-        .filter(([peer, list]) => list.length > 0 && !muted.has(peer))
+        // ミュートした人との会話は出さない。グループは、ミュートした人しか話していないものを出さない
+        // （ミュートされた人が、宛先にほかの人を足した「グループ」にして受信箱に入り込めないように）
+        .filter(([peer, list]) => list.length > 0 && !muted.has(peer) && !(isGroupKey(peer) && list.every((m) => muted.has(m.sender))))
         .map(([peer, list]) => {
-          const u = peerUnread(counted, peer);
+          const u = peerUnread(counted, peer, muted);
           return convItem(list, {
             peer,
             // 最後の行に出すのは、リアクションでも、自分の画面から消したものでもない、いちばん新しいもの
-            last: lastShown(list, removed),
+            last: lastShown(list, removed, muted),
             latest: list[list.length - 1].createdAt,
             unread: u.n,
             // 読んでいないメッセージに、自分へのメンション（@みんなを含む）があるか（LINE・Discord の「@」の印）
             mentioned: isGroupKey(peer) && hasUnreadMention(list, peer, owner),
             pinned: conv.pinned.indexOf(peer),
-            request: isRequest(peer, !!owner && u.mine),
+            request: isRequest(peer, !!owner && u.mine, list),
           });
         })
         // 一覧から外した会話は、そのあと新しいメッセージが来るまで出さない（探しているときは出す）

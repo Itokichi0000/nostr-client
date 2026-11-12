@@ -29,6 +29,10 @@ type Job = {
   rush: boolean;
   /** 上げはじめた（もう取り消せない） */
   publishing: boolean;
+  /** 書き手がログアウトした・アカウントを消した：下書きを残し直さず、上げない（cancelBackgroundPosts） */
+  gone: boolean;
+  /** 書き手（下書きの持ち主） */
+  owner?: string;
   toastId: number;
   event?: NDKEvent;
   /** 取り消しの待ちを終わらせる */
@@ -129,6 +133,24 @@ function cancel(job: Job, post: BackgroundPost) {
   toast("取り消しました。下書きに残しています", "ok", { action: { label: "開く", onPress: () => openDraft(post.reopen) }, ms: 6000 });
 }
 
+/**
+ * ログアウト・アカウントの切り離し・アカウントを消すとき（forgetAccountData）：そのアカウントで送っている途中の投稿を止める。
+ * 止めないと、ログアウトのあとに下書きが書き戻され（置いている途中だった写真の分）、取り消しの時間を待っていた投稿が上がった。
+ * もう上げはじめたもの（リレーに送り出したもの）は止められない
+ */
+export function cancelBackgroundPosts(owner: string): void {
+  for (const job of [...jobs.values()]) {
+    if (job.owner && job.owner !== owner) continue;
+    if (job.cancelled || job.publishing) continue;
+    job.cancelled = true;
+    job.gone = true;
+    jobs.delete(job.id);
+    job.wake?.();
+    if (job.event) hideEvent(job.event.id);
+    dismissToast(job.toastId);
+  }
+}
+
 /** 失敗したあと「もう一度」で送り直すときの添付：置けたものはそのまま、置けなかったものは置き直す */
 function retrySlots(slots: MediaSlot[], placed: (UploadedMedia | undefined)[]): MediaSlot[] {
   return slots.flatMap((s, i): MediaSlot[] => {
@@ -148,12 +170,14 @@ function retrySlots(slots: MediaSlot[], placed: (UploadedMedia | undefined)[]): 
  * 順番：写真が置き終わるのを待つ → 署名する → 自分の一覧に先に出す → 取り消しの時間が終わるのを待つ → リレーに上げる
  */
 export function sendInBackground(post: BackgroundPost): void {
-  const job: Job = { id: ++seq, cancelled: false, rush: false, publishing: false, toastId: 0 };
+  const job: Job = { id: ++seq, cancelled: false, rush: false, publishing: false, gone: false, owner: post.draft.owner, toastId: 0 };
   jobs.set(job.id, job);
   watchBackground();
   job.toastId = toast(post.waiting, "ok", {
     ms: WORKING_TOAST_MS,
     action: post.undo ? { label: "取り消す", onPress: () => cancel(job, post) } : undefined,
+    // 続けてもう 1 つ投稿しても、この知らせ（この投稿の「取り消す」）を入れ替えない
+    own: true,
   });
   // 置けた写真（失敗したときに、置けたものは置き直さない）
   const placed: (UploadedMedia | undefined)[] = post.media.map((s) => s.ready);
@@ -163,7 +187,7 @@ export function sendInBackground(post: BackgroundPost): void {
     try {
       const media = await gather(job, post);
       // 置いている途中だった写真も、下書きに残し直す（取り消し・失敗のあとに開くと、写真も戻る）
-      if (post.media.some((s) => !s.ready)) post.draft.save(media);
+      if (!job.gone && post.media.some((s) => !s.ready)) post.draft.save(media);
       if (job.cancelled) return;
       const event = await post.sign(media);
       if (job.cancelled) return;
@@ -179,7 +203,8 @@ export function sendInBackground(post: BackgroundPost): void {
       if (job.cancelled) return;
       job.publishing = true;
       jobs.delete(job.id);
-      updateToast(job.toastId, post.waiting);
+      // もう取り消せないので、「取り消す」を外す（残すと、押しても何も起きないまま投稿が上がる）
+      updateToast(job.toastId, post.waiting, { action: null });
       await publishSigned(event, post.replyTo);
       dismissToast(job.toastId);
       removeDraft(post.draft.key, post.draft.owner);
@@ -187,7 +212,7 @@ export function sendInBackground(post: BackgroundPost): void {
       toast(post.done);
     } catch (e) {
       jobs.delete(job.id);
-      if (job.cancelled) return;
+      if (job.cancelled || job.gone) return;
       dismissToast(job.toastId);
       // 上がらなかった投稿は、自分の一覧からも消す（ほかの人には見えていない）
       if (job.event) hideEvent(job.event.id);

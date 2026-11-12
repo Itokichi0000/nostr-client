@@ -10,7 +10,7 @@ import { Icon } from "@/components/icons/Icon";
 import { EmptyState } from "@/components/Placeholders";
 import { Enter } from "@/components/Enter";
 import { imagesOf as parsedImages } from "@/lib/parseCache";
-import { isHttpUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { useMuteFilter } from "@/nostr/mute";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { STORY_TAG } from "@/nostr/stories";
@@ -24,13 +24,13 @@ export function imagesOf(e: NDKEvent): string[] {
   if (e.tags.some((t) => t[0] === "content-warning") || e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return [];
   const out = new Set<string>();
   // 本文の解析は投稿の id ごとに覚えたものを使う（lib/parseCache.ts）
-  for (const s of parsedImages(e)) if (isHttpUrl(s.url)) out.add(s.url);
+  for (const s of parsedImages(e)) if (isMediaUrl(s.url)) out.add(s.url);
   if (e.kind === 20)
     for (const t of e.tags) {
       if (t[0] !== "imeta") continue;
       const url = t.find((v) => v.startsWith("url "))?.slice(4);
       const mime = t.find((v) => v.startsWith("m "))?.slice(2);
-      if (url && isHttpUrl(url) && (!mime || mime.startsWith("image/"))) out.add(url);
+      if (url && isMediaUrl(url) && (!mime || mime.startsWith("image/"))) out.add(url);
     }
   return [...out];
 }

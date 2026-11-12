@@ -342,7 +342,8 @@ export default function ComposeScreen() {
   const [fromLink] = useState(
     () => typeof params.text === "string" && params.text.length > 0,
   );
-  const [text, setText] = useState(() => params.text ?? draft.text);
+  // リンクに text が 2 つ書かれていると配列で届く。文字列でなければ使わない（そのまま入れると、描くときに落ちる）
+  const [text, setText] = useState(() => (typeof params.text === "string" ? params.text : draft.text));
   // 書き直すときは、元の投稿の本文を入れる（読み込めたら 1 回だけ）
   const [rewriteLoaded, setRewriteLoaded] = useState(false);
   if (isRewrite && rewriteOf && !rewriteLoaded) {
@@ -596,7 +597,8 @@ export default function ComposeScreen() {
       return;
     }
     // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
-    if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []))) return;
+    // 画像の説明（ALT）も見る（imeta タグに入って公開される）
+    if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []), ...att.items.map((a) => a.alt))) return;
     // 書き手と署名者は押したときに決める（連投・予約の途中でアカウントを切り替えても、残りを別のアカウントで出さない）
     const signer = other ? signers.get(authorPubkey!) : ndk.signer;
     const author = authorPubkey ?? undefined;

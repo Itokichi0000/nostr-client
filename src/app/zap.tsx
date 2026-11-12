@@ -44,7 +44,9 @@ export default function ZapSheet() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ event?: string; pubkey?: string }>();
   const note = useNote(params.event);
-  const recipient = note?.pubkey ?? params.pubkey;
+  // 投稿への Zap は、宛先を投稿の作者だけから決める（アプリの中からは、投稿か人のどちらか一方しか渡さない）。
+  // 両方を書いたリンクだと、投稿が読み込めるまで別の人の名前を出し、読み込めたとたんに宛先が投稿の作者に替わっていた
+  const recipient = params.event ? note?.pubkey : typeof params.pubkey === "string" ? params.pubkey : undefined;
   const profile = useProfileValue(recipient);
   const wallet = useWallet();
   // お賽銭の見た目（設定「Zap を賽銭箱にする」。払い方は同じで、絵と金額の札だけ変わる）

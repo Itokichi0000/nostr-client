@@ -105,3 +105,15 @@ export function stripTrailingSlashes(s: string): string {
   while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
   return end === s.length ? s : s.slice(0, end);
 }
+
+/**
+ * 他人が書いた文字列を URL に入れるときの encodeURIComponent。壊れた文字（相手のいないサロゲート）が入っていると
+ * encodeURIComponent は投げるので、そのときは null を返す（描いている途中で投げると、その画面ごと落ちる）
+ */
+export function safeEncode(text: string): string | null {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return null;
+  }
+}

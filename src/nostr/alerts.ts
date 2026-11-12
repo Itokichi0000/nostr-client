@@ -16,7 +16,7 @@ import { create } from "zustand";
 
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
-import { isHttpUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { usePrefs } from "@/lib/prefs";
 import { enqueueSkyShow } from "@/lib/skyShows";
 import { holdRelay, releaseRelay, subscribeRole } from "./relayUse";
@@ -102,7 +102,7 @@ function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | und
   if (!label || label === "+") return undefined;
   const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
   const url = code ? event.tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2] : undefined;
-  return [{ label, url: isHttpUrl(url) ? url : undefined }];
+  return [{ label, url: isMediaUrl(url) ? url : undefined }];
 }
 
 /** イベントを通知の 1 項目に変える。自分宛てでないものは null */
@@ -593,23 +593,35 @@ export function startKeywordAlerts(owner: string, words: string[]) {
   };
   const relaySet = NDKRelaySet.fromRelayUrls(searchRelays, ndk);
   let open = words.length;
+  const backfill: NDKSubscription[] = [];
+  // 検索リレーの 1 つが返事をしないと、NDK の「終わり」が来ず、問い合わせが開いたまま、検索リレーもつないだままになる
+  // （見張り番が、つながらない検索リレーをつなぎ直し続ける）。15 秒で読むのをやめて手放す
+  setTimeout(() => {
+    if (open <= 0) return;
+    open = 0;
+    for (const s of backfill) s.stop();
+    releaseSearch();
+  }, KEYWORD_BACKFILL_MS);
   for (const word of words) {
-    keywordSubs.push(
-      ndk.subscribe(
-        { kinds: [NDKKind.Text], search: word, since: now - KEYWORD_DAY, limit: 30 },
-        {
-          ...opts,
-          closeOnEose: true,
-          onEose: () => {
-            open -= 1;
-            if (open === 0) releaseSearch();
-          },
+    const sub = ndk.subscribe(
+      { kinds: [NDKKind.Text], search: word, since: now - KEYWORD_DAY, limit: 30 },
+      {
+        ...opts,
+        closeOnEose: true,
+        onEose: () => {
+          open -= 1;
+          if (open === 0) releaseSearch();
         },
-        relaySet,
-      ),
+      },
+      relaySet,
     );
+    backfill.push(sub);
+    keywordSubs.push(sub);
   }
 }
+
+/** 閉じていたあいだの分を検索リレーに聞くのは、ここまで */
+const KEYWORD_BACKFILL_MS = 15_000;
 
 /** キーワード通知の新着の購読（言葉に当たったものだけを通知に入れる） */
 let keywordLive: NDKSubscription | null = null;

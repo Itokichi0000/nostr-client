@@ -5,6 +5,7 @@ import {
   NDKKind,
   NDKNip07Signer,
   NDKNip46Signer,
+  NDKPrivateKeySigner,
   NDKRelaySet,
   type NDKRelay,
   NDKRelayStatus,
@@ -31,6 +32,7 @@ import { usePrefs } from "@/lib/prefs";
 import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { uploadEncrypted } from "@/lib/upload";
 import { isMuted, useMutedPubkeys } from "../mute";
+import { NDKBiometricKeySigner } from "../biometricSigner";
 import { ndk } from "../ndk";
 import { publishFast, PublishError } from "../publishFast";
 import { catchUpSubs, markResumed, onReconnect, replayAvailable, setAuthQuery } from "../reconnect";
@@ -290,7 +292,7 @@ export function unreadCount(state: Pick<DmState, "byPeer" | "lastRead" | "owner"
 }
 
 /** 会話ごとに数えたもの（会話の配列ごとに覚える。配列は書き換えずに作り直すので、同じ配列なら中身も同じ） */
-type PeerFacts = { owner: string | null; lastMine: number; mine: boolean; read: number; n: number };
+type PeerFacts = { owner: string | null; lastMine: number; mine: boolean; read: number; n: number; muted?: ReadonlySet<string> };
 const peerFacts = new WeakMap<DmMessage[], PeerFacts>();
 const NO_MESSAGES: DmMessage[] = [];
 
@@ -298,7 +300,12 @@ const NO_MESSAGES: DmMessage[] = [];
  * 未読数（unreadCount と同じ数え方）と、自分が送ったことがあるか。DM の置き場が変わるたびに（復号している
  * あいだは 150 ミリ秒ごと）全部の会話のメッセージを数え直さないよう、変わった会話の分だけ数える
  */
-export function peerUnread(state: Pick<DmState, "byPeer" | "lastRead" | "owner">, peer: string): { n: number; mine: boolean } {
+/** muted：ミュートした人（渡すと、その人のメッセージは数えない。グループの中のミュートした人の分） */
+export function peerUnread(
+  state: Pick<DmState, "byPeer" | "lastRead" | "owner">,
+  peer: string,
+  muted?: ReadonlySet<string>,
+): { n: number; mine: boolean } {
   const list = state.byPeer[peer] ?? NO_MESSAGES;
   let f = peerFacts.get(list);
   if (!f || f.owner !== state.owner) {
@@ -313,11 +320,13 @@ export function peerUnread(state: Pick<DmState, "byPeer" | "lastRead" | "owner">
     peerFacts.set(list, f);
   }
   const read = Math.max(state.lastRead[peer] ?? 0, state.lastRead[ALL_READ] ?? 0, f.lastMine);
-  if (f.read !== read) {
+  if (f.read !== read || f.muted !== muted) {
     // 古い順に並んでいるので、新しい方から、読んだところまで数える
     let n = 0;
-    for (let i = list.length - 1; i >= 0 && list[i].createdAt > read; i--) if (list[i].sender !== state.owner && !isQuiet(list[i])) n++;
+    for (let i = list.length - 1; i >= 0 && list[i].createdAt > read; i--)
+      if (list[i].sender !== state.owner && !isQuiet(list[i]) && !muted?.has(list[i].sender)) n++;
     f.read = read;
+    f.muted = muted;
     f.n = n;
   }
   // 「未読にする」を押した会話は、読んでいても 1 と数える
@@ -336,9 +345,9 @@ export function useUnreadTotal(): number {
       if (muted.has(peer) || conv.muted.includes(peer)) continue;
       const latest = s.byPeer[peer]?.at(-1)?.createdAt ?? 0;
       if ((conv.hidden[peer] ?? -1) >= latest) continue;
-      const u = peerUnread(s, peer);
-      // 知らない人からの DM（リクエスト）は数えない
-      if (u.n === 0 || isRequest(peer, !!s.owner && u.mine)) continue;
+      const u = peerUnread(s, peer, muted);
+      // 知らない人からの DM（リクエスト）は数えない（グループは、話した人が全員知らない人のとき）
+      if (u.n === 0 || isRequest(peer, !!s.owner && u.mine, s.byPeer[peer])) continue;
       total += u.n;
     }
     return total;
@@ -450,6 +459,9 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     // 何百人も宛先に書いたグループで、開いたとき・返事のときに全員のリレーを調べさせない（作るときと同じ上限）
     if (others.length > MAX_GROUP) return null;
     const isGroup = others.length >= 2;
+    // グループなのに、宛先（p タグ）に自分がいないものは読まない（NIP-17 では受け取る人全員を p タグに書く）。
+    // 自分宛ての封筒に「ほかの人たちの会話」を入れて、関係のない人とのグループに見せかけられないように
+    if (isGroup && sender !== owner && !pTags.includes(owner)) return null;
     const peer = isGroup ? groupKey(owner, others) : (others[0] ?? owner);
     // id はいつも中身から計算する（送り手が書いた id をそのまま使うと、ほかの DM と同じ id にして消し合わせられる）
     const id = rumor.getEventHash();
@@ -494,6 +506,25 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
   if (!peer) return null;
   const content = await signer.decrypt(ndk.getUser({ pubkey: peer }), event.content, "nip04");
   return { id: event.id, peer, sender: event.pubkey, createdAt: event.created_at ?? 0, content, proto: "nip04" };
+}
+
+/** いま届いたメッセージの会話が、リクエスト（知らない人からで、自分からはまだ送っていない）か */
+function isRequestNow(owner: string, m: DmMessage): boolean {
+  const prior = useDmStore.getState().byPeer[m.peer];
+  const sent = !!prior?.some((x) => x.sender === owner);
+  // 置き場に入れるのは少しあと（まとめて入れる）なので、いま届いたものも足して見る
+  return isDmRequest(m.peer, sent, undefined, isGroupKey(m.peer) ? [...(prior ?? []), m] : undefined);
+}
+
+/**
+ * 何度やっても開けない封筒か：鍵が手元にあって聞かずに復号できるのに、NDK が「開けなかった」と返したもの
+ * （壊れた封筒・自分宛てに暗号化していないもの・封の署名が正しくないもの）。
+ * 署名アプリ・ブラウザ拡張は、本人が断ったのと見分けられないので数えない。Face ID を断ったあとは鍵を持っていない（ready でない）
+ */
+function neverOpens(e: unknown): boolean {
+  if (e !== "Got error unwrapping event! See console log.") return false;
+  const s = ndk.signer;
+  return s instanceof NDKPrivateKeySigner || (s instanceof NDKBiometricKeySigner && s.ready);
 }
 
 async function drain(owner: string) {
@@ -541,8 +572,8 @@ async function drain(owner: string) {
           activePeer !== m.peer &&
           !isMuted(m.sender) &&
           (!isConvMuted(m.peer) || mentionsMe(m.content, owner)) &&
-          // 知らない人からの DM（リクエスト）は鳴らさない
-          !isDmRequest(m.peer, !!useDmStore.getState().byPeer[m.peer]?.some((x) => x.sender === owner))
+          // 知らない人からの DM（リクエスト）は鳴らさない（グループは、話した人が全員知らない人のとき）
+          !isRequestNow(owner, m)
         )
           feedback.alert();
       } catch (e) {
@@ -562,6 +593,13 @@ async function drain(owner: string) {
         if (e instanceof ForgedEnvelopeError) {
           forgedIds.add(event.id);
           if (forgedIds.size > 500) forgedIds.delete(forgedIds.values().next().value as string);
+          continue;
+        }
+        // 何度やっても開けない封筒は「処理済み」にして、次から読まない。自分宛ての封筒（kind 1059）はだれでも作れるので、
+        // でたらめな封筒を送られると「N 件のメッセージを読めませんでした」が消えず、開くたびに全部を復号し直していた
+        if (neverOpens(e)) {
+          markProcessed(owner, event.id);
+          processed.add(event.id);
           continue;
         }
         // 復号できなかったもの（署名アプリの拒否・タイムアウトなど）は、「もう一度読む」まで再依頼しない
@@ -1267,7 +1305,9 @@ async function fallbackInbox(pubkey: string): Promise<string[]> {
     const list = await newestList(pubkey, NDKKind.RelayList).catch(() => null);
     readUrls = list ? list.tags.filter((t) => t[0] === "r" && t[1] && (!t[2] || t[2] === "read")).map((t) => t[1]) : [];
   }
-  if (readUrls.length > 0) return [...new Set(readUrls.map(norm))];
+  // 一覧はだれでも好きに書けるので、DM 用リレーと同じく数と行き先を絞る（何百も並べられると、全部につないで認証していた）
+  const usable = usableInboxRelays(readUrls);
+  if (usable.length > 0) return usable;
   return usePrefs.getState().relays.map(norm);
 }
 
