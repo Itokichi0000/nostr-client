@@ -1039,6 +1039,49 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
       const after = sockets.filter((s) => s.url.startsWith("wss://index.test")).length;
       assert.ok(after > before, "切れている索引リレーを、見張り番がつなぎ直さない");
     });
+
+    // リレーをつなぐ・手放す（src/nostr/relayUse.ts）：NDK が一時的につないでいたリレー（フォローの人の書き込みリレーなど）を
+    // DM・足あとで借りたあと、手放すときにプールから外していた（そのリレーへのホームの購読まで切れる）。外さずに NDK に返す。
+    // 設定で外したアプリのリレーは、はじめからつないでいたものでもすぐ切る
+    await checkAsync("リレーを手放す：NDK から借りたリレーは外さずに返し、借りていないものは外す。外したアプリのリレーはすぐ切る", async () => {
+      const prefsFile = path.join(repo, "src/lib/prefs.ts");
+      const prefsBefore = require.cache[prefsFile];
+      stub(prefsFile, { usePrefs: { getState: () => ({ relayMode: "public", relays: [] }), subscribe: () => () => {} } });
+      delete require.cache[files[1]];
+      try {
+        const use = require(files[1]);
+        const norm = NDKlib.normalizeRelayUrl;
+        const timers = ndk.pool.temporaryRelayTimers;
+        assert.ok(timers instanceof Map, "NDK の temporaryRelayTimers がない（NDK の作りが変わった。relayUse.ts を見直す）");
+        // NDK が一時的につないだリレー（アウトボックス）
+        const t = norm("wss://temp.test");
+        ndk.pool.useTemporaryRelay(new NDKlib.NDKRelay(t, undefined, ndk));
+        assert.ok(ndk.pool.relays.has(t) && timers.has(t), "一時的なリレーを置けない（確認の準備）");
+        use.holdRelay(t, "dm-open");
+        assert.ok(!timers.has(t), "借りたのに、NDK の「30 秒で外す」予約が残っている");
+        use.releaseRelay(t, "dm-open");
+        assert.ok(ndk.pool.relays.has(t), "NDK から借りたリレーを、手放すときにプールから外した（そのリレーへの購読が切れる）");
+        assert.ok(timers.has(t), "借りたリレーを NDK に返していない（使われなくなっても外れない）");
+        // 借りていない（こちらで足した）リレーは、手放したら外す
+        const n = norm("wss://own.test");
+        use.holdRelay(n, "dm-open");
+        assert.ok(ndk.pool.relays.has(n), "つないでおくと決めたリレーがプールにない");
+        use.releaseRelay(n, "dm-open");
+        assert.ok(!ndk.pool.relays.has(n), "こちらで足したリレーを、手放しても外していない");
+        // はじめからつないでいたアプリのリレー：ほかの理由を手放しても切らない。アプリのリレーから外したら切る
+        const a = norm("wss://a.test");
+        use.holdRelayOnce(a, "app");
+        use.holdRelay(a, "dm-open");
+        use.releaseRelay(a, "dm-open");
+        assert.ok(ndk.pool.relays.has(a), "DM で使い終わっただけで、アプリのリレーを外した");
+        use.releaseRelay(a, "app");
+        assert.ok(!ndk.pool.relays.has(a), "設定で外したアプリのリレーが、プールに残っている（開き直すまでつながったまま）");
+      } finally {
+        for (const timer of ndk.pool.temporaryRelayTimers?.values() ?? []) clearTimeout(timer);
+        if (prefsBefore) require.cache[prefsFile] = prefsBefore;
+        else delete require.cache[prefsFile];
+      }
+    });
   } finally {
     // 見張りのタイマーを止める
     for (const relay of [...(ndk?.pool.relays.values() ?? []), ...(ndk?.outboxPool?.relays.values() ?? [])]) {

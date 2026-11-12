@@ -977,16 +977,17 @@ export default function DmChatScreen() {
     if (focused) markRead(peer);
   }, [peer, all.length, focused]);
   // 相手の DM 用リレーを先に調べておく（押してから待たないように）。
-  // つなぐ・認証するのは、自分から送ったことのある会話か、知っている人（フォロー・フォローのフォロー・「大丈夫」にした人）だけ。
+  // ただし、知らない人（安全の設定の「知らない人」とわかった相手）で、自分からまだ送っていない会話＝リクエストでは、先につながない。
   // DM 用リレーは相手が好きに書けるので、知らない人からのリクエストを開いただけでつなぐと、その人のリレーに
-  // 自分の IP と（鍵がアプリの中にあるときは）認証の署名が届き、「読んだ」ことが伝わっていた。送るときには今までどおりつなぐ
+  // 自分の IP と（鍵がアプリの中にあるときは）認証の署名が届き、「読んだ」ことが伝わっていた。送るときには今までどおりつなぐ。
+  // 自分から新しく送る相手（まだ知らない人とわかっていない・フォローがまだない）は、今までどおり先につなぐ
   const sentBefore = useDmStore((s) => peerUnread(s, peer).mine);
   const isStranger = useStrangerCheck();
   const memberKey = group ? members.join(",") : peer;
   useEffect(() => {
     if (!peer || !canSign || unknownGroup) return undefined;
-    const known = memberKey.split(",").every((p) => strangerState(p) === false);
-    return sentBefore || known ? prepareDm(peer) : undefined;
+    const stranger = memberKey.split(",").some((p) => strangerState(p) === true);
+    return sentBefore || !stranger ? prepareDm(peer) : undefined;
     // isStranger：知らない人かどうかを調べ終わったら、もう一度見る
   }, [peer, canSign, unknownGroup, sentBefore, memberKey, isStranger]);
   // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
