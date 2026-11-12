@@ -54,7 +54,7 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
 import { useMutedPubkeys } from "@/nostr/mute";
-import { strangerState, useStrangerCheck } from "@/nostr/shield";
+import { useStrangerCheck } from "@/nostr/shield";
 import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
 // 細かい動き：絵文字だけのメッセージは吹き出しなしで大きく（3 つまで）
 import { jumboEmojiCount, jumboSize } from "@/lib/emojiOnly";
@@ -984,12 +984,14 @@ export default function DmChatScreen() {
   const sentBefore = useDmStore((s) => peerUnread(s, peer).mine);
   const isStranger = useStrangerCheck();
   const memberKey = group ? members.join(",") : peer;
+  const strangerHere = useMemo(() => memberKey.split(",").some((p) => isStranger(p)), [memberKey, isStranger]);
+  // つなぐかどうか（true / false）だけを見てやり直す。最初の 1 通を送った瞬間（sentBefore が変わる）や、ほかの人の調べが
+  // 終わるたびにやり直すと、つないでおいたリレーをいったん手放して切り、送るときにつなぎ・認証し直すことになる
+  const warm = sentBefore || !strangerHere;
   useEffect(() => {
-    if (!peer || !canSign || unknownGroup) return undefined;
-    const stranger = memberKey.split(",").some((p) => strangerState(p) === true);
-    return sentBefore || !stranger ? prepareDm(peer) : undefined;
-    // isStranger：知らない人かどうかを調べ終わったら、もう一度見る
-  }, [peer, canSign, unknownGroup, sentBefore, memberKey, isStranger]);
+    if (!peer || !canSign || unknownGroup || !warm) return undefined;
+    return prepareDm(peer);
+  }, [peer, canSign, unknownGroup, warm]);
   // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
   // （DM を読み込み終わるまで＝持ち主が決まるまでは、どこまで読んだかもわからないので線を出さない）
   const dmOwner = useDmStore((s) => s.owner);
