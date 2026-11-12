@@ -7244,6 +7244,8 @@ test("Amethyst・絵文字とフィード：おすすめのフィード（DVM）
     await shotIf(page, "amethyst-dvm-home");
     // あとからお金を求める DVM（kind 7000 の payment-required）は、払わずにやめる
     await page.goto(`${BASE}/dvm-feed/${greedy.pk}`);
+    // URL から開いたとき（リンクと同じ）は、押してから頼む
+    await page.getByRole("button", { name: "読み込む" }).click();
     await until(() => visible(page, "この DVM はお金が要ります"), "お金を求められても、使わないと知らせない", 20_000);
     await shotIf(page, "amethyst-dvm-paid");
     if ((await page.getByText("ホームに足す", { exact: true }).filter({ visible: true }).count()) > 0) throw new Error("お金を求めてきた DVM を、まだホームに足せる");
