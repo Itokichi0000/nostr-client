@@ -2966,10 +2966,10 @@ test("DM：相手が DM 用リレー（kind 10050）を公開していないと�
   await dmRelays(listed, [RELAY]);
   const page = await open(me);
   await page.goto(`${BASE}/dm/${peer.pk}`);
-  await until(() => visible(page, /DM を受け取るリレー（kind 10050）を公開していません/), "一覧のない相手に注意が出ない", 15_000);
+  await until(() => visible(page, /DM を受け取るリレーを公開していません/), "一覧のない相手に注意が出ない", 15_000);
   // 公開している相手には出ない
   await page.goto(`${BASE}/dm/${listed.pk}`);
-  await until(() => visible(page, "暗号化された会話（NIP-17）"), "会話が開かない");
+  await until(() => visible(page, "暗号化された会話"), "会話が開かない");
   await sleep(1500);
   if (await visible(page, /公開していません/)) throw new Error("一覧のある相手にも注意が出ている");
   return page;
@@ -11083,6 +11083,21 @@ test("送信の取り消し：続けて 2 つ投稿しても 1 つ目の「取�
   if (!(await visible(page, /のろしを上げます/))) throw new Error("上げているあいだの知らせが出ていない");
   if ((await page.getByRole("button", { name: "取り消す" }).count()) > 0) throw new Error("上げはじめたあとも「取り消す」が残っている（押しても取り消せない）");
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "3 つ目（黙った接続）"), "黙った接続のあと、3 つ目が届かない", 25_000);
+  return page;
+});
+
+test("はじめての人：投稿のないアカウントのマイページが読み込み中のままにならず、フォローがないときの「トレンドを見る」でホームがトレンドに替わる", async () => {
+  const me = user("e2e-newbie-me");
+  await profile(me);
+  const page = await open(me);
+  // 投稿が 1 件もない：前は、絞り込み（返信を除く）のためにさかのぼろうとして、ずっと読み込み中の影のままだった
+  await goInApp(page, "/profile");
+  await until(() => visible(page, "投稿はまだありません"), "投稿のないアカウントのマイページが、読み込み中のまま", 20_000);
+  // さがす →「トレンドを見る」：ホームに出していないフィードでも、足してから切り替える（前は押しても何も起きなかった）
+  await goInApp(page, "/search");
+  await page.getByRole("button", { name: "トレンドを見る" }).click();
+  await until(async () => (await page.getByRole("tab", { name: /トレンド/ }).count()) > 0, "「トレンドを見る」を押しても、ホームにトレンドが出ない", 15_000);
+  if (await visible(page, "まだ誰もフォローしていません")) throw new Error("「トレンドを見る」を押したのに、フォローのフィード（まだ誰もフォローしていません）のまま");
   return page;
 });
 

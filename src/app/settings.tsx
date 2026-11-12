@@ -675,7 +675,9 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       "ログアウトしますか？",
-      mode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵と、この端末の DM の記録も消します。` : "この端末の DM の記録と、送っていない予約も消します。",
+      mode === "local"
+        ? "この端末に保存した秘密鍵も消えます。控えた秘密鍵（nsec）がないと、このアカウントには二度とログインできません。まだなら、先に「秘密鍵を控える」で控えてください。\n\nこの端末の DM の記録と、送っていない予約も消えます。"
+        : "この端末の DM の記録と、送っていない予約も消します。",
       [
         { text: "やめる", style: "cancel" },
         {
@@ -868,7 +870,9 @@ export default function SettingsScreen() {
                 <Card
                   footer={
                     canSign
-                      ? "ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。"
+                      ? mode === "local"
+                        ? "ログアウトすると、この端末の秘密鍵・DM の記録・送っていない予約が消えます。秘密鍵の控えがないと、二度とログインできません。先に「秘密鍵を控える」を。"
+                        : "ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。"
                       : "読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。"
                   }
                 >
@@ -1098,6 +1102,9 @@ export default function SettingsScreen() {
 
             {show("relays") ? (
               <>
+                {/* 開発リレー（このパソコンのテスト用リレー）への切り替えは、開発のときだけ出す。配ったアプリで押すと、
+                    次に開いたときからどこにもつながらず、わけもわからなくなる（もう開発リレーにしている人には、戻せるように出す） */}
+                {__DEV__ || bootMode === "dev" || prefs.relayMode === "dev" ? (
                 <Card title="つなぎ方" footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">切り替えはアプリの再起動後に反映されます。</Footnote> : undefined}>
                   <ChoiceRow
                     label="つなぐリレー"
@@ -1110,6 +1117,7 @@ export default function SettingsScreen() {
                     onChange={(m) => prefs.setRelayMode(m)}
                   />
                 </Card>
+                ) : null}
                 {bootMode === "dev" ? (
                   <Card title="開発リレー">
                     <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
@@ -1216,14 +1224,10 @@ export default function SettingsScreen() {
                       ? "Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。"
                       : "アプリを開いているあいだの通知は「通知」タブで見られます。"
                   }
-                  more="パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。"
+                  more="自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと README にやり方があります）。"
                 >
-                  <Row
-                    icon="bell"
-                    label="ntfy アプリで受け取る"
-                    hint={isAndroid ? "Android の ntfy アプリ（Google Play・F-Droid）で受け取れます" : "iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）"}
-                  />
-                  <Row icon="external" label="ntfy の使い方" accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
+                  <Row icon="bell" label="プッシュ通知は準備中です" hint="いまは、アプリを開いているあいだだけ届きます" />
+                  {__DEV__ ? <Row icon="external" label="ntfy の使い方" accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} /> : null}
                 </Card>
               )
             ) : null}

@@ -214,7 +214,7 @@ const ConversationRow = memo(function ConversationRow({
             {lastText(last)}
           </Txt>
           )}
-          <RelativeTime at={last.createdAt} prefix=" · " tone={unread > 0 && !muted ? "fg" : "sub"} className={`text-[14px] ${unread > 0 ? "font-bold" : ""}`} />
+          <RelativeTime at={last.createdAt} prefix=" · " tone={unread > 0 && !muted ? "fg" : "sub"} className={`shrink-0 text-[14px] ${unread > 0 ? "font-bold" : ""}`} />
         </View>
       </View>
       {mentioned ? (

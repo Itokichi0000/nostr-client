@@ -143,7 +143,7 @@ export function CreateAccount({
   const copyNsec = async () => {
     if (!key) return;
     await copySecret(key.nsec);
-    toast(`nsec をコピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`);
+    toast(`nsec をコピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`, "ok", { ms: 6000 });
   };
 
   const makeKey = () => {
@@ -228,13 +228,14 @@ export function CreateAccount({
         </View>
         <Txt tone="sub" className="text-[12px] leading-[18px]">
           これがこのアカウントの「合い言葉」です。なくすと二度とログインできず、誰にも戻せません。パスワード管理アプリなどに控えてください。
+          コピーしたものは {SECRET_CLEAR_SEC} 秒で消えるので、すぐに貼り付けてください。
           {isDesktop()
             ? "この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。"
             : isWeb
               ? ""
               : isAndroid
-                ? "この端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確かめます。"
-                : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
+                ? "この端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確かめます。"
+                : "この iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確かめます。"}
         </Txt>
       </View>
       {key.words ? <SeedWordsBackup words={key.words} /> : null}

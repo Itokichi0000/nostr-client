@@ -253,9 +253,13 @@ export default function ZapSheet() {
           </>
         ) : (
           <>
+            {/* はじめての人に：sats が何か・取り消せないこと（お金を動かす画面なので、いつも 1 行だけ出す） */}
+            <Txt tone="sub" className="px-[16px] pt-[8px] text-[12px] leading-[18px]">
+              Zap は、ビットコインの小さな単位（sats）で送る投げ銭です。送ると取り消せません。
+            </Txt>
             {profile && !lightning ? (
               <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
-                この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
+                この人は Zap の受け取り先（ライトニングアドレス）を登録していないようです。登録がないと送れません
               </Txt>
             ) : null}
             {forged ? (

@@ -866,7 +866,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
       <View className="mt-[4px] flex-row items-center gap-[6px] rounded-full bg-soft px-[12px] py-[5px]">
         <Icon name="lock" size={12} tone="accent" />
         <Txt tone="accent" className="text-[11.5px] font-bold">
-          {group ? "暗号化されたグループ（NIP-17）" : "暗号化された会話（NIP-17）"}
+          {group ? "暗号化されたグループ" : "暗号化された会話"}
         </Txt>
       </View>
       <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
@@ -878,7 +878,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
         <View className="mt-[6px] flex-row items-start gap-[6px] rounded-[12px] bg-soft px-[12px] py-[8px]">
           <Icon name="flag" size={13} tone="hot" />
           <Txt tone="sub" className="flex-1 text-[11.5px] leading-[17px]">
-            {name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません
+            {name} は DM を受け取るリレーを公開していません。代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません
           </Txt>
         </View>
       ) : null}

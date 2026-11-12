@@ -1372,9 +1372,13 @@ export default function ComposeScreen() {
                 <Txt className="text-[15px] font-bold" numberOfLines={1}>
                   {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
                 </Txt>
-                <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
-                  {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
-                </Txt>
+                {/* ログインのしかた（「秘密鍵」など）は、アカウントを選べるときだけ出す。1 つだけのときに名前の下へ「秘密鍵」と出すと、
+                    秘密鍵を投稿するように読める */}
+                {other || signingAccounts.length > 1 ? (
+                  <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
+                    {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
+                  </Txt>
+                ) : null}
               </View>
               {signingAccounts.length > 1 ? (
                 // ほかのアカウントでも投稿できることを、アイコンを重ねた「切り替え」で見せる
