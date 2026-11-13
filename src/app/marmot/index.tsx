@@ -1,6 +1,7 @@
 // Marmot のグループ（MLS で端から端まで暗号化したグループチャット）：はじめる・招待・グループの一覧。
 // いまの NIP-17 のグループ DM とは別のしくみで、相手も Marmot に対応したアプリ（White Noise など）を使っている必要がある
-import { useProfileValue } from "@nostr-dev-kit/react";
+import { NDKKind } from "@nostr-dev-kit/ndk";
+import { useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -173,6 +174,9 @@ export default function MarmotScreen() {
   const invites = useMarmot((s) => s.invites);
   const last = useMarmot((s) => s.last);
   const keyPackage = useMarmot((s) => s.keyPackage);
+  // 招待（Welcome）は、自分の DM 用リレー（kind 10050）に届く
+  const inbox = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
+  const hasInbox = !!inbox && inbox.tags.some((t) => t[0] === "relay" && t[1]);
   const [busy, setBusy] = useState(false);
   // はじめた・やめたあとに描き直す（印は端末の置き場にあり、置き場は変化を知らせない）
   const [, bump] = useState(0);
@@ -239,6 +243,14 @@ export default function MarmotScreen() {
               <View className="m-[12px] gap-[8px] rounded-[16px] bg-chip p-[12px]">
                 <Txt className="text-[13px] leading-[20px]">鍵パッケージをリレーに出せませんでした。このままだと、ほかの人があなたを招待できません</Txt>
                 <Button size="sm" label="もう一度出す" onPress={() => void ensureKeyPackage()} />
+              </View>
+            ) : null}
+            {canSign && !hasInbox ? (
+              <View className="m-[12px] gap-[8px] rounded-[16px] bg-chip p-[12px]">
+                <Txt className="text-[13px] leading-[20px]">
+                  DM を受け取るリレーを公開していないので、ほかの人からの招待が届かないことがあります（招待は、DM と同じリレーに届きます）
+                </Txt>
+                <Button size="sm" label="DM を受け取るリレーを決める" onPress={() => router.push({ pathname: "/settings", params: { section: "dmRelays" } })} />
               </View>
             ) : null}
             {invites.length > 0 ? (

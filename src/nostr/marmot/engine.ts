@@ -7,16 +7,17 @@
 import type { GroupRumorHistory, MarmotClient, MarmotGroup as LibGroup, MarmotGroupSnapshot } from "@internet-privacy/marmot-ts";
 import type { NostrEvent } from "applesauce-core/helpers/event";
 
+import { feedback } from "@/lib/feedback";
 import { cleanName } from "@/lib/format";
 import { writeRelayUrls } from "../dm/store";
 import { isMuted } from "../mute";
 import { relaysFor } from "../relayUse";
 import { knownWriteRelays } from "../userRelays";
 import { forgetMarmotFlags, isMarmotOn, marmotSlot, setMarmotOn } from "./flags";
+import { createGate, type Gate } from "./gate";
 import { onWelcomeStored, welcomeStore, type WelcomeRumor } from "./inbox";
 import { forgetMarmotStores, openMarmotStores } from "./kvStore";
 import { marmotNetwork } from "./network";
-import { prepareMarmotRuntime } from "./runtime";
 import { marmotSigner } from "./signer";
 import { forgetGroupMeta, forgetMarmotMeta, loadMarmotMeta, noteLast, resetMarmotState, useMarmot, type MarmotGroup, type MarmotInvite } from "./state";
 
@@ -34,10 +35,12 @@ const MAX_GROUP_RELAYS = 4;
 const MAX_KEY_PACKAGE_RELAYS = 5;
 /** 相手の鍵パッケージを探しにいくリレーの数 */
 const MAX_LOOKUP_RELAYS = 8;
+/** 「いま届いた」とみなす新しさ（秒） */
+const FRESH_SEC = 90;
 /** 1 つのグループの人数の上限（招待するときに見る） */
 export const MAX_MARMOT_MEMBERS = 50;
 
-type Running = { owner: string; lib: Lib; client: Client; sync: { unsubscribe(): void }; off: (() => void)[] };
+type Running = { owner: string; lib: Lib; client: Client; gate: Gate; sync: { unsubscribe(): void }; off: (() => void)[] };
 
 let running: Running | null = null;
 let starting: { owner: string; done: Promise<void> } | null = null;
@@ -86,11 +89,24 @@ function attach(r: Pick<Running, "lib" | "owner">, group: Group, seen: WeakSet<o
       if (rumor.kind !== CHAT_KIND || isMuted(rumor.pubkey)) return;
       // 先の時刻で、一覧のいちばん上に居座らせない
       const at = Math.min(rumor.created_at, Math.floor(Date.now() / 1000) + 900);
-      noteLast(group.idStr, { text: rumor.content, at, sender: rumor.pubkey }, true);
+      const unread = noteLast(group.idStr, { text: rumor.content, at, sender: rumor.pubkey }, true);
+      // いま届いたもの（開いたときにまとめて読んだ、前の分ではない）なら、DM と同じ音と手ごたえで知らせる
+      if (unread && Date.now() / 1000 - rumor.created_at < FRESH_SEC) feedback.alert();
     } catch {
       // 読めない中身は、一覧に出さないだけ
     }
   });
+}
+
+/**
+ * そのグループへ送る・グループを変える仕事を、関所を通して行う（届いたものの処理と重ねない・同じグループでは 1 つずつ）。
+ * グループの仕事は、必ずここを通す（client.groups.send・commit・invite・leave、group.selfUpdate を直に呼ばない）。
+ * 中から、同じグループの outbound をもう一度呼ばない（自分の番を待ち続けて止まる）
+ */
+async function outbound<T>(r: Running, groupId: string, fn: (group: Group) => Promise<T>): Promise<T> {
+  const group = await r.client.groups.get(groupId);
+  const tag = group.snapshot.groupData?.nostrGroupId;
+  return tag ? r.gate.outbound(bytesToHex(tag), () => fn(group)) : fn(group);
 }
 
 /** このアカウントで Marmot を使うことにしていれば、読み込んで動かす（何度呼んでもよい） */
@@ -103,13 +119,16 @@ export function startMarmot(owner: string): Promise<void> {
   useMarmot.setState({ owner, phase: "starting", error: null, groups: {}, invites: [], keyPackage: "unknown", viewing: null, ...loadMarmotMeta(owner) });
   const done = (async () => {
     try {
-      const runtime = await prepareMarmotRuntime();
+      // 準備（iPhone・Android では足りないものを足す）も、使う人だけが使うときに読み込む
+      const runtime = await (await import("./runtime")).prepareMarmotRuntime();
       const [lib, extra] = await Promise.all([import("@internet-privacy/marmot-ts"), import("@internet-privacy/marmot-ts/extra")]);
       if (gen !== generation) return;
       const stores = openMarmotStores(owner);
+      // 送る・変える仕事と、届いたものの処理を、グループごとに重ねないための関所（gate.ts）
+      const gate = createGate();
       const client: Client = new lib.MarmotClient({
         signer: marmotSigner(owner),
-        network: marmotNetwork(),
+        network: marmotNetwork(gate),
         groupStateStore: stores.store("groups"),
         keyPackageStore: stores.store("keyPackages"),
         inviteStore: stores.store("invites"),
@@ -133,7 +152,17 @@ export function startMarmot(owner: string): Promise<void> {
       client.groups.on("imported", onGroup);
       client.groups.on("changed", onChanged);
       client.groups.on("destroyed", onGone);
+      // ライブラリが、届いたイベントの処理を終えた（関所の「処理中」を外す）
+      const onResult = (_groupId: Uint8Array, result: { event?: { id?: string }; envelope?: { id?: string } }) => gate.settled((result.event ?? result.envelope)?.id ?? "");
+      const onDropped = (_groupId: Uint8Array, event: { id: string }) => gate.settled(event.id);
+      client.groups.on("ingestResult", onResult as never);
+      client.groups.on("unreadable", onDropped);
+      client.groups.on("rejected", onDropped);
       const off = [
+        () => client.groups.off("ingestResult", onResult as never),
+        () => client.groups.off("unreadable", onDropped),
+        () => client.groups.off("rejected", onDropped),
+        () => gate.clear(),
         () => client.groups.off("loaded", onGroup),
         () => client.groups.off("created", onGroup),
         () => client.groups.off("joined", onGroup),
@@ -148,7 +177,7 @@ export function startMarmot(owner: string): Promise<void> {
       }
       // グループのリレーにつないで、たまっていた分を読み、続きを聞く
       const sync = client.groups.connectAll();
-      running = { owner, lib, client, sync, off };
+      running = { owner, lib, client, gate, sync, off };
       publishGroups(client.groups.snapshot, owner);
       useMarmot.setState({ phase: "ready" });
       onWelcomeStored((o) => {
@@ -171,6 +200,7 @@ export function stopMarmot() {
   generation += 1;
   starting = null;
   onWelcomeStored(null);
+  keyPackageCache.clear();
   const r = running;
   running = null;
   if (r) {
@@ -242,12 +272,45 @@ export async function ensureKeyPackage(): Promise<void> {
   }
 }
 
-/** いくつかのリレーに同時に聞く。どこか 1 つでも答えれば、その分を使う（全部だめなら失敗） */
-async function requestSome(r: Running, relays: string[], filter: Record<string, unknown>): Promise<NostrEvent[]> {
-  const answers = await Promise.allSettled(relays.map((url) => r.client.network.request([url], filter as never)));
-  const ok = answers.filter((a): a is PromiseFulfilledResult<NostrEvent[]> => a.status === "fulfilled");
-  if (ok.length === 0) throw new Error("リレーに聞けませんでした。通信を確かめて、もう一度お試しください");
-  return [...new Map(ok.flatMap((a) => a.value).map((e) => [`${e.id}:${e.sig}`, e])).values()];
+/** 見つかってから、ほかのリレーの新しい版を待つ間 */
+const FOUND_GRACE_MS = 700;
+/** 調べた鍵パッケージを使い回す間（選ぶ画面で調べたものを、作る・招待するときにそのまま使う） */
+const KEY_PACKAGE_CACHE_MS = 60_000;
+
+/**
+ * いくつかのリレーに同時に聞く。どこかで見つかったら、少しだけほかのリレーを待って返す（返事の遅いリレーを最後まで待たない）。
+ * どこにもなければ、全部の返事を待って空を返す。全部のリレーに聞けなかったら失敗
+ */
+function requestSome(r: Running, relays: string[], filter: Record<string, unknown>): Promise<NostrEvent[]> {
+  return new Promise((resolve, reject) => {
+    const found = new Map<string, NostrEvent>();
+    let answered = 0;
+    let settled = 0;
+    let grace: ReturnType<typeof setTimeout> | null = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (grace) clearTimeout(grace);
+      if (answered === 0) reject(new Error("リレーに聞けませんでした。通信を確かめて、もう一度お試しください"));
+      else resolve([...found.values()]);
+    };
+    if (relays.length === 0) return finish();
+    for (const url of relays) {
+      r.client.network
+        .request([url], filter as never)
+        .then((events) => {
+          answered += 1;
+          for (const e of events) found.set(`${e.id}:${e.sig}`, e);
+          if (found.size > 0 && !grace) grace = setTimeout(finish, FOUND_GRACE_MS);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          settled += 1;
+          if (settled === relays.length) finish();
+        });
+    }
+  });
 }
 
 /** その人の鍵パッケージが出ているはずのリレー（その人の書き込みリレーと、ふだんのリレー） */
@@ -256,14 +319,21 @@ async function keyPackageRelaysOf(pubkey: string): Promise<string[]> {
   return [...new Set([...theirs, ...relaysFor("general")])].slice(0, MAX_LOOKUP_RELAYS);
 }
 
+const keyPackageCache = new Map<string, { at: number; events: NostrEvent[] }>();
+
 /**
  * その人の鍵パッケージ（新しいものから）。なければ空（＝その人は、Marmot に対応したアプリを使っていない）。
  * 署名・中身の確かめは、招待するときに marmot-ts が行う
  */
 async function keyPackagesOf(r: Running, pubkey: string): Promise<NostrEvent[]> {
+  const cached = keyPackageCache.get(pubkey);
+  if (cached && Date.now() - cached.at < KEY_PACKAGE_CACHE_MS && cached.events.length > 0) return cached.events;
   const relays = await keyPackageRelaysOf(pubkey);
   const found = await requestSome(r, relays, { kinds: [KEY_PACKAGE_KIND], authors: [pubkey], limit: 10 });
-  return found.filter((e) => e.kind === KEY_PACKAGE_KIND && e.pubkey === pubkey).sort((a, b) => b.created_at - a.created_at);
+  const events = found.filter((e) => e.kind === KEY_PACKAGE_KIND && e.pubkey === pubkey).sort((a, b) => b.created_at - a.created_at);
+  if (keyPackageCache.size > 200) keyPackageCache.clear();
+  keyPackageCache.set(pubkey, { at: Date.now(), events });
+  return events;
 }
 
 /** その人を Marmot のグループに招待できるか（鍵パッケージを出しているか） */
@@ -292,6 +362,7 @@ export async function createMarmotGroup(name: string, description: string, membe
   const packages = await Promise.all(invitees.map(async (p) => (await keyPackagesOf(r, p))[0]));
   const missing = invitees.filter((_, i) => !packages[i]);
   if (missing.length > 0) throw new NoKeyPackageError(missing);
+  for (const p of invitees) keyPackageCache.delete(p);
   const group = await r.client.groups.create(name.trim(), {
     description: description.trim(),
     relays,
@@ -311,7 +382,9 @@ export async function inviteToMarmotGroup(groupId: string, pubkey: string): Prom
   // このグループに足せるもの（暗号スイート・対応している機能が合うもの）のうち、いちばん新しいもの
   const usable = packages.find((e) => group.evaluateKeyPackage(e).eligible);
   if (!usable) throw new Error("この人のアプリは、このグループの決まりに対応していません");
-  await r.client.groups.invite(groupId, usable);
+  // 招待に使った鍵パッケージは、次に使い回さない（相手が取り替える）
+  keyPackageCache.delete(pubkey);
+  await outbound(r, groupId, () => r.client.groups.invite(groupId, usable));
 }
 
 /** 届かなかった招待を、もう一度送る */
@@ -324,33 +397,36 @@ export async function retryMarmotWelcome(groupId: string, pubkey: string): Promi
 export async function sendMarmotMessage(groupId: string, text: string, replyTo?: string): Promise<void> {
   const r = need();
   const rumor = r.lib.createChatRumor({ pubkey: r.owner, content: text, ...(replyTo ? { tags: [["e", replyTo]] } : {}) });
-  await r.client.groups.send(groupId, r.lib.createApplicationMessageIntent(rumor));
+  await outbound(r, groupId, () => r.client.groups.send(groupId, r.lib.createApplicationMessageIntent(rumor)));
   noteLast(groupId, { text, at: rumor.created_at, sender: r.owner }, false);
 }
 
 /** グループの名前・説明を変える（管理者だけ） */
 export async function renameMarmotGroup(groupId: string, name: string, description: string): Promise<void> {
   const r = need();
-  const group = await r.client.groups.get(groupId);
-  const proposals = await r.lib.Proposals.proposeUpdateMetadata({ name: name.trim(), description: description.trim() })(group.session.proposalContext());
-  await r.client.groups.commit(groupId, { extraProposals: proposals });
+  await outbound(r, groupId, async (group) => {
+    const proposals = await r.lib.Proposals.proposeUpdateMetadata({ name: name.trim(), description: description.trim() })(group.session.proposalContext());
+    await r.client.groups.commit(groupId, { extraProposals: proposals });
+  });
 }
 
 /** 管理者を決め直す（管理者だけ） */
 export async function setMarmotAdmins(groupId: string, admins: string[]): Promise<void> {
   const r = need();
   if (admins.length === 0) throw new Error("管理者は 1 人以上必要です");
-  const group = await r.client.groups.get(groupId);
-  const proposals = await r.lib.Proposals.proposeUpdateMetadata({ adminPubkeys: admins })(group.session.proposalContext());
-  await r.client.groups.commit(groupId, { extraProposals: proposals });
+  await outbound(r, groupId, async (group) => {
+    const proposals = await r.lib.Proposals.proposeUpdateMetadata({ adminPubkeys: admins })(group.session.proposalContext());
+    await r.client.groups.commit(groupId, { extraProposals: proposals });
+  });
 }
 
 /** 人を外す（管理者だけ）。外された人は、そのあとのひとことを読めなくなる */
 export async function removeFromMarmotGroup(groupId: string, pubkey: string): Promise<void> {
   const r = need();
-  const group = await r.client.groups.get(groupId);
-  const proposals = await r.lib.Proposals.proposeRemoveUser(pubkey)(group.session.proposalContext());
-  await r.client.groups.commit(groupId, { extraProposals: proposals });
+  await outbound(r, groupId, async (group) => {
+    const proposals = await r.lib.Proposals.proposeRemoveUser(pubkey)(group.session.proposalContext());
+    await r.client.groups.commit(groupId, { extraProposals: proposals });
+  });
 }
 
 /**
@@ -371,7 +447,8 @@ export async function leaveMarmotGroup(groupId: string): Promise<void> {
     if (others.length === 0) throw new Error("抜ける前に、ほかの人を管理者にしてください（管理者のいないグループにはできません）");
     await setMarmotAdmins(groupId, others);
   }
-  await r.client.groups.leave(groupId);
+  // 管理者を降りる仕事（上）とは別の番で行う（outbound の中から outbound を呼ばない）
+  await outbound(r, groupId, () => r.client.groups.leave(groupId));
   // 抜けたあとは読めないので、この端末からも消す
   await r.client.groups.destroy(groupId).catch(() => {});
 }
@@ -452,7 +529,7 @@ export async function acceptMarmotInvite(inviteId: string): Promise<string> {
   // グループの続きは connectAll が読む。どちらも裏で行い、失敗しても参加は済んでいる
   void (async () => {
     try {
-      await group.selfUpdate();
+      await outbound(r, group.idStr, (g) => g.selfUpdate());
     } catch {}
     try {
       for (const kp of await r.client.keyPackages.list()) if (kp.used) await r.client.keyPackages.rotate(kp.keyPackageRef);

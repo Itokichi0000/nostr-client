@@ -545,12 +545,14 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
     ([p]) => {
       // 送信の取り消し（5 秒待ってから上げる）は、確かめるテストのほかでは切っておく（投稿がすぐリレーに届くように）
       if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, ...(p ?? {}) }, version: 1 }));
+      // E2E_MARMOT_LOG=2：アプリの中の marmot-ts の記録も出す（E2E_CONSOLE=kind-445 と一緒に使う）
+      if (p?.__marmotDebug) localStorage.setItem("debug", "marmot-ts:group-crypto");
       // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
       if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
     },
-    [prefs ?? null],
+    [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null)],
   );
   const page = await ctx.newPage();
   page.errors = [];
@@ -560,6 +562,14 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
     if (m.type() === "error" && /Content Security Policy/i.test(m.text()) && !/fonts\.g/.test(m.text())) page.errors.push(m.text());
   });
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
+  // E2E_CONSOLE=文字（| で区切っていくつも）：その文字を含む、画面の console の行を出す
+  if (process.env.E2E_CONSOLE)
+    page.on("console", async (m) => {
+      if (!process.env.E2E_CONSOLE.split("|").some((w) => m.text().includes(w))) return;
+      // 書式つきの記録（debug の %s など）は、中身を並べて出す
+      const args = await Promise.all(m.args().map((a) => a.jsonValue().catch(() => "")));
+      log(`      [console] ${args.filter((a) => !/^color:/.test(String(a))).join(" ").replace(/%c/g, "")}`);
+    });
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
@@ -11964,6 +11974,8 @@ if (process.env.TOUR) {
  * アプリのつなぎ（NDK の通信・署名・保存）を通らないので、アプリが決まりどおりのものをリレーに出しているかを確かめられる
  */
 async function marmotPeer(u) {
+  // E2E_MARMOT_LOG=2：marmot-ts の中の記録（どのエポックの鍵で包んだ・開いたか）も出す（debug は読み込むときに見るので、先に決める）
+  if (process.env.E2E_MARMOT_LOG === "2") process.env.DEBUG = "marmot-ts:group-crypto";
   const { MarmotClient, GroupRumorHistory, createApplicationMessageIntent, createChatRumor } = await import("@internet-privacy/marmot-ts");
   const { InMemoryKeyValueStore, KeyValueRumorHistoryBackend } = await import("@internet-privacy/marmot-ts/extra");
   const { SimplePool } = await import("nostr-tools/pool");
@@ -12021,7 +12033,12 @@ async function marmotPeer(u) {
   });
   // E2E_MARMOT_LOG=1：相手の側で、届いたイベントをどう扱ったかを出す（届かないときの手がかり）
   if (process.env.E2E_MARMOT_LOG) {
-    client.groups.on("ingestResult", (_id, r) => log(`      [相手] ${r.kind} ${r.reason ?? ""} ${JSON.stringify(r.disposition ?? "")} ${r.event?.id?.slice(0, 8) ?? ""}`));
+    client.groups.on("ingestResult", (id, r) =>
+      log(
+        `      [相手] ${r.kind} ${r.reason ?? ""} ${JSON.stringify(r.disposition ?? "")} ${(r.event ?? r.envelope)?.id?.slice(0, 8) ?? ""}` +
+          (r.kind === "unreadable" ? ` 復号の失敗=${r.decryptFailure ?? false} わけ=${(r.errors ?? []).map(String).join(" / ")} いまのエポック=${client.groups.loaded.find((g) => g.idStr === bytesToHex(id))?.snapshot.epoch}` : ""),
+      ),
+    );
     client.groups.on("unreadable", (_id, e) => log(`      [相手] 読めない ${e.id.slice(0, 8)}`));
     client.groups.on("rejected", (_id, e, reason) => log(`      [相手] 断った ${e.id.slice(0, 8)} ${JSON.stringify(reason)}`));
   }
@@ -12125,6 +12142,10 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await page.getByRole("button", { name: "友の部屋 に参加する" }).click();
     await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
     await until(() => room.snapshot.members.length === 2, "相手から見て、2 人になっていない", 20_000);
+    // アプリは参加した直後に自分の鍵を更新する（commit）。相手がそれを受け取ってから話す。
+    // 相手は marmot-ts をそのまま使っていて、commit を処理している最中に送りはじめると、そのあとのひとことを読めなくなることがある
+    // （marmot-ts 0.9.0 の競合。アプリの側は、関所＝src/nostr/marmot/gate.ts で重ねないようにしている）
+    await until(() => room.snapshot.epoch >= 2n && room.convergenceStatus === "Settled", "アプリの鍵の更新（commit）が、相手に届かない", 20_000);
     await peer.say(room.idStr, "ようこそ");
     await until(() => visible(page, "ようこそ"), "招待されたグループのひとことが出ない", 20_000);
     await page.getByLabel("グループに書く").fill("おじゃまします");

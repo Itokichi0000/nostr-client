@@ -15,6 +15,7 @@
 - **書く**：投稿・返信・引用・連投、写真と動画（Blossom）・写真として出す（NIP-68）・お絵かき、予約送信・送信の取り消し・下書き（ほかの端末とそろえる NIP-37）、投稿の編集（kind 1010）、投票、ライブ配信のお知らせ、イベントの予定（NIP-52）、長い記事（NIP-23）とハイライト（NIP-84）
 - **反応**：絵文字・のろしスタンプ・文字スタンプ（いくつも付けられる）・絵文字パック（NIP-30）、リポスト、Zap（NWC・ウォレットなしでも請求書で・名前を出さずに・何人かで分ける）
 - **DM**：NIP-17（グループ・返信・リアクション・暗号化した写真と動画）、ピン留め・スター・はらって既読
+- **Marmot のグループ**：MLS で端から端まで暗号化したグループチャット（White Noise など、Marmot に対応したアプリの人と話せる。作る・招待・参加・メンバーの管理）
 - **通知**：いいね・返信・Zap・DM、キーワード・投稿の通知、期間つきミュート、おやすみ時間、アプリを閉じているあいだの通知（`server/`）
 - **プロフィール**：4 つの形（名刺・ひろびろ・ポスター・すっきり）、本人の確かめ（NIP-39）、バッジ、足あと、名刺の交換（QR）、絵馬・だるま、御朱印帳
 - **安全**：知らない人の返信・通知をたたむ、DM のリクエスト、スパムらしい投稿をたたむ、フォローしている人の通報、ミュート一覧を借りる・ほかの端末とそろえる（NIP-51 の非公開も）、籠城モード、人の通報、プライバシーロック（Face ID）、アカウントを消す（NIP-62）、使わないリレー
@@ -152,8 +153,11 @@ npx expo start --web
 npm run typecheck
 npm run lint
 npm run check:native
+npm run check:marmot
 npm run e2e
 ```
+
+`npm run check:marmot` は、Marmot（MLS のグループチャット）のつなぎを Node の上で確かめます（Node 22.6 以上、20 秒ほど）。iPhone・Android 用の暗号の部品が、ブラウザの WebCrypto 版と同じ結果になること、iPhone のまね（WebCrypto・structuredClone がなく、URL が React Native の作り）でも、グループを作る → 招待 → 送受信 → 人を足す・外す → 開き直す → 抜ける、が通ることを見ます。
 
 `npm run e2e` は**自動の確認**です。Web 版をテスト用のリレーにだけつなぐ設定で作り、ブラウザを自動で動かして、ログイン・投稿と削除・返信の数・フォローしたあとの一覧・Zap の花火・ミュート・のろしの広がり・共有・パソコン幅の操作を確かめます（2 分ほど）。公開リレーにはつなぎません。
 
@@ -441,6 +445,7 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 | 確認のダイアログ | ブラウザの確認（OK / キャンセル）で出す |
 | 画面 | パソコンの広い画面では、左のメニュー・真ん中の列・右の「いまの空」の 3 列。キーボードで操作できる（N・J / K・Ctrl + Enter・Esc） |
 | DM | 復号した本文はそのブラウザの中（localStorage）にだけ置き、開き直しても復号を頼み直さない。ログアウトで消す。共用のパソコンでは使い終わったらログアウトする |
+| Marmot のグループ | グループの鍵・鍵パッケージの秘密・読めたひとことは、そのブラウザの中（IndexedDB）にだけ置く。ログアウトで消す。ほかの端末・ブラウザとは別々に参加する（履歴は移らない） |
 | 通知 | アプリを閉じている間の通知（`server/`）はなし。開いている間の通知タブ・未読バッジは使える |
 | キャッシュ | SQLite のキャッシュはなく、開くたびにリレーから読み直す |
 | 触覚・Face ID | なし |
@@ -729,6 +734,7 @@ src/
     thread/[id]       スレッド
     user/[pubkey]     ユーザー
     dm/[pubkey]       DM 会話
+    marmot/           Marmot のグループ（一覧と招待・作る・会話・メンバーと設定）
     tag/[tag]         ハッシュタグの一覧
     article/[naddr]   長文記事（NIP-23）
     reactions/[id]    反応した人の一覧
@@ -750,6 +756,7 @@ src/
     overlay/          下から出るメニュー、結果の表示（トースト）
   theme/              ライト／ダークの色トークンとフォント
   nostr/              NDK の初期化、のろしスタンプ（stamps/）、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
+    marmot/           Marmot（MLS のグループチャット）：marmot-ts とのつなぎ（engine・network・signer・保存・関所・iPhone 用の暗号の部品）
   config/             リレー・フィード・通知サーバーの設定
   lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
   legal/legal.json    利用規約・プライバシーポリシーの文（アプリの中と public/terms.html・privacy.html）
@@ -763,6 +770,7 @@ site/                 使い方の解説サイト（dist/ を nsite として No
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   e2e/run.mjs         自動の確認（npm run e2e）。Web 版をブラウザで動かして確かめる
+  marmot-check.mjs    Marmot のつなぎの確認（npm run check:marmot）。iPhone 用の暗号の部品・保存・関所を Node の上で確かめる
   make-sounds.mjs     効果音（assets/sounds）を作り直す
   make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
   deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
@@ -783,6 +791,7 @@ scripts/
 - **NWC 接続文字列**：Keychain にだけ保存します
 - **新しく作る**：鍵は NDK（`NDKPrivateKeySigner.generate()`）で作り、画面に出して控えてもらいます。ログ・AsyncStorage には入れず、iPhone は Keychain（アプリ内保存と同じ）、Web 版は下のとおり
 - **Web 版**：ブラウザ拡張（NIP-07）では秘密鍵はサイトに来ません。nsec は、「このブラウザに保存する」を選んだときだけ、パスワードで暗号化した形（NIP-49 ncryptsec、暗号化は NDK＝nostr-tools）で localStorage に置きます。選ばなければメモリにだけ置きます。NWC の接続文字列はメモリにだけ置き、保存しません（再読み込みで消えます）。ログインの記録（どのアカウントか・リモート署名の接続情報）と、復号した DM の本文（iPhone 版の SQLite と同じ扱い）はブラウザの localStorage に置き、ログアウトで DM を消します
+- **Marmot のグループ**：グループの鍵（MLS の状態）・鍵パッケージの秘密・読めたひとことは、端末の中（iPhone・Android は SQLite、Web・Mac は IndexedDB）にだけ置き、ログアウトで消します。Nostr の秘密鍵は使いません（招待の封と、鍵パッケージの署名だけを、いまの署名方式に頼みます）
 - 署名・暗号化（NIP-44 / NIP-04 / NIP-59）はすべて NDK に任せ、自前で実装していません
 - 復号した DM は端末内の SQLite にだけ保存し、ログアウトで消します
 - 画像のアップロード（Blossom）の認可イベント（kind 24242）も NDK で署名します（何枚か選んだときは、x タグを並べて 1 回の署名にまとめます。BUD-11）。写真は送る前に長い辺 2048 まで縮め、写真の中の情報（撮った場所など）を落とします。ファイルの SHA-256 は @noble/hashes で計算します。投稿・プロフィールに添えた画像・動画は誰でも見られます。DM の写真・動画は端末の中で暗号化してから置きます（鍵は暗号化された DM の中にだけ書きます）
@@ -818,6 +827,11 @@ scripts/
 | expo-file-system（Expo の一部。Expo に最初から入っている） | DM の写真・動画を選んだファイルから読む・復号したものを端末のキャッシュに置く | MIT |
 | [Reanimated](https://github.com/software-mansion/react-native-reanimated) | コマ送りの動き | MIT |
 | [zustand](https://github.com/pmndrs/zustand) | 設定・状態の保存 | MIT |
+| [marmot-ts](https://github.com/marmot-protocol/marmot-ts)（@internet-privacy/marmot-ts。MLS の実装 ts-mls を同梱） | Marmot のグループ（MLS を Nostr の上で使う、端から端まで暗号化したグループチャット）のプロトコルと暗号。使う人だけが、使うときに読み込む | MIT |
+| [applesauce](https://github.com/hzrd149/applesauce)（applesauce-core・applesauce-common） | marmot-ts が使う Nostr の部品（型・ギフトラップ） | MIT |
+| [hpke-js](https://github.com/dajiaji/hpke-js)（@hpke/core・@hpke/common・@hpke/dhkem-x25519） | MLS が使う HPKE（RFC 9180）。iPhone・Android では、WebCrypto を使わない組み合わせ（noble）でつなぐ | MIT |
+| [react-native-url-polyfill](https://github.com/charpeni/react-native-url-polyfill) | iPhone・Android で、Marmot を使うときだけ WHATWG どおりの URL に替える（React Native の URL は wss:// のホスト名を読めない） | MIT |
+| [@ungap/structured-clone](https://github.com/ungap/structured-clone) | iPhone・Android で、Marmot を使うときだけ structuredClone を足す | ISC |
 | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック。文字スタンプの絵も Black（900）で描いた | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |

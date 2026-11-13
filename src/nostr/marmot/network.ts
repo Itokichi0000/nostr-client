@@ -15,8 +15,10 @@ import { publishFast, PublishError } from "../publishFast";
 import { catchUpSubs } from "../reconnect";
 import { connectAllowed, relaySetNow } from "../relayHealth";
 import { holdRelay, releaseRelay } from "../relayUse";
+import type { Gate } from "./gate";
 
 const GIFT_WRAP = 1059;
+const GROUP_EVENT = 445;
 /** 1 つのリレーの返事を待つ上限 */
 const PUBLISH_TIMEOUT_MS = 10_000;
 /** 問い合わせ：つながるのを待つ上限・返事（EOSE）を待つ上限 */
@@ -94,7 +96,20 @@ const SUB_OPTS = {
   cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
 } as const;
 
-export function marmotNetwork(): NostrNetworkInterface {
+/** グループのイベント（kind 445）の、リレーの上のグループの番号（h タグ） */
+const groupTagOf = (event: RawEvent): string | null => {
+  const h = event.tags.find((t) => t[0] === "h")?.[1];
+  return h && /^[0-9a-f]{64}$/.test(h) ? h : null;
+};
+
+/** 問い合わせが、1 つのグループのイベントだけを読むものなら、そのグループの番号 */
+function groupOfFilters(filters: NDKFilter[]): string | null {
+  if (filters.length !== 1 || !(filters[0].kinds as number[] | undefined)?.includes(GROUP_EVENT)) return null;
+  const hs = (filters[0] as Record<string, unknown>)["#h"];
+  return Array.isArray(hs) && hs.length === 1 && typeof hs[0] === "string" && /^[0-9a-f]{64}$/.test(hs[0]) ? hs[0] : null;
+}
+
+export function marmotNetwork(gate: Gate): NostrNetworkInterface {
   return {
     async publish(relays, event) {
       const targets = usable(relays);
@@ -144,10 +159,11 @@ export function marmotNetwork(): NostrNetworkInterface {
       const release = () => {
         for (const url of urls) releaseRelay(url, "marmot-read");
       };
+      const h = groupOfFilters(filtersOf(filters));
       try {
         const set = relaySetNow(urls);
         if (!(await waitConnected(set))) throw new Error("リレーにつながりませんでした");
-        return await new Promise<RawEvent[]>((resolve, reject) => {
+        const found = await new Promise<RawEvent[]>((resolve, reject) => {
           const got = new Map<string, RawEvent>();
           let done = false;
           const finish = (fn: () => void) => {
@@ -170,6 +186,15 @@ export function marmotNetwork(): NostrNetworkInterface {
           });
           const timer = setTimeout(() => finish(() => reject(new Error("リレーが返事をしませんでした"))), REQUEST_WAIT_MS);
         });
+        if (h) {
+          // たまっていた分は、送る・変える仕事が終わってからライブラリに渡し、処理し終えるまで次の仕事を待たせる
+          await gate.quiet(h);
+          gate.batch(
+            h,
+            found.map((e) => e.id),
+          );
+        }
+        return found;
       } finally {
         release();
       }
@@ -181,7 +206,12 @@ export function marmotNetwork(): NostrNetworkInterface {
           const urls = [...usable(relays).keys()];
           if (urls.length === 0) return { unsubscribe() {} };
           for (const url of urls) holdRelay(url, "marmot-sub");
-          const pass = forwarder((raw) => observer.next?.(raw));
+          // グループのイベントは関所を通す（送る・変える仕事と、届いたものの処理を重ねない。gate.ts）
+          const pass = forwarder((raw) => {
+            const h = raw.kind === GROUP_EVENT ? groupTagOf(raw) : null;
+            if (h) gate.incoming(h, raw.id, () => observer.next?.(raw));
+            else observer.next?.(raw);
+          });
           const sub = ndk.subscribe(filtersOf(filters), {
             ...SUB_OPTS,
             closeOnEose: false,

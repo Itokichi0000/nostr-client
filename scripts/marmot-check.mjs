@@ -7,6 +7,7 @@
 // 3. iPhone のまね（crypto.subtle・structuredClone がなく、URL が React Native の作り）でも、
 //    足りないものを足せば（src/nostr/marmot/nativeGlobals.ts）同じ流れが通る
 // 4. 保存する値を文字列にして戻しても、同じ値になる（src/nostr/marmot/codec.ts。iPhone・Android の SQLite 用）
+// 5. ほかの人の commit を処理している最中に送りはじめても、関所（src/nostr/marmot/gate.ts）を通せば、そのあとのひとことを読める
 //
 // 実機（Hermes）で動かす確かめではない。Hermes にしかない違いは、実機で確かめる
 import assert from "node:assert/strict";
@@ -76,6 +77,7 @@ const { hermesCryptoProvider, routeDefaultCryptoToHermes } = await import("../sr
 // アプリ（runtime.native.ts）と同じく、既定の部品も WebCrypto を使わないものに向ける
 if (HERMES) routeDefaultCryptoToHermes();
 const { encodeValue, decodeValue } = await import("../src/nostr/marmot/codec.ts");
+const { createGate } = await import("../src/nostr/marmot/gate.ts");
 const { finalizeEvent, generateSecretKey, getPublicKey, matchFilters, nip44 } = await import("nostr-tools");
 
 const rand = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -219,7 +221,7 @@ function makePerson(hub, cryptoProvider, name) {
   person.start = () => {
     person.client = new MarmotClient({
       signer,
-      network: hub.network(),
+      network: person.networkOverride ?? hub.network(),
       groupStateStore: stores.groups,
       keyPackageStore: stores.keyPackages,
       inviteStore: stores.invites,
@@ -360,9 +362,104 @@ async function flow(label, providerA, providerB) {
   ok(`${label}：作る → 招待 → 送受信 → 人を足す → 名前 → 外す → 開き直す → 抜ける（保存した値 ${values} 個の出し入れも同じ）`);
 }
 
+// ── 5. 関所（gate.ts）：ほかの人の commit を処理している最中に送りはじめても、そのあとのひとことを読める ──
+// marmot-ts 0.9.0 は、commit が届いた 10〜30 ミリ秒あとに送りはじめると、送ったあとに状態が前のエポックへ戻り、
+// そのあとのひとことを読めなくなることがある。関所を通すと、どの間でも起きないことを確かめる
+async function raceOnce(gapMs, sendFirst, useGate) {
+  const hub = makeHub();
+  const alice = makePerson(hub, undefined, "alice");
+  const bob = makePerson(hub, undefined, "bob");
+  const gate = useGate ? createGate() : null;
+  const h = (e) => e.tags.find((t) => t[0] === "h")?.[1] ?? "";
+  // alice の受け取りを関所に通し、届く瞬間に挟む仕事を足せるようにする
+  let onDeliver = null;
+  const network = hub.network();
+  alice.networkOverride = {
+    ...network,
+    subscription(relays, filters) {
+      const inner = network.subscription(relays, filters);
+      return {
+        subscribe(observer) {
+          return inner.subscribe({
+            next: async (event) => {
+              const pass = () => (gate && event.kind === 445 ? gate.incoming(h(event), event.id, () => observer.next?.(event)) : observer.next?.(event));
+              if (onDeliver && event.kind === 445) {
+                const fn = onDeliver;
+                onDeliver = null;
+                await fn(pass);
+              } else pass();
+            },
+          });
+        },
+      };
+    },
+  };
+  for (const p of [alice, bob]) p.start();
+  if (gate) {
+    alice.client.groups.on("ingestResult", (_id, r) => gate.settled((r.event ?? r.envelope)?.id ?? ""));
+    alice.client.groups.on("unreadable", (_id, e) => gate.settled(e.id));
+    alice.client.groups.on("rejected", (_id, e) => gate.settled(e.id));
+  }
+  await publishKeyPackage(bob);
+  const group = await alice.client.groups.create("関所", { relays: [RELAY], invitees: [await keyPackageOf(alice, bob.pubkey)] });
+  const id = group.idStr;
+  const hOfGroup = hex(group.groupData.nostrGroupId);
+  const listening = await bob.client.invites.listen([RELAY]);
+  const invite = await until(async () => (await bob.client.invites.getUnread())[0], "bob に招待が届く");
+  const joined = (await bob.client.joinGroupFromWelcome({ welcomeRumor: invite })).group;
+  listening.unsubscribe?.();
+  await sleep(120);
+  const sendFromAlice = () => {
+    const send = () => say(alice, id, "ようこそ");
+    return gate ? gate.outbound(hOfGroup, send) : send();
+  };
+  let sending;
+  // bob の commit（鍵の更新）が alice に届く瞬間に、alice が送りはじめる
+  onDeliver = async (pass) => {
+    if (sendFirst) {
+      sending = sendFromAlice();
+      if (gapMs) await sleep(gapMs);
+      pass();
+    } else {
+      pass();
+      if (gapMs) await sleep(gapMs);
+      sending = sendFromAlice();
+    }
+  };
+  await joined.selfUpdate();
+  await until(() => sending, "alice が送りはじめる");
+  await sending;
+  await sleep(150);
+  await say(bob, id, "そのあとのひとこと");
+  let got = false;
+  for (let t = 0; t < 40 && !got; t++) {
+    got = (await alice.texts(id)).includes("そのあとのひとこと");
+    if (!got) await sleep(50);
+  }
+  for (const p of [alice, bob]) p.stop();
+  gate?.clear();
+  return got;
+}
+
+async function raceCheck() {
+  const gaps = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 38];
+  if (process.env.MARMOT_RACE_BASELINE) {
+    // 関所なしだと、どのくらい起きるか（確かめではない。ライブラリを上げたときに、直ったかを見るため）
+    let lost = 0;
+    for (const gap of gaps) if (!(await raceOnce(gap, false, false))) lost += 1;
+    console.log(`    （関所なし：${gaps.length} 通りのうち ${lost} 通りで、そのあとのひとことを読めなかった）`);
+  }
+  const lost = [];
+  for (const gap of gaps) if (!(await raceOnce(gap, false, true))) lost.push(`届いて ${gap}ms あとに送る`);
+  for (const gap of [0, 5, 15]) if (!(await raceOnce(gap, true, true))) lost.push(`送りはじめて ${gap}ms あとに届く`);
+  assert.deepEqual(lost, [], "関所を通しても、そのあとのひとことを読めない間がある");
+  ok(`関所：ほかの人の commit が届くのと送るのが重なっても（${gaps.length + 3} 通りの間）、そのあとのひとことを読める`);
+}
+
 if (HERMES) {
   await flow("iPhone のまね（WebCrypto なし）", hermesCryptoProvider, hermesCryptoProvider);
 } else {
+  await raceCheck();
   await flow("WebCrypto 版どうし", undefined, undefined);
   await flow("WebCrypto 版が作り、iPhone 用の部品が参加", undefined, hermesCryptoProvider);
   await flow("iPhone 用の部品が作り、WebCrypto 版が参加", hermesCryptoProvider, undefined);

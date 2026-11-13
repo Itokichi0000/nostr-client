@@ -114,12 +114,15 @@ export function forgetMarmotMeta(owner: string) {
 
 /**
  * 一覧に出す最後のひとことを覚える。incoming：ほかの人から届いたもの（見ていないグループなら、未読に数える）。
- * 未読は時刻でなく数で持つ（時刻は秒までなので、同じ秒に届いたひとことを、読んだものと見分けられない）
+ * 未読は時刻でなく数で持つ（時刻は秒までなので、同じ秒に届いたひとことを、読んだものと見分けられない）。
+ * 未読に数えたら true
  */
-export function noteLast(groupId: string, last: MarmotLast, incoming: boolean) {
+export function noteLast(groupId: string, last: MarmotLast, incoming: boolean): boolean {
+  let counted = false;
   useMarmot.setState((s) => {
     const now = s.last[groupId];
     const count = incoming && s.viewing !== groupId && last.sender !== s.owner;
+    counted = count;
     return {
       // 同じ時刻なら、あとから届いたものを出す
       ...(now && now.at > last.at ? {} : { last: { ...s.last, [groupId]: { ...last, text: last.text.slice(0, 200) } } }),
@@ -127,6 +130,7 @@ export function noteLast(groupId: string, last: MarmotLast, incoming: boolean) {
     };
   });
   saveMeta();
+  return counted;
 }
 
 /** そのグループを読んだことにする */

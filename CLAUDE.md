@@ -2550,6 +2550,60 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 「視差効果を減らす」をオンにすると、動きが止まり、全部わかるか
 - リレーにつながっていないあいだの点のゆっくりした明滅が、電池を食わないか（つながると止まる）
 
+### 10-87. Marmot のグループ（MLS で暗号化したグループチャット）（2026-11-13、ブランチ `claude/dreamy-carson-odbfmg`）
+
+本人の依頼「Marmot というプロトコルを追加してグループチャットできるように」→ 相手のアプリも Marmot に対応している必要があること（いまの NIP-17 のグループ DM とは別のしくみ）と、
+実装の案（TypeScript のライブラリ／Rust の公式実装 MDK をネイティブの部品として入れる）を伝え、「調査して PR などどんどん実装を進めて」で、TypeScript のライブラリで作った。
+内容は HISTORY.md の「Marmot のグループ」。足したライブラリ（どれも JavaScript だけ。ネイティブの部品は足していないので、ビルドし直さずに EAS Update で届く）：
+@internet-privacy/marmot-ts 0.9.0（MIT。MLS の実装 ts-mls を同梱。開発中の版）、applesauce-core・applesauce-common（MIT）、@hpke/core・@hpke/common・@hpke/dhkem-x25519（MIT）、
+react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出てから 2 週間たっていない版を避けるため、版は package.json で決め打ち・overrides でそろえている。
+
+- 置き場所は `src/nostr/marmot/`：`engine.ts`（本体。ライブラリの読み込み・グループ・招待・送る）、`network.ts`（NDK につなぐ窓口）、`signer.ts`（いまの署名方式に頼む）、
+  `kvStore.ts` / `.web.ts`（保存。iPhone・Android は SQLite、Web・Mac は IndexedDB）、`codec.ts`（SQLite 用に値を文字列にする）、`inbox.ts`（招待の受け口）、`gate.ts`（関所）、
+  `state.ts`（画面に見せる置き場）、`flags.ts`（使うかどうかの印）、`runtime.ts` / `.native.ts`・`nativeGlobals.ts`・`cryptoNative.ts`（iPhone・Android で動かす準備）
+- 画面は `src/app/marmot/`（`index`：はじめる・招待・一覧／`new`：作る／`[id]`：会話／`settings`：メンバーと設定）と `src/components/marmot/`。
+  入り口はメニュー（`menuItems.ts`）と DM のタブ（`MarmotEntry`）。DM のタブの数には、未読のグループと届いた招待を足す（`useMarmotUnread`）
+- 使うイベント：鍵パッケージ kind 30443（自分の書き込みリレーへ。d タグは端末ごとの 32 バイトの乱数）、招待 kind 444（NIP-59 の封筒 kind 1059 で、相手の DM 用リレーへ）、
+  グループのイベント kind 445（グループのリレーへ。使い捨ての鍵で署名し、h タグでグループを見分ける）。中のひとことは kind 9（White Noise と同じ）
+
+同じ不具合を作らないための決まり：
+
+- **プロトコルと暗号は marmot-ts に任せる**（MLS・招待の封・445 の暗号化を自分で書かない）。iPhone・Android 用の `cryptoNative.ts` も、暗号そのものは書かず、
+  検証済みの部品（@hpke の骨組み・@hpke/dhkem-x25519 の X25519・@noble/hashes の HKDF・@noble/ciphers の AES-GCM）をつなぐだけ。変えたら `npm run check:marmot`（WebCrypto 版と突き合わせる）
+- **marmot-ts は、使う人だけが使うときに読み込む**（`engine.ts` の `await import`）。`@internet-privacy/marmot-ts` の値を、ほかのファイルから import しない（型だけ）。
+  Web 版では別のファイルになり、使わない人の読み込みは増えない。DM の受信（`dm/store.ts`）から読むのは `marmot/inbox.ts` だけ（重いものを import しない）
+- **グループへ送る・グループを変える仕事は、`engine.ts` の `outbound` を通す**（`client.groups.send`・`commit`・`invite`・`leave`、`group.selfUpdate` を直に呼ばない）。
+  marmot-ts 0.9.0 は、ほかの人の commit を処理している最中に送りはじめると、状態が前のエポックへ戻り、そのあとのひとことを読めなくなることがある。
+  関所（`gate.ts`）が、届いたものの処理（`network.ts` の subscription・request）と重ねない。`outbound` の中から、同じグループの `outbound` を呼ばない（自分の番を待ち続けて止まる）
+- marmot-ts を上げたら：`npm run check:marmot`（`MARMOT_RACE_BASELINE=1` を付けると、関所なしでの起きやすさも出る。0 が続くなら直っている）と `npm run e2e -- --only=Marmot`。
+  `cryptoNative.ts` の `routeDefaultCryptoToHermes`（ライブラリは、渡した暗号の部品を使わずに既定の部品を呼ぶところがある）と、`nativeGlobals.ts` が足すものがまだ要るかも見る
+- iPhone・Android の `URL`・`structuredClone` を足すのは、Marmot を使いはじめたとき（`runtime.native.ts`）だけ。起動のときに足さない（使わない人のアプリの動きを変えない）。
+  marmot-ts は、グループのリレーの URL を WHATWG の形にそろえてグループの状態に書く（ほかの実装と同じバイト列にならないと、グループが分かれる）ので、自前の URL の読み方で代わりをしない
+- 招待（kind 444）は、DM の受信が封筒を開けて `receiveWelcome` に渡す。**勝手に参加しない**（だれからの・どのグループかを見せて、本人が「参加する」を押す）。
+  グループのリレーにつなぐのは、参加したあと。ミュートした人の招待は置かない。置く数は 40 件まで
+- リレーにつなぐのは `network.ts` の `usable`（`connectAllowed`）を通ったものだけ。署名の確かめは marmot-ts が行う（NDK の購読は `skipVerification`・`dontSaveToCache`）。
+  同じ id で署名の違う写しも渡す（10-79 章）。問い合わせ（request）は、返事がない・つながらないときに空を返さず失敗させる（marmot-ts は「空＝もうない」と覚える）
+- 保存（`kvStore`）はアカウントごと。ログアウト・アカウントを消すときは `forgetMarmot`（`forgetAccount.ts` から）。値に Uint8Array・bigint が入るので、JSON.stringify でそのまま保存しない（`codec.ts`）
+- 未読は時刻でなく数で持つ（`state.ts` の `unread`。時刻は秒までなので、同じ秒に届いたひとことを見分けられない）。見ているグループ（`viewing`）に届いたものは数えない。
+  画面が裏に残っているだけのとき（`useIsFocused` が false）は、読んだことにしない
+- 他人が書いたグループの名前・説明は `cleanName` を通す。ひとことの中の写真・動画は勝手に読み込まず、リンクとして出す
+- 自動の確認：`npm run e2e -- --only=Marmot`（相手は `marmotPeer`＝marmot-ts をそのまま使う Node の上の相手。`E2E_MARMOT_LOG=1` で相手の処理の結果、`=2` で両側のライブラリの記録を出す）。
+  相手は関所を持たないので、アプリの commit を受け取ってから話させる
+
+【要確認】（実機・公開リレーで確かめてほしいこと）：
+
+- **iPhone・Android で動くか**。作業環境では実機（Hermes）で動かせず、Node の上で iPhone のまね（WebCrypto・structuredClone なし、URL が React Native の作り）をして確かめただけ。
+  メニュー →「Marmot」→「Marmot をはじめる」を押して、エラーが出たら文を知らせてほしい。出なければ、グループを作る・招待を受ける・送受信まで
+- iPhone の速さ：暗号を JavaScript で行うので、参加するとき・人の出入りのとき（署名の確かめが人数分）に数秒止まることがある。重ければ、ネイティブの暗号の部品（ビルドし直しが要る）を考える
+- **本物の White Noise とやりとりできるか**（招待する・招待される・両方向の送受信）。ライブラリは MDK と相互に確かめてあるが、アプリとしては確かめられていない（作業環境から公開リレーにつながらない）
+- 招待は自分の DM 用リレー（kind 10050）に届く。公開していないと届かないので、画面に案内を出している
+- Clave・ブラウザ拡張では、参加したあとに署名の確認が 2〜3 回出る（自分の鍵の更新・鍵パッケージの取り替え）。うるさければ、まとめ方を考える
+- Web・Mac アプリでは、グループの鍵が IndexedDB にそのまま入る（復号した DM と同じ扱い）。Mac アプリでは Nostr の秘密鍵はキーチェーンにあるが、グループの鍵はそうではない。暗号化して置くか
+- 複数の端末：同じアカウントでも、端末ごとに別の鍵パッケージで参加する（iPhone と Mac の両方で読むには、両方が招待される必要がある）。White Noise などが、同じ人の 2 つ目の端末をどう扱うか
+- 入れていないもの：写真・動画（Marmot の暗号化メディア）、リアクション、グループのアイコン、解散、消えるメッセージ、アプリを閉じているあいだの通知（通知サーバーは kind 445 を見ていない）、
+  ミュートした人のひとことを一覧の「最後のひとこと」から外す以外の安全の設定（知らない人からの招待をたたむ、など）
+- marmot-ts は開発中の版（Alpha）。上がったら、関所で避けている競合が直ったかを見る（直っていても、関所は害がないので残してよい）
+
 ---
 
 ## 付録A 画面の見本（HTML）
