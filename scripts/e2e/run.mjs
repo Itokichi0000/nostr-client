@@ -2260,16 +2260,30 @@ test("星座：よく反応しあう人が、星として出る", async () => {
   return page;
 });
 
-test("のろしの記録：プロフィールに、投稿した数と日数が出る（日記のタブはない）", async () => {
+test("のろしの記録：プロフィールに、曜日ごと・時間帯ごと・曜日 × 時間帯の投稿の数が出る（日記のタブはない）", async () => {
   const me = user("e2e-diary");
   await profile(me);
-  await note(me, "今日の 1", 60);
-  await note(me, "今日の 2", 30);
-  await note(me, "おととい", 2 * 86400);
+  /** いちばん近い過去の「その曜日（月曜が 0）の h 時 m 分」（端末の時刻）が何秒前か */
+  const agoAt = (weekday, h, m) => {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    while ((d.getDay() + 6) % 7 !== weekday || d.getTime() > Date.now() - 60_000) d.setDate(d.getDate() - 1);
+    return Math.floor((Date.now() - d.getTime()) / 1000);
+  };
+  await note(me, "水曜の夜 1", agoAt(2, 21, 10));
+  await note(me, "水曜の夜 2", agoAt(2, 21, 40));
+  await note(me, "月曜の朝", agoAt(0, 7, 15));
   const page = await open(me);
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "のろしの記録"), "のろしの記録が出ない", 15_000);
-  await until(() => visible(page, "20 週で 3 投稿 · 2 日"), "投稿した数と日数が出ない");
+  await until(() => visible(page, "20 週で 3 投稿"), "投稿した数が出ない");
+  await until(() => visible(page, "水曜日"), "よく投稿する曜日が出ない");
+  await until(() => visible(page, "21 時台"), "よく投稿する時間が出ない");
+  await until(() => visible(page, "2 / 140 日"), "投稿した日の数が出ない");
+  for (const l of ["水曜日：2 投稿", "月曜日：1 投稿", "日曜日：0 投稿", "21 時台：2 投稿", "7 時台：1 投稿", "水曜の夜おそく：2 投稿", "月曜の朝：1 投稿"])
+    if ((await page.getByLabel(l, { exact: true }).count()) === 0) throw new Error(`「${l}」がない`);
+  await page.getByText("曜日 × 時間帯", { exact: true }).first().scrollIntoViewIfNeeded();
+  await shotIf(page, "noroshi-record");
   if ((await page.getByRole("tab", { name: "日記" }).count()) > 0) throw new Error("のろしの記録と重なる「日記」のタブが残っている");
   return page;
 });
@@ -6353,7 +6367,7 @@ test("年賀状：12 月〜1 月 15 日だけ DM の道具に出て、和のカ�
   return page;
 });
 
-test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kind 30078）をプロフィールに。偽の新しい絵馬は出さない", async () => {
+test("神社：お賽銭の Zap の札・御朱印帳", async () => {
   const me = user("e2e-jinja-me");
   const friend = user("e2e-jinja-friend");
   await profile(me);
@@ -6376,37 +6390,10 @@ test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kin
   await until(() => visible(page, "1 人の御朱印"), "御朱印の数が出ない");
   await wafuShot(page, "goshuin", 800);
 
-  // 絵馬とだるま
-  await page.goto(`${BASE}/wishes`);
-  await page.getByLabel("絵馬の願いごと").fill("みんなが元気でいられますように");
-  await page.getByRole("button", { name: "絵馬を掛ける" }).click();
-  const latest = async (d) => (await query({ kinds: [30078], authors: [me.pk], "#d": [d] })).sort((x, y) => y.created_at - x.created_at)[0];
-  await until(async () => JSON.parse((await latest("noroshi-ema"))?.content || "{}").wish === "みんなが元気でいられますように", "絵馬が kind 30078 で出ない");
-  await page.getByLabel("だるまの目標").fill("毎日のろしを上げる");
-  await page.getByRole("button", { name: "片目を入れる" }).click();
-  await until(async () => {
-    const c = JSON.parse((await latest("noroshi-daruma"))?.content || "{}");
-    return c.goal === "毎日のろしを上げる" && c.done === false;
-  }, "だるまの目標が出ない（片目）");
-  await until(async () => (await page.getByRole("button", { name: "かなった！両目を入れる" }).count()) > 0, "片目のあと、両目を入れるボタンが出ない");
-  await wafuShot(page, "wishes", 300);
-  await page.getByRole("button", { name: "かなった！両目を入れる" }).click();
-  await until(async () => JSON.parse((await latest("noroshi-daruma"))?.content || "{}").done === true, "両目にならない");
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await until(async () => (await page.getByLabel("絵馬：みんなが元気でいられますように").filter({ visible: true }).count()) > 0, "自分のプロフィールに絵馬が出ない", 15_000);
-  await until(async () => (await page.getByLabel("両目のだるま").filter({ visible: true }).count()) > 0, "プロフィールのだるまが両目でない");
-  await page.getByLabel("両目のだるま").filter({ visible: true }).first().scrollIntoViewIfNeeded();
-  await wafuShot(page, "wishes-profile", 500);
-  // ほかの人の絵馬：署名の正しくない新しいものは出さない
-  await publish(friend, { kind: 30078, created_at: now() - 60, content: JSON.stringify({ v: 1, wish: "おまつりが晴れますように" }), tags: [["d", "noroshi-ema"]] });
-  await sendRaw(forge(friend, { kind: 30078, created_at: now(), content: JSON.stringify({ v: 1, wish: "偽の願い" }), tags: [["d", "noroshi-ema"]] }));
-  await page.goto(`${BASE}/user/${friend.pk}`);
-  await until(async () => (await page.getByLabel("絵馬：おまつりが晴れますように").filter({ visible: true }).count()) > 0, "ほかの人の絵馬が出ない", 15_000);
-  if (await visible(page, "偽の願い")) throw new Error("署名の正しくない絵馬を出した");
   return page;
 });
 
-// ─── のろしくんと口調（components/mascot・lib/tone.ts・lib/dialect.ts） ───
+// ─── のろしくんと口調（components/mascot・lib/tone.ts） ───
 
 test("のろしくんと口調：関西弁にすると知らせ・空の画面の文が変わり、空の画面にのろしくんが出て、オフにすると消える", async () => {
   const me = user("e2e-mascot-tone");
@@ -6435,51 +6422,6 @@ test("のろしくんと口調：関西弁にすると知らせ・空の画面�
   return page;
 });
 
-test("投稿の口調変換：関西弁・武士語・お嬢様言葉・ギャルに変えて元に戻せる。URL・nostr:・タグ・メンション・絵文字は変えず、変えた文を送る", async () => {
-  const me = user("e2e-dialect");
-  const page = await open(me);
-  await goInApp(page, "/compose");
-  const body = page.getByLabel("投稿の本文");
-  await body.waitFor({ timeout: 15_000 });
-  /** 本文を入れて、口調を選び、変わった文を返す */
-  const convert = async (text, label) => {
-    await body.fill(text);
-    await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-    await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first().click();
-    await sleep(200);
-    return body.inputValue();
-  };
-  const tail = " #のろし https://example.com/ありがとう?x=です nostr:npub1qqqqqqqq @alice 😂";
-  const cases = [
-    ["関西弁", "本当にありがとうございます！", "ほんまにおおきに！"],
-    ["関西弁", "わからないけど、行かないでください。今日は雨だ", "わからへんけど、行かんといてや。今日は雨や"],
-    ["武士語", "私はとても嬉しいです。ありがとう", "拙者は誠に嬉しいでござる。かたじけない"],
-    ["お嬢様言葉", "おはよう！今日もいい天気ですね", "ごきげんよう！今日もいい天気ですわね"],
-    ["ギャル", "このケーキ、本当にかわいいです", "このケーキ、マジでかわちいじゃん"],
-  ];
-  for (const [label, from, to] of cases) {
-    const got = await convert(from + tail, label);
-    // 最後が絵文字なので、ギャルの ✨ も足さない
-    const want = to + tail;
-    if (got !== want) throw new Error(`${label}：「${from}」→「${got}」（期待：「${want}」）`);
-  }
-  // 元に戻す
-  await body.fill("今日はとても楽しかったです");
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "関西弁", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日はめっちゃ楽しかったわ", "関西弁に変わらない");
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "元に戻す", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日はとても楽しかったです", "元に戻らない");
-  // 武士語にして送ると、変えた文がリレーに届く
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "武士語", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日は誠に楽しかったでござる", "武士語に変わらない");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "今日は誠に楽しかったでござる"), "変えた文が送られない", 20_000);
-  return page;
-});
-
 test("エラーの画面：のろしくんが土下座して「すみません…」と出る", async () => {
   const me = user("e2e-mascot-error");
   const page = await open(me);
@@ -6503,66 +6445,15 @@ test("エラーの画面：のろしくんが土下座して「すみません�
 /** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
 const shotIf = (page, name) => (process.env.SHOT ? page.screenshot({ path: path.join(process.env.SHOT, `${name}.png`) }) : null);
 
-/** src/lib の小さな TypeScript のファイルを、node で読める形にして読み込む（画面を通さずに確かめるため） */
-async function importLib(names, entry) {
-  const ts = (await import("typescript")).default;
-  const dir = path.join(OUT, "lib-check");
-  fs.mkdirSync(dir, { recursive: true });
-  for (const n of names) {
-    const src = fs.readFileSync(path.join(ROOT, "src/lib", `${n}.ts`), "utf8");
-    const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-    fs.writeFileSync(path.join(dir, `${n}.mjs`), out.replace(/from "\.\/([a-zA-Z]+)"/g, 'from "./$1.mjs"'));
-  }
-  return import(`${path.join(dir, `${entry}.mjs`)}?t=${Date.now()}`);
-}
-
-test("川柳・俳句：かなの音を 5・7・5 で数え（拗音・促音・長音・ルビの読み）、季語があれば俳句として上げ、短冊で出る", async () => {
-  const verse = await importLib(["verse", "kigo", "ruby"], "verse");
-  const cases = [["ふるいけや", 5], ["かわずとびこむ", 7], ["きょう", 2], ["がっこう", 4], ["らーめん", 4], ["チョコレート", 5], ["しゃしん", 3], ["ﾗｰﾒﾝ", 4]];
-  for (const [t, n] of cases) {
-    const r = verse.countMora(t);
-    if (r.mora !== n || r.unknown) throw new Error(`「${t}」を ${n} 音と数えない（${r.mora} 音）`);
-  }
-  if (!verse.countMora("古池や").unknown) throw new Error("漢字を数えられないものとしない");
-  const ruby = verse.checkVerse("古池《ふるいけ》や　蛙《かわず》とびこむ　水《みず》のおと");
-  if (!ruby.ok || ruby.kigo?.word !== "蛙") throw new Error(`ルビの読みで数えない・季語を見つけない：${JSON.stringify(ruby)}`);
-  if (verse.checkVerse("つゆのあめ\n梅雨《つゆ》のあめふる\nまどのそと").kigo?.word !== "梅雨") throw new Error("長い季語（梅雨）を先に当てない");
-  if (verse.checkVerse("ふるいけや\nかわずとびこむ").ok) throw new Error("2 つの句でそろったとする");
-
-  const me = user("e2e-verse-me");
-  await profile(me);
-  const page = await open(me);
-  await page.goto(`${BASE}/compose`);
-  await page.locator("textarea").first().waitFor();
-  await composeTool(page, "川柳・俳句にする");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
-  await until(() => visible(page, "そろいました"), "5・7・5 がそろっても「そろいました」が出ない");
-  await until(() => visible(page, "季語：さくら（春）"), "季語が出ない");
-  await shotIf(page, "verse-compose");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむよ\nみずのおと");
-  await until(async () => !(await visible(page, "そろいました")), "8 音の句があっても「そろいました」のまま");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  let posted;
-  await until(async () => {
-    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("さくらちる"));
-    return !!posted;
-  }, "川柳の投稿が上がらない", 15_000);
-  const has = (t) => posted.tags.some((x) => x[0] === t[0] && x[1] === t[1]);
-  if (!has(["t", "haiku"]) || !has(["noroshi-verse", "5-7-5"])) throw new Error(`俳句の印がない：${JSON.stringify(posted.tags)}`);
-  await page.goto(`${BASE}/thread/${posted.id}`);
-  await until(async () => (await page.getByLabel(/^短冊：さくらちる/).count()) > 0, "短冊で出ない", 15_000);
-  await shotIf(page, "verse-thread");
-  return page;
-});
-
 test("大喜利：お題を出すと札が付き、スレッドの「回答」では座布団（1 人 1 枚）の多い順に並ぶ", async () => {
   const me = user("e2e-oogiri-me");
   await profile(me);
   const page = await open(me);
-  await page.goto(`${BASE}/compose`);
+  // 投稿画面の札にはない。大喜利の画面の「お題を出す」から開くとお題になる
+  await goInApp(page, "/oogiri");
+  await page.getByRole("button", { name: "お題を出す" }).filter({ visible: true }).first().click();
   await page.locator("textarea").first().waitFor();
-  await composeTool(page, "大喜利のお題にする");
+  await until(() => visible(page, /^本文が大喜利のお題になります/), "お題の説明が出ない");
   await page.locator("textarea").first().fill("こんな忍者はいやだ");
   await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
   let odai;
@@ -6637,21 +6528,6 @@ test("ルビと縦書き：｜親文字《よみ》・漢字《よみ》は文�
     await sleep(2500);
     await shotIf(page, "vertical-long");
   }
-  // 投稿画面の「縦書き」で上げると印が付く
-  await page.goto(`${BASE}/compose`);
-  await page.locator("textarea").first().waitFor();
-  await composeTool(page, "縦書きにする");
-  await page.locator("textarea").first().fill("縦に書きます。\n二行目「かぎかっこ」");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  let posted;
-  await until(async () => {
-    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("縦に書きます"));
-    return !!posted;
-  }, "縦書きの投稿が上がらない", 15_000);
-  if (!posted.tags.some((t) => t[0] === "noroshi-vertical" && t[1] === "1")) throw new Error(`縦書きの印がない：${JSON.stringify(posted.tags)}`);
-  await page.goto(`${BASE}/thread/${posted.id}`);
-  await until(async () => (await page.getByLabel(/^縦書き：縦に書きます/).count()) > 0, "縦書きで出ない", 15_000);
-  await shotIf(page, "vertical-thread");
   return page;
 });
 

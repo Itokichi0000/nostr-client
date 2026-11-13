@@ -4,7 +4,6 @@ import { router } from "expo-router";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
-import { useMinuteNow } from "@/lib/clock";
 import { formatNumber } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
 import { useDiary } from "@/nostr/diary";
@@ -13,7 +12,6 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Loading } from "../Cursor";
 import { Enter } from "../Enter";
-import { buildGrid } from "../Diary";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt } from "../Txt";
 
@@ -167,45 +165,201 @@ export function Identities({ pubkey }: { pubkey: string }) {
   );
 }
 
-/** のろしの記録で見せる週の数（名刺の幅に収まる分） */
+/** のろしの記録で数える週の数（ラジオたいそうのカードと同じ期間にして、問い合わせを 1 つにまとめる） */
 const RECORD_WEEKS = 20;
-const CELL_GAP = 3;
+const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
+/** 3 時間ずつの時間帯（曜日 × 時間帯のマス目の列）。名前は「水曜の夜」のように言うため */
+const BLOCKS = [
+  { from: 0, name: "深夜" },
+  { from: 3, name: "明け方" },
+  { from: 6, name: "朝" },
+  { from: 9, name: "午前" },
+  { from: 12, name: "昼" },
+  { from: 15, name: "夕方" },
+  { from: 18, name: "夜" },
+  { from: 21, name: "夜おそく" },
+];
+const BAR_H = 52;
+const HOUR_BAR_H = 40;
 
-/** 7 のろしの記録：この 20 週ほどの投稿をマス目で（濃いほどたくさん投稿した日） */
+/** 数の並びのいちばん多いところ（同じならはじめのもの）。全部 0 なら -1 */
+const peakOf = (xs: number[]) => xs.reduce((best, n, i) => (n > (xs[best] ?? 0) ? i : best), xs.some((n) => n > 0) ? 0 : -1);
+
+/** 縦の棒の並び（曜日・時間帯）。いちばん多いところだけ濃く */
+function Bars({ values, height, labels, peak, gap, unit }: { values: number[]; height: number; labels: (string | null)[]; peak: number; gap: number; unit: (i: number) => string }) {
+  const { colors } = useTheme();
+  const max = Math.max(1, ...values);
+  return (
+    <View>
+      <View className="flex-row items-end" style={{ height, gap }}>
+        {values.map((n, i) => (
+          <View
+            key={i}
+            className="flex-1"
+            accessibilityLabel={`${unit(i)}：${n} 投稿`}
+            style={{
+              height: n > 0 ? Math.max(4, Math.round((n / max) * height)) : 3,
+              borderRadius: 4,
+              backgroundColor: n === 0 ? colors.chip : i === peak ? colors.deep : withAlpha(colors.accent, 0.5),
+            }}
+          />
+        ))}
+      </View>
+      <View className="flex-row pt-[4px]" style={{ gap }}>
+        {labels.map((l, i) => (
+          <Txt key={i} tone={i === peak ? "accent" : "sub"} className={`flex-1 text-center text-[10.5px] ${i === peak ? "font-bold" : ""}`} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            {l ?? ""}
+          </Txt>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** 見出しの小さな札（よく上げる曜日・時間など） */
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="min-w-[88px] flex-1 gap-[1px] rounded-[14px] bg-chip px-[10px] py-[7px]">
+      <Txt tone="sub" className="text-[10.5px]" numberOfLines={1}>
+        {label}
+      </Txt>
+      <Txt round className="text-[14px]" numberOfLines={1}>
+        {value}
+      </Txt>
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View className="gap-[6px]">
+      <Txt tone="sub" className="text-[11.5px] font-bold">
+        {title}
+      </Txt>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * 7 のろしの記録：この 20 週の投稿を、曜日ごと・時間帯ごと・曜日 × 時間帯で見せる（何曜日の何時ごろによく投稿する人か）。
+ * 時刻は見ている人の端末の時刻
+ */
 export function NoroshiRecord({ pubkey }: { pubkey: string }) {
   const { colors } = useTheme();
-  // 分にそろえた「いま」（描くたびにマス目を作り直さない）
-  const now = useMinuteNow();
   // 名刺の分は短く・少なく取る（開くたびに 1 年ぶんを取りに行かない）
-  const { counts, loading } = useDiary(pubkey, RECORD_WEEKS * 7, 3);
-  const weeks = useMemo(() => buildGrid(counts, now, RECORD_WEEKS), [counts, now]);
-  const total = useMemo(() => weeks.flat().reduce((n, c) => n + c.count, 0), [weeks]);
-  const days = useMemo(() => weeks.flat().filter((c) => c.count > 0).length, [weeks]);
-  const max = Math.max(1, ...weeks.flat().map((c) => c.count));
+  const { slots, counts, total, loading } = useDiary(pubkey, RECORD_WEEKS * 7, 3);
+  const stats = useMemo(() => {
+    const byDay = WEEKDAYS.map((_, d) => slots.slice(d * 24, d * 24 + 24).reduce((a, b) => a + b, 0));
+    const byHour = Array.from({ length: 24 }, (_, h) => WEEKDAYS.reduce((a, _d, d) => a + (slots[d * 24 + h] ?? 0), 0));
+    // 曜日 × 3 時間
+    const grid = WEEKDAYS.map((_, d) => BLOCKS.map((b) => slots[d * 24 + b.from] + slots[d * 24 + b.from + 1] + slots[d * 24 + b.from + 2]));
+    let cell: { d: number; b: number; n: number } = { d: -1, b: -1, n: 0 };
+    grid.forEach((row, d) => row.forEach((n, b) => n > cell.n && (cell = { d, b, n })));
+    const activeDays = [...counts.values()].filter((n) => n > 0).length;
+    return { byDay, byHour, grid, cell, gridMax: Math.max(1, cell.n), activeDays };
+  }, [slots, counts]);
+  const dayPeak = peakOf(stats.byDay);
+  const hourPeak = peakOf(stats.byHour);
+  const { cell } = stats;
   const shade = (n: number) => {
     if (n === 0) return colors.chip;
-    const r = n / max;
-    if (r <= 0.25) return withAlpha(colors.accent, 0.33);
-    if (r <= 0.5) return withAlpha(colors.accent, 0.6);
+    const r = n / stats.gridMax;
+    if (r <= 0.25) return withAlpha(colors.accent, 0.28);
+    if (r <= 0.5) return withAlpha(colors.accent, 0.55);
     if (r <= 0.75) return colors.accent;
     return colors.deep;
   };
+  const busiest = cell.d >= 0 ? `${WEEKDAYS[cell.d]}曜の${BLOCKS[cell.b].name}（${BLOCKS[cell.b].from}〜${BLOCKS[cell.b].from + 3} 時）` : null;
+  const summary =
+    total === 0
+      ? "この 20 週の投稿はまだありません"
+      : `この ${RECORD_WEEKS} 週で ${total} 投稿。よく投稿するのは ${WEEKDAYS[dayPeak]}曜日、${hourPeak} 時台${busiest ? `。いちばん多いのは${busiest}` : ""}`;
   return (
     <CardBox
       title="のろしの記録"
       icon="flame"
-      right={loading ? <Loading label="数えています" className="text-[11px]" /> : `${RECORD_WEEKS} 週で ${formatNumber(total)} 投稿 · ${days} 日`}
-      label={`のろしの記録：この ${RECORD_WEEKS} 週で ${total} 投稿、${days} 日`}
+      right={loading ? <Loading label="数えています" className="text-[11px]" /> : `${RECORD_WEEKS} 週で ${formatNumber(total)} 投稿`}
+      label={`のろしの記録：${summary}`}
     >
-      <View className="flex-row" style={{ gap: CELL_GAP }}>
-        {weeks.map((col, w) => (
-          <View key={w} className="flex-1" style={{ gap: CELL_GAP }}>
-            {col.map((c) => (
-              <View key={c.key} style={{ aspectRatio: 1, borderRadius: 3, backgroundColor: c.future ? "transparent" : shade(c.count) }} />
-            ))}
+      {total === 0 && !loading ? (
+        <Txt tone="sub" className="text-[12.5px]">
+          この {RECORD_WEEKS} 週の投稿はまだありません
+        </Txt>
+      ) : (
+        <View className="gap-[14px]">
+          <View className="flex-row flex-wrap gap-[6px]">
+            <Fact label="よく投稿する曜日" value={dayPeak >= 0 ? `${WEEKDAYS[dayPeak]}曜日` : "—"} />
+            <Fact label="よく投稿する時間" value={hourPeak >= 0 ? `${hourPeak} 時台` : "—"} />
+            <Fact label="投稿した日" value={`${stats.activeDays} / ${RECORD_WEEKS * 7} 日`} />
           </View>
-        ))}
-      </View>
+          {busiest ? (
+            <Txt className="text-[12.5px] leading-[18px]">
+              いちばん多いのは <Txt round tone="accent" className="text-[12.5px]">{busiest}</Txt>
+            </Txt>
+          ) : null}
+
+          <Section title="曜日ごと">
+            <Bars values={stats.byDay} height={BAR_H} labels={WEEKDAYS} peak={dayPeak} gap={8} unit={(i) => `${WEEKDAYS[i]}曜日`} />
+          </Section>
+
+          <Section title="時間帯ごと（端末の時刻）">
+            <Bars
+              values={stats.byHour}
+              height={HOUR_BAR_H}
+              labels={stats.byHour.map((_, h) => (h % 6 === 0 ? `${h}` : h === hourPeak ? `${h}` : null))}
+              peak={hourPeak}
+              gap={2}
+              unit={(h) => `${h} 時台`}
+            />
+          </Section>
+
+          <Section title="曜日 × 時間帯">
+            <View className="gap-[3px]">
+              <View className="flex-row items-center gap-[3px]">
+                <View style={{ width: 18 }} />
+                {BLOCKS.map((b) => (
+                  <Txt key={b.from} tone="sub" className="flex-1 text-center text-[10px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                    {b.from}
+                  </Txt>
+                ))}
+              </View>
+              {stats.grid.map((row, d) => (
+                <View key={d} className="flex-row items-center gap-[3px]">
+                  <Txt tone={d === dayPeak ? "accent" : "sub"} className="text-center text-[11px] font-bold" style={{ width: 18 }} maxFontSizeMultiplier={1.2}>
+                    {WEEKDAYS[d]}
+                  </Txt>
+                  {row.map((n, b) => (
+                    <View
+                      key={b}
+                      className="flex-1"
+                      accessibilityLabel={`${WEEKDAYS[d]}曜の${BLOCKS[b].name}：${n} 投稿`}
+                      style={{
+                        height: 16,
+                        borderRadius: 4,
+                        backgroundColor: shade(n),
+                        borderWidth: d === cell.d && b === cell.b ? 1.5 : 0,
+                        borderColor: colors.fg,
+                      }}
+                    />
+                  ))}
+                </View>
+              ))}
+              <View className="flex-row items-center justify-end gap-[4px] pt-[2px]">
+                <Txt tone="sub" className="text-[10px]">
+                  少ない
+                </Txt>
+                {[0, 0.25, 0.5, 0.75, 1].map((r) => (
+                  <View key={r} style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: shade(r === 0 ? 0 : r * stats.gridMax) }} />
+                ))}
+                <Txt tone="sub" className="text-[10px]">
+                  多い
+                </Txt>
+              </View>
+            </View>
+          </Section>
+        </View>
+      )}
     </CardBox>
   );
 }

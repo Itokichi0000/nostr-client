@@ -54,7 +54,6 @@ import { sendInBackground } from "@/components/compose/undoSend";
 import { noteComposeTime } from "@/nostr/publishTimes";
 import { warmRemoteSigners } from "@/nostr/nip46";
 import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
-import { ToneChip } from "@/components/compose/ToneChip";
 // Zap を分ける（NIP-57 付録 G。Amethyst・お金）
 import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
 import { useHomeDigest } from "@/components/home/homeDigest";
@@ -84,8 +83,7 @@ import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/co
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
-import { OogiriPanel, VersePanel, VerticalPanel } from "@/components/compose/VersePanel";
-import { VERTICAL_TAG, verseTags } from "@/lib/verse";
+import { OogiriPanel } from "@/components/compose/OogiriPanel";
 import { odaiTags } from "@/nostr/oogiri";
 import { RewriteModeChoice } from "@/components/compose/RewriteMode";
 import { usePostOptions } from "@/lib/postOptions";
@@ -366,10 +364,8 @@ export default function ComposeScreen() {
     focusPollAfterAdd.current = null;
     pollInputs.current[at]?.focus();
   }, [pollOptions.length]);
-  // 川柳・俳句（5・7・5 を数える）、大喜利のお題、縦書き
-  const [verseOn, setVerseOn] = useState(false);
-  const [oogiriOn, setOogiriOn] = useState(() => params.oogiri === "1");
-  const [verticalOn, setVerticalOn] = useState(false);
+  // 大喜利のお題：大喜利の画面の「お題を出す」から開いたときだけ（投稿画面の札には出さない）
+  const oogiriOn = params.oogiri === "1";
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<
@@ -669,12 +665,8 @@ export default function ComposeScreen() {
             ),
           );
         if (community) tags.push(...communityTags(community));
-        // 川柳・俳句・大喜利のお題・縦書きの印（投票には付けない）
-        if (!pollOn) {
-          if (verseOn) tags.push(...verseTags(content));
-          if (oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
-          if (verticalOn) tags.push([VERTICAL_TAG, "1"]);
-        }
+        // 大喜利のお題の印（投票には付けない）
+        if (!pollOn && oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
         // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
         tags.push(...zapSplit.tags());
         const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
@@ -905,7 +897,7 @@ export default function ComposeScreen() {
     (isCommunity && !community) ||
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
-  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "verse" | "oogiri" | "vertical" | "picture";
+  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture";
   type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
   // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
@@ -922,10 +914,6 @@ export default function ComposeScreen() {
     { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", text: "閲覧注意", active: warning !== null },
     ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", text: "投票", active: pollOn }] : []),
     ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", text: "ライブ配信", active: false }] : []),
-    // 川柳・俳句・大喜利のお題・縦書き
-    ...(!pollOn ? [{ id: "verse" as const, icon: "pencil" as const, label: "川柳・俳句にする", text: "川柳・俳句", active: verseOn }] : []),
-    ...(plainPost && !pollOn ? [{ id: "oogiri" as const, icon: "smile" as const, label: "大喜利のお題にする", text: "大喜利のお題", active: oogiriOn }] : []),
-    ...(!pollOn ? [{ id: "vertical" as const, icon: "article" as const, label: "縦書きにする", text: "縦書き", active: verticalOn }] : []),
   ];
   const runOption = (id: OptionId) => {
     switch (id) {
@@ -949,17 +937,6 @@ export default function ComposeScreen() {
         return setPollOn((v) => !v);
       case "live":
         return router.replace("/live-new");
-      case "verse":
-        feedback.tap();
-        if (!verseOn) reveal("verse");
-        return setVerseOn((v) => !v);
-      case "oogiri":
-        feedback.tap();
-        return setOogiriOn((v) => !v);
-      case "vertical":
-        feedback.tap();
-        if (!verticalOn) reveal("vertical");
-        return setVerticalOn((v) => !v);
       case "picture":
         feedback.tap();
         return setPictureOn((v) => !v);
@@ -1026,17 +1003,7 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
-          {verseOn && !pollOn && !delivery ? (
-            <View onLayout={spot("verse")}>
-              <VersePanel text={text} />
-            </View>
-          ) : null}
           {oogiriOn && plainPost && !pollOn && !delivery ? <OogiriPanel /> : null}
-          {verticalOn && !verseOn && !pollOn && !delivery ? (
-            <View onLayout={spot("vertical")}>
-              <VerticalPanel text={text} />
-            </View>
-          ) : null}
           {pollOn && !delivery ? (
             <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]" onLayout={spot("poll")}>
               <View className="flex-row items-center gap-[6px]">
@@ -1223,8 +1190,6 @@ export default function ComposeScreen() {
                 {options.map((o) => (
                   <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
                 ))}
-                {/* 口調を変える（関西弁・武士語・お嬢様言葉・ギャル。components/compose/ToneChip.tsx） */}
-                <ToneChip text={text} setText={setText} />
                 <ZapSplitChip split={zapSplit} author={authorPubkey} />
               </ScrollView>
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
@@ -1418,9 +1383,7 @@ export default function ComposeScreen() {
                 placeholder={
                   oogiriOn && plainPost && !pollOn
                     ? "お題を書く（例：こんな〇〇はいやだ）"
-                    : verseOn && !pollOn
-                      ? "五・七・五で（改行か空白で区切る）"
-                      : isReply
+                    : isReply
                     ? "返信を書く"
                     : isQuote
                       ? "ひとこと添える"

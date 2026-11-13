@@ -39,7 +39,7 @@ export function CharacterSettings() {
           </ScrollView>
         </Block>
       </Card>
-      <Card title="アプリの口調" footer="変わるのは、知らせ・空の画面・読み込み・エラーの文と、よく出るボタンだけです。投稿の文は、投稿画面の「口調を変える」で。">
+      <Card title="アプリの口調" footer="変わるのは、知らせ・空の画面・読み込み・エラーの文と、よく出るボタンだけです。投稿の文は変わりません。">
         <ChoiceRow
           label="口調"
           title="アプリの口調"

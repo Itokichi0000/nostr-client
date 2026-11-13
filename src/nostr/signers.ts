@@ -21,7 +21,7 @@ import { signerAppName } from "@/lib/deviceWords";
 import { assertNoSecret } from "@/lib/secretGuard";
 
 /**
- * 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定・アカウントを消すわけ・絵馬とだるま・ライブ配信・
+ * 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定・アカウントを消すわけ・アプリのデータ・ライブ配信・
  * チャンネル・人のリスト・絵文字パックなど）。本文かタグ（題・説明）に秘密鍵があれば署名しない
  */
 const WRITTEN_KINDS = new Set([

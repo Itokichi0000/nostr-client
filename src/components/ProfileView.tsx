@@ -50,7 +50,6 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
-import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
@@ -484,7 +483,6 @@ function ProfileHeader({
             {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
             <ProfileBadges pubkey={pubkey} />
             <ZabutonCard pubkey={pubkey} />
-            <ProfileWishes pubkey={pubkey} />
             <RadioTaiso pubkey={pubkey} />
             <NoroshiRecord pubkey={pubkey} />
             <PinnedNotes pubkey={pubkey} />

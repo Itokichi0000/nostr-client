@@ -28,8 +28,19 @@ const isMorning = (sec: number) => {
   return h >= 5 && h < 10;
 };
 
-/** counts：端末の日付ごとの投稿の数。mornings：日本時間の朝（5〜10 時）に投稿した日（日本時間の日付） */
-export type Diary = { counts: Map<string, number>; mornings: Set<string>; total: number; loading: boolean };
+/** 曜日（月曜が 0）と時（0〜23）の組の番号。端末の時刻で数える */
+export const slotOf = (sec: number) => {
+  const d = new Date(sec * 1000);
+  return ((d.getDay() + 6) % 7) * 24 + d.getHours();
+};
+const SLOTS = 7 * 24;
+
+/**
+ * counts：端末の日付ごとの投稿の数。mornings：日本時間の朝（5〜10 時）に投稿した日（日本時間の日付）。
+ * slots：曜日（月曜が 0）× 時（0〜23）ごとの投稿の数（長さ 168、slotOf の番号。端末の時刻）。
+ * 長い期間から短い期間を切り出すときは日付ごとの数しか切り出せないので、slots は数えた期間ぶんのまま
+ */
+export type Diary = { counts: Map<string, number>; mornings: Set<string>; slots: number[]; total: number; loading: boolean };
 
 function fetchPage(pubkey: string, since: number, until: number, first: boolean): Promise<{ id: string; at: number }[]> {
   return new Promise((resolve) => {
@@ -65,10 +76,10 @@ function fetchPage(pubkey: string, since: number, until: number, first: boolean)
 
 /**
  * 数え終えた結果を 10 分おぼえる（プロフィールのタブを替えるたびに見出しが作り直され、そのたびに数え直していた）。
- * 長い期間で数え終えたものがあれば、短い期間はそこから切り出す（名刺の 20 週と日記のタブの 1 年）
+ * 同じ人・同じ期間で数え終えたものを使う
  */
 const CACHE_MS = 10 * 60_000;
-const cache = new Map<string, { at: number; days: number; maxPages: number; counts: Map<string, number>; mornings: Set<string> }>();
+const cache = new Map<string, { at: number; days: number; maxPages: number; counts: Map<string, number>; mornings: Set<string>; slots: number[] }>();
 
 function cached(pubkey: string, days: number, maxPages: number): Diary | null {
   const now = Date.now();
@@ -77,7 +88,8 @@ function cached(pubkey: string, days: number, maxPages: number): Diary | null {
       cache.delete(key);
       continue;
     }
-    if (!key.startsWith(`${pubkey}|`) || c.days < days || c.maxPages < maxPages) continue;
+    // 時間帯（slots）は日付で切り出せないので、同じ期間のものだけを使う（いまは名刺とラジオたいそうが同じ期間で聞く）
+    if (!key.startsWith(`${pubkey}|`) || c.days !== days || c.maxPages < maxPages) continue;
     const since = Math.floor(now / 1000) - Math.min(days * 86400, YEAR);
     const from = dayKey(since);
     const counts = new Map([...c.counts].filter(([day]) => day >= from));
@@ -85,13 +97,13 @@ function cached(pubkey: string, days: number, maxPages: number): Diary | null {
     const mornings = new Set([...c.mornings].filter((day) => day >= jstFrom));
     let total = 0;
     for (const n of counts.values()) total += n;
-    return { counts, mornings, total, loading: false };
+    return { counts, mornings, slots: c.slots, total, loading: false };
   }
   return null;
 }
 
-function remember(pubkey: string, days: number, maxPages: number, counts: Map<string, number>, mornings: Set<string>) {
-  cache.set(`${pubkey}|${days}|${maxPages}`, { at: Date.now(), days, maxPages, counts, mornings });
+function remember(pubkey: string, days: number, maxPages: number, counts: Map<string, number>, mornings: Set<string>, slots: number[]) {
+  cache.set(`${pubkey}|${days}|${maxPages}`, { at: Date.now(), days, maxPages, counts, mornings, slots });
   if (cache.size > 30) cache.delete(cache.keys().next().value as string);
 }
 
@@ -106,19 +118,20 @@ function load(pubkey: string, days: number, maxPages: number, listener: (d: Diar
   const key = `${pubkey}|${days}|${maxPages}`;
   let loader = loaders.get(key);
   if (!loader) {
-    const l: Loader = { state: { counts: new Map(), mornings: new Set(), total: 0, loading: true }, listeners: new Set(), alive: true };
+    const l: Loader = { state: { counts: new Map(), mornings: new Set(), slots: new Array<number>(SLOTS).fill(0), total: 0, loading: true }, listeners: new Set(), alive: true };
     loader = l;
     loaders.set(key, l);
     const emit = () => [...l.listeners].forEach((fn) => fn(l.state));
     const seen = new Set<string>();
     const counts = new Map<string, number>();
     const mornings = new Set<string>();
+    const slots = new Array<number>(SLOTS).fill(0);
     const now = Math.floor(Date.now() / 1000);
     const since = now - Math.min(days * 86400, YEAR);
     const finish = () => {
       if (loaders.get(key) === l) loaders.delete(key);
       if (!l.alive) return;
-      remember(pubkey, days, maxPages, counts, mornings);
+      remember(pubkey, days, maxPages, counts, mornings, slots);
       l.state = { ...l.state, loading: false };
       emit();
     };
@@ -136,10 +149,11 @@ function load(pubkey: string, days: number, maxPages: number, listener: (d: Diar
           const day = dayKey(at);
           counts.set(day, (counts.get(day) ?? 0) + 1);
           if (isMorning(at)) mornings.add(jstDayKey(at));
+          slots[slotOf(at)] += 1;
         }
         // リレーは 1 回に返す数を絞ることがあるので、半分以上返ってきたらまださかのぼる
         const more = times.length >= PAGE / 2 && oldest > since;
-        l.state = { counts: new Map(counts), mornings: new Set(mornings), total: seen.size, loading: more };
+        l.state = { counts: new Map(counts), mornings: new Set(mornings), slots: [...slots], total: seen.size, loading: more };
         if (!more) return finish();
         emit();
         until = oldest - 1;
@@ -160,7 +174,7 @@ function load(pubkey: string, days: number, maxPages: number, listener: (d: Diar
   };
 }
 
-const EMPTY = (): Diary => ({ counts: new Map(), mornings: new Set(), total: 0, loading: true });
+const EMPTY = (): Diary => ({ counts: new Map(), mornings: new Set(), slots: new Array<number>(SLOTS).fill(0), total: 0, loading: true });
 
 /** days：何日さかのぼって数えるか（プロフィールの名刺の小さなマス目は短く、日記のタブは 1 年） */
 export function useDiary(pubkey: string, days = 365, maxPages = MAX_PAGES): Diary {

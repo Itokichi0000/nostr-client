@@ -135,7 +135,6 @@ function Shell() {
             {/* 季節と行事・神社（まとまり 3・4） */}
             <Stack.Screen name="omikuji" />
             <Stack.Screen name="goshuin" />
-            <Stack.Screen name="wishes" />
             <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
             {/* Amethyst・アカウントと安全 */}
