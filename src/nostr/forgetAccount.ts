@@ -21,6 +21,7 @@ import { forgetChannels } from "./channels28";
 import { forgetDms } from "./dm/store";
 import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
+import { forgetMarmot } from "./marmot/engine";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
 import { forgetNip05Results } from "./nip05";
@@ -59,6 +60,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetDraftSync(pubkey);
   // そのアカウントの投稿の下書き（前の版の owner のない下書きは、最後のアカウントのときに forgetDeviceData が消す）
   forgetDrafts(pubkey);
+  // Marmot（MLS のグループ）：グループの鍵・鍵パッケージの秘密・読めたひとこと・届いた招待
+  await forgetMarmot(pubkey).catch(() => {});
   // 投稿画面の @ の候補に先に出す「最近やりとりした人」（lib/mentionHistory.ts）
   forgetMentioned(pubkey);
   forgetNoteMemory();

@@ -10,6 +10,7 @@ import { DashedLine } from "@/components/DashedLine";
 import { NoRelayState } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
+import { MarmotEntry } from "@/components/marmot/MarmotEntry";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -439,6 +440,7 @@ export default function DmListScreen() {
             </Pressable>
           </View>
         ) : null}
+        <MarmotEntry />
         {composing ? (
           <View className="gap-[6px] px-[16px] pb-[10px]">
             <TextField
@@ -471,6 +473,26 @@ export default function DmListScreen() {
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
                 暗号化したまま数人で話す
+              </Txt>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Marmot のグループを開く"
+              onPress={() => {
+                setComposing(false);
+                router.push("/marmot");
+              }}
+              className="flex-row items-center gap-[10px] py-[6px]"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
+                <Icon name="shield" size={15} tone="accent" />
+              </View>
+              <Txt tone="accent" className="text-[14px] font-bold">
+                Marmot のグループ
+              </Txt>
+              <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
+                MLS で暗号化（相手も対応アプリが要る）
               </Txt>
             </Pressable>
             {error ? (

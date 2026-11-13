@@ -16,6 +16,9 @@ import { useAccount, useAccounts, useCanSign } from "./account";
 import { catchUpAlerts, refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { catchUpDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
+import { startMarmot, stopMarmot } from "./marmot/engine";
+import { isMarmotOn } from "./marmot/flags";
+import { catchUpMarmotSubs } from "./marmot/network";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
@@ -212,6 +215,17 @@ export function Services() {
     return () => stopDmSync();
   }, [me, canSign]);
 
+  // Marmot（MLS のグループチャット）：使うことにしているアカウントだけ、少し遅らせて読み込む
+  // （ライブラリが大きいので、使わない人には読み込まず、使う人でも起動の邪魔にしない）
+  useEffect(() => {
+    if (!me) return;
+    const timer = isMarmotOn(me) ? setTimeout(() => void startMarmot(me), 2500) : null;
+    return () => {
+      if (timer) clearTimeout(timer);
+      stopMarmot();
+    };
+  }, [me]);
+
   // 署名者ができる前に届いた DM（起動直後・アカウントの切り替え中）は待たせてあるので、できたら続けて読む
   const signers = useNDKSessionSigners();
   useEffect(() => {
@@ -266,6 +280,7 @@ export function Services() {
         // DM は少しあとで（戻った直後はタイムラインの読み直しと重なる。DM の封筒の復号・署名の確かめは重く、
         // iPhone・Android では画面が引っかかっていた）
         setTimeout(catchUpDms, RESUME_DM_DELAY_MS);
+        setTimeout(catchUpMarmotSubs, RESUME_DM_DELAY_MS + 400);
       }
       hiddenAt = 0;
     });

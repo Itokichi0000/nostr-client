@@ -11957,6 +11957,211 @@ if (process.env.TOUR) {
   });
 }
 
+// ─── Marmot（MLS のグループチャット） ───────────────────────────────
+
+/**
+ * Marmot に対応したほかのアプリ（White Noise など）の代わり：marmot-ts をそのまま使う相手を、Node の上で動かす。
+ * アプリのつなぎ（NDK の通信・署名・保存）を通らないので、アプリが決まりどおりのものをリレーに出しているかを確かめられる
+ */
+async function marmotPeer(u) {
+  const { MarmotClient, GroupRumorHistory, createApplicationMessageIntent, createChatRumor } = await import("@internet-privacy/marmot-ts");
+  const { InMemoryKeyValueStore, KeyValueRumorHistoryBackend } = await import("@internet-privacy/marmot-ts/extra");
+  const { SimplePool } = await import("nostr-tools/pool");
+  const pool = new SimplePool();
+  const network = {
+    async publish(relays, event) {
+      const out = {};
+      const pending = pool.publish(relays, event);
+      await Promise.all(
+        relays.map(async (url, i) => {
+          try {
+            await pending[i];
+            out[url] = { from: url, ok: true };
+          } catch (e) {
+            out[url] = { from: url, ok: false, message: String(e?.message ?? e) };
+          }
+        }),
+      );
+      return out;
+    },
+    async request(relays, filters) {
+      const all = [];
+      for (const f of Array.isArray(filters) ? filters : [filters]) all.push(...(await pool.querySync(relays, f)));
+      return [...new Map(all.map((e) => [e.id, e])).values()];
+    },
+    subscription(relays, filters) {
+      return {
+        subscribe(observer) {
+          const subs = (Array.isArray(filters) ? filters : [filters]).map((f) => pool.subscribe(relays, f, { onevent: (ev) => observer.next?.(ev) }));
+          return { unsubscribe: () => subs.forEach((s) => s.close()) };
+        },
+      };
+    },
+    getUserInboxRelays: async () => [RELAY],
+  };
+  const histories = new Map();
+  const client = new MarmotClient({
+    signer: {
+      getPublicKey: async () => u.pk,
+      signEvent: async (t) => finalizeEvent({ ...t }, u.sk),
+      nip44: {
+        encrypt: async (peer, text) => nip44.encrypt(text, nip44.getConversationKey(u.sk, peer)),
+        decrypt: async (peer, text) => nip44.decrypt(text, nip44.getConversationKey(u.sk, peer)),
+      },
+    },
+    network,
+    groupStateStore: new InMemoryKeyValueStore(),
+    keyPackageStore: new InMemoryKeyValueStore(),
+    historyFactory: GroupRumorHistory.makeFactory((groupId) => {
+      const id = bytesToHex(groupId);
+      if (!histories.has(id)) histories.set(id, new InMemoryKeyValueStore());
+      return new KeyValueRumorHistoryBackend(histories.get(id));
+    }),
+    clientId: bytesToHex(generateSecretKey()),
+  });
+  // E2E_MARMOT_LOG=1：相手の側で、届いたイベントをどう扱ったかを出す（届かないときの手がかり）
+  if (process.env.E2E_MARMOT_LOG) {
+    client.groups.on("ingestResult", (_id, r) => log(`      [相手] ${r.kind} ${r.reason ?? ""} ${JSON.stringify(r.disposition ?? "")} ${r.event?.id?.slice(0, 8) ?? ""}`));
+    client.groups.on("unreadable", (_id, e) => log(`      [相手] 読めない ${e.id.slice(0, 8)}`));
+    client.groups.on("rejected", (_id, e, reason) => log(`      [相手] 断った ${e.id.slice(0, 8)} ${JSON.stringify(reason)}`));
+  }
+  const sync = client.groups.connectAll();
+  const listening = await client.invites.listen([RELAY]);
+  return {
+    client,
+    publishKeyPackage: () => client.keyPackages.ensurePublished({ relays: [RELAY] }),
+    /** 届いた招待を受けて参加する（参加したグループを返す） */
+    async join() {
+      let invite;
+      await until(async () => (invite = (await client.invites.getUnread())[0]), "相手（marmot-ts）に招待が届かない", 20_000);
+      const { group } = await client.joinGroupFromWelcome({ welcomeRumor: invite });
+      await client.invites.markAsRead(invite.id);
+      await group.selfUpdate();
+      return group;
+    },
+    /** その人の鍵パッケージ（リレーにいちばん新しく出ているもの） */
+    async keyPackageOf(pubkey) {
+      let found = [];
+      await until(async () => (found = await network.request([RELAY], [{ kinds: [30443], authors: [pubkey] }])).length > 0, "鍵パッケージがリレーに出ていない", 20_000);
+      return found.sort((a, b) => b.created_at - a.created_at)[0];
+    },
+    say: (groupId, text) => client.groups.send(groupId, createApplicationMessageIntent(createChatRumor({ pubkey: u.pk, content: text }))),
+    async texts(groupId) {
+      const group = await client.groups.get(groupId);
+      return (await group.history.queryRumors({ kinds: [9] })).map((r) => r.content);
+    },
+    close() {
+      sync.unsubscribe();
+      listening.unsubscribe?.();
+      pool.close([RELAY]);
+    },
+  };
+}
+
+test("Marmot：はじめると鍵パッケージが出て、グループを作って招待し、marmot-ts の相手と話せる。相手からの招待も受けられ、開き直しても残り、ログアウトで消える", async () => {
+  const me = user("e2e-marmot-me");
+  const friend = user("e2e-marmot-friend");
+  const stranger = user("e2e-marmot-nokp");
+  await publish(me, { kind: 0, content: JSON.stringify({ name: me.name }) });
+  await publish(friend, { kind: 0, content: JSON.stringify({ name: "マーモの友" }) });
+  await publish(stranger, { kind: 0, content: JSON.stringify({ name: "未対応の人" }) });
+  await publish(me, { kind: 3, tags: [["p", friend.pk]] });
+  const peer = await marmotPeer(friend);
+  await peer.publishKeyPackage();
+  const page = await open(me);
+  try {
+    // はじめる：説明を読んで押すと、鍵パッケージ（kind 30443）がリレーに出る
+    await goInApp(page, "/marmot");
+    await page.getByRole("button", { name: "Marmot をはじめる" }).click();
+    await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
+    let mine = [];
+    await until(async () => (mine = await query({ kinds: [30443], authors: [me.pk] })).length > 0, "自分の鍵パッケージがリレーに出ない", 20_000);
+    if (!/^[0-9a-f]{64}$/.test(mine[0].tags.find((t) => t[0] === "d")?.[1] ?? "")) throw new Error("鍵パッケージの d タグが、64 桁の 16 進数でない");
+
+    // 作る：鍵パッケージのない人は招待できないと出て、作れない
+    await page.getByRole("button", { name: "Marmot のグループを作る" }).click();
+    await page.getByLabel("グループの名前").fill("のろしの会");
+    await page.getByLabel("招待する人を探す").fill(nip19.npubEncode(stranger.pk));
+    await page.getByLabel("招待する人を探す").press("Enter");
+    await until(() => visible(page, "Marmot に対応したアプリを使っていません"), "鍵パッケージのない人を、招待できないと出さない", 20_000);
+    if (!(await visible(page, "招待できない人を外してください"))) throw new Error("招待できない人がいるのに、作れるボタンになっている");
+    await page.getByLabel("未対応の人 を外す").click();
+    await page.getByLabel("招待する人を探す").fill(nip19.npubEncode(friend.pk));
+    await page.getByLabel("招待する人を探す").press("Enter");
+    await until(() => visible(page, "招待できます"), "鍵パッケージのある人を、招待できると出さない", 20_000);
+    await page.getByRole("button", { name: "2 人ではじめる" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
+
+    // 相手（marmot-ts）に招待が届いて参加でき、両方向に話せる
+    const theirs = await peer.join();
+    if (theirs.snapshot.groupData?.name !== "のろしの会") throw new Error(`相手に見えるグループの名前が違う：${theirs.snapshot.groupData?.name}`);
+    const id = theirs.idStr;
+    await page.getByLabel("グループに書く").fill("こんにちは、マーモット");
+    await page.getByRole("button", { name: "送る", exact: true }).click();
+    await until(async () => (await peer.texts(id)).includes("こんにちは、マーモット"), "アプリから送ったひとことが、相手に届かない", 20_000);
+    await until(async () => !(await visible(page, "送信中…")), "送れたのに「送信中」のまま");
+    await peer.say(id, "やあ、のろし");
+    await until(() => visible(page, "やあ、のろし"), "相手のひとことが、アプリに出ない", 20_000);
+
+    // リレーに出たグループのイベント（445）は、使い捨ての鍵で署名し、参加者の公開鍵を出さない
+    const wire = await query({ kinds: [445] });
+    if (wire.length < 2) throw new Error("グループのイベント（kind 445）がリレーに出ていない");
+    for (const e of wire) {
+      if (e.pubkey === me.pk || e.pubkey === friend.pk) throw new Error("kind 445 を、自分の鍵で署名している");
+      if (e.tags.some((t) => t[0] === "p") || /こんにちは|のろしの会/.test(e.content)) throw new Error("kind 445 に、参加者や中身がそのまま出ている");
+    }
+
+    // メンバーと設定：名前を変えると、相手にも伝わる
+    await page.getByLabel("メンバーと設定").click();
+    await until(() => visible(page, "メンバー（2 人）"), "メンバーの一覧が出ない");
+    await page.getByLabel("グループの名前").fill("のろしの会 2");
+    await page.getByRole("button", { name: "名前と説明を変える" }).click();
+    await until(() => theirs.snapshot.groupData?.name === "のろしの会 2", "変えた名前が、相手に伝わらない", 20_000);
+
+    // 相手からの招待：一覧に出て、参加すると話せる
+    const room = await peer.client.groups.create("友の部屋", { relays: [RELAY], invitees: [await peer.keyPackageOf(me.pk)] });
+    await goInApp(page, "/marmot");
+    await until(() => visible(page, "マーモの友 からの招待"), "相手からの招待が、一覧に出ない", 30_000);
+    await page.getByRole("button", { name: "友の部屋 に参加する" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
+    await until(() => room.snapshot.members.length === 2, "相手から見て、2 人になっていない", 20_000);
+    await peer.say(room.idStr, "ようこそ");
+    await until(() => visible(page, "ようこそ"), "招待されたグループのひとことが出ない", 20_000);
+    await page.getByLabel("グループに書く").fill("おじゃまします");
+    await page.getByRole("button", { name: "送る", exact: true }).click();
+    await until(async () => (await peer.texts(room.idStr)).includes("おじゃまします"), "招待されたグループで送ったひとことが、相手に届かない", 20_000);
+
+    // 見ていないあいだに届くと、DM のタブと一覧に未読が付く
+    await goInApp(page, "/dm");
+    await page.getByLabel(/^Marmot のグループ/).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+    await peer.say(room.idStr, "見ていないあいだのひとこと");
+    await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "見ていないあいだに届いても、未読が付かない", 20_000);
+
+    // 開き直しても、グループと履歴が残る（鍵と履歴は、このブラウザの中にある）
+    await page.reload();
+    // DM のタブで開き直す。入り口の行に、未読の数が残っている
+    await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "開き直したら、未読の数が消えた", 30_000);
+    await goInApp(page, "/marmot");
+    await until(async () => (await visible(page, "のろしの会 2")) && (await visible(page, "友の部屋")), "開き直したら、グループが消えた", 30_000);
+    await page.getByLabel(/^グループ のろしの会 2/).click();
+    await until(async () => (await visible(page, "こんにちは、マーモット")) && (await visible(page, "やあ、のろし")), "開き直したら、履歴が消えた", 20_000);
+    await peer.say(id, "開き直したあとも届く");
+    await until(() => visible(page, "開き直したあとも届く"), "開き直したあと、新しいひとことが届かない", 20_000);
+
+    // ログアウトすると、この端末の Marmot のデータ（グループの鍵・履歴）を消す
+    const dbName = `noroshi-marmot-${me.pk}`;
+    const has = () => page.evaluate(async (name) => (await indexedDB.databases()).some((d) => d.name === name), dbName);
+    if (!(await has())) throw new Error("Marmot のデータの置き場（IndexedDB）が見つからない");
+    await goInApp(page, "/settings?section=account");
+    await page.getByRole("button", { name: /ログアウト/ }).filter({ visible: true }).first().click();
+    await until(async () => !(await has()), "ログアウトしても、Marmot のデータが端末に残っている", 15_000);
+  } finally {
+    peer.close();
+  }
+  return page;
+});
+
+
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();
   fs.mkdirSync(OUT, { recursive: true });

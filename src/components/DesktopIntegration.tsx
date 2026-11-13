@@ -10,6 +10,7 @@ import { desktop } from "@/lib/desktop";
 import { inQuietHours, usePrefs, type NotifyType } from "@/lib/prefs";
 import { alertSilenced, useAlertSilencer, useNewAlertCount, useAlertsStore, type AlertItem, type AlertSilencer, type AlertType } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
+import { useMarmotUnread } from "@/nostr/marmot/state";
 
 const LABEL: Record<AlertType, string> = {
   zap: "Zap が届きました",
@@ -58,7 +59,7 @@ export function DesktopIntegration() {
   useEffect(() => {
     silenceRef.current = silence;
   });
-  const dms = useUnreadTotal();
+  const dms = useUnreadTotal() + useMarmotUnread();
   const prevAlerts = useRef<number | null>(null);
   const prevDms = useRef<number | null>(null);
   // 知らせた通知のうち、いちばん新しい時刻（開いた時刻から始める）
