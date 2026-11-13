@@ -1,0 +1,283 @@
+// Marmot のグループ（MLS で端から端まで暗号化したグループチャット）：はじめる・招待・グループの一覧。
+// いまの NIP-17 のグループ DM とは別のしくみで、相手も Marmot に対応したアプリ（White Noise など）を使っている必要がある
+import { NDKKind } from "@nostr-dev-kit/ndk";
+import { useNDKSessionEvent, useProfileValue } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
+import { useState } from "react";
+import { ScrollView, View } from "react-native";
+
+import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/icons/Icon";
+import { RowPress } from "@/components/motion";
+import { explainReadonly } from "@/components/note/noteMenu";
+import { toast } from "@/components/overlay/Toast";
+import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { ScreenFrame } from "@/components/ScreenFrame";
+import { Txt } from "@/components/Txt";
+import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
+import { displayName, relativeTime } from "@/lib/format";
+import { goBack } from "@/lib/nav";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { acceptMarmotInvite, declineMarmotInvite, disableMarmot, enableMarmot, ensureKeyPackage } from "@/nostr/marmot/engine";
+import { isMarmotOn } from "@/nostr/marmot/flags";
+import { isGroupUnread, useMarmot, type MarmotGroup, type MarmotInvite } from "@/nostr/marmot/state";
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function Intro({ onStart, busy }: { onStart: () => void; busy: boolean }) {
+  const points: [string, string][] = [
+    ["過去も未来も守る", "鍵が入れ替わり続けるので、もし鍵がもれても、前後のメッセージは読まれません"],
+    ["だれと話しているかも隠す", "リレーに出るのは使い捨ての鍵で署名した暗号文だけ。参加者の名前は出ません"],
+    ["相手のアプリも対応が要る", "White Noise など、Marmot に対応したアプリを使っている人だけを招待できます"],
+    ["端末ごとに参加する", "グループの鍵はこの端末の中だけ。ほかの端末では、その端末で招待を受けます。前の履歴は移りません"],
+  ];
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <View className="items-center gap-[8px] py-[10px]">
+        <View className="h-[64px] w-[64px] items-center justify-center rounded-[22px] bg-soft">
+          <Icon name="shield" size={30} tone="accent" />
+        </View>
+        <Txt round className="text-center text-[19px]">
+          Marmot のグループ
+        </Txt>
+        <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+          MLS という方式で、端から端まで暗号化したグループチャットです
+        </Txt>
+      </View>
+      <View className="gap-[10px] rounded-[18px] bg-chip p-[14px]">
+        {points.map(([title, body]) => (
+          <View key={title} className="gap-[2px]">
+            <Txt className="text-[14px] font-bold">{title}</Txt>
+            <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+              {body}
+            </Txt>
+          </View>
+        ))}
+      </View>
+      <Txt tone="sub" className="text-[12px] leading-[18px]">
+        はじめると、ほかの人があなたを招待するための「鍵パッケージ」を、あなたの書き込みリレーに公開します（Marmot を使っていることが、ほかの人にわかります）。あとでやめることもできます。
+      </Txt>
+      <Button variant="primary" size="lg" icon="shield" label={busy ? "準備しています…" : "Marmot をはじめる"} disabled={busy} onPress={onStart} />
+      <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
+        まだ新しいしくみです（ライブラリは開発中の版）。大事な話は、相手に届いたかを確かめながら使ってください
+      </Txt>
+    </ScrollView>
+  );
+}
+
+function InviteCard({ invite, canSign }: { invite: MarmotInvite; canSign: boolean }) {
+  const profile = useProfileValue(invite.from);
+  const from = displayName(profile, invite.from);
+  const [busy, setBusy] = useState(false);
+  const join = async () => {
+    if (!canSign) return explainReadonly();
+    setBusy(true);
+    try {
+      const id = await acceptMarmotInvite(invite.id);
+      router.push({ pathname: "/marmot/[id]", params: { id } });
+    } catch (e) {
+      toast(`参加できませんでした：${message(e)}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const decline = () =>
+    Alert.alert("この招待を断りますか？", "この端末から招待を消します。参加したくなったら、もう一度招待してもらってください", [
+      { text: "やめる", style: "cancel" },
+      { text: "断る", style: "destructive", onPress: () => void declineMarmotInvite(invite.id).catch((e) => toast(message(e), "error")) },
+    ]);
+  return (
+    <View className="gap-[10px] rounded-[18px] border border-accent/40 bg-soft p-[12px]" testID={`marmot-invite-${invite.id}`}>
+      <View className="flex-row items-center gap-[10px]">
+        <Avatar pubkey={invite.from} size={36} />
+        <View className="flex-1 gap-[1px]">
+          <Txt className="text-[15px] font-bold" numberOfLines={1}>
+            {invite.name}
+          </Txt>
+          <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+            {from} からの招待 · {relativeTime(Math.floor(invite.at / 1000))}
+          </Txt>
+        </View>
+      </View>
+      {invite.description ? (
+        <Txt tone="sub" className="text-[12.5px] leading-[19px]" numberOfLines={3}>
+          {invite.description}
+        </Txt>
+      ) : null}
+      {invite.joinable ? (
+        <View className="flex-row gap-[8px]">
+          <Button label="断る" disabled={busy} onPress={decline} />
+          <Button variant="primary" icon="check" label={busy ? "参加しています…" : "参加する"} accessibilityLabel={`${invite.name} に参加する`} disabled={busy} onPress={() => void join()} style={{ flex: 1 }} />
+        </View>
+      ) : (
+        <View className="gap-[8px]">
+          <Txt tone="sub" className="text-[12px] leading-[18px]">
+            この招待は、もうこの端末では開けません（宛先の鍵パッケージが入れ替わりました）。もう一度招待してもらってください
+          </Txt>
+          <Button label="招待を消す" onPress={() => void declineMarmotInvite(invite.id)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function GroupRow({ group }: { group: MarmotGroup }) {
+  const unread = useMarmot((s) => isGroupUnread(s, group.id));
+  const last = useMarmot((s) => s.last[group.id]);
+  const sender = useProfileValue(last?.sender ?? "");
+  const state = group.status === "removed" ? "外されました" : group.status === "disbanded" ? "解散しました" : !group.supported ? "古い形のグループ（読み書きできません）" : null;
+  const line = state ?? (last ? `${displayName(sender, last.sender)}：${last.text}` : group.description || `${group.members.length} 人`);
+  return (
+    <RowPress
+      accessibilityRole="link"
+      accessibilityLabel={`グループ ${group.name}${unread ? "（未読あり）" : ""}`}
+      onPress={() => router.push({ pathname: "/marmot/[id]", params: { id: group.id } })}
+      className="flex-row items-center gap-[12px] px-[14px] py-[11px]"
+    >
+      <View className="h-[46px] w-[46px] items-center justify-center rounded-[16px] bg-soft">
+        <Icon name="shield" size={21} tone="accent" />
+      </View>
+      <View className="flex-1 gap-[2px]">
+        <View className="flex-row items-center gap-[6px]">
+          <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
+            {group.name}
+          </Txt>
+          <Txt tone="sub" className="text-[11.5px]">
+            {group.members.length} 人
+          </Txt>
+          <View className="flex-1" />
+          {last ? (
+            <Txt tone="sub" className="text-[11px]">
+              {relativeTime(last.at)}
+            </Txt>
+          ) : null}
+        </View>
+        <View className="flex-row items-center gap-[6px]">
+          <Txt tone="sub" className={`flex-1 text-[12.5px] ${unread ? "font-bold" : ""}`} numberOfLines={1}>
+            {line}
+          </Txt>
+          {unread ? <View accessibilityLabel="未読" className="h-[9px] w-[9px] rounded-full bg-accent" /> : null}
+        </View>
+      </View>
+    </RowPress>
+  );
+}
+
+export default function MarmotScreen() {
+  const me = useAccount((s) => s.pubkey);
+  const canSign = useCanSign();
+  const phase = useMarmot((s) => s.phase);
+  const error = useMarmot((s) => s.error);
+  const groups = useMarmot((s) => s.groups);
+  const invites = useMarmot((s) => s.invites);
+  const last = useMarmot((s) => s.last);
+  const keyPackage = useMarmot((s) => s.keyPackage);
+  // 招待（Welcome）は、自分の DM 用リレー（kind 10050）に届く
+  const inbox = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
+  const hasInbox = !!inbox && inbox.tags.some((t) => t[0] === "relay" && t[1]);
+  const [busy, setBusy] = useState(false);
+  // はじめた・やめたあとに描き直す（印は端末の置き場にあり、置き場は変化を知らせない）
+  const [, bump] = useState(0);
+  const on = isMarmotOn(me);
+
+  const start = async () => {
+    if (!me) return;
+    if (!canSign) return explainReadonly();
+    setBusy(true);
+    try {
+      await enableMarmot(me);
+      bump((n) => n + 1);
+    } catch (e) {
+      toast(`はじめられませんでした：${message(e)}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = () =>
+    Alert.alert(
+      "Marmot をやめますか？",
+      "公開した鍵パッケージを取り消し、この端末のグループと履歴を全部消します。グループからは抜けないので、抜けたいグループは先に抜けてください",
+      [
+        { text: "やめない", style: "cancel" },
+        {
+          text: "やめて消す",
+          style: "destructive",
+          onPress: () =>
+            void (async () => {
+              if (!me) return;
+              await disableMarmot(me).catch((e) => toast(message(e), "error"));
+              bump((n) => n + 1);
+              toast("Marmot をやめました");
+            })(),
+        },
+      ],
+    );
+
+  const list = Object.values(groups).sort((a, b) => (last[b.id]?.at ?? 0) - (last[a.id]?.at ?? 0) || a.name.localeCompare(b.name));
+
+  return (
+    <ScreenFrame>
+      <Window
+        title="Marmot のグループ"
+        status={on ? "MLS で暗号化したグループチャット" : undefined}
+        onClose={goBack}
+        right={
+          on && phase === "ready" ? (
+            <Button size="sm" icon="plus" label="作る" accessibilityLabel="Marmot のグループを作る" onPress={() => (canSign ? router.push("/marmot/new") : explainReadonly())} />
+          ) : undefined
+        }
+      >
+        {!me ? (
+          <EmptyState title="ログインすると使えます" />
+        ) : !on ? (
+          <Intro onStart={() => void start()} busy={busy} />
+        ) : phase === "error" ? (
+          <EmptyState title="Marmot を読み込めませんでした" body={error ?? undefined} action={{ label: "もう一度", onPress: () => void start() }} />
+        ) : phase !== "ready" ? (
+          <SkeletonRows count={4} />
+        ) : (
+          <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+            {keyPackage === "failed" ? (
+              <View className="m-[12px] gap-[8px] rounded-[16px] bg-chip p-[12px]">
+                <Txt className="text-[13px] leading-[20px]">鍵パッケージをリレーに出せませんでした。このままだと、ほかの人があなたを招待できません</Txt>
+                <Button size="sm" label="もう一度出す" onPress={() => void ensureKeyPackage()} />
+              </View>
+            ) : null}
+            {canSign && !hasInbox ? (
+              <View className="m-[12px] gap-[8px] rounded-[16px] bg-chip p-[12px]">
+                <Txt className="text-[13px] leading-[20px]">
+                  DM を受け取るリレーを公開していないので、ほかの人からの招待が届かないことがあります（招待は、DM と同じリレーに届きます）
+                </Txt>
+                <Button size="sm" label="DM を受け取るリレーを決める" onPress={() => router.push({ pathname: "/settings", params: { section: "dmRelays" } })} />
+              </View>
+            ) : null}
+            {invites.length > 0 ? (
+              <View className="gap-[10px] p-[12px]">
+                <Txt tone="sub" className="text-[12px] font-bold">
+                  届いた招待
+                </Txt>
+                {invites.map((i) => (
+                  <InviteCard key={i.id} invite={i} canSign={canSign} />
+                ))}
+              </View>
+            ) : null}
+            {list.length === 0 ? (
+              <EmptyState
+                title="まだグループがありません"
+                body="グループを作るか、Marmot に対応したアプリ（White Noise など）を使っている人から招待してもらいましょう"
+                action={{ label: "グループを作る", icon: "plus", onPress: () => (canSign ? router.push("/marmot/new") : explainReadonly()) }}
+              />
+            ) : (
+              list.map((g) => <GroupRow key={g.id} group={g} />)
+            )}
+            <View className="items-center px-[16px] pt-[24px]">
+              <Button size="sm" label="Marmot をやめる" onPress={stop} />
+            </View>
+          </ScrollView>
+        )}
+      </Window>
+    </ScreenFrame>
+  );
+}

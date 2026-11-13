@@ -39,6 +39,7 @@ import { callSafely, holdRelay, relaysFor, releaseRelay, subscribeRole } from ".
 import { isForged, verified } from "../sigQueue";
 import { copyOf } from "../genuineCopies";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
+import { receiveWelcome, WELCOME_KIND } from "../marmot/inbox";
 import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
 import { AccountChangedError, SignerTimeoutError, withSignerTimeout } from "../signers";
 import { UnlockDeclinedError } from "../keyUnlock";
@@ -437,6 +438,11 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     // けむりを見た人：DM ではなく、けむりの「見た人」へ
     if (kind === STORY_VIEW_KIND) {
       receiveStoryView(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
+      return null;
+    }
+    // Marmot（MLS のグループ）への招待：DM ではなく、招待の置き場へ（参加するかは本人が決める）
+    if (kind === WELCOME_KIND) {
+      if (!isMuted(rumor.pubkey)) receiveWelcome(owner, { ...rumor.rawEvent(), id: rumor.getEventHash(), kind });
       return null;
     }
     if (!DM_KINDS.has(kind)) {
@@ -1560,6 +1566,31 @@ function explainFailure(targets: string[], reasons: Map<string, string>): string
   if (all.includes("blocked") || all.includes("restricted") || all.includes("pay"))
     return `相手の DM 用リレー（${where}）に受け取りを断られました`;
   return `相手の DM 用リレー（${where}）に届きませんでした。通信を確かめて、もう一度送ってください`;
+}
+
+/** その人が DM（と Marmot の招待）を受け取るリレー。調べられなければ InboxLookupError */
+export async function inboxRelayUrls(pubkey: string): Promise<string[]> {
+  return (await peerInbox(pubkey, false)).urls;
+}
+
+/** その人の書き込みリレー（NIP-65。署名を確かめた、いちばん新しい一覧から）。一覧がなければ空 */
+export async function writeRelayUrls(pubkey: string): Promise<string[]> {
+  const list = await newestList(pubkey, NDKKind.RelayList);
+  if (!list) return [];
+  const urls = list.tags.filter((t) => t[0] === "r" && t[1] && (!t[2] || t[2] === "write")).map((t) => norm(t[1]));
+  return [...new Set(urls)].filter((u) => isSafeRelayUrl(u, usePrefs.getState().relays));
+}
+
+/**
+ * できあがった封筒（Marmot の招待など。封をするのは呼ぶ側）を、受け取る人の DM 用リレーへ送る。
+ * DM と同じく、送り終わるまでリレーをつないでおき、認証を求められたら答える。受け取ったリレーを返す
+ */
+export async function publishWrapToInbox(wrap: NDKEvent, urls: string[]): Promise<string[]> {
+  const reached = new Set<string>();
+  await publishToInbox(wrap, urls, (relays) => {
+    for (const u of relays) reached.add(u);
+  });
+  return [...reached];
 }
 
 /** 親しい友達だけのけむり（stories.ts の buildPrivateStory で作った rumor）を、1 人ずつ封をして送る。届かなかった人とわけを返す */

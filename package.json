@@ -8,6 +8,10 @@
     "@cashu/crypto": "^0.3.4",
     "@expo-google-fonts/m-plus-rounded-1c": "^0.4.4",
     "@expo/metro-runtime": "~57.0.17",
+    "@hpke/common": "1.10.1",
+    "@hpke/core": "1.9.0",
+    "@hpke/dhkem-x25519": "1.8.0",
+    "@internet-privacy/marmot-ts": "0.9.0",
     "@noble/ciphers": "^2.1.1",
     "@noble/hashes": "^1.8.0",
     "@nostr-dev-kit/mobile": "^0.9.3",
@@ -16,6 +20,9 @@
     "@nostr-dev-kit/sync": "^1.0.0",
     "@nostr-dev-kit/wallet": "^1.0.0",
     "@shopify/flash-list": "2.0.2",
+    "@ungap/structured-clone": "1.4.0",
+    "applesauce-common": "7.0.0",
+    "applesauce-core": "7.0.3",
     "expo": "~57.0.30",
     "expo-audio": "~57.0.5",
     "expo-clipboard": "~57.0.2",
@@ -48,6 +55,7 @@
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
+    "react-native-url-polyfill": "4.0.0",
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.10.1",
     "typescript-lru-cache": "2.0.0",
@@ -87,7 +95,8 @@
     "soak": "node scripts/soak.mjs",
     "soak:outbox": "node scripts/soak-outbox.mjs",
     "e2e:desktop": "node scripts/e2e/desktop.mjs",
-    "dev-relay": "node scripts/dev-relay.mjs"
+    "dev-relay": "node scripts/dev-relay.mjs",
+    "check:marmot": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs scripts/marmot-check.mjs"
   },
   "private": true,
   "overrides": {
@@ -98,6 +107,10 @@
     "react-native-get-random-values": "$react-native-get-random-values",
     "expo": "$expo",
     "react-native": "$react-native",
-    "react": "$react"
+    "react": "$react",
+    "@hpke/common": "$@hpke/common",
+    "@hpke/core": "$@hpke/core",
+    "applesauce-core": "$applesauce-core",
+    "applesauce-common": "$applesauce-common"
   }
 }

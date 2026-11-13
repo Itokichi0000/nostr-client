@@ -13,6 +13,7 @@ import { displayName } from "@/lib/format";
 import { SIGNER_LABEL, useAccount, useAccounts, useCanSign, useSwitchAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
+import { useMarmotUnread } from "@/nostr/marmot/state";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
@@ -79,7 +80,7 @@ function SideNav({ width }: { width: number }) {
   const canSign = useCanSign();
   const compose = canSign ? () => router.push("/compose") : explainReadonly;
   const alerts = useNewAlertCount();
-  const dms = useUnreadTotal();
+  const dms = useUnreadTotal() + useMarmotUnread();
   const footprints = useNewFootprints(useAccount((s) => s.pubkey));
   const items: NavItem[] = [
     { path: "/", label: "ホーム", icon: "home" },

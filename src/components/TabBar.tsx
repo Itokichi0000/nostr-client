@@ -11,6 +11,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
+import { useMarmotUnread } from "@/nostr/marmot/state";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
@@ -193,7 +194,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { wide } = useWide();
   const me = useAccount((s) => s.pubkey);
   const openAccounts = useAccountSwitcher();
-  const badges: Record<string, number> = { dm: useUnreadTotal(), alerts: useNewAlertCount() };
+  // DM の数には、Marmot のグループの未読・届いた招待も足す
+  const badges: Record<string, number> = { dm: useUnreadTotal() + useMarmotUnread(), alerts: useNewAlertCount() };
   const order = usePrefs((s) => s.tabOrder);
   const setTabOrder = usePrefs((s) => s.setTabOrder);
   const [drag, setDrag] = useState<{ from: number; dx: number } | null>(null);
