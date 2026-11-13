@@ -121,7 +121,8 @@ export function startMarmot(owner: string): Promise<void> {
     try {
       // 準備（iPhone・Android では足りないものを足す）も、使う人だけが使うときに読み込む
       const runtime = await (await import("./runtime")).prepareMarmotRuntime();
-      const [lib, extra] = await Promise.all([import("@internet-privacy/marmot-ts"), import("@internet-privacy/marmot-ts/extra")]);
+      // 読み込み口は lib.ts の 1 つだけ（分けると、Web 版で MLS の実装が、みんなが起動のときに読むファイルに入る）
+      const { lib, KeyValueRumorHistoryBackend } = await import("./lib");
       if (gen !== generation) return;
       const stores = openMarmotStores(owner);
       // 送る・変える仕事と、届いたものの処理を、グループごとに重ねないための関所（gate.ts）
@@ -137,7 +138,7 @@ export function startMarmot(owner: string): Promise<void> {
         removedMarkerStore: stores.store("removed"),
         lifecycleStore: stores.store("lifecycle"),
         // 読めたひとことは、グループごとの置き場に残す（MLS は読んだあとの鍵を捨てるので、残さないと二度と読めない）
-        historyFactory: lib.GroupRumorHistory.makeFactory((groupId) => new extra.KeyValueRumorHistoryBackend(stores.store(`history:${bytesToHex(groupId)}`))),
+        historyFactory: lib.GroupRumorHistory.makeFactory((groupId) => new KeyValueRumorHistoryBackend(stores.store(`history:${bytesToHex(groupId)}`))),
         clientId: marmotSlot(owner),
         ...runtime,
       });

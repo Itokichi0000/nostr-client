@@ -307,6 +307,24 @@ test("Mac 版：CORS を出さず、暗号化したファイルを 415 で断る
 
 // ─── 実行 ─────────────────────────────────────────────────
 
+test("Mac 版：Marmot（MLS のグループ）をはじめると、鍵パッケージがリレーに出て、置き場がアプリの中にできる（別のファイルの読み込み・保存ができる）", async ({ page }) => {
+  const me = user("desktop-marmot");
+  await publish(me, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: me.name }) });
+  await loginWithKey(page, me);
+  // アプリの中で開く（別のファイルになっている marmot-ts を、app:// から読み込めること）
+  await page.goto(`${ORIGIN}/marmot`);
+  await page.getByRole("button", { name: "Marmot をはじめる" }).click();
+  await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
+  await until(async () => (await query({ kinds: [30443], authors: [me.pk] })).length > 0, "鍵パッケージがリレーに出ない", 20_000);
+  // 作る画面が開き、招待する人を選ぶまでは作れない（招待・会話のやりとりは、Web 版の確認＝npm run e2e -- --only=Marmot で見る）
+  await page.getByRole("button", { name: "Marmot のグループを作る" }).click();
+  await page.getByLabel("グループの名前").fill("ひとりの部屋");
+  if (!(await visible(page, "招待する人を選んでください"))) throw new Error("招待する人がいないのに、作れるボタンになっている");
+  const has = await page.evaluate(async (name) => (await indexedDB.databases()).some((d) => d.name === name), `noroshi-marmot-${me.pk}`);
+  if (!has) throw new Error("Marmot のデータの置き場（IndexedDB）がない");
+  return { page };
+});
+
 async function main() {
   if (!fs.existsSync(path.join(DESKTOP, "node_modules/electron/dist"))) {
     console.error("Electron がありません。先に cd desktop && npm install を実行してください");

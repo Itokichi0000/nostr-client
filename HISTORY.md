@@ -1387,6 +1387,8 @@ iPhone だけの直し（開くときの端末のキャッシュの読み込み�
 
 - `npm run check:marmot`：iPhone 用の暗号の部品が WebCrypto 版と同じ結果になる（KDF・HPKE・AEAD・署名）。片方が WebCrypto 版・もう片方が iPhone 用でも、作る → 招待 → 送受信 → 人を足す → 名前 → 外す → 開き直す → 抜ける、が通る。iPhone のまね（WebCrypto・structuredClone なし、URL が React Native の作り）でも通る。関所を通せば、commit が届くのと送るのが重なっても読める
 - `npm run e2e -- --only=Marmot`：アプリ（Web 版）と、marmot-ts をそのまま使う相手（ほかの Marmot 対応アプリの代わり）が、テスト用リレーで、招待・参加・両方向の送受信・名前の変更・相手からの招待・未読・開き直し・ログアウトでの消去まで通る。リレーに出た kind 445 に、参加者の公開鍵・中身が出ていないことも見る
+- Web 版の読み込み：marmot-ts は別のファイル（1.2MB）になり、Marmot を使う人が使うときだけ読む。使わない人の起動のときの読み込みは 130KB 増えた（暗号の共通部分）
+- DM・メニュー・ログイン・グループ・設定などの自動の確認 88 件、Mac アプリの確認 7 件（Marmot をはじめられることを 1 件足した）も通った
 - iPhone 向けに束ねて、Hermes のバイトコードにできる（`expo export --platform ios`）。ネイティブの部品は足していないので、ビルドし直さずに届く
 - **確かめられていないこと**：iPhone・Android の実機で動くか、本物の White Noise とやりとりできるか（作業環境に実機がなく、公開リレーにもつながらない）
 

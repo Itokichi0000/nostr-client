@@ -2570,8 +2570,11 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 
 - **プロトコルと暗号は marmot-ts に任せる**（MLS・招待の封・445 の暗号化を自分で書かない）。iPhone・Android 用の `cryptoNative.ts` も、暗号そのものは書かず、
   検証済みの部品（@hpke の骨組み・@hpke/dhkem-x25519 の X25519・@noble/hashes の HKDF・@noble/ciphers の AES-GCM）をつなぐだけ。変えたら `npm run check:marmot`（WebCrypto 版と突き合わせる）
-- **marmot-ts は、使う人だけが使うときに読み込む**（`engine.ts` の `await import`）。`@internet-privacy/marmot-ts` の値を、ほかのファイルから import しない（型だけ）。
-  Web 版では別のファイルになり、使わない人の読み込みは増えない。DM の受信（`dm/store.ts`）から読むのは `marmot/inbox.ts` だけ（重いものを import しない）
+- **marmot-ts は、使う人だけが使うときに読み込む**（`engine.ts` の `await import("./lib")`）。`@internet-privacy/marmot-ts` の値を、ほかのファイルから import しない（型だけ）。
+  **読み込み口は `lib.ts` の 1 つだけ**：marmot-ts と marmot-ts/extra を別々に `await import` したら、Web 版の束ね方が MLS の実装を
+  「みんなが起動のときに読むファイル（__common）」に入れ、885KB 増えていた。変えたら、作った Web 版（`.e2e-dist/_expo/static/js/web/`）で、
+  `lib-*.js`（1.2MB、使う人だけ）のほかに MLS のコードが入っていないかを見る（`grep -c ratchetTree`）。いまは `__common` が 130KB（noble の曲線の共通部分。起動のときに読む）。
+  DM の受信（`dm/store.ts`）から読むのは `marmot/inbox.ts` だけ（重いものを import しない）
 - **グループへ送る・グループを変える仕事は、`engine.ts` の `outbound` を通す**（`client.groups.send`・`commit`・`invite`・`leave`、`group.selfUpdate` を直に呼ばない）。
   marmot-ts 0.9.0 は、ほかの人の commit を処理している最中に送りはじめると、状態が前のエポックへ戻り、そのあとのひとことを読めなくなることがある。
   関所（`gate.ts`）が、届いたものの処理（`network.ts` の subscription・request）と重ねない。`outbound` の中から、同じグループの `outbound` を呼ばない（自分の番を待ち続けて止まる）
@@ -2587,6 +2590,7 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 未読は時刻でなく数で持つ（`state.ts` の `unread`。時刻は秒までなので、同じ秒に届いたひとことを見分けられない）。見ているグループ（`viewing`）に届いたものは数えない。
   画面が裏に残っているだけのとき（`useIsFocused` が false）は、読んだことにしない
 - 他人が書いたグループの名前・説明は `cleanName` を通す。ひとことの中の写真・動画は勝手に読み込まず、リンクとして出す
+- Mac アプリは `npm run e2e:desktop -- --only=Marmot`（別のファイルの読み込みと IndexedDB が、app:// の中で動くこと）
 - 自動の確認：`npm run e2e -- --only=Marmot`（相手は `marmotPeer`＝marmot-ts をそのまま使う Node の上の相手。`E2E_MARMOT_LOG=1` で相手の処理の結果、`=2` で両側のライブラリの記録を出す）。
   相手は関所を持たないので、アプリの commit を受け取ってから話させる
 
@@ -2603,6 +2607,8 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 入れていないもの：写真・動画（Marmot の暗号化メディア）、リアクション、グループのアイコン、解散、消えるメッセージ、アプリを閉じているあいだの通知（通知サーバーは kind 445 を見ていない）、
   ミュートした人のひとことを一覧の「最後のひとこと」から外す以外の安全の設定（知らない人からの招待をたたむ、など）
 - marmot-ts は開発中の版（Alpha）。上がったら、関所で避けている競合が直ったかを見る（直っていても、関所は害がないので残してよい）
+- プライバシーポリシー（`src/legal/legal.json`）に、Marmot を使うと鍵パッケージ（Marmot を使っていること）がリレーに公開されることを書き足すか
+- 自動の確認の画面は `SHOT=フォルダ npm run e2e -- --only=Marmot` で撮れる（はじめる・作る・会話・メンバーと設定・招待・DM のタブ・一覧）。見た目が好みに合うか
 
 ---
 

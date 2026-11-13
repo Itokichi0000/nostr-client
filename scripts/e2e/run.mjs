@@ -12086,11 +12086,18 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
   const peer = await marmotPeer(friend);
   await peer.publishKeyPackage();
   const page = await open(me);
+  // SHOT=フォルダ：主な画面を撮って残す（見た目の確認用）
+  const shot = async (name) => {
+    if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, `marmot-${name}.png`) });
+  };
   try {
     // はじめる：説明を読んで押すと、鍵パッケージ（kind 30443）がリレーに出る
     await goInApp(page, "/marmot");
+    await page.getByRole("button", { name: "Marmot をはじめる" }).waitFor({ timeout: 15_000 });
+    await shot("1-intro");
     await page.getByRole("button", { name: "Marmot をはじめる" }).click();
     await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
+    await shot("2-empty");
     let mine = [];
     await until(async () => (mine = await query({ kinds: [30443], authors: [me.pk] })).length > 0, "自分の鍵パッケージがリレーに出ない", 20_000);
     if (!/^[0-9a-f]{64}$/.test(mine[0].tags.find((t) => t[0] === "d")?.[1] ?? "")) throw new Error("鍵パッケージの d タグが、64 桁の 16 進数でない");
@@ -12102,10 +12109,12 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await page.getByLabel("招待する人を探す").press("Enter");
     await until(() => visible(page, "Marmot に対応したアプリを使っていません"), "鍵パッケージのない人を、招待できないと出さない", 20_000);
     if (!(await visible(page, "招待できない人を外してください"))) throw new Error("招待できない人がいるのに、作れるボタンになっている");
+    await shot("3-new-blocked");
     await page.getByLabel("未対応の人 を外す").click();
     await page.getByLabel("招待する人を探す").fill(nip19.npubEncode(friend.pk));
     await page.getByLabel("招待する人を探す").press("Enter");
     await until(() => visible(page, "招待できます"), "鍵パッケージのある人を、招待できると出さない", 20_000);
+    await shot("4-new-ok");
     await page.getByRole("button", { name: "2 人ではじめる" }).click();
     await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
 
@@ -12119,6 +12128,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await until(async () => !(await visible(page, "送信中…")), "送れたのに「送信中」のまま");
     await peer.say(id, "やあ、のろし");
     await until(() => visible(page, "やあ、のろし"), "相手のひとことが、アプリに出ない", 20_000);
+    await shot("5-chat");
 
     // リレーに出たグループのイベント（445）は、使い捨ての鍵で署名し、参加者の公開鍵を出さない
     const wire = await query({ kinds: [445] });
@@ -12131,6 +12141,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     // メンバーと設定：名前を変えると、相手にも伝わる
     await page.getByLabel("メンバーと設定").click();
     await until(() => visible(page, "メンバー（2 人）"), "メンバーの一覧が出ない");
+    await shot("6-settings");
     await page.getByLabel("グループの名前").fill("のろしの会 2");
     await page.getByRole("button", { name: "名前と説明を変える" }).click();
     await until(() => theirs.snapshot.groupData?.name === "のろしの会 2", "変えた名前が、相手に伝わらない", 20_000);
@@ -12139,6 +12150,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     const room = await peer.client.groups.create("友の部屋", { relays: [RELAY], invitees: [await peer.keyPackageOf(me.pk)] });
     await goInApp(page, "/marmot");
     await until(() => visible(page, "マーモの友 からの招待"), "相手からの招待が、一覧に出ない", 30_000);
+    await shot("7-invite");
     await page.getByRole("button", { name: "友の部屋 に参加する" }).click();
     await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
     await until(() => room.snapshot.members.length === 2, "相手から見て、2 人になっていない", 20_000);
@@ -12157,6 +12169,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await page.getByLabel(/^Marmot のグループ/).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
     await peer.say(room.idStr, "見ていないあいだのひとこと");
     await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "見ていないあいだに届いても、未読が付かない", 20_000);
+    await shot("8-dm-tab");
 
     // 開き直しても、グループと履歴が残る（鍵と履歴は、このブラウザの中にある）
     await page.reload();
@@ -12164,6 +12177,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "開き直したら、未読の数が消えた", 30_000);
     await goInApp(page, "/marmot");
     await until(async () => (await visible(page, "のろしの会 2")) && (await visible(page, "友の部屋")), "開き直したら、グループが消えた", 30_000);
+    await shot("9-list");
     await page.getByLabel(/^グループ のろしの会 2/).click();
     await until(async () => (await visible(page, "こんにちは、マーモット")) && (await visible(page, "やあ、のろし")), "開き直したら、履歴が消えた", 20_000);
     await peer.say(id, "開き直したあとも届く");
