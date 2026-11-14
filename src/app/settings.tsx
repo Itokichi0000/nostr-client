@@ -54,6 +54,7 @@ import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/
 // ワンタップでつなぐ・最近の出入り（Amethyst・お金）
 import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
@@ -706,6 +707,20 @@ export default function SettingsScreen() {
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" className="bg-page" contentContainerStyle={{ paddingTop: 18, paddingBottom: 28 }}>
             {show("look") ? (
               <>
+                {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
+                <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
+                  <ChoiceRow
+                    label={t("表示する言葉")}
+                    title={t("言語")}
+                    options={[
+                      { id: "auto", label: t("端末に合わせる") },
+                      { id: "ja", label: "日本語" }, // i18n-ignore（言葉の名前はその言葉で出す）
+                      { id: "en", label: "English" },
+                    ]}
+                    value={prefs.language}
+                    onChange={(id) => prefs.setLanguage(id)}
+                  />
+                </Card>
                 <Card title="テーマ">
                   <ChoiceRow
                     label="画面の明るさ"

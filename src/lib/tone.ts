@@ -3,6 +3,8 @@
 // 呼ぶ側を書き換えずに済むよう、知らせ（toast）・空の画面（EmptyState）・読み込み・エラーの画面・ボタン（Button）の中で通している
 import { useCallback } from "react";
 
+import { getLang, t } from "@/i18n";
+
 import { usePrefs } from "./prefs";
 import { TONE_TABLE, TONE_TEMPLATES } from "./toneTable";
 
@@ -21,6 +23,8 @@ const INDEX: Record<Exclude<AppTone, "normal">, 0 | 1 | 2> = { kansai: 0, bushi:
 
 /** その口調の文。表にない文はそのまま */
 export function sayIn(tone: AppTone, text: string): string {
+  // 英語のときは口調を使わず、訳を返す（口調は日本語だけ）
+  if (getLang() === "en") return t(text);
   if (tone === "normal" || !text) return text;
   const i = INDEX[tone];
   if (i === undefined) return text;
