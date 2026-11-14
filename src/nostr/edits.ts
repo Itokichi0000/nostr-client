@@ -12,6 +12,7 @@ import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 import { rideStatsQuery, statsWatching } from "./stats";
 import { AccountChangedError, withSignerTimeout } from "./signers";
+import { t } from "@/i18n";
 
 export const EDIT_KIND = 1010 as NDKKind;
 
@@ -216,7 +217,7 @@ export function useEditedView(event: NDKEvent | null | undefined, fresh = false)
 export async function publishEdit(original: NDKEvent, content: string, extraTags: NDKTag[], onDelivery?: (d: Delivery) => void): Promise<NDKEvent> {
   const signer = ndk.signer;
   if (!signer) throw new NotSignedInError();
-  if (!canEditAsModification(original)) throw new Error("この種類の投稿は、編集として出せません（消して出し直してください）");
+  if (!canEditAsModification(original)) throw new Error(t("この種類の投稿は、編集として出せません（消して出し直してください）"));
   const me = (await withSignerTimeout(signer.user())).pubkey;
   // 自分の投稿だけ（ほかの人の投稿の「編集」を出しても、だれのクライアントも効かせない）
   if (me !== original.pubkey) throw new AccountChangedError();

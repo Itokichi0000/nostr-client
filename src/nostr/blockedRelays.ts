@@ -11,6 +11,7 @@ import { useAccount } from "./account";
 import { fetchLatestOwn } from "./actions";
 import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 export const BLOCKED_RELAYS_KIND = 10006;
 /** 一覧に入れられる数（多すぎる一覧を読んで重くならないように） */
@@ -95,12 +96,12 @@ let queue: Promise<unknown> = Promise.resolve();
 export function setRelayBlocked(url: string, on: boolean): Promise<void> {
   const run = queue.catch(() => {}).then(async () => {
     const me = useAccount.getState().pubkey;
-    if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+    if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
     const target = norm(url);
     const { event: latest } = await fetchLatestOwn(BLOCKED_RELAYS_KIND, me);
     const base = latest && (latest.created_at ?? 0) >= useBlockedRelays.getState().at ? latest : null;
     const current = base ? blockedFromEvent(base) : useBlockedRelays.getState().urls;
-    if (on && !current.includes(target) && current.length >= MAX_BLOCKED) throw new Error(`使わないリレーは ${MAX_BLOCKED} 個までです`);
+    if (on && !current.includes(target) && current.length >= MAX_BLOCKED) throw new Error(t("使わないリレーは {n} 個までです", { n: MAX_BLOCKED }));
     const next = on ? [...new Set([...current, target])] : current.filter((u) => u !== target);
     const keep = (base?.tags ?? []).filter((t) => t[0] !== "relay");
     // 書き手を決めておく（取り直しのあいだにアカウントを切り替えたら、署名しない）

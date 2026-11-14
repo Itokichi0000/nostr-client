@@ -8,6 +8,7 @@ import Svg, { Circle, Defs, Line, Path, RadialGradient, Rect, Stop } from "react
 
 import type { SeasonalEvent } from "@/lib/seasonal";
 import { useSvgId } from "@/lib/svgId";
+import { t } from "@/i18n";
 
 /** 演出の長さ（ms） */
 export const SEASONAL_MS: Record<SeasonalEvent, number> = {
@@ -22,15 +23,15 @@ export const SEASONAL_MS: Record<SeasonalEvent, number> = {
 export function seasonalLabel(event: SeasonalEvent, count?: number): string {
   switch (event) {
     case "hanami":
-      return "🌸 お花見の季節です";
+      return t("🌸 お花見の季節です");
     case "tanabata":
-      return "🎋 七夕。願いごとが届きますように";
+      return t("🎋 七夕。願いごとが届きますように");
     case "tsukimi":
-      return "🌕 今夜は十五夜（中秋の名月）";
+      return t("🌕 今夜は十五夜（中秋の名月）");
     case "joya":
-      return `🔔 除夜の鐘 ${count ?? 0} / 108（今日の投稿と反応の数）`;
+      return t("🔔 除夜の鐘 {n} / 108（今日の投稿と反応の数）", { n: count ?? 0 });
     case "shogatsu":
-      return "🎍 あけましておめでとう";
+      return t("🎍 あけましておめでとう");
   }
 }
 

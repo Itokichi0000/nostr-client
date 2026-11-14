@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 // 投稿・リアクションなどを送るときの、段階ごとにかかった時間の記録（重さの記録のいちばん下に出す。本文・公開鍵は入れない）。
 // 「投稿に時間がかかる」とき、署名・送り先を決める・最初のリレーに届く、のどこで待っているかを数で見るため
 export type PublishTime = {
@@ -50,19 +51,23 @@ export function recentPublishTimes(): PublishTime[] {
 
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
-export function composeTimeLine(t: ComposeTime): string {
-  return `  ${new Date(t.at).toLocaleTimeString("ja-JP")} 投稿の画面：押してから署名まで ${t.signedMs}ms · 閉じはじめるまで ${t.leaveMs}ms`;
+export function composeTimeLine(c: ComposeTime): string {
+  return `  ${new Date(c.at).toLocaleTimeString("ja-JP")} ` + t("投稿の画面：押してから署名まで {signed}ms · 閉じはじめるまで {leave}ms", { signed: c.signedMs, leave: c.leaveMs });
 }
 
-export function publishTimeLine(t: PublishTime): string {
-  const when = new Date(t.at).toLocaleTimeString("ja-JP");
+export function publishTimeLine(p: PublishTime): string {
+  const when = new Date(p.at).toLocaleTimeString("ja-JP");
   const parts = [
-    `kind ${t.kind}`,
-    t.signMs !== undefined ? `署名 ${t.signMs}ms` : null,
-    `送り先を決める ${t.setMs}ms`,
-    t.firstMs !== undefined ? `最初に届く ${t.firstMs}ms（${t.first ? hostOf(t.first) : "-"}）` : t.error ? `届かない（${t.error.slice(0, 60)}）` : "まだ届いていない",
-    t.allMs !== undefined ? `全部の返事 ${t.allMs}ms` : null,
-    `${t.ok}/${t.targets} 個に届く${t.failed ? `・${t.failed} 個は届かない` : ""}`,
+    `kind ${p.kind}`,
+    p.signMs !== undefined ? t("署名 {ms}ms", { ms: p.signMs }) : null,
+    t("送り先を決める {ms}ms", { ms: p.setMs }),
+    p.firstMs !== undefined
+      ? t("最初に届く {ms}ms（{relay}）", { ms: p.firstMs, relay: p.first ? hostOf(p.first) : "-" })
+      : p.error
+        ? t("届かない（{error}）", { error: p.error.slice(0, 60) })
+        : t("まだ届いていない"),
+    p.allMs !== undefined ? t("全部の返事 {ms}ms", { ms: p.allMs }) : null,
+    t("{ok}/{all} 個に届く", { ok: p.ok, all: p.targets }) + (p.failed ? t("・{n} 個は届かない", { n: p.failed }) : ""),
   ].filter(Boolean);
   return `  ${when} ${parts.join(" · ")}`;
 }

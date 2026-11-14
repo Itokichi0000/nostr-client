@@ -16,6 +16,7 @@ import { safeNaddr } from "@/lib/nip19Safe";
 import { useCanSign } from "@/nostr/account";
 import { useCommunityDirectory, type Community } from "@/nostr/community";
 import { useJoinedCommunities } from "@/nostr/lists";
+import { t } from "@/i18n";
 
 export const communityPath = (c: { author: string; d: string }) => `/community/${safeNaddr(34550, c.author, c.d) ?? ""}`;
 
@@ -23,7 +24,7 @@ function CommunityRow({ c, joined }: { c: Community; joined: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${c.name}${joined ? "（参加中）" : ""}。${c.description.slice(0, 60)}`}
+      accessibilityLabel={`${c.name}${joined ? t("（参加中）") : ""}。${c.description.slice(0, 60)}`}
       onPress={() => router.push(communityPath(c))}
       className="flex-row items-center gap-[12px] px-[16px] py-[12px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
@@ -39,7 +40,7 @@ function CommunityRow({ c, joined }: { c: Community; joined: boolean }) {
           {joined ? (
             <View className="rounded-full bg-soft px-[7px] py-[1px]">
               <Txt tone="accent" className="text-[10.5px] font-bold">
-                参加中
+                {t("参加中")}
               </Txt>
             </View>
           ) : null}
@@ -50,7 +51,7 @@ function CommunityRow({ c, joined }: { c: Community; joined: boolean }) {
           </Txt>
         ) : null}
         <Txt tone="sub" className="text-[11px]">
-          モデレーター {c.moderators.length} 人
+          {t("モデレーター {n} 人", { n: c.moderators.length })}
         </Txt>
       </View>
       <Icon name="chevron-right" size={16} tone="sub" />
@@ -68,9 +69,9 @@ export default function CommunitiesScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="コミュニティ"
+        title={t("コミュニティ")}
         onClose={goBack}
-        right={canSign ? <Button label="作る" icon="plus" size="sm" variant="accent" onPress={() => router.push("/community-new")} /> : undefined}
+        right={canSign ? <Button label={t("作る")} icon="plus" size="sm" variant="accent" onPress={() => router.push("/community-new")} /> : undefined}
       >
         <FlatList
           data={list}
@@ -79,7 +80,7 @@ export default function CommunitiesScreen() {
             <View className="flex-row items-start gap-[8px] px-[16px] pb-[6px] pt-[12px]">
               <Icon name="users" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                話題ごとの集まり（NIP-72）。参加すると、ここといちばん上に出ます。モデレーターが承認した投稿だけを読むこともできます
+                {t("話題ごとの集まり（NIP-72）。参加すると、ここといちばん上に出ます。モデレーターが承認した投稿だけを読むこともできます")}
               </Txt>
             </View>
           }
@@ -89,7 +90,7 @@ export default function CommunitiesScreen() {
             loading ? (
               <SkeletonRows count={4} />
             ) : (
-              <EmptyState title="コミュニティが見つかりません" body="右上の「作る」から始められます" />
+              <EmptyState title={t("コミュニティが見つかりません")} body={t("右上の「作る」から始められます")} />
             )
           }
         />

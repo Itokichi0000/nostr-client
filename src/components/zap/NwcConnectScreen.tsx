@@ -17,6 +17,7 @@ import { hostLabel } from "@/lib/urlParts";
 import { parseNwcUri } from "@/nostr/nwc";
 import { forgetPairing, isMyPairing, pairingValue, splitState } from "@/nostr/nwcPairing";
 import { connectWallet, loadWallet, useWallet } from "@/nostr/wallet";
+import { t } from "@/i18n";
 
 type Phase = "invalid" | "ask" | "connecting" | "failed";
 
@@ -44,7 +45,7 @@ export function NwcConnectScreen() {
       await connectWallet(value);
       uri.current = null;
       feedback.sent();
-      toast("ウォレットをつなぎました");
+      toast(t("ウォレットをつなぎました"));
       openWalletSettings();
     } catch (e) {
       feedback.error();
@@ -84,7 +85,7 @@ export function NwcConnectScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="ウォレットをつなぐ" onClose={goBack}>
+      <Window title={t("ウォレットをつなぐ")} onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
           <View className="items-center gap-[10px] rounded-[24px] border border-line bg-panel px-[18px] py-[20px]">
             <View className="h-[56px] w-[56px] items-center justify-center rounded-full bg-soft">
@@ -93,40 +94,40 @@ export function NwcConnectScreen() {
             {phase === "invalid" ? (
               <>
                 <Txt round className="text-center text-[17px]">
-                  受け取った接続を読み取れませんでした
+                  {t("受け取った接続を読み取れませんでした")}
                 </Txt>
                 <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-                  ウォレットのアプリでもう一度つなぐか、接続文字列（nostr+walletconnect://…）を設定に貼り付けてください
+                  {t("ウォレットのアプリでもう一度つなぐか、接続文字列（nostr+walletconnect://…）を設定に貼り付けてください")}
                 </Txt>
               </>
             ) : phase === "ask" ? (
               <>
                 <Txt round className="text-center text-[17px]">
-                  ウォレットから接続が届きました
+                  {t("ウォレットから接続が届きました")}
                 </Txt>
                 <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-                  つなぐと、Zap とライトニングの請求書をこのウォレットで払います。自分でつなごうとしていないときは、つながないでください
+                  {t("つなぐと、Zap とライトニングの請求書をこのウォレットで払います。自分でつなごうとしていないときは、つながないでください")}
                 </Txt>
                 {info ? (
                   <View className="w-full gap-[4px] rounded-[14px] bg-chip px-[12px] py-[10px]">
                     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-                      {`ウォレットの鍵：${info.pubkey.slice(0, 8)}…${info.pubkey.slice(-6)}`}
+                      {t("ウォレットの鍵：{key}", { key: `${info.pubkey.slice(0, 8)}…${info.pubkey.slice(-6)}` })}
                     </Txt>
                     <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-                      {`リレー：${info.relays.map((r) => hostLabel(r)).join("、")}`}
+                      {t("リレー：{list}", { list: info.relays.map((r) => hostLabel(r)).join(t("、")) })}
                     </Txt>
                   </View>
                 ) : null}
                 {replacing ? (
                   <Txt tone="hot" className="text-center text-[12.5px] leading-[19px]">
-                    {`いまつないでいるウォレット（${wallet.alias ?? "NWC"}）と入れ替わります`}
+                    {t("いまつないでいるウォレット（{name}）と入れ替わります", { name: wallet.alias ?? "NWC" })}
                   </Txt>
                 ) : null}
               </>
             ) : phase === "failed" ? (
               <>
                 <Txt round className="text-center text-[17px]">
-                  ウォレットにつながりませんでした
+                  {t("ウォレットにつながりませんでした")}
                 </Txt>
                 <Txt tone="hot" className="text-center text-[13px] leading-[20px]">
                   {error}
@@ -134,18 +135,18 @@ export function NwcConnectScreen() {
               </>
             ) : (
               <Txt round className="text-center text-[17px]">
-                ウォレットにつないでいます…
+                {t("ウォレットにつないでいます…")}
               </Txt>
             )}
           </View>
           {phase === "ask" || phase === "failed" ? (
             <View className="flex-row flex-wrap justify-center gap-[8px]">
-              <Button variant="primary" icon="zap" label={phase === "failed" ? "もう一度つなぐ" : "つなぐ"} onPress={connectNow} />
-              <Button label="やめる" onPress={goBack} />
+              <Button variant="primary" icon="zap" label={phase === "failed" ? t("もう一度つなぐ") : t("つなぐ")} onPress={connectNow} />
+              <Button label={t("やめる")} onPress={goBack} />
             </View>
           ) : phase === "invalid" ? (
             <View className="flex-row justify-center">
-              <Button icon="gear" label="ウォレットの設定を開く" onPress={openWalletSettings} />
+              <Button icon="gear" label={t("ウォレットの設定を開く")} onPress={openWalletSettings} />
             </View>
           ) : null}
         </ScrollView>

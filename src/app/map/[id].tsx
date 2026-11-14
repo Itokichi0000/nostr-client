@@ -19,6 +19,7 @@ import { useMuteFilter } from "@/nostr/mute";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 const COL = 64;
 const ROW = 92;
@@ -62,7 +63,7 @@ const MapNode = memo(function MapNode({ node, focus }: { node: Node; focus: bool
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${name}：${snippet(node.event.content, 40)}`}
+      accessibilityLabel={t("{name}：{text}", { name, text: snippet(node.event.content, 40) })}
       onPress={() => router.push(`/thread/${node.event.id}`)}
       style={{ position: "absolute", left: cx - COL / 2, top: cy - NODE / 2, width: COL, alignItems: "center", gap: 3 }}
     >
@@ -94,7 +95,7 @@ export default function ConversationMap() {
 
   return (
     <ScreenFrame>
-      <Window title="会話マップ" onClose={goBack}>
+      <Window title={t("会話マップ")} onClose={goBack}>
         {!tree ? (
           <View className="p-[16px]">
             <Loading />
@@ -102,10 +103,10 @@ export default function ConversationMap() {
         ) : (
           <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
             <Txt tone="sub" className="px-[16px] pt-[12px] text-[12.5px]">
-              {tree.nodes.length} の発言 · {people} 人 · いちばん深いところまで {Math.max(...tree.nodes.map((n) => n.depth))} 段。押すとその投稿へ
+              {t("{posts} の発言 · {people} 人 · いちばん深いところまで {depth} 段。押すとその投稿へ", { posts: tree.nodes.length, people, depth: Math.max(...tree.nodes.map((n) => n.depth)) })}
             </Txt>
             <ScrollView scrollsToTop={false} horizontal contentContainerStyle={{ minWidth: "100%" }}>
-              <View style={{ width: tree.width, height: tree.height }} accessibilityLabel="会話の木">
+              <View style={{ width: tree.width, height: tree.height }} accessibilityLabel={t("会話の木")}>
                 <Svg width={tree.width} height={tree.height} style={{ position: "absolute" }}>
                   {tree.nodes.flatMap((n) =>
                     n.children.map((c) => {

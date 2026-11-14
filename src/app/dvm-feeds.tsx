@@ -16,6 +16,7 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { addDvmFeed, dvmFeedId, removeDvmFeed, useDvmChoices, useDvmDirectory, type DvmInfo } from "@/nostr/dvmFeeds";
+import { t } from "@/i18n";
 
 function Tag({ text, tone = "sub" }: { text: string; tone?: "sub" | "hot" | "accent" }) {
   return (
@@ -31,24 +32,24 @@ function DvmRow({ info, added }: { info: DvmInfo; added: boolean }) {
   const toggle = () => {
     if (info.paid) {
       feedback.error();
-      Alert.alert("この DVM はお金が要ります", "Noroshi では、お金の要るおすすめのフィードは使えません（払いません）。ほかのフィードを選んでください");
+      Alert.alert(t("この DVM はお金が要ります"), t("Noroshi では、お金の要るおすすめのフィードは使えません（払いません）。ほかのフィードを選んでください"));
       return;
     }
     feedback.pop(!added);
     if (added) {
       removeDvmFeed(info.pubkey);
-      toast(`「${info.name}」をホームから外しました`);
+      toast(t("「{name}」をホームから外しました", { name: info.name }));
     } else {
       addDvmFeed(info);
       usePrefs.getState().setLastFeed(dvmFeedId(info.pubkey));
-      toast(`「${info.name}」をホームに足しました`);
+      toast(t("「{name}」をホームに足しました", { name: info.name }));
     }
   };
   return (
     <View className="gap-[8px] rounded-[18px] border border-line bg-panel px-[12px] py-[11px]" style={{ opacity: info.paid ? 0.7 : 1 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${info.name} をためしに見る`}
+        accessibilityLabel={t("{name} をためしに見る", { name: info.name })}
         disabled={info.paid}
         onPress={() => router.push(`/dvm-feed/${info.pubkey}`)}
         className="flex-row items-center gap-[10px]"
@@ -61,8 +62,8 @@ function DvmRow({ info, added }: { info: DvmInfo; added: boolean }) {
             {info.name}
           </Txt>
           <View className="flex-row flex-wrap gap-[4px]">
-            {info.paid ? <Tag text="お金が要ります" tone="hot" /> : <Tag text="無料" tone="accent" />}
-            {info.personalized ? <Tag text="あなたに合わせて選ぶ" /> : null}
+            {info.paid ? <Tag text={t("お金が要ります")} tone="hot" /> : <Tag text={t("無料")} tone="accent" />}
+            {info.personalized ? <Tag text={t("あなたに合わせて選ぶ")} /> : null}
           </View>
         </View>
       </Pressable>
@@ -72,13 +73,13 @@ function DvmRow({ info, added }: { info: DvmInfo; added: boolean }) {
         </Txt>
       ) : null}
       <View className="flex-row gap-[8px]">
-        {info.paid ? null : <Button size="sm" icon="eye" label="ためしに見る" onPress={() => router.push(`/dvm-feed/${info.pubkey}`)} />}
+        {info.paid ? null : <Button size="sm" icon="eye" label={t("ためしに見る")} onPress={() => router.push(`/dvm-feed/${info.pubkey}`)} />}
         <Button
           size="sm"
           icon={added ? "check" : "plus"}
           variant={added ? "outline" : info.paid ? "outline" : "primary"}
-          label={info.paid ? "使えません" : added ? "ホームにある（外す）" : "ホームに足す"}
-          accessibilityLabel={info.paid ? `${info.name} はお金が要るので使えません` : added ? `${info.name} をホームから外す` : `${info.name} をホームに足す`}
+          label={info.paid ? t("使えません") : added ? t("ホームにある（外す）") : t("ホームに足す")}
+          accessibilityLabel={info.paid ? t("{name} はお金が要るので使えません", { name: info.name }) : added ? t("{name} をホームから外す", { name: info.name }) : t("{name} をホームに足す", { name: info.name })}
           onPress={toggle}
         />
       </View>
@@ -91,18 +92,18 @@ export default function DvmFeedsScreen() {
   const added = new Set(useDvmChoices((s) => s.list).map((c) => c.pubkey));
   return (
     <ScreenFrame>
-      <Window title="おすすめのフィード" onClose={goBack}>
+      <Window title={t("おすすめのフィード")} onClose={goBack}>
         <FlatList
           data={list}
           keyExtractor={(i) => i.pubkey}
           contentContainerStyle={{ padding: 14, gap: 8 }}
           ListHeaderComponent={
             <Txt tone="sub" className="pb-[4px] text-[12.5px] leading-[19px]">
-              DVM（投稿を選んでくれる自動の相手、NIP-90）が選んだ「みんなのおすすめ」を、ホームのフィードに足せます。見るときに、あなたの鍵で署名した頼みを送ります。お金の要るものは使えません
+              {t("DVM（投稿を選んでくれる自動の相手、NIP-90）が選んだ「みんなのおすすめ」を、ホームのフィードに足せます。見るときに、あなたの鍵で署名した頼みを送ります。お金の要るものは使えません")}
             </Txt>
           }
           renderItem={({ item }) => <DvmRow info={item} added={added.has(item.pubkey)} />}
-          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title="おすすめのフィードが見つかりません" body="つながっているリレーに、DVM の知らせがありません" />}
+          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title={t("おすすめのフィードが見つかりません")} body={t("つながっているリレーに、DVM の知らせがありません")} />}
         />
       </Window>
     </ScreenFrame>

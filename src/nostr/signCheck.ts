@@ -5,13 +5,14 @@
 // NDK の中で署名するもの（DM の封・リレーの認証・Zap のリクエスト）もここを通る
 import { NDKNip07Signer, NDKNip46Signer, type NostrEvent } from "@nostr-dev-kit/ndk";
 import { getEventHash, verifyEvent } from "nostr-tools/pure";
+import { t } from "@/i18n";
 
 export class SignatureMismatchError extends Error {
   constructor(who: "remote" | "extension") {
     super(
       who === "remote"
-        ? "署名アプリが返した署名が、このアカウントのものと合いません。署名アプリが同じアカウント（鍵）につながっているか確かめてください"
-        : "ブラウザ拡張が返した署名が、このアカウントのものと合いません。拡張で選んでいるアカウントを確かめてください",
+        ? t("署名アプリが返した署名が、このアカウントのものと合いません。署名アプリが同じアカウント（鍵）につながっているか確かめてください")
+        : t("ブラウザ拡張が返した署名が、このアカウントのものと合いません。拡張で選んでいるアカウントを確かめてください"),
     );
   }
 }

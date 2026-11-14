@@ -17,6 +17,7 @@ import type { PickedMedia } from "@/lib/upload";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { exportDrawing } from "./exportDrawing";
 import { INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPER, PAPERS, WIDTHS, type PaperId, type Stroke } from "./ink";
+import { t } from "@/i18n";
 
 /** ink.ts の inkPath と同じ丸め（小数 1 けた）。path の形を変えるときは inkPath と一緒に直す */
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -210,17 +211,17 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
 
   const close = () => {
     if (strokes.length === 0 || busy) return onClose();
-    Alert.alert("描いた絵を捨てますか？", undefined, [
-      { text: "やめる", style: "cancel" },
-      { text: "捨てる", style: "destructive", onPress: onClose },
+    Alert.alert(t("描いた絵を捨てますか？"), undefined, [
+      { text: t("やめる"), style: "cancel" },
+      { text: t("捨てる"), style: "destructive", onPress: onClose },
     ]);
   };
   const clear = () => {
     if (strokes.length === 0) return;
-    Alert.alert("全部消しますか？", undefined, [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("全部消しますか？"), undefined, [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "全部消す",
+        text: t("全部消す"),
         style: "destructive",
         onPress: () => {
           feedback.snap();
@@ -236,7 +237,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
   };
   const done = async () => {
     if (busy) return;
-    if (strokes.length === 0) return setError("まだ何も描いていません");
+    if (strokes.length === 0) return setError(t("まだ何も描いていません"));
     setBusy(true);
     setError(null);
     try {
@@ -254,13 +255,13 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
     // Web 版：なぞっているあいだに、まわりの文字が選ばれないように
     <View className="flex-1 bg-page" style={[{ paddingTop: insets.top, paddingBottom: insets.bottom }, Platform.OS === "web" ? ({ userSelect: "none" } as object) : null]}>
       <View className="h-[52px] flex-row items-center gap-[8px] px-[12px]">
-        <Pressable accessibilityRole="button" accessibilityLabel="お絵かきをやめる" hitSlop={8} onPress={close} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("お絵かきをやめる")} hitSlop={8} onPress={close} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip">
           <Icon name="close" size={18} tone="fg" />
         </Pressable>
         <Txt round className="flex-1 text-[17px]">
-          お絵かき
+          {t("お絵かき")}
         </Txt>
-        <Button label={busy ? "書き出しています…" : "この絵を添付する"} icon="image-plus" variant="primary" size="sm" disabled={busy} onPress={() => void done()} />
+        <Button label={busy ? t("書き出しています…") : t("この絵を添付する")} icon="image-plus" variant="primary" size="sm" disabled={busy} onPress={() => void done()} />
       </View>
 
       <View className="flex-1 items-center justify-center px-[12px]">
@@ -276,7 +277,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
           <View
             {...pan.panHandlers}
             style={[StyleSheet.absoluteFill, Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none" } as object) : null]}
-            accessibilityLabel="お絵かきの紙。指やマウスでなぞると線が引けます"
+            accessibilityLabel={t("お絵かきの紙。指やマウスでなぞると線が引けます")}
           />
         </View>
         {error ? (
@@ -287,14 +288,14 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
       </View>
 
       {/* 筆の色 */}
-      <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel="筆の色">
+      <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("筆の色")}>
         {INKS.map((c) => {
           const on = !eraser && ink === c.color;
           return (
             <Pressable
               key={c.color}
               accessibilityRole="radio"
-              accessibilityLabel={`筆の色：${c.label}`}
+              accessibilityLabel={t("筆の色：{name}", { name: t(c.label) })}
               accessibilityState={{ checked: on }}
               aria-checked={on}
               hitSlop={4}
@@ -319,7 +320,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
             <Pressable
               key={w.width}
               accessibilityRole="radio"
-              accessibilityLabel={`筆の太さ：${w.label}`}
+              accessibilityLabel={t("筆の太さ：{name}", { name: t(w.label) })}
               accessibilityState={{ checked: on }}
               aria-checked={on}
               hitSlop={4}
@@ -336,7 +337,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
         <View className="h-[24px] w-px bg-line" />
         <Pressable
           accessibilityRole="switch"
-          accessibilityLabel="消しゴム"
+          accessibilityLabel={t("消しゴム")}
           accessibilityState={{ checked: eraser }}
           hitSlop={4}
           onPress={() => {
@@ -346,21 +347,21 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
           className={`h-[36px] flex-row items-center gap-[4px] rounded-full px-[10px] ${eraser ? "bg-accent" : "bg-chip"}`}
         >
           <Txt tone={eraser ? "panel" : "fg"} className="text-[12.5px] font-bold">
-            消しゴム
+            {t("消しゴム")}
           </Txt>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="ひとつ戻す" hitSlop={4} disabled={strokes.length === 0} onPress={undo} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("ひとつ戻す")} hitSlop={4} disabled={strokes.length === 0} onPress={undo} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
           <Icon name="corner-left" size={17} tone="fg" />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="全部消す" hitSlop={4} disabled={strokes.length === 0} onPress={clear} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("全部消す")} hitSlop={4} disabled={strokes.length === 0} onPress={clear} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
           <Icon name="trash" size={17} tone="hot" />
         </Pressable>
       </View>
 
       {/* 紙の色 */}
-      <View className="flex-row items-center justify-center gap-[6px] px-[12px] pb-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel="紙の色">
+      <View className="flex-row items-center justify-center gap-[6px] px-[12px] pb-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("紙の色")}>
         <Txt tone="sub" className="text-[12px]">
-          紙
+          {t("紙")}
         </Txt>
         {PAPERS.map((p) => {
           const on = paperId === p.id;
@@ -368,7 +369,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
             <Pressable
               key={p.id}
               accessibilityRole="radio"
-              accessibilityLabel={`紙の色：${p.label}`}
+              accessibilityLabel={t("紙の色：{name}", { name: t(p.label) })}
               accessibilityState={{ checked: on }}
               aria-checked={on}
               hitSlop={4}
@@ -379,7 +380,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
               className={`h-[32px] flex-row items-center gap-[6px] rounded-full px-[10px] ${on ? "border-2 border-accent" : "border border-line"}`}
             >
               <View className="h-[16px] w-[16px] rounded-full" style={{ backgroundColor: p.color, borderWidth: 1, borderColor: colors.line }} />
-              <Txt className="text-[12.5px]">{p.label}</Txt>
+              <Txt className="text-[12.5px]">{t(p.label)}</Txt>
             </Pressable>
           );
         })}

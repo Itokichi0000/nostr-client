@@ -10,6 +10,7 @@ import { publishNote } from "./actions";
 import { LIVE_KIND } from "./calendar";
 import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 /** 出し直す間（NIP-53 の 1 時間より前に） */
 const REFRESH_MS = 45 * 60_000;
@@ -59,10 +60,10 @@ async function publish(tags: string[][]): Promise<NDKEvent> {
 /** 配信のお知らせを出す。announce なら、タイムラインにも投稿で知らせる（配信のカードが付く） */
 export async function startLive(draft: LiveDraft, announce: boolean): Promise<NDKEvent> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
   const title = draft.title.trim();
-  if (!title) throw new Error("配信の題を入れてください");
-  if (!isStreamUrl(draft.streaming)) throw new Error("配信の URL（https:// から始まるもの）を入れてください");
+  if (!title) throw new Error(t("配信の題を入れてください"));
+  if (!isStreamUrl(draft.streaming)) throw new Error(t("配信の URL（https:// から始まるもの）を入れてください"));
   const now = Math.floor(Date.now() / 1000);
   const planned = !!draft.starts && draft.starts > now + 60;
   const d = `noroshi-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -73,15 +74,15 @@ export async function startLive(draft: LiveDraft, announce: boolean): Promise<ND
     ["status", planned ? "planned" : "live"],
     ["starts", String(planned ? draft.starts : now)],
     ["p", me, "", "Host"],
-    ["alt", `ライブ配信：${title.slice(0, 120)}`],
+    ["alt", t("ライブ配信：{title}", { title: title.slice(0, 120) })],
   ];
   if (draft.summary?.trim()) tags.push(["summary", draft.summary.trim().slice(0, 300)]);
   const ev = await publish(tags);
   save(me, { d, tags, status: planned ? "planned" : "live", at: now, last: now });
   if (announce) {
     const naddr = nip19.naddrEncode({ kind: LIVE_KIND, pubkey: me, identifier: d });
-    const head = planned ? "📅 ライブ配信の予定" : "🔴 ライブ配信中";
-    await publishNote(`${head}：${title}\nnostr:${naddr}`, undefined, [["a", `${LIVE_KIND}:${me}:${d}`]]);
+    const head = planned ? t("📅 ライブ配信の予定") : t("🔴 ライブ配信中");
+    await publishNote(t("{head}：{title}", { head, title }) + `\nnostr:${naddr}`, undefined, [["a", `${LIVE_KIND}:${me}:${d}`]]);
   }
   return ev;
 }
@@ -89,7 +90,7 @@ export async function startLive(draft: LiveDraft, announce: boolean): Promise<ND
 /** 配信を終える（status を ended にして出し直す）。event は自分の配信のお知らせ */
 export async function endLive(event: NDKEvent): Promise<void> {
   const me = ndk.signer?.pubkey;
-  if (!me || event.pubkey !== me) throw new Error("自分の配信だけを終えられます");
+  if (!me || event.pubkey !== me) throw new Error(t("自分の配信だけを終えられます"));
   const now = Math.floor(Date.now() / 1000);
   const tags = event.tags.filter((t) => t[0] !== "status" && t[0] !== "ends").map((t) => [...t]);
   tags.push(["status", "ended"], ["ends", String(now)]);
@@ -101,7 +102,7 @@ export async function endLive(event: NDKEvent): Promise<void> {
 /** 予定の配信を、いま始める */
 export async function goLive(event: NDKEvent): Promise<void> {
   const me = ndk.signer?.pubkey;
-  if (!me || event.pubkey !== me) throw new Error("自分の配信だけを始められます");
+  if (!me || event.pubkey !== me) throw new Error(t("自分の配信だけを始められます"));
   const now = Math.floor(Date.now() / 1000);
   const tags = event.tags.filter((t) => t[0] !== "status" && t[0] !== "starts").map((t) => [...t]);
   tags.push(["status", "live"], ["starts", String(now)]);

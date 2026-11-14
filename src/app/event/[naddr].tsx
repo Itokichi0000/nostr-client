@@ -23,6 +23,7 @@ import { DATE_EVENT, parseCalendar, TIME_EVENT } from "@/nostr/calendar";
 import { cancelCalendar, TOKYO, useRsvps } from "@/nostr/calendarEdit";
 import { usePendingReminders } from "@/nostr/reminders";
 import { formatSendTime } from "@/components/SendTimePicker";
+import { t } from "@/i18n";
 
 const KINDS = [DATE_EVENT, TIME_EVENT];
 
@@ -43,7 +44,7 @@ function People({ title, list }: { title: string; list: string[] }) {
   return (
     <View className="gap-[8px]">
       <Txt round className="text-[14px]">
-        {title}（{list.length} 人）
+        {t("{title}（{n} 人）", { title, n: list.length })}
       </Txt>
       <View className="flex-row flex-wrap gap-[6px]">
         {list.slice(0, 60).map((p) => (
@@ -56,14 +57,17 @@ function People({ title, list }: { title: string; list: string[] }) {
 
 function Host({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
+  // 名前を太字にするので、訳の {name} の前と後ろに分ける
+  const [hostBefore = "", hostAfter = ""] = t("{name} の予定").split("{name}");
   return (
     <Pressable accessibilityRole="link" onPress={() => router.push(`/user/${pubkey}`)} className="flex-row items-center gap-[8px]">
       <Avatar pubkey={pubkey} size={28} />
       <Txt className="text-[13px]">
+        {hostBefore}
         <Txt inherit tone="accent" className="font-bold">
           {displayName(profile, pubkey)}
         </Txt>
-        {" "}の予定
+        {hostAfter}
       </Txt>
     </Pressable>
   );
@@ -77,15 +81,15 @@ function Detail({ event }: { event: NDKEvent }) {
   const remind = usePendingReminders().find((r) => r.id === event.id);
   const otherZone = event.kind === TIME_EVENT && new Date().getTimezoneOffset() !== -540;
   const cancel = () =>
-    Alert.alert("この予定を取り消しますか？", "リレーによっては消えないこともあります", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("この予定を取り消しますか？"), t("リレーによっては消えないこともあります"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "取り消す",
+        text: t("取り消す"),
         style: "destructive",
         onPress: () => {
           cancelCalendar(event)
             .then(() => {
-              toast("予定を取り消しました");
+              toast(t("予定を取り消しました"));
               router.replace("/events");
             })
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
@@ -98,19 +102,19 @@ function Detail({ event }: { event: NDKEvent }) {
       <Host pubkey={event.pubkey} />
       {otherZone ? (
         <Txt tone="sub" className="text-[11.5px]">
-          時刻はこの端末の時計の時刻で出しています（予定は {event.tagValue("start_tzid") || TOKYO} で作られました）
+          {t("時刻はこの端末の時計の時刻で出しています（予定は {zone} で作られました）", { zone: event.tagValue("start_tzid") || TOKYO })}
         </Txt>
       ) : null}
       {remind ? (
         <View className="flex-row items-center gap-[6px] rounded-[12px] bg-soft px-[10px] py-[7px]">
           <Icon name="clock" size={14} tone="accent" />
-          <Txt className="flex-1 text-[12.5px]">{formatSendTime(remind.at)} に「通知」で知らせます</Txt>
+          <Txt className="flex-1 text-[12.5px]">{t("{when} に「通知」で知らせます", { when: formatSendTime(remind.at) })}</Txt>
         </View>
       ) : null}
       {event.content.trim() ? (
         <View className="gap-[6px]">
           <Txt round className="text-[14px]">
-            説明
+            {t("説明")}
           </Txt>
           <NoteContent event={{ content: event.content, tags: event.tags }} selectable />
         </View>
@@ -123,19 +127,19 @@ function Detail({ event }: { event: NDKEvent }) {
           </Txt>
         </View>
       ) : null}
-      <People title="参加" list={rsvps.accepted} />
-      <People title="未定" list={rsvps.tentative} />
+      <People title={t("参加")} list={rsvps.accepted} />
+      <People title={t("未定")} list={rsvps.tentative} />
       {rsvps.accepted.length + rsvps.tentative.length === 0 ? (
         <Txt tone="sub" className="text-[12.5px]">
-          まだ参加の返事はありません
+          {t("まだ参加の返事はありません")}
         </Txt>
       ) : null}
       <View className="flex-row flex-wrap gap-[8px]">
-        <Button size="sm" icon="reply" label="コメント・質問" onPress={() => router.push(`/thread/${event.id}`)} />
+        <Button size="sm" icon="reply" label={t("コメント・質問")} onPress={() => router.push(`/thread/${event.id}`)} />
         {mine ? (
           <>
-            <Button size="sm" icon="pencil" label="書き直す" onPress={() => router.push({ pathname: "/event-new", params: { naddr: naddrOf(event) } })} />
-            <Button size="sm" icon="trash" label="取り消す" onPress={cancel} />
+            <Button size="sm" icon="pencil" label={t("書き直す")} onPress={() => router.push({ pathname: "/event-new", params: { naddr: naddrOf(event) } })} />
+            <Button size="sm" icon="trash" label={t("取り消す")} onPress={cancel} />
           </>
         ) : null}
       </View>
@@ -149,14 +153,14 @@ export default function EventScreen() {
   const cancelled = useCancelledCoords((s) => (event ? (s.coords[coordOf(event)] ?? 0) >= (event.created_at ?? 0) : false));
   return (
     <ScreenFrame>
-      <Window title="イベント" onClose={goBack}>
+      <Window title={t("イベント")} onClose={goBack}>
         {event === undefined ? (
           <Txt tone="sub" className="p-[16px] text-[13px]">
-            読み込み中…
+            {t("読み込み中…")}
           </Txt>
         ) : event === null || cancelled ? (
           <Txt tone="sub" className="p-[16px] text-[13px]">
-            {cancelled ? "この予定は取り消されました" : "予定が見つかりませんでした"}
+            {cancelled ? t("この予定は取り消されました") : t("予定が見つかりませんでした")}
           </Txt>
         ) : (
           <Detail event={event} />

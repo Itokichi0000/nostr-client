@@ -9,6 +9,7 @@ import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 /** この端末で取り消した座標（リレーの返事を待たずに、すぐ一覧から外す）。座標 → 取り消した時刻 */
 export const useCancelledCoords = create<{ coords: Record<string, number> }>()(() => ({ coords: {} }));
@@ -22,8 +23,8 @@ const MAX_COORDS = 200;
  */
 export async function cancelAddressable(event: NDKEvent, reason = ""): Promise<void> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
-  if (event.pubkey !== me) throw new Error("自分のものだけ取り消せます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
+  if (event.pubkey !== me) throw new Error(t("自分のものだけ取り消せます"));
   const coord = coordOf(event);
   const del = new NDKEvent(ndk, {
     kind: 5 as NDKKind,

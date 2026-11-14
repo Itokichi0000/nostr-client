@@ -14,6 +14,7 @@ import { ndk } from "./ndk";
 import { knownPrivateTags, onPrivateTagsSigner, openPrivateTags, PrivateTagsLockedError, rememberPrivateTags, sealPrivateTags, signerPubkey, type Tags } from "./privateTags";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 const LIST_KINDS = [
   NDKKind.PinList,
@@ -250,9 +251,9 @@ export function editListPrivate(kind: ListKind, mutatePublic: (tags: string[][])
 const sameTags = (a: string[][], b: string[][]) => a.length === b.length && a.every((t, i) => t.length === b[i].length && t.every((x, j) => x === b[i][j]));
 
 async function applyPrivateEdit(kind: ListKind, mutatePublic: (tags: string[][]) => string[][], mutatePrivate: (tags: string[][]) => string[][]) {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const { ready, lists, owner } = useMyLists.getState();
-  if (!ready || !owner) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
+  if (!ready || !owner) throw new Error(t("リストを読み込み中です。少し待ってからもう一度お試しください"));
   const current = lists[kind];
   const before = current ? (await openPrivateTags(owner, current)).map((t) => [...t]) : [];
   const tags = mutatePublic((current?.tags ?? []).map((t) => [...t]));
@@ -272,9 +273,9 @@ async function applyPrivateEdit(kind: ListKind, mutatePublic: (tags: string[][])
 }
 
 async function applyEdit(kind: ListKind, mutate: (tags: string[][]) => string[][]) {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const { ready, lists, owner } = useMyLists.getState();
-  if (!ready) throw new Error("リストを読み込み中です。少し待ってからもう一度お試しください");
+  if (!ready) throw new Error(t("リストを読み込み中です。少し待ってからもう一度お試しください"));
   const current = lists[kind];
   const tags = mutate((current?.tags ?? []).map((t) => [...t]));
   // content には非公開の項目（自分あての暗号文）が入っていることがあるので、そのまま残す。
@@ -375,7 +376,7 @@ export async function setTagFollowed(tag: string, on: boolean) {
 
 /** 自分のスタンプ（NIP-30）。絵文字リスト（kind 10030）に emoji タグで足す */
 export async function addCustomEmoji(shortcode: string, url: string) {
-  if (!/^[a-zA-Z0-9_]+$/.test(shortcode)) throw new Error("名前は英数字と _ だけにしてください");
+  if (!/^[a-zA-Z0-9_]+$/.test(shortcode)) throw new Error(t("名前は英数字と _ だけにしてください"));
   await editList(NDKKind.EmojiList, (tags) => [...tags.filter((t) => !(t[0] === "emoji" && t[1] === shortcode)), ["emoji", shortcode, url]]);
   rebuildEmojis();
 }

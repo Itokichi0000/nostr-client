@@ -15,6 +15,7 @@ import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { ndk } from "./ndk";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 // アプリを開いているときは画面内の Alerts で気づけるので、バナーは出さず一覧にだけ残す
 Notifications.setNotificationHandler({
@@ -90,7 +91,7 @@ async function nip98(url: string, body: string): Promise<string> {
 async function call(method: "POST" | "DELETE", body: object) {
   // 公開鍵と端末のトークンを送るので、開発モード以外は https にしか送らない
   if (!/^https:\/\//.test(NOTIFY_SERVER_URL) && usePrefs.getState().relayMode !== "dev")
-    throw new Error("通知サーバーの URL は https:// で始まるものにしてください");
+    throw new Error(t("通知サーバーの URL は https:// で始まるものにしてください"));
   const url = `${NOTIFY_SERVER_URL}/register`;
   const text = JSON.stringify(body);
   const res = await fetch(url, {
@@ -102,7 +103,7 @@ async function call(method: "POST" | "DELETE", body: object) {
     },
     body: text,
   });
-  if (!res.ok) throw new Error(`通知サーバーが ${res.status} を返しました`);
+  if (!res.ok) throw new Error(t("通知サーバーが {status} を返しました", { status: res.status }));
 }
 
 /** 端末を通知サーバーに登録する（設定の変更時にも呼び直す） */

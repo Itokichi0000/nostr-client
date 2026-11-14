@@ -11,20 +11,22 @@ import { inQuietHours, usePrefs, type NotifyType } from "@/lib/prefs";
 import { alertSilenced, useAlertSilencer, useNewAlertCount, useAlertsStore, type AlertItem, type AlertSilencer, type AlertType } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useMarmotUnread } from "@/nostr/marmot/state";
+import { t } from "@/i18n";
 
+// 出すときに t(LABEL[…]) で訳す
 const LABEL: Record<AlertType, string> = {
-  zap: "Zap が届きました",
-  like: "いいねされました",
-  reply: "返信が届きました",
-  repost: "リポストされました",
-  mention: "メンションされました",
-  quote: "引用されました",
-  keyword: "キーワードの投稿があります",
-  post: "新しい投稿があります",
-  reminder: "あとで見る投稿の時間です",
-  badge: "バッジが届きました",
-  rsvp: "予定に出欠の返事が届きました",
-  vote: "投票に答えが届きました",
+  zap: "Zap が届きました", // i18n-ignore
+  like: "いいねされました", // i18n-ignore
+  reply: "返信が届きました", // i18n-ignore
+  repost: "リポストされました", // i18n-ignore
+  mention: "メンションされました", // i18n-ignore
+  quote: "引用されました", // i18n-ignore
+  keyword: "キーワードの投稿があります", // i18n-ignore
+  post: "新しい投稿があります", // i18n-ignore
+  reminder: "あとで見る投稿の時間です", // i18n-ignore
+  badge: "バッジが届きました", // i18n-ignore
+  rsvp: "予定に出欠の返事が届きました", // i18n-ignore
+  vote: "投票に答えが届きました", // i18n-ignore
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -85,7 +87,7 @@ export function DesktopIntegration() {
     const pref = PREF[item.type];
     if ((pref && !usePrefs.getState().notify[pref]) || inQuietHours()) return;
     const body = item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "reminder" ? (item.text ?? "").slice(0, 80) : "";
-    bridge.notify(LABEL[item.type], body, "/alerts");
+    bridge.notify(t(LABEL[item.type]), body, "/alerts");
   }, [bridge, alerts]);
 
   useEffect(() => {
@@ -95,7 +97,7 @@ export function DesktopIntegration() {
     if (before === null || dms <= before || looking()) return;
     if (!usePrefs.getState().notify.dm || inQuietHours()) return;
     // 本文は出さない（ほかの人に画面を見られても、DM の中身が通知に出ないように。プッシュ通知と同じ）
-    bridge.notify("新しい DM が届きました", "本文はアプリを開くと見られます", "/dm");
+    bridge.notify(t("新しい DM が届きました"), t("本文はアプリを開くと見られます"), "/dm");
   }, [bridge, dms]);
 
   // 通知を押したら、その画面を開く

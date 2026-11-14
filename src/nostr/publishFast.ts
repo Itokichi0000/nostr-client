@@ -8,6 +8,7 @@ import { startPublishTime, takeSignTime } from "./publishTimes";
 import { publicRelaySet } from "./publishTargets";
 import { connectAllowed, connectNow, reconnectStale } from "./relayHealth";
 import { callSafely, holdRelay, releaseRelay } from "./relayUse";
+import { t } from "@/i18n";
 
 export type Delivery = { targets: string[]; ok: string[]; failed: string[] };
 
@@ -48,7 +49,7 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * 送り先が 1 つもないときも PublishError
  */
 export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000, onDelivery }: Options = {}): Promise<FastResult> {
-  if (!event.sig) throw new Error("署名してから送ってください");
+  if (!event.sig) throw new Error(t("署名してから送ってください"));
   // 段階ごとにかかった時間を残す（重さの記録の「投稿」。publishTimes.ts）
   const timing = startPublishTime(event.kind ?? -1);
   timing.signMs = takeSignTime(event.id);
@@ -69,7 +70,7 @@ export async function publishFast(event: NDKEvent, { relaySet, timeoutMs = 8000,
     timing.failed = failed.length;
     onDelivery?.({ targets, ok: [...ok], failed: [...failed] });
   };
-  if (relays.length === 0) throw new PublishError("送り先のリレーがありません。設定でリレーを確かめてください", reasons, targets);
+  if (relays.length === 0) throw new PublishError(t("送り先のリレーがありません。設定でリレーを確かめてください"), reasons, targets);
 
   // 自分の画面には、リレーの返事を待たずに出す（NDK の publish と同じ）
   ndk.subManager.dispatchEvent(event.rawEvent(), undefined, true);
@@ -154,12 +155,12 @@ const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "")
 /** 届かなかったわけを、わかる言葉にする */
 export function explain(targets: string[], reasons: Map<string, string>): string {
   const all = [...reasons.values()].join(" ").toLowerCase();
-  const where = targets.slice(0, 3).map(hostOf).join("、") + (targets.length > 3 ? ` ほか ${targets.length - 3} 個` : "");
-  if (all.includes("auth")) return `リレー（${where}）が認証を求めましたが、通りませんでした`;
+  const where = targets.slice(0, 3).map(hostOf).join(t("、")) + (targets.length > 3 ? t(" ほか {n} 個", { n: targets.length - 3 }) : "");
+  if (all.includes("auth")) return t("リレー（{where}）が認証を求めましたが、通りませんでした", { where });
   if (all.includes("blocked") || all.includes("restricted") || all.includes("pay") || all.includes("pow"))
-    return `リレー（${where}）に受け取りを断られました`;
-  if (all.includes("timeout") || all.includes("connect")) return `リレー（${where}）に届きませんでした。通信を確かめて、もう一度お試しください`;
-  return `リレー（${where}）に届きませんでした`;
+    return t("リレー（{where}）に受け取りを断られました", { where });
+  if (all.includes("timeout") || all.includes("connect")) return t("リレー（{where}）に届きませんでした。通信を確かめて、もう一度お試しください", { where });
+  return t("リレー（{where}）に届きませんでした", { where });
 }
 
 // ─── 送り残し（Amethyst の PoolEventOutbox と同じ考え方） ───────────────────

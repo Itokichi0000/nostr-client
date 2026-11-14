@@ -6,13 +6,14 @@ import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, NDKUser, profileFromEvent
 
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
+import { t } from "@/i18n";
 
 export type VerifiedProfile = { event: NDKEvent; profile: NDKUserProfile };
 
 /** リレーが答えず、確かめたプロフィールも 1 つもなかった（「ない」とは区別する） */
 export class ProfileLookupError extends Error {
   constructor() {
-    super("プロフィールを読み込めませんでした");
+    super(t("プロフィールを読み込めませんでした"));
   }
 }
 

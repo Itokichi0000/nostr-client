@@ -16,6 +16,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-nativ
 import { useSvgId } from "@/lib/svgId";
 import type { SpreadNode } from "@/nostr/spread";
 import { Avatar } from "./Avatar";
+import { t } from "@/i18n";
 
 /** 絵に描く人数の上限（それより多い分は下の一覧だけに出す） */
 export const MAX_DRAWN = 40;
@@ -118,7 +119,7 @@ function Beacon({ node, index, p }: { node: SpreadNode; index: number; p: Shared
       <Animated.View style={[{ position: "absolute", left: x - AVATAR / 2, top: y - 30 * flame - AVATAR }, face]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={author ? "作者のプロフィール" : `${index} 番目に継いだ人のプロフィール`}
+          accessibilityLabel={author ? t("作者のプロフィール") : t("{n} 番目に継いだ人のプロフィール", { n: index })}
           hitSlop={6}
           onPress={() => router.push(`/user/${node.pubkey}`)}
         >
@@ -163,7 +164,7 @@ export function SpreadSky({ nodes, minWidth, replay }: Props) {
 
   return (
     <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
-      <View style={{ width, height: H }} accessibilityLabel={`作者から ${n - 1} 人に伝わったのろしの絵`}>
+      <View style={{ width, height: H }} accessibilityLabel={t("作者から {n} 人に伝わったのろしの絵", { n: n - 1 })}>
         <Backdrop width={width} count={n} />
         {drawn.map((node, i) =>
           node.parent === null ? null : (

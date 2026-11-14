@@ -20,6 +20,7 @@ import { goBack } from "@/lib/nav";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { verified } from "@/nostr/sigQueue";
+import { t } from "@/i18n";
 
 type Tab = "relays" | "json";
 /** いまのリレーにあるか（yes：ある、no：ない、none：返事がない） */
@@ -76,6 +77,8 @@ function seenOn(event: NDKEvent): string[] {
   return [...new Set(urls)];
 }
 
+// 出すときに t(FOUND_TEXT[f]) で訳す
+// i18n-ignore
 const FOUND_TEXT: Record<Found, string> = { checking: "確かめています…", yes: "ある", no: "ない", none: "返事なし" };
 
 function RelaysTab({ event }: { event: NDKEvent }) {
@@ -102,10 +105,10 @@ function RelaysTab({ event }: { event: NDKEvent }) {
   const yes = targets.filter((u) => found[u] === "yes").length;
   return (
     <View className="gap-[10px]">
-      <Txt className="text-[14px] font-bold">受け取ったリレー</Txt>
+      <Txt className="text-[14px] font-bold">{t("受け取ったリレー")}</Txt>
       {seen.length > 0 ? (
         seen.map((url) => (
-          <View key={`seen:${url}`} accessible accessibilityLabel={`受け取ったリレー：${short(url)}`} className="flex-row items-center gap-[8px]">
+          <View key={`seen:${url}`} accessible accessibilityLabel={t("受け取ったリレー：{relay}", { relay: short(url) })} className="flex-row items-center gap-[8px]">
             <Icon name="check" size={14} tone="accent" />
             <Txt className="flex-1 text-[13.5px]" numberOfLines={1}>
               {short(url)}
@@ -113,10 +116,10 @@ function RelaysTab({ event }: { event: NDKEvent }) {
           </View>
         ))
       ) : (
-        <Note>この画面を開く前に読んだもの（端末に残っていたもの）なので、受け取ったリレーはわかりません。下で、いまのリレーに聞いています。</Note>
+        <Note>{t("この画面を開く前に読んだもの（端末に残っていたもの）なので、受け取ったリレーはわかりません。下で、いまのリレーに聞いています。")}</Note>
       )}
       <View className="flex-row items-center gap-[8px] pt-[6px]">
-        <Txt className="flex-1 text-[14px] font-bold">いまのリレーにあるか</Txt>
+        <Txt className="flex-1 text-[14px] font-bold">{t("いまのリレーにあるか")}</Txt>
         <Txt tone="sub" className="text-[12px]">
           {`${yes} / ${targets.length}`}
         </Txt>
@@ -124,22 +127,22 @@ function RelaysTab({ event }: { event: NDKEvent }) {
       {targets.map((url) => {
         const f = found[url] ?? "checking";
         return (
-          <View key={url} accessible accessibilityLabel={`${short(url)}：${FOUND_TEXT[f]}`} className="flex-row items-center gap-[8px]">
+          <View key={url} accessible accessibilityLabel={t("{relay}：{state}", { relay: short(url), state: t(FOUND_TEXT[f]) })} className="flex-row items-center gap-[8px]">
             <View className={`h-[8px] w-[8px] rounded-full ${f === "yes" ? "bg-accent" : f === "no" ? "bg-sub" : "border border-sub"}`} />
             <Txt className="flex-1 text-[13.5px]" numberOfLines={1}>
               {short(url)}
             </Txt>
             <Txt tone={f === "yes" ? "accent" : "sub"} className="text-[12px] font-bold">
-              {FOUND_TEXT[f]}
+              {t(FOUND_TEXT[f])}
             </Txt>
           </View>
         );
       })}
       <View className="flex-row flex-wrap gap-[6px] pt-[4px]">
-        <Button size="sm" icon="repost" label="もう一度聞く" onPress={() => setRound((n) => n + 1)} />
-        <Button size="sm" icon="send" variant="accent" label="ほかのリレーにも送る" onPress={() => rebroadcastWithToast(event)} />
+        <Button size="sm" icon="repost" label={t("もう一度聞く")} onPress={() => setRound((n) => n + 1)} />
+        <Button size="sm" icon="send" variant="accent" label={t("ほかのリレーにも送る")} onPress={() => rebroadcastWithToast(event)} />
       </View>
-      <Note>「ない」のリレーにも届けたいときは「ほかのリレーにも送る」を押すと、自分の使うリレーにそのまま送ります（署名し直しません）。</Note>
+      <Note>{t("「ない」のリレーにも届けたいときは「ほかのリレーにも送る」を押すと、自分の使うリレーにそのまま送ります（署名し直しません）。")}</Note>
     </View>
   );
 }
@@ -160,28 +163,28 @@ function JsonTab({ event }: { event: NDKEvent }) {
       <View className={`flex-row items-center gap-[8px] rounded-[12px] px-[12px] py-[8px] ${genuine === false ? "bg-hot/10" : "bg-soft"}`}>
         <Icon name={genuine === false ? "close" : "shield"} size={15} tone={genuine === false ? "hot" : "accent"} />
         <Txt tone={genuine === false ? "hot" : "fg"} className="flex-1 text-[12.5px]">
-          {genuine === null ? "署名を確かめています…" : genuine ? "署名を確かめました（書いた本人のものです）" : "署名が合いません（偽物かもしれません）"}
+          {genuine === null ? t("署名を確かめています…") : genuine ? t("署名を確かめました（書いた本人のものです）") : t("署名が合いません（偽物かもしれません）")}
         </Txt>
       </View>
       <View className="flex-row flex-wrap gap-[6px]">
         <Button
           size="sm"
           icon="copy"
-          label="JSON をコピー"
+          label={t("JSON をコピー")}
           onPress={() => {
             feedback.tap();
-            void Clipboard.setStringAsync(json).then(() => toast("JSON をコピーしました"));
+            void Clipboard.setStringAsync(json).then(() => toast(t("JSON をコピーしました")));
           }}
         />
         <Button
           size="sm"
           icon="at"
-          label="nostr: 参照をコピー"
-          onPress={() => void Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast("コピーしました"))}
+          label={t("nostr: 参照をコピー")}
+          onPress={() => void Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast(t("コピーしました")))}
         />
       </View>
       <View className="rounded-[12px] border border-line bg-chip px-[10px] py-[8px]">
-        <Txt selectable accessibilityLabel="イベントの中身（JSON）" className="text-[11.5px] leading-[17px]" style={{ fontFamily: mono }}>
+        <Txt selectable accessibilityLabel={t("イベントの中身（JSON）")} className="text-[11.5px] leading-[17px]" style={{ fontFamily: mono }}>
           {json}
         </Txt>
       </View>
@@ -196,12 +199,12 @@ export default function InspectScreen() {
   const event = useNote(id || null);
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "relays", label: "リレー" },
-    { id: "json", label: "中身（JSON）" },
+    { id: "relays", label: t("リレー") },
+    { id: "json", label: t("中身（JSON）") },
   ];
   return (
     <ScreenFrame>
-      <Window title="リレーと中身" onClose={goBack}>
+      <Window title={t("リレーと中身")} onClose={goBack}>
         <View className="flex-row border-b border-line">
           {tabs.map((t) => {
             const selected = tab === t.id;
@@ -228,7 +231,7 @@ export default function InspectScreen() {
         </View>
         <ScrollView className="bg-page" contentContainerStyle={{ padding: 14, paddingBottom: 28 }}>
           {!id || event === null ? (
-            <Note>この投稿が見つかりませんでした。</Note>
+            <Note>{t("この投稿が見つかりませんでした。")}</Note>
           ) : event === undefined ? (
             <Loading />
           ) : tab === "relays" ? (
