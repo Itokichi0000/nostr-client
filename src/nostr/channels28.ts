@@ -24,6 +24,7 @@ import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const CHANNEL_CREATE = NDKKind.ChannelCreation as number; // 40
 export const CHANNEL_META = NDKKind.ChannelMetadata as number; // 41
@@ -99,7 +100,7 @@ export async function rememberChannelEvent(e: NDKEvent): Promise<void> {
   if (e.kind === CHANNEL_CREATE) {
     if (useChannelStore.getState().byId[e.id]) return;
     const d = parseChannelData(e.content);
-    let ch: Channel = { id: e.id, creator: e.pubkey, name: d.name || "名前のないチャンネル", about: d.about, picture: d.picture, at: e.created_at ?? 0, updated: 0 };
+    let ch: Channel = { id: e.id, creator: e.pubkey, name: d.name || t("名前のないチャンネル"), about: d.about, picture: d.picture, at: e.created_at ?? 0, updated: 0 };
     for (const m of pendingMeta.get(e.id) ?? []) ch = applyMeta(ch, m);
     pendingMeta.delete(e.id);
     useChannelStore.setState((s) => ({ byId: { ...s.byId, [ch.id]: ch } }));
@@ -358,14 +359,14 @@ const relayHint = () => (usePrefs.getState().relayMode === "dev" ? DEV_RELAY_URL
 /** 発言する（返信・画像の添付も）。いつものリレーに送る */
 export async function sendChannelMessage(channel: Channel, text: string, opts: { replyTo?: NDKEvent | null; attachments?: UploadedMedia[] } = {}) {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると書けます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると書けます"));
   const clean = text.trim();
   const media = opts.attachments ?? [];
-  if (!clean && media.length === 0) throw new Error("ひとことか画像を入れてください");
+  if (!clean && media.length === 0) throw new Error(t("ひとことか画像を入れてください"));
   const hint = relayHint();
   const tags: string[][] = [["e", channel.id, hint, "root"]];
   if (opts.replyTo) {
-    if (!(await verified(opts.replyTo)) || channelOf(opts.replyTo) !== channel.id) throw new Error("このチャンネルの発言にだけ返信できます");
+    if (!(await verified(opts.replyTo)) || channelOf(opts.replyTo) !== channel.id) throw new Error(t("このチャンネルの発言にだけ返信できます"));
     tags.push(["e", opts.replyTo.id, hint, "reply"], ["p", opts.replyTo.pubkey, hint]);
   }
   for (const m of media) tags.push(imetaTag(m));
@@ -389,9 +390,9 @@ export async function hideChannelMessage(message: NDKEvent) {
 /** チャンネルを作る（作ったら入っている一覧にも入れる） */
 export async function createChannel(name: string, about: string, picture?: string): Promise<Channel> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると作れます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると作れます"));
   const n = name.trim().slice(0, 60);
-  if (!n) throw new Error("チャンネルの名前を入れてください");
+  if (!n) throw new Error(t("チャンネルの名前を入れてください"));
   const data: Record<string, unknown> = { name: n, about: about.trim().slice(0, 400), relays: [] };
   if (picture && isMediaUrl(picture)) data.picture = picture;
   const ev = new NDKEvent(ndk, { kind: CHANNEL_CREATE, content: JSON.stringify(data), tags: [], pubkey: me });
@@ -399,7 +400,7 @@ export async function createChannel(name: string, about: string, picture?: strin
   await publishFast(ev);
   await rememberChannelEvent(ev);
   const ch = useChannelStore.getState().byId[ev.id];
-  if (!ch) throw new Error("チャンネルを作れませんでした");
+  if (!ch) throw new Error(t("チャンネルを作れませんでした"));
   await setChannelJoined(ch.id, true).catch(() => undefined);
   return ch;
 }
@@ -407,9 +408,9 @@ export async function createChannel(name: string, about: string, picture?: strin
 /** 名前と説明を変える（作った人だけ。kind 41） */
 export async function editChannel(channel: Channel, name: string, about: string) {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer || me !== channel.creator) throw new Error("作った人だけが変えられます");
+  if (!me || !ndk.signer || me !== channel.creator) throw new Error(t("作った人だけが変えられます"));
   const n = name.trim().slice(0, 60);
-  if (!n) throw new Error("チャンネルの名前を入れてください");
+  if (!n) throw new Error(t("チャンネルの名前を入れてください"));
   const data: Record<string, unknown> = { name: n, about: about.trim().slice(0, 400), relays: [] };
   if (channel.picture) data.picture = channel.picture;
   const ev = new NDKEvent(ndk, { kind: CHANNEL_META, content: JSON.stringify(data), tags: [["e", channel.id, relayHint(), "root"]], pubkey: me });
@@ -491,11 +492,11 @@ export function setChannelJoined(id: string, on: boolean): Promise<void> {
     .catch(() => {})
     .then(async () => {
       const me = useAccount.getState().pubkey;
-      if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+      if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
       const latest = await fetchLatestOwn(CHANNEL_LIST, me);
       const cur = useMyChannels.getState();
       const base = latest.event ?? (cur.owner === me ? cur.event : null) ?? null;
-      if (!latest.answered && !base && cur.owner === me && !cur.ready) throw new Error("一覧を読み込み中です。少し待ってからもう一度お試しください");
+      if (!latest.answered && !base && cur.owner === me && !cur.ready) throw new Error(t("一覧を読み込み中です。少し待ってからもう一度お試しください"));
       const tags = (base?.tags ?? []).map((t) => [...t]).filter((t) => !(t[0] === "e" && t[1] === id));
       if (on) tags.push(["e", id]);
       const ev = new NDKEvent(ndk, { kind: CHANNEL_LIST, content: base?.content ?? "", tags, pubkey: me });

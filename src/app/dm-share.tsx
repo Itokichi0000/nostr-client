@@ -25,6 +25,7 @@ import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { sendDm, useDmStore } from "@/nostr/dm/store";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { t } from "@/i18n";
 
 /** 一度に送れる会話の数（1 件ずつ封をして送るので、多すぎると署名アプリの確認が続く） */
 const MAX_TARGETS = 10;
@@ -54,7 +55,7 @@ function PickedChip({ conv, onRemove }: { conv: string; onRemove: () => void }) 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name} を外す`}
+      accessibilityLabel={t("{name} を外す", { name })}
       onPress={onRemove}
       className="flex-row items-center gap-[6px] rounded-full bg-soft py-[4px] pl-[4px] pr-[10px]"
     >
@@ -123,7 +124,7 @@ export default function DmShareScreen() {
 
   const toggle = (conv: string) => {
     if (set.has(conv)) return setPicked(picked.filter((c) => c !== conv));
-    if (picked.length >= MAX_TARGETS) return toast(`一度に送れるのは ${MAX_TARGETS} 件までです`, "error");
+    if (picked.length >= MAX_TARGETS) return toast(t("一度に送れるのは {n} 件までです", { n: MAX_TARGETS }), "error");
     feedback.tap();
     setPicked([...picked, conv]);
   };
@@ -132,7 +133,7 @@ export default function DmShareScreen() {
   const pickTyped = async () => {
     const pubkey = await resolvePubkey(query);
     const target = pubkey ?? found[0]?.pubkey;
-    if (!target) return toast("見つかりませんでした（名前・npub・name@domain で探せます）", "error");
+    if (!target) return toast(t("見つかりませんでした（名前・npub・name@domain で探せます）"), "error");
     if (target === me) return;
     if (!set.has(target)) toggle(target);
     setQuery("");
@@ -146,7 +147,7 @@ export default function DmShareScreen() {
     const content = comment.trim() ? `${comment.trim()}\n\nnostr:${body.ref}` : `nostr:${body.ref}`;
     const targets = [...picked];
     goBack();
-    toast(targets.length === 1 ? "送っています…" : `${targets.length} 件に送っています…`);
+    toast(targets.length === 1 ? t("送っています…") : t("{n} 件に送っています…", { n: targets.length }));
     // 署名アプリに同時に頼まないよう、1 件ずつ送る。届かなかったものは、その会話の吹き出しから送り直せる
     void (async () => {
       let ok = 0;
@@ -160,10 +161,10 @@ export default function DmShareScreen() {
       }
       if (ok === targets.length) {
         feedback.sent();
-        toast(targets.length === 1 ? "DM で送りました" : `${ok} 件に DM で送りました`);
+        toast(targets.length === 1 ? t("DM で送りました") : t("{n} 件に DM で送りました", { n: ok }));
       } else {
         feedback.error();
-        toast(`${targets.length - ok} 件に送れませんでした（DM の画面から送り直せます）`, "error");
+        toast(t("{n} 件に送れませんでした（DM の画面から送り直せます）", { n: targets.length - ok }), "error");
       }
     })();
   };
@@ -171,9 +172,9 @@ export default function DmShareScreen() {
   if (!body)
     return (
       <ScreenFrame>
-        <Window title="DM で送る" onClose={goBack}>
+        <Window title={t("DM で送る")} onClose={goBack}>
           <Txt tone="sub" className="p-[24px] text-center text-[13px]">
-            送るものが見つかりません
+            {t("送るものが見つかりません")}
           </Txt>
         </Window>
       </ScreenFrame>
@@ -182,16 +183,16 @@ export default function DmShareScreen() {
   const list = query.trim() ? found.map((c) => c.pubkey) : recent;
   return (
     <ScreenFrame>
-      <Window title="DM で送る" onClose={goBack}>
+      <Window title={t("DM で送る")} onClose={goBack}>
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
           <View pointerEvents="none">
             {body.kind === "note" ? <QuoteCard id={body.id} refId={body.ref} depth={0} /> : <DmProfileCard pubkey={body.id} />}
           </View>
-          <TextField value={comment} onChangeText={setComment} placeholder="ひとこと添える（なくてもよい）" accessibilityLabel="添えるひとこと" multiline />
+          <TextField value={comment} onChangeText={setComment} placeholder={t("ひとこと添える（なくてもよい）")} accessibilityLabel={t("添えるひとこと")} multiline />
           <View className="gap-[8px]">
             <View className="flex-row items-center">
               <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
-                送る相手
+                {t("送る相手")}
               </Txt>
               <Txt tone="sub" className="text-[12px]">
                 {picked.length} / {MAX_TARGETS}
@@ -207,14 +208,14 @@ export default function DmShareScreen() {
             <TextField
               value={query}
               onChangeText={setQuery}
-              placeholder="名前 / npub1… / name@domain でさがす"
-              accessibilityLabel="送る相手をさがす"
+              placeholder={t("名前 / npub1… / name@domain でさがす")}
+              accessibilityLabel={t("送る相手をさがす")}
               returnKeyType="done"
               onSubmitEditing={() => void pickTyped()}
             />
             {!query.trim() && recent.length > 0 ? (
               <Txt tone="sub" className="px-[4px] pt-[2px] text-[12px] font-bold">
-                最近の会話
+                {t("最近の会話")}
               </Txt>
             ) : null}
             {list.map((c) => (
@@ -223,7 +224,7 @@ export default function DmShareScreen() {
             {list.length === 0 ? (
               <View className="items-center py-[16px]">
                 <Txt tone="sub" className="text-center text-[13px]">
-                  {query.trim() ? "見つかりませんでした" : "まだ会話がありません。上で名前をさがして選べます"}
+                  {query.trim() ? t("見つかりませんでした") : t("まだ会話がありません。上で名前をさがして選べます")}
                 </Txt>
               </View>
             ) : null}
@@ -231,7 +232,7 @@ export default function DmShareScreen() {
         </ScrollView>
         <View className="border-t border-line px-[16px] pb-[14px] pt-[10px]">
           <Button
-            label={picked.length === 0 ? "送る相手を選んでください" : picked.length === 1 ? "送る" : `${picked.length} 件に送る`}
+            label={picked.length === 0 ? t("送る相手を選んでください") : picked.length === 1 ? t("送る") : t("{n} 件に送る", { n: picked.length })}
             icon="send"
             variant="primary"
             size="lg"

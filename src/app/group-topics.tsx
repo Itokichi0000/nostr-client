@@ -25,6 +25,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { groupHost, useGroup, type GroupRef } from "@/nostr/groups29";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { createGroupTopic, MAX_TOPIC_BODY, MAX_TOPIC_TITLE, topicTitle, useGroupTopics } from "@/nostr/topics";
+import { t } from "@/i18n";
 
 function TopicRow({ room, event, replies, last }: { room: GroupRef; event: NDKEvent; replies: number; last: number }) {
   const profile = useProfileValue(event.pubkey);
@@ -33,7 +34,7 @@ function TopicRow({ room, event, replies, last }: { room: GroupRef; event: NDKEv
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`話題：${title}。返信 ${replies} 件`}
+      accessibilityLabel={t("話題：{title}。返信 {n} 件", { title, n: replies })}
       onPress={() => router.push({ pathname: "/group-topic", params: { id: room.id, relay: room.relay, topic: event.id } })}
       className="gap-[5px] rounded-[16px] border border-line bg-panel px-[12px] py-[10px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
@@ -74,7 +75,7 @@ function NewTopic({ room, onDone }: { room: GroupRef; onDone: () => void }) {
     feedback.send();
     createGroupTopic(room, title, body)
       .then(() => {
-        toast("話題を立てました");
+        toast(t("話題を立てました"));
         setTitle("");
         setBody("");
         onDone();
@@ -87,11 +88,11 @@ function NewTopic({ room, onDone }: { room: GroupRef; onDone: () => void }) {
   };
   return (
     <View className="gap-[8px] rounded-[16px] bg-soft p-[10px]">
-      <TextField value={title} onChangeText={setTitle} placeholder="話題の題" accessibilityLabel="話題の題" maxLength={MAX_TOPIC_TITLE} />
-      <TextField value={body} onChangeText={setBody} placeholder="本文（なくてもよい）" accessibilityLabel="話題の本文" multiline maxLength={MAX_TOPIC_BODY} />
+      <TextField value={title} onChangeText={setTitle} placeholder={t("話題の題")} accessibilityLabel={t("話題の題")} maxLength={MAX_TOPIC_TITLE} />
+      <TextField value={body} onChangeText={setBody} placeholder={t("本文（なくてもよい）")} accessibilityLabel={t("話題の本文")} multiline maxLength={MAX_TOPIC_BODY} />
       <View className="flex-row gap-[8px]">
-        <Button label="やめる" size="sm" onPress={onDone} />
-        <Button label={busy ? "立てています…" : "話題を立てる"} icon="send" size="sm" variant="primary" disabled={busy || !title.trim()} onPress={send} />
+        <Button label={t("やめる")} size="sm" onPress={onDone} />
+        <Button label={busy ? t("立てています…") : t("話題を立てる")} icon="send" size="sm" variant="primary" disabled={busy || !title.trim()} onPress={send} />
       </View>
     </View>
   );
@@ -110,7 +111,7 @@ function Topics({ room }: { room: GroupRef }) {
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
-        <Window title={`${name} の話題`} status={groupHost(room.relay)} onClose={goBack}>
+        <Window title={t("{name} の話題", { name })} status={groupHost(room.relay)} onClose={goBack}>
           <FlatList
             data={shown}
             keyExtractor={(e) => e.id}
@@ -120,23 +121,23 @@ function Topics({ room }: { room: GroupRef }) {
             ListHeaderComponent={
               <View className="gap-[8px] pb-[4px]">
                 <Txt tone="sub" className="text-[12px] leading-[18px]">
-                  題のついた話（スレッド）。チャットと分けて、ひとつの話を続けられます（NIP-7D・Flotilla などと同じもの）
+                  {t("題のついた話（スレッド）。チャットと分けて、ひとつの話を続けられます（NIP-7D・Flotilla などと同じもの）")}
                 </Txt>
                 {composing ? (
                   <NewTopic room={room} onDone={() => setComposing(false)} />
                 ) : canWrite ? (
                   <View className="flex-row">
-                    <Button label="話題を立てる" icon="plus" variant="accent" onPress={() => setComposing(true)} />
+                    <Button label={t("話題を立てる")} icon="plus" variant="accent" onPress={() => setComposing(true)} />
                   </View>
                 ) : (
                   <Txt tone="sub" className="text-[12px]">
-                    {!canSign ? "話題を立てるには、署名方式でログインしてください" : loadingGroup ? "参加の情報を確かめています…" : "この部屋のメンバーになると、話題を立てられます"}
+                    {!canSign ? t("話題を立てるには、署名方式でログインしてください") : loadingGroup ? t("参加の情報を確かめています…") : t("この部屋のメンバーになると、話題を立てられます")}
                   </Txt>
                 )}
               </View>
             }
             renderItem={({ item }) => <TopicRow room={room} event={item} replies={replies.get(item.id)?.count ?? 0} last={replies.get(item.id)?.last ?? 0} />}
-            ListEmptyComponent={loading ? <SkeletonRows count={2} /> : <EmptyState title="まだ話題はありません" body="最初の話題を立ててみましょう" />}
+            ListEmptyComponent={loading ? <SkeletonRows count={2} /> : <EmptyState title={t("まだ話題はありません")} body={t("最初の話題を立ててみましょう")} />}
           />
         </Window>
       </KeyboardAvoidingView>

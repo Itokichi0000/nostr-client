@@ -25,6 +25,7 @@ import { groupHost, useGroup, type GroupRef } from "@/nostr/groups29";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { MAX_TOPIC_BODY, replyGroupTopic, topicTitle, useGroupTopic } from "@/nostr/topics";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 function Head({ event }: { event: NDKEvent }) {
   const profile = useProfileValue(event.pubkey);
@@ -52,7 +53,7 @@ function Reply({ event }: { event: NDKEvent }) {
   const now = useNow();
   return (
     <View className="flex-row gap-[10px] py-[8px]">
-      <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, event.pubkey)} のプロフィール`} onPress={() => router.push(`/user/${event.pubkey}`)}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, event.pubkey) })} onPress={() => router.push(`/user/${event.pubkey}`)}>
         <Avatar pubkey={event.pubkey} size={32} />
       </Pressable>
       <View className="flex-1 gap-[2px]">
@@ -97,10 +98,10 @@ function Topic({ room, topicId }: { room: GroupRef; topicId: string }) {
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
-        <Window title="話題" status={`${group?.name ?? room.name ?? room.id} · ${groupHost(room.relay)}`} onClose={goBack}>
+        <Window title={t("話題")} status={`${group?.name ?? room.name ?? room.id} · ${groupHost(room.relay)}`} onClose={goBack}>
           {!topic ? (
             <Txt tone="sub" className="p-[16px] text-[13px]">
-              {loading ? "読み込み中…" : "話題が見つかりませんでした"}
+              {loading ? t("読み込み中…") : t("話題が見つかりませんでした")}
             </Txt>
           ) : (
             <FlatList
@@ -113,12 +114,12 @@ function Topic({ room, topicId }: { room: GroupRef; topicId: string }) {
                 <View className="gap-[8px]">
                   <Head event={topic} />
                   <Txt tone="sub" className="pt-[4px] text-[12px] font-bold">
-                    返信 {shown.length} 件
+                    {t("返信 {n} 件", { n: shown.length })}
                   </Txt>
                 </View>
               }
               renderItem={({ item }) => <Reply event={item} />}
-              ListEmptyComponent={<EmptyState title="まだ返信はありません" body="最初の返信を書いてみましょう" />}
+              ListEmptyComponent={<EmptyState title={t("まだ返信はありません")} body={t("最初の返信を書いてみましょう")} />}
             />
           )}
           {topic ? (
@@ -130,16 +131,16 @@ function Topic({ room, topicId }: { room: GroupRef; topicId: string }) {
                   editable={!busy}
                   multiline
                   maxLength={MAX_TOPIC_BODY}
-                  placeholder="この話題に返信"
+                  placeholder={t("この話題に返信")}
                   placeholderTextColor={colors.sub}
-                  accessibilityLabel="話題に返信する"
+                  accessibilityLabel={t("話題に返信する")}
                   underlineColorAndroid="transparent"
                   className="max-h-[120px] min-h-[44px] flex-1 rounded-[21px] bg-chip px-[14px] py-[10px] text-[15px]"
                   style={{ color: colors.fg, outlineStyle: "none" } as object}
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="返信を送る"
+                  accessibilityLabel={t("返信を送る")}
                   disabled={busy || !text.trim()}
                   onPress={send}
                   className="h-[44px] w-[44px] items-center justify-center rounded-full bg-accent"
@@ -150,7 +151,7 @@ function Topic({ room, topicId }: { room: GroupRef; topicId: string }) {
               </View>
             ) : (
               <Txt tone="sub" className="border-t border-line p-[12px] text-[12px]">
-                {canSign ? "この部屋のメンバーになると、返信できます" : "返信するには、署名方式でログインしてください"}
+                {canSign ? t("この部屋のメンバーになると、返信できます") : t("返信するには、署名方式でログインしてください")}
               </Txt>
             )
           ) : null}

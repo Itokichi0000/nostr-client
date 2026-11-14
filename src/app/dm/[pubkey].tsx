@@ -67,6 +67,7 @@ import { goBack } from "@/lib/nav";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
 import { countRender } from "@/nostr/diagnostics";
+import { isEnglish, t } from "@/i18n";
 
 /** head・tail：同じ人が続けて送ったまとまりの最初と最後（吹き出しの角・アイコン・時刻をまとまりごとに出す） */
 type Row =
@@ -92,8 +93,14 @@ const TIME_GAP = 15 * 60;
 
 function dateLabel(unix: number) {
   const d = new Date(unix * 1000);
+  if (isEnglish()) {
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  }
+  // i18n-ignore（日本語の日付）
   const week = "日月火水木金土"[d.getDay()];
-  const year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}年`;
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}年`; // i18n-ignore
+  // i18n-ignore
   return `${year}${d.getMonth() + 1}月${d.getDate()}日（${week}）`;
 }
 
@@ -116,13 +123,13 @@ function DmSegment({ seg, tone }: { seg: Segment; tone: Tone }) {
     case "note":
       return (
         <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/thread/${seg.id}`)}>
-          [投稿]
+          {t("[投稿]")}
         </Txt>
       );
     case "address":
       return (
         <Txt inherit tone={tone} className={tone === "accent" ? "" : "underline"} onPress={() => router.push(`/article/${seg.naddr}`)}>
-          [記事]
+          {t("[記事]")}
         </Txt>
       );
     case "invoice":
@@ -133,19 +140,19 @@ function DmSegment({ seg, tone }: { seg: Segment; tone: Tone }) {
 /** 届かなかったメッセージを押したとき：送り直す・コピー・消す */
 function openFailedMenu(m: DmMessage) {
   openSheet({
-    title: "送れなかったメッセージ",
+    title: t("送れなかったメッセージ"),
     header: m.error ? (
       <Txt tone="sub" className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]">
         {m.error}
       </Txt>
     ) : undefined,
     items: [
-      { label: "もう一度送る", icon: "send", tone: "accent", onPress: () => {
+      { label: t("もう一度送る"), icon: "send", tone: "accent", onPress: () => {
           feedback.send();
           void resendDm(m.peer, m.id).catch(() => feedback.error());
         } },
-      { label: "文をコピー", icon: "copy", onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast("コピーしました")) },
-      { label: "消す", icon: "trash", tone: "hot", onPress: () => discardDm(m.peer, m.id) },
+      { label: t("文をコピー"), icon: "copy", onPress: () => void Clipboard.setStringAsync(m.content).then(() => toast(t("コピーしました"))) },
+      { label: t("消す"), icon: "trash", tone: "hot", onPress: () => discardDm(m.peer, m.id) },
     ],
   });
 }
@@ -155,14 +162,14 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
   if (m.status === "sending")
     return (
       <View className="flex-row items-center gap-[4px] px-[4px]">
-        <Loading label={m.stage === "encrypt" ? "暗号化しています" : m.stage === "upload" ? "アップロードしています" : "送信中"} className="text-[11px]" />
+        <Loading label={m.stage === "encrypt" ? t("暗号化しています") : m.stage === "upload" ? t("アップロードしています") : t("送信中")} className="text-[11px]" />
       </View>
     );
   if (m.status === "failed")
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityHint="押すと、送り直す・消すを選べます"
+        accessibilityHint={t("押すと、送り直す・消すを選べます")}
         onPress={() => openFailedMenu(m)}
         hitSlop={6}
         className="max-w-[260px] flex-row items-start gap-[5px] rounded-[12px] bg-soft px-[9px] py-[5px]"
@@ -170,7 +177,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
         <Icon name="flag" size={13} tone="hot" />
         <View className="shrink">
           <Txt tone="hot" className="text-[12px] font-bold">
-            送れませんでした · 押して送り直す
+            {t("送れませんでした · 押して送り直す")}
           </Txt>
           {m.error ? (
             <Txt tone="sub" className="text-[11px] leading-[15px]" numberOfLines={3}>
@@ -186,18 +193,18 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`送信済み${relays.length > 0 ? `、${relays.length} 個のリレーに届いた` : ""}`}
-      accessibilityHint="押すと、届いたリレーを見られます"
+      accessibilityLabel={t("送信済み") + (relays.length > 0 ? t("、{n} 個のリレーに届いた", { n: relays.length }) : "")}
+      accessibilityHint={t("押すと、届いたリレーを見られます")}
       disabled={relays.length === 0}
       onPress={() =>
         openSheet({
-          title: `${relays.length} 個のリレーに届きました`,
+          title: t("{n} 個のリレーに届きました", { n: relays.length }),
           header: (
             <Txt tone="sub" className="px-[12px] pb-[6px] text-[12px] leading-[18px]">
-              相手がこのリレーから DM を読んでいれば届きます。相手に見えないときは、相手の DM 用リレー（kind 10050）を確かめてもらってください
+              {t("相手がこのリレーから DM を読んでいれば届きます。相手に見えないときは、相手の DM 用リレー（kind 10050）を確かめてもらってください")}
             </Txt>
           ),
-          items: relays.map((url) => ({ label: hostOf(url), icon: "server" as const, onPress: () => void Clipboard.setStringAsync(url).then(() => toast("コピーしました")) })),
+          items: relays.map((url) => ({ label: hostOf(url), icon: "server" as const, onPress: () => void Clipboard.setStringAsync(url).then(() => toast(t("コピーしました"))) })),
         })
       }
       hitSlop={8}
@@ -206,7 +213,8 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
     >
       <Icon name="check" size={12} tone="sub" weight={2.4} />
       <Txt tone="sub" className="text-[11px]">
-        送信済み{relays.length > 0 ? ` · ${relays.length} リレー` : ""}
+        {t("送信済み")}
+        {relays.length > 0 ? t(" · {n} リレー", { n: relays.length }) : ""}
       </Txt>
     </Pressable>
   );
@@ -215,7 +223,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
 /** メッセージのひとこと（返信先・検索・転送に出す） */
 function previewText(m: DmMessage): string {
   const mime = m.file?.mime ?? m.local?.mime;
-  if (mime) return mime.startsWith("video/") ? "動画" : mime.startsWith("image/") ? "写真" : "ファイル";
+  if (mime) return mime.startsWith("video/") ? t("動画") : mime.startsWith("image/") ? t("写真") : t("ファイル");
   return readableRefs(m.content);
 }
 
@@ -245,9 +253,9 @@ function imageOf(m: DmMessage): boolean {
 async function copyMessageImage(m: DmMessage) {
   try {
     const uri = m.local?.uri ?? (m.file ? (cachedDmMedia(m.file) ?? (await loadDmMedia(m.file))) : stampOf(m));
-    if (!uri) throw new Error("画像が見つかりません");
+    if (!uri) throw new Error(t("画像が見つかりません"));
     await copyImage(uri);
-    toast("画像をコピーしました");
+    toast(t("画像をコピーしました"));
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), "error");
   }
@@ -257,7 +265,7 @@ async function copyMessageImage(m: DmMessage) {
 async function shareMessageMedia(m: DmMessage) {
   try {
     const uri = m.local?.uri ?? (m.file ? (cachedDmMedia(m.file) ?? (await loadDmMedia(m.file))) : null);
-    if (!uri) throw new Error("ファイルが見つかりません");
+    if (!uri) throw new Error(t("ファイルが見つかりません"));
     shareFile(uri);
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), "error");
@@ -296,7 +304,7 @@ function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
         <Squish
           key={c.label}
           accessibilityRole="button"
-          accessibilityLabel={c.stamp ? `${stampName(c.stamp)} を付ける` : `${c.label} を付ける`}
+          accessibilityLabel={t("{name} を付ける", { name: c.stamp ? stampName(c.stamp) : c.label })}
           onPress={() => onPick(c)}
           to={TAPBACK_GROW}
         >
@@ -323,17 +331,17 @@ function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boole
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="返信先"
+      accessibilityLabel={t("返信先")}
       onPress={onPress}
       className="max-w-[260px] flex-row gap-[6px] rounded-[12px] border-l-[3px] border-accent/70 bg-chip px-[9px] py-[5px]"
       style={{ alignSelf: mine ? "flex-end" : "flex-start" }}
     >
       <View className="shrink">
         <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>
-          {target ? displayName(name, target.sender) : "返信"}
+          {target ? displayName(name, target.sender) : t("返信")}
         </Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={2}>
-          {target ? previewText(target) : "（前のメッセージ）"}
+          {target ? previewText(target) : t("（前のメッセージ）")}
         </Txt>
       </View>
     </Pressable>
@@ -526,15 +534,15 @@ const Bubble = memo(function Bubble({
             className="absolute top-0 flex-row gap-[4px]"
             style={mine ? { right: "100%", paddingRight: 6 } : { left: "100%", paddingLeft: 6 }}
           >
-            <HoverButton icon="smile" label="リアクション・スタンプ・コピー" onPress={() => onMenu(m)} />
-            {onReply ? <HoverButton icon="corner-left" label="返信" onPress={() => onReply(m)} /> : null}
+            <HoverButton icon="smile" label={t("リアクション・スタンプ・コピー")} onPress={() => onMenu(m)} />
+            {onReply ? <HoverButton icon="corner-left" label={t("返信")} onPress={() => onReply(m)} /> : null}
           </View>
         ) : null}
         {/* 相手のまとまりの最後にだけアイコン（ほかは同じ幅をあけてそろえる） */}
         {!mine ? (
           <View style={{ width: 28 }}>
             {tail ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="プロフィールを開く" onPress={() => router.push(`/user/${m.sender}`)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("プロフィールを開く")} onPress={() => router.push(`/user/${m.sender}`)}>
                 <Avatar pubkey={m.sender} size={28} />
               </Pressable>
             ) : null}
@@ -542,7 +550,7 @@ const Bubble = memo(function Bubble({
         ) : null}
         <View className="shrink gap-[3px]" style={{ alignItems: mine ? "flex-end" : "flex-start", minWidth: 0 }}>
           {head && group && !mine ? <SenderName pubkey={m.sender} nicks={nicks} /> : null}
-          {head && m.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={9} /> : null}
+          {head && m.proto === "nip04" ? <Tag kind="legacy" label={t("NIP-04 旧形式")} size={9} /> : null}
           {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
           {m.x?.card && !media ? (
             // 年賀状（components/dm/Nengajo.tsx）
@@ -571,23 +579,23 @@ const Bubble = memo(function Bubble({
               onLongPress={pending || failed ? undefined : () => onMenu(m)}
             />
           ) : stampUri ? (
-            <Pressable onPress={tap} onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint="ダブルタップで ❤️、長押しで返信・リアクション">
+            <Pressable onPress={tap} onLongPress={() => onMenu(m)} delayLongPress={350} accessibilityHint={t("ダブルタップで ❤️、長押しで返信・リアクション")}>
               <Image
                 source={stampUri}
                 style={{ width: 120, height: 120, opacity: pending || failed ? 0.55 : 1 }}
                 contentFit="contain"
-                accessibilityLabel={`スタンプ ${code}`}
+                accessibilityLabel={t("スタンプ {code}", { code })}
               />
             </Pressable>
           ) : jumbo > 0 ? (
             <Pressable
               testID="dm-jumbo"
               accessibilityRole="button"
-              accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body.trim()}`}
+              accessibilityLabel={t("{who}、{time}：{text}", { who: mine ? t("あなた") : t("相手"), time: clockTime(m.createdAt), text: body.trim() })}
               onPress={tap}
               onLongPress={() => onMenu(m)}
               delayLongPress={350}
-              accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
+              accessibilityHint={t("ダブルタップで ❤️、長押しで返信・転送・コピー")}
               style={{ opacity: pending ? 0.6 : 1, paddingHorizontal: 2 }}
             >
               <Txt style={{ fontSize: jumboSize(jumbo), lineHeight: Math.round(jumboSize(jumbo) * 1.22) }} maxFontSizeMultiplier={1.3}>
@@ -597,11 +605,11 @@ const Bubble = memo(function Bubble({
           ) : body ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${mine ? "あなた" : "相手"}、${clockTime(m.createdAt)}：${body}`}
+              accessibilityLabel={t("{who}、{time}：{text}", { who: mine ? t("あなた") : t("相手"), time: clockTime(m.createdAt), text: body })}
               onPress={tap}
               onLongPress={() => onMenu(m)}
               delayLongPress={350}
-              accessibilityHint="ダブルタップで ❤️、長押しで返信・転送・コピー"
+              accessibilityHint={t("ダブルタップで ❤️、長押しで返信・転送・コピー")}
               style={{
                 backgroundColor: failed || mentioned ? colors.soft : mine ? colors.accent : colors.chip,
                 borderWidth: failed || mentioned ? 1.5 : 0,
@@ -623,7 +631,7 @@ const Bubble = memo(function Bubble({
               </BodyText>
               {edited !== undefined ? (
                 <Txt tone={mine && !failed ? "panel" : "sub"} className="mt-[1px] text-[10.5px]" style={{ opacity: 0.8 }}>
-                  編集済み
+                  {t("編集済み")}
                 </Txt>
               ) : null}
             </Pressable>
@@ -782,11 +790,11 @@ const MessageRow = memo(function MessageRow({
 /** 「ここから未読」の線 */
 function UnreadLine() {
   return (
-    <View accessibilityRole="text" accessibilityLabel="ここから未読" className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
+    <View accessibilityRole="text" accessibilityLabel={t("ここから未読")} className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
       <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
       <View className="rounded-full bg-soft px-[10px] py-[3px]">
         <Txt tone="accent" className="text-[11px] font-bold">
-          ここから未読
+          {t("ここから未読")}
         </Txt>
       </View>
       <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
@@ -803,7 +811,7 @@ function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void;
     <View className="flex-row items-center gap-[8px] border-b border-line bg-panel py-[6px] pl-[12px] pr-[6px]">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`固定したメッセージ：${previewText(m)}。押すとその場所へ`}
+        accessibilityLabel={t("固定したメッセージ：{text}。押すとその場所へ", { text: previewText(m) })}
         onPress={onPress}
         className="flex-1 flex-row items-center gap-[8px]"
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -813,14 +821,14 @@ function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void;
         </View>
         <View className="flex-1">
           <Txt tone="accent" className="text-[11px] font-bold">
-            固定したメッセージ
+            {t("固定したメッセージ")}
           </Txt>
           <Txt className="text-[13px]" numberOfLines={1}>
-            {previewText(m) || "（メッセージ）"}
+            {previewText(m) || t("（メッセージ）")}
           </Txt>
         </View>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="固定を外す" onPress={onUnpin} hitSlop={6} className="h-[32px] w-[32px] items-center justify-center">
+      <Pressable accessibilityRole="button" accessibilityLabel={t("固定を外す")} onPress={onUnpin} hitSlop={6} className="h-[32px] w-[32px] items-center justify-center">
         <Icon name="close" size={16} tone="sub" />
       </Pressable>
     </View>
@@ -837,7 +845,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
     <View className="items-center gap-[6px] px-[24px] pb-[8px] pt-[18px]">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={group ? "参加者を見る" : `${name} のプロフィール`}
+        accessibilityLabel={group ? t("参加者を見る") : t("{name} のプロフィール", { name })}
         onPress={group ? onMembers : () => router.push(`/user/${peer}`)}
       >
         <ConversationAvatar conv={peer} size={68} border="accent" />
@@ -848,25 +856,25 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
       {nip05 ? <Handle pubkey={peer} nip05={nip05} className="text-[12px]" /> : null}
       {group ? (
         <Txt tone="sub" className="text-[12px]">
-          グループ · あなたと {members.length} 人
+          {t("グループ · あなたと {n} 人", { n: members.length })}
         </Txt>
       ) : null}
       <View className="mt-[4px] flex-row items-center gap-[6px] rounded-full bg-soft px-[12px] py-[5px]">
         <Icon name="lock" size={12} tone="accent" />
         <Txt tone="accent" className="text-[11.5px] font-bold">
-          {group ? "暗号化されたグループ（NIP-17）" : "暗号化された会話（NIP-17）"}
+          {group ? t("暗号化されたグループ（NIP-17）") : t("暗号化された会話（NIP-17）")}
         </Txt>
       </View>
       <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
         {group
-          ? "本文は参加者にしか読めません。1 人ずつ封筒に入れて送ります"
-          : "本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています"}
+          ? t("本文は参加者にしか読めません。1 人ずつ封筒に入れて送ります")
+          : t("本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています")}
       </Txt>
       {inbox?.source === "fallback" ? (
         <View className="mt-[6px] flex-row items-start gap-[6px] rounded-[12px] bg-soft px-[12px] py-[8px]">
           <Icon name="flag" size={13} tone="hot" />
           <Txt tone="sub" className="flex-1 text-[11.5px] leading-[17px]">
-            {name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません
+            {t("{name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません", { name })}
           </Txt>
         </View>
       ) : null}
@@ -876,6 +884,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
 }
 
 /** 会話がまだないときの、最初のひとこと */
+// i18n-ignore（出すとき・入れるときに t() を通す）
 const OPENERS = ["こんにちは！", "はじめまして", "よろしくお願いします"];
 
 /** 予約した DM の数（会話の下に出す） */
@@ -887,14 +896,14 @@ function ScheduledNote({ conv }: { conv: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`予約した DM ${items.length} 件。予約の一覧を開く`}
+      accessibilityLabel={t("予約した DM {n} 件。予約の一覧を開く", { n: items.length })}
       onPress={() => router.push("/scheduled")}
       className="mx-[12px] mb-[6px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[7px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
       <Icon name="clock" size={14} tone="accent" />
       <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-        予約 {items.length} 件 · 次は {formatSendTime(next.at)}
+        {t("予約 {n} 件 · 次は {time}", { n: items.length, time: formatSendTime(next.at) })}
       </Txt>
       <Icon name="chevron-right" size={14} tone="accent" />
     </Pressable>
@@ -1026,7 +1035,7 @@ export default function DmChatScreen() {
   const jumpTo = (id: string, keep = false) => {
     const index = rows.findIndex((r) => r.kind === "msg" && r.m.id === id);
     if (index < 0) {
-      toast("そのメッセージはまだ読み込まれていません（上へさかのぼると出ます）");
+      toast(t("そのメッセージはまだ読み込まれていません（上へさかのぼると出ます）"));
       return;
     }
     listRef.current?.scrollToIndex({
@@ -1107,7 +1116,7 @@ export default function DmChatScreen() {
       feedback.send();
       try {
         await editMessage(peer, target, resolveMentions(typed, draft.picked));
-        announce("書き直しました");
+        announce(t("書き直しました"));
       } catch (e) {
         feedback.error();
         toast(e instanceof Error ? e.message : String(e), "error");
@@ -1148,10 +1157,10 @@ export default function DmChatScreen() {
       } else {
         await sendDm(peer, body, [], false, { replyTo: first });
       }
-      announce("送信しました");
+      announce(t("送信しました"));
     } catch {
       feedback.error();
-      announce("送れませんでした");
+      announce(t("送れませんでした"));
     }
   };
 
@@ -1160,7 +1169,7 @@ export default function DmChatScreen() {
     const draft = composer.current?.read() ?? { text: "", picked: {} };
     const body = resolveMentions(draft.text.trim(), draft.picked);
     if (!body) {
-      toast("先にメッセージを書いてください", "error");
+      toast(t("先にメッセージを書いてください"), "error");
       return;
     }
     if (stopIfSecret(body)) return;
@@ -1171,7 +1180,7 @@ export default function DmChatScreen() {
         composer.current?.clear();
         setReplyTo(null);
         feedback.sent();
-        toast(capsule ? `${formatSendTime(at)} に届くように封をしました` : `${formatSendTime(at)} に送ります`);
+        toast(capsule ? t("{time} に届くように封をしました", { time: formatSendTime(at) }) : t("{time} に送ります", { time: formatSendTime(at) }));
       } catch (e) {
         feedback.error();
         toast(e instanceof Error ? e.message : String(e), "error");
@@ -1181,11 +1190,11 @@ export default function DmChatScreen() {
 
   const openLater = () =>
     openSheet({
-      title: "あとで送る",
+      title: t("あとで送る"),
       items: [
-        { label: "時刻を決めて送る", icon: "clock", hint: "予約送信。その時刻に送ります", onPress: () => schedule(false) },
-        { label: "タイムカプセル", icon: "envelope", hint: "封をして、選んだ日に届けます（何か月・何年先でも）", onPress: () => schedule(true) },
-        { label: "予約の一覧", icon: "list", onPress: () => router.push("/scheduled") },
+        { label: t("時刻を決めて送る"), icon: "clock", hint: t("予約送信。その時刻に送ります"), onPress: () => schedule(false) },
+        { label: t("タイムカプセル"), icon: "envelope", hint: t("封をして、選んだ日に届けます（何か月・何年先でも）"), onPress: () => schedule(true) },
+        { label: t("予約の一覧"), icon: "list", onPress: () => router.push("/scheduled") },
       ],
     });
 
@@ -1206,7 +1215,7 @@ export default function DmChatScreen() {
   /** すべての絵文字・スタンプから選んで付ける */
   const openReactionPicker = (m: DmMessage) =>
     openSheet({
-      title: "リアクション",
+      title: t("リアクション"),
       header: <EmojiPicker height={300} onPick={(c) => closeSheet(() => react(m, c))} />,
       items: [],
     });
@@ -1229,10 +1238,10 @@ export default function DmChatScreen() {
 
   /** 自分の画面からだけ消す（NIP-17 には相手の画面から消す方法がない） */
   const removeMine = (m: DmMessage) =>
-    Alert.alert("自分の画面から消しますか？", "この端末の一覧から消えます。相手の画面・ほかの端末には残ります。", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("自分の画面から消しますか？"), t("この端末の一覧から消えます。相手の画面・ほかの端末には残ります。"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "消す",
+        text: t("消す"),
         style: "destructive",
         onPress: () => {
           removeForMe(m.id);
@@ -1244,7 +1253,7 @@ export default function DmChatScreen() {
   /** 吹き出しの長押し：すぐのリアクション・返信・コピー・編集・送信取消・転送 */
   const openMessageMenu = (m: DmMessage) => {
     openSheet({
-      title: `${m.sender === me ? "あなた" : "メッセージ"} · ${clockTime(m.createdAt)}`,
+      title: t("{who} · {time}", { who: m.sender === me ? t("あなた") : t("メッセージ"), time: clockTime(m.createdAt) }),
       header:
         canSign && !m.status ? (
           <View className="gap-[6px]">
@@ -1252,7 +1261,7 @@ export default function DmChatScreen() {
             {/* メニューが開くと、すぐのリアクションが左から順にぽんっと出る（iMessage のタップバックのように） */}
             {QUICK_REACTIONS.map((e, i) => (
               <Enter key={e} playKey={m.id} kind="pop" delay={staggerDelay(i)}>
-                <Squish accessibilityRole="button" accessibilityLabel={`${e} を付ける`} onPress={() => closeSheet(() => react(m, { label: e }))} to={TAPBACK_GROW}>
+                <Squish accessibilityRole="button" accessibilityLabel={t("{name} を付ける", { name: e })} onPress={() => closeSheet(() => react(m, { label: e }))} to={TAPBACK_GROW}>
                   <View className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip">
                     <Txt className="text-[24px]">{e}</Txt>
                   </View>
@@ -1260,7 +1269,7 @@ export default function DmChatScreen() {
               </Enter>
             ))}
             <Enter playKey={m.id} kind="pop" delay={staggerDelay(QUICK_REACTIONS.length)}>
-              <Squish accessibilityRole="button" accessibilityLabel="ほかの絵文字・スタンプ" onPress={() => closeSheet(() => openReactionPicker(m))} to={MOTION.pressIcon}>
+              <Squish accessibilityRole="button" accessibilityLabel={t("ほかの絵文字・スタンプ")} onPress={() => closeSheet(() => openReactionPicker(m))} to={MOTION.pressIcon}>
                 <View className="h-[46px] w-[46px] items-center justify-center rounded-full bg-chip">
                   <Icon name="plus" size={20} tone="sub" />
                 </View>
@@ -1283,7 +1292,7 @@ export default function DmChatScreen() {
     const items: SheetItem[] = [];
     if (sign)
       items.push({
-        label: "返信",
+        label: t("返信"),
         icon: "corner-left",
         onPress: () => {
           setEditing(null);
@@ -1291,13 +1300,13 @@ export default function DmChatScreen() {
           composer.current?.focus();
         },
       });
-    if (imageOf(m) && canCopyImage()) items.push({ label: "画像をコピー", icon: "image", onPress: () => void copyMessageImage(m) });
+    if (imageOf(m) && canCopyImage()) items.push({ label: t("画像をコピー"), icon: "image", onPress: () => void copyMessageImage(m) });
     else if (!media && !stampOf(m) && !m.x?.poll)
-      items.push({ label: "文をコピー", icon: "copy", onPress: () => void Clipboard.setStringAsync(chat.edits.get(m.id) ?? m.content).then(() => toast("コピーしました")) });
+      items.push({ label: t("文をコピー"), icon: "copy", onPress: () => void Clipboard.setStringAsync(chat.edits.get(m.id) ?? m.content).then(() => toast(t("コピーしました"))) });
     // 自分の文のメッセージは書き直せる（Discord の編集）。ほかのアプリでは、新しいメッセージに見える
     if (sign && mine && !media && !stampOf(m) && !m.x?.poll)
       items.push({
-        label: "編集",
+        label: t("編集"),
         icon: "edit",
         onPress: () => {
           setReplyTo(null);
@@ -1309,14 +1318,14 @@ export default function DmChatScreen() {
     // 送信取消（LINE）。Noroshi の画面からは消える。ほかのアプリには残ることがある
     if (sign && mine)
       items.push({
-        label: "送信を取り消す",
+        label: t("送信を取り消す"),
         icon: "trash",
         tone: "hot",
         onPress: () =>
-          Alert.alert("送信を取り消しますか？", "参加者の Noroshi の画面から消えます。ほかのアプリには残ることがあります。", [
-            { text: "やめる", style: "cancel" },
+          Alert.alert(t("送信を取り消しますか？"), t("参加者の Noroshi の画面から消えます。ほかのアプリには残ることがあります。"), [
+            { text: t("やめる"), style: "cancel" },
             {
-              text: "取り消す",
+              text: t("取り消す"),
               style: "destructive",
               onPress: () => {
                 if (replyTo?.id === m.id) setReplyTo(null);
@@ -1326,8 +1335,8 @@ export default function DmChatScreen() {
             },
           ]),
       });
-    if (sign && !(m.local && !m.file)) items.push({ label: "転送", icon: "share", onPress: () => openForward(m) });
-    if (ok) items.push({ label: "そのほか…", icon: "more", onPress: () => openMessageMore(m) });
+    if (sign && !(m.local && !m.file)) items.push({ label: t("転送"), icon: "share", onPress: () => openForward(m) });
+    if (ok) items.push({ label: t("そのほか…"), icon: "more", onPress: () => openMessageMore(m) });
     return items;
   };
 
@@ -1339,7 +1348,7 @@ export default function DmChatScreen() {
     if (canSign && group) {
       const current = chat.announcement?.id === m.id;
       items.push({
-        label: current ? "アナウンスを外す" : "アナウンスする（みんなの上に出す）",
+        label: current ? t("アナウンスを外す") : t("アナウンスする（みんなの上に出す）"),
         icon: "megaphone",
         onPress: () =>
           void announceMessage(peer, current ? null : m, previewText(m)).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error")),
@@ -1347,29 +1356,29 @@ export default function DmChatScreen() {
     }
     items.push(
       {
-        label: pinnedMsgId === m.id ? "上の固定を外す" : "会話の上に固定（自分だけ）",
+        label: pinnedMsgId === m.id ? t("上の固定を外す") : t("会話の上に固定（自分だけ）"),
         icon: "pin",
         onPress: () => {
           setPinnedMessage(peer, pinnedMsgId === m.id ? null : m.id);
-          toast(pinnedMsgId === m.id ? "固定を外しました" : "会話の上に固定しました");
+          toast(pinnedMsgId === m.id ? t("固定を外しました") : t("会話の上に固定しました"));
         },
       },
       {
-        label: starredIds.includes(m.id) ? "スターを外す" : "スターを付ける",
+        label: starredIds.includes(m.id) ? t("スターを外す") : t("スターを付ける"),
         icon: "award",
         onPress: () => {
           const on = !useConvPrefs.getState().starred.includes(m.id);
           setStarred(m.id, on);
-          toast(on ? "スターを付けました" : "スターを外しました");
+          toast(on ? t("スターを付けました") : t("スターを外しました"));
         },
       },
     );
-    if (media && canShareFile) items.push({ label: "保存・共有", icon: "share", onPress: () => void shareMessageMedia(m) });
+    if (media && canShareFile) items.push({ label: t("保存・共有"), icon: "share", onPress: () => void shareMessageMedia(m) });
     // 吹き出しのカスタム絵文字を、自分のスタンプに足す
     const emojiItem = emojiAddItem(Object.entries(m.emojis ?? {}).map(([shortcode, url]) => ({ shortcode, url })));
     if (emojiItem) items.push(emojiItem);
-    items.push({ label: "自分の画面から消す", icon: "trash", tone: "hot", onPress: () => removeMine(m) });
-    openSheet({ title: "そのほか", items });
+    items.push({ label: t("自分の画面から消す"), icon: "trash", tone: "hot", onPress: () => removeMine(m) });
+    openSheet({ title: t("そのほか"), items });
   };
 
   /** ほかの会話に送る（写真・動画は、置いてある暗号文をそのまま使う。鍵は宛先ごとの封筒に入る） */
@@ -1380,17 +1389,17 @@ export default function DmChatScreen() {
         if (m.file) await sendDm(to, "", [], false, { file: m.file });
         else await sendDm(to, m.content, emojiTags);
         feedback.sent();
-        toast(`${name} に転送しました`);
+        toast(t("{name} に転送しました", { name }));
       } catch (e) {
         feedback.error();
-        toast(`${name} に転送できませんでした（${e instanceof Error ? e.message : String(e)}）`, "error");
+        toast(t("{name} に転送できませんでした（{reason}）", { name, reason: e instanceof Error ? e.message : String(e) }), "error");
       }
     })();
 
   const openForward = (m: DmMessage) => {
     if (m.local && !m.file) return;
     openSheet({
-      title: "転送する相手",
+      title: t("転送する相手"),
       header: <ForwardTargets exclude={peer} onPick={(to, name) => closeSheet(() => forward(m, to, name))} />,
       items: [],
     });
@@ -1399,7 +1408,7 @@ export default function DmChatScreen() {
   /** 会話の写真・動画（押すとその場所へ） */
   const openMediaGallery = () =>
     openSheet({
-      title: "写真・動画",
+      title: t("写真・動画"),
       header: <MediaGrid messages={messages} onPick={(id) => closeSheet(() => jumpTo(id))} />,
       items: [],
     });
@@ -1410,33 +1419,33 @@ export default function DmChatScreen() {
       title: peerName,
       items: [
         {
-          label: "会話の中を探す",
+          label: t("会話の中を探す"),
           icon: "search",
           onPress: () => setSearchOpen(true),
         },
-        { label: "写真・動画", icon: "image", onPress: openMediaGallery },
+        { label: t("写真・動画"), icon: "image", onPress: openMediaGallery },
         {
-          label: pinned ? "ピン留めを外す" : "一覧の上にピン留め",
+          label: pinned ? t("ピン留めを外す") : t("一覧の上にピン留め"),
           icon: "pin",
           onPress: () => setPinned(peer, !pinned),
         },
         {
-          label: muted ? "通知を入れる" : "通知を切る",
+          label: muted ? t("通知を入れる") : t("通知を切る"),
           icon: muted ? "bell" : "mute",
           onPress: () => {
             if (!muted) return openConvMuteMenu(peer);
             setMutedConv(peer, false);
-            toast("通知を入れました");
+            toast(t("通知を入れました"));
           },
         },
         group
           ? {
-              label: "グループの設定（名前・アイコン・参加者）",
+              label: t("グループの設定（名前・アイコン・参加者）"),
               icon: "users",
               onPress: () => openMembers(),
             }
           : {
-              label: "プロフィールを見る",
+              label: t("プロフィールを見る"),
               icon: "user",
               onPress: () => router.push(`/user/${peer}`),
             },
@@ -1454,7 +1463,7 @@ export default function DmChatScreen() {
 
   const openStamps = () =>
     openSheet({
-      title: "スタンプ・絵文字",
+      title: t("スタンプ・絵文字"),
       header: (
         <EmojiPicker
           onPick={(c) => {
@@ -1489,10 +1498,10 @@ export default function DmChatScreen() {
     const room = MAX_STAGED - stagedRef.current.length;
     if (room <= 0) {
       feedback.error();
-      toast(`一度に送れるのは ${MAX_STAGED} 個までです`, "error");
+      toast(t("一度に送れるのは {n} 個までです", { n: MAX_STAGED }), "error");
       return;
     }
-    if (picked.length > room) toast(`一度に送れるのは ${MAX_STAGED} 個までです`, "error");
+    if (picked.length > room) toast(t("一度に送れるのは {n} 個までです", { n: MAX_STAGED }), "error");
     const next = [...stagedRef.current, ...picked.slice(0, room)];
     stagedRef.current = next;
     setStaged(next);
@@ -1534,7 +1543,7 @@ export default function DmChatScreen() {
       e.preventDefault();
       setDragging(false);
       const media = mediaFromFiles(e.dataTransfer?.files ?? []);
-      if (media.length === 0) toast("送れるのは写真と動画です", "error");
+      if (media.length === 0) toast(t("送れるのは写真と動画です"), "error");
       else stageMediaRef.current(media);
     };
     document.addEventListener("paste", onPaste);
@@ -1626,10 +1635,10 @@ export default function DmChatScreen() {
   if (!peer || unknownGroup)
     return (
       <ScreenFrame>
-        <Window title="メッセージ" onClose={goBack}>
+        <Window title={t("メッセージ")} onClose={goBack}>
           <EmptyState
-            title={unknownGroup ? "このグループが見つかりません" : "相手が見つかりません"}
-            body={unknownGroup ? "メッセージが届くと、ここに出ます" : "リンクが壊れているか、npub の形が正しくないようです"}
+            title={unknownGroup ? t("このグループが見つかりません") : t("相手が見つかりません")}
+            body={unknownGroup ? t("メッセージが届くと、ここに出ます") : t("リンクが壊れているか、npub の形が正しくないようです")}
           />
         </Window>
       </ScreenFrame>
@@ -1643,7 +1652,7 @@ export default function DmChatScreen() {
           lead={
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={group ? "グループの設定" : `${peerName} のプロフィール`}
+              accessibilityLabel={group ? t("グループの設定") : t("{name} のプロフィール", { name: peerName })}
               onPress={group ? openMembers : () => router.push(`/user/${peer}`)}
               className="min-w-0 flex-1 flex-row items-center gap-[10px]"
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -1656,7 +1665,7 @@ export default function DmChatScreen() {
                 <View className="flex-row items-center gap-[4px]">
                   <Icon name="lock" size={11} tone="sub" />
                   <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-                    {group ? `グループ · ${members.length + 1} 人` : "暗号化された会話"}
+                    {group ? t("グループ · {n} 人", { n: members.length + 1 }) : t("暗号化された会話")}
                   </Txt>
                 </View>
               </View>
@@ -1668,7 +1677,7 @@ export default function DmChatScreen() {
               {group ? null : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Zapを送る"
+                  accessibilityLabel={t("Zapを送る")}
                   onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey: peer } }) : explainReadonly}
                   hitSlop={6}
                   className="h-[36px] w-[36px] items-center justify-center rounded-full"
@@ -1679,7 +1688,7 @@ export default function DmChatScreen() {
               )}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="会話のメニュー（探す・写真・ピン留め・通知）"
+                accessibilityLabel={t("会話のメニュー（探す・写真・ピン留め・通知）")}
                 onPress={openChatMenu}
                 hitSlop={6}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"
@@ -1696,19 +1705,19 @@ export default function DmChatScreen() {
                 <TextField
                   value={query}
                   onChangeText={changeQuery}
-                  placeholder="会話の中を探す"
-                  accessibilityLabel="会話の中を探す"
+                  placeholder={t("会話の中を探す")}
+                  accessibilityLabel={t("会話の中を探す")}
                   autoFocus
                   returnKeyType="search"
                   onSubmitEditing={() => stepHit(1)}
                 />
               </View>
               <Txt tone="sub" className="min-w-[44px] text-center text-[12px]" accessibilityLiveRegion="polite">
-                {query.trim() ? (matches.length > 0 ? `${hit + 1} / ${matches.length}` : "なし") : ""}
+                {query.trim() ? (matches.length > 0 ? `${hit + 1} / ${matches.length}` : t("なし")) : ""}
               </Txt>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="ひとつ前（古い方）"
+                accessibilityLabel={t("ひとつ前（古い方）")}
                 disabled={matches.length < 2}
                 onPress={() => stepHit(1)}
                 hitSlop={4}
@@ -1719,7 +1728,7 @@ export default function DmChatScreen() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="ひとつ次（新しい方）"
+                accessibilityLabel={t("ひとつ次（新しい方）")}
                 disabled={matches.length < 2}
                 onPress={() => stepHit(-1)}
                 hitSlop={4}
@@ -1730,7 +1739,7 @@ export default function DmChatScreen() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="探すのをやめる"
+                accessibilityLabel={t("探すのをやめる")}
                 onPress={closeSearch}
                 hitSlop={6}
                 className="h-[34px] w-[30px] items-center justify-center"
@@ -1750,7 +1759,7 @@ export default function DmChatScreen() {
           {mentionJump ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="あなたへのメンションへ移る"
+              accessibilityLabel={t("あなたへのメンションへ移る")}
               onPress={() => {
                 jumpTo(mentionJump);
                 setMentionSeen(mentionJump);
@@ -1762,7 +1771,7 @@ export default function DmChatScreen() {
                 <Icon name="at" size={14} tone="panel" />
               </View>
               <Txt tone="accent" className="flex-1 text-[12.5px] font-bold">
-                あなたへのメンションがあります
+                {t("あなたへのメンションがあります")}
               </Txt>
               <Icon name="chevron-right" size={14} tone="accent" />
             </Pressable>
@@ -1796,7 +1805,7 @@ export default function DmChatScreen() {
             {away ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={unseen > 0 ? `新しいメッセージ ${unseen} 件。いちばん下へ` : "いちばん下へ"}
+                accessibilityLabel={unseen > 0 ? t("新しいメッセージ {n} 件。いちばん下へ", { n: unseen }) : t("いちばん下へ")}
                 onPress={toLatest}
                 className="absolute bottom-[12px] right-[14px] h-[40px] flex-row items-center gap-[6px] rounded-full bg-panel px-[12px]"
                 style={{
@@ -1807,7 +1816,7 @@ export default function DmChatScreen() {
               >
                 {unseen > 0 ? (
                   <Txt tone="accent" className="text-[12.5px] font-bold">
-                    新着 {unseen}
+                    {t("新着 {n}", { n: unseen })}
                   </Txt>
                 ) : null}
                 <Icon name="chevron-down" size={20} tone={unseen > 0 ? "accent" : "fg"} />
@@ -1826,7 +1835,7 @@ export default function DmChatScreen() {
               >
                 <Icon name="image-plus" size={34} tone="accent" />
                 <Txt tone="accent" className="text-[14px] font-bold">
-                  ここに落とすと、送る前の欄に置きます
+                  {t("ここに落とすと、送る前の欄に置きます")}
                 </Txt>
               </View>
             ) : null}
@@ -1835,23 +1844,23 @@ export default function DmChatScreen() {
           {messages.length === 0 ? (
             <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pb-[10px]">
               {canSign ? (
-                OPENERS.map((t) => (
+                OPENERS.map((opener) => (
                   <Pressable
-                    key={t}
+                    key={opener}
                     accessibilityRole="button"
-                    accessibilityLabel={`「${t}」を入れる`}
-                    onPress={() => composer.current?.setText(t)}
+                    accessibilityLabel={t("「{text}」を入れる", { text: t(opener) })}
+                    onPress={() => composer.current?.setText(t(opener))}
                     className="rounded-[16px] rounded-bl-[6px] bg-soft px-[12px] py-[7px]"
                     style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
                   >
                     <Txt tone="accent" className="text-[13px] font-bold">
-                      {t}
+                      {t(opener)}
                     </Txt>
                   </Pressable>
                 ))
               ) : (
                 <Txt tone="sub" className="text-[13px]">
-                  DM は署名方式でログインすると使えます
+                  {t("DM は署名方式でログインすると使えます")}
                 </Txt>
               )}
             </View>
@@ -2041,7 +2050,7 @@ function Composer({
           <Icon name="edit" size={14} tone="accent" />
           <View className="flex-1">
             <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-              メッセージを編集中
+              {t("メッセージを編集中")}
             </Txt>
             <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
               {previewText(editing)}
@@ -2049,7 +2058,7 @@ function Composer({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="編集をやめる"
+            accessibilityLabel={t("編集をやめる")}
             hitSlop={8}
             onPress={() => {
               onCancelEdit();
@@ -2067,13 +2076,13 @@ function Composer({
           <Icon name="corner-left" size={14} tone="accent" />
           <View className="flex-1">
             <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-              {displayName(replyName, replyTo.sender)} に返信
+              {t("{name} に返信", { name: displayName(replyName, replyTo.sender) })}
             </Txt>
             <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
               {previewText(replyTo)}
             </Txt>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="返信をやめる" hitSlop={8} onPress={onCancelReply}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("返信をやめる")} hitSlop={8} onPress={onCancelReply}>
             <Icon name="close" size={16} tone="sub" />
           </Pressable>
         </View>
@@ -2082,11 +2091,11 @@ function Composer({
       {/* 置いたものがなくなっても、消える動きのあいだは並びを残す（StagedTray が自分で消える） */}
       <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} />
       <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
-        <ComposerIcon icon="image-plus" label="写真・動画を送る（暗号化）" dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
-        <ComposerIcon icon="clock" label="あとで送る（予約・タイムカプセル）" dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
+        <ComposerIcon icon="image-plus" label={t("写真・動画を送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
+        <ComposerIcon icon="clock" label={t("あとで送る（予約・タイムカプセル）")} dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
         <ComposerIcon
           icon="poll"
-          label="投票を作る"
+          label={t("投票を作る")}
           dim={!canSign}
           onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
         />
@@ -2108,10 +2117,10 @@ function Composer({
             }}
             value={text}
             onChangeText={setText}
-            placeholder={wide ? "メッセージ（Enter で送信・Shift + Enter で改行）" : "Aa"}
+            placeholder={wide ? t("メッセージ（Enter で送信・Shift + Enter で改行）") : "Aa"}
             placeholderTextColor={colors.sub}
             selectionColor={colors.accent}
-            accessibilityLabel="メッセージ"
+            accessibilityLabel={t("メッセージ")}
             editable={canSign}
             multiline
             // パソコンでは Enter で送る（Shift + Enter で改行。日本語の変換中の Enter は送らない）
@@ -2142,7 +2151,7 @@ function Composer({
           />
           <Squish
             accessibilityRole="button"
-            accessibilityLabel="スタンプ・絵文字"
+            accessibilityLabel={t("スタンプ・絵文字")}
             onPress={canSign ? onOpenStamps : explainReadonly}
             hitSlop={6}
             to={MOTION.pressIcon}
@@ -2159,7 +2168,7 @@ function Composer({
           {sendMode ? (
             <Squish
               accessibilityRole="button"
-              accessibilityLabel="送信"
+              accessibilityLabel={t("送信")}
               onPress={canSign ? onSend : explainReadonly}
               onLongPress={canSign && typed && staged.length === 0 ? onOpenLater : undefined}
               hitSlop={4}
@@ -2174,7 +2183,7 @@ function Composer({
             // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
             <Squish
               accessibilityRole="button"
-              accessibilityLabel="❤️ を送る"
+              accessibilityLabel={t("❤️ を送る")}
               onPress={canSign ? onHeart : explainReadonly}
               hitSlop={4}
               to={MOTION.pressIcon}
@@ -2238,7 +2247,7 @@ function StagedTray({ items, onRemove, onAdd }: { items: PickedMedia[]; onRemove
     <Vanish gone={emptied} onGone={clear}>
       <Enter playKey="tray" kind="rise">
         <View
-          accessibilityLabel={emptied ? undefined : `送る前の写真・動画 ${items.length} 個`}
+          accessibilityLabel={emptied ? undefined : t("送る前の写真・動画 {n} 個", { n: items.length })}
           className="mx-[10px] mb-[6px] rounded-[16px] bg-chip px-[8px] py-[8px]"
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingRight: 4 }}>
@@ -2256,19 +2265,19 @@ function StagedTray({ items, onRemove, onAdd }: { items: PickedMedia[]; onRemove
                           <Icon name="play" size={24} tone="sub" />
                         </View>
                       ) : (
-                        <Image source={{ uri: m.uri }} style={{ width: 72, height: 72 }} contentFit="cover" accessibilityLabel={i < 0 ? undefined : "置いた写真"} />
+                        <Image source={{ uri: m.uri }} style={{ width: 72, height: 72 }} contentFit="cover" accessibilityLabel={i < 0 ? undefined : t("置いた写真")} />
                       )}
                       {video ? (
                         <View pointerEvents="none" className="absolute bottom-[4px] left-[4px] rounded-[6px] px-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
                           <Txt className="text-[10px] font-bold" style={{ color: "#fff" }} maxFontSizeMultiplier={1}>
-                            動画
+                            {t("動画")}
                           </Txt>
                         </View>
                       ) : null}
                       {i < 0 ? null : (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`${i + 1} つ目の${video ? "動画" : "写真"}を外す`}
+                          accessibilityLabel={video ? t("{n} つ目の動画を外す", { n: i + 1 }) : t("{n} つ目の写真を外す", { n: i + 1 })}
                           onPress={() => onRemove(i)}
                           hitSlop={8}
                           className="absolute right-[4px] top-[4px] h-[22px] w-[22px] items-center justify-center rounded-full"
@@ -2283,7 +2292,7 @@ function StagedTray({ items, onRemove, onAdd }: { items: PickedMedia[]; onRemove
               );
             })}
             {onAdd && !emptied && items.length < MAX_STAGED ? (
-              <Squish accessibilityRole="button" accessibilityLabel="写真・動画を足す" onPress={onAdd} to={MOTION.pressIcon}>
+              <Squish accessibilityRole="button" accessibilityLabel={t("写真・動画を足す")} onPress={onAdd} to={MOTION.pressIcon}>
                 <View className="h-[72px] w-[72px] items-center justify-center rounded-[12px] border border-dashed" style={{ borderColor: colors.sub }}>
                   <Icon name="plus" size={22} tone="sub" />
                 </View>
@@ -2311,7 +2320,7 @@ function ForwardTargets({ exclude, onPick }: { exclude: string; onPick: (conv: s
   if (convs.length === 0)
     return (
       <Txt tone="sub" className="px-[12px] py-[16px] text-center text-[13px]">
-        ほかの会話がまだありません
+        {t("ほかの会話がまだありません")}
       </Txt>
     );
   return (
@@ -2328,7 +2337,7 @@ function ForwardRow({ conv, onPick }: { conv: string; onPick: (conv: string, nam
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name} に転送`}
+      accessibilityLabel={t("{name} に転送", { name })}
       onPress={() => onPick(conv, name)}
       className="flex-row items-center gap-[12px] rounded-[14px] px-[12px] py-[8px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -2364,7 +2373,7 @@ function MediaGrid({ messages, onPick }: { messages: DmMessage[]; onPick: (id: s
   if (items.length === 0)
     return (
       <Txt tone="sub" className="px-[12px] py-[16px] text-center text-[13px]">
-        この会話には、まだ写真・動画がありません
+        {t("この会話には、まだ写真・動画がありません")}
       </Txt>
     );
   const size = 96;
@@ -2376,7 +2385,7 @@ function MediaGrid({ messages, onPick }: { messages: DmMessage[]; onPick: (id: s
             <Pressable
               key={`${it.id}-${i}`}
               accessibilityRole="imagebutton"
-              accessibilityLabel={it.video ? "動画。押すとその場所へ" : "写真。押すとその場所へ"}
+              accessibilityLabel={it.video ? t("動画。押すとその場所へ") : t("写真。押すとその場所へ")}
               onPress={() => onPick(it.id)}
               className="items-center justify-center overflow-hidden rounded-[10px] bg-chip"
               style={{ width: size, height: size }}

@@ -6,6 +6,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { useCanSign } from "@/nostr/account";
 import { Alert } from "@/lib/alert";
 import { loadOlderDms, rereadAllDms, useDmStore } from "@/nostr/dm/store";
+import { t } from "@/i18n";
 
 export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
   const { colors } = useTheme();
@@ -24,7 +25,7 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
       {showOlder ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="もっと前の DM を読む"
+          accessibilityLabel={t("もっと前の DM を読む")}
           disabled={older === "loading"}
           onPress={() => void loadOlderDms()}
           hitSlop={6}
@@ -36,22 +37,22 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
           ) : null}
           <Txt tone="sub" className="text-[12.5px] font-bold">
             {older === "loading"
-              ? "前の DM を読んでいます…"
-              : "もっと前の DM を読む"}
+              ? t("前の DM を読んでいます…")
+              : t("もっと前の DM を読む")}
           </Txt>
         </Pressable>
       ) : null}
       {compact ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="DM を最初から読み直す"
+          accessibilityLabel={t("DM を最初から読み直す")}
           onPress={confirmReread}
           hitSlop={6}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
           className="mt-[10px] px-[10px] py-[4px]"
         >
           <Txt tone="sub" className="text-[12px] underline">
-            前の DM が見つからないとき：最初から読み直す
+            {t("前の DM が見つからないとき：最初から読み直す")}
           </Txt>
         </Pressable>
       )}
@@ -61,11 +62,11 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
 
 function confirmReread() {
   Alert.alert(
-    "DM を最初から読み直す",
-    "届いている DM をすべてもう一度開きます。署名アプリ・ブラウザ拡張に、DM の数だけ復号の確認が出ることがあります。読めている DM はそのまま残ります。",
+    t("DM を最初から読み直す"),
+    t("届いている DM をすべてもう一度開きます。署名アプリ・ブラウザ拡張に、DM の数だけ復号の確認が出ることがあります。読めている DM はそのまま残ります。"),
     [
-      { text: "やめる", style: "cancel" },
-      { text: "読み直す", onPress: () => rereadAllDms() },
+      { text: t("やめる"), style: "cancel" },
+      { text: t("読み直す"), onPress: () => rereadAllDms() },
     ],
   );
 }

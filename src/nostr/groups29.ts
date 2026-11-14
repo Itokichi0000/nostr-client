@@ -16,6 +16,7 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { imetaTag, type UploadedMedia } from "@/lib/upload";
+import { t } from "@/i18n";
 
 export const GROUP_META = 39000;
 export const GROUP_ADMINS = 39001;
@@ -271,7 +272,7 @@ export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reac
 const localEcho = new Map<string, (e: NDKEvent) => void>();
 
 async function sendToGroup(ref: GroupRef, kind: number, content: string, tags: string[][]): Promise<NDKEvent> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const ev = new NDKEvent(ndk, { kind, content, tags: [["h", ref.id], ...tags] });
   await signEvent(ev);
   await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk, false), timeoutMs: 12_000 });
@@ -295,11 +296,11 @@ export type GroupMessageOptions = {
 export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKEvent[], options: GroupMessageOptions = {}): Promise<void> {
   const clean = text.trim();
   const media = options.attachments ?? [];
-  if (!clean && media.length === 0) throw new Error("本文か画像・動画を入れてください");
+  if (!clean && media.length === 0) throw new Error(t("本文か画像・動画を入れてください"));
   const tags: string[][] = previousTags(recent);
   if (options.replyTo) {
-    if (!(await verified(options.replyTo))) throw new Error("返信先の署名を確かめられませんでした");
-    if (!recent.some((e) => e.id === options.replyTo?.id && e.kind === GROUP_CHAT)) throw new Error("この部屋の発言にだけ返信できます");
+    if (!(await verified(options.replyTo))) throw new Error(t("返信先の署名を確かめられませんでした"));
+    if (!recent.some((e) => e.id === options.replyTo?.id && e.kind === GROUP_CHAT)) throw new Error(t("この部屋の発言にだけ返信できます"));
     tags.push(["e", options.replyTo.id, ref.relay, "reply", options.replyTo.pubkey], ["p", options.replyTo.pubkey]);
   }
   if (options.videoTime !== undefined && Number.isFinite(options.videoTime) && options.videoTime >= 0 && options.replyTo) {
@@ -314,8 +315,8 @@ export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKE
 
 /** NIP-25。リアクションも所属するNIP-29リレーだけに送る。 */
 export async function sendGroupReaction(ref: GroupRef, target: NDKEvent, recent: NDKEvent[], emoji = "+"): Promise<void> {
-  if (!(await verified(target))) throw new Error("対象の署名を確かめられませんでした");
-  if (target.kind !== GROUP_CHAT || !recent.some((e) => e.id === target.id)) throw new Error("この部屋の発言にだけ反応できます");
+  if (!(await verified(target))) throw new Error(t("対象の署名を確かめられませんでした"));
+  if (target.kind !== GROUP_CHAT || !recent.some((e) => e.id === target.id)) throw new Error(t("この部屋の発言にだけ反応できます"));
   const tags: string[][] = [
     ...previousTags(recent),
     ["e", target.id, ref.relay, target.pubkey],
@@ -367,7 +368,7 @@ export function useWatchMyGroups(owner: string | null) {
 
 async function editMyGroups(mutate: (tags: string[][]) => string[][]) {
   const { event, ready, owner } = useMyGroups.getState();
-  if (!ready) throw new Error("一覧を読み込み中です。少し待ってからもう一度お試しください");
+  if (!ready) throw new Error(t("一覧を読み込み中です。少し待ってからもう一度お試しください"));
   const tags = mutate((event?.tags ?? []).map((t) => [...t]));
   const ev = new NDKEvent(ndk, { kind: GROUP_LIST, content: event?.content ?? "", tags, ...(owner ? { pubkey: owner } : {}) });
   await signAndPublishReplaceable(ev, (event?.created_at ?? 0) + 1);
@@ -388,13 +389,13 @@ export async function leaveGroup(g: GroupRef): Promise<void> {
 /** 部屋を作る（リレーが許していれば。作った人が管理者になる） */
 export async function createGroup(relay: string, name: string, about: string, open: boolean): Promise<Group> {
   const n = name.trim();
-  if (!n) throw new Error("部屋の名前を入れてください");
+  if (!n) throw new Error(t("部屋の名前を入れてください"));
   const id = Math.random().toString(36).slice(2, 10);
   const ref = { id, relay: norm(relay) };
   try {
     await sendToGroup(ref, GROUP_CREATE, "", []);
   } catch (e) {
-    throw new Error(`${host(relay)} は部屋を作らせてくれませんでした（${e instanceof Error ? e.message : String(e)}）`);
+    throw new Error(t("{relay} は部屋を作らせてくれませんでした（{reason}）", { relay: host(relay), reason: e instanceof Error ? e.message : String(e) }));
   }
   const meta: string[][] = [["name", n], ["about", about.trim()], [open ? "open" : "closed"], ["public"]];
   await sendToGroup(ref, GROUP_EDIT, "", meta).catch(() => undefined);

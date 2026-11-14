@@ -16,6 +16,7 @@ import { goBack } from "@/lib/nav";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { nengajoTags } from "@/nostr/dm/extras";
 import { sendDm } from "@/nostr/dm/store";
+import { t } from "@/i18n";
 
 const MAX_EXTRA = 60;
 
@@ -68,17 +69,17 @@ export default function NengajoScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="年賀状" onClose={goBack}>
+      <Window title={t("年賀状")} onClose={goBack}>
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 16 }}>
           <View className="items-center">
             <NengajoCard content={body} eto={eto} year={year} />
           </View>
           <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
-            {year}年は{eto}年（{ETO_INFO[eto].yomi}どし）。Noroshi ではこのカードで、ほかのアプリでは文として届きます
+            {t("{year}年は{eto}年（{yomi}どし）。Noroshi ではこのカードで、ほかのアプリでは文として届きます", { year, eto, yomi: ETO_INFO[eto].yomi, animal: t(eto) })}
           </Txt>
           <View className="gap-[8px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              見出し
+              {t("見出し")}
             </Txt>
             <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-[8px]">
               {NENGAJO_HEADLINES.map((h) => (
@@ -88,7 +89,7 @@ export default function NengajoScreen() {
           </View>
           <View className="gap-[8px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              文
+              {t("文")}
             </Txt>
             <View accessibilityRole="radiogroup" className="gap-[8px]">
               {NENGAJO_MESSAGES.map((m) => (
@@ -98,7 +99,7 @@ export default function NengajoScreen() {
           </View>
           <View className="gap-[6px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              ひとこと（なくても大丈夫・{MAX_EXTRA} 文字まで）
+              {t("ひとこと（なくても大丈夫・{n} 文字まで）", { n: MAX_EXTRA })}
             </Txt>
             <TextField
               value={extra}
@@ -106,11 +107,11 @@ export default function NengajoScreen() {
               onChangeText={(t) => {
                 if (!stopIfSecret(t)) setExtra(t.slice(0, MAX_EXTRA));
               }}
-              placeholder="例：今年もお茶しましょう"
-              accessibilityLabel="年賀状のひとこと"
+              placeholder={t("例：今年もお茶しましょう")}
+              accessibilityLabel={t("年賀状のひとこと")}
             />
           </View>
-          <Button variant="primary" size="lg" icon="send" label="年賀状を送る" disabled={busy} onPress={() => void send()} />
+          <Button variant="primary" size="lg" icon="send" label={t("年賀状を送る")} disabled={busy} onPress={() => void send()} />
         </ScrollView>
       </Window>
     </ScreenFrame>

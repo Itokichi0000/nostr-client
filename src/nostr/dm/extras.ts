@@ -114,6 +114,7 @@ export const nengajoTags = (eto: Eto, year: number): string[][] => [["noroshi-ca
 
 /** 投票の本文（ほかのアプリでも読めるように） */
 export function pollText(p: DmPoll): string {
+  // i18n-ignore（ほかのアプリでも読める本文）
   return [`📊 ${p.question}`, ...p.options.map((o, i) => `${i + 1}. ${o}`), p.multi ? "（いくつでも選べます）" : ""].filter(Boolean).join("\n");
 }
 
@@ -131,7 +132,7 @@ export function isSystem(m: DmMessage): boolean {
 // ─── メンション ───
 
 /** みんなへのメンション（LINE の @All）。打つときは「@みんな」 */
-export const MENTION_ALL = "@みんな";
+export const MENTION_ALL = "@みんな"; // i18n-ignore（送る印。英語の画面では @everyone を入れる。受け取るときはどちらも読む）
 const ALL_RE = /(^|\s)@(みんな|all|everyone)(?=\s|$)/i;
 
 /** 自分の npub（吹き出しごとに bech32 に直さないよう、最後のものを覚える） */

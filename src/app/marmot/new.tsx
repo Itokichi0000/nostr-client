@@ -19,6 +19,7 @@ import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { createMarmotGroup, MAX_MARMOT_MEMBERS } from "@/nostr/marmot/engine";
 import { useMarmot } from "@/nostr/marmot/state";
+import { t } from "@/i18n";
 
 export default function NewMarmotGroupScreen() {
   const canSign = useCanSign();
@@ -32,14 +33,14 @@ export default function NewMarmotGroupScreen() {
   const blocked = picked.filter((p) => states[p] !== "yes");
   const cannot = busy || !name.trim() || picked.length === 0 || blocked.length > 0;
   const label = busy
-    ? "作っています…"
+    ? t("作っています…")
     : !name.trim()
-      ? "グループの名前を入れてください"
+      ? t("グループの名前を入れてください")
       : picked.length === 0
-        ? "招待する人を選んでください"
+        ? t("招待する人を選んでください")
         : blocked.length > 0
-          ? "招待できない人を外してください"
-          : `${picked.length + 1} 人ではじめる`;
+          ? t("招待できない人を外してください")
+          : t("{n} 人ではじめる", { n: picked.length + 1 });
 
   const create = async () => {
     if (!canSign) return explainReadonly();
@@ -58,32 +59,32 @@ export default function NewMarmotGroupScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="Marmot のグループを作る" onClose={goBack}>
+      <Window title={t("Marmot のグループを作る")} onClose={goBack}>
         {!ready ? (
-          <EmptyState title="Marmot を読み込んでいます…" />
+          <EmptyState title={t("Marmot を読み込んでいます…")} />
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
             <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
               <Icon name="shield" size={14} tone="accent" />
               <Txt className="flex-1 text-[12.5px] leading-[19px]">
-                招待できるのは、Marmot に対応したアプリ（White Noise など）を使っている人だけです。あとから人を足したり外したりできます
+                {t("招待できるのは、Marmot に対応したアプリ（White Noise など）を使っている人だけです。あとから人を足したり外したりできます")}
               </Txt>
             </View>
             <View className="gap-[6px]">
               <Txt tone="sub" className="text-[12px] font-bold">
-                グループの名前
+                {t("グループの名前")}
               </Txt>
-              <TextField value={name} onChangeText={setName} placeholder="例：週末ののろし会" accessibilityLabel="グループの名前" maxLength={60} />
+              <TextField value={name} onChangeText={setName} placeholder={t("例：週末ののろし会")} accessibilityLabel={t("グループの名前")} maxLength={60} />
             </View>
             <View className="gap-[6px]">
               <Txt tone="sub" className="text-[12px] font-bold">
-                どんなグループか（なくてもよい）
+                {t("どんなグループか（なくてもよい）")}
               </Txt>
-              <TextField value={about} onChangeText={setAbout} placeholder="参加者にだけ見えます" accessibilityLabel="グループの説明" maxLength={200} />
+              <TextField value={about} onChangeText={setAbout} placeholder={t("参加者にだけ見えます")} accessibilityLabel={t("グループの説明")} maxLength={200} />
             </View>
             <View className="gap-[6px]">
               <Txt tone="sub" className="text-[12px] font-bold">
-                招待する人（{picked.length} 人）
+                {t("招待する人（{n} 人）", { n: picked.length })}
               </Txt>
               <InvitePicker picked={picked} onChange={setPicked} states={states} onStates={setStates} max={Math.min(20, MAX_MARMOT_MEMBERS - 1)} />
             </View>

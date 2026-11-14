@@ -16,6 +16,7 @@ import { stopIfSecret } from "@/lib/secretGuard";
 import { sendPoll } from "@/nostr/dm/chatActions";
 import { MAX_POLL_OPTIONS } from "@/nostr/dm/extras";
 import { isGroupKey } from "@/nostr/dm/wrap";
+import { t } from "@/i18n";
 
 export default function NewPollScreen() {
   const { conv = "" } = useLocalSearchParams<{ conv: string }>();
@@ -28,7 +29,7 @@ export default function NewPollScreen() {
 
   const send = async () => {
     if (!ready) {
-      toast(question.trim() ? "選択肢を 2 つ以上入れてください" : "質問を入れてください", "error");
+      toast(question.trim() ? t("選択肢を 2 つ以上入れてください") : t("質問を入れてください"), "error");
       return;
     }
     // 秘密鍵（nsec1…）が入っていたら送らない（DM のメッセージと同じ）
@@ -48,17 +49,17 @@ export default function NewPollScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="投票を作る" onClose={goBack}>
+      <Window title={t("投票を作る")} onClose={goBack}>
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
           <View className="gap-[6px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              質問
+              {t("質問")}
             </Txt>
-            <TextField value={question} onChangeText={(t) => setQuestion(t.slice(0, 200))} placeholder="例：次の集まりはいつにする？" accessibilityLabel="投票の質問" autoFocus />
+            <TextField value={question} onChangeText={(t) => setQuestion(t.slice(0, 200))} placeholder={t("例：次の集まりはいつにする？")} accessibilityLabel={t("投票の質問")} autoFocus />
           </View>
           <View className="gap-[8px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              選択肢（{options.length} / {MAX_POLL_OPTIONS}）
+              {t("選択肢（{n} / {max}）", { n: options.length, max: MAX_POLL_OPTIONS })}
             </Txt>
             {options.map((o, i) => (
               <View key={i} className="flex-row items-center gap-[8px]">
@@ -66,14 +67,14 @@ export default function NewPollScreen() {
                   <TextField
                     value={o}
                     onChangeText={(t) => setOptions((list) => list.map((x, j) => (j === i ? t.slice(0, 80) : x)))}
-                    placeholder={`選択肢 ${i + 1}`}
-                    accessibilityLabel={`選択肢 ${i + 1}`}
+                    placeholder={t("選択肢 {n}", { n: i + 1 })}
+                    accessibilityLabel={t("選択肢 {n}", { n: i + 1 })}
                   />
                 </View>
                 {options.length > 2 ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`選択肢 ${i + 1} を消す`}
+                    accessibilityLabel={t("選択肢 {n} を消す", { n: i + 1 })}
                     hitSlop={6}
                     onPress={() => setOptions((list) => list.filter((_, j) => j !== i))}
                     className="h-[32px] w-[32px] items-center justify-center"
@@ -85,7 +86,7 @@ export default function NewPollScreen() {
             ))}
             {options.length < MAX_POLL_OPTIONS ? (
               <View className="flex-row">
-                <Button size="sm" variant="accent" icon="plus" label="選択肢を足す" onPress={() => setOptions((l) => [...l, ""])} />
+                <Button size="sm" variant="accent" icon="plus" label={t("選択肢を足す")} onPress={() => setOptions((l) => [...l, ""])} />
               </View>
             ) : null}
           </View>
@@ -93,14 +94,14 @@ export default function NewPollScreen() {
             accessibilityRole="switch"
             accessibilityState={{ checked: multi }}
             aria-checked={multi}
-            accessibilityLabel="いくつでも選べるようにする"
+            accessibilityLabel={t("いくつでも選べるようにする")}
             onPress={() => setMulti((v) => !v)}
             className="flex-row items-center gap-[10px] rounded-[16px] bg-chip px-[14px] py-[11px]"
           >
             <View className="flex-1">
-              <Txt className="text-[14px] font-bold">いくつでも選べるようにする</Txt>
+              <Txt className="text-[14px] font-bold">{t("いくつでも選べるようにする")}</Txt>
               <Txt tone="sub" className="text-[12px]">
-                オフのときは 1 つだけ選べます
+                {t("オフのときは 1 つだけ選べます")}
               </Txt>
             </View>
             <View className={`h-[24px] w-[42px] justify-center rounded-full px-[2px] ${multi ? "bg-accent" : "bg-line"}`}>
@@ -108,10 +109,10 @@ export default function NewPollScreen() {
             </View>
           </Pressable>
           <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-            {isGroupKey(conv) ? "参加者みんなが答えられ、答えはその場で数に出ます。" : "相手が答えると、その場で数に出ます。"}
-            ほかのアプリでは、質問と選択肢の文として見えます（答えは Noroshi だけで数えます）
+            {isGroupKey(conv) ? t("参加者みんなが答えられ、答えはその場で数に出ます。") : t("相手が答えると、その場で数に出ます。")}
+            {t("ほかのアプリでは、質問と選択肢の文として見えます（答えは Noroshi だけで数えます）")}
           </Txt>
-          <Button variant="primary" size="lg" icon="poll" label="投票を送る" disabled={busy} onPress={() => void send()} />
+          <Button variant="primary" size="lg" icon="poll" label={t("投票を送る")} disabled={busy} onPress={() => void send()} />
         </ScrollView>
       </Window>
     </ScreenFrame>
