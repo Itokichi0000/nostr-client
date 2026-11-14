@@ -16,6 +16,7 @@ import { catchUpSubs } from "../reconnect";
 import { connectAllowed, relaySetNow } from "../relayHealth";
 import { holdRelay, releaseRelay } from "../relayUse";
 import type { Gate } from "./gate";
+import { t } from "@/i18n";
 
 const GIFT_WRAP = 1059;
 const GROUP_EVENT = 445;
@@ -114,7 +115,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
     async publish(relays, event) {
       const targets = usable(relays);
       const out: Record<string, PublishResponse> = {};
-      for (const given of relays) if (![...targets.values()].includes(given)) out[given] = { from: given, ok: false, message: "このリレーにはつなげません" };
+      for (const given of relays) if (![...targets.values()].includes(given)) out[given] = { from: given, ok: false, message: t("このリレーにはつなげません") };
       if (targets.size === 0) return out;
       const urls = [...targets.keys()];
       const signed = new NDKEvent(ndk, event as NostrEvent);
@@ -154,7 +155,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
 
     async request(relays, filters) {
       const urls = [...usable(relays).keys()];
-      if (urls.length === 0) throw new Error("つなげるリレーがありません");
+      if (urls.length === 0) throw new Error(t("つなげるリレーがありません"));
       for (const url of urls) holdRelay(url, "marmot-read");
       const release = () => {
         for (const url of urls) releaseRelay(url, "marmot-read");
@@ -162,7 +163,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
       const h = groupOfFilters(filtersOf(filters));
       try {
         const set = relaySetNow(urls);
-        if (!(await waitConnected(set))) throw new Error("リレーにつながりませんでした");
+        if (!(await waitConnected(set))) throw new Error(t("リレーにつながりませんでした"));
         const found = await new Promise<RawEvent[]>((resolve, reject) => {
           const got = new Map<string, RawEvent>();
           let done = false;
@@ -184,7 +185,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
             onEventDup: (raw) => take(raw as NDKEvent | NostrEvent),
             onEose: () => finish(() => resolve([...got.values()])),
           });
-          const timer = setTimeout(() => finish(() => reject(new Error("リレーが返事をしませんでした"))), REQUEST_WAIT_MS);
+          const timer = setTimeout(() => finish(() => reject(new Error(t("リレーが返事をしませんでした")))), REQUEST_WAIT_MS);
         });
         if (h) {
           // たまっていた分は、送る・変える仕事が終わってからライブラリに渡し、処理し終えるまで次の仕事を待たせる

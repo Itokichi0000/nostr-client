@@ -19,6 +19,7 @@ import { resolvePubkey } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { createGroup, MAX_GROUP } from "@/nostr/dm/store";
+import { t } from "@/i18n";
 
 export default function NewGroupScreen() {
   const me = useAccount((s) => s.pubkey);
@@ -38,7 +39,7 @@ export default function NewGroupScreen() {
   const add = (pubkey: string) => {
     if (pubkey === me || picked.includes(pubkey)) return;
     if (picked.length >= MAX_GROUP) {
-      toast(`グループは ${MAX_GROUP} 人までです`, "error");
+      toast(t("グループは {n} 人までです", { n: MAX_GROUP }), "error");
       return;
     }
     setPicked((p) => [...p, pubkey]);
@@ -50,7 +51,7 @@ export default function NewGroupScreen() {
     const pubkey = await resolvePubkey(query);
     if (pubkey) add(pubkey);
     else if (candidates[0]) add(candidates[0].pubkey);
-    else toast("見つかりませんでした（名前・npub・name@domain で探せます）", "error");
+    else toast(t("見つかりませんでした（名前・npub・name@domain で探せます）"), "error");
   };
 
   const start = () => {
@@ -64,31 +65,31 @@ export default function NewGroupScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="グループを作る" onClose={goBack}>
+      <Window title={t("グループを作る")} onClose={goBack}>
         {/* iPhone：打っている欄と下のボタンがキーボードに隠れないよう、その分だけ下をあけて欄まで動かす */}
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
           <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="lock" size={14} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">
-              暗号化したまま数人で話せます（NIP-17）。本文は参加者にしか読めません。参加者を後から増やすと別のグループになります
+              {t("暗号化したまま数人で話せます（NIP-17）。本文は参加者にしか読めません。参加者を後から増やすと別のグループになります")}
             </Txt>
           </View>
           <View className="gap-[6px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              グループの名前（なくてもよい）
+              {t("グループの名前（なくてもよい）")}
             </Txt>
-            <TextField value={name} onChangeText={setName} placeholder="例：週末ののろし会" accessibilityLabel="グループの名前" />
+            <TextField value={name} onChangeText={setName} placeholder={t("例：週末ののろし会")} accessibilityLabel={t("グループの名前")} />
           </View>
           <View className="gap-[6px]">
             <Txt tone="sub" className="text-[12px] font-bold">
-              参加者（{picked.length} / {MAX_GROUP} 人）
+              {t("参加者（{n} / {max} 人）", { n: picked.length, max: MAX_GROUP })}
             </Txt>
             <View className="flex-row flex-wrap gap-[6px]">
               {picked.map((p) => (
                 <Pressable
                   key={p}
                   accessibilityRole="button"
-                  accessibilityLabel={`${displayName(profiles.get(p), p)} を外す`}
+                  accessibilityLabel={t("{name} を外す", { name: displayName(profiles.get(p), p) })}
                   onPress={() => setPicked((list) => list.filter((x) => x !== p))}
                   className="flex-row items-center gap-[6px] rounded-full bg-chip py-[4px] pl-[4px] pr-[10px]"
                 >
@@ -103,8 +104,8 @@ export default function NewGroupScreen() {
             <TextField
               value={query}
               onChangeText={setQuery}
-              placeholder="名前 / npub1… / name@domain で足す"
-              accessibilityLabel="参加者を探す"
+              placeholder={t("名前 / npub1… / name@domain で足す")}
+              accessibilityLabel={t("参加者を探す")}
               returnKeyType="done"
               onSubmitEditing={() => void addTyped()}
             />
@@ -112,7 +113,7 @@ export default function NewGroupScreen() {
               <Pressable
                 key={c.pubkey}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.name} を足す`}
+                accessibilityLabel={t("{name} を足す", { name: c.name })}
                 onPress={() => add(c.pubkey)}
                 className="flex-row items-center gap-[10px] py-[6px]"
                 style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -128,7 +129,7 @@ export default function NewGroupScreen() {
             ))}
           </View>
           <Button
-            label={picked.length < 2 ? "2 人以上を選んでください" : `${picked.length + 1} 人で始める`}
+            label={picked.length < 2 ? t("2 人以上を選んでください") : t("{n} 人で始める", { n: picked.length + 1 })}
             icon="users"
             variant="primary"
             size="lg"

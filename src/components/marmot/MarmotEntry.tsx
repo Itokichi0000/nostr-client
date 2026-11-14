@@ -8,6 +8,7 @@ import { Txt } from "@/components/Txt";
 import { useAccount } from "@/nostr/account";
 import { isMarmotOn } from "@/nostr/marmot/flags";
 import { useMarmot, useMarmotUnread } from "@/nostr/marmot/state";
+import { t } from "@/i18n";
 
 export function MarmotEntry() {
   const me = useAccount((s) => s.pubkey);
@@ -17,11 +18,11 @@ export function MarmotEntry() {
   const invites = useMarmot((s) => s.invites.filter((i) => i.joinable).length);
   const unread = useMarmotUnread();
   if (!me || (!isMarmotOn(me) && owner !== me)) return null;
-  const sub = invites > 0 ? `招待が ${invites} 件届いています` : groups > 0 ? `${groups} 個のグループ（MLS で暗号化）` : "MLS で暗号化したグループチャット";
+  const sub = invites > 0 ? t("招待が {n} 件届いています", { n: invites }) : groups > 0 ? t("{n} 個のグループ（MLS で暗号化）", { n: groups }) : t("MLS で暗号化したグループチャット");
   return (
     <RowPress
       accessibilityRole="link"
-      accessibilityLabel={`Marmot のグループ${unread > 0 ? `（新着 ${unread} 件）` : ""}`}
+      accessibilityLabel={t("Marmot のグループ") + (unread > 0 ? t("（新着 {n} 件）", { n: unread }) : "")}
       onPress={() => router.push("/marmot")}
       className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[10px]"
     >
@@ -29,7 +30,7 @@ export function MarmotEntry() {
         <Icon name="shield" size={19} tone="accent" />
       </View>
       <View className="flex-1 gap-[1px]">
-        <Txt className="text-[14.5px] font-bold">Marmot のグループ</Txt>
+        <Txt className="text-[14.5px] font-bold">{t("Marmot のグループ")}</Txt>
         <Txt tone={invites > 0 ? "accent" : "sub"} className="text-[12px]" numberOfLines={1}>
           {sub}
         </Txt>

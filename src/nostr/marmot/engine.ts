@@ -20,6 +20,7 @@ import { forgetMarmotStores, openMarmotStores } from "./kvStore";
 import { marmotNetwork } from "./network";
 import { marmotSigner } from "./signer";
 import { forgetGroupMeta, forgetMarmotMeta, loadMarmotMeta, noteLast, resetMarmotState, useMarmot, type MarmotGroup, type MarmotInvite } from "./state";
+import { t } from "@/i18n";
 
 type Lib = typeof import("@internet-privacy/marmot-ts");
 type Client = MarmotClient<GroupRumorHistory>;
@@ -52,7 +53,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 function need(): Running {
-  if (!running) throw new Error("Marmot のグループは、まだ読み込み中です。少し待ってからお試しください");
+  if (!running) throw new Error(t("Marmot のグループは、まだ読み込み中です。少し待ってからお試しください"));
   return running;
 }
 
@@ -61,7 +62,7 @@ function toView(s: MarmotGroupSnapshot): MarmotGroup {
   return {
     id: s.id,
     // 名前・説明は参加者が書いたもの（見えない文字・向きを変える記号を取る）
-    name: cleanName(data?.name ?? "").slice(0, 80) || "名前のないグループ",
+    name: cleanName(data?.name ?? "").slice(0, 80) || t("名前のないグループ"),
     description: cleanName(data?.description ?? "").slice(0, 300),
     members: s.members.filter((p) => HEX64.test(p)),
     admins: (data?.adminPubkeys ?? []).filter((p) => HEX64.test(p)),
@@ -224,7 +225,7 @@ export async function enableMarmot(owner: string): Promise<void> {
   const { phase, error } = useMarmot.getState();
   if (phase === "error") {
     setMarmotOn(owner, false);
-    throw new Error(error ?? "Marmot を始められませんでした");
+    throw new Error(error ?? t("Marmot を始められませんでした"));
   }
 }
 
@@ -265,7 +266,7 @@ export async function ensureKeyPackage(): Promise<void> {
   if (!r) return;
   try {
     const relays = myKeyPackageRelays(r.owner);
-    if (relays.length === 0) throw new Error("鍵パッケージを出すリレーがありません");
+    if (relays.length === 0) throw new Error(t("鍵パッケージを出すリレーがありません"));
     await r.client.keyPackages.ensurePublished({ relays });
     if (running === r) useMarmot.setState({ keyPackage: "published" });
   } catch {
@@ -293,7 +294,7 @@ function requestSome(r: Running, relays: string[], filter: Record<string, unknow
       if (done) return;
       done = true;
       if (grace) clearTimeout(grace);
-      if (answered === 0) reject(new Error("リレーに聞けませんでした。通信を確かめて、もう一度お試しください"));
+      if (answered === 0) reject(new Error(t("リレーに聞けませんでした。通信を確かめて、もう一度お試しください")));
       else resolve([...found.values()]);
     };
     if (relays.length === 0) return finish();
@@ -344,7 +345,7 @@ export async function canInvite(pubkey: string): Promise<boolean> {
 
 export class NoKeyPackageError extends Error {
   constructor(public pubkeys: string[]) {
-    super("Marmot に対応したアプリを使っていない人がいます（鍵パッケージが見つかりません）");
+    super(t("Marmot に対応したアプリを使っていない人がいます（鍵パッケージが見つかりません）"));
   }
 }
 
@@ -357,9 +358,9 @@ function newGroupRelays(): string[] {
 export async function createMarmotGroup(name: string, description: string, members: string[]): Promise<string> {
   const r = need();
   const relays = newGroupRelays();
-  if (relays.length === 0) throw new Error("グループに使うリレーがありません。設定でリレーを確かめてください");
+  if (relays.length === 0) throw new Error(t("グループに使うリレーがありません。設定でリレーを確かめてください"));
   const invitees = [...new Set(members)].filter((p) => p !== r.owner);
-  if (invitees.length + 1 > MAX_MARMOT_MEMBERS) throw new Error(`1 つのグループは ${MAX_MARMOT_MEMBERS} 人までです`);
+  if (invitees.length + 1 > MAX_MARMOT_MEMBERS) throw new Error(t("1 つのグループは {n} 人までです", { n: MAX_MARMOT_MEMBERS }));
   const packages = await Promise.all(invitees.map(async (p) => (await keyPackagesOf(r, p))[0]));
   const missing = invitees.filter((_, i) => !packages[i]);
   if (missing.length > 0) throw new NoKeyPackageError(missing);
@@ -376,13 +377,13 @@ export async function createMarmotGroup(name: string, description: string, membe
 export async function inviteToMarmotGroup(groupId: string, pubkey: string): Promise<void> {
   const r = need();
   const group = await r.client.groups.get(groupId);
-  if (group.snapshot.members.includes(pubkey)) throw new Error("もう参加しています");
-  if (group.snapshot.members.length + 1 > MAX_MARMOT_MEMBERS) throw new Error(`1 つのグループは ${MAX_MARMOT_MEMBERS} 人までです`);
+  if (group.snapshot.members.includes(pubkey)) throw new Error(t("もう参加しています"));
+  if (group.snapshot.members.length + 1 > MAX_MARMOT_MEMBERS) throw new Error(t("1 つのグループは {n} 人までです", { n: MAX_MARMOT_MEMBERS }));
   const packages = await keyPackagesOf(r, pubkey);
   if (packages.length === 0) throw new NoKeyPackageError([pubkey]);
   // このグループに足せるもの（暗号スイート・対応している機能が合うもの）のうち、いちばん新しいもの
   const usable = packages.find((e) => group.evaluateKeyPackage(e).eligible);
-  if (!usable) throw new Error("この人のアプリは、このグループの決まりに対応していません");
+  if (!usable) throw new Error(t("この人のアプリは、このグループの決まりに対応していません"));
   // 招待に使った鍵パッケージは、次に使い回さない（相手が取り替える）
   keyPackageCache.delete(pubkey);
   await outbound(r, groupId, () => r.client.groups.invite(groupId, usable));
@@ -414,7 +415,7 @@ export async function renameMarmotGroup(groupId: string, name: string, descripti
 /** 管理者を決め直す（管理者だけ） */
 export async function setMarmotAdmins(groupId: string, admins: string[]): Promise<void> {
   const r = need();
-  if (admins.length === 0) throw new Error("管理者は 1 人以上必要です");
+  if (admins.length === 0) throw new Error(t("管理者は 1 人以上必要です"));
   await outbound(r, groupId, async (group) => {
     const proposals = await r.lib.Proposals.proposeUpdateMetadata({ adminPubkeys: admins })(group.session.proposalContext());
     await r.client.groups.commit(groupId, { extraProposals: proposals });
@@ -445,7 +446,7 @@ export async function leaveMarmotGroup(groupId: string): Promise<void> {
   const admins = groupData?.adminPubkeys ?? [];
   if (admins.includes(r.owner)) {
     const others = admins.filter((p) => p !== r.owner && members.includes(p));
-    if (others.length === 0) throw new Error("抜ける前に、ほかの人を管理者にしてください（管理者のいないグループにはできません）");
+    if (others.length === 0) throw new Error(t("抜ける前に、ほかの人を管理者にしてください（管理者のいないグループにはできません）"));
     await setMarmotAdmins(groupId, others);
   }
   // 管理者を降りる仕事（上）とは別の番で行う（outbound の中から outbound を呼ばない）
@@ -504,7 +505,7 @@ export async function refreshInvites(): Promise<void> {
         id: rumor.id,
         from: rumor.pubkey,
         at: w.receivedAt,
-        name: cleanName(preview.group?.name ?? "").slice(0, 80) || "名前のないグループ",
+        name: cleanName(preview.group?.name ?? "").slice(0, 80) || t("名前のないグループ"),
         description: cleanName(preview.group?.description ?? "").slice(0, 300),
         relays: [...(preview.group?.relays ?? preview.relays ?? [])],
         joinable,
@@ -522,7 +523,7 @@ export async function acceptMarmotInvite(inviteId: string): Promise<string> {
   const r = need();
   const store = welcomeStore(r.owner);
   const stored = await store.getItem(inviteId);
-  if (!stored) throw new Error("この招待は、もうありません");
+  if (!stored) throw new Error(t("この招待は、もうありません"));
   const { group } = await r.client.joinGroupFromWelcome({ welcomeRumor: stored.rumor as never });
   await store.removeItem(inviteId);
   void refreshInvites();

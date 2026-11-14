@@ -14,15 +14,17 @@ import { resolvePubkey } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { canInvite } from "@/nostr/marmot/engine";
+import { t } from "@/i18n";
 
 /** checking：調べている／yes：招待できる／no：鍵パッケージがない／unknown：調べられなかった */
 export type Invitable = "checking" | "yes" | "no" | "unknown";
 
+// i18n-ignore-next（出すときに t() を通す）
 const LABEL: Record<Invitable, string> = {
-  checking: "確かめています…",
-  yes: "招待できます",
-  no: "Marmot に対応したアプリを使っていません",
-  unknown: "確かめられませんでした（通信を確かめてください）",
+  checking: "確かめています…", // i18n-ignore
+  yes: "招待できます", // i18n-ignore
+  no: "Marmot に対応したアプリを使っていません", // i18n-ignore
+  unknown: "確かめられませんでした（通信を確かめてください）", // i18n-ignore
 };
 
 function Picked({ pubkey, state, onRemove }: { pubkey: string; state: Invitable; onRemove: () => void }) {
@@ -36,10 +38,10 @@ function Picked({ pubkey, state, onRemove }: { pubkey: string; state: Invitable;
           {name}
         </Txt>
         <Txt tone={state === "yes" ? "accent" : state === "checking" ? "sub" : "hot"} className="text-[11.5px]" numberOfLines={2}>
-          {LABEL[state]}
+          {t(LABEL[state])}
         </Txt>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${name} を外す`} hitSlop={10} onPress={onRemove} className="h-[32px] w-[32px] items-center justify-center">
+      <Pressable accessibilityRole="button" accessibilityLabel={t("{name} を外す", { name })} hitSlop={10} onPress={onRemove} className="h-[32px] w-[32px] items-center justify-center">
         <Icon name="close" size={15} tone="sub" />
       </Pressable>
     </View>
@@ -90,9 +92,9 @@ export function InvitePicker({
   }, [picked, states, onStates]);
 
   const add = (pubkey: string) => {
-    if (hidden.has(pubkey)) return toast(pubkey === me ? "自分は、はじめから入っています" : "もう参加しています", "error");
+    if (hidden.has(pubkey)) return toast(pubkey === me ? t("自分は、はじめから入っています") : t("もう参加しています"), "error");
     if (picked.includes(pubkey)) return;
-    if (picked.length >= max) return toast(`一度に選べるのは ${max} 人までです`, "error");
+    if (picked.length >= max) return toast(t("一度に選べるのは {n} 人までです", { n: max }), "error");
     onChange([...picked, pubkey]);
     setQuery("");
   };
@@ -101,7 +103,7 @@ export function InvitePicker({
     const pubkey = await resolvePubkey(query);
     if (pubkey) add(pubkey);
     else if (candidates[0]) add(candidates[0].pubkey);
-    else toast("見つかりませんでした（名前・npub・name@domain で探せます）", "error");
+    else toast(t("見つかりませんでした（名前・npub・name@domain で探せます）"), "error");
   };
   const retry = (pubkey: string) =>
     onStates((prev) => {
@@ -116,9 +118,9 @@ export function InvitePicker({
         <View key={p} className="gap-[4px]">
           <Picked pubkey={p} state={states[p] ?? "checking"} onRemove={() => onChange(picked.filter((x) => x !== p))} />
           {states[p] === "unknown" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="もう一度確かめる" onPress={() => retry(p)} className="self-start px-[10px] py-[4px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("もう一度確かめる")} onPress={() => retry(p)} className="self-start px-[10px] py-[4px]">
               <Txt tone="accent" className="text-[12px] font-bold">
-                もう一度確かめる
+                {t("もう一度確かめる")}
               </Txt>
             </Pressable>
           ) : null}
@@ -127,8 +129,8 @@ export function InvitePicker({
       <TextField
         value={query}
         onChangeText={setQuery}
-        placeholder="名前 / npub1… / name@domain で足す"
-        accessibilityLabel="招待する人を探す"
+        placeholder={t("名前 / npub1… / name@domain で足す")}
+        accessibilityLabel={t("招待する人を探す")}
         returnKeyType="done"
         autoCapitalize="none"
         autoCorrect={false}
@@ -138,7 +140,7 @@ export function InvitePicker({
         <Pressable
           key={c.pubkey}
           accessibilityRole="button"
-          accessibilityLabel={`${c.name} を足す`}
+          accessibilityLabel={t("{name} を足す", { name: c.name })}
           onPress={() => add(c.pubkey)}
           className="flex-row items-center gap-[10px] py-[6px]"
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}

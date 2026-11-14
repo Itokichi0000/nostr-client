@@ -11,7 +11,7 @@ function toHex(bytes: Uint8Array): string {
 }
 
 function fromHex(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0 || /[^0-9a-f]/.test(hex)) throw new Error("保存した値が壊れています");
+  if (hex.length % 2 !== 0 || /[^0-9a-f]/.test(hex)) throw new Error("保存した値が壊れています") /* i18n-ignore（Node の確かめでも読むので t を使わない） */;
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
@@ -63,7 +63,7 @@ function unpack(value: unknown): unknown {
         return out;
       }
       default:
-        throw new Error("保存した値が壊れています");
+        throw new Error("保存した値が壊れています") /* i18n-ignore（Node の確かめでも読むので t を使わない） */;
     }
   }
   const out: Record<string, unknown> = {};

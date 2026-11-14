@@ -6,12 +6,13 @@ import type { EventSigner } from "applesauce-core";
 
 import { ndk } from "../ndk";
 import { AccountChangedError, signEvent, withSignerTimeout } from "../signers";
+import { t } from "@/i18n";
 
 export function marmotSigner(owner: string): EventSigner {
   /** いまの署名者が、このアカウントのものか（切り替えたあとに、前のアカウントのグループへ別の鍵で署名・復号しない） */
   const mine = async () => {
     const signer = ndk.signer;
-    if (!signer) throw new Error("署名方式でログインすると使えます");
+    if (!signer) throw new Error(t("署名方式でログインすると使えます"));
     if ((await withSignerTimeout(signer.user())).pubkey !== owner) throw new AccountChangedError();
     return signer;
   };

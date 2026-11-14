@@ -7,19 +7,27 @@ import Svg, { Circle, G, Path } from "react-native-svg";
 import { ETO_INFO, nengajoSeason, type Eto } from "@/lib/eto";
 import { kanjiYear } from "@/lib/japanDate";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
+// i18n-ignore（送る本文。ほかのアプリでも読めるよう日本語のまま）
 export const NENGAJO_HEADLINES = ["謹賀新年", "賀正", "迎春", "あけおめ"] as const;
 
+// 送る本文の例（日本語のまま。打って変えられる）
 export const NENGAJO_MESSAGES = [
+  // i18n-ignore
   "あけましておめでとうございます。今年もよろしくお願いします",
+  // i18n-ignore
   "謹んで新春のお喜びを申し上げます。本年もどうぞよろしくお願いいたします",
+  // i18n-ignore
   "昨年はたいへんお世話になりました。今年もたくさんのろしを上げましょう",
+  // i18n-ignore
   "新しい年も、たくさん Zap しあえますように ⚡",
 ] as const;
 
 /** 送る本文（ほかのアプリでは、この文がそのまま見える） */
 export function nengajoText(headline: string, message: string, eto: Eto, year: number, extra = ""): string {
   const info = ETO_INFO[eto];
+  // i18n-ignore（送る本文）
   return [`🎍 ${headline} ${year}`, "", message, extra.trim(), "", `${info.emoji} ${year}年は${eto}年（${info.yomi}どし）`]
     .filter((l, i, a) => !(l === "" && a[i - 1] === ""))
     .join("\n");
@@ -41,7 +49,8 @@ function readNengajo(content: string, eto: Eto): { headline: string; body: strin
   const first = lines[0] ?? "";
   const head = first.startsWith("🎍") ? headlineOf(first) : "";
   const rest = (head ? lines.slice(1) : lines).filter((l) => !l.startsWith(ETO_INFO[eto].emoji));
-  return { headline: head || "謹賀新年", body: rest.join("\n").trim() };
+  return { headline: head || "謹賀新年", // i18n-ignore（年賀状の絵の見出し）
+    body: rest.join("\n").trim() };
 }
 
 /** 梅の花（四すみの飾り） */
@@ -78,7 +87,7 @@ export function NengajoCard({
   return (
     <Pressable
       accessibilityRole="text"
-      accessibilityLabel={`年賀状：${headline}。${body}。${eto}年`}
+      accessibilityLabel={t("年賀状：{headline}。{body}。{eto}年", { headline, body, eto, animal: t(eto) })}
       onLongPress={onLongPress}
       delayLongPress={350}
       style={{ width: 260, maxWidth: "100%", opacity: dim ? 0.6 : 1 }}
@@ -114,8 +123,8 @@ export function NengajoCard({
             </Txt>
           ) : null}
           <Txt className="text-[11.5px]" style={{ color: "#8a6d3b" }}>
-            {year ? `${kanjiYear(year)}年 元旦・` : ""}
-            {eto}年（{info.yomi}どし）
+            {year ? t("{year}年 元旦・", { year: kanjiYear(year), y: year }) : ""}
+            {t("{eto}年（{yomi}どし）", { eto, yomi: info.yomi, animal: t(eto) })}
           </Txt>
         </View>
       </View>
@@ -129,7 +138,7 @@ export function NengajoTool({ conv, canSign, onReadonly }: { conv: string; canSi
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="年賀状を送る"
+      accessibilityLabel={t("年賀状を送る")}
       hitSlop={4}
       onPress={canSign ? () => router.push({ pathname: "/dm/nengajo", params: { conv } }) : onReadonly}
       className="h-[38px] w-[34px] items-center justify-center"

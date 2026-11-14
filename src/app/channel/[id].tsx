@@ -48,6 +48,7 @@ import { useShield } from "@/nostr/shield";
 import { ndk } from "@/nostr/ndk";
 import { useNoteStats, useStatsStore, watchStats } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
+import { isEnglish, t } from "@/i18n";
 
 type Actions = {
   onReply: (e: NDKEvent) => void;
@@ -60,7 +61,7 @@ function LikeButton({ event, canWrite, onLike }: { event: NDKEvent; canWrite: bo
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={stats.likedByMe ? `いいねを取り消す（${stats.likes}）` : `いいねする（${stats.likes}）`}
+      accessibilityLabel={stats.likedByMe ? t("いいねを取り消す（{n}）", { n: stats.likes }) : t("いいねする（{n}）", { n: stats.likes })}
       hitSlop={8}
       disabled={!canWrite}
       onPress={() => onLike(event)}
@@ -96,12 +97,13 @@ const Message = memo(function Message({
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
   const [shown, setShown] = useState(false);
+  const reasons = fold?.join(isEnglish() ? ", " : "・") ?? ""; // i18n-ignore（区切りの記号）
   if (fold && !shown)
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`たたんだ発言（${fold.join("・")}）。押すと見る`} onPress={() => setShown(true)} className="flex-row items-center gap-[6px] self-start py-[6px]">
+      <Pressable accessibilityRole="button" accessibilityLabel={t("たたんだ発言（{reasons}）。押すと見る", { reasons })} onPress={() => setShown(true)} className="flex-row items-center gap-[6px] self-start py-[6px]">
         <Icon name="shield" size={13} tone="sub" />
         <Txt tone="sub" className="text-[11.5px]">
-          たたんだ発言（{fold.join("・")}）· 見る
+          {t("たたんだ発言（{reasons}）· 見る", { reasons })}
         </Txt>
       </Pressable>
     );
@@ -109,7 +111,7 @@ const Message = memo(function Message({
     <View className={`flex-row gap-[8px] ${mine ? "flex-row-reverse" : ""}`} style={{ marginTop: showName ? 8 : 2 }}>
       <View style={{ width: 30 }}>
         {showName && !mine ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${event.pubkey}`)}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name })} onPress={() => router.push(`/user/${event.pubkey}`)}>
             <Avatar pubkey={event.pubkey} size={30} />
           </Pressable>
         ) : null}
@@ -122,7 +124,7 @@ const Message = memo(function Message({
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${name} の発言。長押しでメニュー`}
+          accessibilityLabel={t("{name} の発言。長押しでメニュー", { name })}
           onLongPress={() => actions.onMenu(event, name)}
           delayLongPress={350}
           className={`gap-[5px] rounded-[18px] px-[12px] py-[8px] ${mine ? "rounded-br-[6px] bg-soft" : "rounded-bl-[6px] bg-chip"}`}
@@ -137,14 +139,14 @@ const Message = memo(function Message({
         </Pressable>
         <View className="flex-row flex-wrap items-center gap-[10px]">
           {canWrite ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="返信する" hitSlop={8} onPress={() => actions.onReply(event)} className="py-[6px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("返信する")} hitSlop={8} onPress={() => actions.onReply(event)} className="py-[6px]">
               <Txt tone="sub" className="text-[11px]">
-                返信
+                {t("返信")}
               </Txt>
             </Pressable>
           ) : null}
           <LikeButton event={event} canWrite={canWrite} onLike={actions.onLike} />
-          <Pressable accessibilityRole="button" accessibilityLabel="発言のメニュー" hitSlop={8} onPress={() => actions.onMenu(event, name)} className="py-[6px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("発言のメニュー")} hitSlop={8} onPress={() => actions.onMenu(event, name)} className="py-[6px]">
             <Icon name="more" size={14} tone="sub" />
           </Pressable>
           <Txt tone="sub" className="text-[10.5px]">
@@ -168,17 +170,17 @@ function EditForm({ channel, onDone }: { channel: Channel; onDone: () => void })
         onChangeText={(t) => {
           if (!stopIfSecret(t)) setName([...t].slice(0, 60).join(""));
         }}
-        placeholder="チャンネルの名前"
-        accessibilityLabel="チャンネルの新しい名前"
+        placeholder={t("チャンネルの名前")}
+        accessibilityLabel={t("チャンネルの新しい名前")}
       />
-      <TextField value={about} onChangeText={setAbout} placeholder="どんな話をするところか" accessibilityLabel="チャンネルの新しい説明" maxLength={400} />
+      <TextField value={about} onChangeText={setAbout} placeholder={t("どんな話をするところか")} accessibilityLabel={t("チャンネルの新しい説明")} maxLength={400} />
       <View className="flex-row gap-[8px]">
-        <Button size="sm" label="やめる" onPress={onDone} disabled={busy} />
+        <Button size="sm" label={t("やめる")} onPress={onDone} disabled={busy} />
         <Button
           size="sm"
           variant="primary"
           icon="check"
-          label={busy ? "保存しています…" : "保存"}
+          label={busy ? t("保存しています…") : t("保存")}
           disabled={busy}
           onPress={async () => {
             // 名前・説明は公開される。秘密鍵が入っていたら書き換えない
@@ -186,7 +188,7 @@ function EditForm({ channel, onDone }: { channel: Channel; onDone: () => void })
             setBusy(true);
             try {
               await editChannel(channel, name, about);
-              toast("チャンネルの名前を変えました");
+              toast(t("チャンネルの名前を変えました"));
               onDone();
             } catch (e) {
               toast(e instanceof Error ? e.message : String(e), "error");
@@ -234,7 +236,7 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
   const send = async () => {
     if (!canSign || locked.current) return;
     if (!text.trim() && attachments.done.length === 0) return;
-    if (attachments.uploading > 0) return toast("画像を置き終わるまでお待ちください");
+    if (attachments.uploading > 0) return toast(t("画像を置き終わるまでお待ちください"));
     locked.current = true;
     setBusy(true);
     const submitted = text;
@@ -273,19 +275,19 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
         openSheet({
           title: name,
           items: [
-            ...(canSignNow() ? [{ label: "返信", icon: "reply" as const, onPress: () => setReply(e) }] : []),
+            ...(canSignNow() ? [{ label: t("返信"), icon: "reply" as const, onPress: () => setReply(e) }] : []),
             {
-              label: "本文をコピー",
+              label: t("本文をコピー"),
               icon: "copy" as const,
-              onPress: () => void Clipboard.setStringAsync(e.content).then(() => toast("コピーしました")),
+              onPress: () => void Clipboard.setStringAsync(e.content).then(() => toast(t("コピーしました"))),
             },
             {
-              label: "この発言を隠す（自分の画面）",
+              label: t("この発言を隠す（自分の画面）"),
               icon: "eye-off" as const,
-              hint: "隠したことは公開のイベント（kind 43）で、ほかの端末でも隠れます",
-              onPress: () => runAction(() => hideChannelMessage(e), "隠しました"),
+              hint: t("隠したことは公開のイベント（kind 43）で、ほかの端末でも隠れます"),
+              onPress: () => runAction(() => hideChannelMessage(e), t("隠しました")),
             },
-            { label: "そのほか（ミュート・通報など）", icon: "more" as const, onPress: () => openNoteMenu(e, name) },
+            { label: t("そのほか（ミュート・通報など）"), icon: "more" as const, onPress: () => openNoteMenu(e, name) },
           ],
         }),
     }),
@@ -302,14 +304,14 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
   };
 
   const toggleJoin = () => {
-    if (!canSign) return toast("署名方式でログインすると入れます", "error");
+    if (!canSign) return toast(t("署名方式でログインすると入れます"), "error");
     feedback.pop(!joined);
-    runAction(() => setChannelJoined(channel.id, !joined), joined ? "チャンネルから出ました" : "チャンネルに入りました");
+    runAction(() => setChannelJoined(channel.id, !joined), joined ? t("チャンネルから出ました") : t("チャンネルに入りました"));
   };
   const leave = () =>
-    Alert.alert("このチャンネルから出ますか？", "入っている一覧から外します。あとでまた入れます", [
-      { text: "やめる", style: "cancel" },
-      { text: "出る", style: "destructive", onPress: toggleJoin },
+    Alert.alert(t("このチャンネルから出ますか？"), t("入っている一覧から外します。あとでまた入れます"), [
+      { text: t("やめる"), style: "cancel" },
+      { text: t("出る"), style: "destructive", onPress: toggleJoin },
     ]);
 
   return (
@@ -317,24 +319,24 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
           title={channel.name}
-          status="公開のチャンネル · だれでも読めて書けます"
+          status={t("公開のチャンネル · だれでも読めて書けます")}
           onClose={goBack}
           right={
             joined ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="チャンネルから出る" hitSlop={8} onPress={leave}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("チャンネルから出る")} hitSlop={8} onPress={leave}>
                 <Icon name="user-x" size={19} tone="sub" />
               </Pressable>
             ) : (
-              <Button size="sm" variant="accent" icon="plus" label="入る" accessibilityLabel="チャンネルに入る" onPress={toggleJoin} />
+              <Button size="sm" variant="accent" icon="plus" label={t("入る")} accessibilityLabel={t("チャンネルに入る")} onPress={toggleJoin} />
             )
           }
         >
           {channel.about || channel.creator === me ? (
             <View className="flex-row items-center gap-[8px] border-b border-line px-[12px] py-[8px]">
               <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]" numberOfLines={2}>
-                {channel.about || "説明はまだありません"}
+                {channel.about || t("説明はまだありません")}
               </Txt>
-              {channel.creator === me && canSign && !editing ? <Button size="sm" icon="edit" label="名前を変える" onPress={() => setEditing(true)} /> : null}
+              {channel.creator === me && canSign && !editing ? <Button size="sm" icon="edit" label={t("名前を変える")} onPress={() => setEditing(true)} /> : null}
             </View>
           ) : null}
           {editing ? <EditForm channel={channel} onDone={() => setEditing(false)} /> : null}
@@ -355,7 +357,7 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
                   event={item}
                   mine={item.pubkey === me}
                   showName={!older || older.pubkey !== item.pubkey || (item.created_at ?? 0) - (older.created_at ?? 0) > 600}
-                  parentText={parentId ? (parent && visible(parent) ? parent.content.slice(0, 80) || "画像への返信" : "返信元は読み込めていません") : undefined}
+                  parentText={parentId ? (parent && visible(parent) ? parent.content.slice(0, 80) || t("画像への返信") : t("返信元は読み込めていません")) : undefined}
                   fold={verdict?.mode === "fold" ? verdict.reasons : undefined}
                   canWrite={canWrite}
                   actions={actions}
@@ -364,7 +366,7 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
             }}
             ListEmptyComponent={
               <View style={{ transform: [{ scaleY: -1 }] }}>
-                <EmptyState title={chat.loading ? "発言を読み込み中…" : "まだ発言がありません"} body={chat.loading ? undefined : "最初のひとことをどうぞ"} />
+                <EmptyState title={chat.loading ? t("発言を読み込み中…") : t("まだ発言がありません")} body={chat.loading ? undefined : t("最初のひとことをどうぞ")} />
               </View>
             }
           />
@@ -373,14 +375,14 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
               {reply ? (
                 <View className="flex-row items-center gap-[8px] bg-soft px-[12px] py-[7px]">
                   <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-                    ↪ {reply.content || "画像への返信"}
+                    ↪ {reply.content || t("画像への返信")}
                   </Txt>
-                  <Button label="やめる" size="sm" onPress={() => setReply(null)} />
+                  <Button label={t("やめる")} size="sm" onPress={() => setReply(null)} />
                 </View>
               ) : null}
               <AttachmentStrip att={attachments} />
               <View className="flex-row items-end gap-[8px] px-[10px] py-[8px]">
-                <Pressable accessibilityRole="button" accessibilityLabel="画像・動画を添付" disabled={busy} onPress={() => void chooseMedia()} className="h-[44px] w-[36px] items-center justify-center">
+                <Pressable accessibilityRole="button" accessibilityLabel={t("画像・動画を添付")} disabled={busy} onPress={() => void chooseMedia()} className="h-[44px] w-[36px] items-center justify-center">
                   <Icon name="image" size={21} tone="sub" />
                 </Pressable>
                 <TextInput
@@ -389,16 +391,16 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
                   editable={!busy}
                   multiline
                   maxLength={12000}
-                  placeholder={`${channel.name} に書く`}
+                  placeholder={t("{name} に書く", { name: channel.name })}
                   placeholderTextColor={colors.sub}
-                  accessibilityLabel="チャンネルに書く"
+                  accessibilityLabel={t("チャンネルに書く")}
                   underlineColorAndroid="transparent"
                   className="max-h-[120px] min-h-[44px] flex-1 rounded-[21px] bg-chip px-[14px] py-[10px] text-[15px]"
                   style={{ color: colors.fg, outlineStyle: "none" } as object}
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="発言する"
+                  accessibilityLabel={t("発言する")}
                   disabled={busy}
                   onPress={() => void send()}
                   className="h-[44px] w-[44px] items-center justify-center rounded-full bg-accent"
@@ -411,7 +413,7 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
           ) : (
             <View className="border-t border-line p-[12px]">
               <Txt tone="sub" className="text-[12px]">
-                書くには署名方式でログインしてください
+                {t("書くには署名方式でログインしてください")}
               </Txt>
             </View>
           )}
@@ -438,8 +440,8 @@ export default function ChannelScreen() {
   if (!channel)
     return (
       <ScreenFrame>
-        <Window title="チャンネル" onClose={onBack}>
-          <EmptyState title={channel === undefined ? "チャンネルを読み込み中…" : "チャンネルが見つかりません"} body={channel === null ? "消されたか、つながっているリレーにありません" : undefined} />
+        <Window title={t("チャンネル")} onClose={onBack}>
+          <EmptyState title={channel === undefined ? t("チャンネルを読み込み中…") : t("チャンネルが見つかりません")} body={channel === null ? t("消されたか、つながっているリレーにありません") : undefined} />
         </Window>
       </ScreenFrame>
     );

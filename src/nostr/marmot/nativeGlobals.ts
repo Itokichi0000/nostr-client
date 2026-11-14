@@ -23,7 +23,7 @@ function urlWorks(U: UrlLike | undefined): boolean {
       typeof U === "function" &&
       typeof U.canParse === "function" &&
       U.canParse("wss://relay.example.com/x") &&
-      !U.canParse("あいう") &&
+      !U.canParse("あいう") && // i18n-ignore
       new U("wss://Relay.Example.com").hostname === "relay.example.com"
     );
   } catch {
