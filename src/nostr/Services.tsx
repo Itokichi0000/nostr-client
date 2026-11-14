@@ -42,6 +42,7 @@ import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
 import { setMyFollows } from "./myFollows";
+import { t } from "@/i18n";
 
 export function Services() {
   // 重さの記録（設定 →「重さの記録」）。数えるだけなので、いつも動かしておく
@@ -245,7 +246,7 @@ export function Services() {
   useEffect(
     () =>
       onRelayQuarantined((url) =>
-        toast(`${url.replace(/^wss?:\/\//, "").replace(/\/$/, "")} が偽の署名のイベントを送ってきたので、このセッションでは切りました`, "error"),
+        toast(t("{relay} が偽の署名のイベントを送ってきたので、このセッションでは切りました", { relay: url.replace(/^wss?:\/\//, "").replace(/\/$/, "") }), "error"),
       ),
     [],
   );
@@ -254,7 +255,7 @@ export function Services() {
   // （起動時に作り直したリモート署名でも。前はログイン画面のあいだだけで、ほかは黙って時間切れになっていた）
   useEffect(() => {
     onSignerAuthUrl((url) =>
-      toast("署名アプリが、ブラウザでの承認を求めています", "ok", { action: { label: "承認のページを開く", onPress: () => void openUrl(url) }, ms: 20_000 }),
+      toast(t("署名アプリが、ブラウザでの承認を求めています"), "ok", { action: { label: t("承認のページを開く"), onPress: () => void openUrl(url) }, ms: 20_000 }),
     );
     return () => onSignerAuthUrl(null);
   }, []);

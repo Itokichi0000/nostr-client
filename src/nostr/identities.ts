@@ -18,6 +18,7 @@ import { fetchLatestOwn } from "./actions";
 import { useFetchEvent } from "./eventCache";
 import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 export const IDENTITY_KIND = 10011;
 
@@ -179,7 +180,7 @@ export function gistIdFrom(input: string): string | null {
  */
 export async function saveIdentity(me: string, platform: string, identity: string, proof: string): Promise<void> {
   const { event: current, answered } = await fetchLatestOwn(IDENTITY_KIND, me);
-  if (!current && !answered) throw new Error("いまのつながりの一覧を読めませんでした。少し待ってからもう一度お試しください");
+  if (!current && !answered) throw new Error(t("いまのつながりの一覧を読めませんでした。少し待ってからもう一度お試しください"));
   const tags = (current?.tags ?? []).filter((t) => !(t[0] === "i" && typeof t[1] === "string" && t[1].toLowerCase().startsWith(`${platform}:`)));
   if (identity) tags.push(["i", `${platform}:${identity}`, proof]);
   const next = new NDKEvent(ndk, { kind: IDENTITY_KIND, content: current?.content ?? "", tags, pubkey: me });

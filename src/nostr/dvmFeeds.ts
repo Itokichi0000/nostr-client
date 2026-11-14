@@ -19,6 +19,7 @@ import { publishFast } from "./publishFast";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const DVM_INFO = 31990 as NDKKind;
 export const DVM_REQUEST = 5300 as NDKKind;
@@ -77,7 +78,7 @@ export function parseDvmInfo(e: NDKEvent): DvmInfo | null {
   const amountTag = e.tags.find((t) => t[0] === "amount")?.[1];
   return {
     pubkey: e.pubkey,
-    name: name || "名前のないフィード",
+    name: name || t("名前のないフィード"),
     about,
     picture: isMediaUrl(pic) ? pic : undefined,
     paid: isPaidAmount(meta.amount) || isPaidAmount(amountTag) || meta.subscription === true,
@@ -166,7 +167,7 @@ function loadChoices(): DvmChoice[] {
     if (!Array.isArray(v)) return [];
     return v
       .filter((x): x is DvmChoice => !!x && typeof x === "object" && HEX64.test(str((x as DvmChoice).pubkey)) && typeof (x as DvmChoice).name === "string")
-      .map((x) => ({ pubkey: x.pubkey, name: cleanName(x.name).slice(0, 60) || "おすすめ", picture: isMediaUrl(x.picture) ? x.picture : undefined }))
+      .map((x) => ({ pubkey: x.pubkey, name: cleanName(x.name).slice(0, 60) || t("おすすめ"), picture: isMediaUrl(x.picture) ? x.picture : undefined }))
       .slice(0, 20);
   } catch {
     return [];
@@ -186,7 +187,7 @@ export const dvmFeedId = (pubkey: string) => `dvm:${pubkey}` as const;
 
 /** ホームのフィードに足す（お金の要るものは足さない） */
 export function addDvmFeed(info: DvmInfo) {
-  if (info.paid) throw new Error("この DVM はお金が要ります。Noroshi では使えません");
+  if (info.paid) throw new Error(t("この DVM はお金が要ります。Noroshi では使えません"));
   const rest = useDvmChoices.getState().list.filter((c) => c.pubkey !== info.pubkey);
   saveChoices([...rest, { pubkey: info.pubkey, name: info.name, picture: info.picture }].slice(-20));
   const prefs = usePrefs.getState();
@@ -331,7 +332,7 @@ async function ask(me: string | null, pubkey: string, key: string): Promise<void
                 markPaid(pubkey);
                 return end({ status: "paid", message: st.text });
               }
-              if (st.code === "error") return end({ status: "error", message: st.text || "DVM がうまく選べませんでした" });
+              if (st.code === "error") return end({ status: "error", message: st.text || t("DVM がうまく選べませんでした") });
               setRun(key, { status: "processing", message: st.text || undefined });
               return;
             }

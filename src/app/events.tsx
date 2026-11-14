@@ -19,6 +19,7 @@ import { useWithoutCancelled } from "@/nostr/addressDeletions";
 import { coordOf, useAddressables } from "@/nostr/addressable";
 import { DATE_EVENT, parseCalendar, TIME_EVENT } from "@/nostr/calendar";
 import { useGoingCounts } from "@/nostr/calendarEdit";
+import { t } from "@/i18n";
 
 export default function EventsScreen() {
   const me = useAccount((s) => s.pubkey);
@@ -50,19 +51,19 @@ export default function EventsScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="イベント"
+        title={t("イベント")}
         onClose={goBack}
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="予定を作る"
+            accessibilityLabel={t("予定を作る")}
             hitSlop={8}
             onPress={canSign ? () => router.push("/event-new") : explainReadonly}
             className="h-[32px] flex-row items-center gap-[4px] rounded-full bg-accent px-[10px]"
           >
             <Icon name="plus" size={14} tone="panel" weight={2.4} />
             <Txt tone="panel" className="text-[12.5px] font-bold">
-              作る
+              {t("作る")}
             </Txt>
           </Pressable>
         }
@@ -75,7 +76,7 @@ export default function EventsScreen() {
             <View className="flex-row items-start gap-[8px] pb-[2px]">
               <Icon name="calendar" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                フォローの人の予定と、あなたが招かれた予定（NIP-52）。参加にすると、始まる前に「通知」で知らせます
+                {t("フォローの人の予定と、あなたが招かれた予定（NIP-52）。参加にすると、始まる前に「通知」で知らせます")}
               </Txt>
             </View>
           }
@@ -85,9 +86,9 @@ export default function EventsScreen() {
               <SkeletonRows count={3} />
             ) : (
               <EmptyState
-                title="これからの予定はありません"
-                body="フォローの人が予定を作ると、ここに出ます。勉強会・集まりの予定を、自分で作ることもできます"
-                action={{ label: "予定を作る", icon: "plus", onPress: canSign ? () => router.push("/event-new") : explainReadonly }}
+                title={t("これからの予定はありません")}
+                body={t("フォローの人が予定を作ると、ここに出ます。勉強会・集まりの予定を、自分で作ることもできます")}
+                action={{ label: t("予定を作る"), icon: "plus", onPress: canSign ? () => router.push("/event-new") : explainReadonly }}
               />
             )
           }

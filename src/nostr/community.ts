@@ -11,6 +11,7 @@ import { publishFast } from "./publishFast";
 import { rememberCommunityRelays } from "./publishTargets";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const COMMUNITY_KIND = 34550 as NDKKind;
 export const APPROVAL_KIND = 4550 as NDKKind;
@@ -40,7 +41,7 @@ export function parseCommunity(e: NDKEvent): Community | null {
     coord: `${COMMUNITY_KIND}:${e.pubkey}:${d}`,
     author: e.pubkey,
     d,
-    name: (tagVal(e, "name") || d || "コミュニティ").slice(0, 80),
+    name: (tagVal(e, "name") || d || t("コミュニティ")).slice(0, 80),
     description: (tagVal(e, "description") ?? "").slice(0, 600),
     image: image && /^https:\/\//.test(image) ? image : undefined,
     moderators,
@@ -228,9 +229,9 @@ export function communityTags(c: Community): string[][] {
 
 /** 投稿を承認する（モデレーターだけ） */
 export async function approvePost(c: Community, post: NDKEvent): Promise<void> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const me = ndk.signer.pubkey;
-  if (!c.moderators.includes(me)) throw new Error("このコミュニティのモデレーターだけが承認できます");
+  if (!c.moderators.includes(me)) throw new Error(t("このコミュニティのモデレーターだけが承認できます"));
   const ev = new NDKEvent(ndk, {
     kind: APPROVAL_KIND,
     content: JSON.stringify(post.rawEvent()),
@@ -247,10 +248,10 @@ export async function approvePost(c: Community, post: NDKEvent): Promise<void> {
 
 /** コミュニティを作る。作った人はモデレーターになる。座標を返す */
 export async function createCommunity(input: { name: string; description: string; image?: string; moderators: string[] }): Promise<string> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const me = ndk.signer.pubkey;
   const name = input.name.trim();
-  if (!name) throw new Error("名前を入れてください");
+  if (!name) throw new Error(t("名前を入れてください"));
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

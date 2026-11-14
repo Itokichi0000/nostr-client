@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "./icons/Icon";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 type Props = {
   /** 上の見出し */
@@ -34,7 +35,7 @@ export function Window({ title, status, onClose, right, lead, bare, children }: 
             {onClose ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="戻る"
+                accessibilityLabel={t("戻る")}
                 hitSlop={10}
                 onPress={onClose}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"

@@ -13,6 +13,7 @@ import { withAlpha } from "@/theme/themes";
 import { Icon } from "./icons/Icon";
 import { MOTION, Squish } from "./motion";
 import { explainReadonly } from "./note/noteMenu";
+import { t } from "@/i18n";
 
 /** 炎の形の投稿ボタン（アクセントの色のグラデーションの丸） */
 export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
@@ -20,7 +21,7 @@ export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?
   return (
     <Squish
       accessibilityRole="button"
-      accessibilityLabel="投稿する（のろしを上げる）"
+      accessibilityLabel={t("投稿する（のろしを上げる）")}
       to={MOTION.pressIcon}
       onPress={() => {
         feedback.press();

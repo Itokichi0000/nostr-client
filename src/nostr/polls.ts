@@ -12,6 +12,7 @@ import { publishFast } from "./publishFast";
 import { relaySetNow } from "./relayHealth";
 import { relaysFor, subscribeRole } from "./relayUse";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const POLL_KIND = 1068 as NDKKind;
 export const POLL_RESPONSE_KIND = 1018 as NDKKind;
@@ -113,9 +114,9 @@ export function usePollResult(event: NDKEvent, poll: Poll | null, me: string | n
 
 /** 投票する（前の答えは、新しい答えで置き換わる） */
 export async function vote(event: NDKEvent, poll: Poll, optionIds: string[]): Promise<void> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
-  if (optionIds.length === 0) throw new Error("選択肢を選んでください");
-  if (poll.endsAt && poll.endsAt * 1000 < Date.now()) throw new Error("この投票は締め切られました");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+  if (optionIds.length === 0) throw new Error(t("選択肢を選んでください"));
+  if (poll.endsAt && poll.endsAt * 1000 < Date.now()) throw new Error(t("この投票は締め切られました"));
   const r = new NDKEvent(ndk, {
     kind: POLL_RESPONSE_KIND,
     content: "",

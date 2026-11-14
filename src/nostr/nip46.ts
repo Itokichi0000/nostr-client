@@ -23,6 +23,7 @@ import { DEV_RELAY_URL } from "@/config/relays";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { lookupNip05 } from "./nip05";
 import { checkRelayNow, connectNow, reconnectStale } from "./relayHealth";
+import { t } from "@/i18n";
 
 /** 署名アプリとつなぐ（承認する）のを待つ上限 */
 export const CONNECT_WAIT_MS = 120_000;
@@ -125,7 +126,7 @@ async function sendRequestTracked(
   kind = 24133,
   cb?: (res: NDKRpcResponse) => void,
 ): Promise<NDKRpcResponse> {
-  if (dead.has(this)) throw new Nip46Error("ログアウトした署名アプリには頼めません");
+  if (dead.has(this)) throw new Nip46Error(t("ログアウトした署名アプリには頼めません"));
   const rpc = rpcInner(this);
   const id = Math.random().toString(36).substring(7);
   const localUser = await rpc.signer.user();
@@ -375,8 +376,8 @@ export function untrack(signer: NDKNip46Signer) {
 function ask(signer: NDKNip46Signer, method: string, params: string[], ms: number): Promise<NDKRpcResponse> {
   const s = inner(signer);
   return new Promise((resolve, reject) => {
-    if (!s.bunkerPubkey) return reject(new Nip46Error("署名アプリの公開鍵がわかりません"));
-    const timer = setTimeout(() => reject(new Nip46Error("署名アプリから返事がありません。署名アプリを開いて、つながっているか確かめてください")), ms);
+    if (!s.bunkerPubkey) return reject(new Nip46Error(t("署名アプリの公開鍵がわかりません")));
+    const timer = setTimeout(() => reject(new Nip46Error(t("署名アプリから返事がありません。署名アプリを開いて、つながっているか確かめてください"))), ms);
     s.rpc
       .sendRequest(s.bunkerPubkey, method, params, 24133, (res) => {
         clearTimeout(timer);
@@ -392,7 +393,7 @@ function ask(signer: NDKNip46Signer, method: string, params: string[], ms: numbe
 /** 署名アプリが返した断りの文を、読める形に */
 function refusal(error: unknown): Nip46Error {
   const text = typeof error === "string" && error.trim() ? error.trim().slice(0, 160) : "";
-  return new Nip46Error(text ? `署名アプリが断りました（${text}）` : "署名アプリが接続を断りました");
+  return new Nip46Error(text ? t("署名アプリが断りました（{reason}）", { reason: text }) : t("署名アプリが接続を断りました"));
 }
 
 /** つながったあと：使う人の公開鍵を聞き、署名アプリの決めたリレーに移る */
@@ -400,7 +401,7 @@ async function finishSetup(signer: NDKNip46Signer): Promise<void> {
   const s = inner(signer);
   const res = await ask(signer, "get_public_key", [], QUICK_MS);
   const pubkey = typeof res.result === "string" ? res.result.trim().toLowerCase() : "";
-  if (res.error || !HEX64.test(pubkey)) throw new Nip46Error("署名アプリから公開鍵を受け取れませんでした");
+  if (res.error || !HEX64.test(pubkey)) throw new Nip46Error(t("署名アプリから公開鍵を受け取れませんでした"));
   s.userPubkey = pubkey;
   s._user = s.ndk.getUser({ pubkey });
   await switchRelaysSafely(signer);
@@ -468,16 +469,16 @@ export async function connectBunker(ndk: NDK, info: BunkerInfo, perms: string, o
  */
 export async function connectNip05(ndk: NDK, address: string, perms: string, onAuthUrl: (url: string) => void): Promise<NDKNip46Signer> {
   const m = address.trim().match(/^([a-z0-9._+-]{1,64})@([a-z0-9.-]{1,253})$/i);
-  if (!m || !m[2].includes(".") || isPrivateHost(m[2])) throw new Nip46Error("name@example.com の形で入れてください");
+  if (!m || !m[2].includes(".") || isPrivateHost(m[2])) throw new Nip46Error(t("name@example.com の形で入れてください"));
   const answer = await lookupNip05(address);
-  if (!answer) throw new Nip46Error(`${m[2].toLowerCase()} で ${m[1].toLowerCase()} の持ち主を確かめられませんでした`);
+  if (!answer) throw new Nip46Error(t("{domain} で {name} の持ち主を確かめられませんでした", { domain: m[2].toLowerCase(), name: m[1].toLowerCase() }));
   const { pubkey, json } = answer;
   const table = json.nip46 && typeof json.nip46 === "object" ? (json.nip46 as Record<string, unknown>) : {};
   // 書き方は 2 通り：{ "<公開鍵>": [リレー…] }（NDK・nsec.app）と { "relays": [リレー…] }（NIP-46 の署名アプリの見つけ方）
   const urls = Object.hasOwn(table, pubkey) ? table[pubkey] : Object.hasOwn(table, "relays") ? table.relays : undefined;
   // 書かれたリレーは、bunker:// と同じく使ってよい形のものだけ（6 つまで）
   const relays = [...new Set((Array.isArray(urls) ? urls : []).filter((u): u is string => typeof u === "string" && isNip46Relay(u)))].slice(0, 6);
-  if (relays.length === 0) throw new Nip46Error("この NIP-05 には、署名アプリのリレー（wss://…）が書かれていません。署名アプリの bunker:// を貼り付けてください");
+  if (relays.length === 0) throw new Nip46Error(t("この NIP-05 には、署名アプリのリレー（wss://…）が書かれていません。署名アプリの bunker:// を貼り付けてください"));
   return connectBunker(ndk, { pubkey, relays }, perms, onAuthUrl);
 }
 
@@ -509,7 +510,7 @@ export async function waitNostrConnect(signer: NDKNip46Signer): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       s.rpc.off("response", on);
-      reject(new Nip46Error("承認が届きませんでした。署名アプリで承認したあと、この画面に戻ってください。進まないときは bunker:// を使ってください"));
+      reject(new Nip46Error(t("承認が届きませんでした。署名アプリで承認したあと、この画面に戻ってください。進まないときは bunker:// を使ってください")));
     }, 10 * 60_000);
     const on = (res: NDKRpcResponse) => {
       if (!s.nostrConnectSecret || res.result !== s.nostrConnectSecret) return;

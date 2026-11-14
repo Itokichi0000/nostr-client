@@ -17,6 +17,7 @@ import { goBack } from "@/lib/nav";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
 import { useConstellation, type Star } from "@/nostr/constellation";
+import { t } from "@/i18n";
 
 /** 名前を出す星の数（明るい順） */
 const LABELED = 8;
@@ -112,7 +113,7 @@ function StarDot({ star, rank, labeled }: { star: Placed; rank: number; labeled:
     <>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${name}、${rank} 番目に明るい星。あなたから ${star.given}、あなたへ ${star.received}`}
+        accessibilityLabel={t("{name}、{rank} 番目に明るい星。あなたから {given}、あなたへ {received}", { name, rank, given: star.given, received: star.received })}
         onPress={() => router.push(`/user/${star.pubkey}`)}
         hitSlop={6}
         style={{ borderRadius: star.size / 2, boxShadow: `0 0 ${Math.round(8 + 10 * star.glow)}px rgba(255,170,90,${star.glow.toFixed(2)})` }}
@@ -148,7 +149,7 @@ function StarRow({ star, rank }: { star: Star; rank: number }) {
           {displayName(profile, star.pubkey)}
         </Txt>
         <Txt tone="sub" className="text-[12px]">
-          あなたから {star.given} · あなたへ {star.received}
+          {t("あなたから {given} · あなたへ {received}", { given: star.given, received: star.received })}
         </Txt>
       </View>
     </Pressable>
@@ -167,7 +168,7 @@ export default function ConstellationScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="星座" onClose={goBack}>
+      <Window title={t("星座")} onClose={goBack}>
         <ScrollView>
           <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))} style={{ height: width > 0 ? height : 360 }}>
             {width > 0 ? (
@@ -196,7 +197,7 @@ export default function ConstellationScreen() {
                       <Loading />
                     ) : (
                       <Txt className="text-[12px]" style={{ color: "#ffe7cc" }}>
-                        まだ星がありません
+                        {t("まだ星がありません")}
                       </Txt>
                     )}
                   </View>
@@ -206,12 +207,12 @@ export default function ConstellationScreen() {
           </View>
           <View className="px-[16px] py-[12px]">
             <Txt tone="sub" className="text-[12px] leading-[18px]">
-              あなたが送ったいいね・リポスト・返信と、あなたに届いた反応から描いています。よく反応しあう人ほど、あなたの近くで明るく光ります（この端末の中だけで数えています）。
+              {t("あなたが送ったいいね・リポスト・返信と、あなたに届いた反応から描いています。よく反応しあう人ほど、あなたの近くで明るく光ります（この端末の中だけで数えています）。")}
             </Txt>
           </View>
           <DashedLine />
           {!loading && stars.length === 0 ? (
-            <EmptyState title="夜空はまだ静かです" body="いいねや返信を送りあうと、星が灯っていきます" />
+            <EmptyState title={t("夜空はまだ静かです")} body={t("いいねや返信を送りあうと、星が灯っていきます")} />
           ) : (
             stars.slice(0, 12).map((s, i) => <StarRow key={s.pubkey} star={s} rank={i + 1} />)
           )}

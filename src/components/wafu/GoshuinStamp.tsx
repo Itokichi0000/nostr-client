@@ -4,6 +4,7 @@ import { View } from "react-native";
 import Svg, { Circle, Rect } from "react-native-svg";
 
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 export const SHU = "#c8322c";
 
@@ -22,7 +23,7 @@ export function stampLook(pubkey: string) {
 
 /** 名前の頭の 1 字（英字は大文字に） */
 export function stampChar(name: string): string {
-  const c = [...name.trim()].find((x) => /[0-9A-Za-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(x)) ?? "印";
+  const c = [...name.trim()].find((x) => /[0-9A-Za-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(x)) ?? "印"; // i18n-ignore（判子の中に描く字）
   return c.toUpperCase();
 }
 
@@ -32,7 +33,7 @@ export function GoshuinStamp({ pubkey, name, size = 84 }: { pubkey: string; name
   const s = size;
   const stroke = Math.max(2, s * 0.05);
   return (
-    <View accessibilityLabel={`${name} の御朱印`} style={{ width: s, height: s, transform: [{ rotate: `${look.tilt}deg` }], opacity: 0.92 }}>
+    <View accessibilityLabel={t("{name} の御朱印", { name })} style={{ width: s, height: s, transform: [{ rotate: `${look.tilt}deg` }], opacity: 0.92 }}>
       <Svg width={s} height={s} viewBox="0 0 100 100">
         {look.round ? (
           <>

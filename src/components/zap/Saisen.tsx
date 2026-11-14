@@ -7,20 +7,22 @@ import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** ご縁の金額（語呂合わせ） */
+// 名前は出すときに t() で訳す
 export const SAISEN_PRESETS: { sats: number; label: string }[] = [
-  { sats: 5, label: "ご縁" },
-  { sats: 15, label: "十分ご縁" },
-  { sats: 45, label: "始終ご縁" },
-  { sats: 115, label: "いいご縁" },
+  { sats: 5, label: "ご縁" }, // i18n-ignore
+  { sats: 15, label: "十分ご縁" }, // i18n-ignore
+  { sats: 45, label: "始終ご縁" }, // i18n-ignore
+  { sats: 115, label: "いいご縁" }, // i18n-ignore
 ];
 
 /** 賽銭箱（しめ縄と紙垂の下に、格子の木の箱） */
 export function SaisenBox({ width = 180 }: { width?: number }) {
   const h = width * 0.72;
   return (
-    <View accessibilityRole="image" accessibilityLabel="賽銭箱" style={{ width, height: h }}>
+    <View accessibilityRole="image" accessibilityLabel={t("賽銭箱")} style={{ width, height: h }}>
       <Svg width={width} height={h} viewBox="0 0 180 130">
         {/* しめ縄と紙垂 */}
         <Path d="M10 10 Q90 26 170 10" stroke="#c9a464" strokeWidth={6} fill="none" strokeLinecap="round" />
@@ -47,7 +49,7 @@ export function SaisenBox({ width = 180 }: { width?: number }) {
       </Svg>
       <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: h * (72 / 130), height: h * (34 / 130), alignItems: "center", justifyContent: "center" }}>
         <Txt round style={{ color: "#5a3a18", fontSize: width * 0.09, lineHeight: width * 0.11 }} maxFontSizeMultiplier={1}>
-          賽銭
+          {t("賽銭")}
         </Txt>
       </View>
     </View>
@@ -79,16 +81,16 @@ export function SaisenThanks({ width = 180, sats }: { width?: number; sats: numb
       </Animated.View>
       <Animated.View
         accessibilityLiveRegion="polite"
-        accessibilityLabel={`チャリン。${sats} sats を納めました。二礼二拍手一礼`}
+        accessibilityLabel={t("チャリン。{n} sats を納めました。二礼二拍手一礼", { n: sats })}
         style={[{ position: "absolute", top: width * 0.06, alignItems: "center", gap: 2 }, word]}
       >
         <View className="rounded-full px-[12px] py-[4px]" style={{ backgroundColor: "rgba(255,250,240,0.95)", borderWidth: 1, borderColor: "#e2b84a" }}>
           <Txt round className="text-[18px]" style={{ color: "#b38a24" }}>
-            チャリン
+            {t("チャリン")}
           </Txt>
         </View>
         <Txt className="text-[12px]" style={{ color: "#8a6d3b" }}>
-          二礼二拍手一礼 🙏
+          {t("二礼二拍手一礼 🙏")}
         </Txt>
       </Animated.View>
     </View>
@@ -104,7 +106,7 @@ export function SaisenToggle() {
       accessibilityRole="switch"
       accessibilityState={{ checked: on }}
       aria-checked={on}
-      accessibilityLabel="賽銭箱にする"
+      accessibilityLabel={t("賽銭箱にする")}
       hitSlop={6}
       onPress={() => {
         feedback.tap();
@@ -116,7 +118,7 @@ export function SaisenToggle() {
         ⛩️
       </Txt>
       <Txt tone={on ? "accent" : "sub"} className="text-[12px] font-bold">
-        お賽銭
+        {t("お賽銭")}
       </Txt>
       <View className={`h-[16px] w-[28px] justify-center rounded-full px-[2px] ${on ? "bg-accent" : "bg-line"}`}>
         <View className={`h-[12px] w-[12px] rounded-full bg-panel ${on ? "self-end" : "self-start"}`} />

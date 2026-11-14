@@ -19,6 +19,7 @@ import { ndk } from "./ndk";
 import { knownPrivateTags, onPrivateTagsSigner, openPrivateTags, PrivateTagsLockedError, rememberPrivateTags, sealPrivateTags, signerPubkey, type Tags } from "./privateTags";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 export type MuteItemType = "p" | "word" | "t" | "e";
 export type MuteItem = [MuteItemType, string];
@@ -364,7 +365,7 @@ async function flush(owner: string) {
   const changes = new Map<string, Op>(sync.on ? Object.entries(sync.pending) : []);
   for (const [k, op] of direct) changes.set(k, op);
   if (changes.size === 0) return;
-  if (!ndk.signer || signerPubkey() !== owner) throw new Error("ミュート一覧は、署名方式でログインすると書けます");
+  if (!ndk.signer || signerPubkey() !== owner) throw new Error(t("ミュート一覧は、署名方式でログインすると書けます"));
   useMuteSync.setState({ busy: true, error: null });
   try {
     await writeMuteList(owner, changes, sync.private);
@@ -395,7 +396,7 @@ async function writeMuteList(owner: string, changes: Map<string, Op>, writePriva
   const candidates = [fetched.event, local && local.pubkey === owner && (await verified(local)) ? local : undefined].filter((e): e is NDKEvent => !!e);
   const base = candidates.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
   // リレーが答えず、手元にもないときは書かない（どこかにある一覧を、空の一覧で上書きしてしまうので）
-  if (!base && !fetched.answered) throw new Error("ミュート一覧を取得できませんでした。通信を確かめて、もう一度お試しください");
+  if (!base && !fetched.answered) throw new Error(t("ミュート一覧を取得できませんでした。通信を確かめて、もう一度お試しください"));
   // 非公開の項目が読めないときは書かない（読めないまま書くと、非公開の項目を消してしまう）
   const priv: Tags = base ? (await openPrivateTags(owner, base)).map((t) => [...t]) : [];
   const pub: Tags = (base?.tags ?? []).map((t) => [...t]);
@@ -442,8 +443,8 @@ async function writeMuteList(owner: string, changes: Map<string, Op>, writePriva
  */
 export function changeMuteList(changes: { item: MuteItem; op: Op }[]): Promise<void> {
   const owner = useMuteList.getState().owner;
-  if (!owner) return Promise.reject(new Error("ログインしてから使ってください"));
-  if (!ndk.signer) return Promise.reject(new Error("ミュート一覧は、署名方式でログインすると書けます"));
+  if (!owner) return Promise.reject(new Error(t("ログインしてから使ってください")));
+  if (!ndk.signer) return Promise.reject(new Error(t("ミュート一覧は、署名方式でログインすると書けます")));
   for (const c of changes) direct.set(keyOf(...c.item), c.op);
   return scheduleFlush(owner, 200);
 }
@@ -458,7 +459,7 @@ export function startMuteSync(owner: string | null) {
   if (useMuteList.getState().owner === owner) return;
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = null;
-  flushWaiters.forEach((w) => w.reject(new Error("アカウントを切り替えました")));
+  flushWaiters.forEach((w) => w.reject(new Error(t("アカウントを切り替えました"))));
   flushWaiters = [];
   direct.clear();
   useMuteList.setState({ owner, ...EMPTY });
@@ -494,7 +495,7 @@ export function setMuteSyncOn(on: boolean): Promise<void> {
   saveSync(owner, sync);
   publishSyncState(owner, sync);
   if (!on || Object.keys(sync.pending).length === 0) return Promise.resolve();
-  if (!ndk.signer) return Promise.reject(new Error("ミュート一覧は、署名方式でログインすると書けます"));
+  if (!ndk.signer) return Promise.reject(new Error(t("ミュート一覧は、署名方式でログインすると書けます")));
   return scheduleFlush(owner, 100);
 }
 

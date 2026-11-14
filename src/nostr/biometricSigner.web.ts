@@ -15,6 +15,7 @@ import NDK, {
 
 import { desktop } from "@/lib/desktop";
 import { askPassword, trackPrompt, UnlockDeclinedError } from "./keyUnlock";
+import { t } from "@/i18n";
 
 const TYPE = "noroshi-ncryptsec";
 /** Mac 版：キーチェーンで守って保存した鍵（中身は公開鍵だけ。鍵そのものは Mac 版の保存先にある） */
@@ -114,7 +115,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
       });
       return this.unlocking;
     }
-    if (!this.ncryptsec) throw new Error("秘密鍵が見つかりません。もう一度ログインしてください");
+    if (!this.ncryptsec) throw new Error(t("秘密鍵が見つかりません。もう一度ログインしてください"));
     if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
     this.unlocking ??= this.ask().finally(() => {
       this.unlocking = undefined;
@@ -125,7 +126,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
   /** Mac 版：キーチェーンから取り出す（Touch ID で確かめる。断ったら署名しない） */
   private async loadFromKeychain(): Promise<NDKPrivateKeySigner> {
     const d = desktop();
-    if (!d) throw new Error("Mac 版のキーチェーンが使えません");
+    if (!d) throw new Error(t("Mac 版のキーチェーンが使えません"));
     if (Date.now() - this.declinedAt < DECLINE_COOLDOWN_MS) throw new UnlockDeclinedError();
     const generation = this.generation;
     const signer = await this.readKeychain();
@@ -139,7 +140,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
   /** Mac 版：キーチェーンから読む（Touch ID）。断ったときの英語の文はそのまま出さない */
   private async readKeychain(purpose?: "export"): Promise<NDKPrivateKeySigner> {
     const d = desktop();
-    if (!d) throw new Error("Mac 版のキーチェーンが使えません");
+    if (!d) throw new Error(t("Mac 版のキーチェーンが使えません"));
     let nsec: string;
     try {
       nsec = await trackPrompt(d.keys.load(this.pubkey, purpose));
@@ -150,7 +151,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
       throw /[ぁ-んァ-ン一-龠]/.test(message) ? new Error(message) : new UnlockDeclinedError();
     }
     const signer = new NDKPrivateKeySigner(nsec);
-    if (signer.pubkey !== this.pubkey) throw new Error("保存した鍵が、このアカウントのものではありません");
+    if (signer.pubkey !== this.pubkey) throw new Error(t("保存した鍵が、このアカウントのものではありません"));
     return signer;
   }
 
@@ -172,7 +173,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
         signer = NDKPrivateKeySigner.fromNcryptsec(this.ncryptsec!, password);
         if (signer.pubkey !== this.pubkey) throw new Error("mismatch");
       } catch {
-        error = "パスワードが違います";
+        error = t("パスワードが違います");
         continue;
       }
       this.inner = signer;
@@ -205,7 +206,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
           this.inner ??= signer;
           return signer.nsec;
         } catch {
-          error = "パスワードが違います";
+          error = t("パスワードが違います");
         }
       }
     }

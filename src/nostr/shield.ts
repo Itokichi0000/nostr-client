@@ -19,16 +19,42 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { kv } from "@/lib/kv";
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
+import { t } from "@/i18n";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
 // ─── 設定 ─────────────────────────────────────────────
 
 export type StrangerRule = "show" | "fold" | "hide";
+// 名前と説明は読むたびにいまの言葉で返す（get にしているので、読み込みのときに t() を呼ばない）
 export const STRANGER_RULES: { id: StrangerRule; label: string; desc: string }[] = [
-  { id: "show", label: "そのまま", desc: "知らない人の返信・通知も、ほかと同じように出します" },
-  { id: "fold", label: "たたむ", desc: "知らない人の返信・通知はたたんでおき、押すと見られます（おすすめ）" },
-  { id: "hide", label: "出さない", desc: "知らない人の返信・通知は出しません" },
+  {
+    id: "show",
+    get label() {
+      return t("そのまま");
+    },
+    get desc() {
+      return t("知らない人の返信・通知も、ほかと同じように出します");
+    },
+  },
+  {
+    id: "fold",
+    get label() {
+      return t("たたむ");
+    },
+    get desc() {
+      return t("知らない人の返信・通知はたたんでおき、押すと見られます（おすすめ）");
+    },
+  },
+  {
+    id: "hide",
+    get label() {
+      return t("出さない");
+    },
+    get desc() {
+      return t("知らない人の返信・通知は出しません");
+    },
+  },
 ];
 export const POW_LEVELS = [0, 8, 12, 16, 20] as const;
 export type PowLevel = (typeof POW_LEVELS)[number];
@@ -411,15 +437,15 @@ export function spamReasons(e: NDKEvent, stranger: boolean | (() => boolean)): s
   const out: string[] = [];
   if (e.kind !== NDKKind.Text && e.kind !== NDKKind.GenericReply) return out;
   const mentions = new Set(e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])).size;
-  if (mentions > MAX_MENTIONS) out.push(`${mentions} 人へのメンション`);
-  const tags = e.tags.filter((t) => t[0] === "t").length;
-  if (tags > MAX_TAGS) out.push(`ハッシュタグが ${tags} 個`);
+  if (mentions > MAX_MENTIONS) out.push(t("{n} 人へのメンション", { n: mentions }));
+  const tags = e.tags.filter((tag) => tag[0] === "t").length;
+  if (tags > MAX_TAGS) out.push(t("ハッシュタグが {n} 個", { n: tags }));
   const { authors, selfRepeats } = echo(e);
-  if (authors >= 3) out.push(`同じ文が ${authors} 人から`);
-  else if (selfRepeats >= 3) out.push("同じ文の連投");
+  if (authors >= 3) out.push(t("同じ文が {n} 人から", { n: authors }));
+  else if (selfRepeats >= 3) out.push(t("同じ文の連投"));
   if (/https?:\/\//.test(e.content)) {
     const text = e.content.replace(/https?:\/\/\S+/g, "").replace(/nostr:\S+/g, "").trim();
-    if (text.length < 12 && (typeof stranger === "function" ? stranger() : stranger)) out.push("知らない人のリンクだけの投稿");
+    if (text.length < 12 && (typeof stranger === "function" ? stranger() : stranger)) out.push(t("知らない人のリンクだけの投稿"));
   }
   return out;
 }
@@ -509,12 +535,12 @@ export function useShield(where: "feed" | "reply"): (e: NDKEvent) => ShieldVerdi
       const reasons: string[] = [];
       if (reportsFrom > 0) {
         const n = Math.max(reports.events[e.id] ?? 0, reports.pubkeys[e.pubkey] ?? 0);
-        if (n >= reportsFrom) return { mode: "hide", reasons: [`フォローしている ${n} 人が通報`] };
+        if (n >= reportsFrom) return { mode: "hide", reasons: [t("フォローしている {n} 人が通報", { n })] };
       }
       if (spamGuess) reasons.push(...spamReasons(e, stranger));
       if (where === "reply" && stranger === true && rule !== "show" && !(minPow > 0 && eventPow(e) >= minPow)) {
-        if (rule === "hide") return { mode: "hide", reasons: ["知らない人", ...reasons] };
-        reasons.unshift("知らない人");
+        if (rule === "hide") return { mode: "hide", reasons: [t("知らない人"), ...reasons] };
+        reasons.unshift(t("知らない人"));
       }
       return reasons.length > 0 ? { mode: "fold", reasons } : null;
     };

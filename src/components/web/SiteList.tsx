@@ -20,10 +20,11 @@ import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { siteArt, siteId, siteMix, useNsites, type Site } from "@/nostr/nsite";
+import { t } from "@/i18n";
 
 export function siteName(site: Site, author: string): string {
   const title = site.title && !/^[0-9a-f]{32,}$/i.test(site.title) ? site.title : undefined;
-  return title ?? (site.d ? site.d : `${author} のサイト`);
+  return title ?? (site.d ? site.d : t("{name} のサイト", { name: author }));
 }
 
 /** 名前から決まる色（表紙・アイコンのない サイトでも、見分けがつくように） */
@@ -94,11 +95,11 @@ const SiteCard = memo(function SiteCard({ site, visible }: { site: Site; visible
   const metaImage = meta?.image && isMediaUrl(meta.image) ? meta.image : undefined;
   const cover = previews && !coverFailed ? (metaImage ?? art.cover) : undefined;
   const host = site.url.replace(/^https:\/\//, "").replace(/\/$/, "");
-  const tags = [mix.app ? "アプリ" : null, mix.pages > 1 ? `${mix.pages} ページ` : null, mix.images > 0 ? `画像 ${mix.images}` : null].filter(Boolean);
+  const tags = [mix.app ? t("アプリ") : null, mix.pages > 1 ? t("{n} ページ", { n: mix.pages }) : null, mix.images > 0 ? t("画像 {n}", { n: mix.images }) : null].filter(Boolean);
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`サイト：${name}（${author}）${description ? `。${description}` : ""}`}
+      accessibilityLabel={t("サイト：{name}（{author}）", { name, author }) + (description ? t("。{text}", { text: description }) : "")}
       onPress={() => {
         feedback.tap();
         router.push(`/site/${encodeURIComponent(siteId(site))}`);
@@ -150,7 +151,7 @@ const SiteCard = memo(function SiteCard({ site, visible }: { site: Site; visible
           <View className="flex-row items-center gap-[5px] pt-[3px]">
             <Avatar pubkey={site.pubkey} size={16} />
             <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={1}>
-              {author} · {relativeTime(site.updatedAt)}に更新 · {host.length > 40 ? `${host.slice(0, 18)}…${host.slice(-14)}` : host}
+              {`${author} · ${t("{time}に更新", { time: relativeTime(site.updatedAt) })} · ${host.length > 40 ? `${host.slice(0, 18)}…${host.slice(-14)}` : host}`}
             </Txt>
           </View>
         </View>
@@ -199,8 +200,8 @@ export function SiteList({ header }: { header?: React.ReactElement }) {
         <View className="flex-row gap-[6px]">
           {(
             [
-              ["follow", "フォローの人"],
-              ["all", "みんな"],
+              ["follow", t("フォローの人")],
+              ["all", t("みんな")],
             ] as const
           ).map(([id, label]) => (
             <Button
@@ -216,9 +217,9 @@ export function SiteList({ header }: { header?: React.ReactElement }) {
             />
           ))}
         </View>
-        <TextField value={query} onChangeText={setQuery} placeholder="サイトを探す（名前・説明・作った人）" accessibilityLabel="サイトを探す" returnKeyType="search" />
+        <TextField value={query} onChangeText={setQuery} placeholder={t("サイトを探す（名前・説明・作った人）")} accessibilityLabel={t("サイトを探す")} returnKeyType="search" />
         <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-          nsite は Nostr に置かれた Web サイトです。押すと開きます
+          {t("nsite は Nostr に置かれた Web サイトです。押すと開きます")}
         </Txt>
       </View>
     </View>
@@ -250,15 +251,15 @@ export function SiteList({ header }: { header?: React.ReactElement }) {
         loading ? (
           <SkeletonRows count={3} />
         ) : q ? (
-          <EmptyState title="見つかりませんでした" body={`「${query.trim()}」に合うサイトはありません`} />
+          <EmptyState title={t("見つかりませんでした")} body={t("「{q}」に合うサイトはありません", { q: query.trim() })} />
         ) : scope === "follow" ? (
           <EmptyState
-            title="フォローの人のサイトはまだありません"
-            body="nsite を公開している人をフォローすると、ここに並びます"
-            action={{ label: "みんなのサイトを見る", icon: "globe", onPress: () => setScope("all") }}
+            title={t("フォローの人のサイトはまだありません")}
+            body={t("nsite を公開している人をフォローすると、ここに並びます")}
+            action={{ label: t("みんなのサイトを見る"), icon: "globe", onPress: () => setScope("all") }}
           />
         ) : (
-          <EmptyState title="サイトが見つかりませんでした" body="つながっているリレーに、nsite のサイトがありません" />
+          <EmptyState title={t("サイトが見つかりませんでした")} body={t("つながっているリレーに、nsite のサイトがありません")} />
         )
       }
     />

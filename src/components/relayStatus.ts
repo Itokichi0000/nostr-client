@@ -7,6 +7,7 @@ import { reviveRelays } from "@/nostr/relayHealth";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { openSheet } from "./overlay/ActionSheet";
 import { toast } from "./overlay/Toast";
+import { t } from "@/i18n";
 
 const norm = (url: string) => {
   try {
@@ -26,6 +27,8 @@ function stateOf(url: string): State {
   return "off";
 }
 
+// 出すときに t(HINT[…]) で訳す
+// i18n-ignore
 const HINT: Record<State, string> = { ok: "つながっています", trying: "つないでいます…", off: "つながっていません" };
 
 export function openRelayStatus() {
@@ -35,18 +38,18 @@ export function openRelayStatus() {
   const off = states.filter((s) => s.state !== "ok").length;
   const ok = states.length - off;
   openSheet({
-    title: `リレー ${ok} / ${states.length} につながっています`,
+    title: t("リレー {ok} / {all} につながっています", { ok, all: states.length }),
     items: [
       ...(off > 0
         ? [
             {
-              label: "切れているリレーをつなぎ直す",
+              label: t("切れているリレーをつなぎ直す"),
               icon: "repost" as const,
               tone: "accent" as const,
-              hint: "つながらないリレーは、そのリレーが止まっているか、この回線から届かないのかもしれません",
+              hint: t("つながらないリレーは、そのリレーが止まっているか、この回線から届かないのかもしれません"),
               onPress: () => {
                 reviveRelays(true);
-                toast("つなぎ直しています…");
+                toast(t("つなぎ直しています…"));
               },
             },
           ]
@@ -55,14 +58,14 @@ export function openRelayStatus() {
         label: hostOf(s.url),
         icon: s.state === "ok" ? ("check" as const) : s.state === "trying" ? ("repost" as const) : ("close" as const),
         tone: s.state === "ok" ? ("accent" as const) : ("sub" as const),
-        hint: HINT[s.state],
+        hint: t(HINT[s.state]),
         onPress: () => {
           if (s.state === "ok") return;
           reviveRelays(true);
-          toast(`${hostOf(s.url)} につなぎ直しています…`);
+          toast(t("{relay} につなぎ直しています…", { relay: hostOf(s.url) }));
         },
       })),
-      { label: "リレーの設定", icon: "gear" as const, onPress: () => router.push({ pathname: "/settings", params: { section: "relays" } }) },
+      { label: t("リレーの設定"), icon: "gear" as const, onPress: () => router.push({ pathname: "/settings", params: { section: "relays" } }) },
     ],
   });
 }

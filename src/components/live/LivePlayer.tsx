@@ -8,6 +8,7 @@ import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Txt } from "@/components/Txt";
 import { openUrl } from "@/lib/openUrl";
 import { isHlsUrl } from "@/nostr/liveChat";
+import { t } from "@/i18n";
 
 /** このブラウザで HLS を再生できるか（iPhone・Android はできる） */
 export function canPlayHls(): boolean {
@@ -51,12 +52,12 @@ function Notice({ image, text, open, openLabel }: { image?: string; text: string
  * outside：アプリの中で見られないときに開く先（zap.stream か、配信の URL）
  */
 export function LivePlayer({ url, image, status, outside }: { url?: string; image?: string; status: "live" | "planned" | "ended"; outside: string }) {
-  if (status === "planned") return <Notice image={image} text="配信はまだ始まっていません。始まると、ここで見られます" open={outside} openLabel="外で開く" />;
-  if (!url) return <Notice image={image} text={status === "ended" ? "配信は終わりました（録画はありません）" : "配信の映像の場所が書かれていません"} open={outside} openLabel="外で開く" />;
+  if (status === "planned") return <Notice image={image} text={t("配信はまだ始まっていません。始まると、ここで見られます")} open={outside} openLabel={t("外で開く")} />;
+  if (!url) return <Notice image={image} text={status === "ended" ? t("配信は終わりました（録画はありません）") : t("配信の映像の場所が書かれていません")} open={outside} openLabel={t("外で開く")} />;
   // HLS でない URL（YouTube のページなど）は、アプリの中では再生できない
-  if (!isHlsUrl(url) && !/\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) return <Notice image={image} text="この配信はアプリの中では見られません" open={url} openLabel="配信を開く" />;
+  if (!isHlsUrl(url) && !/\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) return <Notice image={image} text={t("この配信はアプリの中では見られません")} open={url} openLabel={t("配信を開く")} />;
   if (isHlsUrl(url) && !canPlayHls()) {
-    return <Notice image={image} text="このブラウザは、この形式の配信（HLS）を再生できません。チャットはここで読めます" open={outside} openLabel="外で開く" />;
+    return <Notice image={image} text={t("このブラウザは、この形式の配信（HLS）を再生できません。チャットはここで読めます")} open={outside} openLabel={t("外で開く")} />;
   }
   return (
     <View className="bg-black">
@@ -64,7 +65,7 @@ export function LivePlayer({ url, image, status, outside }: { url?: string; imag
         url={url}
         aspect={16 / 9}
         autoStart
-        fallback={<Notice image={image} text="配信の映像を再生できませんでした。チャットはここで読めます" open={outside} openLabel="外で開く" />}
+        fallback={<Notice image={image} text={t("配信の映像を再生できませんでした。チャットはここで読めます")} open={outside} openLabel={t("外で開く")} />}
       />
     </View>
   );

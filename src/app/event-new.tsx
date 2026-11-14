@@ -27,6 +27,7 @@ import { naddrOf, useAddressable } from "@/nostr/addressable";
 import { splitHashtags } from "@/nostr/articles";
 import { DATE_EVENT, parseCalendar, TIME_EVENT } from "@/nostr/calendar";
 import { addDays, cancelCalendar, fromJst, MAX_EVENT_TEXT, MAX_EVENT_TITLE, parseDayString, publishCalendar, toJst, type JstTime } from "@/nostr/calendarEdit";
+import { t } from "@/i18n";
 
 const KINDS = [DATE_EVENT, TIME_EVENT];
 
@@ -165,11 +166,11 @@ export default function EventNewScreen() {
       if (!base && announce) {
         const info = parseCalendar(ev);
         const when = form.allDay ? jstDayLabel(form.start) : `${jstDayLabel(form.start)} ${jstTimeLabel(form.start)}`;
-        await publishNote(`📅 予定を作りました：${info?.title ?? form.title}（${when}）\nnostr:${naddrOf(ev)}`, undefined, [["a", `${ev.kind}:${ev.pubkey}:${ev.tagValue("d")}`]]).catch(() =>
-          toast("予定は出しましたが、タイムラインへのお知らせは送れませんでした", "error"),
+        await publishNote(t("📅 予定を作りました：{title}（{when}）", { title: info?.title ?? form.title, when }) + `\nnostr:${naddrOf(ev)}`, undefined, [["a", `${ev.kind}:${ev.pubkey}:${ev.tagValue("d")}`]]).catch(() =>
+          toast(t("予定は出しましたが、タイムラインへのお知らせは送れませんでした"), "error"),
         );
       }
-      toast(base ? "予定を書き直しました" : "予定を出しました");
+      toast(base ? t("予定を書き直しました") : t("予定を出しました"));
       router.replace(`/event/${naddrOf(ev)}`);
     } catch (e) {
       feedback.error();
@@ -180,15 +181,15 @@ export default function EventNewScreen() {
 
   const cancel = () => {
     if (!base) return;
-    Alert.alert("この予定を取り消しますか？", "参加の返事をした人の一覧からも消えます。リレーによっては消えないこともあります", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("この予定を取り消しますか？"), t("参加の返事をした人の一覧からも消えます。リレーによっては消えないこともあります"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "取り消す",
+        text: t("取り消す"),
         style: "destructive",
         onPress: () => {
           cancelCalendar(base)
             .then(() => {
-              toast("予定を取り消しました");
+              toast(t("予定を取り消しました"));
               router.replace("/events");
             })
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
@@ -204,25 +205,25 @@ export default function EventNewScreen() {
     <ScreenFrame>
       <Stack.Screen options={{ gestureEnabled: busy !== "send" }} />
       <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
-        <Window title={base ? "予定を書き直す" : "予定を作る"} status="イベントの予定（NIP-52）" onClose={goBack}>
+        <Window title={base ? t("予定を書き直す") : t("予定を作る")} status={t("イベントの予定（NIP-52）")} onClose={goBack}>
           {waiting ? (
             <Txt tone="sub" className="p-[16px] text-[13px]">
-              読み込み中…
+              {t("読み込み中…")}
             </Txt>
           ) : notMine || (naddr && existing === null) ? (
             <Txt tone="sub" className="p-[16px] text-[13px]">
-              {notMine ? "自分の予定だけ書き直せます" : "予定が見つかりませんでした"}
+              {notMine ? t("自分の予定だけ書き直せます") : t("予定が見つかりませんでした")}
             </Txt>
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
-              <Field label="名前">
-                <TextField value={form.title} onChangeText={(title) => update({ title })} placeholder="例：Bitcoin 勉強会" accessibilityLabel="予定の名前" maxLength={MAX_EVENT_TITLE} />
+              <Field label={t("名前")}>
+                <TextField value={form.title} onChangeText={(title) => update({ title })} placeholder={t("例：Bitcoin 勉強会")} accessibilityLabel={t("予定の名前")} maxLength={MAX_EVENT_TITLE} />
               </Field>
-              <Field label="日時（日本時間）">
+              <Field label={t("日時（日本時間）")}>
                 <View className="flex-row gap-[6px]">
                   {[
-                    { allDay: false, label: "時刻を決める" },
-                    { allDay: true, label: "日付だけ" },
+                    { allDay: false, label: t("時刻を決める") },
+                    { allDay: true, label: t("日付だけ") },
                   ].map((o) => {
                     const on = form.allDay === o.allDay;
                     return (
@@ -246,42 +247,42 @@ export default function EventNewScreen() {
                   })}
                 </View>
                 <Txt tone="sub" className="pt-[2px] text-[12px] font-bold">
-                  始まり
+                  {t("始まり")}
                 </Txt>
-                <JstPicker name="始まり" value={form.start} onChange={setStart} withTime={!form.allDay} />
+                <JstPicker name={t("始まり")} value={form.start} onChange={setStart} withTime={!form.allDay} />
                 <Pressable
                   accessibilityRole="switch"
                   accessibilityState={{ checked: form.hasEnd }}
                   aria-checked={form.hasEnd}
-                  accessibilityLabel={form.allDay ? "何日か続く" : "終わりの時刻を決める"}
+                  accessibilityLabel={form.allDay ? t("何日か続く") : t("終わりの時刻を決める")}
                   onPress={() => update({ hasEnd: !form.hasEnd })}
                   className="flex-row items-center gap-[8px] pt-[4px]"
                 >
                   <Icon name={form.hasEnd ? "check" : "plus"} size={15} tone={form.hasEnd ? "accent" : "sub"} />
-                  <Txt className="text-[13px]">{form.allDay ? "何日か続く（最後の日を選ぶ）" : "終わりの時刻を決める"}</Txt>
+                  <Txt className="text-[13px]">{form.allDay ? t("何日か続く（最後の日を選ぶ）") : t("終わりの時刻を決める")}</Txt>
                 </Pressable>
-                {form.hasEnd ? <JstPicker name="終わり" value={form.end} onChange={(end) => update({ end })} withTime={!form.allDay} /> : null}
+                {form.hasEnd ? <JstPicker name={t("終わり")} value={form.end} onChange={(end) => update({ end })} withTime={!form.allDay} /> : null}
               </Field>
-              <Field label="場所（なくてもよい）">
-                <TextField value={form.location} onChangeText={(location) => update({ location })} placeholder="例：駅前のカフェ・オンライン（URL）" accessibilityLabel="予定の場所" maxLength={160} />
+              <Field label={t("場所（なくてもよい）")}>
+                <TextField value={form.location} onChangeText={(location) => update({ location })} placeholder={t("例：駅前のカフェ・オンライン（URL）")} accessibilityLabel={t("予定の場所")} maxLength={160} />
               </Field>
-              <Field label="説明（なくてもよい）">
+              <Field label={t("説明（なくてもよい）")}>
                 <TextField
                   value={form.description}
                   onChangeText={(description) => update({ description })}
-                  placeholder="どんな集まりか・持ち物・参加のしかた"
-                  accessibilityLabel="予定の説明"
+                  placeholder={t("どんな集まりか・持ち物・参加のしかた")}
+                  accessibilityLabel={t("予定の説明")}
                   multiline
                   maxLength={MAX_EVENT_TEXT}
                 />
               </Field>
-              <Field label="画像（なくてもよい）">
+              <Field label={t("画像（なくてもよい）")}>
                 {form.image ? (
                   <View className="overflow-hidden rounded-[14px] border border-line">
                     <Image source={{ uri: form.image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" />
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="予定の画像を外す"
+                      accessibilityLabel={t("予定の画像を外す")}
                       onPress={() => update({ image: "" })}
                       className="absolute right-[8px] top-[8px] h-[30px] w-[30px] items-center justify-center rounded-full bg-panel"
                     >
@@ -290,33 +291,33 @@ export default function EventNewScreen() {
                   </View>
                 ) : (
                   <View className="flex-row">
-                    <Button size="sm" icon="image-plus" label={busy === "image" ? "置いています…" : "画像を選ぶ"} disabled={busy === "image"} onPress={() => void pickImage()} />
+                    <Button size="sm" icon="image-plus" label={busy === "image" ? t("置いています…") : t("画像を選ぶ")} disabled={busy === "image"} onPress={() => void pickImage()} />
                   </View>
                 )}
               </Field>
-              <Field label="ハッシュタグ（なくてもよい）">
-                <TextField value={form.tags} onChangeText={(tags) => update({ tags })} placeholder="#勉強会 #bitcoin" accessibilityLabel="予定のハッシュタグ" maxLength={300} />
+              <Field label={t("ハッシュタグ（なくてもよい）")}>
+                <TextField value={form.tags} onChangeText={(tags) => update({ tags })} placeholder={t("#勉強会 #bitcoin")} accessibilityLabel={t("予定のハッシュタグ")} maxLength={300} />
               </Field>
               {base ? null : (
                 <Pressable
                   accessibilityRole="switch"
                   accessibilityState={{ checked: announce }}
                   aria-checked={announce}
-                  accessibilityLabel="タイムラインにも投稿で知らせる"
+                  accessibilityLabel={t("タイムラインにも投稿で知らせる")}
                   onPress={() => setAnnounce((a) => !a)}
                   className="flex-row items-center gap-[10px] rounded-[16px] border border-line bg-panel px-[12px] py-[10px]"
                 >
                   <Icon name={announce ? "check" : "plus"} size={16} tone={announce ? "accent" : "sub"} />
-                  <Txt className="flex-1 text-[13px]">タイムラインにも投稿で知らせる（予定のカードが付きます）</Txt>
+                  <Txt className="flex-1 text-[13px]">{t("タイムラインにも投稿で知らせる（予定のカードが付きます）")}</Txt>
                 </Pressable>
               )}
-              <Button label={busy === "send" ? "出しています…" : base ? "書き直して出す" : "予定を出す"} icon="calendar" variant="primary" size="lg" disabled={!!busy} onPress={() => void send()} />
+              <Button label={busy === "send" ? t("出しています…") : base ? t("書き直して出す") : t("予定を出す")} icon="calendar" variant="primary" size="lg" disabled={!!busy} onPress={() => void send()} />
               <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                予定はみんなに見える形で出ます。参加・未定・不参加の返事は、だれでも見られます
+                {t("予定はみんなに見える形で出ます。参加・未定・不参加の返事は、だれでも見られます")}
               </Txt>
               {base ? (
                 <View className="flex-row">
-                  <Button size="sm" icon="trash" label="この予定を取り消す" onPress={cancel} />
+                  <Button size="sm" icon="trash" label={t("この予定を取り消す")} onPress={cancel} />
                 </View>
               ) : null}
             </ScrollView>

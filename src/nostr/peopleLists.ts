@@ -15,6 +15,7 @@ import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { CLOSE_FRIENDS_D } from "./stories";
+import { t } from "@/i18n";
 
 /** 1 つのリストに入れられる人の数 */
 export const MAX_LIST_MEMBERS = 1000;
@@ -38,7 +39,7 @@ export const usePeopleListsStore = create<State>()(() => ({ owner: null, ready: 
 
 /** リストの名前（title・name・d の順） */
 export function listTitle(e: NDKEvent): string {
-  return cleanName(e.tagValue("title") || e.tagValue("name") || e.tagValue("d") || "").slice(0, MAX_LIST_TITLE) || "リスト";
+  return cleanName(e.tagValue("title") || e.tagValue("name") || e.tagValue("d") || "").slice(0, MAX_LIST_TITLE) || t("リスト");
 }
 
 /** リストの人（公開の p タグ。重ねない） */
@@ -136,7 +137,7 @@ function inQueue<T>(d: string, fn: () => Promise<T>): Promise<T> {
 
 function requireOwner(): string {
   const { owner } = usePeopleListsStore.getState();
-  if (!ndk.signer || !owner) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer || !owner) throw new Error(t("署名方式でログインすると使えます"));
   return owner;
 }
 
@@ -144,7 +145,7 @@ function requireOwner(): string {
 async function rewrite(d: string, mutate: (tags: string[][]) => string[][]): Promise<NDKEvent> {
   const owner = requireOwner();
   const current = usePeopleListsStore.getState().events[d];
-  if (!current) throw new Error("リストが見つかりません。少し待ってからもう一度お試しください");
+  if (!current) throw new Error(t("リストが見つかりません。少し待ってからもう一度お試しください"));
   const tags = mutate(current.tags.map((t) => [...t]));
   if (!tags.some((t) => t[0] === "d")) tags.unshift(["d", d]);
   // 書き手を決めておく（署名を待つあいだにアカウントを切り替えたら、署名しない）
@@ -155,9 +156,9 @@ async function rewrite(d: string, mutate: (tags: string[][]) => string[][]): Pro
 }
 
 const cleanTitle = (title: string) => {
-  const t = title.replace(/\s+/g, " ").trim().slice(0, MAX_LIST_TITLE);
-  if (!t) throw new Error("リストの名前を入れてください");
-  return t;
+  const clean = title.replace(/\s+/g, " ").trim().slice(0, MAX_LIST_TITLE);
+  if (!clean) throw new Error(t("リストの名前を入れてください"));
+  return clean;
 };
 
 /** 新しいリストを作る（first を渡すと、その人を入れて作る）。返すのは d タグ */
@@ -181,12 +182,12 @@ export function renamePeopleList(d: string, title: string): Promise<NDKEvent> {
 
 /** 人を足す・外す */
 export function setListMember(d: string, pubkey: string, on: boolean): Promise<NDKEvent> {
-  if (!HEX64.test(pubkey)) return Promise.reject(new Error("人を読み取れませんでした"));
+  if (!HEX64.test(pubkey)) return Promise.reject(new Error(t("人を読み取れませんでした")));
   return inQueue(d, () =>
     rewrite(d, (tags) => {
       const rest = tags.filter((t) => !(t[0] === "p" && t[1] === pubkey));
       if (!on) return rest;
-      if (rest.filter((t) => t[0] === "p").length >= MAX_LIST_MEMBERS) throw new Error(`1 つのリストに入れられるのは ${MAX_LIST_MEMBERS} 人までです`);
+      if (rest.filter((t) => t[0] === "p").length >= MAX_LIST_MEMBERS) throw new Error(t("1 つのリストに入れられるのは {n} 人までです", { n: MAX_LIST_MEMBERS }));
       return [...rest, ["p", pubkey]];
     }),
   );

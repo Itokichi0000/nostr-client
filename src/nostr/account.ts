@@ -17,6 +17,7 @@ import { bioName } from "@/lib/deviceWords";
 import { NDKBiometricKeySigner } from "./biometricSigner";
 import { sessionStorage } from "./sessionStorage";
 import { resetStats } from "./stats";
+import { t } from "@/i18n";
 
 type Account = {
   pubkey: string | null;
@@ -86,12 +87,21 @@ export function useCanSign(): boolean {
   return useSignerMode() !== "readonly";
 }
 
+// 読むたびにいまの言葉で返す（get にしているので、読み込みのときに t() を呼ばない）
 export const SIGNER_LABEL: Record<SignerMode, string> = {
-  readonly: "読み取り専用",
-  remote: "リモート署名",
+  get readonly() {
+    return t("読み取り専用");
+  },
+  get remote() {
+    return t("リモート署名");
+  },
   // Web 版は、パスワードで暗号化して保存するか、このタブだけで使う
-  local: isDesktop() ? "Mac に保存（Touch ID）" : Platform.OS === "web" ? "秘密鍵" : `アプリ内保存（${bioName}）`,
-  extension: "ブラウザ拡張（NIP-07）",
+  get local() {
+    return isDesktop() ? t("Mac に保存（Touch ID）") : Platform.OS === "web" ? t("秘密鍵") : t("アプリ内保存（{bio}）", { bio: t(bioName) });
+  },
+  get extension() {
+    return t("ブラウザ拡張（NIP-07）");
+  },
 };
 
 /** 秘密鍵でログインしているアカウントの署名者（ほかの方式なら null） */

@@ -22,6 +22,7 @@ import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { useNote } from "@/nostr/eventCache";
 import { useSpread, type SpreadNode } from "@/nostr/spread";
+import { t } from "@/i18n";
 
 /** 継いだ人の補足：いつ・誰から（推しはかったもの） */
 function FromLine({ node, nodes }: { node: SpreadNode; nodes: SpreadNode[] }) {
@@ -31,14 +32,14 @@ function FromLine({ node, nodes }: { node: SpreadNode; nodes: SpreadNode[] }) {
   const from = !parent
     ? ""
     : !node.known
-      ? "つながり不明"
+      ? t("つながり不明")
       : parent.kind === "author"
-        ? "作者から"
-        : `${displayName(profile, parent.pubkey)} から`;
+        ? t("作者から")
+        : t("{name} から", { name: displayName(profile, parent.pubkey) });
   return (
     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-      {relativeTime(node.at, now)}・{from}
-      {node.depth > 1 ? `（${node.depth} 段目）` : ""}
+      {relativeTime(node.at, now) + t("・") + from}
+      {node.depth > 1 ? t("（{n} 段目）", { n: node.depth }) : ""}
     </Txt>
   );
 }
@@ -76,7 +77,7 @@ export default function SpreadScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="のろしの広がり" onClose={goBack}>
+      <Window title={t("のろしの広がり")} onClose={goBack}>
         <ListGuard>
           <FlashList
             maxItemsInRecyclePool={RECYCLE_POOL}
@@ -88,13 +89,13 @@ export default function SpreadScreen() {
                 {note ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="元の投稿を開く"
+                    accessibilityLabel={t("元の投稿を開く")}
                     onPress={() => router.push(`/thread/${note.id}`)}
                     className="flex-row items-center gap-[8px] px-[14px] py-[10px]"
                   >
                     <Icon name="flame" size={16} tone="accent" />
                     <Txt className="flex-1 text-[13px]" numberOfLines={2}>
-                      {snippet(note.content, 60) || "（本文なし）"}
+                      {snippet(note.content, 60) || t("（本文なし）")}
                     </Txt>
                     <Icon name="chevron-right" size={16} tone="sub" />
                   </Pressable>
@@ -102,16 +103,16 @@ export default function SpreadScreen() {
                 {nodes.length > 0 ? <SpreadSky nodes={nodes} minWidth={width} replay={replay} /> : null}
                 <View className="gap-[10px] px-[14px] py-[12px]">
                   <View className="flex-row gap-[8px]">
-                    <Stat value={formatNumber(stats.people)} label="人が継いだ" />
-                    <Stat value={`${stats.depth}`} label="段先まで届いた" />
-                    <Stat value={formatNumber(stats.firstHour)} label="人が 1 時間以内に" />
+                    <Stat value={formatNumber(stats.people)} label={t("人が継いだ")} />
+                    <Stat value={`${stats.depth}`} label={t("段先まで届いた")} />
+                    <Stat value={formatNumber(stats.firstHour)} label={t("人が 1 時間以内に")} />
                   </View>
                   <View className="flex-row items-center gap-[8px]">
                     <Txt tone="sub" className="flex-1 text-[11px] leading-[17px]">
-                      Nostr のリポストには「どこで見たか」が書かれていないので、フォローのつながりから推しはかっています。点線は、作者も前に継いだ人もフォローしていない人です。
-                      {carriers.length + 1 > MAX_DRAWN ? `絵には先に継いだ ${MAX_DRAWN - 1} 人まで描いています。` : ""}
+                      {t("Nostr のリポストには「どこで見たか」が書かれていないので、フォローのつながりから推しはかっています。点線は、作者も前に継いだ人もフォローしていない人です。")}
+                      {carriers.length + 1 > MAX_DRAWN ? t("絵には先に継いだ {n} 人まで描いています。", { n: MAX_DRAWN - 1 }) : ""}
                     </Txt>
-                    {carriers.length > 0 ? <Button icon="flame" label="もう一度" size="sm" onPress={() => setReplay((r) => r + 1)} /> : null}
+                    {carriers.length > 0 ? <Button icon="flame" label={t("もう一度")} size="sm" onPress={() => setReplay((r) => r + 1)} /> : null}
                   </View>
                 </View>
                 <DashedLine />
@@ -123,8 +124,8 @@ export default function SpreadScreen() {
                 sub={<FromLine node={item} nodes={nodes} />}
                 right={
                   item.kind === "quote" && item.eventId ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel="引用した投稿を開く" hitSlop={8} onPress={() => router.push(`/thread/${item.eventId}`)}>
-                      <Tag kind="quote" label="引用" />
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("引用した投稿を開く")} hitSlop={8} onPress={() => router.push(`/thread/${item.eventId}`)}>
+                      <Tag kind="quote" label={t("引用")} />
                     </Pressable>
                   ) : (
                     <Icon name="repost" size={16} tone="sub" />
@@ -134,7 +135,7 @@ export default function SpreadScreen() {
             )}
             ListEmptyComponent={
               note === null ? (
-                <EmptyState title="投稿が見つかりません" body="つないでいるリレーにこの投稿がないのかもしれません" />
+                <EmptyState title={t("投稿が見つかりません")} body={t("つないでいるリレーにこの投稿がないのかもしれません")} />
               ) : loading || note === undefined ? (
                 <View className="p-[14px]">
                   <Loading />
@@ -142,7 +143,7 @@ export default function SpreadScreen() {
               ) : (
                 <View className="p-[14px]">
                   <Txt tone="sub" className="text-[12px]">
-                    まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります
+                    {t("まだ誰も継いでいません。リポスト・引用されると、ここに狼煙が灯ります")}
                   </Txt>
                 </View>
               )
@@ -150,7 +151,7 @@ export default function SpreadScreen() {
             ListFooterComponent={
               carriers.length > 0 && loading ? (
                 <View className="p-[14px]">
-                  <Loading label="つながりを調べています" />
+                  <Loading label={t("つながりを調べています")} />
                 </View>
               ) : null
             }

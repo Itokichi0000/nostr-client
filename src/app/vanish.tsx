@@ -21,16 +21,25 @@ import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useSignerMode } from "@/nostr/account";
 import { useForgetAndLogout } from "@/nostr/forgetAccount";
 import { MAX_REASON, requestVanish } from "@/nostr/vanish";
+import { t } from "@/i18n";
 
+// 文は出すときに t() で訳す
 const STEPS: { icon: IconName; text: string }[] = [
+  // i18n-ignore
   { icon: "send", text: "つながるリレーすべてに「このアカウントの投稿・反応・DM などを消してください」という依頼（NIP-62）を送ります" },
+  // i18n-ignore
   { icon: "user-x", text: "プロフィールの名前・紹介・アイコン・バナーを空にします" },
+  // i18n-ignore
   { icon: "trash", text: "この端末から、秘密鍵・DM・予約・下書きなどの記録を消して、ログアウトします" },
 ];
 
+// 文は出すときに t() で訳す
 const CAUTIONS = [
+  // i18n-ignore
   "取り消せません。消したあとに同じ鍵でログインしても、消えたものは戻りません",
+  // i18n-ignore
   "依頼を読まないリレー・ほかのクライアント（アプリ）は、消さないことがあります。だれかが保存した写し・スクリーンショットも残ります",
+  // i18n-ignore
   "秘密鍵（nsec）を持っている人は、だれでもまた同じアカウントで書けてしまいます。控えた nsec・12 語の言葉は捨ててください",
 ];
 
@@ -74,11 +83,13 @@ export default function VanishScreen() {
     feedback.press();
     try {
       const result = await requestVanish(reason, setStep);
-      setStep("この端末の記録を消しています…");
+      setStep(t("この端末の記録を消しています…"));
       const next = await forgetAndLogout(me);
       feedback.sent();
       toast(
-        `${result.delivered} / ${result.targets} のリレーに消す依頼が届きました${result.profileCleared ? "" : "（プロフィールは空にできませんでした）"}。ログアウトしました`,
+        result.profileCleared
+          ? t("{ok} / {all} のリレーに消す依頼が届きました。ログアウトしました", { ok: result.delivered, all: result.targets })
+          : t("{ok} / {all} のリレーに消す依頼が届きました（プロフィールは空にできませんでした）。ログアウトしました", { ok: result.delivered, all: result.targets }),
       );
       // ほかのアカウントがあれば、そのアカウントのホームへ（なければ、ログイン画面に切り替わる）
       if (next) router.replace("/");
@@ -97,20 +108,20 @@ export default function VanishScreen() {
     if (stopIfSecret(reason)) return;
     if (!understood) {
       feedback.error();
-      setProblem("上の「取り消せないことがわかりました」に印を付けてください");
+      setProblem(t("上の「取り消せないことがわかりました」に印を付けてください"));
       return;
     }
-    Alert.alert("本当にアカウントを消しますか？", "消す依頼はすぐに送られ、取り消せません。この端末からもログアウトします。", [
-      { text: "やめる", style: "cancel" },
-      { text: "消す", style: "destructive", onPress: () => void run() },
+    Alert.alert(t("本当にアカウントを消しますか？"), t("消す依頼はすぐに送られ、取り消せません。この端末からもログアウトします。"), [
+      { text: t("やめる"), style: "cancel" },
+      { text: t("消す"), style: "destructive", onPress: () => void run() },
     ]);
   };
 
   return (
     <ScreenFrame>
-      <Window title="アカウントを消す" onClose={busy ? undefined : goBack}>
+      <Window title={t("アカウントを消す")} onClose={busy ? undefined : goBack}>
         <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 12, paddingBottom: 28 }}>
-          <Group title="消すと、こうなります" icon="trash">
+          <Group title={t("消すと、こうなります")} icon="trash">
             <Txt tone="sub" className="text-[12px]" numberOfLines={1} ellipsizeMode="middle" selectable>
               {me ? npubOf(me) : "-"}
             </Txt>
@@ -119,39 +130,39 @@ export default function VanishScreen() {
                 <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
                   <Icon name={s.icon} size={15} tone="accent" />
                 </View>
-                <Txt className="flex-1 text-[13.5px] leading-[20px]">{s.text}</Txt>
+                <Txt className="flex-1 text-[13.5px] leading-[20px]">{t(s.text)}</Txt>
               </View>
             ))}
           </Group>
 
-          <Group title="気をつけること" icon="flag">
+          <Group title={t("気をつけること")} icon="flag">
             {CAUTIONS.map((c) => (
               <Txt key={c} tone="hot" className="text-[13px] leading-[20px]">
-                {`・${c}`}
+                {t("・{text}", { text: t(c) })}
               </Txt>
             ))}
           </Group>
 
           {readonly ? (
-            <Group title="いまのログインでは消せません" icon="lock">
-              <Note>読み取り専用のログインでは、消す依頼に署名できません。秘密鍵・署名アプリ・ブラウザ拡張でログインし直してから消してください。この端末からだけ外すなら、設定の「ログアウト」を使ってください。</Note>
+            <Group title={t("いまのログインでは消せません")} icon="lock">
+              <Note>{t("読み取り専用のログインでは、消す依頼に署名できません。秘密鍵・署名アプリ・ブラウザ拡張でログインし直してから消してください。この端末からだけ外すなら、設定の「ログアウト」を使ってください。")}</Note>
               <View className="flex-row">
-                <Button icon="key" label="ログインし直す" onPress={explainReadonly} />
+                <Button icon="key" label={t("ログインし直す")} onPress={explainReadonly} />
               </View>
             </Group>
           ) : (
-            <Group title="消す" icon="user-x">
+            <Group title={t("消す")} icon="user-x">
               <TextField
                 value={reason}
                 onChangeText={setReason}
-                placeholder="やめるわけ（なくてもよい。公開されます）"
-                accessibilityLabel="やめるわけ"
+                placeholder={t("やめるわけ（なくてもよい。公開されます）")}
+                accessibilityLabel={t("やめるわけ")}
                 maxLength={MAX_REASON}
                 editable={!busy}
               />
-              <Check checked={understood} onChange={setUnderstood} label="取り消せないこと・消えないものがあることがわかりました" />
+              <Check checked={understood} onChange={setUnderstood} label={t("取り消せないこと・消えないものがあることがわかりました")} />
               <View className="flex-row">
-                <Button icon="trash" variant="outline" label={busy ? "消しています…" : "アカウントを消す"} disabled={busy} onPress={confirm} />
+                <Button icon="trash" variant="outline" label={busy ? t("消しています…") : t("アカウントを消す")} disabled={busy} onPress={confirm} />
               </View>
               {step ? (
                 <Txt tone="sub" className="text-[12.5px]" accessibilityLiveRegion="polite">

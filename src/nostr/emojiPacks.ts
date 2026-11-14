@@ -18,6 +18,7 @@ import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const EMOJI_SET = NDKKind.EmojiSet as number; // 30030
 export const EMOJI_LIST = NDKKind.EmojiList as number; // 10030
@@ -90,7 +91,7 @@ export function parsePack(e: NDKEvent): EmojiPack | null {
     coord,
     pubkey: e.pubkey,
     d,
-    title: title || "（名前のないパック）",
+    title: title || t("（名前のないパック）"),
     about,
     image: isMediaUrl(image) ? image : undefined,
     emojis: emojisFromTags(e.tags, coord),
@@ -185,7 +186,7 @@ export function isPackInUse(coord: string): boolean {
 
 /** パックを使う・使うのをやめる（自分の一覧の a タグ） */
 export async function setPackInUse(coord: string, on: boolean) {
-  if (!parseCoord(coord)) throw new Error("パックの形が正しくありません");
+  if (!parseCoord(coord)) throw new Error(t("パックの形が正しくありません"));
   await editList(NDKKind.EmojiList, (tags) => {
     const rest = tags.filter((t) => !(t[0] === "a" && t[1] === coord));
     return on ? [...rest, ["a", coord]] : rest;
@@ -194,8 +195,8 @@ export async function setPackInUse(coord: string, on: boolean) {
 
 /** 見かけた絵文字を、自分の一覧に 1 つ足す。同じ名前で別の絵のものがあれば、名前のうしろに _2 などを付ける。返すのは足した名前 */
 export async function addEmojiToMyList(emoji: { shortcode: string; url: string }): Promise<{ shortcode: string; already: boolean }> {
-  if (!SHORTCODE.test(emoji.shortcode)) throw new Error("この絵文字の名前は使えない形です（英数字と _ と - だけ）");
-  if (!isMediaUrl(emoji.url)) throw new Error("この絵文字の画像は https ではないので、足せません");
+  if (!SHORTCODE.test(emoji.shortcode)) throw new Error(t("この絵文字の名前は使えない形です（英数字と _ と - だけ）"));
+  if (!isMediaUrl(emoji.url)) throw new Error(t("この絵文字の画像は https ではないので、足せません"));
   let result = { shortcode: emoji.shortcode, already: false };
   await editList(NDKKind.EmojiList, (tags) => {
     const own = tags.filter((t) => t[0] === "emoji" && t[1]);
@@ -384,14 +385,14 @@ function editPack(d: string, mutate: (tags: string[][]) => string[][]): Promise<
     .catch(() => {})
     .then(async () => {
       const me = useAccount.getState().pubkey;
-      if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+      if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
       const prev = await latestOwnPack(me, d);
-      if (!prev) throw new Error("パックを読み込めませんでした。少し待ってからもう一度お試しください");
+      if (!prev) throw new Error(t("パックを読み込めませんでした。少し待ってからもう一度お試しください"));
       const tags = mutate(prev.tags.map((t) => [...t]));
       const next = new NDKEvent(ndk, { kind: EMOJI_SET, content: prev.content ?? "", tags, pubkey: me });
       await signAndPublishReplaceable(next, (prev.created_at ?? 0) + 1);
       const pack = await rememberPack(next);
-      if (!pack) throw new Error("パックを作り直せませんでした");
+      if (!pack) throw new Error(t("パックを作り直せませんでした"));
       return pack;
     });
   packQueues.set(d, run);
@@ -403,23 +404,23 @@ const randomId = () => Array.from({ length: 12 }, () => "abcdefghijklmnopqrstuvw
 /** 新しいパックを作り、自分の一覧でも使う */
 export async function createPack(title: string, about: string): Promise<EmojiPack> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const name = title.trim().slice(0, 60);
-  if (!name) throw new Error("パックの名前を入れてください");
+  if (!name) throw new Error(t("パックの名前を入れてください"));
   const d = randomId();
   const tags: string[][] = [["d", d], ["title", name]];
   if (about.trim()) tags.push(["description", about.trim().slice(0, 300)]);
   const ev = new NDKEvent(ndk, { kind: EMOJI_SET, content: "", tags, pubkey: me });
   await signAndPublishReplaceable(ev);
   const pack = await rememberPack(ev);
-  if (!pack) throw new Error("パックを作れませんでした");
+  if (!pack) throw new Error(t("パックを作れませんでした"));
   await setPackInUse(pack.coord, true).catch(() => undefined);
   return pack;
 }
 
 export function renamePack(d: string, title: string, about: string) {
   const name = title.trim().slice(0, 60);
-  if (!name) return Promise.reject(new Error("パックの名前を入れてください"));
+  if (!name) return Promise.reject(new Error(t("パックの名前を入れてください")));
   return editPack(d, (tags) => {
     const rest = tags.filter((t) => !["title", "name", "description"].includes(t[0]));
     const at = Math.max(0, rest.findIndex((t) => t[0] === "d") + 1);
@@ -430,8 +431,8 @@ export function renamePack(d: string, title: string, about: string) {
 
 /** パックに絵文字を足す（同じ名前があれば絵を差し替える） */
 export function addEmojiToPack(d: string, shortcode: string, url: string) {
-  if (!SHORTCODE.test(shortcode)) return Promise.reject(new Error("名前は英数字と _ と - だけにしてください"));
-  if (!isMediaUrl(url)) return Promise.reject(new Error("画像の URL が https ではありません"));
+  if (!SHORTCODE.test(shortcode)) return Promise.reject(new Error(t("名前は英数字と _ と - だけにしてください")));
+  if (!isMediaUrl(url)) return Promise.reject(new Error(t("画像の URL が https ではありません")));
   return editPack(d, (tags) => {
     const i = tags.findIndex((t) => t[0] === "emoji" && t[1] === shortcode);
     if (i >= 0) {
@@ -449,14 +450,14 @@ export function removeEmojiFromPack(d: string, shortcode: string) {
 
 /** パックの表紙（image タグ）を変える */
 export function setPackImage(d: string, url: string | null) {
-  if (url && !isMediaUrl(url)) return Promise.reject(new Error("画像の URL が https ではありません"));
+  if (url && !isMediaUrl(url)) return Promise.reject(new Error(t("画像の URL が https ではありません")));
   return editPack(d, (tags) => [...tags.filter((t) => t[0] !== "image"), ...(url ? [["image", url]] : [])]);
 }
 
 /** パックを消す（NIP-09 の削除の依頼。自分の一覧からも外す） */
 export async function deletePack(pack: EmojiPack) {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer || pack.pubkey !== me) throw new Error("自分のパックだけ消せます");
+  if (!me || !ndk.signer || pack.pubkey !== me) throw new Error(t("自分のパックだけ消せます"));
   const del = new NDKEvent(ndk, { kind: NDKKind.EventDeletion, content: "", tags: [["a", pack.coord], ["k", String(EMOJI_SET)]], pubkey: me });
   await signEvent(del);
   await publishFast(del);

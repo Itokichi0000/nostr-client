@@ -9,6 +9,7 @@ import { coordOf, useAddressables } from "./addressable";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { signAndPublishReplaceable, signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const ARTICLE_KIND = 30023 as NDKKind;
 export const ARTICLE_DRAFT_KIND = 30024 as NDKKind;
@@ -99,13 +100,13 @@ const OWN_TAGS = new Set(["d", "title", "summary", "image", "published_at", "t",
  */
 export async function saveArticle(input: ArticleInput, mode: "draft" | "publish", base?: NDKEvent | null): Promise<NDKEvent> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
-  if (base && base.pubkey !== me) throw new Error("自分の記事だけ書き直せます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
+  if (base && base.pubkey !== me) throw new Error(t("自分の記事だけ書き直せます"));
   const title = input.title.trim().slice(0, MAX_TITLE);
   const content = input.content.replace(/\r\n?/g, "\n");
-  if (!title) throw new Error("題を入れてください");
-  if (mode === "publish" && !content.trim()) throw new Error("本文を書いてください");
-  if (content.length > MAX_BODY) throw new Error(`本文が長すぎます（${MAX_BODY.toLocaleString("ja-JP")} 文字まで）`);
+  if (!title) throw new Error(t("題を入れてください"));
+  if (mode === "publish" && !content.trim()) throw new Error(t("本文を書いてください"));
+  if (content.length > MAX_BODY) throw new Error(t("本文が長すぎます（{n} 文字まで）", { n: MAX_BODY.toLocaleString("ja-JP") }));
   const d = input.d ?? base?.tagValue("d") ?? newD(title);
   const kind = mode === "draft" ? ARTICLE_DRAFT_KIND : ARTICLE_KIND;
   const now = Math.floor(Date.now() / 1000);
@@ -116,7 +117,7 @@ export async function saveArticle(input: ArticleInput, mode: "draft" | "publish"
   if (input.image && isMediaUrl(input.image.trim())) tags.push(["image", input.image.trim()]);
   if (mode === "publish") tags.push(["published_at", String(firstPublished ?? now)]);
   for (const t of input.hashtags.slice(0, MAX_TAGS)) tags.push(["t", t]);
-  tags.push(["alt", `長い記事：${title}`]);
+  tags.push(["alt", t("長い記事：{title}", { title })]);
   for (const t of base?.tags ?? []) if (!OWN_TAGS.has(t[0])) tags.push([...t]);
   const ev = new NDKEvent(ndk, { kind, content, tags, pubkey: me });
   // 同じ種類の前の版より新しい時刻にする（同じ秒に書き直しても置き換わるように）

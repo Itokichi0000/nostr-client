@@ -28,10 +28,11 @@ import { markReacted } from "@/lib/reactionFx";
 // Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
 import { normalizeRefs } from "@/lib/bech32Refs";
 import { assertNoSecret } from "@/lib/secretGuard";
+import { t } from "@/i18n";
 
 export class NotSignedInError extends Error {
   constructor() {
-    super("署名方式でログインすると使えます");
+    super(t("署名方式でログインすると使えます"));
   }
 }
 
@@ -109,8 +110,12 @@ export function normalizeMentions(content: string): string {
  * 返信・リポスト・リアクションの相手の投稿の署名を確かめる。偽の投稿（ほかの人の名前で書かれたもの）に返信・リアクションすると、
  * その人への返信・いいねとして自分の署名で出してしまう。リポストは偽の投稿の中身ごと自分の署名で配ってしまう
  */
-async function assertGenuineTarget(target: NDKEvent, what: string) {
-  if (!(await verified(target))) throw new Error(`この投稿の署名が確かめられないので、${what}しませんでした（偽の投稿かもしれません）`);
+async function assertGenuineTarget(target: NDKEvent, what: "返信" | "リアクション" | "リポスト") {
+  if (!(await verified(target))) {
+    // i18n-ignore
+    const text = what === "返信" ? t("この投稿の署名が確かめられないので、返信しませんでした（偽の投稿かもしれません）") : what === "リアクション" ? t("この投稿の署名が確かめられないので、リアクションしませんでした（偽の投稿かもしれません）") : t("この投稿の署名が確かめられないので、リポストしませんでした（偽の投稿かもしれません）");
+    throw new Error(text);
+  }
 }
 
 /** 投稿がリレーに届いたようす（送り先・届いた・届かなかった） */
@@ -140,7 +145,7 @@ export async function signNote(
   assertNoSecret(content, ...extraTags.flatMap((t) => (t[0] === "option" ? [t[2]] : t[0] === "content-warning" || t[0] === "subject" ? [t[1]] : [])));
   const me = (await withSignerTimeout(signer.user())).pubkey;
   if (author && me !== author) throw new AccountChangedError();
-  if (replyTo) await assertGenuineTarget(replyTo, "返信");
+  if (replyTo) await assertGenuineTarget(replyTo, "返信"); // i18n-ignore
   const comment = !!replyTo && kind === NDKKind.Text && isCommentTarget(replyTo);
   const event = new NDKEvent(ndk, { kind: comment ? NDKKind.GenericReply : kind });
   event.content = normalizeMentions(content.trim());
@@ -209,8 +214,8 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   const label = reactionLabel(content);
   const before = useStatsStore.getState().byId[target.id];
   if (before && Object.hasOwn(before.mine ?? {}, label)) return;
-  await assertGenuineTarget(target, "リアクション");
-  if (before && Object.keys(before.mine ?? {}).length >= MAX_MY_REACTIONS) throw new Error(`1 つの投稿に付けられるのは ${MAX_MY_REACTIONS} 個までです`);
+  await assertGenuineTarget(target, "リアクション"); // i18n-ignore
+  if (before && Object.keys(before.mine ?? {}).length >= MAX_MY_REACTIONS) throw new Error(t("1 つの投稿に付けられるのは {n} 個までです", { n: MAX_MY_REACTIONS }));
   markReacted(target.id);
   bumpStats(target.id, (s) => ({
     ...s,
@@ -252,7 +257,7 @@ export async function unreact(target: NDKEvent, label?: string): Promise<void> {
   const labels = label ? (Object.hasOwn(mine, label) ? [label] : []) : Object.keys(mine);
   const ids = labels.map((l) => mine[l].id).filter((id): id is string => !!id);
   if (labels.length === 0) return;
-  if (ids.length < labels.length) throw new Error("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください");
+  if (ids.length < labels.length) throw new Error(t("取り消すリアクションが見つかりません。少し待ってからもう一度お試しください"));
   bumpStats(target.id, (s) => {
     let next = s.mine;
     let emojis = s.emojis;
@@ -283,7 +288,7 @@ export { useDeleted } from "./hidden";
 export async function deleteNote(event: NDKEvent): Promise<void> {
   requireSigner();
   if (event.pubkey !== ndk.signer?.pubkey && event.pubkey !== ndk.activeUser?.pubkey) {
-    throw new Error("自分の投稿だけ削除できます");
+    throw new Error(t("自分の投稿だけ削除できます"));
   }
   const deletion = await event.delete(undefined, false);
   await sign(deletion);
@@ -294,7 +299,7 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
 /** リポスト（kind 6） */
 export async function repost(target: NDKEvent): Promise<void> {
   requireSigner();
-  await assertGenuineTarget(target, "リポスト");
+  await assertGenuineTarget(target, "リポスト"); // i18n-ignore
   markReacted(target.id);
   bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
   try {
@@ -314,7 +319,7 @@ export async function unrepost(target: NDKEvent): Promise<void> {
   requireSigner();
   const before = useStatsStore.getState().byId[target.id];
   const id = before?.myRepostId;
-  if (!id) throw new Error("取り消すリポストが見つかりません。少し待ってからもう一度お試しください");
+  if (!id) throw new Error(t("取り消すリポストが見つかりません。少し待ってからもう一度お試しください"));
   bumpStats(target.id, (s) => ({
     ...s,
     reposts: Math.max(0, s.reposts - 1),
@@ -421,7 +426,7 @@ export function knownEmptyContacts(pubkey: string | null | undefined): boolean {
 /** リレーが答えたのに、フォロー一覧（kind 3）がどこにもなかった（まだ誰もフォローしていないアカウント） */
 export class NoContactsError extends Error {
   constructor() {
-    super("フォロー一覧（kind 3）がリレーに見つかりませんでした");
+    super(t("フォロー一覧（kind 3）がリレーに見つかりませんでした"));
   }
 }
 
@@ -447,7 +452,7 @@ export function setFollow(
     let base = newest(await genuine([current, lastContacts, fetched.event], me));
     if (!base && follow && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
     if (!base && follow && fetched.answered) throw new NoContactsError();
-    if (!base) throw new Error("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください");
+    if (!base) throw new Error(t("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください"));
     const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
     if (follow) tags.push(["p", target]);
     // 書き手を決めておく（取り直しのあいだにアカウントを切り替えたら、署名しない。signers.ts の signEvent）
@@ -489,7 +494,7 @@ async function assertLatest(kind: NDKKind, basedOn: number | undefined): Promise
   // 署名の正しいもののうちいちばん新しいものと比べる（偽の新しい版 1 つで、本物の新しい版を見落とさない）
   const latest = (await fetchLatestOwn(kind, me)).event;
   if (latest && (latest.created_at ?? 0) > (basedOn ?? 0)) {
-    throw new Error("ほかのアプリで更新された新しい一覧があります。上書きして消さないよう、公開をやめました。設定を開き直して、最新の一覧で直してください");
+    throw new Error(t("ほかのアプリで更新された新しい一覧があります。上書きして消さないよう、公開をやめました。設定を開き直して、最新の一覧で直してください"));
   }
   return me;
 }
