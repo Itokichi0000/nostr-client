@@ -2627,6 +2627,38 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 
 【要確認】：iPhone で、のろしの記録の棒とマス目が小さすぎないか（375 の幅）。曜日 × 時間帯の 3 時間ずつの区切りでよいか
 
+
+### 10-89. 英語の画面・翻訳・言葉ごとのフィード・リレーのおすすめの組（2026-11-14、ブランチ `claude/adoring-allen-9rn1a3`）
+
+本人の依頼「英語話者が使いやすいような設計に。翻訳機能だけでなく、リレーの設定やハイライトなどのタブの種類も増やして」。本人が選んだもの：全部の画面を英語に・端末に合わせる＋設定で変更・タブ（English・グローバル・ほかの言葉・好きなハッシュタグ・人気・新しい人）・リレーのおすすめの組。内容は HISTORY.md の「英語の画面・翻訳・言葉ごとのフィード・リレーのおすすめの組」。ライブラリは足していない。
+
+- しくみ：`src/i18n/index.ts`（`t`・`tc`・`useLang`・`getLang`・`isEnglish`・`applyLangPref`）、辞書は `src/i18n/en/*.ts`（画面のまとまりごと。いくつもの画面で使う言葉は `common.ts`）。設定は `prefs.language`（auto・ja・en）。言葉を変えると `_layout.tsx` が `<Shell key={lang} />` で画面を作り直す
+- 言葉の切り替え：設定 → 見た目 →「言語」、ログイン画面の `components/login/LanguageSwitch.tsx`
+- 翻訳：`lib/translate.ts`（訳し先は画面の言葉）、`lib/translatePrefs.ts`（`noroshi.translate.v1`）、本文の下の「翻訳する」は `note/NoteExtras.tsx`、設定は `note/TranslateSettings.tsx`。投稿の言葉は `lib/langDetect.ts`（文字の種類とよく出る短い言葉。NIP-32 の l タグがあればそれ）
+- フィード：`components/home/feedChips.ts`（`english`・`global`・`lang:<code>`・`popular`・`newcomers`・`tag:<name>`、`effectiveHomeFeeds`）、世界のリレーは `config/relays.ts` の `GLOBAL_RELAYS`
+- リレーのおすすめの組：`config/relayPresets.ts`・`components/settings/RelayPresets.tsx`
+
+同じ不具合を作らないための決まり：
+
+- **画面に出す文は `t("日本語の文")` を通す**（ボタン・札・accessibilityLabel・知らせ・確かめのダイアログ・利用者に見せるエラー）。鍵は日本語の文そのもので、日本語の画面では今までと 1 文字も変わらない（自動の確認は日本語の文で部品を探すので、文を変えない）。英語の訳は自分の画面のまとまりの辞書に足す
+- **`t()` をファイルのいちばん上（読み込みのとき）で呼ばない**。定数の並びは日本語のまま持ち、出すところで `t(item.label)`。そういう行には `// i18n-ignore` を付ける（`t(変数)` は確かめるスクリプトに見えないので、訳を手で足す）
+- 差し込む値は `t("{n} 件", { n })`。英語の単数・複数は訳を関数にして `plural(v.n, "post", "posts")`
+- 同じ日本語でも場面で英語を分けたいときは `tc("場面", "日本語")`、辞書に `"場面|日本語"` を足す（いまは undo・badge・article・unfollow・unpin・unlock・unmute・wallet・note・view・feed）。2 つの辞書に同じ鍵を書かない（`npm run check:i18n` が知らせる）。いくつもの画面で使う言葉は `common.ts` へ
+- 画面に出さない日本語（日本語の投稿を見分ける言葉・季語・口調の表・リレーに送る中身）は `// i18n-ignore`、ファイルまるごとなら先頭に `i18n-ignore-file`。**リレーに送る中身は日本語のまま**（グループ DM の知らせ・年賀状の文など。英語の利用者が書く文の既定（状態のプリセット・おみくじ・自動のお知らせ・alt）は英語にした）
+- 英語の画面では口調（関西弁など）を使わない（`sayIn` は `t` を返す）。日付・相対時刻は `lib/format.ts` の関数（言葉に合わせる）を使い、画面ごとに作らない
+- 新しい画面・文を足したら `npm run check:i18n`（訳していない文・訳のない鍵・{name} の食い違い・2 つの辞書の鍵）を 0 にする
+- 自動の確認は日本語のブラウザで動かす（`open()`・`openFresh()` の `locale` の初期値は "ja-JP"、Mac 版は `--lang=ja-JP`、soak も ja-JP）。英語の画面は `open(me, { locale: "en-US" })`
+- 英語は日本語より長い。375 の幅で切れるところは、短い言葉を先に選ぶ（メニューのマス目は `shortEn`、設定のよく使う 4 つは `en`、プロフィールの「メッセージ」は英語では DM）
+
+【要確認】：
+
+- 英語の文（特に利用規約・プライバシーポリシー）を本人が読んで直すところがないか。英語の呼び方（Kemuri・Plaza・Activity・Oogiri など）でよいか
+- iPhone で、端末の言葉が英語のときに英語で開くか（Hermes の Intl の言葉を見ている）。英語の画面で文字が切れているところがないか（確かめたのは Web 版の 375・390 の幅だけ）
+- 言葉ごとのフィード：公開リレーで、言葉を見分けて十分な数の投稿が出るか（作業環境からは公開リレーにつながらない）。人気は「いちばん新しい投稿を各リレー 100 件」から選ぶので、正確な 24 時間ではない
+- リレーのおすすめの組の中身（特に世界向けの 6 つ）でよいか
+- 英語の利用者が送る中身：おみくじ・状態のプリセット・イベントのお知らせ・alt は英語で送るようにした。日本語のまま送りたいものはあるか
+- 見つけて直していないもの：Web 版で公開リレーをあとから足すと、NDK の relay の emit で「v[l] is not a function」が出ることがある（CSP のための tseep の差し替えがあやしい。前からあったもの）
+
 ---
 
 ## 付録A 画面の見本（HTML）

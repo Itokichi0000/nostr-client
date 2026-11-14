@@ -573,9 +573,11 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
       log(`      [console] ${args.filter((a) => !/^color:/.test(String(a))).join(" ").replace(/%c/g, "")}`);
     });
   await page.goto(BASE);
-  await page.getByText("拡張機能でログイン").click();
+  // 英語の画面では、ログインのボタンも英語（src/i18n）
+  const english = prefs?.language ? prefs.language === "en" : !locale.startsWith("ja");
+  await page.getByText(english ? "Log in with extension" : "拡張機能でログイン").click();
   // ホームの「フォロー」のタブ（英語の画面では Following）が出るまで待つ
-  await page.getByText(locale.startsWith("ja") ? "フォロー" : "Following", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await page.getByText(english ? "Following" : "フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
   return page;
 }
 
