@@ -25,6 +25,7 @@ import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
 import { useFortressLeft } from "../settings/SafetySettings";
+import { t } from "@/i18n";
 
 const TITLE_HEIGHT = 48;
 
@@ -91,18 +92,18 @@ function FortressBanner() {
 
 function FortressPill({ rest }: { rest: number }) {
   const hours = Math.floor(rest / 3600);
-  const text = hours > 0 ? `あと ${hours} 時間 ${Math.floor((rest % 3600) / 60)} 分` : `あと ${Math.max(1, Math.ceil(rest / 60))} 分`;
+  const text = hours > 0 ? t("あと {h} 時間 {m} 分", { h: hours, m: Math.floor((rest % 3600) / 60) }) : t("あと {m} 分", { m: Math.max(1, Math.ceil(rest / 60)) });
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`籠城中（${text}）。知らない人を止めています。押すと安全の設定`}
+      accessibilityLabel={t("籠城中（{text}）。知らない人を止めています。押すと安全の設定", { text })}
       onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })}
       className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-full bg-soft px-[14px] py-[7px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
       <Icon name="castle" size={15} tone="accent" />
       <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-        籠城中・知らない人を止めています（{text}）
+        {t("籠城中・知らない人を止めています（{text}）", { text })}
       </Txt>
     </Pressable>
   );
@@ -136,14 +137,14 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top, height: TITLE_HEIGHT }}>
         {wide ? (
           <Txt round className="text-[18px]">
-            ホーム
+            {t("ホーム")}
           </Txt>
         ) : (
           // ロゴと右の並びは見出しの高さに収める（文字を大きくする設定で、さがすボタンが画面の右にはみ出していた）
           // 押すと Noroshi の使い方（解説サイト）を開く
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Noroshi の使い方を開く"
+            accessibilityLabel={t("Noroshi の使い方を開く")}
             onPress={openHelp}
             hitSlop={6}
             className="flex-row items-center gap-[6px]"
@@ -158,14 +159,14 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
         <View className="flex-row items-center gap-[8px]">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。押すとリレーごとの状態`}
+            accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
             hitSlop={8}
             onPress={openRelayStatus}
             className="h-[30px] flex-row items-center gap-[5px] rounded-full bg-chip px-[10px]"
           >
             <RelayDot on={lit > 0} />
             <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
-              {lit}/{total} リレー
+              {t("{lit}/{total} リレー", { lit, total })}
             </Txt>
           </Pressable>
           {right}

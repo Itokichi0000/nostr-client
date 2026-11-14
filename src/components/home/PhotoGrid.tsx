@@ -16,6 +16,7 @@ import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { STORY_TAG } from "@/nostr/stories";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { t } from "@/i18n";
 
 type Tile = { key: string; url: string; event: NDKEvent; more: number };
 
@@ -39,7 +40,7 @@ const TileView = memo(function TileView({ tile, size }: { tile: Tile; size: numb
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={tile.more > 0 ? `写真（ほか ${tile.more} 枚）。押すと投稿へ` : "写真。押すと投稿へ"}
+      accessibilityLabel={tile.more > 0 ? t("写真（ほか {n} 枚）。押すと投稿へ", { n: tile.more }) : t("写真。押すと投稿へ")}
       onPress={() => router.push(`/thread/${tile.event.id}`)}
       style={({ pressed }) => ({ width: size, height: size, opacity: pressed ? 0.8 : 1 })}
       className="overflow-hidden bg-chip"
@@ -93,7 +94,7 @@ export function PhotoGrid({ feed, header }: { feed: NoteFeed; header?: React.Rea
       // 読み込み中の印から「写真がまだありません」に替わるときは、ふわっと入れ替える
       ListEmptyComponent={
         <Enter playKey={feed.eose ? "empty" : null} kind="fade">
-          {feed.eose ? <EmptyState title="写真がまだありません" body="フォローの人が写真を上げると、ここに並びます" /> : <View className="p-[16px]"><Loading /></View>}
+          {feed.eose ? <EmptyState title={t("写真がまだありません")} body={t("フォローの人が写真を上げると、ここに並びます")} /> : <View className="p-[16px]"><Loading /></View>}
         </Enter>
       }
     />

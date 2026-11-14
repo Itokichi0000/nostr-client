@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { MenuHome } from "@/components/menu/MenuHome";
 import { Window } from "@/components/Window";
 import { useAccount } from "@/nostr/account";
+import { t } from "@/i18n";
 
 /**
  * 下の「メニュー」タブ：機能の一覧（自分のもの・見つける・集まる…）。
@@ -13,7 +14,7 @@ export default function MeScreen() {
   if (!me) return null;
   return (
     <View className="flex-1">
-      <Window title="メニュー">
+      <Window title={t("メニュー")}>
         <MenuHome pubkey={me} />
       </Window>
     </View>

@@ -13,6 +13,7 @@ import { publishFast } from "./publishFast";
 import { subscribeRole } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export const HIGHLIGHT_KIND = 9802 as NDKKind;
 
@@ -74,10 +75,10 @@ export function parseHighlight(e: Pick<NDKEvent, "content" | "tags">): Highlight
 /** 記事（置き換え型）の文をハイライトとして出す */
 export async function publishHighlight(input: { article: NDKEvent; text: string; context?: string; comment?: string }): Promise<NDKEvent> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
   const text = input.text.trim().slice(0, MAX_HIGHLIGHT);
-  if (!text) throw new Error("ハイライトする文を選んでください");
-  if (!(await verified(input.article))) throw new Error("記事の署名が確かめられないので、ハイライトしませんでした");
+  if (!text) throw new Error(t("ハイライトする文を選んでください"));
+  if (!(await verified(input.article))) throw new Error(t("記事の署名が確かめられないので、ハイライトしませんでした"));
   const relay = input.article.relay?.url ?? "";
   const tags: string[][] = [];
   if (input.article.isParamReplaceable()) tags.push(["a", coordOf(input.article), relay]);
@@ -88,7 +89,7 @@ export async function publishHighlight(input: { article: NDKEvent; text: string;
   const comment = input.comment?.trim().slice(0, MAX_COMMENT);
   if (comment) tags.push(["comment", comment]);
   const title = input.article.tagValue("title");
-  tags.push(["alt", `ハイライト：「${text.slice(0, 80)}」${title ? `（${title.slice(0, 80)}）` : ""}`]);
+  tags.push(["alt", `ハイライト：「${text.slice(0, 80)}」${title ? `（${title.slice(0, 80)}）` : ""}`]); // i18n-ignore（イベントの中身）
   const ev = new NDKEvent(ndk, { kind: HIGHLIGHT_KIND, content: text, tags, pubkey: me });
   await signEvent(ev);
   await publishFast(ev);

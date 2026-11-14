@@ -46,15 +46,17 @@ import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
 import { removeReminder, usePendingReminders } from "@/nostr/reminders";
 import { EXTRA_BADGES, ExtraAlertBody, extraAlertRoute, extraVerb } from "@/components/alerts/AlertExtras";
+import { t } from "@/i18n";
 
 type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
+/** 名前は出すところで t() を通す */
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
-  { id: "all", label: "すべて", icon: "bell" },
-  { id: "reply", label: "返信・メンション", icon: "reply" },
-  { id: "like", label: "リアクション", icon: "smile" },
+  { id: "all", label: "すべて", icon: "bell" }, // i18n-ignore
+  { id: "reply", label: "返信・メンション", icon: "reply" }, // i18n-ignore
+  { id: "like", label: "リアクション", icon: "smile" }, // i18n-ignore
   { id: "zap", label: "Zap", icon: "zap" },
-  { id: "keyword", label: "言葉", icon: "search" },
-  { id: "post", label: "投稿", icon: "bell" },
+  { id: "keyword", label: "言葉", icon: "search" }, // i18n-ignore
+  { id: "post", label: "投稿", icon: "bell" }, // i18n-ignore
 ];
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
@@ -170,30 +172,30 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
     extraVerb(item) ??
     (item.type === "like"
       ? item.reactions
-        ? "がリアクション"
-        : "がいいね"
+        ? t("がリアクション")
+        : t("がいいね")
       : item.type === "repost"
-        ? "がリポスト"
+        ? t("がリポスト")
         : item.type === "zap"
-          ? "が Zap"
+          ? t("が Zap")
           : item.type === "quote"
-            ? "が引用"
+            ? t("が引用")
             : item.type === "keyword"
-              ? `が「${item.word ?? ""}」について`
+              ? t("が「{word}」について", { word: item.word ?? "" })
             : item.type === "post"
-              ? "が投稿しました"
+              ? t("が投稿しました")
             : item.type === "reminder"
-              ? "の投稿：あとで見る時間です"
+              ? t("の投稿：あとで見る時間です")
             : item.type === "reply"
-              ? "が返信"
-              : "がメンション");
+              ? t("が返信")
+              : t("がメンション"));
 
   // スクリーンリーダー向けに、行の中身を 1 つの文にまとめる（未読・名前・ほか N 人・何をしたか・金額・本文の冒頭）。
   // 「通知」で始めない（下のメニューの「通知」タブと取り違えないように）
   const a11y = [
-    unread ? "未読、" : "",
+    unread ? t("未読、") : "",
     displayName(profile, item.actors[0]),
-    many ? ` ほか ${item.actors.length - 1} 人` : "",
+    many ? t(" ほか {n} 人", { n: item.actors.length - 1 }) : "",
     ` ${verb}`,
     item.type === "zap" ? `、${formatNumber(item.sats ?? 0)} sats` : "",
     item.text ? `。${snippet(item.text, 40)}` : "",
@@ -207,7 +209,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
       onPress={() => router.push(extraAlertRoute(item) ?? (item.openId ? `/thread/${item.openId}` : `/user/${item.actors[0]}`))}
       onLongPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
       delayLongPress={400}
-      accessibilityHint="長押しで、この会話の通知を切る・ミュート"
+      accessibilityHint={t("長押しで、この会話の通知を切る・ミュート")}
       className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
       accessibilityRole="button"
       accessibilityLabel={a11y}
@@ -223,7 +225,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
         <View className="flex-row items-start gap-[6px]">
           <Txt className="flex-1 text-[14.5px] leading-[21px]" numberOfLines={2}>
             <Name pubkey={item.actors[0]} />
-            {many ? ` ほか ${item.actors.length - 1} 人` : ""} {verb}
+            {many ? t(" ほか {n} 人", { n: item.actors.length - 1 }) : ""} {verb}
           </Txt>
           <RelativeTime at={item.createdAt} className="pt-[2px] text-[12px]" />
         </View>
@@ -269,23 +271,23 @@ function PendingReminders() {
   if (pending.length === 0) return null;
   const open = () =>
     openSheet({
-      title: "あとで知らせる",
+      title: t("あとで知らせる"),
       items: pending.map((r) => ({
-        label: `${formatSendTime(r.at)}　${r.text || "（本文なし）"}`,
+        label: `${formatSendTime(r.at)}　${r.text || t("（本文なし）")}`,
         icon: "clock" as const,
         hint: untilText(r.at),
         onPress: () =>
           openSheet({
             title: formatSendTime(r.at),
             items: [
-              { label: "投稿を開く", icon: "quote", onPress: () => router.push(`/thread/${r.id}`) },
+              { label: t("投稿を開く"), icon: "quote", onPress: () => router.push(`/thread/${r.id}`) },
               {
-                label: "取り消す",
+                label: t("取り消す"),
                 icon: "close",
                 tone: "hot",
                 onPress: () => {
                   removeReminder(r.id);
-                  toast("リマインダーを取り消しました");
+                  toast(t("リマインダーを取り消しました"));
                 },
               },
             ],
@@ -295,29 +297,29 @@ function PendingReminders() {
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`あとで知らせる投稿 ${pending.length} 件。次は ${formatSendTime(pending[0].at)}`}
+      accessibilityLabel={t("あとで知らせる投稿 {n} 件。次は {time}", { n: pending.length, time: formatSendTime(pending[0].at) })}
       onPress={open}
       radius={14}
       className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
     >
       <Icon name="clock" size={15} tone="accent" />
       <Txt className="flex-1 text-[13px]" numberOfLines={1}>
-        {`あとで知らせる ${pending.length} 件・次は ${formatSendTime(pending[0].at)}`}
+        {t("あとで知らせる {n} 件・次は {time}", { n: pending.length, time: formatSendTime(pending[0].at) })}
       </Txt>
       <Icon name="chevron-right" size={14} tone="sub" />
     </RowPress>
   );
 }
 
-/** 通知を「今日・昨日・この 1 週間・それより前」に分ける */
+/** 通知を「今日・昨日・この 1 週間・それより前」に分ける（見出しの名前は出すところで t() を通す） */
 function bucketOf(at: number, now: number): string {
   const start = new Date(now * 1000);
   start.setHours(0, 0, 0, 0);
   const today = start.getTime() / 1000;
-  if (at >= today) return "今日";
-  if (at >= today - 86400) return "昨日";
-  if (at >= today - 6 * 86400) return "この 1 週間";
-  return "それより前";
+  if (at >= today) return "今日"; // i18n-ignore
+  if (at >= today - 86400) return "昨日"; // i18n-ignore
+  if (at >= today - 6 * 86400) return "この 1 週間"; // i18n-ignore
+  return "それより前"; // i18n-ignore
 }
 
 /** その日の 0 時（端末の時刻）。見出しを分けるのは日が変わったときだけでよい */
@@ -349,7 +351,7 @@ function SectionLabel({ label }: { label: string }) {
   return (
     <View className="flex-row items-center gap-[8px] px-[16px] pb-[4px] pt-[12px]">
       <Txt round tone="sub" className="text-[12px]">
-        {label}
+        {t(label)}
       </Txt>
       <View className="h-px flex-1 bg-line" />
     </View>
@@ -449,7 +451,7 @@ export default function AlertsScreen() {
 
   return (
     <View className="flex-1">
-      <Window title={newCount > 0 ? `通知（新着 ${newCount}）` : "通知"}>
+      <Window title={newCount > 0 ? t("通知（新着 {n}）", { n: newCount }) : t("通知")}>
         <FadeEdge>
           <ScrollView
             scrollsToTop={false}
@@ -461,7 +463,7 @@ export default function AlertsScreen() {
             {filters.map((f) => (
               <Button
                 key={f.id}
-                label={f.label}
+                label={t(f.label)}
                 icon={f.icon}
                 size="sm"
                 variant={filter === f.id ? "selected" : "outline"}
@@ -472,15 +474,15 @@ export default function AlertsScreen() {
             <View className="mx-[2px] my-[6px] w-px bg-line" />
             {/* X の「フォローしている人から」：知らない人の反応・返信を出さない（Zap は残す） */}
             <Button
-              label="フォロー中だけ"
+              label={t("フォロー中だけ")}
               icon="users"
               size="sm"
               variant={followingOnly ? "selected" : "outline"}
-              accessibilityLabel={followingOnly ? "フォローしている人からの通知だけを出しています。押すと全部出す" : "フォローしている人からの通知だけにする"}
+              accessibilityLabel={followingOnly ? t("フォローしている人からの通知だけを出しています。押すと全部出す") : t("フォローしている人からの通知だけにする")}
               accessibilityState={{ selected: followingOnly }}
               onPress={() => {
                 usePrefs.getState().setAlertsFollowingOnly(!followingOnly);
-                toast(followingOnly ? "すべての人からの通知を出します" : "フォローしている人からの通知だけにしました（Zap は出します）");
+                toast(followingOnly ? t("すべての人からの通知を出します") : t("フォローしている人からの通知だけにしました（Zap は出します）"));
               }}
             />
           </ScrollView>
@@ -506,7 +508,7 @@ export default function AlertsScreen() {
                     // 読み終わったら（または 10 秒たったら）印を戻す。戻さないと、裏から戻ったときの読み直しでもくるくるが出る。
                     // リレーが応えないまま時間切れになったときは、そのことを知らせる
                     let unsubscribe = () => {};
-                    const failed = () => toast("通知を読み込めませんでした（リレーにつながっていないかもしれません）", "error");
+                    const failed = () => toast(t("通知を読み込めませんでした（リレーにつながっていないかもしれません）"), "error");
                     const timer = setTimeout(() => {
                       done();
                       failed();
@@ -534,7 +536,7 @@ export default function AlertsScreen() {
                 foldedStrangers > 0 || showStrangers ? (
                   <RowPress
                     accessibilityRole="button"
-                    accessibilityLabel={showStrangers ? "知らない人の通知をたたむ" : `知らない人からの通知 ${foldedStrangers} 件を見る`}
+                    accessibilityLabel={showStrangers ? t("知らない人の通知をたたむ") : t("知らない人からの通知 {n} 件を見る", { n: foldedStrangers })}
                     onPress={() => {
                       feedback.tap();
                       setShowStrangers(!showStrangers);
@@ -544,10 +546,10 @@ export default function AlertsScreen() {
                   >
                     <Icon name="shield" size={16} tone="sub" />
                     <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
-                      {showStrangers ? "知らない人の通知も出しています" : `知らない人からの通知 ${foldedStrangers} 件をたたんでいます`}
+                      {showStrangers ? t("知らない人の通知も出しています") : t("知らない人からの通知 {n} 件をたたんでいます", { n: foldedStrangers })}
                     </Txt>
                     <Txt tone="accent" className="text-[12.5px] font-bold">
-                      {showStrangers ? "たたむ" : "見る"}
+                      {showStrangers ? t("たたむ") : t("見る")}
                     </Txt>
                   </RowPress>
                 ) : null
@@ -558,15 +560,15 @@ export default function AlertsScreen() {
                     <NoRelayState />
                   ) : (
                     <EmptyState
-                      title={filter === "all" ? "通知はまだありません" : "この種類の通知はまだありません"}
+                      title={filter === "all" ? t("通知はまだありません") : t("この種類の通知はまだありません")}
                       body={
                         filter === "keyword"
-                          ? "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます"
+                          ? t("設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます")
                           : filter === "post"
-                            ? "プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます"
-                            : "いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります"
+                            ? t("プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます")
+                            : t("いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります")
                       }
-                      action={filter === "keyword" ? { label: "設定で言葉を足す", icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
+                      action={filter === "keyword" ? { label: t("設定で言葉を足す"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
                     />
                   )
                 ) : (

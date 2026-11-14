@@ -27,6 +27,7 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
 import type { SelfSay } from "./Resident";
+import { t } from "@/i18n";
 
 type Outgoing = { id: string; text: string; status: "sending" | "sent" | "failed"; error?: string; event?: NDKEvent; at: number };
 
@@ -80,7 +81,7 @@ function ReplyLine({
   const now = useNow();
   return (
     <View className="flex-row gap-[9px] py-[8px]">
-      <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })} onPress={() => router.push(`/user/${pubkey}`)}>
         <Avatar pubkey={pubkey} size={30} />
       </Pressable>
       <View className="flex-1 gap-[2px]" style={{ minWidth: 0 }}>
@@ -94,15 +95,15 @@ function ReplyLine({
             </Txt>
           ) : null}
           <Txt tone="sub" className="ml-auto text-[11px]">
-            {status === "sending" ? "送っています…" : event ? relativeTime(event.created_at, now) : ""}
+            {status === "sending" ? t("送っています…") : event ? relativeTime(event.created_at, now) : ""}
           </Txt>
         </View>
         {event ? <NoteContent event={event} collapse size="sm" /> : <Txt className="text-[14px] leading-[20px]">{text}</Txt>}
         {status === "failed" ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="送り直す" onPress={onRetry} className="mt-[2px] flex-row items-center gap-[5px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("送り直す")} onPress={onRetry} className="mt-[2px] flex-row items-center gap-[5px]">
             <Icon name="repost" size={13} tone="hot" />
             <Txt tone="hot" className="text-[12px] font-bold">
-              送れませんでした{error ? `（${error}）` : ""}。押して送り直す
+              {error ? t("送れませんでした（{error}）。押して送り直す", { error }) : t("送れませんでした。押して送り直す")}
             </Txt>
           </Pressable>
         ) : null}
@@ -190,11 +191,11 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
   };
 
   const pending = outbox.filter((o) => !o.event);
-  const placeholder = !pubkey ? "広場でひとこと（Nostr に投稿されます）" : `${name} に話しかける`;
+  const placeholder = !pubkey ? t("広場でひとこと（Nostr に投稿されます）") : t("{name} に話しかける", { name });
 
   const sheet = (
     <View
-      accessibilityLabel={pubkey ? `${name} との会話` : "広場で話す"}
+      accessibilityLabel={pubkey ? t("{name} との会話", { name }) : t("広場で話す")}
       style={{
         backgroundColor: colors.panel,
         borderColor: colors.line,
@@ -209,20 +210,20 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
         {pubkey ? <Avatar pubkey={pubkey} size={34} /> : <Icon name="flame" size={26} tone="accent" />}
         <View className="flex-1" style={{ minWidth: 0 }}>
           <Txt round className="text-[15px]" numberOfLines={1}>
-            {pubkey ? name : "広場で話す"}
+            {pubkey ? name : t("広場で話す")}
           </Txt>
           <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-            {pubkey ? "近づいて話しかけています" : "書いたことは、自分の吹き出しになります"}
+            {pubkey ? t("近づいて話しかけています") : t("書いたことは、自分の吹き出しになります")}
           </Txt>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="会話を閉じる" onPress={onClose} hitSlop={8} className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("会話を閉じる")} onPress={onClose} hitSlop={8} className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip">
           <Icon name="close" size={16} tone="fg" weight={2.4} />
         </Pressable>
       </View>
       {pubkey ? (
         <View className="flex-row flex-wrap gap-[6px] px-[14px] pb-[8px]">
-          <SheetButton icon="user" label="プロフィール" onPress={() => router.push(`/user/${pubkey}`)} />
-          {post ? <SheetButton icon="list" label="スレッドで見る" onPress={() => router.push(`/thread/${post.id}`)} /> : null}
+          <SheetButton icon="user" label={t("プロフィール")} onPress={() => router.push(`/user/${pubkey}`)} />
+          {post ? <SheetButton icon="list" label={t("スレッドで見る")} onPress={() => router.push(`/thread/${post.id}`)} /> : null}
         </View>
       ) : null}
       <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
@@ -241,12 +242,12 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
                 key={p.id}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: i === index }}
-                accessibilityLabel={`${i === 0 ? "最新の投稿" : `${i} つ前の投稿`}：${snippet(p.content, 20)}`}
+                accessibilityLabel={t("{which}：{text}", { which: i === 0 ? t("最新の投稿") : t("{n} つ前の投稿", { n: i }), text: snippet(p.content, 20) })}
                 onPress={() => setIndex(i)}
                 className={`min-h-[28px] justify-center rounded-full px-[10px] ${i === index ? "bg-accent" : "bg-chip"}`}
               >
                 <Txt className="text-[11.5px] font-bold" numberOfLines={1} style={{ color: i === index ? colors.panel : colors.fg, maxWidth: 130 }}>
-                  {i === 0 ? "最新" : snippet(p.content, 10) || `${i} つ前`}
+                  {i === 0 ? t("最新") : snippet(p.content, 10) || t("{n} つ前", { n: i })}
                 </Txt>
               </Pressable>
             ))}
@@ -260,7 +261,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
           </View>
         ) : pubkey ? (
           <Txt tone="sub" className="text-[13px]">
-            この人の投稿がまだ手元にありません
+            {t("この人の投稿がまだ手元にありません")}
           </Txt>
         ) : null}
         {post ? (
@@ -268,7 +269,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
             <View className="flex-row items-center gap-[6px] pb-[2px]">
               <Icon name="users" size={14} tone="sub" />
               <Txt tone="sub" className="text-[12px] font-bold">
-                {thread.length > 0 ? `会話 ${thread.length}` : replies.eose ? "まだだれも返信していません。最初に話しかけてみましょう" : "会話を読み込んでいます…"}
+                {thread.length > 0 ? t("会話 {n}", { n: thread.length }) : replies.eose ? t("まだだれも返信していません。最初に話しかけてみましょう") : t("会話を読み込んでいます…")}
               </Txt>
             </View>
             {thread.map((e) => {
@@ -284,7 +285,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
           : null}
         {!pubkey && outbox.some((o) => o.event) ? (
           <Txt tone="sub" className="pb-[6px] text-[12px]">
-            広場に投稿しました。フォローしている人のタイムラインにも流れます
+            {t("広場に投稿しました。フォローしている人のタイムラインにも流れます")}
           </Txt>
         ) : null}
       </ScrollView>
@@ -309,7 +310,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={pubkey ? "返信を送る" : "広場に投稿する"}
+              accessibilityLabel={pubkey ? t("返信を送る") : t("広場に投稿する")}
               onPress={() => send(text)}
               className={`h-[40px] w-[40px] items-center justify-center rounded-full ${text.trim() ? "bg-accent" : "bg-chip"}`}
             >
@@ -320,7 +321,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
           <Pressable accessibilityRole="button" onPress={explainReadonly} className="h-[40px] flex-1 flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
             <Icon name="lock" size={15} tone="sub" />
             <Txt tone="sub" className="text-[13px]">
-              読むだけのログインでは話しかけられません
+              {t("読むだけのログインでは話しかけられません")}
             </Txt>
           </Pressable>
         )}
@@ -328,7 +329,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
       {!pubkey ? (
         <Pressable accessibilityRole="link" onPress={() => router.push("/compose")} className="items-center pb-[10px]">
           <Txt tone="accent" className="text-[12px] font-bold">
-            写真や絵文字を付けるなら：投稿画面でくわしく書く
+            {t("写真や絵文字を付けるなら：投稿画面でくわしく書く")}
           </Txt>
         </Pressable>
       ) : null}

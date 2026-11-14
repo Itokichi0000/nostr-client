@@ -32,13 +32,14 @@ const WEIGHT: Record<TopicKind, number> = { thread: 3, tag: 2.2, greeting: 1.6, 
 const KEEP_BONUS = 1.5;
 
 /** ことばとして数えない、よく使うことば */
+// i18n-ignore（投稿の中身を見分けるための日本語のことば）
 const STOP_WORDS = new Set([
   // 漢字
-  "今日", "明日", "昨日", "今年", "去年", "来年", "毎日", "今夜", "今朝", "今回", "最近", "自分", "本当", "時間", "感じ", "普通",
-  "大丈夫", "一番", "皆様", "皆さん", "全部", "必要", "可能", "場合", "問題", "仕事", "一緒", "気分", "人間", "世界", "相手",
-  "午前", "午後", "以上", "以下", "部分", "何回", "何度", "結構", "意味", "参加", "投稿", "返信", "画像", "動画",
+  "今日", "明日", "昨日", "今年", "去年", "来年", "毎日", "今夜", "今朝", "今回", "最近", "自分", "本当", "時間", "感じ", "普通", // i18n-ignore
+  "大丈夫", "一番", "皆様", "皆さん", "全部", "必要", "可能", "場合", "問題", "仕事", "一緒", "気分", "人間", "世界", "相手", // i18n-ignore
+  "午前", "午後", "以上", "以下", "部分", "何回", "何度", "結構", "意味", "参加", "投稿", "返信", "画像", "動画", // i18n-ignore
   // カタカナ
-  "ノストラ", "ノスター", "コメント", "ポスト", "リプライ", "ユーザー", "アカウント", "クライアント", "リレー",
+  "ノストラ", "ノスター", "コメント", "ポスト", "リプライ", "ユーザー", "アカウント", "クライアント", "リレー", // i18n-ignore
   // 英字
   "nostr", "note", "notes", "npub", "nevent", "naddr", "nprofile", "https", "http", "this", "that", "with", "have", "just", "from",
   "what", "your", "will", "they", "about", "like", "good", "here", "there", "when", "been", "more", "some", "than", "them", "then",
@@ -83,13 +84,13 @@ export function wordsOf(text: string): Map<string, string> {
   return out;
 }
 
-/** あいさつの種類（なければ null） */
+/** あいさつの種類（なければ null）。名前は出すところで t() を通す */
 export function greetingOf(text: string): { key: string; label: string } | null {
   const t = text.toLowerCase();
-  if (/おは(よう|よー|よ〜|よ$|ござ)|^\s*gm\b|good morning/.test(t)) return { key: "morning", label: "おはよう ☀️" };
-  if (/おやすみ|^\s*gn\b|good night/.test(t)) return { key: "night", label: "おやすみ 🌙" };
-  if (/こんにちは|こんばんは|はじめまして|^\s*hello\b|^\s*hi\b/.test(t)) return { key: "hello", label: "あいさつ 👋" };
-  if (/おつかれ|お疲れ|乙です/.test(t)) return { key: "otsukare", label: "おつかれさま 🍵" };
+  if (/おは(よう|よー|よ〜|よ$|ござ)|^\s*gm\b|good morning/.test(t)) return { key: "morning", label: "おはよう ☀️" }; // i18n-ignore
+  if (/おやすみ|^\s*gn\b|good night/.test(t)) return { key: "night", label: "おやすみ 🌙" }; // i18n-ignore
+  if (/こんにちは|こんばんは|はじめまして|^\s*hello\b|^\s*hi\b/.test(t)) return { key: "hello", label: "あいさつ 👋" }; // i18n-ignore
+  if (/おつかれ|お疲れ|乙です/.test(t)) return { key: "otsukare", label: "おつかれさま 🍵" }; // i18n-ignore
   return null;
 }
 
@@ -156,7 +157,7 @@ export function topicCandidates(voices: Map<string, Voice>, residents: string[])
       // 元の投稿が手元にあればその頭、なければ輪の中でいちばん古い投稿の頭
       const root = postsById.get(c.key.slice("thread:".length));
       const first = root ?? [...c.posts.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0))[0];
-      c.label = snippet(first) || "やりとり";
+      c.label = snippet(first) || "やりとり"; // i18n-ignore（出すところで t() を通す）
     } else if (c.kind === "tag" || c.kind === "word") {
       c.label = spelled.get(c.key) ?? c.key.slice(c.key.indexOf(":") + 1);
     }

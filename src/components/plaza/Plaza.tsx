@@ -69,6 +69,7 @@ import { TalkPanel } from "./TalkPanel";
 import { PlazaOverview, TopicCards, type Circle } from "./PlazaDigest";
 import { TopicRug, TopicSign } from "./TopicSign";
 import { STRIP_HEIGHT, VoiceStrip, type StripItem } from "./VoiceStrip";
+import { isEnglish, t } from "@/i18n";
 
 export type PlazaSource = {
   /** フィードの id（変わったら顔ぶれを選び直す） */
@@ -142,11 +143,12 @@ function restoredBody(s: PlazaSnapshot, pk: string, t: number): Body | null {
 }
 
 const SEASON_EMOJI: Record<Season, string> = { spring: "🌸", summer: "🎐", autumn: "🍁", winter: "⛄" };
+/** 季節の説明（出すところで t() を通す） */
 const SEASON_HINT: Record<Season, string> = {
-  spring: "春の広場です。桜が咲いて、花びらが舞っています",
-  summer: "夏の広場です。風鈴とひまわり。7/15 からの夕方は夏祭りになります",
-  autumn: "秋の広場です。紅葉とすすき、お月見だんご",
-  winter: "冬の広場です。雪が降って、こたつでねこが丸くなっています",
+  spring: "春の広場です。桜が咲いて、花びらが舞っています", // i18n-ignore
+  summer: "夏の広場です。風鈴とひまわり。7/15 からの夕方は夏祭りになります", // i18n-ignore
+  autumn: "秋の広場です。紅葉とすすき、お月見だんご", // i18n-ignore
+  winter: "冬の広場です。雪が降って、こたつでねこが丸くなっています", // i18n-ignore
 };
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -203,7 +205,7 @@ function SourceSwitch({ kind }: { kind: PlazaSource["kind"] }) {
       <Pressable
         key={k}
         accessibilityRole="button"
-        accessibilityLabel={`広場：${label}`}
+        accessibilityLabel={t("広場：{name}", { name: label })}
         accessibilityState={{ selected: on }}
         hitSlop={4}
         onPress={() => {
@@ -224,8 +226,9 @@ function SourceSwitch({ kind }: { kind: PlazaSource["kind"] }) {
       className="h-[32px] flex-row items-center gap-[2px] rounded-full px-[3px]"
       style={{ backgroundColor: withAlpha(colors.panel, 0.92), borderWidth: 1, borderColor: colors.line }}
     >
-      {item("follow", "フォロー")}
-      {item("japanese", "日本語")}
+      {/* フォローは英語では Following。言葉の名前（日本語）はそのまま */}
+      {item("follow", isEnglish() ? t("フォロー中") : t("フォロー"))}
+      {item("japanese", "日本語" /* i18n-ignore */)}
     </View>
   );
 }
@@ -1093,7 +1096,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     const profiles = useUserProfilesStore.getState().profiles;
     const nameOf = (pk: string) => displayName(profiles.get(pk), pk);
     openSheet({
-      title: `${g.label}（${g.members.length}人）`,
+      title: t("{name}（{n}人）", { name: t(g.label), n: g.members.length }),
       items: [
         ...g.members.map((pk) => ({
           label: nameOf(pk),
@@ -1102,7 +1105,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           onPress: () => goTalk(pk),
         })),
         ...(g.kind === "tag"
-          ? [{ label: `${g.label} の投稿を見る`, icon: "hash" as const, onPress: () => router.push(`/tag/${encodeURIComponent(g.label.replace(/^#/, ""))}`) }]
+          ? [{ label: t("{name} の投稿を見る", { name: g.label }), icon: "hash" as const, onPress: () => router.push(`/tag/${encodeURIComponent(g.label.replace(/^#/, ""))}`) }]
           : []),
       ],
     });
@@ -1114,17 +1117,17 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   }, [groups, residents, voices]);
   // 左下の季節の札（押すと説明）
   const seasonLabel = festival
-    ? { emoji: "🏮", text: "夏祭り", hint: "夏祭りの縁日です（7/15〜8/31 の夕方から）。屋台が並び、夜は花火が上がります。浴衣・甚平の人が多くなります" }
+    ? { emoji: "🏮", text: t("夏祭り"), hint: t("夏祭りの縁日です（7/15〜8/31 の夕方から）。屋台が並び、夜は花火が上がります。浴衣・甚平の人が多くなります") }
     : newYear
-      ? { emoji: "🎍", text: "お正月", hint: "年末年始（12/20〜1/15）は、鳥居の前に門松が立ちます" }
-      : { emoji: SEASON_EMOJI[season], text: `${SEASON_NAME[season]}の広場`, hint: SEASON_HINT[season] };
+      ? { emoji: "🎍", text: t("お正月"), hint: t("年末年始（12/20〜1/15）は、鳥居の前に門松が立ちます") }
+      : { emoji: SEASON_EMOJI[season], text: t("{season}の広場", { season: t(SEASON_NAME[season]) }), hint: t(SEASON_HINT[season]) };
   /** 自分の服を選ぶ（自分の画面の中だけ。ほかの人には伝わらない） */
   const chooseOutfit = () => {
     feedback.tap();
     openSheet({
-      title: "広場の服（自分の画面の中だけ）",
+      title: t("広場の服（自分の画面の中だけ）"),
       items: PLAZA_OUTFITS.map((o) => ({
-        label: `${o.emoji} ${o.label}${o.id === myOutfit ? "（いま）" : ""}`,
+        label: `${o.emoji} ${t(o.label)}${o.id === myOutfit ? t("（いま）") : ""}`,
         icon: o.id === myOutfit ? ("check" as const) : ("user" as const),
         onPress: () => {
           usePrefs.getState().setPlazaOutfit(o.id);
@@ -1135,20 +1138,20 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   };
   const explain = () => {
     feedback.tap();
-    toast("投稿した人が、その投稿を吹き出しにして集まっています。ほかの人の姿と動きは演出ですが、吹き出しの数と ❤️・⚡ の演出は、本当に届いた反応です");
+    toast(t("投稿した人が、その投稿を吹き出しにして集まっています。ほかの人の姿と動きは演出ですが、吹き出しの数と ❤️・⚡ の演出は、本当に届いた反応です"));
   };
   /** 右上の「⋯」：広場のようす・服・季節・しくみ */
   const openMenu = () => {
     feedback.tap();
     const outfit = PLAZA_OUTFITS.find((o) => o.id === myOutfit);
     openSheet({
-      title: `${source.label}の広場`,
+      title: t("{name}の広場", { name: source.label }),
       items: [
-        ...(!empty ? [{ label: "広場のようす（話題ごとに、だれが何を書いたか）", icon: "list" as const, onPress: () => setOverview(true) }] : []),
-        ...(me ? [{ label: `広場の服を選ぶ（いま：${outfit?.emoji ?? "👕"} ${outfit?.label ?? "ふだん"}）`, icon: "user" as const, onPress: () => setTimeout(chooseOutfit, 250) }] : []),
-        { label: `いまの広場：${seasonLabel.emoji} ${seasonLabel.text}`, icon: "calendar" as const, hint: seasonLabel.hint, onPress: () => toast(seasonLabel.hint) },
-        ...(unreadCount > 0 ? [{ label: "いまの声をすべて読んだにする", icon: "check" as const, onPress: readAll }] : []),
-        { label: "広場のしくみ", icon: "flame" as const, onPress: explain },
+        ...(!empty ? [{ label: t("広場のようす（話題ごとに、だれが何を書いたか）"), icon: "list" as const, onPress: () => setOverview(true) }] : []),
+        ...(me ? [{ label: t("広場の服を選ぶ（いま：{outfit}）", { outfit: `${outfit?.emoji ?? "👕"} ${t(outfit?.label ?? "ふだん")}` }), icon: "user" as const, onPress: () => setTimeout(chooseOutfit, 250) }] : []),
+        { label: t("いまの広場：{season}", { season: `${seasonLabel.emoji} ${seasonLabel.text}` }), icon: "calendar" as const, hint: seasonLabel.hint, onPress: () => toast(seasonLabel.hint) },
+        ...(unreadCount > 0 ? [{ label: t("いまの声をすべて読んだにする"), icon: "check" as const, onPress: readAll }] : []),
+        { label: t("広場のしくみ"), icon: "flame" as const, onPress: explain },
       ],
     });
   };
@@ -1167,7 +1170,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           showsVerticalScrollIndicator={false}
           nestedScrollEnabled
           bounces={false}
-          accessibilityLabel={`${source.label}の広場`}
+          accessibilityLabel={t("{name}の広場", { name: source.label })}
           scrollEventThrottle={100}
           onScroll={(e) => {
             scrollAt.current.y = e.nativeEvent.contentOffset.y;
@@ -1231,20 +1234,20 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         <SourceSwitch kind={source.kind} />
         <Chip
           icon="users"
-          label={`${residents.length}人`}
-          a11yLabel={`${source.label}の広場にいる人：${residents.length}人`}
-          hint="押すと、広場のしくみの説明"
+          label={t("{n}人", { n: residents.length })}
+          a11yLabel={t("{name}の広場にいる人：{n}人", { name: source.label, n: residents.length })}
+          hint={t("押すと、広場のしくみの説明")}
           onPress={explain}
         />
         {!online ? (
-          <RoundButton icon="server" label="リレーにつながっていません" hot onPress={() => toast("リレーにつながっていません。つながると、広場に人が集まってきます", "error")} />
+          <RoundButton icon="server" label={t("リレーにつながっていません")} hot onPress={() => toast(t("リレーにつながっていません。つながると、広場に人が集まってきます"), "error")} />
         ) : null}
-        {approach ? <Chip icon="footprints" tone="accent" label={`${peopleNames} のところへ…`} /> : null}
+        {approach ? <Chip icon="footprints" tone="accent" label={t("{names} のところへ…", { names: peopleNames })} /> : null}
         <View style={{ flex: 1 }} />
         {circles.length > 0 || loners.length > 0 ? (
           <RoundButton
             icon="megaphone"
-            label={cardsOpen ? "話題のカードをたたむ" : "話題のカードを出す"}
+            label={cardsOpen ? t("話題のカードをたたむ") : t("話題のカードを出す")}
             on={cardsOpen && !overview}
             badge={circles.length || undefined}
             onPress={() => {
@@ -1253,11 +1256,11 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
             }}
           />
         ) : null}
-        <RoundButton icon="more" label="広場のメニュー" onPress={openMenu} />
+        <RoundButton icon="more" label={t("広場のメニュー")} onPress={openMenu} />
         {me ? (
           <RoundButton
             icon="target"
-            label="自分のところへ戻る"
+            label={t("自分のところへ戻る")}
             onPress={() => {
               const b = usePlaza.getState().bodies[me];
               if (b) centerOn(b, !reduced, !!talk);
@@ -1285,7 +1288,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           <View className="mx-[20px] max-w-[340px] items-center gap-[10px] rounded-[20px] p-[16px]" style={{ backgroundColor: withAlpha(colors.panel, 0.95), borderWidth: 1, borderColor: colors.line }}>
             <Icon name="flame" size={26} tone="accent" />
             <Txt className="text-center text-[13.5px] leading-[20px]">
-              {source.ready ? emptyText : "広場に人が集まってきています…"}
+              {source.ready ? emptyText : t("広場に人が集まってきています…")}
             </Txt>
             {source.ready && emptyAction ? (
               <Pressable accessibilityRole="button" onPress={emptyAction.onPress} className="h-[36px] flex-row items-center gap-[6px] rounded-full bg-accent px-[14px]">
@@ -1338,14 +1341,14 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           {me ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="広場で話す"
+              accessibilityLabel={t("広場で話す")}
               onPress={() => goTalk(me)}
               className="items-center justify-center rounded-full bg-accent"
               style={{ width: 54, height: STRIP_HEIGHT - 4 }}
             >
               <Icon name="edit" size={19} color={colors.panel} weight={2.3} />
               <Txt className="text-[10.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel, lineHeight: 13 }}>
-                話す
+                {t("話す")}
               </Txt>
             </Pressable>
           ) : null}

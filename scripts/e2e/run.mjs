@@ -574,7 +574,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     });
   await page.goto(BASE);
   await page.getByText("拡張機能でログイン").click();
-  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  // ホームの「フォロー」のタブ（英語の画面では Following）が出るまで待つ
+  await page.getByText(locale.startsWith("ja") ? "フォロー" : "Following", { exact: true }).first().waitFor({ timeout: 15_000 });
   return page;
 }
 
@@ -10836,6 +10837,69 @@ test("色のテーマ：選ぶとアプリ全体の色が変わり、夜だけ�
   await goInApp(broken, "/look");
   await until(async () => (await broken.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) === "true", "知らない投稿の見た目が、初めの組み合わせ（もちもち）に戻らない");
   return broken;
+});
+
+test("ホームのフィード：English のタブを足すと、英語の投稿だけが並ぶ（日本語・スペイン語は出さない）", async () => {
+  const me = user("e2e-feed-en-me");
+  const other = user("e2e-feed-en-other");
+  await profile(other);
+  await note(other, "This is my English feed check about the weather today and it is sunny", 30);
+  await note(other, "これは英語のフィードに出てはいけない日本語の投稿です", 20);
+  await note(other, "Hola amigos, esto es una prueba de la fila para el idioma", 10);
+  const page = await open(me);
+  if ((await page.getByRole("tab", { name: "English", exact: true }).count()) > 0) throw new Error("日本語の画面で、初めから English のタブが出ている");
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  await page.getByLabel("English をホームに足す").click();
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "English", exact: true }).click();
+  await until(() => visible(page, /^This is my English feed check/), "English のタブに英語の投稿が出ない", 15_000);
+  if (await visible(page, "これは英語のフィードに出てはいけない日本語の投稿です")) throw new Error("English のタブに日本語の投稿が出ている");
+  if (await visible(page, /^Hola amigos, esto es una prueba/)) throw new Error("English のタブにスペイン語の投稿が出ている");
+  return page;
+});
+
+test("ホームのフィード：ハッシュタグを打ってタブに足すと、そのタグの投稿だけが並ぶ。空白の入ったタグは断る", async () => {
+  const me = user("e2e-feed-tag-me");
+  const other = user("e2e-feed-tag-other");
+  await profile(other);
+  await publish(other, { kind: 1, created_at: now() - 20, content: "タグのタブの確認 #E2eTagTab", tags: [["t", "e2etagtab"]] });
+  await publish(other, { kind: 1, created_at: now() - 10, content: "ほかのタグの投稿 #e2eothertag", tags: [["t", "e2eothertag"]] });
+  const page = await open(me);
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  const field = page.getByLabel("足すハッシュタグ");
+  await field.fill("bad tag");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(() => visible(page, "空白や記号は使えません"), "空白の入ったタグを断らない");
+  await field.fill("#E2eTagTab");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(async () => (await page.getByLabel("#E2eTagTab をホームから外す").count()) > 0, "足したタグが「ホームに出している」に並ばない");
+  // 同じタグ（大文字・小文字だけ違う）は足さない
+  await field.fill("e2etagtab");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(() => visible(page, "#e2etagtab はもう足してあります"), "同じタグを 2 つ足せてしまう");
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "#E2eTagTab", exact: true }).click();
+  await until(() => visible(page, /^タグのタブの確認/), "タグのタブに、そのタグの投稿が出ない", 15_000);
+  if (await visible(page, /^ほかのタグの投稿/)) throw new Error("タグのタブに、ほかのタグの投稿が出ている");
+  // 外すとタブも消える
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  await page.getByLabel("#E2eTagTab をホームから外す").click();
+  await page.goto(BASE);
+  await until(async () => (await page.getByRole("tab", { name: "#E2eTagTab", exact: true }).count()) === 0, "外したタグのタブが残る");
+  return page;
+});
+
+test("ホームのフィード：英語の画面では、はじめのタブが Following・Highlights・English・Plaza になる（日本語の代わりに English）", async () => {
+  const me = user("e2e-feed-en-ui");
+  const page = await open(me, { locale: "en-US" });
+  for (const name of ["Following", "Highlights", "English", "Plaza"])
+    await until(async () => (await page.getByRole("tab", { name, exact: true }).count()) > 0, `英語の画面に「${name}」のタブがない`, 15_000);
+  if ((await page.getByRole("tab", { name: "日本語", exact: true }).count()) > 0) throw new Error("英語の画面のはじめのタブに「日本語」が出ている");
+  // 足す画面も同じ並び（English を外せる・言葉のタブはその言葉の名前で並ぶ）
+  await page.getByLabel("Add or reorder feeds").click();
+  await until(async () => (await page.getByLabel("Remove English from Home").count()) > 0, "足す画面に English が並ばない");
+  if ((await page.getByLabel("Add 中文 to Home").count()) === 0) throw new Error("足す画面に「中文」がない");
+  return page;
 });
 
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う

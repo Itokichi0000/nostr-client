@@ -6,17 +6,18 @@
 
 export type Season = "spring" | "summer" | "autumn" | "winter";
 
-export const SEASON_NAME: Record<Season, string> = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+// 名前は出すところで t() を通す
+export const SEASON_NAME: Record<Season, string> = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" }; // i18n-ignore
 
 export type PlazaOutfit = "normal" | "happi" | "yukata" | "jinbei" | "neko" | "tanuki";
 
 export const PLAZA_OUTFITS: { id: PlazaOutfit; label: string; emoji: string }[] = [
-  { id: "normal", label: "ふだん", emoji: "👕" },
-  { id: "happi", label: "法被（はっぴ）", emoji: "🏮" },
-  { id: "yukata", label: "浴衣（ゆかた）", emoji: "👘" },
-  { id: "jinbei", label: "甚平（じんべい）", emoji: "🎐" },
-  { id: "neko", label: "ねこの着ぐるみ", emoji: "🐱" },
-  { id: "tanuki", label: "たぬきの着ぐるみ", emoji: "🦝" },
+  { id: "normal", label: "ふだん", emoji: "👕" }, // i18n-ignore
+  { id: "happi", label: "法被（はっぴ）", emoji: "🏮" }, // i18n-ignore
+  { id: "yukata", label: "浴衣（ゆかた）", emoji: "👘" }, // i18n-ignore
+  { id: "jinbei", label: "甚平（じんべい）", emoji: "🎐" }, // i18n-ignore
+  { id: "neko", label: "ねこの着ぐるみ", emoji: "🐱" }, // i18n-ignore
+  { id: "tanuki", label: "たぬきの着ぐるみ", emoji: "🦝" }, // i18n-ignore
 ];
 
 export const isPlazaOutfit = (v: unknown): v is PlazaOutfit => typeof v === "string" && PLAZA_OUTFITS.some((o) => o.id === v);

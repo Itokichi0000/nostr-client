@@ -1,9 +1,10 @@
 // 今日のハイライト：フォローの人のこの 24 時間の投稿を、反応の多い順に 10 件。
-// ホームのタブ（フィードの「ハイライト」）と、パソコンの左のメニューから開く画面（app/highlights.tsx）で使う
+// ホームのタブ（フィードの「ハイライト」）と、パソコンの左のメニューから開く画面（app/highlights.tsx）で使う。
+// ホームの「人気」も同じ並べ方（大きなリレーの最近の投稿から。mode="popular"）
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { useMemo, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { DashedLine } from "@/components/DashedLine";
 import { Enter } from "@/components/Enter";
@@ -12,9 +13,11 @@ import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Txt } from "@/components/Txt";
+import { t, useLang } from "@/i18n";
 import { useMinuteNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { hashList } from "@/lib/format";
+import { detectLang } from "@/lib/langDetect";
 import { useAccount } from "@/nostr/account";
 import { useMuteFilter } from "@/nostr/mute";
 import { heat, useStatsStore } from "@/nostr/stats";
@@ -28,6 +31,8 @@ const TOP = 10;
 const TOP_CHECK = 14;
 /** さかのぼって読む数（この中から反応の多いものを選ぶ） */
 export const HIGHLIGHTS_LIMIT = 500;
+/** 人気：1 つのリレーから読む数（大きなリレー 6 つから読むので、ハイライトより少なく） */
+const POPULAR_LIMIT = 100;
 
 /** ほかの人への返信はハイライトに出さない（自分への返信＝連投は残す） */
 const isRoot = (e: NDKEvent) => {
@@ -65,11 +70,66 @@ export function useHighlightsFeed(enabled = true): NoteFeed {
   );
 }
 
-export function HighlightsList({ feed }: { feed: NoteFeed }) {
+/** 人気：大きなリレーの最近の投稿（だれのものでも） */
+export function usePopularFeed(enabled: boolean, relays: string[]): NoteFeed {
+  return useNoteFeed(
+    enabled ? { kinds: [NDKKind.Text] } : null,
+    enabled ? "popular" : "popular:off",
+    relays,
+    // 出すのは上位の 10 件だけ。届いたものを全部は確かめず、出す分だけを確かめる
+    { paged: false, limit: POPULAR_LIMIT, verifyOnShow: true },
+  );
+}
+
+/** 人気の言葉の絞り込み：すべて・画面の言葉だけ */
+function LangChoice({ mine, onChange }: { mine: boolean; onChange: (mine: boolean) => void }) {
+  const lang = useLang();
+  const choices: { mine: boolean; label: string }[] = [
+    { mine: false, label: t("すべての言葉") },
+    // 言葉の名前は、その言葉のまま出す
+    { mine: true, label: lang === "en" ? "English" : "日本語" }, // i18n-ignore
+  ];
+  return (
+    <View className="flex-row gap-[6px] px-[16px] pb-[10px]">
+      {choices.map((c) => {
+        const on = c.mine === mine;
+        return (
+          <Pressable
+            key={c.label}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            aria-checked={on}
+            accessibilityLabel={t("言葉：{name}", { name: c.label })}
+            onPress={() => {
+              if (!on) feedback.tap();
+              onChange(c.mine);
+            }}
+            className={`h-[30px] items-center justify-center rounded-full px-[12px] ${on ? "bg-accent" : "bg-chip"}`}
+          >
+            <Txt tone={on ? "panel" : "sub"} className="text-[12.5px] font-bold">
+              {c.label}
+            </Txt>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function HighlightsList({ feed, mode = "highlights" }: { feed: NoteFeed; mode?: "highlights" | "popular" }) {
   const { colors } = useTheme();
+  const lang = useLang();
   const now = useMinuteNow();
   const visible = useMuteFilter();
-  const candidates = useMemo(() => feed.events.filter((e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e)), [feed.events, now, visible]);
+  const popular = mode === "popular";
+  const [onlyMine, setOnlyMine] = useState(false);
+  const candidates = useMemo(
+    () =>
+      feed.events.filter(
+        (e) => (e.created_at ?? 0) >= now - DAY && isRoot(e) && visible(e) && (!popular || !onlyMine || detectLang(e.content, e.tags) === lang),
+      ),
+    [feed.events, now, visible, popular, onlyMine, lang],
+  );
   // 反応が届くたびに（1 秒に何度も）並びを作り直して描き直すと重いので、上位の id が変わったときだけ描き直す（右の列と同じ形）
   const key = useStatsStore((s) =>
     candidates
@@ -113,15 +173,22 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
       <View className="flex-row items-center gap-[8px] px-[16px] pb-[10px] pt-[12px]">
         <Icon name="flame" size={16} tone="accent" />
         <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-          フォローの人がこの 24 時間に上げたのろしのうち、いいね・リポスト・返信・Zap が多かったもの
+          {popular
+            ? t("大きなリレーに最近流れたのろしのうち、いいね・リポスト・返信・Zap が多かったもの")
+            : t("フォローの人がこの 24 時間に上げたのろしのうち、いいね・リポスト・返信・Zap が多かったもの")}
         </Txt>
       </View>
+      {popular ? <LangChoice mine={onlyMine} onChange={setOnlyMine} /> : null}
       <DashedLine />
       {!feed.eose && top.length === 0 ? (
         <SkeletonRows />
       ) : top.length === 0 ? (
         <Enter playKey={waited ? "empty" : null} kind="fade">
-          <EmptyState title="今日はまだ静かです" body="フォローの人の投稿に反応が集まると、ここに並びます" />
+          {popular ? (
+            <EmptyState title={t("まだ反応の多い投稿がありません")} body={t("最近の投稿に反応が集まると、ここに並びます")} />
+          ) : (
+            <EmptyState title={t("今日はまだ静かです")} body={t("フォローの人の投稿に反応が集まると、ここに並びます")} />
+          )}
         </Enter>
       ) : (
         top.map(({ event }, i) => (
@@ -131,7 +198,7 @@ export function HighlightsList({ feed }: { feed: NoteFeed }) {
               <RankBadge rank={i + 1} />
               {i === 0 ? (
                 <Txt round tone="accent" className="text-[12px] font-bold">
-                  きょういちばんの狼煙
+                  {popular ? t("いまいちばんの狼煙") : t("きょういちばんの狼煙")}
                 </Txt>
               ) : null}
             </View>

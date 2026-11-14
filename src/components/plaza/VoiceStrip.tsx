@@ -14,6 +14,7 @@ import { displayName } from "@/lib/format";
 import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { bubbleText } from "./plazaModel";
+import { t } from "@/i18n";
 
 export type StripItem = {
   pubkey: string;
@@ -36,8 +37,8 @@ const Card = memo(function Card({ item, onPick }: { item: StripItem; onPick: (it
     <Enter playKey={item.arrived ? item.post.id : null} kind="pop">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`いまの声：${name}「${text}」${item.unread ? "（新着）" : ""}`}
-        accessibilityHint="押すと、広場のその人のところへ"
+        accessibilityLabel={t("いまの声：{name}「{text}」", { name, text }) + (item.unread ? t("（新着）") : "")}
+        accessibilityHint={t("押すと、広場のその人のところへ")}
         onPress={() => onPick(item)}
         className="h-[46px] w-[180px] flex-row items-center gap-[7px] rounded-[15px] px-[7px]"
         style={{ backgroundColor: item.unread ? colors.soft : withAlpha(colors.chip, 0.9), borderWidth: item.unread ? 1.5 : 0, borderColor: withAlpha(colors.accent, 0.55) }}
@@ -80,7 +81,7 @@ export function VoiceStrip({
   const { colors } = useTheme();
   return (
     <View
-      accessibilityLabel="いまの声"
+      accessibilityLabel={t("いまの声")}
       style={{
         height: STRIP_HEIGHT,
         flexDirection: "row",
@@ -96,7 +97,7 @@ export function VoiceStrip({
         <View className="ml-[7px] flex-row items-center gap-[4px]">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`次の新しい声へ（新着 ${unread}）`}
+            accessibilityLabel={t("次の新しい声へ（新着 {n}）", { n: unread })}
             onPress={onNext}
             className="h-[46px] min-w-[46px] items-center justify-center rounded-[15px] bg-accent px-[8px]"
           >
@@ -106,12 +107,12 @@ export function VoiceStrip({
               </Txt>
             </Enter>
             <Txt className="text-[9.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel, lineHeight: 12 }}>
-              新着
+              {t("新着")}
             </Txt>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="いまの声をすべて読んだにする"
+            accessibilityLabel={t("いまの声をすべて読んだにする")}
             onPress={onReadAll}
             hitSlop={6}
             className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
@@ -123,7 +124,7 @@ export function VoiceStrip({
         <View className="ml-[10px] w-[40px] items-center gap-[1px]">
           <Icon name="megaphone" size={16} tone="sub" weight={2.2} />
           <Txt tone="sub" className="text-[9px] font-bold" maxFontSizeMultiplier={1} numberOfLines={1}>
-            いまの声
+            {t("いまの声")}
           </Txt>
         </View>
       )}

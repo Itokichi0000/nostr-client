@@ -25,6 +25,7 @@ import { explainReadonly } from "./note/noteMenu";
 import { RightRail } from "./RightRail";
 import { Txt } from "./Txt";
 import { requestScrollTop } from "@/lib/scrollTopSignal";
+import { t } from "@/i18n";
 
 type NavItem = { path: string; label: string; icon: IconName | "avatar"; badge?: number };
 
@@ -35,7 +36,7 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
     <Pressable
       accessibilityRole="link"
       accessibilityState={{ selected: active }}
-      accessibilityLabel={`${item.label}${item.badge ? `、未読 ${item.badge}` : ""}`}
+      accessibilityLabel={item.badge ? t("{name}、未読 {n}", { name: t(item.label), n: item.badge }) : t(item.label)}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       onPress={() => {
@@ -66,8 +67,8 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
           </View>
         ) : null}
       </View>
-      <Txt round tone={active ? "accent" : "fg"} className="text-[17px]">
-        {item.label}
+      <Txt round tone={active ? "accent" : "fg"} className="text-[17px]" numberOfLines={1} style={{ flexShrink: 1 }}>
+        {t(item.label)}
       </Txt>
     </Pressable>
   );
@@ -82,16 +83,17 @@ function SideNav({ width }: { width: number }) {
   const alerts = useNewAlertCount();
   const dms = useUnreadTotal() + useMarmotUnread();
   const footprints = useNewFootprints(useAccount((s) => s.pubkey));
+  // 名前は出すところで t() を通す（NavRow）
   const items: NavItem[] = [
-    { path: "/", label: "ホーム", icon: "home" },
-    { path: "/alerts", label: "通知", icon: "bell", badge: alerts },
-    { path: "/dm", label: "メッセージ", icon: "mail", badge: dms },
-    { path: "/search", label: "さがす", icon: "search" },
-    { path: "/highlights", label: "ハイライト", icon: "trending" },
+    { path: "/", label: "ホーム", icon: "home" }, // i18n-ignore
+    { path: "/alerts", label: "通知", icon: "bell", badge: alerts }, // i18n-ignore
+    { path: "/dm", label: "メッセージ", icon: "mail", badge: dms }, // i18n-ignore
+    { path: "/search", label: "さがす", icon: "search" }, // i18n-ignore
+    { path: "/highlights", label: "ハイライト", icon: "trending" }, // i18n-ignore
     { path: "/web", label: "Web", icon: "globe" },
-    { path: "/saved", label: "ブックマーク", icon: "bookmark" },
-    { path: "/profile", label: "マイページ", icon: "avatar" },
-    { path: "/settings", label: "設定", icon: "gear" },
+    { path: "/saved", label: "ブックマーク", icon: "bookmark" }, // i18n-ignore
+    { path: "/profile", label: "マイページ", icon: "avatar" }, // i18n-ignore
+    { path: "/settings", label: "設定", icon: "gear" }, // i18n-ignore
   ];
   // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
   const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items)
@@ -102,7 +104,7 @@ function SideNav({ width }: { width: number }) {
   const showMore = openMore || more.some(isActive);
   return (
     <ScrollView style={{ width, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 14, paddingVertical: 18 }} showsVerticalScrollIndicator={false}>
-      <Pressable accessibilityRole="link" accessibilityLabel="Noroshi の使い方を開く" onPress={openHelp} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
+      <Pressable accessibilityRole="link" accessibilityLabel={t("Noroshi の使い方を開く")} onPress={openHelp} className="flex-row items-center gap-[8px] px-[14px] pb-[14px]">
         <Icon name="flame" size={26} tone="accent" />
         <Txt round className="text-[24px]">
           Noroshi
@@ -114,13 +116,13 @@ function SideNav({ width }: { width: number }) {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: showMore }}
-        accessibilityLabel={showMore ? "たたむ" : "もっと見る"}
+        accessibilityLabel={showMore ? t("たたむ") : t("もっと見る")}
         onPress={() => setOpenMore((v) => !v)}
         className="flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]"
       >
         <Icon name={showMore ? "chevron-down" : "more"} size={20} tone="sub" />
         <Txt tone="sub" className="text-[14px] font-bold">
-          {showMore ? "たたむ" : "もっと見る"}
+          {showMore ? t("たたむ") : t("もっと見る")}
         </Txt>
       </Pressable>
       {showMore ? more.map((item) => <NavRow key={item.path} item={item} active={isActive(item)} />) : null}
@@ -136,7 +138,7 @@ function PostButton({ onPress }: { onPress: () => void }) {
   return (
     <Squish
       accessibilityRole="button"
-      accessibilityLabel="投稿する（のろしを上げる）"
+      accessibilityLabel={t("投稿する（のろしを上げる）")}
       onPress={onPress}
       to={MOTION.press}
       style={{ marginTop: 14 }}
@@ -155,7 +157,7 @@ function PostButton({ onPress }: { onPress: () => void }) {
     >
       <Icon name="flame" size={20} tone="panel" />
       <Txt round tone="panel" className="text-[16px]">
-        のろしを上げる
+        {t("のろしを上げる")}
       </Txt>
     </Squish>
   );
@@ -170,7 +172,7 @@ function AccountSwitcher() {
   return (
     <View className="mt-[18px] gap-[8px] px-[14px]">
       <Txt tone="sub" className="text-[12px] font-bold">
-        アカウント
+        {t("アカウント")}
       </Txt>
       <View className="flex-row flex-wrap items-center gap-[8px]">
         {accounts.map((a) => {
@@ -181,7 +183,7 @@ function AccountSwitcher() {
               key={a.pubkey}
               accessibilityRole="button"
               accessibilityState={{ selected: current }}
-              accessibilityLabel={`${name}（${SIGNER_LABEL[a.mode]}）${current ? "・使用中" : "に切り替える"}`}
+              accessibilityLabel={current ? t("{name}（{mode}）・使用中", { name, mode: t(SIGNER_LABEL[a.mode]) }) : t("{name}（{mode}）に切り替える", { name, mode: t(SIGNER_LABEL[a.mode]) })}
               onPress={() => {
                 if (current) return;
                 feedback.tap();
@@ -195,7 +197,7 @@ function AccountSwitcher() {
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="アカウントを追加"
+          accessibilityLabel={t("アカウントを追加")}
           onPress={() => router.push("/account-add")}
           className="h-[34px] w-[34px] items-center justify-center rounded-full border border-dashed border-line"
         >
@@ -277,16 +279,16 @@ export function WideFrame({ children, nav }: { children: ReactNode; nav: boolean
   return (
     <View className="flex-1 flex-row justify-center bg-page">
       {nav ? <SideNav width={layout.nav} /> : null}
-      {nav ? handle("nav", "左のメニューの幅") : null}
+      {nav ? handle("nav", t("左のメニューの幅")) : null}
       {/* Misskey と同じく、地の上に角の丸いパネルとして真ん中の列を置く */}
       <View className="my-[10px] overflow-hidden rounded-[16px] border border-line bg-panel" style={{ width: layout.column, flexShrink: 1, boxShadow: "0 2px 12px rgba(30,20,50,0.06)" }}>
         {children}
       </View>
-      {nav ? handle("column", "真ん中の列の幅") : null}
+      {nav ? handle("column", t("真ん中の列の幅")) : null}
       {nav && xwide ? (
         <>
           <RightRail width={layout.rail} />
-          {handle("rail", "右の列の幅")}
+          {handle("rail", t("右の列の幅"))}
         </>
       ) : null}
     </View>

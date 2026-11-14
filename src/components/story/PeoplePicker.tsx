@@ -19,6 +19,7 @@ import { useOverlayOpen } from "@/lib/overlay";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { MAX_CHOSEN } from "@/nostr/stories";
 import { ThemeScope } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 function Row({ pubkey, on, onPress }: { pubkey: string; on: boolean; onPress: () => void }) {
   const profile = useUserProfilesStore((s) => s.profiles.get(pubkey));
@@ -50,10 +51,10 @@ export function PeoplePicker({
   initial,
   onDone,
   onClose,
-  title = "見せる人を選ぶ",
-  searchLabel = "見せる人を名前でさがす",
+  title = t("見せる人を選ぶ"),
+  searchLabel = t("見せる人を名前でさがす"),
   max = MAX_CHOSEN,
-  doneLabel = (n) => `${n} 人に決める`,
+  doneLabel = (n) => t("{n} 人に決める", { n }),
 }: {
   visible: boolean;
   initial: string[];
@@ -99,7 +100,7 @@ export function PeoplePicker({
   }, [visible, people, q, profiles, openedAt]);
   const toggle = (pk: string) => {
     if (set.has(pk)) return setPicked(picked.filter((p) => p !== pk));
-    if (picked.length >= max) return toast(`選べるのは ${max} 人までです`, "error");
+    if (picked.length >= max) return toast(t("選べるのは {n} 人までです", { n: max }), "error");
     feedback.tap();
     setPicked([...picked, pk]);
   };
@@ -107,7 +108,7 @@ export function PeoplePicker({
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <ThemeScope>
         <View style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)", justifyContent: "flex-end" }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={onClose} style={{ flex: 1 }} />
+          <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} onPress={onClose} style={{ flex: 1 }} />
           <View
             accessibilityViewIsModal
             className="self-center overflow-hidden rounded-t-[24px] bg-panel"
@@ -119,10 +120,10 @@ export function PeoplePicker({
                   {title}
                 </Txt>
                 <Txt tone="sub" className="text-[12.5px]">
-                  {picked.length} / {max} 人
+                  {t("{k} / {n} 人", { k: picked.length, n: max })}
                 </Txt>
               </View>
-              <TextField value={q} onChangeText={setQ} placeholder="名前でさがす" accessibilityLabel={searchLabel} />
+              <TextField value={q} onChangeText={setQ} placeholder={t("名前でさがす")} accessibilityLabel={searchLabel} />
             </View>
             <FlatList
               data={shown}
@@ -131,14 +132,14 @@ export function PeoplePicker({
               renderItem={({ item }) => <Row pubkey={item} on={set.has(item)} onPress={() => toggle(item)} />}
               ListEmptyComponent={
                 <Txt tone="sub" className="px-[16px] py-[20px] text-center text-[13px]">
-                  {follows.size === 0 ? "フォローしている人から選べます" : "見つかりませんでした"}
+                  {follows.size === 0 ? t("フォローしている人から選べます") : t("見つかりませんでした")}
                 </Txt>
               }
             />
             <View className="flex-row gap-[8px] px-[16px] pt-[10px]">
-              {picked.length > 0 ? <Button label="選び直す" onPress={() => setPicked([])} /> : null}
+              {picked.length > 0 ? <Button label={t("選び直す")} onPress={() => setPicked([])} /> : null}
               <View className="flex-1">
-                <Button variant="primary" icon="check" label={picked.length > 0 ? doneLabel(picked.length) : "閉じる"} onPress={() => (picked.length > 0 ? onDone(picked) : onClose())} />
+                <Button variant="primary" icon="check" label={picked.length > 0 ? doneLabel(picked.length) : t("閉じる")} onPress={() => (picked.length > 0 ? onDone(picked) : onClose())} />
               </View>
             </View>
           </View>

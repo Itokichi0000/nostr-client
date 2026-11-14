@@ -25,6 +25,7 @@ import { bubbleText, staleness, type BubbleText } from "./plazaModel";
 import { FloatUp, Hop, Steps, Walker } from "./PlazaMotion";
 import type { PlazaOutfit } from "./plazaSeason";
 import { usePlaza } from "./plazaStore";
+import { t } from "@/i18n";
 
 /** ドット 1 つの大きさ（px） */
 const DOT = 3;
@@ -160,7 +161,7 @@ function Bubble({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name}：${text}`}
+        accessibilityLabel={t("{name}：{text}", { name, text })}
         onPress={onPress}
         hitSlop={8}
         style={{ position: "absolute", bottom: FOOT_Y + 4, alignSelf: "center", opacity }}
@@ -176,7 +177,7 @@ function Bubble({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name} の投稿：${text}`}
+        accessibilityLabel={t("{name} の投稿：{text}", { name, text })}
         onPress={onPress}
         hitSlop={6}
         style={{ position: "absolute", bottom: FOOT_Y + 6, alignSelf: "center", opacity: age === "old" ? 0.6 : 0.9 }}
@@ -189,7 +190,7 @@ function Bubble({
       </Pressable>
     );
   }
-  const label = `${name}：${text}${sending ? "（送っています）" : failed ? "（送れませんでした）" : ""}`;
+  const label = t("{name}：{text}", { name, text }) + (sending ? t("（送っています）") : failed ? t("（送れませんでした）") : "");
   // 絵文字だけの投稿は、丸い札（見本の 👋 のように）
   if (!say && !info?.image && isEmojiOnly(text)) {
     return (
@@ -240,7 +241,7 @@ function Bubble({
           </Txt>
           {sending || failed ? (
             <Txt tone={failed ? "hot" : "sub"} className="text-[10px] font-bold">
-              {failed ? "送れませんでした" : "送っています…"}
+              {failed ? t("送れませんでした") : t("送っています…")}
             </Txt>
           ) : null}
           {counts.length > 0 ? (
@@ -288,11 +289,11 @@ function Effects({ pubkey }: { pubkey: string }) {
   );
 }
 
-/** 押したときに出す札：吹き出しの投稿にすぐ付けるリアクションと、近づいて話す */
+/** 押したときに出す札：吹き出しの投稿にすぐ付けるリアクションと、近づいて話す（名前は出すところで t() を通す） */
 const QUICK = [
-  { content: "+", glyph: "❤️", label: "いいね" },
-  { content: KUSA, glyph: KUSA, label: "草" },
-  { content: "👏", glyph: "👏", label: "拍手" },
+  { content: "+", glyph: "❤️", label: "いいね" }, // i18n-ignore
+  { content: KUSA, glyph: KUSA, label: "草" }, // i18n-ignore
+  { content: "👏", glyph: "👏", label: "拍手" }, // i18n-ignore
 ] as const;
 
 function QuickReact({
@@ -323,7 +324,7 @@ function QuickReact({
                 <Pressable
                   key={q.content}
                   accessibilityRole="button"
-                  accessibilityLabel={`${name}の投稿に${q.label}${on ? "（付けたのを取り消す）" : ""}`}
+                  accessibilityLabel={t("{name}の投稿に{what}", { name, what: t(q.label) }) + (on ? t("（付けたのを取り消す）") : "")}
                   accessibilityState={{ selected: on }}
                   onPress={() => onReact(pubkey, q.content)}
                   style={{
@@ -354,13 +355,13 @@ function QuickReact({
         {onTalk ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${name}と話す`}
+            accessibilityLabel={t("{name}と話す", { name })}
             onPress={() => onTalk(pubkey)}
             style={{ height: 38, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 13, borderRadius: 19, backgroundColor: colors.accent }}
           >
             <Icon name="reply" size={14} color={colors.panel} weight={2.4} />
             <Txt className="text-[13px] font-bold" maxFontSizeMultiplier={1.1} style={{ color: colors.panel }}>
-              話す
+              {t("話す")}
             </Txt>
           </Pressable>
         ) : null}
@@ -427,7 +428,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={self ? "自分（押すと広場で話す）" : `${name}（押すとリアクション・話しかける）`}
+          accessibilityLabel={self ? t("自分（押すと広場で話す）") : t("{name}（押すとリアクション・話しかける）", { name })}
           onPress={press}
           hitSlop={8}
           style={{ height: FOOT_Y + 2, width: BODY_W, justifyContent: "flex-end", alignItems: "center" }}
@@ -473,7 +474,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
           ) : null}
           <Avatar pubkey={pubkey} size={13} />
           <Txt className="shrink text-[10px] font-bold" numberOfLines={1} style={{ lineHeight: 13, color: self ? colors.panel : INK }}>
-            {self ? "あなた" : name}
+            {self ? t("あなた") : name}
           </Txt>
         </View>
         {peek && !self ? <QuickReact pubkey={pubkey} name={name} postId={post?.id} onReact={onReact} onTalk={onTalk} /> : null}

@@ -15,6 +15,7 @@ import { relativeTime } from "@/lib/format";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { requestDvmFeed, runKey, useDvmChoices, useDvmInfo, useDvmNotes, useDvmRuns, type DvmRun } from "@/nostr/dvmFeeds";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
+import { t } from "@/i18n";
 
 const NOOP = () => {};
 const NO_IDS: string[] = [];
@@ -56,13 +57,14 @@ export function useDvmFeed(pubkey: string | null): { feed: NoteFeed; run: DvmRun
     }),
     [key, run, busy, notes.events, notes.loading, pubkey],
   );
-  return { feed, run, name: info?.name ?? choice?.name ?? "おすすめ", canSign };
+  return { feed, run, name: info?.name ?? choice?.name ?? t("おすすめ"), canSign };
 }
 
 const WAITING: Record<string, string> = {
-  asking: "DVM に頼んでいます（署名の確認が出ることがあります）…",
-  waiting: "DVM の返事を待っています…",
-  processing: "DVM が投稿を選んでいます…",
+  // 出すところで t() を通す
+  asking: "DVM に頼んでいます（署名の確認が出ることがあります）…", // i18n-ignore
+  waiting: "DVM の返事を待っています…", // i18n-ignore
+  processing: "DVM が投稿を選んでいます…", // i18n-ignore
 };
 
 function StatusBar({ name, run, count }: { name: string; run: DvmRun | undefined; count: number }) {
@@ -73,8 +75,10 @@ function StatusBar({ name, run, count }: { name: string; run: DvmRun | undefined
       <Icon name="compass" size={15} tone="accent" />
       <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]" numberOfLines={2}>
         {busy
-          ? WAITING[run.status]
-          : `${name} が選んだ投稿 ${count} 件${run?.at ? ` · ${relativeTime(Math.floor(run.at / 1000), now)}` : ""} · 引っぱると選び直します`}
+          ? t(WAITING[run.status])
+          : run?.at
+            ? t("{name} が選んだ投稿 {n} 件 · {time} · 引っぱると選び直します", { name, n: count, time: relativeTime(Math.floor(run.at / 1000), now) })
+            : t("{name} が選んだ投稿 {n} 件 · 引っぱると選び直します", { name, n: count })}
       </Txt>
     </View>
   );
@@ -87,23 +91,23 @@ export function DvmFeedView({ pubkey }: { pubkey: string }) {
 
   if (!canSign && !(run?.ids.length ?? 0))
     return (
-      <EmptyState title="署名方式でログインすると見られます" body="おすすめのフィードは、あなたの鍵で署名した頼みを DVM に送って選んでもらいます">
-        <Button label="わけとログインのしかた" icon="key" onPress={explainReadonly} />
+      <EmptyState title={t("署名方式でログインすると見られます")} body={t("おすすめのフィードは、あなたの鍵で署名した頼みを DVM に送って選んでもらいます")}>
+        <Button label={t("わけとログインのしかた")} icon="key" onPress={explainReadonly} />
       </EmptyState>
     );
   if (status === "paid")
     return (
-      <EmptyState title="この DVM はお金が要ります" body={`${name} は、選ぶのにお金を求めました。Noroshi では、お金の要るフィードは使いません（払いません）。${run?.message ? `\n「${run.message}」` : ""}`}>
-        <Button label="ほかのフィードを選ぶ" icon="compass" onPress={() => router.push("/dvm-feeds")} />
+      <EmptyState title={t("この DVM はお金が要ります")} body={t("{name} は、選ぶのにお金を求めました。Noroshi では、お金の要るフィードは使いません（払いません）。", { name }) + (run?.message ? `\n「${run.message}」` : "")}>
+        <Button label={t("ほかのフィードを選ぶ")} icon="compass" onPress={() => router.push("/dvm-feeds")} />
       </EmptyState>
     );
   if ((status === "error" || status === "timeout") && feed.events.length === 0)
     return (
       <EmptyState
-        title={status === "timeout" ? "DVM から返事がありませんでした" : "DVM がうまく選べませんでした"}
-        body={status === "timeout" ? `${name} がいま動いていないか、リレーに届いていないかもしれません` : run?.message}
+        title={status === "timeout" ? t("DVM から返事がありませんでした") : t("DVM がうまく選べませんでした")}
+        body={status === "timeout" ? t("{name} がいま動いていないか、リレーに届いていないかもしれません", { name }) : run?.message}
       >
-        <Button label="もう一度" icon="repost" onPress={retry} />
+        <Button label={t("もう一度")} icon="repost" onPress={retry} />
       </EmptyState>
     );
   if (!run || ((status === "asking" || status === "waiting" || status === "processing") && run.ids.length === 0))
@@ -117,8 +121,8 @@ export function DvmFeedView({ pubkey }: { pubkey: string }) {
     <NoteList
       feed={feed}
       header={<StatusBar name={name} run={run} count={feed.events.length} />}
-      emptyText={`${name} は投稿を選びませんでした`}
-      emptyAction={{ label: "もう一度", icon: "repost", onPress: retry }}
+      emptyText={t("{name} は投稿を選びませんでした", { name })}
+      emptyAction={{ label: t("もう一度"), icon: "repost", onPress: retry }}
     />
   );
 }

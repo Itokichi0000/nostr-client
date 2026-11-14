@@ -28,7 +28,7 @@ import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, loadDraft, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { markRead, peerUnread, readMark, retryDms, useDmStore } from "@/nostr/dm/store";
-import { isQuiet, mentionsMe } from "@/nostr/dm/extras";
+import { isQuiet, isSystem, mentionsMe } from "@/nostr/dm/extras";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
@@ -44,6 +44,7 @@ import { RowPress } from "@/components/motion";
 import { SwipeRow } from "@/components/SwipeRow";
 import { Handle } from "@/components/Handle";
 import { readableRefs } from "@/lib/content";
+import { isEnglish, t } from "@/i18n";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -61,27 +62,27 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
     title: name,
     items: [
       {
-        label: pinned ? "ピン留めを外す" : "上にピン留め",
+        label: pinned ? t("ピン留めを外す") : t("上にピン留め"),
         icon: "pin",
         onPress: () => setPinned(peer, !pinned),
       },
       {
-        label: muted ? "通知を入れる" : "通知を切る",
+        label: muted ? t("通知を入れる") : t("通知を切る"),
         icon: muted ? "bell" : "mute",
-        hint: muted ? undefined : "1 時間・8 時間・1 週間・ずっとから選べます。音を鳴らさず、未読の数にも入れません",
+        hint: muted ? undefined : t("1 時間・8 時間・1 週間・ずっとから選べます。音を鳴らさず、未読の数にも入れません"),
         onPress: () => (muted ? setMutedConv(peer, false) : openConvMuteMenu(peer)),
       },
       unread > 0
-        ? { label: "既読にする", icon: "check", onPress: () => markRead(peer) }
+        ? { label: t("既読にする"), icon: "check", onPress: () => markRead(peer) }
         : {
-            label: "未読にする",
+            label: t("未読にする"),
             icon: "mail",
             onPress: () => setMarkedUnread(peer, true),
           },
       {
-        label: "一覧から外す",
+        label: t("一覧から外す"),
         icon: "eye-off",
-        hint: "新しいメッセージが来たら、また出ます（メッセージは消えません）",
+        hint: t("新しいメッセージが来たら、また出ます（メッセージは消えません）"),
         onPress: () => hideConversation(peer, last.createdAt),
       },
     ],
@@ -155,11 +156,11 @@ const ConversationRow = memo(function ConversationRow({
   const mine = last.sender === owner;
   const prefix =
     last.status === "failed"
-      ? "送れませんでした: "
+      ? t("送れませんでした: ")
       : last.status === "sending"
-        ? "送信中… "
+        ? t("送信中… ")
         : mine
-          ? "あなた: "
+          ? t("あなた: ")
           : group
             ? `${displayName(sender, last.sender)}: `
             : "";
@@ -169,19 +170,19 @@ const ConversationRow = memo(function ConversationRow({
     <SwipeRow
       left={
         unread > 0
-          ? { icon: "check", label: "既読", color: SWIPE_READ, onAction: () => markRead(peer) }
-          : { icon: "mail", label: "未読", color: SWIPE_READ, onAction: () => setMarkedUnread(peer, true) }
+          ? { icon: "check", label: t("既読"), color: SWIPE_READ, onAction: () => markRead(peer) }
+          : { icon: "mail", label: t("未読"), color: SWIPE_READ, onAction: () => setMarkedUnread(peer, true) }
       }
-      right={{ icon: "pin", label: pinned ? "外す" : "ピン留め", color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
+      right={{ icon: "pin", label: pinned ? t("外す") : t("ピン留め"), color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
     >
     <RowPress
       onPress={() => router.push(`/dm/${peer}`)}
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
-      accessibilityHint="長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め"
+      accessibilityHint={t("長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め")}
       className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread > 0 ? `、未読 ${unread}件` : ""}${mentioned ? "、あなたへのメンションあり" : ""}。${draft ? `下書き：${draft.slice(0, 60)}` : `${prefix}${lastText(last).slice(0, 60)}`}。${relativeTime(last.createdAt)}`}
+      accessibilityLabel={t("{name}{unread}{mention}。{text}。{time}", { name, unread: unread > 0 ? t("、未読 {n}件", { n: unread }) : "", mention: mentioned ? t("、あなたへのメンションあり") : "", text: draft ? t("下書き：{text}", { text: draft.slice(0, 60) }) : `${prefix}${lastText(last).slice(0, 60)}`, time: relativeTime(last.createdAt) })}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
       <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
@@ -195,12 +196,12 @@ const ConversationRow = memo(function ConversationRow({
           {pinned ? <Icon name="pin" size={12} tone="accent" /> : null}
         </View>
         <View className="flex-row items-center gap-[4px]">
-          {last.proto === "nip04" ? <Tag kind="legacy" label="NIP-04 旧形式" size={10} /> : null}
+          {last.proto === "nip04" ? <Tag kind="legacy" label={t("NIP-04 旧形式")} size={10} /> : null}
           {last.status === "failed" && !draft ? <Icon name="flag" size={13} tone="hot" /> : null}
           {draft ? (
             <Txt tone="sub" className="shrink text-[14px]" numberOfLines={1}>
               <Txt tone="accent" className="text-[14px] font-bold">
-                下書き：
+                {t("下書き：")}
               </Txt>
               {readableRefs(draft)}
             </Txt>
@@ -239,13 +240,16 @@ const ConversationRow = memo(function ConversationRow({
 /** 一覧に出す最後のメッセージ。写真・動画は種類を出す */
 function lastText(m: DmMessage) {
   const mime = m.file?.mime ?? m.local?.mime;
-  if (mime) return mime.startsWith("image/") ? "📷 写真" : mime.startsWith("video/") ? "🎬 動画" : "📎 ファイル";
+  // 英語の画面では、グループの知らせ・投票の日本語の本文（ほかのアプリ向けの文）を出さない（日本語の画面はいままでどおり本文）
+  if (isEnglish() && isSystem(m)) return t("グループの知らせ");
+  if (isEnglish() && m.x?.poll) return `📊 ${m.x.poll.question}`;
+  if (mime) return mime.startsWith("image/") ? t("📷 写真") : mime.startsWith("video/") ? t("🎬 動画") : t("📎 ファイル");
   return preview(m.content);
 }
 
 function preview(content: string) {
   const code = content.trim().match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
-  if (code) return stampByShortcode(code) ? `のろしスタンプ「${stampByShortcode(code)!.label}」` : "スタンプ";
+  if (code) return stampByShortcode(code) ? t("のろしスタンプ「{name}」", { name: t(stampByShortcode(code)!.label) }) : t("スタンプ");
   return readableRefs(content);
 }
 
@@ -254,7 +258,7 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name} にメッセージ`}
+      accessibilityLabel={t("{name} にメッセージ", { name })}
       onPress={() => router.push(`/dm/${pubkey}`)}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       className="flex-row items-center gap-[10px] py-[6px]"
@@ -375,7 +379,7 @@ export default function DmListScreen() {
         router.push(`/dm/${candidates[0].pubkey}`);
         return;
       }
-      setError("宛先が見つかりませんでした（名前・npub・name@domain で探せます）");
+      setError(t("宛先が見つかりませんでした（名前・npub・name@domain で探せます）"));
       return;
     }
     setComposing(false);
@@ -386,13 +390,13 @@ export default function DmListScreen() {
   return (
     <View className="flex-1">
       <Window
-        title="メッセージ"
+        title={t("メッセージ")}
         right={
           canSign ? (
             <View className="flex-row items-center gap-[2px]">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="スター付きのメッセージ"
+              accessibilityLabel={t("スター付きのメッセージ")}
               hitSlop={8}
               onPress={() => router.push("/dm-starred")}
               className="h-[36px] w-[36px] items-center justify-center rounded-full"
@@ -401,7 +405,7 @@ export default function DmListScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="新しいメッセージ"
+              accessibilityLabel={t("新しいメッセージ")}
               accessibilityState={{ expanded: composing }}
               hitSlop={8}
               onPress={() => setComposing((v) => !v)}
@@ -417,25 +421,25 @@ export default function DmListScreen() {
           <Icon name="lock" size={13} tone="sub" />
           <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
             {canSign
-              ? `暗号化されています。本文はこの端末の中でだけ読めます${state.pending > 0 ? `（読み込み中 ${state.pending}件）` : ""}`
-              : "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます"}
+              ? t("暗号化されています。本文はこの端末の中でだけ読めます") + (state.pending > 0 ? t("（読み込み中 {n}件）", { n: state.pending }) : "")
+              : t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")}
           </Txt>
         </View>
         {canSign && state.failed > 0 ? (
           <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
             <Txt className="flex-1 text-[12.5px] leading-[18px]">
-              {state.failed}件のメッセージを読めませんでした。署名アプリ（{signerAppName} など）を開いてから、もう一度お試しください
+              {t("{n}件のメッセージを読めませんでした。署名アプリ（{app} など）を開いてから、もう一度お試しください", { n: state.failed, app: signerAppName })}
             </Txt>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="読めなかったメッセージをもう一度読む"
+              accessibilityLabel={t("読めなかったメッセージをもう一度読む")}
               onPress={retryDms}
               hitSlop={6}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
               className="rounded-full bg-accent px-[12px] py-[6px]"
             >
               <Txt tone="panel" className="text-[12.5px] font-bold">
-                もう一度読む
+                {t("もう一度読む")}
               </Txt>
             </Pressable>
           </View>
@@ -446,8 +450,8 @@ export default function DmListScreen() {
             <TextField
               value={target}
               onChangeText={setTarget}
-              placeholder="名前 / npub1… / name@domain"
-              accessibilityLabel="送り先（名前・npub・NIP-05）"
+              placeholder={t("名前 / npub1… / name@domain")}
+              accessibilityLabel={t("送り先（名前・npub・NIP-05）")}
               returnKeyType="go"
               onSubmitEditing={openNew}
               autoFocus
@@ -457,7 +461,7 @@ export default function DmListScreen() {
             ))}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="グループを作る"
+              accessibilityLabel={t("グループを作る")}
               onPress={() => {
                 setComposing(false);
                 router.push("/dm/new-group");
@@ -469,15 +473,15 @@ export default function DmListScreen() {
                 <Icon name="users" size={15} tone="accent" />
               </View>
               <Txt tone="accent" className="text-[14px] font-bold">
-                グループを作る
+                {t("グループを作る")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                暗号化したまま数人で話す
+                {t("暗号化したまま数人で話す")}
               </Txt>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Marmot のグループを開く"
+              accessibilityLabel={t("Marmot のグループを開く")}
               onPress={() => {
                 setComposing(false);
                 router.push("/marmot");
@@ -489,10 +493,10 @@ export default function DmListScreen() {
                 <Icon name="shield" size={15} tone="accent" />
               </View>
               <Txt tone="accent" className="text-[14px] font-bold">
-                Marmot のグループ
+                {t("Marmot のグループ")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                MLS で暗号化（相手も対応アプリが要る）
+                {t("MLS で暗号化（相手も対応アプリが要る）")}
               </Txt>
             </Pressable>
             {error ? (
@@ -507,8 +511,8 @@ export default function DmListScreen() {
             <TextField
               value={search}
               onChangeText={setSearch}
-              placeholder="検索（名前・メッセージ）"
-              accessibilityLabel="会話を探す"
+              placeholder={t("検索（名前・メッセージ）")}
+              accessibilityLabel={t("会話を探す")}
               returnKeyType="search"
             />
           </View>
@@ -517,8 +521,8 @@ export default function DmListScreen() {
           <View className="flex-row gap-[8px] px-[16px] pb-[10px]" accessibilityRole="tablist">
             {(
               [
-                { id: "main", label: "メッセージ" },
-                { id: "requests", label: `リクエスト ${requests.length}` },
+                { id: "main", label: t("メッセージ") },
+                { id: "requests", label: t("リクエスト {n}", { n: requests.length }) },
               ] as const
             ).map((b) => {
               const on = box === b.id;
@@ -527,7 +531,7 @@ export default function DmListScreen() {
                   key={b.id}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={b.id === "requests" ? `知らない人からのリクエスト ${requests.length} 件` : "メッセージ"}
+                  accessibilityLabel={b.id === "requests" ? t("知らない人からのリクエスト {n} 件", { n: requests.length }) : t("メッセージ")}
                   onPress={() => {
                     feedback.tap();
                     setBox(b.id);
@@ -546,7 +550,7 @@ export default function DmListScreen() {
           <View className="mx-[16px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]">
             <Icon name="shield" size={15} tone="accent" />
             <Txt className="flex-1 text-[12px] leading-[17px]">
-              フォローのフォローより遠い人からの DM です。開いても相手には伝わりません。返信すると、ふつうのメッセージに移ります
+              {t("フォローのフォローより遠い人からの DM です。開いても相手には伝わりません。返信すると、ふつうのメッセージに移ります")}
             </Txt>
           </View>
         ) : null}
@@ -588,14 +592,14 @@ export default function DmListScreen() {
                     relayCount === 0 ? (
                       <NoRelayState />
                     ) : search.trim() ? (
-                      <EmptyState title="見つかりませんでした" body="名前か、最後のメッセージの言葉で探せます" />
+                      <EmptyState title={t("見つかりませんでした")} body={t("名前か、最後のメッセージの言葉で探せます")} />
                     ) : box === "requests" ? (
-                      <EmptyState title="リクエストはありません" body="知らない人からの DM は、ここに分けて置きます" />
+                      <EmptyState title={t("リクエストはありません")} body={t("知らない人からの DM は、ここに分けて置きます")} />
                     ) : (
                       <EmptyState
-                        title="メッセージはまだありません"
-                        body="相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません"
-                        action={composing ? undefined : { label: "メッセージを書く", icon: "edit", onPress: () => setComposing(true) }}
+                        title={t("メッセージはまだありません")}
+                        body={t("相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません")}
+                        action={composing ? undefined : { label: t("メッセージを書く"), icon: "edit", onPress: () => setComposing(true) }}
                       />
                     )
                   ) : (
@@ -603,9 +607,9 @@ export default function DmListScreen() {
                   )
                 ) : (
                   <EmptyState
-                    title="DM は署名方式でログインすると使えます"
-                    body="読み取り専用のログインでは、暗号化されたメッセージを読み書きできません"
-                    action={{ label: "アカウントを追加", icon: "user-plus", onPress: () => router.push("/account-add") }}
+                    title={t("DM は署名方式でログインすると使えます")}
+                    body={t("読み取り専用のログインでは、暗号化されたメッセージを読み書きできません")}
+                    action={{ label: t("アカウントを追加"), icon: "user-plus", onPress: () => router.push("/account-add") }}
                   />
                 )
               }
