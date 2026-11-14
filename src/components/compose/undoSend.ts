@@ -15,6 +15,7 @@ import { hideEvent } from "@/nostr/hidden";
 import { ndk } from "@/nostr/ndk";
 import { dismissToast, toast, updateToast } from "../overlay/Toast";
 import type { MediaSlot } from "./Attachments";
+import { t } from "@/i18n";
 
 /** 押してから上げるまで待つ時間（送信の取り消しがオンのとき） */
 export const UNDO_MS = 5000;
@@ -86,7 +87,7 @@ async function gather(job: Job, post: BackgroundPost): Promise<UploadedMedia[]> 
   const total = post.media.length;
   let ready = post.media.filter((s) => s.ready).length;
   const progress = () => {
-    if (!job.cancelled && ready < total) updateToast(job.toastId, `写真を置いています（${ready}/${total}）…`);
+    if (!job.cancelled && ready < total) updateToast(job.toastId, t("写真を置いています（{ready}/{total}）…", { ready, total }));
   };
   progress();
   const media = await Promise.all(
@@ -126,7 +127,7 @@ function cancel(job: Job, post: BackgroundPost) {
   job.wake?.();
   // 先に出しておいた自分の投稿を、一覧から消す（リレーには上げていない）
   if (job.event) hideEvent(job.event.id);
-  toast("取り消しました。下書きに残しています", "ok", { action: { label: "開く", onPress: () => openDraft(post.reopen) }, ms: 6000 });
+  toast(t("取り消しました。下書きに残しています"), "ok", { action: { label: t("開く"), onPress: () => openDraft(post.reopen) }, ms: 6000 });
 }
 
 /** 失敗したあと「もう一度」で送り直すときの添付：置けたものはそのまま、置けなかったものは置き直す */
@@ -153,7 +154,7 @@ export function sendInBackground(post: BackgroundPost): void {
   watchBackground();
   job.toastId = toast(post.waiting, "ok", {
     ms: WORKING_TOAST_MS,
-    action: post.undo ? { label: "取り消す", onPress: () => cancel(job, post) } : undefined,
+    action: post.undo ? { label: t("取り消す"), onPress: () => cancel(job, post) } : undefined,
   });
   // 置けた写真（失敗したときに、置けたものは置き直さない）
   const placed: (UploadedMedia | undefined)[] = post.media.map((s) => s.ready);
@@ -193,8 +194,8 @@ export function sendInBackground(post: BackgroundPost): void {
       if (job.event) hideEvent(job.event.id);
       feedback.error();
       const why = e instanceof Error ? e.message : String(e);
-      toast(`${why}（下書きにも残しています）`, "error", {
-        action: { label: "もう一度", onPress: () => sendInBackground({ ...post, media: retrySlots(post.media, placed), pressedAt: Date.now(), undo: false }) },
+      toast(t("{why}（下書きにも残しています）", { why }), "error", {
+        action: { label: t("もう一度"), onPress: () => sendInBackground({ ...post, media: retrySlots(post.media, placed), pressedAt: Date.now(), undo: false }) },
         ms: 12_000,
       });
     }

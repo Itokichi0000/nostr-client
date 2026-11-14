@@ -19,12 +19,13 @@ import { desktop } from "@/lib/desktop";
 import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { cancelScheduled, rescheduleItem, sendScheduledNow, useSchedule, type ScheduledItem } from "@/nostr/schedule";
+import { t } from "@/i18n";
 
 function DmTarget({ conv }: { conv: string }) {
   const name = useConversationName(conv);
   return (
     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-      宛先：{name}
+      {t("宛先：{name}", { name })}
     </Txt>
   );
 }
@@ -33,7 +34,7 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
   const profiles = useUserProfilesStore((s) => s.profiles);
   const capsule = item.kind === "dm" && item.capsule;
   const icon: IconName = capsule ? "envelope" : item.kind === "dm" ? "mail" : "flame";
-  const kindLabel = capsule ? "タイムカプセル" : item.kind === "dm" ? "DM" : item.events.length > 1 ? `連投 ${item.events.length} つ` : "投稿";
+  const kindLabel = capsule ? t("タイムカプセル") : item.kind === "dm" ? "DM" : item.events.length > 1 ? t("連投 {n} つ", { n: item.events.length }) : t("投稿");
   const late = item.at < now;
 
   const menu = () =>
@@ -41,35 +42,35 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
       title: kindLabel,
       items: [
         {
-          label: "いま送る",
+          label: t("いま送る"),
           icon: "send",
           tone: "accent",
           onPress: () =>
             void sendScheduledNow(item.id).then(() => {
               const left = useSchedule.getState().items.find((i) => i.id === item.id);
               if (left?.error) toast(left.error, "error");
-              else toast("送りました");
+              else toast(t("送りました"));
             }),
         },
         {
-          label: "時刻を変える",
+          label: t("時刻を変える"),
           icon: "clock",
           onPress: () =>
             chooseSendTime({ capsule, initial: Math.max(item.at, now + 3600) }, (at) =>
               void rescheduleItem(item.id, at)
-                .then(() => toast(`${formatSendTime(at)} に変えました`))
+                .then(() => toast(t("{time} に変えました", { time: formatSendTime(at) })))
                 .catch((e) => toast(e instanceof Error ? e.message : String(e), "error")),
             ),
         },
-        ...(item.kind === "dm" ? [{ label: "会話を開く", icon: "mail" as const, onPress: () => router.push(`/dm/${item.prepared.message.peer}`) }] : []),
+        ...(item.kind === "dm" ? [{ label: t("会話を開く"), icon: "mail" as const, onPress: () => router.push(`/dm/${item.prepared.message.peer}`) }] : []),
         {
-          label: "取り消す",
+          label: t("取り消す"),
           icon: "trash",
           tone: "hot",
           onPress: () =>
-            Alert.alert("この予約を取り消しますか？", "署名した中身はこの端末から消え、送られません。", [
-              { text: "やめる", style: "cancel" },
-              { text: "取り消す", style: "destructive", onPress: () => cancelScheduled(item.id) },
+            Alert.alert(t("この予約を取り消しますか？"), t("署名した中身はこの端末から消え、送られません。"), [
+              { text: t("やめる"), style: "cancel" },
+              { text: t("取り消す"), style: "destructive", onPress: () => cancelScheduled(item.id) },
             ]),
         },
       ],
@@ -79,7 +80,7 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${kindLabel}、${formatSendTime(item.at)}。${item.preview}`}
-      accessibilityHint="押すと、いま送る・時刻を変える・取り消すを選べます"
+      accessibilityHint={t("押すと、いま送る・時刻を変える・取り消すを選べます")}
       onPress={menu}
       className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1, boxShadow: "0 2px 10px rgba(40,20,60,0.06)" })}
@@ -93,7 +94,7 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
             {kindLabel}
           </Txt>
           <Txt tone={item.status === "failed" ? "hot" : late ? "hot" : "accent"} className="text-[12px] font-bold">
-            {item.status === "sending" ? "送っています…" : item.status === "failed" ? "送れませんでした" : late ? "送るのを待っています" : untilText(item.at, now * 1000)}
+            {item.status === "sending" ? t("送っています…") : item.status === "failed" ? t("送れませんでした") : late ? t("送るのを待っています") : untilText(item.at, now * 1000)}
           </Txt>
         </View>
         <Txt tone="sub" className="text-[12px]">
@@ -102,7 +103,7 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
         </Txt>
         {item.kind === "dm" ? <DmTarget conv={item.prepared.message.peer} /> : null}
         <Txt className="text-[14px] leading-[20px]" numberOfLines={3}>
-          {capsule ? "（封をしています。届くまで相手には見えません）\n" : ""}
+          {capsule ? t("（封をしています。届くまで相手には見えません）\n") : ""}
           {item.preview}
         </Txt>
         {item.error ? (
@@ -121,18 +122,18 @@ export default function ScheduledScreen() {
   const sorted = useMemo(() => [...items].sort((a, b) => a.at - b.at), [items]);
   return (
     <ScreenFrame>
-      <Window title="予約送信" onClose={goBack}>
+      <Window title={t("予約送信")} onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}>
           <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="clock" size={14} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">
               {desktop()
-                ? "予約は署名を済ませてこの Mac に置いてあります。Noroshi を閉じても裏で動き続け、時刻が来たら送ります（終了すると、次に開いたときに送ります）"
-                : "予約は署名を済ませてこの端末に置いてあります。時刻が来たとき Noroshi を開いていれば送ります。閉じていたら、次に開いたときに送ります"}
+                ? t("予約は署名を済ませてこの Mac に置いてあります。Noroshi を閉じても裏で動き続け、時刻が来たら送ります（終了すると、次に開いたときに送ります）")
+                : t("予約は署名を済ませてこの端末に置いてあります。時刻が来たとき Noroshi を開いていれば送ります。閉じていたら、次に開いたときに送ります")}
             </Txt>
           </View>
           {sorted.length === 0 ? (
-            <EmptyState title="予約はありません" body="投稿画面の時計のボタンや、DM の時計のボタンから予約できます" />
+            <EmptyState title={t("予約はありません")} body={t("投稿画面の時計のボタンや、DM の時計のボタンから予約できます")} />
           ) : (
             sorted.map((item) => <ItemRow key={item.id} item={item} now={now} />)
           )}

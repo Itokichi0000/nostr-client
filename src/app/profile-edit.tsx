@@ -45,6 +45,7 @@ import { verified } from "@/nostr/sigQueue";
 import { signAndPublishReplaceable } from "@/nostr/signers";
 import { zapProviderPubkey } from "@/nostr/wallet";
 import { ACCENTS, type AccentId } from "@/theme/themes";
+import { isEnglish, t } from "@/i18n";
 
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -75,12 +76,12 @@ const LN_FORM = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 function useNip05Status(me: string, value: string): FieldStatus | null {
   const v = useSettled(value.trim());
   const ok = useNip05(me, v && NIP05_FORM.test(v) ? v : undefined);
-  if (!value.trim()) return { tone: "sub", text: "名前@ドメイン の形。確かめられると、名前の下に ✓ つきで出ます" };
-  if (!NIP05_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: "名前@ドメイン の形で入れてください（例：name@example.com）" };
-  if (v !== value.trim() || ok === undefined) return { tone: "sub", text: "確かめています…" };
-  if (ok) return { tone: "accent", icon: "check", text: "確かめられました。あなたの公開鍵と結びついています" };
-  if (ok === false) return { tone: "hot", icon: "close", text: "このアドレスに登録された公開鍵が、あなたのものと違います（ほかの人には ✓ なしで出ます）" };
-  return { tone: "sub", text: "確かめられませんでした（サーバーに届かないか、まだ登録されていません）" };
+  if (!value.trim()) return { tone: "sub", text: t("名前@ドメイン の形。確かめられると、名前の下に ✓ つきで出ます") };
+  if (!NIP05_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: t("名前@ドメイン の形で入れてください（例：name@example.com）") };
+  if (v !== value.trim() || ok === undefined) return { tone: "sub", text: t("確かめています…") };
+  if (ok) return { tone: "accent", icon: "check", text: t("確かめられました。あなたの公開鍵と結びついています") };
+  if (ok === false) return { tone: "hot", icon: "close", text: t("このアドレスに登録された公開鍵が、あなたのものと違います（ほかの人には ✓ なしで出ます）") };
+  return { tone: "sub", text: t("確かめられませんでした（サーバーに届かないか、まだ登録されていません）") };
 }
 
 /** ライトニングアドレス：Zap（NIP-57）を受け取れるか */
@@ -95,12 +96,12 @@ function useLightningStatus(value: string): FieldStatus | null {
       alive = false;
     };
   }, [v]);
-  if (!value.trim()) return { tone: "sub", text: "Zap を受け取るアドレス（例：name@walletofsatoshi.com）" };
-  if (!LN_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: "名前@ドメイン の形で入れてください" };
-  if (v !== value.trim() || st?.for !== v) return { tone: "sub", text: "確かめています…" };
-  if (typeof st.result === "string") return { tone: "accent", icon: "zap", text: "Zap を受け取れます" };
-  if (st.result === null) return { tone: "hot", icon: "close", text: "見つからないか、Zap（NIP-57）に対応していません。ふつうの送金だけ届くことがあります" };
-  return { tone: "sub", text: "確かめられませんでした（ウォレットのサーバーに届きません）" };
+  if (!value.trim()) return { tone: "sub", text: t("Zap を受け取るアドレス（例：name@walletofsatoshi.com）") };
+  if (!LN_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: t("名前@ドメイン の形で入れてください") };
+  if (v !== value.trim() || st?.for !== v) return { tone: "sub", text: t("確かめています…") };
+  if (typeof st.result === "string") return { tone: "accent", icon: "zap", text: t("Zap を受け取れます") };
+  if (st.result === null) return { tone: "hot", icon: "close", text: t("見つからないか、Zap（NIP-57）に対応していません。ふつうの送金だけ届くことがあります") };
+  return { tone: "sub", text: t("確かめられませんでした（ウォレットのサーバーに届きません）") };
 }
 
 /** Web サイト：http(s):// がなければ https:// を付ける */
@@ -243,9 +244,9 @@ export default function ProfileEditScreen() {
   /** 変えたまま閉じようとしたら確かめる */
   const close = () => {
     if (!dirty || busy) return goBack();
-    Alert.alert("変更を保存していません", "このまま閉じると、入力した内容は消えます。", [
-      { text: "やめる", style: "cancel" },
-      { text: "閉じる", style: "destructive", onPress: goBack },
+    Alert.alert(t("変更を保存していません"), t("このまま閉じると、入力した内容は消えます。"), [
+      { text: t("やめる"), style: "cancel" },
+      { text: t("閉じる"), style: "destructive", onPress: goBack },
     ]);
   };
 
@@ -268,13 +269,12 @@ export default function ProfileEditScreen() {
     }
   };
   const imageMenu = (key: "picture" | "banner") => {
-    const what = key === "picture" ? "アイコン" : "バナー";
     openSheet({
-      title: what,
+      title: key === "picture" ? t("アイコン") : t("バナー"),
       items: [
-        { label: "写真を選ぶ", icon: "image-plus", hint: key === "picture" ? "正方形に切り取ります" : "横長（3:1）に切り取ります", onPress: () => void upload(key) },
+        { label: t("写真を選ぶ"), icon: "image-plus", hint: key === "picture" ? t("正方形に切り取ります") : t("横長（3:1）に切り取ります"), onPress: () => void upload(key) },
         {
-          label: "画像の URL を入れる",
+          label: t("画像の URL を入れる"),
           icon: "link",
           onPress: () => {
             setShowUrls(true);
@@ -284,7 +284,7 @@ export default function ProfileEditScreen() {
             }, 250);
           },
         },
-        ...(val(key) ? [{ label: `${what}を外す`, icon: "trash" as const, tone: "hot" as const, onPress: () => set(key, "") }] : []),
+        ...(val(key) ? [{ label: key === "picture" ? t("アイコンを外す") : t("バナーを外す"), icon: "trash" as const, tone: "hot" as const, onPress: () => set(key, "") }] : []),
       ],
     });
   };
@@ -294,9 +294,9 @@ export default function ProfileEditScreen() {
     const out: string[] = [];
     for (const k of ["picture", "banner"] as const) {
       const v = val(k).trim();
-      if (v && !isMediaUrl(v)) out.push(`${k === "picture" ? "アイコン" : "バナー"}の画像の URL は https:// から始めてください`);
+      if (v && !isMediaUrl(v)) out.push(k === "picture" ? t("アイコンの画像の URL は https:// から始めてください") : t("バナーの画像の URL は https:// から始めてください"));
     }
-    if (bdayError) out.push("誕生日は、月と日をそろえて入れてください（年はなくてもかまいません）");
+    if (bdayError) out.push(t("誕生日は、月と日をそろえて入れてください（年はなくてもかまいません）"));
     return out;
   };
 
@@ -337,7 +337,7 @@ export default function ProfileEditScreen() {
         setBadgeNonce((n) => n + 1);
       }
       feedback.sent();
-      toast("プロフィールを保存しました");
+      toast(t("プロフィールを保存しました"));
       goBack();
     } catch (e) {
       feedback.error();
@@ -357,17 +357,17 @@ export default function ProfileEditScreen() {
     }
     if (profileChanged && found === false) {
       Alert.alert(
-        "プロフィールが見つかりません",
-        "リレーから今のプロフィールを読めませんでした。このまま保存すると、ここに入力した内容だけのプロフィールになります。",
+        t("プロフィールが見つかりません"),
+        t("リレーから今のプロフィールを読めませんでした。このまま保存すると、ここに入力した内容だけのプロフィールになります。"),
         [
-          { text: "やめる", style: "cancel" },
-          { text: "保存する", onPress: publish },
+          { text: t("やめる"), style: "cancel" },
+          { text: t("保存する"), onPress: publish },
         ],
       );
     } else void publish();
   };
 
-  const saveLabel = busy ? "保存しています…" : "保存";
+
 
   return (
     <ScreenFrame>
@@ -375,19 +375,19 @@ export default function ProfileEditScreen() {
       <Stack.Screen options={{ gestureEnabled: !dirty || busy }} />
       <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
         <Window
-          title="プロフィールを編集"
+          title={t("プロフィールを編集")}
           onClose={close}
           right={
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="保存"
+              accessibilityLabel={t("保存")}
               accessibilityState={{ disabled: !dirty || busy }}
               disabled={!dirty || busy || uploading !== null}
               onPress={save}
               className={`h-[34px] items-center justify-center rounded-full px-[14px] ${dirty ? "bg-accent" : "bg-chip"}`}
             >
               <Txt tone={dirty ? "panel" : "sub"} className="text-[13px] font-bold">
-                {busy ? "…" : "保存"}
+                {busy ? "…" : t("保存")}
               </Txt>
             </Pressable>
           }
@@ -400,22 +400,22 @@ export default function ProfileEditScreen() {
               <View className="flex-row gap-[4px] self-center rounded-full bg-chip p-[3px]" style={{ marginVertical: 10 }}>
                 {(
                   [
-                    { id: "edit", label: "編集", icon: "pencil" },
-                    { id: "preview", label: "見え方", icon: "eye" },
+                    { id: "edit", label: t("編集"), icon: "pencil" },
+                    { id: "preview", label: t("見え方"), icon: "eye" },
                   ] as const
-                ).map((t) => (
+                ).map((tab) => (
                   <Pressable
-                    key={t.id}
+                    key={tab.id}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected: mode === t.id }}
-                    aria-selected={mode === t.id}
-                    accessibilityLabel={t.label}
-                    onPress={() => setMode(t.id)}
-                    className={`flex-row items-center gap-[5px] rounded-full px-[16px] py-[7px] ${mode === t.id ? "bg-panel" : ""}`}
+                    accessibilityState={{ selected: mode === tab.id }}
+                    aria-selected={mode === tab.id}
+                    accessibilityLabel={tab.label}
+                    onPress={() => setMode(tab.id)}
+                    className={`flex-row items-center gap-[5px] rounded-full px-[16px] py-[7px] ${mode === tab.id ? "bg-panel" : ""}`}
                   >
-                    <Icon name={t.icon} size={14} tone={mode === t.id ? "accent" : "sub"} />
-                    <Txt tone={mode === t.id ? "accent" : "sub"} className="text-[13px] font-bold">
-                      {t.label}
+                    <Icon name={tab.icon} size={14} tone={mode === tab.id ? "accent" : "sub"} />
+                    <Txt tone={mode === tab.id ? "accent" : "sub"} className="text-[13px] font-bold">
+                      {tab.label}
                     </Txt>
                   </Pressable>
                 ))}
@@ -438,41 +438,41 @@ export default function ProfileEditScreen() {
                   <View className="mx-[12px] mb-[12px] overflow-hidden rounded-[18px] border border-line bg-panel pb-[12px]">
                     <EditHeader pubkey={me} picture={val("picture")} banner={val("banner")} busy={uploading} onAvatar={() => imageMenu("picture")} onBanner={() => imageMenu("banner")} />
                     <Txt tone="sub" className="px-[16px] pt-[8px] text-[12px] leading-[18px]">
-                      アイコン・バナーを押すと、写真を選べます（上げ先は設定の画像サーバー）
+                      {t("アイコン・バナーを押すと、写真を選べます（上げ先は設定の画像サーバー）")}
                     </Txt>
                   </View>
 
-                  <Card title="基本" icon="user">
-                    <Field label="表示名" value={val("display_name")} onChange={(t) => set("display_name", t)} initial={initial.display_name} count={48} placeholder="のろし" autoCapitalize="none" />
+                  <Card title={t("基本")} icon="user">
+                    <Field label={t("表示名")} value={val("display_name")} onChange={(v) => set("display_name", v)} initial={initial.display_name} count={48} placeholder={isEnglish() ? "Noroshi" : "のろし" /* i18n-ignore（例の名前） */} autoCapitalize="none" />
                     <Field
-                      label="ユーザー名"
+                      label={t("ユーザー名")}
                       value={val("name")}
                       onChange={(t) => set("name", t)}
                       initial={initial.name}
                       placeholder="noroshi"
-                      status={/\s/.test(val("name").trim()) ? { tone: "hot", text: "空白を入れないことをおすすめします（@ のうしろに出すクライアントがあります）" } : null}
-                      hint="英数字の短い名前。表示名がないときに使われます"
+                      status={/\s/.test(val("name").trim()) ? { tone: "hot", text: t("空白を入れないことをおすすめします（@ のうしろに出すクライアントがあります）") } : null}
+                      hint={t("英数字の短い名前。表示名がないときに使われます")}
                     />
-                    <Field label="自己紹介" value={val("about")} onChange={(t) => set("about", t)} initial={initial.about} count={300} multiline placeholder="好きなこと・やっていること・リンクなど" hint="改行・リンク・#タグ・絵文字がそのまま出ます（「見え方」で確かめられます）" />
+                    <Field label={t("自己紹介")} value={val("about")} onChange={(v) => set("about", v)} initial={initial.about} count={300} multiline placeholder={t("好きなこと・やっていること・リンクなど")} hint={t("改行・リンク・#タグ・絵文字がそのまま出ます（「見え方」で確かめられます）")} />
                   </Card>
 
-                  <Card title="リンク" icon="link">
+                  <Card title={t("リンク")} icon="link">
                     <Field
-                      label="Web サイト"
+                      label={t("Web サイト")}
                       value={val("website")}
                       onChange={(t) => set("website", t)}
                       initial={initial.website}
                       placeholder="example.com"
                       keyboardType="url"
                       onBlur={() => val("website").trim() && set("website", withScheme(val("website")))}
-                      hint="https:// は付けなくてもかまいません"
+                      hint={t("https:// は付けなくてもかまいません")}
                     />
                   </Card>
 
-                  <Card title="確認と支払い" icon="check">
+                  <Card title={t("確認と支払い")} icon="check">
                     <Field label="NIP-05" value={val("nip05")} onChange={(t) => set("nip05", t)} initial={initial.nip05} placeholder="name@example.com" keyboardType="email-address" status={nip05Status} />
                     <Field
-                      label="ライトニングアドレス"
+                      label={t("ライトニングアドレス")}
                       value={val("lud16")}
                       onChange={(t) => set("lud16", t)}
                       initial={initial.lud16}
@@ -482,38 +482,38 @@ export default function ProfileEditScreen() {
                     />
                   </Card>
 
-                  <Card title="そのほか" icon="sliders">
+                  <Card title={t("そのほか")} icon="sliders">
                     <View className="gap-[6px]">
                       <View className="flex-row items-center">
-                        <Txt className="flex-1 text-[13px] font-bold">誕生日</Txt>
+                        <Txt className="flex-1 text-[13px] font-bold">{t("誕生日")}</Txt>
                         {bdayFilled ? (
-                          <Pressable accessibilityRole="button" accessibilityLabel="誕生日を消す" hitSlop={6} onPress={() => setBday({ month: "", day: "", year: "" })}>
+                          <Pressable accessibilityRole="button" accessibilityLabel={t("誕生日を消す")} hitSlop={6} onPress={() => setBday({ month: "", day: "", year: "" })}>
                             <Txt tone="accent" className="text-[12px] font-bold">
-                              消す
+                              {t("消す")}
                             </Txt>
                           </Pressable>
                         ) : null}
                       </View>
                       <View className="flex-row items-center gap-[6px]">
                         <View style={{ width: 70 }}>
-                          <TextField value={bday.month} onChangeText={(t) => setBday((b) => ({ ...b, month: t.replace(/\D/g, "").slice(0, 2) }))} placeholder="月" keyboardType="number-pad" accessibilityLabel="誕生日の月" />
+                          <TextField value={bday.month} onChangeText={(v) => setBday((b) => ({ ...b, month: v.replace(/\D/g, "").slice(0, 2) }))} placeholder={isEnglish() ? "MM" : "月" /* i18n-ignore（「月」「日」はほかの画面では別の訳になる） */} keyboardType="number-pad" accessibilityLabel={t("誕生日の月")} />
                         </View>
-                        <Txt tone="sub">月</Txt>
+                        {isEnglish() ? null : <Txt tone="sub">月</Txt> /* i18n-ignore（英語では入力欄の文字だけで伝える） */}
                         <View style={{ width: 70 }}>
-                          <TextField value={bday.day} onChangeText={(t) => setBday((b) => ({ ...b, day: t.replace(/\D/g, "").slice(0, 2) }))} placeholder="日" keyboardType="number-pad" accessibilityLabel="誕生日の日" />
+                          <TextField value={bday.day} onChangeText={(v) => setBday((b) => ({ ...b, day: v.replace(/\D/g, "").slice(0, 2) }))} placeholder={isEnglish() ? "DD" : "日" /* i18n-ignore */} keyboardType="number-pad" accessibilityLabel={t("誕生日の日")} />
                         </View>
-                        <Txt tone="sub">日</Txt>
+                        {isEnglish() ? null : <Txt tone="sub">日</Txt> /* i18n-ignore（英語では入力欄の文字だけで伝える） */}
                         <View style={{ width: 92 }}>
-                          <TextField value={bday.year} onChangeText={(t) => setBday((b) => ({ ...b, year: t.replace(/\D/g, "").slice(0, 4) }))} placeholder="年（任意）" keyboardType="number-pad" accessibilityLabel="誕生日の年" />
+                          <TextField value={bday.year} onChangeText={(v) => setBday((b) => ({ ...b, year: v.replace(/\D/g, "").slice(0, 4) }))} placeholder={t("年（任意）")} keyboardType="number-pad" accessibilityLabel={t("誕生日の年")} />
                         </View>
                       </View>
                       <Txt tone={bdayError ? "hot" : "sub"} className="text-[12px] leading-[17px]">
-                        {bdayError ? "月と日をそろえて入れてください（年はなくてもかまいません）" : "当日はプロフィールに「今日が誕生日 🎉」と出ます。年は入れなくても大丈夫です"}
+                        {bdayError ? t("月と日をそろえて入れてください（年はなくてもかまいません）") : t("当日はプロフィールに「今日が誕生日 🎉」と出ます。年は入れなくても大丈夫です")}
                       </Txt>
                     </View>
                     <Pressable
                       accessibilityRole="switch"
-                      accessibilityLabel="ボットのアカウント"
+                      accessibilityLabel={t("ボットのアカウント")}
                       accessibilityState={{ checked: bot }}
                       onPress={() => {
                         feedback.tap();
@@ -522,21 +522,21 @@ export default function ProfileEditScreen() {
                       className="flex-row items-center gap-[12px]"
                     >
                       <View className="flex-1 gap-[2px]">
-                        <Txt className="text-[13px] font-bold">ボットのアカウント</Txt>
+                        <Txt className="text-[13px] font-bold">{t("ボットのアカウント")}</Txt>
                         <Txt tone="sub" className="text-[12px] leading-[17px]">
-                          自動で投稿するアカウントなら、名前の横に「ボット」と出します
+                          {t("自動で投稿するアカウントなら、名前の横に「ボット」と出します")}
                         </Txt>
                       </View>
                       <SwitchFace on={bot} />
                     </Pressable>
                   </Card>
 
-                  <Card title="名刺の色" icon="sliders">
+                  <Card title={t("名刺の色")} icon="sliders">
                     <Txt tone="sub" className="text-[12px] leading-[18px]">
-                      プロフィールの名刺（ボタン・輪・QR コード）をこの色で塗ります。Noroshi で見た人に伝わります（ほかのアプリでは変わりません）
+                      {t("プロフィールの名刺（ボタン・輪・QR コード）をこの色で塗ります。Noroshi で見た人に伝わります（ほかのアプリでは変わりません）")}
                     </Txt>
                     <View className="flex-row flex-wrap gap-[10px]">
-                      {[{ id: null, label: "なし", light: null }, ...ACCENTS].map((a) => {
+                      {[{ id: null, label: t("なし"), light: null }, ...ACCENTS].map((a) => {
                         const on = cardColor === a.id;
                         return (
                           <Pressable
@@ -544,7 +544,7 @@ export default function ProfileEditScreen() {
                             accessibilityRole="radio"
                             accessibilityState={{ checked: on }}
                             aria-checked={on}
-                            accessibilityLabel={`名刺の色：${a.label}`}
+                            accessibilityLabel={t("名刺の色：{color}", { color: t(a.label) })}
                             onPress={() => {
                               feedback.tap();
                               setCardColor(a.id);
@@ -558,7 +558,7 @@ export default function ProfileEditScreen() {
                               {on ? <Icon name="check" size={18} tone={a.light ? "panel" : "fg"} weight={3} /> : null}
                             </View>
                             <Txt tone={on ? "fg" : "sub"} className="text-[11px] font-bold">
-                              {a.label}
+                              {t(a.label)}
                             </Txt>
                           </Pressable>
                         );
@@ -566,26 +566,26 @@ export default function ProfileEditScreen() {
                     </View>
                   </Card>
 
-                  <Card title="プロフィールの形" icon="user">
+                  <Card title={t("プロフィールの形")} icon="user">
                     <Txt tone="sub" className="text-[12px] leading-[18px]">
-                      あなたのプロフィールを、Noroshi で見た人にこの形で見せます（見る人が自分の形に決めているときは、そちら）。「見え方」で確かめられます
+                      {t("あなたのプロフィールを、Noroshi で見た人にこの形で見せます（見る人が自分の形に決めているときは、そちら）。「見え方」で確かめられます")}
                     </Txt>
-                    <LayoutPicker<ProfileLayoutId> label="プロフィールの形" value={layout ?? DEFAULT_PROFILE_LAYOUT} onChange={setLayout} />
+                    <LayoutPicker<ProfileLayoutId> label={t("プロフィールの形")} value={layout ?? DEFAULT_PROFILE_LAYOUT} onChange={setLayout} />
                   </Card>
 
-                  <Card title="GitHub とのつながり" icon="check">
+                  <Card title={t("GitHub とのつながり")} icon="check">
                     <IdentityEditor pubkey={me} />
                   </Card>
 
-                  <Card title="バッジ" icon="award">
+                  <Card title={t("バッジ")} icon="award">
                     <BadgeShelf received={received.list} loading={received.loading} shown={shown ?? []} onChange={setShown} seenAt={seenAt} />
                   </Card>
 
                   <Card
-                    title="画像の URL"
+                    title={t("画像の URL")}
                     icon="image"
                     right={
-                      <Pressable accessibilityRole="button" accessibilityLabel={showUrls ? "画像の URL を閉じる" : "画像の URL を開く"} hitSlop={8} onPress={() => setShowUrls(!showUrls)}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={showUrls ? t("画像の URL を閉じる") : t("画像の URL を開く")} hitSlop={8} onPress={() => setShowUrls(!showUrls)}>
                         <View style={{ transform: [{ rotate: showUrls ? "180deg" : "0deg" }] }}>
                           <Icon name="chevron-down" size={18} tone="sub" />
                         </View>
@@ -595,33 +595,33 @@ export default function ProfileEditScreen() {
                     {showUrls ? (
                       <>
                         <Field
-                          label="アイコン画像の URL"
+                          label={t("アイコン画像の URL")}
                           value={val("picture")}
-                          onChange={(t) => set("picture", t)}
+                          onChange={(v) => set("picture", v)}
                           initial={initial.picture}
                           placeholder="https://…"
                           keyboardType="url"
                           inputRef={(r: TextInput | null) => {
                             urlRefs.current.picture = r;
                           }}
-                          status={val("picture").trim() && !isMediaUrl(val("picture").trim()) ? { tone: "hot", text: "https:// から始まる URL を入れてください" } : null}
+                          status={val("picture").trim() && !isMediaUrl(val("picture").trim()) ? { tone: "hot", text: t("https:// から始まる URL を入れてください") } : null}
                         />
                         <Field
-                          label="バナー画像の URL"
+                          label={t("バナー画像の URL")}
                           value={val("banner")}
-                          onChange={(t) => set("banner", t)}
+                          onChange={(v) => set("banner", v)}
                           initial={initial.banner}
                           placeholder="https://…"
                           keyboardType="url"
                           inputRef={(r: TextInput | null) => {
                             urlRefs.current.banner = r;
                           }}
-                          status={val("banner").trim() && !isMediaUrl(val("banner").trim()) ? { tone: "hot", text: "https:// から始まる URL を入れてください" } : null}
+                          status={val("banner").trim() && !isMediaUrl(val("banner").trim()) ? { tone: "hot", text: t("https:// から始まる URL を入れてください") } : null}
                         />
                       </>
                     ) : (
                       <Txt tone="sub" className="text-[12px]">
-                        写真の代わりに、置いてある画像の URL を入れるとき
+                        {t("写真の代わりに、置いてある画像の URL を入れるとき")}
                       </Txt>
                     )}
                   </Card>
@@ -631,10 +631,10 @@ export default function ProfileEditScreen() {
               <View className="flex-row items-center justify-end gap-[10px] px-[12px] pt-[4px]">
                 {dirty ? (
                   <Txt tone="sub" className="flex-1 text-[12px]">
-                    保存していない変更があります
+                    {t("保存していない変更があります")}
                   </Txt>
                 ) : null}
-                <Button label={dirty ? `署名して${saveLabel}` : "変更はありません"} variant="primary" size="lg" disabled={!dirty || busy || uploading !== null} onPress={save} />
+                <Button label={dirty ? (busy ? t("署名して保存しています…") : t("署名して保存")) : t("変更はありません")} variant="primary" size="lg" disabled={!dirty || busy || uploading !== null} onPress={save} />
               </View>
             </ScrollView>
           )}

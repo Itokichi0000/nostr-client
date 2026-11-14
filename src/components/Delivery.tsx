@@ -7,6 +7,7 @@ import type { Delivery } from "@/nostr/actions";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "./icons/Icon";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 type State = "ok" | "sending" | "failed";
 
@@ -38,7 +39,7 @@ function Hill({ url, state }: { url: string; state: State }) {
         {host}
       </Txt>
       <Txt className="text-[10.5px]" style={{ color: state === "ok" ? "#3fb27f" : state === "sending" ? colors.accent : colors.sub }}>
-        {state === "ok" ? "✓ 届いた" : state === "sending" ? "送っています" : "届かなかった"}
+        {state === "ok" ? t("✓ 届いた") : state === "sending" ? t("送っています") : t("届かなかった")}
       </Txt>
     </View>
   );
@@ -46,11 +47,11 @@ function Hill({ url, state }: { url: string; state: State }) {
 
 /** 投稿をリレーへ送るようす（のろしを上げる）。リレーごとに丘の火が灯る */
 /** 署名を待っているあいだに出す、次にすること（ログイン方式ごと） */
-const WAIT_HINT: Partial<Record<SignerMode, string>> = {
-  extension: "ブラウザ拡張の画面が出ていたら「許可」を押してください",
-  remote: `署名アプリ（${signerAppName} など）で承認してください`,
-  local: "",
-};
+function waitHint(mode: SignerMode): string {
+  if (mode === "extension") return t("ブラウザ拡張の画面が出ていたら「許可」を押してください");
+  if (mode === "remote") return t("署名アプリ（{app} など）で承認してください", { app: signerAppName });
+  return "";
+}
 
 export function DeliveryView({ delivery, done, waitingFor }: { delivery: Delivery; done: boolean; waitingFor?: SignerMode }) {
   const total = delivery.targets.length;
@@ -62,20 +63,20 @@ export function DeliveryView({ delivery, done, waitingFor }: { delivery: Deliver
       <View className="flex-row items-center gap-[8px]">
         <Icon name="flame" size={18} tone="accent" />
         <Txt round className="flex-1 text-[15px]">
-          {done ? (ok > 0 ? "のろしが上がりました" : "どのリレーにも届きませんでした") : total === 0 ? "署名しています…" : "のろしを上げています…"}
+          {done ? (ok > 0 ? t("のろしが上がりました") : t("どのリレーにも届きませんでした")) : total === 0 ? t("署名しています…") : t("のろしを上げています…")}
         </Txt>
         {total > 0 ? (
           <Txt tone="sub" className="text-[12.5px]">
-            {ok} / {total} のリレーに届いた
+            {t("{ok} / {total} のリレーに届いた", { ok, total })}
           </Txt>
         ) : null}
       </View>
       {total === 0 && !done ? (
         // 署名を待っているあいだは、空のバーの代わりに、次にすることを出す
-        waitingFor && WAIT_HINT[waitingFor] ? (
+        waitingFor && waitHint(waitingFor) ? (
           <View className="flex-row items-center gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="key" size={15} tone="accent" />
-            <Txt className="flex-1 text-[12.5px] leading-[18px]">{WAIT_HINT[waitingFor]}</Txt>
+            <Txt className="flex-1 text-[12.5px] leading-[18px]">{waitHint(waitingFor)}</Txt>
           </View>
         ) : null
       ) : (
@@ -90,7 +91,7 @@ export function DeliveryView({ delivery, done, waitingFor }: { delivery: Deliver
       </View>
       {total > 8 ? (
         <Txt tone="sub" className="text-[11.5px]">
-          ほか {total - 8} 個のリレー
+          {t("ほか {n} 個のリレー", { n: total - 8 })}
         </Txt>
       ) : null}
     </View>

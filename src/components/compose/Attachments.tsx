@@ -20,6 +20,7 @@ import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { uploadMedia, uploadMediaMany, type PickedMedia, type UploadedMedia } from "@/lib/upload";
 import { Button } from "../Button";
+import { t } from "@/i18n";
 
 export type Attachment = {
   key: string;
@@ -64,7 +65,7 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
   };
   const cannotSign = (key: string) => {
     feedback.error();
-    patch(key, { status: "failed", error: "このアカウントでは署名できません。投稿するアカウントを選び直してください" });
+    patch(key, { status: "failed", error: t("このアカウントでは署名できません。投稿するアカウントを選び直してください") });
   };
   const track = useCallback((key: string, flight: Promise<UploadedMedia>) => {
     flights.current.set(key, flight);
@@ -100,7 +101,7 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
   const add = useCallback(
     (picked: PickedMedia[]) => {
       const room = MAX_ATTACHMENTS - itemsRef.current.length;
-      if (picked.length > room) toast(`添付は ${MAX_ATTACHMENTS} つまでです`, "error");
+      if (picked.length > room) toast(t("添付は {n} つまでです", { n: MAX_ATTACHMENTS }), "error");
       const next: Attachment[] = picked
         .slice(0, Math.max(0, room))
         .map((p) => ({ key: `a${++seq}`, preview: p.uri, mime: p.mime, status: "uploading" as const, picked: p }));
@@ -213,7 +214,7 @@ export function useWebFileDrop(add: (p: PickedMedia[]) => void) {
       setOver(false);
       const picked = toPicked(e.dataTransfer?.files);
       if (picked.length > 0) add(picked);
-      else toast("画像か動画を落としてください", "error");
+      else toast(t("画像か動画を落としてください"), "error");
     };
     document.addEventListener("paste", onPaste);
     document.addEventListener("dragover", onOver);
@@ -234,12 +235,12 @@ function AltEditor({ initial, onSave }: { initial: string; onSave: (alt: string)
   return (
     <View className="gap-[8px] px-[12px] pb-[8px]">
       <Txt tone="sub" className="text-[12.5px] leading-[18px]">
-        目の見えない人の読み上げや、画像が読めないときに出る説明です
+        {t("目の見えない人の読み上げや、画像が読めないときに出る説明です")}
       </Txt>
-      <TextField value={alt} onChangeText={setAlt} placeholder="例：夕焼けの丘で上がる狼煙" accessibilityLabel="画像の説明" maxLength={300} multiline autoFocus />
+      <TextField value={alt} onChangeText={setAlt} placeholder={t("例：夕焼けの丘で上がる狼煙")} accessibilityLabel={t("画像の説明")} maxLength={300} multiline autoFocus />
       <Button
         variant="primary"
-        label="説明を付ける"
+        label={t("説明を付ける")}
         onPress={() => {
           onSave(alt.trim());
           closeSheet();
@@ -263,7 +264,7 @@ export function AttachmentStrip({ att }: { att: Attachments }) {
   return (
     <Vanish gone={emptied} onGone={clear}>
       {/* keyboardShouldPersistTaps：投稿画面はキーボードが出たまま開くので、既定のままだと × や ALT の 1 回目がキーボードを閉じるだけだった */}
-      <ScrollView scrollsToTop={false} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel="添付">
+      <ScrollView scrollsToTop={false} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 10 }} className="flex-grow-0 border-t border-line" accessibilityLabel={t("添付")}>
         {shown.map((sh) => (
           <Vanish key={sh.key} gone={sh.gone && !emptied} onGone={() => drop(sh.key)}>
             <Enter playKey={initial.has(sh.key) ? null : sh.key} kind="pop">
@@ -289,7 +290,7 @@ function AttachmentThumb({ a, i, att }: { a: Attachment; i: number; att: Attachm
       <Kick fire={fails} kind="shake">
         <View
           className="h-[96px] w-[96px] overflow-hidden rounded-[16px] bg-chip"
-          accessibilityLabel={ghost ? undefined : `添付 ${i + 1}${a.status === "uploading" ? "（置いています）" : a.status === "failed" ? "（置けませんでした）" : ""}`}
+          accessibilityLabel={ghost ? undefined : t("添付 {n}", { n: i + 1 }) + `${a.status === "uploading" ? t("（置いています）") : a.status === "failed" ? t("（置けませんでした）") : ""}`}
         >
           {video ? (
             <View className="flex-1 items-center justify-center">
@@ -302,7 +303,7 @@ function AttachmentThumb({ a, i, att }: { a: Attachment; i: number; att: Attachm
           {ghost ? null : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`添付 ${i + 1} を外す`}
+              accessibilityLabel={t("添付 {n} を外す", { n: i + 1 })}
               onPress={() => {
                 feedback.pop(false);
                 att.remove(a.key);
@@ -324,8 +325,8 @@ function AttachmentThumb({ a, i, att }: { a: Attachment; i: number; att: Attachm
         {!video ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={a.alt ? `画像の説明：${a.alt}` : `添付 ${i + 1} に説明を付ける`}
-            onPress={() => openSheet({ title: "画像の説明（ALT）", header: <AltEditor initial={a.alt ?? ""} onSave={(t) => att.setAlt(a.key, t)} />, items: [] })}
+            accessibilityLabel={a.alt ? t("画像の説明：{alt}", { alt: a.alt }) : t("添付 {n} に説明を付ける", { n: i + 1 })}
+            onPress={() => openSheet({ title: t("画像の説明（ALT）"), header: <AltEditor initial={a.alt ?? ""} onSave={(v) => att.setAlt(a.key, v)} />, items: [] })}
             hitSlop={8}
             className={`rounded-full px-[7px] py-[2px] ${a.alt ? "bg-accent" : "bg-chip"}`}
           >
@@ -337,10 +338,10 @@ function AttachmentThumb({ a, i, att }: { a: Attachment; i: number; att: Attachm
         <View className="flex-1" />
         {att.items.length > 1 ? (
           <>
-            <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を前へ`} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === 0 ? 0.25 : 1 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("添付 {n} を前へ", { n: i + 1 })} disabled={i === 0} onPress={() => att.move(a.key, -1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === 0 ? 0.25 : 1 }}>
               <Icon name="chevron-left" size={15} tone="sub" />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`添付 ${i + 1} を後ろへ`} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("添付 {n} を後ろへ", { n: i + 1 })} disabled={i === att.items.length - 1} onPress={() => att.move(a.key, 1)} hitSlop={6} className="h-[26px] w-[26px] items-center justify-center" style={{ opacity: i === att.items.length - 1 ? 0.25 : 1 }}>
               <Icon name="chevron-right" size={15} tone="sub" />
             </Pressable>
           </>
@@ -385,7 +386,7 @@ function UploadVeil({ status, onRetry }: { status: Attachment["status"]; onRetry
     <Animated.View pointerEvents={done ? "none" : "box-none"} style={[StyleSheet.absoluteFill, { opacity: fade }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={failed ? "もう一度置く" : done ? "置きました" : "置いています"}
+        accessibilityLabel={failed ? t("もう一度置く") : done ? t("置きました") : t("置いています")}
         disabled={!failed}
         onPress={onRetry}
         className="flex-1 items-center justify-center gap-[2px]"
@@ -393,7 +394,7 @@ function UploadVeil({ status, onRetry }: { status: Attachment["status"]; onRetry
       >
         {failed ? <Icon name="repost" size={20} color="#fff" /> : done ? <Icon name="check" size={20} color="#fff" weight={3} /> : <ActivityIndicator color="#fff" />}
         <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
-          {failed ? "もう一度" : done ? "置きました" : "置いています"}
+          {failed ? t("もう一度") : done ? t("置きました") : t("置いています")}
         </Txt>
       </Pressable>
     </Animated.View>

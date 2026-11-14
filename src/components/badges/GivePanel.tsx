@@ -11,6 +11,7 @@ import { pubkeyFromInput } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { forgetBadgeAwards } from "@/nostr/badgeAwards";
 import { awardBadge, type Badge } from "@/nostr/badges";
+import { t } from "@/i18n";
 
 /** 一度に贈れる人数（1 つの kind 8 の p タグ） */
 export const MAX_AWARD = 50;
@@ -26,7 +27,7 @@ export function GivePanel({ badge, onGiven }: { badge: Badge; onGiven?: (people:
     try {
       await awardBadge(badge, people);
       feedback.sent();
-      toast(`${people.length} 人に「${badge.name}」を贈りました`);
+      toast(t("{n} 人に「{name}」を贈りました", { n: people.length, name: badge.name }));
       forgetBadgeAwards(badge.coord, me ?? undefined);
       setInput("");
       onGiven?.(people);
@@ -39,18 +40,18 @@ export function GivePanel({ badge, onGiven }: { badge: Badge; onGiven?: (people:
   };
   return (
     <View className="gap-[8px] rounded-[14px] bg-soft p-[10px]">
-      <Button variant="primary" icon="users" label={busy ? "贈っています…" : "フォローの人から選ぶ"} disabled={busy} onPress={() => setPicking(true)} />
+      <Button variant="primary" icon="users" label={busy ? t("贈っています…") : t("フォローの人から選ぶ")} disabled={busy} onPress={() => setPicking(true)} />
       <View className="flex-row items-center gap-[8px]">
         <View className="flex-1">
-          <TextField value={input} onChangeText={setInput} placeholder="npub（いくつかは空白で区切る）" accessibilityLabel="贈る人の npub" autoCapitalize="none" autoCorrect={false} />
+          <TextField value={input} onChangeText={setInput} placeholder={t("npub（いくつかは空白で区切る）")} accessibilityLabel={t("贈る人の npub")} autoCapitalize="none" autoCorrect={false} />
         </View>
         <Button
-          label="贈る"
+          label={t("贈る")}
           disabled={busy}
-          accessibilityLabel="npub の人に贈る"
+          accessibilityLabel={t("npub の人に贈る")}
           onPress={() => {
             const pks = [...new Set(input.split(/[\s,、]+/).map((x) => pubkeyFromInput(x)).filter((x): x is string => !!x))];
-            if (pks.length === 0) return toast("npub の形で入れてください", "error");
+            if (pks.length === 0) return toast(t("npub の形で入れてください"), "error");
             void give(pks.slice(0, MAX_AWARD));
           }}
         />
@@ -58,10 +59,10 @@ export function GivePanel({ badge, onGiven }: { badge: Badge; onGiven?: (people:
       <PeoplePicker
         visible={picking}
         initial={[]}
-        title="バッジを贈る人を選ぶ"
-        searchLabel="贈る人を名前でさがす"
+        title={t("バッジを贈る人を選ぶ")}
+        searchLabel={t("贈る人を名前でさがす")}
         max={MAX_AWARD}
-        doneLabel={(n) => `${n} 人に贈る`}
+        doneLabel={(n) => t("{n} 人に贈る", { n })}
         onClose={() => setPicking(false)}
         onDone={(people) => {
           setPicking(false);

@@ -9,6 +9,7 @@ import { useZabutonCount } from "@/nostr/zabutonCount";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Txt } from "../Txt";
 import { CardBox } from "./CardParts";
+import { t } from "@/i18n";
 
 /** 座布団の色（絵の色。アクセントの色を変えても変えない） */
 const ZABUTON = "#7d3fc4";
@@ -69,15 +70,15 @@ export function ZabutonCard({ pubkey }: { pubkey: string }) {
   const { light } = useTheme();
   if (!count || count.n === 0) return null;
   return (
-    <CardBox title="もらった座布団" icon="layers" iconColor={ZABUTON} label={`もらった座布団 ${count.n} 枚`}>
+    <CardBox title={t("もらった座布団")} icon="layers" iconColor={ZABUTON} label={t("もらった座布団 {n} 枚", { n: count.n })}>
       <View className="flex-row items-end gap-[14px]">
         <ZabutonStack n={count.n} />
         <View className="flex-1 gap-[2px] pb-[2px]">
           <Txt round className="text-[22px]" style={{ color: light ? ZABUTON : "#b993f2" }}>
-            {formatNumber(count.n)} 枚
+            {t("{n} 枚", { n: formatNumber(count.n) })}
           </Txt>
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-            うまいことを言った投稿に「座布団一枚！」をもらった数（最近の反応 {formatNumber(count.scanned)} 件から）
+            {t("うまいことを言った投稿に「座布団一枚！」をもらった数（最近の反応 {n} 件から）", { n: formatNumber(count.scanned) })}
           </Txt>
         </View>
       </View>

@@ -14,6 +14,7 @@ import { Loading } from "../Cursor";
 import { Enter } from "../Enter";
 import { Icon, type IconName } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { isEnglish, t } from "@/i18n";
 
 /**
  * プロフィールを開いたときの動きをしてよいか（ProfileView が渡す）。タブを替えて名刺を描き直したときは false
@@ -102,19 +103,19 @@ export function TopicTags({ pubkey, events }: { pubkey: string; events: NDKEvent
   }, [events, pubkey]);
   if (tags.length === 0) return null;
   return (
-    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel="よく話すこと">
-      {tags.map((t) => (
+    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel={t("よく話すこと")}>
+      {tags.map((tag) => (
         <Pressable
-          key={t.shown}
+          key={tag.shown}
           accessibilityRole="link"
-          accessibilityLabel={`よく話すこと #${t.shown}（${t.n} 件）。この人の #${t.shown} の投稿を見る`}
+          accessibilityLabel={t("よく話すこと #{tag}（{n} 件）。この人の #{tag} の投稿を見る", { tag: tag.shown, n: tag.n })}
           hitSlop={4}
-          onPress={() => router.push({ pathname: "/tag/[tag]", params: { tag: t.shown, author: pubkey } })}
+          onPress={() => router.push({ pathname: "/tag/[tag]", params: { tag: tag.shown, author: pubkey } })}
           className="rounded-full bg-soft px-[11px] py-[5px]"
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
         >
           <Txt tone="accent" className="text-[12.5px] font-bold" numberOfLines={1}>
-            #{t.shown}
+            #{tag.shown}
           </Txt>
         </Pressable>
       ))}
@@ -134,7 +135,7 @@ function IdentityChip({ identity, pubkey }: { identity: Identity; pubkey: string
   return (
     <Pressable
       accessibilityRole={url ? "link" : undefined}
-      accessibilityLabel={`${service} ${name}${ok ? "、本人の確認済み" : check === "checking" ? "、確かめています" : "、本人の申告（確かめられません）"}`}
+      accessibilityLabel={`${service} ${name}${ok ? t("、本人の確認済み") : check === "checking" ? t("、確かめています") : t("、本人の申告（確かめられません）")}`}
       disabled={!url}
       onPress={url ? () => openUrl(url) : undefined}
       hitSlop={4}
@@ -157,7 +158,7 @@ export function Identities({ pubkey }: { pubkey: string }) {
   const list = useIdentities(pubkey);
   if (!list || list.length === 0) return null;
   return (
-    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel="ほかのサービスのアカウント">
+    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel={t("ほかのサービスのアカウント")}>
       {list.map((i) => (
         <IdentityChip key={`${i.platform}:${i.identity}`} identity={i} pubkey={pubkey} />
       ))}
@@ -167,18 +168,25 @@ export function Identities({ pubkey }: { pubkey: string }) {
 
 /** のろしの記録で数える週の数（ラジオたいそうのカードと同じ期間にして、問い合わせを 1 つにまとめる） */
 const RECORD_WEEKS = 20;
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
+// 曜日・時間帯の名前は 1 文字・短い言葉で、ほかの画面の言葉と同じ鍵にすると訳がぶつかるので、英語の名前を並べて持つ
+const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"]; // i18n-ignore（英語は WEEKDAYS_EN）
+const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS_EN_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** 3 時間ずつの時間帯（曜日 × 時間帯のマス目の列）。名前は「水曜の夜」のように言うため */
 const BLOCKS = [
-  { from: 0, name: "深夜" },
-  { from: 3, name: "明け方" },
-  { from: 6, name: "朝" },
-  { from: 9, name: "午前" },
-  { from: 12, name: "昼" },
-  { from: 15, name: "夕方" },
-  { from: 18, name: "夜" },
-  { from: 21, name: "夜おそく" },
+  { from: 0, name: "深夜", en: "late night" }, // i18n-ignore
+  { from: 3, name: "明け方", en: "early morning" }, // i18n-ignore
+  { from: 6, name: "朝", en: "morning" }, // i18n-ignore
+  { from: 9, name: "午前", en: "late morning" }, // i18n-ignore
+  { from: 12, name: "昼", en: "midday" }, // i18n-ignore
+  { from: 15, name: "夕方", en: "afternoon" }, // i18n-ignore
+  { from: 18, name: "夜", en: "evening" }, // i18n-ignore
+  { from: 21, name: "夜おそく", en: "late evening" }, // i18n-ignore
 ];
+/** 曜日の名前（日本語は「月」、英語は「Mon」）・長い名前（「月」＋「曜日」で使う。英語は「Monday」）・時間帯の名前 */
+const dayShort = (d: number) => (isEnglish() ? WEEKDAYS_EN[d] : WEEKDAYS[d]);
+const dayLong = (d: number) => (isEnglish() ? WEEKDAYS_EN_LONG[d] : WEEKDAYS[d]);
+const blockName = (b: number) => (isEnglish() ? BLOCKS[b].en : BLOCKS[b].name);
 const BAR_H = 52;
 const HOUR_BAR_H = 40;
 
@@ -196,7 +204,7 @@ function Bars({ values, height, labels, peak, gap, unit }: { values: number[]; h
           <View
             key={i}
             className="flex-1"
-            accessibilityLabel={`${unit(i)}：${n} 投稿`}
+            accessibilityLabel={t("{unit}：{n} 投稿", { unit: unit(i), n })}
             style={{
               height: n > 0 ? Math.max(4, Math.round((n / max) * height)) : 3,
               borderRadius: 4,
@@ -262,6 +270,8 @@ export function NoroshiRecord({ pubkey }: { pubkey: string }) {
   const dayPeak = peakOf(stats.byDay);
   const hourPeak = peakOf(stats.byHour);
   const { cell } = stats;
+  // マス目の左の曜日の列の幅（英語は「Mon」のぶん広く）
+  const dayCol = isEnglish() ? 28 : 18;
   const shade = (n: number) => {
     if (n === 0) return colors.chip;
     const r = n / stats.gridMax;
@@ -270,54 +280,58 @@ export function NoroshiRecord({ pubkey }: { pubkey: string }) {
     if (r <= 0.75) return colors.accent;
     return colors.deep;
   };
-  const busiest = cell.d >= 0 ? `${WEEKDAYS[cell.d]}曜の${BLOCKS[cell.b].name}（${BLOCKS[cell.b].from}〜${BLOCKS[cell.b].from + 3} 時）` : null;
+  const busiest =
+    cell.d >= 0
+      ? t("{day}曜の{block}（{from}〜{to} 時）", { day: dayLong(cell.d), block: blockName(cell.b), from: BLOCKS[cell.b].from, to: BLOCKS[cell.b].from + 3 })
+      : null;
   const summary =
     total === 0
-      ? "この 20 週の投稿はまだありません"
-      : `この ${RECORD_WEEKS} 週で ${total} 投稿。よく投稿するのは ${WEEKDAYS[dayPeak]}曜日、${hourPeak} 時台${busiest ? `。いちばん多いのは${busiest}` : ""}`;
+      ? t("この 20 週の投稿はまだありません")
+      : t("この {weeks} 週で {total} 投稿。よく投稿するのは {day}曜日、{hour} 時台", { weeks: RECORD_WEEKS, total, day: dayLong(dayPeak), hour: hourPeak }) +
+        (busiest ? t("。いちばん多いのは{busiest}", { busiest }) : "");
   return (
     <CardBox
-      title="のろしの記録"
+      title={t("のろしの記録")}
       icon="flame"
-      right={loading ? <Loading label="数えています" className="text-[11px]" /> : `${RECORD_WEEKS} 週で ${formatNumber(total)} 投稿`}
-      label={`のろしの記録：${summary}`}
+      right={loading ? <Loading label={t("数えています")} className="text-[11px]" /> : t("{weeks} 週で {n} 投稿", { weeks: RECORD_WEEKS, n: formatNumber(total) })}
+      label={t("のろしの記録：{summary}", { summary })}
     >
       {total === 0 && !loading ? (
         <Txt tone="sub" className="text-[12.5px]">
-          この {RECORD_WEEKS} 週の投稿はまだありません
+          {t("この {weeks} 週の投稿はまだありません", { weeks: RECORD_WEEKS })}
         </Txt>
       ) : (
         <View className="gap-[14px]">
           <View className="flex-row flex-wrap gap-[6px]">
-            <Fact label="よく投稿する曜日" value={dayPeak >= 0 ? `${WEEKDAYS[dayPeak]}曜日` : "—"} />
-            <Fact label="よく投稿する時間" value={hourPeak >= 0 ? `${hourPeak} 時台` : "—"} />
-            <Fact label="投稿した日" value={`${stats.activeDays} / ${RECORD_WEEKS * 7} 日`} />
+            <Fact label={t("よく投稿する曜日")} value={dayPeak >= 0 ? t("{day}曜日", { day: dayLong(dayPeak) }) : "—"} />
+            <Fact label={t("よく投稿する時間")} value={hourPeak >= 0 ? t("{hour} 時台", { hour: hourPeak }) : "—"} />
+            <Fact label={t("投稿した日")} value={t("{n} / {total} 日", { n: stats.activeDays, total: RECORD_WEEKS * 7 })} />
           </View>
           {busiest ? (
             <Txt className="text-[12.5px] leading-[18px]">
-              いちばん多いのは <Txt round tone="accent" className="text-[12.5px]">{busiest}</Txt>
+              {t("いちばん多いのは")} <Txt round tone="accent" className="text-[12.5px]">{busiest}</Txt>
             </Txt>
           ) : null}
 
-          <Section title="曜日ごと">
-            <Bars values={stats.byDay} height={BAR_H} labels={WEEKDAYS} peak={dayPeak} gap={8} unit={(i) => `${WEEKDAYS[i]}曜日`} />
+          <Section title={t("曜日ごと")}>
+            <Bars values={stats.byDay} height={BAR_H} labels={WEEKDAYS.map((_, d) => dayShort(d))} peak={dayPeak} gap={8} unit={(i) => t("{day}曜日", { day: dayLong(i) })} />
           </Section>
 
-          <Section title="時間帯ごと（端末の時刻）">
+          <Section title={t("時間帯ごと（端末の時刻）")}>
             <Bars
               values={stats.byHour}
               height={HOUR_BAR_H}
               labels={stats.byHour.map((_, h) => (h % 6 === 0 ? `${h}` : h === hourPeak ? `${h}` : null))}
               peak={hourPeak}
               gap={2}
-              unit={(h) => `${h} 時台`}
+              unit={(h) => t("{hour} 時台", { hour: h })}
             />
           </Section>
 
-          <Section title="曜日 × 時間帯">
+          <Section title={t("曜日 × 時間帯")}>
             <View className="gap-[3px]">
               <View className="flex-row items-center gap-[3px]">
-                <View style={{ width: 18 }} />
+                <View style={{ width: dayCol }} />
                 {BLOCKS.map((b) => (
                   <Txt key={b.from} tone="sub" className="flex-1 text-center text-[10px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
                     {b.from}
@@ -326,14 +340,14 @@ export function NoroshiRecord({ pubkey }: { pubkey: string }) {
               </View>
               {stats.grid.map((row, d) => (
                 <View key={d} className="flex-row items-center gap-[3px]">
-                  <Txt tone={d === dayPeak ? "accent" : "sub"} className="text-center text-[11px] font-bold" style={{ width: 18 }} maxFontSizeMultiplier={1.2}>
-                    {WEEKDAYS[d]}
+                  <Txt tone={d === dayPeak ? "accent" : "sub"} className="text-center text-[11px] font-bold" style={{ width: dayCol }} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                    {dayShort(d)}
                   </Txt>
                   {row.map((n, b) => (
                     <View
                       key={b}
                       className="flex-1"
-                      accessibilityLabel={`${WEEKDAYS[d]}曜の${BLOCKS[b].name}：${n} 投稿`}
+                      accessibilityLabel={t("{day}曜の{block}：{n} 投稿", { day: dayLong(d), block: blockName(b), n })}
                       style={{
                         height: 16,
                         borderRadius: 4,
@@ -347,13 +361,13 @@ export function NoroshiRecord({ pubkey }: { pubkey: string }) {
               ))}
               <View className="flex-row items-center justify-end gap-[4px] pt-[2px]">
                 <Txt tone="sub" className="text-[10px]">
-                  少ない
+                  {t("少ない")}
                 </Txt>
                 {[0, 0.25, 0.5, 0.75, 1].map((r) => (
                   <View key={r} style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: shade(r === 0 ? 0 : r * stats.gridMax) }} />
                 ))}
                 <Txt tone="sub" className="text-[10px]">
-                  多い
+                  {t("多い")}
                 </Txt>
               </View>
             </View>

@@ -20,12 +20,13 @@ import { SwipeRow } from "@/components/SwipeRow";
 import { toast } from "@/components/overlay/Toast";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 /** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
 function removeWithUndo(d: Draft) {
   removeDraft(d.id, d.owner);
   feedback.pop(false);
-  toast("下書きを消しました", "ok", { action: { label: "元に戻す", onPress: () => putDraft(d) }, ms: 6000 });
+  toast(t("下書きを消しました"), "ok", { action: { label: t("元に戻す"), onPress: () => putDraft(d) }, ms: 6000 });
 }
 
 function open(d: Draft) {
@@ -47,28 +48,28 @@ export default function DraftsScreen() {
   const { colors } = useTheme();
   return (
     <ScreenFrame>
-      <Window title="下書き" onClose={goBack}>
+      <Window title={t("下書き")} onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}>
           {pull.loading || pull.added > 0 ? (
             <Txt tone="sub" className="px-[4px] text-[12px]">
-              {pull.loading ? "ほかの端末の下書きを読んでいます…" : `ほかの端末の下書きを ${pull.added} 件足しました`}
+              {pull.loading ? t("ほかの端末の下書きを読んでいます…") : t("ほかの端末の下書きを {n} 件足しました", { n: pull.added })}
             </Txt>
           ) : null}
           {drafts.length === 0 ? (
-            <EmptyState title="下書きはありません" body="投稿画面を閉じると、書きかけの文はここに残ります" />
+            <EmptyState title={t("下書きはありません")} body={t("投稿画面を閉じると、書きかけの文はここに残ります")} />
           ) : (
             drafts.map((d) => (
               // 左へはらうと消す（消したあとに「元に戻す」）
-              <SwipeRow key={d.id} right={{ icon: "trash", label: "消す", color: colors.hot, onAction: () => removeWithUndo(d) }}>
+              <SwipeRow key={d.id} right={{ icon: "trash", label: t("消す"), color: colors.hot, onAction: () => removeWithUndo(d) }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`下書き：${d.text.slice(0, 60)}`}
-                accessibilityHint="押すと続きを書けます。左へはらうか長押しで消す"
+                accessibilityLabel={t("下書き：{text}", { text: d.text.slice(0, 60) })}
+                accessibilityHint={t("押すと続きを書けます。左へはらうか長押しで消す")}
                 onPress={() => open(d)}
                 onLongPress={() =>
-                  Alert.alert("この下書きを消しますか？", undefined, [
-                    { text: "やめる", style: "cancel" },
-                    { text: "消す", style: "destructive", onPress: () => removeWithUndo(d) },
+                  Alert.alert(t("この下書きを消しますか？"), undefined, [
+                    { text: t("やめる"), style: "cancel" },
+                    { text: t("消す"), style: "destructive", onPress: () => removeWithUndo(d) },
                   ])
                 }
                 className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
@@ -77,7 +78,7 @@ export default function DraftsScreen() {
                 <Icon name={d.reply ? "reply" : d.quote ? "quote" : d.community ? "users" : "draft"} size={18} tone="accent" />
                 <View className="flex-1 gap-[3px]">
                   <Txt tone="sub" className="text-[11.5px]">
-                    {d.reply ? "返信" : d.quote ? "引用" : d.community ? "コミュニティ" : "投稿"} · {relativeTime(Math.floor(d.updatedAt / 1000), now)}
+                    {d.reply ? t("返信") : d.quote ? t("引用") : d.community ? t("コミュニティ") : t("投稿")} · {relativeTime(Math.floor(d.updatedAt / 1000), now)}
                   </Txt>
                   <Txt className="text-[14px] leading-[20px]" numberOfLines={4}>
                     {d.text}
@@ -85,7 +86,7 @@ export default function DraftsScreen() {
                 </View>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="この下書きを消す"
+                  accessibilityLabel={t("この下書きを消す")}
                   hitSlop={8}
                   onPress={() => removeWithUndo(d)}
                   className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip"

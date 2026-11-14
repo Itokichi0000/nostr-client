@@ -6,6 +6,7 @@ import { LinkPreviewCard } from "@/components/note/NoteContent";
 import { Txt } from "@/components/Txt";
 import { isHttpUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
+import { t } from "@/i18n";
 
 /** 本文の最初の http(s) の URL（終わりの句読点・かっこは外す）。量指定子には上限 */
 const URL_IN_TEXT = /https?:\/\/[^\s<>"'「」『』（）]{3,2000}/i;
@@ -35,7 +36,7 @@ export function ComposeLinkPreview({ text }: { text: string }) {
   return (
     <View className="gap-[4px] px-[14px] pb-[10px]">
       <Txt tone="sub" className="text-[11.5px]">
-        リンクのプレビュー
+        {t("リンクのプレビュー")}
       </Txt>
       <LinkPreviewCard key={url} url={url} />
     </View>

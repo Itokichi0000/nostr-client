@@ -11,6 +11,7 @@ import { Button } from "../Button";
 import { toast } from "../overlay/Toast";
 import { Txt } from "../Txt";
 import { Field } from "./Field";
+import { t } from "@/i18n";
 
 export function IdentityEditor({ pubkey }: { pubkey: string }) {
   const list = useIdentities(pubkey);
@@ -30,15 +31,15 @@ export function IdentityEditor({ pubkey }: { pubkey: string }) {
     try {
       if (!name) {
         await saveIdentity(pubkey, "github", "", "");
-        toast("GitHub とのつながりを外しました");
+        toast(t("GitHub とのつながりを外しました"));
       } else {
-        if (!/^[A-Za-z0-9-]{1,39}$/.test(name)) throw new Error("GitHub のユーザー名を確かめてください");
-        if (!gistId) throw new Error("gist の URL を入れてください");
+        if (!/^[A-Za-z0-9-]{1,39}$/.test(name)) throw new Error(t("GitHub のユーザー名を確かめてください"));
+        if (!gistId) throw new Error(t("gist の URL を入れてください"));
         const ok = await verifyIdentity({ platform: "github", identity: name, proof: gistId }, pubkey);
-        if (ok === null) throw new Error("GitHub に聞けませんでした。少し待ってからもう一度お試しください");
-        if (!ok) throw new Error("gist に証明の文が見つかりませんでした（gist の持ち主と、本文の npub を確かめてください）");
+        if (ok === null) throw new Error(t("GitHub に聞けませんでした。少し待ってからもう一度お試しください"));
+        if (!ok) throw new Error(t("gist に証明の文が見つかりませんでした（gist の持ち主と、本文の npub を確かめてください）"));
         await saveIdentity(pubkey, "github", name, gistId);
-        toast("GitHub とのつながりを確かめて、公開しました");
+        toast(t("GitHub とのつながりを確かめて、公開しました"));
       }
       feedback.sent();
       setUser(null);
@@ -54,34 +55,34 @@ export function IdentityEditor({ pubkey }: { pubkey: string }) {
   return (
     <View className="gap-[12px]">
       <Txt tone="sub" className="text-[12px] leading-[18px]">
-        GitHub の gist に、次の文を書いて公開してください。gist を読んで本人だと確かめられると、プロフィールに ✓ 付きで出ます（ほかの Nostr アプリにも伝わります）
+        {t("GitHub の gist に、次の文を書いて公開してください。gist を読んで本人だと確かめられると、プロフィールに ✓ 付きで出ます（ほかの Nostr アプリにも伝わります）")}
       </Txt>
       <View className="gap-[8px] rounded-[12px] bg-chip px-[12px] py-[10px]">
         <Txt className="text-[12px] leading-[18px]" selectable>
           {proofText(pubkey)}
         </Txt>
         <View className="flex-row gap-[8px]">
-          <Button size="sm" icon="copy" label="文をコピー" onPress={() => void Clipboard.setStringAsync(proofText(pubkey)).then(() => toast("コピーしました"))} />
-          <Button size="sm" icon="external" label="gist を開く" onPress={() => openUrl("https://gist.github.com/")} />
+          <Button size="sm" icon="copy" label={t("文をコピー")} onPress={() => void Clipboard.setStringAsync(proofText(pubkey)).then(() => toast(t("コピーしました")))} />
+          <Button size="sm" icon="external" label={t("gist を開く")} onPress={() => openUrl("https://gist.github.com/")} />
         </View>
       </View>
-      <Field label="GitHub のユーザー名" value={userVal} onChange={setUser} initial={current?.identity} placeholder="octocat" autoCapitalize="none" />
+      <Field label={t("GitHub のユーザー名")} value={userVal} onChange={setUser} initial={current?.identity} placeholder="octocat" autoCapitalize="none" />
       <Field
-        label="gist の URL"
+        label={t("gist の URL")}
         value={gistVal}
         onChange={setGist}
         initial={current?.proof}
         placeholder="https://gist.github.com/…"
         autoCapitalize="none"
         keyboardType="url"
-        status={gistVal.trim() && !gistId ? { tone: "hot", text: "gist の URL か id を入れてください" } : null}
+        status={gistVal.trim() && !gistId ? { tone: "hot", text: t("gist の URL か id を入れてください") } : null}
       />
       <View className="flex-row justify-end">
         <Button
           size="sm"
           variant="primary"
           icon="check"
-          label={busy ? "確かめています…" : userVal.trim() ? "確かめて公開" : "つながりを外す"}
+          label={busy ? t("確かめています…") : userVal.trim() ? t("確かめて公開") : t("つながりを外す")}
           disabled={busy || !changed || list === null}
           onPress={() => void save()}
         />
