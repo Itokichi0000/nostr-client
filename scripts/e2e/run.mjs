@@ -11607,6 +11607,38 @@ test("ブラウザ拡張のログイン：開き直したとき、拡張で別�
   return page;
 });
 
+test("リレーのおすすめの組：設定のリレーで「世界向け」を選ぶと、確かめてからこのアプリのリレーを入れ替える。英語の画面でも英語で出て、英語の言葉で設定を探せる", async () => {
+  const me = user("e2e-relay-preset");
+  // おすすめの組は公開リレーのときだけ出す（開発リレーのときは、このアプリのリレーを使わない）
+  const page = await open(me, { prefs: { relayMode: "public" } });
+  // 公開リレーにはつながない（自動の確認で公開リレーに触れない）。wss:// はすぐ閉じる
+  await page.context().routeWebSocket(/^wss:\/\//, (ws) => ws.close({ code: 1001, reason: "e2e" }));
+  await page.reload();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  const relays = () => page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.relays ?? []);
+  const GLOBAL = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social", "wss://offchain.pub", "wss://nostr.mom"];
+  await goInApp(page, "/settings?section=relays");
+  // 初めは初期値（日本向け）がいまの組
+  await page.getByLabel("おすすめの組：日本向け（いまの組）").first().waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "おすすめの組：世界向け（英語）" }).first().click();
+  await until(() => page.dialogs.some((m) => m.includes("リレーを「世界向け（英語）」の組にしますか？")), "入れ替える前に確かめない");
+  await until(async () => JSON.stringify(await relays()) === JSON.stringify(GLOBAL), "このアプリのリレーが「世界向け」の組にならない");
+  await page.getByLabel("おすすめの組：世界向け（英語）（いまの組）").first().waitFor({ timeout: 10_000 });
+  await until(() => visible(page, "relay.snort.social"), "入れ替えたリレーが一覧に出ない");
+  // 英語の画面にすると、おすすめの組も英語で出る
+  await goInApp(page, "/settings?section=look");
+  await page.getByRole("radio", { name: "言語：English" }).first().click();
+  await page.getByText("Display language").first().waitFor({ timeout: 15_000 });
+  await goInApp(page, "/settings?section=relays");
+  await page.getByLabel("Relay preset: Global (English) (current)").first().waitFor({ timeout: 15_000 });
+  for (const text of ["Relay presets", "Japan + Global", "Lightweight"]) await until(() => visible(page, text), `英語の画面で「${text}」が出ない`);
+  // 英語の言葉でも設定を探せる
+  await goInApp(page, "/settings");
+  await page.getByLabel("Search settings").first().fill("quiet hours");
+  await page.getByRole("button", { name: "Notification options settings" }).first().waitFor({ timeout: 10_000 });
+  return page;
+});
+
 if (process.env.TOUR) {
   tests.length = 0;
   test("見回り", async () => {

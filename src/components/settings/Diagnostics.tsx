@@ -5,6 +5,7 @@ import { View } from "react-native";
 
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { diagnosticsReport, latestLine, onSample } from "@/nostr/diagnostics";
 import { Block, Row } from "./parts";
 
@@ -17,18 +18,18 @@ export function Diagnostics() {
       <Block>
         <View className="rounded-[12px] bg-chip px-[12px] py-[8px]">
           <Txt className="text-[11px] leading-[16px]" selectable>
-            {text ?? "記録中です（10 秒ごと）"}
+            {text ?? t("記録中です（10 秒ごと）")}
           </Txt>
         </View>
       </Block>
       <Row
         icon="copy"
         tone="accent"
-        label="記録をコピー"
+        label={t("記録をコピー")}
         chevron={false}
         onPress={async () => {
           await Clipboard.setStringAsync(diagnosticsReport());
-          toast("コピーしました");
+          toast(t("コピーしました"));
         }}
       />
     </>

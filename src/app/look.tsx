@@ -11,11 +11,12 @@ import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import type { ProfileLayoutPref as ProfileLayoutPrefId } from "@/lib/profileLayout";
 import { LayoutPicker } from "@/components/profile/LayoutThumbs";
+import { t } from "@/i18n";
 
 /** 人のプロフィールを、本人が選んだ形で見るか、いつも同じ形で見るか */
 function ProfileLayoutPref() {
   const value = usePrefs((s) => s.profileLayout);
-  return <LayoutPicker<ProfileLayoutPrefId> label="人のプロフィールの形" value={value} onChange={(v) => usePrefs.getState().setProfileLayout(v)} withOwner />;
+  return <LayoutPicker<ProfileLayoutPrefId> label={t("人のプロフィールの形")} value={value} onChange={(v) => usePrefs.getState().setProfileLayout(v)} withOwner />;
 }
 
 function Divider() {
@@ -26,7 +27,7 @@ export default function LookScreen() {
   const { height } = useWindowDimensions();
   return (
     <ScreenFrame>
-      <Window title="色と投稿の見た目" onClose={goBack}>
+      <Window title={t("色と投稿の見た目")} onClose={goBack}>
         {/* 見本は上に置いたまま（選び方だけを動かす）。高すぎると選び方が見えないので、画面の 4 割ほどまで */}
         <View className="border-b border-line bg-page" style={{ maxHeight: Math.max(240, height * 0.4) }}>
           <ScrollView>
@@ -40,10 +41,10 @@ export default function LookScreen() {
           <Divider />
           <FineChoices />
           <Divider />
-          <SectionHead title="Kemuri（ストーリー）の輪" icon="flame" />
+          <SectionHead title={t("Kemuri（ストーリー）の輪")} icon="flame" />
           <StoryRingPicker />
           <Divider />
-          <SectionHead title="人のプロフィールの形" icon="user" />
+          <SectionHead title={t("人のプロフィールの形")} icon="user" />
           <View className="px-[16px]">
             <ProfileLayoutPref />
           </View>
