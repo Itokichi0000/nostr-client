@@ -16,6 +16,7 @@ import type { ProfileLayoutId } from "@/lib/profileLayout";
 import { AccentScope } from "@/theme/ThemeProvider";
 import type { AccentId } from "@/theme/themes";
 import { EditableAvatar } from "./EditHeader";
+import { t } from "@/i18n";
 
 function Chip({ icon, text, accent }: { icon: IconName; text: string; accent?: boolean }) {
   return (
@@ -62,7 +63,7 @@ export function ProfilePreview({
         </View>
       ) : (
         <Txt tone="sub" className={`mt-[10px] text-[13px] ${align === "center" ? "text-center" : ""}`}>
-          （自己紹介はまだありません）
+          {t("（自己紹介はまだありません）")}
         </Txt>
       )}
       {badges.length > 0 ? (
@@ -80,7 +81,7 @@ export function ProfilePreview({
       <View className={`mt-[10px] flex-row flex-wrap gap-[6px] ${align === "center" ? "justify-center" : ""}`}>
         {website ? <Chip icon="globe" text={shortLink(website, 28)} accent /> : null}
         {v("lud16") ? <Chip icon="zap" text={v("lud16")} /> : null}
-        {birthday ? <Chip icon="calendar" text={isBirthdayToday(birthday) ? "今日が誕生日 🎉" : birthdayText(birthday)} accent={isBirthdayToday(birthday)} /> : null}
+        {birthday ? <Chip icon="calendar" text={isBirthdayToday(birthday) ? t("今日が誕生日 🎉") : birthdayText(birthday)} accent={isBirthdayToday(birthday)} /> : null}
         <Chip icon="copy" text={shortNpub(pubkey)} />
       </View>
     </>
@@ -95,14 +96,14 @@ export function ProfilePreview({
     weekly: 6,
     avatar: (size) => <EditableAvatar pubkey={pubkey} url={v("picture")} size={size} />,
     stats: [
-      { key: "weekly", value: "6", label: "今週の投稿", a11y: "今週の投稿" },
-      { key: "following", value: "–", label: "フォロー中", a11y: "フォロー中" },
-      { key: "followers", value: <Icon name="users" size={20} tone="accent" />, label: "フォロワー", a11y: "フォロワー" },
+      { key: "weekly", value: "6", label: t("今週の投稿"), a11y: t("今週の投稿") },
+      { key: "following", value: "–", label: t("フォロー中"), a11y: t("フォロー中") },
+      { key: "followers", value: <Icon name="users" size={20} tone="accent" />, label: t("フォロワー"), a11y: t("フォロワー") },
     ],
     body,
   };
   return (
-    <View accessibilityLabel="プロフィールでの見え方" pointerEvents="none">
+    <View accessibilityLabel={t("プロフィールでの見え方")} pointerEvents="none">
       <AccentScope accent={accent}>
         <View className="bg-page pb-[14px]">
           <ProfileLayout layout={layout} model={model} />

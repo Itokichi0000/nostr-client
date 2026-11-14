@@ -99,20 +99,21 @@ import { ComposeLinkPreview, duplicatePollOptions } from "@/components/compose/C
 import { rememberMentioned } from "@/lib/mentionHistory";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useTextScale } from "@/lib/uxPrefs";
+import { t } from "@/i18n";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
-  { label: "1 時間", sec: 3600 },
-  { label: "24 時間", sec: 86400 },
-  { label: "7 日", sec: 7 * 86400 },
+  { label: "1 時間", sec: 3600 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "24 時間", sec: 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "7 日", sec: 7 * 86400 }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /** 投票の締め切り */
 const POLL_ENDS: { label: string; sec: number | null }[] = [
-  { label: "1 日", sec: 86400 },
-  { label: "3 日", sec: 3 * 86400 },
-  { label: "7 日", sec: 7 * 86400 },
-  { label: "なし", sec: null },
+  { label: "1 日", sec: 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "3 日", sec: 3 * 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "7 日", sec: 7 * 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "なし", sec: null }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /**
@@ -194,7 +195,7 @@ function Suggestion({
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`${entry.name} をメンション`}
+      accessibilityLabel={t("{name} をメンション", { name: entry.name })}
       onPress={() => onPick(entry)}
       className="flex-row items-center gap-[8px] px-[12px] py-[8px]"
     >
@@ -218,11 +219,11 @@ function TagSuggestions({ tags, onPick }: { tags: string[]; onPick: (tag: string
       style={{ flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }}
     >
-      {tags.map((t) => (
-        <Squish key={t} accessibilityRole="button" accessibilityLabel={`#${t} を入れる`} onPress={() => onPick(t)}>
+      {tags.map((tag) => (
+        <Squish key={tag} accessibilityRole="button" accessibilityLabel={t("#{tag} を入れる", { tag })} onPress={() => onPick(tag)}>
           <View className="rounded-full bg-chip px-[12px] py-[6px]">
             <Txt tone="accent" className="text-[14px] font-bold">
-              #{t}
+              #{tag}
             </Txt>
           </View>
         </Squish>
@@ -588,7 +589,7 @@ export default function ComposeScreen() {
     )
       return;
     if (!pollReady) {
-      toast(pollDupes.size > 0 ? "同じ選択肢が 2 つあります。どちらかを変えてください" : "投票の選択肢を 2 つ以上入れてください", "error");
+      toast(pollDupes.size > 0 ? t("同じ選択肢が 2 つあります。どちらかを変えてください") : t("投票の選択肢を 2 つ以上入れてください"), "error");
       return;
     }
     // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
@@ -599,7 +600,7 @@ export default function ComposeScreen() {
     // 選んだアカウントの署名者がない（ログアウトした）ときは、使用中のアカウントで代わりに署名・アップロードしない
     if (other && !signer) {
       feedback.error();
-      toast("このアカウントでは署名できません。投稿するアカウントを選び直してください", "error");
+      toast(t("このアカウントでは署名できません。投稿するアカウントを選び直してください"), "error");
       return;
     }
     // 返信した相手は、次から @ の候補で先に出す
@@ -620,7 +621,7 @@ export default function ComposeScreen() {
             : NDKKind.Text;
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
       const threadParts = threaded && !pollOn && !community && !asPicture ? numberThread(splitThread(textBody)) : null;
-      const as = other ? `${displayName(myProfile, authorPubkey!)} として` : "";
+      const as = other ? t("{name} として", { name: displayName(myProfile, authorPubkey!) }) : "";
       // 本文とタグを組み立てる。写真の URL・imeta が要るので、写真が置き終わってから呼ぶ（投稿画面を閉じたあとのこともある）
       const build = async (media: UploadedMedia[]) => {
         // 添付の URL は本文の最後に足す（連投では 1 つ目に）
@@ -683,7 +684,6 @@ export default function ComposeScreen() {
         // 上がるまでは下書きを残す（取り消したら・失敗したら、そこから開き直せる）
         saveDraft({ ...draftBase, media });
         sent.current = true;
-        const what = pollOn ? "投票" : isReply ? "返信" : "のろし";
         let leaveMs = 0;
         sendInBackground({
           media: att.slots(),
@@ -694,8 +694,8 @@ export default function ComposeScreen() {
           undo: usePrefs.getState().undoSend,
           pressedAt,
           replyTo: replyTo ?? undefined,
-          waiting: `${as}${what}を上げます…`,
-          done: pollOn ? `${as}投票を上げました` : isReply ? `${as}返信しました` : `${as}のろしを上げました`,
+          waiting: as + (pollOn ? t("投票を上げます…") : isReply ? t("返信を上げます…") : t("のろしを上げます…")),
+          done: as + (pollOn ? t("投票を上げました") : isReply ? t("返信しました") : t("のろしを上げました")),
           draft: { key, owner: author, save: (list) => saveDraft({ ...draftBase, media: list }) },
           reopen: { draft: key, ...draftMeta },
           onSigned: () => noteComposeTime({ at: pressedAt, signedMs: Date.now() - pressedAt, leaveMs }),
@@ -721,7 +721,7 @@ export default function ComposeScreen() {
         sent.current = true;
         removeDraft(key, author);
         feedback.sent();
-        toast(`${as}${formatSendTime(sendAt)} に上げます`);
+        toast(as + t("{time} に上げます", { time: formatSendTime(sendAt) }));
         leave();
         return;
       }
@@ -736,7 +736,7 @@ export default function ComposeScreen() {
         setDeliveryDone(true);
         feedback.sent();
         await new Promise((r) => setTimeout(r, 550));
-        toast("編集しました");
+        toast(t("編集しました"));
         leave();
         return;
       }
@@ -759,7 +759,7 @@ export default function ComposeScreen() {
       if (rewriteOf)
         await deleteNote(rewriteOf).catch(() =>
           toast(
-            "元の投稿を消せませんでした。メニューから消してください",
+            t("元の投稿を消せませんでした。メニューから消してください"),
             "error",
           ),
         );
@@ -767,14 +767,14 @@ export default function ComposeScreen() {
       await new Promise((r) => setTimeout(r, 550));
       toast(
         parts.length > 1
-          ? `${as}${parts.length} つ連投しました`
+          ? as + t("{n} つ連投しました", { n: parts.length })
           : rewriteOf
-            ? "書き直しました"
+            ? t("書き直しました")
             : pollOn
-              ? `${as}投票を上げました`
+              ? as + t("投票を上げました")
               : isReply
-                ? `${as}返信しました`
-                : `${as}のろしを上げました`,
+                ? as + t("返信しました")
+                : as + t("のろしを上げました"),
       );
       leave();
     } catch (e) {
@@ -791,18 +791,18 @@ export default function ComposeScreen() {
 
   const chooseExpire = () =>
     openSheet({
-      title: "消える投稿",
+      title: t("消える投稿"),
       header: (
         <Txt
           tone="sub"
           className="px-[12px] pb-[6px] text-[12.5px] leading-[19px]"
         >
-          選んだ時間がたつと、対応しているリレーとクライアントから消えます（NIP-40）。すべてのリレーで消えるとは限りません
+          {t("選んだ時間がたつと、対応しているリレーとクライアントから消えます（NIP-40）。すべてのリレーで消えるとは限りません")}
         </Txt>
       ),
       items: [
         ...EXPIRE_CHOICES.map((c) => ({
-          label: `${c.label}で消える`,
+          label: t("{time}で消える", { time: t(c.label) }),
           icon: "hourglass" as const,
           tone: expireSec === c.sec ? ("accent" as const) : undefined,
           onPress: () => setExpireSec(c.sec),
@@ -810,7 +810,7 @@ export default function ComposeScreen() {
         ...(expireSec
           ? [
               {
-                label: "消えないようにする",
+                label: t("消えないようにする"),
                 icon: "close" as const,
                 onPress: () => setExpireSec(null),
               },
@@ -824,17 +824,17 @@ export default function ComposeScreen() {
     // 付けたままアカウントを変えると、2 つのアカウントのつながりが知られるので、外してから変えてもらう
     if (att.items.length > 0) {
       feedback.error();
-      toast("写真・動画を付けているあいだは、投稿するアカウントを変えられません。外してから変えてください", "error");
+      toast(t("写真・動画を付けているあいだは、投稿するアカウントを変えられません。外してから変えてください"), "error");
       return;
     }
     openSheet({
-      title: "投稿するアカウント",
+      title: t("投稿するアカウント"),
       items: signingAccounts.map((a) => ({
         label: displayName(useUserProfilesStore.getState().profiles.get(a.pubkey), a.pubkey),
         icon:
           a.pubkey === authorPubkey ? ("check" as const) : ("user" as const),
         tone: a.pubkey === authorPubkey ? ("accent" as const) : undefined,
-        hint: `${SIGNER_LABEL[a.mode]}${a.pubkey === me ? "・使用中" : ""}`,
+        hint: `${t(SIGNER_LABEL[a.mode])}${a.pubkey === me ? t("・使用中") : ""}`,
         onPress: () => {
           if (a.pubkey === authorPubkey) return;
           // 下書きは変えた先のアカウントのものにする（前のアカウントの分は消し、保存し直す）
@@ -880,14 +880,14 @@ export default function ComposeScreen() {
     }, 280);
   };
   const title = isRewrite
-    ? "書き直す"
+    ? t("書き直す")
     : isReply
-      ? "返信"
+      ? t("返信")
       : isQuote
-        ? "引用して投稿"
+        ? t("引用して投稿")
         : community
-          ? `${community.name} に投稿`
-          : "新しいのろし";
+          ? t("{name} に投稿", { name: community.name })
+          : t("新しいのろし");
   const chars = [...text].length;
   const cannotPost =
     busy ||
@@ -903,17 +903,18 @@ export default function ComposeScreen() {
   // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
   const canPicture = plainPost && canPostAsPicture(att.items);
   const pictureChoosable = canPicture && !pollOn;
-  const expireLabel = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
+  const expireLabelJa = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
+  const expireLabel = expireLabelJa ? t(expireLabelJa) : undefined;
   const options: Option[] = [
     // 写真として出す（NIP-68）：画像を添付したときだけ（いちばん前に出す）。Olas などで写真として見える
-    ...(pictureChoosable ? [{ id: "picture" as const, icon: "image" as const, label: "写真として出す", text: "写真として出す", active: pictureOn }] : []),
+    ...(pictureChoosable ? [{ id: "picture" as const, icon: "image" as const, label: t("写真として出す"), text: t("写真として出す"), active: pictureOn }] : []),
     ...(!isRewrite
-      ? [{ id: "schedule" as const, icon: "clock" as const, label: "予約して送る", text: sendAt ? `${formatSendTime(sendAt)}（${untilText(sendAt)}）に予約` : "予約", active: !!sendAt }]
+      ? [{ id: "schedule" as const, icon: "clock" as const, label: t("予約して送る"), text: sendAt ? t("{time}（{until}）に予約", { time: formatSendTime(sendAt), until: untilText(sendAt) }) : t("予約"), active: !!sendAt }]
       : []),
-    { id: "expire", icon: "hourglass", label: "消える投稿にする", text: expireLabel ? `${expireLabel}で消える` : "消える", active: !!expireSec },
-    { id: "warning", icon: "eye-off", label: "閲覧注意を付ける", text: "閲覧注意", active: warning !== null },
-    ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: "投票を作る", text: "投票", active: pollOn }] : []),
-    ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: "ライブ配信", text: "ライブ配信", active: false }] : []),
+    { id: "expire", icon: "hourglass", label: t("消える投稿にする"), text: expireLabel ? t("{time}で消える", { time: expireLabel }) : t("消える"), active: !!expireSec },
+    { id: "warning", icon: "eye-off", label: t("閲覧注意を付ける"), text: t("閲覧注意"), active: warning !== null },
+    ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: t("投票を作る"), text: t("投票"), active: pollOn }] : []),
+    ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: t("ライブ配信"), text: t("ライブ配信"), active: false }] : []),
   ];
   const runOption = (id: OptionId) => {
     switch (id) {
@@ -921,10 +922,10 @@ export default function ComposeScreen() {
         if (!sendAt) return chooseSendTime({}, (at) => setSendAt(at));
         // 予約してあるときは、時刻を変えるか、やめるか
         return openSheet({
-          title: `${formatSendTime(sendAt)} に予約しています`,
+          title: t("{time} に予約しています", { time: formatSendTime(sendAt) }),
           items: [
-            { label: "時刻を変える", icon: "clock", onPress: () => chooseSendTime({ initial: sendAt }, (at) => setSendAt(at)) },
-            { label: "予約をやめる（すぐ送る）", icon: "close", tone: "hot", onPress: () => setSendAt(null) },
+            { label: t("時刻を変える"), icon: "clock", onPress: () => chooseSendTime({ initial: sendAt }, (at) => setSendAt(at)) },
+            { label: t("予約をやめる（すぐ送る）"), icon: "close", tone: "hot", onPress: () => setSendAt(null) },
           ],
         });
       case "expire":
@@ -985,20 +986,20 @@ export default function ComposeScreen() {
             <View className="absolute inset-0 items-center justify-center rounded-[20px] bg-soft" style={{ borderWidth: 2, borderStyle: "dashed", borderColor: colors.accent, opacity: 0.95 }} pointerEvents="none">
               <Icon name="image-plus" size={34} tone="accent" />
               <Txt tone="accent" className="pt-[6px] text-[15px] font-bold">
-                ここに落とすと添付します
+                {t("ここに落とすと添付します")}
               </Txt>
             </View>
           ) : null}
           {warning !== null ? (
             <View className="gap-[6px] border-t border-line bg-soft p-[12px]" onLayout={spot("warning")}>
               <Txt tone="hot" className="text-[12px]">
-                閲覧注意を付けて投稿します（タップするまで本文が隠れます）
+                {t("閲覧注意を付けて投稿します（タップするまで本文が隠れます）")}
               </Txt>
               <TextField
                 value={warning}
                 onChangeText={setWarning}
-                placeholder="理由（なくてもよい）"
-                accessibilityLabel="閲覧注意の理由"
+                placeholder={t("理由（なくてもよい）")}
+                accessibilityLabel={t("閲覧注意の理由")}
                 onFocus={() => reveal("warning")}
               />
             </View>
@@ -1009,11 +1010,11 @@ export default function ComposeScreen() {
               <View className="flex-row items-center gap-[6px]">
                 <Icon name="poll" size={15} tone="accent" />
                 <Txt round className="flex-1 text-[13px]">
-                  投票（本文が問いになります）
+                  {t("投票（本文が問いになります）")}
                 </Txt>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="投票をやめる"
+                  accessibilityLabel={t("投票をやめる")}
                   hitSlop={8}
                   onPress={() => setPollOn(false)}
                 >
@@ -1034,8 +1035,8 @@ export default function ComposeScreen() {
                           list.map((x, j) => (j === i ? v.slice(0, 80) : x)),
                         )
                       }
-                      placeholder={`選択肢 ${i + 1}`}
-                      accessibilityLabel={`選択肢 ${i + 1}`}
+                      placeholder={t("選択肢 {n}", { n: i + 1 })}
+                      accessibilityLabel={t("選択肢 {n}", { n: i + 1 })}
                       // Enter（キーボードの「次へ」）で次の選択肢へ。最後の欄なら、1 つ足して移る（6 つまで）
                       returnKeyType={i < pollOptions.length - 1 || pollOptions.length < 6 ? "next" : "done"}
                       submitBehavior="submit"
@@ -1048,14 +1049,14 @@ export default function ComposeScreen() {
                     />
                     {pollDupes.has(i) ? (
                       <Txt tone="hot" className="px-[4px] pt-[2px] text-[11.5px]">
-                        同じ選択肢がほかにもあります
+                        {t("同じ選択肢がほかにもあります")}
                       </Txt>
                     ) : null}
                   </View>
                   {pollOptions.length > 2 ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`選択肢 ${i + 1} を消す`}
+                      accessibilityLabel={t("選択肢 {n} を消す", { n: i + 1 })}
                       hitSlop={6}
                       onPress={() =>
                         setPollOptions((list) => list.filter((_, j) => j !== i))
@@ -1069,7 +1070,7 @@ export default function ComposeScreen() {
               <View className="flex-row flex-wrap items-center gap-[6px]">
                 {pollOptions.length < 6 ? (
                   <Button
-                    label="選択肢を足す"
+                    label={t("選択肢を足す")}
                     icon="plus"
                     size="sm"
                     variant="accent"
@@ -1077,7 +1078,7 @@ export default function ComposeScreen() {
                   />
                 ) : null}
                 <Button
-                  label={pollMultiple ? "いくつでも選べる" : "1 つだけ選ぶ"}
+                  label={pollMultiple ? t("いくつでも選べる") : t("1 つだけ選ぶ")}
                   size="sm"
                   variant="outline"
                   onPress={() => setPollMultiple((v) => !v)}
@@ -1085,12 +1086,12 @@ export default function ComposeScreen() {
               </View>
               <View className="flex-row flex-wrap items-center gap-[6px]">
                 <Txt tone="sub" className="text-[12px]">
-                  締め切り
+                  {t("締め切り")}
                 </Txt>
                 {POLL_ENDS.map((c) => (
                   <Button
                     key={c.label}
-                    label={c.label}
+                    label={t(c.label)}
                     size="sm"
                     variant={pollEnds === c.sec ? "selected" : "outline"}
                     onPress={() => setPollEnds(c.sec)}
@@ -1098,7 +1099,7 @@ export default function ComposeScreen() {
                 ))}
               </View>
               <Txt tone="sub" className="text-[11px] leading-[16px]">
-                投票（NIP-88）に対応していないクライアントでは、投票として見えないことがあります
+                {t("投票（NIP-88）に対応していないクライアントでは、投票として見えないことがあります")}
               </Txt>
             </View>
           ) : null}
@@ -1107,7 +1108,7 @@ export default function ComposeScreen() {
             <Pressable
               accessibilityRole="switch"
               accessibilityState={{ checked: threadOn }}
-              accessibilityLabel={`連投にする（${threadCount} つに分ける）`}
+              accessibilityLabel={t("連投にする（{n} つに分ける）", { n: threadCount })}
               onPress={() => {
                 feedback.tap();
                 setThreadOn((v) => !v);
@@ -1130,13 +1131,11 @@ export default function ComposeScreen() {
                   className={`text-[13px] font-bold ${threadOn ? "text-accent" : ""}`}
                 >
                   {threadOn
-                    ? `${threadCount} つの連投にします`
-                    : `連投にする（${threadCount} つに分ける）`}
+                    ? t("{n} つの連投にします", { n: threadCount })
+                    : t("連投にする（{n} つに分ける）", { n: threadCount })}
                 </Txt>
                 <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-                  長い文を {THREAD_CHUNK}{" "}
-                  文字ほどで区切り、返信でつなげて上げます。番号（1/
-                  {threadCount}）が付きます
+                  {t("長い文を {chunk} 文字ほどで区切り、返信でつなげて上げます。番号（1/{n}）が付きます", { chunk: THREAD_CHUNK, n: threadCount })}
                 </Txt>
               </View>
               <View
@@ -1155,11 +1154,11 @@ export default function ComposeScreen() {
               numberOfLines={1}
             >
               {uploading > 0
-                ? `写真を置いています（${uploading}）… 先に押しても、置き終わったら一緒に上がります`
+                ? t("写真を置いています（{n}）… 先に押しても、置き終わったら一緒に上がります", { n: uploading })
                 : att.failed > 0
-                  ? `置けなかった写真が ${att.failed} つ（押すと置き直します）`
-                  : `${chars} 文字${media.length ? ` · 写真 ${media.length}` : ""} · 下書き保存済み`}
-              {Platform.OS === "web" ? "　Ctrl + Enter で投稿" : ""}
+                  ? t("置けなかった写真が {n} つ（押すと置き直します）", { n: att.failed })
+                  : t("{n} 文字", { n: chars }) + (media.length ? t(" · 写真 {n}", { n: media.length }) : "") + t(" · 下書き保存済み")}
+              {Platform.OS === "web" ? t("　Ctrl + Enter で投稿") : ""}
             </Txt>
           ) : null}
     </>
@@ -1185,7 +1184,7 @@ export default function ComposeScreen() {
                 keyboardShouldPersistTaps="handled"
                 style={{ flexGrow: 0, flexShrink: 0 }}
                 contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 9 }}
-                accessibilityLabel="投稿の設定"
+                accessibilityLabel={t("投稿の設定")}
               >
                 {options.map((o) => (
                   <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
@@ -1193,23 +1192,23 @@ export default function ComposeScreen() {
                 <ZapSplitChip split={zapSplit} author={authorPubkey} />
               </ScrollView>
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
-                <ToolButton icon="image-plus" label="画像・動画を添付" active={uploading > 0} onPress={() => void attach()} />
-                <ToolButton icon="at" label="メンションを入れる" onPress={insertAt} />
-                <ToolButton icon="edit" label="お絵かき" active={drawing} onPress={() => setDrawing(true)} />
+                <ToolButton icon="image-plus" label={t("画像・動画を添付")} active={uploading > 0} onPress={() => void attach()} />
+                <ToolButton icon="at" label={t("メンションを入れる")} onPress={insertAt} />
+                <ToolButton icon="edit" label={t("お絵かき")} active={drawing} onPress={() => setDrawing(true)} />
                 <View className="flex-1" />
                 {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
                 {chars > 0 ? <CharRing chars={chars} parts={threadCount} /> : null}
               <Button
                 label={
                   sendAt
-                    ? "予約する"
+                    ? t("予約する")
                     : threaded && !pollOn && !isCommunity
-                      ? `${threadCount} つ連投する`
+                      ? t("{n} つ連投する", { n: threadCount })
                       : isRewrite
-                        ? "書き直す"
+                        ? t("書き直す")
                         : isReply
-                          ? "返信する"
-                          : "のろしを上げる"
+                          ? t("返信する")
+                          : t("のろしを上げる")
                 }
                 icon={sendAt ? "clock" : "flame"}
                 variant="primary"
@@ -1220,14 +1219,14 @@ export default function ComposeScreen() {
                   // 押せない理由は、押したときに知らせる
                   toast(
                     (isReply && !replyTo) || (isQuote && !quoted)
-                        ? "返信先の投稿がまだ読み込めていません"
+                        ? t("返信先の投稿がまだ読み込めていません")
                         : isCommunity && !community
-                          ? "コミュニティを読み込み中です"
+                          ? t("コミュニティを読み込み中です")
                           : !pollReady
                             ? pollDupes.size > 0
-                              ? "同じ選択肢が 2 つあります。どちらかを変えてください"
-                              : "投票の選択肢を 2 つ以上入れてください"
-                            : "本文を入れてください",
+                              ? t("同じ選択肢が 2 つあります。どちらかを変えてください")
+                              : t("投票の選択肢を 2 つ以上入れてください")
+                            : t("本文を入れてください"),
                     "error",
                   );
                 }}
@@ -1246,7 +1245,7 @@ export default function ComposeScreen() {
         <Window
           title={title}
           onClose={() => {
-            if (text.trim() && !sent.current) toast("下書きを保存しました");
+            if (text.trim() && !sent.current) toast(t("下書きを保存しました"));
             goBack();
           }}
         >
@@ -1261,22 +1260,22 @@ export default function ComposeScreen() {
             {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
               <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
                 {draftCount > 0 ? (
-                  <Squish accessibilityRole="button" accessibilityLabel={`下書き ${draftCount} 件を開く`} onPress={() => router.push("/drafts")} className="flex-1">
+                  <Squish accessibilityRole="button" accessibilityLabel={t("下書き {n} 件を開く", { n: draftCount })} onPress={() => router.push("/drafts")} className="flex-1">
                     <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
                       <Icon name="draft" size={15} tone="accent" />
                       <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                        下書き {draftCount} 件
+                        {t("下書き {n} 件", { n: draftCount })}
                       </Txt>
                       <Icon name="chevron-right" size={14} tone="accent" />
                     </View>
                   </Squish>
                 ) : null}
                 {scheduledCount > 0 ? (
-                  <Squish accessibilityRole="button" accessibilityLabel={`予約 ${scheduledCount} 件を開く`} onPress={() => router.push("/scheduled")} className="flex-1">
+                  <Squish accessibilityRole="button" accessibilityLabel={t("予約 {n} 件を開く", { n: scheduledCount })} onPress={() => router.push("/scheduled")} className="flex-1">
                     <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
                       <Icon name="clock" size={15} tone="accent" />
                       <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                        予約 {scheduledCount} 件
+                        {t("予約 {n} 件", { n: scheduledCount })}
                       </Txt>
                       <Icon name="chevron-right" size={14} tone="accent" />
                     </View>
@@ -1292,7 +1291,7 @@ export default function ComposeScreen() {
               <View className="mx-[12px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
                 <Icon name="link" size={14} tone="sub" />
                 <Txt tone="sub" className="flex-1 text-[12px] leading-[17px]">
-                  本文はリンクから入ったものです。中身を確かめてから上げてください
+                  {t("本文はリンクから入ったものです。中身を確かめてから上げてください")}
                 </Txt>
               </View>
             ) : null}
@@ -1307,8 +1306,8 @@ export default function ComposeScreen() {
                   ) : (
                     <Txt tone="sub" className="text-[12px]">
                       {replyTo === null
-                        ? "[ 返信先が見つかりません ]"
-                        : "読み込み中…"}
+                        ? t("[ 返信先が見つかりません ]")
+                        : t("読み込み中…")}
                     </Txt>
                   )}
                 </View>
@@ -1323,7 +1322,7 @@ export default function ComposeScreen() {
               }
               accessibilityLabel={
                 signingAccounts.length > 1
-                  ? "投稿するアカウントを選ぶ"
+                  ? t("投稿するアカウントを選ぶ")
                   : undefined
               }
               disabled={signingAccounts.length < 2 || busy}
@@ -1336,7 +1335,7 @@ export default function ComposeScreen() {
                   {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
                 </Txt>
                 <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
-                  {other ? "ほかのアカウントで投稿" : SIGNER_LABEL[mode]}
+                  {other ? t("ほかのアカウントで投稿") : t(SIGNER_LABEL[mode])}
                 </Txt>
               </View>
               {signingAccounts.length > 1 ? (
@@ -1356,7 +1355,7 @@ export default function ComposeScreen() {
                       ))}
                   </View>
                   <Txt tone="sub" className="text-[12px] font-bold">
-                    切り替え
+                    {t("切り替え")}
                   </Txt>
                   <Icon name="chevron-down" size={13} tone="sub" />
                 </View>
@@ -1382,16 +1381,16 @@ export default function ComposeScreen() {
                 }}
                 placeholder={
                   oogiriOn && plainPost && !pollOn
-                    ? "お題を書く（例：こんな〇〇はいやだ）"
+                    ? t("お題を書く（例：こんな〇〇はいやだ）")
                     : isReply
-                    ? "返信を書く"
+                    ? t("返信を書く")
                     : isQuote
-                      ? "ひとこと添える"
-                      : "いまどうしてる？"
+                      ? t("ひとこと添える")
+                      : t("いまどうしてる？")
                 }
                 placeholderTextColor={colors.sub}
                 selectionColor={colors.accent}
-                accessibilityLabel={isReply ? "返信の本文" : "投稿の本文"}
+                accessibilityLabel={isReply ? t("返信の本文") : t("投稿の本文")}
                 multiline
                 autoFocus
                 textAlignVertical="top"
@@ -1412,7 +1411,7 @@ export default function ComposeScreen() {
                 <View className="flex-row items-center gap-[5px] pl-[4px]">
                   <Icon name="quote" size={13} tone="sub" />
                   <Txt tone="sub" className="text-[12px] font-bold">
-                    引用する投稿
+                    {t("引用する投稿")}
                   </Txt>
                 </View>
                 {params.quote ? (

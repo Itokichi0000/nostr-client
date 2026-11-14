@@ -16,6 +16,7 @@ import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { MAX_CLOSE_FRIENDS, setCloseFriend, signerReadyForStories, useStories } from "@/nostr/stories";
+import { t } from "@/i18n";
 
 function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,7 @@ function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
     <Pressable
       accessibilityRole="switch"
       accessibilityState={{ checked: on, busy }}
-      accessibilityLabel={on ? "親しい友達から外す" : "親しい友達に入れる"}
+      accessibilityLabel={on ? t("親しい友達から外す") : t("親しい友達に入れる")}
       disabled={busy}
       onPress={async () => {
         setBusy(true);
@@ -63,7 +64,7 @@ export default function CloseFriendsScreen() {
   }, [people, q, profiles, set]);
   return (
     <ScreenFrame>
-      <Window title="親しい友達" onClose={goBack}>
+      <Window title={t("親しい友達")} onClose={goBack}>
         <FlatList
           data={friends === null ? [] : shown}
           keyExtractor={(p) => p}
@@ -71,13 +72,13 @@ export default function CloseFriendsScreen() {
           ListHeaderComponent={
             <View className="gap-[10px] px-[14px] pb-[6px] pt-[14px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                親しい友達だけの Kemuri を見せる人（{set.size} / {MAX_CLOSE_FRIENDS} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません
+                {t("親しい友達だけの Kemuri を見せる人（{n} / {max} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません", { n: set.size, max: MAX_CLOSE_FRIENDS })}
               </Txt>
-              <TextField value={q} onChangeText={setQ} placeholder="名前でさがす" accessibilityLabel="名前でさがす" />
+              <TextField value={q} onChangeText={setQ} placeholder={t("名前でさがす")} accessibilityLabel={t("名前でさがす")} />
             </View>
           }
           renderItem={({ item }) => <PersonRow pubkey={item} right={<Toggle pubkey={item} on={set.has(item)} />} />}
-          ListEmptyComponent={friends === null ? <SkeletonRows count={4} /> : <EmptyState title="まだだれもフォローしていません" body="フォローしている人から選べます" />}
+          ListEmptyComponent={friends === null ? <SkeletonRows count={4} /> : <EmptyState title={t("まだだれもフォローしていません")} body={t("フォローしている人から選べます")} />}
         />
       </Window>
     </ScreenFrame>

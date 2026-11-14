@@ -9,20 +9,27 @@ import { Txt } from "@/components/Txt";
 import { displayName, relativeTime } from "@/lib/format";
 import { badgeRoute, type Badge } from "@/nostr/badges";
 import { BadgeArt } from "./BadgeArt";
+import { isEnglish, t } from "@/i18n";
 
 /** 「3日前」「10/16」「たったいま」（もらった・贈った時刻） */
 export function agoText(at: number | undefined): string {
   const r = relativeTime(at);
   if (!r) return "";
-  if (r === "いま") return "たったいま";
-  return /[分間日]$/.test(r) ? `${r}前` : r;
+  // 英語：「just now」「3m ago」「Mar 4」（relativeTime の形に合わせる）
+  if (isEnglish()) {
+    if (r === "いま" || /^now$/i.test(r)) return "just now";
+    return /^\d+\s?[a-z]{1,4}$/i.test(r) ? `${r} ago` : r;
+  }
+  if (r === "いま") return "たったいま"; // i18n-ignore（日本語のときだけ）
+  return /[分間日]$/.test(r) ? `${r}前` : r; // i18n-ignore（日本語のときだけ）
 }
 
-/** 「3日前にもらいました」「たったいまもらいました」 */
+/** 「3日前にもらいました」「たったいまもらいました」（英語は「Received 3d ago」。verb は t() で訳したもの） */
 export function whenText(at: number | undefined, verb: string): string {
   const a = agoText(at);
-  if (a === "たったいま") return `たったいま${verb}`;
-  return a.endsWith("前") ? `${a}に${verb}` : `${a} に${verb}`;
+  if (isEnglish()) return a ? `${verb} ${a}` : verb;
+  if (a === "たったいま") return `たったいま${verb}`; // i18n-ignore（日本語のときだけ）
+  return a.endsWith("前") ? `${a}に${verb}` : `${a} に${verb}`; // i18n-ignore（日本語のときだけ）
 }
 
 /** 作った人の名前（小さく） */
@@ -57,7 +64,7 @@ export function BadgeTile({
     <Squish
       to={MOTION.pressIcon}
       accessibilityRole="button"
-      accessibilityLabel={label ?? `バッジ：${badge.name}`}
+      accessibilityLabel={label ?? t("バッジ：{name}", { name: badge.name })}
       onPress={() => router.push(badgeRoute(badge.coord))}
       style={{ width }}
       faceStyle={{ alignItems: "center", gap: 5 }}

@@ -10,6 +10,7 @@ import { THREAD_CHUNK } from "@/lib/thread";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Kick, useRiseCount } from "../Flair";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 const SIZE = 28;
 const STROKE = 3;
@@ -35,7 +36,7 @@ export function CharRing({ chars, parts }: { chars: number; parts: number }) {
       <View
         testID="char-ring"
         accessibilityRole="text"
-        accessibilityLabel={over ? `${chars} 文字。連投にすると ${parts} つに分かれます` : `${chars} 文字。あと ${left} 文字で連投に分けられる長さ`}
+        accessibilityLabel={over ? t("{n} 文字。連投にすると {parts} つに分かれます", { n: chars, parts }) : t("{n} 文字。あと {left} 文字で連投に分けられる長さ", { n: chars, left })}
         style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}
       >
         <Svg width={SIZE} height={SIZE} style={{ position: "absolute", transform: [{ rotate: "-90deg" }] }} pointerEvents="none">

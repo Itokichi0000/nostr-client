@@ -15,6 +15,7 @@ import { openSheet } from "@/components/overlay/ActionSheet";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
+import { t } from "@/i18n";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 /** 並べる人の上限（壊れた投稿で何千人と並べないように） */
@@ -35,8 +36,8 @@ function PersonSwitch({ pubkey, on, locked, onToggle }: { pubkey: string; on: bo
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityLabel={`${name} に知らせる`}
-      accessibilityHint={locked ? "返信先の人には、いつも知らせます" : undefined}
+      accessibilityLabel={t("{name} に知らせる", { name })}
+      accessibilityHint={locked ? t("返信先の人には、いつも知らせます") : undefined}
       accessibilityState={{ checked: on, disabled: locked }}
       aria-checked={on}
       disabled={locked}
@@ -50,7 +51,7 @@ function PersonSwitch({ pubkey, on, locked, onToggle }: { pubkey: string; on: bo
         </Txt>
         {locked ? (
           <Txt tone="sub" className="text-[11.5px]">
-            返信先の人（外せません）
+            {t("返信先の人（外せません）")}
           </Txt>
         ) : null}
       </View>
@@ -70,13 +71,13 @@ function AudienceList({ people, author, initial, onChange }: { people: string[];
   return (
     <View className="gap-[6px]">
       <Txt tone="sub" className="px-[8px] text-[12px] leading-[18px]">
-        この返信を知らせる人です。外した人には通知が届きません（返信は見えます）
+        {t("この返信を知らせる人です。外した人には通知が届きません（返信は見えます）")}
       </Txt>
       {others.length > 1 ? (
         <View className="flex-row flex-wrap gap-[6px] px-[8px]">
           <Button
             size="sm"
-            label="全員に知らせる"
+            label={t("全員に知らせる")}
             variant={skipped.size === 0 ? "selected" : "outline"}
             onPress={() => {
               feedback.tap();
@@ -85,7 +86,7 @@ function AudienceList({ people, author, initial, onChange }: { people: string[];
           />
           <Button
             size="sm"
-            label="返信先の人だけ"
+            label={t("返信先の人だけ")}
             variant={skipped.size === others.length ? "selected" : "outline"}
             onPress={() => {
               feedback.tap();
@@ -127,14 +128,14 @@ export function ReplyAudienceRow({ parent, me, skipped, onChange }: { parent: ND
   const choosable = people.length > 1;
   const open = () =>
     openSheet({
-      title: `通知が届く人（${included.length} 人）`,
+      title: t("通知が届く人（{n} 人）", { n: included.length }),
       header: <AudienceList people={people} author={parent.pubkey} initial={skipped} onChange={onChange} />,
       items: [],
     });
   return (
     <Pressable
       accessibilityRole={choosable ? "button" : undefined}
-      accessibilityLabel={`通知が届く人：${included.length} 人${skipped.size > 0 ? `（${skipped.size} 人を外しています）` : ""}${choosable ? "。押すと選べます" : ""}`}
+      accessibilityLabel={t("通知が届く人：{n} 人", { n: included.length }) + (skipped.size > 0 ? t("（{n} 人を外しています）", { n: skipped.size }) : "") + (choosable ? t("。押すと選べます") : "")}
       disabled={!choosable}
       onPress={open}
       className="flex-row items-center gap-[8px] px-[12px] py-[8px]"
@@ -142,7 +143,7 @@ export function ReplyAudienceRow({ parent, me, skipped, onChange }: { parent: ND
     >
       <Icon name="bell" size={14} tone="sub" />
       <Txt tone="sub" className="text-[12px]">
-        通知が届く人
+        {t("通知が届く人")}
       </Txt>
       <View className="flex-row">
         {shown.map((p, i) => (
@@ -152,8 +153,8 @@ export function ReplyAudienceRow({ parent, me, skipped, onChange }: { parent: ND
         ))}
       </View>
       <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
-        {more > 0 ? `ほか ${more} 人` : ""}
-        {skipped.size > 0 ? `${more > 0 ? "・" : ""}${skipped.size} 人を外しています` : ""}
+        {more > 0 ? t("ほか {n} 人", { n: more }) : ""}
+        {skipped.size > 0 ? (more > 0 ? t("・") : "") + t("{n} 人を外しています", { n: skipped.size }) : ""}
       </Txt>
       {choosable ? <Icon name="chevron-right" size={14} tone="sub" /> : null}
     </Pressable>

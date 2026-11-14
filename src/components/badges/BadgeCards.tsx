@@ -12,6 +12,7 @@ import { displayName } from "@/lib/format";
 import { awardCoord, BADGE_DEF_KIND, badgeRoute, coordFromBadgeParam, freshOr, parseBadgeCoord, toBadge, type Badge } from "@/nostr/badges";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { BadgeArt, BADGE_GOLD } from "./BadgeArt";
+import { t } from "@/i18n";
 
 /** 定義のイベントが、その座標の持ち主のものか（naddr の取り寄せは eventLoader が署名を確かめている） */
 function defOf(event: NDKEvent | null | undefined, coord: string | null): Badge | null {
@@ -23,11 +24,11 @@ function defOf(event: NDKEvent | null | undefined, coord: string | null): Badge 
 function CardShell({ coord, badge, state, line, onLongPress }: { coord: string; badge: Badge | null; state: "loading" | "missing" | "ok"; line?: string; onLongPress?: () => void }) {
   const issuer = parseBadgeCoord(coord)?.issuer ?? "";
   const profile = useProfileValue(issuer || undefined);
-  const name = badge?.name ?? (state === "loading" ? "読み込み中…" : "バッジが見つかりません");
+  const name = badge?.name ?? (state === "loading" ? t("読み込み中…") : t("バッジが見つかりません"));
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`バッジ「${name}」を開く`}
+      accessibilityLabel={t("バッジ「{name}」を開く", { name })}
       onPress={() => router.push(badgeRoute(coord))}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -38,7 +39,7 @@ function CardShell({ coord, badge, state, line, onLongPress }: { coord: string; 
         <View className="flex-row items-center gap-[5px]">
           <Icon name="award" size={12} color={BADGE_GOLD} />
           <Txt tone="sub" className="text-[11px] font-bold">
-            バッジ
+            {t("バッジ")}
           </Txt>
         </View>
         <Txt className="text-[14.5px] font-bold" numberOfLines={2}>
@@ -55,7 +56,7 @@ function CardShell({ coord, badge, state, line, onLongPress }: { coord: string; 
         ) : null}
         {issuer ? (
           <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-            {displayName(profile, issuer)} が作ったバッジ · タップで見る
+            {t("{name} が作ったバッジ · タップで見る", { name: displayName(profile, issuer) })}
           </Txt>
         ) : null}
       </View>
@@ -89,18 +90,18 @@ export function BadgeAwardCard({ event }: { event: NDKEvent }) {
       <View className="flex-row items-center gap-[8px] rounded-[14px] border border-line bg-chip px-[10px] py-[9px]">
         <Icon name="award" size={14} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[12px]">
-          バッジを作った人でない人が出した贈りもの（本物のバッジではありません）
+          {t("バッジを作った人でない人が出した贈りもの（本物のバッジではありません）")}
         </Txt>
       </View>
     );
-  const people = new Set(event.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1])).size;
+  const people = new Set(event.tags.filter((tag) => tag[0] === "p" && /^[0-9a-f]{64}$/.test(tag[1] ?? "")).map((tag) => tag[1])).size;
   const badge = defOf(def, coord);
   return (
     <CardShell
       coord={coord}
       badge={badge}
       state={badge ? "ok" : def === undefined ? "loading" : "missing"}
-      line={`${displayName(issuer, event.pubkey)} が ${people} 人にバッジを贈りました`}
+      line={t("{name} が {n} 人にバッジを贈りました", { name: displayName(issuer, event.pubkey), n: people })}
     />
   );
 }

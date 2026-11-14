@@ -9,6 +9,7 @@ import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { skyAt } from "@/lib/sky";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 /** その人の丘とけむり（のろし台）。バナー画像がなければ空と丘を描き、今週の投稿が多いほどけむりが高い */
 export function ProfileSky({
@@ -35,7 +36,7 @@ export function ProfileSky({
   return (
     <Pressable
       accessibilityRole={banner ? "imagebutton" : undefined}
-      accessibilityLabel={banner ? "バナー画像を拡大" : `今週 ${weekly} 件の投稿`}
+      accessibilityLabel={banner ? t("バナー画像を拡大") : t("今週 {n} 件の投稿", { n: weekly })}
       disabled={!banner}
       onPress={onPress}
       style={{ height: H }}
