@@ -11,6 +11,7 @@ import { Animated as RNAnimated, Easing as RNEasing, Platform, Pressable, StyleS
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
@@ -84,7 +85,8 @@ function TurnChevron({ open }: { open: boolean }) {
  * 「くわしく」を押すと開く長い説明（はじめは閉じておく。読みたい人だけが開く）。
  * 開くと下からふわっと浮かび、閉じると少し縮みながら薄くなってから消える（ぱっと出し入れしない）
  */
-export function More({ children, label = "くわしく" }: { children: ReactNode; label?: string }) {
+export function More({ children, label: given }: { children: ReactNode; label?: string }) {
+  const label = given ?? t("くわしく");
   const [open, setOpen] = useState(false);
   // 閉じたあとも、消えきるまでは描く
   const [shown, setShown] = useState(false);
@@ -93,7 +95,7 @@ export function More({ children, label = "くわしく" }: { children: ReactNode
     <View className="gap-[2px]">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={open ? `${label}を閉じる` : label}
+        accessibilityLabel={open ? t("{label}を閉じる", { label }) : label}
         accessibilityState={{ expanded: open }}
         hitSlop={8}
         onPress={() => {
@@ -103,7 +105,7 @@ export function More({ children, label = "くわしく" }: { children: ReactNode
         className="flex-row items-center gap-[3px] self-start py-[2px]"
       >
         <Txt tone="accent" className="text-[12px] font-bold">
-          {open ? "閉じる" : label}
+          {open ? t("閉じる") : label}
         </Txt>
         <TurnChevron open={open} />
       </Pressable>
@@ -230,7 +232,8 @@ export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TIL
   const className = "min-h-[52px] flex-row items-center gap-[12px] px-[16px] py-[11px]";
   if (!onPress)
     return (
-      <View className={className} testID={testID}>
+      // 押せない行でも、名前を決めてあれば読み上げはその名前で 1 つにまとめる
+      <View className={className} testID={testID} accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel}>
         {body}
       </View>
     );
@@ -338,7 +341,7 @@ export function ChoiceRow<T extends string | number>({
       ) : (
         <View className="flex-row flex-wrap gap-[6px]">
           {options.map((o) => (
-            <Chip key={String(o.id)} on={o.id === value} label={o.label} a11y={`${name}：${o.label}`} disabled={disabled} onPress={() => onChange(o.id)} />
+            <Chip key={String(o.id)} on={o.id === value} label={o.label} a11y={t("{name}：{label}", { name, label: o.label })} disabled={disabled} onPress={() => onChange(o.id)} />
           ))}
         </View>
       )}
@@ -412,7 +415,7 @@ export function Segmented<T extends string | number>({
             key={String(o.id)}
             onLayout={pill.measure(String(o.id))}
             accessibilityRole="radio"
-            accessibilityLabel={`${name}：${o.label}`}
+            accessibilityLabel={t("{name}：{label}", { name, label: o.label })}
             accessibilityState={{ checked: on, disabled: !!disabled }}
             aria-checked={on}
             disabled={disabled}
@@ -580,13 +583,13 @@ export function RelayRow({
     <View className="min-h-[50px] flex-row items-center gap-[10px] px-[16px] py-[8px]">
       <RowLine />
       {/* 点の色だけに頼らず、読み上げでも状態を出す */}
-      <View accessible accessibilityLabel={connected ? "接続中" : "未接続"} className="w-[12px] items-center">
+      <View accessible accessibilityLabel={connected ? t("接続中") : t("未接続")} className="w-[12px] items-center">
         <View className={`h-[9px] w-[9px] rounded-full ${connected ? "bg-[#3fb27f]" : "border-[1.5px] border-sub"}`} />
       </View>
       {/* 押すとリレーの情報（NIP-11）を開く */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${hostOf(url)} の情報`}
+        accessibilityLabel={t("{host} の情報", { host: hostOf(url) })}
         onPress={() => router.push({ pathname: "/relay-info", params: { url } })}
         hitSlop={6}
         className="min-w-0 flex-1 gap-[1px]"
@@ -595,7 +598,7 @@ export function RelayRow({
           {hostOf(url)}
         </Txt>
         <Txt tone="sub" className="text-[11px]" style={connected ? { color: "#3fb27f" } : undefined}>
-          {connected ? "接続中" : "未接続"}
+          {connected ? t("接続中") : t("未接続")}
         </Txt>
       </Pressable>
       {label ? (
@@ -605,7 +608,7 @@ export function RelayRow({
           onPress={onLabelPress}
           hitSlop={8}
           accessibilityRole={onLabelPress ? "button" : "text"}
-          accessibilityHint={onLabelPress ? "押すと read / write / read+write を切り替えます" : undefined}
+          accessibilityHint={onLabelPress ? t("押すと read / write / read+write を切り替えます") : undefined}
           className={`rounded-full px-[9px] py-[3px] ${onLabelPress ? "bg-soft" : "bg-chip"}`}
         >
           <Txt tone={onLabelPress ? "accent" : "sub"} className="text-[11.5px] font-bold">
@@ -614,7 +617,7 @@ export function RelayRow({
         </Pressable>
       ) : null}
       {onRemove ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${url} を外す`} hitSlop={10} onPress={onRemove} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("{url} を外す", { url })} hitSlop={10} onPress={onRemove} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
           <Icon name="close" size={14} tone="sub" weight={2.4} />
         </Pressable>
       ) : null}

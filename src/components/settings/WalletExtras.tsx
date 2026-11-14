@@ -5,6 +5,7 @@ import { Platform, View } from "react-native";
 import { Loading } from "@/components/Cursor";
 import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { formatNumber, relativeTime } from "@/lib/format";
@@ -26,8 +27,8 @@ export function WalletPairButton() {
     setBusy(false);
     if (!opened)
       Alert.alert(
-        "つなげるウォレットのアプリが見つかりません",
-        "Alby Go・Primal など、NWC のつなぎ方に対応したウォレットのアプリを入れてから押してください。入れない場合は、ウォレットで発行した接続文字列を下に貼り付けます。",
+        t("つなげるウォレットのアプリが見つかりません"),
+        t("Alby Go・Primal など、NWC のつなぎ方に対応したウォレットのアプリを入れてから押してください。入れない場合は、ウォレットで発行した接続文字列を下に貼り付けます。"),
       );
   };
   return (
@@ -35,9 +36,9 @@ export function WalletPairButton() {
       icon="zap"
       iconColor="#f7931a"
       bold
-      label={busy ? "開いています…" : "ウォレットのアプリでつなぐ"}
+      label={busy ? t("開いています…") : t("ウォレットのアプリでつなぐ")}
       // 接続文字列は satsosnostr:// で戻ってくる。同じ名前を名乗るほかのアプリに横取りされることがあるので、上限を小さく（2026-11-03 の点検）
-      hint="Alby Go・Primal などが開きます。ウォレットの側で、使える金額の上限（予算）を小さめに決めてください"
+      hint={t("Alby Go・Primal などが開きます。ウォレットの側で、使える金額の上限（予算）を小さめに決めてください")}
       disabled={busy}
       onPress={() => void pair()}
     />
@@ -46,11 +47,11 @@ export function WalletPairButton() {
 
 function TxRow({ tx }: { tx: WalletTx }) {
   const incoming = tx.dir === "in";
-  const label = `${incoming ? "受け取り" : "支払い"} ${incoming ? "+" : "−"}${formatNumber(tx.sats)} sats`;
+  const label = incoming ? t("受け取り +{n} sats", { n: formatNumber(tx.sats) }) : t("支払い −{n} sats", { n: formatNumber(tx.sats) });
   return (
     <View
       accessible
-      accessibilityLabel={`${label}${tx.pending ? "（処理中）" : ""}${tx.note ? `。${tx.note}` : ""}`}
+      accessibilityLabel={`${label}${tx.pending ? t("（処理中）") : ""}${tx.note ? t("。{note}", { note: tx.note }) : ""}`}
       className="min-h-[52px] flex-row items-center gap-[12px] px-[16px] py-[9px]"
     >
       <RowLine inset={58} />
@@ -60,10 +61,10 @@ function TxRow({ tx }: { tx: WalletTx }) {
       <View className="min-w-0 flex-1 gap-[1px]">
         <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
           {label}
-          {tx.pending ? <Txt tone="sub" className="text-[12px]">（処理中）</Txt> : null}
+          {tx.pending ? <Txt tone="sub" className="text-[12px]">{t("（処理中）")}</Txt> : null}
         </Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          {[relativeTime(tx.at), tx.fee ? `手数料 ${formatNumber(tx.fee)} sats` : "", tx.note ?? ""].filter(Boolean).join(" · ")}
+          {[relativeTime(tx.at), tx.fee ? t("手数料 {n} sats", { n: formatNumber(tx.fee) }) : "", tx.note ?? ""].filter(Boolean).join(" · ")}
         </Txt>
       </View>
     </View>
@@ -101,12 +102,12 @@ export function WalletHistory() {
   }, [can, round]);
   if (!can) return null;
   return (
-    <Card title="最近の出入り">
+    <Card title={t("最近の出入り")}>
       <Row
         icon="repost"
-        label="読み込み直す"
+        label={t("読み込み直す")}
         chevron={false}
-        accessibilityLabel="最近の出入りを読み込み直す"
+        accessibilityLabel={t("最近の出入りを読み込み直す")}
         disabled={loading}
         onPress={() => {
           feedback.tap();
@@ -117,7 +118,7 @@ export function WalletHistory() {
       {error ? (
         <Block>
           <Txt tone="hot" className="text-[12.5px] leading-[18px]">
-            {`読み込めませんでした：${error}`}
+            {t("読み込めませんでした：{error}", { error })}
           </Txt>
         </Block>
       ) : txs === null ? (
@@ -125,7 +126,7 @@ export function WalletHistory() {
           <Loading />
         </Block>
       ) : txs.length === 0 ? (
-        <Row label="まだ出入りはありません" tone="sub" />
+        <Row label={t("まだ出入りはありません")} tone="sub" />
       ) : (
         txs.map((tx) => <TxRow key={tx.id} tx={tx} />)
       )}

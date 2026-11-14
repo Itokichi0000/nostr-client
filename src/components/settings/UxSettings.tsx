@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/TextField";
 import { BodyText, Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { formatNumber } from "@/lib/format";
 import { cleanZapPresets, DEFAULT_ZAP_PRESETS, MAX_ZAP_PRESETS, MAX_ZAP_SATS, TEXT_SCALES, useUxPrefs } from "@/lib/uxPrefs";
@@ -15,11 +16,11 @@ export function TextSizeChoice() {
   const id = useUxPrefs((s) => s.textScale);
   const setId = useUxPrefs((s) => s.setTextScale);
   return (
-    <Card title="文字の大きさ" footer="投稿・返信・DM・自己紹介の文の大きさです（パソコンとブラウザだけ。iPhone・Android は端末の設定に従います）。">
-      <ChoiceRow label="読む文の大きさ" title="文字の大きさ" options={TEXT_SCALES.map((s) => ({ id: s.id, label: s.label }))} value={id} onChange={setId} />
+    <Card title={t("文字の大きさ")} footer={t("投稿・返信・DM・自己紹介の文の大きさです（パソコンとブラウザだけ。iPhone・Android は端末の設定に従います）。")}>
+      <ChoiceRow label={t("読む文の大きさ")} title={t("文字の大きさ")} options={TEXT_SCALES.map((s) => ({ id: s.id, label: t(s.label) }))} value={id} onChange={setId} />
       <Block>
         <View className="rounded-[12px] bg-chip px-[12px] py-[10px]">
-          <BodyText accessibilityLabel="文字の大きさの見本">見本：のろしが丘から丘へ、リレーに運ばれて届きます。</BodyText>
+          <BodyText accessibilityLabel={t("文字の大きさの見本")}>{t("見本：のろしが丘から丘へ、リレーに運ばれて届きます。")}</BodyText>
         </View>
       </Block>
     </Card>
@@ -36,7 +37,7 @@ export function ZapPresetEditor() {
   const fill = (list: number[]) => Array.from({ length: MAX_ZAP_PRESETS }, (_, i) => (list[i] ? String(list[i]) : ""));
   const [texts, setTexts] = useState(() => fill(presets));
   const commit = (next = texts) => {
-    const nums = next.map((t) => Number(t)).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_ZAP_SATS);
+    const nums = next.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_ZAP_SATS);
     // 全部を空にしたときは、前の並びのまま（初めの並びに戻すのは「初めに戻す」で）
     if (nums.length === 0) return setTexts(fill(presets));
     const clean = cleanZapPresets(nums);
@@ -45,32 +46,32 @@ export function ZapPresetEditor() {
   };
   const changed = presets.join() !== DEFAULT_ZAP_PRESETS.join();
   return (
-    <Card title="Zap の金額の並び" footer={`Zap の画面の金額の札と、⚡ の長押しで選ぶ金額です（${MAX_ZAP_PRESETS} つまで。空の欄は使いません）。`}>
+    <Card title={t("Zap の金額の並び")} footer={t("Zap の画面の金額の札と、⚡ の長押しで選ぶ金額です（{n} つまで。空の欄は使いません）。", { n: MAX_ZAP_PRESETS })}>
       <Block>
         <View className="flex-row flex-wrap gap-[6px]">
-          {texts.map((t, i) => (
+          {texts.map((text, i) => (
             <View key={i} style={{ width: "31%", minWidth: 90, flexGrow: 1 }}>
               <TextField
-                value={t}
+                value={text}
                 onChangeText={(v) => setTexts((list) => list.map((x, j) => (j === i ? v.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "").slice(0, 9) : x)))}
                 onBlur={() => commit()}
                 onSubmitEditing={() => commit()}
                 placeholder="—"
                 keyboardType="number-pad"
                 returnKeyType="done"
-                accessibilityLabel={`Zap の金額 ${i + 1}`}
+                accessibilityLabel={t("Zap の金額 {n}", { n: i + 1 })}
               />
             </View>
           ))}
         </View>
         <View className="flex-row flex-wrap items-center gap-[8px]">
           <Txt tone="sub" className="shrink text-[12.5px]" numberOfLines={2}>
-            {`いまの並び：${presets.map((n) => formatNumber(n)).join("・")} sats`}
+            {t("いまの並び：{list} sats", { list: presets.map((n) => formatNumber(n)).join(t("・")) })}
           </Txt>
           {changed ? (
             <Button
               size="sm"
-              label="初めに戻す"
+              label={t("初めに戻す")}
               onPress={() => {
                 setPresets(DEFAULT_ZAP_PRESETS);
                 setTexts(fill(DEFAULT_ZAP_PRESETS));

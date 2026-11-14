@@ -17,6 +17,7 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Group, Note, useIsConnected } from "@/components/settings/parts";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { t } from "@/i18n";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
@@ -26,31 +27,31 @@ import { setRelayBlocked, useBlockedRelays } from "@/nostr/blockedRelays";
 import { feeText, fetchRelayInfo, type RelayInfo, type RelayInfoResult } from "@/nostr/relayInfo";
 
 /** よく使う NIP の、短い説明（知らない番号は番号だけ） */
-const NIP_NAMES: Record<number, string> = {
-  1: "基本",
-  2: "フォロー",
-  4: "古い DM",
-  9: "削除",
-  11: "リレーの情報",
+const nipNames = (): Record<number, string> => ({
+  1: t("基本"),
+  2: t("フォロー"),
+  4: t("古い DM"),
+  9: t("削除"),
+  11: t("リレーの情報"),
   17: "DM",
-  22: "コメント",
-  23: "長い記事",
-  29: "グループ",
-  40: "期限つき",
-  42: "認証",
-  44: "暗号化",
-  45: "数を聞く（COUNT）",
-  50: "検索",
-  51: "リスト",
-  56: "通報",
+  22: t("コメント"),
+  23: t("長い記事"),
+  29: t("グループ"),
+  40: t("期限つき"),
+  42: t("認証"),
+  44: t("暗号化"),
+  45: t("数を聞く（COUNT）"),
+  50: t("検索"),
+  51: t("リスト"),
+  56: t("通報"),
   57: "Zap",
-  59: "封筒（DM）",
-  62: "アカウントを消す依頼",
-  65: "リレー一覧",
-  70: "本人だけが送れる投稿",
-  77: "まとめて同期",
-  86: "リレーの管理",
-};
+  59: t("封筒（DM）"),
+  62: t("アカウントを消す依頼"),
+  65: t("リレー一覧"),
+  70: t("本人だけが送れる投稿"),
+  77: t("まとめて同期"),
+  86: t("リレーの管理"),
+});
 
 const norm = (u: string) => {
   try {
@@ -86,37 +87,38 @@ function Row({ icon, label, children }: { icon: IconName; label: string; childre
 function limits(info: RelayInfo): string[] {
   const l = info.limitation;
   const out: string[] = [];
-  if (l.authRequired) out.push("読み書きの前に認証（ログインの確かめ）が要ります");
-  if (l.paymentRequired) out.push("使うのにお金（入会金・会費）が要ります");
-  if (l.restrictedWrites) out.push("書きこめる人が決まっています（会員だけなど）");
-  if (l.minPowDifficulty) out.push(`投稿に計算の印（PoW）が ${l.minPowDifficulty} 以上要ります`);
-  if (l.maxContentLength) out.push(`本文は ${l.maxContentLength.toLocaleString("ja-JP")} 文字まで`);
-  if (l.maxMessageLength) out.push(`1 つの送りものは ${Math.round(l.maxMessageLength / 1024).toLocaleString("ja-JP")} KB まで`);
-  if (l.maxSubscriptions) out.push(`同時に読める数は ${l.maxSubscriptions} まで`);
-  if (l.maxLimit) out.push(`1 回に返すのは ${l.maxLimit.toLocaleString("ja-JP")} 件まで`);
-  if (l.createdAtLowerLimit) out.push(`${Math.round(l.createdAtLowerLimit / 86400).toLocaleString("ja-JP")} 日より古い時刻のものは受け取りません`);
+  if (l.authRequired) out.push(t("読み書きの前に認証（ログインの確かめ）が要ります"));
+  if (l.paymentRequired) out.push(t("使うのにお金（入会金・会費）が要ります"));
+  if (l.restrictedWrites) out.push(t("書きこめる人が決まっています（会員だけなど）"));
+  if (l.minPowDifficulty) out.push(t("投稿に計算の印（PoW）が {n} 以上要ります", { n: l.minPowDifficulty }));
+  if (l.maxContentLength) out.push(t("本文は {n} 文字まで", { n: l.maxContentLength.toLocaleString("ja-JP") }));
+  if (l.maxMessageLength) out.push(t("1 つの送りものは {n} KB まで", { n: Math.round(l.maxMessageLength / 1024).toLocaleString("ja-JP") }));
+  if (l.maxSubscriptions) out.push(t("同時に読める数は {n} まで", { n: l.maxSubscriptions }));
+  if (l.maxLimit) out.push(t("1 回に返すのは {n} 件まで", { n: l.maxLimit.toLocaleString("ja-JP") }));
+  if (l.createdAtLowerLimit) out.push(t("{n} 日より古い時刻のものは受け取りません", { n: Math.round(l.createdAtLowerLimit / 86400).toLocaleString("ja-JP") }));
   return out;
 }
 
 function InfoBody({ url, info }: { url: string; info: RelayInfo }) {
   const lines = limits(info);
   const fees = [
-    ...info.fees.admission.map((f) => `入会：${feeText(f)}`),
-    ...info.fees.subscription.map((f) => `会費：${feeText(f)}`),
-    ...info.fees.publication.map((f) => `投稿：${feeText(f)}`),
+    ...info.fees.admission.map((f) => t("入会：{fee}", { fee: feeText(f) })),
+    ...info.fees.subscription.map((f) => t("会費：{fee}", { fee: feeText(f) })),
+    ...info.fees.publication.map((f) => t("投稿：{fee}", { fee: feeText(f) })),
   ];
   const links: { label: string; url: string }[] = [
-    ...(info.paymentsUrl ? [{ label: "支払いのページ", url: info.paymentsUrl }] : []),
-    ...(info.termsOfService ? [{ label: "利用規約", url: info.termsOfService }] : []),
-    ...(info.privacyPolicy ? [{ label: "プライバシーポリシー", url: info.privacyPolicy }] : []),
-    ...(info.postingPolicy ? [{ label: "投稿の決まり", url: info.postingPolicy }] : []),
+    ...(info.paymentsUrl ? [{ label: t("支払いのページ"), url: info.paymentsUrl }] : []),
+    ...(info.termsOfService ? [{ label: t("利用規約"), url: info.termsOfService }] : []),
+    ...(info.privacyPolicy ? [{ label: t("プライバシーポリシー"), url: info.privacyPolicy }] : []),
+    ...(info.postingPolicy ? [{ label: t("投稿の決まり"), url: info.postingPolicy }] : []),
   ];
+  const nipName = nipNames();
   return (
     <>
-      <Group title="このリレーについて" icon="server">
+      <Group title={t("このリレーについて")} icon="server">
         <View className="flex-row items-center gap-[12px]">
           {info.icon ? (
-            <Image source={{ uri: info.icon }} style={{ width: 48, height: 48, borderRadius: 14 }} contentFit="cover" accessibilityLabel="リレーのアイコン" />
+            <Image source={{ uri: info.icon }} style={{ width: 48, height: 48, borderRadius: 14 }} contentFit="cover" accessibilityLabel={t("リレーのアイコン")} />
           ) : (
             <View className="h-[48px] w-[48px] items-center justify-center rounded-[14px] bg-soft">
               <Icon name="server" size={22} tone="accent" />
@@ -136,27 +138,27 @@ function InfoBody({ url, info }: { url: string; info: RelayInfo }) {
             {info.description}
           </Txt>
         ) : null}
-        {info.software ? <Row icon="gear" label="ソフト">{`${info.software}${info.version ? `（${info.version}）` : ""}`}</Row> : null}
-        {info.contact ? <Row icon="mail" label="連絡先">{info.contact}</Row> : null}
-        {info.countries.length > 0 ? <Row icon="globe" label="置いている国">{info.countries.join("・")}</Row> : null}
-        {info.languages.length > 0 ? <Row icon="translate" label="ことば">{info.languages.join("・")}</Row> : null}
+        {info.software ? <Row icon="gear" label={t("ソフト")}>{`${info.software}${info.version ? t("（{version}）", { version: info.version }) : ""}`}</Row> : null}
+        {info.contact ? <Row icon="mail" label={t("連絡先")}>{info.contact}</Row> : null}
+        {info.countries.length > 0 ? <Row icon="globe" label={t("置いている国")}>{info.countries.join(t("・"))}</Row> : null}
+        {info.languages.length > 0 ? <Row icon="translate" label={t("ことば")}>{info.languages.join(t("・"))}</Row> : null}
       </Group>
 
       {info.pubkey ? (
-        <Group title="運営している人" icon="user">
+        <Group title={t("運営している人")} icon="user">
           <View className="-mx-[12px] overflow-hidden rounded-[14px]">
             <PersonRow pubkey={info.pubkey} />
           </View>
         </Group>
       ) : null}
 
-      <Group title="決まり・制限" icon="sliders">
-        {lines.length > 0 ? lines.map((l) => <Note key={l}>{`・${l}`}</Note>) : <Note>書いてある制限はありません。</Note>}
+      <Group title={t("決まり・制限")} icon="sliders">
+        {lines.length > 0 ? lines.map((l) => <Note key={l}>{t("・{line}", { line: l })}</Note>) : <Note>{t("書いてある制限はありません。")}</Note>}
         {fees.length > 0 ? (
           <View className="gap-[4px] pt-[4px]">
-            <Txt className="text-[13.5px] font-bold">料金</Txt>
+            <Txt className="text-[13.5px] font-bold">{t("料金")}</Txt>
             {fees.map((f) => (
-              <Note key={f}>{`・${f}`}</Note>
+              <Note key={f}>{t("・{line}", { line: f })}</Note>
             ))}
           </View>
         ) : null}
@@ -169,19 +171,19 @@ function InfoBody({ url, info }: { url: string; info: RelayInfo }) {
         ) : null}
       </Group>
 
-      <Group title={`対応している NIP（${info.supportedNips.length}）`} icon="list">
+      <Group title={t("対応している NIP（{n}）", { n: info.supportedNips.length })} icon="list">
         {info.supportedNips.length > 0 ? (
-          <View className="flex-row flex-wrap gap-[6px]" accessibilityLabel={`対応している NIP：${info.supportedNips.join("、")}`}>
+          <View className="flex-row flex-wrap gap-[6px]" accessibilityLabel={t("対応している NIP：{list}", { list: info.supportedNips.join(t("、")) })}>
             {info.supportedNips.map((n) => (
               <View key={n} className="rounded-full bg-chip px-[10px] py-[4px]">
                 <Txt className="text-[12px]">
-                  {`${String(n).padStart(2, "0")}${NIP_NAMES[n] ? ` ${NIP_NAMES[n]}` : ""}`}
+                  {`${String(n).padStart(2, "0")}${nipName[n] ? ` ${nipName[n]}` : ""}`}
                 </Txt>
               </View>
             ))}
           </View>
         ) : (
-          <Note>書いてありません。</Note>
+          <Note>{t("書いてありません。")}</Note>
         )}
       </Group>
     </>
@@ -216,7 +218,7 @@ export default function RelayInfoScreen() {
       try {
         await setRelayBlocked(url, !blocked);
         feedback.sent();
-        toast(blocked ? "使わないリレーから外しました" : "このリレーにはこれから新しくつなぎません");
+        toast(blocked ? t("使わないリレーから外しました") : t("このリレーにはこれから新しくつなぎません"));
       } catch (e) {
         feedback.error();
         toast(e instanceof Error ? e.message : String(e), "error");
@@ -225,44 +227,44 @@ export default function RelayInfoScreen() {
       }
     };
     if (blocked) return void run();
-    Alert.alert("このリレーを使わないようにしますか？", "使わないリレーの一覧（NIP-51）に入れて公開します。これから新しくはつながず、このアプリのリレーに入っていれば外します。いまつながっているものは、開き直すと外れます。", [
-      { text: "やめる", style: "cancel" },
-      { text: "使わない", style: "destructive", onPress: () => void run() },
+    Alert.alert(t("このリレーを使わないようにしますか？"), t("使わないリレーの一覧（NIP-51）に入れて公開します。これから新しくはつながず、このアプリのリレーに入っていれば外します。いまつながっているものは、開き直すと外れます。"), [
+      { text: t("やめる"), style: "cancel" },
+      { text: t("使わない"), style: "destructive", onPress: () => void run() },
     ]);
   };
 
   return (
     <ScreenFrame>
-      <Window title="リレーの情報" onClose={goBack}>
+      <Window title={t("リレーの情報")} onClose={goBack}>
         <ScrollView className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28 }}>
           {!url ? (
             <View className="px-[16px]">
-              <Note>リレーの URL（wss://…）が読み取れませんでした。</Note>
+              <Note>{t("リレーの URL（wss://…）が読み取れませんでした。")}</Note>
             </View>
           ) : (
             <>
-              <Group title="つながり" icon="link">
+              <Group title={t("つながり")} icon="link">
                 <View className="flex-row items-center gap-[8px]">
                   <View className={`h-[9px] w-[9px] rounded-full ${isConnected(url) ? "bg-[#3fb27f]" : "border border-sub"}`} />
                   <Txt className="flex-1 text-[13.5px]" numberOfLines={1} selectable>
                     {url}
                   </Txt>
                   <Txt tone="sub" className="text-[12px]">
-                    {isConnected(url) ? "接続中" : "未接続"}
+                    {isConnected(url) ? t("接続中") : t("未接続")}
                   </Txt>
                 </View>
-                {blocked ? <Note tone="hot">使わないリレーに入っています（これから新しくはつなぎません）。</Note> : null}
+                {blocked ? <Note tone="hot">{t("使わないリレーに入っています（これから新しくはつなぎません）。")}</Note> : null}
                 <View className="flex-row flex-wrap gap-[6px]">
                   <Button
                     size="sm"
                     icon="copy"
-                    label="URL をコピー"
-                    onPress={() => void Clipboard.setStringAsync(url).then(() => toast("コピーしました"))}
+                    label={t("URL をコピー")}
+                    onPress={() => void Clipboard.setStringAsync(url).then(() => toast(t("コピーしました")))}
                   />
                   <Button
                     size="sm"
                     icon={blocked ? "check" : "close"}
-                    label={busy ? "公開しています…" : blocked ? "使わないリレーから外す" : "このリレーを使わない"}
+                    label={busy ? t("公開しています…") : blocked ? t("使わないリレーから外す") : t("このリレーを使わない")}
                     disabled={busy}
                     onPress={toggleBlock}
                   />
@@ -276,8 +278,8 @@ export default function RelayInfoScreen() {
                 <View className="px-[16px]">
                   <Note>
                     {current.error === "local"
-                      ? "家の中・このパソコンのリレー（または wss:// でないもの）なので、情報を読みません。"
-                      : "このリレーは情報（NIP-11）を返しませんでした。止まっているか、情報を出していないリレーです。"}
+                      ? t("家の中・このパソコンのリレー（または wss:// でないもの）なので、情報を読みません。")
+                      : t("このリレーは情報（NIP-11）を返しませんでした。止まっているか、情報を出していないリレーです。")}
                   </Note>
                 </View>
               )}
