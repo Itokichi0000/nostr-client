@@ -2627,6 +2627,42 @@ test("DM：送っている途中でログアウトしても、送り終わった
   }
 });
 
+test("フォローの一覧は、返事の遅いリレーを待たずに送り終わる（続けて 2 人フォローしても待たされない）", async () => {
+  const me = user("e2e-fastlist-me");
+  const a = user("e2e-fastlist-a");
+  const b = user("e2e-fastlist-b");
+  await Promise.all([profile(a), profile(b)]);
+  await contacts(me, []);
+  // 自分の DM 用リレーは、返事に 6 秒かかる（遠い・混んでいる公開リレーのまね）。DM を読むためにつないでいるリレーで、
+  // 前の送り方（NDK の publish）は、つながっているリレー全部にフォロー一覧を送り、その返事を待っていた
+  const slowUrl = EXTRA_RELAY(15);
+  const slow = await startRelay(portOf(slowUrl), { LATENCY: "6000" });
+  try {
+    await dmRelays(me, [slowUrl]);
+    const page = await open(me);
+    await page.goto(`${BASE}/user/${a.pk}`);
+    await until(() => visible(page, "e2e-fastlist-a"), "プロフィールが開かない");
+    // DM 用リレーにつながるのを待つ
+    await sleep(2500);
+    const t0 = Date.now();
+    await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+    await goInApp(page, `/user/${b.pk}`);
+    await until(() => visible(page, "e2e-fastlist-b"), "2 人目のプロフィールが開かない");
+    await page.getByText("フォロー", { exact: true }).filter({ visible: true }).last().click();
+    // 2 人目のフォローは 1 人目の送信が終わるのを待つ。前は 1 人目が DM 用リレーの返事（6 秒）を待っていた
+    await until(
+      async () => (await query({ kinds: [3], authors: [me.pk] })).some((e) => [a.pk, b.pk].every((pk) => e.tags.some((t) => t[1] === pk))),
+      "続けて 2 人をフォローできない",
+      15_000,
+    );
+    const took = Date.now() - t0;
+    if (took > 5000) throw new Error(`返事の遅いリレーを待ってから送り終わっていた（${took}ms）`);
+    return page;
+  } finally {
+    slow.kill();
+  }
+});
+
 test("偽の署名のフォロー一覧を信じず、本物を土台にフォローする", async () => {
   const me = user("e2e-forge-me");
   const friend = user("e2e-forge-friend");

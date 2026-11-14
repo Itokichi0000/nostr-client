@@ -565,7 +565,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じ不具合を作らないための決まり：
 
-- イベントを送るのは `publishFast`（`src/nostr/publishFast.ts`）。NDK の `publish` は全部のリレーの返事を待つので使わない（置き換え型の `signAndPublishReplaceable` だけはそのまま）。1 つ目が受け取ったら返り、残りは裏で送る
+- イベントを送るのは `publishFast`（`src/nostr/publishFast.ts`）。NDK の `publish` は全部のリレーの返事を待つので使わない（置き換え型の `signAndPublishReplaceable` も、2026-11-14 から publishFast で送る）。1 つ目が受け取ったら返り、残りは裏で送る
 - NDK の署名の確かめは後回し（`signatureVerificationFunction`）なので、**土台にする前・復号する前・人の名前の下に出す前**は `sigQueue.ts` の `verified(event)` で確かめる。`skipVerification: true` は数えるだけの購読（反応の数・日記・星座）にしか付けない。自分の反応の購読には付けない
 - `validationRatioFn: () => 1` を外さない（NDK は `addExplicitRelay` で足したリレーの割合が NaN になり、一切確かめなくなる）
 - 偽の署名のイベントは `event:invalid-sig` で `markForged` / `hideEvent`。送ってきたリレーは `quarantineRelay`（3 回で切る）
@@ -1359,7 +1359,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 見回り：`TOUR=フォルダ TOUR_PLAZA=1 TOUR_ROUTES="/" npm run e2e -- --no-build` で、タグ・ことば・あいさつ・やりとりの輪のある広場と、「いまの話題」を順に押したところを撮る
 - 自動の確認に「広場：同じ話題の人は 1 つの輪に集まって看板が立ち、順に話す」「下のメニュー：タブを長押しして左右に動かすと並びが変わる」を足し、「今日のハイライト」をタブで開く形に直した
 - ホームの「N/M リレー」は `useActiveRelayCount`（使うと決めたリレーのうち、つながっている数）。押したときの一覧（`relayStatus.ts`）と同じものを数える。前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた（同じスクリーンショットで見つけた）
-- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`（111 件のうち 110 件。「写真のタイル・ホームの並び・翻訳」だけ、作業環境の新しい Chromium が端末の中の翻訳（Translator API）を持っていて、Google 翻訳の窓を開かないため通らない。翻訳のところは変えていない）・`npm run soak -- --plaza --minutes=3`（忙しさ 8% ほど、増え続けるものなし）・`npx expo export --platform ios`（束ねたもので、直しが画面より先に読まれ、`cssInterop: false` が付いていることを見た）
+- 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`（111 件のうち 110 件。「写真のタイル・ホームの並び・翻訳」だけ、作業環境の新しい Chromium が端末の中の翻訳（Translator API）を持っていて、Google 翻訳の窓を開かないため通らない。翻訳のところは変えていない。2026-11-14 に確認のほうを直した：`stubTranslator` で端末の中の翻訳をないことにしてから確かめる）・`npm run soak -- --plaza --minutes=3`（忙しさ 8% ほど、増え続けるものなし）・`npx expo export --platform ios`（束ねたもので、直しが画面より先に読まれ、`cssInterop: false` が付いていることを見た）
 
 【要確認】：
 
@@ -2291,7 +2291,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - スレッド・広場の会話：返信は署名を確かめてから出す（iPhone では 1 件 10ms ほど）。長いスレッドで、返信がゆっくり出てくるように見えないか。引用のカードが一瞬「読み込み中」になるのが気にならないか
 - name@domain で人を探す・読み取り専用でログインする・署名アプリ（nsec.app）につなぐ、ができるか
 - 通知サーバー（家の外から登録するとき）：`.env` の `PUBLIC_URL` に、アプリの `EXPO_PUBLIC_NOTIFY_SERVER_URL` と同じ URL を書く（書かないと、家の中の IP あての登録だけを受け付ける）
-- 見送ったもの：EAS Update の署名（`codeSigningCertificate`。Expo のアカウントか main を触れる人が、全員のアプリに JavaScript を届けられる。鍵を本人が持つ必要がある）・Electron を 45.2 に上げる（出てから 2 週間たっていない）・ライブラリの既知の脆弱性（node-forge・zod など。どれもビルドの道具の中で、アプリには入らない）・NWC のウォレットの接続がアカウントで分かれていない・署名アプリにつなぐ置き換え型の一覧（`signAndPublishReplaceable`）はまだ NDK の送り方
+- 見送ったもの：EAS Update の署名（`codeSigningCertificate`。Expo のアカウントか main を触れる人が、全員のアプリに JavaScript を届けられる。鍵を本人が持つ必要がある）・Electron を 45.2 に上げる（出てから 2 週間たっていない）・ライブラリの既知の脆弱性（node-forge・zod など。どれもビルドの道具の中で、アプリには入らない）・NWC のウォレットの接続がアカウントで分かれていない
 
 ### 10-80. 広場をホームのタブに・タイムラインを楽しく追える広場（2026-11-02、ブランチ `claude/great-feynman-2i8dzp`）
 
@@ -2650,6 +2650,7 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 自動の確認は日本語のブラウザで動かす（`open()`・`openFresh()` の `locale` の初期値は "ja-JP"、Mac 版は `--lang=ja-JP`、soak も ja-JP）。英語の画面は `open(me, { locale: "en-US" })`
 - 自動の確認で、下から出るメニュー（`openSheet`）の項目を押したあと読み込み直す（`page.goto`）ときは、その操作の知らせ（toast）が出るのを待ってから（2026-11-14）。項目の操作はメニューを閉じたあと（次の一瞬、`closeSheet` の setTimeout）に動くので、すぐ読み込み直すと設定を保存する前にページが消える。「リポストを非表示」「スターを付ける」の確認がこれでときどき落ちていた（アプリの機能は効いていた。重いとき・前の回のテスト用リレーが残っているときに起きやすい）
 - 英語は日本語より長い。375 の幅で切れるところは、短い言葉を先に選ぶ（メニューのマス目は `shortEn`、設定のよく使う 4 つは `en`、プロフィールの「メッセージ」は英語では DM）
+- 置き換え型の一覧（フォロー・ミュート・リレー一覧・プロフィールなど）を送る `signAndPublishReplaceable` は `publishFast`（2026-11-14）。送り先は `publishTargets.ts` の `replaceableRelaySet`（公開のイベントの送り先＋kind 0・3・10002・10050 は索引リレー＋リレー一覧・DM 用リレーはその一覧のリレー）。前は NDK の publish で、つながっているリレー全部（DM 用リレー・部屋・検索など）に送って全部の返事を待っていた。書く前に自分の一覧を取り直す `fetchLatestOwn` は、自分の書き込みリレーとふだんのリレーにだけ聞く（`ownListReadUrls`。前は DM 用リレーにも聞き、その返事が遅いだけで、フォローのたびに 6 秒待っていた）。`signers.ts` は `ndk.ts` が起動の最初に読むので、送る部品は関数の中で require する（読み込みの輪を作らない）
 - Web 版の tseep は `src/lib/shims/tseep-safe.js`（`metro.config.js` が差し替える。2026-11-14）。tseep に同梱の eval を使わない版（ee-safe）の emit は、配っている途中で聞き手が外れると配列が縮んで「v[l] is not a function」で止まり、すぐ後ろの聞き手も飛ばしていた（Web 版で公開リレーをあとから足したときに出ていた）。直した emit は配る前に聞き手の写しを取る（iPhone 版の速い版と同じ動き）。tseep を上げたら `npm run check:native` の「Web 版の tseep：…」が通るかを見る
 
 【要確認】：
