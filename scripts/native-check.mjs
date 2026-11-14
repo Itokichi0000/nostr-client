@@ -947,6 +947,26 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
   });
 }
 
+// Web 版の tseep（NDK のイベントの部品）：配っている途中で聞き手が外れても止まらず、残りの聞き手に配る。
+// tseep に同梱の ee-safe のままだと「v[l] is not a function」で止まり、すぐ後ろの聞き手が飛ばされる
+check("Web 版の tseep：配っている途中で聞き手が外れても、止まらずに残りへ配る（v[l] is not a function）", () => {
+  const metroConfig = fs.readFileSync(path.join(repo, "metro.config.js"), "utf8");
+  assert.ok(metroConfig.includes("src/lib/shims/tseep-safe.js"), "metro.config.js が Web 版の tseep を直した版に差し替えていない");
+  const { EventEmitter } = require(path.join(repo, "src/lib/shims/tseep-safe.js"));
+  const got = [];
+  const e = new EventEmitter();
+  const first = () => {
+    got.push("first");
+    e.off("x", first);
+  };
+  e.on("x", first);
+  e.on("x", (v) => got.push(`second:${v}`));
+  e.once("x", (v) => got.push(`once:${v}`));
+  e.emit("x", 1);
+  e.emit("x", 2);
+  assert.deepStrictEqual(got, ["first", "second:1", "once:1", "second:2"]);
+});
+
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);
   process.exit(1);
