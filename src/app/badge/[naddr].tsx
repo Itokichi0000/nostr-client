@@ -41,7 +41,7 @@ import {
   type Badge,
 } from "@/nostr/badges";
 import { useFetchEvent } from "@/nostr/eventCache";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 /** もらった人の一覧を、一度に出す数 */
 const PAGE = 30;
@@ -80,7 +80,7 @@ function Issuer({ pubkey }: { pubkey: string }) {
 
 function RevokeButton({ pubkey, onPress }: { pubkey: string; onPress: () => void }) {
   const profile = useProfileValue(pubkey);
-  return <Button size="sm" label={t("取り消す")} accessibilityLabel={t("{name} への贈りものを取り消す", { name: displayName(profile, pubkey) })} onPress={onPress} />;
+  return <Button size="sm" label={tc("badge", "取り消す")} accessibilityLabel={t("{name} への贈りものを取り消す", { name: displayName(profile, pubkey) })} onPress={onPress} />;
 }
 
 function confirmRevoke(badge: Badge, holder: BadgeHolder, me: string | null, onDone: () => void) {
@@ -92,7 +92,7 @@ function confirmRevoke(badge: Badge, holder: BadgeHolder, me: string | null, onD
     [
       { text: t("やめる"), style: "cancel" },
       {
-        text: t("取り消す"),
+        text: tc("badge", "取り消す"),
         style: "destructive",
         onPress: () => {
           void revokeAward(holder.award)

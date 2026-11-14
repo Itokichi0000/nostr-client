@@ -25,7 +25,7 @@ import { openPersonNote } from "@/lib/personNotes";
 import { rememberProfileView } from "@/lib/searchHistory";
 // Amethyst・リスト：人のリスト（kind 30000）に足す
 import { openAddToListMenu } from "@/components/note/addToListMenu";
-import { isEnglish, t } from "@/i18n";
+import { isEnglish, t, tc } from "@/i18n";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -65,7 +65,7 @@ export default function UserScreen() {
     if (!inList) return void run();
     Alert.alert(t("{name} のミュートを解除しますか？", { name }), t("ほかのアプリと共有しているミュート一覧（NIP-51）からも外します。"), [
       { text: t("やめる"), style: "cancel" },
-      { text: t("解除する"), onPress: run },
+      { text: tc("unmute", "解除する"), onPress: run },
     ]);
   };
   const isMe = pubkey === me;
@@ -89,7 +89,7 @@ export default function UserScreen() {
     following
       ? Alert.alert(t("{name} のフォローを外しますか？", { name }), undefined, [
           { text: t("やめる"), style: "cancel" },
-          { text: t("外す"), style: "destructive", onPress: onFollow },
+          { text: tc("unfollow", "外す"), style: "destructive", onPress: onFollow },
         ])
       : onFollow();
 

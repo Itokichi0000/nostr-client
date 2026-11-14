@@ -29,7 +29,7 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
-import { isEnglish, t } from "@/i18n";
+import { isEnglish, t, tc } from "@/i18n";
 
 type Form = { title: string; summary: string; image: string; body: string; tags: string };
 const EMPTY: Form = { title: "", summary: "", image: "", body: "", tags: "" };
@@ -190,7 +190,7 @@ export default function ArticleNewScreen() {
     Alert.alert(base.kind === ARTICLE_DRAFT_KIND ? t("この下書きを消しますか？") : t("この記事を取り消しますか？"), t("リレーによっては消えないこともあります"), [
       { text: t("やめる"), style: "cancel" },
       {
-        text: base.kind === ARTICLE_DRAFT_KIND ? t("消す") : t("取り消す"),
+        text: base.kind === ARTICLE_DRAFT_KIND ? t("消す") : tc("article", "取り消す"),
         style: "destructive",
         onPress: () => {
           deleteArticle(base)

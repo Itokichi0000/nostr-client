@@ -20,7 +20,7 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { HIGHLIGHT_KIND, parseHighlight, type HighlightSource } from "@/nostr/highlights";
 import { TOPIC_KIND, topicTitle } from "@/nostr/topicKind";
 import { CalendarCard } from "./AddressableCards";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 const KINDS = new Set<number>([ARTICLE_KIND, ARTICLE_DRAFT_KIND, HIGHLIGHT_KIND, TOPIC_KIND, DATE_EVENT, TIME_EVENT]);
 
@@ -91,7 +91,7 @@ function HighlightCard({ event, numberOfLines, renderBody }: { event: Pick<NDKEv
         <View className="flex-row items-center gap-[5px]">
           <Icon name="pencil" size={12} tone="accent" />
           <Txt tone="accent" className="text-[11px] font-bold">
-            {t("ハイライト")}
+            {tc("note", "ハイライト")}
           </Txt>
         </View>
         <BodyText numberOfLines={10}>{h.text}</BodyText>

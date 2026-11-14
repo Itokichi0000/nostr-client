@@ -37,7 +37,7 @@ import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -70,7 +70,7 @@ const RETRY_TOAST_MS = 7000;
 
 /** ブックマークに入れたときの知らせ（しおりの絵と「見る」） */
 export function bookmarkedToast(text?: string) {
-  toast(text ?? t("ブックマークしました"), "ok", { icon: "bookmark", action: { label: t("見る"), onPress: () => router.push("/saved") } });
+  toast(text ?? t("ブックマークしました"), "ok", { icon: "bookmark", action: { label: tc("view", "見る"), onPress: () => router.push("/saved") } });
 }
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */

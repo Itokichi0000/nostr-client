@@ -44,7 +44,7 @@ import { RowPress } from "@/components/motion";
 import { SwipeRow } from "@/components/SwipeRow";
 import { Handle } from "@/components/Handle";
 import { readableRefs } from "@/lib/content";
-import { isEnglish, t } from "@/i18n";
+import { isEnglish, t, tc } from "@/i18n";
 
 /** リレーが応えなくても、これだけ待ったら読み込み中の影をやめる（store の ready は EOSE 待ちなので、画面側で上限を置く） */
 const READY_TIMEOUT_MS = 8000;
@@ -173,7 +173,7 @@ const ConversationRow = memo(function ConversationRow({
           ? { icon: "check", label: t("既読"), color: SWIPE_READ, onAction: () => markRead(peer) }
           : { icon: "mail", label: t("未読"), color: SWIPE_READ, onAction: () => setMarkedUnread(peer, true) }
       }
-      right={{ icon: "pin", label: pinned ? t("外す") : t("ピン留め"), color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
+      right={{ icon: "pin", label: pinned ? tc("unpin", "外す") : t("ピン留め"), color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
     >
     <RowPress
       onPress={() => router.push(`/dm/${peer}`)}

@@ -23,6 +23,8 @@ const MAX = Number(args.find((a) => a.startsWith("--max="))?.slice(6) ?? "0");
 const JP = /[぀-ヿ㐀-鿿！-｠]/;
 /** 文を渡してよい関数（日本語の文を鍵にする） */
 const CALLEES = new Set(["t", "say", "sayIn", "s", "tr"]);
+/** 1 つ目に場面、2 つ目に日本語の文を渡す関数（tc("dm", "取り消す")） */
+const CONTEXT_CALLEES = new Set(["tc"]);
 
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir)) {
@@ -94,6 +96,7 @@ for (const file of files) {
       if (ts.isCallExpression(p)) {
         const name = calleeName(p);
         if (CALLEES.has(name) && p.arguments[0] === cur) return true;
+        if (CONTEXT_CALLEES.has(name) && p.arguments[1] === cur) return true;
         // console.* と、テストのための id は日本語のままでよい
         if (ts.isPropertyAccessExpression(p.expression) && ts.isIdentifier(p.expression.expression) && p.expression.expression.text === "console") return true;
         if (name === "RegExp") return true;
@@ -114,6 +117,13 @@ for (const file of files) {
     const parent = node.parent;
     if (parent && ts.isCallExpression(parent) && CALLEES.has(calleeName(parent)) && parent.arguments[0] === node) {
       if (!usedKeys.has(str)) usedKeys.set(str, `${rel}:${lineOf(node.getStart(sf)) + 1}`);
+      return;
+    }
+    if (parent && ts.isCallExpression(parent) && CONTEXT_CALLEES.has(calleeName(parent)) && parent.arguments[1] === node) {
+      const ctx = parent.arguments[0];
+      const ctxKey = ctx && ts.isStringLiteral(ctx) ? `${ctx.text}|${str}` : str;
+      const key = dict.has(ctxKey) ? ctxKey : str;
+      if (!usedKeys.has(key)) usedKeys.set(key, `${rel}:${lineOf(node.getStart(sf)) + 1}`);
       return;
     }
     if (ignoreFile || ignored(node) || insideAllowed(node)) return;

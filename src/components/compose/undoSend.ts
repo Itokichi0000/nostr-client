@@ -15,7 +15,7 @@ import { hideEvent } from "@/nostr/hidden";
 import { ndk } from "@/nostr/ndk";
 import { dismissToast, toast, updateToast } from "../overlay/Toast";
 import type { MediaSlot } from "./Attachments";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 /** 押してから上げるまで待つ時間（送信の取り消しがオンのとき） */
 export const UNDO_MS = 5000;
@@ -154,7 +154,7 @@ export function sendInBackground(post: BackgroundPost): void {
   watchBackground();
   job.toastId = toast(post.waiting, "ok", {
     ms: WORKING_TOAST_MS,
-    action: post.undo ? { label: t("取り消す"), onPress: () => cancel(job, post) } : undefined,
+    action: post.undo ? { label: tc("undo", "取り消す"), onPress: () => cancel(job, post) } : undefined,
   });
   // 置けた写真（失敗したときに、置けたものは置き直さない）
   const placed: (UploadedMedia | undefined)[] = post.media.map((s) => s.ready);

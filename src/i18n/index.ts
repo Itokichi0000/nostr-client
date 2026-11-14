@@ -104,6 +104,19 @@ export function t(ja: string, vars?: Vars): string {
   return fill(ja, vars);
 }
 
+/**
+ * 場面によって英語を分けたい言葉（同じ日本語でも、DM の「取り消す」は Unsend、バッジの「取り消す」は Revoke など）。
+ * 辞書に「場面|日本語」の鍵があればそれ、なければ「日本語」の訳。日本語のときは ja のまま
+ */
+export function tc(context: string, ja: string, vars?: Vars): string {
+  if (current === "en" && ja) {
+    const key = `${context}|${ja}`;
+    const hit = Object.hasOwn(EN, key) ? EN[key] : undefined;
+    if (hit !== undefined) return typeof hit === "function" ? hit(vars ?? {}) : fill(hit, vars);
+  }
+  return t(ja, vars);
+}
+
 /** 訳があるか（自動の確認・言葉で中身を変えたいところ） */
 export function hasTranslation(ja: string): boolean {
   return Object.hasOwn(EN, ja);

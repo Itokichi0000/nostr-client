@@ -16,7 +16,7 @@ import { useHandle } from "./note/NoteRow";
 import { RowPress } from "./motion";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 /** フォローする・外すの小さなボタン（自分には出さない） */
 export function FollowButton({ pubkey }: { pubkey: string }) {
@@ -51,7 +51,7 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
     following
       ? Alert.alert(t("{name} のフォローを外しますか？", { name: displayName(profile, pubkey) }), undefined, [
           { text: t("やめる"), style: "cancel" },
-          { text: t("外す"), style: "destructive", onPress: apply },
+          { text: tc("unfollow", "外す"), style: "destructive", onPress: apply },
         ])
       : apply();
   return (

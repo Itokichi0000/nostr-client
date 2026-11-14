@@ -3,7 +3,7 @@ import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useState } from "react";
 import { Modal, View } from "react-native";
 
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 import { displayName } from "@/lib/format";
 import { useOverlayOpen } from "@/lib/overlay";
 import { answerPassword, declinePassword, useUnlockRequest } from "@/nostr/keyUnlock";
@@ -81,7 +81,7 @@ export function UnlockPrompt() {
                 ) : null}
                 <View className="flex-row justify-end gap-[8px]">
                   <Button label={t("あとで")} onPress={decline} />
-                  <Button label={t("解除")} variant="primary" disabled={!password} onPress={submit} />
+                  <Button label={tc("unlock", "解除")} variant="primary" disabled={!password} onPress={submit} />
                 </View>
                 <Txt tone="sub" className="text-[11px] leading-[16px]" style={{ color: colors.sub }}>
                   {t("パスワードを忘れたときは、控えておいた nsec で「アカウントを追加」からログインし直してください。")}

@@ -1,7 +1,7 @@
 // ホームの上のフィードの並び。「フォロー」はいつも先頭に出し、ほかは自分で足したもの（prefs.homeFeeds）だけを、その順に出す
 import { create } from "zustand";
 
-import { isEnglish, t } from "@/i18n";
+import { isEnglish, t, tc } from "@/i18n";
 import type { PostLang } from "@/lib/langDetect";
 import { DEFAULT_HOME_FEEDS } from "@/lib/prefs";
 
@@ -82,7 +82,7 @@ export function feedLabel(chip: Pick<FeedChip, "id" | "label" | "native">): stri
   if (chip.native || isTagFeed(chip.id) || chip.id.startsWith("list:") || chip.id.startsWith("dvm:")) return chip.label;
   // 「フォロー」のタブは、英語では「Following」（ボタンの「フォロー」＝Follow と分ける）
   if (chip.id === "follow" && isEnglish()) return t("フォロー中");
-  return t(chip.label);
+  return tc("feed", chip.label);
 }
 
 /** フィードの説明（画面に出す文） */

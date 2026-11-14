@@ -55,7 +55,8 @@ import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/
 // ワンタップでつなぐ・最近の出入り（Amethyst・お金）
 import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
 import { useTheme } from "@/theme/ThemeProvider";
-import { t, useLang } from "@/i18n";
+import { t, useLang, tc } from "@/i18n";
+import { TranslateSettings } from "@/components/note/TranslateSettings";
 import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
@@ -578,7 +579,7 @@ export default function SettingsScreen() {
     Alert.alert(t("ウォレットの接続を解除しますか？"), t("保存した接続文字列を消します。また使うときは、ウォレットで発行し直して貼り付けてください。"), [
       { text: t("やめる"), style: "cancel" },
       {
-        text: t("解除する"),
+        text: tc("wallet", "解除する"),
         style: "destructive",
         onPress: () => {
           disconnectWallet();
@@ -736,6 +737,8 @@ export default function SettingsScreen() {
                     onChange={(id) => prefs.setLanguage(id)}
                   />
                 </Card>
+                {/* 投稿の翻訳（本文の下の「翻訳する」・自動で訳す。components/note/TranslateSettings.tsx） */}
+                <TranslateSettings />
                 <Card title={t("テーマ")}>
                   <ChoiceRow
                     label={t("画面の明るさ")}

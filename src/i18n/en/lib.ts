@@ -1,7 +1,6 @@
 // 英語の辞書：lib のまとまりの画面（鍵は t() に渡す日本語の文。src/i18n/index.ts の決まりを見る）
 // lib・theme の定数の表（名前・説明）は日本語のまま持ち、出すところで t(item.label) するので、その訳もここに置く
 import type { Dict } from "../index";
-import { plural } from "../plural";
 
 const trimmed = (v: string | number | undefined) => String(v ?? "").trim();
 
@@ -13,19 +12,12 @@ const lib: Dict = {
   "{n}日": "{n}d",
   "昨日": "Yesterday",
   "[引用]": "[quote]",
-  "期限切れ": "Expired",
-  "あと {n} 分": "{n} min left",
-  "あと {n} 時間": (v) => `${plural(v.n, "hour", "hours")} left`,
-  "あと {n} 日": (v) => `${plural(v.n, "day", "days")} left`,
 
   // ─── 本文の参照（lib/content.ts・markdown.ts） ───
-  "［投稿］": "[post]",
   "［記事］": "[article]",
   "［プロフィール］": "[profile]",
-  "画像": "Image",
 
   // ─── 写真・ファイル（lib/upload.ts・dmMedia.ts・fileCrypto.ts・clipboardImage.ts・share.ts・safeFetch.ts） ───
-  "、": ", ",
   "このビルドには写真の選択が入っていません。新しいビルドに更新してください": "This build doesn't include the photo picker. Please update to a newer build.",
   "写真を読み込めませんでした（{reason}）": "Couldn't load the photo ({reason})",
   "写真を読み込めませんでした": "Couldn't load the photo",
@@ -34,7 +26,6 @@ const lib: Dict = {
   "大きすぎて送れません（{size}。{max} まで）": "Too large to send ({size}; max {max})",
   "読み込めませんでした（{status}）": "Couldn't load ({status})",
   "大きすぎます": "Too large",
-  "署名方式でログインすると使えます": "Log in with a signing method to use this",
   "{host} が時間内に受け取りませんでした": "{host} didn't respond in time",
   "{host} につながりませんでした（{reason}）": "Couldn't connect to {host} ({reason})",
   "{host} が受け取りませんでした（{detail}）": "{host} rejected the upload ({detail})",
@@ -87,7 +78,6 @@ const lib: Dict = {
 
   // ─── 文字の大きさ・口調（lib/uxPrefs.ts・tone.ts） ───
   "小": "Small",
-  "ふつう": "Normal",
   "大": "Large",
   "特大": "Extra large",
   "関西弁": "Kansai dialect",
@@ -104,7 +94,6 @@ const lib: Dict = {
   // ─── お笑い（lib/comedy.ts。草の段階の名前は出すところで t(word)） ───
   "座布団没収！": "Zabuton taken back!",
   "{label} を取り消しました": "Removed {label}",
-  "草": "lol",
   "草原": "lolol",
   "大草原": "LOLOLOL",
 
@@ -119,10 +108,6 @@ const lib: Dict = {
   "角の丸いバナーの下に、アイコンと数を横に並べる": "A rounded banner with the avatar and counts in a row below",
 
   // ─── 季節（lib/kigo.ts の SEASONS） ───
-  "春": "Spring",
-  "夏": "Summer",
-  "秋": "Autumn",
-  "冬": "Winter",
   "新年": "New Year",
 
   // ─── 絵文字の並び（lib/emojiData.ts） ───
@@ -237,14 +222,12 @@ const lib: Dict = {
 
   // ─── 知らせ・メニュー・鍵のロック（components/overlay） ───
   "メニューを閉じる": "Close menu",
-  "閉じる": "Close",
   "押すと閉じます": "Tap to dismiss",
   "鍵のロックを解除": "Unlock your key",
   "署名・DM を読むために、このブラウザに暗号化して保存した秘密鍵を開きます。保存したときのパスワードを入れてください。":
     "To sign and read DMs, Noroshi needs to open the private key saved encrypted in this browser. Enter the password you used when saving it.",
   "パスワード": "Password",
   "あとで": "Later",
-  "解除": "Unlock",
   "パスワードを忘れたときは、控えておいた nsec で「アカウントを追加」からログインし直してください。":
     "If you forgot the password, log in again with your backed-up nsec via \"Add account\".",
 
@@ -265,7 +248,6 @@ const lib: Dict = {
   "ライト": "Light",
   "ダーク": "Dark",
   "炎": "Flame",
-  "空": "Sky",
   "さくら": "Sakura",
   "ラベンダー": "Lavender",
   "抹茶": "Matcha",
@@ -274,7 +256,6 @@ const lib: Dict = {
   "金": "Gold",
   "ミント": "Mint",
   "ネオン": "Neon",
-  "墨": "Sumi ink",
   "いつもの": "Classic",
   "Noroshi の色。昼と夜": "Noroshi's colors, light and dark",
   "Sats-OS の焦げ茶とビットコインの橙": "Sats-OS dark brown and bitcoin orange",
@@ -284,16 +265,10 @@ const lib: Dict = {
   "紙のウォレット。生成りの紙に焦げ茶": "Paper wallet: dark brown on natural paper",
   "和紙と墨": "Washi & ink",
   "昼は和紙に朱、夜は墨の黒": "Vermilion on washi by day, ink black by night",
-  "桜": "Cherry blossom",
   "昼は春の桜、夜は夜桜": "Spring blossoms by day, blossoms at night",
 
   // ─── Kemuri の見た目（theme/storyLook.ts） ───
   "アクセント": "Accent",
-  "焚き火": "Campfire",
-  "夕暮れ": "Dusk",
-  "若葉": "Young leaves",
-  "夜": "Night",
-  "和紙": "Washi",
   "中": "Medium",
 
   // ─── 投稿のボタンの形（theme/postLook.ts の ACTION_STYLES） ───
@@ -403,7 +378,6 @@ const lib: Dict = {
   "おすすめ。厚みのあるぷっくりカードとボタン": "Recommended. Puffy cards and buttons with depth",
   "ぽかぽか": "Cozy",
   "その人の色とけむり（前のおすすめ）": "Each person's color and smoke (the previous default)",
-  "かわいい": "Cute",
   "吹き出しと、にっこりボタン": "Speech bubbles and smiley buttons",
   "お手紙": "Letter",
   "便箋とマスキングテープ": "Letter paper and washi tape",
@@ -424,8 +398,6 @@ const lib: Dict = {
   "アクセントの色": "Accent color",
   "夕焼け": "Sunset",
   "にじ": "Rainbow",
-  "細い": "Thin",
-  "太い": "Thick",
   "灰色の細い輪": "Thin gray ring",
   "うすい同じ色": "Faded same color",
   "輪を出さない": "No ring",

@@ -7,7 +7,7 @@ import { changeFollow } from "../followAction";
 import type { SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { openAddToListMenu } from "./addToListMenu";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -37,7 +37,7 @@ export function authorMenuItems(pubkey: string, name: string): SheetItem[] {
           onPress: () =>
             Alert.alert(t("{name} のフォローを外しますか？", { name }), undefined, [
               { text: t("やめる"), style: "cancel" },
-              { text: t("外す"), style: "destructive", onPress: () => applyFollow(pubkey, name, false) },
+              { text: tc("unfollow", "外す"), style: "destructive", onPress: () => applyFollow(pubkey, name, false) },
             ]),
         }
       : { label: t("{name} をフォロー", { name }), icon: "user-plus", tone: "accent", onPress: () => applyFollow(pubkey, name, true) },

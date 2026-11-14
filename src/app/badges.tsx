@@ -41,7 +41,7 @@ import {
   type Badge,
   type Received,
 } from "@/nostr/badges";
-import { isEnglish, t } from "@/i18n";
+import { isEnglish, t, tc } from "@/i18n";
 
 type Tab = "received" | "made" | "given" | "discover";
 const TABS: (FeedTab & { id: Tab; en: string })[] = [
@@ -429,7 +429,7 @@ function GivenRow({ g, badge, onRevoke }: { g: GivenAward; badge: Badge | undefi
           <PeopleLine people={g.recipients} template={(who) => t("{who}に贈りました · {ago}", { who, ago: agoText(g.at) })} />
         </View>
       </RowPress>
-      <Button size="sm" label={t("取り消す")} accessibilityLabel={t("「{name}」の贈りもの（{n} 人）を取り消す", { name, n: g.recipients.length })} onPress={onRevoke} />
+      <Button size="sm" label={tc("badge", "取り消す")} accessibilityLabel={t("「{name}」の贈りもの（{n} 人）を取り消す", { name, n: g.recipients.length })} onPress={onRevoke} />
     </View>
   );
 }
@@ -449,7 +449,7 @@ function GivenTab({ me, canSign }: { me: string; canSign: boolean }) {
       [
         { text: t("やめる"), style: "cancel" },
         {
-          text: t("取り消す"),
+          text: tc("badge", "取り消す"),
           style: "destructive",
           onPress: () =>
             void revokeAward(g.award)
