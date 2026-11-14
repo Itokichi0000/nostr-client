@@ -19,6 +19,7 @@ import { useNote } from "@/nostr/eventCache";
 import type { Story } from "@/nostr/stories";
 import { useTheme } from "@/theme/ThemeProvider";
 import { storyBg, STORY_TEXT_SIZES } from "@/theme/storyLook";
+import { t } from "@/i18n";
 
 /** 親しい友達だけのけむりの写真は暗号化してあるので、取ってきて端末の中で開く */
 export function useStoryImage(image: Story["image"]): string | null {
@@ -86,7 +87,7 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
             transition={compact ? 0 : 160}
             onLoad={onReady}
             onError={onReady}
-            accessibilityLabel={story.text ? `写真：${story.text}` : "写真"}
+            accessibilityLabel={story.text ? t("写真：{text}", { text: story.text }) : t("写真")}
           />
         </View>
         {story.text && !compact ? (
@@ -120,7 +121,7 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
       ) : story.quote ? (
         <View pointerEvents="none">
           <Txt className="text-[11px] font-bold" style={{ color: look.ink }}>
-            投稿の紹介
+            {t("投稿の紹介")}
           </Txt>
         </View>
       ) : null}
@@ -153,7 +154,7 @@ function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: st
   const origin = useReshareOrigin(story);
   const profile = useProfileValue(origin ? from.pubkey : undefined);
   // 元を確かめられたときだけ、元の人の名前とアイコンを出す
-  const name = origin ? displayName(profile, from.pubkey) : origin === undefined ? "確かめています…" : "元を確かめられない Kemuri";
+  const name = origin ? displayName(profile, from.pubkey) : origin === undefined ? t("確かめています…") : t("元を確かめられない Kemuri");
   const look = storyBg(story.bg);
   const size = STORY_TEXT_SIZES.find((s) => s.id === (story.size ?? "m")) ?? STORY_TEXT_SIZES[1];
   const scale = compact ? 0.45 : 0.72;
@@ -161,7 +162,7 @@ function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: st
     <View
       className="flex-1 items-center justify-center overflow-hidden"
       pointerEvents="none"
-      accessibilityLabel={`${origin ? `${name} の Kemuri` : "元を確かめられない Kemuri"} を載せたもの${story.text ? `：${story.text}` : ""}`}
+      accessibilityLabel={t("{what} を載せたもの", { what: origin ? t("{name} の Kemuri", { name }) : t("元を確かめられない Kemuri") }) + (story.text ? t("：{text}", { text: story.text }) : "")}
     >
       <StoryBackdrop bg="night" />
       <View
@@ -178,7 +179,7 @@ function ResharedStory({ story, uri, compact, onReady }: { story: Story; uri: st
         }}
       >
         {story.image ? (
-          <Image source={uri ? { uri } : undefined} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={compact ? 0 : 160} onLoad={onReady} onError={onReady} accessibilityLabel="載せた Kemuri の写真" />
+          <Image source={uri ? { uri } : undefined} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={compact ? 0 : 160} onLoad={onReady} onError={onReady} accessibilityLabel={t("載せた Kemuri の写真")} />
         ) : (
           <View className="flex-1 items-center justify-center" style={{ paddingHorizontal: compact ? 6 : 18 }}>
             <StoryBackdrop bg={story.bg} />

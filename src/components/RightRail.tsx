@@ -26,6 +26,7 @@ import { FollowButton, PersonRow } from "./PersonRow";
 import { openRelayStatus } from "./relayStatus";
 import { Txt } from "./Txt";
 import { useRecentOdai } from "@/nostr/oogiri";
+import { t } from "@/i18n";
 
 const DAY = 24 * 60 * 60;
 /** いまの話題に出す数と、そのために確かめる上位の数（偽物で減っても 5 件出せるように少し多めに） */
@@ -41,7 +42,7 @@ function Card({ title, icon, more, children }: { title: string; icon: IconName; 
           {title}
         </Txt>
         {more ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={`${title}：${more.label}`} hitSlop={6} onPress={() => router.push(more.path as never)}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("{title}：{label}", { title, label: more.label })} hitSlop={6} onPress={() => router.push(more.path as never)}>
             <Txt tone="accent" className="text-[12px] font-bold">
               {more.label} ›
             </Txt>
@@ -60,11 +61,11 @@ const TopNote = memo(function TopNote({ event, rank }: { event: NDKEvent; rank: 
   const profile = useProfileValue(event.pubkey);
   const stats = useNoteStats(event.id);
   const name = displayName(profile, event.pubkey);
-  const text = snippet(event.content, 70) || "（画像・リンク）";
+  const text = snippet(event.content, 70) || t("（画像・リンク）");
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${rank} 位：${name}「${text}」`}
+      accessibilityLabel={t("{rank} 位：{name}「{text}」", { rank, name, text })}
       onPress={() => router.push(`/thread/${event.id}`)}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className="flex-row gap-[10px] px-[14px] py-[8px]"
@@ -126,10 +127,10 @@ function Trending() {
   const checked = useVerifiedOnly(ranked);
   const top = useMemo(() => checked.slice(0, TRENDING), [checked]);
   return (
-    <Card title="いまの話題" icon="trending" more={{ label: "もっと見る", path: "/highlights" }}>
+    <Card title={t("いまの話題")} icon="trending" more={{ label: t("もっと見る"), path: "/highlights" }}>
       {top.length === 0 ? (
         <Txt tone="sub" className="px-[14px] pb-[14px] text-[12px] leading-[18px]">
-          フォローの人の投稿に反応が集まると、ここに並びます
+          {t("フォローの人の投稿に反応が集まると、ここに並びます")}
         </Txt>
       ) : (
         <View className="pb-[6px]">
@@ -166,19 +167,19 @@ function Tags() {
   }, [events, now]);
   if (tags.length === 0) return null;
   return (
-    <Card title="よく見るタグ" icon="hash">
+    <Card title={t("よく見るタグ")} icon="hash">
       <View className="flex-row flex-wrap gap-[6px] px-[14px] pb-[14px] pt-[2px]">
-        {tags.map((t) => (
+        {tags.map((tag) => (
           <Pressable
-            key={t.label}
+            key={tag.label}
             accessibilityRole="link"
-            accessibilityLabel={`#${t.label}（${t.n} 件）`}
-            onPress={() => router.push(`/tag/${encodeURIComponent(t.label)}`)}
+            accessibilityLabel={t("#{tag}（{n} 件）", { tag: tag.label, n: tag.n })}
+            onPress={() => router.push(`/tag/${encodeURIComponent(tag.label)}`)}
             className="flex-row items-center gap-[4px] rounded-full bg-chip px-[10px] py-[4px]"
           >
-            <Txt className="text-[12.5px] font-bold">#{t.label}</Txt>
+            <Txt className="text-[12.5px] font-bold">#{tag.label}</Txt>
             <Txt tone="sub" className="text-[11px]">
-              {t.n}
+              {tag.n}
             </Txt>
           </Pressable>
         ))}
@@ -193,13 +194,13 @@ function Suggestions() {
   const follows = useFollows();
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), 8000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setReady(true), 8000);
+    return () => clearTimeout(timer);
   }, []);
   const { list } = useFriendsOfFriends(me, follows, 4, { enabled: ready, sample: 150 });
   if (list.length === 0) return null;
   return (
-    <Card title="おすすめの人" icon="user-plus" more={{ label: "もっと見る", path: "/discover" }}>
+    <Card title={t("おすすめの人")} icon="user-plus" more={{ label: t("もっと見る"), path: "/discover" }}>
       <View className="pb-[4px]">
         {list.map((s) => (
           <PersonRow
@@ -207,7 +208,7 @@ function Suggestions() {
             pubkey={s.pubkey}
             sub={
               <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-                フォローの {s.count} 人がフォロー
+                {t("フォローの {n} 人がフォロー", { n: s.count })}
               </Txt>
             }
             right={<FollowButton pubkey={s.pubkey} />}
@@ -223,11 +224,11 @@ function OdaiRow({ event }: { event: NDKEvent }) {
   const profile = useProfileValue(event.pubkey);
   const stats = useNoteStats(event.id);
   const name = displayName(profile, event.pubkey);
-  const text = snippet(event.content, 60) || "（お題）";
+  const text = snippet(event.content, 60) || t("（お題）");
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${name} のお題「${text}」。回答 ${stats.replies} 件`}
+      accessibilityLabel={t("{name} のお題「{text}」。回答 {n} 件", { name, text, n: stats.replies })}
       onPress={() => router.push(`/thread/${event.id}`)}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       className="flex-row gap-[10px] px-[14px] py-[8px]"
@@ -238,7 +239,7 @@ function OdaiRow({ event }: { event: NDKEvent }) {
           {text}
         </Txt>
         <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-          {name} · 回答 {formatNumber(stats.replies)}
+          {t("{name} · 回答 {n}", { name, n: formatNumber(stats.replies) })}
         </Txt>
       </View>
     </Pressable>
@@ -248,8 +249,8 @@ function OdaiRow({ event }: { event: NDKEvent }) {
 function Odai() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), 6000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setReady(true), 6000);
+    return () => clearTimeout(timer);
   }, []);
   const list = useRecentOdai(ready, 3);
   const me = useAccount((s) => s.pubkey);
@@ -259,7 +260,7 @@ function Odai() {
   }, [list, me]);
   if (!list || list.length === 0) return null;
   return (
-    <Card title="いまのお題" icon="smile" more={{ label: "大喜利", path: "/oogiri" }}>
+    <Card title={t("いまのお題")} icon="smile" more={{ label: t("大喜利"), path: "/oogiri" }}>
       <View className="pb-[6px]">
         {list.map((e) => (
           <OdaiRow key={e.id} event={e} />
@@ -277,14 +278,15 @@ function Footer() {
   const block = useBlockTip((s) => s.height);
   return (
     <View className="gap-[6px] px-[6px]">
-      <Pressable accessibilityRole="button" accessibilityLabel={`リレー ${total} 個中 ${lit} 個につながっています。押すとリレーごとの状態`} onPress={openRelayStatus} className="flex-row items-center gap-[6px]">
+      <Pressable accessibilityRole="button" accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })} onPress={openRelayStatus} className="flex-row items-center gap-[6px]">
         <View className={`h-[7px] w-[7px] rounded-full ${lit > 0 ? "bg-accent" : "bg-hot"}`} />
         <Txt tone="sub" className="text-[11.5px]">
-          {lit}/{total} リレー{block ? ` · ブロック #${formatNumber(block)}` : ""}
+          {t("{lit}/{total} リレー", { lit, total })}
+          {block ? t(" · ブロック #{n}", { n: formatNumber(block) }) : ""}
         </Txt>
       </Pressable>
       <Txt tone="sub" className="text-[11px] leading-[17px]">
-        キーボード：N 新しい投稿 · J / K 次・前 · Esc 戻る
+        {t("キーボード：N 新しい投稿 · J / K 次・前 · Esc 戻る")}
       </Txt>
     </View>
   );

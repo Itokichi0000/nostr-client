@@ -18,14 +18,15 @@ import { Icon, type IconName } from "./icons/Icon";
 import { Kick, useIncreases } from "./Flair";
 import { Bump, MOTION, RELEASE, SINK, SPRING } from "./motion";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
-/** 下のメニューのタブ（ルート名 → 表示）。並びは prefs.tabOrder */
+/** 下のメニューのタブ（ルート名 → 表示）。並びは prefs.tabOrder。名前は出すところで t() を通す */
 const TABS: Record<string, { label: string; icon: IconName | "avatar" }> = {
-  index: { label: "ホーム", icon: "home" },
-  alerts: { label: "通知", icon: "bell" },
+  index: { label: "ホーム", icon: "home" }, // i18n-ignore
+  alerts: { label: "通知", icon: "bell" }, // i18n-ignore
   dm: { label: "DM", icon: "mail" },
-  me: { label: "メニュー", icon: "grid" },
-  profile: { label: "マイページ", icon: "avatar" },
+  me: { label: "メニュー", icon: "grid" }, // i18n-ignore
+  profile: { label: "マイページ", icon: "avatar" }, // i18n-ignore
 };
 
 /** 選んでいるタブの淡い地。選ぶと、ばねで横に広がりながら濃くなる（ぱっと切り替わらない） */
@@ -262,7 +263,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 
   if (wide) return null;
 
-  const tabs = order.map((name) => ({ name, ...TABS[name] })).filter((t) => t.label);
+  const tabs = order.map((name) => ({ name, ...TABS[name], label: TABS[name]?.label ? t(TABS[name].label) : "" })).filter((tab) => tab.label);
   const target = drag ? dropIndex(drag.from, drag.dx, tabWidth, tabs.length) : -1;
   const lifted = drag ? tabs[drag.from] : null;
 
@@ -278,7 +279,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
         <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ top: -34 }}>
           <View className="rounded-full bg-fg px-[12px] py-[6px]">
             <Txt tone="panel" className="text-[12px] font-bold">
-              {lifted.name === "profile" ? "左右に動かして並べ替え・そのまま離すとアカウントの切り替え" : "左右に動かして並べ替え"}
+              {lifted.name === "profile" ? t("左右に動かして並べ替え・そのまま離すとアカウントの切り替え") : t("左右に動かして並べ替え")}
             </Txt>
           </View>
         </View>
@@ -321,13 +322,13 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             key={route.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            accessibilityLabel={`${tab.label}${badge ? `、未読 ${badge}` : ""}`}
+            accessibilityLabel={badge ? t("{name}、未読 {n}", { name: tab.label, n: badge }) : tab.label}
             accessibilityHint={
-              tab.name === "profile" ? "長押しして左右に動かすと並べ替え。動かさずに離すとアカウントの切り替え" : "長押しして左右に動かすと並べ替え"
+              tab.name === "profile" ? t("長押しして左右に動かすと並べ替え。動かさずに離すとアカウントの切り替え") : t("長押しして左右に動かすと並べ替え")
             }
             accessibilityActions={[
-              { name: "moveLeft", label: "左へ動かす" },
-              { name: "moveRight", label: "右へ動かす" },
+              { name: "moveLeft", label: t("左へ動かす") },
+              { name: "moveRight", label: t("右へ動かす") },
             ]}
             onAccessibilityAction={(e) => move(e.nativeEvent.actionName === "moveLeft" ? -1 : 1)}
             onLayout={i === 0 ? (e) => setTabWidth(e.nativeEvent.layout.width) : undefined}

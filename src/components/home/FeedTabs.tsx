@@ -10,6 +10,7 @@ import { SPRING } from "@/components/motionTokens";
 import { SquishView, useSquish } from "@/components/pressFx";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 
@@ -18,7 +19,11 @@ export type FeedTab = { id: string; label: string; icon?: IconName };
 /** フィードごとのアイコン */
 function iconOf(id: string): IconName {
   if (id === "follow") return "home";
-  if (id === "japanese") return "globe";
+  if (id === "japanese" || id === "english" || id.startsWith("lang:")) return "translate";
+  if (id === "global") return "globe";
+  if (id === "popular") return "trending";
+  if (id === "newcomers") return "hand";
+  if (id.startsWith("tag:")) return "hash";
   if (id === "plaza") return "footprints";
   if (id === "photos") return "image";
   if (id === "trend") return "trending";
@@ -102,18 +107,18 @@ function FeedTabsView<T extends string>({
     <View className="border-b border-line">
       <FadeEdge>
         <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
-          {tabs.map((t) => (
+          {tabs.map((tab) => (
             <FeedTabButton
-              key={t.id}
-              tab={t}
-              active={t.id === current}
+              key={tab.id}
+              tab={tab}
+              active={tab.id === current}
               onMeasure={(layout) => {
-                layouts.current.set(t.id, layout);
+                layouts.current.set(tab.id, layout);
                 setMeasured((n) => n + 1);
               }}
               onSelect={() => {
-                if (t.id !== current) feedback.tap();
-                onSelect(t.id as T);
+                if (tab.id !== current) feedback.tap();
+                onSelect(tab.id as T);
               }}
               onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
             />
@@ -121,7 +126,7 @@ function FeedTabsView<T extends string>({
           {homeFeeds ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="フィードを足す・並べ替える"
+              accessibilityLabel={t("フィードを足す・並べ替える")}
               onPress={() => router.push("/home-feeds")}
               className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
             >

@@ -42,6 +42,7 @@ import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu
 import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { t } from "@/i18n";
 
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
@@ -54,8 +55,8 @@ function markPanned(ref: { current: number }) {
 /** 消えるまでの残り（「あと 5 時間」） */
 function timeLeft(expires: number): string {
   const left = expires - Math.floor(Date.now() / 1000);
-  if (left <= 0) return "まもなく消える";
-  return left >= 3600 ? `あと ${Math.floor(left / 3600)} 時間` : `あと ${Math.max(1, Math.ceil(left / 60))} 分`;
+  if (left <= 0) return t("まもなく消える");
+  return left >= 3600 ? t("あと {h} 時間", { h: Math.floor(left / 3600) }) : t("あと {m} 分", { m: Math.max(1, Math.ceil(left / 60)) });
 }
 
 /** 自分のけむりの下の段：見た人・見せた人・もう 1 つ上げる */
@@ -63,9 +64,9 @@ function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() 
   const viewers = useStoryViewers(story.id);
   const openViewers = () =>
     openPeopleSheet(
-      `見た人（${viewers.length} 人）`,
+      t("見た人（{n} 人）", { n: viewers.length }),
       viewers,
-      "まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人・知らせない設定の人は出ません",
+      t("まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人・知らせない設定の人は出ません"),
     );
   // 上へはらったときにも開けるように
   useEffect(() => {
@@ -79,7 +80,7 @@ function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() 
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`見た人 ${viewers.length} 人`}
+        accessibilityLabel={t("見た人 {n} 人", { n: viewers.length })}
         onPress={openViewers}
         className={pill}
         style={pillStyle}
@@ -92,22 +93,22 @@ function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() 
       {story.to && story.to.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`見せた人 ${story.to.length} 人`}
-          onPress={() => openPeopleSheet(`見せた人（${story.to?.length ?? 0} 人）`, (story.to ?? []).map((pubkey) => ({ pubkey })), "")}
+          accessibilityLabel={t("見せた人 {n} 人", { n: story.to.length })}
+          onPress={() => openPeopleSheet(t("見せた人（{n} 人）", { n: story.to?.length ?? 0 }), (story.to ?? []).map((pubkey) => ({ pubkey })), "")}
           className={pill}
           style={pillStyle}
         >
           <Icon name={story.audience === "chosen" ? "user-plus" : "heart"} size={18} color="#fff" />
           <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-            {story.to.length} 人に
+            {t("{n} 人に", { n: story.to.length })}
           </Txt>
         </Pressable>
       ) : null}
       <View className="flex-1" />
-      <Pressable accessibilityRole="button" accessibilityLabel="もう 1 つ Kemuri を上げる" onPress={() => router.push("/story-new")} className={pill} style={pillStyle}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("もう 1 つ Kemuri を上げる")} onPress={() => router.push("/story-new")} className={pill} style={pillStyle}>
         <Icon name="plus" size={17} color="#fff" />
         <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-         Kemuri を足す
+         {t("Kemuri を足す")}
         </Txt>
       </Pressable>
     </>
@@ -126,7 +127,7 @@ function Segment({ state, progress }: { state: "done" | "current" | "todo"; prog
 
 function Progress({ count, index, progress }: { count: number; index: number; progress: SharedValue<number> }) {
   return (
-    <View className="flex-row gap-[4px] px-[10px]" accessibilityLabel={`Kemuri の進み ${index + 1}/${count}`}>
+    <View className="flex-row gap-[4px] px-[10px]" accessibilityLabel={t("Kemuri の進み {i}/{n}", { i: index + 1, n: count })}>
       {Array.from({ length: count }, (_, i) => (
         <Segment key={i} state={i < index ? "done" : i === index ? "current" : "todo"} progress={progress} />
       ))}
@@ -150,7 +151,7 @@ function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
       {mine ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={liked ? "いいね済み。押すと取り消し" : "この投稿にいいね"}
+          accessibilityLabel={liked ? t("いいね済み。押すと取り消し") : t("この投稿にいいね")}
           onPress={() => {
             if (!canSign) return explainReadonly();
             if (event) toggleQuickReaction(event);
@@ -160,28 +161,28 @@ function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
         >
           <Icon name={liked ? "heart-filled" : "heart"} size={20} color="#fff" />
           <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-            {liked ? "いいね済み" : "いいね"}
+            {liked ? t("いいね済み") : t("いいね")}
           </Txt>
         </Pressable>
       )}
       {mine ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="この投稿に返信"
+          accessibilityLabel={t("この投稿に返信")}
           onPress={() => (canSign ? router.push(`/compose?reply=${noteId}`) : explainReadonly())}
           className={pill}
           style={pillStyle}
         >
           <Icon name="reply" size={19} color="#fff" />
           <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-            返信
+            {t("返信")}
           </Txt>
         </Pressable>
       )}
       <View className="flex-1" />
-      <Pressable accessibilityRole="link" accessibilityLabel="投稿を開く" onPress={() => router.push(`/thread/${noteId}`)} className={pill} style={pillStyle}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t("投稿を開く")} onPress={() => router.push(`/thread/${noteId}`)} className={pill} style={pillStyle}>
         <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-          投稿を開く
+          {t("投稿を開く")}
         </Txt>
         <Icon name="chevron-right" size={16} color="#fff" />
       </Pressable>
@@ -460,10 +461,10 @@ function StoryPerson({
     return (
       <View className="flex-1 items-center justify-center gap-[12px] bg-black">
         {focused ? <StatusBar style="light" /> : null}
-        <Txt style={{ color: "#fff" }}>Kemuri は消えました</Txt>
-        <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={goBack} className="rounded-full bg-accent px-[16px] py-[8px]">
+        <Txt style={{ color: "#fff" }}>{t("Kemuri は消えました")}</Txt>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} onPress={goBack} className="rounded-full bg-accent px-[16px] py-[8px]">
           <Txt tone="panel" className="font-bold">
-            閉じる
+            {t("閉じる")}
           </Txt>
         </Pressable>
       </View>
@@ -471,17 +472,18 @@ function StoryPerson({
 
   const send = async (text: string) => {
     if (!canSign) {
-      toast("返事は署名方式でログインすると送れます", "error");
+      toast(t("返事は署名方式でログインすると送れます"), "error");
       return;
     }
     // 秘密鍵（nsec1…）が入っていたら送らずに、わけを出す（Amethyst・細かい動き（書く））
     if (stopIfSecret(text)) return;
     setSending(true);
     try {
-      const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）";
-      await sendDm(pubkey, `Kemuri${quote}へ：${text}`);
+      // 相手に届く文（ネットワークに出すものなので、画面の言葉では変えない）
+      const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）"; // i18n-ignore
+      await sendDm(pubkey, `Kemuri${quote}へ：${text}`); // i18n-ignore
       feedback.sent();
-      toast([...text].length <= 2 && !/\w/.test(text) ? `${text} を DM で送りました` : "DM で返事を送りました");
+      toast([...text].length <= 2 && !/\w/.test(text) ? t("{text} を DM で送りました", { text }) : t("DM で返事を送りました"));
       setReply("");
       setTyping(false);
       // iPhone は絵文字のボタンを押しても入力欄から外れないので、送ったらキーボードをしまう
@@ -494,15 +496,15 @@ function StoryPerson({
   };
 
   const remove = () =>
-    Alert.alert("この Kemuri を消しますか？", story.close ? undefined : "対応しているリレーとクライアントから消えます", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("この Kemuri を消しますか？"), story.close ? undefined : t("対応しているリレーとクライアントから消えます"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "消す",
+        text: t("消す"),
         style: "destructive",
         onPress: async () => {
           try {
             await deleteStory(story);
-            toast("Kemuri を消しました");
+            toast(t("Kemuri を消しました"));
             if (stories.length <= 1) goBack();
           } catch (e) {
             toast(e instanceof Error ? e.message : String(e), "error");
@@ -516,14 +518,14 @@ function StoryPerson({
     openSheet({
       title: name,
       items: [
-        { label: `${name} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
+        { label: t("{name} のプロフィール", { name }), icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
         {
-          label: storyMuted ? `${name} の Kemuri のミュートを解除` : `${name} の Kemuri をミュート`,
+          label: storyMuted ? t("{name} の Kemuri のミュートを解除", { name }) : t("{name} の Kemuri をミュート", { name }),
           icon: storyMuted ? "eye" : "eye-off",
-          hint: storyMuted ? undefined : "ホームの Kemuri の列に出なくなります（フォローはそのまま）",
+          hint: storyMuted ? undefined : t("ホームの Kemuri の列に出なくなります（フォローはそのまま）"),
           onPress: () => {
             setStoryMuted(pubkey, !storyMuted);
-            toast(storyMuted ? "Kemuri のミュートを解除しました" : "Kemuri をミュートしました");
+            toast(storyMuted ? t("Kemuri のミュートを解除しました") : t("Kemuri をミュートしました"));
           },
         },
       ],
@@ -559,30 +561,30 @@ function StoryPerson({
       <View style={chrome}>
         <Progress count={stories.length} index={i} progress={progress} />
         <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
-          <Pressable accessibilityRole="link" accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })} onPress={() => router.push(`/user/${pubkey}`)}>
             <Avatar pubkey={pubkey} size={34} />
           </Pressable>
           <View className="flex-1">
             <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
-              {mine ? "あなた" : displayName(profile, pubkey)}
+              {mine ? t("あなた") : displayName(profile, pubkey)}
             </Txt>
             <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }} numberOfLines={1}>
               {relativeTime(story.createdAt)}
               {mine ? ` · ${timeLeft(story.expires)}` : ""}
-              {story.audience === "chosen" ? " · 選んだ人だけ" : story.close ? " · 親しい友達だけ" : story.note ? " · 写真の投稿" : ""}
+              {story.audience === "chosen" ? t(" · 選んだ人だけ") : story.close ? t(" · 親しい友達だけ") : story.note ? t(" · 写真の投稿") : ""}
             </Txt>
           </View>
           {mine && !story.note ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="この Kemuri を消す" hitSlop={8} onPress={remove} className="p-[6px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("この Kemuri を消す")} hitSlop={8} onPress={remove} className="p-[6px]">
               <Icon name="trash" size={20} color="#fff" />
             </Pressable>
           ) : null}
           {!mine ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="そのほかの操作" hitSlop={8} onPress={more} className="p-[6px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("そのほかの操作")} hitSlop={8} onPress={more} className="p-[6px]">
               <Icon name="more" size={20} color="#fff" />
             </Pressable>
           ) : null}
-          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={goBack} className="p-[6px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={goBack} className="p-[6px]">
             <Icon name="close" size={22} color="#fff" />
           </Pressable>
         </View>
@@ -592,7 +594,7 @@ function StoryPerson({
         <View className="absolute inset-0 flex-row">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="前の Kemuri"
+            accessibilityLabel={t("前の Kemuri")}
             onPress={tapped(prev)}
             onLongPress={hold}
             onPressOut={() => setHeld(false)}
@@ -601,7 +603,7 @@ function StoryPerson({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="次の Kemuri"
+            accessibilityLabel={t("次の Kemuri")}
             onPress={tapped(next)}
             onLongPress={hold}
             onPressOut={() => setHeld(false)}
@@ -612,7 +614,7 @@ function StoryPerson({
         <StoryBody key={story.id} story={story} onReady={() => setReady(story.id)} />
         {story.image && !isReady ? (
           <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-            <ActivityIndicator color="#fff" accessibilityLabel="写真を読み込んでいます" />
+            <ActivityIndicator color="#fff" accessibilityLabel={t("写真を読み込んでいます")} />
           </View>
         ) : null}
       </View>
@@ -627,12 +629,12 @@ function StoryPerson({
       ) : (
         <View style={chrome}>
           {typing ? (
-            <View className="flex-row justify-around px-[12px] pt-[6px]" accessibilityLabel="すぐ送れる絵文字">
+            <View className="flex-row justify-around px-[12px] pt-[6px]" accessibilityLabel={t("すぐ送れる絵文字")}>
               {QUICK_REACTIONS.map((emoji) => (
                 <Pressable
                   key={emoji}
                   accessibilityRole="button"
-                  accessibilityLabel={`${emoji} を送る`}
+                  accessibilityLabel={t("{emoji} を送る", { emoji })}
                   disabled={sending}
                   onPress={() => void send(emoji)}
                   className="h-[46px] w-[46px] items-center justify-center rounded-full"
@@ -654,30 +656,30 @@ function StoryPerson({
               onFocus={() => setTyping(true)}
               // 絵文字を押すと先に入力欄から外れるので、少し待ってから閉じる（すぐ閉じると、押した絵文字が消えて届かない）
               onBlur={() => setTimeout(() => setTyping((t) => (t && !replyRef.current ? false : t)), 250)}
-              placeholder="Kemuri に返事（DM で届きます）"
+              placeholder={t("Kemuri に返事（DM で届きます）")}
               placeholderTextColor="rgba(255,255,255,0.6)"
-              accessibilityLabel="Kemuri に返事"
+              accessibilityLabel={t("Kemuri に返事")}
               maxFontSizeMultiplier={1.4}
               onSubmitEditing={() => reply.trim() && void send(reply.trim())}
               className="h-[42px] flex-1 rounded-full px-[16px] text-[14px]"
               style={{ color: "#fff", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)", outlineStyle: "none" } as object}
             />
             {reply.trim() ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="返事を送る" disabled={sending} onPress={() => void send(reply.trim())} className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent">
+              <Pressable accessibilityRole="button" accessibilityLabel={t("返事を送る")} disabled={sending} onPress={() => void send(reply.trim())} className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent">
                 <Icon name="send" size={18} tone="panel" />
               </Pressable>
             ) : (
               <>
-                <Pressable accessibilityRole="button" accessibilityLabel="♥ を送る" disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
+                <Pressable accessibilityRole="button" accessibilityLabel={t("♥ を送る")} disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
                   <Icon name="heart" size={24} color="#fff" />
                 </Pressable>
                 {reshareable ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel="自分の Kemuri に載せる" onPress={reshare} className="h-[42px] w-[38px] items-center justify-center">
+                  <Pressable accessibilityRole="button" accessibilityLabel={t("自分の Kemuri に載せる")} onPress={reshare} className="h-[42px] w-[38px] items-center justify-center">
                     <Icon name="story" size={23} color="#fff" />
                   </Pressable>
                 ) : null}
                 {shareable ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel="この Kemuri を DM で送る" onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
+                  <Pressable accessibilityRole="button" accessibilityLabel={t("この Kemuri を DM で送る")} onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
                     <Icon name="send" size={22} color="#fff" />
                   </Pressable>
                 ) : null}
