@@ -2291,7 +2291,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - スレッド・広場の会話：返信は署名を確かめてから出す（iPhone では 1 件 10ms ほど）。長いスレッドで、返信がゆっくり出てくるように見えないか。引用のカードが一瞬「読み込み中」になるのが気にならないか
 - name@domain で人を探す・読み取り専用でログインする・署名アプリ（nsec.app）につなぐ、ができるか
 - 通知サーバー（家の外から登録するとき）：`.env` の `PUBLIC_URL` に、アプリの `EXPO_PUBLIC_NOTIFY_SERVER_URL` と同じ URL を書く（書かないと、家の中の IP あての登録だけを受け付ける）
-- 見送ったもの：EAS Update の署名（`codeSigningCertificate`。Expo のアカウントか main を触れる人が、全員のアプリに JavaScript を届けられる。鍵を本人が持つ必要がある）・Electron を 45.2 に上げる（出てから 2 週間たっていない）・ライブラリの既知の脆弱性（node-forge・zod など。どれもビルドの道具の中で、アプリには入らない）・NWC のウォレットの接続がアカウントで分かれていない
+- 見送ったもの：EAS Update の署名（`codeSigningCertificate`。Expo のアカウントか main を触れる人が、全員のアプリに JavaScript を届けられる。鍵を本人が持つ必要がある）・Electron を 45.2 に上げる（出てから 2 週間たっていない）・ライブラリの既知の脆弱性（node-forge・zod など。どれもビルドの道具の中で、アプリには入らない）
 
 ### 10-80. 広場をホームのタブに・タイムラインを楽しく追える広場（2026-11-02、ブランチ `claude/great-feynman-2i8dzp`）
 
@@ -2651,6 +2651,7 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 自動の確認で、下から出るメニュー（`openSheet`）の項目を押したあと読み込み直す（`page.goto`）ときは、その操作の知らせ（toast）が出るのを待ってから（2026-11-14）。項目の操作はメニューを閉じたあと（次の一瞬、`closeSheet` の setTimeout）に動くので、すぐ読み込み直すと設定を保存する前にページが消える。「リポストを非表示」「スターを付ける」の確認がこれでときどき落ちていた（アプリの機能は効いていた。重いとき・前の回のテスト用リレーが残っているときに起きやすい）
 - 英語は日本語より長い。375 の幅で切れるところは、短い言葉を先に選ぶ（メニューのマス目は `shortEn`、設定のよく使う 4 つは `en`、プロフィールの「メッセージ」は英語では DM）
 - 置き換え型の一覧（フォロー・ミュート・リレー一覧・プロフィールなど）を送る `signAndPublishReplaceable` は `publishFast`（2026-11-14）。送り先は `publishTargets.ts` の `replaceableRelaySet`（公開のイベントの送り先＋kind 0・3・10002・10050 は索引リレー＋リレー一覧・DM 用リレーはその一覧のリレー）。前は NDK の publish で、つながっているリレー全部（DM 用リレー・部屋・検索など）に送って全部の返事を待っていた。書く前に自分の一覧を取り直す `fetchLatestOwn` は、自分の書き込みリレーとふだんのリレーにだけ聞く（`ownListReadUrls`。前は DM 用リレーにも聞き、その返事が遅いだけで、フォローのたびに 6 秒待っていた）。`signers.ts` は `ndk.ts` が起動の最初に読むので、送る部品は関数の中で require する（読み込みの輪を作らない）
+- ウォレット（NWC）の接続文字列はアカウントごと（`wallet.ts` の `nwc.connection.<公開鍵>`。2026-11-14）。つないでいるウォレットは持ち主（`owner`）つきで、使うのは `currentWallet()`／`walletForUse()`（いまのアカウントのものだけ）。アカウントを切り替えたら前のウォレットを手放し、Services の `loadWallet` が新しいアカウントのものにつなぐ。前の版の端末に 1 つだけの置き場（`nwc.connection`）は、はじめて読んだアカウントに 1 回だけ移す。アカウントを外すときは `forgetAccountData` がそのアカウントの接続文字列を消す。`wallet` を直に使わない（ほかのアカウントのウォレットで払ってしまう）
 - Web 版の tseep は `src/lib/shims/tseep-safe.js`（`metro.config.js` が差し替える。2026-11-14）。tseep に同梱の eval を使わない版（ee-safe）の emit は、配っている途中で聞き手が外れると配列が縮んで「v[l] is not a function」で止まり、すぐ後ろの聞き手も飛ばしていた（Web 版で公開リレーをあとから足したときに出ていた）。直した emit は配る前に聞き手の写しを取る（iPhone 版の速い版と同じ動き）。tseep を上げたら `npm run check:native` の「Web 版の tseep：…」が通るかを見る
 
 【要確認】：

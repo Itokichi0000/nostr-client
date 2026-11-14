@@ -1157,6 +1157,42 @@ test("ウォレット（NWC）：ウォレット本人の返事だけを受け�
   return page;
 });
 
+test("ウォレット（NWC）はアカウントごと：あるアカウントでつないだウォレットは、ほかのアカウントでは使わず、戻すとまたつながる", async () => {
+  const main = user("e2e-nwcacct-main");
+  await profile(main);
+  const wallet = fakeWallet();
+  await wallet.start();
+  wallet.delayMs = 0;
+  const page = await open(main);
+  await page.goto(`${BASE}/account-add`);
+  await createAccount(page, "e2e-nwcacct-sub", "sub password");
+  await until(async () => !(await visible(page, "アカウントを追加")), "作ったあと画面が閉じない", 15_000);
+  // Web 版の接続文字列はメモリにだけ置くので、ここからは読み込み直さずに画面を移る
+  const switchTo = async (name) => {
+    await goInApp(page, "/me");
+    await page.getByText("アカウントの切り替え", { exact: true }).filter({ visible: true }).first().click();
+    await until(() => visible(page, name), `切り替えの一覧に ${name} が出ない`, 10_000);
+    await page.getByText(name, { exact: true }).filter({ visible: true }).last().click();
+    await until(() => visible(page, `${name} に切り替えました`), `${name} に切り替わらない`, 10_000);
+  };
+  await switchTo("e2e-nwcacct-main");
+  await goInApp(page, "/settings?section=wallet");
+  await page.getByLabel("NWC 接続文字列").fill(wallet.uri);
+  await page.getByRole("button", { name: "つなぐ", exact: true }).click();
+  await until(() => visible(page, "e2e wallet"), "ウォレットにつながらない", 20_000);
+  // ほかのアカウントに切り替えると、そのウォレットは使わない
+  await switchTo("e2e-nwcacct-sub");
+  await goInApp(page, "/settings?section=wallet");
+  await until(() => visible(page, "ウォレットをつなぐ"), "ほかのアカウントでも、前のアカウントのウォレットがつながったまま", 10_000);
+  if (await visible(page, "e2e wallet")) throw new Error("ほかのアカウントで、前のアカウントのウォレットが出る");
+  // 戻すと、そのアカウントのウォレットにまたつながる
+  await switchTo("e2e-nwcacct-main");
+  await goInApp(page, "/settings?section=wallet");
+  await until(() => visible(page, "e2e wallet"), "元のアカウントに戻しても、そのアカウントのウォレットにつながらない", 20_000);
+  wallet.close();
+  return page;
+});
+
 test("リモート署名：ログアウトしたあと、返事を待っていた頼みを署名アプリへ送り直さない（12 秒の見張りがつなぎ直していた）", async () => {
   const me = user("e2e-bunker-logout");
   const bunker = fakeBunker(me);

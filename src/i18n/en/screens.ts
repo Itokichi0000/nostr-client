@@ -686,6 +686,8 @@ const screens: Dict = {
   "相手のサーバーが、頼んだ金額と違う請求書を返しました。支払いはしていません": "Their server returned an invoice for a different amount than requested. Nothing was paid.",
   "この相手への Zap を送っているところです": "A zap to this person is already being sent",
   "前の Zap が届いたか、まだわかりません。ウォレットの履歴を確かめて、届いていなければもう一度押してください": "Not sure yet whether your last zap went through. Check your wallet history, and tap again only if it didn't.",
+  "アカウントを切り替えたので、ウォレットにつなぐのをやめました": "Stopped connecting the wallet because you switched accounts",
+  "ログインしてからウォレットをつないでください": "Log in before connecting a wallet",
   "ウォレットがつながっていません。設定から NWC でつないでください": "No wallet connected. Connect one with NWC in Settings.",
   "時間切れのあとなので払いませんでした": "Not paid because it had already timed out",
   "Zap が終わりませんでした。署名アプリとウォレットを確かめてください": "The zap didn't finish. Check your signer app and wallet.",

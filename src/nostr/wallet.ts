@@ -12,6 +12,7 @@ import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
+import { useAccount } from "./account";
 import { ndk } from "./ndk";
 import { NwcTimeoutError, nwcRequest, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
 import { verified } from "./sigQueue";
@@ -19,7 +20,13 @@ import { bumpZapStats } from "./stats";
 import { lightningAddressOf, newestVerifiedProfile, ProfileLookupError, type LightningAddress } from "./verifiedProfile";
 import { t } from "@/i18n";
 
-const KEY = "nwc.connection";
+/**
+ * 接続文字列はアカウントごとに分けて置く（nwc.connection.<公開鍵>）。前は端末に 1 つだけで、どのアカウントで Zap しても
+ * 同じウォレットから払っていた（2 つのアカウントが同じ人だとわかる・別の人のアカウントでも自分のウォレットから払う）
+ */
+const keyOf = (pubkey: string) => `nwc.connection.${pubkey}`;
+/** 前の版の、端末に 1 つだけの置き場。はじめて読むアカウントに 1 回だけ移す */
+const LEGACY_KEY = "nwc.connection";
 const PREFIX = "nostr+walletconnect://";
 
 type WalletState = {
@@ -34,8 +41,29 @@ type WalletState = {
 export const useWallet = create<WalletState>()(() => ({ status: "none" }));
 
 let wallet: NDKNWCWallet | null = null;
+/** いまつないでいるウォレットが、どのアカウントのものか */
+let owner: string | null = null;
 
-async function open(uri: string): Promise<NDKNWCWallet> {
+const me = () => useAccount.getState().pubkey;
+
+/** いまのアカウントのウォレット（ほかのアカウントのものは返さない） */
+function currentWallet(): NDKNWCWallet | null {
+  return wallet && owner && owner === me() ? wallet : null;
+}
+
+/** つないでいるウォレットを手放す（接続文字列は消さない） */
+function dropWallet() {
+  wallet = null;
+  owner = null;
+  useWallet.setState({ status: "none", balance: undefined, alias: undefined, error: undefined, methods: undefined });
+}
+
+// アカウントを切り替えたら、前のアカウントのウォレットは手放す（新しいアカウントのものは Services が loadWallet でつなぐ）
+useAccount.subscribe((s, prev) => {
+  if (s.pubkey !== prev.pubkey && owner !== s.pubkey && (wallet || owner || useWallet.getState().status !== "none")) dropWallet();
+});
+
+async function open(uri: string, pubkey: string): Promise<NDKNWCWallet> {
   // 接続文字列は自分で読み、返事はウォレット本人のものだけを受ける（nwc.ts）
   const w = openNwcWallet(uri, 30_000);
   // 2 つの問い合わせは同時に出す（順に待つと、つなぐのに 2 倍かかっていた）
@@ -48,12 +76,15 @@ async function open(uri: string): Promise<NDKNWCWallet> {
   ]);
   // どちらにも返事がなければ、つながっていない（接続文字列の誤り・ウォレットが止まっている）
   if (!info && !balanceOk) throw new Error(t("ウォレットから返事がありません。接続文字列と、ウォレットが動いているかを確かめてください"));
+  // つないでいるあいだにアカウントを切り替えたら、前のアカウントのウォレットは持たない
+  if (me() !== pubkey) throw new AccountSwitchedError();
   const methods = Array.isArray((info as { methods?: unknown } | undefined)?.methods)
     ? ((info as { methods: unknown[] }).methods.filter((m) => typeof m === "string").slice(0, 40) as string[])
     : undefined;
   // 「つながった」を知らせる前に持っておく。知らせを受けて描いた画面（最近の出入りなど）が、すぐにウォレットを使う。
   // まだ持っていないと loadWallet が保存の空を読んで「つないでいない」に戻していた
   wallet = w;
+  owner = pubkey;
   useWallet.setState({
     status: "ready",
     alias: info?.alias,
@@ -64,60 +95,105 @@ async function open(uri: string): Promise<NDKNWCWallet> {
   return w;
 }
 
-/** つなぎに行っているところ（同時に呼ばれたら、同じものを待つ） */
-let loading: Promise<void> | null = null;
+/** つないでいるあいだに、使うアカウントが替わった */
+class AccountSwitchedError extends Error {
+  constructor() {
+    super(t("アカウントを切り替えたので、ウォレットにつなぐのをやめました"));
+  }
+}
 
-/** 保存済みのウォレットにつなぐ（起動後、Zap や設定を開いたときに呼ぶ） */
+/** そのアカウントの接続文字列。前の版の端末に 1 つだけの置き場にあれば、このアカウントに移す */
+async function storedUri(pubkey: string): Promise<string | null> {
+  const own = await secrets.get(keyOf(pubkey));
+  if (own) return own;
+  const legacy = await secrets.get(LEGACY_KEY).catch(() => null);
+  if (!legacy) return null;
+  await secrets.set(keyOf(pubkey), legacy);
+  await secrets.remove(LEGACY_KEY).catch(() => {});
+  return legacy;
+}
+
+/** つなぎに行っているところ（同じアカウントで同時に呼ばれたら、同じものを待つ） */
+let loading: { pubkey: string; done: Promise<void> } | null = null;
+
+/** 保存済みのウォレットにつなぐ（起動後、Zap や設定を開いたときに呼ぶ）。いまのアカウントの接続文字列だけを使う */
 export async function loadWallet(): Promise<void> {
-  if (wallet) return;
-  if (loading) return loading;
-  if (useWallet.getState().status === "loading") return;
-  loading = (async () => {
-    const uri = await secrets.get(KEY);
+  const pubkey = me();
+  if (!pubkey) {
+    if (wallet || useWallet.getState().status !== "none") dropWallet();
+    return;
+  }
+  if (currentWallet()) return;
+  // ほかのアカウントのウォレットを持っていたら手放す
+  if (wallet && owner !== pubkey) dropWallet();
+  if (loading?.pubkey === pubkey) return loading.done;
+  const done = (async () => {
+    const uri = await storedUri(pubkey);
+    if (me() !== pubkey) return;
     if (!uri) {
       useWallet.setState({ status: "none" });
       return;
     }
     useWallet.setState({ status: "loading" });
     try {
-      wallet = await open(uri);
+      await open(uri, pubkey);
     } catch (e) {
+      if (e instanceof AccountSwitchedError || me() !== pubkey) return;
       useWallet.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
     }
   })().finally(() => {
-    loading = null;
+    if (loading?.done === done) loading = null;
   });
-  return loading;
+  loading = { pubkey, done };
+  return done;
 }
 
-/** 接続文字列を受け取ってつなぐ。つながったら Keychain に保存する */
+/** 接続文字列を受け取って、いまのアカウントのウォレットとしてつなぐ。つながったら Keychain に保存する */
 export async function connectWallet(uri: string): Promise<void> {
+  const pubkey = me();
+  if (!pubkey) throw new Error(t("ログインしてからウォレットをつないでください"));
   // 保存済みのウォレットにつなぎに行っているところなら、終わるのを待つ（あとから終わった古い接続で上書きしない）
-  if (loading) await loading.catch(() => {});
+  if (loading) await loading.done.catch(() => {});
   const s = uri.trim();
   if (!s.startsWith(PREFIX)) throw new Error(t("nostr+walletconnect:// から始まる接続文字列を貼り付けてください"));
   if (!parseNwcUri(s)) throw new Error(t("接続文字列を読み取れませんでした。ウォレットの公開鍵・relay・secret が入っているか確かめてください"));
   useWallet.setState({ status: "loading", error: undefined });
   try {
-    wallet = await open(s);
-    await secrets.set(KEY, s);
+    await open(s, pubkey);
+    await secrets.set(keyOf(pubkey), s);
   } catch (e) {
-    wallet = null;
-    useWallet.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
+    if (owner === pubkey) {
+      wallet = null;
+      owner = null;
+    }
+    if (me() === pubkey) useWallet.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
     throw e;
   }
 }
 
-export async function disconnectWallet(): Promise<void> {
-  wallet = null;
-  await secrets.remove(KEY);
-  useWallet.setState({ status: "none", balance: undefined, alias: undefined, error: undefined, methods: undefined });
+/** いまのアカウント（pubkey を渡せばそのアカウント）のウォレットの接続を解除して、接続文字列を消す */
+export async function disconnectWallet(pubkey: string | null = me()): Promise<void> {
+  if (pubkey) await secrets.remove(keyOf(pubkey));
+  if (!pubkey || owner === pubkey || pubkey === me()) dropWallet();
+}
+
+/** この端末から、前の版の端末に 1 つだけの接続文字列も消す（最後のアカウントのログアウト） */
+export async function forgetLegacyWallet(): Promise<void> {
+  await secrets.remove(LEGACY_KEY).catch(() => {});
 }
 
 export async function refreshBalance(): Promise<void> {
-  if (!wallet) return;
-  await wallet.updateBalance().catch(() => {});
-  useWallet.setState({ balance: wallet.balance ? Math.floor(wallet.balance.amount) : undefined });
+  const w = currentWallet();
+  if (!w) return;
+  await w.updateBalance().catch(() => {});
+  if (currentWallet() !== w) return;
+  useWallet.setState({ balance: w.balance ? Math.floor(w.balance.amount) : undefined });
+}
+
+/** いまのアカウントのウォレット（まだつないでいなければつなぐ） */
+async function walletForUse(): Promise<NDKNWCWallet | null> {
+  if (!currentWallet()) await loadWallet();
+  return currentWallet();
 }
 
 /**
@@ -419,8 +495,7 @@ async function zapOnce(
   started: (settled: Promise<unknown>) => void,
   opts?: ZapOptions,
 ): Promise<void> {
-  if (!wallet) await loadWallet();
-  const w = wallet;
+  const w = await walletForUse();
   if (!w) throw new Error(t("ウォレットがつながっていません。設定から NWC でつないでください"));
 
   await assertGenuineZapTarget(target);
@@ -656,15 +731,16 @@ function zapErrorText(e: unknown): string {
  */
 export async function hasWallet(): Promise<boolean> {
   const status = useWallet.getState().status;
-  if (wallet || status === "loading") return true;
+  if (currentWallet() || status === "loading") return true;
   if (status === "error") return false;
-  return !!(await secrets.get(KEY).catch(() => null));
+  const pubkey = me();
+  if (!pubkey) return false;
+  return !!(await secrets.get(keyOf(pubkey)).catch(() => null)) || !!(await secrets.get(LEGACY_KEY).catch(() => null));
 }
 
 /** 投稿に貼られたライトニングの請求書（BOLT11）を NWC のウォレットで払う */
 export async function payInvoice(pr: string): Promise<void> {
-  if (!wallet) await loadWallet();
-  const w = wallet;
+  const w = await walletForUse();
   if (!w) throw new Error(t("ウォレットがつながっていません。設定から NWC でつないでください"));
   if (!invoiceMsat(pr)) throw new Error(t("金額が入っていない請求書は払えません"));
   await payChecked(w, pr, pr);
@@ -712,8 +788,7 @@ export const canListTransactions = (methods?: string[]) => !!methods?.includes("
 
 /** 最近の出入り（新しい順）。ウォレットが答えなかったら投げる */
 export async function listWalletTransactions(limit = 20): Promise<WalletTx[]> {
-  if (!wallet) await loadWallet();
-  const w = wallet;
+  const w = await walletForUse();
   if (!w) throw new Error(t("ウォレットがつながっていません"));
   const res = await nwcRequest(w, "list_transactions", { limit });
   const list = (res.result as { transactions?: unknown } | undefined)?.transactions;
