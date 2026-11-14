@@ -17,14 +17,18 @@ import { parseCalendar, parseLive, sendRsvp, useMyRsvp, type Rsvp } from "@/nost
 import { syncEventReminder } from "@/nostr/calendarEdit";
 import { formatSendTime } from "@/components/SendTimePicker";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { isEnglish, t } from "@/i18n";
 
-const WEEK = "日月火水木金土";
+const WEEK = "日月火水木金土"; // i18n-ignore（日本語の日付の形。英語は toLocaleDateString）
 
 function when(start: number, allDay: boolean, end?: number): string {
   const d = new Date(start * 1000);
-  const day = `${d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}年`}${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`;
-  if (allDay) return end && end > start + 86400 ? `${day} から ${Math.round((end - start) / 86400)} 日間` : day;
-  const hm = (t: Date) => `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const day = isEnglish()
+    ? d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })
+    : `${sameYear ? "" : `${d.getFullYear()}年`}${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`; // i18n-ignore（日本語の日付の形）
+  if (allDay) return end && end > start + 86400 ? t("{day} から {n} 日間", { day, n: Math.round((end - start) / 86400) }) : day;
+  const hm = (x: Date) => `${x.getHours()}:${String(x.getMinutes()).padStart(2, "0")}`;
   return end ? `${day} ${hm(d)}〜${hm(new Date(end * 1000))}` : `${day} ${hm(d)}`;
 }
 
@@ -52,27 +56,27 @@ function MyLiveActions({ event, status }: { event: NDKEvent; status: "live" | "p
       {status === "planned" ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="いま配信を始める"
+          accessibilityLabel={t("いま配信を始める")}
           disabled={busy}
-          onPress={() => run(() => goLive(event), "ライブ配信を始めました")}
+          onPress={() => run(() => goLive(event), t("ライブ配信を始めました"))}
           className="flex-row items-center gap-[6px] rounded-full bg-hot px-[12px] py-[6px]"
         >
           <Icon name="live" size={13} tone="panel" />
           <Txt tone="panel" className="text-[12px] font-bold">
-            いま始める
+            {t("いま始める")}
           </Txt>
         </Pressable>
       ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={status === "live" ? "配信を終える" : "配信の予定をやめる"}
+        accessibilityLabel={status === "live" ? t("配信を終える") : t("配信の予定をやめる")}
         disabled={busy}
-        onPress={() => run(() => endLive(event), status === "live" ? "配信を終えました" : "配信の予定をやめました")}
+        onPress={() => run(() => endLive(event), status === "live" ? t("配信を終えました") : t("配信の予定をやめました"))}
         className="flex-row items-center gap-[6px] rounded-full border border-line px-[12px] py-[6px]"
       >
         <Icon name="close" size={13} tone="sub" />
         <Txt tone="sub" className="text-[12px] font-bold">
-          {status === "live" ? "配信を終える" : "予定をやめる"}
+          {status === "live" ? t("配信を終える") : t("予定をやめる")}
         </Txt>
       </Pressable>
     </View>
@@ -84,14 +88,14 @@ export function LiveCard({ event }: { event: NDKEvent }) {
   const me = useAccount((s) => s.pubkey);
   const live = parseLive(event);
   if (!live) return null;
-  const label = live.status === "live" ? "ライブ中" : live.status === "planned" ? "予定" : "終了";
+  const label = live.status === "live" ? t("ライブ中") : live.status === "planned" ? t("予定") : t("終了");
   const direct = live.streaming && !isHls(live.streaming) ? live.streaming : null;
   const naddr = naddrOf(event);
   return (
     <View className="overflow-hidden rounded-[16px] border border-line bg-panel">
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${label}：${live.title}。押すと配信の画面を開きます`}
+        accessibilityLabel={t("{label}：{title}。押すと配信の画面を開きます", { label, title: live.title })}
         onPress={() => router.push(`/stream/${naddr}`)}
         style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
       >
@@ -108,7 +112,7 @@ export function LiveCard({ event }: { event: NDKEvent }) {
             </View>
             {live.viewers ? (
               <Txt tone="sub" className="text-[11.5px]">
-                {live.viewers} 人が見ています
+                {t("{n} 人が見ています", { n: live.viewers })}
               </Txt>
             ) : null}
           </View>
@@ -126,7 +130,7 @@ export function LiveCard({ event }: { event: NDKEvent }) {
             ))}
             <View className="flex-1" />
             <Txt tone="accent" className="text-[12px] font-bold">
-              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? "チャットを開く" : "見る・チャット"}
+              {live.status === "planned" && live.starts ? when(live.starts, false) : direct ? t("チャットを開く") : t("見る・チャット")}
             </Txt>
             <Icon name="chevron-right" size={13} tone="accent" />
           </View>
@@ -138,9 +142,9 @@ export function LiveCard({ event }: { event: NDKEvent }) {
 }
 
 const RSVPS: { s: Rsvp; label: string }[] = [
-  { s: "accepted", label: "参加" },
-  { s: "tentative", label: "未定" },
-  { s: "declined", label: "不参加" },
+  { s: "accepted", label: "参加" }, // i18n-ignore（出すところで t() で訳す）
+  { s: "tentative", label: "未定" }, // i18n-ignore（出すところで t() で訳す）
+  { s: "declined", label: "不参加" }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /** イベントの予定のカード。参加・未定・不参加を返せる。going：参加の人数（一覧でまとめて数えたもの） */
@@ -159,7 +163,7 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
   const current = sent ?? mine;
   const reply = async (s: Rsvp) => {
     if (!canSign) {
-      toast("返事は署名方式でログインすると出せます", "error");
+      toast(t("返事は署名方式でログインすると出せます"), "error");
       return;
     }
     setBusy(true);
@@ -169,7 +173,7 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
       feedback.sent();
       // 参加にしたら、始まる前に「通知」で知らせる（ほかの返事にしたら外す）
       const at = syncEventReminder(event, s, true);
-      if (at) toast(`${formatSendTime(at)}に知らせます`);
+      if (at) toast(t("{time}に知らせます", { time: formatSendTime(at) }));
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -178,7 +182,7 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
     }
   };
   return (
-    <View className="overflow-hidden rounded-[16px] border border-line bg-panel" accessibilityLabel={`イベント：${info.title}`}>
+    <View className="overflow-hidden rounded-[16px] border border-line bg-panel" accessibilityLabel={t("イベント：{title}", { title: info.title })}>
       {info.image ? <Image source={{ uri: info.image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" transition={IMAGE_FADE_MS} /> : null}
       <View className="gap-[6px] px-[12px] py-[10px]">
         <View className="flex-row items-center gap-[6px]">
@@ -192,7 +196,7 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
         </Txt>
         {info.location ? (
           <Txt tone="sub" className="text-[12.5px]" numberOfLines={1}>
-            場所：{info.location}
+            {t("場所：{place}", { place: info.location })}
           </Txt>
         ) : null}
         {info.summary ? (
@@ -206,26 +210,26 @@ export function CalendarCard({ event, going, inDetail }: { event: NDKEvent; goin
               key={r.s}
               accessibilityRole="button"
               accessibilityState={{ selected: current === r.s, disabled: busy }}
-              accessibilityLabel={`${r.label}と返事する`}
+              accessibilityLabel={t("{label}と返事する", { label: t(r.label) })}
               disabled={busy}
               onPress={() => void reply(r.s)}
               className={`rounded-full px-[12px] py-[5px] ${current === r.s ? "bg-accent" : "bg-chip"}`}
             >
               <Txt tone={current === r.s ? "panel" : "fg"} className="text-[12.5px] font-bold">
-                {r.label}
+                {t(r.label)}
               </Txt>
             </Pressable>
           ))}
           <View className="flex-1" />
           {inDetail ? null : <Pressable
             accessibilityRole="link"
-            accessibilityLabel={`${info.title} のくわしいこと・参加する人を見る`}
+            accessibilityLabel={t("{title} のくわしいこと・参加する人を見る", { title: info.title })}
             hitSlop={6}
             onPress={() => router.push(`/event/${naddrOf(event)}`)}
             className="flex-row items-center gap-[2px] py-[5px]"
           >
             <Txt tone="sub" className="text-[12px]">
-              {going ? `${going} 人が参加` : "くわしく"}
+              {going ? t("{n} 人が参加", { n: going }) : t("くわしく")}
             </Txt>
             <Icon name="chevron-right" size={14} tone="sub" />
           </Pressable>}

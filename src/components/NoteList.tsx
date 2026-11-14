@@ -36,7 +36,9 @@ import { PostFrame } from "./note/PostFrame";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
-import { expirationOf } from "./note/NoteExtras";
+import { expirationOf, foreignLangOf } from "./note/NoteExtras";
+import { autoTranslate, canTranslateOnDevice } from "@/lib/translate";
+import { useTranslatePrefs } from "@/lib/translatePrefs";
 import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
@@ -50,6 +52,7 @@ import { loadFeedPosition, saveFeedPosition, type FeedPosition } from "@/lib/fee
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { RevealTopContext } from "./note/listScroll";
 import { SCROLL_TOP_AFTER, ScrollTopButton } from "./ScrollTopButton";
+import { t } from "@/i18n";
 
 /** これより下にスクロールしているあいだは、新着を差し込まずに溜める */
 const FREEZE_OFFSET = 48;
@@ -151,7 +154,7 @@ function ReadMarkDivider() {
       <View className="flex-row items-center gap-[5px] rounded-full bg-soft px-[10px] py-[4px]">
         <Icon name="bookmark" size={13} tone="accent" />
         <Txt tone="accent" className="text-[12px] font-bold">
-          ここまで読んだ · この上に {count} 件
+          {t("ここまで読んだ · この上に {n} 件", { n: count })}
         </Txt>
       </View>
       <View className="h-[1.5px] flex-1 rounded-full bg-accent" style={{ opacity: 0.5 }} />
@@ -166,7 +169,7 @@ function NewDivider() {
       <View className="h-px flex-1 bg-accent" style={{ opacity: 0.35 }} />
       <Icon name="flame" size={13} tone="accent" />
       <Txt tone="accent" className="text-[12px] font-bold">
-        ここから新しいのろし
+        {t("ここから新しいのろし")}
       </Txt>
       <View className="h-px flex-1 bg-accent" style={{ opacity: 0.35 }} />
     </View>
@@ -200,7 +203,7 @@ function PillFace({ count, faces, onPress }: { count: number; faces: string[]; o
     <Kick fire={ups} kind="bump">
       <Squish
         accessibilityRole="button"
-        accessibilityLabel={`新しい投稿 ${count}件。押すと先頭へ`}
+        accessibilityLabel={t("新しい投稿 {n}件。押すと先頭へ", { n: count })}
         onPress={onPress}
         faceStyle={({ pressed }) => ({
           flexDirection: "row",
@@ -225,7 +228,7 @@ function PillFace({ count, faces, onPress }: { count: number; faces: string[]; o
         ) : null}
         <Icon name="arrow-up" size={16} tone="panel" weight={2.4} />
         <Txt tone="panel" className="text-[13px] font-bold">
-          新しいのろし {count} 件
+          {t("新しいのろし {n} 件", { n: count })}
         </Txt>
       </Squish>
     </Kick>
@@ -236,14 +239,14 @@ function PillFace({ count, faces, onPress }: { count: number; faces: string[]; o
 export function NoRelayState() {
   return (
     <EmptyState
-      title="リレーにつながっていません"
-      body="通信が戻るのを待つか、つなぎ直してください"
+      title={t("リレーにつながっていません")}
+      body={t("通信が戻るのを待つか、つなぎ直してください")}
       action={{
-        label: "つなぎ直す",
+        label: t("つなぎ直す"),
         icon: "repost",
         onPress: () => {
           reviveRelays(true);
-          toast("つなぎ直しています…");
+          toast(t("つなぎ直しています…"));
         },
       }}
     />
@@ -465,6 +468,18 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       for (let i = Math.max(0, first); i < end; i++) shown.push(list[i].event, ...(list[i].reposts ?? []));
       verifyShown(shown);
     }
+    // 自動翻訳（設定でオンのとき）：見えている行だけ、端末の中で訳せるときだけ（外へは送らない。1 つの投稿は 1 回だけ）
+    {
+      const tp = useTranslatePrefs.getState();
+      const { first, last } = viewRef.current;
+      if (tp.auto && canTranslateOnDevice() && last >= 0) {
+        for (let i = Math.max(0, first); i <= last && i < list.length; i++) {
+          const e = list[i].event;
+          const from = foreignLangOf(e, meRef.current, tp.never);
+          if (from) autoTranslate(e.id, e.content, from);
+        }
+      }
+    }
     const { last } = viewRef.current;
     if (last < 0) return;
     // 「画像を押すまで読まない」なら先に読まない（通信を減らす設定）
@@ -479,6 +494,11 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       if (imgs.length > 0) warmImages(imgs, i <= last + MEASURE_AHEAD);
     }
   });
+  // 自動翻訳をオンにしたら、いま見えている行から訳す
+  const autoTranslateOn = useTranslatePrefs((s) => s.auto);
+  useEffect(() => {
+    if (autoTranslateOn) lookAhead();
+  }, [autoTranslateOn, lookAhead]);
   // 別のフィードに切り替えたら、見えている行は先頭から数え直す（前のフィードの行の番号を使わない）
   useEffect(() => {
     viewRef.current = { first: 0, last: -1 };
@@ -790,7 +810,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
               {emptyKind === "offline" ? (
                 <NoRelayState />
               ) : emptyKind === "empty" ? (
-                <EmptyState title={emptyText ?? "投稿がありません"} action={emptyAction}>
+                <EmptyState title={emptyText ?? t("投稿がありません")} action={emptyAction}>
                   {emptySecondary ? <Button label={emptySecondary.label} icon={emptySecondary.icon} onPress={emptySecondary.onPress} /> : null}
                 </EmptyState>
               ) : (
@@ -802,10 +822,10 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
             <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>
               {items.length > 0 ? (
                 feed.loadingMore ? (
-                  <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+                  <Loading label={t("さかのぼって読み込み中")} className="self-center text-[11px]" />
                 ) : (
                   <Txt tone="sub" className="text-center text-[11px]">
-                    {feed.exhausted ? "これより前の投稿はありません" : " "}
+                    {feed.exhausted ? t("これより前の投稿はありません") : " "}
                   </Txt>
                 )
               ) : null}
@@ -822,15 +842,15 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         <SoftPresence visible={markShown}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`前回の続きへ。この上に新しい投稿 ${markCount}件`}
+            accessibilityLabel={t("前回の続きへ。この上に新しい投稿 {n}件", { n: markCount })}
             onPress={jumpToMark}
             className="h-[34px] flex-row items-center gap-[6px] rounded-full border border-line bg-panel px-[14px]"
             style={{ boxShadow: "0 4px 14px rgba(60,30,90,0.14)" }}
           >
             <Icon name="bookmark" size={14} tone="accent" />
-            <Txt className="text-[13px] font-bold">前回の続きへ</Txt>
+            <Txt className="text-[13px] font-bold">{t("前回の続きへ")}</Txt>
             <Txt tone="sub" className="text-[12px]">
-              ↓ {markCount} 件あと
+              {t("↓ {n} 件あと", { n: markCount })}
             </Txt>
           </Pressable>
         </SoftPresence>

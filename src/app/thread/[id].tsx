@@ -40,6 +40,7 @@ import { SCROLL_TOP_AFTER, ScrollTopButton } from "@/components/ScrollTopButton"
 import { RevealTopContext } from "@/components/note/listScroll";
 // 動き：あとから届いた返信は下からふわっと浮かび、消した返信は少し縮みながら薄くなってから外れる
 import { createThreadEntrance, planEnter } from "@/components/thread/threadEnter";
+import { t } from "@/i18n";
 
 function idFromParam(param: string): string | null {
   const s = param.replace(/^nostr:/, "");
@@ -123,12 +124,12 @@ function underFolded(tree: Row[], folded: ReadonlySet<string>): Set<string> {
 }
 
 /** 一番下の「返信を書く」欄（押すと投稿作成へ）。読み取り専用のときは、押したら理由を知らせる */
-function ReplyBar({ targetId, canSign, label = "返信する" }: { targetId: string; canSign: boolean; label?: string }) {
+function ReplyBar({ targetId, canSign, label }: { targetId: string; canSign: boolean; label?: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label === "返信する" ? "この投稿に返信する" : label}
-      accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+      accessibilityLabel={label ?? t("この投稿に返信する")}
+      accessibilityHint={canSign ? undefined : t("署名方式でログインすると使えます")}
       onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: targetId } }) : explainReadonly}
       className="border-t border-line p-[10px]"
       style={canSign ? undefined : { opacity: 0.6 }}
@@ -136,7 +137,7 @@ function ReplyBar({ targetId, canSign, label = "返信する" }: { targetId: str
       <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
         <Icon name="reply" size={18} tone="accent" />
         <Txt tone="sub" className="text-[14px]">
-          {label}
+          {label ?? t("返信する")}
         </Txt>
       </View>
     </Pressable>
@@ -316,11 +317,11 @@ export default function ThreadScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="スレッド"
+        title={t("スレッド")}
         onClose={goBack}
         right={
           focusId && rows.length > 2 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="会話マップで見る" hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="p-[4px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("会話マップで見る")} hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="p-[4px]">
               <Icon name="map" size={20} tone="accent" />
             </Pressable>
           ) : undefined
@@ -330,8 +331,8 @@ export default function ThreadScreen() {
           <FeedTabs
             homeFeeds={false}
             tabs={[
-              { id: "thread", label: "スレッド", icon: "reply" },
-              { id: "answers", label: `回答（${answers.length}）`, icon: "smile" },
+              { id: "thread", label: t("スレッド"), icon: "reply" },
+              { id: "answers", label: t("回答（{n}）", { n: answers.length }), icon: "smile" },
             ]}
             current={tab}
             onSelect={setTab}
@@ -350,14 +351,14 @@ export default function ThreadScreen() {
                   <View className="gap-[6px] border-b border-line px-[16px] pb-[10px] pt-[12px]">
                     <View className="self-start rounded-[6px] bg-accent px-[8px] py-[2px]">
                       <Txt tone="panel" className="text-[11.5px] font-bold">
-                        お題
+                        {t("お題")}
                       </Txt>
                     </View>
                     <Txt round className="text-[17px] leading-[25px]" numberOfLines={4}>
                       {rootEvent?.content}
                     </Txt>
                     <Txt tone="sub" className="text-[12px] leading-[18px]">
-                      座布団の多い順。おもしろい回答に「座布団一枚！」を贈れます（1 人 1 枚）
+                      {t("座布団の多い順。おもしろい回答に「座布団一枚！」を贈れます（1 人 1 枚）")}
                     </Txt>
                   </View>
                 }
@@ -367,7 +368,7 @@ export default function ThreadScreen() {
                     <ZabutonBar answer={item.event} count={zabuton.counts.get(item.event.id) ?? 0} mine={zabuton.mine.has(item.event.id)} rank={index + 1} />
                   </View>
                 )}
-                ListEmptyComponent={<EmptyState title="まだ回答がありません" body="お題に返信すると、それが回答になります" />}
+                ListEmptyComponent={<EmptyState title={t("まだ回答がありません")} body={t("お題に返信すると、それが回答になります")} />}
               />
             ) : (
             <RevealTopContext.Provider value={revealTop}>
@@ -416,12 +417,12 @@ export default function ThreadScreen() {
                 // 読み込み中の印から「見つかりません」に替わるときは、ふわっと入れ替える（読み込み中の印は待たせずに出す）
                 <Enter playKey={focusId === null ? "bad" : focus === null ? `missing${retry}` : null} kind="fade">
                   {focusId === null ? (
-                    <EmptyState title="投稿が見つかりません" body="リンクの形が読み取れませんでした" />
+                    <EmptyState title={t("投稿が見つかりません")} body={t("リンクの形が読み取れませんでした")} />
                   ) : focus === null ? (
                     <EmptyState
-                      title="投稿が見つかりません"
-                      body="つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません"
-                      action={{ label: "もう一度", icon: "repost", onPress: () => setRetry((n) => n + 1) }}
+                      title={t("投稿が見つかりません")}
+                      body={t("つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません")}
+                      action={{ label: t("もう一度"), icon: "repost", onPress: () => setRetry((n) => n + 1) }}
                     />
                   ) : (
                     <View className="p-[12px]">
@@ -435,7 +436,7 @@ export default function ThreadScreen() {
                   {folded > 0 ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件を見る`}
+                      accessibilityLabel={showFolded ? t("たたんだ返信 {n} 件を隠す", { n: folded }) : t("知らない人・スパムらしい返信 {n} 件を見る", { n: folded })}
                       onPress={() => {
                         feedback.tap();
                         setShowFolded(!showFolded);
@@ -445,22 +446,22 @@ export default function ThreadScreen() {
                     >
                       <Icon name="shield" size={16} tone="sub" />
                       <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
-                        {showFolded ? `たたんだ返信 ${folded} 件を隠す` : `知らない人・スパムらしい返信 ${folded} 件をたたんでいます`}
+                        {showFolded ? t("たたんだ返信 {n} 件を隠す", { n: folded }) : t("知らない人・スパムらしい返信 {n} 件をたたんでいます", { n: folded })}
                       </Txt>
                       <Txt tone="accent" className="text-[12.5px] font-bold">
-                        {showFolded ? "隠す" : "見る"}
+                        {showFolded ? t("隠す") : t("見る")}
                       </Txt>
                     </Pressable>
                   ) : null}
                   {dropped > 0 ? (
                     <Txt tone="sub" className="px-[16px] pb-[12px] text-[11.5px]">
-                      安全の設定で、{dropped} 件の返信を出していません
+                      {t("安全の設定で、{n} 件の返信を出していません", { n: dropped })}
                     </Txt>
                   ) : null}
                   {rows.length > 0 && replies.eose && rows.length === 1 ? (
                     <View className="p-[12px]">
                       <Txt tone="sub" className="text-[12px]">
-                        返信はまだありません
+                        {t("返信はまだありません")}
                       </Txt>
                     </View>
                   ) : null}
@@ -474,7 +475,7 @@ export default function ThreadScreen() {
           <RefreshSmoke refreshing={replies.refreshing} />
           <ScrollTopButton visible={showTop && !showAnswers} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
         </View>
-        {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? "お題に回答する" : undefined} /> : null}
+        {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? t("お題に回答する") : undefined} /> : null}
       </Window>
     </ScreenFrame>
   );

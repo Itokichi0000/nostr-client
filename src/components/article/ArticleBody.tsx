@@ -16,6 +16,7 @@ import { isMediaUrl } from "@/lib/mediaUrl";
 import { openUrl } from "@/lib/openUrl";
 import { blockPlainText, parseInline, parseMarkdown, type MdBlock } from "@/lib/markdown";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 type Tags = string[][];
 
@@ -92,7 +93,7 @@ function RichText({ text, tags }: { text: string; tags: Tags }) {
                 case "address":
                   return (
                     <Txt key={key} inherit tone="accent" onPress={() => openRef(seg.raw)}>
-                      {seg.type === "note" ? "[投稿]" : "[記事]"}
+                      {seg.type === "note" ? t("[投稿]") : t("[記事]")}
                     </Txt>
                   );
                 case "invoice":
@@ -105,7 +106,7 @@ function RichText({ text, tags }: { text: string; tags: Tags }) {
   );
 }
 
-const BULLETS = ["■", "●", "○", "・"];
+const BULLETS = ["■", "●", "○", "・"]; // i18n-ignore（箇条書きの印）
 
 /** ハイライトされた段落の印（左の線と、件数の札） */
 export type HighlightMark = { count: number; mine: boolean };
@@ -113,20 +114,20 @@ export type HighlightMark = { count: number; mine: boolean };
 function Marked({ mark, onPress, children }: { mark?: HighlightMark; onPress?: () => void; children: React.ReactNode }) {
   if (!mark) return <>{children}</>;
   return (
-    <View className="overflow-hidden rounded-[10px] bg-soft py-[4px] pl-[12px] pr-[6px]" accessibilityLabel={`ハイライト ${mark.count} 件の段落`}>
+    <View className="overflow-hidden rounded-[10px] bg-soft py-[4px] pl-[12px] pr-[6px]" accessibilityLabel={t("ハイライト {n} 件の段落", { n: mark.count })}>
       <View className="absolute bottom-0 left-0 top-0 w-[3px] rounded-l-[10px] bg-accent" />
       {children}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`この段落のハイライト ${mark.count} 件を見る`}
+        accessibilityLabel={t("この段落のハイライト {n} 件を見る", { n: mark.count })}
         onPress={onPress}
         hitSlop={8}
         className="mt-[4px] flex-row items-center gap-[4px] self-start rounded-full bg-panel px-[8px] py-[2px]"
       >
         <Icon name="pencil" size={11} tone="accent" />
         <Txt tone="accent" className="text-[11px] font-bold">
-          ハイライト {mark.count}
-          {mark.mine ? "（あなたも）" : ""}
+          {t("ハイライト {n}", { n: mark.count })}
+          {mark.mine ? t("（あなたも）") : ""}
         </Txt>
       </Pressable>
     </View>
@@ -173,13 +174,14 @@ function BlockView({ block, tags, selectable }: { block: MdBlock; tags: Tags; se
             <View key={i} className="flex-row gap-[8px]" style={{ marginLeft: item.level * 18 }}>
               {item.checked !== undefined ? (
                 <View
-                  accessibilityLabel={item.checked ? "済み" : "まだ"}
+                  accessibilityLabel={item.checked ? t("済み") : t("まだ")}
                   className={`mt-[4px] h-[16px] w-[16px] items-center justify-center rounded-[4px] border-[1.5px] ${item.checked ? "border-accent bg-accent" : "border-line"}`}
                 >
                   {item.checked ? <Icon name="check" size={11} tone="panel" weight={3} /> : null}
                 </View>
               ) : (
                 <Txt tone="accent" className="text-[14px] leading-[24px]">
+                  {/* i18n-ignore（箇条書きの印） */}
                   {block.ordered ? `${item.num ?? i + 1}.` : BULLETS[item.level] ?? "・"}
                 </Txt>
               )}
@@ -192,7 +194,7 @@ function BlockView({ block, tags, selectable }: { block: MdBlock; tags: Tags; se
       );
     case "table":
       return (
-        <ScrollView scrollsToTop={false} horizontal className="rounded-[12px] border border-line" accessibilityLabel={`表（${block.rows.length} 行）`}>
+        <ScrollView scrollsToTop={false} horizontal className="rounded-[12px] border border-line" accessibilityLabel={t("表（{n} 行）", { n: block.rows.length })}>
           <View>
             {[block.head, ...block.rows].map((row, r) => (
               <View key={r} className={`flex-row ${r === 0 ? "bg-chip" : r % 2 === 0 ? "bg-page" : ""}`} style={r > 0 ? { borderTopWidth: 1, borderTopColor: colors.line } : undefined}>
@@ -221,7 +223,7 @@ function BlockView({ block, tags, selectable }: { block: MdBlock; tags: Tags; se
         <Gallery images={[{ url: block.url, meta: block.alt ? { alt: block.alt } : undefined }]} />
       ) : (
         <Txt tone="accent" onPress={() => openUrl(block.url)}>
-          {block.alt || "画像"}
+          {block.alt || t("画像")}
         </Txt>
       );
     case "hr":
@@ -261,7 +263,7 @@ export const ArticleBody = memo(function ArticleBody({ content, tags, marks, onS
         );
         if (!pressable) return <View key={i}>{marked}</View>;
         return (
-          <Pressable key={i} delayLongPress={380} onLongPress={() => onLongPressBlock?.(blockPlainText(b))} accessibilityHint="長押しで、この段落をハイライト">
+          <Pressable key={i} delayLongPress={380} onLongPress={() => onLongPressBlock?.(blockPlainText(b))} accessibilityHint={t("長押しで、この段落をハイライト")}>
             {marked}
           </Pressable>
         );

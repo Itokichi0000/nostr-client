@@ -13,6 +13,7 @@ import { verified } from "@/nostr/sigQueue";
 import { useActiveRelays } from "@/nostr/userRelays";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { t } from "@/i18n";
 
 const norm = (u: string) => {
   try {
@@ -33,10 +34,10 @@ export function rebroadcastTargets(): string[] {
  * 署名を確かめられないもの（偽物かもしれないもの）は送らない
  */
 export async function rebroadcast(event: NDKEvent): Promise<Delivery> {
-  if (!event.sig) throw new Error("署名のないイベントは送れません");
-  if (!(await verified(event))) throw new Error("署名を確かめられないので送りませんでした（偽の投稿かもしれません）");
+  if (!event.sig) throw new Error(t("署名のないイベントは送れません"));
+  if (!(await verified(event))) throw new Error(t("署名を確かめられないので送りませんでした（偽の投稿かもしれません）"));
   const urls = rebroadcastTargets();
-  if (urls.length === 0) throw new Error("送り先のリレーがありません。設定でリレーを確かめてください");
+  if (urls.length === 0) throw new Error(t("送り先のリレーがありません。設定でリレーを確かめてください"));
   const { settled } = await publishFast(event, { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk, false) });
   return settled;
 }
@@ -50,11 +51,11 @@ export function openInspect(event: NDKEvent, tab: "relays" | "json") {
 /** 「ほかのリレーにも送る」を押したとき */
 export function rebroadcastWithToast(event: NDKEvent) {
   feedback.press();
-  toast("ほかのリレーにも送っています…");
+  toast(t("ほかのリレーにも送っています…"));
   rebroadcast(event)
     .then((d) => {
       feedback.sent();
-      toast(`${d.ok.length} / ${d.targets.length} のリレーに届きました`);
+      toast(t("{ok} / {all} のリレーに届きました", { ok: d.ok.length, all: d.targets.length }));
     })
     .catch((e: unknown) => {
       feedback.error();
@@ -65,21 +66,21 @@ export function rebroadcastWithToast(event: NDKEvent) {
 /** 「そのほか…」に足す 1 行。押すと 3 つの道具を出す */
 export function eventToolsItem(event: NDKEvent): SheetItem {
   return {
-    label: "リレーと中身…",
+    label: t("リレーと中身…"),
     icon: "server",
-    hint: "どのリレーにあるか・ほかのリレーにも送る・中身（JSON）",
+    hint: t("どのリレーにあるか・ほかのリレーにも送る・中身（JSON）"),
     onPress: () =>
       openSheet({
-        title: "リレーと中身",
+        title: t("リレーと中身"),
         items: [
-          { label: "どのリレーにあるか", icon: "server", onPress: () => openInspect(event, "relays") },
+          { label: t("どのリレーにあるか"), icon: "server", onPress: () => openInspect(event, "relays") },
           {
-            label: "ほかのリレーにも送る",
+            label: t("ほかのリレーにも送る"),
             icon: "send",
-            hint: "自分の使うリレーに、この投稿をそのまま送ります（署名し直しません）",
+            hint: t("自分の使うリレーに、この投稿をそのまま送ります（署名し直しません）"),
             onPress: () => rebroadcastWithToast(event),
           },
-          { label: "中身を見る（JSON）", icon: "article", onPress: () => openInspect(event, "json") },
+          { label: t("中身を見る（JSON）"), icon: "article", onPress: () => openInspect(event, "json") },
         ],
       }),
   };

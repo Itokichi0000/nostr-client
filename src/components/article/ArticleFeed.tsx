@@ -8,11 +8,12 @@ import { explainReadonly } from "@/components/note/noteMenu";
 import { useCanSign } from "@/nostr/account";
 import { useArticles } from "@/nostr/articles";
 import { ArticleCard } from "./ArticleCard";
+import { t } from "@/i18n";
 
 /** 「記事を書く」のボタン（読み取り専用では、押したらわけを出す） */
 export function WriteArticleButton() {
   const canSign = useCanSign();
-  return <Button label="記事を書く" icon="pencil" variant="accent" onPress={canSign ? () => router.push("/article-new") : explainReadonly} />;
+  return <Button label={t("記事を書く")} icon="pencil" variant="accent" onPress={canSign ? () => router.push("/article-new") : explainReadonly} />;
 }
 
 export function ArticleFeed({ authors, onScrolled }: { authors: string[]; onScrolled?: (y: number) => void }) {
@@ -34,7 +35,7 @@ export function ArticleFeed({ authors, onScrolled }: { authors: string[]; onScro
         loading && authors.length > 0 ? (
           <SkeletonRows count={3} />
         ) : (
-          <EmptyState title="まだ記事がありません" body="フォローの人が長い記事（NIP-23）を書くと、ここに新しい順に並びます" />
+          <EmptyState title={t("まだ記事がありません")} body={t("フォローの人が長い記事（NIP-23）を書くと、ここに新しい順に並びます")} />
         )
       }
     />

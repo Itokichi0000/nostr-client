@@ -17,12 +17,13 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { createPack, useBrowsePacks, useMyPackRefs, type BrowseMode } from "@/nostr/emojiPacks";
+import { t } from "@/i18n";
 
 const TABS: { id: BrowseMode; label: string }[] = [
-  { id: "new", label: "新しい" },
-  { id: "follows", label: "フォローの人" },
-  { id: "mine", label: "自分の" },
-  { id: "search", label: "さがす" },
+  { id: "new", label: "新しい" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "follows", label: "フォローの人" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "mine", label: "自分の" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "search", label: "さがす" }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 function CreateForm({ onDone }: { onDone: () => void }) {
@@ -31,22 +32,22 @@ function CreateForm({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <View className="gap-[8px] rounded-[18px] bg-soft p-[12px]">
-      <Txt className="text-[13px] font-bold">新しい絵文字パック</Txt>
-      <TextField value={title} onChangeText={setTitle} placeholder="パックの名前（例：ねこの絵文字）" accessibilityLabel="パックの名前" maxLength={60} />
-      <TextField value={about} onChangeText={setAbout} placeholder="どんなパックか（なくてもよい）" accessibilityLabel="パックの説明" maxLength={300} />
+      <Txt className="text-[13px] font-bold">{t("新しい絵文字パック")}</Txt>
+      <TextField value={title} onChangeText={setTitle} placeholder={t("パックの名前（例：ねこの絵文字）")} accessibilityLabel={t("パックの名前")} maxLength={60} />
+      <TextField value={about} onChangeText={setAbout} placeholder={t("どんなパックか（なくてもよい）")} accessibilityLabel={t("パックの説明")} maxLength={300} />
       <View className="flex-row gap-[8px]">
-        <Button label="やめる" onPress={onDone} disabled={busy} />
+        <Button label={t("やめる")} onPress={onDone} disabled={busy} />
         <Button
           variant="primary"
           icon="plus"
-          label={busy ? "作っています…" : "作る"}
+          label={busy ? t("作っています…") : t("作る")}
           disabled={busy}
           onPress={async () => {
             setBusy(true);
             try {
               const pack = await createPack(title, about);
               feedback.sent();
-              toast(`「${pack.title}」を作りました。絵文字を足しましょう`);
+              toast(t("「{title}」を作りました。絵文字を足しましょう", { title: pack.title }));
               onDone();
               router.push(packPath(pack));
             } catch (e) {
@@ -75,13 +76,13 @@ export default function EmojiPacksScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="絵文字パック"
+        title={t("絵文字パック")}
         onClose={goBack}
         right={
           canSign ? (
             <Button
-              label="作る"
-              accessibilityLabel="新しいパックを作る"
+              label={t("作る")}
+              accessibilityLabel={t("新しいパックを作る")}
               icon="plus"
               size="sm"
               variant="accent"
@@ -103,28 +104,28 @@ export default function EmojiPacksScreen() {
           ListHeaderComponent={
             <View className="gap-[10px] pb-[4px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                みんなが作ったカスタム絵文字のまとまり（NIP-30）。「使う」を押すと、リアクション・DM の絵文字の一覧に並びます。Misskey・nostter などでも同じパックが使えます
+                {t("みんなが作ったカスタム絵文字のまとまり（NIP-30）。「使う」を押すと、リアクション・DM の絵文字の一覧に並びます。Misskey・nostter などでも同じパックが使えます")}
               </Txt>
               <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
-                {TABS.map((t) => (
+                {TABS.map((item) => (
                   <Button
-                    key={t.id}
+                    key={item.id}
                     size="sm"
-                    label={t.label}
-                    variant={t.id === tab ? "selected" : "outline"}
+                    label={t(item.label)}
+                    variant={item.id === tab ? "selected" : "outline"}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected: t.id === tab }}
+                    accessibilityState={{ selected: item.id === tab }}
                     onPress={() => {
                       feedback.tap();
-                      setTab(t.id);
+                      setTab(item.id);
                     }}
                   />
                 ))}
               </ScrollView>
               {tab === "search" ? (
-                <TextField value={query} onChangeText={setQuery} placeholder="パックの名前・絵文字の名前（ねこ、blobcat など）" accessibilityLabel="絵文字パックを検索" autoCapitalize="none" returnKeyType="search" />
+                <TextField value={query} onChangeText={setQuery} placeholder={t("パックの名前・絵文字の名前（ねこ、blobcat など）")} accessibilityLabel={t("絵文字パックを検索")} autoCapitalize="none" returnKeyType="search" />
               ) : null}
-              {tab === "mine" && canSign ? creating ? <CreateForm onDone={() => setCreating(false)} /> : <Button variant="accent" icon="plus" label="パックを作る" onPress={() => setCreating(true)} /> : null}
+              {tab === "mine" && canSign ? creating ? <CreateForm onDone={() => setCreating(false)} /> : <Button variant="accent" icon="plus" label={t("パックを作る")} onPress={() => setCreating(true)} /> : null}
             </View>
           }
           renderItem={({ item }) => <PackCard pack={item.pack} users={item.users} inUse={inUse.has(item.pack.coord)} />}
@@ -133,8 +134,8 @@ export default function EmojiPacksScreen() {
               <SkeletonRows count={3} />
             ) : (
               <EmptyState
-                title={tab === "search" && !query.trim() ? "言葉を入れてさがします" : tab === "mine" ? "まだ自分のパックはありません" : tab === "follows" ? "フォローの人のパックが見つかりません" : "パックが見つかりません"}
-                body={tab === "mine" ? (me ? "「パックを作る」から、好きな画像をまとめたパックを作れます" : undefined) : tab === "follows" ? "フォローの人が絵文字パックを使うと、ここに並びます" : undefined}
+                title={tab === "search" && !query.trim() ? t("言葉を入れてさがします") : tab === "mine" ? t("まだ自分のパックはありません") : tab === "follows" ? t("フォローの人のパックが見つかりません") : t("パックが見つかりません")}
+                body={tab === "mine" ? (me ? t("「パックを作る」から、好きな画像をまとめたパックを作れます") : undefined) : tab === "follows" ? t("フォローの人が絵文字パックを使うと、ここに並びます") : undefined}
               />
             )
           }

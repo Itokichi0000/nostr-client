@@ -3,6 +3,7 @@ import { View } from "react-native";
 import Svg, { Ellipse, Path, Rect } from "react-native-svg";
 
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 const INK = "#3a2416";
 
@@ -52,7 +53,7 @@ export function CrashWord() {
   return (
     <View className="rounded-[10px] border-[2.5px] px-[10px] py-[2px]" style={{ backgroundColor: "#fff4b0", borderColor: "#1b1020", transform: [{ rotate: "-8deg" }] }}>
       <Txt className="text-[18px] font-bold" maxFontSizeMultiplier={1} style={{ color: "#e8263c" }}>
-        ガッシャーン！
+        {t("ガッシャーン！")}
       </Txt>
     </View>
   );

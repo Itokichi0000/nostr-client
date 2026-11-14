@@ -4,13 +4,15 @@ import { Pressable, View } from "react-native";
 import { feedback } from "@/lib/feedback";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 export function FoldedRow({ reasons, onShow }: { reasons: string[]; onShow: () => void }) {
-  const text = reasons.join("・");
+  // わけは安全の設定（shield.ts）が日本語で作る。出すところで訳す
+  const text = reasons.map((r) => t(r)).join(t("・"));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`たたんだ投稿（${text}）。押すと見る`}
+      accessibilityLabel={t("たたんだ投稿（{reasons}）。押すと見る", { reasons: text })}
       onPress={() => {
         feedback.tap();
         onShow();
@@ -23,14 +25,14 @@ export function FoldedRow({ reasons, onShow }: { reasons: string[]; onShow: () =
       </View>
       <View className="flex-1 gap-[1px]">
         <Txt tone="sub" className="text-[12.5px] font-bold" numberOfLines={1}>
-          たたんだ投稿
+          {t("たたんだ投稿")}
         </Txt>
         <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
           {text}
         </Txt>
       </View>
       <Txt tone="accent" className="text-[12.5px] font-bold">
-        見る
+        {t("見る")}
       </Txt>
     </Pressable>
   );

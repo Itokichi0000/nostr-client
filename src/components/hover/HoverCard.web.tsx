@@ -19,6 +19,7 @@ import { Handle } from "../Handle";
 import { Icon } from "../icons/Icon";
 import { toast } from "../overlay/Toast";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** 乗せてから出すまで・離れてから消すまで */
 const OPEN_MS = 400;
@@ -112,12 +113,12 @@ function ProfileCard({ pubkey, onDone }: { pubkey: string; onDone: () => void })
     <View
       testID="hover-profile-card"
       accessibilityRole="summary"
-      accessibilityLabel={`${name} のプロフィールのカード`}
+      accessibilityLabel={t("{name} のプロフィールのカード", { name })}
       className="gap-[10px] rounded-[18px] border border-line bg-panel p-[14px]"
       style={{ boxShadow: "0 12px 32px rgba(30,15,60,0.22)" }}
     >
       <View className="flex-row items-center gap-[10px]">
-        <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィールを開く`} onPress={() => open(`/user/${pubkey}`)}>
+        <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィールを開く", { name })} onPress={() => open(`/user/${pubkey}`)}>
           <Avatar pubkey={pubkey} size={48} />
         </Pressable>
         <View className="flex-1 gap-[1px]" style={{ minWidth: 0 }}>
@@ -137,13 +138,13 @@ function ProfileCard({ pubkey, onDone }: { pubkey: string; onDone: () => void })
           <CardFollow pubkey={pubkey} name={name} />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${name} にメッセージ`}
+            accessibilityLabel={t("{name} にメッセージ", { name })}
             onPress={() => open(`/dm/${pubkey}`)}
             className="h-[34px] flex-1 flex-row items-center justify-center gap-[6px] rounded-full border border-line"
             style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
           >
             <Icon name="mail" size={15} tone="fg" />
-            <Txt className="text-[13px] font-bold">メッセージ</Txt>
+            <Txt className="text-[13px] font-bold">{t("メッセージ")}</Txt>
           </Pressable>
         </View>
       ) : null}
@@ -164,7 +165,7 @@ function CardFollow({ pubkey, name }: { pubkey: string; name: string }) {
       <View className="h-[34px] flex-1 flex-row items-center justify-center gap-[6px] rounded-full bg-soft">
         <Icon name="check" size={15} tone="accent" weight={2.6} />
         <Txt tone="accent" className="text-[13px] font-bold">
-          フォロー中
+          {t("フォロー中")}
         </Txt>
       </View>
     );
@@ -172,13 +173,13 @@ function CardFollow({ pubkey, name }: { pubkey: string; name: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name} をフォロー`}
+      accessibilityLabel={t("{name} をフォロー", { name })}
       disabled={busy}
       onPress={async () => {
         setBusy(true);
         feedback.pop(true);
         try {
-          if (await changeFollow(contacts, pubkey, true)) toast("フォローしました");
+          if (await changeFollow(contacts, pubkey, true)) toast(t("フォローしました"));
         } catch (e) {
           feedback.error();
           toast(e instanceof Error ? e.message : String(e), "error");
@@ -191,7 +192,7 @@ function CardFollow({ pubkey, name }: { pubkey: string; name: string }) {
     >
       <Icon name="user-plus" size={15} tone="panel" />
       <Txt tone="panel" className="text-[13px] font-bold">
-        フォロー
+        {t("フォロー")}
       </Txt>
     </Pressable>
   );

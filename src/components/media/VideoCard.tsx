@@ -11,6 +11,7 @@ import { feedback } from "@/lib/feedback";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { durationText, type VideoInfo } from "@/nostr/mediaPosts";
 import { TapToLoad, useTapToLoad } from "./TapToLoad";
+import { t } from "@/i18n";
 
 /** 縦の短い動画の枠の幅（一覧で画面を埋めすぎないように） */
 const SHORT_WIDTH = 230;
@@ -21,7 +22,7 @@ export function VideoCard({ info }: { info: VideoInfo }) {
   const lazy = useTapToLoad(info.thumb ? [info.thumb] : [], "video");
   const aspect = info.short ? Math.min(info.aspect ?? 9 / 16, 0.8) : (info.aspect ?? 16 / 9);
   const frame = info.short ? { width: SHORT_WIDTH, maxWidth: "100%" as const } : { width: "100%" as const };
-  const label = `動画${info.title ? `「${info.title}」` : ""}${info.duration ? `、${durationText(info.duration)}` : ""}${info.short ? "、縦の動画" : ""}`;
+  const label = `${t("動画")}${info.title ? t("「{title}」", { title: info.title }) : ""}${info.duration ? t("、{text}", { text: durationText(info.duration) }) : ""}${info.short ? t("、縦の動画") : ""}`;
 
   return (
     <View className="gap-[6px]" style={frame}>
@@ -32,7 +33,7 @@ export function VideoCard({ info }: { info: VideoInfo }) {
       ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${label}。押すと再生`}
+          accessibilityLabel={t("{label}。押すと再生", { label })}
           onPress={() => {
             feedback.tap();
             setPlaying(true);
@@ -65,7 +66,7 @@ export function VideoCard({ info }: { info: VideoInfo }) {
             <View className="absolute left-[8px] top-[8px] flex-row items-center gap-[3px] rounded-full px-[7px] py-[2px]" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
               <Icon name="play" size={10} color="#ffffff" />
               <Txt className="text-[10.5px] font-bold" style={{ color: "#ffffff" }}>
-                縦の動画
+                {t("縦の動画")}
               </Txt>
             </View>
           ) : null}

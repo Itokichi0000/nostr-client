@@ -27,6 +27,7 @@ import { useCanSign } from "@/nostr/account";
 // 写真をダブルタップでいいね（Instagram・Threads と同じ）
 import { HeartLayer, useDoubleTapLike } from "./doubleTapLike";
 import { LikeTarget } from "./likeTarget";
+import { t } from "@/i18n";
 
 /** 小さな画像の、画面の中の位置（全画面をそこから広げる） */
 export type FromRect = { x: number; y: number; width: number; height: number };
@@ -183,13 +184,13 @@ function Tile({
     return (
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel="画像を読み込めませんでした。ブラウザで開く"
+        accessibilityLabel={t("画像を読み込めませんでした。ブラウザで開く")}
         onPress={() => openUrl(img.url)}
         className="h-[44px] flex-1 flex-row items-center gap-[8px] rounded-[12px] bg-chip px-[12px]"
       >
         <Icon name="image" size={16} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-          画像を読み込めませんでした · {fileName(img.url)}
+          {t("画像を読み込めませんでした")} · {fileName(img.url)}
         </Txt>
         <Icon name="external" size={16} tone="sub" />
       </Pressable>
@@ -199,7 +200,7 @@ function Tile({
     <Pressable
       ref={box}
       accessibilityRole="imagebutton"
-      accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}。${label}` : label}
+      accessibilityLabel={img.meta?.alt ? t("画像：{alt}。{label}", { alt: img.meta.alt, label }) : label}
       onPress={(e) => (failed ? openUrl(img.url) : double.onPress(e, box.current, size.current))}
       onLayout={target ? (e) => (size.current = e.nativeEvent.layout) : undefined}
       className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"
@@ -208,7 +209,7 @@ function Tile({
     >
       {failed ? (
         <Txt tone="sub" className="px-[8px] text-center text-[12px]" numberOfLines={2}>
-          画像を読み込めませんでした{"\n"}
+          {t("画像を読み込めませんでした")}{"\n"}
           {fileName(img.url)}
         </Txt>
       ) : (
@@ -269,7 +270,7 @@ export function Gallery({ images }: { images: Img[] }) {
           ratio={Math.min(MAX_RATIO, Math.max(MIN_RATIO, r))}
           onPress={(from) => open(0, from)}
           onRatio={() => setTick((t) => t + 1)}
-          label="画像。タップで拡大"
+          label={t("画像。タップで拡大")}
           compact
         />
       </View>
@@ -292,7 +293,7 @@ export function Gallery({ images }: { images: Img[] }) {
                   ratio={rows.length === 1 ? 1 : 4 / 3}
                   onPress={(from) => open(index, from)}
                   overlay={index === shown.length - 1 && rest > 0 ? `+${rest}` : undefined}
-                  label={`画像 ${index + 1}/${images.length}。タップで拡大`}
+                  label={t("画像 {i}/{n}。タップで拡大", { i: index + 1, n: images.length })}
                 />
               );
             })}
@@ -517,14 +518,14 @@ export function ImageViewer({
   const copy = () => {
     feedback.tap();
     copyImage(local ? current.url : bestImageUrl(current.url))
-      .then(() => toast("画像をコピーしました"))
-      .catch((e: unknown) => toast(e instanceof Error ? e.message : "画像をコピーできませんでした", "error"));
+      .then(() => toast(t("画像をコピーしました")))
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : t("画像をコピーできませんでした"), "error"));
   };
   const copyUrl = () => {
     feedback.tap();
     Clipboard.setStringAsync(bestImageUrl(current.url))
-      .then(() => toast("画像の URL をコピーしました"))
-      .catch(() => toast("コピーできませんでした", "error"));
+      .then(() => toast(t("画像の URL をコピーしました")))
+      .catch(() => toast(t("コピーできませんでした"), "error"));
   };
 
   return (
@@ -546,10 +547,10 @@ export function ImageViewer({
           style={{ height: 42, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, opacity: chrome }}
         >
           <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-            {local ? "暗号化された画像" : fileName(current.url)}
+            {local ? t("暗号化された画像") : fileName(current.url)}
             {images.length > 1 ? `  ${index + 1}/${images.length}` : ""}
           </Txt>
-          <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12} onPress={close}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={12} onPress={close}>
             <View className="h-[32px] w-[32px] items-center justify-center rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.16)" }}>
               <Icon name="close" size={18} color="#fff" />
             </View>
@@ -613,8 +614,8 @@ export function ImageViewer({
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={img.meta?.alt ? `画像：${img.meta.alt}` : "画像"}
-                accessibilityHint={chromeOn ? "押すと上下のボタンを隠します" : "押すと上下のボタンを出します"}
+                accessibilityLabel={img.meta?.alt ? t("画像：{alt}", { alt: img.meta.alt }) : t("画像")}
+                accessibilityHint={chromeOn ? t("押すと上下のボタンを隠します") : t("押すと上下のボタンを出します")}
                 onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent.timestamp || Date.now())}
               >
                 <ViewerImage img={img} local={local} width={width} height={pageHeight} />
@@ -636,7 +637,7 @@ export function ImageViewer({
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={d < 0 ? "前の画像" : "次の画像"}
+                    accessibilityLabel={d < 0 ? t("前の画像") : t("次の画像")}
                     disabled={disabled}
                     onPress={() => go(index + d)}
                     style={{
@@ -663,8 +664,8 @@ export function ImageViewer({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`画像の説明：${alt}`}
-              accessibilityHint={altOpen ? "押すと短くします" : "押すと全部を出します"}
+              accessibilityLabel={t("画像の説明：{alt}", { alt })}
+              accessibilityHint={altOpen ? t("押すと短くします") : t("押すと全部を出します")}
               onPress={() => setAltOpen((o) => !o)}
               style={{ maxWidth: 560, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "rgba(0,0,0,0.62)" }}
             >
@@ -687,17 +688,17 @@ export function ImageViewer({
             pointerEvents={chromeOn ? "auto" : "none"}
             style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}
           >
-            {copyable ? <BarButton icon="copy" label="コピー" a11y="画像をコピー" onPress={copy} /> : null}
-            {canShareFile ? <BarButton icon="share" label="保存・共有" a11y="写真を保存・共有" onPress={() => shareFile(current.url)} /> : null}
+            {copyable ? <BarButton icon="copy" label={t("コピー")} a11y={t("画像をコピー")} onPress={copy} /> : null}
+            {canShareFile ? <BarButton icon="share" label={t("保存・共有")} a11y={t("写真を保存・共有")} onPress={() => shareFile(current.url)} /> : null}
           </Animated.View>
         ) : (
         <Animated.View
           pointerEvents={chromeOn ? "auto" : "none"}
           style={{ height: 42, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, paddingHorizontal: 14, opacity: chrome }}
         >
-          {copyable ? <BarButton icon="copy" label="コピー" a11y="画像をコピー（長押しで URL をコピー）" onPress={copy} onLongPress={copyUrl} /> : null}
-          <BarButton icon="external" label="ブラウザで開く" a11y="ブラウザで開く" onPress={() => openUrl(bestImageUrl(current.url))} />
-          <BarButton icon="share" label="共有" a11y="共有" onPress={() => shareText(bestImageUrl(current.url), bestImageUrl(current.url))} />
+          {copyable ? <BarButton icon="copy" label={t("コピー")} a11y={t("画像をコピー（長押しで URL をコピー）")} onPress={copy} onLongPress={copyUrl} /> : null}
+          <BarButton icon="external" label={t("ブラウザで開く")} a11y={t("ブラウザで開く")} onPress={() => openUrl(bestImageUrl(current.url))} />
+          <BarButton icon="share" label={t("共有")} a11y={t("共有")} onPress={() => shareText(bestImageUrl(current.url), bestImageUrl(current.url))} />
         </Animated.View>
         )}
       </ThemeScope>
