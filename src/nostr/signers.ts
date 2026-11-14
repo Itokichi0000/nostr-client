@@ -176,12 +176,20 @@ export async function signEvent(event: NDKEvent): Promise<void> {
 
 /**
  * 置き換え型のイベント（kind 0・3・10000 番台など）を、時刻を今にして署名してから公開する。
- * NDK の publishReplaceable は署名を待つ上限がないので使わない
+ * NDK の publishReplaceable は署名を待つ上限がないので使わない。
+ * 送るのは publishFast（1 つ目のリレーが受け取ったら返り、残りは裏で送る。届かなかったリレーには、つながったら送る）。
+ * 前は NDK の publish で、送り先を決めるのに書いた人のリレー一覧を取りに行き（1〜4 秒）、全部のリレーの返事を待っていたので、
+ * フォロー・ミュート・リレー一覧の変更が終わるまで数秒〜十数秒かかっていた。どのリレーにも届かなければ PublishError
  */
 export async function signAndPublishReplaceable(event: NDKEvent, minCreatedAt = 0): Promise<void> {
   event.created_at = Math.max(Math.floor(Date.now() / 1000), minCreatedAt);
   event.id = "";
   event.sig = "";
   await signEvent(event);
-  await event.publish();
+  // ndk.ts がこのファイルを起動の最初に読むので、送る部品（ndk.ts を読む）はここで読む（読み込みの輪を作らない）
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { publishFast } = require("./publishFast") as typeof import("./publishFast");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { replaceableRelaySet } = require("./publishTargets") as typeof import("./publishTargets");
+  await publishFast(event, { relaySet: replaceableRelaySet(event) });
 }

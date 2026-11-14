@@ -118,6 +118,60 @@ export function publicTargetUrls(event: NDKEvent): string[] {
   return [...urls];
 }
 
+/** ほかの人が探しに来る一覧（プロフィール・フォロー・リレー一覧・DM 用リレー）。索引リレーにも置く */
+const INDEXED_KINDS = new Set([0, 3, 10002, 10050]);
+/** 一覧の中のリレーにも置くときの数の上限 */
+const MAX_LISTED = 8;
+
+/**
+ * 置き換え型の一覧（プロフィール・フォロー・ミュート・リレー一覧・DM 用リレーなど）の送り先。
+ * 公開のイベントの送り先に、ほかの人が探しに来るもの（kind 0・3・10002・10050）は索引リレー（purplepag.es など）を足し、
+ * リレー一覧（10002）・DM 用リレー（10050）はその一覧に書いたリレーにも置く（NIP-65・NIP-17。相手がそこへ読みに来る）
+ */
+export function replaceableTargetUrls(event: NDKEvent): string[] {
+  const urls = new Set(publicTargetUrls(event));
+  const add = (url: string | undefined) => {
+    const u = url ? norm(url) : null;
+    if (u && connectAllowed(u)) urls.add(u);
+  };
+  const kind = event.kind ?? -1;
+  if (INDEXED_KINDS.has(kind)) for (const u of relaysFor("index")) add(u);
+  if (kind === 10002 || kind === 10050) {
+    const name = kind === 10002 ? "r" : "relay";
+    let n = 0;
+    for (const t of event.tags) {
+      if (t[0] !== name || !t[1]) continue;
+      add(t[1]);
+      if (++n >= MAX_LISTED) break;
+    }
+  }
+  return [...urls];
+}
+
+/**
+ * 自分の置き換え型の一覧（フォロー・ミュート・リレー一覧など）を取り直すときに聞くリレー：自分の書き込みリレーとふだんのリレー。
+ * 一覧はそこに置く（replaceableTargetUrls）ので、そこから読む。読むためにつないでいるほかのリレー（DM 用リレー・部屋・検索など）には聞かない
+ * （聞くと、そのリレーの返事が遅いだけで、フォロー・ミュートを押すたびに数秒待たされていた）
+ */
+export function ownListReadUrls(me: string): string[] {
+  const urls = new Set<string>();
+  const add = (url: string | undefined) => {
+    const u = url ? norm(url) : null;
+    if (u && connectAllowed(u)) urls.add(u);
+  };
+  const write = outboxOf(me)?.writeRelays;
+  if (!write || write.size === 0) trackLater(me);
+  for (const u of write ?? []) add(u);
+  for (const u of knownWriteRelays(me)) add(u);
+  for (const u of relaysFor("general")) add(u);
+  return [...urls];
+}
+
+/** 置き換え型の一覧の送り先（リレーの部品。ここではつながない） */
+export function replaceableRelaySet(event: NDKEvent): NDKRelaySet {
+  return NDKRelaySet.fromRelayUrls(replaceableTargetUrls(event), ndk, false);
+}
+
 /** 公開のイベントの送り先（リレーの部品。ここではつながない。つなぐのは publishFast の connectNow） */
 export function publicRelaySet(event: NDKEvent): NDKRelaySet {
   return NDKRelaySet.fromRelayUrls(publicTargetUrls(event), ndk, false);

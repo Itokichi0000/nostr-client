@@ -16,6 +16,8 @@ import { useDeleted } from "./hidden";
 import { ndk } from "./ndk";
 import { noteSignTime } from "./publishTimes";
 import { publishFast, type Delivery } from "./publishFast";
+import { ownListReadUrls } from "./publishTargets";
+import { relaySetNow } from "./relayHealth";
 import { copyOf } from "./genuineCopies";
 import { lookupNip05 } from "./nip05";
 import { verified } from "./sigQueue";
@@ -393,9 +395,12 @@ export async function fetchLatestOwn(kind: number, me: string, ms = 6000): Promi
       const key = `${e.id}:${e.sig ?? ""}`;
       if (!got.has(key)) got.set(key, copyOf(e, relay));
     };
+    // 聞くのは自分の書き込みリレーとふだんのリレーだけ（publishTargets.ts の ownListReadUrls）。わからなければ NDK に任せる
+    const urls = ownListReadUrls(me);
     ndk.subscribe(
       { kinds: [kind], authors: [me], limit: 5 },
       {
+        ...(urls.length > 0 ? { relaySet: relaySetNow(urls) } : {}),
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
         groupable: false,
         closeOnEose: true,
