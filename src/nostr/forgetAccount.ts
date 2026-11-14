@@ -30,7 +30,7 @@ import { forgetPrivateTags } from "./privateTags";
 import { forgetReminders } from "./reminders";
 import { forgetScheduled } from "./schedule";
 import { forgetStories } from "./stories";
-import { disconnectWallet } from "./wallet";
+import { disconnectWallet, forgetLegacyWallet } from "./wallet";
 // 細かい動き：開いた投稿・フィードごとの読んでいた位置（このあいだだけ覚えているもの）
 import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
@@ -69,14 +69,18 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   try {
     kv.removeItem(articleDraftKey(pubkey));
   } catch {}
+  // そのアカウントでつないだウォレット（NWC の接続文字列。アカウントごとに置いている）
+  await disconnectWallet(pubkey).catch(() => {});
   // 保存した鍵は、ログインの方式によらず消す（読み込めずに読み取り専用に見えているときも、鍵が残らないように）
   await NDKBiometricKeySigner.forget(pubkey);
   forgetRemoteSigner(pubkey);
 }
 
-/** 最後のアカウントがいなくなるとき：つないだウォレット・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない） */
+/** 最後のアカウントがいなくなるとき：前の版のウォレットの接続・最近の検索・タグの候補・下書きも消す（次にこの端末を使う人に残さない） */
 export async function forgetDeviceData(): Promise<void> {
   await disconnectWallet();
+  // 前の版の、端末に 1 つだけの接続文字列（まだどのアカウントにも移していないもの）
+  await forgetLegacyWallet();
   clearSearchHistory();
   // 捕まえた例外の記録（重さの記録に出すもの）
   clearRecordedErrors();

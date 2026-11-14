@@ -600,8 +600,10 @@ const settings: Dict = {
   "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。": "The connection string is used only in this tab and never saved (reloading disconnects).",
   "接続文字列は、この端末の安全な保存場所（Android Keystore）にだけ保存します。": "The connection string is saved only in this device's secure storage (Android Keystore).",
   "接続文字列は、iPhone の Keychain にだけ保存します。": "The connection string is saved only in your iPhone's Keychain.",
-  "Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。":
-    "Create a connection string (nostr+walletconnect://…) in an NWC wallet such as Alby Hub and paste it here.",
+  "Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。つないだウォレットは、いまのアカウントだけで使います。":
+    "Create a connection string (nostr+walletconnect://…) in an NWC wallet such as Alby Hub and paste it here. The wallet is used only by the current account.",
+  "このアカウントの Zap だけに使います。ほかのアカウントでは、それぞれウォレットをつなぎます。":
+    "Used only for this account's zaps. Connect a wallet separately for each of your other accounts.",
   "NWC 接続文字列": "NWC connection string",
   "つながりませんでした": "Couldn't connect",
   "Zap の金額": "Zap amount",

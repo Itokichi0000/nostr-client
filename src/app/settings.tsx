@@ -915,7 +915,7 @@ export default function SettingsScreen() {
             {show("wallet") ? (
               <>
                 {wallet.status === "ready" ? (
-                  <Card title={t("つないでいるウォレット")}>
+                  <Card title={t("つないでいるウォレット")} footer={t("このアカウントの Zap だけに使います。ほかのアカウントでは、それぞれウォレットをつなぎます。")}>
                     <Row
                       icon="zap"
                       iconColor="#f7931a"
@@ -935,7 +935,7 @@ export default function SettingsScreen() {
                           ? t("接続文字列は、この端末の安全な保存場所（Android Keystore）にだけ保存します。")
                           : t("接続文字列は、iPhone の Keychain にだけ保存します。")
                     }
-                    more={t("Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。")}
+                    more={t("Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。つないだウォレットは、いまのアカウントだけで使います。")}
                   >
                     <WalletPairButton />
                     <Block>
