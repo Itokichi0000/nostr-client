@@ -529,8 +529,10 @@ function payableInvoice(sats) {
   return [fakeBolt11(sats, now(), sha256(preimage)), bytesToHex(preimage)];
 }
 
-async function open(u, { width = 390, height = 844, prefs, clock = false } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height } });
+// locale：ブラウザの言葉（navigator.language）。画面の言葉は「端末に合わせる」が初期値なので、ふだんは日本語で確かめる。
+// 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP" } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, locale });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
   if (clock) await ctx.clock.install();
   await ctx.exposeFunction("__nip07", async (m, a) => {
@@ -577,8 +579,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
 }
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
-async function openFresh({ width = 390, height = 844, terms = true } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height } });
+async function openFresh({ width = 390, height = 844, terms = true, locale = "ja-JP" } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, locale });
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   page.errors = [];

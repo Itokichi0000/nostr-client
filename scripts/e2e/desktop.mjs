@@ -106,7 +106,7 @@ async function launch(userData) {
   const app = await electron.launch({
     executablePath: path.join(DESKTOP, "node_modules/electron/dist/electron"),
     // root で動かす作業環境では Chromium の sandbox が使えない。鍵の暗号化は、キーチェーンのない Linux では basic で代わりをする
-    args: [DESKTOP, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--password-store=basic"],
+    args: [DESKTOP, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--password-store=basic", "--lang=ja-JP"],
     env: {
       ...process.env,
       NOROSHI_APP_DIR: APP_DIR,

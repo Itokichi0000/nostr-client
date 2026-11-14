@@ -3,9 +3,23 @@
 import type { Dict } from "../index";
 
 import common from "./common";
+import settings from "./settings";
+import lib from "./lib";
+import note from "./note";
+import dm from "./dm";
+import home from "./home";
+import profile from "./profile";
+import screens from "./screens";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
+  settings,
+  lib,
+  note,
+  dm,
+  home,
+  profile,
+  screens,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;
