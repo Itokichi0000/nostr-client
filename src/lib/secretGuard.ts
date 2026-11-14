@@ -4,26 +4,30 @@
 import { Alert } from "./alert";
 import { feedback } from "./feedback";
 import { findSecret, type SecretKind } from "./secretText";
+import { t } from "@/i18n";
 
 export { findSecret, type SecretKind };
 
+// 出すときに t() する
 const MESSAGE: Record<SecretKind, string> = {
+  // i18n-ignore
   nsec: "秘密鍵（nsec1…）が入っています。秘密鍵を知られると、だれでもあなたになりすませます。送るのをやめました。秘密鍵を消してから送ってください（公開してよいのは npub1… のほうです）。",
   ncryptsec:
+    // i18n-ignore
     "パスワードで暗号化した秘密鍵（ncryptsec1…）が入っています。パスワードを当てられると、だれでもあなたになりすませます。送るのをやめました。消してから送ってください。",
 };
 
 /** 送ろうとした文に秘密鍵が入っていたときのエラー（署名の前に投げる。送らない） */
 export class SecretInTextError extends Error {
   constructor(readonly kind: SecretKind) {
-    super(MESSAGE[kind]);
+    super(t(MESSAGE[kind]));
   }
 }
 
 /** 署名の前の見張り：秘密鍵が入っていたら投げる（画面の確かめをすり抜けたときの最後の止め） */
 export function assertNoSecret(...texts: (string | null | undefined)[]): void {
-  for (const t of texts) {
-    const kind = findSecret(t);
+  for (const text of texts) {
+    const kind = findSecret(text);
     if (kind) throw new SecretInTextError(kind);
   }
 }
@@ -33,11 +37,11 @@ export function assertNoSecret(...texts: (string | null | undefined)[]): void {
  * 打った文は消さない
  */
 export function stopIfSecret(...texts: (string | null | undefined)[]): boolean {
-  for (const t of texts) {
-    const kind = findSecret(t);
+  for (const text of texts) {
+    const kind = findSecret(text);
     if (!kind) continue;
     feedback.error();
-    Alert.alert(kind === "nsec" ? "秘密鍵が入っています" : "暗号化した秘密鍵が入っています", MESSAGE[kind], [{ text: "わかった", style: "cancel" }]);
+    Alert.alert(kind === "nsec" ? t("秘密鍵が入っています") : t("暗号化した秘密鍵が入っています"), t(MESSAGE[kind]), [{ text: t("わかった"), style: "cancel" }]);
     return true;
   }
   return false;

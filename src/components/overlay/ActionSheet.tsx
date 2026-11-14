@@ -15,6 +15,7 @@ import { Icon, type IconName } from "../icons/Icon";
 import { useTopHost } from "./hostStack";
 import { CURVE, DURATION, PopIn, PressGlow, SPRING, usePressGlow } from "../motion";
 import { Txt, type Tone } from "../Txt";
+import { t } from "@/i18n";
 
 export type SheetItem = {
   label: string;
@@ -242,7 +243,7 @@ export function ActionSheetHost() {
           <PopIn from={0} style={{ flex: 1 }}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="メニューを閉じる"
+              accessibilityLabel={t("メニューを閉じる")}
               disabled={leaving}
               onPress={() => closeSheet()}
               style={{ flex: 1, backgroundColor: "rgba(10,6,24,0.45)" }}
@@ -291,7 +292,7 @@ export function ActionSheetHost() {
                     </Txt>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="閉じる"
+                      accessibilityLabel={t("閉じる")}
                       hitSlop={12}
                       onPress={() => closeSheet()}
                       className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"

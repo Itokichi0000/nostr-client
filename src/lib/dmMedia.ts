@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 import { fetchDecrypted } from "./upload";
 import { isMediaUrl } from "./mediaUrl";
 import type { DmFile } from "@/nostr/dm/types";
+import { t } from "@/i18n";
 
 /** 読む暗号文の大きさの上限（これより大きいものは取りに行かない） */
 export const MAX_DM_MEDIA_BYTES = 100 * 1024 * 1024;
@@ -16,7 +17,7 @@ export const AUTO_DM_MEDIA_BYTES = 15 * 1024 * 1024;
 /** 押さずに読んだら大きすぎた（押せば読める） */
 export class TooLargeForAutoError extends Error {
   constructor() {
-    super("大きいファイルです。押すと読み込みます");
+    super(t("大きいファイルです。押すと読み込みます"));
   }
 }
 /** 同時に取りに行く数（会話を開いたときに、全部の写真を一度に読まない） */
@@ -122,15 +123,15 @@ async function turn<T>(fn: () => Promise<T>): Promise<T> {
 async function load(file: DmFile, maxBytes: number): Promise<string> {
   const cached = cachedDmMedia(file);
   if (cached) return cached;
-  if (!isMediaUrl(file.url)) throw new Error("ファイルの置き場所が正しくありません");
+  if (!isMediaUrl(file.url)) throw new Error(t("ファイルの置き場所が正しくありません"));
   // 送った人が書いた大きさ（size）が上限を超えていれば、取りに行かない
   if (maxBytes < MAX_DM_MEDIA_BYTES && (file.size ?? 0) > maxBytes) throw new TooLargeForAutoError();
   return turn(async () => {
     try {
       return toUri(file, await fetchDecrypted(file, maxBytes));
     } catch (e) {
-      if (maxBytes < MAX_DM_MEDIA_BYTES && e instanceof Error && e.message === "大きすぎます") throw new TooLargeForAutoError();
-      throw new Error(`ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）`);
+      if (maxBytes < MAX_DM_MEDIA_BYTES && e instanceof Error && (e.message === "大きすぎます" || e.message === t("大きすぎます"))) throw new TooLargeForAutoError();
+      throw new Error(t("ファイルを読み込めませんでした（{reason}）", { reason: e instanceof Error ? e.message : String(e) }));
     }
   });
 }

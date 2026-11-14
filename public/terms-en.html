@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- scripts/make-legal-pages.mjs が src/legal/legal.en.json から作ったもの。直接直さない -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of Use — Noroshi</title>
+<style>
+:root{--page:#f1eef5;--panel:#fff;--fg:#2f2a3b;--sub:#8f899c;--accent:#ff7a2f;--line:#ebe6f0}
+@media (prefers-color-scheme:dark){:root{--page:#0f0c1c;--panel:#1b1729;--fg:#ece7f7;--sub:#8f88a8;--accent:#ff8a3d;--line:#2a2540}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.75}
+main{max-width:720px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.updated{color:var(--sub);font-size:13px;margin:0 0 20px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin:14px 0}
+h2{font-size:17px;margin:4px 0 8px}
+p{margin:8px 0;overflow-wrap:anywhere}
+nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:24px}
+a{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>Terms of Use</h1>
+<p class="updated">Noroshi · Last updated: 2026-11-03</p>
+<p>Noroshi is an app for reading and writing on Nostr, a decentralized social network. Before you start, please agree to the following.</p>
+<section>
+<h2>1. No objectionable content or abusive behavior</h2>
+<p>Noroshi does not tolerate any of the following posts, messages or behavior: illegal content; harassment, threats or discrimination; content that sexualizes minors; sexual images shared without consent; content that incites violence; spam; impersonation; or anything that infringes on other people&#39;s rights (such as copyright or privacy).</p>
+<p>Users who violate these terms may be hidden within this app.</p>
+</section>
+<section>
+<h2>2. Protecting yourself from what you don&#39;t want to see</h2>
+<p>Tap &quot;⋯&quot; on a post → &quot;Report…&quot; and choose a reason to report it. A post you report is hidden on this device right away.</p>
+<p>Use &quot;Mute&quot; in the same &quot;⋯&quot; menu to hide that person&#39;s posts and notifications (in Settings → Mute you can also hide posts containing specific words).</p>
+<p>Posts with a content warning (NIP-36) stay hidden until you tap them.</p>
+<p>Reports are sent to relays as public Nostr events (NIP-56), which other clients and relay operators can also see. Reports sent to the developer&#39;s contact address are reviewed and acted on within 24 hours.</p>
+</section>
+<section>
+<h2>3. Posts are public and can&#39;t be fully deleted</h2>
+<p>Your posts, reactions, profile and follow list are sent to relays you choose (servers run by various people around the world), and anyone can read them.</p>
+<p>You can send a deletion request, but copies may remain on relays or on other people&#39;s devices. Before posting, make sure the content is okay to make public.</p>
+<p>The developer does not run any relays and cannot delete content stored on them.</p>
+</section>
+<section>
+<h2>4. You are responsible for your keys and money</h2>
+<p>Your account is your private key (nsec). If you lose your private key, no one can recover it. Never share it with anyone.</p>
+<p>Lightning payments such as Zaps cannot be reversed. The developer never holds your money and does not stand between you and your wallet.</p>
+</section>
+<section>
+<h2>5. This app is in testing</h2>
+<p>Noroshi is a test version distributed through TestFlight. It may contain bugs, and features may change without notice. To the extent permitted by law, the developer is not liable for any damages arising from the use of this app.</p>
+<p>If these terms change, we will let you know in the app and ask you to agree again.</p>
+</section>
+<nav><a href="/privacy-en.html">Privacy Policy</a><a href="/terms.html">日本語</a><a href="/">Open Noroshi</a></nav>
+</main>
+</body>
+</html>

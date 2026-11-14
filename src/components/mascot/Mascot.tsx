@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 
+import { t } from "@/i18n";
 import { usePrefs } from "@/lib/prefs";
 import { Txt } from "../Txt";
 import { MascotSway } from "./MascotSway";
@@ -38,7 +39,7 @@ export function MascotEmpty({ scene }: { scene: MascotScene }) {
   if (!on) return null;
   const { line, mood } = pickMascotLine(scene, tone, seed);
   return (
-    <View className="items-center gap-[2px]" accessibilityLabel={`のろしくん：${line}`}>
+    <View className="items-center gap-[2px]" accessibilityLabel={t("のろしくん：{line}", { line })}>
       <Bubble text={line} />
       <MascotSway>
         <NoroshiKun mood={mood} size={84} />
@@ -55,7 +56,7 @@ export function MascotLoading() {
   if (!on) return null;
   const { line, mood } = pickMascotLine("loading", tone, seed);
   return (
-    <View className="flex-row items-center justify-center gap-[8px] px-[14px] pt-[12px]" accessibilityLabel={`のろしくん：${line}`}>
+    <View className="flex-row items-center justify-center gap-[8px] px-[14px] pt-[12px]" accessibilityLabel={t("のろしくん：{line}", { line })}>
       <MascotSway>
         <NoroshiKun mood={mood} size={40} />
       </MascotSway>

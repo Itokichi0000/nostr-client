@@ -7,15 +7,17 @@ import { StepArt } from "@/components/onboarding/Onboarding";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { GUIDE, helpSiteUrl } from "@/lib/help";
+import { t } from "@/i18n";
+import { guideText, helpSiteUrl } from "@/lib/help";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 
 export default function HelpScreen() {
   const site = helpSiteUrl();
+  const GUIDE = guideText();
   return (
     <ScreenFrame>
-      <Window title="使い方" onClose={goBack}>
+      <Window title={t("使い方")} onClose={goBack}>
         <ScrollView className="bg-page" contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 14, width: "100%", maxWidth: 640, alignSelf: "center" }}>
           <View className="gap-[6px]">
             <Txt round accessibilityRole="header" className="text-[22px]">
@@ -23,7 +25,7 @@ export default function HelpScreen() {
             </Txt>
             <BodyText size="sm">{GUIDE.lead}</BodyText>
           </View>
-          {site ? <Button icon="globe" label="Web の解説サイトを開く（nsite）" onPress={() => openUrl(site)} /> : null}
+          {site ? <Button icon="globe" label={t("Web の解説サイトを開く（nsite）")} onPress={() => openUrl(site)} /> : null}
           {GUIDE.steps.map((s) => (
             <View key={s.title} className="flex-row items-center gap-[12px] rounded-[18px] bg-panel px-[12px] py-[12px]">
               <StepArt step={s} size={44} />
@@ -36,7 +38,7 @@ export default function HelpScreen() {
             </View>
           ))}
           <Txt round accessibilityRole="header" className="mt-[8px] text-[17px]">
-            よくある質問
+            {t("よくある質問")}
           </Txt>
           {GUIDE.faq.map((f) => (
             <View key={f.q} className="gap-[4px] rounded-[16px] bg-panel px-[14px] py-[12px]">

@@ -1,3 +1,4 @@
+// i18n-ignore-file（日本語 → 日本語の口調の表。英語のときは使わない）
 // アプリの口調（lib/tone.ts）の表。ふつうの文 → [関西弁, 武士, ギャル]。
 // 全部の文は変えない。よく出る知らせ（toast）・空の画面・読み込み・エラー・よく出るボタンだけ。表にない文はふつうのまま出す
 export const TONE_TABLE: Record<string, readonly [kansai: string, bushi: string, gyaru: string]> = {

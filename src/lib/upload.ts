@@ -12,6 +12,7 @@ import { decryptFile, encryptFile } from "@/lib/fileCrypto";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
 import { myBlossomServers } from "@/nostr/blossomList";
+import { t } from "@/i18n";
 
 export type PickedMedia = {
   uri: string;
@@ -46,7 +47,7 @@ function loadPicker(): ImagePickerModule | null {
 // iPhone・Android はファイルから読む（readBytes）。base64 でもらうと、写真 1 枚ごとに JavaScript で 1 文字ずつ戻すので、選んだあと画面が止まる
 export async function pickMedia({ base64 = false, crop }: { base64?: boolean; crop?: [number, number] } = {}): Promise<PickedMedia[]> {
   const picker = loadPicker();
-  if (!picker) throw new Error("このビルドには写真の選択が入っていません。新しいビルドに更新してください");
+  if (!picker) throw new Error(t("このビルドには写真の選択が入っていません。新しいビルドに更新してください"));
   const edit = !!crop && Platform.OS !== "web" && (Platform.OS === "android" || crop[0] === crop[1]);
   const res = await picker
     .launchImageLibraryAsync({
@@ -67,7 +68,7 @@ export async function pickMedia({ base64 = false, crop }: { base64?: boolean; cr
       videoExportPreset: picker.VideoExportPreset.H264_1280x720,
     })
     .catch((e: unknown) => {
-      throw new Error(`写真を読み込めませんでした（${e instanceof Error ? e.message : String(e)}）`);
+      throw new Error(t("写真を読み込めませんでした（{reason}）", { reason: e instanceof Error ? e.message : String(e) }));
     });
   if (res.canceled) return [];
   return res.assets.map((a) => ({
@@ -326,7 +327,7 @@ export function uploadMediaMany(list: PickedMedia[], server: string, signer?: ND
   const prepared = new Map(photos.map((m) => [m, prepareMedia(m)] as const));
   const auth = Promise.allSettled([...prepared.values()]).then((rs) => {
     const hashes = [...new Set(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value.hash] : [])))];
-    if (hashes.length === 0) throw new Error("写真を読み込めませんでした");
+    if (hashes.length === 0) throw new Error(t("写真を読み込めませんでした"));
     return signUploadAuth(hashes, signer);
   });
   // 署名を断られたときも、写真ごとの約束がそれぞれ受け取る（受け取られない失敗を残さない）
@@ -395,7 +396,7 @@ async function uploadBytesAnywhere(
       reasons.push(e.message);
     }
   }
-  throw new UploadServerError(`どのサーバーにも置けませんでした（設定 →「画像・動画のアップロード（Blossom）」で、ほかのサーバーを選べます）。${reasons.join("、")}`);
+  throw new UploadServerError(t("どのサーバーにも置けませんでした（設定 →「画像・動画のアップロード（Blossom）」で、ほかのサーバーを選べます）。{reasons}", { reasons: reasons.join(t("、")) }));
 }
 
 /** DM で送れるファイルの大きさの上限（暗号化・アップロードのあいだ、これより大きいと待ちすぎる） */
@@ -415,14 +416,14 @@ export async function uploadEncrypted(media: PickedMedia, server: string, onStag
   // iPhone・Android の写真も縮めてから暗号化する（そのままだと数 MB を暗号化して置くので、送るまでに何秒もかかる）
   const device = small ? null : await shrinkOnDevice(media).catch(() => null);
   if (device) media = { ...device };
-  if (!small && !device && media.size && media.size > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(media.size)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
+  if (!small && !device && media.size && media.size > MAX_DM_FILE_BYTES) throw new Error(t("大きすぎて送れません（{size}。{max} まで）", { size: sizeText(media.size), max: sizeText(MAX_DM_FILE_BYTES) }));
   let plain: Uint8Array;
   try {
     plain = small?.bytes ?? (await readBytes(media));
   } finally {
     if (device) dropTemp(device.uri);
   }
-  if (plain.length > MAX_DM_FILE_BYTES) throw new Error(`大きすぎて送れません（${sizeText(plain.length)}。${sizeText(MAX_DM_FILE_BYTES)} まで）`);
+  if (plain.length > MAX_DM_FILE_BYTES) throw new Error(t("大きすぎて送れません（{size}。{max} まで）", { size: sizeText(plain.length), max: sizeText(MAX_DM_FILE_BYTES) }));
   const enc = await encryptFile(plain);
   onStage?.("upload");
   const up = await uploadBytesAnywhere(enc.data, "application/octet-stream", server, {}, media.mime);
@@ -447,8 +448,8 @@ const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
 export async function fetchDecrypted(file: { url: string; key: string; nonce: string; hash?: string }, maxBytes = MAX_ENCRYPTED_BYTES): Promise<Uint8Array> {
   // 他人が書いた URL なので、転送（redirect）は受けない（家の中の機械へ回されないように）
   const res = await fetchNoRedirect(file.url);
-  if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
-  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("大きすぎます");
+  if (!res.ok) throw new Error(t("読み込めませんでした（{status}）", { status: res.status }));
+  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error(t("大きすぎます"));
   const cipher = await readUpTo(res, maxBytes);
   return decryptFile(cipher, file.key, file.nonce);
 }
@@ -458,7 +459,7 @@ async function readUpTo(res: Response, maxBytes: number): Promise<Uint8Array> {
   const reader = res.body && typeof res.body.getReader === "function" ? res.body.getReader() : null;
   if (!reader) {
     const all = new Uint8Array(await res.arrayBuffer());
-    if (all.length > maxBytes) throw new Error("大きすぎます");
+    if (all.length > maxBytes) throw new Error(t("大きすぎます"));
     return all;
   }
   const chunks: Uint8Array[] = [];
@@ -469,7 +470,7 @@ async function readUpTo(res: Response, maxBytes: number): Promise<Uint8Array> {
     total += value.length;
     if (total > maxBytes) {
       void reader.cancel().catch(() => {});
-      throw new Error("大きすぎます");
+      throw new Error(t("大きすぎます"));
     }
     chunks.push(value);
   }
@@ -497,7 +498,7 @@ const UPLOAD_TIMEOUT_MS = 120_000;
  * hashes：置いてよいファイル（x タグ）。いくつか並べると、1 回の署名でまとめて置ける（BUD-11）
  */
 async function signUploadAuth(hashes: string | string[], signer: NDKSigner | undefined = ndk.signer): Promise<string> {
-  if (!signer) throw new Error("署名方式でログインすると使えます");
+  if (!signer) throw new Error(t("署名方式でログインすると使えます"));
   const auth = new NDKEvent(ndk, {
     kind: 24242,
     content: "Upload media",
@@ -547,17 +548,17 @@ async function uploadBytes(
   signed?: { auth: string; hash: string },
   signer?: NDKSigner,
 ): Promise<UploadedMedia> {
-  if (!signed && !(signer ?? ndk.signer)) throw new Error("署名方式でログインすると使えます");
+  if (!signed && !(signer ?? ndk.signer)) throw new Error(t("署名方式でログインすると使えます"));
   const hash = signed?.hash ?? bytesToHex(sha256(bytes));
   const auth = signed?.auth ?? (await signUploadAuth(hash, signer ?? ndk.signer));
   const base = stripTrailingSlashes(server);
   const host = base.replace(/^https?:\/\//, "");
   const res = await putBlob(base, auth, mime, hash, bytes);
   if (res.status === 0) {
-    throw new UploadServerError(res.reason === "timeout" ? `${host} が時間内に受け取りませんでした` : `${host} につながりませんでした（${res.reason}）`, 0);
+    throw new UploadServerError(res.reason === "timeout" ? t("{host} が時間内に受け取りませんでした", { host }) : t("{host} につながりませんでした（{reason}）", { host, reason: res.reason }), 0);
   }
   if (res.status < 200 || res.status >= 300) {
-    throw new UploadServerError(`${host} が受け取りませんでした（${res.status}${res.reason ? `: ${res.reason.slice(0, 120)}` : ""}）`, res.status);
+    throw new UploadServerError(t("{host} が受け取りませんでした（{detail}）", { host, detail: `${res.status}${res.reason ? `: ${res.reason.slice(0, 120)}` : ""}` }), res.status);
   }
   let json: { url?: string; sha256?: string; type?: string; size?: number } = {};
   try {
@@ -567,7 +568,7 @@ async function uploadBytes(
   }
   // 置いたものが、送ったものと同じか（写真を描き直すサーバーだと、暗号化したファイルが壊れる）
   if (typeof json.sha256 === "string" && json.sha256.toLowerCase() !== hash) {
-    throw new UploadServerError(`${host} がファイルを書き換えました`, res.status);
+    throw new UploadServerError(t("{host} がファイルを書き換えました", { host }), res.status);
   }
   // サーバーの返事の URL は、https で、このファイルのハッシュが入っているものだけ信じる
   // （差し替えられた URL を、署名した投稿に入れてしまわないように）。そうでなければ Blossom の決まりの形で組み立てる

@@ -1,6 +1,25 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 
+import { getLang, t } from "@/i18n";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** 月日の表示：日本語は 10/16（年つきは 2025/10/16）、英語は Oct 16（年つきは Oct 16, 2025） */
+export function monthDayText(date: Date, withYear = false): string {
+  if (getLang() === "en") {
+    const md = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+    return withYear ? `${md}, ${date.getFullYear()}` : md;
+  }
+  return withYear ? `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}` : `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+/** 英語の月の短い名前（0〜11）。日本語は「10月」 */
+export function monthName(month0: number): string {
+  return getLang() === "en" ? (MONTHS[month0] ?? "") : `${month0 + 1}月`; // i18n-ignore（日本語のとき）
+}
+
 /** npub1x8…k2q のような短い表示 */
 export function shortNpub(pubkey: string): string {
   try {
@@ -19,17 +38,17 @@ export function npubOf(pubkey: string): string {
   }
 }
 
-/** いま、3分、2時間、3日、それより前は 10/16。去年より前の投稿は年も出す（2025/10/16。去年と今年の同じ日を見分けられるように） */
+/** いま、3分、2時間、3日、それより前は 10/16。去年より前の投稿は年も出す（2025/10/16。去年と今年の同じ日を見分けられるように）。
+ * 英語は now・3m・2h・3d・Oct 16・Oct 16, 2025 */
 export function relativeTime(unixSeconds: number | undefined, now = Date.now() / 1000): string {
   if (!unixSeconds) return "";
   const d = Math.max(0, now - unixSeconds);
-  if (d < 60) return "いま";
-  if (d < 3600) return `${Math.floor(d / 60)}分`;
-  if (d < 86400) return `${Math.floor(d / 3600)}時間`;
-  if (d < 86400 * 7) return `${Math.floor(d / 86400)}日`;
+  if (d < 60) return t("いま");
+  if (d < 3600) return t("{n}分", { n: Math.floor(d / 60) });
+  if (d < 86400) return t("{n}時間", { n: Math.floor(d / 3600) });
+  if (d < 86400 * 7) return t("{n}日", { n: Math.floor(d / 86400) });
   const date = new Date(unixSeconds * 1000);
-  if (date.getFullYear() !== new Date(now * 1000).getFullYear()) return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
-  return `${date.getMonth() + 1}/${date.getDate()}`;
+  return monthDayText(date, date.getFullYear() !== new Date(now * 1000).getFullYear());
 }
 
 /** リンクの表示用：https:// を外し、長ければ途中を省く */
@@ -110,20 +129,20 @@ export function clockTime(unixSeconds: number, now = new Date()): string {
   const d = new Date(unixSeconds * 1000);
   const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(d, now)) return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (sameDay(d, now)) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (sameDay(d, yesterday)) return "昨日";
+  if (sameDay(d, yesterday)) return t("昨日");
   // 去年より前は年も出す
-  if (d.getFullYear() !== now.getFullYear()) return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
-  return `${d.getMonth() + 1}/${d.getDate()}`;
+  return monthDayText(d, d.getFullYear() !== now.getFullYear());
 }
 
-/** 2026.10.19 18:02 */
+/** 2026.10.19 18:02（英語は Oct 19, 2026 18:02） */
 export function fullTime(unixSeconds: number | undefined): string {
   if (!unixSeconds) return "";
   const d = new Date(unixSeconds * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
+  const p = pad2;
+  if (getLang() === "en") return `${monthDayText(d, true)} ${p(d.getHours())}:${p(d.getMinutes())}`;
   return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
@@ -132,7 +151,7 @@ export function readable(text: string): string {
   const profiles = useUserProfilesStore.getState().profiles;
   return text.replace(/nostr:((?:npub1|nprofile1|note1|nevent1|naddr1)[02-9ac-hj-np-z]+)/gi, (_m, ref: string) => {
     const pubkey = pubkeyFromInput(ref);
-    return pubkey ? `@${displayName(profiles.get(pubkey), pubkey)}` : "[引用]";
+    return pubkey ? `@${displayName(profiles.get(pubkey), pubkey)}` : t("[引用]");
   });
 }
 

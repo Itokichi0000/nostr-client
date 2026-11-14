@@ -10,11 +10,12 @@ import { TONE_TABLE, TONE_TEMPLATES } from "./toneTable";
 
 export type AppTone = "normal" | "kansai" | "bushi" | "gyaru";
 
+// 名前は出すところで t(label) する。例の文（sample）は日本語の口調の見本なので、英語では出さない
 export const APP_TONES: { id: AppTone; label: string; sample: string }[] = [
-  { id: "normal", label: "ふつう", sample: "送りました" },
-  { id: "kansai", label: "関西弁", sample: "送ったで！" },
-  { id: "bushi", label: "武士", sample: "しかと届けたり" },
-  { id: "gyaru", label: "ギャル", sample: "送っといたよ〜✌️" },
+  { id: "normal", label: "ふつう", sample: "送りました" }, // i18n-ignore
+  { id: "kansai", label: "関西弁", sample: "送ったで！" }, // i18n-ignore
+  { id: "bushi", label: "武士", sample: "しかと届けたり" }, // i18n-ignore
+  { id: "gyaru", label: "ギャル", sample: "送っといたよ〜✌️" }, // i18n-ignore
 ];
 
 export const isAppTone = (v: unknown): v is AppTone => APP_TONES.some((t) => t.id === v);

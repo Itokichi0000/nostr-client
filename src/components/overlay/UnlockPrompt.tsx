@@ -3,6 +3,7 @@ import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useState } from "react";
 import { Modal, View } from "react-native";
 
+import { t } from "@/i18n";
 import { displayName } from "@/lib/format";
 import { useOverlayOpen } from "@/lib/overlay";
 import { answerPassword, declinePassword, useUnlockRequest } from "@/nostr/keyUnlock";
@@ -52,7 +53,7 @@ export function UnlockPrompt() {
                   </View>
                   <View className="flex-1">
                     <Txt round accessibilityRole="header" className="text-[16px]">
-                      鍵のロックを解除
+                      {t("鍵のロックを解除")}
                     </Txt>
                     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
                       {displayName(profile, request.pubkey)}
@@ -60,13 +61,13 @@ export function UnlockPrompt() {
                   </View>
                 </View>
                 <Txt tone="sub" className="text-[13px] leading-[20px]">
-                  署名・DM を読むために、このブラウザに暗号化して保存した秘密鍵を開きます。保存したときのパスワードを入れてください。
+                  {t("署名・DM を読むために、このブラウザに暗号化して保存した秘密鍵を開きます。保存したときのパスワードを入れてください。")}
                 </Txt>
                 <TextField
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="パスワード"
-                  accessibilityLabel="パスワード"
+                  placeholder={t("パスワード")}
+                  accessibilityLabel={t("パスワード")}
                   secureTextEntry
                   textContentType="password"
                   autoFocus
@@ -79,11 +80,11 @@ export function UnlockPrompt() {
                   </Txt>
                 ) : null}
                 <View className="flex-row justify-end gap-[8px]">
-                  <Button label="あとで" onPress={decline} />
-                  <Button label="解除" variant="primary" disabled={!password} onPress={submit} />
+                  <Button label={t("あとで")} onPress={decline} />
+                  <Button label={t("解除")} variant="primary" disabled={!password} onPress={submit} />
                 </View>
                 <Txt tone="sub" className="text-[11px] leading-[16px]" style={{ color: colors.sub }}>
-                  パスワードを忘れたときは、控えておいた nsec で「アカウントを追加」からログインし直してください。
+                  {t("パスワードを忘れたときは、控えておいた nsec で「アカウントを追加」からログインし直してください。")}
                 </Txt>
               </View>
             </PopIn>

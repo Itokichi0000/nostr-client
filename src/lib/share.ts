@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { Platform, Share } from "react-native";
 
 import { toast } from "@/components/overlay/Toast";
+import { t } from "@/i18n";
 
 export async function shareText(text: string, url?: string) {
   if (Platform.OS !== "web") {
@@ -22,7 +23,7 @@ export async function shareText(text: string, url?: string) {
     }
   }
   await Clipboard.setStringAsync(url ?? text);
-  toast("共有できないブラウザなので、コピーしました");
+  toast(t("共有できないブラウザなので、コピーしました"));
 }
 
 /** iPhone で、この端末の中のファイル（DM で復号した写真・動画など）を共有シートに渡す（写真に保存・「ファイル」に保存・ほかのアプリで開く）。

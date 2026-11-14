@@ -24,14 +24,16 @@ export function japanMidnight(day: JapanDay = japanDay()): number {
 /** 月日を 4 桁の数にする（3 月 20 日 → 320）。範囲の比べに使う */
 export const monthDay = (day: JapanDay) => day.m * 100 + day.d;
 
+// i18n-ignore（御朱印などに書く漢数字）
 const KANJI_DIGITS = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
 
 /** 1〜100 を漢数字に（十・二十一・百 の形） */
 export function kanjiNumber(n: number): string {
-  if (n === 100) return "百";
+  if (n === 100) return "百"; // i18n-ignore
   if (n <= 0 || n > 100) return String(n);
   const tens = Math.floor(n / 10);
   const ones = n % 10;
+  // i18n-ignore
   return `${tens === 0 ? "" : tens === 1 ? "十" : `${KANJI_DIGITS[tens]}十`}${ones === 0 ? "" : KANJI_DIGITS[ones]}`;
 }
 
@@ -40,5 +42,6 @@ export const kanjiYear = (y: number) => [...String(y)].map((c) => KANJI_DIGITS[N
 
 /** 御朱印などに書く日付（二〇二六年 十月三十一日） */
 export function kanjiDate(day: JapanDay): string {
+  // i18n-ignore
   return `${kanjiYear(day.y)}年 ${kanjiNumber(day.m)}月${kanjiNumber(day.d)}日`;
 }
