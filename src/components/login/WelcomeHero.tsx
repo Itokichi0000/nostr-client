@@ -11,6 +11,7 @@ import { STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 const stampUri = (id: string) => STAMPS.find((s) => s.id === id)?.uri;
 
@@ -107,10 +108,10 @@ export function WelcomeHero({ title, lead }: { title: string; lead: string }) {
 /** できることを並べた、小さな丸い札 */
 export function FeatureChips() {
   const items: [string, string][] = [
-    ["🔥", "投稿"],
-    ["💌", "ひみつ DM"],
+    ["🔥", t("投稿")],
+    ["💌", t("ひみつ DM")],
     ["⚡", "Zap"],
-    ["☁️", "スタンプ"],
+    ["☁️", t("スタンプ")],
   ];
   return (
     <View className="flex-row flex-wrap justify-center gap-[6px] px-[16px]">

@@ -16,6 +16,7 @@ import { mixColor, withAlpha, type Theme } from "@/theme/themes";
 import { Enter } from "../Enter";
 import { SquishView, usePeek } from "../pressFx";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** カードのあいだ・左右の余白 */
 const GAP = 6;
@@ -233,13 +234,13 @@ function WindowTitle({ pubkey }: { pubkey: string }) {
         numberOfLines={1}
         maxFontSizeMultiplier={1.2}
         accessibilityRole="link"
-        accessibilityLabel={`${name} のプロフィール`}
+        accessibilityLabel={t("{name} のプロフィール", { name })}
         onPress={() => router.push(`/user/${pubkey}`)}
         style={{ flex: 1, textAlign: "center", fontFamily: FONT_MONO, fontSize: 12.5, fontWeight: "700" }}
       >
         {name}
       </Txt>
-      <Txt tone="sub" maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MONO, fontSize: 12, letterSpacing: 2 }} accessibilityElementsHidden importantForAccessibility="no">
+      <Txt tone="sub" maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MONO, fontSize: 12, letterSpacing: 2 }} accessibilityElementsHidden importantForAccessibility="no">{/* i18n-ignore（窓の飾り） */}
         −＋×
       </Txt>
     </View>

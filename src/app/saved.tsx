@@ -14,6 +14,7 @@ import { hashList } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useBookmarkIds, useListPrefs, usePrivateBookmarks } from "@/nostr/lists";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { t } from "@/i18n";
 
 /** 非公開のブックマーク（自分あてに暗号化した NIP-51 の項目）の数と、はじめから非公開にする設定への入り口 */
 function PrivateNote() {
@@ -23,15 +24,17 @@ function PrivateNote() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="ブックマークの設定を開く"
+      accessibilityLabel={t("ブックマークの設定を開く")}
       onPress={() => router.push({ pathname: "/settings", params: { section: "lists" } })}
       className="flex-row items-center gap-[8px] border-b border-line px-[16px] py-[9px]"
     >
       <Icon name="lock" size={14} tone="sub" />
       <Txt tone="sub" className="flex-1 text-[12.5px]" numberOfLines={2}>
         {priv.locked
-          ? "非公開のブックマークは、署名方式でログインすると出ます"
-          : `非公開 ${priv.ids.length} 件（自分にしか見えません）${always ? "・はじめから非公開で入れます" : ""}`}
+          ? t("非公開のブックマークは、署名方式でログインすると出ます")
+          : always
+            ? t("非公開 {n} 件（自分にしか見えません）・はじめから非公開で入れます", { n: priv.ids.length })
+            : t("非公開 {n} 件（自分にしか見えません）", { n: priv.ids.length })}
       </Txt>
     </Pressable>
   );
@@ -50,13 +53,13 @@ export default function BookmarksScreen() {
   });
   return (
     <ScreenFrame>
-      <Window title="ブックマーク" onClose={goBack}>
+      <Window title={t("ブックマーク")} onClose={goBack}>
         <View className="flex-1">
           <PrivateNote />
           {bookmarks.length === 0 ? (
-            <EmptyState title="ブックマークはまだありません" body="投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります" />
+            <EmptyState title={t("ブックマークはまだありません")} body={t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")} />
           ) : (
-            <NoteList feed={feed} emptyText="投稿が見つかりません" />
+            <NoteList feed={feed} emptyText={t("投稿が見つかりません")} />
           )}
         </View>
       </Window>

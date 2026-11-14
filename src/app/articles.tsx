@@ -17,6 +17,7 @@ import { fullTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { parseArticle, useMyArticles } from "@/nostr/articles";
+import { t } from "@/i18n";
 
 type Tab = "follow" | "mine";
 
@@ -26,17 +27,17 @@ function DraftRow({ event }: { event: NDKEvent }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`下書き：${a.title || "（題なし）"}。押すと続きを書きます`}
+      accessibilityLabel={t("下書き：{title}。押すと続きを書きます", { title: a.title || t("（題なし）") })}
       onPress={() => router.push({ pathname: "/article-new", params: { naddr: a.naddr } })}
       className="flex-row items-center gap-[10px] rounded-[14px] border border-dashed border-line bg-panel px-[12px] py-[10px]"
     >
       <Icon name="draft" size={18} tone="sub" />
       <View className="flex-1 gap-[2px]">
         <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
-          {a.title || "（題なし）"}
+          {a.title || t("（題なし）")}
         </Txt>
         <Txt tone="sub" className="text-[11.5px]">
-          下書き · {fullTime(event.created_at)} に保存
+          {t("下書き · {time} に保存", { time: fullTime(event.created_at) })}
         </Txt>
       </View>
       <Icon name="chevron-right" size={16} tone="sub" />
@@ -59,13 +60,13 @@ function MyArticles({ me }: { me: string | null }) {
           </View>
           {drafts.length > 0 ? (
             <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-              下書きはリレーに置かれ、公開の一覧には出ませんが、だれでも読める形です（暗号化はしていません）
+              {t("下書きはリレーに置かれ、公開の一覧には出ませんが、だれでも読める形です（暗号化はしていません）")}
             </Txt>
           ) : null}
         </View>
       }
       renderItem={({ item }) => (item.draft ? <DraftRow event={item.e} /> : <ArticleCard event={item.e} showAuthor={false} />)}
-      ListEmptyComponent={loading && me ? <SkeletonRows count={2} /> : <EmptyState title="まだ記事を書いていません" body="長い文章を、見出しや画像つきで書けます（Markdown）" />}
+      ListEmptyComponent={loading && me ? <SkeletonRows count={2} /> : <EmptyState title={t("まだ記事を書いていません")} body={t("長い文章を、見出しや画像つきで書けます（Markdown）")} />}
     />
   );
 }
@@ -77,12 +78,12 @@ export default function ArticlesScreen() {
   const [tab, setTab] = useState<Tab>("follow");
   return (
     <ScreenFrame>
-      <Window title="記事" status="長い記事（NIP-23）" onClose={goBack}>
+      <Window title={t("記事")} status={t("長い記事（NIP-23）")} onClose={goBack}>
         <FeedTabs<Tab>
           homeFeeds={false}
           tabs={[
-            { id: "follow", label: "フォローの人", icon: "users" },
-            { id: "mine", label: "自分の記事", icon: "pencil" },
+            { id: "follow", label: t("フォローの人"), icon: "users" },
+            { id: "mine", label: t("自分の記事"), icon: "pencil" },
           ]}
           current={tab}
           onSelect={setTab}

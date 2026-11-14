@@ -4,8 +4,8 @@ import { Platform } from "react-native";
 
 export const isAndroid = Platform.OS === "android";
 
-/** 署名のときの本人確認の呼び方（短いラベル用） */
-export const bioName = isAndroid ? "指紋・顔の認証" : "Face ID";
+/** 署名のときの本人確認の呼び方（短いラベル用）。出すところで t(bioName) する（英語の辞書に訳あり） */
+export const bioName = isAndroid ? "指紋・顔の認証" : "Face ID"; // i18n-ignore
 
 /** リモート署名（NIP-46）の署名アプリの例。iPhone は Clave、Android は Amber */
 export const signerAppName = isAndroid ? "Amber" : "Clave";

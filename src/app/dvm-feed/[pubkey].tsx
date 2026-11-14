@@ -10,6 +10,7 @@ import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { addDvmFeed, useDvmChoices, useDvmInfo } from "@/nostr/dvmFeeds";
+import { t } from "@/i18n";
 
 export default function DvmFeedScreen() {
   const { pubkey } = useLocalSearchParams<{ pubkey: string }>();
@@ -19,7 +20,7 @@ export default function DvmFeedScreen() {
   return (
     <ScreenFrame>
       <Window
-        title={info?.name ?? "おすすめのフィード"}
+        title={info?.name ?? t("おすすめのフィード")}
         onClose={goBack}
         right={
           info && !info.paid && !added ? (
@@ -27,17 +28,17 @@ export default function DvmFeedScreen() {
               size="sm"
               icon="plus"
               variant="accent"
-              label="ホームに足す"
+              label={t("ホームに足す")}
               onPress={() => {
                 feedback.pop();
                 addDvmFeed(info);
-                toast(`「${info.name}」をホームに足しました`);
+                toast(t("「{name}」をホームに足しました", { name: info.name }));
               }}
             />
           ) : undefined
         }
       >
-        {pk ? <DvmFeedView pubkey={pk} /> : <EmptyState title="このフィードは開けません" />}
+        {pk ? <DvmFeedView pubkey={pk} /> : <EmptyState title={t("このフィードは開けません")} />}
       </Window>
     </ScreenFrame>
   );

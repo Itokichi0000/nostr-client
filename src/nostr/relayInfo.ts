@@ -6,6 +6,7 @@ import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 
 import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { t } from "@/i18n";
 
 export type RelayFees = { amount: number; unit: string; period?: number; kinds?: number[] };
 
@@ -179,6 +180,6 @@ export async function relaySupports(url: string, nip: number): Promise<boolean> 
 export function feeText(f: RelayFees): string {
   const sats = f.unit === "msats" ? Math.ceil(f.amount / 1000) : f.amount;
   const unit = f.unit === "msats" || f.unit === "sats" ? "sats" : f.unit;
-  const per = f.period ? ` / ${f.period >= 86400 ? `${Math.round(f.period / 86400)} 日` : `${Math.round(f.period / 3600)} 時間`}` : "";
+  const per = f.period ? ` / ${f.period >= 86400 ? t("{n} 日", { n: Math.round(f.period / 86400) }) : t("{n} 時間", { n: Math.round(f.period / 3600) })}` : "";
   return `${sats.toLocaleString("ja-JP")} ${unit}${per}`;
 }

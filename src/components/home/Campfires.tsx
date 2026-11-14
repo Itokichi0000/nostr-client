@@ -12,6 +12,7 @@ import { Avatar } from "../Avatar";
 import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 type Fire = { tag: string; people: string[] };
 
@@ -58,10 +59,10 @@ export function Campfires({ fires }: { fires: Fire[] }) {
       <View className="flex-row items-center gap-[6px] px-[14px]">
         <Icon name="flame" size={14} tone="accent" />
         <Txt round className="text-[13px]">
-          焚き火
+          {t("焚き火")}
         </Txt>
-        <Txt tone="sub" className="text-[11.5px]">
-          フォローの人が集まっている話題
+        <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} style={{ flexShrink: 1 }}>
+          {t("フォローの人が集まっている話題")}
         </Txt>
       </View>
       <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
@@ -72,7 +73,7 @@ export function Campfires({ fires }: { fires: Fire[] }) {
             <Pressable
               key={f.tag}
               accessibilityRole="link"
-              accessibilityLabel={`#${f.tag}、${f.people.length}人`}
+              accessibilityLabel={t("#{tag}、{n}人", { tag: f.tag, n: f.people.length })}
               onPress={() => {
                 feedback.tap();
                 router.push(`/tag/${encodeURIComponent(f.tag)}`);
@@ -96,7 +97,7 @@ export function Campfires({ fires }: { fires: Fire[] }) {
                     ))}
                   </View>
                   <Txt tone="sub" className="text-[11px]">
-                    {f.people.length} 人
+                    {t("{n} 人", { n: f.people.length })}
                   </Txt>
                 </View>
               </View>

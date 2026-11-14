@@ -30,6 +30,7 @@ import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
+import { t } from "@/i18n";
 
 export const STORY_KIND = 20;
 export const STORY_TAG = "noroshi-story";
@@ -358,7 +359,7 @@ export function sendStoryView(s: Story): void {
     tags: [
       ["p", s.pubkey],
       ["e", s.id],
-      ["alt", "Noroshi の Kemuri を見ました"],
+      ["alt", "Noroshi の Kemuri を見ました"], // i18n-ignore（イベントの中身。ネットワークに出す）
     ],
   });
   const undo = () => {
@@ -799,7 +800,7 @@ export type StoryOptions = {
 
 function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions = {}): string[][] {
   const hours = Math.min(Math.max(opt.hours ?? 24, 1), 24);
-  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + hours * 3600)], ["alt", "Kemuri（24 時間で消えるストーリー）"]];
+  const tags: string[][] = [["t", STORY_TAG], ["expiration", String(at + hours * 3600)], ["alt", "Kemuri（24 時間で消えるストーリー）"]]; // i18n-ignore
   if (opt.from && HEX.test(opt.from.id) && HEX.test(opt.from.pubkey)) {
     tags.push(["q", opt.from.id, "", opt.from.pubkey], [FROM_TAG, opt.from.pubkey]);
     if (opt.from.text?.trim()) tags.push([FROM_TEXT_TAG, opt.from.text.slice(0, 500)]);
@@ -818,7 +819,7 @@ function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions 
 
 /** みんなに見えるけむりを上げる */
 export async function postPublicStory(text: string, media?: StoryMedia, opt?: StoryOptions): Promise<void> {
-  if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const at = nowSec();
   const ev = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags: storyTags(media, at, opt), created_at: at });
   await signEvent(ev);
@@ -850,7 +851,7 @@ export function rememberOwnPrivateStory(owner: string, rumor: NDKEvent, to: stri
 
 /** 記録のけむりを、もう一度みんなに上げる（みんなに上げたものだけ。封をして届けたものを公開にしない） */
 export async function repostStory(s: Story): Promise<void> {
-  if (s.close || s.image?.key) throw new Error("親しい友達・選んだ人だけの Kemuri は、みんなに上げ直せません");
+  if (s.close || s.image?.key) throw new Error(t("親しい友達・選んだ人だけの Kemuri は、みんなに上げ直せません"));
   const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
   const media: StoryMedia | undefined = s.image
     ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
@@ -874,7 +875,7 @@ export function canReshare(s: Story, me: string | null | undefined): boolean {
  */
 export async function reshareStory(s: Story, caption: string): Promise<void> {
   const me = useStories.getState().owner;
-  if (!canReshare(s, me)) throw new Error("この Kemuri は載せられません（みんなに上げたものだけ）");
+  if (!canReshare(s, me)) throw new Error(t("この Kemuri は載せられません（みんなに上げたものだけ）"));
   const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
   const media: StoryMedia | undefined = s.image
     ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
@@ -886,7 +887,7 @@ export async function reshareStory(s: Story, caption: string): Promise<void> {
 export async function deleteStory(s: Story): Promise<void> {
   const { owner } = useStories.getState();
   if (!s.close) {
-    if (!ndk.signer) throw new Error("署名方式でログインすると使えます");
+    if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
     const del = new NDKEvent(ndk, { kind: 5, content: "", tags: [["e", s.id], ["k", String(STORY_KIND)]] });
     await signEvent(del);
     await publishFast(del);
@@ -918,13 +919,13 @@ let closeQueue: Promise<void> = Promise.resolve();
 export function setCloseFriend(pubkey: string, on: boolean): Promise<void> {
   const run = closeQueue.catch(() => {}).then(async () => {
     const { owner, closeFriends, closeEvent } = useStories.getState();
-    if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
-    if (closeFriends === null) throw new Error("一覧を読み込み中です。少し待ってからもう一度お試しください");
+    if (!owner || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+    if (closeFriends === null) throw new Error(t("一覧を読み込み中です。少し待ってからもう一度お試しください"));
     const next = on ? [...new Set([...closeFriends, pubkey])] : closeFriends.filter((p) => p !== pubkey);
-    if (next.length > MAX_CLOSE_FRIENDS) throw new Error(`親しい友達は ${MAX_CLOSE_FRIENDS} 人までです`);
+    if (next.length > MAX_CLOSE_FRIENDS) throw new Error(t("親しい友達は {n} 人までです", { n: MAX_CLOSE_FRIENDS }));
     const content = await withSignerTimeout(ndk.signer.encrypt(ndk.getUser({ pubkey: owner }), JSON.stringify(next.map((p) => ["p", p])), "nip44"));
     // 書き手を決めておく（暗号化を待つあいだにアカウントを切り替えたら、署名しない）
-    const ev = new NDKEvent(ndk, { kind: CLOSE_FRIENDS_KIND, content, tags: [["d", CLOSE_FRIENDS_D], ["title", "親しい友達"]], pubkey: owner });
+    const ev = new NDKEvent(ndk, { kind: CLOSE_FRIENDS_KIND, content, tags: [["d", CLOSE_FRIENDS_D], ["title", "親しい友達"]], pubkey: owner }); // i18n-ignore
     await signAndPublishReplaceable(ev, (closeEvent?.created_at ?? 0) + 1);
     if (useStories.getState().owner !== owner) return;
     useStories.setState({ closeFriends: next, closeEvent: ev });

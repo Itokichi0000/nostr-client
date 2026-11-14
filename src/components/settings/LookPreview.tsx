@@ -7,6 +7,7 @@ import { View } from "react-native";
 
 import { NoteBody, NoteRow, RepostLayout } from "@/components/note/NoteRow";
 import { PostFrame } from "@/components/note/PostFrame";
+import { t } from "@/i18n";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
@@ -20,7 +21,8 @@ const P = {
   sato: "39356cc6788244f519c16c58756f3f2909fad733cc8f4a3f7863caa086184d8f",
   taro: "f0e9c3f3f1f0eb450f55e89aeda545eeed73d93edcc835f6af3fbc221f5a9359",
 };
-const NAMES: Record<string, string> = { [P.mika]: "みか", [P.tom]: "とむ", [P.sato]: "サトコ", [P.taro]: "ノード太郎" };
+// 見本の人の名前（置き場に入れるときに t() を通す）
+const NAMES: Record<string, string> = { [P.mika]: "みか", [P.tom]: "とむ", [P.sato]: "サトコ", [P.taro]: "ノード太郎" }; // i18n-ignore
 const ID = { post: "e1".repeat(32), inner: "e2".repeat(32), repost: "e3".repeat(32) };
 
 const base: NoteStats = {
@@ -48,7 +50,7 @@ function useSampleData() {
     const added = Object.keys(NAMES).filter((p) => !useUserProfilesStore.getState().profiles.has(p));
     useUserProfilesStore.setState((st) => {
       const profiles = new Map(st.profiles);
-      for (const p of added) profiles.set(p, { name: NAMES[p] });
+      for (const p of added) profiles.set(p, { name: t(NAMES[p]) });
       return { profiles };
     });
     const post: NoteStats = {
@@ -91,12 +93,12 @@ export function LookPreview() {
   useSampleData();
   const frame = usePrefs((p) => p.postFrame);
   const { colors } = useTheme();
-  const post = useMemo(() => sampleEvent(ID.post, P.mika, "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin", 4 * 3600), []);
-  const inner = useMemo(() => sampleEvent(ID.inner, P.sato, "丘の上から夕焼け。今日はのろしがよく見える", 5 * 3600), []);
+  const post = useMemo(() => sampleEvent(ID.post, P.mika, t("今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), 4 * 3600), []);
+  const inner = useMemo(() => sampleEvent(ID.inner, P.sato, t("丘の上から夕焼け。今日はのろしがよく見える"), 5 * 3600), []);
   const repostAt = (post.created_at ?? 0) + 4 * 3600 - 600;
   return (
     // 見本なので押せないようにする
-    <View pointerEvents="none" accessibilityLabel="投稿の見た目の見本" className="py-[4px]" style={{ backgroundColor: frame === "line" ? colors.panel : colors.page }}>
+    <View pointerEvents="none" accessibilityLabel={t("投稿の見た目の見本")} className="py-[4px]" style={{ backgroundColor: frame === "line" ? colors.panel : colors.page }}>
       <PostFrame frame={frame} pubkey={post.pubkey}>
         <NoteRow event={post} />
       </PostFrame>

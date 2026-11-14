@@ -15,6 +15,7 @@ import { parseRuby } from "@/lib/ruby";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 type Glyph = { t: "c"; ch: string; link?: () => void } | { t: "ruby"; base: string[]; ruby: string } | { t: "emoji"; url: string; code: string } | { t: "mention"; pubkey: string };
 type Line = Glyph[];
@@ -97,7 +98,7 @@ function addSegment(seg: InlineSegment, lines: Line[], push: (g: Glyph) => void)
 }
 
 /** 列の頭に来てはいけない文字（句読点・閉じかっこ・小さなかな・長音）。前の列のおしりに付ける */
-const NO_HEAD = new Set([..."、。，．,.」』）)】〕］〉》！？!?ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"]);
+const NO_HEAD = new Set([..."、。，．,.」』）)】〕］〉》！？!?ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"]); // i18n-ignore（縦書きのための文字の表）
 
 /** 行を、1 列の字数で折り返した列の並びにする */
 export function toColumns(lines: Line[], perColumn: number): Line[] {
@@ -126,11 +127,11 @@ export function toColumns(lines: Line[], perColumn: number): Line[] {
 }
 
 /** 縦にすると向きを変える文字 */
-const ROTATE = new Set([..."ー－-‐―—〜～~=＝_＿…‥「」『』（）()【】〔〕［］[]｛｝{}〈〉《》<>＜＞→←"]);
+const ROTATE = new Set([..."ー－-‐―—〜～~=＝_＿…‥「」『』（）()【】〔〕［］[]｛｝{}〈〉《》<>＜＞→←"]); // i18n-ignore（縦書きのための文字の表）
 /** 右上へ寄せる句読点 */
-const SHIFT = new Set([..."、。，．,."]);
+const SHIFT = new Set([..."、。，．,."]); // i18n-ignore（縦書きのための文字の表）
 /** 少しだけ右上へ寄せる小さなかな */
-const SMALL = new Set([..."ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"]);
+const SMALL = new Set([..."ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"]); // i18n-ignore（縦書きのための文字の表）
 
 type Metrics = { f: number; cell: number; col: number; glyph: number; color: string; link: string; font?: string };
 
@@ -159,6 +160,7 @@ function Cell({ ch, m, onPress }: { ch: string; m: Metrics; onPress?: () => void
 function RubyCells({ base, ruby, m }: { base: string[]; ruby: string; m: Metrics }) {
   const small = Math.max(8, Math.round(m.f * 0.48));
   return (
+    // i18n-ignore（ルビの読み上げ（かっこは記号））
     <View style={{ width: m.glyph }} accessibilityLabel={`${base.join("")}（${ruby}）`}>
       {base.map((ch, i) => (
         <Cell key={i} ch={ch} m={m} />
@@ -213,7 +215,7 @@ function plainOf(lines: Line[]): string {
   return lines
     .map((l) =>
       l
-        .map((g) => (g.t === "c" ? g.ch : g.t === "ruby" ? `${g.base.join("")}（${g.ruby}）` : g.t === "emoji" ? `:${g.code}:` : "@"))
+        .map((g) => (g.t === "c" ? g.ch : g.t === "ruby" ? `${g.base.join("")}（${g.ruby}）` : g.t === "emoji" ? `:${g.code}:` : "@")) // i18n-ignore（縦書きのための文字の表）
         .join(""),
     )
     .join("\n");
@@ -264,7 +266,7 @@ export const Tanzaku = memo(function Tanzaku({ blocks, text, size = "md", footer
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`短冊：${plainOf(lines)}${season ? `。季語「${kigo!.word}」（${season.label}）` : ""}`}
+      accessibilityLabel={season ? t("短冊：{text}。季語「{kigo}」（{season}）", { text: plainOf(lines), kigo: kigo!.word, season: t(season.label) }) : t("短冊：{text}", { text: plainOf(lines) })}
       style={{
         alignSelf: "flex-start",
         minWidth: 110,
@@ -320,19 +322,19 @@ export const VerticalBody = memo(function VerticalBody({ blocks, size = "md", co
   const shown = cut ? columns.slice(0, fit) : columns;
   return (
     <View className="gap-[6px]" onLayout={collapse ? (e) => setWidth(Math.round(e.nativeEvent.layout.width)) : undefined}>
-      <View accessible accessibilityRole="text" accessibilityLabel={`縦書き：${plainOf(lines)}`} className="self-start rounded-[14px] bg-chip px-[10px] py-[12px]" style={{ maxWidth: "100%" }}>
+      <View accessible accessibilityRole="text" accessibilityLabel={t("縦書き：{text}", { text: plainOf(lines) })} className="self-start rounded-[14px] bg-chip px-[10px] py-[12px]" style={{ maxWidth: "100%" }}>
         <Columns columns={shown} m={m} />
       </View>
       {cut ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="続きを読む"
+          accessibilityLabel={t("続きを読む")}
           hitSlop={4}
           onPress={() => setOpen(true)}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
           style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
         >
-          <Txt className="text-[12.5px] font-bold">もっと見る（あと {columns.length - fit} 列）</Txt>
+          <Txt className="text-[12.5px] font-bold">{t("もっと見る（あと {n} 列）", { n: columns.length - fit })}</Txt>
         </Pressable>
       ) : null}
     </View>

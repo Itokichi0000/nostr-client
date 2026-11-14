@@ -12,6 +12,7 @@ import { cleanName, fullTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { editedView, useEditsOf } from "@/nostr/edits";
 import { useNote } from "@/nostr/eventCache";
+import { t } from "@/i18n";
 
 function Version({ label, at, summary, content, tags, current }: { label: string; at?: number; summary?: string; content: string; tags: string[][]; current?: boolean }) {
   return (
@@ -41,15 +42,15 @@ export default function EditsScreen() {
   const edits = useEditsOf(original, true);
   return (
     <ScreenFrame>
-      <Window title="編集の履歴" onClose={goBack}>
+      <Window title={t("編集の履歴")} onClose={goBack}>
         {original === undefined ? (
           <Loading />
         ) : original === null ? (
-          <EmptyState title="投稿が見つかりません" body="消されたか、リレーにつながっていないのかもしれません" />
+          <EmptyState title={t("投稿が見つかりません")} body={t("消されたか、リレーにつながっていないのかもしれません")} />
         ) : (
           <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
             <Txt tone="sub" className="px-[4px] text-[12px] leading-[18px]">
-              書いた本人が直した版（kind 1010）を、新しい順に並べています。編集に対応していないアプリでは、元の投稿のまま見えます
+              {t("書いた本人が直した版（kind 1010）を、新しい順に並べています。編集に対応していないアプリでは、元の投稿のまま見えます")}
             </Txt>
             {[...edits].reverse().map((e, i) => {
               const v = editedView(original, e);
@@ -57,7 +58,7 @@ export default function EditsScreen() {
               return (
                 <Version
                   key={e.id}
-                  label={i === 0 ? "いまの版" : `${edits.length - i} 回目の編集`}
+                  label={i === 0 ? t("いまの版") : t("{n} 回目の編集", { n: edits.length - i })}
                   at={e.created_at}
                   summary={summary ? cleanName(summary).slice(0, 200) : undefined}
                   content={v.content}
@@ -66,7 +67,7 @@ export default function EditsScreen() {
                 />
               );
             })}
-            <Version label="元の投稿" at={original.created_at} content={original.content} tags={original.tags} current={edits.length === 0} />
+            <Version label={t("元の投稿")} at={original.created_at} content={original.content} tags={original.tags} current={edits.length === 0} />
           </ScrollView>
         )}
       </Window>

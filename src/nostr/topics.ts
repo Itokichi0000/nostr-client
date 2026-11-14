@@ -11,6 +11,7 @@ import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 import { MAX_TOPIC_TITLE, TOPIC_KIND } from "./topicKind";
+import { t } from "@/i18n";
 
 const COMMENT_KIND = 1111 as NDKKind;
 
@@ -136,7 +137,7 @@ export function useGroupTopic(ref: GroupRef | null, topicId: string | null): { t
 
 async function sendToRoom(ref: GroupRef, kind: NDKKind, content: string, tags: string[][]): Promise<NDKEvent> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
   const ev = new NDKEvent(ndk, { kind, content, tags: [["h", ref.id], ...tags], pubkey: me });
   await signEvent(ev);
   await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk, false), timeoutMs: 12_000 });
@@ -145,11 +146,11 @@ async function sendToRoom(ref: GroupRef, kind: NDKKind, content: string, tags: s
 
 /** 部屋に話題を立てる（題と本文） */
 export async function createGroupTopic(ref: GroupRef, title: string, body: string): Promise<NDKEvent> {
-  const t = title.trim().slice(0, MAX_TOPIC_TITLE);
-  if (!t) throw new Error("話題の題を入れてください");
+  const heading = title.trim().slice(0, MAX_TOPIC_TITLE);
+  if (!heading) throw new Error(t("話題の題を入れてください"));
   const ev = await sendToRoom(ref, TOPIC_KIND, body.trim().slice(0, MAX_TOPIC_BODY), [
-    ["title", t],
-    ["alt", `話題：${t}`],
+    ["title", heading],
+    ["alt", `話題：${heading}`], // i18n-ignore（ほかのアプリに送る説明）
   ]);
   localEcho.get(`${groupKey(ref)}:topics`)?.(ev);
   return ev;
@@ -158,9 +159,9 @@ export async function createGroupTopic(ref: GroupRef, title: string, body: strin
 /** 話題に返信する（NIP-22 のコメント。いつも話題そのものに付ける） */
 export async function replyGroupTopic(ref: GroupRef, topic: NDKEvent, text: string): Promise<NDKEvent> {
   const body = text.trim().slice(0, MAX_TOPIC_BODY);
-  if (!body) throw new Error("返信を書いてください");
-  if (!(await verified(topic))) throw new Error("話題の署名を確かめられませんでした");
-  if (topic.kind !== TOPIC_KIND || !belongs(topic, ref)) throw new Error("この部屋の話題にだけ返信できます");
+  if (!body) throw new Error(t("返信を書いてください"));
+  if (!(await verified(topic))) throw new Error(t("話題の署名を確かめられませんでした"));
+  if (topic.kind !== TOPIC_KIND || !belongs(topic, ref)) throw new Error(t("この部屋の話題にだけ返信できます"));
   const ev = await sendToRoom(ref, COMMENT_KIND, body, commentTags(topic));
   localEcho.get(`${groupKey(ref)}:${topic.id}`)?.(ev);
   localEcho.get(`${groupKey(ref)}:topics`)?.(ev);

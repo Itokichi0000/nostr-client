@@ -26,6 +26,7 @@ import { retryMarmotWelcome, sendMarmotMessage } from "@/nostr/marmot/engine";
 import { useMarmot } from "@/nostr/marmot/state";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 /** 送っている途中・送れなかったひとこと（この画面のあいだだけ持つ） */
 type Outgoing = { key: string; text: string; replyTo?: string; status: "sending" | "failed"; error?: string; at: number };
@@ -63,7 +64,7 @@ const Line = memo(function Line({ line, mine, showName, parent, canWrite, onRepl
     <View className={`flex-row gap-[8px] ${mine ? "flex-row-reverse" : ""}`} style={{ marginTop: showName ? 10 : 3 }}>
       <View style={{ width: 30 }}>
         {showName && !mine ? (
-          <Pressable accessibilityRole="link" accessibilityLabel="プロフィールを開く" onPress={() => router.push(`/user/${line.pubkey}`)}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("プロフィールを開く")} onPress={() => router.push(`/user/${line.pubkey}`)}>
             <Avatar pubkey={line.pubkey} size={30} />
           </Pressable>
         ) : null}
@@ -76,8 +77,8 @@ const Line = memo(function Line({ line, mine, showName, parent, canWrite, onRepl
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${mine ? "あなた" : "参加者"}、${clockTime(line.created_at)}：${line.content}`}
-          accessibilityHint={canWrite ? "長押しで返信" : undefined}
+          accessibilityLabel={t("{who}、{time}：{text}", { who: mine ? t("あなた") : t("参加者"), time: clockTime(line.created_at), text: line.content })}
+          accessibilityHint={canWrite ? t("長押しで返信") : undefined}
           onLongPress={canWrite ? () => onReply(line) : undefined}
           delayLongPress={350}
           className={`gap-[4px] rounded-[18px] px-[13px] py-[8px] ${mine ? "rounded-br-[6px] bg-soft" : "rounded-bl-[6px] bg-chip"}`}
@@ -87,10 +88,12 @@ const Line = memo(function Line({ line, mine, showName, parent, canWrite, onRepl
             <Txt tone="sub" className="border-l-2 border-accent pl-[6px] text-[11.5px]" numberOfLines={2}>
               {parent ? (
                 <>
-                  <Name pubkey={parent.pubkey} />：{parent.text}
+                  <Name pubkey={parent.pubkey} />
+                  {t("：")}
+                  {parent.text}
                 </>
               ) : (
-                "返信先は、この端末にありません"
+                t("返信先は、この端末にありません")
               )}
             </Txt>
           ) : null}
@@ -105,9 +108,9 @@ const Line = memo(function Line({ line, mine, showName, parent, canWrite, onRepl
             {clockTime(line.created_at)}
           </Txt>
           {canWrite ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="返信する" hitSlop={8} onPress={() => onReply(line)} className="py-[2px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("返信する")} hitSlop={8} onPress={() => onReply(line)} className="py-[2px]">
               <Txt tone="sub" className="text-[11px]">
-                返信
+                {t("返信")}
               </Txt>
             </Pressable>
           ) : null}
@@ -130,16 +133,16 @@ function Pending({ item, onRetry, onDrop }: { item: Outgoing; onRetry: () => voi
       {failed ? (
         <View className="max-w-[82%] items-end gap-[4px]">
           <Txt tone="hot" className="text-[11.5px]">
-            送れませんでした：{item.error}
+            {t("送れませんでした：{reason}", { reason: item.error ?? "" })}
           </Txt>
           <View className="flex-row gap-[8px]">
-            <Button size="sm" label="消す" onPress={onDrop} />
-            <Button size="sm" variant="primary" label="もう一度送る" onPress={onRetry} />
+            <Button size="sm" label={t("消す")} onPress={onDrop} />
+            <Button size="sm" variant="primary" label={t("もう一度送る")} onPress={onRetry} />
           </View>
         </View>
       ) : (
         <Txt tone="sub" className="text-[10.5px]">
-          送信中…
+          {t("送信中…")}
         </Txt>
       )}
     </View>
@@ -206,7 +209,7 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
   const onReply = useCallback((line: ChatLine) => setReply(line), []);
   const retryWelcome = async (pubkey: string) => {
     try {
-      toast((await retryMarmotWelcome(groupId, pubkey)) ? "招待を送り直しました" : "まだ届きませんでした", "ok");
+      toast((await retryMarmotWelcome(groupId, pubkey)) ? t("招待を送り直しました") : t("まだ届きませんでした"), "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     }
@@ -215,22 +218,22 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
   if (phase === "ready" && !group) {
     return (
       <ScreenFrame>
-        <Window title="グループがありません" onClose={goBack}>
-          <EmptyState title="このグループは、この端末にありません" body="抜けた・消した、またはほかの端末で参加したグループです" />
+        <Window title={t("グループがありません")} onClose={goBack}>
+          <EmptyState title={t("このグループは、この端末にありません")} body={t("抜けた・消した、またはほかの端末で参加したグループです")} />
         </Window>
       </ScreenFrame>
     );
   }
 
-  const title = group?.name ?? "読み込み中…";
+  const title = group?.name ?? t("読み込み中…");
   const openSettings = () => router.push({ pathname: "/marmot/settings", params: { id: groupId } });
   const banner =
     group?.status === "removed"
-      ? "このグループから外されました。これより後のひとことは読めません"
+      ? t("このグループから外されました。これより後のひとことは読めません")
       : group?.status === "disbanded"
-        ? "このグループは解散しました"
+        ? t("このグループは解散しました")
         : group && !group.supported
-          ? "古い形のグループなので、読み書きできません（作り直す必要があります）"
+          ? t("古い形のグループなので、読み書きできません（作り直す必要があります）")
           : null;
 
   return (
@@ -238,10 +241,10 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
           title={title}
-          status={group ? `${group.members.length} 人 · MLS で暗号化` : undefined}
+          status={group ? t("{n} 人 · MLS で暗号化", { n: group.members.length }) : undefined}
           onClose={goBack}
           right={
-            <Pressable accessibilityRole="button" accessibilityLabel="メンバーと設定" hitSlop={8} onPress={openSettings} className="h-[36px] w-[36px] items-center justify-center">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("メンバーと設定")} hitSlop={8} onPress={openSettings} className="h-[36px] w-[36px] items-center justify-center">
               <Icon name="users" size={20} tone="sub" />
             </Pressable>
           }
@@ -254,9 +257,9 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
           {group?.undelivered.map((pubkey) => (
             <View key={pubkey} className="flex-row items-center gap-[8px] border-b border-line bg-chip px-[14px] py-[8px]">
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                <Name pubkey={pubkey} /> に、招待がまだ届いていません
+                <Name pubkey={pubkey} /> {t("に、招待がまだ届いていません")}
               </Txt>
-              <Button size="sm" label="送り直す" onPress={() => void retryWelcome(pubkey)} />
+              <Button size="sm" label={t("送り直す")} onPress={() => void retryWelcome(pubkey)} />
             </View>
           ))}
           <FlatList
@@ -294,8 +297,8 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
               outgoing.length > 0 ? null : (
                 <View style={{ transform: [{ scaleY: -1 }] }}>
                   <EmptyState
-                    title={chat.loading ? "読み込んでいます…" : chat.error ? "読み込めませんでした" : "まだひとこともありません"}
-                    body={chat.loading ? undefined : (chat.error ?? "参加する前のひとことは読めません。最初のひとことをどうぞ")}
+                    title={chat.loading ? t("読み込んでいます…") : chat.error ? t("読み込めませんでした") : t("まだひとこともありません")}
+                    body={chat.loading ? undefined : (chat.error ?? t("参加する前のひとことは読めません。最初のひとことをどうぞ"))}
                   />
                 </View>
               )
@@ -306,9 +309,11 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
               {reply ? (
                 <View className="flex-row items-center gap-[8px] bg-soft px-[12px] py-[7px]">
                   <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-                    ↪ <Name pubkey={reply.pubkey} />：{reply.content}
+                    ↪ <Name pubkey={reply.pubkey} />
+                    {t("：")}
+                    {reply.content}
                   </Txt>
-                  <Button label="解除" size="sm" onPress={() => setReply(null)} />
+                  <Button label={t("解除")} size="sm" onPress={() => setReply(null)} />
                 </View>
               ) : null}
               <View className="flex-row items-end gap-[8px] px-[10px] py-[8px]">
@@ -317,16 +322,16 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
                   onChangeText={setText}
                   multiline
                   maxLength={MAX_TEXT}
-                  placeholder={`${title} に書く`}
+                  placeholder={t("{name} に書く", { name: title })}
                   placeholderTextColor={colors.sub}
-                  accessibilityLabel="グループに書く"
+                  accessibilityLabel={t("グループに書く")}
                   underlineColorAndroid="transparent"
                   className="max-h-[120px] min-h-[44px] flex-1 rounded-[21px] bg-chip px-[14px] py-[10px] text-[15px]"
                   style={{ color: colors.fg, outlineStyle: "none" } as object}
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="送る"
+                  accessibilityLabel={t("送る")}
                   disabled={!text.trim()}
                   onPress={send}
                   className="h-[44px] w-[44px] items-center justify-center rounded-full bg-accent"
@@ -350,8 +355,8 @@ export default function MarmotGroupScreen() {
   if (!id || !me) {
     return (
       <ScreenFrame>
-        <Window title="グループを開けません" onClose={goBack}>
-          <EmptyState title="グループを開けません" body={me ? "グループの番号が正しくありません" : "ログインすると使えます"} />
+        <Window title={t("グループを開けません")} onClose={goBack}>
+          <EmptyState title={t("グループを開けません")} body={me ? t("グループの番号が正しくありません") : t("ログインすると使えます")} />
         </Window>
       </ScreenFrame>
     );

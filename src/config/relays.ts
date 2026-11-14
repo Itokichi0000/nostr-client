@@ -58,6 +58,16 @@ export const JAPANESE_RELAYS = [
   "wss://nrelay-jp.c-stellar.net",
 ];
 
+/** 英語・グローバル・ほかの言葉のフィードで読む、世界の大きなリレー */
+export const GLOBAL_RELAYS = [
+  "wss://relay.damus.io",
+  "wss://nos.lol",
+  "wss://relay.primal.net",
+  "wss://relay.snort.social",
+  "wss://offchain.pub",
+  "wss://nostr.mom",
+];
+
 /**
  * 全文検索（NIP-50）に対応したリレー。search.nos.today は日本語の検索にも対応している。
  * 開発モードでは開発リレーから取り、本文に言葉を含むものだけを出す

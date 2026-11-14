@@ -14,6 +14,7 @@ import { decode } from "light-bolt11-decoder";
 
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
+import { t } from "@/i18n";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const REQ_KIND = 23194;
@@ -68,7 +69,7 @@ export class NwcError extends Error {
 /** 時間内に返事がなかった（払えたかどうかわからない） */
 export class NwcTimeoutError extends Error {
   constructor() {
-    super("ウォレットから返事がありません");
+    super(t("ウォレットから返事がありません"));
   }
 }
 
@@ -130,7 +131,7 @@ async function request(w: WalletInternals, method: string, params: Record<string
           if (!body || typeof body !== "object") return;
           if (typeof body.result_type === "string" && body.result_type !== method) return;
           if (body.error) {
-            const message = typeof body.error.message === "string" && body.error.message.trim() ? body.error.message.trim().slice(0, 200) : "ウォレットが断りました";
+            const message = typeof body.error.message === "string" && body.error.message.trim() ? body.error.message.trim().slice(0, 200) : t("ウォレットが断りました");
             finish(() => reject(new NwcError(message, typeof body.error?.code === "string" ? body.error.code : undefined)));
           } else finish(() => resolve(body as { result_type?: string; result?: unknown }));
         },
@@ -143,7 +144,7 @@ async function request(w: WalletInternals, method: string, params: Record<string
 /** 接続文字列からウォレットを作る（頼みはここの request で送る） */
 export function openNwcWallet(uri: string, timeout: number): NDKNWCWallet {
   const info = parseNwcUri(uri);
-  if (!info) throw new Error("接続文字列を読み取れませんでした。nostr+walletconnect:// から始まる、relay と secret の入ったものを貼り付けてください");
+  if (!info) throw new Error(t("接続文字列を読み取れませんでした。nostr+walletconnect:// から始まる、relay と secret の入ったものを貼り付けてください"));
   const w = new NDKNWCWallet(ndk, { pubkey: info.pubkey, relayUrls: info.relays, secret: info.secret, timeout });
   const inner = w as unknown as WalletInternals;
   inner.req = (method, params) => request(inner, method, params);

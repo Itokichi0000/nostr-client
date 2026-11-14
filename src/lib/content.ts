@@ -2,6 +2,7 @@
 import { nip19 } from "@nostr-dev-kit/ndk";
 
 import { isMediaUrl } from "./mediaUrl";
+import { t } from "@/i18n";
 
 /** x：中身の sha256（Blossom のハッシュ）。fallback：読めなかったときに試す予備の URL（NIP-92） */
 export type ImageMeta = { width?: number; height?: number; blurhash?: string; alt?: string; mime?: string; x?: string; fallback?: string[] };
@@ -376,9 +377,9 @@ export function addressKind(naddr: string): number | undefined {
 /** 一覧・返信先に出すひとこと用に、nostr: の参照を読める言葉にする（「nostr:nevent1…」の長い文字列を出さない） */
 export function readableRefs(text: string): string {
   return text
-    .replace(/(?:nostr:)?(?:note1|nevent1)[02-9ac-hj-np-z]{20,}/gi, "［投稿］")
-    .replace(/(?:nostr:)?naddr1[02-9ac-hj-np-z]{20,}/gi, "［記事］")
-    .replace(/(?:nostr:)?(?:npub1|nprofile1)[02-9ac-hj-np-z]{20,}/gi, "［プロフィール］")
+    .replace(/(?:nostr:)?(?:note1|nevent1)[02-9ac-hj-np-z]{20,}/gi, t("［投稿］"))
+    .replace(/(?:nostr:)?naddr1[02-9ac-hj-np-z]{20,}/gi, t("［記事］"))
+    .replace(/(?:nostr:)?(?:npub1|nprofile1)[02-9ac-hj-np-z]{20,}/gi, t("［プロフィール］"))
     .replace(/\s+/g, " ")
     .trim();
 }

@@ -3,16 +3,19 @@
 // 呼ぶ側を書き換えずに済むよう、知らせ（toast）・空の画面（EmptyState）・読み込み・エラーの画面・ボタン（Button）の中で通している
 import { useCallback } from "react";
 
+import { getLang, t } from "@/i18n";
+
 import { usePrefs } from "./prefs";
 import { TONE_TABLE, TONE_TEMPLATES } from "./toneTable";
 
 export type AppTone = "normal" | "kansai" | "bushi" | "gyaru";
 
+// 名前は出すところで t(label) する。例の文（sample）は日本語の口調の見本なので、英語では出さない
 export const APP_TONES: { id: AppTone; label: string; sample: string }[] = [
-  { id: "normal", label: "ふつう", sample: "送りました" },
-  { id: "kansai", label: "関西弁", sample: "送ったで！" },
-  { id: "bushi", label: "武士", sample: "しかと届けたり" },
-  { id: "gyaru", label: "ギャル", sample: "送っといたよ〜✌️" },
+  { id: "normal", label: "ふつう", sample: "送りました" }, // i18n-ignore
+  { id: "kansai", label: "関西弁", sample: "送ったで！" }, // i18n-ignore
+  { id: "bushi", label: "武士", sample: "しかと届けたり" }, // i18n-ignore
+  { id: "gyaru", label: "ギャル", sample: "送っといたよ〜✌️" }, // i18n-ignore
 ];
 
 export const isAppTone = (v: unknown): v is AppTone => APP_TONES.some((t) => t.id === v);
@@ -21,6 +24,8 @@ const INDEX: Record<Exclude<AppTone, "normal">, 0 | 1 | 2> = { kansai: 0, bushi:
 
 /** その口調の文。表にない文はそのまま */
 export function sayIn(tone: AppTone, text: string): string {
+  // 英語のときは口調を使わず、訳を返す（口調は日本語だけ）
+  if (getLang() === "en") return t(text);
   if (tone === "normal" || !text) return text;
   const i = INDEX[tone];
   if (i === undefined) return text;

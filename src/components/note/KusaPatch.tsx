@@ -9,6 +9,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 import { kusaStage, type KusaStage } from "@/lib/comedy";
 import { formatNumber } from "@/lib/format";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** 草の色（アクセントの色を変えても変えない。絵の色） */
 const GRASS_DARK = "#3c9a3f";
@@ -61,7 +62,7 @@ export const KusaPatch = memo(function KusaPatch({ id, n, fresh }: { id: string;
     <View
       className="flex-row flex-wrap items-end gap-x-[6px]"
       accessibilityRole="text"
-      accessibilityLabel={`${stage.word}が生えています（草 ${n}件）`}
+      accessibilityLabel={t("{word}が生えています（草 {n}件）", { word: t(stage.word), n })}
     >
       <Grow play={fresh}>
         <Svg width={art.w} height={art.h} viewBox={`0 0 ${art.w} ${art.h}`} pointerEvents="none">

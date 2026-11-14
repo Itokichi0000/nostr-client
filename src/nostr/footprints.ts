@@ -14,6 +14,7 @@ import { NDKBiometricKeySigner } from "./biometricSigner";
 import { sendFootprint } from "./dm/store";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
+import { t } from "@/i18n";
 
 /** 足あとの中身の kind（NIP にない。通知サーバーの server/src/format.js と同じ値） */
 export const FOOTPRINT_KIND = 2771;
@@ -173,7 +174,7 @@ export function leaveFootprint(target: string): void {
     content: "",
     tags: [
       ["p", target],
-      ["alt", "Noroshi の足あと（プロフィールを見ました）"],
+      ["alt", t("Noroshi の足あと（プロフィールを見ました）")],
     ],
   });
   const wrapTags = [

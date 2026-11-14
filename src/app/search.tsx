@@ -30,6 +30,7 @@ import { verified } from "@/nostr/sigQueue";
 import { ndk } from "@/nostr/ndk";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useSearchRelayUrls } from "@/nostr/searchRelays";
+import { t, useLang } from "@/i18n";
 
 type Direct =
   | { type: "user"; pubkey: string }
@@ -99,7 +100,7 @@ function PersonRow({ entry }: { entry: DirectoryEntry }) {
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`${entry.name} のプロフィール`}
+      accessibilityLabel={t("{name} のプロフィール", { name: entry.name })}
       onPress={() => router.push(`/user/${entry.pubkey}`)}
       className="flex-row items-center gap-[10px] px-[12px] py-[8px]"
     >
@@ -130,8 +131,8 @@ function RecentPerson({ pubkey }: { pubkey: string }) {
   return (
     <Squish
       accessibilityRole="button"
-      accessibilityLabel={`最近見た人：${name}`}
-      accessibilityHint="長押しで一覧から外す"
+      accessibilityLabel={t("最近見た人：{name}", { name })}
+      accessibilityHint={t("長押しで一覧から外す")}
       onPress={() => router.push(`/user/${pubkey}`)}
       onLongPress={() => forgetProfileView(pubkey)}
       delayLongPress={500}
@@ -215,8 +216,9 @@ export default function SearchScreen() {
     return () => sub.stop();
   }, [textQuery, devMode, searchRelays]);
 
-  /** ホームのフィードを切り替えて戻る（フォローがまだない人の入り口） */
-  const showFeed = (id: "japanese" | "trend") => {
+  const lang = useLang();
+  /** ホームのフィードを切り替えて戻る（フォローがまだない人の入り口。英語の画面では English のフィード） */
+  const showFeed = (id: "japanese" | "english" | "trend") => {
     usePrefs.getState().setLastFeed(id);
     goBack();
   };
@@ -226,7 +228,7 @@ export default function SearchScreen() {
     const pubkey = await resolvePubkey(address).catch(() => null);
     setNip05Busy(false);
     if (pubkey) router.push(`/user/${pubkey}`);
-    else toast(`${address} の持ち主を確かめられませんでした`, "error");
+    else toast(t("{address} の持ち主を確かめられませんでした", { address }), "error");
   };
 
   /** 秘密鍵が入っていたら、わけを出して欄を空にする（検索リレーにも、最近の検索にも残さない） */
@@ -277,17 +279,17 @@ export default function SearchScreen() {
   const directLabel = (d: Direct): { icon: IconName; label: string; hint?: string } => {
     switch (d.type) {
       case "user":
-        return { icon: "user", label: "ユーザーを開く", hint: shortNpub(d.pubkey) };
+        return { icon: "user", label: t("ユーザーを開く"), hint: shortNpub(d.pubkey) };
       case "note":
-        return { icon: "quote", label: "投稿を開く", hint: d.id.slice(0, 16) };
+        return { icon: "quote", label: t("投稿を開く"), hint: d.id.slice(0, 16) };
       case "naddr":
         return addressKind(d.naddr) === NDKKind.Article
-          ? { icon: "article", label: "記事を開く" }
-          : { icon: "external", label: "njump.me で開く" };
+          ? { icon: "article", label: t("記事を開く") }
+          : { icon: "external", label: t("njump.me で開く") };
       case "nip05":
-        return { icon: "at", label: nip05Busy ? "調べています…" : `${d.address} を開く`, hint: "NIP-05" };
+        return { icon: "at", label: nip05Busy ? t("調べています…") : t("{address} を開く", { address: d.address }), hint: "NIP-05" };
       case "tag":
-        return { icon: "hash", label: `#${d.tag} の投稿`, hint: "ハッシュタグ" };
+        return { icon: "hash", label: t("#{tag} の投稿", { tag: d.tag }), hint: t("ハッシュタグ") };
     }
   };
 
@@ -305,7 +307,7 @@ export default function SearchScreen() {
       {people.length > 0 ? (
         // 見つかった人の並びが出てきたときに 1 回だけ、ふわっと（打つたびには動かさない）
         <Enter playKey="people" kind="fade">
-          <SectionLabel>{"人"}</SectionLabel>
+          <SectionLabel>{t("人")}</SectionLabel>
           {people.map((p) => (
             <PersonRow key={p.pubkey} entry={p} />
           ))}
@@ -315,7 +317,7 @@ export default function SearchScreen() {
       {secret ? (
         <View className="px-[12px] py-[10px]">
           <Txt tone="hot" className="text-[12.5px] leading-[19px]" accessibilityLiveRegion="polite">
-            秘密鍵（nsec1…・ncryptsec1…）が入っています。検索には使いません。消してください（さがせるのは npub1… のほうです）
+            {t("秘密鍵（nsec1…・ncryptsec1…）が入っています。検索には使いません。消してください（さがせるのは npub1… のほうです）")}
           </Txt>
         </View>
       ) : null}
@@ -323,18 +325,18 @@ export default function SearchScreen() {
         <>
           <ActionRow
             icon="search"
-            label={author ? `${authorName} の投稿から「${input.trim()}」を探す` : `「${input.trim()}」を含む投稿を探す`}
-            hint={devMode ? "開発リレー" : "NIP-50 検索リレー"}
+            label={author ? t("{name} の投稿から「{q}」を探す", { name: authorName, q: input.trim() }) : t("「{q}」を含む投稿を探す", { q: input.trim() })}
+            hint={devMode ? t("開発リレー") : t("NIP-50 検索リレー")}
             onPress={() => searchText(input)}
           />
           <DashedLine />
         </>
       ) : null}
-      {textQuery ? <SectionLabel>{author ? `${authorName} の「${textQuery}」を含む投稿` : `「${textQuery}」を含む投稿`}</SectionLabel> : null}
+      {textQuery ? <SectionLabel>{author ? t("{name} の「{q}」を含む投稿", { name: authorName, q: textQuery }) : t("「{q}」を含む投稿", { q: textQuery })}</SectionLabel> : null}
       {!input.trim() && recentPeople.length > 0 ? (
         <View className="pt-[8px]">
           <Txt tone="sub" className="px-[12px] pb-[6px] text-[12px] font-bold" accessibilityRole="header">
-            最近見た人
+            {t("最近見た人")}
           </Txt>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 8 }}>
             {recentPeople.map((p) => (
@@ -348,11 +350,11 @@ export default function SearchScreen() {
         <View className="pb-[4px] pt-[8px]">
           <View className="flex-row items-center px-[12px] pb-[2px]">
             <Txt tone="sub" className="flex-1 text-[12px] font-bold" accessibilityRole="header">
-              最近の検索
+              {t("最近の検索")}
             </Txt>
-            <Pressable accessibilityRole="button" accessibilityLabel="最近の検索をすべて消す" onPress={clearSearchHistory} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("最近の検索をすべて消す")} onPress={clearSearchHistory} hitSlop={8}>
               <Txt tone="accent" className="text-[12px] font-bold">
-                すべて消す
+                {t("すべて消す")}
               </Txt>
             </Pressable>
           </View>
@@ -360,7 +362,7 @@ export default function SearchScreen() {
             <View key={h} className="flex-row items-center">
               <RowPress
                 accessibilityRole="button"
-                accessibilityLabel={`「${h}」をもう一度さがす`}
+                accessibilityLabel={t("「{q}」をもう一度さがす", { q: h })}
                 onPress={() => reuse(h)}
                 className="flex-1 flex-row items-center gap-[10px] px-[12px] py-[9px]"
               >
@@ -371,7 +373,7 @@ export default function SearchScreen() {
               </RowPress>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`「${h}」を最近の検索から消す`}
+                accessibilityLabel={t("「{q}」を最近の検索から消す", { q: h })}
                 onPress={() => forgetSearch(h)}
                 hitSlop={6}
                 className="h-[36px] w-[40px] items-center justify-center"
@@ -386,18 +388,22 @@ export default function SearchScreen() {
       {!input.trim() ? (
         <View className="gap-[10px] p-[12px]">
           <Txt tone="sub" className="text-[12px] leading-[20px]">
-            名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。
+            {t("名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。")}
           </Txt>
           {follows.size === 0 ? (
             // まだ誰もフォローしていない人の入り口：探す前に、日本語の投稿やトレンドを眺めて人を見つけられる
             <View className="gap-[6px] rounded-[14px] bg-chip p-[12px]">
-              <Txt className="text-[13px] font-bold">まずは眺めてみる</Txt>
+              <Txt className="text-[13px] font-bold">{t("まずは眺めてみる")}</Txt>
               <Txt tone="sub" className="text-[12px] leading-[18px]">
-                気になる人が見つかったら、プロフィールからフォローできます
+                {t("気になる人が見つかったら、プロフィールからフォローできます")}
               </Txt>
               <View className="flex-row flex-wrap gap-[6px] pt-[2px]">
-                <Button icon="globe" label="日本語フィードを見る" size="sm" variant="accent" onPress={() => showFeed("japanese")} />
-                <Button icon="trending" label="トレンドを見る" size="sm" variant="accent" onPress={() => showFeed("trend")} />
+                {lang === "en" ? (
+                  <Button icon="globe" label={t("英語のフィードを見る")} size="sm" variant="accent" onPress={() => showFeed("english")} />
+                ) : (
+                  <Button icon="globe" label={t("日本語フィードを見る")} size="sm" variant="accent" onPress={() => showFeed("japanese")} />
+                )}
+                <Button icon="trending" label={t("トレンドを見る")} size="sm" variant="accent" onPress={() => showFeed("trend")} />
               </View>
             </View>
           ) : null}
@@ -408,15 +414,15 @@ export default function SearchScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="さがす" onClose={goBack}>
+      <Window title={t("さがす")} onClose={goBack}>
         <View className="gap-[8px] p-[10px]">
           {author ? (
             <View className="flex-row items-center gap-[8px] self-start rounded-full bg-soft py-[4px] pl-[4px] pr-[6px]">
               <Avatar pubkey={author} size={22} />
               <Txt tone="accent" className="max-w-[220px] text-[12.5px] font-bold" numberOfLines={1}>
-                {authorName} の投稿の中
+                {t("{name} の投稿の中", { name: authorName })}
               </Txt>
-              <Pressable accessibilityRole="button" accessibilityLabel="人を限らずにさがす" onPress={() => setAuthor("")} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("人を限らずにさがす")} onPress={() => setAuthor("")} hitSlop={8}>
                 <Icon name="close" size={14} tone="accent" />
               </Pressable>
             </View>
@@ -424,8 +430,8 @@ export default function SearchScreen() {
           <TextField
             value={input}
             onChangeText={setInput}
-            placeholder={author ? "この人の投稿の中の言葉" : "言葉・名前・npub・#タグ"}
-            accessibilityLabel="検索する言葉"
+            placeholder={author ? t("この人の投稿の中の言葉") : t("言葉・名前・npub・#タグ")}
+            accessibilityLabel={t("検索する言葉")}
             maxFontSizeMultiplier={1.3}
             returnKeyType="search"
             onSubmitEditing={() => {
@@ -445,7 +451,7 @@ export default function SearchScreen() {
             feed={notes}
             header={header}
             only={devMode ? (e) => e.content.toLowerCase().includes(textQuery.toLowerCase()) : undefined}
-            emptyText="見つかりませんでした"
+            emptyText={t("見つかりませんでした")}
           />
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">

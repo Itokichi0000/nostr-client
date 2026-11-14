@@ -9,6 +9,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { isPrompting } from "@/nostr/keyUnlock";
 import { kv } from "./kv";
 import { authenticate, lockSupport, probeWhenUnsupported, setupLock, teardownLock, unavailableNow, type LockReason } from "./privacyAuth";
+import { t } from "@/i18n";
 
 export type LockMode = "off" | "app" | "dm";
 
@@ -16,11 +17,12 @@ export type LockMode = "off" | "app" | "dm";
 export const inWords = (name: string) => (/^[A-Za-z]/.test(name) ? ` ${name} ` : name);
 
 /** 裏にいてもロックしない時間の選択肢（秒） */
+// 名前は出すところで t(label) する
 export const LOCK_AFTER: { sec: number; label: string }[] = [
-  { sec: 0, label: "すぐ" },
-  { sec: 60, label: "1 分" },
-  { sec: 300, label: "5 分" },
-  { sec: 900, label: "15 分" },
+  { sec: 0, label: "すぐ" }, // i18n-ignore
+  { sec: 60, label: "1 分" }, // i18n-ignore
+  { sec: 300, label: "5 分" }, // i18n-ignore
+  { sec: 900, label: "15 分" }, // i18n-ignore
 ];
 
 type Prefs = { mode: LockMode; afterSec: number };
@@ -75,14 +77,14 @@ export async function unlockPrivacy(reason: LockReason): Promise<boolean> {
       useLockRuntime.setState({ authing: false, locked: false, covered: false, failed: null });
       return true;
     }
-    useLockRuntime.setState({ authing: false, failed: unavailableNow ?? support.reason });
+    useLockRuntime.setState({ authing: false, failed: unavailableNow ? t(unavailableNow) : support.reason });
     return false;
   }
   const ok = await authenticate(reason);
   useLockRuntime.setState(
     ok
       ? { authing: false, locked: false, covered: false, failed: null }
-      : { authing: false, failed: `${inWords(support.name)}で確かめられませんでした。もう一度お試しください`.trim() },
+      : { authing: false, failed: t("{name}で確かめられませんでした。もう一度お試しください", { name: inWords(support.name) }).trim() },
   );
   return ok;
 }
@@ -99,13 +101,13 @@ export async function changeLock(next: Partial<Prefs>): Promise<string | null> {
   const support = await lockSupport();
   if (cur.mode === "off") {
     if (!support.ok) return support.reason;
-    if (!(await setupLock())) return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
+    if (!(await setupLock())) return t("{name}で確かめられなかったので、変えませんでした", { name: inWords(support.name) }).trim();
   } else if (!support.ok) {
     // 確かめずには変えない（Face ID の失敗が続いて止まっているときに、ほかの人が切れないように。Mac のふたを閉じているときも）。
     // iPhone・Android で Face ID・パスコードを切った端末（置いた項目が消える）は、切るのに端末のパスコードが要ったので変えてよい
-    if ((await probeWhenUnsupported("setup")) === "failed") return unavailableNow ?? support.reason;
+    if ((await probeWhenUnsupported("setup")) === "failed") return unavailableNow ? t(unavailableNow) : support.reason;
   } else if (!(await authenticate("setup"))) {
-    return `${inWords(support.name)}で確かめられなかったので、変えませんでした`.trim();
+    return t("{name}で確かめられなかったので、変えませんでした", { name: inWords(support.name) }).trim();
   }
   usePrivacyLock.setState(want);
   // いま確かめたばかりなので、すぐには聞き直さない

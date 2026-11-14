@@ -15,6 +15,7 @@ import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { generateKey, publishStarterEvents, showStarterProfile, type NewKey } from "@/nostr/newAccount";
 import { SeedWordsBackup } from "./SeedWords";
+import { t } from "@/i18n";
 
 const isWeb = Platform.OS === "web";
 /** 鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ。Mac 版はキーチェーンで守る） */
@@ -59,38 +60,38 @@ export function PasswordFields({
 }) {
   return (
     <View className="gap-[8px]">
-      <Check checked={keep} onChange={setKeep} label="このブラウザに保存する（パスワードで暗号化。開き直したときにパスワードを聞きます）" />
+      <Check checked={keep} onChange={setKeep} label={t("このブラウザに保存する（パスワードで暗号化。開き直したときにパスワードを聞きます）")} />
       {keep ? (
         <>
           <TextField
             value={password}
             onChangeText={setPassword}
-            placeholder={`パスワード（${MIN_PASSWORD} 文字以上）`}
-            accessibilityLabel="鍵を暗号化するパスワード"
+            placeholder={t("パスワード（{n} 文字以上）", { n: MIN_PASSWORD })}
+            accessibilityLabel={t("鍵を暗号化するパスワード")}
             secureTextEntry
             textContentType="newPassword"
           />
           <TextField
             value={confirm}
             onChangeText={setConfirm}
-            placeholder="もう一度"
-            accessibilityLabel="パスワードをもう一度"
+            placeholder={t("もう一度")}
+            accessibilityLabel={t("パスワードをもう一度")}
             secureTextEntry
             textContentType="newPassword"
           />
           {password && password.length < MIN_PASSWORD ? (
             <Txt tone="hot" className="text-[12px]">
-              {MIN_PASSWORD} 文字以上にしてください
+              {t("{n} 文字以上にしてください", { n: MIN_PASSWORD })}
             </Txt>
           ) : confirm && confirm !== password ? (
             <Txt tone="hot" className="text-[12px]">
-              パスワードが合っていません
+              {t("パスワードが合っていません")}
             </Txt>
           ) : null}
         </>
       ) : (
         <Txt tone="sub" className="text-[12px] leading-[18px]">
-          保存しないと、再読み込みしたときに読み取り専用に戻ります（控えた nsec でまたログインできます）。
+          {t("保存しないと、再読み込みしたときに読み取り専用に戻ります（控えた nsec でまたログインできます）。")}
         </Txt>
       )}
     </View>
@@ -143,12 +144,12 @@ export function CreateAccount({
   const copyNsec = async () => {
     if (!key) return;
     await copySecret(key.nsec);
-    toast(`nsec をコピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`);
+    toast(t("nsec をコピーしました。{n} 秒たつとクリップボードから消します", { n: SECRET_CLEAR_SEC }));
   };
 
   const makeKey = () => {
     if (!name.trim()) {
-      setProblem("名前を入れてください（あとで変えられます）");
+      setProblem(t("名前を入れてください（あとで変えられます）"));
       return;
     }
     setProblem(null);
@@ -163,26 +164,26 @@ export function CreateAccount({
   const start = () => {
     if (!key || busy) return;
     // 押せないボタンにすると、なぜ進まないのかがわからない。押したら足りないものを知らせる
-    if (!saved) return setProblem("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください");
-    if (withPassword && keep && password.length < MIN_PASSWORD) return setProblem(`パスワードは ${MIN_PASSWORD} 文字以上にしてください`);
-    if (withPassword && keep && password !== confirm) return setProblem("2 つのパスワードが合っていません");
+    if (!saved) return setProblem(t("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください"));
+    if (withPassword && keep && password.length < MIN_PASSWORD) return setProblem(t("パスワードは {n} 文字以上にしてください", { n: MIN_PASSWORD }));
+    if (withPassword && keep && password !== confirm) return setProblem(t("2 つのパスワードが合っていません"));
     setProblem(null);
     const nsec = key.nsec;
     const profile = { name, about };
     return run(async () => {
       try {
-        setStatus(withPassword && keep ? "鍵をパスワードで暗号化しています…" : withPassword ? "準備しています…" : "キーチェーンに保存しています…");
+        setStatus(withPassword && keep ? t("鍵をパスワードで暗号化しています…") : withPassword ? t("準備しています…") : t("キーチェーンに保存しています…"));
         // 暗号化は数秒かかり、そのあいだ画面が止まるので、先に今の様子を描いてから始める
         await new Promise((r) => setTimeout(r, 60));
         const signer = await NDKBiometricKeySigner.save(nsec, ndk, { password: withPassword && keep ? password : undefined });
-        setStatus("ログインしています…");
+        setStatus(t("ログインしています…"));
         // プロフィールは先に手元に入れ、リレーへは裏で送る（リレーが遅くても待たせない）
         showStarterProfile(signer.pubkey, profile);
         await onCreated(signer);
         publishStarterEvents(nsec, profile).catch(() =>
-          toast("プロフィールをリレーに届けられませんでした。マイページの「編集」から保存し直してください", "error"),
+          toast(t("プロフィールをリレーに届けられませんでした。マイページの「編集」から保存し直してください"), "error"),
         );
-        toast("アカウントを作りました。ようこそ！");
+        toast(t("アカウントを作りました。ようこそ！"));
       } catch (e) {
         setStatus(null);
         setProblem(e instanceof Error ? e.message : String(e));
@@ -194,10 +195,10 @@ export function CreateAccount({
   if (!key) {
     return (
       <View className="gap-[8px]">
-        <TextField value={name} onChangeText={setName} placeholder="名前（あとで変えられます）" accessibilityLabel="名前" maxLength={60} />
-        <TextField value={about} onChangeText={setAbout} placeholder="ひとこと（なくてもよい）" accessibilityLabel="自己紹介" maxLength={200} />
+        <TextField value={name} onChangeText={setName} placeholder={t("名前（あとで変えられます）")} accessibilityLabel={t("名前")} maxLength={60} />
+        <TextField value={about} onChangeText={setAbout} placeholder={t("ひとこと（なくてもよい）")} accessibilityLabel={t("自己紹介")} maxLength={200} />
         <View className="flex-row">
-          <Button label={making ? "作っています…" : "鍵を作る"} icon="key" variant="primary" disabled={busy || making} onPress={makeKey} />
+          <Button label={making ? t("作っています…") : t("鍵を作る")} icon="key" variant="primary" disabled={busy || making} onPress={makeKey} />
         </View>
         <Problem text={problem} />
       </View>
@@ -207,7 +208,7 @@ export function CreateAccount({
   return (
     <View className="gap-[10px]">
       <View className="gap-[4px]">
-        <Txt className="text-[12px] font-bold">公開鍵（npub）— 人に教えてよいもの</Txt>
+        <Txt className="text-[12px] font-bold">{t("公開鍵（npub）— 人に教えてよいもの")}</Txt>
         <Txt tone="sub" className="text-[12px]" selectable numberOfLines={2} ellipsizeMode="middle">
           {key.npub}
         </Txt>
@@ -216,35 +217,35 @@ export function CreateAccount({
         <View className="flex-row items-center gap-[6px]">
           <Icon name="lock" size={15} tone="hot" />
           <Txt tone="hot" className="text-[12px] font-bold">
-            秘密鍵（nsec）— 誰にも見せない
+            {t("秘密鍵（nsec）— 誰にも見せない")}
           </Txt>
         </View>
-        <Txt className="text-[12px]" selectable={shown} numberOfLines={shown ? 3 : 1} accessibilityLabel={shown ? "秘密鍵（表示中。読み上げません）" : "秘密鍵（隠しています）"}>
+        <Txt className="text-[12px]" selectable={shown} numberOfLines={shown ? 3 : 1} accessibilityLabel={shown ? t("秘密鍵（表示中。読み上げません）") : t("秘密鍵（隠しています）")}>
           {shown ? key.nsec : "nsec1••••••••••••••••••••••••••••••••"}
         </Txt>
         <View className="flex-row flex-wrap gap-[6px]">
-          <Button size="sm" icon={shown ? "eye-off" : "eye"} label={shown ? "隠す" : "表示"} onPress={() => setShown(!shown)} />
-          <Button size="sm" icon="copy" label="コピー" onPress={copyNsec} />
+          <Button size="sm" icon={shown ? "eye-off" : "eye"} label={shown ? t("隠す") : t("表示")} onPress={() => setShown(!shown)} />
+          <Button size="sm" icon="copy" label={t("コピー")} onPress={copyNsec} />
         </View>
         <Txt tone="sub" className="text-[12px] leading-[18px]">
-          これがこのアカウントの「合い言葉」です。なくすと二度とログインできず、誰にも戻せません。パスワード管理アプリなどに控えてください。
+          {t("これがこのアカウントの「合い言葉」です。なくすと二度とログインできず、誰にも戻せません。パスワード管理アプリなどに控えてください。")}
           {isDesktop()
-            ? "この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。"
+            ? t("この Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確かめます。")
             : isWeb
               ? ""
               : isAndroid
-                ? "この端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確かめます。"
-                : "この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。"}
+                ? t("この端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確かめます。")
+                : t("この iPhone では Keychain に保存し、署名のたびに Face ID で確かめます。")}
         </Txt>
       </View>
       {key.words ? <SeedWordsBackup words={key.words} /> : null}
       {withPassword ? (
         <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
       ) : null}
-      <Check checked={saved} onChange={setSaved} label="nsec を安全な場所に控えました" />
+      <Check checked={saved} onChange={setSaved} label={t("nsec を安全な場所に控えました")} />
       <View className="flex-row flex-wrap gap-[6px]">
-        <Button label={busy ? "作っています…" : "このアカウントで始める"} variant="primary" disabled={busy} onPress={start} />
-        <Button label="作り直す" disabled={busy} onPress={reset} />
+        <Button label={busy ? t("作っています…") : t("このアカウントで始める")} variant="primary" disabled={busy} onPress={start} />
+        <Button label={t("作り直す")} disabled={busy} onPress={reset} />
       </View>
       {status && busy ? (
         <Txt tone="sub" className="text-[12px]" accessibilityLiveRegion="polite">

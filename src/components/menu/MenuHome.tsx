@@ -14,6 +14,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { MOTION, Squish } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { Txt } from "@/components/Txt";
+import { t, useLang } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { openHelp } from "@/lib/help";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
@@ -34,11 +35,12 @@ function Tile({ item, locked, count, order }: { item: MenuItem; locked: boolean;
 
 function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; count: number }) {
   const { colors } = useTheme();
+  const english = useLang() === "en";
   return (
     <Squish
       accessibilityRole="button"
-      accessibilityLabel={count > 0 ? `${item.label}（新しく ${count} 人）` : item.label}
-      accessibilityHint={locked ? "署名方式でログインすると使えます" : item.desc}
+      accessibilityLabel={count > 0 ? t("{label}（新しく {n} 人）", { label: t(item.label), n: count }) : t(item.label)}
+      accessibilityHint={locked ? t("署名方式でログインすると使えます") : t(item.desc)}
       onPress={() => {
         if (locked) return explainReadonly();
         feedback.tap();
@@ -77,10 +79,10 @@ function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; 
       </View>
       <View className="w-full items-center">
         <Txt className="text-center text-[12.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.25}>
-          {item.short ?? item.label}
+          {english && item.shortEn ? item.shortEn : t(item.short ?? item.label)}
         </Txt>
         <Txt tone="sub" className="text-center text-[10px] leading-[13px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
-          {item.tag}
+          {t(item.tag)}
         </Txt>
       </View>
     </Squish>
@@ -93,7 +95,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <View className="mx-[12px] gap-[8px]">
       <Txt round tone="sub" className="px-[8px] text-[14px]" accessibilityRole="header">
-        {title}
+        {t(title)}
       </Txt>
       <View
         className="flex-row flex-wrap px-[6px] pb-[4px] pt-[12px]"
@@ -156,13 +158,13 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
         );
       })}
       <View className="mx-[16px] flex-row flex-wrap justify-center gap-[8px]">
-        <Pill icon="article" label="使い方" onPress={openHelp} hint="Noroshi の使い方と、よくある質問" />
-        <Pill icon="shield" label="安全（スパム対策）" onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })} hint="知らない人・スパムを止める、籠城モード" />
-        <Pill icon="sliders" label="ホームの並び" onPress={() => router.push("/home-feeds")} hint="ホームの上に出すフィードを選ぶ" />
-        <Pill icon="switch" label="アカウントの切り替え" onPress={openAccounts} hint="別のアカウントを足して、切り替えて使えます" />
+        <Pill icon="article" label={t("使い方")} onPress={openHelp} hint={t("Noroshi の使い方と、よくある質問")} />
+        <Pill icon="shield" label={t("安全（スパム対策）")} onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })} hint={t("知らない人・スパムを止める、籠城モード")} />
+        <Pill icon="sliders" label={t("ホームの並び")} onPress={() => router.push("/home-feeds")} hint={t("ホームの上に出すフィードを選ぶ")} />
+        <Pill icon="switch" label={t("アカウントの切り替え")} onPress={openAccounts} hint={t("別のアカウントを足して、切り替えて使えます")} />
       </View>
       <Txt tone="sub" className="px-[20px] text-center text-[11px] leading-[17px]">
-        Noroshi — 丘から丘へ合図を運ぶ狼煙のように、リレーが投稿を運ぶ Nostr クライアント
+        {t("Noroshi — 丘から丘へ合図を運ぶ狼煙のように、リレーが投稿を運ぶ Nostr クライアント")}
       </Txt>
     </ScrollView>
   );

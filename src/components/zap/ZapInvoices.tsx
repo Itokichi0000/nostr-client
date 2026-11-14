@@ -15,20 +15,21 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber } from "@/lib/format";
 import { openLightningInvoice } from "@/lib/openUrl";
 import type { ZapInvoice } from "@/nostr/wallet";
+import { t } from "@/i18n";
 
 /** 請求書をウォレットのアプリに渡す。開けなければ、コピー・QR コードで払ってもらう */
 export async function payInWalletApp(pr: string) {
   feedback.press();
-  if (!(await openLightningInvoice(pr))) toast("ウォレットのアプリを開けませんでした。請求書をコピーするか、QR コードを読んでください", "error");
+  if (!(await openLightningInvoice(pr))) toast(t("ウォレットのアプリを開けませんでした。請求書をコピーするか、QR コードを読んでください"), "error");
 }
 
 export async function copyInvoice(pr: string) {
   feedback.tap();
   try {
     await Clipboard.setStringAsync(pr);
-    toast("請求書をコピーしました");
+    toast(t("請求書をコピーしました"));
   } catch {
-    toast("コピーできませんでした", "error");
+    toast(t("コピーできませんでした"), "error");
   }
 }
 
@@ -55,22 +56,22 @@ function InvoiceCard({ invoice, paid, late, many }: { invoice: ZapInvoice; paid:
           <View className="flex-row items-center gap-[8px]">
             <Icon name="check" size={18} tone="accent" weight={3} />
             <Txt tone="accent" className="text-[14px] font-bold">
-              送りました
+              {t("送りました")}
             </Txt>
           </View>
         </Enter>
       ) : (
         <>
-          <View className="items-center" accessible accessibilityLabel={`請求書の QR コード（${formatNumber(invoice.sats)} sats）`}>
+          <View className="items-center" accessible accessibilityLabel={t("請求書の QR コード（{n} sats）", { n: formatNumber(invoice.sats) })}>
             {/* ウォレットのアプリ・カメラが読める形（lightning:＋請求書） */}
             <QrCode value={`lightning:${invoice.pr.toLowerCase()}`} size={many ? 168 : 216} />
           </View>
           <View className="flex-row flex-wrap justify-center gap-[8px]">
-            <Button icon="zap" variant="primary" label="ウォレットのアプリで払う" onPress={() => void payInWalletApp(invoice.pr)} />
-            <Button icon="copy" label="請求書をコピー" onPress={() => void copyInvoice(invoice.pr)} />
+            <Button icon="zap" variant="primary" label={t("ウォレットのアプリで払う")} onPress={() => void payInWalletApp(invoice.pr)} />
+            <Button icon="copy" label={t("請求書をコピー")} onPress={() => void copyInvoice(invoice.pr)} />
           </View>
           <Txt tone={late ? "hot" : "sub"} className="text-center text-[12px] leading-[18px]">
-            {late ? "払えたかわかりません。ウォレットのアプリの履歴を確かめてください（届いたらここに出ます）" : "払われるのを待っています…"}
+            {late ? t("払えたかわかりません。ウォレットのアプリの履歴を確かめてください（届いたらここに出ます）") : t("払われるのを待っています…")}
           </Txt>
         </>
       )}
@@ -100,11 +101,15 @@ export function ZapInvoices({
   return (
     <View className="gap-[10px] px-[16px] py-[12px]">
       <Txt round className="text-center text-[16px]">
-        {done ? `⚡ ${formatNumber(total)} sats を送りました` : many ? `${invoices.length} 人に分けて払います（合わせて ${formatNumber(total)} sats）` : `${formatNumber(total)} sats の請求書`}
+        {done
+          ? t("⚡ {n} sats を送りました", { n: formatNumber(total) })
+          : many
+            ? t("{people} 人に分けて払います（合わせて {n} sats）", { people: invoices.length, n: formatNumber(total) })
+            : t("{n} sats の請求書", { n: formatNumber(total) })}
       </Txt>
       {done ? null : (
         <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
-          ウォレットのアプリで払うと、届いたことがここに出ます
+          {t("ウォレットのアプリで払うと、届いたことがここに出ます")}
         </Txt>
       )}
       {invoices.map((invoice) => (
@@ -112,12 +117,12 @@ export function ZapInvoices({
       ))}
       {failed.length > 0 ? (
         <Txt tone="hot" className="text-[12px] leading-[18px]">
-          {`${failed.length} 人の分は請求書を受け取れませんでした：${failed[0]}`}
+          {t("{n} 人の分は請求書を受け取れませんでした：{reason}", { n: failed.length, reason: failed[0] })}
         </Txt>
       ) : null}
       {done ? null : (
         <View className="flex-row justify-center">
-          <Button size="sm" icon="chevron-left" label="金額を選び直す" onPress={onRetry} />
+          <Button size="sm" icon="chevron-left" label={t("金額を選び直す")} onPress={onRetry} />
         </View>
       )}
     </View>

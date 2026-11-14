@@ -26,6 +26,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useCanSign } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { removeFromArchive, repostStory, setStoryMuted, useStories, useStoryViewers, type Story } from "@/nostr/stories";
+import { getLang, t } from "@/i18n";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -35,7 +36,7 @@ function dateLabel(at: number): string {
 }
 
 function audienceLabel(s: Story): string {
-  return s.audience === "chosen" ? `選んだ人だけ（${s.to?.length ?? 0} 人）` : s.close ? "親しい友達だけ" : "みんな";
+  return s.audience === "chosen" ? t("選んだ人だけ（{n} 人）", { n: s.to?.length ?? 0 }) : s.close ? t("親しい友達だけ") : t("みんな");
 }
 
 function Tile({ story, width, onPress }: { story: Story; width: number; onPress: () => void }) {
@@ -44,7 +45,7 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${dateLabel(story.createdAt)} の Kemuri${story.text ? `：${story.text}` : ""}${live ? "（いま出ている）" : ""}`}
+      accessibilityLabel={t("{date} の Kemuri", { date: dateLabel(story.createdAt) }) + (story.text ? t("：{text}", { text: story.text }) : "") + (live ? t("（いま出ている）") : "")}
       onPress={onPress}
       className="overflow-hidden rounded-[14px] bg-black"
       // 高さは数で渡す（aspectRatio は Web の一覧の中で効かず、つぶれた）
@@ -59,7 +60,7 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
       {live ? (
         <View pointerEvents="none" className="absolute right-[6px] top-[6px] rounded-full bg-accent px-[7px] py-[2px]">
           <Txt tone="panel" className="text-[10px] font-bold">
-            いま
+            {t("いま")}
           </Txt>
         </View>
       ) : null}
@@ -96,14 +97,14 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
   usePreloadProfiles(useMemo(() => [...viewers.map((v) => v.pubkey), ...(story?.to ?? [])].slice(0, 100), [viewers, story?.to]));
   const [busy, setBusy] = useState(false);
   const showPeople = (title: string, people: { pubkey: string; at?: number }[]) =>
-    openPeopleSheet(title, people, "まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人は出ません", onClose);
+    openPeopleSheet(title, people, t("まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人は出ません"), onClose);
   const repost = async () => {
     if (!story) return;
     setBusy(true);
     try {
       await repostStory(story);
       feedback.sent();
-      toast("Kemuri をもう一度上げました");
+      toast(t("Kemuri をもう一度上げました"));
       onClose();
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -113,10 +114,10 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
   };
   const remove = () =>
     story &&
-    Alert.alert("記録から消しますか？", "この端末の記録から消えます（上げた Kemuri はそのまま）", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("記録から消しますか？"), t("この端末の記録から消えます（上げた Kemuri はそのまま）"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "消す",
+        text: t("消す"),
         style: "destructive",
         onPress: () => {
           removeFromArchive(story.id);
@@ -135,14 +136,14 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
           <View className="flex-row items-center gap-[10px] px-[14px] py-[8px]">
             <View className="flex-1">
               <Txt className="text-[14px] font-bold" style={{ color: "#fff" }}>
-                {new Date(story.createdAt * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                {new Date(story.createdAt * 1000).toLocaleString(getLang() === "en" ? "en-US" : "ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
               </Txt>
               <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }}>
                 {audienceLabel(story)}
-                {story.expires > nowSec() ? " · いま出ています" : " · 消えました"}
+                {story.expires > nowSec() ? t(" · いま出ています") : t(" · 消えました")}
               </Txt>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={8} onPress={onClose} className="p-[6px]">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={onClose} className="p-[6px]">
               <Icon name="close" size={22} color="#fff" />
             </Pressable>
           </View>
@@ -150,13 +151,13 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
             <StoryBody story={story} />
           </View>
           <View className="flex-row flex-wrap items-center gap-[8px] px-[12px] pt-[10px]">
-            <Button label={`見た人 ${viewers.length}`} icon="eye" size="sm" onPress={() => showPeople(`見た人（${viewers.length} 人）`, viewers)} />
+            <Button label={t("見た人 {n}", { n: viewers.length })} icon="eye" size="sm" onPress={() => showPeople(t("見た人（{n} 人）", { n: viewers.length }), viewers)} />
             {story.to && story.to.length > 0 ? (
-              <Button label={`見せた人 ${story.to.length}`} icon="users" size="sm" onPress={() => showPeople(`見せた人（${story.to?.length ?? 0} 人）`, (story.to ?? []).map((pubkey) => ({ pubkey })))} />
+              <Button label={t("見せた人 {n}", { n: story.to.length })} icon="users" size="sm" onPress={() => showPeople(t("見せた人（{n} 人）", { n: story.to?.length ?? 0 }), (story.to ?? []).map((pubkey) => ({ pubkey })))} />
             ) : null}
             <View className="flex-1" />
-            {canSign && !story.close ? <Button label={busy ? "上げています…" : "もう一度上げる"} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
-            <Button label="記録から消す" icon="trash" size="sm" onPress={remove} />
+            {canSign && !story.close ? <Button label={busy ? t("上げています…") : t("もう一度上げる")} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
+            <Button label={t("記録から消す")} icon="trash" size="sm" onPress={remove} />
           </View>
         </>
       ) : null}
@@ -172,7 +173,7 @@ function MutedRow({ pubkey }: { pubkey: string }) {
       <Txt className="flex-1 text-[14px] font-bold" numberOfLines={1}>
         {displayName(profile, pubkey)}
       </Txt>
-      <Button label="解除" size="sm" onPress={() => setStoryMuted(pubkey, false)} accessibilityLabel={`${displayName(profile, pubkey)} の Kemuri のミュートを解除`} />
+      <Button label={getLang() === "en" ? t("ミュートを解除") : t("解除")} size="sm" onPress={() => setStoryMuted(pubkey, false)} accessibilityLabel={t("{name} の Kemuri のミュートを解除", { name: displayName(profile, pubkey) })} />
     </View>
   );
 }
@@ -186,7 +187,7 @@ function Footer() {
     <View className="gap-[14px] px-[14px] pb-[28px] pt-[18px]">
       <Pressable
         accessibilityRole="switch"
-        accessibilityLabel="Kemuri を見たことを知らせる"
+        accessibilityLabel={t("Kemuri を見たことを知らせる")}
         accessibilityState={{ checked: views }}
         onPress={() => {
           feedback.tap();
@@ -195,26 +196,26 @@ function Footer() {
         className="flex-row items-center gap-[12px] rounded-[16px] bg-chip px-[14px] py-[12px]"
       >
         <View className="flex-1 gap-[2px]">
-          <Txt className="text-[14px] font-bold">Kemuri を見たことを知らせる</Txt>
+          <Txt className="text-[14px] font-bold">{t("Kemuri を見たことを知らせる")}</Txt>
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-            ほかの人の Kemuri を見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません
+            {t("ほかの人の Kemuri を見ると、上げた人にだけ暗号化して知らせます（秘密鍵でログインしているときだけ）。オフにすると、あなたは「見た人」に出ません")}
           </Txt>
         </View>
         <SwitchFace on={views} />
       </Pressable>
       <View className="gap-[4px]">
-        <Txt className="text-[13px] font-bold">Kemuri をミュートした人</Txt>
+        <Txt className="text-[13px] font-bold">{t("Kemuri をミュートした人")}</Txt>
         {list.length === 0 ? (
           <Txt tone="sub" className="text-[12px] leading-[18px]">
-            いません。Kemuri の列で人を長押しすると、その人の Kemuri をミュートできます
+            {t("いません。Kemuri の列で人を長押しすると、その人の Kemuri をミュートできます")}
           </Txt>
         ) : (
           list.map((pk) => <MutedRow key={pk} pubkey={pk} />)
         )}
       </View>
-      <Pressable accessibilityRole="link" accessibilityLabel="親しい友達を選ぶ" onPress={() => router.push("/close-friends")} className="self-start py-[4px]">
+      <Pressable accessibilityRole="link" accessibilityLabel={t("親しい友達を選ぶ")} onPress={() => router.push("/close-friends")} className="self-start py-[4px]">
         <Txt tone="accent" className="text-[12.5px] font-bold">
-          親しい友達を選ぶ →
+          {t("親しい友達を選ぶ →")}
         </Txt>
       </Pressable>
     </View>
@@ -231,11 +232,11 @@ export default function StoryArchiveScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="Kemuri の記録"
+        title={t("Kemuri の記録")}
         onClose={goBack}
         right={
           canSign ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="新しい Kemuri を上げる" hitSlop={8} onPress={() => router.push("/story-new")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+            <Pressable accessibilityRole="button" accessibilityLabel={t("新しい Kemuri を上げる")} hitSlop={8} onPress={() => router.push("/story-new")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
               <Icon name="plus" size={22} tone="fg" />
             </Pressable>
           ) : undefined
@@ -250,11 +251,11 @@ export default function StoryArchiveScreen() {
           contentContainerStyle={{ gap: 8, paddingTop: 12, width: "100%", maxWidth: 600, alignSelf: "center" }}
           ListHeaderComponent={
             <Txt tone="sub" className="px-[14px] pb-[4px] text-[12.5px] leading-[19px]">
-              自分の Kemuri は、消えたあともこの端末に残ります（{archive.length} 件）。ほかの人には見えません
+              {t("自分の Kemuri は、消えたあともこの端末に残ります（{n} 件）。ほかの人には見えません", { n: archive.length })}
             </Txt>
           }
           renderItem={({ item }) => <Tile story={item} width={tile} onPress={() => setOpen(item)} />}
-          ListEmptyComponent={<EmptyState title="まだ Kemuri がありません" body="ホームのいちばん上の「あなた」の ＋ から上げられます" />}
+          ListEmptyComponent={<EmptyState title={t("まだ Kemuri がありません")} body={t("ホームのいちばん上の「あなた」の ＋ から上げられます")} />}
           ListFooterComponent={<Footer />}
         />
       </Window>

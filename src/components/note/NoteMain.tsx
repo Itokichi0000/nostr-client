@@ -16,6 +16,7 @@ import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { useEditedView } from "@/nostr/edits";
 import { isTextKind, KindCard } from "./KindCards";
 import { NoteContent } from "./NoteContent";
+import { t } from "@/i18n";
 
 type ContentProps = Omit<ComponentProps<typeof NoteContent>, "event">;
 
@@ -27,10 +28,10 @@ export function subjectOf(tags: string[][]): string {
 
 /** NIP-48 の橋渡しの印（protocol → 札の文） */
 const PROXY_LABEL: Record<string, string> = {
-  activitypub: "ActivityPub から",
-  atproto: "Bluesky から",
-  rss: "RSS から",
-  web: "Web から",
+  activitypub: "ActivityPub から", // i18n-ignore（出すところで t() で訳す）
+  atproto: "Bluesky から", // i18n-ignore（出すところで t() で訳す）
+  rss: "RSS から", // i18n-ignore（出すところで t() で訳す）
+  web: "Web から", // i18n-ignore（出すところで t() で訳す）
 };
 
 /** 元の投稿の URL（http(s) のもの。Bluesky の at:// は bsky.app の URL にする） */
@@ -38,7 +39,7 @@ export function proxyOf(tags: string[][]): { label: string; url?: string } | nul
   const t = tags.find((x) => x[0] === "proxy" && x[1]);
   if (!t) return null;
   const id = t[1].slice(0, 1000);
-  const label = PROXY_LABEL[(t[2] ?? "").toLowerCase()] ?? "ほかの SNS から";
+  const label = PROXY_LABEL[(t[2] ?? "").toLowerCase()] ?? "ほかの SNS から"; // i18n-ignore（出すところで t() で訳す）
   const at = /^at:\/\/([^/\s]{1,200})\/app\.bsky\.feed\.post\/([^/\s]{1,100})$/.exec(id);
   const url = at ? `https://bsky.app/profile/${at[1]}/post/${at[2]}` : isHttpUrl(id) ? id : undefined;
   return { label, url };
@@ -76,18 +77,18 @@ function Marks({ event, edited, focus }: { event: NDKEvent; edited: boolean; foc
   return (
     <View className="flex-row flex-wrap items-center gap-[6px]">
       {edited ? (
-        <Chip icon="edit" label="編集済み" a11y="編集済み。押すと前の版を見る" onPress={() => router.push(`/edits/${event.id}`)} />
+        <Chip icon="edit" label={t("編集済み")} a11y={t("編集済み。押すと前の版を見る")} onPress={() => router.push(`/edits/${event.id}`)} />
       ) : null}
       {proxy ? (
         <Chip
           icon="globe"
-          label={proxy.label}
-          a11y={`${proxy.label}橋渡しされた投稿${proxy.url ? "。元の投稿を開く" : ""}`}
+          label={t(proxy.label)}
+          a11y={proxy.url ? t("{from}橋渡しされた投稿。元の投稿を開く", { from: t(proxy.label) }) : t("{from}橋渡しされた投稿", { from: t(proxy.label) })}
           onPress={proxy.url ? () => openUrl(proxy.url!) : undefined}
         />
       ) : null}
       {client ? (
-        <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} accessibilityLabel={`${client} から投稿`}>
+        <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} accessibilityLabel={t("{client} から投稿", { client })}>
           via {client}
         </Txt>
       ) : null}

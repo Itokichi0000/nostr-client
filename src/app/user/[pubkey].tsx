@@ -25,6 +25,7 @@ import { openPersonNote } from "@/lib/personNotes";
 import { rememberProfileView } from "@/lib/searchHistory";
 // Amethyst・リスト：人のリスト（kind 30000）に足す
 import { openAddToListMenu } from "@/components/note/addToListMenu";
+import { isEnglish, t, tc } from "@/i18n";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -59,12 +60,12 @@ export default function UserScreen() {
     if (!now) return openMuteMenu(pubkey, name);
     const run = () =>
       unmute(pubkey)
-        .then(() => toast("ミュートを解除しました"))
+        .then(() => toast(t("ミュートを解除しました")))
         .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
     if (!inList) return void run();
-    Alert.alert(`${name} のミュートを解除しますか？`, "ほかのアプリと共有しているミュート一覧（NIP-51）からも外します。", [
-      { text: "やめる", style: "cancel" },
-      { text: "解除する", onPress: run },
+    Alert.alert(t("{name} のミュートを解除しますか？", { name }), t("ほかのアプリと共有しているミュート一覧（NIP-51）からも外します。"), [
+      { text: t("やめる"), style: "cancel" },
+      { text: tc("unmute", "解除する"), onPress: run },
     ]);
   };
   const isMe = pubkey === me;
@@ -78,7 +79,7 @@ export default function UserScreen() {
       if (!(await changeFollow(contacts, pubkey, !following))) return;
     } catch (e) {
       feedback.error();
-      Alert.alert("フォローを変更できませんでした", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("フォローを変更できませんでした"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -86,9 +87,9 @@ export default function UserScreen() {
 
   const confirmFollow = () =>
     following
-      ? Alert.alert(`${name} のフォローを外しますか？`, undefined, [
-          { text: "やめる", style: "cancel" },
-          { text: "外す", style: "destructive", onPress: onFollow },
+      ? Alert.alert(t("{name} のフォローを外しますか？", { name }), undefined, [
+          { text: t("やめる"), style: "cancel" },
+          { text: tc("unfollow", "外す"), style: "destructive", onPress: onFollow },
         ])
       : onFollow();
 
@@ -101,88 +102,90 @@ export default function UserScreen() {
             actions={
               isMe ? (
                 <>
-                  <Button icon="edit" label="プロフィールを編集" style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
-                  <ProfileIconButton icon="share" label="プロフィールを共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
+                  <Button icon="edit" label={t("プロフィールを編集")} style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+                  <ProfileIconButton icon="share" label={t("プロフィールを共有")} onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
                 </>
               ) : (
                 <>
                   <Button
                     icon={following ? "check" : "user-plus"}
-                    label={following ? "フォロー中" : "フォロー"}
+                    label={following ? t("フォロー中") : t("フォロー")}
                     variant={following ? "outline" : "primary"}
                     celebrate={followPops}
                     disabled={busy}
                     style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    accessibilityHint={canSign ? undefined : t("署名方式でログインすると使えます")}
                     onPress={canSign ? confirmFollow : explainReadonly}
                   />
                   {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
                   <Button
                     icon="mail"
-                    label="メッセージ"
+                    // 英語は「Message」だと 375 の幅で切れるので「DM」
+                    label={isEnglish() ? "DM" : t("メッセージ")}
+                    accessibilityLabel={t("メッセージ")}
                     variant="accent"
                     style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
-                    accessibilityHint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    accessibilityHint={canSign ? undefined : t("署名方式でログインすると使えます")}
                     onPress={canSign ? () => router.push(`/dm/${pubkey}`) : explainReadonly}
                   />
                   <ProfileIconButton
                     icon="zap"
                     label="Zap"
                     dim={!canSign}
-                    hint={canSign ? undefined : "署名方式でログインすると使えます"}
+                    hint={canSign ? undefined : t("署名方式でログインすると使えます")}
                     onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey } }) : explainReadonly}
                   />
                   {/* あまり使わない操作は「⋯」にまとめる（上は 5 つまで。奥は「共有・紹介」「そのほか」） */}
                   <ProfileIconButton
                     icon="more"
-                    label="そのほかの操作（投稿の通知・共有・リスト・ミュート・通報）"
+                    label={t("そのほかの操作（投稿の通知・共有・リスト・ミュート・通報）")}
                     onPress={() =>
                       openSheet({
                         title: name,
                         items: [
                           {
-                            label: postAlert ? "投稿の通知を止める" : "投稿したら知らせる",
+                            label: postAlert ? t("投稿の通知を止める") : t("投稿したら知らせる"),
                             icon: "bell",
                             onPress: () => {
                               usePrefs.getState().setPostAlert(pubkey, !postAlert);
-                              toast(postAlert ? "投稿の通知を止めました" : `${name} が投稿したら知らせます`);
+                              toast(postAlert ? t("投稿の通知を止めました") : t("{name} が投稿したら知らせます", { name }));
                             },
                           },
                           {
-                            label: "共有・紹介",
+                            label: t("共有・紹介"),
                             icon: "share",
                             onPress: () =>
                               openSheet({
-                                title: "共有・紹介",
+                                title: t("共有・紹介"),
                                 items: [
-                                  { label: "プロフィールを共有", icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
+                                  { label: t("プロフィールを共有"), icon: "share", onPress: () => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`) },
                                   {
-                                    label: "DM で紹介する",
+                                    label: t("DM で紹介する"),
                                     icon: "send",
                                     onPress: canSign ? () => router.push({ pathname: "/dm-share", params: { profile: pubkey } }) : explainReadonly,
                                   },
-                                  { label: "QR コードを表示", icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
+                                  { label: t("QR コードを表示"), icon: "qr", onPress: () => router.push(`/qr/${pubkey}`) },
                                 ],
                               }),
                           },
-                          { label: "リストに追加…", icon: "users", onPress: canSign ? () => openAddToListMenu(pubkey, name) : explainReadonly },
-                          { label: muted ? "ミュートを解除" : "ミュート", icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
-                          { label: "通報…", icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
+                          { label: t("リストに追加…"), icon: "users", onPress: canSign ? () => openAddToListMenu(pubkey, name) : explainReadonly },
+                          { label: muted ? t("ミュートを解除") : t("ミュート"), icon: "mute", tone: muted ? "accent" : "hot", onPress: () => toggleMute(muted, listed) },
+                          { label: t("通報…"), icon: "flag", tone: "hot", onPress: () => openUserReportMenu(pubkey, name) },
                           {
-                            label: "そのほか…",
+                            label: t("そのほか…"),
                             icon: "more",
                             onPress: () =>
                               openSheet({
-                                title: "そのほか",
+                                title: t("そのほか"),
                                 items: [
-                                  { label: "メモを書く（自分だけ）", icon: "edit", onPress: () => openPersonNote(pubkey) },
-                                  { label: "この人の投稿をさがす", icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
+                                  { label: t("メモを書く（自分だけ）"), icon: "edit", onPress: () => openPersonNote(pubkey) },
+                                  { label: t("この人の投稿をさがす"), icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
                                   {
-                                    label: hidingReposts ? "リポストを表示する" : "リポストを非表示",
+                                    label: hidingReposts ? t("リポストを表示する") : t("リポストを非表示"),
                                     icon: "repost",
                                     onPress: () => {
                                       usePrefs.getState().setHideReposts(pubkey, !hidingReposts);
-                                      toast(hidingReposts ? "リポストを表示します" : `${name} のリポストを出さないようにしました`);
+                                      toast(hidingReposts ? t("リポストを表示します") : t("{name} のリポストを出さないようにしました", { name }));
                                     },
                                   },
                                 ],

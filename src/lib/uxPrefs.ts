@@ -15,11 +15,12 @@ export const DEFAULT_ZAP_PRESETS = [21, 100, 210, 1000, 2100, 21000];
 
 /** 文字の大きさ（Web・Mac アプリ。iPhone・Android は端末の設定の文字の大きさに従う） */
 export type TextScaleId = "s" | "m" | "l" | "xl";
+// 名前は出すところで t(label) する
 export const TEXT_SCALES: { id: TextScaleId; label: string; factor: number }[] = [
-  { id: "s", label: "小", factor: 0.9 },
-  { id: "m", label: "ふつう", factor: 1 },
-  { id: "l", label: "大", factor: 1.12 },
-  { id: "xl", label: "特大", factor: 1.25 },
+  { id: "s", label: "小", factor: 0.9 }, // i18n-ignore
+  { id: "m", label: "ふつう", factor: 1 }, // i18n-ignore
+  { id: "l", label: "大", factor: 1.12 }, // i18n-ignore
+  { id: "xl", label: "特大", factor: 1.25 }, // i18n-ignore
 ];
 const isTextScale = (v: unknown): v is TextScaleId => TEXT_SCALES.some((s) => s.id === v);
 

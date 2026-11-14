@@ -18,6 +18,7 @@ import { usePreloadProfiles } from "@/nostr/directory";
 import { useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
 import { isGroupKey } from "@/nostr/dm/wrap";
+import { isEnglish, t } from "@/i18n";
 
 const EMPTY: string[] = [];
 
@@ -38,7 +39,8 @@ export function useConversationName(conv: string): string {
   if (subject) return subject;
   const names = shown.map((p, i) => displayName(profiles[i], p));
   if (!isGroupKey(conv)) return names[0] ?? displayName(undefined, conv);
-  return members.length > 3 ? `${names.join("、")} ほか ${members.length - 3} 人` : names.join("、");
+  const sep = isEnglish() ? ", " : "、";
+  return members.length > 3 ? t("{names} ほか {n} 人", { names: names.join(sep), n: members.length - 3 }) : names.join(sep);
 }
 
 /** グループのアイコン：参加者のアイコンを 2 つ重ねる */
@@ -52,7 +54,7 @@ export function ConversationAvatar({ conv, size, border }: { conv: string; size:
       <View
         className="items-center justify-center rounded-full bg-soft"
         style={{ width: size, height: size }}
-        accessibilityLabel={`グループのアイコン ${icon}`}
+        accessibilityLabel={t("グループのアイコン {icon}", { icon })}
       >
         <Txt style={{ fontSize: Math.round(size * 0.52), lineHeight: Math.round(size * 0.68) }} maxFontSizeMultiplier={1}>
           {icon}

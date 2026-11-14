@@ -20,6 +20,7 @@ import { takeSkyShow, useSkyShows, type SkyShow } from "@/lib/skyShows";
 import { SEASONAL_MS, SeasonalShow, seasonalLabel } from "./sky/SeasonalShows";
 import { Icon } from "./icons/Icon";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 const NIGHT_COLORS = ["#ffd166", "#ff8a3d", "#ff6b7a", "#f6efff", "#b9a4ff"];
 const DAY_COLORS = ["#ff7a2f", "#ffd166", "#5ad1a0", "#5a9bff", "#ff5268", "#ffffff"];
@@ -205,14 +206,14 @@ function Caption({ show, top, duration }: { show: SkyShow; top: number; duration
     show.kind === "seasonal"
       ? seasonalLabel(show.event, show.count)
       : show.kind === "firework"
-      ? `${formatNumber(show.sats)} sats${show.from ? `・${displayName(profile, show.from)} から` : ""}`
+      ? `${formatNumber(show.sats)} sats` + (show.from ? t("・{name} から", { name: displayName(profile, show.from) }) : "")
       : show.height > 0
-        ? `新しいブロック #${formatNumber(show.height)}`
-        : "流れ星（まだブロック高を読めていません）";
+        ? t("新しいブロック #{n}", { n: formatNumber(show.height) })
+        : t("流れ星（まだブロック高を読めていません）");
   return (
     <Animated.View
       accessibilityLiveRegion="polite"
-      accessibilityLabel={show.kind === "seasonal" ? label : show.kind === "firework" ? `Zap を受け取りました。${label}` : `ビットコインの${label}`}
+      accessibilityLabel={show.kind === "seasonal" ? label : show.kind === "firework" ? t("Zap を受け取りました。{text}", { text: label }) : t("ビットコインの{text}", { text: label })}
       style={[{ position: "absolute", top, left: 0, right: 0, alignItems: "center" }, style]}
     >
       <View

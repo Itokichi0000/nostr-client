@@ -2,6 +2,7 @@
 // （Uint8Array・bigint をそのまま保存できる）。アカウントごとに別のデータベースにして、ログアウトで丸ごと消す。
 // 中身は MLS の秘密（グループの鍵）と平文のメッセージなので、DM の保存先と同じく端末の外には出さない
 import type { KeyValueStore, MarmotStores } from "./kvTypes";
+import { t } from "@/i18n";
 
 const DB_PREFIX = "noroshi-marmot-";
 const STORE = "kv";
@@ -10,21 +11,21 @@ const SEP = "\u0000";
 function ask<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("保存に失敗しました"));
+    request.onerror = () => reject(request.error ?? new Error(t("保存に失敗しました")));
   });
 }
 
 function openDb(owner: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const idb = globalThis.indexedDB;
-    if (!idb) return reject(new Error("このブラウザでは端末に保存できないので、Marmot のグループを使えません"));
+    if (!idb) return reject(new Error(t("このブラウザでは端末に保存できないので、Marmot のグループを使えません")));
     const request = idb.open(DB_PREFIX + owner, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("保存先を開けませんでした"));
-    request.onblocked = () => reject(new Error("保存先を開けませんでした（ほかのタブが使っています）"));
+    request.onerror = () => reject(request.error ?? new Error(t("保存先を開けませんでした")));
+    request.onblocked = () => reject(new Error(t("保存先を開けませんでした（ほかのタブが使っています）")));
   });
 }
 
@@ -54,8 +55,8 @@ function storeOf<T>(owner: string, name: string): KeyValueStore<T> {
         store.put(value, name + SEP + key);
         // 書き終わる（トランザクションが済む）まで待つ。途中で閉じても、済んだと答えない
         store.transaction.oncomplete = () => resolve();
-        store.transaction.onerror = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
-        store.transaction.onabort = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
+        store.transaction.onerror = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
+        store.transaction.onabort = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
       });
       return value;
     },
@@ -64,8 +65,8 @@ function storeOf<T>(owner: string, name: string): KeyValueStore<T> {
       await new Promise<void>((resolve, reject) => {
         store.delete(name + SEP + key);
         store.transaction.oncomplete = () => resolve();
-        store.transaction.onerror = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
-        store.transaction.onabort = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
+        store.transaction.onerror = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
+        store.transaction.onabort = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
       });
     },
     async clear() {
@@ -73,8 +74,8 @@ function storeOf<T>(owner: string, name: string): KeyValueStore<T> {
       await new Promise<void>((resolve, reject) => {
         store.delete(rangeOf(name));
         store.transaction.oncomplete = () => resolve();
-        store.transaction.onerror = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
-        store.transaction.onabort = () => reject(store.transaction.error ?? new Error("保存に失敗しました"));
+        store.transaction.onerror = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
+        store.transaction.onabort = () => reject(store.transaction.error ?? new Error(t("保存に失敗しました")));
       });
     },
     async keys() {

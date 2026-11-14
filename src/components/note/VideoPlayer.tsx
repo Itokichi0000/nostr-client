@@ -7,6 +7,7 @@ import { shortLink } from "@/lib/format";
 import { canShareFile, shareFile } from "@/lib/share";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 type VideoModule = typeof import("expo-video");
 
@@ -58,7 +59,7 @@ function NativeVideo({ url, mod, onError, onTimecode, aspect = 16 / 9 }: { url: 
       {onTimecode ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="現在の再生位置にコメントする"
+          accessibilityLabel={t("現在の再生位置にコメントする")}
           onPress={() => {
             const t = player.currentTime;
             if (Number.isFinite(t) && t >= 0) onTimecode(t);
@@ -66,7 +67,7 @@ function NativeVideo({ url, mod, onError, onTimecode, aspect = 16 / 9 }: { url: 
           className="flex-row items-center justify-center gap-[6px] bg-chip py-[9px]"
         >
           <Icon name="reply" size={15} tone="accent" />
-          <Txt className="text-[12px] font-bold">この場面にコメント</Txt>
+          <Txt className="text-[12px] font-bold">{t("この場面にコメント")}</Txt>
         </Pressable>
       ) : null}
     </View>
@@ -105,18 +106,18 @@ export function VideoPlayer({
     return (
       <View className="items-center justify-center gap-[8px] rounded-[12px] bg-chip px-[12px]" style={{ aspectRatio: 16 / 9 }}>
         <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
-          {local ? "この端末では再生できない形式の動画です" : "動画を再生できませんでした"}
+          {local ? t("この端末では再生できない形式の動画です") : t("動画を再生できませんでした")}
         </Txt>
         {local && canShareFile ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="動画を保存・共有" onPress={() => shareFile(url)} className="rounded-full bg-accent px-[14px] py-[7px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("動画を保存・共有")} onPress={() => shareFile(url)} className="rounded-full bg-accent px-[14px] py-[7px]">
             <Txt tone="panel" className="text-[12.5px] font-bold">
-              保存・共有
+              {t("保存・共有")}
             </Txt>
           </Pressable>
         ) : !local ? (
-          <Pressable accessibilityRole="link" accessibilityLabel="動画をブラウザで開く" onPress={open} className="rounded-full bg-accent px-[14px] py-[7px]">
+          <Pressable accessibilityRole="link" accessibilityLabel={t("動画をブラウザで開く")} onPress={open} className="rounded-full bg-accent px-[14px] py-[7px]">
             <Txt tone="panel" className="text-[12.5px] font-bold">
-              ブラウザで開く
+              {t("ブラウザで開く")}
             </Txt>
           </Pressable>
         ) : null}
@@ -134,7 +135,7 @@ export function VideoPlayer({
     return (
       <View className="items-center justify-center rounded-[12px] bg-chip px-[12px]" style={{ aspectRatio: 16 / 9 }}>
         <Txt tone="sub" className="text-center text-[12px]">
-          このビルドでは動画を再生できません。新しいビルドに更新してください
+          {t("このビルドでは動画を再生できません。新しいビルドに更新してください")}
         </Txt>
       </View>
     );
@@ -143,7 +144,7 @@ export function VideoPlayer({
     <View className="overflow-hidden rounded-[12px] bg-chip">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={Video ? "動画を再生" : "動画をブラウザで開く"}
+        accessibilityLabel={Video ? t("動画を再生") : t("動画をブラウザで開く")}
         onPress={Video ? () => setPlaying(true) : open}
         className="items-center justify-center gap-[8px]"
         style={{ aspectRatio: 16 / 9 }}
@@ -152,13 +153,13 @@ export function VideoPlayer({
           <Icon name="play" size={28} tone="panel" />
         </View>
         <Txt tone="sub" className="text-[11px]">
-          {Video ? "タップで再生" : "ブラウザで開く"}
+          {Video ? t("タップで再生") : t("ブラウザで開く")}
         </Txt>
       </Pressable>
       {local ? null : (
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel="動画をブラウザで開く"
+          accessibilityLabel={t("動画をブラウザで開く")}
           onPress={open}
           className="flex-row items-center gap-[6px] border-t border-line px-[8px] py-[4px]"
         >

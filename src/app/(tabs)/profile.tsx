@@ -17,6 +17,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { shareText } from "@/lib/share";
 import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
+import { t } from "@/i18n";
 
 /**
  * 下の「マイページ」タブ：自分のプロフィールと投稿。
@@ -37,11 +38,11 @@ function MyProfile({ pubkey }: { pubkey: string }) {
   return (
     <View className="flex-1">
       <Window
-        title="マイページ"
+        title={t("マイページ")}
         lead={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={accounts.length > 1 ? `${name}（アカウントを切り替える・${accounts.length} アカウント）` : `${name}（アカウントを切り替え・追加）`}
+            accessibilityLabel={accounts.length > 1 ? t("{name}（アカウントを切り替える・{n} アカウント）", { name, n: accounts.length }) : t("{name}（アカウントを切り替え・追加）", { name })}
             hitSlop={6}
             onPress={() => {
               feedback.tap();
@@ -58,8 +59,8 @@ function MyProfile({ pubkey }: { pubkey: string }) {
         }
         right={
           <View className="flex-row gap-[4px]">
-            <HeadButton icon="qr" label="QR コード" onPress={() => router.push(`/qr/${pubkey}`)} />
-            <HeadButton icon="gear" label="設定" onPress={() => router.push("/settings")} />
+            <HeadButton icon="qr" label={t("QR コード")} onPress={() => router.push(`/qr/${pubkey}`)} />
+            <HeadButton icon="gear" label={t("設定")} onPress={() => router.push("/settings")} />
           </View>
         }
       >
@@ -68,8 +69,8 @@ function MyProfile({ pubkey }: { pubkey: string }) {
           pubkey={pubkey}
           actions={
             <>
-              <Button icon="edit" label="プロフィールを編集" style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
-              <ProfileIconButton icon="share" label="プロフィールを共有" onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
+              <Button icon="edit" label={t("プロフィールを編集")} style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
+              <ProfileIconButton icon="share" label={t("プロフィールを共有")} onPress={() => void shareText(`https://njump.me/${nip19.npubEncode(pubkey)}`)} />
             </>
           }
         />

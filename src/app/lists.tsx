@@ -22,13 +22,14 @@ import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { createPeopleList, MAX_LIST_TITLE, useMyPeopleLists, type PeopleList } from "@/nostr/peopleLists";
+import { t } from "@/i18n";
 
 function ListRow({ list }: { list: PeopleList }) {
   const onHome = usePrefs((s) => s.homeFeeds.includes(`list:${list.d}`));
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`${list.title}（${list.pubkeys.length} 人）を開く`}
+      accessibilityLabel={t("{name}（{n} 人）を開く", { name: list.title, n: list.pubkeys.length })}
       onPress={() => router.push({ pathname: "/list/[d]", params: { d: list.d } })}
       className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[12px]"
     >
@@ -40,7 +41,7 @@ function ListRow({ list }: { list: PeopleList }) {
           {list.title}
         </Txt>
         <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-          {`${list.pubkeys.length} 人${onHome ? "・ホームに出しています" : ""}`}
+          {t("{n} 人", { n: list.pubkeys.length }) + (onHome ? t("・ホームに出しています") : "")}
         </Txt>
       </View>
       <View>
@@ -65,7 +66,7 @@ export default function PeopleListsScreen() {
     if (stopIfSecret(title)) return;
     if (!title.trim()) {
       feedback.error();
-      toast("リストの名前を入れてください", "error");
+      toast(t("リストの名前を入れてください"), "error");
       return;
     }
     setBusy(true);
@@ -73,7 +74,7 @@ export default function PeopleListsScreen() {
       const d = await createPeopleList(title, adding);
       feedback.sent();
       setTitle("");
-      toast(adding ? `${displayName(addingProfile, adding)} を入れてリストを作りました` : "リストを作りました");
+      toast(adding ? t("{name} を入れてリストを作りました", { name: displayName(addingProfile, adding) }) : t("リストを作りました"));
       router.replace({ pathname: "/list/[d]", params: { d } });
     } catch (e) {
       feedback.error();
@@ -85,7 +86,7 @@ export default function PeopleListsScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="人のリスト" onClose={goBack}>
+      <Window title={t("人のリスト")} onClose={goBack}>
         <FlatList
           data={lists}
           keyExtractor={(l) => l.d}
@@ -94,11 +95,11 @@ export default function PeopleListsScreen() {
           ListHeaderComponent={
             <View className="gap-[10px] border-b border-line px-[14px] pb-[14px] pt-[14px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                好きな人を集めたリストを作ると、その人たちの投稿だけをホームのフィードで読めます。リスト（NIP-51）は、ほかのクライアントとそろいます。
+                {t("好きな人を集めたリストを作ると、その人たちの投稿だけをホームのフィードで読めます。リスト（NIP-51）は、ほかのクライアントとそろいます。")}
               </Txt>
               {adding ? (
                 <Txt tone="accent" className="text-[12.5px] font-bold">
-                  {`${displayName(addingProfile, adding)} を入れて作ります`}
+                  {t("{name} を入れて作ります", { name: displayName(addingProfile, adding) })}
                 </Txt>
               ) : null}
               <View className="flex-row items-center gap-[8px]">
@@ -109,18 +110,18 @@ export default function PeopleListsScreen() {
                     onChangeText={(t) => {
                       if (!stopIfSecret(t)) setTitle([...t].slice(0, MAX_LIST_TITLE).join(""));
                     }}
-                    placeholder="新しいリストの名前（例：絵描きさん）"
-                    accessibilityLabel="新しいリストの名前"
+                    placeholder={t("新しいリストの名前（例：絵描きさん）")}
+                    accessibilityLabel={t("新しいリストの名前")}
                     returnKeyType="done"
                     onSubmitEditing={() => void create()}
                   />
                 </View>
-                <Button icon="plus" label={busy ? "作っています…" : "作る"} variant="accent" disabled={busy} onPress={() => void create()} />
+                <Button icon="plus" label={busy ? t("作っています…") : t("作る")} variant="accent" disabled={busy} onPress={() => void create()} />
               </View>
             </View>
           }
           renderItem={({ item }) => <ListRow list={item} />}
-          ListEmptyComponent={!ready ? <SkeletonRows count={3} /> : <EmptyState title="人のリストはまだありません" body="上で名前を入れて作るか、人のプロフィールの「⋯」→「リストに追加…」から作れます" />}
+          ListEmptyComponent={!ready ? <SkeletonRows count={3} /> : <EmptyState title={t("人のリストはまだありません")} body={t("上で名前を入れて作るか、人のプロフィールの「⋯」→「リストに追加…」から作れます")} />}
         />
       </Window>
     </ScreenFrame>

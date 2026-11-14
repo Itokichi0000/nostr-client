@@ -25,6 +25,7 @@ import { CharacterSettings } from "@/components/settings/CharacterSettings";
 import { PostingSettings } from "@/components/settings/PostingSettings";
 import { Block, ButtonRow, Card, ChoiceRow, Footnote, GroupTitle, IconTile, isRelayUrl, RelayRow, Row, RowLine, SwitchRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
+import { RelayPresetsCard } from "@/components/settings/RelayPresets";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -54,6 +55,8 @@ import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/
 // ワンタップでつなぐ・最近の出入り（Amethyst・お金）
 import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t, useLang, tc } from "@/i18n";
+import { TranslateSettings } from "@/components/note/TranslateSettings";
 import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
@@ -71,13 +74,15 @@ import { useUxPrefs } from "@/lib/uxPrefs";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 
 const isWeb = Platform.OS === "web";
+/** 訳す文の印（ここでは訳さず、出すところで t() を通す。鍵は日本語の文） */
+const tr = (ja: string) => ja;
 /** ログアウトの確認で出す、秘密鍵の置き場所 */
-const KEY_PLACE = isAndroid ? "端末に保存した" : "Keychain に保存した";
+const KEY_PLACE = isAndroid ? tr("端末に保存した") : tr("Keychain に保存した");
 
 function runtimeLabel(): string {
-  if (Platform.OS === "web") return "web（ブラウザ）";
+  if (Platform.OS === "web") return t("web（ブラウザ）");
   if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return "Expo Go";
-  return __DEV__ ? "開発ビルド（Mac の Metro に接続中）" : "単体ビルド（Mac なしで動く）";
+  return __DEV__ ? t("開発ビルド（Mac の Metro に接続中）") : t("単体ビルド（Mac なしで動く）");
 }
 
 /** 新しい版（EAS Update）があるかを、いま確かめる */
@@ -88,9 +93,9 @@ function CheckUpdate() {
     const result = await checkForAppUpdate();
     setBusy(false);
     if (result === "fetched") return; // 取り終えたら AppUpdates が「いま切り替える」の知らせを出す
-    toast(result === "none" ? "いまの版が最新です" : "この入れ方のアプリは、ここからは更新できません（TestFlight の版だけ）");
+    toast(result === "none" ? t("いまの版が最新です") : t("この入れ方のアプリは、ここからは更新できません（TestFlight の版だけ）"));
   };
-  return <Row icon="arrow-up" label={busy ? "確かめています…" : "新しい版を確かめる"} chevron={false} disabled={busy} onPress={() => void run()} />;
+  return <Row icon="arrow-up" label={busy ? t("確かめています…") : t("新しい版を確かめる")} chevron={false} disabled={busy} onPress={() => void run()} />;
 }
 
 /** いま動いているビルドの情報（不具合の報告用）。1 行に 1 つ、右に値（選んでコピーできる） */
@@ -107,7 +112,7 @@ function BootLog() {
     ["expo sdk", config?.sdkVersion ?? "?"],
     ["os", `${Platform.OS} ${Platform.Version}`],
     ["runtime", runtimeLabel()],
-    ["relays", `${relayMode === "dev" ? "開発リレー" : "公開リレー"} · ${connected} 接続中`],
+    ["relays", t("{mode} · {n} 接続中", { mode: relayMode === "dev" ? t("開発リレー") : t("公開リレー"), n: connected })],
   ];
   return (
     <>
@@ -125,20 +130,20 @@ function BootLog() {
 }
 
 const NOTIFY_LABEL: Record<NotifyType, string> = {
-  reaction: "いいね",
-  reply: "返信",
-  mention: "メンション",
-  repost: "リポスト",
+  reaction: tr("いいね"),
+  reply: tr("返信"),
+  mention: tr("メンション"),
+  repost: tr("リポスト"),
   zap: "Zap",
   dm: "DM",
 };
 
 /** 触覚の強さ（iPhone・Android だけ。Web・Mac は触覚がない）。選ぶと、その強さで試しに震わせる */
 const HAPTIC_CHOICES: { id: HapticLevel; label: string; desc: string }[] = [
-  { id: "off", label: "オフ", desc: "震わせません（通知の振動は端末の設定に従います）" },
-  { id: "gentle", label: "ひかえめ", desc: "いいね・長押し・送れたときだけ、そっと震えます" },
-  { id: "normal", label: "ふつう", desc: "タブやスイッチの切り替えにも、軽い手ごたえを返します" },
-  { id: "strong", label: "しっかり", desc: "どれも一段強く震えます" },
+  { id: "off", label: tr("オフ"), desc: tr("震わせません（通知の振動は端末の設定に従います）") },
+  { id: "gentle", label: tr("ひかえめ"), desc: tr("いいね・長押し・送れたときだけ、そっと震えます") },
+  { id: "normal", label: tr("ふつう"), desc: tr("タブやスイッチの切り替えにも、軽い手ごたえを返します") },
+  { id: "strong", label: tr("しっかり"), desc: tr("どれも一段強く震えます") },
 ];
 
 function HapticChoice() {
@@ -146,8 +151,8 @@ function HapticChoice() {
   const setLevel = usePrefs((s) => s.setHaptics);
   return (
     <ChoiceRow
-      label="触覚"
-      options={HAPTIC_CHOICES}
+      label={t("触覚")}
+      options={HAPTIC_CHOICES.map((c) => ({ ...c, label: t(c.label), desc: t(c.desc) }))}
       value={level}
       onChange={(id) => {
         setLevel(id);
@@ -180,13 +185,14 @@ function MediaServerField() {
       placeholder="https://blossom.primal.net"
       keyboardType="url"
       returnKeyType="done"
-      accessibilityLabel="Blossom サーバーの URL"
+      accessibilityLabel={t("Blossom サーバーの URL")}
     />
   );
 }
 
 /** ミュート・リポストの非表示にした人の 1 行（カードの中）。右に期限と × */
-function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string; onUnmute: () => void; what?: string }) {
+function MutedUser({ pubkey, onUnmute, what: whatProp }: { pubkey: string; onUnmute: () => void; what?: string }) {
+  const what = whatProp ?? t("ミュート");
   const profile = useProfileValue(pubkey);
   const until = useMuteUntil(pubkey);
   const name = displayName(profile, pubkey);
@@ -202,7 +208,7 @@ function MutedUser({ pubkey, onUnmute, what = "ミュート" }: { pubkey: string
           {untilText(until)}
         </Txt>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`${name} の${what}を解除`} hitSlop={10} onPress={onUnmute} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+      <Pressable accessibilityRole="button" accessibilityLabel={t("{name} の{what}を解除", { name, what })} hitSlop={10} onPress={onUnmute} className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
         <Icon name="close" size={14} tone="sub" weight={2.4} />
       </Pressable>
     </View>
@@ -213,12 +219,12 @@ type GroupId = "account" | "look" | "notify" | "safety" | "money" | "relay" | "o
 
 /** 設定の一覧のまとまり（上から順に。アカウントは一覧のいちばん上のカード） */
 const GROUPS: { id: Exclude<GroupId, "account">; title: string }[] = [
-  { id: "look", title: "見た目と操作" },
-  { id: "notify", title: "通知" },
-  { id: "safety", title: "安全とプライバシー" },
-  { id: "money", title: "ウォレットとリスト" },
-  { id: "relay", title: "リレーとサーバー" },
-  { id: "other", title: "そのほか" },
+  { id: "look", title: tr("見た目と操作") },
+  { id: "notify", title: tr("通知") },
+  { id: "safety", title: tr("安全とプライバシー") },
+  { id: "money", title: tr("ウォレットとリスト") },
+  { id: "relay", title: tr("リレーとサーバー") },
+  { id: "other", title: tr("そのほか") },
 ];
 
 type SectionDef = SettingsSectionInfo & { group: GroupId };
@@ -229,37 +235,38 @@ type SectionDef = SettingsSectionInfo & { group: GroupId };
  * color はまとまりごとに変える（同じ色のアイコンが 23 並ぶと見分けられなかった）
  */
 const SECTIONS: SectionDef[] = [
-  { id: "account", title: "アカウント", icon: "user", color: "#5e5ce6", hint: "ログインのしかた・アカウントの切り替え・ログアウト", group: "account" },
-  { id: "look", title: "見た目", icon: "eye", color: "#7c5cff", hint: "テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ", group: "look" },
-  { id: "display", title: "タイムラインと表示", icon: "list", color: "#0a84ff", hint: "返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと", group: "look" },
-  { id: "posting", title: "投稿", icon: "edit", color: "#ff9f0a", hint: "送信の取り消し・書き直しの出し方・下書きをそろえる", group: "look" },
-  { id: "effects", title: isWeb ? "音と演出" : "音・触覚・演出", icon: "flame", color: "#ff375f", hint: isWeb ? "効果音・Zap の花火・流れ星" : "効果音・触覚の強さ・Zap の花火・流れ星", group: "look" },
-  { id: "character", title: "のろしくんと口調", icon: "smile", color: "#e6a800", hint: "ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）", group: "look" },
-  { id: "plaza", title: "広場", icon: "users", color: "#17b26a", hint: "広場での自分の服（法被・浴衣・着ぐるみなど）", group: "look" },
-  { id: "push", title: "プッシュ通知", icon: "bell", color: "#ff3b30", hint: "アプリを閉じているあいだの通知", group: "notify" },
-  { id: "alerts", title: "通知の出し方", icon: "clock", color: "#af52de", hint: "おやすみ時間・フォロー中だけ・切った会話", group: "notify" },
-  { id: "keyword", title: "キーワード通知", icon: "search", color: "#34c759", hint: "言葉を含む投稿を通知に出す", group: "notify" },
-  { id: "safety", title: "安全（スパム対策）", icon: "shield", color: "#30a46c", hint: "知らない人・スパム・通報・籠城モード", group: "safety" },
-  { id: "mute", title: "ミュート", icon: "mute", color: "#7d8592", hint: "見たくない人・言葉", group: "safety" },
-  { id: "privacy", title: "プライバシーロック", icon: "lock", color: "#3a7bd5", hint: "開くとき・DM を開くときに本人を確かめる", group: "safety" },
-  { id: "wallet", title: "ウォレット（NWC）", icon: "zap", color: "#f7931a", hint: "Zap を払うウォレット・金額", group: "money" },
-  { id: "lists", title: "ブックマークとリスト", icon: "bookmark", color: "#3d8bfd", hint: "非公開のブックマーク・人のリスト", group: "money" },
-  { id: "relays", title: "リレー", icon: "server", color: "#0f9d8a", hint: "このアプリがつなぐリレー", group: "relay" },
-  { id: "nip65", title: "自分のリレー一覧", icon: "globe", color: "#17a2b8", hint: "ほかのクライアントにも伝わる一覧（NIP-65）", group: "relay" },
-  { id: "dmRelays", title: "DM を受け取るリレー", icon: "mail", color: "#5856d6", hint: "相手が DM を送る先（kind 10050）", group: "relay" },
-  { id: "searchRelays", title: "検索のリレー", icon: "search", color: "#2f8cf0", hint: "さがす・キーワード通知に使うリレー（kind 10007）", group: "relay" },
-  { id: "blockedRelays", title: "使わないリレー", icon: "close", color: "#c2410c", hint: "これから新しくつながないリレー（NIP-51）", group: "relay" },
-  { id: "upload", title: "画像・動画のアップロード", icon: "image", color: "#e85d75", hint: "写真・動画を置くサーバー（Blossom）", group: "relay" },
-  { id: "perf", title: "重さの記録", icon: "sliders", color: "#6b7280", hint: "重いと感じたときに送る記録", group: "other" },
-  { id: "about", title: "アプリの情報", icon: "article", color: "#8e8e93", hint: "版・動いている環境・利用規約", group: "other" },
+  { id: "account", title: tr("アカウント"), icon: "user", color: "#5e5ce6", hint: tr("ログインのしかた・アカウントの切り替え・ログアウト"), group: "account" },
+  { id: "look", title: tr("見た目"), icon: "eye", color: "#7c5cff", hint: tr("テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ"), group: "look" },
+  { id: "display", title: tr("タイムラインと表示"), icon: "list", color: "#0a84ff", hint: tr("返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと"), group: "look" },
+  { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
+  { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "look" },
+  { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "look" },
+  { id: "plaza", title: tr("広場"), icon: "users", color: "#17b26a", hint: tr("広場での自分の服（法被・浴衣・着ぐるみなど）"), group: "look" },
+  { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "notify" },
+  { id: "alerts", title: tr("通知の出し方"), icon: "clock", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・切った会話"), group: "notify" },
+  { id: "keyword", title: tr("キーワード通知"), icon: "search", color: "#34c759", hint: tr("言葉を含む投稿を通知に出す"), group: "notify" },
+  { id: "safety", title: tr("安全（スパム対策）"), icon: "shield", color: "#30a46c", hint: tr("知らない人・スパム・通報・籠城モード"), group: "safety" },
+  { id: "mute", title: tr("ミュート"), icon: "mute", color: "#7d8592", hint: tr("見たくない人・言葉"), group: "safety" },
+  { id: "privacy", title: tr("プライバシーロック"), icon: "lock", color: "#3a7bd5", hint: tr("開くとき・DM を開くときに本人を確かめる"), group: "safety" },
+  { id: "wallet", title: tr("ウォレット（NWC）"), icon: "zap", color: "#f7931a", hint: tr("Zap を払うウォレット・金額"), group: "money" },
+  { id: "lists", title: tr("ブックマークとリスト"), icon: "bookmark", color: "#3d8bfd", hint: tr("非公開のブックマーク・人のリスト"), group: "money" },
+  { id: "relays", title: tr("リレー"), icon: "server", color: "#0f9d8a", hint: tr("このアプリがつなぐリレー"), group: "relay" },
+  { id: "nip65", title: tr("自分のリレー一覧"), icon: "globe", color: "#17a2b8", hint: tr("ほかのクライアントにも伝わる一覧（NIP-65）"), group: "relay" },
+  { id: "dmRelays", title: tr("DM を受け取るリレー"), icon: "mail", color: "#5856d6", hint: tr("相手が DM を送る先（kind 10050）"), group: "relay" },
+  { id: "searchRelays", title: tr("検索のリレー"), icon: "search", color: "#2f8cf0", hint: tr("さがす・キーワード通知に使うリレー（kind 10007）"), group: "relay" },
+  { id: "blockedRelays", title: tr("使わないリレー"), icon: "close", color: "#c2410c", hint: tr("これから新しくつながないリレー（NIP-51）"), group: "relay" },
+  { id: "upload", title: tr("画像・動画のアップロード"), icon: "image", color: "#e85d75", hint: tr("写真・動画を置くサーバー（Blossom）"), group: "relay" },
+  { id: "perf", title: tr("重さの記録"), icon: "sliders", color: "#6b7280", hint: tr("重いと感じたときに送る記録"), group: "other" },
+  { id: "about", title: tr("アプリの情報"), icon: "article", color: "#8e8e93", hint: tr("版・動いている環境・利用規約"), group: "other" },
 ];
 
 /** 一覧のいちばん上に並べる、よく使うまとまり（大きな四角で押しやすく） */
-const QUICK: { id: string; label: string }[] = [
-  { id: "look", label: "見た目" },
-  { id: "alerts", label: "通知" },
-  { id: "mute", label: "ミュート" },
-  { id: "relays", label: "リレー" },
+/** en：英語の画面で四角に出す短い名前（四角が狭く、訳のままでは切れるもの） */
+const QUICK: { id: string; label: string; en?: string }[] = [
+  { id: "look", label: tr("見た目"), en: "Look" },
+  { id: "alerts", label: tr("通知"), en: "Alerts" },
+  { id: "mute", label: tr("ミュート") },
+  { id: "relays", label: tr("リレー") },
 ];
 
 const openSection = (id: string) => router.push({ pathname: "/settings", params: { section: id } });
@@ -277,17 +284,18 @@ function ValueText({ text }: { text: string | null | undefined }) {
 // まとまりごとの「いまの値」。行ごとに、要る置き場だけを見る（全部の行が全部の置き場を見ると、何か変わるたびに一覧ごと描き直す）
 function LookValue() {
   const mode = usePrefs((s) => s.themeMode);
-  return <ValueText text={THEME_MODES.find((m) => m.id === mode)?.label} />;
+  const label = THEME_MODES.find((m) => m.id === mode)?.label;
+  return <ValueText text={label ? t(label) : null} />;
 }
 function AlertsValue() {
   const on = usePrefs((s) => s.quietHours.on);
   const from = usePrefs((s) => s.quietHours.from);
   const to = usePrefs((s) => s.quietHours.to);
-  return <ValueText text={on ? `おやすみ ${from}〜${to} 時` : null} />;
+  return <ValueText text={on ? t("おやすみ {from}〜{to} 時", { from, to }) : null} />;
 }
 function KeywordValue() {
   const n = usePrefs((s) => s.alertWords.length);
-  return <ValueText text={n > 0 ? `${n} 個` : null} />;
+  return <ValueText text={n > 0 ? t("{n} 個", { n }) : null} />;
 }
 function MuteValue() {
   const n = usePrefs((s) => s.mutedPubkeys.length + s.mutedWords.length);
@@ -295,29 +303,32 @@ function MuteValue() {
 }
 function CharacterValue() {
   const tone = usePrefs((s) => s.appTone);
-  return <ValueText text={tone === "normal" ? null : APP_TONES.find((t) => t.id === tone)?.label} />;
+  const english = useLang() === "en";
+  const label = APP_TONES.find((x) => x.id === tone)?.label;
+  // 口調は日本語の画面だけなので、英語のときは出さない
+  return <ValueText text={english || tone === "normal" || !label ? null : t(label)} />;
 }
 function PrivacyValue() {
   const lock = usePrivacyLock((s) => s.mode);
-  return <ValueText text={lock === "app" ? "開くとき" : lock === "dm" ? "DM だけ" : "オフ"} />;
+  return <ValueText text={lock === "app" ? t("開くとき") : lock === "dm" ? t("DM だけ") : t("オフ")} />;
 }
 function SafetyValue() {
   const fortress = useFortressLeft();
-  return <ValueText text={fortress > 0 ? "籠城中" : null} />;
+  return <ValueText text={fortress > 0 ? t("籠城中") : null} />;
 }
 function WalletValue() {
   const wallet = useWallet();
-  return <ValueText text={wallet.status === "ready" ? (wallet.alias ?? "つないでいます") : "なし"} />;
+  return <ValueText text={wallet.status === "ready" ? (wallet.alias ?? t("つないでいます")) : t("なし")} />;
 }
 function RelaysValue() {
   const relayMode = usePrefs((s) => s.relayMode);
   const relays = usePrefs((s) => s.relays);
   const isConnected = useIsConnected();
-  return <ValueText text={relayMode === "dev" ? "開発リレー" : `${relays.filter(isConnected).length} / ${relays.length}`} />;
+  return <ValueText text={relayMode === "dev" ? t("開発リレー") : `${relays.filter(isConnected).length} / ${relays.length}`} />;
 }
 function BlockedValue() {
   const n = useBlockedRelays((s) => s.urls.length);
-  return <ValueText text={n > 0 ? `${n} 個` : null} />;
+  return <ValueText text={n > 0 ? t("{n} 個", { n }) : null} />;
 }
 function AboutValue() {
   return <ValueText text={Constants.expoConfig?.version} />;
@@ -351,9 +362,9 @@ function AccountCard() {
         leadSize={46}
         label={name}
         bold
-        hint={SIGNER_LABEL[mode]}
-        accessibilityHint="ログインのしかた・アカウントの切り替え・ログアウト"
-        accessibilityLabel={`アカウント：${name}（${SIGNER_LABEL[mode]}）`}
+        hint={t(SIGNER_LABEL[mode])}
+        accessibilityHint={t("ログインのしかた・アカウントの切り替え・ログアウト")}
+        accessibilityLabel={t("アカウント：{name}（{mode}）", { name, mode: t(SIGNER_LABEL[mode]) })}
         onPress={() => openSection("account")}
       />
     </Card>
@@ -365,6 +376,7 @@ const QUICK_TILE = { flex: 1, minWidth: 0 } as const;
 /** よく使うまとまり：横に 4 つ並べた大きな四角 */
 function QuickTiles() {
   const { colors } = useTheme();
+  const english = useLang() === "en";
   return (
     <View className="mx-[16px] mb-[22px] flex-row gap-[8px]">
       {QUICK.map((q) => {
@@ -374,7 +386,7 @@ function QuickTiles() {
           <Squish
             key={q.id}
             accessibilityRole="button"
-            accessibilityLabel={`${q.label}（よく使う設定）`}
+            accessibilityLabel={t("{label}（よく使う設定）", { label: t(q.label) })}
             onPress={() => {
               feedback.tap();
               openSection(q.id);
@@ -385,7 +397,7 @@ function QuickTiles() {
           >
             <IconTile icon={sec.icon} color={sec.color} size={38} />
             <Txt className="text-center text-[12.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {q.label}
+              {english && q.en ? q.en : t(q.label)}
             </Txt>
           </Squish>
         );
@@ -396,15 +408,17 @@ function QuickTiles() {
 
 /** 設定のはじめの画面：いまのアカウント・よく使うもの・まとまりごとのカード */
 function SettingsMenu() {
+  // 名前・説明はここで訳す（探すときも、訳した名前で当たるように）
+  const sections = useMemo(() => SECTIONS.map((s) => ({ ...s, title: t(s.title), hint: t(s.hint) })), []);
   return (
     <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 32 }}>
       {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
-      <SettingsSearch sections={SECTIONS}>
+      <SettingsSearch sections={sections}>
         <AccountCard />
         <QuickTiles />
         {GROUPS.map((g) => (
-          <Card key={g.id} title={g.title} testID={`settings-group-${g.id}`}>
-            {SECTIONS.filter((s) => s.group === g.id).map((s) => {
+          <Card key={g.id} title={t(g.title)} testID={`settings-group-${g.id}`}>
+            {sections.filter((s) => s.group === g.id).map((s) => {
               const Value = SECTION_VALUES[s.id];
               return <SectionRow key={s.id} section={s} right={Value ? <Value /> : null} />;
             })}
@@ -420,13 +434,16 @@ function SettingsMenu() {
 
 /** ログインのしかたの説明（短く） */
 function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
-  if (mode === "remote") return "署名・DM の復号は、署名アプリに頼みます。";
-  if (mode === "extension") return "署名・DM の復号は、ブラウザの拡張機能に頼みます。";
+  if (mode === "remote") return t("署名・DM の復号は、署名アプリに頼みます。");
+  if (mode === "extension") return t("署名・DM の復号は、ブラウザの拡張機能に頼みます。");
   if (mode === "local") {
-    if (isWeb) return persisted ? "秘密鍵をパスワードで暗号化して、このブラウザに保存しています（開き直したら、最初の署名でパスワードを聞きます）。" : "秘密鍵を保存していません。再読み込みすると読み取り専用に戻ります。";
-    return isAndroid ? "秘密鍵はこの端末に保存し、署名のときに指紋・顔の認証で確かめます。" : "秘密鍵は Keychain に保存し、署名のときに Face ID で確かめます。";
+    if (isWeb)
+      return persisted
+        ? t("秘密鍵をパスワードで暗号化して、このブラウザに保存しています（開き直したら、最初の署名でパスワードを聞きます）。")
+        : t("秘密鍵を保存していません。再読み込みすると読み取り専用に戻ります。");
+    return isAndroid ? t("秘密鍵はこの端末に保存し、署名のときに指紋・顔の認証で確かめます。") : t("秘密鍵は Keychain に保存し、署名のときに Face ID で確かめます。");
   }
-  return "読み取り専用です。投稿・DM・Zap はできません。";
+  return t("読み取り専用です。投稿・DM・Zap はできません。");
 }
 
 export default function SettingsScreen() {
@@ -503,7 +520,7 @@ export default function SettingsScreen() {
   const addRelay = () => {
     setRelayError(null);
     if (!isRelayUrl(newRelay)) {
-      setRelayError("wss:// から始まる URL を入力してください");
+      setRelayError(t("wss:// から始まる URL を入力してください"));
       return;
     }
     const url = normalizeRelayUrl(newRelay.trim());
@@ -522,18 +539,18 @@ export default function SettingsScreen() {
     if (!w) return;
     if (prefs.alertWords.length >= MAX_ALERT_WORDS) {
       feedback.error();
-      toast(`言葉は ${MAX_ALERT_WORDS} 個までです。使っていない言葉を外してから足してください`, "error");
+      toast(t("言葉は {n} 個までです。使っていない言葉を外してから足してください", { n: MAX_ALERT_WORDS }), "error");
       return;
     }
     if (prefs.alertWords.some((x) => x.toLowerCase() === w.toLowerCase())) {
       feedback.error();
-      toast(`「${w}」はもう入っています`, "error");
+      toast(t("「{w}」はもう入っています", { w }), "error");
       return;
     }
     prefs.addAlertWord(w);
     setAlertWord("");
     feedback.tap();
-    toast(`「${w}」を通知する言葉に足しました`);
+    toast(t("「{w}」を通知する言葉に足しました", { w }));
   };
 
   const addMutedWord = () => {
@@ -544,29 +561,29 @@ export default function SettingsScreen() {
 
   // 35. リレーを初期値に戻す（いま並んでいるものが消えるので確かめる）
   const resetRelays = () =>
-    Alert.alert("リレーを初期値に戻しますか？", "足したリレーは一覧から外れます（NIP-65 の一覧は変わりません）。", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("リレーを初期値に戻しますか？"), t("足したリレーは一覧から外れます（NIP-65 の一覧は変わりません）。"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "初期値に戻す",
+        text: t("初期値に戻す"),
         onPress: () => {
           prefs.resetRelays();
           setRelayError(null);
           feedback.tap();
-          toast("リレーを初期値に戻しました");
+          toast(t("リレーを初期値に戻しました"));
         },
       },
     ]);
 
   // 36. ウォレットの接続を解除（接続文字列を消すので確かめる）
   const confirmDisconnectWallet = () =>
-    Alert.alert("ウォレットの接続を解除しますか？", "保存した接続文字列を消します。また使うときは、ウォレットで発行し直して貼り付けてください。", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("ウォレットの接続を解除しますか？"), t("保存した接続文字列を消します。また使うときは、ウォレットで発行し直して貼り付けてください。"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "解除する",
+        text: tc("wallet", "解除する"),
         style: "destructive",
         onPress: () => {
           disconnectWallet();
-          toast("ウォレットの接続を解除しました");
+          toast(t("ウォレットの接続を解除しました"));
         },
       },
     ]);
@@ -578,7 +595,7 @@ export default function SettingsScreen() {
       feedback.sent();
     } catch (e) {
       feedback.error();
-      Alert.alert("ウォレットにつながりませんでした", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("ウォレットにつながりませんでした"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -591,11 +608,11 @@ export default function SettingsScreen() {
   const confirmUnverifiedExport = () =>
     new Promise<boolean>((resolve) =>
       Alert.alert(
-        "本人を確かめられません",
-        "この鍵は Touch ID・パスワードで守っていないので、表示する前に本人かどうかを確かめられません。あなた自身が操作していて、周りに人がいないときだけ表示してください。",
+        t("本人を確かめられません"),
+        t("この鍵は Touch ID・パスワードで守っていないので、表示する前に本人かどうかを確かめられません。あなた自身が操作していて、周りに人がいないときだけ表示してください。"),
         [
-          { text: "やめる", style: "cancel", onPress: () => resolve(false) },
-          { text: "それでも表示する", style: "destructive", onPress: () => resolve(true) },
+          { text: t("やめる"), style: "cancel", onPress: () => resolve(false) },
+          { text: t("それでも表示する"), style: "destructive", onPress: () => resolve(true) },
         ],
         { cancelable: true, onDismiss: () => resolve(false) },
       ),
@@ -603,27 +620,27 @@ export default function SettingsScreen() {
 
   /** 秘密鍵（nsec）を画面に出して控えてもらう。新しく作ったアカウントの控え直しに */
   const exportKey = () =>
-    Alert.alert("秘密鍵（nsec）を表示しますか？", "周りに人がいないか、画面を共有していないか確かめてください。", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("秘密鍵（nsec）を表示しますか？"), t("周りに人がいないか、画面を共有していないか確かめてください。"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "表示する",
+        text: t("表示する"),
         onPress: async () => {
           try {
             const nsec = await keySigner!.exportNsec(confirmUnverifiedExport);
-            Alert.alert("秘密鍵（nsec）", `${nsec}\n\n誰にも見せないでください。`, [
-              { text: "閉じる", style: "cancel" },
+            Alert.alert(t("秘密鍵（nsec）"), `${nsec}\n\n${t("誰にも見せないでください。")}`, [
+              { text: t("閉じる"), style: "cancel" },
               {
-                text: "コピー",
+                text: t("コピー"),
                 onPress: () =>
                   copySecret(nsec)
-                    .then(() => toast(`コピーしました。${SECRET_CLEAR_SEC} 秒たつとクリップボードから消します`))
+                    .then(() => toast(t("コピーしました。{n} 秒たつとクリップボードから消します", { n: SECRET_CLEAR_SEC })))
                     .catch(() => {}),
               },
             ]);
           } catch (e) {
             // 自分で「やめる」と答えたときは、知らせない
             if (e instanceof UnlockDeclinedError) return;
-            Alert.alert("取り出せませんでした", e instanceof Error ? e.message : String(e));
+            Alert.alert(t("取り出せませんでした"), e instanceof Error ? e.message : String(e));
           }
         },
       },
@@ -632,9 +649,9 @@ export default function SettingsScreen() {
   /** おやすみ時間の始まり・終わりの時を選ぶ */
   const chooseQuietHour = (end: "from" | "to") =>
     openSheet({
-      title: end === "from" ? "おやすみ時間の始まり" : "おやすみ時間の終わり",
+      title: end === "from" ? t("おやすみ時間の始まり") : t("おやすみ時間の終わり"),
       items: Array.from({ length: 24 }, (_, h) => ({
-        label: `${h} 時`,
+        label: t("{h} 時", { h }),
         icon: (prefs.quietHours[end] === h ? "check" : "clock") as IconName,
         tone: prefs.quietHours[end] === h ? ("accent" as const) : undefined,
         onPress: () => prefs.setQuietHours({ ...prefs.quietHours, [end]: h }),
@@ -643,7 +660,7 @@ export default function SettingsScreen() {
 
   const chooseQuickReaction = () =>
     openSheet({
-      title: "＋ の長押しで送るもの",
+      title: t("＋ の長押しで送るもの"),
       header: (
         <EmojiPicker
           selected={prefs.quickReaction.label}
@@ -654,15 +671,15 @@ export default function SettingsScreen() {
           }}
         />
       ),
-      items: prefs.quickReaction.label === "+" ? [] : [{ label: "❤️ に戻す", icon: "heart", onPress: () => prefs.setQuickReaction({ label: "+" }) }],
+      items: prefs.quickReaction.label === "+" ? [] : [{ label: t("❤️ に戻す"), icon: "heart", onPress: () => prefs.setQuickReaction({ label: "+" }) }],
     });
 
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
-    Alert.alert("このアカウントをログアウトしますか？", accountMode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵も消します。` : undefined, [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("このアカウントをログアウトしますか？"), accountMode === "local" && !isWeb ? t("{place}秘密鍵も消します。", { place: t(KEY_PLACE) }) : undefined, [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "ログアウト",
+        text: t("ログアウト"),
         style: "destructive",
         onPress: async () => {
           // 端末に覚えたものと鍵を消す（forgetAccount.ts の 1 か所にまとめてある）
@@ -674,12 +691,12 @@ export default function SettingsScreen() {
 
   const doLogout = () =>
     Alert.alert(
-      "ログアウトしますか？",
-      mode === "local" && !isWeb ? `${KEY_PLACE}秘密鍵と、この端末の DM の記録も消します。` : "この端末の DM の記録と、送っていない予約も消します。",
+      t("ログアウトしますか？"),
+      mode === "local" && !isWeb ? t("{place}秘密鍵と、この端末の DM の記録も消します。", { place: t(KEY_PLACE) }) : t("この端末の DM の記録と、送っていない予約も消します。"),
       [
-        { text: "やめる", style: "cancel" },
+        { text: t("やめる"), style: "cancel" },
         {
-          text: "ログアウト",
+          text: t("ログアウト"),
           style: "destructive",
           onPress: async () => {
             if (!me) return;
@@ -700,41 +717,57 @@ export default function SettingsScreen() {
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
-        <Window title={current?.title ?? "設定"} onClose={goBack}>
+        <Window title={current ? t(current.title) : t("設定")} onClose={goBack}>
           {current ? (
           <GroupTitle.Provider value={false}>
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" className="bg-page" contentContainerStyle={{ paddingTop: 18, paddingBottom: 28 }}>
             {show("look") ? (
               <>
-                <Card title="テーマ">
+                {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
+                <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
                   <ChoiceRow
-                    label="画面の明るさ"
-                    title="テーマ"
-                    options={THEME_MODES.map((m) => ({ id: m.id, label: m.label, desc: m.id === "system" ? "端末のダークモードに合わせて切り替えます" : undefined }))}
+                    label={t("表示する言葉")}
+                    title={t("言語")}
+                    options={[
+                      { id: "auto", label: t("端末に合わせる") },
+                      { id: "ja", label: "日本語" }, // i18n-ignore（言葉の名前はその言葉で出す）
+                      { id: "en", label: "English" },
+                    ]}
+                    value={prefs.language}
+                    onChange={(id) => prefs.setLanguage(id)}
+                  />
+                </Card>
+                {/* 投稿の翻訳（本文の下の「翻訳する」・自動で訳す。components/note/TranslateSettings.tsx） */}
+                <TranslateSettings />
+                <Card title={t("テーマ")}>
+                  <ChoiceRow
+                    label={t("画面の明るさ")}
+                    title={t("テーマ")}
+                    options={THEME_MODES.map((m) => ({ id: m.id, label: t(m.label), desc: m.id === "system" ? t("端末のダークモードに合わせて切り替えます") : undefined }))}
                     value={prefs.themeMode}
                     onChange={(id) => prefs.setThemeMode(id)}
                   />
                 </Card>
                 {/* 色（アクセントの色・色のテーマ）と投稿の見た目は、見本を見ながら選ぶ画面（app/look.tsx）で */}
-                <Card title="色と投稿" footer="見本を見ながら、色・投稿の並べ方・スタンプ・リポスト・Kemuri の輪を選べます。">
+                <Card title={t("色と投稿")} footer={t("見本を見ながら、色・投稿の並べ方・スタンプ・リポスト・Kemuri の輪を選べます。")}>
                   <Row
                     icon="smile"
                     iconColor="#ff7a2f"
-                    label="色と投稿の見た目"
+                    label={t("色と投稿の見た目")}
                     bold
                     value={lookName}
-                    accessibilityLabel={`色と投稿の見た目（いまは ${lookName}）`}
+                    accessibilityLabel={t("色と投稿の見た目（いまは {name}）", { name: lookName })}
                     onPress={() => router.push("/look")}
                   />
                 </Card>
                 {/* 文字の大きさ（パソコンとブラウザだけ。iPhone・Android は端末の設定に従う） */}
                 {isWeb ? <TextSizeChoice /> : null}
                 {wide ? (
-                  <Card title="列の幅" footer="左のメニュー・真ん中・右の列の右の端にあるつまみを、左右に引くと幅を変えられます。">
+                  <Card title={t("列の幅")} footer={t("左のメニュー・真ん中・右の列の右の端にあるつまみを、左右に引くと幅を変えられます。")}>
                     <Row
                       icon="sliders"
-                      label="元の幅に戻す"
-                      value={`${prefs.layout.nav}・${prefs.layout.column}・${prefs.layout.rail}`}
+                      label={t("元の幅に戻す")}
+                      value={[prefs.layout.nav, prefs.layout.column, prefs.layout.rail].join(t("・"))}
                       chevron={false}
                       onPress={() => {
                         feedback.tap();
@@ -748,10 +781,10 @@ export default function SettingsScreen() {
 
             {show("display") ? (
               <>
-                <Card title="リアクション">
+                <Card title={t("リアクション")}>
                   <Row
-                    label="＋ の長押しで送るもの"
-                    hint="押すと絵文字・スタンプを選べます"
+                    label={t("＋ の長押しで送るもの")}
+                    hint={t("押すと絵文字・スタンプを選べます")}
                     onPress={chooseQuickReaction}
                     right={
                       <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-chip">
@@ -760,35 +793,35 @@ export default function SettingsScreen() {
                     }
                   />
                 </Card>
-                <Card title="タイムライン">
-                  <SwitchRow label="フォローの TL に返信も出す" hint="オフにすると、ほかの人あての返信を隠します" value={prefs.showReplies} onChange={prefs.setShowReplies} />
+                <Card title={t("タイムライン")}>
+                  <SwitchRow label={t("フォローの TL に返信も出す")} hint={t("オフにすると、ほかの人あての返信を隠します")} value={prefs.showReplies} onChange={prefs.setShowReplies} />
                 </Card>
                 {/* Amethyst・動画と写真：通信を減らしたい人向け */}
-                <Card title="通信を減らす">
-                  <SwitchRow label="画像を押すまで読まない" hint="押した画像だけを読みます" value={prefs.imagesOnTap} onChange={prefs.setImagesOnTap} />
-                  <SwitchRow label="動画を押すまで読まない" hint="表紙（サムネイル）も読みません" value={prefs.videosOnTap} onChange={prefs.setVideosOnTap} />
-                  <SwitchRow label="リンクのプレビュー" hint="題名と画像を出します（相手のサイトに接続します）" value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
+                <Card title={t("通信を減らす")}>
+                  <SwitchRow label={t("画像を押すまで読まない")} hint={t("押した画像だけを読みます")} value={prefs.imagesOnTap} onChange={prefs.setImagesOnTap} />
+                  <SwitchRow label={t("動画を押すまで読まない")} hint={t("表紙（サムネイル）も読みません")} value={prefs.videosOnTap} onChange={prefs.setVideosOnTap} />
+                  <SwitchRow label={t("リンクのプレビュー")} hint={t("題名と画像を出します（相手のサイトに接続します）")} value={prefs.linkPreviews} onChange={prefs.setLinkPreviews} />
                 </Card>
-                <Card title="相手に知らせること" footer="どちらも、秘密鍵でログインしているときだけです。その人にだけ暗号化して知らせます。">
-                  <SwitchRow label="足あとを残す" hint="プロフィールを 3 秒ほど見ると知らせます" value={prefs.leaveFootprints} onChange={prefs.setLeaveFootprints} />
-                  <SwitchRow label="Kemuri を見たことを知らせる" hint="オフにすると「見た人」に出ません" value={prefs.storyViews} onChange={prefs.setStoryViews} />
+                <Card title={t("相手に知らせること")} footer={t("どちらも、秘密鍵でログインしているときだけです。その人にだけ暗号化して知らせます。")}>
+                  <SwitchRow label={t("足あとを残す")} hint={t("プロフィールを 3 秒ほど見ると知らせます")} value={prefs.leaveFootprints} onChange={prefs.setLeaveFootprints} />
+                  <SwitchRow label={t("Kemuri を見たことを知らせる")} hint={t("オフにすると「見た人」に出ません")} value={prefs.storyViews} onChange={prefs.setStoryViews} />
                 </Card>
               </>
             ) : null}
 
             {show("effects") ? (
               <>
-                <Card title={isWeb ? "音" : "音と触覚"} footer="マナーモード中は鳴りません。">
-                  <SwitchRow label="効果音" hint="送ったとき・Zap・通知のときだけ鳴ります" value={prefs.sound} onChange={prefs.setSound} />
+                <Card title={isWeb ? t("音") : t("音と触覚")} footer={t("マナーモード中は鳴りません。")}>
+                  <SwitchRow label={t("効果音")} hint={t("送ったとき・Zap・通知のときだけ鳴ります")} value={prefs.sound} onChange={prefs.setSound} />
                   {isWeb ? null : <HapticChoice />}
                 </Card>
-                <Card title="演出" footer="ホームを開いているあいだだけ動きます。ホームの空を長押しすると、花火と流れ星を試せます。">
-                  <SwitchRow label="Zap で空に花火" hint="金額が大きいほど大きく。朝・昼は紙吹雪" value={prefs.zapFireworks} onChange={prefs.setZapFireworks} />
-                  <SwitchRow label="新しいブロックで流れ星" hint="1 分ごとに mempool.space で確かめます" value={prefs.blockMeteors} onChange={prefs.setBlockMeteors} />
+                <Card title={t("演出")} footer={t("ホームを開いているあいだだけ動きます。ホームの空を長押しすると、花火と流れ星を試せます。")}>
+                  <SwitchRow label={t("Zap で空に花火")} hint={t("金額が大きいほど大きく。朝・昼は紙吹雪")} value={prefs.zapFireworks} onChange={prefs.setZapFireworks} />
+                  <SwitchRow label={t("新しいブロックで流れ星")} hint={t("1 分ごとに mempool.space で確かめます")} value={prefs.blockMeteors} onChange={prefs.setBlockMeteors} />
                   {/* 季節と行事・神社（まとまり 3・4） */}
-                  <SwitchRow label="季節の行事の演出" hint="お花見・七夕・十五夜・お正月などに 1 日 1 回" value={prefs.seasonalShows} onChange={prefs.setSeasonalShows} />
-                  <SwitchRow label="ちゃぶ台返しの演出" hint="自分の投稿を消すときに出ます" value={prefs.chabudai} onChange={prefs.setChabudai} />
-                  <SwitchRow label="Zap を賽銭箱にする" hint="ご縁（5）などで送れます（払い方は同じ）" value={prefs.saisenZap} onChange={prefs.setSaisenZap} />
+                  <SwitchRow label={t("季節の行事の演出")} hint={t("お花見・七夕・十五夜・お正月などに 1 日 1 回")} value={prefs.seasonalShows} onChange={prefs.setSeasonalShows} />
+                  <SwitchRow label={t("ちゃぶ台返しの演出")} hint={t("自分の投稿を消すときに出ます")} value={prefs.chabudai} onChange={prefs.setChabudai} />
+                  <SwitchRow label={t("Zap を賽銭箱にする")} hint={t("ご縁（5）などで送れます（払い方は同じ）")} value={prefs.saisenZap} onChange={prefs.setSaisenZap} />
                 </Card>
               </>
             ) : null}
@@ -806,8 +839,8 @@ export default function SettingsScreen() {
                       {mode === "remote" || mode === "extension" ? (
                         <Footnote>
                           {mode === "remote"
-                            ? `いいねのたびに署名アプリ（${signerAppName} など）の確認が出るときは、署名アプリで Noroshi を「いつも許可」にしてください。`
-                            : "いいねのたびに確認が出るときは、拡張機能の画面で「いつも許可（Remember）」を選んでください。"}
+                            ? t("いいねのたびに署名アプリ（{app} など）の確認が出るときは、署名アプリで Noroshi を「いつも許可」にしてください。", { app: signerAppName })
+                            : t("いいねのたびに確認が出るときは、拡張機能の画面で「いつも許可（Remember）」を選んでください。")}
                         </Footnote>
                       ) : null}
                     </>
@@ -824,17 +857,17 @@ export default function SettingsScreen() {
                       </Txt>
                     </View>
                   </View>
-                  <Row icon="key" label="ログインのしかた" value={SIGNER_LABEL[mode]} />
+                  <Row icon="key" label={t("ログインのしかた")} value={t(SIGNER_LABEL[mode])} />
                   {!isWeb && accounts.some((a) => a.mode === "local") ? (
                     <SwitchRow
-                      label={isAndroid ? "指紋・顔の認証はアプリを開いたときに 1 回だけ" : "Face ID はアプリを開いたときに 1 回だけ"}
-                      hint="オフにすると、いいね・投稿のたびに確かめます"
+                      label={isAndroid ? t("指紋・顔の認証はアプリを開いたときに 1 回だけ") : t("Face ID はアプリを開いたときに 1 回だけ")}
+                      hint={t("オフにすると、いいね・投稿のたびに確かめます")}
                       value={prefs.unlockOnce}
                       onChange={prefs.setUnlockOnce}
                     />
                   ) : null}
                 </Card>
-                <Card title="アカウント" footer="アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。">
+                <Card title={t("アカウント")} footer={t("アカウントを足すと、こことマイページから切り替えられます。アプリの通知は、使っているアカウントのものが出ます。")}>
                   {accounts.length > 1
                     ? accounts.map((a) => (
                         <View key={a.pubkey}>
@@ -843,18 +876,18 @@ export default function SettingsScreen() {
                             pubkey={a.pubkey}
                             sub={
                               <Txt tone="sub" className="text-[11px]">
-                                {SIGNER_LABEL[a.mode]}
+                                {t(SIGNER_LABEL[a.mode])}
                               </Txt>
                             }
                             right={
                               a.pubkey === me ? (
                                 <Txt tone="accent" className="text-[12px] font-bold">
-                                  使用中
+                                  {t("使用中")}
                                 </Txt>
                               ) : (
                                 <View className="flex-row gap-[6px]">
-                                  <Button size="sm" icon="switch" label="切替" onPress={() => switchAccount(a.pubkey)} />
-                                  <Button size="sm" icon="close" label="" accessibilityLabel="このアカウントをログアウト" onPress={() => removeAccount(a.pubkey, a.mode)} />
+                                  <Button size="sm" icon="switch" label={t("切替")} onPress={() => switchAccount(a.pubkey)} />
+                                  <Button size="sm" icon="close" label="" accessibilityLabel={t("このアカウントをログアウト")} onPress={() => removeAccount(a.pubkey, a.mode)} />
                                 </View>
                               )
                             }
@@ -862,19 +895,19 @@ export default function SettingsScreen() {
                         </View>
                       ))
                     : null}
-                  <Row icon="user-plus" tone="accent" label="アカウントを追加" onPress={() => router.push("/account-add")} />
-                  {keySigner ? <Row icon="key" label="秘密鍵を控える" hint="新しい端末でログインするときに使います" chevron={false} onPress={exportKey} /> : null}
+                  <Row icon="user-plus" tone="accent" label={t("アカウントを追加")} onPress={() => router.push("/account-add")} />
+                  {keySigner ? <Row icon="key" label={t("秘密鍵を控える")} hint={t("新しい端末でログインするときに使います")} chevron={false} onPress={exportKey} /> : null}
                 </Card>
                 <Card
                   footer={
                     canSign
-                      ? "ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。"
-                      : "読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。"
+                      ? t("ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。")
+                      : t("読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。")
                   }
                 >
-                  <Row tone="hot" label="ログアウト" chevron={false} onPress={doLogout} />
+                  <Row tone="hot" label={t("ログアウト")} chevron={false} onPress={doLogout} />
                   {/* アカウントを消す（NIP-62）。読み取り専用のログインでは署名できないので出さない */}
-                  {canSign ? <Row tone="hot" label="アカウントを消す…" accessibilityLabel="アカウントを消す" onPress={() => router.push("/vanish")} /> : null}
+                  {canSign ? <Row tone="hot" label={t("アカウントを消す…")} accessibilityLabel={t("アカウントを消す")} onPress={() => router.push("/vanish")} /> : null}
                 </Card>
               </>
             ) : null}
@@ -882,27 +915,27 @@ export default function SettingsScreen() {
             {show("wallet") ? (
               <>
                 {wallet.status === "ready" ? (
-                  <Card title="つないでいるウォレット">
+                  <Card title={t("つないでいるウォレット")}>
                     <Row
                       icon="zap"
                       iconColor="#f7931a"
-                      label={wallet.alias ?? "NWC ウォレット"}
+                      label={wallet.alias ?? t("NWC ウォレット")}
                       bold
                       value={wallet.balance !== undefined ? `${formatNumber(wallet.balance)} sats` : undefined}
                     />
-                    <Row tone="hot" label="接続を解除" chevron={false} onPress={confirmDisconnectWallet} />
+                    <Row tone="hot" label={t("接続を解除")} chevron={false} onPress={confirmDisconnectWallet} />
                   </Card>
                 ) : (
                   <Card
-                    title="ウォレットをつなぐ"
+                    title={t("ウォレットをつなぐ")}
                     footer={
                       isWeb
-                        ? "接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。"
+                        ? t("接続文字列はこのタブの中だけで使い、保存しません（再読み込みで切れます）。")
                         : isAndroid
-                          ? "接続文字列は、この端末の安全な保存場所（Android Keystore）にだけ保存します。"
-                          : "接続文字列は、iPhone の Keychain にだけ保存します。"
+                          ? t("接続文字列は、この端末の安全な保存場所（Android Keystore）にだけ保存します。")
+                          : t("接続文字列は、iPhone の Keychain にだけ保存します。")
                     }
-                    more="Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。"
+                    more={t("Alby Hub などの NWC 対応ウォレットで接続文字列（nostr+walletconnect://…）を発行して、ここに貼り付けます。")}
                   >
                     <WalletPairButton />
                     <Block>
@@ -912,7 +945,7 @@ export default function SettingsScreen() {
                             value={nwc}
                             onChangeText={setNwc}
                             placeholder="nostr+walletconnect://…"
-                            accessibilityLabel="NWC 接続文字列"
+                            accessibilityLabel={t("NWC 接続文字列")}
                             secureTextEntry
                             // パスワードの自動入力・保存の対象にしない（iPhone のパスワードの候補が出ていた）
                             textContentType="none"
@@ -923,20 +956,20 @@ export default function SettingsScreen() {
                           />
                         </View>
                         <Button
-                          label={wallet.status === "loading" ? "接続中…" : "つなぐ"}
+                          label={wallet.status === "loading" ? t("接続中…") : t("つなぐ")}
                           variant="primary"
                           disabled={!nwc.trim() || wallet.status === "loading"}
                           onPress={doConnectWallet}
                         />
                       </View>
-                      {wallet.status === "error" ? <Footnote tone="hot">{wallet.error ?? "つながりませんでした"}</Footnote> : null}
+                      {wallet.status === "error" ? <Footnote tone="hot">{wallet.error ?? t("つながりませんでした")}</Footnote> : null}
                     </Block>
                   </Card>
                 )}
                 {wallet.status === "ready" ? <WalletHistory /> : null}
-                <Card title="Zap の金額">
+                <Card title={t("Zap の金額")}>
                   <Block>
-                    <Txt className="text-[15.5px]">既定の金額</Txt>
+                    <Txt className="text-[15.5px]">{t("既定の金額")}</Txt>
                     <ButtonRow>
                       {zapPresets.map((a) => (
                         <Button
@@ -954,10 +987,10 @@ export default function SettingsScreen() {
                       ))}
                     </ButtonRow>
                     <Txt tone="sub" className="text-[12.5px] leading-[17px]">
-                      {prefs.oneTapZap ? "⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ）" : "Zap の画面で最初に選ばれる金額です（⚡ の長押しで、並びから選んですぐ送れます）"}
+                      {prefs.oneTapZap ? t("⚡ を押すと、この金額をすぐ送ります（長押しで金額を選ぶ）") : t("Zap の画面で最初に選ばれる金額です（⚡ の長押しで、並びから選んですぐ送れます）")}
                     </Txt>
                   </Block>
-                  <SwitchRow label="ワンタップ Zap" hint="⚡ を 1 回押すだけで送ります。押しまちがいに注意" value={prefs.oneTapZap} onChange={prefs.setOneTapZap} />
+                  <SwitchRow label={t("ワンタップ Zap")} hint={t("⚡ を 1 回押すだけで送ります。押しまちがいに注意")} value={prefs.oneTapZap} onChange={prefs.setOneTapZap} />
                 </Card>
                 <ZapPresetEditor />
               </>
@@ -965,34 +998,34 @@ export default function SettingsScreen() {
 
             {show("alerts") ? (
               <>
-                <Card title="音と振動" footer="この時間は、通知・DM の音と振動、Mac の通知を止めます（「通知」タブには届きます）。">
-                  <SwitchRow label="おやすみ時間" hint="決めた時間は静かにします" value={prefs.quietHours.on} onChange={(on) => prefs.setQuietHours({ ...prefs.quietHours, on })} />
+                <Card title={t("音と振動")} footer={t("この時間は、通知・DM の音と振動、Mac の通知を止めます（「通知」タブには届きます）。")}>
+                  <SwitchRow label={t("おやすみ時間")} hint={t("決めた時間は静かにします")} value={prefs.quietHours.on} onChange={(on) => prefs.setQuietHours({ ...prefs.quietHours, on })} />
                   {prefs.quietHours.on ? (
                     <>
-                      <Row icon="clock" label="始まり" value={`${prefs.quietHours.from} 時`} accessibilityLabel={`おやすみ時間の始まり：${prefs.quietHours.from} 時`} onPress={() => chooseQuietHour("from")} />
-                      <Row icon="clock" label="終わり" value={`${prefs.quietHours.to} 時`} accessibilityLabel={`おやすみ時間の終わり：${prefs.quietHours.to} 時`} onPress={() => chooseQuietHour("to")} />
+                      <Row icon="clock" label={t("始まり")} value={t("{h} 時", { h: prefs.quietHours.from })} accessibilityLabel={t("おやすみ時間の始まり：{h} 時", { h: prefs.quietHours.from })} onPress={() => chooseQuietHour("from")} />
+                      <Row icon="clock" label={t("終わり")} value={t("{h} 時", { h: prefs.quietHours.to })} accessibilityLabel={t("おやすみ時間の終わり：{h} 時", { h: prefs.quietHours.to })} onPress={() => chooseQuietHour("to")} />
                     </>
                   ) : null}
                 </Card>
-                <Card title="通知に出す人" footer="知らない人のいいね・返信・リポスト・メンションを出しません。Zap・キーワード・投稿の通知は出します。">
+                <Card title={t("通知に出す人")} footer={t("知らない人のいいね・返信・リポスト・メンションを出しません。Zap・キーワード・投稿の通知は出します。")}>
                   <SwitchRow
-                    label="フォローしている人からの通知だけ"
-                    hint="知らない人の反応を出しません"
+                    label={t("フォローしている人からの通知だけ")}
+                    hint={t("知らない人の反応を出しません")}
                     value={prefs.alertsFollowingOnly}
                     onChange={prefs.setAlertsFollowingOnly}
                   />
                 </Card>
-                <Card title="通知を切った会話" footer="投稿の「⋯」・通知の長押しの「この会話の通知を切る」で切れます（この端末だけ）。">
+                <Card title={t("通知を切った会話")} footer={t("投稿の「⋯」・通知の長押しの「この会話の通知を切る」で切れます（この端末だけ）。")}>
                   <Row
-                    label={`通知を切った会話：${prefs.mutedThreads.length} 件`}
+                    label={t("通知を切った会話：{n} 件", { n: prefs.mutedThreads.length })}
                     right={
                       prefs.mutedThreads.length > 0 ? (
                         <Button
                           size="sm"
-                          label="すべて戻す"
+                          label={t("すべて戻す")}
                           onPress={() => {
                             prefs.setThreadMuted([...prefs.mutedThreads], false);
-                            toast("会話の通知をすべて戻しました");
+                            toast(t("会話の通知をすべて戻しました"));
                           }}
                         />
                       ) : null
@@ -1004,9 +1037,9 @@ export default function SettingsScreen() {
 
             {show("keyword") ? (
               <Card
-                title="通知する言葉"
-                footer={`この言葉を含む投稿を、フォローしていない人のものでも「通知」の「言葉」に出します（${prefs.alertWords.length} / ${MAX_ALERT_WORDS} 個）。`}
-                more="アプリを開いているあいだの新着と、検索リレー（NIP-50）で見つかったこの 1 日の投稿です。"
+                title={t("通知する言葉")}
+                footer={t("この言葉を含む投稿を、フォローしていない人のものでも「通知」の「言葉」に出します（{n} / {max} 個）。", { n: prefs.alertWords.length, max: MAX_ALERT_WORDS })}
+                more={t("アプリを開いているあいだの新着と、検索リレー（NIP-50）で見つかったこの 1 日の投稿です。")}
               >
                 <Block>
                   <View className="flex-row items-center gap-[8px]">
@@ -1014,13 +1047,13 @@ export default function SettingsScreen() {
                       <TextField
                         value={alertWord}
                         onChangeText={setAlertWord}
-                        placeholder="知りたい言葉"
-                        accessibilityLabel="通知する言葉"
+                        placeholder={t("知りたい言葉")}
+                        accessibilityLabel={t("通知する言葉")}
                         returnKeyType="done"
                         onSubmitEditing={addAlertWord}
                       />
                     </View>
-                    <Button icon="plus" label="足す" variant="accent" disabled={!alertWord.trim()} onPress={addAlertWord} />
+                    <Button icon="plus" label={t("足す")} variant="accent" disabled={!alertWord.trim()} onPress={addAlertWord} />
                   </View>
                   {prefs.alertWords.length > 0 ? (
                     <ButtonRow>
@@ -1030,7 +1063,7 @@ export default function SettingsScreen() {
                           label={`${w} ×`}
                           size="sm"
                           icon="bell"
-                          accessibilityHint="押すと外します"
+                          accessibilityHint={t("押すと外します")}
                           onPress={() => {
                             feedback.tap();
                             prefs.removeAlertWord(w);
@@ -1039,7 +1072,7 @@ export default function SettingsScreen() {
                       ))}
                     </ButtonRow>
                   ) : (
-                    <Footnote>まだ言葉はありません。</Footnote>
+                    <Footnote>{t("まだ言葉はありません。")}</Footnote>
                   )}
                 </Block>
               </Card>
@@ -1047,13 +1080,13 @@ export default function SettingsScreen() {
 
             {show("mute") ? (
               <>
-                <Card title="ミュートする言葉" footer="この言葉を含む投稿を隠します。">
+                <Card title={t("ミュートする言葉")} footer={t("この言葉を含む投稿を隠します。")}>
                   <Block>
                     <View className="flex-row items-center gap-[8px]">
                       <View className="min-w-0 flex-1">
-                        <TextField value={word} onChangeText={setWord} placeholder="隠したい言葉" accessibilityLabel="ミュートする言葉" returnKeyType="done" onSubmitEditing={addMutedWord} />
+                        <TextField value={word} onChangeText={setWord} placeholder={t("隠したい言葉")} accessibilityLabel={t("ミュートする言葉")} returnKeyType="done" onSubmitEditing={addMutedWord} />
                       </View>
-                      <Button icon="plus" label="足す" variant="accent" disabled={!word.trim()} onPress={addMutedWord} />
+                      <Button icon="plus" label={t("足す")} variant="accent" disabled={!word.trim()} onPress={addMutedWord} />
                     </View>
                     {prefs.mutedWords.length > 0 ? (
                       <ButtonRow>
@@ -1062,7 +1095,7 @@ export default function SettingsScreen() {
                             key={w}
                             label={`${w} ×`}
                             size="sm"
-                            accessibilityHint="押すと外します"
+                            accessibilityHint={t("押すと外します")}
                             onPress={() => {
                               feedback.tap();
                               prefs.removeMutedWord(w);
@@ -1073,17 +1106,17 @@ export default function SettingsScreen() {
                     ) : null}
                   </Block>
                 </Card>
-                <Card title="ミュートした人" footer="投稿の「⋯」・プロフィールからミュートできます。NIP-51 のミュート一覧の人も隠します。">
+                <Card title={t("ミュートした人")} footer={t("投稿の「⋯」・プロフィールからミュートできます。NIP-51 のミュート一覧の人も隠します。")}>
                   {prefs.mutedPubkeys.length > 0 ? (
                     prefs.mutedPubkeys.map((p) => <MutedUser key={p} pubkey={p} onUnmute={() => prefs.toggleMutedPubkey(p)} />)
                   ) : (
-                    <Row label="まだいません" tone="sub" />
+                    <Row label={t("まだいません")} tone="sub" />
                   )}
                 </Card>
                 {prefs.hideRepostsOf.length > 0 ? (
-                  <Card title="リポストを非表示にした人">
+                  <Card title={t("リポストを非表示にした人")}>
                     {prefs.hideRepostsOf.map((p) => (
-                      <MutedUser key={`rp:${p}`} pubkey={p} what="リポストの非表示" onUnmute={() => prefs.setHideReposts(p, false)} />
+                      <MutedUser key={`rp:${p}`} pubkey={p} what={t("リポストの非表示")} onUnmute={() => prefs.setHideReposts(p, false)} />
                     ))}
                   </Card>
                 ) : null}
@@ -1098,28 +1131,28 @@ export default function SettingsScreen() {
 
             {show("relays") ? (
               <>
-                <Card title="つなぎ方" footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">切り替えはアプリの再起動後に反映されます。</Footnote> : undefined}>
+                <Card title={t("つなぎ方")} footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">{t("切り替えはアプリの再起動後に反映されます。")}</Footnote> : undefined}>
                   <ChoiceRow
-                    label="つなぐリレー"
-                    title="リレーのつなぎ方"
+                    label={t("つなぐリレー")}
+                    title={t("リレーのつなぎ方")}
                     options={[
-                      { id: "public" as const, label: "公開リレー" },
-                      { id: "dev" as const, label: "開発リレー", desc: "テスト用リレーにだけつなぎます（公開リレーには投稿しません）" },
+                      { id: "public" as const, label: t("公開リレー") },
+                      { id: "dev" as const, label: t("開発リレー"), desc: t("テスト用リレーにだけつなぎます（公開リレーには投稿しません）") },
                     ]}
                     value={prefs.relayMode}
                     onChange={(m) => prefs.setRelayMode(m)}
                   />
                 </Card>
                 {bootMode === "dev" ? (
-                  <Card title="開発リレー">
+                  <Card title={t("開発リレー")}>
                     <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
                   </Card>
                 ) : (
                   <>
                     <Card
-                      title="いつもつなぐリレー"
-                      footer="切れたリレーは、自動でも間をあけながらつなぎ直します（アプリに戻ったとき・通信が戻ったときはすぐに）。"
-                      more="初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。"
+                      title={t("いつもつなぐリレー")}
+                      footer={t("切れたリレーは、自動でも間をあけながらつなぎ直します（アプリに戻ったとき・通信が戻ったときはすぐに）。")}
+                      more={t("初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。")}
                     >
                       {prefs.relays.map((url) => (
                         <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
@@ -1131,33 +1164,35 @@ export default function SettingsScreen() {
                               value={newRelay}
                               onChangeText={setNewRelay}
                               placeholder="wss://relay.example"
-                              accessibilityLabel="追加するリレーの URL"
+                              accessibilityLabel={t("追加するリレーの URL")}
                               keyboardType="url"
                               returnKeyType="done"
                               onSubmitEditing={addRelay}
                             />
                           </View>
-                          <Button label="＋ 追加" variant="accent" onPress={addRelay} />
+                          <Button label={t("＋ 追加")} variant="accent" onPress={addRelay} />
                         </View>
                         {relayError ? <Footnote tone="hot">{relayError}</Footnote> : null}
                       </Block>
                       <Row
                         icon="repost"
-                        label="つなぎ直す"
-                        hint="切れているリレーに、いますぐつなぎ直します"
+                        label={t("つなぎ直す")}
+                        hint={t("切れているリレーに、いますぐつなぎ直します")}
                         chevron={false}
                         onPress={() => {
                           reviveRelays(true);
-                          toast("切れているリレーにつなぎ直しています…");
+                          toast(t("切れているリレーにつなぎ直しています…"));
                         }}
                       />
-                      <Row icon="corner-left" label="初期値に戻す" chevron={false} onPress={resetRelays} />
+                      <Row icon="corner-left" label={t("初期値に戻す")} chevron={false} onPress={resetRelays} />
                     </Card>
+                    {/* おすすめの組（日本向け・世界向けなど）を 1 回で選ぶ */}
+                    <RelayPresetsCard />
                     <Card
-                      title="自分のリレー一覧（NIP-65）"
-                      footer={nip65Extra.length > 0 ? `上の一覧にないものも ${nip65Extra.length} 個つないでいます。編集は「自分のリレー一覧」で。` : undefined}
+                      title={t("自分のリレー一覧（NIP-65）")}
+                      footer={nip65Extra.length > 0 ? t("上の一覧にないものも {n} 個つないでいます。編集は「自分のリレー一覧」で。", { n: nip65Extra.length }) : undefined}
                     >
-                      <SwitchRow label="自分のリレー一覧（NIP-65）も使う" hint="公開した一覧のリレーにもつなぎます" value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+                      <SwitchRow label={t("自分のリレー一覧（NIP-65）も使う")} hint={t("公開した一覧のリレーにもつなぎます")} value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
                       {nip65Extra.map((url) => (
                         <RelayRow key={url} url={url} connected={isConnected(url)} />
                       ))}
@@ -1169,9 +1204,9 @@ export default function SettingsScreen() {
 
             {show("nip65") ? (
               <Card
-                title="自分のリレー一覧（NIP-65）"
-                footer="札（read+write）を押すと、read / write を切り替えられます。"
-                more="あなたの投稿を読む・書くリレーの一覧です。ほかのクライアントも、この一覧を見てあなたの投稿を探します。"
+                title={t("自分のリレー一覧（NIP-65）")}
+                footer={t("札（read+write）を押すと、read / write を切り替えられます。")}
+                more={t("あなたの投稿を読む・書くリレーの一覧です。ほかのクライアントも、この一覧を見てあなたの投稿を探します。")}
               >
                 <RelayListEditor initial={nip65} withMarkers canSign={canSign} onPublish={(list) => publishRelayList(list, relayListEvent?.created_at)} />
               </Card>
@@ -1179,9 +1214,9 @@ export default function SettingsScreen() {
 
             {show("dmRelays") ? (
               <Card
-                title="DM を受け取るリレー（kind 10050）"
-                footer="相手はこのリレーに DM を送ります。2〜3 個がおすすめです。"
-                more="おすすめは auth.nostr1.com（認証した本人にだけ DM を渡す）・relay.0xchat.com（DM のアプリ 0xchat のリレー）・nos.lol（大きくて安定したリレー）です。"
+                title={t("DM を受け取るリレー（kind 10050）")}
+                footer={t("相手はこのリレーに DM を送ります。2〜3 個がおすすめです。")}
+                more={t("おすすめは auth.nostr1.com（認証した本人にだけ DM を渡す）・relay.0xchat.com（DM のアプリ 0xchat のリレー）・nos.lol（大きくて安定したリレー）です。")}
               >
                 <RelayListEditor
                   initial={dmRelays}
@@ -1203,34 +1238,34 @@ export default function SettingsScreen() {
 
             {show("push") ? (
               pushConfigured() ? (
-                <Card title="届ける通知" footer={`通知サーバー：${NOTIFY_SERVER_URL}`}>
-                  {NOTIFY_TYPES.map((t) => (
-                    <SwitchRow key={t} label={NOTIFY_LABEL[t]} value={prefs.notify[t]} onChange={(v) => prefs.setNotify(t, v)} />
+                <Card title={t("届ける通知")} footer={t("通知サーバー：{url}", { url: NOTIFY_SERVER_URL })}>
+                  {NOTIFY_TYPES.map((type) => (
+                    <SwitchRow key={type} label={t(NOTIFY_LABEL[type])} value={prefs.notify[type]} onChange={(v) => prefs.setNotify(type, v)} />
                   ))}
                 </Card>
               ) : (
                 <Card
-                  title="アプリを閉じているあいだの通知"
+                  title={t("アプリを閉じているあいだの通知")}
                   footer={
                     isWeb
-                      ? "Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。"
-                      : "アプリを開いているあいだの通知は「通知」タブで見られます。"
+                      ? t("Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。")
+                      : t("アプリを開いているあいだの通知は「通知」タブで見られます。")
                   }
-                  more="パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。"
+                  more={t("パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。")}
                 >
                   <Row
                     icon="bell"
-                    label="ntfy アプリで受け取る"
-                    hint={isAndroid ? "Android の ntfy アプリ（Google Play・F-Droid）で受け取れます" : "iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）"}
+                    label={t("ntfy アプリで受け取る")}
+                    hint={isAndroid ? t("Android の ntfy アプリ（Google Play・F-Droid）で受け取れます") : t("iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）")}
                   />
-                  <Row icon="external" label="ntfy の使い方" accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
+                  <Row icon="external" label={t("ntfy の使い方")} accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
                 </Card>
               )
             ) : null}
 
             {show("upload") ? (
               <>
-                <Card title="アップロード先" footer="アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。" more="投稿画面の画像ボタンで選んだ写真・動画を、このサーバー（Blossom）に置いて、URL を本文に入れます。">
+                <Card title={t("アップロード先")} footer={t("アップロードしたものは誰でも見られます。写真は書き出し直すので、撮影場所などの情報は付きません。")} more={t("投稿画面の画像ボタンで選んだ写真・動画を、このサーバー（Blossom）に置いて、URL を本文に入れます。")}>
                   <Block>
                     <MediaServerField />
                   </Block>
@@ -1240,20 +1275,20 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("perf") ? (
-              <Card title="重さの記録" footer="重いと感じたら、少し使ってから「記録をコピー」を押して、そのまま貼って送ってください。" more="届いたイベントの数・リレーの名前・画面が止まった時間などです。投稿の本文や相手の公開鍵は入りません。">
+              <Card title={t("重さの記録")} footer={t("重いと感じたら、少し使ってから「記録をコピー」を押して、そのまま貼って送ってください。")} more={t("届いたイベントの数・リレーの名前・画面が止まった時間などです。投稿の本文や相手の公開鍵は入りません。")}>
                 <Diagnostics />
               </Card>
             ) : null}
 
             {show("about") ? (
               <>
-                <Card title="このアプリ" footer="不具合を伝えるときは、この画面のスクリーンショットを添えてください。">
+                <Card title={t("このアプリ")} footer={t("不具合を伝えるときは、この画面のスクリーンショットを添えてください。")}>
                   <BootLog />
                   {Platform.OS !== "web" ? <CheckUpdate /> : null}
                 </Card>
                 <Card>
-                  <Row icon="article" label="利用規約" onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
-                  <Row icon="lock" label="プライバシーポリシー" onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
+                  <Row icon="article" label={t("利用規約")} onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
+                  <Row icon="lock" label={t("プライバシーポリシー")} onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
                 </Card>
               </>
             ) : null}

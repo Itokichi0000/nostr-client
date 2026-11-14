@@ -1,3 +1,4 @@
+// i18n-ignore-file（干支の字と読みは年賀状の中身。英語の動物の名前は辞書 en/lib.ts にあり、出すところで t(eto) する）
 // 干支（十二支）と年賀状の季節。年賀状（DM の noroshi-card）で使う
 import { japanDay, monthDay, type JapanDay } from "./japanDate";
 

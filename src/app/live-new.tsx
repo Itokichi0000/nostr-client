@@ -18,6 +18,7 @@ import { goBack } from "@/lib/nav";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useCanSign } from "@/nostr/account";
 import { startLive } from "@/nostr/live";
+import { t } from "@/i18n";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -47,7 +48,7 @@ export default function NewLiveScreen() {
     try {
       await startLive({ title, streaming, summary, starts: starts ?? undefined }, announce);
       feedback.sent();
-      toast(starts ? "配信の予定を出しました" : "ライブ配信を始めました");
+      toast(starts ? t("配信の予定を出しました") : t("ライブ配信を始めました"));
       router.replace("/live");
     } catch (e) {
       feedback.error();
@@ -59,38 +60,38 @@ export default function NewLiveScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="ライブ配信" onClose={goBack}>
+      <Window title={t("ライブ配信")} onClose={goBack}>
         {/* iPhone：打っている欄と下のボタンがキーボードに隠れないよう、その分だけ下をあけて欄まで動かす */}
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
           <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="live" size={14} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">
-              配信を Nostr で知らせます（NIP-53）。映像は OBS・zap.stream・YouTube などで流し、その URL を入れてください。フォローの人の「ライブ」の一覧と、zap.stream などのクライアントに出ます。アプリを開いているあいだは、ライブ中の印を出し直し続けます
+              {t("配信を Nostr で知らせます（NIP-53）。映像は OBS・zap.stream・YouTube などで流し、その URL を入れてください。フォローの人の「ライブ」の一覧と、zap.stream などのクライアントに出ます。アプリを開いているあいだは、ライブ中の印を出し直し続けます")}
             </Txt>
           </View>
-          <Field label="題">
-            <TextField value={title} onChangeText={setTitle} placeholder="例：ノードを立てながら雑談" accessibilityLabel="配信の題" maxLength={120} />
+          <Field label={t("題")}>
+            <TextField value={title} onChangeText={setTitle} placeholder={t("例：ノードを立てながら雑談")} accessibilityLabel={t("配信の題")} maxLength={120} />
           </Field>
-          <Field label="配信の URL（.m3u8 なら、その場で見られます）">
+          <Field label={t("配信の URL（.m3u8 なら、その場で見られます）")}>
             <TextField
               value={streaming}
               onChangeText={setStreaming}
               placeholder="https://…/live.m3u8"
-              accessibilityLabel="配信の URL"
+              accessibilityLabel={t("配信の URL")}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
             />
           </Field>
-          <Field label="説明（なくてもよい）">
-            <TextField value={summary} onChangeText={setSummary} placeholder="どんな配信か" accessibilityLabel="配信の説明" multiline maxLength={300} />
+          <Field label={t("説明（なくてもよい）")}>
+            <TextField value={summary} onChangeText={setSummary} placeholder={t("どんな配信か")} accessibilityLabel={t("配信の説明")} multiline maxLength={300} />
           </Field>
-          <Field label="始める時刻">
+          <Field label={t("始める時刻")}>
             <View className="flex-row flex-wrap gap-[8px]">
               <Button
                 size="sm"
                 icon="live"
-                label="いますぐ"
+                label={t("いますぐ")}
                 variant={starts === null ? "selected" : "outline"}
                 accessibilityState={{ selected: starts === null }}
                 onPress={() => setStarts(null)}
@@ -98,25 +99,25 @@ export default function NewLiveScreen() {
               <Button
                 size="sm"
                 icon="clock"
-                label={starts ? `${formatSendTime(starts)}（${untilText(starts)}）` : "時刻を決める"}
+                label={starts ? t("{when}（{until}）", { when: formatSendTime(starts), until: untilText(starts) }) : t("時刻を決める")}
                 variant={starts !== null ? "selected" : "outline"}
                 accessibilityState={{ selected: starts !== null }}
-                onPress={() => chooseSendTime({ title: "配信を始める時刻", initial: starts ?? undefined }, (at) => setStarts(at))}
+                onPress={() => chooseSendTime({ title: t("配信を始める時刻"), initial: starts ?? undefined }, (at) => setStarts(at))}
               />
             </View>
           </Field>
           <Pressable
             accessibilityRole="switch"
             accessibilityState={{ checked: announce }}
-            accessibilityLabel="タイムラインにも投稿で知らせる"
+            accessibilityLabel={t("タイムラインにも投稿で知らせる")}
             onPress={() => setAnnounce((a) => !a)}
             className="flex-row items-center gap-[10px] rounded-[16px] border border-line bg-panel px-[12px] py-[10px]"
           >
             <Icon name={announce ? "check" : "plus"} size={16} tone={announce ? "accent" : "sub"} />
-            <Txt className="flex-1 text-[13px]">タイムラインにも投稿で知らせる（配信のカードが付きます）</Txt>
+            <Txt className="flex-1 text-[13px]">{t("タイムラインにも投稿で知らせる（配信のカードが付きます）")}</Txt>
           </Pressable>
           <Button
-            label={starts ? "配信の予定を出す" : "配信を始める"}
+            label={starts ? t("配信の予定を出す") : t("配信を始める")}
             icon="live"
             variant="primary"
             size="lg"

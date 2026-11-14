@@ -155,7 +155,7 @@ function sento(c: Ctx, x: number, y: number) {
   cv.rect("#2f4a8a", x + 18, y + 25, 14, 9);
   cv.rect("#3a2a1a", x + 22, y + 29, 1, 5);
   cv.rect("#3a2a1a", x + 27, y + 29, 1, 5);
-  c.labels.push({ x: cx * TILE, y: (y + 29) * TILE, text: "ゆ", color: WHITE, size: 20 });
+  c.labels.push({ x: cx * TILE, y: (y + 29) * TILE, text: "ゆ", color: WHITE, size: 20 }); // i18n-ignore（ドット絵の看板。日本の街の飾り）
   if (c.o.season === "summer") {
     furin(c, x + 9, y + 24);
     furin(c, x + 40, y + 24);
@@ -341,7 +341,7 @@ function dagashiya(c: Ctx, x: number, y: number) {
   snowCap(c, cx, y + 1, 32);
   cv.rect(WOOD_DARK, x + 5, y + 9, 28, 5);
   cv.rect("#f4ead2", x + 6, y + 10, 26, 3);
-  c.labels.push({ x: cx * TILE, y: (y + 11.5) * TILE, text: "だがし", color: "#d9412b", size: 11 });
+  c.labels.push({ x: cx * TILE, y: (y + 11.5) * TILE, text: "だがし", color: "#d9412b", size: 11 }); // i18n-ignore（ドット絵の看板。日本の街の飾り）
   cv.rect("#b9824a", x + 1, y + 14, 36, 17);
   for (let k = 0; k < 36; k += 3) cv.rect("#9a6b3a", x + 1 + k, y + 14, 1, 17);
   // 中の棚とお菓子
@@ -366,7 +366,7 @@ function dagashiya(c: Ctx, x: number, y: number) {
     cv.rect(WOOD_DARK, x + 35, y + 16, 1, 15);
     cv.rect(WHITE, x + 36, y + 17, 6, 7);
     cv.rect("#3a6fc4", x + 36, y + 23, 6, 1);
-    c.labels.push({ x: (x + 39) * TILE, y: (y + 20) * TILE, text: "氷", color: "#d9412b", size: 13 });
+    c.labels.push({ x: (x + 39) * TILE, y: (y + 20) * TILE, text: "氷", color: "#d9412b", size: 13 }); // i18n-ignore（ドット絵の看板。日本の街の飾り）
   }
   // ガチャガチャ
   ["#e0482c", "#3a6fc4"].forEach((body, i) => {
@@ -404,10 +404,10 @@ function lanterns(c: Ctx, x: number, y: number, w: number) {
 }
 
 const STALLS: { name: string; color: string; size: number }[] = [
-  { name: "たこ焼", color: "#e0482c", size: 11 },
-  { name: "かき氷", color: "#3a6fc4", size: 11 },
-  { name: "金魚すくい", color: "#d9412b", size: 8.5 },
-  { name: "射的", color: "#2f7f5a", size: 11 },
+  { name: "たこ焼", color: "#e0482c", size: 11 }, // i18n-ignore（ドット絵の看板。日本の街の飾り）
+  { name: "かき氷", color: "#3a6fc4", size: 11 }, // i18n-ignore（ドット絵の看板。日本の街の飾り）
+  { name: "金魚すくい", color: "#d9412b", size: 8.5 }, // i18n-ignore（ドット絵の看板。日本の街の飾り）
+  { name: "射的", color: "#2f7f5a", size: 11 }, // i18n-ignore（ドット絵の看板。日本の街の飾り）
 ];
 
 /** 屋台 1 つ（25×30 ドット） */

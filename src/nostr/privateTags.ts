@@ -9,6 +9,7 @@ import { kv } from "@/lib/kv";
 
 import { ndk } from "./ndk";
 import { withSignerTimeout } from "./signers";
+import { t } from "@/i18n";
 
 export type Tags = string[][];
 
@@ -28,9 +29,9 @@ export function parseTags(json: string): Tags {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new Error("非公開の項目を読めませんでした（形が違います）");
+    throw new Error(t("非公開の項目を読めませんでした（形が違います）"));
   }
-  if (!Array.isArray(raw)) throw new Error("非公開の項目を読めませんでした（形が違います）");
+  if (!Array.isArray(raw)) throw new Error(t("非公開の項目を読めませんでした（形が違います）"));
   const out: Tags = [];
   for (const t of raw.slice(0, MAX_TAGS)) {
     if (!Array.isArray(t) || t.length === 0 || t.length > MAX_FIELDS) continue;
@@ -94,7 +95,7 @@ export function signerPubkey(): string | null {
 /** 開くには、その人の署名者が要る（読み取り専用・署名者がまだないとき） */
 export class PrivateTagsLockedError extends Error {
   constructor() {
-    super("非公開の項目は、署名方式でログインすると読めます");
+    super(t("非公開の項目は、署名方式でログインすると読めます"));
   }
 }
 

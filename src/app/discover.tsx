@@ -17,6 +17,7 @@ import { useAccount } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { useFriendsOfFriends, type Suggestion } from "@/nostr/discover";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
+import { t } from "@/i18n";
 
 type Tab = "people" | "notes";
 
@@ -25,7 +26,7 @@ function Why({ s }: { s: Suggestion }) {
   const rest = s.count - names.length;
   return (
     <Txt tone="sub" className="text-[11.5px]" numberOfLines={2}>
-      {names.join("、")} {rest > 0 ? `ほか ${rest} 人` : ""}がフォロー
+      {rest > 0 ? t("{names} ほか {n} 人がフォロー", { names: names.join("、"), n: rest }) : t("{names} がフォロー", { names: names.join("、") })}
     </Txt>
   );
 }
@@ -34,25 +35,25 @@ function Tabs({ tab, setTab, count }: { tab: Tab; setTab: (t: Tab) => void; coun
   return (
     <View className="gap-[10px] px-[14px] pb-[8px] pt-[14px]">
       <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-        あなたがフォローしている人たちが、よくフォローしている人です（{count} 人の一覧から）。知らない人も、つながりで選べば安心です
+        {t("あなたがフォローしている人たちが、よくフォローしている人です（{count} 人の一覧から）。知らない人も、つながりで選べば安心です", { count })}
       </Txt>
       <View className="flex-row gap-[6px]">
         {(
           [
-            { id: "people", label: "人" },
-            { id: "notes", label: "その人たちの投稿" },
+            { id: "people", label: "人" }, // i18n-ignore（出すところで t() を通す）
+            { id: "notes", label: "その人たちの投稿" }, // i18n-ignore
           ] as const
-        ).map((t) => (
+        ).map((item) => (
           <Pressable
-            key={t.id}
+            key={item.id}
             accessibilityRole="tab"
-            accessibilityState={{ selected: tab === t.id }}
-            accessibilityLabel={t.label}
-            onPress={() => setTab(t.id)}
-            className={`rounded-full px-[13px] py-[7px] ${tab === t.id ? "bg-accent" : "bg-chip"}`}
+            accessibilityState={{ selected: tab === item.id }}
+            accessibilityLabel={t(item.label)}
+            onPress={() => setTab(item.id)}
+            className={`rounded-full px-[13px] py-[7px] ${tab === item.id ? "bg-accent" : "bg-chip"}`}
           >
-            <Txt tone={tab === t.id ? "panel" : "fg"} className="text-[13px] font-bold">
-              {t.label}
+            <Txt tone={tab === item.id ? "panel" : "fg"} className="text-[13px] font-bold">
+              {t(item.label)}
             </Txt>
           </Pressable>
         ))}
@@ -76,9 +77,9 @@ export default function DiscoverScreen() {
   const header = <Tabs tab={tab} setTab={setTab} count={from} />;
   return (
     <ScreenFrame>
-      <Window title="見つける" onClose={goBack}>
+      <Window title={t("見つける")} onClose={goBack}>
         {tab === "notes" ? (
-          <NoteList feed={feed} header={header} emptyText="まだ投稿がありません" />
+          <NoteList feed={feed} header={header} emptyText={t("まだ投稿がありません")} />
         ) : (
           <FlatList
             data={list}
@@ -89,7 +90,7 @@ export default function DiscoverScreen() {
               loading ? (
                 <SkeletonRows count={5} />
               ) : (
-                <EmptyState title="おすすめできる人がまだいません" body={follows.size === 0 ? "まず何人かフォローすると、そのつながりから見つけられます" : "フォローしている人のフォロー一覧が届いていません"} />
+                <EmptyState title={t("おすすめできる人がまだいません")} body={follows.size === 0 ? t("まず何人かフォローすると、そのつながりから見つけられます") : t("フォローしている人のフォロー一覧が届いていません")} />
               )
             }
           />

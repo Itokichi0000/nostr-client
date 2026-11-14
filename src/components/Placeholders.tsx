@@ -16,6 +16,7 @@ import { Txt } from "./Txt";
 import { useTheme } from "@/theme/ThemeProvider";
 import { usePrefs } from "@/lib/prefs";
 import { mixColor } from "@/theme/themes";
+import { t } from "@/i18n";
 
 /** 投稿の行の形をした影。ゆっくり明るさが変わる（視差効果を減らすなら止める） */
 export function SkeletonRows({ count = 5 }: { count?: number }) {
@@ -26,7 +27,7 @@ export function SkeletonRows({ count = 5 }: { count?: number }) {
       <MascotLoading />
       {Platform.OS === "web" ? (
         // Web 版はブラウザの CSS アニメーションで（毎フレーム JavaScript を動かさない）
-        <View style={reduced ? undefined : pulseStyle} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
+        <View style={reduced ? undefined : pulseStyle} accessibilityLabel={t("読み込み中")} accessibilityRole="progressbar">
           <SkeletonBody count={count} />
         </View>
       ) : (
@@ -43,7 +44,7 @@ function SkeletonNative({ count, reduced }: { count: number; reduced: boolean })
   }, [o, reduced]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
   return (
-    <Animated.View style={style} accessibilityLabel="読み込み中" accessibilityRole="progressbar">
+    <Animated.View style={style} accessibilityLabel={t("読み込み中")} accessibilityRole="progressbar">
       <SkeletonBody count={count} />
     </Animated.View>
   );

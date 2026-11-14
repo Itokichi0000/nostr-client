@@ -6,6 +6,7 @@ import { feedback } from "@/lib/feedback";
 import { myPeopleLists, setListMember, usePeopleListsStore } from "@/nostr/peopleLists";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { t } from "@/i18n";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -14,14 +15,14 @@ export function openAddToListMenu(pubkey: string, name: string) {
   const items: SheetItem[] = myPeopleLists().map((l) => {
     const inList = l.pubkeys.includes(pubkey);
     return {
-      label: `${l.title}（${l.pubkeys.length} 人）`,
+      label: t("{title}（{n} 人）", { title: l.title, n: l.pubkeys.length }),
       icon: inList ? "check" : "plus",
       tone: inList ? "accent" : undefined,
-      hint: inList ? "入っています。押すと外します" : undefined,
+      hint: inList ? t("入っています。押すと外します") : undefined,
       onPress: () => {
         feedback.pop(!inList);
         setListMember(l.d, pubkey, !inList)
-          .then(() => toast(inList ? `「${l.title}」から外しました` : `「${l.title}」に足しました`))
+          .then(() => toast(inList ? t("「{title}」から外しました", { title: l.title }) : t("「{title}」に足しました", { title: l.title })))
           .catch((e: unknown) => {
             feedback.error();
             toast(errText(e), "error");
@@ -30,10 +31,10 @@ export function openAddToListMenu(pubkey: string, name: string) {
     };
   });
   items.push({
-    label: "新しいリストを作る…",
+    label: t("新しいリストを作る…"),
     icon: "user-plus",
-    hint: `${name} を入れて、新しい人のリストを作ります`,
+    hint: t("{name} を入れて、新しい人のリストを作ります", { name }),
     onPress: () => router.push({ pathname: "/lists", params: { add: pubkey } }),
   });
-  openSheet({ title: ready || items.length > 1 ? `${name} をリストに追加` : `${name} をリストに追加（リストを読み込み中）`, items });
+  openSheet({ title: ready || items.length > 1 ? t("{name} をリストに追加", { name }) : t("{name} をリストに追加（リストを読み込み中）", { name }), items });
 }

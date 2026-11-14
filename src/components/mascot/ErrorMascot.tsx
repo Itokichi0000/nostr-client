@@ -2,6 +2,7 @@
 // エラーの画面はテーマ（ThemeProvider）の外で出るので、Txt・className を使わず標準の Text と決まった色で描く。ゆらさない（動きのある部品を置かない）
 import { Text, View } from "react-native";
 
+import { t } from "@/i18n";
 import { usePrefs } from "@/lib/prefs";
 import { sayIn } from "@/lib/tone";
 import { THEMES } from "@/theme/themes";
@@ -12,9 +13,9 @@ export function ErrorMascot() {
   const tone = usePrefs((s) => s.appTone);
   if (!on) return null;
   const { colors } = THEMES.light;
-  const sorry = sayIn(tone, "すみません…");
+  const sorry = sayIn(tone, t("すみません…"));
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14 }} accessibilityLabel={`のろしくん（土下座）：${sorry}`}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14 }} accessibilityLabel={t("のろしくん（土下座）：{text}", { text: sorry })}>
       <NoroshiKun mood="dogeza" size={92} />
       <View style={{ flex: 1, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.page, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 }}>
         <Text style={{ color: colors.fg, fontSize: 17, fontWeight: "bold" }}>{sorry}</Text>

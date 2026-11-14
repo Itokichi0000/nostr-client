@@ -20,6 +20,7 @@ import { openUrl } from "@/lib/openUrl";
 import { shareText } from "@/lib/share";
 import { resolveUrl } from "@/lib/urlParts";
 import { NSITE_NAMED, NSITE_ROOT, useSite } from "@/nostr/nsite";
+import { t } from "@/i18n";
 
 function safeDecode(v: string): string {
   try {
@@ -47,27 +48,27 @@ export default function SiteScreen() {
           loading ? (
             <SkeletonRows count={3} />
           ) : (
-            <EmptyState title="サイトが見つかりませんでした" body="消されたか、つながっているリレーにありません" />
+            <EmptyState title={t("サイトが見つかりませんでした")} body={t("消されたか、つながっているリレーにありません")} />
           )
         ) : (
           <View className="flex-1">
             <View className="gap-[8px] border-b border-line px-[14px] py-[10px]">
               <View className="flex-row items-center gap-[10px]">
-                <Pressable accessibilityRole="link" accessibilityLabel={`${author} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)} className="flex-1 flex-row items-center gap-[8px]">
+                <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: author })} onPress={() => router.push(`/user/${pubkey}`)} className="flex-1 flex-row items-center gap-[8px]">
                   <Avatar pubkey={pubkey} size={28} />
                   <View className="flex-1">
                     <Txt className="text-[13px] font-bold" numberOfLines={1}>
                       {author}
                     </Txt>
                     <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-                      {relativeTime(site.updatedAt)}に更新{site.files > 0 ? ` · ${site.files} ファイル` : ""}
+                      {t("{time}に更新", { time: relativeTime(site.updatedAt) }) + (site.files > 0 ? t(" · {n} ファイル", { n: site.files }) : "")}
                     </Txt>
                   </View>
                 </Pressable>
-                <Button size="sm" icon="external" label="ブラウザで開く" onPress={() => openUrl(site.url)} />
+                <Button size="sm" icon="external" label={t("ブラウザで開く")} onPress={() => openUrl(site.url)} />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="サイトの URL を共有"
+                  accessibilityLabel={t("サイトの URL を共有")}
                   hitSlop={8}
                   onPress={() => void shareText(title, site.url)}
                   className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
@@ -83,7 +84,7 @@ export default function SiteScreen() {
               {site.paths.length > 0 && canEmbedSite ? (
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFiles }} onPress={() => setShowFiles((v) => !v)}>
                   <Txt tone="accent" className="text-[12px] font-bold">
-                    {showFiles ? "ファイルの一覧を閉じる" : `ファイルの一覧（${site.files}）`}
+                    {showFiles ? t("ファイルの一覧を閉じる") : t("ファイルの一覧（{n}）", { n: site.files })}
                   </Txt>
                 </Pressable>
               ) : null}
@@ -111,7 +112,7 @@ export default function SiteScreen() {
                 <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
                   {site.url.replace(/^https:\/\//, "")}
                 </Txt>
-                <Button variant="primary" icon="globe" label="サイトを開く" onPress={() => openUrl(site.url)} />
+                <Button variant="primary" icon="globe" label={t("サイトを開く")} onPress={() => openUrl(site.url)} />
               </View>
             )}
           </View>

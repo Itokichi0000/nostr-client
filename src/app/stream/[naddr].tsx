@@ -34,6 +34,7 @@ import { useMuteFilter } from "@/nostr/mute";
 import { useShield } from "@/nostr/shield";
 import { useTheme } from "@/theme/ThemeProvider";
 import { personColor } from "@/theme/postLook";
+import { t } from "@/i18n";
 
 /** 文の中で並べられるもの（画像・動画は URL のまま、投稿の参照は短い札にする） */
 function ChatText({ event }: { event: NDKEvent }) {
@@ -54,11 +55,11 @@ function ChatText({ event }: { event: NDKEvent }) {
           case "note":
             return (
               <Txt key={i} inherit tone="accent" onPress={() => router.push(`/thread/${seg.id}`)}>
-                ［投稿］
+                {t("［投稿］")}
               </Txt>
             );
           default:
-            return <Txt key={i} inherit tone="sub">［…］</Txt>;
+            return <Txt key={i} inherit tone="sub">{t("［…］")}</Txt>;
         }
       })}
     </Txt>
@@ -76,26 +77,26 @@ const ChatRow = memo(function ChatRow({ row, mine, onMenu, onReveal }: { row: Ro
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`たたんだチャット（${row.fold.join("・")}）。押すと見る`}
+        accessibilityLabel={t("たたんだチャット（{reasons}）。押すと見る", { reasons: row.fold.join(t("・")) })}
         onPress={() => onReveal(event.id)}
         className="mx-[12px] my-[3px] flex-row items-center gap-[6px] rounded-[10px] bg-chip px-[10px] py-[6px]"
       >
         <Icon name="eye-off" size={13} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[12px]" numberOfLines={1}>
-          たたみました（{row.fold.join("・")}）· 押して見る
+          {t("たたみました（{reasons}）· 押して見る", { reasons: row.fold.join(t("・")) })}
         </Txt>
       </Pressable>
     );
   }
   return (
     <Pressable
-      accessibilityLabel={`${name}：${event.content.slice(0, 200)}`}
-      accessibilityHint="長押しでメニュー"
+      accessibilityLabel={t("{name}：{text}", { name, text: event.content.slice(0, 200) })}
+      accessibilityHint={t("長押しでメニュー")}
       onLongPress={() => onMenu(event, name)}
       delayLongPress={350}
       className={`flex-row gap-[8px] px-[12px] py-[5px] ${mine ? "bg-soft" : ""}`}
     >
-      <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${event.pubkey}`)} hitSlop={4}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name })} onPress={() => router.push(`/user/${event.pubkey}`)} hitSlop={4}>
         <Avatar pubkey={event.pubkey} size={24} />
       </Pressable>
       <View className="flex-1" style={{ minWidth: 0 }}>
@@ -118,7 +119,7 @@ function HostLine({ pubkey, viewers }: { pubkey: string; viewers?: number }) {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`配信している人：${displayName(profile, pubkey)}`}
+      accessibilityLabel={t("配信している人：{name}", { name: displayName(profile, pubkey) })}
       onPress={() => router.push(`/user/${pubkey}`)}
       className="flex-row items-center gap-[8px]"
     >
@@ -128,7 +129,7 @@ function HostLine({ pubkey, viewers }: { pubkey: string; viewers?: number }) {
       </Txt>
       {viewers ? (
         <Txt tone="sub" className="text-[12px]">
-          · {viewers} 人が見ています
+          {t("· {n} 人が見ています", { n: viewers })}
         </Txt>
       ) : null}
     </Pressable>
@@ -202,11 +203,11 @@ export default function StreamScreen() {
   const onMenu = useCallback((e: NDKEvent, name: string) => {
     const mine = e.pubkey === latest.current.me;
     openSheet({
-      title: "チャット",
+      title: t("チャット"),
       items: [
-        { label: "プロフィールを見る", icon: "user", onPress: () => router.push(`/user/${e.pubkey}`) },
-        ...(mine ? [] : [{ label: "この人に Zap を送る", icon: "zap" as const, onPress: () => latest.current.zap(e) }]),
-        ...(mine ? [] : [{ label: "この人をミュートする", icon: "mute" as const, tone: "hot" as const, onPress: () => openMuteMenu(e.pubkey, name) }]),
+        { label: t("プロフィールを見る"), icon: "user", onPress: () => router.push(`/user/${e.pubkey}`) },
+        ...(mine ? [] : [{ label: t("この人に Zap を送る"), icon: "zap" as const, onPress: () => latest.current.zap(e) }]),
+        ...(mine ? [] : [{ label: t("この人をミュートする"), icon: "mute" as const, tone: "hot" as const, onPress: () => openMuteMenu(e.pubkey, name) }]),
       ],
     });
   }, []);
@@ -214,25 +215,25 @@ export default function StreamScreen() {
 
   const outside = live ? (info?.streaming && !isHlsUrl(info.streaming) ? info.streaming : `https://zap.stream/${naddrOf(live)}`) : "https://zap.stream";
   const playUrl = info?.status === "ended" ? (live ? liveRecording(live) : undefined) : info?.streaming;
-  const statusLabel = info ? (info.status === "live" ? "ライブ中" : info.status === "planned" ? "予定" : "終了") : "";
+  const statusLabel = info ? (info.status === "live" ? t("ライブ中") : info.status === "planned" ? t("予定") : t("終了")) : "";
 
   return (
     <ScreenFrame>
       <KeyboardAvoidingView className="flex-1" behavior={keyboardAvoidBehavior}>
         <Window
-          title="ライブ配信"
+          title={t("ライブ配信")}
           status={statusLabel || undefined}
           onClose={goBack}
           right={
             live ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="配信に Zap を送る" hitSlop={8} onPress={() => zap(live)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("配信に Zap を送る")} hitSlop={8} onPress={() => zap(live)}>
                 <Icon name="zap" size={20} tone="accent" />
               </Pressable>
             ) : undefined
           }
         >
           {!live || !info ? (
-            <EmptyState title={loading ? "配信を読み込んでいます…" : "配信が見つかりません"} body={loading ? undefined : "終わって消されたか、つながっているリレーにありません"} />
+            <EmptyState title={loading ? t("配信を読み込んでいます…") : t("配信が見つかりません")} body={loading ? undefined : t("終わって消されたか、つながっているリレーにありません")} />
           ) : (
             <>
               <LivePlayer url={playUrl} image={info.image} status={info.status} outside={outside} />
@@ -258,7 +259,7 @@ export default function StreamScreen() {
               <View className="flex-row items-center gap-[6px] px-[14px] pb-[4px] pt-[8px]">
                 <Icon name="mail" size={14} tone="sub" />
                 <Txt tone="sub" className="flex-1 text-[12px] font-bold">
-                  チャット{rows.length > 0 ? `（${rows.length}）` : ""}
+                  {rows.length > 0 ? t("チャット（{n}）", { n: rows.length }) : t("チャット")}
                 </Txt>
               </View>
               <View className="flex-1">
@@ -276,7 +277,7 @@ export default function StreamScreen() {
                     contentContainerStyle={{ paddingBottom: 6 }}
                     ListEmptyComponent={
                       <Txt tone="sub" className="px-[14px] py-[16px] text-center text-[12.5px]">
-                        {chat.loading ? "チャットを読み込んでいます…" : "まだチャットはありません。最初のひとことをどうぞ"}
+                        {chat.loading ? t("チャットを読み込んでいます…") : t("まだチャットはありません。最初のひとことをどうぞ")}
                       </Txt>
                     }
                   />
@@ -289,9 +290,9 @@ export default function StreamScreen() {
                   editable={!busy}
                   multiline
                   maxLength={MAX_CHAT_LENGTH}
-                  placeholder={canSign ? "チャットに書く" : "書くには署名方式でログインします"}
+                  placeholder={canSign ? t("チャットに書く") : t("書くには署名方式でログインします")}
                   placeholderTextColor={colors.sub}
-                  accessibilityLabel="チャットに書く"
+                  accessibilityLabel={t("チャットに書く")}
                   underlineColorAndroid="transparent"
                   onFocus={() => {
                     if (!canSign) explainReadonly();
@@ -301,7 +302,7 @@ export default function StreamScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="チャットに送る"
+                  accessibilityLabel={t("チャットに送る")}
                   disabled={busy}
                   onPress={() => void send()}
                   className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent"

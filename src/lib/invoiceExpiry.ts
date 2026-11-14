@@ -3,6 +3,7 @@
 import { decode } from "light-bolt11-decoder";
 
 import { onMemoryPressure } from "./memoryTrim";
+import { t } from "@/i18n";
 
 /** 書いていないときの期限（BOLT11 の決まり） */
 const DEFAULT_EXPIRY_SEC = 3600;
@@ -36,8 +37,8 @@ export function invoiceExpiresAt(pr: string): number | undefined {
 /** 「あと 23 分」「あと 2 時間」「あと 3 日」「期限切れ」 */
 export function expiryLabel(at: number, now: number): { text: string; expired: boolean } {
   const left = at - now;
-  if (left <= 0) return { text: "期限切れ", expired: true };
-  if (left < 3600) return { text: `あと ${Math.max(1, Math.floor(left / 60))} 分`, expired: false };
-  if (left < 86400) return { text: `あと ${Math.floor(left / 3600)} 時間`, expired: false };
-  return { text: `あと ${Math.floor(left / 86400)} 日`, expired: false };
+  if (left <= 0) return { text: t("期限切れ"), expired: true };
+  if (left < 3600) return { text: t("あと {n} 分", { n: Math.max(1, Math.floor(left / 60)) }), expired: false };
+  if (left < 86400) return { text: t("あと {n} 時間", { n: Math.floor(left / 3600) }), expired: false };
+  return { text: t("あと {n} 日", { n: Math.floor(left / 86400) }), expired: false };
 }

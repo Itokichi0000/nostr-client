@@ -15,6 +15,7 @@ import { setTagFollowed, useFollowedTags } from "@/nostr/lists";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { t } from "@/i18n";
 
 /** ハッシュタグをフォローする・やめる（NIP-51 kind 10015。ホームの「タグ」に流れる） */
 function FollowTagButton({ tag }: { tag: string }) {
@@ -25,14 +26,14 @@ function FollowTagButton({ tag }: { tag: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={followed ? `#${tag} のフォローをやめる` : `#${tag} をフォロー`}
+      accessibilityLabel={followed ? t("#{tag} のフォローをやめる", { tag }) : t("#{tag} をフォロー", { tag })}
       accessibilityState={{ selected: followed, busy }}
       disabled={busy}
       onPress={async () => {
         setBusy(true);
         try {
           await setTagFollowed(tag, !followed);
-          toast(followed ? `#${tag} のフォローをやめました` : `#${tag} をフォローしました。ホームの「タグ」に流れます`);
+          toast(followed ? t("#{tag} のフォローをやめました", { tag }) : t("#{tag} をフォローしました。ホームの「タグ」に流れます", { tag }));
         } catch (e) {
           toast(e instanceof Error ? e.message : String(e), "error");
         } finally {
@@ -44,7 +45,7 @@ function FollowTagButton({ tag }: { tag: string }) {
     >
       <Icon name={followed ? "check" : "plus"} size={14} tone={followed ? "sub" : "panel"} />
       <Txt tone={followed ? "sub" : "panel"} className="text-[12.5px] font-bold">
-        {followed ? "フォロー中" : "フォロー"}
+        {followed ? t("フォロー中") : t("フォロー")}
       </Txt>
     </Pressable>
   );
@@ -71,11 +72,11 @@ export default function TagScreen() {
     <ScreenFrame>
       <Window
         title={`#${tag}`}
-        status={author ? `${authorName} の投稿` : undefined}
+        status={author ? t("{name} の投稿", { name: authorName }) : undefined}
         onClose={goBack}
         right={tag && !author ? <FollowTagButton tag={tag} /> : undefined}
       >
-        <NoteList feed={feed} emptyText={author ? `${authorName} の #${tag} の投稿はまだありません` : `#${tag} の投稿はまだありません`} />
+        <NoteList feed={feed} emptyText={author ? t("{name} の #{tag} の投稿はまだありません", { name: authorName, tag }) : t("#{tag} の投稿はまだありません", { tag })} />
       </Window>
     </ScreenFrame>
   );

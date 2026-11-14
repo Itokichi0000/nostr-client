@@ -29,6 +29,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { personColor, STORY_RING_COLORS, STORY_RING_WIDTHS, type StoryRingLook } from "@/theme/postLook";
+import { t } from "@/i18n";
 
 /** アイコンの大きさ・輪の外の大きさ・1 人ぶんの幅 */
 const AVATAR = 60;
@@ -153,8 +154,8 @@ const Person = memo(function Person({ pubkey, ring, status, since }: { pubkey: s
   // 見ているあいだに新しく並んだ人は、ぽんっと出す（決めるのは並んだときの 1 回だけ）
   const [enter] = useState(() => (nowMs() - since > SETTLE_MS ? pubkey : null));
   const label = ring
-    ? `${name} の Kemuri ${ring.stories.length} 件${ring.unseen ? "（まだ見ていない）" : ""}${ring.close ? "（親しい友達だけ）" : ""}`
-    : `${name} の合図：${status?.text ?? ""}`;
+    ? t("{name} の Kemuri {n} 件", { name, n: ring.stories.length }) + (ring.unseen ? t("（まだ見ていない）") : "") + (ring.close ? t("（親しい友達だけ）") : "")
+    : t("{name} の合図：{text}", { name, text: status?.text ?? "" });
   return (
     <Pressable
       accessibilityRole="button"
@@ -167,14 +168,14 @@ const Person = memo(function Person({ pubkey, ring, status, since }: { pubkey: s
         openSheet({
           title: name,
           items: [
-            { label: `${name} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
+            { label: t("{name} のプロフィール", { name }), icon: "user", onPress: () => router.push(`/user/${pubkey}`) },
             {
-              label: `${name} の Kemuri をミュート`,
+              label: t("{name} の Kemuri をミュート", { name }),
               icon: "eye-off",
-              hint: "Kemuri の列に出なくなります（フォローはそのまま）。Kemuri の記録の画面で解除できます",
+              hint: t("Kemuri の列に出なくなります（フォローはそのまま）。Kemuri の記録の画面で解除できます"),
               onPress: () => {
                 setStoryMuted(pubkey, true);
-                toast("Kemuri をミュートしました");
+                toast(t("Kemuri をミュートしました"));
               },
             },
           ],
@@ -213,7 +214,7 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
     <View className="items-center gap-[6px] pt-[16px]" style={{ width: ITEM_W }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={ring ? `あなた の Kemuri ${ring.stories.length} 件` : "Kemuri を上げる"}
+        accessibilityLabel={ring ? t("あなた の Kemuri {n} 件", { n: ring.stories.length }) : t("Kemuri を上げる")}
         onPress={() => {
           if (!ring) return newStory();
           feedback.tap();
@@ -223,9 +224,9 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
           openSheet({
             title: "Kemuri",
             items: [
-              ...(canSign ? [{ label: "新しい Kemuri を上げる", icon: "plus" as const, onPress: newStory }] : []),
-              { label: "Kemuri の記録", icon: "clock", hint: "消えた Kemuri も、この端末で見返せます", onPress: () => router.push("/story-archive") },
-              ...(canSign ? [{ label: "親しい友達を選ぶ", icon: "heart" as const, onPress: () => router.push("/close-friends") }] : []),
+              ...(canSign ? [{ label: t("新しい Kemuri を上げる"), icon: "plus" as const, onPress: newStory }] : []),
+              { label: t("Kemuri の記録"), icon: "clock", hint: t("消えた Kemuri も、この端末で見返せます"), onPress: () => router.push("/story-archive") },
+              ...(canSign ? [{ label: t("親しい友達を選ぶ"), icon: "heart" as const, onPress: () => router.push("/close-friends") }] : []),
             ],
           })
         }
@@ -241,7 +242,7 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
       {canSign ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="新しい Kemuri を上げる"
+          accessibilityLabel={t("新しい Kemuri を上げる")}
           hitSlop={6}
           onPress={newStory}
           className="absolute h-[24px] w-[24px] items-center justify-center rounded-full bg-accent"
@@ -253,16 +254,16 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
       {canSign ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={status ? `いまの合図：${status.text}。押すと変える` : "空に合図を上げる"}
+          accessibilityLabel={status ? t("いまの合図：{text}。押すと変える", { text: status.text }) : t("空に合図を上げる")}
           hitSlop={4}
           onPress={() => openStatusSheet(me)}
           className="absolute left-0 right-0 top-0"
           style={{ height: 22, zIndex: 3 }}
         >
-          <Bubble text={status ? status.text : "合図"} placeholder={!status} />
+          <Bubble text={status ? status.text : t("合図")} placeholder={!status} />
         </Pressable>
       ) : null}
-      <Name text="あなた" strong={false} />
+      <Name text={t("あなた")} strong={false} />
     </View>
   );
 }
@@ -324,7 +325,7 @@ export function StoriesBar({ row }: { row: ReturnType<typeof useStoryRow> }) {
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ gap: 2, paddingHorizontal: 8, paddingBottom: 10 }}
-      accessibilityLabel="Kemuri（24 時間で消えるストーリー）"
+      accessibilityLabel={t("Kemuri（24 時間で消えるストーリー）")}
     >
       {me && (canSign || mine) ? <Me me={me} ring={mine} canSign={canSign} /> : null}
       {items.map((it) => (

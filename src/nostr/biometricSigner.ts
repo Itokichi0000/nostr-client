@@ -16,6 +16,7 @@ import { AppState } from "react-native";
 import { isAndroid } from "@/lib/deviceWords";
 import { usePrefs } from "@/lib/prefs";
 import { trackPrompt, UnlockDeclinedError } from "./keyUnlock";
+import { t } from "@/i18n";
 
 const TYPE = "sats-os-biometric";
 const keyName = (pubkey: string) => `nsec.${pubkey}`;
@@ -70,21 +71,21 @@ export class NDKBiometricKeySigner implements NDKSigner {
     if (!SecureStore.canUseBiometricAuthentication()) {
       throw new Error(
         isAndroid
-          ? "この端末で指紋・顔の認証が使えないため、秘密鍵を保存できません。Android の設定 →「セキュリティ」で指紋（または顔）を登録してください"
-          : "この iPhone で Face ID（またはパスコード）が使えないため、秘密鍵を保存できません。設定 →「Face ID とパスコード」を確かめてください",
+          ? t("この端末で指紋・顔の認証が使えないため、秘密鍵を保存できません。Android の設定 →「セキュリティ」で指紋（または顔）を登録してください")
+          : t("この iPhone で Face ID（またはパスコード）が使えないため、秘密鍵を保存できません。設定 →「Face ID とパスコード」を確かめてください"),
       );
     }
     try {
       await SecureStore.setItemAsync(keyName(pubkey), inner.privateKey, {
         requireAuthentication: true,
-        authenticationPrompt: isAndroid ? "秘密鍵をこの端末に保存します" : "秘密鍵を Keychain に保存します",
+        authenticationPrompt: isAndroid ? t("秘密鍵をこの端末に保存します") : t("秘密鍵を Keychain に保存します"),
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
     } catch {
       throw new Error(
         isAndroid
-          ? "秘密鍵をこの端末に保存できませんでした。指紋・顔の認証を最後まで済ませてから、もう一度お試しください"
-          : "秘密鍵を Keychain に保存できませんでした。Face ID を許可しているか（設定 → Noroshi → Face ID）を確かめて、もう一度お試しください",
+          ? t("秘密鍵をこの端末に保存できませんでした。指紋・顔の認証を最後まで済ませてから、もう一度お試しください")
+          : t("秘密鍵を Keychain に保存できませんでした。Face ID を許可しているか（設定 → Noroshi → Face ID）を確かめて、もう一度お試しください"),
       );
     }
     const signer = new NDKBiometricKeySigner(pubkey, ndk);
@@ -159,10 +160,10 @@ export class NDKBiometricKeySigner implements NDKSigner {
         SecureStore.getItemAsync(keyName(this.pubkey), {
           requireAuthentication: true,
           authenticationPrompt: usePrefs.getState().unlockOnce
-            ? "Noroshi で署名できるようにします"
+            ? t("Noroshi で署名できるようにします")
             : isAndroid
-              ? "署名のために本人確認をします"
-              : "署名のために Face ID で確認します",
+              ? t("署名のために本人確認をします")
+              : t("署名のために Face ID で確認します"),
         }),
       );
     } catch {
@@ -176,13 +177,13 @@ export class NDKBiometricKeySigner implements NDKSigner {
       // Android は指紋・顔の登録を変えると、Keystore の鍵が使えなくなり、保存した秘密鍵も読めなくなる
       throw new Error(
         isAndroid
-          ? "秘密鍵が見つかりません。指紋・顔の登録を変えると、保存した秘密鍵は読めなくなります。nsec でもう一度ログインしてください"
-          : "秘密鍵が見つかりません。もう一度ログインしてください",
+          ? t("秘密鍵が見つかりません。指紋・顔の登録を変えると、保存した秘密鍵は読めなくなります。nsec でもう一度ログインしてください")
+          : t("秘密鍵が見つかりません。もう一度ログインしてください"),
       );
     }
     const signer = new NDKPrivateKeySigner(hex);
     // 保存した鍵がこのアカウントのものか（別の鍵で署名して、違う人として投稿しないように）
-    if (signer.pubkey !== this.pubkey) throw new Error("保存した鍵が、このアカウントのものではありません。もう一度ログインしてください");
+    if (signer.pubkey !== this.pubkey) throw new Error(t("保存した鍵が、このアカウントのものではありません。もう一度ログインしてください"));
     this.unlocked = { signer, until: Date.now() + UNLOCK_MS };
     unlockedSigners.add(this);
     return signer;

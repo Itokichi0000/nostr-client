@@ -1,3 +1,4 @@
+// i18n-ignore-file（日本語の投稿の中の季語を見分ける言葉。季節の名前 SEASONS[].label は出すところで t() する。辞書 en/lib.ts に訳あり）
 // 季語の小さな辞書（春・夏・秋・冬・新年）。川柳・俳句モードで、本文に入っていたら季節の色で印を付ける。
 // 歳時記のすべてではなく、よく使うものだけ（目安）
 export type Season = "spring" | "summer" | "autumn" | "winter" | "newyear";

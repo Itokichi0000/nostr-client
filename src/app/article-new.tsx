@@ -29,6 +29,7 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { useTheme } from "@/theme/ThemeProvider";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { isEnglish, t, tc } from "@/i18n";
 
 type Form = { title: string; summary: string; image: string; body: string; tags: string };
 const EMPTY: Form = { title: "", summary: "", image: "", body: "", tags: "" };
@@ -50,12 +51,12 @@ function readLocal(me: string | null): Form | null {
 /** 本文の道具：押すと、選んでいるところに Markdown の印を入れる */
 type Tool = { id: string; label: string; icon: IconName; wrap?: [string, string]; line?: string; insert?: string };
 const TOOLS: Tool[] = [
-  { id: "h", label: "見出し", icon: "hash", line: "## " },
-  { id: "b", label: "太字", icon: "edit", wrap: ["**", "**"] },
-  { id: "list", label: "箇条書き", icon: "list", line: "- " },
-  { id: "quote", label: "引用", icon: "quote", line: "> " },
-  { id: "code", label: "コード", icon: "server", wrap: ["`", "`"] },
-  { id: "link", label: "リンク", icon: "link", wrap: ["[", "](https://)"] },
+  { id: "h", label: "見出し", icon: "hash", line: "## " }, // i18n-ignore（出すところで t() で訳す）
+  { id: "b", label: "太字", icon: "edit", wrap: ["**", "**"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "list", label: "箇条書き", icon: "list", line: "- " }, // i18n-ignore（出すところで t() で訳す）
+  { id: "quote", label: "引用", icon: "quote", line: "> " }, // i18n-ignore（出すところで t() で訳す）
+  { id: "code", label: "コード", icon: "server", wrap: ["`", "`"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "link", label: "リンク", icon: "link", wrap: ["[", "](https://)"] }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 function Label({ children }: { children: string }) {
@@ -169,10 +170,10 @@ export default function ArticleNewScreen() {
       if (me && !naddr) kv.removeItem(localKey(me));
       if (mode === "draft") {
         setSaved(ev);
-        toast("下書きを置きました");
+        toast(t("下書きを置きました"));
         setBusy(null);
       } else {
-        toast(base?.kind === ARTICLE_KIND ? "記事を書き直しました" : "記事を公開しました");
+        toast(base?.kind === ARTICLE_KIND ? t("記事を書き直しました") : t("記事を公開しました"));
         const a = parseArticle(ev);
         if (a) router.replace(`/article/${a.naddr}`);
         else goBack();
@@ -186,15 +187,15 @@ export default function ArticleNewScreen() {
 
   const remove = () => {
     if (!base) return;
-    Alert.alert(base.kind === ARTICLE_DRAFT_KIND ? "この下書きを消しますか？" : "この記事を取り消しますか？", "リレーによっては消えないこともあります", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(base.kind === ARTICLE_DRAFT_KIND ? t("この下書きを消しますか？") : t("この記事を取り消しますか？"), t("リレーによっては消えないこともあります"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: base.kind === ARTICLE_DRAFT_KIND ? "消す" : "取り消す",
+        text: base.kind === ARTICLE_DRAFT_KIND ? t("消す") : tc("article", "取り消す"),
         style: "destructive",
         onPress: () => {
           deleteArticle(base)
             .then(() => {
-              toast(base.kind === ARTICLE_DRAFT_KIND ? "下書きを消しました" : "記事を取り消しました");
+              toast(base.kind === ARTICLE_DRAFT_KIND ? t("下書きを消しました") : t("記事を取り消しました"));
               router.replace("/articles");
             })
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
@@ -210,24 +211,24 @@ export default function ArticleNewScreen() {
     <ScreenFrame>
       <Stack.Screen options={{ gestureEnabled: !busy }} />
       <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
-        <Window title={base ? (published ? "記事を書き直す" : "下書きの続き") : "記事を書く"} status="長い記事（NIP-23・Markdown）" onClose={goBack}>
+        <Window title={base ? (published ? t("記事を書き直す") : t("下書きの続き")) : t("記事を書く")} status={t("長い記事（NIP-23・Markdown）")} onClose={goBack}>
           {waiting ? (
             <View className="items-center p-[24px]">
               <ActivityIndicator color={colors.accent} />
             </View>
           ) : naddr && loaded && loaded.pubkey !== me ? (
             <Txt tone="sub" className="p-[16px] text-[13px]">
-              自分の記事だけ書き直せます
+              {t("自分の記事だけ書き直せます")}
             </Txt>
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
               {restored ? (
                 <View className="flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[8px]">
                   <Icon name="clock" size={14} tone="accent" />
-                  <Txt className="flex-1 text-[12.5px]">この端末に残っていた書きかけを戻しました</Txt>
+                  <Txt className="flex-1 text-[12.5px]">{t("この端末に残っていた書きかけを戻しました")}</Txt>
                   <Button
                     size="sm"
-                    label="消す"
+                    label={t("消す")}
                     onPress={() => {
                       setTouched(true);
                       setForm(EMPTY);
@@ -238,17 +239,17 @@ export default function ArticleNewScreen() {
                 </View>
               ) : null}
               <View className="gap-[6px]">
-                <Label>題</Label>
-                <TextField value={form.title} onChangeText={set("title")} placeholder="例：はじめての Nostr ノード" accessibilityLabel="記事の題" maxLength={MAX_TITLE} />
+                <Label>{t("題")}</Label>
+                <TextField value={form.title} onChangeText={set("title")} placeholder={t("例：はじめての Nostr ノード")} accessibilityLabel={t("記事の題")} maxLength={MAX_TITLE} />
               </View>
               <View className="gap-[6px]">
-                <Label>見出しの画像（なくてもよい）</Label>
+                <Label>{t("見出しの画像（なくてもよい）")}</Label>
                 {form.image ? (
                   <View className="overflow-hidden rounded-[14px] border border-line">
                     <Image source={{ uri: form.image }} style={{ width: "100%", aspectRatio: 2.2 }} contentFit="cover" />
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="見出しの画像を外す"
+                      accessibilityLabel={t("見出しの画像を外す")}
                       onPress={() => set("image")("")}
                       className="absolute right-[8px] top-[8px] h-[30px] w-[30px] items-center justify-center rounded-full bg-panel"
                     >
@@ -257,45 +258,45 @@ export default function ArticleNewScreen() {
                   </View>
                 ) : (
                   <View className="flex-row">
-                    <Button size="sm" icon="image-plus" label={busy === "image" ? "置いています…" : "画像を選ぶ"} disabled={busy === "image"} onPress={() => void pickImage("cover")} />
+                    <Button size="sm" icon="image-plus" label={busy === "image" ? t("置いています…") : t("画像を選ぶ")} disabled={busy === "image"} onPress={() => void pickImage("cover")} />
                   </View>
                 )}
               </View>
               <View className="gap-[6px]">
-                <Label>まとめ（一覧に出る短い説明）</Label>
-                <TextField value={form.summary} onChangeText={set("summary")} placeholder="どんな記事か、ひとことで" accessibilityLabel="記事のまとめ" multiline maxLength={MAX_SUMMARY} />
+                <Label>{t("まとめ（一覧に出る短い説明）")}</Label>
+                <TextField value={form.summary} onChangeText={set("summary")} placeholder={t("どんな記事か、ひとことで")} accessibilityLabel={t("記事のまとめ")} multiline maxLength={MAX_SUMMARY} />
               </View>
               <View className="gap-[6px]">
                 <View className="flex-row items-center">
-                  <Label>本文（Markdown）</Label>
+                  <Label>{t("本文（Markdown）")}</Label>
                   <View className="flex-1" />
                   <Txt tone="sub" className="text-[11px]">
-                    {form.body.length.toLocaleString("ja-JP")} 文字
+                    {t("{n} 文字", { n: form.body.length.toLocaleString(isEnglish() ? "en-US" : "ja-JP") })}
                   </Txt>
                 </View>
                 <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
-                  {TOOLS.map((t) => (
+                  {TOOLS.map((tool) => (
                     <Pressable
-                      key={t.id}
+                      key={tool.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`本文に${t.label}を入れる`}
-                      onPress={() => applyTool(t)}
+                      accessibilityLabel={t("本文に{tool}を入れる", { tool: t(tool.label) })}
+                      onPress={() => applyTool(tool)}
                       hitSlop={4}
                       className="h-[32px] flex-row items-center gap-[4px] rounded-full bg-chip px-[10px]"
                     >
-                      <Icon name={t.icon} size={14} tone="fg" />
-                      <Txt className="text-[12px] font-bold">{t.label}</Txt>
+                      <Icon name={tool.icon} size={14} tone="fg" />
+                      <Txt className="text-[12px] font-bold">{t(tool.label)}</Txt>
                     </Pressable>
                   ))}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="本文に画像を入れる"
+                    accessibilityLabel={t("本文に画像を入れる")}
                     onPress={() => void pickImage("body")}
                     hitSlop={4}
                     className="h-[32px] flex-row items-center gap-[4px] rounded-full bg-chip px-[10px]"
                   >
                     <Icon name="image" size={14} tone="fg" />
-                    <Txt className="text-[12px] font-bold">画像</Txt>
+                    <Txt className="text-[12px] font-bold">{t("画像")}</Txt>
                   </Pressable>
                 </ScrollView>
                 <TextInput
@@ -306,9 +307,9 @@ export default function ArticleNewScreen() {
                   }}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
-                  placeholder={"## 見出し\n\n本文を書きます。**太字**・[リンク](https://…)・- 箇条書き が使えます"}
+                  placeholder={t("## 見出し\n\n本文を書きます。**太字**・[リンク](https://…)・- 箇条書き が使えます")}
                   placeholderTextColor={colors.sub}
-                  accessibilityLabel="記事の本文"
+                  accessibilityLabel={t("記事の本文")}
                   multiline
                   maxLength={MAX_BODY}
                   textAlignVertical="top"
@@ -319,13 +320,13 @@ export default function ArticleNewScreen() {
                 />
               </View>
               <View className="gap-[6px]">
-                <Label>ハッシュタグ（なくてもよい）</Label>
-                <TextField value={form.tags} onChangeText={set("tags")} placeholder="#nostr #日記" accessibilityLabel="記事のハッシュタグ" maxLength={400} />
+                <Label>{t("ハッシュタグ（なくてもよい）")}</Label>
+                <TextField value={form.tags} onChangeText={set("tags")} placeholder={t("#nostr #日記")} accessibilityLabel={t("記事のハッシュタグ")} maxLength={400} />
               </View>
               <View className="flex-row flex-wrap gap-[8px]">
-                <Button label={busy === "draft" ? "置いています…" : "下書きとして置く"} icon="draft" disabled={!!busy} onPress={() => void save("draft")} />
+                <Button label={busy === "draft" ? t("置いています…") : t("下書きとして置く")} icon="draft" disabled={!!busy} onPress={() => void save("draft")} />
                 <Button
-                  label={busy === "publish" ? "公開しています…" : published ? "書き直して公開" : "公開する"}
+                  label={busy === "publish" ? t("公開しています…") : published ? t("書き直して公開") : t("公開する")}
                   icon="send"
                   variant="primary"
                   disabled={!!busy}
@@ -333,21 +334,21 @@ export default function ArticleNewScreen() {
                 />
               </View>
               <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                下書きはリレーに置かれ、公開の一覧には出ませんが、だれでも読める形です（暗号化はしていません）。公開した記事は、同じ記事として何度でも書き直せます
+                {t("下書きはリレーに置かれ、公開の一覧には出ませんが、だれでも読める形です（暗号化はしていません）。公開した記事は、同じ記事として何度でも書き直せます")}
               </Txt>
               {base ? (
                 <View className="flex-row">
-                  <Button size="sm" icon="trash" label={base.kind === ARTICLE_DRAFT_KIND ? "この下書きを消す" : "この記事を取り消す"} onPress={remove} />
+                  <Button size="sm" icon="trash" label={base.kind === ARTICLE_DRAFT_KIND ? t("この下書きを消す") : t("この記事を取り消す")} onPress={remove} />
                 </View>
               ) : null}
               <View className="gap-[8px] pt-[6px]">
                 <View className="flex-row items-center gap-[6px]">
                   <Icon name="eye" size={14} tone="sub" />
-                  <Label>見え方（記事の画面と同じ）</Label>
+                  <Label>{t("見え方（記事の画面と同じ）")}</Label>
                 </View>
-                <View className="gap-[10px] rounded-[16px] border border-line bg-panel p-[12px]" accessibilityLabel="記事の見え方の見本">
+                <View className="gap-[10px] rounded-[16px] border border-line bg-panel p-[12px]" accessibilityLabel={t("記事の見え方の見本")}>
                   {form.image ? <Image source={{ uri: form.image }} style={{ width: "100%", aspectRatio: 2.2, borderRadius: 10 }} contentFit="cover" /> : null}
-                  <Txt className="text-[22px] leading-[30px]">{form.title || "（題）"}</Txt>
+                  <Txt className="text-[22px] leading-[30px]">{form.title || t("（題）")}</Txt>
                   {form.summary ? (
                     <Txt tone="sub" className="text-[13px] leading-[20px]">
                       {form.summary}
@@ -357,7 +358,7 @@ export default function ArticleNewScreen() {
                     <ArticleBody content={preview} tags={[]} />
                   ) : (
                     <Txt tone="sub" className="text-[12.5px]">
-                      本文を書くと、ここに見え方が出ます
+                      {t("本文を書くと、ここに見え方が出ます")}
                     </Txt>
                   )}
                 </View>

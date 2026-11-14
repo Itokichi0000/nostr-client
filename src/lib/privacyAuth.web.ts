@@ -3,6 +3,7 @@
 // Mac アプリは、アプリ本体の Touch ID の窓口（desktop/main.js の auth:prompt）があれば使う
 import { trackPrompt } from "@/nostr/keyUnlock";
 import { desktop } from "./desktop";
+import { t } from "@/i18n";
 
 export type LockSupport = { ok: true; name: string } | { ok: false; reason: string };
 export type LockReason = "app" | "dm" | "setup";
@@ -10,11 +11,11 @@ export type LockReason = "app" | "dm" | "setup";
 export async function lockSupport(): Promise<LockSupport> {
   const d = desktop();
   if (!d) {
-    return { ok: false, reason: "ブラウザの Web 版には、指紋・顔で本人を確かめるしくみがないため使えません（iPhone・Android・Mac のアプリで使えます）。" };
+    return { ok: false, reason: t("ブラウザの Web 版には、指紋・顔で本人を確かめるしくみがないため使えません（iPhone・Android・Mac のアプリで使えます）。") };
   }
-  if (!d.auth) return { ok: false, reason: "この版の Mac アプリでは使えません。Mac アプリを新しくすると使えます。" };
+  if (!d.auth) return { ok: false, reason: t("この版の Mac アプリでは使えません。Mac アプリを新しくすると使えます。") };
   const ok = await d.auth.available().catch(() => false);
-  return ok ? { ok: true, name: "Touch ID" } : { ok: false, reason: "この Mac では Touch ID が使えないため使えません。" };
+  return ok ? { ok: true, name: "Touch ID" } : { ok: false, reason: t("この Mac では Touch ID が使えないため使えません。") };
 }
 
 export async function authenticate(reason: LockReason): Promise<boolean> {

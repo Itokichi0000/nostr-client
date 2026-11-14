@@ -6,6 +6,7 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 /** 角の 3 つの目（7×7）か */
 function inFinder(r: number, c: number, count: number) {
@@ -59,11 +60,11 @@ export function QrCode({ value, size, colors, hole = false }: { value: string; s
   if (!made)
     return (
       <View
-        accessibilityLabel="QR にできない長さです"
+        accessibilityLabel={t("QR にできない長さです")}
         style={{ width: size, height: size, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: light }}
       >
         <Txt className="text-center text-[13px] font-bold" style={{ color: dark }}>
-          QR にできない長さです
+          {t("QR にできない長さです")}
         </Txt>
       </View>
     );

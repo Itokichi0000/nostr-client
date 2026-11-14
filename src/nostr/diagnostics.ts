@@ -18,6 +18,7 @@ import { deadRelays } from "./relayUse";
 import { verifyCounters, verifyQueueLength } from "./sigQueue";
 import { composeTimeLine, publishTimeLine, recentComposeTimes, recentPublishTimes } from "./publishTimes";
 import { useStatsStore } from "./stats";
+import { t } from "@/i18n";
 
 const SAMPLE_MS = 10_000;
 /** 10 秒ごとの記録を、30 分ぶん残す */
@@ -101,7 +102,7 @@ function shapeOf(sub: NDKSubscription): string {
       return parts.join(" ");
     })
     .join(" | ")
-    .concat(sub.opts?.closeOnEose ? "" : " (続く)");
+    .concat(sub.opts?.closeOnEose ? "" : t(" (続く)"));
 }
 
 /** 主な部品の描き直しを数える（NoteRow など。描くたびに呼ぶ） */
@@ -259,17 +260,27 @@ const pairs = (list: [string, number][]) => list.map(([k, v]) => `${k}=${v}`).jo
 
 function line(s: Sample): string {
   const mm = `${Math.floor(s.t / 60)}:${String(s.t % 60).padStart(2, "0")}`;
+  const v = s;
   return [
-    `[${mm}] イベント ${s.eventsPerSec}/秒 · 購読 ${s.liveSubs} · リレー ${s.connected}/${s.poolRelays}（一時 ${s.temporary}）`,
-    `  止まった ${s.stalledMs}ms（最長 ${s.maxStallMs}）· 長い処理 ${s.longTaskMs}ms · 署名 ${s.verified} 件 ${s.verifyMs}ms（使い回し ${s.reused}・待ち ${s.verifyQueue}）`,
-    `  部品 ${s.domNodes ?? "-"} · メモリ ${s.heapMb ?? "-"}MB · 反応の数 ${s.stores.stats} · 通知 ${s.stores.alerts} · DM ${s.stores.dm}`,
-    `  DM の復号: 待ち ${s.dm.queue} · ${s.dm.decrypted} 件 ${s.dm.ms}ms · ログイン ${s.signer}`,
-    `  種類: ${pairs(s.kinds)}`,
-    `  リレー: ${pairs(s.relays)}`,
-    `  購読: ${pairs(s.subs)}`,
-    `  新しい購読: ${pairs(s.created)}`,
-    `  描き直し: ${pairs(s.renders)}`,
-    `  リレーの断り: ${pairs(s.closed)} · NOTICE: ${pairs(s.notices)} · 送り直し ${s.replays} · つながらない ${s.dead}`,
+    t("[{mm}] イベント {eps}/秒 · 購読 {subs} · リレー {conn}/{pool}（一時 {tmp}）", { mm, eps: v.eventsPerSec, subs: v.liveSubs, conn: v.connected, pool: v.poolRelays, tmp: v.temporary }),
+    "  " +
+      t("止まった {stall}ms（最長 {max}）· 長い処理 {long}ms · 署名 {n} 件 {ms}ms（使い回し {reused}・待ち {queue}）", {
+        stall: v.stalledMs,
+        max: v.maxStallMs,
+        long: v.longTaskMs,
+        n: v.verified,
+        ms: v.verifyMs,
+        reused: v.reused,
+        queue: v.verifyQueue,
+      }),
+    "  " + t("部品 {dom} · メモリ {mb}MB · 反応の数 {stats} · 通知 {alerts} · DM {dm}", { dom: v.domNodes ?? "-", mb: v.heapMb ?? "-", stats: v.stores.stats, alerts: v.stores.alerts, dm: v.stores.dm }),
+    "  " + t("DM の復号: 待ち {queue} · {n} 件 {ms}ms · ログイン {signer}", { queue: v.dm.queue, n: v.dm.decrypted, ms: v.dm.ms, signer: v.signer }),
+    "  " + t("種類: {list}", { list: pairs(v.kinds) }),
+    "  " + t("リレー: {list}", { list: pairs(v.relays) }),
+    "  " + t("購読: {list}", { list: pairs(v.subs) }),
+    "  " + t("新しい購読: {list}", { list: pairs(v.created) }),
+    "  " + t("描き直し: {list}", { list: pairs(v.renders) }),
+    "  " + t("リレーの断り: {closed} · NOTICE: {notices} · 送り直し {replays} · つながらない {dead}", { closed: pairs(v.closed), notices: pairs(v.notices), replays: v.replays, dead: v.dead }),
   ].join("\n");
 }
 
@@ -277,14 +288,14 @@ function line(s: Sample): string {
 export function diagnosticsReport(): string {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : Platform.OS;
   const picked = samples.filter((s, i) => i < 6 || i >= samples.length - 6 || s.t % 60 < 10);
-  const errs = recentErrors().map((e) => `  ${new Date(e.at).toLocaleString("ja-JP")} ${e.message}${e.where ? `（${e.where}）` : ""}`);
+  const errs = recentErrors().map((e) => `  ${new Date(e.at).toLocaleString("ja-JP")} ${e.message}${e.where ? t("（{where}）", { where: e.where }) : ""}`);
   const pubs = [...recentComposeTimes().map(composeTimeLine), ...recentPublishTimes().map(publishTimeLine)];
   return [
-    `Noroshi 重さの記録（${new Date().toLocaleString("ja-JP")}）`,
+    t("Noroshi 重さの記録（{when}）", { when: new Date().toLocaleString("ja-JP") }),
     ua,
     ...picked.map(line),
-    ...(pubs.length > 0 ? ["投稿・リアクションを送ったときの時間（新しいものが下）:", ...pubs] : []),
-    ...(errs.length > 0 ? ["捕まえた例外（新しいものが下）:", ...errs] : []),
+    ...(pubs.length > 0 ? [t("投稿・リアクションを送ったときの時間（新しいものが下）:"), ...pubs] : []),
+    ...(errs.length > 0 ? [t("捕まえた例外（新しいものが下）:"), ...errs] : []),
   ].join("\n");
 }
 

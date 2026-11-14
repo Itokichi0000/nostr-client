@@ -2,6 +2,7 @@
 // 見出し（# と、下線の === / ---）・段落・引用・箇条書き（入れ子・チェック）・表・コード・画像・区切り線と、
 // 文中のリンク・太字・斜体・取り消し線・コードだけを扱う（HTML は文字のまま出す）。
 // 他人が書いた本文に当てるので、正規表現の量指定子には必ず上限を付ける（10-32 章。細工した記事で画面を止めない）
+import { t } from "@/i18n";
 
 export type MdListItem = {
   text: string;
@@ -211,7 +212,7 @@ export function parseInline(text: string): MdInline[] {
   for (const m of text.matchAll(INLINE)) {
     const at = m.index ?? 0;
     if (at > last) out.push({ type: "text", text: text.slice(last, at) });
-    if (m[2] !== undefined) out.push({ type: "link", text: m[1] || "画像", url: m[2] });
+    if (m[2] !== undefined) out.push({ type: "link", text: m[1] || t("画像"), url: m[2] });
     else if (m[4] !== undefined) out.push({ type: "link", text: m[3], url: m[4] });
     else if (m[5] !== undefined) out.push({ type: "link", text: m[5], url: m[5] });
     else if (m[6] !== undefined || m[7] !== undefined) out.push({ type: "bold", text: m[6] ?? m[7] });

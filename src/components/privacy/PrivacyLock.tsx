@@ -10,6 +10,7 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { closeSheet } from "@/components/overlay/ActionSheet";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { goBack } from "@/lib/nav";
 import { inWords, unlockPrivacy, useLockRuntime, usePrivacyLock } from "@/lib/privacyLock";
 import { useAccount } from "@/nostr/account";
@@ -18,7 +19,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 /** DM の画面か（DM の一覧・会話・DM で送る・スター・グループの作成など） */
 export const isDmPath = (path: string) => /^\/dm(\/|-|$)/.test(path);
 
-const NAME = Platform.OS === "web" ? "Touch ID" : Platform.OS === "android" ? "指紋・顔の認証" : "Face ID";
+const NAME = Platform.OS === "web" ? "Touch ID" : Platform.OS === "android" ? "指紋・顔の認証" : "Face ID"; // i18n-ignore（出すときに t() を通す）
 
 export function PrivacyLock() {
   const mode = usePrivacyLock((s) => s.mode);
@@ -53,7 +54,7 @@ export function PrivacyLock() {
       style={[StyleSheet.absoluteFill, { backgroundColor: colors.page, zIndex: 1000, elevation: 1000, paddingTop: insets.top, paddingBottom: insets.bottom }]}
       accessibilityViewIsModal
       aria-modal
-      accessibilityLabel={mode === "dm" ? "DM はロック中です" : "Noroshi はロック中です"}
+      accessibilityLabel={mode === "dm" ? t("DM はロック中です") : t("Noroshi はロック中です")}
       testID="privacy-lock"
     >
       {/* 離れているあいだ（切り替え画面に写るもの）は、絵だけを出す */}
@@ -64,29 +65,29 @@ export function PrivacyLock() {
         {covered && !locked ? null : (
           <>
             <Txt round className="text-center text-[19px]">
-              {mode === "dm" ? "DM はロック中です" : "Noroshi はロック中です"}
+              {mode === "dm" ? t("DM はロック中です") : t("Noroshi はロック中です")}
             </Txt>
             <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-              {`${inWords(NAME)}で本人を確かめると開きます`.trim()}
+              {t("{name}で本人を確かめると開きます", { name: inWords(t(NAME)) }).trim()}
             </Txt>
             <Button
               icon="key"
               variant="primary"
               size="lg"
-              label={authing ? "確かめています…" : `${inWords(NAME)}で開く`.trim()}
+              label={authing ? t("確かめています…") : t("{name}で開く", { name: inWords(t(NAME)) }).trim()}
               disabled={authing}
               onPress={() => void unlockPrivacy(reason)}
             />
             {failed ? (
               <Txt tone="hot" className="text-center text-[12.5px] leading-[19px]" accessibilityLiveRegion="polite">
-                {failed}
+                {t(failed)}
               </Txt>
             ) : null}
-            {mode === "dm" ? <Button icon="chevron-left" label="もどる" onPress={goBack} /> : null}
+            {mode === "dm" ? <Button icon="chevron-left" label={t("もどる")} onPress={goBack} /> : null}
             <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
               {Platform.OS === "web"
-                ? "Touch ID が出ないときは、Mac のふたを開けるか、Touch ID のキーボードで。失敗が続いたときは、Mac をロックしてパスワードで解除してから"
-                : "確かめられないときは、端末をロックしてパスコードで解除してから、もう一度お試しください"}
+                ? t("Touch ID が出ないときは、Mac のふたを開けるか、Touch ID のキーボードで。失敗が続いたときは、Mac をロックしてパスワードで解除してから")
+                : t("確かめられないときは、端末をロックしてパスコードで解除してから、もう一度お試しください")}
             </Txt>
           </>
         )}

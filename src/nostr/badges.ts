@@ -21,6 +21,7 @@ import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
+import { t } from "@/i18n";
 
 /** NIP-58 のバッジのまとまり（Badge Set）。d=profile_badges のものは古い形のプロフィールのバッジ */
 export const BADGE_SET_KIND = 30008 as NDKKind;
@@ -124,7 +125,7 @@ export function toBadge(def: NDKEvent): Badge {
   return {
     coord: badgeCoord(def.pubkey, d),
     d,
-    name: cleanName(def.tagValue("name") || d || "バッジ").slice(0, 60) || "バッジ",
+    name: cleanName(def.tagValue("name") || d || t("バッジ")).slice(0, 60) || t("バッジ"),
     description: cleanText(def.tagValue("description")),
     image: imageTag?.[1],
     imageSize: sizeOf(imageTag?.[2]),
@@ -504,11 +505,11 @@ export function editProfileBadges(mutate: (pairs: Pair[]) => Pair[], fallback?: 
     .catch(() => undefined)
     .then(async () => {
       const me = useAccount.getState().pubkey;
-      if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+      if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
       const [list, legacy] = await Promise.all([fetchLatestOwn(PROFILE_BADGES_KIND, me), latestOwnAddressable(BADGE_SET_KIND, me, LEGACY_D)]);
       const usable = fallback && fallback.pubkey === me && (fallback.kind === PROFILE_BADGES_KIND || fallback.tagValue("d") === LEGACY_D) && (await verified(fallback)) ? fallback : null;
       const base = list.event ?? legacy.event ?? usable;
-      if (!base && !list.answered && !legacy.answered) throw new Error("いま飾っているバッジを読み込めませんでした。少し待ってからもう一度お試しください");
+      if (!base && !list.answered && !legacy.answered) throw new Error(t("いま飾っているバッジを読み込めませんでした。少し待ってからもう一度お試しください"));
       const { pairs, others } = splitProfileTags(base?.tags ?? []);
       const next = mutate(pairs).slice(0, MAX_WRITE);
       const tags = [...others, ...next.flatMap((p) => p.tags.map((t) => [...t]))];
@@ -553,11 +554,11 @@ export function saveProfileBadges(current: NDKEvent | null, shown: string[], rec
 
 /** 1 つのバッジを飾る（後ろに足す）・外す */
 export function setBadgeShown(coord: string, award: string, on: boolean): Promise<string[]> {
-  if (!parseBadgeCoord(coord) || !HEX64.test(award)) return Promise.reject(new Error("このバッジは飾れません"));
+  if (!parseBadgeCoord(coord) || !HEX64.test(award)) return Promise.reject(new Error(t("このバッジは飾れません")));
   return editProfileBadges((pairs) => {
     if (!on) return pairs.filter((p) => p.coord !== coord);
     if (pairs.some((p) => p.coord === coord)) return pairs.map((p) => (p.coord === coord && p.award !== award ? pairOf(coord, award) : p));
-    if (pairs.length >= MAX_SHOWN_BADGES) throw new Error(`プロフィールに飾れるのは ${MAX_SHOWN_BADGES} 個までです`);
+    if (pairs.length >= MAX_SHOWN_BADGES) throw new Error(t("プロフィールに飾れるのは {n} 個までです", { n: MAX_SHOWN_BADGES }));
     return [...pairs, pairOf(coord, award)];
   });
 }
@@ -682,9 +683,9 @@ function artTags(art: BadgeArtInput): string[][] {
 /** バッジを作る（kind 30009） */
 export async function createBadge(name: string, description: string, art: BadgeArtInput = {}): Promise<Badge> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const n = name.trim().slice(0, 60);
-  if (!n) throw new Error("バッジの名前を入れてください");
+  if (!n) throw new Error(t("バッジの名前を入れてください"));
   assertNoSecret(n, description);
   const d = `noroshi-${Date.now().toString(36)}`;
   const tags: string[][] = [["d", d], ["name", n]];
@@ -704,13 +705,13 @@ export async function createBadge(name: string, description: string, art: BadgeA
 export async function updateBadge(coord: string, name: string, description: string, art?: BadgeArtInput): Promise<Badge> {
   const me = useAccount.getState().pubkey;
   const p = parseBadgeCoord(coord);
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
-  if (!p || p.issuer !== me) throw new Error("自分が作ったバッジだけを直せます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+  if (!p || p.issuer !== me) throw new Error(t("自分が作ったバッジだけを直せます"));
   const n = name.trim().slice(0, 60);
-  if (!n) throw new Error("バッジの名前を入れてください");
+  if (!n) throw new Error(t("バッジの名前を入れてください"));
   assertNoSecret(n, description);
   const prev = await latestOwnAddressable(BADGE_DEF_KIND, me, p.d);
-  if (!prev.event) throw new Error("バッジを読み込めませんでした。少し待ってからもう一度お試しください");
+  if (!prev.event) throw new Error(t("バッジを読み込めませんでした。少し待ってからもう一度お試しください"));
   const replaced = new Set(["d", "name", "description", ...(art ? ["image", "thumb"] : [])]);
   const keep = prev.event.tags.filter((t) => !replaced.has(t[0])).map((t) => [...t]);
   const tags: string[][] = [["d", p.d], ["name", n]];
@@ -726,10 +727,10 @@ export async function updateBadge(coord: string, name: string, description: stri
 /** バッジを贈る（kind 8。p に受け取る人） */
 export async function awardBadge(badge: Pick<Badge, "coord" | "issuer">, to: string[]): Promise<NDKEvent> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
-  if (badge.issuer !== me || !parseBadgeCoord(badge.coord)) throw new Error("自分が作ったバッジだけを贈れます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+  if (badge.issuer !== me || !parseBadgeCoord(badge.coord)) throw new Error(t("自分が作ったバッジだけを贈れます"));
   const people = [...new Set(to.filter((p) => HEX64.test(p)))];
-  if (people.length === 0) throw new Error("贈る人を選んでください");
+  if (people.length === 0) throw new Error(t("贈る人を選んでください"));
   const ev = new NDKEvent(ndk, { kind: BADGE_AWARD_KIND, content: "", tags: [["a", badge.coord], ...people.map((p) => ["p", p])], pubkey: me });
   await signEvent(ev);
   await publishFast(ev);
@@ -740,8 +741,8 @@ export async function awardBadge(badge: Pick<Badge, "coord" | "issuer">, to: str
 /** 贈ったバッジを取り消す（その kind 8 を NIP-09 の kind 5 で消す。1 つの証に何人もいれば、その全員の分が消える） */
 export async function revokeAward(award: NDKEvent): Promise<void> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
-  if (award.pubkey !== me || award.kind !== BADGE_AWARD_KIND) throw new Error("自分が贈ったバッジだけを取り消せます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+  if (award.pubkey !== me || award.kind !== BADGE_AWARD_KIND) throw new Error(t("自分が贈ったバッジだけを取り消せます"));
   const del = new NDKEvent(ndk, {
     kind: DELETION,
     content: "",

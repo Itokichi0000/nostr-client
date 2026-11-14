@@ -13,6 +13,7 @@ import { prepareScheduledDm, sendPreparedDm, type DmExtra, type PreparedDm } fro
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { signEvent } from "./signers";
+import { t } from "@/i18n";
 
 export type ScheduledItem = {
   id: string;
@@ -63,8 +64,8 @@ export const MAX_AHEAD_SEC = 5 * 365 * 24 * 60 * 60;
 
 function check(at: number) {
   const now = Math.floor(Date.now() / 1000);
-  if (at <= now + 30) throw new Error("予約の時刻は、いまより後にしてください");
-  if (at > now + MAX_AHEAD_SEC) throw new Error("予約できるのは 5 年先までです");
+  if (at <= now + 30) throw new Error(t("予約の時刻は、いまより後にしてください"));
+  if (at > now + MAX_AHEAD_SEC) throw new Error(t("予約できるのは 5 年先までです"));
 }
 
 /** 署名済みの投稿（連投なら順に）を予約する */
@@ -100,7 +101,7 @@ export async function scheduleDm(
     id: newId(),
     owner,
     at,
-    preview: (extra.file ? "画像" : text).slice(0, 120),
+    preview: (extra.file ? t("画像") : text).slice(0, 120),
     status: "waiting",
     attempts: 0,
     kind: "dm",
@@ -120,9 +121,9 @@ export async function rescheduleItem(id: string, at: number) {
   check(at);
   const item = useSchedule.getState().items.find((i) => i.id === id);
   if (!item) return;
-  if (!ndk.signer || ndk.signer.pubkey !== item.owner) throw new Error("予約したアカウントに切り替えてから変えてください");
+  if (!ndk.signer || ndk.signer.pubkey !== item.owner) throw new Error(t("予約したアカウントに切り替えてから変えてください"));
   if (item.kind === "note") {
-    if (item.events.length > 1) throw new Error("連投の時刻は変えられません。取り消して、もう一度予約してください");
+    if (item.events.length > 1) throw new Error(t("連投の時刻は変えられません。取り消して、もう一度予約してください"));
     const raw = item.events[0];
     const next = new NDKEvent(ndk, { kind: raw.kind, content: raw.content, tags: raw.tags, created_at: at });
     await signEvent(next);

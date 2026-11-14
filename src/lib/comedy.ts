@@ -3,9 +3,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import { ZABUTON_CONTENT } from "./zabuton";
+import { t } from "@/i18n";
 
 /** 「草」（kind 7 の中身。文字そのまま） */
-export const KUSA = "草";
+export const KUSA = "草"; // i18n-ignore（送る中身）
 
 /** ハリセン（なんでやねん）。NIP-30 のカスタム絵文字 */
 export const HARISEN_CODE = "noroshi_harisen";
@@ -18,10 +19,10 @@ export const MANGA_STAMP_IDS = ["moji_gogogo", "moji_doon", "moji_shiin", "moji_
 
 /** 草の生え方：1〜9 はちょろっと、10 から草原、100 から大草原 */
 export type KusaStage = { size: "sprout" | "field" | "wide"; word: string };
-// 段階ごとに同じものを返す（描くたびに新しいものを返すと、草の絵を毎回描き直していた）
-const WIDE: KusaStage = { size: "wide", word: "大草原" };
-const FIELD: KusaStage = { size: "field", word: "草原" };
-const SPROUT: KusaStage = { size: "sprout", word: "草" };
+// 段階ごとに同じものを返す（描くたびに新しいものを返すと、草の絵を毎回描き直していた）。word は出すところで t(word) する
+const WIDE: KusaStage = { size: "wide", word: "大草原" }; // i18n-ignore
+const FIELD: KusaStage = { size: "field", word: "草原" }; // i18n-ignore
+const SPROUT: KusaStage = { size: "sprout", word: "草" }; // i18n-ignore
 export function kusaStage(n: number): KusaStage {
   if (n >= 100) return WIDE;
   if (n >= 10) return FIELD;
@@ -30,7 +31,7 @@ export function kusaStage(n: number): KusaStage {
 
 /** 取り消したときの知らせ（座布団は「座布団没収」） */
 export function undoWord(label: string, shown: string): string {
-  return label === ZABUTON_CONTENT ? "座布団没収！" : `${shown} を取り消しました`;
+  return label === ZABUTON_CONTENT ? t("座布団没収！") : t("{label} を取り消しました", { label: shown });
 }
 
 // ─── 投稿ごとの、1 回きりの演出（ハリセンで揺れる・ちゃぶ台返し） ───

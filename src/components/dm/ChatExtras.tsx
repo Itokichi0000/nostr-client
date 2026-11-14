@@ -12,6 +12,7 @@ import { MENTION_ALL, type PollTally } from "@/nostr/dm/extras";
 import type { DmMessage } from "@/nostr/dm/types";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
+import { isEnglish, t } from "@/i18n";
 
 /**
  * グループでの呼び名があれば「呼び名（プロフィールの名前）」、なければプロフィールの名前。
@@ -21,7 +22,7 @@ export function useMemberName(pubkey: string, nicks?: Map<string, string>): stri
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
   const nick = nicks?.get(pubkey);
-  return nick && nick !== name ? `${nick}（${name}）` : name;
+  return nick && nick !== name ? t("{nick}（{name}）", { nick, name }) : name;
 }
 
 // ─── 投票 ───
@@ -55,7 +56,7 @@ export function PollCard({
     <Pressable
       onLongPress={onLongPress}
       delayLongPress={350}
-      accessibilityLabel={`投票：${poll.question}。${tally.voters} 人が答えました`}
+      accessibilityLabel={t("投票：{q}。{n} 人が答えました", { q: poll.question, n: tally.voters })}
       className="gap-[8px] rounded-[18px] border border-line bg-panel px-[13px] py-[11px]"
       style={{ width: 270, alignSelf: mine ? "flex-end" : "flex-start" }}
     >
@@ -64,7 +65,8 @@ export function PollCard({
           <Icon name="poll" size={14} tone="accent" />
         </View>
         <Txt tone="accent" className="text-[11.5px] font-bold">
-          投票{poll.multi ? "（いくつでも）" : ""}
+          {t("投票")}
+          {poll.multi ? t("（いくつでも）") : ""}
         </Txt>
       </View>
       <Txt round className="text-[15px] leading-[21px]">
@@ -79,7 +81,7 @@ export function PollCard({
             accessibilityRole={poll.multi ? "checkbox" : "radio"}
             accessibilityState={{ checked: chosen, disabled: !canVote }}
             aria-checked={chosen}
-            accessibilityLabel={`${o}、${n} 票${chosen ? "、選んでいます" : ""}`}
+            accessibilityLabel={t("{o}、{n} 票", { o, n }) + (chosen ? t("、選んでいます") : "")}
             onPress={() => press(i)}
             className="overflow-hidden rounded-[12px] border"
             style={({ pressed }) => ({ borderColor: chosen ? colors.accent : colors.line, opacity: pressed ? 0.7 : 1 })}
@@ -104,7 +106,8 @@ export function PollCard({
         );
       })}
       <Txt tone="sub" className="text-[11px]">
-        {tally.voters} 人が答えました{canVote ? (poll.multi ? " · 押すと付け外し" : " · もう一度押すと取り消し") : ""}
+        {t("{n} 人が答えました", { n: tally.voters })}
+        {canVote ? (poll.multi ? t(" · 押すと付け外し") : t(" · もう一度押すと取り消し")) : ""}
       </Txt>
     </Pressable>
   );
@@ -116,23 +119,26 @@ export function PollCard({
 export function SystemLine({ m, nicks, onPress }: { m: DmMessage; nicks: Map<string, string>; onPress?: () => void }) {
   const name = useMemberName(m.sender, nicks);
   const x = m.x!;
+  // 日本語は「{name} が〜しました」の形。英語は文ごとに訳す
   const what = x.unsend
-    ? "メッセージの送信を取り消しました"
+    ? t("{name} がメッセージの送信を取り消しました", { name })
     : x.announce !== undefined
       ? x.announce
-        ? "アナウンスしました"
-        : "アナウンスを外しました"
+        ? t("{name} がアナウンスしました", { name })
+        : t("{name} がアナウンスを外しました", { name })
       : x.icon
-        ? `グループのアイコンを ${x.icon} にしました`
+        ? t("{name} がグループのアイコンを {icon} にしました", { name, icon: x.icon })
         : x.nick !== undefined
           ? x.nick
-            ? `呼び名を「${x.nick}」にしました`
-            : "呼び名を元に戻しました"
+            ? t("{name} が呼び名を「{nick}」にしました", { name, nick: x.nick })
+            : t("{name} が呼び名を元に戻しました", { name })
           : x.leave
-            ? "グループを退出しました"
+            ? t("{name} がグループを退出しました", { name })
             : x.system === "create"
-              ? "グループを作りました"
-              : `グループの名前を${m.subject ? `「${m.subject}」に` : ""}変えました`;
+              ? t("{name} がグループを作りました", { name })
+              : m.subject
+                ? t("{name} がグループの名前を「{subject}」に変えました", { name, subject: m.subject })
+                : t("{name} がグループの名前を変えました", { name });
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : "text"}
@@ -142,7 +148,7 @@ export function SystemLine({ m, nicks, onPress }: { m: DmMessage; nicks: Map<str
       style={{ maxWidth: "90%" }}
     >
       <Txt tone="sub" className="text-center text-[11.5px]" numberOfLines={2}>
-        {name} が{what}
+        {what}
       </Txt>
     </Pressable>
   );
@@ -157,7 +163,7 @@ export function AnnouncementBar({ m, text, onPress, onRemove }: { m: DmMessage; 
     <View className="flex-row items-center gap-[8px] border-b border-line bg-soft py-[6px] pl-[12px] pr-[6px]">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`アナウンス：${text}。押すとその場所へ`}
+        accessibilityLabel={t("アナウンス：{text}。押すとその場所へ", { text })}
         onPress={onPress}
         className="flex-1 flex-row items-center gap-[8px]"
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -167,15 +173,15 @@ export function AnnouncementBar({ m, text, onPress, onRemove }: { m: DmMessage; 
         </View>
         <View className="flex-1">
           <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>
-            アナウンス · {displayName(name, m.sender)}
+            {t("アナウンス · {name}", { name: displayName(name, m.sender) })}
           </Txt>
           <Txt className="text-[13px]" numberOfLines={1}>
-            {text || "（メッセージ）"}
+            {text || t("（メッセージ）")}
           </Txt>
         </View>
       </Pressable>
       {onRemove ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="アナウンスを外す" onPress={onRemove} hitSlop={6} className="h-[32px] w-[32px] items-center justify-center">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("アナウンスを外す")} onPress={onRemove} hitSlop={6} className="h-[32px] w-[32px] items-center justify-center">
           <Icon name="close" size={16} tone="sub" />
         </Pressable>
       ) : null}
@@ -210,13 +216,15 @@ export function MentionSuggestions({
       .filter((x) => !q || x.name.toLowerCase().includes(q) || !!x.real?.toLowerCase().includes(q));
     return people.slice(0, 8);
   }, [members, profiles, nicks, query]);
-  const all = !query || "みんなall".includes(query.toLowerCase());
+  const all = !query || "みんなalleveryone".includes(query.toLowerCase()); // i18n-ignore（打った言葉と比べる）
+  // 英語の画面では @everyone を入れる（受け取る側の extras.ts は @みんな・@all・@everyone のどれも読む）
+  const allLabel = isEnglish() ? "@everyone" : MENTION_ALL;
   if (list.length === 0 && !all) return null;
   return (
-    <View className="mx-[10px] mb-[4px] overflow-hidden rounded-[16px] border border-line bg-panel" accessibilityLabel="メンションの候補">
+    <View className="mx-[10px] mb-[4px] overflow-hidden rounded-[16px] border border-line bg-panel" accessibilityLabel={t("メンションの候補")}>
       <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 200 }}>
         {all ? (
-          <Suggest label={MENTION_ALL} sub="参加者みんなに知らせる" onPress={() => onPick(MENTION_ALL, null)} icon={<Icon name="users" size={18} tone="accent" />} />
+          <Suggest label={allLabel} sub={t("参加者みんなに知らせる")} onPress={() => onPick(allLabel, null)} icon={<Icon name="users" size={18} tone="accent" />} />
         ) : null}
         {list.map((x) => (
           <Suggest key={x.pubkey} label={`@${x.name}`} sub={x.real} onPress={() => onPick(`@${x.name}`, x.pubkey)} icon={<Avatar pubkey={x.pubkey} size={28} />} />
@@ -230,7 +238,7 @@ function Suggest({ label, sub, icon, onPress }: { label: string; sub?: string; i
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} を入れる`}
+      accessibilityLabel={t("{label} を入れる", { label })}
       onPress={onPress}
       className="flex-row items-center gap-[10px] px-[12px] py-[7px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -325,7 +333,7 @@ function Spoiler({ text, tone }: { text: string; tone: Tone }) {
     <Txt
       inherit
       accessibilityRole="button"
-      accessibilityLabel={open ? text : "ネタバレ。押すと見える"}
+      accessibilityLabel={open ? text : t("ネタバレ。押すと見える")}
       onPress={() => setOpen(true)}
       style={open ? { backgroundColor: withAlpha(fill, 0.18) } : { backgroundColor: fill, color: fill }}
     >

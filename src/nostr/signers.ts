@@ -19,9 +19,10 @@ import { sessionStorage } from "./sessionStorage";
 import { signerAppName } from "@/lib/deviceWords";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま、人が書く種類のイベントに署名しない
 import { assertNoSecret } from "@/lib/secretGuard";
+import { t } from "@/i18n";
 
 /**
- * 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定・アカウントを消すわけ・絵馬とだるま・ライブ配信・
+ * 人が文を書く種類（プロフィール・投稿・チャット・記事・合図・予定・アカウントを消すわけ・アプリのデータ・ライブ配信・
  * チャンネル・人のリスト・絵文字パックなど）。本文かタグ（題・説明）に秘密鍵があれば署名しない
  */
 const WRITTEN_KINDS = new Set([
@@ -46,7 +47,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 /** ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違う */
 export class ExtensionAccountError extends Error {
   constructor() {
-    super("ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違います。拡張のアカウントを戻すか、ログインし直してください");
+    super(t("ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違います。拡張のアカウントを戻すか、ログインし直してください"));
   }
 }
 
@@ -103,7 +104,7 @@ export const SIGNER_TIMEOUT_MS = 45_000;
 
 export class SignerTimeoutError extends Error {
   constructor() {
-    super(`署名アプリから返事がありません。署名アプリ（${signerAppName} など）を開いてから、もう一度お試しください`);
+    super(t("署名アプリから返事がありません。署名アプリ（{app} など）を開いてから、もう一度お試しください", { app: signerAppName }));
   }
 }
 
@@ -150,7 +151,7 @@ export function withSignerTimeout<T>(promise: Promise<T>, ms = SIGNER_TIMEOUT_MS
 /** 書きはじめたあとに使うアカウントが替わった（そのまま署名すると、別のアカウントで出してしまう） */
 export class AccountChangedError extends Error {
   constructor() {
-    super("途中で使うアカウントが替わったので、送るのをやめました。もう一度お試しください");
+    super(t("途中で使うアカウントが替わったので、送るのをやめました。もう一度お試しください"));
   }
 }
 

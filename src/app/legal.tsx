@@ -6,12 +6,14 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { BodyText, Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
-import { LEGAL, type LegalDoc } from "@/lib/terms";
+import { t } from "@/i18n";
+import { legalText, type LegalDoc } from "@/lib/terms";
 
 export default function LegalScreen() {
   const { doc } = useLocalSearchParams<{ doc?: string }>();
   const which: LegalDoc = doc === "privacy" ? "privacy" : "terms";
-  const text = LEGAL[which];
+  const legal = legalText();
+  const text = legal[which];
   return (
     <ScreenFrame>
       <Window title={text.title} onClose={goBack}>
@@ -21,7 +23,7 @@ export default function LegalScreen() {
               {text.title}
             </Txt>
             <Txt tone="sub" className="text-[12px]">
-              最終更新：{LEGAL.updated}
+              {t("最終更新：{date}", { date: legal.updated })}
             </Txt>
           </View>
           <BodyText size="sm">{text.lead}</BodyText>
@@ -37,9 +39,9 @@ export default function LegalScreen() {
               ))}
             </View>
           ))}
-          {LEGAL.contact ? (
+          {legal.contact ? (
             <BodyText size="sm" selectable>
-              連絡先：{LEGAL.contact}
+              {t("連絡先：{contact}", { contact: legal.contact })}
             </BodyText>
           ) : null}
         </ScrollView>

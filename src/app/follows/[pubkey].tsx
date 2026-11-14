@@ -19,6 +19,7 @@ import { useAccount } from "@/nostr/account";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { preloadProfiles } from "@/nostr/directory";
 import { ndk } from "@/nostr/ndk";
+import { t } from "@/i18n";
 
 type Mode = "following" | "followers";
 
@@ -92,10 +93,10 @@ export default function FollowsScreen() {
   }, [data]);
 
   const tabs: { id: Mode; label: string }[] = [
-    { id: "following", label: `フォロー中 ${formatNumber(following.length)}` },
+    { id: "following", label: t("フォロー中 {n}", { n: formatNumber(following.length) }) },
     {
       id: "followers",
-      label: mode === "followers" ? `フォロワー ${formatNumber(followers.list.length)}` : "フォロワー",
+      label: mode === "followers" ? t("フォロワー {n}", { n: formatNumber(followers.list.length) }) : t("フォロワー"),
     },
   ];
 
@@ -127,7 +128,7 @@ export default function FollowsScreen() {
         </View>
         {mode === "followers" ? (
           <Txt tone="sub" className="px-[12px] pt-[8px] text-[11px]">
-            つながっているリレーで見つかった人だけを数えています
+            {t("つながっているリレーで見つかった人だけを数えています")}
           </Txt>
         ) : null}
         <ListGuard>
@@ -141,7 +142,7 @@ export default function FollowsScreen() {
               <View className="p-[12px]">
                 {loaded ? (
                   <Txt tone="sub" className="text-[12px]">
-                    まだいません
+                    {t("まだいません")}
                   </Txt>
                 ) : (
                   <Loading />

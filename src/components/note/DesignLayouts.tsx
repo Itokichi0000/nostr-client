@@ -21,6 +21,7 @@ import { BodyFont, Txt } from "../Txt";
 import { useHot } from "./hot";
 import { useFrameKind } from "./PostFrame";
 import { TimeStamp } from "./TimeStamp";
+import { t } from "@/i18n";
 
 type Props = { look: DesignId; event: NDKEvent; content: ReactNode; stats: ReactNode };
 
@@ -91,7 +92,7 @@ function NameLink({ pubkey, name, style, round, className = "" }: { pubkey: stri
 function Face({ pubkey, name, size, radius, border }: { pubkey: string; name: string; size: number; radius?: number; border?: Token }) {
   return (
     <HoverCardAnchor pubkey={pubkey}>
-      <Pressable accessibilityRole="link" accessibilityLabel={`${name} のプロフィール`} onPress={() => router.push(`/user/${pubkey}`)} hitSlop={4}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name })} onPress={() => router.push(`/user/${pubkey}`)} hitSlop={4}>
         <Avatar pubkey={pubkey} size={size} radius={radius} border={border} />
       </Pressable>
     </HoverCardAnchor>
@@ -166,17 +167,17 @@ function NewsBody({ event, content, stats }: BodyProps) {
           <View className="flex-row items-center" style={{ gap: 4 }}>
             <TimeStamp key={event.created_at} at={event.created_at} className="shrink-0" style={[MINCHO, { fontSize: 11.5 }]} />
             <Txt tone="sub" className="shrink" numberOfLines={1} style={[MINCHO, { fontSize: 11.5 }]}>
-              {handle ? `発・${handle}` : "発"}
+              {handle ? t("発・{handle}", { handle }) : t("発")}
             </Txt>
           </View>
         </View>
         {hot ? (
           <View
-            accessibilityLabel="号外（のろし中）"
+            accessibilityLabel={t("号外（のろし中）")}
             style={{ backgroundColor: colors.hot, paddingHorizontal: 7, paddingVertical: 2, transform: [{ rotate: "-6deg" }], borderWidth: 1.5, borderColor: colors.panel }}
           >
             <Txt maxFontSizeMultiplier={1.2} style={[MINCHO_BOLD, { fontSize: 15, color: "#ffffff", letterSpacing: 2 }]}>
-              号外
+              {t("号外")}
             </Txt>
           </View>
         ) : null}
@@ -192,7 +193,7 @@ function NewsBody({ event, content, stats }: BodyProps) {
 
 /** 判子：名前の 1 文字目を、朱の四角に白く */
 function Hanko({ name, color }: { name: string; color: string }) {
-  const first = Array.from(name.trim())[0] ?? "・";
+  const first = Array.from(name.trim())[0] ?? "・"; // i18n-ignore（判子の飾り）
   return (
     <View
       accessible={false}
@@ -292,9 +293,9 @@ function RpgBody({ event, content, stats }: BodyProps) {
           <TimeStamp key={event.created_at} at={event.created_at} className="shrink-0" style={[MONO, { fontSize: 11 }]} />
         </View>
         {hot ? (
-          <View accessibilityLabel="のろし中" style={{ backgroundColor: colors.accent, borderRadius: 5, paddingHorizontal: 7, paddingVertical: 2, borderWidth: 2, borderColor: inRpg ? "#f4f6ff" : colors.fg }}>
+          <View accessibilityLabel={t("のろし中")} style={{ backgroundColor: colors.accent, borderRadius: 5, paddingHorizontal: 7, paddingVertical: 2, borderWidth: 2, borderColor: inRpg ? "#f4f6ff" : colors.fg }}>
             <Txt tone="panel" maxFontSizeMultiplier={1.2} style={[MONO, { fontWeight: "700", fontSize: 12 }]}>
-              ！のろし中
+              {t("！のろし中")}
             </Txt>
           </View>
         ) : null}

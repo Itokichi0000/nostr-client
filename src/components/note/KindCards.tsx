@@ -22,6 +22,7 @@ import { hostLabel } from "@/lib/urlParts";
 import { handlerLink, njumpLink, useKindHandlers } from "@/nostr/kindHandlers";
 import { BadgeAwardCard, BadgeDefCard } from "../badges/BadgeCards";
 import { Gallery } from "./Gallery";
+import { t } from "@/i18n";
 
 export const CODE_KIND = 1337;
 export const FILE_KIND = 1063;
@@ -84,24 +85,24 @@ function CodeCard({ event, compact }: { event: NDKEvent; compact?: boolean }) {
   const lines = code.split("\n").length;
   const max = compact ? 12 : 60;
   return (
-    <View className="gap-[6px] rounded-[14px] border border-line bg-panel px-[12px] py-[10px]" accessibilityLabel={`コードの断片${name ? `「${name}」` : ""}${lang ? `、${lang}` : ""}`}>
+    <View className="gap-[6px] rounded-[14px] border border-line bg-panel px-[12px] py-[10px]" accessibilityLabel={`${name ? t("コードの断片「{name}」", { name }) : t("コードの断片")}${lang ? t("、{lang}", { lang }) : ""}`}>
       <View className="flex-row items-center gap-[6px]">
         <View className="flex-1">
-          <Head icon="list" label={name || "コードの断片"} sub={lang || undefined} />
+          <Head icon="list" label={name || t("コードの断片")} sub={lang || undefined} />
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="コードをコピー"
+          accessibilityLabel={t("コードをコピー")}
           hitSlop={8}
           onPress={() => {
             feedback.tap();
-            void Clipboard.setStringAsync(code).then(() => toast("コードをコピーしました"));
+            void Clipboard.setStringAsync(code).then(() => toast(t("コードをコピーしました")));
           }}
           className="flex-row items-center gap-[4px] rounded-full bg-chip px-[10px] py-[4px]"
         >
           <Icon name="copy" size={13} tone="sub" />
           <Txt tone="sub" className="text-[11.5px] font-bold">
-            コピー
+            {t("コピー")}
           </Txt>
         </Pressable>
       </View>
@@ -117,7 +118,7 @@ function CodeCard({ event, compact }: { event: NDKEvent; compact?: boolean }) {
       </View>
       {lines > max ? (
         <Txt tone="sub" className="text-[11.5px]">
-          ほか {lines - max} 行（コピーすると全部）
+          {t("ほか {n} 行（コピーすると全部）", { n: lines - max })}
         </Txt>
       ) : null}
     </View>
@@ -156,7 +157,7 @@ function FileCard({ event }: { event: NDKEvent }) {
       ) : (
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`ファイル ${fileName || mime || ""} を開く`}
+          accessibilityLabel={t("ファイル {name} を開く", { name: fileName || mime || "" })}
           disabled={!isHttpUrl(url)}
           onPress={() => url && openUrl(url)}
           className="flex-row items-center gap-[10px] rounded-[14px] border border-line bg-panel px-[12px] py-[10px]"
@@ -164,10 +165,10 @@ function FileCard({ event }: { event: NDKEvent }) {
           <Icon name={mime.startsWith("image/") ? "image" : "link"} size={20} tone="accent" />
           <View className="flex-1 gap-[2px]">
             <Txt className="text-[14px]" numberOfLines={1}>
-              {fileName || "ファイル"}
+              {fileName || t("ファイル")}
             </Txt>
             <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-              {[mime, Number.isFinite(size) && size > 0 ? formatSize(size) : ""].filter(Boolean).join(" · ") || "ファイルの説明（NIP-94）"}
+              {[mime, Number.isFinite(size) && size > 0 ? formatSize(size) : ""].filter(Boolean).join(" · ") || t("ファイルの説明（NIP-94）")}
             </Txt>
           </View>
           {isHttpUrl(url) ? <Icon name="external" size={16} tone="sub" /> : null}
@@ -217,19 +218,19 @@ function OpenElsewhere({ event }: { event: NDKEvent }) {
       {items.map((l) => {
         // アプリの名前は他人が書いたもの（有名なアプリの名前で別のサイトへ誘える）。開く先のホスト名も出す
         const host = hostLabel(l.url);
-        const where = host && host !== l.name ? `（${host}）` : "";
+        const where = host && host !== l.name ? t("（{text}）", { text: host }) : "";
         return (
           <Pressable
             key={l.url}
             accessibilityRole="link"
-            accessibilityLabel={`${l.name} で開く${where}`}
+            accessibilityLabel={`${t("{name} で開く", { name: l.name })}${where}`}
             onPress={() => openUrl(l.url)}
             hitSlop={4}
             className="max-w-full flex-row items-center gap-[4px] rounded-full bg-soft px-[10px] py-[5px]"
           >
             <Icon name="external" size={13} tone="accent" />
             <Txt tone="accent" className="shrink text-[12px] font-bold" numberOfLines={1}>
-              {l.name} で開く
+              {t("{name} で開く", { name: l.name })}
               {where ? (
                 <Txt tone="sub" inherit className="font-normal">
                   {where}
@@ -245,7 +246,7 @@ function OpenElsewhere({ event }: { event: NDKEvent }) {
 
 /** Wiki（NIP-54） */
 function WikiCard({ event, compact }: { event: NDKEvent; compact?: boolean }) {
-  const title = short(tag(event, "title") ?? tag(event, "d"), 100) || "（題名なし）";
+  const title = short(tag(event, "title") ?? tag(event, "d"), 100) || t("（題名なし）");
   const lead = useMemo(() => wikiLead(event.content, title), [event.content, title]);
   return (
     <View className="gap-[6px] rounded-[14px] border border-line bg-panel px-[12px] py-[10px]">
@@ -269,7 +270,7 @@ function UnknownCard({ event }: { event: NDKEvent }) {
   const title = short(tag(event, "title") ?? tag(event, "name"), 100);
   const image = tag(event, "image");
   return (
-    <View className="gap-[6px] rounded-[14px] border border-line bg-chip px-[12px] py-[10px]" accessibilityLabel={alt || `このアプリでは表示できない種類の投稿（kind ${event.kind}）`}>
+    <View className="gap-[6px] rounded-[14px] border border-line bg-chip px-[12px] py-[10px]" accessibilityLabel={alt || t("このアプリでは表示できない種類の投稿（kind {kind}）", { kind: event.kind ?? 0 })}>
       {title ? (
         <Txt className="text-[15px] font-bold" numberOfLines={2}>
           {title}
@@ -279,7 +280,7 @@ function UnknownCard({ event }: { event: NDKEvent }) {
       <View className="flex-row items-start gap-[6px]">
         <Icon name="layers" size={15} tone="sub" />
         <Txt tone={alt ? "fg" : "sub"} className="flex-1 text-[13.5px] leading-[20px]" numberOfLines={6}>
-          {alt || `このアプリでは表示できない種類の投稿（kind ${event.kind}）`}
+          {alt || t("このアプリでは表示できない種類の投稿（kind {kind}）", { kind: event.kind ?? 0 })}
         </Txt>
       </View>
       <OpenElsewhere event={event} />

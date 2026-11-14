@@ -9,6 +9,7 @@ import { BadgeTile } from "./badges/BadgeTile";
 import { Icon } from "./icons/Icon";
 import { CardBox } from "./profile/CardParts";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 export { BadgeArt, BADGE_GOLD };
 
@@ -29,18 +30,18 @@ export function ProfileBadges({ pubkey }: { pubkey: string }) {
   const seeAll = () => router.push(`/user-badges/${pubkey}`);
   return (
     <CardBox
-      title="バッジ"
+      title={t("バッジ")}
       icon="award"
       iconColor={BADGE_GOLD}
       right={
         <View className="flex-row items-center gap-[8px]">
           <Txt tone="sub" className="text-[11.5px]">
-            {`${list.length} 個${chosen ? "" : "（もらった順）"}`}
+            {t("{n} 個", { n: list.length }) + (chosen ? "" : t("（もらった順）"))}
           </Txt>
           {list.length >= SEE_ALL_FROM ? (
-            <Pressable accessibilityRole="link" accessibilityLabel="バッジをすべて見る" hitSlop={10} onPress={seeAll} className="flex-row items-center gap-[2px]">
+            <Pressable accessibilityRole="link" accessibilityLabel={t("バッジをすべて見る")} hitSlop={10} onPress={seeAll} className="flex-row items-center gap-[2px]">
               <Txt tone="accent" className="text-[12px] font-bold">
-                すべて見る
+                {t("すべて見る")}
               </Txt>
               <Icon name="chevron-right" size={13} tone="accent" />
             </Pressable>
@@ -54,20 +55,20 @@ export function ProfileBadges({ pubkey }: { pubkey: string }) {
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0, flexShrink: 0 }}
         contentContainerStyle={{ gap: 10 }}
-        accessibilityLabel={`バッジ ${list.length} 個`}
+        accessibilityLabel={t("バッジ {n} 個", { n: list.length })}
       >
         {list.slice(0, PREVIEW).map((b) => (
           <BadgeTile key={b.coord} badge={b} />
         ))}
         {list.length > PREVIEW ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={`ほかのバッジ ${list.length - PREVIEW} 個を見る`} onPress={seeAll} className="items-center gap-[5px]" style={{ width: 66 }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("ほかのバッジ {n} 個を見る", { n: list.length - PREVIEW })} onPress={seeAll} className="items-center gap-[5px]" style={{ width: 66 }}>
             <View className="h-[58px] w-[58px] items-center justify-center rounded-[17px] bg-chip">
               <Txt tone="sub" className="text-[13px] font-bold">
                 +{list.length - PREVIEW}
               </Txt>
             </View>
             <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1} style={{ width: 66 }}>
-              すべて見る
+              {t("すべて見る")}
             </Txt>
           </Pressable>
         ) : null}

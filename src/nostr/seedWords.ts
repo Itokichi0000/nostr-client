@@ -2,6 +2,7 @@
 // nostr-tools の nip06 に任せ、自分では作らない。12 語そのものは保存しない（画面に出して控えてもらうだけ）
 import { nip19 } from "nostr-tools";
 import { generateSeedWords, privateKeyFromSeedWords, validateWords } from "nostr-tools/nip06";
+import { t } from "@/i18n";
 
 /** 打った言葉をそろえる（大文字・全角の空白・改行・番号「1.」をならす） */
 export function normalizeWords(input: string): string {
@@ -28,7 +29,7 @@ export function wordsLookValid(input: string): boolean {
 /** 言葉から nsec を作る（形が正しくなければ投げる） */
 export function nsecFromWords(input: string): string {
   const words = normalizeWords(input);
-  if (!wordsLookValid(words)) throw new Error("言葉が正しくありません（12 語・つづり・順番を確かめてください）");
+  if (!wordsLookValid(words)) throw new Error(t("言葉が正しくありません（12 語・つづり・順番を確かめてください）"));
   return nip19.nsecEncode(privateKeyFromSeedWords(words));
 }
 

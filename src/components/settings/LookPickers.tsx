@@ -8,6 +8,7 @@ import { Ringed, type RingKind } from "@/components/home/StoriesBar";
 import { Icon } from "@/components/icons/Icon";
 import { MOTION, SquishView, useSquish } from "@/components/motion";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
@@ -50,8 +51,8 @@ const sameLook = (a: PostLook, b: PostLook) =>
 export function useLookName(): string {
   const look = useCurrentLook();
   const preset = LOOK_PRESETS.find((p) => sameLook(p.look, look));
-  if (preset) return preset.label;
-  return `${POST_LAYOUTS.find((l) => l.id === look.layout)?.label}・${REACTION_STYLES.find((r) => r.id === look.reaction)?.label} など`;
+  if (preset) return t(preset.label);
+  return t("{a}・{b} など", { a: t(POST_LAYOUTS.find((l) => l.id === look.layout)?.label ?? ""), b: t(REACTION_STYLES.find((r) => r.id === look.reaction)?.label ?? "") });
 }
 
 /** 名前の札（選ぶもの 1 つ）。押すと沈み、離すとばねで戻る */
@@ -96,7 +97,8 @@ function Choice<T extends string>({
   value: T;
   onPick: (id: T) => void;
 }) {
-  const hint = list.find((c) => c.id === value)?.hint;
+  const found = list.find((c) => c.id === value)?.hint;
+  const hint = found ? t(found) : undefined;
   return (
     <View className="gap-[7px] py-[8px]">
       <View className="flex-row items-baseline gap-[8px] px-[16px]">
@@ -117,7 +119,7 @@ function Choice<T extends string>({
         accessibilityLabel={title}
       >
         {list.map((c) => (
-          <Chip key={c.id} on={value === c.id} label={c.label} a11y={`${title}：${c.label}`} onPress={() => onPick(c.id)} />
+          <Chip key={c.id} on={value === c.id} label={t(c.label)} a11y={t("{name}：{label}", { name: title, label: t(c.label) })} onPress={() => onPick(c.id)} />
         ))}
       </ScrollView>
     </View>
@@ -229,21 +231,21 @@ export function LookGallery() {
   return (
     <View>
       <SectionHead
-        title="デザイン"
+        title={t("デザイン")}
         icon="smile"
-        hint={custom ? "いまは自分で組み合わせた形です" : "まずここから選び、気になるところだけ下で変えられます"}
+        hint={custom ? t("いまは自分で組み合わせた形です") : t("まずここから選び、気になるところだけ下で変えられます")}
       />
-      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="組み合わせ">
+      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel={t("組み合わせ")}>
         {LOOK_PRESETS.map((p) => (
           <PictureCard
             key={p.id}
             on={sameLook(p.look, look)}
-            a11y={`組み合わせ：${p.label}`}
+            a11y={t("組み合わせ：{label}", { label: t(p.label) })}
             width={width}
             picture={<LookThumb look={p.look} />}
-            label={p.label}
-            hint={p.hint}
-            badge={isDesignId(p.look.frame) ? "新" : undefined}
+            label={t(p.label)}
+            hint={p.hint ? t(p.hint) : undefined}
+            badge={isDesignId(p.look.frame) ? t("新") : undefined}
             onPress={() => setLook(p.look)}
           />
         ))}
@@ -252,11 +254,11 @@ export function LookGallery() {
         <View className="mx-[16px] mt-[10px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[9px]">
           <Icon name="sliders" size={16} tone="accent" weight={2.2} />
           <Txt className="flex-1 text-[12.5px] leading-[17px]">
-            このデザインには、色のテーマ「{suggest.label}」もよく合います
+            {t("このデザインには、色のテーマ「{label}」もよく合います", { label: t(suggest.label) })}
           </Txt>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`色のテーマを「${suggest.label}」にする`}
+            accessibilityLabel={t("色のテーマを「{label}」にする", { label: t(suggest.label) })}
             onPress={() => {
               feedback.tap();
               setPalette(suggest.id);
@@ -265,7 +267,7 @@ export function LookGallery() {
             className="rounded-full bg-accent px-[12px] py-[6px]"
           >
             <Txt tone="panel" className="text-[12.5px] font-bold">
-              合わせる
+              {t("合わせる")}
             </Txt>
           </Pressable>
         </View>
@@ -288,26 +290,26 @@ export function ColorChoices() {
   const fixed = paletteModes(current);
   const themeAccent = (theme.light ? current.light : current.dark)?.accent ?? theme.colors.accent;
   const swatches: { id: AccentPref; label: string; color: string }[] = [
-    { id: "theme", label: "テーマの色", color: themeAccent },
-    ...ACCENTS.map((a) => ({ id: a.id as AccentPref, label: a.label, color: theme.light ? a.light.accent : a.dark.accent })),
+    { id: "theme", label: t("テーマの色"), color: themeAccent },
+    ...ACCENTS.map((a) => ({ id: a.id as AccentPref, label: t(a.label), color: theme.light ? a.light.accent : a.dark.accent })),
   ];
   return (
     <View>
-      <SectionHead title="色" icon="eye" hint="アプリ全体の色です。投稿の枠の中だけ決まった色のデザイン（ターミナルなど）もあります" />
-      <Txt className="px-[16px] pb-[7px] text-[14px] font-bold">色のテーマ</Txt>
-      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="色のテーマ">
+      <SectionHead title={t("色")} icon="eye" hint={t("アプリ全体の色です。投稿の枠の中だけ決まった色のデザイン（ターミナルなど）もあります")} />
+      <Txt className="px-[16px] pb-[7px] text-[14px] font-bold">{t("色のテーマ")}</Txt>
+      <View className="flex-row flex-wrap justify-between gap-y-[10px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel={t("色のテーマ")}>
         {PALETTES.map((p) => {
           const modes = paletteModes(p);
           return (
             <PictureCard
               key={p.id}
               on={p.id === palette}
-              a11y={`テーマ：${p.label}`}
+              a11y={t("テーマ：{label}", { label: t(p.label) })}
               width={width}
               picture={<PaletteThumb palette={p} dark={!theme.light} />}
-              label={p.label}
-              hint={p.hint}
-              badge={modes === "both" ? "昼と夜" : modes === "dark" ? "夜だけ" : "昼だけ"}
+              label={t(p.label)}
+              hint={p.hint ? t(p.hint) : undefined}
+              badge={modes === "both" ? t("昼と夜") : modes === "dark" ? t("夜だけ") : t("昼だけ")}
               onPress={() => setPalette(p.id)}
             />
           );
@@ -315,22 +317,24 @@ export function ColorChoices() {
       </View>
 
       <View className="gap-[7px] pt-[14px]">
-        <Txt className="px-[16px] text-[14px] font-bold">明るさ</Txt>
-        <View className="flex-row flex-wrap gap-[6px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel="明るさ">
+        <Txt className="px-[16px] text-[14px] font-bold">{t("明るさ")}</Txt>
+        <View className="flex-row flex-wrap gap-[6px] px-[16px]" accessibilityRole="radiogroup" accessibilityLabel={t("明るさ")}>
           {THEME_MODES.map((m) => (
-            <Chip key={m.id} on={mode === m.id} label={m.label} a11y={`明るさ：${m.label}`} onPress={() => setMode(m.id)} />
+            <Chip key={m.id} on={mode === m.id} label={t(m.label)} a11y={t("明るさ：{label}", { label: t(m.label) })} onPress={() => setMode(m.id)} />
           ))}
         </View>
         <Txt tone="sub" className="px-[16px] text-[11.5px] leading-[16px]">
           {fixed === "both"
-            ? "昼と夜があるテーマは、ここで明るさを選べます"
-            : `「${current.label}」はいつも${fixed === "dark" ? "暗い" : "明るい"}色です（明るさは、昼と夜があるテーマで使います）`}
+            ? t("昼と夜があるテーマは、ここで明るさを選べます")
+            : fixed === "dark"
+              ? t("「{label}」はいつも暗い色です（明るさは、昼と夜があるテーマで使います）", { label: t(current.label) })
+              : t("「{label}」はいつも明るい色です（明るさは、昼と夜があるテーマで使います）", { label: t(current.label) })}
         </Txt>
       </View>
 
       <View className="gap-[8px] pt-[14px]">
-        <Txt className="px-[16px] text-[14px] font-bold">アクセントの色</Txt>
-        <View className="flex-row flex-wrap gap-x-[6px] gap-y-[10px] px-[12px]" accessibilityRole="radiogroup" accessibilityLabel="アクセントの色">
+        <Txt className="px-[16px] text-[14px] font-bold">{t("アクセントの色")}</Txt>
+        <View className="flex-row flex-wrap gap-x-[6px] gap-y-[10px] px-[12px]" accessibilityRole="radiogroup" accessibilityLabel={t("アクセントの色")}>
           {swatches.map((a) => {
             const on = accent === a.id;
             return (
@@ -339,7 +343,7 @@ export function ColorChoices() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
                 aria-checked={on}
-                accessibilityLabel={`アクセントの色：${a.label}`}
+                accessibilityLabel={t("アクセントの色：{label}", { label: a.label })}
                 onPress={() => {
                   if (!on) feedback.tap();
                   setAccent(a.id);
@@ -363,7 +367,7 @@ export function ColorChoices() {
           })}
         </View>
         <Txt tone="sub" className="px-[16px] text-[11.5px] leading-[16px]">
-          ボタン・選んでいるもの・自分のリアクションの色。「テーマの色」は、色のテーマにもとからある色です
+          {t("ボタン・選んでいるもの・自分のリアクションの色。「テーマの色」は、色のテーマにもとからある色です")}
         </Txt>
       </View>
     </View>
@@ -382,7 +386,7 @@ export function FineChoices() {
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
-        accessibilityLabel="細かく選ぶ（並べ方・枠・ボタン・スタンプ・リポスト）"
+        accessibilityLabel={t("細かく選ぶ（並べ方・枠・ボタン・スタンプ・リポスト）")}
         onPress={() => {
           feedback.tap();
           setOpen((o) => !o);
@@ -392,20 +396,20 @@ export function FineChoices() {
       >
         <Icon name="sliders" size={17} tone="accent" weight={2.2} />
         <View className="flex-1 gap-[1px]">
-          <Txt className="text-[14px] font-bold">細かく選ぶ</Txt>
+          <Txt className="text-[14px] font-bold">{t("細かく選ぶ")}</Txt>
           <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-            並べ方・枠・ボタン・スタンプ・リポストを 1 つずつ
+            {t("並べ方・枠・ボタン・スタンプ・リポストを 1 つずつ")}
           </Txt>
         </View>
         <Icon name={open ? "chevron-down" : "chevron-right"} size={18} tone="sub" />
       </Pressable>
       {open ? (
         <View className="pt-[4px]">
-          <Choice title="並べ方" list={POST_LAYOUTS} value={p.postLayout} onPick={p.setPostLayout} />
-          <Choice title="枠" list={POST_FRAMES} value={p.postFrame} onPick={p.setPostFrame} />
-          <Choice title="ボタン" list={ACTION_STYLES} value={p.actionStyle} onPick={p.setActionStyle} />
-          <Choice title="スタンプ" list={REACTION_STYLES} value={p.reactionStyle} onPick={p.setReactionStyle} />
-          <Choice title="リポスト" list={REPOST_STYLES} value={p.repostStyle} onPick={p.setRepostStyle} />
+          <Choice title={t("並べ方")} list={POST_LAYOUTS} value={p.postLayout} onPick={p.setPostLayout} />
+          <Choice title={t("枠")} list={POST_FRAMES} value={p.postFrame} onPick={p.setPostFrame} />
+          <Choice title={t("ボタン")} list={ACTION_STYLES} value={p.actionStyle} onPick={p.setActionStyle} />
+          <Choice title={t("スタンプ")} list={REACTION_STYLES} value={p.reactionStyle} onPick={p.setReactionStyle} />
+          <Choice title={t("リポスト")} list={REPOST_STYLES} value={p.repostStyle} onPick={p.setRepostStyle} />
         </View>
       ) : null}
     </View>
@@ -429,13 +433,13 @@ export function StoryRingPicker() {
   const set = usePrefs((p) => p.setStoryRing);
   const me = useAccount((s) => s.pubkey);
   const samples: { kind: RingKind; label: string; pubkey: string }[] = [
-    { kind: "unseen", label: "まだ見ていない", pubkey: me ?? SAMPLE_PEOPLE[0] },
-    { kind: "close", label: "親しい友達", pubkey: SAMPLE_PEOPLE[1] },
-    { kind: "seen", label: "見た", pubkey: SAMPLE_PEOPLE[2] },
+    { kind: "unseen", label: t("まだ見ていない"), pubkey: me ?? SAMPLE_PEOPLE[0] },
+    { kind: "close", label: t("親しい友達"), pubkey: SAMPLE_PEOPLE[1] },
+    { kind: "seen", label: t("見た"), pubkey: SAMPLE_PEOPLE[2] },
   ];
   return (
     <View>
-      <View className="mx-[16px] flex-row justify-around rounded-[16px] bg-panel py-[10px]" accessibilityLabel="Kemuri の輪の見本">
+      <View className="mx-[16px] flex-row justify-around rounded-[16px] bg-panel py-[10px]" accessibilityLabel={t("Kemuri の輪の見本")}>
         {samples.map((s) => (
           <View key={s.kind} className="items-center gap-[4px]">
             <Ringed pubkey={s.pubkey} kind={s.kind} avatar={50} ring={58} look={look} />
@@ -445,10 +449,10 @@ export function StoryRingPicker() {
           </View>
         ))}
       </View>
-      <Choice title="輪の色" list={STORY_RING_COLORS} value={look.color} onPick={(color) => set({ color })} />
-      <Choice title="太さ" list={STORY_RING_WIDTHS} value={look.width} onPick={(width) => set({ width })} />
-      <Choice title="見た人の輪" list={STORY_SEEN_STYLES} value={look.seen} onPick={(seen) => set({ seen })} />
-      <Choice title="親しい友達だけの Kemuri" list={STORY_CLOSE_STYLES} value={look.close} onPick={(close) => set({ close })} />
+      <Choice title={t("輪の色")} list={STORY_RING_COLORS} value={look.color} onPick={(color) => set({ color })} />
+      <Choice title={t("太さ")} list={STORY_RING_WIDTHS} value={look.width} onPick={(width) => set({ width })} />
+      <Choice title={t("見た人の輪")} list={STORY_SEEN_STYLES} value={look.seen} onPick={(seen) => set({ seen })} />
+      <Choice title={t("親しい友達だけの Kemuri")} list={STORY_CLOSE_STYLES} value={look.close} onPick={(close) => set({ close })} />
     </View>
   );
 }

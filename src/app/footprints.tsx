@@ -18,6 +18,7 @@ import { usePrefs } from "@/lib/prefs";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount, useSignerMode } from "@/nostr/account";
 import { markFootprintsSeen, useFootprintList, type Footprint } from "@/nostr/footprints";
+import { t } from "@/i18n";
 
 /** 足あとを残すかどうかの切り替えと、しくみの説明 */
 function About() {
@@ -30,12 +31,12 @@ function About() {
       <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
         <Icon name="footprints" size={15} tone="accent" />
         <Txt className="flex-1 text-[12.5px] leading-[19px]">
-          Noroshi を使っている人があなたのプロフィールを見ると、ここに残ります。届くのはあなたにだけで（DM と同じ暗号化）、ほかの人にはわかりません
+          {t("Noroshi を使っている人があなたのプロフィールを見ると、ここに残ります。届くのはあなたにだけで（DM と同じ暗号化）、ほかの人にはわかりません")}
         </Txt>
       </View>
       <Pressable
         accessibilityRole="switch"
-        accessibilityLabel="自分も足あとを残す"
+        accessibilityLabel={t("自分も足あとを残す")}
         accessibilityState={{ checked: on }}
         onPress={() => {
           feedback.tap();
@@ -44,11 +45,11 @@ function About() {
         className="flex-row items-center gap-[12px]"
       >
         <View className="flex-1 gap-[2px]">
-          <Txt className="text-[14px] font-bold">自分も足あとを残す</Txt>
+          <Txt className="text-[14px] font-bold">{t("自分も足あとを残す")}</Txt>
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
             {silent
-              ? "ほかの人のプロフィールを 3 秒ほど見ると、その人にだけ知らせます（同じ人には 6 時間に 1 回）"
-              : "いまのログインのしかたでは残しません（リモート署名・ブラウザ拡張は、そのたびに確認が出るため）"}
+              ? t("ほかの人のプロフィールを 3 秒ほど見ると、その人にだけ知らせます（同じ人には 6 時間に 1 回）")
+              : t("いまのログインのしかたでは残しません（リモート署名・ブラウザ拡張は、そのたびに確認が出るため）")}
           </Txt>
         </View>
         <SwitchFace on={on} />
@@ -67,7 +68,7 @@ function Row({ item, isNew }: { item: Footprint; isNew: boolean }) {
             <Icon name="footprints" size={12} tone={isNew ? "accent" : "sub"} />
             <Txt tone={isNew ? "accent" : "sub"} className="text-[12px]" numberOfLines={1}>
               {relativeTime(item.at)}
-              {item.count > 1 ? ` · ${item.count} 回` : ""}
+              {item.count > 1 ? t(" · {n} 回", { n: item.count }) : ""}
             </Txt>
           </View>
         }
@@ -95,7 +96,7 @@ export default function FootprintsScreen() {
   }, [me]);
   return (
     <ScreenFrame>
-      <Window title="足あと" onClose={goBack}>
+      <Window title={t("足あと")} onClose={goBack}>
         <ListGuard>
           <FlashList
             maxItemsInRecyclePool={RECYCLE_POOL}
@@ -106,13 +107,13 @@ export default function FootprintsScreen() {
                 <About />
                 {items.length > 0 ? (
                   <Txt tone="sub" className="px-[14px] pb-[2px] pt-[10px] text-[11.5px]">
-                    この 90 日で {items.length} 人
+                    {t("この 90 日で {n} 人", { n: items.length })}
                   </Txt>
                 ) : null}
               </View>
             }
             renderItem={({ item }) => <Row item={item} isNew={item.at > seenAt} />}
-            ListEmptyComponent={<EmptyState title="まだ足あとはありません" body="だれかがあなたのプロフィールを見ると、ここに並びます" />}
+            ListEmptyComponent={<EmptyState title={t("まだ足あとはありません")} body={t("だれかがあなたのプロフィールを見ると、ここに並びます")} />}
           />
         </ListGuard>
       </Window>

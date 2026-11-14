@@ -7,6 +7,7 @@ import { cleanName } from "@/lib/format";
 import type { AlertItem, AlertType } from "@/nostr/alerts";
 import { badgeRoute, parseBadgeCoord } from "@/nostr/badges";
 import { useFetchEvent } from "@/nostr/eventCache";
+import { t } from "@/i18n";
 
 /** アバターの右下の印（alerts.tsx の BADGE に足す） */
 export const EXTRA_BADGES: Record<"badge" | "rsvp" | "vote", { icon: IconName; bg: string }> = {
@@ -15,17 +16,19 @@ export const EXTRA_BADGES: Record<"badge" | "rsvp" | "vote", { icon: IconName; b
   vote: { icon: "poll", bg: "#5b7cfa" },
 };
 
+// 出すときに t() で訳す
+// i18n-ignore
 const RSVP_VERB = { accepted: "が参加します", tentative: "がたぶん参加します", declined: "が欠席します" } as const;
 
 /** 足した種類の「〜が…」の言葉（ほかの種類は undefined） */
 export function extraVerb(item: AlertItem): string | undefined {
   switch (item.type as AlertType) {
     case "badge":
-      return "がバッジを贈りました";
+      return t("がバッジを贈りました");
     case "rsvp":
-      return RSVP_VERB[item.status ?? "accepted"];
+      return t(RSVP_VERB[item.status ?? "accepted"]);
     case "vote":
-      return "が投票しました";
+      return t("が投票しました");
     default:
       return undefined;
   }

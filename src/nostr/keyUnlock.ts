@@ -3,6 +3,7 @@
 // 聞く画面は UnlockPrompt（ルートに 1 つ）。同じアカウントは聞くのを 1 回にまとめ、ほかのアカウントの頼みは順に聞く
 // （前は、2 つ目のアカウントの頼みが 1 つ目を「あとで」にしていた）
 import { create } from "zustand";
+import { t } from "@/i18n";
 
 type Request = {
   pubkey: string;
@@ -18,7 +19,7 @@ export const useUnlockRequest = create<State>()(() => ({ request: null, queue: [
 
 export class UnlockDeclinedError extends Error {
   constructor() {
-    super("鍵のロックを解除しなかったので、署名できませんでした");
+    super(t("鍵のロックを解除しなかったので、署名できませんでした"));
   }
 }
 

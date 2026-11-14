@@ -22,26 +22,27 @@ import { useAccount } from "@/nostr/account";
 import { setStarred, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
+import { t } from "@/i18n";
 
 function body(m: DmMessage): string {
   const mime = m.file?.mime ?? m.local?.mime;
-  if (mime) return mime.startsWith("image/") ? "📷 写真" : mime.startsWith("video/") ? "🎬 動画" : "📎 ファイル";
+  if (mime) return mime.startsWith("image/") ? t("📷 写真") : mime.startsWith("video/") ? t("🎬 動画") : t("📎 ファイル");
   return readableRefs(m.content);
 }
 
 function Row({ m, me }: { m: DmMessage; me: string | null }) {
   const conv = useConversationName(m.peer);
   const sender = useProfileValue(m.sender);
-  const who = m.sender === me ? "あなた" : displayName(sender, m.sender);
+  const who = m.sender === me ? t("あなた") : displayName(sender, m.sender);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${conv}、${who}：${body(m).slice(0, 60)}。${relativeTime(m.createdAt)}`}
-      accessibilityHint="押すとその会話のその場所を開きます。長押しでスターを外します"
+      accessibilityLabel={t("{conv}、{who}：{body}。{time}", { conv, who, body: body(m).slice(0, 60), time: relativeTime(m.createdAt) })}
+      accessibilityHint={t("押すとその会話のその場所を開きます。長押しでスターを外します")}
       onPress={() => router.push({ pathname: "/dm/[pubkey]", params: { pubkey: m.peer, msg: m.id } })}
       onLongPress={() => {
         setStarred(m.id, false);
-        toast("スターを外しました");
+        toast(t("スターを外しました"));
       }}
       delayLongPress={500}
       className="flex-row gap-[12px] border-b border-line px-[16px] py-[12px]"
@@ -54,7 +55,7 @@ function Row({ m, me }: { m: DmMessage; me: string | null }) {
             {who}
           </Txt>
           <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
-            {m.sender === me || conv !== who ? `・${conv}` : ""}
+            {m.sender === me || conv !== who ? t("・{conv}", { conv }) : ""}
           </Txt>
           <View className="flex-1" />
           <Txt tone="sub" className="text-[12px]">
@@ -81,7 +82,7 @@ export default function StarredDmScreen() {
   }, [starred, byPeer]);
   return (
     <ScreenFrame>
-      <Window title="スター付きのメッセージ" onClose={goBack}>
+      <Window title={t("スター付きのメッセージ")} onClose={goBack}>
         <ListGuard>
           <FlashList
             maxItemsInRecyclePool={RECYCLE_POOL}
@@ -91,12 +92,12 @@ export default function StarredDmScreen() {
               <View className="flex-row items-start gap-[8px] border-b border-line px-[16px] py-[10px]">
                 <Icon name="award" size={14} tone="accent" />
                 <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                  吹き出しを長押し →「スターを付ける」で、ここに残ります。この端末の中だけで、相手にはわかりません。長押しで外せます
+                  {t("吹き出しを長押し →「スターを付ける」で、ここに残ります。この端末の中だけで、相手にはわかりません。長押しで外せます")}
                 </Txt>
               </View>
             }
             renderItem={({ item }) => <Row m={item} me={me} />}
-            ListEmptyComponent={<EmptyState title="スターを付けたメッセージはまだありません" body="待ち合わせの場所・あとで見返したい写真などに付けておくと、ここから開けます" />}
+            ListEmptyComponent={<EmptyState title={t("スターを付けたメッセージはまだありません")} body={t("待ち合わせの場所・あとで見返したい写真などに付けておくと、ここから開けます")} />}
           />
         </ListGuard>
       </Window>

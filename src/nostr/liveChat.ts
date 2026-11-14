@@ -14,6 +14,7 @@ import { publishFast } from "./publishFast";
 import { onReconnect } from "./reconnect";
 import { subscribeRole } from "./relayUse";
 import { verified } from "./sigQueue";
+import { t } from "@/i18n";
 
 /** ライブ配信のチャット（NIP-53） */
 export const LIVE_CHAT_KIND = 1311;
@@ -131,8 +132,8 @@ export function useLiveChat(coord: string | null): { messages: NDKEvent[]; loadi
 /** チャットに書く（kind 1311。a タグで配信を指す） */
 export async function sendLiveChat(live: NDKEvent, text: string): Promise<NDKEvent> {
   const body = text.trim();
-  if (!body) throw new Error("ひとことを入れてください");
-  if ([...body].length > MAX_CHAT_LENGTH) throw new Error(`チャットは ${MAX_CHAT_LENGTH} 文字までです`);
+  if (!body) throw new Error(t("ひとことを入れてください"));
+  if ([...body].length > MAX_CHAT_LENGTH) throw new Error(t("チャットは {n} 文字までです", { n: MAX_CHAT_LENGTH }));
   const ev = await signNote(body, undefined, [["a", liveCoord(live), "", "root"]], undefined, undefined, LIVE_CHAT_KIND);
   await publishFast(ev);
   return ev;

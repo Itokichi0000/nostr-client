@@ -12,6 +12,7 @@ import { useAccount } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 import { footLayers, lookOf, SPRITE_H, SPRITE_W, spriteLayers } from "./pixelArt";
 import { PLAZA_OUTFITS, type PlazaOutfit } from "./plazaSeason";
+import { t } from "@/i18n";
 
 const DOT = 3;
 
@@ -48,8 +49,8 @@ export function PlazaSettingsGroup() {
   // ログインしていないときは、見本の顔で
   const pubkey = me ?? "0".repeat(64);
   return (
-    <Group title="広場" icon="users">
-      <Txt className="text-[14px] font-bold">広場の服</Txt>
+    <Group title={t("広場")} icon="users">
+      <Txt className="text-[14px] font-bold">{t("広場の服")}</Txt>
       <View className="flex-row flex-wrap gap-[8px]">
         {PLAZA_OUTFITS.map((o) => {
           const on = o.id === outfit;
@@ -59,7 +60,7 @@ export function PlazaSettingsGroup() {
               accessibilityRole="radio"
               accessibilityState={{ selected: on, checked: on }}
               aria-checked={on}
-              accessibilityLabel={`広場の服：${o.label}`}
+              accessibilityLabel={t("広場の服：{name}", { name: t(o.label) })}
               onPress={() => {
                 if (!on) feedback.tap();
                 setOutfit(o.id);
@@ -69,13 +70,13 @@ export function PlazaSettingsGroup() {
             >
               <OutfitSprite pubkey={pubkey} outfit={o.id} />
               <Txt tone={on ? "fg" : "sub"} className="text-center text-[11px] font-bold" numberOfLines={2}>
-                {o.label}
+                {t(o.label)}
               </Txt>
             </Pressable>
           );
         })}
       </View>
-      <Note>広場での自分の服です。自分の画面の中だけで、ほかの人には伝わりません。ほかの人の服は、その人ごとに決まっています（夏祭りのあいだは浴衣・甚平の人が多くなります）。</Note>
+      <Note>{t("広場での自分の服です。自分の画面の中だけで、ほかの人には伝わりません。ほかの人の服は、その人ごとに決まっています（夏祭りのあいだは浴衣・甚平の人が多くなります）。")}</Note>
     </Group>
   );
 }

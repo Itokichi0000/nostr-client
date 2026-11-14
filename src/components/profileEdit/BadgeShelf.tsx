@@ -8,6 +8,7 @@ import { BadgeArt, openBadgeInfo } from "@/components/ProfileBadges";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { MAX_SHOWN_BADGES as MAX_SHOWN, type Received } from "@/nostr/badges";
+import { t } from "@/i18n";
 
 function Small({ icon, label, onPress, disabled, flip }: { icon: "arrow-up" | "close"; label: string; onPress: () => void; disabled?: boolean; flip?: boolean }) {
   return (
@@ -58,49 +59,49 @@ export function BadgeShelf({
     <View className="gap-[12px]">
       {loading ? (
         <Txt tone="sub" className="text-[12.5px]">
-          もらったバッジを読み込み中…
+          {t("もらったバッジを読み込み中…")}
         </Txt>
       ) : received.length === 0 ? (
         <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-          まだバッジをもらっていません。イベントやお店、友だちからバッジ（NIP-58）を贈られると、ここで飾れます
+          {t("まだバッジをもらっていません。イベントやお店、友だちからバッジ（NIP-58）を贈られると、ここで飾れます")}
         </Txt>
       ) : (
         <>
           <Txt tone="sub" className="text-[12px] leading-[18px]">
-            飾っているもの（{showing.length}）：プロフィールの自己紹介の下に、この順で並びます
+            {t("飾っているもの（{n}）：プロフィールの自己紹介の下に、この順で並びます", { n: showing.length })}
           </Txt>
           {showing.length === 0 ? (
             <View className="items-center rounded-[14px] border-line py-[14px]" style={{ borderWidth: 1.5, borderStyle: "dashed" }}>
               <Txt tone="sub" className="text-[12.5px]">
-                下の「飾る」で選べます
+                {t("下の「飾る」で選べます")}
               </Txt>
             </View>
           ) : (
             showing.map((r, i) => (
               <View key={r.badge.coord} className="flex-row items-center gap-[10px]">
-                <Pressable accessibilityRole="button" accessibilityLabel={`バッジ：${r.badge.name}`} onPress={() => openBadgeInfo(r.badge)}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t("バッジ：{name}", { name: r.badge.name })} onPress={() => openBadgeInfo(r.badge)}>
                   <BadgeArt badge={r.badge} size={44} />
                 </Pressable>
                 <Txt className="flex-1 text-[14px] font-bold" numberOfLines={1}>
                   {r.badge.name}
                 </Txt>
-                <Small icon="arrow-up" label={`${r.badge.name} を上へ`} disabled={i === 0} onPress={() => move(r.badge.coord, -1)} />
-                <Small icon="arrow-up" flip label={`${r.badge.name} を下へ`} disabled={i === showing.length - 1} onPress={() => move(r.badge.coord, 1)} />
-                <Small icon="close" label={`${r.badge.name} を外す`} onPress={() => onChange(shown.filter((c) => c !== r.badge.coord))} />
+                <Small icon="arrow-up" label={t("{name} を上へ", { name: r.badge.name })} disabled={i === 0} onPress={() => move(r.badge.coord, -1)} />
+                <Small icon="arrow-up" flip label={t("{name} を下へ", { name: r.badge.name })} disabled={i === showing.length - 1} onPress={() => move(r.badge.coord, 1)} />
+                <Small icon="close" label={t("{name} を外す", { name: r.badge.name })} onPress={() => onChange(shown.filter((c) => c !== r.badge.coord))} />
               </View>
             ))
           )}
           {rest.length > 0 ? (
             <>
               <Txt tone="sub" className="pt-[4px] text-[12px]">
-                もらったバッジ（{rest.length}）
+                {t("もらったバッジ（{n}）", { n: rest.length })}
               </Txt>
               <View className="flex-row flex-wrap gap-[10px]">
                 {rest.map((r) => {
                   const isNew = (r.award.created_at ?? 0) > seenAt;
                   return (
                     <View key={r.badge.coord} className="items-center gap-[4px]" style={{ width: 76 }}>
-                      <Pressable accessibilityRole="button" accessibilityLabel={`バッジ：${r.badge.name}${isNew ? "（新しい）" : ""}`} onPress={() => openBadgeInfo(r.badge)}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={t("バッジ：{name}", { name: r.badge.name }) + (isNew ? t("（新しい）") : "")} onPress={() => openBadgeInfo(r.badge)}>
                         <BadgeArt badge={r.badge} size={52} />
                         {isNew ? (
                           <View className="absolute right-[-6px] top-[-6px] rounded-full bg-hot px-[5px] py-[1px]">
@@ -115,7 +116,7 @@ export function BadgeShelf({
                       </Txt>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`${r.badge.name} を飾る`}
+                        accessibilityLabel={t("{name} を飾る", { name: r.badge.name })}
                         disabled={shown.length >= MAX_SHOWN}
                         onPress={() => {
                           feedback.tap();
@@ -126,7 +127,7 @@ export function BadgeShelf({
                       >
                         <Icon name="plus" size={11} tone="accent" weight={2.8} />
                         <Txt tone="accent" className="text-[11.5px] font-bold">
-                          飾る
+                          {t("飾る")}
                         </Txt>
                       </Pressable>
                     </View>
@@ -137,10 +138,10 @@ export function BadgeShelf({
           ) : null}
         </>
       )}
-      <Pressable accessibilityRole="link" accessibilityLabel="バッジを作って贈る" onPress={() => router.push("/badges")} className="flex-row items-center gap-[6px] self-start py-[2px]">
+      <Pressable accessibilityRole="link" accessibilityLabel={t("バッジを作って贈る")} onPress={() => router.push("/badges")} className="flex-row items-center gap-[6px] self-start py-[2px]">
         <Icon name="award" size={14} tone="accent" />
         <Txt tone="accent" className="text-[12.5px] font-bold">
-          バッジを作って贈る →
+          {t("バッジを作って贈る")} →
         </Txt>
       </Pressable>
     </View>

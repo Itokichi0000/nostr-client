@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 import { feedback } from "@/lib/feedback";
 import { Icon } from "./icons/Icon";
 import { SoftPresence } from "./SoftPresence";
+import { t } from "@/i18n";
 
 /** これだけ読み進めたら出す（一覧の見えている高さの何倍か） */
 export const SCROLL_TOP_AFTER = 1.5;
@@ -17,7 +18,7 @@ export function ScrollTopButton({ visible = true, onPress, bottom = 16 }: { visi
       <SoftPresence visible={visible}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="先頭へ戻る"
+          accessibilityLabel={t("先頭へ戻る")}
           hitSlop={8}
           onPress={() => {
             feedback.tap();

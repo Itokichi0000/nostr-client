@@ -14,6 +14,7 @@ import { useNoteStats } from "@/nostr/stats";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { explainReadonly, runAction } from "./noteMenu";
+import { t } from "@/i18n";
 
 /** 座布団の絵（紫の四角いざぶとんと、四すみの房）。絵の色なのでテーマの色は使わない */
 export function ZabutonGlyph({ size = 18, dim = false }: { size?: number; dim?: boolean }) {
@@ -50,10 +51,10 @@ export function ZabutonStack({ n }: { n: number }) {
 export const OogiriBadge = memo(function OogiriBadge({ id }: { id: string }) {
   const { replies } = useNoteStats(id);
   return (
-    <View className="flex-row items-center gap-[5px] self-start rounded-full bg-soft px-[10px] py-[3px]" accessibilityLabel={`大喜利のお題。回答 ${replies} 件`}>
+    <View className="flex-row items-center gap-[5px] self-start rounded-full bg-soft px-[10px] py-[3px]" accessibilityLabel={t("大喜利のお題。回答 {n} 件", { n: replies })}>
       <Icon name="smile" size={13} tone="accent" />
       <Txt tone="accent" className="text-[11.5px] font-bold">
-        大喜利のお題{replies > 0 ? ` · 回答 ${formatNumber(replies)}` : " · 返信で答える"}
+        {t("大喜利のお題")}{replies > 0 ? t(" · 回答 {n}", { n: formatNumber(replies) }) : t(" · 返信で答える")}
       </Txt>
     </View>
   );
@@ -69,24 +70,24 @@ export function ZabutonBar({ answer, count, mine, rank }: { answer: NDKEvent; co
     if (!canSign) return explainReadonly();
     if (!stamp) return;
     feedback.pop(true);
-    runAction(async () => reactTo(answer, ZABUTON_CONTENT, { shortcode: ZABUTON_CODE, url: await ensureStampUrl(stamp) }), "座布団を 1 枚贈りました");
+    runAction(async () => reactTo(answer, ZABUTON_CONTENT, { shortcode: ZABUTON_CODE, url: await ensureStampUrl(stamp) }), t("座布団を 1 枚贈りました"));
   };
   return (
     <View className="flex-row items-center gap-[8px] pb-[10px] pl-[16px] pr-[16px]">
       <View className="min-w-[30px] items-center rounded-full bg-chip px-[8px] py-[2px]">
         <Txt tone={rank <= 3 && count > 0 ? "accent" : "sub"} className="text-[11.5px] font-bold" maxFontSizeMultiplier={1.2}>
-          {rank} 位
+          {t("{n} 位", { n: rank })}
         </Txt>
       </View>
       <ZabutonStack n={count} />
-      <Txt className="text-[13px] font-bold" accessibilityLabel={`座布団 ${count} 枚`}>
-        座布団 {formatNumber(count)} 枚
+      <Txt className="text-[13px] font-bold" accessibilityLabel={t("座布団 {n} 枚", { n: count })}>
+        {t("座布団 {n} 枚", { n: formatNumber(count) })}
       </Txt>
       <View className="flex-1" />
       {stamp && !own ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={mine ? "座布団を贈りました" : "座布団を 1 枚贈る"}
+          accessibilityLabel={mine ? t("座布団を贈りました") : t("座布団を 1 枚贈る")}
           accessibilityState={{ disabled: mine }}
           disabled={mine}
           hitSlop={6}
@@ -96,7 +97,7 @@ export function ZabutonBar({ answer, count, mine, rank }: { answer: NDKEvent; co
         >
           <ZabutonGlyph size={16} />
           <Txt tone={mine ? "sub" : "panel"} className="text-[12px] font-bold">
-            {mine ? "贈りました" : "座布団一枚！"}
+            {mine ? t("贈りました") : t("座布団一枚！")}
           </Txt>
         </Pressable>
       ) : null}

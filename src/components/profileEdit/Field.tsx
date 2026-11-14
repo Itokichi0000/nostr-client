@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { TextField } from "@/components/TextField";
 import { Txt, type Tone } from "@/components/Txt";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 /** 文字を大きくする設定でも、入力欄の文字はこれ以上大きくしない（欄からはみ出さないように） */
 const INPUT_MAX_SCALE = 1.3;
@@ -49,14 +50,14 @@ export function Field({
       <View className="flex-row items-center gap-[8px]">
         <Txt className="flex-1 text-[13px] font-bold">{label}</Txt>
         {changed ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${label}を元に戻す`} hitSlop={6} onPress={() => onChange(initial ?? "")}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("{label}を元に戻す", { label })} hitSlop={6} onPress={() => onChange(initial ?? "")}>
             <Txt tone="accent" className="text-[12px] font-bold">
-              元に戻す
+              {t("元に戻す")}
             </Txt>
           </Pressable>
         ) : null}
         {count ? (
-          <Txt tone={length > count ? "hot" : "sub"} className="text-[11.5px]" accessibilityLabel={`${length} 文字`}>
+          <Txt tone={length > count ? "hot" : "sub"} className="text-[11.5px]" accessibilityLabel={t("{n} 文字", { n: length })}>
             {length} / {count}
           </Txt>
         ) : null}

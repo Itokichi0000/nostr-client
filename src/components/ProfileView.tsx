@@ -50,7 +50,6 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { ZabutonCard } from "./profile/ZabutonCard";
-import { ProfileWishes } from "./profile/WishCards";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
@@ -63,6 +62,7 @@ import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { useFollowerCount } from "@/nostr/relayCount";
 // 細かい動き：タブをもう一度押したら「画像」の一覧も先頭へ
 import { useListScrollTop } from "@/hooks/useListScrollTop";
+import { isEnglish, t } from "@/i18n";
 
 export { ProfileSky } from "./profile/ProfileSky";
 
@@ -145,13 +145,14 @@ function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: s
 }
 
 type Tab = "notes" | "replies" | "media" | "likes" | "zaps";
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: "notes", label: "投稿", icon: "pencil" },
-  { id: "replies", label: "返信", icon: "reply" },
-  { id: "media", label: "画像", icon: "image" },
-  { id: "likes", label: "いいね", icon: "heart" },
+const TABS: { id: Tab; label: string; en: string; icon: IconName }[] = [
+  // 名前：日本語の「返信」「投稿」はほかの画面と同じ言葉で、英語ではタブだけ複数形にするので、英語の名前を並べて持つ
+  { id: "notes", label: "投稿", en: "Posts", icon: "pencil" }, // i18n-ignore
+  { id: "replies", label: "返信", en: "Replies", icon: "reply" }, // i18n-ignore
+  { id: "media", label: "画像", en: "Media", icon: "image" }, // i18n-ignore
+  { id: "likes", label: "いいね", en: "Likes", icon: "heart" }, // i18n-ignore
   // もらった Zap（components/profile/ReceivedZaps.tsx）
-  { id: "zaps", label: "Zap", icon: "zap" },
+  { id: "zaps", label: "Zap", en: "Zaps", icon: "zap" },
 ];
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
@@ -176,7 +177,7 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
         <View className="flex-row items-center gap-[6px]">
           <Icon name="edit" size={13} tone="accent" />
           <Txt tone="accent" className="flex-1 text-[12px] font-bold">
-            自分だけのメモ（相手には見えません）
+            {t("自分だけのメモ（相手には見えません）")}
           </Txt>
           <Txt tone="sub" className="text-[11px]">
             {draft.length} / {MAX_NOTE}
@@ -184,22 +185,22 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
         </View>
         <TextField
           value={draft}
-          onChangeText={(t) => setDraft(t.slice(0, MAX_NOTE))}
-          placeholder="どこで知り合ったか・呼び方など"
-          accessibilityLabel="自分だけのメモ"
+          onChangeText={(v) => setDraft(v.slice(0, MAX_NOTE))}
+          placeholder={t("どこで知り合ったか・呼び方など")}
+          accessibilityLabel={t("自分だけのメモ")}
           multiline
           autoFocus
         />
         <View className="flex-row justify-end gap-[8px]">
-          <Button size="sm" label="やめる" onPress={closePersonNote} />
+          <Button size="sm" label={t("やめる")} onPress={closePersonNote} />
           <Button
             size="sm"
             variant="primary"
             icon="check"
-            label="メモを残す"
+            label={t("メモを残す")}
             onPress={() => {
               savePersonNote(pubkey, draft);
-              toast(draft.trim() ? "メモを残しました（この端末だけ）" : "メモを消しました");
+              toast(draft.trim() ? t("メモを残しました（この端末だけ）") : t("メモを消しました"));
             }}
           />
         </View>
@@ -209,7 +210,7 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`自分だけのメモ：${note}。押すと書き直す`}
+      accessibilityLabel={t("自分だけのメモ：{note}。押すと書き直す", { note })}
       onPress={() => openPersonNote(pubkey)}
       className="flex-row items-start gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
@@ -217,7 +218,7 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
       <Icon name="edit" size={13} tone="accent" />
       <View className="flex-1 gap-[2px]">
         <Txt tone="accent" className="text-[11px] font-bold">
-          自分だけのメモ
+          {t("自分だけのメモ")}
         </Txt>
         <BodyText size="sm">{note}</BodyText>
       </View>
@@ -238,13 +239,14 @@ function KnownFollowers({ pubkey }: { pubkey: string }) {
   if (people.length === 0) return null;
   const names = people.slice(0, 2).map((p, i) => displayName(named[i], p));
   const rest = people.length - names.length;
-  const text = `${names.join("、")}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ""} がフォローしています`;
+  const who = names.join(t("、")) + (rest > 0 ? t(" ほか {n} 人", { n: formatNumber(rest) }) : "");
+  const text = t("{who} がフォローしています", { who });
   return (
     // 調べ終わって出てきたときに、ふわっと（あとから届いて、ぱっと割り込まない）
     <Enter playKey={intro ? "known" : null} kind="fade">
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`あなたがフォローしている ${text}。フォロワーを見る`}
+        accessibilityLabel={t("あなたがフォローしている {text}。フォロワーを見る", { text })}
         onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
         className="max-w-full flex-row items-center justify-center gap-[8px]"
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -340,7 +342,7 @@ function ProfileHeader({
   const status = useStatus(pubkey);
   useEffect(() => fetchStatus(pubkey), [pubkey]);
 
-  const copyNpub = () => Clipboard.setStringAsync(npub).then(() => toast("npub をコピーしました"));
+  const copyNpub = () => Clipboard.setStringAsync(npub).then(() => toast(t("npub をコピーしました")));
 
   // 4 名刺の色（本人がプロフィールに書いたもの）
   const cardColor = cardColorOf(profile);
@@ -350,8 +352,8 @@ function ProfileHeader({
   const avatar = (size: number) => (
     <Pressable
       accessibilityRole={ring || picture ? "imagebutton" : undefined}
-      accessibilityLabel={ring ? `${name} の Kemuri を見る` : picture ? "アイコン画像を拡大" : undefined}
-      accessibilityHint={ring && picture ? "長押しでアイコン画像を拡大" : undefined}
+      accessibilityLabel={ring ? t("{name} の Kemuri を見る", { name }) : picture ? t("アイコン画像を拡大") : undefined}
+      accessibilityHint={ring && picture ? t("長押しでアイコン画像を拡大") : undefined}
       disabled={!ring && !picture}
       onPress={() => (ring ? router.push(`/story/${pubkey}`) : setAvatarOpen(true))}
       onLongPress={picture ? () => setAvatarOpen(true) : undefined}
@@ -371,19 +373,19 @@ function ProfileHeader({
   // COUNT（NIP-45）に対応したリレーが答えたときだけ数を出す（答えがなければ今までどおり絵）
   const followerCount = useFollowerCount(pubkey);
   const stats: StatItem[] = [
-    { key: "weekly", value: formatNumber(weekly), label: "今週の投稿", a11y: `今週 ${weekly} 件の投稿` },
+    { key: "weekly", value: formatNumber(weekly), label: t("今週の投稿"), a11y: t("今週 {n} 件の投稿", { n: weekly }) },
     {
       key: "following",
       value: followCount,
-      label: "フォロー中",
-      a11y: `フォロー中 ${followCount} 人を見る`,
+      label: t("フォロー中"),
+      a11y: t("フォロー中 {n} 人を見る", { n: followCount }),
       onPress: () => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "following" } }),
     },
     {
       key: "followers",
       value: followerCount !== null ? formatNumber(followerCount) : <Icon name="users" size={20} tone="accent" />,
-      label: "フォロワー",
-      a11y: followerCount !== null ? `フォロワー ${followerCount} 人を見る` : "フォロワーを見る",
+      label: t("フォロワー"),
+      a11y: followerCount !== null ? t("フォロワー {n} 人を見る", { n: followerCount }) : t("フォロワーを見る"),
       onPress: () => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } }),
     },
     ...(isMe
@@ -391,9 +393,9 @@ function ProfileHeader({
           {
             key: "footprints",
             value: <Icon name="footprints" size={20} tone="accent" />,
-            label: "足あと",
+            label: t("足あと"),
             badge: newFootprints,
-            a11y: newFootprints > 0 ? `足あと（新しく ${newFootprints} 人）を見る` : "足あとを見る",
+            a11y: newFootprints > 0 ? t("足あと（新しく {n} 人）を見る", { n: newFootprints }) : t("足あとを見る"),
             onPress: () => router.push("/footprints"),
           },
         ]
@@ -433,17 +435,17 @@ function ProfileHeader({
           {website ? (
             <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
           ) : null}
-          {lud16 ? <Chip icon="zap" text={lud16} label={`Lightning アドレス ${lud16}`} /> : null}
+          {lud16 ? <Chip icon="zap" text={lud16} label={t("Lightning アドレス {address}", { address: lud16 })} /> : null}
           {birthday ? (
             <Chip
               icon="calendar"
-              text={isBirthdayToday(birthday) ? `今日が誕生日 🎉` : birthdayText(birthday)}
-              label={`誕生日 ${birthdayText(birthday)}`}
+              text={isBirthdayToday(birthday) ? t("今日が誕生日 🎉") : birthdayText(birthday)}
+              label={t("誕生日 {date}", { date: birthdayText(birthday) })}
               accent={isBirthdayToday(birthday)}
             />
           ) : null}
-          {metAt ? <Chip icon="users" text={`名刺を交換した日 ${ymd(metAt)}`} /> : null}
-          <Chip icon="copy" text={shortNpub(pubkey)} label="npub をコピー" onPress={copyNpub} />
+          {metAt ? <Chip icon="users" text={t("名刺を交換した日 {date}", { date: ymd(metAt) })} /> : null}
+          <Chip icon="copy" text={shortNpub(pubkey)} label={t("npub をコピー")} onPress={copyNpub} />
         </View>
 
         {/* フォローしている人のうち、この人をフォローしている人（Instagram の「〇〇さんがフォロー中」） */}
@@ -484,7 +486,6 @@ function ProfileHeader({
             {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
             <ProfileBadges pubkey={pubkey} />
             <ZabutonCard pubkey={pubkey} />
-            <ProfileWishes pubkey={pubkey} />
             <RadioTaiso pubkey={pubkey} />
             <NoroshiRecord pubkey={pubkey} />
             <PinnedNotes pubkey={pubkey} />
@@ -492,7 +493,7 @@ function ProfileHeader({
         </View>
 
         {/* 投稿・返信・画像・いいねの切り替え */}
-        <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={onTab} homeFeeds={false} />
+        <FeedTabs<Tab> tabs={TABS.map((x) => ({ ...x, label: isEnglish() ? x.en : x.label }))} current={tab} onSelect={onTab} homeFeeds={false} />
 
         {bannerOpen && banner ? (
           <ImageViewer images={[{ url: banner }]} start={0} onClose={() => setBannerOpen(false)} />
@@ -546,7 +547,7 @@ function PinnedNotes({ pubkey }: { pubkey: string }) {
       <View className="flex-row items-center gap-[6px]">
         <Icon name="pin" size={16} tone="accent" />
         <Txt tone="accent" className="text-[12.5px] font-bold">
-          ピン留め
+          {t("ピン留め")}
         </Txt>
       </View>
       {ids.map((id) => (
@@ -590,7 +591,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
           renderItem={({ item, index }) => (
             <Pressable
               accessibilityRole="imagebutton"
-              accessibilityLabel={`画像 ${index + 1}。タップで拡大、長押しで投稿を開く`}
+              accessibilityLabel={t("画像 {n}。タップで拡大、長押しで投稿を開く", { n: index + 1 })}
               onPress={() => setViewer(index)}
               onLongPress={() => router.push(`/thread/${item.noteId}`)}
               // 1 マスは列の幅（FlashList が 3 等分する）の正方形。パソコンの広い画面でも列からはみ出さない
@@ -612,7 +613,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
             <View className="p-[14px]">
               {feed.eose ? (
                 <Txt tone="sub" className="text-[12px]">
-                  画像の投稿はまだありません
+                  {t("画像の投稿はまだありません")}
                 </Txt>
               ) : (
                 <Loading />
@@ -622,7 +623,7 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
           ListFooterComponent={
             items.length > 0 && feed.loadingMore ? (
               <View className="p-[12px]">
-                <Loading label="さかのぼって読み込み中" className="self-center text-[11px]" />
+                <Loading label={t("さかのぼって読み込み中")} className="self-center text-[11px]" />
               </View>
             ) : null
           }
@@ -682,7 +683,7 @@ export function ProfileView({
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
   // 投稿・返信・いいねは同じ一覧（NoteList）のまま中身だけを替える（上の名刺を作り直さない）
-  if (tab === "likes") return <NoteList feed={liked} header={header} emptyText="いいねした投稿はまだありません" />;
+  if (tab === "likes") return <NoteList feed={liked} header={header} emptyText={t("いいねした投稿はまだありません")} />;
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (
@@ -690,8 +691,8 @@ export function ProfileView({
         feed={feed}
         header={header}
         only={hideAll}
-        emptyText="ミュート中なので投稿を隠しています"
-        emptyAction={{ label: "表示する", icon: "eye", onPress: () => setReveal(true) }}
+        emptyText={t("ミュート中なので投稿を隠しています")}
+        emptyAction={{ label: t("表示する"), icon: "eye", onPress: () => setReveal(true) }}
       />
     );
   }
@@ -700,7 +701,7 @@ export function ProfileView({
       feed={feed}
       header={header}
       only={tab === "notes" ? notReply : onlyReply}
-      emptyText={tab === "notes" ? "投稿はまだありません" : "返信はまだありません"}
+      emptyText={tab === "notes" ? t("投稿はまだありません") : t("返信はまだありません")}
       ignoreMute={reveal}
       showRepostsOf={pubkey}
     />

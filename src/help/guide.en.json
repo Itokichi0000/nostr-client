@@ -1,0 +1,64 @@
+{
+  "title": "How to use Noroshi",
+  "lead": "Noroshi is a Nostr app. Just as smoke signals (noroshi) passed messages from hill to hill, many \"relays\" carry your posts around the world. There is no company server.",
+  "steps": [
+    {
+      "icon": "flame",
+      "color": "#ff7a2f",
+      "title": "Welcome to Noroshi",
+      "body": "Posts, DMs and Zaps (bitcoin tips) — all in one app. Your account works in every Nostr app, so you can connect with friends who use other Nostr apps too."
+    },
+    {
+      "icon": "key",
+      "color": "#e6a800",
+      "title": "Your account is a key",
+      "body": "Your account is your private key (nsec). If you create a new one, be sure to back it up. If you lose it, no one can recover it. With a signer app (Clave on iPhone, Amber on Android), you can use Noroshi without storing your key in this app."
+    },
+    {
+      "icon": "pencil",
+      "color": "#2f8cf0",
+      "title": "Post",
+      "body": "Tap the flame button at the bottom to post. Use the buttons under a post to reply, repost, add a sticker or ⚡ Zap. Long-press + to send ❤️ right away."
+    },
+    {
+      "icon": "story",
+      "color": "#9b6cf0",
+      "title": "Kemuri (gone in 24 hours)",
+      "body": "The round icons at the top of Home are Kemuri. Share a photo or a few words and it disappears after 24 hours. While viewing someone's Kemuri, you can also share it to your own."
+    },
+    {
+      "icon": "mail",
+      "color": "#ff6b8a",
+      "title": "Encrypted DMs",
+      "body": "DMs are encrypted with NIP-17, so only the other person can read them. Photos and videos are encrypted on your device before they're sent. Swipe a bubble left to reply, double-tap for ❤️."
+    },
+    {
+      "icon": "compass",
+      "color": "#17a2b8",
+      "title": "Come back anytime",
+      "body": "The Menu has Settings, relays, your QR code and more. Tap \"Noroshi\" at the top left to see this guide again anytime."
+    }
+  ],
+  "faq": [
+    {
+      "q": "What's a relay?",
+      "a": "A server that stores and delivers posts. Noroshi connects to relays with many Japanese posts out of the box. You can add or remove relays in Settings → Relays."
+    },
+    {
+      "q": "How do I send a Zap?",
+      "a": "In Settings → Wallet, connect a wallet that supports Nostr Wallet Connect (NWC), such as Alby or Coinos. Once connected, just tap ⚡ to send."
+    },
+    {
+      "q": "I want to delete a post",
+      "a": "Tap \"⋯\" on the post → Delete to send a deletion request to relays. Some relays may not delete it, so think before you post."
+    },
+    {
+      "q": "If you see an unpleasant post or person",
+      "a": "Use \"⋯\" on a post or profile to mute or report. You won't see posts or notifications from people you mute."
+    },
+    {
+      "q": "If DMs don't arrive",
+      "a": "Check that you've published your \"DM relays\" in Settings → Relays. Messages can't reach you if the sender can't read that list."
+    }
+  ]
+}

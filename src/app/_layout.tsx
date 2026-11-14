@@ -7,7 +7,7 @@ import { useFonts } from "expo-font";
 import { Stack, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -21,6 +21,8 @@ import { WideFrame } from "@/components/WideFrame";
 import { AppUpdates } from "@/lib/appUpdates";
 import { desktop } from "@/lib/desktop";
 import { say } from "@/lib/tone";
+import { applyLangPref, t, useLang } from "@/i18n";
+import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
@@ -135,7 +137,6 @@ function Shell() {
             {/* 季節と行事・神社（まとまり 3・4） */}
             <Stack.Screen name="omikuji" />
             <Stack.Screen name="goshuin" />
-            <Stack.Screen name="wishes" />
             <Stack.Screen name="taiso-awards" />
             <Stack.Screen name="dm/nengajo" />
             {/* Amethyst・アカウントと安全 */}
@@ -172,6 +173,12 @@ export default function RootLayout() {
   const [fontTimedOut, setFontTimedOut] = useState(false);
   const initNDK = useNDKInit();
   const ndkReady = useNDK().ndk === ndk;
+  // 画面の言葉（src/i18n）。変えたら画面（Shell）を作り直して、すべての文を新しい言葉で描く
+  const langPref = usePrefs((s) => s.language);
+  useLayoutEffect(() => {
+    applyLangPref(langPref);
+  }, [langPref]);
+  const lang = useLang();
 
   useEffect(() => {
     initNDK(ndk);
@@ -200,7 +207,7 @@ export default function RootLayout() {
         <Services />
         {desktop() ? <DesktopIntegration /> : null}
         <AppUpdates />
-        <Shell />
+        <Shell key={lang} />
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -230,7 +237,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         {/* どの画面で起きたか（Web 版・Mac アプリ） */}
         {typeof globalThis.location?.pathname === "string" ? (
           <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 11, marginBottom: 6 }}>
-            画面：{globalThis.location.pathname}
+            {t("画面：")}{globalThis.location.pathname}
           </Text>
         ) : null}
         <Text selectable style={{ color: colors.fg, fontFamily: mono, fontSize: 12 }}>
@@ -245,7 +252,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         accessibilityRole="button"
         style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
       >
-        <Text style={{ color: colors.panel, fontSize: 16 }}>もう一度</Text>
+        <Text style={{ color: colors.panel, fontSize: 16 }}>{t("もう一度")}</Text>
       </Pressable>
     </View>
   );

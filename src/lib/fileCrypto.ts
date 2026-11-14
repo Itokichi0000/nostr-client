@@ -3,6 +3,7 @@
 // 暗号処理は自前で書かない：ブラウザでは WebCrypto、iPhone では @noble/ciphers（純粋な JavaScript、MIT）を使う
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/ciphers/utils.js";
+import { t } from "@/i18n";
 
 export type EncryptedFile = { data: Uint8Array; key: string; nonce: string };
 
@@ -42,7 +43,7 @@ export async function encryptFile(plain: Uint8Array): Promise<EncryptedFile> {
 /** 復号する。鍵がちがう・中身が書きかえられていると失敗する（AES-GCM の認証タグで確かめる） */
 export async function decryptFile(data: Uint8Array, keyHex: string, nonceHex: string): Promise<Uint8Array> {
   const parsed = readKeyNonce(keyHex, nonceHex);
-  if (!parsed) throw new Error("鍵の形が正しくありません");
+  if (!parsed) throw new Error(t("鍵の形が正しくありません"));
   const s = subtle();
   try {
     if (s) {
@@ -51,6 +52,6 @@ export async function decryptFile(data: Uint8Array, keyHex: string, nonceHex: st
     }
     return gcm(parsed.key, parsed.nonce).decrypt(data);
   } catch {
-    throw new Error("復号できませんでした（ファイルが壊れているか、鍵がちがいます）");
+    throw new Error(t("復号できませんでした（ファイルが壊れているか、鍵がちがいます）"));
   }
 }

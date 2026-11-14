@@ -43,6 +43,7 @@ for (const m of MOJI) {
   lines.push(`  { id: "moji_${m.id}", label: "${m.label}", group: "moji", png: "${b64}" },`);
 }
 const out = `// 自動生成（scripts/make-stamp-module.mjs）。手で編集しない
+// i18n-ignore-file（label はリアクション・DM で送る中身。画面では出すところで t(label) で訳す）
 export type StampData = { id: string; label: string; png: string; group?: "moji" };
 
 export const STAMP_DATA: StampData[] = [

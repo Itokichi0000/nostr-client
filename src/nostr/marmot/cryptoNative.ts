@@ -127,7 +127,7 @@ let cached: Promise<CiphersuiteImpl> | null = null;
 /** WebCrypto を使わない暗号の部品（iPhone・Android 用）。Marmot の暗号スイート（0x0001）だけ */
 export const hermesCryptoProvider: CryptoProvider = {
   getCiphersuiteImpl(id: number): Promise<CiphersuiteImpl> {
-    if (id !== SUITE_ID) return Promise.reject(new Error(`この端末では使えない暗号スイートです（${id}）`));
+    if (id !== SUITE_ID) return Promise.reject(new Error(`この端末では使えない暗号スイートです（${id}）`) /* i18n-ignore（Node の確かめでも読む） */);
     cached ??= (async () => {
       // 署名（Ed25519）・ハッシュ・乱数は ts-mls の noble 版。HPKE と KDF だけを、WebCrypto を使わないものに替える
       const base = await nobleCryptoProvider.getCiphersuiteImpl(id);

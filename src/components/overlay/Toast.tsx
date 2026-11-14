@@ -18,6 +18,7 @@ import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 import { Vanish } from "../Vanish";
 import { useTopHost } from "./hostStack";
+import { t as tr } from "@/i18n";
 
 /** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
 type ToastAction = { label: string; onPress: () => void };
@@ -159,7 +160,7 @@ function ToastBubble({ t, gone, onGone }: { t: ToastItem; gone: boolean; onGone:
           <Pressable
             disabled={!closable}
             accessibilityRole={closable ? "alert" : undefined}
-            accessibilityHint={closable ? "押すと閉じます" : undefined}
+            accessibilityHint={closable ? tr("押すと閉じます") : undefined}
             onPress={() => dismissToast(t.id)}
             style={{
               flexDirection: "row",

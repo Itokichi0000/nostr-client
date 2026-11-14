@@ -529,8 +529,10 @@ function payableInvoice(sats) {
   return [fakeBolt11(sats, now(), sha256(preimage)), bytesToHex(preimage)];
 }
 
-async function open(u, { width = 390, height = 844, prefs, clock = false } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height } });
+// locale：ブラウザの言葉（navigator.language）。画面の言葉は「端末に合わせる」が初期値なので、ふだんは日本語で確かめる。
+// 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP" } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, locale });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
   if (clock) await ctx.clock.install();
   await ctx.exposeFunction("__nip07", async (m, a) => {
@@ -571,14 +573,17 @@ async function open(u, { width = 390, height = 844, prefs, clock = false } = {})
       log(`      [console] ${args.filter((a) => !/^color:/.test(String(a))).join(" ").replace(/%c/g, "")}`);
     });
   await page.goto(BASE);
-  await page.getByText("拡張機能でログイン").click();
-  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  // 英語の画面では、ログインのボタンも英語（src/i18n）
+  const english = prefs?.language ? prefs.language === "en" : !locale.startsWith("ja");
+  await page.getByText(english ? "Log in with extension" : "拡張機能でログイン").click();
+  // ホームの「フォロー」のタブ（英語の画面では Following）が出るまで待つ
+  await page.getByText(english ? "Following" : "フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
   return page;
 }
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
-async function openFresh({ width = 390, height = 844, terms = true } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height } });
+async function openFresh({ width = 390, height = 844, terms = true, locale = "ja-JP" } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, locale });
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   page.errors = [];
@@ -2260,16 +2265,30 @@ test("星座：よく反応しあう人が、星として出る", async () => {
   return page;
 });
 
-test("のろしの記録：プロフィールに、投稿した数と日数が出る（日記のタブはない）", async () => {
+test("のろしの記録：プロフィールに、曜日ごと・時間帯ごと・曜日 × 時間帯の投稿の数が出る（日記のタブはない）", async () => {
   const me = user("e2e-diary");
   await profile(me);
-  await note(me, "今日の 1", 60);
-  await note(me, "今日の 2", 30);
-  await note(me, "おととい", 2 * 86400);
+  /** いちばん近い過去の「その曜日（月曜が 0）の h 時 m 分」（端末の時刻）が何秒前か */
+  const agoAt = (weekday, h, m) => {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    while ((d.getDay() + 6) % 7 !== weekday || d.getTime() > Date.now() - 60_000) d.setDate(d.getDate() - 1);
+    return Math.floor((Date.now() - d.getTime()) / 1000);
+  };
+  await note(me, "水曜の夜 1", agoAt(2, 21, 10));
+  await note(me, "水曜の夜 2", agoAt(2, 21, 40));
+  await note(me, "月曜の朝", agoAt(0, 7, 15));
   const page = await open(me);
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "のろしの記録"), "のろしの記録が出ない", 15_000);
-  await until(() => visible(page, "20 週で 3 投稿 · 2 日"), "投稿した数と日数が出ない");
+  await until(() => visible(page, "20 週で 3 投稿"), "投稿した数が出ない");
+  await until(() => visible(page, "水曜日"), "よく投稿する曜日が出ない");
+  await until(() => visible(page, "21 時台"), "よく投稿する時間が出ない");
+  await until(() => visible(page, "2 / 140 日"), "投稿した日の数が出ない");
+  for (const l of ["水曜日：2 投稿", "月曜日：1 投稿", "日曜日：0 投稿", "21 時台：2 投稿", "7 時台：1 投稿", "水曜の夜おそく：2 投稿", "月曜の朝：1 投稿"])
+    if ((await page.getByLabel(l, { exact: true }).count()) === 0) throw new Error(`「${l}」がない`);
+  await page.getByText("曜日 × 時間帯", { exact: true }).first().scrollIntoViewIfNeeded();
+  await shotIf(page, "noroshi-record");
   if ((await page.getByRole("tab", { name: "日記" }).count()) > 0) throw new Error("のろしの記録と重なる「日記」のタブが残っている");
   return page;
 });
@@ -5052,7 +5071,8 @@ test("写真のタイル・ホームの並び・翻訳", async () => {
   await page.goto(BASE);
   await page.getByRole("tab", { name: "写真", exact: true }).click();
   await until(async () => (await page.getByLabel("写真。押すと投稿へ").count()) > 0, "写真のタイルが出ない", 15_000);
-  // 翻訳：ブラウザが訳せないときは Google 翻訳を開く
+  // 翻訳：ブラウザが訳せないときは Google 翻訳を開く（作業環境の Chromium は端末の中で訳せるので、ないことにする）
+  await stubTranslator(page, false);
   await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
   await page.goto(`${BASE}/thread/${english.id}`);
   await until(() => visible(page, "Good morning, friends"), "英語の投稿が出ない", 15_000);
@@ -5060,7 +5080,8 @@ test("写真のタイル・ホームの並び・翻訳", async () => {
     page.context().waitForEvent("page", { timeout: 15_000 }),
     (async () => {
       await page.getByLabel("その他の操作").first().click();
-      await page.getByText("翻訳する").click();
+      // 本文の下にも「翻訳する」があるので、メニューの中のもの（あとに出たもの）を押す
+      await page.getByText("翻訳する", { exact: true }).filter({ visible: true }).last().click();
     })(),
   ]);
   // 開いた直後は about:blank のことがある（COOP などで）。移るのを待ってから見る
@@ -6353,7 +6374,7 @@ test("年賀状：12 月〜1 月 15 日だけ DM の道具に出て、和のカ�
   return page;
 });
 
-test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kind 30078）をプロフィールに。偽の新しい絵馬は出さない", async () => {
+test("神社：お賽銭の Zap の札・御朱印帳", async () => {
   const me = user("e2e-jinja-me");
   const friend = user("e2e-jinja-friend");
   await profile(me);
@@ -6376,37 +6397,10 @@ test("神社：お賽銭の Zap の札・御朱印帳・絵馬とだるま（kin
   await until(() => visible(page, "1 人の御朱印"), "御朱印の数が出ない");
   await wafuShot(page, "goshuin", 800);
 
-  // 絵馬とだるま
-  await page.goto(`${BASE}/wishes`);
-  await page.getByLabel("絵馬の願いごと").fill("みんなが元気でいられますように");
-  await page.getByRole("button", { name: "絵馬を掛ける" }).click();
-  const latest = async (d) => (await query({ kinds: [30078], authors: [me.pk], "#d": [d] })).sort((x, y) => y.created_at - x.created_at)[0];
-  await until(async () => JSON.parse((await latest("noroshi-ema"))?.content || "{}").wish === "みんなが元気でいられますように", "絵馬が kind 30078 で出ない");
-  await page.getByLabel("だるまの目標").fill("毎日のろしを上げる");
-  await page.getByRole("button", { name: "片目を入れる" }).click();
-  await until(async () => {
-    const c = JSON.parse((await latest("noroshi-daruma"))?.content || "{}");
-    return c.goal === "毎日のろしを上げる" && c.done === false;
-  }, "だるまの目標が出ない（片目）");
-  await until(async () => (await page.getByRole("button", { name: "かなった！両目を入れる" }).count()) > 0, "片目のあと、両目を入れるボタンが出ない");
-  await wafuShot(page, "wishes", 300);
-  await page.getByRole("button", { name: "かなった！両目を入れる" }).click();
-  await until(async () => JSON.parse((await latest("noroshi-daruma"))?.content || "{}").done === true, "両目にならない");
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await until(async () => (await page.getByLabel("絵馬：みんなが元気でいられますように").filter({ visible: true }).count()) > 0, "自分のプロフィールに絵馬が出ない", 15_000);
-  await until(async () => (await page.getByLabel("両目のだるま").filter({ visible: true }).count()) > 0, "プロフィールのだるまが両目でない");
-  await page.getByLabel("両目のだるま").filter({ visible: true }).first().scrollIntoViewIfNeeded();
-  await wafuShot(page, "wishes-profile", 500);
-  // ほかの人の絵馬：署名の正しくない新しいものは出さない
-  await publish(friend, { kind: 30078, created_at: now() - 60, content: JSON.stringify({ v: 1, wish: "おまつりが晴れますように" }), tags: [["d", "noroshi-ema"]] });
-  await sendRaw(forge(friend, { kind: 30078, created_at: now(), content: JSON.stringify({ v: 1, wish: "偽の願い" }), tags: [["d", "noroshi-ema"]] }));
-  await page.goto(`${BASE}/user/${friend.pk}`);
-  await until(async () => (await page.getByLabel("絵馬：おまつりが晴れますように").filter({ visible: true }).count()) > 0, "ほかの人の絵馬が出ない", 15_000);
-  if (await visible(page, "偽の願い")) throw new Error("署名の正しくない絵馬を出した");
   return page;
 });
 
-// ─── のろしくんと口調（components/mascot・lib/tone.ts・lib/dialect.ts） ───
+// ─── のろしくんと口調（components/mascot・lib/tone.ts） ───
 
 test("のろしくんと口調：関西弁にすると知らせ・空の画面の文が変わり、空の画面にのろしくんが出て、オフにすると消える", async () => {
   const me = user("e2e-mascot-tone");
@@ -6435,51 +6429,6 @@ test("のろしくんと口調：関西弁にすると知らせ・空の画面�
   return page;
 });
 
-test("投稿の口調変換：関西弁・武士語・お嬢様言葉・ギャルに変えて元に戻せる。URL・nostr:・タグ・メンション・絵文字は変えず、変えた文を送る", async () => {
-  const me = user("e2e-dialect");
-  const page = await open(me);
-  await goInApp(page, "/compose");
-  const body = page.getByLabel("投稿の本文");
-  await body.waitFor({ timeout: 15_000 });
-  /** 本文を入れて、口調を選び、変わった文を返す */
-  const convert = async (text, label) => {
-    await body.fill(text);
-    await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-    await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first().click();
-    await sleep(200);
-    return body.inputValue();
-  };
-  const tail = " #のろし https://example.com/ありがとう?x=です nostr:npub1qqqqqqqq @alice 😂";
-  const cases = [
-    ["関西弁", "本当にありがとうございます！", "ほんまにおおきに！"],
-    ["関西弁", "わからないけど、行かないでください。今日は雨だ", "わからへんけど、行かんといてや。今日は雨や"],
-    ["武士語", "私はとても嬉しいです。ありがとう", "拙者は誠に嬉しいでござる。かたじけない"],
-    ["お嬢様言葉", "おはよう！今日もいい天気ですね", "ごきげんよう！今日もいい天気ですわね"],
-    ["ギャル", "このケーキ、本当にかわいいです", "このケーキ、マジでかわちいじゃん"],
-  ];
-  for (const [label, from, to] of cases) {
-    const got = await convert(from + tail, label);
-    // 最後が絵文字なので、ギャルの ✨ も足さない
-    const want = to + tail;
-    if (got !== want) throw new Error(`${label}：「${from}」→「${got}」（期待：「${want}」）`);
-  }
-  // 元に戻す
-  await body.fill("今日はとても楽しかったです");
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "関西弁", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日はめっちゃ楽しかったわ", "関西弁に変わらない");
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "元に戻す", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日はとても楽しかったです", "元に戻らない");
-  // 武士語にして送ると、変えた文がリレーに届く
-  await page.getByRole("button", { name: "口調を変える" }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "武士語", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await body.inputValue()) === "今日は誠に楽しかったでござる", "武士語に変わらない");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "今日は誠に楽しかったでござる"), "変えた文が送られない", 20_000);
-  return page;
-});
-
 test("エラーの画面：のろしくんが土下座して「すみません…」と出る", async () => {
   const me = user("e2e-mascot-error");
   const page = await open(me);
@@ -6503,66 +6452,15 @@ test("エラーの画面：のろしくんが土下座して「すみません�
 /** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
 const shotIf = (page, name) => (process.env.SHOT ? page.screenshot({ path: path.join(process.env.SHOT, `${name}.png`) }) : null);
 
-/** src/lib の小さな TypeScript のファイルを、node で読める形にして読み込む（画面を通さずに確かめるため） */
-async function importLib(names, entry) {
-  const ts = (await import("typescript")).default;
-  const dir = path.join(OUT, "lib-check");
-  fs.mkdirSync(dir, { recursive: true });
-  for (const n of names) {
-    const src = fs.readFileSync(path.join(ROOT, "src/lib", `${n}.ts`), "utf8");
-    const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-    fs.writeFileSync(path.join(dir, `${n}.mjs`), out.replace(/from "\.\/([a-zA-Z]+)"/g, 'from "./$1.mjs"'));
-  }
-  return import(`${path.join(dir, `${entry}.mjs`)}?t=${Date.now()}`);
-}
-
-test("川柳・俳句：かなの音を 5・7・5 で数え（拗音・促音・長音・ルビの読み）、季語があれば俳句として上げ、短冊で出る", async () => {
-  const verse = await importLib(["verse", "kigo", "ruby"], "verse");
-  const cases = [["ふるいけや", 5], ["かわずとびこむ", 7], ["きょう", 2], ["がっこう", 4], ["らーめん", 4], ["チョコレート", 5], ["しゃしん", 3], ["ﾗｰﾒﾝ", 4]];
-  for (const [t, n] of cases) {
-    const r = verse.countMora(t);
-    if (r.mora !== n || r.unknown) throw new Error(`「${t}」を ${n} 音と数えない（${r.mora} 音）`);
-  }
-  if (!verse.countMora("古池や").unknown) throw new Error("漢字を数えられないものとしない");
-  const ruby = verse.checkVerse("古池《ふるいけ》や　蛙《かわず》とびこむ　水《みず》のおと");
-  if (!ruby.ok || ruby.kigo?.word !== "蛙") throw new Error(`ルビの読みで数えない・季語を見つけない：${JSON.stringify(ruby)}`);
-  if (verse.checkVerse("つゆのあめ\n梅雨《つゆ》のあめふる\nまどのそと").kigo?.word !== "梅雨") throw new Error("長い季語（梅雨）を先に当てない");
-  if (verse.checkVerse("ふるいけや\nかわずとびこむ").ok) throw new Error("2 つの句でそろったとする");
-
-  const me = user("e2e-verse-me");
-  await profile(me);
-  const page = await open(me);
-  await page.goto(`${BASE}/compose`);
-  await page.locator("textarea").first().waitFor();
-  await composeTool(page, "川柳・俳句にする");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
-  await until(() => visible(page, "そろいました"), "5・7・5 がそろっても「そろいました」が出ない");
-  await until(() => visible(page, "季語：さくら（春）"), "季語が出ない");
-  await shotIf(page, "verse-compose");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむよ\nみずのおと");
-  await until(async () => !(await visible(page, "そろいました")), "8 音の句があっても「そろいました」のまま");
-  await page.locator("textarea").first().fill("さくらちる\nかわずとびこむ\nみずのおと");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  let posted;
-  await until(async () => {
-    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("さくらちる"));
-    return !!posted;
-  }, "川柳の投稿が上がらない", 15_000);
-  const has = (t) => posted.tags.some((x) => x[0] === t[0] && x[1] === t[1]);
-  if (!has(["t", "haiku"]) || !has(["noroshi-verse", "5-7-5"])) throw new Error(`俳句の印がない：${JSON.stringify(posted.tags)}`);
-  await page.goto(`${BASE}/thread/${posted.id}`);
-  await until(async () => (await page.getByLabel(/^短冊：さくらちる/).count()) > 0, "短冊で出ない", 15_000);
-  await shotIf(page, "verse-thread");
-  return page;
-});
-
 test("大喜利：お題を出すと札が付き、スレッドの「回答」では座布団（1 人 1 枚）の多い順に並ぶ", async () => {
   const me = user("e2e-oogiri-me");
   await profile(me);
   const page = await open(me);
-  await page.goto(`${BASE}/compose`);
+  // 投稿画面の札にはない。大喜利の画面の「お題を出す」から開くとお題になる
+  await goInApp(page, "/oogiri");
+  await page.getByRole("button", { name: "お題を出す" }).filter({ visible: true }).first().click();
   await page.locator("textarea").first().waitFor();
-  await composeTool(page, "大喜利のお題にする");
+  await until(() => visible(page, /^本文が大喜利のお題になります/), "お題の説明が出ない");
   await page.locator("textarea").first().fill("こんな忍者はいやだ");
   await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
   let odai;
@@ -6637,21 +6535,6 @@ test("ルビと縦書き：｜親文字《よみ》・漢字《よみ》は文�
     await sleep(2500);
     await shotIf(page, "vertical-long");
   }
-  // 投稿画面の「縦書き」で上げると印が付く
-  await page.goto(`${BASE}/compose`);
-  await page.locator("textarea").first().waitFor();
-  await composeTool(page, "縦書きにする");
-  await page.locator("textarea").first().fill("縦に書きます。\n二行目「かぎかっこ」");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  let posted;
-  await until(async () => {
-    posted = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("縦に書きます"));
-    return !!posted;
-  }, "縦書きの投稿が上がらない", 15_000);
-  if (!posted.tags.some((t) => t[0] === "noroshi-vertical" && t[1] === "1")) throw new Error(`縦書きの印がない：${JSON.stringify(posted.tags)}`);
-  await page.goto(`${BASE}/thread/${posted.id}`);
-  await until(async () => (await page.getByLabel(/^縦書き：縦に書きます/).count()) > 0, "縦書きで出ない", 15_000);
-  await shotIf(page, "vertical-thread");
   return page;
 });
 
@@ -10960,6 +10843,69 @@ test("色のテーマ：選ぶとアプリ全体の色が変わり、夜だけ�
   return broken;
 });
 
+test("ホームのフィード：English のタブを足すと、英語の投稿だけが並ぶ（日本語・スペイン語は出さない）", async () => {
+  const me = user("e2e-feed-en-me");
+  const other = user("e2e-feed-en-other");
+  await profile(other);
+  await note(other, "This is my English feed check about the weather today and it is sunny", 30);
+  await note(other, "これは英語のフィードに出てはいけない日本語の投稿です", 20);
+  await note(other, "Hola amigos, esto es una prueba de la fila para el idioma", 10);
+  const page = await open(me);
+  if ((await page.getByRole("tab", { name: "English", exact: true }).count()) > 0) throw new Error("日本語の画面で、初めから English のタブが出ている");
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  await page.getByLabel("English をホームに足す").click();
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "English", exact: true }).click();
+  await until(() => visible(page, /^This is my English feed check/), "English のタブに英語の投稿が出ない", 15_000);
+  if (await visible(page, "これは英語のフィードに出てはいけない日本語の投稿です")) throw new Error("English のタブに日本語の投稿が出ている");
+  if (await visible(page, /^Hola amigos, esto es una prueba/)) throw new Error("English のタブにスペイン語の投稿が出ている");
+  return page;
+});
+
+test("ホームのフィード：ハッシュタグを打ってタブに足すと、そのタグの投稿だけが並ぶ。空白の入ったタグは断る", async () => {
+  const me = user("e2e-feed-tag-me");
+  const other = user("e2e-feed-tag-other");
+  await profile(other);
+  await publish(other, { kind: 1, created_at: now() - 20, content: "タグのタブの確認 #E2eTagTab", tags: [["t", "e2etagtab"]] });
+  await publish(other, { kind: 1, created_at: now() - 10, content: "ほかのタグの投稿 #e2eothertag", tags: [["t", "e2eothertag"]] });
+  const page = await open(me);
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  const field = page.getByLabel("足すハッシュタグ");
+  await field.fill("bad tag");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(() => visible(page, "空白や記号は使えません"), "空白の入ったタグを断らない");
+  await field.fill("#E2eTagTab");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(async () => (await page.getByLabel("#E2eTagTab をホームから外す").count()) > 0, "足したタグが「ホームに出している」に並ばない");
+  // 同じタグ（大文字・小文字だけ違う）は足さない
+  await field.fill("e2etagtab");
+  await page.getByLabel("ハッシュタグのタブを足す").click();
+  await until(() => visible(page, "#e2etagtab はもう足してあります"), "同じタグを 2 つ足せてしまう");
+  await page.goto(BASE);
+  await page.getByRole("tab", { name: "#E2eTagTab", exact: true }).click();
+  await until(() => visible(page, /^タグのタブの確認/), "タグのタブに、そのタグの投稿が出ない", 15_000);
+  if (await visible(page, /^ほかのタグの投稿/)) throw new Error("タグのタブに、ほかのタグの投稿が出ている");
+  // 外すとタブも消える
+  await page.getByLabel("フィードを足す・並べ替える").click();
+  await page.getByLabel("#E2eTagTab をホームから外す").click();
+  await page.goto(BASE);
+  await until(async () => (await page.getByRole("tab", { name: "#E2eTagTab", exact: true }).count()) === 0, "外したタグのタブが残る");
+  return page;
+});
+
+test("ホームのフィード：英語の画面では、はじめのタブが Following・Highlights・English・Plaza になる（日本語の代わりに English）", async () => {
+  const me = user("e2e-feed-en-ui");
+  const page = await open(me, { locale: "en-US" });
+  for (const name of ["Following", "Highlights", "English", "Plaza"])
+    await until(async () => (await page.getByRole("tab", { name, exact: true }).count()) > 0, `英語の画面に「${name}」のタブがない`, 15_000);
+  if ((await page.getByRole("tab", { name: "日本語", exact: true }).count()) > 0) throw new Error("英語の画面のはじめのタブに「日本語」が出ている");
+  // 足す画面も同じ並び（English を外せる・言葉のタブはその言葉の名前で並ぶ）
+  await page.getByLabel("Add or reorder feeds").click();
+  await until(async () => (await page.getByLabel("Remove English from Home").count()) > 0, "足す画面に English が並ばない");
+  if ((await page.getByLabel("Add 中文 to Home").count()) === 0) throw new Error("足す画面に「中文」がない");
+  return page;
+});
+
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 // ─── もちもち・メニュー（2026-11-01） ───────────────
 
@@ -11726,6 +11672,144 @@ test("ブラウザ拡張のログイン：開き直したとき、拡張で別�
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
   await sleep(5000);
   if (await visible(page, "ログインを読み込めませんでした")) throw new Error("拡張のアカウントを戻しても、ログインを読み込めない");
+  return page;
+});
+
+test("リレーのおすすめの組：設定のリレーで「世界向け」を選ぶと、確かめてからこのアプリのリレーを入れ替える。英語の画面でも英語で出て、英語の言葉で設定を探せる", async () => {
+  const me = user("e2e-relay-preset");
+  // おすすめの組は公開リレーのときだけ出す（開発リレーのときは、このアプリのリレーを使わない）
+  const page = await open(me, { prefs: { relayMode: "public" } });
+  // 公開リレーにはつながない（自動の確認で公開リレーに触れない）。wss:// はすぐ閉じる
+  await page.context().routeWebSocket(/^wss:\/\//, (ws) => ws.close({ code: 1001, reason: "e2e" }));
+  await page.reload();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  const relays = () => page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.relays ?? []);
+  const GLOBAL = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social", "wss://offchain.pub", "wss://nostr.mom"];
+  await goInApp(page, "/settings?section=relays");
+  // 初めは初期値（日本向け）がいまの組
+  await page.getByLabel("おすすめの組：日本向け（いまの組）").first().waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "おすすめの組：世界向け（英語）" }).first().click();
+  await until(() => page.dialogs.some((m) => m.includes("リレーを「世界向け（英語）」の組にしますか？")), "入れ替える前に確かめない");
+  await until(async () => JSON.stringify(await relays()) === JSON.stringify(GLOBAL), "このアプリのリレーが「世界向け」の組にならない");
+  await page.getByLabel("おすすめの組：世界向け（英語）（いまの組）").first().waitFor({ timeout: 10_000 });
+  await until(() => visible(page, "relay.snort.social"), "入れ替えたリレーが一覧に出ない");
+  // 英語の画面にすると、おすすめの組も英語で出る
+  await goInApp(page, "/settings?section=look");
+  await page.getByRole("radio", { name: "言語：English" }).first().click();
+  await page.getByText("Display language").first().waitFor({ timeout: 15_000 });
+  await goInApp(page, "/settings?section=relays");
+  await page.getByLabel("Relay preset: Global (English) (current)").first().waitFor({ timeout: 15_000 });
+  for (const text of ["Relay presets", "Japan + Global", "Lightweight"]) await until(() => visible(page, text), `英語の画面で「${text}」が出ない`);
+  // 英語の言葉でも設定を探せる
+  await goInApp(page, "/settings");
+  await page.getByLabel("Search settings").first().fill("quiet hours");
+  await page.getByRole("button", { name: "Notification options settings" }).first().waitFor({ timeout: 10_000 });
+  return page;
+});
+
+// ─── 投稿の翻訳（本文の下の「翻訳する」・自動で訳す） ───────────────
+// ブラウザの Translator API は、ある Chromium とない Chromium がある（作業環境の Chromium にはある）。
+// どちらでも同じになるよう、テストの中でまねに差し替える（stub：訳す・null：ないことにする）
+async function stubTranslator(page, stub) {
+  await page.context().addInitScript((on) => {
+    if (!on) {
+      delete window.Translator;
+      delete window.LanguageDetector;
+      window.Translator = undefined;
+      window.LanguageDetector = undefined;
+      return;
+    }
+    window.__translated = [];
+    window.Translator = {
+      availability: async () => "available",
+      create: async ({ sourceLanguage, targetLanguage }) => ({
+        translate: async (text) => {
+          window.__translated.push(`${sourceLanguage}>${targetLanguage}`);
+          return `[${targetLanguage}] ${text}`;
+        },
+      }),
+    };
+    window.LanguageDetector = undefined;
+  }, stub);
+}
+
+test("翻訳：日本語の画面では、英語の投稿の本文の下に「翻訳する」が出て、押すとその場で訳す・原文を表示に戻せる", async () => {
+  const me = user("e2e-tr-me");
+  const friend = user("e2e-tr-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The sunrise over the hills was beautiful today.", tags: [] });
+  const japanese = await publish(friend, { kind: 1, content: "おはようございます。今日は丘の上の朝日がきれいでした。", tags: [] });
+  const page = await open(me);
+  await stubTranslator(page, true);
+  await page.goto(`${BASE}/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の投稿の下に「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "[ja] Good morning, friends."), "押しても訳が出ない");
+  const pairs = await page.evaluate(() => window.__translated);
+  if (!pairs.includes("en>ja")) throw new Error(`元の言葉（英語）を渡して訳していない：${pairs.join(",")}`);
+  if (!(await visible(page, "英語から訳しました（この端末の中で）"))) throw new Error("どの言葉から訳したかが出ない");
+  // 原文を表示：訳をしまうと、また「翻訳する」が出る（押しても訳し直さない）
+  await page.getByRole("button", { name: "原文を表示" }).filter({ visible: true }).click();
+  await until(async () => !(await visible(page, "[ja] Good morning, friends.")), "原文を表示を押しても訳が消えない");
+  await until(async () => (await link.count()) === 1, "原文に戻したあと「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "[ja] Good morning, friends."), "もう一度押しても訳が出ない");
+  if ((await page.evaluate(() => window.__translated.length)) !== 1) throw new Error("しまった訳を出し直すときに、訳し直している");
+  // 日本語の投稿には出さない
+  await page.goto(`${BASE}/thread/${japanese.id}`);
+  await until(() => visible(page, "今日は丘の上の朝日がきれいでした"), "日本語の投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await link.count()) > 0) throw new Error("日本語の画面で、日本語の投稿にも「翻訳する」が出た");
+  return page;
+});
+
+test("翻訳：英語の画面では、日本語の投稿の下に「Translate」が出る（端末の中で訳せないときは Google 翻訳を開く）", async () => {
+  const me = user("e2e-tr-en-me");
+  const friend = user("e2e-tr-en-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const japanese = await publish(friend, { kind: 1, content: "おはようございます。今日は丘の上の朝日がきれいでした。", tags: [] });
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The sunrise over the hills was beautiful today.", tags: [] });
+  const page = await open(me, { locale: "en-US" });
+  await stubTranslator(page, false);
+  await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
+  await page.goto(`${BASE}/thread/${japanese.id}`);
+  await until(() => visible(page, "今日は丘の上の朝日がきれいでした"), "日本語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "Translate", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の画面で、日本語の投稿の下に「Translate」が出ない");
+  const [popup] = await Promise.all([page.context().waitForEvent("page", { timeout: 15_000 }), link.click()]);
+  await popup.waitForURL(/translate\.google\.com/, { timeout: 10_000 }).catch(() => {});
+  const url = popup.url();
+  if (!url.includes("sl=ja") || !url.includes("tl=en")) throw new Error(`Google 翻訳を、元の言葉（ja）と画面の言葉（en）で開いていない：${url}`);
+  await popup.close();
+  // 英語の投稿には出さない
+  await page.goto(`${BASE}/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await link.count()) > 0) throw new Error("英語の画面で、英語の投稿にも「Translate」が出た");
+  return page;
+});
+
+test("翻訳：自動で訳す（設定）をオンにすると、端末の中で訳せるときは、見えている投稿を押さずに訳す", async () => {
+  const me = user("e2e-tr-auto-me");
+  const friend = user("e2e-tr-auto-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await publish(friend, { kind: 1, content: "This is an automatic translation test post from a friend.", tags: [] });
+  const page = await open(me);
+  await stubTranslator(page, true);
+  await page.context().addInitScript(() => localStorage.setItem("noroshi.translate.v1", JSON.stringify({ state: { showLink: true, auto: true, never: [] }, version: 1 })));
+  await page.goto(BASE);
+  await until(() => visible(page, "[ja] This is an automatic translation test post"), "自動で訳していない", 15_000);
+  // 訳さない言葉に英語を入れると、「翻訳する」も出さない
+  await page.context().addInitScript(() => localStorage.setItem("noroshi.translate.v1", JSON.stringify({ state: { showLink: true, auto: false, never: ["en"] }, version: 1 })));
+  await page.goto(BASE);
+  await until(() => visible(page, "This is an automatic translation test post"), "投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("訳さない言葉にした英語の投稿に「翻訳する」が出た");
   return page;
 });
 

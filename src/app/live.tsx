@@ -13,6 +13,7 @@ import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { useAddressables } from "@/nostr/addressable";
 import { LIVE_KIND, parseLive } from "@/nostr/calendar";
+import { t } from "@/i18n";
 
 const ORDER = { live: 0, planned: 1, ended: 2 } as const;
 
@@ -43,7 +44,7 @@ export default function LiveScreen() {
   );
   return (
     <ScreenFrame>
-      <Window title="ライブ配信" onClose={goBack}>
+      <Window title={t("ライブ配信")} onClose={goBack}>
         <FlatList
           data={sorted}
           keyExtractor={(e) => e.id}
@@ -52,12 +53,12 @@ export default function LiveScreen() {
             <View className="flex-row items-start gap-[8px] pb-[2px]">
               <Icon name="live" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                自分とフォローの人の配信、フォローの人が出ている配信（NIP-53）。投稿画面の「ライブ配信」から、自分の配信を知らせられます
+                {t("自分とフォローの人の配信、フォローの人が出ている配信（NIP-53）。投稿画面の「ライブ配信」から、自分の配信を知らせられます")}
               </Txt>
             </View>
           }
           renderItem={({ item }) => <LiveCard event={item} />}
-          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title="いま配信はありません" body="フォローの人が配信を始めると、ここに出ます" />}
+          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title={t("いま配信はありません")} body={t("フォローの人が配信を始めると、ここに出ます")} />}
         />
       </Window>
     </ScreenFrame>

@@ -38,6 +38,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { DEFAULT_STORY_BG, STORY_BGS, STORY_HOURS, STORY_TEXT_SIZES, type StoryTextSize } from "@/theme/storyLook";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { t } from "@/i18n";
 
 type Audience = "public" | "close" | "chosen";
 type Item = { media: PickedMedia; text: string };
@@ -128,10 +129,10 @@ export default function StoryNewScreen() {
     try {
       const list = await pickMedia();
       const photos = list.filter((m) => m.mime.startsWith("image/"));
-      if (list.length > photos.length) toast("Kemuri には写真だけを使えます（動画は入れませんでした）", "error");
+      if (list.length > photos.length) toast(t("Kemuri には写真だけを使えます（動画は入れませんでした）"), "error");
       if (photos.length === 0) return;
       const room = MAX_PHOTOS - items.length;
-      if (photos.length > room) toast(`写真は ${MAX_PHOTOS} 枚までです`, "error");
+      if (photos.length > room) toast(t("写真は {n} 枚までです", { n: MAX_PHOTOS }), "error");
       const add = photos.slice(0, room).map((media, k) => ({ media, text: items.length === 0 && k === 0 ? text : "" }));
       if (add.length === 0) return;
       setItems([...items, ...add]);
@@ -155,11 +156,11 @@ export default function StoryNewScreen() {
   const post = async () => {
     if (!me || busy) return;
     if (items.length === 0 && !text.trim() && !quote) {
-      toast("写真を選ぶか、ひとこと書いてください", "error");
+      toast(t("写真を選ぶか、ひとこと書いてください"), "error");
       return;
     }
     if (audience === "close" && recipients.length === 0) {
-      toast(closeFriends === null ? "親しい友達の一覧を読み込み中です。少し待ってからもう一度お試しください" : "親しい友達がまだいません。先に選んでください", "error");
+      toast(closeFriends === null ? t("親しい友達の一覧を読み込み中です。少し待ってからもう一度お試しください") : t("親しい友達がまだいません。先に選んでください"), "error");
       return;
     }
     if (audience === "chosen" && recipients.length === 0) {
@@ -173,10 +174,10 @@ export default function StoryNewScreen() {
     let posted = 0;
     try {
       for (const [k, entry] of entries.entries()) {
-        const step = entries.length > 1 ? `（${k + 1} / ${entries.length}）` : "";
+        const step = entries.length > 1 ? t("（{k} / {n}）", { k: k + 1, n: entries.length }) : "";
         let media: StoryMedia | undefined;
         if (entry.media) {
-          setBusy(`写真を置いています…${step}`);
+          setBusy(t("写真を置いています…") + step);
           if (audience !== "public") {
             // 封をして届けるものは、写真も暗号化して置く（鍵は封筒の中でだけ渡る）
             const f = await uploadEncrypted(entry.media, mediaServer);
@@ -187,21 +188,21 @@ export default function StoryNewScreen() {
           }
         }
         if (audience === "public") {
-          setBusy(`Kemuri を上げています…${step}`);
+          setBusy(t("Kemuri を上げています…") + step);
           await postPublicStory(entry.text, media, opt);
         } else {
-          setBusy(`${recipients.length} 人に届けています…${step}`);
+          setBusy(t("{n} 人に届けています…", { n: recipients.length }) + step);
           const rumor = buildPrivateStory(me, entry.text, media, { ...opt, chosen: audience === "chosen" });
           const failures = await sendPrivateStory(rumor, recipients);
-          if (failures.size === recipients.length) throw new Error([...failures.values()][0] ?? "届けられませんでした");
+          if (failures.size === recipients.length) throw new Error([...failures.values()][0] ?? t("届けられませんでした"));
           rememberOwnPrivateStory(me, rumor, recipients.filter((p) => !failures.has(p)));
-          if (failures.size > 0) toast(`${failures.size} 人には届きませんでした`, "error");
+          if (failures.size > 0) toast(t("{n} 人には届きませんでした", { n: failures.size }), "error");
         }
         posted++;
       }
       if (audience === "chosen") rememberChosen(me, chosen);
       feedback.sent();
-      toast(posted > 1 ? `Kemuri を ${posted} つ上げました` : `Kemuri を上げました。${hours} 時間で消えます`);
+      toast(posted > 1 ? t("Kemuri を {n} つ上げました", { n: posted }) : t("Kemuri を上げました。{h} 時間で消えます", { h: hours }));
       goBack();
     } catch (e) {
       feedback.error();
@@ -234,22 +235,22 @@ export default function StoryNewScreen() {
   return (
     <ScreenFrame>
       <Window
-        title="Kemuri を上げる"
+        title={t("Kemuri を上げる")}
         onClose={goBack}
         right={
-          <Pressable accessibilityRole="link" accessibilityLabel="Kemuri の記録" hitSlop={8} onPress={() => router.push("/story-archive")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
+          <Pressable accessibilityRole="link" accessibilityLabel={t("Kemuri の記録")} hitSlop={8} onPress={() => router.push("/story-archive")} className="h-[36px] w-[36px] items-center justify-center rounded-full">
             <Icon name="clock" size={20} tone="fg" />
           </Pressable>
         }
       >
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View className="items-center gap-[10px]">
-            <View accessibilityLabel="Kemuri の見本" className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
+            <View accessibilityLabel={t("Kemuri の見本")} className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
               <StoryBody story={preview} />
               {empty ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="写真を選ぶ"
+                  accessibilityLabel={t("写真を選ぶ")}
                   onPress={() => void pick()}
                   className="absolute inset-0 items-center justify-center gap-[8px] px-[24px]"
                 >
@@ -257,17 +258,17 @@ export default function StoryNewScreen() {
                     <Icon name="image-plus" size={26} color="#fff" />
                   </View>
                   <Txt className="text-center text-[13px] font-bold" style={{ color: "#fff" }}>
-                    写真を選ぶ
+                    {t("写真を選ぶ")}
                   </Txt>
                   <Txt className="text-center text-[11.5px] leading-[17px]" style={{ color: "rgba(255,255,255,0.85)" }}>
-                    文字だけの Kemuri にするときは、下にひとことを書きます
+                    {t("文字だけの Kemuri にするときは、下にひとことを書きます")}
                   </Txt>
                 </Pressable>
               ) : null}
               {current ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="この写真を外す"
+                  accessibilityLabel={t("この写真を外す")}
                   hitSlop={6}
                   onPress={removeCurrent}
                   className="absolute right-[10px] top-[10px] h-[32px] w-[32px] items-center justify-center rounded-full"
@@ -278,7 +279,7 @@ export default function StoryNewScreen() {
               ) : null}
               <View className="absolute bottom-[10px] left-[10px] rounded-full px-[10px] py-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }} pointerEvents="none">
                 <Txt className="text-[11px] font-bold" style={{ color: "#fff" }}>
-                  {hours} 時間で消える
+                  {t("{h} 時間で消える", { h: hours })}
                 </Txt>
               </View>
             </View>
@@ -289,7 +290,7 @@ export default function StoryNewScreen() {
                     key={`${it.media.uri}-${k}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: k === at }}
-                    accessibilityLabel={`写真 ${k + 1}`}
+                    accessibilityLabel={t("写真 {n}", { n: k + 1 })}
                     onPress={() => setCur(k)}
                     className="overflow-hidden rounded-[12px]"
                     style={{ width: 48, height: 64, borderWidth: 2.5, borderColor: k === at ? colors.accent : "transparent" }}
@@ -300,7 +301,7 @@ export default function StoryNewScreen() {
                 {items.length < MAX_PHOTOS ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="写真を足す"
+                    accessibilityLabel={t("写真を足す")}
                     onPress={() => void pick()}
                     className="items-center justify-center rounded-[12px] border-accent/50 bg-soft"
                     style={{ width: 48, height: 64, borderWidth: 2, borderStyle: "dashed" }}
@@ -311,10 +312,10 @@ export default function StoryNewScreen() {
               </ScrollView>
             ) : null}
             {quote ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="投稿の紹介をやめる" onPress={() => setQuote(undefined)} className="flex-row items-center gap-[6px] rounded-full bg-chip px-[12px] py-[6px]">
+              <Pressable accessibilityRole="button" accessibilityLabel={t("投稿の紹介をやめる")} onPress={() => setQuote(undefined)} className="flex-row items-center gap-[6px] rounded-full bg-chip px-[12px] py-[6px]">
                 <Icon name="close" size={13} tone="sub" />
                 <Txt tone="sub" className="text-[12px] font-bold">
-                  投稿の紹介をやめる
+                  {t("投稿の紹介をやめる")}
                 </Txt>
               </Pressable>
             ) : null}
@@ -323,15 +324,15 @@ export default function StoryNewScreen() {
           <TextField
             value={caption}
             onChangeText={setCaption}
-            placeholder={current ? (items.length > 1 ? `写真 ${at + 1} のひとこと` : "写真にひとこと") : quote ? "紹介のひとこと" : "ひとこと"}
+            placeholder={current ? (items.length > 1 ? t("写真 {n} のひとこと", { n: at + 1 }) : t("写真にひとこと")) : quote ? t("紹介のひとこと") : t("ひとこと")}
             maxLength={TEXT_MAX}
             multiline
-            accessibilityLabel="Kemuri のひとこと"
+            accessibilityLabel={t("Kemuri のひとこと")}
             className="min-h-[64px]"
           />
 
           {textOnly ? (
-            <Section title="地の色・文字">
+            <Section title={t("地の色・文字")}>
               <View className="flex-row flex-wrap gap-[10px]">
                 {STORY_BGS.map((b) => {
                   const paint = b.colors.length > 0 ? b.colors : [colors.accent, colors.deep];
@@ -340,7 +341,7 @@ export default function StoryNewScreen() {
                       key={b.id}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: bg === b.id }}
-                      accessibilityLabel={`地の色：${b.label}`}
+                      accessibilityLabel={t("地の色：{name}", { name: t(b.label) })}
                       onPress={() => setBg(b.id)}
                       className="h-[36px] w-[36px] items-center justify-center rounded-full"
                       style={{ borderWidth: 2.5, borderColor: bg === b.id ? colors.fg : "transparent", padding: 2 }}
@@ -355,34 +356,34 @@ export default function StoryNewScreen() {
               </View>
               <View className="flex-row gap-[8px]">
                 {STORY_TEXT_SIZES.map((s) => (
-                  <Chip key={s.id} label={s.label} a11y={`文字の大きさ：${s.label}`} on={size === s.id} onPress={() => setSize(s.id)} />
+                  <Chip key={s.id} label={t(s.label)} a11y={t("文字の大きさ：{name}", { name: t(s.label) })} on={size === s.id} onPress={() => setSize(s.id)} />
                 ))}
               </View>
             </Section>
           ) : null}
 
-          <Section title="消えるまで">
+          <Section title={t("消えるまで")}>
             <View className="flex-row gap-[8px]">
               {STORY_HOURS.map((h) => (
-                <Chip key={h} label={`${h} 時間`} a11y={`${h} 時間で消える`} on={hours === h} onPress={() => setHours(h)} />
+                <Chip key={h} label={t("{h} 時間", { h })} a11y={t("{h} 時間で消える", { h })} on={hours === h} onPress={() => setHours(h)} />
               ))}
             </View>
           </Section>
 
-          <Section title="見せる人">
+          <Section title={t("見せる人")}>
             <View className="gap-[8px]">
-              <AudienceOption icon="globe" label="みんな" hint="だれでも見られます（フォローの人の Kemuri の列に出ます）" on={audience === "public"} onPress={() => setAudience("public")} />
+              <AudienceOption icon="globe" label={t("みんな")} hint={t("だれでも見られます（フォローの人の Kemuri の列に出ます）")} on={audience === "public"} onPress={() => setAudience("public")} />
               <AudienceOption
                 icon="heart"
-                label={closeFriends === null ? "親しい友達だけ（読み込み中）" : `親しい友達だけ（${closeFriends.length} 人）`}
-                hint="いつもの親しい友達に。輪が緑になります"
+                label={closeFriends === null ? t("親しい友達だけ（読み込み中）") : t("親しい友達だけ（{n} 人）", { n: closeFriends.length })}
+                hint={t("いつもの親しい友達に。輪が緑になります")}
                 on={audience === "close"}
                 onPress={() => setAudience("close")}
               />
               <AudienceOption
                 icon="user-plus"
-                label={`選んだ人だけ（${chosen.length} 人）`}
-                hint={chosen.length > 0 ? "この Kemuri だけ、選んだ人に見せます" : "この Kemuri だけ見せる人を選びます"}
+                label={t("選んだ人だけ（{n} 人）", { n: chosen.length })}
+                hint={chosen.length > 0 ? t("この Kemuri だけ、選んだ人に見せます") : t("この Kemuri だけ見せる人を選びます")}
                 on={audience === "chosen"}
                 onPress={() => {
                   setAudience("chosen");
@@ -391,22 +392,22 @@ export default function StoryNewScreen() {
               />
             </View>
             <View className="flex-row flex-wrap gap-x-[16px]">
-              <Pressable accessibilityRole="link" accessibilityLabel="親しい友達を選ぶ" onPress={() => router.push("/close-friends")} className="py-[4px]">
+              <Pressable accessibilityRole="link" accessibilityLabel={t("親しい友達を選ぶ")} onPress={() => router.push("/close-friends")} className="py-[4px]">
                 <Txt tone="accent" className="text-[12.5px] font-bold">
-                  親しい友達を選ぶ →
+                  {t("親しい友達を選ぶ →")}
                 </Txt>
               </Pressable>
               {audience === "chosen" ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="見せる人を選び直す" onPress={() => setPicking(true)} className="py-[4px]">
+                <Pressable accessibilityRole="button" accessibilityLabel={t("見せる人を選び直す")} onPress={() => setPicking(true)} className="py-[4px]">
                   <Txt tone="accent" className="text-[12.5px] font-bold">
-                    見せる人を選び直す →
+                    {t("見せる人を選び直す →")}
                   </Txt>
                 </Pressable>
               ) : null}
             </View>
             {audience !== "public" ? (
               <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの人にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります
+                {t("1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの人にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります")}
               </Txt>
             ) : null}
           </Section>
@@ -414,7 +415,7 @@ export default function StoryNewScreen() {
           <Button
             variant="primary"
             icon="flame"
-            label={busy ?? (items.length > 1 ? `Kemuri を ${items.length} つ上げる` : "Kemuri を上げる")}
+            label={busy ?? (items.length > 1 ? t("Kemuri を {n} つ上げる", { n: items.length }) : t("Kemuri を上げる"))}
             disabled={!!busy}
             onPress={() => void post()}
           />

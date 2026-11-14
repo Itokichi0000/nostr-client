@@ -7,6 +7,7 @@
 import { Platform } from "react-native";
 
 import { parseUrl, stripTrailingSlashes } from "./urlParts";
+import { t } from "@/i18n";
 
 /** ms たったら止まる signal（AbortSignal.timeout の代わり） */
 export function timeoutSignal(ms: number): AbortSignal {
@@ -39,7 +40,7 @@ function sameTarget(a: string, b: string): boolean {
 export async function fetchNoRedirect(url: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(url, { ...init, redirect: "error" });
   // ブラウザは redirect: "error" で投げているので、ここに来るのは転送のなかったときだけ（見るのは iPhone・Android だけ）
-  if (Platform.OS !== "web" && res.url && !sameTarget(res.url, url)) throw new TypeError("転送された URL は読みません");
+  if (Platform.OS !== "web" && res.url && !sameTarget(res.url, url)) throw new TypeError(t("転送された URL は読みません"));
   return res;
 }
 

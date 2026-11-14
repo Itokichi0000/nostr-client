@@ -13,14 +13,14 @@ export type Status = { pubkey: string; text: string; at: number; expires?: numbe
 
 /** よく使う合図と、何時間で消えるか */
 export const STATUS_PRESETS: { text: string; hours: number }[] = [
-  { text: "🍚 ごはん中", hours: 1 },
-  { text: "💻 作業中", hours: 3 },
-  { text: "☕ 休憩中", hours: 0.5 },
-  { text: "🚃 移動中", hours: 1 },
-  { text: "📚 勉強中", hours: 3 },
-  { text: "🎮 遊び中", hours: 3 },
-  { text: "🎧 音楽を聴いてる", hours: 2 },
-  { text: "😴 おやすみ", hours: 8 },
+  { text: "🍚 ごはん中", hours: 1 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "💻 作業中", hours: 3 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "☕ 休憩中", hours: 0.5 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "🚃 移動中", hours: 1 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "📚 勉強中", hours: 3 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "🎮 遊び中", hours: 3 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "🎧 音楽を聴いてる", hours: 2 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
+  { text: "😴 おやすみ", hours: 8 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
 ];
 
 type StatusState = { byPubkey: Record<string, Status> };

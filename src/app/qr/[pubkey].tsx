@@ -21,14 +21,15 @@ import { goBack } from "@/lib/nav";
 import { shareText } from "@/lib/share";
 import { useSvgId } from "@/lib/svgId";
 import { useAccount } from "@/nostr/account";
+import { t } from "@/i18n";
 
 /** 地の色の組（Instagram の QR と同じく、地を押すと次の色へ）。QR の点もこの色なので、白い地の上で読めるよう明るすぎる色は使わない */
 const PALETTES: { id: string; label: string; colors: string[] }[] = [
-  { id: "ember", label: "焚き火", colors: ["#ffb14a", "#ff7a2f", "#ff5268"] },
-  { id: "dusk", label: "夕暮れ", colors: ["#7b5cff", "#d65bd6", "#ff7a9a"] },
-  { id: "sky", label: "空", colors: ["#2f8cf0", "#1fa9c9", "#22b58a"] },
-  { id: "leaf", label: "若葉", colors: ["#6aa800", "#2fa86f", "#139a7a"] },
-  { id: "night", label: "夜", colors: ["#3d2f6b", "#5a3f9e", "#ff8a3d"] },
+  { id: "ember", label: "焚き火", colors: ["#ffb14a", "#ff7a2f", "#ff5268"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "dusk", label: "夕暮れ", colors: ["#7b5cff", "#d65bd6", "#ff7a9a"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "sky", label: "空", colors: ["#2f8cf0", "#1fa9c9", "#22b58a"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "leaf", label: "若葉", colors: ["#6aa800", "#2fa86f", "#139a7a"] }, // i18n-ignore（出すところで t() で訳す）
+  { id: "night", label: "夜", colors: ["#3d2f6b", "#5a3f9e", "#ff8a3d"] }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /** 画面いっぱいのグラデーション */
@@ -94,14 +95,14 @@ export default function QrScreen() {
         {focused ? <StatusBar style="light" /> : null}
         <Backdrop colors={palette.colors} />
         {/* 地を押すと色が変わる（カード・ボタンは上に重ねてあるので、そこを押しても変わらない） */}
-        <Pressable accessibilityRole="button" accessibilityLabel={`色を変える（いまは ${palette.label}）`} onPress={next} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t("色を変える（いまは {color}）", { color: t(palette.label) })} onPress={next} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
         <View className="flex-row items-center justify-between px-[8px]" style={{ paddingTop: insets.top + 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="戻る" hitSlop={10} onPress={goBack} className="h-[40px] w-[40px] items-center justify-center">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("戻る")} hitSlop={10} onPress={goBack} className="h-[40px] w-[40px] items-center justify-center">
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`色：${palette.label}（押すと変わる）`} onPress={next} className="rounded-full px-[14px] py-[6px]" style={{ backgroundColor: "rgba(255,255,255,0.25)" }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("色：{color}（押すと変わる）", { color: t(palette.label) })} onPress={next} className="rounded-full px-[14px] py-[6px]" style={{ backgroundColor: "rgba(255,255,255,0.25)" }}>
             <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-              {palette.label}
+              {t(palette.label)}
             </Txt>
           </Pressable>
           <View className="w-[40px]" />
@@ -132,8 +133,8 @@ export default function QrScreen() {
           {mine ? (
             <View className="flex-row rounded-full p-[3px]" style={{ backgroundColor: "rgba(255,255,255,0.25)", width: QR + 44 }} accessibilityRole="tablist">
               {[
-                { on: true, label: "名刺を交換" },
-                { on: false, label: "ふつうの QR" },
+                { on: true, label: t("名刺を交換") },
+                { on: false, label: t("ふつうの QR") },
               ].map((m) => {
                 const selected = exchange === m.on;
                 return (
@@ -159,13 +160,13 @@ export default function QrScreen() {
             </View>
           ) : null}
           <View className="flex-row gap-[10px] self-stretch" style={{ maxWidth: QR + 44, alignSelf: "center", width: "100%" }}>
-            <RoundAction icon="share" label="共有…" onPress={() => shareText(`nostr:${npub}`)} />
-            <RoundAction icon="copy" label="npub をコピー" onPress={() => Clipboard.setStringAsync(npub).then(() => toast("npub をコピーしました"))} />
+            <RoundAction icon="share" label={t("共有…")} onPress={() => shareText(`nostr:${npub}`)} />
+            <RoundAction icon="copy" label={t("npub をコピー")} onPress={() => Clipboard.setStringAsync(npub).then(() => toast(t("npub をコピーしました")))} />
           </View>
           <Txt className="text-center text-[12px] leading-[18px]" style={{ color: "rgba(255,255,255,0.9)" }}>
             {meet
-              ? "会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます。地を押すと色が変わります"
-              : "ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります"}
+              ? t("会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます。地を押すと色が変わります")
+              : t("ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります")}
           </Txt>
         </View>
       </View>

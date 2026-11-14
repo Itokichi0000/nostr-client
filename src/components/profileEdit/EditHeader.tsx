@@ -7,6 +7,7 @@ import { Icon } from "@/components/icons/Icon";
 import { ProfileSky } from "@/components/ProfileView";
 import { isHttpUrl } from "@/lib/openUrl";
 import { useTheme } from "@/theme/ThemeProvider";
+import { t } from "@/i18n";
 
 export const AVATAR = 96;
 
@@ -29,7 +30,7 @@ export function EditableAvatar({ pubkey, url, size = AVATAR, busy = false, onPre
   );
   if (!onPress) return body;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="アイコンを変える" onPress={onPress} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("アイコンを変える")} onPress={onPress} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
       {body}
       <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
         <CameraBadge busy={busy} />
@@ -55,7 +56,7 @@ export function EditHeader({
 }) {
   return (
     <View>
-      <Pressable accessibilityRole="button" accessibilityLabel="バナーを変える" onPress={onBanner}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("バナーを変える")} onPress={onBanner}>
         <View pointerEvents="none">
           <ProfileSky banner={isHttpUrl(banner) ? banner : undefined} weekly={6} onPress={() => {}} />
         </View>

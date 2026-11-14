@@ -14,6 +14,7 @@ import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { useHeldBadges, useMyBadgeDefs, type HeldBadge } from "@/nostr/badges";
+import { t } from "@/i18n";
 
 export default function UserBadgesScreen() {
   const { pubkey: raw } = useLocalSearchParams<{ pubkey: string }>();
@@ -34,18 +35,18 @@ export default function UserBadgesScreen() {
   const name = pubkey ? displayName(profile, pubkey) : "";
   return (
     <ScreenFrame>
-      <Window title={pubkey ? `${name} のバッジ` : "バッジ"} onClose={goBack}>
+      <Window title={pubkey ? t("{name} のバッジ", { name }) : t("バッジ")} onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14, width: "100%", maxWidth: 640, alignSelf: "center" }}>
           {!pubkey ? (
-            <EmptyState title="この人のバッジは開けません" body="リンクの形が正しくありません" />
+            <EmptyState title={t("この人のバッジは開けません")} body={t("リンクの形が正しくありません")} />
           ) : loading ? (
             <SkeletonRows count={2} />
           ) : list.length === 0 ? (
-            <EmptyState title="もらったバッジはまだありません" body="バッジ（NIP-58）を贈られると、ここに並びます" />
+            <EmptyState title={t("もらったバッジはまだありません")} body={t("バッジ（NIP-58）を贈られると、ここに並びます")} />
           ) : (
             <>
               <Txt tone="sub" className="text-[12px]">
-                {chosen ? `プロフィールに飾っている ${list.length} 個（本人が選んだ順）` : `もらったバッジ ${list.length} 個（新しい順。まだ飾っていません）`}
+                {chosen ? t("プロフィールに飾っている {n} 個（本人が選んだ順）", { n: list.length }) : t("もらったバッジ {n} 個（新しい順。まだ飾っていません）", { n: list.length })}
               </Txt>
               {groups.map((g) => (
                 <View key={g.title ?? "-"} className="gap-[10px]">
@@ -66,7 +67,7 @@ export default function UserBadgesScreen() {
           {made.list.length > 0 ? (
             <View className="gap-[10px] pt-[6px]">
               <Txt round className="text-[14.5px]">
-                {`${name} が作ったバッジ（${made.list.length}）`}
+                {t("{name} が作ったバッジ（{n}）", { name, n: made.list.length })}
               </Txt>
               <View className="flex-row flex-wrap" style={{ gap: 12 }}>
                 {made.list.map((b) => (
@@ -75,7 +76,7 @@ export default function UserBadgesScreen() {
               </View>
             </View>
           ) : null}
-          {pubkey && pubkey === me ? <Button icon="award" label="バッジを飾る・作る・贈る" onPress={() => router.push("/badges")} /> : null}
+          {pubkey && pubkey === me ? <Button icon="award" label={t("バッジを飾る・作る・贈る")} onPress={() => router.push("/badges")} /> : null}
         </ScrollView>
       </Window>
     </ScreenFrame>

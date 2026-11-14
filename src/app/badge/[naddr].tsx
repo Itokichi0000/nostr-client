@@ -41,6 +41,7 @@ import {
   type Badge,
 } from "@/nostr/badges";
 import { useFetchEvent } from "@/nostr/eventCache";
+import { t, tc } from "@/i18n";
 
 /** もらった人の一覧を、一度に出す数 */
 const PAGE = 30;
@@ -64,14 +65,14 @@ function Issuer({ pubkey }: { pubkey: string }) {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`作った人：${name} のプロフィール`}
+      accessibilityLabel={t("作った人：{name} のプロフィール", { name })}
       onPress={() => router.push(`/user/${pubkey}`)}
       hitSlop={6}
       className="flex-row items-center gap-[6px] self-center rounded-full bg-chip py-[4px] pl-[4px] pr-[11px]"
     >
       <Avatar pubkey={pubkey} size={24} />
       <Txt tone="sub" className="text-[12.5px] font-bold" numberOfLines={1}>
-        {name} が作ったバッジ
+        {t("{name} が作ったバッジ", { name })}
       </Txt>
     </Pressable>
   );
@@ -79,24 +80,25 @@ function Issuer({ pubkey }: { pubkey: string }) {
 
 function RevokeButton({ pubkey, onPress }: { pubkey: string; onPress: () => void }) {
   const profile = useProfileValue(pubkey);
-  return <Button size="sm" label="取り消す" accessibilityLabel={`${displayName(profile, pubkey)} への贈りものを取り消す`} onPress={onPress} />;
+  return <Button size="sm" label={tc("badge", "取り消す")} accessibilityLabel={t("{name} への贈りものを取り消す", { name: displayName(profile, pubkey) })} onPress={onPress} />;
 }
 
 function confirmRevoke(badge: Badge, holder: BadgeHolder, me: string | null, onDone: () => void) {
-  const together = new Set(holder.award.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])).size;
+  const together = new Set(holder.award.tags.filter((tag) => tag[0] === "p" && tag[1]).map((tag) => tag[1])).size;
   Alert.alert(
-    `「${badge.name}」の贈りものを取り消しますか？`,
-    `${together > 1 ? `同じ贈りもので一緒に贈った ${together} 人の分が、まとめて取り消されます。` : ""}取り消しの依頼（NIP-09）を送ります。リレーやほかのアプリによっては残ることがあります`,
+    t("「{name}」の贈りものを取り消しますか？", { name: badge.name }),
+    (together > 1 ? t("同じ贈りもので一緒に贈った {n} 人の分が、まとめて取り消されます。", { n: together }) : "") +
+      t("取り消しの依頼（NIP-09）を送ります。リレーやほかのアプリによっては残ることがあります"),
     [
-      { text: "やめる", style: "cancel" },
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "取り消す",
+        text: tc("badge", "取り消す"),
         style: "destructive",
         onPress: () => {
           void revokeAward(holder.award)
             .then(() => {
               feedback.sent();
-              toast("贈りものを取り消しました");
+              toast(t("贈りものを取り消しました"));
               forgetBadgeAwards(badge.coord, me ?? undefined);
               onDone();
             })
@@ -146,8 +148,8 @@ export default function BadgeScreen() {
   if (!coord || !p)
     return (
       <ScreenFrame>
-        <Window title="バッジ" onClose={goBack}>
-          <EmptyState title="このバッジは開けません" body="リンクの形が正しくありません" />
+        <Window title={t("バッジ")} onClose={goBack}>
+          <EmptyState title={t("このバッジは開けません")} body={t("リンクの形が正しくありません")} />
         </Window>
       </ScreenFrame>
     );
@@ -158,7 +160,7 @@ export default function BadgeScreen() {
     feedback.pop(!isShown);
     try {
       setShownNow(await setBadgeShown(coord, mineReceived.award.id, !isShown));
-      toast(isShown ? "プロフィールから外しました" : "プロフィールに飾りました");
+      toast(isShown ? t("プロフィールから外しました") : t("プロフィールに飾りました"));
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -169,7 +171,7 @@ export default function BadgeScreen() {
 
   return (
     <ScreenFrame>
-      <Window title={badge?.name ?? "バッジ"} onClose={goBack}>
+      <Window title={badge?.name ?? t("バッジ")} onClose={goBack}>
         <ScrollView
           contentContainerStyle={{ padding: 16, gap: 14, width: "100%", maxWidth: 640, alignSelf: "center" }}
           keyboardShouldPersistTaps="handled"
@@ -180,9 +182,9 @@ export default function BadgeScreen() {
             <SkeletonRows count={2} />
           ) : badge === null ? (
             <EmptyState
-              title="バッジが見つかりません"
-              body="消されたか、つながっているリレーにありません"
-              action={{ label: "もう一度", icon: "search", onPress: () => setRetry((n) => n + 1) }}
+              title={t("バッジが見つかりません")}
+              body={t("消されたか、つながっているリレーにありません")}
+              action={{ label: t("もう一度"), icon: "search", onPress: () => setRetry((n) => n + 1) }}
             />
           ) : (
             <>
@@ -198,29 +200,29 @@ export default function BadgeScreen() {
               </View>
 
               <View className="flex-row gap-[8px]">
-                <Stat value={awards.loading ? "…" : `${awards.people.length}${awards.capped ? "+" : ""} 人`} label="もらった人" />
-                <Stat value={holders ? `${holders.n}${holders.capped ? "+" : ""} 人` : "…"} label="飾っている人" />
+                <Stat value={awards.loading ? "…" : t("{n} 人", { n: `${awards.people.length}${awards.capped ? "+" : ""}` })} label={t("もらった人")} />
+                <Stat value={holders ? t("{n} 人", { n: `${holders.n}${holders.capped ? "+" : ""}` }) : "…"} label={t("飾っている人")} />
               </View>
 
               {mineReceived ? (
                 <View className="gap-[8px] rounded-[18px] bg-soft p-[12px]">
                   <View className="flex-row items-center gap-[8px]">
                     <Icon name="award" size={16} color={BADGE_GOLD} />
-                    <Txt className="flex-1 text-[13px] font-bold">あなたももらっています（{agoText(mineReceived.at)}）</Txt>
+                    <Txt className="flex-1 text-[13px] font-bold">{t("あなたももらっています（{ago}）", { ago: agoText(mineReceived.at) })}</Txt>
                   </View>
                   {canSign ? (
                     <Button
                       variant={isShown ? "selected" : "primary"}
                       icon={isShown ? "check" : "plus"}
-                      label={busy ? "書いています…" : isShown ? "プロフィールに飾っています" : "プロフィールに飾る"}
-                      accessibilityLabel={isShown ? "プロフィールから外す" : "プロフィールに飾る"}
+                      label={busy ? t("書いています…") : isShown ? t("プロフィールに飾っています") : t("プロフィールに飾る")}
+                      accessibilityLabel={isShown ? t("プロフィールから外す") : t("プロフィールに飾る")}
                       disabled={busy || shown.loading}
                       onPress={() => void toggleShown()}
                     />
                   ) : null}
                   {isShown && canSign ? (
                     <Txt tone="sub" className="text-[11.5px]">
-                      もう一度押すとプロフィールから外します。並べ替えは「バッジ」の「もらった」から
+                      {t("もう一度押すとプロフィールから外します。並べ替えは「バッジ」の「もらった」から")}
                     </Txt>
                   ) : null}
                 </View>
@@ -233,16 +235,16 @@ export default function BadgeScreen() {
                       style={{ flex: 1 }}
                       variant={mode === "give" ? "selected" : "accent"}
                       icon="award"
-                      label="贈る"
-                      accessibilityLabel={`「${badge.name}」を贈る`}
+                      label={t("贈る")}
+                      accessibilityLabel={t("「{name}」を贈る", { name: badge.name })}
                       onPress={() => setMode(mode === "give" ? null : "give")}
                     />
                     <Button
                       style={{ flex: 1 }}
                       variant={mode === "edit" ? "selected" : "outline"}
                       icon="edit"
-                      label="直す"
-                      accessibilityLabel={`「${badge.name}」を直す`}
+                      label={t("直す")}
+                      accessibilityLabel={t("「{name}」を直す", { name: badge.name })}
                       onPress={() => setMode(mode === "edit" ? null : "edit")}
                     />
                   </View>
@@ -273,15 +275,15 @@ export default function BadgeScreen() {
                   <Button
                     style={{ flex: 1 }}
                     icon="share"
-                    label="共有"
+                    label={t("共有")}
                     onPress={() => void shareText(`${badge.name}\nhttps://njump.me/${link}`, `https://njump.me/${link}`)}
                   />
                   <Button
                     style={{ flex: 1 }}
                     icon="link"
-                    label="リンクをコピー"
+                    label={t("リンクをコピー")}
                     onPress={() => {
-                      void Clipboard.setStringAsync(`nostr:${link}`).then(() => toast("バッジのリンクをコピーしました。投稿・DM に貼ると、カードで出ます"));
+                      void Clipboard.setStringAsync(`nostr:${link}`).then(() => toast(t("バッジのリンクをコピーしました。投稿・DM に貼ると、カードで出ます")));
                     }}
                   />
                 </View>
@@ -289,17 +291,17 @@ export default function BadgeScreen() {
 
               <View className="gap-[2px] pt-[4px]">
                 <Txt round className="px-[2px] text-[15px]">
-                  もらった人
+                  {t("もらった人")}
                 </Txt>
                 <Txt tone="sub" className="px-[2px] text-[11.5px]">
-                  作った人が贈ったものだけを数えています
+                  {t("作った人が贈ったものだけを数えています")}
                 </Txt>
               </View>
               {awards.loading ? (
                 <SkeletonRows count={3} />
               ) : awards.people.length === 0 ? (
                 <Txt tone="sub" className="py-[10px] text-center text-[13px]">
-                  まだだれももらっていません
+                  {t("まだだれももらっていません")}
                 </Txt>
               ) : (
                 <View className="overflow-hidden rounded-[18px] border border-line">
@@ -309,7 +311,7 @@ export default function BadgeScreen() {
                         pubkey={h.pubkey}
                         sub={
                           <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-                            {whenText(h.at, "もらいました")}
+                            {whenText(h.at, t("もらいました"))}
                           </Txt>
                         }
                         right={
@@ -322,7 +324,7 @@ export default function BadgeScreen() {
                   ))}
                 </View>
               )}
-              {awards.people.length > limit ? <Button label={`もっと見る（あと ${awards.people.length - limit} 人）`} onPress={() => setLimit((n) => n + PAGE)} /> : null}
+              {awards.people.length > limit ? <Button label={t("もっと見る（あと {n} 人）", { n: awards.people.length - limit })} onPress={() => setLimit((n) => n + PAGE)} /> : null}
             </>
           )}
         </ScrollView>

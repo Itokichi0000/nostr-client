@@ -8,6 +8,7 @@ import { isMediaUrl } from "@/lib/mediaUrl";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 
 import { editList, useMyLists } from "./lists";
+import { t } from "@/i18n";
 
 /** 一覧から使うサーバーの数の上限 */
 const MAX_SERVERS = 10;
@@ -67,6 +68,6 @@ export function useBlossomList(): { servers: string[]; event: NDKEvent | undefin
 /** Blossom サーバーの一覧（kind 10063）を公開する（ほかのタグは残し、server タグだけをこの順に入れ替える） */
 export async function publishBlossomServers(servers: string[]): Promise<void> {
   const clean = [...new Set(servers.map(cleanBlossomServer).filter((u): u is string => !!u))];
-  if (clean.length === 0) throw new Error("サーバーを 1 つ以上入れてください");
+  if (clean.length === 0) throw new Error(t("サーバーを 1 つ以上入れてください"));
   await editList(NDKKind.BlossomList, (tags) => [...tags.filter((t) => t[0] !== "server"), ...clean.map((u) => ["server", u])]);
 }

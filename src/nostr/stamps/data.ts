@@ -1,4 +1,5 @@
 // 自動生成（scripts/make-stamp-module.mjs）。手で編集しない
+// i18n-ignore-file（label はリアクション・DM で送る中身。画面では出すところで t(label) で訳す）
 export type StampData = { id: string; label: string; png: string; group?: "moji" };
 
 export const STAMP_DATA: StampData[] = [

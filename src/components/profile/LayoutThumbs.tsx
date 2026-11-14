@@ -7,6 +7,7 @@ import { PROFILE_LAYOUTS, type ProfileLayoutId } from "@/lib/profileLayout";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 const W = 72;
 const H = 100;
@@ -84,7 +85,7 @@ export function LayoutPicker<T extends string>({
   withOwner?: boolean;
 }) {
   const items: { id: string; name: string; desc: string }[] = [
-    ...(withOwner ? [{ id: "owner", name: "本人に合わせる", desc: "その人が選んだ形で見ます（選んでいない人は名刺）" }] : []),
+    ...(withOwner ? [{ id: "owner", name: t("本人に合わせる"), desc: t("その人が選んだ形で見ます（選んでいない人は名刺）") }] : []),
     ...PROFILE_LAYOUTS,
   ];
   const current = items.find((i) => i.id === value) ?? items[0];
@@ -99,7 +100,7 @@ export function LayoutPicker<T extends string>({
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               aria-checked={on}
-              accessibilityLabel={`${label}：${it.name}`}
+              accessibilityLabel={t("{label}：{name}", { label, name: t(it.name) })}
               onPress={() => {
                 feedback.tap();
                 onChange(it.id as T);
@@ -116,14 +117,14 @@ export function LayoutPicker<T extends string>({
                 )}
               </View>
               <Txt tone={on ? "accent" : "sub"} className="text-[11px] font-bold">
-                {it.name}
+                {t(it.name)}
               </Txt>
             </Pressable>
           );
         })}
       </View>
       <Txt tone="sub" className="text-[12px] leading-[17px]">
-        {current.desc}
+        {t(current.desc)}
       </Txt>
     </View>
   );

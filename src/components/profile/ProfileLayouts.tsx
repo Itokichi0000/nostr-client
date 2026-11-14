@@ -17,6 +17,7 @@ import { MOTION, staggerDelay } from "../motionTokens";
 import { SquishView, useSquish } from "../pressFx";
 import { Txt } from "../Txt";
 import { ProfileSky } from "./ProfileSky";
+import { t } from "@/i18n";
 
 export type StatItem = { key: string; value: ReactNode; label: string; a11y: string; onPress?: () => void; badge?: number };
 
@@ -68,10 +69,10 @@ function NameBlock({ m, align, onImage, size = 24 }: { m: ProfileModel; align: "
           {m.name}
         </Txt>
         {m.bot ? (
-          <View className="flex-row items-center gap-[3px] rounded-[8px] bg-chip px-[7px] py-[2px]" accessibilityLabel="ボットのアカウント">
+          <View className="flex-row items-center gap-[3px] rounded-[8px] bg-chip px-[7px] py-[2px]" accessibilityLabel={t("ボットのアカウント")}>
             <Icon name="server" size={11} tone="sub" />
             <Txt tone="sub" className="text-[11px] font-bold">
-              ボット
+              {t("ボット")}
             </Txt>
           </View>
         ) : null}
@@ -86,7 +87,7 @@ function NameBlock({ m, align, onImage, size = 24 }: { m: ProfileModel; align: "
                 className="shrink text-[13px] font-bold"
                 numberOfLines={1}
                 style={[m.verified === false ? { textDecorationLine: "line-through" } : null, onImage ? { color: "#ffffff", opacity: 0.92 } : null, shadow]}
-                accessibilityLabel={`NIP-05 ${m.nip05}${m.verified ? "、確認済み" : m.verified === false ? "、確認できません" : ""}`}
+                accessibilityLabel={`NIP-05 ${m.nip05}${m.verified ? t("、確認済み") : m.verified === false ? t("、確認できません") : ""}`}
               >
                 {m.nip05.replace(/^_@/, "")}
               </Txt>
@@ -95,7 +96,7 @@ function NameBlock({ m, align, onImage, size = 24 }: { m: ProfileModel; align: "
           {m.followsMe ? (
             <View className="rounded-[8px] bg-soft px-[7px] py-[2px]">
               <Txt tone="accent" className="text-[11px] font-bold">
-                フォローされています
+                {t("フォローされています")}
               </Txt>
             </View>
           ) : null}

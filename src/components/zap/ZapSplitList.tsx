@@ -9,17 +9,18 @@ import { Avatar } from "@/components/Avatar";
 import { Txt } from "@/components/Txt";
 import { displayName, formatNumber } from "@/lib/format";
 import { readZapSplits, type ZapSplit } from "@/nostr/wallet";
+import { t } from "@/i18n";
 
 function Row({ split, total, sats, author }: { split: ZapSplit; total: number; sats: number; author: boolean }) {
   const profile = useProfileValue(split.pubkey);
   const share = split.weight / total;
   const name = displayName(profile, split.pubkey);
   return (
-    <View className="flex-row items-center gap-[8px]" accessible accessibilityLabel={`${name}${author ? "（投稿した人）" : ""}：${Math.round(share * 100)}%`}>
+    <View className="flex-row items-center gap-[8px]" accessible accessibilityLabel={`${name}${author ? t("（投稿した人）") : ""}${t("：")}${Math.round(share * 100)}%`}>
       <Avatar pubkey={split.pubkey} size={24} />
       <Txt className="flex-1 text-[13px] font-bold" numberOfLines={1}>
         {name}
-        {author ? <Txt tone="sub" className="text-[11.5px]">{"（投稿した人）"}</Txt> : null}
+        {author ? <Txt tone="sub" className="text-[11.5px]">{t("（投稿した人）")}</Txt> : null}
       </Txt>
       <Txt tone="accent" className="text-[13px] font-bold">{`${Math.round(share * 100)}%`}</Txt>
       {sats > 0 ? <Txt tone="sub" className="text-[11.5px]">{`${formatNumber(Math.floor(share * sats))} sats`}</Txt> : null}
@@ -50,8 +51,8 @@ export function ZapSplitList({ note, sats }: { note: NDKEvent; sats: number }) {
     <View className="mx-[16px] mt-[8px] gap-[8px] rounded-[16px] bg-chip px-[12px] py-[10px]">
       <Txt tone="sub" className="text-[12px] leading-[18px]">
         {splits.length === 1
-          ? "この投稿への Zap は、投稿した人ではなく次の人が受け取ります（投稿した人が決めたもの）"
-          : `この投稿への Zap は ${splits.length} 人で分けます（投稿した人が決めた割合）`}
+          ? t("この投稿への Zap は、投稿した人ではなく次の人が受け取ります（投稿した人が決めたもの）")
+          : t("この投稿への Zap は {n} 人で分けます（投稿した人が決めた割合）", { n: splits.length })}
       </Txt>
       {splits.map((s, i) => (
         <Row key={`${s.pubkey}:${i}`} split={s} total={total} sats={sats} author={s.pubkey === note.pubkey} />

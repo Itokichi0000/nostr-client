@@ -12,6 +12,7 @@ import { ndk } from "./ndk";
 import { publishFast, type Delivery } from "./publishFast";
 import { signEvent } from "./signers";
 import { useActiveRelays } from "./userRelays";
+import { t } from "@/i18n";
 
 export const VANISH_KIND = 62;
 /** 全部のリレー宛て（NIP-62） */
@@ -58,9 +59,9 @@ export type VanishResult = { delivered: number; targets: number; profileCleared:
  */
 export async function requestVanish(reason: string, step?: (text: string) => void): Promise<VanishResult> {
   const me = useAccount.getState().pubkey;
-  if (!me || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!me || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
 
-  step?.("消す依頼に署名しています…");
+  step?.(t("消す依頼に署名しています…"));
   // 書き手を決めておく（署名のあいだにアカウントを切り替えたら、署名しない）
   const request = new NDKEvent(ndk, {
     kind: VANISH_KIND,
@@ -70,13 +71,13 @@ export async function requestVanish(reason: string, step?: (text: string) => voi
   });
   await signEvent(request);
 
-  step?.("リレーに消す依頼を送っています…");
+  step?.(t("リレーに消す依頼を送っています…"));
   const relaySet = await vanishRelays(request);
   let latest: Delivery = { targets: [...relaySet.relays].map((r) => r.url), ok: [], failed: [] };
   const { settled } = await publishFast(request, { relaySet, onDelivery: (d) => (latest = d) });
   const delivery = await settle(settled, 10_000, () => latest);
 
-  step?.("プロフィールを空にしています…");
+  step?.(t("プロフィールを空にしています…"));
   let profileCleared = false;
   try {
     const { event: old } = await fetchLatestOwn(NDKKind.Metadata, me, 4000);

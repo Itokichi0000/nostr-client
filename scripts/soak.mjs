@@ -121,7 +121,7 @@ async function main() {
   for (let i = 0; i < 5; i++) mine.push(publish(me, { kind: 1, created_at: now() - 900 - i * 60, content: `自分の投稿 ${i}` }));
 
   const browser = await chromium.launch({ args: ["--js-flags=--expose-gc"], executablePath: process.env.CHROMIUM_PATH || undefined });
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP" });
   await ctx.exposeFunction("__nip07", async (m, a) => {
     if (m === "getPublicKey") return me.pk;
     if (m === "signEvent") return finalizeEvent(a[0], me.sk);

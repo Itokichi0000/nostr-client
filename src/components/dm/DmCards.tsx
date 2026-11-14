@@ -8,6 +8,7 @@ import { AddressCard, LinkPreviewCard, QuoteCard } from "@/components/note/NoteC
 import { useHandle } from "@/components/note/NoteRow";
 import { BodyText, Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
+import { t } from "@/i18n";
 
 /** 投稿・記事の参照（吹き出しの文から抜き出したもの） */
 export type DmEmbed = { type: "note"; id: string; ref: string } | { type: "address"; naddr: string };
@@ -21,7 +22,7 @@ export function DmProfileCard({ pubkey, onLongPress }: { pubkey: string; onLongP
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${name} のプロフィールを開く`}
+      accessibilityLabel={t("{name} のプロフィールを開く", { name })}
       onPress={() => router.push(`/user/${pubkey}`)}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -47,7 +48,7 @@ export function DmProfileCard({ pubkey, onLongPress }: { pubkey: string; onLongP
         </BodyText>
       ) : null}
       <Txt tone="accent" className="text-[12.5px] font-bold">
-        プロフィールを見る ›
+        {t("プロフィールを見る ›")}
       </Txt>
     </Pressable>
   );

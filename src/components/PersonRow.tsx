@@ -16,6 +16,7 @@ import { useHandle } from "./note/NoteRow";
 import { RowPress } from "./motion";
 import { toast } from "./overlay/Toast";
 import { Txt } from "./Txt";
+import { t, tc } from "@/i18n";
 
 /** フォローする・外すの小さなボタン（自分には出さない） */
 export function FollowButton({ pubkey }: { pubkey: string }) {
@@ -37,7 +38,7 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
       feedback.pop(!following);
       if (!following) setAsked(true);
       if (!(await changeFollow(contacts, pubkey, !following))) return;
-      toast(following ? "フォローを外しました" : "フォローしました");
+      toast(following ? t("フォローを外しました") : t("フォローしました"));
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -48,16 +49,16 @@ export function FollowButton({ pubkey }: { pubkey: string }) {
   // 外すときは、押しまちがいで外さないように確かめる（プロフィール画面と同じ）
   const toggle = () =>
     following
-      ? Alert.alert(`${displayName(profile, pubkey)} のフォローを外しますか？`, undefined, [
-          { text: "やめる", style: "cancel" },
-          { text: "外す", style: "destructive", onPress: apply },
+      ? Alert.alert(t("{name} のフォローを外しますか？", { name: displayName(profile, pubkey) }), undefined, [
+          { text: t("やめる"), style: "cancel" },
+          { text: tc("unfollow", "外す"), style: "destructive", onPress: apply },
         ])
       : apply();
   return (
     <Button
       size="sm"
       icon={following ? "check" : "user-plus"}
-      label={following ? "フォロー中" : "フォロー"}
+      label={following ? t("フォロー中") : t("フォロー")}
       variant={following ? "selected" : "outline"}
       celebrate={pops}
       disabled={busy}
@@ -74,7 +75,7 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+      accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })}
       onPress={() => router.push(`/user/${pubkey}`)}
       className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
     >

@@ -12,6 +12,7 @@ import { usePrefs } from "@/lib/prefs";
 import { UploadServerError, uploadMedia } from "@/lib/upload";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 import { STAMP_DATA } from "./data";
+import { t } from "@/i18n";
 
 /** group が moji のものは文字スタンプ（Misskey の文字絵文字の形）。ほかは、けむりのキャラクターののろしスタンプ */
 export type Stamp = { id: string; label: string; shortcode: string; uri: string; png: string; group?: "moji" };
@@ -30,9 +31,9 @@ export const CHARACTER_STAMPS = STAMPS.filter((s) => !s.group);
 /** 文字スタンプ */
 export const MOJI_STAMPS = STAMPS.filter((s) => s.group === "moji");
 
-/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」「お笑いスタンプ 座布団一枚」） */
+/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」「お笑いスタンプ 座布団一枚」）。label は送る中身なので日本語のまま持ち、ここで訳す */
 export const stampName = (s: Stamp) =>
-  `${s.group === "moji" ? "文字スタンプ" : COMEDY_STAMP_IDS.includes(s.id) ? "お笑いスタンプ" : "のろしスタンプ"} ${s.label}`;
+  `${s.group === "moji" ? t("文字スタンプ") : COMEDY_STAMP_IDS.includes(s.id) ? t("お笑いスタンプ") : t("のろしスタンプ")} ${t(s.label)}`;
 
 export function stampByShortcode(shortcode: string): Stamp | undefined {
   return STAMPS.find((s) => s.shortcode === shortcode);
@@ -119,6 +120,6 @@ export async function ensureStampUrl(stamp: Stamp, signer?: NDKSigner): Promise<
     }
   }
   throw new Error(
-    `スタンプの画像を置けませんでした（${lastError instanceof Error ? lastError.message : String(lastError)}）。ふつうの絵文字なら送れます`,
+    t("スタンプの画像を置けませんでした（{reason}）。ふつうの絵文字なら送れます", { reason: lastError instanceof Error ? lastError.message : String(lastError) }),
   );
 }

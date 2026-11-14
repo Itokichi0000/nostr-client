@@ -16,6 +16,7 @@ function RubyWord({ base, ruby, tone }: { base: string; ruby: string; tone: Tone
   // リンクの色（accent）が渡されたときは、ふつうの文の色で描く
   const color = tone === "accent" ? colors.fg : colors[tone];
   return (
+    // i18n-ignore（ルビの読み上げ（かっこは記号））
     <View style={{ alignItems: "center" }} accessible accessibilityLabel={`${base}（${ruby}）`}>
       <Text maxFontSizeMultiplier={1} style={{ fontSize: Math.round(size * 0.5), lineHeight: Math.round(size * 0.62), color }}>
         {ruby}

@@ -34,6 +34,7 @@ import { watchZapReceipts } from "@/nostr/zapWatch";
 import { useTheme } from "@/theme/ThemeProvider";
 // Zap の金額の並び（設定 → ウォレット で変えられる。Amethyst・細かい動き（書く））
 import { useUxPrefs } from "@/lib/uxPrefs";
+import { t } from "@/i18n";
 
 /** ウォレットのアプリで払う Zap の受領を、これだけ待って届かなければ「払えたかわかりません」と出す（そのあとも待ち続ける） */
 const RECEIPT_WAIT_MS = 3 * 60_000;
@@ -115,14 +116,14 @@ export default function ZapSheet() {
   const finish = (total: number) => {
     feedback.zap(total);
     if (saisen) {
-      toast(`🪙 ${formatNumber(total)} sats を納めました`);
+      toast(t("🪙 {n} sats を納めました", { n: formatNumber(total) }));
       setThanks(true);
       setTimeout(() => {
         if (alive.current) goBack();
       }, 1700);
       return;
     }
-    toast(`⚡ ${formatNumber(total)} sats を送りました`);
+    toast(t("⚡ {n} sats を送りました", { n: formatNumber(total) }));
     if (alive.current) goBack();
   };
 
@@ -159,7 +160,7 @@ export default function ZapSheet() {
   /** ウォレットをつないでいないとき（またはウォレットのアプリで払うとき）：請求書を受け取る */
   const makeInvoices = async () => {
     if (!recipient || sending) return;
-    if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
+    if (!sats) return toast(t("1 sats 以上の金額を入れてください"), "error");
     // ひとことは Zap のリクエスト（kind 9734）に入り、相手のサーバーと受領（kind 9735）で公開される
     if (stopIfSecret(comment)) return;
     setStep("invoice");
@@ -178,15 +179,15 @@ export default function ZapSheet() {
       setStep(null);
       setFails((n) => n + 1);
       feedback.error();
-      Alert.alert("請求書を受け取れませんでした", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("請求書を受け取れませんでした"), e instanceof Error ? e.message : String(e));
     }
   };
 
   const send = async () => {
     if (!recipient || sending) return;
     // 押せない理由は、押したときに知らせる（黙って押せないままにしない）
-    if (!sats) return toast("1 sats 以上の金額を入れてください", "error");
-    if (wallet.status === "loading") return toast("ウォレットに接続中です。少し待ってください", "error");
+    if (!sats) return toast(t("1 sats 以上の金額を入れてください"), "error");
+    if (wallet.status === "loading") return toast(t("ウォレットに接続中です。少し待ってください"), "error");
     // ウォレットをつないでいなければ、請求書を受け取ってウォレットのアプリで払う
     if (!walletReady) return makeInvoices();
     if (stopIfSecret(comment)) return;
@@ -201,7 +202,7 @@ export default function ZapSheet() {
       setStep(null);
       setFails((n) => n + 1);
       feedback.error();
-      Alert.alert("Zap を送れませんでした", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Zap を送れませんでした"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -218,7 +219,7 @@ export default function ZapSheet() {
         {recipient ? <Avatar pubkey={recipient} size={40} /> : null}
         <View className="flex-1">
           <Txt round accessibilityRole="header" className="text-[17px]" numberOfLines={1}>
-            {recipient ? displayName(profile, recipient) : "…"} に{saisen ? "お賽銭" : " Zap"}
+            {saisen ? t("{name} にお賽銭", { name: recipient ? displayName(profile, recipient) : "…" }) : t("{name} に Zap", { name: recipient ? displayName(profile, recipient) : "…" })}
           </Txt>
           {note ? (
             <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
@@ -228,7 +229,7 @@ export default function ZapSheet() {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="閉じる"
+          accessibilityLabel={t("閉じる")}
           hitSlop={12}
           onPress={goBack}
           className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
@@ -253,12 +254,12 @@ export default function ZapSheet() {
           <>
             {profile && !lightning ? (
               <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
-                この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません
+                {t("この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません")}
               </Txt>
             ) : null}
             {forged ? (
               <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
-                この投稿の署名が確かめられません（偽の投稿かもしれません）。Zap は送れません
+                {t("この投稿の署名が確かめられません（偽の投稿かもしれません）。Zap は送れません")}
               </Txt>
             ) : null}
             {/* Zap を分ける投稿は、だれにいくら払うかを先に見せる（署名を確かめてから） */}
@@ -282,7 +283,7 @@ export default function ZapSheet() {
                   {SAISEN_PRESETS.map(({ sats: p, label }) => (
                     <Button
                       key={p}
-                      label={`${label} ${p}`}
+                      label={`${t(label)} ${p}`}
                       variant={!custom && amount === p ? "selected" : "outline"}
                       accessibilityState={{ selected: !custom && amount === p }}
                       onPress={() => {
@@ -314,22 +315,22 @@ export default function ZapSheet() {
               <TextField
                 value={custom}
                 onChangeText={(t) => setCustom(t.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, ""))}
-                placeholder="ほかの金額（sats）"
-                accessibilityLabel="金額（sats）"
+                placeholder={t("ほかの金額（sats）")}
+                accessibilityLabel={t("金額（sats）")}
                 keyboardType="number-pad"
                 maxLength={9}
               />
               {custom && !sats ? (
                 <Txt tone="hot" className="text-[12px]">
-                  1 sats 以上を入れてください
+                  {t("1 sats 以上を入れてください")}
                 </Txt>
               ) : null}
-              <TextField value={comment} onChangeText={setComment} placeholder="ひとこと（なくても大丈夫）" accessibilityLabel="コメント" />
+              <TextField value={comment} onChangeText={setComment} placeholder={t("ひとこと（なくても大丈夫）")} accessibilityLabel={t("コメント")} />
               {/* 名前を出さずに送る（NIP-57 の匿名の Zap） */}
               <Pressable
                 accessibilityRole="switch"
-                accessibilityLabel="名前を出さずに送る"
-                accessibilityHint="相手には、だれが送ったかわかりません。ひとことは見えます"
+                accessibilityLabel={t("名前を出さずに送る")}
+                accessibilityHint={t("相手には、だれが送ったかわかりません。ひとことは見えます")}
                 accessibilityState={{ checked: anon }}
                 aria-checked={anon}
                 onPress={() => {
@@ -339,9 +340,9 @@ export default function ZapSheet() {
                 className="min-h-[36px] flex-row items-center gap-[12px]"
               >
                 <View className="flex-1 gap-[2px]">
-                  <Txt className="text-[14px]">名前を出さずに送る</Txt>
+                  <Txt className="text-[14px]">{t("名前を出さずに送る")}</Txt>
                   <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-                    相手には、だれが送ったかわかりません（ひとことは見えます）
+                    {t("相手には、だれが送ったかわかりません（ひとことは見えます）")}
                   </Txt>
                 </View>
                 <SwitchFace on={anon} />
@@ -353,13 +354,13 @@ export default function ZapSheet() {
                 <Icon name="zap" size={16} tone={wallet.status === "error" ? "hot" : "sub"} />
                 <Txt tone={wallet.status === "error" ? "hot" : "sub"} className="flex-1 text-[12px] leading-[18px]">
                   {wallet.status === "loading"
-                    ? "ウォレットに接続中…"
+                    ? t("ウォレットに接続中…")
                     : wallet.status === "error"
-                      ? `ウォレットにつながりません：${wallet.error ?? ""}。請求書を作って、ウォレットのアプリで払うこともできます`
-                      : "ウォレットをつないでいません。請求書を作って、ウォレットのアプリで払えます"}
+                      ? t("ウォレットにつながりません：{error}。請求書を作って、ウォレットのアプリで払うこともできます", { error: wallet.error ?? "" })
+                      : t("ウォレットをつないでいません。請求書を作って、ウォレットのアプリで払えます")}
                 </Txt>
                 {wallet.status !== "loading" ? (
-                  <Button size="sm" icon="gear" label="つなぐ" onPress={() => router.push({ pathname: "/settings", params: { section: "wallet" } })} />
+                  <Button size="sm" icon="gear" label={t("つなぐ")} onPress={() => router.push({ pathname: "/settings", params: { section: "wallet" } })} />
                 ) : null}
               </View>
             ) : null}
@@ -386,16 +387,16 @@ export default function ZapSheet() {
                 icon="zap"
                 label={
                   step === "invoice"
-                    ? "請求書を取得中…"
+                    ? t("請求書を取得中…")
                     : step === "pay"
-                      ? "支払い中…"
+                      ? t("支払い中…")
                       : step === "done"
                         ? saisen
-                          ? "納めました"
-                          : "送りました"
+                          ? t("納めました")
+                          : t("送りました")
                         : saisen
-                          ? "お賽銭を入れる"
-                          : "Zap する"
+                          ? t("お賽銭を入れる")
+                          : t("Zap する")
                 }
                 variant="primary"
                 size="lg"
@@ -407,18 +408,18 @@ export default function ZapSheet() {
             {walletReady ? (
               <View className="flex-row flex-wrap items-center justify-between gap-[8px] px-[16px] pt-[10px]">
                 <Txt tone="sub" className="shrink text-[12px] leading-[18px]">
-                  {`ウォレット：${wallet.alias ?? "NWC"}${wallet.balance !== undefined ? ` · 残高 ${formatNumber(wallet.balance)} sats` : ""}`}
+                  {t("ウォレット：{name}", { name: wallet.alias ?? "NWC" }) + (wallet.balance !== undefined ? t(" · 残高 {n} sats", { n: formatNumber(wallet.balance) }) : "")}
                 </Txt>
                 {/* つないだウォレットのほかで払うとき（請求書を受け取って、ほかのウォレットのアプリで払う） */}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="ほかのウォレットで払う（請求書を作る）"
+                  accessibilityLabel={t("ほかのウォレットで払う（請求書を作る）")}
                   hitSlop={8}
                   disabled={sending}
                   onPress={() => void makeInvoices()}
                 >
                   <Txt tone="accent" className="text-[12px] font-bold">
-                    ほかのウォレットで払う
+                    {t("ほかのウォレットで払う")}
                   </Txt>
                 </Pressable>
               </View>

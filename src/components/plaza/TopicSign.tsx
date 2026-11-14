@@ -15,15 +15,17 @@ import { OUTLINE } from "./pixelArt";
 import { arcRadius, bubbleText, signSpot, type Point } from "./plazaModel";
 import { usePlaza } from "./plazaStore";
 import type { PlazaGroup, TopicKind } from "./plazaTopics";
+import { t } from "@/i18n";
 
 const PAPER = "#ffffff";
 const WOOD = "#a86e2a";
 
+/** 話題の種類（名前は出すところで t() を通す） */
 export const TOPIC_KIND: Record<TopicKind, { icon: IconName; word: string }> = {
-  thread: { icon: "reply", word: "やりとり" },
-  tag: { icon: "hash", word: "タグ" },
-  greeting: { icon: "hand", word: "あいさつ" },
-  word: { icon: "quote", word: "話題" },
+  thread: { icon: "reply", word: "やりとり" }, // i18n-ignore
+  tag: { icon: "hash", word: "タグ" }, // i18n-ignore
+  greeting: { icon: "hand", word: "あいさつ" }, // i18n-ignore
+  word: { icon: "quote", word: "話題" }, // i18n-ignore
 };
 
 /** 輪の足もとの、輪の色の敷物（人より下） */
@@ -66,7 +68,7 @@ function SpeakerLine({ pubkey, group, active, color }: { pubkey: string; group: 
       <Avatar pubkey={pubkey} size={16} border="line" />
       <Txt className="flex-1 text-[11.5px]" numberOfLines={active ? 2 : 1} style={{ color: OUTLINE, lineHeight: 15 }}>
         <Txt className="text-[11.5px] font-bold" style={{ color: OUTLINE }}>
-          {displayName(profile, pubkey)}：
+          {t("{name}：", { name: displayName(profile, pubkey) })}
         </Txt>
         {text}
       </Txt>
@@ -95,7 +97,7 @@ export function TopicSign({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`話の輪：${group.label}、${group.members.length}人。押すと、それぞれの話`}
+      accessibilityLabel={t("話の輪：{name}、{n}人。押すと、それぞれの話", { name: t(group.label), n: group.members.length })}
       onPress={onPress}
       style={{ position: "absolute", left: at.x - W / 2, top: at.y - 22, width: W, alignItems: "center", zIndex: Math.round(at.y) + 40 }}
     >
@@ -103,7 +105,7 @@ export function TopicSign({
         <View className="flex-row items-center gap-[4px] px-[7px]" style={{ height: 18, backgroundColor: color }}>
           <Icon name={kind.icon} size={11} color="#ffffff" weight={2.6} />
           <Txt className="flex-1 text-[10px] font-bold" style={{ color: "#ffffff", lineHeight: 13 }}>
-            {kind.word}
+            {t(kind.word)}
           </Txt>
           <View className="flex-row">
             {group.members.slice(0, 5).map((pk, i) => (
@@ -113,7 +115,7 @@ export function TopicSign({
             ))}
           </View>
           <Txt className="text-[10px] font-bold" style={{ color: "#ffffff", lineHeight: 13 }}>
-            {group.members.length}人
+            {t("{n}人", { n: group.members.length })}
           </Txt>
         </View>
         <View className="gap-[3px] px-[8px] pb-[6px] pt-[3px]">

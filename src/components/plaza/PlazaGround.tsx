@@ -12,6 +12,7 @@ import { gridToLayers, OUTLINE, type Layer } from "./pixelArt";
 import { EDGE, seeded, TILE, type Point, type Rect as Box, type World } from "./plazaModel";
 import { SEASON_NAME, type Season } from "./plazaSeason";
 import { Flicker } from "./PlazaMotion";
+import { t } from "@/i18n";
 
 export type TimeOfDay = "morning" | "day" | "evening" | "night";
 
@@ -419,7 +420,7 @@ export const PlazaGround = memo(function PlazaGround({
     <View
       pointerEvents="none"
       testID={`plaza-ground-${season}${festival ? "-festival" : ""}${newYear ? "-newyear" : ""}`}
-      accessibilityLabel={`広場の季節：${SEASON_NAME[season]}${festival ? "（夏祭り）" : ""}`}
+      accessibilityLabel={t("広場の季節：{season}", { season: t(SEASON_NAME[season]) }) + (festival ? t("（夏祭り）") : "")}
       style={{ position: "absolute", left: 0, top: 0, width: W, height: H }}
     >
       <Svg width={W} height={H}>

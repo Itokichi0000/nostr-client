@@ -15,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { ndk } from "@/nostr/ndk";
 import { MAX_ZAP_SPLITS } from "@/nostr/wallet";
+import { t } from "@/i18n";
 
 export type SplitPerson = { pubkey: string; weight: number };
 
@@ -40,10 +41,10 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
   const onPress = () => {
     if (!active) return setPicking(true);
     openSheet({
-      title: `Zap を ${split.people.length} 人で分けます`,
+      title: t("Zap を {n} 人で分けます", { n: split.people.length }),
       items: [
-        { label: "分ける人を選び直す", icon: "users", onPress: () => setPicking(true) },
-        { label: "分けるのをやめる", icon: "close", tone: "hot", onPress: () => split.setPeople([]) },
+        { label: t("分ける人を選び直す"), icon: "users", onPress: () => setPicking(true) },
+        { label: t("分けるのをやめる"), icon: "close", tone: "hot", onPress: () => split.setPeople([]) },
       ],
     });
   };
@@ -64,15 +65,15 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
       {/* ほかの設定の札と同じ押し心地（押すと沈み、ばねで戻る） */}
       <Squish
         accessibilityRole="button"
-        accessibilityLabel="Zap を分ける"
-        accessibilityHint={active ? `${split.people.length} 人で分けます` : "この投稿への Zap を、何人かで分けて受け取ります"}
+        accessibilityLabel={t("Zap を分ける")}
+        accessibilityHint={active ? t("{n} 人で分けます", { n: split.people.length }) : t("この投稿への Zap を、何人かで分けて受け取ります")}
         accessibilityState={{ selected: active }}
         onPress={onPress}
       >
         <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
           <Icon name="zap" size={14} tone={active ? "accent" : "sub"} />
           <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-            {active ? `Zap を ${split.people.length} 人で分ける` : "Zap を分ける"}
+            {active ? t("Zap を {n} 人で分ける", { n: split.people.length }) : t("Zap を分ける")}
           </Txt>
           {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
         </View>
@@ -84,10 +85,10 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
           initial={others}
           onDone={done}
           onClose={() => setPicking(false)}
-          title="Zap を分ける人を選ぶ"
-          searchLabel="分ける人を名前でさがす"
+          title={t("Zap を分ける人を選ぶ")}
+          searchLabel={t("分ける人を名前でさがす")}
           max={MAX_ZAP_SPLITS - 1}
-          doneLabel={(n) => (n === 0 ? "分けない" : `${n} 人と分ける`)}
+          doneLabel={(n) => (n === 0 ? t("分けない") : t("{n} 人と分ける", { n }))}
         />
       ) : null}
     </>
@@ -115,19 +116,19 @@ function Stepper({ label, onPress, disabled, icon }: { label: string; onPress: (
 
 function SplitRow({ person, percent, onWeight, onRemove, me }: { person: SplitPerson; percent: number; onWeight: (w: number) => void; onRemove: () => void; me: boolean }) {
   const profile = useProfileValue(person.pubkey);
-  const name = me ? "自分" : displayName(profile, person.pubkey);
+  const name = me ? t("自分") : displayName(profile, person.pubkey);
   return (
     <View className="flex-row items-center gap-[8px]" accessible={false}>
       <Avatar pubkey={person.pubkey} size={28} />
       <Txt className="flex-1 text-[13px] font-bold" numberOfLines={1}>
         {name}
       </Txt>
-      <Stepper icon="minus" label={`${name} の割合を減らす`} disabled={person.weight <= 1} onPress={() => onWeight(person.weight - 1)} />
-      <Txt tone="accent" className="w-[44px] text-center text-[13.5px] font-bold" accessibilityLabel={`${name} は ${percent}%`}>
+      <Stepper icon="minus" label={t("{name} の割合を減らす", { name })} disabled={person.weight <= 1} onPress={() => onWeight(person.weight - 1)} />
+      <Txt tone="accent" className="w-[44px] text-center text-[13.5px] font-bold" accessibilityLabel={t("{name} は {percent}%", { name, percent })}>
         {`${percent}%`}
       </Txt>
-      <Stepper icon="plus" label={`${name} の割合を増やす`} disabled={person.weight >= MAX_WEIGHT} onPress={() => onWeight(person.weight + 1)} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`${name} を外す`} hitSlop={8} onPress={onRemove} className="h-[30px] w-[26px] items-center justify-center">
+      <Stepper icon="plus" label={t("{name} の割合を増やす", { name })} disabled={person.weight >= MAX_WEIGHT} onPress={() => onWeight(person.weight + 1)} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t("{name} を外す", { name })} hitSlop={8} onPress={onRemove} className="h-[30px] w-[26px] items-center justify-center">
         <Icon name="close" size={14} tone="sub" />
       </Pressable>
     </View>
@@ -144,7 +145,7 @@ export function ZapSplitPanel({ split, author }: { split: ZapSplitState; author:
       <View className="flex-row items-center gap-[6px]">
         <Icon name="zap" size={15} tone="accent" />
         <Txt round className="flex-1 text-[13px]">
-          この投稿への Zap を分けます
+          {t("この投稿への Zap を分けます")}
         </Txt>
       </View>
       {people.map((p) => (
@@ -164,7 +165,7 @@ export function ZapSplitPanel({ split, author }: { split: ZapSplitState; author:
         />
       ))}
       <Txt tone="sub" className="text-[11px] leading-[16px]">
-        Zap はそれぞれの人のウォレットに直接届きます。Zap を分けるしくみ（NIP-57）に対応していないクライアントからの Zap は、投稿した人に届きます
+        {t("Zap はそれぞれの人のウォレットに直接届きます。Zap を分けるしくみ（NIP-57）に対応していないクライアントからの Zap は、投稿した人に届きます")}
       </Txt>
     </View>
   );

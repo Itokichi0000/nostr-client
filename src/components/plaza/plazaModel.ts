@@ -5,6 +5,7 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { parseContent, type Segment } from "@/lib/content";
 import { hostLabel } from "@/lib/urlParts";
+import { t } from "@/i18n";
 
 /** 歩く速さ（px / 秒）。ほかの人はゆっくり、自分は相手のところへ少し急いで */
 export const WANDER_SPEED = 34;
@@ -407,9 +408,9 @@ export function bubbleText(event: NDKEvent, nameOf: (pubkey: string) => string, 
     else if (s.type === "link") text += `🔗${hostLabel(s.url)} `;
     else if (s.type === "image") image ??= s.url;
     else if (s.type === "video") text += "🎬 ";
-    else if (s.type === "note" || s.type === "address") text += "［引用］";
+    else if (s.type === "note" || s.type === "address") text += t("［引用］");
     else if (s.type === "emoji") text += `:${s.shortcode}:`;
-    else if (s.type === "invoice") text += "⚡請求書 ";
+    else if (s.type === "invoice") text += t("⚡請求書 ");
   }
   // 写真の投稿（kind 20）は本文に URL がなく、imeta タグにある
   if (!image) image = event.tags.find((t) => t[0] === "imeta")?.find((v) => v.startsWith("url "))?.slice(4);

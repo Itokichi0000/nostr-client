@@ -5,21 +5,23 @@ import * as SecureStore from "expo-secure-store";
 
 import { trackPrompt } from "@/nostr/keyUnlock";
 import { bioName, isAndroid } from "./deviceWords";
+import { t } from "@/i18n";
 
 export type LockSupport = { ok: true; name: string } | { ok: false; reason: string };
 export type LockReason = "app" | "dm" | "setup";
 
 const PROBE = "noroshi.privacyLock.probe";
 
+// 出すときに t() する
 const PROMPT: Record<LockReason, string> = {
-  app: "Noroshi を開きます",
-  dm: "DM を開きます",
-  setup: "プライバシーロックを使えるようにします",
+  app: "Noroshi を開きます", // i18n-ignore
+  dm: "DM を開きます", // i18n-ignore
+  setup: "プライバシーロックを使えるようにします", // i18n-ignore
 };
 
 const opts = (reason: LockReason): SecureStore.SecureStoreOptions => ({
   requireAuthentication: true,
-  authenticationPrompt: PROMPT[reason],
+  authenticationPrompt: t(PROMPT[reason]),
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 });
 
@@ -29,11 +31,11 @@ export async function lockSupport(): Promise<LockSupport> {
     return {
       ok: false,
       reason: isAndroid
-        ? "この端末で指紋・顔の認証が使えないため使えません（Android の設定 →「セキュリティ」で登録してください）"
-        : "この iPhone で Face ID（またはパスコード）が使えないため使えません（設定 →「Face ID とパスコード」）",
+        ? t("この端末で指紋・顔の認証が使えないため使えません（Android の設定 →「セキュリティ」で登録してください）")
+        : t("この iPhone で Face ID（またはパスコード）が使えないため使えません（設定 →「Face ID とパスコード」）"),
     };
   }
-  return { ok: true, name: bioName };
+  return { ok: true, name: t(bioName) };
 }
 
 /** 本人を確かめる。確かめられたら true */
@@ -90,7 +92,10 @@ export async function probeWhenUnsupported(reason: LockReason): Promise<ProbeRes
   return value === null ? "gone" : "failed";
 }
 
-/** 一時的に使えないときに出す文 */
+/** 一時的に使えないときに出す文（出すときに t() する） */
+// i18n-ignore
 export const unavailableNow: string | null = isAndroid
-  ? "いま指紋・顔の認証が使えません。しばらく待つか、端末を一度ロックして解除してから、もう一度お試しください"
-  : "いま Face ID が使えません。続けて失敗したときは、iPhone を一度ロックしてパスコードで解除すると、また使えます（設定 → Noroshi で Face ID を切ったときは、オンに戻してください）";
+  ? // i18n-ignore
+    "いま指紋・顔の認証が使えません。しばらく待つか、端末を一度ロックして解除してから、もう一度お試しください"
+  : // i18n-ignore
+    "いま Face ID が使えません。続けて失敗したときは、iPhone を一度ロックしてパスコードで解除すると、また使えます（設定 → Noroshi で Face ID を切ったときは、オンに戻してください）";

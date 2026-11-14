@@ -3,15 +3,18 @@
 import { memo } from "react";
 import Svg, { Circle, Ellipse, G, Line, Path } from "react-native-svg";
 
+import { t } from "@/i18n";
+
 export type MascotMood = "normal" | "smile" | "sleepy" | "surprised" | "dogeza" | "flag";
 
+// 名前は出すところで t(label) する
 export const MASCOT_MOODS: { id: MascotMood; label: string }[] = [
-  { id: "normal", label: "ふつう" },
-  { id: "smile", label: "にこにこ" },
-  { id: "sleepy", label: "ねむい" },
-  { id: "surprised", label: "おどろき" },
-  { id: "dogeza", label: "土下座" },
-  { id: "flag", label: "旗をふる" },
+  { id: "normal", label: "ふつう" }, // i18n-ignore
+  { id: "smile", label: "にこにこ" }, // i18n-ignore
+  { id: "sleepy", label: "ねむい" }, // i18n-ignore
+  { id: "surprised", label: "おどろき" }, // i18n-ignore
+  { id: "dogeza", label: "土下座" }, // i18n-ignore
+  { id: "flag", label: "旗をふる" }, // i18n-ignore
 ];
 
 const BODY = "#cbbcff";
@@ -175,9 +178,9 @@ function Flag() {
 
 /** のろしくん。size は四角の一辺。aria の名前は「のろしくん（ねむい）」など */
 export const NoroshiKun = memo(function NoroshiKun({ mood = "normal", size = 72 }: { mood?: MascotMood; size?: number }) {
-  const label = MASCOT_MOODS.find((m) => m.id === mood)?.label ?? "ふつう";
+  const label = t(MASCOT_MOODS.find((m) => m.id === mood)?.label ?? "ふつう");
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityRole="image" accessibilityLabel={`のろしくん（${label}）`}>
+    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityRole="image" accessibilityLabel={t("のろしくん（{mood}）", { mood: label })}>
       {mood === "dogeza" ? (
         <Dogeza />
       ) : (

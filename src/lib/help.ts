@@ -5,13 +5,23 @@ import { nip19 } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 
 import site from "@/config/helpSite.json";
+import guideEn from "@/help/guide.en.json";
 import guide from "@/help/guide.json";
+import { getLang } from "@/i18n";
 import type { IconName } from "@/components/icons/Icon";
 import { NSITE_GATEWAY } from "@/nostr/nsite";
 import { openUrl } from "./openUrl";
 
 export type GuideStep = { icon: IconName; color: string; title: string; body: string };
-export const GUIDE = guide as { title: string; lead: string; steps: GuideStep[]; faq: { q: string; a: string }[] };
+export type Guide = { title: string; lead: string; steps: GuideStep[]; faq: { q: string; a: string }[] };
+export const GUIDE = guide as Guide;
+/** 英語の使い方（src/help/guide.en.json）。並びと絵は日本語のものと同じ */
+const GUIDE_EN = guideEn as Guide;
+
+/** いまの言葉の使い方（描くときに呼ぶ） */
+export function guideText(): Guide {
+  return getLang() === "en" ? GUIDE_EN : GUIDE;
+}
 
 /** 解説サイトの公開鍵（hex）。npub が書かれていないか壊れていれば null */
 export function helpSitePubkey(): string | null {

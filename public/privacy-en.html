@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- scripts/make-legal-pages.mjs が src/legal/legal.en.json から作ったもの。直接直さない -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Noroshi</title>
+<style>
+:root{--page:#f1eef5;--panel:#fff;--fg:#2f2a3b;--sub:#8f899c;--accent:#ff7a2f;--line:#ebe6f0}
+@media (prefers-color-scheme:dark){:root{--page:#0f0c1c;--panel:#1b1729;--fg:#ece7f7;--sub:#8f88a8;--accent:#ff8a3d;--line:#2a2540}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.75}
+main{max-width:720px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.updated{color:var(--sub);font-size:13px;margin:0 0 20px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin:14px 0}
+h2{font-size:17px;margin:4px 0 8px}
+p{margin:8px 0;overflow-wrap:anywhere}
+nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:24px}
+a{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>Privacy Policy</h1>
+<p class="updated">Noroshi · Last updated: 2026-11-03</p>
+<p>The developer of Noroshi does not collect your information. There is no account registration, analytics, advertising or tracking. This page explains what the app sends and where.</p>
+<section>
+<h2>1. What stays only on your device</h2>
+<p>Your private key (if you choose to store it in the app): saved in the iPhone Keychain and confirmed with Face ID each time it&#39;s used. It is never sent to the developer or to any other server.</p>
+<p>Settings, the cache of loaded posts, decrypted DMs and drafts: kept only on this device. They are removed when you log out.</p>
+<p>The &quot;Performance log&quot; (in Settings) also stays only on your device and is not sent anywhere unless you copy and send it yourself.</p>
+</section>
+<section>
+<h2>2. What is sent to relays</h2>
+<p>Actions you take — posts, reactions, reposts, your profile, your follow list, reports and so on — are published to the Nostr relays you choose.</p>
+<p>DMs are encrypted with NIP-17 before they&#39;re sent. Relays cannot read the content, but they can see the recipient&#39;s public key and the approximate time.</p>
+<p>Footprints and Kemuri &quot;seen&quot; notices are encrypted and delivered only to the other person (you can turn them off in Settings → Display).</p>
+<p>Relays can see the IP address of the device that connects to them.</p>
+</section>
+<section>
+<h2>3. When connecting to other services</h2>
+<p>In the following cases, your IP address and the necessary information are sent to that service. None of these are run by the developer.</p>
+<p>Photo and video uploads: the Blossom server you choose in Settings (blossom.band and others by default). Photos attached to posts are public; photos in DMs are encrypted before they&#39;re uploaded.</p>
+<p>Zaps: the recipient&#39;s Lightning address server and the wallet you connected (NWC).</p>
+<p>Link previews: the website a link in a post points to (you can turn this off in Settings → Display).</p>
+<p>Other: block height (mempool.space), trends (nostr.band), websites (nsite.lol), wherever each image is hosted when it&#39;s displayed, name verification (NIP-05: the domain that person wrote), identity verification (the GitHub API and that person&#39;s Mastodon server), YouTube embeds (youtube-nocookie.com, only when you tap them), and fonts on the web version (Google Fonts).</p>
+<p>App updates (iPhone and Android): at launch, the app checks Expo&#39;s update server (u.expo.dev) for a new version. This sends your IP address, a per-install device number (assigned by Expo) and the app version to Expo. The developer does not use this to identify individuals.</p>
+</section>
+<section>
+<h2>4. Push notifications</h2>
+<p>If you use notifications, a notification server run by you (or by the developer) watches relays for events addressed to your public key and notifies you through ntfy. The notification server does not hold your private key and cannot read the content of your DMs.</p>
+</section>
+<section>
+<h2>5. Children</h2>
+<p>Noroshi is not intended for children under 13. Relays may contain content intended for adults.</p>
+</section>
+<nav><a href="/terms-en.html">Terms of Use</a><a href="/privacy.html">日本語</a><a href="/">Open Noroshi</a></nav>
+</main>
+</body>
+</html>

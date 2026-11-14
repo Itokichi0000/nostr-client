@@ -5,6 +5,7 @@ import { addReminder, reminderFor, removeReminder } from "@/nostr/reminders";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { chooseSendTime, formatSendTime } from "../SendTimePicker";
+import { t } from "@/i18n";
 
 /** 今日・明日の h 時（UNIX 秒） */
 function at(h: number, dayOffset: number): number {
@@ -16,16 +17,16 @@ function at(h: number, dayOffset: number): number {
 
 function set(event: NDKEvent, when: number) {
   addReminder(event, when);
-  toast(`${formatSendTime(when)} に知らせます`);
+  toast(t("{time} に知らせます", { time: formatSendTime(when) }));
 }
 
 /** 投稿のメニューに足す 1 行 */
 export function remindItem(event: NDKEvent): SheetItem {
   const current = reminderFor(event.id);
   return {
-    label: current ? "リマインダーを変える・取り消す" : "あとで知らせる",
+    label: current ? t("リマインダーを変える・取り消す") : t("あとで知らせる"),
     icon: "clock",
-    hint: current ? `${formatSendTime(current.at)} に知らせます` : undefined,
+    hint: current ? t("{time} に知らせます", { time: formatSendTime(current.at) }) : undefined,
     onPress: () => openRemindMenu(event),
   };
 }
@@ -35,25 +36,25 @@ export function openRemindMenu(event: NDKEvent) {
   const current = reminderFor(event.id);
   const tonight = at(21, 0);
   const items: SheetItem[] = [
-    { label: "1 時間後", icon: "clock", onPress: () => set(event, now + 3600) },
-    { label: "3 時間後", icon: "clock", onPress: () => set(event, now + 3 * 3600) },
-    ...(tonight - now > 1800 ? [{ label: "今夜 21 時", icon: "clock" as const, onPress: () => set(event, tonight) }] : []),
-    { label: "明日の朝 9 時", icon: "clock", onPress: () => set(event, at(9, 1)) },
+    { label: t("1 時間後"), icon: "clock", onPress: () => set(event, now + 3600) },
+    { label: t("3 時間後"), icon: "clock", onPress: () => set(event, now + 3 * 3600) },
+    ...(tonight - now > 1800 ? [{ label: t("今夜 21 時"), icon: "clock" as const, onPress: () => set(event, tonight) }] : []),
+    { label: t("明日の朝 9 時"), icon: "clock", onPress: () => set(event, at(9, 1)) },
     {
-      label: "日時を選ぶ…",
+      label: t("日時を選ぶ…"),
       icon: "calendar",
-      onPress: () => chooseSendTime({ title: "知らせる時刻を選ぶ", initial: current?.at }, (when) => set(event, when)),
+      onPress: () => chooseSendTime({ title: t("知らせる時刻を選ぶ"), initial: current?.at }, (when) => set(event, when)),
     },
   ];
   if (current)
     items.push({
-      label: "リマインダーを取り消す",
+      label: t("リマインダーを取り消す"),
       icon: "close",
       tone: "hot",
       onPress: () => {
         removeReminder(event.id);
-        toast("リマインダーを取り消しました");
+        toast(t("リマインダーを取り消しました"));
       },
     });
-  openSheet({ title: current ? `${formatSendTime(current.at)} に知らせます` : "あとで知らせる", items });
+  openSheet({ title: current ? t("{time} に知らせます", { time: formatSendTime(current.at) }) : t("あとで知らせる"), items });
 }

@@ -26,6 +26,7 @@ import { useLeaving, type Shown } from "../leaving";
 import { settledFor } from "./rollingDirection";
 import { Burst, MOTION, Pending, Squish } from "../motion";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** リアクションの表示：カスタム絵文字は画像、それ以外は文字。画像がわからないカスタム絵文字は :name: のまま */
 export function ReactionGlyph({ label, url: remote, size }: { label: string; url?: string; size: number }) {
@@ -78,8 +79,13 @@ type Props = {
   onPress: (label: string) => void;
 };
 
-const a11yOf = (it: ReactionItem) =>
-  `${it.label} ${it.n}件${it.mine ? `、自分も反応済み${it.pending ? "（リレーに届くのを待っています）" : ""}。押すと${it.label === ZABUTON_CONTENT ? "座布団没収" : "取り消し"}` : "。押すと同じ絵文字で反応"}`;
+const a11yOf = (it: ReactionItem) => {
+  if (!it.mine) return t("{label} {n}件。押すと同じ絵文字で反応", { label: it.label, n: it.n });
+  const action = it.label === ZABUTON_CONTENT ? t("座布団没収") : t("取り消し");
+  return it.pending
+    ? t("{label} {n}件、自分も反応済み（リレーに届くのを待っています）。押すと{action}", { label: it.label, n: it.n, action })
+    : t("{label} {n}件、自分も反応済み。押すと{action}", { label: it.label, n: it.n, action });
+};
 
 /**
  * 押した瞬間に弾む（自分のものだけ）。自分の反応は署名を確かめてから遅れて数えるので、mine が変わっただけでは弾ませない
@@ -326,9 +332,9 @@ function Summary({ items, eventId, total, me, onPress }: LayoutProps) {
             </View>
           </Squish>
         ))}
-        <Pressable accessibilityRole="button" accessibilityLabel="リアクションをたたむ" onPress={() => setOpen(false)} hitSlop={6} className="ml-auto">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("リアクションをたたむ")} onPress={() => setOpen(false)} hitSlop={6} className="ml-auto">
           <Txt tone="sub" className="text-[12px] font-bold">
-            たたむ
+            {t("たたむ")}
           </Txt>
         </Pressable>
       </View>
@@ -340,7 +346,7 @@ function Summary({ items, eventId, total, me, onPress }: LayoutProps) {
   for (const it of items) for (const p of it.by) if (names.length < 2 && !names.includes(p) && p !== me) names.push(p);
   const mine = items.some((it) => it.mine);
   return (
-    <Squish accessibilityRole="button" accessibilityLabel={`リアクション ${total}件。押すと全部を見る`} onPress={() => setOpen(true)} hitSlop={3} className="max-w-full self-start">
+    <Squish accessibilityRole="button" accessibilityLabel={t("リアクション {n}件。押すと全部を見る", { n: total })} onPress={() => setOpen(true)} hitSlop={3} className="max-w-full self-start">
       <View className={`max-w-full flex-row items-center gap-[8px] rounded-full py-[4px] pl-[5px] pr-[12px] ${mine ? "bg-soft" : "bg-chip"}`}>
       <View className="flex-row">
         {top.map((it, i) => (
@@ -360,11 +366,11 @@ function Summary({ items, eventId, total, me, onPress }: LayoutProps) {
         <Txt tone="sub" className="shrink text-[11.5px] font-bold" numberOfLines={1}>
           {names.map((p, i) => (
             <Txt key={p} inherit>
-              {i > 0 ? "・" : ""}
+              {i > 0 ? t("・") : ""}
               <PersonName pubkey={p} />
             </Txt>
           ))}
-          {total > names.length ? " ほか" : ""}
+          {total > names.length ? t(" ほか") : ""}
         </Txt>
       ) : null}
       </View>

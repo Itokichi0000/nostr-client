@@ -41,13 +41,15 @@ import {
   type Badge,
   type Received,
 } from "@/nostr/badges";
+import { isEnglish, t, tc } from "@/i18n";
 
 type Tab = "received" | "made" | "given" | "discover";
-const TABS: (FeedTab & { id: Tab })[] = [
-  { id: "received", label: "もらった", icon: "award" },
-  { id: "made", label: "作った", icon: "edit" },
-  { id: "given", label: "贈った", icon: "send" },
-  { id: "discover", label: "さがす", icon: "compass" },
+const TABS: (FeedTab & { id: Tab; en: string })[] = [
+  // 英語の名前は並べて持つ（「さがす」などの短い言葉は、ほかの画面では別の訳になるため）
+  { id: "received", label: "もらった", en: "Received", icon: "award" }, // i18n-ignore
+  { id: "made", label: "作った", en: "Created", icon: "edit" }, // i18n-ignore
+  { id: "given", label: "贈った", en: "Given", icon: "send" }, // i18n-ignore
+  { id: "discover", label: "さがす", en: "Discover", icon: "compass" }, // i18n-ignore
 ];
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
@@ -95,16 +97,15 @@ function Section({ title, note }: { title: string; note?: string }) {
 }
 
 /** 人の名前を「A、B ほか N 人」で */
-function PeopleLine({ people, suffix }: { people: string[]; suffix: string }) {
+function PeopleLine({ people, template }: { people: string[]; template?: (who: string) => string }) {
   const a = useProfileValue(people[0]);
   const b = useProfileValue(people[1]);
-  const names = [people[0] ? displayName(a, people[0]) : "", people[1] ? displayName(b, people[1]) : ""].filter(Boolean).join("、");
+  const names = [people[0] ? displayName(a, people[0]) : "", people[1] ? displayName(b, people[1]) : ""].filter(Boolean).join(t("、"));
   const more = people.length - Math.min(2, people.length);
+  const who = names + (more > 0 ? t(" ほか {n} 人", { n: more }) : "");
   return (
     <Txt tone="sub" className="text-[11.5px]" numberOfLines={2}>
-      {names}
-      {more > 0 ? ` ほか ${more} 人` : ""}
-      {suffix}
+      {template ? template(who) : who}
     </Txt>
   );
 }
@@ -142,7 +143,7 @@ function ReceivedRow({
     <View className="flex-row items-center gap-[8px] px-[10px] py-[9px]" style={{ opacity: hidden ? 0.55 : 1 }}>
       <RowPress
         accessibilityRole="button"
-        accessibilityLabel={`バッジ：${b.name}${isNew ? "（新しい）" : ""}`}
+        accessibilityLabel={t("バッジ：{name}", { name: b.name }) + (isNew ? t("（新しい）") : "")}
         onPress={() => router.push(badgeRoute(b.coord))}
         radius={14}
         className="flex-1 flex-row items-center gap-[10px] py-[2px]"
@@ -163,7 +164,7 @@ function ReceivedRow({
           </Txt>
           <IssuerName pubkey={b.issuer} prefix="" className="text-[11.5px]" />
           <Txt tone="sub" className="text-[11px]">
-            {whenText(r.award.created_at, "もらいました")}
+            {whenText(r.award.created_at, t("もらいました"))}
           </Txt>
         </View>
       </RowPress>
@@ -171,13 +172,13 @@ function ReceivedRow({
         <>
           {shown ? (
             <>
-              <SmallButton icon="arrow-up" label={`${b.name} を上へ`} disabled={busy || index <= 0} onPress={() => onMove(-1)} />
-              <SmallButton icon="arrow-up" flip label={`${b.name} を下へ`} disabled={busy || index >= count - 1} onPress={() => onMove(1)} />
+              <SmallButton icon="arrow-up" label={t("{name} を上へ", { name: b.name })} disabled={busy || index <= 0} onPress={() => onMove(-1)} />
+              <SmallButton icon="arrow-up" flip label={t("{name} を下へ", { name: b.name })} disabled={busy || index >= count - 1} onPress={() => onMove(1)} />
             </>
           ) : (
-            <SmallButton icon={hidden ? "eye" : "eye-off"} label={hidden ? `${b.name} を一覧に戻す` : `${b.name} を一覧から隠す`} disabled={busy} onPress={onHide} />
+            <SmallButton icon={hidden ? "eye" : "eye-off"} label={hidden ? t("{name} を一覧に戻す", { name: b.name }) : t("{name} を一覧から隠す", { name: b.name })} disabled={busy} onPress={onHide} />
           )}
-          <Button size="sm" variant={shown ? "selected" : "accent"} label={shown ? "外す" : "飾る"} accessibilityLabel={shown ? `${b.name} を外す` : `${b.name} を飾る`} disabled={busy} onPress={onToggle} />
+          <Button size="sm" variant={shown ? "selected" : "accent"} label={shown ? t("外す") : t("飾る")} accessibilityLabel={shown ? t("{name} を外す", { name: b.name }) : t("{name} を飾る", { name: b.name })} disabled={busy} onPress={onToggle} />
         </>
       ) : null}
     </View>
@@ -218,14 +219,14 @@ function ReceivedTab({ me, canSign }: { me: string; canSign: boolean }) {
     }
   };
   const toggle = (r: Received, on: boolean) => {
-    if (on && shown.length >= MAX_SHOWN_BADGES) return toast(`プロフィールに飾れるのは ${MAX_SHOWN_BADGES} 個までです`, "error");
+    if (on && shown.length >= MAX_SHOWN_BADGES) return toast(t("プロフィールに飾れるのは {n} 個までです", { n: MAX_SHOWN_BADGES }), "error");
     feedback.pop(on);
-    void run(() => setBadgeShown(r.badge.coord, r.award.id, on), on ? `「${r.badge.name}」をプロフィールに飾りました` : `「${r.badge.name}」を外しました`);
+    void run(() => setBadgeShown(r.badge.coord, r.award.id, on), on ? t("「{name}」をプロフィールに飾りました", { name: r.badge.name }) : t("「{name}」を外しました", { name: r.badge.name }));
   };
 
   if (received.loading) return <SkeletonRows count={3} />;
   if (received.list.length === 0)
-    return <EmptyState title="まだバッジをもらっていません" body="イベントやお店、友だちからバッジ（NIP-58）を贈られると、ここに届きます。プロフィールに飾るかは自分で決められます" />;
+    return <EmptyState title={t("まだバッジをもらっていません")} body={t("イベントやお店、友だちからバッジ（NIP-58）を贈られると、ここに届きます。プロフィールに飾るかは自分で決められます")} />;
 
   const row = (r: Received, index: number, isShown: boolean) => (
     <ReceivedRow
@@ -242,18 +243,18 @@ function ReceivedTab({ me, canSign }: { me: string; canSign: boolean }) {
       onHide={() => {
         const h = !hidden.includes(r.badge.coord);
         setBadgeHidden(me, r.badge.coord, h);
-        toast(h ? `「${r.badge.name}」を一覧から隠しました（この端末だけ）` : `「${r.badge.name}」を一覧に戻しました`);
+        toast(h ? t("「{name}」を一覧から隠しました（この端末だけ）", { name: r.badge.name }) : t("「{name}」を一覧に戻しました", { name: r.badge.name }));
       }}
     />
   );
 
   return (
     <>
-      <Section title={`飾っている（${showing.length}）`} note="プロフィールにこの順で並びます。飾るかどうかは、もらった人が決めます（NIP-58）" />
+      <Section title={t("飾っている（{n}）", { n: showing.length })} note={t("プロフィールにこの順で並びます。飾るかどうかは、もらった人が決めます（NIP-58）")} />
       {showing.length === 0 ? (
         <View className="items-center rounded-[16px] border-line py-[14px]" style={{ borderWidth: 1.5, borderStyle: "dashed" }}>
           <Txt tone="sub" className="text-[12.5px]">
-            下の「飾る」で選べます
+            {t("下の「飾る」で選べます")}
           </Txt>
         </View>
       ) : (
@@ -265,7 +266,7 @@ function ReceivedTab({ me, canSign }: { me: string; canSign: boolean }) {
           ))}
         </View>
       )}
-      <Section title={`もらったバッジ（${rest.length - hiddenCount}）`} note="新しい順。押すとバッジの中身" />
+      <Section title={t("もらったバッジ（{n}）", { n: rest.length - hiddenCount })} note={t("新しい順。押すとバッジの中身")} />
       {visibleRest.length > 0 ? (
         <View className="overflow-hidden rounded-[18px] border border-line bg-panel">
           {visibleRest.slice(0, limit).map((r, i) => (
@@ -276,14 +277,14 @@ function ReceivedTab({ me, canSign }: { me: string; canSign: boolean }) {
         </View>
       ) : (
         <Txt tone="sub" className="py-[6px] text-center text-[12.5px]">
-          ほかのバッジはありません
+          {t("ほかのバッジはありません")}
         </Txt>
       )}
-      {visibleRest.length > limit ? <Button label={`もっと見る（あと ${visibleRest.length - limit} 個）`} onPress={() => setLimit((n) => n + PAGE)} /> : null}
+      {visibleRest.length > limit ? <Button label={t("もっと見る（あと {n} 個）", { n: visibleRest.length - limit })} onPress={() => setLimit((n) => n + PAGE)} /> : null}
       {hiddenCount > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setShowHidden(!showHidden)} className="self-center py-[6px]">
           <Txt tone="accent" className="text-[12.5px] font-bold">
-            {showHidden ? "隠したバッジをしまう" : `隠したバッジ（${hiddenCount}）を見る`}
+            {showHidden ? t("隠したバッジをしまう") : t("隠したバッジ（{n}）を見る", { n: hiddenCount })}
           </Txt>
         </Pressable>
       ) : null}
@@ -300,7 +301,7 @@ function MyBadge({ badge, given, onChanged }: { badge: Badge; given: number; onC
       <View className="flex-row items-center gap-[12px]">
         <RowPress
           accessibilityRole="button"
-          accessibilityLabel={`バッジ：${badge.name}`}
+          accessibilityLabel={t("バッジ：{name}", { name: badge.name })}
           onPress={() => router.push(badgeRoute(badge.coord))}
           radius={14}
           className="flex-1 flex-row items-center gap-[12px]"
@@ -316,7 +317,7 @@ function MyBadge({ badge, given, onChanged }: { badge: Badge; given: number; onC
               </Txt>
             ) : null}
             <Txt tone="sub" className="text-[11.5px]">
-              {given > 0 ? `${given} 人に贈りました` : "まだだれにも贈っていません"}
+              {given > 0 ? t("{n} 人に贈りました", { n: given }) : t("まだだれにも贈っていません")}
             </Txt>
           </View>
         </RowPress>
@@ -327,8 +328,8 @@ function MyBadge({ badge, given, onChanged }: { badge: Badge; given: number; onC
           size="sm"
           icon="award"
           variant={mode === "give" ? "selected" : "accent"}
-          label="贈る"
-          accessibilityLabel={`「${badge.name}」を贈る`}
+          label={t("贈る")}
+          accessibilityLabel={t("「{name}」を贈る", { name: badge.name })}
           onPress={() => setMode(mode === "give" ? null : "give")}
         />
         <Button
@@ -336,8 +337,8 @@ function MyBadge({ badge, given, onChanged }: { badge: Badge; given: number; onC
           size="sm"
           icon="edit"
           variant={mode === "edit" ? "selected" : "outline"}
-          label="直す"
-          accessibilityLabel={`「${badge.name}」を直す`}
+          label={t("直す")}
+          accessibilityLabel={t("「{name}」を直す", { name: badge.name })}
           onPress={() => setMode(mode === "edit" ? null : "edit")}
         />
       </View>
@@ -369,19 +370,19 @@ function MadeTab({ me, canSign }: { me: string; canSign: boolean }) {
   const mine = useMyBadgeDefs(me, nonce);
   const awarded = useAwardedTo(me, nonce);
   const [making, setMaking] = useState(false);
-  if (!canSign) return <EmptyState title="署名方式でログインすると使えます" body="バッジを作る・贈るには署名が要ります" />;
+  if (!canSign) return <EmptyState title={t("署名方式でログインすると使えます")} body={t("バッジを作る・贈るには署名が要ります")} />;
   return (
     <>
       <View className="flex-row items-start gap-[10px] rounded-[18px] bg-soft px-[14px] py-[12px]">
         <Icon name="award" size={18} color={BADGE_GOLD} />
         <Txt className="flex-1 text-[12.5px] leading-[19px]">
-          自分のバッジ（NIP-58）を作って、イベントに来てくれた人・お世話になった人に贈れます。もらった人はプロフィールに飾れます（ほかの Nostr のアプリでも見えます）
+          {t("自分のバッジ（NIP-58）を作って、イベントに来てくれた人・お世話になった人に贈れます。もらった人はプロフィールに飾れます（ほかの Nostr のアプリでも見えます）")}
         </Txt>
       </View>
       {mine.loading && mine.list.length === 0 ? (
         <SkeletonRows count={2} />
       ) : mine.list.length === 0 && !making ? (
-        <EmptyState title="まだバッジを作っていません" body="下の「バッジを作る」から作れます" />
+        <EmptyState title={t("まだバッジを作っていません")} body={t("下の「バッジを作る」から作れます")} />
       ) : (
         mine.list.map((b) => <MyBadge key={b.coord} badge={b} given={awarded.get(b.coord)?.size ?? 0} onChanged={() => setNonce((n) => n + 1)} />)
       )}
@@ -394,7 +395,7 @@ function MadeTab({ me, canSign }: { me: string; canSign: boolean }) {
           }}
         />
       ) : (
-        <Button variant="accent" icon="plus" label="バッジを作る" onPress={() => setMaking(true)} />
+        <Button variant="accent" icon="plus" label={t("バッジを作る")} onPress={() => setMaking(true)} />
       )}
     </>
   );
@@ -403,12 +404,12 @@ function MadeTab({ me, canSign }: { me: string; canSign: boolean }) {
 // ─── 贈った ───
 
 function GivenRow({ g, badge, onRevoke }: { g: GivenAward; badge: Badge | undefined; onRevoke: () => void }) {
-  const name = badge?.name ?? "（読み込めないバッジ）";
+  const name = badge?.name ?? t("（読み込めないバッジ）");
   return (
     <View className="flex-row items-center gap-[8px] px-[10px] py-[10px]">
       <RowPress
         accessibilityRole="button"
-        accessibilityLabel={`バッジ：${name}（${g.recipients.length} 人に贈った）`}
+        accessibilityLabel={t("バッジ：{name}（{n} 人に贈った）", { name, n: g.recipients.length })}
         onPress={() => router.push(badgeRoute(g.coord))}
         radius={14}
         className="flex-1 flex-row items-center gap-[10px]"
@@ -425,10 +426,10 @@ function GivenRow({ g, badge, onRevoke }: { g: GivenAward; badge: Badge | undefi
               </View>
             ))}
           </View>
-          <PeopleLine people={g.recipients} suffix={`に贈りました · ${agoText(g.at)}`} />
+          <PeopleLine people={g.recipients} template={(who) => t("{who}に贈りました · {ago}", { who, ago: agoText(g.at) })} />
         </View>
       </RowPress>
-      <Button size="sm" label="取り消す" accessibilityLabel={`「${name}」の贈りもの（${g.recipients.length} 人）を取り消す`} onPress={onRevoke} />
+      <Button size="sm" label={tc("badge", "取り消す")} accessibilityLabel={t("「{name}」の贈りもの（{n} 人）を取り消す", { name, n: g.recipients.length })} onPress={onRevoke} />
     </View>
   );
 }
@@ -440,20 +441,21 @@ function GivenTab({ me, canSign }: { me: string; canSign: boolean }) {
   const byCoord = useMemo(() => new Map(defs.list.map((b) => [b.coord, b])), [defs.list]);
   const [limit, setLimit] = useState(PAGE);
   const revoke = (g: GivenAward) => {
-    const name = byCoord.get(g.coord)?.name ?? "バッジ";
+    const name = byCoord.get(g.coord)?.name ?? t("バッジ");
     Alert.alert(
-      `「${name}」の贈りものを取り消しますか？`,
-      `${g.recipients.length > 1 ? `一緒に贈った ${g.recipients.length} 人の分が、まとめて取り消されます。` : ""}取り消しの依頼（NIP-09）を送ります。リレーやほかのアプリによっては残ることがあります`,
+      t("「{name}」の贈りものを取り消しますか？", { name }),
+      (g.recipients.length > 1 ? t("一緒に贈った {n} 人の分が、まとめて取り消されます。", { n: g.recipients.length }) : "") +
+        t("取り消しの依頼（NIP-09）を送ります。リレーやほかのアプリによっては残ることがあります"),
       [
-        { text: "やめる", style: "cancel" },
+        { text: t("やめる"), style: "cancel" },
         {
-          text: "取り消す",
+          text: tc("badge", "取り消す"),
           style: "destructive",
           onPress: () =>
             void revokeAward(g.award)
               .then(() => {
                 feedback.sent();
-                toast("贈りものを取り消しました");
+                toast(t("贈りものを取り消しました"));
                 forgetBadgeAwards(g.coord, me);
                 setNonce((n) => n + 1);
               })
@@ -462,12 +464,12 @@ function GivenTab({ me, canSign }: { me: string; canSign: boolean }) {
       ],
     );
   };
-  if (!canSign) return <EmptyState title="署名方式でログインすると使えます" body="バッジを贈るには署名が要ります" />;
+  if (!canSign) return <EmptyState title={t("署名方式でログインすると使えます")} body={t("バッジを贈るには署名が要ります")} />;
   if (given.loading && given.list.length === 0) return <SkeletonRows count={3} />;
-  if (given.list.length === 0) return <EmptyState title="まだバッジを贈っていません" body="「作った」から、自分のバッジを贈れます" />;
+  if (given.list.length === 0) return <EmptyState title={t("まだバッジを贈っていません")} body={t("「作った」から、自分のバッジを贈れます")} />;
   return (
     <>
-      <Section title={`贈ったもの（${given.list.length}）`} note="新しい順。取り消すと、その贈りもので贈った人全員のバッジが消えます" />
+      <Section title={t("贈ったもの（{n}）", { n: given.list.length })} note={t("新しい順。取り消すと、その贈りもので贈った人全員のバッジが消えます")} />
       <View className="overflow-hidden rounded-[18px] border border-line bg-panel">
         {given.list.slice(0, limit).map((g, i) => (
           <View key={g.award.id} className={i > 0 ? "border-t border-line" : ""}>
@@ -475,7 +477,7 @@ function GivenTab({ me, canSign }: { me: string; canSign: boolean }) {
           </View>
         ))}
       </View>
-      {given.list.length > limit ? <Button label={`もっと見る（あと ${given.list.length - limit} 件）`} onPress={() => setLimit((n) => n + PAGE)} /> : null}
+      {given.list.length > limit ? <Button label={t("もっと見る（あと {n} 件）", { n: given.list.length - limit })} onPress={() => setLimit((n) => n + PAGE)} /> : null}
     </>
   );
 }
@@ -486,15 +488,15 @@ function DiscoverTab({ me }: { me: string }) {
   const follows = useFollows();
   const list = useMemo(() => [...follows], [follows]);
   const d = useBadgeDiscovery(me, list, list.length > 0);
-  if (list.length === 0) return <EmptyState title="まだだれもフォローしていません" body="フォローしている人が作ったバッジ・もらったバッジがここに並びます" />;
+  if (list.length === 0) return <EmptyState title={t("まだだれもフォローしていません")} body={t("フォローしている人が作ったバッジ・もらったバッジがここに並びます")} />;
   if (d.loading) return <SkeletonRows count={3} />;
   if (d.made.length === 0 && d.received.length === 0)
-    return <EmptyState title="バッジが見つかりません" body="フォローしている人が作ったバッジ・もらったバッジは、まだありません" />;
+    return <EmptyState title={t("バッジが見つかりません")} body={t("フォローしている人が作ったバッジ・もらったバッジは、まだありません")} />;
   return (
     <>
       {d.received.length > 0 ? (
         <>
-          <Section title="フォローの人がもらったバッジ" note="新しい順。作った人が贈ったものだけ" />
+          <Section title={t("フォローの人がもらったバッジ")} note={t("新しい順。作った人が贈ったものだけ")} />
           <View className="flex-row flex-wrap" style={{ gap: 12 }}>
             {d.received.map((x) => (
               <BadgeTile
@@ -502,8 +504,8 @@ function DiscoverTab({ me }: { me: string }) {
                 badge={x.badge}
                 size={64}
                 width={96}
-                extra={<PeopleLine people={x.people} suffix="" />}
-                label={`バッジ：${x.badge.name}（フォローの人 ${x.people.length} 人がもらった）`}
+                extra={<PeopleLine people={x.people} />}
+                label={t("バッジ：{name}（フォローの人 {n} 人がもらった）", { name: x.badge.name, n: x.people.length })}
               />
             ))}
           </View>
@@ -511,7 +513,7 @@ function DiscoverTab({ me }: { me: string }) {
       ) : null}
       {d.made.length > 0 ? (
         <>
-          <Section title="フォローの人が作ったバッジ" note="新しい順" />
+          <Section title={t("フォローの人が作ったバッジ")} note={t("新しい順")} />
           <View className="flex-row flex-wrap" style={{ gap: 12 }}>
             {d.made.map((b) => (
               <BadgeTile key={b.coord} badge={b} size={64} width={96} showIssuer />
@@ -530,8 +532,8 @@ export default function BadgesScreen() {
   const [tab, setTab] = useState<Tab>(() => (isTab(params.tab) ? params.tab : "received"));
   return (
     <ScreenFrame>
-      <Window title="バッジ" onClose={goBack}>
-        <FeedTabs<Tab> tabs={TABS} current={tab} onSelect={setTab} homeFeeds={false} />
+      <Window title={t("バッジ")} onClose={goBack}>
+        <FeedTabs<Tab> tabs={TABS.map((x) => ({ ...x, label: isEnglish() ? x.en : x.label }))} current={tab} onSelect={setTab} homeFeeds={false} />
         <ScrollView
           contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }}
           keyboardShouldPersistTaps="handled"

@@ -13,31 +13,31 @@ export const MAX_STROKES = 600;
 /** 1 本の線。color が null なら消しゴム（紙の色で塗る） */
 export type Stroke = { pts: number[]; color: string | null; width: number };
 
-/** 紙の色 */
+/** 紙の色（名前は出すときに t() で訳す） */
 export const PAPERS = [
-  { id: "washi", label: "和紙", color: "#fbf6ea" },
-  { id: "white", label: "白", color: "#ffffff" },
-  { id: "night", label: "夜", color: "#25212f" },
+  { id: "washi", label: "和紙", color: "#fbf6ea" }, // i18n-ignore
+  { id: "white", label: "白", color: "#ffffff" }, // i18n-ignore
+  { id: "night", label: "夜", color: "#25212f" }, // i18n-ignore
 ] as const;
 export type PaperId = (typeof PAPERS)[number]["id"];
 
 /** 筆の色（墨・白・朱・山吹・若竹・空・藤・桜） */
 export const INKS = [
-  { label: "墨", color: "#2a2723" },
-  { label: "白", color: "#ffffff" },
-  { label: "朱", color: "#e0452f" },
-  { label: "山吹", color: "#f2b62c" },
-  { label: "若竹", color: "#3fa45b" },
-  { label: "空", color: "#3a8ee6" },
-  { label: "藤", color: "#8c6bd6" },
-  { label: "桜", color: "#f49ab9" },
+  { label: "墨", color: "#2a2723" }, // i18n-ignore
+  { label: "白", color: "#ffffff" }, // i18n-ignore
+  { label: "朱", color: "#e0452f" }, // i18n-ignore
+  { label: "山吹", color: "#f2b62c" }, // i18n-ignore
+  { label: "若竹", color: "#3fa45b" }, // i18n-ignore
+  { label: "空", color: "#3a8ee6" }, // i18n-ignore
+  { label: "藤", color: "#8c6bd6" }, // i18n-ignore
+  { label: "桜", color: "#f49ab9" }, // i18n-ignore
 ] as const;
 
 /** 筆の太さ（紙の上の太さ） */
 export const WIDTHS = [
-  { label: "細い", width: 6 },
-  { label: "ふつう", width: 14 },
-  { label: "太い", width: 30 },
+  { label: "細い", width: 6 }, // i18n-ignore
+  { label: "ふつう", width: 14 }, // i18n-ignore
+  { label: "太い", width: 30 }, // i18n-ignore
 ] as const;
 
 const r = (n: number) => Math.round(n * 10) / 10;

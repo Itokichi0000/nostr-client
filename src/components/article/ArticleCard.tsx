@@ -14,6 +14,7 @@ import { articleExcerpt } from "@/lib/markdown";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { useNow } from "@/lib/clock";
 import { parseArticle } from "@/nostr/articles";
+import { t } from "@/i18n";
 
 function Author({ pubkey, at }: { pubkey: string; at: number }) {
   const profile = useProfileValue(pubkey);
@@ -35,14 +36,14 @@ function Author({ pubkey, at }: { pubkey: string; at: number }) {
 export const ArticleCard = memo(function ArticleCard({ event, showAuthor = true, compact = false }: { event: NDKEvent; showAuthor?: boolean; compact?: boolean }) {
   const a = parseArticle(event);
   if (!a) return null;
-  const title = a.title || "（題なし）";
+  const title = a.title || t("（題なし）");
   const summary = a.summary || articleExcerpt(event.content, 120);
   const open = () => router.push(`/article/${a.naddr}`);
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${a.draft ? "記事の下書き" : "記事"}：${title}`}
-      accessibilityHint="押すと記事を読みます"
+      accessibilityLabel={t("{kind}：{title}", { kind: a.draft ? t("記事の下書き") : t("記事"), title })}
+      accessibilityHint={t("押すと記事を読みます")}
       onPress={open}
       className="overflow-hidden rounded-[16px] border border-line bg-panel"
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
@@ -52,7 +53,7 @@ export const ArticleCard = memo(function ArticleCard({ event, showAuthor = true,
         <View className="flex-row items-center gap-[6px]">
           <Icon name="article" size={13} tone="accent" />
           <Txt tone="accent" className="text-[11.5px] font-bold">
-            {a.draft ? "記事の下書き" : "記事"}
+            {a.draft ? t("記事の下書き") : t("記事")}
           </Txt>
           {a.hashtags.slice(0, 3).map((t) => (
             <Txt key={t} tone="sub" className="text-[11.5px]" numberOfLines={1}>

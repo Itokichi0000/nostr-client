@@ -185,6 +185,7 @@ async function main() {
   };
   const wide = process.argv.includes("--wide");
   const ctx = await browser.newContext({
+    locale: "ja-JP",
     viewport: wide ? { width: 1400, height: 900 } : { width: 390, height: 844 },
     // --hour=12 のように、ブラウザの時刻を決める（空の朝・昼・夕方・夜）
     ...(process.argv.includes("--night") ? { timezoneId: zoneAt(23) } : {}),

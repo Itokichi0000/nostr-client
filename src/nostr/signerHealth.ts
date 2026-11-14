@@ -11,9 +11,11 @@ import { create } from "zustand";
 import { useAccount } from "./account";
 import { ndk } from "./ndk";
 import { sessionStorage } from "./sessionStorage";
+import { t } from "@/i18n";
 
-/** 署名できるログインのしかた（画面の説明に使う） */
+/** 署名できるログインのしかた（画面の説明に使う。読み込みのときに決まる文なので、使うところで t(SIGNING_LOGINS) として訳す） */
 export const SIGNING_LOGINS =
+  // i18n-ignore
   Platform.OS === "web" ? "ブラウザ拡張・秘密鍵・リモート署名（Clave など）" : "秘密鍵（Face ID で保存）かリモート署名（Clave など）";
 
 export type SignerHealth =
@@ -25,7 +27,7 @@ export type SignerHealth =
   | { state: "lost"; kind: string; error?: string; retrying: boolean };
 
 const kindLabel = (type: string) =>
-  type === "nip46" ? "リモート署名（Clave など）" : type === "sats-os-biometric" ? "アプリ内保存（Face ID）" : type === "nip07" ? "ブラウザ拡張" : type;
+  type === "nip46" ? t("リモート署名（Clave など）") : type === "sats-os-biometric" ? t("アプリ内保存（Face ID）") : type === "nip07" ? t("ブラウザ拡張") : type;
 
 const useRecovery = create<{ tried: Record<string, string | null>; retrying: string | null; nonce: number }>()(() => ({
   tried: {},
@@ -79,7 +81,7 @@ export function useSignerHealth(): SignerHealth {
       let error: string | null = null;
       try {
         const restored = await ndkSignerFromPayload(payload, ndk);
-        if (!restored) throw new Error("保存した記録を読めませんでした");
+        if (!restored) throw new Error(t("保存した記録を読めませんでした"));
         await login(restored, true);
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);

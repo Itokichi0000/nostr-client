@@ -14,6 +14,7 @@ import { stopIfSecret } from "@/lib/secretGuard";
 import { pickMedia, uploadMedia, type UploadedMedia } from "@/lib/upload";
 import { createBadge, updateBadge, type Badge, type BadgeArtInput } from "@/nostr/badges";
 import { BadgeArt } from "./BadgeArt";
+import { t } from "@/i18n";
 
 const sizeOf = (m: UploadedMedia) => (m.width && m.height ? `${m.width}x${m.height}` : undefined);
 
@@ -31,7 +32,7 @@ export function BadgeForm({ initial, onDone, onCancel }: { initial?: Badge; onDo
     try {
       const img = (await pickMedia({ crop: [1, 1] })).find((m) => m.mime.startsWith("image/"));
       if (!img) return;
-      setBusy("絵を置いています…");
+      setBusy(t("絵を置いています…"));
       const big = await uploadMedia(img, server, { aspect: 1, maxWidth: 1024 });
       // 小さな絵（一覧で使う）。Web 版は 256 四方に縮めて別に置く。iPhone・Android は同じ絵（縮める道具がないため）
       const small = Platform.OS === "web" ? await uploadMedia(img, server, { aspect: 1, maxWidth: 256 }).catch(() => big) : big;
@@ -45,11 +46,11 @@ export function BadgeForm({ initial, onDone, onCancel }: { initial?: Badge; onDo
 
   const save = async () => {
     if (stopIfSecret(name, description)) return;
-    setBusy(editing ? "直しています…" : "作っています…");
+    setBusy(editing ? t("直しています…") : t("作っています…"));
     try {
       const badge = initial ? await updateBadge(initial.coord, name, description, art) : await createBadge(name, description, art);
       feedback.sent();
-      toast(editing ? "バッジを直しました" : "バッジを作りました");
+      toast(editing ? t("バッジを直しました") : t("バッジを作りました"));
       onDone(badge);
     } catch (e) {
       feedback.error();
@@ -62,42 +63,42 @@ export function BadgeForm({ initial, onDone, onCancel }: { initial?: Badge; onDo
   return (
     <View className="gap-[10px] rounded-[18px] border border-line bg-panel p-[14px]">
       <Txt round className="text-[15px]">
-        {editing ? "バッジを直す" : "新しいバッジ"}
+        {editing ? t("バッジを直す") : t("新しいバッジ")}
       </Txt>
       <View className="flex-row items-center gap-[12px]">
-        <Pressable accessibilityRole="button" accessibilityLabel="バッジの絵を選ぶ" onPress={pick} disabled={!!busy} className="items-center justify-center">
+        <Pressable accessibilityRole="button" accessibilityLabel={t("バッジの絵を選ぶ")} onPress={pick} disabled={!!busy} className="items-center justify-center">
           <BadgeArt badge={preview} size={72} />
           <View className="absolute bottom-[-4px] right-[-4px] h-[26px] w-[26px] items-center justify-center rounded-full bg-accent">
             <Icon name="image-plus" size={13} tone="panel" />
           </View>
         </Pressable>
         <View className="flex-1 gap-[6px]">
-          <TextField value={name} onChangeText={setName} placeholder="名前（例：のろし会 参加）" accessibilityLabel="バッジの名前" maxLength={60} />
+          <TextField value={name} onChangeText={setName} placeholder={t("名前（例：のろし会 参加）")} accessibilityLabel={t("バッジの名前")} maxLength={60} />
           <Txt tone="sub" className="text-[11.5px]">
-            {editing ? "絵を押すと選び直せます（選ばなければ前の絵のまま）" : "絵は正方形に切り取ります（なくてもかまいません）"}
+            {editing ? t("絵を押すと選び直せます（選ばなければ前の絵のまま）") : t("絵は正方形に切り取ります（なくてもかまいません）")}
           </Txt>
         </View>
       </View>
       <TextField
         value={description}
         onChangeText={setDescription}
-        placeholder="説明（なくてもよい）"
-        accessibilityLabel="バッジの説明"
+        placeholder={t("説明（なくてもよい）")}
+        accessibilityLabel={t("バッジの説明")}
         maxLength={500}
         multiline
         className="min-h-[64px]"
       />
       {editing ? (
         <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-          直すと、もう贈った人・飾っている人のところでも新しい名前と絵に変わります（贈りものはそのまま）
+          {t("直すと、もう贈った人・飾っている人のところでも新しい名前と絵に変わります（贈りものはそのまま）")}
         </Txt>
       ) : null}
       <View className="flex-row justify-end gap-[8px]">
-        <Button label="やめる" onPress={onCancel} disabled={!!busy} />
+        <Button label={t("やめる")} onPress={onCancel} disabled={!!busy} />
         <Button
           variant="primary"
           icon={editing ? "check" : "award"}
-          label={busy ?? (editing ? "この内容で直す" : "作る")}
+          label={busy ?? (editing ? t("この内容で直す") : t("作る"))}
           disabled={!!busy}
           onPress={() => void save()}
         />

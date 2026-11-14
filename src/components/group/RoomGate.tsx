@@ -10,6 +10,7 @@ import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
 import { approveGroupRelay, groupHost, isKnownGroupRelay, useMyGroups, useWatchMyGroups, type GroupRef } from "@/nostr/groups29";
+import { t } from "@/i18n";
 
 /** 画面の引数（id・relay・name）から部屋を読む */
 export function useRoomParam(): GroupRef | null {
@@ -31,24 +32,24 @@ export function RoomGate({ room, children }: { room: GroupRef | null; children: 
   if (!room)
     return (
       <ScreenFrame>
-        <Window title="部屋を開けません" onClose={goBack}>
-          <Txt className="p-[16px]">部屋の ID またはリレーが指定されていません。</Txt>
+        <Window title={t("部屋を開けません")} onClose={goBack}>
+          <Txt className="p-[16px]">{t("部屋の ID またはリレーが指定されていません。")}</Txt>
         </Window>
       </ScreenFrame>
     );
   if (!isKnownGroupRelay(room.relay, mine)) {
     return (
       <ScreenFrame>
-        <Window title="知らないリレーの部屋" onClose={goBack}>
+        <Window title={t("知らないリレーの部屋")} onClose={goBack}>
           <View className="gap-[12px] p-[16px]">
             <Txt className="text-[15px] leading-[23px]">
-              この部屋は {groupHost(room.relay)} にあります。開くと、このリレーにつなぎ、求められればあなたの公開鍵で認証します（リレーに、あなたの公開鍵と IP アドレスがわかります）。
+              {t("この部屋は {host} にあります。開くと、このリレーにつなぎ、求められればあなたの公開鍵で認証します（リレーに、あなたの公開鍵と IP アドレスがわかります）。", { host: groupHost(room.relay) })}
             </Txt>
             <View className="flex-row gap-[8px]">
-              <Button label="やめる" onPress={goBack} />
+              <Button label={t("やめる")} onPress={goBack} />
               <Button
                 variant="primary"
-                label="つないで開く"
+                label={t("つないで開く")}
                 onPress={() => {
                   approveGroupRelay(room.relay);
                   setApproved((n) => n + 1);

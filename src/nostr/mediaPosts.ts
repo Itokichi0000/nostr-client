@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import { cleanBlurhash, type Block, type ImageMeta } from "@/lib/content";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import type { UploadedMedia } from "@/lib/upload";
+import { t } from "@/i18n";
 
 /** 写真の投稿（NIP-68） */
 export const PICTURE_KIND = 20;
@@ -90,7 +91,7 @@ export function pictureTags(images: UploadedMedia[], description: string): strin
   for (const mime of new Set(images.map((m) => m.mime))) tags.push(["m", mime]);
   for (const m of images) tags.push(["x", m.sha256]);
   const head = description.trim().replace(/\s+/g, " ").slice(0, 80);
-  tags.push(["alt", head ? `写真の投稿：${head}` : "写真の投稿"]);
+  tags.push(["alt", head ? t("写真の投稿：{text}", { text: head }) : t("写真の投稿")]);
   return tags;
 }
 

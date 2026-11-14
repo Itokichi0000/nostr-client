@@ -7,6 +7,7 @@ import { changeFollow } from "../followAction";
 import type { SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { openAddToListMenu } from "./addToListMenu";
+import { t, tc } from "@/i18n";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -15,7 +16,7 @@ function applyFollow(pubkey: string, name: string, follow: boolean) {
   feedback.pop(follow);
   changeFollow(myContacts(), pubkey, follow)
     .then((done) => {
-      if (done) toast(follow ? `${name} をフォローしました` : `${name} のフォローを外しました`);
+      if (done) toast(follow ? t("{name} をフォローしました", { name }) : t("{name} のフォローを外しました", { name }));
     })
     .catch((e: unknown) => {
       feedback.error();
@@ -29,17 +30,17 @@ export function authorMenuItems(pubkey: string, name: string): SheetItem[] {
   return [
     following
       ? {
-          label: `${name} のフォローを外す`,
+          label: t("{name} のフォローを外す", { name }),
           icon: "user-x",
           tone: "hot",
           // 押しまちがいで外さないように確かめる（プロフィールのフォローボタンと同じ）
           onPress: () =>
-            Alert.alert(`${name} のフォローを外しますか？`, undefined, [
-              { text: "やめる", style: "cancel" },
-              { text: "外す", style: "destructive", onPress: () => applyFollow(pubkey, name, false) },
+            Alert.alert(t("{name} のフォローを外しますか？", { name }), undefined, [
+              { text: t("やめる"), style: "cancel" },
+              { text: tc("unfollow", "外す"), style: "destructive", onPress: () => applyFollow(pubkey, name, false) },
             ]),
         }
-      : { label: `${name} をフォロー`, icon: "user-plus", tone: "accent", onPress: () => applyFollow(pubkey, name, true) },
-    { label: "リストに追加…", icon: "users", hint: "自分の人のリスト（NIP-51）に入れる・外す", onPress: () => openAddToListMenu(pubkey, name) },
+      : { label: t("{name} をフォロー", { name }), icon: "user-plus", tone: "accent", onPress: () => applyFollow(pubkey, name, true) },
+    { label: t("リストに追加…"), icon: "users", hint: t("自分の人のリスト（NIP-51）に入れる・外す"), onPress: () => openAddToListMenu(pubkey, name) },
   ];
 }

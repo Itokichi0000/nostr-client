@@ -19,6 +19,7 @@ import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { TAISO_DAYS, TAISO_OFFICIAL, useTaisoAwardees } from "@/nostr/taiso";
 import { explainReadonly } from "@/components/note/noteMenu";
+import { t } from "@/i18n";
 
 export default function TaisoAwardsScreen() {
   const me = useAccount((s) => s.pubkey);
@@ -27,9 +28,9 @@ export default function TaisoAwardsScreen() {
   const official = !!me && me === TAISO_OFFICIAL;
   return (
     <ScreenFrame>
-      <Window title="皆勤賞の人" onClose={goBack}>
+      <Window title={t("皆勤賞の人")} onClose={goBack}>
         {!TAISO_OFFICIAL || !official ? (
-          <EmptyState title="公式アカウントの画面です" body="皆勤賞を贈っている公式アカウントでログインすると、もらった人の一覧が出ます" />
+          <EmptyState title={t("公式アカウントの画面です")} body={t("皆勤賞を贈っている公式アカウントでログインすると、もらった人の一覧が出ます")} />
         ) : (
           <ListGuard>
             <FlashList
@@ -40,7 +41,7 @@ export default function TaisoAwardsScreen() {
                 <View className="flex-row items-center gap-[10px] border-b border-line px-[14px] py-[12px]">
                   <Image source={badgeArt} style={{ width: 48, height: 48 }} contentFit="contain" />
                   <Txt className="flex-1 text-[12.5px] leading-[18px]">
-                    朝に {TAISO_DAYS} 日続けて投稿し、ラジオたいそう皆勤賞をもらった人です（{list.length} 人）。⚡ から、おめでとうの Zap を送れます
+                    {t("朝に {days} 日続けて投稿し、ラジオたいそう皆勤賞をもらった人です（{n} 人）。⚡ から、おめでとうの Zap を送れます", { days: TAISO_DAYS, n: list.length })}
                   </Txt>
                 </View>
               }
@@ -49,7 +50,7 @@ export default function TaisoAwardsScreen() {
                   pubkey={item.pubkey}
                   sub={
                     <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-                      {relativeTime(item.at)}にもらいました
+                      {t("{ago}にもらいました", { ago: relativeTime(item.at) })}
                     </Txt>
                   }
                   right={
@@ -57,13 +58,13 @@ export default function TaisoAwardsScreen() {
                       size="sm"
                       icon="zap"
                       label="Zap"
-                      accessibilityLabel="おめでとうの Zap を送る"
+                      accessibilityLabel={t("おめでとうの Zap を送る")}
                       onPress={canSign ? () => router.push({ pathname: "/zap", params: { pubkey: item.pubkey } }) : explainReadonly}
                     />
                   }
                 />
               )}
-              ListEmptyComponent={loading ? <SkeletonRows count={4} /> : <EmptyState title="まだだれも皆勤賞をもらっていません" body="サーバーの見張り番（npm run taiso）が、続いた人に贈ります" />}
+              ListEmptyComponent={loading ? <SkeletonRows count={4} /> : <EmptyState title={t("まだだれも皆勤賞をもらっていません")} body={t("サーバーの見張り番（npm run taiso）が、続いた人に贈ります")} />}
             />
           </ListGuard>
         )}

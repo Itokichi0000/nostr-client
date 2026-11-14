@@ -8,8 +8,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icons/Icon";
 import { Squish } from "@/components/motion";
 import { Txt } from "@/components/Txt";
+import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
-import { GUIDE, type GuideStep } from "@/lib/help";
+import { guideText, type GuideStep } from "@/lib/help";
 import { finishOnboarding } from "@/lib/onboarding";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
@@ -40,7 +41,7 @@ function Dots({ count, at, onPick }: { count: number; at: number; onPick: (i: nu
         <Pressable
           key={i}
           accessibilityRole="tab"
-          accessibilityLabel={`${i + 1} 枚目`}
+          accessibilityLabel={t("{n} 枚目", { n: i + 1 })}
           accessibilityState={{ selected: i === at }}
           hitSlop={6}
           onPress={() => onPick(i)}
@@ -55,7 +56,7 @@ function Dots({ count, at, onPick }: { count: number; at: number; onPick: (i: nu
 export function OnboardingGuide() {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const steps = GUIDE.steps;
+  const steps = guideText().steps;
   const [at, setAt] = useState(0);
   const step = steps[at];
   const last = at === steps.length - 1;
@@ -74,9 +75,9 @@ export function OnboardingGuide() {
           {at + 1} / {steps.length}
         </Txt>
         {!last ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="使い方をとばす" hitSlop={10} onPress={done} className="px-[6px] py-[4px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("使い方をとばす")} hitSlop={10} onPress={done} className="px-[6px] py-[4px]">
             <Txt tone="sub" className="text-[14px] font-bold">
-              スキップ
+              {t("スキップ")}
             </Txt>
           </Pressable>
         ) : null}
@@ -101,19 +102,19 @@ export function OnboardingGuide() {
         <Dots count={steps.length} at={at} onPick={go} />
         <View className="flex-row gap-[10px]" style={{ maxWidth: 420, width: "100%", alignSelf: "center" }}>
           {at > 0 ? (
-            <Squish accessibilityRole="button" accessibilityLabel="前へ" onPress={() => go(at - 1)} className="h-[52px] w-[52px]" faceStyle={{ flex: 1, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1.5, borderColor: "#d8d2e0" }}>
+            <Squish accessibilityRole="button" accessibilityLabel={t("前へ")} onPress={() => go(at - 1)} className="h-[52px] w-[52px]" faceStyle={{ flex: 1, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1.5, borderColor: "#d8d2e0" }}>
               <Icon name="chevron-left" size={22} tone="fg" />
             </Squish>
           ) : null}
           <Squish
             accessibilityRole="button"
-            accessibilityLabel={last ? "はじめる" : "次へ"}
+            accessibilityLabel={last ? t("はじめる") : t("次へ")}
             onPress={last ? done : () => go(at + 1)}
             className="h-[52px] flex-1"
             faceStyle={{ flex: 1, borderRadius: 26, borderBottomLeftRadius: 8, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8, backgroundColor: step.color }}
           >
             <Txt className="text-[16px] font-bold" style={{ color: "#fff" }}>
-              {last ? "はじめる" : "次へ"}
+              {last ? t("はじめる") : t("次へ")}
             </Txt>
             <Icon name={last ? "flame" : "chevron-right"} size={18} color="#fff" />
           </Squish>

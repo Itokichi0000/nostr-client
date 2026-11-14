@@ -16,6 +16,7 @@ import { ndk } from "./ndk";
 import { addReminder, removeReminder, reminderFor } from "./reminders";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
+import { t } from "@/i18n";
 
 const JST = 9 * 3600;
 export const TOKYO = "Asia/Tokyo";
@@ -71,7 +72,7 @@ const OWN_TAGS = new Set(["d", "title", "name", "summary", "image", "location", 
 /** 予定のタグを作る（作る・書き直すで同じもの） */
 export function calendarTags(input: CalendarInput, d: string): { kind: NDKKind; tags: string[][] } {
   const title = input.title.trim().slice(0, MAX_EVENT_TITLE);
-  if (!title) throw new Error("予定の名前を入れてください");
+  if (!title) throw new Error(t("予定の名前を入れてください"));
   const tags: string[][] = [["d", d], ["title", title]];
   if (input.allDay) {
     const start = dayString(input.start);
@@ -79,13 +80,13 @@ export function calendarTags(input: CalendarInput, d: string): { kind: NDKKind; 
     // 終わりは、その日を含まない（NIP-52）。最後の日の次の日にする
     if (input.end) {
       const last = fromJst({ ...input.end, h: 0, min: 0 });
-      if (last < fromJst({ ...input.start, h: 0, min: 0 })) throw new Error("終わりの日は、始まりの日より後にしてください");
+      if (last < fromJst({ ...input.start, h: 0, min: 0 })) throw new Error(t("終わりの日は、始まりの日より後にしてください"));
       if (dayString(input.end) !== start) tags.push(["end", dayString(addDays(input.end, 1))]);
     }
   } else {
     const start = fromJst(input.start);
     const end = input.end ? fromJst(input.end) : undefined;
-    if (end !== undefined && end <= start) throw new Error("終わりの時刻は、始まりより後にしてください");
+    if (end !== undefined && end <= start) throw new Error(t("終わりの時刻は、始まりより後にしてください"));
     tags.push(["start", String(start)], ["start_tzid", TOKYO]);
     if (end !== undefined) tags.push(["end", String(end)], ["end_tzid", TOKYO]);
     // 日の番号（NIP-52 の D。日ごとに予定を探すクライアントのため。終わりの時刻は含まない・366 日まで）
@@ -98,7 +99,7 @@ export function calendarTags(input: CalendarInput, d: string): { kind: NDKKind; 
   const summary = input.description.trim().split("\n")[0]?.slice(0, 200);
   if (summary) tags.push(["summary", summary]);
   for (const t of input.hashtags.slice(0, 10)) tags.push(["t", t]);
-  tags.push(["alt", `イベントの予定：${title}`]);
+  tags.push(["alt", t("イベントの予定：{title}", { title })]);
   return { kind: input.allDay ? DATE_EVENT : TIME_EVENT, tags };
 }
 
@@ -112,8 +113,8 @@ function newD(): string {
  */
 export async function publishCalendar(input: CalendarInput, base?: NDKEvent | null): Promise<NDKEvent> {
   const me = ndk.signer?.pubkey;
-  if (!me) throw new Error("署名方式でログインすると使えます");
-  if (base && base.pubkey !== me) throw new Error("自分の予定だけ書き直せます");
+  if (!me) throw new Error(t("署名方式でログインすると使えます"));
+  if (base && base.pubkey !== me) throw new Error(t("自分の予定だけ書き直せます"));
   const d = base?.tagValue("d") ?? newD();
   const { kind, tags } = calendarTags(input, d);
   for (const t of base?.tags ?? []) if (!OWN_TAGS.has(t[0])) tags.push([...t]);
@@ -124,7 +125,7 @@ export async function publishCalendar(input: CalendarInput, base?: NDKEvent | nu
 }
 
 /** 自分の予定を取り消す（NIP-09。リレーによっては消えないこともある） */
-export const cancelCalendar = (event: NDKEvent) => cancelAddressable(event, "この予定は取り消しました");
+export const cancelCalendar = (event: NDKEvent) => cancelAddressable(event, t("この予定は取り消しました"));
 
 // ─── 出欠 ──────────────────────────────────────────────
 
@@ -276,7 +277,7 @@ export function syncEventReminder(event: NDKEvent, status: Rsvp | null, force = 
   if (!at || at <= Math.floor(Date.now() / 1000) + 30) return null;
   if (prev && prev !== event.id) removeReminder(prev);
   const info = parseCalendar(event)!;
-  addReminder(event, at, `📅 もうすぐ始まります：${info.title}${info.location ? `（${info.location}）` : ""}`);
+  addReminder(event, at, info.location ? t("📅 もうすぐ始まります：{title}（{place}）", { title: info.title, place: info.location }) : t("📅 もうすぐ始まります：{title}", { title: info.title }));
   map[coord] = event.id;
   writeMap(owner, map);
   return at;

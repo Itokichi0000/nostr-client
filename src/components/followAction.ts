@@ -4,6 +4,7 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { Alert } from "@/lib/alert";
 import { NoContactsError, setFollow } from "@/nostr/actions";
+import { t } from "@/i18n";
 
 /** フォローを変える。確かめて「やめる」を選んだら false */
 export async function changeFollow(contacts: NDKEvent | undefined, pubkey: string, follow: boolean): Promise<boolean> {
@@ -14,11 +15,11 @@ export async function changeFollow(contacts: NDKEvent | undefined, pubkey: strin
     if (!(e instanceof NoContactsError)) throw e;
     const ok = await new Promise<boolean>((resolve) =>
       Alert.alert(
-        "フォロー一覧を新しく作りますか？",
-        "このアカウントのフォロー一覧が、リレーに見つかりませんでした（まだ誰もフォローしていないアカウント）。新しく作ってフォローします。\nほかのアプリでフォローしている人がいるなら、「やめる」を押して通信を確かめてください。",
+        t("フォロー一覧を新しく作りますか？"),
+        t("このアカウントのフォロー一覧が、リレーに見つかりませんでした（まだ誰もフォローしていないアカウント）。新しく作ってフォローします。\nほかのアプリでフォローしている人がいるなら、「やめる」を押して通信を確かめてください。"),
         [
-          { text: "やめる", style: "cancel", onPress: () => resolve(false) },
-          { text: "作ってフォロー", onPress: () => resolve(true) },
+          { text: t("やめる"), style: "cancel", onPress: () => resolve(false) },
+          { text: t("作ってフォロー"), onPress: () => resolve(true) },
         ],
       ),
     );

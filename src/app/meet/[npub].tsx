@@ -20,6 +20,7 @@ import { goBack } from "@/lib/nav";
 import { rememberMeeting, useMetAt } from "@/lib/meetings";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { AccentScope } from "@/theme/ThemeProvider";
+import { getLang, t } from "@/i18n";
 
 /**
  * 名刺の交換（satsosnostr://meet/<npub>）。相手の「名刺を交換」の QR（マイページの QR コード）をスマホのカメラで読むと開く。
@@ -41,12 +42,12 @@ export default function MeetScreen() {
   if (!pubkey || pubkey === me)
     return (
       <ScreenFrame>
-        <Window title="名刺の交換" onClose={goBack}>
+        <Window title={t("名刺の交換")} onClose={goBack}>
           <View className="items-center gap-[12px] p-[24px]">
             <Txt tone="sub" className="text-center text-[14px] leading-[22px]">
-              {pubkey ? "自分の名刺です。会った人に読んでもらいましょう" : "この名刺は読めませんでした"}
+              {pubkey ? t("自分の名刺です。会った人に読んでもらいましょう") : t("この名刺は読めませんでした")}
             </Txt>
-            <Button label="戻る" onPress={goBack} />
+            <Button label={t("戻る")} onPress={goBack} />
           </View>
         </Window>
       </ScreenFrame>
@@ -57,7 +58,7 @@ export default function MeetScreen() {
     if (following) {
       rememberMeeting(me, pubkey);
       feedback.sent();
-      toast("会った日を残しました（この端末だけ）");
+      toast(t("会った日を残しました（この端末だけ）"));
       return;
     }
     if (!canSign) return explainReadonly();
@@ -66,10 +67,10 @@ export default function MeetScreen() {
       feedback.pop(true);
       if (!(await changeFollow(contacts, pubkey, true))) return;
       rememberMeeting(me, pubkey);
-      toast(`${name} をフォローして、会った日を残しました`);
+      toast(t("{name} をフォローして、会った日を残しました", { name }));
     } catch (e) {
       feedback.error();
-      Alert.alert("フォローできませんでした", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("フォローできませんでした"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -77,7 +78,7 @@ export default function MeetScreen() {
 
   return (
     <ScreenFrame>
-      <Window title="名刺の交換" onClose={goBack}>
+      <Window title={t("名刺の交換")} onClose={goBack}>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 16, alignItems: "center" }}>
           <AccentScope accent={cardColorOf(profile)} style={{ width: "100%", alignItems: "center", gap: 14 }}>
             <View className="w-full items-center gap-[10px] rounded-[28px] border border-line bg-panel px-[18px] py-[22px]">
@@ -87,26 +88,26 @@ export default function MeetScreen() {
               </Txt>
               <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
                 {metAt
-                  ? `${new Date(metAt * 1000).toLocaleDateString("ja-JP")} に名刺を交換しています`
+                  ? t("{date} に名刺を交換しています", { date: new Date(metAt * 1000).toLocaleDateString(getLang() === "en" ? "en-US" : "ja-JP") })
                   : following
-                    ? "フォローしています。会った日を残しておけます（この端末だけ）"
-                    : "名刺を受け取りました。フォローすると、会った日もプロフィールに残ります（この端末だけ）"}
+                    ? t("フォローしています。会った日を残しておけます（この端末だけ）")
+                    : t("名刺を受け取りました。フォローすると、会った日もプロフィールに残ります（この端末だけ）")}
               </Txt>
             </View>
             {metAt ? null : (
               <Button
                 variant="primary"
                 icon={following ? "check" : "user-plus"}
-                label={following ? "会った日を残す" : "フォローして、会った日を残す"}
+                label={following ? t("会った日を残す") : t("フォローして、会った日を残す")}
                 onPress={() => void exchange()}
                 disabled={busy}
               />
             )}
           </AccentScope>
           {/* 会った人の御朱印がたまる（app/goshuin.tsx） */}
-          {metAt ? <Button icon="pencil" label="御朱印帳を見る" onPress={() => router.push("/goshuin")} /> : null}
-          <Button icon="user" label={`${name} のプロフィールを見る`} onPress={() => router.replace(`/user/${pubkey}`)} />
-          <Button icon="qr" label="自分の名刺も見せる" onPress={() => me && router.push({ pathname: "/qr/[pubkey]", params: { pubkey: me, mode: "meet" } })} />
+          {metAt ? <Button icon="pencil" label={t("御朱印帳を見る")} onPress={() => router.push("/goshuin")} /> : null}
+          <Button icon="user" label={t("{name} のプロフィールを見る", { name })} onPress={() => router.replace(`/user/${pubkey}`)} />
+          <Button icon="qr" label={t("自分の名刺も見せる")} onPress={() => me && router.push({ pathname: "/qr/[pubkey]", params: { pubkey: me, mode: "meet" } })} />
         </ScrollView>
       </Window>
     </ScreenFrame>

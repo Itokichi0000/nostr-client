@@ -6,10 +6,15 @@ export const PROFILE_LAYOUT_KEY = "noroshi_layout";
 
 export type ProfileLayoutId = "card" | "wide" | "poster" | "simple";
 
+// 名前と説明は出すところで t(name)・t(desc) する（辞書 en/lib.ts に訳あり）
 export const PROFILE_LAYOUTS: { id: ProfileLayoutId; name: string; desc: string }[] = [
+  // i18n-ignore
   { id: "card", name: "名刺", desc: "バナーの上に、名刺を浮かべる" },
+  // i18n-ignore
   { id: "wide", name: "ひろびろ", desc: "バナーを幅いっぱいに。アイコンは左に重ねる" },
+  // i18n-ignore
   { id: "poster", name: "ポスター", desc: "バナーを大きな写真にして、名前を重ねる" },
+  // i18n-ignore
   { id: "simple", name: "すっきり", desc: "角の丸いバナーの下に、アイコンと数を横に並べる" },
 ];
 

@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 
 import { toast } from "@/components/overlay/Toast";
+import { getLang, t } from "@/i18n";
 
 /** 裏から戻ったときに確かめるのは、前に確かめてからこれだけたったとき */
 const RECHECK_MS = 30 * 60_000;
@@ -32,8 +33,8 @@ export async function checkForAppUpdate(): Promise<"none" | "fetched" | "unavail
 export function appUpdateLabel(): string {
   if (!Updates.isEnabled) return "—";
   const when = Updates.createdAt;
-  if (Updates.isEmbeddedLaunch || !when) return `ビルドのまま${Updates.channel ? `（${Updates.channel}）` : ""}`;
-  return `${when.toLocaleString("ja-JP")} の更新（${Updates.updateId?.slice(0, 8) ?? "?"}）`;
+  if (Updates.isEmbeddedLaunch || !when) return Updates.channel ? t("ビルドのまま（{channel}）", { channel: Updates.channel }) : t("ビルドのまま");
+  return t("{when} の更新（{id}）", { when: when.toLocaleString(getLang() === "en" ? "en-US" : "ja-JP"), id: Updates.updateId?.slice(0, 8) ?? "?" });
 }
 
 /** 根元（_layout.tsx）に 1 つ置く。取り終えたら知らせを出す */
@@ -42,8 +43,8 @@ export function AppUpdates() {
 
   useEffect(() => {
     if (!isUpdatePending || !usable()) return;
-    toast("新しい版を読み込みました。次に開いたときに切り替わります", "ok", {
-      action: { label: "いま切り替える", onPress: () => void Updates.reloadAsync().catch(() => {}) },
+    toast(t("新しい版を読み込みました。次に開いたときに切り替わります"), "ok", {
+      action: { label: t("いま切り替える"), onPress: () => void Updates.reloadAsync().catch(() => {}) },
       ms: 10_000,
     });
   }, [isUpdatePending]);

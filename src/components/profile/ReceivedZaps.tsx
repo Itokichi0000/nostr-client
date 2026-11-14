@@ -16,10 +16,11 @@ import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useReceivedZaps, type ReceivedZap } from "@/nostr/receivedZaps";
 import { useListScrollTop } from "@/hooks/useListScrollTop";
+import { t } from "@/i18n";
 
 function ZapRow({ zap }: { zap: ReceivedZap }) {
   const profile = useProfileValue(zap.anon ? undefined : zap.sender);
-  const name = zap.anon ? "名前を出さない Zap" : displayName(profile, zap.sender);
+  const name = zap.anon ? t("名前を出さない Zap") : displayName(profile, zap.sender);
   const open = () => {
     if (zap.eventId) router.push(`/thread/${zap.eventId}`);
     else if (!zap.anon) router.push(`/user/${zap.sender}`);
@@ -27,7 +28,7 @@ function ZapRow({ zap }: { zap: ReceivedZap }) {
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={`${name} から ${formatNumber(zap.sats)} sats${zap.comment ? `。${zap.comment}` : ""}`}
+      accessibilityLabel={t("{name} から {sats} sats", { name, sats: formatNumber(zap.sats) }) + (zap.comment ? t("。{comment}", { comment: zap.comment }) : "")}
       onPress={open}
       className="flex-row gap-[10px] border-b border-line px-[14px] py-[11px]"
     >
@@ -54,7 +55,7 @@ function ZapRow({ zap }: { zap: ReceivedZap }) {
         ) : null}
         {zap.eventId ? (
           <Txt tone="sub" className="text-[11.5px]">
-            投稿への Zap
+            {t("投稿への Zap")}
           </Txt>
         ) : null}
       </View>
@@ -92,11 +93,11 @@ export function ReceivedZaps({ pubkey, header }: { pubkey: string; header: React
                 <View className="gap-[2px] border-b border-line px-[14px] py-[9px]">
                   <View className="flex-row items-center gap-[6px]">
                     <Icon name="zap-filled" size={15} tone="accent" />
-                    <Txt className="shrink text-[13px] font-bold">{`もらった Zap ${formatNumber(shown.length)} 件 · ${formatNumber(total)} sats`}</Txt>
+                    <Txt className="shrink text-[13px] font-bold">{t("もらった Zap {n} 件 · {sats} sats", { n: formatNumber(shown.length), sats: formatNumber(total) })}</Txt>
                   </View>
                   {checked ? (
                     <Txt tone="sub" className="text-[11px]">
-                      受け取りのサーバーが知らせた Zap だけを出しています
+                      {t("受け取りのサーバーが知らせた Zap だけを出しています")}
                     </Txt>
                   ) : null}
                 </View>
@@ -108,7 +109,7 @@ export function ReceivedZaps({ pubkey, header }: { pubkey: string; header: React
             <View className="p-[14px]">
               {eose ? (
                 <Txt tone="sub" className="text-[12px]">
-                  もらった Zap はまだありません
+                  {t("もらった Zap はまだありません")}
                 </Txt>
               ) : (
                 <Loading />

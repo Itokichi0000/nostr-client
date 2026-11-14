@@ -49,6 +49,7 @@ import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 import { isQuiet, mentionsMe, readExtras } from "./extras";
 import { isDmRequest, useDmRequestCheck } from "../shield";
+import { isEnglish, t } from "@/i18n";
 
 type DmState = {
   owner: string | null;
@@ -126,10 +127,10 @@ export function noteGroupIcon(owner: string, key: string, icon: string, at: numb
 /** 新しいグループを作る（まだメッセージのない会話）。会話の鍵を返す */
 export function createGroup(members: string[], subject?: string): string {
   const owner = useDmStore.getState().owner;
-  if (!owner) throw new Error("署名方式でログインすると使えます");
+  if (!owner) throw new Error(t("署名方式でログインすると使えます"));
   const others = [...new Set(members.filter((m) => m !== owner))].sort();
-  if (others.length < 2) throw new Error("グループには 2 人以上を選んでください");
-  if (others.length > MAX_GROUP) throw new Error(`グループは ${MAX_GROUP} 人までです`);
+  if (others.length < 2) throw new Error(t("グループには 2 人以上を選んでください"));
+  if (others.length > MAX_GROUP) throw new Error(t("グループは {n} 人までです", { n: MAX_GROUP }));
   const key = groupKey(owner, others);
   noteGroup(owner, key, others, subject?.trim() || undefined, Math.floor(Date.now() / 1000));
   return key;
@@ -413,7 +414,7 @@ class ForgedEnvelopeError extends Error {}
 
 async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | null> {
   const signer = ndk.signer;
-  if (!signer) throw new NoSignerError("署名者がまだありません");
+  if (!signer) throw new NoSignerError("署名者がまだありません") /* i18n-ignore（画面に出さない） */;
   if (event.kind === NDKKind.GiftWrap) {
     // 封筒の署名は、開く前に確かめる（購読では NDK に確かめさせない。処理済みの封筒まで開くたびに全部確かめていたため。
     // 差出人の確かめは中の封（seal）の署名で、giftUnwrap が行う）。偽物は「処理済み」にしない（同じ id の本物を読み飛ばさない）
@@ -446,7 +447,7 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       return null;
     }
     if (!DM_KINDS.has(kind)) {
-      if (LATER_KINDS.has(kind)) throw new SkipForNowError("あとの版で出す中身");
+      if (LATER_KINDS.has(kind)) throw new SkipForNowError("あとの版で出す中身") /* i18n-ignore（画面に出さない） */;
       return null;
     }
     const sender = rumor.pubkey;
@@ -1253,7 +1254,7 @@ function newestList(pubkey: string, kind: number): Promise<NDKEvent | null> {
           const answered = subs.reduce((n, sub) => n + sub.eosesSeen.size, 0);
           const asked = subs.reduce((n, sub) => n + (sub.relayFilters?.size ?? 0), 0);
           if (answered >= 2 || (asked > 0 && answered * 2 >= asked)) return settle();
-          finish(() => reject(new InboxLookupError("相手の DM 用リレーを調べられませんでした")));
+          finish(() => reject(new InboxLookupError(t("相手の DM 用リレーを調べられませんでした"))));
         }),
       LOOKUP_MS,
     );
@@ -1408,7 +1409,7 @@ const SEND_TIMEOUT_MS = 20_000;
 async function assertNip44(signer: NDKSigner) {
   const schemes: string[] = await (signer.encryptionEnabled ? signer.encryptionEnabled("nip44" as never) : Promise.resolve([])).catch(() => []);
   if (!schemes.includes("nip44"))
-    throw new Error("この署名方式は NIP-44 の暗号化に対応していないので、DM を送れません（ブラウザ拡張なら、新しい版や Alby・nos2x を使ってください）");
+    throw new Error(t("この署名方式は NIP-44 の暗号化に対応していないので、DM を送れません（ブラウザ拡張なら、新しい版や Alby・nos2x を使ってください）"));
 }
 
 /** 相手の DM 用リレー。時間切れは 1 回だけやり直す（開いた直後で相手のリレーにまだつながっていないときなど） */
@@ -1458,9 +1459,9 @@ function sendSelfCopy(wrap: NDKEvent, owner: string, myRelays: Promise<string[]>
 
 const reasonText = (e: unknown) =>
   e instanceof SignerTimeoutError
-    ? "署名アプリが返事をしませんでした"
+    ? t("署名アプリが返事をしませんでした")
     : e instanceof InboxLookupError
-      ? LOOKUP_FAILED
+      ? t(LOOKUP_FAILED)
       : e instanceof Error
         ? e.message
         : String(e);
@@ -1481,7 +1482,7 @@ async function deliver(
   opts: { selfCopy?: boolean; wrapTags?: string[][] } = {},
 ): Promise<Map<string, string>> {
   const signer = ndk.signer;
-  if (!signer) throw new Error("署名方式でログインすると使えます");
+  if (!signer) throw new Error(t("署名方式でログインすると使えます"));
   // 書き手（owner）といまの署名者が同じときだけ封をする（アカウントを切り替えたあとに、前のアカウントの DM を別の鍵で封をしない）
   if ((await withSignerTimeout(signer.user())).pubkey !== owner || (rumor.pubkey && rumor.pubkey !== owner)) throw new AccountChangedError();
   await assertNip44(signer);
@@ -1554,18 +1555,18 @@ async function holdSendRelays(urls: string[]): Promise<() => void> {
 }
 
 /** 相手の DM 用リレーを調べられなかったときの文（送り直せるように、吹き出しに残す） */
-const LOOKUP_FAILED = "相手の DM 用リレーを調べられませんでした。通信を確かめて、もう一度送ってください";
+const LOOKUP_FAILED = "相手の DM 用リレーを調べられませんでした。通信を確かめて、もう一度送ってください"; // i18n-ignore（出すときに t() を通す）
 
 const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
 /** 届かなかったわけを、わかる言葉にする */
 function explainFailure(targets: string[], reasons: Map<string, string>): string {
   const all = [...reasons.values()].join(" ").toLowerCase();
-  const where = targets.slice(0, 3).map(hostOf).join("、") + (targets.length > 3 ? ` ほか ${targets.length - 3} 個` : "");
-  if (all.includes("auth")) return `相手の DM 用リレー（${where}）が認証を求めましたが、通りませんでした`;
+  const where = targets.slice(0, 3).map(hostOf).join(isEnglish() ? ", " : "、") + (targets.length > 3 ? t(" ほか {n} 個", { n: targets.length - 3 }) : "");
+  if (all.includes("auth")) return t("相手の DM 用リレー（{where}）が認証を求めましたが、通りませんでした", { where });
   if (all.includes("blocked") || all.includes("restricted") || all.includes("pay"))
-    return `相手の DM 用リレー（${where}）に受け取りを断られました`;
-  return `相手の DM 用リレー（${where}）に届きませんでした。通信を確かめて、もう一度送ってください`;
+    return t("相手の DM 用リレー（{where}）に受け取りを断られました", { where });
+  return t("相手の DM 用リレー（{where}）に届きませんでした。通信を確かめて、もう一度送ってください", { where });
 }
 
 /** その人が DM（と Marmot の招待）を受け取るリレー。調べられなければ InboxLookupError */
@@ -1596,7 +1597,7 @@ export async function publishWrapToInbox(wrap: NDKEvent, urls: string[]): Promis
 /** 親しい友達だけのけむり（stories.ts の buildPrivateStory で作った rumor）を、1 人ずつ封をして送る。届かなかった人とわけを返す */
 export async function sendPrivateStory(rumor: NDKEvent, recipients: string[]): Promise<Map<string, string>> {
   const owner = useDmStore.getState().owner;
-  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!owner || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   return deliver(rumor, owner, recipients, false);
 }
 
@@ -1670,12 +1671,12 @@ function localMessage(rumor: NDKEvent, conv: string, owner: string, text: string
  */
 export async function sendDm(conv: string, text: string, extraTags: string[][] = [], fresh = false, extra: DmExtra = {}): Promise<void> {
   const owner = useDmStore.getState().owner;
-  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!owner || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const mark = forgetMark(owner);
   /** 端末に保存してよいか（送っているあいだにログアウトしていない） */
   const keep = () => forgetMark(owner) === mark;
   const members = membersOf(conv);
-  if (members.length === 0) throw new Error("宛先がわかりません");
+  if (members.length === 0) throw new Error(t("宛先がわかりません"));
   const rumor = buildRumor(owner, conv, text, extraTags, extra, Math.floor(Date.now() / 1000));
   const id = rumor.id;
   const local = localMessage(rumor, conv, owner, text, extra);
@@ -1708,10 +1709,10 @@ export async function sendDm(conv: string, text: string, extraTags: string[][] =
     const names = failures.size;
     patchMessage(conv, id, {
       status: "failed",
-      error: `${names} 人に届きませんでした：${[...failures.values()][0]}`,
+      error: t("{n} 人に届きませんでした：{reason}", { n: names, reason: [...failures.values()][0] ?? "" }),
       failedTo: [...failures.keys()],
     });
-    throw new Error(`${names} 人に届きませんでした`);
+    throw new Error(t("{n} 人に届きませんでした", { n: names }));
   }
   patchMessage(conv, id, { status: undefined, error: undefined, tags: undefined, failedTo: undefined });
 }
@@ -1740,7 +1741,7 @@ let localSeq = 0;
  */
 export async function sendDmMedia(conv: string, media: DmLocalMedia, replyTo?: string): Promise<void> {
   const owner = useDmStore.getState().owner;
-  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!owner || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const showId = `local:${Date.now()}:${++localSeq}`;
   addMessage({ id: showId, peer: conv, sender: owner, createdAt: Math.floor(Date.now() / 1000), content: "", proto: "nip17", replyTo, local: media, status: "sending", stage: "encrypt" });
   markRead(conv);
@@ -1752,7 +1753,7 @@ export async function sendDmMedia(conv: string, media: DmLocalMedia, replyTo?: s
       if (useDmStore.getState().owner === owner) patchMessage(conv, showId, { stage: "upload" });
     });
   } catch (e) {
-    const message = e instanceof SignerTimeoutError ? "署名アプリが返事をしませんでした（アップロードの許可）" : e instanceof Error ? e.message : String(e);
+    const message = e instanceof SignerTimeoutError ? t("署名アプリが返事をしませんでした（アップロードの許可）") : e instanceof Error ? e.message : String(e);
     if (useDmStore.getState().owner === owner) patchMessage(conv, showId, { status: "failed", stage: undefined, error: message });
     throw new Error(message);
   }
@@ -1769,7 +1770,7 @@ export async function sendDmMedia(conv: string, media: DmLocalMedia, replyTo?: s
  */
 export async function reactDm(conv: string, target: DmMessage, emoji: string, emojiTag?: { shortcode: string; url: string }): Promise<void> {
   const owner = useDmStore.getState().owner;
-  if (!owner || !ndk.signer) throw new Error("署名方式でログインすると使えます");
+  if (!owner || !ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const tags: string[][] = membersOf(conv).map((p) => ["p", p]);
   tags.push(["e", target.id], ["k", target.file ? "15" : "14"]);
   if (emojiTag) tags.push(["emoji", emojiTag.shortcode, emojiTag.url]);
@@ -1791,7 +1792,7 @@ export async function reactDm(conv: string, target: DmMessage, emoji: string, em
   const failures = await deliver(rumor, owner, membersOf(conv), false).catch((e) => new Map([[conv, reasonText(e)]]));
   if (failures.size >= membersOf(conv).length) {
     removeMessage(conv, local.id);
-    throw new Error([...failures.values()][0] ?? "送れませんでした");
+    throw new Error([...failures.values()][0] ?? t("送れませんでした"));
   }
   if (useDmStore.getState().owner === owner && forgetMark(owner) === mark) saveMessage(owner, local);
 }
@@ -1804,13 +1805,13 @@ export type PreparedDm = { message: DmMessage; wraps: { to: string; event: Nostr
 /** at（unix 秒）に送る DM を、いま包んでおく。中身の時刻は at になる。owner は予約するアカウント */
 export async function prepareScheduledDm(owner: string, conv: string, text: string, at: number, extraTags: string[][] = [], extra: DmExtra = {}): Promise<PreparedDm> {
   const signer = ndk.signer;
-  if (!useDmStore.getState().owner || !signer) throw new Error("署名方式でログインすると使えます");
+  if (!useDmStore.getState().owner || !signer) throw new Error(t("署名方式でログインすると使えます"));
   // 予約するアカウントと、いまの署名者・読み込んでいる DM のアカウントが同じときだけ封をする（deliver と同じ。
   // 切り替えの途中に、前のアカウントの会話を別の鍵で封をして、予約の一覧には前のアカウントのものとして置かないように）
   if (useDmStore.getState().owner !== owner || (await withSignerTimeout(signer.user())).pubkey !== owner) throw new AccountChangedError();
   await assertNip44(signer);
   const members = membersOf(conv);
-  if (members.length === 0) throw new Error("宛先がわかりません");
+  if (members.length === 0) throw new Error(t("宛先がわかりません"));
   const rumor = buildRumor(owner, conv, text, extraTags, extra, at);
   const wraps: PreparedDm["wraps"] = [];
   for (const to of [...members, ...(members.includes(owner) ? [] : [owner])]) {
@@ -1843,7 +1844,7 @@ export async function sendPreparedDm(owner: string, prepared: PreparedDm): Promi
       }
     }),
   );
-  if (reached === 0) throw new Error(failures[0] ?? "送れませんでした");
+  if (reached === 0) throw new Error(failures[0] ?? t("送れませんでした"));
   // 送っているあいだにログアウトしたら、端末に書き戻さない（ログアウトで消した本文が残ってしまう）
   if (forgetMark(owner) !== mark) return;
   saveMessage(owner, message);

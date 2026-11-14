@@ -1,3 +1,4 @@
+// i18n-ignore-file（運勢・言葉の表は日本語のまま持ち、出すところで t() する。辞書 en/lib.ts に訳あり。投稿の文 omikujiPost は t() で作る）
 // 1 日 1 回のおみくじ。公開鍵と日本時間の日付から sha256 で決めるので、同じ日なら何度引いても同じ結果。
 // 秘密のものは何も使わない（だれでも、その人のその日の結果を同じように出せる。遊びなので困らない）
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -7,6 +8,7 @@ import { DEFAULT_RELAYS } from "@/config/relays";
 import { dayKey, japanDay, type JapanDay } from "./japanDate";
 import { kv } from "./kv";
 import { hostLabel } from "./urlParts";
+import { t } from "@/i18n";
 
 export type OmikujiRank = "大吉" | "中吉" | "小吉" | "吉" | "末吉" | "凶";
 
@@ -125,10 +127,10 @@ export function drawOmikuji(pubkey: string, day: JapanDay = japanDay()): Omikuji
 /** 投稿にするときの本文（ハッシュタグ #おみくじ で t タグが付く） */
 export function omikujiPost(o: Omikuji): string {
   return [
-    `⛩️ 今日のおみくじは「${o.rank}」（第${o.number}番）`,
-    `「${o.words}」`,
-    `ラッキー sats：${o.luckySats}　ラッキーなリレー：${o.luckyRelay}　${o.luckyEmoji}`,
-    "#おみくじ",
+    t("⛩️ 今日のおみくじは「{rank}」（第{number}番）", { rank: t(o.rank), number: o.number }),
+    t("「{words}」", { words: t(o.words) }),
+    t("ラッキー sats：{sats}　ラッキーなリレー：{relay}　{emoji}", { sats: o.luckySats, relay: o.luckyRelay, emoji: o.luckyEmoji }),
+    t("#おみくじ"),
   ].join("\n");
 }
 

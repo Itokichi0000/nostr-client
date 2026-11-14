@@ -16,6 +16,7 @@ import { MOTION, Squish } from "./motion";
 import { closeSheet, isSheetOpen } from "./overlay/ActionSheet";
 import { TextField } from "./TextField";
 import { Txt } from "./Txt";
+import { t } from "@/i18n";
 
 /** 選んだ絵文字。label は :shortcode: か Unicode の文字（♥ のいいねは "+"） */
 export type EmojiChoice = { label: string; stamp?: Stamp; custom?: CustomEmoji };
@@ -61,7 +62,7 @@ function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: E
     // 押すとぎゅっと縮み、離すとばねで弾んで戻る（Misskey・Discord のピッカーのように。押せる範囲は縮まない）
     <Squish
       accessibilityRole="button"
-      accessibilityLabel={choice.stamp ? stampName(choice.stamp) : choice.label === "+" ? "❤️ いいね" : choice.label}
+      accessibilityLabel={choice.stamp ? stampName(choice.stamp) : choice.label === "+" ? t("❤️ いいね") : choice.label}
       onPress={() => onPick(choice)}
       to={MOTION.pressIcon}
       className={`${big ? "h-[58px] w-[20%]" : "h-[44px] w-[14.28%]"}`}
@@ -86,7 +87,7 @@ function AddStampCell() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="自分のスタンプを追加"
+      accessibilityLabel={t("自分のスタンプを追加")}
       onPress={() => {
         const go = () => router.push("/stamps");
         if (isSheetOpen()) closeSheet(go);
@@ -107,7 +108,7 @@ function FindPacksCell() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="絵文字パックをさがす"
+      accessibilityLabel={t("絵文字パックをさがす")}
       onPress={() => {
         const go = () => router.push("/emoji-packs");
         if (isSheetOpen()) closeSheet(go);
@@ -138,7 +139,7 @@ function SectionHeader({ s, open, onToggle }: { s: Section; open: boolean; onTog
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}
-      accessibilityLabel={`${s.label}（${open ? "たたむ" : "広げる"}）`}
+      accessibilityLabel={t("{label}（{state}）", { label: s.label, state: open ? t("たたむ") : t("広げる") })}
       onPress={onToggle}
       className="flex-row items-center gap-[6px] px-[6px] pb-[4px] pt-[10px]"
     >
@@ -185,17 +186,17 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
     if (recents.length > 0)
-      out.push({ id: "recent", label: "最近使った", icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
+      out.push({ id: "recent", label: t("最近使った"), icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
     // お笑い（草・座布団一枚・ハリセン）と漫画の効果音。ほかの並びには重ねて出さない
     const comedy = STAMPS.filter((s) => COMEDY_STAMP_IDS.includes(s.id));
     const manga = STAMPS.filter((s) => MANGA_STAMP_IDS.includes(s.id));
     const asChoice = (s: Stamp): EmojiChoice => ({ label: `:${s.shortcode}:`, stamp: s });
-    out.push({ id: "comedy", label: "お笑い", icon: comedy[0] ?? "🤣", list: [{ label: KUSA }, ...comedy.map(asChoice)] });
-    if (manga.length > 0) out.push({ id: "manga", label: "漫画の効果音", icon: manga[1] ?? manga[0], list: manga.map(asChoice) });
-    out.push({ id: "moji", label: "文字スタンプ", icon: MOJI_STAMPS[0], list: MOJI_STAMPS.filter((s) => !MANGA_STAMP_IDS.includes(s.id)).map(asChoice) });
-    out.push({ id: "noroshi", label: "のろしスタンプ", icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.filter((s) => !COMEDY_STAMP_IDS.includes(s.id)).map(asChoice) });
+    out.push({ id: "comedy", label: t("お笑い"), icon: comedy[0] ?? "🤣", list: [{ label: KUSA }, ...comedy.map(asChoice)] });
+    if (manga.length > 0) out.push({ id: "manga", label: t("漫画の効果音"), icon: manga[1] ?? manga[0], list: manga.map(asChoice) });
+    out.push({ id: "moji", label: t("文字スタンプ"), icon: MOJI_STAMPS[0], list: MOJI_STAMPS.filter((s) => !MANGA_STAMP_IDS.includes(s.id)).map(asChoice) });
+    out.push({ id: "noroshi", label: t("のろしスタンプ"), icon: CHARACTER_STAMPS[0], list: CHARACTER_STAMPS.filter((s) => !COMEDY_STAMP_IDS.includes(s.id)).map(asChoice) });
     // 自分のスタンプ（NIP-30）。まだなくても、足す入り口を出す
-    out.push({ id: "custom", label: "自分のスタンプ", icon: "⭐", list: ownEmojis.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
+    out.push({ id: "custom", label: t("自分のスタンプ"), icon: "⭐", list: ownEmojis.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
     // 使っている絵文字パック（自分の一覧の a タグの順）
     packs.forEach((p, i) => {
       const cover = p.image ?? p.emojis[0]?.url;
@@ -208,7 +209,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
         packIndex: i,
       });
     });
-    for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: c.label, icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
+    for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: t(c.label), icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
     return out;
   }, [recents, customs, ownEmojis, packs]);
 
@@ -216,7 +217,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     const q = query.trim().toLowerCase().replace(/^:/, "");
     if (!q) return null;
     const hits: EmojiChoice[] = [];
-    if (["草", "kusa", "くさ", "w", "ｗ", "わら"].some((w) => w.startsWith(q) || q === w)) hits.push({ label: KUSA });
+    if (["草", "kusa", "くさ", "w", "ｗ", "わら"].some((w) => w.startsWith(q) || q === w)) hits.push({ label: KUSA }); // i18n-ignore（日本語で打ったときの検索の言葉）
     for (const s of STAMPS) if (s.shortcode.includes(q) || s.label.includes(q)) hits.push({ label: `:${s.shortcode}:`, stamp: s });
     const shown = new Set<string>();
     for (const c of customs)
@@ -241,9 +242,9 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     // 入れ物（メニュー）の高さが足りないときは縮む
     <View style={{ height, flexShrink: 1, minHeight: 0 }}>
       <View className="gap-[6px] px-[8px] pb-[6px]">
-        <TextField value={query} onChangeText={setQuery} placeholder="絵文字・スタンプを検索（えらい、kusa、ねこ など）" accessibilityLabel="絵文字を検索" />
+        <TextField value={query} onChangeText={setQuery} placeholder={t("絵文字・スタンプを検索（えらい、kusa、ねこ など）")} accessibilityLabel={t("絵文字を検索")} />
         <Txt tone="sub" className="px-[6px] text-[11.5px] font-bold">
-          よく使う
+          {t("よく使う")}
         </Txt>
         <View className="flex-row">
           {/* 開いたとき、よく使うものが左から順にぽんっと出る（Slack・Discord の反応の並びのように） */}
@@ -251,7 +252,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
             <Enter key={c.label} playKey="quick" kind="pop" delay={40 + i * 35} style={QUICK_CELL}>
               <Squish
                 accessibilityRole="button"
-                accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? "❤️ いいね" : c.label}
+                accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? t("❤️ いいね") : c.label}
                 onPress={() => onPick(c)}
                 to={MOTION.pressIcon}
                 className="h-[44px]"
@@ -276,7 +277,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
             </View>
           ) : (
             <Txt tone="sub" className="p-[12px] text-[13px]">
-              見つかりませんでした
+              {t("見つかりませんでした")}
             </Txt>
           )
         ) : (
@@ -315,7 +316,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
             <Pressable
               key={s.id}
               accessibilityRole="button"
-              accessibilityLabel={`${s.label}へ`}
+              accessibilityLabel={t("{label}へ", { label: s.label })}
               hitSlop={4}
               onPress={() => {
                 if (s.pack) setPackOpen(s.pack, true);

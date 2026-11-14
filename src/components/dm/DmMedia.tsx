@@ -13,6 +13,7 @@ import { AUTO_DM_MEDIA_BYTES, cachedDmMedia, inlineMime, loadDmMedia } from "@/l
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { shareFile } from "@/lib/share";
 import type { DmFile, DmLocalMedia } from "@/nostr/dm/types";
+import { t } from "@/i18n";
 
 /** 吹き出しの中の写真の幅 */
 const WIDTH = 230;
@@ -85,7 +86,7 @@ export const DmMedia = memo(function DmMedia({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${kind === "video" ? "動画" : "写真"}を読み込めませんでした。押すともう一度`}
+        accessibilityLabel={kind === "video" ? t("動画を読み込めませんでした。押すともう一度") : t("写真を読み込めませんでした。押すともう一度")}
         onPress={retry}
         className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[10px]"
         style={{ width }}
@@ -93,10 +94,10 @@ export const DmMedia = memo(function DmMedia({
         <Icon name="flag" size={15} tone="hot" />
         <View className="flex-1">
           <Txt tone="sub" className="text-[12px] leading-[17px]" numberOfLines={3}>
-            {size ? "読み込めませんでした" : error}
+            {size ? t("読み込めませんでした") : error}
           </Txt>
           <Txt tone="accent" className="text-[12px] font-bold">
-            押すともう一度
+            {t("押すともう一度")}
           </Txt>
         </View>
       </Pressable>
@@ -108,7 +109,7 @@ export const DmMedia = memo(function DmMedia({
       <>
         <Pressable
           accessibilityRole="imagebutton"
-          accessibilityLabel={uri ? "暗号化された写真。タップで拡大" : "暗号化された写真を読み込み中"}
+          accessibilityLabel={uri ? t("暗号化された写真。タップで拡大") : t("暗号化された写真を読み込み中")}
           disabled={!uri && !onPress}
           onPress={onPress ?? (() => setViewer(true))}
           onLongPress={onLongPress}
@@ -121,7 +122,7 @@ export const DmMedia = memo(function DmMedia({
             <Image source={uri} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={IMAGE_FADE_MS} />
           ) : (
             <View className="flex-1 items-center justify-center">
-              {loading && !size ? <Loading label="復号しています" /> : <Icon name="image" size={26} tone="sub" />}
+              {loading && !size ? <Loading label={t("復号しています")} /> : <Icon name="image" size={26} tone="sub" />}
             </View>
           )}
         </Pressable>
@@ -136,11 +137,11 @@ export const DmMedia = memo(function DmMedia({
       return (
         <View className="items-center justify-center gap-[8px] rounded-[16px] bg-chip px-[12px]" style={{ width, aspectRatio: ratio }}>
           <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
-            iPhone では再生できない形式（WebM）の動画です
+            {t("iPhone では再生できない形式（WebM）の動画です")}
           </Txt>
-          <Pressable accessibilityRole="button" accessibilityLabel="動画を保存・共有" onPress={() => shareFile(uri)} className="rounded-full bg-accent px-[14px] py-[7px]">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("動画を保存・共有")} onPress={() => shareFile(uri)} className="rounded-full bg-accent px-[14px] py-[7px]">
             <Txt tone="panel" className="text-[12.5px] font-bold">
-              保存・共有
+              {t("保存・共有")}
             </Txt>
           </Pressable>
         </View>
@@ -156,7 +157,7 @@ export const DmMedia = memo(function DmMedia({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`暗号化された動画${file?.size ? `（${sizeText(file.size)}）` : ""}。タップで再生`}
+        accessibilityLabel={file?.size ? t("暗号化された動画（{size}）。タップで再生", { size: sizeText(file.size) }) : t("暗号化された動画。タップで再生")}
         onPress={
           onPress ??
           (() => {
@@ -174,14 +175,15 @@ export const DmMedia = memo(function DmMedia({
             <Icon name="play" size={18} tone="panel" />
           </View>
         ) : loading ? (
-          <Loading label="復号しています" />
+          <Loading label={t("復号しています")} />
         ) : (
           <>
             <View className="h-[50px] w-[50px] items-center justify-center rounded-full bg-accent">
               <Icon name="play" size={26} tone="panel" />
             </View>
             <Txt tone="sub" className="text-[11px]">
-              タップで再生{file?.size ? ` · ${sizeText(file.size)}` : ""}
+              {t("タップで再生")}
+              {file?.size ? ` · ${sizeText(file.size)}` : ""}
             </Txt>
           </>
         )}
@@ -207,7 +209,7 @@ export const DmMedia = memo(function DmMedia({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`暗号化されたファイル（${mime}）`}
+      accessibilityLabel={t("暗号化されたファイル（{mime}）", { mime })}
       disabled={(!canOpen && !onPress) || loading}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -228,10 +230,10 @@ export const DmMedia = memo(function DmMedia({
       <Icon name="article" size={20} tone="accent" />
       <View className="flex-1">
         <Txt className="text-[13px] font-bold" numberOfLines={1}>
-          {kind === "audio" ? "音声" : "ファイル"}（{mime}）
+          {kind === "audio" ? t("音声（{mime}）", { mime }) : t("ファイル（{mime}）", { mime })}
         </Txt>
         <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-          {[sizeText(file?.size), canOpen ? "押すと開きます" : "このアプリでは開けない種類です"].filter(Boolean).join(" · ")}
+          {[sizeText(file?.size), canOpen ? t("押すと開きます") : t("このアプリでは開けない種類です")].filter(Boolean).join(" · ")}
         </Txt>
       </View>
     </Pressable>
