@@ -23,6 +23,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { FaceStack } from "./ReactionChips";
+import { t } from "@/i18n";
 
 const GREEN = ACTION_COLORS.repost;
 
@@ -74,7 +75,7 @@ function SpreadLink({ targetId, label, children, className = "" }: { targetId?: 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}。のろしの広がりを見る`}
+      accessibilityLabel={t("{label}。のろしの広がりを見る", { label })}
       disabled={!targetId}
       onPress={() => router.push(`/spread/${targetId}`)}
       hitSlop={4}
@@ -91,7 +92,7 @@ function ChainName({ pubkey }: { pubkey: string }) {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+      accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })}
       onPress={() => router.push(`/user/${pubkey}`)}
       hitSlop={6}
       className="shrink flex-row items-center gap-[3px]"
@@ -113,7 +114,7 @@ function TextHead({ reposters, createdAt, targetId }: Props) {
     <View className="flex-row items-center gap-[5px] pl-[6px]">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="のろしの広がりを見る"
+        accessibilityLabel={t("のろしの広がりを見る")}
         disabled={!targetId}
         onPress={() => router.push(`/spread/${targetId}`)}
         hitSlop={6}
@@ -121,12 +122,12 @@ function TextHead({ reposters, createdAt, targetId }: Props) {
       >
         <Icon name="repost" size={14} tone="accent" weight={2.4} />
         <Txt tone="accent" className="text-[12px] font-bold">
-          のろしを継いだ
+          {t("のろしを継いだ")}
         </Txt>
       </Pressable>
       {rest > 0 ? (
         <Txt tone="sub" className="text-[12px]">
-          ほか{rest}人 →
+          {t("ほか{n}人 →", { n: rest })}
         </Txt>
       ) : null}
       {shown.map((p, i) => (
@@ -150,7 +151,7 @@ function FacesHead({ reposters, createdAt, targetId }: Props) {
   const rest = reposters.length - 1;
   return (
     <View className="flex-row items-center gap-[8px]">
-      <SpreadLink targetId={targetId} label={`${reposters.length} 人が継ぎました`} className="shrink gap-[8px]">
+      <SpreadLink targetId={targetId} label={t("{n} 人が継ぎました", { n: reposters.length })} className="shrink gap-[8px]">
         <View className="h-[22px] w-[22px] items-center justify-center rounded-full" style={{ backgroundColor: GREEN }}>
           <Icon name="repost" size={13} color="#fff" weight={2.6} />
         </View>
@@ -161,7 +162,7 @@ function FacesHead({ reposters, createdAt, targetId }: Props) {
               <Name pubkey={first} />
             </Txt>
           ) : null}{" "}
-          さん{rest > 0 ? ` ほか ${rest} 人` : ""}が継ぎました
+          {rest > 0 ? t("さん ほか {n} 人が継ぎました", { n: rest }) : t("さんが継ぎました")}
         </Txt>
       </SpreadLink>
       <Time at={createdAt} />
@@ -176,9 +177,9 @@ function NestedHead({ reposters, createdAt, targetId }: Props) {
   return (
     <View className="flex-row items-center gap-[7px]">
       {first ? <ChainName pubkey={first} /> : null}
-      <SpreadLink targetId={targetId} label={`${reposters.length} 人が継ぎました`} className="shrink gap-[4px]">
+      <SpreadLink targetId={targetId} label={t("{n} 人が継ぎました", { n: reposters.length })} className="shrink gap-[4px]">
         <Txt tone="sub" className="shrink text-[12px] font-bold" numberOfLines={1}>
-          {rest > 0 ? `ほか ${rest} 人` : ""}が継ぎました
+          {rest > 0 ? t("ほか {n} 人が継ぎました", { n: rest }) : t("が継ぎました")}
         </Txt>
         <Icon name="repost" size={13} color={GREEN} weight={2.6} />
       </SpreadLink>
@@ -205,7 +206,7 @@ function SmokeHead({ reposters, author, createdAt, targetId }: Props) {
   const rest = chain.length - shown.length;
   return (
     <View className="flex-row items-center gap-[6px]">
-      <SpreadLink targetId={targetId} label={`のろしが ${chain.length} つの丘を渡ってきました`} className="shrink">
+      <SpreadLink targetId={targetId} label={t("のろしが {n} つの丘を渡ってきました", { n: chain.length })} className="shrink">
         {hops.map((p, i) => (
           <Fragment key={`${p}:${i}`}>
             {i > 0 ? <SmokeLine /> : null}
@@ -213,11 +214,11 @@ function SmokeHead({ reposters, author, createdAt, targetId }: Props) {
           </Fragment>
         ))}
         <Txt tone="sub" className="ml-[8px] shrink text-[11.5px] font-bold" numberOfLines={1}>
-          {rest > 0 ? `ほか ${rest} 人・` : ""}
+          {rest > 0 ? t("ほか {n} 人・", { n: rest }) : ""}
           <Txt inherit style={{ color: GREEN }}>
-            {chain.length} つの丘
+            {t("{n} つの丘", { n: chain.length })}
           </Txt>
-          を渡ってきた
+          {t("を渡ってきた")}
         </Txt>
       </SpreadLink>
       <Time at={createdAt} />
@@ -235,7 +236,7 @@ function BeltHead({ reposters, createdAt, targetId }: Props) {
   return (
     <SpreadLink
       targetId={targetId}
-      label={`${chain.length} 人が継ぎました`}
+      label={t("{n} 人が継ぎました", { n: chain.length })}
       className="gap-[6px] rounded-[10px] px-[10px] py-[6px]"
     >
       <View
@@ -246,7 +247,7 @@ function BeltHead({ reposters, createdAt, targetId }: Props) {
       <Icon name="repost" size={14} color={deep} weight={2.6} />
       {rest > 0 ? (
         <Txt className="text-[12px] font-bold" style={{ color: deep }}>
-          ほか {rest} 人 →
+          {t("ほか {n} 人 →", { n: rest })}
         </Txt>
       ) : null}
       {shown.map((p, i) => (
@@ -263,7 +264,7 @@ function BeltHead({ reposters, createdAt, targetId }: Props) {
         </View>
       ))}
       <Txt className="text-[12px] font-bold" style={{ color: deep }}>
-        が継いだ
+        {t("が継いだ")}
       </Txt>
       <BeltTime at={createdAt} color={deep} />
     </SpreadLink>
@@ -288,7 +289,7 @@ function LogHead({ reposters, createdAt, targetId }: Props) {
   const mono = { fontFamily: FONT_MONO, fontSize: 12, fontWeight: "700" } as const;
   return (
     <View className="flex-row items-center gap-[6px]">
-      <SpreadLink targetId={targetId} label={`${chain.length} 人が継ぎました`} className="shrink gap-[6px]">
+      <SpreadLink targetId={targetId} label={t("{n} 人が継ぎました", { n: chain.length })} className="shrink gap-[6px]">
         <View className="rounded-[3px] px-[5px]" style={{ backgroundColor: colors.accent }}>
           <Txt tone="panel" maxFontSizeMultiplier={1.2} style={mono}>
             RT
@@ -316,10 +317,10 @@ function StampHead({ reposters, createdAt, targetId }: Props) {
   const rest = reposters.length - 1;
   return (
     <View className="flex-row items-center gap-[8px]">
-      <SpreadLink targetId={targetId} label={`${reposters.length} 人が継ぎました`} className="shrink gap-[8px]">
+      <SpreadLink targetId={targetId} label={t("{n} 人が継ぎました", { n: reposters.length })} className="shrink gap-[8px]">
         <View style={{ borderWidth: 2, borderColor: colors.hot, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 0, transform: [{ rotate: "-5deg" }] }}>
           <Txt maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MINCHO_BOLD, fontWeight: "700", fontSize: 13, color: colors.hot, letterSpacing: 1 }}>
-            転載
+            {t("転載")}
           </Txt>
         </View>
         {first ? <Avatar pubkey={first} size={20} /> : null}
@@ -329,7 +330,7 @@ function StampHead({ reposters, createdAt, targetId }: Props) {
               <Name pubkey={first} />
             </Txt>
           ) : null}{" "}
-          さん{rest > 0 ? ` ほか ${rest} 人` : ""}が継ぎました
+          {rest > 0 ? t("さん ほか {n} 人が継ぎました", { n: rest }) : t("さんが継ぎました")}
         </Txt>
       </SpreadLink>
       <Time at={createdAt} />

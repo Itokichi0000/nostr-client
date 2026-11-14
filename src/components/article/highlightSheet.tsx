@@ -16,6 +16,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, snippet } from "@/lib/format";
 import { useCanSign } from "@/nostr/account";
 import { MAX_COMMENT, parseHighlight, publishHighlight } from "@/nostr/highlights";
+import { t } from "@/i18n";
 
 function Composer({ article, text, context, onDone }: { article: NDKEvent; text: string; context?: string; onDone: (e: NDKEvent) => void }) {
   const [comment, setComment] = useState("");
@@ -32,7 +33,7 @@ function Composer({ article, text, context, onDone }: { article: NDKEvent; text:
       .then((e) => {
         onDone(e);
         closeSheet();
-        toast("ハイライトを出しました");
+        toast(t("ハイライトを出しました"));
       })
       .catch((e: unknown) => {
         feedback.error();
@@ -44,21 +45,21 @@ function Composer({ article, text, context, onDone }: { article: NDKEvent; text:
     <View className="gap-[10px] px-[8px] pb-[6px]">
       <View className="overflow-hidden rounded-[12px] bg-soft py-[8px] pl-[14px] pr-[10px]">
         <View className="absolute bottom-0 left-0 top-0 w-[4px] bg-accent" />
-        <Txt className="text-[14px] leading-[22px]" numberOfLines={8} accessibilityLabel={`ハイライトする文：${text}`}>
+        <Txt className="text-[14px] leading-[22px]" numberOfLines={8} accessibilityLabel={t("ハイライトする文：{text}", { text })}>
           {text}
         </Txt>
       </View>
       <TextField
         value={comment}
         onChangeText={setComment}
-        placeholder="ひとこと（なくてもよい）"
-        accessibilityLabel="ハイライトに添えるひとこと"
+        placeholder={t("ひとこと（なくてもよい）")}
+        accessibilityLabel={t("ハイライトに添えるひとこと")}
         multiline
         maxLength={MAX_COMMENT}
       />
-      <Button label={busy ? "出しています…" : "ハイライトを出す"} icon="pencil" variant="primary" disabled={busy} onPress={send} />
+      <Button label={busy ? t("出しています…") : t("ハイライトを出す")} icon="pencil" variant="primary" disabled={busy} onPress={send} />
       <Txt tone="sub" className="px-[4px] text-[11.5px] leading-[17px]">
-        ハイライトはみんなに見える投稿として出ます（NIP-84）。フォローの人のタイムラインに、記事の題と一緒に出ます
+        {t("ハイライトはみんなに見える投稿として出ます（NIP-84）。フォローの人のタイムラインに、記事の題と一緒に出ます")}
       </Txt>
     </View>
   );
@@ -67,7 +68,7 @@ function Composer({ article, text, context, onDone }: { article: NDKEvent; text:
 /** ハイライトを出すシート（文と、まわりの段落を渡す） */
 export function openHighlightComposer(article: NDKEvent, text: string, context: string | undefined, onDone: (e: NDKEvent) => void) {
   openSheet({
-    title: "ハイライトする",
+    title: t("ハイライトする"),
     header: <Composer article={article} text={text} context={context} onDone={onDone} />,
     items: [],
   });
@@ -78,13 +79,13 @@ export function openParagraphMenu(article: NDKEvent, plain: string, onDone: (e: 
   openSheet({
     title: snippet(plain, 40),
     items: [
-      { label: "この段落をハイライト", icon: "pencil", onPress: () => closeSheet(() => openHighlightComposer(article, plain, plain, onDone)) },
+      { label: t("この段落をハイライト"), icon: "pencil", onPress: () => closeSheet(() => openHighlightComposer(article, plain, plain, onDone)) },
       {
-        label: "段落をコピー",
+        label: t("段落をコピー"),
         icon: "copy",
         onPress: () => {
           closeSheet();
-          void Clipboard.setStringAsync(plain).then(() => toast("コピーしました"));
+          void Clipboard.setStringAsync(plain).then(() => toast(t("コピーしました")));
         },
       },
     ],
@@ -99,7 +100,7 @@ function HighlightLine({ e }: { e: NDKEvent }) {
       <Txt inherit className="font-bold">
         {displayName(profile, e.pubkey)}
       </Txt>
-      {h.comment ? `：${h.comment}` : "：（ひとことなし）"}
+      {h.comment ? t("：{comment}", { comment: h.comment }) : t("：（ひとことなし）")}
     </Txt>
   );
 }
@@ -121,7 +122,7 @@ export function openHighlightList(title: string, list: NDKEvent[]) {
       </View>
     ),
     items: list.slice(0, 8).map((e) => ({
-      label: `「${snippet(e.content, 24)}」を開く`,
+      label: t("「{text}」を開く", { text: snippet(e.content, 24) }),
       icon: "quote" as const,
       onPress: () => closeSheet(() => router.push(`/thread/${e.id}`)),
     })),

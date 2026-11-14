@@ -20,6 +20,7 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { HIGHLIGHT_KIND, parseHighlight, type HighlightSource } from "@/nostr/highlights";
 import { TOPIC_KIND, topicTitle } from "@/nostr/topicKind";
 import { CalendarCard } from "./AddressableCards";
+import { t } from "@/i18n";
 
 const KINDS = new Set<number>([ARTICLE_KIND, ARTICLE_DRAFT_KIND, HIGHLIGHT_KIND, TOPIC_KIND, DATE_EVENT, TIME_EVENT]);
 
@@ -35,7 +36,7 @@ function SourceLine({ source }: { source: HighlightSource }) {
   const author = useProfileValue(source.type === "article" ? source.author : undefined);
   if (source.type === "url") {
     return (
-      <Pressable accessibilityRole="link" accessibilityLabel={`ハイライトのもとのページ ${hostLabel(source.url)} を開く`} onPress={() => openUrl(source.url)} className="flex-row items-center gap-[5px]">
+      <Pressable accessibilityRole="link" accessibilityLabel={t("ハイライトのもとのページ {host} を開く", { host: hostLabel(source.url) })} onPress={() => openUrl(source.url)} className="flex-row items-center gap-[5px]">
         <Icon name="external" size={12} tone="sub" />
         <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
           {hostLabel(source.url) || source.url}
@@ -45,19 +46,19 @@ function SourceLine({ source }: { source: HighlightSource }) {
   }
   if (source.type === "note") {
     return (
-      <Pressable accessibilityRole="link" accessibilityLabel="ハイライトのもとの投稿を開く" onPress={() => router.push(`/thread/${source.id}`)} className="flex-row items-center gap-[5px]">
+      <Pressable accessibilityRole="link" accessibilityLabel={t("ハイライトのもとの投稿を開く")} onPress={() => router.push(`/thread/${source.id}`)} className="flex-row items-center gap-[5px]">
         <Icon name="quote" size={12} tone="sub" />
         <Txt tone="sub" className="text-[12px]">
-          もとの投稿を見る
+          {t("もとの投稿を見る")}
         </Txt>
       </Pressable>
     );
   }
-  const title = article?.tagValue("title") || (article === undefined ? "記事を読み込み中…" : article === null ? "記事" : "（題なし）");
+  const title = article?.tagValue("title") || (article === undefined ? t("記事を読み込み中…") : article === null ? t("記事") : t("（題なし）"));
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`ハイライトのもとの記事「${title}」を開く`}
+      accessibilityLabel={t("ハイライトのもとの記事「{title}」を開く", { title })}
       onPress={() => router.push(`/article/${source.naddr}`)}
       className="flex-row items-center gap-[5px]"
     >
@@ -85,12 +86,12 @@ function HighlightCard({ event, numberOfLines, renderBody }: { event: Pick<NDKEv
   return (
     <View className="gap-[8px]">
       {h.comment ? renderBody({ content: h.comment, tags: event.tags }, { collapse: true }) : null}
-      <View className="gap-[6px] overflow-hidden rounded-[14px] bg-soft py-[10px] pl-[16px] pr-[12px]" accessibilityLabel={`ハイライト：${h.text}`}>
+      <View className="gap-[6px] overflow-hidden rounded-[14px] bg-soft py-[10px] pl-[16px] pr-[12px]" accessibilityLabel={t("ハイライト：{text}", { text: h.text })}>
         <View className="absolute bottom-0 left-0 top-0 w-[4px] bg-accent" />
         <View className="flex-row items-center gap-[5px]">
           <Icon name="pencil" size={12} tone="accent" />
           <Txt tone="accent" className="text-[11px] font-bold">
-            ハイライト
+            {t("ハイライト")}
           </Txt>
         </View>
         <BodyText numberOfLines={10}>{h.text}</BodyText>
@@ -110,7 +111,7 @@ function TopicCard({ event, numberOfLines, renderBody }: { event: Pick<NDKEvent,
         <View className="flex-row items-center gap-[4px] rounded-full bg-soft px-[8px] py-[2px]">
           <Icon name="list" size={11} tone="accent" />
           <Txt tone="accent" className="text-[11px] font-bold">
-            {inRoom ? "部屋の話題" : "話題"}
+            {inRoom ? t("部屋の話題") : t("話題")}
           </Txt>
         </View>
       </View>
@@ -127,7 +128,7 @@ function CalendarLine({ event, numberOfLines }: { event: NDKEvent; numberOfLines
   const info = parseCalendar(event);
   return (
     <Txt className="text-[14px]" numberOfLines={numberOfLines}>
-      📅 {info?.title ?? "イベント"}
+      📅 {info?.title ?? t("イベント")}
     </Txt>
   );
 }
@@ -139,7 +140,7 @@ export function KindContent({ event, numberOfLines, depth = 0, renderBody }: { e
     case ARTICLE_DRAFT_KIND:
       return numberOfLines !== undefined ? (
         <Txt className="text-[14px]" numberOfLines={numberOfLines}>
-          📰 {event.tagValue("title") || "記事"}
+          📰 {event.tagValue("title") || t("記事")}
         </Txt>
       ) : (
         <ArticleCard event={event} showAuthor={false} compact={depth > 0} />

@@ -8,6 +8,7 @@ import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { fullTime, relativeTime } from "@/lib/format";
 import { Txt, type Tone } from "../Txt";
+import { t } from "@/i18n";
 
 export function TimeStamp({ at, className, style, tone = "sub" }: { at?: number; className?: string; style?: StyleProp<TextStyle>; tone?: Tone }) {
   const now = useNow();
@@ -21,7 +22,7 @@ export function TimeStamp({ at, className, style, tone = "sub" }: { at?: number;
       numberOfLines={1}
       accessibilityRole="button"
       accessibilityLabel={fullTime(at)}
-      accessibilityHint={full ? "押すと「何分前」の形に戻します" : "押すと正確な日時を出します"}
+      accessibilityHint={full ? t("押すと「何分前」の形に戻します") : t("押すと正確な日時を出します")}
       suppressHighlighting
       onPress={() => {
         feedback.tap();

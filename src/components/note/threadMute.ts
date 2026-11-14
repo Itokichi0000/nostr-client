@@ -10,6 +10,7 @@ import { changeMuteList, isThreadListed } from "@/nostr/muteSync";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { openMuteMenu } from "./noteMenu";
+import { t } from "@/i18n";
 
 /** 投稿が属する会話のいちばん上（返信でなければその投稿） */
 export function threadRootOf(event: NDKEvent): string {
@@ -32,7 +33,7 @@ export function setThreadMute(id: string, on: boolean) {
   if (!on && isThreadListed(id)) {
     changeMuteList([{ item: ["e", id], op: "remove" }]).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
   }
-  toast(on ? "この会話の通知を切りました" : "この会話の通知を戻しました");
+  toast(on ? t("この会話の通知を切りました") : t("この会話の通知を戻しました"));
 }
 
 /** 投稿のメニューに足す 1 行 */
@@ -40,7 +41,7 @@ export function threadMuteItem(event: NDKEvent): SheetItem {
   const root = threadRootOf(event);
   const muted = isThreadMuted(root);
   return {
-    label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
+    label: muted ? t("この会話の通知を戻す") : t("この会話の通知を切る"),
     icon: muted ? "bell" : "mute",
     onPress: () => setThreadMute(root, !muted),
   };
@@ -53,7 +54,7 @@ export function openAlertMenu(item: AlertItem, name: string) {
   if (thread) {
     const muted = isThreadMuted(thread);
     items.push({
-      label: muted ? "この会話の通知を戻す" : "この会話の通知を切る",
+      label: muted ? t("この会話の通知を戻す") : t("この会話の通知を切る"),
       icon: muted ? "bell" : "mute",
       onPress: () => setThreadMute(thread, !muted),
     });
@@ -61,10 +62,10 @@ export function openAlertMenu(item: AlertItem, name: string) {
   const actor = item.actors[0];
   if (actor && !isMuted(actor))
     items.push({
-      label: `${name} をミュート`,
+      label: t("{name} をミュート", { name }),
       icon: "mute",
       tone: "hot",
       onPress: () => openMuteMenu(actor, name),
     });
-  if (items.length) openSheet({ title: "この通知", items });
+  if (items.length) openSheet({ title: t("この通知"), items });
 }

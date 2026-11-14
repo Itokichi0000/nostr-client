@@ -23,6 +23,7 @@ import { ARTICLE_DRAFT_KIND } from "@/nostr/articles";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useArticleHighlights } from "@/nostr/highlights";
 import { watchStats } from "@/nostr/stats";
+import { t } from "@/i18n";
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -73,7 +74,7 @@ export default function ArticleScreen() {
     [event, texts, add],
   );
   const onLongPressBlock = useCallback((plain: string) => event && openParagraphMenu(event, plain, add), [event, add]);
-  const onShowMarks = useCallback((i: number) => openHighlightList("この段落のハイライト", byBlock.get(i) ?? []), [byBlock]);
+  const onShowMarks = useCallback((i: number) => openHighlightList(t("この段落のハイライト"), byBlock.get(i) ?? []), [byBlock]);
 
   const title = event?.tagValue("title") || "untitled";
   const imageTag = event?.tagValue("image");
@@ -87,13 +88,13 @@ export default function ArticleScreen() {
   return (
     <ScreenFrame>
       <Window
-        title={draft ? "記事の下書き" : "記事"}
+        title={draft ? t("記事の下書き") : t("記事")}
         onClose={goBack}
         right={
           mine ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="この記事を書き直す"
+              accessibilityLabel={t("この記事を書き直す")}
               hitSlop={8}
               onPress={() => router.push({ pathname: "/article-new", params: { naddr } })}
               className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
@@ -105,11 +106,11 @@ export default function ArticleScreen() {
       >
         {event === undefined ? (
           <Txt tone="sub" className="p-[12px] text-[12px]">
-            読み込み中…
+            {t("読み込み中…")}
           </Txt>
         ) : event === null ? (
           <Txt tone="sub" className="p-[12px] text-[12px]">
-            記事が見つかりませんでした
+            {t("記事が見つかりませんでした")}
           </Txt>
         ) : (
           <View className="flex-1">
@@ -119,7 +120,7 @@ export default function ArticleScreen() {
                 {draft ? (
                   <View className="self-start rounded-full bg-chip px-[10px] py-[3px]">
                     <Txt tone="sub" className="text-[11.5px] font-bold">
-                      下書き（まだ公開していません）
+                      {t("下書き（まだ公開していません）")}
                     </Txt>
                   </View>
                 ) : null}
@@ -156,18 +157,18 @@ export default function ArticleScreen() {
                 {highlights.length > 0 ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`ハイライト ${highlights.length} 件を見る`}
-                    onPress={() => openHighlightList(`ハイライト ${highlights.length} 件`, highlights)}
+                    accessibilityLabel={t("ハイライト {n} 件を見る", { n: highlights.length })}
+                    onPress={() => openHighlightList(t("ハイライト {n} 件", { n: highlights.length }), highlights)}
                     className="flex-row items-center gap-[6px] self-start rounded-full bg-soft px-[10px] py-[4px]"
                   >
                     <Icon name="pencil" size={13} tone="accent" />
                     <Txt tone="accent" className="text-[12.5px] font-bold">
-                      ハイライト {highlights.length} 件
+                      {t("ハイライト {n} 件", { n: highlights.length })}
                     </Txt>
                   </Pressable>
                 ) : !draft ? (
                   <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                    {Platform.OS === "web" ? "気になった文を選ぶと、ハイライトできます" : "段落を長押しすると、ハイライトできます"}
+                    {Platform.OS === "web" ? t("気になった文を選ぶと、ハイライトできます") : t("段落を長押しすると、ハイライトできます")}
                   </Txt>
                 ) : null}
               </View>
@@ -186,7 +187,7 @@ export default function ArticleScreen() {
               <View pointerEvents="box-none" className="absolute bottom-[18px] left-0 right-0 items-center">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="選んだ文をハイライト"
+                  accessibilityLabel={t("選んだ文をハイライト")}
                   onPress={() => {
                     const text = selection.text;
                     selection.clear();
@@ -197,7 +198,7 @@ export default function ArticleScreen() {
                 >
                   <Icon name="pencil" size={16} tone="panel" />
                   <Txt tone="panel" className="text-[14px] font-bold">
-                    選んだ文をハイライト
+                    {t("選んだ文をハイライト")}
                   </Txt>
                 </Pressable>
               </View>

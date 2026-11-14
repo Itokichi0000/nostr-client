@@ -60,6 +60,7 @@ import { copyInvoice } from "@/components/zap/ZapInvoices";
 import { openSheet } from "../overlay/ActionSheet";
 import { QrCode } from "../QrCode";
 import { BadgeAddressCard } from "../badges/BadgeCards";
+import { t } from "@/i18n";
 
 type TextSize = "sm" | "md" | "big" | "lg";
 
@@ -117,13 +118,13 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
     return (
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel="引用された投稿を開く"
+        accessibilityLabel={t("引用された投稿を開く")}
         onPress={() => router.push(`/thread/${id}`)}
         className="flex-row items-center gap-[6px] self-start rounded-full bg-chip px-[12px] py-[6px]"
       >
         <Icon name="quote" size={13} tone="accent" />
         <Txt tone="accent" className="text-[12.5px] font-bold">
-          引用された投稿を見る
+          {t("引用された投稿を見る")}
         </Txt>
       </Pressable>
     );
@@ -131,7 +132,7 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="引用された投稿を開く"
+      accessibilityLabel={t("引用された投稿を開く")}
       onPress={() => router.push(`/thread/${id}`)}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -150,7 +151,7 @@ export function QuoteCard({ id, depth, refId, onLongPress }: { id: string; depth
         <View className="flex-row items-center gap-[6px]">
           <Icon name="quote" size={16} tone="sub" />
           <Txt tone="sub" className="text-[12px]">
-            {note === null ? "引用元が見つかりません" : "引用を読み込み中…"}
+            {note === null ? t("引用元が見つかりません") : t("引用を読み込み中…")}
           </Txt>
         </View>
       )}
@@ -221,7 +222,7 @@ function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event:
   const route = inAppRoute(kind, naddr);
   const isArticle = kind === NDKKind.Article;
   const title =
-    event?.tagValue("title") || event?.tagValue("name") || (event === null ? "見つかりません" : event ? (isArticle ? "記事" : "（題名なし）") : "読み込み中…");
+    event?.tagValue("title") || event?.tagValue("name") || (event === null ? t("見つかりません") : event ? (isArticle ? t("記事") : t("（題名なし）")) : t("読み込み中…"));
   const summary = event?.tagValue("summary");
   const image = event?.tagValue("image");
   return (
@@ -248,7 +249,7 @@ function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event:
             </Txt>
           ) : null}
           <Txt tone="sub" className="text-[11px]">
-            {isArticle ? "記事 · タップで読む" : route ? "タップで開く" : "njump.me で開く"}
+            {isArticle ? t("記事 · タップで読む") : route ? t("タップで開く") : t("njump.me で開く")}
           </Txt>
         </View>
         <Icon name={route ? "chevron-right" : "external"} size={16} tone="sub" />
@@ -272,7 +273,7 @@ export function LinkPreviewCard({ url }: { url: string }) {
   const card = (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${preview.title ?? host} を開く`}
+      accessibilityLabel={t("{name} を開く", { name: preview.title ?? host })}
       onPress={() => openUrl(url)}
       className="overflow-hidden rounded-[14px] border border-line bg-chip"
     >
@@ -323,19 +324,19 @@ function InvoiceCard({ pr }: { pr: string }) {
   const msat = invoiceMsat(pr);
   const pay = () => {
     // 金額の入っていない請求書は払わない（いくら払うかを相手が決められてしまう）
-    if (!msat) return Alert.alert("この請求書は払えません", "金額が入っていない（または読めない）請求書です");
+    if (!msat) return Alert.alert(t("この請求書は払えません"), t("金額が入っていない（または読めない）請求書です"));
     const exact = msat % 1000 === 0 ? formatNumber(msat / 1000) : (msat / 1000).toLocaleString("ja-JP", { maximumFractionDigits: 3 });
-    Alert.alert("この請求書を払いますか？", `${exact} sats`, [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("この請求書を払いますか？"), `${exact} sats`, [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "払う",
+        text: t("払う"),
         onPress: () => {
           setState("paying");
           payInvoice(pr)
             .then(() => {
               setState("paid");
               feedback.zap(Math.round(msat / 1000));
-              toast("支払いました");
+              toast(t("支払いました"));
             })
             .catch((e: unknown) => {
               setState("idle");
@@ -356,16 +357,16 @@ function InvoiceCard({ pr }: { pr: string }) {
   const showQr = () => {
     feedback.tap();
     openSheet({
-      title: sats !== undefined ? `${formatNumber(sats)} sats の請求書` : "ライトニングの請求書",
+      title: sats !== undefined ? t("{sats} sats の請求書", { sats: formatNumber(sats) }) : t("ライトニングの請求書"),
       header: (
         <View className="items-center gap-[6px] pb-[6px]">
           <QrCode value={`lightning:${pr.toLowerCase()}`} size={196} />
           <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
-            ほかの端末のウォレットで読み取って払えます{expiry ? `（${expiry.text}）` : ""}
+            {t("ほかの端末のウォレットで読み取って払えます")}{expiry ? t("（{text}）", { text: expiry.text }) : ""}
           </Txt>
         </View>
       ),
-      items: [{ label: "請求書をコピー", icon: "copy", onPress: () => void copyInvoice(pr) }],
+      items: [{ label: t("請求書をコピー"), icon: "copy", onPress: () => void copyInvoice(pr) }],
     });
   };
   return (
@@ -374,7 +375,7 @@ function InvoiceCard({ pr }: { pr: string }) {
         <Icon name="zap-filled" size={24} tone="accent" />
         <View className="flex-1 gap-[2px]">
           <Txt tone="sub" className="text-[11px]">
-            ライトニングの請求書
+            {t("ライトニングの請求書")}
           </Txt>
           <Txt
             round
@@ -382,11 +383,11 @@ function InvoiceCard({ pr }: { pr: string }) {
             className="text-[26px]"
             style={{ textShadowColor: colors.deep, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0, opacity: expired ? 0.5 : 1 }}
           >
-            {sats !== undefined ? `${formatNumber(sats)} sats` : "金額指定なし"}
+            {sats !== undefined ? `${formatNumber(sats)} sats` : t("金額指定なし")}
           </Txt>
         </View>
         <Button
-          label={state === "paid" ? "支払い済み" : state === "paying" ? "…" : expired ? "期限切れ" : "払う"}
+          label={state === "paid" ? t("支払い済み") : state === "paying" ? "…" : expired ? t("期限切れ") : t("払う")}
           variant="primary"
           disabled={state !== "idle" || expired}
           onPress={payOrElsewhere}
@@ -396,7 +397,8 @@ function InvoiceCard({ pr }: { pr: string }) {
         {expiry && state !== "paid" ? (
           <View className="flex-row items-center gap-[4px]">
             <Icon name="clock" size={13} tone={expired ? "hot" : "sub"} />
-            <Txt tone={expired ? "hot" : "sub"} className="text-[12px] font-bold" accessibilityLabel={expired ? "この請求書は期限切れです" : `支払いの期限まで${expiry.text.replace("あと", "")}`}>
+            {/* i18n-ignore（あと はライブラリの日本語の文を外すため） */}
+            <Txt tone={expired ? "hot" : "sub"} className="text-[12px] font-bold" accessibilityLabel={expired ? t("この請求書は期限切れです") : t("支払いの期限まで{time}", { time: expiry.text.replace("あと", "") })}>
               {expiry.text}
             </Txt>
           </View>
@@ -404,18 +406,18 @@ function InvoiceCard({ pr }: { pr: string }) {
         <View className="ml-auto flex-row gap-[6px]">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="請求書をコピー"
+            accessibilityLabel={t("請求書をコピー")}
             hitSlop={6}
             onPress={() => void copyInvoice(pr)}
             className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
             style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
           >
             <Icon name="copy" size={14} tone="fg" />
-            <Txt className="text-[12px] font-bold">コピー</Txt>
+            <Txt className="text-[12px] font-bold">{t("コピー")}</Txt>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="請求書の QR コードを出す"
+            accessibilityLabel={t("請求書の QR コードを出す")}
             hitSlop={6}
             onPress={showQr}
             className="h-[30px] flex-row items-center gap-[4px] rounded-full bg-panel px-[10px]"
@@ -481,7 +483,7 @@ function cwSummary(blocks: Block[]): string {
     else if (b.type === "images") media += b.images.length;
     else if (b.type === "video") media += 1;
   }
-  return [chars > 0 ? `${chars} 文字` : null, media > 0 ? `画像・動画 ${media}` : null].filter(Boolean).join("・") || "中身";
+  return [chars > 0 ? t("{n} 文字", { n: chars }) : null, media > 0 ? t("画像・動画 {n}", { n: media }) : null].filter(Boolean).join(t("・")) || t("中身");
 }
 
 type Props = {
@@ -552,16 +554,16 @@ const PlainNoteContent = memo(function NoteContent({
         <View className="flex-row items-center gap-[6px]">
           <Icon name="eye-off" size={15} tone="hot" />
           <Txt className="flex-1 text-[14px] leading-[21px]" numberOfLines={3}>
-            {warning || "閲覧注意"}
+            {warning || t("閲覧注意")}
           </Txt>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={revealed ? "閲覧注意の中身を隠す" : `閲覧注意${warning ? `：${warning}` : ""}。タップで表示`}
+          accessibilityLabel={revealed ? t("閲覧注意の中身を隠す") : warning ? t("閲覧注意：{warning}。タップで表示", { warning }) : t("閲覧注意。タップで表示")}
           onPress={() => setRevealed(!revealed)}
           className="self-start rounded-[8px] bg-chip px-[12px] py-[5px]"
         >
-          <Txt className="text-[12px] font-bold">{revealed ? "隠す" : `もっと見る（${cwSummary(all)}）`}</Txt>
+          <Txt className="text-[12px] font-bold">{revealed ? t("隠す") : t("もっと見る（{summary}）", { summary: cwSummary(all) })}</Txt>
         </Pressable>
       </View>
     ) : null;
@@ -607,7 +609,7 @@ const PlainNoteContent = memo(function NoteContent({
     truncated && depth > 0 ? (
         // 引用の中では、カードを押すとスレッドが開くので、続きはそちらで読む
         <Txt key="more" tone="accent" className="text-[12px]">
-          … 続きはタップして読む
+          {t("… 続きはタップして読む")}
         </Txt>
       ) : truncated ? (
         // Misskey と同じ：文の下の方をうすくぼかし、幅いっぱいの「もっと見る」
@@ -619,7 +621,7 @@ const PlainNoteContent = memo(function NoteContent({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="続きを読む"
+            accessibilityLabel={t("続きを読む")}
             hitSlop={4}
             onPress={() => {
               setOpened((o) => ({ n: o.n + 1, active: true, cw: false, from: blocks.length }));
@@ -628,14 +630,14 @@ const PlainNoteContent = memo(function NoteContent({
             style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
             className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
           >
-            <Txt className="text-[12.5px] font-bold">もっと見る</Txt>
+            <Txt className="text-[12.5px] font-bold">{t("もっと見る")}</Txt>
           </Pressable>
         </View>
       ) : collapse && expanded && depth === 0 ? (
         <Pressable
           key="more"
           accessibilityRole="button"
-          accessibilityLabel="たたむ"
+          accessibilityLabel={t("たたむ")}
           hitSlop={4}
           onPress={() => {
             setOpened((o) => ({ ...o, active: false }));
@@ -647,7 +649,7 @@ const PlainNoteContent = memo(function NoteContent({
           }}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
-          <Txt className="text-[12.5px] font-bold">閉じる</Txt>
+          <Txt className="text-[12.5px] font-bold">{t("閉じる")}</Txt>
         </Pressable>
       ) : null,
   ];

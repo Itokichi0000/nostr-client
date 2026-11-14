@@ -6,6 +6,7 @@ import { Icon } from "../icons/Icon";
 
 import { Txt } from "../Txt";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { t } from "@/i18n";
 
 /** 投稿内の画像。line の 2px 枠、chip の地。タップで全体表示 */
 export function NoteImage({ url }: { url: string }) {
@@ -18,7 +19,7 @@ export function NoteImage({ url }: { url: string }) {
     <>
       <Pressable
         accessibilityRole="imagebutton"
-        accessibilityLabel={`画像 ${name}。タップで拡大`}
+        accessibilityLabel={t("画像 {name}。タップで拡大", { name })}
         onPress={() => !failed && setOpen(true)}
         className="h-[180px] items-center justify-center rounded-[12px] bg-chip"
       >
@@ -41,7 +42,7 @@ export function NoteImage({ url }: { url: string }) {
       <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="閉じる"
+          accessibilityLabel={t("閉じる")}
           onPress={() => setOpen(false)}
           className="flex-1 bg-page"
           style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}

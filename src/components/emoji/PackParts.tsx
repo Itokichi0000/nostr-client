@@ -15,6 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { useCanSign } from "@/nostr/account";
 import { packNaddr, setPackInUse, type EmojiPack } from "@/nostr/emojiPacks";
+import { t } from "@/i18n";
 
 export const packPath = (p: { pubkey: string; d: string }) => `/emoji-pack/${packNaddr(p)}`;
 
@@ -39,15 +40,15 @@ export function UsePackButton({ pack, inUse, size = "sm" }: { pack: EmojiPack; i
       size={size}
       icon={inUse ? "check" : "plus"}
       variant={inUse ? "outline" : "primary"}
-      label={busy ? "…" : inUse ? "使っている" : "使う"}
-      accessibilityLabel={inUse ? `「${pack.title}」を使うのをやめる` : `「${pack.title}」を使う`}
+      label={busy ? "…" : inUse ? t("使っている") : t("使う")}
+      accessibilityLabel={inUse ? t("「{title}」を使うのをやめる", { title: pack.title }) : t("「{title}」を使う", { title: pack.title })}
       disabled={busy}
       onPress={() => {
         if (!canSign) return explainReadonly();
         feedback.pop(!inUse);
         setBusy(true);
         setPackInUse(pack.coord, !inUse)
-          .then(() => toast(inUse ? `「${pack.title}」を使うのをやめました` : `「${pack.title}」を絵文字の一覧に足しました`))
+          .then(() => toast(inUse ? t("「{title}」を使うのをやめました", { title: pack.title }) : t("「{title}」を絵文字の一覧に足しました", { title: pack.title })))
           .catch((e: unknown) => {
             feedback.error();
             toast(e instanceof Error ? e.message : String(e), "error");
@@ -63,7 +64,7 @@ export function PackCard({ pack, users, inUse }: { pack: EmojiPack; users: numbe
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`絵文字パック「${pack.title}」。${pack.emojis.length} 個${inUse ? "、使っている" : ""}`}
+      accessibilityLabel={inUse ? t("絵文字パック「{title}」。{n} 個、使っている", { title: pack.title, n: pack.emojis.length }) : t("絵文字パック「{title}」。{n} 個", { title: pack.title, n: pack.emojis.length })}
       onPress={() => router.push(packPath(pack))}
       className="gap-[8px] rounded-[18px] border border-line bg-panel px-[12px] py-[11px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
@@ -92,7 +93,7 @@ export function PackCard({ pack, users, inUse }: { pack: EmojiPack; users: numbe
         </View>
       ) : null}
       <Txt tone="sub" className="text-[11.5px]">
-        {pack.emojis.length} 個{users > 0 ? ` · フォローの ${users} 人が使っています` : ""}
+        {t("{n} 個", { n: pack.emojis.length })}{users > 0 ? t(" · フォローの {n} 人が使っています", { n: users }) : ""}
         {pack.about ? ` · ${pack.about.slice(0, 50)}` : ""}
       </Txt>
     </Pressable>

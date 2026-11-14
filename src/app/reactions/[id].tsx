@@ -23,6 +23,7 @@ import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
 import { useTheme } from "@/theme/ThemeProvider";
 import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
+import { t } from "@/i18n";
 
 type Tab = "like" | "repost" | "quote" | "zap";
 type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent };
@@ -130,16 +131,16 @@ export default function ReactionsScreen() {
 
   const total = rows.zap.reduce((n, r) => n + (r.sats ?? 0), 0);
   const tabs: { id: Tab; label: string }[] = [
-    { id: "like", label: `いいね ${rows.like.length}` },
-    { id: "repost", label: `リポスト ${rows.repost.length}` },
-    { id: "quote", label: `引用 ${rows.quote.length}` },
+    { id: "like", label: t("いいね {n}", { n: rows.like.length }) },
+    { id: "repost", label: t("リポスト {n}", { n: rows.repost.length }) },
+    { id: "quote", label: t("引用 {n}", { n: rows.quote.length }) },
     // 人数で並べる（金額の合計は見出しに出す）
     { id: "zap", label: `Zap ${rows.zap.length}` },
   ];
 
   return (
     <ScreenFrame>
-      <Window title={total > 0 ? `反応した人 · ⚡ ${formatNumber(total)} sats` : "反応した人"} onClose={goBack}>
+      <Window title={total > 0 ? t("反応した人 · ⚡ {sats} sats", { sats: formatNumber(total) }) : t("反応した人")} onClose={goBack}>
         <View className="flex-row border-b border-line">
           {tabs.map((t, i) => {
             const selected = tab === t.id;
@@ -185,7 +186,7 @@ export default function ReactionsScreen() {
                       // カスタム絵文字は、押すと自分のスタンプに足せる
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`${item.label} を自分のスタンプに足す`}
+                        accessibilityLabel={t("{code} を自分のスタンプに足す", { code: item.label })}
                         hitSlop={8}
                         onPress={() => item.url && openAddEmojiSheet([{ shortcode: (item.label ?? "").slice(1, -1), url: item.url }])}
                       >
@@ -220,7 +221,7 @@ export default function ReactionsScreen() {
               <View className="p-[12px]">
                 {eose ? (
                   <Txt tone="sub" className="text-[12px]">
-                    まだありません
+                    {t("まだありません")}
                   </Txt>
                 ) : (
                   <Loading />

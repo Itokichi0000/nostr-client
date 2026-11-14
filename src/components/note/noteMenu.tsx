@@ -2,6 +2,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import * as Clipboard from "expo-clipboard";
 import { translateNote } from "@/lib/translate";
+import { detectLang } from "@/lib/langDetect";
 import { router } from "expo-router";
 
 import { Alert } from "@/lib/alert";
@@ -36,6 +37,7 @@ import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
+import { t } from "@/i18n";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -58,7 +60,7 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
       if (opts?.retry === false) toast(message, "error");
       else
         toast(message, "error", {
-          action: { label: "もう一度", onPress: () => runAction(fn, done, onDone, opts) },
+          action: { label: t("もう一度"), onPress: () => runAction(fn, done, onDone, opts) },
           ms: RETRY_TOAST_MS,
         });
     });
@@ -67,8 +69,8 @@ export function runAction(fn: () => Promise<void>, done: string | null, onDone?:
 const RETRY_TOAST_MS = 7000;
 
 /** ブックマークに入れたときの知らせ（しおりの絵と「見る」） */
-export function bookmarkedToast(text = "ブックマークしました") {
-  toast(text, "ok", { icon: "bookmark", action: { label: "見る", onPress: () => router.push("/saved") } });
+export function bookmarkedToast(text?: string) {
+  toast(text ?? t("ブックマークしました"), "ok", { icon: "bookmark", action: { label: t("見る"), onPress: () => router.push("/saved") } });
 }
 
 /** 読み取り専用のときに押された操作：黙って何もしないのではなく、理由とどうすればいいかを知らせる */
@@ -76,34 +78,34 @@ export function bookmarkedToast(text = "ブックマークしました") {
 export function explainReadonly() {
   feedback.error();
   Alert.alert(
-    "いまは読むだけのログインです",
-    `投稿・いいね・DM・プロフィールの編集は、${SIGNING_LOGINS}でログインすると使えます`,
+    t("いまは読むだけのログインです"),
+    t("投稿・いいね・DM・プロフィールの編集は、{logins}でログインすると使えます", { logins: t(SIGNING_LOGINS) }),
     [
-      { text: "やめる", style: "cancel" },
-      { text: "ログインし直す", onPress: () => router.push("/account-add") },
+      { text: t("やめる"), style: "cancel" },
+      { text: t("ログインし直す"), onPress: () => router.push("/account-add") },
     ],
   );
 }
 
 /** ミュートする期間（X と同じ。期限が来たら自動で外す） */
 const MUTE_SPANS: { label: string; seconds: number | null }[] = [
-  { label: "24 時間", seconds: 86400 },
-  { label: "7 日", seconds: 7 * 86400 },
-  { label: "30 日", seconds: 30 * 86400 },
-  { label: "ずっと", seconds: null },
+  { label: "24 時間", seconds: 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "7 日", seconds: 7 * 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "30 日", seconds: 30 * 86400 }, // i18n-ignore（出すところで t() で訳す）
+  { label: "ずっと", seconds: null }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /** 人をミュートする期間を選ぶ（この端末だけのミュート） */
 export function openMuteMenu(pubkey: string, name: string) {
   openSheet({
-    title: `${name} をミュートする期間`,
+    title: t("{name} をミュートする期間", { name }),
     items: MUTE_SPANS.map((span) => ({
-      label: span.label,
+      label: t(span.label),
       icon: span.seconds ? ("clock" as const) : ("mute" as const),
       tone: span.seconds ? undefined : ("hot" as const),
       onPress: () => {
         mute(pubkey, span.seconds ? Math.floor(Date.now() / 1000) + span.seconds : undefined);
-        toast(span.seconds ? `${span.label} ミュートしました` : "ミュートしました");
+        toast(span.seconds ? t("{span} ミュートしました", { span: t(span.label) }) : t("ミュートしました"));
       },
     })),
   });
@@ -123,32 +125,32 @@ export function noteLink(event: NDKEvent): string {
 export function openRepostMenu(event: NDKEvent) {
   const reposted = useStatsStore.getState().byId[event.id]?.repostedByMe;
   openSheet({
-    title: "リポスト",
+    title: t("リポスト"),
     items: [
       reposted
         ? {
-            label: "リポストを取り消す",
+            label: t("リポストを取り消す"),
             icon: "repost",
             tone: "hot",
-            hint: "削除の依頼を送ります",
+            hint: t("削除の依頼を送ります"),
             onPress: () => {
               feedback.pop(false);
-              runAction(() => unrepost(event), "リポストを取り消しました", undefined, { onFail: () => markFailed(event.id, "repost") });
+              runAction(() => unrepost(event), t("リポストを取り消しました"), undefined, { onFail: () => markFailed(event.id, "repost") });
             },
           }
         : {
-            label: "リポスト",
+            label: t("リポスト"),
             icon: "repost",
-            hint: "そのまま自分のタイムラインに流します",
+            hint: t("そのまま自分のタイムラインに流します"),
             onPress: () => {
               feedback.pop();
-              runAction(() => repost(event), "リポストしました", undefined, { onFail: () => markFailed(event.id, "repost") });
+              runAction(() => repost(event), t("リポストしました"), undefined, { onFail: () => markFailed(event.id, "repost") });
             },
           },
       {
-        label: "引用して投稿",
+        label: t("引用して投稿"),
         icon: "quote",
-        hint: "コメントを付けて紹介します",
+        hint: t("コメントを付けて紹介します"),
         onPress: () => router.push({ pathname: "/compose", params: { quote: event.id } }),
       },
     ],
@@ -169,62 +171,66 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
   if (canSign) {
     const saved = isBookmarked(event.id);
     items.push({
-      label: saved ? "ブックマークを外す" : "ブックマーク",
+      label: saved ? t("ブックマークを外す") : t("ブックマーク"),
       icon: "bookmark",
       onPress: () => {
         feedback.pop(!saved);
         // 入れたときは、しおりの絵がぽんと出る知らせに「見る」（ブックマークの一覧へ。Instagram の「保存しました」のように）
-        runAction(() => setBookmark(event, !saved), saved ? "ブックマークを外しました" : null, saved ? undefined : bookmarkedToast);
+        runAction(() => setBookmark(event, !saved), saved ? t("ブックマークを外しました") : null, saved ? undefined : bookmarkedToast);
       },
     });
     if (mine) {
       const pinned = isPinned(event.id);
       items.push({
-        label: pinned ? "ピン留めを外す" : "プロフィールにピン留め",
+        label: pinned ? t("ピン留めを外す") : t("プロフィールにピン留め"),
         icon: "pin",
         onPress: () => {
           feedback.pop(!pinned);
-          runAction(() => setPin(event, !pinned), pinned ? "ピン留めを外しました" : "ピン留めしました");
+          runAction(() => setPin(event, !pinned), pinned ? t("ピン留めを外しました") : t("ピン留めしました"));
         },
       });
     }
   }
-  items.push({ label: "共有・コピー", icon: "share", onPress: () => openShareMenu(event) });
+  items.push({ label: t("共有・コピー"), icon: "share", onPress: () => openShareMenu(event) });
   if (!mine)
     items.push({
-      label: "翻訳する",
+      label: t("翻訳する"),
       icon: "translate",
-      onPress: () => void translateNote(event.id, event.content),
+      onPress: () => {
+        // 元の言葉がわかれば渡す（Google 翻訳でも、元の言葉を決めて開く）
+        const from = detectLang(event.content, event.tags);
+        void translateNote(event.id, event.content, from && from !== "other" ? from : undefined);
+      },
     });
   if (mine && canSign && event.kind === NDKKind.Text)
-    items.push({ label: "書き直す", icon: "edit", onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }) });
+    items.push({ label: t("書き直す"), icon: "edit", onPress: () => router.push({ pathname: "/compose", params: { rewrite: event.id } }) });
   if (!mine) {
     items.push({
-      label: muted ? `${authorName} のミュートを解除` : `${authorName} をミュート`,
+      label: muted ? t("{name} のミュートを解除", { name: authorName }) : t("{name} をミュート", { name: authorName }),
       icon: "mute",
       tone: muted ? "fg" : "hot",
       onPress: () => {
         if (!muted) return openMuteMenu(event.pubkey, authorName);
         unmute(event.pubkey)
-          .then(() => toast("ミュートを解除しました"))
+          .then(() => toast(t("ミュートを解除しました")))
           .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
       },
     });
-    if (canSign) items.push({ label: "通報…", icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
+    if (canSign) items.push({ label: t("通報…"), icon: "flag", tone: "hot", onPress: () => openReportMenu(event) });
   }
   if (mine && canSign) {
     items.push({
-      label: "この投稿を削除",
+      label: t("この投稿を削除"),
       icon: "trash",
       tone: "hot",
       onPress: () =>
-        Alert.alert("投稿を削除しますか？", "削除の依頼を送ります。リレーによっては残ることがあります。", [
-          { text: "やめる", style: "cancel" },
+        Alert.alert(t("投稿を削除しますか？"), t("削除の依頼を送ります。リレーによっては残ることがあります。"), [
+          { text: t("やめる"), style: "cancel" },
           {
-            text: "削除",
+            text: t("削除"),
             style: "destructive",
             onPress: () => {
-              const remove = () => runAction(() => deleteNote(event), "削除しました");
+              const remove = () => runAction(() => deleteNote(event), t("削除しました"));
               // ちゃぶ台返し：その投稿が画面に出ていれば、ひっくり返す演出のあとで消す（設定でオフにできる）
               if (usePrefs.getState().chabudai && flipTable(event.id)) {
                 feedback.smack();
@@ -235,7 +241,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
         ]),
     });
   }
-  items.push({ label: "そのほか…", icon: "more", onPress: () => openNoteMoreMenu(event, authorName) });
+  items.push({ label: t("そのほか…"), icon: "more", onPress: () => openNoteMoreMenu(event, authorName) });
 
   openSheet({ title: authorName, items });
 }
@@ -245,14 +251,14 @@ function openShareMenu(event: NDKEvent) {
   const canSign = !!ndk.signer;
   const items: SheetItem[] = [
     {
-      label: "リンクをコピー",
+      label: t("リンクをコピー"),
       icon: "link",
       onPress: () => {
-        Clipboard.setStringAsync(noteLink(event)).then(() => toast("リンクをコピーしました"));
+        Clipboard.setStringAsync(noteLink(event)).then(() => toast(t("リンクをコピーしました")));
       },
     },
     {
-      label: "共有…",
+      label: t("共有…"),
       icon: "share",
       onPress: () => {
         const url = noteLink(event);
@@ -260,45 +266,45 @@ function openShareMenu(event: NDKEvent) {
       },
     },
   ];
-  if (canSign) items.push({ label: "DM で送る", icon: "send", onPress: () => shareToDm(event) });
+  if (canSign) items.push({ label: t("DM で送る"), icon: "send", onPress: () => shareToDm(event) });
   if (canSign && event.kind === NDKKind.Text)
     items.push({
-      label: "Kemuri で紹介",
+      label: t("Kemuri で紹介"),
       icon: "flame",
       onPress: () => router.push({ pathname: "/story-new", params: { quote: event.id } }),
     });
   items.push(
     {
-      label: "本文をコピー",
+      label: t("本文をコピー"),
       icon: "copy",
       onPress: () => {
-        Clipboard.setStringAsync(event.content).then(() => toast("本文をコピーしました"));
+        Clipboard.setStringAsync(event.content).then(() => toast(t("本文をコピーしました")));
       },
     },
     {
-      label: "nostr: 参照をコピー",
+      label: t("nostr: 参照をコピー"),
       icon: "at",
       onPress: () => {
-        Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast("コピーしました"));
+        Clipboard.setStringAsync(`nostr:${event.encode()}`).then(() => toast(t("コピーしました")));
       },
     },
   );
-  openSheet({ title: "共有・コピー", items });
+  openSheet({ title: t("共有・コピー"), items });
 }
 
 /** 「そのほか」：反応した人・会話のつながり・あとで知らせる・会話の通知 */
 function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   const me = useAccount.getState().pubkey;
   const items: SheetItem[] = [
-    { label: "反応した人を見る", icon: "heart", onPress: () => router.push(`/reactions/${event.id}`) },
-    { label: "会話マップで見る", icon: "map", onPress: () => router.push(`/map/${event.id}`) },
-    { label: "のろしの広がりを見る", icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
+    { label: t("反応した人を見る"), icon: "heart", onPress: () => router.push(`/reactions/${event.id}`) },
+    { label: t("会話マップで見る"), icon: "map", onPress: () => router.push(`/map/${event.id}`) },
+    { label: t("のろしの広がりを見る"), icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
   ];
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
   if (ndk.signer) items.push(bookmarkPrivacyItem(event));
-  if (event.pubkey !== me) items.push({ label: `${authorName} のプロフィール`, icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
+  if (event.pubkey !== me) items.push({ label: t("{name} のプロフィール", { name: authorName }), icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // その投稿の人をフォローする・外す、リストに追加（プロフィールを開かなくても）
   if (ndk.signer && me && event.pubkey !== me) items.push(...authorMenuItems(event.pubkey, authorName));
   // どのリレーにあるか・ほかのリレーにも送る・中身を見る（まとめて 1 つの入り口に）
@@ -311,41 +317,41 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
     const trusted = useShieldPrefs.getState().trusted.includes(event.pubkey);
     if (trusted || strangerState(event.pubkey) === true)
       items.push({
-        label: trusted ? `${authorName} を「大丈夫」から外す` : `${authorName} は大丈夫（たたまない）`,
+        label: trusted ? t("{name} を「大丈夫」から外す", { name: authorName }) : t("{name} は大丈夫（たたまない）", { name: authorName }),
         icon: "shield",
-        hint: trusted ? undefined : "知らない人でも、この人の返信・通知・DM はたたみません（この端末だけ）",
+        hint: trusted ? undefined : t("知らない人でも、この人の返信・通知・DM はたたみません（この端末だけ）"),
         onPress: () => {
           setTrusted(event.pubkey, !trusted);
-          toast(trusted ? "「大丈夫」から外しました" : `${authorName} をたたまないようにしました`);
+          toast(trusted ? t("「大丈夫」から外しました") : t("{name} をたたまないようにしました", { name: authorName }));
         },
       });
   }
-  openSheet({ title: "そのほか", items });
+  openSheet({ title: t("そのほか"), items });
 }
 
 const REPORT_REASONS: { id: ReportReason; label: string }[] = [
-  { id: "spam", label: "スパム" },
-  { id: "impersonation", label: "なりすまし" },
-  { id: "nudity", label: "性的な内容" },
-  { id: "profanity", label: "暴言・嫌がらせ" },
-  { id: "illegal", label: "違法な内容" },
-  { id: "other", label: "その他" },
+  { id: "spam", label: "スパム" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "impersonation", label: "なりすまし" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "nudity", label: "性的な内容" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "profanity", label: "暴言・嫌がらせ" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "illegal", label: "違法な内容" }, // i18n-ignore（出すところで t() で訳す）
+  { id: "other", label: "その他" }, // i18n-ignore（出すところで t() で訳す）
 ];
 
 /** 通報（NIP-56）。理由を選ぶ。通報は公開されるイベントなので、そのことを書いておく */
 function openReportMenu(event: NDKEvent) {
   openSheet({
-    title: "通報",
+    title: t("通報"),
     items: REPORT_REASONS.map((r) => ({
-      label: r.label,
+      label: t(r.label),
       icon: "flag",
-      hint: r.id === "spam" ? "通報は公開されます（誰が通報したかも見えます）" : undefined,
+      hint: r.id === "spam" ? t("通報は公開されます（誰が通報したかも見えます）") : undefined,
       // 通報した投稿は、この端末ですぐに隠す（開き直しても隠したまま）
       onPress: () =>
         runAction(async () => {
           await report(event, r.id);
           hideReported(event.id);
-        }, "通報しました。この投稿は表示しません"),
+        }, t("通報しました。この投稿は表示しません")),
     })),
   });
 }
@@ -357,16 +363,16 @@ function openReportMenu(event: NDKEvent) {
 export function openUserReportMenu(pubkey: string, name: string) {
   if (!ndk.signer) return explainReadonly();
   openSheet({
-    title: `${name} を通報`,
+    title: t("{name} を通報", { name }),
     items: REPORT_REASONS.map((r) => ({
-      label: r.label,
+      label: t(r.label),
       icon: "flag",
-      hint: r.id === "spam" ? "通報は公開されます（誰が通報したかも見えます）" : undefined,
+      hint: r.id === "spam" ? t("通報は公開されます（誰が通報したかも見えます）") : undefined,
       onPress: () =>
         runAction(async () => {
           await reportUser(pubkey, r.id);
           mute(pubkey);
-        }, "通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）"),
+        }, t("通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）")),
     })),
   });
 }
@@ -396,7 +402,7 @@ export function openReactionPicker(event: NDKEvent) {
   const pick = (choice: EmojiChoice) => {
     closeSheet();
     usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
-    const shown = choice.label === "+" ? "❤️" : choice.stamp ? choice.stamp.label : choice.label;
+    const shown = choice.label === "+" ? "❤️" : choice.stamp ? t(choice.stamp.label) : choice.label;
     // スタンプはいくつも付けられる。もう付けているものを選ぶと、それだけを取り消す
     const already = Object.values(stats?.mine ?? {}).some((m) => m.content === choice.label || (choice.label === "+" && m.content === "+"));
     // ハリセンは、投稿をバシッと揺らして強めの手ごたえ
@@ -408,24 +414,24 @@ export function openReactionPicker(event: NDKEvent) {
       if (Object.hasOwn(mine, label)) await unreact(event, label);
       else await reactTo(event, content, emoji);
     };
-    runAction(go, already ? undoWord(reactionLabel(choice.label), shown) : `${shown} を送りました`, undefined, { onFail: () => markFailed(event.id, "react") });
+    runAction(go, already ? undoWord(reactionLabel(choice.label), shown) : t("{emoji} を送りました", { emoji: shown }), undefined, { onFail: () => markFailed(event.id, "react") });
   };
   const count = Object.keys(stats?.mine ?? {}).length;
 
   openSheet({
-    title: count > 0 ? `リアクション（付けたもの ${count}）` : "リアクション",
+    title: count > 0 ? t("リアクション（付けたもの {n}）", { n: count }) : t("リアクション"),
     header: <EmojiPicker onPick={pick} selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} />,
     items:
       count > 0
         ? [
             {
-              label: count > 1 ? `付けたリアクションを全部取り消す（${count}）` : "リアクションを取り消す",
+              label: count > 1 ? t("付けたリアクションを全部取り消す（{n}）", { n: count }) : t("リアクションを取り消す"),
               icon: "close",
               tone: "hot",
-              hint: "絵文字・スタンプはいくつでも付けられます。付けたものをもう一度選ぶと、それだけを取り消します",
+              hint: t("絵文字・スタンプはいくつでも付けられます。付けたものをもう一度選ぶと、それだけを取り消します"),
               onPress: () => {
                 feedback.pop(false);
-                runAction(() => unreact(event), "取り消しました", undefined, { onFail: () => markFailed(event.id, "react") });
+                runAction(() => unreact(event), t("取り消しました"), undefined, { onFail: () => markFailed(event.id, "react") });
               },
             },
           ]
@@ -443,9 +449,9 @@ export async function quickZap(event: NDKEvent, amount?: number) {
   }
   const sats = amount ?? usePrefs.getState().zapAmount;
   feedback.press();
-  toast(`⚡ ${formatNumber(sats)} sats を送っています…`);
+  toast(t("⚡ {sats} sats を送っています…", { sats: formatNumber(sats) }));
   // 払えなかったら、⚡ を小さく揺らして元に戻す（払えたときの「+21」・ビリビリは出さない）
-  runAction(() => sendZap(event, sats, ""), `⚡ ${formatNumber(sats)} sats を送りました`, () => feedback.zap(sats), {
+  runAction(() => sendZap(event, sats, ""), t("⚡ {sats} sats を送りました", { sats: formatNumber(sats) }), () => feedback.zap(sats), {
     retry: false,
     onFail: () => markFailed(event.id, "zap"),
   });

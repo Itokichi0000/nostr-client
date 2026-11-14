@@ -1,4 +1,4 @@
-// 投稿の本文の下に出す、追加の中身：投票（NIP-88）・消える時刻（NIP-40）・コミュニティ（NIP-72）
+// 投稿の本文の下に出す、追加の中身：翻訳・投票（NIP-88）・消える時刻（NIP-40）・コミュニティ（NIP-72）
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 import { memo, useMemo, useState } from "react";
@@ -10,7 +10,10 @@ import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
 import { safeNaddr } from "@/lib/nip19Safe";
 import { feedback } from "@/lib/feedback";
-import { clearTranslation, languageName, useTranslations } from "@/lib/translate";
+import { clearTranslation, languageName, setTranslationHidden, translateNote, useTranslations } from "@/lib/translate";
+import { useTranslatePrefs } from "@/lib/translatePrefs";
+import { detectLang, type PostLang } from "@/lib/langDetect";
+import { getLang, t } from "@/i18n";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useCommunity } from "@/nostr/community";
 import { parsePoll, usePollResult, vote, type Poll } from "@/nostr/polls";
@@ -25,9 +28,9 @@ export function expirationOf(e: NDKEvent): number | undefined {
 }
 
 function remain(sec: number): string {
-  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))} 分`;
-  if (sec < 86400) return `${Math.round(sec / 3600)} 時間`;
-  return `${Math.round(sec / 86400)} 日`;
+  if (sec < 3600) return t("{n} 分", { n: Math.max(1, Math.round(sec / 60)) });
+  if (sec < 86400) return t("{n} 時間", { n: Math.round(sec / 3600) });
+  return t("{n} 日", { n: Math.round(sec / 86400) });
 }
 
 function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
@@ -47,7 +50,7 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
 
   const submit = async (ids: string[]) => {
     if (!canSign) {
-      toast("投票は署名方式でログインすると使えます", "error");
+      toast(t("投票は署名方式でログインすると使えます"), "error");
       return;
     }
     setBusy(true);
@@ -65,7 +68,7 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
   };
 
   return (
-    <View className="gap-[6px]" accessibilityLabel="投票">
+    <View className="gap-[6px]" accessibilityLabel={t("投票")}>
       {poll.options.map((o) => {
         const n = result.counts[o.id] ?? 0;
         const pct = total > 0 ? Math.round((n / total) * 100) : 0;
@@ -76,7 +79,7 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
             key={o.id}
             accessibilityRole={poll.multiple ? "checkbox" : "radio"}
             accessibilityState={{ checked: mine || on, disabled: closed || busy }}
-            accessibilityLabel={`${o.label}${showResult ? `、${pct}%、${n} 票` : ""}`}
+            accessibilityLabel={showResult ? t("{label}、{pct}%、{n} 票", { label: o.label, pct, n }) : o.label}
             disabled={closed || busy}
             onPress={() => {
               feedback.tap();
@@ -108,20 +111,20 @@ function PollView({ event, poll }: { event: NDKEvent; poll: Poll }) {
       {poll.multiple && picked.length > 0 && !closed ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${picked.length} つに投票する`}
+          accessibilityLabel={t("{n} つに投票する", { n: picked.length })}
           disabled={busy}
           onPress={() => void submit(picked)}
           className="self-start rounded-full bg-accent px-[14px] py-[7px]"
         >
           <Txt tone="panel" className="text-[13px] font-bold">
-            {picked.length} つに投票する
+            {t("{n} つに投票する", { n: picked.length })}
           </Txt>
         </Pressable>
       ) : null}
       <Txt tone="sub" className="text-[11.5px]">
-        {result.voters} 人が投票 · {poll.multiple ? "いくつでも選べる" : "1 つ選ぶ"} ·{" "}
-        {closed ? "締め切りました" : poll.endsAt ? `あと ${remain(poll.endsAt - now)} で締め切り` : "締め切りなし"}
-        {voted && !closed ? " · 選び直せます" : ""}
+        {t("{n} 人が投票", { n: result.voters })} · {poll.multiple ? t("いくつでも選べる") : t("1 つ選ぶ")} ·{" "}
+        {closed ? t("締め切りました") : poll.endsAt ? t("あと {time} で締め切り", { time: remain(poll.endsAt - now) }) : t("締め切りなし")}
+        {voted && !closed ? ` · ${t("選び直せます")}` : ""}
       </Txt>
     </View>
   );
@@ -133,7 +136,7 @@ function CommunityBadge({ coord }: { coord: string }) {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`コミュニティ ${c?.name ?? ""} を開く`}
+      accessibilityLabel={t("コミュニティ {name} を開く", { name: c?.name ?? "" })}
       onPress={() => {
         const naddr = safeNaddr(34550, author, d.join(":"));
         if (naddr) router.push(`/community/${naddr}`);
@@ -143,7 +146,7 @@ function CommunityBadge({ coord }: { coord: string }) {
     >
       <Icon name="users" size={12} tone="accent" />
       <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-        {c?.name ?? "コミュニティ"}
+        {c?.name ?? t("コミュニティ")}
       </Txt>
     </Pressable>
   );
@@ -157,37 +160,87 @@ function ExpiryBadge({ expires }: { expires: number }) {
     <View className="flex-row items-center gap-[4px] rounded-full bg-chip px-[9px] py-[3px]">
       <Icon name="hourglass" size={12} tone="sub" />
       <Txt tone="sub" className="text-[11.5px]">
-        あと {remain(expires - now)} で消える
+        {t("あと {time} で消える", { time: remain(expires - now) })}
       </Txt>
     </View>
   );
 }
 
-/** 訳（メニューの「翻訳する」を押したときだけ） */
+/** 訳（「翻訳する」を押したとき・自動で訳したとき）。「原文を表示」でしまう（訳は覚えたまま） */
 function Translation({ id }: { id: string }) {
-  const t = useTranslations((s) => s.byId[id]);
-  if (!t) return null;
+  const tr = useTranslations((s) => s.byId[id]);
+  if (!tr || (tr.state === "done" && tr.hidden)) return null;
   return (
-    <View className="gap-[3px] rounded-[14px] bg-chip px-[11px] py-[8px]" accessibilityLabel="訳">
+    <View className="gap-[3px] rounded-[14px] bg-chip px-[11px] py-[8px]" accessibilityLabel={t("訳")}>
       <View className="flex-row items-center gap-[5px]">
         <Icon name="translate" size={12} tone="sub" />
-        <Txt tone="sub" className="flex-1 text-[11px]">
-          {t.state === "done" ? `${languageName(t.from)}から訳しました（この端末の中で）` : t.state === "loading" ? "訳しています…" : "訳せませんでした"}
+        <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={2}>
+          {tr.state === "done"
+            ? t("{lang}から訳しました（この端末の中で）", { lang: languageName(tr.from) })
+            : tr.state === "loading"
+              ? t("訳しています…")
+              : t("訳せませんでした")}
         </Txt>
-        <Pressable accessibilityRole="button" accessibilityLabel="訳を閉じる" hitSlop={8} onPress={() => clearTranslation(id)}>
-          <Icon name="close" size={12} tone="sub" />
-        </Pressable>
+        {tr.state === "done" ? (
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setTranslationHidden(id, true)}>
+            <Txt tone="accent" className="text-[11px] font-bold">
+              {t("原文を表示")}
+            </Txt>
+          </Pressable>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel={t("訳を閉じる")} hitSlop={8} onPress={() => clearTranslation(id)}>
+            <Icon name="close" size={12} tone="sub" />
+          </Pressable>
+        )}
       </View>
-      {t.state === "done" ? (
+      {tr.state === "done" ? (
         <Txt className="text-[14.5px] leading-[22px]" selectable>
-          {t.text}
+          {tr.text}
         </Txt>
-      ) : t.state === "error" ? (
+      ) : tr.state === "error" ? (
         <Txt tone="hot" className="text-[12.5px]">
-          {t.message}
+          {tr.message}
         </Txt>
       ) : null}
     </View>
+  );
+}
+
+/** 本文を読む投稿の種類（短文・話題・コメント・写真の説明） */
+const TEXT_KINDS = new Set([1, 11, 20, 1111]);
+
+/**
+ * 画面の言葉と違う言葉で書かれていれば、その言葉（「翻訳する」を出すか・自動で訳すか）。
+ * 自分の投稿・閲覧注意の投稿・訳さないと決めた言葉は null
+ */
+export function foreignLangOf(event: NDKEvent, me: string | null | undefined, never: PostLang[]): PostLang | null {
+  if (!TEXT_KINDS.has(event.kind ?? -1) || event.pubkey === me || !event.content.trim()) return null;
+  if (event.tags.some((tag) => tag[0] === "content-warning")) return null;
+  const lang = detectLang(event.content, event.tags);
+  if (!lang || lang === "other" || lang === getLang() || never.includes(lang)) return null;
+  return lang;
+}
+
+/** 本文の下の「翻訳する」（X の「ポストを翻訳」と同じ）。押したときだけ訳す・Google 翻訳を開く */
+function TranslateLink({ event, from }: { event: NDKEvent; from: PostLang }) {
+  const loading = useTranslations((s) => s.byId[event.id]?.state === "loading");
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={loading}
+      hitSlop={6}
+      onPress={() => {
+        feedback.tap();
+        void translateNote(event.id, event.content, from);
+      }}
+      className="flex-row items-center gap-[4px] self-start"
+      style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+    >
+      <Icon name="translate" size={12} tone="accent" />
+      <Txt tone="accent" className="text-[12.5px] font-bold">
+        {loading ? t("訳しています…") : t("翻訳する")}
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -197,11 +250,22 @@ export const NoteExtras = memo(function NoteExtras({ event }: { event: NDKEvent 
   const expires = expirationOf(event);
   const community = event.tags.find((t) => (t[0] === "A" || t[0] === "a") && t[1]?.startsWith("34550:"))?.[1];
   const translated = useTranslations((s) => !!s.byId[event.id]);
+  // 訳を出していない（しまった）ときだけ、本文の下に「翻訳する」
+  const showingTranslation = useTranslations((s) => {
+    const e = s.byId[event.id];
+    return !!e && !(e.state === "done" && e.hidden);
+  });
+  const me = useAccount((s) => s.pubkey);
+  const showLink = useTranslatePrefs((s) => s.showLink);
+  const never = useTranslatePrefs((s) => s.never);
+  const from = useMemo(() => (showLink ? foreignLangOf(event, me, never) : null), [event, me, never, showLink]);
+  const link = !!from && !showingTranslation;
   // 大喜利のお題の札
   const odai = isOdai(event);
-  if (!poll && !expires && !community && !translated && !odai) return null;
+  if (!poll && !expires && !community && !translated && !odai && !link) return null;
   return (
     <View className="gap-[6px]">
+      {link ? <TranslateLink event={event} from={from} /> : null}
       {translated ? <Translation id={event.id} /> : null}
       {poll ? <PollView event={event} poll={poll} /> : null}
       <View className="flex-row flex-wrap items-center gap-[6px]">

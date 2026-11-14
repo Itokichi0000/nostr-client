@@ -5068,7 +5068,8 @@ test("写真のタイル・ホームの並び・翻訳", async () => {
   await page.goto(BASE);
   await page.getByRole("tab", { name: "写真", exact: true }).click();
   await until(async () => (await page.getByLabel("写真。押すと投稿へ").count()) > 0, "写真のタイルが出ない", 15_000);
-  // 翻訳：ブラウザが訳せないときは Google 翻訳を開く
+  // 翻訳：ブラウザが訳せないときは Google 翻訳を開く（作業環境の Chromium は端末の中で訳せるので、ないことにする）
+  await stubTranslator(page, false);
   await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
   await page.goto(`${BASE}/thread/${english.id}`);
   await until(() => visible(page, "Good morning, friends"), "英語の投稿が出ない", 15_000);
@@ -5076,7 +5077,8 @@ test("写真のタイル・ホームの並び・翻訳", async () => {
     page.context().waitForEvent("page", { timeout: 15_000 }),
     (async () => {
       await page.getByLabel("その他の操作").first().click();
-      await page.getByText("翻訳する").click();
+      // 本文の下にも「翻訳する」があるので、メニューの中のもの（あとに出たもの）を押す
+      await page.getByText("翻訳する", { exact: true }).filter({ visible: true }).last().click();
     })(),
   ]);
   // 開いた直後は about:blank のことがある（COOP などで）。移るのを待ってから見る
@@ -11604,6 +11606,112 @@ test("ブラウザ拡張のログイン：開き直したとき、拡張で別�
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
   await sleep(5000);
   if (await visible(page, "ログインを読み込めませんでした")) throw new Error("拡張のアカウントを戻しても、ログインを読み込めない");
+  return page;
+});
+
+// ─── 投稿の翻訳（本文の下の「翻訳する」・自動で訳す） ───────────────
+// ブラウザの Translator API は、ある Chromium とない Chromium がある（作業環境の Chromium にはある）。
+// どちらでも同じになるよう、テストの中でまねに差し替える（stub：訳す・null：ないことにする）
+async function stubTranslator(page, stub) {
+  await page.context().addInitScript((on) => {
+    if (!on) {
+      delete window.Translator;
+      delete window.LanguageDetector;
+      window.Translator = undefined;
+      window.LanguageDetector = undefined;
+      return;
+    }
+    window.__translated = [];
+    window.Translator = {
+      availability: async () => "available",
+      create: async ({ sourceLanguage, targetLanguage }) => ({
+        translate: async (text) => {
+          window.__translated.push(`${sourceLanguage}>${targetLanguage}`);
+          return `[${targetLanguage}] ${text}`;
+        },
+      }),
+    };
+    window.LanguageDetector = undefined;
+  }, stub);
+}
+
+test("翻訳：日本語の画面では、英語の投稿の本文の下に「翻訳する」が出て、押すとその場で訳す・原文を表示に戻せる", async () => {
+  const me = user("e2e-tr-me");
+  const friend = user("e2e-tr-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The sunrise over the hills was beautiful today.", tags: [] });
+  const japanese = await publish(friend, { kind: 1, content: "おはようございます。今日は丘の上の朝日がきれいでした。", tags: [] });
+  const page = await open(me);
+  await stubTranslator(page, true);
+  await page.goto(`${BASE}/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の投稿の下に「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "[ja] Good morning, friends."), "押しても訳が出ない");
+  const pairs = await page.evaluate(() => window.__translated);
+  if (!pairs.includes("en>ja")) throw new Error(`元の言葉（英語）を渡して訳していない：${pairs.join(",")}`);
+  if (!(await visible(page, "英語から訳しました（この端末の中で）"))) throw new Error("どの言葉から訳したかが出ない");
+  // 原文を表示：訳をしまうと、また「翻訳する」が出る（押しても訳し直さない）
+  await page.getByRole("button", { name: "原文を表示" }).filter({ visible: true }).click();
+  await until(async () => !(await visible(page, "[ja] Good morning, friends.")), "原文を表示を押しても訳が消えない");
+  await until(async () => (await link.count()) === 1, "原文に戻したあと「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "[ja] Good morning, friends."), "もう一度押しても訳が出ない");
+  if ((await page.evaluate(() => window.__translated.length)) !== 1) throw new Error("しまった訳を出し直すときに、訳し直している");
+  // 日本語の投稿には出さない
+  await page.goto(`${BASE}/thread/${japanese.id}`);
+  await until(() => visible(page, "今日は丘の上の朝日がきれいでした"), "日本語の投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await link.count()) > 0) throw new Error("日本語の画面で、日本語の投稿にも「翻訳する」が出た");
+  return page;
+});
+
+test("翻訳：英語の画面では、日本語の投稿の下に「Translate」が出る（端末の中で訳せないときは Google 翻訳を開く）", async () => {
+  const me = user("e2e-tr-en-me");
+  const friend = user("e2e-tr-en-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const japanese = await publish(friend, { kind: 1, content: "おはようございます。今日は丘の上の朝日がきれいでした。", tags: [] });
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The sunrise over the hills was beautiful today.", tags: [] });
+  const page = await open(me, { locale: "en-US" });
+  await stubTranslator(page, false);
+  await page.context().route("https://translate.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "translate" }));
+  await page.goto(`${BASE}/thread/${japanese.id}`);
+  await until(() => visible(page, "今日は丘の上の朝日がきれいでした"), "日本語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "Translate", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の画面で、日本語の投稿の下に「Translate」が出ない");
+  const [popup] = await Promise.all([page.context().waitForEvent("page", { timeout: 15_000 }), link.click()]);
+  await popup.waitForURL(/translate\.google\.com/, { timeout: 10_000 }).catch(() => {});
+  const url = popup.url();
+  if (!url.includes("sl=ja") || !url.includes("tl=en")) throw new Error(`Google 翻訳を、元の言葉（ja）と画面の言葉（en）で開いていない：${url}`);
+  await popup.close();
+  // 英語の投稿には出さない
+  await page.goto(`${BASE}/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await link.count()) > 0) throw new Error("英語の画面で、英語の投稿にも「Translate」が出た");
+  return page;
+});
+
+test("翻訳：自動で訳す（設定）をオンにすると、端末の中で訳せるときは、見えている投稿を押さずに訳す", async () => {
+  const me = user("e2e-tr-auto-me");
+  const friend = user("e2e-tr-auto-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  await publish(friend, { kind: 1, content: "This is an automatic translation test post from a friend.", tags: [] });
+  const page = await open(me);
+  await stubTranslator(page, true);
+  await page.context().addInitScript(() => localStorage.setItem("noroshi.translate.v1", JSON.stringify({ state: { showLink: true, auto: true, never: [] }, version: 1 })));
+  await page.goto(BASE);
+  await until(() => visible(page, "[ja] This is an automatic translation test post"), "自動で訳していない", 15_000);
+  // 訳さない言葉に英語を入れると、「翻訳する」も出さない
+  await page.context().addInitScript(() => localStorage.setItem("noroshi.translate.v1", JSON.stringify({ state: { showLink: true, auto: false, never: ["en"] }, version: 1 })));
+  await page.goto(BASE);
+  await until(() => visible(page, "This is an automatic translation test post"), "投稿が出ない", 15_000);
+  await sleep(800);
+  if ((await page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("訳さない言葉にした英語の投稿に「翻訳する」が出た");
   return page;
 });
 

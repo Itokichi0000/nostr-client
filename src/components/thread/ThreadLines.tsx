@@ -10,6 +10,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
+import { t } from "@/i18n";
 
 /** 字下げする深さ（それより深いものは線だけ足す） */
 export const MAX_INDENT = 3;
@@ -95,7 +96,7 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${count} 件の返信を開く`}
+        accessibilityLabel={t("{n} 件の返信を開く", { n: count })}
         hitSlop={6}
         onPress={press}
         className="mb-[8px] ml-[70px] flex-row items-center gap-[4px] self-start rounded-full bg-soft px-[10px] py-[4px]"
@@ -103,7 +104,7 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
       >
         <Icon name="chevron-right" size={13} tone="accent" weight={2.4} />
         <Txt tone="accent" className="text-[12px] font-bold">
-          ＋{count} 件の返信
+          {t("＋{n} 件の返信", { n: count })}
         </Txt>
       </Pressable>
     );
@@ -111,7 +112,7 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`返信 ${count} 件をたたむ`}
+      accessibilityLabel={t("返信 {n} 件をたたむ", { n: count })}
       hitSlop={6}
       onPress={press}
       className="mb-[6px] ml-[70px] flex-row items-center gap-[3px] self-start px-[2px] py-[2px]"
@@ -119,7 +120,7 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
     >
       <Icon name="chevron-down" size={12} tone="sub" weight={2.2} />
       <Txt tone="sub" className="text-[11.5px]">
-        返信 {count} 件をたたむ
+        {t("返信 {n} 件をたたむ", { n: count })}
       </Txt>
     </Pressable>
   );

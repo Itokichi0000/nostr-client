@@ -48,6 +48,7 @@ import { settledFor } from "./rollingDirection";
 import { RelativeTime, TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
 import { HoverCardAnchor } from "../hover/HoverCard";
+import { isEnglish, t } from "@/i18n";
 
 export { ReactionGlyph } from "./ReactionChips";
 
@@ -163,7 +164,7 @@ function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring
     <HoverCardAnchor pubkey={pubkey}>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${displayName(profile, pubkey)} のプロフィール`}
+        accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })}
         onPress={() => router.push(`/user/${pubkey}`)}
         hitSlop={4}
       >
@@ -232,7 +233,7 @@ function ReplyContext({ event }: { event: NDKEvent }) {
     <View className="flex-row">
       <Pressable
         accessibilityRole={parent ? "link" : undefined}
-        accessibilityLabel={pTag ? `${displayName(profile, pTag)} への返信${parent ? "。返信先の投稿を開く" : ""}` : "返信"}
+        accessibilityLabel={pTag ? (parent ? t("{name} への返信。返信先の投稿を開く", { name: displayName(profile, pTag) }) : t("{name} への返信", { name: displayName(profile, pTag) })) : t("返信")}
         disabled={!parent}
         onPress={() => parent && router.push(`/thread/${parent}`)}
         hitSlop={6}
@@ -243,14 +244,24 @@ function ReplyContext({ event }: { event: NDKEvent }) {
         {pTag ? <Avatar pubkey={pTag} size={14} /> : null}
         <Txt tone="sub" className="shrink text-[11.5px]" numberOfLines={1}>
           {pTag ? (
-            <>
-              <Txt tone="fg" className="text-[11.5px] font-bold">
-                {displayName(profile, pTag)}
-              </Txt>{" "}
-              への返信
-            </>
+            // 英語は「Replying to 名前」の順、日本語は「名前 への返信」
+            isEnglish() ? (
+              <>
+                {t("への返信")}{" "}
+                <Txt tone="fg" className="text-[11.5px] font-bold">
+                  {displayName(profile, pTag)}
+                </Txt>
+              </>
+            ) : (
+              <>
+                <Txt tone="fg" className="text-[11.5px] font-bold">
+                  {displayName(profile, pTag)}
+                </Txt>{" "}
+                {t("への返信")}
+              </>
+            )
           ) : (
-            "返信"
+            t("返信")
           )}
         </Txt>
       </Pressable>
@@ -445,7 +456,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code && Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
     const emoji = code && url ? { shortcode: code, url } : undefined;
-    runAction(() => reactTo(event, content, emoji), `${glyphLabel(label)} を送りました`, undefined, { onFail });
+    runAction(() => reactTo(event, content, emoji), t("{emoji} を送りました", { emoji: glyphLabel(label) }), undefined, { onFail });
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
@@ -508,7 +519,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         kind="reply"
         icon="reply"
         count={s.replies ? compactNumber(s.replies) : undefined}
-        a11y={`返信 ${s.replies}件。返信する`}
+        a11y={t("返信 {n}件。返信する", { n: s.replies })}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
       />
       <Action
@@ -520,7 +531,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         bump={s.repostedByMe && justReacted(event.id)}
         pending={s.repostedByMe && !s.myRepostId}
         kick={{ fire: failFire(failed, "repost"), kind: "shake" }}
-        a11y={`リポスト ${s.reposts}件${s.repostedByMe ? "、リポスト済み" : ""}`}
+        a11y={s.repostedByMe ? t("リポスト {n}件、リポスト済み", { n: s.reposts }) : t("リポスト {n}件", { n: s.reposts })}
         onPress={canSign ? () => openRepostMenu(event) : explainReadonly}
       />
       <Action
@@ -534,8 +545,8 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
           mine.length > 0
-            ? `リアクション ${s.likes}件、${mine.map(glyphLabel).join("・")} でリアクション済み。押すと絵文字・スタンプを足す・取り消す`
-            : `リアクション ${s.likes}件。押すと絵文字・スタンプを選ぶ、長押しで ${quickShown} をすぐ送る`
+            ? t("リアクション {n}件、{mine} でリアクション済み。押すと絵文字・スタンプを足す・取り消す", { n: s.likes, mine: mine.map(glyphLabel).join(t("・")) })
+            : t("リアクション {n}件。押すと絵文字・スタンプを選ぶ、長押しで {quick} をすぐ送る", { n: s.likes, quick: quickShown })
         }
         onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
         onLongPress={canSign ? () => toggleQuickReaction(event) : undefined}
@@ -550,11 +561,11 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         pending={zapping}
         overlay={zapFx}
         kick={zapKick}
-        a11y={oneTap ? `Zap ${s.zapSats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）` : `Zap ${s.zapSats} sats。長押しで金額を選んですぐ送る`}
+        a11y={oneTap ? t("Zap {sats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）", { sats: s.zapSats }) : t("Zap {sats} sats。長押しで金額を選んですぐ送る", { sats: s.zapSats })}
         onPress={canSign ? () => (oneTap ? quickZap(event) : router.push({ pathname: "/zap", params: { event: event.id } })) : explainReadonly}
         onLongPress={canSign ? () => (oneTap ? router.push({ pathname: "/zap", params: { event: event.id } }) : openQuickZapMenu(event, name)) : undefined}
       />
-      <Action look={look} kind="more" icon="more" a11y="その他の操作" onPress={() => openNoteMenu(event, name)} />
+      <Action look={look} kind="more" icon="more" a11y={t("その他の操作")} onPress={() => openNoteMenu(event, name)} />
     </View>
     </RollScope.Provider>
   );
@@ -586,14 +597,14 @@ function FocusMeta({ event }: { event: NDKEvent }) {
       {reposts > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`のろしが ${reposts} 人に継がれました。広がりを見る`}
+          accessibilityLabel={t("のろしが {n} 人に継がれました。広がりを見る", { n: reposts })}
           onPress={() => router.push(`/spread/${event.id}`)}
           hitSlop={6}
           className="ml-auto flex-row items-center gap-[3px]"
         >
           <Icon name="flame" size={14} tone="accent" />
           <Txt tone="accent" className="text-[12px] font-bold">
-            {reposts} 人が継いだ
+            {t("{n} 人が継いだ", { n: reposts })}
           </Txt>
           <Icon name="chevron-right" size={14} tone="accent" />
         </Pressable>
@@ -605,11 +616,12 @@ function FocusMeta({ event }: { event: NDKEvent }) {
 /** スレッドの主役の数の行（返信・リポスト・リアクション・sats）。ないものは出さない。押すと、反応した人の画面のそのタブを開く */
 function FocusStats({ event }: { event: NDKEvent }) {
   const s = useNoteStats(event.id);
-  const items: { n: number; label: string; tab?: "like" | "repost" | "zap" }[] = [
-    { n: s.replies, label: "返信" },
-    { n: s.reposts, label: "リポスト", tab: "repost" as const },
-    { n: s.likes, label: "リアクション", tab: "like" as const },
-    { n: s.zapSats, label: "sats", tab: "zap" as const },
+  // unit：数のうしろに出す言葉（英語では数で単数・複数を変える）
+  const items: { n: number; label: string; unit: string; tab?: "like" | "repost" | "zap" }[] = [
+    { n: s.replies, label: t("返信"), unit: isEnglish() ? t("返信（数のあと）", { n: s.replies }) : t("返信") },
+    { n: s.reposts, label: t("リポスト"), unit: isEnglish() ? t("リポスト（数のあと）", { n: s.reposts }) : t("リポスト"), tab: "repost" as const },
+    { n: s.likes, label: t("リアクション"), unit: isEnglish() ? t("リアクション（数のあと）", { n: s.likes }) : t("リアクション"), tab: "like" as const },
+    { n: s.zapSats, label: "sats", unit: "sats", tab: "zap" as const },
   ].filter((x) => x.n > 0);
   if (items.length === 0) return null;
   return (
@@ -619,18 +631,18 @@ function FocusStats({ event }: { event: NDKEvent }) {
           <Pressable
             key={x.label}
             accessibilityRole="link"
-            accessibilityLabel={`${x.label} ${formatNumber(x.n)}。押すとだれが反応したかを見る`}
+            accessibilityLabel={t("{label} {n}。押すとだれが反応したかを見る", { label: x.label, n: formatNumber(x.n) })}
             hitSlop={6}
             onPress={() => router.push({ pathname: "/reactions/[id]", params: { id: event.id, tab: x.tab } })}
             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
           >
             <Txt tone="sub" className="text-[13px]">
-              <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.label}
+              <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
             </Txt>
           </Pressable>
         ) : (
           <Txt key={x.label} tone="sub" className="text-[13px]">
-            <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.label}
+            <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
           </Txt>
         ),
       )}
@@ -840,7 +852,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
     )
   ) : (
     <Txt tone="sub" className="text-[12px]">
-      {inner === null ? "元の投稿が見つかりません" : "読み込み中…"}
+      {inner === null ? t("元の投稿が見つかりません") : t("読み込み中…")}
     </Txt>
   );
   return (
@@ -963,15 +975,15 @@ export const NoteRow = memo(
           hoverable && hovered ? { backgroundColor: colors.chip } : null,
         ]}
         accessibilityRole={pressable ? "button" : undefined}
-        accessibilityLabel={pressable ? `${displayName(profile, event.pubkey)} の投稿、${relativeTime(event.created_at, nowSec())}` : undefined}
-        accessibilityHint={focus ? undefined : "タップでスレッドを開きます。長押しでメニュー"}
+        accessibilityLabel={pressable ? t("{name} の投稿、{time}", { name: displayName(profile, event.pubkey), time: relativeTime(event.created_at, nowSec()) }) : undefined}
+        accessibilityHint={focus ? undefined : t("タップでスレッドを開きます。長押しでメニュー")}
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : layout === "mochi" ? MOCHI_AVATAR + 11 : isDesignId(layout) ? DESIGN_HOT_INDENT[layout] : AVATAR + GUTTER }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
-                のろし中 · <HotCount id={event.id} /> 件の反応
+                {t("のろし中")} · <HotCount id={event.id} /> {t("件の反応")}
               </Txt>
             </View>
             <Smoke />

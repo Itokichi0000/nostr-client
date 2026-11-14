@@ -8,6 +8,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useUxPrefs } from "@/lib/uxPrefs";
 import { openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { quickZap } from "./noteMenu";
+import { t } from "@/i18n";
 
 export function openQuickZapMenu(event: NDKEvent, name?: string) {
   const usual = usePrefs.getState().zapAmount;
@@ -18,13 +19,13 @@ export function openQuickZapMenu(event: NDKEvent, name?: string) {
     label: `${formatNumber(sats)} sats`,
     icon: "zap",
     tone: sats === usual ? "accent" : undefined,
-    hint: sats === usual ? "いつもの金額" : undefined,
+    hint: sats === usual ? t("いつもの金額") : undefined,
     onPress: () => void quickZap(event, sats),
   }));
   items.push({
-    label: "金額とひとことを決めて送る…",
+    label: t("金額とひとことを決めて送る…"),
     icon: "edit",
     onPress: () => router.push({ pathname: "/zap", params: { event: event.id } }),
   });
-  openSheet({ title: name ? `${name} にすぐ Zap` : "すぐ Zap", items });
+  openSheet({ title: name ? t("{name} にすぐ Zap", { name }) : t("すぐ Zap"), items });
 }

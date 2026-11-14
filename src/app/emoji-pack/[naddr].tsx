@@ -38,6 +38,7 @@ import {
   type EmojiPack,
   type PackEmoji,
 } from "@/nostr/emojiPacks";
+import { t } from "@/i18n";
 
 const run = (fn: () => Promise<unknown>, done: string) =>
   fn()
@@ -54,16 +55,16 @@ function AddEmojiForm({ pack }: { pack: EmojiPack }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const add = async () => {
-    if (!picked) return toast("画像を選んでください", "error");
+    if (!picked) return toast(t("画像を選んでください"), "error");
     const code = name.trim() || `emoji_${pack.emojis.length + 1}`;
-    if (!SHORTCODE.test(code)) return toast("名前は英数字と _ と - だけにしてください", "error");
-    setBusy("画像を置いています…");
+    if (!SHORTCODE.test(code)) return toast(t("名前は英数字と _ と - だけにしてください"), "error");
+    setBusy(t("画像を置いています…"));
     try {
       const up = await uploadMedia(picked, server);
-      setBusy("パックに入れています…");
+      setBusy(t("パックに入れています…"));
       await addEmojiToPack(pack.d, code, up.url);
       feedback.sent();
-      toast(`:${code}: をパックに足しました`);
+      toast(t(":{code}: をパックに足しました", { code }));
       setPicked(null);
       setName("");
     } catch (e) {
@@ -75,11 +76,11 @@ function AddEmojiForm({ pack }: { pack: EmojiPack }) {
   };
   return (
     <View className="gap-[10px] rounded-[20px] bg-soft p-[12px]">
-      <Txt className="text-[13px] font-bold">絵文字を足す</Txt>
+      <Txt className="text-[13px] font-bold">{t("絵文字を足す")}</Txt>
       <View className="flex-row items-center gap-[12px]">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={picked ? "絵文字の画像を選び直す" : "絵文字の画像を選ぶ"}
+          accessibilityLabel={picked ? t("絵文字の画像を選び直す") : t("絵文字の画像を選ぶ")}
           onPress={async () => {
             try {
               const img = (await pickMedia()).find((m) => m.mime.startsWith("image/"));
@@ -96,19 +97,19 @@ function AddEmojiForm({ pack }: { pack: EmojiPack }) {
         <View className="flex-1 gap-[4px]">
           <TextField
             value={name}
-            onChangeText={(t) => setName(t.replace(/[^A-Za-z0-9_-]/g, ""))}
-            placeholder={`名前（英数字と _ -。例：emoji_${pack.emojis.length + 1}）`}
-            accessibilityLabel="絵文字の名前"
+            onChangeText={(v) => setName(v.replace(/[^A-Za-z0-9_-]/g, ""))}
+            placeholder={t("名前（英数字と _ -。例：{example}）", { example: `emoji_${pack.emojis.length + 1}` })}
+            accessibilityLabel={t("絵文字の名前")}
             autoCapitalize="none"
             maxLength={40}
             keyboardType="ascii-capable"
           />
           <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-            正方形・背景が透明な画像がきれいです
+            {t("正方形・背景が透明な画像がきれいです")}
           </Txt>
         </View>
       </View>
-      <Button variant="primary" icon="plus" label={busy ?? "パックに足す"} disabled={!!busy} onPress={() => void add()} />
+      <Button variant="primary" icon="plus" label={busy ?? t("パックに足す")} disabled={!!busy} onPress={() => void add()} />
     </View>
   );
 }
@@ -119,18 +120,18 @@ function RenameForm({ pack, onDone }: { pack: EmojiPack; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <View className="gap-[8px] rounded-[18px] bg-soft p-[12px]">
-      <TextField value={title} onChangeText={setTitle} placeholder="パックの名前" accessibilityLabel="パックの新しい名前" maxLength={60} />
-      <TextField value={about} onChangeText={setAbout} placeholder="どんなパックか" accessibilityLabel="パックの新しい説明" maxLength={300} />
+      <TextField value={title} onChangeText={setTitle} placeholder={t("パックの名前")} accessibilityLabel={t("パックの新しい名前")} maxLength={60} />
+      <TextField value={about} onChangeText={setAbout} placeholder={t("どんなパックか")} accessibilityLabel={t("パックの新しい説明")} maxLength={300} />
       <View className="flex-row gap-[8px]">
-        <Button label="やめる" onPress={onDone} disabled={busy} />
+        <Button label={t("やめる")} onPress={onDone} disabled={busy} />
         <Button
           variant="primary"
           icon="check"
-          label={busy ? "保存しています…" : "保存"}
+          label={busy ? t("保存しています…") : t("保存")}
           disabled={busy}
           onPress={async () => {
             setBusy(true);
-            await run(() => renamePack(pack.d, title, about), "名前を変えました");
+            await run(() => renamePack(pack.d, title, about), t("名前を変えました"));
             setBusy(false);
             onDone();
           }}
@@ -176,13 +177,13 @@ export default function EmojiPackScreen() {
     openSheet({
       title: `:${e.shortcode}:`,
       items: [
-        { label: "パックの表紙にする", icon: "image", onPress: () => void run(() => setPackImage(pack.d, e.url), "表紙にしました") },
-        { label: "自分のスタンプにも足す", icon: "smile", onPress: () => void run(() => addEmojiToMyList(e), `:${e.shortcode}: を自分のスタンプに足しました`) },
+        { label: t("パックの表紙にする"), icon: "image", onPress: () => void run(() => setPackImage(pack.d, e.url), t("表紙にしました")) },
+        { label: t("自分のスタンプにも足す"), icon: "smile", onPress: () => void run(() => addEmojiToMyList(e), t(":{code}: を自分のスタンプに足しました", { code: e.shortcode })) },
         {
-          label: "このパックから消す",
+          label: t("このパックから消す"),
           icon: "trash",
           tone: "hot",
-          onPress: () => void run(() => removeEmojiFromPack(pack.d, e.shortcode), `:${e.shortcode}: をパックから消しました`),
+          onPress: () => void run(() => removeEmojiFromPack(pack.d, e.shortcode), t(":{code}: をパックから消しました", { code: e.shortcode })),
         },
       ],
     });
@@ -190,15 +191,15 @@ export default function EmojiPackScreen() {
 
   const remove = () =>
     pack &&
-    Alert.alert(`「${pack.title}」を消しますか？`, "削除の依頼を送ります。リレーによっては残ることがあります。これまでのリアクションの絵は、そのまま残ります", [
-      { text: "やめる", style: "cancel" },
+    Alert.alert(t("「{title}」を消しますか？", { title: pack.title }), t("削除の依頼を送ります。リレーによっては残ることがあります。これまでのリアクションの絵は、そのまま残ります"), [
+      { text: t("やめる"), style: "cancel" },
       {
-        text: "消す",
+        text: t("消す"),
         style: "destructive",
         onPress: () => {
           void deletePack(pack)
             .then(() => {
-              toast("パックを消しました");
+              toast(t("パックを消しました"));
               goBack();
             })
             .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
@@ -209,15 +210,15 @@ export default function EmojiPackScreen() {
   if (!coord)
     return (
       <ScreenFrame>
-        <Window title="絵文字パック" onClose={goBack}>
-          <EmptyState title="このパックは開けません" body="リンクの形が正しくありません" />
+        <Window title={t("絵文字パック")} onClose={goBack}>
+          <EmptyState title={t("このパックは開けません")} body={t("リンクの形が正しくありません")} />
         </Window>
       </ScreenFrame>
     );
 
   return (
     <ScreenFrame>
-      <Window title={pack?.title ?? "絵文字パック"} onClose={goBack}>
+      <Window title={pack?.title ?? t("絵文字パック")} onClose={goBack}>
         <FlatList
           data={pack?.emojis ?? []}
           keyExtractor={(e) => e.shortcode}
@@ -243,11 +244,11 @@ export default function EmojiPackScreen() {
                     <Txt round className="text-[18px]" numberOfLines={2}>
                       {pack.title}
                     </Txt>
-                    <Pressable accessibilityRole="link" accessibilityLabel="作った人のプロフィール" onPress={() => router.push(`/user/${pack.pubkey}`)}>
+                    <Pressable accessibilityRole="link" accessibilityLabel={t("作った人のプロフィール")} onPress={() => router.push(`/user/${pack.pubkey}`)}>
                       <Author pubkey={pack.pubkey} />
                     </Pressable>
                     <Txt tone="sub" className="text-[11.5px]">
-                      絵文字 {pack.emojis.length} 個
+                      {t("絵文字 {n} 個", { n: pack.emojis.length })}
                     </Txt>
                   </View>
                 </View>
@@ -258,20 +259,20 @@ export default function EmojiPackScreen() {
                   <UsePackButton pack={pack} inUse={inUse} size="md" />
                   <Button
                     icon="link"
-                    label="リンクをコピー"
+                    label={t("リンクをコピー")}
                     onPress={() => {
-                      void Clipboard.setStringAsync(`nostr:${packNaddr(pack)}`).then(() => toast("パックのリンクをコピーしました。投稿に貼ると、ほかの人も開けます"));
+                      void Clipboard.setStringAsync(`nostr:${packNaddr(pack)}`).then(() => toast(t("パックのリンクをコピーしました。投稿に貼ると、ほかの人も開けます")));
                     }}
                   />
                 </View>
                 {mine ? (
                   <>
-                    {renaming ? <RenameForm pack={pack} onDone={() => setRenaming(false)} /> : <Button icon="edit" label="名前と説明を変える" onPress={() => setRenaming(true)} />}
+                    {renaming ? <RenameForm pack={pack} onDone={() => setRenaming(false)} /> : <Button icon="edit" label={t("名前と説明を変える")} onPress={() => setRenaming(true)} />}
                     <AddEmojiForm pack={pack} />
                   </>
                 ) : null}
                 <Txt tone="sub" className="text-[12px] leading-[18px]">
-                  {mine ? "絵文字を押すと、表紙にする・パックから消す などができます" : "1 つだけほしいときは、絵文字を押すと自分のスタンプに足せます"}
+                  {mine ? t("絵文字を押すと、表紙にする・パックから消す などができます") : t("1 つだけほしいときは、絵文字を押すと自分のスタンプに足せます")}
                 </Txt>
               </View>
             ) : null
@@ -281,15 +282,15 @@ export default function EmojiPackScreen() {
             pack === undefined ? (
               <SkeletonRows count={2} />
             ) : pack === null ? (
-              <EmptyState title="パックが見つかりません" body="消されたか、つながっているリレーにありません" />
+              <EmptyState title={t("パックが見つかりません")} body={t("消されたか、つながっているリレーにありません")} />
             ) : (
-              <EmptyState title="まだ絵文字がありません" body={mine ? "上の「絵文字を足す」から入れられます" : undefined} />
+              <EmptyState title={t("まだ絵文字がありません")} body={mine ? t("上の「絵文字を足す」から入れられます") : undefined} />
             )
           }
           ListFooterComponent={
             mine ? (
               <View className="pt-[18px]">
-                <Button icon="trash" label="このパックを消す" onPress={remove} />
+                <Button icon="trash" label={t("このパックを消す")} onPress={remove} />
               </View>
             ) : null
           }
