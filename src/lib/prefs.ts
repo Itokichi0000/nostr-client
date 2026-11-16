@@ -27,7 +27,6 @@ import {
   type RepostStyleId,
   type StoryRingLook,
 } from "@/theme/postLook";
-import { isPlazaOutfit, type PlazaOutfit } from "@/components/plaza/plazaSeason";
 import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
@@ -194,16 +193,6 @@ type Prefs = {
   removeMutedWord: (word: string) => void;
   toggleMutedPubkey: (pubkey: string) => void;
   setNotify: (type: NotifyType, on: boolean) => void;
-  /** 自分の投稿を消すとき、ちゃぶ台をひっくり返す演出を出す（lib/comedy.ts） */
-  chabudai: boolean;
-  setChabudai: (on: boolean) => void;
-  // ─── 季節と行事・神社（まとまり 3・4） ───
-  /** 季節の行事の演出（お花見・七夕・十五夜・大晦日・お正月の日に、ホームの空に 1 日 1 回） */
-  seasonalShows: boolean;
-  setSeasonalShows: (on: boolean) => void;
-  /** Zap の画面を賽銭箱にする（ご縁の金額の札・チャリン） */
-  saisenZap: boolean;
-  setSaisenZap: (on: boolean) => void;
   // ── のろしくんとアプリの口調（components/mascot・lib/tone.ts）
   /** ゆるキャラ「のろしくん」を、空の画面・読み込み・エラーの画面に出す */
   mascot: boolean;
@@ -214,9 +203,6 @@ type Prefs = {
   /** 画面の言葉：端末に合わせる・日本語・英語（src/i18n） */
   language: LangPref;
   setLanguage: (l: LangPref) => void;
-  /** 広場での自分の服（ふだん・法被・浴衣・甚平・ねこ・たぬき）。自分の画面の中だけ（components/plaza/plazaSeason.ts） */
-  plazaOutfit: PlazaOutfit;
-  setPlazaOutfit: (o: PlazaOutfit) => void;
   // ─── Amethyst・動画と写真 ───
   /** 投稿の中の画像を、押すまで読まない（通信を減らしたい人向け。灰色の枠と「押して読む」） */
   imagesOnTap: boolean;
@@ -378,13 +364,6 @@ export const usePrefs = create<Prefs>()(
           };
         }),
       setNotify: (type, on) => set((s) => ({ notify: { ...s.notify, [type]: on } })),
-      chabudai: true,
-      setChabudai: (chabudai) => set({ chabudai }),
-      // ─── 季節と行事・神社（まとまり 3・4） ───
-      seasonalShows: true,
-      setSeasonalShows: (seasonalShows) => set({ seasonalShows }),
-      saisenZap: false,
-      setSaisenZap: (saisenZap) => set({ saisenZap }),
       // ── のろしくんとアプリの口調
       mascot: true,
       setMascot: (mascot) => set({ mascot }),
@@ -392,8 +371,6 @@ export const usePrefs = create<Prefs>()(
       setAppTone: (appTone) => set({ appTone }),
       language: "auto",
       setLanguage: (language) => set({ language }),
-      plazaOutfit: "normal",
-      setPlazaOutfit: (plazaOutfit) => set({ plazaOutfit: isPlazaOutfit(plazaOutfit) ? plazaOutfit : "normal" }),
       // ─── Amethyst・動画と写真 ───
       imagesOnTap: false,
       setImagesOnTap: (imagesOnTap) => set({ imagesOnTap }),
@@ -481,7 +458,8 @@ export const usePrefs = create<Prefs>()(
         if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
         if (p.language !== undefined && !["auto", "ja", "en"].includes(p.language)) delete p.language;
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
-        if (p.plazaOutfit !== undefined && !isPlazaOutfit(p.plazaOutfit)) delete p.plazaOutfit;
+        // 2026-11-16 にやめた設定（広場の服・ちゃぶ台・季節の行事・お賽銭）は読み捨てる
+        for (const k of ["plazaOutfit", "chabudai", "seasonalShows", "saisenZap"]) delete (p as Record<string, unknown>)[k];
         if (p.muteUntil !== undefined) {
           const clean: Record<string, number> = {};
           if (p.muteUntil && typeof p.muteUntil === "object")

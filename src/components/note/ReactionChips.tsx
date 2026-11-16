@@ -12,7 +12,6 @@ import { Pressable, View, type TextStyle, type ViewStyle } from "react-native";
 
 import { displayName } from "@/lib/format";
 import { justReacted } from "@/lib/reactionFx";
-import { ZABUTON_CONTENT } from "@/lib/zabuton";
 import { stampByShortcode } from "@/nostr/stamps";
 import { COMIC_DARK, COMIC_YELLOW, comicInk, neonOf, SHU } from "@/theme/designThemes";
 import { FONT_MINCHO_BOLD, FONT_MONO } from "@/theme/fonts";
@@ -81,7 +80,7 @@ type Props = {
 
 const a11yOf = (it: ReactionItem) => {
   if (!it.mine) return t("{label} {n}件。押すと同じ絵文字で反応", { label: it.label, n: it.n });
-  const action = it.label === ZABUTON_CONTENT ? t("座布団没収") : t("取り消し");
+  const action = t("取り消し");
   return it.pending
     ? t("{label} {n}件、自分も反応済み（リレーに届くのを待っています）。押すと{action}", { label: it.label, n: it.n, action })
     : t("{label} {n}件、自分も反応済み。押すと{action}", { label: it.label, n: it.n, action });

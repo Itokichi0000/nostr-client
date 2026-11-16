@@ -23,10 +23,6 @@ const CELL = 124;
 export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 
-/** 日本の建物（japanArt.ts が描く）。x・y・w・h は絵の外側の四角（px、TILE の倍数）。人の持ち場と木はここを避ける */
-export type LandmarkKind = "sento" | "vending" | "shrine" | "torii" | "kotatsu" | "dagashiya" | "lanterns" | "stalls";
-export type Landmark = Rect & { kind: LandmarkKind };
-
 export type World = {
   width: number;
   height: number;
@@ -49,8 +45,6 @@ export type World = {
   start: Point;
   /** 広場を開いたときに見せるところ（焚き火の輪と自分が入るように） */
   view: Point;
-  /** 日本の建物（銭湯・駄菓子屋・お社など）と、縁日の屋台・季節の飾りの場所 */
-  landmarks: Landmark[];
 };
 
 const snap = (n: number) => Math.round(n / TILE) * TILE;
@@ -81,23 +75,6 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
   ]
     .filter((s) => s.x > EDGE + 150 && s.x < width - EDGE - 150 && s.y > EDGE + 170 && s.y < height - EDGE - 110)
     .map(snapPt);
-  // 日本の建物：上の段に お社と鳥居・銭湯と自販機・駄菓子屋、左に こたつ、石だたみの上に提灯、下に屋台（縁日のほかは季節の飾り）。
-  // 話の輪の場所（spots）と、その看板・吹き出しにかからないところに置く
-  const lm = (kind: LandmarkKind, cx: number, base: number, w: number, h: number): Landmark => ({ kind, x: snap(cx - w / 2), y: snap(base - h), w, h });
-  const sentoX = plaza.x + plaza.w / 2 + 40;
-  const landmarks = [
-    lm("shrine", deck.x - 140, deck.y - 150, 104, 100),
-    lm("torii", deck.x - 140, deck.y - 34, 120, 96),
-    lm("sento", sentoX, plaza.y - 236, 200, 180),
-    lm("vending", sentoX + 154, plaza.y - 236, 88, 76),
-    lm("dagashiya", plaza.x + plaza.w + 352, plaza.y - 290, 192, 132),
-    lm("kotatsu", deck.x - 150, deck.y + deck.h + 130, 136, 100),
-    lm("lanterns", plaza.x + 196, plaza.y - 2, 280, 64),
-    lm("stalls", fire.x, plaza.y + plaza.h + 384, 532, 120),
-  ].filter((l) => l.x > 16 && l.x + l.w < width - 16 && l.y > 24 && l.y + l.h < height - EDGE + 8);
-  /** 木の絵の外側（幹の根もとから葉のてっぺんまで） */
-  const treeBox = (t: Point): Rect => ({ x: t.x - 90, y: t.y - 206, w: 180, h: 220 });
-  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const trees = [
     { x: plaza.x + plaza.w - 28, y: plaza.y + 52 },
     { x: deck.x - 90, y: deck.y + deck.h + 190 },
@@ -113,8 +90,6 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
     .filter((t) => t.x > EDGE + 40 && t.x < width - EDGE - 40 && t.y > EDGE + 80 && t.y < height - EDGE - 10)
     // 輪の場所には木を立てない（看板と人が葉に隠れないように）
     .filter((t) => spots.every((s) => dist({ x: t.x, y: t.y - 40 }, s) > 200))
-    // 建物の上には木を立てない
-    .filter((t) => landmarks.every((l) => !overlaps(treeBox(t), l)))
     .map(snapPt);
   const lamps = [
     { x: plaza.x + 28, y: plaza.y + 40 },
@@ -138,15 +113,13 @@ export function makeWorld(viewWidth: number, viewHeight: number, people: number)
       if (spots.some((s) => Math.abs(p.x - s.x) < 210 && Math.abs(p.y - s.y) < 170) || dist(p, start) < 80) continue;
       if (trees.some((t) => dist(p, { x: t.x, y: t.y - 30 }) < 96)) continue;
       if (lamps.some((l) => dist(p, l) < 44) || benches.some((b) => dist(p, b) < 50)) continue;
-      // 建物の上・すぐ下には立たない（人の体は足もとから上へ描くので、下はあけすぎない）
-      if (landmarks.some((l) => l.kind !== "lanterns" && p.x > l.x - 34 && p.x < l.x + l.w + 34 && p.y > l.y - 10 && p.y < l.y + l.h + 60)) continue;
       free.push(p);
     }
   }
   // 焚き火に近いものから（石だたみと木の床の上は近いことにする）。広いぶん、まばらにならないように
   const score = (p: Point) => dist(p, fire) - (inside(p, plaza, 10) || inside(p, deck, 10) ? 90 : 0);
   const slots = free.sort((a, b2) => score(a) - score(b2)).slice(0, Math.max(people + 6, Math.ceil(people * 1.6)));
-  return { width, height, plaza, deck, fire, spots, trees, lamps, benches, slots, start, view, landmarks };
+  return { width, height, plaza, deck, fire, spots, trees, lamps, benches, slots, start, view };
 }
 
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);

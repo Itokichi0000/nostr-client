@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
+import { feedback } from "@/lib/feedback";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
 import { justReacted, markFailed, recentZap, useFailFx, useZapFx, type FailKind } from "@/lib/reactionFx";
 import { countRender } from "@/nostr/diagnostics";
@@ -30,13 +31,9 @@ import { Enter } from "../Enter";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
-import { ComedyStage } from "./ComedyStage";
 import { FrameKindReset, MOCHI_RADIUS, useFramePress } from "./PostFrame";
 import { DesignBody, designBodyFont, designNameFont, DESIGN_HOT_INDENT, OWN_HOT } from "./DesignLayouts";
 import { HotCount, useHot } from "./hot";
-import { KusaPatch } from "./KusaPatch";
-import { comedyFeel } from "./comedyFeel";
-import { KUSA, undoWord } from "@/lib/comedy";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 // ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
 import { openQuickZapMenu } from "./quickZapMenu";
@@ -446,12 +443,12 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
 
   const press = (label: string) => {
     if (!canSign) return explainReadonly();
-    // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）。ハリセンはバシッ
+    // 押した瞬間に手ごたえを返す（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）
     const had = Object.hasOwn(s.mine, label);
-    comedyFeel(event, label, !had);
+    feedback.pop(!had);
     // 届かなかったら、札は数を戻してふわっと消え（ReactionChips）、＋ のボタンが小さく揺れる
     const onFail = () => markFailed(event.id, "react");
-    if (had) return runAction(() => unreact(event, label), undoWord(label, glyphLabel(label)), undefined, { onFail });
+    if (had) return runAction(() => unreact(event, label), t("{label} を取り消しました", { label: glyphLabel(label) }), undefined, { onFail });
     const content = label === "♥" ? "+" : label;
     const code = label.match(/^:([a-zA-Z0-9_+-]+):$/)?.[1];
     const url = code && Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
@@ -460,16 +457,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
-  const chips = <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
-  // 「草」が付いた投稿には、草が生える（押されるほど広がる）
-  const kusa = Object.hasOwn(s.emojis, KUSA) ? s.emojis[KUSA] : 0;
-  if (kusa <= 0) return chips;
-  return (
-    <View className="gap-[4px]">
-      <KusaPatch id={event.id} n={kusa} fresh={Object.hasOwn(s.mine, KUSA) && justReacted(event.id)} />
-      {chips}
-    </View>
-  );
+  return <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
 }
 
 /**
@@ -670,7 +658,6 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   if (focus) {
     return (
       <BodyFont.Provider value={designBodyFont(layoutFont)}>
-      <ComedyStage id={event.id}>
       <LikeTarget.Provider value={showStats ? event : null}>
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
@@ -688,19 +675,15 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         ) : null}
       </View>
       </LikeTarget.Provider>
-      </ComedyStage>
       </BodyFont.Provider>
     );
   }
 
-  // ハリセンを送ったら揺れる・ちゃぶ台返しで消える（ComedyStage。ふだんは何も動かさない）。
   // 写真をダブルタップすると、この投稿にいいね（LikeTarget。操作のボタンを出す投稿だけ）
   return (
-    <ComedyStage id={event.id}>
-      <LikeTarget.Provider value={showStats ? event : null}>
-        <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />
-      </LikeTarget.Provider>
-    </ComedyStage>
+    <LikeTarget.Provider value={showStats ? event : null}>
+      <ListBody event={event} name={name} showStats={showStats} hideReplyContext={hideReplyContext} />
+    </LikeTarget.Provider>
   );
 }
 

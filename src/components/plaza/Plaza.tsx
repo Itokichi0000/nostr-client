@@ -58,8 +58,6 @@ import {
   wanderTarget,
   type Point,
 } from "./plazaModel";
-import { isFestival, isNewYear, outfitOf, PLAZA_OUTFITS, plazaDate, SEASON_NAME, seasonAt, type Season } from "./plazaSeason";
-import { Fireworks, Snowfall } from "./PlazaSky";
 import { usePlazaLive, type LiveHit } from "./plazaLive";
 import { markAllPlazaRead, markPlazaRead, plazaReadKey, usePlazaRead } from "./plazaRead";
 import { faceToward, moveBody, playFx, resetPlaza, usePlaza, type Body } from "./plazaStore";
@@ -141,15 +139,6 @@ function restoredBody(s: PlazaSnapshot, pk: string, t: number): Body | null {
   if (!b || (b.mode !== "held" && b.mode !== "gather")) return null;
   return s.circle[pk] ? { ...b, mode: "group" } : { ...b, mode: "wander", nextMoveAt: t + 1200 + Math.random() * 2500 };
 }
-
-const SEASON_EMOJI: Record<Season, string> = { spring: "🌸", summer: "🎐", autumn: "🍁", winter: "⛄" };
-/** 季節の説明（出すところで t() を通す） */
-const SEASON_HINT: Record<Season, string> = {
-  spring: "春の広場です。桜が咲いて、花びらが舞っています", // i18n-ignore
-  summer: "夏の広場です。風鈴とひまわり。7/15 からの夕方は夏祭りになります", // i18n-ignore
-  autumn: "秋の広場です。紅葉とすすき、お月見だんご", // i18n-ignore
-  winter: "冬の広場です。雪が降って、こたつでねこが丸くなっています", // i18n-ignore
-};
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -283,13 +272,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const reduced = useReducedMotion();
   const online = useAnyRelayConnected();
   const now = useNow();
-  // 季節（日本時間）・時刻の帯・縁日（7/15〜8/31 の夕方から）。広場の時計は確かめのときだけ変えられる（plazaDate）
-  const date = plazaDate(now);
-  const tod = timeOfDay(date);
-  const season = seasonAt(date);
-  const festival = isFestival(date);
-  const newYear = isNewYear(date);
-  const myOutfit = usePrefs((s) => s.plazaOutfit);
+  const tod = timeOfDay(new Date(now * 1000));
   const canSign = useCanSign();
   const [view, setView] = useState({ w: 0, h: 0 });
   const wideView = view.w >= 700;
@@ -1115,41 +1098,17 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     const inCircle = new Set(groups.flatMap((g) => g.members));
     return residents.filter((pk) => !inCircle.has(pk) && voices.has(pk)).sort((a, b) => (voices.get(b)?.latestAt ?? 0) - (voices.get(a)?.latestAt ?? 0));
   }, [groups, residents, voices]);
-  // 左下の季節の札（押すと説明）
-  const seasonLabel = festival
-    ? { emoji: "🏮", text: t("夏祭り"), hint: t("夏祭りの縁日です（7/15〜8/31 の夕方から）。屋台が並び、夜は花火が上がります。浴衣・甚平の人が多くなります") }
-    : newYear
-      ? { emoji: "🎍", text: t("お正月"), hint: t("年末年始（12/20〜1/15）は、鳥居の前に門松が立ちます") }
-      : { emoji: SEASON_EMOJI[season], text: t("{season}の広場", { season: t(SEASON_NAME[season]) }), hint: t(SEASON_HINT[season]) };
-  /** 自分の服を選ぶ（自分の画面の中だけ。ほかの人には伝わらない） */
-  const chooseOutfit = () => {
-    feedback.tap();
-    openSheet({
-      title: t("広場の服（自分の画面の中だけ）"),
-      items: PLAZA_OUTFITS.map((o) => ({
-        label: `${o.emoji} ${t(o.label)}${o.id === myOutfit ? t("（いま）") : ""}`,
-        icon: o.id === myOutfit ? ("check" as const) : ("user" as const),
-        onPress: () => {
-          usePrefs.getState().setPlazaOutfit(o.id);
-          if (me) playFx(me, "hop");
-        },
-      })),
-    });
-  };
   const explain = () => {
     feedback.tap();
     toast(t("投稿した人が、その投稿を吹き出しにして集まっています。ほかの人の姿と動きは演出ですが、吹き出しの数と ❤️・⚡ の演出は、本当に届いた反応です"));
   };
-  /** 右上の「⋯」：広場のようす・服・季節・しくみ */
+  /** 右上の「⋯」：広場のようす・しくみ */
   const openMenu = () => {
     feedback.tap();
-    const outfit = PLAZA_OUTFITS.find((o) => o.id === myOutfit);
     openSheet({
       title: t("{name}の広場", { name: source.label }),
       items: [
         ...(!empty ? [{ label: t("広場のようす（話題ごとに、だれが何を書いたか）"), icon: "list" as const, onPress: () => setOverview(true) }] : []),
-        ...(me ? [{ label: t("広場の服を選ぶ（いま：{outfit}）", { outfit: `${outfit?.emoji ?? "👕"} ${t(outfit?.label ?? "ふだん")}` }), icon: "user" as const, onPress: () => setTimeout(chooseOutfit, 250) }] : []),
-        { label: t("いまの広場：{season}", { season: `${seasonLabel.emoji} ${seasonLabel.text}` }), icon: "calendar" as const, hint: seasonLabel.hint, onPress: () => toast(seasonLabel.hint) },
         ...(unreadCount > 0 ? [{ label: t("いまの声をすべて読んだにする"), icon: "check" as const, onPress: readAll }] : []),
         { label: t("広場のしくみ"), icon: "flame" as const, onPress: explain },
       ],
@@ -1191,7 +1150,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           >
             <View style={{ width: world.width + padRight, height: world.height + padBottom }}>
               <View style={{ width: world.width, height: world.height }}>
-                <PlazaGround world={world} tod={tod} season={season} festival={festival} newYear={newYear} />
+                <PlazaGround world={world} tod={tod} />
                 {/* 地面を押すと、自分がそこへ歩く */}
                 <Pressable accessible={false} onPress={walkTo} style={{ position: "absolute", left: 0, top: 0, width: world.width, height: world.height }} />
                 <Campfire p={world.fire} big paused={paused} />
@@ -1215,19 +1174,14 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
                     onTalk={goTalk}
                     onReact={onReact}
                     focused={focus?.pubkey === pk}
-                    outfit={outfitOf(pk, festival)}
                   />
                 ))}
-                {me ? <Resident key={`self-${me}`} pubkey={me} post={myLatest} self say={selfSay} paused={paused} onPress={goTalk} outfit={myOutfit} /> : null}
+                {me ? <Resident key={`self-${me}`} pubkey={me} post={myLatest} self say={selfSay} paused={paused} onPress={goTalk} /> : null}
               </View>
             </View>
           </ScrollView>
         </ScrollView>
       ) : null}
-
-      {/* 空の演出：縁日の夜の花火・冬の雪（画面に固定して重ねる） */}
-      {view.w > 0 && festival && tod === "night" ? <Fireworks width={view.w} height={view.h} paused={paused} /> : null}
-      {view.w > 0 && season === "winter" ? <Snowfall width={view.w} height={view.h} paused={paused} /> : null}
 
       {/* 上：だれの広場か（フォロー・日本語）・人数・話題のカード・メニュー・自分へ戻る。広場を広く見せるよう、少なく */}
       <View pointerEvents="box-none" style={{ position: "absolute", left: 10, right: 10, top: 10, flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", zIndex: 99999 }}>

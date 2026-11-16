@@ -61,7 +61,6 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("だれでも読めて書ける、公開のおしゃべり"), color: "#3a7bd5" },
       { path: "/events", label: tr("イベント"), tag: tr("集まりの予定"), icon: "calendar", desc: tr("集まり・勉強会などの予定"), color: "#f2545b" },
       { path: "/live", label: tr("ライブ"), tag: tr("いま配信中"), icon: "live", desc: tr("いま配信している人"), color: "#e5484d" },
-      { path: "/oogiri", label: tr("大喜利"), tag: tr("座布団を集める"), icon: "smile", desc: tr("お題に答えて、座布団を集める"), color: "#7a4aa8" },
     ],
   },
   {
@@ -72,14 +71,6 @@ export const MENU_SECTIONS: MenuSection[] = [
       // Amethyst・記事と予定：長い記事（NIP-23）を読む・書く
       { path: "/articles", label: tr("記事"), tag: tr("長い文を読む"), icon: "article", desc: tr("長い記事を読む・書く（下書きも）"), color: "#c2410c" },
       { path: "/web", label: tr("Web（nsite）"), short: "Web", tag: tr("Nostr のサイト"), icon: "globe", desc: tr("Nostr に置かれたサイトを見る"), color: "#17a2b8" },
-    ],
-  },
-  // 季節と行事・神社（まとまり 3・4）
-  {
-    title: tr("和のたのしみ"),
-    items: [
-      { path: "/omikuji", label: tr("おみくじ"), tag: tr("今日の運勢"), icon: "hand", desc: tr("1 日 1 回、今日の運勢を占う"), color: "#d9342b" },
-      { path: "/goshuin", label: tr("御朱印帳"), tag: tr("会った人の印"), icon: "pencil", desc: tr("名刺を交換した人の御朱印がたまる"), color: "#b8452f" },
     ],
   },
 ];

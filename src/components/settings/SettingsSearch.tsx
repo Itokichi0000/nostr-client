@@ -28,9 +28,8 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
   look: ["テーマ", "ライト", "ダーク", "ダークモード", "端末に合わせる", "画面の明るさ", "色と投稿の見た目", "アクセントの色", "色", "投稿の見た目", "スタンプの見た目", "リポストの見た目", "Kemuri の輪", "列の幅", "元の幅に戻す", "文字の大きさ", "文字サイズ", "フォント", "色のテーマ", "デザイン", "投稿のデザイン", "Sats-OS", "Genesis", "Cold Storage", "Lightning", "Mempool", "Paper Wallet", "和紙", "桜", "ターミナル", "新聞", "号外", "ネオン", "RPG", "コミック", "明るさ", "明朝", "等幅", "言語", "表示する言葉", "日本語", "English", "Language", "翻訳", "翻訳する", "自動で訳す", "Translate"], // i18n-ignore
   display: ["表示", "＋ の長押しで送るもの", "いつものリアクション", "リンクのプレビュー", "足あとを残す", "Kemuri を見たことを知らせる", "フォローの TL に返信も出す", "返信を隠す", "画像を押すまで読まない", "動画を押すまで読まない", "通信を減らす", "ギガ"], // i18n-ignore
   posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
-  effects: ["効果音", "音", "触覚", "振動", "バイブ", "Zap で空に花火", "新しいブロックで流れ星", "ちゃぶ台返しの演出", "季節の行事の演出", "Zap を賽銭箱にする", "お賽銭"], // i18n-ignore
+  effects: ["効果音", "音", "触覚", "振動", "バイブ", "Zap で空に花火", "新しいブロックで流れ星"], // i18n-ignore
   character: ["のろしくんを出す", "アプリの口調", "関西弁", "武士", "ギャル", "ゆるキャラ"], // i18n-ignore
-  plaza: ["広場の服", "法被", "浴衣", "甚平", "着ぐるみ"], // i18n-ignore
   account: ["ログアウト", "ログインのしかた", "アカウントを追加", "アカウントの切り替え", "秘密鍵を控える", "nsec", "Face ID", "指紋", "アプリを開いたときに 1 回だけ", "アカウントを消す"], // i18n-ignore
   wallet: ["NWC", "ウォレットをつなぐ", "既定の金額", "Zap の金額の並び", "Zap の金額", "ワンタップ Zap", "残高", "最近の出入り", "接続を解除"], // i18n-ignore
   push: ["プッシュ通知", "ntfy", "通知の種類", "いいね", "返信", "メンション", "リポスト", "Zap", "DM"], // i18n-ignore
@@ -55,9 +54,8 @@ export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
   look: ["theme", "light", "dark", "dark mode", "match device", "brightness", "colors", "accent color", "post style", "design", "sticker style", "repost style", "Kemuri ring", "column width", "text size", "font size", "font", "language", "English", "Japanese", "translate", "translation", "auto-translate"],
   display: ["display", "timeline", "quick reaction", "long-press reaction", "link preview", "footprints", "story views", "replies in timeline", "hide replies", "load images on tap", "load videos on tap", "data saver", "reduce data"],
   posting: ["posting", "undo send", "wait 5 seconds", "edit", "edit mode", "delete and repost", "drafts", "sync drafts", "client tag", "app name", "via Noroshi"],
-  effects: ["sound", "sound effects", "haptics", "vibration", "fireworks", "shooting star", "new block", "seasonal events", "table flip", "offering box", "saisen"],
+  effects: ["sound", "sound effects", "haptics", "vibration", "fireworks", "shooting star", "new block"],
   character: ["Noroshi-kun", "mascot", "app tone", "Kansai", "samurai", "gyaru"],
-  plaza: ["plaza", "outfit", "clothes", "happi", "yukata", "costume"],
   account: ["account", "log out", "logout", "sign out", "login method", "add account", "switch account", "private key", "back up key", "export key", "nsec", "Face ID", "fingerprint", "delete account"],
   wallet: ["wallet", "NWC", "connect wallet", "default amount", "zap amounts", "one-tap zap", "balance", "transactions", "disconnect"],
   push: ["push notifications", "ntfy", "notification types", "likes", "replies", "mentions", "reposts", "zaps", "DMs"],

@@ -18,8 +18,6 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useCommunity } from "@/nostr/community";
 import { parsePoll, usePollResult, vote, type Poll } from "@/nostr/polls";
 import { useTheme } from "@/theme/ThemeProvider";
-import { isOdai } from "@/nostr/oogiri";
-import { OogiriBadge } from "./Oogiri";
 
 /** NIP-40：消える時刻（なければ undefined） */
 export function expirationOf(e: NDKEvent): number | undefined {
@@ -260,16 +258,13 @@ export const NoteExtras = memo(function NoteExtras({ event }: { event: NDKEvent 
   const never = useTranslatePrefs((s) => s.never);
   const from = useMemo(() => (showLink ? foreignLangOf(event, me, never) : null), [event, me, never, showLink]);
   const link = !!from && !showingTranslation;
-  // 大喜利のお題の札
-  const odai = isOdai(event);
-  if (!poll && !expires && !community && !translated && !odai && !link) return null;
+  if (!poll && !expires && !community && !translated && !link) return null;
   return (
     <View className="gap-[6px]">
       {link ? <TranslateLink event={event} from={from} /> : null}
       {translated ? <Translation id={event.id} /> : null}
       {poll ? <PollView event={event} poll={poll} /> : null}
       <View className="flex-row flex-wrap items-center gap-[6px]">
-        {odai ? <OogiriBadge id={event.id} /> : null}
         {community ? <CommunityBadge coord={community} /> : null}
         {expires ? <ExpiryBadge expires={expires} /> : null}
       </View>

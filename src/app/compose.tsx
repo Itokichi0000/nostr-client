@@ -83,8 +83,6 @@ import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/co
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
-import { OogiriPanel } from "@/components/compose/OogiriPanel";
-import { odaiTags } from "@/nostr/oogiri";
 import { RewriteModeChoice } from "@/components/compose/RewriteMode";
 import { usePostOptions } from "@/lib/postOptions";
 import { canEditAsModification, publishEdit } from "@/nostr/edits";
@@ -280,7 +278,6 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
-    oogiri?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -365,8 +362,6 @@ export default function ComposeScreen() {
     focusPollAfterAdd.current = null;
     pollInputs.current[at]?.focus();
   }, [pollOptions.length]);
-  // 大喜利のお題：大喜利の画面の「お題を出す」から開いたときだけ（投稿画面の札には出さない）
-  const oogiriOn = params.oogiri === "1";
   const [cursor, setCursor] = useState(text.length);
   // 候補を入れた直後だけカーソルの位置を指定する（常に指定すると iOS で入力中にカーソルがちらつく）
   const [forcedSelection, setForcedSelection] = useState<
@@ -666,8 +661,6 @@ export default function ComposeScreen() {
             ),
           );
         if (community) tags.push(...communityTags(community));
-        // 大喜利のお題の印（投票には付けない）
-        if (!pollOn && oogiriOn && !isReply && !isQuote && !isCommunity && !isRewrite) tags.push(...odaiTags());
         // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
         tags.push(...zapSplit.tags());
         const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
@@ -1004,7 +997,6 @@ export default function ComposeScreen() {
               />
             </View>
           ) : null}
-          {oogiriOn && plainPost && !pollOn && !delivery ? <OogiriPanel /> : null}
           {pollOn && !delivery ? (
             <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]" onLayout={spot("poll")}>
               <View className="flex-row items-center gap-[6px]">
@@ -1380,9 +1372,7 @@ export default function ComposeScreen() {
                   if (forcedSelection) setForcedSelection(undefined);
                 }}
                 placeholder={
-                  oogiriOn && plainPost && !pollOn
-                    ? t("お題を書く（例：こんな〇〇はいやだ）")
-                    : isReply
+                  isReply
                     ? t("返信を書く")
                     : isQuote
                       ? t("ひとこと添える")

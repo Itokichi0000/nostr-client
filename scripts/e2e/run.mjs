@@ -831,7 +831,7 @@ test("動き：自分の投稿を消すと、ぱっと消えずに少し縮み�
   await note(me, "そっと消える投稿", 30);
   const root = await note(o, "消える返信のある話", 300);
   await publish(me, { kind: 1, created_at: now() - 200, content: "スレッドでそっと消える返信", tags: [["e", root.id, "", "root"], ["p", o.pk]] });
-  const page = await open(me, { prefs: { chabudai: false } });
+  const page = await open(me);
   // 消える動き（Vanish.web.tsx の CSS の transition）が、その文の入れもので始まったかを覚えておく
   await page.evaluate(() => {
     window.__fades = [];
@@ -5768,7 +5768,7 @@ test("広場：話題のカードに顔ぶれとそれぞれのひとことが�
   return page;
 });
 
-test("広場：下の「いまの声」に新しい順に並び、新着を押すとその人へ。届いた反応は数と演出に、返信した人は歩いてくる。人を押すと札からすぐ草を付けられる", async () => {
+test("広場：下の「いまの声」に新しい順に並び、新着を押すとその人へ。届いた反応は数と演出に、返信した人は歩いてくる。人を押すと札からすぐ 😂 を付けられる", async () => {
   const me = user("e2e-voice-me");
   const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => user(`e2e-voice-${x}`));
   await Promise.all([me, a, b, c, d].map(profile));
@@ -5812,23 +5812,23 @@ test("広場：下の「いまの声」に新しい順に並び、新着を押�
     return !!ba && !!bb && Math.hypot(ba.x - bb.x, ba.y - bb.y) < 150;
   }, "返信した人が、返信した相手のところへ歩いてこない", 12_000);
 
-  // 人を押すと札：草を押すと、その人の吹き出しの投稿にリアクション（kind 7「草」）が上がり、札は閉じる
+  // 人を押すと札：😂 を押すと、その人の吹き出しの投稿にリアクション（kind 7「😂」）が上がり、札は閉じる
   await page.getByLabel("e2e-voice-c（押すとリアクション・話しかける）").click();
   await page.getByTestId("plaza-quick-react").waitFor();
-  await page.getByRole("button", { name: "e2e-voice-cの投稿に草" }).click();
+  await page.getByRole("button", { name: "e2e-voice-cの投稿に笑う" }).click();
   await until(
-    async () => (await query({ kinds: [7], authors: [me.pk] })).some((e) => e.content === "草" && e.tags.some((t) => t[0] === "e" && t[1] === postC.id)),
-    "札の草がリレーに届かない",
+    async () => (await query({ kinds: [7], authors: [me.pk] })).some((e) => e.content === "😂" && e.tags.some((t) => t[0] === "e" && t[1] === postC.id)),
+    "札の 😂 がリレーに届かない",
   );
   if ((await page.getByTestId("plaza-quick-react").count()) > 0) throw new Error("リアクションしても札が閉じない");
-  await until(async () => (await page.getByTestId("plaza-fx-heart").count()) > 0, "自分の草の演出が出ない", 8000);
+  await until(async () => (await page.getByTestId("plaza-fx-heart").count()) > 0, "自分の 😂 の演出が出ない", 8000);
   // 札は、地面を押すと閉じる（歩かない）
   await page.getByLabel("e2e-voice-a（押すとリアクション・話しかける）").click();
   await page.getByTestId("plaza-quick-react").waitFor();
   await page.keyboard.press("Escape");
   await until(async () => (await page.getByTestId("plaza-quick-react").count()) === 0, "Esc で札が閉じない");
 
-  // 読んだ印は、開き直しても残る（b は押した、c は草を付けた）
+  // 読んだ印は、開き直しても残る（b は押した、c は 😂 を付けた）
   await page.reload();
   await page.getByLabel(/^フォローの広場にいる人：/).waitFor({ timeout: 15_000 });
   await voice(b, "いま丘の上にいます", false).waitFor({ timeout: 10_000 });
@@ -6211,273 +6211,6 @@ test("安全：知らない人の DM はリクエストに分かれて未読に�
   return page;
 });
 
-/** その投稿に、ほかの人たちの「草」（kind 7 の中身が 草）を n 件付ける */
-async function kusaFrom(n, target) {
-  for (let i = 0; i < n; i++)
-    await publish(user(`e2e-kusa-${i}`), { kind: 7, content: "草", tags: [["e", target.id], ["p", target.pubkey], ["k", "1"]] });
-}
-
-test("お笑い：「草」を押すと草が生えて数が増え、10 で草原・100 で大草原になる", async () => {
-  const me = user("e2e-kusa-me");
-  const author = user("e2e-kusa-author");
-  await profile(author);
-  const target = await note(author, "ふとんがふっとんだ", 60);
-  const big = await note(author, "みんな笑った", 120);
-  await kusaFrom(9, target);
-  await kusaFrom(100, big);
-  const page = await open(me);
-  await page.goto(`${BASE}/thread/${target.id}`);
-  await until(() => visible(page, "ふとんがふっとんだ"), "投稿が出ない");
-  await until(async () => (await page.getByLabel("草が生えています（草 9件）").count()) > 0, "「草」が 9 件付いた投稿に、草が生えない", 15_000);
-  // ＋ →「お笑い」の並びの「草」を送る（中身は文字そのまま）
-  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
-  await until(() => visible(page, "お笑い"), "ピッカーに「お笑い」の並びがない");
-  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "comedy-picker.png") });
-  await page.getByLabel("草", { exact: true }).first().click();
-  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === "草"), "「草」が送られない");
-  await until(async () => (await page.getByLabel("草原が生えています（草 10件）").count()) > 0, "10 件になっても「草原」にならない");
-  await until(() => visible(page, "草原 10"), "草原の言葉と数が出ない");
-  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kusa-field.png") });
-  // 100 件で大草原
-  await page.goto(`${BASE}/thread/${big.id}`);
-  await until(async () => (await page.getByLabel("大草原が生えています（草 100件）").count()) > 0, "100 件で「大草原」にならない", 15_000);
-  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kusa-wide.png") });
-  return page;
-});
-
-test("お笑い：座布団を送るとプロフィールの「もらった座布団」に積まれ、取り消すと「座布団没収」。ハリセンは強めの手ごたえ", async () => {
-  const me = user("e2e-zabuton-me");
-  const author = user("e2e-zabuton-author");
-  await profile(author);
-  const target = await note(author, "布団が吹っ飛んだ、と言ったら座布団が飛んできた", 60);
-  const other = await note(author, "それはないやろ", 30);
-  // スタンプは、はじめて使うときに画像を自分の画像サーバーへ置く（テストの Blossom のまね）
-  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
-  await page.goto(`${BASE}/thread/${target.id}`);
-  await until(() => visible(page, "座布団が飛んできた"), "投稿が出ない");
-  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
-  await page.getByLabel("お笑いスタンプ 座布団一枚", { exact: true }).first().click();
-  await until(
-    async () => (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).some((e) => e.content === ":noroshi_zabuton:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "noroshi_zabuton")),
-    "座布団（:noroshi_zabuton: と emoji タグ）が送られない",
-    15_000,
-  );
-  // プロフィールに「もらった座布団」
-  await goInApp(page, `/user/${author.pk}`);
-  await until(async () => (await page.getByLabel("もらった座布団 1 枚").count()) > 0, "プロフィールに「もらった座布団」が出ない", 15_000);
-  if (process.env.SHOT) {
-    await page.getByLabel("もらった座布団 1 枚").first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(process.env.SHOT, "zabuton-card.png") });
-  }
-  // 取り消すと「座布団没収」
-  await goInApp(page, `/thread/${target.id}`);
-  const chip = page.getByLabel(/^:noroshi_zabuton: 1件、自分も反応済み。押すと座布団没収/).filter({ visible: true }).first();
-  await until(async () => (await chip.count()) > 0, "付けた座布団に「押すと座布団没収」がない");
-  await chip.click();
-  await until(() => visible(page, "座布団没収！"), "座布団を取り消しても「座布団没収！」と出ない");
-  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).length > 0, "座布団を取り消す（kind 5）が送られない");
-  // ハリセン：押した瞬間に強めの手ごたえ（thud）
-  await goInApp(page, `/thread/${other.id}`);
-  await until(() => visible(page, "それはないやろ"), "2 つ目の投稿が出ない");
-  await page.evaluate(() => (window.__noroshiFeel = []));
-  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
-  await page.getByLabel("お笑いスタンプ なんでやねん", { exact: true }).first().click();
-  const feel = await page.evaluate(() => [...window.__noroshiFeel]);
-  if (!feel.includes("thud")) throw new Error(`ハリセンを押しても強めの手ごたえ（thud）がない：${feel.join(",")}`);
-  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [other.id] })).some((e) => e.content === ":noroshi_harisen:"), "ハリセンが送られない", 15_000);
-  return page;
-});
-
-test("お笑い：漫画の効果音スタンプがピッカーにあり、自分の投稿を消すとちゃぶ台返し（設定でオフにできる）", async () => {
-  const me = user("e2e-chabudai");
-  await profile(me);
-  const mine = await note(me, "ちゃぶ台をひっくり返したい", 30);
-  const page = await open(me);
-  await page.goto(`${BASE}/thread/${mine.id}`);
-  await until(() => visible(page, "ちゃぶ台をひっくり返したい"), "投稿が出ない");
-  await page.getByLabel(/^リアクション \d+件/).filter({ visible: true }).first().click();
-  await until(() => visible(page, "漫画の効果音"), "ピッカーに「漫画の効果音」の並びがない");
-  if (process.env.SHOT) {
-    await page.getByText("漫画の効果音").first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(process.env.SHOT, "manga-picker.png") });
-  }
-  for (const name of ["ゴゴゴゴ", "ドーン", "シーン…", "ｷﾗｰﾝ", "ザワ…", "バーン", "ドキッ", "ガーン"])
-    if ((await page.getByLabel(`文字スタンプ ${name}`, { exact: true }).count()) === 0) throw new Error(`効果音スタンプ「${name}」がピッカーにない`);
-  await page.keyboard.press("Escape");
-  await until(async () => !(await visible(page, "漫画の効果音")), "ピッカーが閉じない");
-  // 消す：確かめたあと、ちゃぶ台がひっくり返ってから消える
-  await page.getByLabel("その他の操作").filter({ visible: true }).first().click();
-  await page.getByText("この投稿を削除").click();
-  await until(() => visible(page, "ガッシャーン！"), "消すときに、ちゃぶ台返しの演出が出ない", 3000);
-  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "chabudai.png") });
-  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.some((t) => t[0] === "e" && t[1] === mine.id)), "ちゃぶ台返しのあと、削除が送られない");
-  // 設定でオフにすると、演出なしですぐ消す
-  const quiet = await note(me, "静かに消したい", 20);
-  const page2 = await open(me, { prefs: { chabudai: false } });
-  await page2.goto(`${BASE}/thread/${quiet.id}`);
-  await until(() => visible(page2, "静かに消したい"), "2 つ目の投稿が出ない");
-  await page2.getByLabel("その他の操作").filter({ visible: true }).first().click();
-  await page2.getByText("この投稿を削除").click();
-  await until(async () => (await query({ kinds: [5], authors: [me.pk] })).some((d) => d.tags.some((t) => t[0] === "e" && t[1] === quiet.id)), "オフのとき、削除が送られない");
-  if (await visible(page2, "ガッシャーン！")) throw new Error("ちゃぶ台返しをオフにしても演出が出る");
-  return page2;
-});
-
-// ─── 季節と行事・神社（まとまり 3・4） ───
-
-/** おみくじの結果（src/lib/omikuji.ts と同じ決め方）：運勢と番号 */
-function omikujiOf(pk, day) {
-  const h = sha256(new TextEncoder().encode(`noroshi-omikuji:${pk}:${day}`));
-  const roll = ((h[0] << 8) | h[1]) % 100;
-  const ranks = [["大吉", 16], ["中吉", 20], ["小吉", 18], ["吉", 22], ["末吉", 16], ["凶", 8]];
-  let acc = 0;
-  const rank = (ranks.find(([, w]) => (acc += w) > roll) ?? ranks[5])[0];
-  return { rank, number: (((h[2] << 8) | h[3]) % 100) + 1 };
-}
-/** 日本時間のその日時（月は 1〜12） */
-const jst = (y, m, d, h = 12) => new Date(Date.UTC(y, m - 1, d, h - 9));
-/** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
-const wafuShot = async (page, name, wait = 0) => {
-  if (!process.env.SHOT) return;
-  if (wait) await sleep(wait);
-  await page.screenshot({ path: path.join(process.env.SHOT, `wafu-${name}.png`) });
-};
-
-test("季節の行事：行事の日だけ開いて 1 回ホームの空に出る（お花見・七夕・除夜の鐘は今日の数）。おみくじは同じ日なら同じ結果、日が変わると変わり、投稿できる", async () => {
-  const me = user("e2e-season-me");
-  await profile(me);
-  // 大晦日（日本時間）の自分の投稿 2 つ
-  const eve = Math.floor(jst(2026, 12, 31, 9).getTime() / 1000);
-  await publish(me, { kind: 1, created_at: eve, content: "大晦日のひとこと" });
-  await publish(me, { kind: 1, created_at: eve + 60, content: "今年もありがとう" });
-  const page = await open(me, { clock: true });
-  const openAt = async (date) => {
-    await page.clock.setSystemTime(date);
-    await page.goto(BASE);
-    await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
-  };
-  await openAt(jst(2027, 4, 1, 10));
-  await until(() => visible(page, /お花見の季節です/), "お花見の日に、空に花びらと札が出ない");
-  await wafuShot(page, "hanami", 1500);
-  // 同じ日に開き直しても、もう出さない
-  await openAt(jst(2027, 4, 1, 18));
-  await sleep(3000);
-  if (await visible(page, /お花見の季節です/)) throw new Error("同じ日に 2 回出た");
-  await openAt(jst(2027, 7, 3));
-  await until(() => visible(page, /七夕/), "七夕の日に出ない");
-  await wafuShot(page, "tanabata", 1200);
-  await openAt(jst(2026, 12, 31, 14));
-  await until(() => visible(page, "🔔 除夜の鐘 2 / 108（今日の投稿と反応の数）"), "大晦日に、今日の投稿の数の除夜の鐘が出ない");
-  await wafuShot(page, "joya", 1200);
-  // 行事のない日には出ない
-  await openAt(jst(2027, 5, 20));
-  await sleep(3000);
-  for (const w of [/お花見/, /七夕/, /十五夜/, /除夜の鐘/, /あけましておめでとう/]) if (await visible(page, w)) throw new Error("行事のない日に演出が出た");
-
-  // おみくじ：公開鍵と日本時間の日付で決まる
-  await openAt(jst(2027, 1, 1, 9));
-  await until(() => visible(page, /あけましておめでとう/), "お正月に初日の出が出ない");
-  await wafuShot(page, "shogatsu", 2000);
-  const draw = async () => {
-    await page.goto(`${BASE}/omikuji`);
-    await page.getByRole("button", { name: "おみくじを引く" }).click();
-    const paper = page.getByLabel(/^おみくじの結果：/).filter({ visible: true });
-    await until(async () => (await paper.count()) > 0, "おみくじの結果が出ない");
-    return paper.first().getAttribute("aria-label");
-  };
-  const a = await draw();
-  await wafuShot(page, "omikuji", 800);
-  const want = omikujiOf(me.pk, "2027-01-01");
-  if (!a.startsWith(`おみくじの結果：${want.rank}（第${want.number}番）`)) throw new Error(`公開鍵と日付から決まる結果と違う：${a}（${want.rank} 第${want.number}番のはず）`);
-  // 同じ日に開き直すと、引いたあとの結果が同じまま出る
-  await page.goto(`${BASE}/omikuji`);
-  await until(() => visible(page, /今日のおみくじはもう引きました/), "同じ日に開き直しても、引いたことを覚えていない");
-  const again = await page.getByLabel(/^おみくじの結果：/).filter({ visible: true }).first().getAttribute("aria-label");
-  if (again !== a) throw new Error("同じ日なのに結果が変わった");
-  // 次の日は引き直せて、結果が変わる
-  await page.clock.setSystemTime(jst(2027, 1, 2, 9));
-  const b = await draw();
-  const want2 = omikujiOf(me.pk, "2027-01-02");
-  if (!b.startsWith(`おみくじの結果：${want2.rank}（第${want2.number}番）`)) throw new Error(`次の日の結果が、日付から決まるものと違う：${b}`);
-  if (b === a) throw new Error("日が変わっても同じ結果");
-  // 結果をそのまま投稿（#おみくじ で t タグ）
-  await page.getByRole("button", { name: "結果を投稿する" }).click();
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  await until(
-    async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content.includes(`「${want2.rank}」`) && e.tags.some((t) => t[0] === "t" && t[1] === "おみくじ")),
-    "おみくじの結果が #おみくじ の投稿にならない",
-    15_000,
-  );
-  return page;
-});
-
-test("年賀状：12 月〜1 月 15 日だけ DM の道具に出て、和のカードで送れる。届いた年賀状もカードで出て、干支の形でないものは文のまま", async () => {
-  const me = user("e2e-nenga-me");
-  const friend = user("e2e-nenga-friend");
-  await profile(me);
-  await profile(friend);
-  const page = await open(me, { clock: true });
-  await page.clock.setSystemTime(jst(2026, 11, 20));
-  await page.goto(`${BASE}/dm/${friend.pk}`);
-  await page.getByLabel("メッセージ", { exact: true }).waitFor({ timeout: 15_000 });
-  if ((await page.getByLabel("年賀状を送る").filter({ visible: true }).count()) > 0) throw new Error("11 月なのに年賀状の道具が出た");
-  await page.clock.setSystemTime(jst(2026, 12, 28));
-  await page.goto(`${BASE}/dm/${friend.pk}`);
-  await page.getByLabel("年賀状を送る").filter({ visible: true }).first().click();
-  await until(() => visible(page, /2027年は未年/), "年賀状の画面に、次の年の干支（未）が出ない");
-  await wafuShot(page, "nengajo-new", 500);
-  await page.getByRole("radio", { name: "賀正" }).click();
-  await page.getByLabel("年賀状のひとこと").fill("また焚き火しましょう");
-  await page.getByRole("button", { name: "年賀状を送る" }).filter({ visible: true }).last().click();
-  await until(
-    async () =>
-      (await rumorsFor(friend, (r) => r.tags.some((t) => t[0] === "noroshi-card" && t[1] === "nengajo" && t[2] === "未" && t[3] === "2027"))).some(
-        (r) => r.content.startsWith("🎍 賀正 2027") && r.content.includes("また焚き火しましょう"),
-      ),
-    "年賀状が、文とタグ（noroshi-card・nengajo・未）で届かない",
-    20_000,
-  );
-  await until(async () => (await page.getByLabel(/^年賀状：賀正。/).filter({ visible: true }).count()) > 0, "送った年賀状がカードで出ない");
-  // 届いた年賀状（ほかの Noroshi から）と、干支でない形のもの
-  const card = { kind: 14, created_at: now(), content: "🎍 謹賀新年 2027\n\nことしもよろしく\n\n🐑 2027年は未年（ひつじどし）", tags: [["p", me.pk], ["noroshi-card", "nengajo", "未", "2027"]] };
-  await sendRaw(nip59.wrapEvent(card, friend.sk, me.pk));
-  const odd = { kind: 14, created_at: now() + 1, content: "ねこ年の年賀状", tags: [["p", me.pk], ["noroshi-card", "nengajo", "猫"]] };
-  await sendRaw(nip59.wrapEvent(odd, friend.sk, me.pk));
-  await until(async () => (await page.getByLabel(/^年賀状：謹賀新年。ことしもよろしく/).filter({ visible: true }).count()) > 0, "届いた年賀状がカードで出ない", 15_000);
-  await until(() => visible(page, "ねこ年の年賀状"), "干支でない形のものが文で出ない");
-  if ((await page.getByLabel(/^年賀状：.*ねこ年/).count()) > 0) throw new Error("干支でない形のものをカードにした");
-  await wafuShot(page, "nengajo-dm", 500);
-  return page;
-});
-
-test("神社：お賽銭の Zap の札・御朱印帳", async () => {
-  const me = user("e2e-jinja-me");
-  const friend = user("e2e-jinja-friend");
-  await profile(me);
-  await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: "まつり", lud16: "matsuri@example.com" }) });
-  const page = await open(me, { prefs: { saisenZap: true } });
-  // お賽銭：賽銭箱とご縁の金額、切り替えるといつもの Zap
-  await goInApp(page, `/zap?pubkey=${friend.pk}`);
-  await until(async () => (await page.getByLabel("賽銭箱", { exact: true }).filter({ visible: true }).count()) > 0, "賽銭箱が出ない", 15_000);
-  for (const l of ["ご縁 5", "十分ご縁 15", "始終ご縁 45", "いいご縁 115"]) if (!(await visible(page, l))) throw new Error(`金額の札「${l}」がない`);
-  if (!(await visible(page, "お賽銭を入れる"))) throw new Error("送るボタンが「お賽銭を入れる」でない");
-  await wafuShot(page, "saisen", 500);
-  await page.getByRole("switch", { name: "賽銭箱にする" }).click();
-  await until(() => visible(page, "Zap する"), "切り替えても、いつもの Zap に戻らない");
-  if (await visible(page, "ご縁 5")) throw new Error("切り替えたあとも、ご縁の札が残っている");
-
-  // 御朱印帳：名刺を交換した人の御朱印
-  await page.evaluate(([owner, pk]) => localStorage.setItem(`noroshi.meetings.${owner}`, JSON.stringify({ [pk]: 1798675200 })), [me.pk, friend.pk]);
-  await page.goto(`${BASE}/goshuin`);
-  await until(async () => (await page.getByLabel(/^まつり の御朱印。/).filter({ visible: true }).count()) > 0, "御朱印帳に会った人の御朱印が出ない", 15_000);
-  await until(() => visible(page, "1 人の御朱印"), "御朱印の数が出ない");
-  await wafuShot(page, "goshuin", 800);
-
-  return page;
-});
-
-// ─── のろしくんと口調（components/mascot・lib/tone.ts） ───
-
 test("のろしくんと口調：関西弁にすると知らせ・空の画面の文が変わり、空の画面にのろしくんが出て、オフにすると消える", async () => {
   const me = user("e2e-mascot-tone");
   const page = await open(me);
@@ -6528,142 +6261,23 @@ test("エラーの画面：のろしくんが土下座して「すみません�
 /** SHOT=フォルダ のとき、画面を撮って残す（見た目を確かめるとき） */
 const shotIf = (page, name) => (process.env.SHOT ? page.screenshot({ path: path.join(process.env.SHOT, `${name}.png`) }) : null);
 
-test("大喜利：お題を出すと札が付き、スレッドの「回答」では座布団（1 人 1 枚）の多い順に並ぶ", async () => {
-  const me = user("e2e-oogiri-me");
-  await profile(me);
-  const page = await open(me);
-  // 投稿画面の札にはない。大喜利の画面の「お題を出す」から開くとお題になる
-  await goInApp(page, "/oogiri");
-  await page.getByRole("button", { name: "お題を出す" }).filter({ visible: true }).first().click();
-  await page.locator("textarea").first().waitFor();
-  await until(() => visible(page, /^本文が大喜利のお題になります/), "お題の説明が出ない");
-  await page.locator("textarea").first().fill("こんな忍者はいやだ");
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
-  let odai;
-  await until(async () => {
-    odai = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "こんな忍者はいやだ");
-    return !!odai;
-  }, "お題が上がらない", 15_000);
-  if (!odai.tags.some((t) => t[0] === "t" && t[1] === "oogiri") || !odai.tags.some((t) => t[0] === "noroshi-oogiri" && t[1] === "odai")) throw new Error(`お題の印がない：${JSON.stringify(odai.tags)}`);
-  const [a, b, c, d] = ["回答A", "回答B", "回答C", "見る人"].map((n) => user(n));
-  for (const u of [a, b, c, d]) await profile(u);
-  const answer = (u, text, ago) => publish(u, { kind: 1, created_at: now() - ago, content: text, tags: [["e", odai.id, "", "root"], ["p", me.pk]] });
-  const ansA = await answer(a, "足音がうるさい", 30);
-  const ansB = await answer(b, "巻物が電子書籍", 20);
-  const ansC = await answer(c, "分身がみんな寝ている", 10);
-  const zabuton = (u, target) => publish(u, { kind: 7, content: ":noroshi_zabuton:", tags: [["e", target.id], ["p", target.pubkey], ["emoji", "noroshi_zabuton", `${BASE}/e2e/icon-192.png`]] });
-  await zabuton(d, ansB);
-  await zabuton(a, ansB);
-  await zabuton(d, ansC);
-  // 同じ人がもう一度贈っても 1 枚
-  await zabuton(d, ansC);
-  // 座布団でないリアクションは数えない
-  await publish(d, { kind: 7, content: "+", tags: [["e", ansA.id], ["p", a.pk]] });
-  await publish(b, { kind: 7, content: "+", tags: [["e", ansA.id], ["p", a.pk]] });
-  await page.goto(`${BASE}/thread/${odai.id}`);
-  await until(() => visible(page, /^大喜利のお題/), "お題の札が出ない", 15_000);
-  await until(async () => (await page.getByRole("tab", { name: "回答（3）" }).count()) > 0, "「回答」のタブが出ない", 15_000);
-  await page.getByRole("tab", { name: "回答（3）" }).click();
-  const order = async () =>
-    // 一覧の行は位置で並ぶ（DOM の順は使い回しの順）ので、画面の上からの順に読む
-    page
-      .locator('[aria-label^="座布団 "][aria-label$=" 枚"]')
-      .evaluateAll((els) => els.filter((e) => e.offsetParent !== null).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top).map((e) => e.getAttribute("aria-label")));
-  await until(async () => (await order()).join() === "座布団 2 枚,座布団 1 枚,座布団 0 枚", "座布団の多い順に並ばない", 15_000).catch(async (e) => {
-    throw new Error(`${e.message}：${(await order()).join()}`);
-  });
-  await shotIf(page, "oogiri-answers");
-  const texts = await page
-    .getByText(/^(足音がうるさい|巻物が電子書籍|分身がみんな寝ている)$/)
-    .evaluateAll((els) => els.filter((e) => e.offsetParent !== null).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top).map((e) => e.textContent));
-  if (texts.join() !== "巻物が電子書籍,分身がみんな寝ている,足音がうるさい") throw new Error(`回答の並びがちがう：${texts.join()}`);
-  // 大喜利の一覧（メニュー）にも出る
-  await goInApp(page, "/oogiri");
-  await until(() => visible(page, "こんな忍者はいやだ"), "大喜利の一覧にお題が出ない", 15_000);
-  await shotIf(page, "oogiri-list");
-  return page;
-});
-
-test("ルビと縦書き：｜親文字《よみ》・漢字《よみ》は文字の上に小さく、縦書きの投稿は右から縦に並び、長いものは一覧で「もっと見る」", async () => {
+test("ルビ：｜親文字《よみ》・漢字《よみ》は文字の上に小さく出る", async () => {
   const me = user("e2e-tategaki-me");
   const friend = user("e2e-tategaki-friend");
   await profile(me);
   await profile(friend);
   await contacts(me, [friend]);
   const rubyNote = await note(friend, "今日は｜Nostr《のすたー》と漢字《かんじ》の話", 40);
-  const long = "むかしむかし、ある山《やま》の上に「おじいさん」とおばあさんがすんでいました。ラーメンが好きでした。".repeat(6);
-  const longNote = await publish(friend, { kind: 1, created_at: now() - 30, content: long, tags: [["noroshi-vertical", "1"]] });
-  await publish(friend, { kind: 1, created_at: now() - 20, content: "ゆきやこんこ\nあられやこんこ「ふってくる」\nねこはこたつで", tags: [["t", "haiku"], ["noroshi-verse", "5-7-5"]] });
+  // 前の版で送られた縦書き・川柳の印のある投稿は、ふつうの横書きで出る（2026-11-16 に縦書きの表示をやめた）
+  await publish(friend, { kind: 1, created_at: now() - 20, content: "ゆきやこんこ\nあられやこんこ\nねこはこたつで", tags: [["noroshi-verse", "5-7-5"]] });
   const page = await open(me);
   await page.goto(`${BASE}/thread/${rubyNote.id}`);
   await until(async () => (await page.locator("ruby rt", { hasText: "かんじ" }).count()) > 0, "漢字《かんじ》がルビにならない", 15_000);
   if ((await page.locator("ruby rt", { hasText: "のすたー" }).count()) === 0) throw new Error("｜Nostr《のすたー》がルビにならない");
   if (await visible(page, "《かんじ》")) throw new Error("《》の記号が残っている");
-  await shotIf(page, "ruby-thread");
-  // 一覧では長い縦書きを途中まで
   await page.goto(BASE);
-  await until(async () => (await page.getByLabel(/^縦書き：むかしむかし/).count()) > 0, "縦書きの投稿が縦書きで出ない", 15_000);
-  await until(() => visible(page, /^もっと見る（あと \d+ 列）$/), "長い縦書きに「もっと見る」が出ない");
-  await until(async () => (await page.getByLabel(/^短冊：ゆきやこんこ/).count()) > 0, "一覧で川柳が短冊で出ない");
-  await shotIf(page, "vertical-home");
-  if (process.env.SHOT) {
-    await page.goto(`${BASE}/thread/${longNote.id}`);
-    await sleep(2500);
-    await shotIf(page, "vertical-long");
-  }
-  return page;
-});
-
-test("広場をもっと日本に：建物と季節の飾り、夏祭りの夜は縁日と花火、冬は雪と門松。自分の服は広場と設定で選べる", async () => {
-  const me = user("e2e-japan-me");
-  const friend = user("e2e-japan-friend");
-  await Promise.all([profile(me), profile(friend)]);
-  await note(friend, "夏祭りに行きたい", 60);
-  await contacts(me, [friend]);
-  const page = await open(me, { prefs: { lastFeed: "plaza" } });
-  await page.getByLabel("自分（押すと広場で話す）").waitFor({ timeout: 15_000 });
-  // 広場の時計（plazaSeason.ts の plazaDate）を、夏祭りの夜（端末の時刻で 8/10 の 20 時半）に
-  await page.context().addInitScript(() => {
-    window.__noroshiPlazaDate = "2026-08-10T20:30:00";
-  });
-  await page.goto(BASE);
-  await page.getByTestId("plaza-ground-summer-festival").waitFor({ timeout: 15_000 });
-  await page.getByTestId("plaza-fireworks").waitFor();
-  // いまの季節と服は、右上の「⋯」の中
-  const menuHas = async (name) => {
-    await page.getByRole("button", { name: "広場のメニュー" }).click();
-    await page.getByRole("button", { name }).waitFor({ timeout: 5000 });
-  };
-  await menuHas(/^いまの広場：🏮 夏祭り/);
-  await page.keyboard.press("Escape");
-  await sleep(500);
-  // 広場の服：「⋯」から選ぶ（自分の画面の中だけ）
-  await page.getByTestId("plaza-self-outfit-normal").waitFor();
-  // 開いた直後は広場が何度か描き直されるので、メニューが出るまで押し直す
-  await until(async () => {
-    if ((await page.getByRole("button", { name: /ねこの着ぐるみ/ }).count()) > 0) return true;
-    if ((await page.getByRole("button", { name: /^広場の服を選ぶ/ }).count()) === 0) await page.getByRole("button", { name: "広場のメニュー" }).click();
-    await page.getByRole("button", { name: /^広場の服を選ぶ/ }).click({ timeout: 3000 }).catch(() => {});
-    await sleep(800);
-    return false;
-  }, "広場の服を選ぶメニューが開かない");
-  await page.getByRole("button", { name: /ねこの着ぐるみ/ }).click();
-  await page.getByTestId("plaza-self-outfit-neko").waitFor();
-  // 設定 →「広場」でも選べる
-  await page.goto(`${BASE}/settings?section=plaza`);
-  await page.getByRole("radio", { name: "広場の服：浴衣（ゆかた）" }).click();
-  await until(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state?.plazaOutfit)) === "yukata", "設定で選んだ服が保存されない");
-  await page.goto(BASE);
-  await page.getByTestId("plaza-self-outfit-yukata").waitFor({ timeout: 15_000 });
-  // 冬の年末：雪と門松。花火は出ない
-  await page.context().addInitScript(() => {
-    window.__noroshiPlazaDate = "2026-12-31T10:00:00";
-  });
-  await page.goto(BASE);
-  await page.getByTestId("plaza-ground-winter-newyear").waitFor({ timeout: 15_000 });
-  await page.getByTestId("plaza-snow").waitFor();
-  if ((await page.getByTestId("plaza-fireworks").count()) > 0) throw new Error("冬の朝に花火が出ている");
-  await menuHas(/^いまの広場：🎍 お正月/);
+  await until(() => visible(page, /ゆきやこんこ/), "川柳の印のある投稿が出ない", 15_000);
+  if ((await page.getByLabel(/^短冊：/).count()) > 0) throw new Error("川柳の印のある投稿が短冊で出た（縦書きの表示はやめた）");
   return page;
 });
 
@@ -11012,7 +10626,7 @@ test("もちもち：前のおすすめ（ぽかぽか）のままの人は新�
   // メニュー：マス目の名前と、いちばん下の札
   await goInApp(page, "/me");
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューのマス目が出ない", 15_000);
-  for (const label of ["コミュニティ", "グループ", "チャンネル", "バッジ", "おみくじ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
+  for (const label of ["コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   for (const text of ["チャットの部屋", "テーマの掲示板", "公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューのマス目に「${text}」のひとことがない`);
   await page.getByRole("button", { name: "安全（スパム対策）", exact: true }).click();
@@ -12051,32 +11665,6 @@ if (process.env.TOUR) {
       }
       await sleep(1200);
       await page.screenshot({ path: path.join(dir, "plaza-overview.png") });
-      // 季節と縁日（TOUR_PLAZA_DATES="2026-04-05T10:00:00,2026-08-10T20:30:00,…"）：広場の時計を変えて撮る
-      for (const when of (process.env.TOUR_PLAZA_DATES ?? "").split(",").filter(Boolean)) {
-        await page.context().addInitScript((d) => {
-          window.__noroshiPlazaDate = d;
-        }, when);
-        await page.goto(BASE);
-        await page.getByRole("tab", { name: "広場", exact: true }).click();
-        await sleep(3500);
-        // 上の話題のカードをたたんで、広場そのものを見る
-        const fold = page.getByRole("button", { name: "話題のカードをたたむ" });
-        if (await fold.count()) await fold.click();
-        await sleep(600);
-        await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}.png`) });
-        // 広場の左上・上・右上・左・下（お社と鳥居・銭湯・駄菓子屋・こたつ・屋台）も。広場の縦と横の ScrollView を直に動かす
-        for (const [name, x, y] of [["shrine", 60, 0], ["sento", 630, 30], ["shop", 1180, 0], ["kotatsu", 40, 420], ["stalls", 620, 860]]) {
-          await page.evaluate(([x, y]) => {
-            const outer = document.querySelector('[aria-label$="の広場"]');
-            if (!outer) return;
-            outer.scrollTop = y;
-            const inner = [...outer.querySelectorAll("div")].find((e) => e.scrollWidth > e.clientWidth + 10 && getComputedStyle(e).overflowX !== "visible");
-            if (inner) inner.scrollLeft = x;
-          }, [x, y]);
-          await sleep(700);
-          await page.screenshot({ path: path.join(dir, `plaza-${when.replace(/[:T]/g, "-")}-${name}.png`) });
-        }
-      }
     }
     // Amethyst・動画と写真（TOUR_MEDIA=1 のとき）：ライブ配信の画面とチャット、動画・写真の投稿、お絵かき
     if (process.env.TOUR_MEDIA) {

@@ -26,8 +26,6 @@ import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
-import { comedyFeel } from "./comedyFeel";
-import { CHABUDAI_MS, flipTable, undoWord } from "@/lib/comedy";
 // Amethyst・アカウントと安全：人の通報と、投稿の「リレーと中身」
 import { reportUser } from "@/nostr/reportUser";
 import { eventToolsItem } from "./eventTools";
@@ -229,14 +227,7 @@ export function openNoteMenu(event: NDKEvent, authorName: string) {
           {
             text: t("削除"),
             style: "destructive",
-            onPress: () => {
-              const remove = () => runAction(() => deleteNote(event), t("削除しました"));
-              // ちゃぶ台返し：その投稿が画面に出ていれば、ひっくり返す演出のあとで消す（設定でオフにできる）
-              if (usePrefs.getState().chabudai && flipTable(event.id)) {
-                feedback.smack();
-                setTimeout(remove, CHABUDAI_MS);
-              } else remove();
-            },
+            onPress: () => runAction(() => deleteNote(event), t("削除しました")),
           },
         ]),
     });
@@ -385,7 +376,7 @@ export function toggleQuickReaction(event: NDKEvent) {
   const choice = savedChoice(usePrefs.getState().quickReaction);
   // 押した瞬間に（付ける・外す）手ごたえ。長押しが決まった「ゴツッ」は Pressable が先に返している
   const had = Object.hasOwn(useStatsStore.getState().byId[event.id]?.mine ?? {}, reactionLabel(choice.label));
-  comedyFeel(event, reactionLabel(choice.label), !had);
+  feedback.pop(!had);
   runAction(async () => {
     const { content, emoji } = await resolveChoice(choice);
     const label = reactionLabel(content);
@@ -405,8 +396,7 @@ export function openReactionPicker(event: NDKEvent) {
     const shown = choice.label === "+" ? "❤️" : choice.stamp ? t(choice.stamp.label) : choice.label;
     // スタンプはいくつも付けられる。もう付けているものを選ぶと、それだけを取り消す
     const already = Object.values(stats?.mine ?? {}).some((m) => m.content === choice.label || (choice.label === "+" && m.content === "+"));
-    // ハリセンは、投稿をバシッと揺らして強めの手ごたえ
-    comedyFeel(event, reactionLabel(choice.label), !already);
+    feedback.pop(!already);
     const go = async () => {
       const { content, emoji } = await resolveChoice(choice);
       const label = reactionLabel(content);
@@ -414,7 +404,7 @@ export function openReactionPicker(event: NDKEvent) {
       if (Object.hasOwn(mine, label)) await unreact(event, label);
       else await reactTo(event, content, emoji);
     };
-    runAction(go, already ? undoWord(reactionLabel(choice.label), shown) : t("{emoji} を送りました", { emoji: shown }), undefined, { onFail: () => markFailed(event.id, "react") });
+    runAction(go, already ? t("{label} を取り消しました", { label: shown }) : t("{emoji} を送りました", { emoji: shown }), undefined, { onFail: () => markFailed(event.id, "react") });
   };
   const count = Object.keys(stats?.mine ?? {}).length;
 

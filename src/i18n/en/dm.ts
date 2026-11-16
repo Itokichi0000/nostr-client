@@ -119,10 +119,6 @@ const dm: Dict = {
     "Opens every message you've received again. Your signer app or browser extension may ask to decrypt once per message. Messages you can already read stay as they are.",
   "読み直す": "Reload",
   // ── 年賀状
-  "年賀状：{headline}。{body}。{eto}年": (v) => `New Year card: ${v.headline}. ${v.body}. Year of the ${v.animal}`,
-  "{year}年 元旦・": (v) => `New Year's Day ${v.y} · `,
-  "{eto}年（{yomi}どし）": (v) => `Year of the ${v.animal}`,
-  "年賀状を送る": "Send a New Year card",
   // ── 会話の通知を切る
   "通知を切る期間": "Mute notifications for",
   "8 時間": "8 hours",
@@ -186,13 +182,8 @@ const dm: Dict = {
   "送る": "Send",
   "{n} 件に送る": (v) => `Send to ${v.n}`,
   // ── 年賀状を送る画面
-  "年賀状": "New Year card",
   "{year}年は{eto}年（{yomi}どし）。Noroshi ではこのカードで、ほかのアプリでは文として届きます":
     (v) => `${v.year} is the Year of the ${v.animal}. Noroshi shows this card; other apps receive it as text`,
-  "文": "Message",
-  "ひとこと（なくても大丈夫・{n} 文字まで）": "Personal note (optional, up to {n} characters)",
-  "例：今年もお茶しましょう": "e.g. Let's grab tea this year",
-  "年賀状のひとこと": "New Year card note",
   // ── グループを作る
   "暗号化したまま数人で話せます（NIP-17）。本文は参加者にしか読めません。参加者を後から増やすと別のグループになります":
     "Chat with a few people, end-to-end encrypted (NIP-17). Only members can read messages. Adding people later makes a new group",

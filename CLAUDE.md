@@ -1982,6 +1982,9 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 日本カルチャーの機能（作業者の報告から。同じ不具合を作らないための決まり）：
 
+> **2026-11-16 に外した（10-90 章）。** 草・座布団・ハリセン・ちゃぶ台・川柳・大喜利・縦書き・年賀状・絵馬・だるま・お賽銭・季節の行事・広場の和の建物と服・お笑いと漫画の効果音のスタンプは、もうない。下の決まりで今も効くのは、のろしくん・アプリの口調・ルビ・`useDiary` の 3 つだけ。
+
+
 - 遊びの印はどれもタグ（`noroshi-` で始まる）か、ほかのクライアントでも読める中身にする：「草」は kind 7 の中身が文字の「草」（`lib/comedy.ts` の `KUSA`）、座布団は `:noroshi_zabuton:`（`lib/zabuton.ts`）、ハリセンは `:noroshi_harisen:`（どちらも NIP-30）、川柳は `["noroshi-verse","5-7-5"]`、大喜利は `["noroshi-oogiri","odai"]`、縦書きは `["noroshi-vertical","1"]`、年賀状は DM の rumor の `["noroshi-card","nengajo","<干支>","<年>"]`、絵馬・だるまは kind 30078（NIP-78、d が `noroshi-ema`・`noroshi-daruma`）
 - 投稿ごとの 1 回きりの演出（ハリセンで揺れる・ちゃぶ台返し）は `lib/comedy.ts` の `smackNote`・`flipTable` と `ComedyStage`（NoteBody を包む）。iPhone・Android は React Native の Animated、Web は動くあいだだけ CSS の keyframes。Reanimated にしない。押した瞬間の手ごたえは `components/note/comedyFeel.ts`
 - 座布団の数は贈った人の数（1 人 1 枚）。「もらった座布団」（`nostr/zabutonCount.ts`）と大喜利の回答の数（`nostr/oogiri.ts`）は数えるだけの購読（`skipVerification`・`dontSaveToCache`）。人の名前と一緒に出す一覧（いまのお題）は `verified()` を通す
@@ -2661,6 +2664,26 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 言葉ごとのフィード：公開リレーで、言葉を見分けて十分な数の投稿が出るか（作業環境からは公開リレーにつながらない）。人気は「いちばん新しい投稿を各リレー 100 件」から選ぶので、正確な 24 時間ではない
 - リレーのおすすめの組の中身（特に世界向けの 6 つ）でよいか
 - 英語の利用者が送る中身：おみくじ・状態のプリセット・イベントのお知らせ・alt は英語で送るようにした。日本語のまま送りたいものはあるか
+
+
+### 10-90. 和の遊びを外した（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
+
+本人の依頼「これからさらに UI を改善していきたい。絵馬とかいらない」「（和の遊びは）基本的にその辺全部いらない」。見た目の作り直し（アイコン・投稿・メニュー・タブバー）の前に、まず機能を減らした。見た目は案を画像で出して、本人が J（ポップ・ネオブルータル）の方向・メニューは一覧カード（M1）・前のデザインは整理して減らす、を選んだ（10-91 章から）。内容は HISTORY.md の「和の遊びを外した」。
+
+- 外したもの：おみくじ・御朱印帳・大喜利（`app/omikuji.tsx`・`goshuin.tsx`・`oogiri.tsx`）、DM の年賀状（`app/dm/nengajo.tsx`）、お賽銭（`zap/Saisen.tsx`）、草・座布団・ハリセン・ちゃぶ台の演出（`lib/comedy.ts`・`note/KusaPatch.tsx`・`ComedyStage`・`comedyFeel.ts`）、もらった座布団のカード、季節の行事の空（`lib/seasonal.ts`・`sky/SeasonalShows.tsx`）、川柳と縦書きの表示（`note/Vertical.tsx`・`lib/verse.ts`・`lib/kigo.ts`）、お笑いと漫画の効果音のスタンプ、広場の和の建物・季節・服（`plaza/japanArt.ts`・`plazaSeason.ts`・`PlazaSky.tsx`・`OutfitSettings.tsx`。広場は fc89c36 の前の形に戻した）、`lib/japanDate.ts`・`lib/eto.ts`・`lib/omikuji.ts`
+- 残したもの：ラジオたいそう皆勤賞（`RadioTaiso.tsx` は日本時間の計算を自分で持つ）、アプリの口調、のろしくん、ルビ、名刺の交換（`lib/meetings.ts`）
+- 前の版の設定（`plazaOutfit`・`chabudai`・`seasonalShows`・`saisenZap`）は prefs の merge で捨てる
+- 広場の人を押したときの札は ❤️・😂・👏
+
+同じことを起こさないための決まり：
+
+- 機能を外したら、英語の辞書（`src/i18n/en/*.ts`）の、もうどこからも使っていない鍵も消す（src の .ts・.tsx に、その文の文字列がないもの）。`npm run check:i18n` は使っていない鍵を知らせないので、手で確かめる
+- スタンプを減らすときは、`scripts/make-stamp-module.mjs` の `ORDER` と `assets/stamps/` の PNG を消してから `node scripts/make-stamp-module.mjs` で `data.ts` を作り直す（`data.ts` を手で直さない）。ほかの人がもう送ったスタンプは、emoji タグの URL の絵で出るので困らない
+
+【要確認】：
+
+- 広場の見た目が、和の建物を入れる前の形（芝生・石だたみ・木・焚き火）に戻って困らないか
+- 「草」のリアクションの札（草が生える演出）がなくなり、ふつうの文字の札になった。それでよいか
 
 ---
 

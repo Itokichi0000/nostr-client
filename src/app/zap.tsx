@@ -12,7 +12,6 @@ import { Enter, SwitchFace } from "@/components/motion";
 import { ZapCharge } from "@/components/zap/ZapCharge";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
-import { SAISEN_PRESETS, SaisenBox, SaisenThanks, SaisenToggle } from "@/components/zap/Saisen";
 import { ZapInvoices } from "@/components/zap/ZapInvoices";
 import { ZapSplitList } from "@/components/zap/ZapSplitList";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
@@ -48,21 +47,15 @@ export default function ZapSheet() {
   const recipient = note?.pubkey ?? params.pubkey;
   const profile = useProfileValue(recipient);
   const wallet = useWallet();
-  // お賽銭の見た目（設定「Zap を賽銭箱にする」。払い方は同じで、絵と金額の札だけ変わる）
-  const saisen = usePrefs((p) => p.saisenZap);
-  const [thanks, setThanks] = useState(false);
   // 金額の札の並び（設定で変えられる）
   const presets = useUxPrefs((s) => s.zapPresets);
   // 設定の「既定の金額」を最初から選んでおく
   const [amount, setAmount] = useState(() => {
-    // お賽銭のときは「ご縁（5）」から
-    if (usePrefs.getState().saisenZap) return SAISEN_PRESETS[0].sats;
     const d = usePrefs.getState().zapAmount;
     const list = useUxPrefs.getState().zapPresets;
     return list.includes(d) ? d : list[0];
   });
   const [custom, setCustom] = useState(() => {
-    if (usePrefs.getState().saisenZap) return "";
     const d = usePrefs.getState().zapAmount;
     return useUxPrefs.getState().zapPresets.includes(d) ? "" : String(d);
   });
@@ -112,17 +105,9 @@ export default function ZapSheet() {
   const lightning = typeof profile?.lud16 === "string" || typeof profile?.lud06 === "string";
   const walletReady = wallet.status === "ready";
 
-  /** 払えたあと：ビリビリッ、お賽銭なら五円玉が落ちるのを見せてから閉じる */
+  /** 払えたあと：ビリビリッと震わせて閉じる */
   const finish = (total: number) => {
     feedback.zap(total);
-    if (saisen) {
-      toast(t("🪙 {n} sats を納めました", { n: formatNumber(total) }));
-      setThanks(true);
-      setTimeout(() => {
-        if (alive.current) goBack();
-      }, 1700);
-      return;
-    }
     toast(t("⚡ {n} sats を送りました", { n: formatNumber(total) }));
     if (alive.current) goBack();
   };
@@ -219,7 +204,7 @@ export default function ZapSheet() {
         {recipient ? <Avatar pubkey={recipient} size={40} /> : null}
         <View className="flex-1">
           <Txt round accessibilityRole="header" className="text-[17px]" numberOfLines={1}>
-            {saisen ? t("{name} にお賽銭", { name: recipient ? displayName(profile, recipient) : "…" }) : t("{name} に Zap", { name: recipient ? displayName(profile, recipient) : "…" })}
+            {t("{name} に Zap", { name: recipient ? displayName(profile, recipient) : "…" })}
           </Txt>
           {note ? (
             <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
@@ -240,14 +225,6 @@ export default function ZapSheet() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}>
         {invoices ? (
           <>
-            {saisen && thanks ? (
-              <View className="items-center pt-[8px]">
-                <View>
-                  <SaisenBox />
-                  <SaisenThanks sats={sats} />
-                </View>
-              </View>
-            ) : null}
             <ZapInvoices invoices={invoices} paid={paid} late={late} failed={failed} onRetry={() => setInvoices(null)} />
           </>
         ) : (
@@ -266,35 +243,6 @@ export default function ZapSheet() {
             {note && checked && !forged ? <ZapSplitList note={note} sats={sats || 0} /> : null}
 
             <View className="gap-[10px] px-[16px] py-[12px]">
-              {/* お賽銭：賽銭箱の絵と、ご縁の金額の札 */}
-              <View className="flex-row justify-end">
-                <SaisenToggle />
-              </View>
-              {saisen ? (
-                <View className="items-center">
-                  <View>
-                    <SaisenBox />
-                    {thanks ? <SaisenThanks sats={sats} /> : null}
-                  </View>
-                </View>
-              ) : null}
-              {saisen ? (
-                <View className="flex-row flex-wrap gap-[6px]">
-                  {SAISEN_PRESETS.map(({ sats: p, label }) => (
-                    <Button
-                      key={p}
-                      label={`${t(label)} ${p}`}
-                      variant={!custom && amount === p ? "selected" : "outline"}
-                      accessibilityState={{ selected: !custom && amount === p }}
-                      onPress={() => {
-                        if (custom || amount !== p) feedback.tap();
-                        setCustom("");
-                        setAmount(p);
-                      }}
-                    />
-                  ))}
-                </View>
-              ) : null}
               <View className="flex-row flex-wrap gap-[6px]">
                 {presets.map((p) => (
                   <Button
@@ -391,12 +339,8 @@ export default function ZapSheet() {
                     : step === "pay"
                       ? t("支払い中…")
                       : step === "done"
-                        ? saisen
-                          ? t("納めました")
-                          : t("送りました")
-                        : saisen
-                          ? t("お賽銭を入れる")
-                          : t("Zap する")
+                        ? t("送りました")
+                        : t("Zap する")
                 }
                 variant="primary"
                 size="lg"

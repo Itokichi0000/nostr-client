@@ -13,7 +13,6 @@ import { reactTo } from "@/nostr/actions";
 import { reactionLabel, useStatsStore } from "@/nostr/stats";
 import { resolveChoice, savedChoice } from "../EmojiPicker";
 import { FxOnce } from "../Flair";
-import { comedyFeel } from "./comedyFeel";
 import { runAction } from "./noteMenu";
 import { glyphLabel, ReactionGlyph } from "./ReactionChips";
 
@@ -30,7 +29,7 @@ export function doubleTapLike(event: NDKEvent) {
     return;
   }
   // 押した瞬間に「ぽんっ」（届くのを待たない。届かなかったら runAction が「ブブッ」と知らせ、数を戻す）
-  comedyFeel(event, label, true);
+  feedback.pop(true);
   runAction(
     async () => {
       const { content, emoji } = await resolveChoice(choice);

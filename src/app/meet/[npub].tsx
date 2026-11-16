@@ -104,8 +104,6 @@ export default function MeetScreen() {
               />
             )}
           </AccentScope>
-          {/* 会った人の御朱印がたまる（app/goshuin.tsx） */}
-          {metAt ? <Button icon="pencil" label={t("御朱印帳を見る")} onPress={() => router.push("/goshuin")} /> : null}
           <Button icon="user" label={t("{name} のプロフィールを見る", { name })} onPress={() => router.replace(`/user/${pubkey}`)} />
           <Button icon="qr" label={t("自分の名刺も見せる")} onPress={() => me && router.push({ pathname: "/qr/[pubkey]", params: { pubkey: me, mode: "meet" } })} />
         </ScrollView>

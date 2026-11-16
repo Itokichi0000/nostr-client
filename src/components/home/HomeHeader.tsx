@@ -20,7 +20,6 @@ import { useWide } from "@/hooks/useWide";
 import { useBlockWatcher } from "@/lib/blocks";
 import { pulseStyle } from "@/lib/cssLoop";
 import { openHelp } from "@/lib/help";
-import { useSeasonalShow } from "@/lib/seasonal";
 import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
@@ -119,8 +118,6 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
   // 広い画面では左のメニューに Noroshi の名前があるので、見出しには出さない
   const { wide } = useWide();
   useBlockWatcher();
-  // 季節の行事の日は、開いて最初の 1 回だけ空に上げる（lib/seasonal.ts）
-  useSeasonalShow();
   const [width, setWidth] = useState(0);
 
   const open = !compact && !row.empty;

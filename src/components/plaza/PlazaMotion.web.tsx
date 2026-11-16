@@ -59,29 +59,7 @@ const styles = StyleSheet.create({
     animationDuration: "280ms",
     animationTimingFunction: "ease-out",
   },
-  // 夜空の花火：ぱっと開いて消える（animationDuration と animationDelay は花火ごとに上書きする）
-  burst: {
-    opacity: 0,
-    animationKeyframes: [
-      {
-        "0%": { opacity: 0, transform: [{ scale: 0.2 }] },
-        "4%": { opacity: 1, transform: [{ scale: 0.45 }] },
-        "18%": { opacity: 1, transform: [{ scale: 1 }] },
-        "28%": { opacity: 0, transform: [{ scale: 1.1 }] },
-        "100%": { opacity: 0, transform: [{ scale: 1.1 }] },
-      },
-    ],
-    animationIterationCount: "infinite",
-    animationTimingFunction: "ease-out",
-    animationFillMode: "both",
-  },
-  // 降る雪：2 枚重ねの中身を、1 枚分ずつ下へ
-  fall: {
-    animationKeyframes: [{ "0%": { transform: [{ translateY: "-50%" }] }, "100%": { transform: [{ translateY: "0%" }] } }],
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
-} as unknown as Record<"footL" | "footR" | "bob" | "breath" | "float" | "flicker" | "hop" | "nod" | "burst" | "fall", ViewStyle>);
+} as unknown as Record<"footL" | "footR" | "bob" | "breath" | "float" | "flicker" | "hop" | "nod", ViewStyle>);
 
 type WalkerProps = { x: number; y: number; dur: number; zIndex: number; children: ReactNode };
 
@@ -156,25 +134,4 @@ export function Hop({ play, small = false, children }: { play: number; small?: b
 export function Flicker({ paused, children }: { paused: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   return <View style={[{ transformOrigin: "bottom" } as ViewStyle, reduced || paused ? null : styles.flicker]}>{children}</View>;
-}
-
-/** 夜空の花火 1 つ（ブラウザの CSS で。JavaScript は動かない） */
-export function BurstLoop({ delay, period, paused, children }: { delay: number; period: number; paused: boolean; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  if (reduced || paused) return null;
-  return (
-    <View pointerEvents="none" style={[styles.burst, { animationDuration: `${period}ms`, animationDelay: `${delay}ms` } as unknown as ViewStyle]}>
-      {children}
-    </View>
-  );
-}
-
-/** 降る雪（ブラウザの CSS で） */
-export function FallLoop({ period, paused, children }: { height: number; period: number; paused: boolean; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  return (
-    <View pointerEvents="none" style={[reduced || paused ? { transform: [{ translateY: "-50%" }] } : styles.fall, { animationDuration: `${period}ms` } as unknown as ViewStyle]}>
-      {children}
-    </View>
-  );
 }

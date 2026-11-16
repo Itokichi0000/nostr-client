@@ -37,7 +37,7 @@ export function useMetAt(owner: string | null | undefined, pubkey: string): numb
 
 const EMPTY: Record<string, number> = {};
 
-/** 名刺を交換した人の全部（公開鍵 → 会った日（秒））。御朱印帳（app/goshuin.tsx）で使う */
+/** 名刺を交換した人の全部（公開鍵 → 会った日（秒）） */
 export function useMeetings(owner: string | null | undefined): Record<string, number> {
   return useSyncExternalStore(
     (cb) => {

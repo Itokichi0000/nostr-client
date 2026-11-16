@@ -16,9 +16,16 @@ import { useNow } from "@/lib/clock";
 import { jstDayKey, useDiary } from "@/nostr/diary";
 import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
-import { jstParts } from "../plaza/plazaSeason";
 import { CardBox } from "./CardParts";
 import { isEnglish, t } from "@/i18n";
+
+const JST = 9 * 3600_000;
+
+/** 日本時間の年・月（1〜12）・日・時 */
+function jstParts(date: Date): { year: number; month: number; day: number; hour: number } {
+  const d = new Date(date.getTime() + JST);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours() };
+}
 
 /** 名刺の「のろしの記録」と同じ（20 週・3 回まで）。同じにしておくと、問い合わせを 1 つにまとめられる（diary.ts の load） */
 const DAYS = 20 * 7;
