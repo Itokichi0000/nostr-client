@@ -7,7 +7,8 @@ import { View } from "react-native";
 import { personColor, type PostFrameId } from "@/theme/postLook";
 import { pick } from "@/theme/skins";
 import { PaletteScope, useSkin, useTheme } from "@/theme/ThemeProvider";
-import { mixColor, type Theme } from "@/theme/themes";
+import { mixColor } from "@/theme/themes";
+import { paperTheme } from "../skin/Pop";
 import { Enter } from "../Enter";
 import { SquishView, usePeek } from "../pressFx";
 
@@ -177,13 +178,3 @@ function PopCard({ pubkey, children }: { pubkey: string; children: ReactNode }) 
 }
 
 /** 人ごとの色のカード（明るい地）の上の色：文字は濃く、ほかはいまのテーマのまま（同じ色には同じものを返す） */
-const paperThemes = new Map<string, Theme>();
-function paperTheme(colors: Theme["colors"]): Theme {
-  const key = `${colors.accent}:${colors.fg}`;
-  let t = paperThemes.get(key);
-  if (!t) {
-    t = { id: "light", label: "paper", light: true, colors: { ...colors, fg: "#16131c", sub: "#4f4858", chip: "#ffffff", line: "#e6dfcf", panel: "#ffffff" } };
-    paperThemes.set(key, t);
-  }
-  return t;
-}

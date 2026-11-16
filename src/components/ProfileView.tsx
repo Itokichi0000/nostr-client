@@ -28,7 +28,7 @@ import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useMuteState } from "@/nostr/mute";
-import { AccentScope, useTheme } from "@/theme/ThemeProvider";
+import { AccentScope, useSkin, useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { useMetAt } from "@/lib/meetings";
 import { cardColorOf } from "@/lib/cardColor";
@@ -85,6 +85,7 @@ export function ProfileIconButton({
   hint?: string;
 }) {
   const { colors, light } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   // 押すと沈み、離すとばねで弾んで戻る（Button と同じ手ざわり。ばねのない縮み方にしない）
   const squish = useSquish(MOTION.pressIcon);
   return (
@@ -101,7 +102,20 @@ export function ProfileIconButton({
       {/* 地・厚みは沈む中身に付ける（押せる範囲は沈まない） */}
       <SquishView
         style={[
-          {
+          pop
+            ? {
+                // ポップ：白（soft は黄）の丸に太い線とずらした影
+                height: 36,
+                width: 36,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 18,
+                backgroundColor: tone === "soft" ? skin.hi.tab : colors.panel,
+                borderWidth: chipLine,
+                borderColor: skin.ink,
+                boxShadow: `2px 2px 0 ${skin.ink}`,
+              }
+            : {
             height: 36,
             width: 36,
             alignItems: "center",
@@ -115,7 +129,7 @@ export function ProfileIconButton({
           squish.style,
         ]}
       >
-        <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
+        {pop ? <Icon name={icon} size={17} color={tone === "soft" ? skin.hi.hiText : colors.fg} weight={2.6} /> : <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />}
       </SquishView>
     </Pressable>
   );
@@ -123,6 +137,28 @@ export function ProfileIconButton({
 
 /** ウェブサイト・Lightning アドレス・npub などの小さな札 */
 function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: string; onPress?: () => void; label?: string; accent?: boolean }) {
+  const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
+  if (pop)
+    // ポップ：白い地に線の札（関数の style に地の色を書かない。10-14 章）
+    return (
+      <Pressable
+        accessibilityRole={onPress ? "button" : undefined}
+        accessibilityLabel={label ?? text}
+        disabled={!onPress}
+        onPress={onPress}
+        hitSlop={4}
+        className="max-w-full flex-row items-center gap-[5px] rounded-full px-[10px] py-[4px]"
+        style={{ backgroundColor: colors.panel, borderWidth: chipLine - 0.5, borderColor: skin.ink }}
+      >
+        <Icon name={icon} size={13} tone={accent ? "accent" : "fg"} weight={2.5} />
+        {text ? (
+          <Txt tone={accent ? "accent" : "fg"} className="shrink text-[12px] font-bold" numberOfLines={1}>
+            {text}
+          </Txt>
+        ) : null}
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}

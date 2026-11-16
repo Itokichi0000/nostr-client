@@ -60,7 +60,8 @@ import { canShareFile, shareFile } from "@/lib/share";
 import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
 import { useWide } from "@/hooks/useWide";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
-import { useTheme } from "@/theme/ThemeProvider";
+import { PaletteScope, useSkin, useTheme } from "@/theme/ThemeProvider";
+import { paperTheme } from "@/components/skin/Pop";
 import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
@@ -327,13 +328,18 @@ const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "")
 /** 返信先の吹き出しの、ひとこと */
 function ReplyQuote({ target, mine, onPress }: { target?: DmMessage; mine: boolean; onPress?: () => void }) {
   const name = useProfileValue(target?.sender);
+  const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t("返信先")}
       onPress={onPress}
-      className="max-w-[260px] flex-row gap-[6px] rounded-[12px] border-l-[3px] border-accent/70 bg-chip px-[9px] py-[5px]"
-      style={{ alignSelf: mine ? "flex-end" : "flex-start" }}
+      className={`max-w-[260px] flex-row gap-[6px] rounded-[12px] px-[9px] py-[5px] ${pop ? "" : "border-l-[3px] border-accent/70 bg-chip"}`}
+      style={[
+        { alignSelf: mine ? "flex-end" : "flex-start" },
+        pop ? { backgroundColor: colors.chip, borderWidth: chipLine - 0.5, borderColor: skin.ink, borderLeftWidth: 5, borderLeftColor: skin.hi.like, borderStyle: "dashed" } : null,
+      ]}
     >
       <View className="shrink">
         <Txt tone="accent" className="text-[11px] font-bold" numberOfLines={1}>
@@ -448,6 +454,7 @@ const Bubble = memo(function Bubble({
 }) {
   countRender("DmBubble");
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   // ふつうのメッセージアプリと同じく、ダブルタップで ❤️（押すのは 1 回ずつ数える）。吹き出しの上に大きなハートがぽんっと出る
   const lastTap = useRef(0);
   const [hearts, setHearts] = useState<number[]>([]);
@@ -601,9 +608,21 @@ const Bubble = memo(function Bubble({
               delayLongPress={350}
               accessibilityHint={t("ダブルタップで ❤️、長押しで返信・転送・コピー")}
               style={{
-                backgroundColor: failed || mentioned ? colors.soft : mine ? colors.accent : colors.chip,
-                borderWidth: failed || mentioned ? 1.5 : 0,
-                borderColor: failed ? colors.hot : colors.accent,
+                ...(pop
+                  ? {
+                      // ポップ：自分は淡いピンク・相手は白（メンションは淡い水色）。太い線と、小さなずらした影
+                      backgroundColor: failed ? colors.soft : mine ? skin.hi.like : mentioned ? skin.hi.reply : colors.panel,
+                      borderWidth: chipLine,
+                      borderColor: failed ? colors.hot : skin.ink,
+                      boxShadow: `2px 2px 0 ${skin.ink}`,
+                      marginRight: 2,
+                      marginBottom: 2,
+                    }
+                  : {
+                      backgroundColor: failed || mentioned ? colors.soft : mine ? colors.accent : colors.chip,
+                      borderWidth: failed || mentioned ? 1.5 : 0,
+                      borderColor: failed ? colors.hot : colors.accent,
+                    }),
                 borderRadius: 18,
                 ...corners,
                 paddingVertical: 8,
@@ -614,16 +633,34 @@ const Bubble = memo(function Bubble({
                 ...BUBBLE_FADE,
               }}
             >
-              <BodyText tone={mine && !failed ? "panel" : "fg"}>
+              {pop && (mine || mentioned) && !failed ? (
+                // 淡い色の地なので、夜でも濃い文字で
+                <PaletteScope theme={paperTheme(colors)}>
+                  <BodyText tone="fg">
+                    {textSegments.map((seg, i) => (
+                      <DmSegment key={i} seg={seg} tone="fg" />
+                    ))}
+                  </BodyText>
+                  {edited !== undefined ? (
+                    <Txt tone="sub" className="mt-[1px] text-[10.5px]">
+                      {t("編集済み")}
+                    </Txt>
+                  ) : null}
+                </PaletteScope>
+              ) : (
+                <>
+              <BodyText tone={mine && !failed && !pop ? "panel" : "fg"}>
                 {textSegments.map((seg, i) => (
-                  <DmSegment key={i} seg={seg} tone={mine && !failed ? "panel" : "accent"} />
+                  <DmSegment key={i} seg={seg} tone={mine && !failed && !pop ? "panel" : "accent"} />
                 ))}
               </BodyText>
               {edited !== undefined ? (
-                <Txt tone={mine && !failed ? "panel" : "sub"} className="mt-[1px] text-[10.5px]" style={{ opacity: 0.8 }}>
+                <Txt tone={mine && !failed && !pop ? "panel" : "sub"} className="mt-[1px] text-[10.5px]" style={{ opacity: 0.8 }}>
                   {t("編集済み")}
                 </Txt>
               ) : null}
+                </>
+              )}
             </Pressable>
           ) : null}
           <DmEmbeds embeds={embeds} profile={profileCard} link={previewLink} onLongPress={pending || failed ? undefined : () => onMenu(m)} />
@@ -779,6 +816,19 @@ const MessageRow = memo(function MessageRow({
 
 /** 「ここから未読」の線 */
 function UnreadLine() {
+  const { pop, skin, chipLine } = useSkin();
+  if (pop)
+    return (
+      <View accessibilityRole="text" accessibilityLabel={t("ここから未読")} className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
+        <View className="flex-1" style={{ height: chipLine, backgroundColor: skin.ink }} />
+        <View className="rounded-full px-[11px] py-[3px]" style={{ backgroundColor: skin.hi.tab, borderWidth: chipLine, borderColor: skin.ink, boxShadow: `2px 2px 0 ${skin.ink}` }}>
+          <Txt className="text-[11px] font-bold" style={{ color: skin.hi.hiText }}>
+            {t("ここから未読")}
+          </Txt>
+        </View>
+        <View className="flex-1" style={{ height: chipLine, backgroundColor: skin.ink }} />
+      </View>
+    );
   return (
     <View accessibilityRole="text" accessibilityLabel={t("ここから未読")} className="mt-[14px] flex-row items-center gap-[10px] px-[12px]">
       <View className="h-[1.5px] flex-1 bg-accent" style={{ opacity: 0.6 }} />
@@ -797,8 +847,9 @@ const LIST_PADDING = { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14 }
 
 /** 会話の上に固定したメッセージ。押すとその場所へ、✕ で外す */
 function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void; onUnpin: () => void }) {
+  const { pop, skin, chipLine } = useSkin();
   return (
-    <View className="flex-row items-center gap-[8px] border-b border-line bg-panel py-[6px] pl-[12px] pr-[6px]">
+    <View className="flex-row items-center gap-[8px] border-b border-line bg-panel py-[6px] pl-[12px] pr-[6px]" style={pop ? { borderBottomWidth: chipLine, borderBottomColor: skin.ink } : undefined}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("固定したメッセージ：{text}。押すとその場所へ", { text: previewText(m) })}
@@ -806,8 +857,8 @@ function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void;
         className="flex-1 flex-row items-center gap-[8px]"
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <View className="h-[28px] w-[28px] items-center justify-center rounded-[9px] bg-soft">
-          <Icon name="pin" size={14} tone="accent" />
+        <View className={`h-[28px] w-[28px] items-center justify-center rounded-[9px] ${pop ? "" : "bg-soft"}`} style={pop ? { backgroundColor: skin.hi.tab, borderWidth: chipLine, borderColor: skin.ink } : undefined}>
+          <Icon name="pin" size={14} tone={pop ? undefined : "accent"} color={pop ? skin.hi.hiText : undefined} />
         </View>
         <View className="flex-1">
           <Txt tone="accent" className="text-[11px] font-bold">
@@ -831,6 +882,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
   const inbox = useDmStore((s) => s.inbox[peer]);
   const group = isGroupKey(peer);
   const members = useMembers(peer);
+  const { pop, skin, chipLine } = useSkin();
   return (
     <View className="items-center gap-[6px] px-[24px] pb-[8px] pt-[18px]">
       <Pressable
@@ -849,9 +901,12 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
           {t("グループ · あなたと {n} 人", { n: members.length })}
         </Txt>
       ) : null}
-      <View className="mt-[4px] flex-row items-center gap-[6px] rounded-full bg-soft px-[12px] py-[5px]">
-        <Icon name="lock" size={12} tone="accent" />
-        <Txt tone="accent" className="text-[11.5px] font-bold">
+      <View
+        className={`mt-[4px] flex-row items-center gap-[6px] rounded-full px-[12px] py-[5px] ${pop ? "" : "bg-soft"}`}
+        style={pop ? { backgroundColor: skin.hi.repost, borderWidth: chipLine, borderColor: skin.ink, boxShadow: `2px 2px 0 ${skin.ink}` } : undefined}
+      >
+        <Icon name="lock" size={12} tone={pop ? undefined : "accent"} color={pop ? skin.hi.hiText : undefined} weight={pop ? 2.6 : 2.2} />
+        <Txt tone="accent" className="text-[11.5px] font-bold" style={pop ? { color: skin.hi.hiText } : undefined}>
           {group ? t("暗号化されたグループ（NIP-17）") : t("暗号化された会話（NIP-17）")}
         </Txt>
       </View>
@@ -861,7 +916,7 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
           : t("本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています")}
       </Txt>
       {inbox?.source === "fallback" ? (
-        <View className="mt-[6px] flex-row items-start gap-[6px] rounded-[12px] bg-soft px-[12px] py-[8px]">
+        <View className={`mt-[6px] flex-row items-start gap-[6px] rounded-[12px] px-[12px] py-[8px] ${pop ? "bg-panel" : "bg-soft"}`} style={pop ? { borderWidth: chipLine, borderColor: skin.ink } : undefined}>
           <Icon name="flag" size={13} tone="hot" />
           <Txt tone="sub" className="flex-1 text-[11.5px] leading-[17px]">
             {t("{name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません", { name })}
@@ -881,6 +936,7 @@ const OPENERS = ["こんにちは！", "はじめまして", "よろしくお願
 function ScheduledNote({ conv }: { conv: string }) {
   const all = useSchedule((s) => s.items);
   const items = useMemo(() => all.filter((i) => i.kind === "dm" && i.prepared.message.peer === conv), [all, conv]);
+  const { pop, skin, chipLine } = useSkin();
   if (items.length === 0) return null;
   const next = [...items].sort((a, b) => a.at - b.at)[0];
   return (
@@ -888,14 +944,15 @@ function ScheduledNote({ conv }: { conv: string }) {
       accessibilityRole="button"
       accessibilityLabel={t("予約した DM {n} 件。予約の一覧を開く", { n: items.length })}
       onPress={() => router.push("/scheduled")}
-      className="mx-[12px] mb-[6px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[7px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      className={`mx-[12px] mb-[6px] flex-row items-center gap-[8px] rounded-[14px] px-[12px] py-[7px] ${pop ? "" : "bg-soft"}`}
+      // 関数の style に地の色を書かない（10-14 章）。ポップは決まった style、もちもちは押したときに淡く
+      style={pop ? { backgroundColor: skin.hi.tag, borderWidth: chipLine, borderColor: skin.ink } : ({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
-      <Icon name="clock" size={14} tone="accent" />
-      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
+      <Icon name="clock" size={14} tone={pop ? undefined : "accent"} color={pop ? skin.hi.hiText : undefined} />
+      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1} style={pop ? { color: skin.hi.hiText } : undefined}>
         {t("予約 {n} 件 · 次は {time}", { n: items.length, time: formatSendTime(next.at) })}
       </Txt>
-      <Icon name="chevron-right" size={14} tone="accent" />
+      <Icon name="chevron-right" size={14} tone={pop ? undefined : "accent"} color={pop ? skin.hi.hiText : undefined} />
     </Pressable>
   );
 }
@@ -1965,6 +2022,7 @@ function Composer({
   onOpenStamps: () => void;
 }) {
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const { wide } = useWide();
   const input = useRef<TextInput>(null);
   // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
@@ -2062,7 +2120,10 @@ function Composer({
       ) : null}
       {replyTo ? (
         <Enter playKey={replyTo.id} kind="rise">
-        <View className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]">
+        <View
+          className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]"
+          style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink, borderBottomWidth: 0, marginBottom: 0, borderLeftWidth: 5, borderLeftColor: skin.hi.like } : undefined}
+        >
           <Icon name="corner-left" size={14} tone="accent" />
           <View className="flex-1">
             <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
@@ -2091,7 +2152,7 @@ function Composer({
         />
         <View
           className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
-          style={{ backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
+          style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
         >
           {/* 打っているあいだの縁と明るい地は、すっと浮かび上がる（TextField と同じ） */}
           <FocusRing on={inputFocused} radius={20} />
@@ -2163,9 +2224,18 @@ function Composer({
               to={MOTION.pressIcon}
               style={{ opacity: canSign ? 1 : 0.4 }}
             >
-              <View className="h-[38px] w-[40px] items-center justify-center">
-                <Icon name="send" size={23} tone="accent" />
-              </View>
+              {pop ? (
+                // ポップ：黄の丸に太い線とずらした影（ホームの投稿のボタンと同じ形）
+                <View className="h-[38px] w-[40px] items-center justify-center">
+                  <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: skin.hi.fab, borderWidth: chipLine, borderColor: skin.ink, boxShadow: `2px 2px 0 ${skin.ink}` }}>
+                    <Icon name="send" size={18} color={skin.hi.hiText} weight={2.6} />
+                  </View>
+                </View>
+              ) : (
+                <View className="h-[38px] w-[40px] items-center justify-center">
+                  <Icon name="send" size={23} tone="accent" />
+                </View>
+              )}
             </Squish>
           ) : (
             // 何も打っていないときは ❤️ をひと押しで送る（Messenger の「いいね」と同じ置き方）
@@ -2192,10 +2262,11 @@ function Composer({
 
 /** 入力欄の左のボタン（写真・あとで送る） */
 function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "clock" | "poll"; label: string; dim?: boolean; onPress?: () => void }) {
+  const { pop } = useSkin();
   return (
     <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} to={MOTION.pressIcon} style={{ opacity: dim ? 0.45 : 1 }}>
       <View className="h-[38px] w-[36px] items-center justify-center">
-        <Icon name={icon} size={23} tone="accent" />
+        <Icon name={icon} size={23} tone={pop ? "fg" : "accent"} weight={pop ? 2.5 : 2.2} />
       </View>
     </Squish>
   );
