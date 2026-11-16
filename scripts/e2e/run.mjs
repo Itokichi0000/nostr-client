@@ -2872,7 +2872,7 @@ test("反応した人：署名の正しくないいいね・リポスト（な�
   return page;
 });
 
-test("押した人の顔：署名の正しくないリアクション（なりすまし）の人は、投稿の下の顔・名前に出さず、カスタム絵文字の絵も使わない", async () => {
+test("押した人の顔：署名の正しくないリアクション（なりすまし）のカスタム絵文字の絵は使わない", async () => {
   // 反応の数は署名を確かめずに数える（stats.ts）。前は押した人の顔・名前とカスタム絵文字の画像まで、そのまま出していた
   const me = user("e2e-faceforge-me");
   const author = user("e2e-faceforge-author");
@@ -2885,19 +2885,8 @@ test("押した人の顔：署名の正しくないリアクション（なり�
   await publish(fan, { kind: 7, created_at: now() - 190, content: ":okok:", tags: [["e", post.id], ["p", author.pk], ["emoji", "okok", `${BASE}/e2e/icon-192.png`]] });
   await sendRaw(forge(fake, { kind: 7, created_at: now() - 100, content: "🔥", tags: [["e", post.id], ["p", author.pk]] }));
   await sendRaw(forge(fake, { kind: 7, created_at: now() - 90, content: ":evil:", tags: [["e", post.id], ["p", author.pk], ["emoji", "evil", `${BASE}/e2e/icon-512.png`]] }));
-  const page = await open(me, { prefs: { reactionStyle: "summary" } });
+  const page = await open(me);
   await until(() => visible(page, "押した人の顔の確かめ"), "投稿がホームに出ない", 15_000);
-  await until(() => visible(page, /e2e-faceforge-fan/), "本物のリアクションの人の名前が出ない", 15_000);
-  await sleep(2500);
-  if (await visible(page, /e2e-faceforge-fake/)) throw new Error("署名の正しくないリアクションの人を、押した人に出した");
-  // 顔を並べる形でも
-  await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem("sats-os-nostr.prefs"));
-    raw.state.reactionStyle = "faces";
-    localStorage.setItem("sats-os-nostr.prefs", JSON.stringify(raw));
-  });
-  await page.reload();
-  await until(() => visible(page, "押した人の顔の確かめ"), "読み込み直したあと、投稿がホームに出ない", 15_000);
   // 本物のカスタム絵文字は、確かめたあとに絵で出る。偽物のカスタム絵文字の絵は使わない
   await until(async () => (await page.locator('img[src*="/e2e/icon-192"]').count()) > 0, "本物のカスタム絵文字の絵が出ない", 15_000);
   await sleep(2000);
@@ -4092,122 +4081,71 @@ test("はじめての人：作ったばかりのアカウントのホームに�
   return page;
 });
 
-test("見た目：けむりの輪がオレンジで描かれ、設定で色・太さ・見た人の輪を変えられる", async () => {
-  const me = user("e2e-ring-me");
-  const o = user("e2e-ring-other");
-  await profile(o);
-  await contacts(me, [o]);
-  await publish(o, { kind: 20, content: "けむり", created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
-  const page = await open(me);
-  const ring = () =>
-    page.evaluate(() => {
-      const el = document.querySelector('[aria-label*="の Kemuri 1 件"]');
-      const c = el?.querySelector("circle");
-      if (!c) return null;
-      const stroke = c.getAttribute("stroke") ?? "";
-      const id = stroke.match(/url\(#(.+)\)/)?.[1];
-      const stops = id ? [...document.getElementById(id)?.querySelectorAll("stop") ?? []].map((s) => s.getAttribute("stop-color")) : [stroke];
-      const img = el.querySelector("svg[viewBox='0 0 5 5']")?.getAttribute("width");
-      return { r: Number(c.getAttribute("r")), width: Number(c.getAttribute("stroke-width")), stops, avatar: Number(img) };
-    });
-  await until(async () => (await ring()) !== null, "けむりの輪が出ない", 15_000);
-  const first = await ring();
-  if (!(first.r > 20) || !first.stops.includes("#ff7a2f")) throw new Error(`けむりの輪がオレンジで描かれていない：${JSON.stringify(first)}`);
-  if (!(first.avatar > 30 && first.avatar <= 60)) throw new Error(`けむりのアイコンの大きさがおかしい：${JSON.stringify(first)}`);
-  // 設定 → 見た目 → 色と投稿の見た目 で、アクセントの色・太い輪に
-  await page.goto(`${BASE}/settings?section=look`);
-  await page.getByLabel(/^色と投稿の見た目/).click();
-  await page.getByRole("radio", { name: "輪の色：アクセントの色", exact: true }).click();
-  await page.getByRole("radio", { name: "太さ：太い", exact: true }).click();
-  await page.goto(BASE);
-  await until(async () => {
-    const r = await ring();
-    return !!r && r.stops.length === 1 && r.width > 4;
-  }, "設定で選んだ輪の色・太さにならない", 15_000);
-  return page;
-});
-
-test("見た目：投稿のボタンの形と投稿の枠を、設定で選べる", async () => {
-  const me = user("e2e-look-me");
-  const o = user("e2e-look-other");
-  await profile(o);
-  await contacts(me, [o]);
-  await note(o, "見た目の確認の投稿", 30);
-  const page = await open(me);
-  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
-  // 初めはもちもち（返信のボタンに淡い地と下の厚み）とおもちの枠（下のふちが厚いカード）
-  const look = () =>
-    page.evaluate(() => {
-      const btn = document.querySelector('[aria-label^="返信 "]');
-      // ボタンの中は、ばねで沈む包み → 届くまで淡くする包み（Pending）→ 見た目（ActionFace）
-      const face = btn?.firstElementChild?.firstElementChild?.firstElementChild;
-      const bg = face ? getComputedStyle(face).backgroundColor : "";
-      const ledge = face ? parseFloat(getComputedStyle(face).borderBottomWidth) : 0;
-      let card = btn;
-      while (card && !(getComputedStyle(card).borderBottomWidth === "5px" && getComputedStyle(card).borderTopWidth === "2px")) card = card.parentElement;
-      return { bg, ledge, mochiCard: !!card };
-    });
-  await until(async () => {
-    const l = await look();
-    return l.bg !== "" && l.bg !== "rgba(0, 0, 0, 0)" && l.ledge >= 3 && l.mochiCard;
-  }, "初めの見た目（もちもちのボタン・おもちの枠）になっていない");
-  await page.goto(`${BASE}/look`);
-  // 並べ方・枠・ボタンなどは「細かく選ぶ」の中（組み合わせのままのときは、たたんである）
-  await page.getByRole("button", { name: /^細かく選ぶ/ }).click();
-  await page.getByRole("radio", { name: "ボタン：すっきり" }).click();
-  await page.getByRole("radio", { name: "枠：線で区切る" }).click();
-  await page.goto(BASE);
-  await until(() => visible(page, "見た目の確認の投稿"), "投稿が出ない", 15_000);
-  await until(async () => {
-    const l = await look();
-    return l.bg === "rgba(0, 0, 0, 0)" && !l.mochiCard;
-  }, "設定で選んだボタンの形・枠にならない");
-  return page;
-});
-
-test("投稿の見た目：組み合わせ・並べ方・スタンプ・リポストを、見本を見ながら選べる", async () => {
-  const me = user("e2e-look2-me");
-  const [a, b, c] = [user("e2e-look2-a"), user("e2e-look2-b"), user("e2e-look2-c")];
+test("着せ替え：初めはポップ（太い線のカードとボタン・浮いたタブバー・太い線の Kemuri の輪）。デザインを見本の絵で選ぶと、ホームの投稿もその形になる", async () => {
+  const me = user("e2e-skin-me");
+  const [a, b, c] = [user("e2e-skin-a"), user("e2e-skin-b"), user("e2e-skin-c")];
   await Promise.all([a, b, c].map(profile));
   await contacts(me, [a, b]);
-  const n = await note(a, "見た目を選ぶ投稿", 120);
+  const n = await note(a, "着せ替えの確認の投稿", 120);
   const old = await note(c, "継がれた投稿", 600);
   await publish(b, { kind: 7, content: "+", tags: [["e", n.id], ["p", a.pk]] });
-  await publish(c, { kind: 7, content: "🔥", tags: [["e", n.id], ["p", a.pk]] });
   await publish(b, { kind: 6, content: JSON.stringify(old), tags: [["e", old.id, RELAY], ["p", c.pk]] });
-  const page = await open(me);
-  await until(() => visible(page, "見た目を選ぶ投稿"), "投稿が出ない", 15_000);
-  // 初めは「もちもち」：リポストはけむりのリレー、スタンプはおもち札
-  await until(() => visible(page, /つの丘を渡ってきた/), "初めのリポストがけむりのリレーになっていない", 15_000);
-  await until(async () => (await page.getByLabel(/^♥ 1件/).count()) > 0, "押されたスタンプが出ない");
-
-  // 設定は一覧から：見た目 → 色と投稿の見た目。上に見本が出る
-  await page.goto(`${BASE}/settings`);
+  await publish(a, { kind: 20, content: "けむり", created_at: now() - 300, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
+  const page = await open(me, { prefs: { themeMode: "light" } });
+  await until(() => visible(page, "着せ替えの確認の投稿"), "投稿が出ない", 15_000);
+  // 返信のボタンの見た目（ばねで沈む包み → 届くまで淡くする包み → 見た目）の線の太さ
+  const face = () =>
+    page.evaluate(() => {
+      const btn = document.querySelector('[aria-label^="返信 "]');
+      const f = btn?.firstElementChild?.firstElementChild?.firstElementChild;
+      return f ? { top: parseFloat(getComputedStyle(f).borderTopWidth), bottom: parseFloat(getComputedStyle(f).borderBottomWidth) } : null;
+    });
+  await until(async () => (await page.getByTestId("post-frame-pop").count()) > 0, "初めの投稿が、ポップのカードになっていない");
+  await until(async () => {
+    const f = await face();
+    return !!f && f.top >= 2 && f.top === f.bottom;
+  }, "初めの投稿のボタンが、太い線の札になっていない");
+  await until(() => visible(page, /つの丘を渡ってきた/), "リポストがけむりのリレーにならない", 15_000);
+  // Kemuri の輪：色の輪のまわりに太い線（円が 3 つ）
+  await until(
+    async () => (await page.evaluate(() => document.querySelector('[aria-label*="の Kemuri 1 件"]')?.querySelectorAll("circle").length ?? 0)) >= 3,
+    "Kemuri の輪が、ポップの太い線の輪にならない",
+    15_000,
+  );
+  // 設定 → 見た目 → 色と投稿の見た目：上に見本、デザインは見本の絵から選ぶ
+  await goInApp(page, "/settings");
   await page.getByLabel("見た目の設定").click();
   await page.getByLabel(/^色と投稿の見た目/).click();
   await until(() => page.getByLabel("投稿の見た目の見本").isVisible(), "見本が出ない");
   await until(() => visible(page, "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), "見本の投稿が出ない");
-  if ((await page.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) !== "true") throw new Error("初めの組み合わせが「もちもち」になっていない");
-  // 組み合わせ「お手紙」：リポストは入れ子のカード、スタンプは押した人の顔
-  await page.getByRole("radio", { name: "組み合わせ：お手紙" }).click();
-  await until(() => visible(page, /が継ぎました/), "見本のリポストが入れ子の形にならない");
-  // 1 つだけ変えると「自分で組み合わせた形」（細かく選ぶは、組み合わせのままのときはたたんである）
-  if ((await page.getByRole("radio", { name: "スタンプ：まとめて 1 行" }).count()) > 0) throw new Error("組み合わせのままなのに、細かく選ぶが開いている");
-  await page.getByRole("button", { name: /^細かく選ぶ/ }).click();
-  await page.getByRole("radio", { name: "スタンプ：まとめて 1 行" }).click();
-  await until(() => visible(page, "いまは自分で組み合わせた形です"), "1 つ変えても、自分で組み合わせた形にならない");
-  await page.getByRole("radio", { name: "リポスト：緑の帯" }).click();
-  await page.getByRole("radio", { name: "並べ方：吹き出し" }).click();
-
-  // ホームに戻ると、選んだ形になっている
-  await page.goto(BASE);
-  await until(() => visible(page, "見た目を選ぶ投稿"), "投稿が出ない", 15_000);
-  await until(() => visible(page, /が継いだ/), "リポストが緑の帯にならない", 15_000);
-  await until(async () => (await page.getByLabel(/^リアクション 2件。押すと全部を見る/).count()) > 0, "スタンプがまとめて 1 行にならない");
-  await page.getByLabel(/^リアクション 2件。押すと全部を見る/).first().click();
-  await until(async () => (await page.getByLabel(/^🔥 1件/).count()) > 0, "まとめた 1 行を押しても、全部が開かない");
+  if ((await page.getByRole("radio", { name: "デザイン：ポップ" }).getAttribute("aria-checked")) !== "true") throw new Error("初めのデザインが「ポップ」になっていない");
+  for (const name of ["夜のポップ", "やわらか", "カラフル", "ステッカー帳", "いつもの"])
+    if ((await page.getByRole("radio", { name: `デザイン：${name}` }).count()) === 0) throw new Error(`デザイン「${name}」がない`);
+  // いつもの：もちもち（下のふちが厚いカード）。ポップのカードはなくなる
+  await page.getByRole("radio", { name: "デザイン：いつもの" }).click();
+  await until(async () => (await page.getByLabel("投稿の見た目の見本").getByTestId("post-frame-pop").count()) === 0, "見本が「いつもの」の形にならない");
+  await goInApp(page, "/");
+  await until(() => visible(page, "着せ替えの確認の投稿"), "投稿が出ない", 15_000);
+  await until(async () => (await page.getByTestId("post-frame-pop").count()) === 0, "「いつもの」を選んでも、ポップのカードのまま");
+  await until(async () => {
+    const f = await face();
+    return !!f && f.bottom >= 3 && f.top === 0;
+  }, "「いつもの」のボタンが、もちもち（下に厚み）にならない");
+  // カラフル：投稿のカードを人の色で塗る（白くない）
+  await goInApp(page, "/look");
+  await page.getByRole("radio", { name: "デザイン：カラフル" }).click();
+  await goInApp(page, "/");
+  await until(async () => {
+    const bg = await page.evaluate(() => {
+      const card = document.querySelector('[data-testid="post-frame-pop"]');
+      return card ? getComputedStyle(card).backgroundColor : null;
+    });
+    return !!bg && bg !== "rgb(255, 255, 255)";
+  }, "カラフルの投稿のカードが、人の色にならない", 15_000);
   // 見本の人の名前は、見本の画面を閉じたら残らない
   if (await visible(page, "ノード太郎")) throw new Error("見本の人の名前が残っている");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state);
+  if (saved.skin !== "colorful") throw new Error(`着せ替えが保存されない：${JSON.stringify(saved.skin)}`);
   return page;
 });
 
@@ -10392,53 +10330,7 @@ test("軽さ・署名：ホームの投稿は見えている行の分だけ署�
 
 // ─── 投稿のデザインと色のテーマ（2026-11-02） ───────────────
 
-test("投稿のデザイン：Sats-OS・ターミナル・新聞・和紙・ネオン・RPG・コミックを絵で選ぶと、ホームの投稿がその枠と形になる", async () => {
-  const me = user("e2e-design-me");
-  const o = user("e2e-design-other");
-  await profile(o);
-  await contacts(me, [o]);
-  await note(o, "デザインの確認の投稿", 30);
-  const page = await open(me);
-  await until(() => visible(page, "デザインの確認の投稿"), "投稿が出ない", 15_000);
-  // 組み合わせの名前・枠の id・その形らしい印（文字）
-  const designs = [
-    ["Sats-OS", "window", "● note"],
-    ["ターミナル", "terminal", "~/nostr — zsh"],
-    ["新聞・号外", "news", "発"],
-    ["和紙と墨", "washi", null],
-    ["ネオン", "neon", "//"],
-    ["RPG", "rpg", "▼"],
-    ["コミック", "comic", null],
-  ];
-  for (const [label, frame, mark] of designs) {
-    await goInApp(page, "/look");
-    const card = page.getByRole("radio", { name: `組み合わせ：${label}` });
-    await card.click();
-    await until(async () => (await card.getAttribute("aria-checked")) === "true", `「${label}」を選べない`);
-    // 見本も、その枠になる
-    await until(async () => (await page.getByLabel("投稿の見た目の見本").getByTestId(`post-frame-${frame}`).count()) > 0, `見本が「${label}」の枠にならない`);
-    await goInApp(page, "/");
-    await until(() => visible(page, "デザインの確認の投稿"), "投稿が出ない", 15_000);
-    await until(async () => (await page.getByTestId(`post-frame-${frame}`).count()) > 0, `ホームの投稿が「${label}」の枠にならない`);
-    if (mark) await until(async () => (await page.getByTestId(`post-frame-${frame}`).first().getByText(mark, { exact: true }).count()) > 0, `「${label}」の印（${mark}）が出ない`);
-    // ボタンは押せるまま（返信の数の札が出ている）
-    if ((await page.getByLabel(/^返信 0件。返信する/).count()) === 0) throw new Error(`「${label}」で返信のボタンが出ない`);
-  }
-  // ターミナルの投稿は枠の中だけ黒い画面（アプリの地はライトのまま）
-  await goInApp(page, "/look");
-  await page.getByRole("radio", { name: "組み合わせ：ターミナル" }).click();
-  await goInApp(page, "/");
-  await until(async () => (await page.getByTestId("post-frame-terminal").count()) > 0, "ターミナルの枠にならない");
-  const vars = await page.evaluate(() => {
-    const root = document.querySelector('[style*="--page"]');
-    const term = document.querySelector('[data-testid="post-frame-terminal"] [style*="--panel"]');
-    return { app: root ? getComputedStyle(root).getPropertyValue("--panel").trim() : null, term: term ? getComputedStyle(term).getPropertyValue("--panel").trim() : null };
-  });
-  if (vars.app !== "255 255 255" || vars.term !== "13 17 23") throw new Error(`ターミナルの枠の中だけ色を替えていない：${JSON.stringify(vars)}`);
-  return page;
-});
-
-test("投稿のデザイン：小さな iPhone の幅（375）でも、スレッドのいちばん深い返信・ホームの投稿の「⋯」とスタンプがはみ出さない", async () => {
+test("着せ替え：小さな iPhone の幅（375）でも、どのデザインでもスレッドのいちばん深い返信・ホームの投稿の「⋯」とスタンプがはみ出さない", async () => {
   const me = user("e2e-design-small");
   const friend = user("e2e-design-small-friend");
   const fans = [user("e2e-design-fan-1"), user("e2e-design-fan-2"), user("e2e-design-fan-3")];
@@ -10450,87 +10342,83 @@ test("投稿のデザイン：小さな iPhone の幅（375）でも、スレッ
   for (let i = 1; i <= 4; i++) parent = await publish(i % 2 ? me : friend, { kind: 1, created_at: now() - 100 + i, content: `深い返信 ${i}`, tags: [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", friend.pk]] });
   // いちばん深い返信に、いくつものスタンプと返信の数
   for (const [i, f] of fans.entries()) for (const c of ["🔥", "👏", "❤️", "😂"].slice(0, 2 + i)) await publish(f, { kind: 7, content: c, tags: [["e", parent.id], ["p", parent.pubkey]] });
-  for (const [L, R] of [["window", "log"], ["terminal", "log"], ["news", "nested"], ["washi", "stamp"], ["neon", "faces"], ["rpg", "text"], ["comic", "faces"]]) {
-    const page = await open(me, { width: 375, height: 667, prefs: { postLayout: L, postFrame: L, actionStyle: L, reactionStyle: L, repostStyle: R } });
+  for (const [skin, line] of [["pop", "thick"], ["night", "normal"], ["soft", "normal"], ["colorful", "normal"], ["sticker", "thick"], ["classic", "normal"]]) {
+    const page = await open(me, { width: 375, height: 667, prefs: { skin, skinLine: line } });
     await goInApp(page, `/thread/${root.id}`);
-    await until(() => visible(page, "深い返信 4"), `「${L}」：深い返信が出ない`, 15_000);
-    await until(async () => (await page.getByLabel(/^🔥 3件/).count()) > 0, `「${L}」：深い返信のスタンプが出ない`, 15_000);
+    await until(() => visible(page, "深い返信 4"), `「${skin}」：深い返信が出ない`, 15_000);
+    await until(async () => (await page.getByLabel(/^🔥 3件/).count()) > 0, `「${skin}」：深い返信のスタンプが出ない`, 15_000);
     const right = await page.evaluate(() => {
       const els = [...document.querySelectorAll('[aria-label="その他の操作"], [aria-label^="🔥 "], [aria-label^="😂 "]')];
       return Math.max(...els.map((e) => e.getBoundingClientRect().right));
     });
-    if (right > 375) throw new Error(`「${L}」：スレッドの「⋯」かスタンプが画面の外にはみ出している（右端 ${Math.round(right)}）`);
-    if (process.env.E2E_SHOTS) {
-      await page.getByText("深い返信 4").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `design-thread-${L}.png`) });
-    }
+    if (right > 375) throw new Error(`「${skin}」：スレッドの「⋯」かスタンプが画面の外にはみ出している（右端 ${Math.round(right)}）`);
     await goInApp(page, "/");
-    await until(() => visible(page, "デザインの小さな画面の確認"), `「${L}」：ホームに投稿が出ない`, 15_000);
-    const home = await page.evaluate((frame) => {
-      const cards = [...document.querySelectorAll(`[data-testid="post-frame-${frame}"]`)];
+    await until(() => visible(page, "デザインの小さな画面の確認"), `「${skin}」：ホームに投稿が出ない`, 15_000);
+    const home = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[data-testid="post-frame-pop"]')];
       const more = [...document.querySelectorAll('[aria-label="その他の操作"]')];
-      return { cards: cards.length, right: Math.max(0, ...cards.map((e) => e.getBoundingClientRect().right), ...more.map((e) => e.getBoundingClientRect().right)) };
-    }, L);
-    if (home.cards === 0) throw new Error(`「${L}」：ホームの投稿がその枠にならない`);
-    if (home.right > 375) throw new Error(`「${L}」：ホームの投稿の枠か「⋯」が画面の外にはみ出している（右端 ${Math.round(home.right)}）`);
-    if (page.errors.length > 0) throw new Error(`「${L}」：画面でエラー：${page.errors[0]}`);
+      const tabs = [...document.querySelectorAll('[role="tablist"]')];
+      return { cards: cards.length, right: Math.max(0, ...cards.map((e) => e.getBoundingClientRect().right), ...more.map((e) => e.getBoundingClientRect().right), ...tabs.map((e) => e.getBoundingClientRect().right)) };
+    });
+    if (skin !== "classic" && home.cards === 0) throw new Error(`「${skin}」：ホームの投稿がポップのカードにならない`);
+    if (skin === "classic" && home.cards > 0) throw new Error("「いつもの」なのに、ポップのカードが出た");
+    if (home.right > 375) throw new Error(`「${skin}」：ホームの投稿の枠か「⋯」・下のメニューが画面の外にはみ出している（右端 ${Math.round(home.right)}）`);
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `skin-home-${skin}.png`) });
+    if (page.errors.length > 0) throw new Error(`「${skin}」：画面でエラー：${page.errors[0]}`);
     await page.context().close();
   }
   return null;
 });
 
-test("色のテーマ：選ぶとアプリ全体の色が変わり、夜だけのテーマは明るさの設定によらない。知らない値は初期値に戻る", async () => {
+test("着せ替え：明るさを夜にすると、ポップは夜のポップの色になる。メインの色を選べる。前の版の見た目の設定・知らない値は捨ててポップに", async () => {
   const me = user("e2e-palette-me");
   const o = user("e2e-palette-other");
   await profile(o);
   await contacts(me, [o]);
-  await note(o, "色のテーマの確認の投稿", 30);
-  const page = await open(me, { prefs: { themeMode: "light" } });
-  const tokens = () =>
-    page.evaluate(() => {
+  await note(o, "色の確認の投稿", 30);
+  const tokens = (pg) =>
+    pg.evaluate(() => {
       const root = document.querySelector('[style*="--page"]');
       const css = root ? getComputedStyle(root) : null;
-      return { page: css?.getPropertyValue("--page").trim(), accent: css?.getPropertyValue("--accent").trim(), bg: root ? getComputedStyle(root).backgroundColor : null };
+      return { page: css?.getPropertyValue("--page").trim(), accent: css?.getPropertyValue("--accent").trim() };
     });
-  // 初めは「いつもの」のライト（前と同じ）
-  await until(async () => (await tokens()).page === "241 238 245", "初めの色が「いつもの」のライトでない");
+  const page = await open(me, { prefs: { themeMode: "light" } });
+  // 初めはポップの昼（クリーム色の地とピンク）
+  await until(async () => (await tokens(page)).page === "255 245 214", "初めの色がポップの昼でない");
+  if ((await tokens(page)).accent !== "255 61 139") throw new Error("ポップのメインの色（ピンク）にならない");
   await goInApp(page, "/look");
-  await page.getByRole("radio", { name: "テーマ：Genesis" }).click();
-  await until(async () => (await tokens()).page === "12 9 6", "Genesis を選んでも、画面の地が変わらない");
-  if ((await tokens()).accent !== "247 147 26") throw new Error("Genesis のアクセントの色（ビットコインの橙）にならない");
-  if ((await page.getByRole("radio", { name: "アクセントの色：テーマの色" }).getAttribute("aria-checked")) !== "true") throw new Error("色のテーマを選んでも、アクセントの色が「テーマの色」にならない");
-  await until(() => visible(page, /いつも暗い色です/), "夜だけのテーマのわけが出ない");
-  // 夜だけのテーマは、明るさを「ライト」にしても暗いまま
-  await page.getByRole("radio", { name: "明るさ：ライト" }).click();
-  await sleep(300);
-  if ((await tokens()).page !== "12 9 6") throw new Error("夜だけのテーマが、明るさの設定で明るくなった");
-  // アクセントの色は、テーマの上から替えられる
-  await page.getByRole("radio", { name: "アクセントの色：藍" }).click();
-  await until(async () => (await tokens()).accent === "115 147 230", "アクセントの色（藍）が、テーマの上から替わらない");
-  // 昼と夜があるテーマ（和紙と墨）は、明るさの設定に従う
-  await page.getByRole("radio", { name: "テーマ：和紙と墨" }).click();
-  await until(async () => (await tokens()).page === "235 227 209", "和紙と墨（昼）にならない");
+  // 夜にすると夜のポップ
   await page.getByRole("radio", { name: "明るさ：ダーク" }).click();
-  await until(async () => (await tokens()).page === "16 15 14", "和紙と墨の夜（墨）にならない");
-  // ホームもその色
-  await goInApp(page, "/");
-  await until(() => visible(page, "色のテーマの確認の投稿"), "投稿が出ない", 15_000);
-  if ((await tokens()).page !== "16 15 14") throw new Error("ホームに戻ると色のテーマが外れる");
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state);
-  if (saved.palette !== "washi" || saved.accent !== "theme" || saved.themeMode !== "dark") throw new Error(`色の設定が保存されない：${JSON.stringify(saved)}`);
+  await until(async () => (await tokens(page)).page === "23 17 42", "明るさをダークにしても、夜のポップにならない");
+  await page.getByRole("radio", { name: "明るさ：ライト" }).click();
+  await until(async () => (await tokens(page)).page === "255 245 214", "ライトに戻しても、ポップの昼に戻らない");
+  // メインの色は、デザインの上から替えられる。デザインを選び直すと、デザインの色に戻る
+  await page.getByRole("radio", { name: "メインの色：空" }).click();
+  await until(async () => (await tokens(page)).accent === "47 140 240", "メインの色（空）が替わらない");
+  await page.getByRole("radio", { name: "デザイン：やわらか" }).click();
+  await until(async () => (await tokens(page)).page === "247 242 255", "やわらかの地にならない");
+  if ((await page.getByRole("radio", { name: "メインの色：デザインの色" }).getAttribute("aria-checked")) !== "true") throw new Error("デザインを選び直しても、メインの色がデザインの色に戻らない");
+  // 線の太さ・カードの色は、ポップの仲間のときだけ出る
+  if ((await page.getByRole("radio", { name: "線の太さ：太い" }).count()) === 0) throw new Error("線の太さを選べない");
+  await page.getByRole("radio", { name: "デザイン：いつもの" }).click();
+  await until(async () => (await page.getByRole("radio", { name: "線の太さ：太い" }).count()) === 0, "「いつもの」なのに、線の太さが出ている");
+  await until(async () => (await tokens(page)).page === "241 238 245", "「いつもの」の地にならない");
   await page.close();
 
-  // 知らない値（あとの版で足したもの・壊れた値）は初期値に戻る
-  const broken = await open(user("e2e-palette-broken"), { prefs: { palette: "rainbow", accent: "gold-ish", themeMode: "purple", postFrame: "hologram", postLayout: "hologram", actionStyle: 3, reactionStyle: null, repostStyle: "nope" } });
-  const t2 = await broken.evaluate(() => {
-    const root = document.querySelector('[style*="--page"]');
-    return root ? { page: getComputedStyle(root).getPropertyValue("--page").trim(), accent: getComputedStyle(root).getPropertyValue("--accent").trim() } : null;
+  // 前の版の見た目の設定（色のテーマ・投稿の細かい選び方）と、知らない値は捨てる。前の初期値の炎のオレンジも、デザインの色に
+  const broken = await open(user("e2e-palette-broken"), {
+    prefs: { palette: "genesis", accent: "flame", themeMode: "purple", skin: "rainbow", skinLine: 3, skinCard: "x", postFrame: "window", postLayout: "hologram", actionStyle: 3, reactionStyle: null, repostStyle: "nope" },
   });
-  // 明るさは「端末に合わせる」に戻る（作業環境のブラウザはライト）。アクセントは炎
-  if (!t2 || t2.page !== "241 238 245" || t2.accent !== "255 122 47") throw new Error(`知らない色の設定が初期値に戻らない：${JSON.stringify(t2)}`);
-  await goInApp(broken, "/look");
-  await until(async () => (await broken.getByRole("radio", { name: "組み合わせ：もちもち" }).getAttribute("aria-checked")) === "true", "知らない投稿の見た目が、初めの組み合わせ（もちもち）に戻らない");
-  return broken;
+  const t2 = await tokens(broken);
+  if (t2.page !== "255 245 214" || t2.accent !== "255 61 139") throw new Error(`前の版・知らない色の設定が、ポップに戻らない：${JSON.stringify(t2)}`);
+  const saved = await broken.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state);
+  for (const k of ["palette", "postFrame", "postLayout", "actionStyle", "reactionStyle", "repostStyle"]) if (saved[k] !== undefined) throw new Error(`前の版の見た目の設定（${k}）が保存に残っている`);
+  if (saved.accent !== "theme") throw new Error(`前の初期値（炎）が、デザインの色に移らない：${saved.accent}`);
+  await broken.close();
+  // 自分で選んでいたメインの色はそのまま
+  const custom = await open(user("e2e-palette-custom"), { prefs: { accent: "sky" } });
+  await until(async () => (await tokens(custom)).accent === "47 140 240", "自分で選んでいたメインの色が変わった");
+  return custom;
 });
 
 test("ホームのフィード：English のタブを足すと、英語の投稿だけが並ぶ（日本語・スペイン語は出さない）", async () => {
@@ -10599,42 +10487,29 @@ test("ホームのフィード：英語の画面では、はじめのタブが F
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 // ─── もちもち・メニュー（2026-11-01） ───────────────
 
-test("もちもち：前のおすすめ（ぽかぽか）のままの人は新しいおすすめ（もちもち）に移り、自分で選んだ人はそのまま。メニューはマス目で、いちばん下の札から安全の設定が開く", async () => {
-  const me = user("e2e-mochi-me");
-  const o = user("e2e-mochi-other");
-  await profile(o);
-  await contacts(me, [o]);
-  await note(o, "もちもちの確認の投稿", 30);
-  const legacy = { postLayout: "marker", postFrame: "color", actionStyle: "pastel", reactionStyle: "bubble", repostStyle: "smoke" };
-  const mochiCard = (page) =>
-    page.evaluate(() => {
-      let el = document.querySelector('[aria-label^="返信 "]');
-      while (el && !(getComputedStyle(el).borderBottomWidth === "5px" && getComputedStyle(el).borderTopWidth === "2px")) el = el.parentElement;
-      return !!el;
-    });
-  // 前のおすすめのまま → もちもち
-  const page = await open(me, { prefs: legacy });
-  await until(() => visible(page, "もちもちの確認の投稿"), "投稿が出ない", 15_000);
-  await until(() => mochiCard(page), "前のおすすめのままの人が、もちもちのカードにならない");
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}"));
-  if (saved.state?.postFrame === "color" || saved.state?.actionStyle === "pastel") throw new Error("前のおすすめが保存に残っている");
-  // 自分で選んだ人（キャンディのボタン）はそのまま
-  const custom = await open(user("e2e-mochi-custom"), { prefs: { ...legacy, actionStyle: "candy" } });
-  await custom.goto(`${BASE}/look`);
-  await until(async () => (await custom.getByRole("radio", { name: "ボタン：キャンディ" }).getAttribute("aria-checked")) === "true", "自分で選んだボタンの形が変わった", 15_000);
-  await custom.close();
-  // メニュー：マス目の名前と、いちばん下の札
+test("メニュー：まとまりごとの一覧カード（名前とひとことの説明）。さがす欄で絞り込め、いちばん下の札から安全の設定が開く", async () => {
+  const me = user("e2e-menu-me");
+  await profile(me);
+  const page = await open(me);
   await goInApp(page, "/me");
-  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューのマス目が出ない", 15_000);
-  for (const label of ["コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
+  await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューの一覧が出ない", 15_000);
+  for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
-  for (const text of ["チャットの部屋", "テーマの掲示板", "公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューのマス目に「${text}」のひとことがない`);
+  for (const label of ["おみくじ", "御朱印帳", "大喜利"]) if ((await page.getByRole("button", { name: label, exact: true }).count()) > 0) throw new Error(`外した「${label}」がメニューに残っている`);
+  for (const text of ["みんなで話すチャットの部屋", "テーマごとの掲示板", "だれでも読めて書ける、公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
+  // さがす：打った言葉に合うものだけ
+  await page.getByLabel("機能をさがす").fill("チャット");
+  await until(async () => (await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).count()) > 0, "さがしても、合う機能が残らない");
+  if ((await page.getByRole("button", { name: "バッジ", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("さがしても、合わない機能が残っている");
+  await page.getByLabel("機能をさがす").fill("ぜったいにない言葉");
+  await until(() => visible(page, /に合う機能はありません/), "合う機能がないときのひとことが出ない");
+  await page.getByLabel("機能をさがす").fill("");
   await page.getByRole("button", { name: "安全（スパム対策）", exact: true }).click();
   await until(() => visible(page, /籠城/), "いちばん下の札から安全の設定が開かない");
   return page;
 });
 
-test("動き：あとから届いた新しい投稿はふわっと浮かび上がって入り、開いたときの投稿は先頭の数件だけ動かす。プロフィールのアイコンはぽんっと出て、メニューのマス目は順に出る", async () => {
+test("動き：あとから届いた新しい投稿はふわっと浮かび上がって入り、開いたときの投稿は先頭の数件だけ動かす。プロフィールのアイコンはぽんっと出て、メニューのまとまりは順に出る", async () => {
   const me = user("e2e-enter-me");
   const o = user("e2e-enter-other");
   await profile(o);
@@ -10666,11 +10541,11 @@ test("動き：あとから届いた新しい投稿はふわっと浮かび上�
   await until(() => visible(page, o.name), "プロフィールが出ない", 15_000);
   const popped = await page.evaluate(() => [...document.querySelectorAll("*")].some((el) => /pop|scale\(0\.6/.test(getComputedStyle(el).animationName + "") || (getComputedStyle(el).animationName !== "none" && getComputedStyle(el).animationDuration === "0.48s")));
   if (!popped) throw new Error("プロフィールのアイコンが、ぽんっと出ない");
-  // メニュー：マス目が順に出る（遅れの違うアニメーションがいくつもある）
+  // メニュー：まとまりのカードが上から順に出る（遅れの違うアニメーションがいくつもある）
   await goInApp(page, "/me");
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューが出ない", 15_000);
   const delays = await page.evaluate(() => new Set([...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").map((el) => getComputedStyle(el).animationDelay)).size);
-  if (delays < 5) throw new Error(`メニューのマス目が順に出ていない（遅れの種類 ${delays}）`);
+  if (delays < 3) throw new Error(`メニューのまとまりが順に出ていない（遅れの種類 ${delays}）`);
   return page;
 });
 

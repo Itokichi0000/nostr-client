@@ -13,7 +13,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useTheme, useSkin } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { CURVE, DURATION, Enter, MOTION, RowPress, SPRING, Squish, SwitchFace, Vanish, cssCurve } from "../motion";
 import { Txt, type Tone } from "../Txt";
@@ -125,10 +125,15 @@ export function More({ children, label: given }: { children: ReactNode; label?: 
  * 中身は Row・SwitchRow・ChoiceRow・RadioRow・Block（どれも上に区切り線を引く）
  */
 export function Card({ title, footer, more, children, testID }: { title?: string; footer?: ReactNode; more?: ReactNode; children: ReactNode; testID?: string }) {
+  // ポップ：太い線のカードと、右下へずらした影
+  const { pop, skin, chipLine } = useSkin();
   return (
     <View className="mb-[22px]" testID={testID}>
       {title ? <CardTitle>{title}</CardTitle> : null}
-      <View className="mx-[16px] overflow-hidden rounded-[16px] border border-line bg-panel">
+      <View
+        className={pop ? "mx-[16px] overflow-hidden bg-panel" : "mx-[16px] overflow-hidden rounded-[16px] border border-line bg-panel"}
+        style={pop ? { borderRadius: Math.min(skin.radius, 18), borderWidth: chipLine, borderColor: skin.ink, boxShadow: `3px 3px 0 ${skin.ink}`, marginRight: 19 } : undefined}
+      >
         <View style={{ marginTop: -HAIR }}>{children}</View>
       </View>
       {footer || more ? (

@@ -1,22 +1,15 @@
-// 一覧の投稿の枠（設定 → 見た目 の「投稿の枠」）。線で区切るほかは、角の丸いカードに入れ、
-// 人ごとに決まる色（personColor）で縁・地・マスキングテープを付ける。
-// おもち（mochi）は、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）。
+// 一覧の投稿の枠。形は着せ替えで決まる：ポップ（太い線とずらした影のカード）と、おもち（mochi）。
+// おもちは、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）。
 // 長押しのあいだは、どの枠もゆっくり沈み続け、メニューが開くとぽんと戻る（iPhone の長押しメニューの「のぞき見」。usePeek）
-import { useProfileValue } from "@nostr-dev-kit/react";
-import { router } from "expo-router";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
-import { displayName } from "@/lib/format";
-import { comicInk, scopedTheme } from "@/theme/designThemes";
-import { FONT_MONO } from "@/theme/fonts";
-import { isDesignId, personColor, type DesignId, type PostFrameId } from "@/theme/postLook";
-import { PaletteScope, useTheme } from "@/theme/ThemeProvider";
-import { mixColor, withAlpha, type Theme } from "@/theme/themes";
+import { personColor, type PostFrameId } from "@/theme/postLook";
+import { pick } from "@/theme/skins";
+import { PaletteScope, useSkin, useTheme } from "@/theme/ThemeProvider";
+import { mixColor, type Theme } from "@/theme/themes";
 import { Enter } from "../Enter";
 import { SquishView, usePeek } from "../pressFx";
-import { Txt } from "../Txt";
-import { t } from "@/i18n";
 
 /** カードのあいだ・左右の余白 */
 const GAP = 6;
@@ -32,14 +25,6 @@ export const MOCHI_RADIUS = 24;
 type FramePressValue = { onPressIn: () => void; onPressOut: () => void; onLongPress: () => void; round: boolean; radius: number };
 const FramePress = createContext<FramePressValue | null>(null);
 export const useFramePress = () => useContext(FramePress);
-
-/** いまの枠（中の並べ方が、枠に合わせて形を変えるときに使う。Sats-OS の題の帯・RPG の名前の札） */
-const FrameKind = createContext<PostFrameId | null>(null);
-export const useFrameKind = () => useContext(FrameKind);
-/** 枠の中の、もう 1 段内側の投稿（リポストの中身）。題の帯・名前の札を枠に合わせない */
-export function FrameKindReset({ children }: { children: ReactNode }) {
-  return <FrameKind.Provider value={null}>{children}</FrameKind.Provider>;
-}
 
 /**
  * おもちのカードの色（その人の色を、カードの地に混ぜた不透明な色。半透明にすると重ねて塗る手間が増える）。
@@ -157,216 +142,48 @@ export function PostFrame({
 }
 
 function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
-  const theme = useTheme();
-  const { colors, light } = theme;
-  if (frame === "line") return <Peek round={false}>{children}</Peek>;
-  if (frame === "mochi") return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
-  if (isDesignId(frame))
-    return (
-      <FrameKind.Provider value={frame}>
-        <DesignFrame frame={frame} pubkey={pubkey} theme={theme}>
-          {children}
-        </DesignFrame>
-      </FrameKind.Provider>
-    );
-  const color = personColor(pubkey);
-  const card = {
-    borderRadius: 18,
-    backgroundColor: colors.panel,
-    // 影は付けない（一覧の行ごとに影を描くと、スクロールが重くなる。特に iPhone）。細い線で囲む
-    borderWidth: 1,
-    borderColor: light ? "#e6e0ee" : colors.line,
-  } as const;
+  if (frame === "pop") return <PopCard pubkey={pubkey}>{children}</PopCard>;
+  return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
+}
+
+/**
+ * ポップ：太い線のカードと、右下へずらした影（ぼかさない。下に板を 1 枚置く）。人ごとの色のカード・影の色（夜のポップはネオン）・
+ * 傾きとテープ（ステッカー帳）は着せ替えで決まる。一覧の行ごとに置くので、部品は少なく、ずっと動くものは置かない（10-42・10-63 章）
+ */
+function PopCard({ pubkey, children }: { pubkey: string; children: ReactNode }) {
+  const { colors } = useTheme();
+  const { skin, line, personCards } = useSkin();
+  const bg = personCards ? skin.cardColors[pick(pubkey, skin.cardColors.length)] : colors.panel;
+  const shadow = skin.shadowColors[pick(pubkey, skin.shadowColors.length, 14)];
+  const tilt = skin.tilt ? (pick(pubkey, 5, 20) - 2) * 0.55 : 0;
+  const d = skin.shadow;
   return (
-    <Peek round={false}>
-    <View style={{ marginHorizontal: SIDE, marginVertical: GAP, paddingTop: frame === "tape" ? 4 : 0 }}>
-      <View
-        style={[
-          card,
-          frame === "color" ? { borderLeftWidth: 5, borderLeftColor: color, borderWidth: 1.5, borderColor: withAlpha(color, light ? 0.3 : 0.4) } : null,
-          frame === "tint" ? { borderWidth: 1.5, borderColor: withAlpha(color, light ? 0.35 : 0.45) } : null,
-          { overflow: "hidden" },
-        ]}
-      >
-        {frame === "tint" ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: withAlpha(color, light ? 0.1 : 0.14) }} /> : null}
-        {children}
-      </View>
-      {frame === "tape" ? (
+    <View style={{ marginLeft: SIDE, marginRight: SIDE + d, marginTop: GAP + (skin.tape ? 4 : 0), marginBottom: GAP + d, transform: tilt ? [{ rotate: `${tilt}deg` }] : undefined }}>
+      <View pointerEvents="none" style={{ position: "absolute", left: d, top: d, right: -d, bottom: -d, borderRadius: skin.radius, backgroundColor: shadow }} />
+      <Peek round={false} radius={Math.max(0, skin.radius - line)}>
+        <View testID="post-frame-pop" style={{ borderRadius: skin.radius, borderWidth: line, borderColor: skin.ink, backgroundColor: bg, overflow: "hidden" }}>
+          {/* 人ごとの色のカードの上では、文字の色を濃く（夜の着せ替えでも読めるように） */}
+          {personCards ? <PaletteScope theme={paperTheme(colors)}>{children}</PaletteScope> : children}
+        </View>
+      </Peek>
+      {skin.tape ? (
         <View
           pointerEvents="none"
-          style={{
-            position: "absolute",
-            top: -2,
-            left: 26,
-            width: 58,
-            height: 16,
-            borderRadius: 2,
-            backgroundColor: withAlpha(color, light ? 0.55 : 0.6),
-            transform: [{ rotate: "-5deg" }],
-            borderLeftWidth: 2,
-            borderRightWidth: 2,
-            borderStyle: "dashed",
-            borderColor: withAlpha("#ffffff", 0.6),
-          }}
+          style={{ position: "absolute", top: -8, left: "50%", marginLeft: -32, width: 64, height: 18, backgroundColor: "rgba(255,226,120,0.78)", transform: [{ rotate: "-3deg" }] }}
         />
       ) : null}
     </View>
-    </Peek>
   );
 }
 
-// ─── くせのあるデザインの枠（2026-11-02） ───────────────
-// 影はぼかさない（ずらした板を下に置く）。一覧の行ごとに置くので、部品は少なく、ずっと動くものは置かない（10-42・10-63 章）
-
-/** Sats-OS の題の帯：左に「● note」、真ん中に書いた人の名前（ファイルの名前のように）、右に −＋×（飾り） */
-function WindowTitle({ pubkey }: { pubkey: string }) {
-  const { colors } = useTheme();
-  const profile = useProfileValue(pubkey);
-  const name = displayName(profile, pubkey);
-  return (
-    <View
-      style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, borderBottomWidth: 2.5, borderBottomColor: colors.accent, backgroundColor: colors.soft }}
-    >
-      <Txt maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: "700", color: colors.deep }}>
-        ● note
-      </Txt>
-      <Txt
-        numberOfLines={1}
-        maxFontSizeMultiplier={1.2}
-        accessibilityRole="link"
-        accessibilityLabel={t("{name} のプロフィール", { name })}
-        onPress={() => router.push(`/user/${pubkey}`)}
-        style={{ flex: 1, textAlign: "center", fontFamily: FONT_MONO, fontSize: 12.5, fontWeight: "700" }}
-      >
-        {name}
-      </Txt>
-      <Txt tone="sub" maxFontSizeMultiplier={1.2} style={{ fontFamily: FONT_MONO, fontSize: 12, letterSpacing: 2 }} accessibilityElementsHidden importantForAccessibility="no">{/* i18n-ignore（窓の飾り） */}
-        −＋×
-      </Txt>
-    </View>
-  );
+/** 人ごとの色のカード（明るい地）の上の色：文字は濃く、ほかはいまのテーマのまま（同じ色には同じものを返す） */
+const paperThemes = new Map<string, Theme>();
+function paperTheme(colors: Theme["colors"]): Theme {
+  const key = `${colors.accent}:${colors.fg}`;
+  let t = paperThemes.get(key);
+  if (!t) {
+    t = { id: "light", label: "paper", light: true, colors: { ...colors, fg: "#16131c", sub: "#4f4858", chip: "#ffffff", line: "#e6dfcf", panel: "#ffffff" } };
+    paperThemes.set(key, t);
+  }
+  return t;
 }
-
-/** ターミナルの上の帯：3 つの丸と題 */
-const TERMINAL_DOTS = ["#ff5f57", "#febc2e", "#28c840"];
-function TerminalBar() {
-  const { colors } = useTheme();
-  return (
-    <View
-      style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, backgroundColor: colors.chip, borderBottomWidth: 1, borderBottomColor: colors.line }}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      {TERMINAL_DOTS.map((dot) => (
-        <View key={dot} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: dot }} />
-      ))}
-      <Txt tone="sub" maxFontSizeMultiplier={1.2} style={{ flex: 1, textAlign: "center", fontFamily: FONT_MONO, fontSize: 10.5, marginRight: 39 }}>
-        ~/nostr — zsh
-      </Txt>
-    </View>
-  );
-}
-
-function DesignFrame({ frame, pubkey, theme, children }: { frame: DesignId; pubkey: string; theme: Theme; children: ReactNode }) {
-  const { colors, light } = theme;
-  const scoped = scopedTheme(frame, theme);
-  const c = scoped?.colors ?? colors;
-  const testID = `post-frame-${frame}`;
-
-  if (frame === "window") {
-    // Sats-OS：橙の太い枠・題の帯・右下へずらした濃い影（角は丸めない）
-    return (
-      <Peek round={false}>
-        <View testID={testID} style={{ marginLeft: SIDE, marginRight: SIDE + 5, marginTop: GAP + 1, marginBottom: GAP + 6 }}>
-          <View pointerEvents="none" style={{ position: "absolute", left: 6, top: 6, right: -5, bottom: -5, backgroundColor: colors.deep }} />
-          <View style={{ borderWidth: 2.5, borderColor: colors.accent, backgroundColor: colors.panel }}>
-            <WindowTitle pubkey={pubkey} />
-            {children}
-          </View>
-        </View>
-      </Peek>
-    );
-  }
-  if (frame === "comic") {
-    // コミック：太い線のコマと、ずらした影（明るい地は黒、暗い地はアクセントの色）
-    const ink = comicInk(light);
-    return (
-      <Peek round={false} radius={11}>
-        <View testID={testID} style={{ marginLeft: SIDE, marginRight: SIDE + 4, marginTop: GAP, marginBottom: GAP + 4 }}>
-          <View pointerEvents="none" style={{ position: "absolute", left: 5, top: 5, right: -4, bottom: -4, borderRadius: 14, backgroundColor: light ? ink : colors.accent }} />
-          <View style={{ borderRadius: 14, borderWidth: 2.5, borderColor: ink, backgroundColor: colors.panel, overflow: "hidden" }}>{children}</View>
-        </View>
-      </Peek>
-    );
-  }
-  if (!scoped) return <Peek round={false}>{children}</Peek>;
-  if (frame === "terminal") {
-    return (
-      <Peek round={false}>
-        <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-          <PaletteScope theme={scoped} style={{ borderRadius: 10, backgroundColor: c.panel, borderWidth: 1.5, borderColor: c.line, overflow: "hidden" }}>
-            <TerminalBar />
-            {children}
-          </PaletteScope>
-        </View>
-      </Peek>
-    );
-  }
-  if (frame === "news") {
-    // 新聞：生成りの紙の上下に罫線（上は太い線と細い線の二重）。角は丸めない
-    return (
-      <Peek round={false}>
-        <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-          <PaletteScope theme={scoped} style={{ backgroundColor: c.panel, borderTopWidth: 3, borderTopColor: c.fg, borderBottomWidth: 1, borderBottomColor: c.fg }}>
-            <View style={{ height: 1, marginTop: 2, backgroundColor: c.fg }} />
-            {children}
-          </PaletteScope>
-        </View>
-      </Peek>
-    );
-  }
-  if (frame === "washi") {
-    // 和紙と墨：和紙の地と、左の墨の線（紙のすじの模様は付けない：行ごとにグラデーションの模様を描くと重くなりやすく、iPhone では repeating-linear-gradient を描けないこともある）
-    return (
-      <Peek round={false} radius={6}>
-        <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-          <PaletteScope theme={scoped} style={{ borderRadius: 6, backgroundColor: c.panel, borderWidth: 1, borderColor: c.line, overflow: "hidden" }}>
-            <View
-              pointerEvents="none"
-              style={{ position: "absolute", left: 0, top: 12, bottom: 12, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: withAlpha(c.fg, 0.8) }}
-            />
-            {children}
-          </PaletteScope>
-        </View>
-      </Peek>
-    );
-  }
-  if (frame === "neon") {
-    // ネオン：外はピンク、内は水色の二重の線（光のぼかしは付けない。線を重ねて光って見せる）
-    return (
-      <Peek round={false} radius={11}>
-        <View testID={testID} style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
-          <PaletteScope theme={scoped} style={{ borderRadius: 16, borderWidth: 2, borderColor: c.hot, padding: 2, backgroundColor: c.page }}>
-            <View style={{ borderRadius: 12, borderWidth: 1, borderColor: c.accent, backgroundColor: c.panel, overflow: "hidden" }}>{children}</View>
-          </PaletteScope>
-        </View>
-      </Peek>
-    );
-  }
-  // RPG：青いメッセージの窓に白い二重の縁。名前の札（並べ方の RPG）が上の縁に重なるので、上をあける
-  return (
-    <Peek round={false} radius={5}>
-      <View testID={testID} style={{ marginHorizontal: SIDE, marginTop: GAP + 12, marginBottom: GAP + 2 }}>
-        <PaletteScope
-          theme={scoped}
-          style={{ borderRadius: 9, borderWidth: 3, borderColor: "#f4f6ff", backgroundColor: c.panel, experimental_backgroundImage: RPG_GLOSS }}
-        >
-          <View style={{ margin: 2, borderRadius: 5, borderWidth: 1.5, borderColor: "#8494ee" }}>{children}</View>
-        </PaletteScope>
-      </View>
-    </Peek>
-  );
-}
-
-/** RPG の窓の上のつや（上だけ少し明るい青） */
-const RPG_GLOSS = "linear-gradient(180deg, #2c40c6 0%, #18238a 60%)";

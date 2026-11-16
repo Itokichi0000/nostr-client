@@ -2,18 +2,20 @@ import { useEffect, useState, type Ref } from "react";
 import { Animated, Easing, Platform, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { CURVE, DURATION, cssCurve } from "./motionTokens";
 
 /** 入力欄。薄い地の角丸。打っているあいだは、ブラウザの黒い枠の代わりに淡いオレンジの縁を出す（FocusRing） */
 export function TextField({ className = "", onFocus, onBlur, ref, ...rest }: TextInputProps & { className?: string; ref?: Ref<TextInput> }) {
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const [focused, setFocused] = useState(false);
   return (
     <View
       // 高さは下限だけ（文字を大きくする設定でも、文字が切れないように）
       className={`min-h-[44px] flex-row items-center rounded-[14px] px-[14px] ${className}`}
-      style={{ backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
+      // ポップ：白い地に太い線（打っているあいだの縁は FocusRing）
+      style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
     >
       <FocusRing on={focused} radius={14} />
       <TextInput

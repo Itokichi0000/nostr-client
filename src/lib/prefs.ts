@@ -4,29 +4,9 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
-import { isAccentPref, isPaletteId, isThemeMode, type AccentPref, type PaletteId, type ThemeMode } from "@/theme/themes";
-import {
-  cleanStoryRingLook,
-  DEFAULT_ACTION_STYLE,
-  DEFAULT_POST_FRAME,
-  DEFAULT_POST_LAYOUT,
-  DEFAULT_REACTION_STYLE,
-  DEFAULT_REPOST_STYLE,
-  LEGACY_DEFAULT_LOOK,
-  DEFAULT_STORY_RING_LOOK,
-  isActionStyle,
-  isPostFrame,
-  isPostLayout,
-  isReactionStyle,
-  isRepostStyle,
-  type ActionStyleId,
-  type PostFrameId,
-  type PostLayoutId,
-  type PostLook,
-  type ReactionStyleId,
-  type RepostStyleId,
-  type StoryRingLook,
-} from "@/theme/postLook";
+import { isAccentPref, isThemeMode, type AccentPref, type ThemeMode } from "@/theme/themes";
+import { DEFAULT_SKIN, isSkinCard, isSkinId, isSkinLine, type SkinCard, type SkinId, type SkinLine } from "@/theme/skins";
+import { cleanStoryRingLook, DEFAULT_STORY_RING_LOOK, type StoryRingLook } from "@/theme/postLook";
 import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
@@ -57,13 +37,18 @@ export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repo
 type Prefs = {
   /** 見た目：端末に合わせる・ライト・ダーク */
   themeMode: ThemeMode;
-  /** アクセントの色（炎のオレンジ・Misskey の黄緑など）。"theme" は色のテーマにもとからある色 */
+  /** メインの色（アクセントの色）。"theme" は着せ替えにもとからある色 */
   accent: AccentPref;
   setAccent: (accent: AccentPref) => void;
-  /** 色のテーマ（アプリ全体の色。いつもの・Genesis・和紙と墨など。theme/themes.ts の PALETTES） */
-  palette: PaletteId;
-  /** 色のテーマを選ぶ。アクセントの色は、そのテーマのもとの色に戻す（選んだテーマの色で見えるように） */
-  setPalette: (palette: PaletteId) => void;
+  /** 着せ替え（アプリ全体のデザイン。theme/skins.ts）。選ぶとメインの色は着せ替えのもとの色に戻す */
+  skin: SkinId;
+  setSkin: (skin: SkinId) => void;
+  /** 着せ替えの線の太さ（細い・ふつう・太い） */
+  skinLine: SkinLine;
+  setSkinLine: (line: SkinLine) => void;
+  /** 投稿のカードの色（着せ替えに合わせる・白・人ごとの色） */
+  skinCard: SkinCard;
+  setSkinCard: (card: SkinCard) => void;
   sound: boolean;
   /** 触覚の強さ（オフ・ひかえめ・ふつう・しっかり） */
   haptics: HapticLevel;
@@ -160,26 +145,9 @@ type Prefs = {
   /** けむりが消えるまでの時間（前回選んだもの） */
   storyHours: number;
   setStoryHours: (h: number) => void;
-  /** 投稿の下のボタン（返信・リポスト・リアクション・Zap）の形（theme/postLook.ts） */
-  actionStyle: ActionStyleId;
-  setActionStyle: (s: ActionStyleId) => void;
-  /** 投稿の枠（一覧の行をカードにするか、その人の色を付けるか） */
-  postFrame: PostFrameId;
-  setPostFrame: (f: PostFrameId) => void;
-  /** 投稿の中の並べ方（名前にマーカー・吹き出し・便箋など） */
-  postLayout: PostLayoutId;
-  setPostLayout: (l: PostLayoutId) => void;
   /** 人のプロフィールの形（本人の選んだ形に合わせる・いつもこの形。lib/profileLayout.ts） */
   profileLayout: ProfileLayoutPref;
   setProfileLayout: (l: ProfileLayoutPref) => void;
-  /** 押されたスタンプ（リアクション）の並べ方 */
-  reactionStyle: ReactionStyleId;
-  setReactionStyle: (s: ReactionStyleId) => void;
-  /** リポスト（のろしを継ぐ）の見せ方 */
-  repostStyle: RepostStyleId;
-  setRepostStyle: (s: RepostStyleId) => void;
-  /** 投稿の見た目をまとめて変える（組み合わせを選んだとき） */
-  setPostLook: (look: PostLook) => void;
   /** けむり（ストーリー）の輪の色・太さ・見た人の輪・親しい友達の輪 */
   storyRing: StoryRingLook;
   setStoryRing: (r: Partial<StoryRingLook>) => void;
@@ -240,10 +208,14 @@ export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       themeMode: "system",
-      accent: "flame",
-      setAccent: (accent) => set({ accent: isAccentPref(accent) ? accent : "flame" }),
-      palette: "noroshi",
-      setPalette: (palette) => set({ palette: isPaletteId(palette) ? palette : "noroshi", accent: "theme" }),
+      accent: "theme",
+      setAccent: (accent) => set({ accent: isAccentPref(accent) ? accent : "theme" }),
+      skin: DEFAULT_SKIN,
+      setSkin: (skin) => set({ skin: isSkinId(skin) ? skin : DEFAULT_SKIN, accent: "theme" }),
+      skinLine: "normal",
+      setSkinLine: (skinLine) => set({ skinLine: isSkinLine(skinLine) ? skinLine : "normal" }),
+      skinCard: "auto",
+      setSkinCard: (skinCard) => set({ skinCard: isSkinCard(skinCard) ? skinCard : "auto" }),
       sound: true,
       haptics: "normal",
       setHaptics: (haptics) => set({ haptics }),
@@ -327,19 +299,8 @@ export const usePrefs = create<Prefs>()(
       setStoryViews: (storyViews) => set({ storyViews }),
       storyHours: 24,
       setStoryHours: (storyHours) => set({ storyHours }),
-      actionStyle: DEFAULT_ACTION_STYLE,
-      setActionStyle: (actionStyle) => set({ actionStyle }),
-      postFrame: DEFAULT_POST_FRAME,
-      setPostFrame: (postFrame) => set({ postFrame }),
-      postLayout: DEFAULT_POST_LAYOUT,
-      setPostLayout: (postLayout) => set({ postLayout }),
       profileLayout: "owner",
       setProfileLayout: (profileLayout) => set({ profileLayout: isProfileLayoutPref(profileLayout) ? profileLayout : "owner" }),
-      reactionStyle: DEFAULT_REACTION_STYLE,
-      setReactionStyle: (reactionStyle) => set({ reactionStyle }),
-      repostStyle: DEFAULT_REPOST_STYLE,
-      setRepostStyle: (repostStyle) => set({ repostStyle }),
-      setPostLook: (l) => set({ postLayout: l.layout, postFrame: l.frame, actionStyle: l.action, reactionStyle: l.reaction, repostStyle: l.repost }),
       storyRing: DEFAULT_STORY_RING_LOOK,
       setStoryRing: (r) => set((s) => ({ storyRing: cleanStoryRingLook({ ...s.storyRing, ...r }) })),
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -381,19 +342,16 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 4,
+      version: 5,
       // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
       // 版 3：投稿の見た目のおすすめを「もちもち」にした（2026-11-01）。前のおすすめ（ぽかぽか）のままの人だけ移す（自分で選んだ人はそのまま）
       // 版 4：広場を、見出しの切り替え（タイムライン／広場）からホームのタブ（日本語のとなり）に移した（2026-11-02）。
       // 前の版の人にも 1 回だけ足す。広場で見ていた人は、広場のタブを開いたまま（日本語の広場を見ていたら、日本語の広場）
+      // 版 5：投稿の見た目の細かい選び方と色のテーマをやめ、着せ替え（skin）にした（2026-11-16）。みんな「ポップ」にして、メインの色は着せ替えの色に
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Partial<Prefs>;
         if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
           p.homeFeeds = ["highlights", ...p.homeFeeds];
-        }
-        if (version < 3) {
-          const keys = Object.keys(LEGACY_DEFAULT_LOOK) as (keyof typeof LEGACY_DEFAULT_LOOK)[];
-          if (keys.every((k) => p[k] === undefined || p[k] === LEGACY_DEFAULT_LOOK[k])) for (const k of keys) delete p[k];
         }
         if (version < 4) {
           if (Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("plaza")) {
@@ -407,6 +365,8 @@ export const usePrefs = create<Prefs>()(
           }
           delete old.homeView;
         }
+        // 前の初期値（炎のオレンジ）のままの人は、着せ替えのもとの色にする（自分で選んだ色はそのまま）
+        if (version < 5 && (p as Record<string, unknown>).accent === "flame") delete (p as Record<string, unknown>).accent;
         return p as Prefs;
       },
       // 古い保存データに新しい項目の初期値を足す
@@ -425,12 +385,14 @@ export const usePrefs = create<Prefs>()(
         // Web（nsite）はホームのフィードから左のメニューに移した
         if (Array.isArray(p.homeFeeds)) p.homeFeeds = p.homeFeeds.filter((id) => id !== "web");
         // 知らない形（あとの版で足したもの・壊れた値）は初期値に戻す
-        if (p.actionStyle !== undefined && !isActionStyle(p.actionStyle)) delete p.actionStyle;
         // 色：知らない明るさ・アクセントの色・色のテーマは初期値に戻す
         if (p.themeMode !== undefined && !isThemeMode(p.themeMode)) delete p.themeMode;
         if (p.accent !== undefined && !isAccentPref(p.accent)) delete p.accent;
-        if (p.palette !== undefined && !isPaletteId(p.palette)) delete p.palette;
-        if (p.postFrame !== undefined && !isPostFrame(p.postFrame)) delete p.postFrame;
+        if (p.skin !== undefined && !isSkinId(p.skin)) delete p.skin;
+        if (p.skinLine !== undefined && !isSkinLine(p.skinLine)) delete p.skinLine;
+        if (p.skinCard !== undefined && !isSkinCard(p.skinCard)) delete p.skinCard;
+        // 投稿の見た目の細かい選び方と色のテーマ（2026-11-16 にやめた。着せ替えにした）
+        for (const k of ["palette", "postLayout", "postFrame", "actionStyle", "reactionStyle", "repostStyle"]) delete (p as Record<string, unknown>)[k];
         delete (p as Record<string, unknown>).homeView;
         if (p.plazaSource !== undefined && p.plazaSource !== "follow" && p.plazaSource !== "japanese") delete p.plazaSource;
         if (p.haptics !== undefined && !HAPTIC_LEVELS.includes(p.haptics)) delete p.haptics;
@@ -439,10 +401,7 @@ export const usePrefs = create<Prefs>()(
           p.tabOrder = p.tabOrder.every((t, i) => t === LEGACY_TAB_ORDER[i]) ? DEFAULT_TAB_ORDER : [...p.tabOrder, "profile"];
         if (p.tabOrder !== undefined && !isTabOrder(p.tabOrder)) delete p.tabOrder;
         if (p.storyHours !== undefined && ![6, 12, 24].includes(p.storyHours)) delete p.storyHours;
-        if (p.postLayout !== undefined && !isPostLayout(p.postLayout)) delete p.postLayout;
         if (p.profileLayout !== undefined && !isProfileLayoutPref(p.profileLayout)) delete p.profileLayout;
-        if (p.reactionStyle !== undefined && !isReactionStyle(p.reactionStyle)) delete p.reactionStyle;
-        if (p.repostStyle !== undefined && !isRepostStyle(p.repostStyle)) delete p.repostStyle;
         if (p.postAlerts !== undefined)
           p.postAlerts = Array.isArray(p.postAlerts) ? p.postAlerts.filter((x) => typeof x === "string" && HEX64.test(x)).slice(-MAX_POST_ALERTS) : [];
         for (const key of ["hideRepostsOf", "mutedThreads"] as const)

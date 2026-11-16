@@ -15,24 +15,23 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
-import { useTheme } from "@/theme/ThemeProvider";
-import { ACTION_COLORS, isDesignId, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
-import { mixColor, withAlpha } from "@/theme/themes";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
+import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { myLabels, useNoteStats, wantReactionDetail, watchStats } from "@/nostr/stats";
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
 import { FxOnce, Kick, useRiseCount, type KickKind } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
-import { BodyFont, Txt } from "../Txt";
+import { Txt } from "../Txt";
 import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
 import { RepostHead } from "./RepostHeads";
 import { Enter } from "../Enter";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
-import { FrameKindReset, MOCHI_RADIUS, useFramePress } from "./PostFrame";
-import { DesignBody, designBodyFont, designNameFont, DESIGN_HOT_INDENT, OWN_HOT } from "./DesignLayouts";
+import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
 import { HotCount, useHot } from "./hot";
 import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 // ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
@@ -42,7 +41,7 @@ import { LikeTarget } from "./likeTarget";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
 import { RollScope } from "./RollingCount";
 import { settledFor } from "./rollingDirection";
-import { RelativeTime, TimeStamp } from "./TimeStamp";
+import { TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
 import { HoverCardAnchor } from "../hover/HoverCard";
 import { isEnglish, t } from "@/i18n";
@@ -66,40 +65,19 @@ export function useHandle(profile: Record<string, unknown> | undefined | null, p
  * 一覧の行の名前・呼び名・時刻（アイコンは左の列に出す）。呼び名は確かめられた NIP-05 だけを ✓ つきで出す
  * （短い npub は一覧では読めず、見た目をうるさくするだけなので出さない。プロフィールとスレッドの主役には出す）
  */
-function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; createdAt?: number; look?: PostLayoutId }) {
+function NameLine({ pubkey, createdAt, look }: { pubkey: string; createdAt?: number; look: PostLayoutId }) {
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
-  const { light } = useTheme();
-  const compact = look === "compact";
-  const mochi = look === "mochi";
-  const name = (
-    <HoverCardAnchor pubkey={pubkey} style={{ flexShrink: 1, minWidth: 0 }}>
-      <Txt
-        round={mochi}
-        className={`shrink ${mochi ? "text-[15.5px]" : "font-bold"} ${compact ? "text-[14px]" : mochi ? "" : "text-[15px]"}`}
-        numberOfLines={1}
-        onPress={() => router.push(`/user/${pubkey}`)}
-        accessibilityRole="link"
-      >
-        {displayName(profile, pubkey)}
-      </Txt>
-    </HoverCardAnchor>
-  );
+  const { skin, chipLine } = useSkin();
+  const pop = look === "pop";
   return (
     <View className="flex-row items-center gap-[5px]">
-      {look === "marker" ? (
-        // 名前の下半分に、その人の色の蛍光ペン
-        <View className="shrink" style={{ minWidth: 0 }}>
-          <View
-            pointerEvents="none"
-            style={{ position: "absolute", left: -2, right: -2, bottom: 2, height: 8, borderRadius: 3, backgroundColor: withAlpha(personColor(pubkey), light ? 0.42 : 0.5) }}
-          />
-          {name}
-        </View>
-      ) : (
-        name
-      )}
+      <HoverCardAnchor pubkey={pubkey} style={{ flexShrink: 1, minWidth: 0 }}>
+        <Txt round className="shrink text-[15.5px]" numberOfLines={1} onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
+          {displayName(profile, pubkey)}
+        </Txt>
+      </HoverCardAnchor>
       {nip05 && ok === true ? (
         <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0 }}>
           <Icon name="check" size={12} tone="accent" weight={2.8} />
@@ -108,54 +86,22 @@ function NameLine({ pubkey, createdAt, look = "standard" }: { pubkey: string; cr
           </Txt>
         </View>
       ) : null}
-      {look === "marker" || mochi ? (
+      {pop ? (
+        // ポップ：時刻は太い線の小さな札（押すと正確な日時）
+        <View className="ml-auto shrink-0 px-[7px]" style={{ borderRadius: 8, borderWidth: Math.max(1.5, chipLine - 0.5), borderColor: skin.ink, backgroundColor: skin.hi.tag }}>
+          <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" style={{ color: skin.hi.hiText }} />
+        </View>
+      ) : (
         <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
           <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
         </View>
-      ) : (
-        // 押すと正確な日時（年月日 時分）に変わる
-        <TimeStamp key={createdAt} at={createdAt} className={`ml-auto shrink-0 pl-[6px] ${compact ? "text-[11.5px]" : "text-[12px]"}`} />
       )}
     </View>
   );
 }
 
-/** 便箋の見出し：その人の色の地に、アイコン・名前・呼び名。右に時刻の消印 */
-function LetterHead({ pubkey, createdAt }: { pubkey: string; createdAt?: number }) {
-  const profile = useProfileValue(pubkey);
-  const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
-  const ok = useNip05(pubkey, nip05 || undefined);
-  const { light } = useTheme();
-  const color = personColor(pubkey);
-  return (
-    <View
-      className="flex-row items-center gap-[9px] rounded-[12px] px-[10px] py-[7px]"
-      style={{ backgroundColor: withAlpha(color, light ? 0.15 : 0.2), borderWidth: 1.5, borderStyle: "dashed", borderColor: withAlpha(color, light ? 0.5 : 0.6) }}
-    >
-      <AvatarLink pubkey={pubkey} size={34} />
-      <View className="flex-1 gap-[1px]" style={{ minWidth: 0 }}>
-        <Txt className="text-[14.5px] font-bold" numberOfLines={1} onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
-          {displayName(profile, pubkey)}
-        </Txt>
-        {nip05 && ok === true ? (
-          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-            {nip05.replace(/^_@/, "")}
-          </Txt>
-        ) : null}
-      </View>
-      {/* 消印：その人の色の丸い枠を、少し傾けて */}
-      <View
-        className="shrink-0 items-center justify-center rounded-full px-[8px]"
-        style={{ minWidth: 40, height: 26, borderWidth: 2, borderColor: color, transform: [{ rotate: "-10deg" }] }}
-      >
-        <RelativeTime at={createdAt} className="text-[11px] font-bold" style={{ color }} accessibilityLabel={fullTime(createdAt)} />
-      </View>
-    </View>
-  );
-}
-
 /** アイコン（押すとプロフィール）。ring でまわりにその人の色の輪（もちもち） */
-function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring?: boolean }) {
+function AvatarLink({ pubkey, size, ring, ink }: { pubkey: string; size: number; ring?: boolean; ink?: { color: string; width: number } }) {
   const profile = useProfileValue(pubkey);
   return (
     <HoverCardAnchor pubkey={pubkey}>
@@ -165,7 +111,12 @@ function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring
         onPress={() => router.push(`/user/${pubkey}`)}
         hitSlop={4}
       >
-        {ring ? (
+        {ink ? (
+          // ポップ：太い線のふち
+          <View style={{ borderRadius: 999, borderWidth: ink.width, borderColor: ink.color }}>
+            <Avatar pubkey={pubkey} size={size - 2 * ink.width} />
+          </View>
+        ) : ring ? (
           <View style={{ borderRadius: 999, borderWidth: RING_W, borderColor: personColor(pubkey), padding: RING_GAP }}>
             <Avatar pubkey={pubkey} size={size - 2 * (RING_W + RING_GAP)} />
           </View>
@@ -185,16 +136,15 @@ const RING_GAP = 2;
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
-  const layout = usePrefs((p) => p.postLayout);
-  const mochi = layout === "mochi";
+  const pop = usePostLook().layout === "pop";
+  const { skin, chipLine } = useSkin();
   return (
     <View className="flex-row items-center gap-[10px]">
-      <AvatarLink pubkey={pubkey} size={mochi ? 54 : 48} ring={mochi} />
+      <AvatarLink pubkey={pubkey} size={54} ring={!pop} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
       <View className="flex-1 gap-[2px]">
         <Txt
-          round={mochi || layout === "neon"}
-          className={mochi ? "text-[17.5px]" : "text-[17px] font-bold"}
-          style={designNameFont(layout)}
+          round
+          className="text-[17.5px]"
           numberOfLines={1}
           onPress={() => router.push(`/user/${pubkey}`)}
           accessibilityRole="link"
@@ -209,9 +159,6 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
   );
 }
 
-/** 左の列の幅（アイコン 44 ＋ すき間 10）。リポストの見出しなどをそろえるのに使う */
-const AVATAR = 44;
-const GUTTER = 10;
 /** もちもちのアイコン（輪を含む大きさ） */
 const MOCHI_AVATAR = 50;
 
@@ -309,12 +256,9 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // すっきり（前の形）は横に均等に広げ、「⋯」は広げない。新聞は表のように同じ幅で並べる。ほかの形は詰めて並べる（行の側で間をあける）
-  const grow = (look === "simple" || look === "news") && kind !== "more";
+  // 詰めて並べる（行の側で間をあける）。「⋯」は縮めない
   return (
-    <View
-      style={[grow ? { flex: 1, alignItems: look === "news" ? "stretch" : "flex-start" } : { flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}
-    >
+    <View style={[{ flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -409,7 +353,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
   const me = useAccount((a) => a.pubkey);
-  const look = usePrefs((p) => p.reactionStyle);
+  const look = usePostLook().reaction;
   const items = useMemo<ReactionItem[]>(
     () =>
       Object.entries(s.emojis)
@@ -429,12 +373,11 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   // この投稿を出しはじめた時刻を覚える（札の出入り・数の入れ替わりを動かすのは、出てしばらくたってからの変化だけ。
   // まだ札のない投稿でも覚えておく：はじめて付けた札をぽんっと出し、届かなかったらふわっと消すため）
   settledFor(event.id);
-  // 押した人の顔・カスタム絵文字の画像は、署名を確かめたものだけ（stats.ts）。顔を出す並べ方のときは顔も確かめる
+  // カスタム絵文字の画像は、署名を確かめたものだけ（stats.ts）
   const shown = items.length > 0;
-  const faces = look === "faces" || look === "summary";
   useEffect(() => {
-    if (shown) wantReactionDetail(event.id, faces);
-  }, [event.id, shown, faces]);
+    if (shown) wantReactionDetail(event.id, false);
+  }, [event.id, shown]);
   // この投稿に一度でも札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す。ReactionChips の useLeaving）。
   // 一度もなかった投稿（たいていの行）には、何も置かない
   const [had, setHad] = useState<string | null>(shown ? event.id : null);
@@ -471,8 +414,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
-  const look = usePrefs((p) => p.actionStyle);
+  const look = usePostLook().action;
   const theme = useTheme();
+  const { skin } = useSkin();
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
   // 払えた直後なら、⚡ から「+21」を浮かべる
@@ -491,11 +435,11 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
             <ReactionGlyph label={glyphLabel(l)} url={Object.hasOwn(s.emojiUrls, l) ? s.emojiUrls[l] : undefined} size={15} />
           </Pending>
         ))}
-        <Icon name="plus" size={13} color={plusInk(look, theme)} weight={2.6} />
+        <Icon name="plus" size={13} color={plusInk(look, theme, skin)} weight={2.6} />
       </View>
     ) : undefined;
 
-  // すっきりは横に均等に広げ、「⋯」は右端に。ほかの形は詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
+  // 詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
   return (
     <RollScope.Provider value={event.id}>
     <View
@@ -650,14 +594,11 @@ type BodyProps = {
 /** 1 件の投稿（kind 1）の中身 */
 export function NoteBody({ event, showStats = true, hideReplyContext, focus }: BodyProps) {
   remember(event);
-  // スレッドの主役も、デザインの書体（ターミナルは等幅、新聞・和紙は明朝）で読む
-  const layoutFont = usePrefs((p) => (focus ? p.postLayout : null));
   const profile = useProfileValue(event.pubkey);
   const name = displayName(profile, event.pubkey);
 
   if (focus) {
     return (
-      <BodyFont.Provider value={designBodyFont(layoutFont)}>
       <LikeTarget.Provider value={showStats ? event : null}>
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
@@ -675,7 +616,6 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         ) : null}
       </View>
       </LikeTarget.Provider>
-      </BodyFont.Provider>
     );
   }
 
@@ -687,66 +627,26 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   );
 }
 
-/** 一覧の 1 件。並べ方は設定 → 投稿の見た目（prefs.postLayout） */
+/** 一覧の 1 件：左にアイコン、右に名前・本文・操作の 2 列。形は着せ替えで決まる（ポップは太い線のふち、もちもちはその人の色の輪） */
 function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEvent; name: string; showStats: boolean; hideReplyContext?: boolean }) {
-  const look = usePrefs((p) => p.postLayout);
-  const { colors, light } = useTheme();
-  const color = personColor(event.pubkey);
-  // 吹き出しの地は、その人の色をうすく混ぜた色（長い投稿の下のぼかしも同じ色にする）
-  const bubbleBg = look === "bubble" ? mixColor(colors.panel, color, light ? 0.08 : 0.12) : undefined;
-  const content = (
-    <>
-      {hideReplyContext ? null : <ReplyContext event={event} />}
-      {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
-      <NoteMain key={event.id} event={event} collapse size={look === "marker" || look === "mochi" ? "big" : look === "compact" ? "sm" : "md"} fade={bubbleBg} />
-      <NoteExtras event={event} />
-    </>
-  );
-  const stats = showStats ? (
-    <View className={look === "mochi" ? "gap-[8px] pt-[4px]" : "gap-[6px] pt-[2px]"}>
-      <Reactions event={event} />
-      <NoteActions event={event} name={name} />
-    </View>
-  ) : null;
-
-  // くせのあるデザイン（Sats-OS・ターミナル・新聞・和紙・ネオン・RPG・コミック）は DesignLayouts.tsx
-  if (isDesignId(look)) return <DesignBody look={look} event={event} content={content} stats={stats} />;
-
-  if (look === "letter") {
-    return (
-      <View className="gap-[8px]">
-        <LetterHead pubkey={event.pubkey} createdAt={event.created_at} />
-        <View
-          className="gap-[4px] px-[4px]"
-          // 罫線（本文の行の高さ 25 に合わせる）。iPhone で描けないときは、ただの地になる
-          style={{ experimental_backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 24px, ${colors.line} 24px, ${colors.line} 25px)` }}
-        >
-          {content}
-        </View>
-        {stats}
-      </View>
-    );
-  }
-
-  // 左にアイコン、右に名前・本文・操作の 2 列
-  const compact = look === "compact";
-  const mochi = look === "mochi";
+  const look = usePostLook().layout;
+  const { skin, chipLine } = useSkin();
+  const pop = look === "pop";
   return (
-    <View className="flex-row" style={{ gap: compact ? 8 : mochi ? 11 : GUTTER }}>
-      <AvatarLink pubkey={event.pubkey} size={compact ? 34 : mochi ? MOCHI_AVATAR : AVATAR} ring={mochi} />
-      <View className="flex-1" style={{ minWidth: 0, gap: compact ? 2 : 4 }}>
+    <View className="flex-row" style={{ gap: 11 }}>
+      <AvatarLink pubkey={event.pubkey} size={pop ? 48 : MOCHI_AVATAR} ring={!pop} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
+      <View className="flex-1" style={{ minWidth: 0, gap: 4 }}>
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />
-        {look === "bubble" ? (
-          <View
-            className="gap-[6px] px-[12px] py-[8px]"
-            style={{ backgroundColor: bubbleBg, borderRadius: 16, borderTopLeftRadius: 4, borderWidth: 1.5, borderColor: withAlpha(color, light ? 0.35 : 0.45) }}
-          >
-            {content}
+        {hideReplyContext ? null : <ReplyContext event={event} />}
+        {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
+        <NoteMain key={event.id} event={event} collapse size="big" />
+        <NoteExtras event={event} />
+        {showStats ? (
+          <View className="gap-[8px] pt-[4px]">
+            <Reactions event={event} />
+            <NoteActions event={event} name={name} />
           </View>
-        ) : (
-          content
-        )}
-        {stats}
+        ) : null}
       </View>
     </View>
   );
@@ -864,14 +764,10 @@ export function RepostLayout({
   targetId?: string;
   children: ReactNode;
 }) {
-  const look = usePrefs((p) => p.repostStyle);
   return (
-    <View className={look === "nested" ? "gap-[8px]" : "gap-[6px]"}>
-      <RepostHead look={look} reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
-      {/* 中身は枠の外の投稿と同じ並べ方にする（Sats-OS の題の帯・RPG の名前の札を、枠に合わせない） */}
-      <FrameKindReset>
-        {look === "nested" ? <View className="rounded-[14px] border-[1.5px] border-line bg-panel px-[10px] pb-[4px] pt-[10px]">{children}</View> : children}
-      </FrameKindReset>
+    <View className="gap-[6px]">
+      <RepostHead look="smoke" reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
+      {children}
     </View>
   );
 }
@@ -897,15 +793,13 @@ export const NoteRow = memo(
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
     const hot = useHot(event);
-    const layout = usePrefs((p) => p.postLayout);
-    const compact = layout === "compact";
+    const layout = usePostLook().layout;
     // 枠（PostFrame）の中なら、押すとカードごと沈み、長押しのあいだはゆっくり沈み続ける
     const framePress = useFramePress();
     const radius = framePress?.round ? MOCHI_RADIUS - 2 : (framePress?.radius ?? 0);
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
-    // 新聞（号外）・RPG（！）は、のろし中の印を並べ方の中に自分で描く
-    const showHot = hot && !repost && !focus && !(isDesignId(layout) && OWN_HOT.includes(layout));
+    const showHot = hot && !repost && !focus;
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
     const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
@@ -945,7 +839,7 @@ export const NoteRow = memo(
         // スクロールしはじめただけの指で、行を塗らない
         unstable_pressDelay={60}
         delayLongPress={350}
-        className={`px-[16px] ${compact ? "pb-[5px] pt-[9px]" : "pb-[8px] pt-[13px]"} ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
+        className={`px-[16px] pb-[8px] pt-[13px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
         style={[
           radius ? { borderRadius: radius } : null,
           showHot
@@ -963,7 +857,7 @@ export const NoteRow = memo(
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: compact ? 42 : layout === "letter" ? 0 : layout === "mochi" ? MOCHI_AVATAR + 11 : isDesignId(layout) ? DESIGN_HOT_INDENT[layout] : AVATAR + GUTTER }}>
+          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: (layout === "pop" ? 48 : MOCHI_AVATAR) + 11 }}>
             <View className="rounded-full bg-soft px-[9px] py-[2px]">
               <Txt tone="accent" className="text-[11.5px] font-bold">
                 {t("のろし中")} · <HotCount id={event.id} /> {t("件の反応")}

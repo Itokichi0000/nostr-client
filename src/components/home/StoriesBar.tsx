@@ -26,7 +26,8 @@ import { useLiveStatuses, useStatus, type Status } from "@/nostr/status";
 import { setStoryMuted, useStories, useStoryRings, watchPublicStories, type StoryRing } from "@/nostr/stories";
 import { prefetchStories } from "@/components/story/storyTiming";
 import { usePrefs } from "@/lib/prefs";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { pick } from "@/theme/skins";
 import { withAlpha } from "@/theme/themes";
 import { personColor, STORY_RING_COLORS, STORY_RING_WIDTHS, type StoryRingLook } from "@/theme/postLook";
 import { t } from "@/i18n";
@@ -68,12 +69,15 @@ export function Ringed({
 }) {
   const SIZE = ring;
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const saved = usePrefs((p) => p.storyRing);
   const look = forced ?? saved;
   const gid = useSvgId("story");
   // まだ見ていない輪の色（グラデーションか 1 色）
   const preset = STORY_RING_COLORS.find((c) => c.id === look.color);
-  const unseen: string[] = preset?.colors ?? [look.color === "person" ? personColor(pubkey) : colors.accent];
+  // ポップ：まだ見ていない輪は、着せ替えの色を人ごとに 1 色（太い線のふちつき）
+  const popRing = pop && !forced;
+  const unseen: string[] = popRing ? [skin.hi.story[pick(pubkey, skin.hi.story.length)]] : (preset?.colors ?? [look.color === "person" ? personColor(pubkey) : colors.accent]);
   const paint: string[] =
     kind === "close"
       ? look.close === "green"
@@ -86,7 +90,7 @@ export function Ringed({
         : unseen;
   const scale = ring / 70 > 1.2 ? 1.4 : 1;
   const px = STORY_RING_WIDTHS.find((w) => w.id === look.width)?.px ?? 3;
-  const stroke = (kind === "seen" && look.seen === "gray" ? 1.5 : kind === "seen" ? Math.max(1.5, px - 1) : px) * scale;
+  const stroke = popRing && kind !== "seen" ? (px + 2) * scale : (kind === "seen" && look.seen === "gray" ? 1.5 : kind === "seen" ? Math.max(1.5, px - 1) : px) * scale;
   const r = SIZE / 2 - stroke / 2;
   const hidden = kind === "none" || (kind === "seen" && look.seen === "none");
   return (
@@ -103,6 +107,12 @@ export function Ringed({
             </Defs>
           ) : null}
           <Circle cx={SIZE / 2} cy={SIZE / 2} r={r} fill="none" strokeWidth={stroke} stroke={paint.length > 1 ? `url(#${gid})` : paint[0]} />
+          {popRing && kind !== "seen" ? (
+            <>
+              <Circle cx={SIZE / 2} cy={SIZE / 2} r={SIZE / 2 - chipLine / 2} fill="none" strokeWidth={chipLine} stroke={skin.ink} />
+              <Circle cx={SIZE / 2} cy={SIZE / 2} r={SIZE / 2 - stroke + chipLine / 2} fill="none" strokeWidth={chipLine} stroke={skin.ink} />
+            </>
+          ) : null}
         </Svg>
       )}
       <Avatar pubkey={pubkey} size={hidden ? avatar : Math.min(avatar, Math.round(SIZE - 2 * stroke - 4))} border={border} />

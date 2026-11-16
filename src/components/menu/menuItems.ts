@@ -24,12 +24,14 @@ export type MenuItem = {
   badge?: "footprints";
 };
 
-export type MenuSection = { title: string; items: MenuItem[] };
+/** まとまり。pop はポップの着せ替えの淡い地の色（線のアイコンをのせる）、color は「いつもの」の濃い地の色（白いアイコンをのせる） */
+export type MenuSection = { title: string; pop: string; color: string; items: MenuItem[] };
 
 /** 訳す文の印（ここでは訳さず、出すところで t() を通す。英語の訳は src/i18n/en/settings.ts） */
 const tr = (ja: string) => ja;
 
-// 2026-11-01 本人の依頼「メニューをもっとわかりやすく。そもそも多すぎ？」で、長い一覧をやめて 4 列のマス目にし、数を絞った。
+// 2026-11-01 本人の依頼「メニューをもっとわかりやすく。そもそも多すぎ？」で数を絞った。
+// 2026-11-16 本人の選んだ M1（一覧カード）：1 行に 1 つ、名前を大きく・ひとことの説明つき。色はまとまりごとに 1 色（MenuHome.tsx）
 // ほかの場所から開けるものは並べない（重ねて出さない）：
 //   さがす・ハイライト … ホームの上（パソコンは左のメニュー）／下書き・予約送信 … 投稿画面／スタンプ … 絵文字の一覧／
 //   けむり・親しい友達 … ホームのけむりの列／いいね … プロフィールの「いいね」タブ／
@@ -38,6 +40,8 @@ const tr = (ja: string) => ja;
 export const MENU_SECTIONS: MenuSection[] = [
   {
     title: tr("自分のもの"),
+    pop: "#ffe14d",
+    color: "#ff9f0a",
     items: [
       // 2026-11-02 本人の依頼「設定の項目はメニューに入れるべき」。マイページの右上の歯車からも開ける。
       // パソコンの左のメニューは上の並びに「設定」があるので、「もっと見る」には重ねて出さない（WideFrame が除く）
@@ -52,6 +56,8 @@ export const MENU_SECTIONS: MenuSection[] = [
   },
   {
     title: tr("みんなで話す"),
+    pop: "#ffc2df",
+    color: "#17b26a",
     items: [
       { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "users", desc: tr("テーマごとの掲示板"), color: "#17b26a" },
       { path: "/groups", label: tr("グループ"), tag: tr("チャットの部屋"), icon: "hash", desc: tr("みんなで話すチャットの部屋"), color: "#0f9d8a" },
@@ -65,6 +71,8 @@ export const MENU_SECTIONS: MenuSection[] = [
   },
   {
     title: tr("見つける・読む"),
+    pop: "#c7f0ff",
+    color: "#2f8cf0",
     items: [
       { path: "/discover", label: tr("おすすめの人"), short: tr("おすすめ"), tag: tr("新しい人"), icon: "compass", desc: tr("つながりから、新しい人を見つける"), color: "#2f8cf0", phoneOnly: true },
       { path: "/constellation", label: tr("星座"), tag: tr("仲よしの星空"), icon: "story", desc: tr("よく反応しあう人を、星空で見る"), color: "#5b5bd6" },

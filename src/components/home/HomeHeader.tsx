@@ -21,7 +21,7 @@ import { useBlockWatcher } from "@/lib/blocks";
 import { pulseStyle } from "@/lib/cssLoop";
 import { openHelp } from "@/lib/help";
 import { countRender } from "@/nostr/diagnostics";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
 import { useFortressLeft } from "../settings/SafetySettings";
 import { t } from "@/i18n";
@@ -112,7 +112,8 @@ function FortressPill({ rest }: { rest: number }) {
 export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right }: Props) {
   countRender("HomeHeader");
   const insets = useSafeAreaInsets();
-  const { light } = useTheme();
+  const { light, colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const reduced = useReducedMotion();
   const row = useStoryRow();
   // 広い画面では左のメニューに Noroshi の名前があるので、見出しには出さない
@@ -130,7 +131,7 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
   const height = insets.top + TITLE_HEIGHT + (open ? STORIES_ROW_HEIGHT : 0);
 
   return (
-    <View className="bg-panel" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+    <View style={{ backgroundColor: pop ? colors.page : colors.panel }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top, height: TITLE_HEIGHT }}>
         {wide ? (
           <Txt round className="text-[18px]">
@@ -147,10 +148,25 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
             className="flex-row items-center gap-[6px]"
             style={({ pressed }) => ({ flexShrink: 1, opacity: pressed ? 0.6 : 1 })}
           >
-            <Icon name="flame" size={24} tone="accent" />
-            <Txt round className="text-[25px]" numberOfLines={1} maxFontSizeMultiplier={1}>
-              Noroshi
-            </Txt>
+            {pop ? (
+              // ポップ：ロゴは太い線とずらした影の札
+              <View
+                className="flex-row items-center gap-[5px] px-[11px]"
+                style={{ height: 38, borderRadius: 12, borderWidth: chipLine, borderColor: skin.ink, backgroundColor: skin.hi.logo, boxShadow: `3px 3px 0 ${skin.ink}`, transform: [{ rotate: "-2deg" }] }}
+              >
+                <Icon name="flame" size={20} color={skin.hi.logoText} />
+                <Txt round className="text-[22px]" numberOfLines={1} maxFontSizeMultiplier={1} style={{ color: skin.hi.logoText }}>
+                  Noroshi
+                </Txt>
+              </View>
+            ) : (
+              <>
+                <Icon name="flame" size={24} tone="accent" />
+                <Txt round className="text-[25px]" numberOfLines={1} maxFontSizeMultiplier={1}>
+                  Noroshi
+                </Txt>
+              </>
+            )}
           </Pressable>
         )}
         <View className="flex-row items-center gap-[8px]">
@@ -159,10 +175,11 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
             accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
             hitSlop={8}
             onPress={openRelayStatus}
-            className="h-[30px] flex-row items-center gap-[5px] rounded-full bg-chip px-[10px]"
+            className="h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]"
+            style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: colors.chip }}
           >
             <RelayDot on={lit > 0} />
-            <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            <Txt tone={pop ? "fg" : "sub"} className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {t("{lit}/{total} リレー", { lit, total })}
             </Txt>
           </Pressable>

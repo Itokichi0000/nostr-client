@@ -2,11 +2,11 @@ import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { ComposeFab, useHideOnScroll } from "@/components/ComposeFab";
-import { Icon } from "@/components/icons/Icon";
+import { RoundIconButton } from "@/components/skin/Pop";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import {
   arrangeChips,
@@ -428,15 +428,7 @@ export default function FeedScreen() {
   const headerRight = useMemo(
     () => (
       <>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("さがす")}
-          hitSlop={8}
-          onPress={() => router.push("/search")}
-          className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip"
-        >
-          <Icon name="search" size={17} tone="fg" weight={2.3} />
-        </Pressable>
+        <RoundIconButton icon="search" label={t("さがす")} onPress={() => router.push("/search")} />
       </>
     ),
     [],
