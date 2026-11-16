@@ -20,6 +20,7 @@ import { loadReadMark, saveReadMark } from "@/nostr/readMark";
 import { reviveRelays } from "@/nostr/relayHealth";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 import { withAlpha } from "@/theme/themes";
 import { Avatar } from "./Avatar";
 import { Button } from "./Button";
@@ -29,7 +30,6 @@ import { SoftPresence, useHeld } from "./SoftPresence";
 import { Vanish } from "./Vanish";
 import { Squish } from "./motion";
 import { Loading } from "./Cursor";
-import { DashedLine } from "./DashedLine";
 import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
 import { PostFrame } from "./note/PostFrame";
@@ -305,7 +305,7 @@ function inFirstArrival(key: string): boolean {
 export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
-  const frame = usePrefs((p) => p.postFrame);
+  const frame = usePostLook().frame;
   // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
@@ -762,7 +762,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" style={frame === "line" ? undefined : { backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       <ListGuard>
         <RevealTopContext.Provider value={revealTop}>
         <MarkCount.Provider value={markIndex}>
@@ -783,7 +783,6 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           viewabilityConfig={VIEWABILITY}
           getItemType={getItemType}
           // カードの枠のときは、カードのあいだをあけるので線を引かない
-          ItemSeparatorComponent={frame === "line" ? DashedLine : undefined}
           ListHeaderComponent={header}
           // 位置の固定は自前で行う（FlashList の既定だと、開いた直後に新着が画面の上へ押し出される）
           maintainVisibleContentPosition={{ disabled: true }}

@@ -24,13 +24,4 @@ export const MOJI = [
   { id: "neru", label: "ねる", lines: ["ねる"], color: "#7d6cff", tilt: 4 },
   { id: "ganbare", label: "がんばれ", lines: ["がん", "ばれ"], color: "#ff7a2f", tilt: -2 },
   { id: "omedeto", label: "おめでとう", lines: ["おめ", "でとう"], color: "#ff4f9a" },
-  // 漫画の効果音（描き文字）。manga: true は、太い黒の縁取り・斜めの文字・後ろの飾り（deco）で描く
-  { id: "gogogo", label: "ゴゴゴゴ", lines: ["ゴゴ", "ゴゴ"], color: "#8a4fd8", tilt: -6, manga: true, deco: "aura" },
-  { id: "doon", label: "ドーン", lines: ["ドーン"], color: "#ff6a1a", tilt: -8, manga: true, deco: "burst" },
-  { id: "shiin", label: "シーン…", lines: ["シーン", "…"], color: "#7f95b8", tilt: 0, manga: true, deco: "none" },
-  { id: "kiraan", label: "ｷﾗｰﾝ", lines: ["ｷﾗｰﾝ"], color: "#f5c400", tilt: -10, manga: true, deco: "sparkle" },
-  { id: "zawa", label: "ザワ…", lines: ["ザワ", "ザワ…"], color: "#5f7d6a", tilt: 4, manga: true, deco: "none" },
-  { id: "baan", label: "バーン", lines: ["バーン"], color: "#e8263c", tilt: 7, manga: true, deco: "burst" },
-  { id: "doki", label: "ドキッ", lines: ["ドキッ"], color: "#ff4f9a", tilt: -6, manga: true, deco: "heart" },
-  { id: "gaan", label: "ガーン", lines: ["ガーン"], color: "#3f62c9", tilt: 5, manga: true, deco: "lines" },
 ];

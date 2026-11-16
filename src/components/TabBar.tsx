@@ -12,7 +12,7 @@ import { useAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useMarmotUnread } from "@/nostr/marmot/state";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
 import { Kick, useIncreases } from "./Flair";
@@ -32,13 +32,16 @@ const TABS: Record<string, { label: string; icon: IconName | "avatar" }> = {
 /** 選んでいるタブの淡い地。選ぶと、ばねで横に広がりながら濃くなる（ぱっと切り替わらない） */
 function SelectPillNative({ on }: { on: boolean }) {
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const reduced = useReducedMotion();
   const v = useSharedValue(on ? 1 : 0);
   useEffect(() => {
     v.set(reduced ? (on ? 1 : 0) : on ? withSpring(1, SPRING.release) : withTiming(0, { duration: 160 }));
   }, [on, reduced, v]);
   const style = useAnimatedStyle(() => ({ opacity: Math.min(1, v.get()), transform: [{ scaleX: 0.6 + 0.4 * v.get() }] }));
-  return <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 16, backgroundColor: colors.soft }, style]} />;
+  // ポップ：選んだタブは太い線の札（着せ替えのタブの色）
+  const face = pop ? { backgroundColor: skin.hi.tab, borderWidth: chipLine, borderColor: skin.ink, borderRadius: 14 } : { backgroundColor: colors.soft, borderRadius: 16 };
+  return <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }, face, style]} />;
 }
 
 /**
@@ -113,6 +116,7 @@ function TabFaceWeb({ shift, lifted, dragging, pressed, children }: TabFaceProps
 
 function SelectPillWeb({ on }: { on: boolean }) {
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const reduced = useReducedMotion();
   return (
     <View
@@ -124,8 +128,10 @@ function SelectPillWeb({ on }: { on: boolean }) {
           right: 0,
           top: 0,
           bottom: 0,
-          borderRadius: 16,
-          backgroundColor: colors.soft,
+          borderRadius: pop ? 14 : 16,
+          backgroundColor: pop ? skin.hi.tab : colors.soft,
+          borderWidth: pop ? chipLine : 0,
+          borderColor: skin.ink,
           opacity: on ? 1 : 0,
           transform: [{ scaleX: on ? 1 : 0.6 }],
           transitionProperty: reduced ? undefined : "opacity, transform",
@@ -203,6 +209,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const lift = useRef<Lift | null>(null);
   const [tabWidth, setTabWidth] = useState(0);
   const bottom = Math.max(insets.bottom, 10);
+  const { colors } = useTheme();
+  const { pop, skin, line } = useSkin();
 
   // 離したとき。dx が null なら取り消し（ほかの操作に割り込まれた）
   const finish = (dx: number | null) => {
@@ -267,11 +275,16 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const target = drag ? dropIndex(drag.from, drag.dx, tabWidth, tabs.length) : -1;
   const lifted = drag ? tabs[drag.from] : null;
 
-  return (
+  // ポップ：画面の地の上に浮かせた、太い線とずらした影のカプセル
+  const bar = (
     <View
       accessibilityRole="tablist"
       className="flex-row items-start bg-panel px-[6px]"
-      style={{ paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: "0 -4px 18px rgba(60,30,90,0.07)" }}
+      style={
+        pop
+          ? { paddingTop: 7, height: 64, borderRadius: 24, borderWidth: line, borderColor: skin.ink, boxShadow: `${skin.shadow}px ${skin.shadow}px 0 ${skin.shadowColors[0]}` }
+          : { paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: "0 -4px 18px rgba(60,30,90,0.07)" }
+      }
       {...responder.panHandlers}
     >
       {lifted ? (
@@ -360,16 +373,16 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                   <TabGlyph badge={badge ?? 0}>
                     {tab.icon === "avatar" ? (
                       me ? (
-                        <Avatar pubkey={me} size={26} border={focused ? "accent" : "line"} />
+                        <Avatar pubkey={me} size={26} border={focused ? (pop ? "fg" : "accent") : "line"} />
                       ) : (
-                        <Icon name="user" size={25} tone={focused ? "accent" : "sub"} />
+                        <Icon name="user" size={25} tone={focused && !pop ? "accent" : pop ? undefined : "sub"} color={pop ? (focused ? skin.hi.hiText : colors.fg) : undefined} />
                       )
                     ) : (
-                      <Icon name={tab.icon} size={25} tone={focused ? "accent" : "sub"} weight={focused ? 2.3 : 1.9} />
+                      <Icon name={tab.icon} size={25} tone={pop ? undefined : focused ? "accent" : "sub"} color={pop ? (focused ? skin.hi.hiText : colors.fg) : undefined} weight={focused ? 2.5 : pop ? 2.2 : 1.9} />
                     )}
                   </TabGlyph>
                 </View>
-                <Txt tone={focused ? "accent" : "sub"} className={`text-center text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
+                <Txt tone={focused ? (pop ? "fg" : "accent") : "sub"} className={`text-center text-[10px] ${focused || pop ? "font-bold" : ""}`} numberOfLines={1}>
                   {tab.label}
                 </Txt>
               </TabFace>
@@ -379,4 +392,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
       })}
     </View>
   );
+  if (!pop) return bar;
+  return <View style={{ backgroundColor: colors.page, paddingHorizontal: 12, paddingTop: 4, paddingBottom: Math.max(bottom - 4, 8) + skin.shadow }}>{bar}</View>;
 }

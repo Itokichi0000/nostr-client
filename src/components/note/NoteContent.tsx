@@ -42,9 +42,7 @@ import { CalendarCard, LiveCard } from "./AddressableCards";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { blocksOf, truncatedOf } from "@/lib/parseCache";
 import { hasRuby } from "@/lib/ruby";
-import { verticalMode } from "@/lib/verse";
 import { RubySize, RubyText } from "./Ruby";
-import { Tanzaku, VerticalBody } from "./Vertical";
 import { useEditedView, type EditedView } from "@/nostr/edits";
 import { isTextKind, KindCard, wantsKindCard } from "./KindCards";
 import { KindMedia } from "../media/KindMedia";
@@ -568,22 +566,6 @@ const PlainNoteContent = memo(function NoteContent({
       </View>
     ) : null;
   if (cwHead && !revealed) return cwHead;
-
-  // 川柳・俳句（短冊）と縦書き：一覧・スレッドの本文だけ（引用の中・通知の数行は、ふつうの横書き）
-  const vertical = numberOfLines === undefined && depth === 0 ? verticalMode(event.tags) : null;
-  if (vertical) {
-    const texts = all.filter((b) => b.type === "text");
-    const rest = all.filter((b) => b.type !== "text");
-    return (
-      <View className="gap-[8px]">
-        {cwHead}
-        {vertical === "verse" ? <Tanzaku blocks={texts} text={event.content} size={size === "lg" ? "lg" : "md"} /> : <VerticalBody blocks={texts} size={size} collapse={collapse} />}
-        {rest.map((block, i) => (
-          <BlockView key={i} block={block} depth={depth} selectable={selectable} size={size} onVideoTimecode={onVideoTimecode} />
-        ))}
-      </View>
-    );
-  }
 
   const shown = numberOfLines !== undefined ? blocks.filter((b) => b.type === "text") : blocks;
   // 画像や引用がない投稿だけ、最初のリンクのプレビューを出す（設定で止められる）

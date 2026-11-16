@@ -128,7 +128,6 @@ const profile: Dict = {
   "{time}（{until}）に予約": "Scheduled {time} ({until})",
   "　Ctrl + Enter で投稿": "  Ctrl + Enter to post",
   "いまどうしてる？": "What's happening?",
-  "お題を書く（例：こんな〇〇はいやだ）": "Write a prompt (e.g. \"Worst possible ___\")",
   "ここに落とすと添付します": "Drop here to attach",
   "このアカウントでは署名できません。投稿するアカウントを選び直してください": "This account can't sign. Pick another account to post from",
   "のろしを上げました": "Posted",
@@ -367,16 +366,9 @@ const profile: Dict = {
   "いまのログインのしかたでは残しません（リモート署名・ブラウザ拡張は、そのたびに確認が出るため）": "Not left with your current login method (remote signers and browser extensions would ask every time)",
   " · {n} 回": (v) => ` · ${v.n}×`,
   // 御朱印帳（app/goshuin.tsx）
-  "まだ御朱印がありません。": "No Goshuin stamps yet.",
-  "会った人と名刺を交換すると、その人の御朱印が入ります": "Swap profile cards with people you meet to collect their stamp",
-  "自分の名刺を見せる": "Show my profile card",
-  "{name} の御朱印。{date}。押すとプロフィール": "{name}'s Goshuin stamp. {date}. Tap for profile",
-  "{n} 人の御朱印": (v) => `Goshuin stamps from ${plural(v.n, "person", "people")}`,
-  "名刺を交換した人の御朱印が、ここにたまります（この端末の中だけ。リレーには出しません）": "Stamps from people you've swapped cards with collect here (this device only, never sent to relays)",
   // 名刺の交換（app/meet/[npub].tsx）
   "フォローして、会った日を残す": "Follow and save the date we met",
   "会った日を残す": "Save the date we met",
-  "御朱印帳を見る": "Open Goshuin book",
   "{name} のプロフィールを見る": "View {name}'s profile",
   "自分の名刺も見せる": "Show my card too",
   "名刺の交換": "Swap cards",
@@ -389,16 +381,6 @@ const profile: Dict = {
   "フォローしています。会った日を残しておけます（この端末だけ）": "You're following them. You can save the date you met (this device only)",
   "名刺を受け取りました。フォローすると、会った日もプロフィールに残ります（この端末だけ）": "Card received. Follow them and the date you met is kept on their profile (this device only)",
   // おみくじ（app/omikuji.tsx）
-  "ラッキー sats": "Lucky sats",
-  "ラッキーなリレー": "Lucky relay",
-  "ラッキーなもの": "Lucky item",
-  "1 日 1 回。今日の運勢を占います（同じ日なら、何度引いても同じ結果です）": "Once a day. Draw today's fortune (the same day always gives the same result)",
-  "今日のおみくじはもう引きました。また明日（日本時間の 0 時に変わります）": "You already drew today's fortune. Come back tomorrow (resets at midnight Japan time)",
-  "結果を投稿する": "Post my fortune",
-  "もう一度振る": "Shake again",
-  "おみくじを引く": "Draw a fortune",
-  "おみくじの結果：{rank}（第{n}番）。{words}": "Fortune: {rank} (No. {n}). {words}",
-  "第{n}番": "No. {n}",
   // QR コード（app/qr/[pubkey].tsx）
   "色：{color}（押すと変わる）": "Color: {color} (tap to change)",
   "名刺を交換": "Swap cards",
@@ -497,7 +479,6 @@ const profile: Dict = {
   // 文字数の輪・リンクのプレビュー・大喜利（components/compose）
   "{n} 文字。あと {left} 文字で連投に分けられる長さ": (v) => `${plural(v.n, "character", "characters")}. ${v.left} more to make it splittable into a thread`,
   "{n} 文字。連投にすると {parts} つに分かれます": (v) => `${plural(v.n, "character", "characters")}. As a thread it splits into ${v.parts} parts`,
-  "本文が大喜利のお題になります。返信が回答になり、スレッドの「回答」で座布団の多い順に並びます": "Your text becomes an Oogiri prompt. Replies are answers, sorted by zabuton in the thread's Answers",
   // 通知が届く人（components/compose/ReplyAudience.tsx）
   "通知が届く人（{n} 人）": "Who gets notified ({n})",
   "。押すと選べます": ". Tap to choose",
@@ -556,10 +537,6 @@ const profile: Dict = {
   "{name} から {sats} sats": "{sats} sats from {name}",
   "投稿への Zap": "Zap on a post",
   "もらった Zap {n} 件 · {sats} sats": (v) => `${plural(v.n, "zap", "zaps")} received · ${v.sats} sats`,
-  "もらった座布団": "Zabuton received",
-  "もらった座布団 {n} 枚": (v) => `Zabuton received: ${v.n}`,
-  "{n} 枚": (v) => `${v.n} zabuton`,
-  "うまいことを言った投稿に「座布団一枚！」をもらった数（最近の反応 {n} 件から）": "Times their witty posts got a zabuton (from the latest {n} reactions)",
   "。{comment}": ". {comment}",
 
   // 空の合図（components/statusSheet.tsx・nostr/status.ts）

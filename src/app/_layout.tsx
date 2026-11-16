@@ -135,10 +135,7 @@ function Shell() {
             <Stack.Screen name="channels" />
             <Stack.Screen name="channel/[id]" />
             {/* 季節と行事・神社（まとまり 3・4） */}
-            <Stack.Screen name="omikuji" />
-            <Stack.Screen name="goshuin" />
             <Stack.Screen name="taiso-awards" />
-            <Stack.Screen name="dm/nengajo" />
             {/* Amethyst・アカウントと安全 */}
             <Stack.Screen name="vanish" />
             <Stack.Screen name="relay-info" />

@@ -31,7 +31,6 @@ import { Inline } from "@/components/note/NoteContent";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { closeSheet, openSheet, type SheetItem } from "@/components/overlay/ActionSheet";
-import { NengajoCard, NengajoTool } from "@/components/dm/Nengajo";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Tag } from "@/components/Tag";
 import { BodyText, Txt, type Tone } from "@/components/Txt";
@@ -496,7 +495,7 @@ const Bubble = memo(function Bubble({
   const { images, videos, embeds, textSegments, profileCard, body } = useMemo(() => splitSegments(segments, content), [segments, content]);
   // 絵文字だけ（3 つまで）のメッセージは、吹き出しの地なしで大きく出す（送れなかったものは、わかるよう吹き出しのまま）
   const jumbo =
-    !failed && !stampUri && !m.x?.poll && !m.x?.card && embeds.length === 0 && !profileCard && textSegments.every((x) => x.type === "text")
+    !failed && !stampUri && !m.x?.poll && embeds.length === 0 && !profileCard && textSegments.every((x) => x.type === "text")
       ? jumboEmojiCount(body)
       : 0;
   // リンクのプレビューは、自分とフォローしている人のメッセージだけ（知らない人のリンクを開いただけで、読んだことが相手のサイトにわからないように）
@@ -552,16 +551,7 @@ const Bubble = memo(function Bubble({
           {head && group && !mine ? <SenderName pubkey={m.sender} nicks={nicks} /> : null}
           {head && m.proto === "nip04" ? <Tag kind="legacy" label={t("NIP-04 旧形式")} size={9} /> : null}
           {m.replyTo ? <ReplyQuote target={replyTarget} mine={mine} onPress={() => onJump(m.replyTo!)} /> : null}
-          {m.x?.card && !media ? (
-            // 年賀状（components/dm/Nengajo.tsx）
-            <NengajoCard
-              content={content}
-              eto={m.x.card.eto}
-              year={m.x.card.year}
-              dim={pending || failed}
-              onLongPress={pending || failed ? undefined : () => onMenu(m)}
-            />
-          ) : m.x?.poll && tally && !media ? (
+          {m.x?.poll && tally && !media ? (
             <PollCard
               m={m}
               tally={tally}
@@ -2099,8 +2089,6 @@ function Composer({
           dim={!canSign}
           onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
         />
-        {/* 年賀状（12 月〜1 月 15 日だけ出る） */}
-        <NengajoTool conv={peer} canSign={canSign} onReadonly={explainReadonly} />
         <View
           className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
           style={{ backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}

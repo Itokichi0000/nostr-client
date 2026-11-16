@@ -1,11 +1,11 @@
-// 設定 → 見た目 → 色と投稿の見た目。上に見本（本物の部品で描いた投稿とリポスト）、下に選び方
-// （デザインを絵で選ぶ → 色のテーマ・明るさ・アクセントの色 → 細かく選ぶ → Kemuri の輪 → 人のプロフィールの形）。
+// 設定 → 色と投稿の見た目。上に見本（本物の部品で描いた投稿とリポスト）、下に選び方
+// （デザインを見本の絵で選ぶ → 明るさ・メインの色 → 線の太さ・カードの色（ポップの仲間だけ）→ 人のプロフィールの形）。
 // 選ぶと見本がその場で変わるので、見比べながら選べる
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { LookPreview } from "@/components/settings/LookPreview";
-import { ColorChoices, FineChoices, LookGallery, SectionHead, StoryRingPicker } from "@/components/settings/LookPickers";
+import { BrightnessChoice, MainColorChoice, PopChoices, SectionHead, SkinGallery } from "@/components/settings/LookPickers";
 import { Window } from "@/components/Window";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
@@ -34,15 +34,14 @@ export default function LookScreen() {
             <LookPreview />
           </ScrollView>
         </View>
-        <ScrollView className="bg-panel" contentContainerStyle={{ paddingTop: 2, paddingBottom: 32 }}>
-          <LookGallery />
+        <ScrollView className="bg-panel" contentContainerStyle={{ paddingBottom: 32 }}>
+          <SectionHead title={t("デザイン")} icon="sliders" />
+          <SkinGallery />
           <Divider />
-          <ColorChoices />
-          <Divider />
-          <FineChoices />
-          <Divider />
-          <SectionHead title={t("Kemuri（ストーリー）の輪")} icon="flame" />
-          <StoryRingPicker />
+          <SectionHead title={t("色と線")} icon="flame" />
+          <BrightnessChoice />
+          <MainColorChoice />
+          <PopChoices />
           <Divider />
           <SectionHead title={t("人のプロフィールの形")} icon="user" />
           <View className="px-[16px]">

@@ -66,7 +66,7 @@ function RoundAction({ icon, label, onPress }: { icon: IconName; label: string; 
  * プロフィールの QR コード（nostr:npub…）。Instagram の QR のように、色の地に白いカード、丸い点の QR を地と同じ色で描き、真ん中にアイコン。
  * 地を押すと色が変わる。ほかのクライアントのカメラで読み取ってフォローしてもらう。
  * 自分の QR では「名刺を交換」（satsosnostr://meet/…。スマホのカメラで読むと Noroshi が開き、フォローと会った日を残せる）に切り替えられる。
- * ?mode=meet で開くと、はじめから名刺の交換（名刺の交換・御朱印帳の「自分の名刺を見せる」から）
+ * ?mode=meet で開くと、はじめから名刺の交換（名刺の交換から）
  */
 export default function QrScreen() {
   const { pubkey = "", mode } = useLocalSearchParams<{ pubkey: string; mode?: string }>();

@@ -98,7 +98,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#010101"
+          "backgroundColor": "#4dd6ff"
         }
       ],
       [
@@ -113,7 +113,7 @@
         "expo-notifications",
         {
           "icon": "./assets/android/notification-icon.png",
-          "color": "#ff7a2f"
+          "color": "#ff3d8b"
         }
       ],
       [

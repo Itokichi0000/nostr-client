@@ -16,7 +16,7 @@
 - 開発時は公開リレーに投稿しすぎないよう、テスト用のリレー（ローカルリレー等）を使える設定にする
 - 通知サーバーは同じリポジトリの `server/` フォルダに分け、アプリとは別に起動・テストできるようにする。通知用の鍵や設定値は `.env` で管理し、Gitに入れない
 - 型エラーとLintエラーがない状態で各フェーズを終える
-- 見た目は 10-3 章に合わせる（7章と付録Aは 2026-10-20 に置き換えた）。各フェーズの終わりに画面のスクリーンショットを撮って確かめてから報告する
+- 見た目は 10-3 章と 10-91 章（着せ替え）に合わせる（7章と付録Aは 2026-10-20 に置き換えた）。各フェーズの終わりに画面のスクリーンショットを撮って確かめてから報告する
 - 【要確認】と書いた箇所は仮の値で進め、フェーズ報告のたびに一覧で示す
 
 ---
@@ -47,7 +47,7 @@
   → 2026-10-27：TestFlight で配ることにした（仲間にも外部テスターで配る）。登録はまだ。準備は 10-48 章
   → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
   → 2026-10-31：main に入ったら自動で TestFlight に届ける（EAS Workflows）。準備は README の 3 章（10-72 章）
-- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-10-30 に絵を替えた。10-66 章）
+- アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-11-16 に J 風の「の」に替えた。10-92 章）
 - 通知サーバーの置き場所（いつも動かしておけるパソコン、または小さなVPSなど）
 
 ## 3. 技術スタック
@@ -227,7 +227,7 @@ Paper Walletだけは明るいテーマなので、主ボタンの上の文字�
 
 ### プッシュ通知の見た目について
 
-ロック画面に出る通知は、iPhoneの仕組み上、枠や文字の見た目を変えられない。決められるのはアプリのアイコンと文言だけ。アイコンは Noroshi のもの（2026-10-30 から、水たばこから立ちのぼる紫のけむりが人をつなぐ絵、`assets/icon/noroshi-art.png`。10-63 章）。当初の案（papier の地に encre の枠と ₿）から変えた。
+ロック画面に出る通知は、iPhoneの仕組み上、枠や文字の見た目を変えられない。決められるのはアプリのアイコンと文言だけ。アイコンは Noroshi のもの（2026-11-16 から、水色の地にずらした影のピンクの「の」、`assets/icon/noroshi-art.svg`。10-92 章）。当初の案（papier の地に encre の枠と ₿）から変えた。
 
 ## 8. 開発・配布フロー
 
@@ -841,7 +841,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じことを起こさないための決まり：
 
-- 機能の一覧は `components/menu/menuItems.ts` の `MENU_SECTIONS` 1 か所。スマホのメニュー（`MenuHome`）とパソコンの左のメニュー（`WideFrame` の「もっと見る」）はここから作る。新しい画面を足したら、ここに 1 行足す（プロフィールの下にボタンを足さない）。スマホのメニューはぷっくりしたアイコンのマス目（4 列。短い名前 `short` と、その下のほんのひとこと `tag`）なので、足すときは `tag`（8 文字くらい）・`desc`（読み上げのヒント）・`color`（ほかと見分けられる色）も書く（2026-10-29 にマス目から一覧に、2026-11-01 本人の依頼「もっとわかりやすく。多すぎ？」で数を絞ってマス目に戻した。10-77 章）
+- 機能の一覧は `components/menu/menuItems.ts` の `MENU_SECTIONS` 1 か所。スマホのメニュー（`MenuHome`）とパソコンの左のメニュー（`WideFrame` の「もっと見る」）はここから作る。新しい画面を足したら、ここに 1 行足す（プロフィールの下にボタンを足さない）。スマホのメニューはまとまりごとの一覧カード（1 行に名前と `desc` のひとことの説明。2026-11-16 に M1 にした。10-91 章）なので、足すときは `desc`（1 行に収まる長さ）・`tag`・`color` も書く（色はまとまりの色を使う）
 - 下の「メニュー」タブ（`(tabs)/me.tsx`）は、スマホでは `MenuHome`、パソコンの広い画面（`useWide`）では自分のプロフィール。自分の投稿は `/user/<自分>` で見る
 - 投稿画面の道具は `compose.tsx` の `tools`（`main` のものだけをスマホの幅で並べ、ほかは「そのほかの道具」のシート）。道具を足すときはここに足す。e2e では `composeTool(page, ラベル)` で押す
 - 1 行に並べるボタンは、375 の幅（iPhone SE・mini）で収まるかを確かめる。見回り：`TOUR=フォルダ npm run e2e -- --no-build`（`TOUR_W`・`TOUR_H`・`TOUR_ROUTES` で幅・高さ・画面。`ME`・`FRIEND`・`NOTE` は自分・友だち・投稿に置き換わる）で、主な画面を撮って残す
@@ -1982,6 +1982,9 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 日本カルチャーの機能（作業者の報告から。同じ不具合を作らないための決まり）：
 
+> **2026-11-16 に外した（10-90 章）。** 草・座布団・ハリセン・ちゃぶ台・川柳・大喜利・縦書き・年賀状・絵馬・だるま・お賽銭・季節の行事・広場の和の建物と服・お笑いと漫画の効果音のスタンプは、もうない。下の決まりで今も効くのは、のろしくん・アプリの口調・ルビ・`useDiary` の 3 つだけ。
+
+
 - 遊びの印はどれもタグ（`noroshi-` で始まる）か、ほかのクライアントでも読める中身にする：「草」は kind 7 の中身が文字の「草」（`lib/comedy.ts` の `KUSA`）、座布団は `:noroshi_zabuton:`（`lib/zabuton.ts`）、ハリセンは `:noroshi_harisen:`（どちらも NIP-30）、川柳は `["noroshi-verse","5-7-5"]`、大喜利は `["noroshi-oogiri","odai"]`、縦書きは `["noroshi-vertical","1"]`、年賀状は DM の rumor の `["noroshi-card","nengajo","<干支>","<年>"]`、絵馬・だるまは kind 30078（NIP-78、d が `noroshi-ema`・`noroshi-daruma`）
 - 投稿ごとの 1 回きりの演出（ハリセンで揺れる・ちゃぶ台返し）は `lib/comedy.ts` の `smackNote`・`flipTable` と `ComedyStage`（NoteBody を包む）。iPhone・Android は React Native の Animated、Web は動くあいだだけ CSS の keyframes。Reanimated にしない。押した瞬間の手ごたえは `components/note/comedyFeel.ts`
 - 座布団の数は贈った人の数（1 人 1 枚）。「もらった座布団」（`nostr/zabutonCount.ts`）と大喜利の回答の数（`nostr/oogiri.ts`）は数えるだけの購読（`skipVerification`・`dontSaveToCache`）。人の名前と一緒に出す一覧（いまのお題）は `verified()` を通す
@@ -2661,6 +2664,71 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 言葉ごとのフィード：公開リレーで、言葉を見分けて十分な数の投稿が出るか（作業環境からは公開リレーにつながらない）。人気は「いちばん新しい投稿を各リレー 100 件」から選ぶので、正確な 24 時間ではない
 - リレーのおすすめの組の中身（特に世界向けの 6 つ）でよいか
 - 英語の利用者が送る中身：おみくじ・状態のプリセット・イベントのお知らせ・alt は英語で送るようにした。日本語のまま送りたいものはあるか
+
+
+### 10-90. 和の遊びを外した（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
+
+本人の依頼「これからさらに UI を改善していきたい。絵馬とかいらない」「（和の遊びは）基本的にその辺全部いらない」。見た目の作り直し（アイコン・投稿・メニュー・タブバー）の前に、まず機能を減らした。見た目は案を画像で出して、本人が J（ポップ・ネオブルータル）の方向・メニューは一覧カード（M1）・前のデザインは整理して減らす、を選んだ（10-91 章から）。内容は HISTORY.md の「和の遊びを外した」。
+
+- 外したもの：おみくじ・御朱印帳・大喜利（`app/omikuji.tsx`・`goshuin.tsx`・`oogiri.tsx`）、DM の年賀状（`app/dm/nengajo.tsx`）、お賽銭（`zap/Saisen.tsx`）、草・座布団・ハリセン・ちゃぶ台の演出（`lib/comedy.ts`・`note/KusaPatch.tsx`・`ComedyStage`・`comedyFeel.ts`）、もらった座布団のカード、季節の行事の空（`lib/seasonal.ts`・`sky/SeasonalShows.tsx`）、川柳と縦書きの表示（`note/Vertical.tsx`・`lib/verse.ts`・`lib/kigo.ts`）、お笑いと漫画の効果音のスタンプ、広場の和の建物・季節・服（`plaza/japanArt.ts`・`plazaSeason.ts`・`PlazaSky.tsx`・`OutfitSettings.tsx`。広場は fc89c36 の前の形に戻した）、`lib/japanDate.ts`・`lib/eto.ts`・`lib/omikuji.ts`
+- 残したもの：ラジオたいそう皆勤賞（`RadioTaiso.tsx` は日本時間の計算を自分で持つ）、アプリの口調、のろしくん、ルビ、名刺の交換（`lib/meetings.ts`）
+- 前の版の設定（`plazaOutfit`・`chabudai`・`seasonalShows`・`saisenZap`）は prefs の merge で捨てる
+- 広場の人を押したときの札は ❤️・😂・👏
+
+同じことを起こさないための決まり：
+
+- 機能を外したら、英語の辞書（`src/i18n/en/*.ts`）の、もうどこからも使っていない鍵も消す（src の .ts・.tsx に、その文の文字列がないもの）。`npm run check:i18n` は使っていない鍵を知らせないので、手で確かめる
+- スタンプを減らすときは、`scripts/make-stamp-module.mjs` の `ORDER` と `assets/stamps/` の PNG を消してから `node scripts/make-stamp-module.mjs` で `data.ts` を作り直す（`data.ts` を手で直さない）。ほかの人がもう送ったスタンプは、emoji タグの URL の絵で出るので困らない
+
+【要確認】：
+
+- 広場の見た目が、和の建物を入れる前の形（芝生・石だたみ・木・焚き火）に戻って困らないか
+- 「草」のリアクションの札（草が生える演出）がなくなり、ふつうの文字の札になった。それでよいか
+
+
+### 10-91. 着せ替え（アプリ全体のデザイン）・メニューの一覧カード（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
+
+本人の依頼「投稿やメニュータブなど大幅にクオリティを改善」。アイコン（A〜T の 20 案）と UI（A〜J の 10 方向、J の派生 5 つ）を画像で出し、本人が J（ポップ・ネオブルータル）の方向を選んだ。「そもそもユーザーが何種類かデザインを選べるようにしたい」で着せ替えにした。メニューは本人の選んだ M1（一覧カード）。前の細かい選び方・7 つのデザイン・色のテーマは「整理して減らす」（本人の選択）。アイコンは「あとで決める」。内容は HISTORY.md の「着せ替え（アプリ全体のデザイン）とメニューの一覧カード」。足したライブラリはない。
+
+- 着せ替えは `src/theme/skins.ts`（`SKINS`：pop・night・soft・colorful・sticker・classic）。色（Palette）と形（線の色 ink・線の太さ・ずらした影の長さと色・角の丸み・札の色 hi・人ごとの色のカード・傾き・テープ・方眼）をまとめて持つ。ポップの昼の仲間は、明るさが夜のとき `night` を使う（`resolveSkin`）
+- 設定は `prefs.skin`・`skinLine`（細い・ふつう・太い）・`skinCard`（デザインに合わせる・白・人ごとの色）。メインの色は今までの `accent`（"theme" はデザインの色。デザインを選ぶと "theme" に戻す）
+- `ThemeProvider` が `useSkin()`（skin・pop・line・chipLine・personCards・dark）を配る。別の着せ替えで描くとき（見本の絵）は `SkinScope`
+- 投稿の見た目（`theme/postLook.ts`）は "pop" と "mochi" の 2 つだけ。着せ替えから決まる（`theme/usePostLook.ts` の `usePostLook()`）。prefs の `postLayout`・`postFrame`・`actionStyle`・`reactionStyle`・`repostStyle`・`palette` はやめた（prefs の版 5。merge で捨てる）
+- ポップの部品：投稿のカード（`PostFrame.tsx` の `PopCard`、testID `post-frame-pop`）、ボタン（`ActionFace.tsx`）、スタンプの札（`ReactionChips.tsx` の `Pops`）、時刻の札とアイコンのふち（`NoteRow.tsx`）、丸いアイコンのボタン（`components/skin/Pop.tsx` の `RoundIconButton`）
+- 下のメニュー（`TabBar.tsx`）・ホームの上（`HomeHeader.tsx`・`FeedTabs.tsx`・`StoriesBar.tsx` の `Ringed`）・投稿のボタン（`ComposeFab.tsx`）・見出し（`Window.tsx`）・ボタン（`Button.tsx`）・設定のカード（`settings/parts.tsx` の `Card`）・読み込み中の影（`Placeholders.tsx`）は `useSkin().pop` で形を切り替える
+- 設定の「色と投稿の見た目」（`app/look.tsx`・`components/settings/LookPickers.tsx`）：見本の絵（`SkinGallery`）・明るさ・メインの色・線の太さとカードの色（ポップの仲間だけ）・人のプロフィールの形。上の見本は `LookPreview.tsx`
+- メニュー（`components/menu/MenuHome.tsx`）：さがす欄＋まとまりごとの一覧カード。色はまとまりごと（`menuItems.ts` の `MenuSection.pop`・`color`）
+
+同じことを起こさないための決まり：
+
+- 形・色を着せ替えで変える部品は、`useSkin()` を読んで `pop` で分ける。色を直に書かない（ポップの線は `skin.ink`、札の地は `skin.hi.*`、札の上の文字は `skin.hi.hiText`）
+- ずらした影は、カードは下に板を 1 枚置き（一覧の行ごとに置いてよい作り）、小さな札・ボタンは `boxShadow` のぼかしなし（`2px 2px 0 色`）。ぼかした影は付けない
+- 人ごとの色のカードの上は `PaletteScope` で文字を濃くする（夜の着せ替えでも読めるように。`PostFrame.tsx` の `paperTheme`）。Palette の値は 6 桁の 16 進数だけ（CSS 変数にするため）
+- 着せ替えを足すときは `SKINS` に 1 つ足し、英語の名前と説明を `src/i18n/en/settings.ts` に足す（`t(s.label)` は確かめるスクリプトに見えない）。375 の幅で「⋯」・スタンプ・下のメニューがはみ出さないかを自動の確認「着せ替え：小さな iPhone の幅（375）でも…」で見る
+- 自動の確認で着せ替えを選ぶときは `open(me, { prefs: { skin: "classic" } })`。前の版の見た目の設定（postFrame など）を渡しても効かない
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、太い線とずらした影（`boxShadow` のぼかしなし）が出るか、スクロールが重くならないか（確かめたのは Web 版だけ）
+- 下のメニューの浮かせたカプセルが、ホームのインジケーター・投稿のボタンに重ならないか
+- ポップのはじめの色（クリーム・ピンク・黄）と、夜のポップの見え方でよいか。メインの色の並び（デザインの色・さくら・空・ミント・ラベンダー・炎）でよいか
+- メニューの一覧カードが見やすくなったか。足りない・いらないものがあるか
+- アイコンは 10-92 章で替えた
+
+### 10-92. アイコンを J 風の「の」に替えた（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
+
+本人の依頼「アイコンを J 風に描き直した案を見せて」→ 10 案を画像で出し、本人が O′（「の」）を選んだ。水色の地 `#4dd6ff` に、太い黒い線とずらした影のピンク `#ff3d8b` の「の」、右上にのぼるけむりの泡 2 つ。内容は HISTORY.md の「アイコンを J 風の「の」に替えた」。ライブラリは足していない。
+
+- 原本は SVG（`assets/icon/noroshi-art.svg`）。形だけの `noroshi-mark.svg` は Android のテーマアイコン・通知のアイコン用。`node scripts/make-icon-art.mjs` が PNG にし、`python3 scripts/make-app-icons.py` が全部を書き出す
+- 地の色は絵の左上から取る（`make-app-icons.py` の `BG`）。起動画面の地（`app.json` の expo-splash-screen）も `#4dd6ff`、Android の通知の色は `#ff3d8b`
+- 丸く切られるもの（Android の形が変わるアイコン・PWA の maskable）は、右上の泡が切れないよう絵を縮めて置く（Android 0.58・maskable 0.72）
+
+同じことを起こさないための決まり：
+
+- アイコンの絵を変えたら、`make-icon-art.mjs` → `make-app-icons.py` の順に流し、Android の丸・maskable の円で端の飾りが切れていないかを見る
+- 地の色を変えたら、`app.json` の expo-splash-screen の `backgroundColor` もそろえる（アイコンの四角が起動画面で浮いて見える）
+
+【要確認】：ホーム画面・Android のテーマアイコン・通知の小さなアイコンで「の」が見分けられるか。アイコンが替わるのは、ビルドし直したあと（EAS Update では替わらない）
 
 ---
 

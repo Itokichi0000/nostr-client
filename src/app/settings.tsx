@@ -59,7 +59,6 @@ import { t, useLang, tc } from "@/i18n";
 import { TranslateSettings } from "@/components/note/TranslateSettings";
 import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
-import { PlazaSettingsGroup } from "@/components/plaza/OutfitSettings";
 // Amethyst・アカウントと安全：プライバシーロック・使わないリレー（NIP-51 kind 10006）
 import { PrivacySettings } from "@/components/privacy/PrivacySettings";
 import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
@@ -241,7 +240,6 @@ const SECTIONS: SectionDef[] = [
   { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
   { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "look" },
   { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "look" },
-  { id: "plaza", title: tr("広場"), icon: "users", color: "#17b26a", hint: tr("広場での自分の服（法被・浴衣・着ぐるみなど）"), group: "look" },
   { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "notify" },
   { id: "alerts", title: tr("通知の出し方"), icon: "clock", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・切った会話"), group: "notify" },
   { id: "keyword", title: tr("キーワード通知"), icon: "search", color: "#34c759", hint: tr("言葉を含む投稿を通知に出す"), group: "notify" },
@@ -818,17 +816,12 @@ export default function SettingsScreen() {
                 <Card title={t("演出")} footer={t("ホームを開いているあいだだけ動きます。ホームの空を長押しすると、花火と流れ星を試せます。")}>
                   <SwitchRow label={t("Zap で空に花火")} hint={t("金額が大きいほど大きく。朝・昼は紙吹雪")} value={prefs.zapFireworks} onChange={prefs.setZapFireworks} />
                   <SwitchRow label={t("新しいブロックで流れ星")} hint={t("1 分ごとに mempool.space で確かめます")} value={prefs.blockMeteors} onChange={prefs.setBlockMeteors} />
-                  {/* 季節と行事・神社（まとまり 3・4） */}
-                  <SwitchRow label={t("季節の行事の演出")} hint={t("お花見・七夕・十五夜・お正月などに 1 日 1 回")} value={prefs.seasonalShows} onChange={prefs.setSeasonalShows} />
-                  <SwitchRow label={t("ちゃぶ台返しの演出")} hint={t("自分の投稿を消すときに出ます")} value={prefs.chabudai} onChange={prefs.setChabudai} />
-                  <SwitchRow label={t("Zap を賽銭箱にする")} hint={t("ご縁（5）などで送れます（払い方は同じ）")} value={prefs.saisenZap} onChange={prefs.setSaisenZap} />
                 </Card>
               </>
             ) : null}
 
             {show("character") ? <CharacterSettings /> : null}
             {show("posting") ? <PostingSettings /> : null}
-            {show("plaza") ? <PlazaSettingsGroup /> : null}
 
             {show("account") ? (
               <>

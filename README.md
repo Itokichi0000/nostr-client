@@ -17,29 +17,41 @@
 - **DM**：NIP-17（グループ・返信・リアクション・暗号化した写真と動画）、ピン留め・スター・はらって既読
 - **Marmot のグループ**：MLS で端から端まで暗号化したグループチャット（White Noise など、Marmot に対応したアプリの人と話せる。作る・招待・参加・メンバーの管理）
 - **通知**：いいね・返信・Zap・DM、キーワード・投稿の通知、期間つきミュート、おやすみ時間、アプリを閉じているあいだの通知（`server/`）
-- **プロフィール**：4 つの形（名刺・ひろびろ・ポスター・すっきり）、本人の確かめ（NIP-39）、バッジ、足あと、名刺の交換（QR）、のろしの記録（曜日・時間帯ごとの投稿）、御朱印帳
+- **プロフィール**：4 つの形（名刺・ひろびろ・ポスター・すっきり）、本人の確かめ（NIP-39）、バッジ、足あと、名刺の交換（QR）、のろしの記録（曜日・時間帯ごとの投稿）
 - **安全**：知らない人の返信・通知をたたむ、DM のリクエスト、スパムらしい投稿をたたむ、フォローしている人の通報、ミュート一覧を借りる・ほかの端末とそろえる（NIP-51 の非公開も）、籠城モード、人の通報、プライバシーロック（Face ID）、アカウントを消す（NIP-62）、使わないリレー
-- **和の遊び**：ラジオたいそうのハンコと皆勤賞のバッジ（`server/` の見張り番が贈る）、「草」が生える・座布団・ハリセン・漫画の効果音スタンプ、川柳・俳句の短冊と縦書きの表示、大喜利、ルビ、季節の行事の空、おみくじ、年賀状、お賽銭 Zap、ゆるキャラ「のろしくん」、アプリの口調（関西弁・武士・ギャル）
+- **そのほか**：ラジオたいそうのハンコと皆勤賞のバッジ（`server/` の見張り番が贈る）、ルビ、ゆるキャラ「のろしくん」、アプリの口調（関西弁・武士・ギャル）
 - **ログイン**：リモート署名（NIP-46）・アプリ内保存（Face ID・Touch ID）・ブラウザ拡張・読み取り専用、アカウントの作成（12 語の言葉 NIP-06 でも控えられる）と切り替え
 - **リスト**：人のリスト（kind 30000）・非公開のブックマーク・バッジ（kind 10008）・Blossom サーバーと検索のリレーの一覧を、ほかのクライアントとそろえる
 - **言葉**：日本語と英語の画面（端末に合わせる・設定とログイン画面で切り替え）、自分と違う言葉の投稿の下の「翻訳する」と自動で訳す（端末の中で訳せるとき）、リレーのおすすめの組（日本向け・世界向けなど）
+- **着せ替え**：アプリ全体のデザインを 6 つから選べる（ポップ・夜のポップ・やわらか・カラフル・ステッカー帳・いつもの）。明るさ・メインの色・線の太さ・カードの色も
 - **どこでも**：iPhone・Android・Web（Vercel）・Mac アプリ（Electron）が同じコード
 
 いつ・なぜ足したか、直したかは [HISTORY.md](./HISTORY.md) にあります。
 
 ## アイコン
 
-原本は `assets/icon/noroshi-art.png`（正方形の絵：水たばこから立ちのぼる紫のけむりが、人をつなぐ箱になって広がる）。ほかの PNG と ICO は、`python3 scripts/make-app-icons.py`（Pillow）がこの絵から書き出します。絵を差し替えたら、このスクリプトを流し直します。
+原本は `assets/icon/noroshi-art.svg`（水色の地に、ずらした影のピンクの「の」と、のぼるけむりの泡。2026-11-16 から）。形だけの `assets/icon/noroshi-mark.svg` は、Android のテーマアイコンと通知のアイコンに使います。絵を変えたら、次の 2 つを順に流します。
+
+```bash
+node scripts/make-icon-art.mjs
+```
+
+```bash
+python3 scripts/make-app-icons.py
+```
+
+1 つ目（Playwright の Chromium）が SVG を 1024 四方の PNG（`noroshi-art.png`・`noroshi-mark.png`）にし、2 つ目（Pillow）がそこからほかの PNG と ICO を書き出します。
 
 | ファイル | 用途 |
 |---|---|
-| `assets/icon/noroshi-art.png` | 原本 |
+| `assets/icon/noroshi-art.svg` | 原本（`noroshi-art.png` はその PNG） |
+| `assets/icon/noroshi-mark.svg` | 形だけ（`noroshi-mark.png` はその PNG） |
 | `assets/icon.png` | iPhone のアイコン（1024px・透明なし。角は OS が丸める） |
-| `assets/splash-icon.png` | 起動画面（地は絵と同じ `#010101`） |
+| `assets/splash-icon.png` | 起動画面（地は絵と同じ水色 `#4dd6ff`。`app.json` の expo-splash-screen） |
 | `favicon.ico`、`favicon-16/32/48.png` | ファビコン（Web 版は `assets/favicon.png` に 48px を使う） |
 | `apple-touch-icon.png`、`icon-192/512.png` | Web・PWA 用 |
-| `icon-maskable-192/512.png` | PWA の maskable アイコン用。絵を 80% に縮めてセーフゾーンに収めている |
-| `assets/android/` | Android 用。形が変わるアイコンの地（絵と同じ黒）と絵（見える 2/3 に収める）、テーマアイコン・通知のアイコン（絵の明るいところの形） |
+| `icon-maskable-192/512.png` | PWA の maskable アイコン用。絵を 72% に縮めて、真ん中の円に収めている |
+| `assets/android/` | Android 用。形が変わるアイコンの地（絵と同じ水色）と絵（丸く切っても泡が切れないよう 58% に縮める）、テーマアイコン・通知のアイコン（`noroshi-mark` の形） |
 | `desktop/icons/icon.png` | Mac アプリ用（1024 四方の中に、角を丸めた 824 四方の絵とうすい影） |
 
 ## 1. はじめての準備（Mac）
@@ -775,6 +787,7 @@ scripts/
   make-sounds.mjs     効果音（assets/sounds）を作り直す
   make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
   deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
+  make-icon-art.mjs   アイコンの原本の SVG を PNG にする
   make-app-icons.py   アイコン（iPhone・Web・Android・Mac）を assets/icon/noroshi-art.png から作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る

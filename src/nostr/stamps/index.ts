@@ -6,7 +6,6 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { NDKSigner } from "@nostr-dev-kit/ndk";
 
-import { COMEDY_STAMP_IDS } from "@/lib/comedy";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { UploadServerError, uploadMedia } from "@/lib/upload";
@@ -31,9 +30,9 @@ export const CHARACTER_STAMPS = STAMPS.filter((s) => !s.group);
 /** 文字スタンプ */
 export const MOJI_STAMPS = STAMPS.filter((s) => s.group === "moji");
 
-/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」「お笑いスタンプ 座布団一枚」）。label は送る中身なので日本語のまま持ち、ここで訳す */
+/** 読み上げ・ピッカーで使う名前（「文字スタンプ えらい」「のろしスタンプ いいね」）。label は送る中身なので日本語のまま持ち、ここで訳す */
 export const stampName = (s: Stamp) =>
-  `${s.group === "moji" ? t("文字スタンプ") : COMEDY_STAMP_IDS.includes(s.id) ? t("お笑いスタンプ") : t("のろしスタンプ")} ${t(s.label)}`;
+  `${s.group === "moji" ? t("文字スタンプ") : t("のろしスタンプ")} ${t(s.label)}`;
 
 export function stampByShortcode(shortcode: string): Stamp | undefined {
   return STAMPS.find((s) => s.shortcode === shortcode);

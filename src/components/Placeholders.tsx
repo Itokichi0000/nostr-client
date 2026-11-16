@@ -13,8 +13,7 @@ import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
 import { Enter } from "./Enter";
 import { Txt } from "./Txt";
-import { useTheme } from "@/theme/ThemeProvider";
-import { usePrefs } from "@/lib/prefs";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { t } from "@/i18n";
 
@@ -52,28 +51,26 @@ function SkeletonNative({ count, reduced }: { count: number; reduced: boolean })
 
 function SkeletonBody({ count }: { count: number }) {
   const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
-  const mochi = usePrefs((p) => p.postFrame) === "mochi";
+  const { pop, skin, line } = useSkin();
   const { colors, light } = useTheme();
-  if (mochi) {
-    // おもちの枠のときは、読み込み中の影も同じぷっくりしたカードの形に
-    const ledge = mixColor(colors.panel, colors.line, light ? 0.9 : 0.8);
+  if (pop) {
+    // ポップのときは、読み込み中の影も太い線のカードの形に（線は淡く）
     return (
-      <View style={{ paddingHorizontal: 10, paddingTop: 6, gap: 12 }}>
+      <View style={{ paddingLeft: 10, paddingRight: 10 + skin.shadow, paddingTop: 6, gap: 12 + skin.shadow }}>
         {Array.from({ length: count }, (_, i) => (
-          <View
-            key={i}
-            className="flex-row gap-[11px] bg-panel px-[16px] py-[14px]"
-            style={{ borderRadius: 24, borderWidth: 2, borderColor: colors.line, borderBottomWidth: 5, borderBottomColor: ledge }}
-          >
-            <View className="h-[50px] w-[50px] rounded-full bg-chip" />
-            <View className="flex-1 gap-[9px] pt-[6px]">
-              <View className="h-[13px] w-[40%] rounded-full bg-chip" />
-              <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
-              {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
-              <View className="flex-row gap-[8px] pt-[4px]">
-                {[0, 1, 2, 3].map((k) => (
-                  <View key={k} className="h-[30px] w-[42px] rounded-full bg-chip" />
-                ))}
+          <View key={i}>
+            <View style={{ position: "absolute", left: skin.shadow, top: skin.shadow, right: -skin.shadow, bottom: -skin.shadow, borderRadius: skin.radius, backgroundColor: colors.line }} />
+            <View className="flex-row gap-[11px] bg-panel px-[16px] py-[14px]" style={{ borderRadius: skin.radius, borderWidth: line, borderColor: colors.line }}>
+              <View className="h-[48px] w-[48px] rounded-full bg-chip" />
+              <View className="flex-1 gap-[9px] pt-[6px]">
+                <View className="h-[13px] w-[40%] rounded-full bg-chip" />
+                <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
+                {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
+                <View className="flex-row gap-[8px] pt-[4px]">
+                  {[0, 1, 2, 3].map((k) => (
+                    <View key={k} className="h-[30px] w-[40px] rounded-[10px] bg-chip" />
+                  ))}
+                </View>
               </View>
             </View>
           </View>
@@ -81,21 +78,33 @@ function SkeletonBody({ count }: { count: number }) {
       </View>
     );
   }
+  // もちもちのときは、読み込み中の影も同じぷっくりしたカードの形に
+  const ledge = mixColor(colors.panel, colors.line, light ? 0.9 : 0.8);
   return (
-    <>
+    <View style={{ paddingHorizontal: 10, paddingTop: 6, gap: 12 }}>
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} className="flex-row gap-[12px] border-b border-line px-[14px] py-[14px]">
-          <View className="h-[44px] w-[44px] rounded-full bg-chip" />
-          <View className="flex-1 gap-[8px] pt-[4px]">
-            <View className="h-[12px] w-[38%] rounded-full bg-chip" />
-            <View className="h-[12px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
-            {i % 2 === 0 ? <View className="h-[12px] w-[40%] rounded-full bg-chip" /> : null}
+        <View
+          key={i}
+          className="flex-row gap-[11px] bg-panel px-[16px] py-[14px]"
+          style={{ borderRadius: 24, borderWidth: 2, borderColor: colors.line, borderBottomWidth: 5, borderBottomColor: ledge }}
+        >
+          <View className="h-[50px] w-[50px] rounded-full bg-chip" />
+          <View className="flex-1 gap-[9px] pt-[6px]">
+            <View className="h-[13px] w-[40%] rounded-full bg-chip" />
+            <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
+            {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
+            <View className="flex-row gap-[8px] pt-[4px]">
+              {[0, 1, 2, 3].map((k) => (
+                <View key={k} className="h-[30px] w-[42px] rounded-full bg-chip" />
+              ))}
+            </View>
           </View>
         </View>
       ))}
-    </>
+    </View>
   );
 }
+
 
 /** 何もないときの絵：丘の上に、まだ灯っていない狼煙の台と、うすいけむり */
 function QuietHills() {

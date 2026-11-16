@@ -8,7 +8,7 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
 import { useCanSign } from "@/nostr/account";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Icon } from "./icons/Icon";
 import { MOTION, Squish } from "./motion";
@@ -18,6 +18,38 @@ import { t } from "@/i18n";
 /** 炎の形の投稿ボタン（アクセントの色のグラデーションの丸） */
 export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
   const { colors } = useTheme();
+  const { pop, skin, line } = useSkin();
+  if (pop) {
+    // ポップ：太い線とずらした影の角丸の札（左下だけ尖らせる）。押すと影の分だけ沈む
+    const d = skin.shadow;
+    return (
+      <Squish
+        accessibilityRole="button"
+        accessibilityLabel={t("投稿する（のろしを上げる）")}
+        to={MOTION.pressIcon}
+        onPress={() => {
+          feedback.press();
+          onPress();
+        }}
+        style={{ width: size + d, height: size + d }}
+        faceStyle={({ pressed }) => ({
+          width: size,
+          height: size,
+          borderRadius: size * 0.36,
+          borderBottomLeftRadius: size * 0.12,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: skin.hi.fab,
+          borderWidth: line,
+          borderColor: skin.ink,
+          boxShadow: `${pressed ? 1 : d}px ${pressed ? 1 : d}px 0 ${skin.shadowColors[0]}`,
+          transform: pressed ? [{ translateX: d - 1 }, { translateY: d - 1 }] : undefined,
+        })}
+      >
+        <Icon name="flame" size={size * 0.48} color={skin.hi.hiText} />
+      </Squish>
+    );
+  }
   return (
     <Squish
       accessibilityRole="button"

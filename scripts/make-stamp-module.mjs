@@ -7,7 +7,7 @@ import { MOJI } from "./stamps/moji.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const dir = path.join(root, "assets/stamps");
-const ORDER = ["iine", "wakaru", "kusa", "atsui", "zap", "azasu", "otsu", "miteru", "ohayo", "oyasumi", "suki", "bikkuri", "naku", "naruhodo", "omedeto", "erai", "hodl", "kanpai", "hitoiki", "ok", "zabuton", "harisen"];
+const ORDER = ["iine", "wakaru", "kusa", "atsui", "zap", "azasu", "otsu", "miteru", "ohayo", "oyasumi", "suki", "bikkuri", "naku", "naruhodo", "omedeto", "erai", "hodl", "kanpai", "hitoiki", "ok"];
 const LABEL = {
   iine: "いいね",
   wakaru: "わかる",
@@ -29,9 +29,6 @@ const LABEL = {
   kanpai: "かんぱい",
   hitoiki: "ひといき",
   ok: "OK",
-  // お笑いのスタンプ（scripts/stamps/render-comic.mjs で作ったもの）
-  zabuton: "座布団一枚",
-  harisen: "なんでやねん",
 };
 const lines = ORDER.map((id) => {
   const b64 = fs.readFileSync(path.join(dir, `${id}.png`)).toString("base64");

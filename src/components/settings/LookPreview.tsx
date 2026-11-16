@@ -8,11 +8,11 @@ import { View } from "react-native";
 import { NoteBody, NoteRow, RepostLayout } from "@/components/note/NoteRow";
 import { PostFrame } from "@/components/note/PostFrame";
 import { t } from "@/i18n";
-import { usePrefs } from "@/lib/prefs";
 import { useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { useStatsStore, type NoteStats } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 
 /** 見本の人（ほかの人と重ならない、決まった公開鍵） */
 const P = {
@@ -91,18 +91,17 @@ function useSampleData() {
 export function LookPreview() {
   // 名前・反応の数は置き場から読むので、入れたあとに描き直される
   useSampleData();
-  const frame = usePrefs((p) => p.postFrame);
+  const frame = usePostLook().frame;
   const { colors } = useTheme();
   const post = useMemo(() => sampleEvent(ID.post, P.mika, t("今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人はぜひ #bitcoin"), 4 * 3600), []);
   const inner = useMemo(() => sampleEvent(ID.inner, P.sato, t("丘の上から夕焼け。今日はのろしがよく見える"), 5 * 3600), []);
   const repostAt = (post.created_at ?? 0) + 4 * 3600 - 600;
   return (
     // 見本なので押せないようにする
-    <View pointerEvents="none" accessibilityLabel={t("投稿の見た目の見本")} className="py-[4px]" style={{ backgroundColor: frame === "line" ? colors.panel : colors.page }}>
+    <View pointerEvents="none" accessibilityLabel={t("投稿の見た目の見本")} className="py-[4px]" style={{ backgroundColor: colors.page }}>
       <PostFrame frame={frame} pubkey={post.pubkey}>
         <NoteRow event={post} />
       </PostFrame>
-      {frame === "line" ? <View style={{ height: 1, backgroundColor: colors.line }} /> : null}
       <PostFrame frame={frame} pubkey={inner.pubkey}>
         <View className="px-[16px] pb-[8px] pt-[13px]">
           <RepostLayout reposters={[P.taro, P.tom]} author={inner.pubkey} createdAt={repostAt}>

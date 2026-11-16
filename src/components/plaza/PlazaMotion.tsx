@@ -8,7 +8,6 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -133,47 +132,4 @@ export function Flicker({ paused, children }: { paused: boolean; children: React
   }, [paused, reduced, v]);
   const style = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + 0.08 * v.value }, { scaleX: 1 - 0.04 * v.value }] }));
   return <Animated.View style={[{ transformOrigin: "bottom" }, style]}>{children}</Animated.View>;
-}
-
-/** 夜空の花火 1 つ：period ミリ秒ごとに、delay だけずらして、ぱっと開いて消える（縁日の夜） */
-export function BurstLoop({ delay, period, paused, children }: { delay: number; period: number; paused: boolean; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const p = useSharedValue(1);
-  useEffect(() => {
-    cancelAnimation(p);
-    p.value = 1;
-    if (reduced || paused) return;
-    const open = 1700;
-    p.value = withDelay(
-      delay,
-      withRepeat(withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: open, easing: Easing.out(Easing.cubic) }), withDelay(Math.max(0, period - open), withTiming(1, { duration: 0 }))), -1),
-    );
-  }, [delay, period, paused, reduced, p]);
-  const style = useAnimatedStyle(() => ({
-    opacity: p.value < 0.12 ? p.value / 0.12 : p.value > 0.65 ? Math.max(0, (1 - p.value) / 0.35) : 1,
-    transform: [{ scale: 0.2 + 0.9 * p.value }],
-  }));
-  return (
-    <Animated.View pointerEvents="none" style={style}>
-      {children}
-    </Animated.View>
-  );
-}
-
-/** 降る雪：中身（高さ height の 2 枚重ね）を、period ミリ秒で 1 枚分ずつ下へずらし続ける */
-export function FallLoop({ height, period, paused, children }: { height: number; period: number; paused: boolean; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const y = useSharedValue(-height);
-  useEffect(() => {
-    cancelAnimation(y);
-    y.value = -height;
-    if (reduced || paused) return;
-    y.value = withRepeat(withTiming(0, { duration: period, easing: Easing.linear }), -1);
-  }, [height, period, paused, reduced, y]);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
-  return (
-    <Animated.View pointerEvents="none" style={style}>
-      {children}
-    </Animated.View>
-  );
 }

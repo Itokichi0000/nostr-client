@@ -10,10 +10,8 @@ import Svg, { Path } from "react-native-svg";
 import { Avatar } from "@/components/Avatar";
 import { Enter } from "@/components/Enter";
 import { Icon } from "@/components/icons/Icon";
-import { KUSA_TEXT } from "@/components/note/KusaPatch";
 import { Txt } from "@/components/Txt";
 import { useNow } from "@/lib/clock";
-import { KUSA } from "@/lib/comedy";
 import { compactNumber, displayName } from "@/lib/format";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { countRender } from "@/nostr/diagnostics";
@@ -23,7 +21,6 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { footLayers, lookOf, OUTLINE, SPRITE_H, SPRITE_W, spriteLayers, type Layer } from "./pixelArt";
 import { bubbleText, staleness, type BubbleText } from "./plazaModel";
 import { FloatUp, Hop, Steps, Walker } from "./PlazaMotion";
-import type { PlazaOutfit } from "./plazaSeason";
 import { usePlaza } from "./plazaStore";
 import { t } from "@/i18n";
 
@@ -59,8 +56,6 @@ type Props = {
   onReact?: (pubkey: string, content: string) => void;
   /** 下の「いまの声」から選んだ（話の輪の中でも、吹き出しを大きく出す） */
   focused?: boolean;
-  /** 服（自分は設定、ほかの人は公開鍵から。plazaSeason.ts） */
-  outfit?: PlazaOutfit;
 };
 
 function Pixels({ layers, width, height, flip }: { layers: Layer[]; width: number; height: number; flip?: boolean }) {
@@ -292,7 +287,7 @@ function Effects({ pubkey }: { pubkey: string }) {
 /** 押したときに出す札：吹き出しの投稿にすぐ付けるリアクションと、近づいて話す（名前は出すところで t() を通す） */
 const QUICK = [
   { content: "+", glyph: "❤️", label: "いいね" }, // i18n-ignore
-  { content: KUSA, glyph: KUSA, label: "草" }, // i18n-ignore
+  { content: "😂", glyph: "😂", label: "笑う" }, // i18n-ignore
   { content: "👏", glyph: "👏", label: "拍手" }, // i18n-ignore
 ] as const;
 
@@ -340,11 +335,7 @@ function QuickReact({
                 >
                   <Txt
                     maxFontSizeMultiplier={1}
-                    style={
-                      q.content === KUSA
-                        ? { fontSize: 17, lineHeight: 22, fontWeight: "900", color: KUSA_TEXT }
-                        : { fontSize: 19, lineHeight: 24 }
-                    }
+                    style={{ fontSize: 19, lineHeight: 24 }}
                   >
                     {q.glyph}
                   </Txt>
@@ -370,7 +361,7 @@ function QuickReact({
   );
 }
 
-export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress, onTalk, onReact, focused = false, outfit = "normal" }: Props) {
+export const Resident = memo(function Resident({ pubkey, post, self = false, say, paused, onPress, onTalk, onReact, focused = false }: Props) {
   countRender("PlazaResident");
   const { colors } = useTheme();
   const body = usePlaza((s) => s.bodies[pubkey]);
@@ -382,7 +373,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
   const fresh = usePlaza((s) => (s.fresh[pubkey] ?? 0) > 0);
   const profile = useProfileValue(pubkey);
   const name = displayName(profile, pubkey);
-  const look = useMemo(() => lookOf(pubkey, outfit), [pubkey, outfit]);
+  const look = useMemo(() => lookOf(pubkey), [pubkey]);
   const sprite = useMemo(() => spriteLayers(look), [look]);
   const foot = useMemo(() => footLayers(look), [look]);
   const info = useMemo(
@@ -440,7 +431,7 @@ export const Resident = memo(function Resident({ pubkey, post, self = false, say
                 paused={paused}
                 feet={[<Pixels key="l" layers={foot} width={3} height={3} />, <Pixels key="r" layers={foot} width={3} height={3} />]}
               >
-                <View testID={self ? `plaza-self-outfit-${outfit}` : undefined} style={{ width: BODY_W, height: BODY_H - DOT }}>
+                <View style={{ width: BODY_W, height: BODY_H - DOT }}>
                   <Pixels layers={sprite} width={SPRITE_W} height={SPRITE_H} flip={body.facing < 0} />
                 </View>
               </Steps>

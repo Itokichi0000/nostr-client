@@ -8,7 +8,6 @@ import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyn
 import { Loading } from "@/components/Cursor";
 import { Enter } from "@/components/Enter";
 import { Vanish } from "@/components/Vanish";
-import { DashedLine } from "@/components/DashedLine";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -30,10 +29,7 @@ import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
-import { FeedTabs } from "@/components/home/FeedTabs";
-import { ZabutonBar } from "@/components/note/Oogiri";
 import { isCardKind } from "@/components/note/RichKindCards";
-import { isOdai, useZabuton } from "@/nostr/oogiri";
 // 細かい動き：返信のかたまりをたたむ・深い返信でも線を通す・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
 import { FoldChip, MAX_LINES, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
 import { SCROLL_TOP_AFTER, ScrollTopButton } from "@/components/ScrollTopButton";
@@ -284,26 +280,6 @@ export default function ThreadScreen() {
     void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
   });
 
-  // 大喜利のお題：「回答」のタブでは、お題への返信（回答）を座布団の多い順に並べる
-  const odai = !!rootEvent && isOdai(rootEvent);
-  const [tab, setTab] = useState<"thread" | "answers">("thread");
-  const answers = useMemo(
-    // 大喜利は知らない人の回答も並べる（お題はみんなに出すもの）。安全の設定で「出さない」ものだけ除く
-    () =>
-      odai && rootEvent
-        ? rows.filter((r) => r.event.id !== rootEvent.id && getEventReplyId(r.event) === rootEvent.id && shield(r.event)?.mode !== "hide")
-        : [],
-    [odai, rootEvent, rows, shield],
-  );
-  const zabuton = useZabuton(useMemo(() => answers.map((r) => r.event.id), [answers]));
-  const ranked = useMemo(
-    () =>
-      [...answers].sort(
-        (a, b) => (zabuton.counts.get(b.event.id) ?? 0) - (zabuton.counts.get(a.event.id) ?? 0) || (a.event.created_at ?? 0) - (b.event.created_at ?? 0),
-      ),
-    [answers, zabuton.counts],
-  );
-  const showAnswers = odai && tab === "answers";
 
   // 返信を開いたときは、その投稿の位置までスクロールする（1 回だけ）
   const focusIndex = visibleRows.findIndex((r) => r.event.id === focusId);
@@ -327,50 +303,8 @@ export default function ThreadScreen() {
           ) : undefined
         }
       >
-        {odai ? (
-          <FeedTabs
-            homeFeeds={false}
-            tabs={[
-              { id: "thread", label: t("スレッド"), icon: "reply" },
-              { id: "answers", label: t("回答（{n}）", { n: answers.length }), icon: "smile" },
-            ]}
-            current={tab}
-            onSelect={setTab}
-          />
-        ) : null}
         <View className="flex-1">
           <ListGuard>
-            {showAnswers ? (
-              <FlashList
-                key="answers"
-                maxItemsInRecyclePool={RECYCLE_POOL}
-                data={ranked}
-                keyExtractor={(r) => r.event.id}
-                ItemSeparatorComponent={DashedLine}
-                ListHeaderComponent={
-                  <View className="gap-[6px] border-b border-line px-[16px] pb-[10px] pt-[12px]">
-                    <View className="self-start rounded-[6px] bg-accent px-[8px] py-[2px]">
-                      <Txt tone="panel" className="text-[11.5px] font-bold">
-                        {t("お題")}
-                      </Txt>
-                    </View>
-                    <Txt round className="text-[17px] leading-[25px]" numberOfLines={4}>
-                      {rootEvent?.content}
-                    </Txt>
-                    <Txt tone="sub" className="text-[12px] leading-[18px]">
-                      {t("座布団の多い順。おもしろい回答に「座布団一枚！」を贈れます（1 人 1 枚）")}
-                    </Txt>
-                  </View>
-                }
-                renderItem={({ item, index }) => (
-                  <View>
-                    <NoteRow event={item.event} hideReplyContext />
-                    <ZabutonBar answer={item.event} count={zabuton.counts.get(item.event.id) ?? 0} mine={zabuton.mine.has(item.event.id)} rank={index + 1} />
-                  </View>
-                )}
-                ListEmptyComponent={<EmptyState title={t("まだ回答がありません")} body={t("お題に返信すると、それが回答になります")} />}
-              />
-            ) : (
             <RevealTopContext.Provider value={revealTop}>
             <ThreadPathContext.Provider value={onPath}>
             <FlashList
@@ -470,12 +404,11 @@ export default function ThreadScreen() {
             />
             </ThreadPathContext.Provider>
             </RevealTopContext.Provider>
-            )}
           </ListGuard>
           <RefreshSmoke refreshing={replies.refreshing} />
-          <ScrollTopButton visible={showTop && !showAnswers} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
+          <ScrollTopButton visible={showTop} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
         </View>
-        {focusId ? <ReplyBar targetId={showAnswers && rootEvent ? rootEvent.id : focusId} canSign={canSign} label={showAnswers ? t("お題に回答する") : undefined} /> : null}
+        {focusId ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
       </Window>
     </ScreenFrame>
   );
