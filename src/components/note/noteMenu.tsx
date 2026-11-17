@@ -36,6 +36,8 @@ import { bookmarkPrivacyItem } from "./bookmarkMenu";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
 import { t, tc } from "@/i18n";
+import { playFx } from "@/components/fx/fxBus";
+import { isPlayOn } from "@/lib/play/flags";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -68,6 +70,8 @@ const RETRY_TOAST_MS = 7000;
 
 /** ブックマークに入れたときの知らせ（しおりの絵と「見る」） */
 export function bookmarkedToast(text?: string) {
+  // 薪をくべる（遊び機能）：ブックマークできたら、下から小さな火が上がる
+  if (isPlayOn("bookmarkFire")) playFx({ kind: "fire", strength: 1, sound: "crackle" });
   toast(text ?? t("ブックマークしました"), "ok", { icon: "bookmark", action: { label: tc("view", "見る"), onPress: () => router.push("/saved") } });
 }
 

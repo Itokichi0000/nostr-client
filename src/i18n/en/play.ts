@@ -29,6 +29,33 @@ const play: Dict = {
   // ── 機能の説明（lib/play/features.ts の PLAY_FEATURES）
   "1 分ごとにブロック高を確かめます": "Checks the block height every minute",
 
+  // ── 便利な機能（フェーズ 1。機能の名前と説明）
+  "自分へのメモ": "Notes to self",
+  "DM の一覧のいちばん上に、自分だけが読めるメモの置き場を出します": "Adds a private place for notes at the top of your DM list",
+  "リマインダーを端末の通知でも": "Device notifications for reminders",
+  "「あとで知らせる」を、アプリを閉じていても端末の通知で知らせます": "“Remind me later” also notifies you on this device, even when the app is closed",
+  "聴いている曲": "Now playing",
+  "空の合図に、いま聴いている曲を出せます（ほかの人の曲も出ます）": "Share the song you're listening to as a status (and see other people's)",
+  "薪をくべる": "Feed the fire",
+  "ブックマークすると、焚き火に薪をくべる小さな火が上がります": "A small flame rises when you bookmark a post",
+
+  // ── 自分へのメモ・聴いている曲・リマインダー
+  "自分へのメモを開く": "Open notes to self",
+  "自分だけが読める、メモとリンクの置き場（暗号化）": "A private, encrypted place for your notes and links",
+  "聴いている曲：{title}": "Now playing: {title}",
+  "聴いている曲を上げました：{title}": "Now playing: {title}",
+  "🎧 聴いている曲（{n} 分で消えます）": "🎧 Now playing (clears after {n} min)",
+  "曲名 – アーティスト": "Song – Artist",
+  "聴いている曲の名前": "Song title",
+  "曲のリンク（https://…。なくてもよい）": "Link to the song (https://…, optional)",
+  "曲のリンク": "Song link",
+  "聴いている曲を上げる": "Share now playing",
+  "リンクは https:// で始まるものだけです": "Links must start with https://",
+  "曲を下ろす：{title}": "Clear song: {title}",
+  "曲を下ろしました": "Song cleared",
+  "リマインダー": "Reminder",
+  "あとで知らせる、と決めた投稿です": "A post you asked to be reminded about",
+
   // ── 描く（フェーズ D：落書き。機能の名前と説明）
   "絵で返信": "Reply with a drawing",
   "返信ボタンの長押しで、お絵かきを開いて返信します": "Long-press the reply button to open the sketch pad and reply",

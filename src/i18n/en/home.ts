@@ -369,7 +369,7 @@ const home: Dict = {
   "{text} を DM で送りました": "Sent {text} by DM",
   "DM で返事を送りました": "Reply sent by DM",
   "この Kemuri を消しますか？": "Delete this Kemuri?",
-  "対応しているリレーとクライアントから消えます": "It will be removed from relays and apps that support deletion",
+  "消す依頼を送ります。リレーによっては残ることがあります。": "A deletion request will be sent. Some relays may keep it.",
   "Kemuri を消しました": "Kemuri deleted",
   "ホームの Kemuri の列に出なくなります（フォローはそのまま）": "They won't appear in the Kemuri row on Home (you still follow them)",
   "Kemuri のミュートを解除しました": "Kemuri unmuted",

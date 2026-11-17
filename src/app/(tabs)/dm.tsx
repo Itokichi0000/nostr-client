@@ -11,6 +11,7 @@ import { NoRelayState } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { MarmotEntry } from "@/components/marmot/MarmotEntry";
+import { SelfMemoEntry } from "@/components/dm/SelfMemoEntry";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -469,6 +470,7 @@ export default function DmListScreen() {
           </Notice>
         ) : null}
         <MarmotEntry />
+        <SelfMemoEntry />
         {composing ? (
           <View className="gap-[6px] px-[16px] pb-[10px]">
             <TextField

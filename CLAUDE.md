@@ -2838,6 +2838,37 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - DM の入力欄：えんぴつのボタンを足して、道具が 4 つになった。小さな iPhone で入力欄が狭すぎないか
 - 「描くところも見せる」は初めオン。初めはオフのほうがよいか（消しゴムで消した線も見えるため）
 
+
+### 10-96. 便利機能（フェーズ 1 の前半）：自分へのメモ・聴いている曲・リマインダーの端末通知（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+依頼書のフェーズ 1（18 個）のうち 11 個は前からあった。残りを 1a（小さいもの）と 1b（ショート動画の画面・ブックマークのフォルダ）に分け、1a を作った。
+内容は HISTORY.md の「便利機能（フェーズ 1 の前半）」。ライブラリ・ネイティブの部品は足していない。
+
+- フラグ：`selfMemo`・`reminderNotify`（iPhone・Android だけ）・`musicStatus`・`bookmarkFire`（演出）。どれも初期オン
+- 自分へのメモ：`components/dm/SelfMemoEntry.tsx`（DM の一覧の上）、会話の名前は `useConversationName`（自分宛ての会話は「自分へのメモ」）
+- 聴いている曲：`nostr/status.ts` の `Music`・`useMusic`・`setMusic`（NIP-38 の d="music"、`MUSIC_MINUTES` 分の expiration、r タグ）、`statusSheet.tsx` の `MusicPicker`、プロフィールの札
+- リマインダーの端末通知：`lib/localNotify.ts`（iPhone・Android。expo-notifications の時刻の通知）・`localNotify.web.ts`（何もしない）。`nostr/reminders.ts` の `addReminder`・`removeReminder`・`forgetReminders` が頼む・取り消す
+- 画像のタブ：プロフィールのフィードに kind 20 を足した（`notReplyNorStory`・`MediaGrid`）
+- 薪をくべる：`noteMenu.tsx` の `bookmarkedToast` が `playFx({ kind: "fire" })`
+
+同じ不具合を作らないための決まり：
+
+- 端末の通知（ローカル通知）は `lib/localNotify.ts` の `scheduleLocalNotice`・`cancelLocalNotice` だけ。通知の許可は、本人が時刻を決めたときにはじめて聞く（開いただけで聞かない）。
+  頼んだ通知は、取り消し・ログアウト（`forgetReminders`）で消す。押したときに開く先は `data.url`（`push.ts` の `listenForTaps` が受け付ける形：`/thread/<id>` など）
+- NIP-38 の合図は d タグごとに別の置き場（general と music）。片方を書くとき、もう片方を書き換えない。他人の曲の名前は `cleanName` を通し、リンクは https だけ
+- プロフィールのフィードには kind 20 も届く。投稿の一覧・数えるところでは、Kemuri（`isStoryEvent`）を除く（`notReplyNorStory`）
+- 自分宛ての DM は、封筒を 1 つだけ送る（`deliver` は、宛先に自分がいれば控えを送らない）。この形を変えるときは、自動の確認「自分へのメモ」を通す
+- 演出を機能に付けるときは、済んだあと（リレーが受け取った・払えた）に `playFx` を呼び、機能ごとのフラグ（kind "fx"）で包む
+- 自動の確認：`npm run e2e -- --only=自分へのメモ`・`--only=聴いている曲`・`--only=プロフィールの画像のタブ`・`--only=薪をくべる`
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、「あとで知らせる」の時刻を決めると通知の許可を聞かれるか。アプリを閉じていても、その時刻に通知が出て、押すとその投稿が開くか（アプリを開いているあいだは、バナーを出さず「通知」に出る）
+- 自分へのメモが、ほかの端末・ほかのクライアント（Amethyst・0xchat）でも読めるか。Clave・ブラウザ拡張では、送るときに確認が 1 回出る
+- 聴いている曲が、ほかのクライアントで見えるか。15 分で消える長さでよいか
+- 薪をくべる火（ブックマークしたとき）が、うるさくないか
+- プロフィールの投稿の一覧に、写真の投稿（kind 20）が並ぶようになった。それでよいか
+
 ---
 
 ## 付録A 画面の見本（HTML）

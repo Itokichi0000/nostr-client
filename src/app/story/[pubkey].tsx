@@ -496,7 +496,7 @@ function StoryPerson({
   };
 
   const remove = () =>
-    Alert.alert(t("この Kemuri を消しますか？"), story.close ? undefined : t("対応しているリレーとクライアントから消えます"), [
+    Alert.alert(t("この Kemuri を消しますか？"), story.close ? undefined : t("消す依頼を送ります。リレーによっては残ることがあります。"), [
       { text: t("やめる"), style: "cancel" },
       {
         text: t("消す"),

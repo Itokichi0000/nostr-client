@@ -52,6 +52,11 @@ export const PLAY_FEATURES: PlayFeature[] = [
   // ── 演出（前からあるもの。値は prefs.ts にある）
   { id: "zapFireworks", label: "Zap で空に花火", desc: "金額が大きいほど大きく。朝・昼は紙吹雪", group: "fx", kind: "fx", defaultOn: true, pref: "zapFireworks" }, // i18n-ignore
   { id: "blockMeteors", label: "新しいブロックで流れ星", desc: "1 分ごとにブロック高を確かめます", group: "fx", kind: "fx", defaultOn: true, pref: "blockMeteors", net: "mempool.space" }, // i18n-ignore
+  // ── 便利な機能（フェーズ 1）
+  { id: "selfMemo", label: "自分へのメモ", desc: "DM の一覧のいちばん上に、自分だけが読めるメモの置き場を出します", group: "handy", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "reminderNotify", label: "リマインダーを端末の通知でも", desc: "「あとで知らせる」を、アプリを閉じていても端末の通知で知らせます", group: "handy", kind: "feature", defaultOn: true, platforms: ["ios", "android"] }, // i18n-ignore
+  { id: "musicStatus", label: "聴いている曲", desc: "空の合図に、いま聴いている曲を出せます（ほかの人の曲も出ます）", group: "handy", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
   // ── 描く（フェーズ D：落書き。お絵かきそのものは投稿画面の道具に前からある）
   { id: "drawReply", label: "絵で返信", desc: "返信ボタンの長押しで、お絵かきを開いて返信します", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "drawReplay", label: "描くところを再生", desc: "お絵かきに描いた順を入れて、▶ で描くところを見られます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
