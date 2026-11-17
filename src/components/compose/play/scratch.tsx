@@ -8,6 +8,8 @@ import { registerComposePlay } from "./registry";
 registerComposePlay<true>({
   id: "scratch",
   flag: "scratch",
+  // 本文を作り替える・包む札（合言葉・俳句・スクラッチ・手紙）は 1 つだけ選べる
+  group: "postBody",
   icon: "layers",
   label: "スクラッチにする", // i18n-ignore
   short: "スクラッチ", // i18n-ignore

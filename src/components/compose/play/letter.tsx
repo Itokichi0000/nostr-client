@@ -11,6 +11,7 @@ const addressed = (ctx: ComposePlayCtx) => ctx.isReply || looksAddressed(ctx.tex
 registerComposePlay<true>({
   id: "letter",
   flag: "letter",
+  group: "postBody",
   icon: "envelope",
   label: "手紙にする", // i18n-ignore
   short: "手紙", // i18n-ignore

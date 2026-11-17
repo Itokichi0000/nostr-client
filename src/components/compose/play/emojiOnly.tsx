@@ -12,6 +12,8 @@ import { registerComposePlay } from "./registry";
 registerComposePlay<true>({
   id: "emojiOnly",
   flag: "emojiOnly",
+  // 打てる文字をしぼる札（絵文字だけ・21 文字）は 1 つだけ選べる
+  group: "textRule",
   icon: "smile",
   label: "絵文字だけにする", // i18n-ignore
   short: "絵文字だけ", // i18n-ignore

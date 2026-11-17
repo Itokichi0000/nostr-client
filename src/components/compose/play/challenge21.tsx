@@ -51,6 +51,7 @@ const off = (n: number) => t("21 文字ちょうどのときだけ送れます�
 registerComposePlay<true>({
   id: "challenge21",
   flag: "challenge21",
+  group: "textRule",
   icon: "target",
   label: "21 文字チャレンジに挑む", // i18n-ignore
   short: "21 文字", // i18n-ignore
