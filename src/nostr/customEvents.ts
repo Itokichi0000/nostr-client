@@ -37,6 +37,19 @@ export const CUSTOM_TAGS = {
   storyFromText: "noroshi-from-text",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
   doodleRef: DOODLE_REF_TAG,
+  // ── 投稿の遊び（kind 1 などに付ける。読み書きは lib/play/postPlay.ts・fortune.ts。docs/custom-events.md）
+  /** スクラッチ投稿：こすると読める（content-warning と一緒に付ける） */
+  scratch: "noroshi-scratch",
+  /** 手紙モード：封筒の形で出す（公開の投稿。宛先は p タグ） */
+  letter: "noroshi-letter",
+  /** サイコロ投稿：値は d6・d20・d100。目は投稿の id から決める */
+  dice: "noroshi-dice",
+  /** おみくじ投稿：結果は投稿の id から決める */
+  omikuji: "noroshi-omikuji",
+  /** 効果音付き投稿：値は音の名前（coin・puff・crackle・pop） */
+  sound: "noroshi-sound",
+  /** 21 文字チャレンジ：ちょうど 21 文字の投稿 */
+  challenge21: "noroshi-challenge21",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",
