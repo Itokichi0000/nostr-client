@@ -145,6 +145,8 @@ function Shell() {
             <Stack.Screen name="stream/[naddr]" />
             {/* 落書き：描く過程の再生（components/draw） */}
             <Stack.Screen name="draw-replay" />
+            {/* ショート動画（遊び機能）：黒い地の全画面 */}
+            <Stack.Screen name="shorts" options={{ contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}

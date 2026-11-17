@@ -41,6 +41,8 @@ import { onSignerAuthUrl } from "./nip46";
 import { startMuteSync } from "./muteSync";
 import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
+import { startBookmarkFolders, stopBookmarkFolders } from "./bookmarkFolders";
+import { usePlay } from "@/lib/play/flags";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
 import { setMyFollows } from "./myFollows";
 import { t } from "@/i18n";
@@ -205,6 +207,14 @@ export function Services() {
     startPeopleLists(me);
     return () => stopPeopleLists();
   }, [me]);
+
+  // ブックマークのフォルダ（NIP-51 kind 30003。遊び機能がオンのときだけ聞く）
+  const foldersOn = usePlay("bookmarkFolders");
+  useEffect(() => {
+    if (!me || !foldersOn) return;
+    startBookmarkFolders(me);
+    return () => stopBookmarkFolders();
+  }, [me, foldersOn]);
 
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {

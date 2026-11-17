@@ -33,6 +33,7 @@ import { eventToolsItem } from "./eventTools";
 import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 // Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
+import { folderItem } from "./folderMenu";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
 import { t, tc } from "@/i18n";
@@ -299,6 +300,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
   if (me) items.push(remindItem(event), threadMuteItem(event));
   // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
   if (ndk.signer) items.push(bookmarkPrivacyItem(event));
+  // ブックマークのフォルダ（遊び機能がオンのとき）
+  if (ndk.signer && isPlayOn("bookmarkFolders")) items.push(folderItem(event));
   if (event.pubkey !== me) items.push({ label: t("{name} のプロフィール", { name: authorName }), icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // その投稿の人をフォローする・外す、リストに追加（プロフィールを開かなくても）
   if (ndk.signer && me && event.pubkey !== me) items.push(...authorMenuItems(event.pubkey, authorName));

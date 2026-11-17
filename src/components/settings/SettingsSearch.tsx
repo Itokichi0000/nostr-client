@@ -29,7 +29,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
   display: ["表示", "＋ の長押しで送るもの", "いつものリアクション", "リンクのプレビュー", "足あとを残す", "Kemuri を見たことを知らせる", "フォローの TL に返信も出す", "返信を隠す", "画像を押すまで読まない", "動画を押すまで読まない", "通信を減らす", "ギガ"], // i18n-ignore
   posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
   effects: ["効果音", "音", "触覚", "振動", "バイブ", "Zap で空に花火", "新しいブロックで流れ星"], // i18n-ignore
-  play: ["遊び機能", "機能フラグ", "演出を出す", "演出オフ", "演出をためす", "煙", "火", "紙吹雪", "絵文字の雨", "コイン", "この端末の記録", "連続投稿", "Zap で空に花火", "新しいブロックで流れ星", "絵で返信", "描くところを再生", "手描きスタンプ", "手書きの DM", "お絵かき", "落書き", "自分へのメモ", "リマインダーを端末の通知でも", "聴いている曲", "薪をくべる"], // i18n-ignore
+  play: ["遊び機能", "機能フラグ", "演出を出す", "演出オフ", "演出をためす", "煙", "火", "紙吹雪", "絵文字の雨", "コイン", "この端末の記録", "連続投稿", "Zap で空に花火", "新しいブロックで流れ星", "絵で返信", "描くところを再生", "手描きスタンプ", "手書きの DM", "お絵かき", "落書き", "自分へのメモ", "リマインダーを端末の通知でも", "聴いている曲", "薪をくべる", "ショート動画", "ブックマークのフォルダ", "フォルダ"], // i18n-ignore
   character: ["のろしくんを出す", "アプリの口調", "関西弁", "武士", "ギャル", "ゆるキャラ"], // i18n-ignore
   account: ["ログアウト", "ログインのしかた", "アカウントを追加", "アカウントの切り替え", "秘密鍵を控える", "nsec", "Face ID", "指紋", "アプリを開いたときに 1 回だけ", "アカウントを消す"], // i18n-ignore
   wallet: ["NWC", "ウォレットをつなぐ", "既定の金額", "Zap の金額の並び", "Zap の金額", "ワンタップ Zap", "残高", "最近の出入り", "接続を解除"], // i18n-ignore
@@ -56,7 +56,7 @@ export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
   display: ["display", "timeline", "quick reaction", "long-press reaction", "link preview", "footprints", "story views", "replies in timeline", "hide replies", "load images on tap", "load videos on tap", "data saver", "reduce data"],
   posting: ["posting", "undo send", "wait 5 seconds", "edit", "edit mode", "delete and repost", "drafts", "sync drafts", "client tag", "app name", "via Noroshi"],
   effects: ["sound", "sound effects", "haptics", "vibration", "fireworks", "shooting star", "new block"],
-  play: ["fun features", "play", "feature flags", "effects", "turn off effects", "try effects", "smoke", "fire", "confetti", "emoji rain", "coins", "local stats", "streak", "fireworks", "shooting star", "drawing", "sketch", "reply with a drawing", "drawing replay", "hand-drawn stickers", "handwritten DM", "notes to self", "reminder notifications", "now playing", "music", "feed the fire"],
+  play: ["fun features", "play", "feature flags", "effects", "turn off effects", "try effects", "smoke", "fire", "confetti", "emoji rain", "coins", "local stats", "streak", "fireworks", "shooting star", "drawing", "sketch", "reply with a drawing", "drawing replay", "hand-drawn stickers", "handwritten DM", "notes to self", "reminder notifications", "now playing", "music", "feed the fire", "short videos", "shorts", "bookmark folders", "folders"],
   character: ["Noroshi-kun", "mascot", "app tone", "Kansai", "samurai", "gyaru"],
   account: ["account", "log out", "logout", "sign out", "login method", "add account", "switch account", "private key", "back up key", "export key", "nsec", "Face ID", "fingerprint", "delete account"],
   wallet: ["wallet", "NWC", "connect wallet", "default amount", "zap amounts", "one-tap zap", "balance", "transactions", "disconnect"],

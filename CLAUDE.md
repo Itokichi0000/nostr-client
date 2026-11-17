@@ -2869,6 +2869,35 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 薪をくべる火（ブックマークしたとき）が、うるさくないか
 - プロフィールの投稿の一覧に、写真の投稿（kind 20）が並ぶようになった。それでよいか
 
+
+### 10-97. 便利機能（フェーズ 1 の後半）：ショート動画の画面・ブックマークのフォルダ（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+フェーズ 1 の残り（1b）。どちらも遊び機能で**初期オフ**（`shorts`・`bookmarkFolders`）。内容は HISTORY.md の「便利機能（フェーズ 1 の後半）」。
+ライブラリ・ネイティブの部品は足していない。フェーズ 1 でまだなのは、iPhone の端末内翻訳だけ（ネイティブの部品をまとめて足す回で）。
+
+- ショート動画：`app/shorts.tsx`（縦にめくる FlatList。`pagingEnabled`）・`components/media/ShortVideo.tsx`（見えている 1 本だけが置く再生の部品。expo-video）。
+  データは動画のフィードと同じ（`useNoteFeed` の `VIDEO_KINDS`）から、縦の短い動画（`parseVideo` の `short`）だけ。入り口はメニュー（`menuItems.ts` の `play: "shorts"`）
+- ブックマークのフォルダ：`nostr/bookmarkFolders.ts`（NIP-51 kind 30003。作りは `peopleLists.ts` と同じ）・`bookmarkFolderTags.ts`（タグの読み書き。ユニットテストつき）・
+  `components/note/folderMenu.tsx`（投稿の「⋯」→「そのほか…」→「フォルダに入れる…」）・`app/saved.tsx` の `FolderTabs`。d タグは `noroshi-folder-<乱数>`（`CUSTOM_D.bookmarkFolderPrefix`）
+
+同じ不具合を作らないための決まり：
+
+- **遊び機能の画面をメニューに出すときは、`MenuItem` の `play` に機能の id を書く**（オンのときだけ出る。`usePlayCheck`）。初期オフの機能の入り口を、いつも出るところに足さない
+- オフの機能の画面をリンクで開かれたら、読み込まずに「オフになっています」と出す（`app/shorts.tsx`）。オフのあいだは購読もしない（フォルダは `Services.tsx` が、オンのときだけ `startBookmarkFolders`）
+- ショート動画の画面で再生の部品（`ShortVideo`）を置くのは、見えている 1 本だけ（ほかは表紙の絵）。画面を離れたら止める（`useFocusEffect`）。行（NoteRow）を通らずに人の名前と一緒に出すので、
+  `useVerifiedOnly`・`useMuteFilter`・`useDeleted`・`mediaFeedFilter` を通す。反応の数は見えている動画と前後の分だけ（`statsByView`）
+- FlatList の `onViewableItemsChanged` は、同じ関数のまま渡す（`useState(() => fn)`。`useRef(…).current` は Lint で止まる）
+- ブックマークのフォルダは、**公開のリスト**（NIP-51 のセットの公開の e タグ）。作るところに「だれでも見られる」と書く。非公開にするなら `privateTags.ts`（NIP-44 で自分宛てに暗号化）を使う。
+  フォルダに入れても、ふだんのブックマーク（kind 10003）は書き換えない（別のイベント）。ブックマークの画面の「すべて」は、両方を合わせて出す
+- 自分の置き換え型の一覧を書き換えるときは、手元のいちばん新しい本物（`verified()` を通したもの）を土台にして、知らないタグ・並びを残す（`withFolderItem`）。同じ一覧の書き換えは 1 つずつ（`inQueue`）
+- 自動の確認：`npm run e2e -- --only=ショート動画`・`--only=ブックマークのフォルダ`。遊び機能をオンにして開き直すのは `turnOnPlay(page, { id: true })`
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、ショート動画が縦にめくれるか・めくったら前の動画の音が止まるか・画面を離れたら止まるか（確かめたのは Web 版だけ）。音が出るか（マナーモードでは、iPhone の動画の部品の決まりに従う）
+- 公開リレーで、フォローの人の縦の短い動画（kind 22・34236）がどのくらい見つかるか。少なければ、フォローの外（世界のリレー）からも読む切り替えを足す
+- ブックマークのフォルダが、ほかのクライアント（Amethyst・Coracle など）でブックマークのセットとして見えるか。フォルダが公開のリストであることがわかりやすいか（非公開のフォルダがほしいか）
+
 ---
 
 ## 付録A 画面の見本（HTML）

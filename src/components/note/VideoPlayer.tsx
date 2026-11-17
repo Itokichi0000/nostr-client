@@ -22,6 +22,9 @@ function loadVideo(): VideoModule | null {
 }
 const Video = loadVideo();
 
+/** expo-video の部品（入っていないビルドでは null）。ショート動画の画面（components/media/ShortVideo.tsx）も使う */
+export const videoModule = (): VideoModule | null => Video;
+
 function NativeVideo({ url, mod, onError, onTimecode, aspect = 16 / 9 }: { url: string; mod: VideoModule; onError: () => void; onTimecode?: (time: number) => void; aspect?: number }) {
   const player = mod.useVideoPlayer(url, (p) => {
     p.loop = false;

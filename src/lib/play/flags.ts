@@ -7,6 +7,7 @@
 //
 // 端末ごとの設定（アカウントごとではない。テーマなどと同じ）。prefs とは別の置き場（noroshi.play.v1）に置く
 // （機能が増えても prefs を大きくしない）。前からある演出（Zap の花火・流れ星）の値は prefs にあるので、そちらを読み書きする
+import { useCallback } from "react";
 import { Platform } from "react-native";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -64,6 +65,16 @@ export function usePlay(id: string): boolean {
   const fxOff = usePlayFlags((s) => s.fxOff);
   const legacy = usePrefs((s) => (f?.pref ? s[f.pref] : undefined));
   return resolvePlay(f, f?.pref ? legacy : stored, fxOff, Platform.OS);
+}
+
+/**
+ * 機能がオンかを答える関数（いくつもの機能を、一覧の中で確かめるとき。メニューなど）。
+ * 前からある設定に値がある機能（pref）には使わない（usePlay を使う）
+ */
+export function usePlayCheck(): (id: string) => boolean {
+  const on = usePlayFlags((s) => s.on);
+  const fxOff = usePlayFlags((s) => s.fxOff);
+  return useCallback((id: string) => resolvePlay(playFeature(id), on[id], fxOff, Platform.OS), [on, fxOff]);
 }
 
 /** 機能がオンか（部品の外から） */

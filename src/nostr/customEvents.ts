@@ -60,6 +60,8 @@ export const CUSTOM_D = {
   closeFriends: "noroshi-close-friends",
   /** 自分で作った人のリスト（NIP-51 kind 30000）。うしろに乱数が付く */
   peopleListPrefix: "noroshi-list-",
+  /** 自分で作ったブックマークのフォルダ（NIP-51 kind 30003）。うしろに乱数が付く */
+  bookmarkFolderPrefix: "noroshi-folder-",
 } as const;
 
 /** プロフィール（kind 0）の中身に足す項目（知らないクライアントは読み飛ばす） */
