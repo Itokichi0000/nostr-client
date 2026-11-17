@@ -1,5 +1,6 @@
 // 落書きのキャンバス（全画面）。指・マウスで線を描く：色 8 つ・太さ 3 つ・消しゴム・ひとつ戻す／やり直す・全部消す・紙の色。
-// 使う場面（target）：新しい投稿の落書き／落書きで返信（元の投稿の画像かカードを下に敷く）／手描きスタンプ（正方形・透明）／手書き DM。
+// 使う場面（target）：新しい投稿の落書き／落書きで返信（元の投稿の画像かカードを下に敷く）／手描きスタンプ（正方形・透明）／手書き DM／
+// 手描きアイコン（正方形・紙の色つき）／署名（横長・透明）。
 // 描き終えたら PNG にして呼んだ側に渡す（置き場所に上げる・送るのは呼んだ側の道筋）。線のデータは、絵に結びつけて覚える
 // （doodleRegistry.ts。投稿のときに描き順のイベントにする）。描きかけは端末に残し、誤って閉じても次に開くと続きから描ける（doodleDraft.ts）。
 // 描いているあいだは React に毎回描き直させない：いま描いている線の点は LiveInk に貯め、1 フレームに 1 回だけ、
@@ -23,7 +24,7 @@ import { clearDoodleDraft, loadDoodleDraft, saveDoodleDraft } from "./doodleDraf
 import { attachDoodle } from "./doodleRegistry";
 import { exportDrawing } from "./exportDrawing";
 import { BaseImageLayer, CardLayer, InkLayers } from "./InkLayers";
-import { EXPORT_PX, INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPERS, sheetFor, SQUARE, STAMP_PX, STAMP_WIDTHS, WIDTHS, type PaperId, type Sheet, type Stroke } from "./ink";
+import { AVATAR_PX, EXPORT_PX, INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPERS, sheetFor, SIGN_PX, SIGN_SHEET, SQUARE, STAMP_PX, STAMP_WIDTHS, WIDTHS, type PaperId, type Sheet, type Stroke } from "./ink";
 import { loadBaseImage, releaseBaseImage, type LoadedImage } from "./loadBase";
 import { layoutCard, type CardBase, type CardItem } from "./noteCard";
 import { t } from "@/i18n";
@@ -160,7 +161,7 @@ function Checker({ width, height }: { width: number; height: number }) {
 export type ReplySource = { id: string; card: CardBase; images: { url: string; x?: string }[] };
 
 /** どの場面の落書きか */
-export type DrawTarget = { kind: "post" } | { kind: "reply"; source: ReplySource } | { kind: "stamp" } | { kind: "dm"; conv: string };
+export type DrawTarget = { kind: "post" } | { kind: "reply"; source: ReplySource } | { kind: "stamp" } | { kind: "dm"; conv: string } | { kind: "avatar" } | { kind: "signature" };
 
 type Props = {
   visible: boolean;
@@ -212,6 +213,9 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
   useOverlayOpen(true);
   const slot = slotOf(target);
   const stamp = target.kind === "stamp";
+  // 署名：横長の透明な紙（スタンプと同じく、消しゴムは前の線を本当に消す）
+  const sign = target.kind === "signature";
+  const blank = sign ? SIGN_SHEET : SQUARE;
   const source = target.kind === "reply" ? target.source : null;
   // 端末に残した描きかけ（開いたときに 1 回だけ読む）
   const [saved] = useState(() => loadDoodleDraft(owner, slot));
@@ -227,7 +231,7 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
     if (!saved) return [];
     // 画像を敷く描きかけは、画像を取り込んで紙の大きさが決まってから戻す（下の effect）
     if (source) return saved.base?.t === "card" && sameSheet(underCard(saved.base).sheet, saved) ? saved.strokes : [];
-    return sameSheet(SQUARE, saved) ? saved.strokes : [];
+    return sameSheet(blank, saved) ? saved.strokes : [];
   });
   const [redo, setRedo] = useState<Stroke[]>([]);
   const [restored, setRestored] = useState(() => strokes.length > 0);
@@ -243,9 +247,9 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
   const [live] = useState(() => new LiveInk());
 
   const under = scene.stage === "draw" ? scene.under : null;
-  const sheet = under?.sheet ?? SQUARE;
-  // 透明な紙（下に画像・カードを敷く、スタンプ）：消しゴムは前の線を本当に消す
-  const transparent = stamp || !!source;
+  const sheet = under?.sheet ?? blank;
+  // 透明な紙（下に画像・カードを敷く、スタンプ、署名）：消しゴムは前の線を本当に消す
+  const transparent = stamp || sign || !!source;
   const paper = transparent ? null : (PAPERS.find((p) => p.id === paperId)?.color ?? PAPERS[0].color);
 
   // 画像を取り込む。読めなければ（ほかのサイトの画像を読ませないサーバー・時間切れ）、投稿のカードに描く
@@ -443,7 +447,7 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
     setBusy(true);
     setError(null);
     try {
-      const media = await exportDrawing(svgRef.current, { strokes, paper, sheet, long: stamp ? STAMP_PX : EXPORT_PX, image: under?.image, card: under?.card });
+      const media = await exportDrawing(svgRef.current, { strokes, paper, sheet, long: stamp ? STAMP_PX : sign ? SIGN_PX : target.kind === "avatar" ? AVATAR_PX : EXPORT_PX, image: under?.image, card: under?.card });
       // 線のデータを絵に結びつける（投稿のときに、描き順のイベントにする）。スタンプ・DM では使わない
       if (target.kind === "post" || target.kind === "reply") attachDoodle(media, doc);
       finished.current = true;
@@ -457,8 +461,18 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
     }
   };
 
-  const title = target.kind === "reply" ? t("落書きで返信") : stamp ? t("スタンプを描く") : target.kind === "dm" ? t("手書きメモ") : t("落書き");
-  const doneLabel = busy ? t("書き出しています…") : stamp ? t("スタンプにする") : target.kind === "dm" ? t("このメモを使う") : t("この絵を添付する");
+  const title = target.kind === "reply" ? t("落書きで返信") : stamp ? t("スタンプを描く") : target.kind === "dm" ? t("手書きメモ") : target.kind === "avatar" ? t("アイコンを描く") : sign ? t("署名を描く") : t("落書き");
+  const doneLabel = busy
+    ? t("書き出しています…")
+    : stamp
+      ? t("スタンプにする")
+      : target.kind === "dm"
+        ? t("このメモを使う")
+        : target.kind === "avatar"
+          ? t("アイコンにする")
+          : sign
+            ? t("署名にする")
+            : t("この絵を添付する");
   const canRepick = !!source && source.images.length > 0;
 
   return (
@@ -509,7 +523,7 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
               className="overflow-hidden rounded-[16px] border border-line"
               style={[{ width: dispW, height: dispH, boxShadow: "0 4px 18px rgba(60,30,90,0.10)" }, Platform.OS === "web" ? ({ cursor: "crosshair" } as object) : null]}
             >
-              {stamp ? <Checker width={dispW} height={dispH} /> : null}
+              {stamp || sign ? <Checker width={dispW} height={dispH} /> : null}
               {/* View で包む：Web 版では、位置を決めた市松模様（absolute）が、包んでいない svg の上に描かれて線が隠れる */}
               <View style={{ width: dispW, height: dispH }}>
                 <Svg ref={svgRef} width={dispW} height={dispH} viewBox={`0 0 ${sheet.w} ${sheet.h}`}>
@@ -648,9 +662,9 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
                   );
                 })}
               </>
-            ) : stamp ? (
+            ) : stamp || sign ? (
               <Txt tone="sub" className="text-center text-[12px] leading-[17px]">
-                {t("背景は透明になります。太い線で大きく描くと、小さくしても見やすいです")}
+                {sign ? t("背景は透明になります。投稿の最後に、小さな絵として付きます") : t("背景は透明になります。太い線で大きく描くと、小さくしても見やすいです")}
               </Txt>
             ) : canRepick ? (
               <Button size="sm" icon="image" label={t("下の絵を選び直す")} onPress={repick} />

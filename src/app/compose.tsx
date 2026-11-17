@@ -90,6 +90,7 @@ import { canEditAsModification, publishEdit } from "@/nostr/edits";
 import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
 // 落書き（docs/doodle.md）・写真として出す（NIP-68）
 import { DrawPad, type DrawTarget } from "@/components/draw/DrawPad";
+import { DrawPlayTools } from "@/components/compose/DrawPlayTools";
 import { doodleForSha } from "@/components/draw/doodleRegistry";
 import { cardBase } from "@/components/draw/noteCard";
 import { parseContent, readableRefs } from "@/lib/content";
@@ -1267,6 +1268,7 @@ export default function ComposeScreen() {
                 <ToolButton icon="image-plus" label={t("画像・動画を添付")} active={uploading > 0} onPress={() => void attach()} />
                 <ToolButton icon="at" label={t("メンションを入れる")} onPress={insertAt} />
                 <ToolButton icon="pencil" label={t("落書き")} active={drawing} onPress={() => setDrawing(true)} />
+                <DrawPlayTools att={att} owner={authorPubkey} Tool={ToolButton} />
                 <View className="flex-1" />
                 {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
                 {chars > 0 ? <CharRing chars={chars} parts={threadCount} /> : null}

@@ -37,6 +37,8 @@ import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 import { forgetLocalStats } from "@/lib/localStats";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
+import { forgetPixelDraft } from "@/components/draw/pixel/pixelDraft";
+import { forgetSignature } from "@/lib/signature";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -57,6 +59,9 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）
   forgetLocalStats(pubkey);
   forgetDoodleDrafts(pubkey);
+  // 描きかけのドット絵と、置いた署名の絵の URL（遊び機能 pixelArt・signature）
+  forgetPixelDraft(pubkey);
+  forgetSignature(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

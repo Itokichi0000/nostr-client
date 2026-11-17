@@ -24,6 +24,8 @@ export type PickedMedia = {
   size?: number;
   /** Web 版で選んだファイルそのもの（base64 にせずに読む） */
   file?: Blob;
+  /** はじめの説明（alt）。アプリの中で作った絵（ドット絵など）が付ける。本人が書き直せる */
+  alt?: string;
 };
 export type UploadedMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
 

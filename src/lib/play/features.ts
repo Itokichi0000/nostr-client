@@ -59,6 +59,12 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "shorts", label: "ショート動画", desc: "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFolders", label: "ブックマークのフォルダ", desc: "ブックマークをフォルダに分けて取っておけます（フォルダの中身は公開のリストです）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
+  // ── 描く（ドット絵・手描きアイコン・署名・写真フレーム・投稿カード。docs/notes/draw2.md）
+  { id: "pixelArt", label: "ドット絵", desc: "投稿画面で、16×16・32×32 のマス目にドット絵を描いて添付できます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "drawAvatar", label: "手描きアイコン", desc: "プロフィールの編集で、アイコンを描いて作れます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "signature", label: "署名", desc: "投稿の最後に、自分で描いた小さな絵を付けます（ほかのクライアントでは、毎回画像が 1 枚付いて見えます）", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "photoFrame", label: "写真フレームとステッカー", desc: "投稿画面で、写真に枠とステッカーを重ねて 1 枚の画像にできます", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "noteCard", label: "投稿を画像にして共有", desc: "投稿の「共有・コピー」から、投稿を 1 枚の画像（カード）にして保存・共有できます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
