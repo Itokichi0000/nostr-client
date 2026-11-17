@@ -38,6 +38,7 @@ import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 import { forgetLocalStats } from "@/lib/localStats";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
 import { forgetChallenge21 } from "@/lib/play/challenge21Store";
+import { forgetJanken } from "@/lib/play/jankenStore";
 import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
 import { forgetPixelDraft } from "@/components/draw/pixel/pixelDraft";
 import { forgetSignature } from "@/lib/signature";
@@ -64,6 +65,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 投稿の遊び：21 文字チャレンジの達成の数と、めくったスクラッチ・開けた手紙（lib/play/challenge21Store.ts・postPlayMemory.ts）
   forgetChallenge21(pubkey);
   forgetPostPlayMemory();
+  // じゃんけんで出した手と乱数（遊び機能 janken。lib/play/jankenStore.ts）
+  forgetJanken(pubkey);
   // 描きかけのドット絵と、置いた署名の絵の URL（遊び機能 pixelArt・signature）
   forgetPixelDraft(pubkey);
   forgetSignature(pubkey);

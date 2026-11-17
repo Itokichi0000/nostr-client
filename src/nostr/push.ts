@@ -153,7 +153,7 @@ export function listenForTaps(): () => void {
     if (id && kv.getItem(LAST_TAP_KEY) === id) return;
     if (id) kv.setItem(LAST_TAP_KEY, id);
     const url = response.notification.request.content.data?.url;
-    if (typeof url === "string" && /^\/(thread\/[0-9a-f]{64}|dm(\/[0-9a-f]{64})?|alerts)$/.test(url)) router.push(url as never);
+    if (typeof url === "string" && /^\/(thread\/[0-9a-f]{64}|dm(\/[0-9a-f]{64})?|alerts|bigbang)$/.test(url)) router.push(url as never);
   };
   Notifications.getLastNotificationResponseAsync().then(open).catch(() => {});
   const sub = Notifications.addNotificationResponseReceivedListener(open);

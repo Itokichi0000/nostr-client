@@ -23,17 +23,18 @@ async function allowed(ask: boolean): Promise<boolean> {
 }
 
 /**
- * key（同じ key は置き換える）の通知を、at（UNIX 秒）に鳴らすよう頼む。eventId：押したら開く投稿。
+ * key（同じ key は置き換える）の通知を、at（UNIX 秒）に鳴らすよう頼む。eventId：押したら開く投稿。route：押したら開く画面（eventId より先）。
  * 頼めたら true（許可がない・時刻が過ぎている・端末が断った、は false。投げない）
  */
-export async function scheduleLocalNotice(key: string, at: number, title: string, body: string, eventId?: string): Promise<boolean> {
+export async function scheduleLocalNotice(key: string, at: number, title: string, body: string, eventId?: string, route?: string): Promise<boolean> {
   try {
     if (!(at * 1000 > Date.now() + 5000)) return false;
     if (!(await allowed(true))) return false;
     await Notifications.cancelScheduledNotificationAsync(key).catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: key,
-      content: { title, body: body.slice(0, 200), data: eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : {} },
+      // route：投稿でない画面を開く（一斉投稿の /bigbang など。push.ts の listenForTaps が受け付ける形だけ）
+      content: { title, body: body.slice(0, 200), data: route && /^\/[a-z-]{1,30}$/.test(route) ? { url: route } : eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : {} },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at * 1000), channelId: "default" },
     });
     return true;

@@ -9,3 +9,4 @@ import "./drunkGuard";
 import "./typeSound";
 import "./post1";
 import "./signature";
+import "./live8";

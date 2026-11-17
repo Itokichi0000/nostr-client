@@ -96,6 +96,15 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "modeTerminal", label: "ターミナルモード", desc: "流れる行と、post・like・open のコマンドで読み書きします（Zap はできません）", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   { id: "modeRPG", label: "RPG モード", desc: "メッセージウィンドウで 1 件ずつ読みます。押すと次へ", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   { id: "modeNewspaper", label: "朝刊モード", desc: "きのう（日本時間）の投稿を紙面に。反応のいちばん多い投稿が一面です", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  // ── みんなで遊ぶ（live8。components/live・lib/play/liveMath.ts・janken.ts。「いまいる」がわかるものは初期オフ）
+  { id: "campfireRoom", label: "焚き火部屋", desc: "同じ部屋にいる人の顔を焚き火のまわりに並べます（入っているあいだ「いる」を公開の一時イベントで出します。だれでも読めます）", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "kanpai", label: "乾杯ボタン", desc: "焚き火部屋に乾杯のボタンを出します。同じ 10 秒のあいだに押した人どうしで乾杯（押したことは公開の一時イベントです）", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "drawShiritori", label: "絵しりとり", desc: "落書きの返信のつながりを、1 本の絵の列として読めます（投稿の「⋯」→「そのほか…」）", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "relayNovel", label: "リレー小説・連歌", desc: "返信のつながりのいちばん長い 1 本を、本のように続けて読めます（投稿の「⋯」→「そのほか…」）", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "janken", label: "じゃんけん", desc: "投稿画面でじゃんけんを出せます。手はハッシュにして隠し、相手が返信で手を出したあとに明かします", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "midnightTL", label: "深夜タイムライン", desc: "0〜4 時（端末の時刻）だけ開くフィードをホームに出します。そこで書く投稿は朝 5 時に消えるようにできます", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "bigBang", label: "一斉投稿モード", desc: "日付から決まる 1 日 1 回の時刻に、みんなで一斉に投稿します（iPhone・Android は端末の通知で知らせます）", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "checkin", label: "会場チェックイン", desc: "主催者は会場の QR を出し、参加者は QR から主催者に DM でチェックインを知らせます。バッジは主催者が確かめてから贈ります", group: "live", kind: "feature", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

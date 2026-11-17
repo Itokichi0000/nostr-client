@@ -312,6 +312,9 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
     { label: t("会話マップで見る"), icon: "map", onPress: () => router.push(`/map/${event.id}`) },
     { label: t("のろしの広がりを見る"), icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
   ];
+  // 返信のつながりを 1 本にして読む（遊び機能 relayNovel・drawShiritori。app/novel・app/shiritori）
+  if (isPlayOn("relayNovel")) items.push({ label: t("本のように読む"), icon: "article", onPress: () => router.push(`/novel/${event.id}`) });
+  if (isPlayOn("drawShiritori")) items.push({ label: t("絵しりとりで読む"), icon: "pencil", onPress: () => router.push(`/shiritori/${event.id}`) });
   // 落書きで返信（返信ボタンの長押しと同じ）
   if (ndk.signer) items.unshift({ label: t("落書きで返信"), icon: "pencil", onPress: () => doodleReply(event) });
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
