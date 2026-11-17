@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { priceWeather, type Anchor } from "../../src/lib/chainMath";
-import { blockLinesFor, blockStampCode, btcText, dayChangePct, daysUntil, halvingProgress, lineKey, mergeLines, pctText, readBlockStamp, readLineKey, recentRun, sameLines } from "../../src/lib/sceneMath";
+import { blockLinesFor, blockStampCode, btcText, dayChangePct, daysUntil, halvingProgress, lineKey, mergeLines, pctText, readBlockStamp, readLineKey, recentRun, sameLines, MAX_GUESS_SEC } from "../../src/lib/sceneMath";
 
 const T0 = 1_794_900_000;
 /** 高さ 969,830 から 10 分ごとに n 個（続いたブロック） */
@@ -57,6 +57,12 @@ test("ブロック高の札：対応表の中はその高さ、表の外は推�
   assert.equal(blockStampCode(1_000_000_000, anchors, now), -1);
   assert.equal(blockStampCode(now + 86400, anchors, now), -1);
   assert.equal(readBlockStamp(-1), null);
+  // 表のはしから 7 日までは推しはかる（約）、それより離れたら -1（大きくずれた高さを出さない）
+  assert.equal(readBlockStamp(blockStampCode(T0 - MAX_GUESS_SEC, anchors, now))?.approx, true);
+  assert.equal(blockStampCode(T0 - MAX_GUESS_SEC - 1, anchors, now), -1);
+  // 端末に覚えた古い表しかないとき：最近の投稿は -1
+  const later = T0 + 5 * 600 + MAX_GUESS_SEC + 60;
+  assert.equal(blockStampCode(later, anchors, later + 60), -1);
 });
 
 test("最近の続いたブロック：いちばん新しいものから、高さが続いている分だけ（抜けの先・重なりは入れない）", () => {

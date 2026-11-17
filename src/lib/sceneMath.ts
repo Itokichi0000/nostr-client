@@ -7,6 +7,11 @@ import { HALVING_INTERVAL, heightAtTime, priceChangePct, TARGET_BLOCK_SEC, type 
 const GENESIS_SEC = 1_231_006_505;
 /** 先の時刻の投稿（時計のずれ・いたずら）は、ここまでだけブロック高にする */
 const FUTURE_SLACK_SEC = TARGET_BLOCK_SEC;
+/**
+ * 対応表の外は、表のはしからここまでだけ推しはかる（それより離れると、10 分に 1 ブロックの数え方では何百ブロックもずれるので、ふつうの時刻を出す）。
+ * 端末に覚えた古い表しかないとき（しばらく開いていなかった）も、最近の投稿に大きくずれた高さを出さない
+ */
+export const MAX_GUESS_SEC = 7 * 86400;
 
 /**
  * 投稿の時刻 → ブロック高の札。1 つの数にまとめて返す（高さ × 2 ＋ 推しはかりなら 1。わからなければ -1）。
@@ -14,6 +19,14 @@ const FUTURE_SLACK_SEC = TARGET_BLOCK_SEC;
  */
 export function blockStampCode(atSec: number | undefined, anchors: Anchor[], nowSec: number): number {
   if (typeof atSec !== "number" || !Number.isFinite(atSec) || atSec < GENESIS_SEC || atSec > nowSec + FUTURE_SLACK_SEC) return -1;
+  if (anchors.length === 0) return -1;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const a of anchors) {
+    if (a.time < first) first = a.time;
+    if (a.time > last) last = a.time;
+  }
+  if (atSec < first - MAX_GUESS_SEC || atSec > last + MAX_GUESS_SEC) return -1;
   const found = heightAtTime(atSec, anchors);
   if (!found || !Number.isSafeInteger(found.height) || found.height < 0) return -1;
   return found.height * 2 + (found.approx ? 1 : 0);
