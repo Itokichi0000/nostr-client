@@ -92,6 +92,8 @@ registerComposePlay<Value>({
   label: "俳句・川柳にする", // i18n-ignore（出すところで t() を通す）
   short: "俳句", // i18n-ignore（出すところで t() を通す）
   noThread: true,
+  // 合言葉と俳句は、どちらも本文を丸ごと作り替えるので、一緒には選べない（あとから選んだものが残る）
+  group: "post2Body",
   // 引用は、引用元の印（nostr:nevent…）が句の行に入ってしまうので選べない
   available: (ctx) => !ctx.isQuote,
   initial: () => ({ readings: ["", "", ""] }),
