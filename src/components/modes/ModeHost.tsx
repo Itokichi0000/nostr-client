@@ -11,6 +11,7 @@ import { feedback } from "@/lib/feedback";
 import { pickMode, playFeature, resolvePlay } from "@/lib/play/features";
 import { usePlayFlags } from "@/lib/play/flags";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
+import "./index";
 import { viewModes, type ViewMode } from "./registry";
 
 /** いま選べるモード（遊び機能でオンのもの。タイムラインはいつも先頭） */

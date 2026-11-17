@@ -1,5 +1,6 @@
 // アプリの機能の一覧。スマホのメニュー（マイページのタブ）と、パソコンの左のメニュー（もっと見る）で同じものを使う
 import type { IconName } from "@/components/icons/Icon";
+import { PLAY_SCREENS } from "@/lib/play/screens";
 
 export type MenuItem = {
   path: string;
@@ -84,5 +85,12 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/shorts", label: tr("ショート動画"), short: tr("ショート"), shortEn: "Shorts", tag: tr("縦にはらって見る"), icon: "play", desc: tr("フォローの人の縦の短い動画を、続けて見る"), color: "#ef4444", play: "shorts" },
       { path: "/web", label: tr("Web（nsite）"), short: "Web", tag: tr("Nostr のサイト"), icon: "globe", desc: tr("Nostr に置かれたサイトを見る"), color: "#17a2b8" },
     ],
+  },
+  // 遊び機能の画面（lib/play/screens.ts）。オンにした機能の分だけ出る（1 つもオンでなければ、このまとまりごと出ない）
+  {
+    title: tr("遊び場"),
+    pop: "#d9f99d",
+    color: "#ff3d8b",
+    items: PLAY_SCREENS.map((it) => ({ color: "#ff3d8b", ...it })),
   },
 ];

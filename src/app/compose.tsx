@@ -51,6 +51,7 @@ import {
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
 import { sendInBackground } from "@/components/compose/undoSend";
+import { useComposePlays } from "@/components/compose/play/host";
 import { noteComposeTime } from "@/nostr/publishTimes";
 import { warmRemoteSigners } from "@/nostr/nip46";
 import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
@@ -391,6 +392,16 @@ export default function ComposeScreen() {
   const att = useAttachments(mediaServer, draft.media ?? [], () => (other ? signers.get(authorPubkey!) : ndk.signer));
   const uploading = att.uploading;
   const media = att.done;
+  // 遊びの札（スクラッチ・手紙・サイコロなど。components/compose/play）。オンにした遊び機能の分だけ、投稿の設定の並びに出る
+  const plays = useComposePlays({
+    text,
+    setText,
+    plain: !isReply && !isQuote && !isCommunity && !isRewrite,
+    isReply,
+    isQuote,
+    author: authorPubkey ?? undefined,
+    mediaCount: media.length + uploading,
+  });
   const dropping = useWebFileDrop(att.add);
   // 落書き（components/draw）と、写真として出す（NIP-68 kind 20。添付が画像だけのとき）
   const [drawing, setDrawing] = useState(false);
@@ -624,7 +635,9 @@ export default function ComposeScreen() {
       return;
     }
     // 秘密鍵（nsec1…・ncryptsec1…）が入っていたら送らずに、わけを出す（打った文は残す。lib/secretGuard.ts）
-    if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []))) return;
+    if (stopIfSecret(text, warning, ...(pollOn ? pollOptions : []), ...plays.secrets())) return;
+    // 遊びの札の確かめ（21 文字をこえている・合言葉が空・計算問題など）
+    if (!(await plays.check())) return;
     // 書き手と署名者は押したときに決める（連投・予約の途中でアカウントを切り替えても、残りを別のアカウントで出さない）
     const signer = other ? signers.get(authorPubkey!) : ndk.signer;
     const author = authorPubkey ?? undefined;
@@ -640,7 +653,9 @@ export default function ComposeScreen() {
     // 押した瞬間に「送った」の手ごたえと音。届いたら「届いた」の手ごたえ（feedback.sent）、届かなければ「ブブッ」
     feedback.send();
     try {
-      const textBody = body();
+      // 遊びの札：本文とタグを変える（独自のタグを足す・合言葉で包むなど）
+      const played = await plays.apply({ text: body(), tags: [] });
+      const textBody = played.text;
       // 写真として出す：本文は説明だけ（写真の URL は入れない）。写真は imeta で付ける
       const asPicture = pictureOn && canPicture && !pollOn && !community;
       const kind = pollOn
@@ -651,7 +666,7 @@ export default function ComposeScreen() {
             ? PICTURE_KIND
             : NDKKind.Text;
       // 連投：分けた投稿を、ひとつ前の投稿への返信としてつなげて上げる（投票・コミュニティは分けない）
-      const threadParts = threaded && !pollOn && !community && !asPicture ? numberThread(splitThread(textBody)) : null;
+      const threadParts = threaded && !pollOn && !community && !asPicture && !plays.noThread ? numberThread(splitThread(textBody)) : null;
       const as = other ? t("{name} として", { name: displayName(myProfile, authorPubkey!) }) : "";
       // 本文とタグを組み立てる。写真の URL・imeta が要るので、写真が置き終わってから呼ぶ（投稿画面を閉じたあとのこともある）
       // strokes：落書きの描き順のイベント（kind 2773）も作る（予約・編集では作らない。画像だけを出す）
@@ -712,6 +727,8 @@ export default function ComposeScreen() {
         if (community) tags.push(...communityTags(community));
         // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
         tags.push(...zapSplit.tags());
+        // 遊びの札のタグ
+        tags.push(...played.tags);
         const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
         // doodleTags は画像の入っている投稿（連投なら 1 つ目）にだけ付ける。companions は投稿と一緒に上げる
         return { content, tags, parts, doodleTags, companions };
@@ -747,6 +764,7 @@ export default function ComposeScreen() {
           onSigned: () => noteComposeTime({ at: pressedAt, signedMs: Date.now() - pressedAt, leaveMs }),
         });
         leaveMs = Date.now() - pressedAt;
+        plays.sent();
         leave();
         return;
       }
@@ -815,6 +833,7 @@ export default function ComposeScreen() {
         );
       // 1 つ目のリレーに届いた時点で返ってくる。丘に火が灯ったところを少しだけ見せてから閉じる（残りは裏で送り続ける）
       await new Promise((r) => setTimeout(r, 550));
+      plays.sent();
       toast(
         parts.length > 1
           ? as + t("{n} つ連投しました", { n: parts.length })
@@ -1030,6 +1049,7 @@ export default function ComposeScreen() {
   const extras = (
     <>
           <AttachmentStrip att={att} />
+          {plays.panels ? <View className="px-[14px] pb-[8px]">{plays.panels}</View> : null}
           {/* 本文の最初のリンクのプレビュー（写真・引用・投票のないとき。設定の「リンクのプレビュー」に従う） */}
           {!delivery && !isQuote && !pollOn && att.items.length === 0 ? <ComposeLinkPreview text={text} /> : null}
           {dropping ? (
@@ -1239,6 +1259,9 @@ export default function ComposeScreen() {
                   <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
                 ))}
                 <ZapSplitChip split={zapSplit} author={authorPubkey} />
+                {plays.chips.map((c) => (
+                  <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
+                ))}
               </ScrollView>
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
                 <ToolButton icon="image-plus" label={t("画像・動画を添付")} active={uploading > 0} onPress={() => void attach()} />
@@ -1419,7 +1442,9 @@ export default function ComposeScreen() {
                 underlineColorAndroid="transparent"
                 ref={input}
                 value={text}
-                onChangeText={(next) => {
+                onChangeText={(typed) => {
+                  // 遊びの札が、打てる文字をしぼることがある（絵文字だけ・21 文字まで）
+                  const next = plays.filter(typed, text);
                   setCursor(cursorAfterEdit(text, next));
                   setText(next);
                 }}

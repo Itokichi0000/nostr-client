@@ -532,7 +532,8 @@ function payableInvoice(sats) {
 // locale：ブラウザの言葉（navigator.language）。画面の言葉は「端末に合わせる」が初期値なので、ふだんは日本語で確かめる。
 // 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
 // reducedMotion: "reduce"：端末の「視差効果を減らす」がオンのブラウザにする
-async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion } = {}) {
+// play：はじめからオンにしておく遊び機能（{ 機能の id: true }。noroshi.play.v1 に入れる）。playOpts：機能ごとの細かい設定（noroshi.play.opts.v1）
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}) });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
   if (clock) await ctx.clock.install();
@@ -545,7 +546,9 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
   await ctx.addInitScript(
-    ([p]) => {
+    ([p, play, playOpts]) => {
+      if (play && !localStorage.getItem("noroshi.play.v1")) localStorage.setItem("noroshi.play.v1", JSON.stringify({ state: { on: play, fxOff: false, modes: {} }, version: 1 }));
+      if (playOpts && !localStorage.getItem("noroshi.play.opts.v1")) localStorage.setItem("noroshi.play.opts.v1", JSON.stringify({ state: { opts: playOpts }, version: 1 }));
       // 送信の取り消し（5 秒待ってから上げる）は、確かめるテストのほかでは切っておく（投稿がすぐリレーに届くように）
       if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, ...(p ?? {}) }, version: 1 }));
       // E2E_MARMOT_LOG=2：アプリの中の marmot-ts の記録も出す（E2E_CONSOLE=kind-445 と一緒に使う）
@@ -555,7 +558,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
     },
-    [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null)],
+    [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null), play ?? null, playOpts ?? null],
   );
   const page = await ctx.newPage();
   page.errors = [];
@@ -12819,6 +12822,12 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
   return page;
 });
 
+
+// ─── 遊び機能（docs/roadmap.md のフェーズ 2〜10）の確認は、この下に足す ───────────────
+// 足すとき：下の「ここより上に足す」の行のすぐ上に、まとまりごとに続けて書く（ほかの人の確認の途中に差し込まない）。
+// 使える部品：open(me, { prefs, play: { 機能の id: true } })・turnOnPlay・goInApp・until・user・profile・publish など（上のほうにある）
+
+// ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
   if (!process.argv.includes("--no-build") || !fs.existsSync(DIST)) await build();

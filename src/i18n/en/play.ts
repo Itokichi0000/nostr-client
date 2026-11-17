@@ -100,6 +100,8 @@ const play: Dict = {
   "あとで知らせる、と決めた投稿です": "A post you asked to be reminded about",
 
 
+  "遊び場": "Playground",
+
   // ── 演出をためす
   "演出をためす": "Try the effects",
   "演出をためす：{name}": "Try effect: {name}",

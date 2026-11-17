@@ -17,6 +17,8 @@ import { usePrefs } from "@/lib/prefs";
 import { currentStreak, emptyDay } from "@/lib/statsMath";
 import { useAccount } from "@/nostr/account";
 import { Block, Card, Row, SwitchRow } from "./parts";
+import "./play/index";
+import { hasPlayDetail, PlayDetailSlot } from "./play/registry";
 
 /** 機能 1 つの行。値は、自分で選んだもの（なければ初期値）。前からある設定に値があるものは、そちらを読み書きする */
 function FeatureRow({ feature, fxOff }: { feature: PlayFeature; fxOff: boolean }) {
@@ -26,7 +28,14 @@ function FeatureRow({ feature, fxOff }: { feature: PlayFeature; fxOff: boolean }
   const value = (feature.pref ? legacy : stored) ?? feature.defaultOn;
   const hint = feature.net ? t("{desc}（{host} に接続します）", { desc: t(feature.desc), host: feature.net }) : t(feature.desc);
   // 「演出を出す」がオフのあいだ、演出の行は押せない（選んだ値は残る）
-  return <SwitchRow label={t(feature.label)} hint={hint} value={value} onChange={(on) => setOn(feature.id, on)} disabled={fxOff && feature.kind === "fx"} />;
+  // 細かい設定（時間帯・音など）は、その機能がオンのあいだだけ、スイッチの下に出す（components/settings/play）
+  const detail = value && !(fxOff && feature.kind === "fx") && hasPlayDetail(feature.id);
+  return (
+    <>
+      <SwitchRow label={t(feature.label)} hint={hint} value={value} onChange={(on) => setOn(feature.id, on)} disabled={fxOff && feature.kind === "fx"} />
+      {detail ? <PlayDetailSlot id={feature.id} /> : null}
+    </>
+  );
 }
 
 const FX_TRIALS: { kind: FxKind; label: string; sound?: Sound }[] = [
