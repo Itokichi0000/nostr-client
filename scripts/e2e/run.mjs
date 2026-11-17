@@ -7509,37 +7509,101 @@ test("Amethyst・動画と写真：写真を添付して「写真として出す
   return page;
 });
 
-test("Amethyst・動画と写真：お絵かきで線を描いて添付すると、描いた絵（PNG）の URL が投稿に入る", async () => {
-  const me = user("e2e-draw-me");
-  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
-  await page.goto(`${BASE}/compose`);
-  await page.locator("textarea").first().fill("描いてみた");
-  await composeTool(page, "お絵かき");
-  const paper = page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first();
-  await paper.waitFor({ timeout: 10_000 });
-  // 下から出てくる動きが終わって、紙の位置が止まるまで待つ
+// ─── 落書き（docs/doodle.md）────────────────
+
+/** 落書きの紙の位置（下から出てくる動きが終わって、止まるまで待つ） */
+async function doodlePaper(page) {
+  const paper = page.getByLabel(/^落書きの紙/).filter({ visible: true }).first();
+  await paper.waitFor({ timeout: 15_000 });
   let box = null;
   await until(async () => {
     const prev = box;
     box = await paper.boundingBox();
-    return !!prev && !!box && prev.y === box.y && prev.x === box.x;
-  }, "お絵かきの紙の位置が決まらない");
-  const stroke = async (from, to) => {
-    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
-    await page.mouse.down();
-    for (let i = 1; i <= 16; i++) {
-      const t = i / 16;
-      await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * t), box.y + box.height * (from[1] + (to[1] - from[1]) * t + Math.sin(t * 6) * 0.05));
-    }
-    await page.mouse.up();
-  };
-  await stroke([0.15, 0.3], [0.85, 0.35]);
+    return !!prev && !!box && prev.y === box.y && prev.x === box.x && prev.width === box.width;
+  }, "落書きの紙の位置が決まらない");
+  return box;
+}
+
+/** 紙の上に 1 本の線を引く（from・to は紙の中の割合） */
+async function doodleStroke(page, box, from, to) {
+  await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+  await page.mouse.down();
+  for (let i = 1; i <= 16; i++) {
+    const t = i / 16;
+    await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * t), box.y + box.height * (from[1] + (to[1] - from[1]) * t + Math.sin(t * 6) * 0.05));
+  }
+  await page.mouse.up();
+}
+
+/**
+ * 画像の中の点を数える（ページの中で読む。CSP が eval を禁じているので、条件は数の範囲で渡す）。
+ * picks：名前 → { min: [r, g, b, a], max: [r, g, b, a], box?: [x0, y0, x1, y1]（絵の中の割合） }
+ */
+const countPixels = (page, src, picks) =>
+  page.evaluate(
+    async ({ src, picks }) => {
+      const bmp = await createImageBitmap(await (await fetch(src)).blob());
+      const c = document.createElement("canvas");
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(bmp, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const out = { width: c.width, height: c.height, total: c.width * c.height };
+      const rules = Object.entries(picks).map(([k, p]) => ({ k, min: p.min ?? [0, 0, 0, 0], max: p.max ?? [255, 255, 255, 255], box: p.box }));
+      for (const r of rules) out[r.k] = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const n = i / 4;
+        const x = (n % c.width) / c.width;
+        const y = Math.floor(n / c.width) / c.height;
+        for (const r of rules) {
+          if (r.box && (x < r.box[0] || y < r.box[1] || x > r.box[2] || y > r.box[3])) continue;
+          let ok = true;
+          for (let ch = 0; ch < 4; ch++) if (d[i + ch] < r.min[ch] || d[i + ch] > r.max[ch]) ok = false;
+          if (ok) out[r.k]++;
+        }
+      }
+      return out;
+    },
+    { src, picks },
+  );
+
+/** imeta タグの値を名前で引く */
+const imetaOf = (ev) => {
+  const tag = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  return Object.fromEntries(tag.slice(1).map((v) => [v.slice(0, v.indexOf(" ")), v.slice(v.indexOf(" ") + 1)]));
+};
+
+test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直す）添付すると、1080 四方の PNG の URL と imeta が kind 1 に入り、描きかけは閉じても戻る", async () => {
+  const me = user("e2e-draw-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描いてみた");
+  await composeTool(page, "落書き");
+  let box = await doodlePaper(page);
+  await doodleStroke(page, box, [0.15, 0.3], [0.85, 0.35]);
   await page.getByLabel("筆の色：朱").click();
   await page.getByLabel("筆の太さ：太い").click();
-  await stroke([0.2, 0.7], [0.8, 0.6]);
-  await stroke([0.5, 0.1], [0.5, 0.9]);
-  // ひとつ戻す（最後の線だけ消える）
+  await doodleStroke(page, box, [0.2, 0.7], [0.8, 0.6]);
+  await doodleStroke(page, box, [0.5, 0.1], [0.5, 0.9]);
+  // ひとつ戻す（最後の線だけ消える）→ やり直す（戻る）→ もう一度戻す
   await page.getByLabel("ひとつ戻す").click();
+  await page.getByLabel("やり直す").click();
+  await page.getByLabel("ひとつ戻す").click();
+  // 誤って閉じても、描きかけは残る：閉じて開き直す・ページを読み込み直して開き直す、のどちらでも続きから描ける
+  await page.getByLabel("落書きを閉じる").click();
+  await until(async () => (await page.getByLabel(/^落書きの紙/).filter({ visible: true }).count()) === 0, "落書きが閉じない");
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描いてみた");
+  await composeTool(page, "落書き");
+  box = await doodlePaper(page);
+  await until(() => visible(page, "描きかけを戻しました"), "読み込み直したあと、描きかけが戻らない");
+  // 戻した絵で、戻す・やり直すも続けられる
+  await page.getByLabel("ひとつ戻す").click();
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await doodleStroke(page, box, [0.2, 0.7], [0.8, 0.6]);
+  await shotIf(page, "doodle-pad");
   await page.getByRole("button", { name: "この絵を添付する" }).click();
   await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
   await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
@@ -7550,39 +7614,34 @@ test("Amethyst・動画と写真：お絵かきで線を描いて添付すると
       ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("描いてみた"));
       return !!ev;
     },
-    "お絵かきの投稿が上がらない",
+    "落書きの投稿が上がらない",
     15_000,
   );
-  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
-  const url = imeta.find((v) => v.startsWith("url "))?.slice(4);
-  if (!url || !ev.content.includes(url)) throw new Error("描いた絵の URL が投稿に入っていない");
-  if (!imeta.includes("m image/png") || !imeta.includes("dim 1024x1024")) throw new Error(`描いた絵が 1024 四方の PNG でない（${imeta.join(" | ")}）`);
-  const stored = blobs.get(imeta.find((v) => v.startsWith("x "))?.slice(2));
+  const imeta = imetaOf(ev);
+  if (!imeta.url || !ev.content.includes(imeta.url)) throw new Error("描いた絵の URL が投稿に入っていない");
+  if (imeta.m !== "image/png" || imeta.dim !== "1080x1080" || !/^[0-9a-f]{64}$/.test(imeta.x ?? "") || imeta.alt !== "落書き") throw new Error(`描いた絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
+  const stored = blobs.get(imeta.x);
   if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
   // 紙の色でない点（線）があり、朱の線も入っている。最後の線（縦の線）は「ひとつ戻す」で消えている
-  const counts = await page.evaluate(async (src) => {
-    const bmp = await createImageBitmap(await (await fetch(src)).blob());
-    const c = document.createElement("canvas");
-    c.width = bmp.width;
-    c.height = bmp.height;
-    const ctx = c.getContext("2d");
-    ctx.drawImage(bmp, 0, 0);
-    const d = ctx.getImageData(0, 0, c.width, c.height).data;
-    let ink = 0;
-    let red = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const paper = Math.abs(d[i] - 0xfb) < 8 && Math.abs(d[i + 1] - 0xf6) < 8 && Math.abs(d[i + 2] - 0xea) < 8;
-      if (!paper) ink++;
-      if (d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 90) red++;
-    }
+  // 和紙の色（#fbf6ea）のまわり
+  const PAPER_MIN = [0xfb - 7, 0xf6 - 7, 0xea - 7, 250];
+  const PAPER_MAX = [255, 0xf6 + 7, 0xea + 7, 255];
+  const counts = await countPixels(page, imeta.url, {
+    paper: { min: PAPER_MIN, max: PAPER_MAX },
+    red: { min: [201, 0, 0, 250], max: [255, 109, 89, 255] },
     // 縦の線のあったところ（真ん中の上のほう）
-    const top = ctx.getImageData(Math.round(c.width * 0.5) - 3, Math.round(c.height * 0.15), 6, 6).data;
-    let topInk = 0;
-    for (let i = 0; i < top.length; i += 4) if (Math.abs(top[i] - 0xfb) > 8) topInk++;
-    return { ink, red, topInk };
-  }, url);
-  if (counts.ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
-  if (counts.topInk > 0) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
+    topAll: { box: [0.497, 0.147, 0.503, 0.153] },
+    topPaper: { min: PAPER_MIN, max: PAPER_MAX, box: [0.497, 0.147, 0.503, 0.153] },
+  });
+  const ink = counts.total - counts.paper;
+  if (counts.width !== 1080 || counts.height !== 1080) throw new Error(`絵の大きさが 1080 四方でない（${counts.width}x${counts.height}）`);
+  if (ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.topAll === 0 || counts.topPaper !== counts.topAll) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
+  // 添付したあとは、描きかけを残さない（次に開くと白い紙）
+  await page.goto(`${BASE}/compose`);
+  await composeTool(page, "落書き");
+  await doodlePaper(page);
+  if (await visible(page, "描きかけを戻しました")) throw new Error("添付した絵が、描きかけとして残っている");
   return page;
 });
 
@@ -11566,10 +11625,10 @@ if (process.env.TOUR) {
       await page.screenshot({ path: path.join(dir, "media-home-2.png") });
       await page.goto(`${BASE}/compose`);
       await sleep(1500);
-      await composeTool(page, "お絵かき");
+      await composeTool(page, "落書き");
       await sleep(800);
       await sleep(700);
-      const paperBox = await page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first().boundingBox();
+      const paperBox = await page.getByLabel(/^落書きの紙/).filter({ visible: true }).first().boundingBox();
       await page.mouse.move(paperBox.x + 40, paperBox.y + 60);
       await page.mouse.down();
       for (let i = 1; i <= 30; i++) await page.mouse.move(paperBox.x + 40 + i * (paperBox.width - 80) / 30, paperBox.y + 60 + Math.sin(i / 4) * 40);

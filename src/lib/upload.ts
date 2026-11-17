@@ -584,10 +584,5 @@ async function uploadBytes(
   };
 }
 
-/** NIP-92 の imeta タグ（画像の大きさを先に知らせて、読み込み中に枠がずれないようにする） */
-export function imetaTag(m: UploadedMedia): string[] {
-  const tag = ["imeta", `url ${m.url}`, `m ${m.mime}`, `x ${m.sha256}`, `size ${m.size}`];
-  if (m.width && m.height) tag.push(`dim ${m.width}x${m.height}`);
-  if (m.alt?.trim()) tag.push(`alt ${m.alt.trim().replace(/\s+/g, " ")}`);
-  return tag;
-}
+// imeta タグ（NIP-92）の組み立ては lib/nostrTags.ts（Node のテストからも読めるように、部品を持たないファイルに置く）
+export { imetaTag } from "./nostrTags";
