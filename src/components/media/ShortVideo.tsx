@@ -49,8 +49,9 @@ function Player({ url, mod, onError }: { url: string; mod: VideoModule; onError:
     }
   };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={paused ? t("動画を続ける") : t("動画を止める")} onPress={toggle} style={StyleSheet.absoluteFill}>
-      <mod.VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
+    // 黒い地で枠いっぱいに置く（うしろの表紙の絵を隠す）。Web 版の動画の部品は、大きさを 100% と書かないと元の大きさのまま左上に出る
+    <Pressable accessibilityRole="button" accessibilityLabel={paused ? t("動画を続ける") : t("動画を止める")} onPress={toggle} style={[StyleSheet.absoluteFill, { backgroundColor: "#000" }]}>
+      <mod.VideoView player={player} style={{ width: "100%", height: "100%" }} contentFit="contain" nativeControls={false} />
       {paused ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]} pointerEvents="none">
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center" }}>

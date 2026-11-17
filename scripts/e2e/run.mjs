@@ -10674,7 +10674,9 @@ test("ショート動画（遊び機能・初期オフ）：オンにすると�
   // 新しい順に 2 本（横の動画・ミュートした人のものは入らない）
   await until(async () => (await page.getByTestId("shorts-position").filter({ visible: true }).first().innerText().catch(() => "")) === "1 / 2", "縦の短い動画が 2 本並ばない", 20_000);
   await until(() => visible(page, "丘の夜"), "1 本目（新しいほう）の題が出ない");
-  if (!(await visible(page, "e2e-shorts-friend"))) throw new Error("動画を上げた人の名前が出ない");
+  await until(() => visible(page, "e2e-shorts-friend"), "動画を上げた人の名前が出ない", 10_000);
+  // 動画は枠いっぱいに出る（元の小さな大きさのまま、左上に出ない）
+  await until(async () => ((await page.locator("video").first().boundingBox())?.width ?? 0) > 300, `動画が枠いっぱいに広がっていない（幅 ${(await page.locator("video").first().boundingBox())?.width}）`, 10_000);
   // 再生するのは、見えている 1 本だけ
   await until(async () => (await page.locator("video").count()) === 1, `再生の部品が 1 つでない（${await page.locator("video").count()}）`, 10_000);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "shorts.png") });

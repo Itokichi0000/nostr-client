@@ -22,6 +22,7 @@ import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
 import { usePlay } from "@/lib/play/flags";
 import { useAccount, useCanSign } from "@/nostr/account";
+import { usePreloadProfiles } from "@/nostr/directory";
 import { useDeleted } from "@/nostr/hidden";
 import { mediaFeedFilter, parseVideo, VIDEO_KINDS, type VideoInfo } from "@/nostr/mediaPosts";
 import { useMuteFilter } from "@/nostr/mute";
@@ -141,6 +142,10 @@ export default function ShortsScreen() {
     }
     return out;
   }, [verified, notMuted, deleted]);
+
+  // 上げた人の名前・アイコンを、まとめて読んでおく（フォローの人でも、開いてすぐは手元にないことがある）
+  const people = useMemo(() => [...new Set(items.map((i) => i.event.pubkey))], [items]);
+  usePreloadProfiles(people);
 
   const [index, setIndex] = useState(0);
   // FlatList は、この関数を途中で替えると怒るので、同じ関数のまま渡す
