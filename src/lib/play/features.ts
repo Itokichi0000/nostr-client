@@ -75,6 +75,12 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "soundPost", label: "効果音付き投稿", desc: "投稿に効果音を付けます。投稿を開くと 1 回鳴り、札を押すと鳴ります", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "emojiOnly", label: "絵文字だけ投稿", desc: "札をオンにすると、絵文字のほかは打てなくなる投稿のしばり", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "challenge21", label: "21 文字チャレンジ", desc: "ちょうど 21 文字のときだけ送れる投稿のしばり。達成の数を端末に覚えます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  // ── タイムラインの景色（scene1。components/scene・lib/sceneMath.ts）
+  { id: "blockTime", label: "ブロック高の時刻表示", desc: "投稿の時刻の代わりに、書かれたころのブロック高を出します（押すと日時）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "blockLines", label: "新ブロックの区切り線", desc: "ホームのタイムラインの、新しいブロックが見つかったところに区切りを出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "priceWeather", label: "価格で天気が変わる", desc: "ホームの見出しに、ビットコインの価格の 24 時間の変わり方を天気の絵で出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "timeSky", label: "時間帯で景色が変わる", desc: "ホームの見出しの地が、朝・昼・夕方・夜の空の色にうっすら変わります", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "halving", label: "半減期カウントダウン", desc: "次の半減期までの残りのブロック数と目安の日数（メニューの「遊び場」と、パソコンの右の列）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
