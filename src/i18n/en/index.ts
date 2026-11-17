@@ -17,6 +17,7 @@ import playPost1 from "./playPost1";
 import playScene1 from "./playScene1";
 import playDraw2 from "./playDraw2";
 import playModes1 from "./playModes1";
+import playModes2 from "./playModes2";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -34,6 +35,7 @@ export const EN_PARTS: Record<string, Dict> = {
   playScene1,
   playDraw2,
   playModes1,
+  playModes2,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;
