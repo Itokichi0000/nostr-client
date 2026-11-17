@@ -67,6 +67,14 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "typeSound", label: "タイプライター音", desc: "投稿を打つたびに打鍵の音、送るときにベルの音を鳴らします（効果音がオンのとき）", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "draftRoulette", label: "投稿ルーレット", desc: "下書きの一覧に、くじで 1 つ選んで開くボタンを出します（送るのは自分で）", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "burner", label: "使い捨て投稿", desc: "その場で作ってすぐ捨てる鍵で、名前のない投稿を上げる画面（メニューに出ます）", group: "post", kind: "feature", defaultOn: false, platforms: ["web"] }, // i18n-ignore
+  // ── 投稿を作る（まとまり post1。投稿画面の札は components/compose/play、表示は components/note/play）
+  { id: "scratch", label: "スクラッチ投稿", desc: "本文を銀色でおおって上げ、こすると読める投稿（ほかのアプリでは閲覧注意に見えます）", group: "post", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "letter", label: "手紙モード", desc: "相手にあてた投稿を、封筒の形で届けます（公開の投稿です。ないしょの手紙ではありません）", group: "post", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "dice", label: "サイコロ投稿", desc: "投稿にサイコロを付けます。目は投稿の id から決まり、だれが見ても同じです", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "omikuji", label: "おみくじ投稿", desc: "投稿におみくじを付けます。運勢は投稿の id から決まり、だれが見ても同じです", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "soundPost", label: "効果音付き投稿", desc: "投稿に効果音を付けます。投稿を開くと 1 回鳴り、札を押すと鳴ります", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "emojiOnly", label: "絵文字だけ投稿", desc: "札をオンにすると、絵文字のほかは打てなくなる投稿のしばり", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "challenge21", label: "21 文字チャレンジ", desc: "ちょうど 21 文字のときだけ送れる投稿のしばり。達成の数を端末に覚えます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

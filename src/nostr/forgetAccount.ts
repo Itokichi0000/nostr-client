@@ -37,6 +37,8 @@ import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 import { forgetLocalStats } from "@/lib/localStats";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
+import { forgetChallenge21 } from "@/lib/play/challenge21Store";
+import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -57,6 +59,9 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）
   forgetLocalStats(pubkey);
   forgetDoodleDrafts(pubkey);
+  // 投稿の遊び：21 文字チャレンジの達成の数と、めくったスクラッチ・開けた手紙（lib/play/challenge21Store.ts・postPlayMemory.ts）
+  forgetChallenge21(pubkey);
+  forgetPostPlayMemory();
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

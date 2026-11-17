@@ -7,3 +7,4 @@ import "./haiku";
 import "./dialect";
 import "./drunkGuard";
 import "./typeSound";
+import "./post1";

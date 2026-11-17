@@ -4,3 +4,4 @@ import "./registry";
 // ↓ ここに足す（1 行に 1 つ）
 import "./secretWord";
 import "./haiku";
+import "./post1";
