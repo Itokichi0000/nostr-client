@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Enter } from "@/components/Enter";
@@ -42,8 +42,7 @@ import { announce, feedback } from "@/lib/feedback";
 import { clockTime, displayName, pubkeyFromInput } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { mediaFromFiles, pickMedia, type PickedMedia } from "@/lib/upload";
-import { usePlay } from "@/lib/play/flags";
-import { DrawPad } from "@/components/draw/DrawPad";
+import { DrawPad, type DrawTarget } from "@/components/draw/DrawPad";
 import { Alert } from "@/lib/alert";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { discardDm, markRead, prepareDm, readMark, reactDm, resendDm, sendDm, sendDmMedia, useDmStore } from "@/nostr/dm/store";
@@ -993,9 +992,6 @@ export default function DmChatScreen() {
   const [uploading, setUploading] = useState(false);
   // 送る前の欄に置いた写真・動画（送信を押すまで送らない。会話を替えたら空にする）
   const [staged, setStaged] = useState<PickedMedia[]>([]);
-  // 手書きの DM（遊び機能）
-  const drawDm = usePlay("drawDm");
-  const [drawing, setDrawing] = useState(false);
   const stagedRef = useRef<PickedMedia[]>([]);
   const [stagedFor, setStagedFor] = useState(peer);
   if (stagedFor !== peer) {
@@ -1560,6 +1556,10 @@ export default function DmChatScreen() {
     feedback.tap();
     composer.current?.focus();
   };
+  // 手書きメモ（落書きのキャンバス。docs/doodle.md）：描いた絵（PNG）を、選んだ写真と同じように送る前の欄に置く。
+  // 送るときは写真と同じ道筋（端末の中で暗号化してから置き、NIP-17 の kind 15 で送る。暗号化しないまま置く道はない）
+  const [drawing, setDrawing] = useState(false);
+  const drawTarget = useMemo<DrawTarget>(() => ({ kind: "dm", conv: peer }), [peer]);
   const unstage = (index: number) => {
     const next = stagedRef.current.filter((_, i) => i !== index);
     stagedRef.current = next;
@@ -1932,7 +1932,7 @@ export default function DmChatScreen() {
             onUnstage={unstage}
             uploading={uploading}
             onAttach={() => void attach()}
-            onDraw={drawDm ? () => setDrawing(true) : undefined}
+            onDraw={() => setDrawing(true)}
             onSend={() => void send()}
             onHeart={() => void send({ label: QUICK_HEART })}
             onOpenLater={openLater}
@@ -1940,13 +1940,14 @@ export default function DmChatScreen() {
           />
         </Window>
       </KeyboardAvoidingView>
-      {/* 手書きの DM：描き終えたら、写真と同じ「送る前の欄」に置く（線の順番は入れない） */}
       <DrawPad
         visible={drawing}
+        target={drawTarget}
+        owner={me}
         onClose={() => setDrawing(false)}
-        onDone={(d) => {
+        onDone={(m) => {
           setDrawing(false);
-          stageMedia([d.media]);
+          stageMedia([m]);
         }}
       />
     </ScreenFrame>
@@ -2032,8 +2033,8 @@ function Composer({
   onUnstage: (index: number) => void;
   uploading: boolean;
   onAttach: () => void;
-  /** お絵かきを開く（遊び機能の「手書きの DM」がオンのときだけ渡す） */
-  onDraw?: () => void;
+  /** 手書きメモ（落書きのキャンバスを開く） */
+  onDraw: () => void;
   onSend: () => void;
   onHeart: () => void;
   onOpenLater: () => void;
@@ -2042,9 +2043,6 @@ function Composer({
   const { colors } = useTheme();
   const { pop, skin, chipLine } = useSkin();
   const { wide } = useWide();
-  // 手書きの DM のボタンを足すと道具が 4 つになる。小さな iPhone の幅では、道具の幅をつめて入力欄を広く保つ
-  const { width: screenWidth } = useWindowDimensions();
-  const tight = !!onDraw && screenWidth < 400;
   const input = useRef<TextInput>(null);
   // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
   // （開き直した直後は、会話の設定を読み終わってから下書きを読む）
@@ -2163,12 +2161,10 @@ function Composer({
       {/* 置いたものがなくなっても、消える動きのあいだは並びを残す（StagedTray が自分で消える） */}
       <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} />
       <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
-        <ComposerIcon tight={tight} icon="image-plus" label={t("写真・動画を送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
-        {/* 手書きの DM（遊び機能）：お絵かきを開き、描いた絵を送る前の欄に置く（写真と同じく、暗号化して送る） */}
-        {onDraw ? <ComposerIcon tight={tight} icon="pencil" label={t("絵を描いて送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onDraw} /> : null}
-        <ComposerIcon tight={tight} icon="clock" label={t("あとで送る（予約・タイムカプセル）")} dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
+        <ComposerIcon icon="image-plus" label={t("写真・動画を送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
+        <ComposerIcon icon="pencil" label={t("手書きメモを送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onDraw} />
+        <ComposerIcon icon="clock" label={t("あとで送る（予約・タイムカプセル）")} dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
         <ComposerIcon
-          tight={tight}
           icon="poll"
           label={t("投票を作る")}
           dim={!canSign}
@@ -2285,12 +2281,11 @@ function Composer({
 }
 
 /** 入力欄の左のボタン（写真・あとで送る） */
-function ComposerIcon({ icon, label, dim, tight, onPress }: { icon: "image-plus" | "clock" | "poll" | "pencil"; label: string; dim?: boolean; tight?: boolean; onPress?: () => void }) {
+function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "pencil" | "clock" | "poll"; label: string; dim?: boolean; onPress?: () => void }) {
   const { pop } = useSkin();
   return (
     <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} to={MOTION.pressIcon} style={{ opacity: dim ? 0.45 : 1 }}>
-      {/* tight：道具が 4 つ並ぶ小さな画面では、幅をつめる（入力欄を狭くしすぎない。押せる範囲は hitSlop で足りる） */}
-      <View className="h-[38px] items-center justify-center" style={{ width: tight ? 31 : 36 }}>
+      <View className="h-[38px] w-[36px] items-center justify-center">
         <Icon name={icon} size={23} tone={pop ? "fg" : "accent"} weight={pop ? 2.5 : 2.2} />
       </View>
     </Squish>

@@ -19,6 +19,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { uploadMedia, uploadMediaMany, type PickedMedia, type UploadedMedia } from "@/lib/upload";
+import { trackDoodleUpload } from "@/components/draw/doodleRegistry";
 import { Button } from "../Button";
 import { t } from "@/i18n";
 
@@ -88,7 +89,7 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
     (key: string, picked: PickedMedia) => {
       const chosen = chooseSigner();
       if (chosen === false) return cannotSign(key);
-      track(key, uploadMedia(picked, serverRef.current, undefined, chosen));
+      track(key, trackDoodleUpload(picked, uploadMedia(picked, serverRef.current, undefined, chosen)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [track],
@@ -119,7 +120,8 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
         serverRef.current,
         chosen,
       );
-      next.forEach((a, i) => track(a.key, flightsNow[i]));
+      // 落書きは、置き終わった絵のハッシュから線のデータを引けるようにする（描き順のイベントを作る。doodleRegistry.ts）
+      next.forEach((a, i) => track(a.key, trackDoodleUpload(a.picked, flightsNow[i])));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [track],
@@ -154,7 +156,7 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
       const wait = flights.current.get(a.key);
       if (a.status !== "uploading" || !wait) return [];
       const picked = a.picked;
-      const again = picked && chosen !== false ? () => uploadMedia(picked, server, undefined, chosen) : undefined;
+      const again = picked && chosen !== false ? () => trackDoodleUpload(picked, uploadMedia(picked, server, undefined, chosen)) : undefined;
       return [{ wait, again, alt: a.alt }];
     });
   };

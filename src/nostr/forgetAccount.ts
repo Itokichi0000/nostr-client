@@ -36,6 +36,7 @@ import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 import { forgetLocalStats } from "@/lib/localStats";
+import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -55,6 +56,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetPlazaRead(pubkey);
   // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）
   forgetLocalStats(pubkey);
+  forgetDoodleDrafts(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

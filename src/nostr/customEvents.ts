@@ -6,14 +6,18 @@
 // - 新しい kind は、NIP の一覧（https://github.com/nostr-protocol/nips の README）と、ほかのクライアントが使っている番号に
 //   重ならないことを調べてから足す。タグの名前は noroshi- で始める
 // - 足したら docs/custom-events.md に書き、tests/unit/customEvents.test.ts を通す
-// - このファイルは何も import しない（ユニットテストと通知サーバーの確かめから、そのまま読めるように）
+// - このファイルは、同じく部品を持たない doodleSpec.ts のほかは何も import しない（ユニットテストと通知サーバーの確かめから、そのまま読めるように）
 
-/** 独自の kind（どれもギフトラップ（NIP-59）の中の rumor で、リレーにそのままは出ない） */
+import { DOODLE_REF_TAG, DOODLE_STROKES_KIND } from "./doodleSpec";
+
+/** 独自の kind（足あと・「見ました」はギフトラップ（NIP-59）の中の rumor で、リレーにそのままは出ない。落書きの描き順は公開） */
 export const CUSTOM_KINDS = {
   /** 足あと：プロフィールを見たことを、相手にだけ知らせる（nostr/footprints.ts。通知サーバーの server/src/format.js と同じ値） */
   footprint: 2771,
   /** 「見ました」：Kemuri を見たことを、上げた人にだけ知らせる（nostr/stories.ts） */
   storyView: 2772,
+  /** 落書きの描き順（公開のイベント。値と形は nostr/doodleSpec.ts・docs/doodle.md） */
+  doodleStrokes: DOODLE_STROKES_KIND,
 } as const;
 
 /** 公開の投稿・Kemuri に付ける独自のタグ */
@@ -31,8 +35,8 @@ export const CUSTOM_TAGS = {
   storyFrom: "noroshi-from",
   /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
   storyFromText: "noroshi-from-text",
-  // ── お絵かき：描く過程の再生（値は絵の URL。その絵（PNG）の中に、線のデータが入っている。components/draw/strokeData.ts）
-  strokes: "noroshi-strokes",
+  // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
+  doodleRef: DOODLE_REF_TAG,
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

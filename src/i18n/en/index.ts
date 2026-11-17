@@ -11,6 +11,7 @@ import home from "./home";
 import profile from "./profile";
 import screens from "./screens";
 import play from "./play";
+import doodle from "./doodle";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -22,6 +23,7 @@ export const EN_PARTS: Record<string, Dict> = {
   profile,
   screens,
   play,
+  doodle,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;

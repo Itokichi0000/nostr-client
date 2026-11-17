@@ -40,7 +40,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
-import { displayName } from "@/lib/format";
+import { displayName, monthDayText } from "@/lib/format";
 import {
   draftVisibleTo,
   getDraft,
@@ -87,11 +87,16 @@ import { RewriteModeChoice } from "@/components/compose/RewriteMode";
 import { usePostOptions } from "@/lib/postOptions";
 import { canEditAsModification, publishEdit } from "@/nostr/edits";
 import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
-// Amethyst・動画と写真：お絵かき・写真として出す（NIP-68）
-import { DrawPad } from "@/components/draw/DrawPad";
-import { usePlay } from "@/lib/play/flags";
-import { CUSTOM_TAGS } from "@/nostr/customEvents";
-import { canPostAsPicture, PICTURE_KIND, pictureTags } from "@/nostr/mediaPosts";
+// 落書き（docs/doodle.md）・写真として出す（NIP-68）
+import { DrawPad, type DrawTarget } from "@/components/draw/DrawPad";
+import { doodleForSha } from "@/components/draw/doodleRegistry";
+import { cardBase } from "@/components/draw/noteCard";
+import { parseContent, readableRefs } from "@/lib/content";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { publishStrokes, signStrokes, strokesRelayHint } from "@/nostr/doodle";
+import { doodleRefTag } from "@/nostr/doodleSpec";
+import { personColor } from "@/theme/postLook";
+import { canPostAsPicture, PICTURE_KIND, pictureImages, pictureTags } from "@/nostr/mediaPosts";
 // Amethyst・細かい動き（書く）：返信の「通知が届く人」・@ の候補の並び・秘密鍵を書いたまま送らない・文字の大きさ・リンクのプレビュー
 import { ReplyAudienceRow } from "@/components/compose/ReplyAudience";
 import { rankedMentions, recentPeople } from "@/components/compose/mentionRank";
@@ -280,8 +285,8 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
-    /** "1"：開いたら、すぐお絵かきを開く（返信ボタンの長押しの「絵で返信」） */
-    draw?: string;
+    /** 落書きで返信：開いたらすぐキャンバスを出す（reply と一緒に渡す） */
+    doodle?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -387,19 +392,35 @@ export default function ComposeScreen() {
   const uploading = att.uploading;
   const media = att.done;
   const dropping = useWebFileDrop(att.add);
-  // お絵かき（components/draw）と、写真として出す（NIP-68 kind 20。添付が画像だけのとき）
+  // 落書き（components/draw）と、写真として出す（NIP-68 kind 20。添付が画像だけのとき）
   const [drawing, setDrawing] = useState(false);
-  // 絵で返信（?draw=1）：開いたら、すぐお絵かきを開く。この画面が出る動き（iPhone のシート）が終わってから
-  // （出ている途中に Modal を開くと、iPhone では開かないことがある）
-  const drawFirst = params.draw === "1";
-  useEffect(() => {
-    if (!drawFirst) return;
-    const timer = setTimeout(() => setDrawing(true), 500);
-    return () => clearTimeout(timer);
-  }, [drawFirst]);
-  // 描く過程の再生（遊び機能）：線のデータを入れた絵の中身のハッシュ。置いたあとも同じハッシュの絵にだけ、再生の印を付ける
-  const replayOn = usePlay("drawReplay");
-  const drawnHashes = useRef(new Set<string>());
+  // 落書きで返信（投稿の「返信」の長押しから）：返信先が読めたら、キャンバスを 1 回だけ開く
+  const [doodleAsked, setDoodleAsked] = useState(() => params.doodle === "1" && isReply);
+  const [doodleReply, setDoodleReply] = useState(false);
+  if (doodleAsked && replyTo && mode !== "readonly") {
+    setDoodleAsked(false);
+    setDoodleReply(true);
+    setDrawing(true);
+  }
+  const replyProfile = useProfileValue(doodleReply ? replyTo?.pubkey : undefined);
+  // 下に敷けるもの：返信先の画像（本文の画像と、写真の投稿の画像）と、返信先をカードにしたもの
+  const drawTarget = useMemo<DrawTarget>(() => {
+    if (!doodleReply || !replyTo) return { kind: "post" };
+    const meta = new Map<string, string | undefined>();
+    for (const seg of parseContent(replyTo.content, replyTo.tags)) if (seg.type === "image" && isMediaUrl(seg.url)) meta.set(seg.url, seg.meta?.x);
+    for (const img of pictureImages(replyTo)) if (!meta.has(img.url)) meta.set(img.url, undefined);
+    const images = [...meta].slice(0, 8).map(([url, x]) => (x && /^[0-9a-f]{64}$/.test(x) ? { url, x } : { url }));
+    // カードの文：画像の URL は外し、nostr: の長い参照は短い言葉にする
+    let body = readableRefs(replyTo.content);
+    for (const url of meta.keys()) body = body.split(url).join("");
+    const card = cardBase({
+      name: displayName(replyProfile, replyTo.pubkey),
+      text: body.trim() || (images.length > 0 ? t("（画像の投稿）") : ""),
+      date: monthDayText(new Date((replyTo.created_at ?? 0) * 1000), true),
+      tint: personColor(replyTo.pubkey),
+    });
+    return { kind: "reply", source: { id: replyTo.id, card, images } };
+  }, [doodleReply, replyTo, replyProfile]);
   const [pictureOn, setPictureOn] = useState(false);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
   const mentions = useRef(
@@ -633,8 +654,8 @@ export default function ComposeScreen() {
       const threadParts = threaded && !pollOn && !community && !asPicture ? numberThread(splitThread(textBody)) : null;
       const as = other ? t("{name} として", { name: displayName(myProfile, authorPubkey!) }) : "";
       // 本文とタグを組み立てる。写真の URL・imeta が要るので、写真が置き終わってから呼ぶ（投稿画面を閉じたあとのこともある）
-      const strokeHashes = new Set(drawnHashes.current);
-      const build = async (media: UploadedMedia[]) => {
+      // strokes：落書きの描き順のイベント（kind 2773）も作る（予約・編集では作らない。画像だけを出す）
+      const build = async (media: UploadedMedia[], strokes = true) => {
         // 添付の URL は本文の最後に足す（連投では 1 つ目に）
         const urls = media.map((m) => m.url).join("\n");
         const withMedia = (t: string) => (urls ? `${t.trimEnd()}${t.trim() ? "\n" : ""}${urls}` : t);
@@ -654,10 +675,20 @@ export default function ComposeScreen() {
           tags.push(["emoji", e.shortcode, e.url]);
           emojiDone.add(e.shortcode);
         }
-        for (const m of media)
-          if (asPicture || content.includes(m.url)) tags.push(imetaTag(m));
-        // お絵かきの「描くところ」：線のデータを入れた絵が、そのまま（同じハッシュで）置かれたときだけ印を付ける
-        for (const m of media) if (strokeHashes.has(m.sha256)) tags.push([CUSTOM_TAGS.strokes, m.url]);
+        // 落書き：説明（alt）がなければ「落書き」と付け、描き順のイベントを署名して、投稿から独自のタグで指す。
+        // 線のデータが大きすぎる・署名できなかったときは、画像だけを出す（signStrokes が null を返す）
+        const doodleTags: string[][] = [];
+        const companions: NDKEvent[] = [];
+        for (const m of media) {
+          if (!asPicture && !content.includes(m.url)) continue;
+          const doc = doodleForSha(m.sha256);
+          tags.push(imetaTag(doc && !m.alt?.trim() ? { ...m, alt: doc.base ? t("落書きの返信") : t("落書き") } : m));
+          if (!doc || !strokes) continue;
+          const ev = await signStrokes(doc, m, signer, author);
+          if (!ev) continue;
+          doodleTags.push(doodleRefTag({ id: ev.id, relay: strokesRelayHint(), x: m.sha256 }));
+          companions.push(ev);
+        }
         if (asPicture) tags.push(...pictureTags(media, textBody));
         if (warning !== null)
           tags.push(
@@ -682,7 +713,8 @@ export default function ComposeScreen() {
         // Zap を分ける（["zap", 公開鍵, リレー, 重み]）
         tags.push(...zapSplit.tags());
         const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
-        return { content, tags, parts };
+        // doodleTags は画像の入っている投稿（連投なら 1 つ目）にだけ付ける。companions は投稿と一緒に上げる
+        return { content, tags, parts, doodleTags, companions };
       };
 
       // 使ったタグは、次から「#」の候補に出す
@@ -696,12 +728,15 @@ export default function ComposeScreen() {
         saveDraft({ ...draftBase, media });
         sent.current = true;
         let leaveMs = 0;
+        let companions: NDKEvent[] = [];
         sendInBackground({
           media: att.slots(),
           sign: async (list) => {
             const b = await build(list);
-            return signNote(b.content, replyTo ?? undefined, b.tags, signer, undefined, kind, { skipP, author });
+            companions = b.companions;
+            return signNote(b.content, replyTo ?? undefined, [...b.tags, ...b.doodleTags], signer, undefined, kind, { skipP, author });
           },
+          companions: () => companions,
           undo: usePrefs.getState().undoSend,
           pressedAt,
           replyTo: replyTo ?? undefined,
@@ -717,7 +752,9 @@ export default function ComposeScreen() {
       }
 
       // 予約・連投・書き直しは、置いている途中の写真が終わるのを待ってから組み立てる
-      const { content, tags, parts } = await build(uploading > 0 ? await att.settle() : media);
+      // 予約と「編集として出す」は、描き順のイベントを作らない（あとで上げる・元の投稿を差し替えるので、画像だけにする）
+      const editing = !!rewriteOf && editMode === "edit" && canEditAsModification(rewriteOf);
+      const { content, tags, parts, doodleTags, companions } = await build(uploading > 0 ? await att.settle() : media, !sendAt && !editing);
       if (sendAt) {
         // 予約送信：いま署名だけして、この端末に置いておく（時刻は送る時刻。連投は 1 秒ずつずらして順番を保つ）
         const events: NDKEvent[] = [];
@@ -756,11 +793,13 @@ export default function ComposeScreen() {
       setDelivery({ targets: [], ok: [], failed: [] });
       setDeliveryDone(false);
       let prev = replyTo ?? undefined;
-      for (const part of parts) {
+      // 落書きの描き順のイベントは、投稿より先に上げはじめる（投稿を見た人が、すぐ再生できるように）
+      void publishStrokes(companions);
+      for (const [i, part] of parts.entries()) {
         // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
         const own =
           parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-        prev = await publishNote(part, prev, own, setDelivery, signer, kind, { skipP, author });
+        prev = await publishNote(part, prev, i === 0 ? [...own, ...doodleTags] : own, setDelivery, signer, kind, { skipP, author });
       }
       sent.current = true;
       removeDraft(key, author);
@@ -1204,7 +1243,7 @@ export default function ComposeScreen() {
               <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
                 <ToolButton icon="image-plus" label={t("画像・動画を添付")} active={uploading > 0} onPress={() => void attach()} />
                 <ToolButton icon="at" label={t("メンションを入れる")} onPress={insertAt} />
-                <ToolButton icon="edit" label={t("お絵かき")} active={drawing} onPress={() => setDrawing(true)} />
+                <ToolButton icon="pencil" label={t("落書き")} active={drawing} onPress={() => setDrawing(true)} />
                 <View className="flex-1" />
                 {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
                 {chars > 0 ? <CharRing chars={chars} parts={threadCount} /> : null}
@@ -1446,15 +1485,15 @@ export default function ComposeScreen() {
           ) : null}
         </Window>
       </View>
-      {/* お絵かき：描き終えたら PNG にして添付に足す（置き場所に上げるのは添付の道筋） */}
+      {/* 落書き：描き終えたら PNG にして添付に足す（置き場所に上げるのは添付の道筋）。返信では、返信先の画像かカードの上に描ける */}
       <DrawPad
         visible={drawing}
+        target={drawTarget}
+        owner={authorPubkey}
         onClose={() => setDrawing(false)}
-        replay={replayOn}
-        onDone={(d) => {
+        onDone={(m) => {
           setDrawing(false);
-          if (d.strokesHash) drawnHashes.current.add(d.strokesHash);
-          att.add([d.media]);
+          att.add([m]);
         }}
       />
       {/* iPhone ではこの画面がシートになるので、メニューと知らせの置き場は ScreenFrame がこの中にも置く（hostStack.ts） */}

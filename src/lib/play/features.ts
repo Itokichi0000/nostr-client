@@ -59,11 +59,6 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "shorts", label: "ショート動画", desc: "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFolders", label: "ブックマークのフォルダ", desc: "ブックマークをフォルダに分けて取っておけます（フォルダの中身は公開のリストです）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
-  // ── 描く（フェーズ D：落書き。お絵かきそのものは投稿画面の道具に前からある）
-  { id: "drawReply", label: "絵で返信", desc: "返信ボタンの長押しで、お絵かきを開いて返信します", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "drawReplay", label: "描くところを再生", desc: "お絵かきに描いた順を入れて、▶ で描くところを見られます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "drawStamp", label: "手描きスタンプ", desc: "自分のスタンプを、その場で描いて作れます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "drawDm", label: "手書きの DM", desc: "DM にお絵かきを添えられます（暗号化して送ります）", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

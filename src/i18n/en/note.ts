@@ -505,7 +505,6 @@ const note: Dict = {
   "いまのスタンプ（{n}）": "Your stickers ({n})",
   ":{code}: を外す": "Remove :{code}:",
   ":名前: と書くと、投稿や DM の中でも使えます。正方形・背景が透明な画像がきれいです": "Write :name: to use it in posts and DMs too. Square images with transparent backgrounds look best",
-  "好きな画像をスタンプにして、リアクション・投稿・DM で使えます。のろしスタンプ（20 種類）といっしょに、絵文字の一覧の「自分のスタンプ」に並びます": "Turn any image into a sticker for reactions, posts and DMs. They appear under \"My stickers\" in the emoji list, next to the Noroshi stickers",
   "この投稿に返信する": "Reply to this post",
   "リンクの形が読み取れませんでした": "Couldn't read the link",
   "つないでいるリレーにこの投稿がないか、まだ届いていないのかもしれません": "Your relays may not have this post, or it hasn't arrived yet",

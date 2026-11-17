@@ -144,7 +144,6 @@ function Shell() {
             {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
             <Stack.Screen name="stream/[naddr]" />
             {/* 落書き：描く過程の再生（components/draw） */}
-            <Stack.Screen name="draw-replay" />
             {/* ショート動画（遊び機能）：黒い地の全画面 */}
             <Stack.Screen name="shorts" options={{ contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen

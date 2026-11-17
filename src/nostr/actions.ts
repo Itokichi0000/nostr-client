@@ -20,6 +20,8 @@ import { ownListReadUrls } from "./publishTargets";
 import { relaySetNow } from "./relayHealth";
 import { copyOf } from "./genuineCopies";
 import { lookupNip05 } from "./nip05";
+import { replyTags } from "./replyTags";
+import { strokesIdsOf } from "./doodleSpec";
 import { verified } from "./sigQueue";
 import { AccountChangedError, signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { bumpStats, markCounted, reactionLabel, useStatsStore } from "./stats";
@@ -31,6 +33,7 @@ import { recordPost } from "@/lib/localStats";
 // Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
 import { normalizeRefs } from "@/lib/bech32Refs";
 import { assertNoSecret } from "@/lib/secretGuard";
+import { emojiTag } from "@/lib/nostrTags";
 import { t } from "@/i18n";
 
 export class NotSignedInError extends Error {
@@ -44,29 +47,6 @@ function requireSigner() {
 }
 
 const sign = signEvent;
-
-/**
- * 返信のタグ（NIP-10 の root / reply 印）。NDK の reply() は返信先の e タグ（返信先自身の reply 印も）を
- * そのまま写すため、返信への返信がひとつ上の投稿への返信として扱われてしまう。そこで自分で組み立てる：
- * スレッドの最初の投稿に root、返信先に reply。p タグは返信先の人を先頭に、返信先の p タグを重複なしで続ける
- */
-function replyTags(parent: NDKEvent, me: string | undefined, skipP?: ReadonlySet<string>): NDKTag[] {
-  const hint = (e: NDKEvent) => e.relay?.url ?? "";
-  const eTags = parent.tags.filter((t) => t[0] === "e" && t[1]);
-  // root の印。印のない古い形式なら最初の e タグが root
-  const rootTag = eTags.find((t) => t[3] === "root") ?? (eTags.some((t) => t[3]) ? undefined : eTags[0]);
-  const tags: NDKTag[] = [];
-  if (rootTag && rootTag[1] !== parent.id) {
-    tags.push(["e", rootTag[1], rootTag[2] ?? "", "root", ...(rootTag[4] ? [rootTag[4]] : [])]);
-    tags.push(["e", parent.id, hint(parent), "reply", parent.pubkey]);
-  } else {
-    tags.push(["e", parent.id, hint(parent), "root", parent.pubkey]);
-  }
-  const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
-  // skipP：投稿画面の「通知が届く人」で外した人には付けない（返信先の作者は外せない）
-  for (const p of new Set(people)) if (p !== me && (p === parent.pubkey || !skipP?.has(p))) tags.push(["p", p]);
-  return tags;
-}
 
 /**
  * NIP-22 のコメント（kind 1111）のタグ。kind 1 以外（コミュニティの投稿 1111・写真 20・投票 1068 など）への返信に使う。
@@ -232,7 +212,7 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   try {
     const reaction = await target.react(content, false);
     // 絵文字パックから選んだものは、4 つ目にパックの座標を入れる（NIP-30。見た人がそのパックを開けるように）
-    if (emoji) reaction.tags.push(emoji.set ? ["emoji", emoji.shortcode, emoji.url, emoji.set] : ["emoji", emoji.shortcode, emoji.url]);
+    if (emoji) reaction.tags.push(emojiTag(emoji.shortcode, emoji.url, emoji.set));
     await sign(reaction);
     await publishFast(reaction);
     markCounted(reaction.id);
@@ -296,6 +276,8 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
     throw new Error(t("自分の投稿だけ削除できます"));
   }
   const deletion = await event.delete(undefined, false);
+  // 落書きの描き順のイベント（kind 2773。docs/doodle.md）も一緒に消す
+  for (const id of strokesIdsOf(event.tags)) deletion.tags.push(["e", id]);
   await sign(deletion);
   await publishFast(deletion);
   useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));

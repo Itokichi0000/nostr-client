@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,6 +27,9 @@ import { useCanSign } from "@/nostr/account";
 // 写真をダブルタップでいいね（Instagram・Threads と同じ）
 import { HeartLayer, useDoubleTapLike } from "./doubleTapLike";
 import { LikeTarget } from "./likeTarget";
+// 落書きの描き順の再生（docs/doodle.md）
+import { DoodleReplay } from "@/components/draw/DoodleReplay";
+import { DoodleSource } from "./doodleSource";
 import { t } from "@/i18n";
 
 /** 小さな画像の、画面の中の位置（全画面をそこから広げる） */
@@ -179,6 +182,11 @@ function Tile({
     el.measureInWindow((x, y, width, height) => onPress(width > 0 && height > 0 ? { x, y, width, height } : undefined));
   };
   const double = useDoubleTapLike(canSign && !failed ? target : null, press);
+  // 落書き（docs/doodle.md）：この画像の描き順を投稿が指していれば、「描くところを見る」を出す。押すと、画像の上で描いた順に再生する
+  const doodles = useContext(DoodleSource);
+  const doodle = !failed && !overlay && img.meta?.x ? doodles?.refs.find((r) => r.x === img.meta?.x) : undefined;
+  const [replaying, setReplaying] = useState(false);
+  const endReplay = useCallback(() => setReplaying(false), []);
   if (failed && compact) {
     // 1 枚だけの画像が読めないときは、小さな行にしてブラウザで開けるようにする
     return (
@@ -246,6 +254,26 @@ function Tile({
         </View>
       ) : null}
       <HeartLayer hearts={double.hearts} onDone={double.remove} />
+      {doodle && doodles && replaying ? <DoodleReplay doodle={doodle} author={doodles.author} onEnd={endReplay} /> : null}
+      {doodle && !replaying ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("描くところを見る")}
+          hitSlop={6}
+          onPress={() => {
+            feedback.tap();
+            setReplaying(true);
+          }}
+          className="absolute bottom-[8px] left-[8px] h-[30px] flex-row items-center gap-[4px] rounded-full px-[10px]"
+          // 画像の上なので、どのテーマでも暗い地に白い文字
+          style={{ backgroundColor: "rgba(0,0,0,0.62)" }}
+        >
+          <Icon name="play" size={13} color="#ffffff" />
+          <Txt className="text-[11.5px] font-bold" style={{ color: "#ffffff" }} maxFontSizeMultiplier={1.2}>
+            {t("描くところ")}
+          </Txt>
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 }

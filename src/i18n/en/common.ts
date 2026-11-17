@@ -252,7 +252,6 @@ const common: Dict = {
   "ミュートを解除": "Unmute",
   "書いています…": "Saving…",
   "説明（なくてもよい）": "Description (optional)",
-  "お絵かき": "Drawing",
   "ライブ配信": "Live stream",
   "・使用中": " · in use",
   "基本": "Basics",

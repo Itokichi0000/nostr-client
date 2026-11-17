@@ -1,22 +1,45 @@
-// お絵かきの線（画面の部品を持たない）。点は 1000 × 1000 の紙の上の位置で持ち、描くときも書き出すときも同じ形の path にする
+// 落書きの線（画面の部品を持たない。Node のテストからも読む）。点は紙の上の位置（長い辺が 1000）で持ち、
+// 描くときも書き出すときも同じ形の path にする
 import type { PickedMedia } from "@/lib/upload";
+import type { Stroke } from "@/lib/doodleCodec";
 
-/** 紙の大きさ（viewBox） */
+export type { Stroke } from "@/lib/doodleCodec";
+
+/** 紙の長い辺（viewBox） */
 export const PAPER = 1000;
-/** 書き出す画像の大きさ（四角） */
-export const EXPORT_PX = 1024;
+/** 書き出す画像の長い辺（px） */
+export const EXPORT_PX = 1080;
+/** 手描きスタンプの大きさ（px、正方形） */
+export const STAMP_PX = 256;
 /** 1 つの線の点の数の上限（長く描き続けても重くならないように） */
 export const MAX_POINTS = 4000;
 /** 線の数の上限 */
 export const MAX_STROKES = 600;
 
-/** 1 本の線。color が null なら消しゴム（紙の色で塗る） */
-export type Stroke = { pts: number[]; color: string | null; width: number };
+/** 紙の大きさ（紙の上の長さ。長い辺が PAPER） */
+export type Sheet = { w: number; h: number };
+export const SQUARE: Sheet = { w: PAPER, h: PAPER };
+
+/** 幅と高さの比から、紙の大きさを決める（長い辺を PAPER に。細長すぎるものは 1:3 までにする） */
+export function sheetFor(width: number, height: number): Sheet {
+  if (!(width > 0) || !(height > 0)) return SQUARE;
+  const ratio = Math.max(1 / 3, Math.min(3, width / height));
+  return ratio >= 1 ? { w: PAPER, h: Math.round(PAPER / ratio) } : { w: Math.round(PAPER * ratio), h: PAPER };
+}
+
+/** 書き出す画像の大きさ（px）。長い辺を long に、縦横比は紙と同じ */
+export function exportSize(sheet: Sheet, long = EXPORT_PX): { width: number; height: number } {
+  const scale = long / Math.max(sheet.w, sheet.h);
+  return { width: Math.max(1, Math.round(sheet.w * scale)), height: Math.max(1, Math.round(sheet.h * scale)) };
+}
 
 /** 紙の色（名前は出すときに t() で訳す） */
 export const PAPERS = [
   { id: "washi", label: "和紙", color: "#fbf6ea" }, // i18n-ignore
   { id: "white", label: "白", color: "#ffffff" }, // i18n-ignore
+  { id: "sky", label: "空色", color: "#dff1ff" }, // i18n-ignore
+  { id: "sakura", label: "桜色", color: "#ffe6ee" }, // i18n-ignore
+  { id: "leaf", label: "若草", color: "#e6f6dc" }, // i18n-ignore
   { id: "night", label: "夜", color: "#25212f" }, // i18n-ignore
 ] as const;
 export type PaperId = (typeof PAPERS)[number]["id"];
@@ -40,6 +63,13 @@ export const WIDTHS = [
   { label: "太い", width: 30 }, // i18n-ignore
 ] as const;
 
+/** スタンプの筆の太さ（小さく縮めて使うので、太め） */
+export const STAMP_WIDTHS = [
+  { label: "細い", width: 18 }, // i18n-ignore
+  { label: "ふつう", width: 36 }, // i18n-ignore
+  { label: "太い", width: 64 }, // i18n-ignore
+] as const;
+
 const r = (n: number) => Math.round(n * 10) / 10;
 
 /**
@@ -47,7 +77,7 @@ const r = (n: number) => Math.round(n * 10) / 10;
  * 1 点だけなら、丸い点（線の端が丸いので、ごく短い線で点になる）
  */
 export function inkPath(pts: number[]): string {
-  const n = pts.length / 2;
+  const n = pts.length >> 1;
   if (n === 0) return "";
   if (n === 1) return `M${r(pts[0])} ${r(pts[1])}L${r(pts[0] + 0.1)} ${r(pts[1])}`;
   if (n === 2) return `M${r(pts[0])} ${r(pts[1])}L${r(pts[2])} ${r(pts[3])}`;
@@ -62,19 +92,34 @@ export function inkPath(pts: number[]): string {
   return `${d}L${r(pts[(n - 1) * 2])} ${r(pts[(n - 1) * 2 + 1])}`;
 }
 
-/** スタンプとして書き出す大きさ（四角。地は透明） */
-export const STAMP_PX = 512;
+/**
+ * 透明な紙（下に画像・カードを敷いた落書き、スタンプ）の線の重なり。消しゴムの線は、それより前の線だけを消す：
+ * 続いた消しゴムの線をひとまとめのマスクにして、それまでの線をそのマスクで包む（あとから描いた線は消えない）。
+ * draw：そのまま描く線。erased：inner を、erasers の線の形でくり抜いて描く
+ */
+export type InkNode = { kind: "draw"; strokes: Stroke[] } | { kind: "erased"; inner: InkNode[]; erasers: Stroke[] };
 
-/** 書き出した画像を、添付と同じ形（選んだ写真）にする */
-export function pngMedia(uri: string, extra: Partial<PickedMedia> = {}): PickedMedia {
-  return { uri, mime: "image/png", width: EXPORT_PX, height: EXPORT_PX, ...extra };
+export function inkLayers(strokes: readonly Stroke[]): InkNode[] {
+  let nodes: InkNode[] = [];
+  let i = 0;
+  while (i < strokes.length) {
+    const s = strokes[i];
+    if (s.color !== null) {
+      const last = nodes[nodes.length - 1];
+      if (last?.kind === "draw") last.strokes.push(s);
+      else nodes.push({ kind: "draw", strokes: [s] });
+      i += 1;
+      continue;
+    }
+    const erasers: Stroke[] = [];
+    while (i < strokes.length && strokes[i].color === null) erasers.push(strokes[i++]);
+    // まだ何も描いていなければ、消すものがない
+    if (nodes.length > 0) nodes = [{ kind: "erased", inner: nodes, erasers }];
+  }
+  return nodes;
 }
 
-/** 書き出しの選び方。transparent：紙を塗らない（スタンプ）。replay：線のデータを絵の中に入れる（描く過程の再生） */
-export type ExportOptions = { transparent?: boolean; replay?: boolean };
-
-/**
- * 書き出した結果。strokesHash：線のデータを入れた絵の中身の SHA-256（入れたときだけ）。置き場所に上げたあと、
- * 同じハッシュのまま置かれた絵にだけ、再生の印（noroshi-strokes のタグ）を付ける（途中で描き直されたら、線のデータは残っていない）
- */
-export type Drawn = { media: PickedMedia; strokesHash?: string };
+/** 書き出した画像を、添付と同じ形（選んだ写真）にする */
+export function pngMedia(uri: string, size: { width: number; height: number }, extra: Partial<PickedMedia> = {}): PickedMedia {
+  return { uri, mime: "image/png", width: size.width, height: size.height, ...extra };
+}
