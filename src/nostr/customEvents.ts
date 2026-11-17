@@ -37,6 +37,14 @@ export const CUSTOM_TAGS = {
   storyFromText: "noroshi-from-text",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
   doodleRef: DOODLE_REF_TAG,
+  // ── 合言葉投稿（遊び機能 secretWord。kind 1 に付ける。lib/play/secretWord.ts）
+  /** この投稿の本文は、合言葉で包んである（値は形の版 "v1"） */
+  secret: "noroshi-secret",
+  /** 合言葉のヒント（書いた人が付けたときだけ） */
+  secretHint: "noroshi-secret-hint",
+  // ── 俳句モード（遊び機能 haiku。kind 1 に付ける。lib/play/haiku.ts）
+  /** 俳句・川柳（値は句の形 "5-7-5"）。本文は 3 行の文のまま */
+  verse: "noroshi-verse",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

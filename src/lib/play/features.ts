@@ -59,6 +59,14 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "shorts", label: "ショート動画", desc: "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFolders", label: "ブックマークのフォルダ", desc: "ブックマークをフォルダに分けて取っておけます（フォルダの中身は公開のリストです）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
+  // ── 投稿を作る（post2：合言葉・俳句・語尾・酔っ払いガード・タイプライター音・ルーレット・使い捨て）
+  { id: "secretWord", label: "合言葉投稿", desc: "合言葉を知っている人だけが読める投稿を作れます（短い合言葉は破られます。本当の秘密には DM を）", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "haiku", label: "俳句モード", desc: "5・7・5 の音を数えながら書けます。俳句・川柳の投稿は短冊の形で出ます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "dialect", label: "語尾フィルター", desc: "投稿の文を、関西弁・武士語などの口調に変えるボタンを出します", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "drunkGuard", label: "酔っ払いガード", desc: "決めた時間帯に投稿するとき、送る前にかんたんな計算問題を出します", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "typeSound", label: "タイプライター音", desc: "投稿を打つたびに打鍵の音、送るときにベルの音を鳴らします（効果音がオンのとき）", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "draftRoulette", label: "投稿ルーレット", desc: "下書きの一覧に、くじで 1 つ選んで開くボタンを出します（送るのは自分で）", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "burner", label: "使い捨て投稿", desc: "その場で作ってすぐ捨てる鍵で、名前のない投稿を上げる画面（メニューに出ます）", group: "post", kind: "feature", defaultOn: false, platforms: ["web"] }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

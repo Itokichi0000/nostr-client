@@ -2,6 +2,7 @@
 //   node scripts/make-sounds.mjs  → assets/sounds/*.wav
 // ふだん鳴らすのは 3 つだけ：送った（send）・Zap（zap）・通知（alert）。タブの切り替え・いいねは触覚だけ（lib/feedback.ts）。
 // 演出レイヤー（components/fx）の音：コイン（coin）・煙（puff）・火（crackle）・紙吹雪（pop）。遊び機能の演出が呼んだときだけ鳴る。
+// タイプライター音（遊び機能 typeSound）：打鍵（key）・送るときのベル（ding）。
 // どれも数式から作る合成音で、外の音源は使っていない（docs/credits.md）
 import { writeFileSync } from "node:fs";
 
@@ -134,6 +135,15 @@ const sounds = {
   ]),
   // 紙吹雪：はじける「ぽんっ」
   pop: withBursts(render([tone({ from: 760, to: 240, ms: 150, decay: 38, volume: 0.5, bright: 0.1 })], 200), [{ ms: 60, decay: 14, volume: 0.35, soft: 0.6, attackMs: 0.5, seed: 21 }]),
+  // タイプライター（遊び機能 typeSound）：打鍵の小さな「カチッ」と、送るときのベルの「チーン」
+  key: withBursts(render([tone({ from: 520, to: 180, ms: 38, decay: 9, volume: 0.22, bright: 0.3 })], 55), [{ ms: 22, decay: 4, volume: 0.7, soft: 0.35, attackMs: 0.3, seed: 31 }]),
+  ding: render(
+    [
+      tone({ from: 2093, ms: 620, decay: 190, volume: 0.34, bright: 0.28 }),
+      tone({ from: 4186, ms: 300, decay: 70, volume: 0.1, bright: 0 }),
+    ],
+    660,
+  ),
 };
 
 for (const [name, samples] of Object.entries(sounds)) {
