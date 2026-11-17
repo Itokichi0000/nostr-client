@@ -22,4 +22,7 @@ export const PLAY_SCREENS: PlayScreen[] = [
   { path: "/shout", label: "穴に叫ぶ", short: "穴に叫ぶ", shortEn: "Shout", tag: "送らない・残さない", icon: "megaphone", desc: "書いた文が穴に吸い込まれて消える", play: "shoutHole" }, // i18n-ignore
   { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
   { path: "/radio", label: "ラジオモード", short: "ラジオ", shortEn: "Radio", tag: "読み上げで聴く", icon: "megaphone", desc: "タイムラインの投稿を、読み上げで順に聴く", play: "radioMode" }, // i18n-ignore
+  { path: "/campfire", label: "焚き火部屋", short: "焚き火部屋", shortEn: "Campfire", tag: "いまいる人と", icon: "flame", desc: "同じ部屋に入った人の顔を、焚き火のまわりに並べる", play: "campfireRoom" }, // i18n-ignore
+  { path: "/bigbang", label: "一斉投稿", short: "一斉投稿", shortEn: "Big bang", tag: "1 日 1 回みんなで", icon: "megaphone", desc: "日付から決まる時刻に、みんなで一斉に投稿する", play: "bigBang" }, // i18n-ignore
+  { path: "/checkin", label: "会場チェックイン", short: "チェックイン", shortEn: "Check-in", tag: "会場の QR", icon: "qr", desc: "会場の QR を出し、チェックインした人にバッジを贈る", play: "checkin" }, // i18n-ignore
 ];

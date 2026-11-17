@@ -43,6 +43,7 @@ import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
 import { startBookmarkFolders, stopBookmarkFolders } from "./bookmarkFolders";
 import { syncDailyFireNotice } from "@/lib/play/dailyFire";
+import { syncBigBangNotices } from "@/components/live/bigBangNotice";
 import { usePlay } from "@/lib/play/flags";
 import { startCollectWatch } from "@/components/collect/collectWatch";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
@@ -228,6 +229,11 @@ export function Services() {
   useEffect(() => {
     if (me) void syncDailyFireNotice(false);
   }, [me, dailyFireOn]);
+  // 一斉投稿モード（遊び機能 bigBang）：これからの時刻に端末の通知を頼む（iPhone・Android）。オフにしたら取り消す
+  const bigBangOn = usePlay("bigBang");
+  useEffect(() => {
+    void syncBigBangNotices(bigBangOn);
+  }, [bigBangOn]);
 
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {

@@ -20,6 +20,17 @@ export const CUSTOM_KINDS = {
   doodleStrokes: DOODLE_STROKES_KIND,
 } as const;
 
+/**
+ * 独自の一時イベント（kind 20000〜29999。リレーは保存せず、いま購読している人にだけ配る）。公開のイベントなので、だれでも読める。
+ * 焚き火部屋（遊び機能 campfireRoom）・乾杯（kanpai）。docs/custom-events.md
+ */
+export const LIVE_KINDS = {
+  /** 焚き火部屋に「いる」（本文なし。1 分ごとに出しなおす） */
+  campfire: 20771,
+  /** 乾杯を押した */
+  kanpai: 20772,
+} as const;
+
 /** 公開の投稿・Kemuri に付ける独自のタグ */
 export const CUSTOM_TAGS = {
   // ── Kemuri（ストーリー。kind 20 に付ける。nostr/stories.ts）
@@ -63,6 +74,21 @@ export const CUSTOM_TAGS = {
   // ── 連打リアクション（遊び機能 rapidReact。kind 7 に付ける。lib/play/reactMath.ts の rapidCount・rapidTag）
   /** 押した回数（"1"〜"100"）。ほかのクライアントでは、ふつうの 1 つのリアクション */
   rapidCount: "noroshi-count",
+  // ── みんなで遊ぶ（まとまり live8。lib/play/liveMath.ts・janken.ts。docs/custom-events.md）
+  /** t タグの値：焚き火部屋の「いる」・乾杯の一時イベント（LIVE_KINDS） */
+  campfire: "noroshi-campfire",
+  /** 焚き火部屋の名前（24 文字まで） */
+  campfireRoom: "noroshi-room",
+  /** じゃんけん：手と乱数のハッシュ（["noroshi-janken", "v1", <sha256>]） */
+  janken: "noroshi-janken",
+  /** じゃんけん：返信で出した手（rock・scissors・paper） */
+  jankenMove: "noroshi-janken-move",
+  /** じゃんけん：出した人が明かす手と乱数 */
+  jankenReveal: "noroshi-janken-reveal",
+  /** t タグの値：一斉投稿モードの時刻に書いた投稿 */
+  bigBang: "noroshi-bigbang",
+  /** 会場チェックイン：DM（NIP-17 の rumor）に付ける、バッジの座標（30009:<主催者>:<d>） */
+  checkin: "noroshi-checkin",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

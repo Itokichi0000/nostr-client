@@ -24,7 +24,7 @@ async function allowed(ask: boolean): Promise<boolean> {
 
 /**
  * key（同じ key は置き換える）の通知を、at（UNIX 秒）に鳴らすよう頼む。eventId：押したら開く投稿。
- * opts.path：押したら開くアプリの中の画面（push.ts の listenForTaps が受け付けるものだけ。eventId より後回し）。
+ * opts.path：押したら開くアプリの中の画面（push.ts の listenForTaps が受け付けるものだけ。eventId より先。一斉投稿の /bigbang・今日の焚き火など）。
  * opts.ask：許可がまだないとき、聞いてよいか（既定は聞く。アプリを開いたときの頼み直しでは false）
  * 頼めたら true（許可がない・時刻が過ぎている・端末が断った、は false。投げない）
  */
@@ -35,7 +35,7 @@ export async function scheduleLocalNotice(key: string, at: number, title: string
     await Notifications.cancelScheduledNotificationAsync(key).catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: key,
-      content: { title, body: body.slice(0, 200), data: eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : opts?.path && /^\/[a-z-]{1,30}$/.test(opts.path) ? { url: opts.path } : {} },
+      content: { title, body: body.slice(0, 200), data: opts?.path && /^\/[a-z-]{1,30}$/.test(opts.path) ? { url: opts.path } : eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : {} },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at * 1000), channelId: "default" },
     });
     return true;
