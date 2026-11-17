@@ -14,6 +14,7 @@ import { feedback } from "@/lib/feedback";
 import { usePlayFlags } from "@/lib/play/flags";
 import { FONT_MONO } from "@/theme/fonts";
 import { TIMELINE_MODE, registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, useModeNotes, useName } from "../modeFeed";
 import { rpgPages } from "../modesMath";
 
@@ -22,6 +23,8 @@ const MONO = { fontFamily: FONT_MONO, color: WIN.text, fontSize: 16, lineHeight:
 const WRAP = Platform.OS === "web" ? ({ overflowWrap: "anywhere", wordBreak: "break-word" } as object) : null;
 
 function RpgMode({ feed, feedId }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const setMode = usePlayFlags((s) => s.setMode);
   const { shown, more } = useModeNotes(feed, { step: 20 });
   // 読んでいる投稿（id で覚える。新着が上に足されても、読んでいるものはそのまま）とページ

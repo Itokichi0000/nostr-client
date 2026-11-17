@@ -14,6 +14,7 @@ import { useCanSign } from "@/nostr/account";
 import { publishNote } from "@/nostr/actions";
 import { FONT_MONO } from "@/theme/fonts";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, useModeNotes, useName } from "../modeFeed";
 import { numberOldestFirst, parseTerminal } from "../modesMath";
 
@@ -54,6 +55,8 @@ const FeedLine = memo(function FeedLine({ line }: { line: Line }) {
 });
 
 function TerminalMode({ feed, feedId }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const canSign = useCanSign();
   // キーボードが出たら、入力欄をその上に（出ていないときは、下のメニューと投稿ボタンの分をあける）
   const keyboard = useKeyboardInset();

@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/Placeholders";
 import { BodyText, Txt } from "@/components/Txt";
 import { isEnglish, t } from "@/i18n";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, replyParent, useModeNotes, useName } from "../modeFeed";
 import { chanDate, chanId, numberOldestFirst } from "../modesMath";
 
@@ -48,6 +49,8 @@ const ResRow = memo(function ResRow({ res, weekdays }: { res: Res; weekdays: rea
 });
 
 function ChanMode({ feed }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const weekdays = isEnglish() ? WEEKDAYS_EN : WEEKDAYS_JA;
   const { shown, more } = useModeNotes(feed, { step: 50 });
   const list = useMemo<Res[]>(() => {

@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { STORY_TAG } from "@/nostr/stories";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { openThread, useModeNotes } from "../modeFeed";
 
 const pickPhoto = (e: NDKEvent) =>
@@ -41,6 +42,8 @@ const TileView = memo(function TileView({ tile, size }: { tile: Tile; size: numb
 });
 
 function InstagramMode({ feed }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const { width } = useWindowDimensions();
   const cols = width >= 900 ? 4 : 3;
   const size = Math.floor((Math.min(width, 600) - (cols - 1) * 2) / cols);

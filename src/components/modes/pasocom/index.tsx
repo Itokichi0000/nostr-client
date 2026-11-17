@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { usePlayOpt, setPlayOpt } from "@/lib/play/opts";
 import { FONT_MONO } from "@/theme/fonts";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, useModeNotes, useName } from "../modeFeed";
 import { numberOldestFirst, pasocomDate, pasocomNo } from "../modesMath";
 
@@ -43,6 +44,8 @@ const PostRow = memo(function PostRow({ post, ink }: { post: Post; ink: Ink }) {
 });
 
 function PasocomMode({ feed }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const ink: Ink = usePlayOpt<string>("modePasocom", "ink", "green") === "amber" ? "amber" : "green";
   const { shown, more } = useModeNotes(feed, { step: 40 });
   const list = useMemo<Post[]>(() => {

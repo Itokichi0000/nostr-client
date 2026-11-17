@@ -13,6 +13,7 @@ import { clockTime } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, replyParent, useModeNotes, useName } from "../modeFeed";
 import { firstLine } from "../modesMath";
 
@@ -79,6 +80,8 @@ const Bubble = memo(function Bubble({ msg }: { msg: Msg }) {
 });
 
 function LineMode({ feed }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const me = useAccount((s) => s.pubkey);
   const { shown, more } = useModeNotes(feed, { step: 40 });
   // 返信先（手元の一覧にあるもの）。名前と本文を出すので、確かめたものだけ使う

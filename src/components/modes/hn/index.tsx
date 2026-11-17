@@ -11,6 +11,7 @@ import { t } from "@/i18n";
 import { useMinuteNow } from "@/lib/clock";
 import { relativeTime } from "@/lib/format";
 import { registerViewMode, type ViewModeProps } from "../registry";
+import { useLiveFeed } from "../modes2Feed";
 import { modeText, openThread, useModeNotes, useModeStats, useName } from "../modeFeed";
 import { firstLine, hasMoreLines, hnOrder, hnPoints } from "../modesMath";
 
@@ -48,6 +49,8 @@ const HnRow = memo(function HnRow({ row }: { row: Row }) {
 });
 
 function HnMode({ feed }: ViewModeProps) {
+  // 開いているあいだも新着を入れる（タイムラインは外れるときに feed を止めるので、そのままだと新着が溜まるだけだった）
+  useLiveFeed(feed);
   const now = useMinuteNow();
   const { shown, more } = useModeNotes(feed, { step: 30 });
   const ids = useMemo(() => shown.map((e) => e.id), [shown]);
