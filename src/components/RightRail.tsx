@@ -24,6 +24,7 @@ import { useHomeDigest } from "./home/homeDigest";
 import { Icon, type IconName } from "./icons/Icon";
 import { FollowButton, PersonRow } from "./PersonRow";
 import { openRelayStatus } from "./relayStatus";
+import { HalvingCard } from "./scene/Halving";
 import { Txt } from "./Txt";
 import { t } from "@/i18n";
 
@@ -247,6 +248,7 @@ export function RightRail({ width = 320 }: { width?: number }) {
       <Trending />
       <Tags />
       <Suggestions />
+      <HalvingCard />
       <Footer />
     </ScrollView>
   );

@@ -59,6 +59,12 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "shorts", label: "ショート動画", desc: "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFolders", label: "ブックマークのフォルダ", desc: "ブックマークをフォルダに分けて取っておけます（フォルダの中身は公開のリストです）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
+  // ── タイムラインの景色（scene1。components/scene・lib/sceneMath.ts）
+  { id: "blockTime", label: "ブロック高の時刻表示", desc: "投稿の時刻の代わりに、書かれたころのブロック高を出します（押すと日時）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "blockLines", label: "新ブロックの区切り線", desc: "ホームのタイムラインの、新しいブロックが見つかったところに区切りを出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "priceWeather", label: "価格で天気が変わる", desc: "ホームの見出しに、ビットコインの価格の 24 時間の変わり方を天気の絵で出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  { id: "timeSky", label: "時間帯で景色が変わる", desc: "ホームの見出しの地が、朝・昼・夕方・夜の空の色にうっすら変わります", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "halving", label: "半減期カウントダウン", desc: "次の半減期までの残りのブロック数と目安の日数（メニューの「遊び場」と、パソコンの右の列）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

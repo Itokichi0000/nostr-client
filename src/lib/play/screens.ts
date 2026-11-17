@@ -12,4 +12,5 @@ type PlayScreen = Omit<MenuItem, "play" | "color"> & { play: string; color?: str
 
 export const PLAY_SCREENS: PlayScreen[] = [
   // ↓ ここに足す（1 行に 1 つ）
+  { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
 ];

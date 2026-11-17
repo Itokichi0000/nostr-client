@@ -107,7 +107,10 @@ async function pollTip() {
   if (wants.blocks > 0) void pollBlocks();
 }
 
+/** ブロックの一覧を、開いてから 1 回は読んだか */
+let blocksAsked = false;
 async function pollBlocks() {
+  blocksAsked = true;
   const blocks = parseBlocks(await getJson("/v1/blocks", 256 * 1024));
   if (blocks.length === 0) return;
   useChain.setState((s) => ({ anchors: mergeAnchors(s.anchors, blocks) }));
@@ -163,6 +166,9 @@ AppState.addEventListener("change", (state) => {
 export function watchChain(want: ChainWant): () => void {
   wants[want]++;
   sync();
+  // ブロック高だけを見張っていたところへ、あとから対応表がほしい人が来たとき（設定でオンにして戻った、など）：
+  // 次の新しいブロックを待たずに、1 回読む（まだ高さを読めていなければ、pollTip が読み終えたときに読む）
+  if (want === "blocks" && appActive && !blocksAsked && useChain.getState().height !== null) void pollBlocks();
   let released = false;
   return () => {
     if (released) return;
