@@ -14,4 +14,5 @@ export const PLAY_SCREENS: PlayScreen[] = [
   // ↓ ここに足す（1 行に 1 つ）
   { path: "/burner", label: "使い捨て投稿", short: "使い捨て", shortEn: "Burner", tag: "名前を出さずに", icon: "eye-off", desc: "その場で作って捨てる鍵で、名前のない投稿を上げる", play: "burner" }, // i18n-ignore
   { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
+  { path: "/radio", label: "ラジオモード", short: "ラジオ", shortEn: "Radio", tag: "読み上げで聴く", icon: "megaphone", desc: "タイムラインの投稿を、読み上げで順に聴く", play: "radioMode" }, // i18n-ignore
 ];

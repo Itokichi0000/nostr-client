@@ -34,6 +34,8 @@ import { Icon, type IconName } from "./icons/Icon";
 import { NoteRow } from "./note/NoteRow";
 import { PostFrame } from "./note/PostFrame";
 import { BlockLineAbove, useSceneRows } from "./scene/BlockLines";
+import { Wallpaper } from "./scene2/Wallpaper";
+import { useWindOn, WindDriver, WindMailAbove } from "./scene2/WindMail";
 import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
@@ -619,6 +621,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // rememberPosition を渡すのはホームだけ）。読んでいるあいだは、見えている行とその上の線を変えない（読んでいる位置をずらさない）
   const [lockedRows] = useState(() => () => (offsetRef.current > FREEZE_OFFSET ? viewRef.current.last : -1));
   const blockLines = useSceneRows(rememberPosition ? items : null, lockedRows);
+  // 遊び機能（初期オフ）：ホームの「フォロー」に、フォローの外の投稿をときどき 1 件まぜる（scene2/WindMail.tsx。行の上に付ける）
+  const windMail = useWindOn(!!rememberPosition && feed.key === "follow");
   // 先頭へ戻るボタン（ある程度下まで読んだら出す）
   const [showTop, setShowTop] = useState(false);
   // 戻している途中の位置（実際にその位置に着いたら null）
@@ -732,6 +736,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       return (
         <>
           {blockLines ? <BlockLineAbove id={item.event.id} /> : null}
+          {windMail ? <WindMailAbove id={item.event.id} /> : null}
           {item.event.id === boundaryId ? <NewDivider /> : null}
           {item.event.id === markId ? <ReadMarkDivider /> : null}
           {item.fold && !revealed.has(item.event.id) ? (
@@ -747,7 +752,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         </>
       );
     },
-    [boundaryId, markId, revealed, frame, selected, feed.key, me, leaving, dropLeaving, blockLines],
+    [boundaryId, markId, revealed, frame, selected, feed.key, me, leaving, dropLeaving, blockLines, windMail],
   );
   const getItemType = useCallback(
     (i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : ownRow(i, me) ? "mine" : "note"),
@@ -769,6 +774,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
 
   return (
     <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+      {/* 遊び機能（初期オフ）：ホームの一覧の地に模様をうすく敷く */}
+      {rememberPosition ? <Wallpaper /> : null}
+      {windMail ? <WindDriver rows={items} locked={lockedRows} /> : null}
       <ListGuard>
         <RevealTopContext.Provider value={revealTop}>
         <MarkCount.Provider value={markIndex}>
@@ -783,7 +791,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           renderItem={renderItem}
-          extraData={`${boundaryId}:${selected}:${markId}:${frame}:${revealed.size}:${leaving.size}:${blockLines}`}
+          extraData={`${boundaryId}:${selected}:${markId}:${frame}:${revealed.size}:${leaving.size}:${blockLines}:${windMail}`}
           // 反応の数を見えている行だけ聞くため、いつも渡す（「ここまで読んだ」の印も、これで覚える）
           onViewableItemsChanged={onViewable}
           viewabilityConfig={VIEWABILITY}

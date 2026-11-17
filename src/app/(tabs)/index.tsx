@@ -29,6 +29,7 @@ import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { ModeHost } from "@/components/modes/ModeHost";
+import { OnThisDayCard } from "@/components/scene2/OnThisDayCard";
 import { NoteList } from "@/components/NoteList";
 import { Plaza } from "@/components/plaza/Plaza";
 import { TextField } from "@/components/TextField";
@@ -439,6 +440,8 @@ export default function FeedScreen() {
       feed === "follow" ? (
         <View>
           <SignerBanner />
+          {/* 遊び機能（初期オン）：1 年前・2 年前…の今日の自分の投稿 */}
+          <OnThisDayCard />
           <Campfires fires={fires} />
         </View>
       ) : undefined,

@@ -13,6 +13,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { DesktopIntegration } from "@/components/DesktopIntegration";
 import { FxLayer } from "@/components/fx/FxLayer";
+import { BootSound } from "@/components/scene2/BootSound";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
@@ -160,6 +161,8 @@ function Shell() {
       </WideFrame>
       {/* 演出レイヤー（煙・火・紙吹雪・絵文字の雨・コイン）。呼び出し口は components/fx/fxBus.ts の playFx */}
       <FxLayer />
+      {/* 遊び機能（初期オフ）：アプリを開いたときの起動音 */}
+      <BootSound />
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />

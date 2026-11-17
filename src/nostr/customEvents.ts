@@ -35,6 +35,8 @@ export const CUSTOM_TAGS = {
   storyFrom: "noroshi-from",
   /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
   storyFromText: "noroshi-from-text",
+  /** ハイライト（遊び機能 storyHighlights）：Kemuri を期限のない写真の投稿（kind 20）として上げ直したもの。値は元の Kemuri の id */
+  storyHighlight: "noroshi-highlight",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
   doodleRef: DOODLE_REF_TAG,
   // ── 合言葉投稿（遊び機能 secretWord。kind 1 に付ける。lib/play/secretWord.ts）
@@ -87,6 +89,8 @@ export const CUSTOM_D = {
   peopleListPrefix: "noroshi-list-",
   /** 自分で作ったブックマークのフォルダ（NIP-51 kind 30003）。うしろに乱数が付く */
   bookmarkFolderPrefix: "noroshi-folder-",
+  /** Kemuri のハイライトの並び（NIP-51 の写真のまとまり kind 30006。遊び機能 storyHighlights） */
+  storyHighlights: "noroshi-highlights",
 } as const;
 
 /** プロフィール（kind 0）の中身に足す項目（知らないクライアントは読み飛ばす） */

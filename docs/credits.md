@@ -21,6 +21,7 @@ Noroshi が使っている素材（アイコン・書体・効果音・絵）と
 | send・zap・alert | 送った・Zap・通知 |
 | coin・puff・crackle・pop | 演出レイヤー（コイン・煙・火・紙吹雪） |
 | key・ding | タイプライター音（遊び機能。打鍵・送るときのベル） |
+| bootChime・bootSmoke・bootBell | 起動音（遊び機能。チャイム・のろし・鐘） |
 
 ## 絵
 
@@ -29,6 +30,7 @@ Noroshi が使っている素材（アイコン・書体・効果音・絵）と
 | アプリのアイコン（「の」） | 自作（`assets/icon/noroshi-art.svg`） |
 | のろしスタンプ・文字スタンプ | 自作（`scripts/stamps/`。文字は M PLUS Rounded 1c で描く） |
 | のろしくん・広場のドット絵・演出の粒 | 自作（コードで描く） |
+| 壁紙の模様・季節フレームの飾り | 自作（コードで描く SVG。`components/scene2/`） |
 
 ## 外のデータ
 

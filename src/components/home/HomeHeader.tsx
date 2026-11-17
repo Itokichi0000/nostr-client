@@ -14,6 +14,7 @@ import { CURVE, DURATION } from "@/components/motionTokens";
 import { Icon } from "@/components/icons/Icon";
 import { openRelayStatus } from "@/components/relayStatus";
 import { PriceWeather, SceneSky } from "@/components/scene/SceneHeader";
+import { BeaconButton } from "@/components/scene2/Beacon";
 import { SkyShowLayer } from "@/components/SkyShows";
 import { SoftPresence, useHeld } from "@/components/SoftPresence";
 import { Txt } from "@/components/Txt";
@@ -175,6 +176,8 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
         <View className="flex-row items-center gap-[8px]">
           {/* 遊び機能（初期オフ）：価格の 24 時間の変わり方から決めた天気 */}
           <PriceWeather />
+          {/* 遊び機能（初期オン）：狼煙ボタン（空の合図をすぐ上げる） */}
+          <BeaconButton />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
