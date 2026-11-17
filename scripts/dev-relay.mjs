@@ -60,6 +60,73 @@ function query(filters) {
   return [...new Map(out.map((e) => [e.id, e])).values()];
 }
 
+// ─── NIP-29 の管理（最小限）。本物のグループのリレーと同じく、管理の操作は管理者の一覧（39001）にいる人のものだけ受け取り、
+// 部屋の一覧（39001 管理者・39002 メンバー・39005 ピン留め）をリレーの鍵で作り直す。9005 は消した発言をリレーからも消す ───
+const GROUP_MOD_KINDS = new Set([9000, 9001, 9005, 9010]);
+const RELAY_SK = sha256(new TextEncoder().encode("noroshi-dev-relay-nip29"));
+const groupIdOf = (event) => {
+  const h = event.tags.filter((t) => t[0] === "h");
+  return h.length === 1 ? h[0][1] : null;
+};
+/** その部屋のいちばん新しい（リレーが作る）一覧 */
+function latestGroupList(kind, id) {
+  let best = null;
+  for (const e of events.values()) if (e.kind === kind && e.tags.some((t) => t[0] === "d" && t[1] === id) && (!best || e.created_at > best.created_at)) best = e;
+  return best;
+}
+/** 断るわけ（受け取るなら null） */
+function groupModeration(event) {
+  const id = groupIdOf(event);
+  if (!id) return "invalid: missing h tag";
+  const admins = latestGroupList(39001, id);
+  if (!admins?.tags.some((t) => t[0] === "p" && t[1] === event.pubkey)) return "restricted: you are not an admin of this group";
+  return null;
+}
+/** 部屋の一覧を作り直す（前の版は消す）。作り直したイベントを返す */
+function rewriteGroupList(kind, id, tags) {
+  const prev = latestGroupList(kind, id);
+  for (const [eid, e] of events) if (e.kind === kind && e.tags.some((t) => t[0] === "d" && t[1] === id)) events.delete(eid);
+  const created_at = Math.max(Math.floor(Date.now() / 1000), (prev?.created_at ?? 0) + 1);
+  const next = finalizeEvent({ kind, created_at, content: prev?.content ?? "", tags: [["d", id], ...tags] }, RELAY_SK);
+  events.set(next.id, next);
+  return next;
+}
+function applyGroupModeration(event) {
+  const id = groupIdOf(event);
+  const out = [];
+  if (event.kind === 9010) out.push(rewriteGroupList(39005, id, event.tags.filter((t) => (t[0] === "e" || t[0] === "a") && t[1]).map((t) => [t[0], t[1]])));
+  if (event.kind === 9005) {
+    for (const t of event.tags) {
+      const target = t[0] === "e" ? events.get(t[1]) : null;
+      if (target && groupIdOf(target) === id) events.delete(target.id);
+    }
+  }
+  if (event.kind === 9000 || event.kind === 9001) {
+    const p = event.tags.find((t) => t[0] === "p")?.slice(1) ?? [];
+    const [who, ...roles] = p;
+    if (!who) return out;
+    const members = (latestGroupList(39002, id)?.tags ?? []).filter((t) => t[0] === "p" && t[1] !== who);
+    const admins = (latestGroupList(39001, id)?.tags ?? []).filter((t) => t[0] === "p" && t[1] !== who);
+    if (event.kind === 9000) {
+      members.push(["p", who]);
+      if (roles.length > 0) admins.push(["p", who, ...roles]);
+    }
+    out.push(rewriteGroupList(39002, id, members), rewriteGroupList(39001, id, admins));
+  }
+  return out;
+}
+
+/** いま購読している人に配る */
+function broadcast(event) {
+  for (const [client, clientSubs] of subs) {
+    for (const [subId, filters] of clientSubs) {
+      if (matchFilters(filters, event) && client.readyState === client.OPEN) {
+        client.send(JSON.stringify(["EVENT", subId, event]));
+      }
+    }
+  }
+}
+
 const wss = new WebSocketServer({ port: PORT });
 /** 黙らせた接続（BLACKHOLE） */
 const blackholed = new WeakSet();
@@ -144,6 +211,11 @@ wss.on("connection", (ws, req) => {
       if (!genuine && !(ALLOW_BAD_SIG && typeof event?.id === "string")) return send(["OK", event?.id ?? "", false, "invalid: bad signature"]);
       if (AUTH && event.kind === 1059 && !authed) return send(["OK", event.id, false, "auth-required: please authenticate"]);
       if (ws !== configFrom && config.rejectKinds?.includes(event?.kind)) return send(["OK", event.id, false, "blocked: not accepted here"]);
+      // NIP-29 の管理（9000・9001・9005・9010）：部屋の管理者の一覧（39001）にいる人のものだけ受け取る
+      if (genuine && GROUP_MOD_KINDS.has(event.kind)) {
+        const why = groupModeration(event);
+        if (why) return send(["OK", event.id, false, why]);
+      }
       // 偽物（署名の合わないもの）は、本物の置き換え型を消さずに横に置く（悪いリレーは本物も偽物も配る）。
       // 本物と同じ id の偽物（中身を差し替えたもの・署名だけ壊したもの）も、いま購読している人には配る
       let fresh;
@@ -156,13 +228,9 @@ wss.on("connection", (ws, req) => {
       }
       send(["OK", event.id, true, fresh ? "" : "duplicate:"]);
       if (!fresh) return;
-      for (const [client, clientSubs] of subs) {
-        for (const [subId, filters] of clientSubs) {
-          if (matchFilters(filters, event) && client.readyState === client.OPEN) {
-            client.send(JSON.stringify(["EVENT", subId, event]));
-          }
-        }
-      }
+      broadcast(event);
+      // 管理を受け取ったら、リレーが署名する部屋の一覧（39001・39002・39005）を作り直して配る
+      if (genuine && GROUP_MOD_KINDS.has(event.kind)) for (const e of applyGroupModeration(event)) broadcast(e);
     } else if (type === "REQ") {
       const [subId, ...filters] = rest;
       if (ws !== configFrom) {

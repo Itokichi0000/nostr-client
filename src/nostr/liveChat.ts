@@ -102,8 +102,14 @@ export function useLiveChat(coord: string | null): { messages: NDKEvent[]; loadi
     const done = setTimeout(flush, 6000);
     // リレーがつなぎ直されたら・裏から戻ったら、聞き直す（NDK は REQ を送り直さない）
     const offReconnect = onReconnect(start);
+    // 聞き直すのは裏（background）から戻ったときだけ。Face ID の確認などの inactive → active では作り直さない
+    let wasBackground = false;
     const appSub = AppState.addEventListener("change", (s) => {
-      if (s === "active") start();
+      if (s === "background") wasBackground = true;
+      else if (s === "active" && wasBackground) {
+        wasBackground = false;
+        start();
+      }
     });
     return () => {
       alive = false;

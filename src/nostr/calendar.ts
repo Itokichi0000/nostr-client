@@ -99,8 +99,11 @@ export function parseLive(e: NDKEvent): LiveInfo | null {
   const image = e.tagValue("image");
   const streaming = e.tagValue("streaming");
   // NIP-53：1 時間以上更新のない「ライブ中」は終わったものとみなす
-  const stale = (e.created_at ?? 0) < Date.now() / 1000 - 3600;
-  const status = raw === "live" && !stale ? "live" : raw === "planned" ? "planned" : "ended";
+  const nowSec = Date.now() / 1000;
+  const stale = (e.created_at ?? 0) < nowSec - 3600;
+  // 「予定」のまま始まる時刻を 1 日以上過ぎ、そのあいだ更新もないものは、終わったもの（ライブの一覧に、昔の予定がずっと残っていた）
+  const lapsed = raw === "planned" && Number.isFinite(starts) && starts > 0 && starts < nowSec - 86400 && (e.created_at ?? 0) < nowSec - 86400;
+  const status = raw === "live" && !stale ? "live" : raw === "planned" && !lapsed ? "planned" : "ended";
   const viewers = Number(e.tagValue("current_participants"));
   return {
     title: (e.tagValue("title") || t("ライブ配信")).slice(0, 120),
