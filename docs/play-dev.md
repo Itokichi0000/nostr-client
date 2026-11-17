@@ -3,6 +3,23 @@
 `docs/roadmap.md` の機能（フェーズ 2〜10）を足すときの決まりと、つなぎ込む場所。CLAUDE.md の決まり（10 章）はそのまま効く。
 ここは「どこに何を足すか」の早見表。
 
+## 0. 作業者（まとめて同時に作るとき）へ
+
+- 計画は本人が承認済み（「最後まで実装して」）。**止まって質問しない**。迷ったら、互換性と安全を先に置いた「おすすめ」で進め、決めたことを報告に書く
+- 作業の場所は、渡された git の worktree。はじめに `[ -d node_modules ] || cp -al /home/user/nostr-client/node_modules ./node_modules`（ハードリンクの写し。`npm install` はしない）
+- 触ってよいもの：自分の機能のファイル、下の 2 章の登録の場所、`src/lib/play/features.ts`・`src/nostr/customEvents.ts`・`docs/custom-events.md`・`scripts/e2e/run.mjs`（決まった場所への追記）、自分の辞書（`src/i18n/en/play<Name>.ts`）、`tests/unit/`
+- 触らないもの：`CLAUDE.md`・`HISTORY.md`・`README.md`・`docs/roadmap.md`・`package.json`（ライブラリを足さない）・`app.json`・`app.config.js`。書きたいことは `docs/notes/<まとまり>.md` に（5 章の形）
+- ほかの作業者と同じファイルを触ることがある。足すのは決まった場所に少ない行で。整形し直さない（prettier を当てない）
+- 自動の確認は、渡された `E2E_PORT_OFFSET` と `TMPDIR` を付けて動かす（同じ機械でほかの人も動かしている）。テスト用リレーを止めるのに `pkill -f dev-relay` を使わない
+- 終わったら、worktree の中で `git add -A && git commit`（メッセージは日本語。最後に下の 2 行）。push・PR はしない
+
+```
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LWYKYZvorH4Us8S5J8gUQN
+```
+
+- 最後の返事は短く：入れた機能・入れなかった機能とわけ・通した確認（コマンドと件数）・コミットの id。くわしくは `docs/notes/` に
+
 ## 1. 1 つの機能に要るもの
 
 | もの | 場所 |
