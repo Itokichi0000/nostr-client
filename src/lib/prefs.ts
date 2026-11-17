@@ -293,9 +293,11 @@ export const usePrefs = create<Prefs>()(
       setUnlockOnce: (unlockOnce) => set({ unlockOnce }),
       layout: DEFAULT_LAYOUT,
       setLayout: (l) => set((s) => ({ layout: clampLayout({ ...s.layout, ...l }) })),
-      leaveFootprints: true,
+      // 足あと・Kemuri の「見ました」は、はじめはオフ（「だれが何を見たか」が相手にわかるものは、本人が選んだときだけ送る。
+      // 2026-11-17。前の版から使っている人は、保存してある値のまま）
+      leaveFootprints: false,
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
-      storyViews: true,
+      storyViews: false,
       setStoryViews: (storyViews) => set({ storyViews }),
       storyHours: 24,
       setStoryHours: (storyHours) => set({ storyHours }),

@@ -586,8 +586,10 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
 }
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
-async function openFresh({ width = 390, height = 844, terms = true, locale = "ja-JP" } = {}) {
+async function openFresh({ width = 390, height = 844, terms = true, locale = "ja-JP", prefs } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, locale });
+  // prefs：はじめから入れておく設定（足あと・「見ました」のように、はじめはオフのものを確かめるとき）
+  if (prefs) await ctx.addInitScript((p) => localStorage.getItem("sats-os-nostr.prefs") || localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 })), prefs);
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   page.errors = [];
@@ -1543,8 +1545,9 @@ test("足あと：ほかの人のプロフィールを見ると、相手にだ�
   await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
   await note(owner, "足あとの相手の投稿", 30);
   const footprintsTo = async (pk) => (await query({ kinds: [1059], "#p": [pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && t[1] === "2771"));
-  // 足あとを残すのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。ページを開き直すと鍵が消えるので、画面の中で動く
-  const page = await openFresh();
+  // 足あとを残すのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。ページを開き直すと鍵が消えるので、画面の中で動く。
+  // 足あとは、はじめはオフ（本人が選んだときだけ送る）なので、オンにして開く
+  const page = await openFresh({ prefs: { leaveFootprints: true } });
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(visitor.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -4911,8 +4914,8 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
   const st = await publish(owner, { kind: 20, content: "見られるけむり", created_at: now() - 60, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]] });
   const viewsTo = async () => (await query({ kinds: [1059], "#p": [owner.pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && t[1] === "2772"));
-  // 見たことを知らせるのは、署名の確認が出ないとき（秘密鍵でログイン）だけ
-  const page = await openFresh();
+  // 見たことを知らせるのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。はじめはオフなので、オンにして開く
+  const page = await openFresh({ prefs: { storyViews: true } });
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(viewer.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -12826,6 +12829,27 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
 // ─── 遊び機能（docs/roadmap.md のフェーズ 2〜10）の確認は、この下に足す ───────────────
 // 足すとき：下の「ここより上に足す」の行のすぐ上に、まとまりごとに続けて書く（ほかの人の確認の途中に差し込まない）。
 // 使える部品：open(me, { prefs, play: { 機能の id: true } })・turnOnPlay・goInApp・until・user・profile・publish など（上のほうにある）
+
+test("足あと・「見ました」は、はじめはオフ：選んでいない人がプロフィールを見ても、相手に何も送らない", async () => {
+  const visitor = user("e2e-foot-off-visitor");
+  const owner = user("e2e-foot-off-owner");
+  await Promise.all([profile(visitor), profile(owner)]);
+  await contacts(visitor, [owner]);
+  await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
+  await note(owner, "足あとを残さない相手の投稿", 30);
+  const page = await openFresh();
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(visitor.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  await until(() => visible(page, "足あとを残さない相手の投稿"), "フォローの人の投稿が出ない", 15_000);
+  await page.getByText("e2e-foot-off-owner", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "フォロワー"), "プロフィールが開かない");
+  // 足あとは 3 秒ほど見ると送る作り。十分に待っても、封筒が 1 つも出ていないこと
+  await page.waitForTimeout(6000);
+  const wraps = (await query({ kinds: [1059], "#p": [owner.pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && (t[1] === "2771" || t[1] === "2772")));
+  if (wraps.length > 0) throw new Error("足あとを選んでいないのに、相手に封筒を送った");
+  return page;
+});
 
 // ↑ ここより上に足す（遊び機能の確認）
 
