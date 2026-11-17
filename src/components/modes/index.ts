@@ -2,3 +2,11 @@
 // 足すとき：モードごとに 1 ファイル（components/modes/<名前>/…）を作り、下に import を 1 行足す
 import "./registry";
 // ↓ ここに足す（1 行に 1 つ）
+import "./instagram";
+import "./hn";
+import "./ch2";
+import "./line";
+import "./pasocom";
+import "./terminal";
+import "./rpg";
+import "./newspaper";

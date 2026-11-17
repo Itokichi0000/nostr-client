@@ -81,6 +81,15 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "priceWeather", label: "価格で天気が変わる", desc: "ホームの見出しに、ビットコインの価格の 24 時間の変わり方を天気の絵で出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
   { id: "timeSky", label: "時間帯で景色が変わる", desc: "ホームの見出しの地が、朝・昼・夕方・夜の空の色にうっすら変わります", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "halving", label: "半減期カウントダウン", desc: "次の半減期までの残りのブロック数と目安の日数（メニューの「遊び場」と、パソコンの右の列）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  // ── 表示モード（modes1。components/modes/<名前>。どれも初期オフ。ホームのタイムラインの上の札で選ぶ）
+  { id: "modeInstagram", label: "Instagram モード", desc: "写真のある投稿だけを、3 列のタイルで並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeHN", label: "Hacker News モード", desc: "投稿を 1 行ずつ、反応と Zap の点と新しさの順に並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "mode2ch", label: "2 ちゃんねるモード", desc: "番号・名前・日付・日替わりの ID を付けて、掲示板のように並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeLine", label: "LINE モード", desc: "投稿を吹き出しで並べます（自分の投稿は右）。返信は返信先を上に小さく", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modePasocom", label: "パソコン通信モード", desc: "黒い地に緑の文字だけで、番号つきの書き込みとして並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeTerminal", label: "ターミナルモード", desc: "流れる行と、post・like・open のコマンドで読み書きします（Zap はできません）", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeRPG", label: "RPG モード", desc: "メッセージウィンドウで 1 件ずつ読みます。押すと次へ", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeNewspaper", label: "朝刊モード", desc: "きのう（日本時間）の投稿を紙面に。反応のいちばん多い投稿が一面です", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
