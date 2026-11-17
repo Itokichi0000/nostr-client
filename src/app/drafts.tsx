@@ -21,6 +21,13 @@ import { toast } from "@/components/overlay/Toast";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { t } from "@/i18n";
+// 投稿ルーレット（遊び機能 draftRoulette）：下書きからくじで 1 つ選んで、投稿画面を開く（送るのは本人）
+import { Button } from "@/components/Button";
+import { usePlay } from "@/lib/play/flags";
+import { spinIndex } from "@/lib/play/roulette";
+
+/** 前に当たった下書き（続けて同じものを選ばない） */
+let lastSpun = "";
 
 /** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
 function removeWithUndo(d: Draft) {
@@ -46,6 +53,15 @@ export default function DraftsScreen() {
   // ほかの端末とそろえる（設定 → 投稿 でオンのとき）：開いたときに、ほかの端末の下書きを読む（NIP-37）
   const pull = useDraftPull();
   const { colors } = useTheme();
+  const roulette = usePlay("draftRoulette");
+  const spin = () => {
+    const d = drafts[spinIndex(drafts.length, Math.random, drafts.findIndex((x) => x.id === lastSpun))];
+    if (!d) return;
+    lastSpun = d.id;
+    feedback.pop(true);
+    toast(t("ルーレットで選びました。送るかどうかは、読んでから決めてください"));
+    open(d);
+  };
   return (
     <ScreenFrame>
       <Window title={t("下書き")} onClose={goBack}>
@@ -55,6 +71,7 @@ export default function DraftsScreen() {
               {pull.loading ? t("ほかの端末の下書きを読んでいます…") : t("ほかの端末の下書きを {n} 件足しました", { n: pull.added })}
             </Txt>
           ) : null}
+          {roulette && drafts.length >= 2 ? <Button label={t("ルーレットで選ぶ")} icon="target" variant="accent" accessibilityHint={t("下書きからくじで 1 つ選んで、投稿画面を開きます（送りません）")} onPress={spin} /> : null}
           {drafts.length === 0 ? (
             <EmptyState title={t("下書きはありません")} body={t("投稿画面を閉じると、書きかけの文はここに残ります")} />
           ) : (

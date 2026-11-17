@@ -18,6 +18,9 @@ const SOURCES = {
   puff: require("../../assets/sounds/puff.wav"),
   crackle: require("../../assets/sounds/crackle.wav"),
   pop: require("../../assets/sounds/pop.wav"),
+  // タイプライター音（遊び機能 typeSound。components/compose/play/typeSound.ts）
+  key: require("../../assets/sounds/key.wav"),
+  ding: require("../../assets/sounds/ding.wav"),
 } as const;
 
 export type Sound = keyof typeof SOURCES;
