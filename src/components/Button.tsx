@@ -56,9 +56,10 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       faceStyle={({ pressed }) => pop ? {
         // ポップ：太い線のボタン。主ボタン・選んでいるものは塗って、右下へずらした影（押すと影の分だけ沈む）
         minHeight: HEIGHT[size],
-        paddingHorizontal: size === "sm" ? 12 : 16,
+        // 太い線の分だけ、左右の余白はつめる（375 の幅のプロフィールで「メッセージ」が切れないように）
+        paddingHorizontal: size === "sm" ? 10 : 12,
         flexDirection: "row",
-        gap: 6,
+        gap: 5,
         alignItems: "center",
         justifyContent: "center",
         borderRadius: Math.min(r, 14),

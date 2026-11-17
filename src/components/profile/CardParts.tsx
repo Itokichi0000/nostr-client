@@ -8,7 +8,7 @@ import { formatNumber } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
 import { useDiary } from "@/nostr/diary";
 import { identityLabel, useIdentities, useIdentityCheck, type Identity } from "@/nostr/identities";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Loading } from "../Cursor";
 import { Enter } from "../Enter";
@@ -43,6 +43,7 @@ export function CardBox({
   children: ReactNode;
 }) {
   const { colors, light } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   const tint = iconColor ?? colors.accent;
   const intro = useContext(ProfileIntro);
   return (
@@ -51,13 +52,21 @@ export function CardBox({
         accessibilityLabel={label}
         className="gap-[12px] rounded-[22px] bg-panel px-[14px] py-[13px]"
         // ぷっくり：淡いふちと、下の厚み（ぼかした影はやめた。投稿の「もちもち」と同じ形）
-        style={{ borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, tint, light ? 0.35 : 0.4) }}
+        style={
+          pop
+            ? // ポップ：太い線とずらした影
+              { borderRadius: 20, borderWidth: chipLine + 0.5, borderColor: skin.ink, boxShadow: `${Math.max(2, skin.shadow - 1)}px ${Math.max(2, skin.shadow - 1)}px 0 ${skin.shadowColors[0]}`, marginRight: Math.max(2, skin.shadow - 1) }
+            : { borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, tint, light ? 0.35 : 0.4) }
+        }
       >
         {title ? (
           <View className="flex-row items-center gap-[9px]">
             {icon ? (
-              <View className="h-[28px] w-[28px] items-center justify-center rounded-[10px]" style={{ backgroundColor: withAlpha(tint, 0.16) }}>
-                <Icon name={icon} size={16} color={tint} weight={2.4} />
+              <View
+                className="h-[28px] w-[28px] items-center justify-center rounded-[10px]"
+                style={pop ? { backgroundColor: mixColor(tint, "#ffffff", 0.55), borderWidth: chipLine - 0.5, borderColor: skin.ink } : { backgroundColor: withAlpha(tint, 0.16) }}
+              >
+                <Icon name={icon} size={16} color={pop ? skin.hi.hiText : tint} weight={pop ? 2.6 : 2.4} />
               </View>
             ) : null}
             <Txt round className="flex-1 text-[14.5px]" accessibilityRole="header">

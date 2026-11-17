@@ -37,7 +37,8 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useDmRequestCheck } from "@/nostr/shield";
 import { stampByShortcode } from "@/nostr/stamps";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { CountBadge, Notice, RoundIconButton, usePopCard, usePopUnreadFill } from "@/components/skin/Pop";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
@@ -146,6 +147,10 @@ const ConversationRow = memo(function ConversationRow({
   draftTick?: number;
 }) {
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
+  // ポップ：1 行ずつ、太い線とずらした影のカード（未読は淡い黄の地）
+  const { pop, skin, chipLine } = useSkin();
+  const unreadFill = usePopUnreadFill();
+  const card = usePopCard({ fill: unread > 0 ? unreadFill : undefined });
   // 書きかけの下書きがあれば、最後のメッセージの代わりに「下書き：…」と出す（端末の中の下書き。一覧に戻るたびに読み直す。
   // 読むのはメモリの写し：convPrefs.ts）
   const draft = loadDraft(peer).replace(/\s+/g, " ").trim();
@@ -180,12 +185,14 @@ const ConversationRow = memo(function ConversationRow({
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
       accessibilityHint={t("長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め")}
-      className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
+      className={`flex-row items-center gap-[12px] ${pop ? "px-[12px] py-[10px]" : "px-[16px] py-[9px]"}`}
+      style={card ?? undefined}
+      radius={card ? (card.borderRadius as number) : undefined}
       accessibilityRole="button"
       accessibilityLabel={t("{name}{unread}{mention}。{text}。{time}", { name, unread: unread > 0 ? t("、未読 {n}件", { n: unread }) : "", mention: mentioned ? t("、あなたへのメンションあり") : "", text: draft ? t("下書き：{text}", { text: draft.slice(0, 60) }) : `${prefix}${lastText(last).slice(0, 60)}`, time: relativeTime(last.createdAt) })}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
-      <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
+      <ConversationAvatar conv={peer} size={pop ? 52 : 56} border={unread > 0 ? "accent" : "line"} />
       <View className="min-w-0 flex-1 gap-[2px]">
         <View className="flex-row items-center gap-[5px]">
           {group ? <Icon name="users" size={13} tone="sub" /> : null}
@@ -220,17 +227,17 @@ const ConversationRow = memo(function ConversationRow({
       </View>
       {mentioned ? (
         // 通知を切った会話でも、メンションの印は目立たせる
-        <View className="h-[22px] w-[22px] items-center justify-center rounded-full bg-accent">
-          <Icon name="at" size={13} tone="panel" weight={2.6} />
-        </View>
+        pop ? (
+          <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: skin.hi.reply, borderWidth: chipLine, borderColor: skin.ink }}>
+            <Icon name="at" size={13} color={skin.hi.hiText} weight={2.8} />
+          </View>
+        ) : (
+          <View className="h-[22px] w-[22px] items-center justify-center rounded-full bg-accent">
+            <Icon name="at" size={13} tone="panel" weight={2.6} />
+          </View>
+        )
       ) : null}
-      {unread > 0 ? (
-        <View className={`min-w-[22px] items-center rounded-full px-[6px] py-[2px] ${muted ? "bg-sub" : "bg-accent"}`}>
-          <Txt tone="panel" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1.2}>
-            {unread}
-          </Txt>
-        </View>
-      ) : null}
+      {unread > 0 ? <CountBadge n={unread} muted={muted} /> : null}
     </RowPress>
     </SwipeRow>
   );
@@ -281,6 +288,7 @@ export default function DmListScreen() {
   const muted = useMutedPubkeys();
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   // 引っぱって更新したあいだだけくるくるを出す
   const [pulled, setPulled] = useState(false);
   // 読み込み中の影をいつまでも出さない（リレーにつながっていないと ready にならない）。アカウントごとに待つ
@@ -393,6 +401,18 @@ export default function DmListScreen() {
         title={t("メッセージ")}
         right={
           canSign ? (
+            pop ? (
+              <View className="flex-row items-center gap-[10px] pr-[4px]">
+                <RoundIconButton icon="award" label={t("スター付きのメッセージ")} onPress={() => router.push("/dm-starred")} size={34} />
+                <RoundIconButton
+                  icon={composing ? "close" : "edit"}
+                  label={t("新しいメッセージ")}
+                  onPress={() => setComposing((v) => !v)}
+                  size={34}
+                  style={composing ? { backgroundColor: skin.hi.tab } : undefined}
+                />
+              </View>
+            ) : (
             <View className="flex-row items-center gap-[2px]">
             <Pressable
               accessibilityRole="button"
@@ -414,6 +434,7 @@ export default function DmListScreen() {
               <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
             </Pressable>
             </View>
+            )
           ) : undefined
         }
       >
@@ -426,10 +447,8 @@ export default function DmListScreen() {
           </Txt>
         </View>
         {canSign && state.failed > 0 ? (
-          <View className="mx-[16px] mb-[8px] flex-row items-center gap-[10px] rounded-[14px] bg-soft px-[12px] py-[10px]">
-            <Txt className="flex-1 text-[12.5px] leading-[18px]">
-              {t("{n}件のメッセージを読めませんでした。署名アプリ（{app} など）を開いてから、もう一度お試しください", { n: state.failed, app: signerAppName })}
-            </Txt>
+          <Notice
+            right={
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("読めなかったメッセージをもう一度読む")}
@@ -442,7 +461,12 @@ export default function DmListScreen() {
                 {t("もう一度読む")}
               </Txt>
             </Pressable>
-          </View>
+            }
+          >
+            <Txt className="text-[12.5px] leading-[18px]">
+              {t("{n}件のメッセージを読めませんでした。署名アプリ（{app} など）を開いてから、もう一度お試しください", { n: state.failed, app: signerAppName })}
+            </Txt>
+          </Notice>
         ) : null}
         <MarmotEntry />
         {composing ? (
@@ -536,9 +560,10 @@ export default function DmListScreen() {
                     feedback.tap();
                     setBox(b.id);
                   }}
-                  className={`rounded-full px-[14px] py-[6px] ${on ? "bg-accent" : "bg-chip"}`}
+                  className={`rounded-full px-[14px] py-[6px] ${pop ? "" : on ? "bg-accent" : "bg-chip"}`}
+                  style={pop ? { backgroundColor: on ? skin.hi.tab : colors.panel, borderWidth: chipLine, borderColor: skin.ink, boxShadow: on ? `2px 2px 0 ${skin.ink}` : undefined } : undefined}
                 >
-                  <Txt tone={on ? "panel" : "sub"} className="text-[13px] font-bold">
+                  <Txt tone={pop ? "fg" : on ? "panel" : "sub"} className="text-[13px] font-bold" style={pop && on ? { color: skin.hi.hiText } : undefined}>
                     {b.label}
                   </Txt>
                 </Pressable>
@@ -547,15 +572,15 @@ export default function DmListScreen() {
           </View>
         ) : null}
         {box === "requests" && !search.trim() ? (
-          <View className="mx-[16px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]">
-            <Icon name="shield" size={15} tone="accent" />
-            <Txt className="flex-1 text-[12px] leading-[17px]">
+          <Notice icon="shield">
+            <Txt className="text-[12px] leading-[17px]">
               {t("フォローのフォローより遠い人からの DM です。開いても相手には伝わりません。返信すると、ふつうのメッセージに移ります")}
             </Txt>
-          </View>
+          </Notice>
         ) : null}
-        <DashedLine />
-        <View className="flex-1">
+        {pop ? null : <DashedLine />}
+        {/* ポップは 1 件ずつのカードなので、うしろは画面の地の色 */}
+        <View className={pop ? "flex-1 bg-page" : "flex-1"}>
           <ListGuard>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}

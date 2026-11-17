@@ -38,7 +38,9 @@ import {
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
-import { useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
+import { usePopCard, usePopUnreadFill } from "@/components/skin/Pop";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { Enter, RowPress, staggerDelay } from "@/components/motion";
@@ -95,15 +97,29 @@ function TargetQuote({ id }: { id?: string }) {
 
 function Badge({ item }: { item: AlertItem }) {
   const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
   if (item.type === "like") {
     const r = item.reactions?.[0];
     return (
-      <View className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]">
+      <View
+        className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]"
+        style={pop ? { borderWidth: chipLine - 0.5, borderColor: skin.ink } : undefined}
+      >
         {r ? <ReactionGlyph label={r.label} url={r.url} size={17} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
       </View>
     );
   }
   const b = BADGE[item.type];
+  if (pop)
+    // ポップ：種類の色を淡くした丸に、太い線と濃いアイコン
+    return (
+      <View
+        className="absolute bottom-[-5px] right-[-5px] h-[24px] w-[24px] items-center justify-center rounded-full"
+        style={{ backgroundColor: mixColor(b.bg, "#ffffff", 0.45), borderWidth: chipLine - 0.5, borderColor: skin.ink }}
+      >
+        <Icon name={b.icon} size={12} color={skin.hi.hiText} weight={2.8} />
+      </View>
+    );
   return (
     <View
       className="absolute bottom-[-4px] right-[-4px] h-[22px] w-[22px] items-center justify-center rounded-full"
@@ -157,6 +173,10 @@ function freshAlert(key: string, createdAt: number, since: number): { fresh: boo
 /** 通知の 1 行。行が使い回されても、中身が同じなら描き直さない（時刻の文字だけが 1 分ごとに変わる） */
 const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unread: boolean }) {
   const profile = useProfileValue(item.actors[0]);
+  // ポップ：1 件ずつ、太い線とずらした影のカード（未読は淡い黄の地）
+  const { pop, skin, chipLine } = useSkin();
+  const unreadFill = usePopUnreadFill();
+  const card = usePopCard({ fill: unread ? unreadFill : undefined });
   // 見ているあいだに届いた通知は、はじめて出すときに 1 回だけふわっと浮かび上がる（行は使い回されるので、通知が替わったら決め直す）
   const since = useContext(ArrivalSince);
   const [arrival, setArrival] = useState(() => ({ key: item.key, ...freshAlert(item.key, item.createdAt, since) }));
@@ -210,7 +230,9 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
       onLongPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
       delayLongPress={400}
       accessibilityHint={t("長押しで、この会話の通知を切る・ミュート")}
-      className={`w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
+      className={pop ? "flex-row gap-[12px] px-[13px] py-[12px]" : `w-full flex-row gap-[12px] px-[16px] py-[13px] ${unread ? "bg-soft" : ""}`}
+      style={card ?? undefined}
+      radius={card ? (card.borderRadius as number) : undefined}
       accessibilityRole="button"
       accessibilityLabel={a11y}
     >
@@ -240,7 +262,11 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
           <View className="flex-row flex-wrap gap-[6px]">
             {item.reactions.slice(0, 8).map((r) => (
               // Misskey と同じく、届いたリアクションを小さな枠に入れて並べる（文字スタンプも読める大きさで）
-              <View key={r.label} className="h-[34px] min-w-[34px] items-center justify-center rounded-[8px] border border-line bg-panel px-[3px]">
+              <View
+                key={r.label}
+                className="h-[34px] min-w-[34px] items-center justify-center rounded-[8px] border border-line bg-panel px-[3px]"
+                style={pop ? { borderWidth: chipLine - 0.5, borderColor: skin.ink, borderRadius: 10 } : undefined}
+              >
                 <ReactionGlyph label={r.label} url={r.url} size={/^:[a-zA-Z0-9_+-]+:$/.test(r.label) ? 26 : 18} />
               </View>
             ))}
@@ -268,6 +294,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
 /** 待っている「あとで知らせる」。押すと一覧（開く・取り消す） */
 function PendingReminders() {
   const pending = usePendingReminders();
+  const { pop, skin, chipLine } = useSkin();
   if (pending.length === 0) return null;
   const open = () =>
     openSheet({
@@ -300,10 +327,11 @@ function PendingReminders() {
       accessibilityLabel={t("あとで知らせる投稿 {n} 件。次は {time}", { n: pending.length, time: formatSendTime(pending[0].at) })}
       onPress={open}
       radius={14}
-      className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-soft px-[12px] py-[9px]"
+      className={`mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] px-[12px] py-[9px] ${pop ? "" : "bg-soft"}`}
+      style={pop ? { backgroundColor: skin.hi.tag, borderWidth: chipLine, borderColor: skin.ink } : undefined}
     >
-      <Icon name="clock" size={15} tone="accent" />
-      <Txt className="flex-1 text-[13px]" numberOfLines={1}>
+      <Icon name="clock" size={15} tone={pop ? undefined : "accent"} color={pop ? skin.hi.hiText : undefined} />
+      <Txt className="flex-1 text-[13px]" numberOfLines={1} style={pop ? { color: skin.hi.hiText } : undefined}>
         {t("あとで知らせる {n} 件・次は {time}", { n: pending.length, time: formatSendTime(pending[0].at) })}
       </Txt>
       <Icon name="chevron-right" size={14} tone="sub" />
@@ -335,6 +363,9 @@ const SeparatorInfo = createContext<{ sections: Map<string, string>; seenAtOpen:
 /** 行の間の線（見出しの前には引かない）。一覧に渡す部品は変えない（その場で作ると、描くたびに線が全部作り直しになる） */
 function AlertSeparator({ leadingItem, trailingItem }: { leadingItem?: AlertItem; trailingItem?: AlertItem }) {
   const { sections, seenAtOpen } = useContext(SeparatorInfo);
+  const { pop } = useSkin();
+  // ポップは 1 件ずつのカードなので、区切りの線は引かない
+  if (pop) return null;
   if (trailingItem && sections.has(trailingItem.key)) return null;
   return <DashedLine inset={72} tinted={!!leadingItem && !!trailingItem && leadingItem.createdAt > seenAtOpen && trailingItem.createdAt > seenAtOpen} />;
 }
@@ -348,6 +379,19 @@ function useSameList<T>(next: T[]): T[] {
 }
 
 function SectionLabel({ label }: { label: string }) {
+  const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
+  if (pop)
+    return (
+      <View className="flex-row items-center gap-[8px] px-[14px] pb-[2px] pt-[12px]">
+        <View className="rounded-full px-[11px] py-[3px]" style={{ backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink }}>
+          <Txt round className="text-[12px]">
+            {t(label)}
+          </Txt>
+        </View>
+        <View className="flex-1" style={{ height: chipLine, backgroundColor: skin.ink, opacity: 0.85 }} />
+      </View>
+    );
   return (
     <View className="flex-row items-center gap-[8px] px-[16px] pb-[4px] pt-[12px]">
       <Txt round tone="sub" className="text-[12px]">
@@ -359,6 +403,7 @@ function SectionLabel({ label }: { label: string }) {
 }
 
 export default function AlertsScreen() {
+  const { pop, skin, chipLine } = useSkin();
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
@@ -488,8 +533,9 @@ export default function AlertsScreen() {
           </ScrollView>
         </FadeEdge>
         <PendingReminders />
-        <DashedLine />
-        <View className="flex-1">
+        {pop ? null : <DashedLine />}
+        {/* ポップは 1 件ずつのカードなので、うしろは画面の地の色 */}
+        <View className={pop ? "flex-1 bg-page" : "flex-1"}>
           <ListGuard>
             <ArrivalSince.Provider value={arrivalSince}>
             <SeparatorInfo.Provider value={separatorInfo}>
@@ -542,7 +588,8 @@ export default function AlertsScreen() {
                       setShowStrangers(!showStrangers);
                     }}
                     radius={14}
-                    className="m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]"
+                    className={`m-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[14px] py-[11px]`}
+                    style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink } : undefined}
                   >
                     <Icon name="shield" size={16} tone="sub" />
                     <Txt tone="sub" className="flex-1 text-[12.5px] font-bold">
