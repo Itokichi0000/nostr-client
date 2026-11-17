@@ -81,6 +81,12 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "priceWeather", label: "価格で天気が変わる", desc: "ホームの見出しに、ビットコインの価格の 24 時間の変わり方を天気の絵で出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
   { id: "timeSky", label: "時間帯で景色が変わる", desc: "ホームの見出しの地が、朝・昼・夕方・夜の空の色にうっすら変わります", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "halving", label: "半減期カウントダウン", desc: "次の半減期までの残りのブロック数と目安の日数（メニューの「遊び場」と、パソコンの右の列）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  // ── 描く（ドット絵・手描きアイコン・署名・写真フレーム・投稿カード。docs/notes/draw2.md）
+  { id: "pixelArt", label: "ドット絵", desc: "投稿画面で、16×16・32×32 のマス目にドット絵を描いて添付できます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "drawAvatar", label: "手描きアイコン", desc: "プロフィールの編集で、アイコンを描いて作れます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "signature", label: "署名", desc: "投稿の最後に、自分で描いた小さな絵を付けます（ほかのクライアントでは、毎回画像が 1 枚付いて見えます）", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "photoFrame", label: "写真フレームとステッカー", desc: "投稿画面で、写真に枠とステッカーを重ねて 1 枚の画像にできます", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "noteCard", label: "投稿を画像にして共有", desc: "投稿の「共有・コピー」から、投稿を 1 枚の画像（カード）にして保存・共有できます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

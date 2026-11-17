@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInput } from "react-native";
 
 import { Button } from "@/components/Button";
+import { DrawPad } from "@/components/draw/DrawPad";
 import { Icon } from "@/components/icons/Icon";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
@@ -33,9 +34,10 @@ import { LayoutPicker } from "@/components/profile/LayoutThumbs";
 import { feedback } from "@/lib/feedback";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { goBack } from "@/lib/nav";
+import { usePlay } from "@/lib/play/flags";
 import { usePrefs } from "@/lib/prefs";
 import { isBot, parseBirthday, type Birthday } from "@/lib/profileExtras";
-import { pickMedia, uploadMedia } from "@/lib/upload";
+import { pickMedia, uploadMedia, type PickedMedia } from "@/lib/upload";
 import { fetchLatestOwn } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { badgesSeenAt, markBadgesSeen, saveProfileBadges, useReceivedBadges } from "@/nostr/badges";
@@ -48,6 +50,9 @@ import { ACCENTS, type AccentId } from "@/theme/themes";
 import { isEnglish, t } from "@/i18n";
 
 const FETCH_TIMEOUT_MS = 8000;
+
+/** 手描きアイコン（遊び機能 drawAvatar）：落書きの紙を正方形で開く */
+const AVATAR_TARGET = { kind: "avatar" } as const;
 
 /** kind 0 の文字の項目（このアプリが書き換えるもの） */
 const KEYS = ["display_name", "name", "about", "picture", "banner", "website", "nip05", "lud16"] as const;
@@ -253,9 +258,12 @@ export default function ProfileEditScreen() {
   // アイコン・バナー：写真を選んで切り取り、自分の Blossom サーバーへ上げる
   const mediaServer = usePrefs((s) => s.mediaServer);
   const [uploading, setUploading] = useState<"picture" | "banner" | null>(null);
-  const upload = async (key: "picture" | "banner") => {
+  // 手描きアイコン：描いた絵（正方形の PNG）を、選んだ写真と同じ道筋で上げる
+  const drawAvatarOn = usePlay("drawAvatar");
+  const [drawingAvatar, setDrawingAvatar] = useState(false);
+  const upload = async (key: "picture" | "banner", drawn?: PickedMedia) => {
     try {
-      const picked = (await pickMedia({ crop: CROP[key].pick })).find((m) => m.mime.startsWith("image/"));
+      const picked = drawn ?? (await pickMedia({ crop: CROP[key].pick })).find((m) => m.mime.startsWith("image/"));
       if (!picked) return;
       setUploading(key);
       const up = await uploadMedia(picked, mediaServer, { aspect: CROP[key].aspect, maxWidth: CROP[key].maxWidth });
@@ -273,6 +281,7 @@ export default function ProfileEditScreen() {
       title: key === "picture" ? t("アイコン") : t("バナー"),
       items: [
         { label: t("写真を選ぶ"), icon: "image-plus", hint: key === "picture" ? t("正方形に切り取ります") : t("横長（3:1）に切り取ります"), onPress: () => void upload(key) },
+        ...(key === "picture" && drawAvatarOn ? [{ label: t("描いて作る"), icon: "pencil" as const, hint: t("落書きの紙に描いた絵を、アイコンにします"), onPress: () => setDrawingAvatar(true) }] : []),
         {
           label: t("画像の URL を入れる"),
           icon: "link",
@@ -640,6 +649,19 @@ export default function ProfileEditScreen() {
           )}
         </Window>
       </KeyboardAvoidingView>
+      {/* 手描きアイコン：描き終えたら、写真と同じ道筋で置いて、アイコンの欄に入れる（保存は「署名して保存」） */}
+      {drawAvatarOn ? (
+        <DrawPad
+          visible={drawingAvatar}
+          target={AVATAR_TARGET}
+          owner={me}
+          onClose={() => setDrawingAvatar(false)}
+          onDone={(m) => {
+            setDrawingAvatar(false);
+            void upload("picture", m);
+          }}
+        />
+      ) : null}
     </ScreenFrame>
   );
 }

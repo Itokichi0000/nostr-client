@@ -8,3 +8,4 @@ import "./dialect";
 import "./drunkGuard";
 import "./typeSound";
 import "./post1";
+import "./signature";

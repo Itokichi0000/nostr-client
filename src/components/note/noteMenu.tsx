@@ -276,6 +276,8 @@ function openShareMenu(event: NDKEvent) {
       },
     },
   ];
+  // 投稿を 1 枚の画像（カード）にして共有する（遊び機能 noteCard。app/note-card.tsx）
+  if (event.kind === NDKKind.Text && isPlayOn("noteCard")) items.push({ label: t("画像にして共有"), icon: "image", onPress: () => router.push({ pathname: "/note-card", params: { id: event.id } }) });
   if (canSign) items.push({ label: t("DM で送る"), icon: "send", onPress: () => shareToDm(event) });
   if (canSign && event.kind === NDKKind.Text)
     items.push({
