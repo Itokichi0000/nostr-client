@@ -14,6 +14,7 @@ import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { ZapInvoices } from "@/components/zap/ZapInvoices";
 import { ZapSplitList } from "@/components/zap/ZapSplitList";
+import { SplitZapLink } from "@/components/zap/SplitZapLink";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
 import { toast } from "@/components/overlay/Toast";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
@@ -372,6 +373,8 @@ export default function ZapSheet() {
                 </Pressable>
               </View>
             ) : null}
+            {/* 割り勘 Zap（遊び機能。オフ・ウォレットなし・名前を出さないときは出さない） */}
+            {walletReady && !anon && recipient && !forged ? <SplitZapLink event={note?.id} pubkey={recipient} sats={sats || 0} comment={comment} disabled={sending} /> : null}
           </>
         )}
       </ScrollView>

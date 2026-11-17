@@ -4,3 +4,4 @@ import "./registry";
 import "./drunkGuard";
 import "./signature";
 import "./scene2";
+import "./react4";

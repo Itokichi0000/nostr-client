@@ -45,6 +45,7 @@ import { forgetSignature } from "@/lib/signature";
 import { forgetCollect } from "@/lib/play/collectStore";
 import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
 import { forgetOnThisDay } from "@/components/scene2/onThisDay";
+import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -113,6 +114,8 @@ export async function forgetDeviceData(): Promise<void> {
   forgetNip05Results();
   // 絵文字図鑑（端末ごと。見かけた絵文字から、見ていた投稿がわかる。lib/play/emojiDexStore.ts）
   forgetEmojiDex();
+  // 今日の焚き火の夜の知らせ（lib/play/dailyFire.ts。次にこの端末を使う人に鳴らさない）
+  cancelDailyFireNotice();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

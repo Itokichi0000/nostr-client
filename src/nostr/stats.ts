@@ -13,6 +13,7 @@ import { create } from "zustand";
 
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { isHex64 } from "@/lib/nip19Safe";
+import { rapidCount } from "@/lib/play/reactMath";
 import { idMatchesContent } from "./eventIdFix";
 import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
@@ -34,13 +35,15 @@ export type NoteStats = {
    * 自分のリアクション：表示の中身（♥ や :shortcode:）ごとに、取り消すときに消すイベントと送った中身。
    * 1 つの投稿にいくつも付けられる（Nostr の kind 7 は 1 つずつのイベントなので、同じ投稿に何個でも出せる）
    */
-  mine: Record<string, { id?: string; content: string }>;
+  mine: Record<string, { id?: string; content: string; n?: number }>;
   /** リアクションの中身ごとの数（+ は ♥ として数える） */
   emojis: Record<string, number>;
   /** カスタム絵文字のリアクション（:shortcode:）の画像（署名を確かめたリアクション・自分のものから。読むときは Object.hasOwn で） */
   emojiUrls: Record<string, string>;
   /** リアクションの中身ごとの、押した人（自分のほか、署名を確かめた 4 人まで）。「押した人の顔」の表示に使う */
   emojiBy: Record<string, string[]>;
+  /** 連打リアクション（遊び機能 rapidReact）：中身ごとの、noroshi-count の回数の合計（2 回から。lib/play/reactMath.ts の rapidCount） */
+  rapid?: Record<string, number>;
 };
 
 const EMPTY: NoteStats = {
@@ -398,13 +401,16 @@ function apply(event: NDKEvent, me: string | null) {
           const label = reactionLabel(event.content);
           cur.emojis[label] = countOf(cur.emojis, label) + 1;
           if (label === "__proto__") break;
+          // 連打リアクションの回数（タグのあるものだけ。数えるのは回数だけで、名前には使わない）
+          const taps = rapidCount(event.tags);
+          if (taps && taps > 1) cur.rapid = { ...cur.rapid, [label]: (cur.rapid && Object.hasOwn(cur.rapid, label) ? cur.rapid[label] : 0) + taps };
           const custom = event.tags.find((t) => t[0] === "emoji" && `:${t[1]}:` === label && t[2]);
           const url = custom && isMediaUrl(custom[2]) ? custom[2] : undefined;
           if (event.pubkey === me) {
             // 自分のものは確かめてから来る（applyOwn・countLive）
             if (url) cur.emojiUrls[label] = url;
             cur.likedByMe = true;
-            cur.mine = { ...cur.mine, [label]: { id: event.id, content: event.content } };
+            cur.mine = { ...cur.mine, [label]: { id: event.id, content: event.content, ...(taps && taps > 1 ? { n: taps } : null) } };
           } else {
             // ほかの人のものは、確かめてから顔・画像に使う（keepCandidate → pump）
             keepCandidate(id, { event, label, url }, cur);

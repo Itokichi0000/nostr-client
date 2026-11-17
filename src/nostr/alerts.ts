@@ -29,6 +29,7 @@ import { remember } from "./eventCache";
 import { copyOf } from "./genuineCopies";
 import { isOwnZapProvider } from "./zapProvider";
 import { recordIncoming } from "@/lib/localStats";
+import { liveAlertFx, resetLiveFx } from "@/lib/play/liveFx";
 import { isPlayOn } from "@/lib/play/flags";
 import { readZapReceipt } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
@@ -207,6 +208,7 @@ function flushItems() {
 
 /** 書きかけの通知を捨てる（アカウントの切り替え・ログアウト） */
 function dropPending() {
+  resetLiveFx();
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = null;
   pendingItems = [];
@@ -292,7 +294,8 @@ function push(item: AlertItem) {
   if (!pendingTimer) pendingTimer = setTimeout(flushItems, 60);
   // 出さない通知（ミュートした人・通知を切った会話・フォローしていない人）では、音・触覚・花火を出さない
   if (item.createdAt >= liveSince && !alertSilenced(item, silencer())) {
-    feedback.alert();
+    // 遊び機能（リアクションの雨・伝書鳩・Zap の着信音と振動）。Zap の音と震えを返したら、いつもの音は鳴らさない
+    if (!liveAlertFx(item)) feedback.alert();
     if (item.type === "zap") firework(item, owner);
   }
 }
