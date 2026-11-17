@@ -43,6 +43,7 @@ import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
 import { startBookmarkFolders, stopBookmarkFolders } from "./bookmarkFolders";
 import { usePlay } from "@/lib/play/flags";
+import { startCollectWatch } from "@/components/collect/collectWatch";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
 import { setMyFollows } from "./myFollows";
 import { t } from "@/i18n";
@@ -215,6 +216,12 @@ export function Services() {
     startBookmarkFolders(me);
     return () => stopBookmarkFolders();
   }, [me, foldersOn]);
+
+  // 実績バッジ・gm ストリークの節目（遊び機能 achievements・gmStreak。端末内の統計を見て祝う。components/collect/collectWatch.ts）
+  const achOn = usePlay("achievements");
+  const gmOn = usePlay("gmStreak");
+  const collectOn = achOn || gmOn;
+  useEffect(() => (me && collectOn ? startCollectWatch(me) : undefined), [me, collectOn]);
 
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {

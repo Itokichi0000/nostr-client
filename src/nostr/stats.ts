@@ -18,6 +18,7 @@ import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 import { readZapReceipt } from "./zapReceipt";
+import { noticeEmojis } from "@/lib/play/emojiDexStore";
 
 export type NoteStats = {
   replies: number;
@@ -349,6 +350,8 @@ function pump(id: string) {
         if (by.length < FACES && !by.includes(c.event.pubkey)) cur.emojiBy[c.label] = [...by, c.event.pubkey];
         if (c.url && !Object.hasOwn(cur.emojiUrls, c.label)) cur.emojiUrls[c.label] = c.url;
         scheduleFlush();
+        // 絵文字図鑑（遊び機能 emojiDex）：確かめたリアクションのカスタム絵文字
+        if (c.url) noticeEmojis(c.event.tags);
       }
       next();
     });

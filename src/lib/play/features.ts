@@ -96,6 +96,18 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "modeTerminal", label: "ターミナルモード", desc: "流れる行と、post・like・open のコマンドで読み書きします（Zap はできません）", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   { id: "modeRPG", label: "RPG モード", desc: "メッセージウィンドウで 1 件ずつ読みます。押すと次へ", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   { id: "modeNewspaper", label: "朝刊モード", desc: "きのう（日本時間）の投稿を紙面に。反応のいちばん多い投稿が一面です", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  // ── 集める・育てる・続ける（collect7。計算は lib/play/collectMath.ts。docs/notes/collect7.md）
+  { id: "achievements", label: "実績バッジ", desc: "この端末の記録から、はじめての投稿・10 日連続などの実績を解きます（端末の中だけ。公開しません）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "growingFire", label: "育つ焚き火", desc: "投稿・交流で大きくなり、放っておくと小さくなる焚き火を、マイページに出します（自分にだけ見えます）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "gmStreak", label: "gm ストリーク", desc: "連続投稿日数をマイページに出し、7・30・100 日の節目で祝います", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "dailyTopic", label: "今日のお題", desc: "日付で決まるお題を 1 つ出します（だれが見ても同じ）。メニューの遊び場から開きます", group: "collect", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "emojiDex", label: "絵文字図鑑", desc: "見かけたカスタム絵文字を、この端末に集めます（500 個まで）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "yearReview", label: "年間まとめ", desc: "1 年の投稿の数・よく投稿した月や曜日・連続日数を、1 枚のカードにします", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "followOmikuji", label: "フォローおみくじ", desc: "1 日 1 人、フォローの人がよくフォローしている人を、日付で選んで出します", group: "collect", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "hello", label: "はじめましてボタン", desc: "自己紹介の投稿に、あいさつをワンタップで返せる札を出します（同じ人に 1 回・1 日 10 回まで）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "shoutHole", label: "穴に叫ぶ", desc: "書いた文が穴に吸い込まれて消えるだけの画面（どこにも送らず、保存もしません）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "draftFuneral", label: "下書き供養", desc: "下書きの一覧に「供養する」を出し、炎で燃やして消せます", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "compat", label: "相性チェック", desc: "人のプロフィールの「そのほか」から、共通のフォロー・タグ・やりとりで相性を出します（自分にだけ見えます）", group: "collect", kind: "feature", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

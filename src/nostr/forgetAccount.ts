@@ -41,6 +41,8 @@ import { forgetChallenge21 } from "@/lib/play/challenge21Store";
 import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
 import { forgetPixelDraft } from "@/components/draw/pixel/pixelDraft";
 import { forgetSignature } from "@/lib/signature";
+import { forgetCollect } from "@/lib/play/collectStore";
+import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -67,6 +69,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 描きかけのドット絵と、置いた署名の絵の URL（遊び機能 pixelArt・signature）
   forgetPixelDraft(pubkey);
   forgetSignature(pubkey);
+  // 集める・育てる：解いた実績・祝った gm ストリークの節目・あいさつした人（lib/play/collectStore.ts）
+  forgetCollect(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);
@@ -102,6 +106,8 @@ export async function forgetDeviceData(): Promise<void> {
   forgetHashtags();
   // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
   forgetNip05Results();
+  // 絵文字図鑑（端末ごと。見かけた絵文字から、見ていた投稿がわかる。lib/play/emojiDexStore.ts）
+  forgetEmojiDex();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

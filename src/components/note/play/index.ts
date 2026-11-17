@@ -5,3 +5,4 @@ import "./registry";
 import "./secretWord";
 import "./haiku";
 import "./post1";
+import "./hello";
