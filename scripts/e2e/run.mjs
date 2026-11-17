@@ -12848,6 +12848,9 @@ test("足あと・「見ました」は、はじめはオフ：選んでいな�
   await page.waitForTimeout(6000);
   const wraps = (await query({ kinds: [1059], "#p": [owner.pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && (t[1] === "2771" || t[1] === "2772")));
   if (wraps.length > 0) throw new Error("足あとを選んでいないのに、相手に封筒を送った");
+  return page;
+});
+
 // ── 遊び機能「投稿を作る」の 2（post2）：合言葉投稿・俳句モード・語尾フィルター・酔っ払いガード・タイプライター音・投稿ルーレット・使い捨て投稿
 
 /** 投稿画面の「のろしを上げる」を押す */

@@ -10,5 +10,3 @@ src/components/modes/index.ts merge=union
 src/i18n/en/index.ts merge=union
 src/nostr/customEvents.ts merge=union
 docs/custom-events.md merge=union
-scripts/e2e/run.mjs merge=union
-src/components/settings/SettingsSearch.tsx merge=union
