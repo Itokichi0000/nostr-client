@@ -52,6 +52,11 @@ export const PLAY_FEATURES: PlayFeature[] = [
   // ── 演出（前からあるもの。値は prefs.ts にある）
   { id: "zapFireworks", label: "Zap で空に花火", desc: "金額が大きいほど大きく。朝・昼は紙吹雪", group: "fx", kind: "fx", defaultOn: true, pref: "zapFireworks" }, // i18n-ignore
   { id: "blockMeteors", label: "新しいブロックで流れ星", desc: "1 分ごとにブロック高を確かめます", group: "fx", kind: "fx", defaultOn: true, pref: "blockMeteors", net: "mempool.space" }, // i18n-ignore
+  // ── 描く（フェーズ D：落書き。お絵かきそのものは投稿画面の道具に前からある）
+  { id: "drawReply", label: "絵で返信", desc: "返信ボタンの長押しで、お絵かきを開いて返信します", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "drawReplay", label: "描くところを再生", desc: "お絵かきに描いた順を入れて、▶ で描くところを見られます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "drawStamp", label: "手描きスタンプ", desc: "自分のスタンプを、その場で描いて作れます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "drawDm", label: "手書きの DM", desc: "DM にお絵かきを添えられます（暗号化して送ります）", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

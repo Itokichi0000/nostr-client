@@ -31,6 +31,8 @@ export const CUSTOM_TAGS = {
   storyFrom: "noroshi-from",
   /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
   storyFromText: "noroshi-from-text",
+  // ── お絵かき：描く過程の再生（値は絵の URL。その絵（PNG）の中に、線のデータが入っている。components/draw/strokeData.ts）
+  strokes: "noroshi-strokes",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

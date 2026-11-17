@@ -89,6 +89,8 @@ import { canEditAsModification, publishEdit } from "@/nostr/edits";
 import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
 // Amethyst・動画と写真：お絵かき・写真として出す（NIP-68）
 import { DrawPad } from "@/components/draw/DrawPad";
+import { usePlay } from "@/lib/play/flags";
+import { CUSTOM_TAGS } from "@/nostr/customEvents";
 import { canPostAsPicture, PICTURE_KIND, pictureTags } from "@/nostr/mediaPosts";
 // Amethyst・細かい動き（書く）：返信の「通知が届く人」・@ の候補の並び・秘密鍵を書いたまま送らない・文字の大きさ・リンクのプレビュー
 import { ReplyAudienceRow } from "@/components/compose/ReplyAudience";
@@ -278,6 +280,8 @@ export default function ComposeScreen() {
     community?: string;
     draft?: string;
     rewrite?: string;
+    /** "1"：開いたら、すぐお絵かきを開く（返信ボタンの長押しの「絵で返信」） */
+    draw?: string;
   }>();
   const me = useAccount((s) => s.pubkey);
   // 署名できるアカウントがいくつかあれば、切り替えずにほかのアカウントで投稿できる
@@ -385,6 +389,17 @@ export default function ComposeScreen() {
   const dropping = useWebFileDrop(att.add);
   // お絵かき（components/draw）と、写真として出す（NIP-68 kind 20。添付が画像だけのとき）
   const [drawing, setDrawing] = useState(false);
+  // 絵で返信（?draw=1）：開いたら、すぐお絵かきを開く。この画面が出る動き（iPhone のシート）が終わってから
+  // （出ている途中に Modal を開くと、iPhone では開かないことがある）
+  const drawFirst = params.draw === "1";
+  useEffect(() => {
+    if (!drawFirst) return;
+    const timer = setTimeout(() => setDrawing(true), 500);
+    return () => clearTimeout(timer);
+  }, [drawFirst]);
+  // 描く過程の再生（遊び機能）：線のデータを入れた絵の中身のハッシュ。置いたあとも同じハッシュの絵にだけ、再生の印を付ける
+  const replayOn = usePlay("drawReplay");
+  const drawnHashes = useRef(new Set<string>());
   const [pictureOn, setPictureOn] = useState(false);
   // 候補から選んだメンション（「@名前」→ 公開鍵）。送るときに nostr:npub… に置き換える
   const mentions = useRef(
@@ -618,6 +633,7 @@ export default function ComposeScreen() {
       const threadParts = threaded && !pollOn && !community && !asPicture ? numberThread(splitThread(textBody)) : null;
       const as = other ? t("{name} として", { name: displayName(myProfile, authorPubkey!) }) : "";
       // 本文とタグを組み立てる。写真の URL・imeta が要るので、写真が置き終わってから呼ぶ（投稿画面を閉じたあとのこともある）
+      const strokeHashes = new Set(drawnHashes.current);
       const build = async (media: UploadedMedia[]) => {
         // 添付の URL は本文の最後に足す（連投では 1 つ目に）
         const urls = media.map((m) => m.url).join("\n");
@@ -640,6 +656,8 @@ export default function ComposeScreen() {
         }
         for (const m of media)
           if (asPicture || content.includes(m.url)) tags.push(imetaTag(m));
+        // お絵かきの「描くところ」：線のデータを入れた絵が、そのまま（同じハッシュで）置かれたときだけ印を付ける
+        for (const m of media) if (strokeHashes.has(m.sha256)) tags.push([CUSTOM_TAGS.strokes, m.url]);
         if (asPicture) tags.push(...pictureTags(media, textBody));
         if (warning !== null)
           tags.push(
@@ -1432,9 +1450,11 @@ export default function ComposeScreen() {
       <DrawPad
         visible={drawing}
         onClose={() => setDrawing(false)}
-        onDone={(m) => {
+        replay={replayOn}
+        onDone={(d) => {
           setDrawing(false);
-          att.add([m]);
+          if (d.strokesHash) drawnHashes.current.add(d.strokesHash);
+          att.add([d.media]);
         }}
       />
       {/* iPhone ではこの画面がシートになるので、メニューと知らせの置き場は ScreenFrame がこの中にも置く（hostStack.ts） */}

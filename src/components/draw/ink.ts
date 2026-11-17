@@ -62,7 +62,19 @@ export function inkPath(pts: number[]): string {
   return `${d}L${r(pts[(n - 1) * 2])} ${r(pts[(n - 1) * 2 + 1])}`;
 }
 
+/** スタンプとして書き出す大きさ（四角。地は透明） */
+export const STAMP_PX = 512;
+
 /** 書き出した画像を、添付と同じ形（選んだ写真）にする */
 export function pngMedia(uri: string, extra: Partial<PickedMedia> = {}): PickedMedia {
   return { uri, mime: "image/png", width: EXPORT_PX, height: EXPORT_PX, ...extra };
 }
+
+/** 書き出しの選び方。transparent：紙を塗らない（スタンプ）。replay：線のデータを絵の中に入れる（描く過程の再生） */
+export type ExportOptions = { transparent?: boolean; replay?: boolean };
+
+/**
+ * 書き出した結果。strokesHash：線のデータを入れた絵の中身の SHA-256（入れたときだけ）。置き場所に上げたあと、
+ * 同じハッシュのまま置かれた絵にだけ、再生の印（noroshi-strokes のタグ）を付ける（途中で描き直されたら、線のデータは残っていない）
+ */
+export type Drawn = { media: PickedMedia; strokesHash?: string };

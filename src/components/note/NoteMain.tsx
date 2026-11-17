@@ -12,7 +12,10 @@ import { Pressable, View } from "react-native";
 import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { cleanName } from "@/lib/format";
+import { isMediaUrl } from "@/lib/mediaUrl";
 import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { usePlay } from "@/lib/play/flags";
+import { CUSTOM_TAGS } from "@/nostr/customEvents";
 import { useEditedView } from "@/nostr/edits";
 import { isTextKind, KindCard } from "./KindCards";
 import { NoteContent } from "./NoteContent";
@@ -45,13 +48,28 @@ export function proxyOf(tags: string[][]): { label: string; url?: string } | nul
   return { label, url };
 }
 
+/** 描く過程の再生の印（noroshi-strokes）の付いた絵の URL。その投稿の画像（本文か imeta）にある https の URL だけ */
+export function strokesUrlOf(tags: string[][], content: string): string | null {
+  const url = tags.find((t) => t[0] === CUSTOM_TAGS.strokes && t[1])?.[1];
+  if (!url || url.length > 600 || !isMediaUrl(url)) return null;
+  const shown = content.includes(url) || tags.some((t) => t[0] === "imeta" && t.includes(`url ${url}`));
+  return shown ? url : null;
+}
+
+/** 「描くところ」の札（遊び機能がオンのときだけ出す。印のある投稿の行にだけ置く） */
+function DrawReplayChip({ id, url }: { id: string; url: string }) {
+  const on = usePlay("drawReplay");
+  if (!on) return null;
+  return <Chip icon="play" label={t("描くところ")} a11y={t("描くところを見る（描いた順に再生）")} onPress={() => router.push({ pathname: "/draw-replay", params: { id, url } })} />;
+}
+
 /** 投稿に使ったアプリ（NIP-89 の client。他人が書いた名前なので、見えない文字を取って短くする） */
 export function clientOf(tags: string[][]): string {
   const v = tags.find((t) => t[0] === "client" && t[1])?.[1];
   return v ? cleanName(v).trim().slice(0, 40) : "";
 }
 
-function Chip({ icon, label, a11y, onPress }: { icon: "edit" | "globe"; label: string; a11y: string; onPress?: () => void }) {
+function Chip({ icon, label, a11y, onPress }: { icon: "edit" | "globe" | "play"; label: string; a11y: string; onPress?: () => void }) {
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : "text"}
@@ -73,7 +91,9 @@ function Chip({ icon, label, a11y, onPress }: { icon: "edit" | "globe"; label: s
 function Marks({ event, edited, focus }: { event: NDKEvent; edited: boolean; focus?: boolean }) {
   const proxy = useMemo(() => proxyOf(event.tags), [event.tags]);
   const client = focus ? clientOf(event.tags) : "";
-  if (!edited && !proxy && !client) return null;
+  // お絵かきの「描くところ」：絵（PNG）の中の線のデータを、描いた順に再生する画面へ
+  const drawing = useMemo(() => strokesUrlOf(event.tags, event.content), [event.tags, event.content]);
+  if (!edited && !proxy && !client && !drawing) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-[6px]">
       {edited ? (
@@ -87,6 +107,7 @@ function Marks({ event, edited, focus }: { event: NDKEvent; edited: boolean; foc
           onPress={proxy.url ? () => openUrl(proxy.url!) : undefined}
         />
       ) : null}
+      {drawing && event.id ? <DrawReplayChip id={event.id} url={drawing} /> : null}
       {client ? (
         <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} accessibilityLabel={t("{client} から投稿", { client })}>
           via {client}

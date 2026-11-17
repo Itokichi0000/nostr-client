@@ -13,10 +13,9 @@ import { Txt } from "@/components/Txt";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { useOverlayOpen } from "@/lib/overlay";
-import type { PickedMedia } from "@/lib/upload";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { exportDrawing } from "./exportDrawing";
-import { INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPER, PAPERS, WIDTHS, type PaperId, type Stroke } from "./ink";
+import { INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPER, PAPERS, WIDTHS, type Drawn, type PaperId, type Stroke } from "./ink";
 import { t } from "@/i18n";
 
 /** ink.ts の inkPath と同じ丸め（小数 1 けた）。path の形を変えるときは inkPath と一緒に直す */
@@ -134,23 +133,31 @@ function LiveStroke({ ink, paper }: { ink: LiveInk; paper: string }) {
 type Props = {
   visible: boolean;
   onClose: () => void;
-  /** 描いた絵（PNG）を渡す。添付に足すのは呼ぶ側 */
-  onDone: (media: PickedMedia) => void;
+  /** 描いた絵（PNG）を渡す。添付に足す・スタンプにするのは呼ぶ側 */
+  onDone: (drawn: Drawn) => void;
+  /** attach：投稿・返信・DM に添える絵（既定）。stamp：スタンプ（地は透明。紙の色・消しゴムはない） */
+  mode?: "attach" | "stamp";
+  /** 「描くところも見せる」のスイッチを出す（描く過程の再生。オンなら、線の順番を絵の中に入れる） */
+  replay?: boolean;
 };
 
-export function DrawPad({ visible, onClose, onDone }: Props) {
+export function DrawPad({ visible, onClose, onDone, mode, replay }: Props) {
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       {visible ? (
         <ThemeScope>
-          <Pad onClose={onClose} onDone={onDone} />
+          <Pad onClose={onClose} onDone={onDone} mode={mode} replay={replay} />
         </ThemeScope>
       ) : null}
     </Modal>
   );
 }
 
-function Pad({ onClose, onDone }: Omit<Props, "visible">) {
+function Pad({ onClose, onDone, mode = "attach", replay = false }: Omit<Props, "visible">) {
+  const stamp = mode === "stamp";
+  // 描く過程の再生：線の順番を絵の中に入れるか（スタンプには入れない）
+  const [showProcess, setShowProcess] = useState(true);
+  const withReplay = replay && !stamp;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -168,7 +175,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
   const [live] = useState(() => new LiveInk());
 
   // 紙の大きさ（四角）。道具の段のぶんをあけて、画面に収める
-  const size = Math.max(200, Math.floor(Math.min(width - 24, height - insets.top - insets.bottom - 250, 620)));
+  const size = Math.max(200, Math.floor(Math.min(width - 24, height - insets.top - insets.bottom - (stamp ? 200 : withReplay ? 300 : 250), 620)));
 
   // 手の動きのときに読む、いまの道具（描くたびに PanResponder を作り直さない）
   const tool = useRef({ color: ink as string | null, width: penWidth, size });
@@ -241,9 +248,9 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
     setBusy(true);
     setError(null);
     try {
-      const media = await exportDrawing(svgRef.current, strokes, paper);
+      const drawn = await exportDrawing(svgRef.current, strokes, paper, { transparent: stamp, replay: withReplay && showProcess });
       feedback.press();
-      onDone(media);
+      onDone(drawn);
     } catch (e) {
       feedback.error();
       setError(e instanceof Error ? e.message : String(e));
@@ -259,18 +266,26 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
           <Icon name="close" size={18} tone="fg" />
         </Pressable>
         <Txt round className="flex-1 text-[17px]">
-          {t("お絵かき")}
+          {stamp ? t("スタンプを描く") : t("お絵かき")}
         </Txt>
-        <Button label={busy ? t("書き出しています…") : t("この絵を添付する")} icon="image-plus" variant="primary" size="sm" disabled={busy} onPress={() => void done()} />
+        <Button
+          label={busy ? t("書き出しています…") : stamp ? t("スタンプにする") : t("この絵を添付する")}
+          icon={stamp ? "smile" : "image-plus"}
+          variant="primary"
+          size="sm"
+          disabled={busy}
+          onPress={() => void done()}
+        />
       </View>
 
       <View className="flex-1 items-center justify-center px-[12px]">
         <View
           className="overflow-hidden rounded-[16px] border border-line"
-          style={[{ width: size, height: size, boxShadow: "0 4px 18px rgba(60,30,90,0.10)" }, Platform.OS === "web" ? ({ cursor: "crosshair" } as object) : null]}
+          // スタンプは地が透明：紙を塗らず、うしろに淡い地を見せる（書き出す絵には入らない）
+          style={[{ width: size, height: size, boxShadow: "0 4px 18px rgba(60,30,90,0.10)", backgroundColor: stamp ? colors.chip : undefined }, Platform.OS === "web" ? ({ cursor: "crosshair" } as object) : null]}
         >
           <Svg ref={svgRef} width={size} height={size} viewBox={`0 0 ${PAPER} ${PAPER}`}>
-            <Rect x={0} y={0} width={PAPER} height={PAPER} fill={paper} />
+            {stamp ? null : <Rect x={0} y={0} width={PAPER} height={PAPER} fill={paper} />}
             <InkLayer strokes={strokes} paper={paper} />
             <LiveStroke ink={live} paper={paper} />
           </Svg>
@@ -335,6 +350,8 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
           );
         })}
         <View className="h-[24px] w-px bg-line" />
+        {/* スタンプは地が透明で、紙の色で塗る消しゴムが使えない（ひとつ戻す・全部消すで直す） */}
+        {stamp ? null : (
         <Pressable
           accessibilityRole="switch"
           accessibilityLabel={t("消しゴム")}
@@ -350,6 +367,7 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
             {t("消しゴム")}
           </Txt>
         </Pressable>
+        )}
         <Pressable accessibilityRole="button" accessibilityLabel={t("ひとつ戻す")} hitSlop={4} disabled={strokes.length === 0} onPress={undo} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
           <Icon name="corner-left" size={17} tone="fg" />
         </Pressable>
@@ -358,7 +376,12 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
         </Pressable>
       </View>
 
-      {/* 紙の色 */}
+      {/* 紙の色（スタンプは地が透明なので出さない） */}
+      {stamp ? (
+        <Txt tone="sub" className="px-[16px] pb-[12px] pt-[10px] text-center text-[12px]">
+          {t("地は透明になります。太めの線で大きく描くと、小さくしても見やすいです")}
+        </Txt>
+      ) : (
       <View className="flex-row items-center justify-center gap-[6px] px-[12px] pb-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("紙の色")}>
         <Txt tone="sub" className="text-[12px]">
           {t("紙")}
@@ -385,6 +408,32 @@ function Pad({ onClose, onDone }: Omit<Props, "visible">) {
           );
         })}
       </View>
+      )}
+
+      {/* 描く過程の再生：線の順番を絵の中に入れるか */}
+      {withReplay ? (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={t("描くところも見せる")}
+          accessibilityHint={t("消しゴムで消した線も、再生では見えます")}
+          accessibilityState={{ checked: showProcess }}
+          aria-checked={showProcess}
+          onPress={() => {
+            feedback.tap();
+            setShowProcess((v) => !v);
+          }}
+          className="mx-[16px] mb-[12px] flex-row items-center gap-[10px] rounded-[14px] bg-chip px-[12px] py-[8px]"
+        >
+          <Icon name="play" size={16} tone={showProcess ? "accent" : "sub"} />
+          <View className="min-w-0 flex-1">
+            <Txt className="text-[13px] font-bold">{t("描くところも見せる")}</Txt>
+            <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+              {showProcess ? t("見る人が ▶ で、描いた順に再生できます。消しゴムで消した線も見えます") : t("絵だけを出します（描いた順は入れません）")}
+            </Txt>
+          </View>
+          <Icon name={showProcess ? "check" : "close"} size={16} tone={showProcess ? "accent" : "sub"} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

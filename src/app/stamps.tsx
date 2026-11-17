@@ -6,6 +6,7 @@ import { useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { DrawPad } from "@/components/draw/DrawPad";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -15,6 +16,7 @@ import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { usePlay } from "@/lib/play/flags";
 import { usePrefs } from "@/lib/prefs";
 import { pickMedia, uploadMedia, type PickedMedia } from "@/lib/upload";
 import { useCanSign } from "@/nostr/account";
@@ -30,6 +32,9 @@ function AddForm() {
   const [picked, setPicked] = useState<PickedMedia | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // 手描きスタンプ（遊び機能）：その場で描いた絵（地は透明）を、スタンプの画像にする
+  const canDraw = usePlay("drawStamp");
+  const [drawing, setDrawing] = useState(false);
   const add = async () => {
     if (!picked) {
       toast(t("画像を選んでください"), "error");
@@ -80,7 +85,17 @@ function AddForm() {
           </Txt>
         </View>
       </View>
+      {canDraw ? <Button icon="pencil" label={picked ? t("描き直す") : t("描いて作る")} disabled={!!busy} onPress={() => setDrawing(true)} /> : null}
       <Button variant="primary" icon="plus" label={busy ?? t("スタンプを足す")} disabled={!!busy} onPress={() => void add()} />
+      <DrawPad
+        visible={drawing}
+        mode="stamp"
+        onClose={() => setDrawing(false)}
+        onDone={(d) => {
+          setDrawing(false);
+          setPicked(d.media);
+        }}
+      />
     </View>
   );
 }

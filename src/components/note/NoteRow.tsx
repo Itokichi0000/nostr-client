@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
+import { usePlay } from "@/lib/play/flags";
 import { usePrefs } from "@/lib/prefs";
 import { feedback } from "@/lib/feedback";
 import { compactNumber, displayName, formatNumber, fullTime, relativeTime, shortNpub } from "@/lib/format";
@@ -414,6 +415,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
+  const drawReply = usePlay("drawReply");
   const look = usePostLook().action;
   const theme = useTheme();
   const { skin } = useSkin();
@@ -451,8 +453,10 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         kind="reply"
         icon="reply"
         count={s.replies ? compactNumber(s.replies) : undefined}
-        a11y={t("返信 {n}件。返信する", { n: s.replies })}
+        a11y={drawReply ? t("返信 {n}件。返信する。長押しで絵を描いて返信", { n: s.replies }) : t("返信 {n}件。返信する", { n: s.replies })}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
+        // 絵で返信（遊び機能）：お絵かきを開いた返信の画面へ
+        onLongPress={drawReply && canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id, draw: "1" } }) : undefined}
       />
       <Action
         look={look}

@@ -10485,6 +10485,237 @@ test("ホームのフィード：英語の画面では、はじめのタブが F
   return page;
 });
 
+// ── フェーズ D（落書き）：絵で返信・描くところの再生・手描きスタンプ・手書きの DM（docs/roadmap.md）
+
+/** お絵かきの紙が出て、位置が止まるまで待って、紙の位置を返す */
+async function drawPaper(page) {
+  const paper = page.getByLabel(/^お絵かきの紙/).filter({ visible: true }).first();
+  await paper.waitFor({ timeout: 10_000 });
+  let box = null;
+  await until(async () => {
+    const prev = box;
+    box = await paper.boundingBox();
+    return !!prev && !!box && prev.y === box.y && prev.x === box.x;
+  }, "お絵かきの紙の位置が決まらない");
+  return box;
+}
+/** 紙の上に 1 本の線を引く（from・to は紙の中の位置 0〜1） */
+async function drawStroke(page, box, from, to) {
+  await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+  await page.mouse.down();
+  for (let i = 1; i <= 16; i++) {
+    const k = i / 16;
+    await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * k), box.y + box.height * (from[1] + (to[1] - from[1]) * k + Math.sin(k * 6) * 0.04));
+  }
+  await page.mouse.up();
+}
+/** PNG の中の、線のデータ（tEXt の noroshi-strokes）。なければ null */
+function strokesInPng(buf) {
+  const mark = Buffer.from("tEXtnoroshi-strokes\0", "latin1");
+  const at = buf.indexOf(mark);
+  if (at < 0) return null;
+  const length = buf.readUInt32BE(at - 4);
+  return JSON.parse(buf.subarray(at + mark.length, at + 4 + length).toString("latin1"));
+}
+const imetaOf = (ev) => {
+  const imeta = ev.tags.find((t) => t[0] === "imeta") ?? [];
+  return { url: imeta.find((v) => v.startsWith("url "))?.slice(4), hash: imeta.find((v) => v.startsWith("x "))?.slice(2) };
+};
+
+test("落書き：返信ボタンの長押しで絵を描いて返信でき、描いた順が絵の中に入って（noroshi-strokes）、「描くところ」で再生できる。スイッチを切ると入れない", async () => {
+  const me = user("e2e-doodle-me");
+  const friend = user("e2e-doodle-friend");
+  await profile(me);
+  await profile(friend);
+  await publish(me, { kind: 3, tags: [["p", friend.pk]] });
+  const target = await note(friend, "絵で返信してね", 60);
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await until(() => visible(page, "絵で返信してね"), "友だちの投稿が出ない", 15_000);
+  // 返信ボタンの長押し → 返信の画面で、お絵かきが開く
+  await page.getByLabel(/^返信 0件。返信する。長押しで絵を描いて返信/).filter({ visible: true }).first().click({ delay: 800 });
+  const box = await drawPaper(page);
+  const sw = page.getByRole("switch", { name: "描くところも見せる" });
+  if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error("「描くところも見せる」が、はじめからオンでない");
+  await drawStroke(page, box, [0.15, 0.3], [0.85, 0.35]);
+  await page.getByLabel("筆の色：朱").click();
+  await drawStroke(page, box, [0.2, 0.7], [0.8, 0.6]);
+  await drawStroke(page, box, [0.5, 0.1], [0.5, 0.9]);
+  // ひとつ戻した線は、描いた順にも入れない
+  await page.getByLabel("ひとつ戻す").click();
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let reply;
+  await until(async () => !!(reply = (await query({ kinds: [1], authors: [me.pk], "#e": [target.id] }))[0]), "絵の返信が上がらない", 15_000);
+  // 返信のタグ（NIP-10）と、絵（imeta）・描いた順の印
+  if (!reply.tags.some((t) => t[0] === "e" && t[1] === target.id && t[3] === "root")) throw new Error("絵の返信に、返信先の印（root）がない");
+  const { url, hash } = imetaOf(reply);
+  if (!url || !reply.content.includes(url)) throw new Error("描いた絵の URL が返信に入っていない");
+  const mark = reply.tags.filter((t) => t[0] === "noroshi-strokes");
+  if (mark.length !== 1 || mark[0][1] !== url) throw new Error(`描いた順の印（noroshi-strokes）が、絵の URL に付いていない（${JSON.stringify(mark)}）`);
+  // 置いた絵は PNG のまま（ほかのクライアントではふつうの絵）で、中に線のデータが入っている
+  const stored = blobs.get(hash);
+  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
+  const data = strokesInPng(stored);
+  if (!data || data.v !== 1 || data.s.length !== 2) throw new Error(`絵の中の線のデータが 2 本でない（${data ? data.s.length : "なし"}）`);
+  if (data.s[0][0] !== "#2a2723" || data.s[1][0] !== "#e0452f") throw new Error(`線の色が、描いた順でない（${data.s.map((x) => x[0])}）`);
+  if (data.paper !== "#fbf6ea") throw new Error(`紙の色が入っていない（${data.paper}）`);
+
+  // 描くところ：投稿の札から開き、描いた順に再生して、2 本そろう。もう一度も押せる
+  await goInApp(page, `/thread/${reply.id}`);
+  const chip = page.getByRole("button", { name: "描くところを見る（描いた順に再生）" }).filter({ visible: true }).first();
+  await until(async () => (await chip.count()) > 0, "絵の投稿に「描くところ」の札が出ない", 15_000);
+  await chip.click();
+  const canvas = page.getByTestId("draw-replay-canvas").filter({ visible: true }).first();
+  await canvas.waitFor({ timeout: 10_000 });
+  // 途中：まだ全部は描けていない
+  await until(async () => /^[01] \/ 2 本/.test(await page.getByTestId("draw-replay-count").filter({ visible: true }).first().innerText()), "再生の途中が見えない（はじめから全部出ている）", 3000);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "doodle-replay.png") });
+  await until(async () => (await page.getByTestId("draw-replay-count").filter({ visible: true }).first().innerText()).startsWith("2 / 2"), "再生が終わらない", 15_000);
+  if ((await canvas.locator("path").count()) !== 2) throw new Error(`再生し終えた絵の線が 2 本でない（${await canvas.locator("path").count()}）`);
+  const again = page.getByRole("button", { name: "もう一度", exact: true }).filter({ visible: true }).first();
+  await again.click();
+  await until(async () => /^[01] \/ 2 本/.test(await page.getByTestId("draw-replay-count").filter({ visible: true }).first().innerText()), "「もう一度」で、はじめから再生しない", 3000);
+
+  // スイッチを切ると、描いた順を入れない（絵だけ）
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描いた順は見せない絵");
+  await composeTool(page, "お絵かき");
+  const box2 = await drawPaper(page);
+  await drawStroke(page, box2, [0.2, 0.2], [0.8, 0.8]);
+  await page.getByRole("switch", { name: "描くところも見せる" }).click();
+  await until(async () => (await page.getByRole("switch", { name: "描くところも見せる" }).getAttribute("aria-checked")) === "false", "「描くところも見せる」を切れない");
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let plain;
+  await until(async () => !!(plain = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("描いた順は見せない絵"))), "絵の投稿が上がらない", 15_000);
+  if (plain.tags.some((t) => t[0] === "noroshi-strokes")) throw new Error("スイッチを切ったのに、描いた順の印を付けた");
+  if (strokesInPng(blobs.get(imetaOf(plain).hash))) throw new Error("スイッチを切ったのに、絵の中に線のデータを入れた");
+  return page;
+});
+
+test("落書き：描いた順の印があっても、線のデータのない絵・ほかの URL を指す印では、再生しない。遊び機能でオフにすると札も長押しも出ない", async () => {
+  const me = user("e2e-doodle-safe-me");
+  const friend = user("e2e-doodle-safe-friend");
+  await profile(me);
+  await profile(friend);
+  await publish(me, { kind: 3, tags: [["p", friend.pk]] });
+  // 線のデータの入っていない、ふつうの PNG を指す印
+  const png = fs.readFileSync(path.join(ROOT, "assets/icon/icon-192.png"));
+  const hash = bytesToHex(sha256(png));
+  blobs.set(hash, png);
+  const url = `${BASE}/blossom/${hash}.png`;
+  const fake = await publish(friend, { kind: 1, content: `線のない絵 ${url}`, tags: [["imeta", `url ${url}`, "m image/png", `x ${hash}`], ["noroshi-strokes", url]] });
+  // 投稿にない URL を指す印（押しても、その URL を読みに行かない）
+  const stray = await publish(friend, { kind: 1, content: "よその絵を指す印", tags: [["noroshi-strokes", `${BASE}/blossom/${"0".repeat(64)}.png`]] });
+  const page = await open(me);
+  await until(() => visible(page, "よその絵を指す印"), "友だちの投稿が出ない", 15_000);
+  await goInApp(page, `/thread/${stray.id}`);
+  await sleep(1200);
+  if ((await page.getByRole("button", { name: "描くところを見る（描いた順に再生）" }).filter({ visible: true }).count()) > 0) throw new Error("投稿にない URL を指す印で、「描くところ」の札が出た");
+  // 線のデータのない絵：札は出るが、開くと「入っていません」と出る（落ちない）
+  await goInApp(page, `/thread/${fake.id}`);
+  const chip = page.getByRole("button", { name: "描くところを見る（描いた順に再生）" }).filter({ visible: true }).first();
+  await until(async () => (await chip.count()) > 0, "印のある投稿に「描くところ」の札が出ない", 15_000);
+  await chip.click();
+  await until(() => visible(page, "描いた順が入っていません"), "線のデータのない絵で、わけが出ない", 10_000);
+  // リンクで、投稿の印と違う URL を渡しても読まない
+  await goInApp(page, `/draw-replay?id=${fake.id}&url=${encodeURIComponent(`${BASE}/blossom/${"1".repeat(64)}.png`)}`);
+  await until(() => visible(page, "この絵の描くところは見られません"), "投稿の印と違う URL を、断っていない", 10_000);
+
+  // 遊び機能でオフにすると、札も「絵で返信」の長押しも出ない
+  await page.evaluate(() => localStorage.setItem("noroshi.play.v1", JSON.stringify({ state: { on: { drawReplay: false, drawReply: false }, fxOff: false, modes: {} }, version: 1 })));
+  await page.goto(BASE);
+  await until(() => visible(page, "線のない絵"), "ホームに投稿が出ない", 15_000);
+  await sleep(600);
+  if ((await page.getByRole("button", { name: "描くところを見る（描いた順に再生）" }).filter({ visible: true }).count()) > 0) throw new Error("オフにしたのに「描くところ」の札が出る");
+  if ((await page.getByLabel(/長押しで絵を描いて返信/).count()) > 0) throw new Error("オフにしたのに、返信ボタンに「絵で返信」がある");
+  return page;
+});
+
+test("落書き：スタンプをその場で描いて作れる（地が透明の PNG。紙の色・消しゴムはなく、描いた順も入れない）", async () => {
+  const me = user("e2e-doodle-stamp");
+  await profile(me);
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await goInApp(page, "/stamps");
+  await page.getByRole("button", { name: "描いて作る", exact: true }).filter({ visible: true }).first().click();
+  const box = await drawPaper(page);
+  if (!(await visible(page, "スタンプを描く"))) throw new Error("スタンプを描く画面の見出しが出ない");
+  if ((await page.getByLabel("消しゴム").filter({ visible: true }).count()) > 0) throw new Error("スタンプ（地が透明）なのに、消しゴムがある");
+  if ((await page.getByRole("radiogroup", { name: "紙の色" }).filter({ visible: true }).count()) > 0) throw new Error("スタンプなのに、紙の色を選べる");
+  if ((await page.getByRole("switch", { name: "描くところも見せる" }).filter({ visible: true }).count()) > 0) throw new Error("スタンプなのに、描いた順のスイッチがある");
+  await page.getByLabel("筆の太さ：太い").click();
+  await drawStroke(page, box, [0.25, 0.5], [0.75, 0.5]);
+  await page.getByRole("button", { name: "スタンプにする" }).click();
+  await until(async () => (await page.getByRole("button", { name: "描き直す", exact: true }).filter({ visible: true }).count()) > 0, "描いた絵が、スタンプの画像に入らない");
+  await page.getByLabel("スタンプの名前").fill("tegaki");
+  await page.getByRole("button", { name: "スタンプを足す" }).click();
+  let list;
+  await until(async () => !!(list = (await query({ kinds: [10030], authors: [me.pk] }))[0])?.tags.some((t) => t[0] === "emoji" && t[1] === "tegaki"), "描いたスタンプが、自分の絵文字リスト（kind 10030）に入らない", 20_000);
+  const url = list.tags.find((t) => t[0] === "emoji" && t[1] === "tegaki")[2];
+  const stored = blobs.get(url.split("/").pop().replace(/\..*$/, ""));
+  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いたスタンプが PNG でない");
+  if (stored.readUInt32BE(16) !== 512 || stored.readUInt32BE(20) !== 512) throw new Error(`スタンプが 512 四方でない（${stored.readUInt32BE(16)}×${stored.readUInt32BE(20)}）`);
+  if (strokesInPng(stored)) throw new Error("スタンプに、描いた順を入れている");
+  // 地は透明・線のところは塗ってある
+  const alpha = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return [ctx.getImageData(5, 5, 1, 1).data[3], ctx.getImageData(256, 256, 1, 1).data[3]];
+  }, url);
+  if (alpha[0] !== 0) throw new Error(`スタンプの地が透明でない（すみの濃さ ${alpha[0]}）`);
+  if (alpha[1] < 200) throw new Error(`スタンプの線が描かれていない（真ん中の濃さ ${alpha[1]}）`);
+  return page;
+});
+
+test("落書き：DM に絵を描いて送れる（送る前の欄に置き、暗号化して送る。描いた順は入れない）", async () => {
+  const me = user("e2e-doodle-dm-me");
+  const peer = user("e2e-doodle-dm-peer");
+  await profile(peer);
+  const page = await open(me, { width: 375, height: 667, prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await sleep(1000);
+  // 小さな iPhone の幅でも、道具と入力欄が 1 行に収まる
+  const draw = page.getByLabel("絵を描いて送る（暗号化）").filter({ visible: true }).first();
+  await draw.waitFor({ timeout: 10_000 });
+  const fits = await page.evaluate(() => {
+    const send = [...document.querySelectorAll('[aria-label="メッセージ"]')].find((el) => el.getBoundingClientRect().width > 0);
+    return send ? Math.round(send.getBoundingClientRect().width) : 0;
+  });
+  if (fits < 110) throw new Error(`絵のボタンを足したら、DM の入力欄が狭すぎる（幅 ${fits}）`);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "doodle-dm.png") });
+  await draw.click();
+  const box = await drawPaper(page);
+  if ((await page.getByRole("switch", { name: "描くところも見せる" }).filter({ visible: true }).count()) > 0) throw new Error("DM の絵なのに、描いた順のスイッチがある");
+  await drawStroke(page, box, [0.2, 0.3], [0.8, 0.7]);
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  // まず送る前の欄に置く（まだ送らない）
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "描いた絵が、送る前の欄に置かれない", 8000);
+  await sleep(800);
+  if ((await rumorsFor(peer, (r) => r.kind === 15)).length > 0) throw new Error("描いただけで、絵が送られた");
+  await page.getByLabel("送信", { exact: true }).click();
+  let rumor;
+  await until(async () => !!(rumor = (await rumorsFor(peer, (r) => r.kind === 15))[0]), "描いた絵（kind 15）が相手に届かない", 20_000);
+  const tag = (n) => rumor.tags.find((t) => t[0] === n)?.[1];
+  if (tag("file-type") !== "image/png") throw new Error(`DM の絵が PNG でない（${tag("file-type")}）`);
+  const stored = blobs.get(tag("x"));
+  if (!stored) throw new Error("暗号化した絵がサーバーにない");
+  if (stored.subarray(1, 4).toString() === "PNG") throw new Error("サーバーに、暗号化していない絵が置かれている");
+  const plain = Buffer.from(gcm(hexToBytes(tag("decryption-key")), hexToBytes(tag("decryption-nonce"))).decrypt(new Uint8Array(stored)));
+  if (plain.subarray(1, 4).toString() !== "PNG") throw new Error("相手の鍵で開いたものが PNG でない");
+  if (strokesInPng(plain)) throw new Error("DM の絵に、描いた順を入れている");
+  return page;
+});
+
 // ── フェーズ 0（基盤）：遊び機能のフラグ・演出レイヤー・外部データ・端末内の統計（docs/roadmap.md）
 
 /** 画面に出ている演出の粒の数 */

@@ -143,6 +143,8 @@ function Shell() {
             <Stack.Screen name="inspect/[id]" />
             {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
             <Stack.Screen name="stream/[naddr]" />
+            {/* 落書き：描く過程の再生（components/draw） */}
+            <Stack.Screen name="draw-replay" />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
