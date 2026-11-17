@@ -35,6 +35,8 @@ import { useFetchEvent, useNote } from "@/nostr/eventCache";
 import { Avatar } from "../Avatar";
 import { Icon } from "../icons/Icon";
 import { BodyText, Txt, type Tone } from "../Txt";
+import { DoodleSource } from "./doodleSource";
+import { readDoodleRefs } from "@/nostr/doodleSpec";
 import { Gallery } from "./Gallery";
 import { LikeTarget } from "./likeTarget";
 import { VideoPlayer } from "./VideoPlayer";
@@ -535,6 +537,12 @@ const PlainNoteContent = memo(function NoteContent({
     setOpened((o) => (on ? { n: o.n + 1, active: true, cw: true, from: 0 } : { ...o, active: false }));
   };
   const kind = event.kind;
+  // 落書き（docs/doodle.md）：この投稿が指している描き順（kind 2773）。あれば、その画像に「描くところを見る」が出る
+  const doodle = useMemo(() => {
+    const refs = readDoodleRefs(event.tags);
+    const author = (event as { pubkey?: string }).pubkey;
+    return refs.length > 0 && author ? { author, refs } : null;
+  }, [event]);
   // 写真・動画の投稿は、写真・動画を本文の上のカードに出す（本文に同じ URL があれば、そちらは出さない）
   const kindMedia = isPictureKind(kind) || isVideoKind(kind);
   // 解析した本文は投稿の id ごとに覚えておく（一覧の行が使い回されるたびに解析し直さない。lib/parseCache.ts）。覚えたかたまりは書き換えない
@@ -637,7 +645,7 @@ const PlainNoteContent = memo(function NoteContent({
   ];
   // 開いて出てきたところ（閲覧注意は中身の全部、「もっと見る」はそれまでの続き）から下を、ふわっと出す
   const split = opened.active && (opened.cw ? !!cwHead : expanded) ? (opened.cw ? 0 : 1 + opened.from) : pieces.length;
-  return (
+  const body = (
     <View className="gap-[8px]">
       {cwHead}
       {pieces.slice(0, split)}
@@ -648,6 +656,8 @@ const PlainNoteContent = memo(function NoteContent({
       ) : null}
     </View>
   );
+  // 落書きの投稿：画像の入れもの（Gallery）に、描き順への参照を渡す。引用の中の投稿は、その投稿の参照に入れ替わる（なければ null）
+  return <DoodleSource.Provider value={doodle}>{body}</DoodleSource.Provider>;
 });
 
 /** 開いて出てきた中身の並び（本文の gap-[8px] と同じ） */

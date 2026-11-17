@@ -35,6 +35,7 @@ import { disconnectWallet, forgetLegacyWallet } from "./wallet";
 import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
+import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -52,6 +53,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
   forgetPlazaRead(pubkey);
+  forgetDoodleDrafts(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

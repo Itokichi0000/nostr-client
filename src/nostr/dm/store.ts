@@ -49,6 +49,7 @@ import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 import { isQuiet, mentionsMe, readExtras } from "./extras";
 import { isDmRequest, useDmRequestCheck } from "../shield";
+import { dmFileTags } from "@/lib/nostrTags";
 import { isEnglish, t } from "@/i18n";
 
 type DmState = {
@@ -1627,12 +1628,7 @@ function buildRumor(owner: string, conv: string, text: string, extraTags: string
   if (subject) tags.push(["subject", subject]);
   if (extra.replyTo) tags.push(["e", extra.replyTo, "", "reply"]);
   const f = extra.file;
-  if (f) {
-    tags.push(["file-type", f.mime], ["encryption-algorithm", "aes-gcm"], ["decryption-key", f.key], ["decryption-nonce", f.nonce]);
-    if (f.hash) tags.push(["x", f.hash]);
-    if (f.size) tags.push(["size", String(f.size)]);
-    if (f.dim) tags.push(["dim", f.dim]);
-  }
+  if (f) tags.push(...dmFileTags(f));
   const rumor = new NDKEvent(ndk, {
     kind: f ? 15 : NDKKind.PrivateDirectMessage,
     content: f ? f.url : text,

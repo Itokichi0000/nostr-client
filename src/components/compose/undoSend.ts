@@ -11,6 +11,7 @@ import { feedback } from "@/lib/feedback";
 import { removeDraft } from "@/lib/drafts";
 import type { UploadedMedia } from "@/lib/upload";
 import { publishSigned } from "@/nostr/actions";
+import { publishStrokes } from "@/nostr/doodle";
 import { hideEvent } from "@/nostr/hidden";
 import { ndk } from "@/nostr/ndk";
 import { dismissToast, toast, updateToast } from "../overlay/Toast";
@@ -76,6 +77,11 @@ export type BackgroundPost = {
   /** 下書き。置き終わった写真がそろったら、写真ごと残し直す（失敗・取り消しのあとに開くと、写真も戻る） */
   draft: { key: string; owner?: string; save: (media: UploadedMedia[]) => void };
   reopen: Reopen;
+  /**
+   * 投稿と一緒に上げるイベント（落書きの描き順 kind 2773。nostr/doodle.ts）。sign のあとに読む。
+   * 取り消したときは上げない。届かなくても投稿は続ける
+   */
+  companions?: () => NDKEvent[];
   /** 署名できたとき（重さの記録に、押してから署名までの時間を残す） */
   onSigned?: (event: NDKEvent) => void;
 };
@@ -181,6 +187,9 @@ export function sendInBackground(post: BackgroundPost): void {
       job.publishing = true;
       jobs.delete(job.id);
       updateToast(job.toastId, post.waiting);
+      // 落書きの描き順は、投稿より先に上げはじめる（投稿を見た人が、すぐ再生できるように。待たない）
+      const extra = post.companions?.() ?? [];
+      if (extra.length > 0) void publishStrokes(extra);
       await publishSigned(event, post.replyTo);
       dismissToast(job.toastId);
       removeDraft(post.draft.key, post.draft.owner);

@@ -66,6 +66,8 @@ const PERMS = [
   // リレーへの認証（DM 用リレー）と、画像・のろしスタンプの置き場所（Blossom）への認証
   "sign_event:22242",
   "sign_event:24242",
+  // 落書きの描き順（docs/doodle.md）
+  "sign_event:2773",
   "nip44_encrypt",
   "nip44_decrypt",
   "nip04_encrypt",

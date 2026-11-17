@@ -155,6 +155,20 @@ export function openRepostMenu(event: NDKEvent) {
   });
 }
 
+/** 落書きで返信：投稿画面を開いて、すぐキャンバスを出す（元の投稿の画像かカードの上に描ける。docs/doodle.md） */
+export const doodleReply = (event: NDKEvent) => router.push({ pathname: "/compose", params: { reply: event.id, doodle: "1" } });
+
+/** 返信ボタンの長押し：ふつうの返信か、落書きで返信か */
+export function openReplyMenu(event: NDKEvent) {
+  openSheet({
+    title: t("返信"),
+    items: [
+      { label: t("返信する"), icon: "reply", onPress: () => router.push({ pathname: "/compose", params: { reply: event.id } }) },
+      { label: t("落書きで返信"), icon: "pencil", onPress: () => doodleReply(event) },
+    ],
+  });
+}
+
 /**
  * 投稿の「⋯」・長押しのメニュー。よく使うものだけを上に並べ（6 つまで）、ほかは「共有・コピー」「そのほか」の奥に入れる。
  * 返信・リポスト・リアクションは投稿の下のボタンにあるので、ここには出さない
@@ -291,6 +305,8 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
     { label: t("会話マップで見る"), icon: "map", onPress: () => router.push(`/map/${event.id}`) },
     { label: t("のろしの広がりを見る"), icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
   ];
+  // 落書きで返信（返信ボタンの長押しと同じ）
+  if (ndk.signer) items.unshift({ label: t("落書きで返信"), icon: "pencil", onPress: () => doodleReply(event) });
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）

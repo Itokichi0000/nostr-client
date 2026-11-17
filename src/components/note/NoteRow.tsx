@@ -33,7 +33,7 @@ import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
 import { HotCount, useHot } from "./hot";
-import { explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
+import { openReplyMenu, explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 // ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
 import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
@@ -453,6 +453,8 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         count={s.replies ? compactNumber(s.replies) : undefined}
         a11y={t("返信 {n}件。返信する", { n: s.replies })}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
+        // 長押し：ふつうの返信か、落書きで返信か（元の投稿の画像・カードの上に描いて返す）
+        onLongPress={canSign ? () => openReplyMenu(event) : undefined}
       />
       <Action
         look={look}
