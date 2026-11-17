@@ -12887,8 +12887,10 @@ test("スクラッチ投稿：札を選んで上げると閲覧注意と印の�
   if ((await page.getByLabel(/^閲覧注意：スクラッチ/).filter({ visible: true }).count()) !== 0) throw new Error("スクラッチなのに、閲覧注意（理由：スクラッチ）の札が見えている");
   if (!(await visible(page, "こすってめくる"))) throw new Error("銀の面に「こすってめくる」が出ていない");
 
-  // 縦に動かしはじめたら（スクロールしたい）、こすったと数えない
-  const box = await covers.first().boundingBox();
+  // 縦に動かしはじめたら（スクロールしたい）、こすったと数えない。こするのは自分の投稿（いちばん上）の面
+  // （一覧は行を位置で並べるので、DOM の順は画面の順と限らない）
+  const boxes = (await Promise.all((await covers.all()).map((c) => c.boundingBox()))).filter(Boolean);
+  const box = boxes.reduce((a, b) => (b.y < a.y ? b : a));
   const x0 = box.x + 8;
   const x1 = box.x + box.width - 8;
   await page.mouse.move(x0, box.y + 6);
@@ -12982,12 +12984,12 @@ test("手紙モード：宛先のない手紙は送れず、返信で選ぶと�
 
   // 返信で手紙にする：印のタグと、宛先（p タグ）が付く。本文はそのまま
   await page.goto(`${BASE}/compose?reply=${target.id}`);
-  await page.getByLabel("投稿の本文").fill("お返事の手紙です");
+  await page.getByLabel("返信の本文").fill("お返事の手紙です");
   await until(async () => (await page.getByRole("button", { name: "手紙にする", exact: true }).filter({ visible: true }).count()) > 0, "返信の画面に、手紙の札が出ない", 15_000);
   await post1Chip(page, "手紙にする");
   await until(() => visible(page, "手紙で上げます"), "札をオンにしても、説明が出ない");
   if ((await page.getByTestId("letter-needs-recipient").filter({ visible: true }).count()) !== 0) throw new Error("返信なのに、宛先がないと出た");
-  await post1Send(page);
+  await page.getByText("返信する", { exact: true }).filter({ visible: true }).last().click();
   const sent = await post1Sent(me, "お返事の手紙です", "返信の手紙がリレーに届かない");
   if (!sent.tags.some((t) => t[0] === "noroshi-letter" && t[1] === "1")) throw new Error(`手紙の印のタグがない：${JSON.stringify(sent.tags)}`);
   if (!sent.tags.some((t) => t[0] === "p" && t[1] === friend.pk)) throw new Error("手紙に、宛先の p タグがない");

@@ -43,6 +43,9 @@ function Panel({ ctx }: { ctx: ComposePlayCtx }) {
   );
 }
 
+/** 投稿画面の「上げました」の知らせ（undoSend.ts・compose.tsx は 550ms 待ってから出す）より後に出すための間 */
+const DONE_TOAST_GAP_MS = 700;
+
 const off = (n: number) => t("21 文字ちょうどのときだけ送れます（いま {n} 文字）", { n });
 
 registerComposePlay<true>({
@@ -58,16 +61,19 @@ registerComposePlay<true>({
     const n = challengeCount(ctx.text);
     return n === CHALLENGE_LEN ? null : off(n);
   },
-  apply: (draft, _value, ctx) => {
+  apply: (draft) => {
     // 送る直前の文（メンションを書き換えたあと）で数え直す。打っているときの数と食いちがったら、送らずに知らせる
     const n = challengeCount(draft.text);
     if (n !== CHALLENGE_LEN) throw new Error(off(n));
-    // リレーが受け取ったら達成（押した瞬間には数えない。届かなかった・取り消したときは数えない）
-    watchChallenge21(ctx.author, (count) => {
-      playFx({ kind: "confetti", strength: 1, sound: "pop", feel: "pop" });
-      toast(t("21 文字チャレンジ達成！（{n} 回目）", { n: count }), "ok", { icon: "target" });
-    });
     return { text: draft.text, tags: [...draft.tags, challenge21Tag()] };
   },
+  // 送る手はずが済んだら（予約は呼ばれない。あとで上がるので数えない）、リレーが受け取るのを見張る。
+  // 押した瞬間には数えない（届かなかった・取り消したときは数えない）
+  onSent: (ctx) =>
+    watchChallenge21(ctx.author, (count) => {
+      playFx({ kind: "confetti", strength: 1, sound: "pop", feel: "pop" });
+      // 「のろしを上げました」の知らせのあとに出す（ふつうの知らせは、あとの知らせと入れ替わるので、先に出すと消える）
+      setTimeout(() => toast(t("21 文字チャレンジ達成！（{n} 回目）", { n: count }), "ok", { icon: "target" }), DONE_TOAST_GAP_MS);
+    }),
   noThread: true,
 });
