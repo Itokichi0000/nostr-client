@@ -1,11 +1,13 @@
-// 自分のスタンプ：好きな画像をスタンプにして、リアクション・投稿・DM で使う（NIP-30 のカスタム絵文字。
-// 自分の絵文字リスト kind 10030 に入るので、ほかの対応クライアントでも使える）
+// 自分のスタンプ：好きな画像・自分で描いた絵をスタンプにして、リアクション・投稿・DM で使う（NIP-30 のカスタム絵文字。
+// 自分の絵文字リスト kind 10030 に入るので、ほかの対応クライアントでも使える）。
+// 描いて作る：落書きのキャンバスを、正方形・透明な紙で開く（components/draw。256px の透明な PNG になる。docs/doodle.md）
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { DrawPad } from "@/components/draw/DrawPad";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -17,9 +19,11 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { usePrefs } from "@/lib/prefs";
 import { pickMedia, uploadMedia, type PickedMedia } from "@/lib/upload";
-import { useCanSign } from "@/nostr/account";
+import { useAccount, useCanSign } from "@/nostr/account";
 import { addCustomEmoji, removeCustomEmoji, useMyLists, useOwnEmojiCodes } from "@/nostr/lists";
 import { t } from "@/i18n";
+
+const STAMP_TARGET = { kind: "stamp" } as const;
 
 /** 画像のファイル名から、スタンプの名前の候補を作る */
 const suggest = (n: number) => `stamp_${n}`;
@@ -30,6 +34,9 @@ function AddForm() {
   const [picked, setPicked] = useState<PickedMedia | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // 描いて作る（透明な紙の落書き）
+  const [drawing, setDrawing] = useState(false);
+  const me = useAccount((s) => s.pubkey);
   const add = async () => {
     if (!picked) {
       toast(t("画像を選んでください"), "error");
@@ -80,7 +87,25 @@ function AddForm() {
           </Txt>
         </View>
       </View>
-      <Button variant="primary" icon="plus" label={busy ?? t("スタンプを足す")} disabled={!!busy} onPress={() => void add()} />
+      <View className="flex-row gap-[8px]">
+        <View className="flex-1">
+          <Button icon="pencil" label={t("描いて作る")} disabled={!!busy} onPress={() => setDrawing(true)} />
+        </View>
+        <View className="flex-1">
+          <Button variant="primary" icon="plus" label={busy ?? t("スタンプを足す")} disabled={!!busy} onPress={() => void add()} />
+        </View>
+      </View>
+      {/* 描いた絵（透明な PNG）は、選んだ画像と同じ道筋で置く */}
+      <DrawPad
+        visible={drawing}
+        target={STAMP_TARGET}
+        owner={me}
+        onClose={() => setDrawing(false)}
+        onDone={(m) => {
+          setDrawing(false);
+          setPicked(m);
+        }}
+      />
     </View>
   );
 }
@@ -121,7 +146,7 @@ export default function StampsScreen() {
           ListHeaderComponent={
             <View className="gap-[12px] pb-[6px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                {t("好きな画像をスタンプにして、リアクション・投稿・DM で使えます。のろしスタンプ（20 種類）といっしょに、絵文字の一覧の「自分のスタンプ」に並びます")}
+                {t("好きな画像や、自分で描いた絵をスタンプにして、リアクション・投稿・DM で使えます。絵文字の一覧の「自分のスタンプ」に並びます")}
               </Txt>
               {canSign ? <AddForm /> : null}
               {/* ほかの人の絵文字パックをさがして使う・自分のパックを作る（NIP-30 kind 30030） */}

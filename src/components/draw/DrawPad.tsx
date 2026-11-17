@@ -510,13 +510,16 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
               style={[{ width: dispW, height: dispH, boxShadow: "0 4px 18px rgba(60,30,90,0.10)" }, Platform.OS === "web" ? ({ cursor: "crosshair" } as object) : null]}
             >
               {stamp ? <Checker width={dispW} height={dispH} /> : null}
-              <Svg ref={svgRef} width={dispW} height={dispH} viewBox={`0 0 ${sheet.w} ${sheet.h}`}>
-                {paper ? <Rect x={0} y={0} width={sheet.w} height={sheet.h} fill={paper} /> : null}
-                {under?.image ? <BaseImageLayer uri={under.image.uri} sheet={sheet} /> : null}
-                {under?.card ? <CardLayer items={under.card} /> : null}
-                <InkLayers strokes={strokes} paper={paper} sheet={sheet} />
-                <LiveStroke ink={live} paper={paper} />
-              </Svg>
+              {/* View で包む：Web 版では、位置を決めた市松模様（absolute）が、包んでいない svg の上に描かれて線が隠れる */}
+              <View style={{ width: dispW, height: dispH }}>
+                <Svg ref={svgRef} width={dispW} height={dispH} viewBox={`0 0 ${sheet.w} ${sheet.h}`}>
+                  {paper ? <Rect x={0} y={0} width={sheet.w} height={sheet.h} fill={paper} /> : null}
+                  {under?.image ? <BaseImageLayer uri={under.image.uri} sheet={sheet} /> : null}
+                  {under?.card ? <CardLayer items={under.card} /> : null}
+                  <InkLayers strokes={strokes} paper={paper} sheet={sheet} />
+                  <LiveStroke ink={live} paper={paper} />
+                </Svg>
+              </View>
               <View
                 {...pan.panHandlers}
                 style={[StyleSheet.absoluteFill, Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none" } as object) : null]}

@@ -7793,6 +7793,164 @@ test("落書きの再生：形のおかしい描き順（線の色が色でな�
   return page;
 });
 
+test("手描きスタンプ：正方形・透明な紙に描いて 256px の透明な PNG にし、名前を付けて絵文字リスト（kind 10030）に足す。リアクション（kind 7）に :名前: と emoji タグで使え、一覧から外せる", async () => {
+  const me = user("e2e-doodle-stamp-me");
+  const friend = user("e2e-doodle-stamp-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const target = await publish(friend, { kind: 1, content: "手描きのスタンプください", tags: [] });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/stamps`);
+  await page.getByRole("button", { name: "描いて作る" }).click();
+  const box = await doodlePaper(page);
+  if (Math.abs(box.width / box.height - 1) > 0.02) throw new Error("スタンプの紙が正方形でない");
+  await until(() => visible(page, "スタンプを描く"), "スタンプを描く画面の見出しが出ない");
+  // 紙の色は選べない（透明）
+  if ((await page.getByLabel(/^紙の色：/).count()) > 0) throw new Error("スタンプなのに、紙の色を選べる");
+  await page.getByLabel("筆の色：朱").click();
+  await doodleStroke(page, box, [0.2, 0.3], [0.8, 0.3]);
+  await doodleStroke(page, box, [0.2, 0.7], [0.8, 0.7]);
+  // 消しゴムは線を本当に消す（透明に戻る）：上の線の真ん中
+  await page.getByLabel("消しゴム").click();
+  await doodleStroke(page, box, [0.5, 0.15], [0.5, 0.45]);
+  await shotIf(page, "doodle-stamp");
+  // 描いた線が、透明のしるしの市松模様の上に見えている（Web 版で、市松模様が線の上にかぶっていた）
+  const onTop = await page.evaluate(
+    ({ x, y }) => {
+      const svgs = document.elementsFromPoint(x, y).map((el) => el.closest("svg")).filter(Boolean);
+      const ink = svgs.findIndex((el) => el.getAttribute("viewBox") === "0 0 1000 1000");
+      const checker = svgs.findIndex((el) => el.getAttribute("viewBox") !== "0 0 1000 1000");
+      return ink >= 0 && (checker < 0 || ink < checker);
+    },
+    { x: box.x + box.width * 0.3, y: box.y + box.height * 0.7 },
+  );
+  if (!onTop) throw new Error("スタンプの紙で、描いた線が市松模様の下に隠れている");
+  await page.getByRole("button", { name: "スタンプにする" }).click();
+  await until(async () => (await page.getByLabel("スタンプの画像を選び直す").count()) > 0, "描いた絵が、スタンプの画像に入らない");
+  // 名前は半角の英数字と _ だけ（ほかの文字は入らない）
+  await page.getByLabel("スタンプの名前").fill("neko-ねこ_1");
+  if ((await page.getByLabel("スタンプの名前").inputValue()) !== "neko_1") throw new Error("スタンプの名前に、英数字と _ のほかの文字が入った");
+  await page.getByText("スタンプを足す").click();
+  let list;
+  await until(
+    async () => {
+      list = (await query({ kinds: [10030], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "emoji" && t[1] === "neko_1"));
+      return !!list;
+    },
+    "手描きスタンプが絵文字リスト（kind 10030）に入らない",
+    15_000,
+  );
+  const url = list.tags.find((t) => t[0] === "emoji" && t[1] === "neko_1")[2];
+  if (!url.startsWith(`${BASE}/blossom/`)) throw new Error(`スタンプの画像の置き場所がおかしい（${url}）`);
+  // 256 四方の透明な PNG：線のないところは透明、朱の線があり、消しゴムで消したところは透明に戻っている
+  const counts = await countPixels(page, url, {
+    clear: { max: [255, 255, 255, 0] },
+    red: { min: [201, 0, 0, 250], max: [255, 109, 89, 255] },
+    erasedAll: { box: [0.492, 0.25, 0.508, 0.35] },
+    erasedClear: { max: [255, 255, 255, 0], box: [0.492, 0.25, 0.508, 0.35] },
+  });
+  if (counts.width !== 256 || counts.height !== 256) throw new Error(`スタンプの大きさが 256 四方でない（${counts.width}x${counts.height}）`);
+  if (counts.clear < 40_000 || counts.red < 800) throw new Error(`スタンプが透明な地に線、になっていない（${JSON.stringify(counts)}）`);
+  if (counts.erasedAll === 0 || counts.erasedClear !== counts.erasedAll) throw new Error(`消しゴムで消したところが透明に戻っていない（${JSON.stringify(counts)}）`);
+  // 一覧に並ぶ
+  await until(async () => (await page.getByLabel(":neko_1: を外す").count()) > 0, "足したスタンプが一覧に出ない");
+  // リアクションのピッカーの「自分のスタンプ」から選んで送る：kind 7、中身は :neko_1:、emoji タグに画像の URL
+  await page.goto(`${BASE}/thread/${target.id}`);
+  await until(() => visible(page, "手描きのスタンプください"), "投稿が出ない", 15_000);
+  await page.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
+  await page.getByLabel(":neko_1:").first().click();
+  let reaction;
+  await until(
+    async () => {
+      reaction = (await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).find((e) => e.content === ":neko_1:");
+      return !!reaction;
+    },
+    "手描きスタンプのリアクション（kind 7）が送られない",
+    15_000,
+  );
+  const tag = reaction.tags.find((t) => t[0] === "emoji");
+  if (!tag || tag[1] !== "neko_1" || tag[2] !== url) throw new Error(`リアクションの emoji タグがおかしい（${JSON.stringify(tag)}）`);
+  // 投稿の下に、絵として出る
+  await until(async () => (await page.locator(`img[src="${url}"]`).filter({ visible: true }).count()) > 0, "送ったスタンプが、投稿の下に絵で出ない");
+  // 一覧から外す（絵文字リストから消える）
+  await page.goto(`${BASE}/stamps`);
+  await page.getByLabel(":neko_1: を外す").click();
+  await until(async () => !(await latestOwn(me, 10030))?.tags.some((t) => t[0] === "emoji" && t[1] === "neko_1"), "外したスタンプが、絵文字リストに残っている", 15_000);
+  return page;
+});
+
+test("手書き DM：描いたメモは送る前の欄に置き、送信で暗号化してから置いて kind 15 で送る（サーバーには暗号文だけ。公開のイベントには何も出ない）。受け取った側には絵で出る", async () => {
+  const me = user("e2e-doodle-dm-me");
+  const peer = user("e2e-doodle-dm-peer");
+  await profile(peer);
+  await profile(me);
+  await dmRelays(me, [RELAY]);
+  await dmRelays(peer, [RELAY]);
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/dm/${peer.pk}`);
+  await sleep(1000);
+  const before = blobs.size;
+  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  let box = await doodlePaper(page);
+  await until(() => visible(page, "手書きメモ"), "手書きメモの見出しが出ない");
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await doodleStroke(page, box, [0.15, 0.4], [0.85, 0.45]);
+  // 誤って閉じても、この会話の描きかけは残る
+  await page.getByLabel("落書きを閉じる").click();
+  await until(async () => (await page.getByLabel(/^落書きの紙/).filter({ visible: true }).count()) === 0, "手書きメモが閉じない");
+  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  box = await doodlePaper(page);
+  await until(() => visible(page, "描きかけを戻しました"), "手書きメモの描きかけが戻らない");
+  await doodleStroke(page, box, [0.15, 0.7], [0.85, 0.65]);
+  await shotIf(page, "doodle-dm-pad");
+  await page.getByRole("button", { name: "このメモを使う" }).click();
+  // 送る前の欄に置く（まだ送らない・まだ何も置かない）
+  await until(async () => (await page.getByLabel("送る前の写真・動画 1 個").filter({ visible: true }).count()) > 0, "描いたメモが送る前の欄に置かれない", 5000);
+  await sleep(1200);
+  if ((await rumorsFor(peer, (r) => r.kind === 15)).length > 0) throw new Error("描いただけで、メモが送られた");
+  if (blobs.size !== before) throw new Error("送る前に、メモをサーバーに置いた");
+  await shotIf(page, "doodle-dm-staged");
+  await page.getByLabel("送信", { exact: true }).click();
+  let rumor;
+  await until(
+    async () => {
+      rumor = (await rumorsFor(peer, (r) => r.kind === 15))[0];
+      return !!rumor;
+    },
+    "手書きメモ（kind 15）が相手に届かない",
+    20_000,
+  );
+  const tag = (n) => rumor.tags.find((t) => t[0] === n)?.[1];
+  if (tag("file-type") !== "image/png" || tag("encryption-algorithm") !== "aes-gcm" || tag("dim") !== "1080x1080") throw new Error(`手書きメモのタグがおかしい（${JSON.stringify(rumor.tags)}）`);
+  // サーバーにあるのは暗号文だけ。相手の鍵で開くと PNG になる
+  const stored = blobs.get(tag("x"));
+  if (!stored) throw new Error("暗号化したメモがサーバーにない");
+  if (stored.subarray(1, 4).toString() === "PNG") throw new Error("サーバーに、暗号化していない絵が置かれている");
+  if (blobs.size !== before + 1) throw new Error(`サーバーに置いたものが 1 つでない（${blobs.size - before}）`);
+  const plain = Buffer.from(gcm(hexToBytes(tag("decryption-key")), hexToBytes(tag("decryption-nonce"))).decrypt(new Uint8Array(stored)));
+  if (plain.subarray(1, 4).toString() !== "PNG") throw new Error("相手の鍵で開いたメモが PNG でない");
+  // 公開のイベントには何も出ない（投稿・描き順のイベントを作らない。鍵と URL は封筒の中だけ）
+  const mine = await query({ authors: [me.pk], kinds: [1, 20, 1111, 2773] });
+  if (mine.length > 0) throw new Error(`手書き DM で、公開のイベントが上がった（kind ${mine.map((e) => e.kind).join(", ")}）`);
+  const wraps = await query({ kinds: [1059], "#p": [peer.pk] });
+  if (wraps.some((w) => w.content.includes(tag("x")) || JSON.stringify(w.tags).includes(tag("decryption-key")))) throw new Error("封筒の外に、メモの置き場所か鍵が出ている");
+  // 送った側の画面に、絵で出る
+  await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送ったメモが吹き出しに出ない", 10_000);
+  // 送ったあとは、描きかけを残さない
+  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await doodlePaper(page);
+  if (await visible(page, "描きかけを戻しました")) throw new Error("送ったメモが、描きかけとして残っている");
+  await page.context().close();
+  // 受け取った側：会話に絵で出る（復号して出す）
+  const other = await open(peer);
+  await other.goto(`${BASE}/dm/${me.pk}`);
+  await until(async () => (await other.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "受け取った手書きメモが、絵で出ない", 20_000);
+  await until(async () => (await other.locator('img[src^="blob:"]').filter({ visible: true }).count()) > 0, "受け取った手書きメモを復号した絵が出ない", 15_000);
+  await shotIf(other, "doodle-dm-received");
+  return other;
+});
+
 /** 投稿の「返信」を長押しして、「落書きで返信」を選ぶ（スレッドの画面で） */
 async function openDoodleReply(page, noteId) {
   await page.goto(`${BASE}/thread/${noteId}`);
