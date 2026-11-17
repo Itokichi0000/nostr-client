@@ -7645,6 +7645,143 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
   return page;
 });
 
+/** 投稿の「返信」を長押しして、「落書きで返信」を選ぶ（スレッドの画面で） */
+async function openDoodleReply(page, noteId) {
+  await page.goto(`${BASE}/thread/${noteId}`);
+  const reply = page.getByLabel(/^返信 \d+件。返信する/).filter({ visible: true }).first();
+  await reply.waitFor({ timeout: 15_000 });
+  await reply.click({ delay: 800 });
+  await page.getByRole("button", { name: "落書きで返信", exact: true }).filter({ visible: true }).first().click();
+}
+
+/** 落書きを添付して、返信として上げる。上がった返信（kind 1）を返す */
+async function attachAndReply(page, me, text) {
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
+  await composeBox(page).fill(text);
+  await page.getByText("返信する").filter({ visible: true }).last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith(text));
+      return !!ev;
+    },
+    "落書きの返信が上がらない",
+    15_000,
+  );
+  return ev;
+}
+
+test("落書きで返信（テキストの投稿）：投稿のカードの上に描いて 1 枚の PNG にし、NIP-10 の root / reply と p タグで返信する", async () => {
+  const me = user("e2e-doodle-reply-me");
+  const alice = user("e2e-doodle-reply-alice");
+  const bob = user("e2e-doodle-reply-bob");
+  await profile(alice);
+  await profile(bob);
+  const root = await note(alice, "スレッドのはじまり", 300);
+  // bob の返信（root の印つき）に、落書きで返信する
+  const mid = await publish(bob, {
+    kind: 1,
+    created_at: now() - 120,
+    content: "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人ぜひ来てください #bitcoin",
+    tags: [["e", root.id, "", "root", alice.pk], ["p", alice.pk]],
+  });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await openDoodleReply(page, mid.id);
+  const box = await doodlePaper(page);
+  // カードは横長（幅 1000 × 高さ 620）
+  if (Math.abs(box.width / box.height - 1000 / 620) > 0.03) throw new Error(`カードの紙の縦横比がおかしい（${box.width}x${box.height}）`);
+  await until(() => visible(page, "元の投稿のカードの上に描けます"), "カードに描く案内が出ない");
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await doodleStroke(page, box, [0.1, 0.85], [0.9, 0.8]);
+  await shotIf(page, "doodle-reply-card");
+  const ev = await attachAndReply(page, me, "いいね！行きます");
+  // NIP-10：root は元の投稿、reply は返信先。p は返信先の人が先頭
+  const e = ev.tags.filter((t) => t[0] === "e");
+  if (e.length !== 2 || e[0][1] !== root.id || e[0][3] !== "root" || e[1][1] !== mid.id || e[1][3] !== "reply" || e[1][4] !== bob.pk) throw new Error(`返信の e タグがおかしい（${JSON.stringify(e)}）`);
+  const p = ev.tags.filter((t) => t[0] === "p").map((t) => t[1]);
+  if (p[0] !== bob.pk || !p.includes(alice.pk) || p.includes(me.pk)) throw new Error(`返信の p タグがおかしい（${JSON.stringify(p)}）`);
+  const imeta = imetaOf(ev);
+  if (!ev.content.includes(imeta.url) || imeta.m !== "image/png" || imeta.dim !== "1080x670" || imeta.alt !== "落書きの返信") throw new Error(`返信の絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
+  // 1 枚の絵に、カード（白い地と文字）と朱の線が入っている
+  const counts = await countPixels(page, imeta.url, {
+    white: { min: [250, 250, 250, 255] },
+    red: { min: [201, 0, 0, 250], max: [255, 109, 89, 255] },
+    // カードの文字（濃い色）：本文のあたり
+    text: { max: [90, 90, 100, 255], box: [0.06, 0.3, 0.94, 0.6] },
+    clear: { max: [255, 255, 255, 5] },
+  });
+  if (counts.width !== 1080 || counts.height !== 670) throw new Error(`返信の絵の大きさがおかしい（${counts.width}x${counts.height}）`);
+  if (counts.white < 300_000 || counts.red < 1000 || counts.text < 500 || counts.clear > 0) throw new Error(`カードと線が 1 枚に重なっていない（${JSON.stringify(counts)}）`);
+  return page;
+});
+
+test("落書きで返信（画像の投稿）：元の画像を下に敷いて描き、縦横比を保った 1 枚にする。何枚かあれば選び、読めない画像はカードに描く", async () => {
+  const me = user("e2e-doodle-image-me");
+  const author = user("e2e-doodle-image-author");
+  await profile(author);
+  // 横長の写真 1 枚（同じサーバーなので、中身を読める）
+  const photo = `${BASE}/e2e-media/gps.jpg`;
+  const one = await note(author, `丘の写真 ${photo}`, 200);
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  const size = await page.evaluate(async (src) => {
+    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    return { w: bmp.width, h: bmp.height };
+  }, photo);
+  await openDoodleReply(page, one.id);
+  let box = await doodlePaper(page);
+  if (Math.abs(box.width / box.height - size.w / size.h) > 0.03) throw new Error(`紙の縦横比が、元の画像と違う（${box.width}x${box.height}、画像 ${size.w}x${size.h}）`);
+  await page.getByLabel("筆の色：朱").click();
+  await page.getByLabel("筆の太さ：太い").click();
+  await doodleStroke(page, box, [0.1, 0.5], [0.9, 0.5]);
+  // 消しゴムは、線だけを消す（下の画像は消えない）：線の真ん中を縦に消す
+  await page.getByLabel("消しゴム").click();
+  await doodleStroke(page, box, [0.5, 0.2], [0.5, 0.8]);
+  await shotIf(page, "doodle-reply-image");
+  const ev = await attachAndReply(page, me, "ここ！");
+  const e = ev.tags.filter((t) => t[0] === "e");
+  if (e.length !== 1 || e[0][1] !== one.id || e[0][3] !== "root") throw new Error(`返信の e タグがおかしい（${JSON.stringify(e)}）`);
+  const imeta = imetaOf(ev);
+  const [w, h] = imeta.dim.split("x").map(Number);
+  if (Math.max(w, h) !== 1080 || Math.abs(w / h - size.w / size.h) > 0.02) throw new Error(`合成した絵が、元の画像の縦横比でない（${imeta.dim}）`);
+  const counts = await countPixels(page, imeta.url, {
+    red: { min: [201, 0, 0, 250], max: [255, 109, 89, 255] },
+    clear: { max: [255, 255, 255, 250] },
+    // 消しゴムで消したところ（線の真ん中）に、朱が残っていない
+    erasedRed: { min: [201, 0, 0, 250], max: [255, 109, 89, 255], box: [0.495, 0.3, 0.505, 0.7] },
+  });
+  if (counts.red < 1000) throw new Error(`線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.clear > 0) throw new Error(`消しゴムで下の画像まで消えた・透明なところがある（${JSON.stringify(counts)}）`);
+  if (counts.erasedRed > 0) throw new Error(`消しゴムで線が消えていない（${JSON.stringify(counts)}）`);
+
+  // 何枚かある投稿：どの絵に描くかを選ぶ
+  const two = await note(author, `2 枚あります ${BASE}/e2e/icon-192.png ${photo}`, 100);
+  await openDoodleReply(page, two.id);
+  await until(() => visible(page, "どの絵に描きますか？"), "何枚かあるのに、選ぶ画面が出ない");
+  await shotIf(page, "doodle-reply-pick");
+  await page.getByLabel("画像 1 に描く").click();
+  box = await doodlePaper(page);
+  if (Math.abs(box.width / box.height - 1) > 0.03) throw new Error("選んだ画像（正方形）の縦横比になっていない");
+  // 選び直す → 投稿のカードに描く
+  await page.getByRole("button", { name: "下の絵を選び直す" }).click();
+  await page.getByRole("button", { name: "投稿のカードに描く" }).click();
+  box = await doodlePaper(page);
+  if (Math.abs(box.width / box.height - 1000 / 620) > 0.03) throw new Error("カードを選んだのに、カードの紙になっていない");
+  await page.getByLabel("落書きを閉じる").click();
+
+  // 中身を読ませないサーバーの画像（別のオリジンで、CORS を許していない）：カードに描く、と知らせる
+  const blocked = await note(author, `読めない画像 http://127.0.0.1:${WEB_PORT}/e2e/icon-512.png`, 50);
+  await openDoodleReply(page, blocked.id);
+  await until(() => visible(page, "この画像は読み込めなかったので、投稿のカードに描きます"), "読めない画像のとき、カードに切り替わらない", 30_000);
+  box = await doodlePaper(page);
+  if (Math.abs(box.width / box.height - 1000 / 620) > 0.03) throw new Error("読めない画像のとき、カードの紙になっていない");
+  // 画像が読めないことは、画面のエラー（CORS のコンソールの行）にしない
+  page.errors.length = 0;
+  return page;
+});
+
 test("Amethyst・動画と写真：「画像を押すまで読まない」「動画を押すまで読まない」で、投稿の画像・動画の表紙が灰色の枠になり、押すと出る", async () => {
   const me = user("e2e-lazy-me");
   const author = user("e2e-lazy-author");
