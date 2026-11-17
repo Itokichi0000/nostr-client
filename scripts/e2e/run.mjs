@@ -13030,7 +13030,9 @@ test("酔っ払いガード（遊び機能・初期オフ）：決めた時間�
   // 答えずに閉じる：送らない
   await post2Send(page);
   await quiz();
-  await page.keyboard.press("Escape");
+  // シートの × で閉じる（Escape は、シートが出てくる途中だと受け取られないことがある）
+  await page.getByRole("button", { name: "閉じる", exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await page.getByText(/^酔っ払いガード：\d+ ＋ \d+ は？$/).filter({ visible: true }).count()) === 0, "計算問題のシートが閉じない");
   await sleep(2500);
   if ((await query({ kinds: [1], authors: [me.pk] })).length > 0) throw new Error("答えずに閉じたのに、送った");
   // 正しく答える：送る
