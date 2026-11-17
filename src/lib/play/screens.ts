@@ -13,5 +13,11 @@ type PlayScreen = Omit<MenuItem, "play" | "color"> & { play: string; color?: str
 export const PLAY_SCREENS: PlayScreen[] = [
   // ↓ ここに足す（1 行に 1 つ）
   { path: "/burner", label: "使い捨て投稿", short: "使い捨て", shortEn: "Burner", tag: "名前を出さずに", icon: "eye-off", desc: "その場で作って捨てる鍵で、名前のない投稿を上げる", play: "burner" }, // i18n-ignore
+  { path: "/achievements", label: "実績バッジ", short: "実績", shortEn: "Badges", tag: "解いた実績", icon: "award", desc: "この端末の記録から解いた実績と、まだの実績", play: "achievements" }, // i18n-ignore
+  { path: "/emoji-dex", label: "絵文字図鑑", short: "絵文字図鑑", shortEn: "Emoji dex", tag: "集めた絵文字", icon: "smile", desc: "見かけたカスタム絵文字のコレクション", play: "emojiDex" }, // i18n-ignore
+  { path: "/year-review", label: "年間まとめ", short: "年間まとめ", shortEn: "Year", tag: "1 年をふり返る", icon: "calendar", desc: "1 年の投稿をまとめた 1 枚のカード", play: "yearReview" }, // i18n-ignore
+  { path: "/daily-topic", label: "今日のお題", short: "お題", shortEn: "Topic", tag: "今日のお題", icon: "pencil", desc: "日付で決まる、今日のお題で書く", play: "dailyTopic" }, // i18n-ignore
+  { path: "/follow-omikuji", label: "フォローおみくじ", short: "おみくじ", shortEn: "Omikuji", tag: "今日のご縁", icon: "compass", desc: "1 日 1 人、つながりの先の人に出会う", play: "followOmikuji" }, // i18n-ignore
+  { path: "/shout", label: "穴に叫ぶ", short: "穴に叫ぶ", shortEn: "Shout", tag: "送らない・残さない", icon: "megaphone", desc: "書いた文が穴に吸い込まれて消える", play: "shoutHole" }, // i18n-ignore
   { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
 ];

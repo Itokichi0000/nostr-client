@@ -26,6 +26,7 @@ import { rememberProfileView } from "@/lib/searchHistory";
 // Amethyst・リスト：人のリスト（kind 30000）に足す
 import { openAddToListMenu } from "@/components/note/addToListMenu";
 import { isEnglish, t, tc } from "@/i18n";
+import { isPlayOn } from "@/lib/play/flags";
 
 export default function UserScreen() {
   const params = useLocalSearchParams<{ pubkey: string }>();
@@ -180,6 +181,8 @@ export default function UserScreen() {
                                 items: [
                                   { label: t("メモを書く（自分だけ）"), icon: "edit", onPress: () => openPersonNote(pubkey) },
                                   { label: t("この人の投稿をさがす"), icon: "search", onPress: () => router.push({ pathname: "/search", params: { author: pubkey } }) },
+                                  // 相性チェック（遊び機能 compat。オンのときだけ）
+                                  ...(isPlayOn("compat") ? [{ label: t("相性チェック"), icon: "heart" as const, onPress: () => router.push(`/compat/${pubkey}`) }] : []),
                                   {
                                     label: hidingReposts ? t("リポストを表示する") : t("リポストを非表示"),
                                     icon: "repost",
