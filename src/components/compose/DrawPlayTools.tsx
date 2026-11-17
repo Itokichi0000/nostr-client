@@ -2,9 +2,11 @@
 // - ドット絵（遊び機能 pixelArt）：マス目のエディタを開き、できた PNG を添付に足す
 // - 写真をかざる（遊び機能 photoFrame）：写真に枠とステッカーを重ねて、1 枚の画像にして添付に足す。
 //   もう添付した写真（この画面で選んだもの）があれば、それをかざって入れ替えることもできる
-// オフの機能のボタンは出さない。投稿画面（app/compose.tsx）は、この部品を 1 つ置くだけ
+// オフの機能のボタンは出さない。投稿画面（app/compose.tsx）は、この部品を道具の段と設定の札の段に 1 つずつ置く：
+// 道具の段に入りきる幅（下の rowFits）なら道具の段に丸いボタンで、入らない幅（375 の iPhone など）なら、
+// 横にすべらせる設定の札の段に札で出す（送るボタンが画面の外にはみ出さないように）。出さないほうは何も描かない
 import { useRef, useState, type ComponentType } from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 
 import { FramePad } from "@/components/draw/frame/FramePad";
 import { PixelPad } from "@/components/draw/pixel/PixelPad";
@@ -16,14 +18,20 @@ import { usePlay } from "@/lib/play/flags";
 import { pickMedia, type PickedMedia } from "@/lib/upload";
 import type { Attachments } from "./Attachments";
 
-type ToolProps = { icon: IconName; label: string; active?: boolean; onPress: () => void };
+type ToolProps = { icon: IconName; label: string; text: string; active: boolean; onPress: () => void };
+
+/** 道具の段（落書きまでの 3 つ・文字数の輪・送るボタン）に、n 個の丸いボタン（38＋あいだ 8）を足しても入る幅か。390 の幅で 1 つまで */
+const rowFits = (width: number, n: number) => width >= 344 + 46 * n;
 
 /** かざれる写真か（動く GIF・動画は、1 枚の絵にすると止まってしまうので外す） */
 const decoratable = (mime: string) => mime.startsWith("image/") && mime !== "image/gif";
 
-export function DrawPlayTools({ att, owner, Tool }: { att: Attachments; owner?: string | null; Tool: ComponentType<ToolProps> }) {
+export function DrawPlayTools({ att, owner, Tool, place }: { att: Attachments; owner?: string | null; Tool: ComponentType<ToolProps>; place: "row" | "chips" }) {
   const pixelOn = usePlay("pixelArt");
   const frameOn = usePlay("photoFrame");
+  const { width } = useWindowDimensions();
+  const fits = rowFits(width, (pixelOn ? 1 : 0) + (frameOn ? 1 : 0));
+  const mine = place === "row" ? fits : !fits;
   const [pixel, setPixel] = useState(false);
   const [photo, setPhoto] = useState<PickedMedia | null>(null);
   // もう添付した写真をかざるとき、できた絵と入れ替える添付
@@ -68,10 +76,11 @@ export function DrawPlayTools({ att, owner, Tool }: { att: Attachments; owner?: 
     });
   };
 
+  if (!mine) return null;
   return (
     <>
-      {pixelOn ? <Tool icon="grid" label={t("ドット絵")} active={pixel} onPress={() => setPixel(true)} /> : null}
-      {frameOn ? <Tool icon="layers" label={t("写真をかざる")} active={!!photo} onPress={decorate} /> : null}
+      {pixelOn ? <Tool icon="grid" label={t("ドット絵")} text={t("ドット絵")} active={place === "row" && pixel} onPress={() => setPixel(true)} /> : null}
+      {frameOn ? <Tool icon="layers" label={t("写真をかざる")} text={t("写真をかざる")} active={place === "row" && !!photo} onPress={decorate} /> : null}
       {/* ドット絵：描き終えたら PNG にして添付に足す（置き場所に上げるのは添付の道筋） */}
       {pixelOn ? (
         <PixelPad

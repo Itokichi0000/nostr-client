@@ -30,7 +30,6 @@ const playDraw2: Dict = {
   "マス目を {n}×{n} にしますか？": "Change the grid to {n}×{n}?",
   "細かいところは消えます（ひとつ戻すで戻せます）": "Fine details will be lost (you can undo this)",
   "地の色": "Background",
-  "地の色：{name}": "Background: {name}",
   "地": "Background",
   "灰": "Gray",
   "赤": "Red",
