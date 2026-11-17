@@ -7568,6 +7568,54 @@ const countPixels = (page, src, picks) =>
     { src, picks },
   );
 
+/** 投稿が指している描き順のイベント（kind 2773）を取ってきて、形を確かめる。返すのは { ref: タグ, event, doc: 中身 } */
+async function strokesOf(ev, author) {
+  const ref = ev.tags.find((t) => t[0] === "noroshi-doodle");
+  if (!ref) throw new Error(`投稿に、描き順への参照（noroshi-doodle）がない（${JSON.stringify(ev.tags)}）`);
+  const x = imetaOf(ev).x;
+  if (!/^[0-9a-f]{64}$/.test(ref[1]) || ref[3] !== x) throw new Error(`描き順への参照がおかしい（${JSON.stringify(ref)}）`);
+  if (ev.tags.some((t) => t[0] === "e" && t[1] === ref[1])) throw new Error("描き順のイベントを e タグで指している（返信・メンションと読まれる）");
+  let event;
+  await until(async () => {
+    event = (await query({ kinds: [2773], authors: [author.pk] })).find((e) => e.id === ref[1]);
+    return !!event;
+  }, "描き順のイベント（kind 2773）が上がらない");
+  if (!event.tags.some((t) => t[0] === "x" && t[1] === x)) throw new Error("描き順のイベントに、絵のハッシュ（x）がない");
+  if (!event.tags.some((t) => t[0] === "alt")) throw new Error("描き順のイベントに alt（NIP-31）がない");
+  if (event.tags.some((t) => ["p", "t", "e"].includes(t[0]))) throw new Error(`描き順のイベントに、中身から作ったタグが付いた（${JSON.stringify(event.tags)}）`);
+  if (event.content.length > 40_000) throw new Error(`描き順のデータが大きすぎる（${event.content.length} 文字）`);
+  const doc = JSON.parse(event.content);
+  if (doc.v !== 1 || !Array.isArray(doc.s)) throw new Error("描き順のデータの形がおかしい");
+  return { ref, event, doc };
+}
+
+/** タイムライン・スレッドで「描くところを見る」を押し、再生が始まって、終わるとふつうの画像に戻るのを確かめる */
+async function watchReplay(page, { skip = false } = {}) {
+  const play = page.getByRole("button", { name: "描くところを見る" }).filter({ visible: true }).first();
+  await play.waitFor({ timeout: 15_000 });
+  await play.click();
+  const playing = page.getByLabel(/^描くところを再生しています/).filter({ visible: true });
+  await until(async () => (await playing.count()) > 0, "描くところの再生が始まらない");
+  // 再生のあいだ、線が増えていく（SVG の path の数を見る）
+  const paths = () => playing.first().locator("path").count();
+  if (skip) {
+    await playing.first().click();
+    await until(async () => (await playing.count()) === 0, "押しても再生が終わらない", 2000);
+  } else {
+    let most = 0;
+    await until(
+      async () => {
+        most = Math.max(most, await paths().catch(() => 0));
+        return (await playing.count()) === 0;
+      },
+      "再生が終わらない（数秒に縮めているはず）",
+      9000,
+    );
+    if (most < 1) throw new Error("再生のあいだ、線が 1 本も出なかった");
+  }
+  await until(async () => (await page.getByRole("button", { name: "描くところを見る" }).filter({ visible: true }).count()) > 0, "再生のあと、ボタンが戻らない");
+}
+
 /** imeta タグの値を名前で引く */
 const imetaOf = (ev) => {
   const tag = ev.tags.find((t) => t[0] === "imeta") ?? [];
@@ -7645,6 +7693,106 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
   return page;
 });
 
+test("落書きの再生：描き順は別のイベント（kind 2773）で上げ、投稿から独自のタグで指す。タイムラインの「描くところ」で描いた順に再生し、押すと終わる。投稿を消すと描き順も消す", async () => {
+  const me = user("e2e-replay-me");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("描く順番も見てね");
+  await composeTool(page, "落書き");
+  const box = await doodlePaper(page);
+  await doodleStroke(page, box, [0.15, 0.25], [0.85, 0.3]);
+  await page.getByLabel("筆の色：空").click();
+  await doodleStroke(page, box, [0.2, 0.5], [0.8, 0.55]);
+  // 紙の色のある絵の消しゴムは、紙の色で塗る線になる
+  await page.getByLabel("消しゴム").click();
+  await doodleStroke(page, box, [0.5, 0.15], [0.5, 0.65]);
+  await page.getByLabel("消しゴム").click();
+  await page.getByLabel("筆の色：朱").click();
+  await doodleStroke(page, box, [0.2, 0.8], [0.8, 0.75]);
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0 && (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵を置き終わらない");
+  await page.getByText("のろしを上げる").last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("描く順番も見てね"));
+      return !!ev;
+    },
+    "落書きの投稿が上がらない",
+    15_000,
+  );
+  const { event, doc } = await strokesOf(ev, me);
+  if (doc.w !== 1000 || doc.h !== 1000 || doc.bg !== "#fbf6ea" || doc.base !== undefined) throw new Error(`描き順のデータの紙がおかしい（${JSON.stringify({ ...doc, s: undefined })}）`);
+  // 線は 4 本：色・太さ・開始時刻（最初の線が 0、あとの線ほど大きい）・かかった時間・点
+  if (doc.s.length !== 4) throw new Error(`線の数がおかしい（${doc.s.length} 本）`);
+  const colors = doc.s.map((x) => x[0]);
+  if (colors[0] !== "#2a2723" || colors[1] !== "#3a8ee6" || colors[2] !== "" || colors[3] !== "#e0452f") throw new Error(`線の色（消しゴムは空の文字）がおかしい（${JSON.stringify(colors)}）`);
+  const times = doc.s.map((x) => x[2]);
+  if (times[0] !== 0 || !(times[1] > times[0] && times[2] > times[1] && times[3] > times[2])) throw new Error(`線の開始時刻がおかしい（${JSON.stringify(times)}）`);
+  if (doc.s.some((x) => typeof x[4] !== "string" || x[4].length < 8 || !(x[3] > 0))) throw new Error("線の点・かかった時間が入っていない");
+  // タイムラインに、ふつうの画像として出て、「描くところ」のボタンが付く。押すと描いた順に再生し、終わると元の画像に戻る
+  await page.goto(`${BASE}/`);
+  const hash = imetaOf(ev).x;
+  await until(async () => (await page.locator(`img[src*="${hash}"]`).filter({ visible: true }).count()) > 0, "落書きがタイムラインに画像として出ない", 15_000);
+  await watchReplay(page);
+  await shotIf(page, "doodle-timeline");
+  // 押すと、途中で終わる
+  await watchReplay(page, { skip: true });
+  // 投稿を消すと、描き順のイベントも一緒に消す（削除の依頼に e タグが 2 つ）
+  await page.goto(`${BASE}/thread/${ev.id}`);
+  await noteMenuItem(page, "この投稿を削除");
+  let del;
+  await until(async () => {
+    del = (await query({ kinds: [5], authors: [me.pk] })).find((d) => d.tags.some((t) => t[0] === "e" && t[1] === ev.id));
+    return !!del;
+  }, "削除の依頼が上がらない");
+  if (!del.tags.some((t) => t[0] === "e" && t[1] === event.id)) throw new Error("投稿を消したのに、描き順のイベントを消していない");
+  return page;
+});
+
+test("落書きの再生：ほかの人が書いた描き順は使わず、ふつうの画像のまま（再生しない）", async () => {
+  const me = user("e2e-replay-bad-me");
+  const author = user("e2e-replay-bad-author");
+  const other = user("e2e-replay-bad-other");
+  await profile(author);
+  await contacts(me, [author]);
+  const x = "ab".repeat(32);
+  const imeta = ["imeta", `url ${BASE}/e2e/icon-192.png`, "m image/png", `x ${x}`, "dim 192x192"];
+  const good = { v: 1, w: 1000, h: 1000, bg: "#ffffff", s: [["#e0452f", 14, 0, 500, "ZGTIAcgB"]] };
+  // ほかの人が書いた描き順（中身は正しい）を指した投稿
+  const stolen = await publish(other, { kind: 2773, content: JSON.stringify(good), tags: [["x", x], ["alt", "x"]] });
+  await publish(author, { kind: 1, created_at: now() - 30, content: `ほかの人の描き順 ${BASE}/e2e/icon-192.png`, tags: [imeta, ["noroshi-doodle", stolen.id, RELAY, x]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/`);
+  const play = page.getByRole("button", { name: "描くところを見る" }).filter({ visible: true });
+  await until(async () => (await play.count()) === 1, "描き順への参照のある投稿に、ボタンが出ない", 15_000);
+  await play.first().click();
+  await until(() => visible(page, "描くところのデータが見つかりませんでした"), "ほかの人が書いた描き順なのに、知らせが出ない", 20_000);
+  if ((await page.getByLabel(/^描くところを再生しています/).count()) > 0) throw new Error("ほかの人が書いた描き順を再生した");
+  // 画像はそのまま出ている
+  if ((await page.locator('img[src*="/e2e/icon-192"]').filter({ visible: true }).count()) === 0) throw new Error("再生できなかったあと、画像が出ていない");
+  return page;
+});
+
+test("落書きの再生：形のおかしい描き順（線の色が色でない）は読まず、ふつうの画像のまま（再生しない）", async () => {
+  const me = user("e2e-replay-broken-me");
+  const author = user("e2e-replay-broken-author");
+  await profile(author);
+  await contacts(me, [author]);
+  const x = "cd".repeat(32);
+  const imeta = ["imeta", `url ${BASE}/e2e/icon-192.png`, "m image/png", `x ${x}`, "dim 192x192"];
+  const broken = await publish(author, { kind: 2773, content: JSON.stringify({ v: 1, w: 1000, h: 1000, bg: "#ffffff", s: [["url(#x)", 14, 0, 500, "ZGTIAcgB"]] }), tags: [["x", x], ["alt", "x"]] });
+  await publish(author, { kind: 1, created_at: now() - 30, content: `こわれた描き順 ${BASE}/e2e/icon-192.png`, tags: [imeta, ["noroshi-doodle", broken.id, RELAY, x]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/`);
+  const play = page.getByRole("button", { name: "描くところを見る" }).filter({ visible: true });
+  await until(async () => (await play.count()) === 1, "ボタンが出ない", 15_000);
+  await play.first().click();
+  await until(() => visible(page, "描くところのデータが見つかりませんでした"), "形のおかしい描き順なのに、知らせが出ない", 20_000);
+  if ((await page.getByLabel(/^描くところを再生しています/).count()) > 0) throw new Error("形のおかしい描き順を再生した");
+  return page;
+});
+
 /** 投稿の「返信」を長押しして、「落書きで返信」を選ぶ（スレッドの画面で） */
 async function openDoodleReply(page, noteId) {
   await page.goto(`${BASE}/thread/${noteId}`);
@@ -7715,6 +7863,13 @@ test("落書きで返信（テキストの投稿）：投稿のカードの上�
   });
   if (counts.width !== 1080 || counts.height !== 670) throw new Error(`返信の絵の大きさがおかしい（${counts.width}x${counts.height}）`);
   if (counts.white < 300_000 || counts.red < 1000 || counts.text < 500 || counts.clear > 0) throw new Error(`カードと線が 1 枚に重なっていない（${JSON.stringify(counts)}）`);
+  // 描き順のデータには、線と、下に敷いたカード（名前・日付・折り返した行）が入る。再生は、カードの上で線だけを描く
+  const { doc } = await strokesOf(ev, me);
+  if (doc.bg !== null || doc.base?.t !== "card" || doc.base.name !== "e2e-doodle-reply-bob" || !doc.base.lines.join("").includes("ハードウェアウォレット") || doc.w !== 1000 || doc.h !== 620)
+    throw new Error(`描き順のデータに、カードが入っていない（${JSON.stringify({ ...doc, s: undefined })}）`);
+  if (doc.s.length !== 1 || doc.s[0][0] !== "#e0452f") throw new Error("描き順のデータの線がおかしい");
+  await page.goto(`${BASE}/thread/${ev.id}`);
+  await watchReplay(page);
   return page;
 });
 
@@ -7755,6 +7910,17 @@ test("落書きで返信（画像の投稿）：元の画像を下に敷いて�
   if (counts.red < 1000) throw new Error(`線が絵に入っていない（${JSON.stringify(counts)}）`);
   if (counts.clear > 0) throw new Error(`消しゴムで下の画像まで消えた・透明なところがある（${JSON.stringify(counts)}）`);
   if (counts.erasedRed > 0) throw new Error(`消しゴムで線が消えていない（${JSON.stringify(counts)}）`);
+  // 描き順のデータには、元の画像の URL と線（朱の線と、消しゴムの線）が入る。再生は、元の画像の上で線だけを描く
+  const strokes = await strokesOf(ev, me);
+  if (strokes.doc.bg !== null || strokes.doc.base?.t !== "image" || strokes.doc.base.url !== photo) throw new Error(`描き順のデータに、元の画像が入っていない（${JSON.stringify(strokes.doc.base)}）`);
+  if (strokes.doc.s.length !== 2 || strokes.doc.s[0][0] !== "#e0452f" || strokes.doc.s[1][0] !== "") throw new Error("描き順のデータの線（朱・消しゴム）がおかしい");
+  await page.goto(`${BASE}/thread/${ev.id}`);
+  await watchReplay(page);
+  // 再生のあいだは、元の画像が下に出ている
+  await page.getByRole("button", { name: "描くところを見る" }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel(/^描くところを再生しています/).locator(`image[href*="gps.jpg"]`).count()) > 0, "再生のとき、元の画像が下に出ていない");
+  await shotIf(page, "doodle-replay-image");
+  await page.getByLabel(/^描くところを再生しています/).first().click();
 
   // 何枚かある投稿：どの絵に描くかを選ぶ
   const two = await note(author, `2 枚あります ${BASE}/e2e/icon-192.png ${photo}`, 100);

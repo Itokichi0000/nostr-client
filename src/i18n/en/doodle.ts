@@ -31,6 +31,11 @@ const doodle: Dict = {
   "画像を読み込めませんでした（時間切れ）": "Couldn't load image (timed out)",
   "この画像は読み込めません": "This image can't be loaded",
   "画像が大きすぎます": "The image is too large",
+  "描くところを見る": "Watch it being drawn",
+  "描くところ": "Replay",
+  "描くところのデータが見つかりませんでした": "Couldn't find the drawing replay data",
+  "描くところを再生しています。押すと終わります": "Playing the drawing replay. Tap to stop.",
+  "描くところを読み込んでいます。押すとやめます": "Loading the drawing replay. Tap to cancel.",
 };
 
 export default doodle;
