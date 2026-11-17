@@ -87,6 +87,15 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "signature", label: "署名", desc: "投稿の最後に、自分で描いた小さな絵を付けます（ほかのクライアントでは、毎回画像が 1 枚付いて見えます）", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "photoFrame", label: "写真フレームとステッカー", desc: "投稿画面で、写真に枠とステッカーを重ねて 1 枚の画像にできます", group: "draw", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "noteCard", label: "投稿を画像にして共有", desc: "投稿の「共有・コピー」から、投稿を 1 枚の画像（カード）にして保存・共有できます", group: "draw", kind: "feature", defaultOn: true }, // i18n-ignore
+  // ── 表示モード（modes1。components/modes/<名前>。どれも初期オフ。ホームのタイムラインの上の札で選ぶ）
+  { id: "modeInstagram", label: "Instagram モード", desc: "写真のある投稿だけを、3 列のタイルで並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeHN", label: "Hacker News モード", desc: "投稿を 1 行ずつ、反応と Zap の点と新しさの順に並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "mode2ch", label: "2 ちゃんねるモード", desc: "番号・名前・日付・日替わりの ID を付けて、掲示板のように並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeLine", label: "LINE モード", desc: "投稿を吹き出しで並べます（自分の投稿は右）。返信は返信先を上に小さく", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modePasocom", label: "パソコン通信モード", desc: "黒い地に緑の文字だけで、番号つきの書き込みとして並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeTerminal", label: "ターミナルモード", desc: "流れる行と、post・like・open のコマンドで読み書きします（Zap はできません）", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeRPG", label: "RPG モード", desc: "メッセージウィンドウで 1 件ずつ読みます。押すと次へ", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeNewspaper", label: "朝刊モード", desc: "きのう（日本時間）の投稿を紙面に。反応のいちばん多い投稿が一面です", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
