@@ -12,6 +12,7 @@ type PlayScreen = Omit<MenuItem, "play" | "color"> & { play: string; color?: str
 
 export const PLAY_SCREENS: PlayScreen[] = [
   // ↓ ここに足す（1 行に 1 つ）
+  { path: "/daily-fire", label: "今日の焚き火", short: "焚き火", shortEn: "Daily fire", tag: "1 日のふり返り", icon: "flame", desc: "その日の投稿・反応・Zap を 1 枚のカードで", play: "dailyFire" }, // i18n-ignore
   { path: "/burner", label: "使い捨て投稿", short: "使い捨て", shortEn: "Burner", tag: "名前を出さずに", icon: "eye-off", desc: "その場で作って捨てる鍵で、名前のない投稿を上げる", play: "burner" }, // i18n-ignore
   { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
 ];

@@ -58,6 +58,9 @@ export const CUSTOM_TAGS = {
   sound: "noroshi-sound",
   /** 21 文字チャレンジ：ちょうど 21 文字の投稿 */
   challenge21: "noroshi-challenge21",
+  // ── 連打リアクション（遊び機能 rapidReact。kind 7 に付ける。lib/play/reactMath.ts の rapidCount・rapidTag）
+  /** 押した回数（"1"〜"100"）。ほかのクライアントでは、ふつうの 1 つのリアクション */
+  rapidCount: "noroshi-count",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

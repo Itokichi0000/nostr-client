@@ -81,3 +81,19 @@ test("particleTrack：コインは途中で上がってから落ちる（弧）"
   assert.ok(Math.min(...tr.y) < 0, "上がっていない");
   assert.ok(tr.y[tr.y.length - 1] > Math.min(...tr.y), "落ちていない");
 });
+
+test("伝書鳩：鳩（🕊️）が画面の片方の端から、もう片方の端の外まで飛ぶ。強さで羽数が増える", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const { particles } = makeParticles({ kind: "pigeon", width: 390, height: 844, strength: 1, seed });
+    assert.equal(particles.length, 1);
+    const p = particles[0];
+    assert.equal(p.glyph, "🕊️");
+    const end = p.x + p.dx;
+    // 画面の外から外へ（左から右、または右から左）
+    assert.ok((p.x < 0 && end > 390) || (p.x > 390 && end < 0), `鳩が横切らない（${p.x} → ${end}）`);
+    assert.ok(p.y > 0 && p.y < 844 / 2, "鳩が画面の上のほうを飛ばない");
+  }
+  assert.equal(makeParticles({ kind: "pigeon", width: 390, height: 844, strength: 3, seed: 1 }).particles.length, 3);
+  // 絵文字を渡すと、それを飛ばす
+  assert.equal(makeParticles({ kind: "pigeon", width: 390, height: 844, seed: 1, emoji: ["✉️"] }).particles[0].glyph, "✉️");
+});

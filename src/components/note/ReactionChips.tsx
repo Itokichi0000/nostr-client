@@ -56,6 +56,8 @@ export type ReactionItem = {
   pending?: boolean;
   /** 押した人（自分が押していれば先頭に自分） */
   by: string[];
+  /** 連打リアクション（遊び機能 rapidReact）の回数の合計（2 回からあるときだけ） */
+  rapid?: number;
 };
 
 type Props = {
@@ -69,7 +71,8 @@ type Props = {
   onPress: (label: string) => void;
 };
 
-const a11yOf = (it: ReactionItem) => {
+const a11yOf = (it: ReactionItem) => (it.rapid ? `${a11yBase(it)}${t("（連打 {n} 回）", { n: it.rapid })}` : a11yBase(it));
+const a11yBase = (it: ReactionItem) => {
   if (!it.mine) return t("{label} {n}件。押すと同じ絵文字で反応", { label: it.label, n: it.n });
   const action = t("取り消し");
   return it.pending
@@ -176,6 +179,7 @@ function Mochis({ shown, eventId, onPress, drop }: LayoutProps) {
             <Txt tone={it.mine ? "accent" : "fg"} className="text-[13.5px] font-bold" maxFontSizeMultiplier={1.2}>
               {it.n}
             </Txt>
+            {it.rapid ? <RapidMark n={it.rapid} /> : null}
           </View>
         </Squish>
         </ChipSlot>
@@ -216,11 +220,21 @@ function Pops({ shown, eventId, onPress, drop }: LayoutProps) {
                 <Txt className="text-[13px] font-bold" style={{ color: it.mine ? skin.hi.hiText : colors.fg }} maxFontSizeMultiplier={1.2}>
                   {it.n}
                 </Txt>
+                {it.rapid ? <RapidMark n={it.rapid} /> : null}
               </View>
             </Squish>
           </ChipSlot>
         );
       })}
     </View>
+  );
+}
+
+/** 連打リアクションの回数（×N）。札の数のうしろに小さく出す（動かさない） */
+function RapidMark({ n }: { n: number }) {
+  return (
+    <Txt testID="rapid-mark" tone="hot" className="text-[11.5px] font-bold" maxFontSizeMultiplier={1.2}>
+      ×{n}
+    </Txt>
   );
 }

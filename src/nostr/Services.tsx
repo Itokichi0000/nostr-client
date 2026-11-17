@@ -42,6 +42,7 @@ import { startMuteSync } from "./muteSync";
 import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
 import { startBookmarkFolders, stopBookmarkFolders } from "./bookmarkFolders";
+import { syncDailyFireNotice } from "@/lib/play/dailyFire";
 import { usePlay } from "@/lib/play/flags";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
 import { setMyFollows } from "./myFollows";
@@ -215,6 +216,12 @@ export function Services() {
     startBookmarkFolders(me);
     return () => stopBookmarkFolders();
   }, [me, foldersOn]);
+
+  // 今日の焚き火の夜の知らせ（遊び機能 dailyFire。iPhone・Android。許可はここでは聞かず、許されているときだけ次の分を頼む）
+  const dailyFireOn = usePlay("dailyFire");
+  useEffect(() => {
+    if (me) void syncDailyFireNotice(false);
+  }, [me, dailyFireOn]);
 
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {

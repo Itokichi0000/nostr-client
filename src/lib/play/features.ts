@@ -81,6 +81,17 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "priceWeather", label: "価格で天気が変わる", desc: "ホームの見出しに、ビットコインの価格の 24 時間の変わり方を天気の絵で出します", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
   { id: "timeSky", label: "時間帯で景色が変わる", desc: "ホームの見出しの地が、朝・昼・夕方・夜の空の色にうっすら変わります", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "halving", label: "半減期カウントダウン", desc: "次の半減期までの残りのブロック数と目安の日数（メニューの「遊び場」と、パソコンの右の列）", group: "scene", kind: "feature", defaultOn: false, net: "mempool.space" }, // i18n-ignore
+  // ── 反応と通知の演出（react4。計算は lib/play/reactMath.ts、演出は lib/play/liveFx.ts）
+  { id: "burningPosts", label: "燃える投稿", desc: "盛り上がっている投稿を、反応の数でくすぶり中・のろし中・大炎上・天まで届くの 4 段階で出します", group: "react", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "reactionRain", label: "リアクションの雨", desc: "アプリを開いているあいだに自分の投稿へ届いたリアクションの絵文字が、画面に降ります", group: "react", kind: "fx", defaultOn: false }, // i18n-ignore
+  { id: "zapBubbles", label: "Zap コメントの吹き出し", desc: "スレッドで開いた投稿の下に、届いた Zap のひとことを額と一緒に吹き出しで並べます", group: "react", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "rapidReact", label: "連打リアクション", desc: "投稿の「⋯」→「そのほか」から、押した回数を 1 つのリアクションにまとめて送れます（ほかのアプリでは 1 つに見えます）", group: "react", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "chimeIn", label: "合いの手", desc: "リアクションを選ぶところに「わかる」「それな」などの文字の並びを出します（並びは変えられます）", group: "react", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "pigeon", label: "伝書鳩", desc: "アプリを開いているあいだに返信・DM が届くと、画面の端から鳩が飛んできて知らせます", group: "react", kind: "fx", defaultOn: false }, // i18n-ignore
+  { id: "zapChime", label: "Zap の着信音と振動", desc: "受け取った Zap の額で、震え方と音を 3 段階に変えます", group: "react", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "dailyFire", label: "今日の焚き火", desc: "その日の投稿・反応・Zap を 1 枚にまとめます（メニューの「遊び場」。iPhone・Android は夜に端末の通知でも）", group: "react", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "splitZap", label: "割り勘 Zap", desc: "Zap の画面で人を足して、割合を決めて分けて送れます（送る前に、だれにいくら送るかを確かめます）", group: "react", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "zapJar", label: "投げ銭の瓶", desc: "目標の額を決めた瓶（NIP-75 の Zap ゴール）をプロフィールに置けます。集まった額が瓶にたまります", group: "react", kind: "feature", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

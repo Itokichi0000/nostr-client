@@ -39,6 +39,7 @@ import { forgetLocalStats } from "@/lib/localStats";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
 import { forgetChallenge21 } from "@/lib/play/challenge21Store";
 import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
+import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -97,6 +98,8 @@ export async function forgetDeviceData(): Promise<void> {
   forgetHashtags();
   // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
   forgetNip05Results();
+  // 今日の焚き火の夜の知らせ（lib/play/dailyFire.ts。次にこの端末を使う人に鳴らさない）
+  cancelDailyFireNotice();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

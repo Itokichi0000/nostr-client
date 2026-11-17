@@ -24,16 +24,18 @@ async function allowed(ask: boolean): Promise<boolean> {
 
 /**
  * key（同じ key は置き換える）の通知を、at（UNIX 秒）に鳴らすよう頼む。eventId：押したら開く投稿。
+ * opts.path：押したら開くアプリの中の画面（push.ts の listenForTaps が受け付けるものだけ。eventId より後回し）。
+ * opts.ask：許可がまだないとき、聞いてよいか（既定は聞く。アプリを開いたときの頼み直しでは false）
  * 頼めたら true（許可がない・時刻が過ぎている・端末が断った、は false。投げない）
  */
-export async function scheduleLocalNotice(key: string, at: number, title: string, body: string, eventId?: string): Promise<boolean> {
+export async function scheduleLocalNotice(key: string, at: number, title: string, body: string, eventId?: string, opts?: { path?: string; ask?: boolean }): Promise<boolean> {
   try {
     if (!(at * 1000 > Date.now() + 5000)) return false;
-    if (!(await allowed(true))) return false;
+    if (!(await allowed(opts?.ask ?? true))) return false;
     await Notifications.cancelScheduledNotificationAsync(key).catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: key,
-      content: { title, body: body.slice(0, 200), data: eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : {} },
+      content: { title, body: body.slice(0, 200), data: eventId && HEX64.test(eventId) ? { url: `/thread/${eventId}` } : opts?.path && /^\/[a-z-]{1,30}$/.test(opts.path) ? { url: opts.path } : {} },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at * 1000), channelId: "default" },
     });
     return true;

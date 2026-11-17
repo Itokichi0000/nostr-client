@@ -15,6 +15,7 @@ import doodle from "./doodle";
 import playPost2 from "./playPost2";
 import playPost1 from "./playPost1";
 import playScene1 from "./playScene1";
+import playReact4 from "./playReact4";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -30,6 +31,7 @@ export const EN_PARTS: Record<string, Dict> = {
   playPost2,
   playPost1,
   playScene1,
+  playReact4,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;

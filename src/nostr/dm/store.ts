@@ -24,6 +24,7 @@ import { create } from "zustand";
 import { DEV_RELAY_URL, METADATA_RELAYS } from "@/config/relays";
 import { clearDmMedia, seedDmMedia } from "@/lib/dmMedia";
 import { feedback } from "@/lib/feedback";
+import { sendPigeon } from "@/lib/play/liveFx";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { cleanName } from "@/lib/format";
@@ -551,8 +552,11 @@ async function drain(owner: string) {
           (!isConvMuted(m.peer) || mentionsMe(m.content, owner)) &&
           // 知らない人からの DM（リクエスト）は鳴らさない
           !isDmRequest(m.peer, !!useDmStore.getState().byPeer[m.peer]?.some((x) => x.sender === owner))
-        )
+        ) {
           feedback.alert();
+          // 伝書鳩（遊び機能）：画面の端から鳩が飛んでくる
+          sendPigeon("dm");
+        }
       } catch (e) {
         if (e instanceof NoSignerError) {
           // 署名者ができるまで待つ（列に戻して、署名者ができたとき・次に届いたときに続ける）

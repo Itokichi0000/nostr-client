@@ -2,9 +2,9 @@
 // 1 つの粒は「はじめの位置 → 途中（via、あれば）→ 終わりの位置」をまっすぐ動くだけ。描くのは FxLayer（iPhone・Android は
 // React Native の Animated、Web はブラウザの Web Animations）。どちらも transform と opacity しか動かさない
 
-export type FxKind = "smoke" | "fire" | "confetti" | "emojiRain" | "coins";
+export type FxKind = "smoke" | "fire" | "confetti" | "emojiRain" | "coins" | "pigeon";
 
-export const FX_KINDS: FxKind[] = ["smoke", "fire", "confetti", "emojiRain", "coins"];
+export const FX_KINDS: FxKind[] = ["smoke", "fire", "confetti", "emojiRain", "coins", "pigeon"];
 
 /** 強さ（1：ひかえめ、2：ふつう、3：大きく） */
 export type FxStrength = 1 | 2 | 3;
@@ -63,6 +63,8 @@ const COUNTS: Record<FxKind, [number, number, number]> = {
   confetti: [16, 24, 32],
   emojiRain: [8, 14, 20],
   coins: [6, 10, 14],
+  // 伝書鳩（遊び機能 pigeon）：画面の端から鳩が飛んでくる
+  pigeon: [1, 2, 3],
 };
 
 // 明るい地でも暗い地でも見える、中くらいの灰色
@@ -70,6 +72,7 @@ const SMOKE_COLORS = ["#a9a3ba", "#938da6", "#bdb8cc"];
 const FIRE_COLORS = ["#ff7a2f", "#ffb02e", "#ff5268", "#ffd84d"];
 const CONFETTI_COLORS = ["#ff3d8b", "#4dd6ff", "#ffd84d", "#7ce38b", "#a78bfa", "#ff7a2f"];
 const DEFAULT_EMOJI = ["🎉"];
+const PIGEON_EMOJI = ["🕊️"];
 
 /** 種から決まる乱数（同じ種なら同じ並び。mulberry32） */
 export function seededRandom(seed: number): () => number {
@@ -118,6 +121,14 @@ export function makeParticles(spec: FxSpec): { particles: Particle[]; totalMs: n
       const ms = between(1900, 3000);
       const size = between(22, 34);
       p = { key: i, shape: "glyph", glyph: glyphs[i % glyphs.length], size, x: between(size, width - size), y: -size, dx: between(-30, 30), dy: height + size * 2, rot: between(-40, 40), scaleFrom: 1, scaleTo: 1, delay: between(0, 600), ms, peak: 1, fadeIn: 0.05, fadeOut: 0.85 };
+    } else if (spec.kind === "pigeon") {
+      // 伝書鳩：画面の上のほうを、片方の端からもう片方の端へ、ふわっと弧を描いて飛ぶ（向きは乱数。続く鳩は少し遅れて少し下を）
+      const ms = between(2300, 3000);
+      const size = between(30, 38);
+      const fromLeft = rand() < 0.5;
+      const y = height * between(0.14, 0.24) + i * 34;
+      const span = width + size * 2;
+      p = { key: i, shape: "glyph", glyph: emoji.length > 0 ? glyphs[i % glyphs.length] : PIGEON_EMOJI[0], size, x: fromLeft ? -size : width + size, y, dx: fromLeft ? span : -span, dy: between(-30, 20), via: { dx: (fromLeft ? span : -span) * 0.5, dy: -between(26, 48), at: 0.5 }, rot: fromLeft ? between(-8, 4) : between(-4, 8), scaleFrom: 0.9, scaleTo: 1.05, delay: i * between(220, 340), ms, peak: 1, fadeIn: 0.08, fadeOut: 0.9 };
     } else {
       // コイン：もとの場所から跳ね上がって、弧を描いて落ちる
       const ms = between(900, 1400);
