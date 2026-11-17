@@ -1,8 +1,9 @@
 // プロフィールの形（名刺・ひろびろ・ポスター・すっきり）。
 // 本人がプロフィール（kind 0）に Noroshi だけの項目 noroshi_layout として書き、見る人の Noroshi はそれに合わせる。
 // 見る人は設定で「いつもこの形で見る」にも変えられる（prefs.profileLayout）。ほかのアプリは知らない項目を無視する
+import { PROFILE_FIELDS } from "@/nostr/customEvents";
 
-export const PROFILE_LAYOUT_KEY = "noroshi_layout";
+export const PROFILE_LAYOUT_KEY = PROFILE_FIELDS.layout;
 
 export type ProfileLayoutId = "card" | "wide" | "poster" | "simple";
 

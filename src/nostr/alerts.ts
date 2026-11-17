@@ -28,6 +28,8 @@ import { ndk } from "./ndk";
 import { remember } from "./eventCache";
 import { copyOf } from "./genuineCopies";
 import { isOwnZapProvider } from "./zapProvider";
+import { recordIncoming } from "@/lib/localStats";
+import { isPlayOn } from "@/lib/play/flags";
 import { readZapReceipt } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
 import { listedThreads, useListedThreads } from "./muteSync";
@@ -250,11 +252,11 @@ function add(event: NDKEvent, owner: string) {
     if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
       // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（開発リレーではテスト用に確かめない）
       void isOwnZapProvider(owner, event.pubkey).then((own) => {
-        if (own && useAlertsStore.getState().owner === owner) push(item);
+        if (own && useAlertsStore.getState().owner === owner) deliver(item, event, owner);
       });
       return;
     }
-    push(item);
+    deliver(item, event, owner);
   });
 }
 
@@ -269,6 +271,15 @@ function addCopy(raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined, owner:
   }
   // 先の写しが偽物で、まだ本物を見ていないときだけ
   if (failedIds.has(raw.id) && !seenEvents.has(raw.id) && !isForged(raw.id, raw.sig)) add(copyOf(raw, relay), owner);
+}
+
+/** 確かめ終えた通知を出し、端末内の統計（lib/localStats.ts）にも数える */
+function deliver(item: AlertItem, event: NDKEvent, owner: string) {
+  const at = event.created_at ?? 0;
+  if (item.type === "zap") recordIncoming(owner, "zap", event.id, at, item.sats ?? 0);
+  else if (item.type === "like" || item.type === "repost") recordIncoming(owner, "reaction", event.id, at);
+  else if (item.type === "reply" || item.type === "mention" || item.type === "quote") recordIncoming(owner, "reply", event.id, at);
+  push(item);
 }
 
 function push(item: AlertItem) {
@@ -288,7 +299,8 @@ function push(item: AlertItem) {
 
 /** Zap の花火を空の順番待ちに入れる */
 function firework(item: AlertItem, owner: string) {
-  if (!usePrefs.getState().zapFireworks) return;
+  // 設定（遊び機能の「Zap で空に花火」）がオフ・「演出オフ」のあいだは上げない
+  if (!isPlayOn("zapFireworks")) return;
   enqueueSkyShow({ id: `zap:${item.key}`, kind: "firework", sats: item.sats ?? 0, from: item.actors[0] });
   const last = Number(kv.getItem(lastFireworkKey(owner)) ?? 0);
   if (item.createdAt > last) kv.setItem(lastFireworkKey(owner), String(Math.min(item.createdAt, Math.floor(Date.now() / 1000) + 900)));

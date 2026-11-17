@@ -1,0 +1,74 @@
+// Noroshi だけの kind・タグ・d タグ・プロフィールの項目の名前を、1 か所にまとめたもの。仕様は docs/custom-events.md。
+//
+// 決まり：
+// - 既存の NIP があるものは NIP に従う。ここに足すのは、NIP にないものだけ
+// - 独自のデータは「知らないクライアントが無視しても困らない形」で付ける（追加のタグか、別のイベント）
+// - 新しい kind は、NIP の一覧（https://github.com/nostr-protocol/nips の README）と、ほかのクライアントが使っている番号に
+//   重ならないことを調べてから足す。タグの名前は noroshi- で始める
+// - 足したら docs/custom-events.md に書き、tests/unit/customEvents.test.ts を通す
+// - このファイルは何も import しない（ユニットテストと通知サーバーの確かめから、そのまま読めるように）
+
+/** 独自の kind（どれもギフトラップ（NIP-59）の中の rumor で、リレーにそのままは出ない） */
+export const CUSTOM_KINDS = {
+  /** 足あと：プロフィールを見たことを、相手にだけ知らせる（nostr/footprints.ts。通知サーバーの server/src/format.js と同じ値） */
+  footprint: 2771,
+  /** 「見ました」：Kemuri を見たことを、上げた人にだけ知らせる（nostr/stories.ts） */
+  storyView: 2772,
+} as const;
+
+/** 公開の投稿・Kemuri に付ける独自のタグ */
+export const CUSTOM_TAGS = {
+  // ── Kemuri（ストーリー。kind 20 に付ける。nostr/stories.ts）
+  /** t タグの値：この写真・文は Kemuri（24 時間までで消えるもの） */
+  story: "noroshi-story",
+  /** rumor の中：見せる相手（"chosen" は選んだ人だけ） */
+  storyAudience: "noroshi-audience",
+  /** 文字だけの Kemuri の地の色（theme/storyLook.ts の id） */
+  storyBg: "noroshi-bg",
+  /** 文字だけの Kemuri の文字の大きさ */
+  storySize: "noroshi-size",
+  /** ほかの人の Kemuri を載せたとき：元の人の公開鍵 */
+  storyFrom: "noroshi-from",
+  /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
+  storyFromText: "noroshi-from-text",
+  // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
+  draftMention: "noroshi-mention",
+  draftMedia: "noroshi-media",
+  // ── NIP-29 の部屋の動画へのコメント（nostr/groups29.ts。名前が noroshi- で始まらないのは、作ったときの形のまま）
+  videoTime: "video-t",
+} as const;
+
+/** グループ DM・DM の機能（NIP-17 の rumor の中に付ける。nostr/dm/extras.ts） */
+export const DM_TAGS = {
+  poll: "noroshi-poll",
+  option: "noroshi-option",
+  vote: "noroshi-vote",
+  edit: "noroshi-edit",
+  unsend: "noroshi-unsend",
+  announce: "noroshi-announce",
+  icon: "noroshi-icon",
+  nick: "noroshi-nick",
+  leave: "noroshi-leave",
+  system: "noroshi-system",
+} as const;
+
+/** 置き換え型のイベントの d タグ */
+export const CUSTOM_D = {
+  /** 親しい友達（NIP-51 kind 30000。中身は NIP-44 で自分宛てに暗号化） */
+  closeFriends: "noroshi-close-friends",
+  /** 自分で作った人のリスト（NIP-51 kind 30000）。うしろに乱数が付く */
+  peopleListPrefix: "noroshi-list-",
+} as const;
+
+/** プロフィール（kind 0）の中身に足す項目（知らないクライアントは読み飛ばす） */
+export const PROFILE_FIELDS = {
+  /** 名刺の色（アクセントの色の id） */
+  cardColor: "noroshi_color",
+  /** プロフィールの形（card・wide・poster・simple） */
+  layout: "noroshi_layout",
+} as const;
+
+/** ここにある名前を全部（重なりの確かめ用） */
+export function allCustomNames(): string[] {
+  return [...Object.values(CUSTOM_TAGS), ...Object.values(DM_TAGS), ...Object.values(CUSTOM_D), ...Object.values(PROFILE_FIELDS)];
+}

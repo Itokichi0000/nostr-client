@@ -27,6 +27,7 @@ import { emitPlazaFx } from "@/lib/plazaFx";
 // 投稿に使ったアプリの名前（NIP-89 の client タグ。設定 → 投稿 でオンのときだけ NDK が付ける）
 import "./clientTag";
 import { markReacted } from "@/lib/reactionFx";
+import { recordPost } from "@/lib/localStats";
 // Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
 import { normalizeRefs } from "@/lib/bech32Refs";
 import { assertNoSecret } from "@/lib/secretGuard";
@@ -189,6 +190,8 @@ export async function publishSigned(event: NDKEvent, replyTo?: NDKEvent, onDeliv
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
   // 1 つ目のリレーが受け取ったら返す（残りは裏で送り続け、届き方は onDelivery で知らせる）
   await publishFast(event, { onDelivery });
+  // 端末内の統計（連続投稿日数など。lib/localStats.ts）：リレーが受け取った自分の投稿を数える
+  if (event.kind === NDKKind.Text) recordPost(event.pubkey, event.id);
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
 }
 

@@ -14,7 +14,7 @@ const useStacks = create<Record<string, number[]>>(() => ({}));
 let seq = 0;
 
 /** この置き場が、同じ種類の置き場のうちいちばん上（あとから置いたもの）か */
-export function useTopHost(kind: "sheet" | "toast"): boolean {
+export function useTopHost(kind: "sheet" | "toast" | "fx"): boolean {
   const [id] = useState(() => ++seq);
   useEffect(() => {
     useStacks.setState((s) => ({ [kind]: [...(s[kind] ?? []), id] }));

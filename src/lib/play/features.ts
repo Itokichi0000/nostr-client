@@ -1,0 +1,125 @@
+// 遊び機能の一覧（機能フラグのもと）。設定 →「遊び機能」は、この表から作る。
+//
+// 機能を足すとき：
+// - PLAY_FEATURES に 1 行足す（id は変えない。保存してある設定の鍵になる）
+// - 初期でオンにしてよいのは、便利な機能と軽い演出だけ。重い演出・表示モード・だれかに何かを知らせるものは初期オフ
+// - 外のサーバーに問い合わせる機能は net に相手を書く（設定の説明に出す。オフのあいだは問い合わせない）
+// - 名前と説明は日本語のまま書き、出すところで t() を通す。英語の訳は src/i18n/en/play.ts に足す
+// - 読むのは lib/play/flags.ts の usePlay(id)・isPlayOn(id) だけ（ここの表を画面から直に見ない）
+//
+// このファイルは画面の部品・保存の部品を import しない（ユニットテストからそのまま読む。tests/unit/playFeatures.test.ts）
+
+/** 設定の中のまとまり（上から順に出す。機能のないまとまりは出さない） */
+export type PlayGroup = "fx" | "handy" | "draw" | "post" | "react" | "scene" | "mode" | "collect" | "live";
+
+/** 種類。fx は「演出オフ」で止まる。mode は表示モード（components/modes） */
+export type PlayKind = "fx" | "feature" | "mode";
+
+export type PlayPlatform = "ios" | "android" | "web";
+
+/** 前からある設定（prefs.ts）に値がある機能。遊び機能の置き場には書かず、その設定を読み書きする */
+export type LegacyPref = "zapFireworks" | "blockMeteors";
+
+export type PlayFeature = {
+  id: string;
+  label: string;
+  /** 1 行の説明 */
+  desc: string;
+  group: PlayGroup;
+  kind: PlayKind;
+  /** 初期値（共通方針：便利な機能と軽い演出だけオン） */
+  defaultOn: boolean;
+  /** 使える端末（省くと全部）。使えない端末では、設定に出さず、いつもオフ */
+  platforms?: PlayPlatform[];
+  /** 外に問い合わせる相手（あれば設定の説明に出す） */
+  net?: string;
+  pref?: LegacyPref;
+};
+
+export const PLAY_GROUPS: { id: PlayGroup; label: string }[] = [
+  { id: "fx", label: "演出" }, // i18n-ignore
+  { id: "handy", label: "便利な機能" }, // i18n-ignore
+  { id: "draw", label: "描く" }, // i18n-ignore
+  { id: "post", label: "投稿を作る" }, // i18n-ignore
+  { id: "react", label: "反応と通知" }, // i18n-ignore
+  { id: "scene", label: "タイムラインの景色" }, // i18n-ignore
+  { id: "mode", label: "表示モード" }, // i18n-ignore
+  { id: "collect", label: "集める・育てる" }, // i18n-ignore
+  { id: "live", label: "みんなで遊ぶ" }, // i18n-ignore
+];
+
+export const PLAY_FEATURES: PlayFeature[] = [
+  // ── 演出（前からあるもの。値は prefs.ts にある）
+  { id: "zapFireworks", label: "Zap で空に花火", desc: "金額が大きいほど大きく。朝・昼は紙吹雪", group: "fx", kind: "fx", defaultOn: true, pref: "zapFireworks" }, // i18n-ignore
+  { id: "blockMeteors", label: "新しいブロックで流れ星", desc: "1 分ごとにブロック高を確かめます", group: "fx", kind: "fx", defaultOn: true, pref: "blockMeteors", net: "mempool.space" }, // i18n-ignore
+];
+
+const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
+
+export function playFeature(id: string): PlayFeature | undefined {
+  return BY_ID.get(id);
+}
+
+/** この端末で使える機能か */
+export function playSupported(feature: PlayFeature, platform: string): boolean {
+  return !feature.platforms || (feature.platforms as string[]).includes(platform);
+}
+
+/**
+ * 機能がオンか。stored：保存してある値（まだ選んでいなければ undefined → 初期値）。
+ * 演出（kind "fx"）は「演出オフ」のあいだ、いつもオフ
+ */
+export function resolvePlay(feature: PlayFeature | undefined, stored: boolean | undefined, fxOff: boolean, platform: string): boolean {
+  if (!feature) return false;
+  if (!playSupported(feature, platform)) return false;
+  if (fxOff && feature.kind === "fx") return false;
+  return typeof stored === "boolean" ? stored : feature.defaultOn;
+}
+
+/** 保存する形 */
+export type PlayState = {
+  /** 機能の id → オン・オフ（自分で切り替えたものだけ。ないものは初期値） */
+  on: Record<string, boolean>;
+  /** 演出オフ：粒・花火などの演出を全部止める */
+  fxOff: boolean;
+  /** フィードごとに選んだ表示モード（フィードの id → モードの id） */
+  modes: Record<string, string>;
+};
+
+export const EMPTY_PLAY_STATE: PlayState = { on: {}, fxOff: false, modes: {} };
+
+/** 表示モードを覚えておくフィードの数 */
+export const MAX_MODE_MEMORY = 60;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 保存してあった値を確かめる。知らない機能・形の違う値は捨てる（あとの版で足した機能・壊れた値で落ちないように）。
+ * 前からある設定に値がある機能（pref）は、ここには持たない
+ */
+export function cleanPlayState(raw: unknown): PlayState {
+  if (!isRecord(raw)) return { on: {}, fxOff: false, modes: {} };
+  const on: Record<string, boolean> = {};
+  if (isRecord(raw.on))
+    for (const [id, v] of Object.entries(raw.on)) {
+      const f = BY_ID.get(id);
+      if (f && !f.pref && typeof v === "boolean") on[id] = v;
+    }
+  const modes: Record<string, string> = {};
+  if (isRecord(raw.modes)) {
+    let n = 0;
+    for (const [feed, mode] of Object.entries(raw.modes)) {
+      if (n >= MAX_MODE_MEMORY) break;
+      if (feed.length === 0 || feed.length > 120 || typeof mode !== "string" || mode.length === 0 || mode.length > 40) continue;
+      modes[feed] = mode;
+      n++;
+    }
+  }
+  return { on, fxOff: raw.fxOff === true, modes };
+}
+
+/** 表示モードの候補から、いま使うものを決める。選んだものがない・オフなら、はじめのもの（タイムライン） */
+export function pickMode(available: string[], chosen: string | undefined): string {
+  if (chosen && available.includes(chosen)) return chosen;
+  return available[0] ?? "timeline";
+}

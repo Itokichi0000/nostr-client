@@ -97,7 +97,8 @@
     "e2e:desktop": "node scripts/e2e/desktop.mjs",
     "dev-relay": "node scripts/dev-relay.mjs",
     "check:marmot": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs scripts/marmot-check.mjs",
-    "check:i18n": "node scripts/i18n-check.mjs"
+    "check:i18n": "node scripts/i18n-check.mjs",
+    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs --test --test-reporter=spec tests/unit/*.test.ts"
   },
   "private": true,
   "overrides": {

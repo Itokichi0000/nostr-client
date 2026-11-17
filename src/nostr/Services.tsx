@@ -26,6 +26,7 @@ import { setMuteList, sweepExpiredMutes } from "./mute";
 import { loadBorrowedMutes } from "./borrowedMutes";
 import { fortressLeft, setShieldSelf, stopFortress, useShieldPrefs, watchReports } from "./shield";
 import { sweepReminders } from "./reminders";
+import { loadLocalStats } from "@/lib/localStats";
 import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -131,6 +132,8 @@ export function Services() {
     const t = setInterval(sweep, 60_000);
     return () => clearInterval(t);
   }, []);
+  // 端末内の統計（lib/localStats.ts）：記録を始める時刻を、ログインしたときに決めておく（あとで届く通知を「始めたあと」のものとして数える）
+  useEffect(() => loadLocalStats(me), [me]);
   // 通知を読み込み直したら（アカウントの切り替えなど）、知らせたリマインダーをすぐ戻す
   const alertsOwner = useAlertsStore((s) => s.owner);
   useEffect(() => {

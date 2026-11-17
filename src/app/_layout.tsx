@@ -12,6 +12,7 @@ import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-nativ
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { DesktopIntegration } from "@/components/DesktopIntegration";
+import { FxLayer } from "@/components/fx/FxLayer";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
@@ -154,6 +155,8 @@ function Shell() {
           <Stack.Screen name="legal" />
         </Stack>
       </WideFrame>
+      {/* 演出レイヤー（煙・火・紙吹雪・絵文字の雨・コイン）。呼び出し口は components/fx/fxBus.ts の playFx */}
+      <FxLayer />
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />

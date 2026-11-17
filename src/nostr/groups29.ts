@@ -17,6 +17,7 @@ import { signAndPublishReplaceable, signEvent } from "./signers";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { imetaTag, type UploadedMedia } from "@/lib/upload";
 import { t } from "@/i18n";
+import { CUSTOM_TAGS } from "./customEvents";
 
 export const GROUP_META = 39000;
 export const GROUP_ADMINS = 39001;
@@ -304,7 +305,7 @@ export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKE
     tags.push(["e", options.replyTo.id, ref.relay, "reply", options.replyTo.pubkey], ["p", options.replyTo.pubkey]);
   }
   if (options.videoTime !== undefined && Number.isFinite(options.videoTime) && options.videoTime >= 0 && options.replyTo) {
-    tags.push(["video-t", String(Math.floor(options.videoTime))]);
+    tags.push([CUSTOM_TAGS.videoTime, String(Math.floor(options.videoTime))]);
     if (options.videoUrl && /^https:\/\//.test(options.videoUrl)) tags.push(["video", options.videoUrl]);
   }
   for (const item of media) tags.push(imetaTag(item));

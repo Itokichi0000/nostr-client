@@ -1,6 +1,8 @@
 // 効果音（短い合成音）を作る。やわらかい見た目に合わせた、丸い「ぽこっ」「きらきら」「ぽん・ぽん」
 //   node scripts/make-sounds.mjs  → assets/sounds/*.wav
-// 鳴らすのは 3 つだけ：送った（send）・Zap（zap）・通知（alert）。タブの切り替え・いいねは触覚だけ（lib/feedback.ts）
+// ふだん鳴らすのは 3 つだけ：送った（send）・Zap（zap）・通知（alert）。タブの切り替え・いいねは触覚だけ（lib/feedback.ts）。
+// 演出レイヤー（components/fx）の音：コイン（coin）・煙（puff）・火（crackle）・紙吹雪（pop）。遊び機能の演出が呼んだときだけ鳴る。
+// どれも数式から作る合成音で、外の音源は使っていない（docs/credits.md）
 import { writeFileSync } from "node:fs";
 
 const RATE = 44100;
@@ -52,6 +54,46 @@ function render(tones, totalMs) {
   return Array.from(out);
 }
 
+/** 種から決まる乱数（作り直しても同じ音になるように） */
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 雑音のかたまり（息・火の「ぱちっ」）。soft が大きいほどこもった音（低い音だけ残す）。
+ * 立ち上がり（attackMs）のあと、すっと消える
+ */
+function burst(out, { at = 0, ms, decay = ms / 3, volume = 0.3, soft = 0.9, attackMs = 3, seed = 1 }) {
+  const rand = seeded(seed);
+  const start = Math.floor((RATE * at) / 1000);
+  const n = Math.floor((RATE * ms) / 1000);
+  const attack = (RATE * attackMs) / 1000;
+  const d = (RATE * decay) / 1000;
+  let low = 0;
+  for (let i = 0; i < n && start + i < out.length; i++) {
+    low = low * soft + (rand() * 2 - 1) * (1 - soft);
+    const env = Math.min(1, i / attack) * Math.exp(-i / d);
+    out[start + i] += (low / (1 - soft) / 6) * env * volume;
+  }
+  return out;
+}
+
+/** 音の列に、雑音のかたまりを重ねる */
+function withBursts(samples, bursts) {
+  const out = Float64Array.from(samples);
+  for (const b of bursts) burst(out, b);
+  const tail = RATE * 0.008;
+  for (let i = 0; i < tail; i++) out[out.length - 1 - i] *= i / tail;
+  return Array.from(out);
+}
+
 const sounds = {
   // 送った：下から上へすべる、短い泡の「ぽこっ」
   send: render([tone({ from: 420, to: 860, ms: 120, decay: 34, volume: 0.55, bright: 0.18 })], 130),
@@ -73,6 +115,25 @@ const sounds = {
     ],
     340,
   ),
+  // コイン：高い 2 つの「ちゃりん」
+  coin: render(
+    [
+      tone({ from: 1976, ms: 90, at: 0, decay: 26, volume: 0.3, bright: 0.3 }),
+      tone({ from: 2637, ms: 300, at: 70, decay: 95, volume: 0.34, bright: 0.3 }),
+    ],
+    380,
+  ),
+  // 煙：こもった息の「ふわっ」
+  puff: withBursts(render([tone({ from: 220, to: 150, ms: 260, decay: 90, volume: 0.12, bright: 0 })], 320), [{ ms: 300, decay: 110, volume: 0.36, soft: 0.985, attackMs: 40, seed: 7 }]),
+  // 火：小さな「ぱち・ぱちっ」
+  crackle: withBursts(render([], 300), [
+    { at: 0, ms: 30, decay: 6, volume: 1.3, soft: 0.5, attackMs: 0.5, seed: 11 },
+    { at: 85, ms: 24, decay: 5, volume: 0.95, soft: 0.4, attackMs: 0.5, seed: 12 },
+    { at: 150, ms: 40, decay: 9, volume: 1.4, soft: 0.6, attackMs: 0.5, seed: 13 },
+    { at: 0, ms: 280, decay: 120, volume: 0.25, soft: 0.97, attackMs: 20, seed: 14 },
+  ]),
+  // 紙吹雪：はじける「ぽんっ」
+  pop: withBursts(render([tone({ from: 760, to: 240, ms: 150, decay: 38, volume: 0.5, bright: 0.1 })], 200), [{ ms: 60, decay: 14, volume: 0.35, soft: 0.6, attackMs: 0.5, seed: 21 }]),
 };
 
 for (const [name, samples] of Object.entries(sounds)) {

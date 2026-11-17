@@ -24,7 +24,9 @@ import { goBack } from "@/lib/nav";
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { usePrefs } from "@/lib/prefs";
 import { markReacted, markZapped } from "@/lib/reactionFx";
+import { recordZapOut } from "@/lib/localStats";
 import { stopIfSecret } from "@/lib/secretGuard";
+import { useAccount } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { verified } from "@/nostr/sigQueue";
@@ -134,6 +136,8 @@ export default function ZapSheet() {
       markZapped(note.id, total);
     }
     emitPlazaFx({ kind: "zap", eventId: note?.id, pubkey: recipient ?? "", sats: total, at: Date.now() });
+    // 端末内の統計（lib/localStats.ts）：外のウォレットで払えた Zap を数える
+    recordZapOut(useAccount.getState().pubkey, total);
     // 「送りました」を少し見せてから閉じる
     setTimeout(() => {
       if (alive.current) finish(total);

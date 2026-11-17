@@ -1,6 +1,6 @@
 # Nostr iPhoneクライアント 指示書（Claude Code向け）
 
-更新日：2026-10-19
+更新日：2026-11-17
 
 このファイル1つに、企画・仕様・デザイン・作業ルール・画面の見本（付録A）をすべてまとめています。リポジトリ直下に `CLAUDE.md` として置くか、このまま読み込んで作業を始めてください。
 
@@ -2749,6 +2749,58 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - ポップの部品を足したら、`TOUR_W=375 TOUR_PREFS='{"skin":"pop"}'` と `"night"` の見回りで、切れ・濁りがないかを見る
 
 【要確認】：iPhone・Android で、吹き出し・カードのずらした影が出るか。DM の一覧・通知のカードが多いときにスクロールが重くならないか
+
+
+### 10-94. 遊び機能の基盤（フェーズ 0）（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+本人の依頼「noroshi 機能追加の依頼書」（約 140 の機能を、フェーズ 0〜10 に分けて足す）。調査とバックログ（`docs/roadmap.md`）を出し、
+本人が「全部おすすめの通りで承認、フェーズ 0 から」と決めた。決まったこと：新しい画面は着せ替え（10-91 章）に合わせ、Sats-OS・ターミナルなどは
+フェーズ 6 の表示モードとして作る／以前に外した機能（俳句・おみくじ・声・Zap ゴールなど 13 個）は**初期オフの遊び機能として作り直す**／
+使い捨て投稿（匿名）は iPhone・Android には入れない／ネイティブの部品はまとめて 1 回で足す。**これからの機能追加は `docs/roadmap.md` の順に、
+フェーズごとに「実装 → テスト → コミット → 報告」で進め、次のフェーズの前に本人の確認を取る。**
+内容は HISTORY.md の「遊び機能の基盤（フェーズ 0）」。ライブラリ・ネイティブの部品は足していない。
+
+- **機能フラグ**：表は `src/lib/play/features.ts`（`PLAY_FEATURES`）、置き場は `src/lib/play/flags.ts`（`noroshi.play.v1`。端末ごと）、画面は設定 →「遊び機能」（`components/settings/PlaySettings.tsx`）
+- **独自イベント**：名前と番号は `src/nostr/customEvents.ts`、仕様は `docs/custom-events.md`
+- **演出レイヤー**：`src/components/fx/`（`fxBus.ts` の `playFx`・`particles.ts`・`FxLayer.tsx` / `.web.tsx`）。効果音は `lib/feedback.ts` の `playSound`（coin・puff・crackle・pop を足した）
+- **表示モード**：`src/components/modes/`（`registry.ts` の `registerViewMode`・`ModeHost.tsx`）。ホームの一覧（NoteList）を `ModeHost` で包んだ
+- **外部データ**：`src/lib/chain.ts`（`useChain`・`useChainWatch`・`onNewBlock`・`blockHeightAt`・`ensureAnchorNear`）と `chainMath.ts`。`lib/blocks.ts` は流れ星のつなぎだけ
+- **ローカル統計**：`src/lib/localStats.ts`（`recordPost`・`recordIncoming`・`recordZapOut`・`useLocalStats`）と `statsMath.ts`
+- **ユニットテスト**：`tests/unit/*.test.ts`、`npm run test:unit`（Node の `node --test`。ライブラリなし）
+
+同じことを起こさないための決まり：
+
+- **遊び機能を足すときは、`PLAY_FEATURES` に 1 行足し、`usePlay(id)`（画面）か `isPlayOn(id)`（部品の外）で包む**。フラグのない遊び機能を足さない。
+  初期でオンにしてよいのは、便利な機能と軽い演出だけ。重い演出・表示モード・だれかに何かを知らせるもの（足あと・既読・位置・いまいる）は初期オフ。
+  名前と説明の英語の訳は `src/i18n/en/play.ts` に手で足す（`t(変数)` は確かめるスクリプトに見えない）。設定の言葉は `SETTING_KEYWORDS` の `play` にも足す
+- 前からある設定（prefs）に値がある機能は、`pref` を書いて同じ値を読み書きする（値を 2 か所に持たない）
+- **独自の kind・タグを足すときは、`customEvents.ts` に名前を足し、`docs/custom-events.md` に形を書く**（`npm run test:unit` が、書き忘れ・NIP の kind との重なりを落とす）。
+  先に既存の NIP でできないかを調べる。タグの名前は `noroshi-` で始め、1 文字のタグは使わない。読むところは機能ごとに 1 か所で、形と長さを確かめる
+- **全画面の演出は `playFx` を通す**（画面ごとに粒を作らない）。粒は 1 回 36 個・3.6 秒まで、同時に 2 つまで。一覧の行の中に粒・ずっと動くものを置かない（10-63 章）。
+  「演出オフ」（`isFxOff`）・視差効果を減らす・アプリが裏、では出さない。本当に起きたこと（払えた・届いた）のあとにだけ出す。
+  粒の動きを足すときは `particles.ts`（transform と opacity だけ。区切りは `particleTrack`）に足し、`tests/unit/particles.test.ts` を通す
+- `FxLayer`（iPhone・Android）は React Native の Animated の値 1 つで全部の粒を動かす（useNativeDriver。Reanimated にしない）。Web は `element.animate`（CSS の keyframes を粒ごとに作らない）。
+  `npm run check:native` が確かめる。画面ごと重ねるシートの上にも出るよう、`ScreenOverlays` にも置いてある（`useTopHost("fx")`）
+- 効果音を足すときは `scripts/make-sounds.mjs`（合成音。乱数は種つきで、作り直しても同じ音）に足し、`lib/feedback.ts` の `SOURCES` と `docs/credits.md` に書く。外の音源を使うときは、ライセンスを確かめて `docs/credits.md` に記録する
+- **表示モードを足すときは、`features.ts` に kind "mode"（初期オフ）を足し、`registerViewMode` で登録する**。モードの部品は `NoteFeed` を受け取って描くだけ（自分で購読しない）。
+  人の名前・アイコンと一緒に出す投稿は `useVerifiedOnly`、ミュート・安全の設定・消した投稿・期限切れはタイムラインと同じものを通す。投稿を押したら、ふつうのスレッドの画面を開く
+- **外部データ（mempool.space）は `lib/chain.ts` だけが取りに行く**。使う側は `useChainWatch(何を, 機能がオンか)` で頼み、`useChain` で読む。機能がオフ・画面が見えていない・アプリが裏、では問い合わせない
+  （開いた人の IP を外に知らせない）。取れなかったら何もしない（値がなければ出さない）。API を足すときは、返事の読み取りを `chainMath.ts` に書き、本物の返事の形でユニットテストを足す
+- 端末内の統計に数えるのは、署名を確かめたあと・リレーが受け取ったあと・払えたあと。昔の通知を数えない・同じイベントを 2 回数えない、は `statsMath.ts` の `countable`・`pruneSeen`（しくみを変えるときはユニットテストから）。
+  アカウントごとに端末に置き、`forgetAccountData` で消す
+- 画面を持たない計算は、`@/` を使わず・React Native を import しないファイルに分ける（`*Math.ts`・`features.ts`・`particles.ts`・`customEvents.ts`）。ユニットテストは Node でそのまま読む。
+  `tests/` は `tsconfig.json` の型チェックから外している（@types/node を入れていないため）
+- 決定的な計算（おみくじ・日替わり ID・一斉投稿の時刻など）と、独自データのエンコード・デコード・タグの生成には、必ずユニットテストを足す（依頼書の完了条件）
+- 自動の確認：`npm run e2e -- --only=遊び機能`・`--only=外部データ`・`--only=端末内の統計`。演出は `window.__noroshiFx`、音は `window.__noroshiSound`（確認が配列を置いたときだけ記録する）、
+  粒は `fx-particle` の testID。視差効果を減らすは `open(me, { reducedMotion: "reduce" })`。mempool.space は `page.route` でまねる
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、設定 →「遊び機能」→「演出をためす」の 5 つがなめらかに出るか（確かめたのは Web 版だけ。iPhone の部品の作りは `check:native`）。投稿画面・Zap のシートの上でも出るか（いまは呼ぶ機能がないので、フェーズ 1 から）
+- 新しい効果音 4 つ（コイン・煙・火・紙吹雪）の音色と音量（作業環境では聞けない）
+- 「演出を出す」をオフにすると Zap の花火・流れ星も止まる。それでよいか
+- 端末内の統計の投稿は、この端末の Noroshi から上げたものだけ。ほかの端末・クライアントの分も数えたいか（フェーズ 7 でリレーから数える形を足せる）
+- まだ決まっていないこと：足あとの初期値（いまはオン。依頼書は「初期オフ」）を、全員オフにするか、新しく入れた人だけオフにするか（フェーズ 6-1 の前に決める）
 
 ---
 

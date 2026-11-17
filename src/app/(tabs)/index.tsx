@@ -28,6 +28,7 @@ import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
+import { ModeHost } from "@/components/modes/ModeHost";
 import { NoteList } from "@/components/NoteList";
 import { Plaza } from "@/components/plaza/Plaza";
 import { TextField } from "@/components/TextField";
@@ -512,6 +513,8 @@ export default function FeedScreen() {
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (
+        // 表示モード（遊び機能でオンにしたものがあれば、ここで見た目を選べる。なければタイムラインをそのまま描く）
+        <ModeHost feed={notes} feedId={feed}>
         <NoteList
           feed={notes}
           onScrolled={onScrolled}
@@ -538,6 +541,7 @@ export default function FeedScreen() {
           emptyAction={emptyAction}
           emptySecondary={emptySecondary}
         />
+        </ModeHost>
       )}
       </FeedSwipe>
       {/* 広場では出さない（右下の「話す」・返信の欄と重なる。広場は「広場で話す」から投稿する） */}

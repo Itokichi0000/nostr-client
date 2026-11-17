@@ -154,6 +154,15 @@ check("一覧の行の押す動き（pressFx.tsx）は Reanimated の部品ご�
 
 // 一覧の行・いつも見えている部品に置く 1 回きりの演出（Flair・Enter）も、iPhone・Android は React Native の Animated で動かす。
 // useNativeDriver の interpolate は easing を受け付けない（iPhone で「native animated module では使えない」と落ちる）
+check("演出レイヤー（components/fx/FxLayer.tsx）は、1 つの値で全部の粒を画面の側で動かす（Reanimated の部品・easing つきの interpolate を使わない）", () => {
+  const { code } = sourceFiles().find((f) => f.file === "src/components/fx/FxLayer.tsx");
+  assert.ok(!/useAnimatedStyle|useSharedValue|withTiming|withSpring/.test(code), "FxLayer.tsx が Reanimated の動きを使っている（粒ごとに重い部品ができる）");
+  assert.ok(/useNativeDriver: true/.test(code), "FxLayer.tsx が画面の側で動かしていない（useNativeDriver）");
+  assert.ok(!/interpolate\(\{[^}]*easing/.test(code), "FxLayer.tsx が interpolate に easing を渡している（native driver では使えない）");
+  // 何も動いていないあいだは、層ごと置かない
+  assert.ok(/runs\.length === 0\) return null/.test(code), "FxLayer.tsx が、動いていないあいだも層を置いている");
+});
+
 check("1 回きりの演出（Flair.tsx・Enter.tsx）は Reanimated を使わず、画面の側で動かす（interpolate に easing を渡さない）", () => {
   for (const name of ["src/components/Flair.tsx", "src/components/Enter.tsx"]) {
     const { code } = sourceFiles().find((f) => f.file === name);

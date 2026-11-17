@@ -13,6 +13,7 @@ import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl } from "@/lib/urlParts";
 import { secrets } from "@/lib/secrets";
 import { useAccount } from "./account";
+import { recordZapOut } from "@/lib/localStats";
 import { ndk } from "./ndk";
 import { NwcTimeoutError, nwcRequest, openNwcWallet, parseNwcUri, preimageMatches } from "./nwc";
 import { verified } from "./sigQueue";
@@ -545,6 +546,8 @@ async function zapOnce(
     // 先に足すと、あとで届く受領と二重に数えるので、受領が届くのを待つ
     if (!opts?.anon) bumpZapStats(target.id, sent);
   }
+  // 端末内の統計（lib/localStats.ts）：払えた Zap を数える
+  recordZapOut(useAccount.getState().pubkey, sent);
   // 支払いが済んでから、広場に稲妻を出す（失敗・取り消しでは出さない）
   emitPlazaFx({ kind: "zap", eventId: "kind" in target ? target.id : undefined, pubkey: target.pubkey, sats: sent, at: Date.now() });
   // 残高の取り直しは待たない
