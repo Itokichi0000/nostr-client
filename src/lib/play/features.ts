@@ -118,6 +118,16 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "vanishSmoke", label: "消える投稿の煙", desc: "期限つきの投稿が、見ているあいだに消えるとき、煙になって消えます", group: "post", kind: "fx", defaultOn: true }, // i18n-ignore
   { id: "beacon", label: "狼煙ボタン", desc: "「今ひま」「いるよ」などの空の合図を、ホームの見出しのボタンからすぐ上げられます", group: "post", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "storyHighlights", label: "Kemuri のハイライト", desc: "Kemuri の記録から選んだ写真を、消えない写真の投稿として上げ直し、プロフィールに並べます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
+  // ── 表示モード（modes2。components/modes/<名前>。どれも初期オフ）
+  { id: "modeMixi", label: "mixi モード", desc: "左にマイミク（相互フォローの人）、本文は日記のような一覧で並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeDiscord", label: "Discord モード", desc: "フォローしているタグをチャンネルにして、選んだタグの投稿を会話の形で読みます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeKairan", label: "回覧板モード", desc: "人のリストを選び、その人たちの投稿を回覧板の紙に。リアクションはハンコの絵で", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeKusa", label: "草モード", desc: "日ごとの投稿の数を、GitHub の草のようなマス目に。日を押すとその日の投稿", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeFastForward", label: "早送りモード", desc: "きょう 1 日分の投稿を、時刻の順に 1 分で流します（再生・止める・速さ）", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeStars", label: "星空モード", desc: "投稿した人を星に。反応の多い人ほど明るく、新しく投稿すると 1 回瞬きます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeAquarium", label: "水槽モード", desc: "投稿を泳ぐ魚に（書いた人ごとの色）。押すと泡が出て、投稿が開きます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeDesktop", label: "デスクトップモード", desc: "人ごとのウィンドウに、その人の最新の投稿を。パソコンではドラッグで動かせます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
+  { id: "modeLetters", label: "文通モード", desc: "投稿を、書かれてから決めた時間（初めは 3 時間）たってから手紙として届けます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));

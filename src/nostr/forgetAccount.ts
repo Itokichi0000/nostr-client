@@ -36,6 +36,7 @@ import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
 import { forgetLocalStats } from "@/lib/localStats";
+import { forgetMutuals } from "@/components/modes/modes2Feed";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
 import { forgetChallenge21 } from "@/lib/play/challenge21Store";
 import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
@@ -63,6 +64,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetPlazaRead(pubkey);
   // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）
   forgetLocalStats(pubkey);
+  // 表示モード（mixi）：調べたマイミク（相互フォロー）の一覧
+  forgetMutuals(pubkey);
   forgetDoodleDrafts(pubkey);
   // 投稿の遊び：21 文字チャレンジの達成の数と、めくったスクラッチ・開けた手紙（lib/play/challenge21Store.ts・postPlayMemory.ts）
   forgetChallenge21(pubkey);
