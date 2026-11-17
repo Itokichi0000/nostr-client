@@ -10696,7 +10696,7 @@ test("落書き：返信ボタンの長押しで絵を描いて返信でき、�
   await page.getByRole("button", { name: "この絵を添付する" }).click();
   await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
   await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "描いた絵を置き終わらない");
-  await page.getByText("のろしを上げる").last().click();
+  await page.getByText("返信する", { exact: true }).last().click();
   let reply;
   await until(async () => !!(reply = (await query({ kinds: [1], authors: [me.pk], "#e": [target.id] }))[0]), "絵の返信が上がらない", 15_000);
   // 返信のタグ（NIP-10）と、絵（imeta）・描いた順の印
