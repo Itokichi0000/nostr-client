@@ -3,3 +3,4 @@
 import "./registry";
 // ↓ ここに足す（1 行に 1 つ）
 import "./collect";
+import "./storyHighlights";

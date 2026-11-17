@@ -43,6 +43,7 @@ import { forgetPixelDraft } from "@/components/draw/pixel/pixelDraft";
 import { forgetSignature } from "@/lib/signature";
 import { forgetCollect } from "@/lib/play/collectStore";
 import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
+import { forgetOnThisDay } from "@/components/scene2/onThisDay";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -71,6 +72,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetSignature(pubkey);
   // 集める・育てる：解いた実績・祝った gm ストリークの節目・あいさつした人（lib/play/collectStore.ts）
   forgetCollect(pubkey);
+  forgetOnThisDay(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

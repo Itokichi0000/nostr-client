@@ -1,0 +1,83 @@
+// 遊び機能「狼煙ボタン」（beacon・初期オン）：ホームの見出しの右に、炎の小さなボタン。押すと「今ひま」「いるよ」「話そう」などの
+// 合図のプリセットが並び、1 回押すだけで空の合図（NIP-38 kind 30315・d "general"・NIP-40 の期限 1〜3 時間）を上げる。
+// - 合図は前からある nostr/status.ts の setStatus を使う（ほかのクライアントでも名前の横に出る。タイムラインに投稿は流さない）
+// - リレーが受け取ったあとに、ボタンのところから煙を 1 回上げる（playFx の smoke）
+// - 読み取り専用のときもボタンは出し、押したらわけを出す（10-28 章）
+import { useRef } from "react";
+import { Pressable, View } from "react-native";
+
+import { playFx } from "@/components/fx/fxBus";
+import { explainReadonly, runAction } from "@/components/note/noteMenu";
+import { openSheet } from "@/components/overlay/ActionSheet";
+import { Icon } from "@/components/icons/Icon";
+import { t } from "@/i18n";
+import { feedback } from "@/lib/feedback";
+import { usePlay } from "@/lib/play/flags";
+import { useAccount, useCanSign } from "@/nostr/account";
+import { setStatus, useStatus } from "@/nostr/status";
+import { useSkin, useTheme } from "@/theme/ThemeProvider";
+
+/** 狼煙のプリセット（言葉は上げるときに t() で、選んだ人の言葉にする） */
+export const BEACON_PRESETS: { text: string; hours: number }[] = [
+  { text: "🔥 今ひま", hours: 1 }, // i18n-ignore
+  { text: "👋 いるよ", hours: 2 }, // i18n-ignore
+  { text: "💬 話そう", hours: 1 }, // i18n-ignore
+  { text: "🎲 だれか遊ぼう", hours: 3 }, // i18n-ignore
+];
+
+const hoursLabel = (h: number) => t("{n} 時間で消えます", { n: h });
+
+export function BeaconButton() {
+  const on = usePlay("beacon");
+  const me = useAccount((s) => s.pubkey);
+  return on && me ? <Button me={me} /> : null;
+}
+
+function Button({ me }: { me: string }) {
+  const { colors } = useTheme();
+  const { pop, skin, chipLine } = useSkin();
+  const canSign = useCanSign();
+  const mine = useStatus(me);
+  const ref = useRef<View>(null);
+
+  const smoke = () =>
+    ref.current?.measureInWindow((x, y, w, h) => {
+      playFx({ kind: "smoke", at: Number.isFinite(x) ? { x: x + w / 2, y: y + h / 2 } : undefined, strength: 2, sound: "puff" });
+    });
+
+  const raise = (text: string, hours: number) => {
+    feedback.pop();
+    runAction(() => setStatus(me, text, hours), t("狼煙を上げました：{text}", { text }), smoke);
+  };
+
+  const open = () => {
+    if (!canSign) {
+      explainReadonly();
+      return;
+    }
+    feedback.tap();
+    openSheet({
+      title: mine ? t("いまの合図：{text}", { text: mine.text }) : t("狼煙を上げる"),
+      items: [
+        ...BEACON_PRESETS.map((p) => ({ label: t(p.text), icon: "flame" as const, hint: hoursLabel(p.hours), onPress: () => raise(t(p.text), p.hours) })),
+        ...(mine ? [{ label: t("合図を下ろす"), icon: "close" as const, tone: "hot" as const, onPress: () => runAction(() => setStatus(me, ""), t("合図を下ろしました")) }] : []),
+      ],
+    });
+  };
+
+  return (
+    <View ref={ref} collapsable={false}>
+      <Pressable
+        testID="beacon-button"
+        accessibilityRole="button"
+        accessibilityLabel={mine ? t("狼煙ボタン（いまの合図：{text}）", { text: mine.text }) : t("狼煙ボタン：合図をすぐ上げる")}
+        hitSlop={8}
+        onPress={open}
+        className="h-[30px] w-[30px] items-center justify-center rounded-full"
+        style={pop ? { backgroundColor: mine ? skin.hi.tag : colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: mine ? colors.soft : colors.chip }}
+      >
+        <Icon name="flame" size={16} tone={mine ? "accent" : "sub"} />
+      </Pressable>
+    </View>
+  );
+}

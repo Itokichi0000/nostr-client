@@ -18,6 +18,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { useCommunity } from "@/nostr/community";
 import { parsePoll, usePollResult, vote, type Poll } from "@/nostr/polls";
 import { useTheme } from "@/theme/ThemeProvider";
+import { VanishWatch } from "@/components/scene2/VanishSmoke";
 
 /** NIP-40：消える時刻（なければ undefined） */
 export function expirationOf(e: NDKEvent): number | undefined {
@@ -267,6 +268,8 @@ export const NoteExtras = memo(function NoteExtras({ event }: { event: NDKEvent 
       <View className="flex-row flex-wrap items-center gap-[6px]">
         {community ? <CommunityBadge coord={community} /> : null}
         {expires ? <ExpiryBadge expires={expires} /> : null}
+        {/* 遊び機能（初期オン）：見ているあいだに消えるとき、煙を上げる */}
+        {expires ? <VanishWatch id={event.id} expires={expires} /> : null}
       </View>
     </View>
   );

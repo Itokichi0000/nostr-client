@@ -13,6 +13,7 @@ import { toast } from "@/components/overlay/Toast";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
+import { HighlightButton } from "@/components/story/HighlightButton";
 import { StoryBody } from "@/components/story/StoryBody";
 import { SwitchFace } from "@/components/motion";
 import { Txt } from "@/components/Txt";
@@ -156,6 +157,8 @@ function Viewer({ story, onClose }: { story: Story | null; onClose: () => void }
               <Button label={t("見せた人 {n}", { n: story.to.length })} icon="users" size="sm" onPress={() => showPeople(t("見せた人（{n} 人）", { n: story.to?.length ?? 0 }), (story.to ?? []).map((pubkey) => ({ pubkey })))} />
             ) : null}
             <View className="flex-1" />
+            {/* 遊び機能（初期オフ）：ハイライトに入れる */}
+            <HighlightButton story={story} />
             {canSign && !story.close ? <Button label={busy ? t("上げています…") : t("もう一度上げる")} icon="flame" size="sm" variant="primary" disabled={busy} onPress={() => void repost()} /> : null}
             <Button label={t("記録から消す")} icon="trash" size="sm" onPress={remove} />
           </View>

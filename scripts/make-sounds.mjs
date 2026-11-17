@@ -3,6 +3,7 @@
 // ふだん鳴らすのは 3 つだけ：送った（send）・Zap（zap）・通知（alert）。タブの切り替え・いいねは触覚だけ（lib/feedback.ts）。
 // 演出レイヤー（components/fx）の音：コイン（coin）・煙（puff）・火（crackle）・紙吹雪（pop）。遊び機能の演出が呼んだときだけ鳴る。
 // タイプライター音（遊び機能 typeSound）：打鍵（key）・送るときのベル（ding）。
+// 起動音（遊び機能 bootSound）：チャイム（bootChime）・のろし（bootSmoke）・鐘（bootBell）。
 // どれも数式から作る合成音で、外の音源は使っていない（docs/credits.md）
 import { writeFileSync } from "node:fs";
 
@@ -143,6 +144,23 @@ const sounds = {
       tone({ from: 4186, ms: 300, decay: 70, volume: 0.1, bright: 0 }),
     ],
     660,
+  ),
+  // 起動音（遊び機能 bootSound）：開いたときの短い音。チャイム（上っていく 3 つの音）・のろし（ふわっと上がる煙と低い音）・鐘（遠くの 2 つの鐘）
+  bootChime: render(
+    [
+      tone({ from: 784, ms: 180, at: 0, decay: 60, volume: 0.3, bright: 0.15 }),
+      tone({ from: 988, ms: 180, at: 90, decay: 60, volume: 0.3, bright: 0.15 }),
+      tone({ from: 1175, ms: 420, at: 180, decay: 150, volume: 0.34, bright: 0.18 }),
+    ],
+    640,
+  ),
+  bootSmoke: withBursts(render([tone({ from: 260, to: 520, ms: 520, decay: 200, volume: 0.22, bright: 0.05 })], 600), [{ ms: 520, decay: 200, volume: 0.3, soft: 0.99, attackMs: 120, seed: 41 }]),
+  bootBell: render(
+    [
+      tone({ from: 659, ms: 700, at: 0, decay: 240, volume: 0.28, bright: 0.32 }),
+      tone({ from: 988, ms: 760, at: 260, decay: 260, volume: 0.24, bright: 0.32 }),
+    ],
+    1060,
   ),
 };
 

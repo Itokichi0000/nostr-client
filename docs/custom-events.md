@@ -49,6 +49,21 @@ Noroshi は、できるだけ既存の NIP に従う。この文書は、NIP に
 - 読むのは `parseStory`（`src/nostr/stories.ts`）だけ。期限が 24 時間より長いものは Kemuri として扱わない
 - `noroshi-from` の名前・アイコンは、元のイベントを取り寄せて署名と書いた人を確かめてから出す（載せた人の申告を信じない）
 
+#### ハイライト（遊び機能 `storyHighlights`）
+
+自分の Kemuri（記録）から選んだものを、プロフィールに並べて残す。Kemuri は期限つき（NIP-40）でリレーから消えるので、残すものは
+**期限のない写真の投稿（NIP-68 kind 20）として上げ直す**。並びは NIP-51 の写真のまとまり（kind 30006）で束ねる。
+
+| どこ | 形 | 意味 |
+| --- | --- | --- |
+| kind 20 | `["noroshi-highlight", 元の Kemuri の id]` | Kemuri を上げ直したもの。`t noroshi-story`・`expiration` は付けない。写真は元の `imeta` を写し、`m`・`x`・`alt` も付ける |
+| kind 30006（NIP-51） | d `noroshi-highlights`・`title`・`["e", 上の kind 20 の id]` | ハイライトの並び（新しいものが先、30 まで） |
+
+- 上げ直せるのは、みんなに上げた・写真のある Kemuri だけ（親しい友達・選んだ人だけのもの・暗号化した写真・投稿から作ったものは出さない）。読み書きは `src/nostr/storyHighlightTags.ts`
+- Noroshi は `noroshi-highlight` の付いた kind 20 を、タイムライン・写真のタブ・Kemuri の列に出さない（プロフィールのハイライトのカードだけ）。
+  ほかのクライアントでは、ふつうの写真の投稿に見える
+- 外すときは、まとまりから e タグを外すだけ（写真の投稿は消さない。消したいときは投稿の画面から削除）
+
 ### 落書き：描く過程の再生
 
 仕様は [docs/doodle.md](./doodle.md)（定数は `src/nostr/doodleSpec.ts`）。ここには名前だけを書く。
@@ -160,6 +175,7 @@ NIP-37（kind 31234）の、NIP-44 で自分宛てに暗号化した中身に入
 | 30000（NIP-51） | `noroshi-close-friends` | 親しい友達。人の一覧は NIP-44 で自分宛てに暗号化（公開のタグに入れない） |
 | 30000（NIP-51） | `noroshi-list-<乱数>` | Noroshi で作った人のリスト（ほかのクライアントでも NIP-51 のリストとして読める） |
 | 30003（NIP-51） | `noroshi-folder-<乱数>` | Noroshi で作ったブックマークのフォルダ（NIP-51 のブックマークのセット。名前は `title`、中の投稿は公開の `e` タグ。ほかのクライアントでもそのまま読める） |
+| 30006（NIP-51） | `noroshi-highlights` | Kemuri のハイライトの並び（写真のまとまり。中は上げ直した kind 20 の `e` タグ。「Kemuri（ストーリー）」のハイライトを参照） |
 
 ## プロフィール（kind 0）に足す項目
 

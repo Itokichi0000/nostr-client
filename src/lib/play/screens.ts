@@ -20,4 +20,5 @@ export const PLAY_SCREENS: PlayScreen[] = [
   { path: "/follow-omikuji", label: "フォローおみくじ", short: "おみくじ", shortEn: "Omikuji", tag: "今日のご縁", icon: "compass", desc: "1 日 1 人、つながりの先の人に出会う", play: "followOmikuji" }, // i18n-ignore
   { path: "/shout", label: "穴に叫ぶ", short: "穴に叫ぶ", shortEn: "Shout", tag: "送らない・残さない", icon: "megaphone", desc: "書いた文が穴に吸い込まれて消える", play: "shoutHole" }, // i18n-ignore
   { path: "/halving", label: "半減期カウントダウン", short: "半減期", shortEn: "Halving", tag: "あと何ブロック", icon: "hourglass", desc: "次の半減期までの残りのブロック数と、目安の日数", play: "halving" }, // i18n-ignore
+  { path: "/radio", label: "ラジオモード", short: "ラジオ", shortEn: "Radio", tag: "読み上げで聴く", icon: "megaphone", desc: "タイムラインの投稿を、読み上げで順に聴く", play: "radioMode" }, // i18n-ignore
 ];

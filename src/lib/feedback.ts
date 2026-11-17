@@ -21,6 +21,10 @@ const SOURCES = {
   // タイプライター音（遊び機能 typeSound。components/compose/play/typeSound.ts）
   key: require("../../assets/sounds/key.wav"),
   ding: require("../../assets/sounds/ding.wav"),
+  // 起動音（遊び機能 bootSound。components/scene2/BootSound.tsx）
+  bootChime: require("../../assets/sounds/bootChime.wav"),
+  bootSmoke: require("../../assets/sounds/bootSmoke.wav"),
+  bootBell: require("../../assets/sounds/bootBell.wav"),
 } as const;
 
 export type Sound = keyof typeof SOURCES;

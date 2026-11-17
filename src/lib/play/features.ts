@@ -108,6 +108,16 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "shoutHole", label: "穴に叫ぶ", desc: "書いた文が穴に吸い込まれて消えるだけの画面（どこにも送らず、保存もしません）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "draftFuneral", label: "下書き供養", desc: "下書きの一覧に「供養する」を出し、炎で燃やして消せます", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "compat", label: "相性チェック", desc: "人のプロフィールの「そのほか」から、共通のフォロー・タグ・やりとりで相性を出します（自分にだけ見えます）", group: "collect", kind: "feature", defaultOn: false }, // i18n-ignore
+  // ── タイムラインの景色・投稿（scene2。components/scene2・lib/play/scene2Math.ts）
+  { id: "onThisDay", label: "去年の今日", desc: "1 年前・2 年前…の今日に自分が書いた投稿を、ホームの上の小さなカードで知らせます（1 日 1 回）", group: "scene", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "windMail", label: "風の便り", desc: "フォローしていない人の投稿を、ホームのタイムラインにときどき 1 件まぜます（ミュート・安全の設定に従います）", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "radioMode", label: "ラジオモード", desc: "タイムラインの投稿を、ブラウザの読み上げで順に読む画面（メニューの「遊び場」に出ます）", group: "scene", kind: "feature", defaultOn: false, platforms: ["web"] }, // i18n-ignore
+  { id: "wallpaper", label: "壁紙", desc: "ホームのタイムラインの地に、選んだ模様をうすく敷きます", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "bootSound", label: "起動音", desc: "アプリを開いたときに、短い音を鳴らします（効果音がオンのとき）", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "seasonFrame", label: "季節フレーム", desc: "アイコンのまわりに、季節の小さな飾り（春の花・夏の波・秋の葉・冬の雪）を付けます", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "vanishSmoke", label: "消える投稿の煙", desc: "期限つきの投稿が、見ているあいだに消えるとき、煙になって消えます", group: "post", kind: "fx", defaultOn: true }, // i18n-ignore
+  { id: "beacon", label: "狼煙ボタン", desc: "「今ひま」「いるよ」などの空の合図を、ホームの見出しのボタンからすぐ上げられます", group: "post", kind: "feature", defaultOn: true }, // i18n-ignore
+  { id: "storyHighlights", label: "Kemuri のハイライト", desc: "Kemuri の記録から選んだ写真を、消えない写真の投稿として上げ直し、プロフィールに並べます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
 ];
 
 const BY_ID = new Map(PLAY_FEATURES.map((f) => [f.id, f]));
