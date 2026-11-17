@@ -106,3 +106,115 @@ export function videoTimeLabel(value: string | undefined): string | null {
   const seconds = String(n % 60).padStart(2, "0");
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
 }
+
+// ─── 管理（NIP-29 の 9000〜9010）・ピン留め（39005）・部屋の絵文字 ───
+
+/** 1 つのピン留めの一覧に入れる数の上限（リレーにも上限があることが多い） */
+export const MAX_GROUP_PINS = 20;
+/** 役の名前（他人が書く。長すぎ・おかしな文字のものは捨てる） */
+const ROLE = /^[\p{L}\p{N}_ -]{1,32}$/u;
+
+/** 管理者の一覧（kind 39001）の p タグから、公開鍵 → 役の名前 */
+export function adminRoles(tags: readonly string[][]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const t of tags) {
+    if (t[0] !== "p" || !HEX.test(t[1] ?? "")) continue;
+    const roles = t.slice(2).filter((r) => typeof r === "string" && ROLE.test(r)).slice(0, 8);
+    out.set(t[1], [...new Set([...(out.get(t[1]) ?? []), ...roles])]);
+  }
+  return out;
+}
+
+/** 部屋の役の一覧（kind 39003 の role タグ） */
+export function roleNames(tags: readonly string[][]): string[] {
+  const out: string[] = [];
+  for (const t of tags) if (t[0] === "role" && ROLE.test(t[1] ?? "") && !out.includes(t[1])) out.push(t[1]);
+  return out.slice(0, 20);
+}
+
+/** ピン留めの一覧（kind 39005）の e タグの id を、並びのまま（重ねない・おかしな値は捨てる） */
+export function parsePins(tags: readonly string[][]): string[] {
+  const out: string[] = [];
+  for (const t of tags) if (t[0] === "e" && HEX.test(t[1] ?? "") && !out.includes(t[1])) out.push(t[1]);
+  return out.slice(0, MAX_GROUP_PINS);
+}
+
+/** ピン留めを付ける（いちばん前へ）・外す。上限を超えたら古いもの（うしろ）から落とす */
+export function withPin(pins: readonly string[], id: string, on: boolean): string[] {
+  const rest = pins.filter((p) => p !== id && HEX.test(p));
+  return (on && HEX.test(id) ? [id, ...rest] : rest).slice(0, MAX_GROUP_PINS);
+}
+
+/** ピン留めの一覧を送る kind 9010（update-pin-list）のタグ。一覧はいつも全部を送る（空なら全部外す） */
+export function pinListTags(groupId: string, pins: readonly string[]): string[][] {
+  return [["h", groupId], ...parsePins(pins.map((id) => ["e", id])).map((id) => ["e", id])];
+}
+
+/** 人を入れる・役を付ける kind 9000（put-user）のタグ。役がなければ、役を外してメンバーのまま */
+export function putUserTags(groupId: string, pubkey: string, roles: readonly string[]): string[][] {
+  if (!HEX.test(pubkey)) throw new Error("bad pubkey");
+  return [["h", groupId], ["p", pubkey, ...roles.filter((r) => ROLE.test(r)).slice(0, 8)]];
+}
+
+/** 人を外す kind 9001（remove-user）のタグ */
+export function removeUserTags(groupId: string, pubkey: string): string[][] {
+  if (!HEX.test(pubkey)) throw new Error("bad pubkey");
+  return [["h", groupId], ["p", pubkey]];
+}
+
+/** 発言を消す kind 9005（delete-event）のタグ */
+export function deleteEventTags(groupId: string, id: string): string[][] {
+  if (!HEX.test(id)) throw new Error("bad id");
+  return [["h", groupId], ["e", id]];
+}
+
+/**
+ * 管理者が消した発言の id。この部屋の kind 9005 のうち、書いた人が管理者の一覧（39001）にいるものだけ。
+ * リレーは消した発言を配らなくなるが、もう受け取っていた分・消さないリレーの分もここで隠す
+ */
+export function deletedByAdmins(events: readonly GroupEventShape[], admins: ReadonlySet<string>, groupId: string): Set<string> {
+  const out = new Set<string>();
+  for (const e of events) {
+    if (e.kind !== 9005 || !admins.has(e.pubkey) || !belongsToGroup(e, groupId)) continue;
+    for (const t of e.tags) if (t[0] === "e" && HEX.test(t[1] ?? "")) out.add(t[1]);
+  }
+  return out;
+}
+
+export type RoomEmoji = { shortcode: string; url: string };
+const SHORTCODE = /^[a-zA-Z0-9_-]{1,40}$/;
+/** 他人が書いた絵文字の画像の URL：https だけ・長すぎず、空白のないもの */
+const isHttpsImage = (url: string) => url.length <= 600 && url.startsWith("https://") && url.length > 12 && !/\s/.test(url);
+
+/**
+ * 部屋で最近使われたカスタム絵文字（NIP-30 の emoji タグ）。新しい発言・リアクションから順に、同じ名前は 1 つだけ。
+ * 渡すのは、この部屋の、署名を確かめたイベントだけ
+ */
+export function roomEmojis(events: readonly GroupEventShape[], groupId: string, muted: ReadonlySet<string>, limit = 24): RoomEmoji[] {
+  const seen = new Set<string>();
+  const out: RoomEmoji[] = [];
+  const sorted = [...events].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+  for (const e of sorted) {
+    if ((e.kind !== 9 && e.kind !== 7) || muted.has(e.pubkey) || !belongsToGroup(e, groupId)) continue;
+    for (const t of e.tags) {
+      if (t[0] !== "emoji" || !SHORTCODE.test(t[1] ?? "") || !isHttpsImage(t[2] ?? "") || seen.has(t[1])) continue;
+      seen.add(t[1]);
+      out.push({ shortcode: t[1], url: t[2] });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+/** リアクションの見出し：♥（+）・👎（-）・カスタム絵文字（:name: と emoji タグの画像）・そのほかの文字 */
+export function reactionLabel(event: GroupEventShape): { label: string; url?: string } | null {
+  const c = event.content;
+  if (!c || c === "+") return { label: "♥" };
+  if (c === "-") return { label: "👎" };
+  const code = /^:([a-zA-Z0-9_-]{1,40}):$/.exec(c)?.[1];
+  if (code) {
+    const url = event.tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2];
+    return url && isHttpsImage(url) ? { label: c, url } : { label: c };
+  }
+  return c.length <= 12 ? { label: c } : null;
+}

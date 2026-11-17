@@ -15579,6 +15579,197 @@ test("反応・投げ銭の瓶（初期オフ）：自分のプロフィール�
   return page;
 });
 
+/** group9：部屋（NIP-29）の準備。host がリレーの代わりに部屋の一覧（39000・39001・39002・39003）を出す */
+async function g9Room(id, { admins = [], members = [], roles } = {}) {
+  const host = user(`e2e-g9-${id}-relay`);
+  await publish(host, { kind: 39000, content: "", tags: [["d", id], ["name", `部屋 ${id}`], ["public"], ["open"]] });
+  await publish(host, { kind: 39001, content: "", tags: [["d", id], ...admins.map((u) => ["p", u.pk, "admin"])] });
+  await publish(host, { kind: 39002, content: "", tags: [["d", id], ...[...admins, ...members].map((u) => ["p", u.pk])] });
+  if (roles) await publish(host, { kind: 39003, content: "", tags: [["d", id], ...roles.map((r) => ["role", r])] });
+  return host;
+}
+
+/** 部屋の発言の行の中のボタン（ラベル）を、発言の文から探す */
+const g9RowButton = (page, text, label) =>
+  page.getByText(text, { exact: true }).locator(`xpath=ancestor::div[.//*[@aria-label='${label}']][1]`).getByLabel(label, { exact: true }).first();
+
+test("グループ（NIP-29）：管理者は発言をピン留めでき（kind 9010）、部屋の上にピン留めの帯が出る。メンバーには管理のメニューを出さない", async () => {
+  const me = user("e2e-g9-pin-me");
+  const friend = user("e2e-g9-pin-friend");
+  await profile(friend);
+  await g9Room("g9pin", { admins: [me], members: [friend] });
+  const msg = await publish(friend, { kind: 9, created_at: now() - 60, content: "集合は 19 時です", tags: [["h", "g9pin"]] });
+  await publish(friend, { kind: 9, created_at: now() - 30, content: "ふつうの雑談", tags: [["h", "g9pin"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/group/g9pin?relay=${encodeURIComponent(RELAY)}`);
+  await until(() => visible(page, "集合は 19 時です"), "部屋の発言が出ない", 15_000);
+  if ((await page.getByLabel(/^ピン留め：/).count()) > 0) throw new Error("ピン留めする前から帯が出ている");
+  await g9RowButton(page, "集合は 19 時です", "管理のメニュー").click();
+  await page.getByText("ピン留めする", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [9010], authors: [me.pk], "#h": ["g9pin"] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === msg.id)), "ピン留めの一覧（kind 9010、h と e）が届かない", 15_000);
+  if (!page.dialogs.some((d) => d.includes("この発言をピン留めしますか"))) throw new Error("ピン留めする前に確かめていない");
+  await until(async () => (await page.getByLabel("ピン留め：集合は 19 時です").count()) > 0, "部屋の上にピン留めの帯が出ない", 15_000);
+  // リレーが作り直した 39005 からも読める（開き直しても帯が出る）
+  await until(async () => (await query({ kinds: [39005], "#d": ["g9pin"] })).length > 0, "テスト用リレーが 39005 を作り直さない", 10_000);
+  await page.goto(`${BASE}/group/g9pin?relay=${encodeURIComponent(RELAY)}`);
+  await until(async () => (await page.getByLabel("ピン留め：集合は 19 時です").count()) > 0, "開き直すとピン留めの帯が出ない（39005 を読んでいない）", 15_000);
+  // メンバー（管理者でない人）の画面：帯は出るが、管理のメニューは出さない
+  const other = await open(friend);
+  await other.goto(`${BASE}/group/g9pin?relay=${encodeURIComponent(RELAY)}`);
+  await until(() => visible(other, "集合は 19 時です"), "メンバーの画面に発言が出ない", 15_000);
+  await until(async () => (await other.getByLabel(/^ピン留め：/).count()) > 0, "メンバーの画面にピン留めの帯が出ない", 15_000);
+  if ((await other.getByLabel("管理のメニュー").count()) > 0) throw new Error("管理者でない人に管理のメニューを出している");
+  await other.close();
+  return page;
+});
+
+test("グループ（NIP-29）：管理者は発言を消し（kind 9005）、役を付け（kind 9000）、人を外せる（kind 9001）。どれも確かめてから送る", async () => {
+  const me = user("e2e-g9-mod-me");
+  const friend = user("e2e-g9-mod-friend");
+  const troll = user("e2e-g9-mod-troll");
+  await profile(friend);
+  await profile(troll);
+  await g9Room("g9mod", { admins: [me], members: [friend, troll], roles: ["admin", "moderator"] });
+  await publish(friend, { kind: 9, created_at: now() - 90, content: "よろしくお願いします", tags: [["h", "g9mod"]] });
+  await publish(troll, { kind: 9, created_at: now() - 60, content: "荒らしの書き込み 1", tags: [["h", "g9mod"]] });
+  const spam = await publish(troll, { kind: 9, created_at: now() - 30, content: "荒らしの書き込み 2", tags: [["h", "g9mod"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/group/g9mod?relay=${encodeURIComponent(RELAY)}`);
+  await until(() => visible(page, "荒らしの書き込み 2"), "部屋の発言が出ない", 15_000);
+  // 消す
+  await g9RowButton(page, "荒らしの書き込み 2", "管理のメニュー").click();
+  await page.getByText("発言を消す（管理者）", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [9005], authors: [me.pk], "#h": ["g9mod"] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === spam.id)), "発言を消す（kind 9005、h と e）が届かない", 15_000);
+  if (!page.dialogs.some((d) => d.includes("この発言を消しますか"))) throw new Error("消す前に確かめていない");
+  await until(async () => !(await visible(page, "荒らしの書き込み 2")), "消した発言が画面に残っている", 15_000);
+  // 役を付ける（部屋の役の一覧 39003 から選ぶ）
+  await g9RowButton(page, "よろしくお願いします", "管理のメニュー").click();
+  await page.getByText("役を付ける…", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByText("moderator", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [9000], authors: [me.pk], "#h": ["g9mod"] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === friend.pk && t[2] === "moderator")), "役を付ける（kind 9000、p と役）が届かない", 15_000);
+  if (!page.dialogs.some((d) => d.includes("moderator"))) throw new Error("役を付ける前に確かめていない");
+  // 人を外す
+  await g9RowButton(page, "荒らしの書き込み 1", "管理のメニュー").click();
+  await page.getByText("この人を部屋から外す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [9001], authors: [me.pk], "#h": ["g9mod"] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === troll.pk)), "人を外す（kind 9001、p）が届かない", 15_000);
+  // テスト用リレーがメンバーの一覧（39002）・管理者の一覧（39001）を作り直す
+  await until(
+    async () => {
+      const members = (await query({ kinds: [39002], "#d": ["g9mod"] })).sort((a, b) => b.created_at - a.created_at)[0];
+      const admins = (await query({ kinds: [39001], "#d": ["g9mod"] })).sort((a, b) => b.created_at - a.created_at)[0];
+      return !!members && !members.tags.some((t) => t[1] === troll.pk) && !!admins?.tags.some((t) => t[1] === friend.pk && t[2] === "moderator");
+    },
+    "テスト用リレーが、外した人・付けた役を部屋の一覧に入れない",
+    10_000,
+  );
+  return page;
+});
+
+test("グループ（NIP-29）：部屋で使われたカスタム絵文字（NIP-30）を、リアクションのピッカーの先頭に出し、選ぶと emoji タグ付きで送る", async () => {
+  const me = user("e2e-g9-emoji-me");
+  const friend = user("e2e-g9-emoji-friend");
+  await profile(friend);
+  await g9Room("g9emoji", { members: [me, friend] });
+  const msg = await publish(friend, { kind: 9, created_at: now() - 60, content: "おつかれさま", tags: [["h", "g9emoji"], ["emoji", "g9neko", "https://example.com/g9neko.png"]] });
+  // ほかの部屋の絵文字・http の絵文字は出さない
+  await publish(friend, { kind: 9, created_at: now() - 50, content: "よその部屋", tags: [["h", "elsewhere"], ["emoji", "g9other", "https://example.com/other.png"]] });
+  await publish(friend, { kind: 9, created_at: now() - 40, content: "古い書き方", tags: [["h", "g9emoji"], ["emoji", "g9http", "http://example.com/http.png"]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/group/g9emoji?relay=${encodeURIComponent(RELAY)}`);
+  await until(() => visible(page, "おつかれさま"), "部屋の発言が出ない", 15_000);
+  await g9RowButton(page, "おつかれさま", "リアクションを選ぶ").click();
+  await until(async () => (await page.getByLabel("この部屋の絵文字（たたむ）").count()) > 0, "ピッカーに「この部屋の絵文字」が出ない", 10_000);
+  const lead = await page.getByLabel("この部屋の絵文字（たたむ）").first().boundingBox();
+  const moji = await page.getByLabel("文字スタンプ（たたむ）").first().boundingBox();
+  if (!lead || !moji || lead.y > moji.y) throw new Error("部屋の絵文字がピッカーの先頭にない");
+  if ((await page.getByLabel(":g9other:").count()) > 0 || (await page.getByLabel(":g9http:").count()) > 0) throw new Error("ほかの部屋・http の絵文字を出している");
+  await page.getByLabel(":g9neko:").first().click();
+  await until(
+    async () =>
+      (await query({ kinds: [7], authors: [me.pk], "#h": ["g9emoji"] })).some(
+        (e) => e.content === ":g9neko:" && e.tags.some((t) => t[0] === "emoji" && t[1] === "g9neko" && t[2] === "https://example.com/g9neko.png") && e.tags.some((t) => t[0] === "e" && t[1] === msg.id),
+      ),
+    "部屋の絵文字のリアクション（kind 7、:name: と emoji タグ）が届かない",
+    15_000,
+  );
+  return page;
+});
+
+test("グループ（NIP-29）：部屋の話題（kind 11）を上の札（チャンネル）に並べ、選ぶとその話題の返信だけを出して返信できる", async () => {
+  const me = user("e2e-g9-ch-me");
+  const friend = user("e2e-g9-ch-friend");
+  await profile(friend);
+  await g9Room("g9ch", { members: [me, friend] });
+  await publish(friend, { kind: 9, created_at: now() - 120, content: "チャットのほうの発言", tags: [["h", "g9ch"]] });
+  const topic = await publish(friend, { kind: 11, created_at: now() - 100, content: "薪の話をしよう", tags: [["h", "g9ch"], ["title", "薪のチャンネル"]] });
+  await publish(friend, {
+    kind: 1111,
+    created_at: now() - 80,
+    content: "広葉樹がいいよ",
+    tags: [["h", "g9ch"], ["E", topic.id, "", friend.pk], ["K", "11"], ["P", friend.pk], ["e", topic.id, "", friend.pk], ["k", "11"], ["p", friend.pk]],
+  });
+  const page = await open(me);
+  await page.goto(`${BASE}/group/g9ch?relay=${encodeURIComponent(RELAY)}`);
+  await until(() => visible(page, "チャットのほうの発言"), "部屋の発言が出ない", 15_000);
+  await until(async () => (await page.getByRole("tab", { name: "チャンネル：薪のチャンネル" }).count()) > 0, "話題がチャンネルの札に出ない", 15_000);
+  await page.getByRole("tab", { name: "チャンネル：薪のチャンネル" }).click();
+  await until(() => visible(page, "広葉樹がいいよ"), "チャンネルを選んでも、話題の返信が出ない", 15_000);
+  if (await visible(page, "チャットのほうの発言")) throw new Error("チャンネルを選んでも、チャットの発言が出ている");
+  await page.getByLabel("話題に返信する").fill("針葉樹もよく燃える");
+  await page.getByLabel("返信を送る").click();
+  await until(
+    async () => (await query({ kinds: [1111], authors: [me.pk], "#h": ["g9ch"] })).some((e) => e.content === "針葉樹もよく燃える" && e.tags.some((t) => t[0] === "E" && t[1] === topic.id)),
+    "チャンネルからの返信（kind 1111、h と E）が届かない",
+    15_000,
+  );
+  await until(() => visible(page, "針葉樹もよく燃える"), "送った返信がチャンネルに出ない");
+  await page.getByRole("tab", { name: "チャンネル：チャット" }).click();
+  await until(() => visible(page, "チャットのほうの発言"), "「チャット」に戻ってもチャットの発言が出ない");
+  if ((await page.getByLabel("この部屋の話題（スレッド）を見る").count()) === 0) throw new Error("話題の一覧への入り口がなくなった");
+  return page;
+});
+
+test("イベント（NIP-52）：月の表示で予定のある日に印が出て、日を押すとその日の予定が出る。前・次の月へ動ける", async () => {
+  const me = user("e2e-g9-cal-me");
+  const host = user("e2e-g9-cal-host");
+  await profile(host);
+  await contacts(me, [host]);
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const at15 = Math.floor(new Date(d.getFullYear(), d.getMonth(), 15, 12).getTime() / 1000);
+  await publish(host, { kind: 31923, content: "", tags: [["d", "g9a"], ["title", "月なかの勉強会"], ["start", String(at15)], ["end", String(at15 + 3600)]] });
+  await publish(host, { kind: 31922, content: "", tags: [["d", "g9b"], ["title", "まる一日の祭り"], ["start", `${d.getFullYear()}-${pad(d.getMonth() + 1)}-20`]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/events`);
+  await page.getByRole("tab", { name: "月の表示" }).click({ timeout: 15_000 });
+  await until(async () => (await page.getByLabel("15 日：予定 1 件").count()) > 0, "予定のある日（15 日）に印が出ない", 15_000);
+  await until(async () => (await page.getByLabel("20 日：予定 1 件").count()) > 0, "日付の予定（20 日）に印が出ない", 15_000);
+  await page.getByLabel("15 日：予定 1 件").click();
+  await until(() => visible(page, "月なかの勉強会"), "日を押しても、その日の予定が出ない");
+  if (await visible(page, "まる一日の祭り")) throw new Error("ほかの日の予定まで出ている");
+  await page.getByLabel("次の月").click();
+  await until(async () => (await page.getByLabel("15 日：予定 1 件").count()) === 0, "次の月にも、この月の予定の印が出ている");
+  await page.getByLabel("前の月").click();
+  await until(async () => (await page.getByLabel("15 日：予定 1 件").count()) > 0, "前の月に戻っても印が出ない");
+  return page;
+});
+
+test("ライブ（NIP-53）：始まる時刻を 1 日以上過ぎたまま更新のない「予定」の配信は、一覧に残さない", async () => {
+  const me = user("e2e-g9-live-me");
+  const host = user("e2e-g9-live-host");
+  await profile(host);
+  await contacts(me, [host]);
+  const old = now() - 3 * 86400;
+  await publish(host, { kind: 30311, created_at: old, content: "", tags: [["d", "g9old"], ["title", "昔のまま残った予定"], ["status", "planned"], ["starts", String(old + 3600)]] });
+  await publish(host, { kind: 30311, content: "", tags: [["d", "g9next"], ["title", "明日の配信の予定"], ["status", "planned"], ["starts", String(now() + 86400)]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/live`);
+  await until(() => visible(page, "明日の配信の予定"), "これからの予定の配信が出ない", 15_000);
+  await sleep(800);
+  if (await visible(page, "昔のまま残った予定")) throw new Error("昔の予定の配信が、一覧に残っている");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
