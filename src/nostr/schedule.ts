@@ -12,6 +12,7 @@ import { kv } from "@/lib/kv";
 import { prepareScheduledDm, sendPreparedDm, type DmExtra, type PreparedDm } from "./dm/store";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
+import { recordPost } from "@/lib/localStats";
 import { signEvent } from "./signers";
 import { t } from "@/i18n";
 
@@ -155,8 +156,11 @@ async function sendItem(item: ScheduledItem) {
       // 連投は順に。送れたものから外していく（途中で止まっても、送ったものを二重に送らない）
       let rest = item.events;
       while (rest.length > 0) {
-        const { settled } = await publishFast(new NDKEvent(ndk, rest[0]));
+        const sent = rest[0];
+        const { settled } = await publishFast(new NDKEvent(ndk, sent));
         void settled;
+        // 端末内の統計（lib/localStats.ts）：予約して上げた投稿も、上げた日の投稿として数える
+        if (sent.kind === 1 && sent.pubkey && sent.id) recordPost(sent.pubkey, sent.id);
         rest = rest.slice(1);
         if (rest.length > 0) patch(item.id, { events: rest } as Partial<ScheduledItem>);
       }

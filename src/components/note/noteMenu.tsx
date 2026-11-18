@@ -33,9 +33,13 @@ import { eventToolsItem } from "./eventTools";
 import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 // Amethyst・リスト：ブックマークを公開・非公開のどちらで入れるか
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
+import { folderItem } from "./folderMenu";
+import { ChimeRow, rapidItem } from "./reactPlay";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
 import { t, tc } from "@/i18n";
+import { playFx } from "@/components/fx/fxBus";
+import { isPlayOn } from "@/lib/play/flags";
 
 /**
  * 失敗したら知らせる、送信系の操作。手ごたえは押した瞬間に呼ぶ側が返す（feedback.pop など。届くのを待つと遅れて震える）ので、
@@ -68,6 +72,8 @@ const RETRY_TOAST_MS = 7000;
 
 /** ブックマークに入れたときの知らせ（しおりの絵と「見る」） */
 export function bookmarkedToast(text?: string) {
+  // 薪をくべる（遊び機能）：ブックマークできたら、下から小さな火が上がる
+  if (isPlayOn("bookmarkFire")) playFx({ kind: "fire", strength: 1, sound: "crackle" });
   toast(text ?? t("ブックマークしました"), "ok", { icon: "bookmark", action: { label: tc("view", "見る"), onPress: () => router.push("/saved") } });
 }
 
@@ -271,6 +277,8 @@ function openShareMenu(event: NDKEvent) {
       },
     },
   ];
+  // 投稿を 1 枚の画像（カード）にして共有する（遊び機能 noteCard。app/note-card.tsx）
+  if (event.kind === NDKKind.Text && isPlayOn("noteCard")) items.push({ label: t("画像にして共有"), icon: "image", onPress: () => router.push({ pathname: "/note-card", params: { id: event.id } }) });
   if (canSign) items.push({ label: t("DM で送る"), icon: "send", onPress: () => shareToDm(event) });
   if (canSign && event.kind === NDKKind.Text)
     items.push({
@@ -305,12 +313,19 @@ function openNoteMoreMenu(event: NDKEvent, authorName: string) {
     { label: t("会話マップで見る"), icon: "map", onPress: () => router.push(`/map/${event.id}`) },
     { label: t("のろしの広がりを見る"), icon: "flame", onPress: () => router.push(`/spread/${event.id}`) },
   ];
+  // 返信のつながりを 1 本にして読む（遊び機能 relayNovel・drawShiritori。app/novel・app/shiritori）
+  if (isPlayOn("relayNovel")) items.push({ label: t("本のように読む"), icon: "article", onPress: () => router.push(`/novel/${event.id}`) });
+  if (isPlayOn("drawShiritori")) items.push({ label: t("絵しりとりで読む"), icon: "pencil", onPress: () => router.push(`/shiritori/${event.id}`) });
   // 落書きで返信（返信ボタンの長押しと同じ）
   if (ndk.signer) items.unshift({ label: t("落書きで返信"), icon: "pencil", onPress: () => doodleReply(event) });
   // あとで知らせる・会話の通知を切る（どちらもこの端末だけ。署名は要らない）
   if (me) items.push(remindItem(event), threadMuteItem(event));
   // 公開・非公開を選んでブックマーク（非公開は自分あてに暗号化。NIP-51 kind 10003）
   if (ndk.signer) items.push(bookmarkPrivacyItem(event));
+  // ブックマークのフォルダ（遊び機能がオンのとき）
+  if (ndk.signer && isPlayOn("bookmarkFolders")) items.push(folderItem(event));
+  // 連打リアクション（遊び機能がオンのとき）
+  if (ndk.signer && isPlayOn("rapidReact")) items.push(rapidItem(event));
   if (event.pubkey !== me) items.push({ label: t("{name} のプロフィール", { name: authorName }), icon: "user", onPress: () => router.push(`/user/${event.pubkey}`) });
   // その投稿の人をフォローする・外す、リストに追加（プロフィールを開かなくても）
   if (ndk.signer && me && event.pubkey !== me) items.push(...authorMenuItems(event.pubkey, authorName));
@@ -406,9 +421,10 @@ export function toggleQuickReaction(event: NDKEvent) {
 
 export function openReactionPicker(event: NDKEvent) {
   const stats = useStatsStore.getState().byId[event.id];
-  const pick = (choice: EmojiChoice) => {
+  // chime：合いの手から選んだ文字（「最近」の絵文字には入れない）
+  const pick = (choice: EmojiChoice, chime = false) => {
     closeSheet();
-    usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
+    if (!chime) usePrefs.getState().pushRecentEmoji({ label: choice.label, url: choice.custom?.url });
     const shown = choice.label === "+" ? "❤️" : choice.stamp ? t(choice.stamp.label) : choice.label;
     // スタンプはいくつも付けられる。もう付けているものを選ぶと、それだけを取り消す
     const already = Object.values(stats?.mine ?? {}).some((m) => m.content === choice.label || (choice.label === "+" && m.content === "+"));
@@ -426,7 +442,15 @@ export function openReactionPicker(event: NDKEvent) {
 
   openSheet({
     title: count > 0 ? t("リアクション（付けたもの {n}）", { n: count }) : t("リアクション"),
-    header: <EmojiPicker onPick={pick} selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} />,
+    header: isPlayOn("chimeIn") ? (
+      <>
+        {/* 合いの手（遊び機能）：文字のリアクションの定型の並び */}
+        <ChimeRow selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} onPick={(text) => pick({ label: text }, true)} />
+        <EmojiPicker onPick={pick} selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} />
+      </>
+    ) : (
+      <EmojiPicker onPick={pick} selected={Object.values(stats?.mine ?? {}).map((m) => m.content)} />
+    ),
     items:
       count > 0
         ? [

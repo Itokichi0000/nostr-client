@@ -16,6 +16,7 @@ import { isHttpUrl, openUrl } from "@/lib/openUrl";
 import { useEditedView } from "@/nostr/edits";
 import { isTextKind, KindCard } from "./KindCards";
 import { NoteContent } from "./NoteContent";
+import { NotePlayBadges, NotePlayWrap, useNotePlays } from "./play/host";
 import { t } from "@/i18n";
 
 type ContentProps = Omit<ComponentProps<typeof NoteContent>, "event">;
@@ -103,6 +104,8 @@ export const NoteMain = memo(function NoteMain({ event, focus, ...rest }: Conten
   const { view, edit } = useEditedView(text ? event : null, !!focus);
   const shown = view ?? event;
   const subject = event.kind === 1 ? subjectOf(shown.tags) : "";
+  // 遊びの印の付いた投稿（スクラッチ・手紙・サイコロなど。components/note/play）。機能がオフ・印がなければ空
+  const plays = useNotePlays(event);
   if (!text) return <KindCard event={event} compact={!focus} />;
   return (
     <>
@@ -111,7 +114,16 @@ export const NoteMain = memo(function NoteMain({ event, focus, ...rest }: Conten
           {subject}
         </Txt>
       ) : null}
-      <NoteContent event={shown} {...rest} />
+      {plays.length > 0 ? (
+        <>
+          <NotePlayWrap plays={plays} event={event} focus={focus}>
+            <NoteContent event={shown} {...rest} />
+          </NotePlayWrap>
+          <NotePlayBadges plays={plays} event={event} focus={focus} />
+        </>
+      ) : (
+        <NoteContent event={shown} {...rest} />
+      )}
       <Marks event={event} edited={!!edit} focus={focus} />
     </>
   );

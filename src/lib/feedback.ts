@@ -1,6 +1,7 @@
 // 触った手ごたえ：触覚（expo-haptics）と効果音（expo-audio）。
 // 画面からは「何が起きたか」（feedback.pop・thud など）だけを呼び、どう震わせるかはここで決める。
-// 触覚の強さは設定（prefs.haptics：オフ・ひかえめ・ふつう・しっかり）。効果音は、送った・Zap・通知の 3 つだけ（設定でオフにできる）
+// 触覚の強さは設定（prefs.haptics：オフ・ひかえめ・ふつう・しっかり）。ふだんの効果音は、送った・Zap・通知の 3 つだけ（設定でオフにできる）。
+// コイン・煙・火・紙吹雪の音は、演出レイヤー（components/fx/fxBus.ts の playFx）が呼んだときだけ鳴る（同じ設定に従う）
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { AccessibilityInfo, Platform } from "react-native";
@@ -12,6 +13,18 @@ const SOURCES = {
   send: require("../../assets/sounds/send.wav"),
   zap: require("../../assets/sounds/zap.wav"),
   alert: require("../../assets/sounds/alert.wav"),
+  // 演出レイヤーの音（scripts/make-sounds.mjs が作る合成音）
+  coin: require("../../assets/sounds/coin.wav"),
+  puff: require("../../assets/sounds/puff.wav"),
+  crackle: require("../../assets/sounds/crackle.wav"),
+  pop: require("../../assets/sounds/pop.wav"),
+  // タイプライター音（遊び機能 typeSound。components/compose/play/typeSound.ts）
+  key: require("../../assets/sounds/key.wav"),
+  ding: require("../../assets/sounds/ding.wav"),
+  // 起動音（遊び機能 bootSound。components/scene2/BootSound.tsx）
+  bootChime: require("../../assets/sounds/bootChime.wav"),
+  bootSmoke: require("../../assets/sounds/bootSmoke.wav"),
+  bootBell: require("../../assets/sounds/bootBell.wav"),
 } as const;
 
 export type Sound = keyof typeof SOURCES;
@@ -32,6 +45,9 @@ function player(sound: Sound): AudioPlayer {
 /** 効果音を鳴らす（設定がオフなら何もしない）。マナーモードでは鳴らさない */
 export function playSound(sound: Sound) {
   if (!usePrefs.getState().sound) return;
+  // 自動の確認（npm run e2e）が、どの音を鳴らしたかを見るための記録（確認が置いた配列があるときだけ）
+  const log = (globalThis as { __noroshiSound?: unknown }).__noroshiSound;
+  if (Array.isArray(log)) log.push(sound);
   try {
     if (!audioReady) {
       audioReady = true;

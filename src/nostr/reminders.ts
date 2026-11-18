@@ -7,6 +7,9 @@ import { create } from "zustand";
 import { feedback } from "@/lib/feedback";
 import { kv } from "@/lib/kv";
 import { snippet } from "@/lib/format";
+import { cancelLocalNotice, scheduleLocalNotice } from "@/lib/localNotify";
+import { isPlayOn } from "@/lib/play/flags";
+import { t } from "@/i18n";
 import { useAccount } from "./account";
 import { useAlertsStore, type AlertItem } from "./alerts";
 
@@ -65,11 +68,19 @@ function save(items: Reminder[]) {
 export function addReminder(event: NDKEvent, at: number, text?: string) {
   if (!ensure()) return;
   const rest = useReminders.getState().items.filter((r) => r.id !== event.id);
-  save([...rest, { id: event.id, author: event.pubkey, at, text: text?.slice(0, 200) ?? snippet(event.content, 120) }].slice(-MAX_REMINDERS));
+  const body = text?.slice(0, 200) ?? snippet(event.content, 120);
+  save([...rest, { id: event.id, author: event.pubkey, at, text: body }].slice(-MAX_REMINDERS));
+  // 端末のローカル通知（遊び機能の「リマインダーを端末の通知でも」。iPhone・Android）：アプリを閉じていても、その時刻に知らせる。
+  // 通知の許可は、ここではじめて聞く。断られても、アプリの中の「通知」には出る
+  if (isPlayOn("reminderNotify")) void scheduleLocalNotice(noticeKey(event.id), at, t("リマインダー"), body || t("あとで知らせる、と決めた投稿です"), event.id);
 }
+
+/** 端末のローカル通知の鍵（投稿ごと。同じ投稿の時刻を変えたら置き換わる） */
+const noticeKey = (id: string) => `reminder:${id}`;
 
 export function removeReminder(id: string) {
   if (!ensure()) return;
+  cancelLocalNotice(noticeKey(id));
   save(useReminders.getState().items.filter((r) => r.id !== id));
   useAlertsStore.setState((s) => {
     if (!s.items[`reminder:${id}`]) return s;
@@ -133,6 +144,8 @@ export function sweepReminders(now = Math.floor(Date.now() / 1000)) {
 
 /** ログアウトのとき */
 export function forgetReminders(owner: string) {
+  // 端末に頼んであった通知も取り消す（ログアウトしたあとに、前のアカウントのリマインダーを鳴らさない）
+  for (const r of load(owner)) if (!r.fired) cancelLocalNotice(noticeKey(r.id));
   kv.removeItem(keyOf(owner));
   if (useReminders.getState().owner === owner) useReminders.setState({ owner: null, items: [] });
 }

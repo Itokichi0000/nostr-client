@@ -36,8 +36,9 @@ const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
     );
   });
 
-export async function loadBaseImage(url: string): Promise<LoadedImage> {
-  if (!isMediaUrl(url)) throw new Error(t("この画像は読み込めません"));
+/** local：自分で選んだ写真（端末の中のファイル）を取り込む（写真フレーム。他人が書いた URL には使わない） */
+export async function loadBaseImage(url: string, local = false): Promise<LoadedImage> {
+  if (!local && !isMediaUrl(url)) throw new Error(t("この画像は読み込めません"));
   // 縮めて読む（元の大きさでは展開しない）
   const ref = await withTimeout(Image.loadAsync(url, { maxWidth: EXPORT_PX, maxHeight: EXPORT_PX }), 20_000);
   const { width, height } = ref;

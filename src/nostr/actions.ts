@@ -29,6 +29,8 @@ import { emitPlazaFx } from "@/lib/plazaFx";
 // 投稿に使ったアプリの名前（NIP-89 の client タグ。設定 → 投稿 でオンのときだけ NDK が付ける）
 import "./clientTag";
 import { markReacted } from "@/lib/reactionFx";
+import { rapidCount } from "@/lib/play/reactMath";
+import { recordPost } from "@/lib/localStats";
 // Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
 import { normalizeRefs } from "@/lib/bech32Refs";
 import { assertNoSecret } from "@/lib/secretGuard";
@@ -169,6 +171,8 @@ export async function publishSigned(event: NDKEvent, replyTo?: NDKEvent, onDeliv
   // 送り先は NDK が決める（自分の書き込みリレー、返信先・メンションした人の読み込みリレーなど）。
   // 1 つ目のリレーが受け取ったら返す（残りは裏で送り続け、届き方は onDelivery で知らせる）
   await publishFast(event, { onDelivery });
+  // 端末内の統計（連続投稿日数など。lib/localStats.ts）：リレーが受け取った自分の投稿を数える
+  if (event.kind === NDKKind.Text) recordPost(event.pubkey, event.id);
   if (replyTo) bumpStats(replyTo.id, (s) => ({ ...s, replies: s.replies + 1 }));
 }
 
@@ -191,7 +195,7 @@ const withoutKey = <T,>(table: Record<string, T>, key: string) => {
  * いいね・絵文字のリアクション（kind 7）。content は + か絵文字。カスタム絵文字は :shortcode: と画像の URL。
  * 1 つの投稿にいくつも付けられる（同じ中身は 1 つだけ。もう付けていれば何もしない）
  */
-export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string; set?: string }): Promise<void> {
+export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortcode: string; url: string; set?: string }, extraTags?: string[][]): Promise<void> {
   requireSigner();
   const label = reactionLabel(content);
   const before = useStatsStore.getState().byId[target.id];
@@ -199,23 +203,28 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   await assertGenuineTarget(target, "リアクション"); // i18n-ignore
   if (before && Object.keys(before.mine ?? {}).length >= MAX_MY_REACTIONS) throw new Error(t("1 つの投稿に付けられるのは {n} 個までです", { n: MAX_MY_REACTIONS }));
   markReacted(target.id);
+  // 連打リアクション（遊び機能）：noroshi-count の回数も先に足す（自分のものは、リレーから戻ってきても数え直さない）
+  const taps = rapidCount(extraTags) ?? 0;
+  const bumpTaps = (r: Record<string, number> | undefined, n: number) => (taps > 1 ? { ...r, [label]: Math.max(0, (r && Object.hasOwn(r, label) ? r[label] : 0) + n) } : r);
   bumpStats(target.id, (s) => ({
     ...s,
     likes: s.likes + 1,
     likedByMe: true,
-    mine: { ...s.mine, [label]: { content } },
+    mine: { ...s.mine, [label]: { content, ...(taps > 1 ? { n: taps } : null) } },
     emojis: addEmoji(s.emojis, label, 1),
+    rapid: bumpTaps(s.rapid, taps),
   }));
   try {
     const reaction = await target.react(content, false);
     // 絵文字パックから選んだものは、4 つ目にパックの座標を入れる（NIP-30。見た人がそのパックを開けるように）
     if (emoji) reaction.tags.push(emojiTag(emoji.shortcode, emoji.url, emoji.set));
+    for (const tag of extraTags ?? []) reaction.tags.push(tag);
     await sign(reaction);
     await publishFast(reaction);
     markCounted(reaction.id);
     bumpStats(target.id, (s) => ({
       ...s,
-      mine: Object.hasOwn(s.mine, label) ? { ...s.mine, [label]: { id: reaction.id, content } } : s.mine,
+      mine: Object.hasOwn(s.mine, label) ? { ...s.mine, [label]: { id: reaction.id, content, ...(taps > 1 ? { n: taps } : null) } } : s.mine,
       emojiUrls: emoji ? { ...s.emojiUrls, [label]: emoji.url } : s.emojiUrls,
     }));
     // リレーが受け取ってから、広場に♥を出す（失敗したときは出さない）
@@ -223,7 +232,7 @@ export async function reactTo(target: NDKEvent, content = "+", emoji?: { shortco
   } catch (e) {
     bumpStats(target.id, (s) => {
       const mine = withoutKey(s.mine, label);
-      return { ...s, likes: Math.max(0, s.likes - 1), mine, likedByMe: Object.keys(mine).length > 0, emojis: addEmoji(s.emojis, label, -1) };
+      return { ...s, likes: Math.max(0, s.likes - 1), mine, likedByMe: Object.keys(mine).length > 0, emojis: addEmoji(s.emojis, label, -1), rapid: bumpTaps(s.rapid, -taps) };
     });
     throw e;
   }
@@ -243,11 +252,15 @@ export async function unreact(target: NDKEvent, label?: string): Promise<void> {
   bumpStats(target.id, (s) => {
     let next = s.mine;
     let emojis = s.emojis;
+    let rapid = s.rapid;
     for (const l of labels) {
+      // 連打リアクションなら、その回数も引く
+      const n = Object.hasOwn(s.mine, l) ? (s.mine[l].n ?? 0) : 0;
+      if (n > 1 && rapid && Object.hasOwn(rapid, l)) rapid = { ...rapid, [l]: Math.max(0, rapid[l] - n) };
       next = withoutKey(next, l);
       emojis = addEmoji(emojis, l, -1);
     }
-    return { ...s, likes: Math.max(0, s.likes - labels.length), mine: next, likedByMe: Object.keys(next).length > 0, emojis };
+    return { ...s, likes: Math.max(0, s.likes - labels.length), mine: next, likedByMe: Object.keys(next).length > 0, emojis, rapid };
   });
   try {
     const deletion = new NDKEvent(ndk, {

@@ -10,13 +10,15 @@ import { create } from "zustand";
 
 import { allowRelayAuth } from "./dm/store";
 import { ndk } from "./ndk";
-import { publishFast } from "./publishFast";
+import { PublishError, publishFast } from "./publishFast";
 import { holdRelay, releaseRelay } from "./relayUse";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { adminRoles, deleteEventTags, parsePins, pinListTags, putUserTags, removeUserTags, roleNames } from "@/lib/groupChatModel";
 import { imetaTag, type UploadedMedia } from "@/lib/upload";
 import { t } from "@/i18n";
+import { CUSTOM_TAGS } from "./customEvents";
 
 export const GROUP_META = 39000;
 export const GROUP_ADMINS = 39001;
@@ -28,6 +30,14 @@ export const GROUP_LEAVE = 9022;
 export const GROUP_CREATE = 9007;
 export const GROUP_EDIT = 9002;
 export const GROUP_LIST = 10009;
+/** 管理（NIP-29 の moderation events）：人を入れる・役を付ける／外す／発言を消す／ピン留めの一覧 */
+export const GROUP_PUT_USER = 9000;
+export const GROUP_REMOVE_USER = 9001;
+export const GROUP_DELETE_EVENT = 9005;
+export const GROUP_PIN_LIST = 9010;
+/** 部屋の役の一覧・ピン留めした発言（どちらもリレーが署名する） */
+export const GROUP_ROLES = 39003;
+export const GROUP_PINS = 39005;
 
 /** よく使われているグループのリレー */
 export const GROUP_RELAYS = ["wss://groups.0xchat.com", "wss://relay.groups.nip29.com", "wss://groups.fiatjaf.com"];
@@ -189,50 +199,69 @@ export function useGroupDirectory(relay: string | null): { groups: Group[]; load
   return { groups: useMemo(() => [...cur.groups].sort((a, b) => (b.members ?? 0) - (a.members ?? 0)), [cur.groups]), loading: cur.loading };
 }
 
-/** 1 つの部屋の情報とメンバー */
-export function useGroup(ref: GroupRef | null): { group: Group | null; members: string[]; admins: string[]; loading: boolean } {
+export type GroupState = {
+  group: Group | null;
+  members: string[];
+  admins: string[];
+  /** 管理者ごとの役（39001 の p タグの 3 つ目から） */
+  roles: Map<string, string[]>;
+  /** 部屋の役の一覧（39003。リレーが出していなければ空） */
+  roleNames: string[];
+  /** ピン留めした発言の id（39005、並びのまま）と、その一覧の時刻 */
+  pins: string[];
+  pinsAt: number;
+  loading: boolean;
+};
+const EMPTY_GROUP = (loading: boolean): GroupState => ({ group: null, members: [], admins: [], roles: new Map(), roleNames: [], pins: [], pinsAt: 0, loading });
+
+/** 1 つの部屋の情報・メンバー・管理者・役・ピン留め（どれもリレーが署名したものだけ） */
+export function useGroup(ref: GroupRef | null): GroupState {
   const key = ref ? groupKey(ref) : "";
-  const [st, setSt] = useState<{ key: string; group: Group | null; members: string[]; admins: string[]; loading: boolean }>({
-    key: "",
-    group: null,
-    members: [],
-    admins: [],
-    loading: true,
-  });
+  const [st, setSt] = useState<GroupState & { key: string }>({ key: "", ...EMPTY_GROUP(true) });
   useGroupRelay(ref?.relay ?? null);
   useEffect(() => {
     if (!ref) return;
     const latest = new Map<number, number>();
-    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_META, GROUP_ADMINS, GROUP_MEMBERS], "#d": [ref.id] } as NDKFilter], {
+    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_META, GROUP_ADMINS, GROUP_MEMBERS, GROUP_ROLES, GROUP_PINS], "#d": [ref.id] } as NDKFilter], {
       live: true,
       onEvent: (e) =>
         void trustMeta(ref.relay, e).then((ok) => {
           if (!ok || (latest.get(e.kind ?? 0) ?? 0) > (e.created_at ?? 0)) return;
           latest.set(e.kind ?? 0, e.created_at ?? 0);
           setSt((cur) => {
-            const base = cur.key === key ? cur : { key, group: null, members: [], admins: [], loading: false };
+            const base = cur.key === key ? cur : { key, ...EMPTY_GROUP(false) };
             if (e.kind === GROUP_META) return { ...base, key, group: parseMeta(ref.relay, e), loading: false };
+            if (e.kind === GROUP_ROLES) return { ...base, key, roleNames: roleNames(e.tags) };
+            if (e.kind === GROUP_PINS) return { ...base, key, pins: parsePins(e.tags), pinsAt: e.created_at ?? 0 };
+            if (e.kind === GROUP_ADMINS) {
+              const roles = adminRoles(e.tags);
+              return { ...base, key, admins: [...roles.keys()], roles };
+            }
             const ps = e.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]);
-            return e.kind === GROUP_ADMINS ? { ...base, key, admins: ps } : { ...base, key, members: ps };
+            return { ...base, key, members: ps };
           });
         }),
-      onEose: () => setTimeout(() => setSt((cur) => (cur.key === key ? { ...cur, loading: false } : { key, group: null, members: [], admins: [], loading: false })), 500),
+      onEose: () => setTimeout(() => setSt((cur) => (cur.key === key ? { ...cur, loading: false } : { key, ...EMPTY_GROUP(false) })), 500),
     });
     return () => sub.stop();
   }, [ref?.id, ref?.relay, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return st.key === key ? st : { group: null, members: [], admins: [], loading: true };
+  return st.key === key ? st : EMPTY_GROUP(true);
 }
 
-/** 部屋の発言とリアクション。メッセージは時系列、リアクションは別に持つ。 */
-export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reactions: NDKEvent[]; loading: boolean } {
+/**
+ * 部屋の発言とリアクション。メッセージは時系列、リアクションは別に持つ。
+ * deletions：この部屋の「発言を消す」（kind 9005）。管理者のものかは、使う側が管理者の一覧（39001）で決める（deletedByAdmins）
+ */
+export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reactions: NDKEvent[]; deletions: NDKEvent[]; loading: boolean } {
   const key = ref ? groupKey(ref) : "";
-  const [st, setSt] = useState<{ key: string; messages: NDKEvent[]; reactions: NDKEvent[]; loading: boolean }>({
-    key: "", messages: [], reactions: [], loading: true,
+  const [st, setSt] = useState<{ key: string; messages: NDKEvent[]; reactions: NDKEvent[]; deletions: NDKEvent[]; loading: boolean }>({
+    key: "", messages: [], reactions: [], deletions: [], loading: true,
   });
   useEffect(() => {
     if (!ref) return;
     const byId = new Map<string, NDKEvent>();
     const byReactionId = new Map<string, NDKEvent>();
+    const byDeletionId = new Map<string, NDKEvent>();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
       timer = null;
@@ -240,16 +269,17 @@ export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reac
         key,
         messages: [...byId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-300),
         reactions: [...byReactionId.values()].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0)).slice(-1000),
+        deletions: [...byDeletionId.values()].slice(-500),
         loading: false,
       });
     };
     const record = (e: NDKEvent) => {
-      const map = e.kind === GROUP_REACTION ? byReactionId : byId;
+      const map = e.kind === GROUP_REACTION ? byReactionId : e.kind === GROUP_DELETE_EVENT ? byDeletionId : byId;
       if (map.has(e.id)) return;
       map.set(e.id, e);
       timer ??= setTimeout(flush, 120);
     };
-    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_CHAT, GROUP_REACTION, GROUP_JOIN, GROUP_LEAVE], "#h": [ref.id], limit: 300 } as NDKFilter], {
+    const sub = subscribeOn(ref.relay, [{ kinds: [GROUP_CHAT, GROUP_REACTION, GROUP_JOIN, GROUP_LEAVE], "#h": [ref.id], limit: 300 } as NDKFilter, { kinds: [GROUP_DELETE_EVENT], "#h": [ref.id], limit: 200 } as unknown as NDKFilter], {
       live: true,
       onEvent: (e) => void verified(e).then((ok) => { if (ok) record(e); }),
       onEose: () => setTimeout(flush, 200),
@@ -265,7 +295,7 @@ export function useGroupChat(ref: GroupRef | null): { messages: NDKEvent[]; reac
       sub.stop();
     };
   }, [ref?.id, ref?.relay, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return st.key === key ? st : { messages: [], reactions: [], loading: true };
+  return st.key === key ? st : { messages: [], reactions: [], deletions: [], loading: true };
 }
 
 /** 送ったイベントを、リレーから戻る前に出す */
@@ -304,7 +334,7 @@ export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKE
     tags.push(["e", options.replyTo.id, ref.relay, "reply", options.replyTo.pubkey], ["p", options.replyTo.pubkey]);
   }
   if (options.videoTime !== undefined && Number.isFinite(options.videoTime) && options.videoTime >= 0 && options.replyTo) {
-    tags.push(["video-t", String(Math.floor(options.videoTime))]);
+    tags.push([CUSTOM_TAGS.videoTime, String(Math.floor(options.videoTime))]);
     if (options.videoUrl && /^https:\/\//.test(options.videoUrl)) tags.push(["video", options.videoUrl]);
   }
   for (const item of media) tags.push(imetaTag(item));
@@ -314,7 +344,7 @@ export async function sendGroupMessage(ref: GroupRef, text: string, recent: NDKE
 }
 
 /** NIP-25。リアクションも所属するNIP-29リレーだけに送る。 */
-export async function sendGroupReaction(ref: GroupRef, target: NDKEvent, recent: NDKEvent[], emoji = "+"): Promise<void> {
+export async function sendGroupReaction(ref: GroupRef, target: NDKEvent, recent: NDKEvent[], emoji = "+", custom?: { shortcode: string; url: string }): Promise<void> {
   if (!(await verified(target))) throw new Error(t("対象の署名を確かめられませんでした"));
   if (target.kind !== GROUP_CHAT || !recent.some((e) => e.id === target.id)) throw new Error(t("この部屋の発言にだけ反応できます"));
   const tags: string[][] = [
@@ -323,8 +353,50 @@ export async function sendGroupReaction(ref: GroupRef, target: NDKEvent, recent:
     ["p", target.pubkey, ref.relay],
     ["k", String(target.kind)],
   ];
+  // カスタム絵文字（NIP-30）：中身は :name:、画像は emoji タグ
+  if (custom && emoji === `:${custom.shortcode}:` && /^https:\/\//.test(custom.url)) tags.push(["emoji", custom.shortcode, custom.url]);
   const ev = await sendToGroup(ref, GROUP_REACTION, emoji, tags);
   localEcho.get(groupKey(ref))?.(ev);
+}
+
+// ─── 管理（NIP-29 の moderation events）。送るのは管理者だけ。できるかどうかはリレーが決める ───
+
+/** 管理の操作を送る。リレーが断ったら、リレーの言ったわけを出す */
+async function moderate(ref: GroupRef, kind: number, tags: string[][], reason = ""): Promise<NDKEvent> {
+  if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
+  // tags のいちばん前は h（groupChatModel の *Tags が付ける）
+  const ev = new NDKEvent(ndk, { kind, content: reason.slice(0, 280), tags });
+  await signEvent(ev);
+  try {
+    await publishFast(ev, { relaySet: NDKRelaySet.fromRelayUrls([ref.relay], ndk, false), timeoutMs: 12_000 });
+  } catch (e) {
+    const why = e instanceof PublishError ? [...e.reasons.values()][0] : undefined;
+    if (why) throw new Error(t("{relay} が受け付けませんでした（{reason}）", { relay: host(ref.relay), reason: why.slice(0, 160) }));
+    throw e;
+  }
+  return ev;
+}
+
+/** ピン留めの一覧を送る（kind 9010。一覧は全部。リレーが 39005 を作り直す） */
+export async function updateGroupPins(ref: GroupRef, pins: string[]): Promise<void> {
+  await moderate(ref, GROUP_PIN_LIST, pinListTags(ref.id, pins));
+}
+
+/** 役を付ける（kind 9000 put-user。役がなければ、役を外してメンバーのまま） */
+export async function setGroupUserRoles(ref: GroupRef, pubkey: string, roles: string[]): Promise<void> {
+  await moderate(ref, GROUP_PUT_USER, putUserTags(ref.id, pubkey, roles));
+}
+
+/** 人を部屋から外す（kind 9001 remove-user） */
+export async function removeGroupUser(ref: GroupRef, pubkey: string, reason = ""): Promise<void> {
+  await moderate(ref, GROUP_REMOVE_USER, removeUserTags(ref.id, pubkey), reason);
+}
+
+/** 発言を消す（kind 9005 delete-event）。消した印は部屋に残り、ほかの人の画面からも隠れる */
+export async function deleteGroupEvent(ref: GroupRef, eventId: string, reason = ""): Promise<NDKEvent> {
+  const ev = await moderate(ref, GROUP_DELETE_EVENT, deleteEventTags(ref.id, eventId), reason);
+  localEcho.get(groupKey(ref))?.(ev);
+  return ev;
 }
 
 // ─── 自分の部屋の一覧（kind 10009） ──────────────────────

@@ -1,6 +1,6 @@
 # Nostr iPhoneクライアント 指示書（Claude Code向け）
 
-更新日：2026-10-19
+更新日：2026-11-18
 
 このファイル1つに、企画・仕様・デザイン・作業ルール・画面の見本（付録A）をすべてまとめています。リポジトリ直下に `CLAUDE.md` として置くか、このまま読み込んで作業を始めてください。
 
@@ -2786,6 +2786,165 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - DM の入力欄の左のボタンが 4 つになった（写真・手書き・あとで送る・投票）。小さな iPhone で入力欄が狭すぎないか
 - Clave などのリモート署名では、落書きの投稿で署名の確認が 1 つ増える（描き順のイベント）。前からつないでいる署名アプリは、kind 2773 を許していないことがある（断られたら、画像だけの投稿になる）
 - 公開リレーが kind 2773 を受け取るか（受け取らないリレーだけのときは、再生のボタンを押しても「見つかりませんでした」になる）
+
+
+### 10-95. 遊び機能の基盤（フェーズ 0）（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+本人の依頼「noroshi 機能追加の依頼書」（約 140 の機能を、フェーズ 0〜10 に分けて足す）。調査とバックログ（`docs/roadmap.md`）を出し、
+本人が「全部おすすめの通りで承認、フェーズ 0 から」と決めた。決まったこと：新しい画面は着せ替え（10-91 章）に合わせ、Sats-OS・ターミナルなどは
+フェーズ 6 の表示モードとして作る／以前に外した機能（俳句・おみくじ・声・Zap ゴールなど 13 個）は**初期オフの遊び機能として作り直す**／
+使い捨て投稿（匿名）は iPhone・Android には入れない／ネイティブの部品はまとめて 1 回で足す。**これからの機能追加は `docs/roadmap.md` の順に、
+フェーズごとに「実装 → テスト → コミット → 報告」で進め、次のフェーズの前に本人の確認を取る。**
+内容は HISTORY.md の「遊び機能の基盤（フェーズ 0）」。ライブラリ・ネイティブの部品は足していない。
+
+- **機能フラグ**：表は `src/lib/play/features.ts`（`PLAY_FEATURES`）、置き場は `src/lib/play/flags.ts`（`noroshi.play.v1`。端末ごと）、画面は設定 →「遊び機能」（`components/settings/PlaySettings.tsx`）
+- **独自イベント**：名前と番号は `src/nostr/customEvents.ts`、仕様は `docs/custom-events.md`
+- **演出レイヤー**：`src/components/fx/`（`fxBus.ts` の `playFx`・`particles.ts`・`FxLayer.tsx` / `.web.tsx`）。効果音は `lib/feedback.ts` の `playSound`（coin・puff・crackle・pop を足した）
+- **表示モード**：`src/components/modes/`（`registry.ts` の `registerViewMode`・`ModeHost.tsx`）。ホームの一覧（NoteList）を `ModeHost` で包んだ
+- **外部データ**：`src/lib/chain.ts`（`useChain`・`useChainWatch`・`onNewBlock`・`blockHeightAt`・`ensureAnchorNear`）と `chainMath.ts`。`lib/blocks.ts` は流れ星のつなぎだけ
+- **ローカル統計**：`src/lib/localStats.ts`（`recordPost`・`recordIncoming`・`recordZapOut`・`useLocalStats`）と `statsMath.ts`
+- **ユニットテスト**：`tests/unit/*.test.ts`、`npm run test:unit`（Node の `node --test`。ライブラリなし）
+
+同じことを起こさないための決まり：
+
+- **遊び機能を足すときは、`PLAY_FEATURES` に 1 行足し、`usePlay(id)`（画面）か `isPlayOn(id)`（部品の外）で包む**。フラグのない遊び機能を足さない。
+  初期でオンにしてよいのは、便利な機能と軽い演出だけ。重い演出・表示モード・だれかに何かを知らせるもの（足あと・既読・位置・いまいる）は初期オフ。
+  名前と説明の英語の訳は `src/i18n/en/play.ts` に手で足す（`t(変数)` は確かめるスクリプトに見えない）。設定の言葉は `SETTING_KEYWORDS` の `play` にも足す
+- 前からある設定（prefs）に値がある機能は、`pref` を書いて同じ値を読み書きする（値を 2 か所に持たない）
+- **独自の kind・タグを足すときは、`customEvents.ts` に名前を足し、`docs/custom-events.md` に形を書く**（`npm run test:unit` が、書き忘れ・NIP の kind との重なりを落とす）。
+  先に既存の NIP でできないかを調べる。タグの名前は `noroshi-` で始め、1 文字のタグは使わない。読むところは機能ごとに 1 か所で、形と長さを確かめる
+- **全画面の演出は `playFx` を通す**（画面ごとに粒を作らない）。粒は 1 回 36 個・3.6 秒まで、同時に 2 つまで。一覧の行の中に粒・ずっと動くものを置かない（10-63 章）。
+  「演出オフ」（`isFxOff`）・視差効果を減らす・アプリが裏、では出さない。本当に起きたこと（払えた・届いた）のあとにだけ出す。
+  粒の動きを足すときは `particles.ts`（transform と opacity だけ。区切りは `particleTrack`）に足し、`tests/unit/particles.test.ts` を通す
+- `FxLayer`（iPhone・Android）は React Native の Animated の値 1 つで全部の粒を動かす（useNativeDriver。Reanimated にしない）。Web は `element.animate`（CSS の keyframes を粒ごとに作らない）。
+  `npm run check:native` が確かめる。画面ごと重ねるシートの上にも出るよう、`ScreenOverlays` にも置いてある（`useTopHost("fx")`）
+- 効果音を足すときは `scripts/make-sounds.mjs`（合成音。乱数は種つきで、作り直しても同じ音）に足し、`lib/feedback.ts` の `SOURCES` と `docs/credits.md` に書く。外の音源を使うときは、ライセンスを確かめて `docs/credits.md` に記録する
+- **表示モードを足すときは、`features.ts` に kind "mode"（初期オフ）を足し、`registerViewMode` で登録する**。モードの部品は `NoteFeed` を受け取って描くだけ（自分で購読しない）。
+  人の名前・アイコンと一緒に出す投稿は `useVerifiedOnly`、ミュート・安全の設定・消した投稿・期限切れはタイムラインと同じものを通す。投稿を押したら、ふつうのスレッドの画面を開く
+- **外部データ（mempool.space）は `lib/chain.ts` だけが取りに行く**。使う側は `useChainWatch(何を, 機能がオンか)` で頼み、`useChain` で読む。機能がオフ・画面が見えていない・アプリが裏、では問い合わせない
+  （開いた人の IP を外に知らせない）。取れなかったら何もしない（値がなければ出さない）。API を足すときは、返事の読み取りを `chainMath.ts` に書き、本物の返事の形でユニットテストを足す
+- 端末内の統計に数えるのは、署名を確かめたあと・リレーが受け取ったあと・払えたあと。昔の通知を数えない・同じイベントを 2 回数えない、は `statsMath.ts` の `countable`・`pruneSeen`（しくみを変えるときはユニットテストから）。
+  アカウントごとに端末に置き、`forgetAccountData` で消す
+- 画面を持たない計算は、`@/` を使わず・React Native を import しないファイルに分ける（`*Math.ts`・`features.ts`・`particles.ts`・`customEvents.ts`）。ユニットテストは Node でそのまま読む。
+  `tests/` は `tsconfig.json` の型チェックから外している（@types/node を入れていないため）
+- 決定的な計算（おみくじ・日替わり ID・一斉投稿の時刻など）と、独自データのエンコード・デコード・タグの生成には、必ずユニットテストを足す（依頼書の完了条件）
+- 自動の確認：`npm run e2e -- --only=遊び機能`・`--only=外部データ`・`--only=端末内の統計`。演出は `window.__noroshiFx`、音は `window.__noroshiSound`（確認が配列を置いたときだけ記録する）、
+  粒は `fx-particle` の testID。視差効果を減らすは `open(me, { reducedMotion: "reduce" })`。mempool.space は `page.route` でまねる
+
+- 2026-11-17 追記：このブランチでも落書き（フェーズ D）を別の形（絵の PNG の中に線のデータを入れる・`noroshi-strokes` タグ・`/draw-replay`）で作ったが、
+  先に main に入った 10-94 章の落書き（kind 2773・`noroshi-doodle`）にそろえて、こちらの分は消した。落書きの決まりは 10-94 章と `docs/doodle.md` だけ
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、設定 →「遊び機能」→「演出をためす」の 5 つがなめらかに出るか（確かめたのは Web 版だけ。iPhone の部品の作りは `check:native`）。投稿画面・Zap のシートの上でも出るか（いまは呼ぶ機能がないので、フェーズ 1 から）
+- 新しい効果音 4 つ（コイン・煙・火・紙吹雪）の音色と音量（作業環境では聞けない）
+- 「演出を出す」をオフにすると Zap の花火・流れ星も止まる。それでよいか
+- 端末内の統計の投稿は、この端末の Noroshi から上げたものだけ。ほかの端末・クライアントの分も数えたいか（フェーズ 7 でリレーから数える形を足せる）
+- まだ決まっていないこと：足あとの初期値（いまはオン。依頼書は「初期オフ」）を、全員オフにするか、新しく入れた人だけオフにするか（フェーズ 6-1 の前に決める）
+
+
+### 10-96. 便利機能（フェーズ 1 の前半）：自分へのメモ・聴いている曲・リマインダーの端末通知（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+依頼書のフェーズ 1（18 個）のうち 11 個は前からあった。残りを 1a（小さいもの）と 1b（ショート動画の画面・ブックマークのフォルダ）に分け、1a を作った。
+内容は HISTORY.md の「便利機能（フェーズ 1 の前半）」。ライブラリ・ネイティブの部品は足していない。
+
+- フラグ：`selfMemo`・`reminderNotify`（iPhone・Android だけ）・`musicStatus`・`bookmarkFire`（演出）。どれも初期オン
+- 自分へのメモ：`components/dm/SelfMemoEntry.tsx`（DM の一覧の上）、会話の名前は `useConversationName`（自分宛ての会話は「自分へのメモ」）
+- 聴いている曲：`nostr/status.ts` の `Music`・`useMusic`・`setMusic`（NIP-38 の d="music"、`MUSIC_MINUTES` 分の expiration、r タグ）、`statusSheet.tsx` の `MusicPicker`、プロフィールの札
+- リマインダーの端末通知：`lib/localNotify.ts`（iPhone・Android。expo-notifications の時刻の通知）・`localNotify.web.ts`（何もしない）。`nostr/reminders.ts` の `addReminder`・`removeReminder`・`forgetReminders` が頼む・取り消す
+- 画像のタブ：プロフィールのフィードに kind 20 を足した（`notReplyNorStory`・`MediaGrid`）
+- 薪をくべる：`noteMenu.tsx` の `bookmarkedToast` が `playFx({ kind: "fire" })`
+
+同じ不具合を作らないための決まり：
+
+- 端末の通知（ローカル通知）は `lib/localNotify.ts` の `scheduleLocalNotice`・`cancelLocalNotice` だけ。通知の許可は、本人が時刻を決めたときにはじめて聞く（開いただけで聞かない）。
+  頼んだ通知は、取り消し・ログアウト（`forgetReminders`）で消す。押したときに開く先は `data.url`（`push.ts` の `listenForTaps` が受け付ける形：`/thread/<id>` など）
+- NIP-38 の合図は d タグごとに別の置き場（general と music）。片方を書くとき、もう片方を書き換えない。他人の曲の名前は `cleanName` を通し、リンクは https だけ
+- プロフィールのフィードには kind 20 も届く。投稿の一覧・数えるところでは、Kemuri（`isStoryEvent`）を除く（`notReplyNorStory`）
+- 自分宛ての DM は、封筒を 1 つだけ送る（`deliver` は、宛先に自分がいれば控えを送らない）。この形を変えるときは、自動の確認「自分へのメモ」を通す
+- 演出を機能に付けるときは、済んだあと（リレーが受け取った・払えた）に `playFx` を呼び、機能ごとのフラグ（kind "fx"）で包む
+- 自動の確認：`npm run e2e -- --only=自分へのメモ`・`--only=聴いている曲`・`--only=プロフィールの画像のタブ`・`--only=薪をくべる`
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、「あとで知らせる」の時刻を決めると通知の許可を聞かれるか。アプリを閉じていても、その時刻に通知が出て、押すとその投稿が開くか（アプリを開いているあいだは、バナーを出さず「通知」に出る）
+- 自分へのメモが、ほかの端末・ほかのクライアント（Amethyst・0xchat）でも読めるか。Clave・ブラウザ拡張では、送るときに確認が 1 回出る
+- 聴いている曲が、ほかのクライアントで見えるか。15 分で消える長さでよいか
+- 薪をくべる火（ブックマークしたとき）が、うるさくないか
+- プロフィールの投稿の一覧に、写真の投稿（kind 20）が並ぶようになった。それでよいか
+
+
+### 10-97. 便利機能（フェーズ 1 の後半）：ショート動画の画面・ブックマークのフォルダ（2026-11-17、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+フェーズ 1 の残り（1b）。どちらも遊び機能で**初期オフ**（`shorts`・`bookmarkFolders`）。内容は HISTORY.md の「便利機能（フェーズ 1 の後半）」。
+ライブラリ・ネイティブの部品は足していない。フェーズ 1 でまだなのは、iPhone の端末内翻訳だけ（ネイティブの部品をまとめて足す回で）。
+
+- ショート動画：`app/shorts.tsx`（縦にめくる FlatList。`pagingEnabled`）・`components/media/ShortVideo.tsx`（見えている 1 本だけが置く再生の部品。expo-video）。
+  データは動画のフィードと同じ（`useNoteFeed` の `VIDEO_KINDS`）から、縦の短い動画（`parseVideo` の `short`）だけ。入り口はメニュー（`menuItems.ts` の `play: "shorts"`）
+- ブックマークのフォルダ：`nostr/bookmarkFolders.ts`（NIP-51 kind 30003。作りは `peopleLists.ts` と同じ）・`bookmarkFolderTags.ts`（タグの読み書き。ユニットテストつき）・
+  `components/note/folderMenu.tsx`（投稿の「⋯」→「そのほか…」→「フォルダに入れる…」）・`app/saved.tsx` の `FolderTabs`。d タグは `noroshi-folder-<乱数>`（`CUSTOM_D.bookmarkFolderPrefix`）
+
+同じ不具合を作らないための決まり：
+
+- **遊び機能の画面をメニューに出すときは、`MenuItem` の `play` に機能の id を書く**（オンのときだけ出る。`usePlayCheck`）。初期オフの機能の入り口を、いつも出るところに足さない
+- オフの機能の画面をリンクで開かれたら、読み込まずに「オフになっています」と出す（`app/shorts.tsx`）。オフのあいだは購読もしない（フォルダは `Services.tsx` が、オンのときだけ `startBookmarkFolders`）
+- ショート動画の画面で再生の部品（`ShortVideo`）を置くのは、見えている 1 本だけ（ほかは表紙の絵）。画面を離れたら止める（`useFocusEffect`）。行（NoteRow）を通らずに人の名前と一緒に出すので、
+  `useVerifiedOnly`・`useMuteFilter`・`useDeleted`・`mediaFeedFilter` を通す。反応の数は見えている動画と前後の分だけ（`statsByView`）
+- FlatList の `onViewableItemsChanged` は、同じ関数のまま渡す（`useState(() => fn)`。`useRef(…).current` は Lint で止まる）
+- ブックマークのフォルダは、**公開のリスト**（NIP-51 のセットの公開の e タグ）。作るところに「だれでも見られる」と書く。非公開にするなら `privateTags.ts`（NIP-44 で自分宛てに暗号化）を使う。
+  フォルダに入れても、ふだんのブックマーク（kind 10003）は書き換えない（別のイベント）。ブックマークの画面の「すべて」は、両方を合わせて出す
+- 自分の置き換え型の一覧を書き換えるときは、手元のいちばん新しい本物（`verified()` を通したもの）を土台にして、知らないタグ・並びを残す（`withFolderItem`）。同じ一覧の書き換えは 1 つずつ（`inQueue`）
+- 自動の確認：`npm run e2e -- --only=ショート動画`・`--only=ブックマークのフォルダ`。遊び機能をオンにして開き直すのは `turnOnPlay(page, { id: true })`
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone・Android で、ショート動画が縦にめくれるか・めくったら前の動画の音が止まるか・画面を離れたら止まるか（確かめたのは Web 版だけ）。音が出るか（マナーモードでは、iPhone の動画の部品の決まりに従う）
+- 公開リレーで、フォローの人の縦の短い動画（kind 22・34236）がどのくらい見つかるか。少なければ、フォローの外（世界のリレー）からも読む切り替えを足す
+- ブックマークのフォルダが、ほかのクライアント（Amethyst・Coracle など）でブックマークのセットとして見えるか。フォルダが公開のリストであることがわかりやすいか（非公開のフォルダがほしいか）
+
+
+### 10-98. 遊び機能のフェーズ 2〜9（2026-11-18、ブランチ `claude/noroshi-feature-roadmap-dnqzj4`）
+
+本人の依頼「最後まで実装してテストフライトへ」。`docs/roadmap.md` のフェーズ 2〜9 を、作業者を 11 組に分けて同時に作り（git worktree）、まとめ役が取り込んだ。
+各組の報告（入れたもの・決めたこと・入れなかったもの・決まり・実機で確かめてほしいこと）は `docs/notes/<組>.md`（post1・post2・draw2・scene1・scene2・react4・modes1・modes2・collect7・live8・group9）。
+どの機能を足すかの早見表は `docs/play-dev.md`。内容は HISTORY.md の「遊び機能のフェーズ 2〜9」。ライブラリ・ネイティブの部品は足していない（EAS Update で届く）。
+
+- 足した機能（遊び機能のフラグつき。初期値は `src/lib/play/features.ts`）：投稿を作る 14（post1・post2）・描く 5（draw2）・景色 14（scene1・scene2）・反応と通知 10（react4）・表示モード 17（modes1・modes2）・
+  集める・育てる 11（collect7）・みんなで遊ぶ 8（live8）。グループ・イベント・ライブ（group9）はフラグなしのふだんの機能（NIP-29 のピン留め・管理の操作・部屋の絵文字・話題のチャンネル、NIP-52 の月の表示、NIP-53 の直し）
+- 登録の仕組み（まとめ役が作った土台）：投稿画面の札 `components/compose/play/`（`registerComposePlay`）・投稿の表示 `components/note/play/`（`registerNotePlay`）・
+  プロフィールのカード `components/profile/play/`（`registerProfileCard`）・設定の細かい項目 `components/settings/play/`（`registerPlayDetail`）と `lib/play/opts.ts`・
+  メニューの「遊び場」`lib/play/screens.ts`（オンの機能の画面だけ出る）・表示モード `components/modes/index.ts`
+- 足あと・Kemuri の「見ました」は、はじめはオフにした（`prefs.leaveFootprints`・`storyViews`。前から使っている人は保存してある値のまま）
+- 独自の kind・タグは `src/nostr/customEvents.ts`（一時イベントは `LIVE_KINDS`）と `docs/custom-events.md`
+
+同じ不具合を作らないための決まり（各組の報告から。くわしくは `docs/notes/`）：
+
+- **遊び機能を足すときは `docs/play-dev.md` の手順どおりに**（フラグ・登録・自分の辞書・ユニットテスト・機能ごとの e2e・報告）。投稿画面・投稿の本文・プロフィール・設定は、直に書き換えずに登録の場所を使う
+- 投稿画面の札で、本文を作り替える・包むもの（合言葉・俳句・スクラッチ・手紙）は `group: "postBody"`、打てる文字をしぼるもの（絵文字だけ・21 文字）は `group: "textRule"`（同じ group は 1 つだけ選べる）。新しい札も、ぶつかるものは同じ group に入れる
+- 独自のタグ名は `noroshi-` ＋ 英小文字で始める（数字で始めない。ユニットテストが落とす）。他人のタグは読むところ 1 か所で形・長さを確かめ、知らない値は捨てる
+- 一覧の行に「よそのもの」（区切り線・風の便り）を差し込むときは、行の数を変えず、行の上に付ける（行の id → 中身の置き場、行ごとの小さな部品が自分の分だけ読む）。読んでいるあいだは、見えている行とその上を変えない
+- 投稿の時刻の部品（`TimeStamp`）に、行ごとの問い合わせ・1 分ごとの時計を足さない（ブロック高は `useBlockStamp`）。炎の段階は `useHeat`（段階が変わったときだけ描き直す）
+- 表示モードは `modes/modeFeed.tsx` の `useModeNotes`・`useModeStats` を通す。新着を見せるモードは `useLiveFeed(feed)`（タイムラインは外れるときに feed を止めていくので、呼ばないと新着が出ない）、
+  古い投稿をさかのぼるモードは `useDigFeed`。ずっと動くモードは `useScreenLive()` が false のあいだ止め、Web は CSS・iPhone・Android は React Native の Animated
+- 端末の通知（`scheduleLocalNotice`）で投稿でない画面を開くときは `opts.path` と、`push.ts` の `listenForTaps` の行き先の一覧の両方に足す。アプリを開いただけで頼み直すときは `opts.ask: false`
+- 届いた通知の演出（雨・鳩・Zap の音）は `lib/play/liveFx.ts` だけから出す（署名を確かめた・開いたあとに届いた・出さない通知でないもの）。人の Zap の額を名前と出すものは、受領の署名・`readZapReceipt`・`isOwnZapProvider` を通し、同じ Zap リクエストは 1 回だけ数える
+- 合言葉投稿の暗号は `lib/play/secretWord.ts` だけ（scrypt と XChaCha20-Poly1305 をつなぐだけ）。じゃんけんのコミットは sha256（手:乱数）。どちらも形を変えるときは版を上げる
+- 使い捨て投稿は `platforms: ["web"]`（iPhone・Android の入り口を足さない）。`ndk.signer` に触らない
+- 「いる」を出すもの（焚き火部屋・乾杯。一時イベント `LIVE_KINDS`）は初期オフ・画面が見えていてアプリが前にあるあいだだけ。オンにする画面に「だれでも読めます」を書く
+- NIP-29 の管理の操作（9000・9001・9005・9010）は `groups29.ts` の `moderate` を通す（部屋のリレーにだけ・確かめてから・管理者の一覧 39001 に自分がいるときだけボタン）。部屋で発言を隠すのは、この部屋の管理者が書いた 9005 だけ。ピン留めは 9010 で一覧を全部送り、読むのはリレーが署名した 39005 だけ
+- 自分にだけ見えるもの（実績・育つ焚き火・相性・穴に叫ぶ）はどこにも送らない。日付で決める遊び（お題・おみくじ・一斉投稿）は日本時間の日付から決める（だれが見ても同じ）
+- PNG を自分で組み立てるのは `lib/pngEncode.ts` だけ。投稿画面の道具の段に丸いボタンを足すときは、375 の幅で文字を打った状態でも送るボタンがはみ出さないかを見る
+- Web で音を鳴らすのは、ページを触ったあとだけ（触る前の play は、断られた約束を投げっぱなしにして画面のエラーになる）
+- まとめ方：作業者の worktree は main から作られることがある。作業の前に `docs/play-dev.md` があるかを確かめ、なければこのブランチに合わせる。`scripts/e2e/run.mjs` と `SettingsSearch.tsx` は union で取り込まない（共通の行「return page; });」が消える・同じ鍵の行が 2 つになる）。
+  取り込んだら `node --check scripts/e2e/run.mjs`。英語の辞書で 2 つの組が同じ鍵を足したら `common.ts` に移す
+
+【要確認】（実機・公開リレーで確かめてほしいこと。各組の `docs/notes/` の「実機で確かめてほしいこと」にくわしく）：
+
+- 初期オンで、遊び機能を触らない人の画面にも出るもの：スクラッチ・手紙の札、ドット絵の道具、手描きアイコン、投稿を画像にして共有、去年の今日（ホームのカード）、狼煙ボタン（ホームの見出し）、燃える投稿の段階、Zap コメントの吹き出し、合いの手、今日の焚き火、実績・育つ焚き火・gm ストリーク・絵文字図鑑・年間まとめ・はじめまして・穴に叫ぶ・下書き供養。多すぎないか
+- iPhone・Android の書き出し（ドット絵・手描きアイコン・署名・写真フレーム・投稿カード）、縦書きの短冊、空の色のグラデーション、逆さの一覧、水槽・星空の動き（確かめたのは Web 版だけ）
+- 公開リレーが一時イベント（kind 20771・20772）を配るか、本物の NIP-29 のリレーが 9010・9000 を受け付けるか、公開の mempool.space で値が出るか
+- 表示モードの名前に他社の名前（Instagram・Hacker News・LINE・mixi・Discord）を使っている。気になるなら替える
+- 合言葉の「開ける」の速さ（iPhone で scrypt に数秒かかることがある）
 
 ---
 

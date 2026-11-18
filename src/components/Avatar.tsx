@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { SeasonDeco, useSeasonFrame } from "@/components/scene2/SeasonFrame";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import type { Token } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -60,8 +61,10 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line",
   const [failed, setFailed] = useState<string | null>(null);
   const borderWidth = border === "line" ? 0 : size >= 40 ? 3 : 2;
   const inner = size - borderWidth * 2;
+  // 遊び機能（初期オフ）：季節フレーム。付けるときだけ、飾りを重ねる箱で包む
+  const season = useSeasonFrame(pubkey, size);
 
-  return (
+  const face = (
     <View
       accessible={false}
       style={{
@@ -90,6 +93,13 @@ export const Avatar = memo(function Avatar({ pubkey, size = 22, border = "line",
       ) : (
         <Identicon pubkey={pubkey} size={inner} radius={radius !== undefined ? Math.max(0, radius - borderWidth) : undefined} />
       )}
+    </View>
+  );
+  if (!season) return face;
+  return (
+    <View style={{ width: size, height: size }}>
+      {face}
+      <SeasonDeco season={season} size={size} />
     </View>
   );
 });

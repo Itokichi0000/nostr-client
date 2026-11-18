@@ -161,7 +161,18 @@ const EMOJI_IDS = new Set(EMOJI_CATEGORIES.map((c) => c.id));
  * 絵文字ピッカー（Misskey と同じ並び）：検索、よく使う、最近、文字スタンプ、のろしスタンプ、自分のスタンプ（NIP-30）、Unicode。
  * 見出しを押すとたたむ。下のアイコンでその見出しまで移る
  */
-export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { onPick: (c: EmojiChoice) => void; selected?: string | string[]; height?: number }) {
+export function EmojiPicker({
+  onPick,
+  selected: selectedIn,
+  height = 360,
+  lead,
+}: {
+  onPick: (c: EmojiChoice) => void;
+  selected?: string | string[];
+  height?: number;
+  /** いちばん上に出す並び（部屋で使われている絵文字など） */
+  lead?: { label: string; list: CustomEmoji[] };
+}) {
   // 自分がもう付けているもの（いくつでも）
   const chosen = new Set(Array.isArray(selectedIn) ? selectedIn : selectedIn ? [selectedIn] : []);
   const customs = useMyLists((s) => s.emojis);
@@ -183,6 +194,8 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
+    if (lead && lead.list.length > 0)
+      out.push({ id: "lead", label: lead.label, icon: { url: lead.list[0].url }, list: lead.list.map((c) => ({ label: `:${c.shortcode}:`, custom: c })) });
     if (recents.length > 0)
       out.push({ id: "recent", label: t("最近使った"), icon: "🕘", list: recents.map((r) => choiceOf(r.label, customs, r.url)) });
     const asChoice = (s: Stamp): EmojiChoice => ({ label: `:${s.shortcode}:`, stamp: s });
@@ -204,7 +217,7 @@ export function EmojiPicker({ onPick, selected: selectedIn, height = 360 }: { on
     });
     for (const c of EMOJI_CATEGORIES) out.push({ id: c.id, label: t(c.label), icon: c.icon, list: c.list.map((e) => ({ label: e.char })) });
     return out;
-  }, [recents, customs, ownEmojis, packs]);
+  }, [recents, customs, ownEmojis, packs, lead]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/^:/, "");

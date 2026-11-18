@@ -20,6 +20,7 @@ import { Avatar } from "./Avatar";
 import { MOTION, Squish } from "./motion";
 import { useNewFootprints } from "@/nostr/footprints";
 import { MENU_SECTIONS } from "./menu/menuItems";
+import { usePlayCheck } from "@/lib/play/flags";
 import { Icon, type IconName } from "./icons/Icon";
 import { explainReadonly } from "./note/noteMenu";
 import { RightRail } from "./RightRail";
@@ -95,9 +96,10 @@ function SideNav({ width }: { width: number }) {
     { path: "/profile", label: "マイページ", icon: "avatar" }, // i18n-ignore
     { path: "/settings", label: "設定", icon: "gear" }, // i18n-ignore
   ];
+  const playOn = usePlayCheck();
   // あまり毎日は使わないもの（「もっと見る」で開く）。スマホのメニューと同じ一覧から、上に出したものを除いて並べる
   const more: NavItem[] = MENU_SECTIONS.flatMap((sec) => sec.items)
-    .filter((m) => !m.phoneOnly && !items.some((i) => i.path === m.path))
+    .filter((m) => !m.phoneOnly && !items.some((i) => i.path === m.path) && (!m.play || playOn(m.play)))
     .map((m) => ({ path: m.path, label: m.label, icon: m.icon, badge: m.badge === "footprints" ? footprints : undefined }));
   const isActive = (item: NavItem) => (item.path === "/" ? path === "/" : path.startsWith(item.path));
   const [openMore, setOpenMore] = useState(false);

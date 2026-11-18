@@ -17,6 +17,7 @@ import { useAccount } from "./account";
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, withSignerTimeout } from "./signers";
+import { CUSTOM_TAGS } from "./customEvents";
 
 export const DRAFT_WRAP_KIND = 31234 as NDKKind;
 const EXPIRE_SEC = 90 * 86400;
@@ -67,8 +68,8 @@ function innerOf(d: Draft, owner: string): object {
   if (d.reply) tags.push(["e", d.reply, "", "reply"]);
   if (d.quote) tags.push(["q", d.quote]);
   if (d.community) tags.push(["a", d.community]);
-  for (const [label, pubkey] of d.mentions) tags.push(["noroshi-mention", label, pubkey]);
-  for (const m of d.media ?? []) tags.push(["noroshi-media", JSON.stringify(m)]);
+  for (const [label, pubkey] of d.mentions) tags.push([CUSTOM_TAGS.draftMention, label, pubkey]);
+  for (const m of d.media ?? []) tags.push([CUSTOM_TAGS.draftMedia, JSON.stringify(m)]);
   return { kind: 1, pubkey: owner, created_at: Math.floor(d.updatedAt / 1000), content: d.text, tags };
 }
 
@@ -103,11 +104,11 @@ function draftFrom(id: string, inner: unknown, at: number): Draft | null {
   const quote = tags.find((t) => t[0] === "q" && HEX64.test(t[1] ?? ""))?.[1];
   const community = tags.find((t) => t[0] === "a" && /^34550:[0-9a-f]{64}:/.test(t[1] ?? ""))?.[1];
   const mentions = tags
-    .filter((t) => t[0] === "noroshi-mention" && t[1] && HEX64.test(t[2] ?? ""))
+    .filter((t) => t[0] === CUSTOM_TAGS.draftMention && t[1] && HEX64.test(t[2] ?? ""))
     .slice(0, 50)
     .map((t) => [t[1].slice(0, 100), t[2]] as [string, string]);
   const media = tags
-    .filter((t) => t[0] === "noroshi-media" && t[1])
+    .filter((t) => t[0] === CUSTOM_TAGS.draftMedia && t[1])
     .slice(0, 10)
     .map((t) => readMedia(t[1]))
     .filter((m): m is UploadedMedia => !!m);

@@ -13,6 +13,8 @@ import { Enter } from "@/components/Enter";
 import { CURVE, DURATION } from "@/components/motionTokens";
 import { Icon } from "@/components/icons/Icon";
 import { openRelayStatus } from "@/components/relayStatus";
+import { PriceWeather, SceneSky } from "@/components/scene/SceneHeader";
+import { BeaconButton } from "@/components/scene2/Beacon";
 import { SkyShowLayer } from "@/components/SkyShows";
 import { SoftPresence, useHeld } from "@/components/SoftPresence";
 import { Txt } from "@/components/Txt";
@@ -132,6 +134,8 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
 
   return (
     <View style={{ backgroundColor: pop ? colors.page : colors.panel }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {/* 遊び機能（初期オフ）：時刻の空の色を、見出しの地にうすく重ねる */}
+      <SceneSky />
       <View className="flex-row items-center justify-between px-[16px]" style={{ marginTop: insets.top, height: TITLE_HEIGHT }}>
         {wide ? (
           <Txt round className="text-[18px]">
@@ -170,6 +174,10 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
           </Pressable>
         )}
         <View className="flex-row items-center gap-[8px]">
+          {/* 遊び機能（初期オフ）：価格の 24 時間の変わり方から決めた天気 */}
+          <PriceWeather />
+          {/* 遊び機能（初期オン）：狼煙ボタン（空の合図をすぐ上げる） */}
+          <BeaconButton />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}

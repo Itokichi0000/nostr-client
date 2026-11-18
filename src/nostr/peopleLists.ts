@@ -16,6 +16,7 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { CLOSE_FRIENDS_D } from "./stories";
 import { t } from "@/i18n";
+import { CUSTOM_D } from "./customEvents";
 
 /** 1 つのリストに入れられる人の数 */
 export const MAX_LIST_MEMBERS = 1000;
@@ -165,7 +166,7 @@ const cleanTitle = (title: string) => {
 export async function createPeopleList(title: string, first?: string): Promise<string> {
   const owner = requireOwner();
   const name = cleanTitle(title);
-  const d = `noroshi-list-${bytesToHex(randomBytes(6))}`;
+  const d = `${CUSTOM_D.peopleListPrefix}${bytesToHex(randomBytes(6))}`;
   const tags: string[][] = [["d", d], ["title", name]];
   if (first && HEX64.test(first)) tags.push(["p", first]);
   const ev = new NDKEvent(ndk, { kind: NDKKind.FollowSet, content: "", tags, pubkey: owner });

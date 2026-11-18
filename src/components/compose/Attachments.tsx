@@ -105,7 +105,7 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
       if (picked.length > room) toast(t("添付は {n} つまでです", { n: MAX_ATTACHMENTS }), "error");
       const next: Attachment[] = picked
         .slice(0, Math.max(0, room))
-        .map((p) => ({ key: `a${++seq}`, preview: p.uri, mime: p.mime, status: "uploading" as const, picked: p }));
+        .map((p) => ({ key: `a${++seq}`, preview: p.uri, mime: p.mime, status: "uploading" as const, picked: p, alt: p.alt }));
       if (next.length === 0) return;
       itemsRef.current = [...itemsRef.current, ...next];
       setItems((list) => [...list, ...next]);

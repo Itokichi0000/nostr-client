@@ -167,9 +167,12 @@ npm run typecheck
 npm run lint
 npm run check:native
 npm run check:marmot
+npm run test:unit
 npm run test:doodle
 npm run e2e
 ```
+
+`npm run test:unit` は**ユニットテスト**です。画面を持たない計算の部品（遊び機能のフラグ・演出の粒・ブロック高と半減期・端末内の統計・独自の kind とタグ）を、Node でそのまま動かして確かめます（1 秒ほど。テストは `tests/unit/`）。
 
 `npm run test:doodle` は、落書き（[docs/doodle.md](./docs/doodle.md)）のユニットテストです（Node 22.6 以上、1 秒ほど）。線のエンコード／デコード・間引き・再生の時間割と、落書きの投稿・返信・描き順のイベント・スタンプのリアクション・手書き DM のタグの組み立てを確かめます。
 
@@ -783,6 +786,11 @@ vercel.json           Web 版を Vercel で公開するときの設定
 .eas/workflows/      main に入ったら TestFlight に届ける（testflight.yml、EAS Workflows。3 章）
 server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
 site/                 使い方の解説サイト（dist/ を nsite として Nostr に上げる。.nsite/config.json は置き場所）
+docs/
+  roadmap.md          機能追加のロードマップ（フェーズごとの計画と進み具合）
+  custom-events.md    Noroshi だけの kind・タグの仕様
+  credits.md          素材とライセンスの記録
+tests/unit/           ユニットテスト（npm run test:unit。画面を持たない計算の部品）
 scripts/
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
   e2e/run.mjs         自動の確認（npm run e2e）。Web 版をブラウザで動かして確かめる

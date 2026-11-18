@@ -4,12 +4,20 @@
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
+import { cleanName } from "@/lib/format";
+import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
 
 export const STATUS_KIND = 30315 as NDKKind;
 
 export type Status = { pubkey: string; text: string; at: number; expires?: number };
+/** 聴いている曲（NIP-38 の d タグ "music"）。url：曲へのリンク（r タグ。https のものだけ） */
+export type Music = Status & { url?: string };
+
+/** 曲の合図が消えるまでの長さ（分）。NIP-38 は「曲が終わる時刻」を勧めているが、曲の長さはわからないので決めた長さにする */
+export const MUSIC_MINUTES = 15;
+const MAX_MUSIC_TEXT = 120;
 
 /** よく使う合図と、何時間で消えるか */
 export const STATUS_PRESETS: { text: string; hours: number }[] = [
@@ -23,8 +31,8 @@ export const STATUS_PRESETS: { text: string; hours: number }[] = [
   { text: "😴 おやすみ", hours: 8 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
 ];
 
-type StatusState = { byPubkey: Record<string, Status> };
-export const useStatusStore = create<StatusState>()(() => ({ byPubkey: {} }));
+type StatusState = { byPubkey: Record<string, Status>; musicByPubkey: Record<string, Music> };
+export const useStatusStore = create<StatusState>()(() => ({ byPubkey: {}, musicByPubkey: {} }));
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -34,7 +42,25 @@ function toStatus(e: NDKEvent): Status | null {
   return { pubkey: e.pubkey, text: e.content.trim(), at: e.created_at ?? 0, expires };
 }
 
+/** 曲の合図を読む（他人が書いたものなので、見えない文字を取り、長さを切る。リンクは https だけ） */
+function toMusic(e: NDKEvent): Music | null {
+  if (e.tagValue("d") !== "music") return null;
+  const expires = Number(e.tagValue("expiration") ?? 0) || undefined;
+  const r = e.tagValue("r");
+  const url = r && r.length <= 500 && isHttpUrl(r) && r.startsWith("https://") ? r : undefined;
+  return { pubkey: e.pubkey, text: cleanName(e.content).trim().slice(0, MAX_MUSIC_TEXT), at: e.created_at ?? 0, expires, url };
+}
+
 function put(e: NDKEvent) {
+  const m = toMusic(e);
+  if (m) {
+    useStatusStore.setState((st) => {
+      const prev = st.musicByPubkey[m.pubkey];
+      if (prev && prev.at >= m.at) return st;
+      return { musicByPubkey: { ...st.musicByPubkey, [m.pubkey]: m } };
+    });
+    return;
+  }
   const s = toStatus(e);
   if (!s) return;
   useStatusStore.setState((st) => {
@@ -50,6 +76,12 @@ const alive = (s: Status | undefined, now = nowSec()): s is Status => !!s && !!s
 export function useStatus(pubkey: string | undefined): Status | null {
   const s = useStatusStore((st) => (pubkey ? st.byPubkey[pubkey] : undefined));
   return alive(s) ? s : null;
+}
+
+/** その人のいま聴いている曲（なければ null） */
+export function useMusic(pubkey: string | undefined): Music | null {
+  const m = useStatusStore((st) => (pubkey ? st.musicByPubkey[pubkey] : undefined));
+  return alive(m) ? m : null;
 }
 
 /** いま合図を上げている人（新しい順） */
@@ -75,7 +107,7 @@ export function watchStatuses(pubkeys: string[]) {
   if (pubkeys.length === 0) return;
   sub = ndk.subscribe(
     // 合図は数時間で消えるものなので、2 日より前のものは聞かない
-    { kinds: [STATUS_KIND], authors: pubkeys, "#d": ["general"], since: nowSec() - 2 * 86400 },
+    { kinds: [STATUS_KIND], authors: pubkeys, "#d": ["general", "music"], since: nowSec() - 2 * 86400 },
     // 人の名前の下に出す言葉なので、署名を確かめる（数は少ない）
     { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: put },
   );
@@ -85,14 +117,16 @@ export function stopStatuses() {
   sub?.stop();
   sub = null;
   watching = "";
-  useStatusStore.setState({ byPubkey: {} });
+  useStatusStore.setState({ byPubkey: {}, musicByPubkey: {} });
 }
 
 /** 一人分だけ取りに行く（フォローしていない人のプロフィールを開いたとき） */
 export function fetchStatus(pubkey: string) {
   ndk
-    .fetchEvent({ kinds: [STATUS_KIND], authors: [pubkey], "#d": ["general"] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
-    .then((e) => e && put(e))
+    .fetchEvents({ kinds: [STATUS_KIND], authors: [pubkey], "#d": ["general", "music"] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
+    .then((events) => {
+      for (const e of events) put(e);
+    })
     .catch(() => {});
 }
 
@@ -105,3 +139,21 @@ export async function setStatus(me: string, text: string, hours?: number) {
   await signAndPublishReplaceable(event, (prev?.at ?? 0) + 1);
   put(event);
 }
+
+/**
+ * 聴いている曲を上げる（NIP-38 の d タグ "music"）。MUSIC_MINUTES 分で消える。url：曲へのリンク（https。なくてもよい）。
+ * text が空なら下ろす
+ */
+export async function setMusic(me: string, text: string, url?: string) {
+  const tags = [["d", "music"]];
+  const title = text.trim().slice(0, MAX_MUSIC_TEXT);
+  if (title) {
+    tags.push(["expiration", String(nowSec() + MUSIC_MINUTES * 60)]);
+    if (url && url.length <= 500 && url.startsWith("https://") && isHttpUrl(url)) tags.push(["r", url]);
+  }
+  const event = new NDKEvent(ndk, { kind: STATUS_KIND, content: title, tags, pubkey: me });
+  const prev = useStatusStore.getState().musicByPubkey[me];
+  await signAndPublishReplaceable(event, (prev?.at ?? 0) + 1);
+  put(event);
+}
+

@@ -28,6 +28,8 @@ import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
+import { ModeHost } from "@/components/modes/ModeHost";
+import { OnThisDayCard } from "@/components/scene2/OnThisDayCard";
 import { NoteList } from "@/components/NoteList";
 import { Plaza } from "@/components/plaza/Plaza";
 import { TextField } from "@/components/TextField";
@@ -48,6 +50,8 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 // おすすめのフィード（NIP-90 DVM。Amethyst・絵文字とフィード）
 import { DvmFeedView } from "@/components/home/DvmFeedView";
 import { useDvmChips } from "@/nostr/dvmFeeds";
+// 深夜タイムライン（遊び機能 midnightTL）
+import { MIDNIGHT_FEED, MidnightClosed, useMidnight } from "@/components/live/MidnightFeed";
 
 import { joinFilters, MEDIA_KINDS, mediaFeedFilter, needsMediaFilter, VIDEO_KINDS, withoutStories } from "@/nostr/mediaPosts";
 
@@ -67,6 +71,7 @@ type FeedId =
   | "communities"
   | "photos"
   | "videos"
+  | "midnight"
   | `list:${string}`
   | `dvm:${string}`
   | `lang:${string}`
@@ -225,12 +230,14 @@ export default function FeedScreen() {
   const homeFeeds = useMemo(() => effectiveHomeFeeds(savedHomeFeeds), [savedHomeFeeds, lang]);
   const appRelays = usePrefs((s) => s.relays);
   const dvmChips = useDvmChips();
+  // 深夜タイムライン（遊び機能 midnightTL）：オンのあいだは、並びに足していなくても選べる
+  const midnight = useMidnight();
   const feed: FeedId =
     (savedFeed.startsWith("dvm:") && !dvmChips.some((c) => c.id === savedFeed)) ||
     (savedFeed.startsWith("list:") && listsLoaded && !lists.some((l) => l.id === savedFeed)) ||
     (savedFeed === "tags" && followedTags.length === 0) ||
     (savedFeed === "communities" && joinedCommunities.length === 0) ||
-    (savedFeed !== "follow" && !homeFeeds.includes(savedFeed))
+    (savedFeed !== "follow" && !homeFeeds.includes(savedFeed) && !(savedFeed === MIDNIGHT_FEED && midnight.on))
       ? "follow"
       : savedFeed;
   const setFeed = useCallback((id: FeedId) => setSavedFeed(id), [setSavedFeed]);
@@ -262,7 +269,13 @@ export default function FeedScreen() {
   // 広場のタブ：フォローの人か、日本語のリレーの人を住まわせる（広場の上の切り替えで変える）
   const plaza = feed === "plaza";
   const plazaJapanese = plaza && plazaSource === "japanese";
+  const midnightSince = midnight.open ? midnight.since : 0;
   const spec = useMemo(() => {
+    // 深夜：フォローの人と自分の、その日の 0 時からの投稿（深夜のあいだだけ）
+    if (feed === MIDNIGHT_FEED)
+      return midnightSince
+        ? { filter: { kinds: [NDKKind.Text], authors: followAuthors, since: midnightSince }, key: `midnight:${midnightSince}`, revision: hashList(followAuthors) }
+        : { filter: null, key: "midnight:closed" };
     if (highlightsList) return { filter: null, key: "highlights" };
     // おすすめのフィード（DVM）は自分の一覧（DvmFeedView）が読む
     if (feed.startsWith("dvm:")) return { filter: null, key: feed };
@@ -344,7 +357,7 @@ export default function FeedScreen() {
           revision: hashList(followAuthors),
         }
       : { filter: null, key: "waiting" };
-  }, [feed, highlightsList, articlesList, plazaJapanese, feedLang, appRelays, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
+  }, [midnightSince, feed, highlightsList, articlesList, plazaJapanese, feedLang, appRelays, list, follows.size, waited, followAuthors, devMode, globalRelay, trending.ids, followedTags, joinedCommunities, me]);
 
   const notes = useNoteFeed(spec.filter, spec.key, "relays" in spec ? spec.relays : undefined, {
     revision: "revision" in spec ? spec.revision : undefined,
@@ -364,6 +377,7 @@ export default function FeedScreen() {
 
   // タブの並びは、中身が変わったときだけ作り直す（一覧の新着が届くたびに、上のタブまで描き直さないように）
   const hasTags = followedTags.length > 0;
+  const midnightOn = midnight.on;
   const hasCommunities = joinedCommunities.length > 0;
   const tagFeedsKey = homeFeeds.filter(isTagFeed).join("|");
   const allChips = useMemo<{ id: FeedId; label: string }[]>(
@@ -376,16 +390,21 @@ export default function FeedScreen() {
         ...tagChips(tagFeedsKey ? tagFeedsKey.split("|") : []),
         ...lists.map((l) => ({ id: l.id, label: l.label })),
         ...dvmChips,
+        ...(midnightOn ? [{ id: MIDNIGHT_FEED, label: "深夜" }] : []), // i18n-ignore（feedLabel で訳す）
       ].map((c) => ({ id: c.id as FeedId, label: feedLabel(c) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 言葉が変わったら名前も変わる
-    [hasTags, hasCommunities, tagFeedsKey, lists, dvmChips, lang],
+    [hasTags, hasCommunities, tagFeedsKey, lists, dvmChips, lang, midnightOn],
   );
   const chipsKey = allChips.map((c) => `${c.id}=${c.label}`).join("|");
   // 並びを変える画面に、いま出せるフィードを知らせる
   useEffect(() => {
     useAvailableFeeds.setState({ chips: chipsKey.split("|").map((x) => ({ id: x.split("=")[0], label: x.slice(x.indexOf("=") + 1) })) });
   }, [chipsKey]);
-  const chips = useMemo(() => arrangeChips(allChips, homeFeeds), [allChips, homeFeeds]);
+  // 深夜のフィードは、オンのあいだ並びのいちばん後ろに出す（自分で並べたときはその位置）
+  const chips = useMemo(
+    () => arrangeChips(allChips, midnightOn && !homeFeeds.includes(MIDNIGHT_FEED) ? [...homeFeeds, MIDNIGHT_FEED] : homeFeeds),
+    [allChips, homeFeeds, midnightOn],
+  );
   const feedIndex = chips.findIndex((c) => c.id === feed);
   const prevFeed = feedIndex > 0 ? (chips[feedIndex - 1].id as FeedId) : undefined;
   const nextFeed = feedIndex >= 0 && feedIndex < chips.length - 1 ? (chips[feedIndex + 1].id as FeedId) : undefined;
@@ -438,6 +457,8 @@ export default function FeedScreen() {
       feed === "follow" ? (
         <View>
           <SignerBanner />
+          {/* 遊び機能（初期オン）：1 年前・2 年前…の今日の自分の投稿 */}
+          <OnThisDayCard />
           <Campfires fires={fires} />
         </View>
       ) : undefined,
@@ -503,6 +524,8 @@ export default function FeedScreen() {
           emptyAction={plazaJapanese ? undefined : { label: t("人を探す"), icon: "search", onPress: () => router.push("/search") }}
           emptySecondary={plazaJapanese ? undefined : { label: t("日本語の広場を見る"), icon: "globe", onPress: () => usePrefs.getState().setPlazaSource("japanese") }}
         />
+      ) : feed === MIDNIGHT_FEED && !midnight.open ? (
+        <MidnightClosed opensIn={midnight.opensIn} off={!midnight.on} />
       ) : feed === "highlights" ? (
         <HighlightsList feed={highlights} />
       ) : feed === "popular" ? (
@@ -512,6 +535,8 @@ export default function FeedScreen() {
       ) : feed === "photos" ? (
         <PhotoGrid feed={notes} />
       ) : (
+        // 表示モード（遊び機能でオンにしたものがあれば、ここで見た目を選べる。なければタイムラインをそのまま描く）
+        <ModeHost feed={notes} feedId={feed}>
         <NoteList
           feed={notes}
           onScrolled={onScrolled}
@@ -533,11 +558,14 @@ export default function FeedScreen() {
                     ? t("この言葉の投稿が見つかりませんでした")
                     : feed === "newcomers"
                       ? t("はじめましての投稿が見つかりませんでした")
-                      : t("投稿がありません")
+                      : feed === MIDNIGHT_FEED
+                        ? t("今夜はまだだれも投稿していません")
+                        : t("投稿がありません")
           }
           emptyAction={emptyAction}
           emptySecondary={emptySecondary}
         />
+        </ModeHost>
       )}
       </FeedSwipe>
       {/* 広場では出さない（右下の「話す」・返信の欄と重なる。広場は「広場で話す」から投稿する） */}

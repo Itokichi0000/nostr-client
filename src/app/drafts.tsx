@@ -1,7 +1,7 @@
 // 下書きの一覧。押すと投稿画面で続きを書ける
 import { router } from "expo-router";
 import { useMemo } from "react";
-import { ScrollView, Pressable, View } from "react-native";
+import { type GestureResponderEvent, ScrollView, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
 import { EmptyState } from "@/components/Placeholders";
@@ -21,6 +21,15 @@ import { toast } from "@/components/overlay/Toast";
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
 import { t } from "@/i18n";
+// 投稿ルーレット（遊び機能 draftRoulette）：下書きからくじで 1 つ選んで、投稿画面を開く（送るのは本人）
+import { Button } from "@/components/Button";
+import { usePlay } from "@/lib/play/flags";
+import { spinIndex } from "@/lib/play/roulette";
+// 下書き供養（遊び機能 draftFuneral）：確かめてから、炎の演出で消す（消したあとも「元に戻す」が使える）
+import { playFx } from "@/components/fx/fxBus";
+
+/** 前に当たった下書き（続けて同じものを選ばない） */
+let lastSpun = "";
 
 /** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
 function removeWithUndo(d: Draft) {
@@ -28,6 +37,23 @@ function removeWithUndo(d: Draft) {
   feedback.pop(false);
   toast(t("下書きを消しました"), "ok", { action: { label: t("元に戻す"), onPress: () => putDraft(d) }, ms: 6000 });
 }
+
+function mourn(d: Draft, at?: { x: number; y: number }) {
+  Alert.alert(t("この下書きを供養しますか？"), t("炎で燃やして消します"), [
+    { text: t("やめる"), style: "cancel" },
+    {
+      text: t("供養する"),
+      style: "destructive",
+      onPress: () => {
+        removeDraft(d.id, d.owner);
+        playFx({ kind: "fire", at, sound: "crackle", feel: "thud" });
+        toast(t("下書きを供養しました。安らかに"), "ok", { action: { label: t("元に戻す"), onPress: () => putDraft(d) }, ms: 6000, icon: "flame" });
+      },
+    },
+  ]);
+}
+
+const pointOf = (e: GestureResponderEvent) => ({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
 
 function open(d: Draft) {
   const params: Record<string, string> = { draft: d.id };
@@ -46,6 +72,16 @@ export default function DraftsScreen() {
   // ほかの端末とそろえる（設定 → 投稿 でオンのとき）：開いたときに、ほかの端末の下書きを読む（NIP-37）
   const pull = useDraftPull();
   const { colors } = useTheme();
+  const roulette = usePlay("draftRoulette");
+  const funeral = usePlay("draftFuneral");
+  const spin = () => {
+    const d = drafts[spinIndex(drafts.length, Math.random, drafts.findIndex((x) => x.id === lastSpun))];
+    if (!d) return;
+    lastSpun = d.id;
+    feedback.pop(true);
+    toast(t("ルーレットで選びました。送るかどうかは、読んでから決めてください"));
+    open(d);
+  };
   return (
     <ScreenFrame>
       <Window title={t("下書き")} onClose={goBack}>
@@ -55,6 +91,7 @@ export default function DraftsScreen() {
               {pull.loading ? t("ほかの端末の下書きを読んでいます…") : t("ほかの端末の下書きを {n} 件足しました", { n: pull.added })}
             </Txt>
           ) : null}
+          {roulette && drafts.length >= 2 ? <Button label={t("ルーレットで選ぶ")} icon="target" variant="accent" accessibilityHint={t("下書きからくじで 1 つ選んで、投稿画面を開きます（送りません）")} onPress={spin} /> : null}
           {drafts.length === 0 ? (
             <EmptyState title={t("下書きはありません")} body={t("投稿画面を閉じると、書きかけの文はここに残ります")} />
           ) : (
@@ -84,6 +121,17 @@ export default function DraftsScreen() {
                     {d.text}
                   </Txt>
                 </View>
+                {funeral ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("この下書きを供養する")}
+                    hitSlop={8}
+                    onPress={(e) => mourn(d, pointOf(e))}
+                    className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip"
+                  >
+                    <Icon name="flame" size={14} tone="hot" />
+                  </Pressable>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t("この下書きを消す")}

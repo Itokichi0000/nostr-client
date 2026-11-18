@@ -10,7 +10,7 @@ import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { useActiveRelayCount } from "@/hooks/useRelayCount";
-import { useBlockTip } from "@/lib/blocks";
+import { useChain } from "@/lib/chain";
 import { useMinuteNow } from "@/lib/clock";
 import { displayName, formatNumber, snippet } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
@@ -24,6 +24,7 @@ import { useHomeDigest } from "./home/homeDigest";
 import { Icon, type IconName } from "./icons/Icon";
 import { FollowButton, PersonRow } from "./PersonRow";
 import { openRelayStatus } from "./relayStatus";
+import { HalvingCard } from "./scene/Halving";
 import { Txt } from "./Txt";
 import { t } from "@/i18n";
 
@@ -223,7 +224,7 @@ function Footer() {
   const relays = useActiveRelayCount();
   const lit = relays.lit;
   const total = Math.max(relays.total, 1);
-  const block = useBlockTip((s) => s.height);
+  const block = useChain((s) => s.height);
   return (
     <View className="gap-[6px] px-[6px]">
       <Pressable accessibilityRole="button" accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })} onPress={openRelayStatus} className="flex-row items-center gap-[6px]">
@@ -247,6 +248,7 @@ export function RightRail({ width = 320 }: { width?: number }) {
       <Trending />
       <Tags />
       <Suggestions />
+      <HalvingCard />
       <Footer />
     </ScrollView>
   );

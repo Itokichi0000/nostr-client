@@ -12,6 +12,8 @@ import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-nativ
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { DesktopIntegration } from "@/components/DesktopIntegration";
+import { FxLayer } from "@/components/fx/FxLayer";
+import { BootSound } from "@/components/scene2/BootSound";
 import { ActionSheetHost } from "@/components/overlay/ActionSheet";
 import { ToastHost } from "@/components/overlay/Toast";
 import { UnlockPrompt } from "@/components/overlay/UnlockPrompt";
@@ -142,6 +144,9 @@ function Shell() {
             <Stack.Screen name="inspect/[id]" />
             {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
             <Stack.Screen name="stream/[naddr]" />
+            {/* 落書き：描く過程の再生（components/draw） */}
+            {/* ショート動画（遊び機能）：黒い地の全画面 */}
+            <Stack.Screen name="shorts" options={{ contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen
               name="zap"
               options={{ presentation: "formSheet", sheetAllowedDetents: [0.75], sheetCornerRadius: 22 }}
@@ -154,6 +159,10 @@ function Shell() {
           <Stack.Screen name="legal" />
         </Stack>
       </WideFrame>
+      {/* 演出レイヤー（煙・火・紙吹雪・絵文字の雨・コイン）。呼び出し口は components/fx/fxBus.ts の playFx */}
+      <FxLayer />
+      {/* 遊び機能（初期オフ）：アプリを開いたときの起動音 */}
+      <BootSound />
       <ToastHost />
       <ActionSheetHost />
       <UnlockPrompt />

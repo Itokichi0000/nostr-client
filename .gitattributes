@@ -1,0 +1,12 @@
+# 遊び機能を何人もで同時に足すときに、同じ場所への追記どうしがぶつからないように（両方を残す）。
+# どれも「1 行に 1 つ足していく」一覧のファイル。足すのは決まった場所の 1 行だけにする（途中を書き換えない）
+src/lib/play/features.ts merge=union
+src/lib/play/screens.ts merge=union
+src/components/compose/play/index.ts merge=union
+src/components/note/play/index.ts merge=union
+src/components/profile/play/index.ts merge=union
+src/components/settings/play/index.ts merge=union
+src/components/modes/index.ts merge=union
+src/i18n/en/index.ts merge=union
+src/nostr/customEvents.ts merge=union
+docs/custom-events.md merge=union

@@ -19,6 +19,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
+// 絵文字図鑑（遊び機能 emojiDex）：確かめた投稿のカスタム絵文字を集める
+import { noticeEmojis } from "@/lib/play/emojiDexStore";
 
 /** 一度確かめに回したもの（一覧が描き直されるたびに、同じ投稿を何度も回さない）。投稿が要らなくなれば一緒に消える */
 const asked = new WeakSet<NDKEvent>();
@@ -57,6 +59,7 @@ export function verifyShown(events: Iterable<NDKEvent | null | undefined>): void
       (ok) => {
         if (ok) {
           e.signatureVerified = true;
+          noticeEmojis(e.tags);
           // 確かめずに受け取った購読（dontSaveToCache）の分も、確かめたので端末のキャッシュに入れる。
           // リレーから届いたものだけ（キャッシュから読んだもの・ほかの購読がもう入れたものは、キャッシュの側が重ねない）
           if (e.relay) {

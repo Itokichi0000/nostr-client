@@ -23,7 +23,8 @@ import { usePreloadProfiles } from "@/nostr/directory";
 import { closePersonNote, MAX_NOTE, openPersonNote, savePersonNote, usePersonNote, usePersonNotes } from "@/lib/personNotes";
 import { useLikedNoteIds } from "@/nostr/likes";
 import { useStoryRings } from "@/nostr/stories";
-import { fetchStatus, useStatus } from "@/nostr/status";
+import { fetchStatus, useMusic, useStatus } from "@/nostr/status";
+import { usePlay } from "@/lib/play/flags";
 import { useFetchEvent } from "@/nostr/eventCache";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
@@ -49,6 +50,7 @@ import { NoteContent, QuoteCard } from "./note/NoteContent";
 import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
+import { ProfilePlayCards } from "./profile/play/host";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
@@ -62,6 +64,7 @@ import { useFollowerCount } from "@/nostr/relayCount";
 // 細かい動き：タブをもう一度押したら「画像」の一覧も先頭へ
 import { useListScrollTop } from "@/hooks/useListScrollTop";
 import { isEnglish, t } from "@/i18n";
+import { isPictureKind, isStoryEvent, PICTURE_KIND, pictureImages } from "@/nostr/mediaPosts";
 
 export { ProfileSky } from "./profile/ProfileSky";
 
@@ -193,8 +196,10 @@ const TABS: { id: Tab; label: string; en: string; icon: IconName }[] = [
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 /** 「投稿」タブ：返信を除く（リポストは出す） */
 const notReply = (e: NDKEvent) => isRepost(e) || !getReplyTag(e);
+/** 投稿のタブ：返信でないもの。Kemuri（24 時間で消える写真）は並べない */
+const notReplyNorStory = (e: NDKEvent) => notReply(e) && !(isPictureKind(e.kind) && isStoryEvent(e));
 /** 「返信」タブ：返信だけ */
-const onlyReply = (e: NDKEvent) => !isRepost(e) && !!getReplyTag(e);
+const onlyReply = (e: NDKEvent) => !isRepost(e) && !!getReplyTag(e) && !isPictureKind(e.kind);
 
 /** 自分だけのメモ（Mastodon の個人用メモ）。あるときだけ出し、押すと書き直す。書く欄は「⋯」→「メモを書く」でも開く */
 function PersonNoteCard({ pubkey }: { pubkey: string }) {
@@ -375,6 +380,9 @@ function ProfileHeader({
 
   // 空の合図（NIP-38）。フォローしていない人は、開いたときに取りに行く
   const status = useStatus(pubkey);
+  const musicOn = usePlay("musicStatus");
+  const playing = useMusic(pubkey);
+  const music = musicOn ? playing : null;
   useEffect(() => fetchStatus(pubkey), [pubkey]);
 
   const copyNpub = () => Clipboard.setStringAsync(npub).then(() => toast(t("npub をコピーしました")));
@@ -453,6 +461,25 @@ function ProfileHeader({
           </View>
         ) : null}
 
+        {/* 聴いている曲（NIP-38 の music。遊び機能がオンのとき）。リンクがあれば、押すと開く */}
+        {music ? (
+          <Pressable
+            accessibilityRole={music.url ? "link" : "text"}
+            accessibilityLabel={t("聴いている曲：{title}", { title: music.text })}
+            disabled={!music.url}
+            onPress={music.url ? () => openUrl(music.url!) : undefined}
+            className={`mt-[8px] max-w-full flex-row items-center gap-[6px] rounded-full bg-chip px-[12px] py-[6px] ${center ? "" : "self-start"}`}
+          >
+            <Txt className="text-[13px]" maxFontSizeMultiplier={1.2}>
+              🎧
+            </Txt>
+            <Txt tone="sub" className="shrink text-[12.5px] font-bold" numberOfLines={1}>
+              {music.text}
+            </Txt>
+            {music.url ? <Icon name="external" size={12} tone="sub" /> : null}
+          </Pressable>
+        ) : null}
+
         {about ? (
           <View className="mt-[12px] w-full">
             <NoteContent event={aboutEvent} collapse />
@@ -523,6 +550,8 @@ function ProfileHeader({
             <RadioTaiso pubkey={pubkey} />
             <NoroshiRecord pubkey={pubkey} />
             <PinnedNotes pubkey={pubkey} />
+            {/* 遊び機能のカード（オンにしたものだけ。components/profile/play） */}
+            <ProfilePlayCards pubkey={pubkey} isMe={isMe} />
           </View>
         </View>
 
@@ -600,12 +629,16 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
   const listRef = useListScrollTop<FlashListRef<MediaItem>>();
   // 写真のある投稿だけを、確かめてから並べる（行を通らずに出すので。前に確かめていないものは出さない）
   // 本文の解析は投稿の id ごとに覚えたものを使う（lib/parseCache.ts。新しい投稿が届くたびに全部を解析し直さない）
-  const withImages = useMemo(() => feed.events.filter((e) => e.kind === NDKKind.Text && parsedImages(e).length > 0), [feed.events]);
+  // 写真の投稿（NIP-68 の kind 20）も並べる（Kemuri＝24 時間で消える写真は並べない）
+  const withImages = useMemo(
+    () => feed.events.filter((e) => (e.kind === NDKKind.Text && parsedImages(e).length > 0) || (isPictureKind(e.kind) && !isStoryEvent(e) && pictureImages(e).length > 0)),
+    [feed.events],
+  );
   const shown = useVerifiedOnly(withImages);
   const items = useMemo(() => {
     const out: MediaItem[] = [];
     for (const e of shown) {
-      for (const img of parsedImages(e)) out.push({ url: img.url, meta: img.meta, noteId: e.id });
+      for (const img of isPictureKind(e.kind) ? pictureImages(e) : parsedImages(e)) out.push({ url: img.url, meta: img.meta, noteId: e.id });
     }
     return out;
   }, [shown]);
@@ -682,7 +715,8 @@ export function ProfileView({
   heading?: ReactNode;
 }) {
   // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
-  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });
+  // 写真の投稿（NIP-68 の kind 20）も読む（「画像」のタブと、投稿の一覧に並べる。Kemuri は notStory で除く）
+  const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost, PICTURE_KIND], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });
   const [tab, setTab] = useState<Tab>("notes");
   // 開いたときの動き（名刺・アイコン・数のタイル）は 1 回だけ。タブを替えたら（画像・Zap のタブで見出しを描き直しても）もう動かさない。
   // 別の人に替わったら（マイページでアカウントを切り替えた）また 1 回
@@ -734,7 +768,7 @@ export function ProfileView({
     <NoteList
       feed={feed}
       header={header}
-      only={tab === "notes" ? notReply : onlyReply}
+      only={tab === "notes" ? notReplyNorStory : onlyReply}
       emptyText={tab === "notes" ? t("投稿はまだありません") : t("返信はまだありません")}
       ignoreMute={reveal}
       showRepostsOf={pubkey}

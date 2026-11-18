@@ -178,7 +178,8 @@ export default function StreamScreen() {
     try {
       const ev = await sendLiveChat(live, body);
       chat.add(ev);
-      setText("");
+      // 送っているあいだに打ち足した文は消さない
+      setText((v) => (v.trim() === body ? "" : v));
       feedback.sent();
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
     } catch (e) {

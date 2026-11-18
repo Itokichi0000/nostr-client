@@ -7,6 +7,7 @@ import { cleanBlurhash, type Block, type ImageMeta } from "@/lib/content";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import type { UploadedMedia } from "@/lib/upload";
 import { t } from "@/i18n";
+import { CUSTOM_TAGS } from "./customEvents";
 
 /** 写真の投稿（NIP-68） */
 export const PICTURE_KIND = 20;
@@ -22,7 +23,8 @@ export const MEDIA_KINDS = [PICTURE_KIND, ...VIDEO_KINDS];
 const ADDRESSABLE = new Set([ADDR_VIDEO_KIND, ADDR_SHORT_VIDEO_KIND]);
 const SHORT = new Set([SHORT_VIDEO_KIND, ADDR_SHORT_VIDEO_KIND]);
 /** Noroshi の Kemuri（ストーリー）の印（stories.ts の STORY_TAG と同じ値。読み込みの順番で循環しないよう、ここにも書く） */
-const STORY_TAG = "noroshi-story";
+const STORY_TAG = CUSTOM_TAGS.story;
+const HIGHLIGHT_TAG = CUSTOM_TAGS.storyHighlight;
 
 export const isVideoKind = (kind: number | undefined) => kind !== undefined && VIDEO_KINDS.includes(kind);
 export const isPictureKind = (kind: number | undefined) => kind === PICTURE_KIND;
@@ -79,8 +81,11 @@ export function pictureImages(e: { kind?: number; tags: string[][] }): PictureIm
   return out;
 }
 
-/** Noroshi の Kemuri（ストーリー）か。タイムラインには出さない */
-export const isStoryEvent = (e: Pick<NDKEvent, "tags">) => e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG);
+/**
+ * Noroshi の Kemuri（ストーリー）か。タイムラインには出さない。
+ * Kemuri のハイライト（遊び機能 storyHighlights。期限なしで上げ直した写真）も同じく出さない（プロフィールのハイライトのカードだけに出す）
+ */
+export const isStoryEvent = (e: Pick<NDKEvent, "tags">) => e.tags.some((t) => (t[0] === "t" && t[1] === STORY_TAG) || t[0] === HIGHLIGHT_TAG);
 
 /**
  * 写真の投稿（kind 20）のタグ。写真ごとの imeta は送る側（imetaTag）で足し、ここでは探すための m・x と、

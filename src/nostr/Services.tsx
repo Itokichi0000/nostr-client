@@ -26,6 +26,7 @@ import { setMuteList, sweepExpiredMutes } from "./mute";
 import { loadBorrowedMutes } from "./borrowedMutes";
 import { fortressLeft, setShieldSelf, stopFortress, useShieldPrefs, watchReports } from "./shield";
 import { sweepReminders } from "./reminders";
+import { loadLocalStats } from "@/lib/localStats";
 import { sweepExpiredConvMutes } from "./dm/convPrefs";
 import { listenForTaps, registerPush } from "./push";
 import { markResumed, onReconnect } from "./reconnect";
@@ -40,6 +41,11 @@ import { onSignerAuthUrl } from "./nip46";
 import { startMuteSync } from "./muteSync";
 import { signerReadyForPrivateTags } from "./privateTags";
 import { startPeopleLists, stopPeopleLists } from "./peopleLists";
+import { startBookmarkFolders, stopBookmarkFolders } from "./bookmarkFolders";
+import { syncDailyFireNotice } from "@/lib/play/dailyFire";
+import { syncBigBangNotices } from "@/components/live/bigBangNotice";
+import { usePlay } from "@/lib/play/flags";
+import { startCollectWatch } from "@/components/collect/collectWatch";
 // Amethyst・細かい動き（書く）：投稿のメニューからフォローするとき、いまのフォローとフォロー一覧を読めるように
 import { setMyFollows } from "./myFollows";
 import { t } from "@/i18n";
@@ -131,6 +137,8 @@ export function Services() {
     const t = setInterval(sweep, 60_000);
     return () => clearInterval(t);
   }, []);
+  // 端末内の統計（lib/localStats.ts）：記録を始める時刻を、ログインしたときに決めておく（あとで届く通知を「始めたあと」のものとして数える）
+  useEffect(() => loadLocalStats(me), [me]);
   // 通知を読み込み直したら（アカウントの切り替えなど）、知らせたリマインダーをすぐ戻す
   const alertsOwner = useAlertsStore((s) => s.owner);
   useEffect(() => {
@@ -202,6 +210,30 @@ export function Services() {
     startPeopleLists(me);
     return () => stopPeopleLists();
   }, [me]);
+
+  // ブックマークのフォルダ（NIP-51 kind 30003。遊び機能がオンのときだけ聞く）
+  const foldersOn = usePlay("bookmarkFolders");
+  useEffect(() => {
+    if (!me || !foldersOn) return;
+    startBookmarkFolders(me);
+    return () => stopBookmarkFolders();
+  }, [me, foldersOn]);
+
+  // 実績バッジ・gm ストリークの節目（遊び機能 achievements・gmStreak。端末内の統計を見て祝う。components/collect/collectWatch.ts）
+  const achOn = usePlay("achievements");
+  const gmOn = usePlay("gmStreak");
+  const collectOn = achOn || gmOn;
+  useEffect(() => (me && collectOn ? startCollectWatch(me) : undefined), [me, collectOn]);
+  // 今日の焚き火の夜の知らせ（遊び機能 dailyFire。iPhone・Android。許可はここでは聞かず、許されているときだけ次の分を頼む）
+  const dailyFireOn = usePlay("dailyFire");
+  useEffect(() => {
+    if (me) void syncDailyFireNotice(false);
+  }, [me, dailyFireOn]);
+  // 一斉投稿モード（遊び機能 bigBang）：これからの時刻に端末の通知を頼む（iPhone・Android）。オフにしたら取り消す
+  const bigBangOn = usePlay("bigBang");
+  useEffect(() => {
+    void syncBigBangNotices(bigBangOn);
+  }, [bigBangOn]);
 
   // けむり（ストーリー）：親しい友達の一覧と、届いている親しい友達だけのけむり
   useEffect(() => {

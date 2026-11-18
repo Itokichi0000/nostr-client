@@ -1,8 +1,8 @@
 // ブックマーク（NIP-51 kind 10003）した投稿。パソコンは左のメニュー、スマホはメニューから開く。
 // いいねした投稿は、プロフィールの「いいね」タブ（ほかの人のものも見られる）
 import { router } from "expo-router";
-import { useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
 import { NoteList } from "@/components/NoteList";
@@ -11,7 +11,12 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { hashList } from "@/lib/format";
+import { Alert } from "@/lib/alert";
+import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { usePlay } from "@/lib/play/flags";
+import { toast } from "@/components/overlay/Toast";
+import { deleteBookmarkFolder, useBookmarkFolders, type BookmarkFolder } from "@/nostr/bookmarkFolders";
 import { useBookmarkIds, useListPrefs, usePrivateBookmarks } from "@/nostr/lists";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { t } from "@/i18n";
@@ -40,8 +45,69 @@ function PrivateNote() {
   );
 }
 
+/** フォルダの札の並び（遊び機能）。「すべて」と、自分のフォルダ。選んだフォルダは消せる */
+function FolderTabs({ folders, current, onSelect }: { folders: BookmarkFolder[]; current: string | null; onSelect: (d: string | null) => void }) {
+  const chip = (key: string, label: string, count: number, selected: boolean, onPress: () => void) => (
+    <Pressable
+      key={key}
+      accessibilityRole="tab"
+      accessibilityLabel={t("{name}（{n} 件）", { name: label, n: count })}
+      accessibilityState={{ selected }}
+      aria-selected={selected}
+      onPress={() => {
+        feedback.tap();
+        onPress();
+      }}
+      className={`h-[32px] flex-row items-center gap-[5px] rounded-full px-[12px] ${selected ? "bg-accent" : "bg-chip"}`}
+    >
+      <Txt round tone={selected ? "panel" : "fg"} className="text-[13px]" numberOfLines={1}>
+        {label}
+      </Txt>
+      <Txt tone={selected ? "panel" : "sub"} className="text-[11.5px]" maxFontSizeMultiplier={1.2}>
+        {count}
+      </Txt>
+    </Pressable>
+  );
+  const selected = folders.find((f) => f.d === current);
+  const remove = () => {
+    if (!selected) return;
+    Alert.alert(t("「{name}」を消しますか？", { name: selected.title }), t("削除の依頼を送ります。リレーによっては残ることがあります。中の投稿そのものは消えません。"), [
+      { text: t("やめる"), style: "cancel" },
+      {
+        text: t("消す"),
+        style: "destructive",
+        onPress: () => {
+          onSelect(null);
+          deleteBookmarkFolder(selected.d)
+            .then(() => toast(t("フォルダを消しました")))
+            .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"));
+        },
+      },
+    ]);
+  };
+  return (
+    <View className="flex-row items-center border-b border-line">
+      <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 1, flexShrink: 1 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }} accessibilityRole="tablist" accessibilityLabel={t("ブックマークのフォルダ")}>
+        {chip("all", t("すべて"), folders.reduce((n, f) => n + f.ids.length, 0), current === null, () => onSelect(null))}
+        {folders.map((f) => chip(f.d, f.title, f.ids.length, f.d === current, () => onSelect(f.d)))}
+      </ScrollView>
+      {selected ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={t("フォルダ「{name}」を消す", { name: selected.title })} hitSlop={8} onPress={remove} className="mr-[10px] h-[32px] w-[32px] items-center justify-center rounded-full bg-chip">
+          <Icon name="trash" size={15} tone="hot" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export default function BookmarksScreen() {
-  const bookmarks = useBookmarkIds();
+  const saved = useBookmarkIds();
+  // ブックマークのフォルダ（遊び機能がオンのとき）：「すべて」には、フォルダに入れた投稿も並べる
+  const foldersOn = usePlay("bookmarkFolders");
+  const { folders } = useBookmarkFolders();
+  const [folder, setFolder] = useState<string | null>(null);
+  const open = foldersOn ? folders.find((f) => f.d === folder) : undefined;
+  const bookmarks = useMemo(() => (open ? open.ids : foldersOn ? [...new Set([...saved, ...folders.flatMap((f) => f.ids)])] : saved), [open, foldersOn, saved, folders]);
   const sorted = useMemo(() => [...bookmarks].sort(), [bookmarks]);
   // 並べ直しや外したときは、一覧を残したまま取り直す
   const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, sorted.length > 0 ? "saved:bookmarks" : "saved:bookmarks:empty", undefined, {
@@ -56,7 +122,10 @@ export default function BookmarksScreen() {
       <Window title={t("ブックマーク")} onClose={goBack}>
         <View className="flex-1">
           <PrivateNote />
-          {bookmarks.length === 0 ? (
+          {foldersOn && folders.length > 0 ? <FolderTabs folders={folders} current={open ? open.d : null} onSelect={setFolder} /> : null}
+          {bookmarks.length === 0 && open ? (
+            <EmptyState title={t("このフォルダは空です")} body={t("投稿の「⋯」→「そのほか…」→「フォルダに入れる…」で入れられます")} />
+          ) : bookmarks.length === 0 ? (
             <EmptyState title={t("ブックマークはまだありません")} body={t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")} />
           ) : (
             <NoteList feed={feed} emptyText={t("投稿が見つかりません")} />

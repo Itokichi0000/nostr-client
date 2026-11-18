@@ -35,7 +35,18 @@ import { disconnectWallet, forgetLegacyWallet } from "./wallet";
 import { forgetFeedPositions } from "@/lib/feedPositions";
 import { forgetNoteMemory } from "@/lib/noteMemory";
 import { forgetPlazaRead } from "@/components/plaza/plazaRead";
+import { forgetLocalStats } from "@/lib/localStats";
+import { forgetMutuals } from "@/components/modes/modes2Feed";
 import { forgetDoodleDrafts } from "@/components/draw/doodleDraft";
+import { forgetChallenge21 } from "@/lib/play/challenge21Store";
+import { forgetJanken } from "@/lib/play/jankenStore";
+import { forgetPostPlayMemory } from "@/lib/play/postPlayMemory";
+import { forgetPixelDraft } from "@/components/draw/pixel/pixelDraft";
+import { forgetSignature } from "@/lib/signature";
+import { forgetCollect } from "@/lib/play/collectStore";
+import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
+import { forgetOnThisDay } from "@/components/scene2/onThisDay";
+import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -53,7 +64,22 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
   forgetPlazaRead(pubkey);
+  // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）
+  forgetLocalStats(pubkey);
+  // 表示モード（mixi）：調べたマイミク（相互フォロー）の一覧
+  forgetMutuals(pubkey);
   forgetDoodleDrafts(pubkey);
+  // 投稿の遊び：21 文字チャレンジの達成の数と、めくったスクラッチ・開けた手紙（lib/play/challenge21Store.ts・postPlayMemory.ts）
+  forgetChallenge21(pubkey);
+  forgetPostPlayMemory();
+  // じゃんけんで出した手と乱数（遊び機能 janken。lib/play/jankenStore.ts）
+  forgetJanken(pubkey);
+  // 描きかけのドット絵と、置いた署名の絵の URL（遊び機能 pixelArt・signature）
+  forgetPixelDraft(pubkey);
+  forgetSignature(pubkey);
+  // 集める・育てる：解いた実績・祝った gm ストリークの節目・あいさつした人（lib/play/collectStore.ts）
+  forgetCollect(pubkey);
+  forgetOnThisDay(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);
@@ -89,6 +115,10 @@ export async function forgetDeviceData(): Promise<void> {
   forgetHashtags();
   // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
   forgetNip05Results();
+  // 絵文字図鑑（端末ごと。見かけた絵文字から、見ていた投稿がわかる。lib/play/emojiDexStore.ts）
+  forgetEmojiDex();
+  // 今日の焚き火の夜の知らせ（lib/play/dailyFire.ts。次にこの端末を使う人に鳴らさない）
+  cancelDailyFireNotice();
   useDrafts.setState({ drafts: [] });
   try {
     kv.removeItem(DRAFTS_KEY);

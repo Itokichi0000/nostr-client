@@ -22,6 +22,7 @@ import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Diagnostics } from "@/components/settings/Diagnostics";
 import { CharacterSettings } from "@/components/settings/CharacterSettings";
+import { PlaySettings } from "@/components/settings/PlaySettings";
 import { PostingSettings } from "@/components/settings/PostingSettings";
 import { Block, ButtonRow, Card, ChoiceRow, Footnote, GroupTitle, IconTile, isRelayUrl, RelayRow, Row, RowLine, SwitchRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
@@ -38,6 +39,7 @@ import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
+import { usePlayFlags } from "@/lib/play/flags";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type HapticLevel, type NotifyType } from "@/lib/prefs";
 import { usePrivacyLock } from "@/lib/privacyLock";
 import { APP_TONES } from "@/lib/tone";
@@ -239,6 +241,7 @@ const SECTIONS: SectionDef[] = [
   { id: "display", title: tr("タイムラインと表示"), icon: "list", color: "#0a84ff", hint: tr("返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと"), group: "look" },
   { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
   { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "look" },
+  { id: "play", title: tr("遊び機能"), icon: "target", color: "#ff3d8b", hint: tr("演出・遊びの機能をひとつずつオン・オフ"), group: "look" },
   { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "look" },
   { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "notify" },
   { id: "alerts", title: tr("通知の出し方"), icon: "clock", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・切った会話"), group: "notify" },
@@ -291,6 +294,10 @@ function AlertsValue() {
   const to = usePrefs((s) => s.quietHours.to);
   return <ValueText text={on ? t("おやすみ {from}〜{to} 時", { from, to }) : null} />;
 }
+function PlayValue() {
+  const fxOff = usePlayFlags((s) => s.fxOff);
+  return <ValueText text={fxOff ? t("演出オフ") : null} />;
+}
 function KeywordValue() {
   const n = usePrefs((s) => s.alertWords.length);
   return <ValueText text={n > 0 ? t("{n} 個", { n }) : null} />;
@@ -337,6 +344,7 @@ const SECTION_VALUES: Record<string, () => ReactNode> = {
   alerts: AlertsValue,
   keyword: KeywordValue,
   mute: MuteValue,
+  play: PlayValue,
   character: CharacterValue,
   privacy: PrivacyValue,
   safety: SafetyValue,
@@ -820,6 +828,7 @@ export default function SettingsScreen() {
               </>
             ) : null}
 
+            {show("play") ? <PlaySettings /> : null}
             {show("character") ? <CharacterSettings /> : null}
             {show("posting") ? <PostingSettings /> : null}
 

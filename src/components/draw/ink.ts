@@ -11,6 +11,10 @@ export const PAPER = 1000;
 export const EXPORT_PX = 1080;
 /** 手描きスタンプの大きさ（px、正方形） */
 export const STAMP_PX = 256;
+/** 手描きアイコンの大きさ（px、正方形） */
+export const AVATAR_PX = 512;
+/** 署名の大きさ（長い辺の px）と紙（横長。投稿の最後に小さく付ける絵） */
+export const SIGN_PX = 600;
 /** 1 つの線の点の数の上限（長く描き続けても重くならないように） */
 export const MAX_POINTS = 4000;
 /** 線の数の上限 */
@@ -19,6 +23,7 @@ export const MAX_STROKES = 600;
 /** 紙の大きさ（紙の上の長さ。長い辺が PAPER） */
 export type Sheet = { w: number; h: number };
 export const SQUARE: Sheet = { w: PAPER, h: PAPER };
+export const SIGN_SHEET: Sheet = { w: PAPER, h: 400 };
 
 /** 幅と高さの比から、紙の大きさを決める（長い辺を PAPER に。細長すぎるものは 1:3 までにする） */
 export function sheetFor(width: number, height: number): Sheet {

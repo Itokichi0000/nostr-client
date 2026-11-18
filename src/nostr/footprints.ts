@@ -15,9 +15,10 @@ import { sendFootprint } from "./dm/store";
 import { isMuted, useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 import { t } from "@/i18n";
+import { CUSTOM_KINDS } from "./customEvents";
 
 /** 足あとの中身の kind（NIP にない。通知サーバーの server/src/format.js と同じ値） */
-export const FOOTPRINT_KIND = 2771;
+export const FOOTPRINT_KIND = CUSTOM_KINDS.footprint;
 /** 同じ人に、続けて足あとを残さない間 */
 const RESEND_SEC = 6 * 3600;
 /** 外の封筒が消えるまで */

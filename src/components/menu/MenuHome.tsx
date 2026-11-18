@@ -23,6 +23,7 @@ import { useNewFootprints } from "@/nostr/footprints";
 import { useSkin, useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { MENU_SECTIONS, type MenuItem, type MenuSection } from "./menuItems";
+import { usePlayCheck } from "@/lib/play/flags";
 
 /** 一覧の 1 行：まとまりの色のアイコン・名前・ひとことの説明・› */
 function Row({ item, section, locked, count, first }: { item: MenuItem; section: MenuSection; locked: boolean; count: number; first: boolean }) {
@@ -149,13 +150,18 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   useScrollTopSignal(() => scrollRef.current?.scrollTo({ y: 0, animated: true }));
   // さがす：名前・ひとこと・説明（いまの言葉）に、打った文字が入っているものだけ
   const q = query.trim().toLowerCase();
+  const playOn = usePlayCheck();
   const sections = useMemo(
     () =>
-      MENU_SECTIONS.map((sec) => ({
-        ...sec,
-        items: q ? sec.items.filter((it) => [it.label, it.short ?? "", it.tag, it.desc].some((w) => t(w).toLowerCase().includes(q) || w.toLowerCase().includes(q))) : sec.items,
-      })).filter((sec) => sec.items.length > 0),
-    [q],
+      MENU_SECTIONS.map((sec) => {
+        // 遊び機能の画面は、その機能がオンのときだけ出す
+        const items = sec.items.filter((it) => !it.play || playOn(it.play));
+        return {
+          ...sec,
+          items: q ? items.filter((it) => [it.label, it.short ?? "", it.tag, it.desc].some((w) => t(w).toLowerCase().includes(q) || w.toLowerCase().includes(q))) : items,
+        };
+      }).filter((sec) => sec.items.length > 0),
+    [q, playOn],
   );
   return (
     <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>

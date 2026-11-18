@@ -32,7 +32,10 @@ import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./R
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
-import { HotCount, useHot } from "./hot";
+import { HotCount, useHeat } from "./hot";
+import { ZapBubbles } from "./ZapBubbles";
+import { BURN_LABELS, type BurnLevel } from "@/lib/play/reactMath";
+import { withAlpha } from "@/theme/themes";
 import { openReplyMenu, explainReadonly, openNoteMenu, openReactionPicker, openRepostMenu, quickZap, runAction, toggleQuickReaction } from "./noteMenu";
 // ⚡ の長押し：金額の並びから選んですぐ送る（Amethyst・細かい動き（書く））
 import { openQuickZapMenu } from "./quickZapMenu";
@@ -45,6 +48,7 @@ import { TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
 import { HoverCardAnchor } from "../hover/HoverCard";
 import { isEnglish, t } from "@/i18n";
+import { usePlay } from "@/lib/play/flags";
 
 export { ReactionGlyph } from "./ReactionChips";
 
@@ -354,6 +358,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   const canSign = useCanSign();
   const me = useAccount((a) => a.pubkey);
   const look = usePostLook().reaction;
+  // 連打リアクション（遊び機能）がオンなら、noroshi-count の回数を札に「×N」で出す
+  const rapidOn = usePlay("rapidReact");
   const items = useMemo<ReactionItem[]>(
     () =>
       Object.entries(s.emojis)
@@ -366,9 +372,10 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
           // 自分のリアクションは、リレーが受け取ると id が付く（それまでは押した瞬間に足しただけ）
           // 他人が書いた中身を名前にしているので、Object の持ち物（constructor など）を読まない
           const url = Object.hasOwn(s.emojiUrls, label) ? s.emojiUrls[label] : undefined;
-          return { label, n, url, mine: isMine, pending: isMine && !s.mine[label].id, by: isMine && me ? [me, ...others] : others };
+          const rapid = rapidOn && s.rapid && Object.hasOwn(s.rapid, label) && s.rapid[label] > 1 ? s.rapid[label] : undefined;
+          return { label, n, url, mine: isMine, pending: isMine && !s.mine[label].id, by: isMine && me ? [me, ...others] : others, rapid };
         }),
-    [s.emojis, s.emojiBy, s.emojiUrls, s.mine, me, max],
+    [s.emojis, s.emojiBy, s.emojiUrls, s.mine, s.rapid, rapidOn, me, max],
   );
   // この投稿を出しはじめた時刻を覚える（札の出入り・数の入れ替わりを動かすのは、出てしばらくたってからの変化だけ。
   // まだ札のない投稿でも覚えておく：はじめて付けた札をぽんっと出し、届かなかったらふわっと消すため）
@@ -506,12 +513,16 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
 }
 
 
-/** のろし中の印（炎と、右上へ立ちのぼるけむり） */
-function Smoke() {
+/** 炎の段階ごとの、炎の大きさと色（燃える投稿。動かさない） */
+const FLAME_SIZE: Record<Exclude<BurnLevel, 0>, number> = { 1: 13, 2: 16, 3: 19, 4: 22 };
+const flameTone = (level: BurnLevel) => (level <= 1 ? "sub" : level === 2 ? "accent" : "hot") as "sub" | "accent" | "hot";
+
+/** のろし中の印（炎と、右上へ立ちのぼるけむり）。炎の段階（燃える投稿）で大きさと色が変わる */
+function Smoke({ level = 2 }: { level?: Exclude<BurnLevel, 0> }) {
   return (
     <View pointerEvents="none" className="h-[24px] w-[34px]">
       <View className="absolute bottom-[2px] left-[2px]">
-        <Icon name="flame" size={16} tone="accent" />
+        <Icon name="flame" size={FLAME_SIZE[level]} tone={flameTone(level)} />
       </View>
       <View className="absolute left-[15px] top-[9px] h-[7px] w-[7px] rounded-full bg-sub" style={{ opacity: 0.35 }} />
       <View className="absolute left-[20px] top-[3px] h-[9px] w-[9px] rounded-full bg-sub" style={{ opacity: 0.25 }} />
@@ -610,6 +621,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         <NoteExtras event={event} />
         <Reactions event={event} max={40} />
         <FocusMeta event={event} />
+        {/* Zap コメントの吹き出し（遊び機能。オフなら何も出さない） */}
+        <ZapBubbles event={event} />
         <FocusStats event={event} />
         {showStats ? (
           <View className="border-y border-line py-[4px]">
@@ -794,14 +807,16 @@ export const NoteRow = memo(
     const repost = isRepost(event);
     const profile = useProfileValue(event.pubkey);
     const { colors } = useTheme();
-    const hot = useHot(event);
+    // 炎の段階（0 は燃えていない。燃える投稿がオンなら 4 段階、オフなら前からの「のろし中」だけ）
+    const heat = useHeat(event);
     const layout = usePostLook().layout;
     // 枠（PostFrame）の中なら、押すとカードごと沈み、長押しのあいだはゆっくり沈み続ける
     const framePress = useFramePress();
     const radius = framePress?.round ? MOCHI_RADIUS - 2 : (framePress?.radius ?? 0);
     // 行そのものが押せる（スレッドを開く）ときは、スクリーンリーダーに「誰の・いつの投稿」かを伝える
     const pressable = !repost && !focus;
-    const showHot = hot && !repost && !focus;
+    const showHot = heat > 0 && !repost && !focus;
+    const heatColor = heat <= 1 ? colors.sub : heat === 2 ? colors.accent : colors.hot;
     // パソコンではマウスを乗せた行をうすく塗る
     const [hovered, setHovered] = useState(false);
     const hoverable = Platform.OS === "web" && !selected && !highlight && !focus;
@@ -847,8 +862,8 @@ export const NoteRow = memo(
           showHot
             ? {
                 // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
-                ...(framePress?.round || radius > 0 ? null : { borderLeftWidth: 3, borderLeftColor: colors.accent }),
-                experimental_backgroundImage: `linear-gradient(90deg, ${colors.soft}, transparent 65%)`,
+                ...(framePress?.round || radius > 0 ? null : { borderLeftWidth: heat + 1, borderLeftColor: heatColor }),
+                experimental_backgroundImage: `linear-gradient(90deg, ${heat <= 1 ? colors.chip : heat === 2 ? colors.soft : withAlpha(colors.hot, heat === 4 ? 0.2 : 0.12)}, transparent 65%)`,
               }
             : null,
           hoverable && hovered ? { backgroundColor: colors.chip } : null,
@@ -860,12 +875,12 @@ export const NoteRow = memo(
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: (layout === "pop" ? 48 : MOCHI_AVATAR) + 11 }}>
-            <View className="rounded-full bg-soft px-[9px] py-[2px]">
-              <Txt tone="accent" className="text-[11.5px] font-bold">
-                {t("のろし中")} · <HotCount id={event.id} /> {t("件の反応")}
+            <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
+              <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
+                {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])} · <HotCount id={event.id} /> {t("件の反応")}
               </Txt>
             </View>
-            <Smoke />
+            <Smoke level={heat as Exclude<BurnLevel, 0>} />
           </View>
         ) : null}
         {repost ? (

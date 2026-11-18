@@ -1,5 +1,6 @@
 // アプリの機能の一覧。スマホのメニュー（マイページのタブ）と、パソコンの左のメニュー（もっと見る）で同じものを使う
 import type { IconName } from "@/components/icons/Icon";
+import { PLAY_SCREENS } from "@/lib/play/screens";
 
 export type MenuItem = {
   path: string;
@@ -22,6 +23,8 @@ export type MenuItem = {
   phoneOnly?: boolean;
   /** 新しいものの数を出す（足あと） */
   badge?: "footprints";
+  /** 遊び機能の id（lib/play/features.ts）。その機能がオンのときだけ出す */
+  play?: string;
 };
 
 /** まとまり。pop はポップの着せ替えの淡い地の色（線のアイコンをのせる）、color は「いつもの」の濃い地の色（白いアイコンをのせる） */
@@ -78,7 +81,16 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/constellation", label: tr("星座"), tag: tr("仲よしの星空"), icon: "story", desc: tr("よく反応しあう人を、星空で見る"), color: "#5b5bd6" },
       // Amethyst・記事と予定：長い記事（NIP-23）を読む・書く
       { path: "/articles", label: tr("記事"), tag: tr("長い文を読む"), icon: "article", desc: tr("長い記事を読む・書く（下書きも）"), color: "#c2410c" },
+      // 遊び機能（初期オフ）：オンにした人のメニューにだけ出す
+      { path: "/shorts", label: tr("ショート動画"), short: tr("ショート"), shortEn: "Shorts", tag: tr("縦にはらって見る"), icon: "play", desc: tr("フォローの人の縦の短い動画を、続けて見る"), color: "#ef4444", play: "shorts" },
       { path: "/web", label: tr("Web（nsite）"), short: "Web", tag: tr("Nostr のサイト"), icon: "globe", desc: tr("Nostr に置かれたサイトを見る"), color: "#17a2b8" },
     ],
+  },
+  // 遊び機能の画面（lib/play/screens.ts）。オンにした機能の分だけ出る（1 つもオンでなければ、このまとまりごと出ない）
+  {
+    title: tr("遊び場"),
+    pop: "#d9f99d",
+    color: "#ff3d8b",
+    items: PLAY_SCREENS.map((it) => ({ color: "#ff3d8b", ...it })),
   },
 ];

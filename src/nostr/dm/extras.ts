@@ -7,6 +7,7 @@ import { nip19 } from "@nostr-dev-kit/ndk";
 import { cleanName, npubOf } from "@/lib/format";
 
 import type { DmMessage } from "./types";
+import { DM_TAGS } from "../customEvents";
 
 export type DmPoll = { question: string; options: string[]; multi: boolean };
 
@@ -31,18 +32,8 @@ export type DmExtras = {
   system?: "rename" | "create";
 };
 
-const TAG = {
-  poll: "noroshi-poll",
-  option: "noroshi-option",
-  vote: "noroshi-vote",
-  edit: "noroshi-edit",
-  unsend: "noroshi-unsend",
-  announce: "noroshi-announce",
-  icon: "noroshi-icon",
-  nick: "noroshi-nick",
-  leave: "noroshi-leave",
-  system: "noroshi-system",
-} as const;
+// タグの名前は nostr/customEvents.ts の 1 か所にある（仕様は docs/custom-events.md）
+const TAG = DM_TAGS;
 
 export const MAX_POLL_OPTIONS = 10;
 export const MAX_NICK = 32;

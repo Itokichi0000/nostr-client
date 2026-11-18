@@ -31,24 +31,25 @@ import { onReconnect } from "./reconnect";
 import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { t } from "@/i18n";
+import { CUSTOM_D, CUSTOM_KINDS, CUSTOM_TAGS } from "./customEvents";
 
 export const STORY_KIND = 20;
-export const STORY_TAG = "noroshi-story";
+export const STORY_TAG = CUSTOM_TAGS.story;
 export const STORY_SEC = 24 * 3600;
 export const CLOSE_FRIENDS_KIND = 30000;
-export const CLOSE_FRIENDS_D = "noroshi-close-friends";
+export const CLOSE_FRIENDS_D = CUSTOM_D.closeFriends;
 /** 親しい友達の上限（1 人ずつ封をするので、署名アプリに頼む数が増えすぎないように） */
 export const MAX_CLOSE_FRIENDS = 30;
 /** そのけむりだけ選んで見せる人の上限（親しい友達と同じ） */
 export const MAX_CHOSEN = 30;
 /** 「見ました」の中身の kind（NIP にない。通知サーバーの server/src/format.js と同じ値） */
-export const STORY_VIEW_KIND = 2772;
-const AUDIENCE_TAG = "noroshi-audience";
-const BG_TAG = "noroshi-bg";
-const SIZE_TAG = "noroshi-size";
+export const STORY_VIEW_KIND = CUSTOM_KINDS.storyView;
+const AUDIENCE_TAG = CUSTOM_TAGS.storyAudience;
+const BG_TAG = CUSTOM_TAGS.storyBg;
+const SIZE_TAG = CUSTOM_TAGS.storySize;
 /** ほかの人の Kemuri を自分の Kemuri に載せたもの：元の人（公開鍵）。文字だけの元は、その文も写す（元が消えても見えるように） */
-const FROM_TAG = "noroshi-from";
-const FROM_TEXT_TAG = "noroshi-from-text";
+const FROM_TAG = CUSTOM_TAGS.storyFrom;
+const FROM_TEXT_TAG = CUSTOM_TAGS.storyFromText;
 
 export type Story = {
   id: string;
@@ -168,7 +169,8 @@ const PICTURE_KIND = 20;
 
 /** 写真のありそうな投稿か（署名を確かめる前の、軽い見分け） */
 function maybePhotoPost(e: NDKEvent): boolean {
-  if (e.kind === PICTURE_KIND) return true;
+  // Kemuri のハイライト（期限なしで上げ直した写真。遊び機能 storyHighlights）は、Kemuri の列に戻さない
+  if (e.kind === PICTURE_KIND) return !e.tags.some((t) => t[0] === CUSTOM_TAGS.storyHighlight);
   return e.kind === NDKKind.Text && (MAYBE_IMAGE.test(e.content) || e.tags.some((t) => t[0] === "imeta"));
 }
 

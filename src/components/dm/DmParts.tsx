@@ -14,6 +14,7 @@ import { MOTION, Squish } from "@/components/motion";
 import { stampByShortcode } from "@/nostr/stamps";
 import { Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
+import { useAccount } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { useDmStore } from "@/nostr/dm/store";
 import type { DmMessage } from "@/nostr/dm/types";
@@ -36,7 +37,10 @@ export function useConversationName(conv: string): string {
   // 名前に使う人（最大 3 人）のプロフィールだけを見る（ほかの人のプロフィールが届くたびに描き直さない）
   const shown = members.slice(0, 3);
   const profiles = useUserProfilesStore(useShallow((s) => shown.map((p) => s.profiles.get(p))));
+  // 自分宛ての会話は「自分へのメモ」（自分の名前の会話が一覧にあると、何かわからない）
+  const me = useAccount((s) => s.pubkey);
   if (subject) return subject;
+  if (!isGroupKey(conv) && conv === me) return t("自分へのメモ");
   const names = shown.map((p, i) => displayName(profiles[i], p));
   if (!isGroupKey(conv)) return names[0] ?? displayName(undefined, conv);
   const sep = isEnglish() ? ", " : "、";
