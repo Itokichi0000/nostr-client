@@ -146,8 +146,6 @@ const en: Dict = {
   "いちばん投稿した月": "Busiest month",
   "よく投稿した曜日": "Busiest weekday",
   "いちばん長い連続": "Longest streak",
-  "もらった反応": "Reactions received",
-  "もらった Zap": "Zaps received",
   "{year} 年の Noroshi": (v) => `Noroshi ${v.year}`,
   "この年の投稿": "posts this year",
   "{year} 年の投稿は {n} 件": (v) => `${plural(v.n, "post", "posts")} in ${v.year}`,

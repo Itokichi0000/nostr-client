@@ -77,8 +77,6 @@ const playModes2: Dict = {
 
   // ── 早送り
   "きょうの 0:00 からいままでの {n} 件を、{s} 秒で流します": (v) => `Plays today's ${v.n} ${plural(v.n, "post", "posts")} since 0:00 in ${v.s} seconds`,
-  再生: "Play",
-  止める: "Pause",
   最初から: "Restart",
   速さ: "Speed",
   "速さ：{n} 倍": (v) => `Speed: ${v.n}×`,

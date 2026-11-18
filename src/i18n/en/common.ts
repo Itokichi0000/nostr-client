@@ -307,6 +307,13 @@ const common: Dict = {
   "feed|はじめまして": "Newcomers",
   "feed|記事": "Articles",
   "feed|ハイライト": "Highlights",
+  // 遊び機能のいくつかの画面で使う言葉
+  "緑": "Green",
+  "もらった反応": "Reactions received",
+  "もらった Zap": "Zaps received",
+  "ほか {n} 件": (v) => `${v.n} more`,
+  "再生": "Play",
+  "止める": "Stop",
 };
 
 export default common;

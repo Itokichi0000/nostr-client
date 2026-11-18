@@ -15,7 +15,6 @@ const group9: Dict = {
   "まだ読み込んでいない発言": "A message that hasn't loaded yet",
   "ミュートした人の発言": "A message from someone you muted",
   "ピン留め：{text}": (v) => `Pinned: ${v.text}`,
-  "ほか {n} 件": (v) => `${v.n} more`,
   "この部屋の絵文字": "This room's emoji",
   "この発言をピン留めしますか？": "Pin this message?",
   "ピン留めを外しますか？": "Unpin this message?",

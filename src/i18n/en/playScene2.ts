@@ -30,7 +30,6 @@ const playScene2: Dict = {
 
   // ── 去年の今日（components/scene2/OnThisDayCard.tsx・app/on-this-day.tsx）
   "{n} 年前の今日": (v) => `${plural(v.n, "year", "years")} ago today`,
-  "ほか {n} 件": (v) => `+${v.n} more`,
   "{title}の投稿を見る（{n} 件）": (v) => `See posts from ${v.title} (${v.n})`,
   "去年の今日を閉じる": "Close On this day",
   "{title}（{n} 年ぶん）": (v) => `${v.title} (${plural(v.n, "year", "years")})`,
@@ -48,9 +47,7 @@ const playScene2: Dict = {
   "ラジオモードはオフになっています": "Radio mode is turned off",
   "設定 →「遊び機能」でオンにすると、ここで聴けます（パソコン・ブラウザだけ）": "Turn it on in Settings → Play to listen here (computers and browsers only)",
   "ホームの「フォロー」に読み込んだ投稿を、新しい順に読み上げます。URL とリンクは読みません。": "Reads the posts loaded in Home's Following feed aloud, newest first. URLs and links are skipped.",
-  "止める": "Stop",
   "次": "Next",
-  "再生": "Play",
   "{n} / {total} を読んでいます": (v) => `Reading ${v.n} of ${v.total}`,
   "読める投稿がまだありません。ホームの「フォロー」を開くと、ここで聴けます": "Nothing to read yet. Open Home's Following feed and you can listen here",
   "{n} 件の投稿を読めます": (v) => `${plural(v.n, "post", "posts")} ready to read`,

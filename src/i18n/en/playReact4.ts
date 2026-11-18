@@ -65,9 +65,7 @@ const playReact4: Dict = {
   // ── 今日の焚き火
   "今日の焚き火はオフになっています": "Daily fire is turned off",
   "ログインすると、その日の焚き火が見られます": "Log in to see your daily fire",
-  "もらった反応": "Reactions received",
   "もらった返信": "Replies received",
-  "もらった Zap": "Zaps received",
   "送った Zap": "Zaps sent",
   "{n} 回 · {sats} sats": "{n} · {sats} sats",
   "前の日": "Previous",

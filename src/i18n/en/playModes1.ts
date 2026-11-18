@@ -41,7 +41,6 @@ const playModes1: Dict = {
   "{no}：{name}。押すと投稿へ": "{no}: {name}. Tap to open the post",
   "文字の色：": "Text color:",
   "文字の色：{name}": "Text color: {name}",
-  "緑": "Green",
   "琥珀": "Amber",
   "新しい書き込みから表示します。番号を押すと読めます": "Newest messages first. Tap a message to read it",
   "書き込みはありません": "No messages",

@@ -36,7 +36,6 @@ const playDraw2: Dict = {
   "橙": "Orange",
   "黄": "Yellow",
   "黄緑": "Lime",
-  "緑": "Green",
   "水色": "Light blue",
   "青": "Blue",
   "紫": "Purple",
