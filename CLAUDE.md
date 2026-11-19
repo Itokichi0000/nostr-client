@@ -547,7 +547,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じ不具合を作らないための決まり：
 
-- NDK の `relayAuthDefaultPolicy` は `dm/store.ts` の 1 か所だけ。認証するのは自分の DM 用リレーと、いま DM を送っている先のリレー（`sendingTo`）。NDK は認証を断ったリレーに二度と認証しないので、あとから認証すると決めたら `reauthIfDeclined` でつなぎ直す
+- NDK の `relayAuthDefaultPolicy` は `dm/relayAuth.ts` の 1 か所だけ（2026-11-19 に `dm/store.ts` から分けた）。認証するのは自分の DM 用リレーと、いま DM を送っている先のリレー（`sendingTo`）。NDK は認証を断ったリレーに二度と認証しないので、あとから認証すると決めたら `reauthIfDeclined` でつなぎ直す
 - 認証が要るリレーへの購読は、認証の前に送ると閉じられ、NDK は送り直さない。リレーの `authed` で作り直す（`subscribeInbox`）。NDK は認証の途中でも `authed` を出すので、2 回作り直しても困らない形にする
 - DM の吹き出しは `status`（sending / failed）を持つ。端末に保存するのは届いたものだけ。送れなかったものはダイアログで知らせず、吹き出しに残して送り直せるようにする
 - 開発リレーのときにつないでよいのは、開発リレーと同じパソコンのリレー（`ndk.ts` の `isDevMachineRelay`）。公開リレーにはつながない
@@ -684,7 +684,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 同じ不具合を作らないための決まり：
 
-- 認証（NIP-42）の判断は `dm/store.ts` の `relayAuthDefaultPolicy` だけ。断ったリレーは `declined` に覚え、あとで認証すると決めたら `reauthIfDeclined`（古い接続が閉じきってからつなぐ。すぐ `connect` すると、古い接続の「閉じた」が新しい接続を切れたことにする）
+- 認証（NIP-42）の判断は `dm/relayAuth.ts` の `relayAuthDefaultPolicy` だけ。断ったリレーは `declined` に覚え、あとで認証すると決めたら `reauthIfDeclined`（古い接続が閉じきってからつなぐ。すぐ `connect` すると、古い接続の「閉じた」が新しい接続を切れたことにする）
 - `holdRelay` は、NDK が一時的につないだリレーの「30 秒で外す」予約を取り消して持ち物にする。`releaseRelay` は `explicitRelayUrls` からも消す（残すと、外したリレーがずっとつながり、見張り番もつなぎ直し続ける）
 - 開いたままの購読（closeOnEose でないもの）が使っている一時的なリレーは、NDK に外させない（`ndk.ts` の `keepLiveTemporaryRelays`）
 - FlashList には必ず `maxItemsInRecyclePool={RECYCLE_POOL}`（`lib/recyclePool.ts`）を付ける。付けないと画面の外の行を上限なしに描き続ける
@@ -1163,7 +1163,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 並べ方は `NoteRow.tsx` の `ListBody`（`NameLine` の `look`・`LetterHead`）。スタンプは `note/ReactionChips.tsx`（`ReactionGlyph` もここ。NoteRow から再び export している）。リポストは `note/RepostHeads.tsx` と `NoteRow.tsx` の `RepostLayout`
 - 押した人の顔のために、`stats.ts` の `NoteStats.emojiBy`（中身ごとに、自分のほか先に届いた 4 人まで）を足した
 - 設定の画面（`/look`、`app/look.tsx`）：上に見本（`settings/LookPreview.tsx`。本物の部品で描く。見本の人の名前と反応の数は、開いているあいだだけ置き場に入れて閉じたら消す）、下に選び方（`settings/LookPickers.tsx`）
-- 設定は `settings.tsx` の `SECTIONS`。はじめは一覧（`SettingsMenu`）だけ、`/settings?section=<id>` でそのまとまりだけを開く
+- 設定は `components/settings/settingsSections.ts` の `SECTIONS`（中身は `components/settings/sections/`）。はじめは一覧（`SettingsMenu`）だけ、`/settings?section=<id>` でそのまとまりだけを開く
 
 同じことを起こさないための決まり：
 
@@ -1634,7 +1634,7 @@ DM が届かなかったわけ：新しく作ったアカウントは、出し�
 
 同じ不具合を作らないための決まり：
 
-- 自分の DM 用リレーを出した・変えたときは `dm/store.ts` の `rememberOwnInbox(自分, urls)` を呼ぶ（端末に覚え、`inboxCache` に入れ、読んでいれば読み直す）。作るとき（`newAccount.ts`）と設定（`settings.tsx`）で呼んでいる。自分の一覧の調べ直しは、なし・時間切れのどちらでも 8 秒・30 秒・2 分あとに
+- 自分の DM 用リレーを出した・変えたときは `dm/store.ts`（中身は `dm/receive.ts`）の `rememberOwnInbox(自分, urls)` を呼ぶ（端末に覚え、`inboxCache` に入れ、読んでいれば読み直す）。作るとき（`newAccount.ts`）と設定（`settings.tsx`）で呼んでいる。自分の一覧の調べ直しは、なし・時間切れのどちらでも 8 秒・30 秒・2 分あとに
 - 相手の DM 用リレーがわからず読み込みリレーで代わりにしたもの（source "fallback"）は、1 分より古ければ、送る前に 3 秒だけ調べ直す
 - DM の写真・動画は、選ぶ・貼り付ける・落とすと送る前の欄（`staged`、10 個まで）に置く。送るのは送信を押したとき（`send` が写真を先に、文をあとに。返信先は最初の 1 つだけ）。会話を替えたら空にする
 - `Window` の `lead` に部品を渡すと、真ん中の見出しの代わりに、戻るボタンの右へ左寄せで置く（DM の会話の相手）
@@ -2122,7 +2122,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - 設定の項目を足したら `components/settings/SettingsSearch.tsx` の `SETTING_KEYWORDS` にも名前を足す。読ませる文の大きさを変えるときは `BodyText` の `BODY_PX` も（Web の文字の大きさの倍率）
 
 まとめ方（作業者を worktree で同時に動かすとき）：
-- `scripts/e2e/run.mjs` の末尾（見回りの前）で必ずぶつかる。両方を残し、つなぎ目の `return page;` と `});` を確かめる（`node --check`）
+- e2e の確かめはまとまりごとのファイル（`scripts/e2e/tests/`）にある（2026-11-19 に分けた）。同じファイルの末尾に足すとぶつかるので、作業者ごとに別のファイル（番号の続き）を作り、`run.mjs` に import を 1 行ずつ足す。取り込んだら `node --check` と ESLint（no-undef）
 - 同じ名前の新しいファイルを別々の作業者が作ることがある（今回 `KindCards.tsx`）。片方の名前を変えて import を直す
 - 「⋯」の上の段のように数に上限のあるものは、別々に「あと 1 つ」足されて上限を超える。まとめたあとに数える
 
@@ -2259,7 +2259,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 - **同じ id の写しは、署名ごとに別のものとして扱う**。人の名前の下に出す購読・一覧は、onEventDup の写し（署名の違うもの）も見て、本物を確かめたら差し替える（`genuineCopies.ts` の `genuineGate`・`checkOtherCopy`、`useNoteFeed` の `replaceCopy`）。自分の置き換え型を取り直す `fetchLatestOwn` も、写しを id と署名ごとに持つ。通知サーバーは NDK に確かめさせず（`skipVerification`）、`server/src/verify.js` の `copyFilter`・`fetchVerified` で写しを 1 つずつ確かめる。サーバーで `ndk.fetchEvent` を使わない
 - 自分のフォロー一覧・ミュート一覧などは、NDK のセッションに確かめたものだけが入る（`sessionGuard.ts`。@nostr-dev-kit/react を上げたら「自分の一覧：偽の署名…」の確認を通す）。偽のミュート一覧・リレー一覧が届いても、前に確かめた本物を使い、外さない
 - `useNote`（`eventCache.ts`）は確かめた本物だけを返す。スレッド・会話マップ・広場の会話・反応した人は `useVerifiedOnly` を通し、`useDeleted` で隠したものを出さない
-- 相手の DM 用リレーは、確かめた写しのうちいちばん新しい一覧（`dm/store.ts` の `newestList`）。NDK の `getRelayListForUser` の結果も確かめてから
+- 相手の DM 用リレーは、確かめた写しのうちいちばん新しい一覧（`dm/inboxRelays.ts` の `newestList`）。NDK の `getRelayListForUser` の結果も確かめてから
 - **Zap の宛先（lud06・lud16）は `verifiedProfile.ts` の `newestVerifiedProfile` からだけ読み、`wallet.ts` の `checkedZapper` でそのアドレスにだけ払う**。NDK の `fetchProfile`・`getZapInfo`・`zapSplit` の読み方を宛先に使わない。投稿への Zap は送る前に投稿の署名を確かめ、作者のほかに分ける投稿は Zap の画面で受け取る人と割合を見せてから払う
 - 端末のキャッシュ（`cache.ts`）には、NDK の確かめの答え（`noteVerdict`）を待って本物だけを書く。偽物は `forgetForged` で消す（置き換え型は kind:pubkey:d の行、kind 0 は profiles 表も。保存してあるのがその偽物のときだけ）。起動のときに読むプロフィールは、確かめた kind 0 と同じ時刻の行（`noroshi_profile_checked`）だけ。NDK Mobile を上げたら `npm run check:native` を通す
 - Face ID・指紋が「使えない」と答えても、すぐにロックを外さない。`privacyAuth.ts` の `probeWhenUnsupported` で守った項目を読み、消えていた（null）ときだけ外す（失敗が続いて止まっているあいだも「使えない」になる）
@@ -2360,7 +2360,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 本人の依頼「設定の項目はメニューに入れるべき。設定の項目も多いのはいいけど非常に見にくい、わかりにくいので、とにかく見やすい UI に」。内容は HISTORY.md の「設定をメニューに・設定の画面を見やすく」。ライブラリは足していない。
 
 - メニュー：`menuItems.ts` の「自分のもの」の先頭に「設定」のマス目（マイページの右上の歯車も残す）。パソコンの左のメニューは上の並びに設定があるので、「もっと見る」には重ねない
-- 設定のはじめの画面（`settings.tsx` の `SettingsMenu`）：さがす・アカウントのカード・よく使う 4 つ（見た目・通知・ミュート・リレー）・6 つのまとまりのカード（見た目と操作／通知／安全とプライバシー／ウォレットとリスト／リレーとサーバー／そのほか）。行はまとまりごとの色のアイコンと名前だけで、右にいまの値（`SECTION_VALUES`）。説明（`hint`）は探すときだけに使う
+- 設定のはじめの画面（`components/settings/SettingsMenu.tsx` の `SettingsMenu`）：さがす・アカウントのカード・よく使う 4 つ（見た目・通知・ミュート・リレー）・6 つのまとまりのカード（見た目と操作／通知／安全とプライバシー／ウォレットとリスト／リレーとサーバー／そのほか）。行はまとまりごとの色のアイコンと名前だけで、右にいまの値（`SECTION_VALUES`）。説明（`hint`）は探すときだけに使う
 - まとまりの画面：`components/settings/parts.tsx` の部品（`Card`・`Row`・`SwitchRow`・`ChoiceRow`・`RadioRow`・`Block`・`Segmented`・`IconTile`・`Footnote`・`More`・`RowLine`）で組み直した。説明は 1 行まで、長いものはカードの下の注意（`footer`）か「くわしく」（`more`）
 - 見た目のまとまりは、テーマ（端末に合わせる／ライト／ダーク）・「色と投稿の見た目」（`/look` へ）・文字の大きさ（Web）・列の幅（広い画面）だけ。アクセントの色は `/look` に移した
 - 名前を変えたまとまり：表示 →「タイムラインと表示」、安全（スパム・荒らし対策）→「安全（スパム対策）」、リレー（このアプリ）→「リレー」。NIP の番号などはその画面の注意と、さがすときの言葉へ。「投稿を 5 秒待ってから上げる」は「投稿」へ移した
@@ -2938,7 +2938,7 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - PNG を自分で組み立てるのは `lib/pngEncode.ts` だけ。投稿画面の道具の段に丸いボタンを足すときは、375 の幅で文字を打った状態でも送るボタンがはみ出さないかを見る
 - Web で音を鳴らすのは、ページを触ったあとだけ（触る前の play は、断られた約束を投げっぱなしにして画面のエラーになる）
 - まとめ方：作業者の worktree は main から作られることがある。作業の前に `docs/play-dev.md` があるかを確かめ、なければこのブランチに合わせる。`scripts/e2e/run.mjs` と `SettingsSearch.tsx` は union で取り込まない（共通の行「return page; });」が消える・同じ鍵の行が 2 つになる）。
-  取り込んだら `node --check scripts/e2e/run.mjs`。英語の辞書で 2 つの組が同じ鍵を足したら `common.ts` に移す
+  取り込んだら `node --check scripts/e2e/run.mjs scripts/e2e/tests/*.mjs`。英語の辞書で 2 つの組が同じ鍵を足したら `common.ts` に移す
 
 【要確認】（実機・公開リレーで確かめてほしいこと。各組の `docs/notes/` の「実機で確かめてほしいこと」にくわしく）：
 
@@ -3088,6 +3088,37 @@ DM：
 - Android で、カードにかざすと Noroshi が開くか（NFC をオンにしてあるとき）
 - Noroshi を入れていない人がかざすと、開けるアプリがない（satsosnostr:// のため）。ほかの Nostr アプリでも開ける形（nostr: のリンク）をカードに足したいか
 - EAS のビルドで「NFC Tag Reading」の権限（App ID の Capability）が自動で付くか。付かずにビルドが止まったら、Apple Developer の画面で App ID（com.itokichi.noroshi）に「NFC Tag Reading」を足す
+
+### 10-103. 点検に出す前のコードの整理（2026-11-19、ブランチ `claude/laughing-brahmagupta-2ym9e3`）
+
+本人の依頼「GitHub に人を招待してコードを点検してもらう。前に作った点検用の写しがあれば最新にしてほしい。ぐちゃぐちゃなところは時間をかけてきれいに、見やすく」。動きは変えずに、置き場所と見せ方だけを整えた。内容は HISTORY.md の「点検に出す前のコードの整理」。ライブラリは足していない。
+
+- 点検用の写し（`noroshi-review`）は、このセッションの GitHub のアクセスに入っておらず、送れなかった。作り直すのは `bash scripts/make-review-copy.sh`（10-69 の手順そのまま。`--out <フォルダ>` で中身だけ作る）。写しの根元に置く案内は `docs/review/SECURITY.md`・`docs/review/ARCHITECTURE.md`
+- 消したもの：どこからも読まれないファイル 2 つ、どこからも呼ばれない関数・定数 33 個。ファイルの中だけで使うもの約 470 個の `export` を外した
+- 大きなファイルを分けた（どれも置き場所を変えただけ）：
+
+| 前 | いま |
+| --- | --- |
+| `src/app/dm/[pubkey].tsx`（2,518 行） | 画面だけ（約 1,100 行）＋ `src/components/dm/chat/`（`Bubble`・`Composer`・`ChatParts`・`messageActions`・`ForwardTargets`・`MediaGrid`） |
+| `src/nostr/dm/store.ts`（1,893 行） | 入口（再 export だけ）＋ `dm/state.ts`（置き場・グループ・未読）・`dm/relayAuth.ts`（NIP-42）・`dm/inboxRelays.ts`（kind 10050）・`dm/receive.ts`（受信）・`dm/send.ts`（送信） |
+| `src/app/compose.tsx`（1,622 行） | 画面（約 1,150 行）＋ `components/compose/`（`ComposeParts`・`ComposeHeader`・`PollEditor`・`composeHelpers`・`useComposeSuggestions`・`useDraftAutosave`） |
+| `src/app/settings.tsx`（1,294 行） | 画面（81 行）＋ `components/settings/settingsSections.ts`（`SECTIONS`）・`SettingsMenu.tsx`・`sections/*.tsx` |
+| `src/components/plaza/Plaza.tsx`（1,324 行） | 約 850 行 ＋ `plazaConfig.ts`・`PlazaControls.tsx`・`plazaHooks.ts`・`usePlazaPlacement.ts`・`usePlazaTicker.ts` |
+| `scripts/e2e/run.mjs`（16,559 行） | 流すだけ（約 60 行）＋ `harness.mjs`（共通の道具）＋ `tests/NN-<まとまり>.mjs`（43 ファイル、番号の順に流れる） |
+
+同じことを起こさないための決まり：
+
+- **ほかのファイルが `dm/store` から import するのは今までどおり**。`dm/` の中のファイルどうしは `store.ts` を import しない（直に import する）。DM の置き場の状態は持ち主のファイルに 1 つだけ置き、ほかのファイルは小さな関数を通して触る（`relayAuth.ts` の `addSendAuth` など）
+- **設定のまとまりを足すときは** `settingsSections.ts` の `SECTIONS` に 1 行、`sections/` に部品、`app/settings.tsx` に `{show("<id>") ? <XSection /> : null}` を 1 行
+- **e2e の確かめを足すときは** `scripts/e2e/tests/` のまとまりの合うファイルの末尾に `test()` を足す。新しいまとまりは番号の続きでファイルを作り、`run.mjs` に import を 1 行足す。共通の道具は `harness.mjs`（ほかのファイルから値を書き換えたいものは、`setBlossomDelay` のような関数を作る。ES モジュールでは import した変数に代入できない）。見回り（TOUR）は最後の `43-tour.mjs`
+- **`export` は、ほかのファイルが使うものだけ**に付ける（点検する人が、モジュールの外に見せているものだけを読めば済むように）
+- 作業者を worktree で同時に動かすと、worktree は origin/main から作られることがある（今回もそうだった）。まとめ役が先にコミットしたものとぶつかる（今回は先に外した export が、分けたファイルで戻っていた）。取り込んだあと型チェックで見つける
+- 作業者が e2e を同時に流しているあいだは、`check:native` の正規表現の時間の確かめ（60ms）が CPU の取り合いでときどき落ちる。落ちたら、ほかが止まっているときに流し直す
+
+【要確認】：
+
+- 点検用の写しを最新にするには、GitHub に `noroshi-review`（Private）を用意して Claude の GitHub App を入れるか、本人の Mac で `bash scripts/make-review-copy.sh` を実行する。招待の前に写しを Private にしておく（前の記録では公開になっていた）
+- 点検する人への案内（`docs/review/SECURITY.md`）の「伝え方」：連絡先が決まったら書き足す（`src/legal/legal.json` の `contact` もまだ空）
 
 ---
 

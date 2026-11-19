@@ -836,67 +836,52 @@ npm start
 
 ## 5. フォルダ構成
 
+くわしい地図は [docs/review/ARCHITECTURE.md](docs/review/ARCHITECTURE.md)。
+
 ```
+index.ts              起動の入口（iPhone・Android の手直しを画面より先に読む）
 src/
   app/                画面（Expo Router。ファイル＝画面）
-    (tabs)/           下部メニューの 4 画面（Feed / DM / Alerts / Me）
-    thread/[id]       スレッド
-    user/[pubkey]     ユーザー
-    dm/[pubkey]       DM 会話
-    marmot/           Marmot のグループ（一覧と招待・作る・会話・メンバーと設定）
-    tag/[tag]         ハッシュタグの一覧
-    article/[naddr]   長文記事（NIP-23）
-    reactions/[id]    反応した人の一覧
-    follows/[pubkey]  フォロー中・フォロワーの一覧
-    qr/[pubkey]       プロフィールの QR コード
-    bookmarks.tsx     ブックマークの一覧
-    account-add.tsx   アカウントの追加（中身は login.tsx）
-    compose.tsx       投稿作成（新規・返信・引用）
-    search.tsx        検索
-    profile-edit.tsx  自分のプロフィールの編集
-    zap.tsx           Zap のシート
-    settings.tsx      設定
-    login.tsx         ログイン（はじめては利用規約への同意から）
-    legal.tsx         利用規約・プライバシーポリシー
-  components/         部品（Window, TabBar と炎の投稿ボタン, SkyHeader, EmojiPicker, Delivery, Button, Avatar など）
-    icons/            線のアイコン
-    note/             投稿の 1 行、本文、画像、長押しメニュー
-    plaza/            広場（アバター・吹き出し・会話のパネル・地面。plazaModel.ts が計算だけのところ）
-    overlay/          下から出るメニュー、結果の表示（トースト）
-  theme/              ライト／ダークの色トークンとフォント
-  nostr/              NDK の初期化、のろしスタンプ（stamps/）、タイムライン、署名者、書き込み操作、DM、通知、Zap、ミュート、名簿（名前で探す）
-    marmot/           Marmot（MLS のグループチャット）：marmot-ts とのつなぎ（engine・network・signer・保存・関所・iPhone 用の暗号の部品）
-  config/             リレー・フィード・通知サーバーの設定
-  lib/                設定の保存、Keychain、効果音と触覚、表示用の整形
-  legal/legal.json    利用規約・プライバシーポリシーの文（アプリの中と public/terms.html・privacy.html）
-  help/guide.json     使い方の文（はじめてのガイド・アプリの中の「使い方」・解説サイト）
-  config/helpSite.json 解説サイトを上げた人の npub（scripts/deploy-site.sh が書く）
-public/               Web 版の index.html のひな形と manifest、利用規約・プライバシーポリシーのページ（そのまま公開される）
-vercel.json           Web 版を Vercel で公開するときの設定
-.eas/workflows/      main に入ったら TestFlight に届ける（testflight.yml、EAS Workflows。3 章）
-server/               通知サーバー（Node.js + NDK。ntfy か Expo Push で届ける）
-site/                 使い方の解説サイト（dist/ を nsite として Nostr に上げる。.nsite/config.json は置き場所）
-docs/
-  roadmap.md          機能追加のロードマップ（フェーズごとの計画と進み具合）
-  custom-events.md    Noroshi だけの kind・タグの仕様
-  credits.md          素材とライセンスの記録
-tests/unit/           ユニットテスト（npm run test:unit。画面を持たない計算の部品）
+    (tabs)/           下のメニューの 5 画面（ホーム・通知・DM・メニュー・マイページ）
+    _layout.tsx       全体の枠（テーマ・購読の開始・上に重ねる画面）
+    thread/ user/ tag/ dm/ marmot/ group/ article/ …  重ねて開く画面
+    compose.tsx       投稿画面（部品は components/compose/）
+    settings.tsx      設定（まとまりの中身は components/settings/sections/）
+    login.tsx         ログイン（はじめは使い方のガイドと利用規約への同意から）
+  components/         部品。まとまりごとのフォルダ
+    note/             投稿の 1 行・本文・画像・長押しメニュー
+    dm/ dm/chat/      DM の一覧と会話の部品（吹き出し・入力欄など）
+    compose/          投稿画面の部品・添付・遊びの札
+    settings/         設定の部品（parts.tsx）・まとまりの一覧（settingsSections.ts）・中身（sections/）
+    plaza/            広場（plazaModel.ts などは計算だけのところ）
+    overlay/          下から出るメニュー・知らせ（トースト）
+    modes/ fx/ play/… 遊び機能（表示モード・演出など）
+  nostr/              Nostr の処理（NDK の初期化・購読・送信・署名・通知・Zap・ミュート・キャッシュ）
+    dm/               DM。store.ts が入口（中身は state・relayAuth・inboxRelays・receive・send）
+    marmot/           グループチャット（Marmot / MLS）。暗号は marmot-ts に任せる
+  lib/                画面を持たない道具（保存・URL・安全な fetch・整形・効果音と触覚）。*.web.ts は Web 版
+  theme/              色・着せ替え・投稿の見た目
+  i18n/               英語の画面（t("日本語の文") が鍵、訳は en/*.ts）
+  config/             リレー・フィード・公式アカウントなどの初期値
+  legal/ help/        利用規約・プライバシーポリシー、使い方の文
+public/  vercel.json  Web 版の index.html と公開のヘッダー（CSP など）
+desktop/              Mac アプリ（Electron）
+server/               通知サーバー（Node.js。ntfy か Expo Push で届ける）
+site/                 使い方の解説サイト（nsite）
+docs/                 仕様と資料（目次は docs/README.md）
+tests/unit/           ユニットテスト（npm run test:unit）
 scripts/
+  e2e/                自動の確認（npm run e2e）。harness.mjs が共通の道具、tests/ がまとまりごとの確かめ
   dev-relay.mjs       開発用のローカルリレー（サンプルデータ入り）
-  e2e/run.mjs         自動の確認（npm run e2e）。Web 版をブラウザで動かして確かめる
-  marmot-check.mjs    Marmot のつなぎの確認（npm run check:marmot）。iPhone 用の暗号の部品・保存・関所を Node の上で確かめる
-  make-sounds.mjs     効果音（assets/sounds）を作り直す
-  make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
-  deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
-  make-icon-art.mjs   アイコンの原本の SVG を PNG にする
-  make-app-icons.py   アイコン（iPhone・Web・Android・Mac）を assets/icon/noroshi-art.png から作り直す
-  stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
-  make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る
-  make-legal-pages.mjs   src/legal/legal.json から public/terms.html・privacy.html を作る
-  testflight-check.mjs   TestFlight に送る前の点検（npm run testflight:check）
-  eas-update.mjs      ビルドし直さずに直しを届ける（npm run update）
-  iphone.sh           無料の Apple ID で、Mac につないだ iPhone に入れる（npm run iphone）
-  android.sh          Mac につないだ Android に入れる（npm run android:device）
+  native-check.mjs    iPhone・Android の部品の作りの確認（npm run check:native）
+  regex-check.mjs     src の正規表現の重さの確認
+  i18n-check.mjs      英語の訳の抜けの確認（npm run check:i18n）
+  marmot-check.mjs    Marmot のつなぎの確認（npm run check:marmot）
+  soak.mjs soak-outbox.mjs  長く動かして重くならないかの確認
+  make-review-copy.sh 点検用の写し（noroshi-review）を作り直す
+  testflight*.{mjs,sh} eas-update.mjs  TestFlight・EAS Update
+  iphone.sh android.sh  Mac につないだ iPhone・Android に入れる
+  make-*.{mjs,py}     アイコン・効果音・スタンプ・規約のページ・解説サイトを作り直す
 ```
 
 ## 6. 鍵と秘密の扱い（CLAUDE.md 4章）
@@ -919,8 +904,8 @@ scripts/
 - フックは NDK Mobile が中身をそのまま再出力している `@nostr-dev-kit/react` から読み込んでいます（Web 版で SQLite を読み込まないため）。
   SQLite キャッシュと Keychain へのログイン保存は NDK Mobile のものを使います
 - 色は `src/theme/themes.ts` にまとめ、NativeWind の CSS 変数（`vars()`）でテーマを切り替えています
-- 画面の動きは Reanimated で作り、「視差効果を減らす」がオンなら止めます
-- 投稿は `calculateRelaySetFromEvent`（NIP-65 のアウトボックス）で送り先を決め、リレーごとの `relay:published` / `relay:publish:failed` を受けて「届いた」表示にしています
+- 画面の動きは、一覧の行に並ぶものは React Native の Animated（Web は CSS）、それ以外は Reanimated で作り、「視差効果を減らす」がオンなら止めます（決まりは `docs/MOTION_UX.md`）
+- 投稿の送り先は `src/nostr/publishTargets.ts`（NIP-65 のアウトボックス）で決め、`src/nostr/publishFast.ts` で送ります（1 つ目のリレーが受け取ったら返り、残りは裏で。届いたリレーを「届いた」表示に出します）
 
 ## 8. 使っているライブラリとライセンス
 

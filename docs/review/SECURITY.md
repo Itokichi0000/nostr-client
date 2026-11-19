@@ -42,7 +42,7 @@ Noroshi（のろし）の点検を引き受けてくださって、ありがと�
 | 自分の一覧を偽の新しい版で上書きしない | `src/nostr/actions.ts`（`fetchLatestOwn`）、`src/nostr/verifiedProfile.ts`、`src/nostr/useVerified.ts` |
 | Zap・LNURL・請求書 | `src/nostr/wallet.ts`（`zapFetch`・`lnPay`・`payChecked`・`checkedZapper`）、`src/nostr/zapReceipt.ts`、`src/nostr/zapProvider.ts`、`src/nostr/zapWatch.ts` |
 | ウォレット（NWC / NIP-47） | `src/nostr/nwc.ts`、`src/nostr/nwcPairing.ts` |
-| DM（NIP-17 / NIP-59 / NIP-44）と NIP-42 の認証 | `src/nostr/dm/store.ts`（入口。受信・送信・認証の方針）、`src/nostr/dm/wrap.ts` |
+| DM（NIP-17 / NIP-59 / NIP-44）と NIP-42 の認証 | `src/nostr/dm/receive.ts`（受信・復号）、`src/nostr/dm/send.ts`（送信）、`src/nostr/dm/relayAuth.ts`（認証の方針）、`src/nostr/dm/inboxRelays.ts`（相手の DM 用リレー）、`src/nostr/dm/wrap.ts` |
 | DM の写真・動画の暗号化 | `src/lib/fileCrypto.ts`、`src/lib/upload.ts`、`src/lib/dmMedia.ts` |
 | グループチャット（Marmot / MLS） | `src/nostr/marmot/`（暗号は marmot-ts。`cryptoNative.ts` は検証済みの部品のつなぎだけ） |
 | 外への fetch（時間・大きさ・転送・家の中のアドレス） | `src/lib/safeFetch.ts`、`src/lib/urlParts.ts`、`src/nostr/nip05.ts`、`src/lib/ogp.ts`、`src/nostr/relayInfo.ts`、`src/nostr/identities.ts` |

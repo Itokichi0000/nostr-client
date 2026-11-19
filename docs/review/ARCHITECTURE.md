@@ -41,7 +41,7 @@ server/    通知サーバー（Node.js）。自分の公開鍵宛てのイベ�
 | `src/app/` | 画面。`(tabs)/` が下のメニューの 5 画面、`_layout.tsx` が全体の枠（テーマ・購読の開始・重ねる画面） |
 | `src/components/` | 部品。まとまりごとのフォルダ（`note/` 投稿、`dm/` DM、`compose/` 投稿画面、`settings/` 設定、`plaza/` 広場、`overlay/` メニューと知らせ など） |
 | `src/nostr/` | Nostr の処理。NDK の初期化（`ndk.ts`）、購読、送信、署名、DM、通知、Zap、ミュート、キャッシュ |
-| `src/nostr/dm/` | DM（NIP-17 / NIP-59、古い NIP-04 は読むだけ）。`store.ts` が受信・送信・未読の中心 |
+| `src/nostr/dm/` | DM（NIP-17 / NIP-59、古い NIP-04 は読むだけ）。`store.ts` が入口で、中身は `state.ts`（置き場・未読）・`relayAuth.ts`（NIP-42）・`inboxRelays.ts`（kind 10050）・`receive.ts`（受信）・`send.ts`（送信） |
 | `src/nostr/marmot/` | グループチャット（Marmot / MLS）。暗号は marmot-ts に任せ、ここは NDK とのつなぎと保存 |
 | `src/lib/` | 画面を持たない道具（保存・URL・安全な fetch・整形・効果音・設定）。`*.web.ts` は Web 版だけの中身 |
 | `src/theme/` | 色・着せ替え・投稿の見た目 |
@@ -52,7 +52,7 @@ server/    通知サーバー（Node.js）。自分の公開鍵宛てのイベ�
 | `desktop/` | Mac アプリ（`main.js` 本体、`preload.js` 画面からの窓口） |
 | `public/`・`vercel.json` | Web 版の index.html と、公開のヘッダー（CSP など） |
 | `tests/unit/` | 画面を持たない計算のユニットテスト（`npm run test:unit`） |
-| `scripts/` | 確かめの道具（`e2e/run.mjs` ブラウザでの自動の確認、`native-check.mjs` iPhone の部品の作りの確認、`regex-check.mjs` 正規表現の重さ）、ビルドと配布 |
+| `scripts/` | 確かめの道具（`e2e/` ブラウザでの自動の確認、`native-check.mjs` iPhone の部品の作りの確認、`regex-check.mjs` 正規表現の重さ）、ビルドと配布 |
 
 ファイル名のきまり：
 
@@ -83,8 +83,8 @@ server/    通知サーバー（Node.js）。自分の公開鍵宛てのイベ�
 
 ### DM
 
-- 受信：`dm/store.ts` の `startDmSync` → 封筒（kind 1059）を確かめてから `decryptOne` で開く → 端末に保存（`dm/db.ts`、Web は `db.web.ts`）
-- 送信：`dm/store.ts` の `deliver`（相手の DM 用リレー kind 10050 を調べる → 宛先ごとに封をする → 送る → 自分宛ての控え）
+- 受信：`dm/receive.ts` の `startDmSync` → 封筒（kind 1059）を確かめてから `decryptOne` で開く → 端末に保存（`dm/db.ts`、Web は `db.web.ts`）
+- 送信：`dm/send.ts` の `deliver`（相手の DM 用リレー kind 10050 を `dm/inboxRelays.ts` で調べる → 宛先ごとに封をする → 送る → 自分宛ての控え）
 
 ### Zap（お金）
 
