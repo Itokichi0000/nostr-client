@@ -26,6 +26,7 @@ import { FxOnce, Kick, useRiseCount, type KickKind } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
 import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
+import { isHeartQuick } from "./quickReaction";
 import { RepostHead } from "./RepostHeads";
 import { Enter } from "../Enter";
 import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./ReactionChips";
@@ -458,12 +459,16 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
   // ハートでないものを付けていたら、ハートの代わりにそれを出す
   const otherMine = mine.filter((l) => !isHeart(l));
-  const flatGlyph =
-    flat && otherMine.length > 0 ? (
-      <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
-        <ReactionGlyph label={glyphLabel(otherMine.at(-1)!)} url={Object.hasOwn(s.emojiUrls, otherMine.at(-1)!) ? s.emojiUrls[otherMine.at(-1)!] : undefined} size={16} />
-      </Pending>
-    ) : undefined;
+  // ワンタップで付けるものをハートでないもの（スタンプなど）にしていたら、まだ付けていないあいだは、それを淡く出す（押すと何が付くかわかるように）
+  const flatGlyph = !flat ? undefined : otherMine.length > 0 ? (
+    <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
+      <ReactionGlyph label={glyphLabel(otherMine.at(-1)!)} url={Object.hasOwn(s.emojiUrls, otherMine.at(-1)!) ? s.emojiUrls[otherMine.at(-1)!] : undefined} size={16} />
+    </Pending>
+  ) : !isHeartQuick(quick.label) ? (
+    <View testID="quick-reaction-glyph" style={{ opacity: 0.6 }}>
+      <ReactionGlyph label={quick.label} url={quick.url} size={16} />
+    </View>
+  ) : undefined;
   const reactGlyph = flat
     ? flatGlyph
     : mine.length > 0 ? (

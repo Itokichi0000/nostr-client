@@ -35,6 +35,7 @@ import { emojiAddItem, emojisOfNote } from "../emoji/addEmojiSheet";
 import { bookmarkPrivacyItem } from "./bookmarkMenu";
 import { folderItem } from "./folderMenu";
 import { ChimeRow, rapidItem } from "./reactPlay";
+import { quickReactionItem } from "./quickReaction";
 // Amethyst・細かい動き（書く）：その投稿の人をフォローする・外す、リストに追加
 import { authorMenuItems } from "./authorMenu";
 import { t, tc } from "@/i18n";
@@ -464,8 +465,9 @@ export function openReactionPicker(event: NDKEvent) {
                 runAction(() => unreact(event), t("取り消しました"), undefined, { onFail: () => markFailed(event.id, "react") });
               },
             },
+            quickReactionItem(),
           ]
-        : [],
+        : [quickReactionItem()],
   });
 }
 

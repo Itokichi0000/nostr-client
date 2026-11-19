@@ -4143,6 +4143,31 @@ test("画面ごとの見た目：はじめはシンプル（区切り線のリ�
   return page;
 });
 
+test("ワンタップのリアクション：ハートの長押しの一覧から「ワンタップで付けるもの」を 🔥 に変えると、ボタンに 🔥 が淡く出て、押すと 🔥 が付く", async () => {
+  const me = user("e2e-quick-me");
+  const a = user("e2e-quick-a");
+  await profile(a);
+  await contacts(me, [a]);
+  const n = await note(a, "どのスタンプを押すか選ぶ投稿", 120);
+  const simple = { homeTop: "simple", tabBar: "simple", post: "simple", actions: "simple", dm: "simple", alerts: "simple" };
+  const page = await open(me, { prefs: { uiStyle: simple } });
+  await until(() => visible(page, "どのスタンプを押すか選ぶ投稿"), "投稿が出ない", 15_000);
+  if ((await page.getByTestId("quick-reaction-glyph").count()) > 0) throw new Error("はじめ（❤️）なのに、ハートの代わりの絵が出ている");
+  await page.getByLabel(/^いいね \d+件/).filter({ visible: true }).first().click({ delay: 800 });
+  await until(() => visible(page, "よく使う"), "長押しで絵文字の画面が開かない");
+  await page.getByRole("button", { name: /^ワンタップで付けるものを変える（いま ❤️）/ }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "ワンタップで付けるリアクション"), "ワンタップで付けるものを選ぶ画面が開かない");
+  await page.getByRole("button", { name: "🔥", exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "これからは 🔥 をワンタップで付けます"), "変えた知らせが出ない");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs")).state.quickReaction);
+  if (saved?.label !== "🔥") throw new Error(`ワンタップのリアクションが 🔥 にならない（${JSON.stringify(saved)}）`);
+  await until(async () => (await page.getByTestId("quick-reaction-glyph").count()) > 0, "ボタンに 🔥 が出ない");
+  if ((await query({ kinds: [7], authors: [me.pk], "#e": [n.id] })).length > 0) throw new Error("選んだだけでリアクションが送られた");
+  await page.getByLabel(/^いいね \d+件。押すと 🔥 を付ける/).filter({ visible: true }).first().click();
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [n.id] })).some((e) => e.content === "🔥"), "押しても 🔥 が付かない");
+  return page;
+});
+
 test("投稿画面：道具は名前つき（写真・メンション・落書き・そのほか）で、予約などは「そのほか」の一覧。選んだものは札で出る。小さな iPhone でもはみ出さない", async () => {
   const me = user("e2e-compose-b");
   await profile(me);

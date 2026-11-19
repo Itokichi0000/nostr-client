@@ -11,12 +11,12 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { useLookName } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { openQuickReactionChooser } from "@/components/note/quickReaction";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { MOTION, Squish } from "@/components/motion";
 import { SafetySettings, useFortressLeft } from "@/components/settings/SafetySettings";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
+import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -664,22 +664,6 @@ export default function SettingsScreen() {
       })),
     });
 
-  const chooseQuickReaction = () =>
-    openSheet({
-      title: t("＋ の長押しで送るもの"),
-      header: (
-        <EmojiPicker
-          selected={prefs.quickReaction.label}
-          onPick={(choice) => {
-            closeSheet();
-            prefs.setQuickReaction({ label: choice.label, url: choice.custom?.url });
-            feedback.tap();
-          }}
-        />
-      ),
-      items: prefs.quickReaction.label === "+" ? [] : [{ label: t("❤️ に戻す"), icon: "heart", onPress: () => prefs.setQuickReaction({ label: "+" }) }],
-    });
-
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
     Alert.alert(t("このアカウントをログアウトしますか？"), accountMode === "local" && !isWeb ? t("{place}秘密鍵も消します。", { place: t(KEY_PLACE) }) : undefined, [
@@ -789,9 +773,9 @@ export default function SettingsScreen() {
               <>
                 <Card title={t("リアクション")}>
                   <Row
-                    label={t("＋ の長押しで送るもの")}
-                    hint={t("押すと絵文字・スタンプを選べます")}
-                    onPress={chooseQuickReaction}
+                    label={t("ワンタップで付けるリアクション")}
+                    hint={t("ハートを押したとき（枠つきのボタンでは ＋ の長押し）・写真のダブルタップで付くもの")}
+                    onPress={openQuickReactionChooser}
                     right={
                       <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-chip">
                         <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={18} />

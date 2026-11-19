@@ -516,7 +516,6 @@ const settings: Dict = {
   "列の幅": "Column widths",
   "左のメニュー・真ん中・右の列の右の端にあるつまみを、左右に引くと幅を変えられます。": "Drag the handle on the right edge of the left menu, center or right column to resize it.",
   "元の幅に戻す": "Reset widths",
-  "＋ の長押しで送るもの": "Long-press + to send",
   "押すと絵文字・スタンプを選べます": "Tap to choose an emoji or sticker",
   "❤️ に戻す": "Reset to ❤️",
   "タイムライン": "Timeline",
@@ -709,6 +708,8 @@ const settings: Dict = {
   "ホームの上": "Home header",
   "シンプル": "Simple",
   "下のメニュー": "Bottom menu",
+  "ワンタップで付けるリアクション": "One-tap reaction",
+  "ハートを押したとき（枠つきのボタンでは ＋ の長押し）・写真のダブルタップで付くもの": "Added when you tap the heart (long-press + with framed buttons) or double-tap a photo",
 };
 
 void plural;

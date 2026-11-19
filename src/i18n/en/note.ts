@@ -525,6 +525,9 @@ const note: Dict = {
   "訳さない言葉：{lang}": "Don't translate: {lang}",
   "いいね {n}件、{mine} でリアクション済み。押すと {quick} を付ける・外す、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. You reacted with {mine}. Tap to add or remove {quick}; long-press to pick an emoji or stamp",
   "いいね {n}件。押すと {quick} を付ける、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. Tap to add {quick}; long-press to pick an emoji or stamp",
+  "これからは {emoji} をワンタップで付けます": "From now on, one tap adds {emoji}",
+  "ワンタップで付けるものを変える（いま {emoji}）": "Change the one-tap reaction (now {emoji})",
+  "ハートを押したとき・写真をダブルタップしたときに付くもの": "Added when you tap the heart or double-tap a photo",
 };
 
 void plural;
