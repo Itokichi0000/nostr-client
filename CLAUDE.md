@@ -706,7 +706,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 
 - NDK の outboxTracker の「user:relay-list-updated」は、`ndk.ts` の `batchOutboxRefresh` がまとめて受ける（NDK は 1 つ届くたびに全部の購読の送り先を計算し直し、フォロー 500 人だと画面が 5〜9 秒止まっていた）。リレー一覧の記録は 30 分（NDK の既定は 2 分で、そのたびに全員分を取り直していた）
 - 画面の名前・アイコン（`useProfileValue`）のプロフィール取得は、`directory.ts` が 100 ミリ秒ずつまとめて取る（1 人ずつだと数百の REQ）。`useUserProfilesStore` の `fetchProfile` を置き換えている
-- 投稿の行（NoteRow）では、反応の数そのものを読まない（`useHot` は true / false だけ）。数が要るところは小さな部品（`HotCount`・`Reactions`・`NoteActions`）に分ける。反応が届くたびに行全体が描き直されていた
+- 投稿の行（NoteRow）では、反応の数そのものを読まない（`useHeat` は炎の段階だけ。2026-11-19 に `useHot` から置き換えた）。数が要るところは小さな部品（`HotCount`・`Reactions`・`NoteActions`）に分ける。反応が届くたびに行全体が描き直されていた
 - **重さの記録**（`src/nostr/diagnostics.ts`、設定 →「重さの記録」）：10 秒ごとに、届いたイベント（種類・リレー・購読ごと）・新しく作った購読・リレーの数・署名の確かめ・画面が止まった時間・描き直しの回数・部品の数を記録する。本文・公開鍵は入れない。本人に「記録をコピー」で送ってもらえば、公開リレーでの重さを数で見られる。`npm run soak:outbox` も最後にこの記録と、止まったときの記録を出す
 - 主な部品の描き直しは `countRender("名前")` で数える。新しく重そうな部品を作ったら足す
 - 復号した DM は `queueAdd` で 150 ミリ秒ずつまとめて画面に出す（1 通ずつ出すと、たまっていた DM を開くときに一覧と会話が数百回描き直される）。待っている数（pending）もまとめて出す。DM 一覧は `useShallow` で要るものだけを見る
@@ -2389,7 +2389,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 本人の依頼「投稿のデザインや色合いは色々選べるけど、もうちょい種類とか特徴をつけたデザインに」。内容は HISTORY.md の「特徴のある投稿のデザインと色のテーマ」。ライブラリ・ネイティブの部品・書体のファイルは足していない（書体は端末にあるものだけ）。
 
-- デザイン 7 つ（`LOOK_PRESETS` に 1 つずつ。枠・並べ方・ボタン・スタンプに同じ id の `DesignId`）：Sats-OS（ウィンドウ）・ターミナル・新聞（号外）・和紙と墨・ネオン・RPG・コミック。部品は `components/note/DesignLayouts.tsx`、色は `theme/designThemes.ts`（`scopedTheme`・`PaletteScope`）、`useHot` は `note/hot.tsx` に移した
+- デザイン 7 つ（`LOOK_PRESETS` に 1 つずつ。枠・並べ方・ボタン・スタンプに同じ id の `DesignId`）：Sats-OS（ウィンドウ）・ターミナル・新聞（号外）・和紙と墨・ネオン・RPG・コミック。部品は `components/note/DesignLayouts.tsx`、色は `theme/designThemes.ts`（`scopedTheme`・`PaletteScope`）、のろし中の見分け（`useHeat`）は `note/hot.tsx` に移した
 - 色のテーマ（`prefs.palette`、`themes.ts` の `PALETTES`）：いつもの（初期）・和紙と墨・桜（昼と夜）、Genesis・Cold Storage・Lightning・Mempool（夜だけ）、Paper Wallet（昼だけ）。片方だけのテーマは明るさの設定に関係なくその色。アクセントの色を 7 つ足した（抹茶・藍・紅・金・ミント・ネオン・墨）と「テーマの色」（`accent: "theme"`。色のテーマを選ぶとこれに戻す）
 - 「色と投稿の見た目」（`/look`、`components/settings/LookThumbs.tsx`）：上に見本、「デザイン」は絵の札（新しいものに「新」、合う色のテーマを「合わせる」で勧める）、「色」はテーマの札・明るさ・アクセントの色、「細かく選ぶ」はたたむ（自分で組み合わせているときは開く）。アクセントの色は設定から移した
 - 色のテーマで、アクセントの地に白い文字を直に書いていたところ（広場・DM の一部）は `colors.panel` にした（ボタン（`Button`）と同じ）
@@ -2433,7 +2433,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 - **NDK のリレー一覧の取り寄せ**（subId `ndk-relay-list-fetch`）は `ndk.ts` の `lightRelayListFetch` が直す：kind 3 を取らない・署名を確かめない（NDK は確かめ終わる前に一覧を使うので、確かめても後から気づくだけだった）・キャッシュに入れない・`addSinceFromCache` を使わない・遅れて届いた一覧も、まだ書き込みリレーがわからない人に入れる（`fillLateRelayLists`）。NDK を上げたら、`getRelayListForUsers` の subId と onEvent・onEose の渡し方が変わっていないかを見る
 - **購読の条件**は `ndk.ts` の `guardFilters`：NDK が受け付けない値（64 桁の 16 進数でない ids・authors・#e・#p、0〜65535 でない kind）で投げたときだけ、`cleanFilters` で落として作り直す（値が全部落ちた条件は、何にも当たらない条件にする。NDK の "fix" のように条件ごと消すと何でも読む）。NDK の `filterValidationMode` は "validate" のまま
-- **他人のタグから nevent・naddr・note を作るときは `lib/nip19Safe.ts`**（`safeNevent`・`safeNaddr`・`safeNote`・`isHex64`）。`nip19.*Encode` を描いている途中で直に呼ばない（16 進数でない id・5000 文字を超えると投げ、アプリ全体がエラーの画面になっていた）
+- **他人のタグから nevent・naddr・note を作るときは `lib/nip19Safe.ts`**（`safeNevent`・`safeNaddr`・`isHex64`）。`nip19.*Encode` を描いている途中で直に呼ばない（16 進数でない id・5000 文字を超えると投げ、アプリ全体がエラーの画面になっていた）
 - **NIP-05 の確かめは `nip05.ts` の `lookupNip05` だけ**（`useNip05` の問い合わせも）。NDK の `validateNip05`・`getNip05For` を使わない。結果は端末に覚える（`noroshi.nip05.v1`。本人なら 3 日、違う・確かめられないなら 6 時間。最後のログアウトで `forgetNip05Results`）
 - **一覧（FlashList）**：`lib/flashListFix.ts` が、一覧の大きさが 0 と測られたときは前の大きさのまま・0 と測った行の大きさを捨てる（見えるようになると onLayout で自分で測り直す）。**行の数（一覧が減った・増えた）は、そのあいだも覚え直す**（`modifyChildrenLayout(…, [], dataLength)`。覚え直さないと、隠れているあいだに一覧が減ったとき、もうない行を読んで 10-42 章の reading 'key' のエラーの画面に戻った。全体の自動の確認で見つけた）。FlashList を上げたら `npm run check:native` の「一覧（FlashList）が隠れているあいだに高さ 0 と測っても…」が通るかを見る
 - **書き手を決めない一覧**（スレッドの返信・タグ・ids など）は、`useNoteFeed` がふだん読むリレー（`readRelaySet("general")`）にだけ聞く（10-75 の決まり。DM 用リレーなどに送らない）
@@ -2803,7 +2803,7 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - **独自イベント**：名前と番号は `src/nostr/customEvents.ts`、仕様は `docs/custom-events.md`
 - **演出レイヤー**：`src/components/fx/`（`fxBus.ts` の `playFx`・`particles.ts`・`FxLayer.tsx` / `.web.tsx`）。効果音は `lib/feedback.ts` の `playSound`（coin・puff・crackle・pop を足した）
 - **表示モード**：`src/components/modes/`（`registry.ts` の `registerViewMode`・`ModeHost.tsx`）。ホームの一覧（NoteList）を `ModeHost` で包んだ
-- **外部データ**：`src/lib/chain.ts`（`useChain`・`useChainWatch`・`onNewBlock`・`blockHeightAt`・`ensureAnchorNear`）と `chainMath.ts`。`lib/blocks.ts` は流れ星のつなぎだけ
+- **外部データ**：`src/lib/chain.ts`（`useChain`・`useChainWatch`・`onNewBlock`。昔の時刻のブロック高を取りに行く `ensureAnchorNear` は、使うところがなかったので 2026-11-19 に消した）と `chainMath.ts`。`lib/blocks.ts` は流れ星のつなぎだけ
 - **ローカル統計**：`src/lib/localStats.ts`（`recordPost`・`recordIncoming`・`recordZapOut`・`useLocalStats`）と `statsMath.ts`
 - **ユニットテスト**：`tests/unit/*.test.ts`、`npm run test:unit`（Node の `node --test`。ライブラリなし）
 
