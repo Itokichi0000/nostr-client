@@ -1942,6 +1942,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 同じ不具合を作らないための決まり：
 
 - `eas.json` の env に空の値（`""`）を書かない。`npm run testflight:check` が × にする
+- `.easignore` で根元のフォルダを外すときは、先頭に `/` を付ける（`/desktop/`・`/server/`）。付けないと同じ名前のフォルダをどの階層でも外す（2026-11-19、`desktop/` が `src/components/modes/desktop/` まで外して、ビルドの JavaScript をまとめるところで止まった）。`npm run testflight:check` が src のフォルダを外していないかを見る
 - 手元の `.env` の値でネイティブの設定（`app.config.js` が読むもの）を変えない。EAS Build は手元（`.env` を読む）とサーバー（`.env` がない）で中身の型を比べ、違うと「Configure expo-updates」で止まる（2026-10-31、`.env` の `EXPO_PUBLIC_NOTIFY_SERVER_URL` でプッシュの権限が入り、ビルドが止まった）。本番では `eas.json` の `NOROSHI_NO_PUSH=1` でプッシュの権限を外す。`npm run testflight:check` が手元とサーバーの型を比べる
 - App Store Connect のアプリの番号（`ascAppId`）は 6829104064（`eas.json` の `submit.production.ios`）
 - workflow の更新の job（`update_ios` の `env`）と、ビルドの設定（`eas.json` の `production.env`）・`scripts/eas-update.mjs` の env は合わせる。ネイティブの設定に効く値（`app.config.js` が読むもの）を片方にだけ足すと、型が食い違って更新が届かない（毎回ビルドになる）か、違う設定の JavaScript が届く
