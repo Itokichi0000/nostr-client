@@ -128,7 +128,8 @@
       [
         "react-native-nfc-manager",
         {
-          "nfcPermission": "名刺の交換のために、NFC のカード・シールを読み書きします"
+          "nfcPermission": "名刺の交換のために、NFC のカード・シールを読み書きします",
+          "includeNdefEntitlement": false
         }
       ]
     ],

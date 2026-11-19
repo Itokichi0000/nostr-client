@@ -213,7 +213,14 @@ if (quick) {
     else if (needed.length) ng(`プライバシーマニフェストに足りない項目：${needed.join("・")}`, "app.json の ios.privacyManifests に足す（ITMS-91053）");
     else ok("プライバシーマニフェスト（理由の申告が要る API 4 つ）");
     const ent = fs.readdirSync(path.join(dir, app)).find((f) => f.endsWith(".entitlements"));
-    const push = ent && fs.readFileSync(path.join(dir, app, ent), "utf8").includes("aps-environment");
+    const entText = ent ? fs.readFileSync(path.join(dir, app, ent), "utf8") : "";
+    const nfcFormats = entText.match(/<key>com\.apple\.developer\.nfc\.readersession\.formats<\/key>\s*<array>([\s\S]*?)<\/array>/);
+    if (nfcFormats) {
+      // Apple は NFC の権限の NDEF を受け付けない（ITMS-90778「NDEF is disallowed」。2026-11-19、ビルド 13 が失敗した）
+      if (nfcFormats[1].includes("<string>NDEF</string>")) ng("NFC の権限に NDEF が入っている（Apple の処理で「失敗」になる）", "app.json の react-native-nfc-manager に \"includeNdefEntitlement\": false");
+      else ok("NFC の権限（TAG だけ）");
+    }
+    const push = entText.includes("aps-environment");
     ok(push ? "プッシュ通知（Expo Push）の権限あり：EAS がプッシュの鍵を作る" : "プッシュ通知の権限なし（通知は ntfy で受け取る）");
   }
 }
