@@ -3079,6 +3079,7 @@ DM：
 - 他人が書いた NFC のカードも読むので、読んだ URL は `npubFromCardUri` で形を確かめる（npub の形・長さ 200 まで。知らない形は「Noroshi の名刺のカードではありません」）
 - NFC のセッションは、成功・失敗・取り消しのどれでも `cancelTechnologyRequest` で閉じる（`finally`）。取り消し（iPhone の「キャンセル」）は知らせを出さない
 - NFC を使う部品を足したら、`npm run testflight:check` で Info.plist の説明文と entitlements を確かめる（`expo prebuild --platform ios --no-install` の ios/ を見る。見たら ios/ は消す）
+- NFC の権限（`com.apple.developer.nfc.readersession.formats`）は TAG だけにする（app.json の react-native-nfc-manager に `"includeNdefEntitlement": false`）。NDEF が入っていると、Apple の処理で「失敗」になる（ITMS-90778「NDEF is disallowed」。2026-11-19、ビルド 13 が失敗した）。NDEF の読み書きは TAG の権限で動く。`npm run testflight:check` が NDEF を見つけたら × にする
 
 【要確認】（実機で確かめてほしいこと。作業環境では iPhone・Android を動かせず、`expo prebuild` で権限と設定が入ることだけを確かめた）：
 
