@@ -682,6 +682,16 @@ const screens: Dict = {
   "ブラウザ拡張・秘密鍵・リモート署名（Clave など）": "a browser extension, private key or remote signer (Clave, etc.)",
   "秘密鍵（Face ID で保存）かリモート署名（Clave など）": "a private key (saved with Face ID) or remote signer (Clave, etc.)",
   "このアカウントのフォロー一覧が、リレーに見つかりませんでした（まだ誰もフォローしていないアカウント）。新しく作ってフォローします。\nほかのアプリでフォローしている人がいるなら、「やめる」を押して通信を確かめてください。": "No follow list for this account was found on your relays (it hasn't followed anyone yet). A new one will be created to follow this person.\nIf you follow people in another app, tap \"Cancel\" and check your connection.",
+  "写真の投稿にする（Olas などで写真として見える）": "Post as a photo (shows as a photo in Olas and similar apps)",
+  "決めた時刻に上げる": "Post at a time you choose",
+  "時間がたつと消える": "Disappears after a while",
+  "押すまで中身を隠す": "Hide the content until tapped",
+  "選択肢をつけて聞く": "Ask with choices",
+  "ライブ配信のお知らせ": "Live stream notice",
+  "配信の URL を知らせる": "Share the URL of your stream",
+  "投稿のそのほか": "More post options",
+  "そのほかの道具": "More tools",
+  "send|上げる": "Post",
 };
 
 export default screens;

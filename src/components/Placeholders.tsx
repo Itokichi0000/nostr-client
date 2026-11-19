@@ -14,6 +14,7 @@ import { Button } from "./Button";
 import { Enter } from "./Enter";
 import { Txt } from "./Txt";
 import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 import { mixColor } from "@/theme/themes";
 import { t } from "@/i18n";
 
@@ -53,6 +54,29 @@ function SkeletonBody({ count }: { count: number }) {
   const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
   const { pop, skin, line } = useSkin();
   const { colors, light } = useTheme();
+  const frame = usePostLook().frame;
+  if (frame === "flat") {
+    // 区切り線のリストのときは、読み込み中の影も同じ形に
+    return (
+      <View className="bg-panel">
+        {Array.from({ length: count }, (_, i) => (
+          <View key={i} className="flex-row gap-[10px] border-b border-line px-[14px] py-[14px]">
+            <View className="h-[44px] w-[44px] rounded-full bg-chip" />
+            <View className="flex-1 gap-[9px] pt-[4px]">
+              <View className="h-[13px] w-[40%] rounded-full bg-chip" />
+              <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
+              {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
+              <View className="flex-row justify-between pr-[24px] pt-[6px]">
+                {[0, 1, 2, 3].map((k) => (
+                  <View key={k} className="h-[16px] w-[34px] rounded-full bg-chip" />
+                ))}
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
   if (pop) {
     // ポップのときは、読み込み中の影も太い線のカードの形に（線は淡く）
     return (

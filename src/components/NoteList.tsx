@@ -773,7 +773,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={{ backgroundColor: frame === "flat" ? colors.panel : colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       {/* 遊び機能（初期オフ）：ホームの一覧の地に模様をうすく敷く */}
       {rememberPosition ? <Wallpaper /> : null}
       {windMail ? <WindDriver rows={items} locked={lockedRows} /> : null}

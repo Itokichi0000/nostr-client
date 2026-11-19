@@ -38,7 +38,7 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useDmRequestCheck } from "@/nostr/shield";
 import { stampByShortcode } from "@/nostr/stamps";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme, SkinArea } from "@/theme/ThemeProvider";
 import { CountBadge, Notice, RoundIconButton, usePopCard, usePopUnreadFill } from "@/components/skin/Pop";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
@@ -280,7 +280,7 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
   );
 }
 
-export default function DmListScreen() {
+function DmListScreenInner() {
   const canSign = useCanSign();
   // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
   const state = useDmStore(
@@ -646,5 +646,14 @@ export default function DmListScreen() {
         </View>
       </Window>
     </View>
+  );
+}
+
+/** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
+export default function DmListScreen() {
+  return (
+    <SkinArea area="dm">
+      <DmListScreenInner />
+    </SkinArea>
   );
 }

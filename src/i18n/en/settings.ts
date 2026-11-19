@@ -695,6 +695,20 @@ const settings: Dict = {
   "ステッカー帳": "Sticker book",
   "方眼ノートに、少し傾けて貼ったカードとテープ": "Cards taped slightly askew on grid paper",
   "前のもちもち。厚みのあるぷっくりカード": "The previous squishy look with thick puffy cards",
+  "画面ごとの見た目": "Style per screen",
+  "まとめてシンプルにする": "Make all screens simple",
+  "まとめてデザインに合わせる": "Match the design on all screens",
+  "まとめてシンプル": "All simple",
+  "まとめてデザインどおり": "All match design",
+  "投稿の並べ方": "Post layout",
+  "区切り線のリスト": "List with dividers",
+  "カード": "Cards",
+  "投稿のボタン": "Post buttons",
+  "アイコンと数": "Icons and counts",
+  "枠つき": "Framed",
+  "ホームの上": "Home header",
+  "シンプル": "Simple",
+  "下のメニュー": "Bottom menu",
 };
 
 void plural;

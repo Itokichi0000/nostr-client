@@ -151,7 +151,7 @@ async function loginWithKey(page, u) {
 async function post(page, text) {
   await page.goto(`${ORIGIN}/compose`);
   await page.locator("textarea").first().fill(text);
-  await page.getByText("のろしを上げる").last().click();
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
 }
 
 // ─── テスト ───────────────────────────────────────────────

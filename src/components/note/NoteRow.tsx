@@ -90,7 +90,15 @@ function NameLine({ pubkey, createdAt, look }: { pubkey: string; createdAt?: num
           </Txt>
         </View>
       ) : null}
-      {pop ? (
+      {look === "flat" ? (
+        // 飾りなし：時刻は名前のうしろに灰色の文字（X・Bluesky と同じ）
+        <View className="shrink-0 flex-row items-center">
+          <Txt tone="sub" className="text-[13px]">
+            {" · "}
+          </Txt>
+          <TimeStamp key={createdAt} at={createdAt} className="text-[13px]" />
+        </View>
+      ) : pop ? (
         // ポップ：時刻は太い線の小さな札（押すと正確な日時）
         <View className="ml-auto shrink-0 px-[7px]" style={{ borderRadius: 8, borderWidth: Math.max(1.5, chipLine - 0.5), borderColor: skin.ink, backgroundColor: skin.hi.tag }}>
           <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" style={{ color: skin.hi.hiText }} />
@@ -140,11 +148,12 @@ const RING_GAP = 2;
 function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
-  const pop = usePostLook().layout === "pop";
+  const layout = usePostLook().layout;
+  const pop = layout === "pop";
   const { skin, chipLine } = useSkin();
   return (
     <View className="flex-row items-center gap-[10px]">
-      <AvatarLink pubkey={pubkey} size={54} ring={!pop} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
+      <AvatarLink pubkey={pubkey} size={54} ring={layout === "mochi"} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
       <View className="flex-1 gap-[2px]">
         <Txt
           round
@@ -165,6 +174,8 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
 
 /** もちもちのアイコン（輪を含む大きさ） */
 const MOCHI_AVATAR = 50;
+/** 一覧の行のアイコンの大きさ（並べ方ごと） */
+const avatarSizeOf = (look: PostLayoutId) => (look === "pop" ? 48 : look === "flat" ? 44 : MOCHI_AVATAR);
 
 /** 「〇〇 への返信」の札。押すと返信先の投稿を開く */
 function ReplyContext({ event }: { event: NDKEvent }) {
@@ -173,6 +184,7 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   const others = event.tags.filter((t) => t[0] === "p" && t[1] && t[1] !== event.pubkey).map((t) => t[1]);
   const pTag = (tag?.[4] && tag[4] !== event.pubkey ? tag[4] : undefined) ?? others.at(-1);
   const profile = useProfileValue(pTag);
+  const flat = usePostLook().layout === "flat";
   if (!tag) return null;
   // Amethyst・記事と予定：ハイライト・話題・記事・予定の e タグは、返信先ではない（もとの記事などを指す）
   if (isCardKind(event)) return null;
@@ -185,7 +197,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
         disabled={!parent}
         onPress={() => parent && router.push(`/thread/${parent}`)}
         hitSlop={6}
-        className="max-w-full flex-row items-center gap-[4px] rounded-full bg-chip px-[8px] py-[2px]"
+        // 飾りなし：札にせず、灰色の文字だけ
+        className={`max-w-full flex-row items-center gap-[4px] ${flat ? "" : "rounded-full bg-chip px-[8px] py-[2px]"}`}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <Icon name="corner-left" size={12} tone="sub" weight={2.2} />
@@ -348,6 +361,10 @@ function ZapPop({ sats }: { sats: number }) {
   );
 }
 
+/** いいね（ハート）のリアクションか（content が + のものは ♥ として数えている） */
+const HEARTS = new Set(["♥", "❤️", "❤", "+", "♡"]);
+const isHeart = (label: string) => HEARTS.has(label);
+
 /**
  * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し。いくつでも付けられる）。
  * 並べ方は 設定 → 投稿の見た目（ReactionChips.tsx）
@@ -385,6 +402,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   useEffect(() => {
     if (shown) wantReactionDetail(event.id, false);
   }, [event.id, shown]);
+  // 飾りなし：いいね（ハート）だけなら札を出さない（数はハートのボタンに出す）
+  const heartsOnly = look === "flat" && items.every((it) => isHeart(it.label));
   // この投稿に一度でも札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す。ReactionChips の useLeaving）。
   // 一度もなかった投稿（たいていの行）には、何も置かない
   const [had, setHad] = useState<string | null>(shown ? event.id : null);
@@ -407,6 +426,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
   };
 
   // 一覧の行は使い回されるので、投稿ごとに作り直す（「まとめて 1 行」を開いた状態を、ほかの投稿に持ち越さない）
+  if (heartsOnly) return null;
   return <ReactionChips key={event.id} look={look} eventId={event.id} items={items} total={s.likes} me={me} onPress={press} />;
 }
 
@@ -434,8 +454,19 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const zapKick = useZapKick(zapping, failFire(failed, "zap"));
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
-  const reactGlyph =
-    mine.length > 0 ? (
+  const flat = look === "flat";
+  // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
+  // ハートでないものを付けていたら、ハートの代わりにそれを出す
+  const otherMine = mine.filter((l) => !isHeart(l));
+  const flatGlyph =
+    flat && otherMine.length > 0 ? (
+      <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
+        <ReactionGlyph label={glyphLabel(otherMine.at(-1)!)} url={Object.hasOwn(s.emojiUrls, otherMine.at(-1)!) ? s.emojiUrls[otherMine.at(-1)!] : undefined} size={16} />
+      </Pending>
+    ) : undefined;
+  const reactGlyph = flat
+    ? flatGlyph
+    : mine.length > 0 ? (
       <View className="flex-row items-center gap-[2px]">
         {mine.slice(-2).map((l) => (
           <Pending key={l} on={!s.mine[l]?.id}>
@@ -478,19 +509,23 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       <Action
         look={look}
         kind="react"
-        icon="plus"
+        icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
         count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
-          mine.length > 0
-            ? t("リアクション {n}件、{mine} でリアクション済み。押すと絵文字・スタンプを足す・取り消す", { n: s.likes, mine: mine.map(glyphLabel).join(t("・")) })
-            : t("リアクション {n}件。押すと絵文字・スタンプを選ぶ、長押しで {quick} をすぐ送る", { n: s.likes, quick: quickShown })
+          flat
+            ? mine.length > 0
+              ? t("いいね {n}件、{mine} でリアクション済み。押すと {quick} を付ける・外す、長押しで絵文字・スタンプを選ぶ", { n: s.likes, mine: mine.map(glyphLabel).join(t("・")), quick: quickShown })
+              : t("いいね {n}件。押すと {quick} を付ける、長押しで絵文字・スタンプを選ぶ", { n: s.likes, quick: quickShown })
+            : mine.length > 0
+              ? t("リアクション {n}件、{mine} でリアクション済み。押すと絵文字・スタンプを足す・取り消す", { n: s.likes, mine: mine.map(glyphLabel).join(t("・")) })
+              : t("リアクション {n}件。押すと絵文字・スタンプを選ぶ、長押しで {quick} をすぐ送る", { n: s.likes, quick: quickShown })
         }
-        onPress={canSign ? () => openReactionPicker(event) : explainReadonly}
-        onLongPress={canSign ? () => toggleQuickReaction(event) : undefined}
+        onPress={canSign ? () => (flat ? toggleQuickReaction(event) : openReactionPicker(event)) : explainReadonly}
+        onLongPress={canSign ? () => (flat ? openReactionPicker(event) : toggleQuickReaction(event)) : undefined}
       />
       <Action
         look={look}
@@ -647,17 +682,18 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
   const look = usePostLook().layout;
   const { skin, chipLine } = useSkin();
   const pop = look === "pop";
+  const flat = look === "flat";
   return (
-    <View className="flex-row" style={{ gap: 11 }}>
-      <AvatarLink pubkey={event.pubkey} size={pop ? 48 : MOCHI_AVATAR} ring={!pop} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
-      <View className="flex-1" style={{ minWidth: 0, gap: 4 }}>
+    <View className="flex-row" style={{ gap: flat ? 10 : 11 }}>
+      <AvatarLink pubkey={event.pubkey} size={avatarSizeOf(look)} ring={!pop && !flat} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
+      <View className="flex-1" style={{ minWidth: 0, gap: flat ? 2 : 4 }}>
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
         <NoteMain key={event.id} event={event} collapse size="big" />
         <NoteExtras event={event} />
         {showStats ? (
-          <View className="gap-[8px] pt-[4px]">
+          <View className={flat ? "gap-[6px] pt-[6px]" : "gap-[8px] pt-[4px]"}>
             <Reactions event={event} />
             <NoteActions event={event} name={name} />
           </View>
@@ -856,7 +892,7 @@ export const NoteRow = memo(
         // スクロールしはじめただけの指で、行を塗らない
         unstable_pressDelay={60}
         delayLongPress={350}
-        className={`px-[16px] pb-[8px] pt-[13px] ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
+        className={`${layout === "flat" ? "px-[14px] pb-[4px] pt-[12px]" : "px-[16px] pb-[8px] pt-[13px]"} ${selected ? "bg-soft" : highlight ? "bg-chip" : ""}`}
         style={[
           radius ? { borderRadius: radius } : null,
           showHot
@@ -874,7 +910,7 @@ export const NoteRow = memo(
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: (layout === "pop" ? 48 : MOCHI_AVATAR) + 11 }}>
+          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
             <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
               <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
                 {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])} · <HotCount id={event.id} /> {t("件の反応")}

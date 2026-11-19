@@ -47,15 +47,44 @@ export function plusInk(look: ActionStyleId, _theme: Theme, skin: Skin): string 
 /** ボタンの並びの入れもの（詰めて間を均等に。ポップはずらした影の分だけ右と下をあける） */
 const ROW_DEFAULT: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4 };
 const ROW_POP: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingRight: 3, paddingBottom: 2 };
+/** 飾りなし：同じ幅のボタンを均等に並べる（どの投稿でもアイコンの位置がそろう。左のアイコンは本文の頭にそろえる） */
+const ROW_FLAT: ViewStyle = { maxWidth: 440, justifyContent: "space-between", marginLeft: -8, marginRight: -4 };
 export function actionRowStyle(look: ActionStyleId): ViewStyle {
-  return look === "pop" ? ROW_POP : ROW_DEFAULT;
+  return look === "pop" ? ROW_POP : look === "flat" ? ROW_FLAT : ROW_DEFAULT;
 }
+
+/** 飾りなしのボタンの幅（数が 4 桁でも収まる。⋯ は狭く） */
+const FLAT_W = 62;
+const FLAT_MORE_W = 36;
 
 export function ActionFace({ look, kind, icon, glyph, count, active = false, lit = false, bump = false }: Props) {
   const { colors, light } = useTheme();
   const { skin, chipLine } = useSkin();
   const color = kind === "more" ? colors.sub : ACTION_COLORS[kind];
   const strong = active && kind !== "more";
+
+  if (look === "flat") {
+    // 飾りなし（X・Bluesky と同じ形）：枠を付けず、アイコンと数だけ。済んだものだけ操作の色。押している・乗せているあいだは淡い丸
+    const tint = strong ? color : colors.sub;
+    return (
+      <View
+        style={{
+          width: kind === "more" ? FLAT_MORE_W : FLAT_W,
+          height: 34,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: kind === "more" ? "center" : "flex-start",
+          gap: 5,
+          paddingLeft: kind === "more" ? 0 : 8,
+        }}
+      >
+        <View style={{ width: 30, height: 30, marginLeft: -6, marginRight: -6, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: lit ? mixColor(colors.panel, kind === "more" ? colors.fg : color, 0.12) : undefined }}>
+          <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={18} color={lit && kind !== "more" ? color : tint} weight={strong ? 2.4 : 2} />}</Pop>
+        </View>
+        {count ? <Count text={count} color={strong ? color : colors.sub} /> : null}
+      </View>
+    );
+  }
 
   if (look === "pop") {
     // ポップ：太い線の札。済んだら操作の色で塗り、右下へずらした影。押している・乗せているあいだは淡く色を付ける

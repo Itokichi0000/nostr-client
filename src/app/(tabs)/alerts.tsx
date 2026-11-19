@@ -38,7 +38,7 @@ import {
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme, SkinArea } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { usePopCard, usePopUnreadFill } from "@/components/skin/Pop";
 import { ListGuard } from "@/components/ListGuard";
@@ -402,7 +402,7 @@ function SectionLabel({ label }: { label: string }) {
   );
 }
 
-export default function AlertsScreen() {
+function AlertsScreenInner() {
   const { pop, skin, chipLine } = useSkin();
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
@@ -630,5 +630,14 @@ export default function AlertsScreen() {
         </View>
       </Window>
     </View>
+  );
+}
+
+/** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
+export default function AlertsScreen() {
+  return (
+    <SkinArea area="alerts">
+      <AlertsScreenInner />
+    </SkinArea>
   );
 }

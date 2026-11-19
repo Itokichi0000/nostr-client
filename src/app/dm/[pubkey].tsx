@@ -61,7 +61,7 @@ import { canShareFile, shareFile } from "@/lib/share";
 import { cachedDmMedia, loadDmMedia } from "@/lib/dmMedia";
 import { useWide } from "@/hooks/useWide";
 import { keyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
-import { PaletteScope, useSkin, useTheme } from "@/theme/ThemeProvider";
+import { PaletteScope, useSkin, useTheme, SkinArea } from "@/theme/ThemeProvider";
 import { paperTheme } from "@/components/skin/Pop";
 import { withAlpha } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
@@ -958,7 +958,7 @@ function ScheduledNote({ conv }: { conv: string }) {
   );
 }
 
-export default function DmChatScreen() {
+function DmChatScreenInner() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ pubkey: string; msg?: string }>();
   const raw = params.pubkey ?? "";
@@ -2481,3 +2481,12 @@ function MediaGrid({ messages, onPick }: { messages: DmMessage[]; onPick: (id: s
 }
 
 /** グループの名前を変える（次に送るメッセージから参加者に伝わる） */
+
+/** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
+export default function DmChatScreen() {
+  return (
+    <SkinArea area="dm">
+      <DmChatScreenInner />
+    </SkinArea>
+  );
+}

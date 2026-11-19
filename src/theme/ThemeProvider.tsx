@@ -4,6 +4,7 @@ import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-nati
 
 import { usePrefs } from "@/lib/prefs";
 import { lineWidth, resolveSkin, SKINS, type Skin } from "./skins";
+import type { UiArea } from "./uiStyle";
 import { ACCENTS, cssVarsFor, THEMES, themeWithAccent, type AccentId, type Theme } from "./themes";
 
 const ThemeContext = createContext<Theme>(THEMES.light);
@@ -149,4 +150,31 @@ export function SkinScope({ skin, children, style }: { skin: Skin; children: Rea
       </SkinContext.Provider>
     </ThemeContext.Provider>
   );
+}
+
+/** 飾りなしにした着せ替えの状態（同じものには同じものを返す。描き直しを増やさない） */
+const plainStates = new WeakMap<SkinState, SkinState>();
+function plainOf(s: SkinState): SkinState {
+  let p = plainStates.get(s);
+  if (!p) {
+    p = { ...s, pop: false, personCards: false };
+    plainStates.set(s, p);
+  }
+  return p;
+}
+
+/**
+ * 画面ごとの見た目（theme/uiStyle.ts）：その画面で「シンプル」を選んでいたら、中の部品にはポップの仲間でない（飾りなし）と伝える。
+ * 中の部品は useSkin().pop を見るだけでよい。「デザインに合わせる」なら何もしない
+ */
+export function SkinArea({ area, children }: { area: UiArea; children: ReactNode }) {
+  const state = useContext(SkinContext);
+  const simple = usePrefs((p) => p.uiStyle[area] === "simple");
+  if (!simple || !state.pop) return <>{children}</>;
+  return <SkinContext.Provider value={plainOf(state)}>{children}</SkinContext.Provider>;
+}
+
+/** その画面で「シンプル」を選んでいるか（SkinArea で包めないところ用） */
+export function useSimpleArea(area: UiArea): boolean {
+  return usePrefs((p) => p.uiStyle[area] === "simple");
 }

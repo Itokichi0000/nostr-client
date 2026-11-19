@@ -523,6 +523,8 @@ const note: Dict = {
   "訳さない言葉": "Don't translate",
   "読める言葉を選ぶと、その言葉の投稿には「翻訳する」を出さず、自動でも訳しません": "Pick languages you can read. Posts in them won't show \"Translate\" or be auto-translated",
   "訳さない言葉：{lang}": "Don't translate: {lang}",
+  "いいね {n}件、{mine} でリアクション済み。押すと {quick} を付ける・外す、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. You reacted with {mine}. Tap to add or remove {quick}; long-press to pick an emoji or stamp",
+  "いいね {n}件。押すと {quick} を付ける、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. Tap to add {quick}; long-press to pick an emoji or stamp",
 };
 
 void plural;
