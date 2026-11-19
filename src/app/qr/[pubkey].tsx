@@ -11,6 +11,7 @@ import { Avatar } from "@/components/Avatar";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { useHandle } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
+import { NfcCardActions } from "@/components/meet/NfcCardActions";
 import { QrCode } from "@/components/QrCode";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
@@ -66,7 +67,7 @@ function RoundAction({ icon, label, onPress }: { icon: IconName; label: string; 
  * プロフィールの QR コード（nostr:npub…）。Instagram の QR のように、色の地に白いカード、丸い点の QR を地と同じ色で描き、真ん中にアイコン。
  * 地を押すと色が変わる。ほかのクライアントのカメラで読み取ってフォローしてもらう。
  * 自分の QR では「名刺を交換」（satsosnostr://meet/…。スマホのカメラで読むと Noroshi が開き、フォローと会った日を残せる）に切り替えられる。
- * ?mode=meet で開くと、はじめから名刺の交換（名刺の交換から）
+ * ?mode=meet で開くと、はじめから名刺の交換（名刺の交換から）。名刺の交換では、NFC のカード・シールに書き込む・相手のカードを読むもできる（components/meet/NfcCardActions.tsx）
  */
 export default function QrScreen() {
   const { pubkey = "", mode } = useLocalSearchParams<{ pubkey: string; mode?: string }>();
@@ -159,6 +160,8 @@ export default function QrScreen() {
               })}
             </View>
           ) : null}
+          {/* 名刺の交換は NFC のカード・シールでも（NFC のある iPhone・Android だけ。lib/nfc.ts） */}
+          {meet ? <NfcCardActions npub={npub} width={QR + 44} /> : null}
           <View className="flex-row gap-[10px] self-stretch" style={{ maxWidth: QR + 44, alignSelf: "center", width: "100%" }}>
             <RoundAction icon="share" label={t("共有…")} onPress={() => shareText(`nostr:${npub}`)} />
             <RoundAction icon="copy" label={t("npub をコピー")} onPress={() => Clipboard.setStringAsync(npub).then(() => toast(t("npub をコピーしました")))} />

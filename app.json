@@ -124,7 +124,13 @@
           "microphonePermission": false
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "react-native-nfc-manager",
+        {
+          "nfcPermission": "名刺の交換のために、NFC のカード・シールを読み書きします"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

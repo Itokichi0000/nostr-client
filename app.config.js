@@ -9,7 +9,25 @@
 // EAS Build で作るときは、コミットとビルドの種類を extra.buildId に入れる（設定 → アプリの情報 の「build」に出る）。
 const fs = require("node:fs");
 const path = require("node:path");
-const { withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
+const { withAndroidManifest, withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
+
+// 名刺の交換の NFC カード（satsosnostr://meet/…）にかざすと、Android が Noroshi を開くように（2026-11-19。lib/nfc.ts）。
+// app.json の intentFilters は action の頭に android.intent.action. を付けてしまうので、ここで足す
+const withNfcMeetIntent = (config) =>
+  withAndroidManifest(config, (c) => {
+    const app = c.modResults.manifest.application?.[0];
+    const main = app?.activity?.find((a) => a.$?.["android:name"] === ".MainActivity");
+    if (!main) return c;
+    main["intent-filter"] = main["intent-filter"] ?? [];
+    const has = main["intent-filter"].some((f) => f.action?.some((a) => a.$?.["android:name"] === "android.nfc.action.NDEF_DISCOVERED"));
+    if (!has)
+      main["intent-filter"].push({
+        action: [{ $: { "android:name": "android.nfc.action.NDEF_DISCOVERED" } }],
+        category: [{ $: { "android:name": "android.intent.category.DEFAULT" } }],
+        data: [{ $: { "android:scheme": "satsosnostr", "android:host": "meet" } }],
+      });
+    return c;
+  });
 
 // ほかのプラグインがすべて書き終わったあとに、.entitlements から aps-environment を消す
 const withoutPush = (config) =>
@@ -97,6 +115,6 @@ module.exports = ({ config }) => {
     ios: { ...config.ios, bundleIdentifier },
     android: { ...config.android, package: androidPackage },
     extra: { ...config.extra, buildId: buildId() },
-    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, ...(pushEnabled ? [] : [withoutPush])],
+    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, ...(pushEnabled ? [] : [withoutPush])],
   };
 };
