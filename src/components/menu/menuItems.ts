@@ -65,7 +65,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "users", desc: tr("テーマごとの掲示板"), color: "#17b26a" },
       { path: "/groups", label: tr("グループ"), tag: tr("チャットの部屋"), icon: "hash", desc: tr("みんなで話すチャットの部屋"), color: "#0f9d8a" },
       // Marmot（MLS を Nostr の上で使う、端から端まで暗号化したグループチャット。White Noise などと話せる）
-      { path: "/marmot", label: tr("Marmot のグループ"), short: "Marmot", tag: tr("暗号化グループ"), icon: "shield", desc: tr("MLS で端から端まで暗号化したグループチャット"), color: "#6d5bd0" },
+      { path: "/marmot", label: tr("グループチャット"), tag: tr("暗号化"), icon: "shield", desc: tr("暗号化したグループ（Marmot 対応アプリの人と）"), color: "#6d5bd0" },
       // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
       { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("だれでも読めて書ける、公開のおしゃべり"), color: "#3a7bd5" },
       { path: "/events", label: tr("イベント"), tag: tr("集まりの予定"), icon: "calendar", desc: tr("集まり・勉強会などの予定"), color: "#f2545b" },

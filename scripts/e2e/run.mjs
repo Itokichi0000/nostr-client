@@ -12606,7 +12606,8 @@ if (process.env.TOUR) {
 async function marmotPeer(u) {
   // E2E_MARMOT_LOG=2：marmot-ts の中の記録（どのエポックの鍵で包んだ・開いたか）も出す（debug は読み込むときに見るので、先に決める）
   if (process.env.E2E_MARMOT_LOG === "2") process.env.DEBUG = "marmot-ts:group-crypto";
-  const { MarmotClient, GroupRumorHistory, createApplicationMessageIntent, createChatRumor } = await import("@internet-privacy/marmot-ts");
+  const { MarmotClient, GroupRumorHistory, createApplicationMessageIntent, createChatRumor, getMediaAttachments, downloadMediaAttachment } = await import("@internet-privacy/marmot-ts");
+  const { getEventHash } = await import("nostr-tools/pure");
   const { InMemoryKeyValueStore, KeyValueRumorHistoryBackend } = await import("@internet-privacy/marmot-ts/extra");
   const { SimplePool } = await import("nostr-tools/pool");
   const pool = new SimplePool();
@@ -12697,6 +12698,30 @@ async function marmotPeer(u) {
       const group = await client.groups.get(groupId);
       return (await group.history.queryRumors({ kinds: [9] })).map((r) => r.content);
     },
+    /** その kind の、読めたひとこと（kind 9・7・5） */
+    async rumors(groupId, kind) {
+      const group = await client.groups.get(groupId);
+      return group.history.queryRumors({ kinds: [kind] });
+    },
+    /** リアクション（kind 7）を送る */
+    async react(groupId, target, emoji) {
+      const r = { pubkey: u.pk, created_at: Math.floor(Date.now() / 1000), kind: 7, tags: [["e", target.id], ["p", target.pubkey], ["k", "9"]], content: emoji };
+      return client.groups.send(groupId, createApplicationMessageIntent({ ...r, id: getEventHash(r) }));
+    },
+    /** ひとことの添付（写真）を取ってきて復号する（Blossom のまねから、そのまま読む） */
+    async media(groupId, rumor) {
+      const group = await client.groups.get(groupId);
+      const [att] = getMediaAttachments(rumor.tags);
+      if (!att) throw new Error("写真の添付がない");
+      const source = await group.session.mediaSourceForRumor(rumor.id);
+      const transport = {
+        upload: async () => {
+          throw new Error("使わない");
+        },
+        fetch: async ({ url }) => new Uint8Array(await (await fetch(url)).arrayBuffer()),
+      };
+      return { attachment: att, data: (await downloadMediaAttachment(group, att, source, { transport })).data };
+    },
     close() {
       sync.unsubscribe();
       listening.unsubscribe?.();
@@ -12723,9 +12748,9 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
   try {
     // はじめる：説明を読んで押すと、鍵パッケージ（kind 30443）がリレーに出る
     await goInApp(page, "/marmot");
-    await page.getByRole("button", { name: "Marmot をはじめる" }).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).waitFor({ timeout: 15_000 });
     await shot("1-intro");
-    await page.getByRole("button", { name: "Marmot をはじめる" }).click();
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
     await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
     await shot("2-empty");
     let mine = [];
@@ -12733,7 +12758,7 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     if (!/^[0-9a-f]{64}$/.test(mine[0].tags.find((t) => t[0] === "d")?.[1] ?? "")) throw new Error("鍵パッケージの d タグが、64 桁の 16 進数でない");
 
     // 作る：鍵パッケージのない人は招待できないと出て、作れない
-    await page.getByRole("button", { name: "Marmot のグループを作る" }).click();
+    await page.getByRole("button", { name: "グループチャットを作る" }).click();
     await page.getByLabel("グループの名前").fill("のろしの会");
     await page.getByLabel("招待する人を探す").fill(nip19.npubEncode(stranger.pk));
     await page.getByLabel("招待する人を探す").press("Enter");
@@ -12796,15 +12821,15 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
 
     // 見ていないあいだに届くと、DM のタブと一覧に未読が付く
     await goInApp(page, "/dm");
-    await page.getByLabel(/^Marmot のグループ/).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+    await page.getByLabel(/^グループチャット/).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
     await peer.say(room.idStr, "見ていないあいだのひとこと");
-    await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "見ていないあいだに届いても、未読が付かない", 20_000);
+    await until(async () => (await page.getByLabel(/グループチャット（新着 1 件）/).filter({ visible: true }).count()) > 0, "見ていないあいだに届いても、未読が付かない", 20_000);
     await shot("8-dm-tab");
 
     // 開き直しても、グループと履歴が残る（鍵と履歴は、このブラウザの中にある）
     await page.reload();
     // DM のタブで開き直す。入り口の行に、未読の数が残っている
-    await until(async () => (await page.getByLabel(/Marmot のグループ（新着 1 件）/).filter({ visible: true }).count()) > 0, "開き直したら、未読の数が消えた", 30_000);
+    await until(async () => (await page.getByLabel(/グループチャット（新着 1 件）/).filter({ visible: true }).count()) > 0, "開き直したら、未読の数が消えた", 30_000);
     await goInApp(page, "/marmot");
     await until(async () => (await visible(page, "のろしの会 2")) && (await visible(page, "友の部屋")), "開き直したら、グループが消えた", 30_000);
     await shot("9-list");
@@ -12826,6 +12851,99 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
   return page;
 });
 
+
+test("グループチャット（Marmot）：注意書きが出て、写真を暗号化して送り、リアクション・送信の取り消し・消える時間・解散が相手（marmot-ts）に伝わる", async () => {
+  const me = user("e2e-mgroup-me");
+  const friend = user("e2e-mgroup-friend");
+  await publish(me, { kind: 0, content: JSON.stringify({ name: me.name }) });
+  await publish(friend, { kind: 0, content: JSON.stringify({ name: "グルチャの友" }) });
+  await publish(me, { kind: 3, tags: [["p", friend.pk]] });
+  const peer = await marmotPeer(friend);
+  await peer.publishKeyPackage();
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  const shot = async (name) => {
+    if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, `mgroup-${name}.png`) });
+  };
+  try {
+    await goInApp(page, "/marmot");
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).waitFor({ timeout: 15_000 });
+    // 注意書き：Marmot 対応のアプリどうしでだけ話せる
+    if (!(await visible(page, "Marmot 対応のアプリどうしで話せます"))) throw new Error("はじめる画面に、Marmot 対応のアプリが要るという注意書きがない");
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
+    await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
+    await page.getByRole("button", { name: "グループチャットを作る" }).click();
+    await page.getByLabel("グループの名前").fill("写真の会");
+    await page.getByLabel("招待する人を探す").fill(nip19.npubEncode(friend.pk));
+    await page.getByLabel("招待する人を探す").press("Enter");
+    await until(() => visible(page, "招待できます"), "鍵パッケージのある人を、招待できると出さない", 20_000);
+    await page.getByRole("button", { name: "2 人ではじめる" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
+    const theirs = await peer.join();
+    const id = theirs.idStr;
+    await until(() => theirs.convergenceStatus === "Settled", "相手のグループが落ち着かない", 20_000);
+
+    // 写真：選ぶと送る前の欄に置き、ひとことと一緒に送る。管理者なので、写真を使えるようにしてから送る
+    const file = path.join(ROOT, "assets/icon/icon-192.png");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を添える").click()]);
+    await chooser.setFiles(file);
+    await until(async () => (await page.getByTestId("marmot-staged").filter({ visible: true }).count()) === 1, "選んだ写真が、送る前の欄に置かれない");
+    await page.getByLabel("グループに書く").fill("のろしの写真");
+    await page.getByRole("button", { name: "送る", exact: true }).click();
+    let photo;
+    await until(async () => !!(photo = (await peer.rumors(id, 9)).find((r) => r.content === "のろしの写真" && r.tags.some((t) => t[0] === "imeta"))), "写真のひとことが、相手に届かない", 40_000);
+    if (!theirs.snapshot.groupData?.encryptedMedia) throw new Error("相手のグループで、写真が使えるようになっていない");
+    const got = await peer.media(id, photo);
+    const original = new Uint8Array(fs.readFileSync(file));
+    if (bytesToHex(sha256(got.data)) !== bytesToHex(sha256(original))) throw new Error("相手が復号した写真が、送った写真と違う");
+    if (blobs.has(bytesToHex(sha256(original)))) throw new Error("Blossom に、暗号化していない写真が置かれた");
+    await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送った写真が、アプリの吹き出しに出ない", 20_000);
+    await shot("1-photo");
+
+    // 相手のリアクションが、写真のひとことの下に出る
+    await peer.react(id, photo, "❤️");
+    await until(async () => (await page.getByLabel("❤️ 1（押すと同じものを付ける）").filter({ visible: true }).count()) > 0, "相手のリアクションが出ない", 20_000);
+
+    // 相手のひとことに、アプリからリアクションを付ける
+    await peer.say(id, "いい写真！");
+    await until(() => visible(page, "いい写真！"), "相手のひとことが出ない", 20_000);
+    const theirLine = (await peer.rumors(id, 9)).find((r) => r.content === "いい写真！");
+    await page.getByRole("button", { name: "リアクションを付ける" }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: "👍 を付ける" }).click();
+    await until(async () => (await peer.rumors(id, 7)).some((r) => r.pubkey === me.pk && r.content === "👍" && r.tags.some((t) => t[0] === "e" && t[1] === theirLine.id)), "アプリのリアクションが、相手に届かない", 20_000);
+    await until(async () => (await page.getByLabel("👍 1（押すと取り消す）").filter({ visible: true }).count()) > 0, "付けたリアクションが、自分の画面に出ない", 20_000);
+    await shot("2-reactions");
+
+    // 送信の取り消し：自分のひとことを取り消すと、相手に kind 5 が届き、自分の画面から消える
+    await page.getByLabel("グループに書く").fill("まちがえたひとこと");
+    await page.getByRole("button", { name: "送る", exact: true }).click();
+    let wrong;
+    await until(async () => !!(wrong = (await peer.rumors(id, 9)).find((r) => r.content === "まちがえたひとこと")), "ひとことが相手に届かない", 20_000);
+    await until(async () => !(await visible(page, "送信中…")), "送れたのに「送信中」のまま");
+    await page.getByRole("button", { name: "リアクションを付ける" }).filter({ visible: true }).first().click();
+    await page.getByText("送信を取り消す", { exact: true }).click();
+    await until(async () => (await peer.rumors(id, 5)).some((r) => r.pubkey === me.pk && r.tags.some((t) => t[0] === "e" && t[1] === wrong.id)), "取り消しが、相手に届かない", 20_000);
+    await until(async () => !(await visible(page, "まちがえたひとこと")), "取り消したひとことが、自分の画面に残っている", 20_000);
+
+    // メンバーと設定：消えるメッセージの時間が、相手にも伝わる
+    await page.getByLabel("メンバーと設定").click();
+    await until(() => visible(page, "メンバー（2 人）"), "メンバーの一覧が出ない");
+    if (!(await visible(page, "このグループでは、写真・動画を送れます（端末の中で暗号化してから置きます。サーバーには暗号文しか置かれません）"))) throw new Error("写真を使えるグループなのに、設定にそう出ない");
+    await page.getByLabel("消えるメッセージ：24 時間").click();
+    await until(() => theirs.snapshot.groupData?.messageRetention === 86400n, "消えるメッセージの時間が、相手に伝わらない", 20_000);
+    // 選んだ時間の札は、選んだ形（押せない）になる
+    await until(() => page.getByLabel("消えるメッセージ：24 時間").isDisabled(), "消える時間を決めたことが、設定に出ない", 10_000);
+    await shot("3-settings");
+
+    // 解散：確かめのあと、相手のグループも解散になる
+    await until(() => theirs.convergenceStatus === "Settled", "相手のグループが落ち着かない", 20_000);
+    await page.getByRole("button", { name: "グループを解散する" }).click();
+    await until(() => theirs.status === "disbanded", "解散が、相手に伝わらない", 40_000);
+    await until(() => visible(page, "グループを解散しました"), "解散したと出ない", 20_000);
+  } finally {
+    peer.close();
+  }
+  return page;
+});
 
 // ─── 遊び機能（docs/roadmap.md のフェーズ 2〜10）の確認は、この下に足す ───────────────
 // 足すとき：下の「ここより上に足す」の行のすぐ上に、まとまりごとに続けて書く（ほかの人の確認の途中に差し込まない）。

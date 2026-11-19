@@ -1,6 +1,6 @@
 # Nostr iPhoneクライアント 指示書（Claude Code向け）
 
-更新日：2026-11-18
+更新日：2026-11-19
 
 このファイル1つに、企画・仕様・デザイン・作業ルール・画面の見本（付録A）をすべてまとめています。リポジトリ直下に `CLAUDE.md` として置くか、このまま読み込んで作業を始めてください。
 
@@ -2945,6 +2945,41 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 - 公開リレーが一時イベント（kind 20771・20772）を配るか、本物の NIP-29 のリレーが 9010・9000 を受け付けるか、公開の mempool.space で値が出るか
 - 表示モードの名前に他社の名前（Instagram・Hacker News・LINE・mixi・Discord）を使っている。気になるなら替える
 - 合言葉の「開ける」の速さ（iPhone で scrypt に数秒かかることがある）
+
+### 10-99. グループチャット（Marmot）を仕上げた：写真・リアクション・アイコン・消えるメッセージ・解散・通知（2026-11-19、ブランチ `claude/affectionate-hopper-442wre`）
+
+本人の依頼「写真とリアクションなど実装できていないものは全部して TestFlight に流す」「『Marmot をはじめる』ではわからないので、ふつうのグループ機能のような名前にして、同じ Marmot 対応でないとだめと注意書きを」。10-87 章の「入れていないもの」を全部入れた。内容は HISTORY.md の「グループチャット（Marmot）：写真・…」。ライブラリ・ネイティブの部品は足していない（EAS Update で届く）。
+
+- 名前：画面の「Marmot のグループ」は「グループチャット」（英語は Group chats）。注意書きは `components/marmot/CompatNotice.tsx`（はじめる・一覧・作る画面）。NIP-29 の部屋はメニューの「グループ」のまま
+- 写真・動画：`engine.ts` の `sendMarmotMedia`（marmot-ts の `prepareMediaMessage` → `client.groups.send` を outbound の中で）、`marmotAttachments`・`loadMarmotAttachment`（`downloadMediaAttachment`。鍵は `session.mediaSourceForRumor` で、そのひとことが届いたときのエポック）。通信は `nostr/marmot/transfer.ts`（置くのは `lib/upload.ts` の `putEncryptedBlob`、取るのは `fetchBlobUpTo`）。表示は `DmMedia` の `source`（復号したものは `lib/dmMedia.ts` の `loadPlainMedia`。DM と同じフォルダ・ログアウトで消える）
+- 写真を使えるようにする：`enableMarmotMedia`（`proposeSetEncryptedMediaPolicy(policy, false)`）。グループを作るときには入れない（`create` の `encryptedMedia` は、招待する人の鍵パッケージ全員に対応を求めるので、対応していないアプリの人を招待できなくなる）
+- リアクション・取り消し：中の rumor の kind 7（`["e", 相手], ["p", 書いた人], ["k", "9"]`）・kind 5（`["e", 消すもの], ["k", kind]`）。まとめるのは `components/marmot/chatModel.ts` の `buildChatModel`（ユニットテスト `tests/unit/marmotChat.test.ts`）
+- アイコン：`setMarmotImage`（`replaceGroupImage`。アイコンごとの鍵で暗号化して置く）・`loadMarmotImage`（`group.image.read`）。描くのは `components/marmot/GroupAvatar.tsx`
+- 消えるメッセージ：`setMarmotRetention`（`proposeUpdateMetadata({ messageRetention })`）、`sweepAllMarmotRetention`（開いたとき・1 分ごとに、期限を過ぎたものを履歴から `removeMessage`）。時間の札は `components/marmot/retention.ts`
+- 解散：`disbandMarmotGroup`（落ち着くのを待つ → `enableDisbanding` → 落ち着くのを待つ → `disband`）
+- 知らない人からの招待：一覧ではたたみ（`isFollowing`）、`useMarmotUnread` に数えない
+- 通知サーバー：アプリは登録に `marmotGroups`（グループの h タグとリレー、30 個まで）を足す（`push.ts`・`Services.tsx`・`state.ts` の `marmotPushGroups`）。サーバーは kind 445 の `#h` を聞き、EOSE のあとに届いたものだけ「グループチャットに新しいメッセージ」（`format.js` の `buildGroupMessage`、`watcher.js` の `handleGroup`、3 分に 1 回）。ntfy は `WATCH_MARMOT_GROUPS`（設定の「通知サーバー用の番号をコピー」）
+
+同じ不具合を作らないための決まり：
+
+- **marmot-ts は AbortSignal.timeout・any・throwIfAborted・reason を使う**。iPhone・Android（abort-controller）にはないので、`nativeGlobals.ts` の `installAbortExtras` が Marmot を使いはじめたときに足す（2 回呼んでも足し直さない）。src のほかのファイルでは今までどおり使わない（`check:native` は nativeGlobals.ts だけを除く）
+- marmot-ts の `createBlossomMediaTransport`・`fetchGroupImageTransport` は使わない（`response.body` を流して読むので、iPhone の fetch では動かない。`new URL` も使う）。通信は `transfer.ts`
+- marmot-ts に Blob を渡すときは `blobLike`（size・type・arrayBuffer だけ）。iPhone の Blob はバイト列から作れない
+- グループの仕事（写真・リアクション・アイコン・消える時間・解散）は、ほかと同じく `outbound` を通す
+- 取り消しが効くのは、書いた本人の取り消しだけ（`buildChatModel`）。他人が書いた e タグを信じて消さない
+- 一覧の「最後のひとこと」は `lineText`（写真だけなら「📷 写真」）。リアクション・取り消しは数えない
+- グループのアイコンの置き場は、オリジンの根（`https://blossom.band` の形）だけ（marmot-ts が、パスのあるサーバーには送らない）
+- 確かめ：`npm run check:marmot`（写真・リアクション・取り消し・消える時間・アイコン・解散を、iPhone のまね＝WebCrypto も AbortSignal の新しい機能もない形でも通す）・`npm run e2e -- --only=Marmot`・`cd server && npm test`
+
+【要確認】（実機・公開リレーで確かめてほしいこと）：
+
+- iPhone で、写真を選んで送れるか・届いた写真が開くか（作業環境では Node の上の iPhone のまねと Web 版だけ）。大きな写真・動画で暗号化のあいだ止まらないか
+- White Noise と、写真・リアクション・取り消し・アイコンが両方向で見えるか。White Noise が暗号化メディア v2 に対応していない版だと、写真は「読めない添付」になる
+- 写真の置き場：設定の画像のサーバー（初期は blossom.band）がグループの方針に入る。置けないサーバーのときは、ほかのよく使われるサーバーで試す（最大 4 つ）
+- 消えるメッセージは、それぞれの端末が自分で消すしくみ。相手のアプリが対応していないと、相手の端末には残る
+- 解散の直前に名前・アイコンなどを変えると、相手の端末が追いつかず解散が伝わらないことが、確かめの中で一度あった（落ち着くのを待つようにした。それでも残るなら知らせてほしい）
+- 通知サーバー：自分が送ったひとこと・人の出入り（commit）でも「新しいメッセージ」が鳴る（中身を読めないので見分けられない。3 分に 1 回まで）。気になるか
+- 「グループ」（NIP-29 の部屋）と「グループチャット」（Marmot）が両方メニューにある。名前で区別がつくか
 
 ---
 

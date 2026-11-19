@@ -440,6 +440,47 @@ export async function uploadEncrypted(media: PickedMedia, server: string, onStag
   };
 }
 
+/** 同じ暗号文の認可（kind 24242）を使い回す（グループの写真は、決められたサーバーを順に試すので、そのたびに署名しない） */
+const blobAuths = new Map<string, { auth: string; at: number }>();
+const BLOB_AUTH_REUSE_MS = 8 * 60_000;
+
+/**
+ * 暗号化済みのファイルを、決められた 1 つのサーバーへ置き、URL を返す（Marmot のグループの写真。暗号化は marmot-ts が行う）。
+ * retryMime：415（その種類は受け付けない）と言われたときに、同じサーバーへもう 1 回送るときの種類
+ */
+export async function putEncryptedBlob(server: string, bytes: Uint8Array, retryMime?: string): Promise<string> {
+  const hash = bytesToHex(sha256(bytes));
+  let saved = blobAuths.get(hash);
+  if (!saved || Date.now() - saved.at > BLOB_AUTH_REUSE_MS) {
+    saved = { auth: await signUploadAuth(hash), at: Date.now() };
+    blobAuths.set(hash, saved);
+    if (blobAuths.size > 24) blobAuths.delete(blobAuths.keys().next().value!);
+  }
+  const signed = { auth: saved.auth, hash };
+  try {
+    return (await uploadBytes(bytes, "application/octet-stream", server, {}, signed)).url;
+  } catch (e) {
+    if (e instanceof UploadServerError && e.status === 415 && retryMime && retryMime !== "application/octet-stream") {
+      return (await uploadBytes(bytes, retryMime, server, {}, signed)).url;
+    }
+    throw e;
+  }
+}
+
+/** 他人が書いた URL の暗号文を、転送を受けずに、上限までだけ取ってくる（Marmot のグループの写真） */
+export async function fetchBlobUpTo(url: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const res = await fetchNoRedirect(url, signal ? { signal } : {});
+  if (!res.ok) throw new Error(t("読み込めませんでした（{status}）", { status: res.status }));
+  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error(t("大きすぎます"));
+  return readUpTo(res, maxBytes);
+}
+
+/** 写真を送る前に縮めて中身を読む（Marmot のグループの写真。暗号化は呼ぶ側） */
+export async function preparePlainMedia(media: PickedMedia): Promise<{ bytes: Uint8Array; mime: string; width?: number; height?: number }> {
+  const p = await prepareMedia(media);
+  return { bytes: p.bytes, mime: p.mime, width: p.dims.width, height: p.dims.height };
+}
+
 /** 暗号化した画像として読む大きさの上限（けむりの画像。自動で読むので大きすぎるものは断る） */
 const MAX_ENCRYPTED_BYTES = 25 * 1024 * 1024;
 

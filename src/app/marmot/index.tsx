@@ -8,6 +8,8 @@ import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { CompatNotice } from "@/components/marmot/CompatNotice";
+import { GroupAvatar } from "@/components/marmot/GroupAvatar";
 import { Icon } from "@/components/icons/Icon";
 import { RowPress } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -22,6 +24,7 @@ import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { acceptMarmotInvite, declineMarmotInvite, disableMarmot, enableMarmot, ensureKeyPackage } from "@/nostr/marmot/engine";
 import { isMarmotOn } from "@/nostr/marmot/flags";
+import { isFollowing } from "@/nostr/myFollows";
 import { isGroupUnread, useMarmot, type MarmotGroup, type MarmotInvite } from "@/nostr/marmot/state";
 import { t } from "@/i18n";
 
@@ -41,12 +44,13 @@ function Intro({ onStart, busy }: { onStart: () => void; busy: boolean }) {
           <Icon name="shield" size={30} tone="accent" />
         </View>
         <Txt round className="text-center text-[19px]">
-          {t("Marmot のグループ")}
+          {t("グループチャット")}
         </Txt>
         <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
           {t("MLS という方式で、端から端まで暗号化したグループチャットです")}
         </Txt>
       </View>
+      <CompatNotice />
       <View className="gap-[10px] rounded-[18px] bg-chip p-[14px]">
         {points.map(([title, body]) => (
           <View key={title} className="gap-[2px]">
@@ -60,7 +64,7 @@ function Intro({ onStart, busy }: { onStart: () => void; busy: boolean }) {
       <Txt tone="sub" className="text-[12px] leading-[18px]">
         {t("はじめると、ほかの人があなたを招待するための「鍵パッケージ」を、あなたの書き込みリレーに公開します（Marmot を使っていることが、ほかの人にわかります）。あとでやめることもできます。")}
       </Txt>
-      <Button variant="primary" size="lg" icon="shield" label={busy ? t("準備しています…") : t("Marmot をはじめる")} disabled={busy} onPress={onStart} />
+      <Button variant="primary" size="lg" icon="shield" label={busy ? t("準備しています…") : t("グループチャットをはじめる")} disabled={busy} onPress={onStart} />
       <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
         {t("まだ新しいしくみです（ライブラリは開発中の版）。大事な話は、相手に届いたかを確かめながら使ってください")}
       </Txt>
@@ -137,9 +141,7 @@ function GroupRow({ group }: { group: MarmotGroup }) {
       onPress={() => router.push({ pathname: "/marmot/[id]", params: { id: group.id } })}
       className="flex-row items-center gap-[12px] px-[14px] py-[11px]"
     >
-      <View className="h-[46px] w-[46px] items-center justify-center rounded-[16px] bg-soft">
-        <Icon name="shield" size={21} tone="accent" />
-      </View>
+      <GroupAvatar group={group} size={46} />
       <View className="flex-1 gap-[2px]">
         <View className="flex-row items-center gap-[6px]">
           <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
@@ -179,6 +181,7 @@ export default function MarmotScreen() {
   const inbox = useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList);
   const hasInbox = !!inbox && inbox.tags.some((t) => t[0] === "relay" && t[1]);
   const [busy, setBusy] = useState(false);
+  const [showStrangers, setShowStrangers] = useState(false);
   // はじめた・やめたあとに描き直す（印は端末の置き場にあり、置き場は変化を知らせない）
   const [, bump] = useState(0);
   const on = isMarmotOn(me);
@@ -198,7 +201,7 @@ export default function MarmotScreen() {
   };
   const stop = () =>
     Alert.alert(
-      t("Marmot をやめますか？"),
+      t("グループチャットをやめますか？"),
       t("公開した鍵パッケージを取り消し、この端末のグループと履歴を全部消します。グループからは抜けないので、抜けたいグループは先に抜けてください"),
       [
         { text: t("やめない"), style: "cancel" },
@@ -210,23 +213,25 @@ export default function MarmotScreen() {
               if (!me) return;
               await disableMarmot(me).catch((e) => toast(message(e), "error"));
               bump((n) => n + 1);
-              toast(t("Marmot をやめました"));
+              toast(t("グループチャットをやめました"));
             })(),
         },
       ],
     );
 
+  const known = invites.filter((i) => isFollowing(i.from));
+  const strangers = invites.filter((i) => !isFollowing(i.from));
   const list = Object.values(groups).sort((a, b) => (last[b.id]?.at ?? 0) - (last[a.id]?.at ?? 0) || a.name.localeCompare(b.name));
 
   return (
     <ScreenFrame>
       <Window
-        title={t("Marmot のグループ")}
+        title={t("グループチャット")}
         status={on ? t("MLS で暗号化したグループチャット") : undefined}
         onClose={goBack}
         right={
           on && phase === "ready" ? (
-            <Button size="sm" icon="plus" label={t("作る")} accessibilityLabel={t("Marmot のグループを作る")} onPress={() => (canSign ? router.push("/marmot/new") : explainReadonly())} />
+            <Button size="sm" icon="plus" label={t("作る")} accessibilityLabel={t("グループチャットを作る")} onPress={() => (canSign ? router.push("/marmot/new") : explainReadonly())} />
           ) : undefined
         }
       >
@@ -235,11 +240,14 @@ export default function MarmotScreen() {
         ) : !on ? (
           <Intro onStart={() => void start()} busy={busy} />
         ) : phase === "error" ? (
-          <EmptyState title={t("Marmot を読み込めませんでした")} body={error ?? undefined} action={{ label: t("もう一度"), onPress: () => void start() }} />
+          <EmptyState title={t("グループチャットを読み込めませんでした")} body={error ?? undefined} action={{ label: t("もう一度"), onPress: () => void start() }} />
         ) : phase !== "ready" ? (
           <SkeletonRows count={4} />
         ) : (
           <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+            <View className="px-[12px] pt-[12px]">
+              <CompatNotice compact />
+            </View>
             {keyPackage === "failed" ? (
               <View className="m-[12px] gap-[8px] rounded-[16px] bg-chip p-[12px]">
                 <Txt className="text-[13px] leading-[20px]">{t("鍵パッケージをリレーに出せませんでした。このままだと、ほかの人があなたを招待できません")}</Txt>
@@ -254,14 +262,35 @@ export default function MarmotScreen() {
                 <Button size="sm" label={t("DM を受け取るリレーを決める")} onPress={() => router.push({ pathname: "/settings", params: { section: "dmRelays" } })} />
               </View>
             ) : null}
-            {invites.length > 0 ? (
+            {known.length > 0 ? (
               <View className="gap-[10px] p-[12px]">
                 <Txt tone="sub" className="text-[12px] font-bold">
                   {t("届いた招待")}
                 </Txt>
-                {invites.map((i) => (
+                {known.map((i) => (
                   <InviteCard key={i.id} invite={i} canSign={canSign} />
                 ))}
+              </View>
+            ) : null}
+            {strangers.length > 0 ? (
+              <View className="gap-[10px] px-[12px] pb-[12px]">
+                <Button
+                  size="sm"
+                  icon={showStrangers ? "chevron-down" : "chevron-right"}
+                  label={t("フォローしていない人からの招待（{n}）", { n: strangers.length })}
+                  accessibilityLabel={t("フォローしていない人からの招待（{n}）", { n: strangers.length })}
+                  onPress={() => setShowStrangers((v) => !v)}
+                />
+                {showStrangers ? (
+                  <>
+                    <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+                      {t("知らない人からの招待は、たたんでいます。参加すると、そのグループの人たちにあなたの公開鍵がわかります")}
+                    </Txt>
+                    {strangers.map((i) => (
+                      <InviteCard key={i.id} invite={i} canSign={canSign} />
+                    ))}
+                  </>
+                ) : null}
               </View>
             ) : null}
             {list.length === 0 ? (
@@ -274,7 +303,7 @@ export default function MarmotScreen() {
               list.map((g) => <GroupRow key={g.id} group={g} />)
             )}
             <View className="items-center px-[16px] pt-[24px]">
-              <Button size="sm" label={t("Marmot をやめる")} onPress={stop} />
+              <Button size="sm" label={t("グループチャットをやめる")} onPress={stop} />
             </View>
           </ScrollView>
         )}

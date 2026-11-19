@@ -22,7 +22,7 @@ export function MarmotEntry() {
   return (
     <RowPress
       accessibilityRole="link"
-      accessibilityLabel={t("Marmot のグループ") + (unread > 0 ? t("（新着 {n} 件）", { n: unread }) : "")}
+      accessibilityLabel={t("グループチャット") + (unread > 0 ? t("（新着 {n} 件）", { n: unread }) : "")}
       onPress={() => router.push("/marmot")}
       className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[10px]"
     >
@@ -30,7 +30,7 @@ export function MarmotEntry() {
         <Icon name="shield" size={19} tone="accent" />
       </View>
       <View className="flex-1 gap-[1px]">
-        <Txt className="text-[14.5px] font-bold">{t("Marmot のグループ")}</Txt>
+        <Txt className="text-[14.5px] font-bold">{t("グループチャット")}</Txt>
         <Txt tone={invites > 0 ? "accent" : "sub"} className="text-[12px]" numberOfLines={1}>
           {sub}
         </Txt>

@@ -57,10 +57,14 @@ if (HERMES) {
     }
   };
   const { installMarmotGlobals } = await import("../src/nostr/marmot/nativeGlobals.ts");
+  // React Native の AbortController（abort-controller）：AbortSignal.timeout・any・throwIfAborted・reason がない
+  const ac = await import("abort-controller");
+  globalThis.AbortController = ac.AbortController ?? ac.default.AbortController;
+  globalThis.AbortSignal = ac.AbortSignal ?? ac.default.AbortSignal;
   const { URL, URLSearchParams } = await import("react-native-url-polyfill/js/URL.js");
   const structuredClone = (await import("@ungap/structured-clone")).default;
   const added = installMarmotGlobals(globalThis, { URL, URLSearchParams, structuredClone });
-  assert.ok(added.includes("URL") && added.includes("structuredClone"), `足したもの：${added}`);
+  assert.ok(added.includes("URL") && added.includes("structuredClone") && added.includes("AbortSignal.any"), `足したもの：${added}`);
   assert.equal(new globalThis.URL("wss://Relay.Example.com").hostname, "relay.example.com");
   assert.equal(new globalThis.URL("wss://relay.example.com").toString(), "wss://relay.example.com/");
   assert.equal(globalThis.URL.canParse("あいう"), false);
@@ -70,7 +74,7 @@ if (HERMES) {
 }
 
 const marmot = await import("@internet-privacy/marmot-ts");
-const { MarmotClient, GroupRumorHistory, Proposals, createApplicationMessageIntent, createChatRumor, deserializeApplicationData } = marmot;
+const { MarmotClient, GroupRumorHistory, Proposals, createApplicationMessageIntent, createChatRumor, deserializeApplicationData, prepareMediaMessage, downloadMediaAttachment, getMediaAttachments, encryptedMediaBlossomDefaultV2 } = marmot;
 const { InMemoryKeyValueStore, KeyValueRumorHistoryBackend } = await import("@internet-privacy/marmot-ts/extra");
 const mls = await import("@internet-privacy/marmot-ts/mls");
 const { hermesCryptoProvider, routeDefaultCryptoToHermes } = await import("../src/nostr/marmot/cryptoNative.ts");
@@ -362,6 +366,153 @@ async function flow(label, providerA, providerB) {
   ok(`${label}：作る → 招待 → 送受信 → 人を足す → 名前 → 外す → 開き直す → 抜ける（保存した値 ${values} 個の出し入れも同じ）`);
 }
 
+// ── 4. 写真・リアクション・取り消し・アイコン・消えるメッセージ・解散（アプリの engine.ts と同じ呼び方） ──
+/** メモリの中だけの Blossom サーバー（写真の暗号文と、グループのアイコン） */
+function makeBlobStore() {
+  const blobs = new Map();
+  const base = "https://blossom.example";
+  const shaHex = async (b) => hex(new Uint8Array(await (await import("@noble/hashes/sha2.js")).sha256(b)));
+  return {
+    blobs,
+    base,
+    // 写真（marmot-ts の MediaBlobTransport。アプリは transfer.ts の marmotBlobTransport）
+    media: {
+      async upload({ data }) {
+        const h = await shaHex(data);
+        blobs.set(h, data.slice());
+        return `${base}/${h}`;
+      },
+      async fetch({ url }) {
+        const got = blobs.get(url.split("/").pop());
+        if (!got) throw new Error("404");
+        return got.slice();
+      },
+    },
+    // アイコン（marmot-ts の GroupImageTransport。アプリは transfer.ts の marmotImageTransport）
+    async image(req) {
+      if (req.method === "PUT") {
+        const h = req.headers["X-SHA-256"];
+        blobs.set(h, req.body.slice());
+        return { status: 200, body: new TextEncoder().encode(JSON.stringify({ url: `${base}/${h}`, sha256: h, size: req.body.length, type: "application/octet-stream", uploaded: 1 })) };
+      }
+      const got = blobs.get(req.url.split("/").pop());
+      return got ? { status: 200, body: got.slice() } : { status: 404, body: new Uint8Array() };
+    },
+  };
+}
+
+const blobLike = (bytes, type) => ({ size: bytes.length, type, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+const rumorOf = (person, kind, content, tags) => {
+  const r = createChatRumor({ pubkey: person.pubkey, content, tags });
+  return { ...r, kind, id: "" };
+};
+
+async function featuresFlow(label, providerA, providerB) {
+  const { getEventHash } = await import("nostr-tools/pure");
+  const hub = makeHub();
+  const store = makeBlobStore();
+  const alice = makePerson(hub, providerA, "alice");
+  const bob = makePerson(hub, providerB, "bob");
+  for (const p of [alice, bob]) p.start();
+  await publishKeyPackage(bob);
+  const group = await alice.client.groups.create("写真の会", { relays: [RELAY], invitees: [await keyPackageOf(alice, bob.pubkey)] });
+  const id = group.idStr;
+  const joined = await acceptInvite(bob);
+  await until(() => group.convergenceStatus === "Settled", "落ち着く");
+
+  // 写真を使えるようにする（required: false。対応していないアプリの人もいられる）
+  const policy = encryptedMediaBlossomDefaultV2([store.base]);
+  await alice.client.groups.commit(id, { extraProposals: await Proposals.proposeSetEncryptedMediaPolicy(policy, false)(group.session.proposalContext()) });
+  await until(() => !!joined.group.snapshot.groupData?.encryptedMedia, "bob のグループでも写真が使えるようになる");
+  await until(() => group.convergenceStatus === "Settled", "落ち着く");
+
+  // 写真を送る（Blob はバイト列から作れない iPhone のまね：size・type・arrayBuffer だけの代わり）
+  const photo = rand(5000);
+  const prepared = await prepareMediaMessage(group, [{ blob: blobLike(photo, "image/jpeg"), metadata: { filename: "noroshi-1.jpg", type: "image/jpeg", dim: "40x30" } }], { transport: store.media, caption: "見て", tags: [] });
+  await alice.client.groups.send(id, prepared.intent);
+  assert.equal(store.blobs.size, 1, "置いたのは暗号文 1 つ");
+  assert.notEqual(hex([...store.blobs.values()][0].slice(0, 32)), hex(photo.slice(0, 32)), "サーバーには暗号文だけ");
+  const gotRumor = await until(async () => (await joined.group.history.queryRumors({ kinds: [9] })).find((r) => r.id === prepared.rumor.id), "写真のひとことが bob に届く");
+  const [att] = getMediaAttachments(gotRumor.tags);
+  assert.equal(att.mediaType, "image/jpeg");
+  const source = await joined.group.session.mediaSourceForRumor(gotRumor.id);
+  const stored = await downloadMediaAttachment(joined.group, att, source, { transport: store.media });
+  assert.equal(hex(stored.data), hex(photo), "bob が写真を復号できる");
+
+  // リアクション（kind 7）と取り消し（kind 5）：中身は NIP-25・NIP-09 と同じ形
+  const like = rumorOf(bob, 7, "❤️", [["e", prepared.rumor.id], ["p", alice.pubkey], ["k", "9"]]);
+  like.id = getEventHash(like);
+  await bob.client.groups.send(id, createApplicationMessageIntent(like));
+  await until(async () => (await group.history.queryRumors({ kinds: [7] })).some((r) => r.id === like.id && r.content === "❤️"), "リアクションが alice に届く");
+  const undo = rumorOf(bob, 5, "", [["e", like.id], ["k", "7"]]);
+  undo.id = getEventHash(undo);
+  await bob.client.groups.send(id, createApplicationMessageIntent(undo));
+  await until(async () => (await group.history.queryRumors({ kinds: [5] })).some((r) => r.id === undo.id), "取り消しが alice に届く");
+
+  // 消えるメッセージ（message-retention）
+  await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  await alice.client.groups.commit(id, { extraProposals: await Proposals.proposeUpdateMetadata({ messageRetention: 86400n })(group.session.proposalContext()) });
+  await until(() => joined.group.snapshot.groupData?.messageRetention === 86400n, "bob に消える時間が届く");
+  await joined.group.history.removeMessage(gotRumor.id);
+  assert.equal((await joined.group.history.queryRumors({ kinds: [9] })).some((r) => r.id === gotRumor.id), false, "期限を過ぎたひとことを履歴から消せる");
+
+  // グループのアイコン（暗号化して置き、bob が読んで復号する）
+  await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  const icon = rand(800);
+  const profile = { endpoints: [store.base], transport: (r) => store.image(r), deadlineMs: 15000 };
+  const replaced = await alice.client.groups.replaceGroupImage(id, icon, "image/png", profile);
+  assert.equal(replaced.kind, "published", `アイコンを置けた（${replaced.reason ?? ""}）`);
+  await until(() => joined.group.snapshot.groupData?.imageSource?.kind === "blossom", "bob にアイコンが届く");
+  const read = await joined.group.image.read(profile);
+  assert.equal(read.kind, "available", `bob がアイコンを読める（${read.reason ?? ""}）`);
+  assert.equal(hex(read.bytes), hex(icon));
+
+  for (const p of [alice, bob]) p.stop();
+  ok(`${label}：写真を使えるようにする → 暗号化した写真を送って復号 → リアクション → 取り消し → 消える時間 → アイコン`);
+}
+
+async function disbandFlow(label, providerA, providerB) {
+  const hub = makeHub();
+  const alice = makePerson(hub, providerA, "alice");
+  const bob = makePerson(hub, providerB, "bob");
+  for (const p of [alice, bob]) p.start();
+  await publishKeyPackage(bob);
+  const group = await alice.client.groups.create("解散の会", { relays: [RELAY], invitees: [await keyPackageOf(alice, bob.pubkey)] });
+  const id = group.idStr;
+  const joined = await acceptInvite(bob);
+  await say(alice, id, "またね");
+  await until(async () => (await bob.texts(id)).includes("またね"), "bob に届く");
+  await until(() => group.convergenceStatus === "Settled" && joined.group.convergenceStatus === "Settled", "落ち着く");
+  const seen = [];
+  bob.client.groups.on("ingestResult", (_g, r) => seen.push(r?.kind));
+  {
+    await alice.client.groups.commit(id, { extraProposals: await Proposals.proposeUpdateMetadata({ messageRetention: 86400n })(group.session.proposalContext()) });
+    await until(() => joined.group.snapshot.groupData?.messageRetention === 86400n, "消える時間が届く");
+    await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  }
+  {
+    const store = makeBlobStore();
+    const profile = { endpoints: [store.base], transport: (r) => store.image(r), deadlineMs: 15000 };
+    const replaced = await alice.client.groups.replaceGroupImage(id, rand(500), "image/png", profile);
+    assert.equal(replaced.kind, "published");
+    await until(() => joined.group.snapshot.groupData?.imageSource?.kind === "blossom", "bob にアイコンが届く");
+    await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  }
+  {
+    await say(bob, id, "返事");
+    await until(async () => (await alice.texts(id)).includes("返事"), "alice に届く");
+    await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  }
+  // 解散の前に、両方の端末が落ち着くのを待つ（アプリでも、解散のボタンは落ち着いたあとに押す）
+  await until(() => group.convergenceStatus === "Settled" && joined.group.convergenceStatus === "Settled", "両方が落ち着く");
+  const enabled = await group.enableDisbanding();
+  await until(() => group.convergenceStatus === "Settled", "落ち着く");
+  const result = await group.disband();
+  await until(() => joined.group.status === "disbanded", `bob のグループも解散したとわかる（${enabled.kind}・${result.kind}・alice ${group.status}・bob が受け取った ${seen.join(",")}）`, 30000);
+  for (const p of [alice, bob]) p.stop();
+  ok(`${label}：消える時間・アイコンを変えたあと、解散すると相手のグループも解散になる`);
+}
+
 // ── 5. 関所（gate.ts）：ほかの人の commit を処理している最中に送りはじめても、そのあとのひとことを読める ──
 // marmot-ts 0.9.0 は、commit が届いた 10〜30 ミリ秒あとに送りはじめると、送ったあとに状態が前のエポックへ戻り、
 // そのあとのひとことを読めなくなることがある。関所を通すと、どの間でも起きないことを確かめる
@@ -458,11 +609,15 @@ async function raceCheck() {
 
 if (HERMES) {
   await flow("iPhone のまね（WebCrypto なし）", hermesCryptoProvider, hermesCryptoProvider);
+  await featuresFlow("iPhone のまね（WebCrypto なし）", hermesCryptoProvider, hermesCryptoProvider);
+  await disbandFlow("iPhone のまね（WebCrypto なし）", hermesCryptoProvider, hermesCryptoProvider);
 } else {
   await raceCheck();
   await flow("WebCrypto 版どうし", undefined, undefined);
   await flow("WebCrypto 版が作り、iPhone 用の部品が参加", undefined, hermesCryptoProvider);
   await flow("iPhone 用の部品が作り、WebCrypto 版が参加", hermesCryptoProvider, undefined);
+  await featuresFlow("WebCrypto 版が作り、iPhone 用の部品が参加", undefined, hermesCryptoProvider);
+  await disbandFlow("iPhone 用の部品が作り、WebCrypto 版が参加", hermesCryptoProvider, undefined);
 
   // 3. iPhone のまねは、別のプロセスで（グローバルを消すので）
   const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url)], {

@@ -51,16 +51,33 @@ if (process.env.WATCH_PUBKEY) {
     .split(",")
     .map((s) => s.trim())
     .filter((t) => TYPES.includes(t));
+  // グループチャット（Marmot）：アプリの「メンバーと設定」の「通知サーバー用の番号」を、カンマ区切りで書く（h@wss://リレー|wss://リレー）
+  const groups = parseMarmotGroups(process.env.WATCH_MARMOT_GROUPS ?? "");
+  if (groups.length > 0) console.log(`[ntfy] グループチャット ${groups.length} 個の新着も知らせます`);
   fixed.push({
     name: "ntfy",
     pubkey,
     relays: [],
+    groups,
     types,
     deliver: createNtfySender({ server, topic, token: process.env.NTFY_TOKEN || undefined, scheme: process.env.APP_SCHEME ?? "satsosnostr" }),
   });
   // トピック名は知っている人が通知を読めるので、ログには先頭だけ出す（全部は .env か data/ntfy-topic.txt）
   console.log(`[ntfy] ${server.replace(/\/+$/, "")}/${topic.slice(0, 8)}… に送ります（${types.join(", ")}）`);
   console.log("[ntfy] iPhone の ntfy アプリで、このトピックを購読してください（トピック名の全部は data/ntfy-topic.txt。人に教えない）");
+}
+
+/** WATCH_MARMOT_GROUPS を読む（形の合わないものは捨てる。30 個・リレーは 4 つまで） */
+function parseMarmotGroups(text) {
+  const out = [];
+  for (const item of text.split(",")) {
+    const [h, relays = ""] = item.trim().split("@");
+    if (!/^[0-9a-f]{64}$/.test(h ?? "")) continue;
+    const urls = relays.split("|").map((r) => r.trim()).filter((r) => /^wss?:\/\/[^\s|,@]+$/.test(r)).slice(0, 4);
+    if (urls.length > 0) out.push({ h, relays: urls });
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 const followsOnly = process.env.NOTIFY_FOLLOWS_ONLY === "1";

@@ -3,7 +3,7 @@
 import "./eventId.js";
 import NDK, { NDKRelaySet, NDKSubscriptionCacheUsage, normalizeRelayUrl } from "@nostr-dev-kit/ndk";
 
-import { buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
+import { buildGroupMessage, buildMessage, buildReactionSummary, HEX64, notifyType, zapRequest } from "./format.js";
 import { createZapVerifier } from "./lnurl.js";
 import { reviveRelays } from "./reconnect.js";
 import { copyFilter, fetchLatestVerified, matches, rawOf } from "./verify.js";
@@ -15,6 +15,10 @@ const DM_KIND = 1059;
 const DM_BACK_SEC = 2 * 86400 + 600;
 // 購読を始めたときにリレーがためていた分（EOSE より前）は知らせないので、たくさんは受け取らない
 const DM_BACKLOG_LIMIT = 20;
+// グループチャット（Marmot）のメッセージ（kind 445。使い捨ての鍵で署名した暗号文。h タグがグループの番号）
+const GROUP_KIND = 445;
+/** 同じグループの知らせは、この間に 1 回まで（中身を読めないので、続けて届いたものを 1 つにまとめる） */
+export const GROUP_GAP_MS = 3 * 60 * 1000;
 /** NDK に渡す「署名をすべて確かめる」設定（inbox.js でも使う） */
 export const VERIFY_ALL = { initialValidationRatio: 1, lowestValidationRatio: 1, validationRatioFn: () => 1 };
 const NAME_TTL = 6 * 3600 * 1000;
@@ -88,6 +92,12 @@ export class Watcher {
     this.subs = new Map();
     /** @type {Map<string, Set<string>>} リレーごとに見張る公開鍵 */
     this.relayPubkeys = new Map();
+    /** @type {Map<string, Set<string>>} リレーごとに見張るグループ（h タグ） */
+    this.relayGroups = new Map();
+    /** @type {Map<string, Set<string>>} グループ（h タグ）ごとに知らせる公開鍵 */
+    this.groupOwners = new Map();
+    /** @type {Map<string, number>} 公開鍵とグループごとの、最後に知らせた時刻 */
+    this.groupNotified = new Map();
     /** つなぎ直して、購読を作り直すのを待っているリレー */
     this.reconnected = new Set();
     /** 届いた写しの確かめ（購読を作り直しても使い続ける） */
@@ -139,7 +149,26 @@ export class Watcher {
     for (const url of this.defaultRelays) add(url, this.pubkeys);
     for (const [pubkey, relays] of watch) for (const url of relays) add(url, [pubkey]);
     this.relayPubkeys = relayPubkeys;
-    const wanted = new Set(relayPubkeys.keys());
+    // グループチャット（Marmot）：グループのリレーで、そのグループの番号だけを聞く
+    const relayGroups = new Map();
+    const groupOwners = new Map();
+    for (const [h, { owners, relays }] of this.groupList()) {
+      groupOwners.set(h, owners);
+      for (const url of relays) {
+        let key;
+        try {
+          key = normalizeRelayUrl(url);
+        } catch {
+          continue;
+        }
+        const set = relayGroups.get(key) ?? new Set();
+        set.add(h);
+        relayGroups.set(key, set);
+      }
+    }
+    this.relayGroups = relayGroups;
+    this.groupOwners = groupOwners;
+    const wanted = new Set([...relayPubkeys.keys(), ...relayGroups.keys()]);
 
     if (!this.ndk) {
       // 署名はすべて確かめる。NDK は既定だと 10 件確かめたあと 1 割しか確かめず、あとから足したリレーでは
@@ -173,7 +202,7 @@ export class Watcher {
       for (const list of this.subs.values()) for (const sub of list) sub.stop();
       this.subs.clear();
     }
-    if (!this.ndk || this.pubkeys.length === 0) return;
+    if (!this.ndk || (this.pubkeys.length === 0 && this.relayGroups.size === 0)) return;
     // 起動前のイベントは通知しない（再起動のたびに過去の通知が届かないように）
     const since = Math.max(this.startedAt, this.lastSeen - RESUB_BACK_SEC);
     const nowSec = Math.floor(this.now() / 1000);
@@ -181,12 +210,14 @@ export class Watcher {
     // あとから届いた本物（NDK は onEventDup にしか渡さない）を通知にする。
     // 確かめた id は購読を作り直しても覚えておく（つなぎ直しのたびに同じイベントを確かめ直さない）
     this.pass ??= copyFilter({ futureSec: FUTURE_SEC, now: this.now });
-    for (const [url, pubkeys] of this.relayPubkeys) {
+    for (const url of new Set([...this.relayPubkeys.keys(), ...this.relayGroups.keys()])) {
       if (only && !only.has(url)) continue;
       for (const sub of this.subs.get(url) ?? []) sub.stop();
       this.subs.delete(url);
       const relay = this.ndk.pool.relays.get(url);
-      if (!relay || pubkeys.size === 0) continue;
+      const pubkeys = this.relayPubkeys.get(url) ?? new Set();
+      const hs = this.relayGroups.get(url) ?? new Set();
+      if (!relay || (pubkeys.size === 0 && hs.size === 0)) continue;
       const opts = {
         closeOnEose: false,
         groupable: false,
@@ -217,17 +248,43 @@ export class Watcher {
         const ok = this.pass(raw);
         if (ok) this.enqueue(ok);
       };
-      this.subs.set(url, [
-        this.ndk.subscribe(filter, { ...opts, onEvent: take, onEventDup: take }),
-        this.ndk.subscribe(dmFilter, {
-          ...opts,
-          onEvent: takeDm,
-          onEventDup: takeDm,
-          onEose: () => {
-            live = true;
-          },
-        }),
-      ]);
+      const list = [];
+      if (pubkeys.size > 0) {
+        list.push(
+          this.ndk.subscribe(filter, { ...opts, onEvent: take, onEventDup: take }),
+          this.ndk.subscribe(dmFilter, {
+            ...opts,
+            onEvent: takeDm,
+            onEventDup: takeDm,
+            onEose: () => {
+              live = true;
+            },
+          }),
+        );
+      }
+      if (hs.size > 0) {
+        // グループのメッセージ：DM と同じく、購読を始めたときにためていた分は知らせず、EOSE のあとに届いたものだけ
+        const groupFilter = { kinds: [GROUP_KIND], "#h": [...hs], since: nowSec - RESUB_BACK_SEC, limit: DM_BACKLOG_LIMIT };
+        let groupLive = false;
+        const takeGroup = (event) => {
+          if (!groupLive) return;
+          const raw = rawOf(event);
+          if (!matches(groupFilter, raw)) return;
+          const ok = this.pass(raw);
+          if (ok) this.enqueue(ok);
+        };
+        list.push(
+          this.ndk.subscribe(groupFilter, {
+            ...opts,
+            onEvent: takeGroup,
+            onEventDup: takeGroup,
+            onEose: () => {
+              groupLive = true;
+            },
+          }),
+        );
+      }
+      this.subs.set(url, list);
     }
     if (!only) this.subscribedAt = this.now();
   }
@@ -305,6 +362,39 @@ export class Watcher {
     return set;
   }
 
+  /** 見張るグループチャット（アプリから登録された端末＋ .env の固定の宛先の groups） */
+  groupList() {
+    const map = this.store.groupWatch();
+    for (const f of this.fixed) {
+      for (const g of f.groups ?? []) {
+        const item = map.get(g.h) ?? { owners: new Set(), relays: new Set() };
+        item.owners.add(f.pubkey);
+        g.relays.forEach((r) => item.relays.add(r));
+        map.set(g.h, item);
+      }
+    }
+    return map;
+  }
+
+  /** グループのメッセージが届いた：そのグループの人に「新しいメッセージ」を知らせる（3 分に 1 回まで） */
+  async handleGroup(event) {
+    const h = event.tags.find((t) => t[0] === "h")?.[1];
+    if (typeof h !== "string" || !HEX64.test(h)) return;
+    for (const owner of this.groupOwners.get(h) ?? []) {
+      if (!this.store.markSeen(`${owner}:${event.id}`)) continue;
+      const key = `${owner}:${h}`;
+      const last = this.groupNotified.get(key) ?? 0;
+      if (this.now() - last < GROUP_GAP_MS) continue;
+      this.groupNotified.set(key, this.now());
+      if (this.groupNotified.size > 5000) this.groupNotified.delete(this.groupNotified.keys().next().value);
+      const message = buildGroupMessage();
+      const hasTarget = this.store.tokensFor(owner, message.type).length > 0 || this.fixed.some((f) => f.pubkey === owner && f.types.includes(message.type));
+      if (!hasTarget) continue;
+      if (!this.allow(owner, null, "dm")) continue;
+      await this.sendTo(owner, message);
+    }
+  }
+
   /** 見張る公開鍵とリレー（アプリから登録された端末＋ .env の固定の宛先） */
   watchList() {
     const watch = this.store.watchList();
@@ -343,6 +433,7 @@ export class Watcher {
   /** 1 件のイベントを、宛先の公開鍵ごとに通知する */
   async handle(event) {
     if (!event || typeof event !== "object" || !Array.isArray(event.tags) || typeof event.pubkey !== "string") return;
+    if (event.kind === GROUP_KIND) return this.handleGroup(event);
     const nowSec = Math.floor(this.now() / 1000);
     if (Number.isFinite(event.created_at)) this.lastSeen = Math.max(this.lastSeen, Math.min(event.created_at, nowSec));
     const owners = new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1]));
@@ -523,6 +614,7 @@ export class Watcher {
  * @property {string} name     ログに出す名前（ntfy）
  * @property {string} pubkey   見張る公開鍵（hex）
  * @property {string[]} relays 見張るリレー
+ * @property {{ h: string, relays: string[] }[]} [groups] 見張るグループチャット（Marmot。h タグとリレー）
  * @property {string[]} types  届ける通知の種類
  * @property {(message: object) => Promise<void>} deliver
  */
