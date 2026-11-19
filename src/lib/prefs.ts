@@ -7,6 +7,7 @@ import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMo
 import { isAccentPref, isThemeMode, type AccentPref, type ThemeMode } from "@/theme/themes";
 import { DEFAULT_SKIN, isSkinCard, isSkinId, isSkinLine, type SkinCard, type SkinId, type SkinLine } from "@/theme/skins";
 import { cleanStoryRingLook, DEFAULT_STORY_RING_LOOK, type StoryRingLook } from "@/theme/postLook";
+import { cleanUiStyle, DEFAULT_UI_STYLE, type UiStyle } from "@/theme/uiStyle";
 import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
@@ -49,6 +50,9 @@ type Prefs = {
   /** 投稿のカードの色（着せ替えに合わせる・白・人ごとの色） */
   skinCard: SkinCard;
   setSkinCard: (card: SkinCard) => void;
+  /** 画面ごとの見た目（シンプル・デザインに合わせる。theme/uiStyle.ts） */
+  uiStyle: UiStyle;
+  setUiStyle: (style: Partial<UiStyle>) => void;
   sound: boolean;
   /** 触覚の強さ（オフ・ひかえめ・ふつう・しっかり） */
   haptics: HapticLevel;
@@ -216,6 +220,8 @@ export const usePrefs = create<Prefs>()(
       setSkinLine: (skinLine) => set({ skinLine: isSkinLine(skinLine) ? skinLine : "normal" }),
       skinCard: "auto",
       setSkinCard: (skinCard) => set({ skinCard: isSkinCard(skinCard) ? skinCard : "auto" }),
+      uiStyle: DEFAULT_UI_STYLE,
+      setUiStyle: (style) => set((st) => ({ uiStyle: cleanUiStyle({ ...st.uiStyle, ...style }) })),
       sound: true,
       haptics: "normal",
       setHaptics: (haptics) => set({ haptics }),
@@ -393,6 +399,7 @@ export const usePrefs = create<Prefs>()(
         if (p.skin !== undefined && !isSkinId(p.skin)) delete p.skin;
         if (p.skinLine !== undefined && !isSkinLine(p.skinLine)) delete p.skinLine;
         if (p.skinCard !== undefined && !isSkinCard(p.skinCard)) delete p.skinCard;
+        if (p.uiStyle !== undefined) p.uiStyle = cleanUiStyle(p.uiStyle);
         // 投稿の見た目の細かい選び方と色のテーマ（2026-11-16 にやめた。着せ替えにした）
         for (const k of ["palette", "postLayout", "postFrame", "actionStyle", "reactionStyle", "repostStyle"]) delete (p as Record<string, unknown>)[k];
         delete (p as Record<string, unknown>).homeView;

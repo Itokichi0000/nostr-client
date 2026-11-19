@@ -452,6 +452,9 @@ export function useNoteFeed(
     // （新しい 1 ページだけを取ると、離れていた間の投稿が途中で抜ける）
     let newestSeen = 0;
     for (const e of map.values()) newestSeen = Math.max(newestSeen, e.created_at ?? 0);
+    // 先の時刻の投稿（15 分先までは受け取る）があっても、「いま」より先からは聞かない。先の時刻から聞くと、
+    // 離れていたあいだの投稿がまるごと抜け、下へ読んでも埋まらなかった
+    newestSeen = Math.min(newestSeen, Math.floor(Date.now() / 1000));
     // 条件が変わったときは、新しく加わった人の投稿も出るよう 1 ページ取り直す（取得済みの投稿は残る）
     const resuming = newestSeen > 0 && !refiltered;
     const limit = resuming ? Math.max(CATCH_UP, pageSizeRef.current) : pageSizeRef.current;

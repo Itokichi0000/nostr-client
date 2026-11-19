@@ -11,12 +11,12 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { useLookName } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { openQuickReactionChooser } from "@/components/note/quickReaction";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { MOTION, Squish } from "@/components/motion";
 import { SafetySettings, useFortressLeft } from "@/components/settings/SafetySettings";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { closeSheet, openSheet } from "@/components/overlay/ActionSheet";
+import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -664,22 +664,6 @@ export default function SettingsScreen() {
       })),
     });
 
-  const chooseQuickReaction = () =>
-    openSheet({
-      title: t("＋ の長押しで送るもの"),
-      header: (
-        <EmojiPicker
-          selected={prefs.quickReaction.label}
-          onPick={(choice) => {
-            closeSheet();
-            prefs.setQuickReaction({ label: choice.label, url: choice.custom?.url });
-            feedback.tap();
-          }}
-        />
-      ),
-      items: prefs.quickReaction.label === "+" ? [] : [{ label: t("❤️ に戻す"), icon: "heart", onPress: () => prefs.setQuickReaction({ label: "+" }) }],
-    });
-
   /** 使っていないアカウントをログアウトする */
   const removeAccount = (pubkey: string, accountMode: SignerMode) =>
     Alert.alert(t("このアカウントをログアウトしますか？"), accountMode === "local" && !isWeb ? t("{place}秘密鍵も消します。", { place: t(KEY_PLACE) }) : undefined, [
@@ -698,7 +682,9 @@ export default function SettingsScreen() {
   const doLogout = () =>
     Alert.alert(
       t("ログアウトしますか？"),
-      mode === "local" && !isWeb ? t("{place}秘密鍵と、この端末の DM の記録も消します。", { place: t(KEY_PLACE) }) : t("この端末の DM の記録と、送っていない予約も消します。"),
+      mode === "local"
+        ? t("この端末に保存した秘密鍵も消えます。控えた秘密鍵（nsec）がないと、このアカウントには二度とログインできません。まだなら、先に「秘密鍵を控える」で控えてください。\n\nこの端末の DM の記録と、送っていない予約も消えます。")
+        : t("この端末の DM の記録と、送っていない予約も消します。"),
       [
         { text: t("やめる"), style: "cancel" },
         {
@@ -789,9 +775,9 @@ export default function SettingsScreen() {
               <>
                 <Card title={t("リアクション")}>
                   <Row
-                    label={t("＋ の長押しで送るもの")}
-                    hint={t("押すと絵文字・スタンプを選べます")}
-                    onPress={chooseQuickReaction}
+                    label={t("ワンタップで付けるリアクション")}
+                    hint={t("ハートを押したとき（枠つきのボタンでは ＋ の長押し）・写真のダブルタップで付くもの")}
+                    onPress={openQuickReactionChooser}
                     right={
                       <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-chip">
                         <ReactionGlyph label={prefs.quickReaction.label === "+" ? "❤️" : prefs.quickReaction.label} url={prefs.quickReaction.url} size={18} />
@@ -903,7 +889,9 @@ export default function SettingsScreen() {
                 <Card
                   footer={
                     canSign
-                      ? t("ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。")
+                      ? mode === "local"
+                        ? t("ログアウトすると、この端末の秘密鍵・DM の記録・送っていない予約が消えます。秘密鍵の控えがないと、二度とログインできません。先に「秘密鍵を控える」を。")
+                        : t("ログアウトすると、この端末の DM の記録と、送っていない予約も消えます。")
                       : t("読み取り専用のログインでは、アカウントを消す依頼に署名できないため「アカウントを消す」は出していません（ログアウトはできます）。")
                   }
                 >
@@ -1133,6 +1121,9 @@ export default function SettingsScreen() {
 
             {show("relays") ? (
               <>
+                {/* 開発リレー（このパソコンのテスト用リレー）への切り替えは、開発のときだけ出す。配ったアプリで押すと、
+                    次に開いたときからどこにもつながらず、わけもわからなくなる（もう開発リレーにしている人には、戻せるように出す） */}
+                {__DEV__ || bootMode === "dev" || prefs.relayMode === "dev" ? (
                 <Card title={t("つなぎ方")} footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">{t("切り替えはアプリの再起動後に反映されます。")}</Footnote> : undefined}>
                   <ChoiceRow
                     label={t("つなぐリレー")}
@@ -1145,6 +1136,7 @@ export default function SettingsScreen() {
                     onChange={(m) => prefs.setRelayMode(m)}
                   />
                 </Card>
+                ) : null}
                 {bootMode === "dev" ? (
                   <Card title={t("開発リレー")}>
                     <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
@@ -1253,14 +1245,10 @@ export default function SettingsScreen() {
                       ? t("Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。")
                       : t("アプリを開いているあいだの通知は「通知」タブで見られます。")
                   }
-                  more={t("パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。")}
+                  more={t("自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと README にやり方があります）。")}
                 >
-                  <Row
-                    icon="bell"
-                    label={t("ntfy アプリで受け取る")}
-                    hint={isAndroid ? t("Android の ntfy アプリ（Google Play・F-Droid）で受け取れます") : t("iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）")}
-                  />
-                  <Row icon="external" label={t("ntfy の使い方")} accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} />
+                  <Row icon="bell" label={t("プッシュ通知は準備中です")} hint={t("いまは、アプリを開いているあいだだけ届きます")} />
+                  {__DEV__ ? <Row icon="external" label={t("ntfy の使い方")} accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} /> : null}
                 </Card>
               )
             ) : null}

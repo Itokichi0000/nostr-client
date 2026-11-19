@@ -1,6 +1,7 @@
 // 投稿の下に並ぶ、押されたスタンプ（リアクション）。形は着せ替えで決まる（theme/postLook.ts）
 //   pop   … 太い線の札。自分のものは塗って、ずらした影
 //   mochi … 下に厚みのある、ぷっくりした札に、スタンプと数
+//   flat  … 枠のない小さな札（自分のものだけ淡い色と細い線）。いいね（ハート）だけのときは出さない（数はハートのボタンに出る）
 import { Image } from "expo-image";
 import { useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -115,7 +116,7 @@ export function ReactionChips(props: Props) {
   const { shown, drop } = useLeaving(props.items, chipKey, settledFor(props.eventId));
   if (shown.length === 0) return null;
   const p: LayoutProps = { ...props, shown, drop };
-  return props.look === "pop" ? <Pops {...p} /> : <Mochis {...p} />;
+  return props.look === "pop" ? <Pops {...p} /> : props.look === "flat" ? <Flats {...p} /> : <Mochis {...p} />;
 }
 
 const chipKey = (it: ReactionItem) => it.label;
@@ -218,6 +219,43 @@ function Pops({ shown, eventId, onPress, drop }: LayoutProps) {
               >
                 <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 18} />
                 <Txt className="text-[13px] font-bold" style={{ color: it.mine ? skin.hi.hiText : colors.fg }} maxFontSizeMultiplier={1.2}>
+                  {it.n}
+                </Txt>
+                {it.rapid ? <RapidMark n={it.rapid} /> : null}
+              </View>
+            </Squish>
+          </ChipSlot>
+        );
+      })}
+    </View>
+  );
+}
+
+/** 飾りなしの札：高さ 28 の小さな札。地は淡い灰色、自分のものはアクセントの淡い地と細い線 */
+function Flats({ shown, eventId, onPress, drop }: LayoutProps) {
+  const { colors } = useTheme();
+  return (
+    <View className="flex-row flex-wrap" style={{ gap: 6 }}>
+      {shown.map((sh) => {
+        const it = sh.item;
+        return (
+          <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
+            <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={4} to={MOTION.pressIcon}>
+              <View
+                className="flex-row items-center"
+                style={{
+                  height: 28,
+                  gap: 4,
+                  paddingLeft: 7,
+                  paddingRight: 9,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: it.mine ? colors.accent : "transparent",
+                  backgroundColor: it.mine ? colors.soft : colors.chip,
+                }}
+              >
+                <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 18 : 15} />
+                <Txt tone={it.mine ? "accent" : "sub"} className="text-[12.5px] font-bold" maxFontSizeMultiplier={1.2}>
                   {it.n}
                 </Txt>
                 {it.rapid ? <RapidMark n={it.rapid} /> : null}

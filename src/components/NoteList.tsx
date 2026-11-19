@@ -372,7 +372,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // 絞り込みで 1 件も残らないときは、空と決める前にさかのぼって探す（プロフィールの「返信」タブなど）。6 回まで
   const [dig, setDig] = useState({ key: feed.key, n: 0 });
   const tries = dig.key === feed.key ? dig.n : 0;
-  const digging = !!only && items.length === 0 && feed.eose && !feed.exhausted && tries < 6;
+  // 1 件も届いていない一覧は、さかのぼるところがない（loadMore は何もしない）。前はここで待ち続けて、作ったばかりのアカウントの
+  // マイページ・投稿のない人のプロフィールが、ずっと読み込み中の影のままだった
+  const digging = !!only && items.length === 0 && feed.events.length > 0 && feed.eose && !feed.exhausted && tries < 6;
   const { loadMore, loadingMore } = feed;
   useEffect(() => {
     if (!digging || loadingMore) return;
@@ -773,7 +775,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   };
 
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
+    <View className="flex-1" style={{ backgroundColor: frame === "flat" ? colors.panel : colors.page }} onLayout={(e) => e.nativeEvent.layout.height > 0 && restore()}>
       {/* 遊び機能（初期オフ）：ホームの一覧の地に模様をうすく敷く */}
       {rememberPosition ? <Wallpaper /> : null}
       {windMail ? <WindDriver rows={items} locked={lockedRows} /> : null}

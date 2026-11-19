@@ -46,7 +46,6 @@ const note: Dict = {
   "暴言・嫌がらせ": "Abuse or harassment",
   "違法な内容": "Illegal content",
   "その他": "Other",
-  "通報は公開されます（誰が通報したかも見えます）": "Reports are public (others can see who reported)",
   "通報しました。この投稿は表示しません": "Reported. This post is now hidden",
   "{name} を通報": "Report {name}",
   "通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）": "Reported. Posts from this person are now hidden (undo in Settings → Mute)",
@@ -523,6 +522,12 @@ const note: Dict = {
   "訳さない言葉": "Don't translate",
   "読める言葉を選ぶと、その言葉の投稿には「翻訳する」を出さず、自動でも訳しません": "Pick languages you can read. Posts in them won't show \"Translate\" or be auto-translated",
   "訳さない言葉：{lang}": "Don't translate: {lang}",
+  "いいね {n}件、{mine} でリアクション済み。押すと {quick} を付ける・外す、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. You reacted with {mine}. Tap to add or remove {quick}; long-press to pick an emoji or stamp",
+  "いいね {n}件。押すと {quick} を付ける、長押しで絵文字・スタンプを選ぶ": "Likes: {n}. Tap to add {quick}; long-press to pick an emoji or stamp",
+  "これからは {emoji} をワンタップで付けます": "From now on, one tap adds {emoji}",
+  "ワンタップで付けるものを変える（いま {emoji}）": "Change the one-tap reaction (now {emoji})",
+  "ハートを押したとき・写真をダブルタップしたときに付くもの": "Added when you tap the heart or double-tap a photo",
+  "通報は公開されます（だれが通報したかも見えます）。理由を押すと、すぐに送ります。": "Reports are public (others can see who reported). Tapping a reason sends it right away.",
 };
 
 void plural;

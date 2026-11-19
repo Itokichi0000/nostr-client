@@ -219,7 +219,11 @@ export default function SearchScreen() {
   const lang = useLang();
   /** ホームのフィードを切り替えて戻る（フォローがまだない人の入り口。英語の画面では English のフィード） */
   const showFeed = (id: "japanese" | "english" | "trend") => {
-    usePrefs.getState().setLastFeed(id);
+    const p = usePrefs.getState();
+    // ホームに出していないフィード（はじめはトレンドを出していない）は、足してから切り替える。
+    // 足さないと、戻ってもフォローのまま（「まだ誰もフォローしていません」）で、押しても何も起きないように見えた
+    if (!p.homeFeeds.includes(id)) p.setHomeFeeds([...p.homeFeeds, id]);
+    p.setLastFeed(id);
     goBack();
   };
 
@@ -388,7 +392,7 @@ export default function SearchScreen() {
       {!input.trim() ? (
         <View className="gap-[10px] p-[12px]">
           <Txt tone="sub" className="text-[12px] leading-[20px]">
-            {t("名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。")}
+            {t("名前・npub・name@domain の形のアドレス・#ハッシュタグ・言葉で探せます。")}
           </Txt>
           {follows.size === 0 ? (
             // まだ誰もフォローしていない人の入り口：探す前に、日本語の投稿やトレンドを眺めて人を見つけられる

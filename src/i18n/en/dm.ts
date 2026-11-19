@@ -528,7 +528,6 @@ const dm: Dict = {
   "参加者を見る": "View members",
   "グループ · あなたと {n} 人": (v) => `Group · you and ${plural(v.n, "other", "others")}`,
   "暗号化されたグループ（NIP-17）": "Encrypted group (NIP-17)",
-  "暗号化された会話（NIP-17）": "Encrypted conversation (NIP-17)",
   "本文は参加者にしか読めません。1 人ずつ封筒に入れて送ります": "Only members can read messages. Each copy is sealed separately for each person",
   "本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています": "Only you and they can read messages. Relays can't even tell when you sent them",
   "{name} は DM を受け取るリレー（kind 10050）を公開していません。代わりに相手の読み込みリレーへ送りますが、相手のアプリによっては届いたことに気づけません":
@@ -668,6 +667,8 @@ const dm: Dict = {
   "解散できるのは管理者だけです": "Only admins can disband the group",
   "通知サーバー用の番号をコピー": "Copy ID for notification server",
   "長押しでリアクション・返信・コピー": "Long-press to react, reply, or copy",
+  "暗号化されたグループ": "Encrypted group",
+  "{name} は DM を受け取るリレーを公開していません。代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません": "{name} hasn't published relays for receiving DMs. Messages go to the relays they usually read instead, but some apps may not notice them.",
 };
 
 export default dm;

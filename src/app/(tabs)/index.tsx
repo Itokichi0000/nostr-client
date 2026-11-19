@@ -26,6 +26,7 @@ import { HighlightsList, useHighlightsFeed, usePopularFeed } from "@/components/
 import { ArticleFeed } from "@/components/article/ArticleFeed";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
+import { SkinArea } from "@/theme/ThemeProvider";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { ModeHost } from "@/components/modes/ModeHost";
@@ -483,13 +484,16 @@ export default function FeedScreen() {
 
   return (
     <View className="flex-1 bg-panel">
-      <HomeHeader
-        compact={compact}
-        lit={relays.lit}
-        total={Math.max(relays.total, 1)}
-        right={headerRight}
-      />
-      <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
+      {/* 画面ごとの見た目：ホームの上（見出し・けむりの列・フィードのタブ）は「シンプル」なら飾りなし */}
+      <SkinArea area="homeTop">
+        <HomeHeader
+          compact={compact}
+          lit={relays.lit}
+          total={Math.max(relays.total, 1)}
+          right={headerRight}
+        />
+        <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
+      </SkinArea>
       {feed === "relay" ? <RelayPicker /> : null}
       {/* 一覧を横にはらって、となりのフィードへ（広場は横にすべらせて歩くので使わない） */}
       <FeedSwipe motionKey={feed} enabled={!plaza} onPrev={prevFeed ? () => setFeed(prevFeed) : undefined} onNext={nextFeed ? () => setFeed(nextFeed) : undefined}>

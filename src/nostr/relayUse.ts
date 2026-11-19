@@ -21,6 +21,10 @@ import { ndk } from "./ndk";
 const reasons = new Map<string, Map<string, number>>();
 /** holdRelay より前からつながっていた印 */
 const PREEXISTING = "preexisting";
+/** アプリのリレー（設定のリレー＋自分のリレー一覧）としてつないでいる理由（userRelays.ts の applyRelays） */
+const APP_REASON = "app";
+/** NDK が一時的につないでいたのを借りたリレー（holdRelay が「30 秒で外す」予約を取り消したもの。手放すときに NDK に返す） */
+const borrowed = new Set<string>();
 /** 偽の署名を送ってきたリレー。このセッションのあいだはつながない */
 const quarantined = new Set<string>();
 
@@ -80,6 +84,8 @@ export function holdRelay(url: string, reason: string, { explicit = true }: { ex
   let held = reasons.get(u);
   if (!held) {
     held = new Map<string, number>();
+    // NDK が使っていたリレー（フォローの人の書き込みリレーなど）を借りた。手放すときは外さずに NDK に返す（forget）
+    if (wasTemporary) borrowed.add(u);
     // 理由を数える前から NDK がつないでいたリレー（アプリのリレーなど）は、ここで手放しても切らない。
     // NDK が一時的につないでいただけのもの（アウトボックス）は、予約を取り消したのでこちらの持ち物にする
     if (ndk.pool.relays.has(u) && !wasTemporary) held.set(PREEXISTING, 1);
@@ -140,6 +146,10 @@ export function releaseRelay(url: string, reason: string) {
   roleChanged(reason, u, false);
   if (held.size === 1 && held.has(PREEXISTING)) {
     reasons.delete(u);
+    // アプリのリレーから外した（設定で消した・「自分のリレー一覧も使う」をオフにした）ときは、すぐ切る。
+    // 前は、はじめからつないでいたリレーは外してもアプリを開き直すまでつながったままで、タイムラインの購読も送り続けていた。
+    // ほかの理由（DM など）を手放しただけのときは、今までどおり切らない
+    if (reason === APP_REASON) forget(u);
     return;
   }
   if (held.size > 0) return;
@@ -153,11 +163,29 @@ export function releaseRelay(url: string, reason: string) {
  * DM を送った先・検索リレーなどがつながったまま増えていった（使うほど重くなる原因の 1 つ）
  */
 function forget(u: string) {
+  const list = ndk.explicitRelayUrls;
+  if (list) for (let i = list.length - 1; i >= 0; i--) if (norm(list[i]) === u) list.splice(i, 1);
+  // NDK が使っていたリレーを借りていたときは、外さずに NDK に返す。外すと、そのリレーで続いていた購読
+  // （ホームの、フォローの人の書き込みリレーへの購読）まで切れ、次に作り直すまでその人たちの投稿が届かなくなっていた
+  // （DM の会話を開く・足あとを送るだけで起きる：相手の DM 用リレーは、その人の書き込みリレーと同じことが多い）
+  const wasBorrowed = borrowed.delete(u);
+  if (wasBorrowed && handBack(u)) return;
   ndk.pool.removeRelay(u);
   adoptTemporary(u);
-  const list = ndk.explicitRelayUrls;
-  if (!list) return;
-  for (let i = list.length - 1; i >= 0; i--) if (norm(list[i]) === u) list.splice(i, 1);
+}
+
+/**
+ * 借りていたリレーを NDK に返す：「使われなくなったら外す」予約を付け直す（続く購読が使っているあいだは外さない。
+ * ndk.ts の keepLiveTemporaryRelays）。NDK は予約のあるリレーにだけ予約を付け直すので、空の予約を置いてから頼む
+ */
+function handBack(u: string): boolean {
+  const relay = ndk.pool.relays.get(u);
+  const timers = temporaryTimers();
+  const pool = ndk.pool as unknown as { useTemporaryRelay?: (relay: NDKRelay, removeIfUnusedAfter?: number) => void };
+  if (!relay || !timers || typeof pool.useTemporaryRelay !== "function") return false;
+  timers.set(u, setTimeout(() => {}, 0));
+  pool.useTemporaryRelay(relay);
+  return timers.has(u);
 }
 
 /** どこかの用途でつないでおくと決めたリレーか（切れたらつなぎ直す対象） */

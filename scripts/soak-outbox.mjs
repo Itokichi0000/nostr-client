@@ -343,7 +343,7 @@ async function main() {
           await page.getByLabel("投稿の本文").fill(text, { timeout: 5000 });
           const before = await page.evaluate(() => (globalThis.__noroshiPublishes?.() ?? []).length);
           const pressed = Date.now();
-          await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click({ timeout: 5000 });
+          await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click({ timeout: 5000 });
           // 押してから、自分の投稿がタイムラインに出るまで・投稿画面が閉じるまで
           let shown = null;
           let closed = null;

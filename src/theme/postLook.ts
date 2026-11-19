@@ -2,10 +2,11 @@
 // ポップの仲間は "pop"（太い線とずらした影）、「いつもの」は "mochi"（厚みのあるぷっくり）。前の細かい選び方と 7 つのデザインはやめた（10-91 章）。
 // 絵や部品は components/note/ActionFace.tsx・PostFrame.tsx・ReactionChips.tsx
 
-export type ActionStyleId = "mochi" | "pop";
-export type PostFrameId = "mochi" | "pop";
-export type PostLayoutId = "mochi" | "pop";
-export type ReactionStyleId = "mochi" | "pop";
+// "flat"（2026-11-19）：飾りなし。区切り線のリスト・枠のないボタン（設定 → 色と投稿の見た目 → 画面ごと。theme/uiStyle.ts）
+export type ActionStyleId = "mochi" | "pop" | "flat";
+export type PostFrameId = "mochi" | "pop" | "flat";
+export type PostLayoutId = "mochi" | "pop" | "flat";
+export type ReactionStyleId = "mochi" | "pop" | "flat";
 export type RepostStyleId = "smoke";
 
 /** 投稿の見た目の組 */

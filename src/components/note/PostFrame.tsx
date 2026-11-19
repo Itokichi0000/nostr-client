@@ -143,8 +143,22 @@ export function PostFrame({
 }
 
 function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
+  if (frame === "flat") return <FlatRow>{children}</FlatRow>;
   if (frame === "pop") return <PopCard pubkey={pubkey}>{children}</PopCard>;
   return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
+}
+
+/**
+ * 飾りなし（区切り線のリスト。X・Bluesky と同じ形）：地はパネルの色、下に細い線。カードのあいだはあけない。
+ * 押したとき・長押しのときの沈む動きは、ほかの枠と同じ（Peek）
+ */
+function FlatRow({ children }: { children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <View testID="post-frame-flat" style={{ backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+      <Peek round={false}>{children}</Peek>
+    </View>
+  );
 }
 
 /**

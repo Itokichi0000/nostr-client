@@ -12,7 +12,7 @@ import { useAccount } from "@/nostr/account";
 import { useNewAlertCount } from "@/nostr/alerts";
 import { useUnreadTotal } from "@/nostr/dm/store";
 import { useMarmotUnread } from "@/nostr/marmot/state";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useSkin, useTheme, SkinArea } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
 import { Kick, useIncreases } from "./Flair";
@@ -195,7 +195,7 @@ type Lift = { from: number; name: string; startX: number | null; dx: number; mov
  * タブを長押しすると持ち上がり、そのまま左右に動かして離すと並びが変わる（prefs.tabOrder）。
  * 「マイページ」は動かさずに離すと、アカウントの切り替え
  */
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+function TabBarInner({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // 広い画面では左のメニュー（WideFrame）を使う
   const { wide } = useWide();
@@ -394,4 +394,13 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   );
   if (!pop) return bar;
   return <View style={{ backgroundColor: colors.page, paddingHorizontal: 12, paddingTop: 4, paddingBottom: Math.max(bottom - 4, 8) + skin.shadow }}>{bar}</View>;
+}
+
+/** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
+export function TabBar(props: BottomTabBarProps) {
+  return (
+    <SkinArea area="tabBar">
+      <TabBarInner {...props} />
+    </SkinArea>
+  );
 }

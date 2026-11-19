@@ -11,6 +11,7 @@ import { Icon } from "../icons/Icon";
 import { MOTION, Squish } from "../motion";
 import { Txt } from "../Txt";
 import { ChoiceRow } from "./parts";
+import { DEFAULT_UI_STYLE, DESIGN_UI_STYLE, UI_AREAS, type UiChoice } from "@/theme/uiStyle";
 import { t } from "@/i18n";
 
 /** 設定の一覧に出す、いまのデザインの名前 */
@@ -238,6 +239,56 @@ export function PopChoices() {
         value={card}
         onChange={(v) => usePrefs.getState().setSkinCard(v)}
       />
+    </>
+  );
+}
+
+/**
+ * 画面ごとの見た目（theme/uiStyle.ts）：投稿の並べ方・投稿のボタン・ホームの上・下のメニュー・DM・通知を、
+ * 1 つずつ「シンプル」か「デザインに合わせる」から選ぶ。上の 2 つのボタンでまとめて変えられる
+ */
+export function AreaStyleChoices() {
+  const ui = usePrefs((s) => s.uiStyle);
+  const allSimple = UI_AREAS.every((a) => ui[a.id] === "simple");
+  const allDesign = UI_AREAS.every((a) => ui[a.id] === "design");
+  const preset = (to: UiChoice) => {
+    feedback.tap();
+    usePrefs.getState().setUiStyle(to === "simple" ? DEFAULT_UI_STYLE : DESIGN_UI_STYLE);
+  };
+  return (
+    <>
+      <View className="flex-row gap-[8px] px-[16px] pb-[4px] pt-[6px]">
+        {(["simple", "design"] as const).map((to) => {
+          const on = to === "simple" ? allSimple : allDesign;
+          return (
+            <Pressable
+              key={to}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={to === "simple" ? t("まとめてシンプルにする") : t("まとめてデザインに合わせる")}
+              onPress={() => preset(to)}
+              className={`flex-1 items-center rounded-full py-[9px] ${on ? "bg-accent" : "bg-chip"}`}
+            >
+              <Txt tone={on ? "panel" : "fg"} className="text-[13px] font-bold" numberOfLines={1}>
+                {to === "simple" ? t("まとめてシンプル") : t("まとめてデザインどおり")}
+              </Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+      {UI_AREAS.map((a) => (
+        <ChoiceRow<UiChoice>
+          key={a.id}
+          label={t(a.label)}
+          options={[
+            { id: "simple", label: t(a.simple) },
+            { id: "design", label: t(a.design) },
+          ]}
+          value={ui[a.id]}
+          onChange={(v) => usePrefs.getState().setUiStyle({ [a.id]: v })}
+          layout="segment"
+        />
+      ))}
     </>
   );
 }
