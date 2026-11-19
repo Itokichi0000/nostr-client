@@ -1095,8 +1095,6 @@ function DmChatScreenInner() {
   );
 }
 
-/** グループの名前を変える（次に送るメッセージから参加者に伝わる） */
-
 /** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
 export default function DmChatScreen() {
   return (
