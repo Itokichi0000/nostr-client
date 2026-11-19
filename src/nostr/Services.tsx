@@ -19,6 +19,7 @@ import { catchUpDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/sto
 import { startMarmot, stopMarmot } from "./marmot/engine";
 import { isMarmotOn } from "./marmot/flags";
 import { catchUpMarmotSubs } from "./marmot/network";
+import { marmotPushGroups, useMarmot } from "./marmot/state";
 import { scheduleCachePrune } from "./cachePrune";
 import { startLists, stopLists } from "./lists";
 import { signerReadyForStories, startStories, stopStories } from "./stories";
@@ -332,10 +333,12 @@ export function Services() {
     return [...set];
   }, [relayMode, appRelays, relayList, dmRelayList]);
 
+  // グループチャット（Marmot）の新着も知らせてもらう（グループの番号とリレーだけ。並びが同じなら同じ文字列）
+  const marmotKey = useMarmot((s) => (s.owner === me ? JSON.stringify(marmotPushGroups(s)) : "[]"));
   useEffect(() => {
     if (!me) return;
-    registerPush(me, watchRelays).catch(() => {});
-  }, [me, watchRelays, notify]);
+    registerPush(me, watchRelays, JSON.parse(marmotKey) as { h: string; relays: string[] }[]).catch(() => {});
+  }, [me, watchRelays, notify, marmotKey]);
 
   return null;
 }

@@ -23,6 +23,9 @@ const MAX_RATIO = 1.9;
 const sizeText = (bytes?: number) =>
   !bytes ? "" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 
+/** DM のほかの方式で暗号化された写真・動画の読み方（auto：見えたので読む＝大きいものは断ってよい） */
+export type MediaSource = { mime: string; dim?: string; size?: number; cached: () => string | null; load: (auto: boolean) => Promise<string> };
+
 function kindOf(mime: string): "image" | "video" | "audio" | "other" {
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
@@ -37,8 +40,11 @@ export const DmMedia = memo(function DmMedia({
   onPress,
   onLongPress,
   size,
+  source,
 }: {
   file?: DmFile;
+  /** DM のほかの方式で暗号化されたもの（Marmot のグループの写真・動画）。読み方を渡す */
+  source?: MediaSource;
   local?: DmLocalMedia;
   dim?: boolean;
   /** 押したときの動き（送れなかったときのメニューなど）。なければ拡大・再生 */
@@ -48,16 +54,17 @@ export const DmMedia = memo(function DmMedia({
   /** 一覧（会話の写真・動画）の小さな四角で出すときの大きさ */
   size?: number;
 }) {
-  const mime = file?.mime ?? local?.mime ?? "application/octet-stream";
+  const mime = file?.mime ?? source?.mime ?? local?.mime ?? "application/octet-stream";
+  const meta = file ?? source;
   const kind = kindOf(mime);
-  const [uri, setUri] = useState<string | null>(() => local?.uri ?? (file ? cachedDmMedia(file) : null));
+  const [uri, setUri] = useState<string | null>(() => local?.uri ?? (file ? cachedDmMedia(file) : (source?.cached() ?? null)));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [viewer, setViewer] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [tick, setTick] = useState(0);
 
-  const [fw, fh] = (file?.dim ?? "").split("x").map(Number);
+  const [fw, fh] = (meta?.dim ?? "").split("x").map(Number);
   const w = fw > 0 ? fw : local?.width;
   const h = fh > 0 ? fh : local?.height;
   const ratio = size ? 1 : w && h ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) : kind === "video" ? 16 / 9 : 4 / 3;
@@ -66,19 +73,19 @@ export const DmMedia = memo(function DmMedia({
   // 写真は見えたらすぐ読む（動画・ほかのファイルは押してから）
   const auto = kind === "image";
   useEffect(() => {
-    if (uri || !file || (!auto && tick === 0)) return;
+    if (uri || !meta || (!auto && tick === 0)) return;
     let alive = true;
     setLoading(true);
     setError(null);
     // 押さずに読むときは上限を小さくする（大きいものは押してから）
-    loadDmMedia(file, tick === 0 ? AUTO_DM_MEDIA_BYTES : undefined)
+    (file ? loadDmMedia(file, tick === 0 ? AUTO_DM_MEDIA_BYTES : undefined) : source!.load(tick === 0))
       .then((u) => alive && setUri(u))
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [file, uri, auto, tick]);
+  }, [file, source, meta, uri, auto, tick]);
 
   const retry = () => setTick((t) => t + 1);
 
@@ -157,7 +164,7 @@ export const DmMedia = memo(function DmMedia({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={file?.size ? t("暗号化された動画（{size}）。タップで再生", { size: sizeText(file.size) }) : t("暗号化された動画。タップで再生")}
+        accessibilityLabel={meta?.size ? t("暗号化された動画（{size}）。タップで再生", { size: sizeText(meta.size) }) : t("暗号化された動画。タップで再生")}
         onPress={
           onPress ??
           (() => {
@@ -183,7 +190,7 @@ export const DmMedia = memo(function DmMedia({
             </View>
             <Txt tone="sub" className="text-[11px]">
               {t("タップで再生")}
-              {file?.size ? ` · ${sizeText(file.size)}` : ""}
+              {meta?.size ? ` · ${sizeText(meta.size)}` : ""}
             </Txt>
           </>
         )}
@@ -216,8 +223,8 @@ export const DmMedia = memo(function DmMedia({
       onPress={() => {
         if (onPress) onPress();
         else if (uri) openFile(uri);
-        else if (file)
-          void loadDmMedia(file)
+        else if (meta)
+          void (file ? loadDmMedia(file) : source!.load(false))
             .then((u) => {
               setUri(u);
               openFile(u);
@@ -233,7 +240,7 @@ export const DmMedia = memo(function DmMedia({
           {kind === "audio" ? t("音声（{mime}）", { mime }) : t("ファイル（{mime}）", { mime })}
         </Txt>
         <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-          {[sizeText(file?.size), canOpen ? t("押すと開きます") : t("このアプリでは開けない種類です")].filter(Boolean).join(" · ")}
+          {[sizeText(meta?.size), canOpen ? t("押すと開きます") : t("このアプリでは開けない種類です")].filter(Boolean).join(" · ")}
         </Txt>
       </View>
     </Pressable>

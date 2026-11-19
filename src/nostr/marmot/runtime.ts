@@ -7,6 +7,6 @@ export type MarmotRuntime = { cryptoProvider?: CryptoProvider };
 
 export async function prepareMarmotRuntime(): Promise<MarmotRuntime> {
   // http の（localhost でない）ページでは WebCrypto が使えない
-  if (!globalThis.crypto?.subtle) throw new Error(t("このブラウザでは暗号の機能（WebCrypto）が使えないので、Marmot のグループを使えません"));
+  if (!globalThis.crypto?.subtle) throw new Error(t("このブラウザでは暗号の機能（WebCrypto）が使えないので、グループチャットを使えません"));
   return {};
 }

@@ -176,7 +176,7 @@ const common: Dict = {
   "1 時間": "1 hour",
   "確かめています…": "Checking…",
   "{name} を外す": "Remove {name}",
-  "Marmot のグループ": "Marmot groups",
+  "グループチャット": "Group chats",
   "📷 写真": "📷 Photo",
   "🎬 動画": "🎬 Video",
   "📎 ファイル": "📎 File",

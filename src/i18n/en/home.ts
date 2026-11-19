@@ -258,7 +258,7 @@ const home: Dict = {
   "名前 / npub1… / name@domain": "Name / npub1… / name@domain",
   "送り先（名前・npub・NIP-05）": "Recipient (name, npub or NIP-05)",
   "暗号化したまま数人で話す": "Encrypted chat with a few people",
-  "Marmot のグループを開く": "Open Marmot groups",
+  "グループチャットを開く": "Open group chats",
   "MLS で暗号化（相手も対応アプリが要る）": "MLS-encrypted (others need a supporting app)",
   "検索（名前・メッセージ）": "Search (name or message)",
   "会話を探す": "Search conversations",

@@ -6,6 +6,7 @@
 // いまの NIP-17 のグループ DM とは別のしくみ（相手も Marmot に対応したアプリを使っている必要がある）
 import type { GroupRumorHistory, MarmotClient, MarmotGroup as LibGroup, MarmotGroupSnapshot } from "@internet-privacy/marmot-ts";
 import type { NostrEvent } from "applesauce-core/helpers/event";
+import { getEventHash } from "nostr-tools/pure";
 
 import { feedback } from "@/lib/feedback";
 import { cleanName } from "@/lib/format";
@@ -19,6 +20,7 @@ import { onWelcomeStored, welcomeStore, type WelcomeRumor } from "./inbox";
 import { forgetMarmotStores, openMarmotStores } from "./kvStore";
 import { marmotNetwork } from "./network";
 import { marmotSigner } from "./signer";
+import { blobLike, MAX_MARMOT_MEDIA_BYTES, marmotBlobTransport, marmotImageTransport, marmotMediaEndpoints } from "./transfer";
 import { forgetGroupMeta, forgetMarmotMeta, loadMarmotMeta, noteLast, resetMarmotState, useMarmot, type MarmotGroup, type MarmotInvite } from "./state";
 import { t } from "@/i18n";
 
@@ -31,6 +33,12 @@ export type MarmotRumor = { id: string; pubkey: string; created_at: number; kind
 const KEY_PACKAGE_KIND = 30443;
 /** チャットのひとこと（Marmot の中で使う kind。White Noise と同じ） */
 export const CHAT_KIND = 9;
+/** リアクション（NIP-25 と同じ形を、グループの中で送る。White Noise と同じ） */
+export const REACTION_KIND = 7;
+/** 取り消し（NIP-09 と同じ形。自分のリアクション・ひとことを消す） */
+export const DELETE_KIND = 5;
+/** 履歴から読む kind */
+export const HISTORY_KINDS = [CHAT_KIND, REACTION_KIND, DELETE_KIND];
 /** グループを作るときのリレーの数・鍵パッケージを出すリレーの数 */
 const MAX_GROUP_RELAYS = 4;
 const MAX_KEY_PACKAGE_RELAYS = 5;
@@ -53,7 +61,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 function need(): Running {
-  if (!running) throw new Error(t("Marmot のグループは、まだ読み込み中です。少し待ってからお試しください"));
+  if (!running) throw new Error(t("グループチャットは、まだ読み込み中です。少し待ってからお試しください"));
   return running;
 }
 
@@ -70,7 +78,19 @@ function toView(s: MarmotGroupSnapshot): MarmotGroup {
     status: s.status,
     supported: s.profileSupport.kind === "supported",
     undelivered: s.pendingWelcomes.map((o) => o.recipient.pubkey),
+    media: !!data?.encryptedMedia,
+    retention: Math.max(0, Math.min(Number(data?.messageRetention ?? 0n), 10 * 365 * 86400)),
+    image: imageOf(data?.imageSource),
+    disbandable: !!data?.protocolLifecycle,
+    tag: data?.nostrGroupId && data.nostrGroupId.length === 32 ? bytesToHex(data.nostrGroupId) : null,
   };
+}
+
+type ImageSource = NonNullable<MarmotGroupSnapshot["groupData"]>["imageSource"] | undefined;
+function imageOf(src: ImageSource): MarmotGroup["image"] {
+  if (!src || src.kind === "none") return { kind: "none" };
+  if (src.kind === "url") return /^https:\/\/[^\s]{1,2000}$/.test(src.url) ? { kind: "url", url: src.url } : { kind: "none" };
+  return { kind: "blossom", key: String(src.snapshotIdentity).replace(/[^0-9a-zA-Z_-]/g, "").slice(0, 64) || "image" };
 }
 
 function publishGroups(snapshots: readonly MarmotGroupSnapshot[], owner: string) {
@@ -78,6 +98,15 @@ function publishGroups(snapshots: readonly MarmotGroupSnapshot[], owner: string)
   const groups: Record<string, MarmotGroup> = {};
   for (const s of snapshots) groups[s.id] = toView(s);
   useMarmot.setState({ groups });
+}
+
+/** 一覧の「最後のひとこと」に出す文（写真だけのひとことは「写真」） */
+function lineText(rumor: Pick<MarmotRumor, "content" | "tags">): string {
+  const text = rumor.content.trim();
+  if (text) return text;
+  const media = rumor.tags.filter((t) => t[0] === "imeta");
+  if (media.length === 0) return text;
+  return media.some((t) => t.some((v) => v.startsWith("m video/"))) ? t("🎬 動画") : t("📷 写真");
 }
 
 /** 届いたひとことを、一覧の「最後のひとこと」に写す */
@@ -88,15 +117,25 @@ function attach(r: Pick<Running, "lib" | "owner">, group: Group, seen: WeakSet<o
     try {
       const rumor = r.lib.deserializeApplicationData(data) as MarmotRumor;
       if (rumor.kind !== CHAT_KIND || isMuted(rumor.pubkey)) return;
+      // 消えるメッセージの期限を過ぎたものは、一覧に出さない
+      const keep = useMarmot.getState().groups[group.idStr]?.retention ?? 0;
+      if (keep > 0 && Date.now() / 1000 - rumor.created_at > keep) return;
       // 先の時刻で、一覧のいちばん上に居座らせない
       const at = Math.min(rumor.created_at, Math.floor(Date.now() / 1000) + 900);
-      const unread = noteLast(group.idStr, { text: rumor.content, at, sender: rumor.pubkey }, true);
+      const unread = noteLast(group.idStr, { text: lineText(rumor), at, sender: rumor.pubkey }, true);
       // いま届いたもの（開いたときにまとめて読んだ、前の分ではない）なら、DM と同じ音と手ごたえで知らせる
       if (unread && Date.now() / 1000 - rumor.created_at < FRESH_SEC) feedback.alert();
     } catch {
       // 読めない中身は、一覧に出さないだけ
     }
   });
+}
+
+/** グループが落ち着く（届いた commit を処理し終える）のを、上限まで待つ */
+async function settled(r: Running, groupId: string, ms = 10_000) {
+  const group = await r.client.groups.get(groupId);
+  const end = Date.now() + ms;
+  while (group.convergenceStatus !== "Settled" && Date.now() < end) await new Promise((ok) => setTimeout(ok, 150));
 }
 
 /**
@@ -187,6 +226,10 @@ export function startMarmot(owner: string): Promise<void> {
       });
       void refreshInvites();
       void ensureKeyPackage();
+      // 消えるメッセージ：期限を過ぎたものを、開いたとき・1 分ごとに消す
+      void sweepAllMarmotRetention();
+      const sweeper = setInterval(() => void sweepAllMarmotRetention(), 60_000);
+      off.push(() => clearInterval(sweeper));
     } catch (e) {
       if (gen === generation) useMarmot.setState({ phase: "error", error: errorText(e) });
     } finally {
@@ -225,7 +268,7 @@ export async function enableMarmot(owner: string): Promise<void> {
   const { phase, error } = useMarmot.getState();
   if (phase === "error") {
     setMarmotOn(owner, false);
-    throw new Error(error ?? t("Marmot を始められませんでした"));
+    throw new Error(error ?? t("グループチャットを始められませんでした"));
   }
 }
 
@@ -403,6 +446,181 @@ export async function sendMarmotMessage(groupId: string, text: string, replyTo?:
   noteLast(groupId, { text, at: rumor.created_at, sender: r.owner }, false);
 }
 
+// ── リアクション・取り消し ──
+
+/** グループの中で送る、署名しないイベント（rumor）を作る */
+function makeRumor(owner: string, kind: number, content: string, tags: string[][]): MarmotRumor {
+  const rumor: MarmotRumor = { id: "", pubkey: owner, created_at: Math.floor(Date.now() / 1000), kind, tags, content };
+  rumor.id = getEventHash(rumor as never);
+  return rumor;
+}
+
+async function sendRumor(r: Running, groupId: string, rumor: MarmotRumor) {
+  await outbound(r, groupId, () => r.client.groups.send(groupId, r.lib.createApplicationMessageIntent(rumor as never)));
+}
+
+/** ひとことにリアクションを付ける（絵文字 1 つ） */
+export async function reactMarmot(groupId: string, target: Pick<MarmotRumor, "id" | "pubkey" | "kind">, emoji: string): Promise<void> {
+  const r = need();
+  const content = emoji.trim().slice(0, 32) || "+";
+  await sendRumor(r, groupId, makeRumor(r.owner, REACTION_KIND, content, [["e", target.id], ["p", target.pubkey], ["k", String(target.kind)]]));
+}
+
+/**
+ * 自分のリアクション・ひとことを取り消す（kind 5）。消せるのは自分が書いたものだけ（読む側も、書いた本人の取り消しだけを効かせる）。
+ * kind：取り消すものの kind
+ */
+export async function retractMarmot(groupId: string, targetId: string, kind: number): Promise<void> {
+  const r = need();
+  await sendRumor(r, groupId, makeRumor(r.owner, DELETE_KIND, "", [["e", targetId], ["k", String(kind)]]));
+}
+
+// ── 写真・動画（暗号化メディア v2）──
+
+export class MediaNotEnabledError extends Error {
+  constructor() {
+    super(t("このグループでは、まだ写真・動画を送れません。管理者が「メンバーと設定」で使えるようにすると送れます"));
+  }
+}
+
+/** このグループで写真・動画を使えるようにする（管理者だけ）。だれかのアプリが対応していなくても、ひとことは今までどおり読める */
+export async function enableMarmotMedia(groupId: string): Promise<void> {
+  const r = need();
+  const endpoints = marmotMediaEndpoints();
+  if (endpoints.length === 0) throw new Error(t("写真を置くサーバーがありません。設定で画像のサーバーを確かめてください"));
+  await outbound(r, groupId, async (group) => {
+    if (group.snapshot.groupData?.encryptedMedia) return;
+    const policy = r.lib.encryptedMediaBlossomDefaultV2(endpoints);
+    // required を false にする（対応していないアプリの人も、グループにいられる）
+    const proposals = await r.lib.Proposals.proposeSetEncryptedMediaPolicy(policy, false)(group.session.proposalContext());
+    await r.client.groups.commit(groupId, { extraProposals: proposals });
+  });
+}
+
+export type MarmotOutgoingFile = { bytes: Uint8Array; mime: string; width?: number; height?: number };
+export type MarmotSentMedia = { ciphertextSha256: string; mediaType: string };
+
+/**
+ * 写真・動画を送る（暗号化して置いてから、1 つのひとことにまとめて送る）。caption：ひとこと。
+ * 写真を使えないグループで管理者なら、先に使えるようにする。返すのは、置いたものの暗号文のハッシュ（自分の画面に、選んだ写真をそのまま出すため）
+ */
+export async function sendMarmotMedia(groupId: string, files: MarmotOutgoingFile[], caption: string, replyTo?: string): Promise<MarmotSentMedia[]> {
+  const r = need();
+  if (files.length === 0) return [];
+  for (const f of files) if (f.bytes.length > MAX_MARMOT_MEDIA_BYTES) throw new Error(t("大きすぎて送れません（{max} まで）", { max: "50MB" }));
+  const first = await r.client.groups.get(groupId);
+  if (!first.snapshot.groupData?.encryptedMedia) {
+    if (!(first.snapshot.groupData?.adminPubkeys ?? []).includes(r.owner)) throw new MediaNotEnabledError();
+    await enableMarmotMedia(groupId);
+  }
+  const stamp = Date.now().toString(36);
+  const sent = await outbound(r, groupId, async (group) => {
+    const prepared = await r.lib.prepareMediaMessage(
+      group,
+      files.map((f, i) => {
+        const ext = f.mime.split("/")[1]?.replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+        return {
+          blob: blobLike(f.bytes, f.mime),
+          metadata: { filename: `noroshi-${stamp}-${i + 1}.${ext}`, type: f.mime, ...(f.width && f.height ? { dim: `${Math.round(f.width)}x${Math.round(f.height)}` } : {}) },
+        };
+      }),
+      { transport: marmotBlobTransport(), caption: caption.trim(), tags: replyTo ? [["e", replyTo]] : [], maxBytes: MAX_MARMOT_MEDIA_BYTES + 64, timeoutMs: 180_000 },
+    );
+    await r.client.groups.send(groupId, prepared.intent);
+    return { rumor: prepared.rumor as unknown as MarmotRumor, attachments: prepared.attachments };
+  });
+  noteLast(groupId, { text: lineText(sent.rumor), at: sent.rumor.created_at, sender: r.owner }, false);
+  return sent.attachments.map((a) => ({ ciphertextSha256: a.ciphertextSha256, mediaType: a.mediaType }));
+}
+
+export type MarmotAttachment = { ciphertextSha256: string; mediaType: string; filename: string; dim?: string; raw: unknown };
+
+/** ひとことのタグから、写真・動画の添付を読む（形の確かめは marmot-ts。読めないものは捨てる） */
+export function marmotAttachments(tags: string[][]): MarmotAttachment[] {
+  const r = running;
+  if (!r || !tags.some((t) => t[0] === "imeta")) return [];
+  try {
+    return r.lib.getMediaAttachments(tags).slice(0, 10).map((a) => ({ ciphertextSha256: a.ciphertextSha256, mediaType: a.mediaType, filename: a.filename, dim: a.dim, raw: a }));
+  } catch {
+    return [];
+  }
+}
+
+/** 添付を取ってきて復号する（そのひとことが届いたときのエポックの鍵で開く） */
+export async function loadMarmotAttachment(groupId: string, rumorId: string, attachment: MarmotAttachment, maxBytes = MAX_MARMOT_MEDIA_BYTES): Promise<Uint8Array> {
+  const r = need();
+  const group = await r.client.groups.get(groupId);
+  const source = await group.session.mediaSourceForRumor(rumorId).catch(() => undefined);
+  const stored = await r.lib.downloadMediaAttachment(group, attachment.raw as never, source as string, { transport: marmotBlobTransport(), maxBytes: maxBytes + 64, timeoutMs: 120_000 });
+  return stored.data;
+}
+
+// ── グループのアイコン ──
+
+const imageProfile = () => ({ endpoints: marmotMediaEndpoints(), transport: marmotImageTransport, maxDownloadBytes: 4 * 1024 * 1024, maxUploadBytes: 4 * 1024 * 1024, deadlineMs: 60_000 });
+
+/** グループのアイコン（暗号化して置いたもの）を読んで復号する。ないとき・読めないときは null */
+export async function loadMarmotImage(groupId: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+  const r = need();
+  const group = await r.client.groups.get(groupId);
+  const result = await group.image.read(imageProfile());
+  return result.kind === "available" ? { bytes: result.bytes, mime: result.mediaType } : null;
+}
+
+/** グループのアイコンを替える（管理者だけ。暗号化して置く）。bytes が null なら外す */
+export async function setMarmotImage(groupId: string, image: { bytes: Uint8Array; mime: string } | null): Promise<void> {
+  const r = need();
+  // アイコンの仕事は marmot-ts が自分の順番待ちで行う（outbound の中で呼ぶと、届いたものの処理と重ならない）
+  const result = await outbound(r, groupId, () => (image ? r.client.groups.replaceGroupImage(groupId, image.bytes, image.mime, imageProfile()) : r.client.groups.clearGroupImage(groupId)));
+  if (result.kind !== "published") throw new Error(t("アイコンを替えられませんでした（{reason}）", { reason: result.reason }));
+}
+
+// ── 消えるメッセージ・解散 ──
+
+/** 消えるメッセージの時間を決める（管理者だけ。秒。0 で消さない） */
+export async function setMarmotRetention(groupId: string, seconds: number): Promise<void> {
+  const r = need();
+  await outbound(r, groupId, async (group) => {
+    const proposals = await r.lib.Proposals.proposeUpdateMetadata({ messageRetention: BigInt(Math.max(0, Math.floor(seconds))) })(group.session.proposalContext());
+    await r.client.groups.commit(groupId, { extraProposals: proposals });
+  });
+}
+
+/** 期限を過ぎたひとこと・リアクションを、この端末の履歴から消す（消えるメッセージ） */
+export async function sweepMarmotRetention(groupId: string): Promise<number> {
+  const r = running;
+  const keep = useMarmot.getState().groups[groupId]?.retention ?? 0;
+  if (!r || keep <= 0) return 0;
+  const group = await r.client.groups.get(groupId);
+  const until = Math.floor(Date.now() / 1000) - keep;
+  const old = (await group.history.queryRumors({ kinds: HISTORY_KINDS, until, limit: 500 })) as MarmotRumor[];
+  for (const rumor of old) await group.history.removeMessage(rumor.id).catch(() => {});
+  return old.length;
+}
+
+/** 全部のグループの、期限を過ぎたひとことを消す（開いたとき・1 分ごと） */
+export async function sweepAllMarmotRetention(): Promise<void> {
+  for (const g of Object.values(useMarmot.getState().groups)) if (g.retention > 0) await sweepMarmotRetention(g.id).catch(() => 0);
+}
+
+/**
+ * グループを解散する（管理者だけ。取り消せない）。古い形のグループは、先に解散できる形にしてから。
+ * 解散したグループは、だれも書けなくなる（履歴は、それぞれの端末に残る）
+ */
+export async function disbandMarmotGroup(groupId: string): Promise<void> {
+  const r = need();
+  // ほかの仕事（名前・アイコン・届いたひとこと）の直後に送ると、相手の端末がまだ追いついていないことがある。落ち着くのを少し待つ
+  await settled(r, groupId);
+  const enabled = await outbound(r, groupId, (group) => group.enableDisbanding());
+  if (enabled.kind === "rejected") throw new Error(enabled.reason === "notAdmin" ? t("解散できるのは管理者だけです") : t("このグループは解散できる形にできませんでした（{reason}）", { reason: enabled.error }));
+  if (enabled.kind === "publishFailed") throw new Error(t("リレーに届きませんでした（{reason}）", { reason: enabled.error }));
+  await settled(r, groupId);
+  const result = await outbound(r, groupId, (group) => group.disband());
+  if (result.kind === "failed") throw new Error(t("解散できませんでした（{reason}）", { reason: String(result.reason) }));
+  if (result.kind === "rejected") throw new Error(t("解散できませんでした（{reason}）", { reason: result.error }));
+  if (result.kind === "publishFailed") throw new Error(t("リレーに届きませんでした（{reason}）", { reason: result.error }));
+}
+
 /** グループの名前・説明を変える（管理者だけ） */
 export async function renameMarmotGroup(groupId: string, name: string, description: string): Promise<void> {
   const r = need();
@@ -463,7 +681,7 @@ export async function deleteMarmotGroupLocally(groupId: string): Promise<void> {
 /** そのグループの履歴（読めたひとこと）。古いものから */
 export async function loadMarmotHistory(groupId: string, limit = 400): Promise<MarmotRumor[]> {
   const group = await need().client.groups.get(groupId);
-  const rumors = (await group.history.queryRumors({ kinds: [CHAT_KIND], limit })) as MarmotRumor[];
+  const rumors = (await group.history.queryRumors({ kinds: HISTORY_KINDS, limit })) as MarmotRumor[];
   return rumors.reverse();
 }
 
@@ -475,7 +693,7 @@ export async function watchMarmotHistory(
   const group = await need().client.groups.get(groupId);
   const added = (rumor: unknown) => {
     const r = rumor as MarmotRumor;
-    if (r.kind === CHAT_KIND) on.added(r);
+    if (HISTORY_KINDS.includes(r.kind)) on.added(r);
   };
   group.history.on("rumor", added);
   group.history.on("removed", on.removed);

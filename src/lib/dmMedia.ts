@@ -145,9 +145,13 @@ export function inlineMime(mime: string | undefined): boolean {
 }
 
 function toUri(file: DmFile, plain: Uint8Array): string {
-  const k = keyOf(file);
+  return storeUri(keyOf(file), file.mime, plain);
+}
+
+/** 復号したものを、表示に使える URI にして置く（key ごとに 1 つ。iPhone はキャッシュのフォルダ、Web 版は Blob） */
+function storeUri(k: string, mime: string, plain: Uint8Array): string {
   if (!fs) {
-    const type = inlineMime(file.mime) ? file.mime : "application/octet-stream";
+    const type = inlineMime(mime) ? mime : "application/octet-stream";
     const url = URL.createObjectURL(new Blob([plain.buffer.slice(plain.byteOffset, plain.byteOffset + plain.byteLength) as ArrayBuffer], { type }));
     webBlobs.set(k, url);
     if (webBlobs.size > MAX_WEB_BLOBS) {
@@ -160,10 +164,48 @@ function toUri(file: DmFile, plain: Uint8Array): string {
   }
   const dir = new fs.Directory(fs.Paths.cache, FOLDER);
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-  const f = cachedFile(file)!;
+  const f = new fs.File(fs.Paths.cache, FOLDER, `${k}.${extOf(mime)}`);
   f.create({ overwrite: true });
   f.write(plain);
   return f.uri;
+}
+
+/** ほかの方式で暗号化された写真・動画（Marmot のグループ）の置き場の名前。key は暗号文のハッシュなど、中身で決まるもの */
+const plainKey = (key: string) => `p-${key.replace(/[^0-9a-zA-Z_-]/g, "").slice(0, 80)}`;
+
+/** 復号済みのものがこの端末にあれば、その URI（なければ null） */
+export function cachedPlainMedia(key: string, mime: string): string | null {
+  const k = plainKey(key);
+  const blob = webBlobs.get(k);
+  if (blob) return blob;
+  if (!fs) return null;
+  try {
+    const f = new fs.File(fs.Paths.cache, FOLDER, `${k}.${extOf(mime)}`);
+    return f.exists ? f.uri : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 復号した写真・動画を URI にする（同じ key は 1 回だけ。読み出しは呼ぶ側が渡す）。DM と同じフォルダに置くので、ログアウトで消える。
+ * 同時に読むのは DM と合わせて 2 つまで
+ */
+export function loadPlainMedia(key: string, mime: string, read: () => Promise<Uint8Array>): Promise<string> {
+  const k = plainKey(key);
+  let p = loading.get(k);
+  if (!p) {
+    p = (async () => cachedPlainMedia(key, mime) ?? storeUri(k, mime, await turn(read)))();
+    loading.set(k, p);
+    p.catch(() => loading.delete(k));
+  }
+  return p;
+}
+
+/** 自分が送ったファイル：選んだ写真をそのまま使う */
+export function seedPlainMedia(key: string, uri: string) {
+  const k = plainKey(key);
+  if (!loading.has(k)) loading.set(k, Promise.resolve(uri));
 }
 
 /** 復号した写真・動画の URI。同じものを何度呼んでも 1 回だけ読む（失敗したら、次に呼んだときにやり直す） */

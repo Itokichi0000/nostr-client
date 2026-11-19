@@ -1,7 +1,7 @@
 // イベント → 通知の文言（付録A の A-5）。純粋な関数なのでテストしやすい
 // DM（kind 1059）は暗号文でサーバーには読めないため、本文を載せない
 
-/** @typedef {"reaction"|"reply"|"mention"|"repost"|"zap"|"dm"} NotifyType */
+/** @typedef {"reaction"|"reply"|"mention"|"repost"|"zap"|"dm"|"group"} NotifyType */
 
 /**
  * @typedef {object} Message
@@ -167,4 +167,9 @@ export function buildReactionSummary(first, count, target, lookup) {
     body: text ? `「${snippet(text, 21)}」` : "",
     url: target ? `/thread/${target}` : "/alerts",
   };
+}
+
+/** グループチャット（Marmot）の新着の知らせ（サーバーは中身もグループの名前も読めないので、決まった文だけ） */
+export function buildGroupMessage() {
+  return { type: "group", title: "グループチャットに新しいメッセージ", body: "内容はアプリを開くと表示されます", url: "/marmot" };
 }

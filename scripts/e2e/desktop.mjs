@@ -313,11 +313,11 @@ test("Mac 版：Marmot（MLS のグループ）をはじめると、鍵パッケ
   await loginWithKey(page, me);
   // アプリの中で開く（別のファイルになっている marmot-ts を、app:// から読み込めること）
   await page.goto(`${ORIGIN}/marmot`);
-  await page.getByRole("button", { name: "Marmot をはじめる" }).click();
+  await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
   await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
   await until(async () => (await query({ kinds: [30443], authors: [me.pk] })).length > 0, "鍵パッケージがリレーに出ない", 20_000);
   // 作る画面が開き、招待する人を選ぶまでは作れない（招待・会話のやりとりは、Web 版の確認＝npm run e2e -- --only=Marmot で見る）
-  await page.getByRole("button", { name: "Marmot のグループを作る" }).click();
+  await page.getByRole("button", { name: "グループチャットを作る" }).click();
   await page.getByLabel("グループの名前").fill("ひとりの部屋");
   if (!(await visible(page, "招待する人を選んでください"))) throw new Error("招待する人がいないのに、作れるボタンになっている");
   const has = await page.evaluate(async (name) => (await indexedDB.databases()).some((d) => d.name === name), `noroshi-marmot-${me.pk}`);

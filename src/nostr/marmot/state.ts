@@ -3,6 +3,7 @@
 import { create } from "zustand";
 
 import { kv } from "@/lib/kv";
+import { isFollowing } from "../myFollows";
 
 export type MarmotGroup = {
   /** MLS のグループの id（16 進数） */
@@ -18,6 +19,16 @@ export type MarmotGroup = {
   supported: boolean;
   /** 招待（Welcome）がまだ届いていない人 */
   undelivered: string[];
+  /** 写真・動画（暗号化メディア v2）を使えるグループか */
+  media: boolean;
+  /** 消えるメッセージ：これより古いひとことを消す（秒。0 は消さない） */
+  retention: number;
+  /** グループのアイコン：none なし／blossom 暗号化して置いたもの（読んで復号する）／url 公開の URL */
+  image: { kind: "none" } | { kind: "blossom"; key: string } | { kind: "url"; url: string };
+  /** 解散できる形のグループか（古い形は、先に解散できる形にする） */
+  disbandable: boolean;
+  /** リレーの上のグループの番号（kind 445 の h タグ。リレーに公開されている。通知サーバーに渡す） */
+  tag: string | null;
 };
 
 export type MarmotInvite = {
@@ -166,8 +177,17 @@ export function isGroupUnread(s: Pick<State, "unread">, groupId: string): boolea
 /** 未読のグループと、まだ答えていない招待の数（DM のタブの数に足す） */
 export function useMarmotUnread(): number {
   return useMarmot((s) => {
-    let n = s.invites.filter((i) => i.joinable).length;
+    // フォローしていない人からの招待は数えない（たたんで出すので、数で呼び出さない）
+    let n = s.invites.filter((i) => i.joinable && isFollowing(i.from)).length;
     for (const id of Object.keys(s.groups)) if (s.groups[id].status === "active" && isGroupUnread(s, id)) n += 1;
     return n;
   });
+}
+
+/** 通知サーバーに見張ってもらうグループ（参加中のものの、リレーの上の番号とリレー）。中身・名前は渡さない */
+export function marmotPushGroups(s: Pick<State, "groups">): { h: string; relays: string[] }[] {
+  return Object.values(s.groups)
+    .filter((g) => g.status === "active" && g.supported && g.tag)
+    .slice(0, 30)
+    .map((g) => ({ h: g.tag!, relays: g.relays.slice(0, 4) }));
 }

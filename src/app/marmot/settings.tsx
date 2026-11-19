@@ -1,12 +1,15 @@
 // Marmot のグループのメンバーと設定：名前を変える・人を招待する・外す・管理者にする・抜ける
 import { useProfileValue } from "@nostr-dev-kit/react";
+import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { GroupAvatar } from "@/components/marmot/GroupAvatar";
 import { InvitePicker, type Invitable } from "@/components/marmot/InvitePicker";
+import { RETENTION_CHOICES, retentionLabel } from "@/components/marmot/retention";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState } from "@/components/Placeholders";
@@ -18,9 +21,14 @@ import { Alert } from "@/lib/alert";
 import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { stopIfSecret } from "@/lib/secretGuard";
+import { pickMedia, preparePlainMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import {
   deleteMarmotGroupLocally,
+  disbandMarmotGroup,
+  enableMarmotMedia,
+  setMarmotImage,
+  setMarmotRetention,
   inviteToMarmotGroup,
   leaveMarmotGroup,
   MAX_MARMOT_MEMBERS,
@@ -146,11 +154,42 @@ function Settings({ group, me }: { group: MarmotGroup; me: string }) {
       },
     ]);
 
+  const pickImage = () => {
+    if (!canSign) return explainReadonly();
+    void (async () => {
+      const [m] = await pickMedia({ crop: [1, 1] }).catch(() => []);
+      if (!m) return;
+      if (!m.mime.startsWith("image/")) return toast(t("写真を選んでください"), "error");
+      run(t("アイコンを替えました"), async () => {
+        const p = await preparePlainMedia(m);
+        await setMarmotImage(group.id, { bytes: p.bytes, mime: p.mime });
+      });
+    })();
+  };
+  const disband = () =>
+    Alert.alert(
+      t("このグループを解散しますか？"),
+      t("取り消せません。みんながこのグループに書けなくなります（読めたひとことは、それぞれの端末に残ります）"),
+      [
+        { text: t("やめる"), style: "cancel" },
+        { text: t("解散する"), style: "destructive", onPress: () => run(t("グループを解散しました"), () => disbandMarmotGroup(group.id)) },
+      ],
+    );
+
   const canInvitePicked = picked.length > 0 && picked.every((p) => states[p] === "yes");
   const renamed = name.trim() !== group.name || about.trim() !== group.description;
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ paddingBottom: 32 }}>
+      <View className="flex-row items-center gap-[12px] px-[14px] pt-[14px]">
+        <GroupAvatar group={group} size={64} />
+        {active && iAmAdmin ? (
+          <View className="flex-row flex-wrap gap-[8px]">
+            <Button size="sm" icon="image" label={t("アイコンを選ぶ")} disabled={busy} onPress={pickImage} />
+            {group.image.kind !== "none" ? <Button size="sm" label={t("アイコンを外す")} disabled={busy} onPress={() => run(t("アイコンを外しました"), () => setMarmotImage(group.id, null))} /> : null}
+          </View>
+        ) : null}
+      </View>
       {active && iAmAdmin ? (
         <View className="gap-[8px] p-[14px]">
           <Txt tone="sub" className="text-[12px] font-bold">
@@ -203,6 +242,53 @@ function Settings({ group, me }: { group: MarmotGroup; me: string }) {
         </Txt>
       ) : null}
 
+      <View className="gap-[8px] p-[14px]">
+        <Txt tone="sub" className="text-[12px] font-bold">
+          {t("写真・動画")}
+        </Txt>
+        {group.media ? (
+          <Txt tone="sub" className="text-[12px] leading-[18px]">
+            {t("このグループでは、写真・動画を送れます（端末の中で暗号化してから置きます。サーバーには暗号文しか置かれません）")}
+          </Txt>
+        ) : active && iAmAdmin ? (
+          <>
+            <Txt tone="sub" className="text-[12px] leading-[18px]">{t("まだ写真・動画を送れないグループです。使えるようにすると、みんなが暗号化した写真・動画を送れます")}</Txt>
+            <Button size="sm" icon="image" label={t("写真・動画を使えるようにする")} disabled={busy} onPress={() => run(t("写真・動画を使えるようにしました"), () => enableMarmotMedia(group.id))} />
+          </>
+        ) : (
+          <Txt tone="sub" className="text-[12px] leading-[18px]">{t("まだ写真・動画を送れないグループです（管理者が使えるようにできます）")}</Txt>
+        )}
+      </View>
+
+      <View className="gap-[8px] p-[14px]">
+        <Txt tone="sub" className="text-[12px] font-bold">
+          {t("消えるメッセージ")}
+        </Txt>
+        {active && iAmAdmin ? (
+          <View className="flex-row flex-wrap gap-[6px]">
+            {RETENTION_CHOICES.map((sec) => {
+              const on = group.retention === sec;
+              return (
+                <Button
+                  key={sec}
+                  size="sm"
+                  variant={on ? "primary" : undefined}
+                  label={retentionLabel(sec)}
+                  accessibilityLabel={t("消えるメッセージ：{time}", { time: retentionLabel(sec) })}
+                  disabled={busy || on}
+                  onPress={() => run(sec ? t("{time}で消えるようにしました", { time: retentionLabel(sec) }) : t("消えないようにしました"), () => setMarmotRetention(group.id, sec))}
+                />
+              );
+            })}
+          </View>
+        ) : (
+          <Txt tone="sub" className="text-[12px]">{group.retention > 0 ? t("{time}たったひとことは消えます", { time: retentionLabel(group.retention) }) : t("消えません")}</Txt>
+        )}
+        <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+          {t("時間を過ぎたひとことは、それぞれの端末から消えます。相手のアプリが対応していないと、相手の端末には残ることがあります")}
+        </Txt>
+      </View>
+
       <View className="gap-[6px] p-[14px]">
         <Txt tone="sub" className="text-[12px] font-bold">
           {t("グループのリレー")}
@@ -213,10 +299,24 @@ function Settings({ group, me }: { group: MarmotGroup; me: string }) {
         <Txt tone="sub" className="text-[11.5px] leading-[17px]">
           {t("リレーに出るのは暗号文だけです。だれが参加しているか・だれが書いたかは、リレーにはわかりません")}
         </Txt>
+        {group.tag && group.relays.length > 0 ? (
+          <View className="items-start gap-[4px] pt-[4px]">
+            <Button
+              size="sm"
+              icon="copy"
+              label={t("通知サーバー用の番号をコピー")}
+              onPress={() => void Clipboard.setStringAsync(`${group.tag}@${group.relays.slice(0, 4).join("|")}`).then(() => toast(t("コピーしました"), "ok"))}
+            />
+            <Txt tone="sub" className="text-[11px] leading-[16px]">
+              {t("自分の通知サーバー（ntfy）で、アプリを閉じているあいだも新着を知らせるときに、server/.env の WATCH_MARMOT_GROUPS に書きます（グループの名前・中身は入っていません）")}
+            </Txt>
+          </View>
+        ) : null}
       </View>
 
       <View className="items-start gap-[8px] p-[14px]">
         {active ? <Button label={group.members.length <= 1 ? t("このグループを消す") : t("グループから抜ける")} disabled={busy} onPress={leave} /> : <Button label={t("この端末から消す")} disabled={busy} onPress={drop} />}
+        {active && iAmAdmin && group.members.length > 1 ? <Button label={t("グループを解散する")} disabled={busy} onPress={disband} /> : null}
         {active && iAmAdmin && group.members.length > 1 && group.admins.filter((p) => group.members.includes(p)).length <= 1 ? (
           <Txt tone="sub" className="text-[11.5px] leading-[17px]">
             {t("管理者があなただけのときは、抜ける前にほかの人を管理者にしてください")}

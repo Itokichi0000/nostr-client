@@ -507,7 +507,7 @@ function DmListScreenInner() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={t("Marmot のグループを開く")}
+              accessibilityLabel={t("グループチャットを開く")}
               onPress={() => {
                 setComposing(false);
                 router.push("/marmot");
@@ -519,7 +519,7 @@ function DmListScreenInner() {
                 <Icon name="shield" size={15} tone="accent" />
               </View>
               <Txt tone="accent" className="text-[14px] font-bold">
-                {t("Marmot のグループ")}
+                {t("グループチャット")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
                 {t("MLS で暗号化（相手も対応アプリが要る）")}
