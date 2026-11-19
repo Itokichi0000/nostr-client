@@ -381,7 +381,7 @@ const settings: Dict = {
   "このリレーを使わない": "Block this relay",
   "家の中・このパソコンのリレー（または wss:// でないもの）なので、情報を読みません。": "This is a local or home-network relay (or not wss://), so its info isn't loaded.",
   "このリレーは情報（NIP-11）を返しませんでした。止まっているか、情報を出していないリレーです。": "This relay didn't return info (NIP-11). It may be down or doesn't publish info.",
-  // ── 設定の画面（settings.tsx）：一覧・まとまり
+  // ── 設定の画面（app/settings.tsx・components/settings/SettingsMenu.tsx・sections/）：一覧・まとまり
   "端末に保存した": "stored on this device",
   "Keychain に保存した": "stored in Keychain",
   "web（ブラウザ）": "web (browser)",
