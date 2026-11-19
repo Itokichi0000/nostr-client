@@ -1,5 +1,6 @@
 # EAS Build に送らないもの。このファイルがあると EAS は .gitignore の代わりにこれだけを見るので、
-# .gitignore と同じものも書いておく。アプリのビルドに要らない Mac 版（desktop/）と通知サーバー（server/）も送らない
+# .gitignore と同じものも書いておく。アプリのビルドに要らない Mac 版（/desktop/）と通知サーバー（/server/）も送らない。
+# 先頭の / を外さない（外すと src/components/modes/desktop/ まで送らず、ビルドが止まる。2026-11-19）
 node_modules/
 .expo/
 dist/
@@ -27,8 +28,8 @@ yarn-error.*
 .e2e-out/
 .e2e-desktop-app/
 .soak-outbox-dist/
-desktop/
-server/
+/desktop/
+/server/
 # nsyte の作業ファイル（署名者の情報など）と、作業用の写し
 site/.nsite/
 .claude/worktrees/

@@ -76,6 +76,30 @@ heading("アイコン");
 
 // ─── EAS の設定 ───────────────────────────────────────────
 
+heading("EAS に送るファイル（.easignore）");
+{
+  // 先頭に / のない「名前/」は、どの階層の同じ名前のフォルダも外す。アプリのコード（src/）のフォルダを外していないかを見る
+  // （2026-11-19、desktop/ が src/components/modes/desktop/ まで外して、ビルドが止まった）
+  const patterns = fs
+    .readFileSync(path.join(ROOT, ".easignore"), "utf8")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("/") && l.endsWith("/") && !l.slice(0, -1).includes("/"))
+    .map((l) => l.slice(0, -1));
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const p = path.join(dir, e.name);
+      if (patterns.includes(e.name)) hits.push(path.relative(ROOT, p));
+      walk(p);
+    }
+  };
+  walk(path.join(ROOT, "src"));
+  if (hits.length) ng(`アプリのコードのフォルダが EAS に送られません：${hits.join("、")}`, ".easignore の同じ名前の行を、先頭に / を付けて（/desktop/ のように）根元のフォルダだけにする");
+  else ok("アプリのコード（src/）はすべて送られる");
+}
+
 heading("EAS の設定（eas.json）");
 if (!eas.build?.production) ng("eas.json に production がない");
 else {
