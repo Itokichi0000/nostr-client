@@ -10,7 +10,7 @@ import { usePlayCheck } from "@/lib/play/flags";
 import "./index";
 import { composePlays, type ComposeDraft, type ComposePlay, type ComposePlayCtx } from "./registry";
 
-type ComposePlayChip = { id: string; icon: IconName; label: string; text: string; active: boolean; onPress: () => void };
+export type ComposePlayChip = { id: string; icon: IconName; label: string; text: string; active: boolean; onPress: () => void };
 
 type ComposePlayHost = {
   /** 投稿の設定の並びに足す札 */

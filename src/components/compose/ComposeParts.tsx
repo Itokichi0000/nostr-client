@@ -70,7 +70,7 @@ export function LabeledTool({ icon, label, short, active, badge, onPress }: { ic
 }
 
 /** 「そのほか」の中の 1 行：アイコン・名前・ひとことの説明。決めたものは右に中身 */
-export function OptionRow({ icon, label, title, hint, text, active, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; onPress: () => void }) {
+function OptionRow({ icon, label, title, hint, text, active, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; onPress: () => void }) {
   return (
     <RowPress accessibilityRole="button" accessibilityLabel={label} accessibilityHint={active ? text : hint} accessibilityState={{ selected: active }} onPress={onPress}>
       <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">

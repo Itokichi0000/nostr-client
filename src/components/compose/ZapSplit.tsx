@@ -31,7 +31,7 @@ export function useZapSplit() {
   };
   return { people, setPeople, tags };
 }
-type ZapSplitState = ReturnType<typeof useZapSplit>;
+export type ZapSplitState = ReturnType<typeof useZapSplit>;
 
 /** 設定の札。押すと分ける人を選ぶ（フォローしている人から）。選んであるときは、選び直す・やめる */
 export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: string | null | undefined }) {
