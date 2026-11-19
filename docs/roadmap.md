@@ -251,7 +251,7 @@ iPhone の端末内翻訳は、ネイティブの部品をまとめて足す回�
 | `src/lib/play/features.ts` | 遊び機能の一覧（id・名前・説明・フェーズ・初期値・重さ・使える端末）。ここが 1 か所の表 |
 | `src/lib/play/flags.ts` | 置き場（`noroshi.play.v1`。prefs とは別）。`usePlay(id)`・`isPlayOn(id)`・「演出オフ」「サウンドオフ」。知らない値は捨てる |
 | `src/components/settings/PlaySettings.tsx` | 設定 →「遊び機能」。フェーズごとのカードにスイッチ（いまの `parts.tsx` の部品）。さがす・まとめてオフ |
-| `src/app/settings.tsx`・`SettingsSearch.tsx`・`menuItems.ts` | 「遊び機能」のまとまりと入り口を 1 行ずつ足す |
+| `settings/settingsSections.ts`・`SettingsSearch.tsx`・`menuItems.ts` | 「遊び機能」のまとまりと入り口を 1 行ずつ足す |
 | `src/nostr/customEvents.ts` | 独自の kind・タグ・d タグの定数。いまあるものを集める（読み書きの場所は、いまのファイルのまま定数だけをここから読む） |
 | `docs/custom-events.md` | 仕様書。いまある独自のもの（足あと・見ました・Kemuri・グループ DM・連投など）を先に書く |
 | `docs/credits.md` | 素材とライセンスの記録（いま README にあるものへの案内と、これから足すもの） |
