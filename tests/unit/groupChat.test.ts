@@ -1,8 +1,8 @@
-// Node >=22. Run: node --experimental-strip-types --import ./scripts/ts-extensionless.mjs --test scripts/test-group-collaboration.mjs
+// グループの部屋（NIP-29）の返信・リアクション・YouTube のリンクの読み取り（src/lib/groupChatModel.ts・youtube.ts）
 import test from "node:test";
 import assert from "node:assert/strict";
-import { belongsToGroup, isConfirmedMember, replyParentId, threadRootId, threadMessages, uniqueGroupReactions, groupReactionMap, videoTimeLabel } from "../src/lib/groupChatModel.ts";
-import { parseYouTubeUrl, firstYouTubeLink } from "../src/lib/youtube.ts";
+import { belongsToGroup, isConfirmedMember, replyParentId, threadRootId, threadMessages, uniqueGroupReactions, groupReactionMap, videoTimeLabel } from "../../src/lib/groupChatModel";
+import { parseYouTubeUrl, firstYouTubeLink } from "../../src/lib/youtube";
 const hex = (n) => n.toString(16).padStart(64, "0");
 const e = (n, tags = [], overrides = {}) => ({ id: hex(n), pubkey: hex(500), kind: 9, content: "hello", tags: [["h", "room"], ...tags], created_at: n, ...overrides });
 const root = e(1), child = e(2, [["e", root.id, "", "reply"]]), grandchild = e(3, [["e", child.id, "", "reply"]]);

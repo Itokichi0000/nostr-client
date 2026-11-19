@@ -47,7 +47,7 @@ A synchronized watch party must be a separate, tested feature:
 
 ## Verification performed
 
-- Node v22.16.0: `node --experimental-strip-types --test scripts/test-group-collaboration.mjs` — **31 passed, 0 failed**.
+- Node v22.16.0: `node --experimental-strip-types --test tests/unit/groupChat.test.ts` — **31 passed, 0 failed**.
 - TypeScript 5.8.3: isolated `--strict --noEmit --target ES2023 --module ESNext --lib ES2023,DOM` check of the two pure helper modules — passed. The app declares TypeScript ~6.0.3; this is not the full app's type check.
 - Syntax transpilation of the six added/modified TS/TSX files — passed (not dependency/type integration validation).
 
