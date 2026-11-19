@@ -16,7 +16,7 @@ export type Totals = DayStats & {
   activeDays: number;
 };
 
-export type Metric = keyof Totals;
+type Metric = keyof Totals;
 
 export type Achievement = {
   id: string;
@@ -92,12 +92,12 @@ export const FIRE_LEVELS: readonly { label: string; hint: string }[] = [
 /** 段に上がる点（level i は FIRE_STEPS[i] 点から） */
 export const FIRE_STEPS = [0, 1, 8, 20, 45] as const;
 /** 焚き火を数える日数 */
-export const FIRE_WINDOW = 7;
+const FIRE_WINDOW = 7;
 /** 1 日に数える点の上限（1 日にたくさん投稿しても、それだけで大焚き火にしない） */
-export const FIRE_DAY_CAP = 30;
+const FIRE_DAY_CAP = 30;
 
 /** その日の点：投稿 3・返信をもらう 2・Zap（もらう・送る）2・リアクション 1 */
-export function dayPoints(d: DayStats | undefined): number {
+function dayPoints(d: DayStats | undefined): number {
   if (!d) return 0;
   return Math.min(FIRE_DAY_CAP, d.posts * 3 + d.replies * 2 + d.zapsIn * 2 + d.zapsOut * 2 + d.reactions);
 }
@@ -125,7 +125,7 @@ export function toNextLevel(score: number): number | null {
 
 // ── gm ストリーク
 
-export const GM_MILESTONES = [7, 30, 100] as const;
+const GM_MILESTONES = [7, 30, 100] as const;
 
 /**
  * いま祝う節目。streak は currentStreak（statsMath.ts）の結果。今日まだ投稿していない（atRisk）ときは祝わない。
@@ -183,7 +183,7 @@ export function omikujiPick(candidates: readonly string[], day: string, me: stri
 
 // ── 相性チェック
 
-export type CompatInput = {
+type CompatInput = {
   myFollows: readonly string[];
   theirFollows: readonly string[];
   myTags: readonly string[];
@@ -245,7 +245,7 @@ export type DexEntry = { code: string; url: string; at: number };
 /** 図鑑に入れる数の上限（いっぱいになったら、それ以上は足さない） */
 export const DEX_MAX = 500;
 /** 1 つの投稿から拾う数 */
-export const DEX_PER_EVENT = 20;
+const DEX_PER_EVENT = 20;
 const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_URL = 1000;
 
@@ -301,7 +301,7 @@ export function cleanDex(raw: unknown, ok: (url: string) => boolean): DexEntry[]
 /** 1 日に送れるあいさつの数 */
 export const HELLO_DAILY_MAX = 10;
 /** あいさつした人を覚えておく数 */
-export const HELLO_REMEMBER = 2000;
+const HELLO_REMEMBER = 2000;
 
 export type HelloLog = { greeted: string[]; day: string; count: number };
 
@@ -334,7 +334,7 @@ export function cleanHelloLog(raw: unknown): HelloLog {
 
 // ── 年間まとめ
 
-export type YearSummary = {
+type YearSummary = {
   year: number;
   total: number;
   activeDays: number;

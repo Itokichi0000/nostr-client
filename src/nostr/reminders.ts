@@ -26,12 +26,12 @@ export type Reminder = {
 
 const keyOf = (owner: string) => `noroshi.reminders.${owner}`;
 /** 待たせておける数 */
-export const MAX_REMINDERS = 100;
+const MAX_REMINDERS = 100;
 /** 知らせたものを「通知」に残しておく日数 */
 const KEEP_FIRED = 7 * 86400;
 const HEX64 = /^[0-9a-f]{64}$/;
 
-export const useReminders = create<{ owner: string | null; items: Reminder[] }>()(() => ({ owner: null, items: [] }));
+const useReminders = create<{ owner: string | null; items: Reminder[] }>()(() => ({ owner: null, items: [] }));
 
 function load(owner: string): Reminder[] {
   try {

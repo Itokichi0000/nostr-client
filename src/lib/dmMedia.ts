@@ -10,12 +10,12 @@ import type { DmFile } from "@/nostr/dm/types";
 import { t } from "@/i18n";
 
 /** 読む暗号文の大きさの上限（これより大きいものは取りに行かない） */
-export const MAX_DM_MEDIA_BYTES = 100 * 1024 * 1024;
+const MAX_DM_MEDIA_BYTES = 100 * 1024 * 1024;
 /** 写真を見えたらすぐ読むときの上限（これより大きいものは、押してから読む。知らない人に大きなファイルを読まされないように） */
 export const AUTO_DM_MEDIA_BYTES = 15 * 1024 * 1024;
 
 /** 押さずに読んだら大きすぎた（押せば読める） */
-export class TooLargeForAutoError extends Error {
+class TooLargeForAutoError extends Error {
   constructor() {
     super(t("大きいファイルです。押すと読み込みます"));
   }

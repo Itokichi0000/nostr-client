@@ -50,7 +50,7 @@ const BODY_PX: Record<keyof typeof BODY_SIZE, [number, number]> = { sm: [14, 21]
  * 中の本文（BodyText）の書体を替える（投稿のデザイン：ターミナルは等幅、新聞・和紙は明朝）。
  * 値は書体の名前（theme/fonts.ts の FONT_MONO など）。null なら端末の標準の書体
  */
-export const BodyFont = createContext<string | null>(null);
+const BodyFont = createContext<string | null>(null);
 const fontStyles = new Map<string, { fontFamily: string }>();
 const fontStyle = (f: string) => {
   let s = fontStyles.get(f);

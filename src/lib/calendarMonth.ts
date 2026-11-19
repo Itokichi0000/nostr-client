@@ -11,7 +11,7 @@ export function dayKeyOf(sec: number): string {
   return dayKey(new Date(sec * 1000));
 }
 
-export type MonthCell = { key: string; day: number; inMonth: boolean };
+type MonthCell = { key: string; day: number; inMonth: boolean };
 
 /**
  * 月の表（日曜はじまり）。前後の月の日で埋めて、7 日ずつの週にする（4〜6 週）。

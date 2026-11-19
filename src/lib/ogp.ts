@@ -40,7 +40,7 @@ const ATTR = /([a-zA-Z_:][-a-zA-Z0-9_:.]{0,63})\s*=\s*(?:"([^"]*)"|'([^']*)'|([^
  * 正規表現でページ全体をなめると、細工したページ（<meta が何万も続くなど）で何十秒も止まるので、
  * <meta から > までを indexOf で切り出し、その短い中だけを読む（長さに比例する時間で終わる）
  */
-export function readMeta(html: string): Map<string, string> {
+function readMeta(html: string): Map<string, string> {
   const lower = html.slice(0, HEAD_MAX).toLowerCase();
   const end = lower.indexOf("</head");
   const limit = end >= 0 ? end : lower.length;
@@ -67,7 +67,7 @@ export function readMeta(html: string): Map<string, string> {
 }
 
 /** <title>…</title>（indexOf で探す） */
-export function readTitle(html: string): string | undefined {
+function readTitle(html: string): string | undefined {
   const lower = html.slice(0, HEAD_MAX).toLowerCase();
   const open = lower.indexOf("<title");
   if (open < 0) return undefined;
@@ -146,7 +146,7 @@ async function load(url: string): Promise<LinkPreview | null> {
   }
 }
 
-export function fetchPreview(url: string): Promise<LinkPreview | null> {
+function fetchPreview(url: string): Promise<LinkPreview | null> {
   let p = cache.get(url);
   if (!p) {
     p = load(url);

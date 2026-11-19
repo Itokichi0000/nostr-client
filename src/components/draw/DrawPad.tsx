@@ -158,7 +158,7 @@ function Checker({ width, height }: { width: number; height: number }) {
 }
 
 /** 落書きで返信：下に敷けるもの（元の投稿のカードと、投稿の画像） */
-export type ReplySource = { id: string; card: CardBase; images: { url: string; x?: string }[] };
+type ReplySource = { id: string; card: CardBase; images: { url: string; x?: string }[] };
 
 /** どの場面の落書きか */
 export type DrawTarget = { kind: "post" } | { kind: "reply"; source: ReplySource } | { kind: "stamp" } | { kind: "dm"; conv: string } | { kind: "avatar" } | { kind: "signature" };

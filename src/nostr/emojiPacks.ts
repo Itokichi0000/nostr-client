@@ -20,8 +20,8 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { t } from "@/i18n";
 
-export const EMOJI_SET = NDKKind.EmojiSet as number; // 30030
-export const EMOJI_LIST = NDKKind.EmojiList as number; // 10030
+const EMOJI_SET = NDKKind.EmojiSet as number; // 30030
+const EMOJI_LIST = NDKKind.EmojiList as number; // 10030
 
 /** NIP-30 の短い名前：英数字と _ と -（長すぎるものは受けない） */
 export const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -42,7 +42,7 @@ export type EmojiPack = {
   at: number;
 };
 
-export const packCoord = (pubkey: string, d: string) => `${EMOJI_SET}:${pubkey}:${d}`;
+const packCoord = (pubkey: string, d: string) => `${EMOJI_SET}:${pubkey}:${d}`;
 
 export function parseCoord(coord: string): { pubkey: string; d: string } | null {
   const m = coord.match(/^30030:([0-9a-f]{64}):([\s\S]{0,200})$/);
@@ -79,7 +79,7 @@ export function emojisFromTags(tags: string[][], set?: string, max = MAX_EMOJIS)
   return out;
 }
 
-export function parsePack(e: NDKEvent): EmojiPack | null {
+function parsePack(e: NDKEvent): EmojiPack | null {
   if (e.kind !== EMOJI_SET) return null;
   const d = e.tagValue("d");
   if (d === undefined || d.length > 200) return null;
@@ -104,7 +104,7 @@ export function parsePack(e: NDKEvent): EmojiPack | null {
 export const usePackStore = create<{ packs: Record<string, EmojiPack>; events: Record<string, NDKEvent> }>()(() => ({ packs: {}, events: {} }));
 
 /** 届いたパックを、署名を確かめてから置き場に入れる（新しいほうを残す） */
-export async function rememberPack(e: NDKEvent): Promise<EmojiPack | null> {
+async function rememberPack(e: NDKEvent): Promise<EmojiPack | null> {
   if (e.kind !== EMOJI_SET || !(await verified(e))) return null;
   const pack = parsePack(e);
   if (!pack) return null;
@@ -122,7 +122,7 @@ const requested = new Set<string>();
 onEmojiSet((e) => void rememberPack(e));
 
 /** パックを取りに行く（まだ取りに行っていないものだけ）。作った人ごとにまとめて 1 つの REQ にする */
-export function loadPacks(coords: string[], force = false) {
+function loadPacks(coords: string[], force = false) {
   const byAuthor = new Map<string, string[]>();
   for (const c of coords) {
     // lists.ts が取りに行っている（届いた）パックも、取りに行き直さない
@@ -180,7 +180,7 @@ export function useMyPacks(): EmojiPack[] {
   return useMemo(() => refs.map((c) => packs[c]).filter((p): p is EmojiPack => !!p && p.emojis.length > 0), [refs, packs]);
 }
 
-export function isPackInUse(coord: string): boolean {
+function isPackInUse(coord: string): boolean {
   return !!useMyLists.getState().lists[NDKKind.EmojiList]?.tags.some((t) => t[0] === "a" && t[1] === coord);
 }
 
@@ -215,7 +215,7 @@ export async function addEmojiToMyList(emoji: { shortcode: string; url: string }
 // ─── パックをさがす ────────────────────────────────────
 
 export type BrowseMode = "new" | "follows" | "mine" | "search";
-export type BrowseItem = { pack: EmojiPack; users: number };
+type BrowseItem = { pack: EmojiPack; users: number };
 
 /** 使っている人の数を数える（フォローの人の一覧から。数えるだけなので、確かめず端末にも残さない） */
 function countUsers(lists: Map<string, NDKEvent>): Map<string, number> {
@@ -228,7 +228,7 @@ function countUsers(lists: Map<string, NDKEvent>): Map<string, number> {
 const norm = (s: string) => s.normalize("NFKC").toLowerCase();
 
 /** 名前・説明・絵文字の名前で探す */
-export function packMatches(p: EmojiPack, q: string): boolean {
+function packMatches(p: EmojiPack, q: string): boolean {
   const w = norm(q.trim());
   if (!w) return true;
   return norm(p.title).includes(w) || norm(p.about).includes(w) || p.emojis.some((e) => norm(e.shortcode).includes(w));

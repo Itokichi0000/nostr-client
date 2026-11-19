@@ -402,7 +402,7 @@ async function uploadBytesAnywhere(
 }
 
 /** DM で送れるファイルの大きさの上限（暗号化・アップロードのあいだ、これより大きいと待ちすぎる） */
-export const MAX_DM_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_DM_FILE_BYTES = 50 * 1024 * 1024;
 
 export const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.ceil(bytes / 1024))}KB`);
 

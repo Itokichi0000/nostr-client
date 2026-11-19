@@ -61,7 +61,7 @@ export function imagesOf(e: Body): { url: string; meta?: ImageMeta }[] {
 }
 
 /** メモリが足りないとき：覚えているものを減らす */
-export function trimParsed(to = 0) {
+function trimParsed(to = 0) {
   while (entries.size > to) entries.delete(entries.keys().next().value as string);
 }
 onMemoryPressure((level) => trimParsed(level === "hard" ? 50 : 250));

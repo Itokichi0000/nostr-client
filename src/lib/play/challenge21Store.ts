@@ -44,7 +44,7 @@ export function useChallenge21Count(pubkey: string | undefined): number {
 }
 
 /** 1 つ達成した。返すのは、合わせた数 */
-export function addChallenge21(pubkey: string): number {
+function addChallenge21(pubkey: string): number {
   if (!HEX64.test(pubkey)) return 0;
   const n = Math.min(MAX_COUNT, read(pubkey) + 1);
   useStore.setState((s) => ({ counts: { ...s.counts, [pubkey]: n } }));

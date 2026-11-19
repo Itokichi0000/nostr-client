@@ -15,7 +15,7 @@ function open(u: string) {
 
 const SAFE = /^(https?:\/\/|lightning:|mailto:)/i;
 
-export function isSafeUrl(url: string): boolean {
+function isSafeUrl(url: string): boolean {
   return SAFE.test(url.trim());
 }
 

@@ -6,7 +6,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { ndk } from "../ndk";
 
 /** グループの会話の鍵の頭 */
-export const GROUP_PREFIX = "g-";
+const GROUP_PREFIX = "g-";
 
 export const isGroupKey = (key: string) => key.startsWith(GROUP_PREFIX);
 

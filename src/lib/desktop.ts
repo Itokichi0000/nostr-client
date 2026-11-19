@@ -1,6 +1,6 @@
 // Mac 版（desktop/、Electron）のときだけある窓口（desktop/preload.js が用意する）。
 // Web 版・iPhone 版では null。Mac 版でも Node.js の機能はこれ以外に使えない
-export type DesktopBridge = {
+type DesktopBridge = {
   platform: string;
   keys: {
     /** 秘密鍵をキーチェーンで守って保存する */

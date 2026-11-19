@@ -15,11 +15,7 @@ export const DOODLE_STROKES_KIND = 2773;
 export const DOODLE_REF_TAG = "noroshi-doodle";
 
 /** 描き順のイベントの alt（NIP-31。この kind を知らないクライアントが出す文） */
-export const DOODLE_STROKES_ALT = "Doodle stroke data for replay (Noroshi)";
-
-/** 落書きの画像の alt の既定（NIP-92 の imeta。本人が説明を書けば、そちらを使う） */
-export const DOODLE_IMAGE_ALT = "落書き"; // i18n-ignore（リレーに送る中身）
-export const DOODLE_REPLY_ALT = "落書きの返信"; // i18n-ignore（リレーに送る中身）
+const DOODLE_STROKES_ALT = "Doodle stroke data for replay (Noroshi)";
 
 /** 手描きスタンプの名前（NIP-30 の shortcode）。半角の英数字と _ だけ */
 export const STAMP_SHORTCODE = /^[A-Za-z0-9_]{1,30}$/;

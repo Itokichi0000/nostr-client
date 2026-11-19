@@ -11,7 +11,7 @@ import { feedback } from "@/lib/feedback";
 import { ENTRANCE, SPRING } from "../motionTokens";
 
 /** となりのフィードへ移る距離 */
-export const SWITCH_AT = 72;
+const SWITCH_AT = 72;
 /** 一覧がついてくる上限 */
 const MAX_PULL = 56;
 const EDGE = 24;
@@ -20,7 +20,7 @@ const native = Platform.OS !== "web";
 const touchScreen = native || (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0);
 
 /** 離したときに移るか（境目を越えた、または同じ向きに速くはじいた） */
-export function switchesFeed(dx: number, vx: number): boolean {
+function switchesFeed(dx: number, vx: number): boolean {
   return Math.abs(dx) >= SWITCH_AT || (Math.abs(dx) > 30 && Math.abs(vx) > 0.6 && Math.sign(vx) === Math.sign(dx));
 }
 

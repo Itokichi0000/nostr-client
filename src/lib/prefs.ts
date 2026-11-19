@@ -18,19 +18,19 @@ export type PlazaSource = "follow" | "japanese";
 
 /** 触覚の強さ（lib/feedback.ts） */
 export type HapticLevel = "off" | "gentle" | "normal" | "strong";
-export const HAPTIC_LEVELS: HapticLevel[] = ["off", "gentle", "normal", "strong"];
+const HAPTIC_LEVELS: HapticLevel[] = ["off", "gentle", "normal", "strong"];
 
 export type NotifyType = "reaction" | "reply" | "mention" | "repost" | "zap" | "dm";
 /** キーワード通知の言葉の上限（検索リレーに言葉ごとに聞くので、増やしすぎない） */
 export const MAX_ALERT_WORDS = 10;
 /** 投稿したら知らせる人の数（X・Instagram のベル） */
-export const MAX_POST_ALERTS = 50;
+const MAX_POST_ALERTS = 50;
 /** リポストを隠す人の数の上限 */
 const MAX_HIDE_REPOSTS = 500;
 /** 通知を切った会話（スレッド）の数の上限（古いものから外す） */
 const MAX_MUTED_THREADS = 300;
 /** おやすみ時間（この時刻のあいだは、通知の音・触覚・Mac の通知を出さない。時は 0〜23） */
-export type QuietHours = { on: boolean; from: number; to: number };
+type QuietHours = { on: boolean; from: number; to: number };
 const isHour = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 23;
 const HEX64 = /^[0-9a-f]{64}$/;
 export const NOTIFY_TYPES: NotifyType[] = ["reaction", "reply", "mention", "repost", "zap", "dm"];
@@ -189,7 +189,7 @@ export const DEFAULT_LAYOUT: Layout = { nav: 250, column: 600, rail: 320 };
 /** それぞれの列の幅の下限と上限 */
 export const LAYOUT_LIMITS: Record<keyof Layout, [number, number]> = { nav: [200, 360], column: [460, 1100], rail: [260, 480] };
 const clampN = (v: unknown, [lo, hi]: [number, number], d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : d);
-export function clampLayout(l: Partial<Layout> | undefined): Layout {
+function clampLayout(l: Partial<Layout> | undefined): Layout {
   return {
     nav: clampN(l?.nav, LAYOUT_LIMITS.nav, DEFAULT_LAYOUT.nav),
     column: clampN(l?.column, LAYOUT_LIMITS.column, DEFAULT_LAYOUT.column),
@@ -198,11 +198,11 @@ export function clampLayout(l: Partial<Layout> | undefined): Layout {
 }
 
 /** 下のメニューのタブ（ルート名）の初めの並び。me はメニュー（機能の一覧）、profile はマイページ（自分のプロフィール） */
-export const DEFAULT_TAB_ORDER = ["index", "alerts", "dm", "me", "profile"];
+const DEFAULT_TAB_ORDER = ["index", "alerts", "dm", "me", "profile"];
 /** マイページのタブを足す前（2026-10-30 まで）の 4 つのタブ */
 const LEGACY_TAB_ORDER = ["me", "index", "alerts", "dm"];
 /** 下のメニューの並びとして使えるか（同じタブを 1 つずつ、全部そろっている） */
-export const isTabOrder = (v: unknown): v is string[] =>
+const isTabOrder = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */

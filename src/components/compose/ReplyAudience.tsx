@@ -25,7 +25,7 @@ const MAX_PEOPLE = 300;
  * 返信に付く人（actions.ts の replyTags と同じ順：返信先の作者、続いて返信先の p タグ）。自分は入らない。
  * kind 1 でないもの（コメント、NIP-22）への返信は、返信先の作者だけ
  */
-export function replyAudience(parent: NDKEvent, me: string | null | undefined): string[] {
+function replyAudience(parent: NDKEvent, me: string | null | undefined): string[] {
   const people = parent.kind === NDKKind.Text ? [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])] : [parent.pubkey];
   return [...new Set(people)].filter((p) => p !== me && HEX64.test(p)).slice(0, MAX_PEOPLE);
 }

@@ -13,7 +13,7 @@ const W = 72;
 const H = 100;
 
 /** 見本の絵。色はいまのテーマから（バナーは accent の淡い色） */
-export function LayoutThumb({ id }: { id: ProfileLayoutId }) {
+function LayoutThumb({ id }: { id: ProfileLayoutId }) {
   const { colors } = useTheme();
   const banner = colors.accent;
   const line = colors.line;

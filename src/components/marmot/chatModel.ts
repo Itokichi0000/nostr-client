@@ -5,7 +5,7 @@ export type ChatRumor = { id: string; pubkey: string; created_at: number; kind: 
 
 export type ReactionSummary = { emoji: string; count: number; mine: string | null; people: string[] };
 
-export type ChatModel = {
+type ChatModel = {
   /** 出すひとこと（新しいものから） */
   rows: ChatRumor[];
   byId: Map<string, ChatRumor>;

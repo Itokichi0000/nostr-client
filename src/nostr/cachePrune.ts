@@ -38,7 +38,7 @@ function database(): Db | null {
 }
 
 /** 実際に消す。かかった時間を返す（ログ用） */
-export async function pruneCache(me: string): Promise<number> {
+async function pruneCache(me: string): Promise<number> {
   const db = database();
   if (!db) return 0;
   const run = (sql: string, ...params: Params) => (db.runAsync ? db.runAsync(sql, ...params) : Promise.resolve(db.runSync(sql, ...params)));

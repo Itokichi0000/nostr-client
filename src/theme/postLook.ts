@@ -19,15 +19,6 @@ export const MOCHI_LOOK: PostLook = { layout: "mochi", frame: "mochi", action: "
 export const ACTION_COLORS = { reply: "#2f8cf0", repost: "#17b26a", react: "#ff5268", zap: "#f7931a" } as const;
 export type ActionKind = keyof typeof ACTION_COLORS | "more";
 
-/** ステッカー・キャンディの淡い色（影・あめ玉の明るい側） */
-export const ACTION_PASTELS: Record<ActionKind, string> = {
-  reply: "#bcdcff",
-  repost: "#b7ecd0",
-  react: "#ffc4cf",
-  zap: "#ffd9a8",
-  more: "#e3dcec",
-};
-
 /**
  * 人ごとの色（公開鍵から決まる。いつも同じ人は同じ色）。ライト・ダークのどちらの地でも見える、少し明るめの色
  */
@@ -38,7 +29,7 @@ export function personColor(pubkey: string): string {
 }
 
 /** けむり（ストーリー）の輪の色。まだ見ていない人の輪に使う */
-export type StoryRingColorId = "flame" | "accent" | "insta" | "rainbow" | "person";
+type StoryRingColorId = "flame" | "accent" | "insta" | "rainbow" | "person";
 export const STORY_RING_COLORS: { id: StoryRingColorId; label: string; colors?: string[] }[] = [
   { id: "flame", label: "炎のオレンジ", colors: ["#ffd166", "#ffa53d", "#ff7a2f", "#ff5a1f"] }, // i18n-ignore
   { id: "accent", label: "アクセントの色" }, // i18n-ignore
@@ -46,10 +37,10 @@ export const STORY_RING_COLORS: { id: StoryRingColorId; label: string; colors?: 
   { id: "rainbow", label: "にじ", colors: ["#ff8fab", "#ffd166", "#6fcf97", "#4cc9f0", "#b388ff"] }, // i18n-ignore
   { id: "person", label: "その人の色" }, // i18n-ignore
 ];
-export const DEFAULT_STORY_RING: StoryRingColorId = "flame";
+const DEFAULT_STORY_RING: StoryRingColorId = "flame";
 
 /** 輪の太さ（大きさ 70 のときの線の太さ） */
-export type StoryRingWidthId = "thin" | "normal" | "thick";
+type StoryRingWidthId = "thin" | "normal" | "thick";
 export const STORY_RING_WIDTHS: { id: StoryRingWidthId; label: string; px: number }[] = [
   { id: "thin", label: "細い", px: 2 }, // i18n-ignore
   { id: "normal", label: "ふつう", px: 3 }, // i18n-ignore
@@ -57,16 +48,16 @@ export const STORY_RING_WIDTHS: { id: StoryRingWidthId; label: string; px: numbe
 ];
 
 /** もう見た人の輪 */
-export type StorySeenId = "gray" | "faded" | "none";
-export const STORY_SEEN_STYLES: { id: StorySeenId; label: string }[] = [
+type StorySeenId = "gray" | "faded" | "none";
+const STORY_SEEN_STYLES: { id: StorySeenId; label: string }[] = [
   { id: "gray", label: "灰色の細い輪" }, // i18n-ignore
   { id: "faded", label: "うすい同じ色" }, // i18n-ignore
   { id: "none", label: "輪を出さない" }, // i18n-ignore
 ];
 
 /** 親しい友達だけのけむりの輪 */
-export type StoryCloseId = "green" | "same";
-export const STORY_CLOSE_STYLES: { id: StoryCloseId; label: string }[] = [
+type StoryCloseId = "green" | "same";
+const STORY_CLOSE_STYLES: { id: StoryCloseId; label: string }[] = [
   { id: "green", label: "緑（Instagram と同じ）" }, // i18n-ignore
   { id: "same", label: "ほかと同じ色" }, // i18n-ignore
 ];

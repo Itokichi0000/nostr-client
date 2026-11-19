@@ -21,7 +21,7 @@ export const PROFILE_LAYOUTS: { id: ProfileLayoutId; name: string; desc: string 
 
 export const DEFAULT_PROFILE_LAYOUT: ProfileLayoutId = "card";
 
-export const isProfileLayout = (v: unknown): v is ProfileLayoutId => typeof v === "string" && PROFILE_LAYOUTS.some((l) => l.id === v);
+const isProfileLayout = (v: unknown): v is ProfileLayoutId => typeof v === "string" && PROFILE_LAYOUTS.some((l) => l.id === v);
 
 /** 見る人の設定：本人の選んだ形に合わせる（owner）か、いつも決まった形で見るか */
 export type ProfileLayoutPref = "owner" | ProfileLayoutId;

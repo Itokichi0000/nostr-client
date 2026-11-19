@@ -14,7 +14,7 @@ import { awardBadge, type Badge } from "@/nostr/badges";
 import { t } from "@/i18n";
 
 /** 一度に贈れる人数（1 つの kind 8 の p タグ） */
-export const MAX_AWARD = 50;
+const MAX_AWARD = 50;
 
 export function GivePanel({ badge, onGiven }: { badge: Badge; onGiven?: (people: string[]) => void }) {
   const me = useAccount((s) => s.pubkey);

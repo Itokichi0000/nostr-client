@@ -21,7 +21,7 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable } from "./signers";
 import { t } from "@/i18n";
 
-export type MuteItemType = "p" | "word" | "t" | "e";
+type MuteItemType = "p" | "word" | "t" | "e";
 export type MuteItem = [MuteItemType, string];
 type Op = "add" | "remove";
 
@@ -67,7 +67,7 @@ function parse(pub: Tags, priv: Tags): Parsed {
   return { pubkeys: out.p, words: out.word, hashtags: out.t, threads: out.e, keys, privateKeys };
 }
 
-export type MuteListState = {
+type MuteListState = {
   owner: string | null;
   /** いま使っている一覧（署名を確かめた、自分のいちばん新しいもの） */
   event: NDKEvent | null;

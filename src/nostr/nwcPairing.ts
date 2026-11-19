@@ -14,10 +14,10 @@ const PENDING_KEY = "noroshi.nwc.pairing";
 /** ウォレットのアプリで操作を終えるまで待つ時間 */
 const PENDING_MS = 15 * 60_000;
 /** ウォレットのアプリが開き直す、この Noroshi の場所（app.json の scheme） */
-export const NWC_CALLBACK = "satsosnostr://nwc-connect";
+const NWC_CALLBACK = "satsosnostr://nwc-connect";
 
 /** ウォレットのアプリを開く URI（NWC-07）。パラメーターはすべて URI エンコードする */
-export function pairingUri(state: string): string {
+function pairingUri(state: string): string {
   const callback = `${NWC_CALLBACK}?state=${state}`;
   return `nostrnwc://connect?appname=${encodeURIComponent("Noroshi")}&callback=${encodeURIComponent(callback)}`;
 }

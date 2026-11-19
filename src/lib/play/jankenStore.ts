@@ -9,7 +9,7 @@ const keyOf = (pubkey: string) => `noroshi.janken.v1.${pubkey}`;
 /** 覚えておく数（古いものから忘れる） */
 const MAX = 100;
 
-export type JankenSecret = { hand: Hand; salt: string; at: number; revealed?: boolean };
+type JankenSecret = { hand: Hand; salt: string; at: number; revealed?: boolean };
 
 function readAll(pubkey: string): Record<string, JankenSecret> {
   if (!HEX64.test(pubkey)) return {};

@@ -6,7 +6,7 @@ import { kv } from "@/lib/kv";
 
 const KEY = "noroshi.emojiPackOpen";
 /** はじめから開いておくパックの数 */
-export const OPEN_FIRST = 2;
+const OPEN_FIRST = 2;
 const MAX = 200;
 
 function load(): Record<string, boolean> {

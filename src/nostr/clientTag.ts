@@ -5,7 +5,7 @@
 import { usePostOptions } from "@/lib/postOptions";
 import { ndk } from "./ndk";
 
-export const CLIENT_NAME = "Noroshi";
+const CLIENT_NAME = "Noroshi";
 
 function apply() {
   // どのアプリを使っているかがほかの人にわかるので、オンにしたときだけ付ける

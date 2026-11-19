@@ -88,12 +88,12 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 // ─── since（どこから聞き直すか） ──────────────────────────────────
 
 /** 最後に聞こえた時刻より、これだけ前から聞く（時計のずれ・届く順の入れ違いの分） */
-export const CATCH_UP_MARGIN_SEC = 5 * 60;
+const CATCH_UP_MARGIN_SEC = 5 * 60;
 /** DM の封筒（NIP-59）は時刻を 2 日まで過去に散らすので、2 日ぶん前から聞く */
-export const WRAP_MARGIN_SEC = 2 * 24 * 60 * 60 + CATCH_UP_MARGIN_SEC;
+const WRAP_MARGIN_SEC = 2 * 24 * 60 * 60 + CATCH_UP_MARGIN_SEC;
 
 /** 続く購読の条件に since を足す（もう since が後ろなら、そのまま。until・ids のあるもの（過去を読むもの）は触らない） */
-export function withSince(filters: NDKFilter[], heardSec: number): NDKFilter[] {
+function withSince(filters: NDKFilter[], heardSec: number): NDKFilter[] {
   return filters.map((f) => {
     if (f.until !== undefined || f.ids) return f;
     const margin = f.kinds?.includes(1059) ? WRAP_MARGIN_SEC : CATCH_UP_MARGIN_SEC;

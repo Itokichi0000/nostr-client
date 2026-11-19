@@ -18,8 +18,6 @@ export const APP_TONES: { id: AppTone; label: string; sample: string }[] = [
   { id: "gyaru", label: "ギャル", sample: "送っといたよ〜✌️" }, // i18n-ignore
 ];
 
-export const isAppTone = (v: unknown): v is AppTone => APP_TONES.some((t) => t.id === v);
-
 const INDEX: Record<Exclude<AppTone, "normal">, 0 | 1 | 2> = { kansai: 0, bushi: 1, gyaru: 2 };
 
 /** その口調の文。表にない文はそのまま */

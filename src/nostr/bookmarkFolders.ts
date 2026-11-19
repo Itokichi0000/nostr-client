@@ -18,7 +18,7 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 
 /** フォルダの数 */
-export const MAX_FOLDERS = 30;
+const MAX_FOLDERS = 30;
 /** フォルダの名前の長さ */
 export const MAX_FOLDER_TITLE = 30;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -37,10 +37,10 @@ type State = {
   deleted: Record<string, number>;
 };
 
-export const useBookmarkFoldersStore = create<State>()(() => ({ owner: null, ready: false, events: {}, deleted: {} }));
+const useBookmarkFoldersStore = create<State>()(() => ({ owner: null, ready: false, events: {}, deleted: {} }));
 
 /** フォルダの名前（title・name・d の順。他人のクライアントが書いた名前も読むので、見えない文字を取る） */
-export function folderTitle(e: { tags: string[][] }): string {
+function folderTitle(e: { tags: string[][] }): string {
   const tag = (n: string) => e.tags.find((t) => t[0] === n && t[1])?.[1];
   return cleanName(tag("title") || tag("name") || tag("d") || "").slice(0, MAX_FOLDER_TITLE) || t("フォルダ");
 }

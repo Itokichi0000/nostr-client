@@ -18,7 +18,7 @@ const MESSAGE: Record<SecretKind, string> = {
 };
 
 /** 送ろうとした文に秘密鍵が入っていたときのエラー（署名の前に投げる。送らない） */
-export class SecretInTextError extends Error {
+class SecretInTextError extends Error {
   constructor(readonly kind: SecretKind) {
     super(t(MESSAGE[kind]));
   }

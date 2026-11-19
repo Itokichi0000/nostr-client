@@ -19,7 +19,7 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, withSignerTimeout } from "./signers";
 import { CUSTOM_TAGS } from "./customEvents";
 
-export const DRAFT_WRAP_KIND = 31234 as NDKKind;
+const DRAFT_WRAP_KIND = 31234 as NDKKind;
 const EXPIRE_SEC = 90 * 86400;
 /** 1 回に送る・開く数（署名アプリの確認が続けて何十も出ないように） */
 const MAX_PER_ROUND = 10;
@@ -142,7 +142,7 @@ function queued(fn: () => Promise<void>): Promise<void> {
 }
 
 /** 変えた下書きを送り、消した下書きは空にして上げ直す */
-export function pushDrafts(): Promise<void> {
+function pushDrafts(): Promise<void> {
   return queued(async () => {
     if (!usePostOptions.getState().syncDrafts) return;
     const owner = await signingOwner();
@@ -186,7 +186,7 @@ export function pushDrafts(): Promise<void> {
 }
 
 /** ほかの端末の下書きを読んで、この端末の一覧に足す（新しいものだけを開く）。返すのは足した数 */
-export function pullDrafts(): Promise<number> {
+function pullDrafts(): Promise<number> {
   let added = 0;
   return queued(async () => {
     if (!usePostOptions.getState().syncDrafts) return;

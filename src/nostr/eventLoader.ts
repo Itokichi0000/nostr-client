@@ -94,7 +94,7 @@ export function peekLoaded(target: string): NDKEvent | undefined {
 }
 
 /** メモリが足りないとき：覚えているものを減らす */
-export function trimLoaded(to = 0) {
+function trimLoaded(to = 0) {
   while (found.size > to) found.delete(found.keys().next().value as string);
 }
 onMemoryPressure((level) => trimLoaded(level === "hard" ? 50 : 250));

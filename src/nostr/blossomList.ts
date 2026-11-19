@@ -24,7 +24,7 @@ export function cleanBlossomServer(url: string): string | null {
 }
 
 /** 一覧のサーバー（server タグの順。使えない形は捨て、重ねない） */
-export function blossomServersOf(list: NDKEvent | undefined): string[] {
+function blossomServersOf(list: NDKEvent | undefined): string[] {
   const out: string[] = [];
   for (const t of list?.tags ?? []) {
     if (t[0] !== "server" || typeof t[1] !== "string") continue;

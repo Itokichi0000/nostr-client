@@ -13,7 +13,7 @@ import { openMuteMenu } from "./noteMenu";
 import { t } from "@/i18n";
 
 /** 投稿が属する会話のいちばん上（返信でなければその投稿） */
-export function threadRootOf(event: NDKEvent): string {
+function threadRootOf(event: NDKEvent): string {
   return (event.kind === NDKKind.Text ? getRootTag(event)?.[1] : undefined) ?? event.id;
 }
 
@@ -25,9 +25,9 @@ function alertThread(item: AlertItem): string | undefined {
   return item.targetId;
 }
 
-export const isThreadMuted = (id: string) => usePrefs.getState().mutedThreads.includes(id) || isThreadListed(id);
+const isThreadMuted = (id: string) => usePrefs.getState().mutedThreads.includes(id) || isThreadListed(id);
 
-export function setThreadMute(id: string, on: boolean) {
+function setThreadMute(id: string, on: boolean) {
   usePrefs.getState().setThreadMuted([id], on);
   // ミュート一覧（ほかの端末と共有）で切ってある会話は、一覧からも外す
   if (!on && isThreadListed(id)) {

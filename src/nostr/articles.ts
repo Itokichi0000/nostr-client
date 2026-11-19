@@ -20,7 +20,7 @@ export const MAX_SUMMARY = 600;
 export const MAX_BODY = 100_000;
 const MAX_TAGS = 10;
 
-export type ArticleInput = {
+type ArticleInput = {
   /** 書き直すときは、その記事の d */
   d?: string;
   title: string;
@@ -30,7 +30,7 @@ export type ArticleInput = {
   hashtags: string[];
 };
 
-export type ArticleInfo = {
+type ArticleInfo = {
   d: string;
   title: string;
   summary: string;

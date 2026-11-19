@@ -26,7 +26,7 @@ export function idFromParam(param: string | undefined): string | null {
   return null;
 }
 
-export type ReplyChainView = {
+type ReplyChainView = {
   /** 根の投稿（まだ届いていなければ null） */
   root: NDKEvent | null;
   /** 本筋（根から順。根が届いていなければ、根のあとから） */

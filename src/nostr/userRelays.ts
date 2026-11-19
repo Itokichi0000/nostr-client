@@ -6,7 +6,7 @@ import { create } from "zustand";
 
 import { holdRelayOnce, releaseRelay } from "./relayUse";
 
-export type ActiveRelays = { source: "nip65" | "app"; urls: string[] };
+type ActiveRelays = { source: "nip65" | "app"; urls: string[] };
 
 export const useActiveRelays = create<ActiveRelays>()(() => ({ source: "app", urls: [] }));
 

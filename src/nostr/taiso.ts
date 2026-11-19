@@ -26,7 +26,7 @@ export const TAISO_OFFICIAL: string | null = (() => {
 
 /** 何日続いたら皆勤賞か（サーバーの TAISO_DAYS と合わせる） */
 export const TAISO_DAYS = Math.max(2, Number(config.days) || 10);
-export const TAISO_COORD = TAISO_OFFICIAL ? `30009:${TAISO_OFFICIAL}:${config.badge}` : null;
+const TAISO_COORD = TAISO_OFFICIAL ? `30009:${TAISO_OFFICIAL}:${config.badge}` : null;
 
 /** 1 日前（YYYY-MM-DD） */
 const prevDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86400_000).toISOString().slice(0, 10);
@@ -96,7 +96,7 @@ export function useTaisoAward(pubkey: string | undefined): number | null | undef
   return hit ? hit.at8 : undefined;
 }
 
-export type Awardee = { pubkey: string; at: number };
+type Awardee = { pubkey: string; at: number };
 
 /** 皆勤賞をもらった人（新しい順）。公式アカウントの「皆勤賞の人」の画面で使う */
 export function useTaisoAwardees(nonce = 0): { list: Awardee[]; loading: boolean } {

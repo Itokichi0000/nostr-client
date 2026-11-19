@@ -11,7 +11,7 @@ import { isHlsUrl } from "@/nostr/liveChat";
 import { t } from "@/i18n";
 
 /** このブラウザで HLS を再生できるか（iPhone・Android はできる） */
-export function canPlayHls(): boolean {
+function canPlayHls(): boolean {
   if (Platform.OS !== "web") return true;
   try {
     return typeof document !== "undefined" && document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";

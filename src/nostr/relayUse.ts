@@ -213,10 +213,6 @@ export function quarantineRelay(url: string) {
   for (const fn of [...quarantineListeners]) callSafely(fn, u);
 }
 
-export function isQuarantined(url: string): boolean {
-  return quarantined.has(norm(url));
-}
-
 // ─── 用途ごとのリレーの組（Amethyst の RelayBasedFilter と同じ考え方） ───────────────
 // 書き手（authors）のない問い合わせは、NDK が「使うと決めたリレー」（explicitRelayUrls）全部に送る。
 // そこには DM 用リレー・NIP-29 の部屋・nsite・検索・フィードのリレーも入っているので、反応の数・通知・キーワード通知が、
@@ -231,7 +227,7 @@ export function isQuarantined(url: string): boolean {
  * - local：ふだん読むリレーのうち、日本語圏のリレー（キーワード通知。だれの投稿でも流してもらうので、世界中の投稿が
  *   流れる大きなリレー（nos.lol・relay.damus.io など）には送らない）。1 つもなければ general
  */
-export type RelayRole = "general" | "index" | "search" | "dm" | "local";
+type RelayRole = "general" | "index" | "search" | "dm" | "local";
 
 /** 用途に使うと決めた理由（holdRelay の reason）。general・local は「app」 */
 const ROLE_REASON: Partial<Record<RelayRole, string>> = { general: "app", dm: "dm", local: "app" };

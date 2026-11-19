@@ -44,9 +44,9 @@ export type MarmotInvite = {
   joinable: boolean;
 };
 
-export type MarmotLast = { text: string; at: number; sender: string };
+type MarmotLast = { text: string; at: number; sender: string };
 
-export type MarmotPhase = "off" | "starting" | "ready" | "error";
+type MarmotPhase = "off" | "starting" | "ready" | "error";
 
 type State = {
   /** いま動いているアカウント */
@@ -145,7 +145,7 @@ export function noteLast(groupId: string, last: MarmotLast, incoming: boolean): 
 }
 
 /** そのグループを読んだことにする */
-export function markMarmotRead(groupId: string) {
+function markMarmotRead(groupId: string) {
   if (!useMarmot.getState().unread[groupId]) return;
   useMarmot.setState((s) => ({ unread: { ...s.unread, [groupId]: 0 } }));
   saveMeta();

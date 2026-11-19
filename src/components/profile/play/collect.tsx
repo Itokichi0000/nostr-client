@@ -26,7 +26,7 @@ function useMyDays(pubkey: string): Days {
 const FLAME_SCALE = [0, 0.45, 0.65, 0.85, 1];
 
 /** 焚き火の絵（段 0〜4） */
-export function FireArt({ level, size = 92 }: { level: number; size?: number }) {
+function FireArt({ level, size = 92 }: { level: number; size?: number }) {
   const s = FLAME_SCALE[Math.max(0, Math.min(4, level))] ?? 0;
   // 炎は下の真ん中（50, 78）を根もとに、s 倍に縮める
   const flame = (d: string, fill: string) => <Path d={d} fill={fill} transform={`translate(50 78) scale(${s}) translate(-50 -78)`} />;

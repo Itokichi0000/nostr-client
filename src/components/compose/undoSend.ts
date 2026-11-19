@@ -19,7 +19,7 @@ import type { MediaSlot } from "./Attachments";
 import { t, tc } from "@/i18n";
 
 /** 押してから上げるまで待つ時間（送信の取り消しがオンのとき） */
-export const UNDO_MS = 5000;
+const UNDO_MS = 5000;
 
 /** 送る途中の知らせを出しておく上限（写真を置くのに時間がかかっても消えないように。終わったら閉じる） */
 const WORKING_TOAST_MS = 10 * 60_000;
@@ -64,7 +64,7 @@ function watchBackground() {
 /** 取り消したとき・失敗したときに開き直す投稿画面 */
 export type Reopen = { draft: string; reply?: string; quote?: string; community?: string };
 
-export type BackgroundPost = {
+type BackgroundPost = {
   /** 添付（並んでいる順）。置いている途中のものは、終わるのを待ってから署名する */
   media: MediaSlot[];
   /** 写真がそろったら、投稿を組み立てて署名する（投稿画面で押したときのアカウント・中身で） */

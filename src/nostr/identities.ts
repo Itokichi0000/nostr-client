@@ -21,17 +21,17 @@ import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
 import { t } from "@/i18n";
 
-export const IDENTITY_KIND = 10011;
+const IDENTITY_KIND = 10011;
 
 export type Identity = { platform: string; identity: string; proof: string };
 /** unverifiable：確かめようがない（X など）か、通信できずに確かめられなかった。failed：確かめて合わなかった */
-export type IdentityCheck = "checking" | "ok" | "failed" | "unverifiable";
+type IdentityCheck = "checking" | "ok" | "failed" | "unverifiable";
 
 const PLATFORM = /^[a-z0-9._\-/]{1,32}$/;
 const MAX_IDENTITIES = 8;
 
 /** i タグを読む（形の壊れたもの・長すぎるものは捨てる） */
-export function parseIdentities(tags: string[][]): Identity[] {
+function parseIdentities(tags: string[][]): Identity[] {
   const out: Identity[] = [];
   for (const t of tags) {
     if (t[0] !== "i" || typeof t[1] !== "string" || typeof t[2] !== "string") continue;

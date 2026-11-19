@@ -2,13 +2,13 @@
 //
 // 根から、いちばん長く続く 1 本（同じ長さなら早く書かれたほう）を本筋にし、本筋から分かれた返信を「ほかの続き」にする。
 // through を渡すと、根からその返信までは必ず通り、その先はいちばん長く続く 1 本をたどる（分かれた続きから読み直すとき）
-export type ChainNode = { id: string; parent: string | null; at: number };
+type ChainNode = { id: string; parent: string | null; at: number };
 
 /** 本筋（根から順の id）と、ほかの続き（本筋の何番目から分かれたか） */
-export type ReplyChain = { main: string[]; branches: { from: number; parent: string; id: string }[] };
+type ReplyChain = { main: string[]; branches: { from: number; parent: string; id: string }[] };
 
 /** 列にする返信の上限（他人の返信がたくさん付いても重くしない） */
-export const MAX_CHAIN_NODES = 600;
+const MAX_CHAIN_NODES = 600;
 
 export function readChain(rootId: string, nodes: ChainNode[], through?: string): ReplyChain {
   const known = new Map<string, ChainNode>();

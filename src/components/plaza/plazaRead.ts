@@ -5,7 +5,7 @@ import { create } from "zustand";
 
 import { kv } from "@/lib/kv";
 
-export type PlazaReadMark = { at: number; ids: string[] };
+type PlazaReadMark = { at: number; ids: string[] };
 
 const PREFIX = "noroshi.plaza.read.";
 const KINDS = ["follow", "japanese"] as const;

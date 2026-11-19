@@ -8,7 +8,7 @@ import { openMarmotStores } from "./kvStore";
 export const WELCOME_KIND = 444;
 
 export type WelcomeRumor = { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
-export type StoredWelcome = { rumor: WelcomeRumor; receivedAt: number };
+type StoredWelcome = { rumor: WelcomeRumor; receivedAt: number };
 
 /** 端末に置いておく招待の数（知らない人から大量に送られても、増え続けないように） */
 const MAX_WELCOMES = 40;

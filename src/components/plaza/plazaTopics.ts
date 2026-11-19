@@ -70,7 +70,7 @@ const MAX_WORDS = 50;
  * 書かれていることば（同じ投稿の中の重なりは 1 つ）。ことば → 元の書き方（英字は小文字にそろえて数えるので、看板に出す書き方）。
  * 前は、ことばごとに本文を正規表現で探し直して元の書き方を取っていて、長い投稿（64KB）1 つで数百ミリ秒止まっていた（2026-11-03 の点検）
  */
-export function wordsOf(text: string): Map<string, string> {
+function wordsOf(text: string): Map<string, string> {
   const out = new Map<string, string>();
   const head = text.length > WORD_SCAN_CHARS ? text.slice(0, WORD_SCAN_CHARS) : text;
   const put = (key: string, spelled: string) => {
@@ -85,7 +85,7 @@ export function wordsOf(text: string): Map<string, string> {
 }
 
 /** あいさつの種類（なければ null）。名前は出すところで t() を通す */
-export function greetingOf(text: string): { key: string; label: string } | null {
+function greetingOf(text: string): { key: string; label: string } | null {
   const t = text.toLowerCase();
   if (/おは(よう|よー|よ〜|よ$|ござ)|^\s*gm\b|good morning/.test(t)) return { key: "morning", label: "おはよう ☀️" }; // i18n-ignore
   if (/おやすみ|^\s*gn\b|good night/.test(t)) return { key: "night", label: "おやすみ 🌙" }; // i18n-ignore

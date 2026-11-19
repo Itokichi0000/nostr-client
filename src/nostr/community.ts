@@ -13,8 +13,8 @@ import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 import { t } from "@/i18n";
 
-export const COMMUNITY_KIND = 34550 as NDKKind;
-export const APPROVAL_KIND = 4550 as NDKKind;
+const COMMUNITY_KIND = 34550 as NDKKind;
+const APPROVAL_KIND = 4550 as NDKKind;
 
 export type Community = {
   /** 座標 "34550:<作った人>:<d>" */
@@ -31,7 +31,7 @@ export type Community = {
 
 const tagVal = (e: NDKEvent, name: string) => e.tags.find((t) => t[0] === name)?.[1];
 
-export function parseCommunity(e: NDKEvent): Community | null {
+function parseCommunity(e: NDKEvent): Community | null {
   if (e.kind !== COMMUNITY_KIND) return null;
   const d = tagVal(e, "d");
   if (d === undefined) return null;
@@ -50,7 +50,7 @@ export function parseCommunity(e: NDKEvent): Community | null {
   };
 }
 
-export function splitCoord(coord: string): { author: string; d: string } | null {
+function splitCoord(coord: string): { author: string; d: string } | null {
   const m = coord.match(/^34550:([0-9a-f]{64}):(.*)$/);
   return m ? { author: m[1], d: m[2] } : null;
 }

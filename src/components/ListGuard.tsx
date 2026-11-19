@@ -15,7 +15,7 @@ const isUpdateDepth = (e: unknown) => {
 };
 
 /** 一覧が作り直されたときに数える（重さの記録で見られるように） */
-export const listGuardCounters = { rebuilt: 0 };
+const listGuardCounters = { rebuilt: 0 };
 
 type State = { error: unknown; key: number; fatal: boolean };
 

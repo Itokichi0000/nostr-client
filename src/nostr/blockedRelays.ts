@@ -13,7 +13,7 @@ import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
 import { t } from "@/i18n";
 
-export const BLOCKED_RELAYS_KIND = 10006;
+const BLOCKED_RELAYS_KIND = 10006;
 /** 一覧に入れられる数（多すぎる一覧を読んで重くならないように） */
 export const MAX_BLOCKED = 100;
 
@@ -62,12 +62,12 @@ function apply(owner: string | null, saved: Saved, persist: boolean) {
 }
 
 /** 使わないリレーか */
-export function isBlockedRelay(url: string): boolean {
+function isBlockedRelay(url: string): boolean {
   return blocked.size > 0 && blocked.has(norm(url));
 }
 
 /** 一覧のタグから、使わないリレーを読む（wss:// / ws:// の形のものだけ） */
-export function blockedFromEvent(event: Pick<NDKEvent, "tags">): string[] {
+function blockedFromEvent(event: Pick<NDKEvent, "tags">): string[] {
   return [
     ...new Set(
       event.tags

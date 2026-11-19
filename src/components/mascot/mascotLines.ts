@@ -6,7 +6,7 @@ import type { MascotMood } from "./NoroshiKun";
 export type MascotScene = "empty" | "alerts" | "dm" | "search" | "loading";
 
 /** 場面ごとの表情（いくつかからランダム） */
-export const SCENE_MOODS: Record<MascotScene, MascotMood[]> = {
+const SCENE_MOODS: Record<MascotScene, MascotMood[]> = {
   empty: ["normal", "smile"],
   alerts: ["sleepy", "normal"],
   dm: ["flag", "smile"],

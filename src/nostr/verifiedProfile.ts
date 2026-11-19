@@ -8,7 +8,7 @@ import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
 import { t } from "@/i18n";
 
-export type VerifiedProfile = { event: NDKEvent; profile: NDKUserProfile };
+type VerifiedProfile = { event: NDKEvent; profile: NDKUserProfile };
 
 /** リレーが答えず、確かめたプロフィールも 1 つもなかった（「ない」とは区別する） */
 export class ProfileLookupError extends Error {

@@ -15,7 +15,7 @@ import { isPlayOn } from "./flags";
 import { addRainGlyph, rainGlyph, rainStrength, ZAP_TIER_FEEL, zapTier } from "./reactMath";
 
 /** 届いた通知のうち、ここで見るところ（nostr/alerts.ts の AlertItem と同じ名前） */
-export type LiveAlert = {
+type LiveAlert = {
   key: string;
   type: string;
   sats?: number;
@@ -23,10 +23,10 @@ export type LiveAlert = {
 };
 
 /** リアクションの雨：届いてからまとめるまでの待ち・続けて降らせない間 */
-export const RAIN_WAIT_MS = 1200;
-export const RAIN_GAP_MS = 5000;
+const RAIN_WAIT_MS = 1200;
+const RAIN_GAP_MS = 5000;
 /** 伝書鳩：続けて飛ばさない間 */
-export const PIGEON_GAP_MS = 6000;
+const PIGEON_GAP_MS = 6000;
 
 let rainGlyphs: string[] = [];
 let rainCount = 0;

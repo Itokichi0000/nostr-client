@@ -123,7 +123,7 @@ export function shareToDm(event: NDKEvent) {
   router.push({ pathname: "/dm-share", params: { note: event.id, ref: event.encode(), author: event.pubkey } });
 }
 
-export function noteLink(event: NDKEvent): string {
+function noteLink(event: NDKEvent): string {
   return `https://njump.me/${event.encode()}`;
 }
 

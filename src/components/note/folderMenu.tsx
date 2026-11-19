@@ -61,7 +61,7 @@ function NewFolder({ eventId }: { eventId: string }) {
 }
 
 /** フォルダを選ぶメニュー（入っているフォルダは、押すと外す） */
-export function openFolderMenu(event: NDKEvent) {
+function openFolderMenu(event: NDKEvent) {
   const folders = myBookmarkFolders();
   openSheet({
     title: t("フォルダに入れる"),

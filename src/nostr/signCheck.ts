@@ -7,7 +7,7 @@ import { NDKNip07Signer, NDKNip46Signer, type NostrEvent } from "@nostr-dev-kit/
 import { getEventHash, verifyEvent } from "nostr-tools/pure";
 import { t } from "@/i18n";
 
-export class SignatureMismatchError extends Error {
+class SignatureMismatchError extends Error {
   constructor(who: "remote" | "extension") {
     super(
       who === "remote"
@@ -18,7 +18,7 @@ export class SignatureMismatchError extends Error {
 }
 
 /** 頼んだイベント（event）に対して、sig が正しい署名か */
-export function signatureMatches(event: NostrEvent, sig: unknown): boolean {
+function signatureMatches(event: NostrEvent, sig: unknown): boolean {
   if (typeof sig !== "string" || !/^[0-9a-f]{128}$/i.test(sig)) return false;
   if (typeof event.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(event.pubkey) || typeof event.kind !== "number") return false;
   try {

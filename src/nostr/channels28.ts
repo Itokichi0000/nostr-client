@@ -26,11 +26,11 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent } from "./signers";
 import { t } from "@/i18n";
 
-export const CHANNEL_CREATE = NDKKind.ChannelCreation as number; // 40
-export const CHANNEL_META = NDKKind.ChannelMetadata as number; // 41
-export const CHANNEL_MESSAGE = NDKKind.ChannelMessage as number; // 42
-export const CHANNEL_HIDE = NDKKind.ChannelHideMessage as number; // 43
-export const CHANNEL_LIST = NDKKind.PublicChatList as number; // 10005
+const CHANNEL_CREATE = NDKKind.ChannelCreation as number; // 40
+const CHANNEL_META = NDKKind.ChannelMetadata as number; // 41
+const CHANNEL_MESSAGE = NDKKind.ChannelMessage as number; // 42
+const CHANNEL_HIDE = NDKKind.ChannelHideMessage as number; // 43
+const CHANNEL_LIST = NDKKind.PublicChatList as number; // 10005
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -49,7 +49,7 @@ export type Channel = {
 type ChannelData = { name: string; about: string; picture?: string };
 
 /** content の JSON を読む（形の崩れたもの・大きすぎるものは空） */
-export function parseChannelData(content: string): ChannelData {
+function parseChannelData(content: string): ChannelData {
   let v: Record<string, unknown> = {};
   try {
     const c = content.trim();
@@ -70,7 +70,7 @@ export function parseChannelData(content: string): ChannelData {
 }
 
 /** 発言・名前の変更がどのチャンネルのものか（root の印、なければ最初の e タグ） */
-export function channelOf(e: { tags: string[][] }): string | null {
+function channelOf(e: { tags: string[][] }): string | null {
   const root = e.tags.find((t) => t[0] === "e" && t[3] === "root" && HEX64.test(t[1] ?? ""));
   const first = e.tags.find((t) => t[0] === "e" && HEX64.test(t[1] ?? ""));
   return (root ?? first)?.[1] ?? null;
@@ -84,7 +84,7 @@ export function replyOf(e: NDKEvent, channelId: string): string | null {
 
 // ─── チャンネルの置き場（確かめたものだけ） ─────────────────
 
-export const useChannelStore = create<{ byId: Record<string, Channel> }>()(() => ({ byId: {} }));
+const useChannelStore = create<{ byId: Record<string, Channel> }>()(() => ({ byId: {} }));
 /** 作った人のものかまだ確かめられない、名前の変更（チャンネルの kind 40 が届いたら当てる） */
 const pendingMeta = new Map<string, NDKEvent[]>();
 
@@ -94,7 +94,7 @@ function applyMeta(ch: Channel, meta: NDKEvent): Channel {
   return { ...ch, name: d.name || ch.name, about: d.about, picture: d.picture, updated: meta.created_at ?? 0 };
 }
 
-export async function rememberChannelEvent(e: NDKEvent): Promise<void> {
+async function rememberChannelEvent(e: NDKEvent): Promise<void> {
   if (e.kind !== CHANNEL_CREATE && e.kind !== CHANNEL_META) return;
   if (!(await verified(e))) return;
   if (e.kind === CHANNEL_CREATE) {
@@ -121,7 +121,7 @@ export async function rememberChannelEvent(e: NDKEvent): Promise<void> {
 const asked = new Set<string>();
 
 /** チャンネル（kind 40）と、名前の変更（kind 41）を取りに行く */
-export function loadChannels(ids: string[], force = false) {
+function loadChannels(ids: string[], force = false) {
   const fresh = ids.filter((id) => HEX64.test(id) && (force || !asked.has(id))).slice(0, 100);
   if (fresh.length === 0) return;
   fresh.forEach((id) => asked.add(id));
@@ -150,10 +150,10 @@ export function useChannel(id: string | null): Channel | null | undefined {
 // ─── チャンネルをさがす ────────────────────────────────
 
 export type ChannelMode = "joined" | "active" | "new" | "search";
-export type ChannelItem = { channel: Channel; recent: number };
+type ChannelItem = { channel: Channel; recent: number };
 
 const norm = (s: string) => s.normalize("NFKC").toLowerCase();
-export const channelMatches = (c: Channel, q: string) => {
+const channelMatches = (c: Channel, q: string) => {
   const w = norm(q.trim());
   return !w || norm(c.name).includes(w) || norm(c.about).includes(w);
 };

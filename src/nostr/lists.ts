@@ -25,7 +25,7 @@ const LIST_KINDS = [
   NDKKind.SearchRelayList,
   NDKKind.BlossomList,
 ] as const;
-export type ListKind = (typeof LIST_KINDS)[number];
+type ListKind = (typeof LIST_KINDS)[number];
 /** 非公開の項目も読むリスト */
 const PRIVATE_KINDS: ListKind[] = [NDKKind.BookmarkList];
 
@@ -242,7 +242,7 @@ export function editList(kind: ListKind, mutate: (tags: string[][]) => string[][
  * 公開の項目（タグ）と非公開の項目（自分あてに暗号化した content）の両方を書き換える。
  * 非公開の項目を開けないときは書かない（開けないまま書くと、非公開の項目を消してしまう）
  */
-export function editListPrivate(kind: ListKind, mutatePublic: (tags: string[][]) => string[][], mutatePrivate: (tags: string[][]) => string[][]): Promise<void> {
+function editListPrivate(kind: ListKind, mutatePublic: (tags: string[][]) => string[][], mutatePrivate: (tags: string[][]) => string[][]): Promise<void> {
   const run = (editQueues.get(kind) ?? Promise.resolve()).catch(() => {}).then(() => applyPrivateEdit(kind, mutatePublic, mutatePrivate));
   editQueues.set(kind, run);
   return run;

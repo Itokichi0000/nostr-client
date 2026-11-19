@@ -38,7 +38,7 @@ export type Footprint = { pubkey: string; at: number; count: number };
 type Visit = { at: number; count: number };
 type Saved = { list: Record<string, Visit>; ids: string[]; seenAt: number };
 
-export const useFootprints = create<Saved & { owner: string | null }>()(() => ({ owner: null, list: {}, ids: [], seenAt: 0 }));
+const useFootprints = create<Saved & { owner: string | null }>()(() => ({ owner: null, list: {}, ids: [], seenAt: 0 }));
 
 function load(owner: string): Saved {
   try {

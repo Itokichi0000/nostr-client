@@ -7,7 +7,7 @@
 
 /** 印の 2 つ目の値（句の形） */
 export const VERSE_SHAPE = "5-7-5";
-export const HAIKU_SHAPE = [5, 7, 5] as const;
+const HAIKU_SHAPE = [5, 7, 5] as const;
 
 /** 前の音と合わせて 1 音になる小さなかな（拗音など）。数えない。「っ」「ん」「ー」は 1 音として数える */
 const SMALL = new Set([..."ぁぃぅぇぉゃゅょゎゕゖァィゥェォャュョヮヵヶ"]);
@@ -37,7 +37,7 @@ const isUnknown = (c: string) => {
 /** 数える長さの上限（句の欄は短いが、本文から来た長い行でも止まらないように） */
 const MAX_COUNT_CHARS = 400;
 
-export type MoraCount = {
+type MoraCount = {
   /** 数えられた音の数（かなの分） */
   mora: number;
   /** 漢字・英数字があって、数えきれていない */
@@ -100,7 +100,7 @@ export function haikuBody(text: string): string {
   return (lines.length > 3 ? [lines[0], lines[1], lines.slice(2).join(" ")] : lines).join("\n");
 }
 
-export type HaikuCheck = {
+type HaikuCheck = {
   parts: (MoraCount & { want: number })[];
   /** 3 つの句が 5・7・5 で、数えきれていない句もない */
   ok: boolean;

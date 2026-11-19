@@ -14,7 +14,7 @@ import { rideStatsQuery, statsWatching } from "./stats";
 import { AccountChangedError, withSignerTimeout } from "./signers";
 import { t } from "@/i18n";
 
-export const EDIT_KIND = 1010 as NDKKind;
+const EDIT_KIND = 1010 as NDKKind;
 
 /** 書き直しを効かせる種類（短い投稿だけ。投票・コメントなどは、消して出し直す） */
 export const canEditAsModification = (e: NDKEvent | null | undefined): e is NDKEvent => !!e && e.kind === NDKKind.Text;
@@ -24,7 +24,7 @@ type EditsState = {
   byTarget: Record<string, NDKEvent[]>;
 };
 
-export const useEdits = create<EditsState>()(() => ({ byTarget: {} }));
+const useEdits = create<EditsState>()(() => ({ byTarget: {} }));
 
 /** もう聞いた投稿（スクロールで戻るたびに聞き直さない）。古いものから忘れる */
 const asked = new Set<string>();
@@ -157,7 +157,7 @@ function send(batch: [string, { pubkey: string; fresh: boolean }][], relaySet: N
  * この投稿の書き直しを聞く（すぐには聞かず、少しためて 1 つの REQ にまとめる）。
  * fresh：前に聞いた投稿でも聞き直す（スレッドの主役・書き直しの履歴を開いたとき）
  */
-export function watchEdits(notes: { id: string; pubkey: string }[], fresh = false) {
+function watchEdits(notes: { id: string; pubkey: string }[], fresh = false) {
   for (const n of notes) {
     if (!/^[0-9a-f]{64}$/.test(n.pubkey)) continue;
     authorOf.set(n.id, n.pubkey);

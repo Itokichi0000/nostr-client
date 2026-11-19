@@ -22,7 +22,7 @@ const RES_KIND = 23195;
 /** 返事の購読の始まり（EOSE）を待たずに頼みを送るまで（ライブラリと同じ） */
 const SEND_AFTER_MS = 2500;
 
-export type NwcInfo = { pubkey: string; relays: string[]; secret: string };
+type NwcInfo = { pubkey: string; relays: string[]; secret: string };
 
 /** NWC に使ってよいリレー（wss://。ws:// はこのパソコン・開発リレーだけ） */
 function isNwcRelay(url: string): boolean {
@@ -57,7 +57,7 @@ export function parseNwcUri(input: string): NwcInfo | null {
 }
 
 /** ウォレットが断った・読めない返事（メッセージはウォレットのもの） */
-export class NwcError extends Error {
+class NwcError extends Error {
   constructor(
     message: string,
     readonly code?: string,

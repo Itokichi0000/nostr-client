@@ -16,7 +16,7 @@ import { t } from "@/i18n";
 const REFRESH_MS = 45 * 60_000;
 const keyOf = (me: string) => `noroshi.live.mine.${me}`;
 
-export type LiveDraft = {
+type LiveDraft = {
   title: string;
   /** 配信の URL（https。HLS の .m3u8 なら zap.stream などのクライアントでその場で見られる） */
   streaming: string;
@@ -28,10 +28,10 @@ export type LiveDraft = {
 /** いま出している自分の配信（端末に覚えて、開き直しても続ける） */
 /** at：始めた時刻、last：最後に出した時刻（どちらも unix 秒） */
 type Mine = { d: string; tags: string[][]; status: "live" | "planned"; at: number; last: number };
-export const useMyLive = create<{ mine: Mine | null }>()(() => ({ mine: null }));
+const useMyLive = create<{ mine: Mine | null }>()(() => ({ mine: null }));
 
 /** 配信の URL として受け付けるか（https だけ） */
-export function isStreamUrl(url: string): boolean {
+function isStreamUrl(url: string): boolean {
   const u = parseUrl(url);
   return !!u && u.protocol === "https:" && !!u.hostname;
 }

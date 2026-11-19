@@ -37,7 +37,7 @@ const RECEIVED_WEIGHT: Record<AlertType, number> = {
 };
 
 /** 自分が送った反応を、相手ごとの点にする */
-export function givenScores(events: NDKEvent[], me: string): Map<string, number> {
+function givenScores(events: NDKEvent[], me: string): Map<string, number> {
   const out = new Map<string, number>();
   const add = (p: string | undefined, n: number) => {
     if (!p || p === me) return;

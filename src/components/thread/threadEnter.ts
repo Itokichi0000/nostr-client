@@ -9,7 +9,7 @@ import { ENTRANCE, STAGGER, staggerDelay } from "../motionTokens";
  * key は Enter の playKey（替わると 1 回動く）、delay は動きはじめるまでの遅れ。
  * 動きの種類は行ごとに替えない（iPhone・Android の Enter は、はじめに置いたときの種類のまま動くので、使い回される行は同じ種類にする）
  */
-export type EnterPlan = { key: string; delay: number } | null;
+type EnterPlan = { key: string; delay: number } | null;
 
 /** はじめに見えていた行の印（届いた時刻の代わり） */
 const INITIAL = 0;
@@ -22,7 +22,7 @@ const BATCH_MAX = STAGGER.maxSteps + 2;
 
 type Row = { event: { id: string } };
 
-export type ThreadEntrance = {
+type ThreadEntrance = {
   rows: readonly Row[] | null;
   ids: Set<string>;
   /** 行が一覧に入った時刻（はじめから見えていたものは INITIAL） */

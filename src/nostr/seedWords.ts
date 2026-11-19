@@ -5,7 +5,7 @@ import { generateSeedWords, privateKeyFromSeedWords, validateWords } from "nostr
 import { t } from "@/i18n";
 
 /** 打った言葉をそろえる（大文字・全角の空白・改行・番号「1.」をならす） */
-export function normalizeWords(input: string): string {
+function normalizeWords(input: string): string {
   return input
     .normalize("NFKD")
     .toLowerCase()

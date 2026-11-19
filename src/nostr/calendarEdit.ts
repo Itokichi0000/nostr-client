@@ -40,7 +40,7 @@ export function toJst(unix: number): JstTime {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "YYYY-MM-DD"（日本時間の日付） */
-export const dayString = (t: Pick<JstTime, "y" | "m" | "d">) => `${t.y}-${pad(t.m)}-${pad(t.d)}`;
+const dayString = (t: Pick<JstTime, "y" | "m" | "d">) => `${t.y}-${pad(t.m)}-${pad(t.d)}`;
 
 /** "YYYY-MM-DD" を日本時間の日付に */
 export function parseDayString(s: string | undefined): JstTime | null {
@@ -53,7 +53,7 @@ export function addDays(t: JstTime, n: number): JstTime {
   return toJst(fromJst({ ...t, h: 12, min: 0 }) + n * 86400);
 }
 
-export type CalendarInput = {
+type CalendarInput = {
   title: string;
   description: string;
   location: string;
@@ -70,7 +70,7 @@ export type CalendarInput = {
 const OWN_TAGS = new Set(["d", "title", "name", "summary", "image", "location", "start", "end", "start_tzid", "end_tzid", "D", "t", "alt"]);
 
 /** 予定のタグを作る（作る・書き直すで同じもの） */
-export function calendarTags(input: CalendarInput, d: string): { kind: NDKKind; tags: string[][] } {
+function calendarTags(input: CalendarInput, d: string): { kind: NDKKind; tags: string[][] } {
   const title = input.title.trim().slice(0, MAX_EVENT_TITLE);
   if (!title) throw new Error(t("予定の名前を入れてください"));
   const tags: string[][] = [["d", d], ["title", title]];
@@ -129,7 +129,7 @@ export const cancelCalendar = (event: NDKEvent) => cancelAddressable(event, t("�
 
 // ─── 出欠 ──────────────────────────────────────────────
 
-export type RsvpList = { accepted: string[]; tentative: string[]; declined: string[] };
+type RsvpList = { accepted: string[]; tentative: string[]; declined: string[] };
 const EMPTY: RsvpList = { accepted: [], tentative: [], declined: [] };
 
 /** 1 人につきいちばん新しい返事だけを数える */
@@ -221,7 +221,7 @@ export function useGoingCounts(events: NDKEvent[]): Map<string, number> {
 // ─── 始まる前に知らせる（「参加」にした予定） ─────────────────────
 
 /** 知らせる時刻：時刻つきは 1 時間前、日付だけは前の日の 20 時（日本時間） */
-export function reminderTime(event: NDKEvent): number | null {
+function reminderTime(event: NDKEvent): number | null {
   const info = parseCalendar(event);
   if (!info) return null;
   if (!info.allDay) return info.start - 3600;

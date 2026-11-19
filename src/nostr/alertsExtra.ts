@@ -27,7 +27,7 @@ const tagValue = (e: NDKEvent, name: string) => e.tags.find((t) => t[0] === name
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** 出欠の答え（NIP-52）。知らない値は null */
-export type RsvpStatus = "accepted" | "tentative" | "declined";
+type RsvpStatus = "accepted" | "tentative" | "declined";
 function rsvpStatus(v: string | undefined): RsvpStatus | null {
   return v === "accepted" || v === "tentative" || v === "declined" ? v : null;
 }

@@ -8,7 +8,7 @@ export const PIXEL_SIZES = [16, 32] as const;
 export type PixelSize = (typeof PIXEL_SIZES)[number];
 
 /** 書き出す絵の 1 辺（px）。16 なら 1 マス 32px、32 なら 16px */
-export const PIXEL_EXPORT = 512;
+const PIXEL_EXPORT = 512;
 
 /** 色（番号 1 から。0 は地）。名前は出すときに t() で訳す */
 export const PIXEL_COLORS = [
@@ -37,8 +37,8 @@ export const PIXEL_GROUNDS = [
 ] as const;
 export type PixelGround = (typeof PIXEL_GROUNDS)[number]["id"];
 
-export const isPixelSize = (n: unknown): n is PixelSize => n === 16 || n === 32;
-export const isPixelGround = (v: unknown): v is PixelGround => PIXEL_GROUNDS.some((g) => g.id === v);
+const isPixelSize = (n: unknown): n is PixelSize => n === 16 || n === 32;
+const isPixelGround = (v: unknown): v is PixelGround => PIXEL_GROUNDS.some((g) => g.id === v);
 
 export const emptyCells = (size: number) => new Uint8Array(size * size);
 

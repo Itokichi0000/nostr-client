@@ -21,13 +21,13 @@ import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 import { t } from "@/i18n";
 
-export const DVM_INFO = 31990 as NDKKind;
-export const DVM_REQUEST = 5300 as NDKKind;
-export const DVM_RESULT = 6300 as NDKKind;
-export const DVM_STATUS = 7000 as NDKKind;
+const DVM_INFO = 31990 as NDKKind;
+const DVM_REQUEST = 5300 as NDKKind;
+const DVM_RESULT = 6300 as NDKKind;
+const DVM_STATUS = 7000 as NDKKind;
 
 /** DVM がよく待っているリレー（返事もここに置いてもらう） */
-export const DVM_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+const DVM_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
 /** 返事を待つ時間 */
 const WAIT_MS = 45_000;
 /** 前の返事をそのまま使う時間（開くたびに頼んで、署名の確認を何度も出さないように） */
@@ -60,7 +60,7 @@ function isPaidAmount(v: unknown): boolean {
   return Number.isNaN(n) ? true : n > 0;
 }
 
-export function parseDvmInfo(e: NDKEvent): DvmInfo | null {
+function parseDvmInfo(e: NDKEvent): DvmInfo | null {
   if (e.kind !== DVM_INFO || !e.tags.some((t) => t[0] === "k" && t[1] === String(DVM_REQUEST))) return null;
   let meta: Record<string, unknown> = {};
   try {
@@ -95,7 +95,7 @@ const relayList = () => (usePrefs.getState().relayMode === "dev" ? [DEV_RELAY_UR
 
 // ─── DVM の一覧 ───────────────────────────────────────
 
-export const useDvmInfos = create<{ byPubkey: Record<string, DvmInfo> }>()(() => ({ byPubkey: {} }));
+const useDvmInfos = create<{ byPubkey: Record<string, DvmInfo> }>()(() => ({ byPubkey: {} }));
 
 async function rememberInfo(e: NDKEvent): Promise<DvmInfo | null> {
   if (!(await verified(e))) return null;
@@ -159,7 +159,7 @@ export function useDvmInfo(pubkey: string | null): DvmInfo | undefined {
 // ─── ホームに足した DVM（この端末に覚える） ──────────────────
 
 const CHOICES_KEY = "noroshi.dvmFeeds.v1";
-export type DvmChoice = { pubkey: string; name: string; picture?: string };
+type DvmChoice = { pubkey: string; name: string; picture?: string };
 
 function loadChoices(): DvmChoice[] {
   try {
@@ -210,7 +210,7 @@ export function useDvmChips(): { id: `dvm:${string}`; label: string }[] {
 
 // ─── 頼む・返事を受け取る ──────────────────────────────
 
-export type DvmStatus = "asking" | "waiting" | "processing" | "done" | "paid" | "error" | "timeout" | "readonly";
+type DvmStatus = "asking" | "waiting" | "processing" | "done" | "paid" | "error" | "timeout" | "readonly";
 export type DvmRun = { status: DvmStatus; message?: string; ids: string[]; hints: Record<string, string>; at: number };
 
 /** 返事は頼んだ人ごと（自分に合わせて選ぶ DVM があるので）に覚える。key は「自分|DVM」 */
@@ -237,7 +237,7 @@ function setRun(key: string, patch: Partial<DvmRun>) {
 }
 
 /** 返事（6300）の content から、投稿の id とリレーの手がかりを取り出す */
-export function parseDvmResult(content: string): { ids: string[]; hints: Record<string, string> } {
+function parseDvmResult(content: string): { ids: string[]; hints: Record<string, string> } {
   const ids: string[] = [];
   const hints: Record<string, string> = {};
   if (content.length > 200_000) return { ids, hints };
@@ -257,7 +257,7 @@ export function parseDvmResult(content: string): { ids: string[]; hints: Record<
 }
 
 /** 7000 の知らせを読む（お金を求めているか・失敗か・途中か） */
-export function readDvmStatus(e: NDKEvent): { code: string; text: string; wantsMoney: boolean } {
+function readDvmStatus(e: NDKEvent): { code: string; text: string; wantsMoney: boolean } {
   const st = e.tags.find((t) => t[0] === "status");
   const code = str(st?.[1]);
   const text = cleanName(str(st?.[2]) || e.content || "").slice(0, 140);

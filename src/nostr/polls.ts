@@ -15,9 +15,9 @@ import { signEvent } from "./signers";
 import { t } from "@/i18n";
 
 export const POLL_KIND = 1068 as NDKKind;
-export const POLL_RESPONSE_KIND = 1018 as NDKKind;
+const POLL_RESPONSE_KIND = 1018 as NDKKind;
 
-export type PollOption = { id: string; label: string };
+type PollOption = { id: string; label: string };
 export type Poll = { options: PollOption[]; multiple: boolean; endsAt?: number; relays: string[] };
 
 export function parsePoll(e: NDKEvent): Poll | null {
@@ -57,7 +57,7 @@ export function pollTags(labels: string[], multiple: boolean, endsAt: number | u
   return tags;
 }
 
-export type PollResult = { counts: Record<string, number>; voters: number; mine: string[] };
+type PollResult = { counts: Record<string, number>; voters: number; mine: string[] };
 
 /**
  * 投票の答えを数える（届くたびに数え直す）。読むのはふだんのリレー。withPollRelays（この画面で投票した）のときだけ、

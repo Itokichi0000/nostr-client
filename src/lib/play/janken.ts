@@ -16,7 +16,7 @@ export const HAND_EMOJI: Record<Hand, string> = { rock: "✊", scissors: "✌️
 /** 手の名前（日本語のまま。出すところで t() を通す） */
 export const HAND_LABEL: Record<Hand, string> = { rock: "グー", scissors: "チョキ", paper: "パー" }; // i18n-ignore
 
-export const JANKEN_VERSION = "v1";
+const JANKEN_VERSION = "v1";
 const HEX64 = /^[0-9a-f]{64}$/;
 const SALT_RE = /^[0-9a-f]{32,64}$/;
 
@@ -30,7 +30,7 @@ export function jankenCommit(hand: Hand, salt: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(`noroshi-janken:${JANKEN_VERSION}:${hand}:${salt}`)));
 }
 
-export type JankenTagNames = { commit: string; move: string; reveal: string };
+type JankenTagNames = { commit: string; move: string; reveal: string };
 
 /** じゃんけんのタグの名前（nostr/customEvents.ts） */
 export const JANKEN_NAMES: JankenTagNames = { commit: CUSTOM_TAGS.janken, move: CUSTOM_TAGS.jankenMove, reveal: CUSTOM_TAGS.jankenReveal };
@@ -67,8 +67,8 @@ export function judge(a: Hand, b: Hand): 1 | 0 | -1 {
   return (a === "rock" && b === "scissors") || (a === "scissors" && b === "paper") || (a === "paper" && b === "rock") ? 1 : -1;
 }
 
-export type JankenMove = { pubkey: string; hand: Hand; at: number };
-export type JankenOutcome = { pubkey: string; hand: Hand; /** 出した人（投稿の書き手）から見た勝ち負け */ result: 1 | 0 | -1 };
+type JankenMove = { pubkey: string; hand: Hand; at: number };
+type JankenOutcome = { pubkey: string; hand: Hand; /** 出した人（投稿の書き手）から見た勝ち負け */ result: 1 | 0 | -1 };
 
 /**
  * 勝ち負け。出した人の手（明かしてハッシュが合ったもの）と、相手の手（1 人につきいちばん早いもの、出した人のものは除く）。

@@ -72,7 +72,7 @@ export function commentTags(parent: NDKEvent): NDKTag[] {
 }
 
 /** kind 1 以外への返信は、NIP-22 のコメント（kind 1111）にする（NIP-10 の kind 1 の返信は kind 1 にだけ使う） */
-export const isCommentTarget = (parent: NDKEvent) => parent.kind !== NDKKind.Text;
+const isCommentTarget = (parent: NDKEvent) => parent.kind !== NDKKind.Text;
 
 /** 本文のハッシュタグ（NIP-24 では t タグは小文字にする。NDK は大文字のまま付けるので自分で付ける） */
 const HASHTAG = /(?<=\s|^)#([^\s!@#$%^&*()=+./,[{\]};:'"?><]+)/g;
@@ -184,7 +184,7 @@ const addEmoji = (emojis: Record<string, number>, label: string, n: number) => {
 };
 
 /** 1 つの投稿に付けられる自分のリアクションの数（押しまちがいで並べすぎないように） */
-export const MAX_MY_REACTIONS = 12;
+const MAX_MY_REACTIONS = 12;
 
 const withoutKey = <T,>(table: Record<string, T>, key: string) => {
   const next = { ...table };
@@ -463,23 +463,6 @@ export function setFollow(
   });
   followQueue = run;
   return run;
-}
-
-/**
- * ミュート一覧（NIP-51 kind 10000、ほかのアプリと共有）から人を外す。最新の一覧をもとに、その人の p タグだけを消す。
- * ほかのタグや、暗号化された非公開の部分（content）はそのまま残す
- */
-export async function removeFromMuteList(current: NDKEvent | null | undefined, target: string): Promise<void> {
-  requireSigner();
-  const me = ndk.signer?.pubkey;
-  if (!me) throw new NotSignedInError();
-  const fetched = await fetchLatestOwn(NDKKind.MuteList, me);
-  const base = newest(await genuine([current, fetched.event], me));
-  if (!base) return;
-  const tags = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
-  if (tags.length === base.tags.length) return;
-  const next = new NDKEvent(ndk, { kind: NDKKind.MuteList, content: base.content, tags, pubkey: me });
-  await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
 }
 
 export type RelayMarker = "read" | "write" | "both";

@@ -10,7 +10,7 @@ export type SkinLine = "thin" | "normal" | "thick";
 export type SkinCard = "auto" | "white" | "person";
 
 /** 札・ボタンの塗りの色（線は ink。中の文字はいつも濃い色 hiText で読めるように、淡い・明るい色だけ） */
-export type SkinHi = {
+type SkinHi = {
   /** 選んでいるタブ・下のメニューの選んでいるもの */
   tab: string;
   /** 時刻・返信先などの小さな札 */

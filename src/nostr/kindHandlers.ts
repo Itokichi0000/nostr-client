@@ -11,7 +11,7 @@ import { verified } from "./sigQueue";
 
 const HANDLER_KIND = 31990 as NDKKind;
 
-export type KindHandler = {
+type KindHandler = {
   /** アプリの名前（他人が書いたもの。見えない文字を取って短くしてある） */
   name: string;
   /** 入り口の形（nevent・naddr・note・nprofile・npub）→ URL のひな形（<bech32> を差し替える） */
@@ -52,7 +52,7 @@ function parseHandler(e: NDKEvent): KindHandler | null {
  * アプリの名前と入り口の URL はだれでも書けるので（有名なアプリの名前で別のサイトへ誘える）、
  * 自分がフォローしている人が出したものを先に並べ、画面では入り口のホスト名も出す（KindCards.tsx）
  */
-export function findKindHandlers(kind: number): Promise<KindHandler[]> {
+function findKindHandlers(kind: number): Promise<KindHandler[]> {
   const known = cache.get(kind);
   if (known) return known;
   const found = new Promise<KindHandler[]>((resolve) => {

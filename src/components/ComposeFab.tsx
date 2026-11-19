@@ -16,7 +16,7 @@ import { explainReadonly } from "./note/noteMenu";
 import { t } from "@/i18n";
 
 /** 炎の形の投稿ボタン（アクセントの色のグラデーションの丸） */
-export function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
+function FlameButton({ onPress, size = 56 }: { onPress: () => void; size?: number }) {
   const { colors } = useTheme();
   const { pop, skin, line } = useSkin();
   if (pop) {
@@ -136,7 +136,7 @@ function ComposeFabInner({ hidden: signal }: { hidden?: HideSignal }) {
 }
 
 /** 沈めるかどうか。読むのは ComposeFab だけ（state にすると、向きが変わるたびにホームの画面ごと描き直していた） */
-export type HideSignal = { get: () => boolean; subscribe: (fn: () => void) => () => void };
+type HideSignal = { get: () => boolean; subscribe: (fn: () => void) => () => void };
 
 const NEVER: HideSignal = { get: () => false, subscribe: () => () => {} };
 

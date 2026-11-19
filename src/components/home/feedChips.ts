@@ -52,7 +52,7 @@ export const NEWCOMER_TAGS = ["introductions", "introduction", "自己紹介", "
 
 export const TAG_FEED_PREFIX = "tag:";
 /** タグのフィードの数の上限 */
-export const MAX_TAG_FEEDS = 10;
+const MAX_TAG_FEEDS = 10;
 const MAX_TAG_LENGTH = 40;
 /** タグに使えない文字（空白・記号。区切りに使う = と | も入れない） */
 const BAD_TAG_CHAR = /[\s#,.!?/\\:;"'()[\]{}<>@&*+=|~`^%$、。・「」（）！？\u0000-\u001f]/; // i18n-ignore

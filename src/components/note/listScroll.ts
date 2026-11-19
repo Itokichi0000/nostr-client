@@ -4,7 +4,7 @@
 import { createContext, useContext } from "react";
 
 /** id の投稿の頭が画面より上に隠れていたら、頭が見えるところまで一覧を戻す */
-export type RevealTop = (id: string) => void;
+type RevealTop = (id: string) => void;
 
 export const RevealTopContext = createContext<RevealTop | null>(null);
 

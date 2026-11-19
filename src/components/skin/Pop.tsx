@@ -24,7 +24,7 @@ export function paperTheme(colors: Theme["colors"]): Theme {
 }
 
 /** ずらした影の長さ（一覧のカード。投稿のカードより 1 つ短く） */
-export function usePopShadow(): number {
+function usePopShadow(): number {
   const { skin } = useSkin();
   return Math.max(2, skin.shadow - 1);
 }
@@ -129,13 +129,6 @@ export function Notice({ icon, children, right, onPress, label, style }: { icon?
       {inner}
     </View>
   );
-}
-
-/** ポップのときの線（札・ボタン）。もちもちのときは何も足さない */
-export function usePopEdge(shadow = false): ViewStyle | null {
-  const { pop, skin, chipLine } = useSkin();
-  if (!pop) return null;
-  return { borderWidth: chipLine, borderColor: skin.ink, ...(shadow ? { boxShadow: `2px 2px 0 ${skin.ink}` } : null) };
 }
 
 /** 丸いアイコンのボタン（見出しのさがす・設定など）。ポップは白い地に太い線とずらした影 */

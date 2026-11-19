@@ -54,7 +54,7 @@ export function recentRun(anchors: readonly Anchor[], max = 36): Anchor[] {
 }
 
 /** 区切り線 1 本：その行の上で見つかったブロック（続けて見つかったものは 1 本にまとめる。from ≦ to） */
-export type BlockLine = { from: number; to: number };
+type BlockLine = { from: number; to: number };
 
 /**
  * 一覧の行（新しい順）のどこに、ブロックの区切り線を引くか。行の id → その行の「上」に引く線。

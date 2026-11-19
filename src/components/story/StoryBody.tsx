@@ -22,7 +22,7 @@ import { storyBg, STORY_TEXT_SIZES } from "@/theme/storyLook";
 import { t } from "@/i18n";
 
 /** 親しい友達だけのけむりの写真は暗号化してあるので、取ってきて端末の中で開く */
-export function useStoryImage(image: Story["image"]): string | null {
+function useStoryImage(image: Story["image"]): string | null {
   const [st, setSt] = useState<{ url?: string; uri: string | null }>({ uri: null });
   useEffect(() => {
     if (!image?.key || !image.nonce) return;
@@ -40,7 +40,7 @@ export function useStoryImage(image: Story["image"]): string | null {
 }
 
 /** 文字だけのけむりの地（グラデーション）。accent はアクセントの色 */
-export function StoryBackdrop({ bg }: { bg?: string }) {
+function StoryBackdrop({ bg }: { bg?: string }) {
   const { colors } = useTheme();
   const gid = useSvgId("storybg");
   const look = storyBg(bg);

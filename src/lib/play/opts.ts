@@ -8,7 +8,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { kv } from "../kv";
 
-export type PlayOptValue = string | number | boolean | string[];
+type PlayOptValue = string | number | boolean | string[];
 
 type Opts = Record<string, Record<string, PlayOptValue>>;
 
@@ -28,7 +28,7 @@ function cleanValue(v: unknown): PlayOptValue | undefined {
 }
 
 /** 保存してあった値を確かめる（壊れた値・大きすぎる値で落ちないように） */
-export function cleanPlayOpts(raw: unknown): Opts {
+function cleanPlayOpts(raw: unknown): Opts {
   const out: Opts = {};
   if (!isRecord(raw)) return out;
   let n = 0;

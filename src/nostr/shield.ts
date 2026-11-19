@@ -25,7 +25,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 // ─── 設定 ─────────────────────────────────────────────
 
-export type StrangerRule = "show" | "fold" | "hide";
+type StrangerRule = "show" | "fold" | "hide";
 // 名前と説明は読むたびにいまの言葉で返す（get にしているので、読み込みのときに t() を呼ばない）
 export const STRANGER_RULES: { id: StrangerRule; label: string; desc: string }[] = [
   {
@@ -57,14 +57,14 @@ export const STRANGER_RULES: { id: StrangerRule; label: string; desc: string }[]
   },
 ];
 export const POW_LEVELS = [0, 8, 12, 16, 20] as const;
-export type PowLevel = (typeof POW_LEVELS)[number];
+type PowLevel = (typeof POW_LEVELS)[number];
 export const REPORT_LEVELS = [0, 1, 2, 3] as const;
-export type ReportLevel = (typeof REPORT_LEVELS)[number];
+type ReportLevel = (typeof REPORT_LEVELS)[number];
 /** 借りるミュート一覧の人数の上限 */
 export const MAX_BORROW = 5;
 const MAX_TRUSTED = 500;
 
-export type ShieldPrefs = {
+type ShieldPrefs = {
   strangers: StrangerRule;
   /** 知らない人からの DM を「リクエスト」に分ける */
   dmRequests: boolean;
@@ -96,7 +96,7 @@ const DEFAULTS: ShieldPrefs = {
 const hexList = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && HEX64.test(x)))].slice(-max) : []);
 
 /** 壊れた値・知らない値は初期値に戻す */
-export function cleanShield(raw: unknown): ShieldPrefs {
+function cleanShield(raw: unknown): ShieldPrefs {
   const p = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ShieldPrefs, unknown>>;
   return {
     strangers: STRANGER_RULES.some((r) => r.id === p.strangers) ? (p.strangers as StrangerRule) : DEFAULTS.strangers,
@@ -209,17 +209,6 @@ export function setShieldSelf(pubkey: string | null, followSet: Set<string>) {
     for (const [pk, r] of circle) if (!r.inside) circle.delete(pk);
     trustVersion.setState((s) => ({ v: s.v + 1 }));
   }
-}
-
-/** DM で自分から話した人など、知っている人に足す */
-export function markKnown(pubkeys: Iterable<string>) {
-  let changed = false;
-  for (const pk of pubkeys)
-    if (HEX64.test(pk) && !known.has(pk)) {
-      known.add(pk);
-      changed = true;
-    }
-  if (changed) trustVersion.setState((s) => ({ v: s.v + 1 }));
 }
 
 const queued = new Set<string>();
@@ -361,7 +350,7 @@ export function useStrangerRule(): StrangerRule {
 // ─── PoW（NIP-13） ─────────────────────────────────────────
 
 /** id の先頭の 0 のビットの数 */
-export function powOf(id: string): number {
+function powOf(id: string): number {
   let bits = 0;
   for (const ch of id) {
     const n = parseInt(ch, 16);
@@ -377,7 +366,7 @@ export function powOf(id: string): number {
 }
 
 /** NIP-13：nonce タグで決めた難しさ（目標）と、実際の 0 の数の小さいほう。nonce タグがなければ 0 */
-export function eventPow(e: { id: string; tags: string[][] }): number {
+function eventPow(e: { id: string; tags: string[][] }): number {
   const nonce = e.tags.find((t) => t[0] === "nonce");
   if (!nonce) return 0;
   const target = Number(nonce[2]);
@@ -433,7 +422,7 @@ function echo(e: NDKEvent): { authors: number; selfRepeats: number } {
  * スパムらしいわけ（なければ空）。フォロー・自分には呼ばない。
  * stranger は関数でも渡せる（リンクだけの投稿のときだけ聞く。知らない人かを調べると、フォローの人の kind 3 を問い合わせるため）
  */
-export function spamReasons(e: NDKEvent, stranger: boolean | (() => boolean)): string[] {
+function spamReasons(e: NDKEvent, stranger: boolean | (() => boolean)): string[] {
   const out: string[] = [];
   if (e.kind !== NDKKind.Text && e.kind !== NDKKind.GenericReply) return out;
   const mentions = new Set(e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])).size;
@@ -511,7 +500,7 @@ export function watchReports(): () => void {
 // ─── まとめ：この投稿をどう出すか ─────────────────────────────
 
 /** null は出す。fold はたたんで出す（押すと見える）、hide は出さない */
-export type ShieldVerdict = null | { mode: "fold" | "hide"; reasons: string[] };
+type ShieldVerdict = null | { mode: "fold" | "hide"; reasons: string[] };
 
 /**
  * 投稿をどう出すか。where は場所：
@@ -545,12 +534,6 @@ export function useShield(where: "feed" | "reply"): (e: NDKEvent) => ShieldVerdi
       return reasons.length > 0 ? { mode: "fold", reasons } : null;
     };
   }, [isStranger, rule, spamGuess, reportsFrom, minPow, reports, where]);
-}
-
-/** 通知・DM の音と数のための、知らない人か（籠城中・「出さない」「たたむ」のとき） */
-export function silencedStranger(pk: string): boolean {
-  if (strangerRule() === "show") return false;
-  return strangerState(pk) === true;
 }
 
 /** グループの会話で話した人が、全員知らない人か（1 人でも知っている人が話していれば、リクエストにしない） */

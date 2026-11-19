@@ -271,7 +271,7 @@ const NO_MATCH: NDKFilter = { ids: ["0".repeat(64)], limit: 1 };
  * 購読の条件から、NDK が受け付けない値を落とす（ids・authors・#e・#p の 64 桁の 16 進数でないもの、0〜65535 でない kind、文字でないタグの値）。
  * 値があったのに全部落ちた条件は、何にも当たらない条件にする（NDK の "fix" のように条件ごと消すと、何でも読む条件になる）
  */
-export function cleanFilters(filters: NDKFilter[]): NDKFilter[] {
+function cleanFilters(filters: NDKFilter[]): NDKFilter[] {
   const out: NDKFilter[] = [];
   for (const f of filters) {
     const next: Record<string, unknown> = { ...f };

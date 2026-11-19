@@ -14,7 +14,7 @@ const WEEK_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 日本時間の曜日 */
-export const weekdayOf = (day: JstTime) => {
+const weekdayOf = (day: JstTime) => {
   const w = new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay();
   return isEnglish() ? WEEK_EN[w] : WEEK[w];
 };

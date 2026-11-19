@@ -15,7 +15,7 @@ import "./index";
 import { viewModes, type ViewMode } from "./registry";
 
 /** いま選べるモード（遊び機能でオンのもの。タイムラインはいつも先頭） */
-export function useAvailableModes(): ViewMode[] {
+function useAvailableModes(): ViewMode[] {
   const on = usePlayFlags(useShallow((s) => s.on));
   return useMemo(() => viewModes().filter((m) => !m.play || resolvePlay(playFeature(m.play), on[m.play], false, Platform.OS)), [on]);
 }

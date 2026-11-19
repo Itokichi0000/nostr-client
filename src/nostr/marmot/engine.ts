@@ -32,13 +32,13 @@ export type MarmotRumor = { id: string; pubkey: string; created_at: number; kind
 /** 鍵パッケージ（ほかの人が自分を招待するのに使う） */
 const KEY_PACKAGE_KIND = 30443;
 /** チャットのひとこと（Marmot の中で使う kind。White Noise と同じ） */
-export const CHAT_KIND = 9;
+const CHAT_KIND = 9;
 /** リアクション（NIP-25 と同じ形を、グループの中で送る。White Noise と同じ） */
-export const REACTION_KIND = 7;
+const REACTION_KIND = 7;
 /** 取り消し（NIP-09 と同じ形。自分のリアクション・ひとことを消す） */
-export const DELETE_KIND = 5;
+const DELETE_KIND = 5;
 /** 履歴から読む kind */
-export const HISTORY_KINDS = [CHAT_KIND, REACTION_KIND, DELETE_KIND];
+const HISTORY_KINDS = [CHAT_KIND, REACTION_KIND, DELETE_KIND];
 /** グループを作るときのリレーの数・鍵パッケージを出すリレーの数 */
 const MAX_GROUP_RELAYS = 4;
 const MAX_KEY_PACKAGE_RELAYS = 5;
@@ -386,7 +386,7 @@ export async function canInvite(pubkey: string): Promise<boolean> {
   return (await keyPackagesOf(need(), pubkey)).length > 0;
 }
 
-export class NoKeyPackageError extends Error {
+class NoKeyPackageError extends Error {
   constructor(public pubkeys: string[]) {
     super(t("Marmot に対応したアプリを使っていない人がいます（鍵パッケージが見つかりません）"));
   }
@@ -497,8 +497,8 @@ export async function enableMarmotMedia(groupId: string): Promise<void> {
   });
 }
 
-export type MarmotOutgoingFile = { bytes: Uint8Array; mime: string; width?: number; height?: number };
-export type MarmotSentMedia = { ciphertextSha256: string; mediaType: string };
+type MarmotOutgoingFile = { bytes: Uint8Array; mime: string; width?: number; height?: number };
+type MarmotSentMedia = { ciphertextSha256: string; mediaType: string };
 
 /**
  * 写真・動画を送る（暗号化して置いてから、1 つのひとことにまとめて送る）。caption：ひとこと。
@@ -587,7 +587,7 @@ export async function setMarmotRetention(groupId: string, seconds: number): Prom
 }
 
 /** 期限を過ぎたひとこと・リアクションを、この端末の履歴から消す（消えるメッセージ） */
-export async function sweepMarmotRetention(groupId: string): Promise<number> {
+async function sweepMarmotRetention(groupId: string): Promise<number> {
   const r = running;
   const keep = useMarmot.getState().groups[groupId]?.retention ?? 0;
   if (!r || keep <= 0) return 0;
@@ -599,7 +599,7 @@ export async function sweepMarmotRetention(groupId: string): Promise<number> {
 }
 
 /** 全部のグループの、期限を過ぎたひとことを消す（開いたとき・1 分ごと） */
-export async function sweepAllMarmotRetention(): Promise<void> {
+async function sweepAllMarmotRetention(): Promise<void> {
   for (const g of Object.values(useMarmot.getState().groups)) if (g.retention > 0) await sweepMarmotRetention(g.id).catch(() => 0);
 }
 
@@ -708,7 +708,7 @@ export async function watchMarmotHistory(
 // ── 招待 ──
 
 /** 端末に置いてある招待を読み直して、画面に出す形にする */
-export async function refreshInvites(): Promise<void> {
+async function refreshInvites(): Promise<void> {
   const r = running;
   if (!r) return;
   try {

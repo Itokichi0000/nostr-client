@@ -16,7 +16,7 @@ import { base64urlnopad } from "@scure/base";
 /** 本文の中の印。このあとに base64url（= なし）の「塩 16 | nonce 24 | 暗号文（＋認証タグ 16）」が続く */
 export const SECRET_PREFIX = "noroshi-secret:v1:";
 /** タグの 2 つ目の値（形の版） */
-export const SECRET_VERSION = "v1";
+const SECRET_VERSION = "v1";
 
 const SALT_BYTES = 16;
 const NONCE_BYTES = 24;
@@ -27,7 +27,7 @@ const SCRYPT = { N: 2 ** 15, r: 8, p: 1, dkLen: 32 } as const;
 /** 包める本文の長さ（UTF-8 のバイト数） */
 export const SECRET_MAX_BYTES = 8192;
 /** 合言葉の長さ（文字数。NFKC にして前後の空白を落としたあと） */
-export const SECRET_WORD_MIN = 4;
+const SECRET_WORD_MIN = 4;
 export const SECRET_WORD_MAX = 200;
 /** ヒントの長さ（文字数） */
 export const SECRET_HINT_MAX = 80;

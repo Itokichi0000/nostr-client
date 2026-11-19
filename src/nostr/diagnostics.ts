@@ -247,10 +247,6 @@ export function startDiagnostics() {
   (globalThis as { __noroshiSamples?: () => string[] }).__noroshiSamples = () => samples.map(line);
 }
 
-export function getSamples(): Sample[] {
-  return samples;
-}
-
 export function onSample(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);

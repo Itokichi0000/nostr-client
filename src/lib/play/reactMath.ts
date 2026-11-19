@@ -16,11 +16,11 @@
 export type BurnLevel = 0 | 1 | 2 | 3 | 4;
 
 /** 段階ごとの反応の数（リアクション・リポスト・返信の合計）の下限 */
-export const BURN_STEPS = [5, 10, 30, 100] as const;
+const BURN_STEPS = [5, 10, 30, 100] as const;
 /** くすぶり中・のろし中は、書かれて 3 時間まで（前からの「のろし中」と同じ） */
-export const BURN_SHORT_SEC = 3 * 3600;
+const BURN_SHORT_SEC = 3 * 3600;
 /** 大炎上・天まで届くは、書かれて 24 時間まで（大きな火は長く燃える） */
-export const BURN_LONG_SEC = 24 * 3600;
+const BURN_LONG_SEC = 24 * 3600;
 
 /** 段階の名前（出すところで t() を通す） */
 export const BURN_LABELS: Record<Exclude<BurnLevel, 0>, string> = {
@@ -55,7 +55,7 @@ export function legacyHot(reactions: number, ageSec: number): BurnLevel {
 // ── Zap の着信音と振動 ─────────────────────────────────────
 
 /** 受け取った Zap の段階（1：1,000 sats 未満、2：1 万 sats 未満、3：それより上） */
-export type ZapTier = 1 | 2 | 3;
+type ZapTier = 1 | 2 | 3;
 
 export function zapTier(sats: number): ZapTier {
   const n = finite(sats);
@@ -128,7 +128,7 @@ export function parseChimes(text: string): string[] {
 // ── リアクションの雨 ────────────────────────────────────────
 
 /** 1 回に降らせる絵文字の種類の上限 */
-export const RAIN_MAX_GLYPHS = 6;
+const RAIN_MAX_GLYPHS = 6;
 
 /**
  * 届いたリアクションの中身（kind 7 の content）を、降らせる絵文字にする。+・空はハート、- は降らせない。
@@ -184,7 +184,7 @@ export function splitSats(total: number, weights: number[]): number[] | null {
 // ── 今日の焚き火 ────────────────────────────────────────────
 
 /** 1 日の数（lib/statsMath.ts の DayStats と同じ形。ここでは import しない） */
-export type DayCounts = { posts: number; reactions: number; replies: number; zapsIn: number; satsIn: number; zapsOut: number; satsOut: number };
+type DayCounts = { posts: number; reactions: number; replies: number; zapsIn: number; satsIn: number; zapsOut: number; satsOut: number };
 
 /** 火の大きさ（0：まだ火がない、1：小さな火、2：焚き火、3：大きな焚き火、4：キャンプファイヤー） */
 export type FireHeat = 0 | 1 | 2 | 3 | 4;
@@ -229,9 +229,9 @@ export function nextDailyAt(nowSec: number, hour: number, offsetMin: number): nu
 
 export const GOAL_KIND = 9041;
 /** 目標の額の上限（sats。2,100 万 BTC） */
-export const MAX_GOAL_SATS = 21e14;
+const MAX_GOAL_SATS = 21e14;
 export const MAX_GOAL_TITLE = 120;
-export const MAX_GOAL_RELAYS = 6;
+const MAX_GOAL_RELAYS = 6;
 
 export type Goal = {
   id: string;

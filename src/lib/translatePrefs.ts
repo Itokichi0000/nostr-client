@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { PostLang } from "./langDetect";
 import { kv } from "./kv";
 
-export type TranslatePrefs = {
+type TranslatePrefs = {
   /** 画面の言葉と違う言葉の投稿に、本文の下の「翻訳する」を出す */
   showLink: boolean;
   /** 端末の中で訳せるとき（Chrome などの Translator API）は、見えている投稿を自動で訳す */

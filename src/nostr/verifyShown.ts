@@ -45,7 +45,7 @@ function notify() {
 }
 
 /** 確かめた投稿か（ここで確かめたもの・NDK が確かめ終えたもの） */
-export const isVerifiedEvent = (e: NDKEvent) => e.signatureVerified === true;
+const isVerifiedEvent = (e: NDKEvent) => e.signatureVerified === true;
 
 /**
  * 画面に出す（出そうとしている）投稿を、ほかの確かめより先に確かめる。何度呼んでも 1 つにつき 1 回だけ。

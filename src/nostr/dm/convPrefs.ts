@@ -41,7 +41,7 @@ const draftKey = (owner: string, conv: string) => `noroshi.dm.draft.${owner}.${c
 /** 自分の画面から消したメッセージを覚えておく数 */
 const MAX_REMOVED = 5000;
 /** スターを付けられる数 */
-export const MAX_STARRED = 500;
+const MAX_STARRED = 500;
 
 export const useConvPrefs = create<ConvPrefs>()(() => EMPTY);
 

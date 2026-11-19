@@ -1,6 +1,6 @@
 import type { DmExtras } from "./extras";
 
-export type DmProto = "nip17" | "nip04";
+type DmProto = "nip17" | "nip04";
 
 /** 暗号化した画像・ファイル（NIP-17 の kind 15）。中身は url の先に AES-GCM で暗号化して置いてある */
 export type DmFile = {
@@ -62,7 +62,7 @@ export type DmMessage = {
 };
 
 /** 端末に保存するときに、決まった列のほかにまとめて持つもの */
-export type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file" | "emojis" | "x">;
+type DmMeta = Pick<DmMessage, "members" | "subject" | "replyTo" | "react" | "file" | "emojis" | "x">;
 
 export function metaOf(m: DmMessage): DmMeta | null {
   const meta: DmMeta = {};

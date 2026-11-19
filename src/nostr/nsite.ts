@@ -14,7 +14,7 @@ import { verified } from "./sigQueue";
 
 export const NSITE_ROOT = 15128 as NDKKind;
 export const NSITE_NAMED = 35128 as NDKKind;
-export const NSITE_LEGACY = 34128 as NDKKind;
+const NSITE_LEGACY = 34128 as NDKKind;
 /** サイトを開くゲートウェイ（NIP-5A の名前つきサイトと、以前の形の両方を開ける） */
 export const NSITE_GATEWAY = "nsite.lol";
 /** 「みんなのサイト」を探すときに足すリレー（サイトを置く人がよく使う大きなリレー） */
@@ -38,11 +38,11 @@ export type Site = {
 const NAMED_D = /^[a-z0-9-]{1,13}$/;
 
 /** 32 バイトの公開鍵を、36 進数の小文字 50 桁にする（名前つきサイトのサブドメイン） */
-export function pubkeyBase36(hex: string): string {
+function pubkeyBase36(hex: string): string {
   return BigInt(`0x${hex}`).toString(36).padStart(50, "0");
 }
 
-export function siteUrl(pubkey: string, d?: string): string {
+function siteUrl(pubkey: string, d?: string): string {
   const label = d ? `${pubkeyBase36(pubkey)}${d}` : nip19.npubEncode(pubkey);
   return `https://${label}.${NSITE_GATEWAY}/`;
 }
@@ -101,7 +101,7 @@ export function siteMix(site: Pick<Site, "paths">): { pages: number; images: num
 /** 画面の URL に使う id（kind:pubkey:d） */
 export const siteId = (s: Pick<Site, "kind" | "pubkey" | "d">) => `${s.kind}:${s.pubkey}:${s.d ?? ""}`;
 
-export function parseSite(e: NDKEvent): Site | null {
+function parseSite(e: NDKEvent): Site | null {
   const created = e.created_at ?? 0;
   if (!/^[0-9a-f]{64}$/.test(e.pubkey)) return null;
   if (e.kind === NSITE_LEGACY) {
@@ -140,7 +140,7 @@ function better(a: Site | undefined, b: Site): boolean {
 }
 
 /** 読んだサイト（開いた画面が、もう一度読みに行かずに使う） */
-export const useSiteStore = create<{ byKey: Record<string, Site> }>()(() => ({ byKey: {} }));
+const useSiteStore = create<{ byKey: Record<string, Site> }>()(() => ({ byKey: {} }));
 
 function putSites(sites: Site[]) {
   const st = useSiteStore.getState().byKey;
@@ -153,7 +153,7 @@ function putSites(sites: Site[]) {
   });
 }
 
-export type SiteScope = { kind: "follow"; authors: string[] } | { kind: "all" };
+type SiteScope = { kind: "follow"; authors: string[] } | { kind: "all" };
 
 /** サイトを探す。follow はフォローの人のサイト、all はつながっているリレーにあるサイト（新しい順に 150 ずつ） */
 export function useNsites(scope: SiteScope): { sites: Site[]; loading: boolean } {

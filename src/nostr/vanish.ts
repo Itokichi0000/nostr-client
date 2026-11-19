@@ -14,7 +14,7 @@ import { signEvent } from "./signers";
 import { useActiveRelays } from "./userRelays";
 import { t } from "@/i18n";
 
-export const VANISH_KIND = 62;
+const VANISH_KIND = 62;
 /** 全部のリレー宛て（NIP-62） */
 export const ALL_RELAYS = "ALL_RELAYS";
 /** 理由（content）の長さの上限 */
@@ -51,7 +51,7 @@ async function settle(settled: Promise<Delivery>, ms: number, sofar: () => Deliv
   return Promise.race([settled, new Promise<Delivery>((r) => setTimeout(() => r(sofar()), ms))]);
 }
 
-export type VanishResult = { delivered: number; targets: number; profileCleared: boolean };
+type VanishResult = { delivered: number; targets: number; profileCleared: boolean };
 
 /**
  * 消す依頼を出す。step で、いまの段階を知らせる。

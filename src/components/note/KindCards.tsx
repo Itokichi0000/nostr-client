@@ -24,9 +24,9 @@ import { BadgeAwardCard, BadgeDefCard } from "../badges/BadgeCards";
 import { Gallery } from "./Gallery";
 import { t } from "@/i18n";
 
-export const CODE_KIND = 1337;
-export const FILE_KIND = 1063;
-export const WIKI_KIND = 30818;
+const CODE_KIND = 1337;
+const FILE_KIND = 1063;
+const WIKI_KIND = 30818;
 
 /**
  * 本文をそのまま読める種類（NoteContent で出す）。ここにない種類は、下のカードで出す。

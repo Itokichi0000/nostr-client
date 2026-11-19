@@ -2,7 +2,7 @@
 //   ｜漢字《かんじ》 … ｜から《までを親文字にする（かなや英字にも付けられる）
 //   漢字《かんじ》   … 《の直前の漢字の続きを親文字にする
 // ほかのクライアントでは、記号のまま見える
-export type RubyPart = string | { base: string; ruby: string };
+type RubyPart = string | { base: string; ruby: string };
 
 // i18n-ignore（漢字を見分ける文字の並び）
 const KANJI = "\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF々〆ヶ";
@@ -30,10 +30,3 @@ export function parseRuby(text: string): RubyPart[] {
   return out;
 }
 
-/** ルビを外した文（読み上げ・数えるとき）。「漢字（かんじ）」の形にする */
-export function rubyPlain(text: string): string {
-  return parseRuby(text)
-    // i18n-ignore（読み上げのための形）
-    .map((p) => (typeof p === "string" ? p : `${p.base}（${p.ruby}）`))
-    .join("");
-}

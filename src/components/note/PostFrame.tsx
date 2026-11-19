@@ -31,7 +31,7 @@ export const useFramePress = () => useContext(FramePress);
  * おもちのカードの色（その人の色を、カードの地に混ぜた不透明な色。半透明にすると重ねて塗る手間が増える）。
  * ふちは淡く、下の厚みは少し濃く
  */
-export function mochiColors(pubkey: string, panel: string, light: boolean) {
+function mochiColors(pubkey: string, panel: string, light: boolean) {
   const color = personColor(pubkey);
   return {
     rim: mixColor(panel, color, light ? 0.3 : 0.34),

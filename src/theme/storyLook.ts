@@ -1,7 +1,7 @@
 // 画面の言葉：名前（label・name）と説明（hint・desc）は日本語のまま持ち、出すところで t(item.label) する（英語の訳は src/i18n/en/lib.ts）。
 // けむり（ストーリー）の見た目：文字だけのけむりの地の色・文字の大きさ・消えるまでの時間。
 // 地の色と文字の大きさは、けむりのタグ（noroshi-bg・noroshi-size）で受け取った人にも伝わる（Noroshi だけの印。ほかのアプリは知らないまま無視する）
-export type StoryBg = { id: string; label: string; colors: string[]; ink: string };
+type StoryBg = { id: string; label: string; colors: string[]; ink: string };
 
 /** 文字だけのけむりの地。"accent" はアクセントの色（設定 → 見た目）で描く */
 export const STORY_BGS: StoryBg[] = [

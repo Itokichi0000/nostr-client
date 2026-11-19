@@ -183,7 +183,7 @@ export async function forgetLegacyWallet(): Promise<void> {
   await secrets.remove(LEGACY_KEY).catch(() => {});
 }
 
-export async function refreshBalance(): Promise<void> {
+async function refreshBalance(): Promise<void> {
   const w = currentWallet();
   if (!w) return;
   await w.updateBalance().catch(() => {});
@@ -343,7 +343,7 @@ const providerOfRequest = new Map<string, string>();
 };
 
 /** 受領に署名する鍵（getLnInvoice で覚えたもの） */
-export const zapProviderOfRequest = (requestId: string) => providerOfRequest.get(requestId);
+const zapProviderOfRequest = (requestId: string) => providerOfRequest.get(requestId);
 
 /** Zap を分ける先（投稿の zap タグ、NIP-57 付録 G）は、この数まで。それより多い・形のおかしい投稿には送らない */
 export const MAX_ZAP_SPLITS = 8;
@@ -420,7 +420,7 @@ export async function zapProviderPubkey(lud16: string): Promise<string | null | 
 
 export type ZapStep = "invoice" | "pay" | "done";
 
-export type ZapOptions = {
+type ZapOptions = {
   /**
    * 名前を出さずに送る（NIP-57 の匿名の Zap）。Zap のリクエスト（kind 9734）を、その場で作った使い捨ての鍵で署名し、
    * ["anon"] を付ける。相手には、だれが送ったかわからない（ひとことは見える）。暗号化した「非公開の Zap」は作らない

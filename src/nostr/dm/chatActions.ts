@@ -90,12 +90,6 @@ export async function renameAndTell(conv: string, name: string): Promise<void> {
   await sendDm(conv, `グループの名前を「${subject}」にしました`, systemTags("rename"));
 }
 
-/** 作ったグループに、はじめの知らせを送る */
-export async function announceCreated(conv: string): Promise<void> {
-  // i18n-ignore
-  await sendDm(conv, "グループを作りました", systemTags("create"));
-}
-
 /**
  * グループを抜ける。NIP-17 のグループは参加者の組で決まるので、ほかの人がこの組に送ると、あなたにも届く。
  * Noroshi では、抜けたことを知らせてから、一覧から外して通知を切る

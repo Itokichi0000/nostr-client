@@ -11,9 +11,9 @@ import { t } from "@/i18n";
 export const WANDER_SPEED = 34;
 export const SELF_SPEED = 150;
 /** 持ち場から、ぶらぶら歩く距離 */
-export const WANDER_RADIUS = 38;
+const WANDER_RADIUS = 38;
 /** 話しかけるときに、相手と離れて立つ距離 */
-export const TALK_GAP = 50;
+const TALK_GAP = 50;
 /** 広場のまわりの、人が歩かない縁（木の茂み） */
 export const EDGE = 64;
 /** 地面のドット 1 つの大きさ（px）。物の位置はこの倍数にそろえる */
@@ -184,7 +184,7 @@ export function spokenCandidates(events: NDKEvent[], keep?: ReadonlySet<string>,
 }
 
 /** 入れ替えは、この間をあけて 1 人ずつ（新着のたびに顔ぶれが変わらないように） */
-export const SWAP_MS = 25_000;
+const SWAP_MS = 25_000;
 
 /**
  * 広場に住む人を選ぶ。前にいた人は、投稿が手元にあるあいだは残す。あいている分は新しく話した人から入れる。
@@ -334,9 +334,8 @@ export function signSpot(center: Point, count: number): Point {
 }
 
 /** 吹き出しの大きさ（重なりを数えるとき）と、頭の上からの高さ */
-export const BUBBLE_W = 150;
-export const BUBBLE_H = 52;
-export const BUBBLE_LIFT = 74;
+const BUBBLE_W = 150;
+const BUBBLE_H = 52;
 
 /**
  * 出す吹き出しを選ぶ：新しく話した人から順に、すでに出すと決めたものと重ならないものだけ。

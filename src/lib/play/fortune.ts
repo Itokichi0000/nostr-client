@@ -60,8 +60,8 @@ export function diceRoll(id: string, kind: DiceKind): number | null {
 
 // ── おみくじ
 
-export type OmikujiTone = "good" | "mid" | "bad";
-export type OmikujiRank = { id: string; label: string; weight: number; tone: OmikujiTone };
+type OmikujiTone = "good" | "mid" | "bad";
+type OmikujiRank = { id: string; label: string; weight: number; tone: OmikujiTone };
 
 /** 運勢と重み（合わせて 100） */
 export const OMIKUJI_RANKS: readonly OmikujiRank[] = [

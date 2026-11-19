@@ -1,7 +1,7 @@
 // i18n-ignore-file（検索のことばは日本語・英語の両方で当てるデータ。並びの名前 label は出すところで t() する。辞書 en/lib.ts に訳あり）
 // 絵文字ピッカーの Unicode 絵文字（よく使うものだけ）。検索のことば（日本語・英語）つき
-export type EmojiEntry = { char: string; words: string };
-export type EmojiCategory = { id: string; label: string; icon: string; list: EmojiEntry[] };
+type EmojiEntry = { char: string; words: string };
+type EmojiCategory = { id: string; label: string; icon: string; list: EmojiEntry[] };
 
 const e = (char: string, words: string): EmojiEntry => ({ char, words });
 

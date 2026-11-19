@@ -8,7 +8,7 @@ import { isSafeRelayUrl } from "@/lib/relayUrl";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { t } from "@/i18n";
 
-export type RelayFees = { amount: number; unit: string; period?: number; kinds?: number[] };
+type RelayFees = { amount: number; unit: string; period?: number; kinds?: number[] };
 
 export type RelayInfo = {
   name?: string;
@@ -61,7 +61,7 @@ const norm = (url: string) => {
 };
 
 /** wss://host/path → https://host/path（ws:// は http://） */
-export function infoUrlOf(relayUrl: string): string {
+function infoUrlOf(relayUrl: string): string {
   return relayUrl.trim().replace(/^ws(s?):\/\//i, "http$1://");
 }
 
@@ -97,7 +97,7 @@ function fees(v: unknown): RelayFees[] {
 }
 
 /** 返事の JSON を、出してよい形にする（知らない形のものは捨てる） */
-export function parseRelayInfo(raw: unknown): RelayInfo | null {
+function parseRelayInfo(raw: unknown): RelayInfo | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const j = raw as Record<string, unknown>;
   const lim = j.limitation && typeof j.limitation === "object" ? (j.limitation as Record<string, unknown>) : {};

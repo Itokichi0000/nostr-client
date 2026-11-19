@@ -4,7 +4,7 @@
 import { AppState, Platform } from "react-native";
 
 /** soft：裏に長くいた・少し減らす。hard：メモリが足りない・大きく減らす */
-export type MemoryPressure = "soft" | "hard";
+type MemoryPressure = "soft" | "hard";
 
 const handlers = new Set<(level: MemoryPressure) => void>();
 /** JavaScript のメモリがこの割合を超えたら減らす（Web 版・Mac アプリ） */
@@ -19,7 +19,7 @@ let lastTrim = 0;
 let started = false;
 
 /** 減らす。同じ時に何度も呼ばれても、間をあける（「メモリの警告」は続けて来る） */
-export function trimMemory(level: MemoryPressure) {
+function trimMemory(level: MemoryPressure) {
   const now = Date.now();
   if (level === "hard" && now - lastTrim < MIN_GAP_MS / 4) return;
   if (level === "soft" && now - lastTrim < MIN_GAP_MS) return;

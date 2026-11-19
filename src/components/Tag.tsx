@@ -2,7 +2,7 @@ import { View } from "react-native";
 
 import { Txt } from "./Txt";
 
-export type TagKind = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "legacy";
+type TagKind = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "legacy";
 
 const STYLE: Record<TagKind, { box: string; tone: "panel" | "hot" | "fg" | "sub" | "accent" }> = {
   zap: { box: "bg-accent", tone: "panel" },

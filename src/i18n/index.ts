@@ -15,16 +15,15 @@ import { EN } from "./en";
 export type Lang = "ja" | "en";
 /** 設定の値：端末に合わせる・日本語・英語 */
 export type LangPref = "auto" | Lang;
-export const LANG_PREFS: LangPref[] = ["auto", "ja", "en"];
-export const isLangPref = (v: unknown): v is LangPref => v === "auto" || v === "ja" || v === "en";
+const isLangPref = (v: unknown): v is LangPref => v === "auto" || v === "ja" || v === "en";
 
 /** 訳：文字列か、差し込む値から作る関数（数で単数・複数を変えるときなど） */
-export type Vars = Record<string, string | number>;
+type Vars = Record<string, string | number>;
 export type Translation = string | ((v: Vars) => string);
 export type Dict = Record<string, Translation>;
 
 /** 端末（iPhone・Android・ブラウザ）の言葉。日本語でなければ英語 */
-export function deviceLang(): Lang {
+function deviceLang(): Lang {
   try {
     const nav = (globalThis as { navigator?: { language?: string; languages?: readonly string[] } }).navigator;
     const tags = [...(nav?.languages ?? []), nav?.language, Intl.DateTimeFormat().resolvedOptions().locale].filter(
@@ -38,7 +37,7 @@ export function deviceLang(): Lang {
   }
 }
 
-export function resolveLang(pref: LangPref | undefined): Lang {
+function resolveLang(pref: LangPref | undefined): Lang {
   return pref === "ja" || pref === "en" ? pref : deviceLang();
 }
 
@@ -115,11 +114,6 @@ export function tc(context: string, ja: string, vars?: Vars): string {
     if (hit !== undefined) return typeof hit === "function" ? hit(vars ?? {}) : fill(hit, vars);
   }
   return t(ja, vars);
-}
-
-/** 訳があるか（自動の確認・言葉で中身を変えたいところ） */
-export function hasTranslation(ja: string): boolean {
-  return Object.hasOwn(EN, ja);
 }
 
 export { plural } from "./plural";

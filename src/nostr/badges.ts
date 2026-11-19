@@ -180,7 +180,7 @@ export function awardCoord(award: NDKEvent): string | null {
 /** この端末で取り消した証（リレーの返事を待たずに、すぐ一覧から外す） */
 export const useRevokedAwards = create<{ ids: Record<string, true> }>()(() => ({ ids: {} }));
 
-export function markRevokedLocally(id: string) {
+function markRevokedLocally(id: string) {
   useRevokedAwards.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
 }
 
@@ -305,7 +305,7 @@ async function loadProfileBadges(pubkey: string): Promise<HeldBadge[]> {
   return resolvePairs(pubkey, wanted);
 }
 
-export type HeldBadges = { list: HeldBadge[]; /** 本人が選んで飾っているもの（false はもらったものを新しい順に） */ chosen: boolean; loading: boolean };
+type HeldBadges = { list: HeldBadge[]; /** 本人が選んで飾っているもの（false はもらったものを新しい順に） */ chosen: boolean; loading: boolean };
 
 /** プロフィールを開くたびに問い合わせ直さない（10 分おぼえる。同じ人を同時に開いたら 1 回にまとめる） */
 const HELD_KEEP_MS = 10 * 60_000;
@@ -337,7 +337,7 @@ function loadHeld(pubkey: string): Promise<HeldBadges> {
 }
 
 /** その人のバッジを読み直す（飾り直した・取り消したあと） */
-export function forgetHeldBadges(pubkey?: string) {
+function forgetHeldBadges(pubkey?: string) {
   if (pubkey) heldCache.delete(pubkey);
   else heldCache.clear();
 }
@@ -415,7 +415,7 @@ async function receivedBadges(pubkey: string, limit: number): Promise<Received[]
   return list;
 }
 
-export type ReceivedBadges = { list: Received[]; shown: string[]; profileList: NDKEvent | null; loading: boolean };
+type ReceivedBadges = { list: Received[]; shown: string[]; profileList: NDKEvent | null; loading: boolean };
 
 /** 自分がもらったバッジ（定義を作った人が出した証だけ、新しい順）と、いまプロフィールに飾っているもの（並びの順の座標） */
 export function useReceivedBadges(me: string | null, nonce = 0): ReceivedBadges {
@@ -500,7 +500,7 @@ let profileQueue: Promise<unknown> = Promise.resolve();
  * ほかのタグ（バッジのまとまりの座標など）と content は残す。返すのは書いたあとの並び（座標）。
  * fallback：リレーが答えないときに土台にする一覧（画面が読んだもの。自分の署名のものだけ使う）
  */
-export function editProfileBadges(mutate: (pairs: Pair[]) => Pair[], fallback?: NDKEvent | null): Promise<string[]> {
+function editProfileBadges(mutate: (pairs: Pair[]) => Pair[], fallback?: NDKEvent | null): Promise<string[]> {
   const run = profileQueue
     .catch(() => undefined)
     .then(async () => {

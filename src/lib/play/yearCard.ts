@@ -4,7 +4,7 @@
 import type { Sheet } from "../../components/draw/ink";
 import type { CardItem } from "../../components/draw/noteCard";
 
-export type YearCardInput = {
+type YearCardInput = {
   /** 見出し（「2026 年の Noroshi」など） */
   title: string;
   /** 名前 */
@@ -27,7 +27,7 @@ const INK = "#2f2a3b";
 const SUB = "#8f899c";
 const MARK = "#ff3d8b";
 /** 表に出す行の数の上限 */
-export const YEAR_CARD_ROWS = 6;
+const YEAR_CARD_ROWS = 6;
 
 /** 文字列を、おおまかな幅（全角 1、半角 0.56）で units まで切る */
 export function clipText(text: string, units: number): string {

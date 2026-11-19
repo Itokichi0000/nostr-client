@@ -2,7 +2,6 @@
 // 画面の部品・保存の部品・@/ の値を import しない（ユニットテストからそのまま読む。tests/unit/modes2.test.ts）
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
-const DAY = 86400;
 
 // ─── 日付（端末の時刻。のろしの記録 useDiary と同じ数え方） ─────────────
 
@@ -286,5 +285,3 @@ export function shortDate(sec: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 秒の差を「N 日」などの日数に（切り捨て） */
-export const daysBetween = (a: number, b: number) => Math.floor(Math.abs(b - a) / DAY);

@@ -9,11 +9,11 @@ import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
 import { signAndPublishReplaceable } from "./signers";
 
-export const STATUS_KIND = 30315 as NDKKind;
+const STATUS_KIND = 30315 as NDKKind;
 
 export type Status = { pubkey: string; text: string; at: number; expires?: number };
 /** 聴いている曲（NIP-38 の d タグ "music"）。url：曲へのリンク（r タグ。https のものだけ） */
-export type Music = Status & { url?: string };
+type Music = Status & { url?: string };
 
 /** 曲の合図が消えるまでの長さ（分）。NIP-38 は「曲が終わる時刻」を勧めているが、曲の長さはわからないので決めた長さにする */
 export const MUSIC_MINUTES = 15;

@@ -32,7 +32,7 @@ async function sendLive(kind: number, room: string): Promise<boolean> {
 
 export const sendKanpai = (room: string) => sendLive(LIVE_KINDS.kanpai, room);
 
-export type CampfireState = { presence: Presence; cheers: Cheer[]; sentAt: number | null };
+type CampfireState = { presence: Presence; cheers: Cheer[]; sentAt: number | null };
 const EMPTY: CampfireState = { presence: {}, cheers: [], sentAt: null };
 
 /**

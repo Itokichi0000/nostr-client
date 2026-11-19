@@ -1,5 +1,5 @@
 // Pure helpers. Signature verification and relay authorization remain in groups29.ts/the relay.
-export type GroupEventShape = {
+type GroupEventShape = {
   id: string;
   pubkey: string;
   kind?: number;
@@ -181,7 +181,7 @@ export function deletedByAdmins(events: readonly GroupEventShape[], admins: Read
   return out;
 }
 
-export type RoomEmoji = { shortcode: string; url: string };
+type RoomEmoji = { shortcode: string; url: string };
 const SHORTCODE = /^[a-zA-Z0-9_-]{1,40}$/;
 /** 他人が書いた絵文字の画像の URL：https だけ・長すぎず、空白のないもの */
 const isHttpsImage = (url: string) => url.length <= 600 && url.startsWith("https://") && url.length > 12 && !/\s/.test(url);

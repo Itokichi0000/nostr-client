@@ -61,7 +61,7 @@ function patch(id: string, p: Partial<ScheduledItem>) {
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /** 予約できる、いちばん先の時刻（5 年） */
-export const MAX_AHEAD_SEC = 5 * 365 * 24 * 60 * 60;
+const MAX_AHEAD_SEC = 5 * 365 * 24 * 60 * 60;
 
 function check(at: number) {
   const now = Math.floor(Date.now() / 1000);
@@ -180,7 +180,7 @@ async function sendItem(item: ScheduledItem) {
 let running = false;
 
 /** 時刻の来た予約を送る（前に届かなかったものは、間をあけて送り直す） */
-export async function runDue() {
+async function runDue() {
   if (running) return;
   running = true;
   try {

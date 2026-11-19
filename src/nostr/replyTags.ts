@@ -1,7 +1,7 @@
 // 返信のタグ（NIP-10）。画面の部品もライブラリも持たない（Node のテストからも読む）
 
 /** 返信先の投稿（NDKEvent のうち、ここで使う部分だけ） */
-export type ReplyParent = { id: string; pubkey: string; tags: string[][]; relay?: { url: string } };
+type ReplyParent = { id: string; pubkey: string; tags: string[][]; relay?: { url: string } };
 
 /**
  * 返信のタグ（NIP-10 の root / reply 印）。NDK の reply() は返信先の e タグ（返信先自身の reply 印も）を

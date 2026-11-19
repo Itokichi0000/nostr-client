@@ -40,7 +40,7 @@ const SLOTS = 7 * 24;
  * slots：曜日（月曜が 0）× 時（0〜23）ごとの投稿の数（長さ 168、slotOf の番号。端末の時刻）。
  * 長い期間から短い期間を切り出すときは日付ごとの数しか切り出せないので、slots は数えた期間ぶんのまま
  */
-export type Diary = { counts: Map<string, number>; mornings: Set<string>; slots: number[]; total: number; loading: boolean };
+type Diary = { counts: Map<string, number>; mornings: Set<string>; slots: number[]; total: number; loading: boolean };
 
 function fetchPage(pubkey: string, since: number, until: number, first: boolean): Promise<{ id: string; at: number }[]> {
   return new Promise((resolve) => {

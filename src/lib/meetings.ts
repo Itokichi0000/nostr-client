@@ -35,19 +35,6 @@ export function useMetAt(owner: string | null | undefined, pubkey: string): numb
   );
 }
 
-const EMPTY: Record<string, number> = {};
-
-/** 名刺を交換した人の全部（公開鍵 → 会った日（秒）） */
-export function useMeetings(owner: string | null | undefined): Record<string, number> {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => (owner ? load(owner) : EMPTY),
-  );
-}
-
 /** 会った日を残す（前に残していれば、はじめの日のまま） */
 export function rememberMeeting(owner: string, pubkey: string, at = Math.floor(Date.now() / 1000)) {
   if (!HEX64.test(pubkey) || owner === pubkey) return;

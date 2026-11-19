@@ -22,7 +22,7 @@ const NO_IDS: string[] = [];
 const NO_HINTS: Record<string, string> = {};
 
 /** DVM の返事を、いつもの一覧（NoteFeed）の形にする */
-export function useDvmFeed(pubkey: string | null): { feed: NoteFeed; run: DvmRun | undefined; name: string; canSign: boolean } {
+function useDvmFeed(pubkey: string | null): { feed: NoteFeed; run: DvmRun | undefined; name: string; canSign: boolean } {
   const me = useAccount((s) => s.pubkey);
   // 開き直した直後は、署名者（ブラウザ拡張・署名アプリなど）の用意が少し遅れる。用意ができてから頼む
   const canSign = useCanSign();

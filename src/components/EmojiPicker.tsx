@@ -42,7 +42,7 @@ function choiceOf(label: string, customs: CustomEmoji[], url?: string): EmojiCho
   return custom ? { label, custom } : { label };
 }
 
-export function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number }) {
+function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number }) {
   if (choice.stamp) return <Image source={choice.stamp.uri} style={{ width: size + 6, height: size + 6 }} contentFit="contain" transition={0} accessibilityElementsHidden />;
   if (choice.custom) return <Image source={choice.custom.url} style={{ width: size + 4, height: size + 4 }} contentFit="contain" transition={0} />;
   // 絵文字はマスの大きさが決まっているので、文字を大きくする設定でも大きくしない（となりのマスに重なっていた）

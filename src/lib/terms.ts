@@ -14,11 +14,11 @@ export const TERMS_VERSION = 1;
 const KEY = "noroshi.terms";
 
 export type LegalDoc = "terms" | "privacy";
-export type LegalSection = { h: string; p: string[] };
-export type LegalText = { title: string; lead: string; sections: LegalSection[] };
+type LegalSection = { h: string; p: string[] };
+type LegalText = { title: string; lead: string; sections: LegalSection[] };
 
-export type Legal = { updated: string; contact: string } & Record<LegalDoc, LegalText>;
-export const LEGAL: Legal = legal;
+type Legal = { updated: string; contact: string } & Record<LegalDoc, LegalText>;
+const LEGAL: Legal = legal;
 const LEGAL_EN: Legal = { ...legal, ...legalEn };
 
 /** いまの言葉の規約・ポリシー（描くときに呼ぶ） */

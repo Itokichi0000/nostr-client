@@ -43,7 +43,7 @@ export async function rebroadcast(event: NDKEvent): Promise<Delivery> {
 }
 
 /** 調べる画面を開く（取り直さずに使えるよう、手元のイベントをおぼえておく） */
-export function openInspect(event: NDKEvent, tab: "relays" | "json") {
+function openInspect(event: NDKEvent, tab: "relays" | "json") {
   remember(event);
   router.push({ pathname: "/inspect/[id]", params: { id: event.id, tab } });
 }

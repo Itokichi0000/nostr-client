@@ -32,7 +32,7 @@ const left = (sec: number) =>
   sec >= 3600 ? t("あと {h} 時間 {m} 分", { h: Math.floor(sec / 3600), m: Math.floor((sec % 3600) / 60) }) : t("あと {m} 分", { m: Math.max(1, Math.ceil(sec / 60)) });
 
 /** 籠城モード：荒らしに遭ったときに、決めた時間だけ知らない人を全部止める。籠城中は、カードを炎の色の縁で目立たせる */
-export function FortressCard() {
+function FortressCard() {
   const until = useShieldPrefs((s) => s.fortressUntil);
   const now = useNow();
   const rest = fortressLeft(until, now);

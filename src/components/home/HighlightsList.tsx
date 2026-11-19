@@ -30,7 +30,7 @@ const TOP = 10;
 /** 上位を出す前に確かめる数（偽物で減っても TOP 件出せるように少し多めに） */
 const TOP_CHECK = 14;
 /** さかのぼって読む数（この中から反応の多いものを選ぶ） */
-export const HIGHLIGHTS_LIMIT = 500;
+const HIGHLIGHTS_LIMIT = 500;
 /** 人気：1 つのリレーから読む数（大きなリレー 6 つから読むので、ハイライトより少なく） */
 const POPULAR_LIMIT = 100;
 

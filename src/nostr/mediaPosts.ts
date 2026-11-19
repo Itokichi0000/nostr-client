@@ -12,10 +12,10 @@ import { CUSTOM_TAGS } from "./customEvents";
 /** 写真の投稿（NIP-68） */
 export const PICTURE_KIND = 20;
 /** 動画の投稿（NIP-71）：ふつう・縦の短い動画・置き換え型のふつう・置き換え型の縦の短い動画 */
-export const VIDEO_KIND = 21;
-export const SHORT_VIDEO_KIND = 22;
-export const ADDR_VIDEO_KIND = 34235;
-export const ADDR_SHORT_VIDEO_KIND = 34236;
+const VIDEO_KIND = 21;
+const SHORT_VIDEO_KIND = 22;
+const ADDR_VIDEO_KIND = 34235;
+const ADDR_SHORT_VIDEO_KIND = 34236;
 export const VIDEO_KINDS = [VIDEO_KIND, SHORT_VIDEO_KIND, ADDR_VIDEO_KIND, ADDR_SHORT_VIDEO_KIND];
 /** タイムラインに一緒に並べる、写真・動画の投稿の kind */
 export const MEDIA_KINDS = [PICTURE_KIND, ...VIDEO_KINDS];
@@ -64,7 +64,7 @@ function dims(dim: string | undefined): { width?: number; height?: number } {
 
 // ─── 写真（kind 20） ─────────────────────────────
 
-export type PictureImage = { url: string; meta?: ImageMeta };
+type PictureImage = { url: string; meta?: ImageMeta };
 
 /** 写真の投稿の写真（imeta の順。画像でないもの・読めない URL は捨てる） */
 export function pictureImages(e: { kind?: number; tags: string[][] }): PictureImage[] {
@@ -181,7 +181,7 @@ export function withoutKindMedia(blocks: Block[], e: { kind?: number; tags: stri
 }
 
 /** 置き換え型の動画（34235・34236）は、同じ座標のいちばん新しいものだけを残す（返すのは残す id） */
-export function latestAddressableIds(events: NDKEvent[]): Set<string> | null {
+function latestAddressableIds(events: NDKEvent[]): Set<string> | null {
   let latest: Map<string, NDKEvent> | null = null;
   for (const e of events) {
     if (!ADDRESSABLE.has(e.kind ?? 0)) continue;

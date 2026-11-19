@@ -10,7 +10,7 @@ import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 /** NIP-05 の返事（nostr.json）を読む大きさの上限 */
 const NIP05_MAX_BYTES = 64 * 1024;
 
-export type Nip05Answer = { name: string; host: string; pubkey: string; json: Record<string, unknown> };
+type Nip05Answer = { name: string; host: string; pubkey: string; json: Record<string, unknown> };
 
 /**
  * name@example.com（name のない example.com は _@example.com）の持ち主の公開鍵を、nostr.json を自分で読んで調べる。

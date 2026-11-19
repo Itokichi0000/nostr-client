@@ -41,6 +41,3 @@ export async function isOwnZapProvider(owner: string, receiptSigner: string): Pr
   return provider === receiptSigner;
 }
 
-export function forgetZapProviders() {
-  cache.clear();
-}

@@ -175,7 +175,7 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 export type Rgba = readonly [number, number, number, number];
 
 /** PNG の幅・高さの上限（ドット絵の書き出しは 512。大きすぎる絵で固まらないように） */
-export const MAX_PNG_EDGE = 4096;
+const MAX_PNG_EDGE = 4096;
 
 /**
  * 色の表つきの PNG を作る。pixels：左上から右へ、1 点 1 バイト（色の表の番号）。palette：256 色まで。

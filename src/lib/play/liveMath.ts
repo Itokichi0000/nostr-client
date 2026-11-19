@@ -22,8 +22,8 @@ export function jstMidnight(day: string): number {
 }
 
 /** 一斉投稿の時刻を選ぶ範囲（日本時間の 9:00〜21:59。夜中・早朝に鳴らさない） */
-export const BIGBANG_FROM_MIN = 9 * 60;
-export const BIGBANG_SPAN_MIN = 13 * 60;
+const BIGBANG_FROM_MIN = 9 * 60;
+const BIGBANG_SPAN_MIN = 13 * 60;
 /** 一斉投稿の前後の幅（秒）。この間に書いた投稿が「一斉に」 */
 export const BIGBANG_WINDOW = 5 * 60;
 
@@ -68,7 +68,7 @@ export function upcomingBigBangs(now: number, n: number): BigBang[] {
 // ─── 深夜タイムライン（midnightTL）。時間は端末の時刻 ───────────────
 
 /** 深夜（0:00〜4:59）の終わりの時 */
-export const MORNING_HOUR = 5;
+const MORNING_HOUR = 5;
 
 export const isMidnight = (d: Date): boolean => d.getHours() < MORNING_HOUR;
 
@@ -105,12 +105,12 @@ export const PRESENCE_EVERY = 60;
 /** これだけ「いる」が来なければ消す（秒） */
 export const PRESENCE_TTL = 120;
 /** 届いた一時イベントの時刻が、これより離れていたら捨てる（古いものを送り直されたとき） */
-export const PRESENCE_SKEW = 5 * 60;
+const PRESENCE_SKEW = 5 * 60;
 /** 部屋の名前の長さ */
-export const ROOM_MAX = 24;
+const ROOM_MAX = 24;
 export const DEFAULT_ROOM = "ひろば"; // i18n-ignore（部屋の名前。リレーに送る値）
 /** 部屋に並べる人の上限 */
-export const ROOM_SEATS = 24;
+const ROOM_SEATS = 24;
 /** 同じ時間に押したら乾杯になる幅（秒） */
 export const KANPAI_WINDOW = 10;
 

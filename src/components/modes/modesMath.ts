@@ -88,7 +88,7 @@ export function hasMoreLines(text: string): boolean {
   return false;
 }
 
-export type Points = { likes: number; reposts: number; zapSats: number };
+type Points = { likes: number; reposts: number; zapSats: number };
 
 /** Zap の点（額が大きくても伸びすぎないように平方根。21 sats で 1 点、2,100 sats で 15 点） */
 export function zapPoints(sats: number): number {
@@ -133,7 +133,7 @@ export function numberOldestFirst(ids: readonly string[]): Map<string, number> {
   return out;
 }
 
-export type TerminalCommand =
+type TerminalCommand =
   | { cmd: "post"; text: string }
   | { cmd: "like"; n: number }
   | { cmd: "open"; n: number }

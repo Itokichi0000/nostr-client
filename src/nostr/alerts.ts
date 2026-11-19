@@ -516,7 +516,7 @@ let keywordSubs: NDKSubscription[] = [];
 let keywordKey = "";
 
 /** 本文に当たった言葉（大文字・小文字は区別しない）。なければ undefined */
-export function matchWord(content: string, words: string[]): string | undefined {
+function matchWord(content: string, words: string[]): string | undefined {
   const text = content.toLowerCase();
   return words.find((w) => text.includes(w.toLowerCase()));
 }
@@ -672,7 +672,7 @@ function restartKeywordLive(owner: string) {
   keywordLive = subscribeKeywordLive(owner, keywordWords, Math.floor(Date.now() / 1000) - 10 * 60);
 }
 
-export function stopKeywordAlerts() {
+function stopKeywordAlerts() {
   keywordLive?.stop();
   keywordLive = null;
   keywordWords = [];
@@ -756,7 +756,7 @@ function restartPostLive(owner: string) {
   postLive = subscribePosts(owner, postPeople, Math.floor(Date.now() / 1000) - 10 * 60);
 }
 
-export function stopPostAlerts() {
+function stopPostAlerts() {
   postLive?.stop();
   postLive = null;
   postPeople = [];

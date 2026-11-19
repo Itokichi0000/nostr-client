@@ -19,7 +19,7 @@ import { readZapReceipt } from "./zapReceipt";
 const norm = (pr: string) => pr.trim().toLowerCase().replace(/^lightning:/, "");
 
 /** 受領が、この請求書の支払いを知らせる本物か */
-export async function receiptPays(event: NDKEvent, invoice: ZapInvoice): Promise<boolean> {
+async function receiptPays(event: NDKEvent, invoice: ZapInvoice): Promise<boolean> {
   if (event.kind !== 9735) return false;
   const bolt11 = event.tagValue("bolt11");
   if (!bolt11 || norm(bolt11) !== norm(invoice.pr)) return false;

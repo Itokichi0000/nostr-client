@@ -77,10 +77,10 @@ type DmState = {
 };
 
 /** グループの会話。members は自分を除いた参加者（並べたもの）。名前は NIP-17 の subject タグ（いちばん新しいもの） */
-export type DmGroup = { members: string[]; subject?: string; subjectAt?: number; /** グループのアイコン（絵文字。いちばん新しいもの） */ icon?: string; iconAt?: number };
+type DmGroup = { members: string[]; subject?: string; subjectAt?: number; /** グループのアイコン（絵文字。いちばん新しいもの） */ icon?: string; iconAt?: number };
 
 /** DM を送る先のリレー。inbox は本人が公開した kind 10050、fallback はそれがない人への代わり（NIP-65 の読み込みリレーなど） */
-export type InboxInfo = { urls: string[]; source: "inbox" | "fallback" };
+type InboxInfo = { urls: string[]; source: "inbox" | "fallback" };
 
 export const useDmStore = create<DmState>()(() => ({
   owner: null,
@@ -152,7 +152,7 @@ export function renameGroup(key: string, subject: string) {
 export const MAX_GROUP = 20;
 
 /** 会話の相手（1 対 1 は相手、グループは参加者） */
-export function membersOf(key: string): string[] {
+function membersOf(key: string): string[] {
   if (!isGroupKey(key)) return [key];
   return useDmStore.getState().groups[key]?.members ?? [];
 }
@@ -1069,7 +1069,7 @@ export async function loadOlderDms(): Promise<void> {
  * 裏から戻ったとき：購読を作り直す（iPhone は裏にいる間に接続が切れ、NDK はつなぎ直しても購読を送り直さない）。
  * 読めなかった DM はそのまま（戻るたびに署名アプリへ頼み直さない）
  */
-export function resumeDms() {
+function resumeDms() {
   const owner = useDmStore.getState().owner;
   if (!owner) return;
   markResumed();
@@ -1179,7 +1179,7 @@ const INBOX_TTL_MS = 10 * 60_000;
 const inboxCache = new Map<string, { info: InboxInfo; at: number }>();
 
 /** 相手のリレー一覧を調べられなかった（リレーが返事をしない・つながっていない）。「一覧がない」とは別 */
-export class InboxLookupError extends Error {}
+class InboxLookupError extends Error {}
 
 function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise((resolve) => {

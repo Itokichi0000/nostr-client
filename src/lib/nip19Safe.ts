@@ -32,12 +32,3 @@ export function safeNaddr(kind: number, pubkey: string | undefined, identifier: 
   }
 }
 
-/** id から note（作れなければ null） */
-export function safeNote(id: string | undefined): string | null {
-  if (!isHex64(id)) return null;
-  try {
-    return nip19.noteEncode(id.toLowerCase());
-  } catch {
-    return null;
-  }
-}

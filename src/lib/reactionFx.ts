@@ -32,7 +32,7 @@ export function markZapped(id: string, sats: number) {
 }
 
 /** 払えてから、これより前のものは浮かべない（Zap の画面を閉じて戻るあいだに見えるように、少し長め） */
-export const ZAP_FX_MS = 2500;
+const ZAP_FX_MS = 2500;
 
 /** 払えたばかりの Zap か（「+21」を浮かべるかどうか） */
 export function recentZap(z: { at: number }): boolean {

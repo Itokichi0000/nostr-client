@@ -10,7 +10,7 @@ import { usePlayOpt } from "@/lib/play/opts";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
 
-export type WallpaperId = "dots" | "grid" | "sky" | "smoke" | "stripes";
+type WallpaperId = "dots" | "grid" | "sky" | "smoke" | "stripes";
 
 /** 模様の一覧（名前は出すところで t() を通す。英語の訳は src/i18n/en/playScene2.ts） */
 export const WALLPAPERS: { id: WallpaperId; label: string }[] = [
@@ -44,7 +44,7 @@ function Face() {
 }
 
 /** 模様そのもの（設定の見本でも使う） */
-export function WallpaperArt({ id }: { id: WallpaperId }) {
+function WallpaperArt({ id }: { id: WallpaperId }) {
   const { colors, light } = useTheme();
   const pid = useSvgId("wall");
   // 暗いテーマでは、少しだけ濃く（暗い地では同じ濃さでも見えにくい）

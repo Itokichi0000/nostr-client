@@ -55,11 +55,6 @@ export function declinePassword() {
   next()?.reject(new UnlockDeclinedError());
 }
 
-/** パスワードを聞いている最中か（Esc で戻る操作と重ならないように） */
-export function isUnlockOpen(): boolean {
-  return useUnlockRequest.getState().request !== null;
-}
-
 // ─── 本人の確かめを待っているあいだ ─────────────────────────
 // Face ID・Touch ID・パスワードの画面が出ているあいだは、署名を待つ上限（signers.ts の withSignerTimeout）を数えない。
 // 数えていると、パスワードを思い出しているうちに DM が全部「読めなかった」になり、投稿は「署名アプリから返事がありません」になっていた

@@ -22,22 +22,22 @@ export type DoodleBase =
 export type DoodleDoc = { v: 1; w: number; h: number; bg: string | null; base?: DoodleBase; strokes: Stroke[] };
 
 /** 形の版 */
-export const DOODLE_VERSION = 1;
+const DOODLE_VERSION = 1;
 /** 紙の辺の上限（読むとき） */
-export const MAX_SIDE = 2000;
+const MAX_SIDE = 2000;
 /** 線の数・1 本の点の数・全部の点の数の上限（読むとき） */
 export const MAX_STROKES = 600;
 export const MAX_POINTS = 4000;
-export const MAX_TOTAL_POINTS = 60_000;
+const MAX_TOTAL_POINTS = 60_000;
 /** 読む文字列の長さの上限（これより長いものは開かない） */
-export const MAX_DECODE_CHARS = 96_000;
+const MAX_DECODE_CHARS = 96_000;
 /**
  * 書き出す文字列の大きさの上限（バイト）。リモート署名（NIP-46）は中身を NIP-44 で包むので 65,535 バイトまで、
  * 64KB で断るリレーもある。イベントの外側（タグ・署名・JSON の飾り）のぶんを見て、中身は 40KB まで
  */
 export const DOODLE_MAX_BYTES = 40_000;
 /** 間引きの強さ（紙の上の長さ）。入らなければ順に強める */
-export const SIMPLIFY_STEPS = [1.2, 2.5, 4, 7] as const;
+const SIMPLIFY_STEPS = [1.2, 2.5, 4, 7] as const;
 
 const COLOR = /^#[0-9a-f]{6}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -233,7 +233,7 @@ const int = (v: unknown, lo: number, hi: number): number | null => (typeof v ===
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.length <= max ? v : null);
 
 /** 敷いたものの形を確かめる（他人が書いたもの。読めなければ null） */
-export function cleanBase(v: unknown): DoodleBase | null {
+function cleanBase(v: unknown): DoodleBase | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   if (o.t === "image") {
@@ -335,7 +335,7 @@ export const REPLAY_MIN_MS = 1500;
 export const REPLAY_MAX_MS = 6000;
 
 /** 線の長さ（紙の上） */
-export function strokeLength(pts: number[]): number {
+function strokeLength(pts: number[]): number {
   let len = 0;
   for (let i = 2; i + 1 < pts.length; i += 2) len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
   return len;

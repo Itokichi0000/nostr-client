@@ -128,7 +128,7 @@ const MAX_LISTED = 8;
  * 公開のイベントの送り先に、ほかの人が探しに来るもの（kind 0・3・10002・10050）は索引リレー（purplepag.es など）を足し、
  * リレー一覧（10002）・DM 用リレー（10050）はその一覧に書いたリレーにも置く（NIP-65・NIP-17。相手がそこへ読みに来る）
  */
-export function replaceableTargetUrls(event: NDKEvent): string[] {
+function replaceableTargetUrls(event: NDKEvent): string[] {
   const urls = new Set(publicTargetUrls(event));
   const add = (url: string | undefined) => {
     const u = url ? norm(url) : null;

@@ -36,7 +36,7 @@ export type Attachment = {
 };
 
 /** 1 つの投稿に付けられる数 */
-export const MAX_ATTACHMENTS = 8;
+const MAX_ATTACHMENTS = 8;
 
 let seq = 0;
 

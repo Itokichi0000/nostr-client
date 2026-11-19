@@ -11,7 +11,7 @@ import { gridToLayers, OUTLINE, type Layer } from "./pixelArt";
 import { EDGE, seeded, TILE, type Point, type Rect as Box, type World } from "./plazaModel";
 import { Flicker } from "./PlazaMotion";
 
-export type TimeOfDay = "morning" | "day" | "evening" | "night";
+type TimeOfDay = "morning" | "day" | "evening" | "night";
 
 export function timeOfDay(date: Date): TimeOfDay {
   const name = skyAt(date).name;

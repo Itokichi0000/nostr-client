@@ -33,7 +33,7 @@ import { DoodleSource } from "./doodleSource";
 import { t } from "@/i18n";
 
 /** 小さな画像の、画面の中の位置（全画面をそこから広げる） */
-export type FromRect = { x: number; y: number; width: number; height: number };
+type FromRect = { x: number; y: number; width: number; height: number };
 
 export type Img = { url: string; meta?: ImageMeta };
 
@@ -343,7 +343,7 @@ export function Gallery({ images }: { images: Img[] }) {
 /** 下・上へこれだけはらうと閉じる（速くはじけば短くてもよい） */
 export const DISMISS_AT = 120;
 /** 離したときに閉じるか */
-export function releasesDismiss(dy: number, vy: number): boolean {
+function releasesDismiss(dy: number, vy: number): boolean {
   return Math.abs(dy) >= DISMISS_AT || (Math.abs(dy) > 40 && Math.abs(vy) > 1 && Math.sign(vy) === Math.sign(dy));
 }
 /** ダブルタップで拡大する大きさ（iPhone） */

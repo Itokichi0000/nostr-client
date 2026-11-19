@@ -35,7 +35,7 @@ type Options = {
   onDelivery?: (d: Delivery) => void;
 };
 
-export type FastResult = {
+type FastResult = {
   /** 最初に受け取ったリレー */
   first: string;
   /** 全部のリレーの返事がそろったときの結果 */

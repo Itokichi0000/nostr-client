@@ -24,7 +24,7 @@ const storeKey = (owner: string) => `noroshi.privateTags.${owner}`;
 const memory = new Map<string, Map<string, Tags>>();
 
 /** 復号した文（JSON）をタグの並びとして読む。形の違うものは捨てる */
-export function parseTags(json: string): Tags {
+function parseTags(json: string): Tags {
   let raw: unknown;
   try {
     raw = JSON.parse(json);

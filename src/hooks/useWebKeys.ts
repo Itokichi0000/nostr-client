@@ -3,7 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { Platform } from "react-native";
 
-export type KeyHandler = (e: KeyboardEvent) => boolean | void;
+type KeyHandler = (e: KeyboardEvent) => boolean | void;
 
 function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null;

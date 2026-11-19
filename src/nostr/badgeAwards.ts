@@ -69,7 +69,7 @@ const recipientsOf = (award: NDKEvent) => [...new Set(award.tags.filter((t) => t
 // ─── そのバッジをもらった人 ───
 
 export type BadgeHolder = { pubkey: string; award: NDKEvent; at: number };
-export type BadgeAwards = { awards: NDKEvent[]; people: BadgeHolder[]; loading: boolean; /** 読む数の上限に届いた（もっといるかもしれない） */ capped: boolean };
+type BadgeAwards = { awards: NDKEvent[]; people: BadgeHolder[]; loading: boolean; /** 読む数の上限に届いた（もっといるかもしれない） */ capped: boolean };
 
 const awardsCache = new Map<string, Cached<{ awards: NDKEvent[]; capped: boolean }>>();
 const givenCache = new Map<string, Cached<NDKEvent[]>>();
@@ -251,8 +251,8 @@ export function useAwardedTo(me: string | null, nonce = 0): Map<string, Set<stri
 
 // ─── さがす：フォローしている人のバッジ ───
 
-export type DiscoveredBadge = { badge: Badge; /** そのバッジをもらった、フォローしている人（新しい順） */ people: string[]; at: number };
-export type Discovery = { made: Badge[]; received: DiscoveredBadge[] };
+type DiscoveredBadge = { badge: Badge; /** そのバッジをもらった、フォローしている人（新しい順） */ people: string[]; at: number };
+type Discovery = { made: Badge[]; received: DiscoveredBadge[] };
 
 /** フォローしている人に聞く数（多すぎると 1 つの問い合わせが大きくなる） */
 const MAX_AUTHORS = 300;

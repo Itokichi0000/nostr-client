@@ -23,7 +23,7 @@ export type Body = Point & {
   mode: "wander" | "group" | "held" | "gather";
 };
 
-export type Fx = { id: number; kind: "heart" | "zap" | "repost" | "reply" | "talk" | "hop" | "nod"; label?: string };
+type Fx = { id: number; kind: "heart" | "zap" | "repost" | "reply" | "talk" | "hop" | "nod"; label?: string };
 
 type PlazaState = {
   /** 広場に住んでいる人（並びは変えない） */

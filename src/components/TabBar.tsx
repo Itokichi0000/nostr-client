@@ -175,13 +175,13 @@ const TabFace = Platform.OS === "web" ? TabFaceWeb : TabFaceNative;
 const SelectPill = Platform.OS === "web" ? SelectPillWeb : SelectPillNative;
 
 /** 持ち上げたタブを、いまの指の位置（持ち上げたところからの横のずれ）で落とすと何番目になるか */
-export function dropIndex(from: number, dx: number, width: number, count: number): number {
+function dropIndex(from: number, dx: number, width: number, count: number): number {
   if (width <= 0) return from;
   return Math.max(0, Math.min(count - 1, from + Math.round(dx / width)));
 }
 
 /** from 番目を to 番目へ動かした並び */
-export function moveItem<T>(list: T[], from: number, to: number): T[] {
+function moveItem<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);

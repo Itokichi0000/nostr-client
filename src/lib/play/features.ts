@@ -10,15 +10,15 @@
 // このファイルは画面の部品・保存の部品を import しない（ユニットテストからそのまま読む。tests/unit/playFeatures.test.ts）
 
 /** 設定の中のまとまり（上から順に出す。機能のないまとまりは出さない） */
-export type PlayGroup = "fx" | "handy" | "draw" | "post" | "react" | "scene" | "mode" | "collect" | "live";
+type PlayGroup = "fx" | "handy" | "draw" | "post" | "react" | "scene" | "mode" | "collect" | "live";
 
 /** 種類。fx は「演出オフ」で止まる。mode は表示モード（components/modes） */
-export type PlayKind = "fx" | "feature" | "mode";
+type PlayKind = "fx" | "feature" | "mode";
 
-export type PlayPlatform = "ios" | "android" | "web";
+type PlayPlatform = "ios" | "android" | "web";
 
 /** 前からある設定（prefs.ts）に値がある機能。遊び機能の置き場には書かず、その設定を読み書きする */
-export type LegacyPref = "zapFireworks" | "blockMeteors";
+type LegacyPref = "zapFireworks" | "blockMeteors";
 
 export type PlayFeature = {
   id: string;
@@ -181,8 +181,6 @@ export type PlayState = {
   /** フィードごとに選んだ表示モード（フィードの id → モードの id） */
   modes: Record<string, string>;
 };
-
-export const EMPTY_PLAY_STATE: PlayState = { on: {}, fxOff: false, modes: {} };
 
 /** 表示モードを覚えておくフィードの数 */
 export const MAX_MODE_MEMORY = 60;

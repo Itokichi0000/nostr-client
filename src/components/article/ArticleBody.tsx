@@ -21,7 +21,7 @@ import { t } from "@/i18n";
 type Tags = string[][];
 
 /** nostr: の参照や URL を開く（記事の中のリンク用） */
-export function openRef(url: string) {
+function openRef(url: string) {
   const bare = url.replace(/^nostr:/i, "");
   if (/^(npub1|nprofile1|note1|nevent1|naddr1)/i.test(bare)) {
     try {

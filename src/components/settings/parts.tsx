@@ -19,7 +19,7 @@ import { CURVE, DURATION, Enter, MOTION, RowPress, SPRING, Squish, SwitchFace, V
 import { Txt, type Tone } from "../Txt";
 
 /** 行の左右の余白 */
-export const ROW_PAD = 16;
+const ROW_PAD = 16;
 /** 行の頭の色の四角の大きさ */
 const TILE = 30;
 /** 区切り線の太さ（iPhone・Android の hairline は細すぎて、淡い線の色では見えなかった） */
@@ -34,7 +34,7 @@ export function RowLine({ inset = ROW_PAD }: { inset?: number }) {
 }
 
 /** カードの上の小さな見出し */
-export function CardTitle({ children }: { children: string }) {
+function CardTitle({ children }: { children: string }) {
   return (
     <Txt tone="sub" accessibilityRole="header" className="px-[28px] pb-[7px] text-[13px] font-bold" maxFontSizeMultiplier={1.4}>
       {children}
@@ -301,7 +301,7 @@ export function SwitchRow({
   );
 }
 
-export type ChoiceOption<T> = { id: T; label: string; desc?: string };
+type ChoiceOption<T> = { id: T; label: string; desc?: string };
 
 /** 札が横に並びきるか（4 つまで・どれも 7 文字まで）。並びきらないものは折り返す札にする */
 const fitsSegment = (options: ChoiceOption<unknown>[]) => options.length <= 4 && options.every((o) => o.label.length <= 7);
@@ -395,7 +395,7 @@ function useSegmentPill(value: string) {
 }
 
 /** 横いっぱいの切り替え（iOS のセグメント）。押すと沈み、選んだものは炎の色で塗る（塗りは、選び直すとすべって移る） */
-export function Segmented<T extends string | number>({
+function Segmented<T extends string | number>({
   name,
   options,
   value,

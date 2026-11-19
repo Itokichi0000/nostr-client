@@ -31,7 +31,7 @@ export function remindItem(event: NDKEvent): SheetItem {
   };
 }
 
-export function openRemindMenu(event: NDKEvent) {
+function openRemindMenu(event: NDKEvent) {
   const now = Math.floor(Date.now() / 1000);
   const current = reminderFor(event.id);
   const tonight = at(21, 0);

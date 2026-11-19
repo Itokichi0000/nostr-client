@@ -13,7 +13,7 @@ import { Txt } from "../Txt";
 import { t } from "@/i18n";
 
 /** 字下げする深さ（それより深いものは線だけ足す） */
-export const MAX_INDENT = 3;
+const MAX_INDENT = 3;
 /** 線を引く深さの上限 */
 export const MAX_LINES = 6;
 const STEP = 10;

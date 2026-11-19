@@ -18,7 +18,7 @@ import { setStatus, useStatus } from "@/nostr/status";
 import { useSkin, useTheme } from "@/theme/ThemeProvider";
 
 /** 狼煙のプリセット（言葉は上げるときに t() で、選んだ人の言葉にする） */
-export const BEACON_PRESETS: { text: string; hours: number }[] = [
+const BEACON_PRESETS: { text: string; hours: number }[] = [
   { text: "🔥 今ひま", hours: 1 }, // i18n-ignore
   { text: "👋 いるよ", hours: 2 }, // i18n-ignore
   { text: "💬 話そう", hours: 1 }, // i18n-ignore

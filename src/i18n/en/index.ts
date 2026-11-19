@@ -24,7 +24,7 @@ import playReact4 from "./playReact4";
 import group9 from "./group9";
 import playLive8 from "./playLive8";
 
-export const EN_PARTS: Record<string, Dict> = {
+const EN_PARTS: Record<string, Dict> = {
   common,
   settings,
   lib,

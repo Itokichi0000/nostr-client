@@ -33,7 +33,7 @@ export function checkOtherCopy(raw: NDKEvent | NostrEvent, held: NDKEvent | unde
   });
 }
 
-export type GenuineGate = {
+type GenuineGate = {
   /** 1 つ目の写し（onEvent から） */
   event: (e: NDKEvent, relay?: NDKRelay) => void;
   /** 2 つ目からの写し（onEventDup から）。署名の違うものだけを確かめる */

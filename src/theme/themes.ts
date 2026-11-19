@@ -2,12 +2,12 @@
 // Noroshi のテーマ。トークン名は共通で、ライト（昼）とダーク（夜）で値だけ差し替える。
 // 色は className（bg-panel・text-fg など）でも、useTheme().colors でも使える
 
-export const TOKENS = ["page", "panel", "chip", "line", "fg", "sub", "accent", "soft", "hot", "deep"] as const;
+const TOKENS = ["page", "panel", "chip", "line", "fg", "sub", "accent", "soft", "hot", "deep"] as const;
 
 export type Token = (typeof TOKENS)[number];
 export type Palette = Record<Token, string>;
 
-export type ThemeId = "light" | "dark";
+type ThemeId = "light" | "dark";
 /** 設定の「見た目」：端末に合わせる・いつもライト・いつもダーク */
 export type ThemeMode = "system" | ThemeId;
 
@@ -106,9 +106,9 @@ export function themeWithAccent(base: Theme, accent: AccentPref): Theme {
  * 色のテーマ（アプリ全体の色。設定 → 投稿の見た目 の「色」）。
  * 昼と夜の両方があるテーマは、明るさの設定（端末に合わせる・ライト・ダーク）に従う。片方しかないテーマは、いつもその色
  */
-export type PaletteId = "noroshi" | "genesis" | "cold" | "lightning" | "mempool" | "paper" | "washi" | "sakura";
+type PaletteId = "noroshi" | "genesis" | "cold" | "lightning" | "mempool" | "paper" | "washi" | "sakura";
 
-export type PaletteDef = { id: PaletteId; label: string; hint: string; light?: Palette; dark?: Palette };
+type PaletteDef = { id: PaletteId; label: string; hint: string; light?: Palette; dark?: Palette };
 
 export const PALETTES: PaletteDef[] = [
   { id: "noroshi", label: "いつもの", hint: "Noroshi の色。昼と夜", light: THEMES.light.colors, dark: THEMES.dark.colors }, // i18n-ignore
@@ -158,29 +158,7 @@ export const PALETTES: PaletteDef[] = [
   },
 ];
 
-export const isPaletteId = (v: unknown): v is PaletteId => PALETTES.some((p) => p.id === v);
 export const isThemeMode = (v: unknown): v is ThemeMode => v === "system" || v === "light" || v === "dark";
-
-/** そのテーマにある明るさ（"both" なら明るさの設定に従う） */
-export function paletteModes(p: PaletteDef): "both" | "light" | "dark" {
-  return p.light && p.dark ? "both" : p.dark ? "dark" : "light";
-}
-
-/** 色のテーマ・明るさの設定・端末の明るさから、使うテーマ（アクセントの色をあてる前）。同じ組には同じものを返す */
-const paletteThemes = new Map<string, Theme>();
-export function paletteTheme(palette: PaletteId, mode: ThemeMode, scheme: string | null | undefined): Theme {
-  const p = PALETTES.find((x) => x.id === palette) ?? PALETTES[0];
-  const wantDark = mode === "system" ? scheme === "dark" : mode === "dark";
-  const dark = p.light && p.dark ? wantDark : !!p.dark;
-  if (p.id === "noroshi") return dark ? THEMES.dark : THEMES.light;
-  const key = `${p.id}:${dark ? "dark" : "light"}`;
-  let t = paletteThemes.get(key);
-  if (!t) {
-    t = { id: dark ? "dark" : "light", label: p.label, light: !dark, colors: (dark ? p.dark : p.light)! };
-    paletteThemes.set(key, t);
-  }
-  return t;
-}
 
 /** "#86b300" と 0.5 → "rgba(134,179,0,0.5)"（影・点線の縁などの薄い色） */
 export function withAlpha(hex: string, alpha: number): string {
@@ -203,7 +181,7 @@ export const THEME_MODES: { id: ThemeMode; label: string }[] = [
 ];
 
 /** "#f7931a" → "247 147 26"（tailwind の rgb(var(--x) / a) 用） */
-export function hexToTriplet(hex: string): string {
+function hexToTriplet(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 }

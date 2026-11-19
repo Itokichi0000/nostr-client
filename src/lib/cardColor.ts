@@ -5,7 +5,7 @@ import { PROFILE_FIELDS } from "@/nostr/customEvents";
 
 export const CARD_COLOR_KEY = PROFILE_FIELDS.cardColor;
 
-export const isCardColor = (v: unknown): v is AccentId => typeof v === "string" && ACCENTS.some((a) => a.id === v);
+const isCardColor = (v: unknown): v is AccentId => typeof v === "string" && ACCENTS.some((a) => a.id === v);
 
 /** プロフィールの中身から名刺の色を読む（なければ null） */
 export function cardColorOf(profile: unknown): AccentId | null {

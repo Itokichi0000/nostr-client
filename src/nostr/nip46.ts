@@ -56,16 +56,16 @@ const inner = (s: NDKNip46Signer) => s as unknown as Internals;
 type RpcInternals = { ndk: NDK; signer: NDKSigner; relaySet: unknown; pool?: { relays: Map<string, NDKRelay> }; encryptionType: "nip04" | "nip44" };
 const rpcInner = (r: NDKNostrRpc) => r as unknown as RpcInternals;
 
-export class Nip46Error extends Error {}
+class Nip46Error extends Error {}
 
 // ─── bunker:// を読む ───────────────────────────────────────
 
-export type BunkerInfo = { pubkey: string; relays: string[]; secret?: string };
+type BunkerInfo = { pubkey: string; relays: string[]; secret?: string };
 
 const DEV_HOST = DEV_RELAY_URL.match(/^wss?:\/\/([^/:?#]+)/i)?.[1]?.toLowerCase();
 
 /** NIP-46 のやり取りに使ってよいリレー（wss://。ws:// はこのパソコンと、開発リレーのパソコンだけ） */
-export function isNip46Relay(url: string): boolean {
+function isNip46Relay(url: string): boolean {
   if (typeof url !== "string" || url.length > 200) return false;
   if (/^wss:\/\/[^\s/?#]+[^\s]*$/i.test(url)) return true;
   const host = url.match(/^ws:\/\/(\[::1\]|[^\s/:?#]+)(:\d+)?\/?$/i)?.[1]?.toLowerCase();

@@ -90,7 +90,7 @@ export async function sendRsvp(event: NDKEvent, status: Rsvp): Promise<void> {
   await publishFast(r);
 }
 
-export type LiveInfo = { title: string; summary?: string; image?: string; status: "live" | "planned" | "ended"; streaming?: string; starts?: number; participants: string[]; viewers?: number };
+type LiveInfo = { title: string; summary?: string; image?: string; status: "live" | "planned" | "ended"; streaming?: string; starts?: number; participants: string[]; viewers?: number };
 
 export function parseLive(e: NDKEvent): LiveInfo | null {
   if (e.kind !== LIVE_KIND) return null;

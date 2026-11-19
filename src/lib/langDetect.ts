@@ -7,7 +7,7 @@
 
 export type PostLang = "ja" | "zh" | "ko" | "en" | "es" | "pt" | "de" | "fr" | "ru" | "other";
 
-export const POST_LANGS: PostLang[] = ["ja", "zh", "ko", "en", "es", "pt", "de", "fr", "ru"];
+const POST_LANGS: PostLang[] = ["ja", "zh", "ko", "en", "es", "pt", "de", "fr", "ru"];
 
 const MAX_CHARS = 2000;
 
@@ -30,7 +30,7 @@ function cleanText(text: string): string {
 }
 
 /** NIP-32 の言葉のラベル（ISO-639-1） */
-export function labeledLang(tags: string[][] | undefined): PostLang | null {
+function labeledLang(tags: string[][] | undefined): PostLang | null {
   if (!tags) return null;
   for (const t of tags) {
     if (t[0] === "l" && t[2] === "ISO-639-1" && typeof t[1] === "string") {
@@ -85,9 +85,3 @@ export function detectLang(text: string, tags?: string[][]): PostLang | null {
   return "other";
 }
 
-/** 画面の言葉（ja・en）と違う言葉で書かれているか（「翻訳する」を出すかどうか） */
-export function isForeign(text: string, uiLang: "ja" | "en", tags?: string[][]): boolean {
-  const lang = detectLang(text, tags);
-  if (!lang) return false;
-  return lang !== uiLang;
-}

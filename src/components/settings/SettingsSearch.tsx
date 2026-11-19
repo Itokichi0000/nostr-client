@@ -24,7 +24,7 @@ export type SettingsSectionInfo = {
  * まとまりの中の主な項目の名前（settings.tsx の SECTIONS の id ごと）。設定を足したら、ここにも名前を足す
  * （打ちそうな言いかえ・前の名前も入れる。画面に出す文と同じでなくてよい）
  */
-export const SETTING_KEYWORDS: Record<string, string[]> = {
+const SETTING_KEYWORDS: Record<string, string[]> = {
   look: ["テーマ", "ライト", "ダーク", "ダークモード", "端末に合わせる", "画面の明るさ", "色と投稿の見た目", "アクセントの色", "色", "投稿の見た目", "スタンプの見た目", "リポストの見た目", "Kemuri の輪", "列の幅", "元の幅に戻す", "文字の大きさ", "文字サイズ", "フォント", "色のテーマ", "デザイン", "投稿のデザイン", "Sats-OS", "Genesis", "Cold Storage", "Lightning", "Mempool", "Paper Wallet", "和紙", "桜", "ターミナル", "新聞", "号外", "ネオン", "RPG", "コミック", "明るさ", "明朝", "等幅", "言語", "表示する言葉", "日本語", "English", "Language", "翻訳", "翻訳する", "自動で訳す", "Translate"], // i18n-ignore
   display: ["表示", "ワンタップで付けるリアクション", "＋ の長押しで送るもの", "いつものリアクション", "ハートで付けるスタンプ", "リンクのプレビュー", "足あとを残す", "Kemuri を見たことを知らせる", "フォローの TL に返信も出す", "返信を隠す", "画像を押すまで読まない", "動画を押すまで読まない", "通信を減らす", "ギガ"], // i18n-ignore
   posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
@@ -51,7 +51,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
 };
 
 /** 英語の言いかえ（英語の画面で英語の言葉でも探せるように。日本語の画面でも当たる） */
-export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
+const SETTING_KEYWORDS_EN: Record<string, string[]> = {
   look: ["theme", "light", "dark", "dark mode", "match device", "brightness", "colors", "accent color", "post style", "design", "sticker style", "repost style", "Kemuri ring", "column width", "text size", "font size", "font", "language", "English", "Japanese", "translate", "translation", "auto-translate"],
   display: ["display", "timeline", "quick reaction", "long-press reaction", "link preview", "footprints", "story views", "replies in timeline", "hide replies", "load images on tap", "load videos on tap", "data saver", "reduce data"],
   posting: ["posting", "undo send", "wait 5 seconds", "edit", "edit mode", "delete and repost", "drafts", "sync drafts", "client tag", "app name", "via Noroshi"],
@@ -78,7 +78,7 @@ export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
 };
 
 /** 比べるための形：全角・半角をそろえ、小文字にし、カタカナはひらがなに、空白は除く */
-export function foldSearch(s: string): string {
+function foldSearch(s: string): string {
   return s
     .normalize("NFKC")
     .toLowerCase()
@@ -89,7 +89,7 @@ export function foldSearch(s: string): string {
 type Hit = { section: SettingsSectionInfo; matched: string[] };
 
 /** 打った言葉に当たるまとまり（名前・説明に当たったものを先に） */
-export function searchSettings(sections: SettingsSectionInfo[], query: string): Hit[] {
+function searchSettings(sections: SettingsSectionInfo[], query: string): Hit[] {
   const q = foldSearch(query);
   if (!q) return [];
   const strong: Hit[] = [];

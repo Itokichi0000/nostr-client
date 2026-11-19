@@ -13,7 +13,7 @@ export function attachDoodle(media: PickedMedia, doc: DoodleDoc) {
   byMedia.set(media, doc);
 }
 
-export const doodleOfMedia = (media: PickedMedia | undefined): DoodleDoc | undefined => (media ? byMedia.get(media) : undefined);
+const doodleOfMedia = (media: PickedMedia | undefined): DoodleDoc | undefined => (media ? byMedia.get(media) : undefined);
 
 /** 置き終わった絵のハッシュで、線のデータを引けるようにする（置く仕事の約束に挟む） */
 export function trackDoodleUpload(media: PickedMedia | undefined, flight: Promise<UploadedMedia>): Promise<UploadedMedia> {

@@ -18,7 +18,7 @@ export type DayStats = {
 };
 
 export type StatField = keyof DayStats;
-export const STAT_FIELDS: StatField[] = ["posts", "reactions", "replies", "zapsIn", "satsIn", "zapsOut", "satsOut"];
+const STAT_FIELDS: StatField[] = ["posts", "reactions", "replies", "zapsIn", "satsIn", "zapsOut", "satsOut"];
 
 /** 日にち（"2026-11-17"）→ その日の数 */
 export type Days = Record<string, DayStats>;

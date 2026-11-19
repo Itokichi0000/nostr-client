@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
 // 投稿・リアクションなどを送るときの、段階ごとにかかった時間の記録（重さの記録のいちばん下に出す。本文・公開鍵は入れない）。
 // 「投稿に時間がかかる」とき、署名・送り先を決める・最初のリレーに届く、のどこで待っているかを数で見るため
-export type PublishTime = {
+type PublishTime = {
   at: number;
   kind: number;
   /** 署名にかかった時間（署名アプリ・Face ID の確認を含む） */
@@ -73,7 +73,7 @@ export function publishTimeLine(p: PublishTime): string {
 }
 
 /** 投稿の画面で「のろしを上げる」を押してから、署名が終わる・画面を閉じはじめるまで（押しても閉じないときに、どこで待っているか） */
-export type ComposeTime = { at: number; signedMs: number; leaveMs: number };
+type ComposeTime = { at: number; signedMs: number; leaveMs: number };
 const composeTimes: ComposeTime[] = [];
 export function noteComposeTime(t: ComposeTime) {
   composeTimes.push(t);

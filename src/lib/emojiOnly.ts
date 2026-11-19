@@ -4,7 +4,7 @@ const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s
 const ONE_EMOJI = /\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?){0,6}|\p{Regional_Indicator}{2}/gu;
 
 /** 大きく出す絵文字の数の上限 */
-export const JUMBO_MAX = 3;
+const JUMBO_MAX = 3;
 
 /** 絵文字だけなら、その数（1〜3）。それ以外（文字がまざる・4 つ以上・空）は 0 */
 export function jumboEmojiCount(text: string): number {

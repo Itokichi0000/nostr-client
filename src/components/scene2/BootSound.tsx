@@ -11,7 +11,7 @@ import { playSound } from "@/lib/feedback";
 import { isPlayOn } from "@/lib/play/flags";
 import { getPlayOpt, usePlayOpt } from "@/lib/play/opts";
 
-export type BootSoundId = "bootChime" | "bootSmoke" | "bootBell";
+type BootSoundId = "bootChime" | "bootSmoke" | "bootBell";
 
 /** 音の一覧（名前は出すところで t() を通す） */
 export const BOOT_SOUNDS: { id: BootSoundId; label: string }[] = [

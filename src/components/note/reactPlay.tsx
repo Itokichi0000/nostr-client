@@ -10,7 +10,7 @@ import { ScrollView, View } from "react-native";
 
 import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
-import { getPlayOpt, usePlayOpt } from "@/lib/play/opts";
+import { usePlayOpt } from "@/lib/play/opts";
 import { cleanChimes, DEFAULT_CHIMES, RAPID_MAX, rapidTag } from "@/lib/play/reactMath";
 import { usePrefs } from "@/lib/prefs";
 import { markFailed } from "@/lib/reactionFx";
@@ -27,16 +27,11 @@ import { runAction } from "./noteMenu";
 import { glyphLabel, ReactionGlyph } from "./ReactionChips";
 
 /** 設定に覚えた合いの手の並び（なければはじめの並び） */
-export function useChimes(): string[] {
+function useChimes(): string[] {
   const saved = usePlayOpt<string[]>("chimeIn", "list", DEFAULT_CHIMES);
   const list = cleanChimes(saved);
   return list.length > 0 ? list : DEFAULT_CHIMES;
 }
-
-export const chimesNow = (): string[] => {
-  const list = cleanChimes(getPlayOpt<string[]>("chimeIn", "list", DEFAULT_CHIMES));
-  return list.length > 0 ? list : DEFAULT_CHIMES;
-};
 
 /** リアクションを選ぶところの上に出す、合いの手の並び。selected：もう付けている中身 */
 export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (text: string) => void }) {
@@ -102,7 +97,7 @@ export function rapidItem(event: NDKEvent): SheetItem {
 }
 
 /** 連打のシートを開く */
-export function openRapidPad(event: NDKEvent) {
+function openRapidPad(event: NDKEvent) {
   openSheet({ title: t("連打リアクション"), header: <RapidPad event={event} />, items: [] });
 }
 

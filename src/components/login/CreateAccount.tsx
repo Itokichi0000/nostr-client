@@ -21,7 +21,7 @@ const isWeb = Platform.OS === "web";
 /** 鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ。Mac 版はキーチェーンで守る） */
 const withPassword = isWeb && !isDesktop();
 /** Web 版で鍵を暗号化するパスワードの短さの下限 */
-export const MIN_PASSWORD = 8;
+const MIN_PASSWORD = 8;
 
 function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (

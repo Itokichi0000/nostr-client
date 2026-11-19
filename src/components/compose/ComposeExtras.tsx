@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 const URL_IN_TEXT = /https?:\/\/[^\s<>"'「」『』（）]{3,2000}/i;
 const TRAILING = /[.,!?;:)\]}。、！？）」』】]$/;
 
-export function firstUrl(text: string): string | null {
+function firstUrl(text: string): string | null {
   const m = URL_IN_TEXT.exec(text);
   if (!m) return null;
   let url = m[0];

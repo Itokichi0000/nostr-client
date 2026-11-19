@@ -13,7 +13,7 @@ import { NSITE_GATEWAY } from "@/nostr/nsite";
 import { openUrl } from "./openUrl";
 
 export type GuideStep = { icon: IconName; color: string; title: string; body: string };
-export type Guide = { title: string; lead: string; steps: GuideStep[]; faq: { q: string; a: string }[] };
+type Guide = { title: string; lead: string; steps: GuideStep[]; faq: { q: string; a: string }[] };
 export const GUIDE = guide as Guide;
 /** 英語の使い方（src/help/guide.en.json）。並びと絵は日本語のものと同じ */
 const GUIDE_EN = guideEn as Guide;
@@ -24,7 +24,7 @@ export function guideText(): Guide {
 }
 
 /** 解説サイトの公開鍵（hex）。npub が書かれていないか壊れていれば null */
-export function helpSitePubkey(): string | null {
+function helpSitePubkey(): string | null {
   try {
     const d = nip19.decode(site.npub);
     return d.type === "npub" ? d.data : null;

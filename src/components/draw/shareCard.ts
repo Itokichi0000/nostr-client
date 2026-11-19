@@ -9,7 +9,7 @@ const FOOTER_H = 50;
 /** 印の色（アイコンの「の」と同じピンク） */
 const MARK = "#ff3d8b";
 
-export type ShareCardInput = { name: string; text: string; date: string; tint: string };
+type ShareCardInput = { name: string; text: string; date: string; tint: string };
 
 /** 投稿のカードに、Noroshi の印を足したもの */
 export function layoutShareCard(input: ShareCardInput): { sheet: Sheet; items: CardItem[] } {

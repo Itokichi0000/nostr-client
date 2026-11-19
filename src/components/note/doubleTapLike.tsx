@@ -17,7 +17,7 @@ import { runAction } from "./noteMenu";
 import { glyphLabel, ReactionGlyph } from "./ReactionChips";
 
 /** 2 回目の押しを待つ長さ。これを過ぎたら 1 回の押し（写真を大きく開く） */
-export const DOUBLE_TAP_MS = 260;
+const DOUBLE_TAP_MS = 260;
 
 /** ダブルタップで送る：まだ付けていなければ付ける。付けていれば何もしない（取り消さない） */
 export function doubleTapLike(event: NDKEvent) {

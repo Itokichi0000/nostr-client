@@ -101,7 +101,7 @@ export function mergeAnchors(have: Anchor[], more: Anchor[], max = 240): Anchor[
 }
 
 /** この時間（秒）より離れた対応からの推しはかりは「約」とする */
-export const APPROX_BEYOND_SEC = 2 * 3600;
+const APPROX_BEYOND_SEC = 2 * 3600;
 
 /**
  * 時刻（秒）からブロック高を出す。対応表の 2 つのあいだなら、その時刻より前でいちばん新しいブロック。
@@ -140,8 +140,8 @@ export function hasAnchorNear(timeSec: number, anchors: Anchor[]): boolean {
 /** 価格の 24 時間の変わり方から決める「天気」（遊び機能「価格で天気が変わる」。絵にするだけで、売り買いの助言ではない） */
 export type PriceWeather = "clear" | "sunny" | "cloudy" | "rain" | "storm";
 /** 大きく動いた・少し動いたの境目（%） */
-export const WEATHER_BIG_PCT = 5;
-export const WEATHER_SMALL_PCT = 1;
+const WEATHER_BIG_PCT = 5;
+const WEATHER_SMALL_PCT = 1;
 
 /** 変わり方（%）→ 天気。大きく上げ：快晴、少し上げ：晴れ、横ばい：くもり、少し下げ：雨、大きく下げ：雷雨。変わり方がわからなければ null */
 export function priceWeather(pct: number | null | undefined): PriceWeather | null {

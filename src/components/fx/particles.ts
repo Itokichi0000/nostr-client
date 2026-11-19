@@ -39,7 +39,7 @@ export type Particle = {
   fadeOut: number;
 };
 
-export type FxSpec = {
+type FxSpec = {
   kind: FxKind;
   /** 層の大きさ */
   width: number;

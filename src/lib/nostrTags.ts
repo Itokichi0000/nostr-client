@@ -2,7 +2,7 @@
 // 画像の imeta（NIP-92）・カスタム絵文字（NIP-30）・DM のファイルメッセージ（NIP-17 の kind 15）
 
 /** 置き終わった画像・動画（lib/upload.ts の UploadedMedia と同じ形） */
-export type TagMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
+type TagMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
 
 /** NIP-92 の imeta タグ（画像の種類・ハッシュ・大きさ・説明） */
 export function imetaTag(m: TagMedia): string[] {
@@ -23,7 +23,7 @@ export function emojiTag(shortcode: string, url: string, set?: string): string[]
 export const emojiContent = (shortcode: string) => `:${shortcode}:`;
 
 /** 暗号化して置いたファイル（nostr/dm/types.ts の DmFile と同じ形） */
-export type TagFile = { mime: string; key: string; nonce: string; hash?: string; size?: number; dim?: string };
+type TagFile = { mime: string; key: string; nonce: string; hash?: string; size?: number; dim?: string };
 
 /**
  * NIP-17 のファイルメッセージ（kind 15）のタグ。中身（content）は暗号文の URL。

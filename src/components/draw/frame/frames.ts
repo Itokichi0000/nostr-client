@@ -13,8 +13,6 @@ export const PHOTO_FRAMES = [
 ] as const;
 export type FrameId = (typeof PHOTO_FRAMES)[number]["id"];
 
-export const isFrameId = (v: unknown): v is FrameId => PHOTO_FRAMES.some((f) => f.id === v);
-
 /** 枠の形 1 つ。evenodd：重なったところをくり抜く塗り方 */
 export type FrameShape = { d: string; fill?: string; stroke?: string; sw?: number; evenodd?: boolean };
 
@@ -25,7 +23,7 @@ export type FrameLayout = { sheet: Sheet; photo: Box; under: FrameShape[]; over:
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** 四角（角の丸みつき）の path */
-export function rectPath(x: number, y: number, w: number, h: number, r = 0): string {
+function rectPath(x: number, y: number, w: number, h: number, r = 0): string {
   const k = Math.max(0, Math.min(r, w / 2, h / 2));
   if (k === 0) return `M${r1(x)} ${r1(y)}h${r1(w)}v${r1(h)}h${r1(-w)}z`;
   return `M${r1(x + k)} ${r1(y)}h${r1(w - 2 * k)}a${k} ${k} 0 0 1 ${k} ${k}v${r1(h - 2 * k)}a${k} ${k} 0 0 1 ${-k} ${k}h${r1(2 * k - w)}a${k} ${k} 0 0 1 ${-k} ${-k}v${r1(2 * k - h)}a${k} ${k} 0 0 1 ${k} ${-k}z`;
@@ -41,7 +39,7 @@ function seeded(seed: number): () => number {
 }
 
 /** 四角のまわりを、少しゆらしながら 1 周する線（手で引いたように）。wobble：ゆらぎの大きさ */
-export function wobblyRect(box: Box, wobble: number, seed: number): string {
+function wobblyRect(box: Box, wobble: number, seed: number): string {
   const rand = seeded(seed);
   const step = 70;
   const pts: [number, number][] = [];

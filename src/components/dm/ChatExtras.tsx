@@ -269,7 +269,7 @@ const MARKS: { open: string; close: string; kind: Piece["kind"] }[] = [
 ];
 
 /** **太字**・`コード`・||ネタバレ|| を切り分ける（入れ子は読まない。正規表現を使わず前から順に探す） */
-export function splitFormat(text: string): Piece[] {
+function splitFormat(text: string): Piece[] {
   if (!text.includes("*") && !text.includes("`") && !text.includes("||")) return [{ kind: "plain", text }];
   const out: Piece[] = [];
   let i = 0;

@@ -12,7 +12,7 @@ import { useCallback } from "react";
 import { AppState } from "react-native";
 import { create } from "zustand";
 
-import { cleanPrice, hasAnchorNear, heightAtTime, mergeAnchors, parseBlockAtTime, parseBlocks, parseHistoricalPrice, parsePrices, type Anchor, type Price } from "./chainMath";
+import { cleanPrice, mergeAnchors, parseBlocks, parseHistoricalPrice, parsePrices, type Anchor, type Price } from "./chainMath";
 import { kv } from "./kv";
 import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "./safeFetch";
 
@@ -26,7 +26,7 @@ const TIMEOUT_MS = 8000;
 const PRICE_FRESH_SEC = 6 * 3600;
 
 /** 何を見張るか。tip：ブロック高、blocks：ブロックの時刻（時刻とブロック高の対応）、price：価格と 24 時間前の価格 */
-export type ChainWant = "tip" | "blocks" | "price";
+type ChainWant = "tip" | "blocks" | "price";
 
 type ChainState = {
   /** いちばん新しいブロックの高さ（まだ読めていなければ null） */
@@ -188,46 +188,3 @@ export function useChainWatch(want: ChainWant, enabled: boolean) {
   );
 }
 
-/** 時刻（秒）のブロック高。対応表から出す（表が空なら null）。approx：推しはかり */
-export function blockHeightAt(timeSec: number): { height: number; approx: boolean } | null {
-  return heightAtTime(timeSec, useChain.getState().anchors);
-}
-
-const anchorQueue: number[] = [];
-const anchorTried = new Map<number, number>();
-let anchorBusy = false;
-/** 対応を取りに行く時刻は 2 時間ごとに丸める（近い時刻の投稿で、同じ問い合わせをくり返さない） */
-const ANCHOR_BUCKET_SEC = 2 * 3600;
-const MAX_ANCHOR_QUEUE = 8;
-
-/**
- * その時刻の近くの対応（ブロック高）を取りに行く（昔の投稿のブロック高を出すとき）。もう近くの対応があれば何もしない。
- * 1 つずつ順に取り、取れなかった時刻は 10 分は取り直さない。呼ぶのは、使う機能がオンのときだけ
- */
-export function ensureAnchorNear(timeSec: number) {
-  if (!Number.isFinite(timeSec) || timeSec > Date.now() / 1000) return;
-  if (hasAnchorNear(timeSec, useChain.getState().anchors)) return;
-  const bucket = Math.floor(timeSec / ANCHOR_BUCKET_SEC) * ANCHOR_BUCKET_SEC + ANCHOR_BUCKET_SEC / 2;
-  const tried = anchorTried.get(bucket);
-  if ((tried && Date.now() - tried < 10 * 60_000) || anchorQueue.includes(bucket) || anchorQueue.length >= MAX_ANCHOR_QUEUE) return;
-  anchorQueue.push(bucket);
-  void drainAnchors();
-}
-
-async function drainAnchors() {
-  if (anchorBusy) return;
-  anchorBusy = true;
-  try {
-    for (let bucket = anchorQueue.shift(); bucket !== undefined; bucket = anchorQueue.shift()) {
-      anchorTried.set(bucket, Date.now());
-      if (anchorTried.size > 200) anchorTried.delete(anchorTried.keys().next().value as number);
-      const anchor = parseBlockAtTime(await getJson(`/v1/mining/blocks/timestamp/${bucket}`, 4096));
-      if (anchor) {
-        useChain.setState((s) => ({ anchors: mergeAnchors(s.anchors, [anchor]) }));
-        saveSoon();
-      }
-    }
-  } finally {
-    anchorBusy = false;
-  }
-}

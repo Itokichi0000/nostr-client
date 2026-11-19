@@ -17,7 +17,7 @@ import { feedback, playSound, type Sound } from "@/lib/feedback";
 import { isFxOff } from "@/lib/play/flags";
 import type { FxKind, FxStrength } from "./particles";
 
-export type FxRequest = {
+type FxRequest = {
   kind: FxKind;
   /** 同じ id は 1 回だけ出す（省くと毎回出す） */
   id?: string;
@@ -35,7 +35,7 @@ export type FxRequest = {
 export type FxRun = { runId: string; seed: number; kind: FxKind; at?: { x: number; y: number }; strength?: FxStrength; emoji?: string[] };
 
 /** 同時に動かす演出の数 */
-export const MAX_RUNS = 2;
+const MAX_RUNS = 2;
 /** 順番待ちの数 */
 export const MAX_QUEUE = 4;
 const MAX_REMEMBERED = 300;

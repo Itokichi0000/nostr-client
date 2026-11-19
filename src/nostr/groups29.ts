@@ -20,24 +20,24 @@ import { imetaTag, type UploadedMedia } from "@/lib/upload";
 import { t } from "@/i18n";
 import { CUSTOM_TAGS } from "./customEvents";
 
-export const GROUP_META = 39000;
-export const GROUP_ADMINS = 39001;
-export const GROUP_MEMBERS = 39002;
+const GROUP_META = 39000;
+const GROUP_ADMINS = 39001;
+const GROUP_MEMBERS = 39002;
 export const GROUP_CHAT = 9;
-export const GROUP_REACTION = 7;
+const GROUP_REACTION = 7;
 export const GROUP_JOIN = 9021;
 export const GROUP_LEAVE = 9022;
-export const GROUP_CREATE = 9007;
-export const GROUP_EDIT = 9002;
-export const GROUP_LIST = 10009;
+const GROUP_CREATE = 9007;
+const GROUP_EDIT = 9002;
+const GROUP_LIST = 10009;
 /** 管理（NIP-29 の moderation events）：人を入れる・役を付ける／外す／発言を消す／ピン留めの一覧 */
-export const GROUP_PUT_USER = 9000;
-export const GROUP_REMOVE_USER = 9001;
-export const GROUP_DELETE_EVENT = 9005;
-export const GROUP_PIN_LIST = 9010;
+const GROUP_PUT_USER = 9000;
+const GROUP_REMOVE_USER = 9001;
+const GROUP_DELETE_EVENT = 9005;
+const GROUP_PIN_LIST = 9010;
 /** 部屋の役の一覧・ピン留めした発言（どちらもリレーが署名する） */
-export const GROUP_ROLES = 39003;
-export const GROUP_PINS = 39005;
+const GROUP_ROLES = 39003;
+const GROUP_PINS = 39005;
 
 /** よく使われているグループのリレー */
 export const GROUP_RELAYS = ["wss://groups.0xchat.com", "wss://relay.groups.nip29.com", "wss://groups.fiatjaf.com"];
@@ -75,7 +75,7 @@ function isLocal(url: string) {
   return /^wss?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
 }
 
-export function relayPubkey(url: string): Promise<string | null> {
+function relayPubkey(url: string): Promise<string | null> {
   const u = norm(url);
   // 同じパソコンのリレー（開発・確認）には聞かない（ページの CSP が http を許していない）
   if (isLocal(u)) return Promise.resolve(null);
@@ -137,7 +137,7 @@ function parseMeta(relay: string, e: NDKEvent): Group | null {
 }
 
 /** リレーを、使っているあいだつないでおき、認証も許す */
-export function useGroupRelay(relay: string | null) {
+function useGroupRelay(relay: string | null) {
   useEffect(() => {
     if (!relay) return;
     holdRelay(relay, "nip29");
@@ -199,7 +199,7 @@ export function useGroupDirectory(relay: string | null): { groups: Group[]; load
   return { groups: useMemo(() => [...cur.groups].sort((a, b) => (b.members ?? 0) - (a.members ?? 0)), [cur.groups]), loading: cur.loading };
 }
 
-export type GroupState = {
+type GroupState = {
   group: Group | null;
   members: string[];
   admins: string[];
@@ -314,7 +314,7 @@ function previousTags(recent: NDKEvent[]): string[][] {
   return ids.length ? [["previous", ...ids]] : [];
 }
 
-export type GroupMessageOptions = {
+type GroupMessageOptions = {
   replyTo?: NDKEvent | null;
   attachments?: UploadedMedia[];
   /** 動画の何秒に対するコメントか。noroshi固有タグ。 */

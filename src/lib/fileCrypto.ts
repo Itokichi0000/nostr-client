@@ -5,13 +5,13 @@ import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/ciphers/utils.js";
 import { t } from "@/i18n";
 
-export type EncryptedFile = { data: Uint8Array; key: string; nonce: string };
+type EncryptedFile = { data: Uint8Array; key: string; nonce: string };
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 16;
 
 /** 鍵（AES-128/192/256）とナンス（8〜32 バイト）の形を確かめて読む。形がおかしければ null */
-export function readKeyNonce(keyHex: string, nonceHex: string): { key: Uint8Array; nonce: Uint8Array } | null {
+function readKeyNonce(keyHex: string, nonceHex: string): { key: Uint8Array; nonce: Uint8Array } | null {
   if (!/^[0-9a-f]+$/i.test(keyHex) || !/^[0-9a-f]+$/i.test(nonceHex)) return null;
   if (![32, 48, 64].includes(keyHex.length) || nonceHex.length < 16 || nonceHex.length > 64 || nonceHex.length % 2 !== 0) return null;
   return { key: hexToBytes(keyHex.toLowerCase()), nonce: hexToBytes(nonceHex.toLowerCase()) };

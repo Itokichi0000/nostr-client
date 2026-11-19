@@ -9,7 +9,7 @@ import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
 
 /** いまのワンタップのリアクションを、画面に出す形で（♥・+ は ❤️） */
-export function quickShownLabel(label: string): string {
+function quickShownLabel(label: string): string {
   return label === "+" || label === "♥" ? "❤️" : label;
 }
 

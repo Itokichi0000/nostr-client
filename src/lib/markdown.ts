@@ -4,7 +4,7 @@
 // 他人が書いた本文に当てるので、正規表現の量指定子には必ず上限を付ける（10-32 章。細工した記事で画面を止めない）
 import { t } from "@/i18n";
 
-export type MdListItem = {
+type MdListItem = {
   text: string;
   /** 入れ子の深さ（0 から。3 まで） */
   level: number;
@@ -24,7 +24,7 @@ export type MdBlock =
   | { type: "image"; url: string; alt: string }
   | { type: "hr" };
 
-export type MdInline =
+type MdInline =
   | { type: "text"; text: string }
   | { type: "link"; text: string; url: string }
   | { type: "bold"; text: string }
@@ -226,7 +226,7 @@ export function parseInline(text: string): MdInline[] {
 }
 
 /** 文中の Markdown の印を取った、画面に出る文（ハイライトの文と比べるため） */
-export function plainInline(text: string): string {
+function plainInline(text: string): string {
   return parseInline(text)
     .map((p) => p.text)
     .join("");

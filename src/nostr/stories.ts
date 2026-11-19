@@ -35,8 +35,8 @@ import { CUSTOM_D, CUSTOM_KINDS, CUSTOM_TAGS } from "./customEvents";
 
 export const STORY_KIND = 20;
 export const STORY_TAG = CUSTOM_TAGS.story;
-export const STORY_SEC = 24 * 3600;
-export const CLOSE_FRIENDS_KIND = 30000;
+const STORY_SEC = 24 * 3600;
+const CLOSE_FRIENDS_KIND = 30000;
 export const CLOSE_FRIENDS_D = CUSTOM_D.closeFriends;
 /** 親しい友達の上限（1 人ずつ封をするので、署名アプリに頼む数が増えすぎないように） */
 export const MAX_CLOSE_FRIENDS = 30;
@@ -119,7 +119,7 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 /** イベント（または rumor）のタグから、けむりを読む。けむりでないものは null */
-export function parseStory(e: { id?: string; pubkey: string; created_at?: number; content: string; tags: string[][]; kind?: number }, close = false): Story | null {
+function parseStory(e: { id?: string; pubkey: string; created_at?: number; content: string; tags: string[][]; kind?: number }, close = false): Story | null {
   if (e.kind !== STORY_KIND || !e.id) return null;
   if (!e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return null;
   const createdAt = e.created_at ?? 0;
@@ -184,7 +184,7 @@ function isReplyToOthers(e: NDKEvent): boolean {
  * フォローの人のふつうの写真つき投稿を、写真 1 枚ずつのけむりにする（写真がなければ空）。
  * 返信・閲覧注意（content-warning）・先の時刻のものは並べない
  */
-export function storiesFromPost(e: NDKEvent): Story[] {
+function storiesFromPost(e: NDKEvent): Story[] {
   if (!e.id || !maybePhotoPost(e) || isReplyToOthers(e) || contentWarning(e.tags) !== null) return [];
   const createdAt = e.created_at ?? 0;
   if (createdAt > nowSec() + FUTURE_GRACE) return [];

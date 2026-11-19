@@ -10,20 +10,20 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 
 /** 返信になる距離 */
-export const REPLY_AT = 64;
+const REPLY_AT = 64;
 /** それより先は重くなって、ここまでしか動かない */
 const MAX_PULL = 96;
 const native = Platform.OS !== "web";
 
 /** はらった距離（左が負）を、吹き出しを動かす量にする。境目より先はゴムのように重くする */
-export function pullOffset(dx: number): number {
+function pullOffset(dx: number): number {
   const d = Math.min(0, dx);
   if (d >= -REPLY_AT) return d;
   return Math.max(-MAX_PULL, -REPLY_AT - (-d - REPLY_AT) * 0.35);
 }
 
 /** 離したときに返信にするか（境目を越えた、または左へ速くはじいた） */
-export function releasesReply(dx: number, vx: number): boolean {
+function releasesReply(dx: number, vx: number): boolean {
   return dx <= -REPLY_AT || (dx < -28 && vx < -0.6);
 }
 

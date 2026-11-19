@@ -14,24 +14,24 @@ import { SPRING } from "./motionTokens";
 import { Txt } from "./Txt";
 
 /** 操作になる距離 */
-export const ACT_AT = 72;
+const ACT_AT = 72;
 /** それより先は重くなって、ここまでしか動かない */
 const MAX_PULL = 120;
 /** 画面の端からこの幅で始めたものは引き取らない */
 const EDGE = 24;
 const native = Platform.OS !== "web";
 
-export type SwipeAction = { icon: IconName; label: string; color: string; onAction: () => void };
+type SwipeAction = { icon: IconName; label: string; color: string; onAction: () => void };
 
 /** はらった距離を、行を動かす量にする。境目より先はゴムのように重くする */
-export function swipeOffset(dx: number): number {
+function swipeOffset(dx: number): number {
   const d = Math.abs(dx);
   const moved = d <= ACT_AT ? d : Math.min(MAX_PULL, ACT_AT + (d - ACT_AT) * 0.35);
   return Math.sign(dx) * moved;
 }
 
 /** 離したときに操作にするか（境目を越えた、または同じ向きに速くはじいた） */
-export function releasesAction(dx: number, vx: number): boolean {
+function releasesAction(dx: number, vx: number): boolean {
   return Math.abs(dx) >= ACT_AT || (Math.abs(dx) > 32 && Math.abs(vx) > 0.6 && Math.sign(vx) === Math.sign(dx));
 }
 

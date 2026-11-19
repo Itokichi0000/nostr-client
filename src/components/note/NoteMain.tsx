@@ -22,7 +22,7 @@ import { t } from "@/i18n";
 type ContentProps = Omit<ComponentProps<typeof NoteContent>, "event">;
 
 /** 件名（NIP-14）。短い投稿（kind 1）だけ */
-export function subjectOf(tags: string[][]): string {
+function subjectOf(tags: string[][]): string {
   const v = tags.find((t) => t[0] === "subject" && t[1])?.[1];
   return v ? cleanName(v).trim().slice(0, 120) : "";
 }
@@ -36,7 +36,7 @@ const PROXY_LABEL: Record<string, string> = {
 };
 
 /** 元の投稿の URL（http(s) のもの。Bluesky の at:// は bsky.app の URL にする） */
-export function proxyOf(tags: string[][]): { label: string; url?: string } | null {
+function proxyOf(tags: string[][]): { label: string; url?: string } | null {
   const t = tags.find((x) => x[0] === "proxy" && x[1]);
   if (!t) return null;
   const id = t[1].slice(0, 1000);
@@ -47,7 +47,7 @@ export function proxyOf(tags: string[][]): { label: string; url?: string } | nul
 }
 
 /** 投稿に使ったアプリ（NIP-89 の client。他人が書いた名前なので、見えない文字を取って短くする） */
-export function clientOf(tags: string[][]): string {
+function clientOf(tags: string[][]): string {
   const v = tags.find((t) => t[0] === "client" && t[1])?.[1];
   return v ? cleanName(v).trim().slice(0, 40) : "";
 }

@@ -17,10 +17,10 @@ import { getPlayOpt } from "./opts";
 import { DAILY_HOUR, nextDailyAt } from "./reactMath";
 
 const NOTICE_KEY = "noroshi-daily-fire";
-export const DAILY_FIRE_PATH = "/daily-fire";
+const DAILY_FIRE_PATH = "/daily-fire";
 
 /** 知らせを使える端末か（iPhone・Android だけ） */
-export const dailyNoticeSupported = (): boolean => Platform.OS === "ios" || Platform.OS === "android";
+const dailyNoticeSupported = (): boolean => Platform.OS === "ios" || Platform.OS === "android";
 
 /** いまの設定に合わせて、次の知らせを頼む・取り消す。ask：許可を聞いてよいか（本人が設定を変えたときだけ true）。頼めたら true */
 export async function syncDailyFireNotice(ask = false): Promise<boolean> {

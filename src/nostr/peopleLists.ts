@@ -19,7 +19,7 @@ import { t } from "@/i18n";
 import { CUSTOM_D } from "./customEvents";
 
 /** 1 つのリストに入れられる人の数 */
-export const MAX_LIST_MEMBERS = 1000;
+const MAX_LIST_MEMBERS = 1000;
 /** リストの名前の長さ */
 export const MAX_LIST_TITLE = 60;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -39,12 +39,12 @@ type State = {
 export const usePeopleListsStore = create<State>()(() => ({ owner: null, ready: false, events: {}, deleted: {} }));
 
 /** リストの名前（title・name・d の順） */
-export function listTitle(e: NDKEvent): string {
+function listTitle(e: NDKEvent): string {
   return cleanName(e.tagValue("title") || e.tagValue("name") || e.tagValue("d") || "").slice(0, MAX_LIST_TITLE) || t("リスト");
 }
 
 /** リストの人（公開の p タグ。重ねない） */
-export function listMembers(e: NDKEvent): string[] {
+function listMembers(e: NDKEvent): string[] {
   return [...new Set(e.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]))].slice(0, MAX_LIST_MEMBERS);
 }
 

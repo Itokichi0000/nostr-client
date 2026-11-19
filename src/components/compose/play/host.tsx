@@ -10,9 +10,9 @@ import { usePlayCheck } from "@/lib/play/flags";
 import "./index";
 import { composePlays, type ComposeDraft, type ComposePlay, type ComposePlayCtx } from "./registry";
 
-export type ComposePlayChip = { id: string; icon: IconName; label: string; text: string; active: boolean; onPress: () => void };
+type ComposePlayChip = { id: string; icon: IconName; label: string; text: string; active: boolean; onPress: () => void };
 
-export type ComposePlayHost = {
+type ComposePlayHost = {
   /** 投稿の設定の並びに足す札 */
   chips: ComposePlayChip[];
   /** オンの札の部品（入力欄の下に出す） */

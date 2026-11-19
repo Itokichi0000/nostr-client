@@ -25,7 +25,7 @@ import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
 /** 並べる吹き出しの数 */
-export const MAX_BUBBLES = 5;
+const MAX_BUBBLES = 5;
 /** ひとことの長さ（これより長いものは切る） */
 const MAX_COMMENT = 140;
 

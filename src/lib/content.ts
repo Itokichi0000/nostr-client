@@ -102,7 +102,7 @@ export function imageMetaFromTags(tags: Tags): Map<string, ImageMeta> {
 }
 
 /** NIP-30 のカスタム絵文字（:shortcode: → 画像の URL） */
-export function emojiFromTags(tags: Tags): Map<string, string> {
+function emojiFromTags(tags: Tags): Map<string, string> {
   const out = new Map<string, string>();
   // 画像は https だけ（http を通すと、iPhone では見ただけで家の中の機械・この端末へ GET を送らせられる。lib/mediaUrl.ts）
   for (const t of tags) if (t[0] === "emoji" && t[1] && isMediaUrl(t[2])) out.set(t[1], t[2]);

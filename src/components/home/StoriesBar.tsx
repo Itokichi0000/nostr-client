@@ -44,7 +44,7 @@ export const STORIES_ROW_HEIGHT = 16 + RING + 6 + 16 + 10;
 /** 親しい友達だけのけむりの輪 */
 const CLOSE_GREEN = "#1fbf5f";
 
-export type RingKind = "unseen" | "close" | "seen" | "none";
+type RingKind = "unseen" | "close" | "seen" | "none";
 
 export const ringKind = (r: StoryRing | undefined): RingKind => (!r ? "none" : !r.unseen ? "seen" : r.close ? "close" : "unseen");
 

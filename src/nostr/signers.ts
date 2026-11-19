@@ -45,7 +45,7 @@ registerSigner("nip46", restoreNip46 as unknown as NDKSignerStatic<NDKSigner>);
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違う */
-export class ExtensionAccountError extends Error {
+class ExtensionAccountError extends Error {
   constructor() {
     super(t("ブラウザ拡張で選んでいるアカウントが、ログインしたアカウントと違います。拡張のアカウントを戻すか、ログインし直してください"));
   }

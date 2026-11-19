@@ -17,7 +17,7 @@ import { verified } from "./sigQueue";
 import { t } from "@/i18n";
 
 /** ライブ配信のチャット（NIP-53） */
-export const LIVE_CHAT_KIND = 1311;
+const LIVE_CHAT_KIND = 1311;
 /** 画面に持っておくチャットの数（古いものから捨てる） */
 const KEEP = 300;
 /** チャットの長さの上限 */

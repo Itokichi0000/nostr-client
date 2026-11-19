@@ -18,7 +18,7 @@ export function inGuardHours(from: number, to: number, hour: number): boolean {
   return a < b ? hour >= a && hour < b : hour >= a || hour < b;
 }
 
-export type Quiz = { a: number; b: number; answer: number; choices: number[] };
+type Quiz = { a: number; b: number; answer: number; choices: number[] };
 
 /** 2 けたの足し算の問題と、4 つの選択肢（正しい答えが 1 つ）。rand：0 以上 1 未満の乱数 */
 export function makeQuiz(rand: () => number = Math.random): Quiz {

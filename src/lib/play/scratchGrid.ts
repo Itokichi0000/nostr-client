@@ -1,7 +1,7 @@
 // スクラッチ投稿の銀の面：面をマス目に分け、こすったところのマスをはがす計算。画面の部品を持たない（tests/unit/scratchGrid.test.ts）。
 // マスは最大 COLS_MAX × ROWS_MAX（一覧の行の中に置くので、部品の数を抑える）
 
-export type ScratchGrid = { cols: number; rows: number; cellW: number; cellH: number };
+type ScratchGrid = { cols: number; rows: number; cellW: number; cellH: number };
 export type Point = { x: number; y: number };
 
 /** マスのだいたいの大きさ */
@@ -11,7 +11,7 @@ export const COLS_MAX = 12;
 const ROWS_MIN = 2;
 export const ROWS_MAX = 9;
 /** 指の太さ（こすった線から、この半径のマスをはがす） */
-export const RUB_RADIUS = 13;
+const RUB_RADIUS = 13;
 /** こすった線を、この間隔で見る */
 const STEP = 8;
 /** 1 回の動きで見る点の数の上限（指が大きく飛んだときに、長いループにしない） */

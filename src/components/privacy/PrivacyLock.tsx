@@ -17,7 +17,7 @@ import { useAccount } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 
 /** DM の画面か（DM の一覧・会話・DM で送る・スター・グループの作成など） */
-export const isDmPath = (path: string) => /^\/dm(\/|-|$)/.test(path);
+const isDmPath = (path: string) => /^\/dm(\/|-|$)/.test(path);
 
 const NAME = Platform.OS === "web" ? "Touch ID" : Platform.OS === "android" ? "指紋・顔の認証" : "Face ID"; // i18n-ignore（出すときに t() を通す）
 

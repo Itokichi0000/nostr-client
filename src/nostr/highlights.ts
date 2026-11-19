@@ -18,7 +18,7 @@ import { t } from "@/i18n";
 export const HIGHLIGHT_KIND = 9802 as NDKKind;
 
 /** ハイライトした文・まわりの段落・ひとことの長さの上限 */
-export const MAX_HIGHLIGHT = 2000;
+const MAX_HIGHLIGHT = 2000;
 const MAX_CONTEXT = 4000;
 export const MAX_COMMENT = 1000;
 
@@ -27,7 +27,7 @@ export type HighlightSource =
   | { type: "note"; id: string }
   | { type: "url"; url: string };
 
-export type HighlightInfo = {
+type HighlightInfo = {
   text: string;
   comment?: string;
   context?: string;

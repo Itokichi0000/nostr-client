@@ -160,7 +160,7 @@ export function mentionQuery(body: string): string | null {
 
 export type PollTally = { counts: number[]; voters: number; mine: number[]; by: string[][] };
 
-export type ChatState = {
+type ChatState = {
   /** 吹き出しに出さないもの（裏の知らせ・送信を取り消されたもの） */
   hidden: Set<string>;
   /** 書き直した文（元のメッセージの id → 新しい文） */

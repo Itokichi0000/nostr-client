@@ -7,7 +7,7 @@
 // 公開のリレーかどうかの判断（relayUrl.ts）が iPhone でだけ全部「家の中」になり、ほかの人のリレー・DM 用リレーに
 // つながっていなかった（2026-10-29 に見つけた）。だから src では new URL を使わず、ここで読む（npm run check:native が確かめる）
 
-export type UrlParts = {
+type UrlParts = {
   /** 小文字。「https:」「wss:」のようにコロンまで */
   protocol: string;
   username: string;

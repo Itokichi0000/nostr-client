@@ -313,7 +313,7 @@ const ymd = (sec: number) => {
 };
 
 /** その人のプロフィールの形：見る人の設定（本人に合わせる・いつもこの形）と、本人の選んだ形から */
-export function useProfileLayout(profile: unknown): ProfileLayoutId {
+function useProfileLayout(profile: unknown): ProfileLayoutId {
   const pref = usePrefs((s) => s.profileLayout);
   return resolveProfileLayout(pref, profileLayoutOf(profile));
 }

@@ -9,9 +9,9 @@
 // ── 去年の今日 ─────────────────────────────────────────────
 
 /** さかのぼる年の数（Nostr のはじまりより前は聞いても何もない） */
-export const ON_THIS_DAY_YEARS = 5;
+const ON_THIS_DAY_YEARS = 5;
 
-export type DayWindow = { yearsAgo: number; since: number; until: number };
+type DayWindow = { yearsAgo: number; since: number; until: number };
 
 /** 端末の時刻での日付の名前（"2026-11-17"）。1 日 1 回だけ問い合わせるための印 */
 export function dayKey(ms: number): string {
@@ -49,9 +49,9 @@ export function yearsAgoOf(createdAt: number, windows: readonly DayWindow[]): nu
 // ── 風の便り ───────────────────────────────────────────────
 
 /** だいたい何行に 1 件混ぜるか */
-export const WIND_EVERY = 20;
+const WIND_EVERY = 20;
 /** 先頭から何行目より下に混ぜるか（開いてすぐのいちばん上には出さない） */
-export const WIND_START = 4;
+const WIND_START = 4;
 
 /**
  * どの行の上に、どの風の便りを出すか（行の id → 風の便りの id）。
@@ -106,7 +106,7 @@ export function sameSlots(a: Readonly<Record<string, string>>, b: Readonly<Recor
 // ── ラジオモード ───────────────────────────────────────────
 
 /** 1 つの投稿で読む長さ（長い投稿は頭だけ） */
-export const RADIO_MAX = 280;
+const RADIO_MAX = 280;
 
 const URL_RE = /https?:\/\/[^\s]{1,2000}/g;
 const NOSTR_RE = /(?:nostr:)?(?:npub|nsec|note|nevent|naddr|nprofile|nrelay)1[0-9a-z]{6,2000}/gi;
@@ -146,7 +146,7 @@ export function vanishAtSec(expires: number): number {
 
 /** 煙を出すまでの時間（ミリ秒）。消える少し前に出す。遠すぎる（6 時間より先）・もう過ぎたものは null */
 export const VANISH_LEAD_MS = 250;
-export const VANISH_WATCH_MS = 6 * 3600 * 1000;
+const VANISH_WATCH_MS = 6 * 3600 * 1000;
 export function vanishDelayMs(expires: number, nowMs: number): number | null {
   const at = vanishAtSec(expires) * 1000 - VANISH_LEAD_MS;
   const wait = at - nowMs;

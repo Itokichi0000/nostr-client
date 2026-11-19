@@ -10,7 +10,7 @@ import { ACCENTS, cssVarsFor, THEMES, themeWithAccent, type AccentId, type Theme
 const ThemeContext = createContext<Theme>(THEMES.light);
 
 /** いまの着せ替え（theme/skins.ts）と、設定の線の太さ・カードの色をあてたもの */
-export type SkinState = {
+type SkinState = {
   skin: Skin;
   /** ポップの仲間（太い線とずらした影）か */
   pop: boolean;
@@ -174,7 +174,3 @@ export function SkinArea({ area, children }: { area: UiArea; children: ReactNode
   return <SkinContext.Provider value={plainOf(state)}>{children}</SkinContext.Provider>;
 }
 
-/** その画面で「シンプル」を選んでいるか（SkinArea で包めないところ用） */
-export function useSimpleArea(area: UiArea): boolean {
-  return usePrefs((p) => p.uiStyle[area] === "simple");
-}
