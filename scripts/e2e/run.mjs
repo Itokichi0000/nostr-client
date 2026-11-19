@@ -13691,6 +13691,7 @@ test("スクラッチ投稿：札を選んで上げると閲覧注意と印の�
   await until(async () => (await page.getByLabel(/^閲覧注意：スクラッチ。タップで表示/).filter({ visible: true }).count()) === 1, "オフのとき、ふつうの閲覧注意として出ない", 15_000);
   if ((await covers.count()) !== 0) throw new Error("オフなのに、銀の面が出た");
   await post1Compose(page, "オフのとき");
+  await openComposeMore(page);
   if ((await page.getByRole("button", { name: "スクラッチにする", exact: true }).filter({ visible: true }).count()) !== 0) throw new Error("オフなのに、投稿画面にスクラッチの札がある");
   return page;
 });
@@ -13740,6 +13741,7 @@ test("手紙モード：宛先のない手紙は送れず、返信で選ぶと�
   // 返信で手紙にする：印のタグと、宛先（p タグ）が付く。本文はそのまま
   await page.goto(`${BASE}/compose?reply=${target.id}`);
   await page.getByLabel("返信の本文").fill("お返事の手紙です");
+  await openComposeMore(page);
   await until(async () => (await page.getByRole("button", { name: "手紙にする", exact: true }).filter({ visible: true }).count()) > 0, "返信の画面に、手紙の札が出ない", 15_000);
   await post1Chip(page, "手紙にする");
   await until(() => visible(page, "手紙で上げます"), "札をオンにしても、説明が出ない");
@@ -13755,6 +13757,7 @@ test("手紙モード：宛先のない手紙は送れず、返信で選ぶと�
   await until(async () => (await visible(page, "あなたへの手紙の本文")) && (await visible(page, "ほかの人への手紙の本文")), "オフのとき、手紙がふつうの投稿として出ない", 15_000);
   if ((await envelopes.count()) !== 0) throw new Error("オフなのに、封筒が出た");
   await post1Compose(page, "オフのとき");
+  await openComposeMore(page);
   if ((await page.getByRole("button", { name: "手紙にする", exact: true }).filter({ visible: true }).count()) !== 0) throw new Error("オフなのに、投稿画面に手紙の札がある");
   return page;
 });
@@ -13867,6 +13870,7 @@ test("絵文字だけ投稿（初期オフ）：札をオンにすると絵文�
   const page = await open(me);
   await post1Compose(page, "まだオフ");
   await sleep(300);
+  await openComposeMore(page);
   if ((await page.getByRole("button", { name: "絵文字だけにする", exact: true }).filter({ visible: true }).count()) !== 0) throw new Error("オフなのに、投稿画面に「絵文字だけ」の札がある");
 
   await turnOnPlay(page, { emojiOnly: true });
@@ -16429,10 +16433,12 @@ test("一斉投稿モード：日付から決まる時刻の前後 5 分だけ�
   // 時間外：札は出ない
   await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
   await page.getByLabel("投稿の本文").fill("まだ e2e");
+  await openComposeMore(page);
   if ((await page.getByRole("button", { name: "一斉に上げる", exact: true }).count()) > 0) throw new Error("一斉投稿の時間でないのに、札が出ている");
   await page.goBack();
   await page.clock.setSystemTime(new Date((bang + 60) * 1000));
   await post1Compose(page, "いっせいに e2e");
+  await openComposeMore(page);
   await until(() => page.getByRole("button", { name: "一斉に上げる", exact: true }).count().then((n) => n > 0), "一斉投稿の時間なのに、札が出ない");
   await post1Chip(page, "一斉に上げる");
   await post1Send(page);
