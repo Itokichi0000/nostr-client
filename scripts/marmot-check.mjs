@@ -74,7 +74,7 @@ if (HERMES) {
 }
 
 const marmot = await import("@internet-privacy/marmot-ts");
-const { MarmotClient, GroupRumorHistory, Proposals, createApplicationMessageIntent, createChatRumor, deserializeApplicationData, prepareMediaMessage, downloadMediaAttachment, getMediaAttachments, encryptedMediaBlossomDefaultV2 } = marmot;
+const { MarmotClient, GroupRumorHistory, Proposals, createApplicationMessageIntent, createChatRumor, prepareMediaMessage, downloadMediaAttachment, getMediaAttachments, encryptedMediaBlossomDefaultV2 } = marmot;
 const { InMemoryKeyValueStore, KeyValueRumorHistoryBackend } = await import("@internet-privacy/marmot-ts/extra");
 const mls = await import("@internet-privacy/marmot-ts/mls");
 const { hermesCryptoProvider, routeDefaultCryptoToHermes } = await import("../src/nostr/marmot/cryptoNative.ts");

@@ -286,20 +286,6 @@ async function blackhole() {
     socket.send(JSON.stringify(["BLACKHOLE"]));
   });
 }
-/** テスト用リレーが受け取った REQ の合計 */
-async function reqCount() {
-  return new Promise((resolve) => {
-    const on = (d) => {
-      const m = JSON.parse(String(d));
-      if (m[0] === "STATS") {
-        socket.off("message", on);
-        resolve(m[1].reqs);
-      }
-    };
-    socket.on("message", on);
-    socket.send(JSON.stringify(["STATS"]));
-  });
-}
 /** 認証の要るテスト用リレーが、認証がないので断った REQ の合計 */
 async function refusedReqsAt(url) {
   const ws = new WebSocket(url);
@@ -6290,12 +6276,14 @@ test("エラーの画面：のろしくんが土下座して「すみません�
   // 画面を描くときに使う数の書き方（formatNumber の toLocaleString）を、わざと壊してからフォローの一覧を開く
   await page.evaluate(() => {
     window.__origToLocale = Number.prototype.toLocaleString;
+    // eslint-disable-next-line no-extend-native -- わざと壊して、エラーの画面を出す
     Number.prototype.toLocaleString = function () {
       throw new Error("e2e：わざと起こしたエラー");
     };
   });
   await goInApp(page, `/follows/${me.pk}`);
   await until(() => visible(page, "アプリの中でエラーが起きました"), "エラーの画面にならない（壊し方が効いていない）", 15_000);
+  // eslint-disable-next-line no-extend-native -- 壊したものを元に戻す
   await page.evaluate(() => (Number.prototype.toLocaleString = window.__origToLocale));
   if ((await page.getByLabel(/^のろしくん（土下座）：すみません…/).filter({ visible: true }).count()) === 0) throw new Error("エラーの画面で、のろしくんが土下座していない");
   if (!(await visible(page, "すみません…"))) throw new Error("「すみません…」が出ない");
@@ -12078,7 +12066,7 @@ test("癖になる動き：リポストでアイコンがくるっと回る・�
   const author = user("e2e-fx-author");
   await profile(author);
   await contacts(me, [author]);
-  const target = await note(author, "くるっと回してね", 60);
+  await note(author, "くるっと回してね", 60);
   const page = await open(me);
   await watchAnims(page);
   await until(() => visible(page, "くるっと回してね"), "投稿が出ない", 15_000);
