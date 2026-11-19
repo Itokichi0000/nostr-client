@@ -291,6 +291,8 @@ test("グループチャット（Marmot）：注意書きが出て、写真を�
 
     // 写真：選ぶと送る前の欄に置き、ひとことと一緒に送る。管理者なので、写真を使えるようにしてから送る
     const file = path.join(ROOT, "assets/icon/icon-192.png");
+    // 写真の置き場のまねは全部の確かめで共有。前の確かめがこの絵をそのまま置いていても、この確かめで置かれたかだけを見る
+    blobs.delete(bytesToHex(sha256(new Uint8Array(fs.readFileSync(file)))));
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を添える").click()]);
     await chooser.setFiles(file);
     await until(async () => (await page.getByTestId("marmot-staged").filter({ visible: true }).count()) === 1, "選んだ写真が、送る前の欄に置かれない");
