@@ -11663,7 +11663,7 @@ test("投稿：画像の説明（ALT）に秘密鍵が入っていたら送ら�
   await page.getByLabel("画像の説明").fill(`控え ${nip19.nsecEncode(generateSecretKey())}`);
   await page.getByText("説明を付ける").click();
   await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない");
-  await page.getByText("のろしを上げる").last().click();
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
   await until(() => page.dialogs.some((d) => /秘密鍵/.test(d)), "説明に秘密鍵が入っているのに、止めない");
   await sleep(1500);
   if ((await query({ kinds: [1], authors: [me.pk] })).length > 0) throw new Error("秘密鍵の入った説明つきの投稿が上がった");
@@ -11703,7 +11703,7 @@ test("送信の取り消し：続けて 2 つ投稿しても 1 つ目の「取�
   const post = async (text) => {
     await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
     await page.locator("textarea").first().fill(text);
-    await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+    await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
   };
   await post("1 つ目（取り消す）");
   await until(() => page.getByRole("button", { name: "取り消す" }).first().isVisible(), "「取り消す」が出ない");
@@ -11720,7 +11720,7 @@ test("送信の取り消し：続けて 2 つ投稿しても 1 つ目の「取�
   await page.locator("textarea").first().fill("3 つ目（黙った接続）");
   await blackhole();
   const pressed = Date.now();
-  await page.getByText("のろしを上げる", { exact: true }).filter({ visible: true }).last().click();
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
   await until(() => page.getByRole("button", { name: "取り消す" }).first().isVisible(), "3 つ目の「取り消す」が出ない");
   // 取り消しの時間（5 秒）が過ぎて、上げはじめた。リレーはまだ返事をしていない
   await sleep(Math.max(0, 6200 - (Date.now() - pressed)));
