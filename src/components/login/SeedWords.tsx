@@ -23,7 +23,7 @@ export function SeedWordsBackup({ words }: { words: string }) {
     <View className="gap-[8px] rounded-[14px] border border-line bg-chip p-[12px]">
       <View className="flex-row items-center gap-[6px]">
         <Icon name="key" size={15} tone="accent" />
-        <Txt className="flex-1 text-[12px] font-bold">{t("12 語の言葉でも控えられます（NIP-06）")}</Txt>
+        <Txt className="flex-1 text-[12px] font-bold">{t("12 語の言葉でも控えられます（nsec とどちらか片方で大丈夫です）")}</Txt>
       </View>
       {shown ? (
         <View testID="seed-words" accessibilityLabel={t("12 語の言葉（表示中。読み上げません）")} className="flex-row flex-wrap gap-[6px]">
@@ -49,7 +49,7 @@ export function SeedWordsBackup({ words }: { words: string }) {
           size="sm"
           icon="copy"
           label={t("言葉をコピー")}
-          onPress={() => void copySecret(words).then(() => toast(t("言葉をコピーしました。{n} 秒たつとクリップボードから消します", { n: SECRET_CLEAR_SEC })))}
+          onPress={() => void copySecret(words).then(() => toast(t("言葉をコピーしました。{n} 秒たつとクリップボードから消します", { n: SECRET_CLEAR_SEC }), "ok", { ms: 6000 }))}
         />
       </View>
       <Txt tone="sub" className="text-[12px] leading-[18px]">

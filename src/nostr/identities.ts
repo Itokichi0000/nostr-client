@@ -14,6 +14,7 @@ import { cleanName } from "@/lib/format";
 import { isPublicHttpsUrl } from "@/lib/ogp";
 import { usePrefs } from "@/lib/prefs";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
+import { safeEncode } from "@/lib/urlParts";
 import { fetchLatestOwn } from "./actions";
 import { useFetchEvent } from "./eventCache";
 import { ndk } from "./ndk";
@@ -61,11 +62,15 @@ export function identityLabel(i: Identity): { name: string; service: string; url
 
 function rawLabel(i: Identity): { name: string; service: string; url?: string } {
   switch (i.platform) {
-    case "github":
-      return { name: i.identity, service: "GitHub", url: `https://github.com/${encodeURIComponent(i.identity)}` };
+    case "github": {
+      const id = safeEncode(i.identity);
+      return { name: i.identity, service: "GitHub", url: id ? `https://github.com/${id}` : undefined };
+    }
     case "twitter":
-    case "x":
-      return { name: `@${i.identity.replace(/^@/, "")}`, service: "X", url: `https://x.com/${encodeURIComponent(i.identity.replace(/^@/, ""))}` };
+    case "x": {
+      const id = safeEncode(i.identity.replace(/^@/, ""));
+      return { name: `@${i.identity.replace(/^@/, "")}`, service: "X", url: id ? `https://x.com/${id}` : undefined };
+    }
     case "mastodon": {
       const m = mastodonParts(i.identity);
       return m ? { name: `@${m[2]}@${m[1]}`, service: "Mastodon", url: `https://${m[1]}/@${m[2]}` } : { name: i.identity, service: "Mastodon" };

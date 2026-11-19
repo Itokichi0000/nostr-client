@@ -47,7 +47,9 @@ export default function ZapSheet() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ event?: string; pubkey?: string }>();
   const note = useNote(params.event);
-  const recipient = note?.pubkey ?? params.pubkey;
+  // 投稿への Zap は、宛先を投稿の作者だけから決める（アプリの中からは、投稿か人のどちらか一方しか渡さない）。
+  // 両方を書いたリンクだと、投稿が読み込めるまで別の人の名前を出し、読み込めたとたんに宛先が投稿の作者に替わっていた
+  const recipient = params.event ? note?.pubkey : typeof params.pubkey === "string" ? params.pubkey : undefined;
   const profile = useProfileValue(recipient);
   const wallet = useWallet();
   // 金額の札の並び（設定で変えられる）
@@ -234,9 +236,13 @@ export default function ZapSheet() {
           </>
         ) : (
           <>
+            {/* はじめての人に：sats が何か・取り消せないこと（お金を動かす画面なので、いつも 1 行だけ出す） */}
+            <Txt tone="sub" className="px-[16px] pt-[8px] text-[12px] leading-[18px]">
+              {t("Zap は、ビットコインの小さな単位（sats）で送る投げ銭です。送ると取り消せません。")}
+            </Txt>
             {profile && !lightning ? (
               <Txt tone="hot" className="px-[16px] pt-[6px] text-[12px] leading-[18px]">
-                {t("この人はライトニングアドレスを登録していないため、Zap を受け取れないかもしれません")}
+                {t("この人は Zap の受け取り先（ライトニングアドレス）を登録していないようです。登録がないと送れません")}
               </Txt>
             ) : null}
             {forged ? (

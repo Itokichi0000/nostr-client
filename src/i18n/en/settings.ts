@@ -599,7 +599,6 @@ const settings: Dict = {
   "アプリを開いているあいだの通知は「通知」タブで見られます。": "Notifications that arrive while the app is open are in the Notifications tab.",
   "パソコンで通知サーバー（server/）を動かし、表示されたトピックを ntfy アプリで購読してください。通知をタップすると Noroshi が開きます。届ける通知の種類は server/.env の NOTIFY_TYPES で選びます。":
     "Run the notification server (server/) on a computer and subscribe to the topic it shows in the ntfy app. Tapping a notification opens Noroshi. Choose which notifications to send with NOTIFY_TYPES in server/.env.",
-  "ntfy アプリで受け取る": "Receive with the ntfy app",
   "Android の ntfy アプリ（Google Play・F-Droid）で受け取れます": "Use the ntfy app for Android (Google Play or F-Droid)",
   "iPhone の ntfy アプリで受け取れます（Apple Developer Program は要りません）": "Use the ntfy app for iPhone (no Apple Developer Program needed)",
   "ntfy の使い方": "How to use ntfy",
@@ -709,6 +708,11 @@ const settings: Dict = {
   "下のメニュー": "Bottom menu",
   "ワンタップで付けるリアクション": "One-tap reaction",
   "ハートを押したとき（枠つきのボタンでは ＋ の長押し）・写真のダブルタップで付くもの": "Added when you tap the heart (long-press + with framed buttons) or double-tap a photo",
+  "この端末に保存した秘密鍵も消えます。控えた秘密鍵（nsec）がないと、このアカウントには二度とログインできません。まだなら、先に「秘密鍵を控える」で控えてください。\n\nこの端末の DM の記録と、送っていない予約も消えます。": "The secret key saved on this device will also be deleted. Without a backup of your secret key (nsec), you can never log in to this account again. If you haven't yet, back it up first with \"Back up secret key\".\n\nYour DM history on this device and unsent scheduled posts will also be deleted.",
+  "ログアウトすると、この端末の秘密鍵・DM の記録・送っていない予約が消えます。秘密鍵の控えがないと、二度とログインできません。先に「秘密鍵を控える」を。": "Logging out deletes the secret key, DM history, and unsent scheduled posts on this device. Without a backup of your secret key, you can't log in again. Back it up first.",
+  "自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと README にやり方があります）。": "If you can run your own notification server, you can receive notifications with the ntfy app (see the server/ folder and README in Noroshi's source code).",
+  "プッシュ通知は準備中です": "Push notifications are coming soon",
+  "いまは、アプリを開いているあいだだけ届きます": "For now, notifications arrive only while the app is open",
 };
 
 void plural;

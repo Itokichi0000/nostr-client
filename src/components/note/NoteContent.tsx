@@ -15,7 +15,8 @@ import {
   type Block,
   type InlineSegment,
 } from "@/lib/content";
-import { isHttpUrl, openUrl } from "@/lib/openUrl";
+import { isMediaUrl } from "@/lib/mediaUrl";
+import { openUrl } from "@/lib/openUrl";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { watchPreview, type LinkPreview } from "@/lib/ogp";
@@ -233,7 +234,7 @@ function PlainAddressCard({ naddr, event, onLongPress }: { naddr: string; event:
       delayLongPress={350}
       className="overflow-hidden rounded-[14px] border border-line bg-panel"
     >
-      {isHttpUrl(image) ? (
+      {isMediaUrl(image) ? (
         // 読み終わったら、ほかの投稿の写真と同じ長さでふわっと出す（expo-image の transition）
         <ExpoImage source={{ uri: image }} style={{ width: "100%", aspectRatio: 2 }} contentFit="cover" transition={IMAGE_FADE_MS} />
       ) : null}

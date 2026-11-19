@@ -188,7 +188,6 @@ const home: Dict = {
   "すべて消す": "Clear all",
   "「{q}」をもう一度さがす": "Search “{q}” again",
   "「{q}」を最近の検索から消す": "Remove “{q}” from recent searches",
-  "名前・npub・NIP-05（name@domain）・投稿の ID・#ハッシュタグ・言葉で探せます。": "Search by name, npub, NIP-05 (name@domain), post ID, #hashtag or keyword.",
   "まずは眺めてみる": "Start by browsing",
   "気になる人が見つかったら、プロフィールからフォローできます": "When you find someone interesting, follow them from their profile",
   "英語のフィードを見る": "Browse English posts",
@@ -491,6 +490,7 @@ const home: Dict = {
   "読むだけのログインでは話しかけられません": "You can't talk with a read-only login",
   "写真や絵文字を付けるなら：投稿画面でくわしく書く": "To add photos or emoji, use the full post editor",
   "グループの知らせ": "Group update",
+  "名前・npub・name@domain の形のアドレス・#ハッシュタグ・言葉で探せます。": "Search by name, npub, name@domain address, #hashtag, or words.",
 };
 
 void plural;

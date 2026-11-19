@@ -59,7 +59,12 @@ type Connectivity = {
   sleepDetector?: unknown;
   handlePossibleWake?: () => void;
   /** いまの接続（WebSocket） */
-  ws?: { onopen: unknown; onclose: unknown; onerror: unknown; onmessage: unknown };
+  ws?: { onopen: unknown; onclose: unknown; onerror: unknown; onmessage: unknown; readyState?: number; close?: () => void };
+  /** NDK の接続の状態（NDKRelayStatus と同じ数） */
+  _status?: number;
+  /** つなぎ直しの予約 */
+  reconnectTimeout?: unknown;
+  connect?: (timeoutMs?: number, reconnect?: boolean) => Promise<void>;
   /** 返事（OK）を待っている送信を、失敗として終わらせる（NDK が接続の「閉じた」で呼ぶもの） */
   clearPendingPublishes?: (error: Error) => void;
 };
@@ -121,7 +126,14 @@ export function reconnectStale(relay: NDKRelay) {
   connectNow(relay);
 }
 
-type StaleProto = { handleStaleConnection?: (this: Connectivity) => void; __noroshiStaleClose?: boolean };
+type StaleProto = {
+  handleStaleConnection?: (this: Connectivity) => void;
+  connect?: (this: Connectivity, timeoutMs?: number, reconnect?: boolean) => Promise<void>;
+  __noroshiStaleClose?: boolean;
+};
+
+/** WebSocket の「つないでいる途中」 */
+const WS_CONNECTING = 0;
 
 /**
  * NDK が黙った接続を捨てるとき（handleStaleConnection。こちらの reconnectStale と、NDK の起きたときの確かめ）、捨てる接続の
@@ -153,6 +165,31 @@ function patchStaleClose(relay: NDKRelay) {
     }
     return original.call(this);
   };
+  // つなぎ直すとき、つないでいる途中の古い接続を残さない。NDK は、状態が「切れた」「つなぎ直し中」で予約がなければ、
+  // いまの接続（this.ws）がつないでいる途中でも、そのまま新しい接続で上書きする。古いほうは知らせを付けたまま残り、
+  // あとで「つながった」「閉じた」が届くと、新しい接続を切れたことにして、返事を待っていた送信を止め、もう一度つなぎ直していた。
+  // 起きるのは、スリープ・回線の切り替えのあと、半分より多くのリレーがいっせいに黙ったとき（NDK の「全体のつなぎ直し」が
+  // つないだ直後に、黙った接続の 0 秒後のつなぎ直しが重なる）と、つなぐのに時間がかかって時間切れでやり直すとき。
+  // まだつながっていない接続なので、「つながった」の知らせは出ていない。知らせを外して閉じるだけでよい
+  const connect = proto.connect;
+  if (typeof connect !== "function") return;
+  proto.connect = function (this: Connectivity, timeoutMs?: number, reconnect?: boolean) {
+    const old = this.ws;
+    const willOpen = !this.reconnectTimeout && (this._status === NDKRelayStatus.DISCONNECTED || this._status === NDKRelayStatus.RECONNECTING);
+    if (old && willOpen && old.readyState === WS_CONNECTING) {
+      old.onopen = null;
+      old.onclose = null;
+      old.onerror = null;
+      old.onmessage = null;
+      try {
+        old.close?.();
+      } catch {
+        // 閉じられなくても、知らせは外してある
+      }
+      this.ws = undefined;
+    }
+    return connect.call(this, timeoutMs, reconnect);
+  };
 }
 
 /**
@@ -175,9 +212,37 @@ const PROBE_AFTER_HIDDEN_MS = 60_000;
  * 回線が戻ったとき・しばらく隠れていたあとに呼ぶ。投稿してから 8 秒待って気づくより先に、つなぎ直しておく
  */
 function probeConnected() {
-  for (const relay of ndk.pool.relays.values()) {
+  for (const relay of [...ndk.pool.relays.values(), ...outboxRelays()]) {
     if (relay.status >= NDKRelayStatus.CONNECTED) callSafely(() => connectivityOf(relay)?.handlePossibleWake?.());
   }
+}
+
+/**
+ * フォローの人のリレー一覧（kind 10002）を調べるリレー。NDK は ndk.pool とは別のプール（outboxPool）でつなぐ。
+ * 前はここを見張っていなかったので、裏から戻ったとき・回線の切り替えのあとの 1 回のつなぎ直しに失敗すると、アプリを開き直すまで
+ * 切れたままだった（NDK は、つなぎ直しの 1 回目に失敗すると次を予約しない）。3 つのうち 2 つが切れると、NDK はリレー一覧の
+ * 問い合わせを終えられず、フォローの人の書き込みリレーがわからないまま、自分のリレーにある投稿しか届かなくなる
+ */
+function outboxRelays(): NDKRelay[] {
+  const pool = (ndk as unknown as { outboxPool?: { relays?: Map<string, NDKRelay> } }).outboxPool;
+  return pool?.relays ? [...pool.relays.values()] : [];
+}
+
+/** 切れている索引リレーをつなぎ直す（間はふつうのリレーと同じ。force なら今すぐ） */
+function reviveOutbox(relay: NDKRelay, force: boolean) {
+  const status = relay.status;
+  // ふつうのプールの同じ URL（プロフィールの取得などでつなぐ）とは別の接続なので、待ち時間も別に数える
+  const key = `outbox:${norm(relay.url)}`;
+  // つながっているのを見たら、待ち時間を戻す（このプールの「つながった」「切れた」の知らせは聞いていない）
+  if (status >= NDKRelayStatus.CONNECTED) backoff.delete(key);
+  if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
+  const b = backoff.get(key) ?? { attempts: 0, next: 0 };
+  if (!force && Date.now() < b.next) return;
+  b.attempts += 1;
+  b.next = Date.now() + Math.min(CHECK_MS * 2 ** (b.attempts - 1), MAX_BACKOFF_MS);
+  backoff.set(key, b);
+  patchStaleClose(relay);
+  connectNow(relay);
 }
 
 /** 送る前の確かめをした時刻（投稿画面を開くたびに確かめない） */
@@ -239,6 +304,7 @@ export function reviveRelays(force = false) {
   const explicit = explicitSet();
   // タイマー・アプリに戻った知らせの中から呼ばれる。1 つのリレーで投げても、ほかのリレーは続け、外に出さない
   for (const relay of ndk.pool.relays.values()) callSafely(revive, relay, force, explicit);
+  for (const relay of outboxRelays()) callSafely(reviveOutbox, relay, force);
 }
 
 // ─── 長くつながらないリレー（Amethyst の ClassifyRelayHealth と同じ考え方） ─────────────

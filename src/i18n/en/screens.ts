@@ -403,7 +403,6 @@ const screens: Dict = {
   "nsec を安全な場所に控えました": "I saved my nsec somewhere safe",
   "このアカウントで始める": "Start with this account",
   "作り直す": "Start over",
-  "12 語の言葉でも控えられます（NIP-06）": "You can also back it up as 12 words (NIP-06)",
   "12 語の言葉（表示中。読み上げません）": "12 words (shown, not read aloud)",
   "•••• •••• •••• •••• ••••（隠しています）": "•••• •••• •••• •••• •••• (hidden)",
   "言葉を隠す": "Hide words",
@@ -692,6 +691,17 @@ const screens: Dict = {
   "投稿のそのほか": "More post options",
   "そのほかの道具": "More tools",
   "send|上げる": "Post",
+  "このフィードを読み込みますか？": "Load this feed?",
+  "読み込むと、このフィードを作っているサービス（DVM）に、あなたのアカウントの名前でおすすめを頼みます。頼んだことは公開のリレーに出ます。": "Loading asks the service (DVM) behind this feed for recommendations under your account. The request is posted to public relays.",
+  "読み込む": "Load",
+  "nsec（またはパスワードで暗号化した ncryptsec）を端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確認します。": "Stores your nsec (or a password-encrypted ncryptsec) in secure storage on this device, and asks for your fingerprint or face the first time you use it after opening the app.",
+  "nsec（またはパスワードで暗号化した ncryptsec）を iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確認します。": "Stores your nsec (or a password-encrypted ncryptsec) in secure storage on this iPhone (Keychain), and asks for Face ID the first time you use it after opening the app.",
+  "この人は Zap の受け取り先（ライトニングアドレス）を登録していないようです。登録がないと送れません": "This person doesn't seem to have a Zap address (Lightning address). You can't zap without one.",
+  "Zap は、ビットコインの小さな単位（sats）で送る投げ銭です。送ると取り消せません。": "A Zap is a tip sent in sats, a small unit of bitcoin. It can't be undone once sent.",
+  "コピーしたものは {n} 秒で消えるので、すぐに貼り付けてください。": "The copy is cleared after {n} seconds, so paste it right away.",
+  "この端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確かめます。": "Stored in secure storage on this device. Your fingerprint or face is checked the first time you use it after opening the app.",
+  "この iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確かめます。": "Stored in secure storage on this iPhone (Keychain). Face ID is checked the first time you use it after opening the app.",
+  "12 語の言葉でも控えられます（nsec とどちらか片方で大丈夫です）": "You can also back up with 12 words (either this or the nsec is enough)",
 };
 
 export default screens;

@@ -24,6 +24,7 @@ import { loadWallet, sendZap, splitsToOthers, useWallet } from "@/nostr/wallet";
 import { EmojiPicker, resolveChoice, savedChoice, type EmojiChoice } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { Txt } from "../Txt";
 import { remindItem } from "./remindMenu";
 import { threadMuteItem } from "./threadMute";
 // Amethyst・アカウントと安全：人の通報と、投稿の「リレーと中身」
@@ -361,14 +362,26 @@ const REPORT_REASONS: { id: ReportReason; label: string }[] = [
   { id: "other", label: "その他" }, // i18n-ignore（出すところで t() で訳す）
 ];
 
+/**
+ * 通報のメニューの上の注意。前は 1 つ目の理由（スパム）の下にだけ書いていたので、スパムのときだけの話に読めた。
+ * 理由を押すとすぐ送る（確かめを挟まない）ことも、ここで言う
+ */
+function ReportNote() {
+  return (
+    <Txt tone="sub" className="px-[18px] pb-[8px] text-[12.5px] leading-[19px]">
+      {t("通報は公開されます（だれが通報したかも見えます）。理由を押すと、すぐに送ります。")}
+    </Txt>
+  );
+}
+
 /** 通報（NIP-56）。理由を選ぶ。通報は公開されるイベントなので、そのことを書いておく */
 function openReportMenu(event: NDKEvent) {
   openSheet({
     title: t("通報"),
+    header: <ReportNote />,
     items: REPORT_REASONS.map((r) => ({
       label: t(r.label),
       icon: "flag",
-      hint: r.id === "spam" ? t("通報は公開されます（誰が通報したかも見えます）") : undefined,
       // 通報した投稿は、この端末ですぐに隠す（開き直しても隠したまま）
       onPress: () =>
         runAction(async () => {
@@ -387,10 +400,10 @@ export function openUserReportMenu(pubkey: string, name: string) {
   if (!ndk.signer) return explainReadonly();
   openSheet({
     title: t("{name} を通報", { name }),
+    header: <ReportNote />,
     items: REPORT_REASONS.map((r) => ({
       label: t(r.label),
       icon: "flag",
-      hint: r.id === "spam" ? t("通報は公開されます（誰が通報したかも見えます）") : undefined,
       onPress: () =>
         runAction(async () => {
           await reportUser(pubkey, r.id);

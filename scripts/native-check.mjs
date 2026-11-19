@@ -1009,9 +1009,161 @@ check("Web 版の tseep：配っている途中で聞き手が外れても、止
   assert.deepStrictEqual(got, ["first", "second:1", "once:1", "second:2"]);
 });
 
+// リレーの見張り（src/nostr/relayHealth.ts）。NDK の接続の部品（NDKRelayConnectivity）を、にせの WebSocket で動かして確かめる。
+// 1. スリープ・回線の切り替えのあと、半分より多くのリレーがいっせいに黙ると、NDK の「全体のつなぎ直し」がつないだ直後に、
+//    黙った接続の 0 秒後のつなぎ直しが重なり、同じリレーに接続が 2 つできていた。古いほうは知らせを付けたまま残り、
+//    あとで「閉じた」が届くと、つながっている新しい接続を切れたことにしていた（署名アプリへの頼み・購読が止まる）
+// 2. フォローの人のリレー一覧を調べるリレー（NDK の別のプール outboxPool）は見張っておらず、1 回つなぎ直しに失敗すると
+//    アプリを開き直すまで切れたままだった
+{
+  const NDKlib = require(nm + "@nostr-dev-kit/ndk");
+  const sockets = [];
+  class FakeWS {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.closed = false;
+      sockets.push(this);
+    }
+    send() {}
+    // ブラウザと同じく、close() では「閉じた」をすぐには知らせない（あとで届く。lateClose）
+    close() {
+      this.readyState = 3;
+      this.closed = true;
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen?.({});
+    }
+    lateClose() {
+      this.onclose?.({});
+    }
+  }
+  const realWS = globalThis.WebSocket;
+  const files = ["src/nostr/ndk.ts", "src/nostr/relayUse.ts", "src/lib/kv.ts", "src/nostr/relayHealth.ts"].map((f) => path.join(repo, f));
+  const saved = files.map((f) => require.cache[f]);
+  let ndk;
+  try {
+    globalThis.WebSocket = FakeWS;
+    const NDK = NDKlib.default ?? NDKlib.NDK;
+    ndk = new NDK({ explicitRelayUrls: ["wss://a.test", "wss://b.test"], enableOutboxModel: true, outboxRelayUrls: ["wss://index.test"] });
+    const stub = (file, exports) => (require.cache[file] = { id: file, filename: file, loaded: true, exports });
+    stub(files[0], { ndk, liveSubUses: () => false });
+    stub(files[1], {
+      callSafely: (fn, ...args) => {
+        try {
+          fn(...args);
+        } catch {}
+      },
+      isDeadRelay: () => false,
+      isHeld: () => true,
+      startDeadRelayTracking() {},
+    });
+    stub(files[2], { kv: { getItem: () => null, setItem() {}, removeItem() {} } });
+    delete require.cache[files[3]];
+    const health = require(files[3]);
+    const CONNECTED = NDKlib.NDKRelayStatus.CONNECTED;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    /** そのリレーの、知らせの付いた（NDK が聞いている）開いている接続 */
+    const live = (url) => sockets.filter((s) => s.url.startsWith(url) && !s.closed && (s.onopen || s.onclose || s.onmessage));
+
+    await checkAsync("リレーのつなぎ直し：半分より多くのリレーがいっせいに黙っても、同じリレーに接続を 2 つ作らず、捨てた接続の「閉じた」で新しい接続を切らない", async () => {
+      const [a, b] = [...ndk.pool.relays.values()];
+      await Promise.all([a.connect(), b.connect()]);
+      for (const s of [...sockets]) s.open();
+      assert.strictEqual(a.status, CONNECTED, "a につながっていない（確認の準備）");
+      assert.strictEqual(b.status, CONNECTED, "b につながっていない（確認の準備）");
+      // 2 つとも黙った接続として捨てて、つなぎ直す（裏から戻ったとき・送る前の確かめと同じ道）
+      health.reconnectStale(a);
+      health.reconnectStale(b);
+      await wait(60);
+      for (const [name, url] of [["a", "wss://a.test"], ["b", "wss://b.test"]]) {
+        const n = live(url).length;
+        assert.strictEqual(n, 1, `${name}：NDK が聞いている接続が ${n} つある（1 つのはず。2 つあると、古いほうの「閉じた」で新しいほうを切る）`);
+      }
+      // 残った接続がつながる。そのあとで、捨てた接続の「閉じた」が遅れて届く
+      for (const url of ["wss://a.test", "wss://b.test"]) live(url)[0].open();
+      for (const s of sockets) if (s.closed) s.lateClose();
+      assert.strictEqual(a.status, CONNECTED, "a：捨てた接続の「閉じた」で、つながっている接続を切れたことにした");
+      assert.strictEqual(b.status, CONNECTED, "b：捨てた接続の「閉じた」で、つながっている接続を切れたことにした");
+    });
+
+    await checkAsync("リレーの見張り：フォローの人のリレー一覧を調べるリレー（NDK の別のプール）も、切れていたらつなぎ直す", async () => {
+      const index = [...(ndk.outboxPool?.relays.values() ?? [])];
+      assert.ok(index.length === 1, "NDK の outboxPool がない（NDK の作りが変わった。relayHealth.ts の outboxRelays を見直す）");
+      const before = sockets.filter((s) => s.url.startsWith("wss://index.test")).length;
+      health.reviveRelays(true);
+      await wait(20);
+      const after = sockets.filter((s) => s.url.startsWith("wss://index.test")).length;
+      assert.ok(after > before, "切れている索引リレーを、見張り番がつなぎ直さない");
+    });
+
+    // リレーをつなぐ・手放す（src/nostr/relayUse.ts）：NDK が一時的につないでいたリレー（フォローの人の書き込みリレーなど）を
+    // DM・足あとで借りたあと、手放すときにプールから外していた（そのリレーへのホームの購読まで切れる）。外さずに NDK に返す。
+    // 設定で外したアプリのリレーは、はじめからつないでいたものでもすぐ切る
+    await checkAsync("リレーを手放す：NDK から借りたリレーは外さずに返し、借りていないものは外す。外したアプリのリレーはすぐ切る", async () => {
+      const prefsFile = path.join(repo, "src/lib/prefs.ts");
+      const prefsBefore = require.cache[prefsFile];
+      stub(prefsFile, { usePrefs: { getState: () => ({ relayMode: "public", relays: [] }), subscribe: () => () => {} } });
+      delete require.cache[files[1]];
+      try {
+        const use = require(files[1]);
+        const norm = NDKlib.normalizeRelayUrl;
+        const timers = ndk.pool.temporaryRelayTimers;
+        assert.ok(timers instanceof Map, "NDK の temporaryRelayTimers がない（NDK の作りが変わった。relayUse.ts を見直す）");
+        // NDK が一時的につないだリレー（アウトボックス）
+        const t = norm("wss://temp.test");
+        ndk.pool.useTemporaryRelay(new NDKlib.NDKRelay(t, undefined, ndk));
+        assert.ok(ndk.pool.relays.has(t) && timers.has(t), "一時的なリレーを置けない（確認の準備）");
+        use.holdRelay(t, "dm-open");
+        assert.ok(!timers.has(t), "借りたのに、NDK の「30 秒で外す」予約が残っている");
+        use.releaseRelay(t, "dm-open");
+        assert.ok(ndk.pool.relays.has(t), "NDK から借りたリレーを、手放すときにプールから外した（そのリレーへの購読が切れる）");
+        assert.ok(timers.has(t), "借りたリレーを NDK に返していない（使われなくなっても外れない）");
+        // 借りていない（こちらで足した）リレーは、手放したら外す
+        const n = norm("wss://own.test");
+        use.holdRelay(n, "dm-open");
+        assert.ok(ndk.pool.relays.has(n), "つないでおくと決めたリレーがプールにない");
+        use.releaseRelay(n, "dm-open");
+        assert.ok(!ndk.pool.relays.has(n), "こちらで足したリレーを、手放しても外していない");
+        // はじめからつないでいたアプリのリレー：ほかの理由を手放しても切らない。アプリのリレーから外したら切る
+        const a = norm("wss://a.test");
+        use.holdRelayOnce(a, "app");
+        use.holdRelay(a, "dm-open");
+        use.releaseRelay(a, "dm-open");
+        assert.ok(ndk.pool.relays.has(a), "DM で使い終わっただけで、アプリのリレーを外した");
+        use.releaseRelay(a, "app");
+        assert.ok(!ndk.pool.relays.has(a), "設定で外したアプリのリレーが、プールに残っている（開き直すまでつながったまま）");
+      } finally {
+        for (const timer of ndk.pool.temporaryRelayTimers?.values() ?? []) clearTimeout(timer);
+        if (prefsBefore) require.cache[prefsFile] = prefsBefore;
+        else delete require.cache[prefsFile];
+      }
+    });
+  } finally {
+    // 見張りのタイマーを止める
+    for (const relay of [...(ndk?.pool.relays.values() ?? []), ...(ndk?.outboxPool?.relays.values() ?? [])]) {
+      try {
+        relay.disconnect();
+      } catch {}
+    }
+    globalThis.WebSocket = realWS;
+    files.forEach((f, i) => {
+      if (saved[i]) require.cache[f] = saved[i];
+      else delete require.cache[f];
+    });
+  }
+}
+
 await marmotGlobalsCheck;
 
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);
   process.exit(1);
 }
+// NDK のリレーの部品は、止めたあとも見張りのタイマーを残す。確かめは全部終わっているので、ここで終える
+process.exit(0);

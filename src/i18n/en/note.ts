@@ -46,7 +46,6 @@ const note: Dict = {
   "暴言・嫌がらせ": "Abuse or harassment",
   "違法な内容": "Illegal content",
   "その他": "Other",
-  "通報は公開されます（誰が通報したかも見えます）": "Reports are public (others can see who reported)",
   "通報しました。この投稿は表示しません": "Reported. This post is now hidden",
   "{name} を通報": "Report {name}",
   "通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）": "Reported. Posts from this person are now hidden (undo in Settings → Mute)",
@@ -528,6 +527,7 @@ const note: Dict = {
   "これからは {emoji} をワンタップで付けます": "From now on, one tap adds {emoji}",
   "ワンタップで付けるものを変える（いま {emoji}）": "Change the one-tap reaction (now {emoji})",
   "ハートを押したとき・写真をダブルタップしたときに付くもの": "Added when you tap the heart or double-tap a photo",
+  "通報は公開されます（だれが通報したかも見えます）。理由を押すと、すぐに送ります。": "Reports are public (others can see who reported). Tapping a reason sends it right away.",
 };
 
 void plural;

@@ -47,6 +47,7 @@ import { forgetCollect } from "@/lib/play/collectStore";
 import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
 import { forgetOnThisDay } from "@/components/scene2/onThisDay";
 import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
+import { cancelBackgroundPosts } from "@/components/compose/undoSend";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -55,6 +56,8 @@ const DRAFTS_KEY = "noroshi.drafts.v1";
  * 端末に何かを覚える機能を足したら、ここに 1 行足す
  */
 export async function forgetAccountData(pubkey: string): Promise<void> {
+  // 裏で送っている途中の投稿（写真を置いている・署名を待っている・取り消しの時間を待っている）を止める。下書きを消すより先に
+  cancelBackgroundPosts(pubkey);
   forgetDms(pubkey);
   forgetScheduled(pubkey);
   forgetStories(pubkey);

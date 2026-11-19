@@ -491,8 +491,8 @@ export default function LoginScreen() {
                         : isWeb
                           ? t("nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。")
                           : isAndroid
-                            ? t("nsec（またはパスワードで暗号化した ncryptsec）を端末の安全な保存場所（Android Keystore）に保存し、署名のたびに指紋・顔の認証で確認します。")
-                            : t("nsec（またはパスワードで暗号化した ncryptsec）を iPhone の Keychain に保存し、署名のたびに Face ID で確認します。")
+                            ? t("nsec（またはパスワードで暗号化した ncryptsec）を端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確認します。")
+                            : t("nsec（またはパスワードで暗号化した ncryptsec）を iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確認します。")
                     }
                     open={mode === "local"}
                     footer={statusFooter}

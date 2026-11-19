@@ -553,25 +553,41 @@ export function silencedStranger(pk: string): boolean {
   return strangerState(pk) === true;
 }
 
+/** グループの会話で話した人が、全員知らない人か（1 人でも知っている人が話していれば、リクエストにしない） */
+function onlyStrangersSpoke(list: readonly { sender: string }[] | undefined, isStranger: (pk: string) => boolean): boolean {
+  if (!list || list.length === 0) return false;
+  const seen = new Set<string>();
+  for (const m of list) {
+    if (seen.has(m.sender)) continue;
+    seen.add(m.sender);
+    if (!isStranger(m.sender)) return false;
+  }
+  return true;
+}
+
 /**
- * DM の「リクエスト」か：知らない人からの 1 対 1 の会話で、自分からまだ何も送っていないもの。
- * グループ（g- で始まる）は分けない。リクエストは未読の数・音に入れない
+ * DM の「リクエスト」か：知らない人からの会話で、自分からまだ何も送っていないもの。リクエストは未読の数・音に入れない。
+ * グループ（g- で始まる）は、話した人が全員知らない人のとき（list：その会話のメッセージ）。
+ * グループの「参加者」は送った人が好きに書けるので、知らない人が宛先に自分の友だちを 1 人足すだけで、リクエストの箱・籠城モードを
+ * すり抜けて受信箱に入り、音も鳴っていた。見るのは、本当に話した人（封の署名で確かめた送り主）だけ
  */
-export function isDmRequest(peer: string, sentByMe: boolean, p: ShieldPrefs = useShieldPrefs.getState()): boolean {
-  if (sentByMe || peer.startsWith("g-")) return false;
+export function isDmRequest(peer: string, sentByMe: boolean, p: ShieldPrefs = useShieldPrefs.getState(), list?: readonly { sender: string }[]): boolean {
+  if (sentByMe) return false;
   if (!p.dmRequests && strangerRule(p) !== "hide") return false;
+  if (peer.startsWith("g-")) return onlyStrangersSpoke(list, (pk) => strangerState(pk) === true);
   return strangerState(peer) === true;
 }
 
 /** 画面で使う：DM のリクエストか */
-export function useDmRequestCheck(): (peer: string, sentByMe: boolean) => boolean {
+export function useDmRequestCheck(): (peer: string, sentByMe: boolean, list?: readonly { sender: string }[]) => boolean {
   const isStranger = useStrangerCheck();
   const dmRequests = useShieldPrefs((s) => s.dmRequests);
   const rule = useStrangerRule();
   return useMemo(() => {
-    return (peer: string, sentByMe: boolean) => {
-      if (sentByMe || peer.startsWith("g-")) return false;
+    return (peer: string, sentByMe: boolean, list?: readonly { sender: string }[]) => {
+      if (sentByMe) return false;
       if (!dmRequests && rule !== "hide") return false;
+      if (peer.startsWith("g-")) return onlyStrangersSpoke(list, isStranger);
       return isStranger(peer);
     };
   }, [isStranger, dmRequests, rule]);
