@@ -21,7 +21,7 @@ export type SettingsSectionInfo = {
 };
 
 /**
- * まとまりの中の主な項目の名前（settings.tsx の SECTIONS の id ごと）。設定を足したら、ここにも名前を足す
+ * まとまりの中の主な項目の名前（settingsSections.ts の SECTIONS の id ごと）。設定を足したら、ここにも名前を足す
  * （打ちそうな言いかえ・前の名前も入れる。画面に出す文と同じでなくてよい）
  */
 export const SETTING_KEYWORDS: Record<string, string[]> = {
