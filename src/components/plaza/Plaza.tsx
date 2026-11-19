@@ -10,23 +10,19 @@
 // ・人を押すと、すぐ付けられるリアクション（❤️・草・👏）と「話す」の札が出る
 // 投稿をどこから持ってくるか（source）と、広場の描き方は分けてある。いまはホームの「広場」のタブ（フォロー・日本語）が渡す
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, BackHandler, Pressable, ScrollView, View, type GestureResponderEvent } from "react-native";
+import { BackHandler, Pressable, ScrollView, View, type GestureResponderEvent } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { Icon, type IconName } from "@/components/icons/Icon";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
-import { Txt } from "@/components/Txt";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { useNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
 import { displayName } from "@/lib/format";
 import { useOverlayOpen } from "@/lib/overlay";
-import { onPlazaFx, type PlazaFx } from "@/lib/plazaFx";
-import { usePrefs } from "@/lib/prefs";
 import { explainReadonly, runAction } from "@/components/note/noteMenu";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { reactTo, unreact } from "@/nostr/actions";
@@ -34,20 +30,14 @@ import { countRender } from "@/nostr/diagnostics";
 import { useMuteFilter } from "@/nostr/mute";
 import { reactionLabel, useStatsStore, watchStats } from "@/nostr/stats";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
-import { withAlpha } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Campfire, PlazaGround, timeOfDay } from "./PlazaGround";
 import {
-  arcPositions,
-  assignSlots,
   bubbleText,
-  chooseBubbles,
   clampToGround,
-  dist,
   isSpoken,
   makeWorld,
-  pickResidents,
   ringAround,
   SELF_SPEED,
   spokenCandidates,
@@ -55,37 +45,41 @@ import {
   voicesOf,
   walkMs,
   WANDER_SPEED,
-  wanderTarget,
   type Point,
 } from "./plazaModel";
 import { usePlazaLive, type LiveHit } from "./plazaLive";
 import { markAllPlazaRead, markPlazaRead, plazaReadKey, usePlazaRead } from "./plazaRead";
-import { faceToward, moveBody, playFx, resetPlaza, usePlaza, type Body } from "./plazaStore";
-import { assignSpots, GROUP_COLORS, groupTopics, onlyGrows, pruneGroups, sameGroups, topicCandidates, type PlazaGroup } from "./plazaTopics";
+import { faceToward, moveBody, playFx, resetPlaza, usePlaza } from "./plazaStore";
+import { GROUP_COLORS, type PlazaGroup } from "./plazaTopics";
 import { Resident, type SelfSay } from "./Resident";
 import { TalkPanel } from "./TalkPanel";
 import { PlazaOverview, TopicCards, type Circle } from "./PlazaDigest";
 import { TopicRug, TopicSign } from "./TopicSign";
 import { STRIP_HEIGHT, VoiceStrip, type StripItem } from "./VoiceStrip";
-import { isEnglish, t } from "@/i18n";
+import { t } from "@/i18n";
+import {
+  CANDIDATE_AUTHORS,
+  FOCUS_MS,
+  FRESH_MS,
+  FRESH_SKEW_SEC,
+  PANEL_SHARE,
+  PEEK_MS,
+  PEOPLE,
+  PEOPLE_WIDE,
+  restoredBody,
+  RING,
+  SIDE_PANEL,
+  SIDE_PANEL_WIDTH,
+  STRIP_MAX,
+  VISIT_MS,
+  type PlazaSource,
+} from "./plazaConfig";
+import { Chip, PlazaEmpty, RoundButton, SourceSwitch, TalkButton, type EmptyAction } from "./PlazaControls";
+import { usePlazaActive, usePlazaFxQueue } from "./plazaHooks";
+import { usePlazaPlacement } from "./usePlazaPlacement";
+import { usePlazaTicker } from "./usePlazaTicker";
 
-export type PlazaSource = {
-  /** フィードの id（変わったら顔ぶれを選び直す） */
-  key: string;
-  /** フォローの人の広場か、日本語のリレーの人の広場か（上の切り替え・既読の印に使う） */
-  kind: "follow" | "japanese";
-  /** 「フォロー」など。広場の名前に使う */
-  label: string;
-  events: NDKEvent[];
-  /** 最初の読み込みが終わったか */
-  ready: boolean;
-  /**
-   * 反応の数を、広場に出ている投稿の分だけ聞く（useNoteFeed の statsByView）。渡すと、フィードの全部（150〜300 件）の数は聞かない
-   */
-  statsByView?: (getWindow: () => string[]) => () => void;
-};
-
-type EmptyAction = { label: string; icon: IconName; onPress: () => void };
+export type { PlazaSource };
 
 type Props = {
   source: PlazaSource;
@@ -93,176 +87,6 @@ type Props = {
   emptyAction?: EmptyAction;
   emptySecondary?: EmptyAction;
 };
-
-/** 広場に住む人の数（スマホ・広い画面） */
-const PEOPLE = 16;
-const PEOPLE_WIDE = 20;
-/** 吹き出しにするかもしれない人（いまいる人のほか、新しく話した順にこれだけ。署名を確かめるのはこの人たちの投稿だけ） */
-const CANDIDATE_AUTHORS = 36;
-/** 話の輪に入っていない人の吹き出しを、一度に出す数（輪で話している人の分は別） */
-const BUBBLES = 4;
-const BUBBLES_WIDE = 7;
-/** 話の輪の数・1 つの輪の人数（スマホ・広い画面） */
-const GROUPS = 4;
-const GROUPS_WIDE = 6;
-const GROUP_SIZE = 5;
-const GROUP_SIZE_WIDE = 6;
-/** 話の輪を組み替えるのは、この間をあけて（新着のたびに人が歩き回らないように） */
-const REGROUP_MS = 20_000;
-/** 話の輪で、1 人が話す長さ（次の人に順番が回る） */
-const SPEAK_MS = 4200;
-/** 会話のパネルを右の列にする広さと、右の列の幅・下からのシートの高さ（広場の高さに対して） */
-const SIDE_PANEL_WIDTH = 760;
-const SIDE_PANEL = 360;
-const PANEL_SHARE = 0.62;
-const TICK_MS = 700;
-/** 話の輪に集まる人の数 */
-const RING = 4;
-/** 新しく来た・新しく話した人に「NEW」を付けておく時間 */
-const FRESH_MS = 25_000;
-/** 広場を開いた時刻より、これだけ前に書かれた投稿までは「新しく話した」とみなす（時計のずれ） */
-const FRESH_SKEW_SEC = 60;
-/** 「いまの声」から選んだ投稿を、吹き出しに出しておく時間 */
-const FOCUS_MS = 9000;
-/** 返信しに歩いてきた人が、そこにいる時間 */
-const VISIT_MS = 9000;
-/** リアクションの札を、何もしなければ閉じるまで */
-const PEEK_MS = 10_000;
-/** いまの声に並べる数 */
-const STRIP_MAX = 30;
-
-type PlazaSnapshot = ReturnType<typeof usePlaza.getState>;
-
-/** 札・返信の訪問で止めていた人を、元の動き（話の輪・ぶらぶら）に戻す。止めていなければ null */
-function restoredBody(s: PlazaSnapshot, pk: string, t: number): Body | null {
-  const b = s.bodies[pk];
-  if (!b || (b.mode !== "held" && b.mode !== "gather")) return null;
-  return s.circle[pk] ? { ...b, mode: "group" } : { ...b, mode: "wander", nextMoveAt: t + 1200 + Math.random() * 2500 };
-}
-
-const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-function newBody(p: Point, patch: Partial<Body> = {}): Body {
-  return { ...p, dur: 0, facing: 1, walking: false, arriveAt: 0, nextMoveAt: Date.now() + 800 + Math.random() * 4000, mode: "wander", ...patch };
-}
-
-/** 広場の上に重ねる小さな札。dot は話の輪の色 */
-function Chip({
-  icon,
-  label,
-  onPress,
-  tone = "fg",
-  hint,
-  dot,
-  a11yLabel,
-}: {
-  icon: IconName;
-  label: string;
-  onPress?: () => void;
-  tone?: "fg" | "accent" | "hot";
-  hint?: string;
-  dot?: string;
-  /** 読み上げの名前（見える文と違うとき） */
-  a11yLabel?: string;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole={onPress ? "button" : "text"}
-      accessibilityLabel={a11yLabel ?? label}
-      accessibilityHint={hint}
-      onPress={onPress}
-      disabled={!onPress}
-      className="min-h-[32px] flex-row items-center gap-[6px] rounded-full px-[11px]"
-      style={{ backgroundColor: withAlpha(colors.panel, 0.92), borderWidth: dot ? 2 : 1, borderColor: dot ?? colors.line }}
-    >
-      {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} /> : null}
-      <Icon name={icon} size={14} tone={tone} weight={2.3} />
-      <Txt tone={tone} className="text-[12px] font-bold" numberOfLines={1}>
-        {label}
-      </Txt>
-    </Pressable>
-  );
-}
-
-/** 広場に集まる人の切り替え（フォロー・日本語） */
-function SourceSwitch({ kind }: { kind: PlazaSource["kind"] }) {
-  const { colors } = useTheme();
-  const item = (k: PlazaSource["kind"], label: string) => {
-    const on = kind === k;
-    return (
-      <Pressable
-        key={k}
-        accessibilityRole="button"
-        accessibilityLabel={t("広場：{name}", { name: label })}
-        accessibilityState={{ selected: on }}
-        hitSlop={4}
-        onPress={() => {
-          if (on) return;
-          feedback.tap();
-          usePrefs.getState().setPlazaSource(k);
-        }}
-        className={`h-[26px] items-center justify-center rounded-full px-[10px] ${on ? "bg-accent" : ""}`}
-      >
-        <Txt tone={on ? undefined : "sub"} className="text-[12px] font-bold" maxFontSizeMultiplier={1.15} style={on ? { color: colors.panel } : undefined}>
-          {label}
-        </Txt>
-      </Pressable>
-    );
-  };
-  return (
-    <View
-      className="h-[32px] flex-row items-center gap-[2px] rounded-full px-[3px]"
-      style={{ backgroundColor: withAlpha(colors.panel, 0.92), borderWidth: 1, borderColor: colors.line }}
-    >
-      {/* フォローは英語では Following。言葉の名前（日本語）はそのまま */}
-      {item("follow", isEnglish() ? t("フォロー中") : t("フォロー"))}
-      {item("japanese", "日本語" /* i18n-ignore */)}
-    </View>
-  );
-}
-
-/** 上の丸いボタン（アイコンだけ） */
-function RoundButton({
-  icon,
-  label,
-  onPress,
-  on = false,
-  hot = false,
-  badge,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  on?: boolean;
-  /** 困っていること（つながっていない）を知らせる赤い縁 */
-  hot?: boolean;
-  badge?: number;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      hitSlop={4}
-      className="h-[32px] w-[32px] items-center justify-center rounded-full"
-      style={{ backgroundColor: on ? colors.accent : withAlpha(colors.panel, 0.92), borderWidth: hot ? 2 : 1, borderColor: on ? colors.accent : hot ? colors.hot : colors.line }}
-    >
-      <Icon name={icon} size={16} tone={on ? undefined : hot ? "hot" : "fg"} color={on ? colors.panel : undefined} weight={2.3} />
-      {badge ? (
-        <View
-          pointerEvents="none"
-          style={{ position: "absolute", right: -4, top: -4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", backgroundColor: on ? colors.panel : colors.accent }}
-        >
-          <Txt className="text-[9.5px] font-extrabold" maxFontSizeMultiplier={1} style={{ lineHeight: 12, color: on ? colors.accent : colors.panel }}>
-            {badge}
-          </Txt>
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}
 
 export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props) {
   countRender("Plaza");
@@ -280,19 +104,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const max = wideView ? PEOPLE_WIDE : PEOPLE;
 
   // ほかの画面を開いているあいだ・アプリが裏にあるあいだは、歩くのも足踏みも止める
-  const [focused, setFocused] = useState(true);
-  const [appActive, setAppActive] = useState(AppState.currentState !== "background");
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (st) => setAppActive(st === "active"));
-    return () => sub.remove();
-  }, []);
-  const active = focused && appActive;
+  const { focused, active } = usePlazaActive();
 
   // 人の名前・アイコンと一緒に吹き出しにするので、署名を確かめた投稿だけを出す。ホームの投稿は出すときに確かめる
   // （verifyShown.ts）ので、吹き出しにするかもしれないもの（人ごとに新しい 5 つ）だけを確かめに回す
@@ -325,119 +137,19 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const groups = usePlaza((s) => s.groups);
   const spotOf = usePlaza((s) => s.spotOf);
 
-  // 顔ぶれ・話の輪・持ち場・体（いる場所）を決めて、広場の置き場（usePlaza）に入れる。
-  // 前の顔ぶれを土台に少しずつ変える（新着のたびに全員が入れ替わらない）。初めての顔ぶれはその場に、あとから来た人は広場の端から歩いてくる。
-  // 同じ話題の人は話の輪（plazaTopics）の弧に立つ。輪の組み替えは REGROUP_MS ごと（それより早い変化は、時間が来てから）
-  const residentsRef = useRef<string[]>([]);
-  const lastSwapRef = useRef(0);
-  const sourceRef = useRef(source.key);
-  const slotsRef = useRef(new Map<string, number>());
-  const placedWorld = useRef<typeof world | null>(null);
-  const latestRef = useRef(new Map<string, number>());
-  const groupsRef = useRef<PlazaGroup[]>([]);
-  const groupAtRef = useRef(0);
-  const spotsRef = useRef(new Map<string, number>());
-  const [regroupAt, setRegroupAt] = useState(0);
-  useEffect(() => {
-    if (view.w === 0) return;
-    if (sourceRef.current !== source.key) {
-      sourceRef.current = source.key;
-      residentsRef.current = [];
-      slotsRef.current = new Map();
-      groupsRef.current = [];
-      spotsRef.current = new Map();
-    }
-    const latest = new Map([...voices.values()].map((v) => [v.pubkey, v.latestAt]));
-    latestRef.current = latest;
-    const t = Date.now();
-    const picked = pickResidents(residentsRef.current, latest, max, t, lastSwapRef.current, talkWith);
-    if (picked.swapped) lastSwapRef.current = t;
-    const list = same(picked.list, residentsRef.current) ? residentsRef.current : picked.list;
-    residentsRef.current = list;
-
-    // 話の輪
-    const maxGroups = Math.min(world.spots.length, wideView ? GROUPS_WIDE : GROUPS);
-    const next = groupTopics(topicCandidates(voices, list), groupsRef.current, maxGroups, wideView ? GROUP_SIZE_WIDE : GROUP_SIZE);
-    let groupList = pruneGroups(groupsRef.current, list);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    if (!sameGroups(next, groupList)) {
-      const wait = REGROUP_MS - (t - groupAtRef.current);
-      // 人が加わるだけ・新しい輪ができるだけなら、すぐ。輪をほどく・人が移るときは、間をあけてから
-      if (groupList.length === 0 || wait <= 0 || onlyGrows(next, groupList)) {
-        groupList = next;
-        groupAtRef.current = t;
-      } else {
-        // 組み替えは時間が来てから（新着が来なくても、そのときにもう一度ここを通す）
-        timer = setTimeout(() => setRegroupAt(Date.now()), wait + 50);
-      }
-    } else {
-      // 同じ輪のまま、吹き出しにする投稿だけ新しいものに
-      const fresh = new Map(next.map((g) => [g.key, g]));
-      groupList = groupList.map((g) => ({ ...g, posts: fresh.get(g.key)?.posts ?? g.posts }));
-    }
-    groupsRef.current = groupList;
-    const spots = assignSpots(groupList, spotsRef.current, maxGroups);
-    spotsRef.current = spots;
-    const circle: Record<string, { key: string; color: string }> = {};
-    const homes: Record<string, Point> = {};
-    for (const g of groupList) {
-      const s = spots.get(g.key);
-      if (s === undefined) continue;
-      arcPositions(world.spots[s], g.members.length, world).forEach((pos, i) => {
-        homes[g.members[i]] = pos;
-        circle[g.members[i]] = { key: g.key, color: GROUP_COLORS[s % GROUP_COLORS.length] };
-      });
-    }
-    const loners = list.filter((pk) => !circle[pk]);
-    const slots = assignSlots(slotsRef.current, loners, world.slots);
-    slotsRef.current = slots;
-    for (const [pk, k] of slots) homes[pk] = world.slots[k];
-
-    const resized = placedWorld.current !== null && placedWorld.current !== world;
-    const first = placedWorld.current === null;
-    placedWorld.current = world;
-    const arrivals: string[] = [];
-    usePlaza.setState((s) => {
-      const bodies: Record<string, Body> = {};
-      for (const [pk, home] of Object.entries(homes)) {
-        const prev = s.bodies[pk];
-        const inCircle = !!circle[pk];
-        const center = inCircle ? world.spots[spots.get(circle[pk].key) ?? 0] : null;
-        const facing: 1 | -1 = center ? (home.x <= center.x ? 1 : -1) : home.x < world.width / 2 ? 1 : -1;
-        if (prev && !resized) {
-          // 自分と話している人はそのまま（会話を閉じたら輪に戻る）。輪に入った人・抜けた人は、歩いて移る（ぶらぶら歩くタイマーが動かす）
-          if (prev.mode === "held" || prev.mode === "gather") bodies[pk] = prev;
-          else if (inCircle) bodies[pk] = prev.mode === "group" ? prev : { ...prev, mode: "group" };
-          else bodies[pk] = prev.mode === "group" ? { ...prev, mode: "wander", nextMoveAt: t + 300 } : prev;
-        } else if (prev || first) bodies[pk] = newBody(home, { facing, mode: inCircle ? "group" : "wander" });
-        else {
-          // あとから来た人は、広場の端（近いほう）から入ってくる。名札に「NEW」
-          bodies[pk] = newBody({ x: home.x < world.width / 2 ? 30 : world.width - 30, y: home.y }, { nextMoveAt: t + 2500, mode: inCircle ? "group" : "wander" });
-          arrivals.push(pk);
-        }
-      }
-      if (me) bodies[me] = s.bodies[me] && !resized ? s.bodies[me] : newBody(world.start, { nextMoveAt: Infinity });
-      const newcomers = arrivals.filter((pk) => (latest.get(pk) ?? 0) >= openedAt - FRESH_SKEW_SEC);
-      const fresh = newcomers.length > 0 ? { ...s.fresh, ...Object.fromEntries(newcomers.map((pk) => [pk, t + FRESH_MS])) } : s.fresh;
-      return { residents: list, homes, world, bodies, groups: groupList, spotOf: Object.fromEntries(spots), circle, fresh };
-    });
-    // 入ってきた人は、端に描かれてから持ち場まで歩く（話の輪の人は、ぶらぶら歩くタイマーが輪へ歩かせる）。
-    // 作り直しで取り消さない（そのときの体を見て動かすので、遅れて動いても困らない）
-    if (arrivals.length > 0)
-      setTimeout(() => {
-          const st = usePlaza.getState();
-          for (const pk of arrivals) {
-            const b = st.bodies[pk];
-            const home = st.homes[pk];
-            if (!b || !home || b.mode !== "wander") continue;
-            const dur = reduced ? 0 : walkMs(b, home, WANDER_SPEED * 1.8);
-            moveBody(pk, home, dur, { nextMoveAt: Date.now() + dur + 3000 + Math.random() * 5000 });
-          }
-        }, 80);
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [voices, max, talkWith, source.key, world, wideView, me, view.w, regroupAt, reduced, openedAt]);
+  // 顔ぶれ・話の輪・持ち場・体（いる場所）を決めて、広場の置き場（usePlaza）に入れる（usePlazaPlacement）
+  const latestRef = usePlazaPlacement({
+    viewW: view.w,
+    sourceKey: source.key,
+    voices,
+    max,
+    talkWith,
+    world,
+    wideView,
+    me,
+    reduced,
+    openedAt,
+  });
 
   // 広場を離れたら、体と演出を片づける
   useEffect(() => resetPlaza, []);
@@ -463,131 +175,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       usePlaza.setState((s) => ({ fresh: { ...s.fresh, ...Object.fromEntries(spoke.map((pk) => [pk, until])) } }));
     }
   }, [residents, voices, active, openedAt]);
-
-  // ぶらぶら歩く・着いたら止まる・吹き出しの重なりを直す（1 つのタイマーで、全員の分をまとめて）
-  const talkRef = useRef<string | null>(null);
-  const focusRef = useRef<string | null>(null);
-  // 話の輪ごとの、いま話している人と、次の人に替わる時刻
-  const speakerRef = useRef(new Map<string, { pk: string; until: number }>());
-  useEffect(() => {
-    talkRef.current = talkWith;
-  }, [talkWith]);
-  useEffect(() => {
-    focusRef.current = focus?.pubkey ?? null;
-  }, [focus]);
-  useEffect(() => {
-    if (!active || view.w === 0) return;
-    const tick = () => {
-      const st = usePlaza.getState();
-      const w = st.world;
-      if (!w) return;
-      const t = Date.now();
-      let bodies = st.bodies;
-      let changed = false;
-      const put = (pk: string, b: Body) => {
-        if (!changed) bodies = { ...bodies };
-        changed = true;
-        bodies[pk] = b;
-      };
-      const centerOf = (pk: string) => {
-        const c = st.circle[pk];
-        const k = c ? st.spotOf[c.key] : undefined;
-        return k === undefined ? null : w.spots[k];
-      };
-      // 着いたら止まる（話の輪の人は、輪のまんなかを向く）
-      for (const [pk, b] of Object.entries(st.bodies)) {
-        if (!b.walking || b.arriveAt > t) continue;
-        const c = b.mode === "group" ? centerOf(pk) : null;
-        put(pk, { ...b, walking: false, ...(c && Math.abs(c.x - b.x) > 4 ? { facing: c.x > b.x ? 1 : -1 } : {}) });
-      }
-      // 話の輪に入った人は、輪の立つところへ歩く（自分と話していた人も、会話を閉じたらここで戻る）
-      for (const pk of Object.keys(st.circle)) {
-        const b = bodies[pk];
-        const home = st.homes[pk];
-        if (!b || !home || b.mode !== "group" || b.walking || dist(b, home) < 3) continue;
-        const dur = reduced ? 0 : walkMs(b, home, WANDER_SPEED * 1.8);
-        put(pk, { ...b, ...home, dur, walking: dur > 0, arriveAt: t + dur, facing: Math.abs(home.x - b.x) < 2 ? b.facing : home.x > b.x ? 1 : -1 });
-      }
-      const people = Object.entries(st.homes);
-      if (!reduced) {
-        const start = Math.floor(Math.random() * Math.max(1, people.length));
-        let moved = 0;
-        for (let k = 0; k < people.length && moved < 2; k++) {
-          const [pk, home] = people[(start + k) % people.length];
-          const b = bodies[pk];
-          if (!b || b.mode !== "wander" || b.walking || b.nextMoveAt > t || Math.random() < 0.4) continue;
-          const to = wanderTarget(home, w, Math.random);
-          const dur = walkMs(b, to, WANDER_SPEED);
-          put(pk, { ...b, ...to, dur, facing: to.x >= b.x ? 1 : -1, walking: true, arriveAt: t + dur, nextMoveAt: t + dur + 2500 + Math.random() * 6500 });
-          moved++;
-        }
-      }
-      // 話の輪：1 人ずつ順に話す。話す人は輪のまんなかを、聞いている人は話す人を向き、ときどきうなずく
-      const speaking: Point[] = [];
-      const speakers = new Set<string>();
-      const speakingNow: Record<string, string> = {};
-      for (const g of st.groups) {
-        const k = st.spotOf[g.key];
-        if (k === undefined) continue;
-        const center = w.spots[k];
-        const here = g.members.filter((pk) => bodies[pk]?.mode === "group" && !bodies[pk].walking);
-        if (here.length === 0) continue;
-        let cur = speakerRef.current.get(g.key);
-        if (!cur || !here.includes(cur.pk) || t >= cur.until) {
-          const from = cur ? g.members.indexOf(cur.pk) : Math.floor(Math.random() * g.members.length);
-          const nextPk = g.members.map((_, i) => g.members[(from + 1 + i) % g.members.length]).find((pk) => here.includes(pk)) ?? here[0];
-          cur = { pk: nextPk, until: t + SPEAK_MS + Math.random() * 1600 };
-          speakerRef.current.set(g.key, cur);
-          const speaker = bodies[nextPk];
-          for (const pk of here) {
-            const b = bodies[pk];
-            const target = pk === nextPk ? center : speaker;
-            if (Math.abs(target.x - b.x) < 4) continue;
-            const facing: 1 | -1 = target.x > b.x ? 1 : -1;
-            if (facing !== b.facing) put(pk, { ...b, facing });
-          }
-          if (!reduced) {
-            playFx(nextPk, "hop");
-            const listeners = here.filter((pk) => pk !== nextPk);
-            if (listeners.length > 0) playFx(listeners[Math.floor(Math.random() * listeners.length)], "nod");
-          }
-        }
-        speakers.add(cur.pk);
-        speaking.push(bodies[cur.pk]);
-        speakingNow[g.key] = cur.pk;
-      }
-      for (const key of speakerRef.current.keys()) if (!st.groups.some((g) => g.key === key)) speakerRef.current.delete(key);
-      const speakingChanged =
-        Object.keys(speakingNow).length !== Object.keys(st.speaking).length || Object.entries(speakingNow).some(([k, pk]) => st.speaking[k] !== pk);
-      // 吹き出し：話の輪で話している人はいつも（頭の上の小さな印。言葉は輪の看板に出す）。ほかの人は、新しく話した人から重ならないものだけ
-      const items = people
-        .filter(([pk]) => bodies[pk] && !(st.circle[pk] && bodies[pk].mode === "group"))
-        .map(([pk]) => ({
-          key: pk,
-          x: bodies[pk].x,
-          y: bodies[pk].y,
-          at: latestRef.current.get(pk) ?? 0,
-          // 話しかけている人・いまの声から選んだ人・新しく来た（話した）人は、重なっても先に出す
-          pinned: pk === talkRef.current || pk === focusRef.current || (st.fresh[pk] ?? 0) > t,
-        }));
-      const picked = chooseBubbles(items, w.width >= 700 ? BUBBLES_WIDE : BUBBLES, speaking);
-      for (const pk of speakers) picked.add(pk);
-      if (focusRef.current && bodies[focusRef.current]) picked.add(focusRef.current);
-      const shownChanged = picked.size !== Object.keys(st.shown).length || [...picked].some((k) => !st.shown[k]);
-      // 「NEW」の印は、時間が来たら外す
-      const stale = Object.keys(st.fresh).filter((k) => st.fresh[k] <= t);
-      if (changed || shownChanged || speakingChanged || stale.length > 0)
-        usePlaza.setState({
-          bodies,
-          ...(shownChanged ? { shown: Object.fromEntries([...picked].map((k) => [k, true as const])) } : {}),
-          ...(speakingChanged ? { speaking: speakingNow } : {}),
-          ...(stale.length > 0 ? { fresh: Object.fromEntries(Object.entries(st.fresh).filter(([, until]) => until > t)) } : {}),
-        });
-    };
-    tick();
-    const id = setInterval(tick, TICK_MS);
-    return () => clearInterval(id);
-  }, [active, reduced, view.w]);
+  // ぶらぶら歩く・着いたら止まる・吹き出しの重なりを直す（1 つのタイマーで、全員の分をまとめて。usePlazaTicker）
+  const talkRef = usePlazaTicker({ active, reduced, viewW: view.w, talkWith, focus, latestRef });
 
   // カメラ：自分が歩くときは、行き先が見えるところへすべらせる
   const outer = useRef<ScrollView>(null);
@@ -675,7 +264,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       const back = pk !== talkRef.current ? restoredBody(s, pk, Date.now()) : null;
       return { peek: null, ...(back ? { bodies: { ...s.bodies, [pk]: back } } : {}) };
     });
-  }, []);
+  }, [talkRef]);
 
   /** 人を押した：自分がそこまで歩いて、着いたら向かい合って会話を開く。自分を押したら、広場で話す */
   const goTalk = useCallback(
@@ -752,7 +341,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         if (sy - 150 < 50 || sy + 90 > v.h - (STRIP_HEIGHT + 24) || sx < 110 || sx > v.w - 110) centerOn({ x: b.x, y: b.y - 20 }, !reduced, !!talkRef.current);
       }
     },
-    [me, goTalk, centerOn, reduced],
+    [me, goTalk, centerOn, reduced, talkRef],
   );
 
   /** 札のリアクション：その人の吹き出しの投稿に付ける（付けていたら取り消す） */
@@ -893,30 +482,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   );
 
   // リアクション・Zap が送れたら、その人のまわりに ♥ と ⚡（ほかの画面から戻ったときは、戻ってから出す）
-  const activeRef = useRef(active);
-  useEffect(() => {
-    activeRef.current = active;
-  }, [active]);
-  const queued = useRef<PlazaFx[]>([]);
-  useEffect(
-    () =>
-      onPlazaFx((fx) => {
-        if (!activeRef.current) {
-          queued.current.push(fx);
-          return;
-        }
-        play(fx);
-      }),
-    [],
-  );
-  useEffect(() => {
-    if (!active || queued.current.length === 0) return;
-    const list = queued.current.filter((fx) => Date.now() - fx.at < 15_000);
-    queued.current = [];
-    // 画面が切り替わり終わってから
-    const id = setTimeout(() => list.forEach(play), 350);
-    return () => clearTimeout(id);
-  }, [active]);
+  const activeRef = usePlazaFxQueue(active);
 
   /** 返信した人が広場にいれば、返信した相手のそばまで歩いていき、しばらく向き合う（本当に届いた返信のときだけ） */
   const visit = useCallback(
@@ -952,7 +518,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         }, dur + 60),
       );
     },
-    [me, reduced],
+    [me, reduced, talkRef],
   );
 
   // 吹き出し・いまの声に出ている投稿へ、いま届いた反応（本当に届いたものだけ）を、書いた人のまわりに出す。
@@ -971,7 +537,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       else if (hit.kind === "repost") playFx(hit.author, "repost");
       else playFx(hit.author, "reply");
     },
-    [visit],
+    [visit, activeRef],
   );
 
   // 吹き出しにする投稿（いまの声から選んだものは、その投稿）
@@ -1237,30 +803,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         </View>
       ) : null}
 
-      {empty && view.w > 0 ? (
-        <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, top: 70, alignItems: "center", zIndex: 99998 }}>
-          <View className="mx-[20px] max-w-[340px] items-center gap-[10px] rounded-[20px] p-[16px]" style={{ backgroundColor: withAlpha(colors.panel, 0.95), borderWidth: 1, borderColor: colors.line }}>
-            <Icon name="flame" size={26} tone="accent" />
-            <Txt className="text-center text-[13.5px] leading-[20px]">
-              {source.ready ? emptyText : t("広場に人が集まってきています…")}
-            </Txt>
-            {source.ready && emptyAction ? (
-              <Pressable accessibilityRole="button" onPress={emptyAction.onPress} className="h-[36px] flex-row items-center gap-[6px] rounded-full bg-accent px-[14px]">
-                <Icon name={emptyAction.icon} size={15} color={colors.panel} />
-                <Txt className="text-[13px] font-bold" style={{ color: colors.panel }}>
-                  {emptyAction.label}
-                </Txt>
-              </Pressable>
-            ) : null}
-            {source.ready && emptySecondary ? (
-              <Pressable accessibilityRole="button" onPress={emptySecondary.onPress} className="h-[34px] flex-row items-center gap-[6px] rounded-full bg-chip px-[14px]">
-                <Icon name={emptySecondary.icon} size={15} tone="fg" />
-                <Txt className="text-[13px] font-bold">{emptySecondary.label}</Txt>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
+      {empty && view.w > 0 ? <PlazaEmpty ready={source.ready} emptyText={emptyText} emptyAction={emptyAction} emptySecondary={emptySecondary} /> : null}
 
       {/* 広場で話す（自分の吹き出しになり、Nostr に投稿される） */}
       {overview ? (
@@ -1292,20 +835,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
               <VoiceStrip items={stripItems} unread={unreadCount} onPick={pickVoice} onNext={nextUnread} onReadAll={readAll} />
             ) : null}
           </View>
-          {me ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("広場で話す")}
-              onPress={() => goTalk(me)}
-              className="items-center justify-center rounded-full bg-accent"
-              style={{ width: 54, height: STRIP_HEIGHT - 4 }}
-            >
-              <Icon name="edit" size={19} color={colors.panel} weight={2.3} />
-              <Txt className="text-[10.5px] font-bold" maxFontSizeMultiplier={1} style={{ color: colors.panel, lineHeight: 13 }}>
-                {t("話す")}
-              </Txt>
-            </Pressable>
-          ) : null}
+          {me ? <TalkButton onPress={() => goTalk(me)} /> : null}
         </View>
       ) : null}
 
@@ -1314,11 +844,4 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
       ) : null}
     </View>
   );
-}
-
-/** 合図に合わせて、その人のまわりに演出を出す（広場にいない人の分は出さない） */
-function play(fx: PlazaFx) {
-  if (!usePlaza.getState().bodies[fx.pubkey]) return;
-  if (fx.kind === "react") playFx(fx.pubkey, "heart", fx.label);
-  else playFx(fx.pubkey, "zap");
 }
