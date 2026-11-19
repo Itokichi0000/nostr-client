@@ -3064,6 +3064,29 @@ DM：
 - プッシュ通知の設定は「準備中です」と出している。外の人にも届ける形（通知サーバーを外から届く場所に置く・Expo Push）にするか
 - 見送ったもの（わけ）：NDK の pool monitor が、書き手のある購読を「使うと決めたリレー」全部へ広げる（10-76 で直そうとして、自分のリストが読めなくなった）。署名だけ壊した封筒が先に届き、まだ開いていないあいだに届いた本物の写しを捨てる（次の読み直しで読める。悪いリレーが自分のリレーにいるときだけ）。リンクで開ける `/dm/<npub>`（知らない人とわかっている相手なら先につながないが、まだ調べていない相手にはつなぐ）。DM の「前の DM が見つからないとき：最初から読み直す」は、会話が 1 つもない人にも出している（10-19 の取り戻しのため）。iPhone・Android で、大きさを書かずに返し続けるサーバーの DM のファイル（時間の上限だけ）。プロフィールの編集の「NIP-05」の欄の名前
 
+### 10-102. 名刺の交換を NFC のカード・シールで（2026-11-19、ブランチ `claude/vibrant-hamilton-wm7mqh`）
+
+本人の依頼「名刺の連絡先を交換するときに、端末の NFC タッチで交換できるように」。iPhone どうしをくっつけて交換する形（NameDrop）は Apple だけの機能でほかのアプリには使えないと伝え、本人が「NFC のカード・シールに名刺を書き込み、相手がスマホをかざす」形を選んだ。内容は HISTORY.md の「名刺の交換を NFC のカード・シールで」。足したライブラリは react-native-nfc-manager 4.2.0（MIT。4.3.0 は出てから 2 週間たっていないので 1 つ前）。**ネイティブの部品なので、TestFlight のビルドし直しが要る**（main に入ると自動。EAS Update では届かない）。
+
+- カードに書くのは、QR の「名刺を交換」と同じ URL（`satsosnostr://meet/<npub>`）の NDEF の URI の記録 1 つだけ。形と読み取りは `lib/nfcPayload.ts`（`meetCardUri`・`npubFromCardUri`。部品を持たず、ユニットテスト `tests/unit/nfcPayload.test.ts`）
+- 読み書きは `lib/nfc.ts`（`nfcAvailable`・`writeMeetCard`・`readMeetCard`）。Web・Mac は `lib/nfc.web.ts`（使えない）。ライブラリは使うときに require する（入っていない前のビルドでは使えないと答える）
+- 画面は自分の QR の「名刺を交換」（`app/qr/[pubkey].tsx`）の `components/meet/NfcCardActions.tsx`：「NFC カードに書き込む」「相手のカードを読む」。NFC のある iPhone・Android の新しいビルドだけ出す。読めたら `/meet/<npub>`（開いただけではフォローしない。10-68 章）
+- 設定：`app.json` の plugins に `react-native-nfc-manager`（Info.plist の `NFCReaderUsageDescription`、entitlements の `com.apple.developer.nfc.readersession.formats` NDEF・TAG、Android の NFC の権限）。Android でカードにかざしたら Noroshi が開く intent filter（`android.nfc.action.NDEF_DISCOVERED`・satsosnostr://meet）は `app.config.js` の `withNfcMeetIntent`（app.json の intentFilters は action の頭に android.intent.action. を付けてしまうため）
+
+同じ不具合を作らないための決まり：
+
+- 他人が書いた NFC のカードも読むので、読んだ URL は `npubFromCardUri` で形を確かめる（npub の形・長さ 200 まで。知らない形は「Noroshi の名刺のカードではありません」）
+- NFC のセッションは、成功・失敗・取り消しのどれでも `cancelTechnologyRequest` で閉じる（`finally`）。取り消し（iPhone の「キャンセル」）は知らせを出さない
+- NFC を使う部品を足したら、`npm run testflight:check` で Info.plist の説明文と entitlements を確かめる（`expo prebuild --platform ios --no-install` の ios/ を見る。見たら ios/ は消す）
+
+【要確認】（実機で確かめてほしいこと。作業環境では iPhone・Android を動かせず、`expo prebuild` で権限と設定が入ることだけを確かめた）：
+
+- TestFlight の新しいビルドで、自分の QR →「名刺を交換」に「NFC カードに書き込む」「相手のカードを読む」が出るか。書き込める NFC のカード・シール（NTAG213・215・216 など）に書き込めるか
+- 書き込んだカードに、相手の iPhone（Noroshi を入れたもの）をかざすと、通知が出て Noroshi の名刺の交換が開くか（iPhone はアプリを開いていなくても、画面がついていればカードを読む）。開かなければ、Noroshi の中の「相手のカードを読む」で読める
+- Android で、カードにかざすと Noroshi が開くか（NFC をオンにしてあるとき）
+- Noroshi を入れていない人がかざすと、開けるアプリがない（satsosnostr:// のため）。ほかの Nostr アプリでも開ける形（nostr: のリンク）をカードに足したいか
+- EAS のビルドで「NFC Tag Reading」の権限（App ID の Capability）が自動で付くか。付かずにビルドが止まったら、Apple Developer の画面で App ID（com.itokichi.noroshi）に「NFC Tag Reading」を足す
+
 ---
 
 ## 付録A 画面の見本（HTML）

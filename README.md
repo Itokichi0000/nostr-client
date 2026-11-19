@@ -937,6 +937,7 @@ scripts/
 | expo-image-picker、expo-video、expo-image-manipulator（Expo の一部） | 写真・動画の選択、動画の再生、送る前に写真を縮める（iPhone・Android） | MIT |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
 | [light-bolt11-decoder](https://github.com/fiatjaf/light-bolt11-decoder) | 請求書（BOLT11）の payment_hash を読み、ウォレットの支払いの証拠（preimage）を確かめる | MIT |
+| [react-native-nfc-manager](https://github.com/revtel/react-native-nfc-manager) | 名刺の交換：NFC のカード・シールに自分の名刺を書き込む・相手のカードを読む（iPhone・Android） | MIT |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | DM の写真・動画の暗号化（NIP-17 kind 15 の AES-GCM。iPhone 版。ブラウザ・Mac 版は WebCrypto） | MIT |
 | expo-updates（Expo の一部） | ビルドし直さずに TestFlight の版へ直しを届ける（EAS Update、`npm run update`） | MIT |
 | expo-file-system（Expo の一部。Expo に最初から入っている） | DM の写真・動画を選んだファイルから読む・復号したものを端末のキャッシュに置く | MIT |

@@ -612,6 +612,21 @@ const profile: Dict = {
   "リポストを非表示": "Hide reposts",
   "リポストを表示します": "Reposts will show",
   "{name} のリポストを出さないようにしました": "Reposts from {name} hidden",
+  // 名刺の交換の NFC カード（lib/nfc.ts・components/meet/NfcCardActions.tsx）
+  "NFC のカードに名刺を書き込みました。相手がスマホをかざすと、名刺の交換が開きます": "Your card was written to the NFC card. When someone taps it with their phone, the card exchange opens.",
+  "NFC カードに書き込む": "Write NFC card",
+  "相手のカードを読む": "Read their card",
+  "NFC のカード・シールに名刺を書き込んでおくと、スマホをかざすだけで交換できます（カードの前の中身は上書きされます）": "Write your card to an NFC card or sticker, and people can exchange just by tapping their phone (anything already on the card is overwritten).",
+  "この端末では NFC を使えません": "NFC isn't available on this device",
+  "端末の設定で NFC をオンにしてください": "Turn on NFC in your device settings",
+  "書き込む NFC のカード・シールに、スマホの上のほうを近づけてください": "Hold the top of your phone near the NFC card or sticker to write",
+  "書き込むものを作れませんでした": "Couldn't prepare the data to write",
+  "書き込みました": "Written",
+  "書き込めませんでした。書き込みのできる NFC のカード・シール（NTAG など）か確かめて、もう一度かざしてください": "Couldn't write. Make sure it's a writable NFC card or sticker (such as NTAG) and tap again.",
+  "相手の名刺のカード・シールに、スマホの上のほうを近づけてください": "Hold the top of your phone near their card or sticker",
+  "読み取りました": "Read",
+  "Noroshi の名刺のカードではありませんでした": "That isn't a Noroshi card",
+  "読み取れませんでした。もう一度かざしてください": "Couldn't read it. Tap again.",
 };
 
 void plural;
