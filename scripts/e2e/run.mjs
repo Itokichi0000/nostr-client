@@ -2099,13 +2099,13 @@ test("新しく作ったアカウントで、そのまま投稿・いいね・�
   await page.goto(`${BASE}/user/${friend.pk}`);
   await unlock();
   await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
-  // プロフィールの名刺（バッジ・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから長押しする
-  // （長押しのあいだに位置がずれると、ふつうの押すになってピッカーが開く）
-  const likeButton = page.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first();
+  // 新しく作ったアカウントは、はじめの見た目（シンプル）：ハートを押すと ❤️（2026-11-19。長押しは絵文字を選ぶ）
+  // プロフィールの名刺（バッジ・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから押す
+  const likeButton = page.getByLabel(/^いいね \d+件。押すと/).filter({ visible: true }).first();
   await likeButton.scrollIntoViewIfNeeded();
   await sleep(1500);
   await likeButton.scrollIntoViewIfNeeded();
-  await likeButton.click({ delay: 800 });
+  await likeButton.click();
   await sleep(300);
   await unlock();
   await until(async () => (await query({ kinds: [7], authors: [pk], "#e": [hello.id] })).length > 0, "新しいアカウントでいいねできない");
